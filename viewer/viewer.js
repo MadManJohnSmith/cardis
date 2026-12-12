@@ -87,7 +87,20 @@ const els = {
 
 /* ---- three.js scaffolding (created once) ---- */
 
-const renderer = new THREE.WebGLRenderer({ canvas: els.canvas, antialias: true });
+// A browser with WebGL turned off (or a headless one without a GPU) cannot
+// draw: say so on the page instead of staying at "loading the decoder…".
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: els.canvas, antialias: true });
+} catch (err) {
+  els.status.textContent = "This browser cannot draw 3D: WebGL is turned off or not available.";
+  els.errorPanel.hidden = false;
+  els.errorClass.textContent = "webgl-unavailable";
+  els.errorDetail.textContent = String(err && err.message ? err.message : err);
+  const next = document.getElementById("error-next");
+  if (next) next.textContent = "Turn on hardware acceleration in the browser's settings, or open this page in another browser.";
+  throw err;
+}
 renderer.setClearColor(0x111214); // Portal near-black, as the site's code panels
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 1e7);
