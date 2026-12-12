@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Results — CARDIS</title>
+<meta name="description" content="What CARDIS can do today, in plain words: how many CATIA files it reads, how many parts it shows in 3D, and what each figure means.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
+<!-- chrome:head -->
+<script>try{var t=localStorage.getItem("cardis-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&amp;family=Unbounded:wght@700;800&amp;display=swap">
+<link rel="canonical" href="https://madmanjohnsmith.github.io/cardis/results.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CARDIS">
+<meta property="og:title" content="Results — CARDIS">
+<meta property="og:description" content="What CARDIS can do today, in plain words: how many CATIA files it reads, how many parts it shows in 3D, and what each figure means.">
+<meta property="og:url" content="https://madmanjohnsmith.github.io/cardis/results.html">
+<meta property="og:image" content="https://madmanjohnsmith.github.io/cardis/img/cardis-share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The CARDIS logo, a ring around a solid with a meshed face.">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" hreflang="en" href="https://madmanjohnsmith.github.io/cardis/results.html">
+<link rel="alternate" hreflang="es" href="https://madmanjohnsmith.github.io/cardis/es/results.html">
+<!-- /chrome:head -->
+<link rel="stylesheet" href="style.css">
+</head>
+<body><!-- chrome:nav -->
+<a class="skip" href="#main">Skip to content</a>
+<nav class="top" aria-label="Site"><div class="in"><a class="logo" href="index.html"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="28" stroke="#ff5a36" stroke-width="4.5"/><circle cx="32" cy="32" r="20.5" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="2.4 3.2"/><path d="M32 15.5 46.3 23.75 32 32 17.7 23.75Z" fill="#ff5a36"/><path d="M17.7 23.75 32 32v16.5l-14.3-8.25Z" fill="currentColor"/><path d="M32 32 46.3 23.75v16.5L32 48.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M32 40.25 46.3 32M39.15 27.9v16.5M32 32l7.15 4.12M39.15 27.9 46.3 32M32 40.25l7.15 4.13M39.15 36.02l7.15 4.13" stroke="currentColor" stroke-width="1.2"/></svg>CARDIS</a><div class="links"><a href="viewer/viewer.html">Viewer</a><a class="active" aria-current="page" href="results.html">Results</a><a href="docs.html">Docs</a><a href="gallery.html">Gallery</a><a href="evidence.html">Evidence</a><a href="grind.html">Progress</a><a class="gh" href="https://github.com/MadManJohnSmith/cardis">GitHub</a><a class="lang" hreflang="es" lang="es" href="es/results.html">Español</a></div><button class="theme" type="button" hidden aria-label="Switch between light and dark" title="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg></button></div></nav>
+<!-- /chrome:nav -->
+
+<div class="page"><div class="wrap" id="main">
+
+  <header class="page-head">
+    <h1>Results</h1>
+    <p class="lead">What CARDIS can do today, measured on public CATIA files, and what each number does and does not mean.
+    The full technical record, with every run and its evidence, is further down this page.</p>
+  </header>
+
+  <section class="plain-results" aria-labelledby="plain">
+    <h2 class="sr" id="plain">Results in plain words</h2>
+    <div class="res">
+      <article class="r">
+        <div class="big"><span data-fig="l1.pct">99.66</span><small>%</small></div>
+        <h3>Reads the file</h3>
+        <p>Opens the file and reads its name, CATIA version, units and what it contains: <b><span data-fig="l1.clean">1,745</span> of <span data-fig="l1.total">1,751</span></b> test files.</p>
+        <p class="not">Reading the details does not mean the 3D shape can be shown.</p>
+        <div class="meter"><b data-bar="l1.pct" style="width:99.66%"></b></div>
+        <p class="when">Measured <span data-fig="l1.date">2026-12-12</span></p>
+      </article>
+      <article class="r">
+        <div class="big"><span data-fig="l2.pct">92.69</span><small>%</small></div>
+        <h3>Shows the part in 3D</h3>
+        <p>Turns the part into a clean triangle mesh you can view or export: <b><span data-fig="l2.pass">1,280</span> of <span data-fig="l2.total">1,381</span></b> parts.</p>
+        <p class="not">It does not check how close the mesh is to the real shape. 85 passing parts skipped some geometry, and 740 rely on joins the parser works out instead of reading them (run of 2026-12-12).</p>
+        <div class="meter"><b data-bar="l2.pct" style="width:92.69%"></b></div>
+        <p class="when">Measured <span data-fig="l2.date">2026-12-12</span></p>
+      </article>
+      <article class="r">
+        <div class="big"><span data-fig="v2.pct">91.54</span><small>%</small></div>
+        <h3>Works on files it never saw</h3>
+        <p>The same 3D test on <b><span data-fig="v2.pass">292</span> of <span data-fig="v2.total">319</span></b> parts from <span data-fig="v2.owners">26</span> owners whose files were never used to build or tune the parser.</p>
+        <p class="not">Measured once and never tuned on, so it is the closest test to opening a file of your own.</p>
+        <div class="meter"><b data-bar="v2.pct" style="width:91.54%"></b></div>
+        <p class="when">Measured <span data-fig="v2.date">2026-11-29</span></p>
+      </article>
+      <article class="r">
+        <div class="big">1,362<small> of 1,381</small></div>
+        <h3>Same answer in Python and Rust</h3>
+        <p>The Python tools and the Rust port that runs the browser viewer give the same result on <b>1,362 of 1,381</b> parts. The 19 that differ are known: on 14 only Python adds one extra field, and on 5 the triangle count differs.</p>
+        <p class="not">The earlier 3,266 of 3,266 (Rust) and 1,442 of 1,442 (browser) are from 2026-11-29 and no longer hold for Rust on the current code. The browser check has not been repeated on all parts.</p>
+        <div class="meter"><b style="width:98.62%"></b></div>
+        <p class="when">Checked 2026-12-15 · updated by hand</p>
+      </article>
+      <article class="r research">
+        <div class="big"><span data-fig="exact.pct">44.10</span><small>%</small></div>
+        <h3>Exact CAD solids (research)</h3>
+        <p>Rebuilds the part as an exact STEP solid instead of triangles: <b><span data-fig="exact.count">609</span> of <span data-fig="exact.total">1,381</span></b> parts, up from <span data-fig="exact.prev">530</span> four days earlier.</p>
+        <p class="not">Not the default export yet. Each part allows its own volume tolerance, so a pass is not a tight volume match, and an exact solid does not mean its faces match CATIA's.</p>
+        <div class="meter"><b data-bar="exact.pct" style="width:44.1%"></b></div>
+        <p class="when">Measured <span data-fig="exact.date">2026-12-13</span></p>
+      </article>
+      <article class="r research">
+        <div class="big"><span data-fig="l3.decoded">14</span><small> of <span data-fig="l3.total">23</span></small></div>
+        <h3>Kinds of shapes understood</h3>
+        <p>CATIA stores geometry as 23 kinds of records. <span data-fig="l3.decoded">14</span> are decoded, <span data-fig="l3.negative">3</span> are ruled out with evidence, and <span data-fig="l3.open">6</span> are still open.</p>
+        <p class="not">Cylinders, cones and spheres are recognized from CATIA's stored triangles, not read as exact records.</p>
+        <p class="when">Closed out 2026-11-18</p>
+      </article>
+    </div>
+    <div class="panel honest">
+      <h2>Where it falls short</h2>
+      <p class="lede"><b><span data-fig="l2.fail">101</span> parts give no mesh.</b> In the 2026-12-12 run, 48 of them hold no surface at all, so the most this test can reach today is 1,333 of 1,381 (96.52%).
+      Matching CATIA's own surfaces on the TR-1700 reference model is still far off: 0 of 9 files pass the target, where the goal is 5 of 9 (2026-12-07).
+      R18 files pass 48.3%, and there are no test files yet from R33 to R35.</p>
+    </div>
+    <dl class="gloss">
+      <div><dt>Test files</dt><dd>Public CATIA files downloaded for measuring. Only their details are published, never their bytes.</dd></div>
+      <div><dt>Mesh</dt><dd>The shape as many small triangles, the way games and 3D viewers draw it.</dd></div>
+      <div><dt>Exact solid (STEP)</dt><dd>The shape as true curves and surfaces, the way CAD programs exchange it.</dd></div>
+      <div><dt>Accepted run</dt><dd>A full measurement that loses no part compared with the last one. Only these change the figures.</dd></div>
+    </dl>
+  </section>
+
+  <h2 class="section" id="by-version">By CATIA version</h2>
+  <p class="section-sub">How the 3D test goes for each CATIA release, from the accepted run <code>20261212T020324Z-9a461f</code> (2026-12-12). "Some geometry skipped" means the part gave a mesh but left out shapes the parser could not read; "Joins worked out" means it relies on edges the parser infers instead of reading them. The "Shown in 3D" column sums to 1,280.</p>
+  <div class="table-wrap">
+    <table class="plain" id="l2-versions">
+      <thead><tr><th scope="col">CATIA version</th><th scope="col">Parts</th><th scope="col">Shown in 3D</th><th scope="col">Clean</th><th scope="col">Some geometry skipped</th><th scope="col">Joins worked out</th><th scope="col">Both</th><th scope="col">No mesh</th></tr></thead>
+      <tbody>
+        <tr><td>R19–R21</td><td>948</td><td>932 (98.3%)</td><td>238</td><td>3</td><td>631</td><td>60</td><td>16</td></tr>
+        <tr><td>R15–R18</td><td>158</td><td>127 (80.4%)</td><td>101</td><td>0</td><td>26</td><td>0</td><td>31</td></tr>
+        <tr><td>No CNEXTINFOS marker (no release recorded; 154 carry older V5R8–R14 tokens)</td><td>240</td><td>188 (78.3%)</td><td>151</td><td>22</td><td>15</td><td>0</td><td>52</td></tr>
+        <tr><td>R23–R24</td><td>30</td><td>28 (93.3%)</td><td>22</td><td>0</td><td>6</td><td>0</td><td>2</td></tr>
+        <tr><td>R25+ (R25, R26, R28, R32)</td><td>5</td><td>5 (100%)</td><td>3</td><td>0</td><td>2</td><td>0</td><td>0</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">R18 alone shows 14 of 29 parts (48.3%). R25 to R32 add up to 5 test parts, and there are none from R33 to R35.</p>
+
+  <h2 class="section" id="full">Full technical results</h2>
+  <p class="section-sub">Every figure with its run, its evidence and the exact definitions. This is the same document the repository keeps.</p>
+  <div class="doc-grid">
+    <aside class="toc" aria-label="On this page"><h4>Sections</h4><div id="toc"></div></aside>
+    <article class="doc-pane md" aria-live="polite">
+      <p class="src">Rendered from <a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/results.md">docs/results.md</a>.</p>
+      <div id="doc-body"><p class="status">Loading the full results…</p></div>
+    </article>
+  </div>
+
+  <!-- chrome:footer -->
+<footer><div class="cols"><div><h4>Use it</h4><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><h4>Results</h4><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><h4>Docs</h4><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><h4>Project</h4><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/COMMERCIAL.md">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. The Python package is now cardis; the repository keeps the old name for now. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
+<!-- /chrome:footer -->
+
+</div></div>
+<script src="markdown.js"></script>
+<script src="common.js"></script>
+<script src="fitness.js"></script>
+<script src="figures.js"></script>
+<script>
+{
+  const body = document.getElementById("doc-body");
+  const toc = document.getElementById("toc");
+  fetch("docs/results.md", { cache: "no-cache" })
+    .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
+    .then(text => {
+      body.innerHTML = window.MD.renderMarkdown(text, { path: "docs/results.md", route: window.MD.siteRoute });
+      const h1 = body.querySelector("h1");
+      if (h1) h1.remove();
+      toc.innerHTML = Array.from(body.querySelectorAll("h2")).map(h =>
+        '<a href="#' + h.id + '">' + h.textContent.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])) + "</a>").join("");
+      if (location.hash) { const t = document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView(); }
+    })
+    .catch(e => {
+      body.innerHTML = '<p class="status err">Could not load the full results (' + e.message +
+        '). Read them on <a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/results.md">GitHub</a>.</p>';
+    });
+}</script>
+</body>
+</html>

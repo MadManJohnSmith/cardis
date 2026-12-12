@@ -423,7 +423,7 @@ export function buildCurvesGroup(curves, material = null) {
     return group;
   }
 
-  const mat = material || new THREE.LineBasicMaterial({ color: 0x38e1ff });
+  const mat = material || new THREE.LineBasicMaterial({ color: 0x9fe3d6 });
   for (const loop of curves) {
     if (!loop || loop.length < 6) continue;
     const geom = new THREE.BufferGeometry();
@@ -627,7 +627,7 @@ export class AssemblyScene {
     this.edgesEnabled = true;
     /** @type {THREE.LineBasicMaterial} Shared dark subtle edge-line material */
     this.edgesMaterial = new THREE.LineBasicMaterial({
-      color: 0x16202e,
+      color: 0x1c1d20,
       transparent: true,
       opacity: 0.85,
     });
@@ -831,13 +831,31 @@ export class AssemblyScene {
     const decodeFn = options.decodeExport;
 
     // 1. Resolve and decode geometries
-    for (const record of productDoc.instances) {
+    for (let index = 0; index < productDoc.instances.length; index += 1) {
+      const record = productDoc.instances[index];
       const partNumber = record.part_number;
-      if (!partNumber) continue;
+      if (!partNumber) {
+        options.onProgress?.({ completed: index + 1, total: productDoc.instances.length });
+        continue;
+      }
 
       if (!this.geometryPool.has(partNumber) && catalog && typeof catalog.resolvePart === "function") {
         const catEntry = catalog.resolvePart(partNumber);
-        if (catEntry && typeof catEntry.getBytes === "function" && decodeFn) {
+        if (catEntry && typeof catEntry.getGeometry === "function") {
+          try {
+            const decoded = await catEntry.getGeometry();
+            if (decoded && decoded.geometry) {
+              this.registerGeometry(
+                partNumber,
+                decoded.geometry,
+                decoded.curves || null,
+                decoded.summary || null,
+              );
+            }
+          } catch (err) {
+            console.warn(`Failed to load predecoded geometry for part "${partNumber}":`, err);
+          }
+        } else if (catEntry && typeof catEntry.getBytes === "function" && decodeFn) {
           try {
             const bytes = await catEntry.getBytes();
             if (bytes && bytes.length > 0) {
@@ -854,6 +872,7 @@ export class AssemblyScene {
           }
         }
       }
+      options.onProgress?.({ completed: index + 1, total: productDoc.instances.length, partNumber });
     }
 
     // 2. Instantiate all declared instances

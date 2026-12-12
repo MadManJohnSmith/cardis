@@ -1,45 +1,95 @@
-/* Shared chrome for the catpart-parser Pages site: nav, footer, helpers.
-   Each page carries <nav data-page="index|format|viewer|gallery|evidence|grind"></nav>
-   and a <footer data-common></footer> placeholder. */
+/* Shared behaviour for the CARDIS Pages site. The top bar and footer are plain
+   HTML written into every page by scripts/site_chrome.py, so they work without
+   JavaScript; this file only adds the Copy buttons on code blocks:
+   <div class="codebox"><button class="copy">…</button><pre>…</pre></div> */
 (function () {
-  var PAGES = [
-    ["index", "Home", "index.html"],
-    ["format", "Format docs", "format.html"],
-    ["viewer", "Viewer", "viewer.html"],
-    ["gallery", "Gallery", "gallery.html"],
-    ["evidence", "Evidence", "evidence.html"],
-    ["grind", "The grind", "grind.html"],
-    ["repo", "GitHub", "https://github.com/MadManJohnSmith/catpart-parser"],
-  ];
-  var current = document.querySelector("nav[data-page]");
-  var here = current ? current.getAttribute("data-page") : "index";
-  var isSubdir = (here === "viewer");
-  var links = PAGES.map(function (p) {
-    var cls = p[0] === here ? ' class="active"' : "";
-    var href = p[2];
-    if (p[0] === "repo") {
-      href = p[2];
-    } else if (isSubdir) {
-      href = (p[0] === "viewer") ? "viewer.html" : "../" + p[2];
-    } else {
-      href = (p[0] === "viewer") ? "viewer/viewer.html" : p[2];
-    }
-    return '<a' + cls + ' href="' + href + '">' + p[1] + "</a>";
-  }).join("");
-  if (current) {
-    current.innerHTML =
-      '<div class="logo">' +
-      '<svg viewBox="0 0 32 32" fill="none"><rect width="32" height="32" rx="7" fill="#101a2e"/>' +
-      '<path d="M22 10a8 8 0 1 0 0 12" stroke="#38e1ff" stroke-width="3.5" stroke-linecap="round"/></svg>' +
-      "catpart-parser</div>" +
-      '<div class="links">' + links + "</div>";
+  var es = document.documentElement.lang === "es";
+  var words = es ? { copy: "Copiar", done: "Copiado", fail: "No se pudo copiar" }
+                 : { copy: "Copy", done: "Copied", fail: "Copy failed" };
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest(".copy") : null;
+    if (!b) return;
+    var pre = b.parentNode.querySelector("pre");
+    var text = Array.prototype.map.call(pre.querySelectorAll(".cmd"), function (n) { return n.textContent; }).join("\n") || pre.textContent;
+    var done = function (ok) { b.textContent = ok ? words.done : words.fail; setTimeout(function () { b.textContent = words.copy; }, 1600); };
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+    else done(false);
+  });
+
+  // Language offer: on an English page that has a Spanish version, a reader
+  // whose browser prefers Spanish is offered it once. Nothing switches by itself.
+  var alt = document.querySelector('link[rel="alternate"][hreflang="es"]');
+  var main = document.getElementById("main");
+  var wants = (navigator.languages || [navigator.language || ""]).some(function (l) { return /^es\b/i.test(l); });
+  var seen = false;
+  try { seen = localStorage.getItem("cardis-lang-offer") === "no"; } catch (e) {}
+  if (!es && alt && main && wants && !seen) {
+    var here = location.pathname.replace(/[^/]*$/, "");
+    var target = alt.getAttribute("href").replace(/^https?:\/\/[^/]+\/[^/]+\//, "");
+    var depth = (document.querySelector('link[rel="stylesheet"][href$="style.css"]') || { getAttribute: function () { return "style.css"; } })
+      .getAttribute("href").replace(/style\.css$/, "");
+    var box = document.createElement("p");
+    box.className = "lang-offer";
+    box.setAttribute("lang", "es");
+    box.innerHTML = '¿Prefieres leer en español? <a href="' + depth + (target || "es/") + '">Ver esta página en español</a>' +
+      '<button type="button">No, gracias</button>';
+    box.querySelector("button").addEventListener("click", function () {
+      try { localStorage.setItem("cardis-lang-offer", "no"); } catch (e) {}
+      box.remove();
+    });
+    main.insertBefore(box, main.firstChild);
   }
-  var footer = document.querySelector("footer[data-common]");
-  if (footer) {
-    footer.innerHTML =
-      "Open-source CATIA V5 parsing, measured on a public 1,824-file corpus. Fitness published " +
-      "locally by <code>scripts/publish_fitness.py</code> (ADR-0003); the README badge stays L1 " +
-      "(ADR-0001). Every figure on this site mirrors committed evidence or an accepted run — " +
-      '<a href="https://github.com/MadManJohnSmith/catpart-parser/tree/main/docs/evidence">browse the evidence</a>.';
+
+  // Theme button in the top bar: switches light/dark and remembers the
+  // choice (applied early by the snippet in each page's head). Without
+  // JavaScript the button stays hidden and the system theme applies.
+  var themeBtn = document.querySelector("nav.top .theme");
+  if (themeBtn) {
+    themeBtn.hidden = false;
+    var current = function () {
+      var set = document.documentElement.getAttribute("data-theme");
+      if (set) return set;
+      return window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    };
+    var label = function () { themeBtn.setAttribute("aria-pressed", String(current() === "light")); };
+    label();
+    themeBtn.addEventListener("click", function () {
+      var next = current() === "light" ? "dark" : "light";
+      document.documentElement.setAttribute("data-theme", next);
+      try { localStorage.setItem("cardis-theme", next); } catch (e) {}
+      label();
+      document.dispatchEvent(new CustomEvent("cardis-theme"));
+    });
+  }
+
+  // Start downloading the viewer's files when a visitor points at, focuses
+  // or touches a link to it, so it opens sooner. The browser keeps them for
+  // the next page; nothing runs here. Skipped when the visitor asks to
+  // save data, and on the viewer itself.
+  var here = document.currentScript && document.currentScript.src;
+  if (here && !/\/viewer\.html/.test(location.pathname)) {
+    var root = new URL("./", here);
+    var VIEWER_FILES = ["viewer.js", "three.module.min.js", "pkg/port.js", "pkg/port_bg.wasm", "assembly_ui.js",
+      "assembly_scene.js", "cadviews.js", "catalog.js", "gate.js", "ingest.js", "submarine.js", "viewer.css", "i18n.js"];
+    var warmed = false;
+    var warm = function () {
+      if (warmed) return;
+      warmed = true;
+      if (navigator.connection && navigator.connection.saveData) return;
+      VIEWER_FILES.forEach(function (f) {
+        var l = document.createElement("link");
+        l.rel = "prefetch";
+        l.href = new URL("viewer/" + f, root).href;
+        document.head.appendChild(l);
+      });
+    };
+    ["pointerover", "focusin", "touchstart", "dragenter"].forEach(function (type) {
+      document.addEventListener(type, function (e) {
+        // A file dragged over the page is on its way to the viewer too.
+        if (e.type === "dragenter") { warm(); return; }
+        var a = e.target && e.target.closest && e.target.closest('a[href*="viewer.html"]');
+        if (a) warm();
+      }, { capture: true, passive: true });
+    });
   }
 })();

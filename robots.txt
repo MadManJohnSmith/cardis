@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://madmanjohnsmith.github.io/cardis/sitemap.xml

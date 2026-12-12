@@ -3,36 +3,85 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>The grind — catpart-parser</title>
-<meta name="description" content="The #34 timeline: laws decoded, hypotheses refuted, fitness rows accepted — and where the remaining mass sits.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1120'/%3E%3Cpath d='M22 10a8 8 0 1 0 0 12' stroke='%2338e1ff' stroke-width='3.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<title>Progress log — CARDIS</title>
+<meta name="description" content="How CARDIS got here: dated milestones, the measurement chart and the full working log.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
+<!-- chrome:head -->
+<script>try{var t=localStorage.getItem("cardis-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&amp;family=Unbounded:wght@700;800&amp;display=swap">
+<link rel="canonical" href="https://madmanjohnsmith.github.io/cardis/grind.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CARDIS">
+<meta property="og:title" content="Progress log — CARDIS">
+<meta property="og:description" content="How CARDIS got here: dated milestones, the measurement chart and the full working log.">
+<meta property="og:url" content="https://madmanjohnsmith.github.io/cardis/grind.html">
+<meta property="og:image" content="https://madmanjohnsmith.github.io/cardis/img/cardis-share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The CARDIS logo, a ring around a solid with a meshed face.">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<!-- /chrome:head -->
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
-<div class="page"><div class="wrap">
+<body><!-- chrome:nav -->
+<a class="skip" href="#main">Skip to content</a>
+<nav class="top" aria-label="Site"><div class="in"><a class="logo" href="index.html"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="28" stroke="#ff5a36" stroke-width="4.5"/><circle cx="32" cy="32" r="20.5" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="2.4 3.2"/><path d="M32 15.5 46.3 23.75 32 32 17.7 23.75Z" fill="#ff5a36"/><path d="M17.7 23.75 32 32v16.5l-14.3-8.25Z" fill="currentColor"/><path d="M32 32 46.3 23.75v16.5L32 48.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M32 40.25 46.3 32M39.15 27.9v16.5M32 32l7.15 4.12M39.15 27.9 46.3 32M32 40.25l7.15 4.13M39.15 36.02l7.15 4.13" stroke="currentColor" stroke-width="1.2"/></svg>CARDIS</a><div class="links"><a href="viewer/viewer.html">Viewer</a><a href="results.html">Results</a><a href="docs.html">Docs</a><a href="gallery.html">Gallery</a><a href="evidence.html">Evidence</a><a class="active" aria-current="page" href="grind.html">Progress</a><a class="gh" href="https://github.com/MadManJohnSmith/cardis">GitHub</a><a class="lang" hreflang="es" lang="es" href="es/index.html">Español</a></div><button class="theme" type="button" hidden aria-label="Switch between light and dark" title="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg></button></div></nav>
+<!-- /chrome:nav -->
 
-  <nav data-page="grind"></nav>
+<div class="page"><div class="wrap" id="main">
 
-  <div class="page-head">
-    <div class="crumb">issue #34 · G6</div>
-    <h1>The grind to the 80% bar</h1>
-    <p class="lead">L2 geometry-sanity climbed from a 5.50% baseline to 90.44% (1,249/1,381) on the 2026-11-29 accepted run, after W28 added
-    the face-GP extra-variant records (+2 parts, 13 parts changed, 0 pass&rarr;fail) to the W26 compact see-body route (+80 parts) on top of the 2026-11-23/24 close-out (unified 4-bit facet law and the W3/W15 exact-surface
-    route; Submarino 98.02% = 742/757). The 2026-11-22 marathon added multi-region composite reads (Submarino 58.92% &rarr; 92.87%), and Phase 4 closed at 74.80%
-    in four days during the grind. Every entry below is a merged commit or a measured fitness pass — analyses that failed are recorded as refutations, not
-    smoothed away. Corrections are dated, never massaged.</p>
+  <header class="page-head">
+    <h1>Progress log</h1>
+    <p class="lead">How the work got here, step by step. Below the chart is the full working log, in the project's own
+    technical words: what was decoded, which ideas were ruled out, and every accepted measurement.</p>
+  </header>
+  <ol class="milestones">
+    <li><b>2026-11-10</b><span>First measurement of how many parts turn into a mesh: the starting line.</span></li>
+    <li><b>2026-11-13</b><span>Mesh work closed its first phase at the 74.80% target, the most that was measurable then.</span></li>
+    <li><b>2026-11-18</b><span>The planned phases closed at version 1.0, with the browser viewer and assemblies working.</span></li>
+    <li><b>2026-11-29</b><span>Tested once on 319 parts it had never seen: 292 passed.</span></li>
+    <li><b>2026-12-12</b><span>Latest accepted run: <span data-fig="l2.pass">1,280</span> of <span data-fig="l2.total">1,381</span> parts become a mesh, with no part lost.</span></li>
+    <li><b>2026-12-13</b><span>Exact solids, a research track, reach 609 of 1,381 parts.</span></li>
+  </ol>
+
+  <div class="panel">
+    <h2>Parts turned into a mesh, run by run</h2>
+    <p class="lede">Covers the accepted L2 runs, 2026-11-10 to 2026-12-12.</p>
+    <p class="lede">Only accepted runs count: a run is accepted when it loses no part. A pass means the part gave a clean,
+    non-empty mesh; it does not measure how close the mesh is to the real geometry. Held-out parts are never used to tune the decoder.</p>
+    <div class="legend">
+      <span><span class="sw" style="background:var(--accent)"></span>Dev parts (1,381)</span>
+      <span><span class="sw" style="background:var(--ink)"></span>Held-out parts (61)</span>
+      <span><span class="sw" style="background:repeating-linear-gradient(90deg,var(--warn) 0 6px,transparent 6px 12px)"></span>Original 80% target</span>
+      <span><span class="sw" style="background:repeating-linear-gradient(90deg,var(--ink-faint) 0 3px,transparent 3px 7px)"></span>74.80% target set at the Phase 4 close (2026-11-13)</span>
+    </div>
+    <div id="chart"></div>
   </div>
 
+  <h2 class="section">The working log</h2>
+  <p class="section-sub">Each entry is a merged change or a measurement. Ideas that failed stay in, marked as ruled out, with their date. The summary in the project's own words:</p>
+  <p class="lede">The historical #34 grind reached 90.44% (1,249/1,381) on the 2026-11-29 accepted run, after W28 added
+    the face-GP extra-variant records (+2 parts, 13 parts changed, 0 pass&rarr;fail) to the W26 compact see-body route (+80 parts) on top of the 2026-11-23/24 close-out (unified 4-bit facet law and the W3/W15 exact-surface
+    route; Submarino 98.02% = 742/757). The 2026-11-22 marathon added multi-region composite reads (Submarino 58.92% &rarr; 92.87%), and Phase 4 closed at 74.80%
+    on 2026-11-13, three days after the 2026-11-10 baseline. The latest accepted run, <code>20261212T020324Z-9a461f</code>, is now at 92.69% (1,280/1,381 Dev) and 61/61 held-out, with 31 Dev gains, 4 held-out gains and no losses; beside the raw rate, adjusted (documented negatives credited) is 96.16% (1,328/1,381 Dev) for L2 and 100.00% (1,751/1,751) for L1. Every entry below is a merged commit or a measured fitness pass — analyses that failed are recorded as refutations, not
+    smoothed away. Corrections are dated, never massaged.</p>
   <div class="tl" id="tl"></div>
 
-  <h2 class="section">Where the mass sits</h2>
+  <h2 class="section">Where the remaining failures are</h2>
   <p class="section-sub" id="cls-sub"></p>
   <div class="cls-grid" id="cls-grid"></div>
 
-  <footer data-common></footer>
+  <!-- chrome:footer -->
+<footer><div class="cols"><div><h4>Use it</h4><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><h4>Results</h4><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><h4>Docs</h4><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><h4>Project</h4><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/COMMERCIAL.md">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. The Python package is now cardis; the repository keeps the old name for now. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
+<!-- /chrome:footer -->
 
 </div></div>
 
+<script src="fitness.js"></script>
+<script src="figures.js"></script>
 <script src="grind-data.js"></script>
 <script src="common.js"></script>
 <script>
@@ -48,7 +97,7 @@
     var k = KIND_LABEL[e.kind] || KIND_LABEL.law;
     var ref = [];
     if (e.run) ref.push("run " + e.run);
-    if (e.commit) ref.push('<a href="https://github.com/MadManJohnSmith/catpart-parser/commit/' + e.commit + '">' + e.commit + "</a>");
+    if (e.commit) ref.push('<a href="https://github.com/MadManJohnSmith/cardis/commit/' + e.commit + '">' + e.commit + "</a>");
     return '<div class="tl-entry kind-' + e.kind + '">' +
       '<div class="tl-head"><span class="tl-date">' + e.date + '</span>' +
       '<span class="tl-stage">' + e.stage + '</span>' +
@@ -59,10 +108,18 @@
   }).join("");
 
   var c = D.classes;
+  var lr = c.latest_row;
+  var adjusted = "";
+  if (lr.adjusted) {
+    adjusted = " · counting the parts proven to have nothing to show as done: L2 " +
+      lr.adjusted.L2.dev.pass + "/" + lr.adjusted.L2.dev.total + " (" +
+      lr.adjusted.L2.dev.pct + "%), L1 " + lr.adjusted.L1.dev.clean + "/" +
+      lr.adjusted.L1.dev.total + " (" + lr.adjusted.L1.dev.pct + "%)";
+  }
   document.getElementById("cls-sub").textContent =
-    "Latest accepted run: dev " + c.latest_row.dev.pass + "/" + c.latest_row.dev.total +
-    " (" + c.latest_row.dev.pct + "%), held-out " + c.latest_row.held_out.pass + "/" +
-    c.latest_row.held_out.total + " (" + c.latest_row.held_out.pct + "%) — run " + c.latest_row.run_id + ".";
+    "The parts that still fail, grouped by cause. Latest accepted run: Dev " + lr.dev.pass + "/" + lr.dev.total +
+    " (" + lr.dev.pct + "%), held-out " + lr.held_out.pass + "/" +
+    lr.held_out.total + " (" + lr.held_out.pct + "%)" + adjusted + " — run " + lr.run_id + ".";
 
   function table(rows, cols) {
     return "<table>" + rows.map(function (r) {
@@ -99,9 +156,75 @@
     '<div class="cls-card"><h3>Failure classes at the 2026-11-10 baseline</h3>' +
     '<div class="src">committed census · population ' + c.baseline_census.population + " parts (dev + held-out)</div>" +
     table(c.baseline_census.rows, ["class", "n", "note"]) + "</div>" +
-    '<div class="cls-card"><h3>The 93 fail-closed stores, partitioned</h3>' +
+    '<div class="cls-card"><h3>The 386 stores that fail closed or export but fail, partitioned</h3>' +
     '<div class="src">' + c.fail_closed_stores.source + "</div>" +
     table(c.fail_closed_stores.rows, ["family", "n", "stage8"]) + "</div>";
+})();
+</script>
+<script>
+(function () {
+  var doc = window.FITNESS_HISTORY;
+  var runs = doc && doc.runs ? doc.runs : [];
+  var l2 = runs.filter(function (r) { return r.l2; });
+  var last = runs.length ? runs[runs.length - 1] : null;
+
+  var W = 900, H = 320, PAD_L = 46, PAD_R = 18, PAD_T = 18, PAD_B = 34;
+  var el = document.getElementById("chart");
+  if (!el) return;
+  if (l2.length < 2) {
+    el.innerHTML = '<p class="status" style="padding:18px 4px">Trend pending: publish with' +
+      ' <code>scripts/publish_fitness.py</code> to embed the accepted-run history.</p>';
+    return;
+  }
+  var xs = l2.map(function (r, i) { return PAD_L + (W - PAD_L - PAD_R) * i / (l2.length - 1); });
+  var xy = function (pct, i) {
+    return [xs[i], PAD_T + (H - PAD_T - PAD_B) * (1 - pct / 100)];
+  };
+  var path = function (key) {
+    return l2.map(function (r, i) {
+      var p = xy(key === "ho" ? r.l2["held-out"].pct : r.l2.dev.pct, i);
+      return (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1);
+    }).join(" ");
+  };
+  var grid = [0, 20, 40, 60, 80, 100].map(function (g) {
+    var y = PAD_T + (H - PAD_T - PAD_B) * (1 - g / 100);
+    var lbl = '<text x="' + (PAD_L - 8) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" style="fill:var(--ink-faint)">' + g + '</text>';
+    if (g === 80) {
+      return '<line x1="' + PAD_L + '" y1="' + y + '" x2="' + (W - PAD_R) + '" y2="' + y + '" style="stroke:var(--warn)" stroke-width="1.4" stroke-dasharray="7 6" opacity=".75"/>' + lbl;
+    }
+    return '<line x1="' + PAD_L + '" y1="' + y + '" x2="' + (W - PAD_R) + '" y2="' + y + '" style="stroke:var(--card-edge)" stroke-width="1"/>' + lbl;
+  }).join("") + (function () {
+    var y = PAD_T + (H - PAD_T - PAD_B) * (1 - 74.8 / 100);
+    return '<line x1="' + PAD_L + '" y1="' + y + '" x2="' + (W - PAD_R) + '" y2="' + y + '" style="stroke:var(--ink-faint)" stroke-width="1.2" stroke-dasharray="3 4" opacity=".75"/>';
+  })();
+
+  var dots = function (key, color) {
+    return l2.map(function (r, i) {
+      var p = xy(key === "ho" ? r.l2["held-out"].pct : r.l2.dev.pct, i);
+      return '<circle cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3.4" style="fill:var(--card);stroke:' + color + '" stroke-width="2"/>';
+    }).join("");
+  };
+  var labels = l2.map(function (r, i) {
+    return '<text x="' + xs[i] + '" y="' + (H - 10) + '" text-anchor="middle" font-size="11" style="fill:var(--ink-faint)">' + r.timestamp.slice(5, 10) + '</text>';
+  }).join("");
+
+  var lastP = xy(l2[l2.length - 1].l2.dev.pct, l2.length - 1);
+  var firstP = xy(l2[0].l2.dev.pct, 0);
+  var notes =
+    '<text x="' + (lastP[0] - 10) + '" y="' + (lastP[1] - 12) + '" text-anchor="end" font-size="12.5" font-weight="700" style="fill:var(--link)">' +
+      l2[l2.length - 1].l2.dev.pct.toFixed(2) + '%</text>' +
+    '<text x="' + (firstP[0] + 8) + '" y="' + (firstP[1] + 18) + '" font-size="12" style="fill:var(--ink-dim)">baseline ' +
+      l2[0].l2.dev.pct.toFixed(2) + '%</text>';
+
+  el.innerHTML =
+    '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Share of Dev parts turned into a mesh across accepted fitness runs, from ' +
+      l2[0].l2.dev.pct.toFixed(2) + '% to ' + l2[l2.length - 1].l2.dev.pct.toFixed(2) + '%">' +
+    grid +
+    '<path d="' + path("ho") + '" fill="none" style="stroke:var(--ink)" stroke-width="2.2" stroke-linejoin="round" opacity=".9"/>' +
+    '<path d="' + path("dev") + '" fill="none" style="stroke:var(--accent)" stroke-width="2.6" stroke-linejoin="round"/>' +
+    dots("ho", "var(--ink)") + dots("dev", "var(--accent)") +
+    labels + notes +
+    "</svg>";
 })();
 </script>
 </body>

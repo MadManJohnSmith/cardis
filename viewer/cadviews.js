@@ -430,14 +430,38 @@ export function createCadOrbit(camera, canvas, opts = {}) {
   /* --- the user interaction (the orbit.js grammar) ---------------- */
 
   if (canvas) {
+    // One pointer orbits; two (a pinch on a touch screen) dolly like the
+    // wheel, by the ratio of the finger spread between two moves.
+    const pointers = new Map();
+    let pinch = 0;
+    const spread = () => {
+      const [a, b] = [...pointers.values()];
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    };
     canvas.addEventListener("pointerdown", (ev) => {
       cancelTransition();
-      state.dragging = true;
+      pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      canvas.setPointerCapture(ev.pointerId);
+      if (pointers.size === 2) {
+        state.dragging = false;
+        pinch = spread();
+        return;
+      }
+      state.dragging = pointers.size === 1;
       state.lastX = ev.clientX;
       state.lastY = ev.clientY;
-      canvas.setPointerCapture(ev.pointerId);
     });
     canvas.addEventListener("pointermove", (ev) => {
+      if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (pointers.size === 2) {
+        const now = spread();
+        if (pinch > 0 && now > 0) {
+          state.radius = Math.min(Math.max(state.radius * (pinch / now), 0.01), 1e7);
+          apply();
+        }
+        pinch = now;
+        return;
+      }
       if (!state.dragging) return;
       const dx = ev.clientX - state.lastX;
       const dy = ev.clientY - state.lastY;
@@ -449,7 +473,16 @@ export function createCadOrbit(camera, canvas, opts = {}) {
       apply();
     });
     const endDrag = (ev) => {
+      pointers.delete(ev.pointerId);
+      pinch = 0;
       state.dragging = false;
+      if (pointers.size === 1) {
+        // The finger left on the screen carries on orbiting from where it is.
+        const [rest] = pointers.values();
+        state.dragging = true;
+        state.lastX = rest.x;
+        state.lastY = rest.y;
+      }
       if (ev.pointerId !== undefined) {
         try {
           canvas.releasePointerCapture(ev.pointerId);
@@ -478,6 +511,21 @@ export function createCadOrbit(camera, canvas, opts = {}) {
     update: apply,
     setMode,
     setPreset,
+    /* The orbit pose as plain numbers, for a link that reopens this view. */
+    pose() {
+      const u = state.upAxis;
+      return { az: state.az, pol: state.pol, radius: state.radius, target: [state.target.x, state.target.y, state.target.z], up: [u.x, u.y, u.z] };
+    },
+    setPose(p) {
+      cancelTransition();
+      state.az = p.az;
+      state.pol = p.pol;
+      state.radius = Math.min(Math.max(p.radius, 0.01), 1e7);
+      state.target.set(p.target[0], p.target[1], p.target[2]);
+      if (p.up) state.upAxis.set(p.up[0], p.up[1], p.up[2]).normalize();
+      state.currentView = null;
+      apply();
+    },
     /* The pose readout for the scripted checks (window.viewer.view). */
     readout() {
       const dir = camera.position.clone().sub(state.target).normalize();

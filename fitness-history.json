@@ -761,6 +761,369 @@
           "pending-merge": 0
         }
       }
+    },
+    {
+      "run_id": "20261211T083831Z-5ec009",
+      "timestamp": "2026-12-11T08:38:31Z",
+      "dev": {
+        "clean": 1745,
+        "total": 1751,
+        "pct": 99.66
+      },
+      "l2": {
+        "dev": {
+          "pass": 1266,
+          "total": 1381,
+          "pct": 91.67
+        },
+        "held-out": {
+          "pass": 61,
+          "total": 61,
+          "pct": 100.0
+        }
+      },
+      "l3": {
+        "resolved": 23,
+        "total": 23,
+        "pct": 100.0,
+        "by_outcome": {
+          "decoded": 14,
+          "documented-negative": 3,
+          "documented-open": 6,
+          "candidate": 0,
+          "pending-merge": 0
+        }
+      }
+    },
+    {
+      "run_id": "20261211T213538Z-9079f6",
+      "timestamp": "2026-12-11T21:35:38Z",
+      "dev": {
+        "clean": 1745,
+        "total": 1751,
+        "pct": 99.66
+      },
+      "l2": {
+        "dev": {
+          "pass": 1267,
+          "total": 1381,
+          "pct": 91.75
+        },
+        "held-out": {
+          "pass": 61,
+          "total": 61,
+          "pct": 100.0
+        }
+      },
+      "l3": {
+        "resolved": 23,
+        "total": 23,
+        "pct": 100.0,
+        "by_outcome": {
+          "decoded": 14,
+          "documented-negative": 3,
+          "documented-open": 6,
+          "candidate": 0,
+          "pending-merge": 0
+        }
+      }
+    },
+    {
+      "run_id": "20261211T221938Z-514e45",
+      "timestamp": "2026-12-11T22:19:38Z",
+      "dev": {
+        "clean": 1745,
+        "total": 1751,
+        "pct": 99.66
+      },
+      "l2": {
+        "dev": {
+          "pass": 1268,
+          "total": 1381,
+          "pct": 91.82
+        },
+        "held-out": {
+          "pass": 61,
+          "total": 61,
+          "pct": 100.0
+        }
+      },
+      "l3": {
+        "resolved": 23,
+        "total": 23,
+        "pct": 100.0,
+        "by_outcome": {
+          "decoded": 14,
+          "documented-negative": 3,
+          "documented-open": 6,
+          "candidate": 0,
+          "pending-merge": 0
+        }
+      }
+    },
+    {
+      "run_id": "20261211T225523Z-234f8b",
+      "timestamp": "2026-12-11T22:55:23Z",
+      "dev": {
+        "clean": 1745,
+        "total": 1751,
+        "pct": 99.66
+      },
+      "l2": {
+        "dev": {
+          "pass": 1270,
+          "total": 1381,
+          "pct": 91.96
+        },
+        "held-out": {
+          "pass": 61,
+          "total": 61,
+          "pct": 100.0
+        }
+      },
+      "l3": {
+        "resolved": 23,
+        "total": 23,
+        "pct": 100.0,
+        "by_outcome": {
+          "decoded": 14,
+          "documented-negative": 3,
+          "documented-open": 6,
+          "candidate": 0,
+          "pending-merge": 0
+        }
+      }
+    },
+    {
+      "run_id": "20261211T232754Z-ea7c07",
+      "timestamp": "2026-12-11T23:27:54Z",
+      "dev": {
+        "clean": 1745,
+        "total": 1751,
+        "pct": 99.66
+      },
+      "l2": {
+        "dev": {
+          "pass": 1272,
+          "total": 1381,
+          "pct": 92.11
+        },
+        "held-out": {
+          "pass": 61,
+          "total": 61,
+          "pct": 100.0
+        }
+      },
+      "l3": {
+        "resolved": 23,
+        "total": 23,
+        "pct": 100.0,
+        "by_outcome": {
+          "decoded": 14,
+          "documented-negative": 3,
+          "documented-open": 6,
+          "candidate": 0,
+          "pending-merge": 0
+        }
+      }
+    },
+    {
+      "run_id": "20261212T000004Z-0bfab4",
+      "timestamp": "2026-12-12T00:00:04Z",
+      "dev": {
+        "clean": 1745,
+        "total": 1751,
+        "pct": 99.66
+      },
+      "l2": {
+        "dev": {
+          "pass": 1275,
+          "total": 1381,
+          "pct": 92.32
+        },
+        "held-out": {
+          "pass": 61,
+          "total": 61,
+          "pct": 100.0
+        }
+      },
+      "l3": {
+        "resolved": 23,
+        "total": 23,
+        "pct": 100.0,
+        "by_outcome": {
+          "decoded": 14,
+          "documented-negative": 3,
+          "documented-open": 6,
+          "candidate": 0,
+          "pending-merge": 0
+        }
+      }
+    },
+    {
+      "run_id": "20261212T002047Z-17fe99",
+      "timestamp": "2026-12-12T00:20:47Z",
+      "dev": {
+        "clean": 1745,
+        "total": 1751,
+        "pct": 99.66
+      },
+      "l2": {
+        "dev": {
+          "pass": 1276,
+          "total": 1381,
+          "pct": 92.4
+        },
+        "held-out": {
+          "pass": 61,
+          "total": 61,
+          "pct": 100.0
+        }
+      },
+      "l3": {
+        "resolved": 23,
+        "total": 23,
+        "pct": 100.0,
+        "by_outcome": {
+          "decoded": 14,
+          "documented-negative": 3,
+          "documented-open": 6,
+          "candidate": 0,
+          "pending-merge": 0
+        }
+      }
+    },
+    {
+      "run_id": "20261212T003327Z-00bbf7",
+      "timestamp": "2026-12-12T00:33:27Z",
+      "dev": {
+        "clean": 1745,
+        "total": 1751,
+        "pct": 99.66
+      },
+      "l2": {
+        "dev": {
+          "pass": 1277,
+          "total": 1381,
+          "pct": 92.47
+        },
+        "held-out": {
+          "pass": 61,
+          "total": 61,
+          "pct": 100.0
+        }
+      },
+      "l3": {
+        "resolved": 23,
+        "total": 23,
+        "pct": 100.0,
+        "by_outcome": {
+          "decoded": 14,
+          "documented-negative": 3,
+          "documented-open": 6,
+          "candidate": 0,
+          "pending-merge": 0
+        }
+      }
+    },
+    {
+      "run_id": "20261212T010808Z-6cd6c4",
+      "timestamp": "2026-12-12T01:08:08Z",
+      "dev": {
+        "clean": 1745,
+        "total": 1751,
+        "pct": 99.66
+      },
+      "l2": {
+        "dev": {
+          "pass": 1278,
+          "total": 1381,
+          "pct": 92.54
+        },
+        "held-out": {
+          "pass": 61,
+          "total": 61,
+          "pct": 100.0
+        }
+      },
+      "l3": {
+        "resolved": 23,
+        "total": 23,
+        "pct": 100.0,
+        "by_outcome": {
+          "decoded": 14,
+          "documented-negative": 3,
+          "documented-open": 6,
+          "candidate": 0,
+          "pending-merge": 0
+        }
+      }
+    },
+    {
+      "run_id": "20261212T014109Z-3001e0",
+      "timestamp": "2026-12-12T01:41:09Z",
+      "dev": {
+        "clean": 1745,
+        "total": 1751,
+        "pct": 99.66
+      },
+      "l2": {
+        "dev": {
+          "pass": 1279,
+          "total": 1381,
+          "pct": 92.61
+        },
+        "held-out": {
+          "pass": 61,
+          "total": 61,
+          "pct": 100.0
+        }
+      },
+      "l3": {
+        "resolved": 23,
+        "total": 23,
+        "pct": 100.0,
+        "by_outcome": {
+          "decoded": 14,
+          "documented-negative": 3,
+          "documented-open": 6,
+          "candidate": 0,
+          "pending-merge": 0
+        }
+      }
+    },
+    {
+      "run_id": "20261212T020324Z-9a461f",
+      "timestamp": "2026-12-12T02:03:24Z",
+      "dev": {
+        "clean": 1745,
+        "total": 1751,
+        "pct": 99.66
+      },
+      "l2": {
+        "dev": {
+          "pass": 1280,
+          "total": 1381,
+          "pct": 92.69
+        },
+        "held-out": {
+          "pass": 61,
+          "total": 61,
+          "pct": 100.0
+        }
+      },
+      "l3": {
+        "resolved": 23,
+        "total": 23,
+        "pct": 100.0,
+        "by_outcome": {
+          "decoded": 14,
+          "documented-negative": 3,
+          "documented-open": 6,
+          "candidate": 0,
+          "pending-merge": 0
+        }
+      }
     }
   ]
 }
