@@ -49,8 +49,8 @@ The following changes are merged and present in the snapshot above:
   inward-wound mesh can no longer pass Rule 3 because its absolute volume was
   substituted for the preregistered signed value.
 
-Merged after the N-401 run, so not in its 609. Each was measured only on the
-parts it touches, with no exact part lost:
+Merged after the N-401 run, so not in its 609. Each was compared with the
+code before it, with no exact part lost:
 
 - **N-428 (+2), N-475 (+4), N-472 (+4):** see [Full results](results.md).
 - **N-454 (#869), N-453 (#868) and N-452 (#867), +10 together:** the seam of a
@@ -66,6 +66,10 @@ parts it touches, with no exact part lost:
   it wound inward. The STEP and the reference volume of Rule 3 now agree on it.
   [ADR-0012](adr/0012-the-file-winding-says-what-is-a-cavity.md) ·
   [dyn-867](evidence/2026-12-21-dyn-867-cavity-reference-volume.md)
+- **N-429 (#855), +8:** the exporter no longer fits a surface of revolution or a
+  generic B-spline, which Rule 1 refuses. It looks for the B-spline that the
+  file stores instead. Measured on all 1,381 parts.
+  [dyn-882](evidence/2026-12-22-dyn-882-n429-generic-bspline-fit.md)
 
 Four ideas were measured and ruled out on 2026-12-21, with no part gained:
 [N-426](evidence/2026-12-19-n426-h3-close-band-denser-graph-net.md),

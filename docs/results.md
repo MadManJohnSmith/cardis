@@ -80,6 +80,12 @@ cavities: +1 and no part lost, over 344 parts
 ([ADR-0012](adr/0012-the-file-winding-says-what-is-a-cavity.md),
 [dyn-867](evidence/2026-12-21-dyn-867-cavity-reference-volume.md)).
 
+The same day the exact exporter stopped using two fits that Rule 1 refuses, so
+it now finds the B-spline that the file stores: +8 and no part lost
+([dyn-882](evidence/2026-12-22-dyn-882-n429-generic-bspline-fit.md)). That
+comparison ran over the 1,381 parts and 705 were exact with the change. It is
+not the official rate, which moves only with a pre-registered run.
+
 **L2 after run `20261212T020324Z-9a461f`.** Four changes merged on 2026-12-21,
 each compared over the 1,381 Dev parts with no part lost:
 
