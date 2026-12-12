@@ -37,7 +37,7 @@
     <div class="crumb"><a href="results.html">Results</a> / Exact STEP</div>
     <h1>Exact STEP progress</h1>
     <p class="lead">A plain-language status page for the work after v1.0. It separates the whole-Dev score, the record-set experiment, and the CATIA oracle goal so that a result in one track is not mistaken for progress in another.</p>
-    <p class="section-sub">Latest measurements: whole Dev 2026-12-13 (N-401) · TR-1700 2026-12-07.</p>
+    <p class="section-sub">Latest measurements: whole Dev 2026-12-13 (N-401) · TR-1700 2026-12-21.</p>
   </header>
 
   <div class="panel">
@@ -52,7 +52,7 @@
     <tr><th>Track</th><th>Latest measured result</th><th>How to read it</th></tr>
     <tr><td>Whole Dev exact STEP</td><td><strong>609 / 1,381 (44.10%)</strong><br>N-401, 2026-12-13<br>dyn-125 (2026-12-09): 530 / 1,381 (38.38%)</td><td>Current result under the corrected Rule 1 contract, with the applied Rule 3 volume tolerance persisted per row. Against dyn-125, 79 parts were gained and none lost (<a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/evidence/data/n401-vs-dyn125.csv">per-part comparison</a>; <a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/evidence/data/n401-dev-parts.csv">n401-dev-parts.csv</a>). The tolerance is per-part (max 8.617412), so 389 exact rows exceed 1e-4 relative volume error; a pass is not tight volume agreement. Wave 5 was 502 / 1,381 (36.35%) under the earlier contract; the comparison is observational, not causal. Separate from CATIA face fidelity.</td></tr>
     <tr><td>Opt-in record-set probe</td><td><strong>92 / 92 candidates + 2 / 2 controls</strong><br>984 emitted faces across 94 rows</td><td>The dyn-81 run passed Rules 1–3 before later fixes. Its surfaces/names are eligible and mesh volumes positive under the current contract, but it has not been rerun. A record-set territory is not proven to be a distinct CATIA body or a new corpus part.</td></tr>
-    <tr><td>TR-1700 / Issue #83</td><td><strong>Historical: 0 / 9</strong> exceeded 50% matched faces under strict and half-cylinder metrics</td><td>The committed verdict predates the Rule 1 correction. Re-evaluate it under the current contract. Target: at least 5 / 9.</td></tr>
+    <tr><td>TR-1700 / Issue #83</td><td><strong>0 / 9</strong> exceeded 50% matched faces under strict and half-cylinder metrics<br>16,921 of 442,668 faces match (3.82%), 2026-12-21<br>Before (wave 6, 2026-12-07): 14,098 (3.18%)</td><td>Measured under the current contract, and still a negative. 376 of 710 parts export, counting a part once for each STEP file that uses it. In the largest file, most of the faces that exported products miss are not in the CATPart files (<a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/evidence/2026-12-21-dyn-868-n503-exported-unmatched.md">dyn-868</a>). Target: at least 5 / 9.</td></tr>
   </table>
 
   <div class="panel">
@@ -62,14 +62,17 @@
       <li><strong>#187 · dyn-77/dyn-81:</strong> add opt-in record-set component export and validate a fixed sample through the existing exact STEP and OCCT path.</li>
       <li><strong>#189 · dyn-121:</strong> restore the preregistered Rule 1 surface eligibility and validate numeric provenance fields. Exporter support for revolution surfaces remains, but Rule 1 does not count them; B-spline surfaces must be byte-decoded.</li>
       <li><strong>#188 · dyn-123:</strong> preserve signed mesh volume so inward winding cannot pass by comparing its absolute volume.</li>
+      <li><strong>2026-12-13 and 2026-12-14, not in the 609 yet:</strong> <a href="results.html#full">three fixes</a>, +10 parts.</li>
+      <li><strong>2026-12-21, not in the 609 yet:</strong> <a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/evidence/2026-12-21-n453-n454-seam-and-caps.md">seams, corners and caps</a>, +10 parts, and <a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/evidence/2026-12-21-dyn-863-clean-store-facets.md">every record of the simplest facet reader</a>, +36.</li>
+      <li><strong>2026-12-22, not in the 609 yet:</strong> <a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/adr/0012-the-file-winding-says-what-is-a-cavity.md">the file says which inner shells are cavities</a>, +1 part.</li>
     </ul>
     <p class="section-sub">These changes are merged to <code>main</code>. <code>cardis-export</code> writes a binary PLY mesh and JSON summary; faceted STEP is a separate workflow, and exact B-rep STEP remains opt-in research.</p>
   </div>
 
   <h2 class="section">What happens next</h2>
   <ol class="section-sub">
-    <li>Recompute the TR-1700 Issue #83 verdict under the current contract, preserving separate strict and half-cylinder scores. The dyn-125 Dev run does not answer this.</li>
-        <li>Keep record-set results labeled as candidates until CATIA body identity is established. Any default exporter adoption needs a measured before/after evaluation.</li>
+    <li>Run the whole of Dev again, so that the 609 counts the changes merged after 2026-12-13.</li>
+    <li>Keep record-set results labeled as candidates until CATIA body identity is established. Any default exporter adoption needs a measured before/after evaluation.</li>
   </ol>
 
   <h2 class="section">Evidence</h2>
@@ -78,10 +81,10 @@
     <li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/evidence/data/dyn-125-dev-parts.csv">dyn-125 Dev parts CSV</a> · <a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/evidence/data/dyn-125-dev-summary.csv">summary</a> · <a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/evidence/2026-12-09-dyn-125-current-rule1-dev.md">dyn-125 note</a></li>
     <li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/evidence/data/exact-step-wave5-dev-parts.csv">Wave-5 Dev parts CSV</a> (historical) · <a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/evidence/2026-12-07-exact-step-wave5-dev-run.md">wave-5 note</a></li>
     <li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/evidence/data/dyn81-record-set-exact.csv">dyn-81 probe detail CSV</a> · <a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/evidence/2026-12-08-dyn-81-record-set-exact.md">dyn-81 note</a></li>
-    <li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/evidence/data/issue83-verdict-per-step.csv">Issue #83 per-STEP CSV</a> · <a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/evidence/2026-12-07-issue83-verdict.md">verdict note</a></li>
+    <li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/evidence/data/n502-issue83-rerun-per-step.csv">Issue #83 per-STEP CSV</a> · <a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/evidence/2026-12-21-dyn-859-n502-issue83-rerun.md">dyn-859 note</a> · <a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/evidence/2026-12-07-issue83-wave6-reeval.md">wave-6 note, 2026-12-07</a> · <a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/evidence/2026-12-07-issue83-verdict.md">first verdict, 2026-12-07</a></li>
   </ul>
 
-  <p class="section-sub">The decoder and exact-STEP fixes above are merged to <code>main</code>. The dyn-125 measurement and its evidence are committed on their branch; the CATIA TR-1700 face-fidelity track still needs its own current-contract rerun.</p>
+  <p class="section-sub">The decoder and exact-STEP fixes above are merged to <code>main</code>.</p>
   <!-- chrome:footer -->
 <footer><div class="cols"><div><h4>Use it</h4><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><h4>Results</h4><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><h4>Docs</h4><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><h4>Project</h4><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/COMMERCIAL.md">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
 <!-- /chrome:footer -->
