@@ -125,14 +125,19 @@ def check_body(body: str) -> list[str]:
     return problems
 
 
+def body_from_event(path: str) -> str:
+    """The PR body of a GitHub pull_request event file (also used by check_refs.py)."""
+    event = json.loads(Path(path).read_text(encoding="utf-8"))
+    pull = event.get("pull_request")
+    if pull is None:
+        print(f"{Path(sys.argv[0]).stem}: {path} is not a pull_request event", file=sys.stderr)
+        raise SystemExit(2)
+    return pull.get("body") or ""
+
+
 def read_body(args: argparse.Namespace) -> str:
     if args.event:
-        event = json.loads(Path(args.event).read_text(encoding="utf-8"))
-        pull = event.get("pull_request")
-        if pull is None:
-            print(f"check_pr_body: {args.event} is not a pull_request event", file=sys.stderr)
-            raise SystemExit(2)
-        return pull.get("body") or ""
+        return body_from_event(args.event)
     if args.body_file == "-":
         return sys.stdin.read()
     return Path(args.body_file).read_text(encoding="utf-8")

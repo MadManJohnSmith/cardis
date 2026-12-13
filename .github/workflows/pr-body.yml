@@ -4,6 +4,13 @@
 # agent branches (`agent/...`), so PRs that predate the template are not
 # failed. A separate workflow so that editing the body re-runs this check
 # alone, not the whole CI.
+#
+# N-930 (#946): the `refs` job checks the references in every PR body and
+# in every docs/evidence/*.md the PR adds (scripts/agents/check_refs.py).
+# It is report-only (warnings, job green) until the owner sets REFS_BLOCKING
+# to "true" below (#946: report-only for two weeks, then blocking). With
+# "true", a finding fails the job; it blocks merges only if `refs` is also a
+# required status check on main.
 
 name: PR body
 
@@ -30,3 +37,29 @@ jobs:
           python-version: "3.14"
       - name: Check PR body (standard library only, no install)
         run: python scripts/agents/check_pr_body.py --event "$GITHUB_EVENT_PATH"
+
+  refs:
+    name: refs (PR body and new evidence notes)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      # The merge commit and its first parent (the base), to list added notes.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Check references (standard library and gh only, no install)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Owner switch: "true" makes findings fail the job.
+          REFS_BLOCKING: "false"
+        run: |
+          mode=--report-only
+          if [ "$REFS_BLOCKING" = "true" ]; then mode=; fi
+          python scripts/agents/check_refs.py --ref HEAD --event "$GITHUB_EVENT_PATH" \
+            --notes-added-since HEAD^1 --github-annotations $mode
