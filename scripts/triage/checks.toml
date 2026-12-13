@@ -811,7 +811,7 @@ status = "green"
 script = "scripts/triage/n254_edge_pcurve_census.py"
 args = ["--check"]
 corpus_free = true
-seconds = 0.0
+seconds = 0.1
 status = "green"
 
 [[check]]
