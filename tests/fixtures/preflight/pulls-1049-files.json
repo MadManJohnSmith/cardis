@@ -1,0 +1,172 @@
+[
+ {
+  "filename": "GLOSSARY.md",
+  "status": "modified"
+ },
+ {
+  "filename": "docs/adr/0005-split-hygiene-and-held-out-policy.md",
+  "status": "modified"
+ },
+ {
+  "filename": "docs/adr/0006-preregistered-occt-exact-step-metric.md",
+  "status": "modified"
+ },
+ {
+  "filename": "docs/agents/archive/README.md",
+  "status": "added"
+ },
+ {
+  "filename": "docs/agents/archive/exact-step-coding-plan-2026-12-06.md",
+  "status": "renamed",
+  "previous_filename": "docs/agents/exact-step-coding-plan-2026-12-06.md"
+ },
+ {
+  "filename": "docs/agents/archive/handoff-2026-11-09.md",
+  "status": "renamed",
+  "previous_filename": "docs/agents/handoff-2026-11-09.md"
+ },
+ {
+  "filename": "docs/agents/archive/handoff-2026-11-11.md",
+  "status": "renamed",
+  "previous_filename": "docs/agents/handoff-2026-11-11.md"
+ },
+ {
+  "filename": "docs/agents/archive/handoff-2026-11-13.md",
+  "status": "renamed",
+  "previous_filename": "docs/agents/handoff-2026-11-13.md"
+ },
+ {
+  "filename": "docs/agents/archive/handoff-2026-11-14.md",
+  "status": "renamed",
+  "previous_filename": "docs/agents/handoff-2026-11-14.md"
+ },
+ {
+  "filename": "docs/agents/archive/handoff-2026-11-16.md",
+  "status": "renamed",
+  "previous_filename": "docs/agents/handoff-2026-11-16.md"
+ },
+ {
+  "filename": "docs/agents/archive/handoff-2026-11-17.md",
+  "status": "renamed",
+  "previous_filename": "docs/agents/handoff-2026-11-17.md"
+ },
+ {
+  "filename": "docs/agents/archive/stage-10-review.md",
+  "status": "renamed",
+  "previous_filename": "docs/agents/stage-10-review.md"
+ },
+ {
+  "filename": "docs/agents/archive/stage-3d-reconciliation.md",
+  "status": "renamed",
+  "previous_filename": "docs/agents/stage-3d-reconciliation.md"
+ },
+ {
+  "filename": "docs/agents/archive/stage-5-review.md",
+  "status": "renamed",
+  "previous_filename": "docs/agents/stage-5-review.md"
+ },
+ {
+  "filename": "docs/agents/archive/stage-6-review.md",
+  "status": "renamed",
+  "previous_filename": "docs/agents/stage-6-review.md"
+ },
+ {
+  "filename": "docs/agents/archive/stage-9-review.md",
+  "status": "renamed",
+  "previous_filename": "docs/agents/stage-9-review.md"
+ },
+ {
+  "filename": "docs/agents/archive/stage11-review.md",
+  "status": "renamed",
+  "previous_filename": "docs/agents/stage11-review.md"
+ },
+ {
+  "filename": "docs/agents/archive/stage12-review.md",
+  "status": "renamed",
+  "previous_filename": "docs/agents/stage12-review.md"
+ },
+ {
+  "filename": "docs/agents/archive/stage13-review.md",
+  "status": "renamed",
+  "previous_filename": "docs/agents/stage13-review.md"
+ },
+ {
+  "filename": "docs/agents/archive/stage14-review.md",
+  "status": "renamed",
+  "previous_filename": "docs/agents/stage14-review.md"
+ },
+ {
+  "filename": "docs/agents/archive/stage15-review.md",
+  "status": "renamed",
+  "previous_filename": "docs/agents/stage15-review.md"
+ },
+ {
+  "filename": "docs/agents/archive/weekend-fleet-2026-12-05.md",
+  "status": "renamed",
+  "previous_filename": "docs/agents/weekend-fleet-2026-12-05.md"
+ },
+ {
+  "filename": "docs/agents/dispatch-recipes.md",
+  "status": "modified"
+ },
+ {
+  "filename": "docs/agents/v1-readiness.md",
+  "status": "modified"
+ },
+ {
+  "filename": "docs/evidence/2026-11-10-node-streams.md",
+  "status": "modified"
+ },
+ {
+  "filename": "docs/evidence/2026-12-06-catia-step-oracle-ceiling.md",
+  "status": "modified"
+ },
+ {
+  "filename": "docs/evidence/2026-12-06-exact-step-h1-ceiling.md",
+  "status": "modified"
+ },
+ {
+  "filename": "docs/evidence/2026-12-06-exact-step-wave3-pilot.md",
+  "status": "modified"
+ },
+ {
+  "filename": "docs/evidence/2026-12-07-exact-step-wave4-dev-run.md",
+  "status": "modified"
+ },
+ {
+  "filename": "docs/evidence/2026-12-07-exact-step-wave5-dev-run.md",
+  "status": "modified"
+ },
+ {
+  "filename": "docs/evidence/2026-12-09-dyn-125-current-rule1-dev.md",
+  "status": "modified"
+ },
+ {
+  "filename": "docs/evidence/2026-12-11-dyn-126-no-closed-shell-rescue.md",
+  "status": "modified"
+ },
+ {
+  "filename": "docs/evidence/2026-12-11-dyn-131-validation-residue-diagnosis.md",
+  "status": "modified"
+ },
+ {
+  "filename": "scripts/triage/exact_step_corpus_run.py",
+  "status": "modified"
+ },
+ {
+  "filename": "scripts/triage/exact_step_validate.py",
+  "status": "modified"
+ },
+ {
+  "filename": "scripts/triage/issue83_verdict.py",
+  "status": "modified"
+ },
+ {
+  "filename": "scripts/triage/step_oracle_fidelity.py",
+  "status": "modified"
+ },
+ {
+  "filename": "src/catpart/brep/exact_types.py",
+  "status": "modified"
+ }
+]
