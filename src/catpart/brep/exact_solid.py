@@ -2630,6 +2630,241 @@ def _build_edge_curve(
     chain_points: Sequence[Point],
     v_start: Point,
     v_end: Point,
+    store_circles: Sequence[tuple[Sequence[float], float]] = (),
+) -> EdgeCurveGeometry:
+    """Build one edge curve, falling back to a decoded store circle.
+
+    The surface-intersection ladder of :func:`_build_edge_curve_ladder`
+    runs first and unchanged.  Only when it refuses with
+    ``edge-spline-exceeded`` are the part's decoded store circles
+    (``(center, radius)`` pairs of the ``33 37``/``33 33`` records, N-448)
+    tried as the edge geometry (:func:`_store_circle_edge`); with no
+    verified circle the original refusal is raised again.  An edge the
+    ladder already builds therefore keeps its exact geometry.
+    """
+    try:
+        return _build_edge_curve_ladder(
+            surface_a, surface_b, chain_points, v_start, v_end
+        )
+    except ExactSolidError as error:
+        if error.refusal != "edge-spline-exceeded" or not store_circles:
+            raise
+        curve = _store_circle_edge(
+            surface_a, surface_b, chain_points, v_start, v_end, store_circles
+        )
+        if curve is None:
+            raise
+        return curve
+
+
+#: Samples per edge used to check that a store-circle arc stays on both
+#: incident surfaces (the arc is checked, not only the chain vertices).
+STORE_CIRCLE_ARC_SAMPLES = 16
+
+#: A store circle is a candidate only when every chain vertex is this
+#: close to its sphere ``|p - c| = r`` before any refinement (the decoded
+#: records are f32; the refined circle is then checked at the analytic
+#: edge tolerance of the pair).
+STORE_CIRCLE_MATCH_MM = 1.0e-3
+
+
+def _store_circle_normals(
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    center: Point,
+    points: Sequence[Point],
+) -> list[Point]:
+    """Candidate circle normals, in a fixed order.
+
+    A plane's normal and a cylinder's or cone's axis first (the circle
+    of a planar or coaxial edge is perpendicular to them), then the
+    normal of the plane through the circle centre and the two chain
+    points that span it best.
+    """
+    normals: list[Point] = []
+    for surface in (surface_a, surface_b):
+        try:
+            if surface.entity == "PLANE":
+                normals.append(_plane_equation(surface)[0])
+            elif surface.entity in {"CYLINDRICAL_SURFACE", "CONICAL_SURFACE"}:
+                normals.append(_axisymmetric_equation(surface)[1])
+        except ExactSolidError:
+            continue
+    best: tuple[float, Point] | None = None
+    for i in range(len(points)):
+        for j in range(i + 1, len(points)):
+            cross = _cross(_sub(points[i], center), _sub(points[j], center))
+            length = _norm(cross)
+            if best is None or length > best[0]:
+                best = (length, cross)
+    if best is not None and best[0] > 1e-12:
+        unit = _unit(best[1])
+        if unit is not None:
+            normals.append(unit)
+    return normals
+
+
+def _store_circle_edge(
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    chain_points: Sequence[Point],
+    v_start: Point,
+    v_end: Point,
+    store_circles: Sequence[tuple[Sequence[float], float]],
+) -> EdgeCurveGeometry | None:
+    """A ``CIRCLE`` edge from a decoded store circle, or ``None``.
+
+    A store circle (centre, radius) is a candidate when every chain
+    vertex lies within :data:`STORE_CIRCLE_MATCH_MM` of its sphere.  For
+    each candidate normal the circle is re-anchored exactly on the edge:
+    the centre moves along the normal into the plane of ``v_start`` and
+    then, for an open edge, onto the in-plane bisector of the two
+    vertices, so both ``VERTEX_POINT``s sit on the emitted conic (the
+    :data:`ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM` law).  The circle is
+    accepted only when every chain vertex is on it within the pair's
+    analytic tolerance, the vertices cover one arc, and
+    :data:`STORE_CIRCLE_ARC_SAMPLES` samples of that arc lie on both
+    surfaces within the same tolerance.  Candidates are tried by
+    increasing sphere deviation, then store order; the first that passes
+    wins.
+    """
+    points = tuple(_point(point) for point in chain_points)
+    if len(points) < 2:
+        return None
+    closed = _norm(_sub(v_start, v_end)) <= 1e-9
+    if closed and len(points) < 3:
+        return None
+    tolerance = max(
+        ANALYTIC_EDGE_TOLERANCE_MM,
+        surface_a.max_mm + surface_b.max_mm + EDGE_REFIT_TOLERANCE_MM,
+    )
+    ranked: list[tuple[float, int, Point, float]] = []
+    for order, (center_value, radius_value) in enumerate(store_circles):
+        center = _point(center_value)
+        radius = abs(float(radius_value))
+        if not radius > 0.0 or not math.isfinite(radius):
+            continue
+        deviation = max(abs(_norm(_sub(point, center)) - radius) for point in points)
+        if deviation <= STORE_CIRCLE_MATCH_MM:
+            ranked.append((deviation, order, center, radius))
+    ranked.sort(key=lambda item: (item[0], item[1]))
+    for _deviation, _order, store_center, _radius in ranked:
+        for normal in _store_circle_normals(surface_a, surface_b, store_center, points):
+            curve = _anchored_store_circle(
+                surface_a,
+                surface_b,
+                points,
+                v_start,
+                v_end,
+                closed,
+                store_center,
+                normal,
+                tolerance,
+            )
+            if curve is not None:
+                return curve
+    return None
+
+
+def _anchored_store_circle(
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    points: Sequence[Point],
+    v_start: Point,
+    v_end: Point,
+    closed: bool,
+    store_center: Point,
+    normal: Point,
+    tolerance: float,
+) -> EdgeCurveGeometry | None:
+    center = _add(store_center, _scale(normal, _dot(_sub(v_start, store_center), normal)))
+    if abs(_dot(_sub(v_end, center), normal)) > ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM:
+        return None
+    if not closed:
+        chord = _sub(v_end, v_start)
+        bisector = _unit(_cross(normal, chord))
+        if bisector is None:
+            return None
+        midpoint = _scale(_add(v_start, v_end), 0.5)
+        center = _add(midpoint, _scale(bisector, _dot(_sub(center, midpoint), bisector)))
+    radius = _norm(_sub(v_start, center))
+    if not radius > 0.0:
+        return None
+    reference = _unit(_sub(v_start, center))
+    if reference is None:
+        return None
+    if _conic_endpoint_gap_circle(center, normal, radius, v_end) > (
+        ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM
+    ):
+        return None
+    if not _verify_conic(
+        points, "CIRCLE", center, normal, reference, radius, radius, tolerance
+    ):
+        return None
+    angles = [
+        _angular_parameter(point, center, normal, reference) for point in points
+    ]
+    same_sense = True
+    if closed:
+        unwrapped = _unwrapped_angles(angles)
+        span = unwrapped[-1] - unwrapped[0]
+        if abs(abs(span) - 2.0 * math.pi) > 1e-3:
+            return None
+        same_sense = span > 0.0
+        start_angle, sweep = 0.0, 2.0 * math.pi
+    else:
+        covered = _arc_sense_and_cover(angles)
+        if covered is None:
+            return None
+        same_sense = covered
+        unwrapped = _unwrapped_angles(angles)
+        sweep = abs(unwrapped[-1] - unwrapped[0])
+        start_angle = 0.0
+    second = _cross(normal, reference)
+    sign = 1.0 if same_sense else -1.0
+    for step in range(STORE_CIRCLE_ARC_SAMPLES + 1):
+        theta = start_angle + sign * sweep * step / STORE_CIRCLE_ARC_SAMPLES
+        sample = _add(
+            center,
+            _add(
+                _scale(reference, radius * math.cos(theta)),
+                _scale(second, radius * math.sin(theta)),
+            ),
+        )
+        if (
+            _surface_distance(sample, surface_a) > tolerance
+            or _surface_distance(sample, surface_b) > tolerance
+        ):
+            return None
+    return EdgeCurveGeometry(
+        kind="CIRCLE",
+        start=v_start,
+        end=v_end,
+        closed=closed,
+        same_sense=same_sense,
+        center=center,
+        axis=normal,
+        reference=reference,
+        semi_axis_1=radius,
+        semi_axis_2=radius,
+    )
+
+
+def _conic_endpoint_gap_circle(
+    center: Point, axis: Point, radius: float, point: Point
+) -> float:
+    offset = _sub(point, center)
+    axial = _dot(offset, axis)
+    radial = _norm(_sub(offset, _scale(axis, axial)))
+    return math.hypot(radial - radius, axial)
+
+
+def _build_edge_curve_ladder(
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    chain_points: Sequence[Point],
+    v_start: Point,
+    v_end: Point,
 ) -> EdgeCurveGeometry:
     """Build one edge curve anchored to its two ``VERTEX_POINT``s.
 
@@ -5110,6 +5345,7 @@ def _audit_shell_wires(topology: ShellTopology) -> None:
 def _emit_shell(
     writer: _Writer,
     topology: ShellTopology,
+    store_circles: Sequence[tuple[Sequence[float], float]] = (),
 ) -> str:
     _audit_shell_wires(topology)
     face_by_index = {face.index: face for face in topology.faces}
@@ -5124,6 +5360,7 @@ def _emit_shell(
                 chain_points,
                 topology.positions[edge.start],
                 topology.positions[edge.end],
+                store_circles,
             )
         )
 
@@ -5962,6 +6199,7 @@ def _render_data(
     length_unit: str,
     uncertainty_mm: float,
     part_name: str,
+    store_circles: Sequence[tuple[Sequence[float], float]] = (),
 ) -> ExactStepExport:
     points = tuple(_point(vertex) for vertex in vertices)
     surface_map = _surface_lookup(surfaces)
@@ -6083,7 +6321,7 @@ def _render_data(
             points, outer_groups, outer_surfaces
         )
         emitted_faces.extend(face.surface for face in outer_topology.faces)
-        shell_refs = [_emit_shell(writer, outer_topology)]
+        shell_refs = [_emit_shell(writer, outer_topology, store_circles)]
         shell_count += 1
         for void in solid.voids:
             void_groups, void_surfaces, next_face_id = (
@@ -6095,7 +6333,7 @@ def _render_data(
                 points, void_groups, void_surfaces
             )
             emitted_faces.extend(face.surface for face in void_topology.faces)
-            shell_refs.append(_emit_shell(writer, void_topology))
+            shell_refs.append(_emit_shell(writer, void_topology, store_circles))
             shell_count += 1
         if solid.voids:
             oriented = [
@@ -6217,8 +6455,16 @@ def render_exact_solid_step(
     length_unit: str | None = DEFAULT_LENGTH_UNIT,
     uncertainty_mm: float = 1e-5,
     part_name: str = "catpart_exact_solid",
+    store_circles: Sequence[tuple[Sequence[float], float]] = (),
 ) -> ExactStepExport:
     """Render the closed components as one AP214 STEP text.
+
+    ``store_circles`` — the part's decoded store circles as
+    ``(center, radius)`` pairs (N-448; see
+    :func:`catpart.brep.curve_index.extract_store_curves`) — are tried
+    only for an edge the surface-intersection ladder refuses with
+    ``edge-spline-exceeded``; the default ``()`` is the historical
+    emitter.
 
     Fail-closed: ``length_unit=None`` refuses ``unit-undetermined``; a
     non-MM unit is not converted; a surface outside the pinned
@@ -6287,6 +6533,7 @@ def render_exact_solid_step(
             length_unit=_UNIT_MM,
             uncertainty_mm=uncertainty_mm,
             part_name=part_name,
+            store_circles=tuple(store_circles),
         )
     except ExactSolidError as error:
         return _refused(error.refusal, error.detail)
