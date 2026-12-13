@@ -1,0 +1,125 @@
+check_id,category,source,description,expected,observed,result
+C001,baseline,dyn-125-dev-summary.csv;dyn-125-dev-parts.csv,denominator (summary),1381,1381,MATCH
+C002,baseline,dyn-125-dev-summary.csv;dyn-125-dev-parts.csv,exact_ok count from status column (summary),530,530,MATCH
+C003,baseline,dyn-125-dev-parts.csv,unique part ids equal row count,1381,1381,MATCH
+C004,baseline_join_dyn733,dyn-125-dev-parts.csv,baseline exact_ok (dyn-733 claimed),530,530,MATCH
+C005,baseline_join_dyn733,dyn-125-dev-parts.csv,total parts (dyn-733 claimed),1381,1381,MATCH
+C006,dyn125_population_join_dyn733,dyn-125-dev-parts.csv,dyn-125 emitter_refused population no-closed-shell (dyn-733 claimed),311,311,MATCH
+C007,dyn125_population_join_dyn733,dyn-125-dev-parts.csv,dyn-125 emitter_refused population edge-spline-exceeded (dyn-733 claimed),134,134,MATCH
+C008,dyn125_population_join_dyn733,dyn-125-dev-parts.csv,dyn-125 emitter_refused population unfitted-faces (dyn-733 claimed),298,298,MATCH
+C009,dyn126_summary_join,dyn-126-summary.csv;dyn-126-sample-parts.csv,measured rows (summary),100,100,MATCH
+C010,dyn126_summary_join,dyn-126-summary.csv;dyn-126-sample-parts.csv,before exact_ok from status columns (summary),4,4,MATCH
+C011,dyn126_summary_join,dyn-126-summary.csv;dyn-126-sample-parts.csv,after exact_ok from status columns (summary),10,10,MATCH
+C012,dyn126_summary_join,dyn-126-summary.csv;dyn-126-sample-parts.csv,causal gained set size (summary),6,6,MATCH
+C013,dyn126_summary_join,dyn-126-summary.csv;dyn-126-sample-parts.csv,causal lost set size (summary),0,0,MATCH
+C014,dyn126_flag_join,dyn-126-summary.csv;dyn-126-sample-parts.csv,causal gained set equals flagged set (symmetric difference),0,0,MATCH
+C015,dyn126_join_dyn733,dyn-126-summary.csv;dyn-126-sample-parts.csv,causal gained (dyn-733 claimed),6,6,MATCH
+C016,dyn126_join_dyn733,dyn-126-summary.csv;dyn-126-sample-parts.csv,anchored gained (dyn-733 claimed),10,10,MATCH
+C017,dyn126_join_dyn733,dyn-126-summary.csv;dyn-126-sample-parts.csv,"anchored minus causal (intervening retained, dyn-733 claimed)",4,4,MATCH
+C018,dyn126_anchor,dyn-125-dev-parts.csv,causal gains already exact_ok in dyn-125 anchor (must be 0),0,0,MATCH
+C019,dyn126_anchor,dyn-126-summary.csv;dyn-126-sample-parts.csv,cohort ids absent from dyn-125 parts file (must be 0),0,0,MATCH
+C020,dyn126_summary_join,dyn-126-summary.csv;dyn-126-sample-parts.csv,retained exact from status columns (summary),4,4,MATCH
+C021,dyn126_summary_join,dyn-126-summary.csv;dyn-126-sample-parts.csv,still failing from after_status (summary),90,90,MATCH
+C022,dyn126_anchor,dyn-125-dev-parts.csv;dyn-126-sample-parts.csv,cohort anchor primary_cause mismatches (must be 0),0,0,MATCH
+C023,dyn126_regression,dyn-126-summary.csv;dyn-126-sample-parts.csv,regression measured rows (summary),200,200,MATCH
+C024,dyn126_regression,dyn-126-summary.csv;dyn-126-sample-parts.csv,regression lost set size (summary),0,0,MATCH
+C025,dyn126_regression_join_dyn733,dyn-126-sample-parts.csv,regression lost (dyn-733 claimed),0,0,MATCH
+C026,dyn126_remainder_join_dyn733,dyn-125-dev-parts.csv;dyn-126-sample-parts.csv,unmeasured remainder of no-closed-shell population (dyn-733 claimed),211,211,MATCH
+C027,dyn128p2_summary_join,dyn-128-phase2-summary.csv;dyn-128-phase2-cohort.csv,measured rows (summary),134,134,MATCH
+C028,dyn128p2_summary_join,dyn-128-phase2-summary.csv;dyn-128-phase2-cohort.csv,before exact_ok from status columns (summary),11,11,MATCH
+C029,dyn128p2_summary_join,dyn-128-phase2-summary.csv;dyn-128-phase2-cohort.csv,after exact_ok from status columns (summary),34,34,MATCH
+C030,dyn128p2_summary_join,dyn-128-phase2-summary.csv;dyn-128-phase2-cohort.csv,causal gained set size (summary),23,23,MATCH
+C031,dyn128p2_summary_join,dyn-128-phase2-summary.csv;dyn-128-phase2-cohort.csv,causal lost set size (summary),0,0,MATCH
+C032,dyn128p2_flag_join,dyn-128-phase2-summary.csv;dyn-128-phase2-cohort.csv,causal gained set equals flagged set (symmetric difference),0,0,MATCH
+C033,dyn128p2_join_dyn733,dyn-128-phase2-summary.csv;dyn-128-phase2-cohort.csv,causal gained (dyn-733 claimed),23,23,MATCH
+C034,dyn128p2_join_dyn733,dyn-128-phase2-summary.csv;dyn-128-phase2-cohort.csv,anchored gained (dyn-733 claimed),34,34,MATCH
+C035,dyn128p2_join_dyn733,dyn-128-phase2-summary.csv;dyn-128-phase2-cohort.csv,"anchored minus causal (intervening retained, dyn-733 claimed)",11,11,MATCH
+C036,dyn128p2_anchor,dyn-125-dev-parts.csv,causal gains already exact_ok in dyn-125 anchor (must be 0),0,0,MATCH
+C037,dyn128p2_anchor,dyn-128-phase2-summary.csv;dyn-128-phase2-cohort.csv,cohort ids absent from dyn-125 parts file (must be 0),0,0,MATCH
+C038,dyn128p2_summary_join,dyn-128-phase2-summary.csv;dyn-128-phase2-cohort.csv,anchored gained set size (summary),34,34,MATCH
+C039,dyn128p2_summary_join,dyn-128-phase2-summary.csv;dyn-128-phase2-cohort.csv,anchored set equals gained_vs_dyn125 flag set (symmetric difference),0,0,MATCH
+C040,dyn128p2_summary_join,dyn-128-phase2-summary.csv;dyn-128-phase2-cohort.csv,anchor exact_ok rows in cohort (summary),0,0,MATCH
+C041,dyn128p2_summary_join,dyn-128-phase2-cohort.csv,cohort dyn125_status mismatches vs anchor file (must be 0),0,0,MATCH
+C042,dyn128p2_summary_join,dyn-128-phase2-summary.csv;dyn-128-phase2-cohort.csv,D1-only exact_ok from d1_only_status (summary),30,30,MATCH
+C043,dyn128p2_summary_join,dyn-128-phase2-summary.csv;dyn-128-phase2-cohort.csv,D1 causal gained from status columns (summary),19,19,MATCH
+C044,dyn128p2_summary_join,dyn-128-phase2-summary.csv;dyn-128-phase2-cohort.csv,D2 gained over D1 from status columns (summary),4,4,MATCH
+C045,dyn128p2_summary_join,dyn-128-phase2-summary.csv;dyn-128-phase2-cohort.csv,D1 lost from status columns (summary),0,0,MATCH
+C046,dyn128p2_summary_join,dyn-128-phase2-summary.csv;dyn-128-phase2-cohort.csv,D2 lost from status columns (summary),0,0,MATCH
+C047,dyn128p2_regression,dyn-128-phase2-summary.csv;dyn-128-phase2-regression.csv,regression measured rows (summary),150,150,MATCH
+C048,dyn128p2_regression,dyn-128-phase2-summary.csv;dyn-128-phase2-regression.csv,regression lost from after_status (summary),0,0,MATCH
+C049,dyn128p2_regression,dyn-128-phase2-summary.csv;dyn-128-phase2-regression.csv,regression retained flag count (summary),150,150,MATCH
+C050,dyn128p2_regression,dyn-128-phase2-regression.csv,regression retained-flag mismatches vs after_status (must be 0),0,0,MATCH
+C051,dyn131p2_summary_join,dyn-131-phase2-summary.csv;dyn-131-phase2-parts.csv,measured rows (summary),13,13,MATCH
+C052,dyn131p2_summary_join,dyn-131-phase2-summary.csv;dyn-131-phase2-parts.csv,before exact_ok from status columns (summary),1,1,MATCH
+C053,dyn131p2_summary_join,dyn-131-phase2-summary.csv;dyn-131-phase2-parts.csv,after exact_ok from status columns (summary),3,3,MATCH
+C054,dyn131p2_summary_join,dyn-131-phase2-summary.csv;dyn-131-phase2-parts.csv,causal gained set size (summary),2,2,MATCH
+C055,dyn131p2_summary_join,dyn-131-phase2-summary.csv;dyn-131-phase2-parts.csv,causal lost set size (summary),0,0,MATCH
+C056,dyn131p2_flag_join,dyn-131-phase2-summary.csv;dyn-131-phase2-parts.csv,causal gained set equals flagged set (symmetric difference),0,0,MATCH
+C057,dyn131p2_join_dyn733,dyn-131-phase2-summary.csv;dyn-131-phase2-parts.csv,causal gained (dyn-733 claimed),2,2,MATCH
+C058,dyn131p2_join_dyn733,dyn-131-phase2-summary.csv;dyn-131-phase2-parts.csv,anchored gained (dyn-733 claimed),3,3,MATCH
+C059,dyn131p2_join_dyn733,dyn-131-phase2-summary.csv;dyn-131-phase2-parts.csv,"anchored minus causal (intervening retained, dyn-733 claimed)",1,1,MATCH
+C060,dyn131p2_anchor,dyn-125-dev-parts.csv,causal gains already exact_ok in dyn-125 anchor (must be 0),0,0,MATCH
+C061,dyn131p2_anchor,dyn-131-phase2-summary.csv;dyn-131-phase2-parts.csv,cohort ids absent from dyn-125 parts file (must be 0),0,0,MATCH
+C062,dyn131p2_summary_join,dyn-131-phase2-summary.csv;dyn-131-phase2-parts.csv,anchored gained set size (summary),3,3,MATCH
+C063,dyn131p2_summary_join,dyn-131-phase2-summary.csv;dyn-131-phase2-parts.csv,anchored set equals gained_vs_dyn125 flag set (symmetric difference),0,0,MATCH
+C064,dyn131p2_anchor,dyn-125-dev-parts.csv;dyn-131-phase2-parts.csv,targets whose anchor status is validation_failed (derived),13,13,MATCH
+C065,dyn131p2_anchor,dyn-125-dev-parts.csv;dyn-131-phase2-parts.csv,cohort dyn125_status mismatches vs anchor file (must be 0),0,0,MATCH
+C066,dyn131p2_summary_join,dyn-131-phase2-summary.csv;dyn-131-phase2-parts.csv,kernel-invalid targets from subcluster (summary),11,11,MATCH
+C067,dyn131p2_summary_join,dyn-131-phase2-summary.csv;dyn-131-phase2-parts.csv,open-shell targets from subcluster (summary),2,2,MATCH
+C068,dyn131p2_summary_join,dyn-131-phase2-summary.csv;dyn-131-phase2-parts.csv,kernel-invalid causal gains (summary),2,2,MATCH
+C069,dyn131p2_summary_join,dyn-131-phase2-summary.csv;dyn-131-phase2-parts.csv,open-shell causal gains (summary),0,0,MATCH
+C070,dyn131p2_regression,dyn-131-phase2-summary.csv;dyn-131-phase2-regression.csv,regression measured rows (summary),150,150,MATCH
+C071,dyn131p2_regression,dyn-131-phase2-summary.csv;dyn-131-phase2-regression.csv,regression lost from after_status (summary),0,0,MATCH
+C072,dyn131p2_regression,dyn-131-phase2-summary.csv;dyn-131-phase2-regression.csv,regression retained flag count (summary),150,150,MATCH
+C073,dyn131p2_regression,dyn-131-phase2-regression.csv,regression retained-flag mismatches vs after_status (must be 0),0,0,MATCH
+C074,dyn134p2_summary_join,dyn-134-phase2-summary.csv;dyn-134-phase2-cohort.csv,measured rows (summary),99,99,MATCH
+C075,dyn134p2_summary_join,dyn-134-phase2-summary.csv;dyn-134-phase2-cohort.csv,before exact_ok from status columns (summary),0,0,MATCH
+C076,dyn134p2_summary_join,dyn-134-phase2-summary.csv;dyn-134-phase2-cohort.csv,after exact_ok from status columns (summary),2,2,MATCH
+C077,dyn134p2_summary_join,dyn-134-phase2-summary.csv;dyn-134-phase2-cohort.csv,causal gained set size (summary),2,2,MATCH
+C078,dyn134p2_summary_join,dyn-134-phase2-summary.csv;dyn-134-phase2-cohort.csv,causal lost set size (summary),0,0,MATCH
+C079,dyn134p2_flag_join,dyn-134-phase2-summary.csv;dyn-134-phase2-cohort.csv,causal gained set equals flagged set (symmetric difference),0,0,MATCH
+C080,dyn134p2_join_dyn733,dyn-134-phase2-summary.csv;dyn-134-phase2-cohort.csv,causal gained (dyn-733 claimed),2,2,MATCH
+C081,dyn134p2_join_dyn733,dyn-134-phase2-summary.csv;dyn-134-phase2-cohort.csv,anchored gained (dyn-733 claimed),2,2,MATCH
+C082,dyn134p2_join_dyn733,dyn-134-phase2-summary.csv;dyn-134-phase2-cohort.csv,"anchored minus causal (intervening retained, dyn-733 claimed)",0,0,MATCH
+C083,dyn134p2_anchor,dyn-125-dev-parts.csv,causal gains already exact_ok in dyn-125 anchor (must be 0),0,0,MATCH
+C084,dyn134p2_anchor,dyn-134-phase2-summary.csv;dyn-134-phase2-cohort.csv,cohort ids absent from dyn-125 parts file (must be 0),0,0,MATCH
+C085,dyn134p2_summary_join,dyn-134-phase2-summary.csv;dyn-134-phase2-cohort.csv,retained exact from status columns (summary),0,0,MATCH
+C086,dyn134p2_summary_join,dyn-134-phase2-summary.csv;dyn-134-phase2-cohort.csv,still refused from after_status (summary),97,97,MATCH
+C087,dyn134p2_summary_join,dyn-134-phase2-summary.csv;dyn-134-phase2-cohort.csv,fit-complete rows from fit_complete column (summary),17,17,MATCH
+C088,dyn134p2_summary_join,dyn-134-phase2-summary.csv;dyn-134-phase2-cohort.csv,after rows still at unfitted-faces (summary),81,81,MATCH
+C089,dyn134p2_summary_join,dyn-134-phase2-summary.csv;dyn-134-phase2-cohort.csv,after timeout rows from after_cause (summary),1,1,MATCH
+C090,dyn134p2_anchor,dyn-125-dev-parts.csv;dyn-134-phase2-cohort.csv,cohort dyn125_cause mismatches vs anchor file (must be 0),0,0,MATCH
+C091,dyn134p2_anchor_join_dyn733,dyn-134-phase2-cohort.csv,cohort rows with before_cause edge-spline-exceeded (dyn-733 claimed),3,3,MATCH
+C092,dyn134p2_anchor_join_dyn733,dyn-134-phase2-cohort.csv,causal gains with census_band no_closed_shell (dyn-733 claimed),1,1,MATCH
+C093,dyn134p2_regression,dyn-134-phase2-summary.csv;dyn-134-phase2-regression.csv,regression measured rows (summary),160,160,MATCH
+C094,dyn134p2_regression,dyn-134-phase2-summary.csv;dyn-134-phase2-regression.csv,regression lost set size (summary),0,0,MATCH
+C095,dyn134p2_regression,dyn-134-phase2-summary.csv;dyn-134-phase2-regression.csv,regression before exact_ok (summary),160,160,MATCH
+C096,dyn134p2_regression,dyn-134-phase2-summary.csv;dyn-134-phase2-regression.csv,regression after exact_ok (summary),160,160,MATCH
+C097,dyn134p2_regression,dyn-134-phase2-summary.csv;dyn-134-phase2-regression.csv,regression retained set size (summary),160,160,MATCH
+C098,dyn134p2_remainder_join_dyn733,dyn-125-dev-parts.csv;dyn-134-phase2-cohort.csv,unmeasured remainder of unfitted-faces population (dyn-733 claimed),199,199,MATCH
+C099,overlap_causal,re-derived id maps from dyn126/dyn128p2/dyn131p2/dyn134p2 status columns,causal overlap dyn126 x dyn128p2 (dyn-733 claimed),0,0,MATCH
+C100,overlap_causal,re-derived id maps from dyn126/dyn128p2/dyn131p2/dyn134p2 status columns,causal overlap dyn126 x dyn131p2 (dyn-733 claimed),0,0,MATCH
+C101,overlap_causal,re-derived id maps from dyn126/dyn128p2/dyn131p2/dyn134p2 status columns,causal overlap dyn126 x dyn134p2 (dyn-733 claimed),0,0,MATCH
+C102,overlap_causal,re-derived id maps from dyn126/dyn128p2/dyn131p2/dyn134p2 status columns,causal overlap dyn128p2 x dyn131p2 (dyn-733 claimed),0,0,MATCH
+C103,overlap_causal,re-derived id maps from dyn126/dyn128p2/dyn131p2/dyn134p2 status columns,causal overlap dyn128p2 x dyn134p2 (dyn-733 claimed),0,0,MATCH
+C104,overlap_causal,re-derived id maps from dyn126/dyn128p2/dyn131p2/dyn134p2 status columns,causal overlap dyn131p2 x dyn134p2 (dyn-733 claimed),0,0,MATCH
+C105,overlap_anchored,re-derived id maps from dyn126/dyn128p2/dyn131p2/dyn134p2 status columns,anchored overlap dyn126 x dyn128p2 (dyn-733 claimed),0,0,MATCH
+C106,overlap_anchored,re-derived id maps from dyn126/dyn128p2/dyn131p2/dyn134p2 status columns,anchored overlap dyn126 x dyn131p2 (dyn-733 claimed),0,0,MATCH
+C107,overlap_anchored,re-derived id maps from dyn126/dyn128p2/dyn131p2/dyn134p2 status columns,anchored overlap dyn126 x dyn134p2 (dyn-733 claimed),0,0,MATCH
+C108,overlap_anchored,re-derived id maps from dyn126/dyn128p2/dyn131p2/dyn134p2 status columns,anchored overlap dyn128p2 x dyn131p2 (dyn-733 claimed),0,0,MATCH
+C109,overlap_anchored,re-derived id maps from dyn126/dyn128p2/dyn131p2/dyn134p2 status columns,anchored overlap dyn128p2 x dyn134p2 (dyn-733 claimed),0,0,MATCH
+C110,overlap_anchored,re-derived id maps from dyn126/dyn128p2/dyn131p2/dyn134p2 status columns,anchored overlap dyn131p2 x dyn134p2 (dyn-733 claimed),0,0,MATCH
+C111,overlap_cohort,re-derived id maps from dyn126/dyn128p2/dyn131p2/dyn134p2 status columns,cohort overlap dyn126 x dyn128p2 (dyn-733 claimed),0,0,MATCH
+C112,overlap_cohort,re-derived id maps from dyn126/dyn128p2/dyn131p2/dyn134p2 status columns,cohort overlap dyn126 x dyn131p2 (dyn-733 claimed),0,0,MATCH
+C113,overlap_cohort,re-derived id maps from dyn126/dyn128p2/dyn131p2/dyn134p2 status columns,cohort overlap dyn126 x dyn134p2 (dyn-733 claimed),0,0,MATCH
+C114,overlap_cohort,re-derived id maps from dyn126/dyn128p2/dyn131p2/dyn134p2 status columns,cohort overlap dyn128p2 x dyn131p2 (dyn-733 claimed),0,0,MATCH
+C115,overlap_cohort,re-derived id maps from dyn126/dyn128p2/dyn131p2/dyn134p2 status columns,cohort overlap dyn128p2 x dyn134p2 (dyn-733 claimed),0,0,MATCH
+C116,overlap_cohort,re-derived id maps from dyn126/dyn128p2/dyn131p2/dyn134p2 status columns,cohort overlap dyn131p2 x dyn134p2 (dyn-733 claimed),0,0,MATCH
+C117,total_join_dyn733,dyn-125-dev-parts.csv;re-derived gain sets of the four tickets,causal union size equals sum of causal gains,33,33,MATCH
+C118,total_join_dyn733,dyn-125-dev-parts.csv;re-derived gain sets of the four tickets,anchored union size equals sum of anchored gains,49,49,MATCH
+C119,total_join_dyn733,dyn-125-dev-parts.csv;re-derived gain sets of the four tickets,causal total baseline plus gains (dyn-733 claimed),563,563,MATCH
+C120,total_join_dyn733,dyn-125-dev-parts.csv;re-derived gain sets of the four tickets,anchored total baseline plus gains (dyn-733 claimed),579,579,MATCH
+C121,total_join_dyn733,dyn-125-dev-parts.csv;re-derived gain sets of the four tickets,"intervening between anchors (anchored minus causal, dyn-733 claimed)",16,16,MATCH
+C122,total_join_dyn733,dyn-125-dev-parts.csv;re-derived gain sets of the four tickets,reconciliation interval (dyn-733 claimed),"[563, 579]","[563, 579]",MATCH
+C123,total,dyn-125-dev-parts.csv;re-derived gain sets of the four tickets,causal gains already exact in anchor (must be 0),0,0,MATCH
+C124,total,dyn-125-dev-parts.csv;re-derived gain sets of the four tickets,anchored gains already exact in anchor (must be 0),0,0,MATCH
