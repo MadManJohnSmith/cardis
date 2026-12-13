@@ -63,3 +63,11 @@ EOF
 Total: 884,466,318 bytes. `submarine-Tr-1700-S42-vela-Mast.stp` is a second
 export of the sail assembly (root product `VM-vela-Mast`), matching
 `JOIN_ROOTS` in `p32_w9_step_oracle_join.py`.
+
+## Addendum (2026-12-13): corrected total
+
+The total above is a mental-arithmetic error in the original note. The sum
+of the nine per-file sizes in the table (and of the release asset sizes
+reported by the GitHub API) is **884,272,318 bytes**, which supersedes both
+total figures (884,466,318) stated earlier in this note. Every per-file
+size and sha256 above is unchanged and correct.
