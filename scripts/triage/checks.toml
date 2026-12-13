@@ -1,0 +1,3130 @@
+# Registry of every committed evidence check (N-934, issue #950).
+# Written by `python scripts/triage/checks_registry.py probe`; see that
+# script's docstring for the fields.  scripts/check.sh runs the entries with
+# corpus_free = true and status = "green".  A script that accepts --check
+# must have an entry here (tests/test_checks_registry.py).
+
+[[check]]
+script = "scripts/triage/audit_dyn149_frame_synthesis.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn289_dyn144_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn296_dyn289_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn306_dyn296_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn313_dyn306_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn325_dyn313_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn335_dyn288_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn336_dyn325_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn356_dyn336_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn366_dyn356_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn367_dyn335_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn371_dyn351_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "FileNotFoundError: [Errno 2] No such file or directory: '/tmp/opencode/dyn371/dyn-351-checks.csv'"
+
+[[check]]
+script = "scripts/triage/audit_dyn376_dyn366_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn381_dyn367_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn387_dyn376_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn393_dyn381_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn397_dyn381_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn403_dyn387_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn408_dyn371_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "FileNotFoundError: [Errno 2] No such file or directory: '/tmp/opencode/dyn408/dyn-351-checks.csv'"
+
+[[check]]
+script = "scripts/triage/audit_dyn409_dyn393_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn414_dyn403_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn429_dyn414_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn436_dyn408_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "FileNotFoundError: [Errno 2] No such file or directory: '/tmp/opencode/dyn436/dyn-408-checks.csv'"
+
+[[check]]
+script = "scripts/triage/audit_dyn438_dyn397_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn452_dyn429_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn460_dyn452_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn464_dyn436_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "FileNotFoundError: [Errno 2] No such file or directory: '/tmp/opencode/dyn464/dyn-436-checks.csv'"
+
+[[check]]
+script = "scripts/triage/audit_dyn502_dyn438_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn510_dyn460_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn511_dyn464_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "FileNotFoundError: [Errno 2] No such file or directory: '/tmp/opencode/dyn511/dyn-464-checks.csv'"
+
+[[check]]
+script = "scripts/triage/audit_dyn525_dyn502_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn531_dyn511_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "FileNotFoundError: [Errno 2] No such file or directory: '/tmp/opencode/dyn531/dyn-511-checks.csv'"
+
+[[check]]
+script = "scripts/triage/audit_dyn550_dyn525_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn587_dyn510_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn609_dyn531_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "FileNotFoundError: [Errno 2] No such file or directory: '/tmp/opencode/dyn609/dyn-531-checks.csv'"
+
+[[check]]
+script = "scripts/triage/audit_dyn635_dyn609_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "FileNotFoundError: [Errno 2] No such file or directory: '/tmp/opencode/dyn635/dyn-609-checks.csv'"
+
+[[check]]
+script = "scripts/triage/audit_dyn644_dyn587_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn689_dyn644_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn714_dyn635_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "FileNotFoundError: [Errno 2] No such file or directory: '/tmp/opencode/dyn714/dyn-635-checks.csv'"
+
+[[check]]
+script = "scripts/triage/audit_dyn735_dyn689_recount_independent.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn738_dyn714_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "FileNotFoundError: [Errno 2] No such file or directory: '/tmp/opencode/dyn738/dyn-714-checks.csv'"
+
+[[check]]
+script = "scripts/triage/audit_dyn765_dyn735_recount_independent.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/audit_dyn772_dyn738_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "fail"
+note = "FileNotFoundError: [Errno 2] No such file or directory: '/tmp/opencode/dyn772/dyn-738-checks.csv'"
+
+[[check]]
+script = "scripts/triage/audit_dyn803_dyn772_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "FileNotFoundError: [Errno 2] No such file or directory: '/tmp/opencode/dyn803/dyn-772-checks.csv'"
+
+[[check]]
+script = "scripts/triage/audit_manifest_integrity.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn127_sample.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn128_phase2_csvs.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn129_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn131_phase2_csvs.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn131_residue_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn134_phase2.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn141_export_gap.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn142_l1_fails.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn144_unpaired.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn151_store_probes.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn166_dyn141_sensitivity.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn173_dyn128_residual.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn183_mixedwrite_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_assembly_graph_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_assembly_identity_resolution_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_assembly_resolution_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_brep_audit_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_cap_crack_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_cgmgeom_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_claims_csv_quoting.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_cone_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_constraint_targets_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_corner_refit_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_describe_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_dyn134_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_dyn140_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_dyn74_cap_open_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_dyn77_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_dyn81_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_edge_rule2_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_emitter_timeouts_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_empty_mesh_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_exact_step_dyn125_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_exact_step_wave5_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_feature_kinds_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_format_dictionary.py"
+args = []
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_freeform_fit_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_issue83_verdict_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_issue83_wave6_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_mesh_gap2_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_mesh_gap_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_name_run_values_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_no_closed_shell_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_none_faces_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_open_shell_residue_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_parameter_gap_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_revision_manifest.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_revolution_bspline_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_sliver_absorption_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_spaced_names_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_spec_tree_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_topology_refusals_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_torus_sphere_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_tr1700_units_and_129b_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_unfitted_faces_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_version_diff_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_w12_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_w20_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/diag_dyn131_negative_volume.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/diag_unfitted_faces_dyn127.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/dictionary_coverage.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn128_edge_spline_census.py"
+args = ["--check", "--out", "docs/evidence/data"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn134_far_group_classifier.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn140_f1_shadow_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn276_f1_kind23_evidence.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn310_f1_kind23_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/estimate_dyn279_exact_refresh.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/probe_dyn127_lm_budget.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/probe_surface_fit_dev.py"
+args = ["--check-csv"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn129.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn129_dyn288.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn133_artifacts.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+rewrites = "docs/evidence/data/dyn-180-dyn133-recount-checks.csv"
+note = "FAIL claims with no artifact occurrence: dyn129_fail"
+
+[[check]]
+script = "scripts/triage/recount_dyn146.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "green in a full clone, fails without git history (build VM checkout); DIFF NOW-FIX-ANCESTOR committed= {'check_id': 'NOW-FIX-ANCESTOR', 'category': 'site_now', 'description': 'fix commit daeb2b5 is ancestor of HEAD', 'expected': '0', 'observed': '0', 'result': 'MATCH'} "
+
+[[check]]
+script = "scripts/triage/recount_dyn149_from_shards_dyn285.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn154_from_dyn142.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "fail"
+note = "green in a full clone, fails without git history (build VM checkout); checks differ from docs/evidence/data/dyn-284-dyn154-recount-checks.csv; run with --build to refresh"
+
+[[check]]
+script = "scripts/triage/recount_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn180_artifacts.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "subprocess.CalledProcessError: Command '['git', 'show', 'origin/fleet/dyn-180-dyn133-recount:README.md']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn183.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn190.py"
+args = ["--check"]
+corpus_free = true
+seconds = 1.1
+status = "fail"
+rewrites = "docs/evidence/data/dyn-190-dyn146-recount-checks.csv"
+note = "green in a full clone, fails without git history (build VM checkout); DIFF NOW-FIX-ANCESTOR committed= {'check_id': 'NOW-FIX-ANCESTOR', 'category': 'site_now', 'description': 'fix commit daeb2b5 is ancestor of HEAD', 'expected': '0', 'observed': '0', 'result': 'MATCH'} "
+
+[[check]]
+script = "scripts/triage/recount_dyn194.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn202_artifacts.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "subprocess.CalledProcessError: Command '['git', 'show', 'origin/fleet/dyn-202-dyn180-recount:docs/evidence/data/dyn-202-dyn180-recount-checks.csv']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn205.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn207_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn211.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn212_artifacts.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "fail"
+note = "subprocess.CalledProcessError: Command '['git', 'show', 'origin/fleet/dyn-212-dyn202-recount:docs/evidence/data/dyn-212-dyn202-recount-checks.csv']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn216.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn218_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn219_artifacts.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "subprocess.CalledProcessError: Command '['git', 'show', 'origin/fleet/dyn-219-dyn212-recount:docs/evidence/data/dyn-219-dyn212-recount-checks.csv']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn222.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn223_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn224_artifacts.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+rewrites = "docs/evidence/data/dyn-230-dyn224-recount-checks.csv"
+note = "subprocess.CalledProcessError: Command '['git', 'show', 'origin/main:docs/evidence/data/dyn-224-dyn219-recount-checks.csv']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn227.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn229_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn229_from_dyn173_dyn236.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn230_artifacts.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "fail"
+note = "subprocess.CalledProcessError: Command '['git', 'show', 'origin/t3/dyn-230-dyn224-recount:docs/evidence/data/dyn-230-dyn224-recount-checks.csv']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn232.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn233_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn236_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn238_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn240_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn243.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn245_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn248_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn252_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn253_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn255_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn258_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn259_from_dyn173_dyn264.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn261_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn264_from_dyn173_dyn270.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn265_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn268_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn270_dyn173_dyn295.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn284_dyn154_independent.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "fail"
+note = "green in a full clone, fails without git history (build VM checkout); subprocess.CalledProcessError: Command '['git', 'archive', '9c4704f', 'src/catpart']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn285_from_shards_dyn292.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn286_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn292_from_shards_dyn304.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn294_dyn279_from_summaries.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn295_dyn173_dyn309.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn299_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn302_from_sources_dyn348.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn304_from_shards_dyn312.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn307_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn308_dyn294_from_summaries.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn309_dyn173_dyn345.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn310_kind23_from_seams_dyn315.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn312_from_shards_dyn324.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn314_dyn308_from_summaries.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn315_kind23_from_seams_dyn326.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn315_kind23_from_seams_dyn333.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn318_dyn284_independent.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "fail"
+note = "green in a full clone, fails without git history (build VM checkout); subprocess.CalledProcessError: Command '['git', 'archive', '9c4704f', 'src/catpart']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn324_from_shards_dyn339.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn328_dyn314_from_raw_statuses.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn333_kind23_from_seams_dyn352.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn338_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "fail"
+note = "cannot read docs/evidence/data/dyn-331-dyn322-recount-checks.csv from ('origin/t3/dyn-331-dyn322-recount', 't3/dyn-331-dyn322-recount', 'main', 'origin/main')"
+
+[[check]]
+script = "scripts/triage/recount_dyn339_from_shards_dyn349.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn341_dyn328_from_before_after_csvs.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn347_dyn151_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn348_claims_dyn362.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn349_from_rows_dyn365.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn352_kind23_from_seams_dyn364.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn353_dyn341_reclassify_transitions.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn354_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "fail"
+note = "cannot read docs/evidence/data/dyn-331-dyn322-recount-checks.csv from ('94dbf433', 'origin/t3/dyn-331-dyn322-recount', 't3/dyn-331-dyn322-recount', 'main', 'origin/main')"
+
+[[check]]
+script = "scripts/triage/recount_dyn359_dyn318_independent.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "fail"
+note = "green in a full clone, fails without git history (build VM checkout); subprocess.CalledProcessError: Command '['git', 'archive', '9c4704f', 'src/catpart']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn361_dyn347_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn362_claims_dyn379.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn364_kind23_from_seams_dyn374.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn365_from_rows_dyn372.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn369_dyn345_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn370_dyn353_from_transitions.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn372_from_rows_dyn388.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn374_kind23_from_seams_dyn384.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn375_dyn361_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn379_claims_dyn392.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn380_dyn359_independent.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "fail"
+note = "green in a full clone, fails without git history (build VM checkout); subprocess.CalledProcessError: Command '['git', 'archive', '9c4704f', 'src/catpart']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn382_dyn369_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn384_kind23_from_seams_dyn400.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn388_from_rows_dyn401.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn389_dyn375_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn390_dyn370_from_transitions.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn392_claims_dyn407.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn394_independent.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "fail"
+note = "green in a full clone, fails without git history (build VM checkout); subprocess.CalledProcessError: Command '['git', 'archive', '9c4704f', 'src/catpart']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn398_dyn282_independent.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn399_dyn382_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn400_kind23_from_seams_dyn412.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn401_from_rows_dyn411.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn404_dyn389_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn405_dyn390_from_transitions.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn407_claims_dyn426.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn411_from_rows_dyn423.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn412_kind23_from_seams_dyn424.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn415_dyn405_from_transitions.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn417_dyn398_independent.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn418_dyn404_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn421_dyn399_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn423_from_rows_dyn428.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn424_kind23_from_seams_dyn430.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn425_dyn409_from_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn426_claims_dyn440.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn427_dyn418_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn428_from_rows_dyn446.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn430_kind23_seams_dyn445.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn432_dyn415_from_transitions.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn433_dyn417_by_ast_manual.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn437_dyn394_primaries.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "fail"
+note = "green in a full clone, fails without git history (build VM checkout); subprocess.CalledProcessError: Command '['git', 'archive', '9c4704f', 'src/catpart']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn440_claims_dyn454.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn441_dyn425_from_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn444_dyn421_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn445_kind23_seams_dyn458.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn446_from_rows_dyn462.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn448_dyn433_by_checkinv_linescan.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn449_dyn427_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn450_dyn432_transitions.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn454_claims_dyn470.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn458_kind23_seams_dyn471.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn459_dyn449_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn462_from_rows_dyn473.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn465_dyn450_transitions.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn466_dyn444_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn467_dyn448_by_ast_manual.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn468_primaries.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "fail"
+note = "subprocess.CalledProcessError: Command '['git', 'rev-parse', 'f253aeb^']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn470_claims_dyn484.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn471_kind23_seams_dyn476.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn472_dyn459_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn473_from_rows_dyn478.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn476_kind23_seams_dyn486.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn477_from_dyn125_transitions.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn478_from_rows_dyn487.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn479_dyn472_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn482_dyn467_by_check_invariants.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.4
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn484_claims_dyn497.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.4
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn486_kind23_seams_dyn494.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn487_from_rows_dyn495.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn489_dyn477_from_transitions.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn491_dyn482_by_callables_ast.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn493_dyn479_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn494_kind23_seams_dyn504.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn495_from_rows_dyn503.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn497_claims_dyn526.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn499_dyn491_via_check_invariants_linescan.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn500_dyn493_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn503_from_rows_dyn515.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn504_kind23_seams_dyn513.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn509_dyn489_transitions.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn512_dyn466_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn513_kind23_seams_dyn527.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn515_from_rows_dyn529.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn517_dyn500_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn519_dyn499_via_callables_ast_regex.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn521_dyn508_primaries.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "subprocess.CalledProcessError: Command '['git', 'rev-parse', 'f253aeb^']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn522_dyn509_rederive.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn524_dyn441_from_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn526_claims_dyn542.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn527_kind23_seams_dyn534.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn529_from_rows_dyn539.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn533_dyn522_from_maps.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn533_transition_maps_dyn544.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn534_kind23_seams_dyn540.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn536_dyn519_via_check_invariants_sorted_lists.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.4
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn539_from_rows_dyn547.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn540_kind23_seams_dyn551.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn541_dyn517_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn542_claims_dyn554.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn543_dyn512_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn544_maps_dyn560.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn547_from_rows_dyn553.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn549_dyn536_via_individual_callables_ast_regex.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn551_kind23_seams_dyn559.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn553_from_rows_dyn562.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn554_claims_dyn570.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn555_dyn541_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn557_dyn549_via_public_check_and_sourcelines.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn559_kind23_seams_dyn569.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn560_from_idmaps_dyn575.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn562_from_rows_dyn574.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn563_dyn550_from_census_manifest.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn564_dyn555_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn566_dyn557_via_ast_walk_and_decimal.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn567_dyn521_primaries.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "subprocess.CalledProcessError: Command '['git', 'rev-parse', 'f253aeb^']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn569_kind23_seams_dyn576.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn570_claims_dyn580.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn573_dyn564_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn574_from_rows_dyn584.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn575_from_idmaps_dyn586.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn576_kind23_seams_dyn582.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn578_dyn566_via_fraction_and_public_aggregator.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn580_claims_dyn594.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn581_dyn567_primaries.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "subprocess.CalledProcessError: Command '['git', 'rev-parse', 'f253aeb^']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn582_kind23_seams_dyn598.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn584_from_rows_dyn596.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn585_dyn573_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn586_from_idmaps_dyn600.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn589_dyn563_from_census_manifest.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn593_dyn578_via_ast_walk_and_decimal.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.4
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn594_claims_dyn613_decimal_dictjoin.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn596_from_rows_dyn607.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn598_kind23_seams_dyn606.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn599_dyn585_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn600_from_idmaps_dyn612.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn601_dyn581_primaries.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "subprocess.CalledProcessError: Command '['git', 'rev-parse', 'f253aeb^']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn602_dyn593_via_public_aggregator.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn606_kind23_seams_dyn621.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn607_from_rows_dyn619.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn610_dyn589_from_census_manifest.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn611_dyn599_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn612_from_idmaps_dyn623.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn613_claims_dyn629_fraction_htmlparser.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn614_dyn602_via_ast_and_decimal.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.4
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn617_dyn524_from_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn617_from_census_dyn728.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn618_dyn601_from_primaries.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "subprocess.CalledProcessError: Command '['git', 'rev-parse', 'f253aeb^']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn619_from_rows_dyn631.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn621_kind23_seams_dyn632.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn623_from_idmaps_dyn633.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn624_dyn543_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn625_dyn614_via_public_aggregator_and_fraction.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn626_dyn611_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn629_claims_dyn648_tree_integerpct.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn631_from_rows_dyn641.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn632_kind23_seams_dyn640.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn633_from_idmaps_dyn646.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn634_dyn618_from_primaries.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "subprocess.CalledProcessError: Command '['git', 'rev-parse', 'f253aeb^']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn637_dyn626_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn640_kind23_seams_dyn649.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn641_from_rows_dyn652.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn642_dyn625_via_collect_all_and_sorted_min.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.4
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn646_from_idmaps_dyn656.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn648_claims_dyn686_regexdecimal.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.4
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn649_kind23_seams_dyn660.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn652_from_rows_dyn663.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn653_dyn637_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn654_dyn610_from_census_manifest.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn656_from_idmaps_dyn666.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn657_dyn642_via_reversed_collect_and_heapq_min.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn660_kind23_seams_dyn673.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn662_dyn634_from_primaries.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "subprocess.CalledProcessError: Command '['git', 'rev-parse', 'f253aeb^']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn663_from_rows_dyn672.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn665_dyn653_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn666_from_idmaps_dyn676.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn670_dyn657_via_struct_pack_and_decimal_rate.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn672_from_rows_dyn679.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn673_kind23_seams_dyn682.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn675_dyn624_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn676_from_idmaps_dyn690.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn678_dyn662_from_primaries.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "fail"
+note = "subprocess.CalledProcessError: Command '['git', 'rev-parse', 'f253aeb^']' returned non-zero exit status 128."
+
+[[check]]
+script = "scripts/triage/recount_dyn679_from_rows_dyn687.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn681_dyn665_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn682_kind23_seams_dyn693.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn683_dyn654_from_census_manifest.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn684_dyn670_via_reversed_collect_and_int_rate.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn686_claims_dyn697_htmlparser_fraction.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn687_from_rows_dyn699.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn690_from_idmaps_dyn703.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn691_dyn681_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn693_kind23_seams_dyn704.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn694_dyn684_via_forward_next_and_shift_bytes.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.4
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn697_claims_dyn715_blockregex_setdigits.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.4
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn698_dyn683_from_census_manifest.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn699_from_rows_dyn709.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn702_dyn691_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn703_from_idmaps_dyn718_via_bitcode_counter.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn704_kind23_seams_dyn711.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn705_dyn675_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn706_dyn694_via_reverse_all_failures.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn709_from_rows_dyn721.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn711_kind23_seams_dyn722.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn713_dyn702_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn715_claims_dyn730_domparse_decimalmerge.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.4
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn716_dyn706_via_indexed_first_failure.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn718_from_idmaps_dyn733_via_transition_codes.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn719_dyn705_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn721_from_rows_dyn727.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn722_kind23_seams_dyn732.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn723_dyn713_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn726_dyn716_via_to_bytes_and_preorder_ast.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.4
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn727_from_rows_dyn739.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn728_from_census_dyn775.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn730_claims_dyn743_regexsplit_counterpct.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn730_claims_dyn761_tokenstream_intpct.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.4
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn732_kind23_seams_dyn741.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn733_from_idmaps_dyn747_via_set_algebra.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn736_dyn698_from_census_manifest.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn739_from_rows_dyn752.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn741_kind23_seams_dyn768.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn742_dyn723_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn743_claims_dyn791_htmlparser_decimal.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "fail"
+note = "docs/evidence/data/dyn-743-dyn730-recount-checks.csv not found in any of ('origin/fleet/dyn-743-dyn730-recount', 't3/dyn-743-dyn730-recount')"
+
+[[check]]
+script = "scripts/triage/recount_dyn747_from_idmaps_dyn764_via_bitmask_tally.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn750_dyn726_via_reverse_walk_and_tokenize.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn751_dyn731_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "fail"
+note = "missing docs/evidence/data/dyn-731-dyn719-recount-checks.csv in the tree and in refs ('origin/fleet/dyn-731-dyn719-recount', 'main')"
+
+[[check]]
+script = "scripts/triage/recount_dyn752_from_rows_dyn766.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn754_dyn736_from_census_manifest.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn755_dyn742_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn758_dyn742_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn759_dyn726_via_groupby_sorted_and_tokenize.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.4
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn761_claims_dyn779_domquery_decimalpct.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "fail"
+note = "FAIL README-ES-NOMARKER-280: published=68.3 recomputed=78.3 @ README.es.md:280"
+
+[[check]]
+script = "scripts/triage/recount_dyn764_from_idmaps_dyn781_via_outcome_sets.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn766_from_rows_dyn778.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn768_kind23_seams_dyn777.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn769_dyn751_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn770_dyn754_from_census_manifest.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn778_from_rows_dyn795.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn780_dyn759_via_bisect_heap_and_visitor.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn783_dyn770_from_census_manifest.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn784_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "fail"
+note = "cannot read docs/evidence/data/dyn-331-dyn322-recount-checks.csv from ('94dbf433', 'origin/t3/dyn-331-dyn322-recount', 't3/dyn-331-dyn322-recount', 'main', 'origin/main')"
+
+[[check]]
+script = "scripts/triage/recount_dyn788_dyn755_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn790_dyn750_via_first_hit_struct_and_ast.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn793_dyn758_from_sources.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn796_dyn780_via_counter_decimal_and_tokenize.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn798_from_dyn173.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "fail"
+note = "cannot read docs/evidence/data/dyn-331-dyn322-recount-checks.csv locally or from ('94dbf433', 'origin/t3/dyn-331-dyn322-recount', 't3/dyn-331-dyn322-recount', 'main', 'origin/main')"
+
+[[check]]
+script = "scripts/triage/recount_dyn800_dyn788_from_rows.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/recount_dyn802_dyn790_via_collect_all_dict_and_tokenize.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
