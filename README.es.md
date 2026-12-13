@@ -124,7 +124,7 @@ Solo dos referencias externas son la misma teselación que su pieza (Audi
 R8, Ducati Motor). Con el decodificador actual ambas están completas a
 menos de 1 mm: **área neta faltante 0.02% (Audi) y 0.00% (Ducati)**. Esas
 cifras valen **solo para esas dos piezas**, no para el resto del corpus,
-donde 84 piezas Dev que pasan declinaron geometría y las 82 piezas
+donde 85 piezas Dev que pasan declinaron geometría y las 82 piezas
 see-body de W26/W28 (un solo repositorio) no tienen ningún oráculo. En los dos
 oráculos, la distancia de superficie nuestra→ref es p95 0.00026 / máx
 0.00099 mm (Audi) y p95 0.000035 / máx 0.00081 mm (Ducati). El máximo
@@ -243,8 +243,8 @@ alcance terminal está en
 - **Metrología y tolerancias:** un paso de L2 certifica legalidad
   topológica — una malla manifold no vacía — nunca completitud de
   superficie ni distancia a la geometría real
-  ([docs/releases/v1.0.md:182-186](docs/releases/v1.0.md)). 84 piezas Dev
-  que pasan declinaron geometría y 732 dependen de la inferencia
+  ([docs/releases/v1.0.md:182-186](docs/releases/v1.0.md)). 85 piezas Dev
+  que pasan declinaron geometría y 740 dependen de la inferencia
   `dup-pin` ([README.es.md:100-101](README.es.md#L100-L101)); solo dos piezas tienen una
   referencia externa válida y esas cifras valen únicamente para ellas
   ([README.es.md:115-127](README.es.md#L115-L127)). Revisa siempre el bloque `quality` y los
@@ -279,7 +279,7 @@ alcance terminal está en
   ([docs/ROADMAP.md:287](docs/ROADMAP.md)).
 - **Archivos CATIA V5 R18, pre-R15 o R25+:** R18 pasa el 48.3%; los
   archivos sin marcador de versión (154 de 240 traen solo tokens
-  V5R8–R14) pasan el 68.3%; R25–R32 son 5 piezas en Dev y la banda sin
+  V5R8–R14) pasan el 78.3%; R25–R32 son 5 piezas en Dev y la banda sin
   marcador es 0/7 en held-out v2; R33–R35 no están probados — no se
   encontró una fuente candidata (tabla L2 por versión, punto ciego y
   bandas baseline-B arriba,

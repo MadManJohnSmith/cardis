@@ -16,6 +16,16 @@ Amended 2026-11-13 (Phase 5 hybrid, spec `docs/specs/phase5-viewer-spec.md` §9)
 
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
 
+## Issue templates
+
+New issues start from one of three forms in `.github/ISSUE_TEMPLATE/` (N-705, #920). Each asks for the fields every N-issue of the road-to-100% plan (#798) carries: Plan ID, parent, context with `path:line`, parts list, reproduce command, done-when and blocked-by.
+
+- **Lever** (`lever.yml`): a change that may move one metric (L1, L2, L3, exact STEP or parity). Adds size, metric and the change to try, plus an optional `agent-spec` block (`docs/agents/agent-spec.md`).
+- **Census shard** (`census-shard.yml`): one measurement over one row range of a generated part list, committing a per-part CSV; moves no metric. Sibling shards are separate issues under one parent.
+- **Owner decision** (`owner-decision.yml`): a choice only the owner makes. Adds the numbered options, a recommendation and what the answer unblocks; no agent takes it.
+
+All three open with the `needs-triage` label; triage adds `ready-for-agent` (and the `agent-spec` block) when the issue is ready. With `gh`, pick a form with `gh issue create --template "Lever"` (or `"Census shard"`, `"Owner decision"`).
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
