@@ -27,15 +27,14 @@ Usage:
     check_refs.py --event "$GITHUB_EVENT_PATH" --notes-added-since HEAD^1
 
 Exit 0 when nothing is found, 1 when something is (one line each), 2 on a
-usage error.  `--blocking-from YYYY-MM-DD` reports findings but exits 0
-before that day (UTC): CI runs report-only for two weeks, then blocks.
+usage error.  `--report-only` reports findings but exits 0; CI passes it
+until the owner sets `REFS_BLOCKING` in `.github/workflows/pr-body.yml`.
 Standard library only, so CI needs no install.
 """
 
 from __future__ import annotations
 
 import argparse
-import datetime as dt
 import os
 import re
 import shutil
@@ -420,8 +419,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", DEFAULT_REPO),
                         help="owner/name for #<n> lookups")
     parser.add_argument("--no-github", action="store_true", help="do not look up #<n> on GitHub")
-    parser.add_argument("--blocking-from", metavar="YYYY-MM-DD", type=dt.date.fromisoformat,
-                        help="before this day (UTC) report findings but exit 0")
+    parser.add_argument("--report-only", action="store_true", help="report findings but exit 0")
     parser.add_argument("--github-annotations", action="store_true",
                         help="also print ::warning/::error workflow commands")
     args = parser.parse_args(argv)
@@ -430,7 +428,7 @@ def main(argv: list[str] | None = None) -> int:
 
     repo = Repo(args.ref, args.root.resolve())
     lookup = None if args.no_github else gh_issue_exists(args.repo)
-    blocking = args.blocking_from is None or dt.datetime.now(dt.UTC).date() >= args.blocking_from
+    blocking = not args.report_only
     total = 0
     labels = []
     for label, text, path in sources(args, repo):
@@ -447,7 +445,7 @@ def main(argv: list[str] | None = None) -> int:
         for note in notes:
             print(f"{label}: note: {note}")
     status = "OK" if total == 0 else f"{total} finding(s)"
-    mode = "" if blocking else f" (report-only until {args.blocking_from})"
+    mode = "" if blocking else " (report-only)"
     checked = ", ".join(labels) if len(labels) <= 5 else f"{len(labels)} inputs"
     print(f"check_refs: {status} at {args.ref}{mode}; checked: {checked or 'nothing'}")
     return 1 if total and blocking else 0

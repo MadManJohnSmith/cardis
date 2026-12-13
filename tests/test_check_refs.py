@@ -126,14 +126,14 @@ def run(mini_repo: Path, *args: str, stdin: str | None = None) -> subprocess.Com
     )
 
 
-def test_cli_exit_codes_and_report_only_window(mini_repo):
+def test_cli_exit_codes_and_report_only(mini_repo):
     bad = "`src/l3.py`\n"
     assert run(mini_repo, "-", stdin="`src/pkg/mod.py`\n").returncode == 0
     proc = run(mini_repo, "-", stdin=bad)
     assert proc.returncode == 1 and "stdin:1: [path]" in proc.stdout
-    proc = run(mini_repo, "--blocking-from", "2999-01-01", "-", stdin=bad)
-    assert proc.returncode == 0 and "report-only until 2999-01-01" in proc.stdout
-    assert run(mini_repo, "--blocking-from", "2000-01-01", "-", stdin=bad).returncode == 1
+    proc = run(mini_repo, "--report-only", "--github-annotations", "-", stdin=bad)
+    assert proc.returncode == 0 and "(report-only)" in proc.stdout
+    assert "::warning title=check_refs path::" in proc.stdout
     assert run(mini_repo).returncode == 2
 
 

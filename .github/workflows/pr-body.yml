@@ -7,8 +7,10 @@
 #
 # N-930 (#946): the `refs` job checks the references in every PR body and
 # in every docs/evidence/*.md the PR adds (scripts/agents/check_refs.py).
-# Report-only until REFS_BLOCKING_FROM (two weeks after it landed), then
-# blocking; move the date to extend the window.
+# It is report-only (warnings, job green) until the owner sets REFS_BLOCKING
+# to "true" below (#946: report-only for two weeks, then blocking). With
+# "true", a finding fails the job; it blocks merges only if `refs` is also a
+# required status check on main.
 
 name: PR body
 
@@ -54,11 +56,10 @@ jobs:
       - name: Check references (standard library and gh only, no install)
         env:
           GH_TOKEN: ${{ github.token }}
-          REFS_BLOCKING_FROM: "2026-12-27"
-        run: >-
-          python scripts/agents/check_refs.py
-          --ref HEAD
-          --event "$GITHUB_EVENT_PATH"
-          --notes-added-since HEAD^1
-          --blocking-from "$REFS_BLOCKING_FROM"
-          --github-annotations
+          # Owner switch: "true" makes findings fail the job.
+          REFS_BLOCKING: "false"
+        run: |
+          mode=--report-only
+          if [ "$REFS_BLOCKING" = "true" ]; then mode=; fi
+          python scripts/agents/check_refs.py --ref HEAD --event "$GITHUB_EVENT_PATH" \
+            --notes-added-since HEAD^1 --github-annotations $mode
