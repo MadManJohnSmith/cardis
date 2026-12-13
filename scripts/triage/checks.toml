@@ -834,7 +834,8 @@ args = ["--check"]
 corpus_free = true
 seconds = 0.1
 status = "fail"
-note = "--check rewrites docs/evidence/data/dyn-180-dyn133-recount-checks.csv; FAIL claims with no artifact occurrence: dyn129_fail"
+rewrites = "docs/evidence/data/dyn-180-dyn133-recount-checks.csv"
+note = "FAIL claims with no artifact occurrence: dyn129_fail"
 
 [[check]]
 script = "scripts/triage/recount_dyn146.py"
@@ -887,7 +888,8 @@ args = ["--check"]
 corpus_free = true
 seconds = 1.1
 status = "fail"
-note = "--check rewrites docs/evidence/data/dyn-190-dyn146-recount-checks.csv; green in a full clone, fails without git history (build VM checkout); DIFF NOW-FIX-ANCESTOR committed= {'check_id': 'NOW-FIX-ANCESTOR', 'category': 'site_now', 'description': 'fix commit daeb2b5 is ancestor of HEAD', 'expected': '0', 'observed': '0', 'result': 'MATCH'} "
+rewrites = "docs/evidence/data/dyn-190-dyn146-recount-checks.csv"
+note = "green in a full clone, fails without git history (build VM checkout); DIFF NOW-FIX-ANCESTOR committed= {'check_id': 'NOW-FIX-ANCESTOR', 'category': 'site_now', 'description': 'fix commit daeb2b5 is ancestor of HEAD', 'expected': '0', 'observed': '0', 'result': 'MATCH'} "
 
 [[check]]
 script = "scripts/triage/recount_dyn194.py"
@@ -975,7 +977,8 @@ args = ["--check"]
 corpus_free = true
 seconds = 0.1
 status = "fail"
-note = "--check rewrites docs/evidence/data/dyn-230-dyn224-recount-checks.csv; subprocess.CalledProcessError: Command '['git', 'show', 'origin/main:docs/evidence/data/dyn-224-dyn219-recount-checks.csv']' returned non-zero exit status 128."
+rewrites = "docs/evidence/data/dyn-230-dyn224-recount-checks.csv"
+note = "subprocess.CalledProcessError: Command '['git', 'show', 'origin/main:docs/evidence/data/dyn-224-dyn219-recount-checks.csv']' returned non-zero exit status 128."
 
 [[check]]
 script = "scripts/triage/recount_dyn227.py"

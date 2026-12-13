@@ -11,7 +11,10 @@ Each entry records how the script was probed:
 * ``corpus_free`` -- ``true`` when the probe passed with no corpus reachable;
 * ``seconds``     -- wall time of the last probe;
 * ``status``      -- ``green``, ``fail`` or ``timeout`` (probe result);
-* ``note``        -- for a non-green entry, the last line the script printed.
+* ``note``        -- for a non-green entry, the last line the script printed;
+* ``rewrites``    -- a committed file the script rewrites in ``--check`` mode.
+  Such an entry never runs in the gate, whatever its status; ``probe``
+  keeps the field.
 
 Failing and corpus-bound builders stay listed; they are not deleted.  The
 local gate runs only the entries that are ``corpus_free`` and ``green``.
@@ -38,7 +41,7 @@ The committed results come from a one-commit checkout with the corpus
 hidden, as on the build VM (``docs/agents/cloud-build.md``), so a builder
 that needs git history is listed as failing.  ``run`` fails when a check
 changes a tracked file; ``probe`` warns.  A re-probe rewrites every note,
-including the hand-written prefixes about rewrites and git history.
+including the hand-written prefixes about git history.
 """
 
 from __future__ import annotations
@@ -83,10 +86,11 @@ class Entry:
     seconds: float = 0.0
     status: str = "unprobed"
     note: str = ""
+    rewrites: str = ""
 
     @property
     def gated(self) -> bool:
-        return self.corpus_free and self.status == "green"
+        return self.corpus_free and self.status == "green" and not self.rewrites
 
     def command(self) -> list[str]:
         return [sys.executable, self.script, *self.args]
@@ -160,6 +164,8 @@ def dump(entries: list[Entry]) -> str:
         lines.append(f"corpus_free = {'true' if e.corpus_free else 'false'}")
         lines.append(f"seconds = {e.seconds:.1f}")
         lines.append(f"status = {_toml_str(e.status)}")
+        if e.rewrites:
+            lines.append(f"rewrites = {_toml_str(e.rewrites)}")
         if e.note:
             lines.append(f"note = {_toml_str(e.note)}")
         lines.append("")

@@ -40,7 +40,9 @@ def test_entries_are_well_formed() -> None:
     scripts = [row["script"] for row in raw]
     assert len(scripts) == len(set(scripts)), "duplicate script entries"
     for row in raw:
-        assert set(row) <= {"script", "args", "corpus_free", "seconds", "status", "note"}
+        assert set(row) <= {
+            "script", "args", "corpus_free", "seconds", "status", "note", "rewrites"
+        }
         assert (ROOT / row["script"]).is_file(), row["script"]
         assert isinstance(row["args"], list) and all(isinstance(a, str) for a in row["args"])
         assert isinstance(row["corpus_free"], bool)
@@ -48,6 +50,18 @@ def test_entries_are_well_formed() -> None:
         assert row["status"] in cr.STATUSES and row["status"] != "unprobed", row
         if row["status"] != "green":
             assert row.get("note"), f"{row['script']}: a non-green entry needs a note"
+        if "rewrites" in row:
+            assert (ROOT / row["rewrites"]).is_file(), row["rewrites"]
+
+
+def test_an_entry_that_rewrites_a_committed_file_is_never_gated() -> None:
+    entry = cr.Entry(
+        script="scripts/triage/x.py",
+        corpus_free=True,
+        status="green",
+        rewrites="docs/evidence/data/x.csv",
+    )
+    assert not entry.gated
 
 
 def test_registry_file_is_canonical() -> None:
