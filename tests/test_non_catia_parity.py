@@ -51,8 +51,8 @@ from catpart.fitness.speed import (
     PORT_INSPECT_REFUSAL_CLASSES,
     classify_file_rust,
     classify_port_document,
-    resolve_port_binary,
 )
+from test_fitness_speed import _port_bin_or_skip
 
 ROOT = Path(__file__).resolve().parents[1]
 LABELS = ROOT / "tests" / "fixtures" / "non-catia-labels.csv"
@@ -90,16 +90,6 @@ for (const path of paths) {
 def _labels() -> list[dict[str, str]]:
     with LABELS.open(newline="", encoding="utf-8") as fh:
         return list(csv.DictReader(fh))
-
-
-def _port_bin_or_skip() -> Path:
-    try:
-        return resolve_port_binary(build_if_missing=True)
-    except FileNotFoundError as exc:
-        pytest.skip(
-            "port release binary unavailable (build it with "
-            "`cargo build --release --locked` in port/): " + str(exc)
-        )
 
 
 def _wasm_classify(paths: list[Path]) -> list[tuple[str, dict | None]]:
@@ -210,14 +200,15 @@ def test_placeholder_same_label_on_python_port_and_wasm(tmp_path: Path) -> None:
 
 
 def test_six_corpus_files_same_kind_and_classification_on_all_engines() -> None:
-    root = os.environ.get("CATPART_CORPUS")
-    if not root:
-        pytest.skip("CATPART_CORPUS unset: the 6 Dev files are local-only (ADR-0003)")
+    root = os.environ.get("CATPART_CORPUS", "")
     labels = _labels()
     paths = [Path(root) / row["local_path"] for row in labels]
-    missing = [str(p) for p in paths if not p.is_file()]
+    missing = [str(p) for p in paths if not (root and p.is_file())]
     if missing:
-        pytest.skip(f"{len(missing)} of the 6 files are not under CATPART_CORPUS, e.g. {missing[0]}")
+        pytest.skip(
+            f"{len(missing)} of the 6 Dev files not under CATPART_CORPUS={root!r} "
+            "(local-only, ADR-0003)"
+        )
     for row, path in zip(labels, paths, strict=True):
         assert hashlib.sha256(path.read_bytes()).hexdigest() == row["sha256"], path
     port_bin = _port_bin_or_skip()
