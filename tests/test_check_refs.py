@@ -33,6 +33,8 @@ FILES = {
     "port/src/lib.rs": "// lib\npub fn detect_kind() -> u8 {\n    0\n}\n",
     "docs/evidence/2026-01-01-dyn-7-note.md": "# dyn-7\n",
     "docs/evidence/data/dyn-7.csv": "a,b\n",
+    "docs/evidence/2026-01-01-forensics.md": "# Forensics (dyn-52, 2026-01-01)\n\n# dyn-53 later\n",
+    "docs/evidence/2026-01-02-recount.md": "# dyn-60: recount of dyn-61\n",
     "scripts/triage/recount_dyn12.py": "",
 }
 EXISTING_ISSUES = {1, 2}
@@ -116,7 +118,9 @@ def test_evidence_rule(repo):
 
 def test_dyn_rule(repo):
     found = findings("dyn.md", repo)
-    assert found == [("dyn", "dyn-404 has no committed artefact at HEAD (no path names it)")]
+    assert [(rule, message.split()[0]) for rule, message in found] == [
+        ("dyn", "dyn-404"), ("dyn", "dyn-53"), ("dyn", "dyn-61")
+    ], found
 
 
 def run(mini_repo: Path, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:

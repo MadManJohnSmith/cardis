@@ -14,7 +14,8 @@ Six rules, each checked against the repo at one git ref (default `HEAD`):
 - evidence: every `docs/evidence/...` path cited, backticked or not, exists;
 - dyn: every `dyn-<n>` cited has a committed artefact, i.e. a path at the
   ref whose name carries `dyn-<n>` or `dyn<n>` (an evidence note, its data,
-  a triage script or a test).
+  a triage script or a test), or a `docs/evidence/` note whose title (its
+  first `# ` line) names `dyn-<n>` first, as in `# ... (dyn-52, ...)`.
 
 Fenced code blocks and HTML comments are skipped.  A backticked token
 counts as a repo path when its first segment is a top-level entry of the
@@ -91,7 +92,7 @@ class Repo:
         self.by_name: dict[str, list[str]] = {}
         for f in sorted(self.files):
             self.by_name.setdefault(f.rsplit("/", 1)[-1], []).append(f)
-        self.dyn_ids = frozenset(int(m) for f in self.files for m in _DYN_IN_PATH.findall(f))
+        self.dyn_ids = frozenset(int(m) for f in self.files for m in _DYN_IN_PATH.findall(f)) | self._titled_dyn_ids()
 
     def _git(self, *args: str) -> str:
         proc = subprocess.run(
@@ -100,6 +101,23 @@ class Repo:
         if proc.returncode != 0:
             raise SystemExit(f"check_refs: git {' '.join(args[:2])} failed: {proc.stderr.strip()}")
         return proc.stdout
+
+    def _titled_dyn_ids(self) -> set[int]:
+        """The dyn id a docs/evidence note's title names first (`# ... (dyn-52, ...)`)."""
+        proc = subprocess.run(
+            ["git", "-C", str(self.root), "grep", "-n", "-E", "^# ", self.ref, "--", "docs/evidence/*.md"],
+            capture_output=True, text=True, check=False,
+        )
+        ids, titled = set(), set()
+        for row in proc.stdout.splitlines():
+            _, path, _, title = row.split(":", 3)
+            if path in titled:
+                continue
+            titled.add(path)
+            m = _DYN.search(title)
+            if m:
+                ids.add(int(m.group(1)))
+        return ids
 
     def exists(self, path: str) -> bool:
         path = path.rstrip("/")
