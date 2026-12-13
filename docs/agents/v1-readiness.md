@@ -263,7 +263,7 @@ SRF-05 "ceiling" (`docs/evidence/2026-11-17-br4-quadrics.md:132`); any L3 rate t
 ## 7. What this audit did not verify
 
 - `scripts/check.sh` was **not** run (it builds the Rust crate and runs Playwright; the handoff budgets
-  ~1.5-2 min on this host, `docs/agents/handoff-2026-11-17.md:97`). Its green state is an S4 obligation, not a
+  ~1.5-2 min on this host, `docs/agents/archive/handoff-2026-11-17.md:97`). Its green state is an S4 obligation, not a
   claim of this note.
 - The corpus binaries were not re-hashed; only the manifest digest was measured.
 - BR2-BR6 prose figures were not re-derived — they are cited as committed verdicts. The one arithmetic this note

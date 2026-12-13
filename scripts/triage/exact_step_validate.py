@@ -1,7 +1,7 @@
 """Independent OpenCASCADE validator for exact STEP solids (cp-00).
 
 Implements the pre-registered metric of
-``docs/agents/exact-step-coding-plan-2026-12-06.md`` §1 on one ``.stp``:
+``docs/agents/archive/exact-step-coding-plan-2026-12-06.md`` §1 on one ``.stp``:
 
 1. **Rule 1 — lexical/provenance (pure Python).**  Every
    ``ADVANCED_FACE`` must be named ``face[<id>] (decoded|fitted)
@@ -75,7 +75,7 @@ if TYPE_CHECKING:  # runtime imports of catpart stay lazy (worker has none)
 # worker process runs under the OCCT venv where `catpart` is absent.
 
 #: Default dedicated OCCT venv interpreter (created by the cp-00
-#: preflight; see docs/agents/exact-step-coding-plan-2026-12-06.md §0).
+#: preflight; see docs/agents/archive/exact-step-coding-plan-2026-12-06.md §0).
 DEFAULT_OCC_PYTHON = Path.home() / ".local" / "share" / "catpart-occ" / "bin" / "python"
 
 #: Rule 3: every tessellation vertex must sit this close to a face.

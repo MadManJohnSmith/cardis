@@ -508,7 +508,7 @@ tiles exactly but repeats refs inside the loop loses to u16be).
   keep vertex/triangle counts (alt's replay over the 61 stage-2c
   baseline composites measured 45/61 PLY-identical and 54/61
   count-identical; source:
-  [stage-3d-reconciliation.md](../../agents/stage-3d-reconciliation.md)
+  [stage-3d-reconciliation.md](../agents/archive/stage-3d-reconciliation.md)
   section 2).
 - **Projected fitness arithmetic (the coordinator runs the combined
   row; this branch does not):** dev L2 = 109 accepted + 36 stage-3a

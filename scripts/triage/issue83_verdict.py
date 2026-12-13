@@ -2,7 +2,7 @@
 """Issue #83 acceptance verdict on the TR-1700 CATIA oracle (dyn-26).
 
 Measures the real acceptance criterion
-(``docs/agents/exact-step-coding-plan-2026-12-06.md`` section 1, Issue
+(``docs/agents/archive/exact-step-coding-plan-2026-12-06.md`` section 1, Issue
 #83): **more than 50% of CATIA faces matched in at least 5 of the 9
 TR-1700 reference STEPs**, using STEP files exported by *our* pipeline
 

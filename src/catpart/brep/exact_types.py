@@ -1,6 +1,6 @@
 """Closed data contract for exact STEP solids (cp-00, plan §1 of 2026-12-06).
 
-The exact-STEP effort (``docs/agents/exact-step-coding-plan-2026-12-06.md``)
+The exact-STEP effort (``docs/agents/archive/exact-step-coding-plan-2026-12-06.md``)
 needs one shared vocabulary between the future emitters (``exact_solid.py``,
 ``surface_fit.py``) and the independent OpenCASCADE validator
 (``scripts/triage/exact_step_validate.py``).  This module is that
