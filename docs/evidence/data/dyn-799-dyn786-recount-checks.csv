@@ -1,0 +1,32 @@
+check_id,category,description,expected,observed,result
+C0001,parts,number of parts,5,5,MATCH
+C0002,parts,parts with baseline timeout,5,5,MATCH
+C0003,parts,parts with variant timeout,5,5,MATCH
+C0004,parts,parts with exact_ok in both arms,0,0,MATCH
+C0005,equivalence,exact losses between completed parts,0,0,MATCH
+C0006,equivalence,all parts not-proven-timeout,yes,yes,MATCH
+C0007,equivalence,stages rows,28,28,MATCH
+C0008,counter_vs_groups,086a4effaab7 baseline residual_evaluations matches groups sum,214052,214052,MATCH
+C0009,counter_vs_groups,086a4effaab7 baseline group_calls matches groups count,3684,3684,MATCH
+C0010,counter_vs_groups,086a4effaab7 variant residual_evaluations matches groups sum,205258,205258,MATCH
+C0011,counter_vs_groups,086a4effaab7 variant group_calls matches groups count,3690,3690,MATCH
+C0012,counter_vs_groups,34aebc45ad63 baseline residual_evaluations matches groups sum,4008361,4008361,MATCH
+C0013,counter_vs_groups,34aebc45ad63 baseline group_calls matches groups count,15950,15950,MATCH
+C0014,counter_vs_groups,34aebc45ad63 variant residual_evaluations matches groups sum,4072080,4072080,MATCH
+C0015,counter_vs_groups,34aebc45ad63 variant group_calls matches groups count,16643,16643,MATCH
+C0016,counter_vs_groups,41e4f9c9cd83 baseline residual_evaluations matches groups sum,478105,478105,MATCH
+C0017,counter_vs_groups,41e4f9c9cd83 baseline group_calls matches groups count,2309,2309,MATCH
+C0018,counter_vs_groups,41e4f9c9cd83 variant residual_evaluations matches groups sum,461190,461190,MATCH
+C0019,counter_vs_groups,41e4f9c9cd83 variant group_calls matches groups count,2326,2326,MATCH
+C0020,counter_vs_groups,4d1b6c35efc8 baseline residual_evaluations matches groups sum,1987738,1987738,MATCH
+C0021,counter_vs_groups,4d1b6c35efc8 baseline group_calls matches groups count,16788,16788,MATCH
+C0022,counter_vs_groups,4d1b6c35efc8 variant residual_evaluations matches groups sum,1953965,1953965,MATCH
+C0023,counter_vs_groups,4d1b6c35efc8 variant group_calls matches groups count,16840,16840,MATCH
+C0024,residual_savings,086a4effaab7 delta percent,-4.11%,-4.11%,MATCH
+C0025,residual_savings,41e4f9c9cd83 delta percent,-3.54%,-3.54%,MATCH
+C0026,residual_savings,4d1b6c35efc8 delta percent,-1.70%,-1.70%,MATCH
+C0027,throughput,34aebc45 baseline groups,15950,15950,MATCH
+C0028,throughput,34aebc45 variant groups,16643,16643,MATCH
+C0029,throughput,34aebc45 variant groups > baseline,yes,yes,MATCH
+C0030,timeout_part,13bb5c0c baseline groups,0,0,MATCH
+C0031,timeout_part,13bb5c0c variant groups,0,0,MATCH
