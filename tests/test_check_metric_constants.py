@@ -161,6 +161,19 @@ def test_changed_value_is_a_finding(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    "rebinding",
+    [
+        "MAX_VERTEX_DIST_MM *= 2\n",
+        "if True:\n    MAX_VERTEX_DIST_MM = 2e-3\n",
+        "def widen():\n    global MAX_VERTEX_DIST_MM\n    MAX_VERTEX_DIST_MM = 2e-3\n",
+    ],
+)
+def test_rebinding_the_tagged_name_is_a_finding(tmp_path: Path, rebinding: str) -> None:
+    head = {"scripts/metric.py": BASE["scripts/metric.py"] + rebinding}
+    assert [f.kind for f in pr_findings(make_repo(tmp_path, head))] == ["rebound"]
+
+
 def test_removed_tag_deleted_constant_and_deleted_file_are_findings(tmp_path: Path) -> None:
     assert [f.kind for f in pr_findings(make_repo(tmp_path / "a", edited("1e-3  # metric-constant: ADR-0006\n", "1e-3\n")))] == [
         "untagged"

@@ -20,7 +20,8 @@ Two modes:
   (`tests/test_check_metric_constants.py`) in the CI `tests` job, so a
   tagged value changed without its row fails there.
 - PR (`--base REF --head REF`): a constant tagged at the base whose value
-  changed at the head, or which is gone or untagged there, is a finding.
+  changed at the head, or which is gone, untagged or bound a second time
+  there (`X *= 2`, a rebinding under `if`), is a finding.
   Findings pass only when the PR (read from `--event`) has the
   `owner-approved` label and its body names an ADR (`ADR-NNNN`).  Run by
   `check_test_weakening.py`, i.e. in the CI `test guard` job.
@@ -88,6 +89,32 @@ def assignments(text: str) -> dict[str, tuple[int, str]]:
         if isinstance(target, ast.Name):
             segment = ast.get_source_segment(text, value) or ""
             out[target.id] = (node.lineno, segment if "\n" not in segment else ast.unparse(value))
+    return out
+
+
+_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+
+
+def bindings(text: str) -> dict[str, list[int]]:
+    """Name -> lines that bind it in module scope (`X *= 2`, `if ...: X = ...`, `global X` too)."""
+    out: dict[str, list[int]] = {}
+
+    def visit(node: ast.AST, module_scope: bool) -> None:
+        for child in ast.iter_child_nodes(node):
+            names: list[str] = []
+            if isinstance(child, ast.Global):
+                names = child.names
+            elif module_scope and isinstance(child, ast.Name) and isinstance(child.ctx, ast.Store):
+                names = [child.id]
+            elif module_scope and isinstance(child, _SCOPES[:3]):
+                names = [child.name]
+            elif module_scope and isinstance(child, ast.alias):
+                names = [(child.asname or child.name).split(".")[0]]
+            for name in names:
+                out.setdefault(name, []).append(child.lineno)
+            visit(child, module_scope and not isinstance(child, _SCOPES))
+
+    visit(ast.parse(text), True)
     return out
 
 
@@ -213,7 +240,7 @@ def check_inventory(constants: Mapping[tuple[str, str], Constant],
 
 
 def compare(base: Mapping[tuple[str, str], Constant], head_files: Mapping[str, str | None]) -> list[Finding]:
-    """Base-tagged constants that changed, went away or lost their tag at the head.
+    """Base-tagged constants that changed, went away, lost their tag or are rebound at the head.
 
     `head_files` maps each base path to its head text (None when deleted).
     """
@@ -222,6 +249,7 @@ def compare(base: Mapping[tuple[str, str], Constant], head_files: Mapping[str, s
     for (path, name), c in sorted(base.items()):
         text = head_files.get(path)
         assigned = assignments(text) if text is not None else {}
+        bound = bindings(text) if text is not None else {}
         adrs = " ".join(c.adrs)
         if name not in assigned:
             findings.append(Finding("gone", f"`{name}` ({adrs}) is no longer assigned in {path}"))
@@ -231,6 +259,9 @@ def compare(base: Mapping[tuple[str, str], Constant], head_files: Mapping[str, s
             findings.append(Finding("value", f"{path}:{line}: `{name}` ({adrs}) changed from {c.value} to {value}"))
         if (path, name) not in head_tagged:
             findings.append(Finding("untagged", f"{path}:{line}: `{name}` ({adrs}) lost its `{TAG_MARKER}` tag"))
+        if len(bound.get(name, [])) > 1:
+            others = ", ".join(str(n) for n in bound[name] if n != line)
+            findings.append(Finding("rebound", f"{path}: `{name}` ({adrs}) is also bound at line(s) {others}"))
     return findings
 
 
