@@ -1,731 +1,731 @@
-step_file,product_name,catpart_stem,oracle_solids,oracle_faces,dev_sha256,n401_primary_cause,dyn125_primary_cause,wave6_status,wave6_cause,status_source,attribution
-BW-Flooding-compartment-sup,BW-Cubierta-Superior-BY,,38,1362,,,,no_catpart,,none,no_catpart
-BW-Flooding-compartment-sup,BW-Door-Ade,BW-Door-Ade-YL;BW-Door-Ade-YR,4,202,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
-BW-Flooding-compartment-sup,BW-Flange-Sup,,54,716,,,,no_catpart,,none,no_catpart
-BW-Flooding-compartment-sup,BW-Flooding-compartment-sup,,53,3231,,,,no_catpart,,none,no_catpart
-BW-Flooding-compartment-sup,BW-container-liferaft,,17,416,,,,no_catpart,,none,no_catpart
-BW-Flooding-compartment-sup,BW-cubierta-principal-B,,26,896,,,,no_catpart,,none,no_catpart
-BW-Flooding-compartment-sup,BW-hatch-cargo-torp-up,BW-hatch-cargo-torp-up-G,21,337,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
-BW-Flooding-compartment-sup,BW-hatch-escape-crew,BW-hatch-escape-crew-G,13,405,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-BW-Flooding-compartment-sup,BW-hatch-up-Top,BW-hatch-up-Top-G,37,729,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-BW-Flooding-compartment-sup,BW-manhole-fwd,,13,253,,,,no_catpart,,none,no_catpart
-BW-section-bow,BW-Aleta-tapa-L,BW-Aleta-tapa-L,1,12,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-Aleta-tapa-R,BW-Aleta-tapa-R,1,12,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-Frame-bow-1-0L,BW-Frame-bow-1-0L,1,14,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-Frame-bow-1-0R,BW-Frame-bow-1-0R,1,14,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-Frame-bow-2-L,BW-Frame-bow-2-L,1,16,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-Frame-bow-2-R,BW-Frame-bow-2-R,1,16,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-Frame-bow-3-0L,BW-Frame-bow-3-0L,1,14,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-Frame-bow-3-0R,BW-Frame-bow-3-0R,1,14,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-Hull-Bow-YL,BW-Hull-Bow-YL,2,14,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-Hull-Bow-YR,BW-Hull-Bow-YR,2,14,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-Main-Ballast-tank-bow-YL,BW-Main-Ballast-tank-bow-YL,1,58,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-Main-Ballast-tank-bow-YR,BW-Main-Ballast-tank-bow-YR,1,31,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-Motor-W,BW-Motor-W,5,1165,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-Proa-A01B75,BW-Proa-A01B75,8,82,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-Proa-Frent-A01B75-YL,,2,23,,,,no_catpart,,none,no_catpart
-BW-section-bow,BW-Proa-Frent-A01B75-YR,,2,23,,,,no_catpart,,none,no_catpart
-BW-section-bow,BW-Punta-pro-YL,BW-Punta-pro-YL,2,60,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-Punta-pro-YR,BW-Punta-pro-YR,2,60,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-Sonar-Atlas,BW-Sonar-Atlas,58,680,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-Winch-UP,BW-Winch-UP,24,622,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-anchor-winches-frame-YL,BW-anchor-winches-frame-YL,1,71,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-anchor-winches-frame-YR,BW-anchor-winches-frame-YR,1,71,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-base_sonar-Atlas,BW-base_sonar-Atlas,1,203,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-bow_infe_down_YL,BW-bow_infe_down_YL,2,28,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-bow_infe_down_YR,BW-bow_infe_down_YR,2,28,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-chain-spiral-194,BW-chain-spiral-194,194,776,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-chain-vertical,BW-chain-vertical,69,284,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-container-chain-anchor,BW-container-chain-anchor,7,67,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-drain_muzzle,BW-drain_muzzle,2,62,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-frente_bow-YL,BW-frente_bow-YL,1,56,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-frente_bow-YR,BW-frente_bow-YR,1,56,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-head-tubes-01,BW-head-tubes-01,12,271,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-head-tubes-02,BW-head-tubes-02,12,271,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-head-tubes-03,BW-head-tubes-03,12,271,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-head-tubes-04,BW-head-tubes-04,12,271,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-head-tubes-05,BW-head-tubes-05,12,271,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-head-tubes-06,BW-head-tubes-06,12,271,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-hinge_muzzle,BW-hinge_muzzle,6,264,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-mechanisms-muzzle-YL,BW-mechanisms-muzzle-YL,4,61,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-mechanisms-muzzle-YR,BW-mechanisms-muzzle-YR,4,61,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-sepa-bow-YL,BW-sepa-bow-YL,1,10,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-sepa-bow-YR,BW-sepa-bow-YR,1,10,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-separate_muzz,BW-separate_muzz,2,80,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-ske-Tank-Bow-YL,BW-ske-Tank-Bow-YL,3,100,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-ske-Tank-Bow-YR,BW-ske-Tank-Bow-YR,1,96,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-tank-ballast-bow-YL,BW-tank-ballast-bow-YL,7,844,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-tank-ballast-bow-YR,BW-tank-ballast-bow-YR,7,835,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-tapa-front-01,BW-tapa-front-01,6,96,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-tapa-front-02,BW-tapa-front-02,6,96,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-tapa-front-03,BW-tapa-front-03,6,96,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-tapa-front-04,BW-tapa-front-04,6,96,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-tapa-front-05,BW-tapa-front-05,6,96,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-tapa-front-06,BW-tapa-front-06,6,96,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-tube-muzzles-door-01,BW-tube-muzzles-door-01,3,36,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-tube-muzzles-door-02,BW-tube-muzzles-door-02,3,36,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-tube-muzzles-door-03,BW-tube-muzzles-door-03,3,36,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-tube-muzzles-door-04,BW-tube-muzzles-door-04,3,36,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-tube-muzzles-door-05,BW-tube-muzzles-door-05,1,36,,,,unknown,,none,part_status_unknown
-BW-section-bow,BW-tube-muzzles-door-06,BW-tube-muzzles-door-06,1,40,,,,unknown,,none,part_status_unknown
-BW-section-bow,Bitt,Bitt,3,25,,,,unknown,,none,part_status_unknown
-BW-section-bow,bas-Anchor,bas-Anchor,1,18,,,,unknown,,none,part_status_unknown
-BW-section-bow,base-winch,base-winch,2,122,,,,unknown,,none,part_status_unknown
-BW-section-bow,body-anchor,body-anchor,1,97,,,,unknown,,none,part_status_unknown
-BW-section-bow,box-bitt,box-bitt,2,59,,,,unknown,,none,part_status_unknown
-BW-section-bow,cover-sn,cover-sn,6,75,,,,unknown,,none,part_status_unknown
-BW-section-bow,part-4881,part-4881,3,135,,,,unknown,,none,part_status_unknown
-BW-section-bow,spoke,spoke,3,28,,,,unknown,,none,part_status_unknown
-BW-section-bow,steel mooring bitt,steel mooring bitt,3,30,,,,unknown,,none,part_status_unknown
-MD-Compart-02A-mtu,MD-Floor-mtu-battery-Bank-02A-YL,MD-Floor-mtu-battery-Bank-02A-YL,2,607,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-Compart-02A-mtu,MD-Floor-mtu-battery-Bank-02A-YR,MD-Floor-mtu-battery-Bank-02A-YR,2,607,,,,refused,loop-role-undecided,dyn67_failing_row,part_and_cause
-MD-Compart-02A-mtu,MD-battery-Bank-PosiT-Negat-02A-03-A,MD-battery-Bank-PosiT-Negat-02A-03-A,848,13056,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-Compart-02A-mtu,MD-battery-Bank-PosiT-Negat-02A-03-B,MD-battery-Bank-PosiT-Negat-02A-03-B,944,14720,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-Compart-02A-mtu,MD-battery-Bank-PosiT-Negat-02A-04-A,MD-battery-Bank-PosiT-Negat-02A-04-A,848,13056,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-Compart-02A-mtu,MD-battery-Bank-PosiT-Negat-02A-04-B,MD-battery-Bank-PosiT-Negat-02A-04-B,944,14720,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-Compart-02A-mtu,MD-battery-bank-02A-03-A,MD-battery-bank-02A-03-A,56,336,,,,exported,,wave6_target_complement,exported_part
-MD-Compart-02A-mtu,MD-battery-bank-02A-03-B,MD-battery-bank-02A-03-B,64,384,,,,exported,,wave6_target_complement,exported_part
-MD-Compart-02A-mtu,MD-battery-bank-02A-04-A,MD-battery-bank-02A-04-A,56,336,,,,exported,,wave6_target_complement,exported_part
-MD-Compart-02A-mtu,MD-battery-bank-02A-04-B,MD-battery-bank-02A-04-B,64,384,,,,exported,,wave6_target_complement,exported_part
-MD-Control-power-room,Anill-P,Anill-P,2,21,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,Clock-485,Clock-485,54,1966,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
-MD-Control-power-room,Clocke-pf-Spl,Clocke-pf-Spl,25,1105,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,Cover-pf-Spl,Cover-pf-Spl,1,6,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-Div-nut-Midd,MD-Div-nut-Midd,28,308,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-Engine-Control-electric-YL,MD-Engine-Control-electric-YL,1,33,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-Engine-Control-electric-YR,MD-Engine-Control-electric-YR,1,33,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-Fram-Door-ctrl-elec,MD-Fram-Door-ctrl-elec,2,28,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-Frame-hatch-Mid,MD-Frame-hatch-Mid,2,42,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-Frame-hatch-Mid-YL,MD-Frame-hatch-Mid-YL,2,42,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-Nuts-elctric-K,MD-Nuts-elctric-K,72,624,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-boxs-488,MD-boxs-488,6,398,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-caja-electric-K,MD-caja-electric-K,1,126,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-clock-31,MD-clock-31,24,1512,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-cobre-co,MD-cobre-co,14,1682,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-MD-Control-power-room,MD-cobre-co-A0,MD-cobre-co-A0,22,1786,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-MD-Control-power-room,MD-cobre-co-A02,MD-cobre-co-A02,22,1786,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
-MD-Control-power-room,MD-cobre-co-A2,MD-cobre-co-A2,28,3364,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-MD-Control-power-room,MD-cobre-co-B0,MD-cobre-co-B0,22,1786,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-MD-Control-power-room,MD-cobre-co-B03,MD-cobre-co-B03,22,1786,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
-MD-Control-power-room,MD-cobre-co-B1,MD-cobre-co-B1,14,1682,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-MD-Control-power-room,MD-cobre-co-B2,MD-cobre-co-B2,28,3364,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-MD-Control-power-room,MD-cobre-co-C03K,MD-cobre-co-C03K,22,1786,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
-MD-Control-power-room,MD-cobre-co-C0K,MD-cobre-co-C0K,22,1786,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-MD-Control-power-room,MD-cobre-co-C1K,MD-cobre-co-C1K,14,1682,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-cobre-co-C2K,MD-cobre-co-C2K,28,3364,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-MD-Control-power-room,MD-cuerpo-B02-bas,MD-cuerpo-B02-bas,1,36,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-handwell-23,MD-handwell-23,2,110,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-manija,MD-manija,1,16,,,,exported,,wave6_target_complement,exported_part
-MD-Control-power-room,MD-manija-43,MD-manija-43,1,40,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-manija-B3,MD-manija-B3,1,16,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-manija-C03K,MD-manija-C03K,1,16,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-nuts-49,MD-nuts-49,100,1100,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-nuts-B02k,MD-nuts-B02k,12,108,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-nuts-B02k02,MD-nuts-B02k02,12,108,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-perillas-81,MD-perillas-81,30,810,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-pern-53,MD-pern-53,2,76,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-pern-54,MD-pern-54,4,152,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-pern-56,MD-pern-56,2,76,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,MD-pern-57,MD-pern-57,4,152,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,MD-pern-73,MD-pern-73,2,76,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-pern-74,MD-pern-74,4,152,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-swbd-cuerpo-A0K Geometry,MD-swbd-cuerpo-A0K Geometry,91,1341,,,,exported,,wave6_target_complement,exported_part
-MD-Control-power-room,MD-swbd-cuerpo-A1-2019,MD-swbd-cuerpo-A1-2019,99,1369,,,,exported,,wave6_target_complement,exported_part
-MD-Control-power-room,MD-swbd-cuerpo-A2,MD-swbd-cuerpo-A2,192,2721,,,,exported,,wave6_target_complement,exported_part
-MD-Control-power-room,MD-swbd-cuerpo-A2K Geometry,MD-swbd-cuerpo-A2K Geometry,2,12,,,,exported,,wave6_target_complement,exported_part
-MD-Control-power-room,MD-swbd-cuerpo-A3K Geometry,MD-swbd-cuerpo-A3K Geometry,32,357,,,,exported,,wave6_target_complement,exported_part
-MD-Control-power-room,MD-swbd-cuerpo-B0K2,MD-swbd-cuerpo-B0K2,91,1341,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-swbd-cuerpo-B1,MD-swbd-cuerpo-B1,99,1369,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-swbd-cuerpo-B2,MD-swbd-cuerpo-B2,192,2721,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-swbd-cuerpo-B2K2,MD-swbd-cuerpo-B2K2,2,12,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-swbd-cuerpo-B3K2,MD-swbd-cuerpo-B3K2,32,357,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-swbd-cuerpo-C00K,MD-swbd-cuerpo-C00K,91,1341,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-swbd-cuerpo-C01K,MD-swbd-cuerpo-C01K,99,1369,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-swbd-cuerpo-C02K,MD-swbd-cuerpo-C02K,2,12,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-swbd-cuerpo-C03K,MD-swbd-cuerpo-C03K,32,357,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-swbd-cuerpo-C2,MD-swbd-cuerpo-C2,192,2721,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-swhead-panel-01K,MD-swhead-panel-01K,1,177,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-swhead-panel-02K,MD-swhead-panel-02K,1,177,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-swhead-panel-03K,MD-swhead-panel-03K,1,177,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-switch-f2,MD-switch-f2,58,968,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,MD-switch-f2--C03K,MD-switch-f2--C03K,58,968,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-switch-f2-B3,MD-switch-f2-B3,58,968,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,MD-swtch-114,MD-swtch-114,25,525,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0703,N-0A1W-0703,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0704,N-0A1W-0704,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0705,N-0A1W-0705,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0706,N-0A1W-0706,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0707,N-0A1W-0707,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0708,N-0A1W-0708,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0709,N-0A1W-0709,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0710,N-0A1W-0710,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0711,N-0A1W-0711,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0712,N-0A1W-0712,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0713,N-0A1W-0713,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0714,N-0A1W-0714,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0715,N-0A1W-0715,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0716,N-0A1W-0716,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0717,N-0A1W-0717,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0718,N-0A1W-0718,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0719,N-0A1W-0719,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0720,N-0A1W-0720,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0721,N-0A1W-0721,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0A1W-0722,N-0A1W-0722,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0171,N-0B2W-0171,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,N-0B2W-0172,N-0B2W-0172,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,N-0B2W-0173,N-0B2W-0173,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,N-0B2W-0174,N-0B2W-0174,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,N-0B2W-0175,N-0B2W-0175,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,N-0B2W-0176,N-0B2W-0176,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,N-0B2W-0177,N-0B2W-0177,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,N-0B2W-0178,N-0B2W-0178,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,N-0B2W-0332,N-0B2W-0332,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0333,N-0B2W-0333,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0334,N-0B2W-0334,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0335,N-0B2W-0335,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0336,N-0B2W-0336,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0337,N-0B2W-0337,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0338,N-0B2W-0338,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0339,N-0B2W-0339,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0403,N-0B2W-0403,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0404,N-0B2W-0404,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0405,N-0B2W-0405,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0406,N-0B2W-0406,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0407,N-0B2W-0407,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0408,N-0B2W-0408,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0409,N-0B2W-0409,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0410,N-0B2W-0410,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0411,N-0B2W-0411,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0412,N-0B2W-0412,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0413,N-0B2W-0413,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-0414,N-0B2W-0414,4,44,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,N-0B2W-179,N-0B2W-179,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,N-0B2W-180,N-0B2W-180,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,N-0B2W-181,N-0B2W-181,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,N-0B2W-182,N-0B2W-182,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,N-0B2W-183,N-0B2W-183,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,N-0B2W-184,N-0B2W-184,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,N-0B2W-185,N-0B2W-185,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,N-0B2W-186,N-0B2W-186,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,N-0B2W-187,N-0B2W-187,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,N-0B2W-188,N-0B2W-188,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,N-0B2W-189,N-0B2W-189,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,N-0B2W-190,N-0B2W-190,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Control-power-room,Nut-Z04,Nut-Z04,32,352,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,Nut-Z04B,Nut-Z04B,32,352,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,Tuerc-BW,Tuerc-BW,17,182,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,Tuerc-ST,Tuerc-ST,17,182,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,chapon-485,chapon-485,6,126,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,cobre-valv,cobre-valv,20,444,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,cuerp-Cent-Inf-A01,cuerp-Cent-Inf-A01,1,11,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,cuerp-Cent-Sp-A01,cuerp-Cent-Sp-A01,1,8,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,cuerpo-Boxs-485,cuerpo-Boxs-485,2,32,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,cuerpo-box,cuerpo-box,1,156,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,handwll-Spl,handwll-Spl,1,4,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,manij-Spl,manij-Spl,1,10,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,manija-Z05,manija-Z05,4,58,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,nt-SpUp-Spl,nt-SpUp-Spl,4,32,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,nut-Spl,nut-Spl,4,32,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,nut-pf-Spl,nut-pf-Spl,4,32,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,nuty-22,nuty-22,24,216,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,palanca-Spl,palanca-Spl,1,17,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,panel-M08,panel-M08,20,468,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,panel-M09,panel-M09,20,468,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,panel-Z06,panel-Z06,76,3256,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,panel-Z07,panel-Z07,76,3256,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,pipe-Ctrl,pipe-Ctrl,1,56,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,planch-17,planch-17,17,102,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,reloj-incli-Top-A01,reloj-incli-Top-A01,18,696,,,,unknown,,none,part_status_unknown
-MD-Control-power-room,reloj-rt8,reloj-rt8,104,3748,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
-MD-Control-power-room,tapas-gral-32-A01,tapas-gral-32-A01,5,30,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Accesso-tank-B4,MD-Accesso-tank-B4,9,398,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Accessor-tank-A1,MD-Accessor-tank-A1,10,404,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Accessor-tank-A3,MD-Accessor-tank-A3,11,407,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Accessor-tank-B2,MD-Accessor-tank-B2,10,404,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Alternator-Mtu-A1 Geometry,,3,335,,,,no_catpart,,none,no_catpart
-MD-MTU-16V-652-MB81,MD-Base-R-01K,MD-Base-R-01K,31,656,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Base-R-02K,MD-Base-R-02K,31,656,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Base-R-03K,MD-Base-R-03K,31,656,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Base-R-04K,MD-Base-R-04K,31,656,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Battery-charging-A1,MD-Battery-charging-A1,7,199,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Battery-charging-A3,MD-Battery-charging-A3,7,199,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Battery-charging-B2,MD-Battery-charging-B2,7,199,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Battery-charging-B4,MD-Battery-charging-B4,7,199,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Charge-air line-A1,MD-Charge-air line-A1,1,805,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Charge-air line-A3,MD-Charge-air line-A3,1,805,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Charge-air line-B2,MD-Charge-air line-B2,1,805,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Charge-air line-B4,MD-Charge-air line-B4,1,805,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Cooling system-A1,MD-Cooling system-A1,1,147,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Cooling system-A3,MD-Cooling system-A3,1,147,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Cooling system-B2,MD-Cooling system-B2,1,147,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Cooling system-B4,MD-Cooling system-B4,1,147,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Cylinder-base-A1,MD-Cylinder-base-A1,16,1520,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Cylinder-base-A3,MD-Cylinder-base-A3,16,1520,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Cylinder-base-B2,MD-Cylinder-base-B2,16,1520,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Cylinder-base-B4,MD-Cylinder-base-B4,16,1520,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Drive systems-A1,MD-Drive systems-A1,1,141,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Drive systems-A3,MD-Drive systems-A3,1,141,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Drive systems-B2,MD-Drive systems-B2,1,141,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Drive systems-B4,MD-Drive systems-B4,1,141,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Exhaust manifold-A1,MD-Exhaust manifold-A1,12,932,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Exhaust manifold-A3,MD-Exhaust manifold-A3,12,932,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Exhaust manifold-B2,MD-Exhaust manifold-B2,12,932,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Exhaust manifold-B4,MD-Exhaust manifold-B4,12,932,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Gear train-A1,MD-Gear train-A1,3,1010,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Gear train-A3,MD-Gear train-A3,3,1010,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Gear train-B2,MD-Gear train-B2,3,1010,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Gear train-B4,MD-Gear train-B4,3,1010,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-HP fuel system-A1,MD-HP fuel system-A1,1,10,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-HP fuel system-A3,MD-HP fuel system-A3,1,10,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-HP fuel system-B2,MD-HP fuel system-B2,1,10,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-HP fuel system-B4,MD-HP fuel system-B4,1,10,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Intercooler-A1,MD-Intercooler-A1,2,102,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Intercooler-A3,MD-Intercooler-A3,2,102,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Intercooler-B2,MD-Intercooler-B2,2,102,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Intercooler-B4,MD-Intercooler-B4,2,102,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Oil pan-A1,MD-Oil pan-A1,1,291,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Oil pan-A3,MD-Oil pan-A3,1,291,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Oil pan-B2,MD-Oil pan-B2,1,291,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Oil pan-B4,MD-Oil pan-B4,1,291,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Raw-water outlet-A1,MD-Raw-water outlet-A1,1,71,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Raw-water outlet-A3,MD-Raw-water outlet-A3,1,71,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Raw-water outlet-B2,MD-Raw-water outlet-B2,1,71,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Raw-water outlet-B4,MD-Raw-water outlet-B4,1,71,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Recirculation line-A1,MD-Recirculation line-A1,1,13,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Recirculation line-A3,MD-Recirculation line-A3,1,13,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Recirculation line-B2,MD-Recirculation line-B2,1,13,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Recirculation line-B4,MD-Recirculation line-B4,1,13,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Rubber-01K,MD-Rubber-01K,38,372,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Rubber-02K,MD-Rubber-02K,38,372,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Rubber-03K,MD-Rubber-03K,38,372,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Rubber-04K,MD-Rubber-04K,38,372,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Running gear-A1,MD-Running gear-A1,1,409,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Running gear-A3,MD-Running gear-A3,1,409,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Running gear-B2,MD-Running gear-B2,1,409,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Running gear-B4,MD-Running gear-B4,1,407,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Up-attachments-A1,MD-Up-attachments-A1,16,672,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Up-attachments-A3,MD-Up-attachments-A3,16,672,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Up-attachments-B2,MD-Up-attachments-B2,16,672,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-Up-attachments-B4,MD-Up-attachments-B4,16,672,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-air-pipe-Intercooler-A1,MD-air-pipe-Intercooler-A1,1,46,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-air-pipe-Intercooler-A3,MD-air-pipe-Intercooler-A3,1,46,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-air-pipe-Intercooler-B2,MD-air-pipe-Intercooler-B2,1,46,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-air-pipe-Intercooler-B4,MD-air-pipe-Intercooler-B4,1,46,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-attachments-A1,MD-attachments-A1,8,112,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-attachments-A3,MD-attachments-A3,8,112,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-attachments-B2,MD-attachments-B2,8,112,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-attachments-B4,MD-attachments-B4,8,112,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-base-A1,MD-base-A1,2,182,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-base-A3,MD-base-A3,2,182,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-base-Alternator-A1,MD-base-Alternator-A1,2,100,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-base-Alternator-A3,MD-base-Alternator-A3,2,100,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-base-Alternator-B2,MD-base-Alternator-B2,2,100,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-base-Alternator-B4,MD-base-Alternator-B4,2,100,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-base-B2,MD-base-B2,2,182,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-base-B4,MD-base-B4,2,182,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-block-motor-A1,MD-block-motor-A1,1,16,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-block-motor-A3,MD-block-motor-A3,1,16,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-block-motor-B2,MD-block-motor-B2,1,16,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-block-motor-B4,MD-block-motor-B4,1,16,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-bs-Frame-Alterntr-A1,MD-bs-Frame-Alterntr-A1,4,96,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-bs-Frame-Alterntr-A3,MD-bs-Frame-Alterntr-A3,4,96,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-bs-Frame-Alterntr-B2,MD-bs-Frame-Alterntr-B2,4,96,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-bs-Frame-Alterntr-B4,MD-bs-Frame-Alterntr-B4,4,96,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-case Exhaust manifold-A1,MD-case Exhaust manifold-A1,4,80,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-case Exhaust manifold-A3,MD-case Exhaust manifold-A3,4,80,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-case Exhaust manifold-B2,MD-case Exhaust manifold-B2,4,80,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-case Exhaust manifold-B4,MD-case Exhaust manifold-B4,4,80,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-charging generator-A1,MD-charging generator-A1,3,212,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-charging generator-A3,MD-charging generator-A3,3,212,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-charging generator-B2,MD-charging generator-B2,3,212,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-charging generator-B4,MD-charging generator-B4,3,212,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-cuerp-Alternator-A3,MD-cuerp-Alternator-A3,3,335,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-cuerp-Alternator-B2,MD-cuerp-Alternator-B2,3,335,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-cuerp-Alternator-B4,MD-cuerp-Alternator-B4,3,335,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-cylinder head-A1,MD-cylinder head-A1,16,1728,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-cylinder head-A3,MD-cylinder head-A3,16,1728,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-cylinder head-B2,MD-cylinder head-B2,16,1728,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-cylinder head-B4,MD-cylinder head-B4,16,1728,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-cylinder medio-A1,MD-cylinder medio-A1,16,2880,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-cylinder medio-A3,MD-cylinder medio-A3,16,2880,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-cylinder medio-B2,MD-cylinder medio-B2,16,2880,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-cylinder medio-B4,MD-cylinder medio-B4,16,2880,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-down-attachments-A1,MD-down-attachments-A1,16,544,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-down-attachments-A3,MD-down-attachments-A3,16,544,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-down-attachments-B2,MD-down-attachments-B2,16,544,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-down-attachments-B4,MD-down-attachments-B4,16,544,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-engran-post-A1,MD-engran-post-A1,1,572,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-engran-post-A3,MD-engran-post-A3,1,572,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-engran-post-B2,MD-engran-post-B2,1,572,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-engran-post-B4,MD-engran-post-B4,1,572,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-escape-mtu-A1,MD-escape-mtu-A1,3,139,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-escape-mtu-A3,MD-escape-mtu-A3,3,139,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-escape-mtu-B2YR,MD-escape-mtu-B2YR,3,139,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-escape-mtu-B4YR,MD-escape-mtu-B4YR,3,139,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-filters-A1,MD-filters-A1,2,424,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-filters-A3,MD-filters-A3,2,424,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-filters-B2,MD-filters-B2,2,424,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-filters-B4,MD-filters-B4,2,424,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-fuel pump-A1,MD-fuel pump-A1,2,304,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-fuel pump-A3,MD-fuel pump-A3,2,304,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-fuel pump-B2,MD-fuel pump-B2,2,304,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-fuel pump-B4,MD-fuel pump-B4,2,304,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-fuel-filter-A1,MD-fuel-filter-A1,2,72,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-fuel-filter-A3,MD-fuel-filter-A3,2,72,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-fuel-filter-B2,MD-fuel-filter-B2,2,72,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-fuel-filter-B4,MD-fuel-filter-B4,2,72,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-mezcl-sup-A1,MD-mezcl-sup-A1,1,178,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-mezcl-sup-A3,MD-mezcl-sup-A3,1,178,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-mezcl-sup-B2,MD-mezcl-sup-B2,1,178,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-mezcl-sup-B4,MD-mezcl-sup-B4,1,178,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-soporte-filter-A1,MD-soporte-filter-A1,1,66,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-soporte-filter-A3,MD-soporte-filter-A3,1,66,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-soporte-filter-B2,MD-soporte-filter-B2,1,66,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-soporte-filter-B4,MD-soporte-filter-B4,1,66,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-suport-water-sys-A1,MD-suport-water-sys-A1,1,93,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-suport-water-sys-A3,MD-suport-water-sys-A3,1,93,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-suport-water-sys-B2,MD-suport-water-sys-B2,1,93,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-suport-water-sys-B4,MD-suport-water-sys-B4,1,93,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-tank-mtu-A1,MD-tank-mtu-A1,1,143,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-tank-mtu-A3,MD-tank-mtu-A3,1,143,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-tank-mtu-B2,MD-tank-mtu-B2,1,143,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-tank-mtu-B4,MD-tank-mtu-B4,1,143,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-tapas-bass-sup-A1,MD-tapas-bass-sup-A1,2,36,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-tapas-bass-sup-A3,MD-tapas-bass-sup-A3,2,36,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-tapas-bass-sup-B2,MD-tapas-bass-sup-B2,2,36,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-tapas-bass-sup-B4,MD-tapas-bass-sup-B4,2,36,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-turbocharger-A1,MD-turbocharger-A1,1,193,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-turbocharger-A3,MD-turbocharger-A3,1,193,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-turbocharger-B2,MD-turbocharger-B2,1,193,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-turbocharger-B4,MD-turbocharger-B4,1,193,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-varios-A1,MD-varios-A1,7,278,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-varios-A3,MD-varios-A3,12,390,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-varios-B2,MD-varios-B2,7,278,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-varios-B4,MD-varios-B4,7,278,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-water-transp-A1,MD-water-transp-A1,2,176,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-water-transp-A3,MD-water-transp-A3,2,176,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-water-transp-B2,MD-water-transp-B2,2,176,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,MD-water-transp-B4,MD-water-transp-B4,2,176,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,Md-Nut-Bolt-tank-A1A,Md-Nut-Bolt-tank-A1A,12,132,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,Md-Nut-Bolt-tank-A1B,Md-Nut-Bolt-tank-A1B,12,132,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,Md-Nut-Bolt-tank-A3A,Md-Nut-Bolt-tank-A3A,12,132,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,Md-Nut-Bolt-tank-A3B,Md-Nut-Bolt-tank-A3B,12,132,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,Md-Nut-Bolt-tank-B2A,Md-Nut-Bolt-tank-B2A,12,132,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,Md-Nut-Bolt-tank-B2B,Md-Nut-Bolt-tank-B2B,12,132,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,Md-Nut-Bolt-tank-B4A,Md-Nut-Bolt-tank-B4A,12,132,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,Md-Nut-Bolt-tank-B4B,Md-Nut-Bolt-tank-B4B,12,132,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,Md-Stand-tank-A1,Md-Stand-tank-A1,3,30,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,Md-Stand-tank-A3,Md-Stand-tank-A3,3,30,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,Md-Stand-tank-B2,Md-Stand-tank-B2,3,30,,,,unknown,,none,part_status_unknown
-MD-MTU-16V-652-MB81,Md-Stand-tank-B4,Md-Stand-tank-B4,3,30,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,Anill-P,Anill-P,2,14,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,Clock-485,Clock-485,54,1916,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,Clocke-pf-Spl,Clocke-pf-Spl,25,1056,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,Cover-pf-Spl,Cover-pf-Spl,1,6,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-Base-escalones-02B,MD-Base-escalones-02B,12,108,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-Checker-plate-mtu-01,MD-Checker-plate-mtu-01,1,3726,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-Checker-plate-mtu-02,MD-Checker-plate-mtu-02,1,3726,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-Checker-plate-mtu-03,MD-Checker-plate-mtu-03,1,4500,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-Checker-plate-mtu-04,MD-Checker-plate-mtu-04,1,4500,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-Diesel-hull-exterior-YL,MD-Diesel-hull-exterior-YL,1,8,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-Diesel-hull-exterior-YR,MD-Diesel-hull-exterior-YR,1,8,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-Diesel-hull-pressure-YL,MD-Diesel-hull-pressure-YL,1,8,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-Diesel-hull-pressure-YR,MD-Diesel-hull-pressure-YR,1,8,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-Div-nut-Midd,MD-Div-nut-Midd,28,280,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-Div-pressure-hull-Midd,MD-Div-pressure-hull-Midd,1,162,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-Engine-Control-electric-YL,MD-Engine-Control-electric-YL,1,30,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-Engine-Control-electric-YR,MD-Engine-Control-electric-YR,1,30,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-Floor-mtu-battery-Bank-01-YL,MD-Floor-mtu-battery-Bank-01-YL,1,523,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-Floor-mtu-battery-Bank-01-YR,MD-Floor-mtu-battery-Bank-01-YR,1,523,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-Floor-mtu-battery-Bank-02A-YL,MD-Floor-mtu-battery-Bank-02A-YL,2,588,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,MD-Floor-mtu-battery-Bank-02A-YR,MD-Floor-mtu-battery-Bank-02A-YR,2,588,,,,refused,loop-role-undecided,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,MD-Fram-Door-ctrl-elec,MD-Fram-Door-ctrl-elec,2,28,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-Frame-hatch-Mid,MD-Frame-hatch-Mid,2,38,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-Frame-hatch-Mid-YL,MD-Frame-hatch-Mid-YL,2,38,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-Frames-middl-diesl-YL,MD-Frames-middl-diesl-YL,50,500,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-Frames-middl-diesl-YR,MD-Frames-middl-diesl-YR,50,500,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-Nuts-elctric-K,MD-Nuts-elctric-K,72,624,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-baranda-02B,MD-baranda-02B,12,200,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-bas_hat-diesel,MD-bas_hat-diesel,1,41,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-base-Stair-01AK,MD-base-Stair-01AK,12,108,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-base-esca-01AK,MD-base-esca-01AK,11,184,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-base-stair-02B,MD-base-stair-02B,8,136,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-bass-Mtu-A,MD-bass-Mtu-A,4,511,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-bass-Mtu-B,MD-bass-Mtu-B,4,655,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-batery-bank-01-A,MD-batery-bank-01-A,56,336,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-batery-bank-01-B,MD-batery-bank-01-B,64,384,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-batery-bank-02-A2,MD-batery-bank-02-A2,56,336,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-batery-bank-02-B2,MD-batery-bank-02-B2,64,384,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-battery-Bank-PosiT-Negat-01A,MD-battery-Bank-PosiT-Negat-01A,848,11360,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-battery-Bank-PosiT-Negat-01B,MD-battery-Bank-PosiT-Negat-01B,944,12832,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-battery-Bank-PosiT-Negat-02A,MD-battery-Bank-PosiT-Negat-02A,624,9568,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-battery-Bank-PosiT-Negat-02A-03-A,MD-battery-Bank-PosiT-Negat-02A-03-A,848,11360,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-battery-Bank-PosiT-Negat-02A-03-B,MD-battery-Bank-PosiT-Negat-02A-03-B,944,12832,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-battery-Bank-PosiT-Negat-02A-04-A,MD-battery-Bank-PosiT-Negat-02A-04-A,848,11360,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-battery-Bank-PosiT-Negat-02A-04-B,MD-battery-Bank-PosiT-Negat-02A-04-B,944,12832,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-battery-Bank-PosiT-Negat-02B,MD-battery-Bank-PosiT-Negat-02B,720,11040,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-battery-bank-02A-03-A,MD-battery-bank-02A-03-A,56,336,,,,exported,,wave6_target_complement,exported_part
-MD-Medio-Stern,MD-battery-bank-02A-03-B,MD-battery-bank-02A-03-B,64,384,,,,exported,,wave6_target_complement,exported_part
-MD-Medio-Stern,MD-battery-bank-02A-04-A,MD-battery-bank-02A-04-A,56,336,,,,exported,,wave6_target_complement,exported_part
-MD-Medio-Stern,MD-battery-bank-02A-04-B,MD-battery-bank-02A-04-B,64,384,,,,exported,,wave6_target_complement,exported_part
-MD-Medio-Stern,MD-boxs-488,MD-boxs-488,6,398,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-caja-electric-K,MD-caja-electric-K,1,126,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-clock-31,MD-clock-31,24,1512,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-cobre-co,MD-cobre-co,14,1660,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-cobre-co-A0,MD-cobre-co-A0,22,1732,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-cobre-co-A02,MD-cobre-co-A02,22,1732,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-cobre-co-A2,MD-cobre-co-A2,28,3320,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-cobre-co-B0,MD-cobre-co-B0,22,1732,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-cobre-co-B03,MD-cobre-co-B03,22,1732,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-cobre-co-B1,MD-cobre-co-B1,14,1660,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-cobre-co-B2,MD-cobre-co-B2,28,3320,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-cobre-co-C03K,MD-cobre-co-C03K,22,1732,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-cobre-co-C0K,MD-cobre-co-C0K,22,1732,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-cobre-co-C1K,MD-cobre-co-C1K,14,1660,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-cobre-co-C2K,MD-cobre-co-C2K,28,3320,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,MD-cuerpo-B02-bas,MD-cuerpo-B02-bas,1,36,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-depos-combu-Midd,MD-depos-combu-Midd,3,512,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-depos-diess-Midd-YL,,1,278,,,,no_catpart,,none,no_catpart
-MD-Medio-Stern,MD-depos-diess-Midd-YR,,1,278,,,,no_catpart,,none,no_catpart
-MD-Medio-Stern,MD-div-comp-batt-bk01,MD-div-comp-batt-bk01,1,214,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-div-dow-mtu-M01,MD-div-dow-mtu-M01,5,68,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-div-dow-mtu-M02,MD-div-dow-mtu-M02,5,68,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-div-dow-mtu-M03,MD-div-dow-mtu-M03,5,68,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-escalones-01AK,MD-escalones-01AK,114,828,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-escalones-02B,MD-escalones-02B,114,828,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-floor-ctrl-pw,MD-floor-ctrl-pw,2,1048,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-handwell-23,MD-handwell-23,2,76,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-handwheel-0-down,MD-handwheel-0-down,1,38,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-handwheel-0-up,MD-handwheel-0-up,1,38,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-hatch_down_31 Geometry,MD-hatch_down_31 Geometry,20,208,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-manija,MD-manija,1,14,,,,exported,,wave6_target_complement,exported_part
-MD-Medio-Stern,MD-manija-43,MD-manija-43,1,31,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-manija-B3,MD-manija-B3,1,14,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-manija-C03K,MD-manija-C03K,1,14,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-mechaB,MD-mechaB,18,198,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-nuts-49,MD-nuts-49,100,1000,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-nuts-B02k,MD-nuts-B02k,12,108,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-nuts-B02k02,MD-nuts-B02k02,12,108,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-perillas-81,MD-perillas-81,30,780,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-pern-53,MD-pern-53,2,66,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-pern-54,MD-pern-54,4,132,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-pern-56,MD-pern-56,2,66,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,MD-pern-57,MD-pern-57,4,132,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,MD-pern-73,MD-pern-73,2,66,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-pern-74,MD-pern-74,4,132,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-stair-09,MD-stair-09,1,58,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-swbd-cuerpo-A0K Geometry,MD-swbd-cuerpo-A0K Geometry,91,1231,,,,exported,,wave6_target_complement,exported_part
-MD-Medio-Stern,MD-swbd-cuerpo-A1-2019,MD-swbd-cuerpo-A1-2019,99,1236,,,,exported,,wave6_target_complement,exported_part
-MD-Medio-Stern,MD-swbd-cuerpo-A2,MD-swbd-cuerpo-A2,192,2457,,,,exported,,wave6_target_complement,exported_part
-MD-Medio-Stern,MD-swbd-cuerpo-A2K Geometry,MD-swbd-cuerpo-A2K Geometry,2,12,,,,exported,,wave6_target_complement,exported_part
-MD-Medio-Stern,MD-swbd-cuerpo-A3K Geometry,MD-swbd-cuerpo-A3K Geometry,32,357,,,,exported,,wave6_target_complement,exported_part
-MD-Medio-Stern,MD-swbd-cuerpo-B0K2,MD-swbd-cuerpo-B0K2,91,1231,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-swbd-cuerpo-B1,MD-swbd-cuerpo-B1,99,1236,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-swbd-cuerpo-B2,MD-swbd-cuerpo-B2,192,2457,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-swbd-cuerpo-B2K2,MD-swbd-cuerpo-B2K2,2,12,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-swbd-cuerpo-B3K2,MD-swbd-cuerpo-B3K2,32,357,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-swbd-cuerpo-C00K,MD-swbd-cuerpo-C00K,91,1231,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-swbd-cuerpo-C01K,MD-swbd-cuerpo-C01K,99,1236,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-swbd-cuerpo-C02K,MD-swbd-cuerpo-C02K,2,12,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-swbd-cuerpo-C03K,MD-swbd-cuerpo-C03K,32,357,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-swbd-cuerpo-C2,MD-swbd-cuerpo-C2,192,2457,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-swhead-panel-01K,MD-swhead-panel-01K,1,177,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-swhead-panel-02K,MD-swhead-panel-02K,1,177,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-swhead-panel-03K,MD-swhead-panel-03K,1,177,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-switch-f2,MD-switch-f2,58,860,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,MD-switch-f2--C03K,MD-switch-f2--C03K,58,860,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-switch-f2-B3,MD-switch-f2-B3,58,860,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-swtch-114,MD-swtch-114,25,425,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-varand-89-01AK,MD-varand-89-01AK,10,164,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,MD-varillas-dw,MD-varillas-dw,2,16,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0703,N-0A1W-0703,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0704,N-0A1W-0704,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0705,N-0A1W-0705,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0706,N-0A1W-0706,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0707,N-0A1W-0707,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0708,N-0A1W-0708,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0709,N-0A1W-0709,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0710,N-0A1W-0710,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0711,N-0A1W-0711,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0712,N-0A1W-0712,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0713,N-0A1W-0713,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0714,N-0A1W-0714,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0715,N-0A1W-0715,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0716,N-0A1W-0716,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0717,N-0A1W-0717,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0718,N-0A1W-0718,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0719,N-0A1W-0719,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0720,N-0A1W-0720,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0721,N-0A1W-0721,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0A1W-0722,N-0A1W-0722,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0171,N-0B2W-0171,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,N-0B2W-0172,N-0B2W-0172,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,N-0B2W-0173,N-0B2W-0173,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,N-0B2W-0174,N-0B2W-0174,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,N-0B2W-0175,N-0B2W-0175,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,N-0B2W-0176,N-0B2W-0176,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,N-0B2W-0177,N-0B2W-0177,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,N-0B2W-0178,N-0B2W-0178,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,N-0B2W-0332,N-0B2W-0332,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0333,N-0B2W-0333,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0334,N-0B2W-0334,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0335,N-0B2W-0335,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0336,N-0B2W-0336,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0337,N-0B2W-0337,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0338,N-0B2W-0338,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0339,N-0B2W-0339,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0403,N-0B2W-0403,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0404,N-0B2W-0404,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0405,N-0B2W-0405,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0406,N-0B2W-0406,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0407,N-0B2W-0407,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0408,N-0B2W-0408,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0409,N-0B2W-0409,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0410,N-0B2W-0410,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0411,N-0B2W-0411,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0412,N-0B2W-0412,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0413,N-0B2W-0413,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-0414,N-0B2W-0414,4,40,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,N-0B2W-179,N-0B2W-179,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,N-0B2W-180,N-0B2W-180,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,N-0B2W-181,N-0B2W-181,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,N-0B2W-182,N-0B2W-182,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,N-0B2W-183,N-0B2W-183,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,N-0B2W-184,N-0B2W-184,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,N-0B2W-185,N-0B2W-185,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,N-0B2W-186,N-0B2W-186,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,N-0B2W-187,N-0B2W-187,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,N-0B2W-188,N-0B2W-188,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,N-0B2W-189,N-0B2W-189,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,N-0B2W-190,N-0B2W-190,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
-MD-Medio-Stern,Nut-Z04,Nut-Z04,32,320,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,Nut-Z04B,Nut-Z04B,32,320,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,Tuerc-BW,Tuerc-BW,17,164,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,Tuerc-ST,Tuerc-ST,17,164,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,Varrilla-Cobre-PsiT-Ngt-02A,Varrilla-Cobre-PsiT-Ngt-02A,224,1792,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,Varrilla-Cobre-PsiT-Ngt-02B,Varrilla-Cobre-PsiT-Ngt-02B,224,1792,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,chapon-485,chapon-485,6,126,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,cobre-valv,cobre-valv,20,390,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,cuerp-Cent-Inf-A01,cuerp-Cent-Inf-A01,1,11,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,cuerp-Cent-Sp-A01,cuerp-Cent-Sp-A01,1,8,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,cuerpo-Boxs-485,cuerpo-Boxs-485,2,32,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,cuerpo-box,cuerpo-box,1,156,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,handwll-Spl,handwll-Spl,1,46,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,manij-Spl,manij-Spl,1,7,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,manija-Z05,manija-Z05,4,49,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,nt-SpUp-Spl,nt-SpUp-Spl,4,32,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,nut-841,nut-841,5,89,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,nut-Spl,nut-Spl,4,32,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,nut-pf-Spl,nut-pf-Spl,4,32,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,nuty-22,nuty-22,24,216,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,palanca-Spl,palanca-Spl,1,10,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,panel-M08,panel-M08,20,412,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,panel-M09,panel-M09,20,412,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,panel-Z06,panel-Z06,76,3156,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,panel-Z07,panel-Z07,76,3156,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,pipe-Ctrl,pipe-Ctrl,1,36,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,planch-17,planch-17,17,102,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,reloj-incli-Top-A01,reloj-incli-Top-A01,18,648,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,reloj-rt8,reloj-rt8,104,3672,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
-MD-Medio-Stern,tapas-gral-32-A01,tapas-gral-32-A01,5,30,,,,unknown,,none,part_status_unknown
-MD-Medio-Stern,varillas-01AK,varillas-01AK,2,16,,,,unknown,,none,part_status_unknown
-MD-swbd-panel-0A1w,MD-cobre-co,MD-cobre-co,14,1682,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,MD-cobre-co-A0,MD-cobre-co-A0,22,1786,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,MD-cobre-co-A02,MD-cobre-co-A02,22,1786,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,MD-cobre-co-A2,MD-cobre-co-A2,28,3364,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,MD-manija,MD-manija,1,16,,,,exported,,wave6_target_complement,exported_part
-MD-swbd-panel-0A1w,MD-pern-56,MD-pern-56,2,76,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,MD-pern-57,MD-pern-57,4,152,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,MD-swbd-cuerpo-A0K Geometry,MD-swbd-cuerpo-A0K Geometry,91,1341,,,,exported,,wave6_target_complement,exported_part
-MD-swbd-panel-0A1w,MD-swbd-cuerpo-A1-2019,MD-swbd-cuerpo-A1-2019,99,1369,,,,exported,,wave6_target_complement,exported_part
-MD-swbd-panel-0A1w,MD-swbd-cuerpo-A2,MD-swbd-cuerpo-A2,192,2721,,,,exported,,wave6_target_complement,exported_part
-MD-swbd-panel-0A1w,MD-swbd-cuerpo-A2K Geometry,MD-swbd-cuerpo-A2K Geometry,2,12,,,,exported,,wave6_target_complement,exported_part
-MD-swbd-panel-0A1w,MD-swbd-cuerpo-A3K Geometry,MD-swbd-cuerpo-A3K Geometry,32,357,,,,exported,,wave6_target_complement,exported_part
-MD-swbd-panel-0A1w,MD-switch-f2,MD-switch-f2,58,968,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-0171,N-0B2W-0171,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-0172,N-0B2W-0172,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-0173,N-0B2W-0173,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-0174,N-0B2W-0174,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-0175,N-0B2W-0175,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-0176,N-0B2W-0176,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-0177,N-0B2W-0177,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-0178,N-0B2W-0178,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-179,N-0B2W-179,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-180,N-0B2W-180,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-181,N-0B2W-181,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-182,N-0B2W-182,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-183,N-0B2W-183,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-184,N-0B2W-184,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-185,N-0B2W-185,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-186,N-0B2W-186,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-187,N-0B2W-187,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-188,N-0B2W-188,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-189,N-0B2W-189,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-MD-swbd-panel-0A1w,N-0B2W-190,N-0B2W-190,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-VM-vela-Mast,256-Optk,,2,18,,,,no_catpart,,none,no_catpart
-VM-vela-Mast,Box-rail-guide-Snork,Box-rail-guide-Snork,1,715,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-VM-vela-Mast,Elevator-guide-rail,,4,28,,,,no_catpart,,none,no_catpart
-VM-vela-Mast,VM-Door-cummins,VM-Door-cummins,3,103,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-Hydraulic_22,VM-Hydraulic_22,5,32,,,,exported,,wave6_target_complement,exported_part
-VM-vela-Mast,VM-Hydraulic_25,VM-Hydraulic_25,5,32,,,,exported,,wave6_target_complement,exported_part
-VM-vela-Mast,VM-Hydraulic_Radar,VM-Hydraulic_Radar,5,32,,,,exported,,wave6_target_complement,exported_part
-VM-vela-Mast,VM-Periscope_17,VM-Periscope_17,8,95,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-Radar-42,VM-Radar-42,4,2814,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-Varilla-Snork-Hd,VM-Varilla-Snork-Hd,2,50,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-Vela-only-Parts-four,VM-Vela-only-Parts-four,4,99,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-Vela-only-YL,VM-Vela-only-YL,12,147,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-Vela-only-YR,VM-Vela-only-YR,13,173,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-amort-YL,,17,278,,,,no_catpart,,none,no_catpart
-VM-vela-Mast,VM-amort-YR,,17,278,,,,no_catpart,,none,no_catpart
-VM-vela-Mast,VM-base_F323-Mast,VM-base_F323-Mast,8,228,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-base_Floor-Mast-K,VM-base_Floor-Mast-K,5,335,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-base_floord-bow-A,VM-base_floord-bow-A,9,151,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-boma_air213,VM-boma_air213,3,98,,,,exported,,wave6_target_complement,exported_part
-VM-vela-Mast,VM-compart-YL,VM-compart-YL,1,42,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-compart-YR,VM-compart-YR,1,42,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-conning-tower-17,VM-conning-tower-17,1,205,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-exhaust-gas-YL,VM-exhaust-gas-YL,6,83,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-exhaust-gas-YR,VM-exhaust-gas-YR,6,83,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-mastil-comunication-151,VM-mastil-comunication-151,5,285,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-pipe-gas-flow-up-YL,VM-pipe-gas-flow-up-YL,9,90,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-pipe-gas-flow-up-YR,VM-pipe-gas-flow-up-YR,9,90,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-snorkel_union-14,VM-snorkel_union-14,3,54,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-snort-head-Exhaust,VM-snort-head-Exhaust,9,159,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-snort-head-tube Geometry,,6,177,,,,no_catpart,,none,no_catpart
-VM-vela-Mast,VM-tapas-bas-flrd,VM-tapas-bas-flrd,2,12,,,,exported,,wave6_target_complement,exported_part
-VM-vela-Mast,VM-varios-221G,VM-varios-221G,9,221,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-varios_02VK,VM-varios_02VK,10,213,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-wing-Up-YL,VM-wing-Up-YL,5,31,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-wing-Up-YR,VM-wing-Up-YR,5,31,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-VM-vela-Mast,VM-wings-hydraulic Geometry,,44,656,,,,no_catpart,,none,no_catpart
-VM-vela-Mast,acrilic,,1,6,,,,no_catpart,,none,no_catpart
-VM-vela-Mast,alumin-Op,,1,6,,,,no_catpart,,none,no_catpart
-VM-vela-Mast,prisms,,2,24,,,,no_catpart,,none,no_catpart
-VM-vela-Mast,rotate-base,,1,6,,,,no_catpart,,none,no_catpart
-submarine-Tr-1700-S42-vela-Mast,VM-Door-cummins,VM-Door-cummins,3,103,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-Hydraulic_22,VM-Hydraulic_22,5,32,,,,exported,,wave6_target_complement,exported_part
-submarine-Tr-1700-S42-vela-Mast,VM-Hydraulic_25,VM-Hydraulic_25,5,32,,,,exported,,wave6_target_complement,exported_part
-submarine-Tr-1700-S42-vela-Mast,VM-Hydraulic_Radar,VM-Hydraulic_Radar,5,36,,,,exported,,wave6_target_complement,exported_part
-submarine-Tr-1700-S42-vela-Mast,VM-Varilla-Snork-Hd,VM-Varilla-Snork-Hd,2,50,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-Vela-only-Parts-four,VM-Vela-only-Parts-four,3,73,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-Vela-only-YL,VM-Vela-only-YL,12,152,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-Vela-only-YR,VM-Vela-only-YR,14,189,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-base_F323-Mast,VM-base_F323-Mast,8,228,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-base_Floor-Mast-K,VM-base_Floor-Mast-K,5,335,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-base_floord-bow-A,VM-base_floord-bow-A,9,161,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-boma_air213,VM-boma_air213,3,98,,,,exported,,wave6_target_complement,exported_part
-submarine-Tr-1700-S42-vela-Mast,VM-compart-YL,VM-compart-YL,1,46,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-compart-YR,VM-compart-YR,1,46,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-conning-tower-17,VM-conning-tower-17,1,205,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-exhaust-gas-YL,VM-exhaust-gas-YL,6,146,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-exhaust-gas-YR,VM-exhaust-gas-YR,6,144,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-pipe-gas-flow-up-YL,VM-pipe-gas-flow-up-YL,9,114,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-pipe-gas-flow-up-YR,VM-pipe-gas-flow-up-YR,9,109,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-snorkel_union-14,VM-snorkel_union-14,3,70,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-snort-head-Exhaust,VM-snort-head-Exhaust,16,261,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-snort-head-tube-G,VM-snort-head-tube-G,5,167,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-tapas-bas-flrd,VM-tapas-bas-flrd,2,12,,,,exported,,wave6_target_complement,exported_part
-submarine-Tr-1700-S42-vela-Mast,VM-varios-221G,VM-varios-221G,9,241,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-varios_02VK,VM-varios_02VK,3,35,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-wing-Up-YL,VM-wing-Up-YL,5,31,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
-submarine-Tr-1700-S42-vela-Mast,VM-wing-Up-YR,VM-wing-Up-YR,5,31,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+step_file,product_name,catpart_stem,catpart_sha256,oracle_solids,oracle_faces,dev_sha256,n401_primary_cause,dyn125_primary_cause,wave6_status,wave6_cause,status_source,attribution
+BW-Flooding-compartment-sup,BW-Cubierta-Superior-BY,,,38,1362,,,,no_catpart,,none,no_catpart
+BW-Flooding-compartment-sup,BW-Door-Ade,BW-Door-Ade-YL;BW-Door-Ade-YR,23167a81e01f8f1c846ab936bf240af1a7e06c87896ebeaaee3cf1ddd5c64d6d;0d31539aa96bd0a120c14d65b98b8ea2e0d5c098ade31c9552d1f21baa1b1b22,4,202,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
+BW-Flooding-compartment-sup,BW-Flange-Sup,,,54,716,,,,no_catpart,,none,no_catpart
+BW-Flooding-compartment-sup,BW-Flooding-compartment-sup,,,53,3231,,,,no_catpart,,none,no_catpart
+BW-Flooding-compartment-sup,BW-container-liferaft,,,17,416,,,,no_catpart,,none,no_catpart
+BW-Flooding-compartment-sup,BW-cubierta-principal-B,,,26,896,,,,no_catpart,,none,no_catpart
+BW-Flooding-compartment-sup,BW-hatch-cargo-torp-up,BW-hatch-cargo-torp-up-G,1df0a6dab81e5b0acf6983be55e3be86d307090dfbffc3218c3b42fc5fd76923,21,337,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
+BW-Flooding-compartment-sup,BW-hatch-escape-crew,BW-hatch-escape-crew-G,80afdd61e2699674a662d15709a5989689347892aabceae8c6e9abc6141afc16,13,405,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+BW-Flooding-compartment-sup,BW-hatch-up-Top,BW-hatch-up-Top-G,48bbd5e215e5bcf2e7563d2cbe8a2df077254ef03e127af48392f64e86e98e99,37,729,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+BW-Flooding-compartment-sup,BW-manhole-fwd,,,13,253,,,,no_catpart,,none,no_catpart
+BW-section-bow,BW-Aleta-tapa-L,BW-Aleta-tapa-L,4bef6620ed6ec0461bb13e1e7b831437af3a4cc81793727943fdde6ba0c30724,1,12,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-Aleta-tapa-R,BW-Aleta-tapa-R,3135a1b09dbabc6fb3e693c9daf7e865ef80ff339860fb2c1cc77e5b06480f0d,1,12,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-Frame-bow-1-0L,BW-Frame-bow-1-0L,cd6633cd541f31ed93815b372e9ed9dad8cbd2f424233dd47fe4a5a1b7f03443,1,14,,,,exported,,dyn67_paired_mismatch,exported_part
+BW-section-bow,BW-Frame-bow-1-0R,BW-Frame-bow-1-0R,cd38062c1ed9903655b28467ef5c10eb8135c5531435e2d12c32b92a1669b276,1,14,,,,exported,,dyn67_paired_mismatch,exported_part
+BW-section-bow,BW-Frame-bow-2-L,BW-Frame-bow-2-L,ba1ff689a8865c7e9f0745581a4b0e8ad2539dcc9ea50b2bd41a90259e29c9d5,1,16,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-Frame-bow-2-R,BW-Frame-bow-2-R,3234350806d440a1806b2d211277958d9645c1582e7e586347ce3df6ec28549d,1,16,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-Frame-bow-3-0L,BW-Frame-bow-3-0L,c75f0949ad5b292a9959be3d9af7c441c57bb990f9a286f3438c9efe2aeb6c71,1,14,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-Frame-bow-3-0R,BW-Frame-bow-3-0R,dbed944f07ceeeb0c62b7e5ba08c0a728db712fa36cdef37e19a33eb4ac02755,1,14,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-Hull-Bow-YL,BW-Hull-Bow-YL,9a674941a898514f448c7c136303cbc13a49abac76c208c2fdc89a06bba2728f,2,14,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-Hull-Bow-YR,BW-Hull-Bow-YR,fbcc3221798a85bbcaf9c796e3aa48329bd854baa0d73398bdf603ba1162c5f7,2,14,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-Main-Ballast-tank-bow-YL,BW-Main-Ballast-tank-bow-YL,92b523ccede764599c8c41a35f8c5ed36dc721d6fe8d88d23db8dbd3b759bd23,1,58,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-Main-Ballast-tank-bow-YR,BW-Main-Ballast-tank-bow-YR,4ce6d6d96043edce07688509212c04d4b4d71e0788a5f503256034a87b5f302d,1,31,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-Motor-W,BW-Motor-W,c93ef5b6c73b273963158763a47fc2b713d8605fe2346c33a002e19420b72f01,5,1165,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-Proa-A01B75,BW-Proa-A01B75,b09773fee199837ee5fd37758596ed762623c1a3856d907eaacff9701b974c00,8,82,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-Proa-Frent-A01B75-YL,,,2,23,,,,no_catpart,,none,no_catpart
+BW-section-bow,BW-Proa-Frent-A01B75-YR,,,2,23,,,,no_catpart,,none,no_catpart
+BW-section-bow,BW-Punta-pro-YL,BW-Punta-pro-YL,e1932f3be66b762dfd803475f247ddf631e0075be0819a709e8912c60d1754d9,2,60,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-Punta-pro-YR,BW-Punta-pro-YR,80b74f10fbfa6bca765a253650666623530ac7fcd7a472a03419f902db25b6b5,2,60,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-Sonar-Atlas,BW-Sonar-Atlas,38e0d409094c2ed53d17521335c14753c74f46480f58808d44bc2f362fda8883,58,680,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-Winch-UP,BW-Winch-UP,0da1229eff2dfde309443c4631ed4e8faf2e2b510df053b2e27b18bf335fba4a,24,622,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-anchor-winches-frame-YL,BW-anchor-winches-frame-YL,8cca6bb93a01ed7471bf118e49f1d106845d1cc1d271b939a5a74e6942895a77,1,71,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-anchor-winches-frame-YR,BW-anchor-winches-frame-YR,9dd219600da0dd39fb0e9425ed7067d765e16db656a6e4a9d1ac336a9ce4224b,1,71,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-base_sonar-Atlas,BW-base_sonar-Atlas,39b93d14a1e892d3ab801028e22e5c5cd4fdf9bb36cfe3a1f115b9d3d45ea60c,1,203,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-bow_infe_down_YL,BW-bow_infe_down_YL,1f5270dfe024ec08853982407a1b615b919cb5dea494f0b04e96025ce129f42f,2,28,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-bow_infe_down_YR,BW-bow_infe_down_YR,2c3b032816a8e34b332940d635a77e6ca556b3cd26f3157a0e5e82af50299954,2,28,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-chain-spiral-194,BW-chain-spiral-194,b8f052f7f7c44c31eec9af7920dbbb89f7da559c4346a7ff71ea806327dc3cd7,194,776,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-chain-vertical,BW-chain-vertical,f47ed2509ad564ab88bbe1809ed272ceaf0ca7ecf41553cd72afac86d9a4d074,69,284,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-container-chain-anchor,BW-container-chain-anchor,a2f42251f198cd60ff0dd1fe04c2c25b39838748ee07c5fa86d1fea4e1ae6c2c,7,67,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-drain_muzzle,BW-drain_muzzle,81a0d88c636ccb11b9e7d5b6f22931ec031f421e0bb0c3c52cb089dd5e34b6a3,2,62,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-frente_bow-YL,BW-frente_bow-YL,ff0d7252576974bed6f16fb64d28e44b3ed0986e6994abad1c04e50deded1876,1,56,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-frente_bow-YR,BW-frente_bow-YR,207e908c657c0c9bb8d578b40e6a6414744d993fe4d9f883a2063e9c37edd3f6,1,56,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-head-tubes-01,BW-head-tubes-01,8a2dafb9a9df9109ac3526a864358c14c89b6fb7f2e4d035ef73659ccfdf51d6,12,271,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-head-tubes-02,BW-head-tubes-02,2d85950e19b3412f5ca051c5fcb1607a18fdbd33c205cfb7b5743d402c3b37ac,12,271,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-head-tubes-03,BW-head-tubes-03,f3eb898e46665062014c990891505d6c92dbf8a58dac9250116ceed7fe6c3dfa,12,271,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-head-tubes-04,BW-head-tubes-04,c609c3c24ba3a880bcbe9515cf4dd50aa4484850e7627b14b71e523d87f7a3ee,12,271,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-head-tubes-05,BW-head-tubes-05,e04fceb2f59835120440cbe2df9caab4ded500be65fe44e68307b6d3a7070d3b,12,271,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-head-tubes-06,BW-head-tubes-06,494d71c9ce62c46b66e8e84f7403d1b1c37653eed24ebe6576498af26a0aa313,12,271,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-hinge_muzzle,BW-hinge_muzzle,21f089e91e4530fb47fb918d8b550c2d61288ef899098cc85bb1364a6e008bbf,6,264,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-mechanisms-muzzle-YL,BW-mechanisms-muzzle-YL,d3f49e185717e4ee9bdd3676971d607b763f08192b99434c9dd761a6038af5c5,4,61,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-mechanisms-muzzle-YR,BW-mechanisms-muzzle-YR,6290c2cfa3622d0ca7d9083185e3e0beba8090f15c10f67651f71d1ccfa1f154,4,61,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-sepa-bow-YL,BW-sepa-bow-YL,378ed90741861f487cd15a41b5bae1ce772af6428814dc946704c17a706a39eb,1,10,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-sepa-bow-YR,BW-sepa-bow-YR,b538d220c760bbe5d568e9614d03142bb9340d1699a3f7c70fb0f81724f49833,1,10,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-separate_muzz,BW-separate_muzz,5a2dc7e3dc23b9d76902d63ee4c5a41e7b83c270911f986b4209b6e071209740,2,80,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-ske-Tank-Bow-YL,BW-ske-Tank-Bow-YL,0b419472f5b8416b80fae6f2cb41797dde5cc608f2007cc3f868c9ecfc6e2691,3,100,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-ske-Tank-Bow-YR,BW-ske-Tank-Bow-YR,3bbb4664f7572ea84adf260aa881866036f1eedb516e1443ebd95d1f433ccf66,1,96,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-tank-ballast-bow-YL,BW-tank-ballast-bow-YL,d1d67d8906ff62477d59eaad4c0e2d0559366424ec7b24cccf07c54a18618f5e,7,844,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-tank-ballast-bow-YR,BW-tank-ballast-bow-YR,2a9a462e80e699241ec4863c66a7fcc56554d98853fd720b0d19d5aacd8f36a0,7,835,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-tapa-front-01,BW-tapa-front-01,b5a316280049a573c1e9efd4fa595f41205cb9bed071a458431ef7fa2ee8c0b0,6,96,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-tapa-front-02,BW-tapa-front-02,eca0575a3d68c33dd38dd06723e8b878d59fe34750ad3e0599e86fd3542f7ba5,6,96,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-tapa-front-03,BW-tapa-front-03,50d59806d5780f6e74de6731421b771f9090ae717026c06677cf7c8a47d56119,6,96,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-tapa-front-04,BW-tapa-front-04,ca92c8e85756edbd9d85d04745010ef4dfcf8c57de57257e8b3a8ccfe029f914,6,96,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-tapa-front-05,BW-tapa-front-05,16ce0e8cbfafea1bef2ce5d3835bae474e5a8c12018e66555f2cf9f204e46442,6,96,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-tapa-front-06,BW-tapa-front-06,0a9b4aaf370c5a861941581cd63412abb05d573426414335f9648516bd273fb9,6,96,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-tube-muzzles-door-01,BW-tube-muzzles-door-01,96be9ef94ff3f2c0008266e39d04bc82c0be1324c8c6bf06597f1bc552ee9dbd,3,36,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-tube-muzzles-door-02,BW-tube-muzzles-door-02,94a83107253fb4df0d294ab8204cedf73677597968d4293bafe8bc12af78d321,3,36,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-tube-muzzles-door-03,BW-tube-muzzles-door-03,36f55a7f9608bdbd1f7f9b3447df3d8ed270708afbc70db4876a36310a0fbd34,3,36,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-tube-muzzles-door-04,BW-tube-muzzles-door-04,3a0c427048fee77ea2c6cad5daa987210fe4cc943be3e64633bd4e667b7820ae,3,36,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-tube-muzzles-door-05,BW-tube-muzzles-door-05,6ccffc9ec4e98958811758dc17ea1f2c365f3f31a1af18c8ee63ae68dc2c1299,1,36,,,,unknown,,none,part_status_unknown
+BW-section-bow,BW-tube-muzzles-door-06,BW-tube-muzzles-door-06,944a134d921ba3803ca8b2ba1f1716ef6b4a0c8c4cbfeff335360676fd086f85,1,40,,,,unknown,,none,part_status_unknown
+BW-section-bow,Bitt,Bitt,083f671979b2968e204c170118f387a369fcd262a3daba7dfc08e023a88d7e28,3,25,,,,unknown,,none,part_status_unknown
+BW-section-bow,bas-Anchor,bas-Anchor,9e3f93f3418fa5ced206ebf37d995a8ec6c437293e7be6a2695f84dd67539a05,1,18,,,,exported,,dyn67_paired_mismatch,exported_part
+BW-section-bow,base-winch,base-winch,d3da0461513c17db5fe4cb672108b0e6c90bcf6ddf26c1fe89c36c2cf4bf9066,2,122,,,,unknown,,none,part_status_unknown
+BW-section-bow,body-anchor,body-anchor,7d58fbfa95677619c6c4327b9789a753b0d826de5fd9d4a934eb5155caf9b5b2,1,97,,,,unknown,,none,part_status_unknown
+BW-section-bow,box-bitt,box-bitt,4f44004e723002ab25a9e512a8c6700eb03fb76b4efdbfdea7fb7065800ac928,2,59,,,,unknown,,none,part_status_unknown
+BW-section-bow,cover-sn,cover-sn,0cfb9204652874a9c1006be538d5197977f7a3efc4afeddf6e054bd4f80ba10e,6,75,,,,unknown,,none,part_status_unknown
+BW-section-bow,part-4881,part-4881,26e147eff39e2a7c0c8a1dee201df518c883a11fa98ec512abe810b46661f0d6,3,135,,,,unknown,,none,part_status_unknown
+BW-section-bow,spoke,spoke,f58fedf6ebcb5279d79b246dc142a8c1daa5d98a7b6e2e4e5e8a1af9a9dddb79,3,28,,,,unknown,,none,part_status_unknown
+BW-section-bow,steel mooring bitt,steel mooring bitt,f4051c1beeb9dceb951f8cd1a1c7a4ffbfba149670255425c318de13b224a616,3,30,,,,unknown,,none,part_status_unknown
+MD-Compart-02A-mtu,MD-Floor-mtu-battery-Bank-02A-YL,MD-Floor-mtu-battery-Bank-02A-YL,fa6c05d375970bde4402f73004cdbbfd80535004726a16a5b41bd8b8024a7c91,2,607,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-Compart-02A-mtu,MD-Floor-mtu-battery-Bank-02A-YR,MD-Floor-mtu-battery-Bank-02A-YR,532808d48e92f516967b3bceb75bb6b0121adc24073661d8cb014ec4bd286761,2,607,,,,refused,loop-role-undecided,dyn67_failing_row,part_and_cause
+MD-Compart-02A-mtu,MD-battery-Bank-PosiT-Negat-02A-03-A,MD-battery-Bank-PosiT-Negat-02A-03-A,859dce7e3eae5b69db66f2e6fef6913f85e897e00a44a6142c791265a6dbd56b,848,13056,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-Compart-02A-mtu,MD-battery-Bank-PosiT-Negat-02A-03-B,MD-battery-Bank-PosiT-Negat-02A-03-B,d5fd13d965eb826da75c90c560a448f5a15c63640759d793f9e526623874f7b1,944,14720,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-Compart-02A-mtu,MD-battery-Bank-PosiT-Negat-02A-04-A,MD-battery-Bank-PosiT-Negat-02A-04-A,1f834105eee1c1143f4df2de598b11710d246100dde73c196122c18b57a98cc5,848,13056,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-Compart-02A-mtu,MD-battery-Bank-PosiT-Negat-02A-04-B,MD-battery-Bank-PosiT-Negat-02A-04-B,5bec6f680766f245086ab3f62b4cca5f133d1bebb10fb67370cda232563572cc,944,14720,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-Compart-02A-mtu,MD-battery-bank-02A-03-A,MD-battery-bank-02A-03-A,8d6f730f40289d87177f995a7052c56328f43e820ac83fcb6c7de95479a6b291,56,336,,,,exported,,wave6_target_complement,exported_part
+MD-Compart-02A-mtu,MD-battery-bank-02A-03-B,MD-battery-bank-02A-03-B,40de4b7e4bcb042d1f1bcf66569141e84203829627b08541ef6925bb66767eb8,64,384,,,,exported,,wave6_target_complement,exported_part
+MD-Compart-02A-mtu,MD-battery-bank-02A-04-A,MD-battery-bank-02A-04-A,660a0b7eecd38a72485fe53be0cf359e1cae1a9c85e58452b3438c969af37193,56,336,,,,exported,,wave6_target_complement,exported_part
+MD-Compart-02A-mtu,MD-battery-bank-02A-04-B,MD-battery-bank-02A-04-B,07619e959eb3b16923fc320ec70adb99a7502f203ab0531f15cbb569b85045de,64,384,,,,exported,,wave6_target_complement,exported_part
+MD-Control-power-room,Anill-P,Anill-P,5442a4e3a64ff7dde28b49c4e14075e4c6bab4221fa8f86034d7a517b3997b60,2,21,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,Clock-485,Clock-485,7a7de9827848173693129f2b4e0f4da0f64f35d25b3248883c7929182f4747f4,54,1966,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
+MD-Control-power-room,Clocke-pf-Spl,Clocke-pf-Spl,468b491c58b3c60601bb3ca13d69ff00ba99771f3cd126c1413729996405e6ae,25,1105,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,Cover-pf-Spl,Cover-pf-Spl,34f122639f2222463d25d550c0db8a7341e0e3eab96b1327681f0dc64f556697,1,6,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-Div-nut-Midd,MD-Div-nut-Midd,3f0cddf9a3bc6230f4f08d3542bb1c87e00e729c056982c890c3f2cbce741f71,28,308,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,MD-Engine-Control-electric-YL,MD-Engine-Control-electric-YL,9a37adacc65a7355692510c6850220d131a312aa386d1b409e57e81b4e33fe17,1,33,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-Engine-Control-electric-YR,MD-Engine-Control-electric-YR,44177cd6c71ebaa272325988af1c818a0eb7068c6d8ded67f25b349e41b4ab0b,1,33,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-Fram-Door-ctrl-elec,MD-Fram-Door-ctrl-elec,855a9e974ca9193fa92944710abc84603b9e462d23296e715a0b8e4432a264a0,2,28,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-Frame-hatch-Mid,MD-Frame-hatch-Mid,49a03eda4505ef8204e57df7fd609ca311dddf6f511121cd9a10b7d05b541a37,2,42,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-Frame-hatch-Mid-YL,MD-Frame-hatch-Mid-YL,04931a879be5462b9584f648172fdaae7f49b3822de664786f0e358eb136afb5,2,42,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-Nuts-elctric-K,MD-Nuts-elctric-K,96eb5b579776b5a105a4040c233200ca020b74f01c28619ade5261261c14d21e,72,624,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-boxs-488,MD-boxs-488,a9beacd0077f817450733d418ddfe55abb89c6792feb2805deab6215d883c29e,6,398,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-caja-electric-K,MD-caja-electric-K,929530284394615ffc1a8630eaa6e4c4a4c3875688c8360d28e614f0acd325f3,1,126,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-clock-31,MD-clock-31,0df6dcb3239ff29555a2032f1e1c7112500136f53537f0aa28243ab3a7b301d5,24,1512,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-cobre-co,MD-cobre-co,5dafd04fd84d4bbf6eb709755a4065ba68d489cf8491891781b6f66575c64f0c,14,1682,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+MD-Control-power-room,MD-cobre-co-A0,MD-cobre-co-A0,fb84b83bac541967512e30cd825cadd6a7f1f83ab51353db1fc68aa49bf89c03,22,1786,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+MD-Control-power-room,MD-cobre-co-A02,MD-cobre-co-A02,492420c0c7a740e97c5fe13ed9b0b695b5d1ae2d7caa416b1a9ab1cff37e32e1,22,1786,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
+MD-Control-power-room,MD-cobre-co-A2,MD-cobre-co-A2,a570e7e5cfaafe3a609a220af7de53c31ccda4f1cba275889815173910f1a9a3,28,3364,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+MD-Control-power-room,MD-cobre-co-B0,MD-cobre-co-B0,85f6efa0bb0c86a014171bb0beea793b786796c7ffb53b4654acbce245f3247b,22,1786,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+MD-Control-power-room,MD-cobre-co-B03,MD-cobre-co-B03,9aaf7decb925cacc6ec56056c5e61689929ff20787b0095707d2337d28df0d81,22,1786,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
+MD-Control-power-room,MD-cobre-co-B1,MD-cobre-co-B1,3278c1dab41fd3ac63e843c31272f348d9a170ed63532c8fa4f5df0d13ff7aa4,14,1682,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+MD-Control-power-room,MD-cobre-co-B2,MD-cobre-co-B2,d01819d4543a6edb8a6597a51c7be4d0958cf9012d09e3489a474d172f4f3542,28,3364,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+MD-Control-power-room,MD-cobre-co-C03K,MD-cobre-co-C03K,28dc46582cdc05de128cdc39380d6d874c9e68a25ae65039ade1a1dd8d174e96,22,1786,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
+MD-Control-power-room,MD-cobre-co-C0K,MD-cobre-co-C0K,7e0ca180e7f0394df03a2a56b953e047ede48d9f5121b6dd04657244761d4b5b,22,1786,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+MD-Control-power-room,MD-cobre-co-C1K,MD-cobre-co-C1K,aab0cbdc7b062f841716fbc505cd09ded94a203bea731b77cf13550813932506,14,1682,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-cobre-co-C2K,MD-cobre-co-C2K,70ad59707192ea30da7718e17af19559bee21e00d15211b5c0bed0a68e915b90,28,3364,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+MD-Control-power-room,MD-cuerpo-B02-bas,MD-cuerpo-B02-bas,776ab5690731b9c4c07cb1c3a56e9c9a6da402a8496eaa0138cd16c163d50ec2,1,36,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-handwell-23,MD-handwell-23,b0e05e50a47e1caf33417da758ba05f72c71d8c13c704b78c0295759cf3dcb8f,2,110,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-manija,MD-manija,639d07253fd0e78662f597df1ade9df44eb46cda41f79b6707fa5ff30cebb47a,1,16,,,,exported,,wave6_target_complement,exported_part
+MD-Control-power-room,MD-manija-43,MD-manija-43,01e38ae597d54c5132021cc77ff2ee79ac35f2c89e573c68e511a16fae1fd30e,1,40,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-manija-B3,MD-manija-B3,6a4bf39a4f203e42cd16e922d4a3dee1cbcd5a742fbf595839935f3ad44ae782,1,16,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-manija-C03K,MD-manija-C03K,857fda21d2fa25a41e70087d95d61fd6da746d8611d5b837d568422ee961238e,1,16,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-nuts-49,MD-nuts-49,92004fb0cdc769ad9def16981ae89b2dd16ed5f3271f2ee76b073c1589818941,100,1100,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,MD-nuts-B02k,MD-nuts-B02k,c1c1ec8491b1b4e7ddedac757b35677c3849b2a48ae15c2b584101f7843650b2,12,108,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-nuts-B02k02,MD-nuts-B02k02,249b347a41eb5a2620ee45652fbad99556e7f767f7bfd30580e781a8e7a146f4,12,108,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-perillas-81,MD-perillas-81,41c9f042a81f726928510e91c1f29ce13980fb33e1cbe94e98f1aa3d203293b4,30,810,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-pern-53,MD-pern-53,548e60ea18f40de948c87c9192166677f1643f195c8517094d6dcd88c1ee4d55,2,76,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-pern-54,MD-pern-54,6f9db413cd040d84d20bc3cb4dcffe62683a6575b173b5c57eeb8e49c9001ddf,4,152,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-pern-56,MD-pern-56,3780b268b72d36cd4b6fa88237100eaacc3539f21e529d661bba311a15f70756,2,76,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,MD-pern-57,MD-pern-57,1ecf46860b16c5cd13b8456aeedce16eee95dfa007e28cba1b6b9cd86dd0999e,4,152,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,MD-pern-73,MD-pern-73,82771a19b56b2fcf7ec5a2a41f6c2d6773149c60dcc15fb604af81f58ac5f725,2,76,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-pern-74,MD-pern-74,e3d4869d92b88cf7670a6c17883fd4349a890cab657bdfd919dd370abc6ee518,4,152,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-swbd-cuerpo-A0K Geometry,MD-swbd-cuerpo-A0K Geometry,a596e003f5b065c27d8ef0d8f493e6bec78ac933c02531e238d0e0fd1d2a1035,91,1341,,,,exported,,wave6_target_complement,exported_part
+MD-Control-power-room,MD-swbd-cuerpo-A1-2019,MD-swbd-cuerpo-A1-2019,314b911e81920736dcbd4b19e28f5d1bca00c3315be657bc34e0e0dff40b6c38,99,1369,,,,exported,,wave6_target_complement,exported_part
+MD-Control-power-room,MD-swbd-cuerpo-A2,MD-swbd-cuerpo-A2,8edf0e16727639e3d3b9b3be220b3520e58c67667ed5e222962385ef600ee208,192,2721,,,,exported,,wave6_target_complement,exported_part
+MD-Control-power-room,MD-swbd-cuerpo-A2K Geometry,MD-swbd-cuerpo-A2K Geometry,b9216dab060ccd7087b4b80d915a181bb4a8327fba1e6ac79e17c7a82c126f4c,2,12,,,,exported,,wave6_target_complement,exported_part
+MD-Control-power-room,MD-swbd-cuerpo-A3K Geometry,MD-swbd-cuerpo-A3K Geometry,1fd230797ec3d713d4f2d8ac4b8aca17921ba2b1635a6e3bb4e68b09974434ea,32,357,,,,exported,,wave6_target_complement,exported_part
+MD-Control-power-room,MD-swbd-cuerpo-B0K2,MD-swbd-cuerpo-B0K2,0a2c1c966a14105279cb2063cf4b661f5e435f98378921ae6dffcae961a854ca,91,1341,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,MD-swbd-cuerpo-B1,MD-swbd-cuerpo-B1,93882cc451e121dcfcf8e545bbca4f0256dcae39e9cc3ecbc63a0184f28c9816,99,1369,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,MD-swbd-cuerpo-B2,MD-swbd-cuerpo-B2,e0f432f761d6eb434b2e1a6e50453601162f3715b61f73dfaa5ab8f29fd3753e,192,2721,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,MD-swbd-cuerpo-B2K2,MD-swbd-cuerpo-B2K2,839d23278322819fad5a467de6e008b82c19b3dcecaa8436f46fa2dfa8f28bb3,2,12,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,MD-swbd-cuerpo-B3K2,MD-swbd-cuerpo-B3K2,a33538172d6bd1f39c4e56899e39526a976a94495a4152716fa44cb1feb0c2d5,32,357,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,MD-swbd-cuerpo-C00K,MD-swbd-cuerpo-C00K,ef4a27ea5929f2b1dfa4c648569a5c790fa8168b3fcc196f4de2a0959b021eb4,91,1341,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,MD-swbd-cuerpo-C01K,MD-swbd-cuerpo-C01K,9fa82a140565d9375ab7f2f4b0b521f52245e78d94a41c02f36699858cf6cecf,99,1369,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,MD-swbd-cuerpo-C02K,MD-swbd-cuerpo-C02K,587daa92f5deaa3bba22e3fe4999ca8f97312dc877aceb4089188302cbeba97f,2,12,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,MD-swbd-cuerpo-C03K,MD-swbd-cuerpo-C03K,d494f464f901915504a31a57a59574e54473b83b31f56f3d0e4ed17dfc55f08a,32,357,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,MD-swbd-cuerpo-C2,MD-swbd-cuerpo-C2,b87e252d6a746363938d2ead3ae5efa4d043cff96c756d01e0b90d76993b0151,192,2721,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,MD-swhead-panel-01K,MD-swhead-panel-01K,1538d42cb1ca4185fbfcf4062e63a99ff02fb75e83c8f3da448103b2b4acebdc,1,177,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,MD-swhead-panel-02K,MD-swhead-panel-02K,057d3029d9b158e071d9455a1be09674cccb3705422c066a9a27a28829662f19,1,177,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,MD-swhead-panel-03K,MD-swhead-panel-03K,8179d052a747c00fa9f78368bb2e6db34da9ef73aa12226d607c6a59cce38603,1,177,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,MD-switch-f2,MD-switch-f2,2723366d6c3f36e3db3bf6a01e9571e378c13e2616854fcd465ffc218b8d7ba7,58,968,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,MD-switch-f2--C03K,MD-switch-f2--C03K,b9b66e60eb9c1779420d50f84532b92923cd0a1a699fe40c9613ff741f7999b0,58,968,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-switch-f2-B3,MD-switch-f2-B3,065e8c3059c532a34bfdfa6612a4ab4c97bfc295cca35a42c19371106b9dbf15,58,968,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,MD-swtch-114,MD-swtch-114,80bb9c191944269f43847b83fd394634b6136703919536a964cdede7832e0503,25,525,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0703,N-0A1W-0703,35ee7c9abdd3e7c829a23b54c07c514730bdf5c4516937f1376c08245b512f66,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0704,N-0A1W-0704,953d8ffbde42924a461c3d94bd34b48c0fd7dfd99a84d4879d6009a094a5a1a3,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0705,N-0A1W-0705,040d3b7a4575f575fae268a6b63f24747393dfb469e41c01b050e2c033b0ab0e,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0706,N-0A1W-0706,ecdf28dfadc51de54e8e12b3b29d7e82a93eb93158776316079527eab6ff0500,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0707,N-0A1W-0707,c419fcedb87eeafb90ab9468d14630afadf952497b82089fa8e416a4e648d4ce,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0708,N-0A1W-0708,e00b7286cd7ae738720ea7dd58276e34f5fd55bd05ebc3b9ff26659e9d93265c,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0709,N-0A1W-0709,8c9dd9096e4100a64ce36a41065c57db44133aefb53ae8784a5e52d7f96d5416,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0710,N-0A1W-0710,0ba7dfd6f795f8dcbf35bb27240f1a7c090e34892aa9f2250fa93748014e30b3,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0711,N-0A1W-0711,7ce0607b26af3e723235edff9ab045d0de2d8dee3da1dae3d39dbb098f5660d1,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0712,N-0A1W-0712,d93750ceb6f86407191123ded4363e0690ab1b459d141ba14cc9e00893a7b708,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0713,N-0A1W-0713,304fc930f5cf4ce09358bfa905a239457cfd69258324e6fad1ea89ac9331317f,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0714,N-0A1W-0714,5042a2332428a95e735380015d6d7c65554561c9d2322defef874f369a8e5810,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0715,N-0A1W-0715,65b1bb82c435a2fd3bab848eedc50b14b837eaf782ce6f446cd3def73690100e,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0716,N-0A1W-0716,d8534a38809e300d2be1c1d51d6f00b5fa4a590ec5f7323e998c4a3b554fdc90,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0717,N-0A1W-0717,d0f19bb4d26ea705057730b159e429a6b4efec2dde5ff6779f3526b7fdd6af33,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0718,N-0A1W-0718,eb12baa2201177e814266e961937222886eb684044a1d0ba4d97c693837cb7e5,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0719,N-0A1W-0719,2dd07e2965d3320c5b44a525bbf8f911e8fb122bce7ebfa452f99bc369cb30a2,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0720,N-0A1W-0720,ff89659b4089b8bccf723ca358500d3b29c515400c5d2d623f4900391fa3e7a8,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0721,N-0A1W-0721,38d0016dfa6d2131bc1cac339cc2e72cbbf6bbbc5aa4f64126757cf562900621,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0A1W-0722,N-0A1W-0722,b2874f0555cfa64bc0e52fc464d4b2524b224995ce61bc60d579ea6e384afeb8,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0171,N-0B2W-0171,a4036955f415617cfacd480d1b5958e913fa0cfe1b2e50bbbf0ef6a4613e58e1,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,N-0B2W-0172,N-0B2W-0172,76d51b6e6c268904fb9342c023d9d87634c08e6f4e5eba73779bd463daddd647,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,N-0B2W-0173,N-0B2W-0173,30f85427a88e67c7c2b87bb1aa4e67453c13446be0625840c6c99b04e26af948,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,N-0B2W-0174,N-0B2W-0174,f8e85ef49d4e4eaa5e54619b35de1a7fcb22369855a832512b12c54361bcbc09,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,N-0B2W-0175,N-0B2W-0175,d35d5e319366b409af976a7454b13768a2fdb056c06a3525133182b893405e58,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,N-0B2W-0176,N-0B2W-0176,6ed44721d62ffa0e1d599c15b886478d37f48a65b00c5d1d208107b4983deb91,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,N-0B2W-0177,N-0B2W-0177,deb48fe8df7575fea3a76800adf835463a7d1261f510feb85d9d01b6c194d814,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,N-0B2W-0178,N-0B2W-0178,85e9af1ee1772895ebe61d32b30ec10448b40c0e176811d590162a41cbe388b8,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,N-0B2W-0332,N-0B2W-0332,a9ae045653999d7dc0d1ab9f84786471cbc7087e4b50ddac9c21687675746a02,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0333,N-0B2W-0333,fb6f759558c6c009c4e85c5be05e64706ec06a760bbb21c840e4a2d12b2e213b,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0334,N-0B2W-0334,b9a2a4483cb5da603981d02565913316c2505a9b87e43d6a4371db18f5aef836,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0335,N-0B2W-0335,8d0c4366b4994877524439b6c4ee308a81bba1ca4a7116fa1961aea55e8569ba,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0336,N-0B2W-0336,fe1319bb9a7c973c2396a8d57eda0eb9426588b082e89cef505bb76d094c7422,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0337,N-0B2W-0337,10149c0077d94493716717846efb3090780a872bcb7d18fa6fc5077fd422d211,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0338,N-0B2W-0338,90761c6e28cc7ede9ed9ffb7a4edf4d9b19dda461492449c79f2ef84c6a37ae8,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0339,N-0B2W-0339,4e4b7afac9d82741524e2a433ea7910e9773213c3cf69b45d7e0056fba621af5,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0403,N-0B2W-0403,2845ada3f5c99a1cc8197b0c766e2e996ea4f952f5ec9a56b45de4081ea1119f,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0404,N-0B2W-0404,096f015342371ff900134c96be426838327078db945684f5d38db4e5d471c02c,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0405,N-0B2W-0405,8abb3931b2f4599e6079bc644a674e79f9abe83eb3c9e731b7dd28b7bf116519,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0406,N-0B2W-0406,e4bfcf026921bc8c42488fc7c17de2c15e448c5ea95c7bd3aaa365ab846b253d,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0407,N-0B2W-0407,c814e8a4f7557d1cc452afa27add8eea8d0cb284c7ead6fd19b74c23de095d28,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0408,N-0B2W-0408,e7cd4037c580cb8912bf259a7cdf54fc9166d9d42dc9b2da1e2bcd34f39ef7f0,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0409,N-0B2W-0409,22c654dbb05e52b36b05937c73b2fd333c2bc83a7463232bd38a24648045e421,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0410,N-0B2W-0410,ab048a67773301c056502eb5405e9b0665f5b059d58bd0fb62b098c24de46e1f,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0411,N-0B2W-0411,1698eeb89a8041f3334c184ebfe866a41b1a67f1562ef14360aab57cd4c66953,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0412,N-0B2W-0412,67823d42b7c408c778522e5a8d223a280a7332471097578b8c090c7bb12628de,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0413,N-0B2W-0413,da0f3a3772531dc3805d72a59373d59b14875eebba2daecb21591a9d7c817da0,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-0414,N-0B2W-0414,7d23c7b72cc5398a10dc04d08b8a5799987bd2cfd661ba1f74006eaf2d25368d,4,44,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,N-0B2W-179,N-0B2W-179,10ee97122e31885e56be9b746730d38235cf0def6928cd2b4600dfe02c22547d,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,N-0B2W-180,N-0B2W-180,a493b10c6dcf571d7de293145e32c6eb4d77387eddc3d7afbcb770141ae3a9be,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,N-0B2W-181,N-0B2W-181,7c650489052cea33d6017d7bc492afbfd9fe9d2ff507c5ce4d223bf5d6c554c1,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,N-0B2W-182,N-0B2W-182,0e1eab54d55c29c4a28a1252c423b466d77fc8612aa1c3a8bd3327bd65cf74e7,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,N-0B2W-183,N-0B2W-183,2bc40050741f5641254c7ef33b32a5dbe80209bfd01b4127d53df23184375601,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,N-0B2W-184,N-0B2W-184,5694b06437b6ca54c2436549e3d1d472714dfa8a107f7c945a24eea0667a76ef,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,N-0B2W-185,N-0B2W-185,1738376480ab0e9f9e0dd286cbaf44fea1a454a269688a2cf60fbca646b0938a,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,N-0B2W-186,N-0B2W-186,e57c235d671210bc2d6dd7ca9087f78aa3f216f61447e5d25f29eeb73c565813,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,N-0B2W-187,N-0B2W-187,b3e45912a84ce1f7e5b2f428e1110472607e9645186d3f7ed13b86e34f6e10dc,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,N-0B2W-188,N-0B2W-188,c45e40356025614f0ab96ea9de415ed2b9ff438eec132f9f30f1ed133c3cbca5,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,N-0B2W-189,N-0B2W-189,cab71dc572ed9d7bc6ae447715b5ae547238a4cd6a1a819a555d50577517044f,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,N-0B2W-190,N-0B2W-190,76e8cdf18bee8ec0f1a9959a374f6181f78745ce13da578776f31f535b96d7c7,4,44,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Control-power-room,Nut-Z04,Nut-Z04,a8f22873018ca635e8fe490176c4043381bfdb781f7976665185c5a9b9ada29b,32,352,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,Nut-Z04B,Nut-Z04B,960158d82f6ba903745bcd728793b6192c77e4a10f6a472d958eb4a2e7181d38,32,352,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,Tuerc-BW,Tuerc-BW,a0776f533538ee10a04daa3489e6d9804bbe5c96a5fcc342a99b6559b9be0dc9,17,182,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,Tuerc-ST,Tuerc-ST,628108f1941885d41cd84c5fe6a546da6f352bcbe7f626a1ca3737563121b1b2,17,182,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,chapon-485,chapon-485,1b75111581ddcf983a9c0dec126e8f77783c3d884d55dfb5f3c812d72011b0c1,6,126,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,cobre-valv,cobre-valv,e9f00478c79d74b3a746d6b2ab6d9503ccb7b5698704edc6f9eb82c270217a0d,20,444,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,cuerp-Cent-Inf-A01,cuerp-Cent-Inf-A01,fbb33420b708dc96d8285eee2b9eefe0cbf3c688489ec2b79208f65c64069823,1,11,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,cuerp-Cent-Sp-A01,cuerp-Cent-Sp-A01,913d79678c5151ddf3245b70d34e422e9ffb47b7b19ee3aa66b9db018b3ccb15,1,8,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,cuerpo-Boxs-485,cuerpo-Boxs-485,f1ac065fb810e32c288f316520957a2b39ae8c2dfbb4f5c0764758f9b5bf0c6d,2,32,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,cuerpo-box,cuerpo-box,77c5910b8c8e0439a328ebfcbdfaeea076eeb0974cb5a023b584c47363b480d7,1,156,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,handwll-Spl,handwll-Spl,5ab26fbcf43084a1400a60cc855e217c5ec6dea86f6179a077d37e62ba502891,1,4,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,manij-Spl,manij-Spl,bed1fe7ff11e201e5f5c03ed95468cf7b7c2749b61c1e65bfa0dad729940ed0f,1,10,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,manija-Z05,manija-Z05,51a9a10ab8c102d9c771a9091219fe69b9caf4846468273b2b2443dd0aaf0bf9,4,58,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,nt-SpUp-Spl,nt-SpUp-Spl,130a9aa6114d9c48349d8e96e56281420a92d8f7e305e0098117453ab7ccaad2,4,32,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,nut-Spl,nut-Spl,760b2cba1d58de69079b6dd31589f9a2d4cc12ba2da570879c7df61729c29a6a,4,32,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,nut-pf-Spl,nut-pf-Spl,b9c2a3823a25743a39a25dfec59e8fc05a64742f95e220fe150ef3718ee8eae7,4,32,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,nuty-22,nuty-22,57472e98b34676c9b5a81a49863b5ab7dd41461a14fe8a24ad19d121b4f53b54,24,216,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,palanca-Spl,palanca-Spl,1d03a773a701ad0cc3d5c6fd02fe09e0f27db7b3ab7ebe431e949784561ec231,1,17,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,panel-M08,panel-M08,73e76cbe904c33fdd4f9bba9fe144cc8e5d9fa501f9dd744d4f747d8d71ecca5,20,468,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,panel-M09,panel-M09,7a4b7f394bb0746c20f18cbfdddc1ea6daf17f67ab48612aed5cf477ba0e142b,20,468,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,panel-Z06,panel-Z06,a7cd820b4930c96ce2d9e3afe230e7766853c1f6de6b008acda9d7f6e767e050,76,3256,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,panel-Z07,panel-Z07,1a88f110ce2b4495c9fd93a99bc5db83a01834e5a6368a43b3e754e804b5eab9,76,3256,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,pipe-Ctrl,pipe-Ctrl,860a08c85fb56d6e06ab2489884fb3eb5ff55389ea10e809aad27b4ccce73d03,1,56,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,planch-17,planch-17,963f072361e90af1f21f0addadf031aaacde97066501dea105693afae409b00a,17,102,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Control-power-room,reloj-incli-Top-A01,reloj-incli-Top-A01,daa2a3e01792811f5cc7db18bc9da0caa88d59f76e99085688d0293b19ac2bab,18,696,,,,unknown,,none,part_status_unknown
+MD-Control-power-room,reloj-rt8,reloj-rt8,5497950f944f46b3cff94b86639e440388d0554df5026c53c5e09ec5f15fc4fb,104,3748,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
+MD-Control-power-room,tapas-gral-32-A01,tapas-gral-32-A01,1d41e509fccc24e58be53320d0d0287028966b7a8e132b4797a17f45105cc1b6,5,30,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-MTU-16V-652-MB81,MD-Accesso-tank-B4,MD-Accesso-tank-B4,47b151c89fa2854be69be5b568a2917f847f984ae994eb88cacbe6d7bc81e418,9,398,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Accessor-tank-A1,MD-Accessor-tank-A1,e82decd1763b78d2a914038b62bf423e4d527d16c5c50364d202284c96d5a09d,10,404,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Accessor-tank-A3,MD-Accessor-tank-A3,73c9e83589b23fd7a1d146264c68ff97dd1d1daf631b041323db694b828084d9,11,407,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Accessor-tank-B2,MD-Accessor-tank-B2,7d05a8ffaf99c86bff3cfee18cd363f1796c11dab5ff84b9e5aabac61d9c1db7,10,404,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Alternator-Mtu-A1 Geometry,,,3,335,,,,no_catpart,,none,no_catpart
+MD-MTU-16V-652-MB81,MD-Base-R-01K,MD-Base-R-01K,119d613137f44e3a7e044894aec62cdad1a6003d6b0763c3fb4bcc823a10389b,31,656,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Base-R-02K,MD-Base-R-02K,18938d565a4e22e8e38c0bd3fe3db7a3710c317d661cf6145b18d5a1c452004e,31,656,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Base-R-03K,MD-Base-R-03K,34508a7151a9ab7e567a7da184caaf357996aa63b070f57e39276af59192d7db,31,656,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Base-R-04K,MD-Base-R-04K,9e767716175db9eff7a5d5659322d9f8bb55ac4e2cb7067978aabf19fc143c09,31,656,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Battery-charging-A1,MD-Battery-charging-A1,3bf4606c6889eb704d154e73e724098c94a35abf94795f228dffd124fe2ab3b3,7,199,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Battery-charging-A3,MD-Battery-charging-A3,7a53c2be37b9376658b96ba141ede8798c3005ea187a5bf399ad1a1d01d382ff,7,199,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Battery-charging-B2,MD-Battery-charging-B2,bedd6f87cbe3579ae09c95978788a0ce7145274edbe1630f6f352a681bba0926,7,199,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Battery-charging-B4,MD-Battery-charging-B4,a92b621198cf0d6b0474f4ef6390b91a6d09a2c0f78b10fd65aaebb28503d90d,7,199,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Charge-air line-A1,MD-Charge-air line-A1,23b892cf3b67732a91d89dbfe55493a69fac022b7fc5ee784a2db4da81788b39,1,805,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Charge-air line-A3,MD-Charge-air line-A3,1655839b97eec1019283699477759984bb679c8b97983d3aa32b8247c2e12603,1,805,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Charge-air line-B2,MD-Charge-air line-B2,5bbb9510ad439d7d5dcc0cc9588711162bc88ead3077920664d4191dbead81c2,1,805,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Charge-air line-B4,MD-Charge-air line-B4,8b555e354c8158a07478b4982a302735420efb87d226f40cf9b46f2a93be88b5,1,805,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Cooling system-A1,MD-Cooling system-A1,95a3afe2bfb16071d09db60993de58f628be741364726bdd770b2d2e07743d2c,1,147,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Cooling system-A3,MD-Cooling system-A3,42ceb08a11474dd78709ed96c436767d9ec12f6056fb116b5c9d14504e217c1f,1,147,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Cooling system-B2,MD-Cooling system-B2,febcae178ad250783b3e4766e080277c49c5f142f392be9e95c8b676f76adf5d,1,147,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Cooling system-B4,MD-Cooling system-B4,138d4ccf035664561fd028596db6b4fe242f5427f1bfb77e226cb0185f27f5df,1,147,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Cylinder-base-A1,MD-Cylinder-base-A1,dcdbda781b064785d1afb679b21162b94bf5c49c92d986c907b75631541fd9c2,16,1520,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Cylinder-base-A3,MD-Cylinder-base-A3,80f116a0ee10b174fbb2e1857147bd03a6a8c5363b62cca62ce60d876c8e2e68,16,1520,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Cylinder-base-B2,MD-Cylinder-base-B2,bc792344a57778ec1df13743a4e4ff066eb17796b4cffb2750d4d96afea12c89,16,1520,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Cylinder-base-B4,MD-Cylinder-base-B4,34c1abf17d27a3517e295abbdc19848ff71e92acdf0339abc374b8e8228627ff,16,1520,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Drive systems-A1,MD-Drive systems-A1,4cb7fefd244e791ebedc6cd58f599e374959e95043fbcea31f9cda6896e2a7e5,1,141,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Drive systems-A3,MD-Drive systems-A3,eaf3efb2485d280fc0c4cf3c610b3caa580d28fab580f41744581111cf3ce5bc,1,141,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Drive systems-B2,MD-Drive systems-B2,74ddb8e5d30e974e4b28b67dda453348082a923dcb37941e613920fa7e2066d8,1,141,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Drive systems-B4,MD-Drive systems-B4,63302e2a7640706b1fb980bcabe00d5288e1c0e6c49554c27c21143d8a13eda7,1,141,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Exhaust manifold-A1,MD-Exhaust manifold-A1,96959100b99184494308a2c322dac79a477dd12888f662661667720c58fa55f7,12,932,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Exhaust manifold-A3,MD-Exhaust manifold-A3,b78c6d6662544b0da0518598b0d2fbe89971f4040673de2c7f4257012a1ccae4,12,932,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Exhaust manifold-B2,MD-Exhaust manifold-B2,3146c12328e7919f3826b3922bb2ad956bd51418bb3aafbe1f539077d8722cc4,12,932,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Exhaust manifold-B4,MD-Exhaust manifold-B4,304754b51b09f97a99d407853ff3575719bdc2622bee560a7394bd06ee088292,12,932,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Gear train-A1,MD-Gear train-A1,c69e82f8b1beaa99448e7c1a9c525711f3549302368bac7dc567fdf8c80dd8d9,3,1010,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Gear train-A3,MD-Gear train-A3,bb34fd8ca5bc7059216cab0afc12105b6d42f31be6593acaa9c0a1c5609d6de1,3,1010,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Gear train-B2,MD-Gear train-B2,7dbc33fb93242ff8830df33c031f771c05663c697a11366aa8405c1c54120d6a,3,1010,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Gear train-B4,MD-Gear train-B4,7e29679a76f100380d18d475c9b3029f5bb069e172df2569071f3c7318e6c217,3,1010,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-HP fuel system-A1,MD-HP fuel system-A1,b10efe716c5634b214caa5342206a2221a71bcb46094de79c0da46f21ce909c7,1,10,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-HP fuel system-A3,MD-HP fuel system-A3,9b0c4975dec22c32c8738789a863c5b19abb89c4f42f6eef036256fbad317151,1,10,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-HP fuel system-B2,MD-HP fuel system-B2,d557cf10d0aa826234d087235dad6f05267547dc462bf5c7f2bbda6ee8e70260,1,10,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-HP fuel system-B4,MD-HP fuel system-B4,a9af5fd0d55d3ab1f49bab5a47ae6f90de588087582ca4f8b51efb1c88d83cd3,1,10,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Intercooler-A1,MD-Intercooler-A1,e5b753504e1e3d17918255f24ded9be471e120e9234442953ebe612b42a671ef,2,102,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Intercooler-A3,MD-Intercooler-A3,77f1b878cdc7a84d246fc30ff6defdc9d2f28b324eba025e8ffa69aa26fa0c77,2,102,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Intercooler-B2,MD-Intercooler-B2,c436617ebbc7a5247a319c714b9dcecdbf9d9a69b1262d1a3e41ea253e04dcf2,2,102,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Intercooler-B4,MD-Intercooler-B4,647fdcae4eda910c0e0f6efb12b88ff6d172f0711f0da569d031aa38465ea73b,2,102,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Oil pan-A1,MD-Oil pan-A1,0336d21cb4eca7e1d8a87e47e8a2914dd1e3b78f85585fab6a988e615cd58b86,1,291,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Oil pan-A3,MD-Oil pan-A3,023c976f228b35766a51710839da25ac98fc456cc21891e90a1650a40dd83aba,1,291,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Oil pan-B2,MD-Oil pan-B2,81df0ffbec275aefcb87137f4d7ced5cf4e90fcc9e4c5731fe676cef3c66cce4,1,291,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Oil pan-B4,MD-Oil pan-B4,91861f09edec947425e967bc8d80ea5de1e0576412c50dee4f0cb12ba2dd7b3c,1,291,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Raw-water outlet-A1,MD-Raw-water outlet-A1,119adab4781cab2f9a69f41764089163c3d34b807451c7b5809e6952d0dc11bf,1,71,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Raw-water outlet-A3,MD-Raw-water outlet-A3,fbf5ab01ce6d1e7371777b27a4aa682a9527c8bbb9d2a7b0cb8db78844804288,1,71,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Raw-water outlet-B2,MD-Raw-water outlet-B2,ccaa6449ea9a6fc476ab63cfe546c409a8ba0790d9495f74983b43b7feb7e779,1,71,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Raw-water outlet-B4,MD-Raw-water outlet-B4,d550fb7680f11ef6a19b6057a550a060aebab0120d53eaaae3a1b5eeff79b7c7,1,71,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Recirculation line-A1,MD-Recirculation line-A1,40ddeb4dd8afc11bbd1027030fc02b2527f720c515e637d9d01ad5c1162e9b31,1,13,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Recirculation line-A3,MD-Recirculation line-A3,b1def5b2dc6455f058cb0e2dbbd2a19651e8c8a660c824212389f3fd3b450f87,1,13,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Recirculation line-B2,MD-Recirculation line-B2,d27934a358785b404a183bfe62f0ec579bf5f33ce176b3bf7f18c443027b497c,1,13,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Recirculation line-B4,MD-Recirculation line-B4,f70a8681e71bc2191758607fc893b21f47cd262f746c384ed71ac564be58e1cf,1,13,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Rubber-01K,MD-Rubber-01K,41a7f94c2088e6372d7bb9d442248fb181a6e4eeac0d71249b798be6728e15d9,38,372,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Rubber-02K,MD-Rubber-02K,0f8ccfb3e64dd34f951c11e5d1949b9501612e30b6e09945c87b40d72f28fe9d,38,372,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-MTU-16V-652-MB81,MD-Rubber-03K,MD-Rubber-03K,ed2e851e1c973afa8e9940e5b0b67b870c63a4cf4c11facd77b6095d2cbff0a8,38,372,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-MTU-16V-652-MB81,MD-Rubber-04K,MD-Rubber-04K,4ae41ab30890f3733cd086a17005236aaf22924756a3736b68aad44d1faa9b71,38,372,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-MTU-16V-652-MB81,MD-Running gear-A1,MD-Running gear-A1,be27593fce76f4d91f73f64e5e09aa5efd66445cc7aff37b6ef5e5c9e39d0213,1,409,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Running gear-A3,MD-Running gear-A3,dab24ab8fd97401cc5d45e36ded71365ff2e578c5944231decd645a6867c230c,1,409,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Running gear-B2,MD-Running gear-B2,7a42eb1582bc6ef2840d71d265493fcff208b312679262198534bfa323308992,1,409,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Running gear-B4,MD-Running gear-B4,7e79181da4bd8abb8029092430948af06e79c602c23d3e755b2e3f69e1be7352,1,407,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Up-attachments-A1,MD-Up-attachments-A1,555685c9bf448ac82eb5a18ba78d4d5cae1efea411098e98553a9942661d30d1,16,672,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Up-attachments-A3,MD-Up-attachments-A3,99015d90199c7b0e174de3fdfbbeb632d7a4397c7c4596d1f7790e9787987fac,16,672,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Up-attachments-B2,MD-Up-attachments-B2,33eae1a3488301c76e92cbe474dd79d27a27f37612e6116af87e1df19741b56c,16,672,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-Up-attachments-B4,MD-Up-attachments-B4,3827135565061e450f5cf15f68ae1f15dcc6e3a783d89b5c9c2b8bd59e39155b,16,672,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-air-pipe-Intercooler-A1,MD-air-pipe-Intercooler-A1,da7415646f5fc8ec8e8f9a4efb76ae3d34290ff058aea7703f56a1c5ba2dcfde,1,46,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-air-pipe-Intercooler-A3,MD-air-pipe-Intercooler-A3,d1fe77981611f4bf9b130b29df8f638e0c9c1055fe4216da6a51c5766459249e,1,46,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-air-pipe-Intercooler-B2,MD-air-pipe-Intercooler-B2,7a96ce0e85d61be55a3c8f2fad9e18ed31b09d977de7d0e8c50d73c116da6c90,1,46,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-air-pipe-Intercooler-B4,MD-air-pipe-Intercooler-B4,f9e7132230462494cd8b6298c447da6f094229decf53b4b23318f37b52b38287,1,46,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-attachments-A1,MD-attachments-A1,d9c6dc30c713cf1d1fdf5661db57c99866003ee1b9eec9cf99a8bc6a5ea1c377,8,112,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-attachments-A3,MD-attachments-A3,a54d6e75c93113813e99523e9dd8f92d61adcadf2bb41eb76a0d7697da13f5c3,8,112,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-attachments-B2,MD-attachments-B2,545f096b7af9c83d552a72fdac97a3a3cd8ce889007a510d792b45f5826c849a,8,112,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-attachments-B4,MD-attachments-B4,ced8fdffbfdec14a4e430084e7ef247ba38596fa1e7a91a2106f5dfd602a226f,8,112,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-base-A1,MD-base-A1,a4c94affef6edc2a7ff1c40e570a7134768460e36252e03329b5e63f2ba47d33,2,182,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-base-A3,MD-base-A3,9f3d5c9e7708ba5a4e6f43693284364a422e3c793e89261a94442a37a124b164,2,182,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-base-Alternator-A1,MD-base-Alternator-A1,0ee22f3372ec6af2e3be78cbd03513d1b63b2854edfdcded1741ac403b287479,2,100,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-base-Alternator-A3,MD-base-Alternator-A3,049fc66c7047392a67781ed722f3bcd554383dfd82c782d79fa54cf906387559,2,100,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-base-Alternator-B2,MD-base-Alternator-B2,59c699928307d78926078cc14fa3ea634ba79456569cdeb9c29142744e8b038f,2,100,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-base-Alternator-B4,MD-base-Alternator-B4,6cd9394e69fb9394a506c4f0504d45a4e5fc4b56de2a513ecb781337283ab81e,2,100,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-base-B2,MD-base-B2,fe6cd59554f7290db679d71d9825674d1addebea8c157a267bad0441804342df,2,182,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-base-B4,MD-base-B4,4c6a7d168eb21613480d062f4c8ca6f5d63018d29ee42aa17ab6b5728ea769c6,2,182,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-block-motor-A1,MD-block-motor-A1,2fc0ae648f34f768a6346c9cac5c93c6a83b3f069bdf9b74cd34d1877dea6c3c,1,16,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-block-motor-A3,MD-block-motor-A3,13d9b7ea90878cf1d64c9d73ef387ec7bb9bb629c49a8f79819f7a5a9e0018b2,1,16,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-block-motor-B2,MD-block-motor-B2,d56a3ee8f2728b6c02ab5e90070920570c20d4a68b5e5224c8b3acbb57eb93cb,1,16,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-block-motor-B4,MD-block-motor-B4,7ac8e75cb97aff2f4902495cf9eebe7101e170aaa3cecafa1c71bc0c01de5e95,1,16,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-bs-Frame-Alterntr-A1,MD-bs-Frame-Alterntr-A1,a388b843411a7b0ba4f076d0e49a7f5a804bfe38da8537c452c6c3ac919568ba,4,96,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-bs-Frame-Alterntr-A3,MD-bs-Frame-Alterntr-A3,287c78183636e328a37b6e3afeb5f3beb67a7deed9dd34140a9eb6fb7e7be04d,4,96,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-bs-Frame-Alterntr-B2,MD-bs-Frame-Alterntr-B2,ef2ca21016e20266572ab5d61f19b5b19ab8628799260d46e49753791fa93cda,4,96,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-bs-Frame-Alterntr-B4,MD-bs-Frame-Alterntr-B4,7f01aec5c83432004bc8640ccba65270a5a9d6f1321f576b18d6a5ef464dc74d,4,96,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-case Exhaust manifold-A1,MD-case Exhaust manifold-A1,76a7e58543585463d1db69eb4fe0e5743e6d7b3ebcdedb8695603642b99f8bc1,4,80,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-case Exhaust manifold-A3,MD-case Exhaust manifold-A3,ab5ee48a737cc302903baea054a3f150be1b99c0fafe3c7af9052eb17402248b,4,80,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-case Exhaust manifold-B2,MD-case Exhaust manifold-B2,528ed795c8e8031c6b8e1b6a32bb76eedff5ee55a914f40c57761774ac292ea1,4,80,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-case Exhaust manifold-B4,MD-case Exhaust manifold-B4,6f480ef530e54cdff75afd627c62062ff9245e2ca40dfa3fc741388972d500cb,4,80,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-charging generator-A1,MD-charging generator-A1,a8fab38f5895160fe4aace521d0acac182a41fc34c3d5acdf52e5b7484ba6171,3,212,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-charging generator-A3,MD-charging generator-A3,884628d9cd7c06c4809436d56d98735d951be1dc4c3c50b8f796ea0acfa9a843,3,212,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-charging generator-B2,MD-charging generator-B2,b989904787ea46ef5f26e43f2307f5b99093e613cd55d986585f336c40d3c0e8,3,212,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-charging generator-B4,MD-charging generator-B4,1b31475f82f25ca4445cd47fd223fe93d490ead5a8848d429177e5936ee4c14e,3,212,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-cuerp-Alternator-A3,MD-cuerp-Alternator-A3,12a3bda535524396ff3eeadb0a0cfd794421ea512d338556f909240b91ab5a95,3,335,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-cuerp-Alternator-B2,MD-cuerp-Alternator-B2,444e3a86cf5819bc1d1fae8a7b102bb30194fd39212d7b3f1d73d0d306610f3b,3,335,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-cuerp-Alternator-B4,MD-cuerp-Alternator-B4,0677ca78e4d0f8bec5ac0a7dc89ad40968ed4f644aafdf75d10b388646c0a832,3,335,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-cylinder head-A1,MD-cylinder head-A1,2cd60bef1004c83303fb9e4ef6ef97c4141c4444837637a3f6a481f5d3168b27,16,1728,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-cylinder head-A3,MD-cylinder head-A3,3407b3348f1152e1eb5b84c11e03f1e5e121c957aaee2e2202a3ca1b1dda23e1,16,1728,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-cylinder head-B2,MD-cylinder head-B2,f4788dd120f5a85e1b2257b67783f668391d5fb6180685cbb3e59ba5b090c2e2,16,1728,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-cylinder head-B4,MD-cylinder head-B4,a6173fc4dd1bbebea211f96ac3d753f6dc10f1b12318e8b3fb5eeeb6169fd8cd,16,1728,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-cylinder medio-A1,MD-cylinder medio-A1,f6dc45e6b3478a62848d30cfd520183fff1a8b6269773e0c03ebb36ac57ee272,16,2880,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-cylinder medio-A3,MD-cylinder medio-A3,2c56056fb838ff9b493d84c899ed9f382caebb0fcaa409e7b6e8a52d08563b62,16,2880,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-cylinder medio-B2,MD-cylinder medio-B2,9892a2a63de065dba783daf07683d9d4862a40dbc7b85e37a9b7ee2fc7ed2e44,16,2880,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-cylinder medio-B4,MD-cylinder medio-B4,8b33788be02a971eebe3664e026a21646f48a244fb1e7943f6c5685062881ee8,16,2880,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-down-attachments-A1,MD-down-attachments-A1,1f9ca3aa60308d851f7575904047049a5c9d2dc7eb7fd98b93bbc2090108254a,16,544,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-down-attachments-A3,MD-down-attachments-A3,c05c83a9a833012fd9de3ee0a4a3698ffd587b9a4030b3887b8c29ee34c2de28,16,544,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-down-attachments-B2,MD-down-attachments-B2,34811e71195f0f1d9b16fa7221a97057e7868a9d325ab8f9e817705f8811b6ff,16,544,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-down-attachments-B4,MD-down-attachments-B4,06b393ab5cc1525b173527768a37133d6bc3fcfdd8f3ca81b7bbbb8112ea48e1,16,544,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-engran-post-A1,MD-engran-post-A1,fdaa113a008cdb4eda01f7da080bba965ad341497418eaf38c1a329af113a9cb,1,572,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-engran-post-A3,MD-engran-post-A3,2db8f25fa9530ed8f493f1750c4eb6b0a594d307e62a373a7c587d00574c0fab,1,572,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-engran-post-B2,MD-engran-post-B2,ea27a754d48bf00baa88f4e2cee551b82d596249c9fc890963a719e3313064c7,1,572,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-engran-post-B4,MD-engran-post-B4,579c8bd9df54ac110f07072b77f45ede96efb4314c452b33dadf2ee97048dc6e,1,572,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-escape-mtu-A1,MD-escape-mtu-A1,4932d76e51fb627fb12e1d93711f5863cddfede8c64a7e31a60722dd7954148c,3,139,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-escape-mtu-A3,MD-escape-mtu-A3,18b75a74b83847c2bc63cd0117a37bccdac09613ea58286ec71a7204d5881794,3,139,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-escape-mtu-B2YR,MD-escape-mtu-B2YR,6f20acc0714dee6ce7f5625a8861a300d949d4b497edaf296a56566af9d6bb79,3,139,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-escape-mtu-B4YR,MD-escape-mtu-B4YR,584989120950c6a5250d333cbf3b3f48b6e86643e6ff6e285bf7c4eb4d1c81d4,3,139,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-filters-A1,MD-filters-A1,e7350a6ca0372c81a41521abca3e5b1f5b6e7d164ae2c715f28adc9f20438842,2,424,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-filters-A3,MD-filters-A3,09db4547c0309f976f3b698b1d6398fdce64d62dd7a0475300c0edcf70ed3df8,2,424,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-filters-B2,MD-filters-B2,93aebb7b294e18ce28baf6e43794467c1ee56635a3ade5bffa7fde4d4fd385fe,2,424,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-filters-B4,MD-filters-B4,9d816db2f8b846311b48e0e1bc1799f8f2e053511ae1a4aab64b1ba12443e9d2,2,424,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-fuel pump-A1,MD-fuel pump-A1,e5b1df09e28b9ca0afd53618ed04a8fc099cab3dfbb866b64ef64bb6c70f2479,2,304,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-fuel pump-A3,MD-fuel pump-A3,c8d4ca9bf53fc6d70b2abba0588716284fcce6962bd69d507021ad429d2cad87,2,304,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-fuel pump-B2,MD-fuel pump-B2,75b89a49ab967eafc22778eca46ce1bb8ba38e91d024d45d2cdeafd95dd448cb,2,304,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-fuel pump-B4,MD-fuel pump-B4,8636c48b2082d011f1b4b5e04d9baa91098cde7f08def5cc263bc50b9531fbee,2,304,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-fuel-filter-A1,MD-fuel-filter-A1,d19115da93b25d6fabcc3d64a1a0a75a9da64819369d2890f39fb0a2030f5707,2,72,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-fuel-filter-A3,MD-fuel-filter-A3,1706daacd9c22519f1b0498db81d76cfae645291312754aea5896b1f1f394a08,2,72,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-fuel-filter-B2,MD-fuel-filter-B2,2cfcfc2397e157aed0f0a21feedc1cb5a66bf944aa25b1fa7a8bd020fbe4df4e,2,72,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-fuel-filter-B4,MD-fuel-filter-B4,67dc804061f9bdd8de3dc07e114add4f7bfac22621e2ce464368f2945308523e,2,72,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-mezcl-sup-A1,MD-mezcl-sup-A1,376211fc5dac878cc012571ce740e4b469e8d9c4b219f53b407984a6d38675f4,1,178,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-mezcl-sup-A3,MD-mezcl-sup-A3,4fd5b7f54378b7d0d4d07c7719a6bc5de26c1c5089655e0d17cf70ac46b72d68,1,178,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-mezcl-sup-B2,MD-mezcl-sup-B2,9f395c6a44c42f495c7b30e4f25ead4e83ff6928e794e61f6d41448a08b3803c,1,178,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-mezcl-sup-B4,MD-mezcl-sup-B4,fa6b7ba1224c8feb67447ee2b74203264cf8129ffcffcbccb56698794643550b,1,178,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-soporte-filter-A1,MD-soporte-filter-A1,e709beba421f539f9e36a9ff49704fadff350ea11171efddf6882342ff9ef82b,1,66,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-soporte-filter-A3,MD-soporte-filter-A3,bf06ec4931a4a0045cb0681f757a70bf95845fc08fc19a23c629a6ec5ee7ca53,1,66,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-soporte-filter-B2,MD-soporte-filter-B2,3bdb91d38d19862cd4507ef151e698b340dd57670f4148854c64a9a850658050,1,66,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-soporte-filter-B4,MD-soporte-filter-B4,c01ebb0bbe42c935701e1465353e7b39923f599b7aea1c64ecc55ddfbca98e4b,1,66,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-suport-water-sys-A1,MD-suport-water-sys-A1,5808d553149922b2feff58807dc14409f3cf495a173f367aed838371a54e8c7e,1,93,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-suport-water-sys-A3,MD-suport-water-sys-A3,d1e05b1b071cb0f0c9be8056b82266fe9cb478910ecb40be6c4ac13ae49c4051,1,93,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-suport-water-sys-B2,MD-suport-water-sys-B2,deb57f14a332ae91f7fbb660575a1052dc8e9f1add325db50e7521ebc7d0fb98,1,93,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-suport-water-sys-B4,MD-suport-water-sys-B4,0e00e837a311229641f2f38dd0a17840d2f600c75dd8118980d3a98664ebc36e,1,93,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-tank-mtu-A1,MD-tank-mtu-A1,19ec9b8ccb056c53729f272e431ad2ab923241034f7cbeb27a4b50019c9e3ff3,1,143,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-tank-mtu-A3,MD-tank-mtu-A3,8007af9a20eada384218f128944967a4abbe80f5296e7c4a5ddfde047dded9e8,1,143,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-tank-mtu-B2,MD-tank-mtu-B2,6b9065b2cb307084ca776b5b7f194e08350e87a23e5d50103b89953ca15802ea,1,143,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-tank-mtu-B4,MD-tank-mtu-B4,564393d1c4a59649cb53f4d3a55ab79249e06d7bf2062f95eca02b797596c55c,1,143,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-tapas-bass-sup-A1,MD-tapas-bass-sup-A1,ee14946946f2a234e19401517165616bc55fc047641016d07b5ae02d0b12412c,2,36,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-tapas-bass-sup-A3,MD-tapas-bass-sup-A3,1f20bb31e39d1440e2bb13fa251898dd6143ed9c533abd1c01345c5ce9c0b079,2,36,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-tapas-bass-sup-B2,MD-tapas-bass-sup-B2,a963c2aee2ca52b8e6598d1fe37de334ef94014f308d4b129a2642bd06694d97,2,36,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-tapas-bass-sup-B4,MD-tapas-bass-sup-B4,47e63e18b1afcf949501b42ba3d13d4f9b79378b3ba285dc25851d08a1fcd031,2,36,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-turbocharger-A1,MD-turbocharger-A1,702202baba5b9fa252b149f58bd316ae391aa60604ffa25869cf812e84a99450,1,193,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-turbocharger-A3,MD-turbocharger-A3,83afb80a43b06b4c9c995643488ce9dead8cedf2f8dc786b501ec6e9cd85e221,1,193,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-turbocharger-B2,MD-turbocharger-B2,87dc217740182bd90252033e6951ca71582caf2dee7b1ca035f8710d575613ab,1,193,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-turbocharger-B4,MD-turbocharger-B4,c098db0c56f6c464b6695535da0813326a7d8da0bc99fc736c59508b38639a06,1,193,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-varios-A1,MD-varios-A1,865353f6b702e0494421864d33cbdde2145d726f9c71c13ee8e1df117fd2d29d,7,278,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-varios-A3,MD-varios-A3,6ba4b114e8cc763d17beed6a1ebf2cb2530a239ebdfb310da5c7cc913f36e083,12,390,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-varios-B2,MD-varios-B2,277d22f0a105958c6b4b4e339841dff74c142f856ad1ac0aca3ed39645348d08,7,278,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-varios-B4,MD-varios-B4,5533c2e33682668cb9b3129a832d69f0bcf2856dcec88932137a08310a9e57be,7,278,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-water-transp-A1,MD-water-transp-A1,a2876ef0cca9edfeb5040a782bec2ad6cbc7a53116260242b3faa69074a24503,2,176,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-water-transp-A3,MD-water-transp-A3,03a9e1b276ee1d84f44add75245f28e4c5d6d265420d0c5d566f3220fda0002f,2,176,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-water-transp-B2,MD-water-transp-B2,346795cdd7c9cbaefc39aa493d27ae28efc8617656025f8656038af8a53ac92f,2,176,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,MD-water-transp-B4,MD-water-transp-B4,7254ca0a5e9eb1394b2b651a7ce0d01a23845d887691eee7bfc14ba9a6e2ecee,2,176,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,Md-Nut-Bolt-tank-A1A,Md-Nut-Bolt-tank-A1A,471b19e7e8b12e0dbe75617b7dab979505808d0090a7877b0dc9ed9e4010f1ae,12,132,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-MTU-16V-652-MB81,Md-Nut-Bolt-tank-A1B,Md-Nut-Bolt-tank-A1B,68c60165bfc84426d7c8fd7429f247dae9c3721b4ca6da90b21f7f3958b876a7,12,132,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-MTU-16V-652-MB81,Md-Nut-Bolt-tank-A3A,Md-Nut-Bolt-tank-A3A,1a9fdb0bcf5485cbe563de76872484dc98984fb06fbce8408c1e9aa4877d0c09,12,132,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-MTU-16V-652-MB81,Md-Nut-Bolt-tank-A3B,Md-Nut-Bolt-tank-A3B,d2e7946ddafc8aaeec96c757e012e9317d307030bded7b6e1fa21ffc454a08c2,12,132,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-MTU-16V-652-MB81,Md-Nut-Bolt-tank-B2A,Md-Nut-Bolt-tank-B2A,95948402ddb5e7333f24f7b5f1f324abf7ae432d5fa43a0db7236bc08dbc784b,12,132,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-MTU-16V-652-MB81,Md-Nut-Bolt-tank-B2B,Md-Nut-Bolt-tank-B2B,05ac0f990fa185a0cae274b25c51ef94ecc2e9221b8d7a874bcea3e957f9192f,12,132,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,Md-Nut-Bolt-tank-B4A,Md-Nut-Bolt-tank-B4A,5550dc6817fccd58aa8be69488cc8ba120e5cc54f64ef530e2d4c59c2dcd444b,12,132,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-MTU-16V-652-MB81,Md-Nut-Bolt-tank-B4B,Md-Nut-Bolt-tank-B4B,e014dba9e878108b1d3278ac496ae8d3a4fa2c8f3ad2ed8919a536634e018b97,12,132,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-MTU-16V-652-MB81,Md-Stand-tank-A1,Md-Stand-tank-A1,49e9682adce92eee5216710cff47ed492d61ac3a6618964c86df3f1b6d1375c9,3,30,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,Md-Stand-tank-A3,Md-Stand-tank-A3,c8c301acf430d79e1725b1c97a4820b27f1be907b71c2d8423342594d810923d,3,30,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,Md-Stand-tank-B2,Md-Stand-tank-B2,c5c62d9a8f0ed213558d09942cd99f3588fd97d4784e9c9e4e837f72b9adb8ea,3,30,,,,unknown,,none,part_status_unknown
+MD-MTU-16V-652-MB81,Md-Stand-tank-B4,Md-Stand-tank-B4,bd10cc8f48b5c8624127e0ad8c14022a9672f8b611ececac721bc0b7a497b434,3,30,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,Anill-P,Anill-P,5442a4e3a64ff7dde28b49c4e14075e4c6bab4221fa8f86034d7a517b3997b60,2,14,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,Clock-485,Clock-485,7a7de9827848173693129f2b4e0f4da0f64f35d25b3248883c7929182f4747f4,54,1916,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,Clocke-pf-Spl,Clocke-pf-Spl,468b491c58b3c60601bb3ca13d69ff00ba99771f3cd126c1413729996405e6ae,25,1056,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,Cover-pf-Spl,Cover-pf-Spl,34f122639f2222463d25d550c0db8a7341e0e3eab96b1327681f0dc64f556697,1,6,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-Base-escalones-02B,MD-Base-escalones-02B,b840b4e641321aed39cbf35254a6306d91ef1a4a0b69573486d53335af894489,12,108,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-Checker-plate-mtu-01,MD-Checker-plate-mtu-01,a3c1bc9ba204bd96ab09c5dbc5a5b11ef382efcde632b3a701dac9623bf74d74,1,3726,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-Checker-plate-mtu-02,MD-Checker-plate-mtu-02,281b027a8063eb4c3eb20fe40e0886aa16253a9b904fe37994191b6667810f57,1,3726,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-Checker-plate-mtu-03,MD-Checker-plate-mtu-03,abd4771812f1cfa8d88f5cca9596c09c8afec4f4cc44a77e64439f74c359321a,1,4500,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-Checker-plate-mtu-04,MD-Checker-plate-mtu-04,c02b474bc0c2cbf5f78db90f60e90704ae7d8ff6afbd064300193bbf9382a94b,1,4500,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-Diesel-hull-exterior-YL,MD-Diesel-hull-exterior-YL,5109486ff9b7257b9dfab7ab923f88d137c4cea73fd2897d8143c0cef7a12266,1,8,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-Diesel-hull-exterior-YR,MD-Diesel-hull-exterior-YR,a332906ae981af23ee9b4a1101f22b76849119825b77a278206a6a5d7761871b,1,8,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-Diesel-hull-pressure-YL,MD-Diesel-hull-pressure-YL,3d9508322f57969d68d8b9afec4a6cef3d636829b6ce80e513dc80d897dbba32,1,8,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-Diesel-hull-pressure-YR,MD-Diesel-hull-pressure-YR,1e06730178390a3a0a1c8991a0918e08c251ea9eccbb345c95e583cd9980dbe9,1,8,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-Div-nut-Midd,MD-Div-nut-Midd,3f0cddf9a3bc6230f4f08d3542bb1c87e00e729c056982c890c3f2cbce741f71,28,280,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-Div-pressure-hull-Midd,MD-Div-pressure-hull-Midd,3ff5c78edb4b091de599a6256304d96c7da6a5901ac2b12d07f5562460d23085,1,162,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-Engine-Control-electric-YL,MD-Engine-Control-electric-YL,9a37adacc65a7355692510c6850220d131a312aa386d1b409e57e81b4e33fe17,1,30,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-Engine-Control-electric-YR,MD-Engine-Control-electric-YR,44177cd6c71ebaa272325988af1c818a0eb7068c6d8ded67f25b349e41b4ab0b,1,30,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-Floor-mtu-battery-Bank-01-YL,MD-Floor-mtu-battery-Bank-01-YL,8868b0538f78dbde3bf6f9124cfc74edb0a1f9016a637f2eab7b9a4fc4e35acf,1,523,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-Floor-mtu-battery-Bank-01-YR,MD-Floor-mtu-battery-Bank-01-YR,398a245848ac33506c7018f41bae9c9cc50c70c4e91b27212b1aa76aabacb1c0,1,523,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-Floor-mtu-battery-Bank-02A-YL,MD-Floor-mtu-battery-Bank-02A-YL,fa6c05d375970bde4402f73004cdbbfd80535004726a16a5b41bd8b8024a7c91,2,588,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,MD-Floor-mtu-battery-Bank-02A-YR,MD-Floor-mtu-battery-Bank-02A-YR,532808d48e92f516967b3bceb75bb6b0121adc24073661d8cb014ec4bd286761,2,588,,,,refused,loop-role-undecided,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,MD-Fram-Door-ctrl-elec,MD-Fram-Door-ctrl-elec,855a9e974ca9193fa92944710abc84603b9e462d23296e715a0b8e4432a264a0,2,28,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-Frame-hatch-Mid,MD-Frame-hatch-Mid,49a03eda4505ef8204e57df7fd609ca311dddf6f511121cd9a10b7d05b541a37,2,38,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-Frame-hatch-Mid-YL,MD-Frame-hatch-Mid-YL,04931a879be5462b9584f648172fdaae7f49b3822de664786f0e358eb136afb5,2,38,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-Frames-middl-diesl-YL,MD-Frames-middl-diesl-YL,b9573a7cb6d3899dffc411cc55a0532b08d7b85ddbc45d43ccbbe93503bef5be,50,500,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-Frames-middl-diesl-YR,MD-Frames-middl-diesl-YR,0b104c991702a03927996471ceb50acda09380bdad2817c202ca7ae2be2d8405,50,500,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-Nuts-elctric-K,MD-Nuts-elctric-K,96eb5b579776b5a105a4040c233200ca020b74f01c28619ade5261261c14d21e,72,624,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-baranda-02B,MD-baranda-02B,dbb3ce90ceadba21480580aedf9579fb470c5c1661eb382f9b2a1fadbe859576,12,200,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-bas_hat-diesel,MD-bas_hat-diesel,7b1d4076214c1b755f62d931c710096188014b8c81f0326235632d8dcba59925,1,41,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-base-Stair-01AK,MD-base-Stair-01AK,55039ce6ff60f20fd0fa2a6ec36f33a9cba3cd626e80028978f129cb1678f1cc,12,108,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-base-esca-01AK,MD-base-esca-01AK,4bebbbfba404cbc22316f104764652d1afe878ab7f56842e320bcd972f19f91e,11,184,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-base-stair-02B,MD-base-stair-02B,342ac35dd50548acefedb067923b474c131198c8225f1cb97d14a928defcb4e2,8,136,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-bass-Mtu-A,MD-bass-Mtu-A,6182bfa988d05a5426763a2e31c1b9a5fd790f0481d3cf57b7262e6a14f0f196,4,511,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-bass-Mtu-B,MD-bass-Mtu-B,20caaf155630eaf1f05d27d7d072741ba5a545c82c3c11e6a80c92a671f19df6,4,655,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-batery-bank-01-A,MD-batery-bank-01-A,a71d57db43d34333323522c8fa944059d309fa546338c9a0f9b9041d47ac84c3,56,336,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-batery-bank-01-B,MD-batery-bank-01-B,76bf368db488a198c3fb17aa7acc7a20bb1e8e81708b1e44803c10707e81f36e,64,384,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-batery-bank-02-A2,MD-batery-bank-02-A2,fb1dfdfbe7137ee3f4c161b647f6b599f818b1359dbcab9cea382cb6b3db6c9b,56,336,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-batery-bank-02-B2,MD-batery-bank-02-B2,e9a3f3e538190b496d6422e1b498c1b8bc310d67416f0425007fbd13b96d11aa,64,384,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-battery-Bank-PosiT-Negat-01A,MD-battery-Bank-PosiT-Negat-01A,1d32095376dcd3eb3bcceaad7b35b852a4acf18353ad5102f403f701bf768a45,848,11360,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-battery-Bank-PosiT-Negat-01B,MD-battery-Bank-PosiT-Negat-01B,09ed25c8be038ef5d4981be29861fb45d09fbc93ce27e2b968f52e4702223132,944,12832,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-battery-Bank-PosiT-Negat-02A,MD-battery-Bank-PosiT-Negat-02A,c9b1687a5e55aec29fac6d4303604e85bc97b924967903826e6458d2451baab4,624,9568,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-battery-Bank-PosiT-Negat-02A-03-A,MD-battery-Bank-PosiT-Negat-02A-03-A,859dce7e3eae5b69db66f2e6fef6913f85e897e00a44a6142c791265a6dbd56b,848,11360,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-battery-Bank-PosiT-Negat-02A-03-B,MD-battery-Bank-PosiT-Negat-02A-03-B,d5fd13d965eb826da75c90c560a448f5a15c63640759d793f9e526623874f7b1,944,12832,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-battery-Bank-PosiT-Negat-02A-04-A,MD-battery-Bank-PosiT-Negat-02A-04-A,1f834105eee1c1143f4df2de598b11710d246100dde73c196122c18b57a98cc5,848,11360,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-battery-Bank-PosiT-Negat-02A-04-B,MD-battery-Bank-PosiT-Negat-02A-04-B,5bec6f680766f245086ab3f62b4cca5f133d1bebb10fb67370cda232563572cc,944,12832,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-battery-Bank-PosiT-Negat-02B,MD-battery-Bank-PosiT-Negat-02B,f58a3b55dd3adadea48e8ecf80ef248d2e1873ad3627cd562d51ab6c26ad5e65,720,11040,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-battery-bank-02A-03-A,MD-battery-bank-02A-03-A,8d6f730f40289d87177f995a7052c56328f43e820ac83fcb6c7de95479a6b291,56,336,,,,exported,,wave6_target_complement,exported_part
+MD-Medio-Stern,MD-battery-bank-02A-03-B,MD-battery-bank-02A-03-B,40de4b7e4bcb042d1f1bcf66569141e84203829627b08541ef6925bb66767eb8,64,384,,,,exported,,wave6_target_complement,exported_part
+MD-Medio-Stern,MD-battery-bank-02A-04-A,MD-battery-bank-02A-04-A,660a0b7eecd38a72485fe53be0cf359e1cae1a9c85e58452b3438c969af37193,56,336,,,,exported,,wave6_target_complement,exported_part
+MD-Medio-Stern,MD-battery-bank-02A-04-B,MD-battery-bank-02A-04-B,07619e959eb3b16923fc320ec70adb99a7502f203ab0531f15cbb569b85045de,64,384,,,,exported,,wave6_target_complement,exported_part
+MD-Medio-Stern,MD-boxs-488,MD-boxs-488,a9beacd0077f817450733d418ddfe55abb89c6792feb2805deab6215d883c29e,6,398,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-caja-electric-K,MD-caja-electric-K,929530284394615ffc1a8630eaa6e4c4a4c3875688c8360d28e614f0acd325f3,1,126,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-clock-31,MD-clock-31,0df6dcb3239ff29555a2032f1e1c7112500136f53537f0aa28243ab3a7b301d5,24,1512,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-cobre-co,MD-cobre-co,5dafd04fd84d4bbf6eb709755a4065ba68d489cf8491891781b6f66575c64f0c,14,1660,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-cobre-co-A0,MD-cobre-co-A0,fb84b83bac541967512e30cd825cadd6a7f1f83ab51353db1fc68aa49bf89c03,22,1732,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-cobre-co-A02,MD-cobre-co-A02,492420c0c7a740e97c5fe13ed9b0b695b5d1ae2d7caa416b1a9ab1cff37e32e1,22,1732,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-cobre-co-A2,MD-cobre-co-A2,a570e7e5cfaafe3a609a220af7de53c31ccda4f1cba275889815173910f1a9a3,28,3320,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-cobre-co-B0,MD-cobre-co-B0,85f6efa0bb0c86a014171bb0beea793b786796c7ffb53b4654acbce245f3247b,22,1732,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-cobre-co-B03,MD-cobre-co-B03,9aaf7decb925cacc6ec56056c5e61689929ff20787b0095707d2337d28df0d81,22,1732,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-cobre-co-B1,MD-cobre-co-B1,3278c1dab41fd3ac63e843c31272f348d9a170ed63532c8fa4f5df0d13ff7aa4,14,1660,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-cobre-co-B2,MD-cobre-co-B2,d01819d4543a6edb8a6597a51c7be4d0958cf9012d09e3489a474d172f4f3542,28,3320,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-cobre-co-C03K,MD-cobre-co-C03K,28dc46582cdc05de128cdc39380d6d874c9e68a25ae65039ade1a1dd8d174e96,22,1732,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-cobre-co-C0K,MD-cobre-co-C0K,7e0ca180e7f0394df03a2a56b953e047ede48d9f5121b6dd04657244761d4b5b,22,1732,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-cobre-co-C1K,MD-cobre-co-C1K,aab0cbdc7b062f841716fbc505cd09ded94a203bea731b77cf13550813932506,14,1660,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-cobre-co-C2K,MD-cobre-co-C2K,70ad59707192ea30da7718e17af19559bee21e00d15211b5c0bed0a68e915b90,28,3320,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,MD-cuerpo-B02-bas,MD-cuerpo-B02-bas,776ab5690731b9c4c07cb1c3a56e9c9a6da402a8496eaa0138cd16c163d50ec2,1,36,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-depos-combu-Midd,MD-depos-combu-Midd,692d5140965f7140afcf6917b56fcb77ba156b2d9d219a4ddf37077c8942436a,3,512,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-depos-diess-Midd-YL,,,1,278,,,,no_catpart,,none,no_catpart
+MD-Medio-Stern,MD-depos-diess-Midd-YR,,,1,278,,,,no_catpart,,none,no_catpart
+MD-Medio-Stern,MD-div-comp-batt-bk01,MD-div-comp-batt-bk01,8764f555ca851f49c3f6c83ec3c52eb5577ff574208abd1916afd9e2f1b84d4d,1,214,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-div-dow-mtu-M01,MD-div-dow-mtu-M01,ac1142ac46afca425b1e971710e2616f46487e8bb927714ff51a3b73ed77bb38,5,68,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-div-dow-mtu-M02,MD-div-dow-mtu-M02,410712ee2b92f9fd6627592d95b01e5325e0751e338d8ef20ee78d8912c35a2d,5,68,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-div-dow-mtu-M03,MD-div-dow-mtu-M03,9a7206063599a01ffcb68301516b1ac795e3e60142d3c4fa2566109a100e6cd0,5,68,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-escalones-01AK,MD-escalones-01AK,0d051c717235676015a1abcbfad1a36bbfec6db2218df4c4d96f4ef8b9892aea,114,828,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-escalones-02B,MD-escalones-02B,92956be00238fb1d5153bd1eeb16aa4486afe57278f0370bc27079f83f008dca,114,828,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-floor-ctrl-pw,MD-floor-ctrl-pw,7293d0c9e5b54066ea48e30ba8113491c9f2a938d31f3b9fa484889ea51ad2a2,2,1048,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-handwell-23,MD-handwell-23,b0e05e50a47e1caf33417da758ba05f72c71d8c13c704b78c0295759cf3dcb8f,2,76,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-handwheel-0-down,MD-handwheel-0-down,782376b31f89307edb234731611edc52b8e3495daeeeed1396c276492dffbff9,1,38,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-handwheel-0-up,MD-handwheel-0-up,c042e9d14474808066aa4c4b6df46e2ab6d4e1817febda92316179446562ea24,1,38,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-hatch_down_31 Geometry,MD-hatch_down_31 Geometry,b676c19ccff68d0023c3b68c22eaecbd829024981677a96dc0f2a041d23d3841,20,208,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-manija,MD-manija,639d07253fd0e78662f597df1ade9df44eb46cda41f79b6707fa5ff30cebb47a,1,14,,,,exported,,wave6_target_complement,exported_part
+MD-Medio-Stern,MD-manija-43,MD-manija-43,01e38ae597d54c5132021cc77ff2ee79ac35f2c89e573c68e511a16fae1fd30e,1,31,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-manija-B3,MD-manija-B3,6a4bf39a4f203e42cd16e922d4a3dee1cbcd5a742fbf595839935f3ad44ae782,1,14,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-manija-C03K,MD-manija-C03K,857fda21d2fa25a41e70087d95d61fd6da746d8611d5b837d568422ee961238e,1,14,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-mechaB,MD-mechaB,b9325a67b13c06af65d7dc0de1d5cd91181934040d6bbff918aeeedda4d95bc6,18,198,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-nuts-49,MD-nuts-49,92004fb0cdc769ad9def16981ae89b2dd16ed5f3271f2ee76b073c1589818941,100,1000,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-nuts-B02k,MD-nuts-B02k,c1c1ec8491b1b4e7ddedac757b35677c3849b2a48ae15c2b584101f7843650b2,12,108,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-nuts-B02k02,MD-nuts-B02k02,249b347a41eb5a2620ee45652fbad99556e7f767f7bfd30580e781a8e7a146f4,12,108,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-perillas-81,MD-perillas-81,41c9f042a81f726928510e91c1f29ce13980fb33e1cbe94e98f1aa3d203293b4,30,780,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-pern-53,MD-pern-53,548e60ea18f40de948c87c9192166677f1643f195c8517094d6dcd88c1ee4d55,2,66,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-pern-54,MD-pern-54,6f9db413cd040d84d20bc3cb4dcffe62683a6575b173b5c57eeb8e49c9001ddf,4,132,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-pern-56,MD-pern-56,3780b268b72d36cd4b6fa88237100eaacc3539f21e529d661bba311a15f70756,2,66,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,MD-pern-57,MD-pern-57,1ecf46860b16c5cd13b8456aeedce16eee95dfa007e28cba1b6b9cd86dd0999e,4,132,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,MD-pern-73,MD-pern-73,82771a19b56b2fcf7ec5a2a41f6c2d6773149c60dcc15fb604af81f58ac5f725,2,66,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-pern-74,MD-pern-74,e3d4869d92b88cf7670a6c17883fd4349a890cab657bdfd919dd370abc6ee518,4,132,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-stair-09,MD-stair-09,9ce354907a6baab2cbf78ffcfce62f9e15122767de5aa8fabf3bc6b199dcf8c8,1,58,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-swbd-cuerpo-A0K Geometry,MD-swbd-cuerpo-A0K Geometry,a596e003f5b065c27d8ef0d8f493e6bec78ac933c02531e238d0e0fd1d2a1035,91,1231,,,,exported,,wave6_target_complement,exported_part
+MD-Medio-Stern,MD-swbd-cuerpo-A1-2019,MD-swbd-cuerpo-A1-2019,314b911e81920736dcbd4b19e28f5d1bca00c3315be657bc34e0e0dff40b6c38,99,1236,,,,exported,,wave6_target_complement,exported_part
+MD-Medio-Stern,MD-swbd-cuerpo-A2,MD-swbd-cuerpo-A2,8edf0e16727639e3d3b9b3be220b3520e58c67667ed5e222962385ef600ee208,192,2457,,,,exported,,wave6_target_complement,exported_part
+MD-Medio-Stern,MD-swbd-cuerpo-A2K Geometry,MD-swbd-cuerpo-A2K Geometry,b9216dab060ccd7087b4b80d915a181bb4a8327fba1e6ac79e17c7a82c126f4c,2,12,,,,exported,,wave6_target_complement,exported_part
+MD-Medio-Stern,MD-swbd-cuerpo-A3K Geometry,MD-swbd-cuerpo-A3K Geometry,1fd230797ec3d713d4f2d8ac4b8aca17921ba2b1635a6e3bb4e68b09974434ea,32,357,,,,exported,,wave6_target_complement,exported_part
+MD-Medio-Stern,MD-swbd-cuerpo-B0K2,MD-swbd-cuerpo-B0K2,0a2c1c966a14105279cb2063cf4b661f5e435f98378921ae6dffcae961a854ca,91,1231,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-swbd-cuerpo-B1,MD-swbd-cuerpo-B1,93882cc451e121dcfcf8e545bbca4f0256dcae39e9cc3ecbc63a0184f28c9816,99,1236,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-swbd-cuerpo-B2,MD-swbd-cuerpo-B2,e0f432f761d6eb434b2e1a6e50453601162f3715b61f73dfaa5ab8f29fd3753e,192,2457,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-swbd-cuerpo-B2K2,MD-swbd-cuerpo-B2K2,839d23278322819fad5a467de6e008b82c19b3dcecaa8436f46fa2dfa8f28bb3,2,12,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-swbd-cuerpo-B3K2,MD-swbd-cuerpo-B3K2,a33538172d6bd1f39c4e56899e39526a976a94495a4152716fa44cb1feb0c2d5,32,357,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-swbd-cuerpo-C00K,MD-swbd-cuerpo-C00K,ef4a27ea5929f2b1dfa4c648569a5c790fa8168b3fcc196f4de2a0959b021eb4,91,1231,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-swbd-cuerpo-C01K,MD-swbd-cuerpo-C01K,9fa82a140565d9375ab7f2f4b0b521f52245e78d94a41c02f36699858cf6cecf,99,1236,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-swbd-cuerpo-C02K,MD-swbd-cuerpo-C02K,587daa92f5deaa3bba22e3fe4999ca8f97312dc877aceb4089188302cbeba97f,2,12,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-swbd-cuerpo-C03K,MD-swbd-cuerpo-C03K,d494f464f901915504a31a57a59574e54473b83b31f56f3d0e4ed17dfc55f08a,32,357,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-swbd-cuerpo-C2,MD-swbd-cuerpo-C2,b87e252d6a746363938d2ead3ae5efa4d043cff96c756d01e0b90d76993b0151,192,2457,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-swhead-panel-01K,MD-swhead-panel-01K,1538d42cb1ca4185fbfcf4062e63a99ff02fb75e83c8f3da448103b2b4acebdc,1,177,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-swhead-panel-02K,MD-swhead-panel-02K,057d3029d9b158e071d9455a1be09674cccb3705422c066a9a27a28829662f19,1,177,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-swhead-panel-03K,MD-swhead-panel-03K,8179d052a747c00fa9f78368bb2e6db34da9ef73aa12226d607c6a59cce38603,1,177,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,MD-switch-f2,MD-switch-f2,2723366d6c3f36e3db3bf6a01e9571e378c13e2616854fcd465ffc218b8d7ba7,58,860,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,MD-switch-f2--C03K,MD-switch-f2--C03K,b9b66e60eb9c1779420d50f84532b92923cd0a1a699fe40c9613ff741f7999b0,58,860,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-switch-f2-B3,MD-switch-f2-B3,065e8c3059c532a34bfdfa6612a4ab4c97bfc295cca35a42c19371106b9dbf15,58,860,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-swtch-114,MD-swtch-114,80bb9c191944269f43847b83fd394634b6136703919536a964cdede7832e0503,25,425,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-varand-89-01AK,MD-varand-89-01AK,771d34063ceb134be276c13363f1a901266b752e056930c261c38388c357f83e,10,164,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,MD-varillas-dw,MD-varillas-dw,7fb89d36936d8c7d92a9e8b0b00ae2dc7d9103079614dcb6d303417f5cf8e024,2,16,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,N-0A1W-0703,N-0A1W-0703,35ee7c9abdd3e7c829a23b54c07c514730bdf5c4516937f1376c08245b512f66,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0A1W-0704,N-0A1W-0704,953d8ffbde42924a461c3d94bd34b48c0fd7dfd99a84d4879d6009a094a5a1a3,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0A1W-0705,N-0A1W-0705,040d3b7a4575f575fae268a6b63f24747393dfb469e41c01b050e2c033b0ab0e,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0A1W-0706,N-0A1W-0706,ecdf28dfadc51de54e8e12b3b29d7e82a93eb93158776316079527eab6ff0500,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0A1W-0707,N-0A1W-0707,c419fcedb87eeafb90ab9468d14630afadf952497b82089fa8e416a4e648d4ce,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0A1W-0708,N-0A1W-0708,e00b7286cd7ae738720ea7dd58276e34f5fd55bd05ebc3b9ff26659e9d93265c,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0A1W-0709,N-0A1W-0709,8c9dd9096e4100a64ce36a41065c57db44133aefb53ae8784a5e52d7f96d5416,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0A1W-0710,N-0A1W-0710,0ba7dfd6f795f8dcbf35bb27240f1a7c090e34892aa9f2250fa93748014e30b3,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0A1W-0711,N-0A1W-0711,7ce0607b26af3e723235edff9ab045d0de2d8dee3da1dae3d39dbb098f5660d1,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0A1W-0712,N-0A1W-0712,d93750ceb6f86407191123ded4363e0690ab1b459d141ba14cc9e00893a7b708,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0A1W-0713,N-0A1W-0713,304fc930f5cf4ce09358bfa905a239457cfd69258324e6fad1ea89ac9331317f,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0A1W-0714,N-0A1W-0714,5042a2332428a95e735380015d6d7c65554561c9d2322defef874f369a8e5810,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0A1W-0715,N-0A1W-0715,65b1bb82c435a2fd3bab848eedc50b14b837eaf782ce6f446cd3def73690100e,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0A1W-0716,N-0A1W-0716,d8534a38809e300d2be1c1d51d6f00b5fa4a590ec5f7323e998c4a3b554fdc90,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0A1W-0717,N-0A1W-0717,d0f19bb4d26ea705057730b159e429a6b4efec2dde5ff6779f3526b7fdd6af33,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0A1W-0718,N-0A1W-0718,eb12baa2201177e814266e961937222886eb684044a1d0ba4d97c693837cb7e5,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0A1W-0719,N-0A1W-0719,2dd07e2965d3320c5b44a525bbf8f911e8fb122bce7ebfa452f99bc369cb30a2,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0A1W-0720,N-0A1W-0720,ff89659b4089b8bccf723ca358500d3b29c515400c5d2d623f4900391fa3e7a8,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0A1W-0721,N-0A1W-0721,38d0016dfa6d2131bc1cac339cc2e72cbbf6bbbc5aa4f64126757cf562900621,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0A1W-0722,N-0A1W-0722,b2874f0555cfa64bc0e52fc464d4b2524b224995ce61bc60d579ea6e384afeb8,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0171,N-0B2W-0171,a4036955f415617cfacd480d1b5958e913fa0cfe1b2e50bbbf0ef6a4613e58e1,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,N-0B2W-0172,N-0B2W-0172,76d51b6e6c268904fb9342c023d9d87634c08e6f4e5eba73779bd463daddd647,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,N-0B2W-0173,N-0B2W-0173,30f85427a88e67c7c2b87bb1aa4e67453c13446be0625840c6c99b04e26af948,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,N-0B2W-0174,N-0B2W-0174,f8e85ef49d4e4eaa5e54619b35de1a7fcb22369855a832512b12c54361bcbc09,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,N-0B2W-0175,N-0B2W-0175,d35d5e319366b409af976a7454b13768a2fdb056c06a3525133182b893405e58,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,N-0B2W-0176,N-0B2W-0176,6ed44721d62ffa0e1d599c15b886478d37f48a65b00c5d1d208107b4983deb91,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,N-0B2W-0177,N-0B2W-0177,deb48fe8df7575fea3a76800adf835463a7d1261f510feb85d9d01b6c194d814,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,N-0B2W-0178,N-0B2W-0178,85e9af1ee1772895ebe61d32b30ec10448b40c0e176811d590162a41cbe388b8,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,N-0B2W-0332,N-0B2W-0332,a9ae045653999d7dc0d1ab9f84786471cbc7087e4b50ddac9c21687675746a02,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0333,N-0B2W-0333,fb6f759558c6c009c4e85c5be05e64706ec06a760bbb21c840e4a2d12b2e213b,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0334,N-0B2W-0334,b9a2a4483cb5da603981d02565913316c2505a9b87e43d6a4371db18f5aef836,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0335,N-0B2W-0335,8d0c4366b4994877524439b6c4ee308a81bba1ca4a7116fa1961aea55e8569ba,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0336,N-0B2W-0336,fe1319bb9a7c973c2396a8d57eda0eb9426588b082e89cef505bb76d094c7422,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0337,N-0B2W-0337,10149c0077d94493716717846efb3090780a872bcb7d18fa6fc5077fd422d211,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0338,N-0B2W-0338,90761c6e28cc7ede9ed9ffb7a4edf4d9b19dda461492449c79f2ef84c6a37ae8,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0339,N-0B2W-0339,4e4b7afac9d82741524e2a433ea7910e9773213c3cf69b45d7e0056fba621af5,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0403,N-0B2W-0403,2845ada3f5c99a1cc8197b0c766e2e996ea4f952f5ec9a56b45de4081ea1119f,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0404,N-0B2W-0404,096f015342371ff900134c96be426838327078db945684f5d38db4e5d471c02c,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0405,N-0B2W-0405,8abb3931b2f4599e6079bc644a674e79f9abe83eb3c9e731b7dd28b7bf116519,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0406,N-0B2W-0406,e4bfcf026921bc8c42488fc7c17de2c15e448c5ea95c7bd3aaa365ab846b253d,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0407,N-0B2W-0407,c814e8a4f7557d1cc452afa27add8eea8d0cb284c7ead6fd19b74c23de095d28,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0408,N-0B2W-0408,e7cd4037c580cb8912bf259a7cdf54fc9166d9d42dc9b2da1e2bcd34f39ef7f0,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0409,N-0B2W-0409,22c654dbb05e52b36b05937c73b2fd333c2bc83a7463232bd38a24648045e421,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0410,N-0B2W-0410,ab048a67773301c056502eb5405e9b0665f5b059d58bd0fb62b098c24de46e1f,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0411,N-0B2W-0411,1698eeb89a8041f3334c184ebfe866a41b1a67f1562ef14360aab57cd4c66953,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0412,N-0B2W-0412,67823d42b7c408c778522e5a8d223a280a7332471097578b8c090c7bb12628de,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0413,N-0B2W-0413,da0f3a3772531dc3805d72a59373d59b14875eebba2daecb21591a9d7c817da0,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-0414,N-0B2W-0414,7d23c7b72cc5398a10dc04d08b8a5799987bd2cfd661ba1f74006eaf2d25368d,4,40,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,N-0B2W-179,N-0B2W-179,10ee97122e31885e56be9b746730d38235cf0def6928cd2b4600dfe02c22547d,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,N-0B2W-180,N-0B2W-180,a493b10c6dcf571d7de293145e32c6eb4d77387eddc3d7afbcb770141ae3a9be,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,N-0B2W-181,N-0B2W-181,7c650489052cea33d6017d7bc492afbfd9fe9d2ff507c5ce4d223bf5d6c554c1,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,N-0B2W-182,N-0B2W-182,0e1eab54d55c29c4a28a1252c423b466d77fc8612aa1c3a8bd3327bd65cf74e7,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,N-0B2W-183,N-0B2W-183,2bc40050741f5641254c7ef33b32a5dbe80209bfd01b4127d53df23184375601,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,N-0B2W-184,N-0B2W-184,5694b06437b6ca54c2436549e3d1d472714dfa8a107f7c945a24eea0667a76ef,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,N-0B2W-185,N-0B2W-185,1738376480ab0e9f9e0dd286cbaf44fea1a454a269688a2cf60fbca646b0938a,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,N-0B2W-186,N-0B2W-186,e57c235d671210bc2d6dd7ca9087f78aa3f216f61447e5d25f29eeb73c565813,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,N-0B2W-187,N-0B2W-187,b3e45912a84ce1f7e5b2f428e1110472607e9645186d3f7ed13b86e34f6e10dc,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,N-0B2W-188,N-0B2W-188,c45e40356025614f0ab96ea9de415ed2b9ff438eec132f9f30f1ed133c3cbca5,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,N-0B2W-189,N-0B2W-189,cab71dc572ed9d7bc6ae447715b5ae547238a4cd6a1a819a555d50577517044f,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,N-0B2W-190,N-0B2W-190,76e8cdf18bee8ec0f1a9959a374f6181f78745ce13da578776f31f535b96d7c7,4,40,,,,refused,no-closed-shell,dyn67_failing_stem,part_and_cause
+MD-Medio-Stern,Nut-Z04,Nut-Z04,a8f22873018ca635e8fe490176c4043381bfdb781f7976665185c5a9b9ada29b,32,320,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,Nut-Z04B,Nut-Z04B,960158d82f6ba903745bcd728793b6192c77e4a10f6a472d958eb4a2e7181d38,32,320,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,Tuerc-BW,Tuerc-BW,a0776f533538ee10a04daa3489e6d9804bbe5c96a5fcc342a99b6559b9be0dc9,17,164,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,Tuerc-ST,Tuerc-ST,628108f1941885d41cd84c5fe6a546da6f352bcbe7f626a1ca3737563121b1b2,17,164,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,Varrilla-Cobre-PsiT-Ngt-02A,Varrilla-Cobre-PsiT-Ngt-02A,334c35549aaf417610f9de5e6e88941564524fc100b975ba31bb876b23072ed2,224,1792,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,Varrilla-Cobre-PsiT-Ngt-02B,Varrilla-Cobre-PsiT-Ngt-02B,79b459619be1bce2d890649b9776a32563301d45d6db6aa33fca6e28fa1ae5ed,224,1792,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,chapon-485,chapon-485,1b75111581ddcf983a9c0dec126e8f77783c3d884d55dfb5f3c812d72011b0c1,6,126,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,cobre-valv,cobre-valv,e9f00478c79d74b3a746d6b2ab6d9503ccb7b5698704edc6f9eb82c270217a0d,20,390,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,cuerp-Cent-Inf-A01,cuerp-Cent-Inf-A01,fbb33420b708dc96d8285eee2b9eefe0cbf3c688489ec2b79208f65c64069823,1,11,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,cuerp-Cent-Sp-A01,cuerp-Cent-Sp-A01,913d79678c5151ddf3245b70d34e422e9ffb47b7b19ee3aa66b9db018b3ccb15,1,8,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,cuerpo-Boxs-485,cuerpo-Boxs-485,f1ac065fb810e32c288f316520957a2b39ae8c2dfbb4f5c0764758f9b5bf0c6d,2,32,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,cuerpo-box,cuerpo-box,77c5910b8c8e0439a328ebfcbdfaeea076eeb0974cb5a023b584c47363b480d7,1,156,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,handwll-Spl,handwll-Spl,5ab26fbcf43084a1400a60cc855e217c5ec6dea86f6179a077d37e62ba502891,1,46,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,manij-Spl,manij-Spl,bed1fe7ff11e201e5f5c03ed95468cf7b7c2749b61c1e65bfa0dad729940ed0f,1,7,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,manija-Z05,manija-Z05,51a9a10ab8c102d9c771a9091219fe69b9caf4846468273b2b2443dd0aaf0bf9,4,49,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,nt-SpUp-Spl,nt-SpUp-Spl,130a9aa6114d9c48349d8e96e56281420a92d8f7e305e0098117453ab7ccaad2,4,32,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,nut-841,nut-841,7bdf6844f4aa8e3b1f2b916cc1ed18a51816fad00943a77ddc86181cd69024c8,5,89,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,nut-Spl,nut-Spl,760b2cba1d58de69079b6dd31589f9a2d4cc12ba2da570879c7df61729c29a6a,4,32,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,nut-pf-Spl,nut-pf-Spl,b9c2a3823a25743a39a25dfec59e8fc05a64742f95e220fe150ef3718ee8eae7,4,32,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,nuty-22,nuty-22,57472e98b34676c9b5a81a49863b5ab7dd41461a14fe8a24ad19d121b4f53b54,24,216,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,palanca-Spl,palanca-Spl,1d03a773a701ad0cc3d5c6fd02fe09e0f27db7b3ab7ebe431e949784561ec231,1,10,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,panel-M08,panel-M08,73e76cbe904c33fdd4f9bba9fe144cc8e5d9fa501f9dd744d4f747d8d71ecca5,20,412,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,panel-M09,panel-M09,7a4b7f394bb0746c20f18cbfdddc1ea6daf17f67ab48612aed5cf477ba0e142b,20,412,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,panel-Z06,panel-Z06,a7cd820b4930c96ce2d9e3afe230e7766853c1f6de6b008acda9d7f6e767e050,76,3156,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,panel-Z07,panel-Z07,1a88f110ce2b4495c9fd93a99bc5db83a01834e5a6368a43b3e754e804b5eab9,76,3156,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,pipe-Ctrl,pipe-Ctrl,860a08c85fb56d6e06ab2489884fb3eb5ff55389ea10e809aad27b4ccce73d03,1,36,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,planch-17,planch-17,963f072361e90af1f21f0addadf031aaacde97066501dea105693afae409b00a,17,102,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,reloj-incli-Top-A01,reloj-incli-Top-A01,daa2a3e01792811f5cc7db18bc9da0caa88d59f76e99085688d0293b19ac2bab,18,648,,,,unknown,,none,part_status_unknown
+MD-Medio-Stern,reloj-rt8,reloj-rt8,5497950f944f46b3cff94b86639e440388d0554df5026c53c5e09ec5f15fc4fb,104,3672,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
+MD-Medio-Stern,tapas-gral-32-A01,tapas-gral-32-A01,1d41e509fccc24e58be53320d0d0287028966b7a8e132b4797a17f45105cc1b6,5,30,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-Medio-Stern,varillas-01AK,varillas-01AK,cbdf18a15de00fb8bfa8eb74b887eb60d5baa01664ab1698b63744fe3de9c63b,2,16,,,,exported,,dyn67_paired_mismatch,exported_part
+MD-swbd-panel-0A1w,MD-cobre-co,MD-cobre-co,5dafd04fd84d4bbf6eb709755a4065ba68d489cf8491891781b6f66575c64f0c,14,1682,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,MD-cobre-co-A0,MD-cobre-co-A0,fb84b83bac541967512e30cd825cadd6a7f1f83ab51353db1fc68aa49bf89c03,22,1786,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,MD-cobre-co-A02,MD-cobre-co-A02,492420c0c7a740e97c5fe13ed9b0b695b5d1ae2d7caa416b1a9ab1cff37e32e1,22,1786,,,,refused,edge-spline-exceeded,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,MD-cobre-co-A2,MD-cobre-co-A2,a570e7e5cfaafe3a609a220af7de53c31ccda4f1cba275889815173910f1a9a3,28,3364,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,MD-manija,MD-manija,639d07253fd0e78662f597df1ade9df44eb46cda41f79b6707fa5ff30cebb47a,1,16,,,,exported,,wave6_target_complement,exported_part
+MD-swbd-panel-0A1w,MD-pern-56,MD-pern-56,3780b268b72d36cd4b6fa88237100eaacc3539f21e529d661bba311a15f70756,2,76,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,MD-pern-57,MD-pern-57,1ecf46860b16c5cd13b8456aeedce16eee95dfa007e28cba1b6b9cd86dd0999e,4,152,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,MD-swbd-cuerpo-A0K Geometry,MD-swbd-cuerpo-A0K Geometry,a596e003f5b065c27d8ef0d8f493e6bec78ac933c02531e238d0e0fd1d2a1035,91,1341,,,,exported,,wave6_target_complement,exported_part
+MD-swbd-panel-0A1w,MD-swbd-cuerpo-A1-2019,MD-swbd-cuerpo-A1-2019,314b911e81920736dcbd4b19e28f5d1bca00c3315be657bc34e0e0dff40b6c38,99,1369,,,,exported,,wave6_target_complement,exported_part
+MD-swbd-panel-0A1w,MD-swbd-cuerpo-A2,MD-swbd-cuerpo-A2,8edf0e16727639e3d3b9b3be220b3520e58c67667ed5e222962385ef600ee208,192,2721,,,,exported,,wave6_target_complement,exported_part
+MD-swbd-panel-0A1w,MD-swbd-cuerpo-A2K Geometry,MD-swbd-cuerpo-A2K Geometry,b9216dab060ccd7087b4b80d915a181bb4a8327fba1e6ac79e17c7a82c126f4c,2,12,,,,exported,,wave6_target_complement,exported_part
+MD-swbd-panel-0A1w,MD-swbd-cuerpo-A3K Geometry,MD-swbd-cuerpo-A3K Geometry,1fd230797ec3d713d4f2d8ac4b8aca17921ba2b1635a6e3bb4e68b09974434ea,32,357,,,,exported,,wave6_target_complement,exported_part
+MD-swbd-panel-0A1w,MD-switch-f2,MD-switch-f2,2723366d6c3f36e3db3bf6a01e9571e378c13e2616854fcd465ffc218b8d7ba7,58,968,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-0171,N-0B2W-0171,a4036955f415617cfacd480d1b5958e913fa0cfe1b2e50bbbf0ef6a4613e58e1,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-0172,N-0B2W-0172,76d51b6e6c268904fb9342c023d9d87634c08e6f4e5eba73779bd463daddd647,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-0173,N-0B2W-0173,30f85427a88e67c7c2b87bb1aa4e67453c13446be0625840c6c99b04e26af948,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-0174,N-0B2W-0174,f8e85ef49d4e4eaa5e54619b35de1a7fcb22369855a832512b12c54361bcbc09,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-0175,N-0B2W-0175,d35d5e319366b409af976a7454b13768a2fdb056c06a3525133182b893405e58,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-0176,N-0B2W-0176,6ed44721d62ffa0e1d599c15b886478d37f48a65b00c5d1d208107b4983deb91,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-0177,N-0B2W-0177,deb48fe8df7575fea3a76800adf835463a7d1261f510feb85d9d01b6c194d814,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-0178,N-0B2W-0178,85e9af1ee1772895ebe61d32b30ec10448b40c0e176811d590162a41cbe388b8,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-179,N-0B2W-179,10ee97122e31885e56be9b746730d38235cf0def6928cd2b4600dfe02c22547d,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-180,N-0B2W-180,a493b10c6dcf571d7de293145e32c6eb4d77387eddc3d7afbcb770141ae3a9be,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-181,N-0B2W-181,7c650489052cea33d6017d7bc492afbfd9fe9d2ff507c5ce4d223bf5d6c554c1,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-182,N-0B2W-182,0e1eab54d55c29c4a28a1252c423b466d77fc8612aa1c3a8bd3327bd65cf74e7,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-183,N-0B2W-183,2bc40050741f5641254c7ef33b32a5dbe80209bfd01b4127d53df23184375601,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-184,N-0B2W-184,5694b06437b6ca54c2436549e3d1d472714dfa8a107f7c945a24eea0667a76ef,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-185,N-0B2W-185,1738376480ab0e9f9e0dd286cbaf44fea1a454a269688a2cf60fbca646b0938a,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-186,N-0B2W-186,e57c235d671210bc2d6dd7ca9087f78aa3f216f61447e5d25f29eeb73c565813,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-187,N-0B2W-187,b3e45912a84ce1f7e5b2f428e1110472607e9645186d3f7ed13b86e34f6e10dc,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-188,N-0B2W-188,c45e40356025614f0ab96ea9de415ed2b9ff438eec132f9f30f1ed133c3cbca5,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-189,N-0B2W-189,cab71dc572ed9d7bc6ae447715b5ae547238a4cd6a1a819a555d50577517044f,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+MD-swbd-panel-0A1w,N-0B2W-190,N-0B2W-190,76e8cdf18bee8ec0f1a9959a374f6181f78745ce13da578776f31f535b96d7c7,4,44,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+VM-vela-Mast,256-Optk,,,2,18,,,,no_catpart,,none,no_catpart
+VM-vela-Mast,Box-rail-guide-Snork,Box-rail-guide-Snork,578c99a3696ca7d7e180a6dcf1bd16b78b9e22422f6e09a97e62a224048fda91,1,715,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+VM-vela-Mast,Elevator-guide-rail,,,4,28,,,,no_catpart,,none,no_catpart
+VM-vela-Mast,VM-Door-cummins,VM-Door-cummins,fdb342bb268164337b3ed19a5e657e0ff112c8309f409c636f81f9f114e0e9c3,3,103,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-Hydraulic_22,VM-Hydraulic_22,5cf13eb0389fda00a506954d9916070ee4973dab5431b6ad8630d78c99c26ecc,5,32,,,,exported,,wave6_target_complement,exported_part
+VM-vela-Mast,VM-Hydraulic_25,VM-Hydraulic_25,0e7fabd44e3e84473bfee6370c599c786c3c5d5c47e0eabca6fa427066473821,5,32,,,,exported,,wave6_target_complement,exported_part
+VM-vela-Mast,VM-Hydraulic_Radar,VM-Hydraulic_Radar,b7f55cda0a2b6bb058152a3037bdf27eb79bc711327b4800387ed4c4af41575d,5,32,,,,exported,,wave6_target_complement,exported_part
+VM-vela-Mast,VM-Periscope_17,VM-Periscope_17,a9e0821a1932c4070ca3267139b45acb4d1a2997b24d95864e3cee5cd64805a2,8,95,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-Radar-42,VM-Radar-42,1361c5ed8d9860dd24a7555933c6c690cab3247347b826382e3dd2a80e54b217,4,2814,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-Varilla-Snork-Hd,VM-Varilla-Snork-Hd,2594b93046b31f64de053828f93ad445cd550213a7ba0a9db89b88b106893b12,2,50,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-Vela-only-Parts-four,VM-Vela-only-Parts-four,c06cd50b77660cfb5139f1c23582eaa5cd75e0d3975682355f5f2489e00b0a84,4,99,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-Vela-only-YL,VM-Vela-only-YL,837bc0a19e57ae44d6edd9e83997b90abea43622bf275df41460ee39dbbd4a33,12,147,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-Vela-only-YR,VM-Vela-only-YR,44593860861de96ff118294aac6137beb9551591c8237ff3ff9ed4a20be3dc78,13,173,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-amort-YL,,,17,278,,,,no_catpart,,none,no_catpart
+VM-vela-Mast,VM-amort-YR,,,17,278,,,,no_catpart,,none,no_catpart
+VM-vela-Mast,VM-base_F323-Mast,VM-base_F323-Mast,4e0631878edab037537c9d3b6d9cc5bad6776847c7268ff11f56a9650b899203,8,228,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-base_Floor-Mast-K,VM-base_Floor-Mast-K,74024b425c358da18dcba5552b50607f501868c87b013dd23dfe3828725bf185,5,335,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-base_floord-bow-A,VM-base_floord-bow-A,06a86d47701408af289569c98a01ab51978e507cc0c0f34f99abd1096cef111c,9,151,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-boma_air213,VM-boma_air213,c0ef78fb9ef5ef0e793676c1f3ceb1e452b99fffc19983539bb9c22e3971ee34,3,98,,,,exported,,wave6_target_complement,exported_part
+VM-vela-Mast,VM-compart-YL,VM-compart-YL,320ca709c4a18846adab60f746154a400d579b5ec5cbc89a1770c7d7bdddf7e9,1,42,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-compart-YR,VM-compart-YR,e236b6da9bf6a2fe0b24f635990e00a9b506b6f08a30b6a325e20983b0f7b8ad,1,42,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-conning-tower-17,VM-conning-tower-17,079f6dab0e9ec5845e25543e90e83e6669bec7f9cf6daad6fafa8c30da4d2b64,1,205,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-exhaust-gas-YL,VM-exhaust-gas-YL,9834bf90843122235eaf4c60a58759f84b6eec66bb1424dc1b11252b95a8071d,6,83,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-exhaust-gas-YR,VM-exhaust-gas-YR,1d312a5fb8475c33d6992c9b1ce8db5e9caa47c69478a0068b1a06ddff3d9dca,6,83,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-mastil-comunication-151,VM-mastil-comunication-151,b4f0e2a5565287197ac1347d608e08df78df23bc4be3b2d305a787a3557f4987,5,285,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-pipe-gas-flow-up-YL,VM-pipe-gas-flow-up-YL,0a530b53750082aefbd7344cad5973561d0fa79abefbe636738aedb41b441df3,9,90,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-pipe-gas-flow-up-YR,VM-pipe-gas-flow-up-YR,2774c8751e07a775f78a9116953eee9a7ab91327ecb786d90783fc3243454432,9,90,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-snorkel_union-14,VM-snorkel_union-14,e103417c7ec4ed9c10518a48f50221a29f097755dccbfc9857a10f11a037b26b,3,54,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-snort-head-Exhaust,VM-snort-head-Exhaust,d234a913881d9d380f0a264d50ef602d353a0bcd4335a0122162ebd33b9eb979,9,159,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-snort-head-tube Geometry,,,6,177,,,,no_catpart,,none,no_catpart
+VM-vela-Mast,VM-tapas-bas-flrd,VM-tapas-bas-flrd,9a4bfc016987add33383e32d305ff85e1863814c981015c0b25af938fcbf6182,2,12,,,,exported,,wave6_target_complement,exported_part
+VM-vela-Mast,VM-varios-221G,VM-varios-221G,9a8cba8c33ec80e32f6656db86992128eef1b38e2bc5095911fa0e459dbd4957,9,221,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-varios_02VK,VM-varios_02VK,5cda30b34a4242b2f50152948211afe4e0ffa2249f9b7c132fbd71854b8b22d8,10,213,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-wing-Up-YL,VM-wing-Up-YL,5b60042c68f705371207a6032c2209aac0a4b2f47e10541e7ad45753b1789c1b,5,31,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-wing-Up-YR,VM-wing-Up-YR,c62620e9e1fa2e7a152310f36b0435236557321a241e4ebfd36636090021fb0c,5,31,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+VM-vela-Mast,VM-wings-hydraulic Geometry,,,44,656,,,,no_catpart,,none,no_catpart
+VM-vela-Mast,acrilic,,,1,6,,,,no_catpart,,none,no_catpart
+VM-vela-Mast,alumin-Op,,,1,6,,,,no_catpart,,none,no_catpart
+VM-vela-Mast,prisms,,,2,24,,,,no_catpart,,none,no_catpart
+VM-vela-Mast,rotate-base,,,1,6,,,,no_catpart,,none,no_catpart
+submarine-Tr-1700-S42-vela-Mast,VM-Door-cummins,VM-Door-cummins,fdb342bb268164337b3ed19a5e657e0ff112c8309f409c636f81f9f114e0e9c3,3,103,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-Hydraulic_22,VM-Hydraulic_22,5cf13eb0389fda00a506954d9916070ee4973dab5431b6ad8630d78c99c26ecc,5,32,,,,exported,,wave6_target_complement,exported_part
+submarine-Tr-1700-S42-vela-Mast,VM-Hydraulic_25,VM-Hydraulic_25,0e7fabd44e3e84473bfee6370c599c786c3c5d5c47e0eabca6fa427066473821,5,32,,,,exported,,wave6_target_complement,exported_part
+submarine-Tr-1700-S42-vela-Mast,VM-Hydraulic_Radar,VM-Hydraulic_Radar,b7f55cda0a2b6bb058152a3037bdf27eb79bc711327b4800387ed4c4af41575d,5,36,,,,exported,,wave6_target_complement,exported_part
+submarine-Tr-1700-S42-vela-Mast,VM-Varilla-Snork-Hd,VM-Varilla-Snork-Hd,2594b93046b31f64de053828f93ad445cd550213a7ba0a9db89b88b106893b12,2,50,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-Vela-only-Parts-four,VM-Vela-only-Parts-four,c06cd50b77660cfb5139f1c23582eaa5cd75e0d3975682355f5f2489e00b0a84,3,73,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-Vela-only-YL,VM-Vela-only-YL,837bc0a19e57ae44d6edd9e83997b90abea43622bf275df41460ee39dbbd4a33,12,152,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-Vela-only-YR,VM-Vela-only-YR,44593860861de96ff118294aac6137beb9551591c8237ff3ff9ed4a20be3dc78,14,189,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-base_F323-Mast,VM-base_F323-Mast,4e0631878edab037537c9d3b6d9cc5bad6776847c7268ff11f56a9650b899203,8,228,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-base_Floor-Mast-K,VM-base_Floor-Mast-K,74024b425c358da18dcba5552b50607f501868c87b013dd23dfe3828725bf185,5,335,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-base_floord-bow-A,VM-base_floord-bow-A,06a86d47701408af289569c98a01ab51978e507cc0c0f34f99abd1096cef111c,9,161,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-boma_air213,VM-boma_air213,c0ef78fb9ef5ef0e793676c1f3ceb1e452b99fffc19983539bb9c22e3971ee34,3,98,,,,exported,,wave6_target_complement,exported_part
+submarine-Tr-1700-S42-vela-Mast,VM-compart-YL,VM-compart-YL,320ca709c4a18846adab60f746154a400d579b5ec5cbc89a1770c7d7bdddf7e9,1,46,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-compart-YR,VM-compart-YR,e236b6da9bf6a2fe0b24f635990e00a9b506b6f08a30b6a325e20983b0f7b8ad,1,46,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-conning-tower-17,VM-conning-tower-17,079f6dab0e9ec5845e25543e90e83e6669bec7f9cf6daad6fafa8c30da4d2b64,1,205,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-exhaust-gas-YL,VM-exhaust-gas-YL,9834bf90843122235eaf4c60a58759f84b6eec66bb1424dc1b11252b95a8071d,6,146,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-exhaust-gas-YR,VM-exhaust-gas-YR,1d312a5fb8475c33d6992c9b1ce8db5e9caa47c69478a0068b1a06ddff3d9dca,6,144,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-pipe-gas-flow-up-YL,VM-pipe-gas-flow-up-YL,0a530b53750082aefbd7344cad5973561d0fa79abefbe636738aedb41b441df3,9,114,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-pipe-gas-flow-up-YR,VM-pipe-gas-flow-up-YR,2774c8751e07a775f78a9116953eee9a7ab91327ecb786d90783fc3243454432,9,109,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-snorkel_union-14,VM-snorkel_union-14,e103417c7ec4ed9c10518a48f50221a29f097755dccbfc9857a10f11a037b26b,3,70,,,,refused,no-closed-shell,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-snort-head-Exhaust,VM-snort-head-Exhaust,d234a913881d9d380f0a264d50ef602d353a0bcd4335a0122162ebd33b9eb979,16,261,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-snort-head-tube-G,VM-snort-head-tube-G,1369b0c6e90c51d8c74d70da1478fe0a5404777320f2c14e697668e9ba4cdd03,5,167,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-tapas-bas-flrd,VM-tapas-bas-flrd,9a4bfc016987add33383e32d305ff85e1863814c981015c0b25af938fcbf6182,2,12,,,,exported,,wave6_target_complement,exported_part
+submarine-Tr-1700-S42-vela-Mast,VM-varios-221G,VM-varios-221G,9a8cba8c33ec80e32f6656db86992128eef1b38e2bc5095911fa0e459dbd4957,9,241,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-varios_02VK,VM-varios_02VK,5cda30b34a4242b2f50152948211afe4e0ffa2249f9b7c132fbd71854b8b22d8,3,35,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-wing-Up-YL,VM-wing-Up-YL,5b60042c68f705371207a6032c2209aac0a4b2f47e10541e7ad45753b1789c1b,5,31,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause
+submarine-Tr-1700-S42-vela-Mast,VM-wing-Up-YR,VM-wing-Up-YR,c62620e9e1fa2e7a152310f36b0435236557321a241e4ebfd36636090021fb0c,5,31,,,,refused,unfitted-faces,dyn67_failing_row,part_and_cause

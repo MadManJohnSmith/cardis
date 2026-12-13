@@ -78,3 +78,28 @@ def test_no_tr1700_part_is_a_dev_frame_part():
     manifest = {line.split(",", 1)[0]
                 for line in (ROOT / "manifests/corpus-manifest.csv").read_text().splitlines()}
     assert known and not known & manifest
+
+
+def test_reachable_bound_adds_every_unknown_product_to_the_attributed_faces():
+    causes = {(r["attribution"], r["cause"]): r
+              for r in _rows("n501-tr1700-product-failure-causes.csv")}
+    attributed = int(causes[("part_and_cause", "ALL")]["oracle_faces"])
+    unknown = int(causes[("part_status_unknown", "")]["oracle_faces"])
+    bound = causes[("reachable_bound", "")]
+    assert int(bound["oracle_faces"]) == attributed + unknown
+    reachable = (attributed + unknown) / MISSING_EXPORT_FACES >= 0.90
+    assert bound["basis"].endswith("reachable" if reachable else "not reachable")
+
+
+def test_paired_mismatch_stems_are_never_refused_stems():
+    refused = {r["catpart_stem"] for r in _rows("tr1700-pareto-blockers-parts.csv")}
+    paired = {r["catpart_stem"] for r in _rows("tr1700-pareto-blockers-mismatches.csv")}
+    assert paired and not paired & refused
+
+
+def test_every_catpart_stem_has_its_snapshot_hash():
+    for row in _rows("n501-tr1700-product-failure.csv"):
+        stems = [s for s in row["catpart_stem"].split(";") if s]
+        hashes = [h for h in row["catpart_sha256"].split(";") if h]
+        assert len(hashes) == len(stems)
+        assert all(len(h) == 64 for h in hashes)

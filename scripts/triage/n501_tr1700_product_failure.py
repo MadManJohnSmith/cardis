@@ -20,7 +20,9 @@ committed oracle join, with two kinds of cause column:
   failing in one STEP is failing wherever it appears, and a stem of a target
   STEP that is not listed there exported (its STEP's failing list is
   complete: the builder asserts that its size equals wave-6
-  ``parts_failed``).
+  ``parts_failed``).  A stem that owns a paired-solid mismatch row of the
+  same run (``tr1700-pareto-blockers-mismatches.csv``, keyed by the exported
+  solid's stem) also exported.
 
 Attribution rule: a product whose every stem was refused in wave-6 exported
 no solid, so all its oracle faces are ``missing_solid_export`` faces owned by
@@ -59,6 +61,8 @@ DATA = ROOT / "docs" / "evidence" / "data"
 JOIN_CSV = "catia-step-oracle-join.csv"
 PARETO_PARTS_CSV = "tr1700-pareto-blockers-parts.csv"
 PARETO_SUMMARY_CSV = "tr1700-pareto-blockers-summary.csv"
+PARETO_MISMATCH_CSV = "tr1700-pareto-blockers-mismatches.csv"
+SNAPSHOT_HASH_CSV = "w7-parity-claims-python-sub757.csv"
 WAVE6_STEP_CSV = "issue83-wave6-per-step.csv"
 WAVE6_SUMMARY_CSV = "issue83-wave6-summary.csv"
 N401_CSV = "n401-dev-parts.csv"
@@ -72,8 +76,8 @@ CAUSES_OUT = "n501-tr1700-product-failure-causes.csv"
 DONE_WHEN_SHARE = 0.90
 
 PRODUCT_COLUMNS = (
-    "step_file", "product_name", "catpart_stem", "oracle_solids", "oracle_faces",
-    "dev_sha256", "n401_primary_cause", "dyn125_primary_cause",
+    "step_file", "product_name", "catpart_stem", "catpart_sha256", "oracle_solids",
+    "oracle_faces", "dev_sha256", "n401_primary_cause", "dyn125_primary_cause",
     "wave6_status", "wave6_cause", "status_source", "attribution",
 )
 STEP_COLUMNS = (
@@ -154,6 +158,9 @@ def build(data: Path = DATA) -> dict[str, str]:
     join = read_csv(JOIN_CSV, data)
     pareto = read_csv(PARETO_PARTS_CSV, data)
     pareto_summary = read_csv(PARETO_SUMMARY_CSV, data)
+    mismatch_stems = {r["catpart_stem"] for r in read_csv(PARETO_MISMATCH_CSV, data)}
+    snapshot_sha = {PurePosixPath(r["path"]).stem: r["sha256"]
+                    for r in read_csv(SNAPSHOT_HASH_CSV, data)}
     wave6_steps = {r["step_file"]: r for r in read_csv(WAVE6_STEP_CSV, data)}
     wave6_summary = {(r["section"], r["key"]): r for r in read_csv(WAVE6_SUMMARY_CSV, data)}
     n401 = dev_index(read_csv(N401_CSV, data))
@@ -180,6 +187,8 @@ def build(data: Path = DATA) -> dict[str, str]:
         assert len(failing) == int(wave6_steps[step]["parts_failed"]), step
         assert len(stems - failing) == int(wave6_steps[step]["parts_exported"]), step
         exported |= stems - failing
+    complement = set(exported)
+    exported |= mismatch_stems
     assert not exported & set(refusal)
 
     product_rows = []
@@ -194,8 +203,10 @@ def build(data: Path = DATA) -> dict[str, str]:
                 if s in refusal:
                     states.append(("refused", "dyn67_failing_row" if (step, s) in listed
                                    else "dyn67_failing_stem"))
-                elif s in exported:
+                elif s in complement:
                     states.append(("exported", "wave6_target_complement"))
+                elif s in exported:
+                    states.append(("exported", "dyn67_paired_mismatch"))
                 else:
                     states.append(("unknown", "none"))
             kinds = {k for k, _ in states}
@@ -211,6 +222,7 @@ def build(data: Path = DATA) -> dict[str, str]:
             "step_file": step,
             "product_name": row["product_name"],
             "catpart_stem": row["catpart_stem"],
+            "catpart_sha256": ";".join(snapshot_sha[s] for s in stems),
             "oracle_solids": row["n_solids"],
             "oracle_faces": row["n_faces"],
             "dev_sha256": ";".join(h["sha256"] for h in hits_n401),
@@ -234,6 +246,7 @@ def build(data: Path = DATA) -> dict[str, str]:
         refused_known = [s for s in stems if s in refusal]
         exported_known = [s for s in stems if s in exported]
         unknown = len(stems) - len(refused_known) - len(exported_known)
+        assert len(exported_known) <= int(w6["parts_exported"]), step
         residual = parse_causes(w6["part_failure_causes"]) - Counter(refusal[s] for s in refused_known)
         assert not (Counter(refusal[s] for s in refused_known)
                     - parse_causes(w6["part_failure_causes"])), step
@@ -345,6 +358,19 @@ def build(data: Path = DATA) -> dict[str, str]:
             "share_of_missing_export": fmt(n / missing_total),
             "basis": basis + " (upper bound of its missing-export share)",
         })
+    unknown_faces = sum(int(r["oracle_faces"]) for r in product_rows
+                        if r["attribution"] == ATTR_UNKNOWN)
+    reachable = (attributed + unknown_faces) / missing_total
+    cause_rows.append({
+        "attribution": "reachable_bound", "cause": "",
+        "products": sum(by_cause_products.values()) + sum(
+            1 for r in product_rows if r["attribution"] == ATTR_UNKNOWN),
+        "oracle_faces": attributed + unknown_faces,
+        "share_of_missing_export": fmt(reachable),
+        "basis": f"if every {ATTR_UNKNOWN} product were refused; done-when bar "
+                 f"{DONE_WHEN_SHARE:.2f}: "
+                 + ("reachable" if reachable >= DONE_WHEN_SHARE else "not reachable"),
+    })
     dev_rows = [r for r in product_rows if r["dev_sha256"]]
     cause_rows.append({
         "attribution": "dev_frame_join", "cause": "n401/dyn-125 primary_cause",
