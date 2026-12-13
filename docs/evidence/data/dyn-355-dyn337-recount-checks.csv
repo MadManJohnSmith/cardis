@@ -1,0 +1,99 @@
+check_id,category,description,expected,observed,result
+C001,file_hash,dyn-125-dev-parts.csv sha256,7c843f91603817c36c7562de5edd58e02515411d29b46f9029926ce1b3da24c3,7c843f91603817c36c7562de5edd58e02515411d29b46f9029926ce1b3da24c3,MATCH
+C002,file_hash,dyn-125-dev-taxonomy.csv sha256,6338071848b3ce6466647f9019075d549c2dc23d8124219007cf467e0153f47e,6338071848b3ce6466647f9019075d549c2dc23d8124219007cf467e0153f47e,MATCH
+C003,file_hash,dyn-131-residue-parts.csv sha256,3aa406da9f84577b77dab9b78ee8ba1704b6ef52484db183a0a5b50f1c3e7df1,3aa406da9f84577b77dab9b78ee8ba1704b6ef52484db183a0a5b50f1c3e7df1,MATCH
+C004,file_hash,dyn-131-residue-clusters.csv sha256,e7631d5d367cd9ea099005d8b939115ba9f21f9745e650b3449fa3a69733cc5d,e7631d5d367cd9ea099005d8b939115ba9f21f9745e650b3449fa3a69733cc5d,MATCH
+C005,file_hash,topology-refusals-parts.csv sha256,cde5c6b7688110399d5c7b4d08b7fd52b5c578061afef13f7059d3ca80e00a6e,cde5c6b7688110399d5c7b4d08b7fd52b5c578061afef13f7059d3ca80e00a6e,MATCH
+C006,file_hash,corner-refit-diag.csv sha256,f363b7464caafecd131a5e21806c2102981f3ea27098dfe6b7acdbbb43c2fb9b,f363b7464caafecd131a5e21806c2102981f3ea27098dfe6b7acdbbb43c2fb9b,MATCH
+C007,file_hash,no-closed-shell-diag.csv sha256,bac7632bb32e4dd6ca3552e745fc92211fb59a99698cc5d78a7d0c1d4f3c3285,bac7632bb32e4dd6ca3552e745fc92211fb59a99698cc5d78a7d0c1d4f3c3285,MATCH
+C008,file_hash,emitter-timeouts-stage-times.csv sha256,6f20648f09130aa69e31b82b82a678742adfa8a153553abae9a56164c417ca94,6f20648f09130aa69e31b82b82a678742adfa8a153553abae9a56164c417ca94,MATCH
+C009,population,residue parts,63,63,MATCH
+C010,population,unique residue sha256,63,63,MATCH
+C011,population,"validation_failed,BRepCheck_CheckFail rows",12,12,MATCH
+C012,population,"validation_failed,BRepCheck_CheckFail first-five sample",04adbcb7d69e18d727eed3269f3549a8c9a1345bfa478b981d2c17a519c2fc9c;2b7d5e73dd24a419590f2f12c6043aab6e7cc9b8c8d0dd25893ee6ca649194f0;358626639832cc0a709209b2986946ec168ced8ef22c2af4d480e17180ccce58;5eac5773b308de29874dfc8cbda839ffe553a4b74ee784b40f2fb889fdb734d3;6a53ddc2d2ca13668b1f52bd8d75783a399780856e3ce156a54e3daf05eea58a,04adbcb7d69e18d727eed3269f3549a8c9a1345bfa478b981d2c17a519c2fc9c;2b7d5e73dd24a419590f2f12c6043aab6e7cc9b8c8d0dd25893ee6ca649194f0;358626639832cc0a709209b2986946ec168ced8ef22c2af4d480e17180ccce58;5eac5773b308de29874dfc8cbda839ffe553a4b74ee784b40f2fb889fdb734d3;6a53ddc2d2ca13668b1f52bd8d75783a399780856e3ce156a54e3daf05eea58a,MATCH
+C013,population,"validation_failed,rule3 rows",12,12,MATCH
+C014,population,"validation_failed,rule3 first-five sample",2ae2751fc4ed2b76afbd9c7fb8dc9561e3187492adf9ad44ec5a384cc6a83eec;2da277016f767b755ae33aa308bc8924bf6911dfaa5ccdb382d8dfd1d9a81587;400b074226b827aad2ef3598104e7f8c94a65683d751bbaf096f5a33a3a71a9f;45ee973441376e4695aa00c543bab36a0eb37f46e8e6e409aef524b46e72f4ce;48fb5a24b5a78362fb014d8aa2b3348ce42551544d7122b8b9044333529bda7c,2ae2751fc4ed2b76afbd9c7fb8dc9561e3187492adf9ad44ec5a384cc6a83eec;2da277016f767b755ae33aa308bc8924bf6911dfaa5ccdb382d8dfd1d9a81587;400b074226b827aad2ef3598104e7f8c94a65683d751bbaf096f5a33a3a71a9f;45ee973441376e4695aa00c543bab36a0eb37f46e8e6e409aef524b46e72f4ce;48fb5a24b5a78362fb014d8aa2b3348ce42551544d7122b8b9044333529bda7c,MATCH
+C015,population,"validation_failed,rule1 rows",7,7,MATCH
+C016,population,"validation_failed,rule1 first-five sample",4d173a4cef6a1b7e10e460df2eab750dd9d677528f7be966108a460ab0af4391;9303831cfd3a0fcbadaeb5f042b61f9a275e153ad9331a121e71c031d56c0536;98d6d925b497720083ded8c31cff2bc5867ca58ac9197accb8eec5451de2203f;bb335cffa6a3fbe45b47abd275b7514c1aa91b58cfe60196203d137d597b8482;c30d09d088c6a0def5526028d2578615f5e698c7f09cc1da44b0c1ff865525eb,4d173a4cef6a1b7e10e460df2eab750dd9d677528f7be966108a460ab0af4391;9303831cfd3a0fcbadaeb5f042b61f9a275e153ad9331a121e71c031d56c0536;98d6d925b497720083ded8c31cff2bc5867ca58ac9197accb8eec5451de2203f;bb335cffa6a3fbe45b47abd275b7514c1aa91b58cfe60196203d137d597b8482;c30d09d088c6a0def5526028d2578615f5e698c7f09cc1da44b0c1ff865525eb,MATCH
+C017,population,"validation_failed,rule2 rows",2,2,MATCH
+C018,population,"validation_failed,rule2 first-five sample",3d0ec07206d0ca02e3ba55b08561dd581f8314fa8ef23c8504438d27e39626cf;81cbaef95eb85c2f9ee594c0e5e80ed59ffd35e87f99a3a707d0c042fbbc48c1,3d0ec07206d0ca02e3ba55b08561dd581f8314fa8ef23c8504438d27e39626cf;81cbaef95eb85c2f9ee594c0e5e80ed59ffd35e87f99a3a707d0c042fbbc48c1,MATCH
+C019,population,"emitter_refused,corner-refit-shift-exceeded rows",18,18,MATCH
+C020,population,"emitter_refused,corner-refit-shift-exceeded first-five sample",28a7585a1d91a6828a082ee76748f0decbed088cde268f45ecdb8517816a56e4;2d59ff1957b99609b60cbfdb528b65831a1adb0fac9913c6945a92a7444cd2c3;346091a9dfba55bf7e71b6c200d745247ea337b01d69c1368e20aa1df2d853e6;5e5e9258eeb66d12b421f26be4fd3ffc7ac2cdff749316c9c9aabee14de00b9b;688f51d2935d01724950efd63c458645553d76eb6721b2492614160d47c3384c,28a7585a1d91a6828a082ee76748f0decbed088cde268f45ecdb8517816a56e4;2d59ff1957b99609b60cbfdb528b65831a1adb0fac9913c6945a92a7444cd2c3;346091a9dfba55bf7e71b6c200d745247ea337b01d69c1368e20aa1df2d853e6;5e5e9258eeb66d12b421f26be4fd3ffc7ac2cdff749316c9c9aabee14de00b9b;688f51d2935d01724950efd63c458645553d76eb6721b2492614160d47c3384c,MATCH
+C021,population,"emitter_refused,corner-refit-residual-exceeded rows",4,4,MATCH
+C022,population,"emitter_refused,corner-refit-residual-exceeded first-five sample",7d20d4f1708fb29d723321fda19a02c021d36180710a51df904d617fa32204bb;8372dba76349385556a1d6e854828334a430fdaa0858a5a79d8cb84f98891410;d594d37ad093893fdbdbfb42c469a9e8b1f59946379c14d719dc0cf9dd283589;e42e380569bd4c779a4cbfa1c75923814b4df08ac9a24f30009367edea42d5aa,7d20d4f1708fb29d723321fda19a02c021d36180710a51df904d617fa32204bb;8372dba76349385556a1d6e854828334a430fdaa0858a5a79d8cb84f98891410;d594d37ad093893fdbdbfb42c469a9e8b1f59946379c14d719dc0cf9dd283589;e42e380569bd4c779a4cbfa1c75923814b4df08ac9a24f30009367edea42d5aa,MATCH
+C023,population,"error,timeout rows",5,5,MATCH
+C024,population,"error,timeout first-five sample",086a4effaab797795c9f52501173a8fd985ba251e8f66cc8696534cb5b3aeede;13bb5c0c49616ade04195bfe65e94473ef0e28eb8d3106a58dab8ada465b0e6f;34aebc45ad63927d75a8f6e93aa39d79fbf4f7316cefba91333fb3aa59f4d0fd;41e4f9c9cd83780a9464b459cecd62c9e1de68f2cda0241262eb9bac8bfca838;4d1b6c35efc860a1a9d3c3da1c3c0b9b07c7f52e5786074bbe05e0644fd39f23,086a4effaab797795c9f52501173a8fd985ba251e8f66cc8696534cb5b3aeede;13bb5c0c49616ade04195bfe65e94473ef0e28eb8d3106a58dab8ada465b0e6f;34aebc45ad63927d75a8f6e93aa39d79fbf4f7316cefba91333fb3aa59f4d0fd;41e4f9c9cd83780a9464b459cecd62c9e1de68f2cda0241262eb9bac8bfca838;4d1b6c35efc860a1a9d3c3da1c3c0b9b07c7f52e5786074bbe05e0644fd39f23,MATCH
+C025,population,"emitter_refused,fit-budget-exceeded rows",3,3,MATCH
+C026,population,"emitter_refused,fit-budget-exceeded first-five sample",ab1c7b09f52a9658831c4bcba18fa8c6ff2cfc90997f060f22cca2bf4fd546c0;ae85fae7b1e69dbd88f1ae1b2f4f416aa0fdbc4f1f9a13bbe2b47b39ab352195;ccbb7862d8b280b5781a3365d430ee8140595b81f2e61312e04e913af516c64e,ab1c7b09f52a9658831c4bcba18fa8c6ff2cfc90997f060f22cca2bf4fd546c0;ae85fae7b1e69dbd88f1ae1b2f4f416aa0fdbc4f1f9a13bbe2b47b39ab352195;ccbb7862d8b280b5781a3365d430ee8140595b81f2e61312e04e913af516c64e,MATCH
+C027,population,residue rows that are exact_ok,0,0,MATCH
+C028,population,residue paths under corpus/,63,63,MATCH
+C029,population,residue paths naming heldout,0,0,MATCH
+C030,family,correctable family parts,13,13,MATCH
+C031,family,validation_failed/BRepCheck_CheckFail family parts,11,11,MATCH
+C032,family,validation_failed/rule2 family parts,2,2,MATCH
+C033,family,family parents (only loop/wire),2,2,MATCH
+C034,family,family sha256 unique,13,13,MATCH
+C035,signature,BRepCheck family occt_statuses,BRepCheck_CheckFail,BRepCheck_CheckFail,MATCH
+C036,signature,BRepCheck family free edges,0,0,MATCH
+C037,signature,BRepCheck family n_solids,1,1,MATCH
+C038,signature,rule2 family n_solids,0,0,MATCH
+C039,signature,rule2 family free_edges=3 in refusal,True,True,MATCH
+C040,signature,rule2 family valid=True in refusal,True,True,MATCH
+C041,target,dyn-131 target list size,13,13,MATCH
+C042,target,dyn-131 target list == raw-gate family,True,True,MATCH
+C043,target,dyn-131 correctable subclusters,open-shell-3-free-edges;rule3-valid-kernel-invalid,open-shell-3-free-edges;rule3-valid-kernel-invalid,MATCH
+C044,target,correctable subcluster count sum,13,13,MATCH
+C045,target,family parts labelled correctable,13,13,MATCH
+C046,target,non-family parts labelled correctable,0,0,MATCH
+C047,honest,honest-limit parts,50,50,MATCH
+C048,honest,correctable + honest,63,63,MATCH
+C049,honest,rule1-metric-ineligible parts,7,7,MATCH
+C050,honest,rule3-gross-shape parts,12,12,MATCH
+C051,honest,corner-shift parts,18,18,MATCH
+C052,honest,corner-residual parts,4,4,MATCH
+C053,honest,timeout parts,5,5,MATCH
+C054,honest,fit-budget parts,3,3,MATCH
+C055,honest,negative-volume-outlier parts,1,1,MATCH
+C056,honest,honest class counts sum,50,50,MATCH
+C057,honest,corner-shift measured (shift > limit),5,5,MATCH
+C058,honest,dyn-131 subclusters under rule1-metric-ineligible,7,7,MATCH
+C059,honest,dyn-131 subclusters under rule3-gross-shape,12,12,MATCH
+C060,honest,dyn-131 subclusters under corner-shift,18,18,MATCH
+C061,honest,dyn-131 subclusters under corner-residual,4,4,MATCH
+C062,honest,dyn-131 subclusters under timeout,5,5,MATCH
+C063,honest,dyn-131 subclusters under fit-budget,3,3,MATCH
+C064,honest,dyn-131 subclusters under negative-volume-outlier,1,1,MATCH
+C065,percent,13/63 pct,20.63,20.63,MATCH
+C066,percent,50/63 pct,79.37,79.37,MATCH
+C067,recoveries,clusters claiming a recovery,0,0,MATCH
+C068,recoveries,classification vocabulary,correctable;honest_limit,correctable;honest_limit,MATCH
+C069,recoveries,correctable clusters graded proven,0,0,MATCH
+C070,recoveries,residue parts now exact_ok,0,0,MATCH
+C071,recoveries,parts with a recovery upper bound,0,0,MATCH
+C072,recoveries,phase2 action fix parts,13,13,MATCH
+C073,negative_volume,parts with OCCT volume <= 0,1,1,MATCH
+C074,negative_volume,part id prefix,75756ce67e,75756ce67e,MATCH
+C075,negative_volume,OCCT volume mm3,-5.983192359184385,-5.983192359184385,MATCH
+C076,negative_volume,mesh volume mm3,2.260608121834364,2.260608121834364,MATCH
+C077,negative_volume,solids,2,2,MATCH
+C078,negative_volume,rule3_ok,0,0,MATCH
+C079,negative_volume,in correctable family,False,False,MATCH
+C080,prior_join,BRepCheck family joined to dyn-52 occt-checkfail,10,10,MATCH
+C081,prior_join,dyn-52 bad wires,87,87,MATCH
+C082,prior_join,dyn-52 seam edges,167,167,MATCH
+C083,prior_join,dyn-52 bad shells,0,0,MATCH
+C084,dyn131_table,part rows,63,63,MATCH
+C085,dyn131_table,cluster rows,13,13,MATCH
+C086,dyn131_table,part subcluster counts sum,63,63,MATCH
+C087,dyn131_table,cluster counts sum,63,63,MATCH
+C088,dyn131_table,cluster correctable count,13,13,MATCH
+C089,dyn131_table,cluster honest count,50,50,MATCH
+C090,dyn131_table,cluster count != per-part count,0,0,MATCH
+C091,dyn131_table,part sha256 unique,63,63,MATCH
+C092,dyn131_table,part sha256 set == residue set,True,True,MATCH
+C093,prior_join,fit-budget dyn-28 triangles,484980;487214;658972,484980;487214;658972,MATCH
+C094,prior_join,fit-budget rows above 475000,3,3,MATCH
+C095,prior_join,timeout rows profiled mesh-export,1,1,MATCH
+C096,meta,dyn-337 checks rows,98,98,MATCH
+C097,meta,dyn-337 checks MATCH,98,98,MATCH
+C098,meta,dyn-337 checks MISMATCH,0,0,MATCH
