@@ -682,6 +682,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/check_readme_l2_prose.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/check_revision_manifest.py"
 args = []
 corpus_free = true
