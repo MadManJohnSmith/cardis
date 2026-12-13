@@ -90,8 +90,8 @@ use super::errors::{
     UNREADABLE_FILE,
 };
 use super::{
-    composite, display, face_gp, facets, grid, mesh, ply, pool, seebody_gp, store, surface,
-    unclassified,
+    composite, display, e5_planar, face_gp, facets, grid, mesh, ply, pool, seebody_gp, store,
+    surface, unclassified,
 };
 
 /// The summary's schema version (twin: ``EXPORT_SCHEMA_VERSION``).
@@ -133,6 +133,9 @@ pub const WARN_FACE_GP_MESHED: &str = "bagrep-face-gp-meshed";
 pub const WARN_SEEBODY_GP_MESHED: &str = "seebody-compact-face-gp-meshed";
 /// The display-carrier fallback (2026-11-19): decoded carriers, no surface.
 pub const WARN_NO_SURFACE_DISPLAY: &str = "no-surface-display";
+/// The directly linked E5 face-body rung of the display fallback
+/// (2026-12-11, ``docs/evidence/2026-12-11-e5-planar-body.md``).
+pub const WARN_E5_PLANAR_BODY_MESHED: &str = "e5-planar-body-meshed";
 
 /// One ordered warning of the summary (the twin's ``{"class": ...,
 /// "detail": ...}`` dict; field order = the twin's construction).
@@ -385,10 +388,30 @@ pub struct ExportSummary {
     /// ``feature-tree-only`` — never geometry).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub feature_tree: Option<FeatureTreeBlock>,
+    /// The E5 face-body block (2026-12-11); present only when the display
+    /// fallback meshed the largest directly linked E5 body.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub e5_planar_body: Option<E5PlanarBody>,
     /// The loss/inference block the viewer badges (audit 2026-11-29); set
     /// on every summary by [`export_data`] (the twin's ``quality_block``).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quality: Option<Quality>,
+}
+
+/// The twin's ``e5_planar_body`` dict: which linked E5 body the display
+/// fallback meshed (``docs/evidence/2026-12-11-e5-planar-body.md``).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct E5PlanarBody {
+    /// The selected class-8 body record id.
+    pub body_id: u32,
+    /// Its class-0 face record ids, in list order.
+    pub face_ids: Vec<u32>,
+    /// ``decoded-edge-use-vertex-ids``.
+    pub connectivity: String,
+    /// ``unique-largest-linked-body``.
+    pub body_selection: String,
+    /// ``false`` when a plane loop needed the simple-polygon path.
+    pub planar_faces_convex: bool,
 }
 
 /// The twin's ``quality_block`` dict: what a passing export lost or
@@ -794,6 +817,7 @@ fn surface_fallback(
         seebody_gp: None,
         no_surface_display: None,
         feature_tree: None,
+        e5_planar_body: None,
         quality: None,
     };
     Ok(ExportOutcome {
@@ -929,6 +953,7 @@ fn grid_fallback(
         seebody_gp: None,
         no_surface_display: None,
         feature_tree: None,
+        e5_planar_body: None,
         quality: None,
     };
     Ok(ExportOutcome {
@@ -1076,6 +1101,7 @@ fn face_gp_fallback(
         store_recovery: None,
         no_surface_display: None,
         feature_tree: None,
+        e5_planar_body: None,
         quality: None,
     };
     Ok(ExportOutcome {
@@ -1209,6 +1235,7 @@ fn seebody_fallback(
         store_recovery: None,
         no_surface_display: None,
         feature_tree: None,
+        e5_planar_body: None,
         quality: None,
     };
     Ok(ExportOutcome {
@@ -1246,13 +1273,27 @@ fn display_fallback(
         .map(|outcome| outcome.vertices.clone())
         .unwrap_or_default();
     let scan = display::scan_part(data, spans, &pool_vertices);
+    if let Some(body) = e5_planar::decode(data) {
+        return Ok(e5_planar_outcome(data, previous, scan, grid_scan, body));
+    }
     if !scan.has_carriers() {
         if let Some(previous) = previous {
             return Ok(previous);
         }
         return Err(original.expect("the store path raised before the fallback"));
     }
+    Ok(display_summary(data, previous, scan, grid_scan))
+}
 
+/// The display fallback's summary (the carriers' block, the optional
+/// additive ``feature_tree`` block, the shared shape) — the twin's
+/// ``_display_summary``.
+fn display_summary(
+    data: &[u8],
+    previous: Option<ExportOutcome>,
+    scan: display::DisplayScan,
+    grid_scan: &grid::GridScan,
+) -> ExportOutcome {
     let flat_points: Vec<f64> = scan
         .points
         .iter()
@@ -1359,17 +1400,19 @@ fn display_fallback(
                 feature_names: tree.feature_names,
             });
         }
-        return Ok(ExportOutcome {
+        return ExportOutcome {
             summary,
             vertices: previous.vertices,
             triangles: previous.triangles,
             curves: previous.curves,
             tri_colors: previous.tri_colors,
-        });
+        };
     }
 
-    let (bbox_min, bbox_max) = mesh::bounding_box(&scan.points)
-        .expect("the display fallback always carries at least one point");
+    // No decoded carrier point (only reachable on the E5 body rung): the
+    // twin's zero box (finite, min <= max).
+    let (bbox_min, bbox_max) =
+        mesh::bounding_box(&scan.points).unwrap_or(([0.0, 0.0, 0.0], [0.0, 0.0, 0.0]));
     let summary = ExportSummary {
         schema_version: EXPORT_SCHEMA_VERSION,
         vertex_count: 0,
@@ -1400,6 +1443,7 @@ fn display_fallback(
         seebody_gp: None,
         no_surface_display: Some(block),
         feature_tree: None,
+        e5_planar_body: None,
         quality: None,
     };
     let mut outcome = ExportOutcome {
@@ -1430,7 +1474,67 @@ fn display_fallback(
             feature_names: tree.feature_names,
         });
     }
-    Ok(outcome)
+    outcome
+}
+
+/// The display fallback's E5 face-body rung — the twin's
+/// ``planar_body`` branch of ``_display_fallback``: the display summary
+/// with its ``no-surface-display`` warning replaced by
+/// ``e5-planar-body-meshed`` and the decoded closed shell as the mesh.
+fn e5_planar_outcome(
+    data: &[u8],
+    previous: Option<ExportOutcome>,
+    scan: display::DisplayScan,
+    grid_scan: &grid::GridScan,
+    body: e5_planar::PlanarBodyMesh,
+) -> ExportOutcome {
+    let base = display_summary(data, previous, scan, grid_scan);
+    let mut summary = base.summary;
+    summary
+        .warnings
+        .retain(|warning| warning.class != WARN_NO_SURFACE_DISPLAY);
+    summary.warnings.push(Warning {
+        class: WARN_E5_PLANAR_BODY_MESHED.to_string(),
+        detail: format!(
+            "the largest directly linked E5 face body ({} class-0 faces) decoded \
+             through class-0xc8/0xc9/0xca surface records, bounded \
+             class-0x96/0xa0/0x9b p-curves and class-0xff edge-use vertex IDs; \
+             the resulting shell is closed, manifold and oriented \
+             (docs/evidence/2026-12-11-e5-planar-body.md)",
+            body.face_ids.len(),
+        ),
+    });
+    let stats = mesh::mesh_stats(&body.triangles);
+    let (bbox_min, bbox_max) = mesh::bounding_box(&body.vertices)
+        .expect("a decoded E5 body carries at least four vertices");
+    summary.vertex_count = body.vertices.len();
+    summary.triangle_count = body.triangles.len();
+    summary.bounding_box = BoundingBox {
+        min: bbox_min,
+        max: bbox_max,
+    };
+    summary.degenerate_triangle_count = 0;
+    summary.mesh = MeshBlock {
+        edge_count: stats.edge_count,
+        manifold: stats.manifold,
+        closed: stats.closed,
+        oriented: stats.oriented,
+        boundary_edge_count: stats.boundary_edges,
+    };
+    summary.e5_planar_body = Some(E5PlanarBody {
+        body_id: body.body_id,
+        face_ids: body.face_ids,
+        connectivity: "decoded-edge-use-vertex-ids".to_string(),
+        body_selection: "unique-largest-linked-body".to_string(),
+        planar_faces_convex: body.planar_faces_convex,
+    });
+    ExportOutcome {
+        summary,
+        vertices: body.vertices,
+        triangles: body.triangles,
+        curves: base.curves,
+        tri_colors: Vec::new(),
+    }
 }
 
 /// Decode ``data``'s first exportable nested store — the twin's
@@ -1834,6 +1938,7 @@ fn export_store(
         seebody_gp: None,
         no_surface_display: None,
         feature_tree: None,
+        e5_planar_body: None,
         quality: None,
     };
     if span.container != store::CONTAINER_STDCONT || span.tail_law != store::TAIL_LAW_SHIPPED {
@@ -2242,6 +2347,7 @@ fn export_composite_store(
         seebody_gp: None,
         no_surface_display: None,
         feature_tree: None,
+        e5_planar_body: None,
         quality: None,
     };
     if span.container != store::CONTAINER_STDCONT || span.tail_law != store::TAIL_LAW_SHIPPED {
@@ -2309,6 +2415,7 @@ mod tests {
             store_recovery: None,
             no_surface_display: None,
             feature_tree: None,
+            e5_planar_body: None,
             quality: None,
         };
         let q = quality_block(&summary);
