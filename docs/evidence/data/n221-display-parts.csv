@@ -1,0 +1,17 @@
+sha12,group,path,file_size,n_records,n_blocks,largest_block,largest_block_size,display_names,rare_blocks,candidate_display_stream
+1d1dfa2ab283,store-ausente|none,sample/CAADMAPSInterfaces.edu/CNext/resources/graphic/screw.CATPart,40028,9,8,CATTTRSCont,11538,,,no
+24173b9c1a4a,store-ausente|none,sample/CAADMAPSInterfaces.edu/CNext/resources/graphic/sheet.CATPart,62081,9,8,CATTTRSCont,25104,,,no
+5983e0b638d3,store-ausente|none,sample/CAAMechanicalModeler.edu/CAAMechanicalModelerEduRscCNext.m/src/CNext/resources/graphic/PadFillet.CATPart,101281,10,9,CATTTRSCont,60734,,,no
+6f71ac5eba3f,store-ausente|point-run,sample/CAAAnalysisInterfaces.edu/CNext/reffiles/CAA-Rod-Part.CATPart,315350,6,4,CameraStartupContainer,24467,,,no
+740a5d6654eb,store-ausente|point-run,sample/CAAAssemblyUI.edu/CNext/resources/graphic/fou.CATPart,155802,5,2,CATIA,12173,,,no
+9628d3293ba1,store-ausente|none,sample/CAAProductStructure.edu/CNext/resources/graphic/CAAPstImport.CATPart,50583,10,9,CATTTRSCont,17138,,,no
+c807a7adb074,store-ausente|none,online/CAAScdPriUseCases/samples/CAAPriPad.CATPart,65052,10,10,CATSeeBodyCont,31231,,,no
+ca047ae9ad9e,no-e5-geometry|point-run,online/CAAScdPriUseCases/samples/CAAPriPocket.CATPart,124228,10,8,,0,,,no
+cab3b6f2e49a,no-e5-geometry|point-run,sample/CAAManufacturingItf.edu/CNext/resources/graphic/CAAMaiUdfForMfgHoleInstance.CATPart,100935,0,11,CATPrtCont,28338,CATCGRCont,,yes
+cd4ffbd08ab8,store-ausente|none,online/CAAScdKniUseCases/samples/p4.CATPart,48906,9,8,CATTTRSCont,17110,,,no
+d796a8d724e5,store-ausente|none,online/CAAScdStrUseCases/samples/HEA120.CATPart,82360,11,10,CATProdCont,37768,,,no
+e0bacb7ff69e,store-ausente|none,sample/CAAManufacturingItf.edu/CNext/resources/graphic/CAAMaiToolPathCustomization.CATPart,131369,10,9,CATTTRSCont,79494,,,no
+e2e24efd2331,no-e5-geometry|point-run,sample/CAAManufacturingItf.edu/CNext/resources/graphic/CAAMaiUdfForMfgHoleTemplate.CATPart,106142,0,10,CATProdCont,33661,CATCGRCont,,yes
+f826165a255c,store-ausente|none,sample/CAADMAPSInterfaces.edu/CNext/resources/graphic/table.CATPart,70836,9,8,CATTTRSCont,32991,,,no
+fb489a7efbfd,store-ausente|none,online/CAAScdKniUseCases/samples/p3.CATPart,48678,9,8,CATTTRSCont,19504,,,no
+fe8985b04d27,store-ausente|none,online/CAAScdKniUseCases/samples/p5.CATPart,48929,9,8,CATTTRSCont,17110,,,no
