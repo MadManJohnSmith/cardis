@@ -33,6 +33,7 @@ Issues = "https://github.com/MadManJohnSmith/catpart-parser/issues"
 catpart-inspect = "catpart.cli:main_inspect"
 catpart-fitness = "catpart.cli:main_fitness"
 catpart-export = "catpart.cli:main_export"
+catpart-rewrite = "catpart.cli:main_rewrite"
 catpart-describe = "catpart.describe.cli:main"
 
 [project.optional-dependencies]

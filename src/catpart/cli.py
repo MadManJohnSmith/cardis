@@ -42,6 +42,14 @@ them instead, see ``docs/evidence/2026-11-19-no-surface-fallback.md``),
 plus
 ``unreadable-file`` / ``io-error`` for path-level failures; usage errors
 exit 2.
+catpart-rewrite (N-520, #889) is the round-trip writer v0
+(:mod:`catpart.rewrite`): it re-serialises the parsed header, container
+table and trailer, carries every other byte as an opaque span tagged with
+its ``docs/format/`` page, prints a ``rewrite-summary`` JSON (schema 0) to
+stdout and exits 0 when the output is byte-identical to the input. Failures
+exit 1 with one ``{"error_class", "structure", "detail"}`` JSON line on
+stderr (``uncovered-bytes`` writes nothing; ``round-trip-mismatch`` keeps
+the written output for inspection); usage errors exit 2.
 """
 
 from __future__ import annotations
@@ -236,6 +244,43 @@ def main_export(argv: list[str] | None = None) -> int:
             {"error_class": exc.error_class, "detail": exc.detail},
             sys.stderr,
         )
+        sys.stderr.write("\n")
+        return 1
+    json.dump(summary, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 0
+
+
+def main_rewrite(argv: list[str] | None = None) -> int:
+    """Entry point of the ``catpart-rewrite`` console script (N-520, #889).
+
+    Exit codes: 0 when the rewritten file is byte-identical to the input,
+    1 on a classified refusal or mismatch (one JSON line on stderr), 2 on
+    usage errors (argparse). The output path is required, so the writer
+    never writes next to the input by default.
+    """
+    from catpart.rewrite import RewriteError, rewrite_file
+
+    parser = argparse.ArgumentParser(
+        prog="catpart-rewrite",
+        description=(
+            "Round-trip writer v0: re-serialise the parsed header, "
+            "container-name table records and trailer of a CATIA V5 "
+            ".CATPart/.CATProduct file, carry every other byte as an opaque "
+            "span tagged with its docs/format/ page, and refuse (exit 1, "
+            "nothing written) when any byte is not covered by a documented "
+            "span. Prints a rewrite-summary JSON to stdout."
+        ),
+    )
+    parser.add_argument("file", type=Path, help="path to a .CATPart/.CATProduct file")
+    parser.add_argument(
+        "-o", "--output", type=Path, required=True, help="path of the rewritten file"
+    )
+    args = parser.parse_args(argv)
+    try:
+        summary = rewrite_file(args.file, args.output)
+    except RewriteError as exc:
+        json.dump(exc.to_json(), sys.stderr)
         sys.stderr.write("\n")
         return 1
     json.dump(summary, sys.stdout, indent=2)
