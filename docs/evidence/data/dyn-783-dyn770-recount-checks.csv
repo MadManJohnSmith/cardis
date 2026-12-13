@@ -1,0 +1,110 @@
+check_id,category,description,expected,observed,result
+D610-001,sources,census columns,"['sha256', 'split', 'path', 'kind', 'l1_status', 'l2_status', 'failed_check', 'error_class', 'disposition', 'e5_records', 'e5_linked_bodies', 'e5_winner_faces', 'e5_winner_surface_classes', 'e5_f1_kinds', 'f1_kind1_seam_identity', 'e5_first_blocker', 'detector_does_not_discriminate']","['sha256', 'split', 'path', 'kind', 'l1_status', 'l2_status', 'failed_check', 'error_class', 'disposition', 'e5_records', 'e5_linked_bodies', 'e5_winner_faces', 'e5_winner_surface_classes', 'e5_f1_kinds', 'f1_kind1_seam_identity', 'e5_first_blocker', 'detector_does_not_discriminate']",MATCH
+D610-002,sources,reference columns,"['sha256', 'split', 'path', 'l2_status', 'l2_class', 'e5_records', 'faces', 'faces_bounded', 'faces_unbounded', 'faces_mixed', 'faces_unresolved', 'ab_face_frames', 'ab_loop_frames', 'fbb_longest_run', 'verdict']","['sha256', 'split', 'path', 'l2_status', 'l2_class', 'e5_records', 'faces', 'faces_bounded', 'faces_unbounded', 'faces_mixed', 'faces_unresolved', 'ab_face_frames', 'ab_loop_frames', 'fbb_longest_run', 'verdict']",MATCH
+D610-003,sources,manifest columns,"['sha256', 'kind', 'size_bytes', 'split', 'reported_version', 'detected_version', 'repo', 'path', 'local_path', 'source_url', 'copies', 'magic_ok']","['sha256', 'kind', 'size_bytes', 'split', 'reported_version', 'detected_version', 'repo', 'path', 'local_path', 'source_url', 'copies', 'magic_ok']",MATCH
+D610-004,sources,census splits,{'dev'},{'dev'},MATCH
+D610-005,sources,reference splits are known,True,True,MATCH
+D610-006,sources,manifest splits are known,True,True,MATCH
+D610-007,sources,census sha256 is unique,103,103,MATCH
+D610-008,sources,reference Dev sha256 is unique,1381,1381,MATCH
+D610-009,sources,manifest Dev sha256 is unique,1751,1751,MATCH
+D610-010,sources,full manifest sha256 is unique,1824,1824,MATCH
+D610-011,census,census rows sorted by sha256,sha256:f105b394b76f231986535a1d905531bf0d6baa78ce8eeb0371a36f9804111462,sha256:f105b394b76f231986535a1d905531bf0d6baa78ce8eeb0371a36f9804111462,MATCH
+D610-012,census,every census row is a manifest row,103,103,MATCH
+D610-013,census,census paths match the manifest,103,103,MATCH
+D610-014,census,census sha256 values are distinct,103,103,MATCH
+D610-015,partitions,dispositions partition the census,103,103,MATCH
+D610-016,partitions,six disposition classes,6,6,MATCH
+D610-017,partitions,classes are the expected six names,True,True,MATCH
+D610-018,partitions,every row carries a detector-limit line,103,103,MATCH
+D610-019,partitions,class to detector line is a bijection,True,True,MATCH
+D610-020,partitions,each L2 failure has exactly one cause,101,101,MATCH
+D610-021,partitions,causes partition the L2 failures,101,101,MATCH
+D610-022,partitions,dispositions,39+25+21+10+2+6,39+25+21+10+2+6,MATCH
+D610-023,partitions,reference-plane-only is the largest class,reference-plane-only,reference-plane-only,MATCH
+D610-024,l1,L1 failures,6,6,MATCH
+D610-025,l1,L1 statuses,5+1,5+1,MATCH
+D610-026,l1,L1 statuses partition the L1 failures,6,6,MATCH
+D610-027,l1,every L1 failure has a stub disposition,6,6,MATCH
+D610-028,l1,every L1 failure is magic_ok=no in the manifest,6,6,MATCH
+D610-029,l1,census L1-failure set equals manifest magic_ok=no set,True,True,MATCH
+D610-030,l1,manifest Dev magic_ok splits the Dev rows,1751,1751,MATCH
+D610-031,l1,manifest magic_ok values are known,"['no', 'yes']","['no', 'yes']",MATCH
+D610-032,l1,L1 Dev clean,1745/1751,1745/1751,MATCH
+D610-033,l1,L1 clean excluding stubs,1745/1745,1745/1745,MATCH
+D610-034,l2,L2 failures,101,101,MATCH
+D610-035,l2,L2 fail and non-fail rows cover the census,103,103,MATCH
+D610-036,l2,L2 status values are known,True,True,MATCH
+D610-037,l2,L2 causes,72+19+10,72+19+10,MATCH
+D610-038,l2,store errors are missing plus empty,29,29,MATCH
+D610-039,l2,empty-mesh dominates the causes,empty-mesh,empty-mesh,MATCH
+D610-040,l2,every L2 failure is a Dev part,101,101,MATCH
+D610-041,l2,L2 non-failures are L1 failures,2,2,MATCH
+D610-042,l2,L1/L2 overlap,4,4,MATCH
+D610-043,l2,L2 Dev pass is parts minus failures,1280,1280,MATCH
+D610-044,l2,L2 Dev parts,1280/1381,1280/1381,MATCH
+D610-045,reference,reference Dev sha set equals Dev parts,True,True,MATCH
+D610-046,reference,every L2 failure fails in the reference census,101,101,MATCH
+D610-047,reference,reference-plane-only verdict rows failed L2,44,44,MATCH
+D610-048,reference,reference-plane-only rows are in the census,44,44,MATCH
+D610-049,reference,joined reference dispositions,39+5,39+5,MATCH
+D610-050,reference,joined reference rows split census plus store,44,44,MATCH
+D610-051,reference,joined store rows are empty-geometry-store,5,5,MATCH
+D610-052,reference,census reference-plane-only rows carry the verdict,39,39,MATCH
+D610-053,reference,census store rows inside the reference set,5,5,MATCH
+D610-054,ceiling,documented negatives are reference plus stubs,48,48,MATCH
+D610-055,ceiling,reference and stub negatives are disjoint,0,0,MATCH
+D610-056,ceiling,L2 stubs are kind=not-a-catpart,4,4,MATCH
+D610-057,ceiling,ceiling numerator is parts minus negatives,1333,1333,MATCH
+D610-058,ceiling,remaining is failures minus negatives,53,53,MATCH
+D610-059,ceiling,pass plus remaining equals the ceiling,1333,1333,MATCH
+D610-060,ceiling,remaining breakdown sums to remaining,53,53,MATCH
+D610-061,ceiling,remaining non-reference breakdown,2+10+21+20,2+10+21+20,MATCH
+D610-062,ceiling,percent is the rounded ceiling share,96.5,96.5,MATCH
+D610-063,ceiling,honest L2 ceiling,1333/1381,1333/1381,MATCH
+D610-064,f1,exactly two 0xf1 rows,2,2,MATCH
+D610-065,f1,0xf1 rows have a linked winner body,2,2,MATCH
+D610-066,f1,0xf1 rows are empty-mesh L2 failures,2,2,MATCH
+D610-067,f1,Support-Servo faces equal its surface-class total,45,45,MATCH
+D610-068,f1,Support-Servo 0xf1 kinds equal its 0xf1 faces,11,11,MATCH
+D610-069,f1,Bague faces equal its surface-class total,17,17,MATCH
+D610-070,f1,Bague 0xf1 kinds equal its 0xf1 faces,4,4,MATCH
+D610-071,f1,Support-Servo seam identity is consistent,True,True,MATCH
+D610-072,f1,Support-Servo blockers are edge-pc or surface,True,True,MATCH
+D610-073,f1,Support-Servo surface blocker equals its 0xf1 faces,11,11,MATCH
+D610-074,f1,Bague blockers are edge-pc or surface,True,True,MATCH
+D610-075,f1,Bague surface blocker equals its 0xf1 faces,4,4,MATCH
+D610-076,internal,no-e5-geometry rows have no e5 records,21,21,MATCH
+D610-077,internal,no-link rows carry records but no link,10,10,MATCH
+D610-078,internal,reference-plane-only rows have no linked body,39,39,MATCH
+D610-079,internal,stub rows carry no e5 records,6,6,MATCH
+D610-080,internal,store rows carry a store error class,25,25,MATCH
+D610-081,dyn589_join,census rows,103,103,MATCH
+D610-082,dyn589_join,L2 failures,101,101,MATCH
+D610-083,dyn589_join,L1 failures,6,6,MATCH
+D610-084,dyn589_join,L1 statuses,5+1,5+1,MATCH
+D610-085,dyn589_join,L1/L2 overlap,4,4,MATCH
+D610-086,dyn589_join,L1 Dev clean,1745/1751,1745/1751,MATCH
+D610-087,dyn589_join,L1 clean excluding stubs,1745/1745,1745/1745,MATCH
+D610-088,dyn589_join,L2 Dev pass,1280,1280,MATCH
+D610-089,dyn589_join,L2 Dev parts,1280/1381,1280/1381,MATCH
+D610-090,dyn589_join,L2 store errors,29,29,MATCH
+D610-091,dyn589_join,L2 causes,72+19+10,72+19+10,MATCH
+D610-092,dyn589_join,reference-plane-only verdict rows,44,44,MATCH
+D610-093,dyn589_join,joined reference dispositions,39+5,39+5,MATCH
+D610-094,dyn589_join,documented negatives,48,48,MATCH
+D610-095,dyn589_join,honest L2 ceiling,1333/1381,1333/1381,MATCH
+D610-096,dyn589_join,honest L2 ceiling numerator,1333,1333,MATCH
+D610-097,dyn589_join,honest L2 ceiling percent,96.5,96.5,MATCH
+D610-098,dyn589_join,remaining open,53,53,MATCH
+D610-099,dyn589_join,remaining non-reference breakdown,2+10+21+20,2+10+21+20,MATCH
+D610-100,dyn589_join,dispositions,39+25+21+10+2+6,39+25+21+10+2+6,MATCH
+D610-101,dyn589_join,Support-Servo winner faces,45,45,MATCH
+D610-102,dyn589_join,Support-Servo surface classes,0xc8:16;0xc9:18;0xf1:11,0xc8:16;0xc9:18;0xf1:11,MATCH
+D610-103,dyn589_join,Support-Servo 0xf1 kinds,1:6;2:3;3:2,1:6;2:3;3:2,MATCH
+D610-104,dyn589_join,Support-Servo kind-1 seam identity,pairs=1;match=1;worst=0,pairs=1;match=1;worst=0,MATCH
+D610-105,dyn589_join,Support-Servo edge blockers,edge-pc-0x96:11;edge-pc-0x97:4;edge-pc-0xa0:2,edge-pc-0x96:11;edge-pc-0x97:4;edge-pc-0xa0:2,MATCH
+D610-106,dyn589_join,Bague winner faces,17,17,MATCH
+D610-107,dyn589_join,Bague surface classes,0xc8:3;0xc9:10;0xf1:4,0xc8:3;0xc9:10;0xf1:4,MATCH
+D610-108,dyn589_join,Bague 0xf1 kinds,2:4,2:4,MATCH
+D610-109,dyn589_join,Bague edge blockers,edge-pc-0x96:2;edge-pc-0x97:2,edge-pc-0x96:2;edge-pc-0x97:2,MATCH
