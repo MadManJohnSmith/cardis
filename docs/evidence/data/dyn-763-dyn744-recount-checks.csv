@@ -1,0 +1,92 @@
+check_id,category,description,expected,observed,result
+R001,source,data rows,42,42,MATCH
+R002,source,keys unique (rows == keys),True,True,MATCH
+R003,source,stages present,11,11,MATCH
+R004,source,source CSV sha256,3c9534512110e134e2bfcbb778ac78984a05771b85e002b7d70fc56e89bb7183,3c9534512110e134e2bfcbb778ac78984a05771b85e002b7d70fc56e89bb7183,MATCH
+R005,source,corpus file sha256 cell,bad44bdf52f5c411a2c7f3c8fd087ce5591991503bef777434086338cf0fcaf0,bad44bdf52f5c411a2c7f3c8fd087ce5591991503bef777434086338cf0fcaf0,MATCH
+R006,pool,declared pool_groups value,3,3,MATCH
+R007,pool,parsed group count,3,3,MATCH
+R008,pool,group counts,"[64539, 14490, 14493]","[64539, 14490, 14493]",MATCH
+R009,pool,walked vertices (sum of counts),93522,93522,MATCH
+R010,pool,walked equals pool_vertices cell,93522,93522,MATCH
+R011,pool,group starts strictly ascending,True,True,MATCH
+R012,pool,global distinct,93518,93518,MATCH
+R013,pool,flat (with duplicates) equals walked,93522,93522,MATCH
+R014,pool,walked - distinct (duplicate slots),4,4,MATCH
+R015,rep,rep0 group start equals pool group 0,219163446,219163446,MATCH
+R016,rep,rep0 distinct equals group count,64539,64539,MATCH
+R017,rep,rep0 distinct - elem equals missing,1,1,MATCH
+R018,rep,rep0 pts equals elem,64538,64538,MATCH
+R019,rep,rep0 law,flat,flat,MATCH
+R020,rep,rep0 region_end - node - 4*writes,48,48,MATCH
+R021,rep,rep1 group start equals pool group 1,231423721,231423721,MATCH
+R022,rep,rep1 distinct equals group count,14490,14490,MATCH
+R023,rep,rep1 distinct - elem equals missing,0,0,MATCH
+R024,rep,rep1 pts equals elem,14490,14490,MATCH
+R025,rep,rep1 law,flat,flat,MATCH
+R026,rep,rep1 region_end - node - 4*writes,48,48,MATCH
+R027,rep,rep2 group start equals pool group 2,235316307,235316307,MATCH
+R028,rep,rep2 distinct equals group count,14493,14493,MATCH
+R029,rep,rep2 distinct - elem equals missing,0,0,MATCH
+R030,rep,rep2 pts equals elem,14493,14493,MATCH
+R031,rep,rep2 law,flat,flat,MATCH
+R032,rep,rep2 region_end - node - 4*writes,48,48,MATCH
+R033,rep,missing per rep,"[1, 0, 0]","[1, 0, 0]",MATCH
+R034,rep,elem per rep,"[64538, 14490, 14493]","[64538, 14490, 14493]",MATCH
+R035,rep,total missing,1,1,MATCH
+R036,rep,sum of per-rep distinct - global distinct,4,4,MATCH
+R037,rep,nodes strictly ascending,True,True,MATCH
+R038,rep,token node offsets,"[213136390, 213136540, 213136690]","[213136390, 213136540, 213136690]",MATCH
+R039,rep,token_nodes value,6,6,MATCH
+R040,rep,token node rows all undecoded,3,3,MATCH
+R041,span,body_bytes = body_hi - body_lo,24685851,24685851,MATCH
+R042,span,body_bytes value,24685851,24685851,MATCH
+R043,span,territory starts equal rep region_end,"[213911908, 230209445, 234100969]","[213911908, 230209445, 234100969]",MATCH
+R044,span,"territory ends (rep0, rep1 at next node; rep2 at body_hi)","[230035517, 233927005, 237822102]","[230035517, 233927005, 237822102]",MATCH
+R045,span,pool starts inside body,True,True,MATCH
+R046,span,territories total,23562302,23562302,MATCH
+R047,span,(body_hi - rep0 region_end) - territories = rep1+rep2 region sizes,347892,347892,MATCH
+R048,raise,store-export N of M,"(1, 93518)","(1, 93518)",MATCH
+R049,raise,composite-decode N of M,"(1, 93518)","(1, 93518)",MATCH
+R050,raise,store/composite raise texts identical,True,True,MATCH
+R051,raise,N of M agree with global distinct and missing,"(1, 93518)","(1, 93518)",MATCH
+R052,raise,reps decoded / pool groups in text,"(3, 3)","(3, 3)",MATCH
+R053,raise,error_class values,"('undecoded-variant', 'undecoded-variant')","('undecoded-variant', 'undecoded-variant')",MATCH
+R054,raise,store-export verdict,raised,raised,MATCH
+R055,raise,table walk fails at element/words-left/declared,"(109, 4, 194)","(109, 4, 194)",MATCH
+R056,raise,raw-array law multiplier / selected / candidates,"(64538, 0, 9)","(64538, 0, 9)",MATCH
+R057,raise,multiplier equals rep0 elem,64538,64538,MATCH
+R058,vertex,missing walk indices,[64404],[64404],MATCH
+R059,vertex,index below rep0 group count,True,True,MATCH
+R060,vertex,tolerance multiple of NOISE_REL (2 dp),2.15,2.15,MATCH
+R061,vertex,tolerance above NOISE_REL,True,True,MATCH
+R062,vertex,occurrences in body / file,"(1, 1)","(1, 1)",MATCH
+R063,vertex,hits in decoded reps,0,0,MATCH
+R064,vertex,hits in other pool groups,[],[],MATCH
+R065,vertex,record offset inside body,True,True,MATCH
+R066,vertex,record offset - group0 start,966075,966075,MATCH
+R067,vertex,(offset - start) mod 15,0,0,MATCH
+R068,vertex,(offset - start) / 15 equals walk index + 1,64405,64405,MATCH
+R069,vertex,vertex records in body - walked,8,8,MATCH
+R070,shadow,rep0 max_ref = elem - 1,64537,64537,MATCH
+R071,shadow,rep0 distinct_refs = elem,64538,64538,MATCH
+R072,shadow,rep0 alignment walk/pts/missing,"(64539, 64538, 1)","(64539, 64538, 1)",MATCH
+R073,shadow,rep0 pts == walk - missing flag,False,False,MATCH
+R074,shadow,rep1 max_ref = elem - 1,14489,14489,MATCH
+R075,shadow,rep1 distinct_refs = elem,14490,14490,MATCH
+R076,shadow,rep1 alignment walk/pts/missing,"(14490, 14490, 0)","(14490, 14490, 0)",MATCH
+R077,shadow,rep1 pts == walk - missing flag,False,False,MATCH
+R078,shadow,rep2 max_ref = elem - 1,14492,14492,MATCH
+R079,shadow,rep2 distinct_refs = elem,14493,14493,MATCH
+R080,shadow,rep2 alignment walk/pts/missing,"(14493, 14493, 0)","(14493, 14493, 0)",MATCH
+R081,shadow,rep2 pts == walk - missing flag,False,False,MATCH
+R082,shadow,triangles per rep,"[129208, 28992, 28997]","[129208, 28992, 28997]",MATCH
+R083,shadow,triangles total,187197,187197,MATCH
+R084,shadow,degenerate per rep,"[1, 0, 0]","[1, 0, 0]",MATCH
+R085,shadow,manifold per rep,"[False, True, True]","[False, True, True]",MATCH
+R086,shadow,closed per rep,"[False, True, False]","[False, True, False]",MATCH
+R087,shadow,boundary edges per rep,"[0, 0, 3]","[0, 0, 3]",MATCH
+R088,tail,mesh vertex / triangle counts,"(0, 0)","(0, 0)",MATCH
+R089,tail,l2 status / failed check,"('fail', 'empty-mesh')","('fail', 'empty-mesh')",MATCH
+R090,tail,full-export verdict,exported,exported,MATCH
+R091,tail,fallback census numeric fields all zero,True,True,MATCH
