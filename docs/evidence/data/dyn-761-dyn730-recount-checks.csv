@@ -1,0 +1,265 @@
+check_id,area,location,claim,published_value,recomputed_value,source,verdict,note,dyn730_verdict,join
+IDX-L1-pct,index:tiles,site/index.html:35,L1 clean-parse (Dev) percentage,99.66,99.66,fitness/history.jsonl last accepted row,PASS,,PASS,MATCH
+IDX-L1-detail,index:tiles,site/index.html:35,L1 clean-parse (Dev) detail,"1,745 / 1,751 files · held-out 73/73","1,745 / 1,751 files · held-out 73/73",fitness/history.jsonl last accepted row,PASS,,PASS,MATCH
+IDX-L2DEV-pct,index:tiles,site/index.html:36,L2 geometry-sanity (Dev) percentage,92.69,92.69,fitness/history.jsonl last accepted row,PASS,,PASS,MATCH
+IDX-L2HO-pct,index:tiles,site/index.html:37,L2 held-out percentage,100.00,100.00,fitness/history.jsonl last accepted row,PASS,,PASS,MATCH
+README-L2-pct,readme:headlines,README.md:46,L2 Dev percentage,92.69,92.69,fitness/history.jsonl last accepted row,PASS,,PASS,MATCH
+README-L2-counts,readme:headlines,README.md:46,L2 Dev/held-out counts,"1,280/61","1,280/61",fitness/history.jsonl last accepted row,PASS,,PASS,MATCH
+README-L2-ho-pct,readme:headlines,README.md:46,L2 held-out percentage,100,100.00,fitness/history.jsonl last accepted row,PASS,,PASS,MATCH
+IDX-run-named,index:tiles,site/index.html:102,run named by the L2 tables,20261212T020324Z-9a461f,20261212T020324Z-9a461f,fitness/history.jsonl last accepted row,PASS,,PASS,MATCH
+README-run-named,readme:headlines,README.md:88,run named by the quality section,True,True,fitness/history.jsonl last accepted row,PASS,presence of the last accepted run id in README.md,PASS,MATCH
+IDX-corpus-1824,index:hero,site/index.html:20,corpus file count,1824,1824,manifests/corpus-manifest.csv rows,PASS,,PASS,MATCH
+IDX-heldout-repo,index:tiles,site/index.html:37,held-out v1 repository,Guilherme115/Motor-V6,Guilherme115/Motor-V6,manifests/corpus-manifest.csv split=held-out repo,PASS,,PASS,MATCH
+IDX-PHASE6-100,index:tiles,site/index.html:38,Phase 6 tile 100%,100%,no committed numerator/denominator in the checked CSVs/reports,docs/evidence/2026-11-14-p4-assembly-bar.md (prose bar only),ND,qualitative P4 bar is documented; bare 100% is not a measured corpus rate,ND,MATCH
+IDX-BASELINE-B,index:baselines,site/index.html:129,Baseline B (held-out v2) row and bands,"319/319, 292/319, band counts",not opened,-,ND,held-out v2 deliberately not opened,ND,MATCH
+README-BASELINE-B,readme:baselines,README.md:166,"Baseline B (held-out v2) row, bands and quality split","319/319, 292/319, band counts",not opened,-,ND,held-out v2 deliberately not opened,ND,MATCH
+READMEES-BASELINE-B,readme-es:baselines,README.es.md:174,Baseline B (held-out v2) row and bands,"319/319, 292/319, band counts",not opened,-,ND,held-out v2 deliberately not opened,ND,MATCH
+INDEX-Q-clean,index:l2-quality,site/index.html:103,clean parts,515,515,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+INDEX-Q-clean-share,index:l2-quality,site/index.html:103,clean share %,37.3,37.3,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+INDEX-Q-declined,index:l2-quality,site/index.html:103,declined parts,25,25,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+INDEX-Q-declined-share,index:l2-quality,site/index.html:103,declined share %,1.8,1.8,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+INDEX-Q-dup,index:l2-quality,site/index.html:103,dup parts,680,680,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+INDEX-Q-dup-share,index:l2-quality,site/index.html:103,dup share %,49.2,49.2,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+INDEX-Q-declined+dup,index:l2-quality,site/index.html:103,declined+dup parts,60,60,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+INDEX-Q-declined+dup-share,index:l2-quality,site/index.html:103,declined+dup share %,4.3,4.3,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+INDEX-Q-fail,index:l2-quality,site/index.html:103,fail parts,101,101,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+INDEX-Q-fail-share,index:l2-quality,site/index.html:103,fail share %,7.3,7.3,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+INDEX-Q-sum,index:l2-quality,site/index.html:103,quality classes sum to Dev population,1381,1381,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-Q-clean,readme:l2-quality,README.md:95,clean parts,515,515,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-Q-clean-share,readme:l2-quality,README.md:95,clean share %,37.3,37.3,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-Q-declined,readme:l2-quality,README.md:95,declined parts,25,25,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-Q-declined-share,readme:l2-quality,README.md:95,declined share %,1.8,1.8,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-Q-dup,readme:l2-quality,README.md:95,dup parts,680,680,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-Q-dup-share,readme:l2-quality,README.md:95,dup share %,49.2,49.2,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-Q-declined+dup,readme:l2-quality,README.md:95,declined+dup parts,60,60,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-Q-declined+dup-share,readme:l2-quality,README.md:95,declined+dup share %,4.3,4.3,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-Q-fail,readme:l2-quality,README.md:95,fail parts,101,101,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-Q-fail-share,readme:l2-quality,README.md:95,fail share %,7.3,7.3,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-Q-sum,readme:l2-quality,README.md:95,quality classes sum to Dev population,1381,1381,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-ES-Q-clean,readme-es:l2-quality,README.es.md:99,clean parts,515,515,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-ES-Q-clean-share,readme-es:l2-quality,README.es.md:99,clean share %,37.3,37.3,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-ES-Q-declined,readme-es:l2-quality,README.es.md:99,declined parts,25,25,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-ES-Q-declined-share,readme-es:l2-quality,README.es.md:99,declined share %,1.8,1.8,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-ES-Q-dup,readme-es:l2-quality,README.es.md:99,dup parts,680,680,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-ES-Q-dup-share,readme-es:l2-quality,README.es.md:99,dup share %,49.2,49.2,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-ES-Q-declined+dup,readme-es:l2-quality,README.es.md:99,declined+dup parts,60,60,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-ES-Q-declined+dup-share,readme-es:l2-quality,README.es.md:99,declined+dup share %,4.3,4.3,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-ES-Q-fail,readme-es:l2-quality,README.es.md:99,fail parts,101,101,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-ES-Q-fail-share,readme-es:l2-quality,README.es.md:99,fail share %,7.3,7.3,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-ES-Q-sum,readme-es:l2-quality,README.es.md:99,quality classes sum to Dev population,1381,1381,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-Q-failbreak,readme:l2-quality,README.md:99,fail breakdown empty-mesh/missing/empty-store,72/19/10,72/19/10,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+README-ES-Q-failbreak,readme-es:l2-quality,README.es.md:103,fail breakdown empty-mesh/missing/empty-store,72/19/10,72/19/10,"fitness/reports/20261212T020324Z-9a461f.json files[].l2 (dev, quality blocks)",PASS,,PASS,MATCH
+INDEX-V-R19-R21-parts,index:l2-versions,site/index.html:117,R19-R21 / parts,948,948,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R19-R21-pass,index:l2-versions,site/index.html:117,R19-R21 / pass,932,932,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R19-R21-clean,index:l2-versions,site/index.html:117,R19-R21 / clean,238,238,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R19-R21-declined-only,index:l2-versions,site/index.html:117,R19-R21 / declined-only,3,3,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R19-R21-dup-only,index:l2-versions,site/index.html:117,R19-R21 / dup-only,631,631,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R19-R21-declined+dup,index:l2-versions,site/index.html:117,R19-R21 / declined+dup,60,60,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R19-R21-nomesh,index:l2-versions,site/index.html:117,R19-R21 / nomesh,16,16,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R19-R21-pct,index:l2-versions,site/index.html:117,R19-R21 / pass %,98.3,98.3,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R15-R18-parts,index:l2-versions,site/index.html:118,R15-R18 / parts,158,158,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R15-R18-pass,index:l2-versions,site/index.html:118,R15-R18 / pass,127,127,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R15-R18-clean,index:l2-versions,site/index.html:118,R15-R18 / clean,101,101,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R15-R18-declined-only,index:l2-versions,site/index.html:118,R15-R18 / declined-only,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R15-R18-dup-only,index:l2-versions,site/index.html:118,R15-R18 / dup-only,26,26,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R15-R18-declined+dup,index:l2-versions,site/index.html:118,R15-R18 / declined+dup,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R15-R18-nomesh,index:l2-versions,site/index.html:118,R15-R18 / nomesh,31,31,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R15-R18-pct,index:l2-versions,site/index.html:118,R15-R18 / pass %,80.4,80.4,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-nomarker-parts,index:l2-versions,site/index.html:119,nomarker / parts,240,240,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-nomarker-pass,index:l2-versions,site/index.html:119,nomarker / pass,188,188,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-nomarker-clean,index:l2-versions,site/index.html:119,nomarker / clean,151,151,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-nomarker-declined-only,index:l2-versions,site/index.html:119,nomarker / declined-only,22,22,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-nomarker-dup-only,index:l2-versions,site/index.html:119,nomarker / dup-only,15,15,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-nomarker-declined+dup,index:l2-versions,site/index.html:119,nomarker / declined+dup,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-nomarker-nomesh,index:l2-versions,site/index.html:119,nomarker / nomesh,52,52,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-nomarker-pct,index:l2-versions,site/index.html:119,nomarker / pass %,78.3,78.3,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R23-R24-parts,index:l2-versions,site/index.html:120,R23-R24 / parts,30,30,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R23-R24-pass,index:l2-versions,site/index.html:120,R23-R24 / pass,28,28,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R23-R24-clean,index:l2-versions,site/index.html:120,R23-R24 / clean,22,22,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R23-R24-declined-only,index:l2-versions,site/index.html:120,R23-R24 / declined-only,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R23-R24-dup-only,index:l2-versions,site/index.html:120,R23-R24 / dup-only,6,6,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R23-R24-declined+dup,index:l2-versions,site/index.html:120,R23-R24 / declined+dup,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R23-R24-nomesh,index:l2-versions,site/index.html:120,R23-R24 / nomesh,2,2,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R23-R24-pct,index:l2-versions,site/index.html:120,R23-R24 / pass %,93.3,93.3,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R25+-parts,index:l2-versions,site/index.html:121,R25+ / parts,5,5,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R25+-pass,index:l2-versions,site/index.html:121,R25+ / pass,5,5,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R25+-clean,index:l2-versions,site/index.html:121,R25+ / clean,3,3,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R25+-declined-only,index:l2-versions,site/index.html:121,R25+ / declined-only,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R25+-dup-only,index:l2-versions,site/index.html:121,R25+ / dup-only,2,2,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R25+-declined+dup,index:l2-versions,site/index.html:121,R25+ / declined+dup,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R25+-nomesh,index:l2-versions,site/index.html:121,R25+ / nomesh,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+INDEX-V-R25+-pct,index:l2-versions,site/index.html:121,R25+ / pass %,100,100.0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R19-R21-parts,readme:l2-versions,README.md:149,R19-R21 / parts,948,948,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R19-R21-pass,readme:l2-versions,README.md:149,R19-R21 / pass,932,932,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R19-R21-clean,readme:l2-versions,README.md:149,R19-R21 / clean,238,238,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R19-R21-declined-only,readme:l2-versions,README.md:149,R19-R21 / declined-only,3,3,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R19-R21-dup-only,readme:l2-versions,README.md:149,R19-R21 / dup-only,631,631,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R19-R21-declined+dup,readme:l2-versions,README.md:149,R19-R21 / declined+dup,60,60,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R19-R21-nomesh,readme:l2-versions,README.md:149,R19-R21 / nomesh,16,16,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R19-R21-pct,readme:l2-versions,README.md:149,R19-R21 / pass %,98.3,98.3,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R15-R18-parts,readme:l2-versions,README.md:150,R15-R18 / parts,158,158,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R15-R18-pass,readme:l2-versions,README.md:150,R15-R18 / pass,127,127,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R15-R18-clean,readme:l2-versions,README.md:150,R15-R18 / clean,101,101,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R15-R18-declined-only,readme:l2-versions,README.md:150,R15-R18 / declined-only,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R15-R18-dup-only,readme:l2-versions,README.md:150,R15-R18 / dup-only,26,26,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R15-R18-declined+dup,readme:l2-versions,README.md:150,R15-R18 / declined+dup,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R15-R18-nomesh,readme:l2-versions,README.md:150,R15-R18 / nomesh,31,31,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R15-R18-pct,readme:l2-versions,README.md:150,R15-R18 / pass %,80.4,80.4,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-nomarker-parts,readme:l2-versions,README.md:151,nomarker / parts,240,240,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-nomarker-pass,readme:l2-versions,README.md:151,nomarker / pass,188,188,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-nomarker-clean,readme:l2-versions,README.md:151,nomarker / clean,151,151,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-nomarker-declined-only,readme:l2-versions,README.md:151,nomarker / declined-only,22,22,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-nomarker-dup-only,readme:l2-versions,README.md:151,nomarker / dup-only,15,15,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-nomarker-declined+dup,readme:l2-versions,README.md:151,nomarker / declined+dup,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-nomarker-nomesh,readme:l2-versions,README.md:151,nomarker / nomesh,52,52,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-nomarker-pct,readme:l2-versions,README.md:151,nomarker / pass %,78.3,78.3,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R23-R24-parts,readme:l2-versions,README.md:152,R23-R24 / parts,30,30,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R23-R24-pass,readme:l2-versions,README.md:152,R23-R24 / pass,28,28,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R23-R24-clean,readme:l2-versions,README.md:152,R23-R24 / clean,22,22,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R23-R24-declined-only,readme:l2-versions,README.md:152,R23-R24 / declined-only,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R23-R24-dup-only,readme:l2-versions,README.md:152,R23-R24 / dup-only,6,6,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R23-R24-declined+dup,readme:l2-versions,README.md:152,R23-R24 / declined+dup,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R23-R24-nomesh,readme:l2-versions,README.md:152,R23-R24 / nomesh,2,2,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R23-R24-pct,readme:l2-versions,README.md:152,R23-R24 / pass %,93.3,93.3,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R25+-parts,readme:l2-versions,README.md:153,R25+ / parts,5,5,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R25+-pass,readme:l2-versions,README.md:153,R25+ / pass,5,5,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R25+-clean,readme:l2-versions,README.md:153,R25+ / clean,3,3,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R25+-declined-only,readme:l2-versions,README.md:153,R25+ / declined-only,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R25+-dup-only,readme:l2-versions,README.md:153,R25+ / dup-only,2,2,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R25+-declined+dup,readme:l2-versions,README.md:153,R25+ / declined+dup,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R25+-nomesh,readme:l2-versions,README.md:153,R25+ / nomesh,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-R25+-pct,readme:l2-versions,README.md:153,R25+ / pass %,100,100.0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-V-passsum,readme:l2-versions,README.md:154,All row pass total,1280,1280,fitness/history.jsonl last accepted row,PASS,,PASS,MATCH
+README-ES-V-R19-R21-parts,readme-es:l2-versions,README.es.md:157,R19-R21 / parts,948,948,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R19-R21-pass,readme-es:l2-versions,README.es.md:157,R19-R21 / pass,932,932,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R19-R21-clean,readme-es:l2-versions,README.es.md:157,R19-R21 / clean,238,238,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R19-R21-declined-only,readme-es:l2-versions,README.es.md:157,R19-R21 / declined-only,3,3,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R19-R21-dup-only,readme-es:l2-versions,README.es.md:157,R19-R21 / dup-only,631,631,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R19-R21-declined+dup,readme-es:l2-versions,README.es.md:157,R19-R21 / declined+dup,60,60,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R19-R21-nomesh,readme-es:l2-versions,README.es.md:157,R19-R21 / nomesh,16,16,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R19-R21-pct,readme-es:l2-versions,README.es.md:157,R19-R21 / pass %,98.3,98.3,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R15-R18-parts,readme-es:l2-versions,README.es.md:158,R15-R18 / parts,158,158,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R15-R18-pass,readme-es:l2-versions,README.es.md:158,R15-R18 / pass,127,127,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R15-R18-clean,readme-es:l2-versions,README.es.md:158,R15-R18 / clean,101,101,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R15-R18-declined-only,readme-es:l2-versions,README.es.md:158,R15-R18 / declined-only,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R15-R18-dup-only,readme-es:l2-versions,README.es.md:158,R15-R18 / dup-only,26,26,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R15-R18-declined+dup,readme-es:l2-versions,README.es.md:158,R15-R18 / declined+dup,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R15-R18-nomesh,readme-es:l2-versions,README.es.md:158,R15-R18 / nomesh,31,31,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R15-R18-pct,readme-es:l2-versions,README.es.md:158,R15-R18 / pass %,80.4,80.4,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-nomarker-parts,readme-es:l2-versions,README.es.md:159,nomarker / parts,240,240,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-nomarker-pass,readme-es:l2-versions,README.es.md:159,nomarker / pass,188,188,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-nomarker-clean,readme-es:l2-versions,README.es.md:159,nomarker / clean,151,151,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-nomarker-declined-only,readme-es:l2-versions,README.es.md:159,nomarker / declined-only,22,22,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-nomarker-dup-only,readme-es:l2-versions,README.es.md:159,nomarker / dup-only,15,15,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-nomarker-declined+dup,readme-es:l2-versions,README.es.md:159,nomarker / declined+dup,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-nomarker-nomesh,readme-es:l2-versions,README.es.md:159,nomarker / nomesh,52,52,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-nomarker-pct,readme-es:l2-versions,README.es.md:159,nomarker / pass %,78.3,78.3,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R23-R24-parts,readme-es:l2-versions,README.es.md:160,R23-R24 / parts,30,30,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R23-R24-pass,readme-es:l2-versions,README.es.md:160,R23-R24 / pass,28,28,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R23-R24-clean,readme-es:l2-versions,README.es.md:160,R23-R24 / clean,22,22,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R23-R24-declined-only,readme-es:l2-versions,README.es.md:160,R23-R24 / declined-only,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R23-R24-dup-only,readme-es:l2-versions,README.es.md:160,R23-R24 / dup-only,6,6,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R23-R24-declined+dup,readme-es:l2-versions,README.es.md:160,R23-R24 / declined+dup,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R23-R24-nomesh,readme-es:l2-versions,README.es.md:160,R23-R24 / nomesh,2,2,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R23-R24-pct,readme-es:l2-versions,README.es.md:160,R23-R24 / pass %,93.3,93.3,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R25+-parts,readme-es:l2-versions,README.es.md:161,R25+ / parts,5,5,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R25+-pass,readme-es:l2-versions,README.es.md:161,R25+ / pass,5,5,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R25+-clean,readme-es:l2-versions,README.es.md:161,R25+ / clean,3,3,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R25+-declined-only,readme-es:l2-versions,README.es.md:161,R25+ / declined-only,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R25+-dup-only,readme-es:l2-versions,README.es.md:161,R25+ / dup-only,2,2,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R25+-declined+dup,readme-es:l2-versions,README.es.md:161,R25+ / declined+dup,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R25+-nomesh,readme-es:l2-versions,README.es.md:161,R25+ / nomesh,0,0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-R25+-pct,readme-es:l2-versions,README.es.md:161,R25+ / pass %,100,100.0,"fitness/reports/20261212T020324Z-9a461f.json (dev l2 population, dyn-175 bucket)",PASS,,PASS,MATCH
+README-ES-V-passsum,readme-es:l2-versions,README.es.md:162,All row pass total,1280,1280,fitness/history.jsonl last accepted row,PASS,,PASS,MATCH
+INDEX-V-passsum,index:l2-versions,site/index.html:115,Pass column sum vs L2 headline numerator,1280,1280,fitness/history.jsonl last accepted row,PASS,,PASS,MATCH
+INDEX-R25-parts,index:versions,site/index.html:123,R25-R32 Dev parts (l2 pop),5,5,fitness/reports/20261212T020324Z-9a461f.json,PASS,,PASS,MATCH
+README-R25-parts,readme:versions,README.md:156,R25-R32 Dev parts (l2 pop),5,5,fitness/reports/20261212T020324Z-9a461f.json,PASS,,PASS,MATCH
+INDEX-R25-files,index:versions,site/index.html:123,R25-R32 Dev files,6,6,fitness/reports/20261212T020324Z-9a461f.json,PASS,,PASS,MATCH
+INDEX-R18,index:versions,site/index.html:123,R18 pass/total,14/29,14/29,fitness/reports/20261212T020324Z-9a461f.json,PASS,,PASS,MATCH
+INDEX-R18-rate,index:versions,site/index.html:123,R18 pass %,48.3,48.3,fitness/reports/20261212T020324Z-9a461f.json,PASS,,PASS,MATCH
+README-R18-rate,readme:versions,README.md:159,R18 pass % (README prose),48.3,48.3,fitness/reports/20261212T020324Z-9a461f.json,PASS,,PASS,MATCH
+INDEX-154,index:versions,site/index.html:115,no-marker parts carrying only V5R8-R14 tokens (byte scan),154,verbatim in committed note (docs/evidence/2026-11-29-phase4-fidelity-and-laws.md:207),docs/evidence/2026-11-29-phase4-fidelity-and-laws.md,PASS,"2026-11-29 byte scan; the current detector labels the pre-R15 subset differently, so not recomputed as a pass/fail",PASS,MATCH
+README-DECLINED-102,readme:prose-declined,README.md:102,passing parts that declined geometry,85,85,fitness/reports/20261212T020324Z-9a461f.json quality.declined_total>0 / dup_pin_loops>0,PASS,,PASS,MATCH
+README-DECLINED-122,readme:prose-declined,README.md:122,passing parts that declined geometry,85,85,fitness/reports/20261212T020324Z-9a461f.json quality.declined_total>0 / dup_pin_loops>0,PASS,,PASS,MATCH
+README-DECLINED-233,readme:prose-declined,README.md:233,passing parts that declined geometry,84,85,fitness/reports/20261212T020324Z-9a461f.json quality.declined_total>0 / dup_pin_loops>0,FAIL,,FAIL,MATCH
+README-DUPPIN-103,readme:prose-duppin,README.md:103,passing parts depending on dup-pin,740,740,fitness/reports/20261212T020324Z-9a461f.json quality.declined_total>0 / dup_pin_loops>0,PASS,,PASS,MATCH
+README-DUPPIN-234,readme:prose-duppin,README.md:234,passing parts depending on dup-pin,732,740,fitness/reports/20261212T020324Z-9a461f.json quality.declined_total>0 / dup_pin_loops>0,FAIL,,FAIL,MATCH
+README-ES-DECLINED-106,readme-es:prose-declined,README.es.md:106,passing parts that declined geometry,85,85,fitness/reports/20261212T020324Z-9a461f.json quality.declined_total>0 / dup_pin_loops>0,PASS,,PASS,MATCH
+README-ES-DECLINED-126,readme-es:prose-declined,README.es.md:126,passing parts that declined geometry,84,85,fitness/reports/20261212T020324Z-9a461f.json quality.declined_total>0 / dup_pin_loops>0,FAIL,,FAIL,MATCH
+README-ES-DECLINED-245,readme-es:prose-declined,README.es.md:245,passing parts that declined geometry,84,85,fitness/reports/20261212T020324Z-9a461f.json quality.declined_total>0 / dup_pin_loops>0,FAIL,,FAIL,MATCH
+README-ES-DUPPIN-107,readme-es:prose-duppin,README.es.md:107,passing parts depending on dup-pin,740,740,fitness/reports/20261212T020324Z-9a461f.json quality.declined_total>0 / dup_pin_loops>0,PASS,,PASS,MATCH
+README-ES-DUPPIN-246,readme-es:prose-duppin,README.es.md:246,passing parts depending on dup-pin,732,740,fitness/reports/20261212T020324Z-9a461f.json quality.declined_total>0 / dup_pin_loops>0,FAIL,,FAIL,MATCH
+INDEX-DECLINED-85,index:l2-quality,site/index.html:111,overlapping declined count,85,85,fitness/reports/20261212T020324Z-9a461f.json quality.declined_total>0 / dup_pin_loops>0,PASS,,PASS,MATCH
+INDEX-DUPPIN-740,index:l2-quality,site/index.html:111,overlapping dup-pin count,740,740,fitness/reports/20261212T020324Z-9a461f.json quality.declined_total>0 / dup_pin_loops>0,PASS,,PASS,MATCH
+INDEX-NOMARKER-137,index:when-not,site/index.html:137,no-marker pass rate in prose,78.3,78.3,fitness/reports/20261212T020324Z-9a461f.json,PASS,dyn-192 fixed the index to 78.3% (188/240),PASS,MATCH
+README-NOMARKER-266,readme:when-not,README.md:266,no-marker pass rate in prose,78.3,78.3,fitness/reports/20261212T020324Z-9a461f.json,PASS,dyn-192 fixed the index to 78.3% (188/240),PASS,MATCH
+README-ES-NOMARKER-280,readme-es:when-not,README.es.md:280,no-marker pass rate in prose,68.3,78.3,fitness/reports/20261212T020324Z-9a461f.json,FAIL,dyn-192 fixed the index to 78.3% (188/240),FAIL,MATCH
+INDEX-MEASURABLE-53,index:when-not,site/index.html:136,declined parts with measurable area,53,53,"docs/evidence/data/phase4-f-int.csv (dev rows, any *_mm2 > 0)",PASS,,PASS,MATCH
+README-FINT-53,readme:fint,README.md:136,F_int measurable declined count,53,53,docs/evidence/data/phase4-f-int.csv,PASS,,PASS,MATCH
+README-FINT-1352,readme:fint,README.md:136,F_int exporting denominator,"1,352",verbatim in committed note (docs/evidence/2026-11-29-phase4-fidelity-and-laws.md:119),docs/evidence/2026-11-29-phase4-fidelity-and-laws.md,PASS,,PASS,MATCH
+EXT-AUDI-002,index:external,site/index.html:111,Audi net missing area 0.02%,0.02%,verbatim (docs/evidence/2026-11-29-phase3-dup-pin-ablation.md:86),docs/evidence/2026-11-29-phase3-dup-pin-ablation.md,PASS,verbatim in committed note; not recomputed from a CSV here,PASS,MATCH
+EXT-DUCATI-000,index:external,site/index.html:111,Ducati net missing area 0.00%,0.00%,verbatim (docs/evidence/2026-11-29-phase3-dup-pin-ablation.md:88),docs/evidence/2026-11-29-phase3-dup-pin-ablation.md,PASS,verbatim in committed note; not recomputed from a CSV here,PASS,MATCH
+EXT-AUDI-2154,index:external,site/index.html:111,Audi missing with dup-pin off 21.54%,21.54%,verbatim (docs/evidence/2026-11-29-phase3-dup-pin-ablation.md:87),docs/evidence/2026-11-29-phase3-dup-pin-ablation.md,PASS,verbatim in committed note; not recomputed from a CSV here,PASS,MATCH
+EXT-DUCATI-656,index:external,site/index.html:111,Ducati missing with dup-pin off 6.56%,6.56%,verbatim (docs/evidence/2026-11-29-phase3-dup-pin-ablation.md:89),docs/evidence/2026-11-29-phase3-dup-pin-ablation.md,PASS,verbatim in committed note; not recomputed from a CSV here,PASS,MATCH
+EXT-282,index:external,site/index.html:111,dup-pin triangle share,28.2,28.2,docs/evidence/data/phase3-dup-pin-ablation-l2.csv (dev both-pass rows),PASS,,PASS,MATCH
+README-ABL-625,readme:ablation,README.md:130,closed shells carried by the weld,625,625,docs/evidence/data/phase3-dup-pin-ablation-l2.csv closed_baseline on both-pass rows,PASS,,PASS,MATCH
+README-ABL-ONEPART,readme:ablation,README.md:129,weld moves L2 by one part (1247 -> 1246),1,1,docs/evidence/data/phase3-dup-pin-ablation-l2.csv (dev baseline-pass rows minus ablated-pass rows),PASS,,PASS,MATCH
+README-CE-956,readme:curve-entry,README.md:114,dup law on checkable loops %,95.6,95.6,docs/evidence/data/curve-entries-analysis-summary.csv dup_law...skipref_rate,PASS,,PASS,MATCH
+README-CE-904,readme:curve-entry,README.md:115,welded loops that cannot be checked %,90.4,90.4,docs/evidence/data/curve-entries-analysis-summary.csv coverage ce_loops_untested/total,PASS,,PASS,MATCH
+INDEX-BASEA-L2,index:baselines,site/index.html:128,Baseline A L2 counts,"1,249/57","1,249/57",fitness/history.jsonl 20261129T192008Z-6b280b,PASS,,PASS,MATCH
+README-BASEA-devpct,readme:baselines,README.md:165,Baseline A Dev L2 %,90.44,90.44,fitness/history.jsonl 20261129T192008Z-6b280b,PASS,,PASS,MATCH
+README-BASEA-devpass,readme:baselines,README.md:165,Baseline A Dev L2 pass,1249,"1,249",fitness/history.jsonl 20261129T192008Z-6b280b,PASS,,PASS,MATCH
+README-BASEA-hopct,readme:baselines,README.md:165,Baseline A held-out L2 %,93.44,93.44,fitness/history.jsonl 20261129T192008Z-6b280b,PASS,,PASS,MATCH
+README-BASEA-run,readme:baselines,README.md:165,Baseline A run id present,True,True,fitness/history.jsonl,PASS,,PASS,MATCH
+README-ES-BASEA-devpct,readme-es:baselines,README.es.md:173,Baseline A Dev L2 %,90.44,90.44,fitness/history.jsonl 20261129T192008Z-6b280b,PASS,,PASS,MATCH
+README-ES-BASEA-devpass,readme-es:baselines,README.es.md:173,Baseline A Dev L2 pass,1249,"1,249",fitness/history.jsonl 20261129T192008Z-6b280b,PASS,,PASS,MATCH
+README-ES-BASEA-hopct,readme-es:baselines,README.es.md:173,Baseline A held-out L2 %,93.44,93.44,fitness/history.jsonl 20261129T192008Z-6b280b,PASS,,PASS,MATCH
+README-ES-BASEA-run,readme-es:baselines,README.es.md:173,Baseline A run id present,True,True,fitness/history.jsonl,PASS,,PASS,MATCH
+GRD-GAINS-DEV,grind:headline,site/grind.html:22,Dev gains since 6b280b (grind lead),31,31,per-part join 6b280b -> latest report,PASS,,PASS,MATCH
+GRD-GAINS-HO,grind:headline,site/grind.html:22,held-out gains since 6b280b,4,4,per-part join 6b280b -> latest report,PASS,,PASS,MATCH
+GRD-GAINS-LOSS,grind:headline,site/grind.html:22,losses since 6b280b ('no losses'),0,0,per-part join 6b280b -> latest report,PASS,,PASS,MATCH
+INDEX-EXACT530,index:exact,site/index.html:135,dyn-125 exact count,530,530,docs/evidence/data/dyn-125-dev-summary.csv all_dev_parts,PASS,,PASS,MATCH
+INDEX-EXACTPCT,index:exact,site/index.html:135,dyn-125 exact %,38.38,38.38,docs/evidence/data/dyn-125-dev-summary.csv all_dev_parts,PASS,,PASS,MATCH
+README-EXACT530,readme:exact,README.md:60,dyn-125 exact count,530,530,docs/evidence/data/dyn-125-dev-summary.csv all_dev_parts,PASS,,PASS,MATCH
+README-EXACTPCT,readme:exact,README.md:60,dyn-125 exact %,38.38,38.38,docs/evidence/data/dyn-125-dev-summary.csv all_dev_parts,PASS,,PASS,MATCH
+README-ES-EXACT530,readme-es:exact,README.es.md:62,dyn-125 exact count,530,530,docs/evidence/data/dyn-125-dev-summary.csv all_dev_parts,PASS,,PASS,MATCH
+README-ES-EXACTPCT,readme-es:exact,README.es.md:62,dyn-125 exact %,38.38,38.38,docs/evidence/data/dyn-125-dev-summary.csv all_dev_parts,PASS,,PASS,MATCH
+EXACT-STEP-EXACT530,exact-step:exact,site/exact-step.html:30,dyn-125 exact count,530,530,docs/evidence/data/dyn-125-dev-summary.csv all_dev_parts,PASS,,PASS,MATCH
+EXACT-STEP-EXACTPCT,exact-step:exact,site/exact-step.html:30,dyn-125 exact %,38.38,38.38,docs/evidence/data/dyn-125-dev-summary.csv all_dev_parts,PASS,,PASS,MATCH
+README-WAVE5,readme:exact,README.md:60,wave-5 exact count/%,502 (36.35%),502 (36.35%),docs/evidence/data/dyn-125-dev-summary.csv wave5 columns,PASS,,PASS,MATCH
+README-ES-WAVE5,readme-es:exact,README.es.md:62,wave-5 exact count/%,502 (36.35%),502 (36.35%),docs/evidence/data/dyn-125-dev-summary.csv wave5 columns,PASS,,PASS,MATCH
+IDX-CHART-WINDOW,index:chart,site/index.html:43,chart window dates,2026-11-10..2026-12-12,2026-11-10..2026-12-12,fitness/history.jsonl last accepted row,PASS,,PASS,MATCH
+GRD-PHASE4,grind:headline,site/grind.html:21,Phase 4 close %/dates,74.80% on 2026-11-13 (2026-11-10 baseline),74.80% on 2026-11-13 (2026-11-10 baseline),fitness/history.jsonl 20261113T231506Z-c2ab64,PASS,,PASS,MATCH
+GRD-PHASE4-DAYS,grind:headline,site/grind.html:21,elapsed days baseline->close,3,3,arithmetic on the two stated dates,PASS,,PASS,MATCH
+GRD-FC-386,grind:fail-closed,site/grind.html:102,fail-closed card heading count,386,386,site/grind-data.js fail_closed_stores.rows sum,PASS,,PASS,MATCH
+GRD-FC-PARTITION,grind:fail-closed,site/grind.html:102,269 fail-closed + 117 exported-but-failing source line,269+117,269+117,site/grind-data.js fail_closed_stores.rows,PASS,,PASS,MATCH
+GRD-TL3B,grind:timeline,site/grind-data.js:1,stage 3b big form,0/654 -> 465/661,0/654 -> 465/661,docs/evidence/2026-11-10-node-streams.md stage-3b corrected rates,PASS,verbatim at docs/evidence/2026-11-10-node-streams.md:358,PASS,MATCH
+GRD-LATEST-RUN,grind:classes,site/grind-data.js:1,grind-data latest run id,20261212T020324Z-9a461f,20261212T020324Z-9a461f,fitness/history.jsonl last accepted row,PASS,,PASS,MATCH
+GRD-LATEST-DEV,grind:classes,site/grind-data.js:1,grind-data latest Dev pass/total,1280/1381,1280/1381,fitness/history.jsonl last accepted row,PASS,,PASS,MATCH
+GRD-HIST-9044,grind:headline,site/grind.html:19,historical grind rate/count,"90.44% (1,249)","90.44% (1,249)",fitness/history.jsonl 20261129T192008Z-6b280b,PASS,,PASS,MATCH
+GRD-W28-GAIN,grind:headline,site/grind.html:19,W28 Dev gains c85026->6b280b,2,2,per-part join c85026 -> 6b280b,PASS,,PASS,MATCH
+GRD-W28-13,grind:headline,site/grind.html:19,W28 parts changed,13,verbatim (docs/evidence/2026-11-29-w28-evaluation.md:38),docs/evidence/2026-11-29-w28-evaluation.md,PASS,,PASS,MATCH
+GRD-W26-GAIN,grind:headline,site/grind.html:20,W26 Dev gains 38c46d->c85026,80,80,per-part join 38c46d -> c85026,PASS,,PASS,MATCH
+README-W26W28-82,readme:prose,README.md:122,W26/W28 see-body parts without oracle (= W26 gains + W28 gains),82,82,per-part joins 38c46d -> c85026 (W26) and c85026 -> 6b280b (W28),PASS,,PASS,MATCH
+README-ES-W26W28-82,readme-es:prose,README.es.md:126,W26/W28 see-body parts without oracle (= W26 gains + W28 gains),82,82,per-part joins 38c46d -> c85026 (W26) and c85026 -> 6b280b (W28),PASS,,PASS,MATCH
+GRD-LATEST-LEAD,grind:headline,site/grind.html:22,latest lead rate/counts,"92.69% (1,280, 61/61)","92.69% (1,280, 61/61)",fitness/history.jsonl last accepted row,PASS,,PASS,MATCH
+GRD-SUB-ARITH,grind:headline,site/grind.html:21,Submarino 742/757 arithmetic,98.02,98.02,"arithmetic on the stated counts (external snapshot, corpus not committed)",PASS,,PASS,MATCH
+GRD-SUB-5892,grind:headline,site/grind.html:21,marathon Submarino 58.92% origin,58.92%,no committed Submarino report in the checked artifacts,-,ND,"external 757-part snapshot; arithmetic for 92.87% (703/757) is checkable, the 58.92% baseline is not in committed evidence",ND,MATCH
+GRD-CENSUS-undecoded-variant,grind:census,site/grind-data.js:1,2026-11-10 census undecoded-variant,1024,1024,fitness/reports/20261110T172440Z-3ea53d.json splits.*.l2,PASS,,PASS,MATCH
+GRD-CENSUS-missing-geometry-store,grind:census,site/grind-data.js:1,2026-11-10 census missing-geometry-store,313,313,fitness/reports/20261110T172440Z-3ea53d.json splits.*.l2,PASS,,PASS,MATCH
+GRD-CENSUS-malformed-store-header,grind:census,site/grind-data.js:1,2026-11-10 census malformed-store-header,29,29,fitness/reports/20261110T172440Z-3ea53d.json splits.*.l2,PASS,,PASS,MATCH
+GRD-CENSUS-pass,grind:census,site/grind-data.js:1,2026-11-10 census pass,76,76,fitness/reports/20261110T172440Z-3ea53d.json splits.*.l2,PASS,,PASS,MATCH
+GRD-TL-259,grind:timeline,site/grind-data.js:1,"259 nodes, 127 files, 100% decode","259 nodes, 127 files, 100% decode",verbatim (docs/evidence/marathon/2026-11-22-round-v3-close.md:26),docs/evidence/marathon/2026-11-22-round-v3-close.md,PASS,primary marathon note (dyn-201 located these under docs/evidence/marathon/),PASS,MATCH
+GRD-TL-275,grind:timeline,site/grind-data.js:1,not-manifold 275 -> 40,not-manifold 275 -> 40,verbatim (docs/evidence/marathon/w1b-progress.md:77),docs/evidence/marathon/w1b-progress.md,PASS,primary marathon note (dyn-201 located these under docs/evidence/marathon/),PASS,MATCH
+GRD-TL-35,grind:timeline,site/grind-data.js:1,raw-array law cracks 35,raw-array law cracks 35,only in handoff/archive prose (docs/agents/handoff-2026-11-11.md:1015),docs/agents/handoff-2026-11-11.md,ND,"verbatim in a handoff, not in a committed evidence note; dyn-175 definition keeps it unsubstantiated",ND,MATCH
+README-DYN81,readme:dyn81,README.md:61,dyn81 candidates/controls,92/92+2,92/92+2,docs/evidence/data/dyn81-record-set-exact-summary.csv,PASS,,PASS,MATCH
+README-DYN81-FACES,readme:dyn81,README.md:61,dyn81 faces/rows,984/94,984/94,docs/evidence/data/dyn81-record-set-exact-summary.csv,PASS,,PASS,MATCH
+README-TR1700-09,readme:tr1700,README.md:62,TR-1700 steps over 50%,0/9,0/9,docs/evidence/data/issue83-wave6-summary.csv verdict rows,PASS,,PASS,MATCH
+README-TR1700-FACES,readme:tr1700,README.md:62,half-cylinder matched faces,"14,098/442,668 (3.18%)","14,098/442,668 (3.18%)",docs/evidence/data/issue83-wave6-summary.csv faces rows,PASS,,PASS,MATCH
+README-L3-SPLIT,readme:l3,README.md:49,L3 construct split decoded/negative/open,14/3/6,14/3/6,docs/evidence/data/br6-l3-claims.csv,PASS,,PASS,MATCH
+README-CEILING-ARITH,readme:ceiling,README.md:198,honest ceiling arithmetic,"1,333 (96.52%)","1,333 (96.52%)",arithmetic: 1381-48 documented negatives (see note),PASS,,PASS,MATCH
+README-CEILING-48,readme:ceiling,README.md:195,48 documented negatives among the 101 failures,48=44+4,verbatim (docs/evidence/2026-12-11-dyn-129-l2-l1-ceiling-census.md:49),docs/evidence/2026-12-11-dyn-129-l2-l1-ceiling-census.md,PASS,,PASS,MATCH
+README-PARITY-RUST,readme:parity,README.md:47,"Python/native Rust parity 3,266/3,266","3,266/3,266",verbatim (docs/evidence/2026-11-29-t4-parity-local-recheck.md:23),docs/evidence/2026-11-29-t4-parity-local-recheck.md,PASS,verbatim in committed note; no CSV recomputation in this audit,PASS,MATCH
+README-PARITY-WASM,readme:parity,README.md:47,"Python/WASM parity 1,442/1,442","1,442/1,442",verbatim (docs/evidence/2026-11-29-t4-parity-local-recheck.md:23),docs/evidence/2026-11-29-t4-parity-local-recheck.md,PASS,verbatim in committed note; no CSV recomputation in this audit,PASS,MATCH
+IDX-S42-756,index:s42,site/index.html:61,hosted S42 meshes,756,756,site/viewer/assets/s42/assembly.json instances,PASS,,PASS,MATCH
+README-S42-756,readme:s42,README.md:19,README S42 reachable unique meshes,756,756,site/viewer/assets/s42/assembly.json instances,PASS,,PASS,MATCH
