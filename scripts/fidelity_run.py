@@ -28,14 +28,13 @@ Diff definitions (§3.2):
 - **L1 slice** (V1): the inspect document is compared by
   parsed-document equality — recursive structural equality, object key
   sets equal, arrays equal in order, numbers equal with the int/float
-  distinction preserved. A failed run is compared by refusal on both
-  sides: the Python side's exit 1 on the shipped seam is the fitness
-  class ``crash`` — except the documented non-container refusal,
-  which the Python runner labels ``not-catia-container`` — and the
-  port's stderr JSON line carries the single-class L1 vocabulary
-  (``crash``, ``bin/fidelity-cli.rs``). A twin refusal is a match
-  even though the labels differ by design until the port's own
-  parity change.
+  distinction preserved. A failed run is compared by refusal class on
+  both sides: the Python side's exit 1 on the shipped seam is the
+  fitness class ``crash`` — except the documented non-container
+  refusal, which the Python runner labels ``not-catia-container`` —
+  and the port's stderr JSON line carries the same L1 vocabulary
+  (``bin/fidelity-cli.rs``; the port took the runner's label at
+  N-104). A twin refusal is a match only when the classes are equal.
 - **L2 export slice** (V2 + V3): the export summary is compared by
   parsed-document equality AND the PLY bytes byte-identical; a failed
   run is compared by ``error_class`` string equality (the geometry
@@ -123,10 +122,12 @@ NOTMANIFOLD_CENSUS_PATH = DATA_DIR / "stage14-notmanifold-mechanism.csv"
 #: have; the note names that arithmetic per family.
 COMPOSITE_FAMILY_SEATS = 100
 
-#: The L1 slice's single error class (see the module docstring and
+#: The L1 slice's generic error class (see the module docstring and
 #: ``port/src/bin/fidelity-cli.rs``): the Python side's exit 1 on the
-#: shipped inspect seam is the fitness class ``crash``.
+#: shipped inspect seam is the fitness class ``crash`` unless it is the
+#: documented non-container refusal (:data:`L1_NOT_CATIA_CONTAINER`).
 L1_PYTHON_ERROR_CLASS = "crash"
+L1_NOT_CATIA_CONTAINER = "not-catia-container"
 
 #: The fail-closed classes the V2 sample biases toward (ticket #41:
 #: "biased to non-composite exports AND to fail-closed classes:
@@ -417,7 +418,7 @@ def l1_python_error_class(py: SeamResult) -> str:
     exit-1 failure keeps the single ``crash`` class.
     """
     if b"not a CATIA V5 container" in py.stderr:
-        return "not-catia-container"
+        return L1_NOT_CATIA_CONTAINER
     return L1_PYTHON_ERROR_CLASS
 
 
@@ -469,9 +470,10 @@ def compare_row(py: SeamResult, port: SeamResult, timeout: float) -> tuple[str, 
         port_class = parse_error_class(port)
         if port_class is None:
             return OUTCOME_HARNESS_ERROR, f"port stderr is not an error-class JSON line: {port.stderr[:200]!r}"
-        if port_class == L1_PYTHON_ERROR_CLASS:
+        py_class = l1_python_error_class(py)
+        if port_class == py_class:
             return OUTCOME_MATCH, ""
-        return OUTCOME_CLASS_MISMATCH, f"error_class python={l1_python_error_class(py)} port={port_class}"
+        return OUTCOME_CLASS_MISMATCH, f"error_class python={py_class} port={port_class}"
     if py.ok and port.ok:
         py_doc, err = parse_summary(py)
         if err:

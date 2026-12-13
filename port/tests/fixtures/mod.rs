@@ -1424,7 +1424,7 @@ pub const NO_SURFACE_CURVES: &[u8] = &[
     0x00, 0x00, 0x00, 0x00, 0x08, 0x1e, 0x43, 0x42, 0x5f, 0x5f, 0x45, 0x4e, 0x44, 0x00,
 ];
 
-/// 16 bytes: the inspect seam's crash-class refusal (and the export seam's store-less missing-geometry-store)
+/// 16 bytes: the inspect seam's not-catia-container refusal (and the export seam's store-less missing-geometry-store)
 ///
 /// fixtures_gen.build_fixture(kind="part", seed=0, variant='short-file');
 /// 16 bytes.

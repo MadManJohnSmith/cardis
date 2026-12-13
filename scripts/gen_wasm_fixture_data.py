@@ -87,7 +87,7 @@ SUBSET: list[tuple[str, str | None, str]] = [
     (
         "SHORT_FILE",
         "short-file",
-        "16 bytes: the inspect seam's crash-class refusal (and the "
+        "16 bytes: the inspect seam's not-catia-container refusal (and the "
         "export seam's store-less missing-geometry-store)",
     ),
 ]

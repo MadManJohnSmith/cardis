@@ -2,9 +2,9 @@
 
 Two pinned contracts, both measured against the real seams:
 
-1. **Engine parity** — ``fast`` matches the Python classification
-   vocabulary, and the native ``rust`` engine differs only on the
-   documented short-file refusal label. Both gate-score every A2 fixture
+1. **Engine parity** — ``fast`` and the native ``rust`` engine match
+   the Python classification vocabulary, the documented short-file
+   refusal label included (N-104). Both gate-score every A2 fixture
    variant with the same detected_version, kind and full L2 record. Error
    ``detail`` prose is excluded (the never-compared-bite-wise rule, spec
    §3.2). The parity pins run through
@@ -257,23 +257,12 @@ def test_engine_parity_over_every_fixture_variant(tmp_path: Path) -> None:
     fast_summary, fast_csv = _run_sweep_to(root, "fast", tmp_path)
 
     assert base_summary["files"] == rust_summary["files"] == fast_summary["files"]
-    # The Python L1 runner has a more specific documented-refusal label;
-    # the port vocabulary remains unchanged until its own parity change.
-    expected_port_classifications = dict(base_summary["classifications"])
-    expected_port_classifications["crash"] = expected_port_classifications.get("crash", 0) + 1
-    expected_port_classifications.pop("not-catia-container")
-    assert rust_summary["classifications"] == expected_port_classifications
+    assert rust_summary["classifications"] == base_summary["classifications"]
+    assert fast_summary["classifications"] == base_summary["classifications"]
     assert rust_summary["l2_statuses"] == base_summary["l2_statuses"]
-    # The fast Python engine shares the runner classification, so it
-    # diverges nowhere; only the Rust port (unchanged vocabulary) differs,
-    # on exactly the documented refusal label.
-    count, divergences = compare_sweep_csvs(base_csv, fast_csv)
-    assert count == 0, "fast engine should share the new label: " + "; ".join(divergences)
-    count, divergences = compare_sweep_csvs(base_csv, rust_csv)
-    assert count == 1, "expected only the documented refusal label change: " + "; ".join(
-        divergences
-    )
-    assert "short-file.CATPart: classification:" in divergences[0]
+    for candidate_csv in (fast_csv, rust_csv):
+        count, divergences = compare_sweep_csvs(base_csv, candidate_csv)
+        assert count == 0, "; ".join(divergences)
 
 
 def test_engine_parity_exercises_crash_and_export_failures(tmp_path: Path) -> None:
@@ -285,9 +274,9 @@ def test_engine_parity_exercises_crash_and_export_failures(tmp_path: Path) -> No
     base_summary, base_csv = _run_sweep_to(root, ENGINE_PYTHON, tmp_path)
     assert "not-catia-container" in base_summary["classifications"]
     rust_summary, rust_csv = _run_sweep_to(root, "rust", tmp_path)
+    assert rust_summary["classifications"]["not-catia-container"] == 1
     count, divergences = compare_sweep_csvs(base_csv, rust_csv)
-    assert count == 1
-    assert len(divergences) == 1 and "short-file.CATPart: classification:" in divergences[0]
+    assert count == 0, "; ".join(divergences)
     with base_csv.open(newline="", encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))
     export_classes = {row["l2_error_class"] for row in rows if row["l2_error_class"]}

@@ -84,7 +84,7 @@ pub struct HeaderInfo {
 /// Fails closed with [`HeaderError`] when fewer than 32 bytes are
 /// available: the 32-byte header is the smallest documented structure,
 /// and a shorter buffer is not a CATIA V5 container (the fitness runner
-/// classifies such truncations as crashes). The magic is reported as
+/// classifies such truncations as ``not-catia-container``). The magic is reported as
 /// observed — it is *not* verified here, because 6 corpus files are
 /// known to lack it and the tool must still describe them.
 pub fn parse_header(head: &[u8]) -> Result<HeaderInfo, HeaderError> {

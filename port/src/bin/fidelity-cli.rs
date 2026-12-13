@@ -23,21 +23,18 @@
 //!
 //! # The error-class vocabularies
 //!
-//! Inspect (L1, one class: ``crash``): the inspect seam's L1-reachable
-//! failure surface is exactly the two documented file-level refusals
-//! of ``build_inspect_report`` (its docstring; the twins' raise sites):
-//! the short-buffer :class:`ValueError` and path-level
-//! :class:`OSError`. The Python side's own classification for every
-//! one of them is the fitness class ``crash``
-//! (``src/catpart/fitness/runner.py::_classify_file``: "``crash``
-//! covers every exception raised while producing the output — the
-//! documented file-level refusals ... as well as unexpected parser
-//! exceptions"; the A2 fixture table pins the same mapping —
-//! ``short-file`` → "the ``crash`` class"). This seam therefore emits
-//! ``{"error_class": "crash", "detail": ...}`` for both refusals: the
-//! vocabulary matches the Python side exactly for the L1-reachable
-//! classes, and the ``detail`` prose (never compared byte-wise, §3.2)
-//! keeps the two refusal modes distinguishable for humans.
+//! Inspect (L1, two classes): the inspect seam's L1-reachable failure
+//! surface is exactly the two documented file-level refusals of
+//! ``build_inspect_report`` (its docstring; the twins' raise sites):
+//! the short-buffer ``NotACatiaContainerError`` (a :class:`ValueError`)
+//! and the path-level :class:`OSError`. This seam emits the Python
+//! side's own fitness class for each
+//! (``src/catpart/fitness/runner.py::_classify_file``):
+//! ``{"error_class": "not-catia-container", ...}`` for the short buffer
+//! (the documented non-container refusal; N-104 aligned the port with
+//! the runner's label) and ``{"error_class": "crash", ...}`` for the
+//! path-level refusal. The ``detail`` prose is never compared byte-wise
+//! (§3.2).
 //!
 //! Export (L2, the geometry vocabulary): the classified-failure seam
 //! of ``catpart.geometry.errors`` — ``missing-geometry-store``,

@@ -4,7 +4,8 @@
 //! wasm-linkage-only bugs the native runs cannot see. The subset is the
 //! §7 shape: the canonical store + corrupted variants (one per
 //! classified class) + the composite curve-entry shape (the §2.3 curve
-//! exposure at the boundary) + the short-file inspect refusal.
+//! exposure at the boundary) + the short-file inspect refusal (the
+//! ``not-catia-container`` label, N-104).
 //!
 //! The fixture bytes are the GENERATED source arrays in
 //! ``tests/fixtures/mod.rs`` (``scripts/gen_wasm_fixture_data.py``; the
@@ -88,14 +89,40 @@ fn inspect_document_canonical() {
 }
 
 #[wasm_bindgen_test]
-fn inspect_document_short_file_refuses_crash() {
-    // The A2 table pins short-file -> the crash class on both sides
-    // (the Python side's own classification for its ValueError).
+fn inspect_document_short_file_refuses_not_catia_container() {
+    // The A2 table pins short-file -> the documented non-container
+    // refusal: the Python runner's ``not-catia-container`` label for
+    // its NotACatiaContainerError, on both sides since N-104.
     let err = decode_inspect(fixtures::SHORT_FILE).unwrap_err();
-    assert_eq!(error_class(&err), "crash");
+    assert_eq!(error_class(&err), "not-catia-container");
     assert!(
         error_detail(&err).contains("header needs 32 bytes, got 16"),
         "the detail cites the violated claim"
+    );
+}
+
+#[wasm_bindgen_test]
+fn inspect_document_placeholder_stub_refuses_not_catia_container() {
+    // N-104: the 11-byte templates/AssemblyTemplate.CATProduct
+    // placeholder (dyn-154: its bytes are the word itself) — the same
+    // label the Python runner and the native port give it.
+    let err = decode_inspect(b"placeholder").unwrap_err();
+    assert_eq!(error_class(&err), "not-catia-container");
+    assert!(error_detail(&err).contains("header needs 32 bytes, got 11"));
+}
+
+#[wasm_bindgen_test]
+fn inspect_document_without_magic_is_not_a_catpart() {
+    // N-104: the other 5 magic_ok=no files are >= 32 bytes, so they
+    // describe and classify kind not-a-catpart (the twin's kind arm).
+    let mut bytes = vec![b' '; 40];
+    bytes[..8].copy_from_slice(b"It is a ");
+    let doc = decode_inspect(&bytes).expect("a 40-byte buffer describes");
+    assert_eq!(
+        Reflect::get(&doc, &JsValue::from_str("kind"))
+            .unwrap()
+            .as_string(),
+        Some("not-a-catpart".into())
     );
 }
 
