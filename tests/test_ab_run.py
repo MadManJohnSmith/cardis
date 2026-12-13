@@ -202,6 +202,23 @@ def test_exact_level_runs_the_sides_corpus_runner_in_shards(corpus, tmp_path) ->
     assert {r["change"] for r in results} == {"same"}
 
 
+def test_an_exact_runner_that_writes_no_rows_is_refused_not_same(corpus, tmp_path) -> None:
+    root, rows = corpus
+    measure = "{'status': 'pass', 'failed_check': None, 'error_class': None}"
+    side = _fake_checkout(tmp_path / "side", measure, "raise SystemExit('no OCCT')\n")
+    cfg = ab_run.SideConfig(levels=("exact",), corpus_root=root, jobs=2)
+    with pytest.raises(ab_run.ABError, match="no exact result"):
+        ab_run.run_ab(side, side, rows, cfg)
+
+
+def test_an_l2_side_that_errors_on_every_part_is_refused_not_same(corpus, tmp_path) -> None:
+    root, rows = corpus
+    side = _fake_checkout(tmp_path / "side", "1 / 0")
+    cfg = ab_run.SideConfig(levels=("l2",), corpus_root=root, jobs=3)
+    with pytest.raises(ab_run.ABError, match="every l2 part ended in error"):
+        ab_run.run_ab(side, side, rows, cfg)
+
+
 def test_a_side_whose_catpart_is_not_its_own_is_refused(corpus, tmp_path) -> None:
     root, rows = corpus
     cfg = ab_run.SideConfig(levels=("l2",), corpus_root=root, jobs=1)

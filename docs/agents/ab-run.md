@@ -49,10 +49,21 @@ fails on any drift (registered in `scripts/triage/checks.toml`).
 | `base_detail`, `head_detail` | the failed check or error class (`l2`), the primary cause (`exact`) |
 
 The counts per level are printed as JSON. Exit code: 1 on any `lost`, 2 on a
-usage or preflight error or a `missing` part, 0 otherwise.
+usage or preflight error, a `missing` part or a side that did not run (a part
+with no result, for example a crashed exact shard or no OCCT interpreter, or
+every part of a level in `error`), 0 otherwise.
 
 A run of a commit against itself must give 0 gained and 0 lost; the
 determinism canary (`tests/test_determinism_canary.py`) checks the same
 property on the synthetic fixtures in CI. A sample result is not a new
 1,381-part rate: L1/L2/L3 and the exact-STEP rate still move only through the
 fitness row and the preregistered metric (ADR-0001, ADR-0006).
+
+## Committed run
+
+`docs/evidence/data/ab-f99356f-f99356f-dyn126-regression-200.csv` is the
+HEAD-vs-HEAD acceptance run of #952 (`f99356f` against itself, `--level both`,
+`--runner local` on an agent host's Dev copy): 200 `same` per level, 0 gained,
+0 lost. It is a local run started by hand, not a fitness run, and it replaces
+no fitness row or exact-STEP rate. Its `l2` rows reproduce byte for byte with
+`--level l2`; the `exact` rows need the OCCT interpreter.

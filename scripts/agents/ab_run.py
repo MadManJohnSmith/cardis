@@ -21,7 +21,8 @@ the sample on each side with ``scripts/agents/ab_side.py`` (R-EXPORT for
 level, head does not), ``gained`` (the reverse), ``changed`` (anything else
 that differs) or ``missing`` (the part's file was absent on a side).  A pass
 is ``pass`` for ``l2`` (the L2 gate) and ``exact_ok`` for ``exact``.  The exit
-code is 1 on any loss, 2 on a usage or preflight error or a missing part,
+code is 1 on any loss, 2 on a usage or preflight error, a missing part or a
+side that did not run (a part with no result, or every part in ``error``),
 0 otherwise; the counts are printed as JSON.
 
 ``--runner vm`` (the default, ``AGENTS.md`` "Build VM") runs each side with
@@ -342,10 +343,27 @@ def exit_code(summary: dict[str, dict[str, int]]) -> int:
     return 0
 
 
+def check_side(name: str, rows, levels, side_rows) -> None:
+    """Refuse a side that did not run: a part with no result, or only errors.
+
+    Both sides failing the same way would otherwise compare as ``same``.
+    """
+    for level in levels:
+        got = [side_rows.get((row["sha256"], level)) for row in rows]
+        ran = [g for g in got if g is None or g["status"] != "missing"]
+        no_result = sum(1 for g in ran if g is None or g["detail"] == "no-row")
+        if no_result:
+            raise ABError(f"{name} side: no {level} result for {no_result} part(s)")
+        if ran and all(g["status"] == "error" for g in ran):
+            raise ABError(f"{name} side: every {level} part ended in error: {ran[0]['detail']}")
+
+
 def run_ab(base_checkout: Path, head_checkout: Path, rows, cfg: SideConfig) -> list[dict[str, str]]:
     """Run both checkouts on ``rows`` (manifest rows) and compare them."""
     base_rows = run_side(base_checkout, rows, cfg)
+    check_side("base", rows, cfg.levels, base_rows)
     head_rows = run_side(head_checkout, rows, cfg)
+    check_side("head", rows, cfg.levels, head_rows)
     return compare(rows, cfg.levels, base_rows, head_rows)
 
 
