@@ -1,0 +1,30 @@
+# Protected paths (N-921, #942). Read by scripts/agents/check_protected_paths.py.
+#
+# One rule per line: `<mode> <glob>`. `*` matches within one path segment,
+# `**` matches across segments. The first rule whose glob matches a path
+# decides; a path no rule matches is free.
+#
+# Modes:
+#   frozen        no change: no add, edit, delete or rename
+#   append-only   edits must keep the base file as an exact byte prefix; no delete
+#   add-only      new files only: no edit, no delete, no rename
+#   append-dated  new files, or edits that keep the base file as an exact byte
+#                 prefix and start the appended text with a heading that carries
+#                 a date (`## Addendum (2026-12-13): ...`); no delete
+#
+# A PR that needs to break a rule gets the `owner-approved` label from the
+# owner. The CI job reads this file and the checker from the PR's base, so a
+# PR cannot loosen the rules that judge it.
+
+frozen        docs/agents/protected-paths.txt
+frozen        docs/adr/**
+frozen        manifests/**
+frozen        .github/workflows/**
+frozen        port/rust-toolchain.toml
+frozen        port/pkg/**
+frozen        site/viewer/pkg/**
+append-only   fitness/history.jsonl
+append-only   fitness/heldout-v2/history.jsonl
+add-only      fitness/reports/**
+add-only      docs/evidence/data/**
+append-dated  docs/evidence/*.md

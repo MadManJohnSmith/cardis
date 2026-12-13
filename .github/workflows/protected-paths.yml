@@ -1,0 +1,43 @@
+# N-921 (#942): a PR may not break the rules in docs/agents/protected-paths.txt
+# (frozen ADRs, manifests, workflows, toolchain pin and wasm pkg/; append-only
+# fitness histories; add-only fitness reports and evidence data; existing
+# evidence notes take only appended dated sections), unless the owner adds
+# the `owner-approved` label. The rules file AND the checker are taken from
+# the PR's base (HEAD^1 of the merge commit), so a PR cannot loosen what
+# judges it. Labelling or unlabelling the PR re-runs the job.
+
+name: Protected paths
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  protected-paths:
+    name: protected paths (rules from the base)
+    runs-on: ubuntu-latest
+    steps:
+      # The merge commit and its first parent (the base).
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Check changed paths (standard library only, no install)
+        run: |
+          checker="$RUNNER_TEMP/check_protected_paths.py"
+          if git cat-file -e HEAD^1:scripts/agents/check_protected_paths.py 2>/dev/null; then
+            git show HEAD^1:scripts/agents/check_protected_paths.py > "$checker"
+          else
+            cp scripts/agents/check_protected_paths.py "$checker"
+          fi
+          python "$checker" --repo "$GITHUB_WORKSPACE" --base HEAD^1 --head HEAD \
+            --event "$GITHUB_EVENT_PATH" --github-annotations
