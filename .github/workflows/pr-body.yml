@@ -1,0 +1,32 @@
+# N-950 (#956): an agent PR must fill every section of
+# .github/pull_request_template.md. The check reads the PR body from the
+# event file (never interpolated into a shell line) and runs only for
+# agent branches (`agent/...`), so PRs that predate the template are not
+# failed. A separate workflow so that editing the body re-runs this check
+# alone, not the whole CI.
+
+name: PR body
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pr-body:
+    name: pr body (agent PR template filled)
+    if: startsWith(github.head_ref, 'agent/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Check PR body (standard library only, no install)
+        run: python scripts/agents/check_pr_body.py --event "$GITHUB_EVENT_PATH"
