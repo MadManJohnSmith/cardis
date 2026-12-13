@@ -1,0 +1,25 @@
+check_id,category,description,expected,observed,result
+C0001,kind 2,kind,2,2,MATCH
+C0002,kind 2,seams,652,652,MATCH
+C0003,kind 2,files,33,33,MATCH
+C0004,kind 2,faces,149,149,MATCH
+C0005,kind 2,surfaces,141,141,MATCH
+C0006,kind 2,edges,546,546,MATCH
+C0007,kind 2,evaluable,0,0,MATCH
+C0008,kind 2,exact,0,0,MATCH
+C0009,kind 2,rows_with_residual,0,0,MATCH
+C0010,kind 2,max_n_candidates,0,0,MATCH
+C0011,kind 2,blocker,torus-path-kind2,torus-path-kind2,MATCH
+C0012,kind 2,verdict,UNPROVEN-UNREFUTED,UNPROVEN-UNREFUTED,MATCH
+C0013,kind 3,kind,3,3,MATCH
+C0014,kind 3,seams,321,321,MATCH
+C0015,kind 3,files,23,23,MATCH
+C0016,kind 3,faces,67,67,MATCH
+C0017,kind 3,surfaces,67,67,MATCH
+C0018,kind 3,edges,271,271,MATCH
+C0019,kind 3,evaluable,0,0,MATCH
+C0020,kind 3,exact,0,0,MATCH
+C0021,kind 3,rows_with_residual,0,0,MATCH
+C0022,kind 3,max_n_candidates,0,0,MATCH
+C0023,kind 3,blocker,corner-patch-kind3,corner-patch-kind3,MATCH
+C0024,kind 3,verdict,UNPROVEN-UNREFUTED,UNPROVEN-UNREFUTED,MATCH
