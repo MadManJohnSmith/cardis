@@ -48,7 +48,7 @@ tooling para quien recibe archivos CATIA sin tener un puesto de CATIA.
 | **Visor de piezas** (WASM, en el navegador) | Paridad en todo el corpus sobre el decodificador actual (2026-11-29, `93760ce`): Python ≡ Rust nativo **3,266/3,266** (resumen igual al parsearlo, PLY byte-idéntico, clases de error); Python ≡ el bundle WASM publicado **1,442/1,442** piezas (resumen con el bloque `quality`, buffers f32 de vértices y u32 de triángulos, y colores nativos por triángulo en las 80 piezas que los tienen). La primera pasada encontró 6 divergencias solo de resumen (un contador de split-skips y dos huecos de serialización WASM), corregidas antes de la segunda. | [paridad de la Fase 3](docs/evidence/2026-11-29-phase3-dup-pin-ablation.md#3-parity-on-the-full-corpus-agentvm2) |
 | **Visor de ensamblajes** (`.CATProduct`, multi-archivo) | Ingesta por arrastre de carpeta/`.zip`, transformaciones decodificadas `[tx, ty, tz, qw, qx, qy, qz]` (f64le, cuaternión w-first), render instanciado en GPU, vista explosionada, árbol de clasificación de 4 estados; Barra de Ensamblaje P4 cumplida sobre el conjunto de aceptación del 2026-11-16. **Vista de mallas del submarino TR-1700 S42:** usa el enlace directo en Main o abre el visor web y pulsa **Open S42 submarine mesh preview**; el navegador descarga el paquete de mallas preparado desde el sitio. Si tienes tu propia copia, también puedes elegir la carpeta `Submarine-Tr-1700-S42-Catia`. Muestra 756 mallas de piezas alcanzables; no reconstruye el árbol de ocurrencias CATProduct ni certifica la fidelidad de colocación. **Corregido 2026-11-29:** las 3 instancias que el oráculo STEP del submarino rota (`MD-escape-mtu-B2YR`, `MD-base-motor-01` ×2) se mostraban como `identity`; un cuerpo compartido con rotación que no se puede atribuir ahora decodifica `undecodable` (identidades refutadas por el STEP 3 → 0; 17 instancias hermanas en los mismos documentos también pasan a `undecodable`, porque su identidad no se podía derivar de los bytes). | [visor](site/viewer/viewer.html), [spec](docs/specs/phase6-assembly-viewer-spec.md), [barra](docs/evidence/2026-11-14-p4-assembly-bar.md), [oráculo W9](docs/evidence/2026-11-22-w9-step-assemblies.md) |
 | **L3 — constructos B-rep** | La Fase 7 cerró el 2026-11-18 con 23/23 clases resueltas (14 decodificadas · 3 negativas · 6 abiertas). Su cifra de **0/1,442 STEP exactos** es una línea base histórica, no un resultado actual del corpus. | [cierre](docs/evidence/2026-11-18-phase7-close.md), [progreso actual de STEP exacto](docs/exact-step-progress.md) |
-| **Exportación STEP** | `catpart-export` escribe una malla PLY binaria y muestra un resumen JSON; el STEP facetado se genera mediante otro flujo. La generación B-rep STEP exacta está en investigación optativa; la corrida dyn-125 midió **530/1,381 (38.38%)** (2026-12-09) con el contrato Rule 1 corregido. | [progreso de STEP exacto](docs/exact-step-progress.md) |
+| **Exportación STEP** | `catpart-export` escribe una malla PLY binaria y muestra un resumen JSON; el STEP facetado se genera mediante otro flujo. La generación B-rep STEP exacta está en investigación optativa; la corrida N-401 midió **609/1,381 (44.10%)** (2026-12-13) con la misma métrica; dyn-125 había medido 530/1,381 (38.38%) el 2026-12-09. | [progreso de STEP exacto](docs/exact-step-progress.md) |
 
 ### STEP exacto — estado actual (corrida Dev 2026-12-09 · reevaluación TR-1700 2026-12-07)
 
@@ -59,15 +59,16 @@ marcadores y nunca combinarlos:
 
 | Medida | Último resultado medido | Qué significa |
 |---|---|---|
-| Corpus Dev completo (1,381 piezas) | **530 exactas de 1,381 (38.38%)**, medidas el 2026-12-09 (dyn-125) con el contrato Rule 1 actual. Wave 5 histórica fue 502 (36.35%) con el contrato anterior. | Cifra actual de STEP exacto con la tolerancia de volumen aplicada por Rule 3 persistida por fila. Esa tolerancia es por pieza (máx. 8.617412), así que 335 filas exactas superan 1e-4 de error relativo de volumen y 39 filas exactas llevan una tolerancia aplicada mayor que 0.1: pasar no implica una concordancia de volumen ajustada ([nota dyn-125](docs/evidence/2026-12-09-dyn-125-current-rule1-dev.md), [CSV de piezas](docs/evidence/data/dyn-125-dev-parts.csv)). La comparación con wave 5 es observacional, no causal. La fidelidad de caras CATIA es una vía aparte. |
+| Corpus Dev completo (1,381 piezas) | **609 exactas de 1,381 (44.10%)**, medidas el 2026-12-13 (N-401) con el contrato Rule 1 actual: 79 piezas ganadas y ninguna perdida frente a dyn-125, que midió 530/1,381 (38.38%) el 2026-12-09. Wave 5 histórica fue 502 (36.35%) con el contrato anterior. | Cifra actual de STEP exacto con la tolerancia de volumen aplicada por Rule 3 persistida por fila. Esa tolerancia es por pieza (máx. 8.617412), así que 389 filas exactas superan 1e-4 de error relativo de volumen y 45 filas exactas llevan una tolerancia aplicada mayor que 0.1: pasar no implica una concordancia de volumen ajustada ([nota N-401](docs/evidence/2026-12-13-n401-dev-rerun.md), [CSV de piezas](docs/evidence/data/n401-dev-parts.csv); antes [nota dyn-125](docs/evidence/2026-12-09-dyn-125-current-rule1-dev.md), [CSV de piezas](docs/evidence/data/dyn-125-dev-parts.csv)). La comparación con wave 5 es observacional, no causal. La fidelidad de caras CATIA es una vía aparte. |
 | Prueba optativa de record sets | Prueba histórica y acotada: la corrida dyn-81 registró **92/92 candidatos + 2 controles** pasando las reglas 1–3; 984 caras emitidas en 94 filas ([nota](docs/evidence/2026-12-08-dyn-81-record-set-exact.md), [CSV resumen](docs/evidence/data/dyn81-record-set-exact-summary.csv)). | No es una cifra de corpus: son 94 filas de record sets, no 94 piezas del corpus ni prueba de que cada record set sea un cuerpo CATIA. Es anterior a la corrección de Rule 1; sus superficies y nombres siguen siendo elegibles y no se ha repetido la corrida. |
 | TR-1700 / Issue #83 | **Último veredicto comprometido (reevaluación wave-6, dyn-51, 2026-12-07): 0/9 archivos STEP** superaron el 50% de caras del oráculo emparejadas (métricas estricta y half-cylinder). Half-cylinder emparejó **14.098/442.668 caras (3.18%)**. La meta es al menos 5/9 ([nota wave-6](docs/evidence/2026-12-07-issue83-wave6-reeval.md), [CSV resumen](docs/evidence/data/issue83-wave6-summary.csv)). | El veredicto es anterior a la corrección de Rule 1; repetirlo con el contrato actual sigue pendiente. Objetivo distinto de fidelidad frente a CATIA; validar un sólido no implica emparejar sus caras con el oráculo. |
 
 Cambios recientes ya integrados en `main`: recuperación del decoder compact see-body
 (#185), prueba optativa de exact STEP por record set (#187), restauración del
 contrato preregistrado de Rule 1 (#189) y conservación del signo del volumen de
-malla (#188). La corrida dyn-125 de Dev completo es el resultado actual de
-Rule 1 (530/1,381), y sus verificaciones de preflight y artefactos pasaron. La
+malla (#188). La corrida N-401 de Dev completo (2026-12-13) es el resultado actual de
+Rule 1 (609/1,381); reemplaza el resultado de dyn-125 (530/1,381) y las
+estimaciones posteriores, y sus verificaciones de preflight y artefactos pasaron. La
 fidelidad de caras en TR-1700 se reevaluó en wave-6 (dyn-51, 0/9 archivos STEP
 sobre el 50%), así que repetirla con el contrato actual sigue pendiente.
 Definiciones, evidencia y próximos pasos están en la [página de progreso de
@@ -78,7 +79,7 @@ STEP exacto](docs/exact-step-progress.md).
 > como "decodificados" se ajustan a los triángulos guardados por CATIA; esa
 > cobertura de constructos no demuestra sólidos exactos. El cierre de Fase 7
 > midió 0/1,442 sólidos STEP exactos el 2026-11-18; la corrida dyn-125
-> posterior midió 530/1,381 (38.38%)
+> posterior midió 530/1,381 (38.38%) y la corrida N-401 609/1,381 (44.10%)
 > ([progreso](docs/exact-step-progress.md)).
 
 ### Qué significa pasar L2 — desglose de calidad (Dev, 1,381 piezas)
@@ -231,7 +232,7 @@ alcance terminal está en
 - **Geometría exacta / manufactura (B-rep, sólidos STEP AP203/AP214):** la
   salida predeterminada son triángulos. El cierre de Fase 7 midió 0/1,442
   sólidos STEP exactos; la corrida posterior dyn-125 midió 530/1,381 (38.38%)
-  con el contrato Rule 1 actual
+  y la N-401 609/1,381 (44.10%) con el contrato Rule 1 actual
   ([progreso](docs/exact-step-progress.md)). En el cierre de Fase 7, 0/76
   shells cerradas satisfacían la ley de emparejamiento B-rep de segmentos de
   loop y el exportador se negaba a
@@ -353,7 +354,7 @@ explosionada.
 | L2 | Geometría básica: mallas renderizables; **STEP facetado (malla triangular, no B-rep exacto)** | cerrada el 2026-11-13 con la barra re-ajustada de 74.80% (barra original 80%); tasa actual 92.69% (corrida 20261212T020324Z-9a461f; 1,280/1,381 Dev, 61/61 held-out) |
 | Fase 5 (Visor: Piezas) | Parseo de .CATPart en WebAssembly en cliente, render 3D WebGL | hecho (Fase 5) |
 | Fase 6 (Ensamblajes) | Parseo de .CATProduct en cliente, instanciación multi-pieza, colocación 3D | hecho (Fase 6) |
-| L3 | Constructos B-rep: grafo topológico + **STEP facetado (no B-rep exacto, sin sólidos CAD precisos)** | La cobertura de constructos cerró el 2026-11-18 — 14 decodificados · 3 negativos · 6 abiertos. Su base fechada de 0/1,442 STEP exactos es histórica; dyn-125 midió después 530/1,381 con la tolerancia aplicada de Rule 3 persistida por fila ([README.md:338](README.md#L338)). |
+| L3 | Constructos B-rep: grafo topológico + **STEP facetado (no B-rep exacto, sin sólidos CAD precisos)** | La cobertura de constructos cerró el 2026-11-18 — 14 decodificados · 3 negativos · 6 abiertos. Su base fechada de 0/1,442 STEP exactos es histórica; dyn-125 midió después 530/1,381 y N-401 609/1,381, con la tolerancia aplicada de Rule 3 persistida por fila ([README.md:338](README.md#L338)). |
 
 ## Progreso
 

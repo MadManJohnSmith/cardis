@@ -570,6 +570,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/check_exact_step_n401_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
 script = "scripts/triage/check_exact_step_wave5_csvs.py"
 args = []
 corpus_free = true

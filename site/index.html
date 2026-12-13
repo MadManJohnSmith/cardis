@@ -132,7 +132,7 @@ catpart-inspect bracket.CATPart</pre>
 
   <h2 class="section">When NOT to use this</h2>
   <ul class="section-sub">
-    <li><strong>Exact geometry / manufacturing:</strong> the default export is triangles (faceted STEP). Exact STEP is an opt-in research path; the full-Dev run measured 530/1,381 (38.38%) with the applied Rule 3 volume tolerance persisted per row. <a href="exact-step.html">Track its status</a>.</li>
+    <li><strong>Exact geometry / manufacturing:</strong> the default export is triangles (faceted STEP). Exact STEP is an opt-in research path; the N-401 full-Dev run measured 609/1,381 (44.10%) on 2026-12-13 (dyn-125 had measured 530/1,381, 38.38%) with the applied Rule 3 volume tolerance persisted per row. <a href="exact-step.html">Track its status</a>.</li>
     <li><strong>Metrology and tolerances:</strong> L2 never measures distance to the real geometry, 85 passing Dev parts declined geometry (53 with measurable declined area), and only two parts have a valid external reference; read the export's quality badge and warnings.</li>
     <li><strong>CATIA V5 R18, pre-R15 or R25+:</strong> R18 passes 48.3%; files with no version marker (154 of 240 carry only V5R8–R14 tokens) pass 78.3%; R25–R32 are 5 parts and R33–R35 are untested.</li>
     <li><strong>Assemblies with unattributable placements:</strong> such instances are classified <code>undecodable</code> and shown without a placement (20 in the submarine's MD-MTU-16V-652-MB81, 17 of which STEP places at identity).</li>
