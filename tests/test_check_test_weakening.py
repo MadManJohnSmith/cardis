@@ -144,6 +144,26 @@ def test_removing_a_marker_and_adding_tests_is_not_a_finding(tmp_path: Path) -> 
     assert findings(make_repo(tmp_path, head)) == []
 
 
+def test_markers_and_test_names_in_strings_or_comments_do_not_count(tmp_path: Path) -> None:
+    text = (
+        '"""Docs mention pytest.mark.skip and pytest.skip( here."""\n'
+        "FIXTURE = '@pytest.mark.xfail\\ndef test_fake():\\n    pass'\n"
+        "# pytest.mark.skipif(True) is how one would skip\n\n\n"
+        "def test_three():\n    assert 'pytest.xfail(' in 'pytest.xfail(x)'\n"
+    )
+    assert findings(make_repo(tmp_path, {"tests/test_b.py": text})) == []
+    snap = guard.snapshot("HEAD", tmp_path)
+    assert "py::test_fake" not in snap.tests
+
+
+def test_spaced_marker_and_a_file_that_does_not_parse_still_count() -> None:
+    assert guard.count_markers(guard.python_code("@pytest . mark . skip\ndef test_x(): pass\n"), guard.PY_MARKERS) == {
+        "pytest.mark.skip": 1}
+    broken = "def test_x(:\n    pytest.skip('why')\n"
+    assert guard.count_markers(guard.python_code(broken), guard.PY_MARKERS) == {"pytest.skip(": 1}
+    assert guard.python_test_names(broken) == ["test_x"]
+
+
 def test_rust_test_names_skip_other_attributes_and_comments() -> None:
     text = (
         "#[test]\n// why\n#[cfg_attr(miri, ignore = \"slow\")]\npub(crate) fn one() {}\n"

@@ -6,7 +6,8 @@ Compares two git refs (default: the PR merge commit `HEAD` against its base
 
 - marker: the number of skip/xfail markers went up.  Counted over every
   `*.py` file under `tests/` (`pytest.mark.skip`, `pytest.mark.skipif`,
-  `pytest.mark.xfail`, `pytest.skip(`, `pytest.xfail(`) and every `*.rs`
+  `pytest.mark.xfail`, `pytest.skip(`, `pytest.xfail(`, in code only: a
+  marker inside a string or a comment does not count) and every `*.rs`
   file under `port/` (`#[ignore`).
 - deleted: a test function present at the base is gone at the head
   (`def test_*` under `tests/`; a `fn` under `#[test]` or
@@ -35,12 +36,15 @@ is, 2 on a usage or collection error.  Standard library only.
 from __future__ import annotations
 
 import argparse
+import ast
+import io
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import tokenize
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -49,12 +53,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 APPROVAL_LABEL = "owner-approved"
 
+# Matched on Python code with strings and comments removed (see `python_code`),
+# whose tokens are joined by single spaces.
 PY_MARKERS = {
-    "pytest.mark.skip": re.compile(r"pytest\.mark\.skip\b"),
-    "pytest.mark.skipif": re.compile(r"pytest\.mark\.skipif\b"),
-    "pytest.mark.xfail": re.compile(r"pytest\.mark\.xfail\b"),
-    "pytest.skip(": re.compile(r"pytest\.skip\("),
-    "pytest.xfail(": re.compile(r"pytest\.xfail\("),
+    "pytest.mark.skip": re.compile(r"\bpytest \. mark \. skip\b"),
+    "pytest.mark.skipif": re.compile(r"\bpytest \. mark \. skipif\b"),
+    "pytest.mark.xfail": re.compile(r"\bpytest \. mark \. xfail\b"),
+    "pytest.skip(": re.compile(r"\bpytest \. skip \("),
+    "pytest.xfail(": re.compile(r"\bpytest \. xfail \("),
 }
 RS_MARKERS = {"#[ignore]": re.compile(r"#\[ignore\b")}
 
@@ -99,8 +105,31 @@ def count_markers(text: str, patterns: dict[str, re.Pattern[str]]) -> Counter[st
     return Counter({name: len(rx.findall(text)) for name, rx in patterns.items() if rx.search(text)})
 
 
+def python_code(text: str) -> str:
+    """The NAME and OP tokens of `text`, space-joined, without strings or comments.
+
+    A marker named inside a string or a comment (a test fixture, a docstring)
+    is not a marker.  Falls back to the raw text when the file does not
+    tokenize.
+    """
+    try:
+        tokens = tokenize.generate_tokens(io.StringIO(text).readline)
+        return " ".join(t.string for t in tokens if t.type in (tokenize.NAME, tokenize.OP))
+    except (tokenize.TokenError, SyntaxError, IndentationError):
+        return re.sub(r"\s*([.(])\s*", r" \1 ", text)
+
+
 def python_test_names(text: str) -> list[str]:
-    return _PY_TEST_DEF.findall(text)
+    """Names of `test_*` functions defined in `text` (not ones named in strings)."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return _PY_TEST_DEF.findall(text)
+    return [
+        node.name
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_")
+    ]
 
 
 def rust_test_names(text: str) -> list[str]:
@@ -126,7 +155,7 @@ def snapshot(ref: str, root: Path = ROOT) -> Snapshot:
     tests: Counter[str] = Counter()
     for path in tree_files(ref, "tests", ".py", root):
         text = read_blob(ref, path, root)
-        markers.update(count_markers(text, PY_MARKERS))
+        markers.update(count_markers(python_code(text), PY_MARKERS))
         tests.update(f"py::{name}" for name in python_test_names(text))
     for path in tree_files(ref, "port", ".rs", root):
         text = read_blob(ref, path, root)
