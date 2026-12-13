@@ -1,0 +1,27 @@
+check_id,category,description,expected,observed,result
+C001,population,total dev part rows,1381,1381,MATCH
+C002,population,unique sha256,1381,1381,MATCH
+C003,population,exact_ok rows,530,530,MATCH
+C004,summary,summary all_dev_parts denominator,1381,1381,MATCH
+C005,summary,summary all_dev_parts exact_ok,530,530,MATCH
+C006,tolerance_registration,exact rows with unparseable tolerance,0,0,MATCH
+C007,tolerance_registration,exact rows with a registered tolerance,530,530,MATCH
+C008,caveat,exact rows with applied tolerance > 0.1,39,39,MATCH
+C009,caveat,max applied tolerance on an exact row,8.617412,8.617412,MATCH
+C010,caveat,exact rows with applied tolerance > 1.0,3,3,MATCH
+C011,chord_rule,all-planar exact rows,88,88,MATCH
+C012,chord_rule,all-planar exact rows use the 1e-6 plane tolerance,[1e-06],[1e-06],MATCH
+C013,chord_rule,curved exact rows,442,442,MATCH
+C014,chord_rule,smallest curved applied tolerance (chord floor),0.0001,0.0001,MATCH
+C015,chord_rule,curved exact rows below the 1e-4 chord floor,0,0,MATCH
+C016,consistency,exact rows with rel_volume_err <= applied tolerance,530,530,MATCH
+C017,consistency,exact rows with max_vertex_dist_mm <= 1e-3,530,530,MATCH
+C018,caveat_by_band,affected rows in planar_only,0,0,MATCH
+C019,caveat_by_band,affected rows in planar_cyl,26,26,MATCH
+C020,caveat_by_band,affected rows in unfit_with_bspline_bytes,1,1,MATCH
+C021,caveat_by_band,affected rows in unfit_other,12,12,MATCH
+C022,caveat_by_band,affected rows in no_closed_shell,0,0,MATCH
+C023,bands,band rows,8,8,MATCH
+C024,bands,census band exact counts sum to exact_ok,530,530,MATCH
+C025,bands,band rows with tolerance > 0.1 sum to the affected count,39,39,MATCH
+C026,bands,ALL row maximum matches the exact-row maximum,8.617412203751202,8.617412203751202,MATCH
