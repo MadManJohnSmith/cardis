@@ -232,8 +232,8 @@ artifact, cited as path:line. The terminal-scope statement is
 - **Metrology and tolerances:** an L2 pass certifies topology legality —
   a non-empty manifold mesh — never surface completeness or distance to
   the real geometry
-  ([docs/releases/v1.0.md:182-186](docs/releases/v1.0.md)). 84 passing Dev
-  parts declined geometry and 732 depend on the `dup-pin` inference
+  ([docs/releases/v1.0.md:182-186](docs/releases/v1.0.md)). 85 passing Dev
+  parts declined geometry and 740 depend on the `dup-pin` inference
   ([README.md:97-98](README.md#L97-L98)); only two parts have a valid
   external reference and those figures hold only for them
   ([README.md:113-124](README.md#L113-L124)). Always read the
