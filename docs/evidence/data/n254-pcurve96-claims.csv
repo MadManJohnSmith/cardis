@@ -1,0 +1,12 @@
+claim,statement,scope,observations,passes,rate,label,note
+N254_files_read,local Dev files read whose bytes hash to the manifest sha256,dev-local,1682,1682,1.000000,confirmed,807 of them carry no E5 record index
+N254_96_layout,0x96 records whose coefficient remainder is the 48-byte (u0 v0 du dv t0 t1) form or the 64-byte form with sentinel and 1.0 marker,dev-local,405170,404907,0.999351,confirmed,misses are reference-token failures plus 64-byte payloads with a bad marker
+N254_96_unit_direction,parsed 0x96 records whose direction (du dv) has unit length within 1e-9: t is arc length in the surface (u v) plane,dev-local,404907,404881,0.999936,confirmed,every surface class; the misses carry subnormal or non-unit words
+N254_96_evaluable,0x96 records whose (u0 v0) point evaluates on the referenced surface with the e5_planar plane/cylinder/cone/0xd2 maps,dev-local,405170,313670,0.774169,candidate,"coverage, not a law: the rest stop at a surface class or basis the decoder does not read"
+N254_96_owning_face,face-loop entries with a 0x96 p-curve whose p-curve references the face's own surface,dev-local,412075,412074,0.999998,confirmed,the referenced surface is the owning face's surface
+N254_96_token28,0x96 records the decoder cannot tokenise whose reference reads as tag 0x28 = b0 | b2<<16 and resolves to a surface record with a 48/64-byte remainder,dev-local,261,260,0.996169,candidate,10 files; not applied in src: e5_planar._reference_token still fails these records closed
+N254_96_pair_0xc8-0xc8,edge-uses with two keyed evaluable 0x96 forms on a 0xc8-0xc8 surface pair whose start and end points agree within 1e-6 mm,dev-local,44866,44737,0.997125,confirmed,worst 2.45144e+53 mm
+N254_96_pair_0xc8-0xc9,edge-uses with two keyed evaluable 0x96 forms on a 0xc8-0xc9 surface pair whose start and end points agree within 1e-6 mm,dev-local,16203,15846,0.977967,candidate,worst 0.000697991 mm
+N254_96_pair_0xc9-0xc9,edge-uses with two keyed evaluable 0x96 forms on a 0xc9-0xc9 surface pair whose start and end points agree within 1e-6 mm,dev-local,13686,12064,0.881485,candidate,worst 3.45563 mm
+N254_96_pair_0xc9-0xca,edge-uses with two keyed evaluable 0x96 forms on a 0xc9-0xca surface pair whose start and end points agree within 1e-6 mm,dev-local,14,10,0.714286,unknown,worst 23.1335 mm
+N254_96_pair_0xca-0xca,edge-uses with two keyed evaluable 0x96 forms on a 0xca-0xca surface pair whose start and end points agree within 1e-6 mm,dev-local,4,4,1.000000,unknown,worst 1.28095e-14 mm

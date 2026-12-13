@@ -1,0 +1,4 @@
+record_class,records,files,distinct_sizes,payload_bytes_min,payload_bytes_median,payload_bytes_max,top_size,top_size_records,ref_token_unparsed
+0x96,405170,875,8,50,52,69,52,282065,261
+0x97,24373,729,8,58,68,69,68,14019,24
+0xa0,84742,443,95,164,286,2687,166,14471,17
