@@ -27,8 +27,9 @@ Usage::
     scripts/agents/claim.py release <issue> --agent <id>
     scripts/agents/claim.py status  <issue> [--agent <id>] [--json]
 
-Exit codes: 0 done; 1 another agent holds a live claim; 2 bad usage or a
-``gh api`` failure; 3 ``renew`` without a live claim of your own.
+Exit codes: 0 done; 1 another agent holds a live claim; 2 bad usage, a
+``gh api`` failure, or a ``gh`` account whose comments do not count; 3 ``renew``
+without a live claim of your own.
 """
 
 from __future__ import annotations
@@ -243,9 +244,13 @@ def _post_claim(issue: Issue, agent: str, until: datetime, now: datetime, out, e
             issue.delete_comment(posted.id)
         except GhError:
             pass  # an ignored /claim changes nothing; deleting only tidies the thread
-        if holder is None:  # cannot happen with a consistent thread; refuse to guess
-            print(f"issue #{issue.number}: claim not accepted", file=err)
-            return EXIT_HELD
+        if holder is None:  # our own comment was skipped by the author filter
+            print(
+                f"issue #{issue.number}: claim not counted; only comments by the repo's "
+                "owner, members or collaborators count",
+                file=err,
+            )
+            return EXIT_USAGE
         return _held(issue.number, holder, err)
     issue.add_label()
     print(f"claimed issue #{issue.number} agent={agent} until={format_time(until)}", file=out)

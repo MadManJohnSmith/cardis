@@ -226,6 +226,16 @@ def test_untrusted_and_malformed_comments_are_ignored() -> None:
     assert "unclaimed" in out
 
 
+def test_claim_from_untrusted_account_exits_2_not_1() -> None:
+    gh = FakeGitHub()
+    real_add = gh.add_comment
+    gh.add_comment = lambda body, at=None, association="OWNER": real_add(body, at, "NONE")
+    code, _, err = run(gh, "claim", "938", "--agent", "agent-a")
+    assert code == 2
+    assert "claim not counted" in err
+    assert gh.comments == [] and gh.labels == set()
+
+
 def test_command_on_first_line_with_trailing_notes() -> None:
     gh = FakeGitHub()
     gh.add_comment("/claim agent=agent-a until=2026-12-13T20:00:00+00:00\n\nWorking on it.")
