@@ -1,0 +1,3 @@
+Rule `evidence`: [the note](docs/evidence/2026-01-01-dyn-7-note.md) and
+docs/evidence/data/dyn-7.csv exist; docs/evidence/2026-01-02-gone.md does not.
+Placeholders are skipped: docs/evidence/… and docs/evidence/data/....
