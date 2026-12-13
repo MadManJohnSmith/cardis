@@ -1,0 +1,191 @@
+check_id,category,description,expected,observed,result
+C001,artifact_hash,seams csv sha256,7655495b70aad938af2e1ab7cdd7dd38a9372c39a35ea95b6a4feaf93a0a2448,7655495b70aad938af2e1ab7cdd7dd38a9372c39a35ea95b6a4feaf93a0a2448,MATCH
+C002,artifact_hash,files csv sha256,0f5f05c69b8fcbdd5df92464533c7c7ae297deb51ff21acfff7de4b3ae23fea5,0f5f05c69b8fcbdd5df92464533c7c7ae297deb51ff21acfff7de4b3ae23fea5,MATCH
+C003,artifact_hash,census note sha256,016324f667065d8fa56789b6d6528ee29f80c6a8e45e3950ec16c464a667fd8a,016324f667065d8fa56789b6d6528ee29f80c6a8e45e3950ec16c464a667fd8a,MATCH
+C004,note_claims,note claims 84 parts with a 0xf1 winner body,84,84,MATCH
+C005,note_claims,note claims 84 files with a 0xf1 winner body,84,84,MATCH
+C006,note_claims,note claims 3272 seam edges on 0xf1 faces,3272,3272,MATCH
+C007,note_claims,"note claims 56 kind-1 evaluable seams, all exact",56,56,MATCH
+C008,note_claims,note claims all kind-1 evaluable seams exact (56/56),56,56,MATCH
+C009,note_claims,note claims kind-1 worst residual 2.86e-14,2.86e-14,2.86e-14,MATCH
+C010,note_claims,note claims kind-1 median residual 1.78e-15,1.78e-15,1.78e-15,MATCH
+C011,note_claims,note claims kind 4 appears in 9 files,9,9,MATCH
+C012,note_claims,note claims blocker not-evaluable count,2009,2009,MATCH
+C013,note_claims,note claims blocker torus-path-kind2 count,652,652,MATCH
+C014,note_claims,note claims blocker corner-patch-kind3 count,321,321,MATCH
+C015,note_claims,note claims blocker tail-0x29 count,210,210,MATCH
+C016,note_claims,note claims blocker edge-ref-shape count,16,16,MATCH
+C017,note_claims,note claims blocker missing-records count,7,7,MATCH
+C018,note_claims,note claims blocker curve-refs count,1,1,MATCH
+C019,population,seam rows,3272,3272,MATCH
+C020,population,files rows,84,84,MATCH
+C021,population,unique shas in seams,84,84,MATCH
+C022,population,unique shas in files,84,84,MATCH
+C023,population,seam sha set == files sha set,True,True,MATCH
+C024,population,unique paths in seams,84,84,MATCH
+C025,population,seam path set == files path set,True,True,MATCH
+C026,population,"duplicate (sha,face,edge) keys",0,0,MATCH
+C027,population,seam rows with split=dev,3272,3272,MATCH
+C028,population,files rows with split=dev,84,84,MATCH
+C029,kind,kind1 seam rows,2042,2042,MATCH
+C030,kind,kind1 evaluable rows,56,56,MATCH
+C031,kind,kind1 non-evaluable rows,1986,1986,MATCH
+C032,kind,kind1 exact rows,56,56,MATCH
+C033,kind,kind1 rows carrying a residual,56,56,MATCH
+C034,kind,kind1 worst residual (.12g),2.86428933844e-14,2.86428933844e-14,MATCH
+C035,kind,kind1 median residual (.12g),1.7763568394e-15,1.7763568394e-15,MATCH
+C036,kind,kind2 seam rows,652,652,MATCH
+C037,kind,kind2 evaluable rows,0,0,MATCH
+C038,kind,kind2 non-evaluable rows,652,652,MATCH
+C039,kind,kind2 exact rows,0,0,MATCH
+C040,kind,kind2 rows carrying a residual,0,0,MATCH
+C041,kind,kind3 seam rows,321,321,MATCH
+C042,kind,kind3 evaluable rows,0,0,MATCH
+C043,kind,kind3 non-evaluable rows,321,321,MATCH
+C044,kind,kind3 exact rows,0,0,MATCH
+C045,kind,kind3 rows carrying a residual,0,0,MATCH
+C046,kind,kind4 seam rows,257,257,MATCH
+C047,kind,kind4 evaluable rows,0,0,MATCH
+C048,kind,kind4 non-evaluable rows,257,257,MATCH
+C049,kind,kind4 exact rows,0,0,MATCH
+C050,kind,kind4 rows carrying a residual,0,0,MATCH
+C051,residual,kind-1 worst residual (.12g),2.86428933844e-14,2.86428933844e-14,MATCH
+C052,residual,kind-1 worst residual headline (3sf),2.86e-14,2.86e-14,MATCH
+C053,residual,kind-1 median residual (.12g),1.7763568394e-15,1.7763568394e-15,MATCH
+C054,residual,kind-1 median residual headline (3sf),1.78e-15,1.78e-15,MATCH
+C055,residual,kind-1 residuals exactly 0,18,18,MATCH
+C056,residual,exact rows with residual above 1e-6 tolerance,0,0,MATCH
+C057,residual,non-kind-1 rows carrying a residual,0,0,MATCH
+C058,blocker,blocker not-evaluable rows,2009,2009,MATCH
+C059,blocker,blocker torus-path-kind2 rows,652,652,MATCH
+C060,blocker,blocker corner-patch-kind3 rows,321,321,MATCH
+C061,blocker,blocker tail-0x29 rows,210,210,MATCH
+C062,blocker,blocker edge-ref-shape rows,16,16,MATCH
+C063,blocker,blocker missing-records rows,7,7,MATCH
+C064,blocker,blocker curve-refs rows,1,1,MATCH
+C065,blocker,evaluable rows (blank blocker),56,56,MATCH
+C066,blocker,blocker counts sum to seam rows,3272,3272,MATCH
+C067,blocker_kind,kind1 blocker not-evaluable rows,1804,1804,MATCH
+C068,blocker_kind,kind1 blocker tail-0x29 rows,182,182,MATCH
+C069,blocker_kind,kind2 blocker torus-path-kind2 rows,652,652,MATCH
+C070,blocker_kind,kind3 blocker corner-patch-kind3 rows,321,321,MATCH
+C071,blocker_kind,kind4 blocker not-evaluable rows,205,205,MATCH
+C072,blocker_kind,kind4 blocker tail-0x29 rows,28,28,MATCH
+C073,blocker_kind,kind4 blocker edge-ref-shape rows,16,16,MATCH
+C074,blocker_kind,kind4 blocker missing-records rows,7,7,MATCH
+C075,blocker_kind,kind4 blocker curve-refs rows,1,1,MATCH
+C076,consistency,evaluable rows with empty residual,0,0,MATCH
+C077,consistency,non-evaluable rows carrying a residual,0,0,MATCH
+C078,consistency,evaluable rows with a blocker label,0,0,MATCH
+C079,consistency,non-evaluable rows with blank blocker,0,0,MATCH
+C080,consistency,evaluable rows with n_candidates=2,56,56,MATCH
+C081,consistency,kind-1 evaluable-but-not-exact rows,0,0,MATCH
+C082,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_BETA/SP02_BETA_Support-Servo-Para.CATPart),ok,ok,MATCH
+C083,files_cross,files row aggregates recompute (CATIA/new_catia/PATANT.CATPart),ok,ok,MATCH
+C084,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA_Vis-Retrein.CATPart),ok,ok,MATCH
+C085,files_cross,files row aggregates recompute (CATIA/CATIA_vol/Usinage/SP02_BETA_Moule-Negatif-Coupleur.CATPart),ok,ok,MATCH
+C086,files_cross,files row aggregates recompute (sample/CAAElecRoutingItf.edu/CNext/resources/graphic/CAAEwrFilter/Battery6Volts.CATPart),ok,ok,MATCH
+C087,files_cross,files row aggregates recompute (sample/CAAElecFlatteningItf.edu/CNext/resources/graphic/ModelArrangeJunction/Connector_F.CATPart),ok,ok,MATCH
+C088,files_cross,files row aggregates recompute (sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAA_EHIMultiSegmentSample/Battery6Volts.CATPart),ok,diff:median_residual,MISMATCH
+C089,files_cross,files row aggregates recompute (sample/CAACommonLayoutItf.edu/InputData/HangerModel/E_MotorE.CATPart),ok,ok,MATCH
+C090,files_cross,files row aggregates recompute (CATIA/SP02_BETA5_SEPA2_PRINCIPALE v10002.CATPart),ok,ok,MATCH
+C091,files_cross,files row aggregates recompute (sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAAEhiProtectionSample/connector_F.CATPart),ok,ok,MATCH
+C092,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_BETA/SP02_BETA_Moule_Cage_Parachute.CATPart),ok,ok,MATCH
+C093,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_ALPHA/Crochet_F_bas.CATPart),ok,ok,MATCH
+C094,files_cross,files row aggregates recompute (online/CAAEhiUseCases/samples/plug.CATPart),ok,ok,MATCH
+C095,files_cross,files row aggregates recompute (sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-15122000-1655.CATPart),ok,ok,MATCH
+C096,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_ALPHA/Jack_Male.CATPart),ok,ok,MATCH
+C097,files_cross,files row aggregates recompute (CATIA/old_catia/CATIA6/BETA/SP02_BETA_SEPA_PRINCIPALE.CATPart),ok,ok,MATCH
+C098,files_cross,files row aggregates recompute (sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAA_EHIMultiSegmentSample/Ehi_Support2.CATPart),ok,ok,MATCH
+C099,files_cross,files row aggregates recompute (sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-06122000-0836.CATPart),ok,ok,MATCH
+C100,files_cross,files row aggregates recompute (CATIA/CATIA_vol/Sepa_beta_Finale/SP02_BETA5_SEPA2_PRINCIPALE.CATPart),ok,ok,MATCH
+C101,files_cross,files row aggregates recompute (CATIA/CATIA_vol/Usinage/Moule_retrein.CATPart),ok,ok,MATCH
+C102,files_cross,files row aggregates recompute (CATIA/CATIA_vol/Cartes Electroniques/SP02_ALPHA_Bague-Vissage-Propu.CATPart),ok,ok,MATCH
+C103,files_cross,files row aggregates recompute (sample/CAAElecFlatteningItf.edu/CNext/resources/graphic/ModelFlattenManager/Support01.CATPart),ok,ok,MATCH
+C104,files_cross,files row aggregates recompute (sample/CAAElecRoutingItf.edu/CNext/resources/graphic/CAAEwrListWiresInBundleSegment/Support-plate.CATPart),ok,ok,MATCH
+C105,files_cross,files row aggregates recompute (sample/CAACommonLayoutItf.edu/InputData/HangerModel/Z03000-D10-M0013.CATPart),ok,ok,MATCH
+C106,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_BETA/Beta_Bague_Para_Sup.CATPart),ok,ok,MATCH
+C107,files_cross,files row aggregates recompute (sample/CAAElecFlatteningItf.edu/CNext/resources/graphic/ModelArrangeJunction/RectangularConnector-MX10.CATPart),ok,ok,MATCH
+C108,files_cross,files row aggregates recompute (sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-29112000-1650.CATPart),ok,ok,MATCH
+C109,files_cross,files row aggregates recompute (sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceFactory/Single_Connector.CATPart),ok,ok,MATCH
+C110,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA_Cage_Para.CATPart),ok,ok,MATCH
+C111,files_cross,files row aggregates recompute (sample/CAAElecFlatteningItf.edu/CNext/resources/graphic/ModelArrangeJunction/Connector_M.CATPart),ok,ok,MATCH
+C112,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_ALPHA/sup_cro_SP_bas.CATPart),ok,ok,MATCH
+C113,files_cross,files row aggregates recompute (sample/CAAMechanicalModeler.edu/InputData/CAAMmrBRepScanServices_P2.CATPart),ok,ok,MATCH
+C114,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA_Support_Elec.CATPart),ok,ok,MATCH
+C115,files_cross,files row aggregates recompute (CAAAerospaceSheetMetal.edu/Data.d/Joggle/CAATestModifyJoggle.CATPart),ok,ok,MATCH
+C116,files_cross,files row aggregates recompute (sample/CAAElecRoutingItf.edu/CNext/resources/graphic/CAAEwrFilter/Connector_F.CATPart),ok,ok,MATCH
+C117,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_ALPHA/Maintien_Piles.CATPart),ok,ok,MATCH
+C118,files_cross,files row aggregates recompute (sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceConnection/Second_Single_Connector.CATPart),ok,ok,MATCH
+C119,files_cross,files row aggregates recompute (sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAA_EHIMultiSegmentSample/Ehi_Support1.CATPart),ok,ok,MATCH
+C120,files_cross,files row aggregates recompute (CATIA/CATIA_vol/Usinage/petits_trous_petit_tube_sp.CATPart),ok,ok,MATCH
+C121,files_cross,files row aggregates recompute (CAAxPDMInterfaces.edu/InputData/RetrieveConsistentSet/RetrieveConsistentSet00A/RetrieveConsistentSet011/Part2.CATPart),ok,ok,MATCH
+C122,files_cross,files row aggregates recompute (sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-0812000-1707.CATPart),ok,ok,MATCH
+C123,files_cross,files row aggregates recompute (CATIA/new_catia/SP02_ALPHA/SP02_ALPHA_AF/SP02_ALPHA_AF_BLOC_SUPPORT_SERVO.CATPart),ok,ok,MATCH
+C124,files_cross,files row aggregates recompute (CATIA/CATIA_vol/Usinage/Moule1.CATPart),ok,ok,MATCH
+C125,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_BETA/Beta_Maintien_Cable_Cage.CATPart),ok,ok,MATCH
+C126,files_cross,files row aggregates recompute (CATIA/catia_lucas/Usinage/Moule_retrein.CATPart),ok,ok,MATCH
+C127,files_cross,files row aggregates recompute (CAAAerospaceSheetMetal.edu/Data.d/SurfacicFlange/CAATestModifyFlangeSurf.CATPart),ok,ok,MATCH
+C128,files_cross,files row aggregates recompute (sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceConnection/First_Single_Connector.CATPart),ok,ok,MATCH
+C129,files_cross,files row aggregates recompute (CAAAerospaceSheetMetal.edu/Data.d/Joggle/CAATestCreateJoggle.CATPart),ok,ok,MATCH
+C130,files_cross,files row aggregates recompute (sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAAEhiProtectionSample/Battery6Volts.CATPart),ok,ok,MATCH
+C131,files_cross,files row aggregates recompute (sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAA_EHIMultiSegmentSample/connector_F.CATPart),ok,ok,MATCH
+C132,files_cross,files row aggregates recompute (sample/CAAElecRoutingItf.edu/CNext/resources/graphic/CAAEwrListWiresInBundleSegment/command-shell-el.CATPart),ok,ok,MATCH
+C133,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_ALPHA/Support_Servo_Para_1.CATPart),ok,ok,MATCH
+C134,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_BETA/Beta_Fixation_Cage_Para.CATPart),ok,ok,MATCH
+C135,files_cross,files row aggregates recompute (sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAAEhiProtectionSample/connector_M.CATPart),ok,ok,MATCH
+C136,files_cross,files row aggregates recompute (sample/CAAMechanicalModeler.edu/InputData/CAAMmrPartCopy_Comp3.CATPart),ok,ok,MATCH
+C137,files_cross,files row aggregates recompute (sample/CAAElecFlatteningItf.edu/CNext/resources/graphic/ModelFlattenManagerExtract/Support01.CATPart),ok,ok,MATCH
+C138,files_cross,files row aggregates recompute (sample/CAACommonLayoutItf.edu/InputData/RacewayModel/E_Motor.CATPart),ok,ok,MATCH
+C139,files_cross,files row aggregates recompute (sample/CAAElecDeviceItf.edu/CNext/resources/graphic/Alimentation-PW10-50Watts.CATPart),ok,ok,MATCH
+C140,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA_TUBE.CATPart),ok,ok,MATCH
+C141,files_cross,files row aggregates recompute (sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-15012001-1307.CATPart),ok,ok,MATCH
+C142,files_cross,files row aggregates recompute (sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAA_EHIMultiSegmentSample/connector_M.CATPart),ok,ok,MATCH
+C143,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA_Bague-Vissage-Propu.CATPart),ok,ok,MATCH
+C144,files_cross,files row aggregates recompute (sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-07122000-1609.CATPart),ok,ok,MATCH
+C145,files_cross,files row aggregates recompute (sample/CAAElecFlatteningItf.edu/CNext/resources/graphic/ModelFlatteningParameters/Connector_M.CATPart),ok,ok,MATCH
+C146,files_cross,files row aggregates recompute (sample/CAAElecFlatteningItf.edu/CNext/resources/graphic/ModelFlatteningParameters/Connector_F.CATPart),ok,ok,MATCH
+C147,files_cross,files row aggregates recompute (online/CAAEhiUseCases/samples/female-socket.CATPart),ok,ok,MATCH
+C148,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_ALPHA/Coiffe-Alpha.CATPart),ok,ok,MATCH
+C149,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_BETA/Crochet_F.CATPart),ok,ok,MATCH
+C150,files_cross,files row aggregates recompute (online/CAAMmrTechArticles/images/CAAMmrTableWood.CATPart),ok,ok,MATCH
+C151,files_cross,files row aggregates recompute (sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceFactory/MountingEquipment.CATPart),ok,ok,MATCH
+C152,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_BETA/sup_cro_SP.CATPart),ok,ok,MATCH
+C153,files_cross,files row aggregates recompute (CATIA/CATIA_vol/Usinage/petits_trous_gros_tube_sp.CATPart),ok,ok,MATCH
+C154,files_cross,files row aggregates recompute (sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-15122000-1615.CATPart),ok,ok,MATCH
+C155,files_cross,files row aggregates recompute (sample/CAAOBMInterfaces.edu/CNext/resources/graphic/CAAOBMInterfacesPart.CATPart),ok,ok,MATCH
+C156,files_cross,files row aggregates recompute (sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-29112000-1640.CATPart),ok,ok,MATCH
+C157,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_BETA/Beta_Bague_Para_Sup_Pleine.CATPart),ok,ok,MATCH
+C158,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_ALPHA/SP-02_ALPHA_Loquet-Pro54.CATPart),ok,ok,MATCH
+C159,files_cross,files row aggregates recompute (sample/CAAElecRoutingItf.edu/CNext/resources/graphic/CAAEwrFilter/Connector_M.CATPart),ok,ok,MATCH
+C160,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_ALPHA/Alpha_Support_Cage.CATPart),ok,ok,MATCH
+C161,files_cross,files row aggregates recompute (CATIA/CATIA_vol/Usinage/Guide_trous_Interface_Etage2.CATPart),ok,ok,MATCH
+C162,files_cross,files row aggregates recompute (CATIA/CATIA_vol/Usinage/SP02_BETA_Moule-Coupleur.CATPart),ok,ok,MATCH
+C163,files_cross,files row aggregates recompute (CATIA/CATIA_vol/SP02_BETA/Bague_centrage_propu_24.CATPart),ok,ok,MATCH
+C164,files_cross,files row aggregates recompute (sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-12012001-1146.CATPart),ok,ok,MATCH
+C165,files_cross,files row aggregates recompute (sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceConnection/First_Mounting_Equipment.CATPart),ok,ok,MATCH
+C166,files_cross,files with split mismatch vs seam rows,0,0,MATCH
+C167,files_cross,files with path mismatch vs seam rows,0,0,MATCH
+C168,files_cross,files with seams_total mismatch vs seam rows,0,0,MATCH
+C169,files_cross,files with seams_evaluable mismatch vs seam rows,0,0,MATCH
+C170,files_cross,files with seams_exact mismatch vs seam rows,0,0,MATCH
+C171,files_cross,files with seams_evaluable_kind1 mismatch vs seam rows,0,0,MATCH
+C172,files_cross,files with seams_exact_kind1 mismatch vs seam rows,0,0,MATCH
+C173,files_cross,files with worst_residual mismatch vs seam rows,0,0,MATCH
+C174,files_cross,files with median_residual mismatch vs seam rows,0,1,MISMATCH
+C175,files_cross,files with blocker_counts mismatch vs seam rows,0,0,MATCH
+C176,faces,distinct faces carrying seam rows,830,830,MATCH
+C177,faces,sum of f1_faces in files csv,832,832,MATCH
+C178,faces,files where seam faces < f1_faces,1,1,MATCH
+C179,faces,files with any evaluable seam,15,15,MATCH
+C180,kind4_files,files with kind-4 seams (seam rows),9,9,MATCH
+C181,kind4_files,files with kind 4 in f1_kinds (files csv),9,9,MATCH
+C182,kind4_files,kind-4 file count agrees across both CSVs,True,True,MATCH
+C183,prior_recount,dyn-636 checks rows,190,190,MATCH
+C184,prior_recount,dyn-636 MATCH rows,188,188,MATCH
+C185,prior_recount,dyn-636 MISMATCH rows,2,2,MATCH
+C186,prior_recount,dyn-636 NOT_VERIFIABLE rows,0,0,MATCH
+C187,prior_recount,dyn-636 kind1 worst residual agrees,2.86428933844e-14,2.86428933844e-14,MATCH
+C188,prior_recount,dyn-636 kind1 median residual agrees,1.7763568394e-15,1.7763568394e-15,MATCH
+C189,prior_recount,dyn-636 kind2 seam count agrees,652,652,MATCH
+C190,prior_recount,dyn-636 kind4 file count agrees,9,9,MATCH
