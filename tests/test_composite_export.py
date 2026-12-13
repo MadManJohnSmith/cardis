@@ -59,6 +59,8 @@ COMPOSITE_VARIANTS = (
     "geometry-composite-law-dedup-coord-relist",
     "geometry-composite-law-primary-seam-tiny",
     "geometry-composite-law-primary-seam-declined",
+    "geometry-composite-law-primary-keep-fin",
+    "geometry-composite-law-primary-keep-relist",
     "geometry-composite-law-extended-declined",
 )
 
@@ -1659,6 +1661,118 @@ def test_composite_primary_seam_keeps_a_large_overuse(tmp_path, capsys):
     assert "primary-loop-manifold-skip" not in classes
     _, faces = parse_ply(ply_path)
     assert len(faces) == 14
+
+
+# --- N-610 (#902): the seam's two keep arms, alone ----------------------
+#
+# When the guard refuses a large loop, ``_triangulate`` either keeps it
+# (fold + emit) or, on the re-listed-keep pass, records it without a
+# fold.  Neither arm re-checks the mesh itself; these pins show that the
+# store-level code downstream does, on one large loop over a twice-used
+# box edge.
+
+BOX_AREA = 18400.0
+FIN_APEX = (0.0, 60.0, -10.0)
+
+
+def _box_and_fin_records():
+    elements = [(0, p) for p in COMPOSITE_POINTS] + [(0, FIN_APEX)]
+    records = [
+        (i, mk, normal, (len(refs),), refs, 1)
+        for i, (mk, normal, refs) in enumerate(COMPOSITE_FACES)
+    ]
+    records.append((len(records), 0x42, None, (3,), (0, 3, 12), 1))
+    return elements, records
+
+
+def test_triangulate_keep_arm_emits_the_overuse():
+    """The primary keep arm: the 500 mm² fin (2.7% of the box) is
+    refused by the guard, kept, folded and emitted, so ``_triangulate``
+    returns a not-manifold mesh with exactly edge (0, 3) at three
+    uses."""
+    elements, records = _box_and_fin_records()
+    triangles, degenerate, stats = composite._triangulate(
+        elements, records, seam_area=BOX_AREA
+    )
+    assert degenerate == 0
+    assert len(triangles) == 13
+    assert triangles[-1] == (0, 3, 12)
+    assert stats["primary_loop_kept"] == 1
+    assert "primary_loop_skips" not in stats
+    assert "kept_loop_tris" not in stats
+    over = {e: n for e, n in mesh.edge_uses(triangles).items() if n > 2}
+    assert over == {(0, 3): 3}
+    assert mesh.mesh_stats(triangles).manifold is False
+
+
+def test_triangulate_relist_arm_skips_without_folding():
+    """The re-listed-keep arm: the same fin is recorded in
+    ``kept_loop_tris`` and not emitted; no fold is needed because the
+    guard only counts emitted triangles, and the returned mesh is the
+    manifold box."""
+    elements, records = _box_and_fin_records()
+    triangles, degenerate, stats = composite._triangulate(
+        elements, records, seam_area=BOX_AREA, relist_skip=True
+    )
+    assert degenerate == 0
+    assert len(triangles) == 12
+    assert (0, 3, 12) not in triangles
+    assert stats["kept_loop_tris"] == [(0, 3, 12)]
+    assert stats["kept_loop_count"] == 1
+    assert stats["relist_forced"] == 1
+    assert "primary_loop_kept" not in stats
+    assert max(mesh.edge_uses(triangles).values()) == 2
+    assert mesh.mesh_stats(triangles).manifold is True
+
+
+def test_composite_primary_keep_fin_exports_named_not_manifold(tmp_path, capsys):
+    """Arm (b) end to end: the kept fin reaches the PLY, the summary's
+    mesh block says not manifold, and the keep is named.  The re-listed
+    pass ran and declined (the fin's apex survives nowhere), so no
+    relist keys appear."""
+    code, captured, ply_path = run_export(
+        tmp_path, capsys, "geometry-composite-law-primary-keep-fin"
+    )
+    assert code == 0, captured.err
+    summary = json.loads(captured.out)
+    info = summary["composite"]
+    assert summary["triangle_count"] == 13
+    assert summary["mesh"]["manifold"] is False
+    assert summary["mesh"]["boundary_edge_count"] == 2
+    assert info["primary_loop_kept"] == 1
+    assert "primary_loop_seam_declined" not in info
+    assert "primary_loop_relist_skips" not in info
+    classes = _warning_classes(summary)
+    assert "primary-loop-manifold-kept" in classes
+    assert "primary-loop-relist-skip" not in classes
+    vertices, faces = parse_ply(ply_path)
+    assert len(faces) == 13
+    assert sum(1 for v in vertices if v == pytest.approx(FIN_APEX)) == 1
+
+
+def test_composite_primary_keep_relist_adopts_only_a_manifold_candidate(
+    tmp_path, capsys
+):
+    """Arm (a) end to end: the 3,162 mm² loop (0, 3, 11) is kept on the
+    seam pass, so the store is not manifold; the re-listed-keep pass
+    skips it and its candidate is adopted because it re-checks manifold
+    with fewer boundary edges (2 -> 0) and every loop vertex is a box
+    corner that survives."""
+    code, captured, ply_path = run_export(
+        tmp_path, capsys, "geometry-composite-law-primary-keep-relist"
+    )
+    assert code == 0, captured.err
+    summary = json.loads(captured.out)
+    info = summary["composite"]
+    assert summary["triangle_count"] == 12
+    assert summary["mesh"]["manifold"] is True
+    assert summary["mesh"]["closed"] is True
+    assert info["primary_loop_relist_skips"] == 1
+    assert info["primary_loop_relist_boundary"] == "2->0"
+    classes = _warning_classes(summary)
+    assert "primary-loop-relist-skip" in classes
+    _, faces = parse_ply(ply_path)
+    assert len(faces) == 12
 
 
 # --- 2026-11-18: the extended-header decline (the fleet-A1 gap) ----------

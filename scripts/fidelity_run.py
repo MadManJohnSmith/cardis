@@ -231,6 +231,8 @@ COMPOSITE_EXPORT_STAGES: dict[int, tuple[str, ...]] = {
         "geometry-composite-law-dedup-coord-relist",
         "geometry-composite-law-primary-seam-tiny",
         "geometry-composite-law-primary-seam-declined",
+        "geometry-composite-law-primary-keep-fin",
+        "geometry-composite-law-primary-keep-relist",
     ),
 }
 

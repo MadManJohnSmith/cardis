@@ -333,6 +333,12 @@ VALID_VARIANTS = (
     # seam fail-closed (pre-seam emission returned unchanged).
     "geometry-composite-law-primary-seam-tiny",
     "geometry-composite-law-primary-seam-declined",
+    # The seam's two keep arms alone (N-610, #902): one large loop
+    # over a twice-used box edge — kept and named (not manifold), or
+    # skipped by the re-listed-keep pass once its candidate re-checks
+    # manifold.
+    "geometry-composite-law-primary-keep-fin",
+    "geometry-composite-law-primary-keep-relist",
     # Extended-header decline fixture (the 2026-11-18 family; the
     # fleet-A1 harness gap): the closed box plus one 0x47 extended-
     # header record re-listing the y=110 face — every edge is already
@@ -513,6 +519,8 @@ COMPOSITE_VARIANTS = (
     # seam fail-closed (pre-seam emission returned unchanged).
     "geometry-composite-law-primary-seam-tiny",
     "geometry-composite-law-primary-seam-declined",
+    "geometry-composite-law-primary-keep-fin",
+    "geometry-composite-law-primary-keep-relist",
     # The extended-header decline (2026-11-18 family; see
     # VALID_VARIANTS above).
     "geometry-composite-law-extended-declined",
@@ -1648,6 +1656,30 @@ def _composite_store(variant: str) -> bytes:
                 extra_record = _facet_record(
                     0x42, None, (0, 3, 12)
                 ) + _facet_record(0x42, None, (0, 3, 13))
+            elements = _composite_elements(points)
+            faces = COMPOSITE_FACES
+            width = 1
+            write_count_override = None
+        elif variant.startswith("geometry-composite-law-primary-keep"):
+            # The two keep arms of the primary seam (N-610, #902): the
+            # plain box plus ONE large loop over box edge (0, 3), which
+            # the box already uses twice, so the loop pushes exactly that
+            # edge to three uses and the guard refuses it; the area rule
+            # keeps it (> 1% of the 18,400 mm² box).
+            # - ``...-fin``: apex (0, 60, -10), a new node point; 500 mm²
+            #   (2.7%).  The keep arm folds it, the export is the box plus
+            #   the fin (13 triangles, not manifold, named), and the
+            #   re-listed-keep pass declines: the apex survives nowhere.
+            # - ``...-relist``: apex element 11 = (20, 110, 60), a box
+            #   corner sharing no edge with 0 or 3; 3,162 mm² (17%).  The
+            #   re-listed-keep pass skips it without a fold and adopts the
+            #   candidate only after re-checking it: the box, manifold,
+            #   every loop vertex surviving.
+            if variant == "geometry-composite-law-primary-keep-fin":
+                points = COMPOSITE_POINTS + ((0.0, 60.0, -10.0),)
+                extra_record = _facet_record(0x42, None, (0, 3, 12))
+            else:  # geometry-composite-law-primary-keep-relist
+                extra_record = _facet_record(0x42, None, (0, 3, 11))
             elements = _composite_elements(points)
             faces = COMPOSITE_FACES
             width = 1
