@@ -1,0 +1,26 @@
+check_id,category,description,expected,observed,result
+C001,population,residual cohort parts (dyn-173 parts CSV),86,86,MATCH
+C002,population,phase-1 edges on residual parts (dyn-173 edges CSV),1027,1027,MATCH
+C003,cause,branch-bridge edges,549,549,MATCH
+C004,cause,acondicionamiento edges,235,235,MATCH
+C005,cause,busqueda edges,243,243,MATCH
+C006,cause,branch-bridge parts with >=1 edge,47,47,MATCH
+C007,cause,branch-bridge primary parts,36,36,MATCH
+C008,cause,unclassified edges,0,0,MATCH
+C009,partition,parts with multiple causes,40,40,MATCH
+C010,partition,primary labels cover residual cohort,86,86,MATCH
+C011,pin,SPLINE_SURFACE_TOLERANCE_MM == 5e-5,5.0e-5,5.0e-5,MATCH
+C012,pin,RELAXED_SPLINE_TOLERANCE_MM == 1e-3,1.0e-3,1.0e-3,MATCH
+C013,pin,_SPLINE_MAX_DATA_POINTS == 400,400,400,MATCH
+C014,pin,validator MAX_VERTEX_DIST_MM == 1e-3,1e-3,1e-3,MATCH
+C015,pin,validator PLANE_VOLUME_TOL_REL == 1e-6,1e-6,1e-6,MATCH
+C016,dyn-360 note,states cohort_gained_exact = 0,True,True,MATCH
+C017,dyn-360 note,states regression_lost = 0,True,True,MATCH
+C018,dyn-360 note,mentions 549 branch-bridge edges,True,True,MATCH
+C019,dyn-360 note,mentions 36 primary parts,True,True,MATCH
+C020,dyn-360 scope,commit touches 3 files (note+csv+script),3,3,MATCH
+C021,dyn-360 scope,changed file includes the dyn-360 note,docs/evidence/2026-12-13-dyn-360-dyn346-recount.md,docs/evidence/2026-12-13-dyn-360-dyn346-recount.md,MATCH
+C022,dyn-360 scope,no src/ file changed,0,0,MATCH
+C023,regression,regression sample parts,150,150,MATCH
+C024,regression,regression sample retained count,150,150,MATCH
+C025,regression,regression sample lost count (dyn-346 claim),0,0,MATCH
