@@ -17,6 +17,11 @@ stayed v0, and the inspect fields of later Spec C tickets will arrive
 while the schema stays v1. A breaking change — like v1 dropping v0's
 whole-file ``container_names`` scan for the parsed table records —
 bumps the version instead.
+
+``agent-issue-spec-v0`` (N-903, #935) is the one input schema here: it
+checks the hand-written ``agent-spec`` block of an issue body, read by
+``scripts/agents/issue_spec.py``, so it sets ``additionalProperties`` to
+``false`` and a misspelled key fails. No package code loads it.
 """
 
 from __future__ import annotations

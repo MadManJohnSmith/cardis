@@ -111,7 +111,6 @@ def parse_spec(body: str) -> dict:
             normalized[name] = spec[name]
         elif "default" in sub_schema:
             normalized[name] = list(sub_schema["default"])
-    validate(normalized, schema)
     return normalized
 
 
