@@ -1,0 +1,30 @@
+metric,value,note
+cohort_parts,40,"N-421 shard 3: rows 83-122 of the N-401 unfitted-faces parts dyn-127 did not census, sha256 order"
+parts_analysed_ok,40,part rows whose analysis completed inside the timeout
+parts_analysis_timeout,0,SIGALRM cap; contributes no group rows
+parts_analysis_error,0,analysis exception; contributes no group rows
+unfitted_groups,750,refined groups left without a surface under the unchanged 1e-3 mm production ladder
+unfitted_groups_in_solids,731,groups whose emitter-reindexed face the emitter's own refusal gate inspects (inside a closed solid)
+unfitted_groups_outside_solids,19,unfitted groups not reached by the emitter refusal; they do not by themselves block a part
+parts_with_in_solid_unfitted,38,parts the emitter refuses for unfitted-faces
+probe_tol_mm,1,"instrumented gate for family residual probes only; 1000x the pre-registered 1e-3 mm acceptance, never used to accept"
+near_miss_factor,3,best_max <= factor * 1e-3 mm is a near miss
+acceptance_tol_mm,0.001,unchanged plan-rule-3 vertex-to-surface tolerance
+flag_search_miss,0,groups a production family reproduces at the unchanged 1e-3 mm gate once every seed reaches the LM (KASA prefilter caps lifted)
+deep_seed_families,cylinder;cone;torus,families whose seed prefilter was lifted for the deep probe
+flag_bspline_cap,0,groups where an extended graph net (<= 20 controls) reaches 1e-3 mm while the 14-control production net does not
+flag_disjoint,0,unfitted groups with >= 2 edge-disconnected components
+flag_near_miss,134,best production family within 3x the acceptance tolerance
+class_search_miss,0,"0.0000% of unfitted groups; primary class, see GROUP_COLUMNS docs"
+class_bspline_control_cap,0,"0.0000% of unfitted groups; primary class, see GROUP_COLUMNS docs"
+class_disjoint_components,0,"0.0000% of unfitted groups; primary class, see GROUP_COLUMNS docs"
+class_near_miss,134,"17.8667% of unfitted groups; primary class, see GROUP_COLUMNS docs"
+class_far_above_tolerance,594,"79.2000% of unfitted groups; primary class, see GROUP_COLUMNS docs"
+class_probe_gate_exceeded,22,"2.9333% of unfitted groups; primary class, see GROUP_COLUMNS docs"
+best_family_plane,0,unfitted groups whose smallest measured residual comes from the plane family (probe gate)
+best_family_cylinder,238,unfitted groups whose smallest measured residual comes from the cylinder family (probe gate)
+best_family_cone,238,unfitted groups whose smallest measured residual comes from the cone family (probe gate)
+best_family_sphere,16,unfitted groups whose smallest measured residual comes from the sphere family (probe gate)
+best_family_torus,102,unfitted groups whose smallest measured residual comes from the torus family (probe gate)
+best_family_revolution,31,unfitted groups whose smallest measured residual comes from the revolution family (probe gate)
+best_family_bspline,103,unfitted groups whose smallest measured residual comes from the bspline family (probe gate)
