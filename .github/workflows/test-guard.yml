@@ -1,0 +1,63 @@
+# N-923 (#943): fail a PR that weakens the test suite, unless the owner
+# accepts it with the `owner-approved` label. The PR (its merge commit, HEAD)
+# is compared with its base (HEAD^1) by scripts/agents/check_test_weakening.py:
+#
+# - more skip/xfail markers under tests/, or more `#[ignore]` under port/;
+# - a test function deleted (`def test_*` under tests/, a `#[test]` or
+#   `#[wasm_bindgen_test]` fn under port/), counted over the whole tree so
+#   moving a test between files is not a deletion;
+# - a lower collected count (`pytest --collect-only -q`, and
+#   `cargo test --locked -- --list`), each collected in a worktree of the ref.
+#
+# The base and head counts are printed first, so every run's log records
+# the baseline. Corpus-free (ADR-0003). Labelling or unlabelling the PR
+# re-runs the job, so adding `owner-approved` turns it green.
+
+name: Test guard
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-guard:
+    name: test guard (no weakened tests)
+    runs-on: ubuntu-latest
+    env:
+      # One target dir for both worktrees: the second cargo build is
+      # incremental.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/../test-guard-target
+    steps:
+      # The merge commit and its first parent (the base).
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install package (for pytest collection)
+        run: python -m pip install -e '.[test]'
+      - name: Cache cargo (registry, git deps, target dir)
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ${{ github.workspace }}/../test-guard-target
+          key: test-guard-cargo-${{ runner.os }}-${{ hashFiles('port/Cargo.lock') }}
+          restore-keys: |
+            test-guard-cargo-${{ runner.os }}-
+      - name: Install pinned toolchain
+        working-directory: port
+        run: rustup toolchain install
+      - name: Compare the PR with its base
+        run: |
+          python scripts/agents/check_test_weakening.py --base HEAD^1 --head HEAD \
+            --collect --event "$GITHUB_EVENT_PATH" --github-annotations
