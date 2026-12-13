@@ -6254,6 +6254,86 @@ mod tests {
         assert!(mesh::mesh_stats(&sliver_only.triangles).manifold);
     }
 
+    /// N-610 (#902), twin of the Python pins on the
+    /// ``geometry-composite-law-primary-keep-*`` fixtures: the 12-point
+    /// box plus one 500 mm² fin over box edge (0, 3).  The keep arm
+    /// folds and emits the fin (edge (0, 3) at three uses, not
+    /// manifold); the re-listed-keep arm records it without a fold and
+    /// emits the manifold box.
+    #[test]
+    fn primary_keep_arms_on_one_large_fin() {
+        let points = [
+            (0.0, 10.0, 0.0),
+            (0.0, 10.0, 30.0),
+            (0.0, 10.0, 60.0),
+            (0.0, 110.0, 0.0),
+            (0.0, 110.0, 30.0),
+            (0.0, 110.0, 60.0),
+            (20.0, 10.0, 0.0),
+            (20.0, 10.0, 30.0),
+            (20.0, 10.0, 60.0),
+            (20.0, 110.0, 0.0),
+            (20.0, 110.0, 30.0),
+            (20.0, 110.0, 60.0),
+            (0.0, 60.0, -10.0),
+        ];
+        let elements: Vec<Element> = points.iter().map(|&p| (0, Some(p))).collect();
+        let faces: [(u8, (f64, f64, f64), [u32; 4]); 6] = [
+            (0x4A, (0.0, 0.0, -1.0), [6, 0, 9, 3]),
+            (0x4A, (0.0, 1.0, 0.0), [11, 9, 5, 3]),
+            (0x4A, (0.0, 0.0, 1.0), [2, 8, 5, 11]),
+            (0x4A, (0.0, -1.0, 0.0), [6, 8, 0, 2]),
+            (0x4C, (-1.0, 0.0, 0.0), [0, 2, 5, 3]),
+            (0x4C, (1.0, 0.0, 0.0), [6, 9, 11, 8]),
+        ];
+        let mut records: Vec<CompositeRecord> = faces
+            .iter()
+            .enumerate()
+            .map(|(i, &(marker, normal, refs))| CompositeRecord {
+                offset: i,
+                marker,
+                normal: Some(normal),
+                counts: vec![4],
+                refs: refs.to_vec(),
+                width: 1,
+            })
+            .collect();
+        records.push(CompositeRecord {
+            offset: 6,
+            marker: 0x42,
+            normal: None,
+            counts: vec![3],
+            refs: vec![0, 3, 12],
+            width: 1,
+        });
+        let box_area = 18400.0;
+
+        let kept = triangulate(&elements, &records, &[], Some(box_area), false);
+        assert_eq!(kept.degenerate, 0);
+        assert_eq!(kept.triangles.len(), 13);
+        assert_eq!(kept.triangles.last(), Some(&(0, 3, 12)));
+        assert_eq!(kept.primary_loop_kept, 1);
+        assert_eq!(kept.primary_loop_skips, 0);
+        assert!(kept.kept_loop_tris.is_empty());
+        let over: Vec<((u32, u32), u32)> = mesh::edge_uses(&kept.triangles)
+            .into_iter()
+            .filter(|&(_, n)| n > 2)
+            .collect();
+        assert_eq!(over, vec![((0, 3), 3)]);
+        assert!(!mesh::mesh_stats(&kept.triangles).manifold);
+
+        let relist = triangulate(&elements, &records, &[], Some(box_area), true);
+        assert_eq!(relist.degenerate, 0);
+        assert_eq!(relist.triangles.len(), 12);
+        assert!(!relist.triangles.contains(&(0, 3, 12)));
+        assert_eq!(relist.kept_loop_tris, vec![(0, 3, 12)]);
+        assert_eq!(relist.kept_loop_count, 1);
+        assert_eq!(relist.relist_forced, 1);
+        assert_eq!(relist.primary_loop_kept, 0);
+        assert!(mesh::edge_uses(&relist.triangles).values().all(|&n| n <= 2));
+        assert!(mesh::mesh_stats(&relist.triangles).manifold);
+    }
+
     /// The extended split: soup triples first (not loops), then the
     /// first ``b3`` loops as strips and the last ``b4`` as polygons —
     /// emitted only when the assembled mesh stays manifold; a record

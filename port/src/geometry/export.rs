@@ -2093,8 +2093,8 @@ fn export_composite_store(
                  carries (the NX->CATIA writer writes the same surface \
                  twice, re-triangulated with the other diagonal), and \
                  removing them leaves the store mesh manifold with the \
-                 boundary-edge set not growing ({boundary}) and the \
-                 candidate carrying no degenerate-triangle skips at all \
+                 boundary-edge set not growing ({boundary}) and \
+                 carrying no degenerate-triangle skips at all \
                  (L1.1, 2026-11-21: the kept emission's own skips are \
                  what the degenerate-triangles class names once the mesh \
                  turns manifold) — the \
