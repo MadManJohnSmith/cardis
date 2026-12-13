@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/catpart-parser/main/src/catpart/schema/agent-issue-spec-v0.json",
+  "title": "agent-spec block of a ready-for-agent issue, schema v0",
+  "description": "The machine-readable part of a ready-for-agent issue (N-903, #935): one JSON object in a fenced ```agent-spec block of the issue body, read by scripts/agents/issue_spec.py. Format and field rules: docs/agents/agent-spec.md. Unlike the output schemas, additionalProperties is false: the block is hand-written input, so a misspelled key must fail instead of being ignored. Adding a field means editing this schema (and the doc) in the same commit; a breaking change makes a new agent-issue-spec-v1 schema and a new fence info string.",
+  "type": "object",
+  "required": ["allowed_paths", "done_check", "metric_effect", "size"],
+  "additionalProperties": false,
+  "properties": {
+    "allowed_paths": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "maxLength": 200,
+        "pattern": "^(?!.*\\n)(?:\\*\\*|(?!\\.\\.?(?:/|$))(?:[A-Za-z0-9_.+@=,~-]|\\?|\\*(?!\\*))+)(?:/(?:\\*\\*|(?!\\.\\.?(?:/|$))(?:[A-Za-z0-9_.+@=,~-]|\\?|\\*(?!\\*))+))*$",
+        "description": "Repo-relative POSIX glob: '/'-separated segments, no leading or trailing '/', no empty, '.' or '..' segment; '*' and '?' match inside one segment, '**' only as a whole segment (zero or more segments). No brackets, braces or spaces."
+      },
+      "description": "Globs of the files the issue's PR may add, change or delete. Everything else is out of scope."
+    },
+    "forbidden_paths": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "maxLength": 200,
+        "pattern": "^(?!.*\\n)(?:\\*\\*|(?!\\.\\.?(?:/|$))(?:[A-Za-z0-9_.+@=,~-]|\\?|\\*(?!\\*))+)(?:/(?:\\*\\*|(?!\\.\\.?(?:/|$))(?:[A-Za-z0-9_.+@=,~-]|\\?|\\*(?!\\*))+))*$",
+        "description": "Same glob grammar as allowed_paths."
+      },
+      "default": [
+        "docs/adr/**",
+        "manifests/**",
+        ".github/workflows/**",
+        "port/rust-toolchain.toml",
+        "port/pkg/**",
+        "site/viewer/pkg/**"
+      ],
+      "description": "Globs the PR must not touch, even when allowed_paths matches them (forbidden wins). The default list is provisional: the no-change set listed in the issue text of N-921 (#942), to be synced with docs/agents/protected-paths.txt once #942 commits it. It is always included: issue_spec.py prints the default list followed by any extra globs the issue adds, so a block can add globs but never remove a default."
+    },
+    "commands": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^(?!.*\\n)\\S(?:.*\\S)?$",
+        "description": "One shell line, run from the repo root."
+      },
+      "description": "Shell lines the agent runs while working (build, test, measure), in order."
+    },
+    "done_check": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!.*\\n)\\S(?:.*\\S)?$",
+      "description": "One shell command, run from the repo root, that exits 0 only when the issue's 'Done when' holds."
+    },
+    "parts_list": {
+      "type": ["string", "array"],
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^(?!.*\\n)\\S(?:.*\\S)?$",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{12}$",
+        "description": "sha12 of a Dev corpus part (resolve with grep ^<sha12> manifests/corpus-manifest.csv)."
+      },
+      "description": "The parts the issue works on: either the name of a generated part list (a string, as named in the map issue's lists.py output) or the parts inline (an array of sha12s). Omit when the issue has no part list."
+    },
+    "metric_effect": {
+      "enum": ["none", "L1", "L2", "L3", "exact", "parity"],
+      "description": "The one metric the issue may move: none, a fitness level (L1/L2/L3, ADR-0001), the exact-STEP rate (exact, ADR-0006) or Python/Rust/WASM parity (parity)."
+    },
+    "blocked_by": {
+      "type": "array",
+      "default": [],
+      "uniqueItems": true,
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "description": "Issue numbers that must be closed before work starts."
+    },
+    "size": {
+      "enum": ["S", "M"],
+      "description": "S: at most one agent session; M: at most three. An L issue is split before it gets a spec."
+    }
+  }
+}
