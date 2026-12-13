@@ -1,0 +1,15 @@
+claim,statement,scope,observations,passes,rate,label,note
+N251_files_read,local Dev files read whose bytes hash to the manifest sha256,dev-local,1682,1682,1.000000,confirmed,807 of them carry no E5 record index
+N251_cc_layout,payload is 201 bytes with lead byte 0x80 (25 f64 words),dev-local,3355,3355,1.000000,confirmed,every 0xcc record has the one 201-byte size
+N251_cc_decoded,accepted by e5_planar._torus_basis,dev-local,3355,3354,0.999702,confirmed,the refusals fail the frame or radius checks (a degenerate writer form)
+N251_cc_repeat_major_minor,words 22-23 repeat R and r,dev-local,3355,3352,0.999106,candidate,not consumed by the parser
+N251_cc_last_word_zero,word 24 is 0.0,dev-local,3355,3345,0.997019,candidate,not consumed by the parser
+N251_direct_pairs_limit,"edge-uses pairing a 0x96 on a 0xcc torus (theta = u/R, phi = v/r) with an independent plane/cylinder/kind-1/0x97 form: both endpoints within the ADR-0007 residual law",dev-local,5973,5969,0.999330,confirmed,worst 1.95215e-06 mm; 45 torus forms whose only keyed sibling is a cone are not scored
+N251_direct_pairs_1e-6,the same pairs within the dyn-140 seam tolerance 1e-6 mm,dev-local,5973,5969,0.999330,confirmed,"stricter than the ADR-0007 law where |p| >= 16 mm, looser where |p| < 8 mm"
+N251_first_form_law,parameter records keyed by one curve record and by that curve's first listed form: the two values agree within 1e-9 relative,dev-local,423159,422957,0.999523,confirmed,used to give a curve-keyed value to the first form; never applied in src
+N251_kind2_evaluable_independent,dyn-276 kind-2 seams evaluable against an independent surface (sibling or vertex truth),dyn-276 kind-2,652,587,0.900307,candidate,issue bar 95%: NOT met
+N251_kind2_evaluable_all,dyn-276 kind-2 seams evaluable when endpoints may also come from another 0xcc torus,dyn-276 kind-2,652,615,0.943252,candidate,"issue bar 95%: NOT met; the torus tier is a consistency check, not an independent surface"
+N251_kind2_exact_param,independent-truth kind-2 seams in param mode within the ADR-0007 residual law,dyn-276 kind-2,119,119,1.000000,confirmed,worst 2.98541e-06 mm
+N251_kind2_exact_pass-through,independent-truth kind-2 seams in pass-through mode within the ADR-0007 residual law,dyn-276 kind-2,468,468,1.000000,confirmed,worst 2.98541e-06 mm
+N251_kind2_exact_torus_tier,torus-to-torus kind-2 seams within the ADR-0007 residual law,dyn-276 kind-2,28,28,1.000000,unknown,consistency of two decoded tori at a shared edge
+N251_cc_bounds_words,words 14-21 (two angle-limit pairs per direction) carry the face's angular extent,dev-local,0,0,,unknown,"not interpreted: the point map needs only centre, frame and radii"

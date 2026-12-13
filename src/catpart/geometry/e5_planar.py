@@ -55,6 +55,7 @@ BODY = 0x08
 PLANE = 0xC8
 CYLINDER = 0xC9
 CONE = 0xCA
+TORUS = 0xCC
 EXTRUSION = 0xD2
 UNBOUNDED_PARAMETER = 1e6
 MAX_FACES = 256
@@ -786,6 +787,76 @@ def _cone_point(
     point = tuple(
         origin[i]
         + ring_radius * (cos_theta * u_axis[i] + sin_theta * v_axis[i])
+        + axial * w_axis[i]
+        for i in range(3)
+    )
+    return point if all(math.isfinite(value) for value in point) else None
+
+
+def _torus_basis(
+    payload: bytes,
+) -> tuple[Vec3, Vec3, Vec3, Vec3, float, float] | None:
+    """Parse a class-0xcc torus surface (201 B / 25 f64).
+
+    Layout measured by N-251 (``docs/evidence/2026-12-13-n251-torus-0xcc.md``)
+    against the paired p-curves of the Dev corpus: centre, orthonormal
+    U/V/W axes (W the torus axis, ``W = U x V``), major radius R, minor
+    radius r. The remaining eleven words (angle limits, a repeated
+    R/r pair and a last word) are not consumed. A degenerate record
+    (non-orthonormal frame, a radius that is not positive) fails closed.
+
+    Not wired into the E5 decoder: no edge or face evaluates on a torus
+    yet, so mesh and STEP output are unchanged.
+    """
+    if len(payload) != 201 or payload[0] != 0x80:
+        return None
+    values = struct.unpack_from("<25d", payload, 1)
+    if not all(math.isfinite(value) for value in values):
+        return None
+    origin, u_axis, v_axis, w_axis = (values[i : i + 3] for i in (0, 3, 6, 9))
+    major, minor = values[12], values[13]
+    for axis in (u_axis, v_axis, w_axis):
+        if abs(sum(value * value for value in axis) - 1.0) > 1e-9:
+            return None
+    dots = (
+        sum(u_axis[i] * v_axis[i] for i in range(3)),
+        sum(u_axis[i] * w_axis[i] for i in range(3)),
+        sum(v_axis[i] * w_axis[i] for i in range(3)),
+    )
+    if any(abs(dot) > 1e-9 for dot in dots):
+        return None
+    cross = (
+        u_axis[1] * v_axis[2] - u_axis[2] * v_axis[1],
+        u_axis[2] * v_axis[0] - u_axis[0] * v_axis[2],
+        u_axis[0] * v_axis[1] - u_axis[1] * v_axis[0],
+    )
+    if any(abs(cross[i] - w_axis[i]) > 1e-9 for i in range(3)):
+        return None
+    if major <= 0.0 or minor <= 0.0:
+        return None
+    return origin, u_axis, v_axis, w_axis, major, minor  # type: ignore[return-value]
+
+
+def _torus_point(
+    basis: tuple[Vec3, Vec3, Vec3, Vec3, float, float],
+    u: float,
+    v: float,
+) -> Vec3 | None:
+    """Evaluate a decoded torus at surface (u, v).
+
+    Both parameters are arc lengths: ``theta = u / R`` around the axis
+    from U toward V, ``phi = v / r`` around the tube from the outward
+    radial direction toward W (measured by N-251).
+    """
+    origin, u_axis, v_axis, w_axis, major, minor = basis
+    theta = u / major
+    phi = v / minor
+    ring = major + minor * math.cos(phi)
+    axial = minor * math.sin(phi)
+    cos_theta, sin_theta = math.cos(theta), math.sin(theta)
+    point = tuple(
+        origin[i]
+        + ring * (cos_theta * u_axis[i] + sin_theta * v_axis[i])
         + axial * w_axis[i]
         for i in range(3)
     )
