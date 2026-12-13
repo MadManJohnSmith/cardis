@@ -1,0 +1,11 @@
+check,statement,records,passes,rate
+layout,payload is 201 bytes with lead byte 0x80 (25 f64 words),3355,3355,1.000000
+finite,all 25 words finite,3355,3355,1.000000
+frame_orthonormal,"U, V, W (words 3-11) unit and pairwise orthogonal within 1e-9",3355,3354,0.999702
+w_is_u_cross_v,W = U x V within 1e-9 (right-handed frame),3355,3354,0.999702
+major_positive,word 12 (major radius R) > 0,3355,3355,1.000000
+minor_positive,word 13 (minor radius r) > 0,3355,3354,0.999702
+decoded,accepted by e5_planar._torus_basis,3355,3354,0.999702
+minor_below_major,r < R (ring torus; r >= R is a spindle torus),3355,3333,0.993443
+repeat_major_minor,words 22-23 repeat R and r,3355,3352,0.999106
+last_word_zero,word 24 is 0.0,3355,3345,0.997019

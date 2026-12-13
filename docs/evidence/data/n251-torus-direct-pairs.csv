@@ -1,0 +1,4 @@
+truth_class,pairs,files,le_limit,le_1e-6,le_1e-5,le_1e-4,le_1e-3,gt_1e-3,worst_mm,torus_first_form
+0xc8,4,1,0,0,4,0,0,0,1.95215e-06,0
+0xc8-arc,677,35,677,677,0,0,0,0,1.24731e-09,34
+0xc9,5292,38,5292,5292,0,0,0,0,6.10903e-09,0
