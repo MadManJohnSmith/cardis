@@ -541,3 +541,29 @@ def test_stage_3b_big_form_figure_is_the_review_corrected_note_figure() -> None:
     entry = next(t for t in _grind_data()["timeline"] if t["stage"] == "stage 3b")
     assert "big form 0/654 -> 465/661" in entry["text"]
     assert "464/650" not in entry["text"]
+
+
+# --- N-401: the current whole-Dev measurement, published everywhere. ---
+
+N401_SUMMARY = REPO_ROOT / "docs" / "evidence" / "data" / "n401-dev-summary.csv"
+
+
+def test_n401_current_run_is_published_everywhere() -> None:
+    with N401_SUMMARY.open(newline="", encoding="utf-8") as handle:
+        rows = {row["row"]: row for row in __import__("csv").DictReader(handle)}
+    row = rows["all_dev_parts"]
+    exact, total = int(row["exact_ok"]), int(row["attempted"])
+    assert total == 1381
+    rate = f"{float(row['pct']):.2f}"
+    for path in (
+        INDEX_PATH,
+        EXACT_STEP_PATH,
+        PROGRESS_PATH,
+        REPO_ROOT / "README.md",
+        REPO_ROOT / "README.es.md",
+    ):
+        text = re.sub(r"\s*/\s*", "/", path.read_text(encoding="utf-8"))
+        assert f"{exact}/{total:,}" in text, f"{path.name}: N-401 Dev count missing"
+        assert f"{rate}%" in text, f"{path.name}: N-401 Dev rate missing"
+    assert "n401-dev-parts.csv" in EXACT_STEP_PATH.read_text(encoding="utf-8")
+    assert "n401-dev-parts.csv" in PROGRESS_PATH.read_text(encoding="utf-8")

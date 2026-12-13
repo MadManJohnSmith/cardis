@@ -1,0 +1,41 @@
+key,value
+source_sha,ba02302f8ab0daf2d890d5976076f2272721fe14
+source_base_sha,6a3a364c058d1b646b1f90d43d872f564fc85d4d
+source_dirty,no
+source_segments,"one source tree for every segment: ba02302 = main 6a3a364 plus the N-401 wrapper only; runner, emitter, validator and exact_types match the hashes the wrapper pins"
+argv,"segment main: python scripts/triage/run_exact_step_n401_dev.py --mode fresh (which launches the runner below under an 8 GiB address-space cap and the corpus lock); segments shard1-shard6: the same runner argv with --offset <first index> --limit <rows> and their own run dir, under prlimit --as=8589934592; runner argv: PYTHONPATH=scripts/triage CARGO_BUILD_JOBS=2 python scripts/triage/exact_step_corpus_run.py --split dev --manifest manifests/corpus-manifest.csv --corpus-root <dev corpus> --batch-size 25 --part-timeout-s 300 --out-jsonl <run>/dev-parts.jsonl --taxonomy-csv <run>/dev-taxonomy-raw.csv --summary-json <run>/dev-summary.json --emitter exact_step_emitter:emit_exact_step --occ-python ~/.local/share/catpart-occ/bin/python"
+shard_segments,0-300@main;300-315@shard5;315-380@shard4;380-700@shard1;700-710@shard6;710-1045@shard2;1045-1381@shard3
+shard_note,"the main process was started first; when its pace showed the run would take hours, six more processes were started on later Dev index ranges and each process was stopped once it passed its range; rows a process wrote past its range were dropped (5 rows) and the overlap rows that two processes both wrote matched apart from timings"
+concurrency,"up to 7 runner processes at once on one machine; per-part timeouts are wall-clock, so contention can turn a slow part into a timeout (see n401-solo-rerun.csv)"
+emitter,exact_step_emitter:emit_exact_step
+emitter_mode,"tuple emitter: returns (ExactStepExport, vertices, triangles), so Rule 3 is measured on every exact_ok"
+validator,scripts/triage/exact_step_validate.py:PersistentOCCTValidator -> validate_exact_step
+validator_mode,delegated:exact_step_validate.validate_exact_step
+fallback_used,no
+ocp_version,OCP 8.0.1.1 (cadquery-ocp 8.0.1.1.0)
+occ_python,~/.local/share/catpart-occ/bin/python
+manifest_sha256,dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88cf6b91d11b164
+jsonl_sha256,c696b5d6d5b18e34f1be06e973243975fa60da0fa656d70a45326634e361505b
+jsonl_rows,1381
+resumed_rows,0
+batch_size,25
+part_timeout_s,300
+resume,no
+memory_cap,8 GiB virtual memory per runner process (wrapper RLIMIT_AS for main; prlimit --as=8589934592 for the shards)
+lock,/tmp/catpart-corpus-run.lock (main segment only)
+started_at,2026-12-13T17:15:26+00:00
+ended_at,2026-12-13T18:42:41+00:00
+wall_seconds,5235
+wall_source,span from the main segment's launch to the last process stopping; the segments overlapped in time
+rss_max_mb,332.7
+surface_counts_source,"emitter by_surface declaration, not a re-analysis of the emitted STEP"
+provenance_counts_source,"emitter by_provenance declaration, not a re-analysis of the emitted STEP"
+rule3_tolerance_source,"validator-applied: PLANE_VOLUME_TOL_REL (1e-6) for all-PLANE solids, otherwise the chord tolerance passed by the runner; persisted per row as volume_tol_rel"
+rule3_tolerance_reconstructable,yes: volume_tol_rel is persisted for every row where Rule 3 operands exist
+step_retained_per_part,no
+step_retained_note,emitted STEP and annotation live in the runner temporary directory
+magic_ok_no_rows,4
+exact_ok_rows,609
+solo_rerun_rows,17
+continue_noop,"2026-12-13T19:19Z: the wrapper --mode continue preflight accepted the complete 1,381-row JSONL and its progress log (payload hashes, pinned sources, delegated validator, tuple emitter, OCP version, selftests); the runner resumed it as a no-op and reconfirmed 609 exact_ok; the JSONL hash did not change"
+prior_segment_provenance,"none: fresh run; the wrapper preflight verified all 1,381 payloads by size and sha256, the pinned source hashes, the delegated validator, the tuple emitter, the OCP version and both selftests before launch"

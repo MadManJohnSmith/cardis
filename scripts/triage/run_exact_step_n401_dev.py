@@ -124,6 +124,25 @@ def _finite_positive(value: Any) -> bool:
     return number > 0 and number < float("inf")
 
 
+def _worker_lost_before_rule3(row: dict[str, Any]) -> bool:
+    """True for a row whose OCCT worker died before Rule 3 produced operands.
+
+    The runner writes ``rule3_ok: false`` by default, so a worker timeout or
+    crash after Rule 1 looks like a Rule 3 row with no tolerance.  It is not
+    one: no volume or distance operand exists, the refusal names the worker,
+    and the status is ``validation_failed``.  Only that exact shape is let
+    through; any row with a Rule 3 operand still needs its tolerance.
+    """
+    return (
+        row.get("status") == "validation_failed"
+        and str(row.get("refusal") or "").startswith("worker:")
+        and row.get("rule3_ok") is False
+        and row.get("rel_volume_err") is None
+        and row.get("max_vertex_dist_mm") is None
+        and row.get("volume_tol_rel") is None
+    )
+
+
 def validate_resume_jsonl(path: Path, manifest_rows: list[dict[str, str]]) -> list[dict[str, Any]]:
     if not path.is_file():
         raise PreflightError(f"continuation JSONL does not exist: {path}")
@@ -163,7 +182,7 @@ def validate_resume_jsonl(path: Path, manifest_rows: list[dict[str, str]]) -> li
                 raise PreflightError(f"resume JSONL line {line_no} has an unknown status")
             r1, r2, r3 = row.get("rule1_ok"), row.get("rule2_ok"), row.get("rule3_ok")
             tol = row.get("volume_tol_rel")
-            if r1 is True and r3 in (True, False) and not _finite_positive(tol):
+            if r1 is True and r3 in (True, False) and not _finite_positive(tol) and not _worker_lost_before_rule3(row):
                 raise PreflightError(f"resume JSONL line {line_no} reached Rule 3 without a tolerance")
             if r1 is False and tol is not None:
                 raise PreflightError(f"resume JSONL line {line_no} records a tolerance before Rule 1 passed")
