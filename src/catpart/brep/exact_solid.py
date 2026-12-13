@@ -153,12 +153,12 @@ DEFAULT_LENGTH_UNIT = "MM"
 #: Corner refit tolerance from the cp-06 contract.  A refit that moves a
 #: mesh corner farther than this is refused instead of emitting a solid
 #: that no longer contains the decoded vertices.
-CORNER_REFIT_TOLERANCE_MM = 2.0e-3
+CORNER_REFIT_TOLERANCE_MM = 2.0e-3  # metric-constant: ADR-0007
 
 #: A planar solid is emitted only when every chain vertex stays this
 #: close to the canonical edge line (same tolerance family as the
 #: corner refit; exact meshes are orders of magnitude below it).
-EDGE_REFIT_TOLERANCE_MM = 2.0e-3
+EDGE_REFIT_TOLERANCE_MM = 2.0e-3  # metric-constant: ADR-0007
 
 #: The analytic edge curve (``LINE``/``CIRCLE``/``ELLIPSE``) must stay
 #: this close to every chain vertex; otherwise the general projected
@@ -167,7 +167,7 @@ ANALYTIC_EDGE_TOLERANCE_MM = 5.0e-5
 
 #: General ``S1 cap S2`` curves are accepted only when the emitted cubic
 #: B-spline stays this close to both analytic surfaces.
-SPLINE_SURFACE_TOLERANCE_MM = 5.0e-5
+SPLINE_SURFACE_TOLERANCE_MM = 5.0e-5  # metric-constant: ADR-0006
 
 #: A ``CIRCLE``/``ELLIPSE`` edge must pass through both of its declared
 #: ``VERTEX_POINT``s within this distance.  The STEP reader trims a conic
@@ -185,13 +185,13 @@ ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM = 1.0e-6
 #: accepted edge keeps its exact geometry.  Near-tangent cylinder pairs
 #: are excluded: their two-point projected splines are underdetermined
 #: and the analytic/chain-line branches are the faithful edge.
-RELAXED_SPLINE_TOLERANCE_MM = 1.0e-3
+RELAXED_SPLINE_TOLERANCE_MM = 1.0e-3  # metric-constant: ADR-0006
 
 #: A cone vertex this close to the analytic apex (plus the surface fit
 #: envelope) is a singular apex.  When it is interior to the face the
 #: bezel has no seam edge to bound it with, so the renderer refuses with
 #: ``cone-apex-degenerate`` instead of emitting an unclosed face.
-CONE_APEX_TOLERANCE_MM = 1.0e-6
+CONE_APEX_TOLERANCE_MM = 1.0e-6  # metric-constant: ADR-0006
 
 #: Gauss-Newton corner refit convergence on the incident signed
 #: distances (the planar 3x3 refit is the linear special case).
@@ -217,7 +217,7 @@ _SUPPORTED_ENTITIES = frozenset(
 #: have a singular tube centre on the axis and spindle tori
 #: (``major < minor``) self-intersect; the emitter refuses both with
 #: ``torus-spindle-degenerate`` instead of writing an invalid surface.
-TORUS_MIN_RING_MARGIN = 1e-3
+TORUS_MIN_RING_MARGIN = 1e-3  # metric-constant: ADR-0006
 
 _RAY_DIRECTIONS: tuple[Point, ...] = (
     (0.7351, 0.2137, 0.6413),
@@ -845,23 +845,23 @@ def _face_orientation(
 #: pilot (dyn-18) measured 0.002-0.035 mm slides on 1e-6..1e-4 mm
 #: residuals, so those modes are discarded and the seed position is kept
 #: when it already lies inside the declared fit envelope.
-CORNER_REFIT_RANK_TOL = 1e-2
+CORNER_REFIT_RANK_TOL = 1e-2  # metric-constant: ADR-0007
 
 #: Absolute residual floor (mm) for the corner refit.  Five orders of
 #: magnitude below the 1e-3 mm surface-fit budget and above float64
 #: arithmetic noise over the corpus coordinate range.
-CORNER_REFIT_RESIDUAL_FLOOR_MM = 1e-8
+CORNER_REFIT_RESIDUAL_FLOOR_MM = 1e-8  # metric-constant: ADR-0007
 
 #: Arithmetic residual floor: 32 double-precision ulps of the largest
 #: coordinate involved (covers the radial-distance cancellation).
-_CORNER_ARITHMETIC_ULPS = 32.0
+_CORNER_ARITHMETIC_ULPS = 32.0  # metric-constant: ADR-0007
 
 #: One float32 ULP of the largest coordinate.  The decoded tessellation
 #: is float32, so a sub-ULP residual is not a geometric error; cp-07d
 #: measured 142/157 residual rejects within one ULP (median 0.036 ULP),
 #: independently of this branch's 163/22 split.  k=1 is the measured,
 #: minimal rescue.
-CORNER_REFIT_RESIDUAL_ULPS = 1.0
+CORNER_REFIT_RESIDUAL_ULPS = 1.0  # metric-constant: ADR-0007
 
 
 def _float32_ulp(magnitude: float) -> float:

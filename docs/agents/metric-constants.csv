@@ -1,0 +1,20 @@
+file,name,value,adr,why
+scripts/triage/exact_step_emitter.py,FIT_BUDGET_TRIANGLES,475_000,ADR-0006,Emitter refuses with fit-budget-exceeded when a part asks to fit more decoded triangles than this.
+scripts/triage/exact_step_validate.py,FACE_NAME_RE,re.compile('^face\\[([0-9]+)\\] (decoded|fitted) rms=(\\S+) max=(\\S+)\\Z'),ADR-0006,Rule 1: required ADVANCED_FACE provenance name; a face whose name does not match is refused.
+scripts/triage/exact_step_validate.py,MAX_VERTEX_DIST_MM,1e-3,ADR-0006,Rule 3: every tessellation vertex must lie within this distance (mm) of the solid's faces.
+scripts/triage/exact_step_validate.py,PLANE_VOLUME_TOL_REL,1e-6,ADR-0006,Rule 3: relative tolerance between solid volume and signed mesh volume for all-planar solids.
+scripts/triage/exact_step_validate.py,_NUMBER_TOKEN_RE,re.compile('\\+?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?\\Z'),ADR-0006,Rule 1: grammar of the rms=/max= residual tokens in a face name; other tokens are refused.
+src/catpart/brep/boundary_weld.py,SNAP_MAX_TOL_MM,1e-3,ADR-0006,Ceiling (mm) on how far a boundary snap may move a vertex; kept at the Rule 3 1e-3 mm budget.
+src/catpart/brep/exact_solid.py,CONE_APEX_TOLERANCE_MM,1.0e-6,ADR-0006,"Distance (mm, plus fit envelope) at which a cone vertex is a singular interior apex; refused as cone-apex-degenerate."
+src/catpart/brep/exact_solid.py,CORNER_REFIT_RANK_TOL,1e-2,ADR-0007,Singular-value fraction below which corner-refit directions are discarded and the seed kept (dyn-18); changes which corners refit or refuse.
+src/catpart/brep/exact_solid.py,CORNER_REFIT_RESIDUAL_FLOOR_MM,1e-8,ADR-0007,"ADR-0007 residual acceptance term max(1e-8 mm, ...): the absolute floor."
+src/catpart/brep/exact_solid.py,CORNER_REFIT_RESIDUAL_ULPS,1.0,ADR-0007,ADR-0007 residual acceptance term 1 * float32 ULP(|p|) of the decoded input.
+src/catpart/brep/exact_solid.py,CORNER_REFIT_TOLERANCE_MM,2.0e-3,ADR-0007,Corner displacement limit (mm); a refit moving a corner farther is refused (corner-refit-shift-exceeded). ADR-0007 keeps it at 2e-3.
+src/catpart/brep/exact_solid.py,EDGE_REFIT_TOLERANCE_MM,2.0e-3,ADR-0007,"Chain vertices of a planar edge must stay this close (mm) to the refit line, else corner-refit-exceeded; same 2e-3 family as the corner limit."
+src/catpart/brep/exact_solid.py,RELAXED_SPLINE_TOLERANCE_MM,1.0e-3,ADR-0006,"Fallback bound (mm) for a projected spline edge, capped at the Rule 3 budget; above it edge-spline-exceeded."
+src/catpart/brep/exact_solid.py,SPLINE_SURFACE_TOLERANCE_MM,5.0e-5,ADR-0006,Tight bound (mm) for an emitted S1 cap S2 cubic B-spline edge against both surfaces; beyond the relaxed bound the part is refused (edge-spline-exceeded).
+src/catpart/brep/exact_solid.py,TORUS_MIN_RING_MARGIN,1e-3,ADR-0006,Relative margin major > minor*(1+margin) for a ring torus; otherwise refused as torus-spindle-degenerate.
+src/catpart/brep/exact_solid.py,_CORNER_ARITHMETIC_ULPS,32.0,ADR-0007,ADR-0007 residual acceptance term 32 * eps * |p|: the float64 arithmetic floor.
+src/catpart/brep/exact_types.py,METRIC_ALLOWED_ENTITIES,"frozenset({'PLANE', 'CYLINDRICAL_SURFACE', 'CONICAL_SURFACE', 'SPHERICAL_SURFACE', 'TOROIDAL_SURFACE', 'B_SPLINE_SURFACE_WITH_KNOTS'})",ADR-0006,Rule 1: surface entities a face may use and still count as an exact solid.
+src/catpart/brep/sliver_absorb.py,DEFAULT_TOL_MM,1e-3,ADR-0006,Vertex-to-surface budget (mm) of opt-in sliver absorption; the Rule 3 1e-3 mm.
+src/catpart/brep/surface_fit.py,TOL_MM,1e-3,ADR-0006,"Vertex-to-surface budget (mm) of the production fitters, the Rule 3 1e-3 mm; a group that misses it stays unfitted (unfitted-faces)."

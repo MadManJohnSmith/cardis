@@ -96,7 +96,7 @@ ABSORB_SLIVERS_ENV = "CATPART_ABSORB_SLIVERS"
 #: 2.59 s, and the three new wave-5 emitter timeouts are 484,980, 487,214
 #: and 658,972 triangles.  475,000 sits between the completed population
 #: and the new timeouts.  ``<= 0`` disables the cap.
-FIT_BUDGET_TRIANGLES = 475_000
+FIT_BUDGET_TRIANGLES = 475_000  # metric-constant: ADR-0006
 
 
 # ---------------------------------------------------------------------------
