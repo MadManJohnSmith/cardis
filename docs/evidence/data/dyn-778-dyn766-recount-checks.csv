@@ -1,0 +1,118 @@
+check_id,category,description,expected,observed,result
+C0001,manifest,manifest file sha256,dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88cf6b91d11b164,dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88cf6b91d11b164,MATCH
+C0002,manifest,manifest rows,1824,1824,MATCH
+C0003,manifest,dev rows,1751,1751,MATCH
+C0004,manifest,non-dev rows (manifest minus dev),73,73,MATCH
+C0005,frame,dev frame bytes (sum of size_bytes),3426349028,3426349028,MATCH
+C0006,frame,dev frame unique sha256,1751,1751,MATCH
+C0007,frame,dev frame sorted by sha256,yes,yes,MATCH
+C0008,shard s1,s1 header,"sha256,size,status","sha256,size,status",MATCH
+C0009,shard s1,s1 offset,0,0,MATCH
+C0010,shard s1,s1 rows,292,292,MATCH
+C0011,shard s1,s1 bytes (sum of size cells),755618118,755618118,MATCH
+C0012,shard s1,s1 status ok,292,292,MATCH
+C0013,shard s1,s1 status size,0,0,MATCH
+C0014,shard s1,s1 status sha,0,0,MATCH
+C0015,shard s1,s1 status missing,0,0,MATCH
+C0016,shard s1,s1 status unreadable,0,0,MATCH
+C0017,shard s1,s1 unique sha256,292,292,MATCH
+C0018,shard s1,s1 sha sequence equals frame window,yes,yes,MATCH
+C0019,shard s1,s1 size cells equal manifest size_bytes,yes,yes,MATCH
+C0020,shard s1,s1 sha256 ascending within shard,yes,yes,MATCH
+C0021,shard s1,s1 statuses outside shard vocabulary,0,0,MATCH
+C0022,shard s2,s2 header,"sha256,size,status","sha256,size,status",MATCH
+C0023,shard s2,s2 offset,292,292,MATCH
+C0024,shard s2,s2 rows,292,292,MATCH
+C0025,shard s2,s2 bytes (sum of size cells),624372742,624372742,MATCH
+C0026,shard s2,s2 status ok,292,292,MATCH
+C0027,shard s2,s2 status size,0,0,MATCH
+C0028,shard s2,s2 status sha,0,0,MATCH
+C0029,shard s2,s2 status missing,0,0,MATCH
+C0030,shard s2,s2 status unreadable,0,0,MATCH
+C0031,shard s2,s2 unique sha256,292,292,MATCH
+C0032,shard s2,s2 sha sequence equals frame window,yes,yes,MATCH
+C0033,shard s2,s2 size cells equal manifest size_bytes,yes,yes,MATCH
+C0034,shard s2,s2 sha256 ascending within shard,yes,yes,MATCH
+C0035,shard s2,s2 statuses outside shard vocabulary,0,0,MATCH
+C0036,shard s3,s3 header,"sha256,size,status","sha256,size,status",MATCH
+C0037,shard s3,s3 offset,584,584,MATCH
+C0038,shard s3,s3 rows,292,292,MATCH
+C0039,shard s3,s3 bytes (sum of size cells),550462503,550462503,MATCH
+C0040,shard s3,s3 status ok,292,292,MATCH
+C0041,shard s3,s3 status size,0,0,MATCH
+C0042,shard s3,s3 status sha,0,0,MATCH
+C0043,shard s3,s3 status missing,0,0,MATCH
+C0044,shard s3,s3 status unreadable,0,0,MATCH
+C0045,shard s3,s3 unique sha256,292,292,MATCH
+C0046,shard s3,s3 sha sequence equals frame window,yes,yes,MATCH
+C0047,shard s3,s3 size cells equal manifest size_bytes,yes,yes,MATCH
+C0048,shard s3,s3 sha256 ascending within shard,yes,yes,MATCH
+C0049,shard s3,s3 statuses outside shard vocabulary,0,0,MATCH
+C0050,shard s4,s4 header,"sha256,size,status","sha256,size,status",MATCH
+C0051,shard s4,s4 offset,876,876,MATCH
+C0052,shard s4,s4 rows,292,292,MATCH
+C0053,shard s4,s4 bytes (sum of size cells),332197449,332197449,MATCH
+C0054,shard s4,s4 status ok,292,292,MATCH
+C0055,shard s4,s4 status size,0,0,MATCH
+C0056,shard s4,s4 status sha,0,0,MATCH
+C0057,shard s4,s4 status missing,0,0,MATCH
+C0058,shard s4,s4 status unreadable,0,0,MATCH
+C0059,shard s4,s4 unique sha256,292,292,MATCH
+C0060,shard s4,s4 sha sequence equals frame window,yes,yes,MATCH
+C0061,shard s4,s4 size cells equal manifest size_bytes,yes,yes,MATCH
+C0062,shard s4,s4 sha256 ascending within shard,yes,yes,MATCH
+C0063,shard s4,s4 statuses outside shard vocabulary,0,0,MATCH
+C0064,shard s5,s5 header,"sha256,size,status","sha256,size,status",MATCH
+C0065,shard s5,s5 offset,1168,1168,MATCH
+C0066,shard s5,s5 rows,292,292,MATCH
+C0067,shard s5,s5 bytes (sum of size cells),945093194,945093194,MATCH
+C0068,shard s5,s5 status ok,292,292,MATCH
+C0069,shard s5,s5 status size,0,0,MATCH
+C0070,shard s5,s5 status sha,0,0,MATCH
+C0071,shard s5,s5 status missing,0,0,MATCH
+C0072,shard s5,s5 status unreadable,0,0,MATCH
+C0073,shard s5,s5 unique sha256,292,292,MATCH
+C0074,shard s5,s5 sha sequence equals frame window,yes,yes,MATCH
+C0075,shard s5,s5 size cells equal manifest size_bytes,yes,yes,MATCH
+C0076,shard s5,s5 sha256 ascending within shard,yes,yes,MATCH
+C0077,shard s5,s5 statuses outside shard vocabulary,0,0,MATCH
+C0078,shard s6,s6 header,"sha256,size,status","sha256,size,status",MATCH
+C0079,shard s6,s6 offset,1460,1460,MATCH
+C0080,shard s6,s6 rows,291,291,MATCH
+C0081,shard s6,s6 bytes (sum of size cells),218605022,218605022,MATCH
+C0082,shard s6,s6 status ok,291,291,MATCH
+C0083,shard s6,s6 status size,0,0,MATCH
+C0084,shard s6,s6 status sha,0,0,MATCH
+C0085,shard s6,s6 status missing,0,0,MATCH
+C0086,shard s6,s6 status unreadable,0,0,MATCH
+C0087,shard s6,s6 unique sha256,291,291,MATCH
+C0088,shard s6,s6 sha sequence equals frame window,yes,yes,MATCH
+C0089,shard s6,s6 size cells equal manifest size_bytes,yes,yes,MATCH
+C0090,shard s6,s6 sha256 ascending within shard,yes,yes,MATCH
+C0091,shard s6,s6 statuses outside shard vocabulary,0,0,MATCH
+C0092,combined,combined rows (sum of shard rows),1751,1751,MATCH
+C0093,combined,combined status ok,1751,1751,MATCH
+C0094,combined,combined status size,0,0,MATCH
+C0095,combined,combined status sha,0,0,MATCH
+C0096,combined,combined status missing,0,0,MATCH
+C0097,combined,combined status unreadable,0,0,MATCH
+C0098,combined,combined bytes (sum of shard bytes),3426349028,3426349028,MATCH
+C0099,combined,combined unique sha256,1751,1751,MATCH
+C0100,combined,combined sha sequence equals full dev frame,yes,yes,MATCH
+C0101,combined,pairwise cross-shard sha overlap,0,0,MATCH
+C0102,combined,final window end,1751,1751,MATCH
+C0103,combined,combined statuses outside shard vocabulary,0,0,MATCH
+C0104,dyn-176 summary,dyn-176 summary cell shards vs derived,6,6,MATCH
+C0105,dyn-176 summary,dyn-176 summary cell frame_rows vs derived,1751,1751,MATCH
+C0106,dyn-176 summary,dyn-176 summary cell dev_rows vs derived,1751,1751,MATCH
+C0107,dyn-176 summary,dyn-176 summary cell manifest_rows vs derived,1824,1824,MATCH
+C0108,dyn-176 summary,dyn-176 summary cell offsets vs derived,0;292;584;876;1168;1460,0;292;584;876;1168;1460,MATCH
+C0109,dyn-176 summary,dyn-176 summary cell shard_rows vs derived,s1=292;s2=292;s3=292;s4=292;s5=292;s6=291,s1=292;s2=292;s3=292;s4=292;s5=292;s6=291,MATCH
+C0110,dyn-176 summary,dyn-176 summary cell ok vs derived,1751,1751,MATCH
+C0111,dyn-176 summary,dyn-176 summary cell size vs derived,0,0,MATCH
+C0112,dyn-176 summary,dyn-176 summary cell sha vs derived,0,0,MATCH
+C0113,dyn-176 summary,dyn-176 summary cell missing vs derived,0,0,MATCH
+C0114,dyn-176 summary,dyn-176 summary cell unreadable vs derived,0,0,MATCH
+C0115,dyn-176 summary,dyn-176 summary cell total_bytes vs derived,3426349028,3426349028,MATCH
+C0116,dyn-176 summary,dyn-176 summary cell all_ok vs derived,yes,yes,MATCH
+C0117,dyn-176 summary,dyn-176 summary cell manifest_sha256 vs derived,dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88cf6b91d11b164,dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88cf6b91d11b164,MATCH
