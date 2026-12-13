@@ -326,7 +326,7 @@ __all__ = [
 Point3 = tuple[float, float, float]
 
 #: Absolute vertex-to-surface tolerance for the fitted primitives.
-TOL_MM = 1e-3
+TOL_MM = 1e-3  # metric-constant: ADR-0006
 #: A stored/decoded normal is only trusted within this angular distance.
 STORED_NORMAL_ANGLE = 1e-5
 #: Stored-normal residual budget: ``max(1e-4, 5e-7 * coord_mag)``, capped by TOL_MM.

@@ -62,7 +62,7 @@ __all__ = [
 
 #: Vertex-to-surface distance budget: the same plan-rule-3 1e-3 mm the
 #: fitters and the OCCT metric use.
-DEFAULT_TOL_MM = 1e-3
+DEFAULT_TOL_MM = 1e-3  # metric-constant: ADR-0006
 #: Analytic-normal agreement budget for absorbed triangle normals.
 DEFAULT_NORMAL_TOL_DEG = 30.0
 

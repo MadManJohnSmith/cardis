@@ -25,6 +25,11 @@ records the baseline.
 When the PR carries the `owner-approved` label (read from `--event`), the
 findings are printed but the exit code is 0.
 
+The same run also applies the metric-constant guard
+(`check_metric_constants.py`, N-924 #944) to the two refs: a tagged metric
+constant whose value changes needs the label and an ADR reference in the PR
+body.  Its exit code joins this one, so the CI `test guard` job carries it.
+
 Usage:
     check_test_weakening.py [--base HEAD^1] [--head HEAD] [--collect]
                             [--event "$GITHUB_EVENT_PATH"] [--github-annotations]
@@ -49,6 +54,8 @@ from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
+
+import check_metric_constants
 
 ROOT = Path(__file__).resolve().parents[2]
 APPROVAL_LABEL = "owner-approved"
@@ -291,12 +298,19 @@ def main(argv: Iterable[str] | None = None) -> int:
             print(f"{f.kind}: {f.message}")
     if not findings:
         print("no test weakening found")
-        return 0
-    if approved(args.event):
+        status = 0
+    elif approved(args.event):
         print(f"{len(findings)} finding(s), but the PR has the `{APPROVAL_LABEL}` label: passing")
-        return 0
-    print(f"{len(findings)} finding(s); the owner can accept them with the `{APPROVAL_LABEL}` label")
-    return 1
+        status = 0
+    else:
+        print(f"{len(findings)} finding(s); the owner can accept them with the `{APPROVAL_LABEL}` label")
+        status = 1
+    metric_args = ["--base", base_ref, "--head", head_ref, "--repo", str(args.repo)]
+    if args.event:
+        metric_args += ["--event", args.event]
+    if args.github_annotations:
+        metric_args.append("--github-annotations")
+    return max(status, check_metric_constants.main(metric_args))
 
 
 if __name__ == "__main__":
