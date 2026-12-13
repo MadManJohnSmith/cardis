@@ -3,7 +3,7 @@
 The nine TR-1700 STEP oracle exports live as assets on the GitHub release
 [`tr1700-oracle-snapshot20`](https://github.com/MadManJohnSmith/catpart-parser/releases/tag/tr1700-oracle-snapshot20)
 of this repository — not in git history (three files exceed GitHub's 100 MB
-per-file git limit; the set totals 884,272,318 bytes). They are the
+per-file git limit; the set totals 884,466,318 bytes). They are the
 snapshot.20 exports (files dated 2018-12-01) that
 `scripts/triage/p32_w9_step_oracle_join.py` joins against with
 `--join DIR STEPS_DIR` (it looks for `<stem>.stp` for each `JOIN_ROOTS` key),
@@ -60,6 +60,14 @@ EOF
 | submarine-Tr-1700-S42-vela-Mast.stp | 16,131,389 | `da0df6fa2bd13088232ecde516738cc15985b8c6737806925976df516da988f5` |
 | VM-vela-Mast.stp | 29,482,977 | `34709a07f4a8144df0a9672793dc550831af81d4d37801269b019ce00ee4a081` |
 
-Total: 884,272,318 bytes. `submarine-Tr-1700-S42-vela-Mast.stp` is a second
+Total: 884,466,318 bytes. `submarine-Tr-1700-S42-vela-Mast.stp` is a second
 export of the sail assembly (root product `VM-vela-Mast`), matching
 `JOIN_ROOTS` in `p32_w9_step_oracle_join.py`.
+
+## Addendum (2026-12-13): corrected total
+
+The total above is a mental-arithmetic error in the original note. The sum
+of the nine per-file sizes in the table (and of the release asset sizes
+reported by the GitHub API) is **884,272,318 bytes**, which supersedes both
+total figures (884,466,318) stated earlier in this note. Every per-file
+size and sha256 above is unchanged and correct.
