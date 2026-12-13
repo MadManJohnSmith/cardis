@@ -14,7 +14,10 @@
 #     (rust/fast) vs the python reference through the REAL release
 #     fidelity-cli binary (tests/test_fitness_speed.py) — classification,
 #     detected_version, kind and the full L2 record, zero divergences;
-#   - the claims-CSV quoting checker.
+#   - the claims-CSV quoting checker;
+#   - the fixture fuzz (N-612, #904): 200 mutated fixture stores, no
+#     export with L2 status pass is not-manifold (CATPART_FUZZ_CASES
+#     sets the count; the issue's nightly budget is 10,000).
 #
 # NOT COVERED (check.sh remains the only pre-push authority):
 #   - the FULL dual-slice fixture-mode fidelity matrix
@@ -55,7 +58,8 @@ echo "check-fast: pytest -q (critical subset, 1 process)"
   tests/test_fitness_runner.py \
   tests/test_fitness_l2.py \
   tests/test_cli_inspect.py \
-  tests/test_claims_csv_quoting.py
+  tests/test_claims_csv_quoting.py \
+  tests/test_fixture_fuzz.py
 echo "check-fast: claims CSV quoting"
 "$PY" scripts/triage/check_claims_csv_quoting.py
 echo "check-fast: OK (fast gate; check.sh remains the pre-push authority)"
