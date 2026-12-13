@@ -647,6 +647,13 @@ seconds = 0.2
 status = "green"
 
 [[check]]
+script = "scripts/triage/check_n428_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/check_n448_csvs.py"
 args = []
 corpus_free = true
