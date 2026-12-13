@@ -5,8 +5,10 @@ against its owning face's surface. Result: the existing 0x96 decoder law is
 **confirmed** on its own terms (layout, unit direction, owning surface,
 plane–plane pairs), and its **coverage gap is a documented negative**: 91,500
 of 405,170 records cannot be evaluated because the decoder reads no basis
-for their surface. `src/` is untouched, so no Python ≡ Rust parity run was
-needed. Issue #824, map #798, parent #820.
+for their surface. Plane–cylinder (0.977967) and cylinder–cylinder
+(0.881485) pairs are below the 0.98 bar and stay `candidate`: they are not
+decoded laws. No decoder was added; `src/` is untouched, so no
+Python ≡ Rust parity run was needed. Issue #824, map #798, parent #820.
 
 ## Question
 
@@ -20,11 +22,13 @@ face's surface, or a negative note.
 
 - `manifests/corpus-manifest.csv`, Dev rows only. A held-out row is skipped
   before a path is built; no held-out file was opened.
-- Local Dev corpus: 1,682 of the 1,751 Dev files are present on this
-  machine (69 Dev files whose source changed are missing). Every figure
-  below is over those 1,682 files, each checked against its manifest
-  sha256 (`N254_files_read`: 1,682/1,682). It does not replace the owner's
-  fitness run (ADR-0003).
+- Local Dev corpus: 1,682 of the 1,751 Dev files (the `split = dev` rows
+  of the manifest) are present on this machine; the other 69 Dev files
+  are missing locally because their source changed. Every figure below is
+  over those 1,682 files, each checked against its manifest sha256
+  (`N254_files_read`: 1,682/1,682). This is a triage census, not a fitness
+  row: it does not replace the owner's fitness run (ADR-0003) and moves no
+  metric.
 - Decoder functions read, never changed: `catpart.geometry.e5_planar`
   (`_record_index`, `_references`, `_pcurve96_coeffs`, `_plane_point`,
   `_cylinder_basis`/`_cylinder_point`, `_cone_basis`/`_cone_point`,
@@ -117,9 +121,10 @@ records, as the decoder already does.
   threaded and helical parts, which points at modeller edge tolerance rather
   than at the coefficient law; a measured edge tolerance would be needed to
   promote the claim.
-- Cylinder–cone: 4 of 14 pairs in one file miss by the same 23.1 mm, which
-  looks like a cone parameter-origin convention; with 14 pairs the claim is
-  `unknown`.
+- Cylinder–cone: 4 of 14 pairs miss by more than `1e-3` mm (worst 23.1 mm).
+  Inference, not measured: an offset that size points at a cone
+  parameter-origin convention rather than at the line law; with 14 pairs
+  the claim is `unknown`.
 
 ### Coverage (documented negative)
 
@@ -183,7 +188,8 @@ measurement.
 
 ## Honest limits
 
-- 1,682 of 1,751 Dev files; the owner's fitness run is the authority.
+- 1,682 of 1,751 Dev files (69 missing locally because their source
+  changed); not a fitness row, the owner's fitness run is the authority.
 - No metric moves: no `src/` change, no L1/L2/L3 or exact-STEP figure is
   claimed.
 - 0x97 and 0xa0 are censused only; their evaluation in `e5_planar` is not
