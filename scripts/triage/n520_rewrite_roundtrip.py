@@ -19,7 +19,7 @@ Outputs never go to the corpus directory: each one is written to a fresh
 ``tempfile.TemporaryDirectory`` and deleted after hashing.
 
 Run: python3 -I scripts/triage/n520_rewrite_roundtrip.py --corpus-root DIR
-(single process; ~10 min on the 1,744 local Dev files).
+(single process; under a minute on the 1,744 local Dev files).
 """
 
 from __future__ import annotations

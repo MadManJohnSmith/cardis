@@ -117,7 +117,9 @@ bulk; it does not decode it.
 - A carried span is located, not understood: header bytes 24-64, each
   record's f7, the tail catalog and every payload/stream byte are copied.
   The re-serialised share is small (header, records, registration,
-  trailer); the rate measures how much of each file documented spans
-  cover, not how much is decoded.
+  trailer): 1,512,367 of 3,374,016,977 bytes (0.045%) of the 1,489 equal
+  files, median 0.73% per file (CSV columns `reserialised_bytes`,
+  `carried_bytes`). The rate measures how much of each file documented
+  spans cover, not how much is decoded.
 - 7 Dev files were not measured, and no held-out number exists: held-out
   rows are reported only by the owner's fitness run.
