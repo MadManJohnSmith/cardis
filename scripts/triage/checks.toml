@@ -5,6 +5,13 @@
 # must have an entry here (tests/test_checks_registry.py).
 
 [[check]]
+script = "scripts/agents/ab_run.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/agents/dyn_ids.py"
 args = ["--check"]
 corpus_free = true
