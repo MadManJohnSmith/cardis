@@ -1,0 +1,11 @@
+attribution,cause,products,oracle_faces,share_of_missing_export,basis
+part_and_cause,no-closed-shell,101,157821,0.3754415847,refused part exports no solid: all its oracle faces are missing-export
+part_and_cause,unfitted-faces,50,52852,0.1257300273,refused part exports no solid: all its oracle faces are missing-export
+part_and_cause,edge-spline-exceeded,17,40633,0.0966621547,refused part exports no solid: all its oracle faces are missing-export
+part_and_cause,loop-role-undecided,2,1195,0.0028427946,refused part exports no solid: all its oracle faces are missing-export
+part_and_cause,ALL,170,252501,0.6006765613,done-when bar 0.90: not met
+remaining,,,167860,0.3993234387,"missing-export faces not owned by a refused part; held inside the three classes below, split per solid unknown"
+part_status_unknown,,503,160644,0.3821572410,no committed wave-6 status for the stem: failing or exported-unpaired (upper bound of its missing-export share)
+exported_part,,36,20235,0.0481371964,exported part: faces split between paired and unpaired solids (upper bound of its missing-export share)
+no_catpart,,21,9288,0.0220952943,product with no CATPart stem in the oracle join (upper bound of its missing-export share)
+dev_frame_join,n401/dyn-125 primary_cause,0,0,0.0000000000,CATPart stem matched to a Dev part file stem (case-folded)
