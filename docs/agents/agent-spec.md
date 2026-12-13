@@ -59,8 +59,11 @@ segments. Brackets, braces, spaces and backslashes are not allowed. So
 
 ### Default `forbidden_paths`
 
-The no-change set of the protected paths (N-921, #942), kept as the
-`default` of `forbidden_paths` in the schema:
+Provisional: the no-change set that the issue text of N-921 (#942) lists,
+kept as the `default` of `forbidden_paths` in the schema. #942 is still
+open and `docs/agents/protected-paths.txt` is not committed yet; when it
+lands, it is the source and this default is synced to its no-change rules
+in the same PR.
 
 ```
 docs/adr/**
@@ -71,10 +74,11 @@ port/pkg/**
 site/viewer/pkg/**
 ```
 
-These are always in force: `issue_spec.py` prints the default list followed
-by any extra globs the block names, so a block can add globs but never
-remove a default. Forbidden wins over allowed; an owner override is a PR
-label (#941, #942), not a spec edit.
+`issue_spec.py` prints the default list followed by any extra globs the
+block names, so a block can add globs but never remove a default. Forbidden
+wins over allowed; an owner override is a PR label (#941, #942), not a spec
+edit. #935 only says the defaults come from #942; the add-only merge and the
+precedence are N-903's reading of it.
 
 ## Changing the format
 

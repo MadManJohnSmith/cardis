@@ -36,7 +36,7 @@
         "port/pkg/**",
         "site/viewer/pkg/**"
       ],
-      "description": "Globs the PR must not touch, even when allowed_paths matches them (forbidden wins). The default list is the no-change set of the protected paths (N-921, #942) and is always included: issue_spec.py prints the default list followed by any extra globs the issue adds, so a block can add globs but never remove a default."
+      "description": "Globs the PR must not touch, even when allowed_paths matches them (forbidden wins). The default list is provisional: the no-change set listed in the issue text of N-921 (#942), to be synced with docs/agents/protected-paths.txt once #942 commits it. It is always included: issue_spec.py prints the default list followed by any extra globs the issue adds, so a block can add globs but never remove a default."
     },
     "commands": {
       "type": "array",
