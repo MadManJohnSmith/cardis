@@ -1,0 +1,463 @@
+check_id,category,description,expected,observed,result
+C001,file_hash,dyn-131-phase2a-checkfail-statuses.csv sha256,fab77b64e52144cfd4fd34fe1447ce7c5d92b7f4634d272abff368d48522ff88,fab77b64e52144cfd4fd34fe1447ce7c5d92b7f4634d272abff368d48522ff88,MATCH
+C002,file_hash,dyn-131-phase2a-negative-volume.csv sha256,da3d44b0525bfa1b7edfc645db395840fd6ae867ca3399e9f5072917c9776ff0,da3d44b0525bfa1b7edfc645db395840fd6ae867ca3399e9f5072917c9776ff0,MATCH
+C003,file_hash,dyn-125-dev-parts.csv sha256,7c843f91603817c36c7562de5edd58e02515411d29b46f9029926ce1b3da24c3,7c843f91603817c36c7562de5edd58e02515411d29b46f9029926ce1b3da24c3,MATCH
+C004,file_hash,topology-refusals-parts.csv sha256,cde5c6b7688110399d5c7b4d08b7fd52b5c578061afef13f7059d3ca80e00a6e,cde5c6b7688110399d5c7b4d08b7fd52b5c578061afef13f7059d3ca80e00a6e,MATCH
+C005,population,phase2a status rows,12,12,MATCH
+C006,population,unique part_ids,12,12,MATCH
+C007,population,validation_failed rows,12,12,MATCH
+C008,population,exact_ok rows,0,0,MATCH
+C009,population,primary BRepCheck_InvalidWire parts,6,6,MATCH
+C010,population,primary BRepCheck_SelfIntersectingWire parts,6,6,MATCH
+C011,population,primary_cause vocabulary,BRepCheck_InvalidWire;BRepCheck_SelfIntersectingWire,BRepCheck_InvalidWire;BRepCheck_SelfIntersectingWire,MATCH
+C012,population,brepcheck_source=wire-census rows,12,12,MATCH
+C013,population,rows retaining generic BRepCheck_CheckFail,0,0,MATCH
+C014,population,primary == first occt_statuses token rows,12,12,MATCH
+C015,population,occt pure SelfIntersectingWire parts,6,6,MATCH
+C016,population,occt pure InvalidWire parts,2,2,MATCH
+C017,population,occt InvalidWire+SelfIntersectingWire parts,4,4,MATCH
+C018,rules,rule1_ok True rows,12,12,MATCH
+C019,rules,rule2_ok False rows,12,12,MATCH
+C020,rules,rule3_ok True rows,11,11,MATCH
+C021,rules,rule3_ok False rows,1,1,MATCH
+C022,rules,sole rule3-failing part prefix,75756ce67e,75756ce67e,MATCH
+C023,wires,bad wires total (sum over 12 rows),242,242,MATCH
+C024,wires,seam edges total (sum over 12 rows),174,174,MATCH
+C025,wires,rows with bad_wires > 0,12,12,MATCH
+C026,wires,n_solids sum over 12 rows (11x1 + 1x2),13,13,MATCH
+C027,representative,04adbcb7d6 bad;seam;solids;rule3,66;3;1;True,66;3;1;True,MATCH
+C028,representative,75756ce67e bad;seam;solids;rule3,49;4;2;False,49;4;2;False,MATCH
+C029,row_derivation,refusal string matches row cells,12,12,MATCH
+C030,row_derivation,rel_volume_err == |vol-mesh|/mesh rows,12,12,MATCH
+C031,dyn125_cross,dyn-125 BRepCheck_CheckFail group rows,12,12,MATCH
+C032,dyn125_cross,phase2a set == dyn-125 group set,True,True,MATCH
+C033,dyn125_cross,dyn-125 group occt_statuses=CheckFail rows,12,12,MATCH
+C034,dyn125_cross,rule1/2/3 cells identical to dyn-125 rows,12,12,MATCH
+C035,dyn125_cross,matching n_solids/n_faces/mesh/maxdist rows,12,12,MATCH
+C036,dyn125_cross,identical volume_mm3 cells (sole diff: 04adbcb7d6),11,11,MATCH
+C037,dyn125_cross,identical rel_volume_err cells (sole diff: 04adbcb7d6),11,11,MATCH
+C038,dyn125_cross,sole volume-differing part prefix,04adbcb7d6,04adbcb7d6,MATCH
+C039,dyn125_cross,paths under corpus/,12,12,MATCH
+C040,dyn125_cross,paths naming heldout,0,0,MATCH
+C041,negvol,negative-volume rows,56,56,MATCH
+C042,negvol,unique part_ids,1,1,MATCH
+C043,negvol,part is the phase2a rule3-failing part,75756ce67e471aae0e02a8a640feaa8a73b709bb431a8fffd10fe468a10826b1,75756ce67e471aae0e02a8a640feaa8a73b709bb431a8fffd10fe468a10826b1,MATCH
+C044,negvol,summary rows,28,28,MATCH
+C045,negvol,solid-0 rows,14,14,MATCH
+C046,negvol,solid-1 rows,14,14,MATCH
+C047,negvol,"duplicate (scope,metric) pairs",0,0,MATCH
+C048,negvol_summary,summary step_sha256,c204166d76ce493d88fb20d981540a4321643f60de4e673f225ea0379930d13f,c204166d76ce493d88fb20d981540a4321643f60de4e673f225ea0379930d13f,MATCH
+C049,negvol_summary,summary step_bytes,462674,462674,MATCH
+C050,negvol_summary,summary n_solids,2,2,MATCH
+C051,negvol_summary,summary n_shells,2,2,MATCH
+C052,negvol_summary,summary n_faces_step,335,335,MATCH
+C053,negvol_summary,summary n_faces_occt,340,340,MATCH
+C054,negvol_summary,summary is_valid,0,0,MATCH
+C055,negvol_summary,summary total_volume_mm3,-5.983192359184385,-5.983192359184385,MATCH
+C056,negvol_summary,summary solid_volume_sum_mm3,-6.02231632069762,-6.02231632069762,MATCH
+C057,negvol_summary,summary reversed_solid_volume_sum_mm3,6.02231632069762,6.02231632069762,MATCH
+C058,negvol_summary,summary total_minus_solid_sum_mm3,0.039123961513234384,0.039123961513234384,MATCH
+C059,negvol_summary,summary per_solid_negative_count,2,2,MATCH
+C060,negvol_summary,summary has_voids,0,0,MATCH
+C061,negvol_summary,summary shared_faces,0,0,MATCH
+C062,negvol_summary,summary faces_extent_gt_10mm,13,13,MATCH
+C063,negvol_summary,summary mesh_volume_mm3,2.260608121834364,2.260608121834364,MATCH
+C064,negvol_solids,solid-0 volume_mm3,-2.809640138707448,-2.809640138707448,MATCH
+C065,negvol_solids,solid-1 volume_mm3,-3.2126761819901715,-3.2126761819901715,MATCH
+C066,negvol_solids,solid-0 reversed_volume = -volume,2.809640138707448,2.809640138707448,MATCH
+C067,negvol_solids,solid-1 reversed_volume = -volume,3.2126761819901715,3.2126761819901715,MATCH
+C068,negvol_solids,per-solid sum recomputed == summary,-6.02231632069762,-6.02231632069762,MATCH
+C069,negvol_solids,reversed sum recomputed == summary,6.02231632069762,6.02231632069762,MATCH
+C070,negvol_solids,total - per-solid sum recomputed == summary,0.039123961513234384,0.039123961513234384,MATCH
+C071,negvol_solids,negative per-solid volumes count,2,2,MATCH
+C072,negvol_solids,shell orientations (solid-0;solid-1),TopAbs_REVERSED;TopAbs_REVERSED,TopAbs_REVERSED;TopAbs_REVERSED,MATCH
+C073,negvol_solids,solid orientations (solid-0;solid-1),TopAbs_FORWARD;TopAbs_FORWARD,TopAbs_FORWARD;TopAbs_FORWARD,MATCH
+C074,negvol_solids,per-solid n_shells sum == summary n_shells,2,2,MATCH
+C075,negvol_solids,per-solid n_faces sum (169+171) == n_faces_occt,340,340,MATCH
+C076,negvol_solids,per-solid faces>10mm sum (8+5) == summary,13,13,MATCH
+C077,negvol_solids,per-solid is_valid (solid-0;solid-1),0;0,0;0,MATCH
+C078,negvol_cross,statuses volume == summary total_volume,-5.983192359184385,-5.983192359184385,MATCH
+C079,negvol_cross,statuses mesh_volume == summary mesh_volume,2.260608121834364,2.260608121834364,MATCH
+C080,negvol_cross,statuses n_solids == summary n_solids,2,2,MATCH
+C081,negvol_cross,statuses n_faces == summary n_faces_step,335,335,MATCH
+C082,negvol_bbox,step bbox axes exactly equal to per-solid union,5,5,MATCH
+C083,negvol_bbox,step bbox == per-solid union within 1e-9 mm (all 6 axes),True,True,MATCH
+C084,negvol_bbox,mesh bbox xmin,-1.2312843799591064,-1.2312843799591064,MATCH
+C085,negvol_bbox,mesh bbox xmax,1.2812716960906982,1.2812716960906982,MATCH
+C086,negvol_bbox,step bbox xmin,-656.8021130207189,-656.8021130207189,MATCH
+C087,negvol_bbox,step bbox xmax,657.1731905161804,657.1731905161804,MATCH
+C088,negvol_bbox,step bbox zmin,-0.6370131041607638,-0.6370131041607638,MATCH
+C089,negvol_bbox,step bbox zmax,912.7729861775923,912.7729861775923,MATCH
+C090,dyn186_cross,"dyn-186 family (rule1=1,rule2=0,rule3=1 in dyn-125 group)",11,11,MATCH
+C091,dyn186_cross,family == phase2a 12 minus 75756ce67e,True,True,MATCH
+C092,dyn186_cross,family subset of phase2a 12,True,True,MATCH
+C093,dyn186_cross,dyn-52 occt-checkfail join rows (dyn-186 claim),10,10,MATCH
+C094,dyn186_cross,dyn-52 join bad wires (dyn-186 claim),87,87,MATCH
+C095,dyn186_cross,dyn-52 join seam edges (dyn-186 claim),167,167,MATCH
+C096,dyn186_cross,dyn-52 join bad shells (dyn-186 claim),0,0,MATCH
+C097,dyn186_cross,join subset of family subset of phase2a 12,True,True,MATCH
+C098,dyn186_cross,sole family part outside dyn-52 join prefix,04adbcb7d6,04adbcb7d6,MATCH
+C099,dyn186_cross,04adbcb7d6 dyn-52 sub_mechanism,corner-refit-shift-exceeded,corner-refit-shift-exceeded,MATCH
+C100,dyn186_cross,75756ce67e dyn-52 sub_mechanism (outside join),corner-refit-shift-exceeded,corner-refit-shift-exceeded,MATCH
+C101,overlap,phase2a rows in dyn-52 join,10,10,MATCH
+C102,overlap,non-join phase2a rows (04adbcb7d6 family + 75756ce67e outlier),04adbcb7d6;75756ce67e,04adbcb7d6;75756ce67e,MATCH
+C103,overlap,join-subset bad wires in phase2a vintage,127,127,MATCH
+C104,overlap,join-subset seam edges in phase2a vintage,167,167,MATCH
+C105,overlap,bad decomposition 127(join)+66(04ad)+49(757) == 242,242,242,MATCH
+C106,overlap,seam decomposition 167(join)+3(04ad)+4(757) == 174,174,174,MATCH
+C107,overlap,join rows bad_wires phase2a == dyn-52,9,9,MATCH
+C108,overlap,join rows seam_edges phase2a == dyn-52,10,10,MATCH
+C109,overlap,sole bad-wires vintage diff part prefix,3586266398,3586266398,MATCH
+C110,overlap,3586266398 bad wires phase2a;dyn-52,70;30,70;30,MATCH
+C111,overlap,bad delta phase2a-join minus dyn-52 join (127-87),40,40,MATCH
+C112,dyn195_source,dyn-195 checks rows,111,111,MATCH
+C113,dyn195_source,"dyn-195 checks MATCH rows (expected == observed, result MATCH)",111,111,MATCH
+C114,dyn195_source,dyn-195 checks sha256,9fb9e371f8db37d811d0da80fc8a8ca463ccf76f141736fb9ede44ff3cfb787e,9fb9e371f8db37d811d0da80fc8a8ca463ccf76f141736fb9ede44ff3cfb787e,MATCH
+C115,dyn213_composition,dyn-213 checks = 114 rows (111 dyn-206 byte-identical + C112-C114 provenance),114 rows; first111==dyn206:True; tail3==provenance:True,114 rows; first111==dyn206:True; tail3==provenance:True,MATCH
+C116,dyn220_composition,"dyn-220 checks = 115 rows (first 114 == dyn-213 CSV, all MATCH)",115 rows; first114==dyn213:True; allMATCH:True,115 rows; first114==dyn213:True; allMATCH:True,MATCH
+C117,per_part,04adbcb7d6 primary;bad;seam;solids;rule3,SelfIntersectingWire;66;3;1;True,SelfIntersectingWire;66;3;1;True,MATCH
+C118,per_part,2b7d5e73dd primary;bad;seam;solids;rule3,InvalidWire;16;6;1;True,InvalidWire;16;6;1;True,MATCH
+C119,per_part,3586266398 primary;bad;seam;solids;rule3,InvalidWire;70;0;1;True,InvalidWire;70;0;1;True,MATCH
+C120,per_part,5eac5773b3 primary;bad;seam;solids;rule3,InvalidWire;9;21;1;True,InvalidWire;9;21;1;True,MATCH
+C121,per_part,6a53ddc2d2 primary;bad;seam;solids;rule3,SelfIntersectingWire;3;4;1;True,SelfIntersectingWire;3;4;1;True,MATCH
+C122,per_part,75756ce67e primary;bad;seam;solids;rule3,InvalidWire;49;4;2;False,InvalidWire;49;4;2;False,MATCH
+C123,per_part,998e4b3944 primary;bad;seam;solids;rule3,SelfIntersectingWire;4;40;1;True,SelfIntersectingWire;4;40;1;True,MATCH
+C124,per_part,9da604ebd4 primary;bad;seam;solids;rule3,InvalidWire;10;18;1;True,InvalidWire;10;18;1;True,MATCH
+C125,per_part,b04ed01f8a primary;bad;seam;solids;rule3,SelfIntersectingWire;4;40;1;True,SelfIntersectingWire;4;40;1;True,MATCH
+C126,per_part,c0315f35c8 primary;bad;seam;solids;rule3,SelfIntersectingWire;1;8;1;True,SelfIntersectingWire;1;8;1;True,MATCH
+C127,per_part,c93c92f909 primary;bad;seam;solids;rule3,InvalidWire;3;24;1;True,InvalidWire;3;24;1;True,MATCH
+C128,per_part,e4f41b6c48 primary;bad;seam;solids;rule3,SelfIntersectingWire;7;6;1;True,SelfIntersectingWire;7;6;1;True,MATCH
+C129,dyn231_composition,"dyn-231 checks = 140 rows (first 128 == dyn-225 CSV, all MATCH)",140 rows; first128==dyn225:True; allMATCH:True,140 rows; first128==dyn225:True; allMATCH:True,MATCH
+C130,dyn231_composition,dyn-231 checks sha256,557ce8d24b710db9c708f4b598f16280732cc96153e6e558ee503e1e7b9e7042,557ce8d24b710db9c708f4b598f16280732cc96153e6e558ee503e1e7b9e7042,MATCH
+C131,dyn52_per_part,2b7d5e73dd dyn-52 bad_wires;seam_edges,16;6,16;6,MATCH
+C132,dyn52_per_part,3586266398 dyn-52 bad_wires;seam_edges,30;0,30;0,MATCH
+C133,dyn52_per_part,5eac5773b3 dyn-52 bad_wires;seam_edges,9;21,9;21,MATCH
+C134,dyn52_per_part,6a53ddc2d2 dyn-52 bad_wires;seam_edges,3;4,3;4,MATCH
+C135,dyn52_per_part,998e4b3944 dyn-52 bad_wires;seam_edges,4;40,4;40,MATCH
+C136,dyn52_per_part,9da604ebd4 dyn-52 bad_wires;seam_edges,10;18,10;18,MATCH
+C137,dyn52_per_part,b04ed01f8a dyn-52 bad_wires;seam_edges,4;40,4;40,MATCH
+C138,dyn52_per_part,c0315f35c8 dyn-52 bad_wires;seam_edges,1;8,1;8,MATCH
+C139,dyn52_per_part,c93c92f909 dyn-52 bad_wires;seam_edges,3;24,3;24,MATCH
+C140,dyn52_per_part,e4f41b6c48 dyn-52 bad_wires;seam_edges,7;6,7;6,MATCH
+C141,dyn235_composition,"dyn-235 checks = 140 rows (first 140 == recomputed C001-C140, all MATCH)",140 rows; first140==recomputed:True; allMATCH:True,140 rows; first140==recomputed:True; allMATCH:True,MATCH
+C142,dyn235_composition,dyn-235 checks sha256,67bbbccf6689935a93412c84577be87f0951bbe10b7589cace21bd589144474f,67bbbccf6689935a93412c84577be87f0951bbe10b7589cace21bd589144474f,MATCH
+C143,new_decomposition,bad wires by primary Invalid;Self;total,157;85;242,157;85;242,MATCH
+C144,new_decomposition,seam edges by primary Invalid;Self;total,73;101;174,73;101;174,MATCH
+C145,new_decomposition,bad;seam by n_solids (1-solid;2-solid) bad1;bad2;seam1;seam2,193;49;170;4,193;49;170;4,MATCH
+C146,new_decomposition,n_faces sum total;1-solid;2-solid,1642;1307;335,1642;1307;335,MATCH
+C147,new_decomposition,sole zero-seam-edge part prefix,3586266398,3586266398,MATCH
+C148,new_decomposition,dyn-52 join bad delta phase2a-dyn52 per sorted prefix; seam delta,0;40;0;0;0;0;0;0;0;0|0;0;0;0;0;0;0;0;0;0,0;40;0;0;0;0;0;0;0;0|0;0;0;0;0;0;0;0;0;0,MATCH
+C149,new_decomposition,sole bbox axis not exactly per-solid union,xmin,xmin,MATCH
+C150,new_decomposition,04adbcb7d6 volume phase2a;dyn-125,1.1405553497629766;1.140415583606917,1.1405553497629766;1.140415583606917,MATCH
+C151,dyn239_composition,"dyn-239 checks = 150 rows (first 150 == recomputed C001-C150, all MATCH)",150 rows; first150==recomputed:True; allMATCH:True,150 rows; first150==recomputed:True; allMATCH:True,MATCH
+C152,dyn239_composition,dyn-239 checks sha256,3361bcb0ad83a55462f8fff745ff97c049da888776cb46a5d48e8de532bdb022,3361bcb0ad83a55462f8fff745ff97c049da888776cb46a5d48e8de532bdb022,MATCH
+C153,new_decomposition,n_faces by primary Invalid;Self;total,934;708;1642,934;708;1642,MATCH
+C154,new_decomposition,bad+seam by primary Invalid;Self;total,230;186;416,230;186;416,MATCH
+C155,new_decomposition,max bad part:value; max seam parts:value,"3586266398:70;998e4b3944:40,b04ed01f8a:40","3586266398:70;998e4b3944:40,b04ed01f8a:40",MATCH
+C156,new_decomposition,parts with bad_wires>=10 count;prefixes (file order),5;04adbcb7d6;2b7d5e73dd;3586266398;75756ce67e;9da604ebd4,5;04adbcb7d6;2b7d5e73dd;3586266398;75756ce67e;9da604ebd4,MATCH
+C157,new_decomposition,parts with seam_edges>=20 count;prefixes (file order),4;5eac5773b3;998e4b3944;b04ed01f8a;c93c92f909,4;5eac5773b3;998e4b3944;b04ed01f8a;c93c92f909,MATCH
+C158,new_decomposition,rel_volume_err max part:value; min part:value,75756ce67e:3.646718067317807;c0315f35c8:1.0386916764387186e-05,75756ce67e:3.646718067317807;c0315f35c8:1.0386916764387186e-05,MATCH
+C159,new_decomposition,negvol solid-0 minus solid-1 volume;faces;faces>10mm,0.40303604328272336;-2;3,0.40303604328272336;-2;3,MATCH
+C160,new_decomposition,occt_statuses token occurrences Invalid;Self,6;10,6;10,MATCH
+C161,dyn241_composition,"dyn-241 checks = 160 rows (first 160 == recomputed C001-C160, all MATCH)",160 rows; first160==recomputed:True; allMATCH:True,160 rows; first160==recomputed:True; allMATCH:True,MATCH
+C162,dyn241_composition,dyn-241 checks sha256,3ffe6e2e6d0ecdc2ff8ded60c1ec69f660a3bb87932db1fe1f574eebd4a7fb92,3ffe6e2e6d0ecdc2ff8ded60c1ec69f660a3bb87932db1fe1f574eebd4a7fb92,MATCH
+C163,new_decomposition,bad+seam by n_solids 1-solid;2-solid;total,363;53;416,363;53;416,MATCH
+C164,new_decomposition,n_faces max part:value; min part:value,04adbcb7d6:374;6a53ddc2d2:18,04adbcb7d6:374;6a53ddc2d2:18,MATCH
+C165,new_decomposition,parts with bad+seam>=20 count;prefixes (file order),9;04adbcb7d6;2b7d5e73dd;3586266398;5eac5773b3;75756ce67e;998e4b3944;9da604ebd4;b04ed01f8a;c93c92f909,9;04adbcb7d6;2b7d5e73dd;3586266398;5eac5773b3;75756ce67e;998e4b3944;9da604ebd4;b04ed01f8a;c93c92f909,MATCH
+C166,new_decomposition,dyn-52 join bad+seam dyn52-vintage;phase2a-vintage,254;294,254;294,MATCH
+C167,new_decomposition,negvol mesh minus total volume; abs(total)/mesh,8.243800481018749;2.6467180673178072,8.243800481018749;2.6467180673178072,MATCH
+C168,new_decomposition,primary x occt pattern InvalidPure;InvalidMixed;SelfPure,2;4;6,2;4;6,MATCH
+C169,new_decomposition,bad wires descending part:value (all 12),3586266398:70;04adbcb7d6:66;75756ce67e:49;2b7d5e73dd:16;9da604ebd4:10;5eac5773b3:9;e4f41b6c48:7;998e4b3944:4;b04ed01f8a:4;6a53ddc2d2:3;c93c92f909:3;c0315f35c8:1,3586266398:70;04adbcb7d6:66;75756ce67e:49;2b7d5e73dd:16;9da604ebd4:10;5eac5773b3:9;e4f41b6c48:7;998e4b3944:4;b04ed01f8a:4;6a53ddc2d2:3;c93c92f909:3;c0315f35c8:1,MATCH
+C170,new_decomposition,rel_volume_err second-max part:value; second-min part:value,2b7d5e73dd:0.07566022184018963;04adbcb7d6:1.1882575466828569e-05,2b7d5e73dd:0.07566022184018963;04adbcb7d6:1.1882575466828569e-05,MATCH
+C171,dyn244_composition,"dyn-244 checks = 170 rows (first 170 == recomputed C001-C170, all MATCH)",170 rows; first170==recomputed:True; allMATCH:True,170 rows; first170==recomputed:True; allMATCH:True,MATCH
+C172,dyn244_composition,dyn-244 checks sha256,3e112275a18f9e6121274b40514877caa12317c3f85a1647c82ceb49240cf5d4,3e112275a18f9e6121274b40514877caa12317c3f85a1647c82ceb49240cf5d4,MATCH
+C173,new_decomposition,seam edges descending part:value (all 12),998e4b3944:40;b04ed01f8a:40;c93c92f909:24;5eac5773b3:21;9da604ebd4:18;c0315f35c8:8;2b7d5e73dd:6;e4f41b6c48:6;6a53ddc2d2:4;75756ce67e:4;04adbcb7d6:3;3586266398:0,998e4b3944:40;b04ed01f8a:40;c93c92f909:24;5eac5773b3:21;9da604ebd4:18;c0315f35c8:8;2b7d5e73dd:6;e4f41b6c48:6;6a53ddc2d2:4;75756ce67e:4;04adbcb7d6:3;3586266398:0,MATCH
+C174,new_decomposition,bad+seam descending part:value (all 12),3586266398:70;04adbcb7d6:69;75756ce67e:53;998e4b3944:44;b04ed01f8a:44;5eac5773b3:30;9da604ebd4:28;c93c92f909:27;2b7d5e73dd:22;e4f41b6c48:13;c0315f35c8:9;6a53ddc2d2:7,3586266398:70;04adbcb7d6:69;75756ce67e:53;998e4b3944:44;b04ed01f8a:44;5eac5773b3:30;9da604ebd4:28;c93c92f909:27;2b7d5e73dd:22;e4f41b6c48:13;c0315f35c8:9;6a53ddc2d2:7,MATCH
+C175,new_decomposition,max_vertex_dist_mm max part:value; min part:value,75756ce67e:0.9731502144079843;5eac5773b3:4.205614991132071e-07,75756ce67e:0.9731502144079843;5eac5773b3:4.205614991132071e-07,MATCH
+C176,new_decomposition,parts with bad+seam<10 count;prefixes (file order),2;6a53ddc2d2;c0315f35c8,2;6a53ddc2d2;c0315f35c8,MATCH
+C177,new_decomposition,negvol solid-1 volume / solid-0 volume,1.1434475674411944,1.1434475674411944,MATCH
+C178,new_decomposition,negvol step bbox spans x;y;z mm,1313.9753035368994;0.90209459792742;913.4099992817531,1313.9753035368994;0.90209459792742;913.4099992817531,MATCH
+C179,new_decomposition,n_faces dyn-52 join; non-join; total,933;709;1642,933;709;1642,MATCH
+C180,new_decomposition,rel_volume_err third-max part:value; third-min part:value,c93c92f909:0.007079323844002173;b04ed01f8a:0.0001854339884979497,c93c92f909:0.007079323844002173;b04ed01f8a:0.0001854339884979497,MATCH
+C181,dyn247_composition,"dyn-247 checks = 180 rows (first 180 == recomputed C001-C180, all MATCH)",180 rows; first180==recomputed:True; allMATCH:True,180 rows; first180==recomputed:True; allMATCH:True,MATCH
+C182,dyn247_composition,dyn-247 checks sha256,9432e8b831ab2907794df22bfe8f94b1d3a1cc390764da5b44473c13a058bf70,9432e8b831ab2907794df22bfe8f94b1d3a1cc390764da5b44473c13a058bf70,MATCH
+C183,new_decomposition,max_vertex_dist_mm descending part:value (all 12),75756ce67e:0.9731502144079843;04adbcb7d6:0.000428871260790988;6a53ddc2d2:3.70729084281186e-05;3586266398:7.998689431851242e-06;e4f41b6c48:6.527409924604009e-06;998e4b3944:4.8629515092679665e-06;b04ed01f8a:4.8629515092679665e-06;2b7d5e73dd:1.9897159338528994e-06;9da604ebd4:1.3013231096178426e-06;c0315f35c8:1.278523646047893e-06;c93c92f909:5.019721049853337e-07;5eac5773b3:4.205614991132071e-07,75756ce67e:0.9731502144079843;04adbcb7d6:0.000428871260790988;6a53ddc2d2:3.70729084281186e-05;3586266398:7.998689431851242e-06;e4f41b6c48:6.527409924604009e-06;998e4b3944:4.8629515092679665e-06;b04ed01f8a:4.8629515092679665e-06;2b7d5e73dd:1.9897159338528994e-06;9da604ebd4:1.3013231096178426e-06;c0315f35c8:1.278523646047893e-06;c93c92f909:5.019721049853337e-07;5eac5773b3:4.205614991132071e-07,MATCH
+C184,new_decomposition,n_faces descending part:value (all 12),04adbcb7d6:374;75756ce67e:335;3586266398:309;2b7d5e73dd:151;e4f41b6c48:107;c0315f35c8:91;5eac5773b3:77;998e4b3944:59;b04ed01f8a:59;c93c92f909:36;9da604ebd4:26;6a53ddc2d2:18,04adbcb7d6:374;75756ce67e:335;3586266398:309;2b7d5e73dd:151;e4f41b6c48:107;c0315f35c8:91;5eac5773b3:77;998e4b3944:59;b04ed01f8a:59;c93c92f909:36;9da604ebd4:26;6a53ddc2d2:18,MATCH
+C185,new_decomposition,parts with seam_edges>=10 count;prefixes (file order),5;5eac5773b3;998e4b3944;9da604ebd4;b04ed01f8a;c93c92f909,5;5eac5773b3;998e4b3944;9da604ebd4;b04ed01f8a;c93c92f909,MATCH
+C186,new_decomposition,negvol mesh bbox spans x;y;z mm,2.5125560760498047;1.2999999523162842;1.1990588108765223,2.5125560760498047;1.2999999523162842;1.1990588108765223,MATCH
+C187,new_decomposition,negvol |solid|/|total| share solid-0;solid-1,0.4695888031068504;0.53695017461015,0.4695888031068504;0.53695017461015,MATCH
+C188,new_decomposition,bad+seam dyn-52 join; non-join; total,294;122;416,294;122;416,MATCH
+C189,new_decomposition,negvol per-solid bbox spans solid-0 x;y;z|solid-1 x;y;z mm,722.5009026212806;0.90209459792742;913.4099992817531|718.3490547023197;0.8828127590405812;858.6525509741455,722.5009026212806;0.90209459792742;913.4099992817531|718.3490547023197;0.8828127590405812;858.6525509741455,MATCH
+C190,new_decomposition,rel_volume_err fourth-max part:value; fourth-min part:value,9da604ebd4:0.003190959718534876;998e4b3944:0.00018924587018100085,9da604ebd4:0.003190959718534876;998e4b3944:0.00018924587018100085,MATCH
+C191,dyn250_composition,"dyn-250 checks = 190 rows (first 190 == recomputed C001-C190, all MATCH)",190 rows; first190==recomputed:True; allMATCH:True,190 rows; first190==recomputed:True; allMATCH:True,MATCH
+C192,dyn250_composition,dyn-250 checks sha256,266008ec0f8c1cc452dacdf9f16c1616ee74d7bee1b1a1a56130e1739146bf71,266008ec0f8c1cc452dacdf9f16c1616ee74d7bee1b1a1a56130e1739146bf71,MATCH
+C193,new_decomposition,rel_volume_err fifth-max part:value; fifth-min part:value,6a53ddc2d2:0.0012058876173937911;e4f41b6c48:0.00019064691829126187,6a53ddc2d2:0.0012058876173937911;e4f41b6c48:0.00019064691829126187,MATCH
+C194,new_decomposition,volume_mm3 descending part:value (all 12),3586266398:208051.14881855264;e4f41b6c48:166584.04923251254;b04ed01f8a:53051.07543579682;998e4b3944:52978.11293908403;2b7d5e73dd:27615.702281916067;9da604ebd4:16054.452424130175;c0315f35c8:8748.79411051781;c93c92f909:7056.9080727763885;6a53ddc2d2:2261.0685540307622;5eac5773b3:1217.3277945928269;04adbcb7d6:1.1405553497629766;75756ce67e:-5.983192359184385,3586266398:208051.14881855264;e4f41b6c48:166584.04923251254;b04ed01f8a:53051.07543579682;998e4b3944:52978.11293908403;2b7d5e73dd:27615.702281916067;9da604ebd4:16054.452424130175;c0315f35c8:8748.79411051781;c93c92f909:7056.9080727763885;6a53ddc2d2:2261.0685540307622;5eac5773b3:1217.3277945928269;04adbcb7d6:1.1405553497629766;75756ce67e:-5.983192359184385,MATCH
+C195,new_decomposition,bad+seam by occt pattern InvPure;Mixed;SelfPure;total,55;175;186;416,55;175;186;416,MATCH
+C196,new_decomposition,parts with bad_wires>=5 and seam_edges>=5 count;prefixes (file order),4;2b7d5e73dd;5eac5773b3;9da604ebd4;e4f41b6c48,4;2b7d5e73dd;5eac5773b3;9da604ebd4;e4f41b6c48,MATCH
+C197,new_decomposition,negvol |solid|/reversed_solid_sum share solid-0;solid-1,0.46653812073125744;0.5334618792687426,0.46653812073125744;0.5334618792687426,MATCH
+C198,new_decomposition,negvol step bbox centers x;y;z mm,0.18553874773073176;-0.0008054489475225191;456.06798653671575,0.18553874773073176;-0.0008054489475225191;456.06798653671575,MATCH
+C199,new_decomposition,median bad_wires;seam_edges;n_faces (12 parts),8;7;84,8;7;84,MATCH
+C200,new_decomposition,seam>=10 subset n_faces;bad+seam; rest n_faces;bad+seam,257;173;1385;243,257;173;1385;243,MATCH
+C201,dyn254_composition,"dyn-254 checks = 200 rows (first 200 == recomputed C001-C200, all MATCH)",200 rows; first200==recomputed:True; allMATCH:True,200 rows; first200==recomputed:True; allMATCH:True,MATCH
+C202,dyn254_composition,dyn-254 checks sha256,d1ffda04fa4eb92b78bcc4bceb230b0173f932dc3d822f26e17897ac6424210e,d1ffda04fa4eb92b78bcc4bceb230b0173f932dc3d822f26e17897ac6424210e,MATCH
+C203,new_decomposition,rel_volume_err sixth-max part:value; sixth-min part:value,3586266398:0.0010057626338033263;5eac5773b3:0.0009517332644945394,3586266398:0.0010057626338033263;5eac5773b3:0.0009517332644945394,MATCH
+C204,new_decomposition,mesh_volume_mm3 descending part:value (all 12),3586266398:207842.108991598;e4f41b6c48:166552.29655044086;b04ed01f8a:53060.91473284908;998e4b3944:52988.14072588497;2b7d5e73dd:25673.257894274833;9da604ebd4:16105.845528444386;c0315f35c8:8748.884984457925;c93c92f909:7007.301118883374;6a53ddc2d2:2258.3452434658666;5eac5773b3:1218.4874696500626;75756ce67e:2.260608121834364;04adbcb7d6:1.1405417971889984,3586266398:207842.108991598;e4f41b6c48:166552.29655044086;b04ed01f8a:53060.91473284908;998e4b3944:52988.14072588497;2b7d5e73dd:25673.257894274833;9da604ebd4:16105.845528444386;c0315f35c8:8748.884984457925;c93c92f909:7007.301118883374;6a53ddc2d2:2258.3452434658666;5eac5773b3:1218.4874696500626;75756ce67e:2.260608121834364;04adbcb7d6:1.1405417971889984,MATCH
+C205,new_decomposition,bad wires by occt pattern InvPure;Mixed;SelfPure;total,13;144;85;242,13;144;85;242,MATCH
+C206,new_decomposition,seam edges by occt pattern InvPure;Mixed;SelfPure;total,42;31;101;174,42;31;101;174,MATCH
+C207,new_decomposition,parts with bad+seam>=30 count;prefixes (file order),6;04adbcb7d6;3586266398;5eac5773b3;75756ce67e;998e4b3944;b04ed01f8a,6;04adbcb7d6;3586266398;5eac5773b3;75756ce67e;998e4b3944;b04ed01f8a,MATCH
+C208,new_decomposition,negvol mesh bbox centers x;y;z mm,0.0249936580657959;-2.5391578674316406e-05;0.5995535651809405,0.0249936580657959;-2.5391578674316406e-05;0.5995535651809405,MATCH
+C209,new_decomposition,negvol per-solid bbox centers solid-0 x;y;z|solid-1 x;y;z mm,295.9227392055401;-0.0008054489475225191;456.06798653671575|-297.6275856695558;-0.008886222759264317;428.6892623941285,295.9227392055401;-0.0008054489475225191;456.06798653671575|-297.6275856695558;-0.008886222759264317;428.6892623941285,MATCH
+C210,new_decomposition,median rel_volume_err (12 parts),0.000978747949148933,0.000978747949148933,MATCH
+C211,dyn256_composition,"dyn-256 checks = 210 rows (first 210 == recomputed C001-C210, all MATCH)",210 rows; first210==recomputed:True; allMATCH:True,210 rows; first210==recomputed:True; allMATCH:True,MATCH
+C212,dyn256_composition,dyn-256 checks sha256,59a795fae9df1f06878ac25fcca6869998026d40886de698eeb8bc28bdfac460,59a795fae9df1f06878ac25fcca6869998026d40886de698eeb8bc28bdfac460,MATCH
+C213,new_decomposition,rel_volume_err seventh-max part:value; seventh-min part:value,5eac5773b3:0.0009517332644945394;3586266398:0.0010057626338033263,5eac5773b3:0.0009517332644945394;3586266398:0.0010057626338033263,MATCH
+C214,new_decomposition,mesh_volume_mm3 ascending part:value (all 12),04adbcb7d6:1.1405417971889984;75756ce67e:2.260608121834364;5eac5773b3:1218.4874696500626;6a53ddc2d2:2258.3452434658666;c93c92f909:7007.301118883374;c0315f35c8:8748.884984457925;9da604ebd4:16105.845528444386;2b7d5e73dd:25673.257894274833;998e4b3944:52988.14072588497;b04ed01f8a:53060.91473284908;e4f41b6c48:166552.29655044086;3586266398:207842.108991598,04adbcb7d6:1.1405417971889984;75756ce67e:2.260608121834364;5eac5773b3:1218.4874696500626;6a53ddc2d2:2258.3452434658666;c93c92f909:7007.301118883374;c0315f35c8:8748.884984457925;9da604ebd4:16105.845528444386;2b7d5e73dd:25673.257894274833;998e4b3944:52988.14072588497;b04ed01f8a:53060.91473284908;e4f41b6c48:166552.29655044086;3586266398:207842.108991598,MATCH
+C215,new_decomposition,volume_mm3 ascending part:value (all 12),75756ce67e:-5.983192359184385;04adbcb7d6:1.1405553497629766;5eac5773b3:1217.3277945928269;6a53ddc2d2:2261.0685540307622;c93c92f909:7056.9080727763885;c0315f35c8:8748.79411051781;9da604ebd4:16054.452424130175;2b7d5e73dd:27615.702281916067;998e4b3944:52978.11293908403;b04ed01f8a:53051.07543579682;e4f41b6c48:166584.04923251254;3586266398:208051.14881855264,75756ce67e:-5.983192359184385;04adbcb7d6:1.1405553497629766;5eac5773b3:1217.3277945928269;6a53ddc2d2:2261.0685540307622;c93c92f909:7056.9080727763885;c0315f35c8:8748.79411051781;9da604ebd4:16054.452424130175;2b7d5e73dd:27615.702281916067;998e4b3944:52978.11293908403;b04ed01f8a:53051.07543579682;e4f41b6c48:166584.04923251254;3586266398:208051.14881855264,MATCH
+C216,new_decomposition,bad+seam ascending part:value (all 12),6a53ddc2d2:7;c0315f35c8:9;e4f41b6c48:13;2b7d5e73dd:22;c93c92f909:27;9da604ebd4:28;5eac5773b3:30;998e4b3944:44;b04ed01f8a:44;75756ce67e:53;04adbcb7d6:69;3586266398:70,6a53ddc2d2:7;c0315f35c8:9;e4f41b6c48:13;2b7d5e73dd:22;c93c92f909:27;9da604ebd4:28;5eac5773b3:30;998e4b3944:44;b04ed01f8a:44;75756ce67e:53;04adbcb7d6:69;3586266398:70,MATCH
+C217,new_decomposition,median mesh_volume_mm3;volume_mm3;max_vertex_dist_mm (12 parts),12427.365256451156;12401.623267323994;4.8629515092679665e-06,12427.365256451156;12401.623267323994;4.8629515092679665e-06,MATCH
+C218,new_decomposition,bad>seam count;prefixes (file order)|seam>bad count;prefixes (file order),5;04adbcb7d6;2b7d5e73dd;3586266398;75756ce67e;e4f41b6c48|7;5eac5773b3;6a53ddc2d2;998e4b3944;9da604ebd4;b04ed01f8a;c0315f35c8;c93c92f909,5;04adbcb7d6;2b7d5e73dd;3586266398;75756ce67e;e4f41b6c48|7;5eac5773b3;6a53ddc2d2;998e4b3944;9da604ebd4;b04ed01f8a;c0315f35c8;c93c92f909,MATCH
+C219,new_decomposition,negvol per-solid bbox span diff solid-0 minus solid-1 x;y;z mm,4.151847918960925;0.019281838886838765;54.75744830760766,4.151847918960925;0.019281838886838765;54.75744830760766,MATCH
+C220,new_decomposition,parts with n_faces>=100 count;prefixes (file order),5;04adbcb7d6;2b7d5e73dd;3586266398;75756ce67e;e4f41b6c48,5;04adbcb7d6;2b7d5e73dd;3586266398;75756ce67e;e4f41b6c48,MATCH
+C221,dyn260_composition,"dyn-260 checks = 220 rows (first 220 == recomputed C001-C220, all MATCH)",220 rows; first220==recomputed:True; allMATCH:True,220 rows; first220==recomputed:True; allMATCH:True,MATCH
+C222,dyn260_composition,dyn-260 checks sha256,de7285662c609496476f95b3459cb42d7b1711f663cc4627f8e9dfce8beb6763,de7285662c609496476f95b3459cb42d7b1711f663cc4627f8e9dfce8beb6763,MATCH
+C223,new_decomposition,rel_volume_err eighth-max part:value; eighth-min part:value,e4f41b6c48:0.00019064691829126187;6a53ddc2d2:0.0012058876173937911,e4f41b6c48:0.00019064691829126187;6a53ddc2d2:0.0012058876173937911,MATCH
+C224,new_decomposition,max_vertex_dist_mm ascending part:value (all 12),5eac5773b3:4.205614991132071e-07;c93c92f909:5.019721049853337e-07;c0315f35c8:1.278523646047893e-06;9da604ebd4:1.3013231096178426e-06;2b7d5e73dd:1.9897159338528994e-06;998e4b3944:4.8629515092679665e-06;b04ed01f8a:4.8629515092679665e-06;e4f41b6c48:6.527409924604009e-06;3586266398:7.998689431851242e-06;6a53ddc2d2:3.70729084281186e-05;04adbcb7d6:0.000428871260790988;75756ce67e:0.9731502144079843,5eac5773b3:4.205614991132071e-07;c93c92f909:5.019721049853337e-07;c0315f35c8:1.278523646047893e-06;9da604ebd4:1.3013231096178426e-06;2b7d5e73dd:1.9897159338528994e-06;998e4b3944:4.8629515092679665e-06;b04ed01f8a:4.8629515092679665e-06;e4f41b6c48:6.527409924604009e-06;3586266398:7.998689431851242e-06;6a53ddc2d2:3.70729084281186e-05;04adbcb7d6:0.000428871260790988;75756ce67e:0.9731502144079843,MATCH
+C225,new_decomposition,n_faces ascending part:value (all 12),6a53ddc2d2:18;9da604ebd4:26;c93c92f909:36;998e4b3944:59;b04ed01f8a:59;5eac5773b3:77;c0315f35c8:91;e4f41b6c48:107;2b7d5e73dd:151;3586266398:309;75756ce67e:335;04adbcb7d6:374,6a53ddc2d2:18;9da604ebd4:26;c93c92f909:36;998e4b3944:59;b04ed01f8a:59;5eac5773b3:77;c0315f35c8:91;e4f41b6c48:107;2b7d5e73dd:151;3586266398:309;75756ce67e:335;04adbcb7d6:374,MATCH
+C226,new_decomposition,mesh_volume_mm3 minus volume_mm3 ascending part:value (all 12),2b7d5e73dd:-1942.4443876412333;3586266398:-209.03982695462764;c93c92f909:-49.60695389301418;e4f41b6c48:-31.752682071673917;6a53ddc2d2:-2.7233105648956553;04adbcb7d6:-1.3552573978170557e-05;c0315f35c8:0.09087394011476135;5eac5773b3:1.159675057235745;75756ce67e:8.243800481018749;b04ed01f8a:9.839297052261827;998e4b3944:10.027786800943431;9da604ebd4:51.39310431421109,2b7d5e73dd:-1942.4443876412333;3586266398:-209.03982695462764;c93c92f909:-49.60695389301418;e4f41b6c48:-31.752682071673917;6a53ddc2d2:-2.7233105648956553;04adbcb7d6:-1.3552573978170557e-05;c0315f35c8:0.09087394011476135;5eac5773b3:1.159675057235745;75756ce67e:8.243800481018749;b04ed01f8a:9.839297052261827;998e4b3944:10.027786800943431;9da604ebd4:51.39310431421109,MATCH
+C227,new_decomposition,mean rel_volume_err;mean max_vertex_dist_mm (12 parts),0.31136662937545223;0.08113715855632267,0.31136662937545223;0.08113715855632267,MATCH
+C228,new_decomposition,volume_mm3 negative count;prefix|positive count|mesh negative count,1;75756ce67e|11|0,1;75756ce67e|11|0,MATCH
+C229,new_decomposition,parts with n_faces<50 count;prefixes (file order)|their n_faces sum,3;6a53ddc2d2;9da604ebd4;c93c92f909|80,3;6a53ddc2d2;9da604ebd4;c93c92f909|80,MATCH
+C230,new_decomposition,negvol per-solid bbox center diff solid-0 minus solid-1 x;y;z mm,593.5503248750958;0.008080773811741798;27.37872414258726,593.5503248750958;0.008080773811741798;27.37872414258726,MATCH
+C231,dyn263_composition,"dyn-263 checks = 230 rows (first 230 == recomputed C001-C230, all MATCH)",230 rows; first230==recomputed:True; allMATCH:True,230 rows; first230==recomputed:True; allMATCH:True,MATCH
+C232,dyn263_composition,dyn-263 checks sha256,14665a836d65d01104dbc4c15a723ba708268e9dae73b1d9b66df2eb7ca1ffbe,14665a836d65d01104dbc4c15a723ba708268e9dae73b1d9b66df2eb7ca1ffbe,MATCH
+C233,new_decomposition,rel_volume_err ninth-max part:value; ninth-min part:value,998e4b3944:0.00018924587018100085;9da604ebd4:0.003190959718534876,998e4b3944:0.00018924587018100085;9da604ebd4:0.003190959718534876,MATCH
+C234,new_decomposition,sum volume_mm3;sum mesh_volume_mm3 (12 parts),543613.7970269007;541458.9843898684,543613.7970269007;541458.9843898684,MATCH
+C235,new_decomposition,bad wires ascending part:value (all 12),c0315f35c8:1;6a53ddc2d2:3;c93c92f909:3;998e4b3944:4;b04ed01f8a:4;e4f41b6c48:7;5eac5773b3:9;9da604ebd4:10;2b7d5e73dd:16;75756ce67e:49;04adbcb7d6:66;3586266398:70,c0315f35c8:1;6a53ddc2d2:3;c93c92f909:3;998e4b3944:4;b04ed01f8a:4;e4f41b6c48:7;5eac5773b3:9;9da604ebd4:10;2b7d5e73dd:16;75756ce67e:49;04adbcb7d6:66;3586266398:70,MATCH
+C236,new_decomposition,negvol step bbox volume;mesh bbox volume mm3,1082692.295576434;3.916513107394668,1082692.295576434;3.916513107394668,MATCH
+C237,new_decomposition,parts with bad_wires<5 count;prefixes (file order)|their bad sum,5;6a53ddc2d2;998e4b3944;b04ed01f8a;c0315f35c8;c93c92f909|15,5;6a53ddc2d2;998e4b3944;b04ed01f8a;c0315f35c8;c93c92f909|15,MATCH
+C238,new_decomposition,mean n_faces;mean bad+seam (12 parts),136.83333333333334;34.666666666666664,136.83333333333334;34.666666666666664,MATCH
+C239,dyn267_composition,"dyn-267 checks = 238 rows (first 238 == recomputed C001-C238, all MATCH)",238 rows; first238==recomputed:True; allMATCH:True,238 rows; first238==recomputed:True; allMATCH:True,MATCH
+C240,dyn267_composition,dyn-267 checks sha256,41240ed7473d24e6c0400401f5b6dce446856bb33ab00f378c9940a452b3b4e9,41240ed7473d24e6c0400401f5b6dce446856bb33ab00f378c9940a452b3b4e9,MATCH
+C241,new_decomposition,rel_volume_err tenth-max part:value; tenth-min part:value,b04ed01f8a:0.0001854339884979497;c93c92f909:0.007079323844002173,b04ed01f8a:0.0001854339884979497;c93c92f909:0.007079323844002173,MATCH
+C242,new_decomposition,sum rel_volume_err;sum max_vertex_dist_mm (12 parts),3.7363995525054268;0.973645902675872,3.7363995525054268;0.973645902675872,MATCH
+C243,new_decomposition,seam edges ascending part:value (all 12),3586266398:0;04adbcb7d6:3;6a53ddc2d2:4;75756ce67e:4;2b7d5e73dd:6;e4f41b6c48:6;c0315f35c8:8;9da604ebd4:18;5eac5773b3:21;c93c92f909:24;998e4b3944:40;b04ed01f8a:40,3586266398:0;04adbcb7d6:3;6a53ddc2d2:4;75756ce67e:4;2b7d5e73dd:6;e4f41b6c48:6;c0315f35c8:8;9da604ebd4:18;5eac5773b3:21;c93c92f909:24;998e4b3944:40;b04ed01f8a:40,MATCH
+C244,new_decomposition,negvol step bbox span sum x+y+z;mesh bbox span sum mm,2228.28739741658;5.011614839242611,2228.28739741658;5.011614839242611,MATCH
+C245,new_decomposition,parts with n_faces<100 count;prefixes (file order)|faces sum,7;5eac5773b3;6a53ddc2d2;998e4b3944;9da604ebd4;b04ed01f8a;c0315f35c8;c93c92f909|366,7;5eac5773b3;6a53ddc2d2;998e4b3944;9da604ebd4;b04ed01f8a;c0315f35c8;c93c92f909|366,MATCH
+C246,new_decomposition,mean volume_mm3;mean mesh_volume_mm3 (12 parts),45301.14975224173;45121.58203248904,45301.14975224173;45121.58203248904,MATCH
+C247,dyn332_composition,"dyn-332 checks = 246 rows (first 246 == recomputed C001-C246, all MATCH)",246 rows; first246==recomputed:True; allMATCH:True,246 rows; first246==recomputed:True; allMATCH:True,MATCH
+C248,dyn332_composition,dyn-332 checks sha256,399c8572aa144d09d3c173cc1b513d15eedee0810eb708b636dbd54a180ae165,399c8572aa144d09d3c173cc1b513d15eedee0810eb708b636dbd54a180ae165,MATCH
+C249,new_decomposition,rel_volume_err eleventh-max part:value; eleventh-min part:value,04adbcb7d6:1.1882575466828569e-05;2b7d5e73dd:0.07566022184018963,04adbcb7d6:1.1882575466828569e-05;2b7d5e73dd:0.07566022184018963,MATCH
+C250,new_decomposition,negvol per-solid bbox span sums x+y+z solid-0;solid-1 mm,1636.8129965009612;1577.8844184355057,1636.8129965009612;1577.8844184355057,MATCH
+C251,new_decomposition,sum abs(mesh-volume);sum(mesh-volume) (12 parts) mm3,2316.321712323804;-2154.812637032233,2316.321712323804;-2154.812637032233,MATCH
+C252,new_decomposition,negvol step minus mesh bbox center x;y;z mm,0.16054508966493586;-0.0007800573688482026;455.4684329715348,0.16054508966493586;-0.0007800573688482026;455.4684329715348,MATCH
+C253,new_decomposition,n_faces sum bad>seam;seam>bad;equal count;equal faces,1276;366;0;0,1276;366;0;0,MATCH
+C254,new_decomposition,dyn-125 surface counts sum over 12 parts planes;cylinders;cones;spheres;tori;other,1229;385;25;3;0;0,1229;385;25;3;0;0,MATCH
+C255,dyn343_composition,"dyn-343 checks = 254 rows (first 254 == recomputed C001-C254, all MATCH)",254 rows; first254==recomputed:True; allMATCH:True,254 rows; first254==recomputed:True; allMATCH:True,MATCH
+C256,dyn343_composition,dyn-343 checks sha256,58d3e7d854678dc8a00ac6eb8789fb513d4d668323a07a7924314d1a2ba8b02e,58d3e7d854678dc8a00ac6eb8789fb513d4d668323a07a7924314d1a2ba8b02e,MATCH
+C257,new_decomposition,rel_volume_err twelfth-max part:value; twelfth-min part:value,c0315f35c8:1.0386916764387186e-05;75756ce67e:3.646718067317807,c0315f35c8:1.0386916764387186e-05;75756ce67e:3.646718067317807,MATCH
+C258,new_decomposition,negvol per-solid bbox volumes solid-0;solid-1 mm3,595327.9020613743;544529.7227405864,595327.9020613743;544529.7227405864,MATCH
+C259,new_decomposition,sum mesh_volume_mm3 by primary InvalidWire;SelfIntersectingWire;total mm3,257849.2616109725;283609.72277889587;541458.9843898683,257849.2616109725;283609.72277889587;541458.9843898683,MATCH
+C260,new_decomposition,median(bad+seam);median(abs(mesh-volume)) 12 parts,29.0;9.93354192660263,29.0;9.93354192660263,MATCH
+C261,new_decomposition,max abs(mesh-volume) part:value;min part:value mm3,2b7d5e73dd:1942.4443876412333;04adbcb7d6:1.3552573978170557e-05,2b7d5e73dd:1942.4443876412333;04adbcb7d6:1.3552573978170557e-05,MATCH
+C262,new_decomposition,negvol per-solid bbox center euclidean distance mm,594.181439259345,594.181439259345,MATCH
+C263,dyn357_composition,"dyn-357 checks = 262 rows (first 262 == recomputed C001-C262, all MATCH)",262 rows; first262==recomputed:True; allMATCH:True,262 rows; first262==recomputed:True; allMATCH:True,MATCH
+C264,dyn357_composition,dyn-357 checks sha256,e6175759199b414f311da9525919bbfc756cfb495747d500d81e2732b7bf5d6d,e6175759199b414f311da9525919bbfc756cfb495747d500d81e2732b7bf5d6d,MATCH
+C265,new_decomposition,sum volume_mm3 by primary InvalidWire;SelfIntersectingWire;total mm3,259989.55619960892;283624.24082729174;543613.7970269007,259989.55619960892;283624.24082729174;543613.7970269007,MATCH
+C266,new_decomposition,sum max_vertex_dist_mm by primary InvalidWire;SelfIntersectingWire;total mm,0.9731624266700637;0.00048347600580829443;0.973645902675872,0.9731624266700637;0.00048347600580829443;0.973645902675872,MATCH
+C267,new_decomposition,sum rel_volume_err by primary InvalidWire;SelfIntersectingWire;total,3.7346060686188314;0.0017934838865952193;3.7363995525054268,3.7346060686188314;0.0017934838865952193;3.7363995525054268,MATCH
+C268,new_decomposition,negvol step minus mesh bbox volume;ratio mm3,1082688.3790633264;276442.9138593282,1082688.3790633264;276442.9138593282,MATCH
+C269,new_decomposition,median signed (mesh-volume) 12 parts mm3,0.04543019377039159,0.04543019377039159,MATCH
+C270,new_decomposition,negvol step bbox volume minus sum per-solid bbox volumes mm3,-57165.32922552689,-57165.32922552689,MATCH
+C271,dyn368_composition,"dyn-368 checks = 270 rows (first 270 == recomputed C001-C270, all MATCH)",270 rows; first270==recomputed:True; allMATCH:True,270 rows; first270==recomputed:True; allMATCH:True,MATCH
+C272,dyn368_composition,dyn-368 checks sha256,918565c0c24c7ec3339632248cde7834259b69ce426ffa2890a18ac0c794df19,918565c0c24c7ec3339632248cde7834259b69ce426ffa2890a18ac0c794df19,MATCH
+C273,new_decomposition,sum signed (mesh-volume) by primary InvalidWire;SelfIntersectingWire;total mm3,-2140.2945886364096;-14.51804839582353;-2154.812637032233,-2140.2945886364096;-14.51804839582353;-2154.812637032233,MATCH
+C274,new_decomposition,sum abs(mesh-volume) by primary InvalidWire;SelfIntersectingWire;total mm3,2261.8877483413407;54.43396398246357;2316.321712323804,2261.8877483413407;54.43396398246357;2316.321712323804,MATCH
+C275,new_decomposition,sum volume_mm3 by occt pattern InvPure;Mixed;SelfPure;total mm3,23111.360496906564;236878.19570270236;283624.24082729174;543613.7970269007,23111.360496906564;236878.19570270236;283624.24082729174;543613.7970269007,MATCH
+C276,new_decomposition,sum rel_volume_err by occt pattern InvPure;Mixed;SelfPure;total,0.01027028356253705;3.724335785056294;0.0017934838865952193;3.7363995525054263,0.01027028356253705;3.724335785056294;0.0017934838865952193;3.7363995525054263,MATCH
+C277,new_decomposition,negvol mesh bbox volume minus sum per-solid bbox volumes mm3,-1139853.7082888533,-1139853.7082888533,MATCH
+C278,new_decomposition,negvol total_volume_mm3 / mesh_volume_mm3 signed ratio,-2.6467180673178072,-2.6467180673178072,MATCH
+C279,dyn378_composition,"dyn-378 checks = 278 rows (first 278 == recomputed C001-C278, all MATCH)",278 rows; first278==recomputed:True; allMATCH:True,278 rows; first278==recomputed:True; allMATCH:True,MATCH
+C280,dyn378_composition,dyn-378 checks sha256,291d6be78abc7b47a2a1f25ddf448f697291a33d8fa602f22a269a4e1fd85dbe,291d6be78abc7b47a2a1f25ddf448f697291a33d8fa602f22a269a4e1fd85dbe,MATCH
+C281,new_decomposition,sum mesh_volume_mm3 by occt pattern InvPure;Mixed;SelfPure;total mm3,23113.14664732776;234736.11496364474;283609.72277889587;541458.9843898683,23113.14664732776;234736.11496364474;283609.72277889587;541458.9843898683,MATCH
+C282,new_decomposition,sum max_vertex_dist_mm by occt pattern InvPure;Mixed;SelfPure;total mm,1.8032952146031764e-06;0.9731606233748491;0.00048347600580829443;0.973645902675872,1.8032952146031764e-06;0.9731606233748491;0.00048347600580829443;0.973645902675872,MATCH
+C283,new_decomposition,negvol solid-0 bbox volume / solid-1 bbox volume ratio,1.093288166282501,1.093288166282501,MATCH
+C284,new_decomposition,negvol step bbox diagonal minus mesh bbox diagonal mm,1597.1929524158322,1597.1929524158322,MATCH
+C285,new_decomposition,median rel_volume_err by primary InvalidWire;SelfIntersectingWire,0.005135141781268525;0.0001873399293394753,0.005135141781268525;0.0001873399293394753,MATCH
+C286,new_decomposition,sum bad_wires*seam_edges by primary InvalidWire;SelfIntersectingWire;total,733;580;1313,733;580;1313,MATCH
+C287,dyn396_composition,"dyn-396 checks = 286 rows (first 286 == recomputed C001-C286, all MATCH)",286 rows; first286==recomputed:True; allMATCH:True,286 rows; first286==recomputed:True; allMATCH:True,MATCH
+C288,dyn396_composition,dyn-396 checks sha256,063a196257398a53b2f6b1d2698c82bf02b82efbc09723c097de105b414d382d,063a196257398a53b2f6b1d2698c82bf02b82efbc09723c097de105b414d382d,MATCH
+C289,new_decomposition,sum n_faces by occt pattern InvPure;Mixed;SelfPure;total,62;872;708;1642,62;872;708;1642,MATCH
+C290,new_decomposition,sum bad_wires*n_faces by primary InvalidWire;SelfIntersectingWire;total,41522;26050;67572,41522;26050;67572,MATCH
+C291,new_decomposition,median max_vertex_dist_mm by primary InvalidWire;SelfIntersectingWire mm,1.6455195217353709e-06;5.6951807169359876e-06,1.6455195217353709e-06;5.6951807169359876e-06,MATCH
+C292,new_decomposition,negvol mesh bbox diagonal;step bbox diagonal mm,3.0725689484953387;1600.2655213643275,3.0725689484953387;1600.2655213643275,MATCH
+C293,new_decomposition,dyn-125 surface counts by primary InvalidWire;SelfIntersectingWire planes;cylinders;cones;spheres;tori;other per primary,767;147;20;0;0;0;462;238;5;3;0;0,767;147;20;0;0;0;462;238;5;3;0;0,MATCH
+C294,new_decomposition,negvol solid-0 bbox volume minus solid-1 bbox volume mm3,50798.179320787895,50798.179320787895,MATCH
+C295,dyn413_composition,"dyn-413 checks = 294 rows (first 294 == recomputed C001-C294, all MATCH)",294 rows; first294==recomputed:True; allMATCH:True,294 rows; first294==recomputed:True; allMATCH:True,MATCH
+C296,dyn413_composition,dyn-413 checks sha256,bd2885719c504fe619cd79a607b937373b5d295cf073d69c802803b84f693f94,bd2885719c504fe619cd79a607b937373b5d295cf073d69c802803b84f693f94,MATCH
+C297,new_decomposition,sum seam_edges*n_faces by primary InvalidWire;SelfIntersectingWire;total,5195;7284;12479,5195;7284;12479,MATCH
+C298,new_decomposition,median max_vertex_dist_mm by occt pattern InvPure;Mixed;SelfPure mm,9.016476073015882e-07;4.994202682852071e-06;5.6951807169359876e-06,9.016476073015882e-07;4.994202682852071e-06;5.6951807169359876e-06,MATCH
+C299,new_decomposition,negvol step bbox diagonal / mesh bbox diagonal ratio,520.8233072029157,520.8233072029157,MATCH
+C300,new_decomposition,dyn-125 surface counts by occt pattern InvPure;Mixed;SelfPure planes;cylinders;cones;spheres;tori;other per pattern,30;32;0;0;0;0;737;115;20;0;0;0;462;238;5;3;0;0,30;32;0;0;0;0;737;115;20;0;0;0;462;238;5;3;0;0,MATCH
+C301,new_decomposition,sum bad_wires*seam_edges by occt pattern InvPure;Mixed;SelfPure;total,252;481;580;1313,252;481;580;1313,MATCH
+C302,new_decomposition,sum (bad_wires+seam_edges)*n_faces by occt pattern InvPure;Mixed;SelfPure;total,1700;45017;33334;80051,1700;45017;33334;80051,MATCH
+C303,dyn435_composition,"dyn-435 checks = 302 rows (first 302 == recomputed C001-C302, all MATCH)",302 rows; first302==recomputed:True; allMATCH:True,302 rows; first302==recomputed:True; allMATCH:True,MATCH
+C304,dyn435_composition,dyn-435 checks sha256,3e86cba97ee67c16d28fe7960af78be0382c39cdda6752c3378b417bab9d784a,3e86cba97ee67c16d28fe7960af78be0382c39cdda6752c3378b417bab9d784a,MATCH
+C305,new_decomposition,sum bad_wires*n_faces by occt pattern InvPure;Mixed;SelfPure;total,368;41154;26050;67572,368;41154;26050;67572,MATCH
+C306,new_decomposition,sum seam_edges*n_faces by occt pattern InvPure;Mixed;SelfPure;total,1332;3863;7284;12479,1332;3863;7284;12479,MATCH
+C307,new_decomposition,median rel_volume_err by occt pattern InvPure;Mixed;SelfPure,0.005135141781268525;0.038332992236996474;0.0001873399293394753,0.005135141781268525;0.038332992236996474;0.0001873399293394753,MATCH
+C308,new_decomposition,negvol solid-0 bbox diagonal / solid-1 bbox diagonal ratio,1.0402860198315418,1.0402860198315418,MATCH
+C309,new_decomposition,dyn-125 surface counts by n_solids 1;2 planes;cylinders;cones;spheres;tori;other per solids group,938;341;25;3;0;0;291;44;0;0;0;0,938;341;25;3;0;0;291;44;0;0;0;0,MATCH
+C310,new_decomposition,sum abs(mesh_volume_mm3-volume_mm3) by occt pattern InvPure;Mixed;SelfPure;total mm3,101.00005820722527;2160.8876901341155;54.43396398246357;2316.321712323804,101.00005820722527;2160.8876901341155;54.43396398246357;2316.321712323804,MATCH
+C311,dyn453_composition,"dyn-453 checks = 310 rows (first 310 == recomputed C001-C310, all MATCH)",310 rows; first310==recomputed:True; allMATCH:True,310 rows; first310==recomputed:True; allMATCH:True,MATCH
+C312,dyn453_composition,dyn-453 checks sha256,e0565d23865d3a6cd5ffe1e4af25eda1dbbca9f7e76a263227eab0439635cb39,e0565d23865d3a6cd5ffe1e4af25eda1dbbca9f7e76a263227eab0439635cb39,MATCH
+C313,new_decomposition,sum volume_mm3 by n_solids 1;2;total mm3,543619.7802192598;-5.983192359184385;543613.7970269006,543619.7802192598;-5.983192359184385;543613.7970269006,MATCH
+C314,new_decomposition,sum max_vertex_dist_mm by n_solids 1;2;total mm,0.0004956882678877149;0.9731502144079843;0.973645902675872,0.0004956882678877149;0.9731502144079843;0.973645902675872,MATCH
+C315,new_decomposition,median volume_mm3 by occt pattern InvPure;Mixed;SelfPure mm3,11555.680248453282;14416.515038254447;30863.45352480092,11555.680248453282;14416.515038254447;30863.45352480092,MATCH
+C316,new_decomposition,sum (bad_wires-seam_edges) by primary InvalidWire;SelfIntersectingWire;total,84;-16;68,84;-16;68,MATCH
+C317,new_decomposition,dyn-125 surface counts by bad_wires>=10;bad_wires<10 planes;cylinders;cones;spheres;tori;other per group,1039;145;8;3;0;0;190;240;17;0;0;0,1039;145;8;3;0;0;190;240;17;0;0;0,MATCH
+C318,new_decomposition,negvol solid-0 bbox diagonal minus solid-1 bbox diagonal mm,45.10074073015244,45.10074073015244,MATCH
+C319,dyn463_composition,"dyn-463 checks = 318 rows (first 318 == recomputed C001-C318, all MATCH)",318 rows; first318==recomputed:True; allMATCH:True,318 rows; first318==recomputed:True; allMATCH:True,MATCH
+C320,dyn463_composition,dyn-463 checks sha256,4e82469f9425cb4242103277b24380068fdd4762a75d92d7b08e1fbb8f14bf77,4e82469f9425cb4242103277b24380068fdd4762a75d92d7b08e1fbb8f14bf77,MATCH
+C321,new_decomposition,sum rel_volume_err by n_solids 1;2;total,0.08968148518761976;3.646718067317807;3.7363995525054268,0.08968148518761976;3.646718067317807;3.7363995525054268,MATCH
+C322,new_decomposition,sum mesh_volume_mm3 by primary InvalidWire;SelfIntersectingWire;total mm3,257849.2616109725;283609.72277889587;541458.9843898683,257849.2616109725;283609.72277889587;541458.9843898683,MATCH
+C323,new_decomposition,median brepcheck_bad_wires by occt pattern InvPure;Mixed;SelfPure,6.5;32.5;4.0,6.5;32.5;4.0,MATCH
+C324,new_decomposition,sum n_faces by primary InvalidWire;SelfIntersectingWire;total,934;708;1642,934;708;1642,MATCH
+C325,new_decomposition,negvol solid-0 bbox diagonal plus solid-1 bbox diagonal mm,2284.1276249318507,2284.1276249318507,MATCH
+C326,new_decomposition,dyn-125 surface counts by seam_edges>=10;seam_edges<10 planes;cylinders;cones;spheres;tori;other per group,105;140;12;0;0;0;1124;245;13;3;0;0,105;140;12;0;0;0;1124;245;13;3;0;0,MATCH
+C327,dyn480_composition,"dyn-480 checks = 326 rows (first 326 == recomputed C001-C326, all MATCH)",326 rows; first326==recomputed:True; allMATCH:True,326 rows; first326==recomputed:True; allMATCH:True,MATCH
+C328,dyn480_composition,dyn-480 checks sha256,66b510e8c2e80c07e6d5b793e91f51300407d855e15a90f4e7a6d6af1b672970,66b510e8c2e80c07e6d5b793e91f51300407d855e15a90f4e7a6d6af1b672970,MATCH
+C329,new_decomposition,median n_faces by primary InvalidWire;SelfIntersectingWire,114.0;75.0,114.0;75.0,MATCH
+C330,new_decomposition,sum (bad_wires-seam_edges) by occt pattern InvPure;Mixed;SelfPure;total,-29;113;-16;68,-29;113;-16;68,MATCH
+C331,new_decomposition,dyn-125 surface counts by n_faces>=100;n_faces<100 planes;cylinders;cones;spheres;tori;other per group,1074;190;9;3;0;0;155;195;16;0;0;0,1074;190;9;3;0;0;155;195;16;0;0;0,MATCH
+C332,new_decomposition,negvol step bbox diagonal plus mesh bbox diagonal mm,1603.3380903128227,1603.3380903128227,MATCH
+C333,new_decomposition,sum mesh_volume_mm3 by n_solids 1;2;total mm3,541456.7237817466;2.260608121834364;541458.9843898684,541456.7237817466;2.260608121834364;541458.9843898684,MATCH
+C334,new_decomposition,median seam_edges by n_solids 1;2,8;4,8;4,MATCH
+C335,dyn488_composition,"dyn-488 checks = 334 rows (first 334 == recomputed C001-C334, all MATCH)",334 rows; first334==recomputed:True; allMATCH:True,334 rows; first334==recomputed:True; allMATCH:True,MATCH
+C336,dyn488_composition,dyn-488 checks sha256,18fee17657f2a08ca0a49c8369d37ffab8ea46c02dcf00873e245281c95ec05a,18fee17657f2a08ca0a49c8369d37ffab8ea46c02dcf00873e245281c95ec05a,MATCH
+C337,new_decomposition,median bad_wires by primary InvalidWire;SelfIntersectingWire,13.0;4.0,13.0;4.0,MATCH
+C338,new_decomposition,sum (bad_wires-seam_edges) by n_solids 1;2;total,23;45;68,23;45;68,MATCH
+C339,new_decomposition,dyn-125 surface counts by bad_wires>=20;bad_wires<20 planes;cylinders;cones;spheres;tori;other per group,900;107;8;3;0;0;329;278;17;0;0;0,900;107;8;3;0;0;329;278;17;0;0;0,MATCH
+C340,new_decomposition,negvol mesh bbox diagonal plus solid-1 bbox diagonal mm,1122.5860110493443,1122.5860110493443,MATCH
+C341,new_decomposition,sum volume_mm3 by n_faces>=100;n_faces<100 mm3,402246.0576959718;141367.7393309288,402246.0576959718;141367.7393309288,MATCH
+C342,new_decomposition,median rel_volume_err by n_solids 1;2,0.0009517332644945394;3.646718067317807,0.0009517332644945394;3.646718067317807,MATCH
+C343,dyn505_composition,"dyn-505 checks = 342 rows (first 342 == recomputed C001-C342, all MATCH)",342 rows; first342==recomputed:True; allMATCH:True,342 rows; first342==recomputed:True; allMATCH:True,MATCH
+C344,dyn505_composition,dyn-505 checks sha256,6371f48ef218e09d66048e7fc5fb5efe3b1ba183b6a76e20f77d897598ebbca0,6371f48ef218e09d66048e7fc5fb5efe3b1ba183b6a76e20f77d897598ebbca0,MATCH
+C345,new_decomposition,mean bad_wires by primary InvalidWire;SelfIntersectingWire,26.166666666666668;14.166666666666666,26.166666666666668;14.166666666666666,MATCH
+C346,new_decomposition,sum seam_edges by bad_wires>=20;bad_wires<20,7;167,7;167,MATCH
+C347,new_decomposition,median n_faces by n_solids 1;2,77;335,77;335,MATCH
+C348,new_decomposition,sum mesh_volume_mm3 by bad_wires>=20;bad_wires<20 mm3,207845.51014151704;333613.47424835135,207845.51014151704;333613.47424835135,MATCH
+C349,new_decomposition,dyn-125 surface counts by rule3_ok True;False planes;cylinders;cones;spheres;tori;other per group,938;341;25;3;0;0;291;44;0;0;0;0,938;341;25;3;0;0;291;44;0;0;0;0,MATCH
+C350,new_decomposition,negvol mesh bbox diagonal plus solid-0 bbox diagonal mm,1167.6867517794967,1167.6867517794967,MATCH
+C351,dyn518_composition,"dyn-518 checks = 350 rows (first 350 == recomputed C001-C350, all MATCH)",350 rows; first350==recomputed:True; allMATCH:True,350 rows; first350==recomputed:True; allMATCH:True,MATCH
+C352,dyn518_composition,dyn-518 checks sha256,c0f03505042f1660a5735deb76cd00b92f0f07ec5deccb1afd34db8c5998680b,c0f03505042f1660a5735deb76cd00b92f0f07ec5deccb1afd34db8c5998680b,MATCH
+C353,new_decomposition,mean seam_edges by primary InvalidWire;SelfIntersectingWire,12.166666666666666;16.833333333333332,12.166666666666666;16.833333333333332,MATCH
+C354,new_decomposition,sum n_faces by bad_wires>=20;bad_wires<20,1018;624,1018;624,MATCH
+C355,new_decomposition,median max_vertex_dist_mm by n_solids 1;2,4.8629515092679665e-06;0.9731502144079843,4.8629515092679665e-06;0.9731502144079843,MATCH
+C356,new_decomposition,dyn-125 surface counts by seam_edges>=20;seam_edges<20 planes;cylinders;cones;spheres;tori;other per group,87;132;12;0;0;0;1142;253;13;3;0;0,87;132;12;0;0;0;1142;253;13;3;0;0,MATCH
+C357,new_decomposition,negvol step bbox diagonal plus solid-0 bbox diagonal mm,2764.879704195329,2764.879704195329,MATCH
+C358,new_decomposition,median volume_mm3 by n_solids 1;2,16054.452424130175;-5.983192359184385,16054.452424130175;-5.983192359184385,MATCH
+C359,dyn535_composition,"dyn-535 checks = 358 rows (first 358 == recomputed C001-C358, all MATCH)",358 rows; first358==recomputed:True; allMATCH:True,358 rows; first358==recomputed:True; allMATCH:True,MATCH
+C360,dyn535_composition,dyn-535 checks sha256,54c25cca45a390aaca2b660f68c5523ce8a30c66ff7b2bd344d2bf75c3c6a6fc,54c25cca45a390aaca2b660f68c5523ce8a30c66ff7b2bd344d2bf75c3c6a6fc,MATCH
+C361,new_decomposition,mean bad_wires by pattern InvPure;Mixed;SelfPure,6.5;36.0;14.166666666666666,6.5;36.0;14.166666666666666,MATCH
+C362,new_decomposition,sum rel_volume_err by n_faces>=100;n_faces<100,3.723586581285558;0.012812971219868716,3.723586581285558;0.012812971219868716,MATCH
+C363,new_decomposition,median seam_edges by pattern InvPure;Mixed;SelfPure,21.0;5.0;7.0,21.0;5.0;7.0,MATCH
+C364,new_decomposition,dyn-125 surface counts by n_faces<50;n_faces>=50 planes;cylinders;cones;spheres;tori;other per group,39;41;0;0;0;0;1190;344;25;3;0;0,39;41;0;0;0;0;1190;344;25;3;0;0,MATCH
+C365,new_decomposition,negvol step bbox diagonal plus solid-1 bbox diagonal mm,2719.7789634651763,2719.7789634651763,MATCH
+C366,new_decomposition,sum mesh_volume_mm3 by n_faces>=100;n_faces<100,400071.0645862327;141387.91980363565,400071.0645862327;141387.91980363565,MATCH
+C367,dyn546_composition,"dyn-546 checks = 366 rows (first 366 == recomputed C001-C366, all MATCH)",366 rows; first366==recomputed:True; allMATCH:True,366 rows; first366==recomputed:True; allMATCH:True,MATCH
+C368,dyn546_composition,dyn-546 checks sha256,b98782099c75fcd3dc42ed9fdfe974837fcc83fcc83f70117d41b5477e943207,b98782099c75fcd3dc42ed9fdfe974837fcc83fcc83f70117d41b5477e943207,MATCH
+C369,new_decomposition,sum brepcheck_bad_wires by n_faces>=100;n_faces<100,208;34,208;34,MATCH
+C370,new_decomposition,median mesh_volume_mm3 by pattern InvPure;Mixed;SelfPure,11556.57332366388;13445.872681962448;30868.512855171448,11556.57332366388;13445.872681962448;30868.512855171448,MATCH
+C371,new_decomposition,sum brepcheck_seam_edges by n_faces<50;n_faces>=50,46;128,46;128,MATCH
+C372,new_decomposition,sum max_vertex_dist_mm by n_faces>=100;n_faces<100,0.9735956014840657;5.030119180641881e-05,0.9735956014840657;5.030119180641881e-05,MATCH
+C373,new_decomposition,median bad_wires+seam_edges by rule3_ok True;False,28;53,28;53,MATCH
+C374,new_decomposition,sum mesh_volume_mm3 by rule3_ok True;False mm3,541456.7237817466;2.260608121834364,541456.7237817466;2.260608121834364,MATCH
+C375,dyn558_composition,"dyn-558 checks = 374 rows (first 374 == recomputed C001-C374, all MATCH)",374 rows; first374==recomputed:True; allMATCH:True,374 rows; first374==recomputed:True; allMATCH:True,MATCH
+C376,dyn558_composition,dyn-558 checks sha256,4fee4e0a2e792d264d1f954d8dd6f67c00eee9cbee3d3c9eec7c647f51a4b869,4fee4e0a2e792d264d1f954d8dd6f67c00eee9cbee3d3c9eec7c647f51a4b869,MATCH
+C377,new_decomposition,sum volume_mm3 by brepcheck_bad_wires>=20;brepcheck_bad_wires<20 mm3,208046.30618154322;335567.4908453574,208046.30618154322;335567.4908453574,MATCH
+C378,new_decomposition,sum brepcheck_seam_edges by n_faces>=100;n_faces<100,19;155,19;155,MATCH
+C379,new_decomposition,mean brepcheck_seam_edges by pattern InvPure;Mixed;SelfPure,21.0;7.75;16.833333333333332,21.0;7.75;16.833333333333332,MATCH
+C380,new_decomposition,sum abs(mesh_volume_mm3-volume_mm3) by n_solids 1;2;total mm3,2308.0779118427854;8.243800481018749;2316.321712323804,2308.0779118427854;8.243800481018749;2316.321712323804,MATCH
+C381,new_decomposition,median n_faces by pattern InvPure;Mixed;SelfPure,31.0;230.0;75.0,31.0;230.0;75.0,MATCH
+C382,new_decomposition,negvol mesh bbox diagonal minus solid-0 bbox diagonal mm,-1161.5416138825062,-1161.5416138825062,MATCH
+C383,dyn565_composition,"dyn-565 checks = 382 rows (first 382 == recomputed C001-C382, all MATCH)",382 rows; first382==recomputed:True; allMATCH:True,382 rows; first382==recomputed:True; allMATCH:True,MATCH
+C384,dyn565_composition,dyn-565 checks sha256,dcbc684f398a196b8fbb56ca41209ebee9f6acb774be27d03dd63f76ccf2f1ac,dcbc684f398a196b8fbb56ca41209ebee9f6acb774be27d03dd63f76ccf2f1ac,MATCH
+C385,new_decomposition,mean n_faces by primary InvalidWire;SelfIntersectingWire,155.66666666666666;118.0,155.66666666666666;118.0,MATCH
+C386,new_decomposition,sum mesh_volume_mm3 by brepcheck_seam_edges>=20;brepcheck_seam_edges<20 mm3,114274.84404726748;427184.14034260093,114274.84404726748;427184.14034260093,MATCH
+C387,new_decomposition,mean rel_volume_err by pattern InvPure;Mixed;SelfPure,0.005135141781268525;0.9310839462640735;0.0002989139810992032,0.005135141781268525;0.9310839462640735;0.0002989139810992032,MATCH
+C388,new_decomposition,mean max_vertex_dist_mm by primary InvalidWire;SelfIntersectingWire mm,0.16219373777834395;8.057933430138241e-05,0.16219373777834395;8.057933430138241e-05,MATCH
+C389,new_decomposition,sum bad_wires+seam_edges by n_faces>=100;n_faces<100,227;189,227;189,MATCH
+C390,new_decomposition,negvol step bbox diagonal minus solid-1 bbox diagonal mm,480.75207926347844,480.75207926347844,MATCH
+C391,dyn577_composition,"dyn-577 checks = 390 rows (first 390 == recomputed C001-C390, all MATCH)",390 rows; first390==recomputed:True; allMATCH:True,390 rows; first390==recomputed:True; allMATCH:True,MATCH
+C392,dyn577_composition,dyn-577 checks sha256,43076ffa46a36d5ff2a7c590ac0ce3f5019d6c31f47dda2f6110e7b0e2325a94,43076ffa46a36d5ff2a7c590ac0ce3f5019d6c31f47dda2f6110e7b0e2325a94,MATCH
+C393,new_decomposition,sum brepcheck_bad_wires by n_faces<50;n_faces>=50,16;226,16;226,MATCH
+C394,new_decomposition,median volume_mm3 by primary InvalidWire;SelfIntersectingWire mm3,11555.680248453282;30863.45352480092,11555.680248453282;30863.45352480092,MATCH
+C395,new_decomposition,sum n_faces by rule3_ok True;False,1307;335,1307;335,MATCH
+C396,new_decomposition,mean mesh_volume_mm3 by pattern InvPure;Mixed;SelfPure mm3,11556.57332366388;58684.028740911184;47268.28712981598,11556.57332366388;58684.028740911184;47268.28712981598,MATCH
+C397,new_decomposition,median max_vertex_dist_mm by n_faces>=100;n_faces<100 mm,7.998689431851242e-06;1.3013231096178426e-06,7.998689431851242e-06;1.3013231096178426e-06,MATCH
+C398,new_decomposition,negvol mesh bbox diagonal minus solid-1 bbox diagonal mm,-1116.4408731523538,-1116.4408731523538,MATCH
+C399,dyn588_composition,"dyn-588 checks = 398 rows (first 398 == recomputed C001-C398, all MATCH)",398 rows; first398==recomputed:True; allMATCH:True,398 rows; first398==recomputed:True; allMATCH:True,MATCH
+C400,dyn588_composition,dyn-588 checks sha256,60ef1d9684032cd74f8745651f6596e1adb485b9ba36de303eca00830c5dfb8b,60ef1d9684032cd74f8745651f6596e1adb485b9ba36de303eca00830c5dfb8b,MATCH
+C401,new_decomposition,mean n_faces by pattern InvPure;Mixed;SelfPure,31.0;218.0;118.0,31.0;218.0;118.0,MATCH
+C402,new_decomposition,median mesh_volume_mm3 by rule3_ok True;False mm3,16105.845528444386;2.260608121834364,16105.845528444386;2.260608121834364,MATCH
+C403,new_decomposition,mean brepcheck_bad_wires by n_faces>=100;n_faces<100,41.6;4.857142857142857,41.6;4.857142857142857,MATCH
+C404,new_decomposition,mean rel_volume_err by n_solids 1;2,0.008152862289783614;3.646718067317807,0.008152862289783614;3.646718067317807,MATCH
+C405,new_decomposition,median brepcheck_seam_edges by primary InvalidWire;SelfIntersectingWire,12.0;7.0,12.0;7.0,MATCH
+C406,new_decomposition,negvol step bbox diagonal minus solid-0 bbox diagonal mm,435.651338533326,435.651338533326,MATCH
+C407,dyn603_composition,"dyn-603 checks = 406 rows (first 406 == recomputed C001-C406, all MATCH)",406 rows; first406==recomputed:True; allMATCH:True,406 rows; first406==recomputed:True; allMATCH:True,MATCH
+C408,dyn603_composition,dyn-603 checks sha256,98a4a683e6d072a363236cbeb28f914401cdd237952e8f1e2bb15ef8937ad3a9,98a4a683e6d072a363236cbeb28f914401cdd237952e8f1e2bb15ef8937ad3a9,MATCH
+C409,new_decomposition,mean mesh_volume_mm3 by primary InvalidWire;SelfIntersectingWire mm3,42974.87693516208;47268.28712981598,42974.87693516208;47268.28712981598,MATCH
+C410,new_decomposition,median n_faces by rule3_ok True;False,77;335,77;335,MATCH
+C411,new_decomposition,mean n_faces by n_solids 1;2,118.81818181818181;335.0,118.81818181818181;335.0,MATCH
+C412,new_decomposition,median brepcheck_seam_edges by rule3_ok True;False,8;4,8;4,MATCH
+C413,new_decomposition,mean bad+seam by primary InvalidWire;SelfIntersectingWire,38.333333333333336;31.0,38.333333333333336;31.0,MATCH
+C414,new_decomposition,negvol step bbox diagonal / solid-0 bbox diagonal ratio,1.3740735300632552,1.3740735300632552,MATCH
+C415,dyn616_composition,"dyn-616 checks = 414 rows (first 414 == recomputed C001-C414, all MATCH)",414 rows; first414==recomputed:True; allMATCH:True,414 rows; first414==recomputed:True; allMATCH:True,MATCH
+C416,dyn616_composition,dyn-616 checks sha256,26564d30fa75bc3d15c99d186fefdcf6b0c2c69d25c7750ee4ec2503c793e5ad,26564d30fa75bc3d15c99d186fefdcf6b0c2c69d25c7750ee4ec2503c793e5ad,MATCH
+C417,new_decomposition,mean rel_volume_err by primary InvalidWire;SelfIntersectingWire,0.6224343447698052;0.0002989139810992032,0.6224343447698052;0.0002989139810992032,MATCH
+C418,new_decomposition,median volume_mm3 by n_faces>=100;n_faces<100 mm3,27615.702281916067;8748.79411051781,27615.702281916067;8748.79411051781,MATCH
+C419,new_decomposition,mean max_vertex_dist_mm by rule3_ok True;False mm,4.506256980797408e-05;0.9731502144079843,4.506256980797408e-05;0.9731502144079843,MATCH
+C420,new_decomposition,median brepcheck_bad_wires by n_solids 1;2,7;49,7;49,MATCH
+C421,new_decomposition,mean n_faces by brepcheck_bad_wires>=20;brepcheck_bad_wires<20,339.3333333333333;69.33333333333333,339.3333333333333;69.33333333333333,MATCH
+C422,new_decomposition,negvol step bbox diagonal / solid-1 bbox diagonal ratio,1.4294294835453802,1.4294294835453802,MATCH
+C423,dyn628_composition,"dyn-628 checks = 422 rows (first 422 == recomputed C001-C422, all MATCH)",422 rows; first422==recomputed:True; allMATCH:True,422 rows; first422==recomputed:True; allMATCH:True,MATCH
+C424,dyn628_composition,dyn-628 checks sha256,59c2f9be302a6e7c79760157e8aefe94050070f985cc130caaad00753f87a058,59c2f9be302a6e7c79760157e8aefe94050070f985cc130caaad00753f87a058,MATCH
+C425,new_decomposition,mean brepcheck_seam_edges by n_solids 1;2,15.454545454545455;4.0,15.454545454545455;4.0,MATCH
+C426,new_decomposition,median brepcheck_seam_edges by n_faces>=100;n_faces<100,4;21,4;21,MATCH
+C427,new_decomposition,mean volume_mm3 by n_solids 1;2 mm3,49419.98001993271;-5.983192359184385,49419.98001993271;-5.983192359184385,MATCH
+C428,new_decomposition,sum brepcheck_bad_wires by rule3_ok True;False,193;49,193;49,MATCH
+C429,new_decomposition,mean brepcheck_bad_wires by n_solids 1;2,17.545454545454547;49.0,17.545454545454547;49.0,MATCH
+C430,new_decomposition,negvol mesh bbox diagonal / solid-0 bbox diagonal ratio,0.002638271964906341,0.002638271964906341,MATCH
+C431,dyn643_composition,"dyn-643 checks = 430 rows (first 430 == recomputed C001-C430, all MATCH)",430 rows; first430==recomputed:True; allMATCH:True,430 rows; first430==recomputed:True; allMATCH:True,MATCH
+C432,dyn643_composition,dyn-643 checks sha256,97f1b0fccb0a24d9db9f645bb0c131616e32c572c6bc2f05cdad1439f7e3c43b,97f1b0fccb0a24d9db9f645bb0c131616e32c572c6bc2f05cdad1439f7e3c43b,MATCH
+C433,new_decomposition,mean brepcheck_seam_edges by primary_cause InvalidWire;SelfIntersectingWire,12.166666666666666;16.833333333333332,12.166666666666666;16.833333333333332,MATCH
+C434,new_decomposition,median brepcheck_bad_wires by n_faces>=100;n_faces<100,49;4,49;4,MATCH
+C435,new_decomposition,sum brepcheck_seam_edges by rule3_ok True;False,170;4,170;4,MATCH
+C436,new_decomposition,mean n_faces by rule3_ok True;False,118.81818181818181;335.0,118.81818181818181;335.0,MATCH
+C437,new_decomposition,median volume_mm3 by primary_cause InvalidWire;SelfIntersectingWire,11555.680248453282;30863.45352480092,11555.680248453282;30863.45352480092,MATCH
+C438,new_decomposition,negvol mesh bbox diagonal / solid-1 bbox diagonal ratio,0.0027445574416055584,0.0027445574416055584,MATCH
+C439,dyn659_composition,"dyn-659 checks = 438 rows (first 438 == recomputed C001-C438, all MATCH)",438 rows; first438==recomputed:True; allMATCH:True,438 rows; first438==recomputed:True; allMATCH:True,MATCH
+C440,dyn659_composition,dyn-659 checks sha256,de284f85ab52feec2a3ef3c6448a977f6924a7befae7f9b8107e93824e891453,de284f85ab52feec2a3ef3c6448a977f6924a7befae7f9b8107e93824e891453,MATCH
+C441,new_decomposition,median brepcheck_seam_edges by brepcheck_bad_wires>=20;brepcheck_bad_wires<20,3;18,3;18,MATCH
+C442,new_decomposition,mean volume_mm3 by brepcheck_seam_edges>=20;brepcheck_seam_edges<20 mm3,28575.856060562517;53663.796598081324,28575.856060562517;53663.796598081324,MATCH
+C443,new_decomposition,sum rel_volume_err by brepcheck_bad_wires>=20;brepcheck_bad_wires<20,3.647735712527077;0.0886638399783496,3.647735712527077;0.0886638399783496,MATCH
+C444,new_decomposition,mean mesh_volume_mm3 by n_faces>=100;n_faces<100 mm3,80014.21291724654;20198.274257662237,80014.21291724654;20198.274257662237,MATCH
+C445,new_decomposition,negvol solid-0 bbox span sum / solid-1 bbox span sum ratio,1.0373465745506785,1.0373465745506785,MATCH
+C446,new_decomposition,sum dyn-125 n_planes by (bad+seam)>=30;(bad+seam)<30,975;254,975;254,MATCH
+C447,dyn708_composition,"dyn-708 checks = 454 rows (first 446 == recomputed C001-C446, all MATCH)",454 rows; first446==recomputed:True; allMATCH:True,454 rows; first446==recomputed:True; allMATCH:True,MATCH
+C448,dyn708_composition,dyn-708 checks sha256,b00e32a17f8cc9f61122d7e088c8e847da2e2dedc0aef27de4fc7faed4c5d078,b00e32a17f8cc9f61122d7e088c8e847da2e2dedc0aef27de4fc7faed4c5d078,MATCH
+C449,new_decomposition,sum dyn-125 n_faces by primary_cause InvalidWire;SelfIntersectingWire,934;708,934;708,MATCH
+C450,new_decomposition,median rel_volume_err by brepcheck_seam_edges>=10;brepcheck_seam_edges<10,0.0009517332644945394;0.0010057626338033263,0.0009517332644945394;0.0010057626338033263,MATCH
+C451,new_decomposition,sum abs(mesh_volume_mm3-volume_mm3) by brepcheck_seam_edges>=10;brepcheck_seam_edges<10 mm3,122.02681711766627;2194.294895206138,122.02681711766627;2194.294895206138,MATCH
+C452,new_decomposition,negvol solid-0 bbox x-span / solid-1 bbox x-span ratio,1.0057797081958735,1.0057797081958735,MATCH
+C453,new_decomposition,sum dyn-125 n_decoded by brepcheck_bad_wires>=10;brepcheck_bad_wires<10,84;151,84;151,MATCH
+C454,new_decomposition,median volume_mm3 by brepcheck_bad_wires>=20;brepcheck_bad_wires<20 mm3,1.1405553497629766;16054.452424130175,1.1405553497629766;16054.452424130175,MATCH
+C455,dyn724_composition,"dyn-724 checks = 454 rows (first 454 == recomputed C001-C454, all MATCH)",454 rows; first454==recomputed:True; allMATCH:True,454 rows; first454==recomputed:True; allMATCH:True,MATCH
+C456,dyn724_composition,dyn-724 checks sha256,4febb4ec56651ecfe97fef9373407c338c5b18cb20c65dfc7bc2952b150fa77b,4febb4ec56651ecfe97fef9373407c338c5b18cb20c65dfc7bc2952b150fa77b,MATCH
+C457,new_decomposition,sum dyn-125 n_cylinders by primary_cause InvalidWire;SelfIntersectingWire,147;238,147;238,MATCH
+C458,new_decomposition,median max_vertex_dist_mm by brepcheck_seam_edges>=10;brepcheck_seam_edges<10 mm,1.3013231096178426e-06;7.998689431851242e-06,1.3013231096178426e-06;7.998689431851242e-06,MATCH
+C459,new_decomposition,negvol solid-0 bbox y-span / solid-1 bbox y-span ratio,1.0218413686134236,1.0218413686134236,MATCH
+C460,new_decomposition,sum dyn-125 n_fitted by brepcheck_bad_wires>=10;brepcheck_bad_wires<10,1111;296,1111;296,MATCH
+C461,new_decomposition,median mesh_volume_mm3 by brepcheck_bad_wires>=20;brepcheck_bad_wires<20 mm3,2.260608121834364;16105.845528444386,2.260608121834364;16105.845528444386,MATCH
+C462,new_decomposition,sum rel_volume_err by brepcheck_seam_edges>=10;brepcheck_seam_edges<10,0.011596696685710539;3.724802855819716,0.011596696685710539;3.724802855819716,MATCH
