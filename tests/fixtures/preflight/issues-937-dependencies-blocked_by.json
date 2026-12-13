@@ -1,0 +1,14 @@
+[
+ {
+  "number": 935,
+  "title": "N-903 · Machine-readable agent spec in each `ready-for-agent` issue",
+  "state": "closed",
+  "html_url": "https://github.com/MadManJohnSmith/catpart-parser/issues/935"
+ },
+ {
+  "number": 938,
+  "title": "N-910 · Claim protocol that works when every agent uses the same GitHub account",
+  "state": "closed",
+  "html_url": "https://github.com/MadManJohnSmith/catpart-parser/issues/938"
+ }
+]
