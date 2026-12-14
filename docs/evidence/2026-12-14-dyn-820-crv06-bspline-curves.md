@@ -222,9 +222,14 @@ Vertex claims:
 | `DYN820_aa_vertex_global` | 863 / 1,549 | 0.557134 | candidate |
 | `DYN820_78_vertex` | 0 observations | — | **unknown** |
 
-- 0x82: the pole layout and the local parameter reading are pinned
-  independently. Where two 0x82 edges meet, their endpoints coincide to
-  1e-13 mm. The global reading misses by up to 886 mm.
+- 0x82: where two 0x82 edges meet, their endpoints coincide to 1e-13 mm,
+  and the global reading misses by up to 886 mm. The check is narrower than
+  it looks. Every reference is another 0x82 record (a different record,
+  read by the same parser): 27 distinct record pairs, 68 directed checks.
+  All 68 parameters sit at an end of the knot domain, where a clamped
+  B-spline equals its first or last pole. So the check pins the pole
+  offset and stride and the local reading at the ends; it does not test
+  the knots, the multiplicities or any interior point.
 - 0xaa: the local reading is confirmed, and the global reading is refuted.
 - 0x78: no vertex of a 0x78 edge is shared with another evaluable form. A
   manual look at the worked record (`SpatialLoft-4072E`, id 1895) shows why:
@@ -291,7 +296,7 @@ Before the owner flips the row, these points need a decision:
    honest outcome is `candidate`.
 2. **0x78 geometry has no independent point check** (`DYN820_78_vertex`:
    0 observations). Only the 0x82 half has one, and it is small: 68
-   checks in 12 files.
+   checks in 12 files, all at curve ends, against other 0x82 records.
 3. **The populations differ.** `l3.py` populations are 1,089/1,442 with
    held-out parts. These fractions are Dev-only (ADR-0005).
 
