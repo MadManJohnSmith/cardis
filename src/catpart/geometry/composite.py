@@ -2981,6 +2981,10 @@ def decode_composite_store(
                     and mr_stats.manifold
                     and mr_degenerate == 0
                 ):
+                    # The offsets travel in ``mr_offsets``; the private
+                    # key must not reach the export summary (the port's
+                    # info has no such field; N-621's fixture found it).
+                    mr_info.pop("_space_offsets", None)
                     points, triangles, degenerate = (
                         mr_points,
                         mr_triangles,

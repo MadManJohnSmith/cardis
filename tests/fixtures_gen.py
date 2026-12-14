@@ -262,6 +262,10 @@ VALID_VARIANTS = (
     # export unchanged and makes the opt-in path fail closed.
     "geometry-unrouted-elementspace-two-record-sets",
     "geometry-unrouted-elementspace-two-record-sets-malformed-second",
+    # W1-B multi-region second chance (N-621, #907): two periods, each
+    # its own token node and records; the single-rep reading stays not
+    # manifold and the per-period reading is adopted.
+    "geometry-unrouted-elementspace-multi-region",
     # Stage-3d identity-law variants (#34): both forms export under the
     # table walk + element-index refs.
     "geometry-composite-law-big",
@@ -474,6 +478,7 @@ COMPOSITE_VARIANTS = (
     # export unchanged and makes the opt-in path fail closed.
     "geometry-unrouted-elementspace-two-record-sets",
     "geometry-unrouted-elementspace-two-record-sets-malformed-second",
+    "geometry-unrouted-elementspace-multi-region",
     "geometry-unrouted-elementspace-no-node",
     "geometry-unrouted-elementspace-walk-mismatch",
     "geometry-composite-law-big",
@@ -1385,6 +1390,8 @@ def _composite_store(variant: str) -> bytes:
     references are 0-based element indices in region order."""
     if variant.startswith("geometry-unrouted-elementspace-two-record-sets"):
         return _record_sets_store(variant)
+    if variant == "geometry-unrouted-elementspace-multi-region":
+        return _multi_region_store()
     if variant.startswith("geometry-unrouted-elementspace"):
         return _unrouted_elementspace_store(variant)
     if variant in (
@@ -1987,6 +1994,69 @@ def _record_sets_store(variant: str) -> bytes:
         + b"".join(
             _facet_record(marker, normal, refs) for marker, normal, refs in COMPOSITE_FACES
         )
+    )
+    catalog_len = NESTED_CATALOG_LEN
+    d8n = 32 + len(body)
+    header = (
+        MAGIC
+        + struct.pack(">II", d8n, catalog_len)
+        + b"\xff" * 8
+        + b"\x00" * 8
+    )
+    catalog = NESTED_CB0001 + struct.pack(
+        ">7I", 1, 0, 0xE7, 0xE7, 0, 0, catalog_len
+    ) + TRAILER_MARKER
+    tail126 = registration_block() + b"\x00" * (126 - 41)
+    return header + body + catalog + tail126
+
+
+def _multi_region_store() -> bytes:
+    """The W1-B multi-region shape through the export seam (N-621, #907).
+
+    Two periods, no pool group, no edge group (the stage-13 unrouted
+    family, as in MB-Frames-middle-centr-YL): each period is its own
+    token node followed by its own facet records, which index that
+    node's element space.  Period 0 is the 12-point box with its z = 60
+    face left out (an open shell, like that part's row of panels).
+    Period 1 is the same open box moved +200 in x, its five faces
+    written over the OTHER diagonal with the same winding (a strip
+    ``(a, b, c, d)`` becomes ``(b, d, a, c)``, a fan ``(a, b, c, d)``
+    becomes ``(b, c, d, a)``).
+
+    The single-rep reading resolves period 1's records against node 0's
+    region: every quad carries both diagonals, the boundary edges are
+    used three times, and no triangle repeats (the stage-15 dedup has
+    nothing to drop).  The seam and the #70 relist pass do not resolve
+    it either, so the store reaches the multi-region route, which reads
+    each period against its own node and is adopted: 24 points, 20
+    triangles, manifold, 0 degenerate (``identity-multiregion``, 2
+    reps).  The box must stay open: over the closed box the relist pass
+    adopts first and drops period 1.
+    """
+    open_faces = [
+        (marker, normal, refs)
+        for marker, normal, refs in COMPOSITE_FACES
+        if normal != (0.0, 0.0, 1.0)
+    ]
+    other_diagonal = [
+        (
+            marker,
+            normal,
+            (b, d, a, c) if marker == 0x4A else (b, c, d, a),
+        )
+        for marker, normal, (a, b, c, d) in open_faces
+    ]
+    elements0 = _composite_elements(COMPOSITE_POINTS)
+    elements1 = _composite_elements(
+        [(x + 200.0, y, z) for x, y, z in COMPOSITE_POINTS]
+    )
+    body = (
+        b"\x04\x04\xfd\xff"
+        + _composite_node_payload(elements0)
+        + b"".join(_facet_record(m, n, r) for m, n, r in open_faces)
+        + b"\x04\x04\xfd\xff"
+        + _composite_node_payload(elements1)
+        + b"".join(_facet_record(m, n, r) for m, n, r in other_diagonal)
     )
     catalog_len = NESTED_CATALOG_LEN
     d8n = 32 + len(body)
