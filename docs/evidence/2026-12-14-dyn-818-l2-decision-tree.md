@@ -46,7 +46,10 @@ Features (one row per part, 65 columns,
   51 container names present in at least 5 Dev parts.  The table carries
   no byte length per container; the f2 weight is its per-row size column
   (law D2, the directory's cumulative counter), so `w_<name>` is that
-  row's f2, 0 when the container is absent.
+  row's f2, 0 when the container is absent.  The 5-part filter counts all
+  Dev parts, the held-back fold included; it reads no label, and a column
+  with fewer than 5 non-zero training rows cannot make a split with 5 parts
+  per leaf, so counting the training folds alone gives the same five trees.
 
 Tree: CART, binary splits `x <= t` at midpoints between consecutive
 distinct values, gini impurity, depth 3, at least 5 parts per leaf, a leaf
