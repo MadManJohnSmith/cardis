@@ -5,8 +5,9 @@ file goes through the pre-registered exact-step metric (rule 1 lexical,
 rule 2 OpenCASCADE validity, rule 3 vertex/volume fidelity) when the
 dedicated OCCT interpreter exists; the analytic edge checks run
 everywhere.  A cone that reaches its apex only through a boundary corner
-is a valid patch; an apex interior to a single wire has no seam edge and
-is refused with ``cone-apex-degenerate``.
+is a valid patch; an apex interior to a single wire is emitted with the
+base ring as its only bound (N-471), and refused with
+``cone-apex-degenerate`` only when ``CONE_APEX_REFUSE_INTERIOR`` is set.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from catpart.brep import exact_solid
 from catpart.brep.exact_solid import (
     FaceGroup,
     FaceSurface,
@@ -294,7 +296,30 @@ def test_cone_radius_zero_surface_is_emitted_positive() -> None:
     assert result.ok, result.refusal
 
 
-def test_interior_cone_apex_is_refused_with_a_label() -> None:
+def test_interior_cone_apex_is_emitted_with_one_bound() -> None:
+    # N-471 (#875): a pointed cone tip is one face bounded by its base ring.
+    vertices, groups, surfaces = _full_cone()
+    export = _render(vertices, groups, surfaces)
+    assert export.refusal is None
+    counts = export.metadata["entity_counts"]
+    assert counts["ADVANCED_FACE"] == 2
+    assert counts["CONICAL_SURFACE"] == 1
+    assert counts["CIRCLE"] == 1
+
+
+@requires_occ
+def test_interior_cone_apex_validates_against_real_occt() -> None:
+    vertices, groups, surfaces = _full_cone(segments=64)
+    export = _render(vertices, groups, surfaces)
+    assert export.refusal is None
+    result = _validate(export, vertices, groups)
+    assert result.ok, result.refusal
+    exact = math.pi * 20.0**2 * 30.0 / 3.0
+    assert abs(result.volume_mm3 - exact) <= 1e-6 * exact
+
+
+def test_interior_cone_apex_is_refused_with_a_label(monkeypatch) -> None:
+    monkeypatch.setattr(exact_solid, "CONE_APEX_REFUSE_INTERIOR", True)
     vertices, groups, surfaces = _full_cone()
     export = _render(vertices, groups, surfaces)
     assert export.refusal == "cone-apex-degenerate"

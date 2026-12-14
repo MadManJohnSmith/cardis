@@ -708,6 +708,21 @@ def emit_exact_step_direction_bound_chain_split(
         exact_solid.CLOSED_CHAIN_SPLIT_DIRECTION_FREE = previous
 
 
+def emit_exact_step_refuse_interior_cone_apex(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm for N-471: refuse a cone apex interior to its wire."""
+    from catpart.brep import exact_solid
+
+    previous = exact_solid.CONE_APEX_REFUSE_INTERIOR
+    exact_solid.CONE_APEX_REFUSE_INTERIOR = True
+    try:
+        return emit_exact_step(path, **kwargs)
+    finally:
+        exact_solid.CONE_APEX_REFUSE_INTERIOR = previous
+
+
 def emit_exact_step_no_store_curves(
     path: Path,
     **kwargs: Any,
