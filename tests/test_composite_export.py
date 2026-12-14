@@ -1112,6 +1112,64 @@ def test_composite_mixedwrite_subnode_stays_fail_closed(tmp_path, capsys):
     assert not ply_path.exists()
 
 
+# --- the #72 raw-vs-flat absorption tiebreak (Fase 3 L2), kept by
+# N-623 (#909, dyn-808): it changes the export of 2 Dev parts
+# (povdoigt/SP-02, 8 node flips), so it stays, pinned by this fixture
+# in Python and, through the fidelity fixture matrix, in Rust. -------------
+
+
+def test_composite_mixedwrite_flat_tiebreak_exports_the_flat_reading(
+    tmp_path, capsys
+):
+    """The trail escape sits one stray triple past the region, so the
+    raw start rule claims start 52 (12 bytes past the flat reading) and
+    its reading misses the pool corner ``points[0]``; the raw-array law
+    declines, and in the mixed-write composition the flat reading
+    absorbs the pool and wins: the closed box exports with rep_laws
+    flat 1.  Without the tiebreak the raw claim stands, the pool is not
+    absorbed and the store exports no triangles."""
+    code, captured, ply_path = run_export(
+        tmp_path, capsys, "geometry-composite-law-mixedwrite-flat-tiebreak"
+    )
+    assert code == 0, captured.err
+    summary = json.loads(captured.out)
+    validate(summary, load_schema("export-summary-v1"))
+    info = summary["composite"]
+    assert info["stage"] == "identity-mixedwrite-reps"
+    assert info["rep_laws"] == {"table": 0, "raw": 0, "flat": 1}
+    assert summary["vertex_count"] == 12
+    assert summary["triangle_count"] == 12
+    assert summary["mesh"]["manifold"] is True
+    assert summary["mesh"]["closed"] is True
+    vertices, _ = parse_ply(ply_path)
+    assert vertices == [pytest.approx(p) for p in COMPOSITE_POINTS]
+
+
+def test_decode_node_mixedwrite_tiebreak_arms():
+    """The tiebreak at unit level, on the fixture's node payload: the
+    raw claim loses only when the flat reading absorbs the paired pool
+    and the raw reading does not; an empty pool (no evidence) and a pool
+    the raw reading absorbs keep the raw claim."""
+    from catpart.geometry.composite import _decode_node_mixedwrite
+    from fixtures_gen import TIEBREAK_EXTRA_POINT, _composite_raw_node_payload
+
+    payload = _composite_raw_node_payload(list(COMPOSITE_POINTS), escape="late")
+    counts_end = 36  # the 4-B tail field; the flat reading starts at 40
+    flat = list(COMPOSITE_POINTS)
+    raw = flat[1:] + [TIEBREAK_EXTRA_POINT]
+
+    law, _e, pts, region_end, wc, failure = _decode_node_mixedwrite(
+        payload, 12, counts_end, list(COMPOSITE_POOL_WALK)
+    )
+    assert (law, pts, region_end, wc, failure) == ("flat", flat, 40 + 144, 36, "")
+
+    for poolv in ([], [raw[0], raw[-1]]):
+        law, _e, pts, region_end, wc, failure = _decode_node_mixedwrite(
+            payload, 12, counts_end, poolv
+        )
+        assert (law, pts, region_end, failure) == ("raw", raw, 52 + 144, "")
+
+
 # --- stage 10: the dup-pin law (the curve-entry coordinates); stage 15
 # RELAXED it (the E0-b battery criterion removed, owner-authorized
 # 2026-11-13 handoff cont. 23) — the old battery negatives re-scope to
