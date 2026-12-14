@@ -45,10 +45,11 @@ emitted (``cp-07a``/``cp-08a``).  Plane/plane edges are ``LINE``;
 plane/cylinder and plane/cone edges are the exact ``CIRCLE``, generatrix
 ``LINE`` or oblique ``ELLIPSE``; every other supported pair projects a
 cubic clamped ``B_SPLINE_CURVE_WITH_KNOTS`` onto ``S1 cap S2``.  A cone
-apex that is interior to its single closed wire has no seam edge to bound
-the nappe and is refused as ``cone-apex-degenerate``; the surface/edge
-emitters stay separate functions so later families add branches without
-touching the topology.
+apex that is interior to its single closed wire is emitted with the base
+loop as the only bound (N-471; ``CONE_APEX_REFUSE_INTERIOR`` restores the
+old ``cone-apex-degenerate`` refusal); the surface/edge emitters stay
+separate functions so later families add branches without touching the
+topology.
 """
 
 from __future__ import annotations
@@ -188,10 +189,16 @@ ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM = 1.0e-6
 RELAXED_SPLINE_TOLERANCE_MM = 1.0e-3  # metric-constant: ADR-0006
 
 #: A cone vertex this close to the analytic apex (plus the surface fit
-#: envelope) is a singular apex.  When it is interior to the face the
-#: bezel has no seam edge to bound it with, so the renderer refuses with
-#: ``cone-apex-degenerate`` instead of emitting an unclosed face.
+#: envelope) is a singular apex.  With ``CONE_APEX_REFUSE_INTERIOR`` set,
+#: an apex interior to the face is refused as ``cone-apex-degenerate``.
 CONE_APEX_TOLERANCE_MM = 1.0e-6  # metric-constant: ADR-0006
+
+# N-471 (#875): a cone face whose apex is interior to its one closed wire
+# (a pointed tip) used to be refused as ``cone-apex-degenerate`` on the
+# belief that OpenCASCADE rejects a nappe bounded only by its base circle.
+# The validator reads such a face as a valid solid with the exact volume,
+# so the face is now emitted.  True restores the refusal (A/B switch only).
+CONE_APEX_REFUSE_INTERIOR = False
 
 #: Gauss-Newton corner refit convergence on the incident signed
 #: distances (the planar 3x3 refit is the linear special case).
@@ -4322,7 +4329,10 @@ def _check_cone_apex(points: Sequence[Point], face: _FaceInput) -> None:
     reaches the apex through a boundary corner (two radial edges) is a
     valid patch and passes.  The fit envelope is included because the
     fitted apex and the decoded vertex carry the same residual.
+    Off unless ``CONE_APEX_REFUSE_INTERIOR`` is set (N-471).
     """
+    if not CONE_APEX_REFUSE_INTERIOR:
+        return
     origin, axis, radius, semi_angle = _cone_equation(face.surface)
     apex = _sub(origin, _scale(axis, radius / math.tan(semi_angle)))
     tolerance = (
