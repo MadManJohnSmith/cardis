@@ -228,6 +228,13 @@ TORUS_MIN_RING_MARGIN = 1e-3  # metric-constant: ADR-0006
 # reversed.  A/B switch only.
 BSPLINE_LOOPS_BY_AREA_VECTOR = True
 
+# N-472 (#876): a closed non-conic chain is cut at its minimum vertex and
+# at the vertex half way round.  The direction that picks "half way" must
+# not depend on which adjacent face walks the loop; otherwise an odd loop
+# is cut at two different vertices by its two faces (shell-non-manifold).
+# A/B switch only.
+CLOSED_CHAIN_SPLIT_DIRECTION_FREE = True
+
 _RAY_DIRECTIONS: tuple[Point, ...] = (
     (0.7351, 0.2137, 0.6413),
     (-0.4117, 0.8831, 0.2219),
@@ -3989,7 +3996,10 @@ def _split_closed_chain(chain: Sequence[int]) -> list[tuple[int, ...]]:
         return [tuple(chain)]
     base = min(range(count), key=lambda position: sequence[position])
     rotated = sequence[base:] + sequence[:base]
-    reversed_rotation = list(reversed(rotated))
+    if CLOSED_CHAIN_SPLIT_DIRECTION_FREE:
+        reversed_rotation = [rotated[0], *reversed(rotated[1:])]
+    else:
+        reversed_rotation = list(reversed(rotated))
     canonical = (
         rotated if tuple(rotated) <= tuple(reversed_rotation) else reversed_rotation
     )
