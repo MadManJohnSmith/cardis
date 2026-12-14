@@ -200,6 +200,13 @@ CONE_APEX_TOLERANCE_MM = 1.0e-6  # metric-constant: ADR-0006
 # so the face is now emitted.  True restores the refusal (A/B switch only).
 CONE_APEX_REFUSE_INTERIOR = False
 
+# N-473 (#877): a closed sphere (one SPHERICAL_SURFACE face with no mesh
+# boundary, a ball) is emitted the way OpenCASCADE writes one: a single
+# EDGE_LOOP of the meridian seam (a half CIRCLE from the south pole to the
+# north pole of the +Z placement) used once each way.  Off, the face is
+# refused as ``sphere-pole-degenerate``.  A/B switch only.
+SPHERE_CLOSED_SEAM = True
+
 #: Gauss-Newton corner refit convergence on the incident signed
 #: distances (the planar 3x3 refit is the linear special case).
 CORNER_GN_RESIDUAL_MM = 1.0e-11
@@ -4375,6 +4382,38 @@ def _reverse_loop_topology(loop: LoopTopology) -> LoopTopology:
     )
 
 
+def _closed_sphere_topology(
+    points: Sequence[Point], face: _FaceInput, face_index: int
+) -> ShellTopology:
+    """Topology of a shell that is one closed sphere face (N-473).
+
+    The face has no loop of its own; ``_emit_shell`` writes its meridian
+    seam loop from the surface, so the topology carries no edge or corner.
+    """
+    same_sense, mesh_normal = _face_orientation(
+        face.surface, points, face.triangles
+    )
+    return ShellTopology(
+        faces=(
+            FaceTopology(
+                index=face_index,
+                group=face.group,
+                face_id=face.face_id,
+                surface=face.surface,
+                same_sense=same_sense,
+                loops=(),
+                mesh_normal=mesh_normal,
+            ),
+        ),
+        edges=(),
+        positions={},
+        corners=(),
+        max_refit_mm=0.0,
+        max_edge_deviation_mm=0.0,
+        signed_volume=_signed_volume(points, list(face.triangles)),
+    )
+
+
 def build_shell_topology(
     vertices: Sequence[Sequence[float]],
     shell_groups: Any,
@@ -4406,6 +4445,13 @@ def build_shell_topology(
         elif face.surface.entity == "TOROIDAL_SURFACE":
             _torus_equation(face.surface)
         loops = extract_face_boundary_loops(face.triangles)
+        if (
+            not loops
+            and SPHERE_CLOSED_SEAM
+            and face.surface.entity == "SPHERICAL_SURFACE"
+            and len(faces) == 1
+        ):
+            return _closed_sphere_topology(points, face, face_index)
         if not loops:
             if face.surface.entity == "SPHERICAL_SURFACE":
                 raise ExactSolidError(
@@ -5381,6 +5427,33 @@ def _audit_shell_wires(topology: ShellTopology) -> None:
             )
 
 
+def _emit_sphere_seam_bound(writer: _Writer, surface: FaceSurface) -> str:
+    """The meridian seam loop of a closed sphere face (N-473).
+
+    ``_emit_surface`` places a sphere on +Z with +X as its reference, so
+    its u = 0 seam is the half circle in the XZ plane through +X.  The
+    circle's axis is -Y, which runs it from the south pole (t = -pi/2)
+    through +X (t = 0) to the north pole (t = pi/2).
+    """
+    center, radius = _sphere_equation(surface)
+    south = _emit_point(writer, (center[0], center[1], center[2] - radius))
+    north = _emit_point(writer, (center[0], center[1], center[2] + radius))
+    south_ref = writer.add("VERTEX_POINT", f"VERTEX_POINT('',{south})")
+    north_ref = writer.add("VERTEX_POINT", f"VERTEX_POINT('',{north})")
+    placement = _emit_placement(
+        writer, center, (0.0, -1.0, 0.0), (1.0, 0.0, 0.0)
+    )
+    circle = writer.add("CIRCLE", f"CIRCLE('',{placement},{_real(radius)})")
+    edge = writer.add(
+        "EDGE_CURVE",
+        f"EDGE_CURVE('',{south_ref},{north_ref},{circle},.T.)",
+    )
+    forward = writer.add("ORIENTED_EDGE", f"ORIENTED_EDGE('',*,*,{edge},.T.)")
+    backward = writer.add("ORIENTED_EDGE", f"ORIENTED_EDGE('',*,*,{edge},.F.)")
+    loop = writer.add("EDGE_LOOP", f"EDGE_LOOP('',({forward},{backward}))")
+    return writer.add("FACE_OUTER_BOUND", f"FACE_OUTER_BOUND('',{loop},.T.)")
+
+
 def _emit_shell(
     writer: _Writer,
     topology: ShellTopology,
@@ -5423,6 +5496,8 @@ def _emit_shell(
     for face in topology.faces:
         surface_ref = _emit_surface(writer, face.surface)
         bounds: list[str] = []
+        if not face.loops and face.surface.entity == "SPHERICAL_SURFACE":
+            bounds.append(_emit_sphere_seam_bound(writer, face.surface))
         for loop in face.loops:
             oriented_refs: list[str] = []
             for edge_index, forward in loop.edge_uses:

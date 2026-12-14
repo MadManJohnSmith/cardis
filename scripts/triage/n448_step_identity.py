@@ -44,6 +44,7 @@ def main(argv: list[str] | None = None) -> int:
             "emit_exact_step_bspline_loops_by_point_normal",
             "emit_exact_step_direction_bound_chain_split",
             "emit_exact_step_refuse_interior_cone_apex",
+            "emit_exact_step_refuse_closed_sphere",
         ),
         default="emit_exact_step_no_store_curves",
     )
