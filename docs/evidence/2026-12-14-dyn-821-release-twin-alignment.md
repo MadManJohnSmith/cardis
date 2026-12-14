@@ -242,10 +242,12 @@ Corroboration over every Dev CATPart with a located store: header byte `a` of th
   `33 36` / `33 37` curve records.** It is 0x60 on the V5R16 side and 0x52
   on the V5R17 / V5R19 side in all five V5R16 pairs of the `connector_f`,
   `connector_m` and `battery6volts` models (rt-001, rt-004, rt-005, rt-007,
-  rt-008), on every aligned record. **It is not a law of the release.** In
-  the corroboration table both values occur in every release from V5R16 to
-  V5R24, and from V5R19 on 0x60 is the large majority: the opposite
-  direction to these twins. The byte tells these files apart, not the
+  rt-008), on every aligned record. **It is not a law of the release.** The
+  other three V5R16 pairs (rt-013, rt-014, rt-018) write 0x52 on both
+  sides. In the corroboration table both values occur in every release
+  from V5R16 to V5R24, and in V5R19, V5R20, V5R21 and V5R24 0x60 is the
+  large majority: the opposite direction to these twins (V5R23 leans to
+  0x52, 9 parts against 3). The byte tells these files apart, not the
   releases.
 * **The facet `4a` change in rt-017 is one record in 83.** One aligned
   record has reference width u16 on one side and u8 on the other, a choice

@@ -471,7 +471,7 @@ def _open(path: Path):
     return fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
 
 
-def run(corpus_root: Path) -> tuple[list[dict], list[dict]]:
+def run(corpus_root: Path) -> tuple[list[dict], list[dict], list[dict]]:
     rows = dev_parts()
     dev_paths = {r["local_path"] for r in rows}
     pairs_out, kinds_out = [], []
