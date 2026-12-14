@@ -723,6 +723,21 @@ def emit_exact_step_refuse_interior_cone_apex(
         exact_solid.CONE_APEX_REFUSE_INTERIOR = previous
 
 
+def emit_exact_step_refuse_closed_sphere(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm for N-473: refuse a closed sphere face (no seam)."""
+    from catpart.brep import exact_solid
+
+    previous = exact_solid.SPHERE_CLOSED_SEAM
+    exact_solid.SPHERE_CLOSED_SEAM = False
+    try:
+        return emit_exact_step(path, **kwargs)
+    finally:
+        exact_solid.SPHERE_CLOSED_SEAM = previous
+
+
 def emit_exact_step_no_store_curves(
     path: Path,
     **kwargs: Any,
