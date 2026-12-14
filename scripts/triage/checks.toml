@@ -857,6 +857,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/gen_exact_surfaces_parity.py"
+args = ["--check"]
+corpus_free = false
+seconds = 11.2
+status = "green"
+
+[[check]]
 script = "scripts/triage/n221_display_stream_census.py"
 args = ["--check"]
 corpus_free = true
