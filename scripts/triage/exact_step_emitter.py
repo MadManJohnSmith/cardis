@@ -663,6 +663,21 @@ def emit_exact_step_no_store_faces(
     return emit_exact_step(path, **kwargs)
 
 
+def emit_exact_step_sense_blind_cylinders(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm for N-474: keep cylinder fits with no outward side."""
+    from catpart.brep import surface_fit
+
+    previous = surface_fit.CYL_REJECT_UNDECIDED_SENSE
+    surface_fit.CYL_REJECT_UNDECIDED_SENSE = False
+    try:
+        return emit_exact_step(path, **kwargs)
+    finally:
+        surface_fit.CYL_REJECT_UNDECIDED_SENSE = previous
+
+
 def emit_exact_step_no_store_curves(
     path: Path,
     **kwargs: Any,

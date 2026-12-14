@@ -1,0 +1,2 @@
+sha256,local_path,n401_status,n401_cause,before_refusal,before_annotation,after_refusal,after_annotation,outcome
+351426c065146ee91a5e5aa813aa62d8f7399a915b258598598937e2dc0a9d31,corpus/dolganin/SO_SPIDAR300/spidar300/robot/cad/Electronica/Raspberry pi - model B/5009980900_SD_reader.CATPart,emitter_refused,face-degenerate-triangle,face-degenerate-triangle,cylindrical face has zero projected area about its axis,edge-spline-exceeded,projected B-spline refinement did not converge (worst 0.090932 mm after 10 passes),moved_cause

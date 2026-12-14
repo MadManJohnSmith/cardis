@@ -19,7 +19,8 @@ A case that exposes a real defect of ``surface_fit.py`` is marked
 ``xfail(strict=True)`` with a ``BUG-CP04B`` reason instead of being
 silenced: ``surface_fit.py`` belongs to ``cp-05`` and is never edited
 here.  The two pinned defects are documented in
-``docs/evidence/2026-12-06-surface-fit-dev-probe.md``.
+``docs/evidence/2026-12-06-surface-fit-dev-probe.md``.  The one-strip
+cylinder defect was fixed by N-474 (#878); its test is no longer an xfail.
 """
 
 from __future__ import annotations
@@ -517,14 +518,11 @@ def test_one_strip_fillet_does_not_raise(span, neighbor_angle):
     assert surface is None or surface.entity == "CYLINDRICAL_SURFACE"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="BUG-CP04B: one angular strip leaves 4 coplanar points for a "
-    "5-parameter LM; on several seeds the fitter returns a zero-residual "
-    "cylinder with R~2 and an axis perpendicular to the true one instead of "
-    "declining the underdetermined fit.",
-)
 def test_one_strip_fillet_never_claims_a_wrong_cylinder():
+    # Was a strict BUG-CP04B xfail: on several seeds the 5-parameter LM
+    # returned a zero-residual R~2 cylinder with an axis perpendicular to the
+    # true one.  Its facets have no outward sense about that axis, so the
+    # N-474 sense gate (#878) now declines it.
     wrong = []
     for span in (15.0, 20.0, 30.0):
         for neighbor_angle in (90.0, 45.0, 120.0):

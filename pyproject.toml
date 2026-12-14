@@ -35,6 +35,7 @@ catpart-fitness = "catpart.cli:main_fitness"
 catpart-export = "catpart.cli:main_export"
 catpart-rewrite = "catpart.cli:main_rewrite"
 catpart-describe = "catpart.describe.cli:main"
+catpart-diff = "catpart.diff.__main__:main"
 
 [project.optional-dependencies]
 test = ["pytest>=8.0"]
