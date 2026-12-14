@@ -342,7 +342,9 @@ phase reopens. Parent issue: [#81](https://github.com/MadManJohnSmith/catpart-pa
 Starting point (2026-11-29): diffing is feasible on the read side today
 (prototype `scripts/triage/catpart_diff.py`, branch
 `fleet/d1-catpart-diff`), but it cannot see the feature tree and compares
-the stored tessellation. Native create/edit is not feasible short-term:
+the stored tessellation. Since N-533 (2026-12-14) the prototype is merged
+into the package: `catpart-diff A B --json` (version-diff-v1), with
+`--sections` for its container and mesh-distance sections. Native create/edit is not feasible short-term:
 the parser is read-only, the specification tree is a documented negative,
 and only CATIA can validate a written file. The Phase 7 close-out recorded
 0/1,442 exact STEP solids; post-v1 exact STEP research is tracked separately

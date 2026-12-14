@@ -307,6 +307,9 @@ $ catpart-export model.CATPart -o mesh.ply
                                      # geometry export (binary PLY); classified
                                      # failures exit 1 with an error_class JSON
                                      # on stderr
+$ catpart-diff A.CATPart B.CATPart --json
+                                     # version-diff-v1 JSON; --sections adds
+                                     # container changes and mesh distance
 $ catpart-fitness                    # corpus fitness protocol (ADR-0001);
                                      # run from the repository root
 ```
