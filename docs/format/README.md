@@ -78,6 +78,20 @@ The geometry row is the L1/L2 split of ADR-0001: L1
 (`catpart-inspect`) still emits none of it, L2 consumes the page's
 6.2-6.3.1 claims.
 
+## Round-trip writer v0 (`catpart-rewrite`, N-520 #889)
+
+`src/catpart/rewrite.py` writes a document back from a span plan in which
+every byte carries the page above that documents it. It re-serialises
+only parsed structures (header.md bytes 0-24, the container-table.md 3.1
+records except f7, the trailer.md trailer and registration block) and
+carries everything else as opaque spans: header bytes 24-64, each record's
+f7, the tail catalog region, the payload-blocks.md 5.1 property sections
+and the regions the tail catalog names. To locate those regions it walks
+the catalog as tail-catalog.md 2.3 documents (entry walk + resync); the
+walk feeds no output field. A byte no documented span covers makes the
+writer refuse, classified as `tail-catalog` or `geometry-stream`. Dev
+measurement: `docs/evidence/2026-12-13-n520-rewrite-roundtrip.md`.
+
 ## Not yet documented (not parsed)
 
 - The **directory table**'s d-field semantics beyond laws D1-D3
