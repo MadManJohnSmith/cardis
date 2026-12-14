@@ -37,7 +37,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout-s", type=int, default=900)
     parser.add_argument(
         "--before-arm",
-        choices=("emit_exact_step_no_store_curves", "emit_exact_step_no_store_faces"),
+        choices=(
+            "emit_exact_step_no_store_curves",
+            "emit_exact_step_no_store_faces",
+            "emit_exact_step_sense_blind_cylinders",
+        ),
         default="emit_exact_step_no_store_curves",
     )
     args = parser.parse_args(argv)
