@@ -73,6 +73,8 @@ def test_extract_commands_reads_spans_fences_and_flag_continuations():
         ("python -m pytest -q tests/test_a.py tests/test_b.py::test_c[x-1] -k 'not slow'", "pytest",
          [PY, "-m", "pytest", "-q", "tests/test_a.py", "tests/test_b.py::test_c[x-1]", "-k", "not slow"], False),
         ("pytest -q", "pytest", [PY, "-m", "pytest", "-q"], True),
+        ("pytest -q tests/", "pytest", [PY, "-m", "pytest", "-q", "tests/"], True),
+        ("python -m pytest tests -k slow", "pytest", [PY, "-m", "pytest", "tests", "-k", "slow"], True),
         ("ruff check", "ruff", [PY, "-m", "ruff", "check"], False),
         ("ruff check scripts/agents tests/test_a.py", "ruff",
          [PY, "-m", "ruff", "check", "scripts/agents", "tests/test_a.py"], False),

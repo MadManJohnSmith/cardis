@@ -20,7 +20,7 @@ it is one of these shapes, executed as an argument list with ``shell=False``:
 * ``python scripts/triage/checks_registry.py run|list|missing``;
 * ``[python -m] pytest`` with ``tests/...`` files or node ids, ``-k`` with a
   plain expression, and a few output flags (``-q``, ``-x``, ``-v``, ...);
-  without a target it is the full suite, which is heavy;
+  without a target, or with ``tests`` itself, it is the full suite, which is heavy;
 * ``[python -m] ruff check`` with optional repo paths (no ``--fix``);
 * ``[bash] scripts/check.sh`` (heavy).
 
@@ -326,6 +326,7 @@ def _script(
 
 def _pytest(cmd: Command, args: list[str], prefix: list[str]) -> Command:
     targets = 0
+    whole_suite = False
     i = 0
     while i < len(args):
         arg = args[i]
@@ -335,10 +336,11 @@ def _pytest(cmd: Command, args: list[str], prefix: list[str]) -> Command:
             i += 2
         elif PYTEST_TARGET.match(arg) and ".." not in arg:
             targets += 1
+            whole_suite = whole_suite or arg.rstrip("/") == "tests"
             i += 1
         else:
             return _refuse(cmd, f"pytest argument {arg!r} is not allow-listed")
-    cmd.argv, cmd.kind, cmd.heavy = [*prefix, *args], "pytest", targets == 0
+    cmd.argv, cmd.kind, cmd.heavy = [*prefix, *args], "pytest", targets == 0 or whole_suite
     return cmd
 
 
