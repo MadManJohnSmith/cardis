@@ -1,0 +1,20 @@
+claim,statement,scope,observations,passes,rate,label,note
+DYN820_files_read,Dev CATParts read and matching their manifest sha256,dev parts,1381,1381,1.000000,confirmed,missing locally 0; sha mismatch 0; held-out parts never opened
+DYN820_c33_knot_lane,walked 33 3X store curve records whose payload carries an E5 knot lane,dev parts,1554166,0,0.000000,negative,families 33 32;33 33;33 36;33 37;33 38; no 33 3X family carries knots or poles
+DYN820_96_97_knot_lane,0x96 line and 0x97 arc p-curve records that carry an E5 knot lane,dev parts,429543,0,0.000000,negative,the #824 line and arc kinds are not B-spline records
+DYN820_82_layout,0x82 records with no reference that close as lane + 00 00 + 24*P (3D poles) + 37,dev parts,135,135,1.000000,confirmed,files 49
+DYN820_78_layout,0x78 records with no reference that close as the 3D quintic Hermite grammar,dev parts,67,67,1.000000,confirmed,files 54
+DYN820_aa_layout,0xaa records with one reference that close as 00 00 + lane + 16*P (2D poles) + 37,dev parts,588,588,1.000000,confirmed,files 12
+DYN820_a0_layout,0xa0 records that e5_planar._spline_a0 parses (quintic Hermite p-curve),dev parts,84742,76858,0.906965,candidate,files 443
+DYN820_a0_lane_closure,"0xa0 records that close the decoder's grammar up to the trailer: parsed, or a (t0, t1) trailer inside [0, T]",dev parts,84742,84537,0.997581,confirmed,"trailer-subrange 7679: _spline_a0 requires (0.0, T); see dyn-820-crv06-a0-stages.csv"
+DYN820_82_domain,edge-use parameter values of 0x82 forms (local reading) inside the record's knot domain,dev parts,258,258,1.000000,confirmed,the edge-use parameter records are separate records from the curve
+DYN820_78_domain,edge-use parameter values of 0x78 forms (local reading) inside the record's knot domain,dev parts,132,132,1.000000,confirmed,the edge-use parameter records are separate records from the curve
+DYN820_aa_domain,edge-use parameter values of 0xaa forms (local reading) inside the record's knot domain,dev parts,1330,1330,1.000000,confirmed,the edge-use parameter records are separate records from the curve
+DYN820_82_vertex,0x82 endpoints (local parameter) within 1e-6 mm of a form of another edge on the same vertex,dev parts,68,68,1.000000,confirmed,"one observation per (endpoint, reference kind); see dyn-820-crv06-vertex.csv"
+DYN820_78_vertex,0x78 endpoints (local parameter) within 1e-6 mm of a form of another edge on the same vertex,dev parts,0,0,,unknown,"one observation per (endpoint, reference kind); see dyn-820-crv06-vertex.csv"
+DYN820_aa_vertex,0xaa endpoints (local parameter) within 1e-6 mm of a form of another edge on the same vertex,dev parts,1549,1534,0.990316,confirmed,"one observation per (endpoint, reference kind); see dyn-820-crv06-vertex.csv"
+DYN820_aa_vertex_global,0xaa endpoints (global parameter) within 1e-6 mm of a form of another edge on the same vertex,dev parts,1549,863,0.557134,candidate,"one observation per (endpoint, reference kind); see dyn-820-crv06-vertex.csv"
+DYN820_a0_vertex,0xa0 endpoints (local parameter) within 1e-6 mm of a form of another edge on the same vertex,dev parts,172627,110448,0.639807,candidate,"one observation per (endpoint, reference kind); see dyn-820-crv06-vertex.csv"
+DYN820_crv06_presence_dev,Dev parts with >= 1 3D B-spline curve record that closes its layout (0x82 or 0x78),dev parts,1381,103,0.074584,confirmed,presence fraction; held-out parts (61) not measured (ADR-0005)
+DYN820_crv06_presence_l2pass_dev,Dev L2-pass parts with >= 1 3D B-spline curve record that closes its layout (0x82 or 0x78),dev L2-pass parts (brep-census-files.csv),1033,56,0.054211,confirmed,"presence fraction; the 56 held-out L2-pass parts of the 1,089 are not measured (ADR-0005)"
+DYN820_bspline_curve_presence_dev,"Dev parts with >= 1 B-spline curve record of any kind that closes its layout (0x82, 0x78, 0xaa, 0xa0)",dev parts,1381,468,0.338885,confirmed,"includes 2D p-curves (0xaa, 0xa0)"

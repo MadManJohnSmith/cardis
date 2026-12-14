@@ -716,5 +716,6 @@ id,family,note,issue,date,collision
 817,dyn-817-uv-surface-eval,docs/evidence/2026-12-14-dyn-817-uv-surface-eval.md,922,2026-12-14,
 818,dyn-818-l2-decision-tree,docs/evidence/2026-12-14-dyn-818-l2-decision-tree.md,930,2026-12-14,
 819,dyn-819-n622-grid-route-firings,docs/evidence/2026-12-14-dyn-819-n622-grid-route-firings.md,908,2026-12-14,
+820,dyn-820-crv06-bspline-curves,docs/evidence/2026-12-14-dyn-820-crv06-bspline-curves.md,828,2026-12-14,
 821,dyn-821-release-twin-alignment,docs/evidence/2026-12-14-dyn-821-release-twin-alignment.md,927,2026-12-14,
 822,dyn-822-empty-mesh-render-check,docs/evidence/2026-12-14-dyn-822-empty-mesh-render-check.md,931,2026-12-14,
