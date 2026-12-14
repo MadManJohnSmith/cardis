@@ -207,6 +207,16 @@ CONE_APEX_REFUSE_INTERIOR = False
 # refused as ``sphere-pole-degenerate``.  A/B switch only.
 SPHERE_CLOSED_SEAM = True
 
+# N-476 (#880): the vertex-containment check of a decoded B-spline patch
+# (one that carries no fitted graph frame) retries a far projection from
+# a scan with at least two samples per knot span.  The fixed 6-step scan
+# seeds a long patch (a 40-span harness tube) in the wrong basin, so the
+# projection lands on the far side of the tube and a face whose vertices
+# lie on the patch to 1e-5 mm reads as 16 mm off and is refused as
+# ``unsupported-surface``.  Only that check changes; every other
+# projection keeps the fixed scan.  Off restores it.  A/B switch only.
+BSPLINE_NEAREST_SPAN_SEEDS = True
+
 #: Gauss-Newton corner refit convergence on the incident signed
 #: distances (the planar 3x3 refit is the linear special case).
 CORNER_GN_RESIDUAL_MM = 1.0e-11
@@ -666,7 +676,7 @@ def _radial_vector(
 
 
 def _bspline_signed_distance_gradient(
-    params: Mapping[str, Any], point: Point
+    params: Mapping[str, Any], point: Point, *, span_seeds: bool = False
 ) -> tuple[float, Point]:
     """Signed distance and unit gradient of a B-spline patch.
 
@@ -699,7 +709,9 @@ def _bspline_signed_distance_gradient(
                 "B-spline patch has a singular parameterization",
             )
         return _dot(_sub(point, sample), gradient), gradient
-    _u, _v, sample, _distance = _spline_surface_nearest(params, point)
+    _u, _v, sample, _distance = _spline_surface_nearest(
+        params, point, span_seeds=span_seeds
+    )
     derivative_u, derivative_v = _spline_surface_derivatives(
         params, _u, _v
     )
@@ -5686,12 +5698,28 @@ def _validate_curved_fit(
     face: ShellFaceGroup,
     surface: FaceSurface,
 ) -> None:
-    """Refuse a fitted revolution/B-spline that misses its own vertices."""
+    """Refuse a fitted revolution/B-spline that misses its own vertices.
+
+    A decoded B-spline (no fitted frame) is measured with the span-seeded
+    projection when ``BSPLINE_NEAREST_SPAN_SEEDS`` is on (N-476): the
+    check asks whether each vertex lies on the patch, so a projection
+    that lands on the far side of a long tube must not answer it.
+    """
     tolerance = EDGE_REFIT_TOLERANCE_MM + 2.0 * max(0.0, surface.max_mm)
+    span_seeded = (
+        BSPLINE_NEAREST_SPAN_SEEDS
+        and surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
+    )
     worst = 0.0
     for triangle in face.triangles:
         for vertex in triangle:
-            worst = max(worst, abs(_surface_distance(points[vertex], surface)))
+            if span_seeded:
+                distance, _gradient = _bspline_signed_distance_gradient(
+                    surface.params, points[vertex], span_seeds=True
+                )
+            else:
+                distance = _surface_distance(points[vertex], surface)
+            worst = max(worst, abs(distance))
     if worst > tolerance:
         raise ExactSolidError(
             "unsupported-surface",

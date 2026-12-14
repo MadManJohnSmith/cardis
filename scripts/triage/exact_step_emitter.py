@@ -738,6 +738,21 @@ def emit_exact_step_refuse_closed_sphere(
         exact_solid.SPHERE_CLOSED_SEAM = previous
 
 
+def emit_exact_step_fixed_bspline_nearest_scan(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm for N-476: the fixed 6-step B-spline nearest scan."""
+    from catpart.brep import exact_solid
+
+    previous = exact_solid.BSPLINE_NEAREST_SPAN_SEEDS
+    exact_solid.BSPLINE_NEAREST_SPAN_SEEDS = False
+    try:
+        return emit_exact_step(path, **kwargs)
+    finally:
+        exact_solid.BSPLINE_NEAREST_SPAN_SEEDS = previous
+
+
 def emit_exact_step_no_store_curves(
     path: Path,
     **kwargs: Any,

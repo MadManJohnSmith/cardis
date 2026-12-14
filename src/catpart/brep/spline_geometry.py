@@ -23,6 +23,7 @@ parameterization instead of this search.
 
 from __future__ import annotations
 
+import functools
 import math
 
 __all__ = [
@@ -60,7 +61,17 @@ def _unit(value: Point3) -> Point3 | None:
 
 
 def expand_knots(knots, multiplicities) -> tuple[float, ...]:
-    """Expand distinct knots plus multiplicities into the full lane."""
+    """Expand distinct knots plus multiplicities into the full lane.
+
+    Memoized on the lane's values: every surface evaluation expands both
+    lanes, and a projection onto a long decoded patch evaluates it
+    hundreds of times (N-476).  The result is the same tuple either way.
+    """
+    return _expand_knots(tuple(knots), tuple(multiplicities))
+
+
+@functools.lru_cache(maxsize=256)
+def _expand_knots(knots: tuple, multiplicities: tuple) -> tuple[float, ...]:
     expanded: list[float] = []
     for knot, multiplicity in zip(knots, multiplicities):
         for _ in range(int(multiplicity)):
@@ -502,8 +513,57 @@ def _surface_nearest_once(
     return u, v, math.sqrt(_dot(_sub(sample, point), _sub(sample, point)))
 
 
+#: Coarse-scan samples per knot span when ``surface_nearest`` is asked
+#: for span seeds (N-476).
+SEEDS_PER_SPAN = 2
+
+#: With span seeds, the refinement starts from this many of the nearest
+#: coarse samples and keeps the closest result (N-476).
+SPAN_SEED_REFINES = 4
+
+#: With span seeds, the per-span retry runs only when the fixed scan
+#: leaves the point farther than this from the patch.  A speed gate, not
+#: a tolerance: the retry keeps the closer of the two answers (N-476).
+SPAN_SEED_RETRY_MM = 1.0e-4
+
+
+def _domain_spans(knots: list[float], low: float, high: float) -> int:
+    """Number of non-empty knot spans inside ``[low, high]``."""
+    distinct = sorted({knot for knot in knots if low <= knot <= high})
+    return max(1, len(distinct) - 1)
+
+
+def _span_seed_nearest(
+    params: dict,
+    point: Point3,
+    found: tuple[float, float, float],
+    u_knots: list[float],
+    v_knots: list[float],
+    count: int,
+    domain: tuple[float, float, float, float],
+) -> tuple[float, float, float]:
+    """Retry a projection from the nearest samples of a per-span scan."""
+    u_low, u_high, v_low, v_high = domain
+    u_count = max(count, SEEDS_PER_SPAN * _domain_spans(u_knots, u_low, u_high))
+    v_count = max(count, SEEDS_PER_SPAN * _domain_spans(v_knots, v_low, v_high))
+    seeds: list[tuple[float, float, float]] = []
+    for i in range(u_count + 1):
+        u = u_low + (u_high - u_low) * i / u_count
+        for j in range(v_count + 1):
+            v = v_low + (v_high - v_low) * j / v_count
+            delta = _sub(surface_evaluate(params, u, v), point)
+            seeds.append((math.sqrt(_dot(delta, delta)), u, v))
+    seeds.sort()
+    for _seed_distance, seed_u, seed_v in seeds[:SPAN_SEED_REFINES]:
+        u, v, distance = _surface_nearest_once(params, point, seed_u, seed_v)
+        if distance < found[0]:
+            found = (distance, u, v)
+    distance, u, v = found
+    return u, v, distance
+
+
 def surface_nearest(
-    params: dict, point: Point3, *, grid: int = 6
+    params: dict, point: Point3, *, grid: int = 6, span_seeds: bool = False
 ) -> tuple[float, float, Point3, float]:
     """Project ``point`` onto a patch.
 
@@ -511,6 +571,14 @@ def surface_nearest(
     deterministic; the Gauss-Newton stage keeps the parameter inside the
     patch domain, so a point outside the trim still projects to the
     closest boundary parameter, never to an extrapolated sheet.
+
+    The scan is ``grid`` steps in each direction.  On a long patch (a
+    40-span harness tube) that seeds the refinement in the wrong basin
+    and the point lands on the far side of the tube.  With
+    ``span_seeds``, a result farther than ``SPAN_SEED_RETRY_MM`` is
+    retried from the ``SPAN_SEED_REFINES`` nearest samples of a scan
+    with at least ``SEEDS_PER_SPAN`` steps per knot span, and the closest
+    answer is kept (N-476).
     """
     control = params["control_points"]
     u_knots = expand_knots(params["u_knots"], params["u_multiplicities"])
@@ -532,4 +600,9 @@ def surface_nearest(
                 best = (distance, u, v)
     _distance, u, v = best
     u, v, distance = _surface_nearest_once(params, point, u, v)
+    if span_seeds and distance > SPAN_SEED_RETRY_MM:
+        u, v, distance = _span_seed_nearest(
+            params, point, (distance, u, v), u_knots, v_knots, count,
+            (u_low, u_high, v_low, v_high),
+        )
     return u, v, surface_evaluate(params, u, v), distance
