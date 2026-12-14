@@ -121,8 +121,8 @@ def section_containers(a: bytes, b: bytes) -> dict:
     changed: dict[str, dict] = {}
     for name in sorted(na.keys() | nb.keys()):
         left, right = na.get(name, []), nb.get(name, [])
-        removed.extend([name] * max(0, len(left) - len(right)))
-        added.extend([name] * max(0, len(right) - len(left)))
+        removed.extend([name] * (len(left) - len(right)))
+        added.extend([name] * (len(right) - len(left)))
         paired = min(len(left), len(right))
         for i in range(paired):
             fields = {
@@ -237,7 +237,7 @@ def _mesh_side(data: bytes) -> tuple[dict, list]:
         out["area_note"] = "area/closure skipped: a triangle references outside the vertex pool"
         return out, vertices
     out["area"] = round(area, 6)
-    stats = mesh_lib.mesh_stats([tuple(t) for t in triangles])
+    stats = mesh_lib.mesh_stats(triangles)
     out["mesh_closed"] = stats.closed
     out["boundary_edges"] = stats.boundary_edges
     return out, vertices
