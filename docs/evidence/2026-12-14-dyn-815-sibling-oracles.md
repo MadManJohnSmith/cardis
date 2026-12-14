@@ -32,8 +32,8 @@ likely from CATIA itself. Which Dev parts have such a sibling, and where?
    in the same directory (`same_dir`).
 
 Nothing is written about a tree file that does not pair with a Dev CATPart.
-The held-out repository (`Guilherme115/Motor-V6`) is not among the 12, and
-no held-out row or file was read.
+The held-out rows are dropped by the split filter, the held-out repository
+is not among the 12, and no held-out file or tree was read.
 
 How the trees were read. The issue names the GitHub git trees API through
 `gh api`; this session's token can read only this repository (the API
@@ -136,13 +136,16 @@ its limits stated here:
   candidate STEP references, and the `.stl`/`.3mf` ones (38 parts; one part
   has both kinds) candidate mesh references for `area_ratio`/Chamfer/Hausdorff.
 * For **#83** (exact geometry): a same-directory STEP sibling is a
-  candidate exact-geometry reference beyond the nine TR-1700 exports, on
-  parts already in Dev.
+  candidate exact-geometry reference on parts already in Dev. ADR-0010's
+  consequences measure #83 against the nine TR-1700 exports only, so
+  counting a sibling there is an extension of that ADR for the owner to
+  accept, not something this note establishes.
 * What the pairing does not establish: that the sibling was exported from
   these bytes (a name match is not provenance; a newer or older revision
   can share the name), which CATIA release or settings wrote it, its units,
-  or that it is not an LFS pointer. Each pair is a lead until the file is
-  fetched, read with OCCT and checked against the part's bbox, the way
-  ADR-0010 treats every oracle. No sibling was downloaded or opened here.
+  or that it is not an LFS pointer. ADR-0010 asks every substitute oracle
+  to state what it does not discriminate; each pair is a lead until the
+  file is fetched, read with OCCT and checked against the part's bbox. No
+  sibling was downloaded or opened here.
 * All pairs are Dev. Any number measured on them is a Dev number and moves
   no fitness metric (ADR-0001, ADR-0003).
