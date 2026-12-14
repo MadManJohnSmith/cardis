@@ -990,6 +990,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/probe_dyn817_uv_surface_eval.py"
+args = ["--check"]
+corpus_free = false
+seconds = 8.9
+status = "green"
+
+[[check]]
 script = "scripts/triage/probe_surface_fit_dev.py"
 args = ["--check-csv"]
 corpus_free = true
