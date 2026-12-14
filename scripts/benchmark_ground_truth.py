@@ -301,7 +301,12 @@ def _read_step(path: Path, occ_python: Path | None = None) -> tuple[MeshData, di
         if result.returncode != 0:
             detail = result.stderr.strip().splitlines()
             raise ValueError(detail[-1] if detail else f"{path}: STEP worker exit {result.returncode}")
-        facts = json.loads(result.stdout.strip().splitlines()[-1])
+        # OCCT prints its own messages to the same stdout, and they can
+        # land after the worker's facts line (C stdio flushes at exit).
+        facts_line = next((line for line in reversed(result.stdout.splitlines()) if line.startswith("{")), None)
+        if facts_line is None:
+            raise ValueError(f"{path}: STEP worker printed no facts line")
+        facts = json.loads(facts_line)
         mesh = MeshData()
         with out_path.open("rb") as fh:
             if fh.read(len(STEP_MESH_MAGIC)) != STEP_MESH_MAGIC:

@@ -25,7 +25,8 @@ Vertices are per face (a shared edge's nodes appear once per face); the
 harness merges them the way it merges an STL's per-facet corners. One
 JSON line on stdout reports ``solids``, ``faces`` and
 ``faces_untriangulated`` (faces OCCT left without a mesh: their area is
-missing from the reference, so the harness reports the count). Exit 3
+missing from the reference, so the harness reports the count). OCCT's
+own messages share stdout and may come before or after that line. Exit 3
 when the file cannot be read or holds no shape.
 """
 

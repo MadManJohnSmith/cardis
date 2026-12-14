@@ -311,6 +311,19 @@ def test_unreadable_step_is_a_named_outcome(tmp_path: Path) -> None:
     assert "STEP" in record["detail"]
 
 
+@requires_occt
+def test_step_with_occt_warnings_still_reads(tmp_path: Path) -> None:
+    """A readable STEP whose reader prints a message (here an unresolved
+    reference): OCCT's stdout lands after the worker's facts line, and
+    the cube must still read back, not become unreadable-reference."""
+    text = cube_step()
+    end = text.index("ENDSEC;", text.index("DATA;"))
+    text = text[:end] + "#99997=VERTEX_POINT('',#88888);\n" + text[end:]
+    mesh, facts = gt._read_step(_write_step(tmp_path, "warned.step", text))
+    assert mesh.vertex_count == 8 and mesh.triangle_count == 12
+    assert facts["faces"] == 6 and facts["faces_untriangulated"] == 0
+
+
 def test_main_selftest_is_green() -> None:
     assert gt.main(["--selftest"]) == 0
 
