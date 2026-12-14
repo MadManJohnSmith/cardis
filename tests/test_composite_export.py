@@ -62,6 +62,7 @@ COMPOSITE_VARIANTS = (
     "geometry-composite-law-primary-keep-fin",
     "geometry-composite-law-primary-keep-relist",
     "geometry-composite-law-extended-declined",
+    "geometry-unrouted-elementspace-multi-region",
 )
 
 
@@ -2915,6 +2916,59 @@ def test_composite_multiregion_nonmanifold_rep_declines_fail_closed():
     # node 0's region plus the fin, still not manifold
     stats = mesh.mesh_stats(list(triangles))
     assert stats.manifold is False
+
+
+MULTI_REGION = "geometry-unrouted-elementspace-multi-region"
+
+
+def test_composite_multiregion_fixture_exports_both_periods(tmp_path, capsys):
+    """The W1-B route through the export seam (N-621, #907): the
+    two-period fixture's single-rep reading is not manifold, and the
+    multi-region reading is adopted with both periods over their own
+    points (the +200 x period keeps its own coordinates)."""
+    code, captured, ply_path = run_export(tmp_path, capsys, MULTI_REGION)
+    assert code == 0, captured.err
+    summary = json.loads(captured.out)
+    validate(summary, load_schema("export-summary-v1"))
+    info = summary["composite"]
+    assert info["stage"] == "identity-multiregion"
+    assert info["multiregion_reps"] == 2
+    assert "multiregion_declined" not in info
+    # the rep offsets are private to the decode (the port's summary has
+    # no such key); the adoption arm used to leak them
+    assert "_space_offsets" not in info
+    assert "composite-multiregion-decode" in _warning_classes(summary)
+    assert summary["vertex_count"] == 24
+    assert summary["triangle_count"] == 20
+    assert summary["degenerate_triangle_count"] == 0
+    assert summary["mesh"]["manifold"] is True
+    assert summary["mesh"]["boundary_edge_count"] == 8
+    vertices, faces = parse_ply(ply_path)
+    assert vertices[:12] == [tuple(map(float, p)) for p in COMPOSITE_POINTS]
+    assert vertices[12:] == [
+        (x + 200.0, float(y), float(z)) for x, y, z in COMPOSITE_POINTS
+    ]
+    assert sum(1 for f in faces if max(f) < 12) == 10
+    assert sum(1 for f in faces if min(f) >= 12) == 10
+
+
+def test_composite_multiregion_fixture_needs_the_route(tmp_path, capsys, monkeypatch):
+    """With the multi-region route answering ``not-family`` the same
+    file exports the single-rep reading: period 1's records over node
+    0's points, not manifold.  The fixture depends on the route."""
+    monkeypatch.setattr(
+        composite,
+        "_decode_multiregion",
+        lambda *_a, **_k: ("not-family", None, ""),
+    )
+    code, captured, _ply_path = run_export(tmp_path, capsys, MULTI_REGION)
+    assert code == 0, captured.err
+    summary = json.loads(captured.out)
+    assert summary["composite"]["stage"] != "identity-multiregion"
+    assert summary["vertex_count"] == 12
+    assert summary["triangle_count"] == 20
+    assert summary["mesh"]["manifold"] is False
+    assert "composite-multiregion-decode" not in _warning_classes(summary)
 
 
 # W10 (2026-11-22): the multi-region node scan's extent recovery — a
