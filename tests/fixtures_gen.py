@@ -295,6 +295,11 @@ VALID_VARIANTS = (
     "geometry-composite-law-table-overshoot",
     "geometry-composite-law-flat-near-zero",
     "geometry-composite-law-mixedwrite-multi-rep",
+    # The #72 raw-vs-flat absorption tiebreak (Fase 3 L2; pinned
+    # N-623, #909): a stray 0xFF one triple past the flat region pins
+    # the raw start 12 bytes late; the raw claim misses the pool's
+    # first corner, the flat reading absorbs it -> the flat reading wins.
+    "geometry-composite-law-mixedwrite-flat-tiebreak",
     # Stage-10 E0-b dup-pin variants (#34, 2026-11-12; RELAXED stage-15
     # 2026-11-13 owner-authorized — the battery criterion removed): the
     # positives fire; the non-empty / multi-rep-conservative negatives
@@ -496,6 +501,7 @@ COMPOSITE_VARIANTS = (
     "geometry-composite-law-flat-near-zero",
     "geometry-composite-law-mixedwrite-multi-rep",
     "geometry-composite-law-mixedwrite-multi-rep-subnode",
+    "geometry-composite-law-mixedwrite-flat-tiebreak",
     "geometry-composite-law-e0b-dup-pin",
     "geometry-composite-law-e0b-degenerate-split",
     "geometry-composite-law-e0b-single-loop",
@@ -923,6 +929,16 @@ def _geometry_box_edges_lex() -> tuple[tuple[int, int], ...]:
 #                                        region re-lists -> absorption
 #                                        not established (sub-node
 #                                        residue, fail-closed).
+# - geometry-composite-law-mixedwrite-flat-tiebreak  the #72 raw-vs-
+#                                        flat absorption tiebreak: the
+#                                        trail escape sits one triple
+#                                        past the flat region, so the
+#                                        raw start rule claims 12 bytes
+#                                        late and its reading misses the
+#                                        first pool corner; the flat
+#                                        reading absorbs the pool and
+#                                        wins (identity-mixedwrite-reps,
+#                                        rep_laws flat 1).
 # - geometry-composite-law-e0b-dup-pin   stage-10: skip slots at
 #                                        elements 2/6/10; one record
 #                                        with TWO dropped loops, both
@@ -1386,6 +1402,7 @@ def _composite_store(variant: str) -> bytes:
         "geometry-composite-law-raw-array-unabsorbed",
         "geometry-composite-law-raw-array-strip-false-match",
         "geometry-composite-law-flat-near-zero",
+        "geometry-composite-law-mixedwrite-flat-tiebreak",
     ):
         return _composite_raw_store(variant)
     if variant in (
@@ -2137,6 +2154,13 @@ def _composite_raw_node_payload(points, escape: str = "end") -> bytes:
     ``escape="wrong"`` moves the escape byte one past every candidate's
     array end (offset array_end + 1): the trail-escape condition
     selects 0 candidate starts -> the start rule stays fail-closed.
+
+    ``escape="late"`` (the #72 tiebreak shape, N-623) writes one extra
+    nice triple :data:`TIEBREAK_EXTRA_POINT` after the region and the
+    escape after THAT triple: the start rule pins start 52 uniquely (12
+    bytes past the flat reading at ``counts_end + 4`` = 40), so the raw
+    reading is ``points[1:] + [extra]`` while the flat reading is
+    ``points``.
     """
     header = (
         struct.pack("<I", 1)  # 00 00 00 01
@@ -2160,6 +2184,11 @@ def _composite_raw_node_payload(points, escape: str = "end") -> bytes:
         # one byte of filler, THEN the escape: payload[end] != 0xff for
         # every candidate start (0 selections, fail-closed)
         body += b"\x00\xff" + struct.pack("<I", 480) + b"\x00\x00\x00"
+    elif escape == "late":
+        # one stray triple, THEN the escape (payload[52 + 12n] == 0xff);
+        # every other candidate's array end reads a 0x00 byte
+        body += struct.pack("<fff", *TIEBREAK_EXTRA_POINT)
+        body += b"\xff" + struct.pack("<I", 480) + b"\x00" * 16
     else:  # pragma: no cover - builder guard
         raise ValueError(f"unknown escape placement: {escape}")
     assert len(body) > end
@@ -2214,6 +2243,11 @@ def _container_node_payload(
 STRIP_FALSE_MATCH_Y = struct.unpack("<f", bytes.fromhex("00000145"))[0]
 STRIP_FALSE_MATCH_Z = struct.unpack("<f", bytes.fromhex("00ff0042"))[0]
 
+#: The #72 tiebreak fixture's stray triple (N-623): nice, x not below
+#: the last element's x (the raw reading stays x-ascending, so the raw
+#: start rule claims it with nice 1.0 and asc 1.0), and no box corner.
+TIEBREAK_EXTRA_POINT = (20.0, 110.0, 90.0)
+
 #: The stage-9 near-zero coordinates (artifact 3): the note's measured
 #: values (7d27c73d z = -1.19e-14, dd610ca5 x = 9.4e-15) — real
 #: tessellation coordinates the raw scan's 1e-6 floor rejects and the
@@ -2258,12 +2292,23 @@ def _composite_raw_store(variant: str) -> bytes:
     8/12 = 0.667 < 0.98, the d51eb38c shape) and the flat law (start
     pinned by counts_end, the exporter predicate) decodes the region
     (stage ``identity-mixedwrite-reps``).
+
+    ``geometry-composite-law-mixedwrite-flat-tiebreak`` (the #72 raw-vs-
+    flat absorption tiebreak, pinned N-623): the trail escape sits one
+    stray triple past the region (``escape="late"``), so the raw start
+    rule claims start 52 and reads ``points[1:]`` plus the stray triple
+    — strong fit, but the pool's corner ``points[0]`` is missing, so the
+    raw-array law declines; in the mixed-write composition the flat
+    reading (start pinned by counts_end) absorbs the pool and wins the
+    tiebreak (stage ``identity-mixedwrite-reps``, ``rep_laws`` flat 1).
     """
     points = list(COMPOSITE_POINTS)
     pool_walk = COMPOSITE_POOL_WALK
     escape = "end"
     if variant == "geometry-composite-law-raw-array-wrong-offset":
         escape = "wrong"
+    elif variant == "geometry-composite-law-mixedwrite-flat-tiebreak":
+        escape = "late"
     elif variant == "geometry-composite-law-raw-array-unabsorbed":
         pool_walk = COMPOSITE_POOL_WALK + ((0.0, 0.0, 999.5),)
     elif variant == "geometry-composite-law-raw-array-strip-false-match":
