@@ -41,6 +41,7 @@ def main(argv: list[str] | None = None) -> int:
             "emit_exact_step_no_store_curves",
             "emit_exact_step_no_store_faces",
             "emit_exact_step_sense_blind_cylinders",
+            "emit_exact_step_bspline_loops_by_point_normal",
         ),
         default="emit_exact_step_no_store_curves",
     )

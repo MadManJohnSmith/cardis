@@ -689,6 +689,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/check_n475_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/check_name_run_values_csvs.py"
 args = []
 corpus_free = true

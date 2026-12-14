@@ -219,6 +219,15 @@ _SUPPORTED_ENTITIES = frozenset(
 #: ``torus-spindle-degenerate`` instead of writing an invalid surface.
 TORUS_MIN_RING_MARGIN = 1e-3  # metric-constant: ADR-0006
 
+# N-475 (#879): a B-spline face's loops are classified
+# against its oriented area vector (the sum of its triangles' cross
+# products, outward by the mesh winding).  By Stokes the outer boundary
+# projects to that vector's full length, so it is positive whatever the
+# curvature.  Off, the loops are projected on the surface normal at the
+# first triangle, which is the wrong sign when the face's sense is
+# reversed.  A/B switch only.
+BSPLINE_LOOPS_BY_AREA_VECTOR = True
+
 _RAY_DIRECTIONS: tuple[Point, ...] = (
     (0.7351, 0.2137, 0.6413),
     (-0.4117, 0.8831, 0.2219),
@@ -4773,6 +4782,16 @@ def build_shell_topology(
         # tiny triangle carry different numerical area vectors.  The
         # fitted plane is the surface actually written to STEP.
         loop_normal = mesh_normal
+        if (
+            BSPLINE_LOOPS_BY_AREA_VECTOR
+            and face.surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
+        ):
+            try:
+                loop_normal = _mesh_normal(points, face.triangles)
+            except ExactSolidError:
+                loop_normal = (
+                    mesh_normal if same_sense else _scale(mesh_normal, -1.0)
+                )
         if face.surface.entity == "PLANE":
             plane_normal, _plane_offset = _plane_equation(face.surface)
             loop_normal = (

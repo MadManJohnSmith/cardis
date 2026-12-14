@@ -678,6 +678,21 @@ def emit_exact_step_sense_blind_cylinders(
         surface_fit.CYL_REJECT_UNDECIDED_SENSE = previous
 
 
+def emit_exact_step_bspline_loops_by_point_normal(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm for N-475: B-spline loops against one point normal."""
+    from catpart.brep import exact_solid
+
+    previous = exact_solid.BSPLINE_LOOPS_BY_AREA_VECTOR
+    exact_solid.BSPLINE_LOOPS_BY_AREA_VECTOR = False
+    try:
+        return emit_exact_step(path, **kwargs)
+    finally:
+        exact_solid.BSPLINE_LOOPS_BY_AREA_VECTOR = previous
+
+
 def emit_exact_step_no_store_curves(
     path: Path,
     **kwargs: Any,
