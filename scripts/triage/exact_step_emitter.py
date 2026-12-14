@@ -693,6 +693,21 @@ def emit_exact_step_bspline_loops_by_point_normal(
         exact_solid.BSPLINE_LOOPS_BY_AREA_VECTOR = previous
 
 
+def emit_exact_step_direction_bound_chain_split(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm for N-472: closed-chain cuts follow the face's walk."""
+    from catpart.brep import exact_solid
+
+    previous = exact_solid.CLOSED_CHAIN_SPLIT_DIRECTION_FREE
+    exact_solid.CLOSED_CHAIN_SPLIT_DIRECTION_FREE = False
+    try:
+        return emit_exact_step(path, **kwargs)
+    finally:
+        exact_solid.CLOSED_CHAIN_SPLIT_DIRECTION_FREE = previous
+
+
 def emit_exact_step_no_store_curves(
     path: Path,
     **kwargs: Any,
