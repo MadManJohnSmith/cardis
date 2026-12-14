@@ -62,6 +62,7 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -604,22 +605,27 @@ def run_command(cmd: Command, worktree: Path, timeout: float) -> None:
     assert cmd.argv is not None
     start = time.monotonic()
     try:
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             cmd.argv, cwd=worktree, env=command_env(worktree), shell=False,
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
-            timeout=timeout, check=False,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, errors="replace", start_new_session=True,
         )
-    except subprocess.TimeoutExpired:
-        cmd.status, cmd.seconds = "timeout", time.monotonic() - start
-        cmd.tail = f"no exit after {timeout:.0f}s"
-        return
     except OSError as exc:
         cmd.status, cmd.exit_code, cmd.tail = "fail", None, str(exc)
+        return
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        # The whole group, so no child of the command outlives it (and its worktree).
+        os.killpg(proc.pid, signal.SIGKILL)
+        proc.communicate()
+        cmd.status, cmd.seconds = "timeout", time.monotonic() - start
+        cmd.tail = f"no exit after {timeout:.0f}s"
         return
     cmd.seconds = time.monotonic() - start
     cmd.exit_code = proc.returncode
     cmd.status = "ok" if proc.returncode == 0 else "fail"
-    lines = [line for line in (proc.stdout + proc.stderr).splitlines() if line.strip()]
+    lines = [line for line in (stdout + stderr).splitlines() if line.strip()]
     cmd.tail = lines[-1].strip()[:300] if lines else ""
 
 

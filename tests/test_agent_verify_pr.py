@@ -13,6 +13,7 @@ import json
 import subprocess
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -173,6 +174,17 @@ def test_resolve_evidence_names_what_is_not_at_the_head():
 def test_first_difference_names_the_line():
     assert verify_pr.first_difference(b"a\nb\nc\n", b"a\nB\nc\n") == (2, "b", "B")
     assert verify_pr.first_difference(b"a\n", b"a\nextra\n") == (2, "<end of file>", "extra")
+
+
+def test_timeout_kills_the_command_and_its_children(tmp_path):
+    marker = tmp_path / "outlived"
+    child = f"import pathlib, time; time.sleep(1.5); pathlib.Path({str(marker)!r}).touch()"
+    parent = f"import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', {child!r}]); time.sleep(60)"
+    cmd = verify_pr.Command(text="slow", argv=[PY, "-c", parent])
+    verify_pr.run_command(cmd, tmp_path, timeout=0.5)
+    assert cmd.status == "timeout"
+    time.sleep(2.5)
+    assert not marker.exists()
 
 
 # --------------------------------------------------------------------------- end to end
