@@ -76,7 +76,7 @@ the three decoder leads for #813 (not filed; for the owner):
    outer-wrapper trimmed span. The 16 bytes before it hold 0.2 and
    0.785398 (pi/4) as float32, plausibly tessellation sag and angle; the
    bytes after it continue with points whose z is 0 (-120, 60, 0), which the
-   `|v| > 1e-2` predicate cuts, so the real array is longer. Lead: find the
+   `|v| > 1e-2` predicate cuts, so the real array is probably longer. Lead: find the
    record that frames this array and its facet/index list.
 2. `NewScrew` (89fad3db7102): two runs at bytes 29,520 (81) and 30,512
    (78), separated by points with a near-zero coordinate (~1e-15) that the
@@ -86,8 +86,10 @@ the three decoder leads for #813 (not filed; for the owner):
 3. `PalmDown5motors2` (bad44bdf52f5): 46 of the 49 spatial runs (93,337
    points) lie inside the dyn-151 `CATStdCont` store body
    (213,136,251..237,822,102), 3 runs (1,503 points) before it. The vertex
-   arrays draw real hand-shell geometry, so the pool #814 tracks is a mesh,
-   not noise; the failure is downstream of store location.
+   arrays draw hand-shell geometry, which suggests the pool #814 tracks
+   holds real vertex data rather than noise. Lead: look for the failure
+   downstream of store location, in how these arrays are framed and
+   indexed.
 
 ## Honest limits
 
