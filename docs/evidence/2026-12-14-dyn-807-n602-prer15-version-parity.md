@@ -1,4 +1,4 @@
-# N-602: pre-R15 version law in the Rust port, Dev parity (2026-12-14)
+# N-602: pre-R15 version law in the Rust port, Dev parity (dyn-807, 2026-12-14)
 
 Issue [#899](https://github.com/MadManJohnSmith/catpart-parser/issues/899).
 `src/catpart/version.py` has two laws: law 1, the CNEXTINFOS-anchored
@@ -40,11 +40,11 @@ PYTHONPATH=src python scripts/triage/version_parity_dev.py \
     --corpus-root <dir holding corpus/...> \
     --port-bin port/target/release/fidelity-cli \
     --baseline-bin <fidelity-cli built from the base commit> \
-    --out docs/evidence/data/2026-12-14-n602-version-parity-dev.csv
+    --out docs/evidence/data/dyn-807-n602-version-parity-dev.csv
 ```
 
 Script: `scripts/triage/version_parity_dev.py`. Data:
-`docs/evidence/data/2026-12-14-n602-version-parity-dev.csv` (one row per
+`docs/evidence/data/dyn-807-n602-version-parity-dev.csv` (one row per
 Dev manifest row).
 
 ## Result

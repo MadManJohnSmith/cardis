@@ -24,7 +24,7 @@ git, so there is no ``--check`` mode.
         --corpus-root <dir holding corpus/...> \\
         --port-bin port/target/release/fidelity-cli \\
         --baseline-bin <fidelity-cli built from the base commit> \\
-        --out docs/evidence/data/2026-12-14-n602-version-parity-dev.csv
+        --out docs/evidence/data/dyn-807-n602-version-parity-dev.csv
 """
 
 from __future__ import annotations
