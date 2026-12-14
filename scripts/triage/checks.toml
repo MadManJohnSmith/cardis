@@ -465,6 +465,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn811_stale_parameter_edit.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/check_assembly_graph_csvs.py"
 args = []
 corpus_free = true

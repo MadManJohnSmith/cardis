@@ -1,0 +1,21 @@
+sha12,release,param_name,variant,old_value,new_value,bytes_changed,l1,l2,value_read,ply_identical,bound,pair_verdict,flagged_by
+2ae2751fc4ed,V5R15,Prism_EndLimit_Length,double,78.0,156.0,1,clean,pass,yes,yes,107,inert,bound strict
+2ae2751fc4ed,V5R15,Prism_EndLimit_Length,max,78.0,79872.0,1,clean,pass,yes,yes,107,inert,bound strict
+96efc97f39dc,V5R16,BIWHoleDiameter,double,25.0,50.0,1,clean,pass,yes,yes,380,inert,strict
+96efc97f39dc,V5R16,BIWHoleDiameter,max,25.0,102400.0,1,clean,pass,yes,yes,380,inert,bound strict
+5445c9f48221,V5R17,Prism_EndLimit_Length,double,8.0,16.0,1,clean,pass,yes,yes,43,inert,-
+5445c9f48221,V5R17,Prism_EndLimit_Length,max,8.0,65536.0,1,clean,pass,yes,yes,43,inert,bound strict
+002e03ea0325,unknown,Prism_EndLimit_Length,double,20.0,40.0,1,clean,pass,yes,yes,120,inert,-
+002e03ea0325,unknown,Prism_EndLimit_Length,max,20.0,81920.0,1,clean,pass,yes,yes,120,inert,bound strict
+877dd2368da2,V5R15,EdgeFillet_Radius,double,5.0,10.0,1,clean,pass,yes,yes,10,inert,-
+877dd2368da2,V5R15,EdgeFillet_Radius,max,5.0,81920.0,1,clean,pass,yes,yes,10,inert,bound strict
+e36d6fb91705,V5R16,EdgeFillet_Radius,double,2.0,4.0,1,clean,pass,yes,yes,19.5,inert,-
+e36d6fb91705,V5R16,EdgeFillet_Radius,max,2.0,65536.0,1,clean,pass,yes,yes,19.5,inert,bound strict
+a60156f7d34e,V5R17,BIWHoleDiameter,double,29.0,58.0,1,clean,pass,yes,yes,461.95343,inert,strict
+a60156f7d34e,V5R17,BIWHoleDiameter,max,29.0,118784.0,1,clean,pass,yes,yes,461.95343,inert,bound strict
+022523b419c2,unknown,Prism_EndLimit_Length,double,20.0,40.0,1,clean,pass,yes,yes,60,inert,-
+022523b419c2,unknown,Prism_EndLimit_Length,max,20.0,81920.0,1,clean,pass,yes,yes,60,inert,bound strict
+c2245d3ad7e7,V5R15,Prism_EndLimit_Length,double,2.0,4.0,1,clean,pass,yes,yes,114,inert,-
+c2245d3ad7e7,V5R15,Prism_EndLimit_Length,max,2.0,65536.0,1,clean,pass,yes,yes,114,inert,bound strict
+b3e2cdae8932,V5R17,Prism_EndLimit_Length,double,8.0,16.0,1,clean,pass,yes,yes,43,inert,-
+b3e2cdae8932,V5R17,Prism_EndLimit_Length,max,8.0,65536.0,1,clean,pass,yes,yes,43,inert,bound strict
