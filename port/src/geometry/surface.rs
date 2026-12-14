@@ -1556,6 +1556,225 @@ pub fn scan_part(data: &[u8], tolerance_factor: f64) -> SurfaceScan {
     }
 }
 
+// --------------------------------------------------------------------------
+// Decoded exact B-spline surfaces (cp-05)
+// --------------------------------------------------------------------------
+
+/// ``source_family`` of a surface read from an ``a5 03 34`` marker frame.
+pub const SOURCE_FAMILY_A5: &str = "a5-03-34";
+/// ``source_family`` of a surface read from an E5 ``0x00e7`` record.
+pub const SOURCE_FAMILY_E5: &str = "e5-0xe7";
+
+/// A read-only view of one decoded tensor-product B-spline surface.
+///
+/// [`decode_exact_surfaces`] normalizes every grammar (two-lane, patch,
+/// compact and E5) to this record: distinct knots plus one multiplicity
+/// per knot, the control-point grid (u-major rows of ``(x, y, z)``), the
+/// parallel rational weights when the record is rational and not all
+/// ones, the control-point bounding box and the byte provenance.  The
+/// reader is deliberately dumb: it never fits, trims or evaluates here.
+///
+/// Every instance satisfies the closed ``exact_types`` B-spline contract:
+/// ``sum(u_multiplicities) == control_points.len() + u_degree + 1`` and
+/// ``sum(v_multiplicities) == control_points[0].len() + v_degree + 1``.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DecodedBSplineSurface {
+    pub u_degree: usize,
+    pub v_degree: usize,
+    pub control_points: PoleMatrix,
+    pub u_knots: Vec<f64>,
+    pub v_knots: Vec<f64>,
+    pub u_multiplicities: Vec<usize>,
+    pub v_multiplicities: Vec<usize>,
+    pub weights: Option<WeightMatrix>,
+    pub bbox: [f64; 6],
+    pub source_family: &'static str,
+    pub source_offset: usize,
+}
+
+impl DecodedBSplineSurface {
+    /// The full u knot vector (each distinct value repeated by its mult).
+    pub fn u_knot_vector(&self) -> Vec<f64> {
+        compact_knot_vector(&self.u_knots, &self.u_multiplicities)
+    }
+
+    /// The full v knot vector (each distinct value repeated by its mult).
+    pub fn v_knot_vector(&self) -> Vec<f64> {
+        compact_knot_vector(&self.v_knots, &self.v_multiplicities)
+    }
+
+    /// The valid u parameter interval, clamped or not.
+    pub fn u_domain(&self) -> (f64, f64) {
+        lane_domain(&self.u_knot_vector(), self.u_degree)
+    }
+
+    /// The valid v parameter interval, clamped or not.
+    pub fn v_domain(&self) -> (f64, f64) {
+        lane_domain(&self.v_knot_vector(), self.v_degree)
+    }
+}
+
+/// The standard B-spline domain ``[U[p], U[m-p]]``.
+fn lane_domain(knots: &[f64], degree: usize) -> (f64, f64) {
+    if knots.len() > 2 * degree {
+        (knots[degree], knots[knots.len() - 1 - degree])
+    } else {
+        (knots[0], knots[knots.len() - 1])
+    }
+}
+
+/// Distinct knots and multiplicities of one head direction.
+///
+/// The compact and E5 grammars store the multiplicities; the two-lane and
+/// patch grammars store only distinct knots and are clamped with the
+/// ``3`` interior law, so their multiplicities are reconstructed here.
+fn lane_multiplicities(head: &SurfaceHead, u_axis: bool) -> Option<(Vec<f64>, Vec<usize>)> {
+    let (distinct, stored, degree) = if u_axis {
+        (&head.knots_u, &head.mult_u, head.degree_u)
+    } else {
+        (&head.knots_v, &head.mult_v, head.degree_v)
+    };
+    let multiplicities: Vec<usize> = if !stored.is_empty() {
+        stored.clone()
+    } else if head.subtype == SUBTYPE_COMPACT {
+        return None;
+    } else {
+        // Python's ``(3,) * (n - 2)`` is empty for ``n < 2``.
+        let mut out = vec![degree + 1];
+        out.extend(std::iter::repeat_n(
+            MULTIPLICITY,
+            distinct.len().saturating_sub(2),
+        ));
+        out.push(degree + 1);
+        out
+    };
+    if multiplicities.len() != distinct.len() {
+        return None;
+    }
+    Some((distinct.clone(), multiplicities))
+}
+
+/// The control-point bounding box in the Python twin's ``min``/``max``
+/// order: the first extreme wins a tie, so a signed zero keeps the sign of
+/// the first pole that reached it (``f64::min`` may pick either).
+fn decoded_bbox(grid: &[Vec<(f64, f64, f64)>]) -> [f64; 6] {
+    let mut points = grid.iter().flatten();
+    let Some(&(x, y, z)) = points.next() else {
+        return [f64::NAN; 6];
+    };
+    let mut box_ = [x, x, y, y, z, z];
+    for &(x, y, z) in points {
+        for (axis, value) in [x, y, z].into_iter().enumerate() {
+            if value < box_[2 * axis] {
+                box_[2 * axis] = value;
+            }
+            if value > box_[2 * axis + 1] {
+                box_[2 * axis + 1] = value;
+            }
+        }
+    }
+    box_
+}
+
+/// Normalize one decoded pole net, failing closed on any contract break.
+fn decoded_surface(
+    head: &SurfaceHead,
+    poles: PoleMatrix,
+    weights: Option<WeightMatrix>,
+    source_family: &'static str,
+    source_offset: usize,
+) -> Option<DecodedBSplineSurface> {
+    if poles.is_empty() || poles[0].is_empty() {
+        return None;
+    }
+    let rows = poles.len();
+    let columns = poles[0].len();
+    if rows < 2 || columns < 2 {
+        return None;
+    }
+    if poles.iter().any(|row| row.len() != columns) {
+        return None;
+    }
+    let (u_knots, u_mult) = lane_multiplicities(head, true)?;
+    let (v_knots, v_mult) = lane_multiplicities(head, false)?;
+    if rows != head.poles_u() || columns != head.poles_v() {
+        return None;
+    }
+    if u_mult.iter().sum::<usize>() != rows + head.degree_u + 1 {
+        return None;
+    }
+    if v_mult.iter().sum::<usize>() != columns + head.degree_v + 1 {
+        return None;
+    }
+    if !strictly_increasing(&u_knots) || !strictly_increasing(&v_knots) {
+        return None;
+    }
+    if !plausible_net(&poles) {
+        return None;
+    }
+    if !plausible_weights(weights.as_deref()) {
+        return None;
+    }
+    let mut normalized_weights = None;
+    if let Some(matrix) = weights {
+        if matrix.len() != rows || matrix.iter().any(|row| row.len() != columns) {
+            return None;
+        }
+        if matrix.iter().flatten().any(|&value| value != 1.0) {
+            normalized_weights = Some(matrix);
+        }
+    }
+    let bbox = decoded_bbox(&poles);
+    Some(DecodedBSplineSurface {
+        u_degree: head.degree_u,
+        v_degree: head.degree_v,
+        control_points: poles,
+        u_knots,
+        v_knots,
+        u_multiplicities: u_mult,
+        v_multiplicities: v_mult,
+        weights: normalized_weights,
+        bbox,
+        source_family,
+        source_offset,
+    })
+}
+
+/// Every decodable exact B-spline surface of a part, fail-closed.
+///
+/// The port of ``catpart.geometry.surface.decode_exact_surfaces``.  Both
+/// surface families are walked in their shipped order: the ``a5 03 34``
+/// marker frames (two-lane, patch and compact grammars) and then the E5
+/// ``0x00e7`` records.  A record whose head does not close, whose pole net
+/// is implausible, whose weights are not positive, or whose multiplicities
+/// disagree with the pole law is discarded; the list never carries a
+/// partially decoded surface.  Where the Python twin's ``struct`` read
+/// would raise on a pole past the buffer, the port reads ``NaN`` and the
+/// net check refuses it (the heads close inside the payload, so a decoded
+/// head never reaches that case).
+pub fn decode_exact_surfaces(data: &[u8]) -> Vec<DecodedBSplineSurface> {
+    let mut decoded = Vec::new();
+    for (start, payload, end) in candidate_frames(data) {
+        let Some(head) = parse_surface_head(data, payload, end) else {
+            continue;
+        };
+        let (poles, weights) = pole_data(data, &head);
+        if let Some(surface) = decoded_surface(&head, poles, weights, SOURCE_FAMILY_A5, start) {
+            decoded.push(surface);
+        }
+    }
+    for (payload, end) in e5_surface_frames(data) {
+        let Some(head) = parse_e5_surface(data, payload, end) else {
+            continue;
+        };
+        let (poles, weights) = e5_pole_data(data, &head);
+        if let Some(surface) = decoded_surface(&head, poles, weights, SOURCE_FAMILY_E5, payload) {
+            decoded.push(surface);
+        }
+    }
+    decoded
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2323,5 +2542,130 @@ mod tests {
         assert_eq!(scan.tessellated, 1);
         assert_eq!(scan.refused, 0);
         assert!(scan.has_mesh());
+    }
+
+    // ------------------------------------- decoded exact surfaces (cp-05)
+
+    /// ``part_data``'s storage block and padding around any ``a5 03 34`` blob.
+    fn a5_part(blob: &[u8]) -> Vec<u8> {
+        let mut data = vec![0u8; 32];
+        data.extend_from_slice(b"\x34\x12CATStorageProperty");
+        data.extend(std::iter::repeat_n(0u8, 10));
+        data.extend_from_slice(b"CATUnicodeString");
+        data.extend_from_slice(b"\xa0\x02\x00\x00\x00\x00\x34");
+        data.push(10);
+        data.extend_from_slice(b"CATPrtCont");
+        data.extend(std::iter::repeat_n(0u8, 64));
+        data.extend_from_slice(&SURFACE_MARKER);
+        data.extend_from_slice(&(blob.len() as u32).to_le_bytes());
+        data.push(0x0f);
+        data.extend_from_slice(blob);
+        data
+    }
+
+    fn assert_contract(surface: &DecodedBSplineSurface) {
+        let rows = surface.control_points.len();
+        let columns = surface.control_points[0].len();
+        assert_eq!(
+            surface.u_multiplicities.iter().sum::<usize>(),
+            rows + surface.u_degree + 1
+        );
+        assert_eq!(
+            surface.v_multiplicities.iter().sum::<usize>(),
+            columns + surface.v_degree + 1
+        );
+        assert_eq!(surface.u_knots.len(), surface.u_multiplicities.len());
+        assert_eq!(surface.v_knots.len(), surface.v_multiplicities.len());
+    }
+
+    #[test]
+    fn decoded_two_lane_reconstructs_the_clamped_multiplicities() {
+        let data = part_data(false);
+        let decoded = decode_exact_surfaces(&data);
+        assert_eq!(decoded.len(), 1);
+        let surface = &decoded[0];
+        assert_contract(surface);
+        assert_eq!(surface.source_family, SOURCE_FAMILY_A5);
+        assert_eq!(surface.source_offset, candidate_frames(&data)[0].0);
+        assert_eq!((surface.u_degree, surface.v_degree), (5, 5));
+        assert_eq!(surface.u_knots, vec![0.0, 30.0, 60.0, 110.0]);
+        assert_eq!(surface.u_multiplicities, vec![6, 3, 3, 6]);
+        assert_eq!(surface.v_multiplicities, vec![6, 3, 6]);
+        assert_eq!(surface.control_points.len(), 12);
+        assert_eq!(surface.control_points[0].len(), 9);
+        assert_eq!(surface.control_points[11][8], (110.0, 64.0, 0.02 * 121.0));
+        assert!(surface.weights.is_none());
+        assert_eq!(surface.bbox, [0.0, 110.0, 0.0, 64.0, 0.0, 0.02 * 121.0]);
+        assert_eq!(surface.u_knot_vector().len(), 18);
+        assert_eq!(surface.u_domain(), (0.0, 110.0));
+        assert_eq!(surface.v_domain(), (0.0, 64.0));
+    }
+
+    #[test]
+    fn decoded_patch_drops_unit_weights_and_refuses_a_zero_weight() {
+        for rational in [false, true] {
+            let decoded = decode_exact_surfaces(&a5_part(&patch_payload(rational, false)));
+            assert_eq!(decoded.len(), 1);
+            assert_contract(&decoded[0]);
+            assert_eq!((decoded[0].u_degree, decoded[0].v_degree), (5, 2));
+            assert_eq!(decoded[0].v_multiplicities, vec![3, 3]);
+            // All-ones weights are not a rational surface.
+            assert!(decoded[0].weights.is_none());
+        }
+        assert!(decode_exact_surfaces(&a5_part(&patch_payload(true, true))).is_empty());
+    }
+
+    #[test]
+    fn decoded_e5_keeps_non_unit_weights_in_u_major_order() {
+        let lane_v = e5_lane(1, &[0.0, 0.5, 1.0], &[2, 1, 2]);
+        let lane_u = e5_lane(1, &[0.0, 1.0], &[2, 2]);
+        let mut blob = e5_payload(&lane_v, &lane_u, 2, 3, true);
+        let head = parse_e5_surface(&blob, 0, blob.len()).unwrap();
+        // Stored v-major: weight (i, j) at index j * poles_u + i.
+        let base = head.grid + 24 * head.points();
+        for j in 0..3 {
+            for i in 0..2 {
+                let weight = 1.0 + 0.25 * i as f64 + 0.5 * j as f64;
+                let at = base + 8 * (j * 2 + i);
+                blob[at..at + 8].copy_from_slice(&weight.to_le_bytes());
+            }
+        }
+        let filler = [0u8; 8];
+        let data = e5_part(&[
+            (0x000Eu16, &filler),
+            (E5_SURFACE_CLASS, &blob),
+            (0x000Du16, &filler),
+        ]);
+        let decoded = decode_exact_surfaces(&data);
+        assert_eq!(decoded.len(), 1);
+        let surface = &decoded[0];
+        assert_contract(surface);
+        assert_eq!(surface.source_family, SOURCE_FAMILY_E5);
+        assert_eq!(surface.source_offset, e5_surface_frames(&data)[0].0);
+        assert_eq!(surface.v_multiplicities, vec![2, 1, 2]);
+        let weights = surface.weights.as_ref().unwrap();
+        assert_eq!(weights[1][2], 1.0 + 0.25 + 1.0);
+        assert_eq!(weights[0][1], 1.5);
+        assert_eq!(surface.control_points[1][2], (5.0, 14.0, 3.0));
+    }
+
+    #[test]
+    fn decoded_bbox_keeps_the_first_signed_zero_like_python() {
+        let grid = vec![vec![(0.0, -0.0, 1.0), (-0.0, 0.0, 1.0)]];
+        let box_ = decoded_bbox(&grid);
+        assert!(box_[0].is_sign_positive() && box_[1].is_sign_positive());
+        assert!(box_[2].is_sign_negative() && box_[3].is_sign_negative());
+    }
+
+    #[test]
+    fn decode_exact_surfaces_fails_closed() {
+        assert!(decode_exact_surfaces(&[]).is_empty());
+        let mut truncated = part_data(false);
+        truncated.truncate(truncated.len() - 200);
+        assert!(decode_exact_surfaces(&truncated).is_empty());
+        // A compact head without stored multiplicities is not a surface.
+        let mut head = parse_surface_head(&payload(false), 0, payload(false).len()).unwrap();
+        head.subtype = SUBTYPE_COMPACT;
+        assert!(lane_multiplicities(&head, true).is_none());
     }
 }
