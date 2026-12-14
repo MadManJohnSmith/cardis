@@ -344,9 +344,10 @@ Starting point (2026-11-29): diffing is feasible on the read side today
 `fleet/d1-catpart-diff`), but it cannot see the feature tree and compares
 the stored tessellation. Since N-533 (2026-12-14) the prototype is merged
 into the package: `catpart-diff A B --json` (version-diff-v1), with
-`--sections` for its container and mesh-distance sections. Native create/edit is not feasible short-term:
-the parser is read-only, the specification tree is a documented negative,
-and only CATIA can validate a written file. The Phase 7 close-out recorded
+`--sections` for its container and mesh-distance sections. Native
+create/edit is not feasible short-term: the parser is read-only, the
+specification tree is a documented negative, and only CATIA can validate a
+written file. The Phase 7 close-out recorded
 0/1,442 exact STEP solids; post-v1 exact STEP research is tracked separately
 in [docs/exact-step-progress.md](exact-step-progress.md), where the instrumented
 dyn-125 run measured 530/1,381 (38.38%, 2026-12-09) with the applied Rule 3
