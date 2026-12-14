@@ -472,6 +472,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn815_sibling_oracles.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/check_assembly_graph_csvs.py"
 args = []
 corpus_free = true
