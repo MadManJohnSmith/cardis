@@ -2887,7 +2887,10 @@ def decode_composite_store(
         # PRIMARY_LOOP_AREA_REL untouched.  Measured on the submarine's
         # 357 kept-loop stores: restores manifold on the clean
         # stratified bucket without opening boundary edges (docs/
-        # evidence/ phase-3 L1 note).
+        # evidence/ phase-3 L1 note).  Kept by N-623 (#909, dyn-808):
+        # the pass runs on 0 of the 1,381 Dev parts, so its only measured
+        # population is that external snapshot; pinned by the fixture
+        # ``geometry-composite-law-primary-keep-relist``.
         chosen_stats = mesh.mesh_stats(list(triangles))
         if not chosen_stats.manifold and (
             seam_info.get("primary_loop_kept") or info.get("primary_loop_kept")
@@ -4477,7 +4480,10 @@ def _decode_node_mixedwrite(payload: bytes, element_count: int, counts_end: int,
             # stole the start 12 bytes past the flat reading and
             # dropped its first triple).  The store-level judgment
             # stays per rep below; stores whose raw region absorbs its
-            # paired pool keep their committed decode verbatim.
+            # paired pool keep their committed decode verbatim.  Kept by
+            # N-623 (#909, dyn-808): it flips 8 nodes on 2 Dev parts and
+            # changes their export; pinned by the fixture
+            # ``geometry-composite-law-mixedwrite-flat-tiebreak``.
             if not _region_absorbs(pts, poolv):
                 flat_pts = _flat_reading(payload, element_count, counts_end)
                 if flat_pts is not None and _region_absorbs(flat_pts, poolv):
