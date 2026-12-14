@@ -437,6 +437,13 @@ seconds = 0.2
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn804_n630_display_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
 script = "scripts/triage/check_assembly_graph_csvs.py"
 args = []
 corpus_free = true
