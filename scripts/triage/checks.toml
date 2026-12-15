@@ -12,6 +12,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/agents/change_eval.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/agents/check_recount_policy.py"
 args = ["--check"]
 corpus_free = true
@@ -525,6 +532,13 @@ script = "scripts/triage/build_dyn831_figure_provenance.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn837_embedded_previews.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
 status = "green"
 
 [[check]]

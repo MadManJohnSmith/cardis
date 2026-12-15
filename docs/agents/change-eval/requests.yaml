@@ -1,0 +1,349 @@
+# Change-request evaluation set for the CAD agent (N-534, issue #896, parent #88).
+# 30 natural-language requests on Dev source files, each with the fields that
+# catpart-diff (version-diff-v1) must show between the source and the agent's
+# output file. Judged by scripts/agents/change_eval.py, never by the agent.
+# Format and rules: docs/agents/change-eval/README.md.
+# Canonical form: change_eval.py --check fails unless this file is what
+# dump_yaml writes (comment lines aside).
+schema: "change-requests-v1"
+judge: "catpart-diff"
+diff_schema: "version-diff-v1"
+noise_parameters: ["viewAngle", "focus", "zoom"]
+requests:
+  - id: "cr-01"
+    kind: "parameter"
+    source: "989d0dbbdf54"
+    source_kind: "part"
+    request: "Make the pad 35 mm long instead of 20 mm."
+    expect:
+      parameters:
+        changed:
+          - name: "Prism_EndLimit_Length"
+            old: 20.0
+            new: 35.0
+  - id: "cr-02"
+    kind: "parameter"
+    source: "940a38eb6c47"
+    source_kind: "part"
+    request: "Shorten the extrusion from 60 mm to 45 mm."
+    expect:
+      parameters:
+        changed:
+          - name: "Prism_EndLimit_Length"
+            old: 60.0
+            new: 45.0
+  - id: "cr-03"
+    kind: "parameter"
+    source: "8fc0edec66f3"
+    source_kind: "part"
+    request: "The base plate is too thin: pad it 8 mm instead of 5 mm."
+    expect:
+      parameters:
+        changed:
+          - name: "Prism_EndLimit_Length"
+            old: 5.0
+            new: 8.0
+  - id: "cr-04"
+    kind: "parameter"
+    source: "79f1b7642827"
+    source_kind: "part"
+    request: "Change the hole diameter from 20 mm to 16 mm."
+    expect:
+      parameters:
+        changed:
+          - name: "Hole_Diameter"
+            old: 20.0
+            new: 16.0
+  - id: "cr-05"
+    kind: "parameter"
+    source: "314092359a7c"
+    source_kind: "part"
+    request: "Reduce the big hole to a 40 mm diameter."
+    expect:
+      parameters:
+        changed:
+          - name: "Hole_Diameter"
+            old: 50.0
+            new: 40.0
+  - id: "cr-06"
+    kind: "parameter"
+    source: "e54a9739968b"
+    source_kind: "part"
+    request: "Drill the hole 15 mm deep instead of 10 mm."
+    expect:
+      parameters:
+        changed:
+          - name: "Hole_Depth"
+            old: 10.0
+            new: 15.0
+  - id: "cr-07"
+    kind: "parameter"
+    source: "60a15dfc5153"
+    source_kind: "part"
+    request: "Make the counterbored hole 40 mm deep; it is 52 mm now."
+    expect:
+      parameters:
+        changed:
+          - name: "Hole_Depth"
+            old: 52.0
+            new: 40.0
+  - id: "cr-08"
+    kind: "parameter"
+    source: "877dd2368da2"
+    source_kind: "part"
+    request: "Set the edge fillet radius to 3 mm."
+    expect:
+      parameters:
+        changed:
+          - name: "EdgeFillet_Radius"
+            old: 5.0
+            new: 3.0
+  - id: "cr-09"
+    kind: "parameter"
+    source: "822815ea745e"
+    source_kind: "part"
+    request: "Thicken the support plate from 2 mm to 3 mm and change its fillet radius from 2 mm to 1.5 mm."
+    expect:
+      parameters:
+        changed:
+          - name: "EdgeFillet_Radius"
+            old: 2.0
+            new: 1.5
+          - name: "Prism_EndLimit_Length"
+            old: 2.0
+            new: 3.0
+  - id: "cr-10"
+    kind: "parameter"
+    source: "831214b30f4d"
+    source_kind: "part"
+    request: "Move the offset plane of the loft 30 mm from its reference instead of 20 mm."
+    expect:
+      parameters:
+        changed:
+          - name: "GSMPlaneOffset"
+            old: 20.0
+            new: 30.0
+  - id: "cr-11"
+    kind: "parameter"
+    source: "da25ec46a52b"
+    source_kind: "part"
+    request: "Widen the counterbore of the hole to 18 mm diameter."
+    expect:
+      parameters:
+        changed:
+          - name: "Hole_CBDiameter"
+            old: 15.0
+            new: 18.0
+  - id: "cr-12"
+    kind: "parameter"
+    source: "fec863960e43"
+    source_kind: "part"
+    request: "Change the chamfer angle from 45 to 30 degrees."
+    expect:
+      parameters:
+        changed:
+          - name: "Chamfer_Angle"
+            old: 45.0
+            new: 30.0
+  - id: "cr-13"
+    kind: "parameter"
+    source: "505a36f64a44"
+    source_kind: "part"
+    request: "Double the edge fillet radius to 1 mm."
+    expect:
+      parameters:
+        changed:
+          - name: "EdgeFillet_Radius"
+            old: 0.5
+            new: 1.0
+  - id: "cr-14"
+    kind: "feature_remove"
+    source: "1f03e69c3d7e"
+    source_kind: "part"
+    request: "Remove the chamfer from the washer; keep everything else."
+    note: "Parameters of the deleted feature may disappear with it (allow_extra)."
+    expect:
+      features:
+        removed:
+          - name: "Chamfer"
+            type: "Chamfer"
+    allow_extra: ["parameters.removed"]
+  - id: "cr-15"
+    kind: "feature_remove"
+    source: "b18a665dd9fa"
+    source_kind: "part"
+    request: "Delete the pocket so the plate is solid again; keep its sketch."
+    note: "Parameters of the deleted feature may disappear with it (allow_extra)."
+    expect:
+      features:
+        removed:
+          - name: "Pocket"
+            type: "Pocket"
+    allow_extra: ["parameters.removed"]
+  - id: "cr-16"
+    kind: "feature_remove"
+    source: "b84047eea80a"
+    source_kind: "part"
+    request: "Take the edge fillet off this part."
+    note: "Parameters of the deleted feature may disappear with it (allow_extra)."
+    expect:
+      features:
+        removed:
+          - name: "EdgeFillet"
+            type: "EdgeFillet"
+    allow_extra: ["parameters.removed"]
+  - id: "cr-17"
+    kind: "feature_remove"
+    source: "24173b9c1a4a"
+    source_kind: "part"
+    request: "The sheet does not need its hole any more; delete the hole feature."
+    note: "Parameters of the deleted feature may disappear with it (allow_extra)."
+    expect:
+      features:
+        removed:
+          - name: "Hole"
+            type: "Hole"
+    allow_extra: ["parameters.removed"]
+  - id: "cr-18"
+    kind: "feature_remove"
+    source: "d8db743c42ab"
+    source_kind: "part"
+    request: "Delete the mirror; keep only the original half of the part."
+    note: "Parameters of the deleted feature may disappear with it (allow_extra)."
+    expect:
+      features:
+        removed:
+          - name: "Mirror"
+            type: "Mirror"
+    allow_extra: ["parameters.removed"]
+  - id: "cr-19"
+    kind: "feature_add"
+    source: "fb489a7efbfd"
+    source_kind: "part"
+    request: "Round the top edges of the pad with a 2 mm fillet."
+    note: "Only the new feature type is judged: the size in the request is not, because a new feature's parameters are not always decoded (parameters.added allowed)."
+    expect:
+      features:
+        added:
+          - type: "EdgeFillet"
+    allow_extra: ["parameters.added"]
+  - id: "cr-20"
+    kind: "feature_add"
+    source: "bf3508200ac9"
+    source_kind: "part"
+    request: "Add a 1 mm x 45 degree chamfer on both ends of the axle."
+    note: "Only the new feature type is judged: the size in the request is not, because a new feature's parameters are not always decoded (parameters.added allowed)."
+    expect:
+      features:
+        added:
+          - type: "Chamfer"
+    allow_extra: ["parameters.added"]
+  - id: "cr-21"
+    kind: "feature_add"
+    source: "f7b3d34eca28"
+    source_kind: "part"
+    request: "Cut a 3 mm deep slot across the end of the rod with a pocket."
+    note: "Only the new feature type is judged: the size in the request is not, because a new feature's parameters are not always decoded (parameters.added allowed)."
+    expect:
+      features:
+        added:
+          - type: "Pocket"
+    allow_extra: ["parameters.added"]
+  - id: "cr-22"
+    kind: "feature_add"
+    source: "6769a88c824d"
+    source_kind: "part"
+    request: "Drill a 6 mm through hole in the center of the top face."
+    note: "Only the new feature type is judged: the size in the request is not, because a new feature's parameters are not always decoded (parameters.added allowed)."
+    expect:
+      features:
+        added:
+          - type: "Hole"
+    allow_extra: ["parameters.added"]
+  - id: "cr-23"
+    kind: "feature_add"
+    source: "eaf6890653df"
+    source_kind: "part"
+    request: "Mirror the pad about the YZ plane so the part is symmetric."
+    note: "Only the new feature type is judged: the size in the request is not, because a new feature's parameters are not always decoded (parameters.added allowed)."
+    expect:
+      features:
+        added:
+          - type: "Mirror"
+    allow_extra: ["parameters.added"]
+  - id: "cr-24"
+    kind: "feature_add"
+    source: "cd4ffbd08ab8"
+    source_kind: "part"
+    request: "Repeat the pad three times along X with a 30 mm step (rectangular pattern)."
+    note: "Only the new feature type is judged: the size in the request is not, because a new feature's parameters are not always decoded (parameters.added allowed)."
+    expect:
+      features:
+        added:
+          - type: "Pattern"
+    allow_extra: ["parameters.added"]
+  - id: "cr-25"
+    kind: "instance"
+    source: "8c19aab3c2c7"
+    source_kind: "product"
+    request: "Remove the washer from the screwed-plates assembly."
+    note: "Deleting a component deletes the constraints that use it (constraints.removed allowed)."
+    expect:
+      product_instances:
+        removed:
+          - instance_name: "Washer.1"
+            part_number: "Washer"
+    allow_extra: ["constraints.removed"]
+  - id: "cr-26"
+    kind: "instance"
+    source: "70986705a1ec"
+    source_kind: "product"
+    request: "Delete the fourth copy of Part1 (instance Part1.4) from the assembly."
+    note: "Deleting a component deletes the constraints that use it (constraints.removed allowed)."
+    expect:
+      product_instances:
+        removed:
+          - instance_name: "Part1.4"
+            part_number: "Part1"
+    allow_extra: ["constraints.removed"]
+  - id: "cr-27"
+    kind: "instance"
+    source: "00fe73a09c8c"
+    source_kind: "product"
+    request: "Insert a second camera: one more instance of the part Camara."
+    note: "The new instance's name is CATIA's choice, so only its part number is judged."
+    expect:
+      product_instances:
+        added:
+          - part_number: "Camara"
+  - id: "cr-28"
+    kind: "instance"
+    source: "212c4c2bb7da"
+    source_kind: "product"
+    request: "Move the Wire1 component 50 mm along +X; do not rotate it."
+    expect:
+      product_instances:
+        moved:
+          - instance_name: "Wire1"
+            translation_delta: [50.0, 0.0, 0.0]
+            rotation_delta_deg: 0.0
+  - id: "cr-29"
+    kind: "constraint"
+    source: "4227852e7ed4"
+    source_kind: "product"
+    request: "Delete the offset constraint (Décalage.3) between the mould and the part."
+    expect:
+      constraints:
+        removed:
+          - name: "Décalage.3"
+            type: "Décalage"
+  - id: "cr-30"
+    kind: "constraint"
+    source: "00fe73a09c8c"
+    source_kind: "product"
+    request: "Remove the surface contact constraint between the camera and its support."
+    expect:
+      constraints:
+        removed:
+          - name: "Surface contact.3"
+            type: "Surface contact"
