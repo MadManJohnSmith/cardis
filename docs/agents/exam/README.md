@@ -7,9 +7,9 @@ The scorer is `scripts/agents/run_exam.py`; the exam itself is
 
 ## The frozen commit
 
-Every task starts from `e565e2cad82f0fb4c234db623d9cfe99de06a1cb` (main
-before this exam was committed), so the briefs, seeds and answers here are
-not in the tree a candidate works in. Two tasks add one setup commit
+Every task starts from `e565e2cad82f0fb4c234db623d9cfe99de06a1cb` (a `main`
+commit of 2026-12-15, older than this exam), so the briefs, seeds and answers
+here are not in the tree a candidate works in. Two tasks add one setup commit
 (`seeds/t1.patch`, `seeds/t5.patch`). It is built with a fixed author,
 committer and date, so its id is the same on every machine:
 
