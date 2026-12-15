@@ -97,6 +97,9 @@ NULL_SHIFTS = 8
 INDEPENDENCE = ("duplicate-form", "same-surface", "same-surface-bytes", "same-trim", "independent")
 #: Overlapping flags (``shared_flags``); ``none`` = independent.
 FLAGS = ("duplicate-form", "same-surface", "same-surface-bytes", "same-trim", "none")
+#: Sensitivity only, not an independence level: independent pairs whose trim
+#: pairs differ but lie within this of each other at both ends.
+NEAR_TRIM = 1e-9
 UNBOUNDED = 1e6
 #: ADR-0009 bar for a byte-measured law, and the population floor below which
 #: a rate is reported as unknown.
@@ -123,9 +126,11 @@ FILE_COLUMNS = (
     "pairs_le_tol",
     "pairs_independent",
     "independent_le_tol",
+    "independent_near_trim",
     "verified_edges_nondup",
     "verified_edges",
     "verified_edges_plane_plane",
+    "verified_edges_trim_apart",
     "swap_open_pairs",
     "swap_le_tol",
     "null_pairs",
@@ -394,6 +399,12 @@ def independence(records, first, second) -> str:
     return "independent"
 
 
+def near_trim(first, second) -> bool:
+    """Both trim ends of the two forms within ``NEAR_TRIM`` (sensitivity only)."""
+    (a0, a1), (b0, b1) = first.value.trim, second.value.trim
+    return max(abs(a0 - b0), abs(a1 - b1)) <= NEAR_TRIM
+
+
 def shared_flags(records, first, second) -> tuple[str, ...]:
     """Every input the two forms share (overlapping, unlike ``independence``)."""
     flags = []
@@ -437,7 +448,8 @@ def census_records(E, records):
     flags = collections.Counter()  # (flag, field) -> n, overlapping
     null = collections.Counter()  # (form_pair, surface_pair, field) -> n
     worst = {}
-    edge_uses = verified_any = verified_independent = verified_plane = 0
+    edge_uses = verified_any = verified_independent = verified_plane = verified_apart = 0
+    independent_near = 0
     evaluated_forms = set()
     real_pairs = []
     for record_id in sorted(records):
@@ -465,7 +477,7 @@ def census_records(E, records):
         end_map = E._parameter_map(end[1])
         start_entries = E._parameter_entries(start[1])
         end_entries = E._parameter_entries(end[1])
-        edge_any = edge_strict = edge_plane = False
+        edge_any = edge_strict = edge_plane = edge_apart = False
         for group in _sibling_groups(E, records, curve_id):
             evaluated = []
             for form_id in dict.fromkeys(group):
@@ -492,11 +504,14 @@ def census_records(E, records):
                 if level == "duplicate-form":
                     continue
                 real_pairs.append((record_id, curve_id, first, second))
+                near = level == "independent" and near_trim(first, second)
+                independent_near += near
                 if passed:
                     edge_any = True
                     if level == "independent":
                         edge_strict = True
                         edge_plane = edge_plane or key[1] == "0xc8-0xc8"
+                        edge_apart = edge_apart or not near
                 if is_open(first.value.ends) and is_open(second.value.ends):
                     pairs[key + ("swap_open_pairs",)] += 1
                     swapped = swapped_distance(first.value.ends, second.value.ends)
@@ -504,6 +519,7 @@ def census_records(E, records):
         verified_any += edge_any
         verified_independent += edge_strict
         verified_plane += edge_plane
+        verified_apart += edge_apart
     for first, other in null_pairs(records, real_pairs):
         key = (pair_key(first.kind, other.kind), pair_key(first.surface, other.surface))
         null[key + ("pairs",)] += 1
@@ -519,6 +535,8 @@ def census_records(E, records):
         "verified_any": verified_any,
         "verified_independent": verified_independent,
         "verified_plane": verified_plane,
+        "verified_apart": verified_apart,
+        "independent_near": independent_near,
         "evaluated_forms": len(evaluated_forms),
     }
 
@@ -602,9 +620,11 @@ def aggregate(results):
                     "pairs_le_tol": _sum(file_pairs, "le_tol"),
                     "pairs_independent": _sum(independent, "pairs"),
                     "independent_le_tol": _sum(independent, "le_tol"),
+                    "independent_near_trim": measured["independent_near"],
                     "verified_edges_nondup": measured["verified_any"],
                     "verified_edges": measured["verified_independent"],
                     "verified_edges_plane_plane": measured["verified_plane"],
+                    "verified_edges_trim_apart": measured["verified_apart"],
                     "swap_open_pairs": _sum(file_pairs, "swap_open_pairs"),
                     "swap_le_tol": _sum(file_pairs, "swap_le_tol"),
                     "null_pairs": _sum(measured["null"], "pairs"),
@@ -768,6 +788,17 @@ def build_claims(file_rows, pair_rows, independence_rows, null_rows):
             "a count, not a law; flags overlap; such pairs do not test that input "
             "independently and are left out of every law and presence row",
         )
+    add(
+        "DYN832_pairs_independent_near_trim",
+        f"independent sibling pairs whose (start, end) trim pairs differ but agree within "
+        f"{NEAR_TRIM:g} at both ends",
+        "dev parts, independent pairs",
+        total(file_rows, "pairs_independent"),
+        total(file_rows, "independent_near_trim"),
+        "confirmed",
+        "a count, not a law; sensitivity only, not an independence level (parameter units "
+        "differ by form); DYN832_crv08_presence_trim_apart_dev leaves them out",
+    )
     independent = [r for r in pair_rows if r["independence"] == "independent"]
 
     def law_row(claim, statement, subset, note):
@@ -856,6 +887,14 @@ def build_claims(file_rows, pair_rows, independence_rows, null_rows):
             "dev parts",
             file_rows,
             "verified_edges_plane_plane",
+        ),
+        (
+            "DYN832_crv08_presence_trim_apart_dev",
+            "Dev parts carrying >= 1 decoded p-curve whose two independent sibling forms also "
+            "have trim pairs more than 1e-9 apart and agree at both trim ends within 1e-6 mm",
+            "dev parts",
+            file_rows,
+            "verified_edges_trim_apart",
         ),
     ):
         add(
@@ -959,6 +998,8 @@ def check(out_dir: Path) -> int:
             ("swap_le_tol", "swap_open_pairs"),
             ("null_le_tol", "null_pairs"),
             ("verified_edges_plane_plane", "verified_edges"),
+            ("verified_edges_trim_apart", "verified_edges"),
+            ("independent_near_trim", "pairs_independent"),
             ("verified_edges", "verified_edges_nondup"),
             ("verified_edges_nondup", "edge_uses"),
             ("verified_edges", "independent_le_tol"),
@@ -1087,6 +1128,8 @@ def selftest() -> int:
         independence(records, form(1, 10, (0, 1)), form(3, 12, (0, 2))),
     ]
     cases.append((levels, list(INDEPENDENCE)))
+    cases.append((near_trim(form(1, 10, (0, 1)), form(3, 12, (5e-10, 1))), True))
+    cases.append((near_trim(form(1, 10, (0, 1)), form(3, 12, (0, 1 + 2e-9))), False))
     cases.append(
         (shared_flags(records, form(1, 10, (0, 1)), form(3, 11, (0, 1))), ("same-surface-bytes", "same-trim"))
     )

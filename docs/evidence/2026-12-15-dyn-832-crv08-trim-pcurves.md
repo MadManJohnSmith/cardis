@@ -101,8 +101,9 @@ it needs:
 |---|---|
 | `DYN832_files_read`, `DYN832_e5_index_dev`, `DYN832_pcurve_files_dev` | none (file counts) |
 | `DYN832_pairs_shared_*` | all pairs, one row per shared input (the flags overlap) |
+| `DYN832_pairs_independent_near_trim` | independent pairs (a sensitivity count) |
 | `DYN832_trim_pair_*` (the law rows) | independent pairs only |
-| `DYN832_crv08_presence_*`, `DYN832_verified_edge_uses` | independent pairs only |
+| `DYN832_crv08_presence_*`, `DYN832_verified_edge_uses` | independent pairs only (`_trim_apart_` also drops near-equal trims) |
 | `DYN832_crv08_evaluated_presence_dev` | single forms, no pair |
 | `DYN832_trim_null_cross_edge` | forms of two different edges (below) |
 | `DYN832_sanity_swapped_ends` | non-duplicate pairs whose forms are open |
@@ -126,7 +127,7 @@ Six CSVs under `docs/evidence/data/`:
 
 | CSV | content |
 |---|---|
-| `dyn-832-crv08-files.csv` | per Dev CATPart: status, L2 status, p-curve record counts, edge-uses, evaluated forms, pairs (all and independent), verified edges (any non-duplicate pair, independent pair, independent plane–plane pair), swap sanity, null pairs |
+| `dyn-832-crv08-files.csv` | per Dev CATPart: status, L2 status, p-curve record counts, edge-uses, evaluated forms, pairs (all and independent), independent pairs with near-equal trims, verified edges (any non-duplicate pair, independent pair, independent plane–plane pair, independent pair with trims more than `1e-9` apart), swap sanity, null pairs |
 | `dyn-832-crv08-forms.csv` | per form kind, surface class and stop stage: forms, files |
 | `dyn-832-crv08-pairs.csv` | per form pair, surface pair and independence level: residual bins, rate, worst, swap sanity |
 | `dyn-832-crv08-independence.csv` | per shared input (overlapping flags, `none` = independent): pairs, files, agreeing pairs |
@@ -241,6 +242,7 @@ here). The surfaces without a map are the ones N-254 lists (0xe7, 0xcc,
 | `DYN832_crv08_presence_dev` | 1,381 | 349 | 0.252715 | confirmed |
 | `DYN832_crv08_presence_l2pass_dev` | 1,033 | 328 | 0.317522 | confirmed |
 | `DYN832_crv08_presence_plane_plane_dev` | 1,381 | 260 | 0.188269 | confirmed |
+| `DYN832_crv08_presence_trim_apart_dev` | 1,381 | 344 | 0.249095 | confirmed |
 | `DYN832_crv08_evaluated_presence_dev` | 1,381 | 780 | 0.564808 | candidate |
 | `DYN832_verified_edge_uses` | 295,242 | 48,650 | 0.164780 | candidate |
 
@@ -260,6 +262,11 @@ here). The surfaces without a map are the ones N-254 lists (0xe7, 0xcc,
 - Both presence rows are **floors**, not the construct's prevalence: 875
   Dev parts carry p-curve records, and a part counts only if one of its
   edges has two evaluable, keyed, independent forms that agree.
+- `DYN832_crv08_presence_trim_apart_dev` also leaves out the independent
+  pairs whose trim pairs differ but lie within `1e-9` of each other at both
+  ends (`DYN832_pairs_independent_near_trim`: 10,254 of 52,191 independent
+  pairs). Those are filed as independent because `same-trim` compares
+  exactly; dropping them moves the presence floor from 349 to 344 parts.
 - `DYN832_crv08_evaluated_presence_dev` is the wider reading (one form that
   evaluates at its trim parameters, no second form). It checks the layout
   and the surface map, not the trim, so it stays `candidate`.
@@ -323,10 +330,9 @@ Open points the owner should weigh before accepting it:
   residual near `1e-5` mm may be the writer's approximation; that is an
   inference, not a measurement.
 - **Exact trim equality.** `same-trim` compares the two trim pairs
-  exactly. In a one-off run (not in the CSVs), 10,254 independent pairs had
-  trim values equal within `1e-9` but not exactly; leaving those out too
-  gives 344 parts instead of 349. A tolerance on parameter values was not
-  adopted because the parameter units differ by form.
+  exactly; the `1e-9` reading is reported as a sensitivity row
+  (`DYN832_crv08_presence_trim_apart_dev`), not adopted as a level, because
+  the parameter units differ by form. The law rows are not re-split by it.
 - **The null is one design.** Eight cyclic shifts in record order, forms of
   different edges and curve records. Its agreements are coincident edges;
   a null that kept two edge-uses of one curve record would count those as

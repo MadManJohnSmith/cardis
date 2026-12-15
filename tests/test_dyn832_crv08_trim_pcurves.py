@@ -88,3 +88,14 @@ def test_only_plane_plane_meets_the_bar():
     assert claims["DYN832_trim_pair_plane_plane"]["label"] == "confirmed"
     for claim_id in ("DYN832_trim_pair_law", "DYN832_trim_pair_96_96"):
         assert claims[claim_id]["label"] == "candidate"
+
+
+def test_near_equal_trims_are_a_committed_sensitivity_floor():
+    files = _rows("dyn-832-crv08-files.csv")
+    claims = _claims()
+    near = claims["DYN832_pairs_independent_near_trim"]
+    assert int(near["observations"]) == int(claims["DYN832_trim_pair_law"]["observations"])
+    assert int(near["passes"]) == sum(int(r["independent_near_trim"]) for r in files)
+    apart = claims["DYN832_crv08_presence_trim_apart_dev"]
+    assert int(apart["passes"]) == sum(1 for r in files if int(r["verified_edges_trim_apart"]))
+    assert int(apart["passes"]) <= int(claims["DYN832_crv08_presence_dev"]["passes"])
