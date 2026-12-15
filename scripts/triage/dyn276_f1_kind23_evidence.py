@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Evidence inventory for the 0xf1 kind-2 (torus) and kind-3 (corner) laws (dyn-276).
+"""Evidence inventory for the 0xf1 kind-2/3 (dyn-276) and kind-4 (dyn-827) seams.
 
 Research only, fail-closed: reads the committed dyn-140 0xf1 shadow census
 CSVs (plus the dyn-129 census for context) and decides, per law, whether any
@@ -16,11 +16,23 @@ Outputs (deterministic, byte-identical):
 * ``dyn-276-f1-law-verdicts.csv`` -- one row per claimed law (torus kind-2
   path map, corner-patch kind-3), its verdict and the exact missing input.
 
+``--kind 4`` (dyn-827, N-253) writes the same three CSVs for kind 4 under
+their own names.  Kind 4 carries several blockers, so its summary has one
+``blocker=ALL`` row and then one row per blocker (the blocker counts), and
+its verdict CSV has one row: no kind-4 law has been proposed.
+
+* ``dyn-827-f1-kind4-seams.csv``
+* ``dyn-827-f1-kind4-summary.csv``
+* ``dyn-827-f1-kind4-verdicts.csv``
+
+``--kind`` defaults to ``23``, so the dyn-276 output is unchanged; ``--kind
+all`` runs both families (the registered ``--check``).
+
 Usage::
 
-    python scripts/triage/dyn276_f1_kind23_evidence.py
-    python scripts/triage/dyn276_f1_kind23_evidence.py --summary
-    python scripts/triage/dyn276_f1_kind23_evidence.py --check
+    python scripts/triage/dyn276_f1_kind23_evidence.py [--kind 23|4|all]
+    python scripts/triage/dyn276_f1_kind23_evidence.py --summary [--kind 4]
+    python scripts/triage/dyn276_f1_kind23_evidence.py --check --kind all
     python scripts/triage/dyn276_f1_kind23_evidence.py --selftest
 """
 
@@ -43,6 +55,11 @@ OUT_SUMMARY = "dyn-276-f1-kind23-summary.csv"
 OUT_VERDICTS = "dyn-276-f1-law-verdicts.csv"
 
 KINDS = ("2", "3")
+
+OUT_SEAMS_K4 = "dyn-827-f1-kind4-seams.csv"
+OUT_SUMMARY_K4 = "dyn-827-f1-kind4-summary.csv"
+OUT_VERDICTS_K4 = "dyn-827-f1-kind4-verdicts.csv"
+ALL_BLOCKERS = "ALL"
 
 SEAM_COLUMNS = (
     "kind",
@@ -148,6 +165,53 @@ LAWS = (
 )
 
 
+LAWS_KIND4 = (
+    {
+        "law_id": "kind4-unclaimed",
+        "kind": "4",
+        "unclaimed": True,
+        "claimed_law": "none proposed",
+        "claim_source": (
+            "docs/evidence/2026-12-12-dyn-140-f1-shadow-census.md "
+            "(Kind 4: unmeasured; no law proposed)"
+        ),
+        "missing_input": (
+            "a proposed kind-4 surface law + census evaluation of p-curves on "
+            "kind-4 0xf1 surfaces + paired p-curve endpoint ground truth"
+        ),
+        "exact_gap": (
+            "Unlike kinds 2/3, the dyn-140 census walks kind-4 edges, but it "
+            "skips every candidate p-curve whose surface is a 0xf1 record of "
+            "kind other than 1, so no kind-4 p-curve can be evaluated on its "
+            "own surface. All 257 kind-4 seams end with n_candidates=0: "
+            "not-evaluable 205, tail-0x29 28, edge-ref-shape 16, "
+            "missing-records 7, curve-refs 1. The CSV does not record which "
+            "skip zeroed each not-evaluable row."
+        ),
+        "refutable_by": (
+            "n/a until a kind-4 law is proposed; then one kind-4 seam whose "
+            "evaluated endpoints miss the paired p-curve endpoints by more "
+            "than 1e-6"
+        ),
+    },
+)
+
+FAMILIES = {
+    "23": {
+        "kinds": KINDS,
+        "laws": LAWS,
+        "outputs": (OUT_SEAMS, OUT_SUMMARY, OUT_VERDICTS),
+        "per_blocker": False,
+    },
+    "4": {
+        "kinds": ("4",),
+        "laws": LAWS_KIND4,
+        "outputs": (OUT_SEAMS_K4, OUT_SUMMARY_K4, OUT_VERDICTS_K4),
+        "per_blocker": True,
+    },
+}
+
+
 def read_rows(path: Path):
     with path.open(newline="", encoding="utf-8") as handle:
         return list(csv.DictReader(handle))
@@ -162,13 +226,17 @@ def evidence_state(rows):
     return "none"
 
 
-def law_verdict(state):
+def law_verdict(state, unclaimed=False):
     if state == "none":
+        if unclaimed:
+            return "NO-LAW-CLAIMED (no evaluable seam)"
         return "UNPROVEN-UNREFUTED (no evaluable seam)"
     return "TESTABLE (evaluable seams exist; law not adjudicated here)"
 
 
-def build():
+def build(family="23"):
+    spec = FAMILIES[family]
+    kinds = spec["kinds"]
     seams = read_rows(SEAMS)
     files = read_rows(FILES)
     census129 = read_rows(CENSUS129)
@@ -194,7 +262,7 @@ def build():
 
     seam_rows = []
     kind_rows = {}
-    for kind in KINDS:
+    for kind in kinds:
         rows = [row for row in seams if row["f1_kind"] == kind]
         kind_rows[kind] = rows
         for row in rows:
@@ -221,40 +289,50 @@ def build():
     file_kind1_evaluable = {
         row["sha256"] for row in seams if row["f1_kind"] == "1" and row["evaluable"] == "1"
     }
-    summary_rows = []
-    for kind in KINDS:
-        rows = kind_rows[kind]
+
+    def summary_row(kind, rows, blocker):
         edges = {(row["sha256"], row["edge_id"]) for row in rows}
         shared = edges & kind1_edges
         shared_evaluable = edges & evaluable_kind1
-        blockers = sorted({row["blocker"] for row in rows})
-        if len(blockers) != 1:
-            raise SystemExit(f"kind {kind}: expected one blocker, got {blockers}")
-        summary_rows.append(
-            {
-                "kind": kind,
-                "seams": str(len(rows)),
-                "files": str(len({row["sha256"] for row in rows})),
-                "faces": str(len({row["face_id"] for row in rows})),
-                "surfaces": str(len({row["surface_id"] for row in rows})),
-                "edges": str(len(edges)),
-                "evaluable": str(sum(1 for row in rows if row["evaluable"] == "1")),
-                "exact": str(sum(1 for row in rows if row["exact"] == "1")),
-                "rows_with_residual": str(sum(1 for row in rows if row["residual"])),
-                "max_n_candidates": str(max(int(row["n_candidates"]) for row in rows)),
-                "blocker": blockers[0],
-                "files_with_kind1": str(len({row["sha256"] for row in rows} & file_kind1)),
-                "seams_sharing_edge_with_kind1": str(len(shared)),
-                "files_with_evaluable_kind1": str(
-                    len({row["sha256"] for row in rows} & file_kind1_evaluable)
-                ),
-                "seams_sharing_edge_with_evaluable_kind1": str(len(shared_evaluable)),
-                "evidence_state": evidence_state(rows),
-            }
-        )
+        return {
+            "kind": kind,
+            "seams": str(len(rows)),
+            "files": str(len({row["sha256"] for row in rows})),
+            "faces": str(len({row["face_id"] for row in rows})),
+            "surfaces": str(len({row["surface_id"] for row in rows})),
+            "edges": str(len(edges)),
+            "evaluable": str(sum(1 for row in rows if row["evaluable"] == "1")),
+            "exact": str(sum(1 for row in rows if row["exact"] == "1")),
+            "rows_with_residual": str(sum(1 for row in rows if row["residual"])),
+            "max_n_candidates": str(max(int(row["n_candidates"]) for row in rows)),
+            "blocker": blocker,
+            "files_with_kind1": str(len({row["sha256"] for row in rows} & file_kind1)),
+            "seams_sharing_edge_with_kind1": str(len(shared)),
+            "files_with_evaluable_kind1": str(
+                len({row["sha256"] for row in rows} & file_kind1_evaluable)
+            ),
+            "seams_sharing_edge_with_evaluable_kind1": str(len(shared_evaluable)),
+            "evidence_state": evidence_state(rows),
+        }
+
+    summary_rows = []
+    for kind in kinds:
+        rows = kind_rows[kind]
+        blockers = collections.Counter(row["blocker"] for row in rows)
+        if not spec["per_blocker"]:
+            if len(blockers) != 1:
+                raise SystemExit(f"kind {kind}: expected one blocker, got {sorted(blockers)}")
+            summary_rows.append(summary_row(kind, rows, next(iter(blockers))))
+            continue
+        if "" in blockers:
+            raise SystemExit(f"kind {kind}: {blockers['']} seam rows without a blocker")
+        summary_rows.append(summary_row(kind, rows, ALL_BLOCKERS))
+        for blocker, _ in sorted(blockers.items(), key=lambda item: (-item[1], item[0])):
+            subset = [row for row in rows if row["blocker"] == blocker]
+            summary_rows.append(summary_row(kind, subset, blocker))
 
     verdict_rows = []
-    for law in LAWS:
+    for law in spec["laws"]:
         rows = kind_rows[law["kind"]]
         state = evidence_state(rows)
         verdict_rows.append(
@@ -265,7 +343,7 @@ def build():
                 "evidence_rows": str(len(rows)),
                 "evidence_rows_evaluable": str(sum(1 for row in rows if row["evaluable"] == "1")),
                 "evidence_rows_with_residual": str(sum(1 for row in rows if row["residual"])),
-                "verdict": law_verdict(state),
+                "verdict": law_verdict(state, law.get("unclaimed", False)),
                 "missing_input": law["missing_input"],
                 "exact_gap": law["exact_gap"],
                 "refutable_by": law["refutable_by"],
@@ -276,13 +354,14 @@ def build():
     return seam_rows, summary_rows, verdict_rows
 
 
-def write_csvs(out_dir: Path):
-    seam_rows, summary_rows, verdict_rows = build()
+def write_csvs(out_dir: Path, family="23"):
+    seam_rows, summary_rows, verdict_rows = build(family)
+    out_seams, out_summary, out_verdicts = FAMILIES[family]["outputs"]
     out_dir.mkdir(parents=True, exist_ok=True)
     for name, columns, rows in (
-        (OUT_SEAMS, SEAM_COLUMNS, seam_rows),
-        (OUT_SUMMARY, SUMMARY_COLUMNS, summary_rows),
-        (OUT_VERDICTS, VERDICT_COLUMNS, verdict_rows),
+        (out_seams, SEAM_COLUMNS, seam_rows),
+        (out_summary, SUMMARY_COLUMNS, summary_rows),
+        (out_verdicts, VERDICT_COLUMNS, verdict_rows),
     ):
         with (out_dir / name).open("w", newline="", encoding="utf-8") as handle:
             writer = csv.DictWriter(handle, fieldnames=columns, lineterminator="\n")
@@ -291,14 +370,15 @@ def write_csvs(out_dir: Path):
     return len(seam_rows), len(summary_rows), len(verdict_rows)
 
 
-def check(out_dir: Path = DATA_DIR):
+def check(out_dir: Path = DATA_DIR, family="23"):
     for path in (SEAMS, FILES, CENSUS129):
         if not path.is_file():
             raise SystemExit(f"missing source {path}")
+    out_seams, out_summary, out_verdicts = FAMILIES[family]["outputs"]
     expected = {
-        OUT_SEAMS: SEAM_COLUMNS,
-        OUT_SUMMARY: SUMMARY_COLUMNS,
-        OUT_VERDICTS: VERDICT_COLUMNS,
+        out_seams: SEAM_COLUMNS,
+        out_summary: SUMMARY_COLUMNS,
+        out_verdicts: VERDICT_COLUMNS,
     }
     for name, columns in expected.items():
         path = out_dir / name
@@ -313,11 +393,11 @@ def check(out_dir: Path = DATA_DIR):
                 if len(row) != len(columns):
                     raise SystemExit(f"{path}:{line_no}: width {len(row)}")
     with tempfile.TemporaryDirectory() as tmp:
-        write_csvs(Path(tmp))
+        write_csvs(Path(tmp), family)
         for name in expected:
             if (out_dir / name).read_bytes() != (Path(tmp) / name).read_bytes():
                 raise SystemExit(f"{out_dir / name}: does not reproduce from sources")
-    print(f"ok: {OUT_SEAMS}, {OUT_SUMMARY}, {OUT_VERDICTS} reproduce")
+    print(f"ok: {out_seams}, {out_summary}, {out_verdicts} reproduce")
     return 0
 
 
@@ -330,12 +410,14 @@ def selftest():
     assert evidence_state(residual_only) == "residual-without-evaluable"
     assert law_verdict("none").startswith("UNPROVEN-UNREFUTED")
     assert law_verdict("evaluable").startswith("TESTABLE")
+    assert law_verdict("none", unclaimed=True).startswith("NO-LAW-CLAIMED")
+    assert law_verdict("evaluable", unclaimed=True).startswith("TESTABLE")
     print("ok: selftest (blocked/none, evaluable, residual-only fixtures)")
     return 0
 
 
-def summary():
-    _, summary_rows, verdict_rows = build()
+def summary(family="23"):
+    _, summary_rows, verdict_rows = build(family)
     for row in summary_rows:
         print(
             f"kind {row['kind']}: seams={row['seams']} files={row['files']} "
@@ -355,15 +437,27 @@ def main():
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--selftest", action="store_true")
     parser.add_argument("--summary", action="store_true")
+    parser.add_argument(
+        "--kind",
+        choices=("23", "4", "all"),
+        default="23",
+        help="23 = dyn-276 kind 2/3 (default), 4 = dyn-827 kind 4, all = both",
+    )
     args = parser.parse_args()
+    families = list(FAMILIES) if args.kind == "all" else [args.kind]
     if args.selftest:
         return selftest()
-    if args.check:
-        return check(args.out_dir)
-    if args.summary:
-        return summary()
-    counts = write_csvs(args.out_dir)
-    print(f"wrote {counts[0]} seam rows, {counts[1]} kind rows, {counts[2]} law rows")
+    for family in families:
+        if args.check:
+            check(args.out_dir, family)
+        elif args.summary:
+            summary(family)
+        else:
+            counts = write_csvs(args.out_dir, family)
+            print(
+                f"wrote {counts[0]} seam rows, {counts[1]} kind rows, "
+                f"{counts[2]} law rows ({FAMILIES[family]['outputs'][0]})"
+            )
     return 0
 
 
