@@ -6,10 +6,12 @@
 allocates the next free ``dyn-<id>`` (``scripts/agents/dyn_ids.py --next``,
 N-933) and writes:
 
-* ``docs/evidence/<date>-dyn-<id>-<slug>.md``: the note, with the sections
-  Question, Method and reproduce, Result, What this does NOT show, Reopen
-  criterion (ADR-0008) and Sources.  The Result table sits between two
-  marker comments and is generated from the CSV by the builder;
+* ``docs/evidence/<date>-dyn-<id>-<slug>.md``: the note, with ``sources:``
+  front matter naming its CSV (N-931, checked by
+  ``scripts/agents/check_note_figures.py``) and the sections Question,
+  Method and reproduce, Result, What this does NOT show, Reopen criterion
+  (ADR-0008) and Sources.  The Result table sits between two marker
+  comments and is generated from the CSV by the builder;
 * ``scripts/triage/build_dyn<id>_<slug>.py``: a builder skeleton.  Plain run
   writes ``docs/evidence/data/dyn-<id>-<slug>.csv`` and the note's table
   from ``build()``; ``--check`` recomputes both and fails on any
@@ -94,6 +96,10 @@ def note_text(n: int, slug: str, issue: int, date: str, title: str) -> str:
     builder, data = p["builder"].as_posix(), p["csv"].as_posix()
     begin, end = markers(n)
     return f"""\
+---
+sources:
+  - {data}
+---
 # dyn-{n}: {title} ({date})
 
 Issue #{issue}.
@@ -120,7 +126,10 @@ python {builder} --check
 ## Result
 
 <!-- Every figure in prose is a cell, a row count or arithmetic over the CSV
-(ADR-0008 rule 1).  A negative result is a result: state it. -->
+(ADR-0008 rule 1); list every CSV it comes from under `sources:` at the top.
+scripts/agents/check_note_figures.py checks the integers >= 10, fractions
+and percentages here; tag any other one [derived: <formula>].  A negative
+result is a result: state it. -->
 {begin}
 {end}
 

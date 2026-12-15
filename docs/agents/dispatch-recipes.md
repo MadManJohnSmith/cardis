@@ -97,7 +97,13 @@ files:
   errors, stage-14 F4-F6). This sharpens the #37 CSV-composability
   convention from a merge-time hand-check into a dispatch-time
   obligation; the probes' `--sha16`/`--include-sha16` anchor modes
-  produce the committed anchor CSVs.
+  produce the committed anchor CSVs. Since N-931 (#947, dyn-831) part
+  of it is mechanical: a note dated 2026-12-16 or later declares its
+  CSVs in `sources:` front matter, and `tests/test_check_note_figures.py`
+  fails when an integer >= 10, a fraction or a percentage in its Result
+  section is neither in them nor tagged `[derived: <formula>]`
+  (`scripts/agents/check_note_figures.py`). A figure that passes can
+  still be the wrong cell, so the review still reads them.
 - A classifier or census mechanism whose labels feed a ceiling table
   or an owner decision states, per class, one explicit line — what
   this detector does NOT discriminate (ordering, sign, scope) — and
