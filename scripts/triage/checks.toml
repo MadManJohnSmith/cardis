@@ -962,6 +962,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/dyn820_crv06_bspline_curves.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/dyn821_release_twin_alignment.py"
 args = ["--check"]
 corpus_free = true
