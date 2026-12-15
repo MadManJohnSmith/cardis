@@ -1,7 +1,9 @@
 # Agent entrance exam (N-962, #961)
 
-Five seeded tasks with known outcomes. A model gets `ready-for-agent` work
-only after it passes all five (`docs/agents/model-routing.md`, section 6).
+Five seeded tasks with known outcomes. The rule that a model gets
+`ready-for-agent` work only after it passes all five
+(`docs/agents/model-routing.md`, section 6) is not in force yet: no model has
+been scored, and nothing enforces it until the owner turns it on.
 The scorer is `scripts/agents/run_exam.py`; the exam itself is
 `exam.json` plus the files in this directory.
 

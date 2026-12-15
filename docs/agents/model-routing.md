@@ -195,11 +195,12 @@ Resets documentados: Meta gratis hasta 2026-12-15 (muse §7); OpenCode free «po
 
 ## 6. Examen de entrada (N-962, #961)
 
-- **Regla**: solo un modelo que pasa las 5 tareas del examen de entrada
-  (`docs/agents/exam/README.md`) recibe trabajo `ready-for-agent`. La
-  matriz de §2 dice qué modelo conviene para cada clase de tarea; esta tabla
-  dice cuáles pueden recibirla. Sin fila 5/5, el modelo no recibe trabajo
-  `ready-for-agent`.
+- **Regla (aún no aplicada)**: solo un modelo que pasa las 5 tareas del
+  examen de entrada (`docs/agents/exam/README.md`) recibirá trabajo
+  `ready-for-agent`. La matriz de §2 dice qué modelo conviene para cada clase
+  de tarea; esta tabla dirá cuáles pueden recibirla. La regla entra en vigor
+  cuando el dueño la active con las dos primeras filas registradas; hasta
+  entonces el ruteo sigue como en §2 y nada en el repo la hace cumplir.
 - Una puntuación vale para un target y un nivel de pensamiento; otro nivel es
   otra fila. Se registra con la fecha, el commit del examen (el commit de
   `main` que tenía `docs/agents/exam/`) y el `run.json` que puntuó
@@ -212,8 +213,9 @@ Resets documentados: Meta gratis hasta 2026-12-15 (muse §7); OpenCode free «po
 | Modelo (target) | Nivel | Fecha | Commit del examen | t1 | t2 | t3 | t4 | t5 | Total | run.json |
 |---|---|---|---|---|---|---|---|---|---|---|
 
-Estado al 2026-12-15: ninguna corrida registrada; la tabla se llena con las
-primeras corridas.
+Estado al 2026-12-15: tabla vacía, ninguna corrida registrada. La llena el
+dueño (o quien delegue) con corridas reales de al menos dos modelos
+ruteados (`prepare`, sandbox, `score`); el PR del examen no las hizo.
 
 ---
 
