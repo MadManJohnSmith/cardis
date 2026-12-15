@@ -23,6 +23,17 @@
 //!   pool-bearing files ``P+Q`` lands on a decoded pool vertex
 //!   3,503/5,531 = 0.6333 at 5e-3 mm, against 11/5,531 for P and 38/5,531
 //!   for Q (claim DF-03);
+//! - the unwrapped ``01 01`` polyline lists (E3 grammar, the twin's
+//!   ``catpart.brep.curves.scan_polyline_lists``) are segments only where
+//!   their references resolve under a committed numbering law: in a store
+//!   region whose pool is clean (no ``01 02`` edge group, no ``ff``
+//!   opener) the references are the pool's lexicographic ranks — the
+//!   clean facet path's law (F2, ``facets::lex_rank_map``; E2: the box's
+//!   ``01 01 0c`` list indexes the facets' lex space).  A record
+//!   ``02 <n> <n refs>`` appends its ``n`` points in reference order and
+//!   the ``n - 1`` consecutive pairs as segments.  A composite store's
+//!   references index the merged element space (F8, numbering candidate
+//!   M1), so its lists are counted and never drawn;
 //! - the circle / mid-ring / conic families expose a center and a radius
 //!   but no orientation, so they contribute their center as a point and
 //!   never a guessed polyline;
@@ -47,7 +58,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{grid, store};
+use super::{facets, grid, pool, store};
 
 /// The summary block's honesty labels (the twin's ``KIND``/``SURFACE``).
 pub const KIND: &str = "decoded-carriers";
@@ -146,6 +157,10 @@ const DIR_TOL: f64 = 2e-3;
 const LEN_TOL: f64 = 1e-6;
 /// The canonical ``33 32`` record's 40-B f32le block.
 const LINE_BLOCK_BYTES: usize = 40;
+/// The unwrapped polyline-list tag (E3; the twin's ``UNWRAPPED_TAG``).
+const UNWRAPPED_TAG: &[u8; 2] = b"\x01\x01";
+/// The list record-count bound (the twin's ``MAX_LIST_RECORDS``).
+const MAX_LIST_RECORDS: usize = 5000;
 
 /// One walked ``33 3X`` curve record (BR3 C1 layout).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -250,6 +265,14 @@ pub struct DisplayScan {
     pub segments: Vec<(u32, u32)>,
     pub f32_runs: usize,
     pub f32_points: usize,
+    /// ``01 01`` lists found in the display regions (de-duplicated).
+    pub polyline_lists: usize,
+    /// Their ``02 <n> <n refs>`` records.
+    pub polyline_records: usize,
+    /// Segments the resolvable records contributed.
+    pub polyline_segments: usize,
+    /// Records that contributed nothing (unresolved or fail-closed).
+    pub polyline_skipped: usize,
 }
 
 impl DisplayScan {
@@ -758,6 +781,8 @@ pub fn scan_part(
         skipped += 1;
     }
 
+    let polylines = polyline_carriers(data, &regions, &mut points, &mut segments);
+
     // The empty-scan fallback (#60): a container-less `V5_CFV2` binary
     // (no container-name table, so no located spans and no carriers
     // above) still carries 12-byte f32 point runs in its blocks — the
@@ -807,7 +832,182 @@ pub fn scan_part(
         segments,
         f32_runs,
         f32_points,
+        polyline_lists: polylines.0,
+        polyline_records: polylines.1,
+        polyline_segments: polylines.2,
+        polyline_skipped: polylines.3,
     }
+}
+
+/// One unwrapped ``01 01`` polyline list (the twin's ``PolylineList``).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PolylineList {
+    offset: usize,
+    width: usize,
+    records: Vec<Vec<usize>>,
+}
+
+/// Walk ``count`` records ``02 <n> <n refs>`` with exact end-alignment
+/// (the twin's ``_walk_records``): every record opens with ``0x02`` and
+/// the walk lands exactly on ``end``.
+fn walk_list_records(
+    data: &[u8],
+    mut pos: usize,
+    count: usize,
+    end: usize,
+    width: usize,
+) -> Option<Vec<Vec<usize>>> {
+    let size = data.len();
+    let mut records = Vec::with_capacity(count);
+    for _ in 0..count {
+        if pos + 2 > end || pos + 2 > size || data[pos] != 0x02 {
+            return None;
+        }
+        let n = data[pos + 1] as usize;
+        pos += 2;
+        if pos + width * n > size {
+            return None;
+        }
+        let mut refs = Vec::with_capacity(n);
+        for _ in 0..n {
+            let value = data[pos..pos + width]
+                .iter()
+                .fold(0usize, |acc, &byte| (acc << 8) | byte as usize);
+            refs.push(value);
+            pos += width;
+        }
+        records.push(refs);
+    }
+    (pos == end).then_some(records)
+}
+
+/// Every unwrapped ``01 01 <count>`` list in ``data[lo..hi)`` whose
+/// records end-align on a wrapper or ``hi`` under u8 or u16be refs — the
+/// twin's ``catpart.brep.curves.scan_polyline_lists`` (E3).
+fn scan_polyline_lists(data: &[u8], lo: usize, hi: usize) -> Vec<PolylineList> {
+    let mut ends = store::find_all(data, pool::FULL_WRAP, lo, hi);
+    ends.push(hi);
+    ends.sort_unstable();
+    ends.dedup();
+    let limit = hi.saturating_sub(3);
+    let mut out = Vec::new();
+    let mut at = lo;
+    while let Some(pos) = store::find(data, UNWRAPPED_TAG, at, limit) {
+        let count = data[pos + 2] as usize;
+        if (1..=MAX_LIST_RECORDS).contains(&count) {
+            'ends: for &end in &ends {
+                if end <= pos {
+                    continue;
+                }
+                for width in [1usize, 2] {
+                    if let Some(records) = walk_list_records(data, pos + 3, count, end, width) {
+                        out.push(PolylineList {
+                            offset: pos,
+                            width,
+                            records,
+                        });
+                        break 'ends;
+                    }
+                }
+            }
+        }
+        at = pos + 2;
+    }
+    out
+}
+
+/// A clean pool in walk order and its lex map (``lex[rank]`` = walk
+/// position).
+type CleanPool = (Vec<(f64, f64, f64)>, Vec<usize>);
+
+/// A region's clean pool and its lex map (the twin's ``_clean_pool``):
+/// ``None`` when the pool walk fails, the pool is empty or the region
+/// marks the composite index space (F8).
+fn clean_pool(data: &[u8], lo: usize, hi: usize) -> Option<CleanPool> {
+    let (groups, kinds) = pool::scan_pool_groups(data, lo, hi).ok()?;
+    if pool::has_composite_space(&kinds) {
+        return None;
+    }
+    let flat: Vec<(f64, f64, f64)> = groups
+        .iter()
+        .flat_map(|group| group.vertices.iter().copied())
+        .collect();
+    if flat.is_empty() {
+        return None;
+    }
+    let lex = facets::lex_rank_map(&flat);
+    Some((flat, lex))
+}
+
+/// Append the resolvable ``01 01`` polyline records as segments (the
+/// twin's ``_polylines``): lists de-duplicated by offset (the first
+/// region in sorted order owns a list), walked in byte order.  Returns
+/// ``(lists, records, segments, skipped)``.
+fn polyline_carriers(
+    data: &[u8],
+    regions: &[(usize, usize)],
+    points: &mut Vec<(f64, f64, f64)>,
+    segments: &mut Vec<(u32, u32)>,
+) -> (usize, usize, usize, usize) {
+    let mut owner: BTreeMap<usize, (PolylineList, (usize, usize))> = BTreeMap::new();
+    for &(lo, hi) in regions {
+        for found in scan_polyline_lists(data, lo, hi) {
+            owner.entry(found.offset).or_insert((found, (lo, hi)));
+        }
+    }
+    let mut pools: BTreeMap<(usize, usize), Option<CleanPool>> = BTreeMap::new();
+    let mut records = 0usize;
+    let mut emitted = 0usize;
+    let mut skipped = 0usize;
+    for (found, region) in owner.values() {
+        let resolved = pools
+            .entry(*region)
+            .or_insert_with(|| clean_pool(data, region.0, region.1));
+        for refs in &found.records {
+            records += 1;
+            let Some((flat, lex)) = resolved.as_ref() else {
+                skipped += 1;
+                continue;
+            };
+            match polyline_points(refs, flat, lex, points) {
+                Some((first, count)) => {
+                    for index in first..first + count - 1 {
+                        segments.push((index, index + 1));
+                    }
+                    emitted += count as usize - 1;
+                }
+                None => skipped += 1,
+            }
+        }
+    }
+    (owner.len(), records, emitted, skipped)
+}
+
+/// Append one record's points; ``(first index, count)`` or ``None``
+/// (the twin's ``_polyline``).  Fail-closed: fewer than two references,
+/// a reference outside the pool, a point outside the model envelope or a
+/// coincident consecutive pair leaves ``points`` unchanged.
+fn polyline_points(
+    refs: &[usize],
+    flat: &[(f64, f64, f64)],
+    lex: &[usize],
+    points: &mut Vec<(f64, f64, f64)>,
+) -> Option<(u32, u32)> {
+    if refs.len() < 2 || refs.iter().any(|&r| r >= flat.len()) {
+        return None;
+    }
+    let first = points.len();
+    let mut previous: Option<(f64, f64, f64)> = None;
+    for &r in refs {
+        let index = append_point(points, flat[lex[r]]);
+        let fresh = index.map(|i| points[i as usize]);
+        if fresh.is_none() || fresh == previous {
+            points.truncate(first);
+            return None;
+        }
+        previous = fresh;
+    }
+    Some((first as u32, refs.len() as u32))
 }
 
 /// Walk every ``33 3X`` curve record behind its 7-B header (BR3 C1).
@@ -1015,6 +1215,105 @@ mod tests {
     fn law_holding() -> [f32; 10] {
         // P = (10, 0, 0), Q = (0, 10, 0), the repeated P, |Q| = 10.
         [10.0, 0.0, 0.0, 0.0, 10.0, 0.0, 10.0, 0.0, 0.0, 10.0]
+    }
+
+    /// One ``01 06`` pool group in walk order (the clean-store pool).
+    fn pool_bytes(vertices: &[(f32, f32, f32)]) -> Vec<u8> {
+        let mut data = pool::FULL_WRAP.to_vec();
+        data.extend_from_slice(&[0x01, 0x06, vertices.len() as u8]);
+        for (x, y, z) in vertices {
+            data.extend_from_slice(&[0x05, 0x08, 0x01]);
+            data.extend_from_slice(&x.to_le_bytes());
+            data.extend_from_slice(&y.to_le_bytes());
+            data.extend_from_slice(&z.to_le_bytes());
+        }
+        data
+    }
+
+    /// One unwrapped u8 ``01 01`` list of ``02 <n> <n refs>`` records.
+    fn polyline_list(records: &[&[u8]]) -> Vec<u8> {
+        let mut data = vec![0x01, 0x01, records.len() as u8];
+        for refs in records {
+            data.extend_from_slice(&[0x02, refs.len() as u8]);
+            data.extend_from_slice(refs);
+        }
+        data
+    }
+
+    /// The twin tests' square: lex ranks 0..3 are walk positions 1, 3, 0, 2.
+    const SQUARE: [(f32, f32, f32); 4] = [
+        (10.0, 0.0, 0.0),
+        (0.0, 0.0, 0.0),
+        (10.0, 10.0, 0.0),
+        (0.0, 10.0, 0.0),
+    ];
+
+    fn list_end() -> Vec<u8> {
+        let mut data = pool::FULL_WRAP.to_vec();
+        data.extend_from_slice(&[0x01, 0x06, 0x00]);
+        data
+    }
+
+    #[test]
+    fn a_clean_pool_polyline_list_draws_its_lex_ranked_segments() {
+        let mut data = pool_bytes(&SQUARE);
+        data.extend(polyline_list(&[&[0, 2, 3], &[1, 3], &[1, 1], &[1, 9]]));
+        data.extend(list_end());
+        let mut points = Vec::new();
+        let mut segments = Vec::new();
+        let census = polyline_carriers(&data, &[(0, data.len())], &mut points, &mut segments);
+        assert_eq!(census, (1, 4, 3, 2), "lists, records, segments, skipped");
+        assert_eq!(
+            points,
+            vec![
+                (0.0, 0.0, 0.0),
+                (10.0, 0.0, 0.0),
+                (10.0, 10.0, 0.0),
+                (0.0, 10.0, 0.0),
+                (10.0, 10.0, 0.0),
+            ]
+        );
+        assert_eq!(segments, vec![(0, 1), (1, 2), (3, 4)]);
+    }
+
+    #[test]
+    fn a_composite_store_polyline_list_is_counted_never_drawn() {
+        let mut data = pool_bytes(&SQUARE);
+        data.extend_from_slice(pool::FULL_WRAP);
+        data.extend_from_slice(&[0x01, 0x02, 0x01, 0x02, 0x02, 0x00, 0x02]);
+        data.extend(polyline_list(&[&[0, 2, 3], &[1, 3]]));
+        data.extend(list_end());
+        let mut points = Vec::new();
+        let mut segments = Vec::new();
+        let census = polyline_carriers(&data, &[(0, data.len())], &mut points, &mut segments);
+        assert_eq!(census, (1, 2, 0, 2));
+        assert!(points.is_empty() && segments.is_empty());
+    }
+
+    #[test]
+    fn a_polyline_list_without_a_pool_contributes_nothing() {
+        let mut data = polyline_list(&[&[0, 1], &[1, 2]]);
+        data.extend(list_end());
+        let mut points = Vec::new();
+        let mut segments = Vec::new();
+        let census = polyline_carriers(&data, &[(0, data.len())], &mut points, &mut segments);
+        assert_eq!(census, (1, 2, 0, 2));
+        assert!(points.is_empty() && segments.is_empty());
+    }
+
+    #[test]
+    fn the_list_walk_resolves_u16be_and_rejects_misalignment() {
+        // u16be refs: the u8 walk cannot land on the wrapper, u16be does.
+        let mut data = vec![0x01, 0x01, 0x01, 0x02, 0x02, 0x00, 0x09, 0x01, 0x0c];
+        data.extend(list_end());
+        let lists = scan_polyline_lists(&data, 0, data.len());
+        assert_eq!(lists.len(), 1);
+        assert_eq!(lists[0].width, 2);
+        assert_eq!(lists[0].records, vec![vec![9, 268]]);
+        // One stray byte before the wrapper: no width end-aligns.
+        let mut bad = vec![0x01, 0x01, 0x01, 0x02, 0x02, 0x00, 0x09, 0x01, 0x0c, 0x00];
+        bad.extend(list_end());
+        assert!(scan_polyline_lists(&bad, 0, bad.len()).is_empty());
     }
 
     #[test]

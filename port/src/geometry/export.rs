@@ -1286,6 +1286,19 @@ fn display_fallback(
             scan.bagrep_arrays,
         ),
     });
+    if scan.polyline_segments > 0 {
+        // Additive, only where a list resolved (the twin's suffix): the
+        // sentence above names the 33 32 law as the only segment source,
+        // which stays true on every part without a resolved 01 01 record.
+        let last = warnings.len() - 1;
+        warnings[last].detail.push_str(&format!(
+            "; plus {} segments from {} 01 01 polyline records whose \
+             references are the clean pool's lexicographic ranks (E3 \
+             grammar, F2 numbering)",
+            scan.polyline_segments,
+            scan.polyline_records - scan.polyline_skipped,
+        ));
+    }
     if grid_scan.has_candidates() && grid_scan.refused > 0 {
         let refusals = grid_scan
             .refusals
