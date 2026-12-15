@@ -119,6 +119,15 @@ CRV-08's on the 1,277-file superset ceiling (`C08_trim_curve_ceiling`; the 969 c
 
 **Dated addendum (2026-11-18).** CRV-08 and SRF-07 were adjudicated from `candidate` to `documented-open` on committed ceiling rows (`c636172`), so the L3 headline closes at 23/23 with zero candidates; the paragraphs above describe the state before that adjudication and are kept as history.
 
+**Dated addendum (2026-12-15, N-309, #835).** Recommendation 1-3 below landed without editing the frozen file
+(`docs/evidence/data/**` is add-only and `tests/test_brep_vocabulary.py` pins its 9-field header): the sidecar
+[`brep-construct-vocabulary-provenance.csv`](../evidence/data/brep-construct-vocabulary-provenance.csv) marks each
+of the 23 rows `census-column` (with the census predicate of §1) or `frozen-unreproduced` (the 8 rows of §2.3).
+`tests/test_brep_vocabulary.py` ties the 15 predicates out against `brep-census-files.csv`; the L3 scorer
+(`src/catpart/fitness/l3.py`) publishes `null` census cells for the 8 rows and leaves them out of the corpus-rate
+sums, and `tests/test_fitness_l3.py` fails if any of their frozen counts or rates reaches the document. D1 itself
+(`v1-readiness.md` §6) stays with the owner; this is option (a) without re-freezing.
+
 ## 4. Recommendation
 
 **Freeze as-is, with a disclosure column — do not re-freeze now.**

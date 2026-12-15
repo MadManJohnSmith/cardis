@@ -63,6 +63,16 @@ is still a miscitation.
 A ``pending-merge`` row whose ``evidence`` file does appear while the row is
 still pending fails closed: evidence landed but nobody resolved the row, so
 silently ignoring it would under-report the headline.
+
+Census provenance (N-309, #835)
+-------------------------------
+No committed generator reproduces the census cells of CRV-04, CRV-05, CRV-08
+and SRF-03..07 (``docs/agents/br6-vocabulary-provenance.md`` §2.3). The
+sidecar :data:`PROVENANCE_PATH` marks each frozen row ``census-column`` (with
+the ``brep-census-files.csv`` predicate that reproduces it) or
+``frozen-unreproduced``; the document publishes ``null`` census cells for the
+latter and leaves them out of the corpus-rate sums. The headline is
+count-free, so this withholds numbers without moving L3.
 """
 
 from __future__ import annotations
@@ -79,6 +89,20 @@ from catpart.fitness.history import load_last_accepted_row
 
 #: Repo-relative frozen denominator (BR1 census, ticket #48).
 VOCABULARY_PATH = "docs/evidence/data/brep-construct-vocabulary.csv"
+
+#: Repo-relative per-row provenance of the frozen census cells (N-309, #835).
+#: ``docs/evidence/data/**`` is add-only, so the disclosure the BR6 audit asks
+#: for (``docs/agents/br6-vocabulary-provenance.md`` §4) is a sidecar joined on
+#: ``construct_id`` rather than a column edited into the frozen file.
+PROVENANCE_PATH = "docs/evidence/data/brep-construct-vocabulary-provenance.csv"
+
+#: The frozen cells are regenerated from a ``brep-census-files.csv`` predicate.
+PROVENANCE_CENSUS = "census-column"
+#: No committed generator reproduces the frozen cells: never publish them.
+PROVENANCE_FROZEN_UNREPRODUCED = "frozen-unreproduced"
+PROVENANCE_VALUES: frozenset[str] = frozenset(
+    {PROVENANCE_CENSUS, PROVENANCE_FROZEN_UNREPRODUCED}
+)
 
 #: Repo-relative append-only fitness history (read only; never appended here).
 HISTORY_PATH = "fitness/history.jsonl"
@@ -495,9 +519,10 @@ class ConstructScore:
     evidence: str
     claim_id: str
     note: str
-    corpus_occurrences: int
-    corpus_rate: float
-    rate_l2_pass: float
+    provenance: str
+    corpus_occurrences: int | None
+    corpus_rate: float | None
+    rate_l2_pass: float | None
     citation: dict | None
 
     def to_json(self) -> dict:
@@ -512,6 +537,7 @@ class ConstructScore:
             "note": self.note,
             "citation": self.citation,
             "census": {
+                "provenance": self.provenance,
                 "corpus_occurrences": self.corpus_occurrences,
                 "corpus_rate": self.corpus_rate,
                 "rate_l2_pass": self.rate_l2_pass,
@@ -544,12 +570,24 @@ class L3Score:
         }
 
     @property
+    def census_constructs(self) -> tuple[ConstructScore, ...]:
+        """Rows whose census cells a committed generator reproduces."""
+        return tuple(row for row in self.constructs if row.corpus_occurrences is not None)
+
+    @property
+    def unreproduced(self) -> tuple[str, ...]:
+        """Construct ids whose frozen census cells are withheld."""
+        return tuple(
+            row.construct_id for row in self.constructs if row.corpus_occurrences is None
+        )
+
+    @property
     def presence_slots_used(self) -> int:
-        return sum(row.corpus_occurrences for row in self.constructs)
+        return sum(row.corpus_occurrences or 0 for row in self.census_constructs)
 
     @property
     def presence_slots(self) -> int:
-        return self.total * FULL_CORPUS_PARTS
+        return len(self.census_constructs) * FULL_CORPUS_PARTS
 
     def to_json(self) -> dict:
         """Serialize the document; ``resolved``/``total`` are exact counts."""
@@ -579,10 +617,14 @@ class L3Score:
                 "construct_file_slots_used": self.presence_slots_used,
                 "construct_file_slots": self.presence_slots,
                 "presence_rate": self.presence_slots_used / self.presence_slots,
+                "provenance": PROVENANCE_PATH,
+                "census_constructs": len(self.census_constructs),
+                "withheld_constructs": list(self.unreproduced),
                 "gating": False,
                 "note": (
                     "census file-presence over the full corpus (BR1 columns), "
-                    "construct x part slots; reported, never gating"
+                    "construct x part slots over the census-column rows only; "
+                    "frozen-unreproduced rows are withheld; reported, never gating"
                 ),
             },
             "constructs": [row.to_json() for row in self.constructs],
@@ -823,6 +865,34 @@ def load_vocabulary(
     return rows, hashlib.sha256(raw).hexdigest()
 
 
+def load_provenance(root: Path, construct_ids: list[str]) -> dict[str, str]:
+    """Load the per-row provenance sidecar; fail closed on any gap.
+
+    Every frozen construct must carry exactly one provenance value, in the
+    vocabulary's order, so a row cannot publish its census cells by default.
+    """
+    header, rows = _read_csv(root, PROVENANCE_PATH)
+    for column in ("construct_id", "provenance"):
+        if column not in header:
+            raise L3Error(f"{PROVENANCE_PATH}: missing column {column}")
+    ids = [(row.get("construct_id") or "").strip() for row in rows]
+    if ids != construct_ids:
+        raise L3Error(
+            f"{PROVENANCE_PATH}: construct ids do not match {VOCABULARY_PATH} "
+            "row for row"
+        )
+    provenance: dict[str, str] = {}
+    for construct_id, row in zip(ids, rows):
+        value = (row.get("provenance") or "").strip()
+        if value not in PROVENANCE_VALUES:
+            raise L3Error(
+                f"{PROVENANCE_PATH}:{construct_id}: provenance {value!r} is not one "
+                f"of {', '.join(sorted(PROVENANCE_VALUES))}"
+            )
+        provenance[construct_id] = value
+    return provenance
+
+
 def _check_populations(root: Path) -> None:
     """Cross-check the population constants against committed claim rows."""
     cached: dict[str, list[dict[str, str]]] = {}
@@ -879,6 +949,9 @@ def score_l3(
     root = Path(root)
     rows, vocabulary_sha256 = load_vocabulary(root, registry)
     _check_populations(root)
+    provenance = load_provenance(
+        root, [row["construct_id"].strip() for row in rows]
+    )
 
     by_id = {resolution.construct_id: resolution for resolution in registry}
     cached: dict[str, list[dict[str, str]]] = {}
@@ -906,6 +979,7 @@ def score_l3(
                 f"{VOCABULARY_PATH}:{construct_id}: rate_l2_pass {rate_l2_pass} "
                 "is outside [0, 1]"
             )
+        published = provenance[construct_id] == PROVENANCE_CENSUS
         constructs.append(
             ConstructScore(
                 construct_id=construct_id,
@@ -916,9 +990,10 @@ def score_l3(
                 evidence=resolution.evidence,
                 claim_id=resolution.claim_id,
                 note=resolution.note,
-                corpus_occurrences=occurrences,
-                corpus_rate=occurrences / FULL_CORPUS_PARTS,
-                rate_l2_pass=rate_l2_pass,
+                provenance=provenance[construct_id],
+                corpus_occurrences=occurrences if published else None,
+                corpus_rate=occurrences / FULL_CORPUS_PARTS if published else None,
+                rate_l2_pass=rate_l2_pass if published else None,
                 citation=_resolve_citation(root, resolution, cached) or None,
             )
         )
@@ -953,7 +1028,8 @@ def render_summary(score: L3Score) -> str:
     lines.append(
         "corpus rate (reported, never gating): "
         f"{score.presence_slots_used}/{score.presence_slots} construct-file slots "
-        f"({score.presence_slots_used / score.presence_slots:.4f})"
+        f"({score.presence_slots_used / score.presence_slots:.4f}); "
+        f"{len(score.unreproduced)} frozen-unreproduced rows withheld"
     )
     lines.append("")
 

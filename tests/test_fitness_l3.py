@@ -37,6 +37,9 @@ from catpart.fitness.l3 import (
     FULL_CORPUS_PARTS,
     L2_PASS_PARTS,
     PENDING_MERGE,
+    PROVENANCE_CENSUS,
+    PROVENANCE_FROZEN_UNREPRODUCED,
+    PROVENANCE_PATH,
     RESOLUTION_REGISTRY,
     RESOLVED_OUTCOMES,
     UNRESOLVED_OUTCOMES,
@@ -57,6 +60,7 @@ BR5_CLAIMS = "docs/evidence/data/br5-cgm-nurbs-claims.csv"
 SHELL_CLAIMS = "docs/evidence/data/br6-shell-claims.csv"
 ARTIFACTS = (
     VOCABULARY_PATH,
+    PROVENANCE_PATH,
     BR2_CLAIMS,
     BR3_CLAIMS,
     BR4_CLAIMS,
@@ -221,14 +225,124 @@ def test_corpus_rate_is_reported_alongside_and_never_gates() -> None:
     assert context["gating"] is False
     assert context["corpus_parts"] == FULL_CORPUS_PARTS
     assert context["l2_pass_parts"] == L2_PASS_PARTS
-    assert context["construct_file_slots"] == DENOMINATOR_TOTAL * FULL_CORPUS_PARTS
+    published = [
+        row for row in document["constructs"]
+        if row["census"]["provenance"] == PROVENANCE_CENSUS
+    ]
+    assert context["census_constructs"] == len(published) == 15
+    assert context["construct_file_slots"] == len(published) * FULL_CORPUS_PARTS
     # The headline is the resolved-construct ratio, never the corpus presence
     # rate: a catalogue with a different prevalence cannot move it.
     assert document["headline"]["rate"] == 1.0
     assert document["headline"]["rate"] != context["presence_rate"]
     assert context["construct_file_slots_used"] == sum(
-        row["census"]["corpus_occurrences"] for row in document["constructs"]
+        row["census"]["corpus_occurrences"] for row in published
     )
+
+
+# --- census provenance: the 8 frozen-unreproduced rows (N-309, #835) ------
+
+#: Rows no committed generator reproduces (docs/agents/br6-vocabulary-provenance.md §2.3).
+UNREPRODUCED = (
+    "CRV-04", "CRV-05", "CRV-08", "SRF-03", "SRF-04", "SRF-05", "SRF-06", "SRF-07",
+)
+
+
+def _vocabulary_cells() -> dict[str, tuple[str, str]]:
+    with (REPO_ROOT / VOCABULARY_PATH).open(newline="", encoding="utf-8") as fh:
+        return {
+            row["construct_id"]: (row["corpus_occurrences"], row["rate_l2_pass"])
+            for row in csv.DictReader(fh)
+        }
+
+
+def test_unreproduced_rows_carry_null_census_cells() -> None:
+    score = score_l3(REPO_ROOT)
+    assert score.unreproduced == UNREPRODUCED
+    for row in score.to_json()["constructs"]:
+        census = row["census"]
+        if row["construct_id"] in UNREPRODUCED:
+            assert census == {
+                "provenance": PROVENANCE_FROZEN_UNREPRODUCED,
+                "corpus_occurrences": None,
+                "corpus_rate": None,
+                "rate_l2_pass": None,
+            }
+        else:
+            assert census["provenance"] == PROVENANCE_CENSUS
+            assert census["corpus_occurrences"] is not None
+    context = score.to_json()["corpus_context"]
+    assert context["withheld_constructs"] == list(UNREPRODUCED)
+    assert context["provenance"] == PROVENANCE_PATH
+
+
+def test_unreproduced_counts_are_never_published() -> None:
+    """No frozen count or rate of the 8 rows reaches the document or summary.
+
+    The per-row cells are null, and the corpus-rate sums exclude them: the
+    published slot total equals the sum over the census-column rows alone.
+    """
+    cells = _vocabulary_cells()
+    score = score_l3(REPO_ROOT)
+    document = score.to_json()
+    withheld = sum(int(cells[construct_id][0]) for construct_id in UNREPRODUCED)
+    published = sum(
+        int(count) for construct_id, (count, _) in cells.items()
+        if construct_id not in UNREPRODUCED
+    )
+    context = document["corpus_context"]
+    assert context["construct_file_slots_used"] == published
+    assert context["construct_file_slots_used"] != published + withheld
+    rendered = dumps(score) + render_summary(score)
+    for construct_id in UNREPRODUCED:
+        count, rate = cells[construct_id]
+        row = next(r for r in document["constructs"] if r["construct_id"] == construct_id)
+        census = json.dumps(row["census"])
+        assert count not in census, f"{construct_id} count {count} published"
+        assert rate not in census, f"{construct_id} rate {rate} published"
+    assert f"{published + withheld}/" not in rendered
+    assert "8 frozen-unreproduced rows withheld" in render_summary(score)
+
+
+def _rewrite_provenance(root: Path, edit) -> None:
+    path = root / PROVENANCE_PATH
+    with path.open(newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        header = list(reader.fieldnames or [])
+        rows = list(reader)
+    rows = edit(rows)
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=header, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def test_missing_provenance_sidecar_is_rejected(tmp_path: Path) -> None:
+    root = fixture_root(tmp_path)
+    (root / PROVENANCE_PATH).unlink()
+    with pytest.raises(L3Error):
+        score_l3(root)
+
+
+def test_blank_provenance_does_not_publish_by_default(tmp_path: Path) -> None:
+    root = fixture_root(tmp_path)
+
+    def blank(rows):
+        for row in rows:
+            if row["construct_id"] == "SRF-03":
+                row["provenance"] = ""
+        return rows
+
+    _rewrite_provenance(root, blank)
+    with pytest.raises(L3Error, match="SRF-03: provenance '' is not one of"):
+        score_l3(root)
+
+
+def test_provenance_rows_must_match_the_vocabulary(tmp_path: Path) -> None:
+    root = fixture_root(tmp_path)
+    _rewrite_provenance(root, lambda rows: [r for r in rows if r["construct_id"] != "CRV-08"])
+    with pytest.raises(L3Error, match="do not match"):
+        score_l3(root)
 
 
 def test_no_regret_context_reads_the_last_accepted_row_without_appending() -> None:
