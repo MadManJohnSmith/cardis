@@ -1,0 +1,332 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "change-requests-v1",
+  "title": "Natural-language change requests with expected catpart-diff fields (N-534)",
+  "description": "Read by scripts/agents/change_eval.py. Expected entries are matched field by field against the lists of a version-diff-v1 document; fields not given are not judged.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "judge",
+    "diff_schema",
+    "noise_parameters",
+    "requests"
+  ],
+  "properties": {
+    "schema": {
+      "const": "change-requests-v1"
+    },
+    "judge": {
+      "const": "catpart-diff"
+    },
+    "diff_schema": {
+      "const": "version-diff-v1"
+    },
+    "noise_parameters": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "requests": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "source",
+          "source_kind",
+          "request",
+          "expect"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^cr-[0-9]{2}$"
+          },
+          "kind": {
+            "enum": [
+              "parameter",
+              "feature_add",
+              "feature_remove",
+              "instance",
+              "constraint"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{12}$"
+          },
+          "source_kind": {
+            "enum": [
+              "part",
+              "product"
+            ]
+          },
+          "request": {
+            "type": "string",
+            "minLength": 10
+          },
+          "note": {
+            "type": "string",
+            "minLength": 1
+          },
+          "allow_extra": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "features.added",
+                "features.removed",
+                "features.renamed",
+                "parameters.added",
+                "parameters.removed",
+                "parameters.changed",
+                "constraints.added",
+                "constraints.removed",
+                "product_instances.added",
+                "product_instances.removed",
+                "product_instances.moved",
+                "product_instances.placement_changed"
+              ]
+            }
+          },
+          "expect": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [],
+            "properties": {
+              "features": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "added": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [],
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "type": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  },
+                  "removed": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "name"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "type": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "parameters": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "changed": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "name",
+                        "old",
+                        "new"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "old": {
+                          "type": "number"
+                        },
+                        "new": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  },
+                  "added": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "name"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  },
+                  "removed": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "name"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "value": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "constraints": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "removed": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "name"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "type": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "product_instances": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "added": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [],
+                      "properties": {
+                        "instance_name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "part_number": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  },
+                  "removed": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "instance_name"
+                      ],
+                      "properties": {
+                        "instance_name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "part_number": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  },
+                  "moved": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "instance_name"
+                      ],
+                      "properties": {
+                        "instance_name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "translation_delta": {
+                          "type": "array",
+                          "minItems": 3,
+                          "maxItems": 3,
+                          "items": {
+                            "type": "number"
+                          }
+                        },
+                        "rotation_delta_deg": {
+                          "type": "number"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
