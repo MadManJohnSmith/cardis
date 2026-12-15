@@ -26,6 +26,7 @@ decimals, pass/total counts with thousands separators on the index tiles.
 
 from __future__ import annotations
 
+import csv
 import importlib.util
 import json
 import re
@@ -336,7 +337,7 @@ PROGRESS_PATH = REPO_ROOT / "docs" / "exact-step-progress.md"
 
 def dyn125_all_dev() -> dict[str, str]:
     with DYN125_SUMMARY.open(newline="", encoding="utf-8") as handle:
-        rows = {row["row"]: row for row in __import__("csv").DictReader(handle)}
+        rows = {row["row"]: row for row in csv.DictReader(handle)}
     row = rows["all_dev_parts"]
     assert row["attempted"] == "1381"
     return row
@@ -550,7 +551,7 @@ N401_SUMMARY = REPO_ROOT / "docs" / "evidence" / "data" / "n401-dev-summary.csv"
 
 def test_n401_current_run_is_published_everywhere() -> None:
     with N401_SUMMARY.open(newline="", encoding="utf-8") as handle:
-        rows = {row["row"]: row for row in __import__("csv").DictReader(handle)}
+        rows = {row["row"]: row for row in csv.DictReader(handle)}
     row = rows["all_dev_parts"]
     exact, total = int(row["exact_ok"]), int(row["attempted"])
     assert total == 1381
@@ -610,12 +611,25 @@ def test_baselines_are_the_issue_set_with_sources_that_exist() -> None:
         for key in ("path", "data"):
             if key in b["source"]:
                 assert (REPO_ROOT / b["source"][key]).is_file(), f"{b['id']}: {b['source'][key]}"
-        assert b["status"] in {"current", "superseded"}
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", b["measured"]), b["id"]
+        assert b["status"] in {"current", "superseded", "dated"}
         if b["status"] == "superseded":
             assert base[b["superseded_by"]]["status"] == "current"
             assert base[b["superseded_by"]]["metric"] == b["metric"]
     current = [b["metric"] for b in base.values() if b["status"] == "current"]
-    assert sorted(current) == sorted(["L1", "L2", "L3", "exact", "parity", "parity"])
+    assert sorted(current) == sorted(["L1", "L2", "L3", "exact"])
+
+
+def test_parity_baselines_are_dated_not_current() -> None:
+    # The published parity is the 2026-11-29 run at 93760ce, never re-measured;
+    # dyn-829 later found Python != native Rust on 19 Dev parts.
+    base = baselines()
+    for key in ("parity-rust", "parity-wasm"):
+        b = base[key]
+        assert (b["status"], b["measured"], b["commit"]) == ("dated", "2026-11-29", "93760ce"), key
+    stale = base["parity-rust"]["not_current"]
+    assert (REPO_ROOT / stale["path"]).is_file()
+    assert "1,362 of 1,381" in (REPO_ROOT / stale["path"]).read_text(encoding="utf-8")
 
 
 def test_fitness_baselines_are_the_last_accepted_row() -> None:
@@ -639,7 +653,7 @@ def test_fitness_baselines_are_the_last_accepted_row() -> None:
 
 def _summary_all_dev(path: Path) -> tuple[int, int]:
     with path.open(newline="", encoding="utf-8") as handle:
-        row = next(r for r in __import__("csv").DictReader(handle) if r["row"] == "all_dev_parts")
+        row = next(r for r in csv.DictReader(handle) if r["row"] == "all_dev_parts")
     return int(row["exact_ok"]), int(row["attempted"])
 
 
@@ -653,7 +667,7 @@ def test_exact_and_parity_baselines_are_their_committed_data() -> None:
 
     rust = base["parity-rust"]
     with (REPO_ROOT / rust["source"]["data"]).open(newline="", encoding="utf-8") as handle:
-        outcomes = [r["outcome"] for r in __import__("csv").DictReader(handle)]
+        outcomes = [r["outcome"] for r in csv.DictReader(handle)]
     assert (outcomes.count("match"), len(outcomes)) == (rust["count"], rust["total"])
 
     wasm = base["parity-wasm"]
