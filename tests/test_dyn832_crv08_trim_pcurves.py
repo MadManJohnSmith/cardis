@@ -50,13 +50,37 @@ def test_presence_is_a_dev_floor_under_the_pcurve_ceiling():
     assert int(presence["passes"]) <= int(wider["passes"]) <= int(ceiling["passes"])
 
 
-def test_presence_is_confirmed_only_with_a_negative_control():
+def test_presence_rests_on_the_cross_edge_null_not_the_swap_sanity_check():
     claims = _claims()
-    control = claims["DYN832_trim_control_swapped"]
-    assert control["label"] == "negative"
-    assert int(control["passes"]) == 0
-    for claim_id in ("DYN832_crv08_presence_dev", "DYN832_crv08_presence_l2pass_dev"):
+    null = claims["DYN832_trim_null_cross_edge"]
+    assert null["label"] == "negative"
+    assert int(null["observations"]) >= 30
+    assert int(null["passes"]) / int(null["observations"]) <= 0.02
+    assert "DYN832_trim_control_swapped" not in claims
+    assert claims["DYN832_sanity_swapped_ends"]["statement"].startswith("sanity check")
+    for claim_id in (
+        "DYN832_crv08_presence_dev",
+        "DYN832_crv08_presence_l2pass_dev",
+        "DYN832_crv08_presence_plane_plane_dev",
+    ):
         assert claims[claim_id]["label"] == "confirmed"
+        assert "DYN832_trim_null_cross_edge" in claims[claim_id]["note"]
+        assert "swap" not in claims[claim_id]["note"]
+
+
+def test_presence_counts_only_independent_pairs():
+    files = _rows("dyn-832-crv08-files.csv")
+    claims = _claims()
+    strict = sum(1 for row in files if int(row["verified_edges"]))
+    loose = sum(1 for row in files if int(row["verified_edges_nondup"]))
+    assert int(claims["DYN832_crv08_presence_dev"]["passes"]) == strict <= loose
+    pairs = _rows("dyn-832-crv08-pairs.csv")
+    for law in ("DYN832_trim_pair_law", "DYN832_trim_pair_plane_plane"):
+        assert claims[law]["scope"] == "dev parts, independent pairs"
+    independent = sum(int(r["pairs"]) for r in pairs if r["independence"] == "independent")
+    assert int(claims["DYN832_trim_pair_law"]["observations"]) == independent
+    duplicates = [r for r in pairs if r["independence"] == "duplicate-form"]
+    assert all(int(r["swap_open_pairs"]) == 0 for r in duplicates)
 
 
 def test_only_plane_plane_meets_the_bar():

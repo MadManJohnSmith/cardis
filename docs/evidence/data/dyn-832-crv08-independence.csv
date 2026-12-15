@@ -1,0 +1,6 @@
+shared,pairs,files,le_tol,rate_le_tol
+duplicate-form,2,2,2,1.000000
+same-surface,79,31,79,1.000000
+same-surface-bytes,4407,104,4404,0.999319
+same-trim,28257,284,28025,0.991790
+none,52191,352,48794,0.934912
