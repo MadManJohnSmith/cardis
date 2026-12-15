@@ -363,7 +363,7 @@ def render_tables(images, files, empty) -> str:
     per_file = Counter(_int(f["images"]) for f in scanned)
     lines += ["", "| images per scanned file | files |", "|---|---|"]
     lines += [f"| {k} | {per_file[k]} |" for k in sorted(per_file)]
-    lines += ["", "| empty-mesh preview shows | parts | dyn-822 shape visible: yes | no |",
+    lines += ["", "| empty-mesh preview shows (manual verdict) | parts | dyn-822 shape visible: yes | no |",
               "|---|---|---|---|"]
     for v in VERDICTS:
         rs = [r for r in empty if r["preview_shows"] == v]
@@ -372,7 +372,7 @@ def render_tables(images, files, empty) -> str:
     lines.append(f"| all | {len(empty)} | {sum(r['dyn822_shape_visible'] == 'yes' for r in empty)} | "
                  f"{sum(r['dyn822_shape_visible'] != 'yes' for r in empty)} |")
     shaded = [r for r in empty if r["preview_shows"] == "shaded"]
-    lines += ["", "| sha12 | part | dyn-129 disposition | dyn-822 | what the preview shows |",
+    lines += ["", "| sha12 | part | dyn-129 disposition | dyn-822 | what the preview shows (manual) |",
               "|---|---|---|---|---|"]
     for r in shaded:
         part = r["path"].rsplit("/", 1)[-1].rsplit(".", 1)[0]

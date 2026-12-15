@@ -69,8 +69,10 @@ not a JPEG marker, or the segments run off the file); all 31,883 `42 4D` hits fa
 test. 150 of the 1,703 previews are background only [derived: rows of
 dyn-837-embedded-images.csv with fg_fraction 0].
 
-**Empty-mesh parts: the previews of 9 of 72 show shaded geometry.** 68 of the 72
-have a preview, 4 have none. The 9 `shaded` parts are 8 of the 21
+**Empty-mesh parts: by one reader's eye, the previews of 9 of 72 show shaded
+geometry.** The five verdicts below are that manual judgement (see Method), not
+a measurement; only `blank` (`fg_fraction` 0) and `no-preview` are measured.
+68 of the 72 have a preview, 4 have none. The 9 `shaded` parts are 8 of the 21
 `no-e5-geometry` rows and 1 `e5-candidate-no-link` row; dyn-822 had found
 a shape in 3 of them by plotting float runs, so 6 are new. None of the 39
 `reference-plane-only` rows shows a shaded surface: 23 draw wireframe
@@ -96,7 +98,7 @@ from), 12 only reference symbols, 3 are blank, 1 has no preview.
 | 1 | 1675 |
 | 2 | 14 |
 
-| empty-mesh preview shows | parts | dyn-822 shape visible: yes | no |
+| empty-mesh preview shows (manual verdict) | parts | dyn-822 shape visible: yes | no |
 |---|---|---|---|
 | shaded | 9 | 3 | 6 |
 | wireframe | 34 | 0 | 34 |
@@ -105,7 +107,7 @@ from), 12 only reference symbols, 3 are blank, 1 has no preview.
 | no-preview | 4 | 0 | 4 |
 | all | 72 | 3 | 69 |
 
-| sha12 | part | dyn-129 disposition | dyn-822 | what the preview shows |
+| sha12 | part | dyn-129 disposition | dyn-822 | what the preview shows (manual) |
 |---|---|---|---|---|
 | 314092359a7c | `CAAMaiDumpToolPath123` | no-e5-geometry | yes | shaded rectangular plate with a round hole |
 | 3b9452edecb4 | `CAASfdCreatePlate` | no-e5-geometry | no | long ribbed box drawn filled in green selection highlight |
@@ -142,7 +144,7 @@ Text of the leads (for the owner; not filed):
   on tiny glyphs (e.g. `d3f026591b43`).
 * Only PNG, JPEG and BMP signatures were searched; compressed, other-format
   or split image streams are not seen.
-* No decode, no `src/` change, no metric moves; the local corpus misses 7
+* No geometry decode, no `src/` change, no metric moves; the local corpus misses 7
   Dev products and does not replace the owner's fitness run (ADR-0003).
 
 ## Reopen criterion (ADR-0008)
