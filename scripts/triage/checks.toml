@@ -12,6 +12,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/agents/check_recount_policy.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/agents/dyn_ids.py"
 args = ["--check"]
 corpus_free = true
