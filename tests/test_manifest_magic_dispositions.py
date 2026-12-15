@@ -91,3 +91,9 @@ def test_unknown_magic_value_fails(tmp_path: Path) -> None:
 def test_held_out_rows_are_not_gated(tmp_path: Path) -> None:
     manifest = _manifest(tmp_path, (NEW, "no", "held-out"), ("b" * 64, "", "held-out"))
     assert guard.problems(manifest) == ([], [])
+
+
+def test_unknown_split_value_fails(tmp_path: Path) -> None:
+    manifest = _manifest(tmp_path, (NEW, "no", "Dev"))
+    failures, _ = guard.problems(manifest)
+    assert len(failures) == 1 and "split='Dev'" in failures[0]

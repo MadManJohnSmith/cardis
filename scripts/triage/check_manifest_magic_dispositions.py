@@ -29,8 +29,10 @@ source.  The disposition itself did not change, and this guard reads only the
 ``sha256`` and ``disposition`` columns.
 
 Only ``split == dev`` rows are gated: held-out rows are skipped before any
-of their columns is read (``docs/design/heldout-v2.md`` §5, ADR-0005), since
-giving one a disposition would mean inspecting a held-out file.  The guard
+of their other columns is read (``docs/design/heldout-v2.md`` §5, ADR-0005),
+since giving one a disposition would mean inspecting a held-out file.  A
+``split`` value other than ``dev`` or ``held-out`` fails, since it would
+skip the rule.  The guard
 reads manifest metadata and committed CSVs only, never a corpus file.
 
 Run::
@@ -52,6 +54,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = Path("manifests/corpus-manifest.csv")
 DISPOSITION_SOURCES = (Path("docs/evidence/data/dyn-142-l1-fails.csv"),)
 MAGIC_VALUES = ("yes", "no")
+SPLITS = ("dev", "held-out")
 
 
 def _rows(path: Path) -> list[dict[str, str]]:
@@ -81,10 +84,16 @@ def problems(
     failures: list[str] = []
     covered: list[tuple[str, str, Path]] = []
     for line, row in enumerate(_rows(manifest), start=2):
-        if row.get("split") != "dev":
+        split = row.get("split")
+        if split == "held-out":
+            continue
+        sha = row.get("sha256", "")
+        if split not in SPLITS:
+            failures.append(
+                f"{manifest}:{line}: {sha[:12]} split={split!r} (want dev or held-out)"
+            )
             continue
         magic = row.get("magic_ok")
-        sha = row.get("sha256", "")
         if magic not in MAGIC_VALUES:
             failures.append(
                 f"{manifest}:{line}: {sha[:12]} magic_ok={magic!r} (want yes or no)"
