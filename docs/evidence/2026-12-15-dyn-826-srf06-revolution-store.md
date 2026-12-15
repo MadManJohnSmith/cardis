@@ -51,13 +51,16 @@ those 6 parts come from one repository (`SSadayuki/B31CAADoc`).
 
 ## 2. Scope: where the surface records are
 
-The issue says "located stores". The surface records are not in the
+The issue says "located stores". The decoded surface records are not in the
 `locate_store` bodies. They are E5 records (the `e5 0d` typed object graph of
 [2026-11-22-e5-class-table.md](2026-11-22-e5-class-table.md)) in the part's
 `CATPrtCont` regions. The census runs the same E5 record walker
 (`grid._records`) over the located store spans of every Dev part and finds 0
-records (`DYN826_e5_in_store_spans`). The BR3 `33 3X` families walked in
-those spans are curve records; none is a surface record.
+records (`DYN826_e5_in_store_spans`). What those spans do hold, the BR3
+`33 3X` families, is documented as curve records
+([2026-11-17-br3-curves.md](2026-11-17-br3-curves.md) §2), except `33 36`,
+which BR3 leaves undecoded. This census does not walk those families (§7),
+so it does not rule out a surface record among them.
 
 The population is therefore the E5 record index
 (`e5_planar._record_index`, unchanged). It builds on 875 of the 1,381 Dev
