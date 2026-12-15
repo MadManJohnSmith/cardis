@@ -3,8 +3,8 @@
 Corpus-free: the committed set is valid, the YAML subset reader is strict,
 and the judge, run on a real ``catpart-diff`` document of synthetic bytes,
 passes exactly the outputs that make the requested change and nothing
-else.  The source-file preconditions run only when ``CATPART_CORPUS``
-points at a corpus root.
+else.  The source-file preconditions need the corpus, so they are a CLI
+mode (``change_eval.py --check --corpus ROOT``), not a test here.
 """
 
 from __future__ import annotations
@@ -12,7 +12,6 @@ from __future__ import annotations
 import copy
 import hashlib
 import importlib.util
-import os
 import struct
 import sys
 from pathlib import Path
@@ -198,12 +197,3 @@ def test_expected_entries_need_distinct_matches() -> None:
     actual = [{"name": "Hole"}]
     used, missing = ce._match(actual, [{"name": "Hole"}, {"name": "Hole"}])
     assert used == [0] and missing == [{"name": "Hole"}]
-
-
-# --- the source files (corpus only) ----------------------------------------
-
-
-@pytest.mark.skipif(not os.environ.get("CATPART_CORPUS"), reason="needs CATPART_CORPUS")
-def test_source_preconditions_hold_on_the_corpus() -> None:
-    document = ce.load_set()
-    assert ce.check_corpus(document, Path(os.environ["CATPART_CORPUS"]), ce.manifest_rows()) == []
