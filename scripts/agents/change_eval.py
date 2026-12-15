@@ -33,13 +33,13 @@ the canonical form :func:`dump_yaml` writes.
 Usage::
 
     change_eval.py --check                       # schema, ids, manifest rows, canonical form
-    change_eval.py --check --corpus ROOT         # + preconditions on the source files
+    change_eval.py --check --corpus-root ROOT         # + preconditions on the source files
     change_eval.py --list
-    change_eval.py --judge cr-01 --candidate OUT.CATPart --corpus ROOT [--json]
+    change_eval.py --judge cr-01 --candidate OUT.CATPart --corpus-root ROOT [--json]
     change_eval.py --judge cr-01 --diff-json diff.json [--json]
 
 ``--diff-json`` takes a saved ``catpart-diff SOURCE OUT --json`` document.
-``--check --corpus`` reads Dev source files only (the manifest split is
+``--check --corpus-root`` reads Dev source files only (the manifest split is
 checked first); it never opens a held-out file.
 
 Exit codes: 0 ok / passed; 1 check failed / request failed; 2 usage error
@@ -62,6 +62,7 @@ EVAL_DIR = ROOT / "docs" / "agents" / "change-eval"
 REQUESTS = EVAL_DIR / "requests.yaml"
 SCHEMA = EVAL_DIR / "requests.schema.json"
 MANIFEST = ROOT / "manifests" / "corpus-manifest.csv"
+sys.path.insert(0, str(ROOT / "src"))
 
 SCHEMA_NAME = "change-requests-v1"
 EXPECTED_COUNT = 30
@@ -269,7 +270,6 @@ def manifest_rows(path: Path = MANIFEST) -> dict[str, dict]:
 
 def check_set(document, *, manifest: dict[str, dict] | None = None, text: str | None = None) -> list[str]:
     """Problems with the committed set (empty list: ok).  Corpus-free."""
-    sys.path.insert(0, str(ROOT / "src"))
     from catpart.schema.validate import SchemaError, ValidationError, validate
 
     errors: list[str] = []
@@ -394,7 +394,6 @@ def judge(request: dict, diff: dict, *, source_sha256: str, noise_parameters=())
 
 
 def run_diff(source: Path, candidate: Path) -> dict:
-    sys.path.insert(0, str(ROOT / "src"))
     from catpart.diff import diff_versions
 
     return diff_versions(source.read_bytes(), candidate.read_bytes(), mesh=False).to_dict()
@@ -404,7 +403,6 @@ def run_diff(source: Path, candidate: Path) -> dict:
 
 
 def _source_view(data: bytes) -> dict:
-    sys.path.insert(0, str(ROOT / "src"))
     from catpart.containers import KIND_PRODUCT, detect_kind, parse_container_table
     from catpart.fixtures_assembly import (
         is_constraint_name,
@@ -492,7 +490,6 @@ def value_patch_control(request: dict, data: bytes, source_sha256: str, noise=()
     that ``catpart-diff`` sees the expected change at the decoded value
     site, so the request is judgeable.
     """
-    sys.path.insert(0, str(ROOT / "src"))
     from catpart.diff import diff_versions
     from catpart.parametric.spec_tree import find_value
 
@@ -542,7 +539,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--judge", metavar="ID", help="judge one request")
     p.add_argument("--candidate", type=Path, help="with --judge: the agent's output file")
     p.add_argument("--diff-json", type=Path, help="with --judge: a saved catpart-diff --json document")
-    p.add_argument("--corpus", type=Path, help="corpus root (the directory holding corpus/...)")
+    p.add_argument("--corpus-root", type=Path, help="corpus root (the directory holding corpus/...)")
     p.add_argument("--json", action="store_true", help="with --judge: print the verdict as JSON")
     args = p.parse_args(argv)
 
@@ -561,8 +558,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.check:
         errors = check_set(document, manifest=manifest, text=text)
-        if not errors and args.corpus is not None:
-            errors = check_corpus(document, args.corpus, manifest)
+        if not errors and args.corpus_root is not None:
+            errors = check_corpus(document, args.corpus_root, manifest)
         if errors:
             print(f"change_eval: FAIL, {len(errors)} problem(s):", file=sys.stderr)
             for e in errors:
@@ -572,7 +569,7 @@ def main(argv: list[str] | None = None) -> int:
         for req in document["requests"]:
             kinds[req["kind"]] = kinds.get(req["kind"], 0) + 1
         scope = "schema, ids, Dev manifest rows, canonical form"
-        if args.corpus is not None:
+        if args.corpus_root is not None:
             scope += ", source preconditions, parameter value-patch controls"
         summary = ", ".join(f"{k} {v}" for k, v in sorted(kinds.items()))
         print(f"change_eval: ok, {len(document['requests'])} requests ({summary}); checked {scope}")
@@ -587,9 +584,12 @@ def main(argv: list[str] | None = None) -> int:
     row = manifest[request["source"]]
     try:
         if args.candidate is not None:
-            if args.corpus is None:
-                p.error("--candidate needs --corpus (to read the source file)")
-            source = args.corpus / row["local_path"]
+            if args.corpus_root is None:
+                p.error("--candidate needs --corpus-root (to read the source file)")
+            if row.get("split") != "dev":  # never open a held-out file
+                print(f"change_eval: refusing to open a non-Dev source ({request['source']})", file=sys.stderr)
+                return 2
+            source = args.corpus_root / row["local_path"]
             if source.resolve() == args.candidate.resolve():
                 print("change_eval: the candidate is the source file itself", file=sys.stderr)
                 return 1

@@ -4,7 +4,7 @@ Corpus-free: the committed set is valid, the YAML subset reader is strict,
 and the judge, run on a real ``catpart-diff`` document of synthetic bytes,
 passes exactly the outputs that make the requested change and nothing
 else.  The source-file preconditions need the corpus, so they are a CLI
-mode (``change_eval.py --check --corpus ROOT``), not a test here.
+mode (``change_eval.py --check --corpus-root ROOT``), not a test here.
 """
 
 from __future__ import annotations
@@ -197,3 +197,16 @@ def test_expected_entries_need_distinct_matches() -> None:
     actual = [{"name": "Hole"}]
     used, missing = ce._match(actual, [{"name": "Hole"}, {"name": "Hole"}])
     assert used == [0] and missing == [{"name": "Hole"}]
+
+
+def test_judge_never_opens_a_non_dev_source(monkeypatch, tmp_path) -> None:
+    request = ce.load_set()["requests"][0]
+    rows = ce.manifest_rows()
+    held_out = dict(rows[request["source"]], split="heldout-v2", local_path="missing/source.CATPart")
+    monkeypatch.setattr(ce, "manifest_rows", lambda: {**rows, request["source"]: held_out})
+    opened = []
+    monkeypatch.setattr(ce, "run_diff", lambda *paths: opened.append(paths))
+    candidate = tmp_path / "out.CATPart"
+    candidate.write_bytes(SOURCE)
+    code = ce.main(["--judge", request["id"], "--candidate", str(candidate), "--corpus-root", str(tmp_path)])
+    assert code == 2 and opened == []

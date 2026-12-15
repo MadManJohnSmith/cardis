@@ -35,7 +35,7 @@ how the evaluator checks it.
 
 ## Judging
 
-`change_eval.py --judge ID --candidate OUT --corpus ROOT` runs
+`change_eval.py --judge ID --candidate OUT --corpus-root ROOT` runs
 `catpart.diff.diff_versions(source, OUT, mesh=False)` (the `version-diff-v1`
 document of `catpart-diff SOURCE OUT --json`); `--diff-json FILE` judges a
 saved `catpart-diff --json` document instead. A request passes when:
@@ -78,13 +78,13 @@ prints `{"id", "passed", "failures"}`.
 
 ```sh
 python scripts/agents/change_eval.py --check                 # corpus-free; in scripts/triage/checks.toml
-python scripts/agents/change_eval.py --check --corpus ROOT   # + the source files
+python scripts/agents/change_eval.py --check --corpus-root ROOT   # + the source files
 python scripts/agents/change_eval.py --list
 ```
 
 The corpus-free check validates the schema, the ids (`cr-01` to `cr-30` in
 order), the manifest row of each source (Dev split, kind) and the canonical
-form of the YAML. With `--corpus` it also reads each source file, and only
+form of the YAML. With `--corpus-root` it also reads each source file, and only
 after the Dev split is confirmed:
 
 - **Preconditions.** A changed parameter occurs once in the source with
