@@ -233,6 +233,12 @@ VALID_VARIANTS = (
     # (docs/evidence/2026-11-19-no-surface-fallback.md).
     "geometry-no-surface-points",
     "geometry-no-surface-curves",
+    # N-603 (#900): a clean pool with no facets beside an unwrapped
+    # ``01 01`` polyline list in the same CATPrtCont region; the
+    # references resolve as the pool's lex ranks (F2/E2), so the display
+    # draws their segments, and the out-of-pool and coincident records
+    # contribute nothing.
+    "geometry-no-surface-polyline",
     # Composite-law variants (G6 stage 2c/3d, #34): the identity law
     # decodes both forms; slanted quads, curve-entry loops and the
     # u16be no-repeat rule are the law's shapes.
@@ -438,6 +444,7 @@ GEOMETRY_VARIANTS = (
     "geometry-point-grid",
     "geometry-no-surface-points",
     "geometry-no-surface-curves",
+    "geometry-no-surface-polyline",
     "geometry-seebody-store",
     "geometry-xdoclink-store",
     "geometry-overshoot-tail",
@@ -2962,6 +2969,38 @@ def _no_surface_curves_payload() -> bytes:
     return block + b"\x00" * 64 + records
 
 
+def _no_surface_polyline_payload() -> bytes:
+    """A CATPrtCont block with a clean pool and a ``01 01`` list (N-603).
+
+    The pool holds 4 vertices in walk order (10,0,0), (0,0,0),
+    (10,10,0), (0,10,0), so the lex ranks 0..3 name walk positions
+    1, 3, 0, 2.  The u8 list carries 4 records: a 3-point strip
+    (ranks 0, 2, 3 -> 2 segments), a 2-point segment (ranks 1, 3), a
+    coincident pair (ranks 1, 1 -> no length, skipped) and a pair with a
+    reference outside the pool (rank 9, skipped).  A trailing wrapper
+    (a count-0 ``01 06`` group, not an established pool) ends the list.
+    No facet header, no a5 frame, no grid run: the display route draws
+    5 points and 3 segments.
+    """
+    vertices = ((10.0, 0.0, 0.0), (0.0, 0.0, 0.0), (10.0, 10.0, 0.0), (0.0, 10.0, 0.0))
+    pool = (
+        NESTED_FULL_WRAP
+        + b"\x01\x06"
+        + bytes([len(vertices)])
+        + b"".join(b"\x05\x08\x01" + struct.pack("<3f", *v) for v in vertices)
+    )
+    polyline = (
+        b"\x01\x01\x04"
+        + b"\x02\x03\x00\x02\x03"
+        + b"\x02\x02\x01\x03"
+        + b"\x02\x02\x01\x01"
+        + b"\x02\x02\x01\x09"
+    )
+    end = NESTED_FULL_WRAP + b"\x01\x06\x00"
+    block = storage_property_block(b"CATPrtCont", b"CATContainer")
+    return block + b"\x00" * 64 + pool + polyline + end
+
+
 def _geometry_payload(variant: str) -> bytes:
     """The storage blocks + property preambles + nested store(s).
 
@@ -2988,6 +3027,8 @@ def _geometry_payload(variant: str) -> bytes:
         return _no_surface_points_payload()
     if variant == "geometry-no-surface-curves":
         return _no_surface_curves_payload()
+    if variant == "geometry-no-surface-polyline":
+        return _no_surface_polyline_payload()
     if variant in ("geometry-seebody-store", "geometry-seebody-composite"):
         return _nested_store_block(b"CATSeeBodyCont", _geometry_store(variant))
     if variant == "geometry-seebody-empty":
