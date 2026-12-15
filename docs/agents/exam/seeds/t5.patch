@@ -1,0 +1,13 @@
+diff --git a/src/catpart/identity.py b/src/catpart/identity.py
+index 02a6e74..76628e8 100644
+--- a/src/catpart/identity.py
++++ b/src/catpart/identity.py
+@@ -117,7 +117,7 @@ def _read_name2(buf, blk: int) -> str | None:
+     end = p + 9 + ln2
+     if end >= len(buf) or buf[end] not in TERMINATORS:
+         return None
+-    if ln2 == 0:
++    if ln2 < 0:
+         return None
+     try:
+         decoded = bytes(buf[p + 9 : end]).decode("ascii")
