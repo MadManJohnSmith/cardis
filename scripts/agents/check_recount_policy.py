@@ -46,7 +46,6 @@ BASELINE = ROOT / "docs" / "agents" / "recount-baseline.txt"
 
 _RECOUNT = re.compile(r"recount", re.I)
 _NAME = re.compile(r"^(?:\d{4}-\d{2}-\d{2}-)?dyn-\d+-(?P<target>[a-z]+\d+)", re.I)
-_TARGET_ID = re.compile(r"^(?P<stem>[a-z]+\d+)", re.I)
 
 
 @dataclass(frozen=True)
@@ -62,9 +61,7 @@ def is_recount(name: str) -> bool:
 def target(name: str) -> str | None:
     """The note a recount names after its own id, e.g. ``dyn480``."""
     m = _NAME.match(name)
-    if not m:
-        return None
-    return _TARGET_ID.match(m.group("target")).group("stem").lower()
+    return m.group("target").lower() if m else None
 
 
 def recount_notes(evidence: Path) -> list[str]:
