@@ -1004,6 +1004,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/dyn828_extended_area_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/estimate_dyn279_exact_refresh.py"
 args = ["--check"]
 corpus_free = true
