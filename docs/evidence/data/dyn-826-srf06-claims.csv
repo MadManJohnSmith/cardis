@@ -1,0 +1,20 @@
+claim,statement,scope,observations,passes,rate,label,note
+DYN826_files_read,Dev CATParts read with a matching sha256,dev parts,1381,1381,1.000000,fact,missing locally: 0; sha mismatch: 0
+DYN826_e5_index_dev,parts whose E5 record index builds (CATPrtCont admitted runs),dev parts read,1381,875,0.633599,fact,"e5_planar._record_index, unchanged"
+DYN826_e5_in_store_spans,admitted e5 0d records inside the located store spans,dev parts read,1381,0,0.000000,negative,"records: 0; the surface records live in CATPrtCont, not in the locate_store bodies"
+DYN826_curve_axis_kinds,face surface kinds with a record that references a curve and carries a unit axis,face surface kinds,15,2,0.133333,fact,kinds: 0xd2(133/134);0xd3(16/16)
+DYN826_curve_frame_kinds,"of those, kinds whose records carry an orthonormal right-handed frame",curve+axis kinds,2,1,0.500000,fact,kinds: 0xd3
+DYN826_d3_layout,"0xd3 records that close on the 180-byte layout law (one reference, frame, limits, markers)",0xd3 records,22,22,1.000000,candidate,"all 0xd3 records of the index, face-referenced or not"
+DYN826_d3_profile_evaluable,"0xd3 records whose profile reference evaluates (0x82, or 0xa0/0x98 on a 0xc8 plane, behind at most one 0xc0)",0xd3 layout records,22,22,1.000000,candidate,chains: 0x82:8;0xc0>0x82:8;0xc0>0x98>0xc8:2;0xc0>0x98p>0xc8:2;0xc0>0xa0>0xc8:2
+DYN826_d3_meridian,"profile lies in one plane through the axis line (O, W) within 1e-6 mm",0xd3 evaluable profiles,22,22,1.000000,candidate,independent of the layout law: the profile bytes are another record
+DYN826_d3_v_window,v limits read as a profile parameter offset fall inside the profile domain,0xd3 evaluable profiles,22,22,1.000000,candidate,v_min >= 0 and t0 + v_max <= t1
+DYN826_d3_vertex_support,records with >= 1 L2 mesh vertex within 1e-3 mm of the revolved surface in the u and v windows,0xd3 records with a profile window,22,18,0.818182,candidate,"vertices: v window 21870, u and v windows 21337, control (axis swapped to U) 40"
+DYN826_d3_axis_beats_control,records whose u-and-v-window support exceeds the U-axis control support,0xd3 records with a profile window,22,16,0.727273,candidate,the control asks whether the profile also revolves about U (it lies in a plane containing U too)
+DYN826_srf06_presence_dev,Dev parts with a face whose surface record is 0xd3,dev parts read,1381,6,0.004345,candidate,"label follows the 0xd3 decode, which rests on fewer than 30 records"
+DYN826_srf06_presence_l2pass_dev,Dev L2-pass parts with a face whose surface record is 0xd3,dev L2-pass parts read,1033,4,0.003872,candidate,files CSV covers every part read
+DYN826_exact_ran,Dev parts the exact path (export + refine_face_groups) finished within 300 s,dev parts read,1381,1343,0.972484,fact,statuses: error:ExportError:29;ok:1343;timeout:9
+DYN826_exact_revolution_parts,parts with >= 1 SURFACE_OF_REVOLUTION group from fit_revolution_group,exact-ran parts,1343,182,0.135517,fact,groups: 1154
+DYN826_exact_revolution_with_d3,"of the parts with a fitted revolution, those carrying a 0xd3 face surface",parts with a fitted revolution,182,2,0.010989,candidate,the superset problem: most fitted revolutions are not 0xd3 store surfaces
+DYN826_exact_d3_parts_revolution,"of the exact-ran parts carrying 0xd3, those with a fitted revolution",exact-ran 0xd3 parts,6,2,0.333333,candidate,
+DYN826_exact_axis_agree,fitted revolutions in 0xd3 parts whose axis lies within 0.5 deg and 0.05 mm of a 0xd3 axis line,fitted revolution groups in 0xd3 parts,2,0,0.000000,negative,"reporting bin, not a tolerance"
+DYN826_exact_d3_groups_revolution,"exact-path groups of >= 10 points with >= 90% of them on a 0xd3 surface, fitted as SURFACE_OF_REVOLUTION",groups on a 0xd3 surface (0xd3 parts),16,0,0.000000,negative,fits: B_SPLINE_SURFACE_WITH_KNOTS:1;CYLINDRICAL_SURFACE:2;PLANE:1;unfitted:12; smaller groups (30): CYLINDRICAL_SURFACE:8;PLANE:22
