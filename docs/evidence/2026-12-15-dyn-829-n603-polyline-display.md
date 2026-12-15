@@ -41,8 +41,9 @@ committed one:
 
 The export's `no-surface-display` warning gains one sentence, only on a
 part where a record resolved: `; plus N segments from M 01 01 polyline
-records whose references are the clean pool's lexicographic ranks (E3
-grammar, F2 numbering)`. On every other part the summary is byte-for-byte
+records whose references are read as the clean pool's lexicographic ranks
+(E3 grammar; F2 numbering, a candidate reading for these lists, dyn-829)`.
+On every other part the summary is byte-for-byte
 what it was. No summary key was added (see "Viewer bundle" below).
 
 ## Re-count on Dev

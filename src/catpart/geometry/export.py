@@ -1208,8 +1208,9 @@ def _display_summary(previous, scan, tree, grid_scan) -> tuple[dict, list, list]
         warnings[-1]["detail"] += (
             f"; plus {scan.polyline_segments} segments from "
             f"{scan.polyline_records - scan.polyline_skipped} 01 01 "
-            "polyline records whose references are the clean pool's "
-            "lexicographic ranks (E3 grammar, F2 numbering)"
+            "polyline records whose references are read as the clean "
+            "pool's lexicographic ranks (E3 grammar; F2 numbering, a "
+            "candidate reading for these lists, dyn-829)"
         )
     if grid_scan.has_candidates and grid_scan.refused:
         refusals = ", ".join(

@@ -25,11 +25,14 @@
 //!   for Q (claim DF-03);
 //! - the unwrapped ``01 01`` polyline lists (E3 grammar, the twin's
 //!   ``catpart.brep.curves.scan_polyline_lists``) are segments only where
-//!   their references resolve under a committed numbering law: in a store
+//!   their references resolve under the clean-pool reading: in a store
 //!   region whose pool is clean (no ``01 02`` edge group, no ``ff``
-//!   opener) the references are the pool's lexicographic ranks — the
-//!   clean facet path's law (F2, ``facets::lex_rank_map``; E2: the box's
-//!   ``01 01 0c`` list indexes the facets' lex space).  A record
+//!   opener) the references are read as the pool's lexicographic ranks —
+//!   the clean facet path's law (F2, ``facets::lex_rank_map``; E2: the
+//!   box's ``01 01 0c`` list indexes the facets' lex space).  For these
+//!   lists the reading is a candidate at corpus scale (dyn-829: 0.9643 of
+//!   the resolved segments on Dev MESH parts are mesh edges, below the
+//!   0.98 bar).  A record
 //!   ``02 <n> <n refs>`` appends its ``n`` points in reference order and
 //!   the ``n - 1`` consecutive pairs as segments.  A composite store's
 //!   references index the merged element space (F8, numbering candidate

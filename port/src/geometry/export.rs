@@ -1293,8 +1293,9 @@ fn display_fallback(
         let last = warnings.len() - 1;
         warnings[last].detail.push_str(&format!(
             "; plus {} segments from {} 01 01 polyline records whose \
-             references are the clean pool's lexicographic ranks (E3 \
-             grammar, F2 numbering)",
+             references are read as the clean pool's lexicographic ranks \
+             (E3 grammar; F2 numbering, a candidate reading for these \
+             lists, dyn-829)",
             scan.polyline_segments,
             scan.polyline_records - scan.polyline_skipped,
         ));

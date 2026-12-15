@@ -498,7 +498,8 @@ def test_polyline_list_draws_its_lex_ranked_segments(tmp_path: Path) -> None:
     ]
     assert warning["detail"].endswith(
         "; plus 3 segments from 2 01 01 polyline records whose references "
-        "are the clean pool's lexicographic ranks (E3 grammar, F2 numbering)"
+        "are read as the clean pool's lexicographic ranks (E3 grammar; F2 "
+        "numbering, a candidate reading for these lists, dyn-829)"
     )
 
 
