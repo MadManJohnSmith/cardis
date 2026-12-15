@@ -87,8 +87,8 @@ field's end):
            [ts8][ts8][ts8][000][12][35 zeros]
            (entry +104 u8 0|1, +108 u8, +112 the next entry's space u8,
            Ynext at +113, marker 12 at +148; dyn-830 correction of the
-           earlier `[11 zeros][u8][000][u8][00]` skeleton, which put Ynext
-           at +114)
+           earlier `[11 zeros][u8][000][u8][00]` skeleton, which summed to
+           88 bytes and put Ynext at +115)
     name   u16le len + UTF-16LE chars + NUL char, two framings:
            storage:  len = 2*chars + 2        (e.g. `0e 00 "CATIA1"`)
            property: len = 2*chars + 4 with a marker u16 (3 or 5) before
@@ -112,7 +112,7 @@ Paragraph claims (dyn-830, Dev 1738 tails, 72127 entries):
 | TL-seq-law (W4) | hdr84 seq | seq runs 2, 3, ... in list order — 1806/1818; 100% on both lines wherever entries parse. | established | main scope |
 | (xrec) | xrec13 | `[01][X u32be][Y u32be][Y u32be]` is the region record: X = region start, Y = region length, both absolute file offsets (inference with strong byte corroboration: the two Y copies and the hdr84/fil87 copies agree). The flag byte is `01` on every parsed entry. | established (layout) + open (flag semantics) | every parsed entry |
 | W1 | entry spacing | from name0, each next name starts exactly 184 B after the previous name field's end — holds on walk-complete files; failures are flag-check stops, not model violations. | established (on walk-complete files) | walk-complete main (1070/1516) |
-| S1 | skeleton | markers `6a` at hdr+2, `12` at hdr+48 and at entry+148 (fil+51; the earlier "fil+64" was a misreading, dyn-830) — per-entry 61458/63555 = 0.967. | established | per-entry, corpus |
+| S1 | skeleton | markers `6a` at hdr+2, `12` at hdr+48 and at entry+148 (fil+51; the earlier "fil+64" counted from the xrec start, entry+84) — per-entry 61458/63555 = 0.967. | established | per-entry, corpus |
 | N1 | name field | u16le len + UTF-16LE chars + NUL char; storage form len == 2*chars + 2, property form len == 2*chars + 4 with marker u16 3 or 5; chars >= U+0020. Vocabulary led by `CATStorageProperty`, `CATPropertySets`, then the per-file fixed set `CATIA1`, `Format`, `GesToler`, `Indexe`(d), `Data`, `Project`, `ProjectHeader`, `TimeStamp`, and GUID-derived stream names `Cont_0_1ae0_6991af79_dba` / `0_1ae0_6991af79_dba`. | established | every parsed entry (by construction of the walk) |
 | TL-e1-name / TL-e1-Y94 | first entry | the first catalog entry is named `CATIA1` (98.5% R19 / 98.6% R21 — exceptions are files whose first parsed entry is a `CATStorageProperty` region, on both lines) and its region length is 94 (100% on both lines). | established | R19/R21 + main scope |
 | (ts8) | hdr84/fil87 | three 8-byte time-like values repeated within an entry and across its neighbours; semantics open. | open | every parsed entry |

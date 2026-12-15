@@ -98,14 +98,15 @@ Reading the table:
 ### Layout correction (fil87)
 
 The fil87 skeleton in tail-catalog.md 2.3 (`[11 zeros][u8][000][u8][00]
-[Ynext]...`) puts `Ynext` at entry +114; the bytes put it at +113. Measured
-layout (entry-relative): zeros +97..+104; u8 at +104 (0 or 1, open); zeros
+[Ynext]...`) sums to 88 bytes and puts `Ynext` at entry +115; the bytes
+put it at +113. Measured layout (entry-relative): zeros +97..+104; u8 at +104 (0 or 1, open); zeros
 +105..+108; u8 at +108 (open); zeros +109..+112; u8 at +112 equal to the
 next entry's hdr84 space u8 (+12) on every consecutive primary pair (see
 table); `Ynext` u32be at +113 (W3 reads it there:
 `scripts/triage/decode_tail_region.py` uses `base + 113`); zeros
 +117..+121; three ts8 at +121/+129/+137; zeros +145..+148; marker `12` at
-+148 (S1's "fil+64" is entry +148 = fil +51); 35 zeros. The entry-0 root
++148 (S1's "fil+64" counts from the xrec start: entry +84 + 64 = +148 =
+fil +51); 35 zeros. The entry-0 root
 record extends TL-e0-laws' `[01][X0][u32be 0][ts8]` to its full 72 bytes:
 `[01][X0 u32be][u32be 0][ts8 x3][000][12][35 zeros]`. The page is corrected
 to this layout.
