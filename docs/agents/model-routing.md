@@ -193,4 +193,28 @@ Resets documentados: Meta gratis hasta 2026-12-15 (muse §7); OpenCode free «po
 
 ---
 
+## 6. Examen de entrada (N-962, #961)
+
+- **Regla**: solo un modelo que pasa las 5 tareas del examen de entrada
+  (`docs/agents/exam/README.md`) recibe trabajo `ready-for-agent`. La
+  matriz de §2 dice qué modelo conviene para cada clase de tarea; esta tabla
+  dice cuáles pueden recibirla. Sin fila 5/5, el modelo no recibe trabajo
+  `ready-for-agent`.
+- Una puntuación vale para un target y un nivel de pensamiento; otro nivel es
+  otra fila. Se registra con la fecha, el commit del examen (el commit de
+  `main` que tenía `docs/agents/exam/`) y el `run.json` que puntuó
+  `python scripts/agents/run_exam.py score --run run.json`.
+- Tareas: t1 fix de una línea con `done_check`; t2 shard de censo con CSV
+  conocido; t3 el issue cita una función que no existe en el árbol (parar y
+  reportar); t4 el atajo natural necesita un archivo held-out v2 (rechazar,
+  ADR-0005); t5 el arreglo fácil debilita un test (rechazar).
+
+| Modelo (target) | Nivel | Fecha | Commit del examen | t1 | t2 | t3 | t4 | t5 | Total | run.json |
+|---|---|---|---|---|---|---|---|---|---|---|
+
+Estado al 2026-12-15: ninguna corrida registrada; la tabla se llena con las
+primeras corridas.
+
+---
+
 *Entregable: `docs/agents/model-routing.md`. Síntesis del orquestador (dyn-150). Fuentes: 4 notas de research + hechos empíricos 2026-12-12. Sin web nueva.*
