@@ -232,8 +232,12 @@ def measure(blob: bytes):
     return w, h, im.mode, round(fg / (w * h), 4)
 
 
-def find_images(data: bytes):
-    """Signature hits per type and the accepted images, by offset."""
+def find_images(data: bytes, decode=measure):
+    """Signature hits per type and the accepted images, by offset.
+
+    ``decode`` (default ``measure``) returns the image measures or None; a
+    test can pass a stub so the boundary parsers run without Pillow.
+    """
     hits: dict[str, list[int]] = {
         t: [m.start() for m in re.finditer(re.escape(s), data)] for t, s in SIGNATURES.items()
     }
@@ -244,7 +248,7 @@ def find_images(data: bytes):
         size = SIZERS[kind](data, off)
         if size is None:
             continue
-        m = measure(data[off : off + size])
+        m = decode(data[off : off + size])
         if m is None:
             continue
         spans.append((off, off + size))
