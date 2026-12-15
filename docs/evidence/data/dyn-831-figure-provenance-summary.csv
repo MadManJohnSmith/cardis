@@ -1,0 +1,18 @@
+metric,value
+notes measured,20
+notes without a Result section,5
+notes with a Result section,15
+figures checked,870
+integers,757
+fractions,40
+percentages,73
+"figures flagged, strict model",73
+"flag rate, strict model",8.4%
+"figures flagged, grouped model (shipped)",47
+"flag rate, grouped model (shipped)",5.4%
+"notes with a Result section and a flag, grouped model",10
+notes that would fail the gate (a flag or no Result section),15
+"figures that pass, grouped model",823
+"of those, a +1 drift is flagged",281
++1 drift catch rate,34.1%
+decision (block when the shipped flag rate is under 10%),block new notes
