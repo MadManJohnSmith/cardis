@@ -22,7 +22,10 @@ carry a pinned geometry kind once the framing requirement is dropped?
 ## Method (`scripts/triage/build_dyn843_container_kind_probe.py`)
 
 Frame: the `CATSeeBodyCont` and `CATXDocLinkCont` rows of
-`dyn-151-store-probes-blocks.csv`, one output row per (part, block). Every
+`dyn-151-store-probes-blocks.csv`, one output row per (part, block). The 3
+`CATXDocLinkCont` parts also carry a `CATSeeBodyCont` block, and 3 of the
+dyn-151 parts (`CAA-Rod-Part`, `fou`, `CAAPriPocket`) carry neither block,
+so they have no row here. Every
 part is Dev (the builder refuses any other split before opening a file) and
 its bytes are checked against the manifest sha256.
 
@@ -98,6 +101,15 @@ any, is not in these blocks under the current decode families.
 - Corpus figures come from the local Dev copy (1,744 of 1,751 Dev files
   present; the 7 absent are CATProducts, every CATPart is present) and do not
   replace the owner's fitness run (ADR-0003). Held-out v2 was not touched.
+
+## Reopen criterion (ADR-0008)
+
+Reopen when a new or widened decode family (a pinned law for the raw
+`04 04 fd ff` nodes or the bag-rep tokens these blocks carry) is committed,
+or a pinned kind's gate is loosened: re-run this probe and `--control`, and
+a kind that then reads `<kind> found at offset <X>` in frame blocks of at
+least 2 parts reopens the `src/` question (the issue's bar). A change of the dyn-151 B3 region
+law (the builder fails if a region length differs) also reopens it.
 
 ## Data and reproduction
 
