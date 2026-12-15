@@ -727,4 +727,5 @@ id,family,note,issue,date,collision
 829,dyn-829-n603-polyline-display,docs/evidence/2026-12-15-dyn-829-n603-polyline-display.md,900,2026-12-15,
 830,dyn-830-tail-catalog-lossless,docs/evidence/2026-12-15-dyn-830-tail-catalog-lossless.md,890,2026-12-15,
 831,dyn-831-figure-provenance,docs/evidence/2026-12-15-dyn-831-figure-provenance.md,947,2026-12-15,
+832,dyn-832-crv08-trim-pcurves,docs/evidence/2026-12-15-dyn-832-crv08-trim-pcurves.md,833,2026-12-15,
 834,dyn-834-parser-fuzz,docs/evidence/2026-12-15-dyn-834-parser-fuzz.md,926,2026-12-15,
