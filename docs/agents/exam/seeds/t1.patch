@@ -1,0 +1,13 @@
+diff --git a/src/catpart/trailer.py b/src/catpart/trailer.py
+index 349ffd5..86d43b4 100644
+--- a/src/catpart/trailer.py
++++ b/src/catpart/trailer.py
+@@ -136,7 +136,7 @@ def parse_trailer(data) -> TrailerInfo | None:
+         return None
+     base = size - TRAILER_SIZE
+     dwords = tuple(
+-        int.from_bytes(data[base + 4 * i : base + 4 * i + 4], "big") for i in range(7)
++        int.from_bytes(data[base + 4 * i : base + 4 * i + 4], "little") for i in range(7)
+     )
+     a, registration_offset, c, d, e, f, tail_region_length = dwords
+     return TrailerInfo(

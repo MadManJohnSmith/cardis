@@ -12,6 +12,20 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/agents/change_eval.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/agents/check_recount_policy.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/agents/dyn_ids.py"
 args = ["--check"]
 corpus_free = true
@@ -500,6 +514,34 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn825_reference_plane_no_bounded_face.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn829_n603_polyline_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn831_figure_provenance.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn837_embedded_previews.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/check_assembly_graph_csvs.py"
 args = []
 corpus_free = true
@@ -693,6 +735,13 @@ script = "scripts/triage/check_issue83_wave6_csvs.py"
 args = []
 corpus_free = true
 seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_manifest_magic_dispositions.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
 status = "green"
 
 [[check]]
@@ -956,7 +1005,7 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/dyn276_f1_kind23_evidence.py"
-args = ["--check"]
+args = ["--check", "--kind", "all"]
 corpus_free = true
 seconds = 0.1
 status = "green"
@@ -990,6 +1039,27 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/dyn826_srf06_revolution_store.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn828_extended_area_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn832_crv08_trim_pcurves.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/estimate_dyn279_exact_refresh.py"
 args = ["--check"]
 corpus_free = true
@@ -1001,6 +1071,13 @@ script = "scripts/triage/gen_exact_surfaces_parity.py"
 args = ["--check"]
 corpus_free = false
 seconds = 11.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/measure_dyn830_tail_catalog_lossless.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
 status = "green"
 
 [[check]]

@@ -33,8 +33,9 @@ DEFAULT_OUT = REPO_ROOT / "port" / "tests" / "fixtures" / "mod.rs"
 
 #: The §7 step 6 subset: the canonical store, one corrupted variant per
 #: classified class, the composite curve-entry shape (the §2.3 curve
-#: exposure at the boundary), the two no-surface display shapes (the
-#: points / curve-segment typed arrays of the 2026-11-19 fallback), and
+#: exposure at the boundary), the no-surface display shapes (the
+#: points / curve-segment typed arrays of the 2026-11-19 fallback and the
+#: N-603 ``01 01`` polyline segments), and
 #: the short-file inspect refusal. Each row: the Rust const name, the
 #: fixtures_gen variant (None = the A2 canonical front end without a
 #: nested store), a short prose note.
@@ -83,6 +84,13 @@ SUBSET: list[tuple[str, str | None, str]] = [
         "geometry-no-surface-curves",
         "the no-surface display fallback: one law-pinned 33 32 segment "
         "plus one decoded circle center (2026-11-19)",
+    ),
+    (
+        "NO_SURFACE_POLYLINE",
+        "geometry-no-surface-polyline",
+        "the no-surface display fallback: an 01 01 polyline list whose "
+        "references are a clean pool's lex ranks, drawn as 3 segments "
+        "(N-603)",
     ),
     (
         "SHORT_FILE",

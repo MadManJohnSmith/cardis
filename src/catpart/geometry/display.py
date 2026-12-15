@@ -23,6 +23,21 @@ never a surface reconstruction:
   ``P+Q`` lands on a decoded pool vertex 3,503/5,531 = 0.6333 of the
   time at 5e-3 mm, against 11/5,531 for P and 38/5,531 for Q (claim
   DF-03);
+- the unwrapped ``01 01`` polyline lists (E3 grammar,
+  ``catpart.brep.curves.scan_polyline_lists``) are segments only where
+  their references resolve under the clean-pool reading: in a store
+  region whose pool is CLEAN (no ``01 02`` edge group, no ``ff`` opener —
+  ``pool.has_composite_space`` false) the references are read as the
+  pool's lexicographic ranks, the law the clean facet path decodes with
+  (F2, ``facets.lex_rank_map``; E2: the box's ``01 01 0c`` list indexes
+  the facets' lex space, 12/12 edges).  For these lists the reading is a
+  candidate at corpus scale (dyn-829: 0.9643 of the resolved segments on
+  Dev MESH parts are mesh edges, below the 0.98 bar).  A record
+  ``02 <n> <n refs>``
+  appends its ``n`` points in reference order and the ``n - 1``
+  consecutive pairs as segments.  On a composite store the references
+  index the merged element space (F8), whose numbering is a candidate
+  law (M1), so its lists are counted and never drawn;
 - the circle / mid-ring / conic families (``33 37`` / ``33 33`` /
   ``33 38``) expose a center and a radius but **no orientation**, so they
   contribute their decoded center as a point and never a guessed circle
@@ -42,7 +57,10 @@ never a surface reconstruction:
 Fail-closed rules: a malformed record (short payload, non-finite or
 out-of-envelope field, failed direction/length law) contributes nothing
 and is counted as skipped; a run whose count is not a multiple of three
-contributes nothing; a framed array must pass every gate of the
+contributes nothing; a polyline record contributes nothing unless its
+region's pool is clean, every reference is inside the pool, every point
+is model-scale and no consecutive pair coincides; a framed array must
+pass every gate of the
 count-first measurement (declared count, all-clean block, block ends
 where the clean run ends, non-zero share, no fill run) or contributes
 nothing; a part with no displayable carrier keeps its pre-display
@@ -62,7 +80,7 @@ import struct
 from array import array
 from itertools import accumulate
 
-from catpart.geometry import grid, store
+from catpart.geometry import facets, grid, pool, store
 from catpart.geometry.errors import ExportError
 
 #: The display arrays carry f32 coordinates (the viewer's precision).
@@ -203,6 +221,10 @@ class DisplayScan:
     segments: tuple[tuple[int, int], ...]
     f32_runs: int = 0
     f32_points: int = 0
+    polyline_lists: int = 0
+    polyline_records: int = 0
+    polyline_segments: int = 0
+    polyline_skipped: int = 0
 
     @property
     def has_carriers(self) -> bool:
@@ -691,6 +713,8 @@ def scan_part(data, spans=(), pool_points=()) -> DisplayScan:
         # 33 36 is out of decode scope (no established payload form).
         skipped += 1
 
+    polylines = _polylines(data, regions, curves, points, segments)
+
     # The empty-scan fallback (#60): a container-less ``V5_CFV2`` binary
     # (no container-name table, so no located spans and no carriers above)
     # still carries 12-byte f32 point runs in its body/geometry blocks —
@@ -733,7 +757,91 @@ def scan_part(data, spans=(), pool_points=()) -> DisplayScan:
         segments=tuple(segments),
         f32_runs=f32_runs,
         f32_points=f32_points,
+        polyline_lists=polylines[0],
+        polyline_records=polylines[1],
+        polyline_segments=polylines[2],
+        polyline_skipped=polylines[3],
     )
+
+
+def _clean_pool(data, lo: int, hi: int):
+    """The region's clean pool and its lex map, or ``None``.
+
+    The references of a clean store are the pool's lexicographic ranks
+    (F2/E2, the clean facet path's law).  A region whose pool walk fails,
+    whose pool is empty, or that marks the composite index space (an
+    ``01 02`` edge group or an ``ff`` opener, F8) has no committed
+    numbering for its references.
+    """
+    try:
+        groups, kinds = pool.scan_pool_groups(data, lo, hi)
+    except ExportError:
+        return None
+    if pool.has_composite_space(kinds):
+        return None
+    flat = [vertex for group in groups for vertex in group.vertices]
+    if not flat:
+        return None
+    return flat, facets.lex_rank_map(flat)
+
+
+def _polylines(data, regions, curves, points, segments) -> tuple[int, int, int, int]:
+    """Append the resolvable ``01 01`` polyline records as segments.
+
+    Lists are found by :func:`catpart.brep.curves.scan_polyline_lists` in
+    every display region, de-duplicated by offset (the first region in
+    sorted order owns a list, as with the curve records) and walked in
+    byte order.  Returns ``(lists, records, segments, skipped)`` where
+    ``skipped`` counts the records that contributed nothing.
+    """
+    owner: dict[int, tuple[object, int, int]] = {}
+    for lo, hi in regions:
+        for found in curves.scan_polyline_lists(data, lo, hi):
+            owner.setdefault(found.offset, (found, lo, hi))
+    pools: dict[tuple[int, int], object] = {}
+    records = 0
+    emitted = 0
+    skipped = 0
+    for offset in sorted(owner):
+        found, lo, hi = owner[offset]
+        key = (lo, hi)
+        if key not in pools:
+            pools[key] = _clean_pool(data, lo, hi)
+        resolved = pools[key]
+        for _n, refs in found.records:
+            records += 1
+            if resolved is None:
+                skipped += 1
+                continue
+            pair = _polyline(refs, resolved[0], resolved[1], points)
+            if pair is None:
+                skipped += 1
+                continue
+            first, count = pair
+            for index in range(first, first + count - 1):
+                segments.append((index, index + 1))
+            emitted += count - 1
+    return len(owner), records, emitted, skipped
+
+
+def _polyline(refs, flat, lex, points) -> tuple[int, int] | None:
+    """Append one record's points; ``(first index, count)`` or None.
+
+    Fail-closed: fewer than two references, a reference outside the
+    pool, a point outside the model envelope or a coincident consecutive
+    pair (no length) leaves ``points`` unchanged.
+    """
+    if len(refs) < 2 or any(ref >= len(flat) for ref in refs):
+        return None
+    first = len(points)
+    previous = None
+    for ref in refs:
+        index = _append_point(points, flat[lex[ref]])
+        if index is None or points[index] == previous:
+            del points[first:]
+            return None
+        previous = points[index]
+    return first, len(refs)
 
 
 def _line(record, curves, data, points) -> tuple[int, int] | None:

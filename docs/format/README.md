@@ -12,7 +12,7 @@ not implemented"). One page per structural area:
 | Page | Structural area | Parser status |
 |---|---|---|
 | [header.md](header.md) | Outer header (bytes 0-32) + the CNEXTINFOS version marker | parsed (`catpart.header`, `catpart.version`) |
-| [tail-catalog.md](tail-catalog.md) | The `CATIA_V5 CB0001\0` tail region: the named-region catalog | documented, not parsed |
+| [tail-catalog.md](tail-catalog.md) | The `CATIA_V5 CB0001\0` tail region: the named-region catalog | parsed (`catpart.tail_catalog`, lossless parse + serialise; no schema v1 field) |
 | [container-table.md](container-table.md) | Container-name table records, kind law K1, container-tree resolution | parsed (`catpart.containers`) |
 | [trailer.md](trailer.md) | Trailer (last 36 bytes) + writer registration block | parsed (`catpart.trailer`) |
 | [payload-blocks.md](payload-blocks.md) | CATStorageProperty block model, CATIA identity block, `document_name`, units negative | `document_name` parsed (`catpart.identity`); the rest documented, not parsed |
@@ -66,7 +66,7 @@ implements per page:
 | Page | L1 implements | Stays documented, not parsed |
 |---|---|---|
 | header.md | `catpart.header`: magic, dword8, dword12, ff8 flag, dword16/dword20 (as-is on the dual variant). `catpart.version`: the CNEXTINFOS marker (8 KB window, 64 KB fallback, `unknown` bucket) | bytes 24-32; the dual-region dwords' semantics |
-| tail-catalog.md | nothing (only trailer G reaches the output, as `tail_region_length`) | the whole catalog: entry walk, region records, tiling, space flag, generations |
+| tail-catalog.md | nothing (only trailer G reaches the output, as `tail_region_length`); outside L1, `catpart.tail_catalog` parses the whole catalog losslessly (preamble, entry 0, entries, end block, trailer record) | the semantics of the open fields (ts8, the 8 header bytes, M's driver, the fil87 u8 slots, the cntB high byte); the entry-0 M-quantum body, resync skips and trailing bytes stay carried opaque; tiling, space flag and generations are reported by the evidence, not by the parser |
 | container-table.md | `catpart.containers`: the anchor scan (2 MB window), full-record validation (T3 constants, f3 vocabulary, T1 padding + f10), the 7-field record; `detect_kind` (law K1) => `containers[]` + `kind` | the directory table (3.3); any tree model — the documented negative (3.5): no tree field, `parent_name` reported as the measured annotation |
 | trailer.md | `catpart.trailer`: the last-36-bytes model (7 big-endian dwords) + the registration block when byte-exact; null when no `CB__END\0` | the registration tag's meaning and the `041803` code (open); field semantics are invariant-enforced, not parser-enforced |
 | payload-blocks.md | `catpart.identity`: `document_name` via the fixed identity-block walk (D1/D2), null-safe | the block model, region rule, GUID join, framing families, cardinality laws |
