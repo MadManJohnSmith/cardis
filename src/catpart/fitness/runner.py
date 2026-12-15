@@ -33,7 +33,11 @@ Implements the fitness protocol of ADR-0001 for ticket #14. Per run,
    machine-readable ``error_class``; the per-part ``l2`` records and the
    per-split component signals (closed-volume-where-expected, degenerate
    counts, open shells) go into the run report, never collapsed into
-   the headline scalar;
+   the headline scalar. Each exported part also carries the reported,
+   NON-GATING L2 coverage field (#78, :mod:`catpart.fitness.coverage`):
+   emitted area over the squared bounding-box diagonal and the
+   used-vertex fraction, with a per-split aggregate; no scalar, verdict
+   or no-regret input reads it;
 5. scores the L3 construct-coverage scalar (ticket #58) from the
    committed evidence artifacts of the repository that holds
    ``docs/evidence`` — derived from the manifest location, never from
@@ -108,6 +112,8 @@ from catpart.fitness.history import (
     level_scores_to_json,
     load_last_accepted_row,
 )
+from catpart.fitness.coverage import measure_ply
+from catpart.fitness.coverage import split_block as coverage_split_block
 from catpart.fitness.invariants import check_invariants
 from catpart.fitness.l3 import OUTCOME_ORDER, score_l3
 from catpart.geometry import ExportError, build_export
@@ -400,15 +406,27 @@ def _measure_l2(file_path: Path, out_path: Path) -> dict:
     return _score_export(summary)
 
 
+def _l2_coverage(l2: dict, ply_path: Path) -> dict | None:
+    """The reported, NON-GATING coverage field of one part (#78).
+
+    Read back from the PLY the engine just wrote, so every engine feeds
+    it the same bytes; ``None`` when the export failed (no mesh) or the
+    PLY cannot be read. It is computed after the gate scored the export
+    and no scalar, verdict or no-regret input reads it.
+    """
+    return measure_ply(ply_path) if l2["mesh"] is not None else None
+
+
 def _l2_split_block(l2_records: list[dict]) -> dict:
     """The ``l2`` detail block of one split's aggregate (ticket #33).
 
-    Population, verdict counts, failure histograms and component signals
+    Population, verdict counts, failure histograms, component signals
     (closed-volume-where-expected, open shells, degenerate-triangle
-    totals, vertices-only exports) — reported per split, never collapsed
-    into the headline scalar. ``rate`` is null when the split has no
-    part rows: nothing measurable (the headline ``scalars.L2`` is null
-    with it).
+    totals, vertices-only exports) and the coverage aggregate of the
+    pass parts (#78, :func:`catpart.fitness.coverage.split_block`) —
+    reported per split, never collapsed into the headline scalar.
+    ``rate`` is null when the split has no part rows: nothing measurable
+    (the headline ``scalars.L2`` is null with it).
     """
     total = len(l2_records)
     passed = sum(1 for record in l2_records if record["status"] == L2_PASS)
@@ -450,6 +468,9 @@ def _l2_split_block(l2_records: list[dict]) -> dict:
                 if any(w["class"] == WARN_NO_FACETS for w in record["warnings"])
             ),
         },
+        # Reported, never gated (#78): no scalar, verdict or no-regret
+        # input reads this block.
+        "coverage": coverage_split_block(l2_records),
     }
 
 
@@ -962,10 +983,11 @@ def run_fitness(
         scratch_dir = Path(scratch)
         for row in rows:
             file_path = corpus_root / row["local_path"]
+            ply_path = scratch_dir / f"{row['sha256'][:16]}.ply"
             if file_path.is_file():
                 classification, error, output = classify_file(file_path)
                 l2 = (
-                    measure_l2(file_path, scratch_dir / f"{row['sha256'][:16]}.ply")
+                    measure_l2(file_path, ply_path)
                     if row["kind"] == L2_POPULATION_KIND
                     else None
                 )
@@ -980,6 +1002,8 @@ def run_fitness(
                     if row["kind"] == L2_POPULATION_KIND
                     else None
                 )
+            if l2 is not None:
+                l2["coverage"] = _l2_coverage(l2, ply_path)
             results.append((row, classification, error, output, l2))
 
     splits, totals, level_scores = _aggregate(results)

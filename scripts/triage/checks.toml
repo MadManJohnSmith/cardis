@@ -899,6 +899,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/coverage_field_t3.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
 script = "scripts/triage/diag_dyn131_negative_volume.py"
 args = ["--check"]
 corpus_free = true
