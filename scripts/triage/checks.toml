@@ -956,7 +956,7 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/dyn276_f1_kind23_evidence.py"
-args = ["--check"]
+args = ["--check", "--kind", "all"]
 corpus_free = true
 seconds = 0.1
 status = "green"

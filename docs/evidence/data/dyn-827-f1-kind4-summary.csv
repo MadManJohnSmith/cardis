@@ -1,0 +1,7 @@
+kind,seams,files,faces,surfaces,edges,evaluable,exact,rows_with_residual,max_n_candidates,blocker,files_with_kind1,seams_sharing_edge_with_kind1,files_with_evaluable_kind1,seams_sharing_edge_with_evaluable_kind1,evidence_state
+4,257,9,61,61,249,0,0,0,0,ALL,6,32,0,0,none
+4,205,9,61,61,197,0,0,0,0,not-evaluable,6,32,0,0,none
+4,28,4,17,17,28,0,0,0,0,tail-0x29,3,0,0,0,none
+4,16,1,10,10,16,0,0,0,0,edge-ref-shape,0,0,0,0,none
+4,7,1,7,7,7,0,0,0,0,missing-records,0,0,0,0,none
+4,1,1,1,1,1,0,0,0,0,curve-refs,1,0,0,0,none
