@@ -1,0 +1,42 @@
+section,key,count,note
+frame,blocks,46,CATSeeBodyCont/CATXDocLinkCont rows of dyn-151 blocks CSV
+frame,parts,43,
+frame_container,CATSeeBodyCont,43,
+frame_container,CATXDocLinkCont,3,
+shipped_outcome,none,46,dyn-151 locate_store outcome
+result,kind-found,0,
+result,no-pinned-kind,46,
+kind_blocks,pool-group,0,blocks where the kind was accepted
+kind_parts,pool-group,0,parts where the kind was accepted (src/ change needs >= 2)
+kind_blocks,edge-group,0,blocks where the kind was accepted
+kind_parts,edge-group,0,parts where the kind was accepted (src/ change needs >= 2)
+kind_blocks,trailer-opener,0,blocks where the kind was accepted
+kind_parts,trailer-opener,0,parts where the kind was accepted (src/ change needs >= 2)
+kind_blocks,wrapper-other,0,blocks where the kind was accepted
+kind_parts,wrapper-other,0,parts where the kind was accepted (src/ change needs >= 2)
+kind_blocks,facet-record,0,blocks where the kind was accepted
+kind_parts,facet-record,0,parts where the kind was accepted (src/ change needs >= 2)
+kind_blocks,seebody-node,0,blocks where the kind was accepted
+kind_parts,seebody-node,0,parts where the kind was accepted (src/ change needs >= 2)
+kind_blocks,face-gp-subrecord,0,blocks where the kind was accepted
+kind_parts,face-gp-subrecord,0,parts where the kind was accepted (src/ change needs >= 2)
+kind_blocks,surface-head,0,blocks where the kind was accepted
+kind_parts,surface-head,0,parts where the kind was accepted (src/ change needs >= 2)
+total,pool_rejected,0,"reported, never decides"
+blocks_nonzero,pool_rejected,0,"reported, never decides"
+total,facet_candidates,0,"reported, never decides"
+blocks_nonzero,facet_candidates,0,"reported, never decides"
+total,facet_records_unanchored,0,"reported, never decides"
+blocks_nonzero,facet_records_unanchored,0,"reported, never decides"
+total,face_gp_subrecords,0,"reported, never decides"
+blocks_nonzero,face_gp_subrecords,0,"reported, never decides"
+total,surface_frames,0,"reported, never decides"
+blocks_nonzero,surface_frames,0,"reported, never decides"
+total,raw_node_magic,50,"reported, never decides"
+blocks_nonzero,raw_node_magic,5,"reported, never decides"
+total,raw_bag_tokens,72,"reported, never decides"
+blocks_nonzero,raw_bag_tokens,3,"reported, never decides"
+total,raw_v5_cfv2,0,"reported, never decides"
+blocks_nonzero,raw_v5_cfv2,0,"reported, never decides"
+total,raw_cb0001,0,"reported, never decides"
+blocks_nonzero,raw_cb0001,0,"reported, never decides"
