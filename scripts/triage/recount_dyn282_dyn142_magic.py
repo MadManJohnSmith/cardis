@@ -57,7 +57,11 @@ TRIAGE_MD = ROOT / "docs/evidence/2026-11-07-container-triage.md"
 INVARIANTS_PY = ROOT / "src/catpart/fitness/invariants.py"
 HEADER_PY = ROOT / "src/catpart/header.py"
 RUNNER_PY = ROOT / "src/catpart/fitness/runner.py"
-OUT = ROOT / "docs/evidence/data/dyn-282-dyn142-recount-checks.csv"
+# N-103 (#802): the pre-N-103 CSV stays byte-identical; this recount writes
+# dyn-806's superseding copy (build_dyn806_n103_supersedes_dyn142_recounts.py).
+from build_dyn806_n103_supersedes_dyn142_recounts import supersede, superseding_csv  # noqa: E402
+
+OUT = superseding_csv(ROOT / "docs/evidence/data/dyn-282-dyn142-recount-checks.csv")
 
 COLUMNS = (
     "check_id",
@@ -453,7 +457,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=OUT)
     args = parser.parse_args()
-    rows = build()
+    rows = supersede(build(), OUT)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=COLUMNS, lineterminator="\n")

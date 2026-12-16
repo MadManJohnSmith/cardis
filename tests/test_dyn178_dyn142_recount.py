@@ -19,6 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "triage" / "audit_dyn142_recount.py"
 DATA = ROOT / "docs" / "evidence" / "data"
 CHECKS = DATA / "dyn-178-dyn142-recount-checks.csv"
+#: N-103 (#802) superseded the K/C rows listed by dyn-806; CHECKS stays the
+#: pre-N-103 snapshot and the recount now regenerates this copy.
+CURRENT = ROOT / "docs/evidence/data/dyn-806-n103-supersedes-dyn142-recounts/dyn-178-dyn142-recount-checks.csv"
 DYN142 = DATA / "dyn-142-l1-fails.csv"
 DYN154 = DATA / "dyn-154-l1-crash.csv"
 MANIFEST = ROOT / "manifests" / "corpus-manifest.csv"
@@ -42,7 +45,7 @@ def test_regeneration_matches_committed_checks(tmp_path: Path) -> None:
     out = tmp_path / "checks.csv"
     proc = _run(out)
     assert proc.returncode == 1, proc.stdout + proc.stderr
-    assert out.read_text(encoding="utf-8") == CHECKS.read_text(encoding="utf-8")
+    assert out.read_text(encoding="utf-8") == CURRENT.read_text(encoding="utf-8")
 
 
 def test_exactly_one_documented_mismatch() -> None:

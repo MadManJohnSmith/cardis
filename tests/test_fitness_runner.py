@@ -343,6 +343,14 @@ def test_missing_invariant_classification(tmp_path: Path, build_catpart, capsys)
             "degenerate_triangles": 0,
             "vertices_only": 0,
         },
+        "coverage": {
+            "parts": 0,
+            "unmeasured": 0,
+            "area_mm2_sum": None,
+            "area_density_sum": None,
+            "area_density_median": None,
+            "used_vertex_fraction_median": None,
+        },
     }
 
 
@@ -423,6 +431,14 @@ def test_unavailable_file_counts_against_rate(tmp_path: Path, build_catpart, cap
                 "open_shell": 0,
                 "degenerate_triangles": 0,
                 "vertices_only": 0,
+            },
+            "coverage": {
+                "parts": 0,
+                "unmeasured": 0,
+                "area_mm2_sum": None,
+                "area_density_sum": None,
+                "area_density_median": None,
+                "used_vertex_fraction_median": None,
             },
         },
     }

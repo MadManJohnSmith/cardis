@@ -1,0 +1,7 @@
+sha12,kind,detected_version,file_size,containers,trailer
+9fd396b4eea1,product,V5R21SP0HF0,56624,4,yes
+9864e388e223,part,V5R13,396306,16,no
+0710a58b06e7,part,V5R19SP5HF0,135894,10,yes
+e65d21099fad,part,V5R19SP0HF0,353514,10,yes
+bdea3f55b84b,product,V5R18SP3HF0,10193,2,yes
+618357053e10,part,V5R17SP5HF0,114081,13,yes

@@ -1,0 +1,123 @@
+{
+  "schema": "fitness-baselines-v0",
+  "about": "Locked headline figures (N-942, #954). Each one changes only with its source: L1/L2/L3 with a new accepted row of fitness/history.jsonl (ADR-0001), exact STEP with a new whole-Dev run under ADR-0006/ADR-0007, parity with a new full-corpus parity run. Parity is `dated`: the figure the READMEs quote, measured 2026-11-29 at 93760ce and not re-measured; `not_current` cites the later note that contradicts it. tests/test_site_numbers.py pins this file to those sources and to the site and both READMEs; scripts/agents/check_refs.py flags a metric rate in a PR body that matches none of these. L3 has no pct: it is construct coverage, never a percentage.",
+  "baselines": [
+    {
+      "id": "L1-dev",
+      "metric": "L1",
+      "label": "L1 clean-parse, Dev",
+      "count": 1745,
+      "total": 1751,
+      "pct": "99.66",
+      "measured": "2026-12-12",
+      "status": "current",
+      "source": {
+        "kind": "fitness-row",
+        "run_id": "20261212T020324Z-9a461f",
+        "path": "fitness/reports/20261212T020324Z-9a461f.json"
+      }
+    },
+    {
+      "id": "L2-dev",
+      "metric": "L2",
+      "label": "L2 geometry-sanity, Dev",
+      "count": 1280,
+      "total": 1381,
+      "pct": "92.69",
+      "measured": "2026-12-12",
+      "status": "current",
+      "source": {
+        "kind": "fitness-row",
+        "run_id": "20261212T020324Z-9a461f",
+        "path": "fitness/reports/20261212T020324Z-9a461f.json"
+      }
+    },
+    {
+      "id": "L3-decoded",
+      "metric": "L3",
+      "label": "L3 construct coverage, decoded of frozen constructs",
+      "count": 14,
+      "total": 23,
+      "pct": null,
+      "measured": "2026-12-12",
+      "status": "current",
+      "source": {
+        "kind": "fitness-row",
+        "run_id": "20261212T020324Z-9a461f",
+        "path": "fitness/reports/20261212T020324Z-9a461f.json"
+      }
+    },
+    {
+      "id": "exact-dev",
+      "metric": "exact",
+      "label": "Exact STEP solids, whole Dev (ADR-0006 Rules 1-3)",
+      "count": 609,
+      "total": 1381,
+      "pct": "44.10",
+      "measured": "2026-12-13",
+      "status": "current",
+      "source": {
+        "kind": "note",
+        "id": "N-401",
+        "path": "docs/evidence/2026-12-13-n401-dev-rerun.md",
+        "data": "docs/evidence/data/n401-dev-summary.csv"
+      }
+    },
+    {
+      "id": "exact-dev-dyn125",
+      "metric": "exact",
+      "label": "Exact STEP solids, whole Dev (ADR-0006 Rules 1-3), dyn-125 run",
+      "count": 530,
+      "total": 1381,
+      "pct": "38.38",
+      "measured": "2026-12-09",
+      "status": "superseded",
+      "superseded_by": "exact-dev",
+      "source": {
+        "kind": "note",
+        "id": "dyn-125",
+        "path": "docs/evidence/2026-12-09-dyn-125-current-rule1-dev.md",
+        "data": "docs/evidence/data/dyn-125-dev-summary.csv"
+      }
+    },
+    {
+      "id": "parity-rust",
+      "metric": "parity",
+      "label": "Python = native Rust parity, full corpus",
+      "count": 3266,
+      "total": 3266,
+      "pct": "100.00",
+      "measured": "2026-11-29",
+      "status": "dated",
+      "source": {
+        "kind": "note",
+        "id": "phase3-parity",
+        "path": "docs/evidence/2026-11-29-phase3-dup-pin-ablation.md",
+        "data": "docs/evidence/data/phase3-fidelity-full-corpus-claims.csv"
+      },
+      "commit": "93760ce",
+      "not_current": {
+        "id": "dyn-829",
+        "path": "docs/evidence/2026-12-15-dyn-829-n603-polyline-display.md",
+        "says": "Python = native Rust on 1,362 of 1,381 Dev parts; the published 3,266/3,266 does not hold on today's base"
+      }
+    },
+    {
+      "id": "parity-wasm",
+      "metric": "parity",
+      "label": "Python = shipped WASM bundle parity, parts",
+      "count": 1442,
+      "total": 1442,
+      "pct": "100.00",
+      "measured": "2026-11-29",
+      "status": "dated",
+      "source": {
+        "kind": "note",
+        "id": "phase3-parity",
+        "path": "docs/evidence/2026-11-29-phase3-dup-pin-ablation.md",
+        "data": "docs/evidence/data/phase3-wasm-parity.json"
+      },
+      "commit": "93760ce"
+    }
+  ]
+}

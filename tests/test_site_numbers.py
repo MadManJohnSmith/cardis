@@ -26,6 +26,7 @@ decimals, pass/total counts with thousands separators on the index tiles.
 
 from __future__ import annotations
 
+import csv
 import importlib.util
 import json
 import re
@@ -324,7 +325,11 @@ def test_baseline_b_is_quoted_from_its_own_series() -> None:
     assert f"<td>{l1['clean']}/{l1['total']}</td><td>{l2['pass']}/{l2['total']}</td><td>{row['run_id']}" in page
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     assert f"**{l2['pass']}/{l2['total']} ({pct(l2['rate'])}%)**" in readme
-    assert row["run_id"] in readme
+    # The README links to docs/results.md, which names the run beside the figure.
+    assert "](docs/results.md)" in readme
+    results = (REPO_ROOT / "docs" / "results.md").read_text(encoding="utf-8")
+    assert f"**{l2['pass']}/{l2['total']} ({pct(l2['rate'])}%)**" in results
+    assert row["run_id"] in results
 
 
 # --- post-v1 exact STEP: pin the completed instrumented measurement. ---
@@ -336,7 +341,7 @@ PROGRESS_PATH = REPO_ROOT / "docs" / "exact-step-progress.md"
 
 def dyn125_all_dev() -> dict[str, str]:
     with DYN125_SUMMARY.open(newline="", encoding="utf-8") as handle:
-        rows = {row["row"]: row for row in __import__("csv").DictReader(handle)}
+        rows = {row["row"]: row for row in csv.DictReader(handle)}
     row = rows["all_dev_parts"]
     assert row["attempted"] == "1381"
     return row
@@ -550,7 +555,7 @@ N401_SUMMARY = REPO_ROOT / "docs" / "evidence" / "data" / "n401-dev-summary.csv"
 
 def test_n401_current_run_is_published_everywhere() -> None:
     with N401_SUMMARY.open(newline="", encoding="utf-8") as handle:
-        rows = {row["row"]: row for row in __import__("csv").DictReader(handle)}
+        rows = {row["row"]: row for row in csv.DictReader(handle)}
     row = rows["all_dev_parts"]
     exact, total = int(row["exact_ok"]), int(row["attempted"])
     assert total == 1381
@@ -567,3 +572,123 @@ def test_n401_current_run_is_published_everywhere() -> None:
         assert f"{rate}%" in text, f"{path.name}: N-401 Dev rate missing"
     assert "n401-dev-parts.csv" in EXACT_STEP_PATH.read_text(encoding="utf-8")
     assert "n401-dev-parts.csv" in PROGRESS_PATH.read_text(encoding="utf-8")
+
+
+# --- N-942: fitness/baselines.json, the locked headline figures. ---
+
+BASELINES_PATH = REPO_ROOT / "fitness" / "baselines.json"
+README_PATHS = (REPO_ROOT / "README.md", REPO_ROOT / "README.es.md")
+
+#: The index quotes no parity figure; both READMEs do (the part viewer row).
+SITE_QUOTES_NO = {"parity-rust", "parity-wasm"}
+
+
+def baselines() -> dict[str, dict]:
+    doc = json.loads(BASELINES_PATH.read_text(encoding="utf-8"))
+    assert doc["schema"] == "fitness-baselines-v0"
+    by_id = {b["id"]: b for b in doc["baselines"]}
+    assert len(by_id) == len(doc["baselines"]), "duplicate baseline id"
+    return by_id
+
+
+def _flat(path: Path) -> str:
+    """Page text with tags and the spacing around '/' dropped (`1,745 / 1,751`,
+    ``99.66<span class="unit">%</span>``)."""
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".html":
+        text = re.sub(r"<[^>]+>", "", text)
+    return re.sub(r"\s*/\s*", "/", text)
+
+
+def test_baselines_are_the_issue_set_with_sources_that_exist() -> None:
+    base = baselines()
+    assert set(base) == {
+        "L1-dev", "L2-dev", "L3-decoded", "exact-dev", "exact-dev-dyn125",
+        "parity-rust", "parity-wasm",
+    }
+    for b in base.values():
+        assert 0 <= b["count"] <= b["total"], b["id"]
+        if b["metric"] == "L3":
+            assert b["pct"] is None, "L3 is construct coverage, never a percentage"
+        else:
+            assert b["pct"] == pct(b["count"] / b["total"]), b["id"]
+        for key in ("path", "data"):
+            if key in b["source"]:
+                assert (REPO_ROOT / b["source"][key]).is_file(), f"{b['id']}: {b['source'][key]}"
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", b["measured"]), b["id"]
+        assert b["status"] in {"current", "superseded", "dated"}
+        if b["status"] == "superseded":
+            assert base[b["superseded_by"]]["status"] == "current"
+            assert base[b["superseded_by"]]["metric"] == b["metric"]
+    current = [b["metric"] for b in base.values() if b["status"] == "current"]
+    assert sorted(current) == sorted(["L1", "L2", "L3", "exact"])
+
+
+def test_parity_baselines_are_dated_not_current() -> None:
+    # The published parity is the 2026-11-29 run at 93760ce, never re-measured;
+    # dyn-829 later found Python != native Rust on 19 Dev parts.
+    base = baselines()
+    for key in ("parity-rust", "parity-wasm"):
+        b = base[key]
+        assert (b["status"], b["measured"], b["commit"]) == ("dated", "2026-11-29", "93760ce"), key
+    stale = base["parity-rust"]["not_current"]
+    assert (REPO_ROOT / stale["path"]).is_file()
+    assert "1,362 of 1,381" in (REPO_ROOT / stale["path"]).read_text(encoding="utf-8")
+
+
+def test_fitness_baselines_are_the_last_accepted_row() -> None:
+    # A new accepted row must move baselines.json in the same change.
+    row, base = last_row(), baselines()
+    scalars = row["scalars"]
+    for key, metric, field in (("L1-dev", "L1", "clean"), ("L2-dev", "L2", "pass")):
+        b = base[key]
+        assert (b["count"], b["total"]) == (
+            scalars[metric]["dev"][field], scalars[metric]["dev"]["total"]
+        ), key
+        assert b["source"] == {
+            "kind": "fitness-row", "run_id": row["run_id"], "path": f"fitness/{row['report']}"
+        }, key
+    l3 = base["L3-decoded"]
+    assert (l3["count"], l3["total"]) == (
+        scalars["L3"]["by_outcome"]["decoded"], scalars["L3"]["total"]
+    )
+    assert l3["source"]["run_id"] == row["run_id"]
+
+
+def _summary_all_dev(path: Path) -> tuple[int, int]:
+    with path.open(newline="", encoding="utf-8") as handle:
+        row = next(r for r in csv.DictReader(handle) if r["row"] == "all_dev_parts")
+    return int(row["exact_ok"]), int(row["attempted"])
+
+
+def test_exact_and_parity_baselines_are_their_committed_data() -> None:
+    base = baselines()
+    for key in ("exact-dev", "exact-dev-dyn125"):
+        b = base[key]
+        assert (b["count"], b["total"]) == _summary_all_dev(REPO_ROOT / b["source"]["data"]), key
+    assert base["exact-dev"]["source"]["data"] == N401_SUMMARY.relative_to(REPO_ROOT).as_posix()
+    assert base["exact-dev-dyn125"]["source"]["data"] == DYN125_SUMMARY.relative_to(REPO_ROOT).as_posix()
+
+    rust = base["parity-rust"]
+    with (REPO_ROOT / rust["source"]["data"]).open(newline="", encoding="utf-8") as handle:
+        outcomes = [r["outcome"] for r in csv.DictReader(handle)]
+    assert (outcomes.count("match"), len(outcomes)) == (rust["count"], rust["total"])
+
+    wasm = base["parity-wasm"]
+    data = json.loads((REPO_ROOT / wasm["source"]["data"]).read_text(encoding="utf-8"))
+    assert (data["outcomes"].get("match", 0), data["compared"]) == (wasm["count"], wasm["total"])
+
+
+def test_site_and_both_readmes_quote_every_baseline() -> None:
+    surfaces = {path.name: _flat(path) for path in (*README_PATHS, INDEX_PATH)}
+    for b in baselines().values():
+        for name, text in surfaces.items():
+            if name == INDEX_PATH.name and b["id"] in SITE_QUOTES_NO:
+                continue
+            if b["metric"] == "L3":
+                word = r"decodificad[ao]s" if name == "README.es.md" else "decoded"
+                assert re.search(rf"\b{b['count']} {word}\b", text), f"{name}: {b['id']} missing"
+                continue
+            assert f"{num(b['count'])}/{num(b['total'])}" in text, f"{name}: {b['id']} count missing"
+            if b["pct"] != "100.00":
+                assert f"{b['pct']}%" in text, f"{name}: {b['id']} rate missing"

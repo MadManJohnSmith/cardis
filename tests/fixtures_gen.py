@@ -233,6 +233,12 @@ VALID_VARIANTS = (
     # (docs/evidence/2026-11-19-no-surface-fallback.md).
     "geometry-no-surface-points",
     "geometry-no-surface-curves",
+    # N-603 (#900): a clean pool with no facets beside an unwrapped
+    # ``01 01`` polyline list in the same CATPrtCont region; the
+    # references resolve as the pool's lex ranks (F2/E2), so the display
+    # draws their segments, and the out-of-pool and coincident records
+    # contribute nothing.
+    "geometry-no-surface-polyline",
     # Composite-law variants (G6 stage 2c/3d, #34): the identity law
     # decodes both forms; slanted quads, curve-entry loops and the
     # u16be no-repeat rule are the law's shapes.
@@ -262,6 +268,10 @@ VALID_VARIANTS = (
     # export unchanged and makes the opt-in path fail closed.
     "geometry-unrouted-elementspace-two-record-sets",
     "geometry-unrouted-elementspace-two-record-sets-malformed-second",
+    # W1-B multi-region second chance (N-621, #907): two periods, each
+    # its own token node and records; the single-rep reading stays not
+    # manifold and the per-period reading is adopted.
+    "geometry-unrouted-elementspace-multi-region",
     # Stage-3d identity-law variants (#34): both forms export under the
     # table walk + element-index refs.
     "geometry-composite-law-big",
@@ -295,6 +305,11 @@ VALID_VARIANTS = (
     "geometry-composite-law-table-overshoot",
     "geometry-composite-law-flat-near-zero",
     "geometry-composite-law-mixedwrite-multi-rep",
+    # The #72 raw-vs-flat absorption tiebreak (Fase 3 L2; pinned
+    # N-623, #909): a stray 0xFF one triple past the flat region pins
+    # the raw start 12 bytes late; the raw claim misses the pool's
+    # first corner, the flat reading absorbs it -> the flat reading wins.
+    "geometry-composite-law-mixedwrite-flat-tiebreak",
     # Stage-10 E0-b dup-pin variants (#34, 2026-11-12; RELAXED stage-15
     # 2026-11-13 owner-authorized — the battery criterion removed): the
     # positives fire; the non-empty / multi-rep-conservative negatives
@@ -429,6 +444,7 @@ GEOMETRY_VARIANTS = (
     "geometry-point-grid",
     "geometry-no-surface-points",
     "geometry-no-surface-curves",
+    "geometry-no-surface-polyline",
     "geometry-seebody-store",
     "geometry-xdoclink-store",
     "geometry-overshoot-tail",
@@ -469,6 +485,7 @@ COMPOSITE_VARIANTS = (
     # export unchanged and makes the opt-in path fail closed.
     "geometry-unrouted-elementspace-two-record-sets",
     "geometry-unrouted-elementspace-two-record-sets-malformed-second",
+    "geometry-unrouted-elementspace-multi-region",
     "geometry-unrouted-elementspace-no-node",
     "geometry-unrouted-elementspace-walk-mismatch",
     "geometry-composite-law-big",
@@ -496,6 +513,7 @@ COMPOSITE_VARIANTS = (
     "geometry-composite-law-flat-near-zero",
     "geometry-composite-law-mixedwrite-multi-rep",
     "geometry-composite-law-mixedwrite-multi-rep-subnode",
+    "geometry-composite-law-mixedwrite-flat-tiebreak",
     "geometry-composite-law-e0b-dup-pin",
     "geometry-composite-law-e0b-degenerate-split",
     "geometry-composite-law-e0b-single-loop",
@@ -923,6 +941,16 @@ def _geometry_box_edges_lex() -> tuple[tuple[int, int], ...]:
 #                                        region re-lists -> absorption
 #                                        not established (sub-node
 #                                        residue, fail-closed).
+# - geometry-composite-law-mixedwrite-flat-tiebreak  the #72 raw-vs-
+#                                        flat absorption tiebreak: the
+#                                        trail escape sits one triple
+#                                        past the flat region, so the
+#                                        raw start rule claims 12 bytes
+#                                        late and its reading misses the
+#                                        first pool corner; the flat
+#                                        reading absorbs the pool and
+#                                        wins (identity-mixedwrite-reps,
+#                                        rep_laws flat 1).
 # - geometry-composite-law-e0b-dup-pin   stage-10: skip slots at
 #                                        elements 2/6/10; one record
 #                                        with TWO dropped loops, both
@@ -1369,6 +1397,8 @@ def _composite_store(variant: str) -> bytes:
     references are 0-based element indices in region order."""
     if variant.startswith("geometry-unrouted-elementspace-two-record-sets"):
         return _record_sets_store(variant)
+    if variant == "geometry-unrouted-elementspace-multi-region":
+        return _multi_region_store()
     if variant.startswith("geometry-unrouted-elementspace"):
         return _unrouted_elementspace_store(variant)
     if variant in (
@@ -1386,6 +1416,7 @@ def _composite_store(variant: str) -> bytes:
         "geometry-composite-law-raw-array-unabsorbed",
         "geometry-composite-law-raw-array-strip-false-match",
         "geometry-composite-law-flat-near-zero",
+        "geometry-composite-law-mixedwrite-flat-tiebreak",
     ):
         return _composite_raw_store(variant)
     if variant in (
@@ -1986,6 +2017,69 @@ def _record_sets_store(variant: str) -> bytes:
     return header + body + catalog + tail126
 
 
+def _multi_region_store() -> bytes:
+    """The W1-B multi-region shape through the export seam (N-621, #907).
+
+    Two periods, no pool group, no edge group (the stage-13 unrouted
+    family, as in MB-Frames-middle-centr-YL): each period is its own
+    token node followed by its own facet records, which index that
+    node's element space.  Period 0 is the 12-point box with its z = 60
+    face left out (an open shell, like that part's row of panels).
+    Period 1 is the same open box moved +200 in x, its five faces
+    written over the OTHER diagonal with the same winding (a strip
+    ``(a, b, c, d)`` becomes ``(b, d, a, c)``, a fan ``(a, b, c, d)``
+    becomes ``(b, c, d, a)``).
+
+    The single-rep reading resolves period 1's records against node 0's
+    region: every quad carries both diagonals, the boundary edges are
+    used three times, and no triangle repeats (the stage-15 dedup has
+    nothing to drop).  The seam and the #70 relist pass do not resolve
+    it either, so the store reaches the multi-region route, which reads
+    each period against its own node and is adopted: 24 points, 20
+    triangles, manifold, 0 degenerate (``identity-multiregion``, 2
+    reps).  The box must stay open: over the closed box the relist pass
+    adopts first and drops period 1.
+    """
+    open_faces = [
+        (marker, normal, refs)
+        for marker, normal, refs in COMPOSITE_FACES
+        if normal != (0.0, 0.0, 1.0)
+    ]
+    other_diagonal = [
+        (
+            marker,
+            normal,
+            (b, d, a, c) if marker == 0x4A else (b, c, d, a),
+        )
+        for marker, normal, (a, b, c, d) in open_faces
+    ]
+    elements0 = _composite_elements(COMPOSITE_POINTS)
+    elements1 = _composite_elements(
+        [(x + 200.0, y, z) for x, y, z in COMPOSITE_POINTS]
+    )
+    body = (
+        b"\x04\x04\xfd\xff"
+        + _composite_node_payload(elements0)
+        + b"".join(_facet_record(m, n, r) for m, n, r in open_faces)
+        + b"\x04\x04\xfd\xff"
+        + _composite_node_payload(elements1)
+        + b"".join(_facet_record(m, n, r) for m, n, r in other_diagonal)
+    )
+    catalog_len = NESTED_CATALOG_LEN
+    d8n = 32 + len(body)
+    header = (
+        MAGIC
+        + struct.pack(">II", d8n, catalog_len)
+        + b"\xff" * 8
+        + b"\x00" * 8
+    )
+    catalog = NESTED_CB0001 + struct.pack(
+        ">7I", 1, 0, 0xE7, 0xE7, 0, 0, catalog_len
+    ) + TRAILER_MARKER
+    tail126 = registration_block() + b"\x00" * (126 - 41)
+    return header + body + catalog + tail126
+
+
 def _composite_multi_rep_store(variant: str) -> bytes:
     """A two-rep composite store (stage-4b per-rep law, #34).
 
@@ -2137,6 +2231,13 @@ def _composite_raw_node_payload(points, escape: str = "end") -> bytes:
     ``escape="wrong"`` moves the escape byte one past every candidate's
     array end (offset array_end + 1): the trail-escape condition
     selects 0 candidate starts -> the start rule stays fail-closed.
+
+    ``escape="late"`` (the #72 tiebreak shape, N-623) writes one extra
+    nice triple :data:`TIEBREAK_EXTRA_POINT` after the region and the
+    escape after THAT triple: the start rule pins start 52 uniquely (12
+    bytes past the flat reading at ``counts_end + 4`` = 40), so the raw
+    reading is ``points[1:] + [extra]`` while the flat reading is
+    ``points``.
     """
     header = (
         struct.pack("<I", 1)  # 00 00 00 01
@@ -2160,6 +2261,11 @@ def _composite_raw_node_payload(points, escape: str = "end") -> bytes:
         # one byte of filler, THEN the escape: payload[end] != 0xff for
         # every candidate start (0 selections, fail-closed)
         body += b"\x00\xff" + struct.pack("<I", 480) + b"\x00\x00\x00"
+    elif escape == "late":
+        # one stray triple, THEN the escape (payload[52 + 12n] == 0xff);
+        # every other candidate's array end reads a 0x00 byte
+        body += struct.pack("<fff", *TIEBREAK_EXTRA_POINT)
+        body += b"\xff" + struct.pack("<I", 480) + b"\x00" * 16
     else:  # pragma: no cover - builder guard
         raise ValueError(f"unknown escape placement: {escape}")
     assert len(body) > end
@@ -2214,6 +2320,11 @@ def _container_node_payload(
 STRIP_FALSE_MATCH_Y = struct.unpack("<f", bytes.fromhex("00000145"))[0]
 STRIP_FALSE_MATCH_Z = struct.unpack("<f", bytes.fromhex("00ff0042"))[0]
 
+#: The #72 tiebreak fixture's stray triple (N-623): nice, x not below
+#: the last element's x (the raw reading stays x-ascending, so the raw
+#: start rule claims it with nice 1.0 and asc 1.0), and no box corner.
+TIEBREAK_EXTRA_POINT = (20.0, 110.0, 90.0)
+
 #: The stage-9 near-zero coordinates (artifact 3): the note's measured
 #: values (7d27c73d z = -1.19e-14, dd610ca5 x = 9.4e-15) — real
 #: tessellation coordinates the raw scan's 1e-6 floor rejects and the
@@ -2258,12 +2369,23 @@ def _composite_raw_store(variant: str) -> bytes:
     8/12 = 0.667 < 0.98, the d51eb38c shape) and the flat law (start
     pinned by counts_end, the exporter predicate) decodes the region
     (stage ``identity-mixedwrite-reps``).
+
+    ``geometry-composite-law-mixedwrite-flat-tiebreak`` (the #72 raw-vs-
+    flat absorption tiebreak, pinned N-623): the trail escape sits one
+    stray triple past the region (``escape="late"``), so the raw start
+    rule claims start 52 and reads ``points[1:]`` plus the stray triple
+    — strong fit, but the pool's corner ``points[0]`` is missing, so the
+    raw-array law declines; in the mixed-write composition the flat
+    reading (start pinned by counts_end) absorbs the pool and wins the
+    tiebreak (stage ``identity-mixedwrite-reps``, ``rep_laws`` flat 1).
     """
     points = list(COMPOSITE_POINTS)
     pool_walk = COMPOSITE_POOL_WALK
     escape = "end"
     if variant == "geometry-composite-law-raw-array-wrong-offset":
         escape = "wrong"
+    elif variant == "geometry-composite-law-mixedwrite-flat-tiebreak":
+        escape = "late"
     elif variant == "geometry-composite-law-raw-array-unabsorbed":
         pool_walk = COMPOSITE_POOL_WALK + ((0.0, 0.0, 999.5),)
     elif variant == "geometry-composite-law-raw-array-strip-false-match":
@@ -2847,6 +2969,38 @@ def _no_surface_curves_payload() -> bytes:
     return block + b"\x00" * 64 + records
 
 
+def _no_surface_polyline_payload() -> bytes:
+    """A CATPrtCont block with a clean pool and a ``01 01`` list (N-603).
+
+    The pool holds 4 vertices in walk order (10,0,0), (0,0,0),
+    (10,10,0), (0,10,0), so the lex ranks 0..3 name walk positions
+    1, 3, 0, 2.  The u8 list carries 4 records: a 3-point strip
+    (ranks 0, 2, 3 -> 2 segments), a 2-point segment (ranks 1, 3), a
+    coincident pair (ranks 1, 1 -> no length, skipped) and a pair with a
+    reference outside the pool (rank 9, skipped).  A trailing wrapper
+    (a count-0 ``01 06`` group, not an established pool) ends the list.
+    No facet header, no a5 frame, no grid run: the display route draws
+    5 points and 3 segments.
+    """
+    vertices = ((10.0, 0.0, 0.0), (0.0, 0.0, 0.0), (10.0, 10.0, 0.0), (0.0, 10.0, 0.0))
+    pool = (
+        NESTED_FULL_WRAP
+        + b"\x01\x06"
+        + bytes([len(vertices)])
+        + b"".join(b"\x05\x08\x01" + struct.pack("<3f", *v) for v in vertices)
+    )
+    polyline = (
+        b"\x01\x01\x04"
+        + b"\x02\x03\x00\x02\x03"
+        + b"\x02\x02\x01\x03"
+        + b"\x02\x02\x01\x01"
+        + b"\x02\x02\x01\x09"
+    )
+    end = NESTED_FULL_WRAP + b"\x01\x06\x00"
+    block = storage_property_block(b"CATPrtCont", b"CATContainer")
+    return block + b"\x00" * 64 + pool + polyline + end
+
+
 def _geometry_payload(variant: str) -> bytes:
     """The storage blocks + property preambles + nested store(s).
 
@@ -2873,6 +3027,8 @@ def _geometry_payload(variant: str) -> bytes:
         return _no_surface_points_payload()
     if variant == "geometry-no-surface-curves":
         return _no_surface_curves_payload()
+    if variant == "geometry-no-surface-polyline":
+        return _no_surface_polyline_payload()
     if variant in ("geometry-seebody-store", "geometry-seebody-composite"):
         return _nested_store_block(b"CATSeeBodyCont", _geometry_store(variant))
     if variant == "geometry-seebody-empty":

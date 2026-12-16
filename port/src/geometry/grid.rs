@@ -733,6 +733,16 @@ fn relaxed_triangles(points: &[(f64, f64, f64)], shape: GridShape) -> Option<Rel
 }
 
 /// Census one part's point runs and merge every admitted grid mesh.
+///
+/// Kept, not retired (N-622 #908, dyn-819): on the 1,381 Dev parts the
+/// export reaches this scan on 223 parts and finds no shaped grid on any
+/// of them, so neither this route nor `relaxed_triangles` changes a Dev
+/// export.  129 Dev parts carry grids that an earlier rung (the store
+/// path or the a5/E5 surface route) owns, and the one refused candidate
+/// of the 1,442-part census does not recur on Dev.  Pinned by the
+/// fixtures `geometry-point-grid` (meshed + relaxed arms) and
+/// `geometry-point-grid-stalled` (relaxed arm alone), in Python, Rust and
+/// the fidelity matrix.
 pub fn scan_part(data: &[u8]) -> GridScan {
     let region_list = regions(data);
     let block = region_list.first().map(|(blk, _)| *blk);

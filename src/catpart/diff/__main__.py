@@ -1,4 +1,7 @@
-"""``python -m catpart.diff A B [--json] [--byte-attribution]``.
+"""``catpart-diff A B [--json] [--byte-attribution] [--sections]``.
+
+The console script ``catpart-diff`` and ``python -m catpart.diff`` run the
+same :func:`main`.
 
 Follows the ``catpart-inspect`` conventions: schema-versioned JSON on
 stdout with ``--json``, a one-paragraph deterministic summary otherwise;
@@ -9,6 +12,13 @@ file-level failures print ``catpart-diff: error: ...`` on stderr and exit
 the changed regions (``catpart.diff.byte_attribution``) to the output.  The
 default output is unchanged, so ``version-diff-v1`` consumers keep the
 exact document they had before.
+
+``--sections`` is opt-in too: it adds the read-side sections of the D1
+prototype (``catpart.diff.sections``, merged from
+``scripts/triage/catpart_diff.py`` by N-533): document name, container
+table changes and the mesh area, closure and approximate A<->B distance.
+With either option, ``--json`` wraps the outputs as
+``{"version_diff": ..., "byte_attribution": ..., "sections": ...}``.
 """
 
 from __future__ import annotations
@@ -19,6 +29,7 @@ import sys
 from pathlib import Path
 
 from catpart.diff.byte_attribution import ByteDiffAttribution, attribute_diff_regions
+from catpart.diff.sections import diff_sections, sections_text
 from catpart.diff.version_diff import diff_versions, summarize
 
 _TOP_ENTRIES = 5
@@ -62,7 +73,7 @@ def _attribution_text(attribution: ByteDiffAttribution) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="python -m catpart.diff",
+        prog="catpart-diff",
         description=(
             "Compare two CATIA V5 .CATPart/.CATProduct documents and emit a "
             "schema-versioned structured diff (version-diff-v1): features, "
@@ -84,6 +95,13 @@ def main(argv: list[str] | None = None) -> int:
         help="also attribute the changed bytes to semantic layers "
         "(adds byte_attribution to --json output and a breakdown to the summary)",
     )
+    parser.add_argument(
+        "--sections",
+        action="store_true",
+        help="also report the document name, container table changes and the "
+        "mesh area, closure and approximate A<->B distance "
+        "(adds sections to --json output and lines to the summary)",
+    )
     args = parser.parse_args(argv)
     try:
         a_bytes = args.a.read_bytes()
@@ -95,20 +113,24 @@ def main(argv: list[str] | None = None) -> int:
     attribution = (
         attribute_diff_regions(a_bytes, b_bytes) if args.byte_attribution else None
     )
+    sections = diff_sections(a_bytes, b_bytes) if args.sections else None
     if args.json:
-        if attribution is None:
+        if attribution is None and sections is None:
             document = diff.to_dict()
         else:
-            document = {
-                "version_diff": diff.to_dict(),
-                "byte_attribution": attribution.to_dict(),
-            }
+            document = {"version_diff": diff.to_dict()}
+            if attribution is not None:
+                document["byte_attribution"] = attribution.to_dict()
+            if sections is not None:
+                document["sections"] = sections
         json.dump(document, sys.stdout, indent=2)
         sys.stdout.write("\n")
     else:
         print(summarize(diff))
         if attribution is not None:
             print(_attribution_text(attribution))
+        if sections is not None:
+            print(sections_text(sections))
     return 0
 
 

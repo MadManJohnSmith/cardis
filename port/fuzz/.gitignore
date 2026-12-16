@@ -1,0 +1,8 @@
+# cargo-fuzz working state: build output, the evolving corpus (seeds are
+# regenerated from tests/fixtures_gen.py) and raw libFuzzer artifacts
+# (a crash worth keeping is minimized and committed as a fixture).
+target/
+corpus/
+artifacts/
+coverage/
+Cargo.lock

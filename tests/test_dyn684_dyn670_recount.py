@@ -19,6 +19,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/triage/recount_dyn684_dyn670_via_reversed_collect_and_int_rate.py"
 CHECKS = ROOT / "docs/evidence/data/dyn-684-dyn670-recount-checks.csv"
+#: N-103 (#802) superseded the K/C rows listed by dyn-806; CHECKS stays the
+#: pre-N-103 snapshot and the recount now regenerates this copy.
+CURRENT = ROOT / "docs/evidence/data/dyn-806-n103-supersedes-dyn142-recounts/dyn-684-dyn670-recount-checks.csv"
 
 
 def test_checks_csv_regenerates_byte_for_byte(tmp_path: Path) -> None:
@@ -30,7 +33,7 @@ def test_checks_csv_regenerates_byte_for_byte(tmp_path: Path) -> None:
         text=True,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert out.read_bytes() == CHECKS.read_bytes()
+    assert out.read_bytes() == CURRENT.read_bytes()
 
 
 def test_only_documented_rows_are_not_match() -> None:
