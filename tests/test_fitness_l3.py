@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import csv
 import dataclasses
+import importlib.util
 import json
 import subprocess
 import sys
@@ -28,6 +29,7 @@ import pytest
 
 from catpart.fitness import FitnessError
 from catpart.fitness.history import load_last_accepted_row
+from catpart.fitness.runner import _l3_scalar
 from catpart.fitness.l3 import (
     CANDIDATE,
     DECODED,
@@ -666,3 +668,56 @@ def test_cli_fails_closed_on_a_broken_root(tmp_path: Path) -> None:
 
 def test_l3_error_is_a_fitness_error() -> None:
     assert issubclass(L3Error, FitnessError)
+
+
+# --- census provenance: the 8 frozen-unreproduced rows (N-309, #835) ------
+
+PROVENANCE_PATH = "docs/evidence/data/brep-construct-vocabulary-provenance.csv"
+PUBLISH_SCRIPT = REPO_ROOT / "scripts" / "publish_fitness.py"
+
+
+def _numbers(value: object) -> set[float]:
+    if isinstance(value, dict):
+        return set().union(*(_numbers(v) for v in value.values()))
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return set()
+    return {float(value)}
+
+
+def test_frozen_unreproduced_counts_are_never_published() -> None:
+    """The L3 block a fitness row records and gh-pages publishes has no census cell.
+
+    No committed generator reproduces the census cells of the rows marked
+    ``frozen-unreproduced`` (docs/agents/br6-vocabulary-provenance.md §2.3).
+    The scorer keeps reading them for its reported, never-gating corpus
+    context; the recorded and published L3 must stay count-free.
+    """
+    with (REPO_ROOT / PROVENANCE_PATH).open(newline="", encoding="utf-8") as fh:
+        withheld = {
+            row["construct_id"]
+            for row in csv.DictReader(fh)
+            if row["provenance"] == "frozen-unreproduced"
+        }
+    with (REPO_ROOT / VOCABULARY_PATH).open(newline="", encoding="utf-8") as fh:
+        frozen = {
+            float(row[column])
+            for row in csv.DictReader(fh)
+            if row["construct_id"] in withheld
+            for column in ("corpus_occurrences", "rate_l2_pass")
+        }
+    assert len(withheld) == 8
+    assert len(frozen) == 16
+
+    recorded = _l3_scalar(REPO_ROOT).to_json()
+    assert set(recorded) == {"rate", "resolved", "total", "by_outcome"}
+
+    spec = importlib.util.spec_from_file_location("publish_fitness", PUBLISH_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    publish = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(publish)
+    row = {"run_id": "n309", "timestamp": "2026-12-15T00:00:00Z", "scalars": {"L3": recorded}}
+    l3 = publish._l3_scalars(row)
+    published = publish._history_document([(row, (1, 1), None, l3)])["runs"][0]["l3"]
+    assert set(published) == {"resolved", "total", "pct", "by_outcome"}
+
+    assert not (_numbers(recorded) | _numbers(published)) & frozen

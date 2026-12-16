@@ -137,3 +137,62 @@ def test_br1_evidence_document_exists_and_references_artifacts() -> None:
     assert "TOP-01" in content
     assert "CRV-01" in content
     assert "SRF-01" in content
+
+
+# --- census provenance sidecar (N-309, #835) ------------------------------
+
+PROVENANCE_CSV = DATA_DIR / "brep-construct-vocabulary-provenance.csv"
+CENSUS_CSV = DATA_DIR / "brep-census-files.csv"
+L2_PASS_PARTS = 1089
+#: No committed generator reproduces these cells (docs/agents/br6-vocabulary-provenance.md §2.3).
+FROZEN_UNREPRODUCED = {
+    "CRV-04", "CRV-05", "CRV-08", "SRF-03", "SRF-04", "SRF-05", "SRF-06", "SRF-07",
+}
+
+
+def _rows(path: Path) -> list[dict[str, str]]:
+    with open(path, mode="r", encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def test_provenance_sidecar_marks_exactly_the_eight_unreproduced_rows() -> None:
+    vocabulary = _rows(VOCAB_CSV)
+    provenance = _rows(PROVENANCE_CSV)
+    assert [r["construct_id"] for r in provenance] == [r["construct_id"] for r in vocabulary]
+    marked = {r["construct_id"] for r in provenance if r["provenance"] == "frozen-unreproduced"}
+    assert marked == FROZEN_UNREPRODUCED
+    for row in provenance:
+        if row["construct_id"] in FROZEN_UNREPRODUCED:
+            assert row["census_predicate"] == "", row
+        else:
+            assert row["provenance"] == "census-column", row
+            assert row["census_predicate"], row
+
+
+def test_census_column_rows_tie_out_to_the_committed_census() -> None:
+    """Each census-column predicate regenerates its frozen count and L2 rate.
+
+    The generator's formula (``scripts/triage/census_brep_constructs.py``):
+    a part carries the construct when any predicate column is non-zero;
+    ``rate_l2_pass = round(l2_hits / 1089, 4)``.
+    """
+    census = _rows(CENSUS_CSV)
+    assert len(census) == 1442
+    assert sum(r["l2_status"] == "pass" for r in census) == L2_PASS_PARTS
+    frozen = {r["construct_id"]: r for r in _rows(VOCAB_CSV)}
+
+    def present(value: str) -> bool:
+        value = value.strip()
+        if value in {"True", "False"}:
+            return value == "True"
+        return bool(value) and float(value) > 0
+
+    for row in _rows(PROVENANCE_CSV):
+        if row["provenance"] != "census-column":
+            continue
+        columns = row["census_predicate"].split("|")
+        hits = [part for part in census if any(present(part[c]) for c in columns)]
+        l2_hits = sum(part["l2_status"] == "pass" for part in hits)
+        cells = frozen[row["construct_id"]]
+        assert len(hits) == int(cells["corpus_occurrences"]), row
+        assert round(l2_hits / L2_PASS_PARTS, 4) == float(cells["rate_l2_pass"]), row

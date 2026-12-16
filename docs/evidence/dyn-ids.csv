@@ -731,3 +731,4 @@ id,family,note,issue,date,collision
 834,dyn-834-parser-fuzz,docs/evidence/2026-12-15-dyn-834-parser-fuzz.md,926,2026-12-15,
 837,dyn-837-embedded-previews,docs/evidence/2026-12-15-dyn-837-embedded-previews.md,925,2026-12-15,
 840,dyn-840-wireframe-only-detector,docs/evidence/2026-12-15-dyn-840-wireframe-only-detector.md,818,2026-12-15,
+843,dyn-843-seebody-xdoclink-kind-probe,docs/evidence/2026-12-15-dyn-843-seebody-xdoclink-kind-probe.md,809,2026-12-15,
