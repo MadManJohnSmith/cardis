@@ -6,9 +6,9 @@ the 8 Dev parts whose dyn-129 disposition is ``no-e5-geometry`` and whose
 strongest dyn-151 store evidence is ``topology`` (``04 04 fd ff`` node
 records, no pool, no vertex record, no bag-rep token).
 
-``--scan --corpus-root DIR`` reads the 8 parts and the two ``EditPlate``
-siblings of the plate pair (sha-verified, Dev only; no held-out file is
-opened, ADR-0005) and writes three CSVs:
+``--scan --corpus-root DIR`` reads the 8 parts and the Dev ``CAASfd*`` /
+``CAASdd*`` use-case samples the plate pair is checked against (sha-verified,
+Dev only; no held-out file is opened, ADR-0005) and writes four CSVs:
 
 * ``dyn-842-no-e5-topology-verdicts.csv`` -- one row per part: every node
   record inside the dyn-151 candidate spans (same union of intervals),
@@ -22,7 +22,13 @@ opened, ADR-0005) and writes three CSVs:
 * ``dyn-842-plate-revision-pairs.csv`` -- the ADR-0010 revision-pair test:
   each ``CreatePlate`` against its ``EditPlate`` sibling, and the two
   ``CreatePlate`` parts against each other (spec-tree name sets, export
-  triangles, L2 status in the dyn-129 frame, shared lattice placements).
+  triangles, L2 status in the dyn-129 frame, shared lattice placements,
+  spec-tree names containing ``Plate``).
+* ``dyn-842-plate-sibling-control.csv`` -- the control for that test: each
+  ``CreatePlate`` against every other Dev ``CAASfd*`` / ``CAASdd*`` sample
+  part (spec-tree names shared, and 64-byte chunks of the create part found
+  verbatim in the sibling), so name containment is read against the whole
+  sample set and not against one chosen sibling.
 
 Node classes (first match wins):
 
@@ -72,6 +78,7 @@ NOTE = ROOT / "docs/evidence/2026-12-15-dyn-842-no-e5-topology-verdicts.md"
 VERDICTS = DATA / "dyn-842-no-e5-topology-verdicts.csv"
 NODES = DATA / "dyn-842-sfd-createplate-nodes.csv"
 PAIRS = DATA / "dyn-842-plate-revision-pairs.csv"
+CONTROL = DATA / "dyn-842-plate-sibling-control.csv"
 BEGIN = "<!-- dyn-842:result-table:begin (written by the builder from the CSVs; do not edit) -->"
 END = "<!-- dyn-842:result-table:end -->"
 
@@ -100,13 +107,23 @@ PAIR_SPECS = (
     ("01bd888df54c", "3b9452edecb4", "sdd-create-vs-sfd-create"),
 )
 
+#: The use-case sample sets the plate pair belongs to (Dev part rows only).
+SIBLING_PREFIXES = (
+    "online/CAAScdSfdUseCases/samples/CAASfd",
+    "online/CAAScdSddUseCases/samples/CAASdd",
+)
+PLATE_NAME = "Plate"
+CHUNK = 64
+CHUNK_MIN_DISTINCT = 24
+
 NEGATIVE = "documented-negative"
 OPEN = "open"
 REASON_TEXT = {
-    "before-state": (
-        "the part is the before state of its EditPlate sibling: every spec-tree name "
-        "of the part is in the sibling, the sibling exports a mesh and passes L2; "
-        "the store carries no face carrier"
+    "input-state": (
+        "a CAA use-case input with no plate yet: no spec-tree name of the part contains "
+        "Plate, while its EditPlate sibling adds the plate features, exports a mesh and "
+        "passes L2; the store carries no face carrier. That the two files are saves of "
+        "one model is not shown (the sibling control)"
     ),
     "no-face-carrier": (
         "no face carrier in the bytes probed: 0 facet records, 0 compact see-body face "
@@ -124,9 +141,10 @@ REASON_TEXT = {
     ),
 }
 REOPEN = {
-    "before-state": (
-        "only if a later save of the same part is found that carries a body, or the "
-        "owner counts input-state parts in the L2 denominator differently (dyn-129 options)"
+    "input-state": (
+        "a plate or body feature found in the part's spec tree, or a face carrier in its "
+        "bytes outside the probed spans; or the owner counts input-state parts in the L2 "
+        "denominator differently (dyn-129 options)"
     ),
     "no-face-carrier": (
         "a face carrier found outside the probed spans, or a 02 00 33 3x record shown to "
@@ -144,17 +162,17 @@ REOPEN = {
 }
 #: sha12 -> reason class (the verdict follows from the class).
 JUDGEMENT = {
-    "01bd888df54c": "before-state",
+    "01bd888df54c": "input-state",
     "05fe6c233d50": "no-face-carrier",
     "314092359a7c": "seebody-variant",
-    "3b9452edecb4": "before-state",
+    "3b9452edecb4": "input-state",
     "8497f19a04c4": "no-rep-in-store",
     "89fad3db7102": "seebody-variant",
     "989d0dbbdf54": "seebody-variant",
     "d6aa6e71a25e": "no-face-carrier",
 }
 VERDICT_OF = {
-    "before-state": NEGATIVE,
+    "input-state": NEGATIVE,
     "no-face-carrier": NEGATIVE,
     "seebody-variant": OPEN,
     "no-rep-in-store": OPEN,
@@ -223,6 +241,19 @@ PAIR_FIELDS = (
     "lattice_reps_before",
     "lattice_reps_after",
     "lattice_reps_shared",
+    "plate_names_before",
+    "plate_names_after",
+)
+CONTROL_FIELDS = (
+    "before_sha12",
+    "sibling_sha12",
+    "sibling_path",
+    "names_before",
+    "names_shared",
+    "names_before_only",
+    "chunks_before",
+    "chunks_shared",
+    "plate_names_sibling",
 )
 
 NODE_MAGIC = b"\x04\x04\xfd\xff"
@@ -396,6 +427,27 @@ def lattice_reps(rows: list[dict[str, str]]) -> Counter:
     )
 
 
+def plate_names(names: set[str]) -> int:
+    return sum(1 for name in names if PLATE_NAME in name)
+
+
+def chunks(data: bytes) -> list[bytes]:
+    """Aligned 64-byte chunks with at least 24 distinct byte values (no padding runs)."""
+    out = []
+    for i in range(0, len(data) - CHUNK + 1, CHUNK):
+        chunk = data[i : i + CHUNK]
+        if len(set(chunk)) >= CHUNK_MIN_DISTINCT:
+            out.append(chunk)
+    return out
+
+
+def siblings(manifest: dict[str, dict[str, str]]) -> list[str]:
+    return sorted(
+        (sha12 for sha12, r in manifest.items() if r["kind"] == "part" and r["path"].startswith(SIBLING_PREFIXES)),
+        key=lambda sha12: manifest[sha12]["path"],
+    )
+
+
 def export_triangles(data: bytes) -> int:
     from catpart.geometry.export import _export_data
 
@@ -468,14 +520,20 @@ def scan(corpus_root: Path) -> None:
                 **measured,
             }
         )
+    names: dict[str, set[str]] = {}
+
+    def spec_names(sha12: str) -> set[str]:
+        if sha12 not in names:
+            names[sha12] = {item.name for item in scan_spec_tree(load(sha12)).items}
+        return names[sha12]
+
     pair_rows = []
     for before, after, relation in PAIR_SPECS:
-        names = {}
         tris = {}
         reps = {}
         for sha12 in (before, after):
             data = load(sha12)
-            names[sha12] = {item.name for item in scan_spec_tree(data).items}
+            spec_names(sha12)
             tris[sha12] = export_triangles(data)
             reps[sha12] = lattice_reps(node_rows(data, probe_spans(data, dyn151)))
         nb, na = names[before], names[after]
@@ -499,14 +557,39 @@ def scan(corpus_root: Path) -> None:
                 "lattice_reps_before": str(sum(reps[before].values())),
                 "lattice_reps_after": str(sum(reps[after].values())),
                 "lattice_reps_shared": str(sum((reps[before] & reps[after]).values())),
+                "plate_names_before": str(plate_names(nb)),
+                "plate_names_after": str(plate_names(na)),
             }
         )
+    control_rows = []
+    for before in sorted({b for b, _a, rel in PAIR_SPECS if rel == "create-vs-edit"}):
+        nb = spec_names(before)
+        mine = chunks(load(before))
+        for sib in siblings(manifest):
+            if sib == before:
+                continue
+            ns = spec_names(sib)
+            data = load(sib)
+            control_rows.append(
+                {
+                    "before_sha12": before,
+                    "sibling_sha12": sib,
+                    "sibling_path": manifest[sib]["path"],
+                    "names_before": str(len(nb)),
+                    "names_shared": str(len(nb & ns)),
+                    "names_before_only": str(len(nb - ns)),
+                    "chunks_before": str(len(mine)),
+                    "chunks_shared": str(sum(1 for c in mine if c in data)),
+                    "plate_names_sibling": str(plate_names(ns)),
+                }
+            )
     render = _by_sha12(_read(RENDER_CHECK))
     for row in verdict_rows:
         row.update(judge(row, render))
     _write(VERDICTS, VERDICT_FIELDS, verdict_rows)
     _write(NODES, NODE_FIELDS, anchor_nodes)
     _write(PAIRS, PAIR_FIELDS, pair_rows)
+    _write(CONTROL, CONTROL_FIELDS, control_rows)
 
 
 # ---------------------------------------------------------------------------
@@ -533,14 +616,15 @@ def judgement_problems(row: dict[str, str], pairs: list[dict[str, str]]) -> list
     klass = row["reason_class"]
     rules: dict[str, bool] = {"face records 0": n["facet_records"] == 0 and n["gp_face_tags"] == 0}
     rules["export triangles 0"] = n["export_triangles"] == 0
-    if klass == "before-state":
+    if klass == "input-state":
         mine = [
             p for p in pairs if p["before_sha12"] == sha12 and p["relation"] == "create-vs-edit"
         ]
         rules["one create-vs-edit pair"] = len(mine) == 1
         if len(mine) == 1:
             p = mine[0]
-            rules["names a subset of the sibling"] = p["names_before_only"] == "0"
+            rules["no plate name in the part"] = p["plate_names_before"] == "0"
+            rules["sibling adds plate names"] = int(p["plate_names_after"]) > 0
             rules["sibling has a mesh and passes"] = (
                 int(p["triangles_after"]) > 0 and p["l2_after"] == "pass"
             )
@@ -562,7 +646,7 @@ def judgement_problems(row: dict[str, str], pairs: list[dict[str, str]]) -> list
     return [f"{sha12} {klass}: {name}" for name, ok in rules.items() if not ok]
 
 
-def check_frame(rows, nodes, pairs) -> list[str]:
+def check_frame(rows, nodes, pairs, control) -> list[str]:
     problems = []
     manifest = dev_manifest()
     census = _by_sha12(_read(CENSUS))
@@ -595,6 +679,13 @@ def check_frame(rows, nodes, pairs) -> list[str]:
             problems.append(f"anchor node CSV class {c} disagrees with the verdict row")
     if tuple((p["before_sha12"], p["after_sha12"], p["relation"]) for p in pairs) != PAIR_SPECS:
         problems.append("pair CSV rows are not PAIR_SPECS")
+    creates = sorted({b for b, _a, rel in PAIR_SPECS if rel == "create-vs-edit"})
+    want = [(b, s) for b in creates for s in siblings(manifest) if s != b]
+    if [(c["before_sha12"], c["sibling_sha12"]) for c in control] != want:
+        problems.append("sibling control rows are not every create part x every other sample part")
+    for c in control:
+        if manifest.get(c["sibling_sha12"], {}).get("path") != c["sibling_path"]:
+            problems.append(f"{c['sibling_sha12']}: control sibling is not a Dev manifest row")
     return problems
 
 
@@ -702,7 +793,36 @@ def pair_table(pairs) -> list[dict[str, str]]:
     ]
 
 
-def render_tables(rows, nodes, pairs) -> str:
+def control_table(pairs, control) -> list[dict[str, str]]:
+    out = []
+    for p in pairs:
+        if p["relation"] != "create-vs-edit":
+            continue
+        mine = [c for c in control if c["before_sha12"] == p["before_sha12"]]
+        edit = next(c for c in mine if c["sibling_sha12"] == p["after_sha12"])
+        others = [c for c in mine if c["sibling_sha12"] != p["after_sha12"]]
+        names = [int(c["names_shared"]) for c in others]
+        chunk = [int(c["chunks_shared"]) for c in others]
+        best = max(others, key=lambda c: int(c["chunks_shared"]))
+        out.append(
+            {
+                "create part": f"{p['before_sha12']} `{_short(p['before_path'])}`",
+                "siblings": str(len(mine)),
+                "holding all names": str(sum(1 for c in mine if c["names_before_only"] == "0")),
+                "with a Plate name": str(sum(1 for c in mine if c["plate_names_sibling"] != "0")),
+                "names shared: EditPlate / others (min-max)": (
+                    f"{edit['names_shared']} / {min(names)}-{max(names)} of {edit['names_before']}"
+                ),
+                "chunks shared: EditPlate / others (min-max)": (
+                    f"{edit['chunks_shared']} / {min(chunk)}-{max(chunk)} of {edit['chunks_before']}"
+                ),
+                "most chunks shared": f"{best['sibling_sha12']} `{_short(best['sibling_path'])}`",
+            }
+        )
+    return out
+
+
+def render_tables(rows, nodes, pairs, control) -> str:
     classes, lattice = anchor_tables(nodes)
     reopen = [
         {"reason class": k, "verdict": VERDICT_OF[k], "reopen criterion (CSV column `reopen_criterion`)": v}
@@ -714,6 +834,7 @@ def render_tables(rows, nodes, pairs) -> str:
             _table(classes),
             _table(lattice),
             _table(pair_table(pairs)),
+            _table(control_table(pairs, control)),
             _table(reopen),
         )
     )
@@ -728,7 +849,7 @@ def splice(note: str, table: str) -> str:
 
 
 def load_committed():
-    return _read(VERDICTS), _read(NODES), _read(PAIRS)
+    return _read(VERDICTS), _read(NODES), _read(PAIRS), _read(CONTROL)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -742,14 +863,14 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--scan needs --corpus-root")
         sys.path.insert(0, str(ROOT / "src"))
         scan(args.corpus_root)
-    rows, nodes, pairs = load_committed()
-    problems = check_frame(rows, nodes, pairs)
+    rows, nodes, pairs, control = load_committed()
+    problems = check_frame(rows, nodes, pairs, control)
     render = _by_sha12(_read(RENDER_CHECK))
     for r in rows:
         want = judge(r, render)
         problems += [f"{r['sha256'][:12]}: column {k} is stale" for k, v in want.items() if r[k] != v]
     note_text = NOTE.read_text(encoding="utf-8")
-    want_note = splice(note_text, render_tables(rows, nodes, pairs))
+    want_note = splice(note_text, render_tables(rows, nodes, pairs, control))
     if args.check:
         if note_text != want_note:
             problems.append(f"{NOTE.relative_to(ROOT).as_posix()} tables are out of date")

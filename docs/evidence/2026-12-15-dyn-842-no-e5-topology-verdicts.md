@@ -3,6 +3,7 @@ sources:
   - docs/evidence/data/dyn-842-no-e5-topology-verdicts.csv
   - docs/evidence/data/dyn-842-sfd-createplate-nodes.csv
   - docs/evidence/data/dyn-842-plate-revision-pairs.csv
+  - docs/evidence/data/dyn-842-plate-sibling-control.csv
 ---
 # dyn-842: per-part verdicts for the 8 no-E5 parts with topology tokens only (2026-12-15)
 
@@ -24,9 +25,10 @@ per part.
 The 8 rows of the #816 part list, all Dev rows of
 `manifests/corpus-manifest.csv` with dyn-129 disposition `no-e5-geometry`,
 dyn-151 `evidence_class = topology`, and dyn-810 owner #813 (the builder's
-`--check` asserts all four). The revision-pair test also reads two Dev
-siblings, `CAASfdEditPlate` (`149f191ecf64`) and `CAASddEditPlate`
-(`50c37f72816f`). No held-out file was opened (ADR-0005). The local corpus
+`--check` asserts all four). The revision-pair test also reads the 16 Dev
+`CAASfd*` / `CAASdd*` use-case sample parts of the same sample sets
+(among them `CAASfdEditPlate`, `149f191ecf64`, and `CAASddEditPlate`,
+`50c37f72816f`). No held-out file was opened (ADR-0005). The local corpus
 held 1,744 of 1,751 Dev files (the 7 missing are `.CATProduct`; all 1,381
 CATParts are present); every figure here is a local measurement at
 `main @ 0481f11` and does not replace the owner's fitness run (ADR-0003).
@@ -55,7 +57,13 @@ part (sha-verified) and:
 * for the revision pairs: the spec-tree name sets
   (`parametric.spec_tree.scan_spec_tree`), export triangles, L2 status in the
   dyn-129 frame (a part not in the 101-row census passes), and the multiset
-  of lattice offsets of the template reps.
+  of lattice offsets of the template reps, and the spec-tree names that
+  contain `Plate`;
+* as a control for the pair test, each `CreatePlate` against every other
+  Dev `CAASfd*` / `CAASdd*` sample part: spec-tree names shared, `Plate`
+  names, and how many of the create part's aligned 64-byte chunks (at least
+  24 distinct byte values, so no padding runs) occur verbatim in the other
+  file.
 
 The verdict is a judgement per part (`JUDGEMENT` in the builder); `--check`
 holds each reason class to the measured columns it requires and rebuilds the
@@ -72,10 +80,10 @@ python scripts/triage/build_dyn842_no_e5_topology_verdicts.py --check
 <!-- dyn-842:result-table:begin (written by the builder from the CSVs; do not edit) -->
 | sha12 | part | nodes | vertex / dir / list (exact, template, other) / attr / other | facet rec. | see-body face cand. | 33 32 / other 33 3x | dyn-822 shape | verdict | reason class |
 |---|---|---|---|---|---|---|---|---|---|
-| 01bd888df54c | `CAASddCreatePlate` | 2 | 0 / 1 / 0, 0, 0 / 1 / 0 | 0 | 0 | 0 / 0 | no | documented-negative | before-state |
+| 01bd888df54c | `CAASddCreatePlate` | 2 | 0 / 1 / 0, 0, 0 / 1 / 0 | 0 | 0 | 0 / 0 | no | documented-negative | input-state |
 | 05fe6c233d50 | `CAAV5V6ExtCombinedCurve` | 38 | 6 / 0 / 0, 12, 0 / 20 / 0 | 0 | 0 | 0 / 3 | no | documented-negative | no-face-carrier |
 | 314092359a7c | `CAAMaiDumpToolPath123` | 4 | 1 / 0 / 0, 0, 0 / 2 / 1 | 0 | 8 | 0 / 0 | yes | open | seebody-variant |
-| 3b9452edecb4 | `CAASfdCreatePlate` | 506 | 0 / 1 / 0, 248, 0 / 257 / 0 | 0 | 0 | 0 / 0 | no | documented-negative | before-state |
+| 3b9452edecb4 | `CAASfdCreatePlate` | 506 | 0 / 1 / 0, 248, 0 / 257 / 0 | 0 | 0 | 0 / 0 | no | documented-negative | input-state |
 | 8497f19a04c4 | `cachete_soporte_mirror` | 4 | 0 / 1 / 0, 0, 0 / 3 / 0 | 0 | 0 | 0 / 0 | no | open | no-rep-in-store |
 | 89fad3db7102 | `NewScrew` | 5 | 1 / 0 / 0, 0, 0 / 2 / 2 | 0 | 8 | 0 / 0 | yes | open | seebody-variant |
 | 989d0dbbdf54 | `Part1` | 5 | 1 / 0 / 0, 0, 0 / 2 / 2 | 0 | 3 | 0 / 0 | no | open | seebody-variant |
@@ -101,15 +109,21 @@ python scripts/triage/build_dyn842_no_e5_topology_verdicts.py --check
 | 01bd888df54c `CAASddCreatePlate` | 50c37f72816f `CAASddEditPlate` | create-vs-edit | 376 / 858 / 376 | - | 0 / 125073 | fail / pass | 0 / 0 / 0 |
 | 01bd888df54c `CAASddCreatePlate` | 3b9452edecb4 `CAASfdCreatePlate` | sdd-create-vs-sfd-create | 376 / 376 / 370 | 009;CATSddDesignUnitExt;CATSddDesignUnitExtExtSFDUser;Design_Unit_009;HybridBody;SddDesignUnit | 0 / 0 | fail / fail | 0 / 248 / 0 |
 
+| create part | siblings | holding all names | with a Plate name | names shared: EditPlate / others (min-max) | chunks shared: EditPlate / others (min-max) | most chunks shared |
+|---|---|---|---|---|---|---|
+| 3b9452edecb4 `CAASfdCreatePlate` | 16 | 1 | 15 | 376 / 367-374 of 376 | 1180 / 1040-1393 of 2375 | 01bd888df54c `CAASddCreatePlate` |
+| 01bd888df54c `CAASddCreatePlate` | 16 | 1 | 15 | 376 / 364-374 of 376 | 1171 / 1001-1388 of 2334 | 3b9452edecb4 `CAASfdCreatePlate` |
+
 | reason class | verdict | reopen criterion (CSV column `reopen_criterion`) |
 |---|---|---|
-| before-state | documented-negative | only if a later save of the same part is found that carries a body, or the owner counts input-state parts in the L2 denominator differently (dyn-129 options) |
+| input-state | documented-negative | a plate or body feature found in the part's spec tree, or a face carrier in its bytes outside the probed spans; or the owner counts input-state parts in the L2 denominator differently (dyn-129 options) |
 | no-face-carrier | documented-negative | a face carrier found outside the probed spans, or a 02 00 33 3x record shown to bound a face; the curve reps are display, not mesh (#818) |
 | seebody-variant | open | a node law for this framing (P1g or count-first float count, xyz words right after the header) plus a record walk that closes byte-exact and gives a manifold mesh on 2 or more of the 3 parts, with a synthetic fixture and Rust parity |
 | no-rep-in-store | open | a decode of the CGMGeom or CATXDocLinkCont bytes that yields a bounded face, or a tessellated rep found outside the dyn-151 spans |
 <!-- dyn-842:result-table:end -->
 
-**2 parts are documented negatives as before-state inputs, 2 as parts
+**2 parts are documented negatives as use-case inputs with no plate yet
+(`input-state`), 2 as parts
 without a face carrier, and 4 stay open (3 with a see-body lead, 1 with no
 rep in its store). No node record in the 8 parts walks under the shipped
 list-node law, and none of the 8 has a facet record or a `33 32` face tag.**
@@ -146,16 +160,31 @@ The store is a scene graph of empty placed reps, not a mesh:
 after a feature: the two share 370 of 376 spec-tree names, but the 6 names
 each side holds alone are the root design object (`SddDesignUnit` /
 `Design_Unit_009` against `SfdSystem` / `FSystem_069`) and its extensions,
-and the Sdd store has none of the 248 lattice reps. They are two use-case
-inputs built from one start part.
+and the Sdd store has none of the 248 lattice reps.
 
-Each `CreatePlate` part is instead the before state of its own `EditPlate`
-sibling in the same sample set: every spec-tree name of the create part is
-in the edit part, the edit part adds 276 (Sfd) or 482 (Sdd) names, exports a
-mesh and passes L2, and on the Sfd side all 248 lattice reps recur. The
-empty mesh of both create parts is the correct reading, consistent with a
-CAA use case whose input file has no plate yet (the plate is created at run
-time).
+Shared spec-tree names do not identify a model in this sample set. The
+control (fifth table) reads each `CreatePlate` against the 16 other
+`CAASfd*` / `CAASdd*` sample parts: every one holds 364 to 376 of its 376
+names, so the whole set is built from one start part. The `EditPlate`
+sibling is the only part that holds all 376, but the closest Member,
+Stiffener and Connection samples lack only 2 of them, the root instance
+(`FSystem_069` or `Design_Unit_009`) and its number. The
+bytes do not single it out either: of the create part's 64-byte chunks the
+`EditPlate` holds 1,180 of 2,375 (Sfd) and 1,171 of 2,334 (Sdd), inside the
+range of the other siblings, and the part that shares the most chunks with
+each create part is the other `CreatePlate`, which is not the same model.
+So this note does not claim that a `CreatePlate` and its `EditPlate` are two
+saves of one model.
+
+What the files do show is that both `CreatePlate` parts hold no plate: no
+spec-tree name of either contains `Plate`, while 15 of their 16 siblings
+(every one but the other `CreatePlate`) hold 11 to 17 such names
+(`SfdPlate`, `SfmPlatesSet`, `PlatesSet`, ...), the two `EditPlate` parts
+14 each. Their stores carry no face carrier (first table), and both
+`EditPlate` parts export a mesh and pass L2. The empty mesh of both create
+parts is the correct reading, consistent with a CAA use case whose input
+file has no plate yet (the plate is created at run time): verdict
+`input-state`.
 
 ### The other 6 parts
 
@@ -192,8 +221,11 @@ a synthetic fixture in `tests/fixtures_gen.py` and Rust parity.
 * The node classes are byte-shape classes; the "reference-element symbol"
   and "SFD grid" readings are inferences from the lattice and the spec-tree
   names, not a decode of the template.
-* `before-state` rests on spec-tree name containment and the sibling's mesh,
-  not on a byte-level diff of the pair.
+* `input-state` rests on the absence of any `Plate` name in the part's spec
+  tree and of a face carrier in the probed bytes; it does not show that a
+  `CreatePlate` and its `EditPlate` are saves of one model (the control
+  shows the names are shared across the sample set and the chunks do not
+  single the sibling out), and the spec tree was not decoded beyond names.
 * Only the dyn-151 candidate spans, the see-body blocks and the whole-file
   GP tag scan were probed; CGMGeom and CATPrtCont bytes were not decoded.
 * No metric moves: L2 changes only through an accepted fitness row (ADR-0001).
@@ -205,3 +237,5 @@ a synthetic fixture in `tests/fixtures_gen.py` and Rust parity.
 * `docs/evidence/data/dyn-842-sfd-createplate-nodes.csv`: the 506 node
   records of `3b9452edecb4`.
 * `docs/evidence/data/dyn-842-plate-revision-pairs.csv`: the 3 pair rows.
+* `docs/evidence/data/dyn-842-plate-sibling-control.csv`: 32 rows, each
+  `CreatePlate` against the 16 other sample parts.

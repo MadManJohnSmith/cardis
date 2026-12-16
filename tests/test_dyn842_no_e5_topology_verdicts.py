@@ -27,14 +27,14 @@ def test_builder_check_passes() -> None:
 
 
 def test_frame_and_judgements_hold() -> None:
-    rows, nodes, pairs = dyn842.load_committed()
-    assert dyn842.check_frame(rows, nodes, pairs) == []
+    rows, nodes, pairs, control = dyn842.load_committed()
+    assert dyn842.check_frame(rows, nodes, pairs, control) == []
     assert {r["verdict"] for r in rows} <= {dyn842.NEGATIVE, dyn842.OPEN}
     assert all(r["reopen_criterion"] for r in rows)
 
 
 def test_anchor_is_a_placed_lattice_of_empty_reps() -> None:
-    _rows, nodes, _pairs = dyn842.load_committed()
+    _rows, nodes, _pairs, _control = dyn842.load_committed()
     by_class = Counter(r["node_class"] for r in nodes)
     assert by_class["list-walk-exact"] == 0
     assert by_class["vertex"] == 0
@@ -46,12 +46,25 @@ def test_anchor_is_a_placed_lattice_of_empty_reps() -> None:
 
 
 def test_a_judgement_fails_when_its_columns_move() -> None:
-    rows, _nodes, pairs = dyn842.load_committed()
+    rows, _nodes, pairs, _control = dyn842.load_committed()
     row = dict(next(r for r in rows if r["reason_class"] == "no-face-carrier"))
     assert dyn842.judgement_problems(row, pairs) == []
     assert dyn842.judgement_problems(row | {"seebody_face_candidates": "1"}, pairs)
     seebody = dict(next(r for r in rows if r["reason_class"] == "seebody-variant"))
     assert dyn842.judgement_problems(seebody | {"seebody_scan": "mesh"}, pairs)
-    before = dict(next(r for r in rows if r["reason_class"] == "before-state"))
-    moved = [p | {"names_before_only": "1"} for p in pairs]
+    before = dict(next(r for r in rows if r["reason_class"] == "input-state"))
+    assert dyn842.judgement_problems(before, pairs) == []
+    moved = [p | {"plate_names_before": "1"} for p in pairs]
     assert dyn842.judgement_problems(before, moved)
+
+
+def test_name_containment_does_not_single_out_the_editplate() -> None:
+    _rows, _nodes, pairs, control = dyn842.load_committed()
+    for p in pairs:
+        if p["relation"] != "create-vs-edit":
+            continue
+        mine = [c for c in control if c["before_sha12"] == p["before_sha12"]]
+        edit = next(c for c in mine if c["sibling_sha12"] == p["after_sha12"])
+        others = [c for c in mine if c is not edit]
+        assert max(int(c["chunks_shared"]) for c in others) > int(edit["chunks_shared"])
+        assert sum(1 for c in mine if c["plate_names_sibling"] == "0") == 1
