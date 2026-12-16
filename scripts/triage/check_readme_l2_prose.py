@@ -4,15 +4,16 @@
 dyn-277 found four stale figures in ``README.md`` and ``README.es.md``
 (``docs/evidence/2026-12-13-dyn-277-site-reaudit.md``).  This checker keeps
 them from drifting again.  It recomputes, over the Dev L2 population of the
-accepted run that both READMEs name (``RUN_ID``):
+accepted run named in ``docs/results.md`` and ``README.es.md`` (``RUN_ID``;
+the English README links to ``docs/results.md`` for its runs and evidence):
 
 * passing parts with ``quality.declined_total > 0``;
 * passing parts with ``quality.dup_pin_loops > 0``;
 * the pass rate of the parts with no ``V5R<n>SP`` version marker (the
   dyn-175 band), to one decimal;
 
-and compares every prose occurrence of those figures in both READMEs with
-the recomputed value.  It also fails when an expected phrase disappears,
+and compares every prose occurrence of those figures in both READMEs and in
+``docs/results.md`` with the recomputed value.  It also fails when an expected phrase disappears,
 so a reworded sentence is reported instead of silently skipped.
 
 The report is committed (``fitness/reports/``), so this check needs no
@@ -31,11 +32,21 @@ ROOT = Path(__file__).resolve().parents[2]
 RUN_ID = "20261212T020324Z-9a461f"
 REPORT = ROOT / "fitness" / "reports" / f"{RUN_ID}.json"
 
+RESULTS = "docs/results.md"
+
+# Files that must name RUN_ID.  README.md quotes the figures but leaves run
+# names to docs/results.md; it must link there instead (RUN_LINKS).
+RUN_NAMED_IN = ("README.es.md", RESULTS)
+RUN_LINKS = (("README.md", "](docs/results.md)"),)
+
 # (file, figure, pattern, minimum number of occurrences)
 PATTERNS = (
-    ("README.md", "declined", r"(\d+) passing(?:\s+Dev)?\s+parts declined geometry", 3),
-    ("README.md", "dup_pin", r"(\d+) depend on the `dup-pin`", 2),
+    ("README.md", "declined", r"(\d+) passing(?:\s+Dev)?\s+parts declined geometry", 1),
+    ("README.md", "dup_pin", r"(\d+) depend on the `dup-pin`", 1),
     ("README.md", "nomarker_pct", r"tokens\) pass (\d+\.\d+)%", 1),
+    (RESULTS, "declined", r"(\d+) passing(?:\s+Dev)?\s+parts declined geometry", 3),
+    (RESULTS, "dup_pin", r"(\d+) depend on the `dup-pin`", 2),
+    (RESULTS, "nomarker_pct", r"tokens\) pass (\d+\.\d+)%", 1),
     ("README.es.md", "declined", r"(\d+) piezas(?:\s+Dev)?\s+que pasan declinaron", 3),
     ("README.es.md", "dup_pin", r"(\d+) dependen de la inferencia\s+`dup-pin`", 2),
     (
@@ -73,10 +84,14 @@ def check() -> tuple[list[str], dict[str, str], list[str]]:
     errors: list[str] = []
     figures = recompute(json.loads(REPORT.read_text(encoding="utf-8")))
     seen: list[str] = []
+    for name in RUN_NAMED_IN:
+        if RUN_ID not in (ROOT / name).read_text(encoding="utf-8"):
+            errors.append(f"{name} no longer names run {RUN_ID}; update RUN_ID")
+    for name, link in RUN_LINKS:
+        if link not in (ROOT / name).read_text(encoding="utf-8"):
+            errors.append(f"{name} no longer links to {RESULTS}, where its run is named")
     for name, figure, pattern, minimum in PATTERNS:
         text = (ROOT / name).read_text(encoding="utf-8")
-        if RUN_ID not in text:
-            errors.append(f"{name} no longer names run {RUN_ID}; update RUN_ID")
         matches = list(re.finditer(pattern, text))
         if len(matches) < minimum:
             errors.append(

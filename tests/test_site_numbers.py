@@ -325,7 +325,11 @@ def test_baseline_b_is_quoted_from_its_own_series() -> None:
     assert f"<td>{l1['clean']}/{l1['total']}</td><td>{l2['pass']}/{l2['total']}</td><td>{row['run_id']}" in page
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     assert f"**{l2['pass']}/{l2['total']} ({pct(l2['rate'])}%)**" in readme
-    assert row["run_id"] in readme
+    # The README links to docs/results.md, which names the run beside the figure.
+    assert "](docs/results.md)" in readme
+    results = (REPO_ROOT / "docs" / "results.md").read_text(encoding="utf-8")
+    assert f"**{l2['pass']}/{l2['total']} ({pct(l2['rate'])}%)**" in results
+    assert row["run_id"] in results
 
 
 # --- post-v1 exact STEP: pin the completed instrumented measurement. ---
