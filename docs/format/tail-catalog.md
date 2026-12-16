@@ -1,7 +1,16 @@
-# 2. Tail region — the `CATIA_V5 CB0001\0` catalog **(documented, not parsed)**
+# 2. Tail region — the `CATIA_V5 CB0001\0` catalog
 
-No schema v1 field walks the catalog; the trailer's `G` field
-(`tail_region_length`) is its only L1 output (page 4, trailer.md).
+Parsed by `catpart.tail_catalog` (N-521, #890): `parse_tail_catalog`
+reads a tail image (`dword8..EOF`) into the structures of 2.2-2.3 — the
+preamble, entry 0, the catalog entries of the primary walk and the resync,
+the end block and the trailer record — and `serialise_tail_catalog`
+writes them back byte-identically (1738/1738 Dev tails; the bytes the walk
+does not read — the entry-0 M-quantum body, resync skips, trailing bytes —
+are carried opaque and counted). Evidence:
+[2026-12-15-dyn-830-tail-catalog-lossless.md](../evidence/2026-12-15-dyn-830-tail-catalog-lossless.md)
+(per-file rows in `docs/evidence/data/dyn-830-tail-catalog-lossless.csv`).
+No schema v1 field reads the catalog; the trailer's `G` field
+(`tail_region_length`) is still its only L1 output (page 4, trailer.md).
 
 Evidence: [2026-11-08-header-tail-semantics.md](../evidence/2026-11-08-header-tail-semantics.md)
 (verified by `scripts/triage/decode_tail_region.py`; per-file rows in
@@ -45,9 +54,13 @@ starts with the registration block.
 ## 2.2 Tail layout (offsets relative to dword8)
 
     T+0    16 B   magic "CATIA_V5 CB0001\0"                     (law H1)
-    T+16   20 B   tail header (below)
+    T+16   20 B   tail header: [tag u8][u16be 1000][u16be 64][u16be 12]
+                  [00][cntA u16le][cntB u16le][8 B file-dependent]
+                  (cntA at T+24, cntB at T+26, the 8 bytes at T+28)
     T+36   28 B   zeros
-    T+64   entry 0 (root entry, below)
+    T+64   entry 0 (root entry, below): [u32be M][u32be 1][M-quantum
+           body, open][72-B root record: [01][X0 u32be][u32be 0][ts8 x3]
+           [000][12][35 zeros]][name0]
     then   catalog entries: [hdr84][xrec13][fil87][name]
     then   end block (81 B, fixed) + trailer (36 B, trailer.md)
 
@@ -70,8 +83,12 @@ field's end):
     hdr84  [00 00][6a][000][seq u16le][space u32le][space u8][Y u32be]
            [0000][ts8][ts8][ts8][000][12][35 zeros]
     xrec13 [01][X u32be][Y u32be][Y u32be]          (the region record)
-    fil87  [11 zeros][u8][000][u8][00][Ynext u32be][000][ts8][ts8][ts8]
-           [000][12][35 zeros]
+    fil87  [7 zeros][u8][000][u8][000][space_next u8][Ynext u32be][0000]
+           [ts8][ts8][ts8][000][12][35 zeros]
+           (entry +104 u8 0|1, +108 u8, +112 the next entry's space u8,
+           Ynext at +113, marker 12 at +148; dyn-830 correction of the
+           earlier `[11 zeros][u8][000][u8][00]` skeleton, which summed to
+           88 bytes and put Ynext at +115)
     name   u16le len + UTF-16LE chars + NUL char, two framings:
            storage:  len = 2*chars + 2        (e.g. `0e 00 "CATIA1"`)
            property: len = 2*chars + 4 with a marker u16 (3 or 5) before
@@ -82,13 +99,20 @@ All multi-byte region fields are big-endian; seq/space are little-endian
 per-file time-like values repeated within an entry and across its
 neighbours; their semantics are open.
 
+Paragraph claims (dyn-830, Dev 1738 tails, 72127 entries):
+
+- fil87 layout **(established, every byte outside the fields above is
+  zero on 72127/72127 entries; the u8 at entry +112 equals the next
+  entry's hdr84 space u8 on 59117/59117 consecutive primary-walk pairs)**.
+  The u8 slots at +104 (0 or 1) and +108 are open.
+
 | ID | Field | Claim | Label | Scope |
 |---|---|---|---|---|
 | TL-Y-laws (W2/W3) | Y copies | hdr84 Y == xrec Y within an entry (W2) and fil87 Y == the NEXT entry's xrec Y (W3): 1818/1818 where entries parse (per-entry 100%); 100% on R19/R21 wherever entries parse. | established | all files where entries parse |
 | TL-seq-law (W4) | hdr84 seq | seq runs 2, 3, ... in list order — 1806/1818; 100% on both lines wherever entries parse. | established | main scope |
 | (xrec) | xrec13 | `[01][X u32be][Y u32be][Y u32be]` is the region record: X = region start, Y = region length, both absolute file offsets (inference with strong byte corroboration: the two Y copies and the hdr84/fil87 copies agree). The flag byte is `01` on every parsed entry. | established (layout) + open (flag semantics) | every parsed entry |
 | W1 | entry spacing | from name0, each next name starts exactly 184 B after the previous name field's end — holds on walk-complete files; failures are flag-check stops, not model violations. | established (on walk-complete files) | walk-complete main (1070/1516) |
-| S1 | skeleton | markers `6a` at hdr+2, `12` at hdr+48 and fil+64 — per-entry 61458/63555 = 0.967. | established | per-entry, corpus |
+| S1 | skeleton | markers `6a` at hdr+2, `12` at hdr+48 and at entry+148 (fil+51; the earlier "fil+64" counted from the xrec start, entry+84) — per-entry 61458/63555 = 0.967. | established | per-entry, corpus |
 | N1 | name field | u16le len + UTF-16LE chars + NUL char; storage form len == 2*chars + 2, property form len == 2*chars + 4 with marker u16 3 or 5; chars >= U+0020. Vocabulary led by `CATStorageProperty`, `CATPropertySets`, then the per-file fixed set `CATIA1`, `Format`, `GesToler`, `Indexe`(d), `Data`, `Project`, `ProjectHeader`, `TimeStamp`, and GUID-derived stream names `Cont_0_1ae0_6991af79_dba` / `0_1ae0_6991af79_dba`. | established | every parsed entry (by construction of the walk) |
 | TL-e1-name / TL-e1-Y94 | first entry | the first catalog entry is named `CATIA1` (98.5% R19 / 98.6% R21 — exceptions are files whose first parsed entry is a `CATStorageProperty` region, on both lines) and its region length is 94 (100% on both lines). | established | R19/R21 + main scope |
 | (ts8) | hdr84/fil87 | three 8-byte time-like values repeated within an entry and across its neighbours; semantics open. | open | every parsed entry |

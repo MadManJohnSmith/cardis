@@ -8,6 +8,41 @@ before. The terminal state, the closure definition and the bar revision
 rule are defined in **Terminal state and closure** below (owner
 decision 2026-11-10, ADR-0004).
 
+## Status at a glance
+
+**Active** ([ADR-0004](adr/0004-terminal-state-web-viewer.md), amended
+2026-11-29). The phased plan closed at `v1.0` (2026-11-18) and those phases
+stay closed; the decoder and the browser viewer remain under active
+maintenance, and exact STEP is an opt-in research track. Reported figures
+carry their run date and tree. Feature-tree recovery, editable parameters and
+exact B-rep are out of scope of the closed plan.
+
+| Level / Phase | Deliverable | Status |
+|---|---|---|
+| L0 | Public corpus + byte-level triage with reproducible evidence | done (Phase 0/1) |
+| L1 | Container/section map, metadata, container inventory, names | done (Phase 3, 2026-11-08) |
+| L2 | Renderable meshes; **faceted STEP (triangle mesh, not exact B-rep)** | done (Phase 4, 2026-11-13); now 1,280/1,381 Dev |
+| Phase 5 | Part viewer: client-side `.CATPart` parsing in WebAssembly, WebGL render | done (2026-11-14) |
+| Phase 6 | Assembly viewer: client-side `.CATProduct` parsing, instancing, 3D placement | done (2026-11-16) |
+| L3 | B-rep constructs: topology graph + **faceted STEP (not exact B-rep)** | done (Phase 7, 2026-11-18): 14 decoded · 3 negative · 6 open |
+
+### Spec-by-spec progress
+
+Authoritative per-ticket state lives in the
+[issue tracker](https://github.com/MadManJohnSmith/catpart-parser/issues).
+
+| Spec | Scope | State |
+|---|---|---|
+| A — tooling & CI ([#8](https://github.com/MadManJohnSmith/catpart-parser/issues/8)) | package skeleton, CLI, fixture generator, fitness runner, GitHub Actions, gh-pages | 6/6 done (2026-11-09) |
+| B — format inference ([#9](https://github.com/MadManJohnSmith/catpart-parser/issues/9)) | container table & trailer, header/tail semantics, payload blocks, CGMGeom/CATCGRCont, R19 vs R21, format doc v1 | 6/6 done (2026-11-09) |
+| C — L1 parser ([#10](https://github.com/MadManJohnSmith/catpart-parser/issues/10)) | schema v1 + baseline, feature tree, names/units, acceptance, publication | 5/5 done (Phase 3, 2026-11-08) |
+| D — L2 geometry ([#28](https://github.com/MadManJohnSmith/catpart-parser/issues/28)) | store navigation, vertex pool, primitive semantics, export CLI, L2 fitness, grind to bar | 6/6 done (Phase 4, 2026-11-13; now 92.69% after the full-XYZ see-body fallback, plus the post-v1.0 fixes, the 4-bit facet law, W26 and W28) |
+| E — WASM viewer ([#39](https://github.com/MadManJohnSmith/catpart-parser/issues/39)) | Rust toolchain, L1/L2 port + fidelity harness, composite decode, WASM boundary + viewer shell, in-browser reproduction, publication | 7/7 done (Phase 5, 2026-11-14) |
+| F — assemblies ([#45](https://github.com/MadManJohnSmith/catpart-parser/issues/45)) | product census, pairing law, transforms & instance binding, WASM product core, multi-file ingestion, 3D placement, UI + classification tree, headless Playwright acceptance | 12/12 done (Phase 6, 2026-11-16) |
+| G — B-rep ([#47](https://github.com/MadManJohnSmith/catpart-parser/issues/47)) | B-rep construct vocabulary, per-construct decode, topology graph + faceted STEP, L3 close | 6/6 done (Phase 7, 2026-11-18) |
+
+
+
 ## Phase 0 — Corpus (L0)
 
 Build a diverse, reproducible corpus of public CATIA V5 files.
@@ -342,9 +377,12 @@ phase reopens. Parent issue: [#81](https://github.com/MadManJohnSmith/catpart-pa
 Starting point (2026-11-29): diffing is feasible on the read side today
 (prototype `scripts/triage/catpart_diff.py`, branch
 `fleet/d1-catpart-diff`), but it cannot see the feature tree and compares
-the stored tessellation. Native create/edit is not feasible short-term:
-the parser is read-only, the specification tree is a documented negative,
-and only CATIA can validate a written file. The Phase 7 close-out recorded
+the stored tessellation. Since N-533 (2026-12-14) the prototype is merged
+into the package: `catpart-diff A B --json` (version-diff-v1), with
+`--sections` for its container and mesh-distance sections. Native
+create/edit is not feasible short-term: the parser is read-only, the
+specification tree is a documented negative, and only CATIA can validate a
+written file. The Phase 7 close-out recorded
 0/1,442 exact STEP solids; post-v1 exact STEP research is tracked separately
 in [docs/exact-step-progress.md](exact-step-progress.md), where the instrumented
 dyn-125 run measured 530/1,381 (38.38%, 2026-12-09) with the applied Rule 3

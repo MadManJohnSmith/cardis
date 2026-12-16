@@ -45,10 +45,11 @@ emitted (``cp-07a``/``cp-08a``).  Plane/plane edges are ``LINE``;
 plane/cylinder and plane/cone edges are the exact ``CIRCLE``, generatrix
 ``LINE`` or oblique ``ELLIPSE``; every other supported pair projects a
 cubic clamped ``B_SPLINE_CURVE_WITH_KNOTS`` onto ``S1 cap S2``.  A cone
-apex that is interior to its single closed wire has no seam edge to bound
-the nappe and is refused as ``cone-apex-degenerate``; the surface/edge
-emitters stay separate functions so later families add branches without
-touching the topology.
+apex that is interior to its single closed wire is emitted with the base
+loop as the only bound (N-471; ``CONE_APEX_REFUSE_INTERIOR`` restores the
+old ``cone-apex-degenerate`` refusal); the surface/edge emitters stay
+separate functions so later families add branches without touching the
+topology.
 """
 
 from __future__ import annotations
@@ -188,10 +189,39 @@ ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM = 1.0e-6
 RELAXED_SPLINE_TOLERANCE_MM = 1.0e-3  # metric-constant: ADR-0006
 
 #: A cone vertex this close to the analytic apex (plus the surface fit
-#: envelope) is a singular apex.  When it is interior to the face the
-#: bezel has no seam edge to bound it with, so the renderer refuses with
-#: ``cone-apex-degenerate`` instead of emitting an unclosed face.
+#: envelope) is a singular apex.  With ``CONE_APEX_REFUSE_INTERIOR`` set,
+#: an apex interior to the face is refused as ``cone-apex-degenerate``.
 CONE_APEX_TOLERANCE_MM = 1.0e-6  # metric-constant: ADR-0006
+
+# N-471 (#875): a cone face whose apex is interior to its one closed wire
+# (a pointed tip) used to be refused as ``cone-apex-degenerate`` on the
+# belief that OpenCASCADE rejects a nappe bounded only by its base circle.
+# The validator reads such a face as a valid solid with the exact volume,
+# so the face is now emitted.  True restores the refusal (A/B switch only).
+CONE_APEX_REFUSE_INTERIOR = False
+
+# N-473 (#877): a closed sphere (one SPHERICAL_SURFACE face with no mesh
+# boundary, a ball) is emitted the way OpenCASCADE writes one: a single
+# EDGE_LOOP of the meridian seam (a half CIRCLE from the south pole to the
+# north pole of the +Z placement) used once each way.  Off, the face is
+# refused as ``sphere-pole-degenerate``.  A/B switch only.
+SPHERE_CLOSED_SEAM = True
+
+# N-476 (#880): the vertex-containment check of a decoded B-spline patch
+# (one that carries no fitted graph frame) retries a far projection from
+# a scan with at least two samples per knot span.  The fixed 6-step scan
+# seeds a long patch (a 40-span harness tube) in the wrong basin, so the
+# projection lands on the far side of the tube and a face whose vertices
+# lie on the patch to 1e-5 mm reads as 16 mm off and is refused as
+# ``unsupported-surface``.  Only that check changes; every other
+# projection keeps the fixed scan.  Off restores it.  A/B switch only.
+BSPLINE_NEAREST_SPAN_SEEDS = True
+
+# The corner residual limit's fit envelope (ADR-0007) also carries the
+# float64 arithmetic floor: re-evaluating a fitted surface at the vertex
+# that set its ``max_mm`` can land a few double ulps above it.  Off, the
+# envelope is the bare ``max_mm`` again.  A/B switch only.
+CORNER_FIT_ENVELOPE_ROUNDING = True
 
 #: Gauss-Newton corner refit convergence on the incident signed
 #: distances (the planar 3x3 refit is the linear special case).
@@ -218,6 +248,22 @@ _SUPPORTED_ENTITIES = frozenset(
 #: (``major < minor``) self-intersect; the emitter refuses both with
 #: ``torus-spindle-degenerate`` instead of writing an invalid surface.
 TORUS_MIN_RING_MARGIN = 1e-3  # metric-constant: ADR-0006
+
+# N-475 (#879): a B-spline face's loops are classified
+# against its oriented area vector (the sum of its triangles' cross
+# products, outward by the mesh winding).  By Stokes the outer boundary
+# projects to that vector's full length, so it is positive whatever the
+# curvature.  Off, the loops are projected on the surface normal at the
+# first triangle, which is the wrong sign when the face's sense is
+# reversed.  A/B switch only.
+BSPLINE_LOOPS_BY_AREA_VECTOR = True
+
+# N-472 (#876): a closed non-conic chain is cut at its minimum vertex and
+# at the vertex half way round.  The direction that picks "half way" must
+# not depend on which adjacent face walks the loop; otherwise an odd loop
+# is cut at two different vertices by its two faces (shell-non-manifold).
+# A/B switch only.
+CLOSED_CHAIN_SPLIT_DIRECTION_FREE = True
 
 _RAY_DIRECTIONS: tuple[Point, ...] = (
     (0.7351, 0.2137, 0.6413),
@@ -636,7 +682,7 @@ def _radial_vector(
 
 
 def _bspline_signed_distance_gradient(
-    params: Mapping[str, Any], point: Point
+    params: Mapping[str, Any], point: Point, *, span_seeds: bool = False
 ) -> tuple[float, Point]:
     """Signed distance and unit gradient of a B-spline patch.
 
@@ -669,7 +715,9 @@ def _bspline_signed_distance_gradient(
                 "B-spline patch has a singular parameterization",
             )
         return _dot(_sub(point, sample), gradient), gradient
-    _u, _v, sample, _distance = _spline_surface_nearest(params, point)
+    _u, _v, sample, _distance = _spline_surface_nearest(
+        params, point, span_seeds=span_seeds
+    )
     derivative_u, derivative_v = _spline_surface_derivatives(
         params, _u, _v
     )
@@ -896,11 +944,21 @@ def _corner_residual_limit(
     incident face, so its seed residual is at most that envelope.  A
     refit point is only accepted when all incident distances stay inside
     the same envelope, never against a fixed 1e-9 mm idealization.
+
+    The envelope carries the same float64 arithmetic floor as the bare
+    term: the fitter measured ``max_mm`` with its own arithmetic, so
+    re-evaluating the distance at the very vertex that set it can land a
+    few double ulps above it (measured 1.4e-17..1.1e-15 mm on nine parts
+    whose last unfitted faces the analytic-record fallback filled), and a
+    seed exactly on its own declared envelope must not be refused for
+    that rounding.
     """
     magnitude = max(1.0, *(abs(component) for component in seed))
     arithmetic = _CORNER_ARITHMETIC_ULPS * math.ulp(1.0) * magnitude
     input_precision = CORNER_REFIT_RESIDUAL_ULPS * _float32_ulp(magnitude)
     fit = max((surface.max_mm for surface in surfaces), default=0.0)
+    if fit > 0.0 and CORNER_FIT_ENVELOPE_ROUNDING:
+        fit += arithmetic
     return max(
         CORNER_REFIT_RESIDUAL_FLOOR_MM, arithmetic, input_precision, fit
     )
@@ -2630,6 +2688,241 @@ def _build_edge_curve(
     chain_points: Sequence[Point],
     v_start: Point,
     v_end: Point,
+    store_circles: Sequence[tuple[Sequence[float], float]] = (),
+) -> EdgeCurveGeometry:
+    """Build one edge curve, falling back to a decoded store circle.
+
+    The surface-intersection ladder of :func:`_build_edge_curve_ladder`
+    runs first and unchanged.  Only when it refuses with
+    ``edge-spline-exceeded`` are the part's decoded store circles
+    (``(center, radius)`` pairs of the ``33 37``/``33 33`` records, N-448)
+    tried as the edge geometry (:func:`_store_circle_edge`); with no
+    verified circle the original refusal is raised again.  An edge the
+    ladder already builds therefore keeps its exact geometry.
+    """
+    try:
+        return _build_edge_curve_ladder(
+            surface_a, surface_b, chain_points, v_start, v_end
+        )
+    except ExactSolidError as error:
+        if error.refusal != "edge-spline-exceeded" or not store_circles:
+            raise
+        curve = _store_circle_edge(
+            surface_a, surface_b, chain_points, v_start, v_end, store_circles
+        )
+        if curve is None:
+            raise
+        return curve
+
+
+#: Samples per edge used to check that a store-circle arc stays on both
+#: incident surfaces (the arc is checked, not only the chain vertices).
+STORE_CIRCLE_ARC_SAMPLES = 16
+
+#: A store circle is a candidate only when every chain vertex is this
+#: close to its sphere ``|p - c| = r`` before any refinement (the decoded
+#: records are f32; the refined circle is then checked at the analytic
+#: edge tolerance of the pair).
+STORE_CIRCLE_MATCH_MM = 1.0e-3
+
+
+def _store_circle_normals(
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    center: Point,
+    points: Sequence[Point],
+) -> list[Point]:
+    """Candidate circle normals, in a fixed order.
+
+    A plane's normal and a cylinder's or cone's axis first (the circle
+    of a planar or coaxial edge is perpendicular to them), then the
+    normal of the plane through the circle centre and the two chain
+    points that span it best.
+    """
+    normals: list[Point] = []
+    for surface in (surface_a, surface_b):
+        try:
+            if surface.entity == "PLANE":
+                normals.append(_plane_equation(surface)[0])
+            elif surface.entity in {"CYLINDRICAL_SURFACE", "CONICAL_SURFACE"}:
+                normals.append(_axisymmetric_equation(surface)[1])
+        except ExactSolidError:
+            continue
+    best: tuple[float, Point] | None = None
+    for i in range(len(points)):
+        for j in range(i + 1, len(points)):
+            cross = _cross(_sub(points[i], center), _sub(points[j], center))
+            length = _norm(cross)
+            if best is None or length > best[0]:
+                best = (length, cross)
+    if best is not None and best[0] > 1e-12:
+        unit = _unit(best[1])
+        if unit is not None:
+            normals.append(unit)
+    return normals
+
+
+def _store_circle_edge(
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    chain_points: Sequence[Point],
+    v_start: Point,
+    v_end: Point,
+    store_circles: Sequence[tuple[Sequence[float], float]],
+) -> EdgeCurveGeometry | None:
+    """A ``CIRCLE`` edge from a decoded store circle, or ``None``.
+
+    A store circle (centre, radius) is a candidate when every chain
+    vertex lies within :data:`STORE_CIRCLE_MATCH_MM` of its sphere.  For
+    each candidate normal the circle is re-anchored exactly on the edge:
+    the centre moves along the normal into the plane of ``v_start`` and
+    then, for an open edge, onto the in-plane bisector of the two
+    vertices, so both ``VERTEX_POINT``s sit on the emitted conic (the
+    :data:`ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM` law).  The circle is
+    accepted only when every chain vertex is on it within the pair's
+    analytic tolerance, the vertices cover one arc, and
+    :data:`STORE_CIRCLE_ARC_SAMPLES` samples of that arc lie on both
+    surfaces within the same tolerance.  Candidates are tried by
+    increasing sphere deviation, then store order; the first that passes
+    wins.
+    """
+    points = tuple(_point(point) for point in chain_points)
+    if len(points) < 2:
+        return None
+    closed = _norm(_sub(v_start, v_end)) <= 1e-9
+    if closed and len(points) < 3:
+        return None
+    tolerance = max(
+        ANALYTIC_EDGE_TOLERANCE_MM,
+        surface_a.max_mm + surface_b.max_mm + EDGE_REFIT_TOLERANCE_MM,
+    )
+    ranked: list[tuple[float, int, Point, float]] = []
+    for order, (center_value, radius_value) in enumerate(store_circles):
+        center = _point(center_value)
+        radius = abs(float(radius_value))
+        if not radius > 0.0 or not math.isfinite(radius):
+            continue
+        deviation = max(abs(_norm(_sub(point, center)) - radius) for point in points)
+        if deviation <= STORE_CIRCLE_MATCH_MM:
+            ranked.append((deviation, order, center, radius))
+    ranked.sort(key=lambda item: (item[0], item[1]))
+    for _deviation, _order, store_center, _radius in ranked:
+        for normal in _store_circle_normals(surface_a, surface_b, store_center, points):
+            curve = _anchored_store_circle(
+                surface_a,
+                surface_b,
+                points,
+                v_start,
+                v_end,
+                closed,
+                store_center,
+                normal,
+                tolerance,
+            )
+            if curve is not None:
+                return curve
+    return None
+
+
+def _anchored_store_circle(
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    points: Sequence[Point],
+    v_start: Point,
+    v_end: Point,
+    closed: bool,
+    store_center: Point,
+    normal: Point,
+    tolerance: float,
+) -> EdgeCurveGeometry | None:
+    center = _add(store_center, _scale(normal, _dot(_sub(v_start, store_center), normal)))
+    if abs(_dot(_sub(v_end, center), normal)) > ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM:
+        return None
+    if not closed:
+        chord = _sub(v_end, v_start)
+        bisector = _unit(_cross(normal, chord))
+        if bisector is None:
+            return None
+        midpoint = _scale(_add(v_start, v_end), 0.5)
+        center = _add(midpoint, _scale(bisector, _dot(_sub(center, midpoint), bisector)))
+    radius = _norm(_sub(v_start, center))
+    if not radius > 0.0:
+        return None
+    reference = _unit(_sub(v_start, center))
+    if reference is None:
+        return None
+    if _conic_endpoint_gap_circle(center, normal, radius, v_end) > (
+        ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM
+    ):
+        return None
+    if not _verify_conic(
+        points, "CIRCLE", center, normal, reference, radius, radius, tolerance
+    ):
+        return None
+    angles = [
+        _angular_parameter(point, center, normal, reference) for point in points
+    ]
+    same_sense = True
+    if closed:
+        unwrapped = _unwrapped_angles(angles)
+        span = unwrapped[-1] - unwrapped[0]
+        if abs(abs(span) - 2.0 * math.pi) > 1e-3:
+            return None
+        same_sense = span > 0.0
+        start_angle, sweep = 0.0, 2.0 * math.pi
+    else:
+        covered = _arc_sense_and_cover(angles)
+        if covered is None:
+            return None
+        same_sense = covered
+        unwrapped = _unwrapped_angles(angles)
+        sweep = abs(unwrapped[-1] - unwrapped[0])
+        start_angle = 0.0
+    second = _cross(normal, reference)
+    sign = 1.0 if same_sense else -1.0
+    for step in range(STORE_CIRCLE_ARC_SAMPLES + 1):
+        theta = start_angle + sign * sweep * step / STORE_CIRCLE_ARC_SAMPLES
+        sample = _add(
+            center,
+            _add(
+                _scale(reference, radius * math.cos(theta)),
+                _scale(second, radius * math.sin(theta)),
+            ),
+        )
+        if (
+            _surface_distance(sample, surface_a) > tolerance
+            or _surface_distance(sample, surface_b) > tolerance
+        ):
+            return None
+    return EdgeCurveGeometry(
+        kind="CIRCLE",
+        start=v_start,
+        end=v_end,
+        closed=closed,
+        same_sense=same_sense,
+        center=center,
+        axis=normal,
+        reference=reference,
+        semi_axis_1=radius,
+        semi_axis_2=radius,
+    )
+
+
+def _conic_endpoint_gap_circle(
+    center: Point, axis: Point, radius: float, point: Point
+) -> float:
+    offset = _sub(point, center)
+    axial = _dot(offset, axis)
+    radial = _norm(_sub(offset, _scale(axis, axial)))
+    return math.hypot(radial - radius, axial)
+
+
+def _build_edge_curve_ladder(
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    chain_points: Sequence[Point],
+    v_start: Point,
+    v_end: Point,
 ) -> EdgeCurveGeometry:
     """Build one edge curve anchored to its two ``VERTEX_POINT``s.
 
@@ -3745,7 +4038,10 @@ def _split_closed_chain(chain: Sequence[int]) -> list[tuple[int, ...]]:
         return [tuple(chain)]
     base = min(range(count), key=lambda position: sequence[position])
     rotated = sequence[base:] + sequence[:base]
-    reversed_rotation = list(reversed(rotated))
+    if CLOSED_CHAIN_SPLIT_DIRECTION_FREE:
+        reversed_rotation = [rotated[0], *reversed(rotated[1:])]
+    else:
+        reversed_rotation = list(reversed(rotated))
     canonical = (
         rotated if tuple(rotated) <= tuple(reversed_rotation) else reversed_rotation
     )
@@ -4068,7 +4364,10 @@ def _check_cone_apex(points: Sequence[Point], face: _FaceInput) -> None:
     reaches the apex through a boundary corner (two radial edges) is a
     valid patch and passes.  The fit envelope is included because the
     fitted apex and the decoded vertex carry the same residual.
+    Off unless ``CONE_APEX_REFUSE_INTERIOR`` is set (N-471).
     """
+    if not CONE_APEX_REFUSE_INTERIOR:
+        return
     origin, axis, radius, semi_angle = _cone_equation(face.surface)
     apex = _sub(origin, _scale(axis, radius / math.tan(semi_angle)))
     tolerance = (
@@ -4111,6 +4410,38 @@ def _reverse_loop_topology(loop: LoopTopology) -> LoopTopology:
     )
 
 
+def _closed_sphere_topology(
+    points: Sequence[Point], face: _FaceInput, face_index: int
+) -> ShellTopology:
+    """Topology of a shell that is one closed sphere face (N-473).
+
+    The face has no loop of its own; ``_emit_shell`` writes its meridian
+    seam loop from the surface, so the topology carries no edge or corner.
+    """
+    same_sense, mesh_normal = _face_orientation(
+        face.surface, points, face.triangles
+    )
+    return ShellTopology(
+        faces=(
+            FaceTopology(
+                index=face_index,
+                group=face.group,
+                face_id=face.face_id,
+                surface=face.surface,
+                same_sense=same_sense,
+                loops=(),
+                mesh_normal=mesh_normal,
+            ),
+        ),
+        edges=(),
+        positions={},
+        corners=(),
+        max_refit_mm=0.0,
+        max_edge_deviation_mm=0.0,
+        signed_volume=_signed_volume(points, list(face.triangles)),
+    )
+
+
 def build_shell_topology(
     vertices: Sequence[Sequence[float]],
     shell_groups: Any,
@@ -4142,6 +4473,13 @@ def build_shell_topology(
         elif face.surface.entity == "TOROIDAL_SURFACE":
             _torus_equation(face.surface)
         loops = extract_face_boundary_loops(face.triangles)
+        if (
+            not loops
+            and SPHERE_CLOSED_SEAM
+            and face.surface.entity == "SPHERICAL_SURFACE"
+            and len(faces) == 1
+        ):
+            return _closed_sphere_topology(points, face, face_index)
         if not loops:
             if face.surface.entity == "SPHERICAL_SURFACE":
                 raise ExactSolidError(
@@ -4538,6 +4876,16 @@ def build_shell_topology(
         # tiny triangle carry different numerical area vectors.  The
         # fitted plane is the surface actually written to STEP.
         loop_normal = mesh_normal
+        if (
+            BSPLINE_LOOPS_BY_AREA_VECTOR
+            and face.surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
+        ):
+            try:
+                loop_normal = _mesh_normal(points, face.triangles)
+            except ExactSolidError:
+                loop_normal = (
+                    mesh_normal if same_sense else _scale(mesh_normal, -1.0)
+                )
         if face.surface.entity == "PLANE":
             plane_normal, _plane_offset = _plane_equation(face.surface)
             loop_normal = (
@@ -5107,9 +5455,37 @@ def _audit_shell_wires(topology: ShellTopology) -> None:
             )
 
 
+def _emit_sphere_seam_bound(writer: _Writer, surface: FaceSurface) -> str:
+    """The meridian seam loop of a closed sphere face (N-473).
+
+    ``_emit_surface`` places a sphere on +Z with +X as its reference, so
+    its u = 0 seam is the half circle in the XZ plane through +X.  The
+    circle's axis is -Y, which runs it from the south pole (t = -pi/2)
+    through +X (t = 0) to the north pole (t = pi/2).
+    """
+    center, radius = _sphere_equation(surface)
+    south = _emit_point(writer, (center[0], center[1], center[2] - radius))
+    north = _emit_point(writer, (center[0], center[1], center[2] + radius))
+    south_ref = writer.add("VERTEX_POINT", f"VERTEX_POINT('',{south})")
+    north_ref = writer.add("VERTEX_POINT", f"VERTEX_POINT('',{north})")
+    placement = _emit_placement(
+        writer, center, (0.0, -1.0, 0.0), (1.0, 0.0, 0.0)
+    )
+    circle = writer.add("CIRCLE", f"CIRCLE('',{placement},{_real(radius)})")
+    edge = writer.add(
+        "EDGE_CURVE",
+        f"EDGE_CURVE('',{south_ref},{north_ref},{circle},.T.)",
+    )
+    forward = writer.add("ORIENTED_EDGE", f"ORIENTED_EDGE('',*,*,{edge},.T.)")
+    backward = writer.add("ORIENTED_EDGE", f"ORIENTED_EDGE('',*,*,{edge},.F.)")
+    loop = writer.add("EDGE_LOOP", f"EDGE_LOOP('',({forward},{backward}))")
+    return writer.add("FACE_OUTER_BOUND", f"FACE_OUTER_BOUND('',{loop},.T.)")
+
+
 def _emit_shell(
     writer: _Writer,
     topology: ShellTopology,
+    store_circles: Sequence[tuple[Sequence[float], float]] = (),
 ) -> str:
     _audit_shell_wires(topology)
     face_by_index = {face.index: face for face in topology.faces}
@@ -5124,6 +5500,7 @@ def _emit_shell(
                 chain_points,
                 topology.positions[edge.start],
                 topology.positions[edge.end],
+                store_circles,
             )
         )
 
@@ -5147,6 +5524,8 @@ def _emit_shell(
     for face in topology.faces:
         surface_ref = _emit_surface(writer, face.surface)
         bounds: list[str] = []
+        if not face.loops and face.surface.entity == "SPHERICAL_SURFACE":
+            bounds.append(_emit_sphere_seam_bound(writer, face.surface))
         for loop in face.loops:
             oriented_refs: list[str] = []
             for edge_index, forward in loop.edge_uses:
@@ -5335,12 +5714,28 @@ def _validate_curved_fit(
     face: ShellFaceGroup,
     surface: FaceSurface,
 ) -> None:
-    """Refuse a fitted revolution/B-spline that misses its own vertices."""
+    """Refuse a fitted revolution/B-spline that misses its own vertices.
+
+    A decoded B-spline (no fitted frame) is measured with the span-seeded
+    projection when ``BSPLINE_NEAREST_SPAN_SEEDS`` is on (N-476): the
+    check asks whether each vertex lies on the patch, so a projection
+    that lands on the far side of a long tube must not answer it.
+    """
     tolerance = EDGE_REFIT_TOLERANCE_MM + 2.0 * max(0.0, surface.max_mm)
+    span_seeded = (
+        BSPLINE_NEAREST_SPAN_SEEDS
+        and surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
+    )
     worst = 0.0
     for triangle in face.triangles:
         for vertex in triangle:
-            worst = max(worst, abs(_surface_distance(points[vertex], surface)))
+            if span_seeded:
+                distance, _gradient = _bspline_signed_distance_gradient(
+                    surface.params, points[vertex], span_seeds=True
+                )
+            else:
+                distance = _surface_distance(points[vertex], surface)
+            worst = max(worst, abs(distance))
     if worst > tolerance:
         raise ExactSolidError(
             "unsupported-surface",
@@ -5962,6 +6357,7 @@ def _render_data(
     length_unit: str,
     uncertainty_mm: float,
     part_name: str,
+    store_circles: Sequence[tuple[Sequence[float], float]] = (),
 ) -> ExactStepExport:
     points = tuple(_point(vertex) for vertex in vertices)
     surface_map = _surface_lookup(surfaces)
@@ -6083,7 +6479,7 @@ def _render_data(
             points, outer_groups, outer_surfaces
         )
         emitted_faces.extend(face.surface for face in outer_topology.faces)
-        shell_refs = [_emit_shell(writer, outer_topology)]
+        shell_refs = [_emit_shell(writer, outer_topology, store_circles)]
         shell_count += 1
         for void in solid.voids:
             void_groups, void_surfaces, next_face_id = (
@@ -6095,7 +6491,7 @@ def _render_data(
                 points, void_groups, void_surfaces
             )
             emitted_faces.extend(face.surface for face in void_topology.faces)
-            shell_refs.append(_emit_shell(writer, void_topology))
+            shell_refs.append(_emit_shell(writer, void_topology, store_circles))
             shell_count += 1
         if solid.voids:
             oriented = [
@@ -6217,8 +6613,16 @@ def render_exact_solid_step(
     length_unit: str | None = DEFAULT_LENGTH_UNIT,
     uncertainty_mm: float = 1e-5,
     part_name: str = "catpart_exact_solid",
+    store_circles: Sequence[tuple[Sequence[float], float]] = (),
 ) -> ExactStepExport:
     """Render the closed components as one AP214 STEP text.
+
+    ``store_circles`` — the part's decoded store circles as
+    ``(center, radius)`` pairs (N-448; see
+    :func:`catpart.brep.curve_index.extract_store_curves`) — are tried
+    only for an edge the surface-intersection ladder refuses with
+    ``edge-spline-exceeded``; the default ``()`` is the historical
+    emitter.
 
     Fail-closed: ``length_unit=None`` refuses ``unit-undetermined``; a
     non-MM unit is not converted; a surface outside the pinned
@@ -6287,6 +6691,7 @@ def render_exact_solid_step(
             length_unit=_UNIT_MM,
             uncertainty_mm=uncertainty_mm,
             part_name=part_name,
+            store_circles=tuple(store_circles),
         )
     except ExactSolidError as error:
         return _refused(error.refusal, error.detail)

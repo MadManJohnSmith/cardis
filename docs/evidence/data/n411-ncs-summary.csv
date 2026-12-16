@@ -1,0 +1,7 @@
+shard,parts,gained_exact,still_no_closed_shell,moved_cause,runner_error,empty_pool,nonempty_pool,pool_unknown
+1,35,0,34,0,1,11,23,1
+2,35,0,35,0,0,9,26,0
+3,35,0,35,0,0,11,24,0
+4,34,0,34,0,0,6,28,0
+5,34,0,34,0,0,6,28,0
+total,173,0,172,0,1,43,129,1

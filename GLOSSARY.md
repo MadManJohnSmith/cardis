@@ -218,6 +218,16 @@ gaps, not decodes.
 _Avoid_: TODO list
 Source: [docs/format/DICTIONARY.md](docs/format/DICTIONARY.md)
 
+**L2 coverage field**:
+The reported, never-gated companion of the L2 rate: per exported part, the
+emitted triangle area over the squared diagonal of the part's pool envelope
+(`area_density`) and the used-vertex fraction; per split, the sum of the
+densities of the L2-pass parts. It is a proxy with no ground truth. It shows
+surface added to parts that already pass, and no scalar or no-regret input
+reads it.
+_Avoid_: fidelity (that is port identity), L3 coverage
+Source: [src/catpart/fitness/coverage.py](src/catpart/fitness/coverage.py), [docs/evidence/2026-12-14-dyn-823-l2-coverage-field.md](docs/evidence/2026-12-14-dyn-823-l2-coverage-field.md)
+
 **Mesh solid**:
 The closed, manifold, oriented triangle mesh a shell is extracted from; its
 signed volume is the reference for the metric's volume rule. A mesh solid is

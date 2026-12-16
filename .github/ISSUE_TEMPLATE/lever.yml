@@ -1,0 +1,111 @@
+name: Lever
+description: A change that may move one metric (L1, L2, L3, exact STEP or parity), measured before and after.
+title: "N-XXX · "
+labels: ["needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One lever per issue. Write it so an agent that has never seen this repo can start without asking: every claim points at a file and line or a committed CSV, and "Done when" is something a command can check. See `docs/agents/issue-tracker.md`.
+  - type: input
+    id: plan-id
+    attributes:
+      label: Plan ID
+      description: The `N-` id of this issue in the road-to-100% plan (#798), or "none".
+      placeholder: N-428
+    validations:
+      required: true
+  - type: input
+    id: parent
+    attributes:
+      label: Parent
+      description: The epic or map issue this belongs to.
+      placeholder: "#846"
+    validations:
+      required: true
+  - type: dropdown
+    id: size
+    attributes:
+      label: Size
+      description: S is at most one agent session, M at most three. An L issue is split before work starts.
+      options:
+        - S
+        - M
+    validations:
+      required: true
+  - type: dropdown
+    id: metric
+    attributes:
+      label: Metric
+      description: The one metric this lever may move.
+      options:
+        - L1
+        - L2
+        - L3
+        - exact
+        - parity
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: What is known today, with `path:line` for code and the committed CSV or evidence note for every number. Name the `main` commit the line numbers are at.
+      placeholder: |
+        At `main @ <sha>`: `src/catpart/brep/surface_fit.py:412` (`fit_cylinder_group`) ...
+        `docs/evidence/data/dyn-127-near-miss-lm-budget.csv` has 277 face rows ...
+    validations:
+      required: true
+  - type: textarea
+    id: parts
+    attributes:
+      label: Parts list
+      description: The Dev parts this lever targets, one per line as `sha12  local_path  [extra]`, generated from a committed CSV (name the list or the command). Dev only; never a held-out v2 part (ADR-0005). Write "none" if the lever has no part list.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduce
+      description: The commands that show the current behaviour on one part or the whole list, from the repo root.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: do
+    attributes:
+      label: Do
+      description: The change to try. No tolerance moves unless this field cites the ADR that allows it (ADR-0007).
+    validations:
+      required: true
+  - type: textarea
+    id: done-when
+    attributes:
+      label: Done when
+      description: What a reviewer can check. A lever is done with a measured gain and 0 losses, or with a negative result committed as an evidence note and CSV (ADR-0008).
+    validations:
+      required: true
+  - type: input
+    id: blocked-by
+    attributes:
+      label: Blocked by
+      description: Issues that must close first, comma separated, or "none". Also add them as GitHub issue dependencies.
+      placeholder: "#864"
+    validations:
+      required: true
+  - type: textarea
+    id: agent-spec
+    attributes:
+      label: agent-spec block
+      description: Optional until triage. The machine-readable block, format in `docs/agents/agent-spec.md`. Keep the fence with the `agent-spec` info string.
+      value: |
+        ```agent-spec
+        {
+          "allowed_paths": [],
+          "done_check": "",
+          "metric_effect": "exact",
+          "blocked_by": [],
+          "size": "S"
+        }
+        ```

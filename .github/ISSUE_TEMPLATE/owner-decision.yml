@@ -1,0 +1,68 @@
+name: Owner decision
+description: A choice only the repository owner can make. Agents prepare it; the owner answers in a comment.
+title: "N-XXX · Decide: "
+labels: ["needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        No agent takes this issue. An agent may write the options and the evidence; the owner's comment is the answer, and an ADR amendment follows when the choice changes a rule. See `docs/agents/issue-tracker.md`.
+  - type: input
+    id: plan-id
+    attributes:
+      label: Plan ID
+      placeholder: N-101
+    validations:
+      required: true
+  - type: input
+    id: parent
+    attributes:
+      label: Parent
+      placeholder: "#799"
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: The question and where it comes from, with `path:line` or the evidence note for every claim.
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Options
+      description: Numbered, one line each, with what each option costs and what it changes. Include "neither" when it is a real choice.
+      placeholder: |
+        1. ...
+        2. ...
+        3. Neither: ...
+    validations:
+      required: true
+  - type: textarea
+    id: recommendation
+    attributes:
+      label: Recommendation
+      description: Which option the evidence favours and why, or "none".
+  - type: textarea
+    id: unblocks
+    attributes:
+      label: What the answer unblocks
+      description: The issues that wait on this decision, and which ADR would need an amendment for each option.
+    validations:
+      required: true
+  - type: textarea
+    id: done-when
+    attributes:
+      label: Done when
+      description: Normally "a comment from the owner states the choice", plus any ADR change.
+      value: A comment from the owner states the choice.
+    validations:
+      required: true
+  - type: input
+    id: blocked-by
+    attributes:
+      label: Blocked by
+      description: Reports the decision needs first, or "none".
+    validations:
+      required: true

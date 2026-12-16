@@ -425,6 +425,16 @@ def test_l2_population_is_parts_with_products_excluded(
             "degenerate_triangles": 0,
             "vertices_only": 0,
         },
+        # The faked seam writes no PLY: the reported coverage field (#78)
+        # counts both pass parts as unmeasured, and nothing gates on it.
+        "coverage": {
+            "parts": 0,
+            "unmeasured": 2,
+            "area_mm2_sum": None,
+            "area_density_sum": None,
+            "area_density_median": None,
+            "used_vertex_fraction_median": None,
+        },
     }
 
 

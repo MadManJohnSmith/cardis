@@ -1,0 +1,114 @@
+check_id,category,subject,description,expected,observed,result
+K001,report_frame,dev,per-file dev entries,1751,1751,MATCH
+K002,report_frame,dev,per-file dev clean,1745,1745,MATCH
+K003,report_frame,dev,per-file dev non-clean,6,6,MATCH
+K004,report_frame,dev,per-file dev crash,1,1,MATCH
+K005,report_frame,dev,per-file dev missing-invariant,5,5,MATCH
+K006,report_frame,dev,per-file dev schema-invalid,0,0,MATCH
+K007,report_frame,dev,L1 dev rate 5dp (Fraction half-up),0.99657,0.99657,MATCH
+K008,report_frame,dev,note states '<clean> clean / <total> total',True,True,MATCH
+K009,report_frame,dev,report splits.dev.files == per-file count,1751,1751,MATCH
+K010,report_frame,dev,report splits.dev.clean == per-file clean,1745,1745,MATCH
+K011,report_frame,dev,note names the report run_id,True,True,MATCH
+K012,manifest_frame,dev,manifest dev rows,1751,1751,MATCH
+K013,manifest_frame,dev,manifest dev sha set == report dev sha set,True,True,MATCH
+K014,manifest_frame,dev,manifest dev magic_ok=no,6,6,MATCH
+K015,manifest_frame,dev,manifest dev magic_ok=yes,1745,1745,MATCH
+K016,manifest_frame,dev,report dev non-clean set == manifest dev magic_ok=no set,True,True,MATCH
+K017,manifest_frame,dev,dyn-142 CSV sha set == manifest dev magic_ok=no set,True,True,MATCH
+K018,header_scan,dev,header-scan dev rows == report dev clean,1745,1745,MATCH
+K019,header_scan,dev,manifest dev minus header-scan dev == report dev non-clean set,True,True,MATCH
+K020,header_scan,dev,header-scan dev rows with dword8_be < size_bytes,1745,1745,MATCH
+K021,header_scan,dev,header-scan dev recomputed min(size_bytes-dword8_be) >= 3138 and tail_delta matches per row (triage note min),True,True,MATCH
+K022,header_scan,dev,header-scan dev rows that are dyn-142 rows,0,0,MATCH
+K023,note_table,dyn-142,note table rows parsed,6,6,MATCH
+K024,per_row_join,230b0591fc55,report classification == CSV,missing-invariant,missing-invariant,MATCH
+K025,per_row_join,230b0591fc55,report error == CSV,header-dword-below-file-size: header_dword 1881171320 is not below file_size 35,header-dword-below-file-size: header_dword 1881171320 is not below file_size 35,MATCH
+K026,per_row_join,230b0591fc55,report path == CSV,caa_new/tests/dummy.CATPart,caa_new/tests/dummy.CATPart,MATCH
+K027,per_row_join,230b0591fc55,manifest size == CSV,35,35,MATCH
+K028,per_row_join,230b0591fc55,manifest magic_ok,no,no,MATCH
+K029,per_row_join,230b0591fc55,CSV magic is not V5_CFV2,True,True,MATCH
+K030,per_row_size_law,230b0591fc55,"class from size (>=32 B invariant, <32 B guard)",missing-invariant,missing-invariant,MATCH
+K031,per_row_regen,230b0591fc55,check_invariants public aggregator (first failure) == reported first failure,header-dword-below-file-size: header_dword 1881171320 is not below file_size 35,magic-v5-cfv2: magic 'bootstra' is not 'V5_CFV2',"SUPERSEDED (N-103, #802)"
+K032,per_row_regen,230b0591fc55,magic-v5-cfv2 by name from dict(INVARIANTS) also fails once the dword is neutralised,True,True,MATCH
+K033,per_row_regen,230b0591fc55,dword8 bytes (struct.pack) continue the text; 12-byte prefix 'bootstrap ex',True,True,MATCH
+K034,note_table,230b0591fc55,note classification == recount,missing-invariant,missing-invariant,MATCH
+K035,note_table,230b0591fc55,note size == manifest size,35,35,MATCH
+K036,note_table,230b0591fc55,note magic == CSV magic,bootstra,bootstra,MATCH
+K037,note_table,230b0591fc55,report path matches note path (with '...' elision),True,True,MATCH
+K038,per_row_join,4097889236a2,report classification == CSV,crash,crash,MATCH
+K039,per_row_join,4097889236a2,report error == CSV,"ValueError: not a CATIA V5 container: header needs 32 bytes, got 11","ValueError: not a CATIA V5 container: header needs 32 bytes, got 11",MATCH
+K040,per_row_join,4097889236a2,report path == CSV,templates/AssemblyTemplate.CATProduct,templates/AssemblyTemplate.CATProduct,MATCH
+K041,per_row_join,4097889236a2,manifest size == CSV,11,11,MATCH
+K042,per_row_join,4097889236a2,manifest magic_ok,no,no,MATCH
+K043,per_row_join,4097889236a2,CSV magic is not V5_CFV2,True,True,MATCH
+K044,per_row_size_law,4097889236a2,"class from size (>=32 B invariant, <32 B guard)",crash,crash,MATCH
+K045,per_row_regen,4097889236a2,sha256(b'placeholder') == row sha,4097889236a2af26c293033feb964c4cf118c0224e0d063fec0a89e9d0569ef2,4097889236a2af26c293033feb964c4cf118c0224e0d063fec0a89e9d0569ef2,MATCH
+K046,per_row_regen,4097889236a2,len(b'placeholder') == manifest size,11,11,MATCH
+K047,per_row_regen,4097889236a2,first 8 stub bytes == CSV magic,placehol,placehol,MATCH
+K048,per_row_regen,4097889236a2,parse_header(stub) via NotACatiaContainerError handler == report error,"ValueError: not a CATIA V5 container: header needs 32 bytes, got 11","ValueError: not a CATIA V5 container: header needs 32 bytes, got 11",MATCH
+K049,per_row_regen,4097889236a2,HEAD runner class for the guard exception (first except handler by line scan),crash,not-catia-container,"SUPERSEDED (dyn-169, 162a43a)"
+K050,note_table,4097889236a2,note classification == recount,crash,crash,MATCH
+K051,note_table,4097889236a2,note size == manifest size,11,11,MATCH
+K052,note_table,4097889236a2,note magic == CSV magic,placehol,placehol,MATCH
+K053,note_table,4097889236a2,report path matches note path (with '...' elision),True,True,MATCH
+K054,per_row_join,521f08e35ad8,report classification == CSV,missing-invariant,missing-invariant,MATCH
+K055,per_row_join,521f08e35ad8,report error == CSV,header-dword-below-file-size: header_dword 1446322256 is not below file_size 528,header-dword-below-file-size: header_dword 1446322256 is not below file_size 528,MATCH
+K056,per_row_join,521f08e35ad8,report path == CSV,C-AMEDEO-FRAMEWORK/CA-DEOPTIMISE/CAD-DESIGN/H2-BWB-Q100-CONF0000/AAA-ARCHITECTURES_AIRFRAMES_AERODYNAMICS/CE-CAD-Q100-AAA-ATA-53-FUSELAGE/CC/CE-CC-CAD-Q100-AAA-ATA-53-10-STRUCTURE-1/CI/CE-CC-CI-CAD-Q100-AAA-ATA-53-10-01-COMPONENT-1/3DModels/fpb_assy_v3.CATPart,C-AMEDEO-FRAMEWORK/CA-DEOPTIMISE/CAD-DESIGN/H2-BWB-Q100-CONF0000/AAA-ARCHITECTURES_AIRFRAMES_AERODYNAMICS/CE-CAD-Q100-AAA-ATA-53-FUSELAGE/CC/CE-CC-CAD-Q100-AAA-ATA-53-10-STRUCTURE-1/CI/CE-CC-CI-CAD-Q100-AAA-ATA-53-10-01-COMPONENT-1/3DModels/fpb_assy_v3.CATPart,MATCH
+K057,per_row_join,521f08e35ad8,manifest size == CSV,528,528,MATCH
+K058,per_row_join,521f08e35ad8,manifest magic_ok,no,no,MATCH
+K059,per_row_join,521f08e35ad8,CSV magic is not V5_CFV2,True,True,MATCH
+K060,per_row_size_law,521f08e35ad8,"class from size (>=32 B invariant, <32 B guard)",missing-invariant,missing-invariant,MATCH
+K061,per_row_regen,521f08e35ad8,check_invariants public aggregator (first failure) == reported first failure,header-dword-below-file-size: header_dword 1446322256 is not below file_size 528,magic-v5-cfv2: magic '# CATIA ' is not 'V5_CFV2',"SUPERSEDED (N-103, #802)"
+K062,per_row_regen,521f08e35ad8,magic-v5-cfv2 by name from dict(INVARIANTS) also fails once the dword is neutralised,True,True,MATCH
+K063,per_row_regen,521f08e35ad8,dword8 bytes (struct.pack) continue the text; 12-byte prefix '# CATIA V5 P',True,True,MATCH
+K064,note_table,521f08e35ad8,note classification == recount,missing-invariant,missing-invariant,MATCH
+K065,note_table,521f08e35ad8,note size == manifest size,528,528,MATCH
+K066,note_table,521f08e35ad8,note magic == CSV magic,# CATIA ,# CATIA ,MATCH
+K067,note_table,521f08e35ad8,report path matches note path (with '...' elision),True,True,MATCH
+K068,per_row_join,6cab134d4405,report classification == CSV,missing-invariant,missing-invariant,MATCH
+K069,per_row_join,6cab134d4405,report error == CSV,header-dword-below-file-size: header_dword 1954051104 is not below file_size 40,header-dword-below-file-size: header_dword 1954051104 is not below file_size 40,MATCH
+K070,per_row_join,6cab134d4405,report path == CSV,CAAxPDMInterfaces.edu/InputData/DocCheck/MyTextDocCheck.CATPart,CAAxPDMInterfaces.edu/InputData/DocCheck/MyTextDocCheck.CATPart,MATCH
+K071,per_row_join,6cab134d4405,manifest size == CSV,40,40,MATCH
+K072,per_row_join,6cab134d4405,manifest magic_ok,no,no,MATCH
+K073,per_row_join,6cab134d4405,CSV magic is not V5_CFV2,True,True,MATCH
+K074,per_row_size_law,6cab134d4405,"class from size (>=32 B invariant, <32 B guard)",missing-invariant,missing-invariant,MATCH
+K075,per_row_regen,6cab134d4405,check_invariants public aggregator (first failure) == reported first failure,header-dword-below-file-size: header_dword 1954051104 is not below file_size 40,magic-v5-cfv2: magic 'It is a ' is not 'V5_CFV2',"SUPERSEDED (N-103, #802)"
+K076,per_row_regen,6cab134d4405,magic-v5-cfv2 by name from dict(INVARIANTS) also fails once the dword is neutralised,True,True,MATCH
+K077,per_row_regen,6cab134d4405,dword8 bytes (struct.pack) continue the text; 12-byte prefix 'It is a txt ',True,True,MATCH
+K078,note_table,6cab134d4405,note classification == recount,missing-invariant,missing-invariant,MATCH
+K079,note_table,6cab134d4405,note size == manifest size,40,40,MATCH
+K080,note_table,6cab134d4405,note magic == CSV magic,It is a ,It is a ,MATCH
+K081,note_table,6cab134d4405,report path matches note path (with '...' elision),True,True,MATCH
+K082,per_row_join,8046a0591520,report classification == CSV,missing-invariant,missing-invariant,MATCH
+K083,per_row_join,8046a0591520,report error == CSV,header-dword-below-file-size: header_dword 1446322256 is not below file_size 464,header-dword-below-file-size: header_dword 1446322256 is not below file_size 464,MATCH
+K084,per_row_join,8046a0591520,report path == CSV,C-AMEDEO-FRAMEWORK/CA-DEOPTIMISE/CAD-DESIGN/H2-BWB-Q100-CONF0000/AAA-ARCHITECTURES_AIRFRAMES_AERODYNAMICS/CE-CAD-Q100-AAA-ATA-53-FUSELAGE/CC/CE-CC-CAD-Q100-AAA-ATA-53-10-STRUCTURE-1/CI/CE-CC-CI-CAD-Q100-AAA-ATA-53-10-01-COMPONENT-1/3DModels/fpb_assy_v3.CATProduct,C-AMEDEO-FRAMEWORK/CA-DEOPTIMISE/CAD-DESIGN/H2-BWB-Q100-CONF0000/AAA-ARCHITECTURES_AIRFRAMES_AERODYNAMICS/CE-CAD-Q100-AAA-ATA-53-FUSELAGE/CC/CE-CC-CAD-Q100-AAA-ATA-53-10-STRUCTURE-1/CI/CE-CC-CI-CAD-Q100-AAA-ATA-53-10-01-COMPONENT-1/3DModels/fpb_assy_v3.CATProduct,MATCH
+K085,per_row_join,8046a0591520,manifest size == CSV,464,464,MATCH
+K086,per_row_join,8046a0591520,manifest magic_ok,no,no,MATCH
+K087,per_row_join,8046a0591520,CSV magic is not V5_CFV2,True,True,MATCH
+K088,per_row_size_law,8046a0591520,"class from size (>=32 B invariant, <32 B guard)",missing-invariant,missing-invariant,MATCH
+K089,per_row_regen,8046a0591520,check_invariants public aggregator (first failure) == reported first failure,header-dword-below-file-size: header_dword 1446322256 is not below file_size 464,magic-v5-cfv2: magic '# CATIA ' is not 'V5_CFV2',"SUPERSEDED (N-103, #802)"
+K090,per_row_regen,8046a0591520,magic-v5-cfv2 by name from dict(INVARIANTS) also fails once the dword is neutralised,True,True,MATCH
+K091,per_row_regen,8046a0591520,dword8 bytes (struct.pack) continue the text; 12-byte prefix '# CATIA V5 P',True,True,MATCH
+K092,note_table,8046a0591520,note classification == recount,missing-invariant,missing-invariant,MATCH
+K093,note_table,8046a0591520,note size == manifest size,464,464,MATCH
+K094,note_table,8046a0591520,note magic == CSV magic,# CATIA ,# CATIA ,MATCH
+K095,note_table,8046a0591520,report path matches note path (with '...' elision),True,True,MATCH
+K096,per_row_join,bafb33e5c3b0,report classification == CSV,missing-invariant,missing-invariant,MATCH
+K097,per_row_join,bafb33e5c3b0,report error == CSV,header-dword-below-file-size: header_dword 1146045268 is not below file_size 224643,header-dword-below-file-size: header_dword 1146045268 is not below file_size 224643,MATCH
+K098,per_row_join,bafb33e5c3b0,report path == CSV,CATIA/CATIA_vol/test_tolerence.CATPart,CATIA/CATIA_vol/test_tolerence.CATPart,MATCH
+K099,per_row_join,bafb33e5c3b0,manifest size == CSV,224643,224643,MATCH
+K100,per_row_join,bafb33e5c3b0,manifest magic_ok,no,no,MATCH
+K101,per_row_join,bafb33e5c3b0,CSV magic is not V5_CFV2,True,True,MATCH
+K102,per_row_size_law,bafb33e5c3b0,"class from size (>=32 B invariant, <32 B guard)",missing-invariant,missing-invariant,MATCH
+K103,per_row_regen,bafb33e5c3b0,check_invariants public aggregator (first failure) == reported first failure,header-dword-below-file-size: header_dword 1146045268 is not below file_size 224643,magic-v5-cfv2: magic '\n\n\n\n\n\n<!' is not 'V5_CFV2',"SUPERSEDED (N-103, #802)"
+K104,per_row_regen,bafb33e5c3b0,magic-v5-cfv2 by name from dict(INVARIANTS) also fails once the dword is neutralised,True,True,MATCH
+K105,per_row_regen,bafb33e5c3b0,dword8 bytes (struct.pack) continue the text; 12-byte prefix '\n\n\n\n\n\n<!DOCT',True,True,MATCH
+K106,note_table,bafb33e5c3b0,note classification == recount,missing-invariant,missing-invariant,MATCH
+K107,note_table,bafb33e5c3b0,note size == manifest size,224643,224643,MATCH
+K108,note_table,bafb33e5c3b0,note magic == CSV magic,\n\n\n\n\n\n<!,\n\n\n\n\n\n<!,MATCH
+K109,note_table,bafb33e5c3b0,report path matches note path (with '...' elision),True,True,MATCH
+K110,source,invariants.py,header-dword check precedes magic check (defect candidate),True,False,"SUPERSEDED (N-103, #802)"
+K111,source,invariants.py,dyn-142 citation line 139 inside INVARIANTS tuple span 138-144 (line scan),True,True,MATCH
+K112,source,header.py,parse_header length-guard line == dyn-142 citation (line scan),46,74,STALE
+K113,source,container-triage,triage note states 1818/1818 and 6 mislabeled,True,True,MATCH
