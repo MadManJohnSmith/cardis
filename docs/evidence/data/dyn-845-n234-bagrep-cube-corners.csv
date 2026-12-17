@@ -1,0 +1,17 @@
+sha256,path,basis,corner_rank,x,y,z,occurrences,offsets
+b00e31c89c8b5791756735167f9ef494a3e17fb26ca3c6b3b5547b477fcb1747,online/CAAScdDriUseCases/samples/Cube.CATPart,contiguous8,0,-120,-70,0,1,33057
+b00e31c89c8b5791756735167f9ef494a3e17fb26ca3c6b3b5547b477fcb1747,online/CAAScdDriUseCases/samples/Cube.CATPart,contiguous8,1,-120,-70,20,1,32997
+b00e31c89c8b5791756735167f9ef494a3e17fb26ca3c6b3b5547b477fcb1747,online/CAAScdDriUseCases/samples/Cube.CATPart,contiguous8,2,-120,70,0,1,33081
+b00e31c89c8b5791756735167f9ef494a3e17fb26ca3c6b3b5547b477fcb1747,online/CAAScdDriUseCases/samples/Cube.CATPart,contiguous8,3,-120,70,20,1,33021
+b00e31c89c8b5791756735167f9ef494a3e17fb26ca3c6b3b5547b477fcb1747,online/CAAScdDriUseCases/samples/Cube.CATPart,contiguous8,4,120,-70,0,1,33045
+b00e31c89c8b5791756735167f9ef494a3e17fb26ca3c6b3b5547b477fcb1747,online/CAAScdDriUseCases/samples/Cube.CATPart,contiguous8,5,120,-70,20,1,33009
+b00e31c89c8b5791756735167f9ef494a3e17fb26ca3c6b3b5547b477fcb1747,online/CAAScdDriUseCases/samples/Cube.CATPart,contiguous8,6,120,70,0,1,33069
+b00e31c89c8b5791756735167f9ef494a3e17fb26ca3c6b3b5547b477fcb1747,online/CAAScdDriUseCases/samples/Cube.CATPart,contiguous8,7,120,70,20,1,33033
+b00e31c89c8b5791756735167f9ef494a3e17fb26ca3c6b3b5547b477fcb1747,online/CAAScdDriUseCases/samples/Cube.CATPart,display-array,0,-70,0,-120,3,33049;33157;33169
+b00e31c89c8b5791756735167f9ef494a3e17fb26ca3c6b3b5547b477fcb1747,online/CAAScdDriUseCases/samples/Cube.CATPart,display-array,1,-70,0,120,2,33061;33133
+b00e31c89c8b5791756735167f9ef494a3e17fb26ca3c6b3b5547b477fcb1747,online/CAAScdDriUseCases/samples/Cube.CATPart,display-array,2,-70,20,-120,1,33013
+b00e31c89c8b5791756735167f9ef494a3e17fb26ca3c6b3b5547b477fcb1747,online/CAAScdDriUseCases/samples/Cube.CATPart,display-array,3,-70,20,120,2,33001;33121
+b00e31c89c8b5791756735167f9ef494a3e17fb26ca3c6b3b5547b477fcb1747,online/CAAScdDriUseCases/samples/Cube.CATPart,display-array,4,70,0,-120,2,33073;33085
+b00e31c89c8b5791756735167f9ef494a3e17fb26ca3c6b3b5547b477fcb1747,online/CAAScdDriUseCases/samples/Cube.CATPart,display-array,5,70,0,120,2,33097;33145
+b00e31c89c8b5791756735167f9ef494a3e17fb26ca3c6b3b5547b477fcb1747,online/CAAScdDriUseCases/samples/Cube.CATPart,display-array,6,70,20,-120,1,33181
+b00e31c89c8b5791756735167f9ef494a3e17fb26ca3c6b3b5547b477fcb1747,online/CAAScdDriUseCases/samples/Cube.CATPart,display-array,7,70,20,120,3,33025;33037;33109
