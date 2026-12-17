@@ -3215,3 +3215,61 @@ def build_seebody_crease_fixture() -> bytes:
         out += struct.pack(">H", 3) + bytes([len(tris), 0, 0]) + b"\x33" * 8
         out += bytes(v for tri in tris for v in tri) + b"\x00"
     return out
+
+# --- the bag-rep Cube object (N-234, #817; 2026-12-17) ------------------
+#
+# A synthetic CATSeeBodyCont payload carrying the CATSurfacicRep class
+# record measured on Cube.CATPart (b00e31c8...): its count-framed f32
+# array (declared count 51 at record offset +63, 16-byte gap, then 17
+# triples) contains the 8 corners of an axis-aligned 240 x 140 x 20 box
+# as one contiguous 8-triple f32le run (the last gap word -120 and the
+# first 23 point floats).  The 17 displayed points are 16 corner
+# occurrences plus the edge midpoint (-70, 0, 0).  This fixture is the
+# corpus-free carrier for the decoder issue opened by #817; no
+# connectivity law is claimed here.
+
+BAGREP_CUBE_RECORD_PREFIX = bytes.fromhex(
+    "f9faffff00000000304001fdff0000000100000000000000"
+    "716d0b430000000000000000000000000000204100"
+)
+BAGREP_CUBE_ARRAY_GAP = bytes.fromhex("0600000000000000cdcc4c3e0000f0c2")
+BAGREP_CUBE_POINTS = (
+    (-70.0, 20.0, 120.0),
+    (-70.0, 20.0, -120.0),
+    (70.0, 20.0, 120.0),
+    (70.0, 20.0, 120.0),
+    (-70.0, 0.0, -120.0),
+    (-70.0, 0.0, 120.0),
+    (70.0, 0.0, -120.0),
+    (70.0, 0.0, -120.0),
+    (70.0, 0.0, 120.0),
+    (70.0, 20.0, 120.0),
+    (-70.0, 20.0, 120.0),
+    (-70.0, 0.0, 120.0),
+    (70.0, 0.0, 120.0),
+    (-70.0, 0.0, -120.0),
+    (-70.0, 0.0, -120.0),
+    (70.0, 20.0, -120.0),
+    (-70.0, 0.0, 0.0),
+)
+
+
+def build_bagrep_cube_fixture() -> bytes:
+    """The synthetic Cube bag-rep record (N-234): 17 points, one box."""
+    floats = b"".join(struct.pack("<3f", *point) for point in BAGREP_CUBE_POINTS)
+    record = (
+        struct.pack("<I", 14)
+        + b"CATSurfacicRep"
+        + BAGREP_CUBE_RECORD_PREFIX
+        + struct.pack("<I", len(floats) // 4)
+        + BAGREP_CUBE_ARRAY_GAP
+        + floats
+        + struct.pack("<I", 11)
+        + b"CAT3DBagRep"
+    )
+    block = storage_property_block(b"CATSeeBodyCont", b"CATContainer")
+    return build_catpart(
+        header_dword=0x0000_0100,
+        payload=block + b"\x00" * 64 + record,
+        pad_before_table=0x600,
+    )
