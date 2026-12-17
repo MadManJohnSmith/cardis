@@ -46,8 +46,6 @@ def main(argv: list[str] | None = None) -> int:
             "emit_exact_step_refuse_interior_cone_apex",
             "emit_exact_step_refuse_closed_sphere",
             "emit_exact_step_fixed_bspline_nearest_scan",
-            "emit_exact_step_no_analytic_records",
-            "emit_exact_step_before_cadmpeg_port",
         ),
         default="emit_exact_step_no_store_curves",
     )

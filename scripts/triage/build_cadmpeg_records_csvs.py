@@ -18,6 +18,10 @@ Outputs (``--out-dir``, default ``docs/evidence/data``):
   results;
 - ``cadmpeg-records-identity.csv``: per part of the digest manifest, the
   STEP digest on the base and on the branch.
+
+The port this measured (``iter_analytic_records`` and the A/B arm named
+above) was removed on 2026-12-17 by owner decision; the builder and the
+CSVs stay as the historical record and cannot be regenerated from this tree.
 """
 
 from __future__ import annotations

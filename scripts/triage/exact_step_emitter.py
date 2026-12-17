@@ -70,11 +70,6 @@ from catpart.brep.exact_types import (
 from catpart.brep.shell_closure import close_shells
 from catpart.brep.sliver_absorb import absorb_slivers, sliver_reasons
 from catpart.brep.store_face_fallback import fit_unfitted_from_store
-from catpart.brep.analytic_face_fallback import (
-    fit_unfitted_from_records,
-    upgrade_fitted_from_records,
-)
-from catpart.brep.analytic_records import iter_analytic_records
 from catpart.brep.surface_fit import refine_face_groups
 from catpart.geometry.export import export_mesh_with_faces
 from catpart.geometry.surface import decode_exact_surfaces
@@ -331,7 +326,6 @@ def _emit_from_groups(
     decoded_error: str | None = None,
     store_circles: Sequence[tuple[Sequence[float], float]] = (),
     store_circle_index: Sequence[object] = (),
-    analytic_records: Sequence[object] = (),
 ) -> tuple[ExactStepExport, list[Triangle]]:
     """Fit, re-index and render already-exported mesh geometry.
 
@@ -481,19 +475,6 @@ def _emit_from_groups(
                 store_stats = {"error": f"{type(exc).__name__}: {exc}"}
             base["store_face_fallback"] = store_stats
 
-        if analytic_records:
-            # Groups still unfitted after N-428 get the part's own analytic
-            # face records (ported from cadmpeg), at the unchanged gate.
-            try:
-                fitted, analytic_stats = fit_unfitted_from_records(
-                    vertices, refined, fitted, analytic_records, tol_mm=tol_mm
-                )
-            except TimeoutError:
-                raise
-            except Exception as exc:  # noqa: BLE001 - the fallback is fail-closed
-                analytic_stats = {"error": f"{type(exc).__name__}: {exc}"}
-            base["analytic_face_fallback"] = analytic_stats
-
         rewritten, surfaces, stats = _reindex_face_keys(refined, fitted)
         base.update(stats)
         if require_identity_face_ids and stats["reindexed_faces"]:
@@ -559,71 +540,8 @@ def _emit_from_groups(
             return _refusal(f"render-failed:{type(exc).__name__}: {exc}", base), final_triangles
         if export.refusal is None and not export.step_text:
             return _refusal("render-failed:empty-step-text", base), final_triangles
-        if export.refusal is not None and analytic_records:
-            retry = _retry_with_record_surfaces(
-                vertices,
-                refined,
-                fitted,
-                analytic_records,
-                tol_mm=tol_mm,
-                part_name=header_name or DEFAULT_HEADER_NAME,
-                store_circles=store_circles,
-            )
-            if retry is not None:
-                retry_export, retry_stats = retry
-                base["analytic_record_retry"] = retry_stats
-                if retry_export is not None:
-                    return _with_metadata(retry_export, base), final_triangles
         return _with_metadata(export, base), final_triangles
     raise AssertionError("unreachable: every cap attempt returns")
-
-
-def _retry_with_record_surfaces(
-    vertices: Any,
-    refined: Sequence[Any],
-    fitted: dict[Any, Any],
-    analytic_records: Sequence[object],
-    *,
-    tol_mm: float,
-    part_name: str,
-    store_circles: Sequence[tuple[Sequence[float], float]],
-) -> tuple[ExactStepExport | None, dict[str, Any]] | None:
-    """Render once more with fitted curved faces taken from the records.
-
-    Runs only after the renderer refused the fitted surfaces, so a part
-    that already emits is never touched.  Returns ``None`` when no record
-    replaces a fitted surface, else ``(export_or_None, stats)``; the
-    export is kept only when the second render does not refuse (OCCT
-    still validates it downstream).
-    """
-    try:
-        upgraded, stats = upgrade_fitted_from_records(
-            vertices, refined, fitted, analytic_records, tol_mm=tol_mm
-        )
-    except TimeoutError:
-        raise
-    except Exception as exc:  # noqa: BLE001 - the retry is fail-closed
-        return None, {"error": f"{type(exc).__name__}: {exc}"}
-    if not stats["upgraded"]:
-        return None
-    rewritten, surfaces, _reindex = _reindex_face_keys(refined, upgraded)
-    try:
-        export = exact_solid.render_exact_solid_step(
-            vertices,
-            rewritten,
-            surfaces,
-            part_name=part_name,
-            store_circles=store_circles,
-        )
-    except TimeoutError:
-        raise
-    except Exception as exc:  # noqa: BLE001 - render defects keep the first refusal
-        stats["refusal"] = f"render-failed:{type(exc).__name__}"
-        return None, stats
-    stats["refusal"] = export.refusal
-    if export.refusal is not None or not export.step_text:
-        return None, stats
-    return export, stats
 
 
 def emit_exact_step(
@@ -640,7 +558,6 @@ def emit_exact_step(
     use_decoded_surfaces: bool = True,
     use_store_circles: bool = True,
     use_store_faces: bool = True,
-    use_analytic_records: bool = True,
 ) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
     """Emit one CATPart as an exact STEP solid (corpus-runner contract).
 
@@ -666,11 +583,6 @@ def emit_exact_step(
     exact cylinders/cones or as extra fit seeds, gate unchanged); it
     needs ``use_store_circles`` and the A/B arm
     ``emit_exact_step_no_store_faces`` turns it off.
-    ``use_analytic_records`` (default on) decodes the part's standard
-    analytic face records (cylinder, cone, sphere, torus; ported from
-    cadmpeg-codec-catia) and offers them to face groups still unfitted
-    after the store fallback, at the unchanged gate; the A/B arm
-    ``emit_exact_step_no_analytic_records`` turns it off.
     """
     if absorb_slivers is None:
         absorb_slivers = _env_absorb_slivers()
@@ -679,7 +591,6 @@ def emit_exact_step(
     decoded_error: str | None = None
     store_circles: tuple[tuple[tuple[float, float, float], float], ...] = ()
     store_circle_index: tuple[object, ...] = ()
-    analytic_records: tuple[object, ...] = ()
     try:
         with open(path, "rb") as handle:
             data = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
@@ -704,13 +615,6 @@ def emit_exact_step(
                 raise
             except Exception:  # noqa: BLE001 - the index is an optional seed
                 store_circles = ()
-        if use_analytic_records:
-            try:
-                analytic_records = tuple(iter_analytic_records(data))
-            except TimeoutError:
-                raise
-            except Exception:  # noqa: BLE001 - the records are an optional source
-                analytic_records = ()
     except TimeoutError:
         # SIGALRM raised by the runner's per-part cap: let it through.
         raise
@@ -736,7 +640,6 @@ def emit_exact_step(
         decoded_error=decoded_error,
         store_circles=store_circles,
         store_circle_index=store_circle_index,
-        analytic_records=analytic_records,
     )
     vertex_list = [tuple(float(component) for component in vertex) for vertex in vertices]
     return export, vertex_list, triangle_list
@@ -749,31 +652,6 @@ def emit_exact_step_no_decoded(
     """A/B 'before' arm for dyn-134: the pre-wiring pipeline (no decoded)."""
     kwargs["use_decoded_surfaces"] = False
     return emit_exact_step(path, **kwargs)
-
-
-def emit_exact_step_no_analytic_records(
-    path: Path,
-    **kwargs: Any,
-) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
-    """A/B 'before' arm for the analytic-record fallback (cadmpeg port)."""
-    kwargs["use_analytic_records"] = False
-    return emit_exact_step(path, **kwargs)
-
-
-def emit_exact_step_before_cadmpeg_port(
-    path: Path,
-    **kwargs: Any,
-) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
-    """A/B 'before' arm for the whole cadmpeg port: no analytic records
-    and the bare ``max_mm`` corner fit envelope."""
-    from catpart.brep import exact_solid
-
-    previous = exact_solid.CORNER_FIT_ENVELOPE_ROUNDING
-    exact_solid.CORNER_FIT_ENVELOPE_ROUNDING = False
-    try:
-        return emit_exact_step_no_analytic_records(path, **kwargs)
-    finally:
-        exact_solid.CORNER_FIT_ENVELOPE_ROUNDING = previous
 
 
 def emit_exact_step_no_store_faces(

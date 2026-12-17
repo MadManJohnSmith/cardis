@@ -160,3 +160,24 @@ tolerance, every vertex within 4.3e-5 mm (one runner pass, same settings).
 * OCCT accepting a face is what the metric measures; other STEP readers
   were not tried.
 * The Dev headline moves only at the next full run.
+
+## Addendum (2026-12-17): port removed by owner decision
+
+The `cadmpeg-codec-catia` port was removed on 2026-12-17 by owner decision,
+so that the repository holds only original code ahead of dual-licensing.
+Removed: `src/catpart/brep/analytic_records.py`,
+`src/catpart/brep/analytic_face_fallback.py`, `tests/test_analytic_records.py`,
+and the emitter hooks in `scripts/triage/exact_step_emitter.py` (the
+`use_analytic_records` switch, the unfitted-group fill, the render retry, and
+the A/B arms `emit_exact_step_no_analytic_records` and
+`emit_exact_step_before_cadmpeg_port`, also dropped from
+`scripts/triage/n448_step_identity.py`).
+
+Kept: the corner fit envelope change (`CORNER_FIT_ENVELOPE_ROUNDING` in
+`src/catpart/brep/exact_solid.py`, with `tests/test_exact_solid_corner_refit.py`
+and ADR-0011), which is original code. The two CSVs above, their builder and
+their corpus-free checker stay as the historical record of the measurement;
+the builder's inputs named the removed A/B arm and can no longer be
+regenerated from this tree. The exact gains this note measured came from the
+fill and the retry as well as the envelope, so they should not be read as
+holding after the removal; nothing was re-measured here.
