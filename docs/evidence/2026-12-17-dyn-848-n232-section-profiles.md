@@ -64,31 +64,51 @@ PYTHONPATH=src .venv/bin/python scripts/triage/build_dyn848_n232_section_profile
 | e1cef8ab71c5 | C10x15.3 | 12 | 2 | 13 | 65.989197 | 254.000000 | 2962.040517 | 729.984155 | channel | yes | yes | documented-negative | profile-only |
 <!-- dyn-848:result-table:end -->
 
-**All seven parts are documented negatives.** Six are `profile-only`: the
-three WT15x54 copies decode to the same ten-vertex closed `z=0` tee outline
-(width `266.065002`, height `378.841003`, area `10476.092471`, perimeter
-`1267.493547`); the two WT18x179.5 copies decode to the same ten-vertex closed
-`z=0` tee outline (width `424.941986`, height `474.980011`, area
-`34571.366606`, perimeter `1766.366292`); and C10x15.3 decodes to a
-twelve-vertex closed `z=0` channel outline (width `65.989197`, height
-`254.000000`, area `2962.040517`, perimeter `729.984155`). The six profile
-runs in the seven parts have the `02 01 04 <N>` count prefix matching their run
-length (`02 01 04 0a` for the ten-vertex tees and `02 01 04 0c` for the
-twelve-vertex channel). C10x15.3 also carries two extra vertex records with the
-different prefix `00 01 04 02`, repeating the first two channel endpoints; they
-are not part of the profile outline and are marked `extra` in the vertex CSV.
+**All seven parts are documented negatives.** Six are `profile-only`; the
+seventh, `511.000_NOTE A`, has no profile vertices in its located store body.
 
-The outlines in `dyn-848-n232-section-profiles.svg` are drawn directly from the
-profile vertices: the tees show the wide bottom flange, narrow web and two
-tapered fillet transitions; the channel shows a full-height back web, top and
-bottom flanges, and two inner transition bevels. The vertex CSV has 64 rows:
-62 profile vertices plus 2 extra records, all with `z = 0`.
+### WT15x54 (3 copies)
 
-The seventh part, `511.000_NOTE A`, has no profile: its located `CATStdCont`
+All three WT15x54 files (`4e8feabe34c9`, `853788c3cb1f`, `be3ff6914600`)
+decode to the same ten-vertex closed `z=0` tee outline (`same_profile_as_first
+= yes`): width `266.065002`, height `378.841003`, area `10476.092471`,
+perimeter `1267.493547`. The run prefix is `02 01 04 0a` in each file, and the
+outline has the wide bottom flange, narrow web and two tapered fillet
+transitions. Each part has 10 profile vertices, 0 extra vertex records and 13
+node records.
+
+### WT18x179.5 (2 copies)
+
+Both WT18x179.5 files (`65564a9bbcaf`, `9fa8cb5a11b7`) decode to the same
+ten-vertex closed `z=0` tee outline (`same_profile_as_first = yes`): width
+`424.941986`, height `474.980011`, area `34571.366606`, perimeter
+`1766.366292`. The run prefix is again `02 01 04 0a`; each has 10 profile
+vertices, 0 extra vertex records and 13 node records.
+
+### C10x15.3 (1 copy)
+
+C10x15.3 (`e1cef8ab71c5`) decodes to a twelve-vertex closed `z=0` channel
+outline with run prefix `02 01 04 0c`: width `65.989197`, height `254.000000`,
+area `2962.040517`, perimeter `729.984155`. The channel shows a full-height
+back web, top and bottom flanges and two inner transition bevels. It also
+carries two extra vertex records with the different prefix `00 01 04 02`,
+repeating the first two channel endpoints; they are not part of the profile
+outline and are marked `extra` in the vertex CSV. It has 12 profile vertices, 2
+extra vertex records and 13 node records.
+
+### 511.000_NOTE A (1 copy)
+
+`511.000_NOTE A` (`550e4e2673be`) has no profile: its located `CATStdCont`
 body carries zero `05 08 01` vertex records and 236 `04 04 fd ff` node records.
 The 25 raw `05 08 01` matches in the file lie outside the located store body
 (`raw_vrec_hits_file` versus `raw_vrec_hits_body`); its verdict is
 `documented-negative` with reason `no-profile-vertices`.
+
+The outlines in `dyn-848-n232-section-profiles.svg` are drawn directly from the
+profile vertices. The vertex CSV has 64 rows: 62 profile vertices plus 2 extra
+records, all with `z = 0`. The six profile runs in the seven parts have the
+`02 01 04 <N>` count prefix matching their run length (`02 01 04 0a` for the
+ten-vertex tees and `02 01 04 0c` for the twelve-vertex channel).
 
 ## What this does NOT show
 
