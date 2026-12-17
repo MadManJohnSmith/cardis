@@ -1,0 +1,16 @@
+metric,value,note
+dev_parts,1381,manifest split=dev kind=part
+l2_fail,101,dyn-129-census l2_status=fail
+exact_fail,772,n401-dev-parts status != exact_ok
+failing_union,772,L2 fail or exact fail; the 101 L2 failures are a subset
+failing_same_name_any_size,237,failing parts with another Dev part of the same basename
+failing_with_twin_within_2pct,65,failing parts with >=1 same-name twin within +/-2% size
+twin_pairs_within_2pct,84,failing-part/twin rows in the pairs CSV
+failing_with_l2_pass_twin,56,failing parts with >=1 twin whose l2_status=pass
+l2_pass_twin_pairs,75,pairs with twin l2_status=pass
+failing_with_exact_ok_twin,4,failing parts with >=1 twin whose exact status=exact_ok
+exact_ok_twin_pairs,4,pairs with twin exact_ok (all also l2 pass)
+failing_with_both_pass_twin,4,failing parts with a twin passing both L2 and exact
+twin_l2_pass_exact_fail_pairs,71,pairs whose twin passes L2 but fails exact
+twin_both_fail_pairs,9,pairs whose twin also fails both dimensions
+failing_only_failing_twins,9,failing parts whose within-2% twins all fail L2
