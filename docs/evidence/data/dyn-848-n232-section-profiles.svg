@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="360" viewBox="0 0 960 360">
+  <rect width="100%" height="100%" fill="#f8fafc"/>
+  <g id="profile-1">
+    <text x="20" y="32" font-family="sans-serif" font-size="16" fill="#0f172a">WT15x54 (10 vertices)</text>
+    <polygon points="65.188,325.000 254.812,325.000 254.812,311.242 178.510,311.242 164.933,297.665 164.933,55.000 155.067,55.000 155.067,297.665 141.490,311.242 65.188,311.242" fill="#dbeafe" stroke="#1d4ed8" stroke-width="2"/>
+    <circle cx="65.188" cy="325.000" r="2.5" fill="#1d4ed8"/>
+    <circle cx="254.812" cy="325.000" r="2.5" fill="#1d4ed8"/>
+    <circle cx="254.812" cy="311.242" r="2.5" fill="#1d4ed8"/>
+    <circle cx="178.510" cy="311.242" r="2.5" fill="#1d4ed8"/>
+    <circle cx="164.933" cy="297.665" r="2.5" fill="#1d4ed8"/>
+    <circle cx="164.933" cy="55.000" r="2.5" fill="#1d4ed8"/>
+    <circle cx="155.067" cy="55.000" r="2.5" fill="#1d4ed8"/>
+    <circle cx="155.067" cy="297.665" r="2.5" fill="#1d4ed8"/>
+    <circle cx="141.490" cy="311.242" r="2.5" fill="#1d4ed8"/>
+    <circle cx="65.188" cy="311.242" r="2.5" fill="#1d4ed8"/>
+  </g>
+  <g id="profile-2">
+    <text x="340" y="32" font-family="sans-serif" font-size="16" fill="#0f172a">WT18x179.5 (10 vertices)</text>
+    <polygon points="359.222,325.000 600.778,325.000 600.778,295.979 504.329,295.979 488.086,279.735 488.086,55.000 471.914,55.000 471.914,279.735 455.671,295.979 359.222,295.979" fill="#dbeafe" stroke="#1d4ed8" stroke-width="2"/>
+    <circle cx="359.222" cy="325.000" r="2.5" fill="#1d4ed8"/>
+    <circle cx="600.778" cy="325.000" r="2.5" fill="#1d4ed8"/>
+    <circle cx="600.778" cy="295.979" r="2.5" fill="#1d4ed8"/>
+    <circle cx="504.329" cy="295.979" r="2.5" fill="#1d4ed8"/>
+    <circle cx="488.086" cy="279.735" r="2.5" fill="#1d4ed8"/>
+    <circle cx="488.086" cy="55.000" r="2.5" fill="#1d4ed8"/>
+    <circle cx="471.914" cy="55.000" r="2.5" fill="#1d4ed8"/>
+    <circle cx="471.914" cy="279.735" r="2.5" fill="#1d4ed8"/>
+    <circle cx="455.671" cy="295.979" r="2.5" fill="#1d4ed8"/>
+    <circle cx="359.222" cy="295.979" r="2.5" fill="#1d4ed8"/>
+  </g>
+  <g id="profile-3">
+    <text x="660" y="32" font-family="sans-serif" font-size="16" fill="#0f172a">C10x15.3 (12 vertices)</text>
+    <polygon points="764.927,55.000 764.927,325.000 835.073,325.000 835.073,319.041 835.071,319.038 784.112,310.557 771.407,295.562 771.407,84.438 784.112,69.443 835.071,60.962 835.073,60.959 835.073,55.000" fill="#dbeafe" stroke="#1d4ed8" stroke-width="2"/>
+    <circle cx="764.927" cy="55.000" r="2.5" fill="#1d4ed8"/>
+    <circle cx="764.927" cy="325.000" r="2.5" fill="#1d4ed8"/>
+    <circle cx="835.073" cy="325.000" r="2.5" fill="#1d4ed8"/>
+    <circle cx="835.073" cy="319.041" r="2.5" fill="#1d4ed8"/>
+    <circle cx="835.071" cy="319.038" r="2.5" fill="#1d4ed8"/>
+    <circle cx="784.112" cy="310.557" r="2.5" fill="#1d4ed8"/>
+    <circle cx="771.407" cy="295.562" r="2.5" fill="#1d4ed8"/>
+    <circle cx="771.407" cy="84.438" r="2.5" fill="#1d4ed8"/>
+    <circle cx="784.112" cy="69.443" r="2.5" fill="#1d4ed8"/>
+    <circle cx="835.071" cy="60.962" r="2.5" fill="#1d4ed8"/>
+    <circle cx="835.073" cy="60.959" r="2.5" fill="#1d4ed8"/>
+    <circle cx="835.073" cy="55.000" r="2.5" fill="#1d4ed8"/>
+  </g>
+</svg>
