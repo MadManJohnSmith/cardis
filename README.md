@@ -8,7 +8,7 @@ Free and open source. It reads the structure of 99.66% of our test files and
 turns 92.69% of parts into a 3D model you can view, right in your browser.
 
 [![CI](https://github.com/MadManJohnSmith/catpart-parser/actions/workflows/ci.yml/badge.svg)](https://github.com/MadManJohnSmith/catpart-parser/actions/workflows/ci.yml)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![License: AGPL-3.0 / Commercial](https://img.shields.io/badge/license-AGPL--3.0%20%2F%20Commercial-blue.svg)](LICENSE)
 [![Python ≥ 3.11](https://img.shields.io/badge/python-%E2%89%A53.11-blue.svg)](pyproject.toml)
 
 [**Open the viewer**](https://madmanjohnsmith.github.io/catpart-parser/viewer/viewer.html) ·
@@ -46,7 +46,7 @@ official support. catpart-parser is for when you need something else:
 
 | | catpart-parser | Paid converters |
 |---|---|---|
-| Cost | Free, Apache-2.0 | License fee |
+| Cost | Free under AGPL-3.0; commercial license available for proprietary use | License fee |
 | Your files | Stay on your computer; the viewer uploads nothing | Depends on the product |
 | Source code | Open, with every result backed by published evidence | Closed |
 | Output | 3D meshes and file details; exact CAD solids are still research | Exact CAD geometry |
@@ -160,4 +160,16 @@ Systèmes.
 
 ## License
 
-[Apache-2.0](LICENSE).
+Copyright © 2026 Alan Daniel Salas Parada.
+
+catpart-parser is dual-licensed: use it under the
+[GNU AGPL-3.0-only](LICENSE), or under a
+[commercial license](COMMERCIAL.md) for proprietary or closed-source use
+without the AGPL's copyleft obligations. For a commercial license, write to
+alandanielsalas@gmail.com.
+
+Version cutoff: v1.0 and every earlier commit remain available under
+Apache-2.0. Commits from the relicensing change onward (version 2.0.0.dev0)
+are licensed under AGPL-3.0-only or a commercial license. Third-party
+components: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Contributions:
+[CLA.md](CLA.md).
