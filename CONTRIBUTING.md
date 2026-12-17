@@ -1,0 +1,32 @@
+# Contributing
+
+```console
+$ python -m venv .venv && .venv/bin/pip install -e '.[test,lint]'
+$ scripts/check.sh    # pinned ruff + pytest + the port/ cargo suite (mirrors CI)
+```
+
+The corpus is never committed, downloaded or cached: CI runs fixture-free
+(ADR-0003), and real fitness runs happen locally on the machine holding
+`corpus/`, then publish to `gh-pages`.
+
+Work is tracked in [GitHub Issues](https://github.com/MadManJohnSmith/catpart-parser/issues)
+with the triage labels in [docs/agents/triage-labels.md](docs/agents/triage-labels.md).
+Pull requests to `main` go through the required CI checks, including the
+[protected paths](docs/agents/protected-paths.txt) rules for frozen ADRs,
+manifests and append-only evidence. Agents working on the repository follow
+[AGENTS.md](AGENTS.md). Domain terms are defined in [GLOSSARY.md](GLOSSARY.md).
+
+## Picking an issue
+
+Start from the map issue
+[#798](https://github.com/MadManJohnSmith/catpart-parser/issues/798): it lists
+each published figure, its gap and the issues that own it, with a work order.
+Take an issue labelled `ready-for-agent` that has no open blocker and no
+assignee.
+
+## Further reading
+
+- [How it's built](docs/architecture.md) and [Our method](docs/architecture.md#our-method)
+- [Full results](docs/results.md)
+- [Roadmap](docs/ROADMAP.md)
+

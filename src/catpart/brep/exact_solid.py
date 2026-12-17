@@ -217,6 +217,12 @@ SPHERE_CLOSED_SEAM = True
 # projection keeps the fixed scan.  Off restores it.  A/B switch only.
 BSPLINE_NEAREST_SPAN_SEEDS = True
 
+# The corner residual limit's fit envelope (ADR-0007) also carries the
+# float64 arithmetic floor: re-evaluating a fitted surface at the vertex
+# that set its ``max_mm`` can land a few double ulps above it.  Off, the
+# envelope is the bare ``max_mm`` again.  A/B switch only.
+CORNER_FIT_ENVELOPE_ROUNDING = True
+
 #: Gauss-Newton corner refit convergence on the incident signed
 #: distances (the planar 3x3 refit is the linear special case).
 CORNER_GN_RESIDUAL_MM = 1.0e-11
@@ -938,11 +944,21 @@ def _corner_residual_limit(
     incident face, so its seed residual is at most that envelope.  A
     refit point is only accepted when all incident distances stay inside
     the same envelope, never against a fixed 1e-9 mm idealization.
+
+    The envelope carries the same float64 arithmetic floor as the bare
+    term: the fitter measured ``max_mm`` with its own arithmetic, so
+    re-evaluating the distance at the very vertex that set it can land a
+    few double ulps above it (measured 1.4e-17..1.1e-15 mm on nine parts
+    whose last unfitted faces the analytic-record fallback filled), and a
+    seed exactly on its own declared envelope must not be refused for
+    that rounding.
     """
     magnitude = max(1.0, *(abs(component) for component in seed))
     arithmetic = _CORNER_ARITHMETIC_ULPS * math.ulp(1.0) * magnitude
     input_precision = CORNER_REFIT_RESIDUAL_ULPS * _float32_ulp(magnitude)
     fit = max((surface.max_mm for surface in surfaces), default=0.0)
+    if fit > 0.0 and CORNER_FIT_ENVELOPE_ROUNDING:
+        fit += arithmetic
     return max(
         CORNER_REFIT_RESIDUAL_FLOOR_MM, arithmetic, input_precision, fit
     )
