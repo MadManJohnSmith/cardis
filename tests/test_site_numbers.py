@@ -312,6 +312,26 @@ def test_grind_headline_quotes_the_last_accepted_l2_rate() -> None:
     assert match.group(1) == pct(l2["dev"]["rate"])
 
 
+def test_grind_shows_adjusted_scalar_beside_the_raw_rate() -> None:
+    # The raw rate stays the headline; the adjusted scalar credits the
+    # committed documented negatives and is labelled as such (#801).
+    lead = " ".join(GRIND_PATH.read_text(encoding="utf-8").split())
+    assert "adjusted (documented negatives credited)" in lead
+    assert "96.16% (1,328/1,381 Dev)" in lead
+    assert "100.00% (1,751/1,751)" in lead
+    data = _grind_data()["classes"]["latest_row"]
+    assert data["adjusted"]["L2"]["dev"] == {
+        "pass": 1328,
+        "total": 1381,
+        "pct": 96.16,
+    }
+    assert data["adjusted"]["L1"]["dev"] == {
+        "clean": 1751,
+        "total": 1751,
+        "pct": 100.0,
+    }
+
+
 HELDOUT_V2_HISTORY = REPO_ROOT / "fitness" / "heldout-v2" / "history.jsonl"
 
 
