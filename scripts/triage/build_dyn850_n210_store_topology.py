@@ -463,6 +463,22 @@ def splice(note: str, table: str) -> str:
     return f"{head}{BEGIN}\n{table}\n{END}{tail}"
 
 
+def _parse_spans(text: str) -> list[tuple[int, int]] | None:
+    spans: list[tuple[int, int]] = []
+    for item in text.split(";"):
+        lo_text, sep, hi_text = item.partition(":")
+        if not sep:
+            return None
+        try:
+            lo, hi = int(lo_text), int(hi_text)
+        except ValueError:
+            return None
+        if lo < 0 or hi < lo:
+            return None
+        spans.append((lo, hi))
+    return spans or None
+
+
 def _validate(rows: list[dict[str, str]], nodes: list[dict[str, str]]) -> list[str]:
     problems: list[str] = []
     if [row["sha256"] for row in rows] != list(PARTS):
@@ -522,6 +538,32 @@ def _validate(rows: list[dict[str, str]], nodes: list[dict[str, str]]) -> list[s
         part_nodes = [node for node in nodes if node["sha256"] == sha]
         if len(part_nodes) != int(row["node_records"]):
             problems.append(f"{row['sha12']}: node row count mismatch")
+        if (
+            row["node_records"] != probe["node_records"]
+            or str(len(part_nodes)) != probe["node_records"]
+        ):
+            problems.append(f"{row['sha12']}: node count differs from dyn-151")
+        spans = _parse_spans(row["spans_checked"])
+        if spans is None:
+            problems.append(f"{row['sha12']}: malformed spans_checked")
+        for node in part_nodes:
+            try:
+                offset = int(node["offset"])
+                length = int(node["bytes"])
+            except ValueError:
+                problems.append(f"{row['sha12']}: node offset/length is not an integer")
+                continue
+            if offset < 0 or length < 4 or offset + length > int(row["size_bytes"]):
+                problems.append(
+                    f"{row['sha12']}: node extent {offset}+{length} is outside the file"
+                )
+                continue
+            if spans is not None and not any(
+                lo <= offset and offset + length <= hi for lo, hi in spans
+            ):
+                problems.append(
+                    f"{row['sha12']}: node extent {offset}+{length} is outside the checked spans"
+                )
         if sum(int(node["bytes"]) for node in part_nodes) != int(
             row["node_payload_bytes"]
         ):
