@@ -222,6 +222,72 @@
       "additionalProperties": true,
       "description": "Per-level scalars (ADR-0001). L1/L2 are split-shaped; L3 is a single construct-coverage scalar (ticket #58). L2 is populated since ticket #33."
     },
+    "adjusted": {
+      "type": ["object", "null"],
+      "description": "Reported, NON-GATING adjusted scalars (#801, N-102): the raw L1/L2 denominators with documented negatives from committed evidence CSVs credited (already-passing rows are not double-counted). Null when the repository carries no committed documented-negative CSVs. The raw scalars are unchanged and the no-regret gate never reads this field. Absent in reports emitted before N-102.",
+      "properties": {
+        "L1": {
+          "type": "object",
+          "properties": {
+            "dev": {
+              "type": "object",
+              "properties": {
+                "rate": { "type": "number", "minimum": 0, "maximum": 1 },
+                "clean": { "type": "integer", "minimum": 0 },
+                "total": { "type": "integer", "minimum": 1 },
+                "credited": { "type": "integer", "minimum": 0 }
+              },
+              "required": ["rate", "clean", "total", "credited"],
+              "additionalProperties": true
+            },
+            "held-out": {
+              "type": "object",
+              "properties": {
+                "rate": { "type": "number", "minimum": 0, "maximum": 1 },
+                "clean": { "type": "integer", "minimum": 0 },
+                "total": { "type": "integer", "minimum": 1 },
+                "credited": { "type": "integer", "minimum": 0 }
+              },
+              "required": ["rate", "clean", "total", "credited"],
+              "additionalProperties": true
+            }
+          },
+          "required": ["dev", "held-out"],
+          "additionalProperties": true
+        },
+        "L2": {
+          "type": ["object", "null"],
+          "properties": {
+            "dev": {
+              "type": "object",
+              "properties": {
+                "rate": { "type": "number", "minimum": 0, "maximum": 1 },
+                "pass": { "type": "integer", "minimum": 0 },
+                "total": { "type": "integer", "minimum": 1 },
+                "credited": { "type": "integer", "minimum": 0 }
+              },
+              "required": ["rate", "pass", "total", "credited"],
+              "additionalProperties": true
+            },
+            "held-out": {
+              "type": "object",
+              "properties": {
+                "rate": { "type": "number", "minimum": 0, "maximum": 1 },
+                "pass": { "type": "integer", "minimum": 0 },
+                "total": { "type": "integer", "minimum": 1 },
+                "credited": { "type": "integer", "minimum": 0 }
+              },
+              "required": ["rate", "pass", "total", "credited"],
+              "additionalProperties": true
+            }
+          },
+          "required": ["dev", "held-out"],
+          "additionalProperties": true
+        }
+      },
+      "required": ["L1", "L2"],
+      "additionalProperties": true
+    },
     "exact_step": {
       "type": ["object", "null"],
       "description": "Additive, NON-GATING exact-STEP solid measurement (ticket cp-12, plan 2026-12-06 §1). Null when disabled, when the OCCT interpreter or the validator script is unavailable, or when nothing could be measured. It is never part of scalars, accepted or no_regret: it only records, per run, how many eligible kind=part rows emitted an exact STEP solid that the independent OpenCASCADE validator accepted. by_split keys are the manifest splits (dev, held-out). parts = kind=part rows in the split; parts_eligible = parts on disk with L2 pass and a non-null mesh; parts_exact = parts whose validator result has ok=true; solids = sum of n_solids over the exact parts. by_surface/by_provenance aggregate the faces of the exact parts. refusals is a histogram of clean reason keys (emit:<refusal>, emit-crash:<Type>, rule1/rule2/rule3, validator-*).",
