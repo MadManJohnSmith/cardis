@@ -1,0 +1,10 @@
+metric,value,note
+dev_parts,1381,manifest split=dev kind=part
+surface_frames,36962,candidate_frames over Dev parts
+compact_heads,184,parse_compact_head accepted before subtype check
+supported_subtype_heads,36410,subtype 0/4 parsed by parse_surface_head
+supported_subtype_parse_failed,355,subtype 0/4 reached their parser and failed
+short_before_subtype,0,payload + 9 > end; no subtype byte
+rejected_subtype_heads,13,subtype not 0/4 after compact miss
+rejected_subtype_values,11,distinct rejected subtype bytes
+rejected_subtype_parts,2,parts with >=1 rejected subtype head
