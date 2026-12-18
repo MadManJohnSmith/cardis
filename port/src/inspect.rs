@@ -12,15 +12,15 @@
 //!
 //! The inspect seam's failure surface is the two documented file-level
 //! refusals of ``build_inspect_report`` (its docstring; the twins'
-//! raise sites): the short-buffer :class:`ValueError` and path-level
-//! :class:`OSError`. The Python side's own classification for every one
-//! of them is the fitness class ``crash``
-//! (``src/catpart/fitness/runner.py::_classify_file``: "``crash``
-//! covers every exception raised while producing the output"; the A2
-//! fixture table pins the same mapping — ``short-file`` → the
-//! ``crash`` class). The refusal carries exactly that class; the
-//! ``detail`` prose is never compared byte-wise (§3.2) and keeps the
-//! two refusal modes distinguishable for humans.
+//! raise sites): the short-buffer ``NotACatiaContainerError`` (a
+//! :class:`ValueError`) and the path-level :class:`OSError`. The
+//! refusal carries the Python side's own fitness class for each
+//! (``src/catpart/fitness/runner.py::_classify_file``): the
+//! short-buffer refusal is ``not-catia-container`` (the documented
+//! non-container refusal, dyn-154 / PR #244; the A2 fixture table pins
+//! ``short-file`` → that class) and every other exception raised while
+//! producing the output is ``crash``. The ``detail`` prose is never
+//! compared byte-wise (§3.2).
 //!
 //! This file performs no arithmetic — assembly and serialization shapes
 //! only, like the CLI seam it feeds (the V0 lint policy, ``lib.rs``: no
@@ -38,9 +38,17 @@ use crate::version::detect_version;
 /// ``catpart.cli.SCHEMA_VERSION``).
 pub const SCHEMA_VERSION: u32 = 1;
 
-/// The inspect seam's failure class: the Python side's own
-/// classification for every L1-reachable refusal (the module header).
+/// The inspect seam's generic failure class: the Python side's own
+/// classification for an exception raised while producing the output
+/// (the path-level refusals, the module header).
 pub const INSPECT_CRASH: &str = "crash";
+
+/// The documented non-container refusal's class (twin:
+/// ``catpart.fitness.runner.CLASS_NOT_CATIA_CONTAINER``): a buffer too
+/// short for the 32-byte header, the 11-byte
+/// ``templates/AssemblyTemplate.CATProduct`` placeholder among the 6
+/// ``magic_ok=no`` corpus files (N-104).
+pub const INSPECT_NOT_CATIA_CONTAINER: &str = "not-catia-container";
 
 /// A classified inspect refusal — the L1 shape of the classified-error
 /// seam (§3.2 compares the ``error_class`` string; the ``detail`` is
@@ -48,7 +56,7 @@ pub const INSPECT_CRASH: &str = "crash";
 /// byte-wise).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InspectRefusal {
-    /// The machine-readable class (the inspect seam's: ``crash``).
+    /// The machine-readable class (``not-catia-container`` or ``crash``).
     pub error_class: &'static str,
     /// The human explanation; non-empty, cites the violated claim.
     pub detail: String,
@@ -97,9 +105,9 @@ pub struct InspectDocument {
 pub fn build_inspect_document(data: &[u8]) -> Result<InspectDocument, InspectRefusal> {
     let file_size = data.len() as u64;
     if file_size < HEADER_SIZE as u64 {
-        // The twin's ValueError prose (``build_inspect_report``).
+        // The twin's NotACatiaContainerError prose (``build_inspect_report``).
         return Err(InspectRefusal {
-            error_class: INSPECT_CRASH,
+            error_class: INSPECT_NOT_CATIA_CONTAINER,
             detail: format!(
                 "not a CATIA V5 container: header needs {HEADER_SIZE} bytes, got {file_size}"
             ),
@@ -114,9 +122,11 @@ pub fn build_inspect_document(data: &[u8]) -> Result<InspectDocument, InspectRef
         header_dword20,
     } = match parse_header(&data[..HEADER_SIZE]) {
         Ok(info) => info,
+        // Unreachable after the length guard; the twin's ``parse_header``
+        // raises the same NotACatiaContainerError, so the same class.
         Err(err) => {
             return Err(InspectRefusal {
-                error_class: INSPECT_CRASH,
+                error_class: INSPECT_NOT_CATIA_CONTAINER,
                 detail: err.to_string(),
             });
         }
@@ -148,15 +158,29 @@ pub fn build_inspect_document(data: &[u8]) -> Result<InspectDocument, InspectRef
 mod tests {
     use super::*;
 
-    /// The twin's ValueError prose, pinned: class crash, non-empty
-    /// detail citing the violated claim (the header minimum).
+    /// The twin's NotACatiaContainerError prose, pinned: class
+    /// not-catia-container, non-empty detail citing the violated claim
+    /// (the header minimum).
     #[test]
-    fn short_buffer_refuses_crash() {
+    fn short_buffer_refuses_not_catia_container() {
         let refusal = build_inspect_document(&[0u8; 16]).unwrap_err();
-        assert_eq!(refusal.error_class, "crash");
+        assert_eq!(refusal.error_class, "not-catia-container");
         assert_eq!(
             refusal.detail,
             "not a CATIA V5 container: header needs 32 bytes, got 16"
+        );
+    }
+
+    /// N-104: the 11-byte ``templates/AssemblyTemplate.CATProduct``
+    /// placeholder (dyn-154; its bytes are the word itself) gets the
+    /// runner's label, not ``crash``.
+    #[test]
+    fn placeholder_stub_refuses_not_catia_container() {
+        let refusal = build_inspect_document(b"placeholder").unwrap_err();
+        assert_eq!(refusal.error_class, INSPECT_NOT_CATIA_CONTAINER);
+        assert_eq!(
+            refusal.detail,
+            "not a CATIA V5 container: header needs 32 bytes, got 11"
         );
     }
 
