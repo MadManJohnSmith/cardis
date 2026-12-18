@@ -47,10 +47,10 @@
 //! payload IS that object). The vocabulary is the exact Python
 //! error-class vocabulary (§2.3): the geometry classes come from
 //! :mod:`crate::geometry::errors` at the twin's raise sites; the
-//! inspect seam's L1-reachable refusals classify as ``crash`` (the
-//! Python side's own classification for every exception raised while
-//! producing the inspect output — ``runner.py::_classify_file``; see
-//! the ``inspect`` module header). One boundary-specific arm: an EMPTY
+//! inspect seam's short-buffer refusal classifies as
+//! ``not-catia-container`` (the Python runner's label for the
+//! documented non-container refusal — ``runner.py::_classify_file``;
+//! see the ``inspect`` module header). One boundary-specific arm: an EMPTY
 //! buffer on ``decode_export`` — the twin's ``mmap`` refuses an empty
 //! file with an unclassified ``ValueError`` (the native CLI mirrors it
 //! with a panic, exiting the 0/1 seam contract) — is classified
@@ -84,11 +84,12 @@ use js_sys::{Array, Float32Array, Object, Uint8Array, Uint32Array};
 
 use crate::geometry::errors::IO_ERROR;
 use crate::geometry::export::export_data;
-// The "crash" class: the Python side's own classification for every
+// The "crash" class: the Python side's own classification for an
 // exception raised while producing an output (``runner.py::
 // _classify_file``); the inspect module owns the constant with the
-// citation. ``decode_export``'s one reachable arm is the twin's
-// unclassified empty-file ValueError — same runner classification.
+// citation. Used here for the boundary's own failure arms (a summary
+// that cannot serialize; ``decode_export``'s empty-file arm, the twin's
+// unclassified ValueError — same runner classification).
 use crate::inspect::{INSPECT_CRASH, build_inspect_document};
 use crate::product::parse_product;
 use serde::Serialize;

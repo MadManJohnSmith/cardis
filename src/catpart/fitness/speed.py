@@ -201,29 +201,57 @@ def _classified_error(stderr: bytes) -> tuple[str, str] | None:
     return payload["error_class"], str(payload.get("detail", ""))
 
 
-def classify_file_rust(file_path: Path, port_bin: Path) -> tuple[str, str | None, dict | None]:
-    """L1 through the port's ``inspect`` seam, then the runner's own
-    post-processing — schema validation and the minimal invariants —
-    exactly as :func:`catpart.fitness.runner._classify_file` applies
-    them to the in-process document. The port's exit-1 classified
-    failure maps to the fitness class ``crash`` (the single-class L1
-    vocabulary both sides share, ``bin/fidelity-cli.rs``); any other
-    non-zero exit is a harness-level failure recorded as ``crash`` with
-    a ``harness:`` detail — the run must not silently reclassify a
-    broken seam as clean data, and one broken file must never abort a
-    sweep (the runner's own rule).
+#: The port inspect seam's classified refusal classes (exit 1), each the
+#: runner's own L1 class (``bin/fidelity-cli.rs``; N-104 added
+#: ``not-catia-container``).
+PORT_INSPECT_REFUSAL_CLASSES = ("crash", "not-catia-container")
+
+
+def classify_port_document(document: dict) -> tuple[str, str | None, dict]:
+    """The runner's post-processing of a port-built inspect document —
+    schema validation and the minimal invariants — exactly as
+    :func:`catpart.fitness.runner._classify_file` applies them to the
+    in-process document. Shared by the native seam
+    (:func:`classify_file_rust`) and the WASM parity pin, so a port
+    document classifies the same way whichever build produced it.
     """
     # Lazy: the runner imports this module's engine seams; importing it
     # at module level would be a cycle.
     from catpart.fitness.runner import (
         CLASS_CLEAN,
-        CLASS_CRASH,
         CLASS_MISSING_INVARIANT,
         CLASS_SCHEMA_INVALID,
         INSPECT_SCHEMA,
     )
     from catpart.fitness.invariants import check_invariants
     from catpart.schema.validate import SchemaError, ValidationError, validate
+
+    try:
+        validate(document, INSPECT_SCHEMA)
+    except ValidationError as exc:
+        return CLASS_SCHEMA_INVALID, str(exc), document
+    except SchemaError as exc:
+        from catpart.fitness import FitnessError
+
+        raise FitnessError(f"the committed inspect schema is invalid: {exc}") from exc
+    failure = check_invariants(document)
+    if failure is not None:
+        return CLASS_MISSING_INVARIANT, failure, document
+    return CLASS_CLEAN, None, document
+
+
+def classify_file_rust(file_path: Path, port_bin: Path) -> tuple[str, str | None, dict | None]:
+    """L1 through the port's ``inspect`` seam, then the runner's own
+    post-processing (:func:`classify_port_document`). The port's exit-1
+    classified failure carries the runner's own L1 refusal class
+    (``not-catia-container`` for the documented short-buffer refusal,
+    ``crash`` otherwise — ``bin/fidelity-cli.rs``, N-104); any other
+    non-zero exit is a harness-level failure recorded as ``crash`` with
+    a ``harness:`` detail — the run must not silently reclassify a
+    broken seam as clean data, and one broken file must never abort a
+    sweep (the runner's own rule).
+    """
+    from catpart.fitness.runner import CLASS_CRASH
 
     try:
         proc = subprocess.run(
@@ -239,26 +267,15 @@ def classify_file_rust(file_path: Path, port_bin: Path) -> tuple[str, str | None
         # The classified line IS the port's failure contract (exit 1);
         # anything else is a harness-level failure, never a match.
         classified = _classified_error(proc.stderr) if proc.returncode == 1 else None
-        if classified is not None and classified[0] == "crash":
-            return CLASS_CRASH, classified[1], None
+        if classified is not None and classified[0] in PORT_INSPECT_REFUSAL_CLASSES:
+            return classified[0], classified[1], None
         detail = proc.stderr.decode("utf-8", errors="replace").strip() or "(no stderr)"
         return CLASS_CRASH, f"harness: inspect exited {proc.returncode}: {detail}", None
     try:
         document = json.loads(proc.stdout.decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         return CLASS_CRASH, f"harness: unreadable inspect stdout: {exc}", None
-    try:
-        validate(document, INSPECT_SCHEMA)
-    except ValidationError as exc:
-        return CLASS_SCHEMA_INVALID, str(exc), document
-    except SchemaError as exc:
-        from catpart.fitness import FitnessError
-
-        raise FitnessError(f"the committed inspect schema is invalid: {exc}") from exc
-    failure = check_invariants(document)
-    if failure is not None:
-        return CLASS_MISSING_INVARIANT, failure, document
-    return CLASS_CLEAN, None, document
+    return classify_port_document(document)
 
 
 def measure_l2_rust(file_path: Path, out_path: Path, port_bin: Path) -> dict:
