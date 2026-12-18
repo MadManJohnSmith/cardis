@@ -1,7 +1,7 @@
 # dyn-125: full Dev exact STEP under the current Rule 1 contract (2026-12-09)
 
 Full-`dev` measurement of the pre-registered exact-SOLID metric
-([plan §1](../agents/exact-step-coding-plan-2026-12-06.md)) after the
+([plan §1](../agents/archive/exact-step-coding-plan-2026-12-06.md)) after the
 dyn-121 Rule 1 eligibility correction ([#189](https://github.com/MadManJohnSmith/catpart-parser/pull/189))
 and the dyn-123 signed-volume fix ([#188](https://github.com/MadManJohnSmith/catpart-parser/pull/188)),
 with the applied Rule 3 volume tolerance now persisted per row.

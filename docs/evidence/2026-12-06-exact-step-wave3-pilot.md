@@ -1,7 +1,7 @@
 # Wave-3 exact STEP pilot on the `dev` ceiling bands (cp-07c, 2026-12-06)
 
 First measured run of the pre-registered exact-SOLID metric
-([plan §1](../agents/exact-step-coding-plan-2026-12-06.md)) over real
+([plan §1](../agents/archive/exact-step-coding-plan-2026-12-06.md)) over real
 `dev` parts after cp-07a wired `PLANE` + `CYLINDRICAL_SURFACE` with
 exact `LINE`/`CIRCLE`/`ELLIPSE`/`B_SPLINE_CURVE` edges and periodic 360°
 faces. Before this run the repo stood at **0 / 1,436** exact STEP solids.

@@ -2,7 +2,7 @@
 
 The exact-STEP work needs a success number that cannot move to fit the result.
 The metric was therefore fixed before the runs
-([plan §1](../agents/exact-step-coding-plan-2026-12-06.md)) and is implemented
+([plan §1](../agents/archive/exact-step-coding-plan-2026-12-06.md)) and is implemented
 as three rules in
 [`scripts/triage/exact_step_validate.py`](../../scripts/triage/exact_step_validate.py):
 (1) lexical/provenance only — every `ADVANCED_FACE` names its provenance and

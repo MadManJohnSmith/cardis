@@ -3,7 +3,7 @@
 Dyn-126 attacks the largest rejection cohort of the current exact-SOLID
 measurement: `emitter_refused,no-closed-shell`, **311 dev parts (22.5199% of
 1,381)** in the dyn-125 taxonomy. The pre-registered metric is unchanged:
-[plan §1](../agents/exact-step-coding-plan-2026-12-06.md) Rules 1/2/3, the
+[plan §1](../agents/archive/exact-step-coding-plan-2026-12-06.md) Rules 1/2/3, the
 same validator (`scripts/triage/exact_step_validate.py`, OCP 8.0.1.1) and
 the same 1e-3 mm / 1e-6-planar volume tolerances. No tolerance was
 relaxed, no triangle face was added and held-out data was not opened.

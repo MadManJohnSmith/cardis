@@ -1,7 +1,7 @@
 # Wave-4 exact STEP run on the full `dev` split (cp-07e, 2026-12-07)
 
 First measured run of the pre-registered exact-SOLID metric
-([plan §1](../agents/exact-step-coding-plan-2026-12-06.md)) over the
+([plan §1](../agents/archive/exact-step-coding-plan-2026-12-06.md)) over the
 **whole `dev` split**, after cp-07a (cylinders + analytic curves), dyn-02
 (surface-fit speedup), dyn-18 (truncated-SVD corner refit, pilot
 266 → 363 of 477), dyn-07 (boundary weld, merged but deliberately not

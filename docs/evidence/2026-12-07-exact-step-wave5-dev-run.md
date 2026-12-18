@@ -1,7 +1,7 @@
 # Wave-5 exact STEP run on the full `dev` split (cp-07f, 2026-12-07)
 
 Second full-`dev` measurement of the pre-registered exact-SOLID metric
-([plan §1](../agents/exact-step-coding-plan-2026-12-06.md)), repeating
+([plan §1](../agents/archive/exact-step-coding-plan-2026-12-06.md)), repeating
 the wave-4 run ([2026-12-07](2026-12-07-exact-step-wave4-dev-run.md)) on
 current `main` after four merges: dyn-23 (edge-spline and OCCT rule-2
 fixes), dyn-28 (shell-closure orientation, boundary weld and T-junction

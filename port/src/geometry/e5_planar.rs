@@ -1,0 +1,3700 @@
+//! Fail-closed reconstruction of one directly linked E5 face body — the
+//! port of the Python reference module ``catpart.geometry.e5_planar``
+//! (``src/catpart/geometry/e5_planar.py``), the display fallback's
+//! ``e5_planar.decode(data)`` rung (``export.py::_display_fallback``).
+//!
+//! Evidence: ``docs/evidence/2026-11-29-reference-plane-only.md`` and
+//! ``docs/evidence/2026-12-11-e5-planar-body.md`` with its addenda
+//! (multi-body selection and holed faces, cylinder hole walls, pocket
+//! fillets and the absolute phase, cone faces and arc-keyed cylinder
+//! rims, the compact and remaining plane forms, the Jack_Branch_3 arc
+//! phase law and solver rounding floor, the 0xa0/0x9b spline and cosine
+//! p-curves, the 0x98 ellipse and 0xd2 extrusion surfaces). Class-1
+//! records link to class-8 bodies, a class-8 payload lists its class-0
+//! faces, each face references one surface (0xc8 plane, 0xc9 cylinder,
+//! 0xca cone, 0xd2 extrusion) and its class-0x09 loops; p-curves
+//! (0x96/0x97/0x98/0x9b/0xa0) and class-0xff edge-use records provide
+//! the topological vertex IDs and the endpoints. The selected body is the
+//! unique linked body with the largest face list (tied bodies only when
+//! every tied body decodes to the same surface); the decoded shell must
+//! be one closed, manifold, oriented shell with positive signed volume.
+//! The class numbers are structural labels, not semantic names.
+//!
+//! Numeric contract (spec §2.2): decode module — f64 arithmetic in the
+//! Python twin's expression shape and order. Where the twin calls a
+//! CPython numeric builtin whose rounding is not plain IEEE ``+ - * /``
+//! the port emulates it bit-for-bit: ``sum`` over floats (CPython 3.12+
+//! Neumaier compensation, [`py_sum`]), ``math.fsum`` ([`fsum`]),
+//! ``math.dist``/``math.hypot`` (the extended-precision ``vector_norm``,
+//! [`py_dist`]/[`py_hypot`]), ``math.ulp`` and ``round(x, n)``
+//! ([`py_round`]). ``cos``/``sin``/``atan2`` lower to the platform libm
+//! like the twin's ``math`` module. The ``clippy::suboptimal_flops``
+//! allow below is the pinned carve-out (mul_add changes rounding); the
+//! only fused multiply-adds are the exact two-product error terms inside
+//! the ``vector_norm`` emulation, where CPython itself uses ``fma``.
+#![allow(clippy::suboptimal_flops)]
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::f64::consts::PI;
+
+use super::{grid, mesh};
+
+pub const FACE: u8 = 0x00;
+pub const LOOP: u8 = 0x09;
+pub const PARAMETER: u8 = 0x0E;
+pub const PCURVE: u8 = 0x96;
+pub const ARC_PCURVE: u8 = 0x97;
+pub const SPLINE_PCURVE: u8 = 0xA0;
+pub const COSINE_PCURVE: u8 = 0x9B;
+pub const ELLIPSE_PCURVE: u8 = 0x98;
+pub const EDGE_USE: u8 = 0xFF;
+pub const CURVE: u8 = 0xC0;
+pub const CIRCLE_CURVE: u8 = 0xBF;
+pub const COMPOSITE_CURVE: u8 = 0xC1;
+pub const LINK: u8 = 0x01;
+pub const BODY: u8 = 0x08;
+pub const PLANE: u8 = 0xC8;
+pub const CYLINDER: u8 = 0xC9;
+pub const CONE: u8 = 0xCA;
+pub const EXTRUSION: u8 = 0xD2;
+pub const UNBOUNDED_PARAMETER: f64 = 1e6;
+pub const MAX_FACES: usize = 256;
+pub const MAX_EDGES: usize = 2048;
+pub const MAX_FACE_VERTICES: usize = 512;
+pub const MAX_MID_POINTS: usize = 8192;
+pub const MAX_ASSIGNMENT_NODES: usize = 20000;
+pub const MAX_MODEL_COORDINATE: f64 = grid::COORD_CEIL;
+const ARC_STEP_RAD: f64 = PI / 12.0;
+const FACE_TAILS: [&[u8]; 4] = [b"\x01\x00", b"\xff\xff", b"\x01\x00\x00", b"\xff\xff\x00"];
+const EDGE_USE_TAILS: [&[u8]; 8] = [
+    b"\x21",
+    b"\x22",
+    b"\x01",
+    b"\x02",
+    b"\x01\x00\x80",
+    b"\xff\xff\x80",
+    b"\x01\x00\x80\x02\x00\x80",
+    b"\xff\xff\x80\x02\x00\x80",
+];
+
+type V3 = [f64; 3];
+type V2 = [f64; 2];
+/// The twin's vertex keys: ``("v", vertex_id, 0)`` for a topological
+/// vertex and ``("m", edge_id, index)`` for an interior arc point (the
+/// tag byte sorts ``m`` before ``v`` exactly like the twin's strings).
+type Key = (u8, u32, u32);
+const KEY_VERTEX: u8 = b'v';
+const KEY_MID: u8 = b'm';
+
+/// A single decoded E5 shell and the face IDs that own its triangles —
+/// the twin's ``PlanarBodyMesh``.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlanarBodyMesh {
+    pub body_id: u32,
+    pub face_ids: Vec<u32>,
+    pub vertices: Vec<(f64, f64, f64)>,
+    pub triangles: Vec<(u32, u32, u32)>,
+    pub triangle_face_ids: Vec<u32>,
+    /// ``false`` when a plane loop needed the simple-polygon path.
+    pub planar_faces_convex: bool,
+}
+
+#[derive(Debug, Clone)]
+struct Edge {
+    v0: u32,
+    v1: u32,
+    p0: V3,
+    p1: V3,
+    mid_points: Vec<V3>,
+    edge_id: u32,
+    uv_points: Vec<V2>,
+}
+
+#[derive(Debug, Clone)]
+struct Loop {
+    edges: Vec<Edge>,
+}
+
+// --- CPython numeric emulation ---------------------------------------------
+
+/// CPython 3.12+ ``sum()`` over floats (int start ``0``): the first item
+/// is added plainly, the rest with Neumaier compensation, and the
+/// compensation is applied only when non-zero and finite.
+fn py_sum(values: &[f64]) -> f64 {
+    let Some((first, rest)) = values.split_first() else {
+        return 0.0;
+    };
+    let mut result = 0.0 + *first;
+    let mut compensation = 0.0_f64;
+    for &x in rest {
+        let t = result + x;
+        if result.abs() >= x.abs() {
+            compensation += (result - t) + x;
+        } else {
+            compensation += (x - t) + result;
+        }
+        result = t;
+    }
+    if compensation != 0.0 && compensation.is_finite() {
+        result += compensation;
+    }
+    result
+}
+
+fn dot3(a: &V3, b: &V3) -> f64 {
+    py_sum(&[a[0] * b[0], a[1] * b[1], a[2] * b[2]])
+}
+
+/// ``math.fsum`` (Shewchuk partials with CPython's half-even fix-up).
+fn fsum(values: &[f64]) -> f64 {
+    let mut partials: Vec<f64> = Vec::new();
+    let mut special_sum = 0.0_f64;
+    let mut inf_sum = 0.0_f64;
+    for &value in values {
+        let mut x = value;
+        let xsave = x;
+        let mut i = 0;
+        for j in 0..partials.len() {
+            let mut y = partials[j];
+            if x.abs() < y.abs() {
+                std::mem::swap(&mut x, &mut y);
+            }
+            let hi = x + y;
+            let yr = hi - x;
+            let lo = y - yr;
+            if lo != 0.0 {
+                partials[i] = lo;
+                i += 1;
+            }
+            x = hi;
+        }
+        partials.truncate(i);
+        if x != 0.0 {
+            if !x.is_finite() {
+                // CPython raises on intermediate overflow; the decode's
+                // coordinates are bounded, so the NaN only marks the arm.
+                if xsave.is_finite() {
+                    return f64::NAN;
+                }
+                if xsave.is_infinite() {
+                    inf_sum += xsave;
+                }
+                special_sum += xsave;
+                partials.clear();
+            } else {
+                partials.push(x);
+            }
+        }
+    }
+    if special_sum != 0.0 {
+        return if inf_sum.is_nan() {
+            f64::NAN
+        } else {
+            special_sum
+        };
+    }
+    let mut hi = 0.0_f64;
+    let mut n = partials.len();
+    if n > 0 {
+        n -= 1;
+        hi = partials[n];
+        let mut lo = 0.0_f64;
+        while n > 0 {
+            let x = hi;
+            n -= 1;
+            let y = partials[n];
+            hi = x + y;
+            let yr = hi - x;
+            lo = y - yr;
+            if lo != 0.0 {
+                break;
+            }
+        }
+        if n > 0 && ((lo < 0.0 && partials[n - 1] < 0.0) || (lo > 0.0 && partials[n - 1] > 0.0)) {
+            let y = lo * 2.0;
+            let x = hi + y;
+            let yr = x - hi;
+            if y == yr {
+                hi = x;
+            }
+        }
+    }
+    hi
+}
+
+fn frexp_exponent(x: f64) -> i32 {
+    let bits = x.to_bits();
+    let exponent = ((bits >> 52) & 0x7ff) as i32;
+    if exponent == 0 {
+        let mantissa = bits & ((1_u64 << 52) - 1);
+        (64 - mantissa.leading_zeros() as i32) - 1074
+    } else {
+        exponent - 1022
+    }
+}
+
+fn ldexp_one(k: i32) -> f64 {
+    if k >= -1022 {
+        f64::from_bits(((k + 1023) as u64) << 52)
+    } else {
+        f64::from_bits(1_u64 << (k + 1074))
+    }
+}
+
+/// CPython's ``vector_norm`` (``math.dist``/``math.hypot``): lossless
+/// scaling, exact squares and a differential correction.
+fn vector_norm(vec: &mut [f64], max: f64, found_nan: bool) -> f64 {
+    if max.is_infinite() {
+        return max;
+    }
+    if found_nan {
+        return f64::NAN;
+    }
+    if max == 0.0 || vec.len() <= 1 {
+        return max;
+    }
+    let max_e = frexp_exponent(max);
+    if max_e < -1023 {
+        for value in vec.iter_mut() {
+            *value /= f64::MIN_POSITIVE;
+        }
+        return f64::MIN_POSITIVE * vector_norm(vec, max / f64::MIN_POSITIVE, found_nan);
+    }
+    let scale = ldexp_one(-max_e);
+    let (mut csum, mut frac1, mut frac2) = (1.0_f64, 0.0_f64, 0.0_f64);
+    for &value in vec.iter() {
+        let x = value * scale;
+        let product_hi = x * x;
+        let product_lo = x.mul_add(x, -product_hi);
+        let sum_hi = csum + product_hi;
+        let sum_lo = (csum - sum_hi) + product_hi;
+        csum = sum_hi;
+        frac1 += product_lo;
+        frac2 += sum_lo;
+    }
+    let mut h = (csum - 1.0 + (frac1 + frac2)).sqrt();
+    let product_hi = -h * h;
+    let product_lo = (-h).mul_add(h, -product_hi);
+    let sum_hi = csum + product_hi;
+    let sum_lo = (csum - sum_hi) + product_hi;
+    csum = sum_hi;
+    frac1 += product_lo;
+    frac2 += sum_lo;
+    let x = csum - 1.0 + (frac1 + frac2);
+    h += x / (2.0 * h);
+    h / scale
+}
+
+fn norm_of(mut values: Vec<f64>) -> f64 {
+    let mut max = 0.0_f64;
+    let mut found_nan = false;
+    for value in &values {
+        found_nan |= value.is_nan();
+        if *value > max {
+            max = *value;
+        }
+    }
+    vector_norm(&mut values, max, found_nan)
+}
+
+/// ``math.dist`` on two 3D points.
+fn py_dist(a: &V3, b: &V3) -> f64 {
+    norm_of(vec![
+        (a[0] - b[0]).abs(),
+        (a[1] - b[1]).abs(),
+        (a[2] - b[2]).abs(),
+    ])
+}
+
+/// ``math.dist`` on two 2D points.
+fn py_dist2(a: &V2, b: &V2) -> f64 {
+    norm_of(vec![(a[0] - b[0]).abs(), (a[1] - b[1]).abs()])
+}
+
+/// ``math.hypot(x, y)``.
+fn py_hypot(x: f64, y: f64) -> f64 {
+    norm_of(vec![x.abs(), y.abs()])
+}
+
+/// ``math.ulp`` for a positive finite value.
+fn py_ulp(x: f64) -> f64 {
+    x.next_up() - x
+}
+
+/// ``round(x, digits)``: the correctly rounded (half-even on the exact
+/// binary value) decimal string, parsed back.
+fn py_round(x: f64, digits: usize) -> f64 {
+    format!("{x:.digits$}").parse::<f64>().unwrap_or(x)
+}
+
+/// ``round(x)`` to an integer-valued float (half-even); ``0`` stays ``+0``.
+fn py_round_int(x: f64) -> f64 {
+    let rounded = x.round_ties_even();
+    if rounded == 0.0 { 0.0 } else { rounded }
+}
+
+// --- byte readers ------------------------------------------------------------
+
+fn f64_at(buf: &[u8], offset: usize) -> f64 {
+    let mut word = [0_u8; 8];
+    word.copy_from_slice(&buf[offset..offset + 8]);
+    f64::from_le_bytes(word)
+}
+
+fn f64s_at<const N: usize>(buf: &[u8], offset: usize) -> [f64; N] {
+    let mut out = [0.0_f64; N];
+    for (index, value) in out.iter_mut().enumerate() {
+        *value = f64_at(buf, offset + 8 * index);
+    }
+    out
+}
+
+fn u32_at(buf: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes([
+        buf[offset],
+        buf[offset + 1],
+        buf[offset + 2],
+        buf[offset + 3],
+    ])
+}
+
+fn u16_at(buf: &[u8], offset: usize) -> u16 {
+    u16::from_le_bytes([buf[offset], buf[offset + 1]])
+}
+
+fn finite(values: &[f64]) -> bool {
+    values.iter().all(|value| value.is_finite())
+}
+
+fn cross(a: &V3, b: &V3) -> V3 {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// ``max(1.0, *values)`` (the twin's scale idiom; inputs are finite).
+fn max_with_one(values: impl IntoIterator<Item = f64>) -> f64 {
+    let mut best = 1.0_f64;
+    for value in values {
+        if value > best {
+            best = value;
+        }
+    }
+    best
+}
+
+// --- the record graph --------------------------------------------------------
+
+/// The twin's ``records`` dict: record id -> ``(class & 0xff, payload)``,
+/// iterated in insertion (scan) order.
+struct Records<'a> {
+    order: Vec<u32>,
+    map: HashMap<u32, (u8, &'a [u8])>,
+}
+
+impl<'a> Records<'a> {
+    fn get(&self, id: u32) -> Option<(u8, &'a [u8])> {
+        self.map.get(&id).copied()
+    }
+
+    fn class_of(&self, id: u32) -> Option<u8> {
+        self.map.get(&id).map(|record| record.0)
+    }
+}
+
+/// Return a mesh only for one fully resolved E5 body — the twin's
+/// :func:`decode`.
+#[must_use]
+pub fn decode(data: &[u8]) -> Option<PlanarBodyMesh> {
+    let records = record_index(data)?;
+    decode_records(&records)
+}
+
+fn record_index(data: &[u8]) -> Option<Records<'_>> {
+    let mut records = Records {
+        order: Vec::new(),
+        map: HashMap::new(),
+    };
+    for (payload, end, record_class) in grid::e5_records(data) {
+        let start = payload - grid::E5_HEADER_BYTES;
+        let record_id = u32_at(data, start + 9);
+        if records.map.contains_key(&record_id) {
+            return None;
+        }
+        // The measured class table keys records by the low byte of the
+        // u16 class field (0x0209 is the loop class 0x09).
+        records.map.insert(
+            record_id,
+            ((record_class & 0xFF) as u8, &data[payload..end]),
+        );
+        records.order.push(record_id);
+    }
+    if records.order.is_empty() {
+        None
+    } else {
+        Some(records)
+    }
+}
+
+fn decode_records(records: &Records<'_>) -> Option<PlanarBodyMesh> {
+    let mut candidates: Vec<(u32, Vec<u32>)> = Vec::new();
+    for candidate in linked_bodies(records) {
+        if !candidates.contains(&candidate) {
+            candidates.push(candidate);
+        }
+    }
+    let max_faces = candidates.iter().map(|(_, faces)| faces.len()).max()?;
+    let winners: Vec<&(u32, Vec<u32>)> = candidates
+        .iter()
+        .filter(|(_, faces)| faces.len() == max_faces)
+        .collect();
+    if winners.len() == 1 {
+        let (body_id, face_ids) = winners[0];
+        return decode_body(*body_id, face_ids, records);
+    }
+    // Tied largest bodies: CATIA sometimes stores the same final shape
+    // twice under renumbered records. Accept only when every tied body
+    // decodes to the identical surface.
+    let mut decoded: Vec<PlanarBodyMesh> = Vec::new();
+    let mut all_decoded = true;
+    for (body_id, face_ids) in &winners {
+        match decode_body(*body_id, face_ids, records) {
+            Some(body) => decoded.push(body),
+            None => all_decoded = false,
+        }
+    }
+    if !all_decoded {
+        return None;
+    }
+    let first = mesh_signature(&decoded[0]);
+    if decoded
+        .iter()
+        .skip(1)
+        .any(|body| mesh_signature(body) != first)
+    {
+        return None;
+    }
+    decoded.into_iter().next()
+}
+
+#[derive(Debug, PartialEq)]
+struct Signature {
+    vertices: HashSet<[u64; 3]>,
+    volume: u64,
+    area: u64,
+}
+
+fn zero_normalized_bits(value: f64) -> u64 {
+    if value == 0.0 {
+        0.0_f64.to_bits()
+    } else {
+        value.to_bits()
+    }
+}
+
+/// Quantized vertex set plus surface invariants (volume, area) — the
+/// twin's ``_mesh_signature``.
+fn mesh_signature(body: &PlanarBodyMesh) -> Signature {
+    let vertices = body
+        .vertices
+        .iter()
+        .map(|point| {
+            [
+                zero_normalized_bits(py_round(point.0, 9)),
+                zero_normalized_bits(py_round(point.1, 9)),
+                zero_normalized_bits(py_round(point.2, 9)),
+            ]
+        })
+        .collect();
+    let volume = signed_volume(&body.vertices, &body.triangles).abs();
+    let areas: Vec<f64> = body
+        .triangles
+        .iter()
+        .map(|&triangle| mesh::triangle_area(triangle, &body.vertices))
+        .collect();
+    let area = py_sum(&areas);
+    Signature {
+        vertices,
+        volume: zero_normalized_bits(py_round(volume, 4)),
+        area: zero_normalized_bits(py_round(area, 4)),
+    }
+}
+
+struct DecodedFace {
+    face_id: u32,
+    surface_id: u32,
+    surface_class: u8,
+    loops: Vec<Loop>,
+}
+
+fn decode_body(body_id: u32, face_ids: &[u32], records: &Records<'_>) -> Option<PlanarBodyMesh> {
+    let mut decoded_faces: Vec<DecodedFace> = Vec::new();
+    let mut edge_count = 0_usize;
+    for &face_id in face_ids {
+        let (surface_id, surface_class, loops) = decode_face(face_id, records)?;
+        edge_count += loops.iter().map(|lp| lp.edges.len()).sum::<usize>();
+        if edge_count > MAX_EDGES {
+            return None;
+        }
+        decoded_faces.push(DecodedFace {
+            face_id,
+            surface_id,
+            surface_class,
+            loops,
+        });
+    }
+
+    let all_loops: Vec<&Loop> = decoded_faces
+        .iter()
+        .flat_map(|face| face.loops.iter())
+        .collect();
+    let (coordinates, tolerance) = solve_vertex_coordinates(&all_loops)?;
+
+    // Interior arc points, keyed by (edge-use, segment index) so the two
+    // faces sharing a curved edge tessellate it identically.
+    let mut mid_points: BTreeMap<(u32, u32), V3> = BTreeMap::new();
+    for face in &decoded_faces {
+        for lp in &face.loops {
+            for edge in &lp.edges {
+                for (index, point) in edge.mid_points.iter().enumerate() {
+                    let key = (edge.edge_id, index as u32);
+                    let prior = *mid_points.entry(key).or_insert(*point);
+                    if py_dist(&prior, point) > tolerance {
+                        return None;
+                    }
+                    if mid_points.len() > MAX_MID_POINTS {
+                        return None;
+                    }
+                }
+            }
+        }
+    }
+
+    let mut planar_faces_convex = true;
+    let mut per_face_triangles: Vec<Vec<[Key; 3]>> = Vec::new();
+    for face in &decoded_faces {
+        let surface_payload = records.get(face.surface_id)?.1;
+        let mut plane = None;
+        match face.surface_class {
+            CYLINDER => {
+                cylinder_basis(surface_payload)?;
+            }
+            CONE => {
+                cone_basis(surface_payload)?;
+            }
+            EXTRUSION => {
+                d2_basis(records, face.surface_id)?;
+            }
+            _ => {
+                plane = Some(plane_basis(surface_payload)?);
+            }
+        }
+        if matches!(face.surface_class, CYLINDER | CONE | EXTRUSION) {
+            let triangles = triangulate_cylinder_face(&face.loops[0], &coordinates)?;
+            per_face_triangles.push(triangles);
+            continue;
+        }
+        let (origin, u_axis, v_axis) = plane?;
+        let mut polygons: Vec<(Vec<Key>, Vec<V2>, f64)> = Vec::new();
+        for lp in &face.loops {
+            let (keys, points3) = loop_sequence(lp, &coordinates)?;
+            let points2: Vec<V2> = points3
+                .iter()
+                .map(|point| project(point, &origin, &u_axis, &v_axis))
+                .collect();
+            // Convex loops keep the strict path; non-convex outer loops
+            // and collinear intermediate vertices are accepted only when
+            // planar and simple in projection.
+            if !is_planar_polygon(&points3, tolerance) {
+                return None;
+            }
+            let convex = is_convex_polygon(&points3, tolerance);
+            if !convex && !is_simple_polygon2d(&points2) {
+                return None;
+            }
+            planar_faces_convex = planar_faces_convex && convex;
+            let area = signed_area(&points2).abs();
+            polygons.push((keys, points2, area));
+        }
+        let triangles = triangulate_loops(polygons)?;
+        per_face_triangles.push(triangles);
+    }
+
+    let all_vertex_ids: Vec<u32> = coordinates.keys().copied().collect();
+    if all_vertex_ids.len() < 4 {
+        return None;
+    }
+    let mut vertices: Vec<(f64, f64, f64)> = Vec::new();
+    for id in &all_vertex_ids {
+        let point = coordinates[id];
+        vertices.push((point[0], point[1], point[2]));
+    }
+    for point in mid_points.values() {
+        vertices.push((point[0], point[1], point[2]));
+    }
+    if !vertices.iter().all(|point| {
+        [point.0, point.1, point.2]
+            .iter()
+            .all(|value| value.is_finite() && value.abs() <= MAX_MODEL_COORDINATE)
+    }) {
+        return None;
+    }
+    let mut vertex_index: HashMap<Key, u32> = HashMap::new();
+    for (index, id) in all_vertex_ids.iter().enumerate() {
+        vertex_index.insert((KEY_VERTEX, *id, 0), index as u32);
+    }
+    for (offset, key) in mid_points.keys().enumerate() {
+        vertex_index.insert(
+            (KEY_MID, key.0, key.1),
+            (all_vertex_ids.len() + offset) as u32,
+        );
+    }
+    let mut indexed: Vec<Vec<(u32, u32, u32)>> = Vec::new();
+    for triangles in &per_face_triangles {
+        let mut face_triangles = Vec::with_capacity(triangles.len());
+        for triangle in triangles {
+            face_triangles.push((
+                *vertex_index.get(&triangle[0])?,
+                *vertex_index.get(&triangle[1])?,
+                *vertex_index.get(&triangle[2])?,
+            ));
+        }
+        indexed.push(face_triangles);
+    }
+    let mut triangles = orient_shell(&indexed)?;
+    let stats = mesh::mesh_stats(&triangles);
+    if !stats.closed || !stats.manifold || !stats.oriented {
+        return None;
+    }
+    if !one_triangle_component(&triangles) {
+        return None;
+    }
+    for &triangle in &triangles {
+        let area = mesh::triangle_area(triangle, &vertices);
+        if !area.is_finite() || area <= 0.0 {
+            return None;
+        }
+    }
+    let mut volume = signed_volume(&vertices, &triangles);
+    if volume < 0.0 {
+        triangles = triangles.iter().map(|&(a, b, c)| (a, c, b)).collect();
+        volume = -volume;
+    }
+    if !volume.is_finite() || volume <= 0.0 {
+        return None;
+    }
+    let mut triangle_face_ids = Vec::new();
+    for (face, face_triangles) in decoded_faces.iter().zip(indexed.iter()) {
+        for _ in face_triangles {
+            triangle_face_ids.push(face.face_id);
+        }
+    }
+    Some(PlanarBodyMesh {
+        body_id,
+        face_ids: face_ids.to_vec(),
+        vertices,
+        triangles,
+        triangle_face_ids,
+        planar_faces_convex,
+    })
+}
+
+/// Every class-1-linked class-8 body whose face list fully resolves.
+fn linked_bodies(records: &Records<'_>) -> Vec<(u32, Vec<u32>)> {
+    let mut candidates = Vec::new();
+    for id in &records.order {
+        let (record_class, payload) = records.map[id];
+        if record_class != LINK {
+            continue;
+        }
+        let Some((link_refs, link_end)) = references(payload) else {
+            continue;
+        };
+        if link_refs.len() != 1 || link_end != payload.len() {
+            continue;
+        }
+        let body_id = link_refs[0];
+        let Some((body_class, body_payload)) = records.get(body_id) else {
+            continue;
+        };
+        if body_class != BODY {
+            continue;
+        }
+        let Some((face_ids, body_end)) = references(body_payload) else {
+            continue;
+        };
+        let tail = &body_payload[body_end..];
+        // Measured body tails are 2*n+5 bytes for an n-face list and open
+        // with the tagged count followed by the 01 00 stamp.
+        let unique: HashSet<u32> = face_ids.iter().copied().collect();
+        if face_ids.len() < 4
+            || face_ids.len() > MAX_FACES
+            || unique.len() != face_ids.len()
+            || tail.len() != 2 * face_ids.len() + 5
+            || usize::from(tail[0]) != 0x80 + face_ids.len()
+            || tail[1..3] != [0x01, 0x00]
+            || face_ids
+                .iter()
+                .any(|face_id| records.class_of(*face_id) != Some(FACE))
+        {
+            continue;
+        }
+        candidates.push((body_id, face_ids));
+    }
+    candidates
+}
+
+fn reference_token(payload: &[u8], offset: usize) -> Option<(u32, usize)> {
+    if offset >= payload.len() {
+        return None;
+    }
+    let tag = payload[offset];
+    let len = payload.len();
+    let byte = |at: usize| u32::from(payload[at]);
+    if tag >= 0x80 {
+        return Some((u32::from(tag - 0x80), offset + 1));
+    }
+    if tag == 0x08 && offset + 2 <= len {
+        return Some((byte(offset + 1), offset + 2));
+    }
+    if tag == 0x10 && offset + 2 <= len {
+        return Some((byte(offset + 1) << 8, offset + 2));
+    }
+    if tag == 0x18 && offset + 3 <= len {
+        return Some((byte(offset + 1) | byte(offset + 2) << 8, offset + 3));
+    }
+    if tag == 0x30 && offset + 3 <= len {
+        return Some(((byte(offset + 1) | byte(offset + 2) << 8) << 8, offset + 3));
+    }
+    if tag == 0x38 && offset + 4 <= len {
+        return Some((
+            byte(offset + 1) | byte(offset + 2) << 8 | byte(offset + 3) << 16,
+            offset + 4,
+        ));
+    }
+    None
+}
+
+fn references(payload: &[u8]) -> Option<(Vec<u32>, usize)> {
+    if payload.is_empty() || payload[0] < 0x80 {
+        return None;
+    }
+    let count = payload[0] - 0x80;
+    let mut offset = 1;
+    let mut result = Vec::with_capacity(usize::from(count));
+    for _ in 0..count {
+        let (value, next) = reference_token(payload, offset)?;
+        offset = next;
+        result.push(value);
+    }
+    Some((result, offset))
+}
+
+type Layout = (Vec<f64>, Vec<u32>);
+
+/// Every length-closing (values, markers) layout of a parameter record.
+fn parameter_layouts(payload: &[u8]) -> Option<(Vec<u32>, Vec<Layout>)> {
+    let (ref_ids, refs_end) = references(payload)?;
+    let unique: HashSet<u32> = ref_ids.iter().copied().collect();
+    if ref_ids.len() < 2 || unique.len() != ref_ids.len() || refs_end >= payload.len() {
+        return None;
+    }
+    let count_tag = payload[refs_end];
+    // Measured files use both one-byte counts (0x82 and 0x02) and u32
+    // counts, with either no trailer or a three-byte trailer.
+    let len = payload.len() as i64;
+    let at = refs_end as i64;
+    let mut layouts: Vec<(i64, usize)> = Vec::new();
+    let byte_count = if count_tag >= 0x80 {
+        i64::from(count_tag - 0x80)
+    } else {
+        i64::from(count_tag)
+    };
+    if count_tag >= 0x80 {
+        let total = at + 1 + 12 * byte_count;
+        if total == len || total == len - 3 {
+            layouts.push((byte_count, refs_end + 1));
+        }
+    } else {
+        for trailer in [0_i64, 3] {
+            if at + 1 + 12 * byte_count + trailer == len {
+                layouts.push((byte_count, refs_end + 1));
+            }
+        }
+        if refs_end + 4 <= payload.len() {
+            let word_count = i64::from(u32_at(payload, refs_end));
+            for trailer in [0_i64, 3] {
+                if at + 4 + 12 * word_count + trailer == len {
+                    layouts.push((word_count, refs_end + 4));
+                }
+            }
+        }
+    }
+    let mut decoded = Vec::new();
+    for (count, offset) in layouts {
+        if count != ref_ids.len() as i64 {
+            continue;
+        }
+        let count = count as usize;
+        let tail_start = (offset + 12 * count).min(payload.len());
+        let tail = &payload[tail_start..];
+        if !(tail.is_empty() || tail == [0, 0, 0]) {
+            continue;
+        }
+        let values = (0..count)
+            .map(|index| f64_at(payload, offset + 12 * index))
+            .collect();
+        let markers = (0..count)
+            .map(|index| u32_at(payload, offset + 12 * index + 8))
+            .collect();
+        decoded.push((values, markers));
+    }
+    Some((ref_ids, decoded))
+}
+
+fn parameter_map(payload: &[u8]) -> Option<Vec<(u32, f64)>> {
+    let (ref_ids, layouts) = parameter_layouts(payload)?;
+    let candidates: Vec<&Vec<f64>> = layouts
+        .iter()
+        .filter(|(values, markers)| {
+            values
+                .iter()
+                .zip(markers.iter())
+                .all(|(value, marker)| value.is_finite() && *marker == 1)
+        })
+        .map(|(values, _)| values)
+        .collect();
+    if candidates.len() != 1 {
+        return None;
+    }
+    Some(
+        ref_ids
+            .into_iter()
+            .zip(candidates[0].iter().copied())
+            .collect(),
+    )
+}
+
+/// Parameter values with their segment markers, for spline forms.
+fn parameter_entries(payload: &[u8]) -> Option<Vec<(u32, (f64, u32))>> {
+    let (ref_ids, layouts) = parameter_layouts(payload)?;
+    let candidates: Vec<&Layout> = layouts
+        .iter()
+        .filter(|(values, markers)| {
+            values.iter().zip(markers.iter()).all(|(value, marker)| {
+                value.is_finite()
+                    && value.abs() < UNBOUNDED_PARAMETER
+                    && (1..=1024).contains(marker)
+            })
+        })
+        .collect();
+    if candidates.len() != 1 {
+        return None;
+    }
+    let (values, markers) = candidates[0];
+    Some(
+        ref_ids
+            .into_iter()
+            .zip(values.iter().copied().zip(markers.iter().copied()))
+            .collect(),
+    )
+}
+
+fn lookup<T: Copy>(map: Option<&Vec<(u32, T)>>, id: u32) -> Option<T> {
+    map?.iter()
+        .find(|(key, _)| *key == id)
+        .map(|(_, value)| *value)
+}
+
+// --- surfaces ----------------------------------------------------------------
+
+type PlaneBasis = (V3, V3, V3);
+
+fn orthonormal_pair(u_axis: &V3, v_axis: &V3) -> bool {
+    !((dot3(u_axis, u_axis) - 1.0).abs() > 1e-9
+        || (dot3(v_axis, v_axis) - 1.0).abs() > 1e-9
+        || dot3(u_axis, v_axis).abs() > 1e-9)
+}
+
+fn plane90_axes(selector: u8) -> Option<(V3, V3)> {
+    // byte -> (u-axis components, v-axis components) as signed
+    // coordinate axes, measured on decoded disc/straight edges.
+    match selector {
+        46 => Some(([1.0, 0.0, 0.0], [0.0, 1.0, 0.0])),
+        53 => Some(([0.0, 1.0, 0.0], [1.0, 0.0, 0.0])),
+        29 => Some(([0.0, 1.0, 0.0], [0.0, 0.0, 1.0])),
+        43 => Some(([0.0, 0.0, 1.0], [0.0, 1.0, 0.0])),
+        51 => Some(([0.0, 0.0, 1.0], [1.0, 0.0, 0.0])),
+        30 => Some(([1.0, 0.0, 0.0], [0.0, 0.0, 1.0])),
+        _ => None,
+    }
+}
+
+fn plane_basis(payload: &[u8]) -> Option<PlaneBasis> {
+    let len = payload.len();
+    if len == 0 || payload[0] != 0x80 {
+        return None;
+    }
+    if len == 90 {
+        // Compact axis-aligned form: origin, one selector byte, the two
+        // axis signs, two 1.0 markers, then bounds.
+        let (u_parts, v_parts) = plane90_axes(payload[25])?;
+        let origin: V3 = f64s_at(payload, 1);
+        let [sign_u, sign_v, marker_a, marker_b] = f64s_at::<4>(payload, 26);
+        if !finite(&origin)
+            || sign_u.abs() != 1.0
+            || sign_v.abs() != 1.0
+            || marker_a != 1.0
+            || marker_b != 1.0
+        {
+            return None;
+        }
+        let u_axis = u_parts.map(|part| sign_u * part);
+        let v_axis = v_parts.map(|part| sign_v * part);
+        return Some((origin, u_axis, v_axis));
+    }
+    if len == 98 {
+        // Partial-axes variant: three stored components, the rest implicit.
+        let origin: V3 = f64s_at(payload, 1);
+        let [a, b, c, marker] = f64s_at::<4>(payload, 26);
+        if !finite(&[a, b, c]) || marker != 1.0 {
+            return None;
+        }
+        let (u_axis, v_axis) = match payload[25] {
+            14 => ([a, 0.0, 0.0], [0.0, b, c]),
+            21 => ([0.0, a, 0.0], [b, 0.0, c]),
+            28 => ([a, b, 0.0], [0.0, 0.0, c]),
+            35 => ([0.0, 0.0, a], [b, c, 0.0]),
+            42 => ([a, 0.0, b], [0.0, c, 0.0]),
+            49 => ([0.0, a, b], [c, 0.0, 0.0]),
+            _ => return None,
+        };
+        if !finite(&origin) || !orthonormal_pair(&u_axis, &v_axis) {
+            return None;
+        }
+        return Some((origin, u_axis, v_axis));
+    }
+    if len == 106 {
+        // Four stored components with the remaining components implicit.
+        let origin: V3 = f64s_at(payload, 1);
+        let [a, b, c, d, marker_a, marker_b] = f64s_at::<6>(payload, 26);
+        if marker_a != 1.0 || marker_b != 1.0 {
+            return None;
+        }
+        let (u_axis, v_axis) = match payload[25] {
+            36 => ([a, b, 0.0], [c, d, 0.0]),
+            9 => {
+                if b != 0.0 || c != 0.0 || a.abs() != 1.0 || d != 1.0 {
+                    return None;
+                }
+                ([0.0, a, 0.0], [0.0, 0.0, d])
+            }
+            18 => {
+                if b != 0.0 || c != 0.0 || a.abs() != 1.0 || d != -1.0 {
+                    return None;
+                }
+                ([a, 0.0, 0.0], [0.0, 0.0, d])
+            }
+            _ => return None,
+        };
+        if !finite(&origin) || !orthonormal_pair(&u_axis, &v_axis) {
+            return None;
+        }
+        return Some((origin, u_axis, v_axis));
+    }
+    if len == 114 && payload[25] == 32 {
+        // U stored in full, V stored in the xy-plane, then two markers.
+        let origin: V3 = f64s_at(payload, 1);
+        let u_axis: V3 = f64s_at(payload, 26);
+        let [vx, vy] = f64s_at::<2>(payload, 50);
+        let v_axis = [vx, vy, 0.0];
+        let [marker_a, marker_b] = f64s_at::<2>(payload, 66);
+        if !finite(&origin)
+            || !(marker_a == 1.0 && marker_b == 1.0)
+            || !orthonormal_pair(&u_axis, &v_axis)
+        {
+            return None;
+        }
+        return Some((origin, u_axis, v_axis));
+    }
+    if len == 122 && payload[25] == 0 {
+        // Explicit-axes variant: origin, zero byte, U, V, two markers.
+        let origin: V3 = f64s_at(payload, 1);
+        let axes = f64s_at::<6>(payload, 26);
+        let u_axis = [axes[0], axes[1], axes[2]];
+        let v_axis = [axes[3], axes[4], axes[5]];
+        let [marker_a, marker_b] = f64s_at::<2>(payload, 74);
+        if !finite(&origin)
+            || !finite(&axes)
+            || !(marker_a == 1.0 && marker_b == 1.0)
+            || !orthonormal_pair(&u_axis, &v_axis)
+        {
+            return None;
+        }
+        return Some((origin, u_axis, v_axis));
+    }
+    if len != 121 {
+        return None;
+    }
+    let values = f64s_at::<15>(payload, 1);
+    if !finite(&values) {
+        return None;
+    }
+    let origin = [values[0], values[1], values[2]];
+    let u_axis = [values[3], values[4], values[5]];
+    let v_axis = [values[6], values[7], values[8]];
+    if !orthonormal_pair(&u_axis, &v_axis) {
+        return None;
+    }
+    Some((origin, u_axis, v_axis))
+}
+
+#[derive(Debug, Clone, Copy)]
+struct CylinderBasis {
+    origin: V3,
+    u_axis: V3,
+    v_axis: V3,
+    radius: f64,
+    u_min: f64,
+    u_max: f64,
+}
+
+/// A class-0xc9 cylinder (129 B / 16 f64, or the 137 B / 17 f64 form).
+fn cylinder_basis(payload: &[u8]) -> Option<CylinderBasis> {
+    if !(payload.len() == 129 || payload.len() == 137) || payload[0] != 0x80 {
+        return None;
+    }
+    let count = (payload.len() - 1) / 8;
+    let values: Vec<f64> = (0..count)
+        .map(|index| f64_at(payload, 1 + 8 * index))
+        .collect();
+    if !finite(&values) {
+        return None;
+    }
+    let origin = [values[0], values[1], values[2]];
+    let u_axis = [values[3], values[4], values[5]];
+    let v_axis = [values[6], values[7], values[8]];
+    let (radius, u_min, u_max, v_min, v_max) =
+        (values[9], values[10], values[11], values[12], values[13]);
+    if values[14] != 1.0 || values[15] != 1.0 {
+        return None;
+    }
+    if !orthonormal_pair(&u_axis, &v_axis) {
+        return None;
+    }
+    if radius <= 0.0 || u_min >= u_max || v_min >= v_max {
+        return None;
+    }
+    let width = u_max - u_min;
+    if width > 2.0 * PI * radius * (1.0 + 1e-7) {
+        return None;
+    }
+    Some(CylinderBasis {
+        origin,
+        u_axis,
+        v_axis,
+        radius,
+        u_min,
+        u_max,
+    })
+}
+
+fn cylinder_point(basis: &CylinderBasis, u: f64, v: f64) -> Option<V3> {
+    let phi = u / basis.radius;
+    let axial = cross(&basis.u_axis, &basis.v_axis);
+    let (cos_phi, sin_phi) = (phi.cos(), phi.sin());
+    let point: V3 = std::array::from_fn(|i| {
+        basis.origin[i]
+            + basis.radius * (cos_phi * basis.u_axis[i] + sin_phi * basis.v_axis[i])
+            + v * axial[i]
+    });
+    finite(&point).then_some(point)
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ConeBasis {
+    origin: V3,
+    u_axis: V3,
+    v_axis: V3,
+    w_axis: V3,
+    half_angle: f64,
+    radius: f64,
+    scale: f64,
+}
+
+/// A class-0xca cone surface (185 B / 23 f64).
+fn cone_basis(payload: &[u8]) -> Option<ConeBasis> {
+    if payload.len() != 185 || payload[0] != 0x80 {
+        return None;
+    }
+    let values = f64s_at::<23>(payload, 1);
+    if !finite(&values) {
+        return None;
+    }
+    let triple = |at: usize| [values[at], values[at + 1], values[at + 2]];
+    let (origin, u_axis, v_axis, w_axis) = (triple(0), triple(3), triple(6), triple(9));
+    let (half_angle, radius, theta_min, theta_max, v_min, v_max, scale) = (
+        values[12], values[13], values[14], values[15], values[16], values[17], values[18],
+    );
+    if values[19] != 1.0 || values[20] != 0.0 {
+        return None;
+    }
+    if values[21] != theta_min || values[22] != theta_max {
+        return None;
+    }
+    for axis in [&u_axis, &v_axis, &w_axis] {
+        if (dot3(axis, axis) - 1.0).abs() > 1e-9 {
+            return None;
+        }
+    }
+    let dots = [
+        dot3(&u_axis, &v_axis),
+        dot3(&u_axis, &w_axis),
+        dot3(&v_axis, &w_axis),
+    ];
+    if dots.iter().any(|value| value.abs() > 1e-9) {
+        return None;
+    }
+    let axis_cross = cross(&u_axis, &v_axis);
+    if (0..3).any(|i| (axis_cross[i] - w_axis[i]).abs() > 1e-9) {
+        return None;
+    }
+    if !(0.0 < half_angle && half_angle < PI / 2.0) {
+        return None;
+    }
+    if radius <= 0.0 || scale <= 0.0 || theta_min >= theta_max || v_min >= v_max {
+        return None;
+    }
+    if theta_max - theta_min > 2.0 * PI * (1.0 + 1e-7) {
+        return None;
+    }
+    Some(ConeBasis {
+        origin,
+        u_axis,
+        v_axis,
+        w_axis,
+        half_angle,
+        radius,
+        scale,
+    })
+}
+
+fn cone_point(basis: &ConeBasis, u: f64, v: f64) -> Option<V3> {
+    let theta = u / basis.scale;
+    let ring_radius = basis.radius + v * basis.half_angle.sin();
+    let axial = v * basis.half_angle.cos();
+    let (cos_theta, sin_theta) = (theta.cos(), theta.sin());
+    let point: V3 = std::array::from_fn(|i| {
+        basis.origin[i]
+            + ring_radius * (cos_theta * basis.u_axis[i] + sin_theta * basis.v_axis[i])
+            + axial * basis.w_axis[i]
+    });
+    finite(&point).then_some(point)
+}
+
+fn plane_point(payload: &[u8], u: f64, v: f64) -> Option<V3> {
+    let (origin, u_axis, v_axis) = plane_basis(payload)?;
+    let point: V3 = std::array::from_fn(|i| origin[i] + u * u_axis[i] + v * v_axis[i]);
+    finite(&point).then_some(point)
+}
+
+struct Pcurve96 {
+    u0: f64,
+    v0: f64,
+    du: f64,
+    dv: f64,
+    native_start: f64,
+    native_end: f64,
+    values: Vec<f64>,
+}
+
+/// Linear coefficients of a class-0x96 form (the 64- or 48-byte form).
+fn pcurve96_coeffs(payload: &[u8]) -> Option<Pcurve96> {
+    let (_, refs_end) = references(payload)?;
+    let remainder = payload.len() - refs_end;
+    if remainder == 64 {
+        let values = f64s_at::<8>(payload, refs_end);
+        let [u0, v0, sentinel, du, dv, native_start, native_end, marker] = values;
+        if sentinel > -1e250 || marker != 1.0 {
+            return None;
+        }
+        Some(Pcurve96 {
+            u0,
+            v0,
+            du,
+            dv,
+            native_start,
+            native_end,
+            values: values.to_vec(),
+        })
+    } else if remainder == 48 {
+        let values = f64s_at::<6>(payload, refs_end);
+        let [u0, v0, du, dv, native_start, native_end] = values;
+        Some(Pcurve96 {
+            u0,
+            v0,
+            du,
+            dv,
+            native_start,
+            native_end,
+            values: values.to_vec(),
+        })
+    } else {
+        None
+    }
+}
+
+/// Convert 0x97 arc-length values to a paired cylinder p-curve's t —
+/// the twin's ``_arc97_cylinder_parameters``.
+fn arc97_cylinder_parameters(
+    records: &Records<'_>,
+    arc_id: u32,
+    candidate_id: u32,
+    candidate_surface_id: u32,
+    start_s: f64,
+    end_s: f64,
+) -> Option<(f64, f64)> {
+    let arc_record = records.get(arc_id)?;
+    let candidate_record = records.get(candidate_id)?;
+    let surface_record = records.get(candidate_surface_id)?;
+    if arc_record.0 != ARC_PCURVE || candidate_record.0 != PCURVE {
+        return None;
+    }
+    if !start_s.is_finite()
+        || !end_s.is_finite()
+        || start_s == end_s
+        || start_s.abs() >= UNBOUNDED_PARAMETER
+        || end_s.abs() >= UNBOUNDED_PARAMETER
+    {
+        return None;
+    }
+    let (arc_refs, arc_end) = references(arc_record.1)?;
+    if arc_refs.len() != 1 {
+        return None;
+    }
+    let plane_record = records.get(arc_refs[0])?;
+    if plane_record.0 != PLANE {
+        return None;
+    }
+    let plane = plane_basis(plane_record.1);
+    let cylinder = cylinder_basis(surface_record.1);
+    let coeffs = pcurve96_coeffs(candidate_record.1);
+    let (Some(plane), Some(cylinder), Some(coeffs)) = (plane, cylinder, coeffs) else {
+        return None;
+    };
+    let remainder = arc_record.1.len() - arc_end;
+    let values: Vec<f64> = if remainder == 56 {
+        f64s_at::<7>(arc_record.1, arc_end).to_vec()
+    } else if remainder == 64 {
+        f64s_at::<8>(arc_record.1, arc_end).to_vec()
+    } else {
+        return None;
+    };
+    let (centre_u, centre_v, arc_radius, s_min, s_max, marker) = (
+        values[0], values[1], values[3], values[4], values[5], values[6],
+    );
+    if !finite(&values)
+        || arc_radius <= 0.0
+        || s_min >= s_max
+        || s_min.abs() >= UNBOUNDED_PARAMETER
+        || s_max.abs() >= UNBOUNDED_PARAMETER
+        || (marker - 1.0).abs() > 1e-9
+    {
+        return None;
+    }
+    let (plane_origin, plane_u, plane_v) = plane;
+    let radius = cylinder.radius;
+    if (arc_radius - radius).abs() > 1e-6 * max_with_one([radius]) {
+        return None;
+    }
+    let centre: V3 =
+        std::array::from_fn(|i| plane_origin[i] + centre_u * plane_u[i] + centre_v * plane_v[i]);
+    let relative: V3 = std::array::from_fn(|i| centre[i] - cylinder.origin[i]);
+    let radial = py_hypot(
+        dot3(&relative, &cylinder.u_axis),
+        dot3(&relative, &cylinder.v_axis),
+    );
+    if radial > 1e-6 * max_with_one([radius, py_hypot(centre_u, centre_v)]) {
+        return None;
+    }
+    let axial = cross(&cylinder.u_axis, &cylinder.v_axis);
+    let plane_normal = cross(&plane_u, &plane_v);
+    if dot3(&plane_u, &axial).abs() > 1e-6 || dot3(&plane_v, &axial).abs() > 1e-6 {
+        return None;
+    }
+    let sign_dot = dot3(&plane_normal, &axial);
+    if (sign_dot.abs() - 1.0).abs() > 1e-6 {
+        return None;
+    }
+    let direction = if sign_dot > 0.0 { 1.0 } else { -1.0 };
+    let phi0 = dot3(&plane_u, &cylinder.v_axis).atan2(dot3(&plane_u, &cylinder.u_axis));
+    let mut u_start = radius * (phi0 + direction * start_s / arc_radius);
+    let mut u_end = radius * (phi0 + direction * end_s / arc_radius);
+    let period = 2.0 * PI * radius;
+    // The 1e-9 nudge keeps a segment starting a rounding-error below a
+    // whole-turn boundary from being shifted by an extra turn.
+    let turns = ((u_start.min(u_end) - cylinder.u_min) / period + 1e-9).floor();
+    let shift = (if turns == 0.0 { 0.0 } else { -turns }) * period;
+    u_start += shift;
+    u_end += shift;
+    let (u0, du) = (coeffs.u0, coeffs.du);
+    if du == 0.0 || !du.is_finite() {
+        return None;
+    }
+    let t_start = (u_start - u0) / du;
+    let t_end = (u_end - u0) / du;
+    if t_start == t_end
+        || !t_start.is_finite()
+        || !t_end.is_finite()
+        || t_start.abs() >= UNBOUNDED_PARAMETER
+        || t_end.abs() >= UNBOUNDED_PARAMETER
+    {
+        return None;
+    }
+    Some(if t_start < t_end {
+        (t_start, t_end)
+    } else {
+        (t_end, t_start)
+    })
+}
+
+type Points = (Vec<V3>, Vec<V2>);
+
+fn bounded_range(start: f64, end: f64) -> bool {
+    start.is_finite()
+        && end.is_finite()
+        && start.abs() < UNBOUNDED_PARAMETER
+        && end.abs() < UNBOUNDED_PARAMETER
+        && start < end
+}
+
+/// ``max(1, math.ceil(value / _ARC_STEP_RAD - 1e-9))`` as a segment
+/// count, ``None`` above ``MAX_FACE_VERTICES``.
+fn arc_segments(delta: f64) -> Option<usize> {
+    let segments = (delta / ARC_STEP_RAD - 1e-9).ceil().max(1.0);
+    if segments > MAX_FACE_VERTICES as f64 {
+        return None;
+    }
+    Some(segments as usize)
+}
+
+fn sample_parameter(start: f64, end: f64, index: usize, segments: usize) -> f64 {
+    start + (end - start) * (index as f64 / segments as f64)
+}
+
+/// Evaluate one class-0x96 p-curve between its parameter records.
+fn pcurve96_points(
+    payload: &[u8],
+    surface_id: u32,
+    surface_record: (u8, &[u8]),
+    start_parameter: f64,
+    end_parameter: f64,
+    records: &Records<'_>,
+) -> Option<Points> {
+    let (refs, _) = references(payload)?;
+    if refs != [surface_id] {
+        return None;
+    }
+    let coeffs = pcurve96_coeffs(payload)?;
+    let (u0, v0, du, dv) = (coeffs.u0, coeffs.v0, coeffs.du, coeffs.dv);
+    if !finite(&coeffs.values)
+        || coeffs.native_start >= coeffs.native_end
+        || coeffs.native_start.abs() >= UNBOUNDED_PARAMETER
+        || coeffs.native_end.abs() >= UNBOUNDED_PARAMETER
+        || !bounded_range(start_parameter, end_parameter)
+    {
+        return None;
+    }
+    if surface_record.0 == PLANE {
+        let (origin, u_axis, v_axis) = plane_basis(surface_record.1)?;
+        let mut points = Vec::new();
+        for parameter in [start_parameter, end_parameter] {
+            let (u, v) = (u0 + du * parameter, v0 + dv * parameter);
+            let point: V3 = std::array::from_fn(|i| origin[i] + u * u_axis[i] + v * v_axis[i]);
+            if !finite(&point) {
+                return None;
+            }
+            points.push(point);
+        }
+        return Some((points, Vec::new()));
+    }
+    let delta = |scale: f64| (du * (end_parameter - start_parameter)).abs() / scale;
+    let sample = |segments: usize, evaluate: &dyn Fn(f64, f64) -> Option<V3>| -> Option<Points> {
+        let mut points = Vec::new();
+        let mut uv_points = Vec::new();
+        for index in 0..=segments {
+            let parameter = sample_parameter(start_parameter, end_parameter, index, segments);
+            let (u, v) = (u0 + du * parameter, v0 + dv * parameter);
+            points.push(evaluate(u, v)?);
+            uv_points.push([u, v]);
+        }
+        Some((points, uv_points))
+    };
+    let segments_for = |delta: f64| -> Option<usize> {
+        if delta == 0.0 {
+            Some(1)
+        } else {
+            arc_segments(delta)
+        }
+    };
+    match surface_record.0 {
+        CYLINDER => {
+            let basis = cylinder_basis(surface_record.1)?;
+            let segments = segments_for(delta(basis.radius))?;
+            sample(segments, &|u, v| cylinder_point(&basis, u, v))
+        }
+        CONE => {
+            let basis = cone_basis(surface_record.1)?;
+            let segments = segments_for(delta(basis.scale))?;
+            sample(segments, &|u, v| cone_point(&basis, u, v))
+        }
+        EXTRUSION => {
+            let basis = d2_basis(records, surface_id)?;
+            let segments = segments_for(delta(basis.ellipse.scale))?;
+            sample(segments, &|u, v| d2_point(&basis, u, v))
+        }
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Ellipse {
+    centre_u: f64,
+    centre_v: f64,
+    semi_a: f64,
+    semi_b: f64,
+    theta0: f64,
+    scale: f64,
+}
+
+/// A class-0x98 ellipse p-curve.
+fn ellipse98(payload: &[u8]) -> Option<Ellipse> {
+    let (refs, refs_end) = references(payload)?;
+    if refs.len() != 1 {
+        return None;
+    }
+    let remainder = &payload[refs_end..];
+    if !(remainder.len() == 72 || remainder.len() == 80) {
+        return None;
+    }
+    let [centre_u, centre_v] = f64s_at::<2>(remainder, 0);
+    if (u32_at(remainder, 16), u32_at(remainder, 20)) != (1, 1) {
+        return None;
+    }
+    let [semi_a, semi_b] = f64s_at::<2>(remainder, 24);
+    let theta0 = f64_at(remainder, 40);
+    let total = f64_at(remainder, 56);
+    let marker = f64_at(remainder, 64);
+    if !finite(&[centre_u, centre_v, semi_a, semi_b, theta0, total])
+        || semi_a <= 0.0
+        || semi_b <= 0.0
+        || total <= 0.0
+        || marker != 1.0
+    {
+        return None;
+    }
+    let scale = total / (2.0 * PI);
+    if (scale - py_hypot(semi_a, semi_b)).abs() > 1e-6 * scale {
+        return None;
+    }
+    Some(Ellipse {
+        centre_u,
+        centre_v,
+        semi_a,
+        semi_b,
+        theta0,
+        scale,
+    })
+}
+
+/// Evaluate a class-0x98 ellipse p-curve on its plane surface.
+fn ellipse98_points(
+    payload: &[u8],
+    surface_id: u32,
+    surface_record: (u8, &[u8]),
+    start_parameter: f64,
+    end_parameter: f64,
+) -> Option<Points> {
+    let (refs, _) = references(payload)?;
+    if refs != [surface_id] || surface_record.0 != PLANE {
+        return None;
+    }
+    let ellipse = ellipse98(payload);
+    let basis = plane_basis(surface_record.1);
+    let (Some(ellipse), Some((origin, u_axis, v_axis))) = (ellipse, basis) else {
+        return None;
+    };
+    if !bounded_range(start_parameter, end_parameter) {
+        return None;
+    }
+    let segments = ((end_parameter - start_parameter) / ellipse.scale / ARC_STEP_RAD - 1e-9)
+        .ceil()
+        .max(1.0);
+    if segments > MAX_FACE_VERTICES as f64 {
+        return None;
+    }
+    let segments = segments as usize;
+    let mut points = Vec::new();
+    for index in 0..=segments {
+        let parameter = sample_parameter(start_parameter, end_parameter, index, segments);
+        let theta = ellipse.theta0 + parameter / ellipse.scale;
+        let u = ellipse.centre_u + ellipse.semi_a * theta.cos();
+        let v = ellipse.centre_v + ellipse.semi_b * theta.sin();
+        let point: V3 = std::array::from_fn(|i| origin[i] + u * u_axis[i] + v * v_axis[i]);
+        if !finite(&point) {
+            return None;
+        }
+        points.push(point);
+    }
+    Some((points, Vec::new()))
+}
+
+#[derive(Debug, Clone, Copy)]
+struct D2Basis {
+    direction: V3,
+    v_min: f64,
+    v_max: f64,
+    u_max: f64,
+    ellipse: Ellipse,
+    plane: PlaneBasis,
+}
+
+/// A class-0xd2 extruded surface with an ellipse profile.
+fn d2_basis(records: &Records<'_>, surface_id: u32) -> Option<D2Basis> {
+    let record = records.get(surface_id)?;
+    if record.0 != EXTRUSION {
+        return None;
+    }
+    let (refs, refs_end) = references(record.1)?;
+    if refs.len() != 1 {
+        return None;
+    }
+    let remainder = &record.1[refs_end..];
+    if remainder.len() != 80 {
+        return None;
+    }
+    let direction: V3 = f64s_at(remainder, 0);
+    let [v_min, v_max, v_marker] = f64s_at::<3>(remainder, 24);
+    let [u_zero_a, u_zero_b, u_max] = f64s_at::<3>(remainder, 48);
+    if !finite(&[
+        direction[0],
+        direction[1],
+        direction[2],
+        v_min,
+        v_max,
+        u_max,
+    ]) || (dot3(&direction, &direction) - 1.0).abs() > 1e-9
+        || v_marker != 1.0
+        || v_min >= v_max
+        || u_zero_a != 0.0
+        || u_zero_b != 0.0
+        || u_max <= 0.0
+        || (u32_at(remainder, 72), u32_at(remainder, 76)) != (1, 1)
+    {
+        return None;
+    }
+    let curve_record = records.get(refs[0])?;
+    if curve_record.0 != CURVE {
+        return None;
+    }
+    let (curve_refs, _) = references(curve_record.1)?;
+    if curve_refs.len() != 1 {
+        return None;
+    }
+    let profile_record = records.get(curve_refs[0])?;
+    if profile_record.0 != ELLIPSE_PCURVE {
+        return None;
+    }
+    let ellipse = ellipse98(profile_record.1);
+    let profile_refs = references(profile_record.1);
+    let (Some(ellipse), Some((profile_refs, _))) = (ellipse, profile_refs) else {
+        return None;
+    };
+    if profile_refs.len() != 1 {
+        return None;
+    }
+    let plane_record = records.get(profile_refs[0])?;
+    if plane_record.0 != PLANE {
+        return None;
+    }
+    let plane = plane_basis(plane_record.1)?;
+    Some(D2Basis {
+        direction,
+        v_min,
+        v_max,
+        u_max,
+        ellipse,
+        plane,
+    })
+}
+
+fn d2_point(basis: &D2Basis, u: f64, v: f64) -> Option<V3> {
+    let ellipse = &basis.ellipse;
+    let (origin, u_axis, v_axis) = basis.plane;
+    let theta = ellipse.theta0 + u / ellipse.scale;
+    let profile_u = ellipse.centre_u + ellipse.semi_a * theta.cos();
+    let profile_v = ellipse.centre_v + ellipse.semi_b * theta.sin();
+    let point: V3 = std::array::from_fn(|i| {
+        origin[i] + profile_u * u_axis[i] + profile_v * v_axis[i] + v * basis.direction[i]
+    });
+    finite(&point).then_some(point)
+}
+
+/// Evaluate one surface at (u, v); the uv rides along on curved faces.
+fn surface_uv_point(
+    surface_record: (u8, &[u8]),
+    u: f64,
+    v: f64,
+    records: &Records<'_>,
+    surface_id: u32,
+) -> Option<(V3, Option<V2>)> {
+    match surface_record.0 {
+        PLANE => plane_point(surface_record.1, u, v).map(|point| (point, None)),
+        CYLINDER => {
+            let basis = cylinder_basis(surface_record.1)?;
+            cylinder_point(&basis, u, v).map(|point| (point, Some([u, v])))
+        }
+        CONE => {
+            let basis = cone_basis(surface_record.1)?;
+            cone_point(&basis, u, v).map(|point| (point, Some([u, v])))
+        }
+        EXTRUSION => {
+            let basis = d2_basis(records, surface_id)?;
+            d2_point(&basis, u, v).map(|point| (point, Some([u, v])))
+        }
+        _ => None,
+    }
+}
+
+struct Spline {
+    knots: Vec<f64>,
+    us: Vec<f64>,
+    vs: Vec<f64>,
+    dus: Vec<f64>,
+    dvs: Vec<f64>,
+    acc_u: Vec<f64>,
+    acc_v: Vec<f64>,
+}
+
+/// A class-0xa0 spline p-curve (quintic Hermite in (u, v)).
+fn spline_a0(payload: &[u8]) -> Option<Spline> {
+    let (refs, refs_end) = references(payload)?;
+    if refs.len() != 1 {
+        return None;
+    }
+    let remainder = &payload[refs_end..];
+    if remainder.len() < 42 {
+        return None;
+    }
+    let head: [u32; 7] = std::array::from_fn(|index| u32_at(remainder, 4 * index));
+    let span_count = head[3];
+    if head != [5, 0, 0, span_count, 0, 0, 0]
+        || span_count < 2
+        || remainder.len() as u64 != 42 + 60 * u64::from(span_count)
+    {
+        return None;
+    }
+    let n = span_count as usize;
+    let mut knots = vec![0.0_f64];
+    for index in 0..n - 1 {
+        knots.push(f64_at(remainder, 28 + 8 * index));
+    }
+    if !knots[1..]
+        .iter()
+        .all(|value| value.is_finite() && 0.0 < *value && *value < UNBOUNDED_PARAMETER)
+        || (0..knots.len() - 1).any(|index| knots[index] >= knots[index + 1])
+    {
+        return None;
+    }
+    let multiplicity_at = 28 + 8 * (n - 1);
+    let multiplicities: Vec<u32> = (0..=n)
+        .map(|index| u32_at(remainder, multiplicity_at + 4 * index))
+        .collect();
+    let mut expected = vec![6_u32];
+    expected.extend(std::iter::repeat_n(3_u32, n - 2));
+    expected.extend([6_u32, span_count]);
+    if multiplicities != expected {
+        return None;
+    }
+    let start = 24 + 12 * n;
+    let values: Vec<f64> = (0..4 * n)
+        .map(|index| f64_at(remainder, start + 8 * index))
+        .collect();
+    let tail = start + 32 * n;
+    if u16_at(remainder, tail) != 1 {
+        return None;
+    }
+    let accelerations: Vec<f64> = (0..2 * n)
+        .map(|index| f64_at(remainder, tail + 2 + 8 * index))
+        .collect();
+    let last_knot = knots[knots.len() - 1];
+    if f64_at(remainder, remainder.len() - 16) != 0.0
+        || f64_at(remainder, remainder.len() - 8) != last_knot
+        || !finite(&values)
+        || !finite(&accelerations)
+    {
+        return None;
+    }
+    Some(Spline {
+        knots,
+        us: values[..n].to_vec(),
+        vs: values[n..2 * n].to_vec(),
+        dus: values[2 * n..3 * n].to_vec(),
+        dvs: values[3 * n..].to_vec(),
+        acc_u: accelerations[..n].to_vec(),
+        acc_v: accelerations[n..].to_vec(),
+    })
+}
+
+/// Quintic in s=(t-t0)/h matching values/derivatives at both ends.
+fn quintic_coeffs(p0: f64, p1: f64, m0: f64, m1: f64, a0: f64, a1: f64, h: f64) -> [f64; 6] {
+    let c0 = p0;
+    let c1 = h * m0;
+    let c2 = h * h * a0 / 2.0;
+    let r0 = p1 - c0 - c1 - c2;
+    let r1 = h * m1 - c1 - 2.0 * c2;
+    let r2 = h * h * a1 - 2.0 * c2;
+    let s1 = r1 - 3.0 * r0;
+    let s2 = r2 - 6.0 * r0;
+    let c5 = (s2 - 6.0 * s1) / 2.0;
+    let c4 = s1 - 2.0 * c5;
+    let c3 = r0 - c4 - c5;
+    [c0, c1, c2, c3, c4, c5]
+}
+
+fn horner(coeffs: &[f64; 6], fraction: f64) -> f64 {
+    let mut value = coeffs[5];
+    for coeff in coeffs[..5].iter().rev() {
+        value = value * fraction + coeff;
+    }
+    value
+}
+
+/// Evaluate a class-0xa0 spline p-curve between parameter values.
+fn spline_a0_points(
+    payload: &[u8],
+    surface_id: u32,
+    surface_record: (u8, &[u8]),
+    start_parameter: f64,
+    end_parameter: f64,
+    records: &Records<'_>,
+) -> Option<Points> {
+    let (refs, _) = references(payload)?;
+    if refs != [surface_id] {
+        return None;
+    }
+    let spline = spline_a0(payload)?;
+    let knots = &spline.knots;
+    if !bounded_range(start_parameter, end_parameter) {
+        return None;
+    }
+    let first_knot = knots[0];
+    let last_knot = knots[knots.len() - 1];
+    let tolerance = 1e-9 * max_with_one([last_knot]);
+    if start_parameter < first_knot - tolerance || end_parameter > last_knot + tolerance {
+        return None;
+    }
+    let start_parameter = start_parameter.max(first_knot);
+    let end_parameter = end_parameter.min(last_knot);
+    let t_step = max_first(0.35, (end_parameter - start_parameter) / 128.0);
+    let mut parameters: Vec<f64> = Vec::new();
+    for index in 0..knots.len() - 1 {
+        let seg_start = max_first(start_parameter, knots[index]);
+        let seg_end = min_first(end_parameter, knots[index + 1]);
+        if seg_end <= seg_start {
+            continue;
+        }
+        let subdivisions = ((seg_end - seg_start) / t_step).ceil().max(1.0);
+        if subdivisions > MAX_FACE_VERTICES as f64 {
+            return None;
+        }
+        let subdivisions = subdivisions as usize;
+        let first = usize::from(!parameters.is_empty());
+        for step in first..=subdivisions {
+            parameters
+                .push(seg_start + (seg_end - seg_start) * (step as f64 / subdivisions as f64));
+        }
+    }
+    if parameters.is_empty() || parameters.len() > MAX_FACE_VERTICES {
+        return None;
+    }
+    let mut points = Vec::new();
+    let mut uv_points = Vec::new();
+    for parameter in parameters {
+        let right = knots.partition_point(|knot| *knot <= parameter);
+        let index = (right.saturating_sub(1)).min(knots.len() - 2);
+        let h = knots[index + 1] - knots[index];
+        let fraction = (parameter - knots[index]) / h;
+        let u_coeffs = quintic_coeffs(
+            spline.us[index],
+            spline.us[index + 1],
+            spline.dus[index],
+            spline.dus[index + 1],
+            spline.acc_u[index],
+            spline.acc_u[index + 1],
+            h,
+        );
+        let v_coeffs = quintic_coeffs(
+            spline.vs[index],
+            spline.vs[index + 1],
+            spline.dvs[index],
+            spline.dvs[index + 1],
+            spline.acc_v[index],
+            spline.acc_v[index + 1],
+            h,
+        );
+        let u = horner(&u_coeffs, fraction);
+        let v = horner(&v_coeffs, fraction);
+        let (point, uv) = surface_uv_point(surface_record, u, v, records, surface_id)?;
+        points.push(point);
+        if let Some(uv) = uv {
+            uv_points.push(uv);
+        }
+    }
+    Some((points, uv_points))
+}
+
+/// Python ``max(a, b)``: ``a`` unless ``b`` is strictly greater.
+fn max_first(a: f64, b: f64) -> f64 {
+    if b > a { b } else { a }
+}
+
+/// Python ``min(a, b)``: ``a`` unless ``b`` is strictly smaller.
+fn min_first(a: f64, b: f64) -> f64 {
+    if b < a { b } else { a }
+}
+
+/// Evaluate a class-0x9b cosine p-curve (plane/cylinder rims).
+fn cosine_9b_points(
+    payload: &[u8],
+    surface_id: u32,
+    surface_record: (u8, &[u8]),
+    start_parameter: f64,
+    end_parameter: f64,
+    records: &Records<'_>,
+) -> Option<Points> {
+    let (refs, refs_end) = references(payload)?;
+    if refs != [surface_id] {
+        return None;
+    }
+    let remainder = &payload[refs_end..];
+    if !bounded_range(start_parameter, end_parameter) || remainder.len() < 32 {
+        return None;
+    }
+    let [head_a, head_b, head_c, head_d] = f64s_at::<4>(remainder, 0);
+    if !finite(&[head_a, head_b, head_c, head_d]) || head_a >= head_b || head_c >= head_d {
+        return None;
+    }
+    // (u amplitude, phase, wave, offset) and (v ...); the cylinder form
+    // carries u == t (a zero-amplitude marker below).
+    let groups: (Option<[f64; 4]>, [f64; 4]);
+    let wave_number;
+    if surface_record.0 == CYLINDER {
+        let mut fixed = vec![0x01_u8, 0x00, 0x01, 0x00];
+        fixed.extend([0_u8; 16]);
+        fixed.extend([0xf0_u8, 0x3f]);
+        fixed.extend([0_u8; 8]);
+        fixed.extend([0x02_u8, 0x00]);
+        if remainder.len() != 96 || remainder[32..64] != fixed[..] {
+            return None;
+        }
+        let basis = cylinder_basis(surface_record.1)?;
+        if !(head_c == basis.u_min && head_d == basis.u_max) {
+            return None;
+        }
+        let [amplitude, phase, wave, offset] = f64s_at::<4>(remainder, 64);
+        if !finite(&[amplitude, phase, wave, offset])
+            || amplitude < 0.0
+            || wave <= 0.0
+            || (wave - 1.0 / basis.radius).abs() > 1e-9 * wave
+        {
+            return None;
+        }
+        wave_number = wave;
+        groups = (None, [amplitude, phase, wave, offset]);
+    } else if surface_record.0 == PLANE {
+        if remainder.len() != 100 || u16_at(remainder, 32) != 2 || u16_at(remainder, 66) != 2 {
+            return None;
+        }
+        let u_group = f64s_at::<4>(remainder, 34);
+        let v_group = f64s_at::<4>(remainder, 68);
+        if !finite(&u_group)
+            || !finite(&v_group)
+            || u_group[0] < 0.0
+            || v_group[0] < 0.0
+            || u_group[2] <= 0.0
+            || u_group[2] != v_group[2]
+        {
+            return None;
+        }
+        wave_number = u_group[2];
+        groups = (Some(u_group), v_group);
+    } else {
+        return None;
+    }
+    let located = |parameter: f64| -> (f64, f64) {
+        let wave = |group: &[f64; 4]| group[0] * (group[2] * parameter - group[1]).cos() + group[3];
+        match &groups.0 {
+            None => (parameter, wave(&groups.1)),
+            Some(u_group) => (wave(u_group), wave(&groups.1)),
+        }
+    };
+    let segments = (wave_number * (end_parameter - start_parameter) / ARC_STEP_RAD - 1e-9)
+        .ceil()
+        .max(1.0);
+    if segments > MAX_FACE_VERTICES as f64 {
+        return None;
+    }
+    let segments = segments as usize;
+    let mut points = Vec::new();
+    let mut uv_points = Vec::new();
+    for step in 0..=segments {
+        let parameter = sample_parameter(start_parameter, end_parameter, step, segments);
+        let (u, v) = located(parameter);
+        let (point, uv) = surface_uv_point(surface_record, u, v, records, surface_id)?;
+        points.push(point);
+        if let Some(uv) = uv {
+            uv_points.push(uv);
+        }
+    }
+    Some((points, uv_points))
+}
+
+// --- topology ----------------------------------------------------------------
+
+/// Decode one face's surface and its loops.
+fn decode_face(face_id: u32, records: &Records<'_>) -> Option<(u32, u8, Vec<Loop>)> {
+    let face_record = records.get(face_id)?;
+    if face_record.0 != FACE {
+        return None;
+    }
+    let (face_refs, refs_end) = references(face_record.1)?;
+    if face_refs.len() < 2 || !FACE_TAILS.contains(&&face_record.1[refs_end..]) {
+        return None;
+    }
+    let surface_id = face_refs[0];
+    let loop_ids = &face_refs[1..];
+    let surface_class = records.class_of(surface_id)?;
+    if !matches!(surface_class, PLANE | CYLINDER | CONE | EXTRUSION) {
+        return None;
+    }
+    if matches!(surface_class, CYLINDER | CONE | EXTRUSION) && loop_ids.len() != 1 {
+        return None;
+    }
+    let mut loops = Vec::new();
+    for &loop_id in loop_ids {
+        let edges = decode_loop(loop_id, surface_id, records)?;
+        loops.push(Loop { edges });
+    }
+    Some((surface_id, surface_class, loops))
+}
+
+fn decode_loop(loop_id: u32, surface_id: u32, records: &Records<'_>) -> Option<Vec<Edge>> {
+    let loop_record = records.get(loop_id)?;
+    if loop_record.0 != LOOP {
+        return None;
+    }
+    let (mut edge_refs, refs_end) = references(loop_record.1)?;
+    // Two measured writer forms: the newer form appends the surface
+    // reference after the edge pairs (9+6e tail); the older form omits
+    // it and carries a 7+6e tail (both Jack frames).
+    let tail_bytes = if edge_refs.len() % 2 == 1 && edge_refs.last() == Some(&surface_id) {
+        edge_refs.pop();
+        9
+    } else if edge_refs.len() % 2 == 0 {
+        7
+    } else {
+        return None;
+    };
+    let edge_count = edge_refs.len() / 2;
+    let tail_length = loop_record.1.len() - refs_end;
+    if edge_count < 2 {
+        return None;
+    }
+    if tail_length != tail_bytes + 6 * edge_count {
+        // Measured long loop form on class-0xd2 faces: the standard 9+6e
+        // tail followed by the loop's trimmed (u, v) bounds and a
+        // constant trailer (82+6e total).
+        let surface_class = records.class_of(surface_id);
+        if tail_bytes != 9 || tail_length != 82 + 6 * edge_count || surface_class != Some(EXTRUSION)
+        {
+            return None;
+        }
+        let tail = &loop_record.1[refs_end..];
+        let bounds = f64s_at::<4>(tail, 9 + 6 * edge_count);
+        if !finite(&bounds) {
+            return None;
+        }
+        let [u_min, v_min, u_max, v_max] = bounds;
+        if !(0.0 <= u_min && u_min < u_max && v_min < v_max) {
+            return None;
+        }
+        if let Some(basis) = d2_basis(records, surface_id) {
+            let scale = max_with_one([basis.u_max, basis.v_min.abs(), basis.v_max.abs()]);
+            let tolerance = 1e-9 * scale;
+            if u_max > basis.u_max + tolerance
+                || v_min < basis.v_min - tolerance
+                || v_max > basis.v_max + tolerance
+            {
+                return None;
+            }
+        }
+    }
+    let mut edges = Vec::new();
+    for pair in edge_refs.chunks(2) {
+        edges.push(decode_edge(pair[0], pair[1], records)?);
+    }
+    Some(edges)
+}
+
+/// Flatten composite-curve references to p-curve candidates.
+fn collect_candidates(records: &Records<'_>, ref_ids: &[u32], depth: u32) -> Vec<u32> {
+    let mut collected = Vec::new();
+    for &ref_id in ref_ids {
+        if let Some((class, payload)) = records.get(ref_id)
+            && matches!(class, CURVE | CIRCLE_CURVE | COMPOSITE_CURVE)
+            && depth < 3
+            && let Some((sub_refs, _)) = references(payload)
+        {
+            collected.extend(collect_candidates(records, &sub_refs, depth + 1));
+            continue;
+        }
+        collected.push(ref_id);
+    }
+    collected
+}
+
+fn candidate_surface(records: &Records<'_>, candidate_id: u32) -> Option<(u32, u8)> {
+    let (class, payload) = records.get(candidate_id)?;
+    if !matches!(
+        class,
+        PCURVE | SPLINE_PCURVE | COSINE_PCURVE | ELLIPSE_PCURVE
+    ) {
+        return None;
+    }
+    let (refs, _) = references(payload)?;
+    if refs.len() != 1 {
+        return None;
+    }
+    let surface_class = records.class_of(refs[0])?;
+    Some((refs[0], surface_class))
+}
+
+/// Decode one edge-use from any p-curve its curve record lists — the
+/// twin's ``_decode_edge`` (attempt order and two-reference guard
+/// verbatim).
+fn decode_edge(pcurve_id: u32, edge_id: u32, records: &Records<'_>) -> Option<Edge> {
+    let edge_use = records.get(edge_id)?;
+    if edge_use.0 != EDGE_USE {
+        return None;
+    }
+    let (edge_refs, refs_end) = references(edge_use.1)?;
+    if edge_refs.len() != 5 || !EDGE_USE_TAILS.contains(&&edge_use.1[refs_end..]) {
+        return None;
+    }
+    let (curve_id, v0, v1, start_parameter_id, end_parameter_id) = (
+        edge_refs[0],
+        edge_refs[1],
+        edge_refs[2],
+        edge_refs[3],
+        edge_refs[4],
+    );
+    if v0 == v1 {
+        return None;
+    }
+    let curve_record = records.get(curve_id)?;
+    if !matches!(curve_record.0, CURVE | CIRCLE_CURVE | COMPOSITE_CURVE) {
+        return None;
+    }
+    let (curve_refs, _) = references(curve_record.1)?;
+    let start_record = records.get(start_parameter_id)?;
+    if start_record.0 != PARAMETER {
+        return None;
+    }
+    let end_record = records.get(end_parameter_id)?;
+    if end_record.0 != PARAMETER {
+        return None;
+    }
+
+    let flattened_refs = collect_candidates(records, &curve_refs, 0);
+    if !flattened_refs.contains(&pcurve_id) {
+        return None;
+    }
+    let start_values = parameter_map(start_record.1);
+    let end_values = parameter_map(end_record.1);
+
+    let mut candidate_order = vec![pcurve_id];
+    candidate_order.extend(
+        flattened_refs
+            .iter()
+            .copied()
+            .filter(|candidate| *candidate != pcurve_id),
+    );
+    // Spline/cosine forms may carry per-segment parameter entries that the
+    // marker-1 map rejects; only edges listing such a form fall back to
+    // entry-driven values.
+    let mut start_entries = None;
+    let mut end_entries = None;
+    if candidate_order.iter().any(|candidate| {
+        matches!(
+            records.class_of(*candidate),
+            Some(SPLINE_PCURVE | COSINE_PCURVE)
+        )
+    }) {
+        start_entries = parameter_entries(start_record.1);
+        end_entries = parameter_entries(end_record.1);
+    }
+    if (start_values.is_none() && start_entries.is_none())
+        || (end_values.is_none() && end_entries.is_none())
+    {
+        return None;
+    }
+
+    // Two-reference records carry one value per referencing form; the
+    // forms agree only up to measured equivalences (exact to writer
+    // rounding, a whole number of surface turns, or a constant origin
+    // offset when no curved candidate exists). Anything else is rejected.
+    if let (Some(start_pairs), Some(end_pairs)) = (&start_values, &end_values)
+        && start_pairs.len() == 2
+        && end_pairs.len() == 2
+    {
+        {
+            let start_pair = [start_pairs[0].1, start_pairs[1].1];
+            let end_pair = [end_pairs[0].1, end_pairs[1].1];
+            let d_start = (start_pair[0] - start_pair[1]).abs();
+            let d_end = (end_pair[0] - end_pair[1]).abs();
+            let scale = max_with_one(
+                start_pair
+                    .iter()
+                    .chain(end_pair.iter())
+                    .map(|value| value.abs()),
+            );
+            let tolerance = 1e-9 * scale;
+            let mut periods: Vec<f64> = Vec::new();
+            let mut has_curved = false;
+            for &candidate_id in &flattened_refs {
+                let Some((surface_id, surface_class)) = candidate_surface(records, candidate_id)
+                else {
+                    continue;
+                };
+                let surface_payload = records.get(surface_id)?.1;
+                if surface_class == CYLINDER {
+                    has_curved = true;
+                    if let Some(basis) = cylinder_basis(surface_payload) {
+                        periods.push(2.0 * PI * basis.radius);
+                    }
+                } else if surface_class == CONE {
+                    has_curved = true;
+                    if let Some(basis) = cone_basis(surface_payload) {
+                        periods.push(2.0 * PI * basis.scale);
+                    }
+                }
+            }
+            let mut agrees = d_start <= tolerance && d_end <= tolerance;
+            if !agrees {
+                agrees = periods.iter().any(|period| {
+                    (d_start - py_round_int(d_start / period) * period).abs() <= tolerance
+                        && (d_end - py_round_int(d_end / period) * period).abs() <= tolerance
+                });
+            }
+            if !agrees && !has_curved {
+                agrees = (d_start - d_end).abs() <= tolerance;
+            }
+            if !agrees {
+                return None;
+            }
+        }
+    }
+
+    // Attempt order: parameter-keyed forms in listed order (own form
+    // first), entry-driven spline/cosine forms, cylinder forms driven by
+    // converted 0x97-arc-keyed values, the raw arc-keyed values, then
+    // native ranges in listed order.
+    let mut attempts: Vec<(u32, f64, f64)> = Vec::new();
+    for &candidate_id in &candidate_order {
+        let start = lookup(start_values.as_ref(), candidate_id);
+        let end = lookup(end_values.as_ref(), candidate_id);
+        let (Some(start), Some(end)) = (start, end) else {
+            continue;
+        };
+        if candidate_surface(records, candidate_id).is_none() {
+            continue;
+        }
+        attempts.push((candidate_id, start, end));
+    }
+    // Entry-driven spline/cosine attempts: global t is the segment's left
+    // knot plus the stored local value; cosine forms carry marker 1.
+    for &candidate_id in &candidate_order {
+        let Some(record) = records.get(candidate_id) else {
+            continue;
+        };
+        if candidate_surface(records, candidate_id).is_none() {
+            continue;
+        }
+        let start_entry = lookup(start_entries.as_ref(), candidate_id);
+        let end_entry = lookup(end_entries.as_ref(), candidate_id);
+        let (Some(start_entry), Some(end_entry)) = (start_entry, end_entry) else {
+            continue;
+        };
+        if record.0 == SPLINE_PCURVE {
+            let Some(spline) = spline_a0(record.1) else {
+                continue;
+            };
+            let knots = &spline.knots;
+            let tolerance = 1e-9 * max_with_one([knots[knots.len() - 1]]);
+            let mut converted: Vec<f64> = Vec::new();
+            for (local, marker) in [start_entry, end_entry] {
+                let marker = marker as usize;
+                if !(1..knots.len()).contains(&marker) {
+                    converted.clear();
+                    break;
+                }
+                let segment_length = knots[marker] - knots[marker - 1];
+                if local < -tolerance || local > segment_length + tolerance {
+                    converted.clear();
+                    break;
+                }
+                converted.push(knots[marker - 1] + local);
+            }
+            if converted.len() == 2 && converted[0] < converted[1] {
+                attempts.push((candidate_id, converted[0], converted[1]));
+            }
+        } else if record.0 == COSINE_PCURVE
+            && start_entry.1 == 1
+            && end_entry.1 == 1
+            && start_entry.0 < end_entry.0
+        {
+            attempts.push((candidate_id, start_entry.0, end_entry.0));
+        }
+    }
+    // Cylinder forms driven by 0x97-arc-keyed values, converted to the
+    // paired form's t (the Jack_Branch_3 arc phase law).
+    for &candidate_id in &candidate_order {
+        if records.class_of(candidate_id) != Some(PCURVE) {
+            continue;
+        }
+        let Some(surface) = candidate_surface(records, candidate_id) else {
+            continue;
+        };
+        if surface.1 != CYLINDER {
+            continue;
+        }
+        for &source_id in &candidate_order {
+            if source_id == candidate_id || records.class_of(source_id) != Some(ARC_PCURVE) {
+                continue;
+            }
+            let start_s = lookup(start_values.as_ref(), source_id);
+            let end_s = lookup(end_values.as_ref(), source_id);
+            let (Some(start_s), Some(end_s)) = (start_s, end_s) else {
+                continue;
+            };
+            if let Some(converted) = arc97_cylinder_parameters(
+                records,
+                source_id,
+                candidate_id,
+                surface.0,
+                start_s,
+                end_s,
+            ) {
+                attempts.push((candidate_id, converted.0, converted.1));
+            }
+        }
+    }
+    // The raw arc-keyed values stay as a fallback.
+    for &candidate_id in &candidate_order {
+        if records.class_of(candidate_id) != Some(PCURVE) {
+            continue;
+        }
+        let Some(surface) = candidate_surface(records, candidate_id) else {
+            continue;
+        };
+        if surface.1 != CYLINDER {
+            continue;
+        }
+        for &source_id in &candidate_order {
+            if source_id == candidate_id || records.class_of(source_id) != Some(ARC_PCURVE) {
+                continue;
+            }
+            let start = lookup(start_values.as_ref(), source_id);
+            let end = lookup(end_values.as_ref(), source_id);
+            let (Some(start), Some(end)) = (start, end) else {
+                continue;
+            };
+            attempts.push((candidate_id, start, end));
+        }
+    }
+    for &candidate_id in &candidate_order {
+        let Some(record) = records.get(candidate_id) else {
+            continue;
+        };
+        if candidate_surface(records, candidate_id).is_none() {
+            continue;
+        }
+        if record.0 == PCURVE
+            && let Some(coeffs) = pcurve96_coeffs(record.1)
+        {
+            attempts.push((candidate_id, coeffs.native_start, coeffs.native_end));
+        } else if record.0 == SPLINE_PCURVE
+            && let Some(spline) = spline_a0(record.1)
+        {
+            attempts.push((
+                candidate_id,
+                spline.knots[0],
+                spline.knots[spline.knots.len() - 1],
+            ));
+        }
+    }
+
+    let mut points_and_uv: Option<Points> = None;
+    for (candidate_id, start_parameter, end_parameter) in attempts {
+        let Some(candidate) = records.get(candidate_id) else {
+            continue;
+        };
+        if !matches!(
+            candidate.0,
+            PCURVE | SPLINE_PCURVE | COSINE_PCURVE | ELLIPSE_PCURVE
+        ) {
+            continue;
+        }
+        let Some((candidate_refs, _)) = references(candidate.1) else {
+            continue;
+        };
+        if candidate_refs.len() != 1 {
+            continue;
+        }
+        let surface_id = candidate_refs[0];
+        let Some(surface_record) = records.get(surface_id) else {
+            continue;
+        };
+        if !matches!(surface_record.0, PLANE | CYLINDER | CONE | EXTRUSION) {
+            continue;
+        }
+        points_and_uv = match candidate.0 {
+            PCURVE => pcurve96_points(
+                candidate.1,
+                surface_id,
+                surface_record,
+                start_parameter,
+                end_parameter,
+                records,
+            ),
+            SPLINE_PCURVE => spline_a0_points(
+                candidate.1,
+                surface_id,
+                surface_record,
+                start_parameter,
+                end_parameter,
+                records,
+            ),
+            ELLIPSE_PCURVE => ellipse98_points(
+                candidate.1,
+                surface_id,
+                surface_record,
+                start_parameter,
+                end_parameter,
+            ),
+            _ => cosine_9b_points(
+                candidate.1,
+                surface_id,
+                surface_record,
+                start_parameter,
+                end_parameter,
+                records,
+            ),
+        };
+        if points_and_uv.is_some() {
+            break;
+        }
+    }
+    let (points, uv_points) = points_and_uv?;
+    let last = points.len() - 1;
+    Some(Edge {
+        v0,
+        v1,
+        p0: points[0],
+        p1: points[last],
+        mid_points: if last >= 1 {
+            points[1..last].to_vec()
+        } else {
+            Vec::new()
+        },
+        edge_id,
+        uv_points,
+    })
+}
+
+/// Walk a loop's edges in cycle order: (edge index, traversed v0 -> v1).
+fn cycle_edge_order(edges: &[Edge]) -> Option<Vec<(usize, bool)>> {
+    let mut adjacency: HashMap<u32, Vec<usize>> = HashMap::new();
+    for (index, edge) in edges.iter().enumerate() {
+        adjacency.entry(edge.v0).or_default().push(index);
+        adjacency.entry(edge.v1).or_default().push(index);
+    }
+    if adjacency.values().any(|incident| incident.len() != 2) {
+        return None;
+    }
+    let start_vertex = *adjacency.keys().min()?;
+    let mut current = start_vertex;
+    let mut previous_edge: Option<usize> = None;
+    let mut visited = vec![start_vertex];
+    let mut order: Vec<(usize, bool)> = Vec::new();
+    let mut used: HashSet<usize> = HashSet::new();
+    loop {
+        let candidates: Vec<usize> = adjacency[&current]
+            .iter()
+            .copied()
+            .filter(|index| Some(*index) != previous_edge)
+            .collect();
+        if candidates.is_empty() {
+            return None;
+        }
+        let edge_index = if previous_edge.is_none() {
+            *candidates.iter().min()?
+        } else {
+            candidates[0]
+        };
+        if !used.insert(edge_index) {
+            return None;
+        }
+        let edge = &edges[edge_index];
+        let forward = current == edge.v0;
+        order.push((edge_index, forward));
+        let following = if forward { edge.v1 } else { edge.v0 };
+        if following == start_vertex {
+            break;
+        }
+        if visited.contains(&following) {
+            return None;
+        }
+        visited.push(following);
+        current = following;
+        previous_edge = Some(edge_index);
+    }
+    if order.len() != edges.len() {
+        return None;
+    }
+    Some(order)
+}
+
+type Coordinates = BTreeMap<u32, V3>;
+
+/// One edge's points in geometric v0 -> v1 order (orientation read from
+/// the solved coordinates, never from the raw p0/p1 order).
+fn edge_entries(edge: &Edge, coordinates: &Coordinates) -> Option<Vec<(Key, V3, Option<V2>)>> {
+    let at_v0 = coordinates.get(&edge.v0)?;
+    let flipped = py_dist(at_v0, &edge.p0) > py_dist(at_v0, &edge.p1);
+    let mut points = vec![edge.p0];
+    points.extend(edge.mid_points.iter().copied());
+    points.push(edge.p1);
+    let mids = (0..edge.mid_points.len()).map(|index| (KEY_MID, edge.edge_id, index as u32));
+    let mut keys_p0_order: Vec<Key> = Vec::new();
+    if flipped {
+        keys_p0_order.push((KEY_VERTEX, edge.v1, 0));
+        keys_p0_order.extend(mids);
+        keys_p0_order.push((KEY_VERTEX, edge.v0, 0));
+    } else {
+        keys_p0_order.push((KEY_VERTEX, edge.v0, 0));
+        keys_p0_order.extend(mids);
+        keys_p0_order.push((KEY_VERTEX, edge.v1, 0));
+    }
+    let mut entries = Vec::with_capacity(points.len());
+    for (index, (key, point)) in keys_p0_order.iter().zip(points.iter()).enumerate() {
+        let point = if key.0 == KEY_VERTEX {
+            *coordinates.get(&key.1)?
+        } else {
+            *point
+        };
+        let uv = if edge.uv_points.is_empty() {
+            None
+        } else {
+            Some(*edge.uv_points.get(index)?)
+        };
+        entries.push((*key, point, uv));
+    }
+    if flipped {
+        entries.reverse();
+    }
+    Some(entries)
+}
+
+/// Cycle keys and 3D points with curved-edge interiors inserted.
+fn loop_sequence(lp: &Loop, coordinates: &Coordinates) -> Option<(Vec<Key>, Vec<V3>)> {
+    let order = cycle_edge_order(&lp.edges)?;
+    let (first_index, first_forward) = order[0];
+    let first_edge = &lp.edges[first_index];
+    let start_vertex = if first_forward {
+        first_edge.v0
+    } else {
+        first_edge.v1
+    };
+    let mut keys: Vec<Key> = vec![(KEY_VERTEX, start_vertex, 0)];
+    let mut points3: Vec<V3> = vec![*coordinates.get(&start_vertex)?];
+    for (edge_index, forward) in order {
+        let mut entries = edge_entries(&lp.edges[edge_index], coordinates)?;
+        if !forward {
+            entries.reverse();
+        }
+        for (key, point, _) in entries.into_iter().skip(1) {
+            if Some(&key) == keys.last() {
+                continue;
+            }
+            keys.push(key);
+            points3.push(point);
+        }
+    }
+    if keys.last() == keys.first() {
+        keys.pop();
+        points3.pop();
+    }
+    if keys.len() > MAX_FACE_VERTICES {
+        return None;
+    }
+    Some((keys, points3))
+}
+
+/// Convexity in parameter space; collinear edge points allowed.
+fn is_convex_polygon2d(points2: &[V2]) -> bool {
+    if points2.len() < 3 {
+        return false;
+    }
+    let scale = max_with_one(
+        points2
+            .iter()
+            .flat_map(|point| [point[0].abs(), point[1].abs()]),
+    );
+    let epsilon = 1e-9 * scale * scale;
+    let mut signs: HashSet<bool> = HashSet::new();
+    let n = points2.len();
+    for index in 0..n {
+        let turn = orientation(
+            &points2[(index + n - 1) % n],
+            &points2[index],
+            &points2[(index + 1) % n],
+        );
+        if turn.abs() > epsilon {
+            signs.insert(turn > 0.0);
+        }
+    }
+    signs.len() == 1
+}
+
+/// Triangulate a cylinder (cone, extrusion) face as an arc-by-axial
+/// strip, or by the generalized chain/side zipper.
+fn triangulate_cylinder_face(lp: &Loop, coordinates: &Coordinates) -> Option<Vec<[Key; 3]>> {
+    let order = cycle_edge_order(&lp.edges)?;
+    if order.len() < 4 {
+        return None;
+    }
+    let mut keys_per_edge: Vec<Vec<Key>> = Vec::new();
+    let mut points_per_edge: Vec<Vec<V3>> = Vec::new();
+    for (edge_index, forward) in order {
+        let mut entries = edge_entries(&lp.edges[edge_index], coordinates)?;
+        if !forward {
+            entries.reverse();
+        }
+        keys_per_edge.push(entries.iter().map(|entry| entry.0).collect());
+        points_per_edge.push(entries.iter().map(|entry| entry.1).collect());
+    }
+    let mut is_arc: Vec<bool> = keys_per_edge.iter().map(|keys| keys.len() >= 3).collect();
+    let start = is_arc.iter().position(|flag| *flag)?;
+    keys_per_edge.rotate_left(start);
+    points_per_edge.rotate_left(start);
+    is_arc.rotate_left(start);
+
+    if let Some(strip) = two_chain_strip(&is_arc, &keys_per_edge) {
+        return Some(strip);
+    }
+
+    // Generalized zipper: maximal runs must alternate arc/straight exactly
+    // twice (chain, side, chain, side).
+    let mut runs: Vec<(bool, Vec<Key>, Vec<V3>)> = Vec::new();
+    for ((arc_flag, keys), points) in is_arc
+        .iter()
+        .zip(keys_per_edge.iter())
+        .zip(points_per_edge.iter())
+    {
+        match runs.last_mut() {
+            Some(last) if last.0 == *arc_flag => {
+                last.1.extend(keys[1..].iter().copied());
+                last.2.extend(points[1..].iter().copied());
+            }
+            _ => runs.push((*arc_flag, keys.clone(), points.clone())),
+        }
+    }
+    if runs.len() != 4 || !runs[0].0 || runs[1].0 || !runs[2].0 || runs[3].0 {
+        return None;
+    }
+    let (chain_a, side_a, chain_b, side_b) = (&runs[0], &runs[1], &runs[2], &runs[3]);
+    let mut half_a_keys = chain_a.1.clone();
+    half_a_keys.extend(side_a.1[1..].iter().copied());
+    let mut half_a_points = chain_a.2.clone();
+    half_a_points.extend(side_a.2[1..].iter().copied());
+    let mut half_b_keys: Vec<Key> = side_b.1.iter().rev().copied().collect();
+    half_b_keys.extend(chain_b.1.iter().rev().skip(1).copied());
+    let mut half_b_points: Vec<V3> = side_b.2.iter().rev().copied().collect();
+    half_b_points.extend(chain_b.2.iter().rev().skip(1).copied());
+    if half_a_keys.len() < 2
+        || half_b_keys.len() < 2
+        || half_a_keys[0] != half_b_keys[0]
+        || half_a_keys[half_a_keys.len() - 1] != half_b_keys[half_b_keys.len() - 1]
+    {
+        return None;
+    }
+    let frac_a = fractions(&half_a_points)?;
+    let frac_b = fractions(&half_b_points)?;
+    let (len_a, len_b) = (half_a_keys.len(), half_b_keys.len());
+    // The halves share both endpoints: the corner wedges are emitted
+    // explicitly and the zipper proper runs between interior points.
+    let mut triangles: Vec<[Key; 3]> = vec![
+        [half_a_keys[0], half_a_keys[1], half_b_keys[1]],
+        [
+            half_a_keys[len_a - 2],
+            half_a_keys[len_a - 1],
+            half_b_keys[len_b - 2],
+        ],
+    ];
+    if triangles
+        .iter()
+        .any(|t| t[0] == t[1] || t[1] == t[2] || t[0] == t[2])
+    {
+        return None;
+    }
+    let (mut index_a, mut index_b) = (1_usize, 1_usize);
+    while index_a + 2 < len_a || index_b + 2 < len_b {
+        if index_b + 2 >= len_b
+            || (index_a + 2 < len_a && frac_a[index_a + 1] <= frac_b[index_b + 1])
+        {
+            triangles.push([
+                half_a_keys[index_a],
+                half_a_keys[index_a + 1],
+                half_b_keys[index_b],
+            ]);
+            index_a += 1;
+        } else {
+            triangles.push([
+                half_a_keys[index_a],
+                half_b_keys[index_b + 1],
+                half_b_keys[index_b],
+            ]);
+            index_b += 1;
+        }
+    }
+    Some(triangles)
+}
+
+fn two_chain_strip(is_arc: &[bool], keys_per_edge: &[Vec<Key>]) -> Option<Vec<[Key; 3]>> {
+    let mut chains: Vec<Vec<Key>> = Vec::new();
+    let mut axials: Vec<Vec<Key>> = Vec::new();
+    let mut current: Vec<Key> = Vec::new();
+    for (arc_flag, keys) in is_arc.iter().zip(keys_per_edge.iter()) {
+        if *arc_flag {
+            if current.is_empty() {
+                current.extend(keys.iter().copied());
+            } else {
+                current.extend(keys[1..].iter().copied());
+            }
+        } else if keys.len() == 2 && !current.is_empty() {
+            chains.push(std::mem::take(&mut current));
+            axials.push(keys.clone());
+        } else {
+            return None;
+        }
+    }
+    if !current.is_empty() {
+        chains.push(current);
+    }
+    if chains.len() != 2 || axials.len() != 2 {
+        return None;
+    }
+    let first_last = chains[0][chains[0].len() - 1];
+    let second_last = chains[1][chains[1].len() - 1];
+    if axials[0] != [first_last, chains[1][0]] || axials[1] != [second_last, chains[0][0]] {
+        return None;
+    }
+    let first_arc = &chains[0];
+    let second_arc: Vec<Key> = chains[1].iter().rev().copied().collect();
+    if first_arc.len() != second_arc.len() || first_arc.len() < 3 {
+        return None;
+    }
+    let mut triangles = Vec::new();
+    for index in 0..first_arc.len() - 1 {
+        triangles.push([
+            first_arc[index],
+            first_arc[index + 1],
+            second_arc[index + 1],
+        ]);
+        triangles.push([first_arc[index], second_arc[index + 1], second_arc[index]]);
+    }
+    Some(triangles)
+}
+
+fn fractions(points: &[V3]) -> Option<Vec<f64>> {
+    let mut cumulative = vec![0.0_f64];
+    for pair in points.windows(2) {
+        let last = cumulative[cumulative.len() - 1];
+        cumulative.push(last + py_dist(&pair[0], &pair[1]));
+    }
+    let total = cumulative[cumulative.len() - 1];
+    if total <= 0.0 || !total.is_finite() {
+        return None;
+    }
+    Some(cumulative.iter().map(|value| value / total).collect())
+}
+
+/// The unique endpoint assignment consistent across shared vertex IDs.
+fn solve_vertex_coordinates(loops: &[&Loop]) -> Option<(Coordinates, f64)> {
+    let edges: Vec<&Edge> = loops.iter().flat_map(|lp| lp.edges.iter()).collect();
+    let scale = max_with_one(
+        edges
+            .iter()
+            .flat_map(|edge| [edge.p0, edge.p1])
+            .flat_map(|point| point.map(f64::abs)),
+    );
+    // Writer rounding across independently stored surface records gives
+    // the assignment tolerance a relative floor (Jack_Branch_3).
+    let tolerance = max_first(64.0 * py_ulp(scale), 1e-7 * scale);
+    let mut solutions: Vec<Coordinates> = Vec::new();
+    let mut pending: Vec<(usize, Coordinates)> = vec![(0, Coordinates::new())];
+    let mut nodes = 0_usize;
+    while !pending.is_empty() && nodes < MAX_ASSIGNMENT_NODES && solutions.len() < 2 {
+        let Some((index, known)) = pending.pop() else {
+            break;
+        };
+        nodes += 1;
+        if index == edges.len() {
+            solutions.push(known);
+            continue;
+        }
+        let edge = edges[index];
+        let options = [
+            [(edge.v0, edge.p0), (edge.v1, edge.p1)],
+            [(edge.v0, edge.p1), (edge.v1, edge.p0)],
+        ];
+        for assignment in options.iter().rev() {
+            let mut updated = known.clone();
+            let mut consistent = true;
+            for (vertex_id, point) in assignment {
+                match updated.get(vertex_id) {
+                    Some(prior) => {
+                        if py_dist(prior, point) > tolerance {
+                            consistent = false;
+                            break;
+                        }
+                    }
+                    None => {
+                        updated.insert(*vertex_id, *point);
+                    }
+                }
+            }
+            if consistent {
+                pending.push((index + 1, updated));
+            }
+        }
+    }
+    if !pending.is_empty() || solutions.len() != 1 {
+        return None;
+    }
+    solutions.pop().map(|solution| (solution, tolerance))
+}
+
+fn newell_normal(points: &[V3]) -> Option<V3> {
+    if points.len() < 3 {
+        return None;
+    }
+    let mut normal = [0.0_f64; 3];
+    let n = points.len();
+    for index in 0..n {
+        let first = points[index];
+        let second = points[(index + 1) % n];
+        normal[0] += (first[1] - second[1]) * (first[2] + second[2]);
+        normal[1] += (first[2] - second[2]) * (first[0] + second[0]);
+        normal[2] += (first[0] - second[0]) * (first[1] + second[1]);
+    }
+    if !finite(&normal) {
+        return None;
+    }
+    if dot3(&normal, &normal) == 0.0 {
+        return None;
+    }
+    Some(normal)
+}
+
+fn within_plane(points: &[V3], normal: &V3, tolerance: f64) -> bool {
+    let origin = points[0];
+    let norm = dot3(normal, normal).sqrt();
+    points.iter().all(|point| {
+        let delta: V3 = std::array::from_fn(|i| point[i] - origin[i]);
+        dot3(normal, &delta).abs() <= tolerance * norm
+    })
+}
+
+fn is_planar_polygon(points: &[V3], tolerance: f64) -> bool {
+    let Some(normal) = newell_normal(points) else {
+        return false;
+    };
+    within_plane(points, &normal, tolerance)
+}
+
+/// No proper crossing between nonadjacent segments.
+fn is_simple_polygon2d(points: &[V2]) -> bool {
+    let count = points.len();
+    for first in 0..count {
+        let first_start = points[first];
+        let first_end = points[(first + 1) % count];
+        for second in first + 1..count {
+            if second == first + 1 || (first == 0 && second == count - 1) {
+                continue;
+            }
+            if segments_cross(
+                &first_start,
+                &first_end,
+                &points[second],
+                &points[(second + 1) % count],
+            ) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn is_convex_polygon(points: &[V3], tolerance: f64) -> bool {
+    let Some(normal) = newell_normal(points) else {
+        return false;
+    };
+    let mut axis = 0;
+    for index in 1..3 {
+        if normal[index].abs() > normal[axis].abs() {
+            axis = index;
+        }
+    }
+    let projected: Vec<V2> = points
+        .iter()
+        .map(|point| {
+            let kept: Vec<f64> = (0..3)
+                .filter(|index| *index != axis)
+                .map(|index| point[index])
+                .collect();
+            [kept[0], kept[1]]
+        })
+        .collect();
+    let scale = max_with_one(
+        projected
+            .iter()
+            .flat_map(|point| [point[0].abs(), point[1].abs()]),
+    );
+    let epsilon = tolerance * scale;
+    let mut turns: HashSet<bool> = HashSet::new();
+    let n = projected.len();
+    for index in 0..n {
+        let a = projected[(index + n - 1) % n];
+        let b = projected[index];
+        let c = projected[(index + 1) % n];
+        let turn = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+        if turn.abs() <= epsilon {
+            return false;
+        }
+        turns.insert(turn > 0.0);
+    }
+    if turns.len() != 1 {
+        return false;
+    }
+    within_plane(points, &normal, tolerance)
+}
+
+fn one_triangle_component(triangles: &[(u32, u32, u32)]) -> bool {
+    if triangles.is_empty() {
+        return false;
+    }
+    let mut parent: Vec<usize> = (0..triangles.len()).collect();
+    fn find(parent: &mut [usize], mut item: usize) -> usize {
+        while parent[item] != item {
+            parent[item] = parent[parent[item]];
+            item = parent[item];
+        }
+        item
+    }
+    let mut owners: HashMap<(u32, u32), usize> = HashMap::new();
+    for (triangle_index, &(a, b, c)) in triangles.iter().enumerate() {
+        for (first, second) in [(a, b), (b, c), (c, a)] {
+            let edge = if first < second {
+                (first, second)
+            } else {
+                (second, first)
+            };
+            let prior = *owners.entry(edge).or_insert(triangle_index);
+            let first_root = find(&mut parent, prior);
+            let second_root = find(&mut parent, triangle_index);
+            if first_root != second_root {
+                parent[second_root] = first_root;
+            }
+        }
+    }
+    let roots: HashSet<usize> = (0..triangles.len())
+        .map(|index| find(&mut parent, index))
+        .collect();
+    roots.len() == 1
+}
+
+fn project(point: &V3, origin: &V3, u_axis: &V3, v_axis: &V3) -> V2 {
+    let delta: V3 = std::array::from_fn(|i| point[i] - origin[i]);
+    [dot3(&delta, u_axis), dot3(&delta, v_axis)]
+}
+
+fn signed_area(points2: &[V2]) -> f64 {
+    let n = points2.len();
+    let terms: Vec<f64> = (0..n)
+        .map(|index| {
+            let next = points2[(index + 1) % n];
+            points2[index][0] * next[1] - next[0] * points2[index][1]
+        })
+        .collect();
+    0.5 * py_sum(&terms)
+}
+
+/// Strict ray-casting membership; boundary points measure outside.
+fn point_in_polygon(point: &V2, polygon: &[V2]) -> bool {
+    let [x, y] = *point;
+    let mut inside = false;
+    let n = polygon.len();
+    for index in 0..n {
+        let [x1, y1] = polygon[index];
+        let [x2, y2] = polygon[(index + 1) % n];
+        if (y1 > y) != (y2 > y) {
+            let x_cross = (x2 - x1) * (y - y1) / (y2 - y1) + x1;
+            if x < x_cross {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}
+
+fn orientation(a: &V2, b: &V2, c: &V2) -> f64 {
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+}
+
+/// Proper crossings only; collinear touches are not crossings.
+fn segments_cross(first: &V2, second: &V2, third: &V2, fourth: &V2) -> bool {
+    let d1 = orientation(third, fourth, first);
+    let d2 = orientation(third, fourth, second);
+    let d3 = orientation(first, second, third);
+    let d4 = orientation(first, second, fourth);
+    ((d1 > 0.0) != (d2 > 0.0)) && ((d3 > 0.0) != (d4 > 0.0))
+}
+
+fn point_on_segment(point: &V2, start: &V2, end: &V2) -> bool {
+    if orientation(start, end, point) != 0.0 {
+        return false;
+    }
+    start[0].min(end[0]) <= point[0]
+        && point[0] <= start[0].max(end[0])
+        && start[1].min(end[1]) <= point[1]
+        && point[1] <= start[1].max(end[1])
+}
+
+type Polygon = (Vec<Key>, Vec<V2>, f64);
+
+/// Triangulate one face: the largest loop is the outer boundary, every
+/// other loop a convex hole strictly inside it (bridged, ear clipped).
+fn triangulate_loops(mut polygons: Vec<Polygon>) -> Option<Vec<[Key; 3]>> {
+    polygons.sort_by(|a, b| (-a.2).total_cmp(&(-b.2)));
+    let mut ordered = polygons.into_iter();
+    let (mut outer_ids, mut outer_points, outer_area) = ordered.next()?;
+    let holes: Vec<Polygon> = ordered.collect();
+    if holes.iter().any(|hole| hole.2 >= outer_area) {
+        return None;
+    }
+    for hole in &holes {
+        if !hole
+            .1
+            .iter()
+            .all(|point| point_in_polygon(point, &outer_points))
+        {
+            return None;
+        }
+    }
+    for (index, first) in holes.iter().enumerate() {
+        let first_points = &first.1;
+        for second in &holes[index + 1..] {
+            let second_points = &second.1;
+            let nested = first_points
+                .iter()
+                .any(|point| point_in_polygon(point, second_points));
+            let crossing = (0..first_points.len()).any(|i| {
+                (0..second_points.len()).any(|j| {
+                    segments_cross(
+                        &first_points[i],
+                        &first_points[(i + 1) % first_points.len()],
+                        &second_points[j],
+                        &second_points[(j + 1) % second_points.len()],
+                    )
+                })
+            });
+            if nested || crossing {
+                return None;
+            }
+        }
+    }
+
+    if signed_area(&outer_points) < 0.0 {
+        outer_ids.reverse();
+        outer_points.reverse();
+    }
+    let mut merged_ids = outer_ids.clone();
+    let mut merged_points = outer_points.clone();
+    let hole_polygons: Vec<Vec<V2>> = holes.iter().map(|hole| hole.1.clone()).collect();
+    for hole in &holes {
+        let (mut hole_ids, mut hole_points) = (hole.0.clone(), hole.1.clone());
+        if signed_area(&hole_points) > 0.0 {
+            hole_ids.reverse();
+            hole_points.reverse();
+        }
+        let (ids, points) = bridge_hole(
+            &merged_ids,
+            &merged_points,
+            &outer_points,
+            &hole_polygons,
+            &hole_ids,
+            &hole_points,
+        )?;
+        merged_ids = ids;
+        merged_points = points;
+    }
+
+    // Fan when the loop is convex and some corner fans without a
+    // degenerate triangle; otherwise ear clip.
+    let fan_scale = max_with_one(
+        merged_points
+            .iter()
+            .flat_map(|point| [point[0].abs(), point[1].abs()]),
+    );
+    let fan_epsilon = 1e-9 * fan_scale * fan_scale;
+    let mut triangles: Option<Vec<[Key; 3]>> = None;
+    if holes.is_empty() && is_convex_polygon2d(&outer_points) {
+        let n = merged_ids.len();
+        for centre in 0..n {
+            let mut rotated_points = merged_points.clone();
+            rotated_points.rotate_left(centre);
+            if (1..n - 1).all(|index| {
+                orientation(
+                    &rotated_points[0],
+                    &rotated_points[index],
+                    &rotated_points[index + 1],
+                ) > fan_epsilon
+            }) {
+                let mut rotated_ids = merged_ids.clone();
+                rotated_ids.rotate_left(centre);
+                triangles = Some(
+                    (1..n - 1)
+                        .map(|index| [rotated_ids[0], rotated_ids[index], rotated_ids[index + 1]])
+                        .collect(),
+                );
+                break;
+            }
+        }
+    }
+    let triangles = match triangles {
+        Some(triangles) => triangles,
+        None => ear_clip(&merged_points, &merged_ids)?,
+    };
+    let mut points_by_id: HashMap<Key, V2> = HashMap::new();
+    for (key, point) in outer_ids.iter().zip(outer_points.iter()) {
+        points_by_id.insert(*key, *point);
+    }
+    for hole in &holes {
+        for (key, point) in hole.0.iter().zip(hole.1.iter()) {
+            points_by_id.insert(*key, *point);
+        }
+    }
+    let mut areas = Vec::with_capacity(triangles.len());
+    for triangle in &triangles {
+        let corners = [
+            *points_by_id.get(&triangle[0])?,
+            *points_by_id.get(&triangle[1])?,
+            *points_by_id.get(&triangle[2])?,
+        ];
+        areas.push(signed_area(&corners).abs());
+    }
+    let triangulated_area = py_sum(&areas);
+    let hole_areas: Vec<f64> = holes.iter().map(|hole| hole.2).collect();
+    let expected_area = outer_area - py_sum(&hole_areas);
+    if (triangulated_area - expected_area).abs() > max_first(1e-9 * triangulated_area, 1e-9) {
+        return None;
+    }
+    Some(triangles)
+}
+
+/// Splice one clockwise hole into the merged polygon by a bridge.
+fn bridge_hole(
+    merged_ids: &[Key],
+    merged_points: &[V2],
+    outer_points: &[V2],
+    hole_polygons: &[Vec<V2>],
+    hole_ids: &[Key],
+    hole_points: &[V2],
+) -> Option<(Vec<Key>, Vec<V2>)> {
+    let mut hole_start = 0;
+    for index in 1..hole_points.len() {
+        let (best, candidate) = (hole_points[hole_start], hole_points[index]);
+        if candidate[0] > best[0] || (candidate[0] == best[0] && candidate[1] > best[1]) {
+            hole_start = index;
+        }
+    }
+    let hole_point = hole_points[hole_start];
+    let mut rotated_ids = hole_ids.to_vec();
+    rotated_ids.rotate_left(hole_start);
+    let mut rotated_points = hole_points.to_vec();
+    rotated_points.rotate_left(hole_start);
+    let distances: Vec<f64> = merged_points
+        .iter()
+        .map(|point| py_dist2(point, &hole_point))
+        .collect();
+    let mut candidates: Vec<usize> = (0..merged_points.len()).collect();
+    candidates.sort_by(|a, b| distances[*a].total_cmp(&distances[*b]));
+    for bridge_index in candidates {
+        let bridge_point = merged_points[bridge_index];
+        if bridge_point[0] == hole_point[0] && bridge_point[1] == hole_point[1] {
+            continue;
+        }
+        let midpoint = [
+            (hole_point[0] + bridge_point[0]) / 2.0,
+            (hole_point[1] + bridge_point[1]) / 2.0,
+        ];
+        if !point_in_polygon(&midpoint, outer_points) {
+            continue;
+        }
+        if hole_polygons
+            .iter()
+            .any(|hole| point_in_polygon(&midpoint, hole))
+        {
+            continue;
+        }
+        if segment_blocked(&hole_point, &bridge_point, merged_points, bridge_index) {
+            continue;
+        }
+        if segment_blocked(&hole_point, &bridge_point, hole_points, hole_start) {
+            continue;
+        }
+        let mut ids = merged_ids[..=bridge_index].to_vec();
+        ids.extend(rotated_ids.iter().copied());
+        ids.push(rotated_ids[0]);
+        ids.push(merged_ids[bridge_index]);
+        ids.extend(merged_ids[bridge_index + 1..].iter().copied());
+        let mut points = merged_points[..=bridge_index].to_vec();
+        points.extend(rotated_points.iter().copied());
+        points.push(hole_point);
+        points.push(bridge_point);
+        points.extend(merged_points[bridge_index + 1..].iter().copied());
+        return Some((ids, points));
+    }
+    None
+}
+
+fn same_point(a: &V2, b: &V2) -> bool {
+    a[0] == b[0] && a[1] == b[1]
+}
+
+/// True when a bridge segment crosses or passes through the polygon.
+fn segment_blocked(start: &V2, end: &V2, polygon: &[V2], endpoint_index: usize) -> bool {
+    let count = polygon.len();
+    let before = (endpoint_index + count - 1) % count;
+    for index in 0..count {
+        if index == endpoint_index || index == before {
+            continue;
+        }
+        if segments_cross(start, end, &polygon[index], &polygon[(index + 1) % count]) {
+            return true;
+        }
+    }
+    polygon.iter().enumerate().any(|(index, point)| {
+        index != endpoint_index
+            && !same_point(point, start)
+            && !same_point(point, end)
+            && point_on_segment(point, start, end)
+    })
+}
+
+/// Ear-clip, retrying rotations when the result has a sliver.
+fn ear_clip(points: &[V2], vertex_ids: &[Key]) -> Option<Vec<[Key; 3]>> {
+    let result = ear_clip_once(points, vertex_ids)?;
+    let scale = max_with_one(
+        points
+            .iter()
+            .flat_map(|point| [point[0].abs(), point[1].abs()]),
+    );
+    let epsilon = 1e-9 * scale * scale;
+    let mut point_by_id: HashMap<Key, V2> = HashMap::new();
+    for (key, point) in vertex_ids.iter().zip(points.iter()) {
+        point_by_id.insert(*key, *point);
+    }
+    let clean = |triangles: &[[Key; 3]]| {
+        triangles.iter().all(|t| {
+            orientation(
+                &point_by_id[&t[0]],
+                &point_by_id[&t[1]],
+                &point_by_id[&t[2]],
+            ) > epsilon
+        })
+    };
+    if clean(&result) {
+        return Some(result);
+    }
+    for rotation in 1..points.len() {
+        let mut rotated_points = points.to_vec();
+        rotated_points.rotate_left(rotation);
+        let mut rotated_ids = vertex_ids.to_vec();
+        rotated_ids.rotate_left(rotation);
+        if let Some(rotated) = ear_clip_once(&rotated_points, &rotated_ids)
+            && clean(&rotated)
+        {
+            return Some(rotated);
+        }
+    }
+    Some(result)
+}
+
+fn ear_clip_once(points: &[V2], vertex_ids: &[Key]) -> Option<Vec<[Key; 3]>> {
+    let mut remaining: Vec<usize> = (0..points.len()).collect();
+    let mut triangles: Vec<[Key; 3]> = Vec::new();
+    // Ears must clear the same collinearity threshold as the convex test.
+    let scale = max_with_one(
+        points
+            .iter()
+            .flat_map(|point| [point[0].abs(), point[1].abs()]),
+    );
+    let epsilon = 1e-9 * scale * scale;
+    let mut guard = 0_usize;
+    while remaining.len() > 3 {
+        guard += 1;
+        if guard > points.len() * points.len() + 16 {
+            return None;
+        }
+        let mut clipped = false;
+        let m = remaining.len();
+        for position in 0..m {
+            let previous = remaining[(position + m - 1) % m];
+            let current = remaining[position];
+            let following = remaining[(position + 1) % m];
+            if orientation(&points[previous], &points[current], &points[following]) <= epsilon {
+                continue;
+            }
+            if remaining.iter().any(|&index| {
+                index != previous
+                    && index != current
+                    && index != following
+                    && orientation(&points[previous], &points[current], &points[index]) > 0.0
+                    && orientation(&points[current], &points[following], &points[index]) > 0.0
+                    && orientation(&points[following], &points[previous], &points[index]) > 0.0
+            }) {
+                continue;
+            }
+            triangles.push([
+                vertex_ids[previous],
+                vertex_ids[current],
+                vertex_ids[following],
+            ]);
+            remaining.remove(position);
+            clipped = true;
+            break;
+        }
+        if !clipped {
+            return None;
+        }
+    }
+    if remaining.len() < 3 {
+        return None;
+    }
+    triangles.push([
+        vertex_ids[remaining[0]],
+        vertex_ids[remaining[1]],
+        vertex_ids[remaining[2]],
+    ]);
+    if orientation(
+        &points[remaining[0]],
+        &points[remaining[1]],
+        &points[remaining[2]],
+    ) <= 0.0
+    {
+        return None;
+    }
+    Some(triangles)
+}
+
+/// One directed use of an undirected edge: (face index, directed edge).
+type EdgeUse = (usize, (u32, u32));
+
+/// Flip whole faces until every shared edge runs in opposite senses.
+fn orient_shell(indexed_faces: &[Vec<(u32, u32, u32)>]) -> Option<Vec<(u32, u32, u32)>> {
+    let mut edge_order: Vec<(u32, u32)> = Vec::new();
+    let mut edge_faces: HashMap<(u32, u32), Vec<EdgeUse>> = HashMap::new();
+    for (face_index, triangles) in indexed_faces.iter().enumerate() {
+        for &(a, b, c) in triangles {
+            for (first, second) in [(a, b), (b, c), (c, a)] {
+                let key = if first < second {
+                    (first, second)
+                } else {
+                    (second, first)
+                };
+                let uses = edge_faces.entry(key).or_insert_with(|| {
+                    edge_order.push(key);
+                    Vec::new()
+                });
+                uses.push((face_index, (first, second)));
+            }
+        }
+    }
+    let mut adjacency: HashMap<usize, Vec<(usize, u8)>> = HashMap::new();
+    for key in &edge_order {
+        let uses = &edge_faces[key];
+        if uses.len() != 2 {
+            continue;
+        }
+        let ((first_face, first_direction), (second_face, second_direction)) = (uses[0], uses[1]);
+        if first_face == second_face {
+            continue;
+        }
+        let different_parity = u8::from(first_direction == second_direction);
+        adjacency
+            .entry(first_face)
+            .or_default()
+            .push((second_face, different_parity));
+        adjacency
+            .entry(second_face)
+            .or_default()
+            .push((first_face, different_parity));
+    }
+    let mut parity: HashMap<usize, u8> = HashMap::new();
+    for start in 0..indexed_faces.len() {
+        if parity.contains_key(&start) {
+            continue;
+        }
+        parity.insert(start, 0);
+        let mut stack = vec![start];
+        while let Some(face) = stack.pop() {
+            let face_parity = parity[&face];
+            for &(neighbour, different_parity) in
+                adjacency.get(&face).map_or(&[][..], |list| &list[..])
+            {
+                let wanted = face_parity ^ different_parity;
+                match parity.get(&neighbour) {
+                    Some(&existing) => {
+                        if existing != wanted {
+                            return None;
+                        }
+                    }
+                    None => {
+                        parity.insert(neighbour, wanted);
+                        stack.push(neighbour);
+                    }
+                }
+            }
+        }
+    }
+    let mut triangles = Vec::new();
+    for (face_index, face_triangles) in indexed_faces.iter().enumerate() {
+        for &(a, b, c) in face_triangles {
+            triangles.push(if parity[&face_index] == 1 {
+                (a, c, b)
+            } else {
+                (a, b, c)
+            });
+        }
+    }
+    Some(triangles)
+}
+
+fn signed_volume(vertices: &[(f64, f64, f64)], triangles: &[(u32, u32, u32)]) -> f64 {
+    let terms: Vec<f64> = triangles
+        .iter()
+        .map(|&(a, b, c)| {
+            let (a, b, c) = (
+                vertices[a as usize],
+                vertices[b as usize],
+                vertices[c as usize],
+            );
+            (a.0 * (b.1 * c.2 - b.2 * c.1)
+                + a.1 * (b.2 * c.0 - b.0 * c.2)
+                + a.2 * (b.0 * c.1 - b.1 * c.0))
+                / 6.0
+        })
+        .collect();
+    fsum(&terms)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const POINTS: [V3; 8] = [
+        [-1.0, -1.0, -1.0],
+        [1.0, -1.0, -1.0],
+        [1.0, 1.0, -1.0],
+        [-1.0, 1.0, -1.0],
+        [-1.0, -1.0, 1.0],
+        [1.0, -1.0, 1.0],
+        [1.0, 1.0, 1.0],
+        [-1.0, 1.0, 1.0],
+    ];
+    const FACES: [[usize; 4]; 6] = [
+        [0, 3, 2, 1],
+        [4, 5, 6, 7],
+        [0, 1, 5, 4],
+        [3, 7, 6, 2],
+        [0, 4, 7, 3],
+        [1, 2, 6, 5],
+    ];
+
+    fn reference(value: u32) -> Vec<u8> {
+        if value < 0x80 {
+            vec![0x80 + value as u8]
+        } else {
+            let mut out = vec![0x18];
+            out.extend((value as u16).to_le_bytes());
+            out
+        }
+    }
+
+    fn reference_list(values: &[u32]) -> Vec<u8> {
+        let mut out = vec![0x80 + values.len() as u8];
+        for value in values {
+            out.extend(reference(*value));
+        }
+        out
+    }
+
+    fn doubles(values: &[f64]) -> Vec<u8> {
+        values
+            .iter()
+            .flat_map(|value| value.to_le_bytes())
+            .collect()
+    }
+
+    /// A six-face cube in the measured record forms (the Python test's
+    /// ``_cube_part`` record graph, without the container framing).
+    fn cube_records(
+        native_end: f64,
+        parameter_mismatch: bool,
+        extra_link: bool,
+    ) -> Vec<(u32, u8, Vec<u8>)> {
+        let mut next_id = 200_u32;
+        let mut alloc = || {
+            next_id += 1;
+            next_id - 1
+        };
+        let (link_id, body_id) = (alloc(), alloc());
+        let face_ids: Vec<u32> = (0..6).map(|_| alloc()).collect();
+        let plane_ids: Vec<u32> = (0..6).map(|_| alloc()).collect();
+        let loop_ids: Vec<u32> = (0..6).map(|_| alloc()).collect();
+        let vertex_ids: Vec<u32> = (0..8).map(|_| alloc()).collect();
+        let mut records = vec![(link_id, LINK, reference_list(&[body_id]))];
+        let mut body = reference_list(&face_ids);
+        body.extend([
+            0x86, 0x01, 0x00, 0x01, 0x00, 0xff, 0xff, 0x01, 0x00, 0xff, 0xff, 0xff, 0xff, 0x01,
+            0x00, 0xff, 0xff,
+        ]);
+        records.push((body_id, BODY, body));
+        if extra_link {
+            records.push((alloc(), LINK, reference_list(&[body_id])));
+        }
+        for (face_index, face) in FACES.iter().enumerate() {
+            let (plane_id, loop_id) = (plane_ids[face_index], loop_ids[face_index]);
+            let corners: Vec<V3> = face.iter().map(|index| POINTS[*index]).collect();
+            let origin = corners[0];
+            let u_axis: V3 = std::array::from_fn(|i| (corners[1][i] - origin[i]) / 2.0);
+            let v_axis: V3 = std::array::from_fn(|i| (corners[3][i] - origin[i]) / 2.0);
+            let mut plane = vec![0x80];
+            plane.extend(doubles(&origin));
+            plane.extend(doubles(&u_axis));
+            plane.extend(doubles(&v_axis));
+            plane.extend(doubles(&[1.0, 1.0, -1e6, 1e6, -1e6, 1e6]));
+            records.push((plane_id, PLANE, plane));
+            let mut edge_refs = Vec::new();
+            for edge_index in 0..4 {
+                let (start_index, end_index) = (face[edge_index], face[(edge_index + 1) % 4]);
+                let local = |point: &V3| -> V2 {
+                    let delta: V3 = std::array::from_fn(|i| point[i] - origin[i]);
+                    [dot3(&delta, &u_axis), dot3(&delta, &v_axis)]
+                };
+                let (start_local, end_local) =
+                    (local(&POINTS[start_index]), local(&POINTS[end_index]));
+                let (pcurve_id, edge_id, curve_id) = (alloc(), alloc(), alloc());
+                let (start_parameter_id, end_parameter_id) = (alloc(), alloc());
+                let mut pcurve = reference_list(&[plane_id]);
+                pcurve.extend(doubles(&[
+                    start_local[0],
+                    start_local[1],
+                    -6.637330037401465e302,
+                    end_local[0] - start_local[0],
+                    end_local[1] - start_local[1],
+                    0.0,
+                    native_end,
+                    1.0,
+                ]));
+                let parameter = |value: f64| {
+                    let paired = if parameter_mismatch {
+                        value + 1.0
+                    } else {
+                        value
+                    };
+                    let mut out = reference_list(&[curve_id, pcurve_id]);
+                    out.push(0x02);
+                    out.extend(value.to_le_bytes());
+                    out.extend(1_u32.to_le_bytes());
+                    out.extend(paired.to_le_bytes());
+                    out.extend(1_u32.to_le_bytes());
+                    out.extend([0, 0, 0]);
+                    out
+                };
+                let mut edge_use = reference_list(&[
+                    curve_id,
+                    vertex_ids[start_index],
+                    vertex_ids[end_index],
+                    start_parameter_id,
+                    end_parameter_id,
+                ]);
+                edge_use.extend(if edge_index % 2 == 1 {
+                    &b"\x01\x00\x80"[..]
+                } else {
+                    &b"\x21"[..]
+                });
+                let mut curve = reference_list(&[pcurve_id]);
+                curve.push(0);
+                records.push((pcurve_id, PCURVE, pcurve));
+                records.push((edge_id, EDGE_USE, edge_use));
+                records.push((curve_id, CURVE, curve));
+                records.push((start_parameter_id, PARAMETER, parameter(0.0)));
+                records.push((end_parameter_id, PARAMETER, parameter(native_end)));
+                edge_refs.extend([pcurve_id, edge_id]);
+            }
+            edge_refs.push(plane_id);
+            let mut loop_payload = reference_list(&edge_refs);
+            loop_payload.extend([
+                0x84, 0x01, 0x00, 0x01, 0x00, 0xff, 0xff, 0xff, 0xff, 0x01, 0x00, 0xff, 0xff, 0x01,
+                0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0xff, 0xff, 0x01,
+                0x00, 0xff, 0xff, 0x00, 0x00,
+            ]);
+            records.push((loop_id, LOOP, loop_payload));
+            let mut face_payload = reference_list(&[plane_id, loop_id]);
+            face_payload.extend(if face_index % 2 == 0 {
+                &b"\x01\x00"[..]
+            } else {
+                &b"\xff\xff"[..]
+            });
+            records.push((face_ids[face_index], FACE, face_payload));
+        }
+        records
+    }
+
+    fn index(records: &[(u32, u8, Vec<u8>)]) -> Records<'_> {
+        let mut out = Records {
+            order: Vec::new(),
+            map: HashMap::new(),
+        };
+        for (id, class, payload) in records {
+            out.order.push(*id);
+            out.map.insert(*id, (*class, payload.as_slice()));
+        }
+        out
+    }
+
+    #[test]
+    fn cube_record_graph_decodes_a_closed_positive_shell() {
+        let records = cube_records(1.0, false, false);
+        let body = decode_records(&index(&records)).expect("the cube decodes");
+        assert_eq!(body.body_id, 201);
+        assert_eq!(body.face_ids.len(), 6);
+        assert_eq!(body.vertices.len(), 8);
+        assert_eq!(body.triangles.len(), 12);
+        assert_eq!(body.triangle_face_ids.len(), 12);
+        assert!(body.planar_faces_convex);
+        let stats = mesh::mesh_stats(&body.triangles);
+        assert!(stats.closed && stats.manifold && stats.oriented);
+        assert_eq!(signed_volume(&body.vertices, &body.triangles), 8.0);
+    }
+
+    #[test]
+    fn duplicate_links_to_one_body_still_decode() {
+        let records = cube_records(1.0, false, true);
+        assert!(decode_records(&index(&records)).is_some());
+    }
+
+    #[test]
+    fn unbounded_or_disagreeing_parameters_fail_closed() {
+        let unbounded = cube_records(1e7, false, false);
+        assert!(decode_records(&index(&unbounded)).is_none());
+        let mismatch = cube_records(1.0, true, false);
+        assert!(decode_records(&index(&mismatch)).is_none());
+    }
+
+    #[test]
+    fn reference_tokens_follow_the_measured_dialects() {
+        assert_eq!(
+            references(&[0x82, 0x85, 0x08, 0x7f]),
+            Some((vec![5, 0x7f], 4))
+        );
+        assert_eq!(
+            references(&[0x81, 0x18, 0x34, 0x12]),
+            Some((vec![0x1234], 4))
+        );
+        assert_eq!(
+            references(&[0x81, 0x30, 0x34, 0x12]),
+            Some((vec![0x12_3400], 4))
+        );
+        assert_eq!(
+            references(&[0x81, 0x38, 0x56, 0x34, 0x12]),
+            Some((vec![0x12_3456], 5))
+        );
+        assert_eq!(references(&[0x81, 0x18, 0x34]), None);
+        assert_eq!(references(&[0x01]), None);
+    }
+
+    #[test]
+    fn compact_plane_form_carries_signed_axes() {
+        let mut payload = vec![0x80];
+        payload.extend(doubles(&[1.0, 2.0, 3.0]));
+        payload.push(46);
+        payload.extend(doubles(&[-1.0, 1.0, 1.0, 1.0]));
+        payload.resize(90, 0);
+        let (origin, u_axis, v_axis) = plane_basis(&payload).expect("selector 46 decodes");
+        assert_eq!(origin, [1.0, 2.0, 3.0]);
+        assert_eq!(u_axis, [-1.0, -0.0, -0.0]);
+        assert_eq!(v_axis, [0.0, 1.0, 0.0]);
+        payload[25] = 47;
+        assert!(plane_basis(&payload).is_none());
+    }
+
+    #[test]
+    fn quintic_coefficients_match_the_end_conditions() {
+        let coeffs = quintic_coeffs(1.0, 3.0, 0.5, -0.25, 0.0, 2.0, 2.0);
+        assert_eq!(horner(&coeffs, 0.0), 1.0);
+        assert!((horner(&coeffs, 1.0) - 3.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn cpython_numeric_builtins_are_emulated_bit_for_bit() {
+        // sum() compensates (CPython 3.12+); naive summation gives 0.0.
+        assert_eq!(py_sum(&[1e16, 1.0, -1e16]), 1.0);
+        assert_eq!(py_sum(&[]), 0.0);
+        assert_eq!(fsum(&[1e-16, 1.0, 1e16]), 1.000_000_000_000_000_2e16);
+        assert_eq!(fsum(&[0.1; 10]), 1.0);
+        // A math.dist value the naive sqrt misses by one ulp.
+        let bits = [
+            0xbfe3_cbba_2a86_3cb0_u64,
+            0xc014_4630_3a31_427e,
+            0x3fec_01c7_7828_6f80,
+            0x3ff7_a943_19f9_2580,
+            0xc023_79b5_f058_15b9,
+            0xc016_a95f_a9eb_2222,
+        ]
+        .map(f64::from_bits);
+        let dist = py_dist(&[bits[0], bits[1], bits[2]], &[bits[3], bits[4], bits[5]]);
+        assert_eq!(dist.to_bits(), 0x4020_9c61_50ee_c615);
+        assert_eq!(py_round(2.675, 2), 2.67);
+        assert_eq!(py_round(0.000_000_002_5, 9), 3e-9);
+        assert_eq!(py_round_int(2.5), 2.0);
+        assert_eq!(py_ulp(1.0), f64::EPSILON);
+    }
+}

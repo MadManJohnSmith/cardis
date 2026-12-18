@@ -8,7 +8,7 @@ open only `split == "dev"` plus the TR-1700 CATIA oracle; held-out v1 is
 reserved for the final wave run; held-out v2 is never opened, and the corpus
 runner refuses its paths structurally rather than relying on an instruction.
 This is the split-hygiene rule of the coding plan
-([§1](../agents/exact-step-coding-plan-2026-12-06.md)).
+([§1](../agents/archive/exact-step-coding-plan-2026-12-06.md)).
 
 Evidence: every exact-STEP evidence note states its scope and was measured on
 dev (or dev + TR-1700) only — the wave-5 full-dev run
