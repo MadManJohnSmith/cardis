@@ -1,0 +1,6 @@
+family,grammar,files,frames,decoded,plausible,evaluable,refused_parse,refused_net,refused_battery
+a5-03-34,two-lane,25,814,814,718,611,0,96,107
+a5-03-34,patch,49,35596,35596,35459,35448,0,137,11
+a5-03-34,compact,8,184,184,184,183,0,0,1
+a5-03-34,unparsed,25,368,0,0,0,368,0,0
+e5-0xe7,e5-compact,268,11554,11520,11478,11316,34,42,162
