@@ -237,7 +237,7 @@ was re-derived by hand each time:
    review dispatches): reset it to the child's head before reviewing.
 4. Never dispatch delegates or arm scheduled tasks from a
    notification-woken run (`parent_not_active` — it cost 4 wasted
-   orchestrator calls to learn, handoff-2026-11-11 cont. 10-12):
+   orchestrator calls to learn, archive/handoff-2026-11-11 cont. 10-12):
    dispatch from a user-woken turn.
 5. Re-dispatch as a NEW `delegate_task` with the same brief verbatim;
    3008 and 1005 recovered this way every observed time. Never resume

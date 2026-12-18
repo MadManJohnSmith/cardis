@@ -5,7 +5,7 @@ Compares the faces of a STEP file exported by this project against the
 native CATIA oracle catalog produced by ``cp-01``
 (``step_oracle_catalog.py`` -> ``oracle_solids.jsonl``), per product and
 per solid, and reports the two pre-registered fidelity figures
-(``docs/agents/exact-step-coding-plan-2026-12-06.md`` section 1):
+(``docs/agents/archive/exact-step-coding-plan-2026-12-06.md`` section 1):
 
 * ``matched_strict_1to1``: strict bipartite 1:1 face matching, one of our
   faces against one CATIA face, by surface type and geometric parameters.

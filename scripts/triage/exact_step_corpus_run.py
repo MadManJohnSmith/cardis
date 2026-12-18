@@ -2,7 +2,7 @@
 
 Feeds ``manifests/corpus-manifest.csv`` parts through an injected exact
 emitter and the cp-00 pre-registered metric (plan
-``docs/agents/exact-step-coding-plan-2026-12-06.md`` §1), one JSONL row
+``docs/agents/archive/exact-step-coding-plan-2026-12-06.md`` §1), one JSONL row
 per part, flushed immediately so a crash/OOM never loses finished work.
 
 Contract:

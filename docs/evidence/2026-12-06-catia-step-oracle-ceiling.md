@@ -4,7 +4,7 @@ Oracle catalog of the nine TR-1700 CATIA STEP exports in the W9 snapshot,
 with the per-solid ceiling band, the CATIA export conventions, and the
 join against the walked W9 CATProduct tree and the CATPart files. The
 pre-registered metric this feeds is
-[`docs/agents/exact-step-coding-plan-2026-12-06.md`](../agents/exact-step-coding-plan-2026-12-06.md) §1.
+[`docs/agents/exact-step-coding-plan-2026-12-06.md`](../agents/archive/exact-step-coding-plan-2026-12-06.md) §1.
 
 Data: [`catia-step-oracle-summary.csv`](data/catia-step-oracle-summary.csv)
 (one row per STEP + `TOTAL`) and
