@@ -1,0 +1,269 @@
+kind,family,records,parts,parts_count_eq_dyn_solids,parts_count_eq_closed_shells,references_shell_ids,reference_space
+facet-record:0x41,store-facet,1804,40,7,6,no,decode mesh face record; vertex/element geometry index only
+facet-record:0x42,store-facet,15184,123,5,6,no,decode mesh face record; vertex/element geometry index only
+facet-record:0x43,store-facet,5326,90,3,3,no,decode mesh face record; vertex/element geometry index only
+facet-record:0x44,store-facet,276,18,2,2,no,decode mesh face record; vertex/element geometry index only
+facet-record:0x45,store-facet,629,36,7,6,no,decode mesh face record; vertex/element geometry index only
+facet-record:0x46,store-facet,290,36,2,2,no,decode mesh face record; vertex/element geometry index only
+facet-record:0x47,store-facet,1691,61,9,10,no,decode mesh face record; vertex/element geometry index only
+facet-record:0x48,store-facet,0,0,0,0,no,decode mesh face record; vertex/element geometry index only
+facet-record:0x49,store-facet,22246,31,0,0,no,decode mesh face record; vertex/element geometry index only
+facet-record:0x4a,store-facet,15304,129,3,3,no,decode mesh face record; vertex/element geometry index only
+facet-record:0x4b,store-facet,1001,84,13,14,no,decode mesh face record; vertex/element geometry index only
+facet-record:0x4c,store-facet,971,80,6,6,no,decode mesh face record; vertex/element geometry index only
+facet-record:0x4d,store-facet,511,58,2,3,no,decode mesh face record; vertex/element geometry index only
+facet-record:0x4e,store-facet,950,81,12,11,no,decode mesh face record; vertex/element geometry index only
+facet-record:0x4f,store-facet,1456,101,7,7,no,decode mesh face record; vertex/element geometry index only
+facet-record:0x50,store-facet,94,4,1,1,no,decode mesh face record; vertex/element geometry index only
+facet-record:0x51,store-facet,157,4,0,0,no,decode mesh face record; vertex/element geometry index only
+store-edge-list:0101,store-edge-list,768,118,46,46,no,unwrapped 01 01 polyline list; vertex-rank references only
+store-wrapper:0000,store-wrapper,99,99,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:0001,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:0062,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:0101,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:0102,store-wrapper,611,122,46,44,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:0106,store-wrapper,941,145,69,67,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:1024,store-wrapper,2,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:4300,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:bc00,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff00,store-wrapper,5,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff01,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff02,store-wrapper,7,7,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff04,store-wrapper,3,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff05,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff06,store-wrapper,5,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff07,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff08,store-wrapper,6,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff09,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff0a,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff0c,store-wrapper,3,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff0e,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff0f,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff10,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff11,store-wrapper,6,6,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff12,store-wrapper,7,7,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff13,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff14,store-wrapper,9,8,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff15,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff16,store-wrapper,6,6,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff18,store-wrapper,6,6,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff1a,store-wrapper,7,7,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff1c,store-wrapper,5,4,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff1e,store-wrapper,3,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff1f,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff20,store-wrapper,4,4,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff21,store-wrapper,5,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff22,store-wrapper,12,9,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff23,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff24,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff26,store-wrapper,5,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff27,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff28,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff29,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff2a,store-wrapper,5,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff2b,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff2c,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff2d,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff2e,store-wrapper,4,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff30,store-wrapper,11,8,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff32,store-wrapper,6,6,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff33,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff34,store-wrapper,41,16,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff36,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff37,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff38,store-wrapper,5,4,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff3a,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff3c,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff3e,store-wrapper,6,4,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff3f,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff40,store-wrapper,5,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff41,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff42,store-wrapper,5,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff43,store-wrapper,4,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff44,store-wrapper,6,6,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff45,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff46,store-wrapper,28,11,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff48,store-wrapper,11,10,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff49,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff4b,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff4c,store-wrapper,4,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff4d,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff4e,store-wrapper,7,6,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff4f,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff50,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff51,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff52,store-wrapper,6,6,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff53,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff55,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff56,store-wrapper,5,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff57,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff58,store-wrapper,4,4,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff59,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff5a,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff5b,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff5c,store-wrapper,5,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff60,store-wrapper,11,10,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff61,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff62,store-wrapper,5,4,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff63,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff64,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff65,store-wrapper,4,4,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff66,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff68,store-wrapper,5,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff69,store-wrapper,4,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff6a,store-wrapper,7,7,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff6d,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff6e,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff70,store-wrapper,10,10,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff71,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff72,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff74,store-wrapper,4,4,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff76,store-wrapper,7,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff78,store-wrapper,5,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff7a,store-wrapper,9,6,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff7b,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff7c,store-wrapper,4,4,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff7d,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff7e,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff80,store-wrapper,10,9,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff81,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff82,store-wrapper,5,4,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff83,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff84,store-wrapper,10,10,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff85,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff86,store-wrapper,6,6,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff87,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff88,store-wrapper,5,4,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff89,store-wrapper,2,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff8a,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff8c,store-wrapper,9,8,1,1,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff8d,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff8e,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff8f,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff90,store-wrapper,5,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff91,store-wrapper,5,4,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff92,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff94,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff97,store-wrapper,7,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff98,store-wrapper,5,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff99,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff9a,store-wrapper,6,4,1,1,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff9c,store-wrapper,4,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff9e,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ff9f,store-wrapper,4,4,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffa0,store-wrapper,5,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffa1,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffa2,store-wrapper,7,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffa3,store-wrapper,2,1,1,1,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffa4,store-wrapper,6,6,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffa7,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffa8,store-wrapper,4,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffaa,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffac,store-wrapper,5,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffad,store-wrapper,6,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffae,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffaf,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffb0,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffb1,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffb2,store-wrapper,4,4,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffb4,store-wrapper,4,4,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffb5,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffb6,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffb7,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffb8,store-wrapper,11,8,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffb9,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffbc,store-wrapper,7,6,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffbd,store-wrapper,8,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffbe,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffbf,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffc0,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffc2,store-wrapper,10,8,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffc4,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffc5,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffc6,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffc8,store-wrapper,6,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffc9,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffca,store-wrapper,6,6,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffcb,store-wrapper,2,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffcc,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffcd,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffce,store-wrapper,4,4,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffcf,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffd0,store-wrapper,9,9,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffd2,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffd3,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffd4,store-wrapper,7,7,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffd5,store-wrapper,8,7,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffd6,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffd7,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffd8,store-wrapper,4,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffd9,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffda,store-wrapper,4,4,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffdc,store-wrapper,4,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffde,store-wrapper,5,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffdf,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffe0,store-wrapper,4,4,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffe1,store-wrapper,8,6,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffe2,store-wrapper,4,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffe3,store-wrapper,3,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffe4,store-wrapper,7,6,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffe5,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffe6,store-wrapper,3,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffe8,store-wrapper,5,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffea,store-wrapper,5,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffeb,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffec,store-wrapper,5,5,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffed,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffee,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffef,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:fff0,store-wrapper,35,22,1,1,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:fff2,store-wrapper,6,6,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:fff4,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:fff5,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:fff6,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:fff7,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:fff8,store-wrapper,3,3,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:fffa,store-wrapper,4,4,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:fffb,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:fffc,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:fffd,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:fffe,store-wrapper,1,1,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-wrapper:ffff,store-wrapper,2,2,0,0,no,"wrapper payload (point/edge indices or count), no record ids"
+store-token-node,store-node,3693,146,50,48,no,node header/table/counts + element indices
+store-node-record:0404fdff,store-node,9154,146,1,1,no,scene-graph node payload; no shell-id field decoded
+e5-record:0x00,e5-topology,32526,78,0,0,no,E5 record-id references; no shell record class
+e5-record:0x01,e5-topology,936,78,49,48,no,E5 record-id references; no shell record class
+e5-record:0x08,e5-topology,1484,78,0,0,no,E5 record-id references; no shell record class
+e5-record:0x09,e5-topology,34575,78,0,0,no,E5 record-id references; no shell record class
+e5-record:0x0a,e5-topology,181,20,2,3,no,E5 record-id references; no shell record class
+e5-record:0x0c,e5-topology,365,20,0,0,no,E5 record-id references; no shell record class
+e5-record:0x0d,e5-topology,56391,78,0,0,no,E5 record-id references; no shell record class
+e5-record:0x0e,e5-topology,164171,78,0,0,no,E5 record-id references; no shell record class
+e5-record:0x64,e5-topology,324,22,1,1,no,E5 record-id references; no shell record class
+e5-record:0x78,e5-topology,1,1,0,0,no,E5 record-id references; no shell record class
+e5-record:0x82,e5-topology,16,4,1,1,no,E5 record-id references; no shell record class
+e5-record:0x96,e5-topology,142703,78,0,0,no,E5 record-id references; no shell record class
+e5-record:0x97,e5-topology,4138,61,3,3,no,E5 record-id references; no shell record class
+e5-record:0xa0,e5-topology,27474,62,0,0,no,E5 record-id references; no shell record class
+e5-record:0xaa,e5-topology,89,1,0,0,no,E5 record-id references; no shell record class
+e5-record:0xbf,e5-topology,323,11,0,0,no,E5 record-id references; no shell record class
+e5-record:0xc0,e5-topology,7319,78,0,0,no,E5 record-id references; no shell record class
+e5-record:0xc1,e5-topology,92247,72,1,1,no,E5 record-id references; no shell record class
+e5-record:0xc8,e5-topology,17994,78,0,0,no,E5 record-id references; no shell record class
+e5-record:0xc9,e5-topology,11614,61,1,2,no,E5 record-id references; no shell record class
+e5-record:0xca,e5-topology,365,16,0,0,no,E5 record-id references; no shell record class
+e5-record:0xcb,e5-topology,2081,19,0,2,no,E5 record-id references; no shell record class
+e5-record:0xcc,e5-topology,2886,20,0,0,no,E5 record-id references; no shell record class
+e5-record:0xd2,e5-topology,9,2,0,0,no,E5 record-id references; no shell record class
+e5-record:0xd3,e5-topology,1,1,0,0,no,E5 record-id references; no shell record class
+e5-record:0xd4,e5-topology,75,4,0,0,no,E5 record-id references; no shell record class
+e5-record:0xd6,e5-topology,1,1,0,0,no,E5 record-id references; no shell record class
+e5-record:0xd7,e5-topology,1,1,0,0,no,E5 record-id references; no shell record class
+e5-record:0xe7,e5-topology,6159,53,0,0,no,E5 record-id references; no shell record class
+e5-record:0xf1,e5-topology,72,5,0,0,no,E5 record-id references; no shell record class
+e5-record:0xf3,e5-topology,16,2,0,0,no,E5 record-id references; no shell record class
+e5-record:0xf4,e5-topology,2477,78,1,0,no,E5 record-id references; no shell record class
+e5-record:0xf6,e5-topology,866,22,0,0,no,E5 record-id references; no shell record class
+e5-record:0xfb,e5-topology,4,1,0,0,no,E5 record-id references; no shell record class
+e5-record:0xfe,e5-topology,55397,78,0,0,no,E5 record-id references; no shell record class
+e5-record:0xff,e5-topology,83664,78,0,0,no,E5 record-id references; no shell record class
