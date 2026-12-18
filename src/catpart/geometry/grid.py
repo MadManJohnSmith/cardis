@@ -606,6 +606,16 @@ def scan_part(data) -> GridScan:
     ``shaped`` counts the runs with a ``>=3x3`` grid reading — only those
     make the grid path the part's owner.  A shaped grid that fails a
     gate is counted as refused with its named reason, never emitted.
+
+    Kept, not retired (N-622 #908, dyn-819): on the 1,381 Dev parts the
+    export reaches this scan on 223 parts and finds no shaped grid on any
+    of them, so neither this route nor :func:`_relaxed_triangles` changes
+    a Dev export.  129 Dev parts carry grids that an earlier rung (the
+    store path or the a5/E5 surface route) owns, and the one refused
+    candidate of the 1,442-part census does not recur on Dev.  Pinned by
+    the fixtures ``geometry-point-grid`` (meshed + relaxed arms) and
+    ``geometry-point-grid-stalled`` (relaxed arm alone), in Python, Rust
+    and the fidelity matrix.
     """
     region_list = regions(data)
     block = region_list[0][0] if region_list else None

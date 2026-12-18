@@ -35,7 +35,8 @@ Write `none` where a section does not apply (and say why in one line).
 
 ## Commands run and where
 
-<!-- Each command and where it ran: `VM` (cloud-build) or `local`, per AGENTS.md "Build VM". -->
+<!-- Each command and where it ran: `VM` (cloud-build) or `local`, per AGENTS.md "Build VM".
+     Put each command in a code span: scripts/agents/verify_pr.py re-runs them from here. -->
 
 ## What this does NOT show
 

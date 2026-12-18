@@ -63,7 +63,11 @@ PUBLISHED_REFS = (
     "origin/t3/dyn-417-dyn398-recount",
 )
 PUBLISHED_CSV = "docs/evidence/data/dyn-417-dyn398-recount-checks.csv"
-OUT = ROOT / "docs/evidence/data/dyn-433-dyn417-recount-checks.csv"
+# N-103 (#802): the pre-N-103 CSV stays byte-identical; this recount writes and
+# checks dyn-806's superseding copy (build_dyn806_n103_supersedes_dyn142_recounts.py).
+from build_dyn806_n103_supersedes_dyn142_recounts import as_published, supersede, superseding_csv  # noqa: E402
+
+OUT = superseding_csv(ROOT / "docs/evidence/data/dyn-433-dyn417-recount-checks.csv")
 
 COLUMNS = ("check_id", "category", "subject", "description", "expected", "observed", "result")
 STUB = b"placeholder"
@@ -473,9 +477,9 @@ def main() -> int:
     mode.add_argument("--out", type=Path, default=None, help="write the checks CSV to this path")
     args = parser.parse_args()
 
-    rows = build()
+    rows = supersede(build(), OUT)
     mismatch = any(row["result"].split(" ")[0] == "MISMATCH" for row in rows)
-    published_ok = compare_published(rows)
+    published_ok = compare_published(as_published(rows, OUT))
 
     if args.build:
         write_rows(rows, OUT)

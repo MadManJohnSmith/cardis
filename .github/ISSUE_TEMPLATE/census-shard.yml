@@ -1,0 +1,84 @@
+name: Census shard
+description: Run one measurement over one slice of a part list and commit the per-part CSV. Moves no metric.
+title: "N-XXX · Census <what> — shard K/N (rows A–B)"
+labels: ["needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A shard measures; it does not change the emitter, the runner or a tolerance. Sibling shards are separate issues under the same parent, and together they cover the whole list. See `docs/agents/issue-tracker.md`.
+  - type: input
+    id: plan-id
+    attributes:
+      label: Plan ID
+      placeholder: N-421
+    validations:
+      required: true
+  - type: input
+    id: parent
+    attributes:
+      label: Parent
+      placeholder: "#846"
+    validations:
+      required: true
+  - type: input
+    id: shard
+    attributes:
+      label: Shard
+      description: "K of N, the row range, the list it slices and how the list is ordered."
+      placeholder: "Shard 1 of 4: rows 1–41 of list `X/unf/uncensused` (162 parts, sorted by sha256)"
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: Which earlier census this extends, with its evidence note and CSV, and the committed CSV the list is generated from (the frame, for example N-401).
+    validations:
+      required: true
+  - type: textarea
+    id: parts
+    attributes:
+      label: Parts list
+      description: The shard's parts, one per line as `sha12  local_path  [extra]`, generated from a committed CSV. Dev only (ADR-0005).
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduce
+      description: The exact measurement command for this shard, with its row range, from the repo root.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: done-when
+    attributes:
+      label: Done when
+      description: The committed CSV columns and per-class counts for the shard, and how the union of all shards is checked against the list.
+    validations:
+      required: true
+  - type: input
+    id: blocked-by
+    attributes:
+      label: Blocked by
+      description: Usually the issue that regenerates the list, or "none".
+      placeholder: "#837"
+    validations:
+      required: true
+  - type: textarea
+    id: agent-spec
+    attributes:
+      label: agent-spec block
+      description: Optional until triage. Format in `docs/agents/agent-spec.md`.
+      value: |
+        ```agent-spec
+        {
+          "allowed_paths": ["docs/evidence/data/**", "docs/evidence/*.md", "scripts/triage/**", "tests/**"],
+          "done_check": "",
+          "metric_effect": "none",
+          "blocked_by": [],
+          "size": "S"
+        }
+        ```

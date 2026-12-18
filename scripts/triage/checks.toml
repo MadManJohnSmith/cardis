@@ -5,6 +5,27 @@
 # must have an entry here (tests/test_checks_registry.py).
 
 [[check]]
+script = "scripts/agents/ab_run.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/agents/change_eval.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/agents/check_recount_policy.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/agents/dyn_ids.py"
 args = ["--check"]
 corpus_free = true
@@ -430,6 +451,188 @@ seconds = 0.2
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn804_n630_display_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn805_rename_integrity_fields.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn806_n103_supersedes_dyn142_recounts.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn810_p50_negative_map.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn811_stale_parameter_edit.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn815_sibling_oracles.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn816_circle_orientation.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn818_l2_decision_tree.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.8
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn822_empty_mesh_render_check.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn825_reference_plane_no_bounded_face.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn829_n603_polyline_recount.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn831_figure_provenance.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn837_embedded_previews.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn840_wireframe_only_detector.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn842_no_e5_topology_verdicts.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn843_container_kind_probe.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn844_n416_empty_pool.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn845_n234_bagrep_cube.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn846_n260_duplicate_models.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn847_n430_bspline_subtypes.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn848_n232_section_profiles.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn849_n240_no_link_shadow.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn850_n210_store_topology.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn851_n462_ledstrips_export_profile.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn852_n305_srf07_extrusion_store.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/census_srf08_store_bsplines.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/check_assembly_graph_csvs.py"
 args = []
 corpus_free = true
@@ -455,6 +658,13 @@ script = "scripts/triage/check_brep_audit_csvs.py"
 args = []
 corpus_free = true
 seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_cadmpeg_records_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
 status = "green"
 
 [[check]]
@@ -619,6 +829,13 @@ seconds = 0.2
 status = "green"
 
 [[check]]
+script = "scripts/triage/check_manifest_magic_dispositions.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/check_mesh_gap2_csvs.py"
 args = []
 corpus_free = true
@@ -633,7 +850,70 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/check_n411_ncs_shards.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_n421_census_shards.py"
+args = []
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_n428_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/check_n448_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_n471_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_n472_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_n473_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_n474_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_n475_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_n476_csvs.py"
 args = []
 corpus_free = true
 seconds = 0.1
@@ -669,6 +949,13 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/check_parameter_gap_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_readme_l2_prose.py"
 args = []
 corpus_free = true
 seconds = 0.1
@@ -759,6 +1046,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/coverage_field_t3.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
 script = "scripts/triage/diag_dyn131_negative_volume.py"
 args = ["--check"]
 corpus_free = true
@@ -802,7 +1096,7 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/dyn276_f1_kind23_evidence.py"
-args = ["--check"]
+args = ["--check", "--kind", "all"]
 corpus_free = true
 seconds = 0.1
 status = "green"
@@ -815,7 +1109,63 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/dyn812_dedup_runtime_share.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn820_crv06_bspline_curves.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn821_release_twin_alignment.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn826_srf06_revolution_store.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn828_extended_area_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn832_crv08_trim_pcurves.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/estimate_dyn279_exact_refresh.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/gen_exact_surfaces_parity.py"
+args = ["--check"]
+corpus_free = false
+seconds = 11.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/measure_dyn830_tail_catalog_lossless.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
@@ -850,10 +1200,24 @@ seconds = 0.8
 status = "green"
 
 [[check]]
+script = "scripts/triage/n501_tr1700_product_failure.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/probe_dyn127_lm_budget.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/probe_dyn817_uv_surface_eval.py"
+args = ["--check"]
+corpus_free = false
+seconds = 8.9
 status = "green"
 
 [[check]]

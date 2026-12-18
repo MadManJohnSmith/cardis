@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from catpart.brep import exact_solid
 from catpart.brep.exact_solid import (
     FaceGroup,
     FaceSurface,
@@ -375,12 +376,40 @@ def test_torus_half_emits_periodic_bounds_and_two_circle_caps() -> None:
     assert counts["FACE_OUTER_BOUND"] == 2
 
 
-def test_full_sphere_face_without_a_seam_is_refused_by_name() -> None:
+def test_full_sphere_face_without_a_seam_is_refused_by_name(monkeypatch) -> None:
+    # N-473: the refusal is the switch-off arm of the seam synthesis.
+    monkeypatch.setattr(exact_solid, "SPHERE_CLOSED_SEAM", False)
     vertices, groups, surfaces = _full_sphere()
     export = _render(vertices, groups, surfaces, "full_sphere")
     assert export.refusal == "sphere-pole-degenerate"
     assert export.step_text == ""
     assert "seam" in " ".join(export.metadata["annotations"])
+
+
+def test_full_sphere_face_emits_one_meridian_seam() -> None:
+    # N-473: a lone closed sphere gets the OCCT seam form, one half circle
+    # from pole to pole used once each way in one loop.
+    vertices, groups, surfaces = _full_sphere()
+    export = _render(vertices, groups, surfaces, "full_sphere")
+    assert export.refusal is None
+    counts = export.metadata["entity_counts"]
+    assert counts["SPHERICAL_SURFACE"] == 1
+    assert counts["ADVANCED_FACE"] == 1
+    assert counts["FACE_OUTER_BOUND"] == 1
+    assert counts["EDGE_CURVE"] == 1
+    assert counts["CIRCLE"] == 1
+    assert counts["ORIENTED_EDGE"] == 2
+    assert counts["VERTEX_POINT"] == 2
+
+
+@requires_occ
+def test_full_sphere_face_validates_against_real_occt() -> None:
+    vertices, groups, surfaces = _full_sphere()
+    export = _render(vertices, groups, surfaces, "full_sphere")
+    assert export.refusal is None
+    result = _validate(export, vertices, groups)
+    assert result.ok, result.refusal
+    assert result.rule1_ok and result.rule2_ok and result.rule3_ok
 
 
 def test_full_torus_face_without_a_seam_is_refused_by_name() -> None:

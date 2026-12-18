@@ -219,6 +219,72 @@
       "required": ["L1", "L2", "L3"],
       "additionalProperties": true
     },
+    "adjusted": {
+      "type": ["object", "null"],
+      "description": "Reported, NON-GATING adjusted scalars (#801, N-102): the raw L1/L2 denominators with documented negatives from committed evidence CSVs credited (already-passing rows are not double-counted). Null when the repository carries no committed documented-negative CSVs. The raw scalars are unchanged and the no-regret gate never reads this field. Absent in rows emitted before N-102.",
+      "properties": {
+        "L1": {
+          "type": "object",
+          "properties": {
+            "dev": {
+              "type": "object",
+              "properties": {
+                "rate": { "type": "number", "minimum": 0, "maximum": 1 },
+                "clean": { "type": "integer", "minimum": 0 },
+                "total": { "type": "integer", "minimum": 1 },
+                "credited": { "type": "integer", "minimum": 0 }
+              },
+              "required": ["rate", "clean", "total", "credited"],
+              "additionalProperties": true
+            },
+            "held-out": {
+              "type": "object",
+              "properties": {
+                "rate": { "type": "number", "minimum": 0, "maximum": 1 },
+                "clean": { "type": "integer", "minimum": 0 },
+                "total": { "type": "integer", "minimum": 1 },
+                "credited": { "type": "integer", "minimum": 0 }
+              },
+              "required": ["rate", "clean", "total", "credited"],
+              "additionalProperties": true
+            }
+          },
+          "required": ["dev", "held-out"],
+          "additionalProperties": true
+        },
+        "L2": {
+          "type": ["object", "null"],
+          "properties": {
+            "dev": {
+              "type": "object",
+              "properties": {
+                "rate": { "type": "number", "minimum": 0, "maximum": 1 },
+                "pass": { "type": "integer", "minimum": 0 },
+                "total": { "type": "integer", "minimum": 1 },
+                "credited": { "type": "integer", "minimum": 0 }
+              },
+              "required": ["rate", "pass", "total", "credited"],
+              "additionalProperties": true
+            },
+            "held-out": {
+              "type": "object",
+              "properties": {
+                "rate": { "type": "number", "minimum": 0, "maximum": 1 },
+                "pass": { "type": "integer", "minimum": 0 },
+                "total": { "type": "integer", "minimum": 1 },
+                "credited": { "type": "integer", "minimum": 0 }
+              },
+              "required": ["rate", "pass", "total", "credited"],
+              "additionalProperties": true
+            }
+          },
+          "required": ["dev", "held-out"],
+          "additionalProperties": true
+        }
+      },
+      "required": ["L1", "L2"],
+      "additionalProperties": true
+    },
     "report": {
       "type": "string",
       "minLength": 1,

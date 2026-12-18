@@ -1,0 +1,18 @@
+diff --git a/port/src/geometry/composite.rs b/port/src/geometry/composite.rs
+index affc14e..07fd079 100644
+--- a/port/src/geometry/composite.rs
++++ b/port/src/geometry/composite.rs
+@@ -3681,12 +3681,7 @@ pub fn decode_composite_store(
+     // duplicate unordered triples (COORDINATE identity across the
+     // store's disjoint index spaces) resolve it, so a passing store's
+     // mesh is never touched.
+-    chosen.triangles = apply_unordered_dedup(
+-        chosen.triangles,
+-        &mut chosen.info,
+-        &chosen.points,
+-        &chosen.space_offsets,
+-    );
++    // dyn-812 measurement toggle: stage-15 dedup call removed (local build only).
+     // The re-listed-keep skip (Fase 3 L1, #70; the S5 root-cause
+     // investigation): a kept primary loop is the NX->CATIA writer's
+     // re-listed skin — the same facets the surviving mesh already

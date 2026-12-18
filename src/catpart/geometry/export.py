@@ -1103,7 +1103,8 @@ def _display_fallback(
     ``33 3X`` curve records inside the located store bodies and the
     ``CATPrtCont`` regions — are returned as ``points`` (flat f32 xyz) and
     ``curve_segments`` (flat pairs of point indices, only where the
-    ``33 32`` law pins ``P -> P+Q``) on the summary's
+    ``33 32`` law pins ``P -> P+Q`` or a ``01 01`` polyline record's
+    references resolve in a clean pool, N-603) on the summary's
     ``no_surface_display`` block.  Nothing is triangulated, welded or
     joined.  A part with no displayable carrier keeps its pre-display
     classification (``original``), or its vertices-only success when the
@@ -1200,6 +1201,17 @@ def _display_summary(previous, scan, tree, grid_scan) -> tuple[dict, list, list]
             "docs/evidence/2026-11-19-bagrep.md)",
         }
     )
+    if scan.polyline_segments:
+        # Additive, only where a list resolved: the sentence above names
+        # the 33 32 law as the only segment source, which stays true on
+        # every part without a resolved 01 01 record.
+        warnings[-1]["detail"] += (
+            f"; plus {scan.polyline_segments} segments from "
+            f"{scan.polyline_records - scan.polyline_skipped} 01 01 "
+            "polyline records whose references are read as the clean "
+            "pool's lexicographic ranks (E3 grammar; F2 numbering, a "
+            "candidate reading for these lists, dyn-829)"
+        )
     if grid_scan.has_candidates and grid_scan.refused:
         refusals = ", ".join(
             f"{reason}={count}" for reason, count in grid_scan.refusals

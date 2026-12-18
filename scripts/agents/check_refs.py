@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check the references in an issue, a PR body or a new note (N-930, #946).
 
-Six rules, each checked against the repo at one git ref (default `HEAD`):
+Seven rules, each checked against the repo at one git ref (default `HEAD`):
 
 - path: every backticked repo path exists (a file or a directory);
 - symbol: every backticked `path::name` resolves to a definition in that
@@ -15,7 +15,14 @@ Six rules, each checked against the repo at one git ref (default `HEAD`):
 - dyn: every `dyn-<n>` cited has a committed artefact, i.e. a path at the
   ref whose name carries `dyn-<n>` or `dyn<n>` (an evidence note, its data,
   a triage script or a test), or a `docs/evidence/` note whose title (its
-  first `# ` line) names `dyn-<n>` first, as in `# ... (dyn-52, ...)`.
+  first `# ` line) names `dyn-<n>` first, as in `# ... (dyn-52, ...)`;
+- rate (PR bodies only, N-942): every percentage on a line that names a
+  baselined metric (`L1`, `L2`, `L3`, `exact`, `parity`) equals, at the
+  precision it is printed with, the rate of one entry of
+  `fitness/baselines.json` at the ref.  A line that carries `shadow:` and an
+  `ab-*.csv` path is a shadow A/B figure, exempt with the rest of its
+  paragraph.  L3 has no rate there: it is construct coverage, so any L3
+  percentage is flagged unless it equals another baseline's.
 
 Fenced code blocks and HTML comments are skipped.  A backticked token
 counts as a repo path when its first segment is a top-level entry of the
@@ -24,7 +31,7 @@ found by its base name anywhere in the repo.  Globs and placeholders
 (`*`, `<n>`, `…`) are skipped.
 
 Usage:
-    check_refs.py [--ref <sha>] <file-or-->...      # `-` reads stdin
+    check_refs.py [--ref <sha>] [--rates] <file-or-->...   # `-` reads stdin
     check_refs.py --event "$GITHUB_EVENT_PATH" --notes-added-since HEAD^1
 
 Exit 0 when nothing is found, 1 when something is (one line each), 2 on a
@@ -36,6 +43,7 @@ Standard library only, so CI needs no install.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -43,6 +51,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
 from functools import cache
 from pathlib import Path
 
@@ -70,6 +79,41 @@ _ISSUE = re.compile(r"(?<![\w&#/])#(\d+)\b")
 _EVIDENCE = re.compile(r"(?<![\w./-])docs/evidence/[A-Za-z0-9_./-]*")
 _DYN = re.compile(r"(?<![\w-])dyn-(\d+)\b")
 _DYN_IN_PATH = re.compile(r"dyn-?(\d+)(?!\d)")
+BASELINES_PATH = "fitness/baselines.json"
+_RATE = re.compile(r"(?<![\w.,])(\d+(?:\.\d+)?)\s?%")
+_METRIC = re.compile(r"(?<![\w-])(?:L[123]|(?i:exact|parity))(?![\w-])")
+_SHADOW = re.compile(r"(?i)\bshadow:")
+_AB_CSV = re.compile(r"(?<![\w-])ab-[A-Za-z0-9_.-]*\.csv\b")
+
+
+@dataclass(frozen=True)
+class Baseline:
+    """One locked figure of `fitness/baselines.json` that has a rate."""
+
+    id: str
+    count: int
+    total: int
+
+    def matches(self, printed: str) -> bool:
+        """True when `printed` (`92.7`, `92.69`) is this rate at its precision."""
+        decimals = len(printed.partition(".")[2])
+        rate = (Decimal(100 * self.count) / Decimal(self.total)).quantize(
+            Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP
+        )
+        return rate == Decimal(printed)
+
+
+def load_baselines(repo: Repo) -> list[Baseline] | None:
+    """The baselines with a rate at the repo's ref; None when the file is absent."""
+    lines = repo.lines(BASELINES_PATH)
+    if not lines:
+        return None
+    doc = json.loads("\n".join(lines))
+    return [
+        Baseline(b["id"], int(b["count"]), int(b["total"]))
+        for b in doc["baselines"]
+        if b.get("pct") is not None
+    ]
 
 
 @dataclass(frozen=True)
@@ -257,11 +301,13 @@ def check_text(
     repo: Repo,
     issue_exists: Callable[[int], bool | None] | None = None,
     base_dir: str | None = None,
+    baselines: list[Baseline] | None = None,
 ) -> tuple[list[Finding], list[str]]:
     """Findings in `text`, and notes about what could not be checked.
 
     `issue_exists(n)` answers True/False/None (unknown) for `#n`; None skips
     the issue rule.  `base_dir` is the repo directory of the checked file.
+    `baselines` turns the rate rule on (PR bodies); None skips it.
     """
     findings: list[Finding] = []
     notes: list[str] = []
@@ -273,10 +319,21 @@ def check_text(
             findings.append(Finding(rule, line, message))
 
     context: str | None = None  # last existing backticked file in this paragraph
+    shadow = False  # this paragraph carries a `shadow:` label with an ab-*.csv path
     issues: dict[int, int] = {}
     for num, line in visible_lines(text):
         if not line.strip():
             context = None
+            shadow = False
+        if baselines is not None:
+            shadow = shadow or bool(_SHADOW.search(line) and _AB_CSV.search(line))
+            if not shadow and _METRIC.search(line):
+                for m in _RATE.finditer(line):
+                    printed = m.group(1)
+                    if not any(b.matches(printed) for b in baselines):
+                        report("rate", num, printed,
+                               f"{printed}% matches no rate in {BASELINES_PATH}; quote a baseline, "
+                               "or label an A/B figure `shadow:` with its ab-*.csv path")
         for m in _CODE_SPAN.finditer(line):
             span = m.group(2)
             line_ref = _LINE_AFTER.match(line, m.end())
@@ -409,21 +466,21 @@ def added_notes(base: str, ref: str, root: Path = ROOT) -> list[str]:
     return sorted(p for p in proc.stdout.split("\0") if p.endswith(".md"))
 
 
-def sources(args: argparse.Namespace, repo: Repo) -> Iterable[tuple[str, str, str | None]]:
-    """(label, text, repo path or None) for each input."""
+def sources(args: argparse.Namespace, repo: Repo) -> Iterable[tuple[str, str, str | None, bool]]:
+    """(label, text, repo path or None, is a PR body) for each input."""
     if args.event:
-        yield "PR body", body_from_event(args.event), None
+        yield "PR body", body_from_event(args.event), None, True
     for name in args.files:
         if name == "-":
-            yield "stdin", sys.stdin.read(), None
+            yield "stdin", sys.stdin.read(), None, args.rates
         else:
             file = Path(name).resolve()
             inside = file.is_relative_to(repo.root)
             rel = file.relative_to(repo.root).as_posix() if inside else None
-            yield name, file.read_text(encoding="utf-8"), rel
+            yield name, file.read_text(encoding="utf-8"), rel, args.rates
     if args.notes_added_since:
         for path in added_notes(args.notes_added_since, repo.ref, repo.root):
-            yield path, "\n".join(repo.lines(path)), path
+            yield path, "\n".join(repo.lines(path)), path, False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -438,6 +495,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="owner/name for #<n> lookups")
     parser.add_argument("--no-github", action="store_true", help="do not look up #<n> on GitHub")
     parser.add_argument("--report-only", action="store_true", help="report findings but exit 0")
+    parser.add_argument("--rates", action="store_true",
+                        help=f"read the files/stdin as PR bodies: also check rates against {BASELINES_PATH}")
     parser.add_argument("--github-annotations", action="store_true",
                         help="also print ::warning/::error workflow commands")
     args = parser.parse_args(argv)
@@ -447,12 +506,15 @@ def main(argv: list[str] | None = None) -> int:
     repo = Repo(args.ref, args.root.resolve())
     lookup = None if args.no_github else gh_issue_exists(args.repo)
     blocking = not args.report_only
+    baselines = load_baselines(repo)
     total = 0
     labels = []
-    for label, text, path in sources(args, repo):
+    for label, text, path, pr_body in sources(args, repo):
         labels.append(label)
         base_dir = str(Path(path).parent) if path else None
-        findings, notes = check_text(text, repo, lookup, base_dir)
+        findings, notes = check_text(text, repo, lookup, base_dir, baselines if pr_body else None)
+        if pr_body and baselines is None:
+            notes.append(f"rates not checked: no {BASELINES_PATH} at {repo.ref}")
         total += len(findings)
         for f in findings:
             print(f"{label}:{f.line}: [{f.rule}] {f.message}")

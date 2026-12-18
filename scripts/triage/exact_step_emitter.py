@@ -69,6 +69,7 @@ from catpart.brep.exact_types import (
 )
 from catpart.brep.shell_closure import close_shells
 from catpart.brep.sliver_absorb import absorb_slivers, sliver_reasons
+from catpart.brep.store_face_fallback import fit_unfitted_from_store
 from catpart.brep.surface_fit import refine_face_groups
 from catpart.geometry.export import export_mesh_with_faces
 from catpart.geometry.surface import decode_exact_surfaces
@@ -324,6 +325,7 @@ def _emit_from_groups(
     decoded_surfaces: Sequence[object] = (),
     decoded_error: str | None = None,
     store_circles: Sequence[tuple[Sequence[float], float]] = (),
+    store_circle_index: Sequence[object] = (),
 ) -> tuple[ExactStepExport, list[Triangle]]:
     """Fit, re-index and render already-exported mesh geometry.
 
@@ -460,6 +462,19 @@ def _emit_from_groups(
             base["sliver_absorb"] = absorption.stats
             base["sliver_absorbed_group_count"] = len(refined)
 
+        if store_circle_index:
+            # N-428: groups the ladder left unfitted get one more try from
+            # coaxial store-circle pairs, at the unchanged ``tol_mm`` gate.
+            try:
+                fitted, store_stats = fit_unfitted_from_store(
+                    vertices, refined, fitted, store_circle_index, tol_mm=tol_mm
+                )
+            except TimeoutError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - the fallback is fail-closed
+                store_stats = {"error": f"{type(exc).__name__}: {exc}"}
+            base["store_face_fallback"] = store_stats
+
         rewritten, surfaces, stats = _reindex_face_keys(refined, fitted)
         base.update(stats)
         if require_identity_face_ids and stats["reindexed_faces"]:
@@ -542,6 +557,7 @@ def emit_exact_step(
     rescue_no_closed_shell: bool = True,
     use_decoded_surfaces: bool = True,
     use_store_circles: bool = True,
+    use_store_faces: bool = True,
 ) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
     """Emit one CATPart as an exact STEP solid (corpus-runner contract).
 
@@ -562,6 +578,11 @@ def emit_exact_step(
     renderer for edges the intersection ladder refuses with
     ``edge-spline-exceeded``; the A/B arm
     ``emit_exact_step_no_store_curves`` turns it off.
+    ``use_store_faces`` (default on, N-428) offers the same index to
+    face groups the fit ladder left unfitted (coaxial circle pairs as
+    exact cylinders/cones or as extra fit seeds, gate unchanged); it
+    needs ``use_store_circles`` and the A/B arm
+    ``emit_exact_step_no_store_faces`` turns it off.
     """
     if absorb_slivers is None:
         absorb_slivers = _env_absorb_slivers()
@@ -569,6 +590,7 @@ def emit_exact_step(
     decoded: tuple[object, ...] = ()
     decoded_error: str | None = None
     store_circles: tuple[tuple[tuple[float, float, float], float], ...] = ()
+    store_circle_index: tuple[object, ...] = ()
     try:
         with open(path, "rb") as handle:
             data = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
@@ -587,6 +609,8 @@ def emit_exact_step(
                 store_circles = tuple(
                     (circle.center, circle.radius) for circle in index.circles
                 )
+                if use_store_faces:
+                    store_circle_index = tuple(index.circles)
             except TimeoutError:
                 raise
             except Exception:  # noqa: BLE001 - the index is an optional seed
@@ -615,6 +639,7 @@ def emit_exact_step(
         decoded_surfaces=decoded,
         decoded_error=decoded_error,
         store_circles=store_circles,
+        store_circle_index=store_circle_index,
     )
     vertex_list = [tuple(float(component) for component in vertex) for vertex in vertices]
     return export, vertex_list, triangle_list
@@ -627,6 +652,105 @@ def emit_exact_step_no_decoded(
     """A/B 'before' arm for dyn-134: the pre-wiring pipeline (no decoded)."""
     kwargs["use_decoded_surfaces"] = False
     return emit_exact_step(path, **kwargs)
+
+
+def emit_exact_step_no_store_faces(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm for N-428: no store-circle face fallback."""
+    kwargs["use_store_faces"] = False
+    return emit_exact_step(path, **kwargs)
+
+
+def emit_exact_step_sense_blind_cylinders(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm for N-474: keep cylinder fits with no outward side."""
+    from catpart.brep import surface_fit
+
+    previous = surface_fit.CYL_REJECT_UNDECIDED_SENSE
+    surface_fit.CYL_REJECT_UNDECIDED_SENSE = False
+    try:
+        return emit_exact_step(path, **kwargs)
+    finally:
+        surface_fit.CYL_REJECT_UNDECIDED_SENSE = previous
+
+
+def emit_exact_step_bspline_loops_by_point_normal(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm for N-475: B-spline loops against one point normal."""
+    from catpart.brep import exact_solid
+
+    previous = exact_solid.BSPLINE_LOOPS_BY_AREA_VECTOR
+    exact_solid.BSPLINE_LOOPS_BY_AREA_VECTOR = False
+    try:
+        return emit_exact_step(path, **kwargs)
+    finally:
+        exact_solid.BSPLINE_LOOPS_BY_AREA_VECTOR = previous
+
+
+def emit_exact_step_direction_bound_chain_split(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm for N-472: closed-chain cuts follow the face's walk."""
+    from catpart.brep import exact_solid
+
+    previous = exact_solid.CLOSED_CHAIN_SPLIT_DIRECTION_FREE
+    exact_solid.CLOSED_CHAIN_SPLIT_DIRECTION_FREE = False
+    try:
+        return emit_exact_step(path, **kwargs)
+    finally:
+        exact_solid.CLOSED_CHAIN_SPLIT_DIRECTION_FREE = previous
+
+
+def emit_exact_step_refuse_interior_cone_apex(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm for N-471: refuse a cone apex interior to its wire."""
+    from catpart.brep import exact_solid
+
+    previous = exact_solid.CONE_APEX_REFUSE_INTERIOR
+    exact_solid.CONE_APEX_REFUSE_INTERIOR = True
+    try:
+        return emit_exact_step(path, **kwargs)
+    finally:
+        exact_solid.CONE_APEX_REFUSE_INTERIOR = previous
+
+
+def emit_exact_step_refuse_closed_sphere(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm for N-473: refuse a closed sphere face (no seam)."""
+    from catpart.brep import exact_solid
+
+    previous = exact_solid.SPHERE_CLOSED_SEAM
+    exact_solid.SPHERE_CLOSED_SEAM = False
+    try:
+        return emit_exact_step(path, **kwargs)
+    finally:
+        exact_solid.SPHERE_CLOSED_SEAM = previous
+
+
+def emit_exact_step_fixed_bspline_nearest_scan(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm for N-476: the fixed 6-step B-spline nearest scan."""
+    from catpart.brep import exact_solid
+
+    previous = exact_solid.BSPLINE_NEAREST_SPAN_SEEDS
+    exact_solid.BSPLINE_NEAREST_SPAN_SEEDS = False
+    try:
+        return emit_exact_step(path, **kwargs)
+    finally:
+        exact_solid.BSPLINE_NEAREST_SPAN_SEEDS = previous
 
 
 def emit_exact_step_no_store_curves(

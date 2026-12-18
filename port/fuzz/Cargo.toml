@@ -1,0 +1,54 @@
+# cargo-fuzz harness for the port's parsers (N-803, #926). A separate
+# package with its own empty workspace, the layout `cargo fuzz init`
+# writes: it is never built by `cargo build`/`test`/`clippy` in port/,
+# and the port crate keeps its dependency set (spec §2.1). Run it with
+# `cargo +nightly fuzz run <target>` from port/ (cargo-fuzz and a
+# nightly toolchain are needed; neither is part of the pinned 1.99.1
+# toolchain). How to run, seeds and the run report:
+# docs/evidence/2026-12-15-dyn-834-parser-fuzz.md.
+[package]
+name = "port-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "AGPL-3.0-only"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+[dependencies.port]
+path = ".."
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "header"
+path = "fuzz_targets/header.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "container_table"
+path = "fuzz_targets/container_table.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "trailer"
+path = "fuzz_targets/trailer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "store_span"
+path = "fuzz_targets/store_span.rs"
+test = false
+doc = false
+bench = false

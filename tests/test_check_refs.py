@@ -123,6 +123,57 @@ def test_dyn_rule(repo):
     ], found
 
 
+REAL_BASELINES = ROOT / "fitness" / "baselines.json"
+
+
+def real_baselines() -> list[checker.Baseline]:
+    doc = json.loads(REAL_BASELINES.read_text(encoding="utf-8"))
+    return [checker.Baseline(b["id"], b["count"], b["total"]) for b in doc["baselines"] if b["pct"] is not None]
+
+
+def test_rate_rule_flags_an_invented_l2_rate_against_the_committed_baselines(repo):
+    # N-942 "Done when": a PR body with an invented "L2 94.1%" is flagged.
+    text = (FIXTURES / "rate.md").read_text(encoding="utf-8")
+    found, _ = checker.check_text(text, repo, baselines=real_baselines())
+    rates = [(f.line, f.message.split()[0]) for f in found if f.rule == "rate"]
+    assert rates == [(4, "94.1%"), (6, "60.87%"), (14, "47.3%")], found
+    assert "matches no rate in fitness/baselines.json" in found[0].message
+
+
+def test_rate_rule_is_off_without_baselines(repo):
+    found, _ = checker.check_text("L2 94.1%", repo)
+    assert found == []
+
+
+def test_baseline_matches_at_the_printed_precision():
+    l2 = checker.Baseline("L2-dev", 1280, 1381)  # 92.6865...
+    assert all(l2.matches(p) for p in ("93", "92.7", "92.69", "92.686"))
+    assert not any(l2.matches(p) for p in ("92.6", "92.68", "92.687", "94.1"))
+
+
+def test_cli_checks_rates_in_the_pr_body_only(mini_repo, tmp_path):
+    (mini_repo / "fitness").mkdir()
+    (mini_repo / "fitness" / "baselines.json").write_text(json.dumps({"baselines": [
+        {"id": "L2-dev", "count": 1280, "total": 1381, "pct": "92.69"},
+        {"id": "L3-decoded", "count": 14, "total": 23, "pct": None},
+    ]}), encoding="utf-8")
+    base = git(mini_repo, "rev-parse", "HEAD")
+    git(mini_repo, "add", "-A")
+    git(mini_repo, "commit", "-q", "-m", "baselines")
+    try:
+        event = tmp_path / "event.json"
+        event.write_text(json.dumps({"pull_request": {"body": "L2 92.69%, then L2 94.1%."}}), encoding="utf-8")
+        proc = run(mini_repo, "--event", str(event))
+        assert proc.returncode == 1 and "PR body:1: [rate] 94.1% matches no rate" in proc.stdout
+        assert "92.69%" not in proc.stdout
+        assert run(mini_repo, "-", stdin="L2 94.1%\n").returncode == 0  # not a PR body
+        assert run(mini_repo, "--rates", "-", stdin="L2 94.1%\n").returncode == 1
+    finally:
+        git(mini_repo, "reset", "-q", "--hard", base)
+    proc = run(mini_repo, "--rates", "-", stdin="L2 94.1%\n")
+    assert proc.returncode == 0 and "rates not checked: no fitness/baselines.json at HEAD" in proc.stdout
+
+
 def run(mini_repo: Path, *args: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, str(SCRIPT), "--root", str(mini_repo), "--no-github", *args],

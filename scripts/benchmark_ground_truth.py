@@ -6,10 +6,20 @@ its REAL fidelity delta instead of a build log impression.
 ``.CATPart`` side: the export seam writes the binary-little-endian PLY
 (:mod:`catpart.geometry.ply`, the shipped exporter — the harness
 consumes the artifact, it never forks the decoder). Reference side:
-``.STL`` (binary or ASCII, size-probed) or ``.OBJ``. ``.STEP`` is
-refused BY NAME: STEP carries B-rep, not tessellation, so a "STEP
-comparison" here would fabricate a mesh — the refusal is a named
-outcome (exit 2, ``step-reference-unsupported``), never a silent skip.
+``.STL`` (binary or ASCII, size-probed), ``.OBJ``, or ``.STEP``/``.STP``.
+STEP carries B-rep, not tessellation, so a STEP reference is meshed by
+OCCT at a PINNED deflection (``STEP_LINEAR_DEFLECTION`` relative,
+``STEP_ANGULAR_DEFLECTION`` rad, sequential ``BRepMesh_IncrementalMesh``)
+and the mesh then goes through the same metrics as an STL. The OCCT
+side runs in ``scripts/ground_truth_step_worker.py`` under the OCCT
+interpreter (``--occ-python``, else ``CATPART_OCC_PYTHON``, else
+``~/.local/share/catpart-occ/bin/python``, else this interpreter when it
+imports ``OCP``), so the harness never imports ``OCP``. No OCCT
+interpreter is a named outcome (exit 2, ``step-reference-unsupported``),
+never a silent skip; a STEP file OCCT cannot read is
+``unreadable-reference``. The pinned deflections and the count of faces
+OCCT left unmeshed travel in the record (``reference_tessellation``),
+because a coarser or partial reference mesh moves ``area_ratio``.
 
 Metrics (all streaming, one pair in flight, no mesh accumulation):
 
@@ -51,7 +61,9 @@ import array
 import csv
 import json
 import math
+import os
 import struct
+import subprocess
 import sys
 import tempfile
 import time
@@ -70,6 +82,19 @@ OUTCOME_EXPORT_FAILURE = "export-failure"
 OUTCOME_EMPTY_MESH = "empty-mesh"
 OUTCOME_STEP_REFUSED = "step-reference-unsupported"
 OUTCOME_UNREADABLE_REFERENCE = "unreadable-reference"
+
+#: The pinned STEP tessellation (OCCT ``BRepMesh_IncrementalMesh``):
+#: linear deflection relative to each edge/face size — the same 1e-3
+#: chord fraction the exporter's surface tessellation uses — and the
+#: OCCT default angular deflection. Changing either changes every
+#: STEP-referenced ``area_ratio``; the record carries both.
+STEP_LINEAR_DEFLECTION = 1e-3
+STEP_ANGULAR_DEFLECTION = 0.5
+
+STEP_SUFFIXES = (".step", ".stp")
+STEP_WORKER = Path(__file__).resolve().with_name("ground_truth_step_worker.py")
+STEP_MESH_MAGIC = b"GTSTEP1\0"
+DEFAULT_OCC_PYTHON = Path.home() / ".local" / "share" / "catpart-occ" / "bin" / "python"
 
 #: The voxel grid's default cell: the reference bbox diagonal / this.
 CELL_DIVISOR = 128
@@ -228,13 +253,93 @@ def _read_obj(path: Path) -> MeshData:
     return mesh
 
 
-def read_reference_mesh(path: Path) -> MeshData:
-    """The reference mesh by extension (STL binary/ASCII, OBJ)."""
+class StepTessellatorUnavailable(RuntimeError):
+    """No OCCT interpreter to mesh a STEP reference with."""
+
+
+def resolve_occ_python(explicit: Path | None = None) -> Path:
+    """The interpreter that runs the STEP worker: ``explicit``, else
+    ``CATPART_OCC_PYTHON``, else the ``catpart-occ`` venv (the
+    exact-STEP validator's resolution order), else this interpreter when
+    it imports ``OCP``. A named path that does not exist is NOT replaced
+    by a fallback: it raises."""
+    if explicit is None:
+        env = os.environ.get("CATPART_OCC_PYTHON")
+        if env:
+            explicit = Path(env).expanduser()
+    if explicit is not None:
+        if not explicit.is_file():
+            raise StepTessellatorUnavailable(f"OCCT interpreter not found at {explicit}")
+        return explicit
+    if DEFAULT_OCC_PYTHON.is_file():
+        return DEFAULT_OCC_PYTHON
+    import importlib.util
+
+    if importlib.util.find_spec("OCP") is not None:
+        return Path(sys.executable)
+    raise StepTessellatorUnavailable(
+        f"no OCCT interpreter: pass --occ-python, set CATPART_OCC_PYTHON, or install {DEFAULT_OCC_PYTHON}"
+    )
+
+
+def _read_step(path: Path, occ_python: Path | None = None) -> tuple[MeshData, dict]:
+    """Mesh a STEP reference with OCCT at the pinned deflection (in the
+    worker subprocess) and read the mesh back. Per-face vertices are
+    merged with the STL corner key, so a STEP reference and an STL of
+    the same mesh give the same vertex set. Returns the mesh and the
+    ``reference_tessellation`` facts."""
+    interpreter = resolve_occ_python(occ_python)
+    with tempfile.TemporaryDirectory(prefix="ground-truth-step-") as scratch:
+        out_path = Path(scratch) / "reference.mesh"
+        result = subprocess.run(
+            [str(interpreter), "-I", str(STEP_WORKER), str(path), str(out_path),
+             repr(STEP_LINEAR_DEFLECTION), repr(STEP_ANGULAR_DEFLECTION)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            detail = result.stderr.strip().splitlines()
+            raise ValueError(detail[-1] if detail else f"{path}: STEP worker exit {result.returncode}")
+        # OCCT prints its own messages to the same stdout, and they can
+        # land after the worker's facts line (C stdio flushes at exit).
+        facts_line = next((line for line in reversed(result.stdout.splitlines()) if line.startswith("{")), None)
+        if facts_line is None:
+            raise ValueError(f"{path}: STEP worker printed no facts line")
+        facts = json.loads(facts_line)
+        mesh = MeshData()
+        with out_path.open("rb") as fh:
+            if fh.read(len(STEP_MESH_MAGIC)) != STEP_MESH_MAGIC:
+                raise ValueError(f"{path}: STEP worker output has no magic")
+            n_vertices, n_triangles = struct.unpack("<QQ", fh.read(16))
+            raw = array.array("d")
+            raw.fromfile(fh, 3 * n_vertices)
+            local = array.array("i")
+            local.fromfile(fh, 3 * n_triangles)
+        if sys.byteorder != "little":
+            raw.byteswap()
+            local.byteswap()
+    verts: dict[tuple[int, int, int], int] = {}
+    merged = [_stl_vertex(mesh, verts, raw[i : i + 3]) for i in range(0, len(raw), 3)]
+    mesh.triangles = array.array("i", (merged[i] for i in local))
+    facts.update(
+        linear_deflection=STEP_LINEAR_DEFLECTION,
+        linear_deflection_relative=True,
+        angular_deflection=STEP_ANGULAR_DEFLECTION,
+        occ_python=str(interpreter),
+    )
+    return mesh, facts
+
+
+def read_reference_mesh(path: Path, occ_python: Path | None = None) -> MeshData:
+    """The reference mesh by extension (STL binary/ASCII, OBJ, STEP)."""
     suffix = path.suffix.lower()
     if suffix == ".stl":
         return _read_stl(path)
     if suffix == ".obj":
         return _read_obj(path)
+    if suffix in STEP_SUFFIXES:
+        return _read_step(path, occ_python)[0]
     raise ValueError(f"unsupported reference format: {path.suffix!r}")
 
 
@@ -355,12 +460,17 @@ def percentile(sorted_values: array.array, fraction: float) -> float:
 # --- the pair measurement ---------------------------------------------------
 
 
-def measure_pair(catpart_path: Path, reference_path: Path, cell_size: float | None = None) -> dict:
+def measure_pair(
+    catpart_path: Path,
+    reference_path: Path,
+    cell_size: float | None = None,
+    occ_python: Path | None = None,
+) -> dict:
     """One full comparison: export the CATPart (the shipped seam), read
     the reference, compute the metrics, return the outcome record.
 
-    Every non-metric outcome (export failure, empty mesh, STEP
-    reference) is a named outcome with exit-code semantics carried by
+    Every non-metric outcome (export failure, empty mesh, no OCCT for a
+    STEP reference, unreadable reference) is a named outcome with exit-code semantics carried by
     :func:`main`; the record always states which side is missing so a
     merge report cannot mistake a refusal for a passing delta.
     """
@@ -394,16 +504,20 @@ def measure_pair(catpart_path: Path, reference_path: Path, cell_size: float | No
             "catpart": str(catpart_path),
             "reference": str(reference_path),
         }
+    tessellation = None
     try:
-        reference_mesh = read_reference_mesh(reference_path)
+        if reference_path.suffix.lower() in STEP_SUFFIXES:
+            reference_mesh, tessellation = _read_step(reference_path, occ_python)
+        else:
+            reference_mesh = read_reference_mesh(reference_path)
+    except StepTessellatorUnavailable as exc:
+        return {
+            "outcome": OUTCOME_STEP_REFUSED,
+            "detail": str(exc),
+            "catpart": str(catpart_path),
+            "reference": str(reference_path),
+        }
     except ValueError as exc:
-        if reference_path.suffix.lower() == ".step" or reference_path.suffix.lower() == ".stp":
-            return {
-                "outcome": OUTCOME_STEP_REFUSED,
-                "detail": str(exc),
-                "catpart": str(catpart_path),
-                "reference": str(reference_path),
-            }
         return {
             "outcome": OUTCOME_UNREADABLE_REFERENCE,
             "detail": str(exc),
@@ -428,7 +542,7 @@ def measure_pair(catpart_path: Path, reference_path: Path, cell_size: float | No
 
     area_a = total_area(catpart_mesh)
     area_b = total_area(reference_mesh)
-    return {
+    record = {
         "outcome": OUTCOME_METRICS,
         "catpart": str(catpart_path),
         "reference": str(reference_path),
@@ -453,6 +567,9 @@ def measure_pair(catpart_path: Path, reference_path: Path, cell_size: float | No
         "wall_seconds": round(time.monotonic() - started, 3),
         "peak_rss_mib": round(getrusage(RUSAGE_SELF).ru_maxrss / 1024, 1),
     }
+    if tessellation is not None:
+        record["reference_tessellation"] = tessellation
+    return record
 
 
 # --- the selftest (the negative-fixture rule) -------------------------------
@@ -540,13 +657,14 @@ def _append_csv_row(csv_path: Path, record: dict) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="benchmark_ground_truth",
-        description="Reproducible .CATPart vs .STL/.OBJ ground-truth fidelity (streaming, exact vertex-set metrics).",
+        description="Reproducible .CATPart vs .STL/.OBJ/.STEP ground-truth fidelity (streaming, exact vertex-set metrics).",
     )
     parser.add_argument("--catpart", type=Path, help="the .CATPart under test")
-    parser.add_argument("--reference", type=Path, help="the reference .STL/.OBJ mesh")
+    parser.add_argument("--reference", type=Path, help="the reference .STL/.OBJ mesh or .STEP/.STP B-rep (OCCT-meshed)")
     parser.add_argument("--cell-size", type=float, default=None, help="voxel cell override (default: reference bbox diagonal / 128)")
     parser.add_argument("--batch", type=Path, help="pairs CSV (catpart_path,reference_path) streamed row by row")
     parser.add_argument("--csv", type=Path, default=None, help="append one metrics row per pair here")
+    parser.add_argument("--occ-python", type=Path, default=None, help="OCCT interpreter for STEP references (default: CATPART_OCC_PYTHON, the catpart-occ venv, or this interpreter if it imports OCP)")
     parser.add_argument("--selftest", action="store_true", help="run the pinned synthetic edges and exit")
     args = parser.parse_args(argv)
 
@@ -569,18 +687,9 @@ def main(argv: list[str] | None = None) -> int:
 
     exit_code = 0
     for catpart_path, reference_path in pairs:
-        if reference_path.suffix.lower() in (".step", ".stp"):
-            record = {
-                "outcome": OUTCOME_STEP_REFUSED,
-                "detail": "STEP is B-rep, not tessellation: name a tessellated reference (.STL/.OBJ)",
-                "catpart": str(catpart_path),
-                "reference": str(reference_path),
-            }
+        record = measure_pair(catpart_path, reference_path, args.cell_size, args.occ_python)
+        if record["outcome"] != OUTCOME_METRICS:
             exit_code = 2
-        else:
-            record = measure_pair(catpart_path, reference_path, args.cell_size)
-            if record["outcome"] != OUTCOME_METRICS:
-                exit_code = 2
         if args.csv is not None:
             _append_csv_row(args.csv, record)
         print(json.dumps(record, indent=2))
