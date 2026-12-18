@@ -9,7 +9,7 @@ una biblioteca de Python con herramientas de línea de comandos, y un visor
 en el navegador hecho en Rust y WebAssembly.
 
 [![CI](https://github.com/MadManJohnSmith/catpart-parser/actions/workflows/ci.yml/badge.svg)](https://github.com/MadManJohnSmith/catpart-parser/actions/workflows/ci.yml)
-[![Licencia: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Licencia: AGPL-3.0 / Comercial](https://img.shields.io/badge/licencia-AGPL--3.0%20%2F%20Comercial-blue.svg)](LICENSE)
 [![Python ≥ 3.11](https://img.shields.io/badge/python-%E2%89%A53.11-blue.svg)](pyproject.toml)
 
 [**Abrir el visor**](https://madmanjohnsmith.github.io/catpart-parser/viewer/viewer.html) ·
@@ -142,4 +142,17 @@ cuenta con su respaldo.
 
 ## Licencia
 
-[Apache-2.0](LICENSE).
+Copyright © 2026 Alan Daniel Salas Parada.
+
+catpart-parser tiene licencia dual: puedes usarlo bajo la
+[GNU AGPL-3.0-only](LICENSE), o bajo una
+[licencia comercial](COMMERCIAL.md) para uso propietario o de código cerrado
+sin las obligaciones copyleft de la AGPL. Para una licencia comercial,
+escribe a alandanielsalas@gmail.com.
+
+Corte de versiones: la v1.0 y todos los commits anteriores siguen
+disponibles bajo Apache-2.0. Los commits desde el cambio de licencia en
+adelante (versión 2.0.0.dev0) se licencian bajo AGPL-3.0-only o una
+licencia comercial. Componentes de terceros:
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Contribuciones:
+[CLA.md](CLA.md).

@@ -16,6 +16,16 @@ Pull requests to `main` go through the required CI checks, including the
 manifests and append-only evidence. Agents working on the repository follow
 [AGENTS.md](AGENTS.md). Domain terms are defined in [GLOSSARY.md](GLOSSARY.md).
 
+## Licensing and CLA
+
+catpart-parser is dual-licensed under the GNU AGPL-3.0-only and a commercial
+license ([COMMERCIAL.md](COMMERCIAL.md)). To keep both possible, every
+contribution is made under the [Contributor License Agreement](CLA.md):
+opening a pull request means you accept it for that contribution, and the
+maintainer may ask for an explicit confirmation before merging. Only submit
+work you wrote yourself or may license, and never material taken from
+Dassault Systèmes binaries, SDKs or leaked specifications.
+
 ## Picking an issue
 
 Start from the map issue
