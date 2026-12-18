@@ -1,0 +1,11 @@
+sha12,release,size_bytes,edit_region,delta,identity-name2-len,header-dword8,trailer-B,catalog-X,catalog-Y,trailer-C-D,endblock-Y,fields_total,l1_edit_only,l1_full,name_full,catalog_full,l1_needs,name_needs,catalog_needs
+1d467b803be0,V5R15,130724,CATIA1,5,1,1,1,51,4,0,0,58,missing-invariant (tail-region-chain),clean,yes,yes,header-dword8,identity-name2-len,trailer-B catalog-X catalog-Y
+335031e79838,V5R16,137775,CATIA1,5,1,1,1,55,4,0,0,62,missing-invariant (tail-region-chain),clean,yes,yes,header-dword8,identity-name2-len,trailer-B catalog-X catalog-Y
+144cad57c830,V5R17,194644,(trailer xrec),5,1,1,0,2,1,2,1,8,missing-invariant (tail-region-chain),clean,yes,yes,header-dword8,identity-name2-len,catalog-X catalog-Y trailer-C-D endblock-Y
+086b9dd927f8,V5R18,71005,(trailer xrec),5,1,1,0,2,1,2,1,8,missing-invariant (tail-region-chain),clean,yes,yes,header-dword8,identity-name2-len,catalog-X catalog-Y trailer-C-D endblock-Y
+0018baa84f3b,V5R19,224039,(trailer xrec),5,1,1,0,2,1,2,1,8,missing-invariant (tail-region-chain),clean,yes,yes,header-dword8,identity-name2-len,catalog-X catalog-Y trailer-C-D endblock-Y
+03c6788852ef,unknown,145147,Indexe,5,1,1,1,44,4,0,0,51,missing-invariant (tail-region-chain),clean,yes,yes,header-dword8,identity-name2-len,trailer-B catalog-X catalog-Y
+3e1d955acc86,V5R15,42087,Indexe,5,1,1,1,30,4,0,0,37,missing-invariant (tail-region-chain),clean,yes,yes,header-dword8,identity-name2-len,trailer-B catalog-X catalog-Y
+498edddda534,V5R16,347607,Indexe,5,1,1,1,39,4,0,0,46,missing-invariant (tail-region-chain),clean,yes,yes,header-dword8,identity-name2-len,trailer-B catalog-X catalog-Y
+1528c0d92f26,V5R17,79081,CATIA1,5,1,1,1,46,4,0,0,53,missing-invariant (tail-region-chain),clean,yes,yes,header-dword8,identity-name2-len,trailer-B catalog-X catalog-Y
+1d97a49d80ed,V5R18,65532,(trailer xrec),5,1,1,0,2,1,2,1,8,missing-invariant (tail-region-chain),clean,yes,yes,header-dword8,identity-name2-len,catalog-X catalog-Y trailer-C-D endblock-Y

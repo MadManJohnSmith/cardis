@@ -1,0 +1,6 @@
+arm,engine,rounds,files,total_wall_s_median,total_wall_s_min,total_wall_s_max,wall_ms_per_part_median,wall_ms_per_part_min,wall_ms_per_part_max,l2_ms_per_part_median,l2_ms_per_part_min,l2_ms_per_part_max,dedup_ms_per_part_median,dedup_ms_per_part_min,dedup_ms_per_part_max,part_l2_sum_s,part_l2_sum_excl_heaviest_s,part_l2_median_ms
+py-with,python,5,100,204.600,194.645,211.504,2046.000,1946.450,2115.040,2037.440,1937.880,2104.200,,,,203.709,22.718,28.098
+py-without,python,5,100,202.808,195.837,205.117,2028.080,1958.370,2051.170,2019.360,1949.590,2042.070,,,,201.840,20.125,24.272
+py-timed,python,5,100,197.946,196.907,202.034,1979.460,1969.070,2020.340,1971.210,1960.850,2011.870,30.9327,29.8067,32.3112,197.359,21.959,27.758
+rust-with,fast,5,100,108.014,106.199,111.455,1080.140,1061.990,1114.550,1071.470,1053.370,1105.440,,,,107.273,4.848,8.412
+rust-without,fast,5,100,110.409,108.032,116.050,1104.090,1080.320,1160.500,1094.920,1071.780,1151.460,,,,109.355,4.506,8.023

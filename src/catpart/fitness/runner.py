@@ -33,7 +33,11 @@ Implements the fitness protocol of ADR-0001 for ticket #14. Per run,
    machine-readable ``error_class``; the per-part ``l2`` records and the
    per-split component signals (closed-volume-where-expected, degenerate
    counts, open shells) go into the run report, never collapsed into
-   the headline scalar;
+   the headline scalar. Each exported part also carries the reported,
+   NON-GATING L2 coverage field (#78, :mod:`catpart.fitness.coverage`):
+   emitted area over the squared bounding-box diagonal and the
+   used-vertex fraction, with a per-split aggregate; no scalar, verdict
+   or no-regret input reads it;
 5. scores the L3 construct-coverage scalar (ticket #58) from the
    committed evidence artifacts of the repository that holds
    ``docs/evidence`` — derived from the manifest location, never from
@@ -108,6 +112,8 @@ from catpart.fitness.history import (
     level_scores_to_json,
     load_last_accepted_row,
 )
+from catpart.fitness.coverage import measure_ply
+from catpart.fitness.coverage import split_block as coverage_split_block
 from catpart.fitness.invariants import check_invariants
 from catpart.fitness.l3 import OUTCOME_ORDER, score_l3
 from catpart.geometry import ExportError, build_export
@@ -400,15 +406,27 @@ def _measure_l2(file_path: Path, out_path: Path) -> dict:
     return _score_export(summary)
 
 
+def _l2_coverage(l2: dict, ply_path: Path) -> dict | None:
+    """The reported, NON-GATING coverage field of one part (#78).
+
+    Read back from the PLY the engine just wrote, so every engine feeds
+    it the same bytes; ``None`` when the export failed (no mesh) or the
+    PLY cannot be read. It is computed after the gate scored the export
+    and no scalar, verdict or no-regret input reads it.
+    """
+    return measure_ply(ply_path) if l2["mesh"] is not None else None
+
+
 def _l2_split_block(l2_records: list[dict]) -> dict:
     """The ``l2`` detail block of one split's aggregate (ticket #33).
 
-    Population, verdict counts, failure histograms and component signals
+    Population, verdict counts, failure histograms, component signals
     (closed-volume-where-expected, open shells, degenerate-triangle
-    totals, vertices-only exports) — reported per split, never collapsed
-    into the headline scalar. ``rate`` is null when the split has no
-    part rows: nothing measurable (the headline ``scalars.L2`` is null
-    with it).
+    totals, vertices-only exports) and the coverage aggregate of the
+    pass parts (#78, :func:`catpart.fitness.coverage.split_block`) —
+    reported per split, never collapsed into the headline scalar.
+    ``rate`` is null when the split has no part rows: nothing measurable
+    (the headline ``scalars.L2`` is null with it).
     """
     total = len(l2_records)
     passed = sum(1 for record in l2_records if record["status"] == L2_PASS)
@@ -450,6 +468,9 @@ def _l2_split_block(l2_records: list[dict]) -> dict:
                 if any(w["class"] == WARN_NO_FACETS for w in record["warnings"])
             ),
         },
+        # Reported, never gated (#78): no scalar, verdict or no-regret
+        # input reads this block.
+        "coverage": coverage_split_block(l2_records),
     }
 
 
@@ -516,6 +537,143 @@ def _aggregate(
             held_out=PartScore(passed=ho_l2["pass"], total=ho_l2["parts"]),
         )
     return splits, totals, level_scores
+
+
+def _read_evidence_csv(path: Path, required: tuple[str, ...]) -> list[dict[str, str]]:
+    """Read a committed evidence CSV, failing closed on a malformed file."""
+    try:
+        with path.open("r", encoding="utf-8", newline="") as fh:
+            reader = csv.DictReader(fh)
+            fieldnames = reader.fieldnames
+            if fieldnames is None:
+                raise FitnessError(f"{path}: evidence CSV has no header row")
+            missing = [name for name in required if name not in fieldnames]
+            if missing:
+                raise FitnessError(
+                    f"{path}: evidence CSV is missing required columns: "
+                    + ", ".join(missing)
+                )
+            rows = []
+            for index, row in enumerate(reader, start=2):
+                sha256 = (row.get("sha256") or "").strip()
+                if not _SHA256_RE.fullmatch(sha256):
+                    raise FitnessError(
+                        f"{path}: row {index}: sha256 {sha256!r} is not 64 lowercase hex digits"
+                    )
+                rows.append(row)
+    except csv.Error as exc:
+        raise FitnessError(f"{path}: malformed CSV: {exc}") from exc
+    except UnicodeDecodeError as exc:
+        raise FitnessError(f"{path}: evidence CSV is not valid UTF-8: {exc}") from exc
+    except OSError as exc:
+        raise FitnessError(f"cannot read evidence CSV {path}: {exc}") from exc
+    return rows
+
+
+def _documented_negative_shas(
+    repo_root: Path | None,
+) -> tuple[frozenset[str], frozenset[str]] | None:
+    """The committed documented-negative SHA sets, or ``None`` without evidence CSVs.
+
+    The L1 set is every census ``stub`` row (the non-CATPart files).  The
+    L2 set is the reference-plane-only verdict rows plus the L2-failing
+    census ``stub`` rows: 44 + 4 = 48 on the committed Dev evidence.  The
+    census labels five of the 44 reference-plane-only rows as
+    ``store-ausente``, so the second committed CSV is joined rather than
+    hard-coding those SHAs.  A manifest-only fixture repository carries no
+    evidence CSVs and records ``adjusted: null``, mirroring the L3 null
+    path.
+    """
+    if repo_root is None:
+        return None
+    data_dir = repo_root / "docs" / "evidence" / "data"
+    census_path = data_dir / "dyn-129-census.csv"
+    reference_path = data_dir / "reference-plane-only-parts.csv"
+    if not census_path.is_file() and not reference_path.is_file():
+        return None
+    l1: set[str] = set()
+    l2: set[str] = set()
+    if census_path.is_file():
+        for row in _read_evidence_csv(
+            census_path, ("sha256", "disposition", "l2_status")
+        ):
+            sha256 = row["sha256"].strip()
+            disposition = (row.get("disposition") or "").strip()
+            if disposition == "stub":
+                l1.add(sha256)
+                if (row.get("l2_status") or "").strip() == L2_FAIL:
+                    l2.add(sha256)
+            elif disposition == "reference-plane-only":
+                l2.add(sha256)
+    if reference_path.is_file():
+        for row in _read_evidence_csv(reference_path, ("sha256", "verdict")):
+            if (row.get("verdict") or "").strip() == "reference-plane-only":
+                l2.add(row["sha256"].strip())
+    return frozenset(l1), frozenset(l2)
+
+
+def _adjusted_scalars(
+    results: list[tuple[dict[str, str], str, str | None, dict | None, dict | None]],
+    documented_negatives: tuple[frozenset[str], frozenset[str]] | None,
+) -> dict | None:
+    """The reported, NON-GATING adjusted scalars (#801, N-102).
+
+    Credits documented negatives that the raw run did not pass (already
+    passing rows are not double-counted) while keeping the raw denominator
+    and the raw L1/L2 scalars untouched.  Nothing here feeds ``scalars``,
+    ``accepted`` or ``no_regret``.  Returns ``None`` when no committed
+    evidence CSV exists.
+    """
+    if documented_negatives is None:
+        return None
+    l1_negatives, l2_negatives = documented_negatives
+    l1_blocks: dict[str, dict] = {}
+    l2_blocks: dict[str, dict] = {}
+    for split in SPLITS:
+        split_results = [
+            (row, classification, l2)
+            for row, classification, _error, _output, l2 in results
+            if row["split"] == split
+        ]
+        total = len(split_results)
+        clean = sum(
+            1 for _row, classification, _l2 in split_results
+            if classification == CLASS_CLEAN
+        )
+        credited_l1 = sum(
+            1
+            for row, classification, _l2 in split_results
+            if row["sha256"] in l1_negatives and classification != CLASS_CLEAN
+        )
+        l1_blocks[split] = {
+            "rate": (clean + credited_l1) / total,
+            "clean": clean + credited_l1,
+            "total": total,
+            "credited": credited_l1,
+        }
+        l2_rows = [
+            (row, l2)
+            for row, _classification, l2 in split_results
+            if row["kind"] == L2_POPULATION_KIND
+        ]
+        l2_total = len(l2_rows)
+        if l2_total:
+            passed = sum(1 for _row, l2 in l2_rows if l2["status"] == L2_PASS)
+            credited_l2 = sum(
+                1
+                for row, l2 in l2_rows
+                if row["sha256"] in l2_negatives and l2["status"] != L2_PASS
+            )
+            l2_blocks[split] = {
+                "rate": (passed + credited_l2) / l2_total,
+                "pass": passed + credited_l2,
+                "total": l2_total,
+                "credited": credited_l2,
+            }
+    return {
+        "L1": l1_blocks,
+        "L2": l2_blocks if all(split in l2_blocks for split in SPLITS) else None,
+    }
 
 
 def _l3_repo_root(manifest_path: Path) -> Path | None:
@@ -962,10 +1120,11 @@ def run_fitness(
         scratch_dir = Path(scratch)
         for row in rows:
             file_path = corpus_root / row["local_path"]
+            ply_path = scratch_dir / f"{row['sha256'][:16]}.ply"
             if file_path.is_file():
                 classification, error, output = classify_file(file_path)
                 l2 = (
-                    measure_l2(file_path, scratch_dir / f"{row['sha256'][:16]}.ply")
+                    measure_l2(file_path, ply_path)
                     if row["kind"] == L2_POPULATION_KIND
                     else None
                 )
@@ -980,12 +1139,17 @@ def run_fitness(
                     if row["kind"] == L2_POPULATION_KIND
                     else None
                 )
+            if l2 is not None:
+                l2["coverage"] = _l2_coverage(l2, ply_path)
             results.append((row, classification, error, output, l2))
 
     splits, totals, level_scores = _aggregate(results)
 
     l3_root = _l3_repo_root(manifest_path)
     l3_score = _l3_scalar(l3_root) if l3_root is not None else None
+    # The adjusted scalar is reported only: it never enters level_scores,
+    # so it cannot move accepted or no_regret (#801).
+    adjusted = _adjusted_scalars(results, _documented_negative_shas(l3_root))
 
     # The exact-STEP block is an additive measurement: it is computed
     # after every gate scalar and never read by the no-regret rule.
@@ -1070,6 +1234,7 @@ def run_fitness(
         "splits": splits,
         "totals": totals,
         "scalars": scalars_json,
+        "adjusted": adjusted,
         "accepted": accepted,
         "baseline_run_id": baseline_run_id,
         "no_regret": no_regret.to_json(),
@@ -1087,6 +1252,7 @@ def run_fitness(
         "baseline_run_id": baseline_run_id,
         "no_regret": no_regret.to_json(),
         "scalars": scalars_json,
+        "adjusted": adjusted,
         "report": f"reports/{report['run_id']}.json",
     }
 

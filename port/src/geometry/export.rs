@@ -1286,6 +1286,20 @@ fn display_fallback(
             scan.bagrep_arrays,
         ),
     });
+    if scan.polyline_segments > 0 {
+        // Additive, only where a list resolved (the twin's suffix): the
+        // sentence above names the 33 32 law as the only segment source,
+        // which stays true on every part without a resolved 01 01 record.
+        let last = warnings.len() - 1;
+        warnings[last].detail.push_str(&format!(
+            "; plus {} segments from {} 01 01 polyline records whose \
+             references are read as the clean pool's lexicographic ranks \
+             (E3 grammar; F2 numbering, a candidate reading for these \
+             lists, dyn-829)",
+            scan.polyline_segments,
+            scan.polyline_records - scan.polyline_skipped,
+        ));
+    }
     if grid_scan.has_candidates() && grid_scan.refused > 0 {
         let refusals = grid_scan
             .refusals
@@ -2093,8 +2107,8 @@ fn export_composite_store(
                  carries (the NX->CATIA writer writes the same surface \
                  twice, re-triangulated with the other diagonal), and \
                  removing them leaves the store mesh manifold with the \
-                 boundary-edge set not growing ({boundary}) and the \
-                 candidate carrying no degenerate-triangle skips at all \
+                 boundary-edge set not growing ({boundary}) and \
+                 carrying no degenerate-triangle skips at all \
                  (L1.1, 2026-11-21: the kept emission's own skips are \
                  what the degenerate-triangles class names once the mesh \
                  turns manifold) — the \

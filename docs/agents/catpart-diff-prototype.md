@@ -1,5 +1,18 @@
 # Prototipo D1: diff de archivos CATPart (2026-11-29)
 
+> **2026-12-14 (N-533):** el script se fusiono en el paquete. Ya no existe
+> `scripts/triage/catpart_diff.py`; usa `catpart-diff A B --json`
+> (documento `version-diff-v1`) y `--sections` para las secciones de este
+> prototipo que version-diff-v1 no cubre (`catpart.diff.sections`:
+> document_name, contenedores, area/cierre de malla y distancia aproximada
+> A<->B, ahora en Python puro sin numpy/scipy). La version-diff-v1 ya
+> cubre tamano, sha256, version, conteos, caja y volumen. El Par 1 de
+> abajo se re-derivo con el paquete en el corpus Dev local
+> (`CATIA_vol/SP02_ALPHA/SP02_BETA5_SEPA2_PRINCIPALE.CATPart`, 783428 B,
+> contra `catia_lucas/SP02_BETA/SP02_BETA5_SEPA2_PRINCIPALE.CATPart`,
+> 763154 B): mismos conteos, areas y distancias. El resto de esta nota es
+> el registro original.
+
 Pregunta del dueno: un agente que cree, edite y compare versiones de
 archivos CATIA. Respuesta del prototipo: **crear/editar no es factible
 sin CATIA** (parser de solo lectura); **comparar SI lo es hoy**, con

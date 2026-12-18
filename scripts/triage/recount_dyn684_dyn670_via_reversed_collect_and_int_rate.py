@@ -79,7 +79,11 @@ DYN142_MD = ROOT / "docs/evidence/2026-12-12-dyn-142-l1-fails.md"
 TRIAGE_MD = ROOT / "docs/evidence/2026-11-07-container-triage.md"
 INVARIANTS_PY = ROOT / "src/catpart/fitness/invariants.py"
 RUNNER_PY = ROOT / "src/catpart/fitness/runner.py"
-OUT = ROOT / "docs/evidence/data/dyn-684-dyn670-recount-checks.csv"
+# N-103 (#802): the pre-N-103 CSV stays byte-identical; this recount writes and
+# checks dyn-806's superseding copy (build_dyn806_n103_supersedes_dyn142_recounts.py).
+from build_dyn806_n103_supersedes_dyn142_recounts import as_published, supersede, superseding_csv  # noqa: E402
+
+OUT = superseding_csv(ROOT / "docs/evidence/data/dyn-684-dyn670-recount-checks.csv")
 PUBLISHED_LOCAL = ROOT / "docs/evidence/data/dyn-670-dyn657-recount-checks.csv"
 PUBLISHED_REFS = (
     "origin/fleet/dyn-670-dyn657-recount",
@@ -529,9 +533,9 @@ def main() -> int:
     mode.add_argument("--check", action="store_true", help="compare against the committed checks CSV")
     mode.add_argument("--out", type=Path, default=None, help="write the checks CSV to this path")
     args = parser.parse_args()
-    rows = build()
+    rows = supersede(build(), OUT)
     mismatch = any(row["result"].split(" ")[0] == "MISMATCH" for row in rows)
-    published_ok = compare_published(rows)
+    published_ok = compare_published(as_published(rows, OUT))
     if args.build:
         write_rows(rows, OUT)
         print(f"wrote {OUT} ({summary(rows)})")

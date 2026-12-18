@@ -3711,7 +3711,10 @@ pub fn decode_composite_store(
     // returns them to their previous (not-manifold) class without
     // touching the 80 adopters whose candidates are degenerate-free.
     // Any failed condition keeps the previous emission byte-for-byte —
-    // fail-closed, PRIMARY_LOOP_AREA_REL untouched.
+    // fail-closed, PRIMARY_LOOP_AREA_REL untouched.  Kept by N-623
+    // (#909, dyn-808): the pass runs on 0 of the 1,381 Dev parts, so its
+    // only measured population is the external submarine snapshot;
+    // pinned by the fixture ``geometry-composite-law-primary-keep-relist``.
     let chosen_stats = mesh::mesh_stats(&chosen.triangles);
     if !chosen_stats.manifold
         && (seam_kept > 0 || chosen.info.primary_loop_kept.unwrap_or(0) > 0)
@@ -4947,7 +4950,10 @@ fn decode_node_mixedwrite(
         // not (evidence of absorption, not probe order; measured on
         // the Dodge Challenger's 43.88 MB store: exactly 1 of the 501
         // raw claims flips).  Stores whose raw region absorbs its
-        // paired pool keep their committed decode verbatim.
+        // paired pool keep their committed decode verbatim.  Kept by
+        // N-623 (#909, dyn-808): it flips 8 nodes on 2 Dev parts and
+        // changes their export; pinned by the fixture
+        // ``geometry-composite-law-mixedwrite-flat-tiebreak``.
         if !region_absorbs(&pts, poolv)
             && let Some(flat_pts) = flat_reading(payload, element_count, counts_end)
             && region_absorbs(&flat_pts, poolv)
@@ -6254,6 +6260,86 @@ mod tests {
         assert!(mesh::mesh_stats(&sliver_only.triangles).manifold);
     }
 
+    /// N-610 (#902), twin of the Python pins on the
+    /// ``geometry-composite-law-primary-keep-*`` fixtures: the 12-point
+    /// box plus one 500 mm² fin over box edge (0, 3).  The keep arm
+    /// folds and emits the fin (edge (0, 3) at three uses, not
+    /// manifold); the re-listed-keep arm records it without a fold and
+    /// emits the manifold box.
+    #[test]
+    fn primary_keep_arms_on_one_large_fin() {
+        let points = [
+            (0.0, 10.0, 0.0),
+            (0.0, 10.0, 30.0),
+            (0.0, 10.0, 60.0),
+            (0.0, 110.0, 0.0),
+            (0.0, 110.0, 30.0),
+            (0.0, 110.0, 60.0),
+            (20.0, 10.0, 0.0),
+            (20.0, 10.0, 30.0),
+            (20.0, 10.0, 60.0),
+            (20.0, 110.0, 0.0),
+            (20.0, 110.0, 30.0),
+            (20.0, 110.0, 60.0),
+            (0.0, 60.0, -10.0),
+        ];
+        let elements: Vec<Element> = points.iter().map(|&p| (0, Some(p))).collect();
+        let faces: [(u8, (f64, f64, f64), [u32; 4]); 6] = [
+            (0x4A, (0.0, 0.0, -1.0), [6, 0, 9, 3]),
+            (0x4A, (0.0, 1.0, 0.0), [11, 9, 5, 3]),
+            (0x4A, (0.0, 0.0, 1.0), [2, 8, 5, 11]),
+            (0x4A, (0.0, -1.0, 0.0), [6, 8, 0, 2]),
+            (0x4C, (-1.0, 0.0, 0.0), [0, 2, 5, 3]),
+            (0x4C, (1.0, 0.0, 0.0), [6, 9, 11, 8]),
+        ];
+        let mut records: Vec<CompositeRecord> = faces
+            .iter()
+            .enumerate()
+            .map(|(i, &(marker, normal, refs))| CompositeRecord {
+                offset: i,
+                marker,
+                normal: Some(normal),
+                counts: vec![4],
+                refs: refs.to_vec(),
+                width: 1,
+            })
+            .collect();
+        records.push(CompositeRecord {
+            offset: 6,
+            marker: 0x42,
+            normal: None,
+            counts: vec![3],
+            refs: vec![0, 3, 12],
+            width: 1,
+        });
+        let box_area = 18400.0;
+
+        let kept = triangulate(&elements, &records, &[], Some(box_area), false);
+        assert_eq!(kept.degenerate, 0);
+        assert_eq!(kept.triangles.len(), 13);
+        assert_eq!(kept.triangles.last(), Some(&(0, 3, 12)));
+        assert_eq!(kept.primary_loop_kept, 1);
+        assert_eq!(kept.primary_loop_skips, 0);
+        assert!(kept.kept_loop_tris.is_empty());
+        let over: Vec<((u32, u32), u32)> = mesh::edge_uses(&kept.triangles)
+            .into_iter()
+            .filter(|&(_, n)| n > 2)
+            .collect();
+        assert_eq!(over, vec![((0, 3), 3)]);
+        assert!(!mesh::mesh_stats(&kept.triangles).manifold);
+
+        let relist = triangulate(&elements, &records, &[], Some(box_area), true);
+        assert_eq!(relist.degenerate, 0);
+        assert_eq!(relist.triangles.len(), 12);
+        assert!(!relist.triangles.contains(&(0, 3, 12)));
+        assert_eq!(relist.kept_loop_tris, vec![(0, 3, 12)]);
+        assert_eq!(relist.kept_loop_count, 1);
+        assert_eq!(relist.relist_forced, 1);
+        assert_eq!(relist.primary_loop_kept, 0);
+        assert!(mesh::edge_uses(&relist.triangles).values().all(|&n| n <= 2));
+        assert!(mesh::mesh_stats(&relist.triangles).manifold);
+    }
+
     /// The extended split: soup triples first (not loops), then the
     /// first ``b3`` loops as strips and the last ``b4`` as polygons —
     /// emitted only when the assembled mesh stays manifold; a record
@@ -6951,5 +7037,82 @@ mod tests {
         assert_eq!(decode.degenerate, 0);
         let stats = mesh::mesh_stats(&decode.triangles);
         assert!(stats.manifold);
+    }
+
+    /// The #72 raw-vs-flat absorption tiebreak (Fase 3 L2), kept by
+    /// N-623 (#909, dyn-808) — the twin's
+    /// ``test_decode_node_mixedwrite_tiebreak_arms`` on the same bytes as
+    /// the ``geometry-composite-law-mixedwrite-flat-tiebreak`` fixture's
+    /// node payload: the trail escape sits one stray triple past the
+    /// region, so the raw start rule claims start 52 (12 bytes past the
+    /// flat reading at counts_end + 4 = 40). The raw claim loses only
+    /// when the flat reading absorbs the paired pool and the raw reading
+    /// does not; an empty pool and a pool the raw reading absorbs keep it.
+    #[test]
+    fn mixedwrite_tiebreak_prefers_the_absorbing_flat_reading() {
+        let points: [(f64, f64, f64); 12] = [
+            (0.0, 10.0, 0.0),
+            (0.0, 10.0, 30.0),
+            (0.0, 10.0, 60.0),
+            (0.0, 110.0, 0.0),
+            (0.0, 110.0, 30.0),
+            (0.0, 110.0, 60.0),
+            (20.0, 10.0, 0.0),
+            (20.0, 10.0, 30.0),
+            (20.0, 10.0, 60.0),
+            (20.0, 110.0, 0.0),
+            (20.0, 110.0, 30.0),
+            (20.0, 110.0, 60.0),
+        ];
+        let extra = (20.0, 110.0, 90.0);
+        let pool = [
+            (0.0, 10.0, 0.0),
+            (20.0, 10.0, 0.0),
+            (0.0, 110.0, 0.0),
+            (20.0, 110.0, 0.0),
+            (0.0, 110.0, 60.0),
+            (20.0, 110.0, 60.0),
+            (0.0, 10.0, 60.0),
+            (20.0, 10.0, 60.0),
+        ];
+        let mut payload = Vec::new();
+        for w in [1u32, 7, 0] {
+            payload.extend_from_slice(&w.to_le_bytes());
+        }
+        for v in [10.0f32, 60.0, 30.0] {
+            payload.extend_from_slice(&v.to_le_bytes());
+        }
+        payload.extend_from_slice(&3u32.to_le_bytes());
+        payload.push(0x00); // the 29-B header
+        payload.extend_from_slice(LIST_TOKEN);
+        payload.extend_from_slice(&[12, 12]); // c1, c2
+        payload.extend_from_slice(&[0x00, 0x00, 0x00, 0x01]); // tail field
+        let counts_end = 36usize;
+        assert_eq!(payload.len(), counts_end + 4);
+        for &(x, y, z) in points.iter().chain(std::iter::once(&extra)) {
+            for v in [x, y, z] {
+                payload.extend_from_slice(&(v as f32).to_le_bytes());
+            }
+        }
+        payload.push(0xFF);
+        payload.extend_from_slice(&480u32.to_le_bytes());
+        payload.extend_from_slice(&[0x00; 16]);
+
+        let flat = decode_node_mixedwrite(&payload, 12, counts_end, &pool);
+        assert_eq!(flat.law, Some("flat"));
+        assert_eq!(flat.pts, points.to_vec());
+        assert_eq!(flat.region_end_rel, 40 + 144);
+        assert_eq!(flat.write_count, 36);
+        assert_eq!(flat.failure, "");
+
+        let mut raw: Vec<(f64, f64, f64)> = points[1..].to_vec();
+        raw.push(extra);
+        for poolv in [Vec::new(), vec![raw[0], extra]] {
+            let got = decode_node_mixedwrite(&payload, 12, counts_end, &poolv);
+            assert_eq!(got.law, Some("raw"));
+            assert_eq!(got.pts, raw);
+            assert_eq!(got.region_end_rel, 52 + 144);
+            assert_eq!(got.failure, "");
+        }
     }
 }

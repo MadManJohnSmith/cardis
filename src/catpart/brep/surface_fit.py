@@ -326,7 +326,7 @@ __all__ = [
 Point3 = tuple[float, float, float]
 
 #: Absolute vertex-to-surface tolerance for the fitted primitives.
-TOL_MM = 1e-3
+TOL_MM = 1e-3  # metric-constant: ADR-0006
 #: A stored/decoded normal is only trusted within this angular distance.
 STORED_NORMAL_ANGLE = 1e-5
 #: Stored-normal residual budget: ``max(1e-4, 5e-7 * coord_mag)``, capped by TOL_MM.
@@ -374,6 +374,16 @@ EARLY_EXIT_MM = 1e-6
 CYL_MIN_AZIMUTH_DIRECTIONS = 3
 #: Two azimuth directions closer than this are one generator line.
 AZIMUTH_DEDUPE_RAD = 1e-3
+#: N-474: a cylinder candidate whose area-weighted mean cosine between the
+#: triangle normals and the radial direction is at or below this floor has
+#: no orientation: the exact emitter's ``_face_orientation`` would refuse it
+#: with ``face-degenerate-triangle``.  A genuine cylinder patch scores near
+#: 1 (its facet normals are radial up to half a segment angle), so the floor
+#: only separates float64 cancellation from a real sense; it is not a
+#: geometric tolerance.
+CYL_MIN_SENSE_AGREEMENT = 1e-9
+#: A/B switch for N-474 (the "before" arm sets it false).
+CYL_REJECT_UNDECIDED_SENSE = True
 
 #: Staged rollout switch: the generic B-spline ladder is measured after
 #: the surface-of-revolution step.  Production sets it true.
@@ -1323,6 +1333,43 @@ def _same_sense(
     return score >= 0.0
 
 
+def _sense_agreement(
+    triangles: list[tuple[Point3, Point3, Point3]],
+    axis: Point3,
+    center: Point3,
+    centroid: Point3,
+) -> float:
+    """Area-weighted mean cosine between facet normals and the radial.
+
+    ``center`` is in the coordinates centered on ``centroid``.  A cylinder
+    patch scores close to 1 in magnitude; a group whose facets are not
+    radial about ``axis`` (for example two planar facets that only happen
+    to share their vertices with a cylinder about another axis) scores 0
+    and has no outward side.
+    """
+
+    score = 0.0
+    total = 0.0
+    for triangle in triangles:
+        cross = _triangle_cross(triangle)
+        magnitude = _norm(cross)
+        if magnitude <= 0.0:
+            continue
+        centroid_triangle = _scale(
+            _add(_add(triangle[0], triangle[1]), triangle[2]), 1.0 / 3.0
+        )
+        delta = _sub(_sub(centroid_triangle, centroid), center)
+        radial = _sub(delta, _scale(axis, _dot(delta, axis)))
+        radial_norm = _norm(radial)
+        if radial_norm <= 0.0:
+            continue
+        score += _dot(cross, radial) / radial_norm
+        total += magnitude
+    if total <= 0.0:
+        return 0.0
+    return abs(score) / total
+
+
 def _kasa_projection(
     seed_axis: Point3, points: list[Point3]
 ) -> tuple[tuple[float, float, float], float] | None:
@@ -1653,6 +1700,12 @@ def fit_cylinder_group(
                     continue
                 if candidate.span_rad <= CYL_MIN_SPAN_RAD:
                     continue
+            if (
+                CYL_REJECT_UNDECIDED_SENSE
+                and _sense_agreement(triangles, candidate.axis, candidate.origin, centroid)
+                <= CYL_MIN_SENSE_AGREEMENT
+            ):
+                continue
             confirmed, decoded, exact = _circle_confirmation(
                 circles,
                 centroid,

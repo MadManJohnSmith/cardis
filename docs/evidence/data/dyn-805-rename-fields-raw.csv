@@ -1,0 +1,340 @@
+sha12,family,field,offset,encoding,old_value,new_value,region
+1d467b803be0,identity-name2-len,tag34 len before name2,264,u8,25,30,
+1d467b803be0,header-dword8,tail region start,8,u32be,118292,118297,
+1d467b803be0,trailer-B,registration offset,130692,u32be,111197,111202,
+1d467b803be0,catalog-X,xrec X,118704,u32be,5839,5844,CATStorageProperty
+1d467b803be0,catalog-Y,hdr84 Y,118858,u32be,256,261,CATIA1
+1d467b803be0,catalog-Y,xrec Y,118934,u32be,256,261,CATIA1
+1d467b803be0,catalog-Y,xrec Y copy,118938,u32be,256,261,CATIA1
+1d467b803be0,catalog-Y,previous fil87 Ynext,118732,u32be,256,261,CATIA1
+1d467b803be0,catalog-X,xrec X,119130,u32be,117118,117123,CATPreview
+1d467b803be0,catalog-X,xrec X,119340,u32be,320,325,CATPropertySets
+1d467b803be0,catalog-X,xrec X,119560,u32be,2385,2390,CATStorageProperty
+1d467b803be0,catalog-X,xrec X,119786,u32be,2718,2723,f1b3ae1b_cac_414012f1_4041
+1d467b803be0,catalog-X,xrec X,120026,u32be,3785,3790,Cont_f1b3ae1b_cac_414012f1_4041
+1d467b803be0,catalog-X,xrec X,120276,u32be,2976,2981,CATStorageProperty
+1d467b803be0,catalog-X,xrec X,120502,u32be,3445,3450,CATPropertySets
+1d467b803be0,catalog-X,xrec X,120722,u32be,3715,3720,TimeStamp
+1d467b803be0,catalog-X,xrec X,120928,u32be,3977,3982,ProjectHeader
+1d467b803be0,catalog-X,xrec X,121142,u32be,3984,3989,Project
+1d467b803be0,catalog-X,xrec X,121344,u32be,4060,4065,GesToler
+1d467b803be0,catalog-X,xrec X,121548,u32be,4275,4280,Format
+1d467b803be0,catalog-X,xrec X,121748,u32be,5815,5820,Indexe
+1d467b803be0,catalog-X,xrec X,121948,u32be,6225,6230,Data
+1d467b803be0,catalog-X,xrec X,122144,u32be,6889,6894,f1b3ae1b_940_40fe5bee_40e4
+1d467b803be0,catalog-X,xrec X,122384,u32be,14240,14245,Cont_f1b3ae1b_940_40fe5bee_40e4
+1d467b803be0,catalog-X,xrec X,122634,u32be,8361,8366,CATStorageProperty
+1d467b803be0,catalog-X,xrec X,122860,u32be,13922,13927,CATPropertySets
+1d467b803be0,catalog-X,xrec X,123080,u32be,14170,14175,f1b3ae1b_940_40fe5bee_40e7
+1d467b803be0,catalog-X,xrec X,123320,u32be,27155,27160,Cont_f1b3ae1b_940_40fe5bee_40e7
+1d467b803be0,catalog-X,xrec X,123570,u32be,14432,14437,CATStorageProperty
+1d467b803be0,catalog-X,xrec X,123796,u32be,26536,26541,CATPropertySets
+1d467b803be0,catalog-X,xrec X,124016,u32be,26782,26787,f1b3ae1b_940_40fe5bee_40e9
+1d467b803be0,catalog-X,xrec X,124256,u32be,71752,71757,Cont_f1b3ae1b_940_40fe5bee_40e9
+1d467b803be0,catalog-X,xrec X,124506,u32be,27347,27352,CATStorageProperty
+1d467b803be0,catalog-X,xrec X,124732,u32be,71512,71517,f1b3ae1b_940_40fe5bee_40eb
+1d467b803be0,catalog-X,xrec X,124972,u32be,75451,75456,Cont_f1b3ae1b_940_40fe5bee_40eb
+1d467b803be0,catalog-X,xrec X,125222,u32be,71896,71901,CATStorageProperty
+1d467b803be0,catalog-X,xrec X,125448,u32be,75211,75216,f1b3ae1b_940_40fe5bee_40ed
+1d467b803be0,catalog-X,xrec X,125688,u32be,75952,75957,Cont_f1b3ae1b_940_40fe5bee_40ed
+1d467b803be0,catalog-X,xrec X,125938,u32be,75595,75600,CATStorageProperty
+1d467b803be0,catalog-X,xrec X,126164,u32be,75623,75628,CATPropertySets
+1d467b803be0,catalog-X,xrec X,126384,u32be,75877,75882,f1b3ae1b_940_40fe5bee_40ef
+1d467b803be0,catalog-X,xrec X,126624,u32be,76742,76747,Cont_f1b3ae1b_940_40fe5bee_40ef
+1d467b803be0,catalog-X,xrec X,126874,u32be,76144,76149,CATStorageProperty
+1d467b803be0,catalog-X,xrec X,127100,u32be,76476,76481,f1b3ae1b_940_40fe5bee_40f2
+1d467b803be0,catalog-X,xrec X,127340,u32be,78203,78208,Cont_f1b3ae1b_940_40fe5bee_40f2
+1d467b803be0,catalog-X,xrec X,127590,u32be,76886,76891,CATStorageProperty
+1d467b803be0,catalog-X,xrec X,127816,u32be,77957,77962,f1b3ae1b_940_40fe5bee_4104
+1d467b803be0,catalog-X,xrec X,128056,u32be,108429,108434,Cont_f1b3ae1b_940_40fe5bee_4104
+1d467b803be0,catalog-X,xrec X,128306,u32be,78347,78352,CATStorageProperty
+1d467b803be0,catalog-X,xrec X,128532,u32be,108183,108188,f1b3ae1b_940_40fe5bee_410a
+1d467b803be0,catalog-X,xrec X,128772,u32be,109368,109373,Cont_f1b3ae1b_940_40fe5bee_410a
+1d467b803be0,catalog-X,xrec X,129022,u32be,108573,108578,CATStorageProperty
+1d467b803be0,catalog-X,xrec X,129248,u32be,109108,109113,f1b3ae1b_940_40fe5bf5_417a
+1d467b803be0,catalog-X,xrec X,129488,u32be,110897,110902,Cont_f1b3ae1b_940_40fe5bf5_417a
+1d467b803be0,catalog-X,xrec X,129738,u32be,109512,109517,CATStorageProperty
+1d467b803be0,catalog-X,xrec X,129964,u32be,109983,109988,Cont_f1b3ae1b_940_40fe5bf5_417e
+1d467b803be0,catalog-X,xrec X,130214,u32be,110241,110246,Cont_f1b3ae1b_940_40fe5bf5_4180
+1d467b803be0,catalog-X,xrec X,130464,u32be,110724,110729,CATDocumentProperty
+335031e79838,identity-name2-len,tag34 len before name2,264,u8,32,37,
+335031e79838,header-dword8,tail region start,8,u32be,124371,124376,
+335031e79838,trailer-B,registration offset,137743,u32be,115026,115031,
+335031e79838,catalog-X,xrec X,124783,u32be,8308,8313,CATStorageProperty
+335031e79838,catalog-Y,hdr84 Y,124937,u32be,263,268,CATIA1
+335031e79838,catalog-Y,xrec Y,125013,u32be,263,268,CATIA1
+335031e79838,catalog-Y,xrec Y copy,125017,u32be,263,268,CATIA1
+335031e79838,catalog-Y,previous fil87 Ynext,124811,u32be,263,268,CATIA1
+335031e79838,catalog-X,xrec X,125209,u32be,123081,123086,6b52067b_1c0c_419bcc74_2587c
+335031e79838,catalog-X,xrec X,125453,u32be,866,871,Cont_6b52067b_1c0c_419bcc74_2587c
+335031e79838,catalog-X,xrec X,125707,u32be,327,332,CATStorageProperty
+335031e79838,catalog-X,xrec X,125933,u32be,537,542,CATPropertySets
+335031e79838,catalog-X,xrec X,126153,u32be,791,796,6b52067b_1c0c_419bcc74_2587a
+335031e79838,catalog-X,xrec X,126397,u32be,1623,1628,Cont_6b52067b_1c0c_419bcc74_2587a
+335031e79838,catalog-X,xrec X,126651,u32be,1062,1067,CATStorageProperty
+335031e79838,catalog-X,xrec X,126877,u32be,1272,1277,CATPropertySets
+335031e79838,catalog-X,xrec X,127097,u32be,1548,1553,6b52067b_1c0c_419bcc74_25873
+335031e79838,catalog-X,xrec X,127341,u32be,2685,2690,Cont_6b52067b_1c0c_419bcc74_25873
+335031e79838,catalog-X,xrec X,127595,u32be,1819,1824,CATStorageProperty
+335031e79838,catalog-X,xrec X,127821,u32be,2345,2350,CATPropertySets
+335031e79838,catalog-X,xrec X,128041,u32be,2615,2620,CATPreview
+335031e79838,catalog-X,xrec X,128251,u32be,2881,2886,CATPropertySets
+335031e79838,catalog-X,xrec X,128471,u32be,5814,5819,CATStorageProperty
+335031e79838,catalog-X,xrec X,128697,u32be,6188,6193,TimeStamp
+335031e79838,catalog-X,xrec X,128903,u32be,6446,6451,ProjectHeader
+335031e79838,catalog-X,xrec X,129117,u32be,6453,6458,Project
+335031e79838,catalog-X,xrec X,129319,u32be,6529,6534,GesToler
+335031e79838,catalog-X,xrec X,129523,u32be,6744,6749,Format
+335031e79838,catalog-X,xrec X,129723,u32be,8284,8289,Indexe
+335031e79838,catalog-X,xrec X,129923,u32be,8842,8847,Data
+335031e79838,catalog-X,xrec X,130119,u32be,9458,9463,6b52067b_1c0c_419bcc74_257e0
+335031e79838,catalog-X,xrec X,130363,u32be,15591,15596,Cont_6b52067b_1c0c_419bcc74_257e0
+335031e79838,catalog-X,xrec X,130617,u32be,10850,10855,CATStorageProperty
+335031e79838,catalog-X,xrec X,130843,u32be,15273,15278,CATPropertySets
+335031e79838,catalog-X,xrec X,131063,u32be,15521,15526,6b52067b_1c0c_419bcc74_2586b
+335031e79838,catalog-X,xrec X,131307,u32be,46925,46930,Cont_6b52067b_1c0c_419bcc74_2586b
+335031e79838,catalog-X,xrec X,131561,u32be,15787,15792,CATStorageProperty
+335031e79838,catalog-X,xrec X,131787,u32be,46306,46311,CATPropertySets
+335031e79838,catalog-X,xrec X,132007,u32be,46552,46557,6b52067b_1c0c_419bcc74_2586c
+335031e79838,catalog-X,xrec X,132251,u32be,77878,77883,Cont_6b52067b_1c0c_419bcc74_2586c
+335031e79838,catalog-X,xrec X,132505,u32be,47121,47126,CATStorageProperty
+335031e79838,catalog-X,xrec X,132731,u32be,77638,77643,6b52067b_1c0c_419bcc74_2586d
+335031e79838,catalog-X,xrec X,132975,u32be,82956,82961,Cont_6b52067b_1c0c_419bcc74_2586d
+335031e79838,catalog-X,xrec X,133229,u32be,78026,78031,CATStorageProperty
+335031e79838,catalog-X,xrec X,133455,u32be,82716,82721,6b52067b_1c0c_419bcc74_2586e
+335031e79838,catalog-X,xrec X,133699,u32be,83490,83495,Cont_6b52067b_1c0c_419bcc74_2586e
+335031e79838,catalog-X,xrec X,133953,u32be,83104,83109,CATStorageProperty
+335031e79838,catalog-X,xrec X,134179,u32be,83136,83141,CATPropertySets
+335031e79838,catalog-X,xrec X,134399,u32be,83390,83395,6b52067b_1c0c_419bcc74_2586f
+335031e79838,catalog-X,xrec X,134643,u32be,85092,85097,Cont_6b52067b_1c0c_419bcc74_2586f
+335031e79838,catalog-X,xrec X,134897,u32be,83686,83691,CATStorageProperty
+335031e79838,catalog-X,xrec X,135123,u32be,84846,84851,6b52067b_1c0c_419bcc74_25870
+335031e79838,catalog-X,xrec X,135367,u32be,110780,110785,Cont_6b52067b_1c0c_419bcc74_25870
+335031e79838,catalog-X,xrec X,135621,u32be,85240,85245,CATStorageProperty
+335031e79838,catalog-X,xrec X,135847,u32be,110534,110539,6b52067b_1c0c_419bcc74_25878
+335031e79838,catalog-X,xrec X,136091,u32be,113848,113853,Cont_6b52067b_1c0c_419bcc74_25878
+335031e79838,catalog-X,xrec X,136345,u32be,110928,110933,CATStorageProperty
+335031e79838,catalog-X,xrec X,136571,u32be,113515,113520,CATPropertySets
+335031e79838,catalog-X,xrec X,136791,u32be,113773,113778,6b52067b_1c0c_419bcc74_2587d
+335031e79838,catalog-X,xrec X,137035,u32be,114878,114883,Cont_6b52067b_1c0c_419bcc74_2587d
+335031e79838,catalog-X,xrec X,137289,u32be,114044,114049,CATStorageProperty
+335031e79838,catalog-X,xrec X,137515,u32be,114612,114617,CATDocumentProperty
+144cad57c830,identity-name2-len,tag34 len before name2,183358,u8,27,32,
+144cad57c830,header-dword8,tail region start,8,u32be,184420,184425,
+144cad57c830,catalog-X,xrec X,184812,u32be,184326,184331,CATIA1
+144cad57c830,catalog-X,xrec X,185012,u32be,183416,183421,Format
+144cad57c830,trailer-C-D,trailer C,194616,u32be,258,263,(trailer xrec)
+144cad57c830,trailer-C-D,trailer D,194620,u32be,258,263,(trailer xrec)
+144cad57c830,catalog-Y,previous fil87 Ynext,194414,u32be,258,263,(trailer xrec)
+144cad57c830,endblock-Y,end block Y,194540,u32be,258,263,(trailer xrec)
+086b9dd927f8,identity-name2-len,tag34 len before name2,59377,u8,39,44,
+086b9dd927f8,header-dword8,tail region start,8,u32be,60561,60566,
+086b9dd927f8,catalog-X,xrec X,60953,u32be,60467,60472,CATIA1
+086b9dd927f8,catalog-X,xrec X,61153,u32be,59447,59452,Format
+086b9dd927f8,trailer-C-D,trailer C,70977,u32be,270,275,(trailer xrec)
+086b9dd927f8,trailer-C-D,trailer D,70981,u32be,270,275,(trailer xrec)
+086b9dd927f8,catalog-Y,previous fil87 Ynext,70775,u32be,270,275,(trailer xrec)
+086b9dd927f8,endblock-Y,end block Y,70901,u32be,270,275,(trailer xrec)
+0018baa84f3b,identity-name2-len,tag34 len before name2,213707,u8,43,48,
+0018baa84f3b,header-dword8,tail region start,8,u32be,214733,214738,
+0018baa84f3b,catalog-X,xrec X,215111,u32be,214639,214644,CATIA1
+0018baa84f3b,catalog-X,xrec X,215311,u32be,213781,213786,Format
+0018baa84f3b,trailer-C-D,trailer C,224011,u32be,274,279,(trailer xrec)
+0018baa84f3b,trailer-C-D,trailer D,224015,u32be,274,279,(trailer xrec)
+0018baa84f3b,catalog-Y,previous fil87 Ynext,223809,u32be,274,279,(trailer xrec)
+0018baa84f3b,endblock-Y,end block Y,223935,u32be,274,279,(trailer xrec)
+03c6788852ef,identity-name2-len,tag34 len before name2,5378,u8,27,32,
+03c6788852ef,header-dword8,tail region start,8,u32be,132551,132556,
+03c6788852ef,trailer-B,registration offset,145115,u32be,120670,120675,
+03c6788852ef,catalog-X,xrec X,134635,u32be,129517,129522,CATPreview
+03c6788852ef,catalog-X,xrec X,134845,u32be,129851,129856,CATStorageProperty
+03c6788852ef,catalog-Y,hdr84 Y,134999,u32be,258,263,Indexe
+03c6788852ef,catalog-Y,xrec Y,135075,u32be,258,263,Indexe
+03c6788852ef,catalog-Y,xrec Y copy,135079,u32be,258,263,Indexe
+03c6788852ef,catalog-Y,previous fil87 Ynext,134873,u32be,258,263,Indexe
+03c6788852ef,catalog-X,xrec X,135271,u32be,5436,5441,Data
+03c6788852ef,catalog-X,xrec X,135467,u32be,6052,6057,f1b3d61d_6d4_41da8ab3_3c
+03c6788852ef,catalog-X,xrec X,135703,u32be,8637,8642,Cont_f1b3d61d_6d4_41da8ab3_3c
+03c6788852ef,catalog-X,xrec X,135949,u32be,7380,7385,CATStorageProperty
+03c6788852ef,catalog-X,xrec X,136175,u32be,8319,8324,CATPropertySets
+03c6788852ef,catalog-X,xrec X,136395,u32be,8567,8572,f1b3d61d_6d4_41da8ab4_3b4
+03c6788852ef,catalog-X,xrec X,136633,u32be,56756,56761,Cont_f1b3d61d_6d4_41da8ab4_3b4
+03c6788852ef,catalog-X,xrec X,136881,u32be,8825,8830,CATStorageProperty
+03c6788852ef,catalog-X,xrec X,137107,u32be,56155,56160,CATPropertySets
+03c6788852ef,catalog-X,xrec X,137327,u32be,56401,56406,f1b3d61d_6d4_41da8ab4_3b6
+03c6788852ef,catalog-X,xrec X,137565,u32be,94153,94158,Cont_f1b3d61d_6d4_41da8ab4_3b6
+03c6788852ef,catalog-X,xrec X,137813,u32be,56946,56951,CATStorageProperty
+03c6788852ef,catalog-X,xrec X,138039,u32be,93913,93918,f1b3d61d_6d4_41da8ab4_3b8
+03c6788852ef,catalog-X,xrec X,138277,u32be,103596,103601,Cont_f1b3d61d_6d4_41da8ab4_3b8
+03c6788852ef,catalog-X,xrec X,138525,u32be,94295,94300,CATStorageProperty
+03c6788852ef,catalog-X,xrec X,138751,u32be,103356,103361,f1b3d61d_6d4_41da8ab4_3ba
+03c6788852ef,catalog-X,xrec X,138989,u32be,104127,104132,Cont_f1b3d61d_6d4_41da8ab4_3ba
+03c6788852ef,catalog-X,xrec X,139237,u32be,103738,103743,CATStorageProperty
+03c6788852ef,catalog-X,xrec X,139463,u32be,103798,103803,CATPropertySets
+03c6788852ef,catalog-X,xrec X,139683,u32be,104052,104057,f1b3d61d_6d4_41da8ab4_3bc
+03c6788852ef,catalog-X,xrec X,139921,u32be,106755,106760,Cont_f1b3d61d_6d4_41da8ab4_3bc
+03c6788852ef,catalog-X,xrec X,140169,u32be,104317,104322,CATStorageProperty
+03c6788852ef,catalog-X,xrec X,140395,u32be,106489,106494,f1b3d61d_6d4_41da8ab4_431
+03c6788852ef,catalog-X,xrec X,140633,u32be,108214,108219,Cont_f1b3d61d_6d4_41da8ab4_431
+03c6788852ef,catalog-X,xrec X,140881,u32be,106897,106902,CATStorageProperty
+03c6788852ef,catalog-X,xrec X,141107,u32be,107968,107973,f1b3d61d_6d4_41da8ab5_502
+03c6788852ef,catalog-X,xrec X,141345,u32be,117702,117707,Cont_f1b3d61d_6d4_41da8ab5_502
+03c6788852ef,catalog-X,xrec X,141593,u32be,108356,108361,CATStorageProperty
+03c6788852ef,catalog-X,xrec X,141819,u32be,117456,117461,f1b3d61d_6d4_41da8ab5_509
+03c6788852ef,catalog-X,xrec X,142057,u32be,118740,118745,Cont_f1b3d61d_6d4_41da8ab5_509
+03c6788852ef,catalog-X,xrec X,142305,u32be,117844,117849,CATStorageProperty
+03c6788852ef,catalog-X,xrec X,142531,u32be,118400,118405,CATPropertySets
+03c6788852ef,catalog-X,xrec X,142751,u32be,118670,118675,f1b3d61d_6d4_41da8d3c_836
+03c6788852ef,catalog-X,xrec X,142989,u32be,119365,119370,Cont_f1b3d61d_6d4_41da8d3c_836
+03c6788852ef,catalog-X,xrec X,143237,u32be,118930,118935,CATStorageProperty
+03c6788852ef,catalog-X,xrec X,143463,u32be,119091,119096,f1b3d61d_6d4_41da8d3c_88a
+03c6788852ef,catalog-X,xrec X,143701,u32be,119949,119954,Cont_f1b3d61d_6d4_41da8d3c_88a
+03c6788852ef,catalog-X,xrec X,143949,u32be,119507,119512,CATStorageProperty
+03c6788852ef,catalog-X,xrec X,144175,u32be,119673,119678,f1b3d61d_6d4_41da8d3c_8cc
+03c6788852ef,catalog-X,xrec X,144413,u32be,120528,120533,Cont_f1b3d61d_6d4_41da8d3c_8cc
+03c6788852ef,catalog-X,xrec X,144661,u32be,120091,120096,CATStorageProperty
+03c6788852ef,catalog-X,xrec X,144887,u32be,120252,120257,CATDocumentProperty
+3e1d955acc86,identity-name2-len,tag34 len before name2,5889,u8,13,18,
+3e1d955acc86,header-dword8,tail region start,8,u32be,31889,31894,
+3e1d955acc86,trailer-B,registration offset,42055,u32be,25936,25941,
+3e1d955acc86,catalog-X,xrec X,32487,u32be,30995,31000,CATPreview
+3e1d955acc86,catalog-Y,hdr84 Y,35227,u32be,244,249,Indexe
+3e1d955acc86,catalog-Y,xrec Y,35303,u32be,244,249,Indexe
+3e1d955acc86,catalog-Y,xrec Y copy,35307,u32be,244,249,Indexe
+3e1d955acc86,catalog-Y,previous fil87 Ynext,35101,u32be,244,249,Indexe
+3e1d955acc86,catalog-X,xrec X,35499,u32be,5933,5938,Data
+3e1d955acc86,catalog-X,xrec X,35695,u32be,6421,6426,0_7d8_4207528f_7eb
+3e1d955acc86,catalog-X,xrec X,35919,u32be,9526,9531,Cont_0_7d8_4207528f_7eb
+3e1d955acc86,catalog-X,xrec X,36153,u32be,7437,7442,CATStorageProperty
+3e1d955acc86,catalog-X,xrec X,36379,u32be,9208,9213,CATPropertySets
+3e1d955acc86,catalog-X,xrec X,36599,u32be,9456,9461,0_7d8_4207528f_7ee
+3e1d955acc86,catalog-X,xrec X,36823,u32be,13395,13400,Cont_0_7d8_4207528f_7ee
+3e1d955acc86,catalog-X,xrec X,37057,u32be,9702,9707,CATStorageProperty
+3e1d955acc86,catalog-X,xrec X,37283,u32be,12776,12781,CATPropertySets
+3e1d955acc86,catalog-X,xrec X,37503,u32be,13022,13027,0_7d8_4207528f_7f0
+3e1d955acc86,catalog-X,xrec X,37727,u32be,17939,17944,Cont_0_7d8_4207528f_7f0
+3e1d955acc86,catalog-X,xrec X,37961,u32be,13571,13576,CATStorageProperty
+3e1d955acc86,catalog-X,xrec X,38187,u32be,17699,17704,0_7d8_4207528f_7f2
+3e1d955acc86,catalog-X,xrec X,38411,u32be,19120,19125,Cont_0_7d8_4207528f_7f2
+3e1d955acc86,catalog-X,xrec X,38645,u32be,18067,18072,CATStorageProperty
+3e1d955acc86,catalog-X,xrec X,38871,u32be,18880,18885,0_7d8_4207528f_7f4
+3e1d955acc86,catalog-X,xrec X,39095,u32be,19617,19622,Cont_0_7d8_4207528f_7f4
+3e1d955acc86,catalog-X,xrec X,39329,u32be,19248,19253,CATStorageProperty
+3e1d955acc86,catalog-X,xrec X,39555,u32be,19288,19293,CATPropertySets
+3e1d955acc86,catalog-X,xrec X,39775,u32be,19542,19547,0_7d8_4207528f_7f6
+3e1d955acc86,catalog-X,xrec X,39999,u32be,20271,20276,Cont_0_7d8_4207528f_7f6
+3e1d955acc86,catalog-X,xrec X,40233,u32be,19793,19798,CATStorageProperty
+3e1d955acc86,catalog-X,xrec X,40459,u32be,20005,20010,0_7d8_4207528f_7f9
+3e1d955acc86,catalog-X,xrec X,40683,u32be,21716,21721,Cont_0_7d8_4207528f_7f9
+3e1d955acc86,catalog-X,xrec X,40917,u32be,20399,20404,CATStorageProperty
+3e1d955acc86,catalog-X,xrec X,41143,u32be,21470,21475,0_7d8_4207528f_80b
+3e1d955acc86,catalog-X,xrec X,41367,u32be,25808,25813,Cont_0_7d8_4207528f_80b
+3e1d955acc86,catalog-X,xrec X,41601,u32be,21844,21849,CATStorageProperty
+3e1d955acc86,catalog-X,xrec X,41827,u32be,25562,25567,CATDocumentProperty
+498edddda534,identity-name2-len,tag34 len before name2,5964,u8,12,17,
+498edddda534,header-dword8,tail region start,8,u32be,335011,335016,
+498edddda534,trailer-B,registration offset,347575,u32be,327175,327180,
+498edddda534,catalog-X,xrec X,335615,u32be,333859,333864,CATPreview
+498edddda534,catalog-Y,hdr84 Y,338383,u32be,243,248,Indexe
+498edddda534,catalog-Y,xrec Y,338459,u32be,243,248,Indexe
+498edddda534,catalog-Y,xrec Y copy,338463,u32be,243,248,Indexe
+498edddda534,catalog-Y,previous fil87 Ynext,338257,u32be,243,248,Indexe
+498edddda534,catalog-X,xrec X,338655,u32be,6007,6012,Data
+498edddda534,catalog-X,xrec X,338851,u32be,6671,6676,6eb4985e_dbc_4255021a_f5c
+498edddda534,catalog-X,xrec X,339089,u32be,10153,10158,Cont_6eb4985e_dbc_4255021a_f5c
+498edddda534,catalog-X,xrec X,339337,u32be,8135,8140,CATStorageProperty
+498edddda534,catalog-X,xrec X,339563,u32be,9835,9840,CATPropertySets
+498edddda534,catalog-X,xrec X,339783,u32be,10083,10088,6eb4985e_dbc_4255021a_f5f
+498edddda534,catalog-X,xrec X,340021,u32be,17659,17664,Cont_6eb4985e_dbc_4255021a_f5f
+498edddda534,catalog-X,xrec X,340269,u32be,10343,10348,CATStorageProperty
+498edddda534,catalog-X,xrec X,340495,u32be,17040,17045,CATPropertySets
+498edddda534,catalog-X,xrec X,340715,u32be,17286,17291,6eb4985e_dbc_4255021a_f61
+498edddda534,catalog-X,xrec X,340953,u32be,22830,22835,Cont_6eb4985e_dbc_4255021a_f61
+498edddda534,catalog-X,xrec X,341201,u32be,17849,17854,CATStorageProperty
+498edddda534,catalog-X,xrec X,341427,u32be,22590,22595,6eb4985e_dbc_4255021a_f63
+498edddda534,catalog-X,xrec X,341665,u32be,24329,24334,Cont_6eb4985e_dbc_4255021a_f63
+498edddda534,catalog-X,xrec X,341913,u32be,22972,22977,CATStorageProperty
+498edddda534,catalog-X,xrec X,342139,u32be,24089,24094,6eb4985e_dbc_4255021a_f65
+498edddda534,catalog-X,xrec X,342377,u32be,24840,24845,Cont_6eb4985e_dbc_4255021a_f65
+498edddda534,catalog-X,xrec X,342625,u32be,24471,24476,CATStorageProperty
+498edddda534,catalog-X,xrec X,342851,u32be,24511,24516,CATPropertySets
+498edddda534,catalog-X,xrec X,343071,u32be,24765,24770,6eb4985e_dbc_4255021a_f67
+498edddda534,catalog-X,xrec X,343309,u32be,25736,25741,Cont_6eb4985e_dbc_4255021a_f67
+498edddda534,catalog-X,xrec X,343557,u32be,25030,25035,CATStorageProperty
+498edddda534,catalog-X,xrec X,343783,u32be,25470,25475,6eb4985e_dbc_4255021a_f6a
+498edddda534,catalog-X,xrec X,344021,u32be,27195,27200,Cont_6eb4985e_dbc_4255021a_f6a
+498edddda534,catalog-X,xrec X,344269,u32be,25878,25883,CATStorageProperty
+498edddda534,catalog-X,xrec X,344495,u32be,26949,26954,6eb4985e_dbc_4255021b_f86
+498edddda534,catalog-X,xrec X,344733,u32be,293752,293757,Cont_6eb4985e_dbc_4255021b_f86
+498edddda534,catalog-X,xrec X,344981,u32be,27337,27342,CATStorageProperty
+498edddda534,catalog-X,xrec X,345207,u32be,293506,293511,6eb4985e_c38_42554a67_e9b
+498edddda534,catalog-X,xrec X,345445,u32be,325718,325723,Cont_6eb4985e_c38_42554a67_e9b
+498edddda534,catalog-X,xrec X,345693,u32be,293894,293899,CATStorageProperty
+498edddda534,catalog-X,xrec X,345919,u32be,325387,325392,CATPropertySets
+498edddda534,catalog-X,xrec X,346139,u32be,325644,325649,2003bd6c_edc_4379dd83_f21
+498edddda534,catalog-X,xrec X,346377,u32be,326881,326886,Cont_2003bd6c_edc_4379dd83_f21
+498edddda534,catalog-X,xrec X,346625,u32be,325908,325913,CATStorageProperty
+498edddda534,catalog-X,xrec X,346851,u32be,326269,326274,Cont_2003bd6c_edc_4379dd83_f26
+498edddda534,catalog-X,xrec X,347099,u32be,326527,326532,Cont_2003bd6c_edc_4379dd83_f28
+498edddda534,catalog-X,xrec X,347347,u32be,326782,326787,CATDocumentProperty
+1528c0d92f26,identity-name2-len,tag34 len before name2,264,u8,19,24,
+1528c0d92f26,header-dword8,tail region start,8,u32be,67837,67842,
+1528c0d92f26,trailer-B,registration offset,79049,u32be,61042,61047,
+1528c0d92f26,catalog-X,xrec X,68247,u32be,7405,7410,CATStorageProperty
+1528c0d92f26,catalog-Y,hdr84 Y,68401,u32be,257,262,CATIA1
+1528c0d92f26,catalog-Y,xrec Y,68477,u32be,257,262,CATIA1
+1528c0d92f26,catalog-Y,xrec Y copy,68481,u32be,257,262,CATIA1
+1528c0d92f26,catalog-Y,previous fil87 Ynext,68275,u32be,257,262,CATIA1
+1528c0d92f26,catalog-X,xrec X,68673,u32be,66731,66736,Format
+1528c0d92f26,catalog-X,xrec X,68873,u32be,321,326,GesToler
+1528c0d92f26,catalog-X,xrec X,69077,u32be,345,350,Project
+1528c0d92f26,catalog-X,xrec X,69279,u32be,1885,1890,ProjectHeader
+1528c0d92f26,catalog-X,xrec X,69493,u32be,2100,2105,TimeStamp
+1528c0d92f26,catalog-X,xrec X,69699,u32be,2176,2181,b7512520_1b7_3a89579c_2bb4
+1528c0d92f26,catalog-X,xrec X,69939,u32be,2652,2657,Cont_b7512520_1b7_3a89579c_2bb4
+1528c0d92f26,catalog-X,xrec X,70189,u32be,2183,2188,CATStorageProperty
+1528c0d92f26,catalog-X,xrec X,70415,u32be,2344,2349,b7512520_1b7_3a89579c_2bd3
+1528c0d92f26,catalog-X,xrec X,70655,u32be,3579,3584,Cont_b7512520_1b7_3a89579c_2bd3
+1528c0d92f26,catalog-X,xrec X,70905,u32be,2796,2801,CATStorageProperty
+1528c0d92f26,catalog-X,xrec X,71131,u32be,3249,3254,CATStorageProperty
+1528c0d92f26,catalog-X,xrec X,71357,u32be,3723,3728,CATPropertySets
+1528c0d92f26,catalog-X,xrec X,71577,u32be,4046,4051,CATPreview
+1528c0d92f26,catalog-X,xrec X,71787,u32be,4400,4405,Indexe
+1528c0d92f26,catalog-X,xrec X,71987,u32be,7859,7864,Data
+1528c0d92f26,catalog-X,xrec X,72183,u32be,8435,8440,b7512520_1b7_3a89579c_2baf
+1528c0d92f26,catalog-X,xrec X,72423,u32be,19541,19546,Cont_b7512520_1b7_3a89579c_2baf
+1528c0d92f26,catalog-X,xrec X,72673,u32be,9731,9736,CATStorageProperty
+1528c0d92f26,catalog-X,xrec X,72899,u32be,19223,19228,CATPropertySets
+1528c0d92f26,catalog-X,xrec X,73119,u32be,19471,19476,b7512520_1b7_3a89579c_2bb2
+1528c0d92f26,catalog-X,xrec X,73359,u32be,25401,25406,Cont_b7512520_1b7_3a89579c_2bb2
+1528c0d92f26,catalog-X,xrec X,73609,u32be,19733,19738,CATStorageProperty
+1528c0d92f26,catalog-X,xrec X,73835,u32be,24781,24786,CATPropertySets
+1528c0d92f26,catalog-X,xrec X,74055,u32be,25027,25032,Cont_b7512520_1b7_3a89579c_2bbd
+1528c0d92f26,catalog-X,xrec X,74305,u32be,25400,25405,b7512520_1b7_3a89579c_2bb7
+1528c0d92f26,catalog-X,xrec X,74545,u32be,44853,44858,Cont_b7512520_1b7_3a89579c_2bb7
+1528c0d92f26,catalog-X,xrec X,74795,u32be,25671,25676,CATStorageProperty
+1528c0d92f26,catalog-X,xrec X,75021,u32be,44613,44618,b7512520_1b7_3a89579c_2bb9
+1528c0d92f26,catalog-X,xrec X,75261,u32be,46929,46934,Cont_b7512520_1b7_3a89579c_2bb9
+1528c0d92f26,catalog-X,xrec X,75511,u32be,44997,45002,CATStorageProperty
+1528c0d92f26,catalog-X,xrec X,75737,u32be,46689,46694,b7512520_1b7_3a89579c_2bbb
+1528c0d92f26,catalog-X,xrec X,75977,u32be,47455,47460,Cont_b7512520_1b7_3a89579c_2bbb
+1528c0d92f26,catalog-X,xrec X,76227,u32be,47073,47078,CATStorageProperty
+1528c0d92f26,catalog-X,xrec X,76453,u32be,47101,47106,CATPropertySets
+1528c0d92f26,catalog-X,xrec X,76673,u32be,47355,47360,b7512520_1b7_3a89579c_2bd1
+1528c0d92f26,catalog-X,xrec X,76913,u32be,58656,58661,Cont_b7512520_1b7_3a89579c_2bd1
+1528c0d92f26,catalog-X,xrec X,77163,u32be,47647,47652,CATStorageProperty
+1528c0d92f26,catalog-X,xrec X,77389,u32be,58410,58415,b7512520_1b7_3a8957c0_2bf8
+1528c0d92f26,catalog-X,xrec X,77629,u32be,60252,60257,Cont_b7512520_1b7_3a8957c0_2bf8
+1528c0d92f26,catalog-X,xrec X,77879,u32be,58800,58805,CATStorageProperty
+1528c0d92f26,catalog-X,xrec X,78105,u32be,59992,59997,5bdd609c_434_3f2e2bdb_365a
+1528c0d92f26,catalog-X,xrec X,78345,u32be,60898,60903,Cont_5bdd609c_434_3f2e2bdb_365a
+1528c0d92f26,catalog-X,xrec X,78595,u32be,60396,60401,CATStorageProperty
+1528c0d92f26,catalog-X,xrec X,78821,u32be,60632,60637,CATDocumentProperty
+1d97a49d80ed,identity-name2-len,tag34 len before name2,53127,u8,32,37,
+1d97a49d80ed,header-dword8,tail region start,8,u32be,54372,54377,
+1d97a49d80ed,catalog-X,xrec X,54764,u32be,54278,54283,CATIA1
+1d97a49d80ed,catalog-X,xrec X,54964,u32be,53190,53195,Format
+1d97a49d80ed,trailer-C-D,trailer C,65504,u32be,263,268,(trailer xrec)
+1d97a49d80ed,trailer-C-D,trailer D,65508,u32be,263,268,(trailer xrec)
+1d97a49d80ed,catalog-Y,previous fil87 Ynext,65302,u32be,263,268,(trailer xrec)
+1d97a49d80ed,endblock-Y,end block Y,65428,u32be,263,268,(trailer xrec)

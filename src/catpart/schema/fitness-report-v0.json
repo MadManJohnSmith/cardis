@@ -81,7 +81,28 @@
               "rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
               "error_classes": { "type": "object" },
               "failed_checks": { "type": "object" },
-              "components": { "type": "object" }
+              "components": { "type": "object" },
+              "coverage": {
+                "type": "object",
+                "description": "Reported, NON-GATING coverage aggregate over this split's L2-pass parts (#78): parts = pass parts with a coverage record, unmeasured = pass parts without one, area_mm2_sum, area_density_sum (the field's headline: the sum of emitted area / bbox_diag^2), area_density_median, used_vertex_fraction_median (null when nothing was measured). Never read by scalars, accepted or no_regret. Absent in reports emitted before #78.",
+                "properties": {
+                  "parts": { "type": "integer", "minimum": 0 },
+                  "unmeasured": { "type": "integer", "minimum": 0 },
+                  "area_mm2_sum": { "type": ["number", "null"], "minimum": 0 },
+                  "area_density_sum": { "type": ["number", "null"], "minimum": 0 },
+                  "area_density_median": { "type": ["number", "null"], "minimum": 0 },
+                  "used_vertex_fraction_median": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }
+                },
+                "required": [
+                  "parts",
+                  "unmeasured",
+                  "area_mm2_sum",
+                  "area_density_sum",
+                  "area_density_median",
+                  "used_vertex_fraction_median"
+                ],
+                "additionalProperties": true
+              }
             },
             "additionalProperties": true
           }
@@ -200,6 +221,72 @@
       "required": ["L1", "L2", "L3"],
       "additionalProperties": true,
       "description": "Per-level scalars (ADR-0001). L1/L2 are split-shaped; L3 is a single construct-coverage scalar (ticket #58). L2 is populated since ticket #33."
+    },
+    "adjusted": {
+      "type": ["object", "null"],
+      "description": "Reported, NON-GATING adjusted scalars (#801, N-102): the raw L1/L2 denominators with documented negatives from committed evidence CSVs credited (already-passing rows are not double-counted). Null when the repository carries no committed documented-negative CSVs. The raw scalars are unchanged and the no-regret gate never reads this field. Absent in reports emitted before N-102.",
+      "properties": {
+        "L1": {
+          "type": "object",
+          "properties": {
+            "dev": {
+              "type": "object",
+              "properties": {
+                "rate": { "type": "number", "minimum": 0, "maximum": 1 },
+                "clean": { "type": "integer", "minimum": 0 },
+                "total": { "type": "integer", "minimum": 1 },
+                "credited": { "type": "integer", "minimum": 0 }
+              },
+              "required": ["rate", "clean", "total", "credited"],
+              "additionalProperties": true
+            },
+            "held-out": {
+              "type": "object",
+              "properties": {
+                "rate": { "type": "number", "minimum": 0, "maximum": 1 },
+                "clean": { "type": "integer", "minimum": 0 },
+                "total": { "type": "integer", "minimum": 1 },
+                "credited": { "type": "integer", "minimum": 0 }
+              },
+              "required": ["rate", "clean", "total", "credited"],
+              "additionalProperties": true
+            }
+          },
+          "required": ["dev", "held-out"],
+          "additionalProperties": true
+        },
+        "L2": {
+          "type": ["object", "null"],
+          "properties": {
+            "dev": {
+              "type": "object",
+              "properties": {
+                "rate": { "type": "number", "minimum": 0, "maximum": 1 },
+                "pass": { "type": "integer", "minimum": 0 },
+                "total": { "type": "integer", "minimum": 1 },
+                "credited": { "type": "integer", "minimum": 0 }
+              },
+              "required": ["rate", "pass", "total", "credited"],
+              "additionalProperties": true
+            },
+            "held-out": {
+              "type": "object",
+              "properties": {
+                "rate": { "type": "number", "minimum": 0, "maximum": 1 },
+                "pass": { "type": "integer", "minimum": 0 },
+                "total": { "type": "integer", "minimum": 1 },
+                "credited": { "type": "integer", "minimum": 0 }
+              },
+              "required": ["rate", "pass", "total", "credited"],
+              "additionalProperties": true
+            }
+          },
+          "required": ["dev", "held-out"],
+          "additionalProperties": true
+        }
+      },
+      "required": ["L1", "L2"],
+      "additionalProperties": true
     },
     "exact_step": {
       "type": ["object", "null"],
@@ -324,7 +411,28 @@
               "degenerate_triangle_count": { "type": ["integer", "null"], "minimum": 0 },
               "mesh": { "type": ["object", "null"] },
               "bounding_box": { "type": ["object", "null"] },
-              "warnings": { "type": ["array", "null"] }
+              "warnings": { "type": ["array", "null"] },
+              "coverage": {
+                "type": ["object", "null"],
+                "description": "Reported, NON-GATING coverage field (#78), read back from the exported PLY: area_mm2 (summed triangle area), bbox_diag_mm (decoded-pool envelope diagonal), area_density = area_mm2 / bbox_diag_mm^2 (null for a zero envelope), pool_vertices, used_vertices, used_vertex_fraction (null for an empty pool). A coverage proxy, not a fidelity claim: no ground truth exists. Null when the export failed or its PLY could not be read. Absent in reports emitted before #78.",
+                "properties": {
+                  "area_mm2": { "type": "number", "minimum": 0 },
+                  "bbox_diag_mm": { "type": "number", "minimum": 0 },
+                  "area_density": { "type": ["number", "null"], "minimum": 0 },
+                  "pool_vertices": { "type": "integer", "minimum": 0 },
+                  "used_vertices": { "type": "integer", "minimum": 0 },
+                  "used_vertex_fraction": { "type": ["number", "null"], "minimum": 0, "maximum": 1 }
+                },
+                "required": [
+                  "area_mm2",
+                  "bbox_diag_mm",
+                  "area_density",
+                  "pool_vertices",
+                  "used_vertices",
+                  "used_vertex_fraction"
+                ],
+                "additionalProperties": true
+              }
             },
             "additionalProperties": true
           },

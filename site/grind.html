@@ -19,7 +19,7 @@
     <p class="lead">The historical #34 grind reached 90.44% (1,249/1,381) on the 2026-11-29 accepted run, after W28 added
     the face-GP extra-variant records (+2 parts, 13 parts changed, 0 pass&rarr;fail) to the W26 compact see-body route (+80 parts) on top of the 2026-11-23/24 close-out (unified 4-bit facet law and the W3/W15 exact-surface
     route; Submarino 98.02% = 742/757). The 2026-11-22 marathon added multi-region composite reads (Submarino 58.92% &rarr; 92.87%), and Phase 4 closed at 74.80%
-    on 2026-11-13, three days after the 2026-11-10 baseline. The latest accepted run, <code>20261212T020324Z-9a461f</code>, is now at 92.69% (1,280/1,381 Dev) and 61/61 held-out, with 31 Dev gains, 4 held-out gains and no losses. Every entry below is a merged commit or a measured fitness pass — analyses that failed are recorded as refutations, not
+    on 2026-11-13, three days after the 2026-11-10 baseline. The latest accepted run, <code>20261212T020324Z-9a461f</code>, is now at 92.69% (1,280/1,381 Dev) and 61/61 held-out, with 31 Dev gains, 4 held-out gains and no losses; beside the raw rate, adjusted (documented negatives credited) is 96.16% (1,328/1,381 Dev) for L2 and 100.00% (1,751/1,751) for L1. Every entry below is a merged commit or a measured fitness pass — analyses that failed are recorded as refutations, not
     smoothed away. Corrections are dated, never massaged.</p>
   </div>
 
@@ -59,10 +59,18 @@
   }).join("");
 
   var c = D.classes;
+  var lr = c.latest_row;
+  var adjusted = "";
+  if (lr.adjusted) {
+    adjusted = " · adjusted (documented negatives credited): L2 " +
+      lr.adjusted.L2.dev.pass + "/" + lr.adjusted.L2.dev.total + " (" +
+      lr.adjusted.L2.dev.pct + "%), L1 " + lr.adjusted.L1.dev.clean + "/" +
+      lr.adjusted.L1.dev.total + " (" + lr.adjusted.L1.dev.pct + "%)";
+  }
   document.getElementById("cls-sub").textContent =
-    "Latest accepted run: dev " + c.latest_row.dev.pass + "/" + c.latest_row.dev.total +
-    " (" + c.latest_row.dev.pct + "%), held-out " + c.latest_row.held_out.pass + "/" +
-    c.latest_row.held_out.total + " (" + c.latest_row.held_out.pct + "%) — run " + c.latest_row.run_id + ".";
+    "Latest accepted run: dev " + lr.dev.pass + "/" + lr.dev.total +
+    " (" + lr.dev.pct + "%), held-out " + lr.held_out.pass + "/" +
+    lr.held_out.total + " (" + lr.held_out.pct + "%)" + adjusted + " — run " + lr.run_id + ".";
 
   function table(rows, cols) {
     return "<table>" + rows.map(function (r) {

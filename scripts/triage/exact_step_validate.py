@@ -79,16 +79,16 @@ if TYPE_CHECKING:  # runtime imports of catpart stay lazy (worker has none)
 DEFAULT_OCC_PYTHON = Path.home() / ".local" / "share" / "catpart-occ" / "bin" / "python"
 
 #: Rule 3: every tessellation vertex must sit this close to a face.
-MAX_VERTEX_DIST_MM = 1e-3
+MAX_VERTEX_DIST_MM = 1e-3  # metric-constant: ADR-0006
 
 #: Rule 3: relative volume tolerance for all-planar solids.
-PLANE_VOLUME_TOL_REL = 1e-6
+PLANE_VOLUME_TOL_REL = 1e-6  # metric-constant: ADR-0006
 
 #: ``ADVANCED_FACE`` provenance name.  The id and the numeric tokens are
 #: ASCII-only and the pattern is anchored with ``\Z`` (not ``$``, which
 #: also matches before a trailing newline).  The tokens themselves are
 #: checked by :func:`_metric_number`, not by this pattern.
-FACE_NAME_RE = re.compile(
+FACE_NAME_RE = re.compile(  # metric-constant: ADR-0006
     r"^face\[([0-9]+)\] (decoded|fitted) rms=(\S+) max=(\S+)\Z"
 )
 
@@ -96,7 +96,7 @@ FACE_NAME_RE = re.compile(
 #: optional fraction, and an optional ``e``/``E`` exponent.  No sign
 #: before the mantissa (negative values are never metric residuals), no
 #: Unicode digits, no whitespace.
-_NUMBER_TOKEN_RE = re.compile(
+_NUMBER_TOKEN_RE = re.compile(  # metric-constant: ADR-0006
     r"\+?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\Z"
 )
 

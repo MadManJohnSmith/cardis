@@ -62,7 +62,7 @@ ALLOWED_ENTITIES: frozenset[str] = frozenset(
 #: provenance condition.  Emitting a surface outside this set (currently
 #: ``SURFACE_OF_REVOLUTION``) is legal production output but never an exact
 #: solid under the metric.
-METRIC_ALLOWED_ENTITIES: frozenset[str] = frozenset(
+METRIC_ALLOWED_ENTITIES: frozenset[str] = frozenset(  # metric-constant: ADR-0006
     {
         "PLANE",
         "CYLINDRICAL_SURFACE",

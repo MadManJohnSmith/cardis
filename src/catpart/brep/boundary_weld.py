@@ -55,7 +55,7 @@ Triangle = tuple[int, int, int]
 #: rule-3 metric requires every tessellation vertex within ``1e-3 mm`` of
 #: the emitted solid, so a snap may never displace a vertex farther than
 #: that from its original position.
-SNAP_MAX_TOL_MM = 1e-3
+SNAP_MAX_TOL_MM = 1e-3  # metric-constant: ADR-0006
 
 
 @dataclasses.dataclass(frozen=True)

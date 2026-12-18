@@ -59,7 +59,10 @@ COMPOSITE_VARIANTS = (
     "geometry-composite-law-dedup-coord-relist",
     "geometry-composite-law-primary-seam-tiny",
     "geometry-composite-law-primary-seam-declined",
+    "geometry-composite-law-primary-keep-fin",
+    "geometry-composite-law-primary-keep-relist",
     "geometry-composite-law-extended-declined",
+    "geometry-unrouted-elementspace-multi-region",
 )
 
 
@@ -1110,6 +1113,64 @@ def test_composite_mixedwrite_subnode_stays_fail_closed(tmp_path, capsys):
     assert not ply_path.exists()
 
 
+# --- the #72 raw-vs-flat absorption tiebreak (Fase 3 L2), kept by
+# N-623 (#909, dyn-808): it changes the export of 2 Dev parts
+# (povdoigt/SP-02, 8 node flips), so it stays, pinned by this fixture
+# in Python and, through the fidelity fixture matrix, in Rust. -------------
+
+
+def test_composite_mixedwrite_flat_tiebreak_exports_the_flat_reading(
+    tmp_path, capsys
+):
+    """The trail escape sits one stray triple past the region, so the
+    raw start rule claims start 52 (12 bytes past the flat reading) and
+    its reading misses the pool corner ``points[0]``; the raw-array law
+    declines, and in the mixed-write composition the flat reading
+    absorbs the pool and wins: the closed box exports with rep_laws
+    flat 1.  Without the tiebreak the raw claim stands, the pool is not
+    absorbed and the store exports no triangles."""
+    code, captured, ply_path = run_export(
+        tmp_path, capsys, "geometry-composite-law-mixedwrite-flat-tiebreak"
+    )
+    assert code == 0, captured.err
+    summary = json.loads(captured.out)
+    validate(summary, load_schema("export-summary-v1"))
+    info = summary["composite"]
+    assert info["stage"] == "identity-mixedwrite-reps"
+    assert info["rep_laws"] == {"table": 0, "raw": 0, "flat": 1}
+    assert summary["vertex_count"] == 12
+    assert summary["triangle_count"] == 12
+    assert summary["mesh"]["manifold"] is True
+    assert summary["mesh"]["closed"] is True
+    vertices, _ = parse_ply(ply_path)
+    assert vertices == [pytest.approx(p) for p in COMPOSITE_POINTS]
+
+
+def test_decode_node_mixedwrite_tiebreak_arms():
+    """The tiebreak at unit level, on the fixture's node payload: the
+    raw claim loses only when the flat reading absorbs the paired pool
+    and the raw reading does not; an empty pool (no evidence) and a pool
+    the raw reading absorbs keep the raw claim."""
+    from catpart.geometry.composite import _decode_node_mixedwrite
+    from fixtures_gen import TIEBREAK_EXTRA_POINT, _composite_raw_node_payload
+
+    payload = _composite_raw_node_payload(list(COMPOSITE_POINTS), escape="late")
+    counts_end = 36  # the 4-B tail field; the flat reading starts at 40
+    flat = list(COMPOSITE_POINTS)
+    raw = flat[1:] + [TIEBREAK_EXTRA_POINT]
+
+    law, _e, pts, region_end, wc, failure = _decode_node_mixedwrite(
+        payload, 12, counts_end, list(COMPOSITE_POOL_WALK)
+    )
+    assert (law, pts, region_end, wc, failure) == ("flat", flat, 40 + 144, 36, "")
+
+    for poolv in ([], [raw[0], raw[-1]]):
+        law, _e, pts, region_end, wc, failure = _decode_node_mixedwrite(
+            payload, 12, counts_end, poolv
+        )
+        assert (law, pts, region_end, failure) == ("raw", raw, 52 + 144, "")
+
+
 # --- stage 10: the dup-pin law (the curve-entry coordinates); stage 15
 # RELAXED it (the E0-b battery criterion removed, owner-authorized
 # 2026-11-13 handoff cont. 23) — the old battery negatives re-scope to
@@ -1659,6 +1720,118 @@ def test_composite_primary_seam_keeps_a_large_overuse(tmp_path, capsys):
     assert "primary-loop-manifold-skip" not in classes
     _, faces = parse_ply(ply_path)
     assert len(faces) == 14
+
+
+# --- N-610 (#902): the seam's two keep arms, alone ----------------------
+#
+# When the guard refuses a large loop, ``_triangulate`` either keeps it
+# (fold + emit) or, on the re-listed-keep pass, records it without a
+# fold.  Neither arm re-checks the mesh itself; these pins show that the
+# store-level code downstream does, on one large loop over a twice-used
+# box edge.
+
+BOX_AREA = 18400.0
+FIN_APEX = (0.0, 60.0, -10.0)
+
+
+def _box_and_fin_records():
+    elements = [(0, p) for p in COMPOSITE_POINTS] + [(0, FIN_APEX)]
+    records = [
+        (i, mk, normal, (len(refs),), refs, 1)
+        for i, (mk, normal, refs) in enumerate(COMPOSITE_FACES)
+    ]
+    records.append((len(records), 0x42, None, (3,), (0, 3, 12), 1))
+    return elements, records
+
+
+def test_triangulate_keep_arm_emits_the_overuse():
+    """The primary keep arm: the 500 mm² fin (2.7% of the box) is
+    refused by the guard, kept, folded and emitted, so ``_triangulate``
+    returns a not-manifold mesh with exactly edge (0, 3) at three
+    uses."""
+    elements, records = _box_and_fin_records()
+    triangles, degenerate, stats = composite._triangulate(
+        elements, records, seam_area=BOX_AREA
+    )
+    assert degenerate == 0
+    assert len(triangles) == 13
+    assert triangles[-1] == (0, 3, 12)
+    assert stats["primary_loop_kept"] == 1
+    assert "primary_loop_skips" not in stats
+    assert "kept_loop_tris" not in stats
+    over = {e: n for e, n in mesh.edge_uses(triangles).items() if n > 2}
+    assert over == {(0, 3): 3}
+    assert mesh.mesh_stats(triangles).manifold is False
+
+
+def test_triangulate_relist_arm_skips_without_folding():
+    """The re-listed-keep arm: the same fin is recorded in
+    ``kept_loop_tris`` and not emitted; no fold is needed because the
+    guard only counts emitted triangles, and the returned mesh is the
+    manifold box."""
+    elements, records = _box_and_fin_records()
+    triangles, degenerate, stats = composite._triangulate(
+        elements, records, seam_area=BOX_AREA, relist_skip=True
+    )
+    assert degenerate == 0
+    assert len(triangles) == 12
+    assert (0, 3, 12) not in triangles
+    assert stats["kept_loop_tris"] == [(0, 3, 12)]
+    assert stats["kept_loop_count"] == 1
+    assert stats["relist_forced"] == 1
+    assert "primary_loop_kept" not in stats
+    assert max(mesh.edge_uses(triangles).values()) == 2
+    assert mesh.mesh_stats(triangles).manifold is True
+
+
+def test_composite_primary_keep_fin_exports_named_not_manifold(tmp_path, capsys):
+    """Arm (b) end to end: the kept fin reaches the PLY, the summary's
+    mesh block says not manifold, and the keep is named.  The re-listed
+    pass ran and declined (the fin's apex survives nowhere), so no
+    relist keys appear."""
+    code, captured, ply_path = run_export(
+        tmp_path, capsys, "geometry-composite-law-primary-keep-fin"
+    )
+    assert code == 0, captured.err
+    summary = json.loads(captured.out)
+    info = summary["composite"]
+    assert summary["triangle_count"] == 13
+    assert summary["mesh"]["manifold"] is False
+    assert summary["mesh"]["boundary_edge_count"] == 2
+    assert info["primary_loop_kept"] == 1
+    assert "primary_loop_seam_declined" not in info
+    assert "primary_loop_relist_skips" not in info
+    classes = _warning_classes(summary)
+    assert "primary-loop-manifold-kept" in classes
+    assert "primary-loop-relist-skip" not in classes
+    vertices, faces = parse_ply(ply_path)
+    assert len(faces) == 13
+    assert sum(1 for v in vertices if v == pytest.approx(FIN_APEX)) == 1
+
+
+def test_composite_primary_keep_relist_adopts_only_a_manifold_candidate(
+    tmp_path, capsys
+):
+    """Arm (a) end to end: the 3,162 mm² loop (0, 3, 11) is kept on the
+    seam pass, so the store is not manifold; the re-listed-keep pass
+    skips it and its candidate is adopted because it re-checks manifold
+    with fewer boundary edges (2 -> 0) and every loop vertex is a box
+    corner that survives."""
+    code, captured, ply_path = run_export(
+        tmp_path, capsys, "geometry-composite-law-primary-keep-relist"
+    )
+    assert code == 0, captured.err
+    summary = json.loads(captured.out)
+    info = summary["composite"]
+    assert summary["triangle_count"] == 12
+    assert summary["mesh"]["manifold"] is True
+    assert summary["mesh"]["closed"] is True
+    assert info["primary_loop_relist_skips"] == 1
+    assert info["primary_loop_relist_boundary"] == "2->0"
+    classes = _warning_classes(summary)
+    assert "primary-loop-relist-skip" in classes
+    _, faces = parse_ply(ply_path)
+    assert len(faces) == 12
 
 
 # --- 2026-11-18: the extended-header decline (the fleet-A1 gap) ----------
@@ -2743,6 +2916,59 @@ def test_composite_multiregion_nonmanifold_rep_declines_fail_closed():
     # node 0's region plus the fin, still not manifold
     stats = mesh.mesh_stats(list(triangles))
     assert stats.manifold is False
+
+
+MULTI_REGION = "geometry-unrouted-elementspace-multi-region"
+
+
+def test_composite_multiregion_fixture_exports_both_periods(tmp_path, capsys):
+    """The W1-B route through the export seam (N-621, #907): the
+    two-period fixture's single-rep reading is not manifold, and the
+    multi-region reading is adopted with both periods over their own
+    points (the +200 x period keeps its own coordinates)."""
+    code, captured, ply_path = run_export(tmp_path, capsys, MULTI_REGION)
+    assert code == 0, captured.err
+    summary = json.loads(captured.out)
+    validate(summary, load_schema("export-summary-v1"))
+    info = summary["composite"]
+    assert info["stage"] == "identity-multiregion"
+    assert info["multiregion_reps"] == 2
+    assert "multiregion_declined" not in info
+    # the rep offsets are private to the decode (the port's summary has
+    # no such key); the adoption arm used to leak them
+    assert "_space_offsets" not in info
+    assert "composite-multiregion-decode" in _warning_classes(summary)
+    assert summary["vertex_count"] == 24
+    assert summary["triangle_count"] == 20
+    assert summary["degenerate_triangle_count"] == 0
+    assert summary["mesh"]["manifold"] is True
+    assert summary["mesh"]["boundary_edge_count"] == 8
+    vertices, faces = parse_ply(ply_path)
+    assert vertices[:12] == [tuple(map(float, p)) for p in COMPOSITE_POINTS]
+    assert vertices[12:] == [
+        (x + 200.0, float(y), float(z)) for x, y, z in COMPOSITE_POINTS
+    ]
+    assert sum(1 for f in faces if max(f) < 12) == 10
+    assert sum(1 for f in faces if min(f) >= 12) == 10
+
+
+def test_composite_multiregion_fixture_needs_the_route(tmp_path, capsys, monkeypatch):
+    """With the multi-region route answering ``not-family`` the same
+    file exports the single-rep reading: period 1's records over node
+    0's points, not manifold.  The fixture depends on the route."""
+    monkeypatch.setattr(
+        composite,
+        "_decode_multiregion",
+        lambda *_a, **_k: ("not-family", None, ""),
+    )
+    code, captured, _ply_path = run_export(tmp_path, capsys, MULTI_REGION)
+    assert code == 0, captured.err
+    summary = json.loads(captured.out)
+    assert summary["composite"]["stage"] != "identity-multiregion"
+    assert summary["vertex_count"] == 12
+    assert summary["triangle_count"] == 20
+    assert summary["mesh"]["manifold"] is False
+    assert "composite-multiregion-decode" not in _warning_classes(summary)
 
 
 # W10 (2026-11-22): the multi-region node scan's extent recovery — a

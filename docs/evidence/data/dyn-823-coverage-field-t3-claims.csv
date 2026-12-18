@@ -1,0 +1,16 @@
+claim,value
+dev_carriers,110
+l2_verdict_changes,0
+base_l2_pass,110
+shipped_l2_pass,110
+base_area_density_sum,152.25615
+shipped_area_density_sum,154.205065
+base_area_mm2_sum,10521175.251893
+shipped_area_mm2_sum,10696162.669805
+base_area_density_median,1.189212
+shipped_area_density_median,1.217055
+paired_parts,110
+paired_gained,107
+paired_lost,0
+paired_area_density_delta,1.948915
+paired_area_mm2_delta,174987.417912

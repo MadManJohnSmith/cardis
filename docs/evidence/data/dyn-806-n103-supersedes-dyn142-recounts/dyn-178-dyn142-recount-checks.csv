@@ -1,0 +1,149 @@
+check_id,category,description,expected,observed,result
+C001,population,dyn-142 rows,6,6,MATCH
+C002,population,dyn-142 unique sha256,6,6,MATCH
+C003,population,dyn-142 rows sorted by sha256,True,True,MATCH
+C004,note_headline,dev total (note title 6/1751),1751,1751,MATCH
+C005,note_headline,dev clean (note: 1745 clean),1745,1745,MATCH
+C006,note_headline,dev non-clean == dyn-142 rows,6,6,MATCH
+C007,note_headline,dev L1 rate formatted 5dp,0.99657,0.99657,MATCH
+C008,note_headline,report splits.dev.files == recomputed dev files,1751,1751,MATCH
+C009,note_headline,report splits.dev.clean == recomputed dev clean,1745,1745,MATCH
+C010,note_headline,report run_id,20261212T020324Z-9a461f,20261212T020324Z-9a461f,MATCH
+C011,classification,missing-invariant count,5,5,MATCH
+C012,classification,crash count,1,1,MATCH
+C013,classification,report dev missing-invariant == dyn-142,5,5,MATCH
+C014,classification,report dev crash == dyn-142,1,1,MATCH
+C015,classification,rows >=32 bytes (missing-invariant),5,5,MATCH
+C016,classification,rows <32 bytes (crash),1,1,MATCH
+C017,classification,kind not-a-catpart count,5,5,MATCH
+C018,classification,kind empty count (crash row),1,1,MATCH
+C019,shared_fields,magic_ok=no count,6,6,MATCH
+C020,shared_fields,disposition honest-limit count,6,6,MATCH
+C021,shared_fields,root_cause non-catia-container count,6,6,MATCH
+C022,shared_fields,defect_candidate invariants.py:139 count,5,5,MATCH
+C023,shared_fields,defect_candidate header.py:46 count (dyn-142 CSV text),1,1,MATCH
+C024,note_table,sha256 prefixes in order,230b0591fc55;4097889236a2;521f08e35ad8;6cab134d4405;8046a0591520;bafb33e5c3b0,230b0591fc55;4097889236a2;521f08e35ad8;6cab134d4405;8046a0591520;bafb33e5c3b0,MATCH
+C025,note_table,sizes in order,35;11;528;40;464;224643,35;11;528;40;464;224643,MATCH
+C026,note_table,magics in order (newlines escaped),bootstra;placehol;# CATIA ;It is a ;# CATIA ;\n\n\n\n\n\n<!,bootstra;placehol;# CATIA ;It is a ;# CATIA ;\n\n\n\n\n\n<!,MATCH
+C027,note_table,no measured magic is V5_CFV2,True,True,MATCH
+C028,manifest_frame,manifest dev rows,1751,1751,MATCH
+C029,manifest_frame,manifest dev magic_ok=yes,1745,1745,MATCH
+C030,manifest_frame,manifest dev magic_ok=no,6,6,MATCH
+C031,manifest_frame,manifest-wide magic_ok=yes (note: 1818),1818,1818,MATCH
+C032,manifest_frame,manifest-wide magic_ok=no,6,6,MATCH
+C033,manifest_frame,manifest-wide total rows,1824,1824,MATCH
+C034,manifest_frame,dyn-142 sha set == manifest dev magic_ok=no set,230b0591fc55dd46bfd7f90300f20dcb0a0e1b2cb58467e1c4c7e7b323a0f719;4097889236a2af26c293033feb964c4cf118c0224e0d063fec0a89e9d0569ef2;521f08e35ad8c141355130bbc7454360629f7119330a9992f0b788865bf58737;6cab134d4405d3f8fb5f3af1fe4f06efb4d11b342c5136f42ed2d1ec1d974d23;8046a05915207b5a51e12827d2617c204993f41996421aa0b17669a4e3585f8d;bafb33e5c3b05cf7e2e46a16ab2d7aa6f8b6cbffed30102cc3c4695d9f7fb9f9,230b0591fc55dd46bfd7f90300f20dcb0a0e1b2cb58467e1c4c7e7b323a0f719;4097889236a2af26c293033feb964c4cf118c0224e0d063fec0a89e9d0569ef2;521f08e35ad8c141355130bbc7454360629f7119330a9992f0b788865bf58737;6cab134d4405d3f8fb5f3af1fe4f06efb4d11b342c5136f42ed2d1ec1d974d23;8046a05915207b5a51e12827d2617c204993f41996421aa0b17669a4e3585f8d;bafb33e5c3b05cf7e2e46a16ab2d7aa6f8b6cbffed30102cc3c4695d9f7fb9f9,MATCH
+C035,manifest_frame,dyn-142 sha set == manifest-wide magic_ok=no set,230b0591fc55dd46bfd7f90300f20dcb0a0e1b2cb58467e1c4c7e7b323a0f719;4097889236a2af26c293033feb964c4cf118c0224e0d063fec0a89e9d0569ef2;521f08e35ad8c141355130bbc7454360629f7119330a9992f0b788865bf58737;6cab134d4405d3f8fb5f3af1fe4f06efb4d11b342c5136f42ed2d1ec1d974d23;8046a05915207b5a51e12827d2617c204993f41996421aa0b17669a4e3585f8d;bafb33e5c3b05cf7e2e46a16ab2d7aa6f8b6cbffed30102cc3c4695d9f7fb9f9,230b0591fc55dd46bfd7f90300f20dcb0a0e1b2cb58467e1c4c7e7b323a0f719;4097889236a2af26c293033feb964c4cf118c0224e0d063fec0a89e9d0569ef2;521f08e35ad8c141355130bbc7454360629f7119330a9992f0b788865bf58737;6cab134d4405d3f8fb5f3af1fe4f06efb4d11b342c5136f42ed2d1ec1d974d23;8046a05915207b5a51e12827d2617c204993f41996421aa0b17669a4e3585f8d;bafb33e5c3b05cf7e2e46a16ab2d7aa6f8b6cbffed30102cc3c4695d9f7fb9f9,MATCH
+C036,manifest_frame,dyn-142 sha set == report dev non-clean set,230b0591fc55dd46bfd7f90300f20dcb0a0e1b2cb58467e1c4c7e7b323a0f719;4097889236a2af26c293033feb964c4cf118c0224e0d063fec0a89e9d0569ef2;521f08e35ad8c141355130bbc7454360629f7119330a9992f0b788865bf58737;6cab134d4405d3f8fb5f3af1fe4f06efb4d11b342c5136f42ed2d1ec1d974d23;8046a05915207b5a51e12827d2617c204993f41996421aa0b17669a4e3585f8d;bafb33e5c3b05cf7e2e46a16ab2d7aa6f8b6cbffed30102cc3c4695d9f7fb9f9,230b0591fc55dd46bfd7f90300f20dcb0a0e1b2cb58467e1c4c7e7b323a0f719;4097889236a2af26c293033feb964c4cf118c0224e0d063fec0a89e9d0569ef2;521f08e35ad8c141355130bbc7454360629f7119330a9992f0b788865bf58737;6cab134d4405d3f8fb5f3af1fe4f06efb4d11b342c5136f42ed2d1ec1d974d23;8046a05915207b5a51e12827d2617c204993f41996421aa0b17669a4e3585f8d;bafb33e5c3b05cf7e2e46a16ab2d7aa6f8b6cbffed30102cc3c4695d9f7fb9f9,MATCH
+C037,manifest_frame,manifest dev magic_no set == report dev non-clean set,230b0591fc55dd46bfd7f90300f20dcb0a0e1b2cb58467e1c4c7e7b323a0f719;4097889236a2af26c293033feb964c4cf118c0224e0d063fec0a89e9d0569ef2;521f08e35ad8c141355130bbc7454360629f7119330a9992f0b788865bf58737;6cab134d4405d3f8fb5f3af1fe4f06efb4d11b342c5136f42ed2d1ec1d974d23;8046a05915207b5a51e12827d2617c204993f41996421aa0b17669a4e3585f8d;bafb33e5c3b05cf7e2e46a16ab2d7aa6f8b6cbffed30102cc3c4695d9f7fb9f9,230b0591fc55dd46bfd7f90300f20dcb0a0e1b2cb58467e1c4c7e7b323a0f719;4097889236a2af26c293033feb964c4cf118c0224e0d063fec0a89e9d0569ef2;521f08e35ad8c141355130bbc7454360629f7119330a9992f0b788865bf58737;6cab134d4405d3f8fb5f3af1fe4f06efb4d11b342c5136f42ed2d1ec1d974d23;8046a05915207b5a51e12827d2617c204993f41996421aa0b17669a4e3585f8d;bafb33e5c3b05cf7e2e46a16ab2d7aa6f8b6cbffed30102cc3c4695d9f7fb9f9,MATCH
+C038,per_row_manifest,230b0591fc55 manifest split,dev,dev,MATCH
+C039,per_row_manifest,230b0591fc55 manifest magic_ok,no,no,MATCH
+C040,per_row_manifest,230b0591fc55 manifest size == dyn size,35,35,MATCH
+C041,per_row_manifest,230b0591fc55 manifest path == dyn path,caa_new/tests/dummy.CATPart,caa_new/tests/dummy.CATPart,MATCH
+C042,per_row_manifest,230b0591fc55 manifest local_path == dyn local_path,corpus/huanhuan233/CAAclean/caa_new/tests/dummy.CATPart,corpus/huanhuan233/CAAclean/caa_new/tests/dummy.CATPart,MATCH
+C043,per_row_report,230b0591fc55 report classification == dyn,missing-invariant,missing-invariant,MATCH
+C044,per_row_report,230b0591fc55 report path == dyn path,caa_new/tests/dummy.CATPart,caa_new/tests/dummy.CATPart,MATCH
+C045,per_row_report,230b0591fc55 report error == dyn error,header-dword-below-file-size: header_dword 1881171320 is not below file_size 35,header-dword-below-file-size: header_dword 1881171320 is not below file_size 35,MATCH
+C046,per_row_report,230b0591fc55 report split,dev,dev,MATCH
+C047,per_row_class_derivation,230b0591fc55 size-derived class == dyn class,missing-invariant,missing-invariant,MATCH
+C048,per_row_class_derivation,230b0591fc55 header_dword present iff >=32B,True,True,MATCH
+C049,note_table,230b0591fc55 dyn path endswith note-table basename,dummy.CATPart,dummy.CATPart,MATCH
+C050,per_row_error_shape,230b0591fc55 error names header-dword-below-file-size,True,True,MATCH
+C051,per_row_error_shape,230b0591fc55 error names its header_dword,True,True,MATCH
+C052,per_row_manifest,4097889236a2 manifest split,dev,dev,MATCH
+C053,per_row_manifest,4097889236a2 manifest magic_ok,no,no,MATCH
+C054,per_row_manifest,4097889236a2 manifest size == dyn size,11,11,MATCH
+C055,per_row_manifest,4097889236a2 manifest path == dyn path,templates/AssemblyTemplate.CATProduct,templates/AssemblyTemplate.CATProduct,MATCH
+C056,per_row_manifest,4097889236a2 manifest local_path == dyn local_path,corpus/engine0751/Parametric-Assembly-Generator-Drawing-Automation-VBA-/templates/AssemblyTemplate.CATProduct,corpus/engine0751/Parametric-Assembly-Generator-Drawing-Automation-VBA-/templates/AssemblyTemplate.CATProduct,MATCH
+C057,per_row_report,4097889236a2 report classification == dyn,crash,crash,MATCH
+C058,per_row_report,4097889236a2 report path == dyn path,templates/AssemblyTemplate.CATProduct,templates/AssemblyTemplate.CATProduct,MATCH
+C059,per_row_report,4097889236a2 report error == dyn error,"ValueError: not a CATIA V5 container: header needs 32 bytes, got 11","ValueError: not a CATIA V5 container: header needs 32 bytes, got 11",MATCH
+C060,per_row_report,4097889236a2 report split,dev,dev,MATCH
+C061,per_row_class_derivation,4097889236a2 size-derived class == dyn class,crash,crash,MATCH
+C062,per_row_class_derivation,4097889236a2 header_dword present iff >=32B,False,False,MATCH
+C063,note_table,4097889236a2 dyn path endswith note-table basename,AssemblyTemplate.CATProduct,AssemblyTemplate.CATProduct,MATCH
+C064,per_row_error_shape,4097889236a2 crash error exact,"ValueError: not a CATIA V5 container: header needs 32 bytes, got 11","ValueError: not a CATIA V5 container: header needs 32 bytes, got 11",MATCH
+C065,per_row_manifest,521f08e35ad8 manifest split,dev,dev,MATCH
+C066,per_row_manifest,521f08e35ad8 manifest magic_ok,no,no,MATCH
+C067,per_row_manifest,521f08e35ad8 manifest size == dyn size,528,528,MATCH
+C068,per_row_manifest,521f08e35ad8 manifest path == dyn path,C-AMEDEO-FRAMEWORK/CA-DEOPTIMISE/CAD-DESIGN/H2-BWB-Q100-CONF0000/AAA-ARCHITECTURES_AIRFRAMES_AERODYNAMICS/CE-CAD-Q100-AAA-ATA-53-FUSELAGE/CC/CE-CC-CAD-Q100-AAA-ATA-53-10-STRUCTURE-1/CI/CE-CC-CI-CAD-Q100-AAA-ATA-53-10-01-COMPONENT-1/3DModels/fpb_assy_v3.CATPart,C-AMEDEO-FRAMEWORK/CA-DEOPTIMISE/CAD-DESIGN/H2-BWB-Q100-CONF0000/AAA-ARCHITECTURES_AIRFRAMES_AERODYNAMICS/CE-CAD-Q100-AAA-ATA-53-FUSELAGE/CC/CE-CC-CAD-Q100-AAA-ATA-53-10-STRUCTURE-1/CI/CE-CC-CI-CAD-Q100-AAA-ATA-53-10-01-COMPONENT-1/3DModels/fpb_assy_v3.CATPart,MATCH
+C069,per_row_manifest,521f08e35ad8 manifest local_path == dyn local_path,corpus/AmedeoPelliccia/Robbbo-T_OLD/C-AMEDEO-FRAMEWORK/CA-DEOPTIMISE/CAD-DESIGN/H2-BWB-Q100-CONF0000/AAA-ARCHITECTURES_AIRFRAMES_AERODYNAMICS/CE-CAD-Q100-AAA-ATA-53-FUSELAGE/CC/CE-CC-CAD-Q100-AAA-ATA-53-10-STRUCTURE-1/CI/CE-CC-CI-CAD-Q100-AAA-ATA-53-10-01-COMPONENT-1/3DModels/fpb_assy_v3.CATPart,corpus/AmedeoPelliccia/Robbbo-T_OLD/C-AMEDEO-FRAMEWORK/CA-DEOPTIMISE/CAD-DESIGN/H2-BWB-Q100-CONF0000/AAA-ARCHITECTURES_AIRFRAMES_AERODYNAMICS/CE-CAD-Q100-AAA-ATA-53-FUSELAGE/CC/CE-CC-CAD-Q100-AAA-ATA-53-10-STRUCTURE-1/CI/CE-CC-CI-CAD-Q100-AAA-ATA-53-10-01-COMPONENT-1/3DModels/fpb_assy_v3.CATPart,MATCH
+C070,per_row_report,521f08e35ad8 report classification == dyn,missing-invariant,missing-invariant,MATCH
+C071,per_row_report,521f08e35ad8 report path == dyn path,C-AMEDEO-FRAMEWORK/CA-DEOPTIMISE/CAD-DESIGN/H2-BWB-Q100-CONF0000/AAA-ARCHITECTURES_AIRFRAMES_AERODYNAMICS/CE-CAD-Q100-AAA-ATA-53-FUSELAGE/CC/CE-CC-CAD-Q100-AAA-ATA-53-10-STRUCTURE-1/CI/CE-CC-CI-CAD-Q100-AAA-ATA-53-10-01-COMPONENT-1/3DModels/fpb_assy_v3.CATPart,C-AMEDEO-FRAMEWORK/CA-DEOPTIMISE/CAD-DESIGN/H2-BWB-Q100-CONF0000/AAA-ARCHITECTURES_AIRFRAMES_AERODYNAMICS/CE-CAD-Q100-AAA-ATA-53-FUSELAGE/CC/CE-CC-CAD-Q100-AAA-ATA-53-10-STRUCTURE-1/CI/CE-CC-CI-CAD-Q100-AAA-ATA-53-10-01-COMPONENT-1/3DModels/fpb_assy_v3.CATPart,MATCH
+C072,per_row_report,521f08e35ad8 report error == dyn error,header-dword-below-file-size: header_dword 1446322256 is not below file_size 528,header-dword-below-file-size: header_dword 1446322256 is not below file_size 528,MATCH
+C073,per_row_report,521f08e35ad8 report split,dev,dev,MATCH
+C074,per_row_class_derivation,521f08e35ad8 size-derived class == dyn class,missing-invariant,missing-invariant,MATCH
+C075,per_row_class_derivation,521f08e35ad8 header_dword present iff >=32B,True,True,MATCH
+C076,note_table,521f08e35ad8 dyn path endswith note-table basename,fpb_assy_v3.CATPart,fpb_assy_v3.CATPart,MATCH
+C077,per_row_error_shape,521f08e35ad8 error names header-dword-below-file-size,True,True,MATCH
+C078,per_row_error_shape,521f08e35ad8 error names its header_dword,True,True,MATCH
+C079,per_row_manifest,6cab134d4405 manifest split,dev,dev,MATCH
+C080,per_row_manifest,6cab134d4405 manifest magic_ok,no,no,MATCH
+C081,per_row_manifest,6cab134d4405 manifest size == dyn size,40,40,MATCH
+C082,per_row_manifest,6cab134d4405 manifest path == dyn path,CAAxPDMInterfaces.edu/InputData/DocCheck/MyTextDocCheck.CATPart,CAAxPDMInterfaces.edu/InputData/DocCheck/MyTextDocCheck.CATPart,MATCH
+C083,per_row_manifest,6cab134d4405 manifest local_path == dyn local_path,corpus/zhoujason457-stack/CAA_PrjSrc/CAAxPDMInterfaces.edu/InputData/DocCheck/MyTextDocCheck.CATPart,corpus/zhoujason457-stack/CAA_PrjSrc/CAAxPDMInterfaces.edu/InputData/DocCheck/MyTextDocCheck.CATPart,MATCH
+C084,per_row_report,6cab134d4405 report classification == dyn,missing-invariant,missing-invariant,MATCH
+C085,per_row_report,6cab134d4405 report path == dyn path,CAAxPDMInterfaces.edu/InputData/DocCheck/MyTextDocCheck.CATPart,CAAxPDMInterfaces.edu/InputData/DocCheck/MyTextDocCheck.CATPart,MATCH
+C086,per_row_report,6cab134d4405 report error == dyn error,header-dword-below-file-size: header_dword 1954051104 is not below file_size 40,header-dword-below-file-size: header_dword 1954051104 is not below file_size 40,MATCH
+C087,per_row_report,6cab134d4405 report split,dev,dev,MATCH
+C088,per_row_class_derivation,6cab134d4405 size-derived class == dyn class,missing-invariant,missing-invariant,MATCH
+C089,per_row_class_derivation,6cab134d4405 header_dword present iff >=32B,True,True,MATCH
+C090,note_table,6cab134d4405 dyn path endswith note-table basename,MyTextDocCheck.CATPart,MyTextDocCheck.CATPart,MATCH
+C091,per_row_error_shape,6cab134d4405 error names header-dword-below-file-size,True,True,MATCH
+C092,per_row_error_shape,6cab134d4405 error names its header_dword,True,True,MATCH
+C093,per_row_manifest,8046a0591520 manifest split,dev,dev,MATCH
+C094,per_row_manifest,8046a0591520 manifest magic_ok,no,no,MATCH
+C095,per_row_manifest,8046a0591520 manifest size == dyn size,464,464,MATCH
+C096,per_row_manifest,8046a0591520 manifest path == dyn path,C-AMEDEO-FRAMEWORK/CA-DEOPTIMISE/CAD-DESIGN/H2-BWB-Q100-CONF0000/AAA-ARCHITECTURES_AIRFRAMES_AERODYNAMICS/CE-CAD-Q100-AAA-ATA-53-FUSELAGE/CC/CE-CC-CAD-Q100-AAA-ATA-53-10-STRUCTURE-1/CI/CE-CC-CI-CAD-Q100-AAA-ATA-53-10-01-COMPONENT-1/3DModels/fpb_assy_v3.CATProduct,C-AMEDEO-FRAMEWORK/CA-DEOPTIMISE/CAD-DESIGN/H2-BWB-Q100-CONF0000/AAA-ARCHITECTURES_AIRFRAMES_AERODYNAMICS/CE-CAD-Q100-AAA-ATA-53-FUSELAGE/CC/CE-CC-CAD-Q100-AAA-ATA-53-10-STRUCTURE-1/CI/CE-CC-CI-CAD-Q100-AAA-ATA-53-10-01-COMPONENT-1/3DModels/fpb_assy_v3.CATProduct,MATCH
+C097,per_row_manifest,8046a0591520 manifest local_path == dyn local_path,corpus/AmedeoPelliccia/Robbbo-T_OLD/C-AMEDEO-FRAMEWORK/CA-DEOPTIMISE/CAD-DESIGN/H2-BWB-Q100-CONF0000/AAA-ARCHITECTURES_AIRFRAMES_AERODYNAMICS/CE-CAD-Q100-AAA-ATA-53-FUSELAGE/CC/CE-CC-CAD-Q100-AAA-ATA-53-10-STRUCTURE-1/CI/CE-CC-CI-CAD-Q100-AAA-ATA-53-10-01-COMPONENT-1/3DModels/fpb_assy_v3.CATProduct,corpus/AmedeoPelliccia/Robbbo-T_OLD/C-AMEDEO-FRAMEWORK/CA-DEOPTIMISE/CAD-DESIGN/H2-BWB-Q100-CONF0000/AAA-ARCHITECTURES_AIRFRAMES_AERODYNAMICS/CE-CAD-Q100-AAA-ATA-53-FUSELAGE/CC/CE-CC-CAD-Q100-AAA-ATA-53-10-STRUCTURE-1/CI/CE-CC-CI-CAD-Q100-AAA-ATA-53-10-01-COMPONENT-1/3DModels/fpb_assy_v3.CATProduct,MATCH
+C098,per_row_report,8046a0591520 report classification == dyn,missing-invariant,missing-invariant,MATCH
+C099,per_row_report,8046a0591520 report path == dyn path,C-AMEDEO-FRAMEWORK/CA-DEOPTIMISE/CAD-DESIGN/H2-BWB-Q100-CONF0000/AAA-ARCHITECTURES_AIRFRAMES_AERODYNAMICS/CE-CAD-Q100-AAA-ATA-53-FUSELAGE/CC/CE-CC-CAD-Q100-AAA-ATA-53-10-STRUCTURE-1/CI/CE-CC-CI-CAD-Q100-AAA-ATA-53-10-01-COMPONENT-1/3DModels/fpb_assy_v3.CATProduct,C-AMEDEO-FRAMEWORK/CA-DEOPTIMISE/CAD-DESIGN/H2-BWB-Q100-CONF0000/AAA-ARCHITECTURES_AIRFRAMES_AERODYNAMICS/CE-CAD-Q100-AAA-ATA-53-FUSELAGE/CC/CE-CC-CAD-Q100-AAA-ATA-53-10-STRUCTURE-1/CI/CE-CC-CI-CAD-Q100-AAA-ATA-53-10-01-COMPONENT-1/3DModels/fpb_assy_v3.CATProduct,MATCH
+C100,per_row_report,8046a0591520 report error == dyn error,header-dword-below-file-size: header_dword 1446322256 is not below file_size 464,header-dword-below-file-size: header_dword 1446322256 is not below file_size 464,MATCH
+C101,per_row_report,8046a0591520 report split,dev,dev,MATCH
+C102,per_row_class_derivation,8046a0591520 size-derived class == dyn class,missing-invariant,missing-invariant,MATCH
+C103,per_row_class_derivation,8046a0591520 header_dword present iff >=32B,True,True,MATCH
+C104,note_table,8046a0591520 dyn path endswith note-table basename,fpb_assy_v3.CATProduct,fpb_assy_v3.CATProduct,MATCH
+C105,per_row_error_shape,8046a0591520 error names header-dword-below-file-size,True,True,MATCH
+C106,per_row_error_shape,8046a0591520 error names its header_dword,True,True,MATCH
+C107,per_row_manifest,bafb33e5c3b0 manifest split,dev,dev,MATCH
+C108,per_row_manifest,bafb33e5c3b0 manifest magic_ok,no,no,MATCH
+C109,per_row_manifest,bafb33e5c3b0 manifest size == dyn size,224643,224643,MATCH
+C110,per_row_manifest,bafb33e5c3b0 manifest path == dyn path,CATIA/CATIA_vol/test_tolerence.CATPart,CATIA/CATIA_vol/test_tolerence.CATPart,MATCH
+C111,per_row_manifest,bafb33e5c3b0 manifest local_path == dyn local_path,corpus/povdoigt/SP-02/CATIA/CATIA_vol/test_tolerence.CATPart,corpus/povdoigt/SP-02/CATIA/CATIA_vol/test_tolerence.CATPart,MATCH
+C112,per_row_report,bafb33e5c3b0 report classification == dyn,missing-invariant,missing-invariant,MATCH
+C113,per_row_report,bafb33e5c3b0 report path == dyn path,CATIA/CATIA_vol/test_tolerence.CATPart,CATIA/CATIA_vol/test_tolerence.CATPart,MATCH
+C114,per_row_report,bafb33e5c3b0 report error == dyn error,header-dword-below-file-size: header_dword 1146045268 is not below file_size 224643,header-dword-below-file-size: header_dword 1146045268 is not below file_size 224643,MATCH
+C115,per_row_report,bafb33e5c3b0 report split,dev,dev,MATCH
+C116,per_row_class_derivation,bafb33e5c3b0 size-derived class == dyn class,missing-invariant,missing-invariant,MATCH
+C117,per_row_class_derivation,bafb33e5c3b0 header_dword present iff >=32B,True,True,MATCH
+C118,note_table,bafb33e5c3b0 dyn path endswith note-table basename,test_tolerence.CATPart,test_tolerence.CATPart,MATCH
+C119,per_row_error_shape,bafb33e5c3b0 error names header-dword-below-file-size,True,True,MATCH
+C120,per_row_error_shape,bafb33e5c3b0 error names its header_dword,True,True,MATCH
+C121,dyn154_join,dyn-154 rows,1,1,MATCH
+C122,dyn154_join,sole dyn-142 crash count,1,1,MATCH
+C123,dyn154_join,dyn-154 sha == dyn-142 crash sha,4097889236a2af26c293033feb964c4cf118c0224e0d063fec0a89e9d0569ef2,4097889236a2af26c293033feb964c4cf118c0224e0d063fec0a89e9d0569ef2,MATCH
+C124,dyn154_join,dyn-154 sha is the 4097889236a2… stub,4097889236a2af26c293033feb964c4cf118c0224e0d063fec0a89e9d0569ef2,4097889236a2af26c293033feb964c4cf118c0224e0d063fec0a89e9d0569ef2,MATCH
+C125,dyn154_join,crash path,templates/AssemblyTemplate.CATProduct,templates/AssemblyTemplate.CATProduct,MATCH
+C126,dyn154_join,dyn-154 path == dyn-142 crash path,templates/AssemblyTemplate.CATProduct,templates/AssemblyTemplate.CATProduct,MATCH
+C127,dyn154_join,dyn-154 classification == dyn-142 crash class,crash,crash,MATCH
+C128,dyn154_join,dyn-154 error == dyn-142 crash error,"ValueError: not a CATIA V5 container: header needs 32 bytes, got 11","ValueError: not a CATIA V5 container: header needs 32 bytes, got 11",MATCH
+C129,dyn154_join,dyn-154 size == dyn-142 crash size,11,11,MATCH
+C130,dyn154_join,dyn-154 magic_prefix == dyn-142 crash magic,placehol,placehol,MATCH
+C131,dyn154_join,dyn-154 repro_bytes,placeholder,placeholder,MATCH
+C132,dyn154_join,sha256(b'placeholder') == crash sha,4097889236a2af26c293033feb964c4cf118c0224e0d063fec0a89e9d0569ef2,4097889236a2af26c293033feb964c4cf118c0224e0d063fec0a89e9d0569ef2,MATCH
+C133,dyn154_join,len(b'placeholder') == crash size,11,11,MATCH
+C134,dyn154_join,dyn-154 disposition == dyn-142 crash disposition,honest-limit,honest-limit,MATCH
+C135,dyn154_join,dyn-154 root_cause exact (dyn-142 root cause + stub suffix),non-catia-container (magic != V5_CFV2; 11-byte placeholder stub),non-catia-container (magic != V5_CFV2; 11-byte placeholder stub),MATCH
+C136,dyn154_join,dyn-154 raising_frames cites cli.py:76,True,True,MATCH
+C137,dyn154_join,dyn-154 raising_frames cites header.py:70,True,True,MATCH
+C138,dyn154_join,dyn-154 raising_frames cites runner.py:261,True,True,MATCH
+C139,source_citation,invariants first entry line == dyn-142:139,139,140,"SUPERSEDED (N-103, #802)"
+C140,source_citation,header.py guard line == dyn-142 CSV citation (stale; see dyn-154),46,76,MISMATCH
+C141,source_citation,invariants docstring states 1818 magic-verified files,True,True,MATCH
+C142,note_text,dyn-142 note contains '(6/1751)',True,True,MATCH
+C143,note_text,dyn-142 note contains '1745 clean / 1751 total',True,True,MATCH
+C144,note_text,dyn-142 note contains '0.99657',True,True,MATCH
+C145,note_text,dyn-142 note contains '1818/1818',True,True,MATCH
+C146,note_text,dyn-142 note contains '4097889236a2',True,True,MATCH
+C147,note_text,dyn-142 note contains 'templates/AssemblyTemplate.CATProduct',True,True,MATCH
+C148,note_text,dyn-142 note contains '11 B',True,True,MATCH

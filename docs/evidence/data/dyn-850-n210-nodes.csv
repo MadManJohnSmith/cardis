@@ -1,0 +1,116 @@
+sha256,sha12,path,offset,bytes,node_class,f0,f1,f2,f3,f4,node_id,list_c1,list_c2,pool_token_hits
+3590d6f9f029e8f81d9fdf9cd4ea9790a36e4bedd54fd0137ed4c79af841b8b7,3590d6f9f029,sample/CAACommonLayoutItf.edu/CNext/resources/graphic/CAACloPspEduIn/WELD-W1.CATPart,53200,47,attribute,1,0,0,0,0,2,,,0
+3590d6f9f029e8f81d9fdf9cd4ea9790a36e4bedd54fd0137ed4c79af841b8b7,3590d6f9f029,sample/CAACommonLayoutItf.edu/CNext/resources/graphic/CAACloPspEduIn/WELD-W1.CATPart,53247,15457,directory,1,0,0,0,0,9,,,7
+540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,540d2d33d9e9,3DjiexiCAA/tests/caa_completion/fixtures_manual/gsd_analytic_elements.CATPart,25381,52,attribute,0,11,0,0,0,9,,,0
+540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,540d2d33d9e9,3DjiexiCAA/tests/caa_completion/fixtures_manual/gsd_analytic_elements.CATPart,25433,98,list-template,0,11,0,0,0,2,86,1,0
+540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,540d2d33d9e9,3DjiexiCAA/tests/caa_completion/fixtures_manual/gsd_analytic_elements.CATPart,25531,52,attribute,0,11,0,0,0,11,,,0
+540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,540d2d33d9e9,3DjiexiCAA/tests/caa_completion/fixtures_manual/gsd_analytic_elements.CATPart,25583,98,list-template,0,11,0,0,0,35,86,34,0
+540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,540d2d33d9e9,3DjiexiCAA/tests/caa_completion/fixtures_manual/gsd_analytic_elements.CATPart,25681,52,attribute,0,11,0,0,0,13,,,0
+540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,540d2d33d9e9,3DjiexiCAA/tests/caa_completion/fixtures_manual/gsd_analytic_elements.CATPart,25733,98,list-template,0,11,0,0,0,68,86,67,0
+540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,540d2d33d9e9,3DjiexiCAA/tests/caa_completion/fixtures_manual/gsd_analytic_elements.CATPart,25831,47,attribute,1,0,0,0,0,3,,,0
+540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,540d2d33d9e9,3DjiexiCAA/tests/caa_completion/fixtures_manual/gsd_analytic_elements.CATPart,25878,47,attribute,30.8220692,11,25,10,15,15,,,0
+540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,540d2d33d9e9,3DjiexiCAA/tests/caa_completion/fixtures_manual/gsd_analytic_elements.CATPart,25925,52,attribute,0,1,0,0,0,19,,,0
+540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,540d2d33d9e9,3DjiexiCAA/tests/caa_completion/fixtures_manual/gsd_analytic_elements.CATPart,25977,71,list-template,0,1,0,0,0,101,84,0,0
+540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,540d2d33d9e9,3DjiexiCAA/tests/caa_completion/fixtures_manual/gsd_analytic_elements.CATPart,26048,52,attribute,0,1,50,20,30,24,,,0
+540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,540d2d33d9e9,3DjiexiCAA/tests/caa_completion/fixtures_manual/gsd_analytic_elements.CATPart,26100,71,list-template,0,1,50,20,30,106,84,0,0
+540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,540d2d33d9e9,3DjiexiCAA/tests/caa_completion/fixtures_manual/gsd_analytic_elements.CATPart,26171,52,attribute,30.8220692,0,25,10,15,28,,,0
+540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,540d2d33d9e9,3DjiexiCAA/tests/caa_completion/fixtures_manual/gsd_analytic_elements.CATPart,26223,149,vertex,30.8220692,0,25,10,15,111,,,0
+540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,540d2d33d9e9,3DjiexiCAA/tests/caa_completion/fixtures_manual/gsd_analytic_elements.CATPart,26372,52,attribute,0,11,0,0,25,31,,,0
+540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,540d2d33d9e9,3DjiexiCAA/tests/caa_completion/fixtures_manual/gsd_analytic_elements.CATPart,26424,98,list-template,0,11,0,0,25,123,86,122,0
+540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,540d2d33d9e9,3DjiexiCAA/tests/caa_completion/fixtures_manual/gsd_analytic_elements.CATPart,26522,52,attribute,0,15,0,0,0,45,,,0
+540d2d33d9e9a3c70a74fd9af8d6051ab6f6fad1b1f8606060465a77d1d57c20,540d2d33d9e9,3DjiexiCAA/tests/caa_completion/fixtures_manual/gsd_analytic_elements.CATPart,26574,12300,directory,0,15,0,0,0,161,,,1
+67b37d06c40d6eed5800b9b44b78d42f11555bc15639edd1e383008d6c7785a6,67b37d06c40d,3DjiexiCAA/tests/caa_completion/fixtures_manual/negative_empty_surface_imported.CATPart,19277,52,attribute,0,11,0,0,0,9,,,0
+67b37d06c40d6eed5800b9b44b78d42f11555bc15639edd1e383008d6c7785a6,67b37d06c40d,3DjiexiCAA/tests/caa_completion/fixtures_manual/negative_empty_surface_imported.CATPart,19329,98,list-template,0,11,0,0,0,2,86,1,0
+67b37d06c40d6eed5800b9b44b78d42f11555bc15639edd1e383008d6c7785a6,67b37d06c40d,3DjiexiCAA/tests/caa_completion/fixtures_manual/negative_empty_surface_imported.CATPart,19427,52,attribute,0,11,0,0,0,11,,,0
+67b37d06c40d6eed5800b9b44b78d42f11555bc15639edd1e383008d6c7785a6,67b37d06c40d,3DjiexiCAA/tests/caa_completion/fixtures_manual/negative_empty_surface_imported.CATPart,19479,98,list-template,0,11,0,0,0,35,86,34,0
+67b37d06c40d6eed5800b9b44b78d42f11555bc15639edd1e383008d6c7785a6,67b37d06c40d,3DjiexiCAA/tests/caa_completion/fixtures_manual/negative_empty_surface_imported.CATPart,19577,52,attribute,0,11,0,0,0,13,,,0
+67b37d06c40d6eed5800b9b44b78d42f11555bc15639edd1e383008d6c7785a6,67b37d06c40d,3DjiexiCAA/tests/caa_completion/fixtures_manual/negative_empty_surface_imported.CATPart,19629,98,list-template,0,11,0,0,0,68,86,67,0
+67b37d06c40d6eed5800b9b44b78d42f11555bc15639edd1e383008d6c7785a6,67b37d06c40d,3DjiexiCAA/tests/caa_completion/fixtures_manual/negative_empty_surface_imported.CATPart,19727,47,attribute,1,0,0,0,0,3,,,0
+67b37d06c40d6eed5800b9b44b78d42f11555bc15639edd1e383008d6c7785a6,67b37d06c40d,3DjiexiCAA/tests/caa_completion/fixtures_manual/negative_empty_surface_imported.CATPart,19774,47,attribute,10,1,10,0,0,15,,,0
+67b37d06c40d6eed5800b9b44b78d42f11555bc15639edd1e383008d6c7785a6,67b37d06c40d,3DjiexiCAA/tests/caa_completion/fixtures_manual/negative_empty_surface_imported.CATPart,19821,52,attribute,0,1,0,0,0,19,,,0
+67b37d06c40d6eed5800b9b44b78d42f11555bc15639edd1e383008d6c7785a6,67b37d06c40d,3DjiexiCAA/tests/caa_completion/fixtures_manual/negative_empty_surface_imported.CATPart,19873,71,list-template,0,1,0,0,0,101,84,0,0
+67b37d06c40d6eed5800b9b44b78d42f11555bc15639edd1e383008d6c7785a6,67b37d06c40d,3DjiexiCAA/tests/caa_completion/fixtures_manual/negative_empty_surface_imported.CATPart,19944,52,attribute,0,1,20,0,0,24,,,0
+67b37d06c40d6eed5800b9b44b78d42f11555bc15639edd1e383008d6c7785a6,67b37d06c40d,3DjiexiCAA/tests/caa_completion/fixtures_manual/negative_empty_surface_imported.CATPart,19996,71,list-template,0,1,20,0,0,106,84,0,0
+67b37d06c40d6eed5800b9b44b78d42f11555bc15639edd1e383008d6c7785a6,67b37d06c40d,3DjiexiCAA/tests/caa_completion/fixtures_manual/negative_empty_surface_imported.CATPart,20067,52,attribute,10,0,10,0,0,28,,,0
+67b37d06c40d6eed5800b9b44b78d42f11555bc15639edd1e383008d6c7785a6,67b37d06c40d,3DjiexiCAA/tests/caa_completion/fixtures_manual/negative_empty_surface_imported.CATPart,20119,11919,vertex,10,0,10,0,0,111,,,1
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,43975,248,other,0,-2.38031816e-13,2.4620814e-41,-188676.75,813.060059,1042498522,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,44223,62,attribute,0,0,2.27795078e-41,0,0,0,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,44285,248,other,0,-2.38031816e-13,2.4620814e-41,-188676.75,813.060059,1042498522,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,44533,62,attribute,0,0,0,2.27795078e-41,0,0,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,44595,62,attribute,0,0,0,2.27795078e-41,0,0,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,44657,62,attribute,0,0,0,2.27795078e-41,0,17530,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,44719,62,attribute,0,0,0,2.27795078e-41,0,17530,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,44781,62,attribute,0,0,0,2.27795078e-41,2.45647621e-41,0,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,44843,62,attribute,0,0,0,2.27795078e-41,2.45647621e-41,0,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,44905,62,attribute,0,0,0,2.27795078e-41,2.45647621e-41,17530,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,44967,131,other,0,0,0,2.27795078e-41,2.45647621e-41,17530,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,45098,57,vertex,0,0,2.43853959e-41,0,2.43853959e-41,0,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,45155,102,other,0,1.54142831e-44,4.94194516e-08,1.06375484e+24,4.1299681e+12,805306368,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,45257,57,vertex,0,0,2.43853959e-41,0,2.43853959e-41,0,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,45314,102,other,0,1.54142831e-44,4.94194516e-08,1.06375484e+24,4.1299681e+12,805306368,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,45416,57,vertex,0,0,2.43853959e-41,0,2.43853959e-41,17530,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,45473,102,other,0,1.54142831e-44,4.94194516e-08,1.06375484e+24,4.1299681e+12,805306368,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,45575,57,vertex,0,0,2.43853959e-41,0,2.43853959e-41,17530,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,45632,102,other,0,1.54142831e-44,4.94194516e-08,1.06375484e+24,4.1299681e+12,805306368,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,45734,57,vertex,0,0,2.43853959e-41,0,0,17402,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,45791,102,other,0,1.54142831e-44,4.94194516e-08,1.06375484e+24,4.1299681e+12,805306368,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,45893,57,vertex,0,0,2.43853959e-41,0,0,17402,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,45950,102,other,0,1.54142831e-44,4.94194516e-08,1.06375484e+24,4.1299681e+12,805306368,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,46052,57,vertex,0,0,2.43853959e-41,0,2.45647621e-41,17402,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,46109,102,other,0,1.54142831e-44,4.94194516e-08,1.06375484e+24,4.1299681e+12,805306368,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,46211,57,vertex,0,0,2.43853959e-41,0,2.45647621e-41,17402,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,46268,102,other,0,1.54142831e-44,4.94194516e-08,1.06375484e+24,4.1299681e+12,805306368,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,46370,57,vertex,0,0,2.43853959e-41,0,0,0,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,46427,102,other,0,1.54142831e-44,4.94194516e-08,1.06375484e+24,4.1299681e+12,805306368,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,46529,57,vertex,0,0,2.43853959e-41,0,0,17530,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,46586,102,other,0,1.54142831e-44,4.94194516e-08,1.06375484e+24,4.1299681e+12,805306368,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,46688,57,vertex,0,0,2.43853959e-41,0,2.45647621e-41,0,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,46745,102,other,0,1.54142831e-44,4.94194516e-08,1.06375484e+24,4.1299681e+12,805306368,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,46847,57,vertex,0,0,2.43853959e-41,0,2.45647621e-41,17530,,,0
+7bd0eeed0006c2723203a67127b7787a69aa49af1847192b8c6306eac79160ab,7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,46904,7524,other,0,0,0,0,0,0,,,1
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,25171,47,attribute,1,0,0,0,0,2,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,25218,47,attribute,1,0,0,0,0,3,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,25265,47,attribute,1,0,0,0,0,15,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,25312,47,attribute,1,0,0,0,0,17,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,25359,47,attribute,1,0,0,0,0,18,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,25406,47,attribute,1,0,0,0,0,19,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,25453,47,attribute,1,0,0,0,0,20,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,25500,47,attribute,1,0,0,0,0,23,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,25547,47,attribute,1,0,0,0,0,25,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,25594,47,attribute,1,0,0,0,0,26,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,25641,47,attribute,1,0,0,0,0,27,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,25688,47,attribute,1,0,0,0,0,28,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,25735,47,attribute,1,0,0,0,0,29,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,25782,47,attribute,1,0,0,0,0,30,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,25829,47,attribute,1,0,0,0,0,31,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,25876,47,attribute,1,0,0,0,0,32,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,25923,47,attribute,1,0,0,0,0,33,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,25970,47,attribute,1,0,0,0,0,34,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26017,47,attribute,1,0,0,0,0,36,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26064,47,attribute,1,0,0,0,0,38,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26111,47,attribute,1,0,0,0,0,39,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26158,47,attribute,1,0,0,0,0,40,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26205,47,attribute,1,0,0,0,0,41,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26252,47,attribute,1,0,0,0,0,42,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26299,47,attribute,1,0,0,0,0,43,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26346,47,attribute,1,0,0,0,0,44,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26393,47,attribute,1,0,0,0,0,45,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26440,47,attribute,1,0,0,0,0,46,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26487,47,attribute,1,0,0,0,0,47,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26534,47,attribute,1,0,0,0,0,48,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26581,47,attribute,1,0,0,0,0,49,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26628,47,attribute,1,0,0,0,0,50,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26675,47,attribute,1,0,0,0,0,51,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26722,47,attribute,1,0,0,0,0,52,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26769,47,attribute,1,0,0,0,0,53,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26816,47,attribute,1,0,0,0,0,54,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26863,47,attribute,1,0,0,0,0,55,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26910,47,attribute,1,0,0,0,0,56,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,26957,47,attribute,1,0,0,0,0,57,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,27004,47,attribute,1,0,0,0,0,58,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,27051,47,attribute,1,0,0,0,0,59,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,27098,47,attribute,1,0,0,0,0,60,,,0
+b859a61d1ab6c00d92da56a85e39f15227909bb1568d16726ef7772db94c49b7,b859a61d1ab6,连接关系示例数据/连接关系示例数据/550.000_NOTE A.CATPart,27145,11479,directory,1,0,0,0,0,63,,,1
+e87d1693be7068f9e090aa8509b9a7632bbd1104d043f131e9944aaa74f7c6b4,e87d1693be70,sample/CAACommonLayoutItf.edu/CNext/resources/graphic/CAACloPspEduIn/BENDABLE-PIPE-BW-4in.CATPart,46180,47,attribute,1,0,0,0,0,2,,,0
+e87d1693be7068f9e090aa8509b9a7632bbd1104d043f131e9944aaa74f7c6b4,e87d1693be70,sample/CAACommonLayoutItf.edu/CNext/resources/graphic/CAACloPspEduIn/BENDABLE-PIPE-BW-4in.CATPart,46227,17239,directory,1,0,0,0,0,9,,,7
+ed72c188c83a14dfe501a85258aa6a4d50b1f80cbb6566149265aee2ef1be67e,ed72c188c83a,online/CAAScdInfUseCases/samples/CAAInfReadDocument.CATPart,14368,11657,other,1,0,0,0,0,16711680,,,0

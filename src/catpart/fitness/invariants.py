@@ -15,16 +15,16 @@ presence where applicable" is exactly this scoping: there is no
 documented criterion predicting trailer presence, so presence itself is
 never an invariant.
 
+- ``magic-v5-cfv2`` (checked first, so a non-CATIA file reports its cause,
+  N-103): header bytes 0-8 decode to ``V5_CFV2`` on all 1818 magic-verified
+  corpus files (Phase 1 evidence note, bytes 0-8); the 6 corpus files known
+  to lack it are mislabeled non-CATIA files, the honest non-clean denominator.
+
 - ``header-dword-below-file-size``: the big-endian dword at header bytes
   8-12 is smaller than the file size across the whole Phase 1 corpus
   (docs/evidence/2026-11-07-container-triage.md, "Outer container
   structure": always < file size; ``size - dword`` has median 10280 and
   min 3138).
-
-- ``magic-v5-cfv2``: header bytes 0-8 decode to ``V5_CFV2`` on all 1818
-  magic-verified corpus files (Phase 1 evidence note, bytes 0-8); the 6
-  corpus files known to lack it are mislabeled non-CATIA files and are
-  the honest non-clean denominator.
 
 - ``tail-region-chain`` (trailer present): dword8 + dword12 == file size
   and trailer G == dword12 — law H1 (docs/evidence/
@@ -136,8 +136,8 @@ def _container_kind_known(report: dict) -> str | None:
 
 
 INVARIANTS: tuple[Invariant, ...] = (
-    ("header-dword-below-file-size", _header_dword_below_file_size),
     ("magic-v5-cfv2", _magic_v5_cfv2),
+    ("header-dword-below-file-size", _header_dword_below_file_size),
     ("tail-region-chain", _tail_region_chain),
     ("trailer-constants", _trailer_constants),
     ("container-kind-known", _container_kind_known),

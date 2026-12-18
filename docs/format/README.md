@@ -12,7 +12,7 @@ not implemented"). One page per structural area:
 | Page | Structural area | Parser status |
 |---|---|---|
 | [header.md](header.md) | Outer header (bytes 0-32) + the CNEXTINFOS version marker | parsed (`catpart.header`, `catpart.version`) |
-| [tail-catalog.md](tail-catalog.md) | The `CATIA_V5 CB0001\0` tail region: the named-region catalog | documented, not parsed |
+| [tail-catalog.md](tail-catalog.md) | The `CATIA_V5 CB0001\0` tail region: the named-region catalog | parsed (`catpart.tail_catalog`, lossless parse + serialise; no schema v1 field) |
 | [container-table.md](container-table.md) | Container-name table records, kind law K1, container-tree resolution | parsed (`catpart.containers`) |
 | [trailer.md](trailer.md) | Trailer (last 36 bytes) + writer registration block | parsed (`catpart.trailer`) |
 | [payload-blocks.md](payload-blocks.md) | CATStorageProperty block model, CATIA identity block, `document_name`, units negative | `document_name` parsed (`catpart.identity`); the rest documented, not parsed |
@@ -66,7 +66,7 @@ implements per page:
 | Page | L1 implements | Stays documented, not parsed |
 |---|---|---|
 | header.md | `catpart.header`: magic, dword8, dword12, ff8 flag, dword16/dword20 (as-is on the dual variant). `catpart.version`: the CNEXTINFOS marker (8 KB window, 64 KB fallback, `unknown` bucket) | bytes 24-32; the dual-region dwords' semantics |
-| tail-catalog.md | nothing (only trailer G reaches the output, as `tail_region_length`) | the whole catalog: entry walk, region records, tiling, space flag, generations |
+| tail-catalog.md | nothing (only trailer G reaches the output, as `tail_region_length`); outside L1, `catpart.tail_catalog` parses the whole catalog losslessly (preamble, entry 0, entries, end block, trailer record) | the semantics of the open fields (ts8, the 8 header bytes, M's driver, the fil87 u8 slots, the cntB high byte); the entry-0 M-quantum body, resync skips and trailing bytes stay carried opaque; tiling, space flag and generations are reported by the evidence, not by the parser |
 | container-table.md | `catpart.containers`: the anchor scan (2 MB window), full-record validation (T3 constants, f3 vocabulary, T1 padding + f10), the 7-field record; `detect_kind` (law K1) => `containers[]` + `kind` | the directory table (3.3); any tree model — the documented negative (3.5): no tree field, `parent_name` reported as the measured annotation |
 | trailer.md | `catpart.trailer`: the last-36-bytes model (7 big-endian dwords) + the registration block when byte-exact; null when no `CB__END\0` | the registration tag's meaning and the `041803` code (open); field semantics are invariant-enforced, not parser-enforced |
 | payload-blocks.md | `catpart.identity`: `document_name` via the fixed identity-block walk (D1/D2), null-safe | the block model, region rule, GUID join, framing families, cardinality laws |
@@ -77,6 +77,20 @@ conversely, every parsed field above traces to a claim on these pages.
 The geometry row is the L1/L2 split of ADR-0001: L1
 (`catpart-inspect`) still emits none of it, L2 consumes the page's
 6.2-6.3.1 claims.
+
+## Round-trip writer v0 (`catpart-rewrite`, N-520 #889)
+
+`src/catpart/rewrite.py` writes a document back from a span plan in which
+every byte carries the page above that documents it. It re-serialises
+only parsed structures (header.md bytes 0-24, the container-table.md 3.1
+records except f7, the trailer.md trailer and registration block) and
+carries everything else as opaque spans: header bytes 24-64, each record's
+f7, the tail catalog region, the payload-blocks.md 5.1 property sections
+and the regions the tail catalog names. To locate those regions it walks
+the catalog as tail-catalog.md 2.3 documents (entry walk + resync); the
+walk feeds no output field. A byte no documented span covers makes the
+writer refuse, classified as `tail-catalog` or `geometry-stream`. Dev
+measurement: `docs/evidence/2026-12-13-n520-rewrite-roundtrip.md`.
 
 ## Not yet documented (not parsed)
 
