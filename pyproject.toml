@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "catpart-parser"
-version = "1.0.0"
+version = "2.0.0.dev0"
 description = "Reader for CATIA V5 .CATPart/.CATProduct binaries, built by evidence-driven reverse engineering."
 readme = "README.md"
 requires-python = ">=3.11"
-license = "Apache-2.0"
-license-files = ["LICENSE"]
-authors = [{ name = "MadManJohnSmith" }]
+license = "AGPL-3.0-only"
+license-files = ["LICENSE", "COMMERCIAL.md", "THIRD_PARTY_NOTICES.md"]
+authors = [{ name = "Alan Daniel Salas Parada", email = "alandanielsalas@gmail.com" }]
 keywords = ["CATIA", "CATPart", "CATProduct", "CAD", "reverse-engineering", "parser"]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -33,7 +33,9 @@ Issues = "https://github.com/MadManJohnSmith/catpart-parser/issues"
 catpart-inspect = "catpart.cli:main_inspect"
 catpart-fitness = "catpart.cli:main_fitness"
 catpart-export = "catpart.cli:main_export"
+catpart-rewrite = "catpart.cli:main_rewrite"
 catpart-describe = "catpart.describe.cli:main"
+catpart-diff = "catpart.diff.__main__:main"
 
 [project.optional-dependencies]
 test = ["pytest>=8.0"]

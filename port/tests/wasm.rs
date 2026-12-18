@@ -271,6 +271,27 @@ fn export_no_surface_display_carriers_at_the_boundary() {
     assert_eq!(segments.length(), 2);
     assert_eq!(segments.get_index(0), 0);
     assert_eq!(segments.get_index(1), 1);
+
+    // N-603: an 01 01 list whose references are a clean pool's lex
+    // ranks — a 3-point strip and a pair, 5 points and 3 segments (the
+    // twin's export of the same bytes, tests/test_no_surface_fallback.py).
+    let result = decode_export(fixtures::NO_SURFACE_POLYLINE)
+        .expect("the polyline fixture exports its carriers");
+    let points = Reflect::get(&result, &JsValue::from_str("points"))
+        .unwrap()
+        .dyn_into::<Float32Array>()
+        .expect("points is a Float32Array");
+    assert_eq!(
+        points.to_vec(),
+        vec![
+            0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 10.0, 10.0, 0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0
+        ]
+    );
+    let segments = Reflect::get(&result, &JsValue::from_str("curveSegments"))
+        .unwrap()
+        .dyn_into::<Uint32Array>()
+        .expect("curveSegments is a Uint32Array");
+    assert_eq!(segments.to_vec(), vec![0, 1, 1, 2, 3, 4]);
 }
 
 #[wasm_bindgen_test]

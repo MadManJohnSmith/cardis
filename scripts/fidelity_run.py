@@ -213,6 +213,7 @@ COMPOSITE_EXPORT_STAGES: dict[int, tuple[str, ...]] = {
         "geometry-composite-law-raw-array-wrong-offset",
         "geometry-composite-law-raw-array-unabsorbed",
         "geometry-composite-law-mixedwrite-multi-rep-subnode",
+        "geometry-composite-law-mixedwrite-flat-tiebreak",
     ),
     3: (
         "geometry-composite-law-e0b-dup-pin",
@@ -234,6 +235,7 @@ COMPOSITE_EXPORT_STAGES: dict[int, tuple[str, ...]] = {
         "geometry-composite-law-primary-seam-declined",
         "geometry-composite-law-primary-keep-fin",
         "geometry-composite-law-primary-keep-relist",
+        "geometry-unrouted-elementspace-multi-region",
     ),
 }
 

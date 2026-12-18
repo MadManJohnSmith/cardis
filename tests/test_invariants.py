@@ -63,8 +63,8 @@ def v1_report(**overrides) -> dict:
 def test_v1_invariants_exist_with_evidence_citing_names() -> None:
     names = [name for name, _ in INVARIANTS]
     assert names == [
-        "header-dword-below-file-size",
         "magic-v5-cfv2",
+        "header-dword-below-file-size",
         "tail-region-chain",
         "trailer-constants",
         "container-kind-known",
@@ -86,6 +86,16 @@ def test_magic_invariant(magic: str) -> None:
     else:
         assert failure is not None
         assert failure.startswith("magic-v5-cfv2:")
+
+
+def test_missing_magic_is_reported_before_the_header_dword() -> None:
+    # A non-CATIA file has arbitrary bytes where the header dword would be,
+    # so it usually fails the dword check too; the cause (no V5_CFV2 magic)
+    # must be the reported first failure, not the dword symptom (N-103).
+    report = v1_report(magic="\x00\x00\x00\x00", header_dword=1881171320, file_size=35)
+    failure = check_invariants(report)
+    assert failure is not None
+    assert failure.startswith("magic-v5-cfv2:")
 
 
 # --- tail-region chain (law H1, scoped to the trailer being present) --------

@@ -272,3 +272,58 @@ def test_seed_fallback_requires_the_fit_envelope() -> None:
     )
     assert refusal == "corner-refit-shift-exceeded"
     assert action == "refused"
+
+
+def test_a_seed_on_its_own_fit_envelope_survives_re_evaluation_rounding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The envelope carries the arithmetic floor too.
+
+    A fitted surface's ``max_mm`` is measured by the fitter; the refit
+    re-evaluates the same distance with its own arithmetic and can land a
+    few double ulps above it at the very vertex that set the envelope
+    (measured on SOIC-8/SOT-23/TSSOP corners: 1.4e-17 mm over).  That
+    seed is inside its declared envelope and must be kept.
+    """
+    from catpart.brep.exact_solid import _signed_distance_gradient
+
+    seed = (-0.20616847276687622, 0.1481713205575943, 0.0485675223171711)
+    bare = _cylinder(
+        (-0.21963240599472794, 0.0273424345119965, 0.053562319271465944),
+        (0.0010826811964501962, 0.001119883653358049, 0.9999987868302792),
+        0.12064275896912563,
+    )
+    distance = abs(_signed_distance_gradient(bare, seed)[0])
+    envelope = math.nextafter(math.nextafter(distance, 0.0), 0.0)
+    surfaces = [
+        _plane((0.0, 1.0, 0.0), (0.0, seed[1], 0.0)),
+        _cylinder(
+            bare.params["origin"],
+            bare.params["axis"],
+            bare.params["radius"],
+            max_mm=envelope,
+        ),
+        _plane((0.0, 0.0, -1.0), (0.0, 0.0, seed[2])),
+    ]
+    limit = _corner_residual_limit(surfaces, seed)
+    assert envelope < distance <= limit
+    assert limit - envelope <= 1e-14
+    solved = _CornerSolve(
+        point=(seed[0] + 0.0156, seed[1], seed[2]),
+        residual_mm=1e-4,
+        seed_residual_mm=distance,
+        shift_mm=0.0156,
+        rank=2,
+    )
+    point, refusal, action = _accept_corner_refit(
+        solved, seed, _corner_shift_limit(seed), limit
+    )
+    assert refusal is None
+    assert action == "seed"
+    assert point == seed
+
+    # The before arm (bare ``max_mm`` envelope) puts this seed outside.
+    from catpart.brep import exact_solid
+
+    monkeypatch.setattr(exact_solid, "CORNER_FIT_ENVELOPE_ROUNDING", False)
+    assert _corner_residual_limit(surfaces, seed) == envelope < distance

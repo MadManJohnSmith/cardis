@@ -25,12 +25,17 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from build_dyn806_n103_supersedes_dyn142_recounts import supersede, superseding_csv
+
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "docs" / "evidence" / "data"
 DYN142_CSV = DATA / "dyn-142-l1-fails.csv"
 DYN142_MD = ROOT / "docs" / "evidence" / "2026-12-12-dyn-142-l1-fails.md"
 DYN154_CSV = DATA / "dyn-154-l1-crash.csv"
 MANIFEST = ROOT / "manifests" / "corpus-manifest.csv"
+# N-103 (#802): the pre-N-103 checks CSV stays byte-identical; the audit writes
+# dyn-806's superseding copy (build_dyn806_n103_supersedes_dyn142_recounts.py).
+CHECKS_PRE_N103 = DATA / "dyn-178-dyn142-recount-checks.csv"
 REPORT = ROOT / "fitness" / "reports" / "20261212T020324Z-9a461f.json"
 HEADER_PY = ROOT / "src" / "catpart" / "header.py"
 INVARIANTS_PY = ROOT / "src" / "catpart" / "fitness" / "invariants.py"
@@ -108,7 +113,7 @@ def main() -> int:
     parser.add_argument("--dyn154-csv", type=Path, default=DYN154_CSV)
     parser.add_argument("--manifest", type=Path, default=MANIFEST)
     parser.add_argument("--report", type=Path, default=REPORT)
-    parser.add_argument("--out", type=Path, default=DATA / "dyn-178-dyn142-recount-checks.csv")
+    parser.add_argument("--out", type=Path, default=superseding_csv(CHECKS_PRE_N103))
     args = parser.parse_args()
 
     audit = Audit()
@@ -286,6 +291,7 @@ def main() -> int:
                    "4097889236a2", "templates/AssemblyTemplate.CATProduct", "11 B"):
         audit.add("note_text", f"dyn-142 note contains {needle!r}", True, needle in note)
 
+    audit.checks = supersede(audit.checks, CHECKS_PRE_N103)
     audit.write(args.out)
     print("dyn-142 recount audit: %d dyn rows, %d checks, %d mismatches"
           % (len(dyn), len(audit.checks), len(audit.failures)))

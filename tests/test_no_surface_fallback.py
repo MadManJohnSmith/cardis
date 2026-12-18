@@ -449,6 +449,92 @@ def test_scan_part_reports_the_carrier_census() -> None:
     assert scan.segments == ((3, 4),)
 
 
+# ------------------------------------------------------ 01 01 lists (N-603)
+
+#: The pool wrapper (G2 P1g) the polyline fixtures build their stores with.
+WRAPPER = b"\x10\x24\x04\xff\xff\x00\x00\x00"
+
+
+def pool_bytes(*vertices) -> bytes:
+    """One ``01 06`` pool group in walk order (the clean-store pool)."""
+    return (
+        WRAPPER
+        + b"\x01\x06"
+        + bytes([len(vertices)])
+        + b"".join(b"\x05\x08\x01" + struct.pack("<3f", *v) for v in vertices)
+    )
+
+
+def polyline_list(*records) -> bytes:
+    """One unwrapped u8 ``01 01`` list of ``02 <n> <n refs>`` records."""
+    return b"\x01\x01" + bytes([len(records)]) + b"".join(
+        b"\x02" + bytes([len(refs)]) + bytes(refs) for refs in records
+    )
+
+
+#: Walk order (10,0,0), (0,0,0), (10,10,0), (0,10,0): lex ranks 0..3 are
+#: walk positions 1, 3, 0, 2.
+SQUARE = ((10.0, 0.0, 0.0), (0.0, 0.0, 0.0), (10.0, 10.0, 0.0), (0.0, 10.0, 0.0))
+#: A count-0 ``01 06`` wrapper: ends the list, is not an established pool.
+LIST_END = WRAPPER + b"\x01\x06\x00"
+
+
+def test_polyline_list_draws_its_lex_ranked_segments(tmp_path: Path) -> None:
+    path = tmp_path / "polyline.CATPart"
+    path.write_bytes(fixture("geometry-no-surface-polyline"))
+    summary = build_export(path, tmp_path / "polyline.ply")
+    block = summary["no_surface_display"]
+
+    assert summary["triangle_count"] == 0
+    # The strip (ranks 0, 2, 3) and the pair (ranks 1, 3), point by point.
+    assert block["points"] == [
+        0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 10.0, 10.0, 0.0,
+        0.0, 10.0, 0.0, 10.0, 10.0, 0.0,
+    ]
+    assert block["curve_segments"] == [0, 1, 1, 2, 3, 4]
+    assert block["label"] == "no surface — showing 5 points, 3 curve segments"
+    (warning,) = [
+        w for w in summary["warnings"] if w["class"] == "no-surface-display"
+    ]
+    assert warning["detail"].endswith(
+        "; plus 3 segments from 2 01 01 polyline records whose references "
+        "are read as the clean pool's lexicographic ranks (E3 grammar; F2 "
+        "numbering, a candidate reading for these lists, dyn-829)"
+    )
+
+
+def test_polyline_scan_counts_lists_records_and_refusals() -> None:
+    data = part(pool_bytes(*SQUARE) + polyline_list((0, 2, 3), (1, 3), (1, 1), (1, 9)) + LIST_END)
+    scan = display.scan_part(data)
+    assert (scan.polyline_lists, scan.polyline_records) == (1, 4)
+    assert (scan.polyline_segments, scan.polyline_skipped) == (3, 2)
+    assert scan.segments == ((0, 1), (1, 2), (3, 4))
+
+
+def test_polyline_list_on_a_composite_store_is_counted_never_drawn() -> None:
+    # An ``01 02`` edge group marks the composite index space (F8): the
+    # references index the merged element space, whose numbering is a
+    # candidate law (M1), so nothing is drawn.
+    edge_group = WRAPPER + b"\x01\x02\x01" + b"\x02\x02\x00\x02"
+    data = part(
+        pool_bytes(*SQUARE)
+        + edge_group
+        + polyline_list((0, 2, 3), (1, 3))
+        + LIST_END
+    )
+    scan = display.scan_part(data)
+    assert (scan.polyline_lists, scan.polyline_records) == (1, 2)
+    assert (scan.polyline_segments, scan.polyline_skipped) == (0, 2)
+    assert scan.points == () and scan.segments == ()
+
+
+def test_polyline_list_without_a_pool_contributes_nothing() -> None:
+    data = part(polyline_list((0, 1), (1, 2)) + LIST_END)
+    scan = display.scan_part(data)
+    assert (scan.polyline_lists, scan.polyline_skipped) == (1, 2)
+    assert scan.segments == ()
+
+
 # ------------------------------------------------------- corpus-gated
 
 
