@@ -1,0 +1,10 @@
+chain,records,files,face_referenced,layout_ok,evaluable,a0_subrange_variant,ellipse_partial_variant,refused_plane_basis,refused_a0_shape,refused_missing,refused_unsupported,refused_other
+0x6e>0xc0>0xa0>0xc8,8,2,0,8,0,0,0,0,0,0,8,0
+0x82,31,1,31,31,31,0,0,0,0,0,0,0
+0xa0>0xc8,24,6,22,24,22,6,0,2,0,0,0,0
+0xbf,1,1,1,1,0,0,0,0,0,0,1,0
+0xc0>0x78,18,9,4,18,18,0,0,0,0,0,0,0
+0xc0>0x98>0xc8,12,7,12,12,12,0,3,0,0,0,0,0
+0xc0>0xa0>0xc8,17,13,17,17,14,0,0,1,2,0,0,0
+0xc0>0xaa>0xc8,51,9,46,51,34,0,0,17,0,0,0,0
+missing,1,1,1,1,0,0,0,0,0,1,0,0
