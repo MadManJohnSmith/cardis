@@ -87,7 +87,7 @@ Source: [manifests/corpus-manifest.csv](manifests/corpus-manifest.csv), [docs/ad
 The subset of the Corpus on which the Fitness headline is measured and
 climbed. All design, fitting and debugging of the exact-STEP work runs on it.
 _Avoid_: training set
-Source: [docs/adr/0001-fitness-protocol.md](docs/adr/0001-fitness-protocol.md), [docs/agents/exact-step-coding-plan-2026-12-06.md](docs/agents/exact-step-coding-plan-2026-12-06.md)
+Source: [docs/adr/0001-fitness-protocol.md](docs/adr/0001-fitness-protocol.md), [docs/agents/archive/exact-step-coding-plan-2026-12-06.md](docs/agents/archive/exact-step-coding-plan-2026-12-06.md)
 
 **Dictionary confidence levels**:
 The labels attached to every semantic claim: `confirmed` (byte-measured law at
@@ -121,7 +121,7 @@ the metric's vertex and volume tolerances. It is the target of the exact-STEP
 work; the closed triangle mesh it is built from is a mesh solid, not an exact
 solid.
 _Avoid_: watertight mesh, valid mesh
-Source: [scripts/triage/exact_step_validate.py](scripts/triage/exact_step_validate.py), [docs/agents/exact-step-coding-plan-2026-12-06.md](docs/agents/exact-step-coding-plan-2026-12-06.md)
+Source: [scripts/triage/exact_step_validate.py](scripts/triage/exact_step_validate.py), [docs/agents/archive/exact-step-coding-plan-2026-12-06.md](docs/agents/archive/exact-step-coding-plan-2026-12-06.md)
 
 **Face group**:
 The triangles of one decoded face together with their provenance lineage
@@ -195,20 +195,20 @@ Source: [docs/adr/0001-fitness-protocol.md](docs/adr/0001-fitness-protocol.md), 
 The first held-out partition, reserved for the final wave run only. It is
 never read during design, fitting or debugging.
 _Avoid_: validation set
-Source: [docs/agents/exact-step-coding-plan-2026-12-06.md](docs/agents/exact-step-coding-plan-2026-12-06.md)
+Source: [docs/agents/archive/exact-step-coding-plan-2026-12-06.md](docs/agents/archive/exact-step-coding-plan-2026-12-06.md)
 
 **Held-out v2**:
 The second held-out partition. It is forbidden: it is never opened, and the
 runner refuses its paths structurally.
 _Avoid_: extra test set
-Source: [docs/agents/exact-step-coding-plan-2026-12-06.md](docs/agents/exact-step-coding-plan-2026-12-06.md)
+Source: [docs/agents/archive/exact-step-coding-plan-2026-12-06.md](docs/agents/archive/exact-step-coding-plan-2026-12-06.md)
 
 **Issue #83 acceptance**:
 The CATIA-fidelity acceptance for the exact-STEP work: more than 50% of the
 oracle faces matched in at least 5 of the 9 TR-1700 reference STEPs. The
 measured verdict is **NOT MET**: 0 of the 9 STEPs cross 50%.
 _Avoid_: fidelity pass
-Source: [docs/evidence/2026-12-07-issue83-verdict.md](docs/evidence/2026-12-07-issue83-verdict.md), [docs/agents/exact-step-coding-plan-2026-12-06.md](docs/agents/exact-step-coding-plan-2026-12-06.md)
+Source: [docs/evidence/2026-12-07-issue83-verdict.md](docs/evidence/2026-12-07-issue83-verdict.md), [docs/agents/archive/exact-step-coding-plan-2026-12-06.md](docs/agents/archive/exact-step-coding-plan-2026-12-06.md)
 
 **Known unknowns**:
 The explicitly recorded `unknown` entries and open fields of the format
@@ -294,7 +294,7 @@ for curved ones. Exporter support is not metric eligibility:
 `SURFACE_OF_REVOLUTION` is emittable but absent from the §1 surface list, and
 `B_SPLINE_SURFACE_WITH_KNOTS` counts only with `decoded` provenance.
 _Avoid_: STEP success, OCCT pass
-Source: [scripts/triage/exact_step_validate.py](scripts/triage/exact_step_validate.py), [docs/agents/exact-step-coding-plan-2026-12-06.md](docs/agents/exact-step-coding-plan-2026-12-06.md)
+Source: [scripts/triage/exact_step_validate.py](scripts/triage/exact_step_validate.py), [docs/agents/archive/exact-step-coding-plan-2026-12-06.md](docs/agents/archive/exact-step-coding-plan-2026-12-06.md)
 
 **Product instance**:
 One occurrence of a component part in an assembly, declared by

@@ -33,7 +33,7 @@ Committed with this note:
 
 ## Contract and scope
 
-Plan [§1](../agents/exact-step-coding-plan-2026-12-06.md) is unchanged:
+Plan [§1](../agents/archive/exact-step-coding-plan-2026-12-06.md) is unchanged:
 Rule 1's surface/ provenance vocabulary, Rule 2's OCCT validity/free-edge/
 positive-volume gate and Rule 3's `1e-3 mm` distance and
 `1e-6`-planar/chord volume tolerances. This phase proposes no threshold,

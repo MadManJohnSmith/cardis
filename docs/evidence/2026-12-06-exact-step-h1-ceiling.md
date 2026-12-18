@@ -4,7 +4,7 @@ Auditoría H1 ("un record de facetas = una cara de CATIA") sobre el split
 `dev`, censo de componentes cerrados dentro de partes abiertas y
 cross-check contra el oráculo STEP CATIA de TR-1700. La métrica que
 alimenta es
-[`docs/agents/exact-step-coding-plan-2026-12-06.md`](../agents/exact-step-coding-plan-2026-12-06.md)
+[`docs/agents/exact-step-coding-plan-2026-12-06.md`](../agents/archive/exact-step-coding-plan-2026-12-06.md)
 §1.
 
 Datos comprometidos:
