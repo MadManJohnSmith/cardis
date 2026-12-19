@@ -633,6 +633,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn855_n231_dyn168_waiver_palmdown5motors2.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/census_srf08_store_bsplines.py"
 args = ["--check"]
 corpus_free = true

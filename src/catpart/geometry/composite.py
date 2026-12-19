@@ -187,10 +187,16 @@ trigger-ordering discipline; walk-OK rows byte-identical):
   law-decoded rep's region (exact f32, then the stage-4b noise
   tolerance, capped at 10,000-vertex pools — measured 0 noise on the
   81), the M2b refs gate applies per rep, and the store exports only
-  when EVERY pool vertex is region-absorbed (vertices re-listed only
-  by the ``05 08 01`` sub-node records have unpinned element indices —
-  the store stays fail-closed for export until the sub-node
-  element-index law pins them).
+  when EVERY pool vertex is region-absorbed.  A bounded forced-surplus
+  waiver (N-231 #814; dyn-168 design, dyn-855 evidence) accepts one
+  rep's missing set only when it is exactly the pigeonhole surplus
+  ``distinct - element_decl`` with every declared element slot written
+  (``len(pts) == elem``); the waived surplus vertices stay unexported
+  and are named by ``pool_vertices_unabsorbed_surplus``.  Any other
+  missing vertex — vertices re-listed only by the ``05 08 01``
+  sub-node records, whose element indices are unpinned — keeps the
+  store fail-closed for export until the sub-node element-index law
+  pins them.
 
 Amended declaration basis (stage9-absorption-probe.csv, committed
 before the A/B): the census's pairing loop breaks at the FIRST full
@@ -203,6 +209,12 @@ region-absorbed DIAGONALLY (60 single-rep strict + 21 multi-rep; all
 dev, exact f32), bad44bdf (1 uncovered vertex) and the 11 UV-family
 stores stay fail-closed.  D1 is therefore +81 exports (amended from
 the note's +60); the amendment is committed before the corpus run.
+Amended 2026-12-18 (N-231 #814, dyn-183 census): bad44bdf's uncovered
+vertex is exactly the pigeonhole-forced surplus (distinct 64,539 >
+elem 64,538), the census found that pattern in 1 of the 101 L2-fail
+frame stores (bad44bdf itself; 0 other forced or partial stores), and
+the bounded waiver above now accepts only that forced surplus while
+any non-forced missing vertex keeps the fail-closed raise.
 
 Fail-closed ladder (refined 2026-11-11 stage 3d, not abandoned): a
 store exports only when its table walk is exact (layout fits, the walk
@@ -4538,6 +4550,17 @@ def _decode_node_mixedwrite(payload: bytes, element_count: int, counts_end: int,
     return None, [], [], 0, 0, "table: no walk-exact zero-block extent"
 
 
+def _is_forced_surplus(missing_count, distinct_count, elem, pts_count):
+    """Whether a rep's missing set is exactly the pigeonhole-forced
+    surplus (N-231 #814): positive, equal to ``distinct - elem``, and
+    every declared element slot written (no skip slots)."""
+    return (
+        missing_count > 0
+        and missing_count == distinct_count - elem
+        and pts_count == elem
+    )
+
+
 def _decode_mixedwrite(
     data, lo: int, hi: int, groups, seam_area=None, relist_skip=False, track_faces=False
 ):
@@ -4554,7 +4577,15 @@ def _decode_mixedwrite(
     tolerance capped at 10,000-vertex pools): vertices re-listed only
     by the ``05 08 01`` sub-node records have unpinned element indices
     and keep the store fail-closed for export (the stage-8 note's
-    integration item (e); bad44bdf's class).  Per rep: the M2b refs
+    integration item (e)).  Bounded forced-surplus waiver (N-231 #814;
+    dyn-168 design, dyn-183 census: 1 forced store in the 101-part
+    L2-fail frame, bad44bdf only): a rep's missing set is waived only
+    when it is exactly the pigeonhole surplus
+    ``len(distinct) - rep["elem"]`` and every declared slot is written
+    (``len(rep["pts"]) == rep["elem"]``); those surplus vertices stay
+    unexported (no appended slot or invented index) and the count rides
+    ``pool_vertices_unabsorbed_surplus``.  Any other uncovered vertex
+    keeps the fail-closed raise verbatim.  Per rep: the M2b refs
     gate against the rep's own element count, records parsed with the
     committed width laws, strip/polygon triangulation; merged meshes
     concatenate the exported reps' written points.  A rep whose gated
@@ -4616,9 +4647,11 @@ def _decode_mixedwrite(
     # Store-level absorption precondition: every pool vertex in its
     # PAIRED rep's region (exact f32, then the stage-4b noise
     # tolerance; the census measured exact f32 on all 81).  Vertices no
-    # region re-lists are the sub-node record route's residue — their
-    # element slots are unpinned, the store stays fail-closed (named).
+    # region re-lists are usually the sub-node record route's residue —
+    # their element slots are unpinned, the store stays fail-closed
+    # (named) — except the exact pigeonhole forced surplus waived below.
     uncovered = 0
+    unabsorbed_surplus = 0
     for k, g in enumerate(groups):
         node = rep_nodes[k]
         rep = decoded.get(node) if node is not None else None
@@ -4635,6 +4668,19 @@ def _decode_mixedwrite(
                 if (best := _tol_match(v, rep["pts"])) is None
                 or best > NOISE_REL
             }
+        # Bounded forced-surplus waiver (dyn-168 design, N-231 #814):
+        # pigeonhole forces |distinct| - elem uncovered vertices when a
+        # rep declares fewer element slots than distinct pool vertices,
+        # and every slot is written (no skip slots).  Waive only that
+        # exact forced surplus; the uncovered surplus vertices stay
+        # unexported (no appended slot, no invented element index) and
+        # the count rides info.  Any other missing vertex keeps the
+        # fail-closed raise verbatim.
+        if _is_forced_surplus(
+            len(missing), len(distinct), rep["elem"], len(rep["pts"])
+        ):
+            unabsorbed_surplus += len(missing)
+            continue
         uncovered += len(missing)
     if uncovered:
         raise ExportError(
@@ -4835,6 +4881,8 @@ def _decode_mixedwrite(
             (a + b, s + b, t + b) for b, tris in reps_kept_tris for a, s, t in tris
         ]
         info["_kept_loop_count"] = kept_loop_count
+    if unabsorbed_surplus:
+        info["pool_vertices_unabsorbed_surplus"] = unabsorbed_surplus
     return points, triangles, degenerate, info
 
 
