@@ -210,9 +210,11 @@ COMPOSITE_EXPORT_STAGES: dict[int, tuple[str, ...]] = {
         "geometry-composite-law-table-overshoot",
         "geometry-composite-law-flat-near-zero",
         "geometry-composite-law-mixedwrite-multi-rep",
+        "geometry-composite-law-mixedwrite-forced-surplus",
         "geometry-composite-law-raw-array-wrong-offset",
         "geometry-composite-law-raw-array-unabsorbed",
         "geometry-composite-law-mixedwrite-multi-rep-subnode",
+        "geometry-composite-law-mixedwrite-surplus-beyond",
         "geometry-composite-law-mixedwrite-flat-tiebreak",
     ),
     3: (

@@ -305,6 +305,11 @@ VALID_VARIANTS = (
     "geometry-composite-law-table-overshoot",
     "geometry-composite-law-flat-near-zero",
     "geometry-composite-law-mixedwrite-multi-rep",
+    # N-231 (#814, dyn-855): the bounded forced-surplus waiver — rep 0's
+    # pool carries 13 distinct vertices (all 12 re-listed written points
+    # plus one surplus) against 12 declared elements, so the missing set
+    # is exactly the pigeonhole surplus and the waiver exports it named.
+    "geometry-composite-law-mixedwrite-forced-surplus",
     # The #72 raw-vs-flat absorption tiebreak (Fase 3 L2; pinned
     # N-623, #909): a stray 0xFF one triple past the flat region pins
     # the raw start 12 bytes late; the raw claim misses the pool's
@@ -420,6 +425,11 @@ CORRUPTED_VARIANTS = (
     # no decoded region re-lists (the sub-node records' residue) — the
     # element index is unpinned, the store stays fail-closed for export.
     "geometry-composite-law-mixedwrite-multi-rep-subnode",
+    # N-231 (#814): rep 0 carries 13 distinct pool vertices against 12
+    # declared elements, but TWO are missing (11 of the 12 points plus
+    # two extras) — 2 > the 1 forced surplus, so the bounded waiver
+    # does not fire and the store stays fail-closed.
+    "geometry-composite-law-mixedwrite-surplus-beyond",
     # Stage-12 recovery positive (#34, 2026-11-13): see above.
     "geometry-othercontainer-composite-law",
     # Stage-13 second-chance fail-closed negatives (#34, 2026-11-13):
@@ -512,7 +522,9 @@ COMPOSITE_VARIANTS = (
     "geometry-composite-law-table-overshoot",
     "geometry-composite-law-flat-near-zero",
     "geometry-composite-law-mixedwrite-multi-rep",
+    "geometry-composite-law-mixedwrite-forced-surplus",
     "geometry-composite-law-mixedwrite-multi-rep-subnode",
+    "geometry-composite-law-mixedwrite-surplus-beyond",
     "geometry-composite-law-mixedwrite-flat-tiebreak",
     "geometry-composite-law-e0b-dup-pin",
     "geometry-composite-law-e0b-degenerate-split",
@@ -941,6 +953,16 @@ def _geometry_box_edges_lex() -> tuple[tuple[int, int], ...]:
 #                                        region re-lists -> absorption
 #                                        not established (sub-node
 #                                        residue, fail-closed).
+# - geometry-composite-law-mixedwrite-forced-surplus  N-231: rep 0's pool
+#                                        carries 13 distinct vertices
+#                                        against 12 elements (1 forced
+#                                        surplus) -> bounded waiver
+#                                        exports, surplus named.
+# - geometry-composite-law-mixedwrite-surplus-beyond  N-231 negative:
+#                                        pool has 13 distinct against 12
+#                                        elements but 2 are missing ->
+#                                        beyond forced surplus, stays
+#                                        fail-closed.
 # - geometry-composite-law-mixedwrite-flat-tiebreak  the #72 raw-vs-
 #                                        flat absorption tiebreak: the
 #                                        trail escape sits one triple
@@ -1421,7 +1443,9 @@ def _composite_store(variant: str) -> bytes:
         return _composite_raw_store(variant)
     if variant in (
         "geometry-composite-law-mixedwrite-multi-rep",
+        "geometry-composite-law-mixedwrite-forced-surplus",
         "geometry-composite-law-mixedwrite-multi-rep-subnode",
+        "geometry-composite-law-mixedwrite-surplus-beyond",
     ):
         return _composite_mixedwrite_multi_rep_store(variant)
     if variant == "geometry-composite-law-table-overshoot":
@@ -2464,6 +2488,18 @@ def _composite_mixedwrite_multi_rep_store(variant: str) -> bytes:
     sub-node records' residue): the element index is unpinned, the
     store stays fail-closed for export (the stage-8 note's integration
     item (e); the corpus bad44bdf class).
+
+    ``geometry-composite-law-mixedwrite-forced-surplus`` (N-231 #814):
+    rep 0's pool group carries the 12 written points plus one surplus
+    vertex (13 distinct) against 12 declared elements, so the missing
+    set is exactly the pigeonhole surplus — the bounded waiver accepts
+    it, the surplus vertex stays unexported and
+    ``pool_vertices_unabsorbed_surplus=1`` names the loss.
+
+    ``geometry-composite-law-mixedwrite-surplus-beyond`` (N-231 #814
+    negative): 11 of rep 0's written points plus two extra pool
+    vertices (13 distinct) leave TWO missing against one forced surplus,
+    so the waiver does not apply and the store stays fail-closed.
     """
     pts0 = list(COMPOSITE_POINTS)
     pts1 = [(x + 200.0, y, z) for x, y, z in COMPOSITE_POINTS]
@@ -2471,6 +2507,16 @@ def _composite_mixedwrite_multi_rep_store(variant: str) -> bytes:
     pool1 = tuple((x + 200.0, y, z) for x, y, z in COMPOSITE_POOL_WALK)
     if variant == "geometry-composite-law-mixedwrite-multi-rep-subnode":
         pool1 = pool1 + ((999.5, 10.0, 0.0),)
+    elif variant == "geometry-composite-law-mixedwrite-forced-surplus":
+        # 13 distinct pool vertices (every written point + one surplus)
+        # against 12 declared elements: missing is exactly the forced
+        # pigeonhole surplus (1 == 13 - 12).
+        pool0 = tuple(pts0) + ((40.0, 40.0, 40.0),)
+    elif variant == "geometry-composite-law-mixedwrite-surplus-beyond":
+        # 13 distinct pool vertices (11 written points + two extras):
+        # missing 2 exceeds the forced surplus 1 (13 - 12), so the
+        # waiver stays fail-closed.
+        pool0 = tuple(pts0[:-1]) + ((40.0, 40.0, 40.0), (50.0, 50.0, 50.0))
     body_parts = [b"\x04\x04\xfd\xff" + _composite_raw_node_payload(pts0)]
     for marker, normal, refs in COMPOSITE_FACES:
         body_parts.append(_facet_record(marker, normal, refs, width=1))

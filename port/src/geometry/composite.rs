@@ -522,6 +522,12 @@ pub struct CompositeInfo {
     /// absent when none).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub curve_entry_split_skips: Option<usize>,
+    /// N-231 (#814): pool vertices admitted by the bounded forced-surplus
+    /// waiver (the pigeonhole surplus ``distinct - element_decl`` when
+    /// every element slot is written); they stay unexported and absent
+    /// when none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pool_vertices_unabsorbed_surplus: Option<usize>,
 }
 
 /// The decoded export of one composite store span — the twin's
@@ -2791,6 +2797,7 @@ fn decode_per_rep(
         multiregion_container_reps: None,
         multiregion_declined: None,
         curve_entry_split_skips: None,
+        pool_vertices_unabsorbed_surplus: None,
     };
     if ext_records > 0 {
         info.extended_header_records = Some(ext_records);
@@ -3499,6 +3506,7 @@ fn mr_emit_reps(
         },
         multiregion_declined: None,
         curve_entry_split_skips: None,
+        pool_vertices_unabsorbed_surplus: None,
         reps_decoded: None,
         reps_exported: None,
         reps_unexported: None,
@@ -3806,7 +3814,7 @@ pub fn decode_composite_store(
                         "decoded {} reps: the merged mesh is not adopted \
                          (manifold={}, degenerate={}, triangles={})",
                         cand.info.multiregion_reps.unwrap_or(0),
-                        cand_stats.manifold,
+                        if cand_stats.manifold { "True" } else { "False" },
                         cand.degenerate,
                         cand.triangles.len()
                     ));
@@ -4096,6 +4104,7 @@ fn decode_store_once(
         multiregion_container_reps: None,
         multiregion_declined: None,
         curve_entry_split_skips: None,
+        pool_vertices_unabsorbed_surplus: None,
     };
     if !extended.is_empty() {
         info.extended_header_records = Some(extended.len());
@@ -4492,6 +4501,7 @@ fn decode_raw_array_path(
         multiregion_container_reps: None,
         multiregion_declined: None,
         curve_entry_split_skips: None,
+        pool_vertices_unabsorbed_surplus: None,
     };
     let mut info = info;
     if !extended.is_empty() {
@@ -5047,6 +5057,21 @@ struct MixedRep {
     law: &'static str,
 }
 
+/// Whether a rep's missing set is exactly the pigeonhole-forced surplus
+/// (N-231 #814): positive, equal to ``distinct - elem``, and every
+/// declared element slot written (no skip slots).
+fn is_forced_surplus(
+    missing_count: usize,
+    distinct_count: usize,
+    elem: usize,
+    pts_count: usize,
+) -> bool {
+    missing_count > 0
+        && distinct_count >= elem
+        && missing_count == distinct_count - elem
+        && pts_count == elem
+}
+
 /// The stage-8 mixed-write per-rep composition (stage 9, #34) — the
 /// twin's ``_decode_mixedwrite``: the stage-5 per-rep decomposition
 /// applied to the walk-mismatch residue over the FULL-body window,
@@ -5061,7 +5086,14 @@ struct MixedRep {
 /// tolerance capped at 10,000-vertex pools): vertices no region
 /// re-lists are the sub-node record route's residue — their element
 /// slots are unpinned, the store stays fail-closed for export (the
-/// stage-8 note's integration item (e); bad44bdf's class). Per rep:
+/// stage-8 note's integration item (e)). Bounded forced-surplus
+/// waiver (N-231 #814; dyn-168 design, dyn-183 census: 1 forced store
+/// in the 101-part L2-fail frame, bad44bdf only): a rep's missing set
+/// is waived only when it is exactly the pigeonhole surplus
+/// ``distinct - element_decl`` and every declared slot is written
+/// (``points.len() == elem``); those surplus vertices stay unexported
+/// and the count rides ``pool_vertices_unabsorbed_surplus``. Any
+/// other uncovered vertex keeps the fail-closed error verbatim. Per rep:
 /// the M2b refs gate against the rep's own element count, records
 /// parsed with the committed width laws, strip/polygon
 /// triangulation; merged meshes concatenate the exported reps'
@@ -5166,9 +5198,11 @@ fn decode_mixedwrite(
     // Store-level absorption precondition: every pool vertex in its
     // PAIRED rep's region (exact f32, then the stage-4b noise
     // tolerance; the census measured exact f32 on all 81). Vertices no
-    // region re-lists are the sub-node record route's residue — their
-    // element slots are unpinned, the store stays fail-closed (named).
+    // region re-lists are usually the sub-node record route's residue —
+    // their element slots are unpinned, the store stays fail-closed
+    // (named) — except the exact pigeonhole forced surplus waived below.
     let mut uncovered = 0usize;
+    let mut unabsorbed_surplus = 0usize;
     for (k, g) in groups.iter().enumerate() {
         let rep = rep_nodes[k].and_then(|n| decoded.get(&n)).map(|m| &m.rep);
         let mut seen: HashSet<(u64, u64, u64)> = HashSet::new();
@@ -5193,6 +5227,19 @@ fn decode_mixedwrite(
                 None => true,
                 Some(best) => best > NOISE_REL,
             });
+        }
+        // Bounded forced-surplus waiver (dyn-168 design, N-231 #814):
+        // pigeonhole forces |distinct| - elem uncovered vertices when a
+        // rep declares fewer element slots than distinct pool vertices,
+        // and every slot is written (no skip slots). Waive only that
+        // exact forced surplus; the uncovered surplus vertices stay
+        // unexported (no appended slot, no invented element index) and
+        // the count rides info. Any other missing vertex keeps the
+        // fail-closed raise verbatim.
+        let elem = rep.elem as usize;
+        if is_forced_surplus(missing.len(), distinct_vals.len(), elem, rep.pts.len()) {
+            unabsorbed_surplus += missing.len();
+            continue;
         }
         uncovered += missing.len();
     }
@@ -5432,6 +5479,7 @@ fn decode_mixedwrite(
         multiregion_container_reps: None,
         multiregion_declined: None,
         curve_entry_split_skips: None,
+        pool_vertices_unabsorbed_surplus: None,
     };
     if ext_records > 0 {
         info.extended_header_records = Some(ext_records);
@@ -5460,6 +5508,9 @@ fn decode_mixedwrite(
     }
     if dup_pin_split > 0 {
         info.curve_entry_split_skips = Some(dup_pin_split as usize);
+    }
+    if unabsorbed_surplus > 0 {
+        info.pool_vertices_unabsorbed_surplus = Some(unabsorbed_surplus);
     }
     // The disjoint per-rep index spaces, in emission order (see the
     // decode_per_rep note above).
@@ -5826,6 +5877,7 @@ mod tests {
             multiregion_container_reps: None,
             multiregion_declined: None,
             curve_entry_split_skips: None,
+            pool_vertices_unabsorbed_surplus: None,
         };
         let pts: Vec<(f64, f64, f64)> = vec![
             (0.0, 0.0, 0.0),
@@ -5918,6 +5970,7 @@ mod tests {
             multiregion_container_reps: None,
             multiregion_declined: None,
             curve_entry_split_skips: None,
+            pool_vertices_unabsorbed_surplus: None,
         };
         // Space 0 = points 0..3, space 1 = points 3..8 (joint at 3).
         // Points 3..6 carry exactly the coordinates of points 0..2.
@@ -7114,5 +7167,60 @@ mod tests {
             assert_eq!(got.region_end_rel, 52 + 144);
             assert_eq!(got.failure, "");
         }
+    }
+
+    /// N-231 (#814, dyn-855): the bounded forced-surplus waiver.  Rep 0
+    /// carries 13 distinct pool vertices (the 12 written points plus one
+    /// surplus) against 12 declared elements, so the missing set is
+    /// exactly the pigeonhole surplus (`1 == 13 - 12`) with every slot
+    /// written (`points.len() == elem`).  The waiver exports the rep and
+    /// names the unexported surplus vertex additively; a missing set
+    /// beyond the surplus stays fail-closed (2 > 1).
+    #[test]
+    fn mixedwrite_forced_surplus_waiver_and_bounds() {
+        let faces: [(u8, (f64, f64, f64), [u32; 4]); 6] = [
+            (0x4A, (0.0, 0.0, -1.0), [6, 0, 9, 3]),
+            (0x4A, (0.0, 1.0, 0.0), [11, 9, 5, 3]),
+            (0x4A, (0.0, 0.0, 1.0), [2, 8, 5, 11]),
+            (0x4A, (0.0, -1.0, 0.0), [6, 8, 0, 2]),
+            (0x4C, (-1.0, 0.0, 0.0), [0, 2, 5, 3]),
+            (0x4C, (1.0, 0.0, 0.0), [6, 9, 11, 8]),
+        ];
+        let mut body = Vec::new();
+        body.extend_from_slice(NODE_MAGIC);
+        body.extend(mr_node_payload(&mr_elements(&MR_POINTS)));
+        for (marker, normal, refs) in faces {
+            body.extend(mr_record(marker, Some(normal), &refs));
+        }
+        let surplus = (40.0, 40.0, 40.0);
+        let mut pool: Vec<(f64, f64, f64)> = MR_POINTS.to_vec();
+        pool.push(surplus);
+        let group = PoolGroup {
+            offset: body.len() + 1,
+            count_field: pool.len() as u32,
+            vertices: pool,
+        };
+        let decode = decode_mixedwrite(&body, 0, body.len(), &[group], None, false).unwrap();
+        assert_eq!(decode.info.stage, "identity-mixedwrite-reps");
+        assert_eq!(decode.info.pool_vertices_unabsorbed_surplus, Some(1));
+        assert_eq!(decode.points.len(), 12);
+        assert!(!decode.points.contains(&surplus));
+        assert_eq!(decode.triangles.len(), 12);
+        let stats = mesh::mesh_stats(&decode.triangles);
+        assert!(stats.manifold);
+        assert!(stats.closed);
+
+        let mut beyond = MR_POINTS[..11].to_vec();
+        beyond.push((40.0, 40.0, 40.0));
+        beyond.push((50.0, 50.0, 50.0));
+        let bad_group = PoolGroup {
+            offset: body.len() + 1,
+            count_field: beyond.len() as u32,
+            vertices: beyond,
+        };
+        let err = decode_mixedwrite(&body, 0, body.len(), &[bad_group], None, false).unwrap_err();
+        assert_eq!(err.error_class, UNDECODED_VARIANT);
+        assert!(err.detail.contains("does not establish pool absorption"));
+        assert!(err.detail.contains("2 of 13 pool vertices"));
     }
 }

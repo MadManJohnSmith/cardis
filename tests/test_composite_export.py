@@ -1095,6 +1095,55 @@ def test_composite_mixedwrite_multi_rep_exports_merged(tmp_path, capsys):
     assert sum(1 for f in faces if all(i >= 12 for i in f)) == 12
 
 
+def test_composite_mixedwrite_forced_surplus_exports_named(tmp_path, capsys):
+    """N-231 (#814, dyn-855): the bounded forced-surplus waiver.  Rep 0's
+    pool carries 13 distinct vertices (all 12 written points + one
+    surplus) against 12 declared elements, so its missing set is exactly
+    the pigeonhole surplus (`1 == 13 - 12`) with every slot written
+    (`len(pts) == elem`).  The waiver accepts it behind the full
+    post-gates: both reps export their boxes (24 vertices, 24 triangles)
+    and the unexported surplus vertex is named additively on the summary
+    (`pool_vertices_unabsorbed_surplus = 1`; no appended slot or invented
+    element index)."""
+    code, captured, ply_path = run_export(
+        tmp_path, capsys, "geometry-composite-law-mixedwrite-forced-surplus"
+    )
+    assert code == 0, captured.err
+    summary = json.loads(captured.out)
+    validate(summary, load_schema("export-summary-v1"))
+    info = summary["composite"]
+    assert info["stage"] == "identity-mixedwrite-reps"
+    assert info["rep_laws"] == {"table": 0, "raw": 0, "flat": 2}
+    assert info["reps_decoded"] == 2
+    assert info["reps_exported"] == 2
+    assert info["pool_vertices_unabsorbed_surplus"] == 1
+    assert summary["vertex_count"] == 24
+    assert summary["triangle_count"] == 24
+    assert summary["mesh"]["manifold"] is True
+    assert summary["mesh"]["closed"] is True
+    vertices, faces = parse_ply(ply_path)
+    assert len(vertices) == 24
+    assert len(faces) == 24
+
+
+def test_composite_mixedwrite_surplus_beyond_stays_fail_closed(tmp_path, capsys):
+    """N-231 (#814): the waiver is bounded to exactly the forced surplus.
+    The same 13-distinct-against-12-elements shape leaves TWO vertices
+    missing when only 11 written points are in the pool, so the missing
+    set exceeds `distinct - elem` (2 > 1): the store stays fail-closed
+    with the absorption gap named, no PLY."""
+    code, captured, ply_path = run_export(
+        tmp_path, capsys, "geometry-composite-law-mixedwrite-surplus-beyond"
+    )
+    assert code == 1
+    error = json.loads(captured.err)
+    assert error["error_class"] == "undecoded-variant"
+    assert "does not establish pool absorption" in error["detail"]
+    assert "2 of 21 pool vertices" in error["detail"]
+    assert "05 08 01 sub-node records" in error["detail"]
+    assert not ply_path.exists()
+
+
 def test_composite_mixedwrite_subnode_stays_fail_closed(tmp_path, capsys):
     """The stage-8 note's integration item (e): rep 1's pool carries a
     9th vertex no decoded region re-lists (the 05 08 01 sub-node
