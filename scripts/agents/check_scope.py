@@ -33,7 +33,7 @@ OVERRIDE_LABEL = "scope-override"
 
 
 def git(*args: str, root: Path) -> bytes:
-    return subprocess.check_output(["git", *args], cwd=root)
+    return subprocess.check_output(["git", *args], cwd=root, stderr=subprocess.PIPE)
 
 
 def fetch_spec(issue: int, root: Path) -> dict:

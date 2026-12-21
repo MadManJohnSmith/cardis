@@ -34,11 +34,12 @@ WATCHED = ("src/catpart/geometry/**", "src/catpart/brep/**", "scripts/triage/exa
 
 
 def git(*args: str, root: Path) -> bytes:
-    return subprocess.check_output(["git", *args], cwd=root)
+    return subprocess.check_output(["git", *args], cwd=root, stderr=subprocess.PIPE)
 
 
 def changed_with_status(base: str, head: str, root: Path) -> list[tuple[str, str]]:
-    out = git("diff", "--name-status", f"{base}..{head}", root=root).decode("utf-8", "replace")
+    # --no-renames: moving a watched file away is a delete plus an add, so both ends count.
+    out = git("diff", "--name-status", "--no-renames", f"{base}..{head}", root=root).decode("utf-8", "replace")
     rows = []
     for line in out.splitlines():
         parts = line.split("\t")
@@ -59,7 +60,8 @@ def approved(event_path: str | None) -> bool:
     return any(label.get("name") == OVERRIDE_LABEL for label in labels)
 
 
-CHANGES = frozenset({"same", "gained", "changed", "missing"})
+# ab_run.py also writes "missing", for a part it could not measure: that run failed.
+CHANGES = frozenset({"same", "gained", "changed"})
 
 
 def ab_problems(text: str) -> str | None:
@@ -109,7 +111,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         return 2
 
     rows = changed_with_status(base, head, root)
-    watched_changed = [p for st, p in rows if st != "D" and is_watched(p)]
+    watched_changed = [p for _st, p in rows if is_watched(p)]
     if not watched_changed:
         print("no watched paths changed: nothing to check")
         return 0

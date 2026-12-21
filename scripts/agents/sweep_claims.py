@@ -1,105 +1,102 @@
 #!/usr/bin/env python3
 """Sweep expired claims (N-911, #939).
 
-Lists open issues carrying the ``claimed`` label, replays each claim via
-``scripts/agents/claim.py status``, and reports claims whose ``until`` has
-passed and that have no open PR referencing the issue. With ``--apply`` it
-posts the expiry comment and removes the label; otherwise (default) it only
-prints (dry run).
+Reads every open issue carrying the ``claimed`` label, replays its thread with
+``scripts/agents/claim.py`` and reports the claims whose ``until`` has passed
+and that no open PR references. With ``--apply`` it removes the label and posts
+the expiry comment; the default only prints (dry run).
 
 Usage:
     sweep_claims.py [--apply] [--repo OWNER/REPO] [--github-annotations]
 
-Exit 0 always (reporting only); 2 on usage error. Standard library only.
+Exit 0 when the sweep ran, 2 on a usage error or a ``gh api`` failure.
+Standard library only.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import subprocess
+import re
 import sys
-from datetime import datetime, timezone
+from collections.abc import Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import claim  # noqa: E402
+
 DEFAULT_REPO = "MadManJohnSmith/catpart-parser"
 
 
-def gh(*args: str) -> str:
-    return subprocess.check_output(["gh", *args], text=True)
+def _rows(runner: claim.Runner, path: str, jq: str) -> list[dict]:
+    out = runner(["api", "--paginate", path, "--jq", f"{jq} | @json"])
+    return [json.loads(line) for line in out.splitlines() if line.strip()]
 
 
-def claim_status(issue: int) -> dict:
-    out = subprocess.check_output(
-        [sys.executable, str(ROOT / "scripts" / "agents" / "claim.py"), "status", str(issue), "--json"],
-        text=True, stderr=subprocess.DEVNULL,
+def expired_claim(comments: Sequence[claim.Comment], now: datetime) -> claim.Claim | None:
+    """The claim that ran out, or None when it is live, released or absent.
+
+    ``replay`` at the current time (and so ``claim.py status``) already drops an
+    expired claim; replaying at the beginning of time keeps the last holder.
+    """
+    last = claim.replay(comments, datetime.min.replace(tzinfo=UTC)).active
+    return last if last is not None and last.until <= now else None
+
+
+def references(issue: int, pr: dict) -> bool:
+    return (
+        re.search(rf"#{issue}\b", pr.get("body") or "") is not None
+        or re.match(rf"agent/[^/]+/{issue}-", pr["head"]) is not None
     )
-    try:
-        return json.loads(out)
-    except json.JSONDecodeError:
-        return {}
 
 
-def open_prs_for_issue(issue: int, repo: str) -> list[dict]:
-    out = gh("pr", "list", "--repo", repo, "--state", "open", "--json", "number,body")
-    prs = json.loads(out)
-    return [p for p in prs if f"#{issue}" in (p.get("body") or "")]
-
-
-def parse_until(s: str | None) -> datetime | None:
-    if not s:
-        return None
-    s = s.replace("Z", "+00:00")
-    try:
-        return datetime.fromisoformat(s)
-    except ValueError:
-        return None
-
-
-def main(argv=None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    runner: claim.Runner = claim.run_gh,
+    now: datetime | None = None,
+) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--apply", action="store_true", help="actually release expired claims")
+    ap.add_argument("--apply", action="store_true", help="release the expired claims")
     ap.add_argument("--repo", default=DEFAULT_REPO)
     ap.add_argument("--github-annotations", action="store_true")
     args = ap.parse_args(argv)
+    now = now or datetime.now(UTC)
 
-    issues = json.loads(gh("issue", "list", "--repo", args.repo, "--label", "claimed",
-                           "--state", "open", "--json", "number"))
-    now = datetime.now(timezone.utc)
-    expired = []
-    for it in issues:
-        n = it["number"]
-        st = claim_status(n)
-        if not st.get("claimed"):
-            continue
-        until = parse_until(st.get("until"))
-        if until is None or until > now:
-            continue
-        prs = open_prs_for_issue(n, args.repo)
-        if prs:
-            continue
-        expired.append((n, st.get("agent"), st.get("until")))
+    try:
+        numbers = _rows(
+            runner,
+            f"repos/{args.repo}/issues?labels={claim.LABEL}&state=open&per_page=100",
+            ".[] | select(.pull_request == null) | {number}",
+        )
+        prs = _rows(
+            runner,
+            f"repos/{args.repo}/pulls?state=open&per_page=100",
+            ".[] | {body, head: .head.ref}",
+        )
+        expired = []
+        for number in (row["number"] for row in numbers):
+            issue = claim.Issue(number, args.repo, runner)
+            last = expired_claim(issue.comments(), now)
+            if last is not None and not any(references(number, pr) for pr in prs):
+                expired.append((issue, last))
 
-    print(f"scanned {len(issues)} claimed issue(s); {len(expired)} expired with no open PR")
-    for n, agent, until in expired:
-        msg = f"issue #{n}: claim by {agent} expired at {until}, no linked PR"
-        print(f"::warning title=sweep::{msg}" if args.github_annotations else msg)
-        if args.apply:
-            # The scan above may be minutes old: re-read before acting, and
-            # let claim.py's --if-expired guard decide at replay time too.
-            current = claim_status(n)
-            current_until = parse_until(current.get("until"))
-            if current.get("claimed") and (current_until is None or current_until > datetime.now(timezone.utc)):
-                print(f"issue #{n}: claim renewed since the scan; not releasing")
+        print(f"scanned {len(numbers)} claimed issue(s); {len(expired)} expired with no open PR")
+        for issue, last in expired:
+            until = claim.format_time(last.until)
+            text = f"issue #{issue.number}: claim by {last.agent} expired at {until}, no linked PR"
+            print(f"::warning title=sweep::{text}" if args.github_annotations else text)
+            if not args.apply:
                 continue
-            subprocess.run(
-                [sys.executable, str(ROOT / "scripts" / "agents" / "claim.py"), "release", str(n),
-                 "--agent", agent or "sweeper", "--if-expired"],
-                check=False,
+            # cmd_release re-reads the thread, so a claim renewed since the scan is kept.
+            code = claim.cmd_release(
+                issue, last.agent, now, sys.stdout, sys.stderr, if_expired=True
             )
-            gh("issue", "comment", str(n), "--repo", args.repo,
-               "--body", f"claim by `{agent}` expired at `{until}`, no linked PR")
+            if code == claim.EXIT_OK:
+                issue.post(f"claim by `{last.agent}` expired at `{until}`, no linked PR")
+    except claim.GhError as exc:
+        print(f"gh api failed: {exc}", file=sys.stderr)
+        return 2
     return 0
 
 
