@@ -3,15 +3,15 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "catpart-parser"
+name = "cardis"
 version = "2.0.0.dev0"
-description = "Reader for CATIA V5 .CATPart/.CATProduct binaries, built by evidence-driven reverse engineering."
+description = "CARDIS (CAD And Relative Dimensions In Solids): reader for CATIA V5 .CATPart/.CATProduct binaries, built by evidence-driven reverse engineering."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE", "COMMERCIAL.md", "THIRD_PARTY_NOTICES.md"]
 authors = [{ name = "Alan Daniel Salas Parada", email = "alandanielsalas@gmail.com" }]
-keywords = ["CATIA", "CATPart", "CATProduct", "CAD", "reverse-engineering", "parser"]
+keywords = ["CARDIS", "CATIA", "CATPart", "CATProduct", "CAD", "reverse-engineering", "parser"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
@@ -26,10 +26,20 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/MadManJohnSmith/catpart-parser"
-Issues = "https://github.com/MadManJohnSmith/catpart-parser/issues"
+Homepage = "https://madmanjohnsmith.github.io/cardis/"
+Source = "https://github.com/MadManJohnSmith/cardis"
+Documentation = "https://madmanjohnsmith.github.io/cardis/docs.html"
+Results = "https://madmanjohnsmith.github.io/cardis/results.html"
+Issues = "https://github.com/MadManJohnSmith/cardis/issues"
 
 [project.scripts]
+# CARDIS names; the catpart-* names below keep working for existing scripts.
+cardis-inspect = "catpart.cli:main_inspect"
+cardis-fitness = "catpart.cli:main_fitness"
+cardis-export = "catpart.cli:main_export"
+cardis-rewrite = "catpart.cli:main_rewrite"
+cardis-describe = "catpart.describe.cli:main"
+cardis-diff = "catpart.diff.__main__:main"
 catpart-inspect = "catpart.cli:main_inspect"
 catpart-fitness = "catpart.cli:main_fitness"
 catpart-export = "catpart.cli:main_export"

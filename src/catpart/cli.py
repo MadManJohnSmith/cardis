@@ -1,4 +1,5 @@
-"""Console-script entry points for catpart-parser.
+"""Console-script entry points for CARDIS (``cardis-*``, with the
+``catpart-*`` names kept as aliases).
 
 The two seams of Spec A (#8): ``catpart-inspect`` emits
 schema-versioned JSON; ``catpart-fitness`` (ticket #14) runs the
@@ -66,6 +67,7 @@ from catpart.header import HEADER_SIZE, NotACatiaContainerError, parse_header
 from catpart.identity import parse_document_name
 from catpart.trailer import parse_trailer
 from catpart.version import detect_version
+from catpart._prog import prog_name
 
 SCHEMA_VERSION = 1
 
@@ -120,7 +122,7 @@ def main_inspect(argv: list[str] | None = None) -> int:
     argparse).
     """
     parser = argparse.ArgumentParser(
-        prog="catpart-inspect",
+        prog=prog_name("catpart-inspect"),
         description=(
             "Inspect a CATIA V5 .CATPart/.CATProduct file and emit a "
             "schema-versioned JSON report (schema v1: magic, header dwords, "
@@ -158,7 +160,7 @@ def main_fitness(argv: list[str] | None = None) -> int:
     would form an import cycle.
     """
     parser = argparse.ArgumentParser(
-        prog="catpart-fitness",
+        prog=prog_name("catpart-fitness"),
         description=(
             "Run the fitness protocol (ADR-0001) over the corpus manifest: "
             "classify every file through catpart-inspect, write the full "
@@ -214,7 +216,7 @@ def main_export(argv: list[str] | None = None) -> int:
     "detail": ...}`` line on stderr), 2 on usage errors (argparse).
     """
     parser = argparse.ArgumentParser(
-        prog="catpart-export",
+        prog=prog_name("catpart-export"),
         description=(
             "Export the CATStdCont nested store's decoded geometry of a "
             "CATIA V5 .CATPart/.CATProduct file as a binary little-endian "
@@ -262,7 +264,7 @@ def main_rewrite(argv: list[str] | None = None) -> int:
     from catpart.rewrite import RewriteError, rewrite_file
 
     parser = argparse.ArgumentParser(
-        prog="catpart-rewrite",
+        prog=prog_name("catpart-rewrite"),
         description=(
             "Round-trip writer v0: re-serialise the parsed header, "
             "container-name table records and trailer of a CATIA V5 "

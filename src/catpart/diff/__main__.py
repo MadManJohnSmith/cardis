@@ -31,6 +31,7 @@ from pathlib import Path
 from catpart.diff.byte_attribution import ByteDiffAttribution, attribute_diff_regions
 from catpart.diff.sections import diff_sections, sections_text
 from catpart.diff.version_diff import diff_versions, summarize
+from catpart._prog import prog_name
 
 _TOP_ENTRIES = 5
 
@@ -73,7 +74,7 @@ def _attribution_text(attribution: ByteDiffAttribution) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="catpart-diff",
+        prog=prog_name("catpart-diff"),
         description=(
             "Compare two CATIA V5 .CATPart/.CATProduct documents and emit a "
             "schema-versioned structured diff (version-diff-v1): features, "

@@ -1,3 +1,6 @@
+/* Text that uses the accent needs the darker link shade on a light page. */
+body { --accent: var(--link); }
+
 /* Viewer-only styles (the shared sheet is ../style.css). Same design
    tokens; no rules that touch the other pages. */
 
@@ -22,7 +25,7 @@
   cursor: pointer;
   transition: border-color .15s, background .15s;
 }
-.drop:hover, .drop:focus-visible, .drop.over { border-color: var(--accent); background: rgba(56, 225, 255, .05); outline: none; }
+.drop:hover, .drop:focus-visible, .drop.over { border-color: var(--accent); background: var(--tint-soft); outline: none; }
 .drop svg { width: 44px; height: 44px; }
 .drop p { margin-top: 8px; }
 .dim { color: var(--ink-dim); }
@@ -57,7 +60,7 @@
   text-decoration: none;
 }
 .s42-demo-button:hover,
-.s42-loader button:hover:not(:disabled) { background: rgba(56, 225, 255, .08); }
+.s42-loader button:hover:not(:disabled) { background: var(--tint-soft); }
 .s42-loader button:disabled { opacity: .5; cursor: wait; }
 .s42-loader p { margin: 0; font-size: 12.5px; }
 .assembly-view-note {
@@ -178,8 +181,8 @@
   align-items: center;
   gap: 8px;
   padding: 3px 8px;
-  border-left: 2px solid rgba(139, 123, 255, 0.45);
-  background: rgba(139, 123, 255, 0.06);
+  border-left: 2px solid var(--card-edge);
+  background: var(--tint-soft);
   font-size: 12.5px;
 }
 .body-row.body-hidden { opacity: .55; }
@@ -205,7 +208,7 @@
 .feature-row { cursor: pointer; text-align: left; width: 100%; }
 .feature-row.selected {
   border-left-color: var(--accent);
-  background: rgba(139, 123, 255, 0.18);
+  background: var(--tint-soft);
   outline: none;
 }
 .feature-row.selected .feature-type { color: var(--accent); }
@@ -423,7 +426,7 @@
   border-color: var(--card-edge);
 }
 .tree-node.selected {
-  background: rgba(56, 225, 255, 0.08);
+  background: var(--tint-soft);
   border-color: var(--accent);
 }
 
@@ -466,7 +469,7 @@
 
 .inst-isolate-btn.is-isolated {
   color: var(--accent);
-  background: rgba(56, 225, 255, 0.14);
+  background: var(--tint);
   border-color: var(--accent);
 }
 
@@ -647,7 +650,7 @@
   background: var(--accent);
   cursor: pointer;
   border: none;
-  box-shadow: 0 0 6px rgba(56, 225, 255, 0.4);
+  box-shadow: 0 0 6px var(--tint);
 }
 .exploded-slider::-moz-range-thumb {
   width: 14px;
@@ -702,9 +705,9 @@
   justify-content: space-between;
   align-items: center;
   padding: 3px 8px;
-  border-left: 2px solid rgba(139, 123, 255, 0.45);
+  border-left: 2px solid var(--card-edge);
   margin-bottom: 2px;
-  background: rgba(139, 123, 255, 0.06);
+  background: var(--tint-soft);
 }
 .feature-container .feature-type {
   color: var(--accent);
@@ -721,3 +724,55 @@
   font-size: 11px;
   line-height: 1.45;
 }
+
+/* Small screens: the canvas controls stay big enough to tap. */
+@media (max-width: 720px) {
+  .controls button, .views-toolbar button { min-height: 44px; }
+  .controls .hint { margin-left: 0; width: 100%; }
+}
+
+/* Foldable side panels (details.fold): the heading is the toggle. */
+.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: "+"; font: 600 20px var(--sans); color: var(--ink-faint); }
+.fold[open] > summary::after { content: "\2212"; }
+.fold > summary h2 { margin: 0; }
+
+/* Sample parts under the drop zone. */
+.samples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.samples button { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--card-edge); background: var(--card); color: var(--ink); font: 600 14px var(--sans); cursor: pointer; }
+.samples button:hover:not(:disabled) { border-color: var(--accent); }
+.samples button:disabled { opacity: .5; cursor: wait; }
+.samples p { width: 100%; font-size: 13px; }
+
+.error-next { margin-top: 10px; color: var(--ink); }
+.error-report { margin-top: 6px; font-weight: 600; }
+.size-readout { font-variant-numeric: tabular-nums; }
+
+/* Viewer tools (find, section, keys, full screen). */
+.assembly-search { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
+.assembly-search input { flex: 1; min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--card-edge); background: var(--bg-soft); color: var(--ink); font: 15px var(--sans); }
+.section-tools { display: inline-flex; align-items: center; gap: 8px; }
+.section-tools select { min-height: 36px; border-radius: 8px; border: 1px solid var(--card-edge); background: var(--bg-soft); color: var(--ink); padding: 0 8px; }
+.section-tools input[type="range"] { width: 140px; accent-color: var(--accent); }
+.keys-help { margin-top: 12px; padding: 14px 16px; border: 1px solid var(--card-edge); border-radius: 12px; background: var(--bg-soft); }
+.keys-help h3 { font: 700 15px var(--display); margin-bottom: 8px; }
+.keys-help dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 6px 16px; }
+.keys-help dl div { display: flex; gap: 10px; }
+.keys-help dt { font: 600 13px var(--mono); min-width: 64px; color: var(--ink); }
+.keys-help dd { color: var(--ink-dim); font-size: 14px; }
+.keys-help p { margin-top: 8px; font-size: 13px; }
+.stage:fullscreen { background: var(--bg); padding: 16px; overflow: auto; }
+.stage:fullscreen .scene { height: calc(100vh - 220px); }
+@media (max-width: 720px) { .section-tools input[type="range"] { width: 100%; } .section-tools { width: 100%; } }
+
+/* Measure tool */
+.scene.measuring { cursor: crosshair; }
+.measure-readout { flex-basis: 100%; font: 13px var(--mono); color: var(--ink); background: var(--tint-soft); border: 1px solid var(--card-edge); border-radius: 8px; padding: 6px 10px; }
+
+/* On a light page the badge colours take the site's darker light-theme
+   shades, so the badge text keeps a 4.5:1 contrast. */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) { --color-success: var(--good); --color-info: var(--cool); --color-warning: var(--warn); --color-danger: var(--bad); }
+}
+:root[data-theme="light"] { --color-success: var(--good); --color-info: var(--cool); --color-warning: var(--warn); --color-danger: var(--bad); }

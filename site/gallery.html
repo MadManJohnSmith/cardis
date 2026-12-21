@@ -3,29 +3,48 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Export gallery — catpart-parser</title>
-<meta name="description" content="Real catpart-export output rendered in 3D: corpus-free fixtures and the G3 precedent part, with the summary JSON each run emits.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1120'/%3E%3Cpath d='M22 10a8 8 0 1 0 0 12' stroke='%2338e1ff' stroke-width='3.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<title>Export gallery — CARDIS</title>
+<meta name="description" content="Real 3D meshes written by CARDIS&#x27;s export tool, from generated test files and a real public CATIA part.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
+<!-- chrome:head -->
+<script>try{var t=localStorage.getItem("cardis-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&amp;family=Unbounded:wght@700;800&amp;display=swap">
+<link rel="canonical" href="https://madmanjohnsmith.github.io/cardis/gallery.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CARDIS">
+<meta property="og:title" content="Export gallery — CARDIS">
+<meta property="og:description" content="Real 3D meshes written by CARDIS&#x27;s export tool, from generated test files and a real public CATIA part.">
+<meta property="og:url" content="https://madmanjohnsmith.github.io/cardis/gallery.html">
+<meta property="og:image" content="https://madmanjohnsmith.github.io/cardis/img/cardis-share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The CARDIS logo, a ring around a solid with a meshed face.">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<!-- /chrome:head -->
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
-<div class="page"><div class="wrap">
+<body><!-- chrome:nav -->
+<a class="skip" href="#main">Skip to content</a>
+<nav class="top" aria-label="Site"><div class="in"><a class="logo" href="index.html"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="28" stroke="#ff5a36" stroke-width="4.5"/><circle cx="32" cy="32" r="20.5" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="2.4 3.2"/><path d="M32 15.5 46.3 23.75 32 32 17.7 23.75Z" fill="#ff5a36"/><path d="M17.7 23.75 32 32v16.5l-14.3-8.25Z" fill="currentColor"/><path d="M32 32 46.3 23.75v16.5L32 48.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M32 40.25 46.3 32M39.15 27.9v16.5M32 32l7.15 4.12M39.15 27.9 46.3 32M32 40.25l7.15 4.13M39.15 36.02l7.15 4.13" stroke="currentColor" stroke-width="1.2"/></svg>CARDIS</a><div class="links"><a href="viewer/viewer.html">Viewer</a><a href="results.html">Results</a><a href="docs.html">Docs</a><a class="active" aria-current="page" href="gallery.html">Gallery</a><a href="evidence.html">Evidence</a><a href="grind.html">Progress</a><a class="gh" href="https://github.com/MadManJohnSmith/cardis">GitHub</a><a class="lang" hreflang="es" lang="es" href="es/index.html">Español</a></div><button class="theme" type="button" hidden aria-label="Switch between light and dark" title="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg></button></div></nav>
+<!-- /chrome:nav -->
 
-  <nav data-page="gallery"></nav>
+<div class="page"><div class="wrap" id="main">
 
-  <div class="page-head">
-    <div class="crumb">catpart-export · real decoder output</div>
-    <h1>What the decoder sees</h1>
-    <p class="lead">Each mesh below is the actual output of <code>catpart-export</code> — either a
-    corpus-free synthetic fixture from <code>tests/fixtures_gen.py</code> (the suite never needs the
-    real corpus) or the committed G3 precedent part. The binary PLY the CLI wrote is parsed
-    verbatim into this page; drag to orbit, scroll to zoom.</p>
-  </div>
+  <header class="page-head">
+    <h1>Export gallery</h1>
+    <p class="lead">These are real files written by <code>cardis-export</code>, the tool that turns a CATIA part into a 3D
+    mesh, shown here exactly as it wrote them. Four are small test files the project generates itself, so anyone can
+    rerun them without downloading CATIA files. The fifth is a real public CATIA part. Drag to turn a model and
+    scroll to zoom.</p>
+  </header>
 
   <div class="mesh-layout">
     <div class="mesh-stage">
       <canvas id="stage"></canvas>
-      <div class="mesh-hint" id="mesh-hint">drag to orbit · wheel to zoom</div>
+      <div class="mesh-hint" id="mesh-hint">drag to turn · scroll to zoom</div>
     </div>
     <div class="mesh-side">
       <div class="mesh-pick" id="mesh-pick"></div>
@@ -34,20 +53,32 @@
   </div>
 
   <div class="panel">
-    <h2>The inspect half of the story</h2>
-    <p class="lede">Before any geometry, <code>catpart-inspect</code> reads the framing: header laws,
-    the container-name table, the save-time identity. Below, its complete real schema-v1 stdout for
-    the big-grid fixture.</p>
+    <h2>What the file details look like</h2>
+    <p class="lede">Before any 3D, <code>cardis-inspect</code> reads what a file says about itself: its header,
+    the list of what it contains, and when and with which CATIA version it was saved. Below is its full output,
+    unedited, for the "Large point list" test file.</p>
     <div class="mesh-inspect">
       <pre id="inspect-json">…</pre>
     </div>
   </div>
 
-  <footer data-common></footer>
+  <!-- chrome:footer -->
+<footer><div class="cols"><div><h4>Use it</h4><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><h4>Results</h4><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><h4>Docs</h4><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><h4>Project</h4><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/COMMERCIAL.md">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. The Python package is now cardis; the repository keeps the old name for now. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
+<!-- /chrome:footer -->
 
 </div></div>
 
 <script src="gallery-data.js"></script>
+<script>
+// Plain names for the gallery's files; the data file keeps the technical ones.
+window.GALLERY_PLAIN = {
+  "basic-nested": ["Box", "A small test file the project generates: one box-shaped part, 20 × 100 × 60.", "box.sample"],
+  "slanted-quad": ["Slanted face", "A small generated test file with one tilted flat face, used to test how flat faces are read.", "slanted-quad.sample"],
+  "multi-rep": ["Several shapes in one file", "A small generated test file that stores its geometry in several separate representations.", "multi-rep.sample"],
+  "big-grid": ["Large point list", "A small generated test file whose geometry draws on a list of 1,000 points.", "big-grid.sample"],
+  "facet-soup": ["A real part", "Decoded from a real public CATIA V5R20 part (repository Apoloo13/ASE_III). Only its mesh is published, not the CATIA file, so it cannot open in the viewer."]
+};
+</script>
 <script src="common.js"></script>
 <script>
 window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256,"header_dword12":7534,"ff8_at_16_24":true,"header_dword16":null,"header_dword20":null,"file_size":7790,"detected_version":"V5R21SP0HF0","kind":"part","document_name":"big-grid-demo.CATPart","containers":[{"name":"CATPrtCont","parent_name":"CATProdCont","table_id":196609,"index":1,"stream_id":1,"weight":11,"guid":"00000000000000000000000000001ae0"},{"name":"CATFeatCont","parent_name":"CATPrtCont","table_id":196609,"index":2,"stream_id":6,"weight":11,"guid":"00000000000000000000000000001ae1"},{"name":"CGMGeom","parent_name":"CATContainer","table_id":196609,"index":3,"stream_id":11,"weight":11,"guid":"00000000000000000000000000001ae2"}],"trailer":{"a":1,"registration_offset":7713,"c":231,"d":231,"e":0,"f":0,"tail_region_length":7534,"registration":{"tag":"N","company":"DASSAULT-SYSTEMES","product":"CATIA","code":"041803"}}};
@@ -63,7 +94,8 @@ window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256
   var state = { yaw: 0.7, pitch: 0.45, zoom: 1, mesh: null, dragging: false, lx: 0, ly: 0, auto: true };
 
   pick.innerHTML = DATA.meshes.map(function (m, i) {
-    return '<button data-i="' + i + '">' + m.source + "</button>";
+    var plain = (window.GALLERY_PLAIN || {})[m.label];
+    return '<button data-i="' + i + '">' + (plain ? plain[0] : m.source) + "</button>";
   }).join("");
 
   function fmt(n) { return n.toLocaleString("en-US"); }
@@ -76,12 +108,15 @@ window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256
     });
     var s = state.mesh.summary || {};
     var warn = (s.warnings || []).map(function (w) { return w.class; }).join(", ") || "none";
+    var plain = (window.GALLERY_PLAIN || {})[state.mesh.label];
     meta.innerHTML =
+      (plain ? "<p>" + plain[1] + "</p>" : "") +
+      (plain && plain[2] ? '<p><a class="btn" href="viewer/viewer.html?sample=' + plain[2] + '">Open this file in the viewer</a></p>' : "") +
       '<div class="big">' + fmt(s.vertex_count || state.mesh.vertices.length) +
-      " verts · " + fmt(s.triangle_count || state.mesh.triangles.length) + " tris</div>" +
-      "<div>bounding box " + JSON.stringify(s.bounding_box || "-") + "</div>" +
+      " points · " + fmt(s.triangle_count || state.mesh.triangles.length) + " triangles</div>" +
+      "<div>size (bounding box) " + JSON.stringify(s.bounding_box || "-") + "</div>" +
       "<div>warnings: " + warn + "</div>" +
-      "<div>" + state.mesh.note + "</div>" +
+      "<details><summary>Technical note</summary><div>" + state.mesh.source + ". " + state.mesh.note + "</div></details>" +
       "<pre>" + JSON.stringify(s).replace(/</g, "&lt;") + "</pre>";
     var ins = document.getElementById("inspect-json");
     if (window.INSPECT_SAMPLE) ins.textContent = JSON.stringify(window.INSPECT_SAMPLE, null, 2);

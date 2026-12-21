@@ -65,6 +65,8 @@ const els = {
   edgesBtn: document.getElementById("edges-toggle"),
   shadingBtn: document.getElementById("shading-toggle"),
   materialBtn: document.getElementById("material-toggle"),
+  downloadBtn: document.getElementById("download-stl"),
+  sizeReadout: document.getElementById("size-readout"),
   viewButtons: {
     iso: document.getElementById("view-iso"),
     front: document.getElementById("view-front"),
@@ -86,7 +88,7 @@ const els = {
 /* ---- three.js scaffolding (created once) ---- */
 
 const renderer = new THREE.WebGLRenderer({ canvas: els.canvas, antialias: true });
-renderer.setClearColor(0x0e1526);
+renderer.setClearColor(0x111214); // Portal near-black, as the site's code panels
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 1e7);
 scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x202a3c, 1.5));
@@ -201,6 +203,7 @@ function setUIMode(mode) {
 }
 
 function clearScene() {
+  setExport(null);
   for (const obj of [meshObject, edgesObject, curveGroup, displayGroup]) {
     if (!obj) continue;
     scene.remove(obj);
@@ -227,6 +230,8 @@ function clearScene() {
     els.featureDetail.textContent = "";
   }
   if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
+  if (typeof clearMeasure === "function") clearMeasure();
+  shareSource = null;
 }
 
 function disposeMesh() {
@@ -431,7 +436,7 @@ function buildMesh(vertices, triangles, triColors = null) {
   edgesObject = new THREE.LineSegments(
     edgesGeometry,
     new THREE.LineBasicMaterial({
-      color: 0x16202e,
+      color: 0x1c1d20,
       transparent: true,
       opacity: 0.85,
     }),
@@ -584,7 +589,7 @@ function buildDisplayCarriers(points, curveSegments) {
     displayGroup.add(
       new THREE.LineSegments(
         segmentGeometry,
-        new THREE.LineBasicMaterial({ color: 0x38e1ff }),
+        new THREE.LineBasicMaterial({ color: 0x9fe3d6 }),
       ),
     );
   }
@@ -610,7 +615,7 @@ function setDisplayLabel(label) {
 
 function buildCurves(curves) {
   curveGroup = new THREE.Group();
-  const material = new THREE.LineBasicMaterial({ color: 0x38e1ff });
+  const material = new THREE.LineBasicMaterial({ color: 0x9fe3d6 });
   for (const loop of curves) {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(loop, 3));
@@ -624,6 +629,66 @@ function buildCurves(curves) {
 
 function setStatus(text) {
   els.status.textContent = text;
+}
+
+/* ---- Download and size (the part shown, as a mesh) ----
+   The download is the same triangles the canvas draws, written as binary
+   STL in the browser: nothing is uploaded. Coordinates are written as the
+   file stores them; the format records no unit (payload-blocks §5.3), and
+   on the measured corpus they read as millimetres (geometry.md GE-P4). */
+var lastExport = null; // var: clearScene may run before this line
+
+function stlBytes(vertices, triangles) {
+  const n = (triangles.length / 3) | 0;
+  const buf = new ArrayBuffer(84 + n * 50);
+  const view = new DataView(buf);
+  const head = "CARDIS mesh export";
+  for (let i = 0; i < head.length; i++) view.setUint8(i, head.charCodeAt(i));
+  view.setUint32(80, n, true);
+  let o = 84;
+  for (let t = 0; t < n; t++) {
+    const p = [0, 1, 2].map((k) => {
+      const v = triangles[3 * t + k] * 3;
+      return [vertices[v], vertices[v + 1], vertices[v + 2]];
+    });
+    const ux = p[1][0] - p[0][0], uy = p[1][1] - p[0][1], uz = p[1][2] - p[0][2];
+    const vx = p[2][0] - p[0][0], vy = p[2][1] - p[0][1], vz = p[2][2] - p[0][2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    nx /= len; ny /= len; nz /= len;
+    for (const c of [nx, ny, nz, ...p[0], ...p[1], ...p[2]]) {
+      view.setFloat32(o, c, true);
+      o += 4;
+    }
+    view.setUint16(o, 0, true);
+    o += 2;
+  }
+  return new Uint8Array(buf);
+}
+
+function setExport(next) {
+  lastExport = next;
+  if (els.downloadBtn) els.downloadBtn.disabled = !next;
+  if (els.sizeReadout) {
+    const b = next && next.bbox;
+    els.sizeReadout.textContent = b
+      ? "size " + b.max.map((v, i) => Number((v - b.min[i]).toPrecision(4))).join(" × ") + " (file units, most likely mm)"
+      : "";
+  }
+}
+
+if (els.downloadBtn) {
+  els.downloadBtn.addEventListener("click", () => {
+    if (!lastExport) return;
+    const blob = new Blob([stlBytes(lastExport.vertices, lastExport.triangles)], { type: "model/stl" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = lastExport.name.replace(/\.[^.]+$/, "") + ".stl";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  });
 }
 
 function fmtBbox(bbox) {
@@ -895,16 +960,38 @@ function renderMeta(doc) {
   `;
 }
 
+/* What a visitor can try next, by error class (the decoder's own classes;
+   prefixes cover their variants). The class itself stays on screen as the
+   decoder reports it. */
+const NEXT_STEPS = [
+  [/^(not-catia|not-a-catpart)/, "This does not look like a CATIA V5 file. Check that it is a .CATPart or .CATProduct saved by CATIA V5, not V4 or 3DEXPERIENCE."],
+  [/^truncated/, "The file seems to be cut short. Download or copy it again, then drop it here once more."],
+  [/^missing-(product-)?file/, "A file the assembly needs is missing. Drop the .CATProduct together with all its .CATPart files, or a .zip of the whole folder."],
+  [/^(empty-mesh|empty-geometry-store|missing-geometry-store|no-surface|no-facet-records|no-evaluable-surface|empty-vertex-pool)/, "The file holds no surface this reader can draw yet. Its details in the panels still apply. If you expected a shape, report it with the file's CATIA version."],
+  [/^unsupported-surface/, "This kind of surface is not decoded yet. You can report it; the file itself is not needed."],
+  [/^(not-manifold|degenerate)/, "The mesh came out broken. You can report it with the error name above."],
+  [/^viewer-init/, "Your browser could not start the decoder. Try an up-to-date Chrome, Firefox, Edge or Safari."],
+  [/^flat-assembly-error/, "The submarine preview could not load. Reload the page; if it keeps failing, drop a file of your own instead."],
+];
+function nextStep(cls) {
+  const hit = NEXT_STEPS.find(([re]) => re.test(cls || ""));
+  return hit ? hit[1] : "You can report it on GitHub with the error name above; the file itself is not needed.";
+}
+
 function showError(cls, detail) {
   els.errorPanel.hidden = false;
   els.errorClass.textContent = cls;
   els.errorDetail.textContent = detail;
+  const next = document.getElementById("error-next");
+  if (next) next.textContent = nextStep(cls);
 }
 
 function clearError() {
   els.errorPanel.hidden = true;
   els.errorClass.textContent = "";
   els.errorDetail.textContent = "";
+  const next = document.getElementById("error-next");
+  if (next) next.textContent = "";
 }
 
 function refreshToggles(curveCount) {
@@ -1305,6 +1392,7 @@ async function loadFile(file) {
   viewerState.bodies = null;
   viewerState.featureSelection = null;
   publishState();
+  setExport(null);
   setStatus(`decoding ${file.name} (${file.size.toLocaleString("en")} B)…`);
   const bytes = new Uint8Array(await file.arrayBuffer());
   let summary = null;
@@ -1331,6 +1419,12 @@ async function loadFile(file) {
   if (decoded) {
     if (decoded.triangles.length > 0) {
       buildMesh(decoded.vertices, decoded.triangles, decoded.triColors || null);
+      setExport({
+        name: file.name,
+        vertices: decoded.vertices,
+        triangles: decoded.triangles,
+        bbox: summary && summary.bounding_box ? summary.bounding_box : null,
+      });
     }
     buildCurves(decoded.curves);
   }
@@ -1861,7 +1955,9 @@ init()
     setStatus("Drop a .CATPart, .CATProduct, or .zip — runs fully in your browser.");
     resize();
     try {
-      await loadFlatAssemblyFromQuery();
+      if (await loadFlatAssemblyFromQuery()) {
+        shareSource = { flatAssembly: new URLSearchParams(location.search).get("flatAssembly") };
+      }
     } catch (err) {
       clearScene();
       els.canvas.hidden = true;
@@ -1876,6 +1972,35 @@ init()
       setStatus("Failed to load flat assembly");
       publishState();
     }
+    // Sample parts: small synthetic files from tests/fixtures_gen.py, for a
+    // visitor with no CATIA file at hand. Same path as a dropped file.
+    // Stored as .sample so no .CATPart file sits in the repository (the
+    // corpus rule); the viewer gets it under its CATIA name.
+    const loadSample = async (file) => {
+      const url = new URL(`samples/${file}`, import.meta.url);
+      const response = await fetch(url);
+      if (!response.ok) {
+        setStatus(`sample fetch failed: ${response.status}`);
+        return;
+      }
+      const name = file.replace(/\.sample$/, ".CATPart");
+      await handleUploadedInputs([new File([await response.arrayBuffer()], name)]);
+      if (viewerState.status === "loaded") shareSource = { sample: file };
+    };
+    document.querySelectorAll("button[data-sample]").forEach((btn) => {
+      btn.disabled = false;
+      btn.addEventListener("click", () => loadSample(btn.dataset.sample.replace(/^samples\//, "")));
+    });
+    // ?sample=box.sample (the gallery's "Open this file in the viewer").
+    const askedSample = new URLSearchParams(location.search).get("sample");
+    if (askedSample && /^[a-z0-9-]+\.sample$/.test(askedSample)) await loadSample(askedSample);
+    // Files dropped on the home page arrive through this browser's own storage
+    // (../handoff.js): nothing is uploaded, and they are deleted as they are read.
+    if (new URLSearchParams(location.search).has("from-home") && window.CardisHandoff) {
+      const handed = await window.CardisHandoff.take();
+      if (handed.length > 0) await handleUploadedInputs(handed);
+    }
+    applySharedView();
   })
   .catch((err) => {
     setStatus("the viewer failed to initialise");
@@ -1885,3 +2010,319 @@ init()
   });
 resize();
 publishState();
+
+// On small screens the technical side panels start folded, so the canvas
+// and its controls come first; each opens with a tap.
+if (window.matchMedia && window.matchMedia("(max-width: 900px)").matches) {
+  document.querySelectorAll("details.fold").forEach((d) => d.removeAttribute("open"));
+}
+
+/* ---- Viewer tools (2026-12-21): find a part, tap to pick, section cut,
+   save image, full screen, keyboard. Each is camera, clipping or DOM work
+   only: none changes what was decoded. ---- */
+
+// Find a part by name in the assembly tree (the submarine has 756).
+const searchInput = document.getElementById("assembly-search");
+const searchCount = document.getElementById("assembly-search-count");
+function filterTree() {
+  const q = (searchInput.value || "").trim().toLowerCase();
+  const items = document.querySelectorAll("#assembly-tree-container .assembly-tree > li");
+  let shown = 0;
+  items.forEach((li) => {
+    const hit = !q || li.textContent.toLowerCase().includes(q);
+    li.hidden = !hit;
+    if (hit) shown += 1;
+  });
+  searchCount.textContent = q ? `${shown} of ${items.length}` : "";
+}
+if (searchInput) {
+  searchInput.addEventListener("input", filterTree);
+  // A new tree (another product or file) re-applies the current filter.
+  new MutationObserver(() => { if (searchInput.value) filterTree(); })
+    .observe(els.assemblyTreeContainer, { childList: true });
+}
+
+// Tap or click a part of an assembly in 3D to select it in the tree.
+{
+  const raycaster = new THREE.Raycaster();
+  let down = null;
+  els.canvas.addEventListener("pointerdown", (ev) => {
+    down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
+  });
+  els.canvas.addEventListener("pointerup", (ev) => {
+    const d = down;
+    down = null;
+    if (measuring) return;
+    if (!d || d.id !== ev.pointerId || viewerState.mode !== "assembly" || !assemblyScene.root) return;
+    if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
+    const rect = els.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((ev.clientX - rect.left) / rect.width) * 2 - 1,
+      -((ev.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    raycaster.setFromCamera(ndc, camera);
+    const hit = raycaster
+      .intersectObject(assemblyScene.root, true)
+      .find((h) => h.object.visible && /__mesh$/.test(h.object.name || ""));
+    if (!hit) return;
+    const name = hit.object.name.replace(/__mesh$/, "");
+    assemblyUI.selectInstance(name);
+    const row = assemblyUI.getSelectedNodeElement && assemblyUI.getSelectedNodeElement();
+    if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+  });
+}
+
+// Section cut: one clipping plane across the model, along X, Y or Z.
+const sectionBtn = document.getElementById("section-toggle");
+const sectionTools = document.getElementById("section-tools");
+const sectionAxis = document.getElementById("section-axis");
+const sectionSlider = document.getElementById("section-slider");
+const sectionPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
+function applySection() {
+  const on = sectionBtn.getAttribute("aria-pressed") === "true";
+  sectionTools.hidden = !on;
+  if (!on) {
+    renderer.clippingPlanes = [];
+    return;
+  }
+  const fit = currentFit();
+  const axis = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[sectionAxis.value];
+  const normal = new THREE.Vector3(...axis);
+  const c = normal.dot(fit.center);
+  const at = c - fit.radius + (2 * fit.radius * Number(sectionSlider.value)) / 1000;
+  // Keep what lies below the cut: the plane faces back along the axis.
+  sectionPlane.normal.copy(normal).negate();
+  sectionPlane.constant = at;
+  renderer.clippingPlanes = [sectionPlane];
+}
+if (sectionBtn) {
+  sectionBtn.addEventListener("click", () => {
+    sectionBtn.setAttribute("aria-pressed", String(sectionBtn.getAttribute("aria-pressed") !== "true"));
+    applySection();
+  });
+  sectionAxis.addEventListener("change", applySection);
+  sectionSlider.addEventListener("input", applySection);
+}
+
+// Save what the canvas shows as a PNG (rendered again first, so the
+// picture is the current frame).
+const savePng = document.getElementById("save-png");
+if (savePng) {
+  savePng.addEventListener("click", () => {
+    renderer.render(scene, camera);
+    els.canvas.toBlob((blob) => {
+      if (!blob) return;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      const base = (viewerState.fileName || "cardis-view").replace(/\.[^.]+$/, "");
+      a.download = `${base}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }, "image/png");
+  });
+}
+
+// Full screen for the canvas and its controls, where the browser allows it.
+const fullBtn = document.getElementById("fullscreen-toggle");
+const stage = els.canvas.closest(".stage") || els.canvas.parentElement;
+if (fullBtn && stage && stage.requestFullscreen) {
+  fullBtn.hidden = false;
+  fullBtn.addEventListener("click", () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else stage.requestFullscreen().catch(() => {});
+  });
+  document.addEventListener("fullscreenchange", () => {
+    fullBtn.textContent = document.fullscreenElement ? "Exit full screen" : "Full screen";
+    resize();
+  });
+}
+
+// Measure: two taps or clicks on the model give the straight distance
+// between the two points hit, in the file's own units. The format stores
+// no unit, so the readout says so (payload-blocks §5.3).
+var measuring = false;
+var measurePoints = [];
+var measureGroup = null;
+const measureBtn = document.getElementById("measure-toggle");
+const measureReadout = document.getElementById("measure-readout");
+function fmtLen(v) {
+  return Number(v.toPrecision(5)).toLocaleString("en-US", { maximumFractionDigits: 6 });
+}
+function clearMeasure() {
+  measurePoints = [];
+  if (measureGroup) {
+    scene.remove(measureGroup);
+    measureGroup.traverse((c) => {
+      if (c.geometry) c.geometry.dispose();
+      if (c.material) c.material.dispose();
+    });
+    measureGroup = null;
+  }
+  if (measureReadout) {
+    measureReadout.textContent = measuring ? "Measure: tap a first point on the model" : "";
+    measureReadout.hidden = !measuring;
+  }
+}
+function drawMeasure() {
+  if (measureGroup) {
+    scene.remove(measureGroup);
+    measureGroup.traverse((c) => { if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); });
+  }
+  measureGroup = new THREE.Group();
+  const r = Math.max(currentFit().radius, 1e-6) * 0.012;
+  for (const p of measurePoints) {
+    const dot = new THREE.Mesh(
+      new THREE.SphereGeometry(r, 16, 12),
+      new THREE.MeshBasicMaterial({ color: 0xff5a36, depthTest: false }),
+    );
+    dot.position.copy(p);
+    dot.renderOrder = 10;
+    measureGroup.add(dot);
+  }
+  if (measurePoints.length === 2) {
+    const line = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(measurePoints),
+      new THREE.LineBasicMaterial({ color: 0xff5a36, depthTest: false }),
+    );
+    line.renderOrder = 10;
+    measureGroup.add(line);
+  }
+  scene.add(measureGroup);
+}
+function measureAt(ev) {
+  const target = viewerState.mode === "assembly" ? assemblyScene.root : meshObject;
+  if (!target) return;
+  const rect = els.canvas.getBoundingClientRect();
+  const ndc = new THREE.Vector2(
+    ((ev.clientX - rect.left) / rect.width) * 2 - 1,
+    -((ev.clientY - rect.top) / rect.height) * 2 + 1,
+  );
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(ndc, camera);
+  const cut = renderer.clippingPlanes.length ? renderer.clippingPlanes[0] : null;
+  const hit = ray.intersectObject(target, true).find((h) =>
+    h.object.isMesh && h.object.visible && (!cut || cut.distanceToPoint(h.point) >= 0));
+  if (!hit) {
+    measureReadout.textContent = "Measure: that tap missed the model, try again";
+    return;
+  }
+  if (measurePoints.length === 2) measurePoints = [];
+  measurePoints.push(hit.point.clone());
+  drawMeasure();
+  if (measurePoints.length === 1) {
+    measureReadout.textContent = "Measure: now tap a second point";
+    return;
+  }
+  const [a, b] = measurePoints;
+  const d = a.distanceTo(b);
+  const parts = [Math.abs(b.x - a.x), Math.abs(b.y - a.y), Math.abs(b.z - a.z)].map(fmtLen).join(" × ");
+  let text = `distance ${fmtLen(d)} (dx × dy × dz ${parts}) (file units, most likely mm)`;
+  if (viewerState.mode === "assembly" && Number(els.explodeSlider && els.explodeSlider.value) > 0) {
+    text += "; the exploded view moves parts apart, so set it to 0 to measure between parts";
+  }
+  measureReadout.textContent = text;
+}
+if (measureBtn) {
+  measureBtn.addEventListener("click", () => {
+    measuring = measureBtn.getAttribute("aria-pressed") !== "true";
+    measureBtn.setAttribute("aria-pressed", String(measuring));
+    els.canvas.classList.toggle("measuring", measuring);
+    clearMeasure();
+  });
+  let down = null;
+  els.canvas.addEventListener("pointerdown", (ev) => { down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId }; });
+  els.canvas.addEventListener("pointerup", (ev) => {
+    const d = down;
+    down = null;
+    if (!measuring || !d || d.id !== ev.pointerId) return;
+    if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
+    measureAt(ev);
+  });
+}
+
+// Copy a link that reopens this view: the same sample part or submarine,
+// the same camera angle and the same section cut. A visitor's own file
+// never leaves their device, so it has no link.
+var shareSource = null;
+const shareBtn = document.getElementById("share-view");
+const shareMsg = document.getElementById("share-msg");
+const num = (v) => Number(Number(v).toPrecision(6));
+function viewLink() {
+  const url = new URL(location.href.split("?")[0].split("#")[0]);
+  if (shareSource.sample) url.searchParams.set("sample", shareSource.sample);
+  if (shareSource.flatAssembly) url.searchParams.set("flatAssembly", shareSource.flatAssembly);
+  const p = orbit.pose();
+  url.searchParams.set("view", [p.az, p.pol, p.radius, ...p.target, ...p.up].map(num).join(","));
+  if (sectionBtn && sectionBtn.getAttribute("aria-pressed") === "true") {
+    url.searchParams.set("cut", sectionAxis.value + ":" + sectionSlider.value);
+  }
+  return url.toString();
+}
+function sayShare(text) {
+  shareMsg.textContent = text;
+  shareMsg.hidden = false;
+}
+function applySharedView() {
+  const q = new URLSearchParams(location.search);
+  const v = (q.get("view") || "").split(",").map(Number);
+  if (shareSource && v.length === 9 && v.every(Number.isFinite) && Math.hypot(v[6], v[7], v[8]) > 0) {
+    orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
+  }
+  const cut = /^([xyz]):(\d{1,4})$/.exec(q.get("cut") || "");
+  if (shareSource && cut && sectionBtn) {
+    sectionAxis.value = cut[1];
+    sectionSlider.value = String(Math.min(Number(cut[2]), 1000));
+    sectionBtn.setAttribute("aria-pressed", "true");
+    applySection();
+  }
+}
+if (shareBtn) {
+  shareBtn.addEventListener("click", async () => {
+    if (!shareSource) {
+      sayShare("Links work for the sample parts and the submarine. Your own files stay on your device, so they have no link.");
+      return;
+    }
+    const link = viewLink();
+    try {
+      await navigator.clipboard.writeText(link);
+      sayShare("Link copied. It opens this part with this angle and cut.");
+    } catch (e) {
+      sayShare(link);
+    }
+  });
+}
+
+// Keyboard: F fit, 1-4 views, W wireframe, E edges, S section, M measure, ? the list.
+const keysBtn = document.getElementById("keys-toggle");
+const keysHelp = document.getElementById("keys-help");
+function toggleKeys() {
+  keysHelp.hidden = !keysHelp.hidden;
+  keysBtn.setAttribute("aria-expanded", String(!keysHelp.hidden));
+}
+if (keysBtn && keysHelp) keysBtn.addEventListener("click", toggleKeys);
+document.addEventListener("keydown", (ev) => {
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  const tag = (ev.target && ev.target.tagName) || "";
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (ev.target && ev.target.isContentEditable)) return;
+  const click = (id) => { const b = document.getElementById(id); if (b && !b.disabled && !b.hidden) b.click(); };
+  switch (ev.key) {
+    case "f": case "F": {
+      const fit = currentFit();
+      orbit.frame(fit.center, Math.max(fit.radius, 1e-6));
+      break;
+    }
+    case "1": click("view-iso"); break;
+    case "2": click("view-front"); break;
+    case "3": click("view-top"); break;
+    case "4": click("view-right"); break;
+    case "w": case "W": click("wire-toggle"); break;
+    case "e": case "E": click("edges-toggle"); break;
+    case "s": case "S": click("section-toggle"); break;
+    case "m": case "M": click("measure-toggle"); break;
+    case "?": if (keysHelp) toggleKeys(); break;
+    default: return;
+  }
+  ev.preventDefault();
+});

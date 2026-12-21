@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <title>CARDIS</title>
+  <circle cx="32" cy="32" r="28" stroke="#ff5a36" stroke-width="4.5"/>
+  <circle cx="32" cy="32" r="20.5" stroke="#9fe3d6" stroke-width="1.6" stroke-dasharray="2.4 3.2"/>
+  <path d="M32 15.5 46.3 23.75 32 32 17.7 23.75Z" fill="#ff5a36"/>
+  <path d="M17.7 23.75 32 32v16.5l-14.3-8.25Z" fill="#f2efe8"/>
+  <path d="M32 32 46.3 23.75v16.5L32 48.5Z" stroke="#f2efe8" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M32 40.25 46.3 32M39.15 27.9v16.5M32 32l7.15 4.12M39.15 27.9 46.3 32M32 40.25l7.15 4.13M39.15 36.02l7.15 4.13" stroke="#f2efe8" stroke-width="1.2"/>
+</svg>

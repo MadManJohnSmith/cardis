@@ -1,10 +1,10 @@
 # Third-party notices
 
-catpart-parser is Copyright (c) 2026 Alan Daniel Salas Parada and is licensed
+CARDIS (first published as catpart-parser) is Copyright (c) 2026 Alan Daniel Salas Parada and is licensed
 under the GNU AGPL-3.0-only or a commercial license (see [LICENSE](LICENSE)
 and [COMMERCIAL.md](COMMERCIAL.md)). It ships the third-party components
 below, which keep their own licenses. Neither the AGPL-3.0 nor a commercial
-license of catpart-parser changes their terms. Questions:
+license of CARDIS changes their terms. Questions:
 alandanielsalas@gmail.com.
 
 ## Python package (`src/catpart/`)
@@ -19,7 +19,7 @@ are not shipped).
 normal (non-dev, non-build) dependency graph for the
 `wasm32-unknown-unknown` target, as resolved in `port/Cargo.lock`
 (`cargo tree -e normal --target wasm32-unknown-unknown`). Where a crate
-offers a choice of licenses, catpart-parser uses it under the MIT License.
+offers a choice of licenses, CARDIS uses it under the MIT License.
 
 | Crate | Version | License (as published) | Copyright |
 |---|---|---|---|

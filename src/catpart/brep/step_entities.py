@@ -711,7 +711,7 @@ class StepEntityArena:
             f"FILE_DESCRIPTION(('{_step_string(description)}'),'2;1');",
             "FILE_NAME("
             f"'{_step_string(self.part_name)}.stp','',('catpart'),('catpart'),"
-            "'catpart exact solid','catpart-parser','');",
+            "'catpart exact solid','CARDIS','');",
             "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
             "ENDSEC;",
             "DATA;",

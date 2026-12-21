@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CARDIS: abre archivos CATIA V5 sin CATIA</title>
+<meta name="cardis:translation-of" content="index.html aa81db82acc817ba">
+<meta name="description" content="CARDIS lee archivos CATIA V5 .CATPart y .CATProduct sin CATIA. Ve piezas y ensambles en 3D en tu navegador, revisa sus detalles o exporta mallas. Libre y de código abierto.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
+<!-- chrome:head -->
+<script>try{var t=localStorage.getItem("cardis-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&amp;family=Unbounded:wght@700;800&amp;display=swap">
+<link rel="canonical" href="https://madmanjohnsmith.github.io/cardis/es/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CARDIS">
+<meta property="og:title" content="CARDIS: abre archivos CATIA V5 sin CATIA">
+<meta property="og:description" content="CARDIS lee archivos CATIA V5 .CATPart y .CATProduct sin CATIA. Ve piezas y ensambles en 3D en tu navegador, revisa sus detalles o exporta mallas. Libre y de código abierto.">
+<meta property="og:url" content="https://madmanjohnsmith.github.io/cardis/es/">
+<meta property="og:image" content="https://madmanjohnsmith.github.io/cardis/img/cardis-share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="El logo de CARDIS: un aro alrededor de un sólido con una cara mallada.">
+<meta property="og:locale" content="es_MX">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="alternate" hreflang="en" href="https://madmanjohnsmith.github.io/cardis/">
+<link rel="alternate" hreflang="es" href="https://madmanjohnsmith.github.io/cardis/es/">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "CARDIS", "alternateName": ["CAD And Relative Dimensions In Solids", "catpart-parser"], "description": "CARDIS lee archivos CATIA V5 .CATPart y .CATProduct sin CATIA. Ve piezas y ensambles en 3D en tu navegador, revisa sus detalles o exporta mallas. Libre y de código abierto.", "url": "https://madmanjohnsmith.github.io/cardis/es/", "inLanguage": "es", "applicationCategory": "DeveloperApplication", "operatingSystem": "Any system with Python 3.11 or later; the viewer runs in a web browser", "license": "https://www.gnu.org/licenses/agpl-3.0.html", "sameAs": "https://github.com/MadManJohnSmith/cardis", "image": "https://madmanjohnsmith.github.io/cardis/img/cardis-share.png", "author": {"@type": "Person", "name": "Alan Daniel Salas Parada"}}</script>
+<!-- /chrome:head -->
+<link rel="stylesheet" href="../style.css">
+</head>
+<body><!-- chrome:nav -->
+<a class="skip" href="#main">Ir al contenido</a>
+<nav class="top" aria-label="Sitio"><div class="in"><a class="logo" href="../es/index.html"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="28" stroke="#ff5a36" stroke-width="4.5"/><circle cx="32" cy="32" r="20.5" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="2.4 3.2"/><path d="M32 15.5 46.3 23.75 32 32 17.7 23.75Z" fill="#ff5a36"/><path d="M17.7 23.75 32 32v16.5l-14.3-8.25Z" fill="currentColor"/><path d="M32 32 46.3 23.75v16.5L32 48.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M32 40.25 46.3 32M39.15 27.9v16.5M32 32l7.15 4.12M39.15 27.9 46.3 32M32 40.25l7.15 4.13M39.15 36.02l7.15 4.13" stroke="currentColor" stroke-width="1.2"/></svg>CARDIS</a><div class="links"><a href="../es/viewer.html">Visor</a><a href="../es/results.html">Resultados</a><a href="../docs.html">Docs</a><a href="../gallery.html">Galería</a><a href="../evidence.html">Evidencia</a><a href="../grind.html">Progreso</a><a class="gh" href="https://github.com/MadManJohnSmith/cardis">GitHub</a><a class="lang" hreflang="en" lang="en" href="../index.html">English</a></div><button class="theme" type="button" hidden aria-label="Cambiar entre claro y oscuro" title="Cambiar entre claro y oscuro"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg></button></div></nav>
+<!-- /chrome:nav -->
+
+<div class="page"><div class="wrap" id="main">
+
+  <header class="portal-hero">
+    <canvas id="field" aria-hidden="true"></canvas>
+    <div>
+      <p class="kicker"><b>C</b>AD <b>A</b>nd <b>R</b>elative <b>D</b>imensions <b>I</b>n <b>S</b>olids</p>
+      <h1>Abre archivos CATIA V5 <em>sin CATIA.</em></h1>
+      <p class="sub">CARDIS lee archivos .CATPart y .CATProduct y convierte sus bytes en 3D que puedes ver en tu navegador, revisar desde la línea de comandos o usar desde Python. Es libre, de código abierto, y tus archivos nunca salen de tu computadora.</p>
+      <div class="cta">
+        <a class="btn primary" href="viewer.html">Abrir el visor</a>
+        <a class="btn" href="viewer.html?flatAssembly=../viewer/assets/s42/assembly.json">Ver el submarino</a>
+      </div>
+      <div class="dropzone" id="dropzone" data-viewer="viewer.html">
+        <input type="file" id="drop-input" accept=".CATPart,.catpart,.CATProduct,.catproduct,.zip" multiple hidden>
+        <p><strong>Suelta aquí un .CATPart, un .CATProduct con sus piezas o un .zip</strong> para abrirlo en el visor.
+        <button type="button" id="drop-pick">Elegir archivos</button></p>
+        <p class="dz-note" id="drop-msg" role="status">El archivo se lee en tu navegador. No se sube nada.</p>
+      </div>
+      <div class="motion">
+        <span>Los bytes con los que empieza todo archivo CATIA V5, atraídos hacia un sólido que gira.</span>
+        <button id="pause" type="button" aria-pressed="false">Pausar animación</button>
+      </div>
+    </div>
+  </header>
+
+  <section aria-labelledby="journey">
+    <h2 class="section" id="journey">Cada archivo cruza tres dimensiones.</h2>
+    <p class="section-sub">Un archivo CATIA empieza como bytes cerrados. CARDIS descifra qué significan, construye con ellos una malla y, en una línea de investigación, reconstruye el sólido exacto.</p>
+    <div class="journey">
+      <div class="stage">
+        <div class="art bytes" aria-label="Los primeros bytes de un archivo CATIA V5">
+          <div class="row"><span class="o">0</span><span class="m">56 35 5F 43 46 56 32 00</span></div>
+          <div class="row"><span class="o">8</span><span class="v">·· ·· ·· ·· ·· ·· ·· ··</span></div>
+          <div class="row"><span class="o">16</span><span class="k">FF FF FF FF FF FF FF FF</span></div>
+          <div class="row"><span class="o">24</span><span class="z">00 00 00 00</span></div>
+          <div class="row"><span class="o"></span><span class="o">"V5_CFV2" · dos desplazamientos · ff×8 · ceros</span></div>
+        </div>
+        <div class="n"><span data-fig="l1.pct">99.66</span><small>%</small></div><h3>Bytes leídos</h3>
+        <p><span data-fig="l1.clean">1,745</span> de <span data-fig="l1.total">1,751</span> archivos de prueba: nombre, versión, unidades y contenido. Arriba: la cabecera con la que abre todo archivo V5, como la registra la documentación del formato.</p>
+        <a href="../docs.html#format/header">Cómo se lee la cabecera (en inglés) &rarr;</a>
+      </div>
+      <div class="stage">
+        <svg class="art" viewBox="0 0 240 128" aria-hidden="true"><g fill="none" stroke="var(--cool)" stroke-width="1.5" stroke-linejoin="round"><path d="M120 10 205 58 120 118 35 58Z"/><path d="M120 10 120 118M35 58 205 58M77.5 34 162.5 88M162.5 34 77.5 88"/></g></svg>
+        <div class="n"><span data-fig="l2.pct">92.69</span><small>%</small></div><h3>Malla construida</h3>
+        <p><span data-fig="l2.pass">1,280</span> de <span data-fig="l2.total">1,381</span> piezas se convierten en una malla de triángulos limpia. En piezas que nunca había visto: <span data-fig="v2.pass">292</span> de <span data-fig="v2.total">319</span>.</p>
+        <a href="../gallery.html">Ver exportaciones reales &rarr;</a>
+      </div>
+      <div class="stage">
+        <svg class="art" viewBox="0 0 240 128" aria-hidden="true"><path d="M120 10 205 58 120 106 35 58Z" fill="var(--accent)"/><path d="M35 58 120 106 120 120 35 72Z" fill="var(--ink-faint)"/><path d="M205 58 120 106 120 120 205 72Z" fill="var(--ink-dim)"/></svg>
+        <div class="n"><span data-fig="exact.pct">44.10</span><small>%</small></div><h3>Sólido exacto</h3>
+        <p><span data-fig="exact.count">609</span> de <span data-fig="exact.total">1,381</span> piezas reconstruidas como sólidos STEP exactos. Es investigación; todavía no es la exportación predeterminada.</p>
+        <a href="../exact-step.html">Seguir la investigación &rarr;</a>
+      </div>
+    </div>
+    <p class="note">Medido en archivos CATIA públicos. Últimas mediciones: archivos y mallas <span data-fig="l2.date">2026-12-12</span>, piezas nunca vistas <span data-fig="v2.date">2026-11-29</span>, sólidos exactos <span data-fig="exact.date">2026-12-13</span>. <a href="results.html">Todos los resultados y cómo se miden &rarr;</a></p>
+  </section>
+
+  <section aria-labelledby="see">
+    <div class="demo">
+      <div class="ring"><video id="demo" controls muted loop playsinline preload="metadata" width="720" height="576" poster="../img/viewer-demo-poster.jpg" aria-label="El ensamble del submarino TR-1700 S42 girando despacio en el visor del navegador.">
+        <source src="../img/viewer-demo.webm" type="video/webm">
+        <source src="../img/viewer-demo.mp4" type="video/mp4">
+        <img src="../img/viewer-demo-poster.jpg" width="720" height="576" alt="El ensamble del submarino TR-1700 S42 en el visor del navegador.">
+      </video></div>
+      <div>
+        <h2 class="section" id="see">Un submarino completo, en una pestaña del navegador.</h2>
+        <p class="section-sub">El ensamble TR-1700 S42, armado con 756 archivos de pieza decodificados. Es una vista previa en malla: no se reconstruyen las piezas repetidas ni su posición exacta.</p>
+        <div class="mini">
+          <div><b>756</b><span>archivos de pieza únicos en este ensamble</span></div>
+          <div><b>0</b><span>archivos subidos: el visor funciona en tu navegador</span></div>
+          <div><b><span data-fig="l3.decoded">14</span> decodificados</b> <span>de <span data-fig="l3.total">23</span> tipos de formas guardadas; <span data-fig="l3.negative">3</span> descartados</span></div>
+        </div>
+        <div class="cta"><a class="btn primary" href="viewer.html?flatAssembly=../viewer/assets/s42/assembly.json">Abrir el submarino</a></div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="who">
+    <h2 class="section" id="who">Quién cruza el portal.</h2>
+    <div class="cards">
+      <div class="card"><h3>Recibiste un archivo CATIA y no tienes CATIA</h3><p>Ve la pieza en 3D, revisa su nombre, unidades y tamaño, o exporta una malla para otro programa.</p><a class="go" href="viewer.html">Suéltalo en el visor &rarr;</a></div>
+      <div class="card"><h3>Guardas archivos CATIA antiguos</h3><p>Revisa qué hay en tu acervo sin abrir cada archivo en CATIA, y compara dos versiones de un mismo archivo.</p><a class="go" href="#try">Usar las herramientas de línea de comandos &rarr;</a></div>
+      <div class="card"><h3>Haces software que lee archivos CATIA</h3><p>Usa la biblioteca de Python o las herramientas de línea de comandos en tu propio flujo de trabajo.</p><a class="go" href="../docs.html#architecture">Ver cómo está hecho (en inglés) &rarr;</a></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="real">
+    <h2 class="section" id="real">Probado con archivos CATIA reales.</h2>
+    <p class="section-sub">Cada cifra de este sitio sale de archivos CATIA públicos que la gente compartió en internet. Algunos de ellos, y lo que CARDIS hace con ellos:</p>
+    <div class="proof">
+      <a class="pcard wide" href="viewer.html?flatAssembly=../viewer/assets/s42/assembly.json">
+        <img src="../img/viewer-demo-poster.jpg" width="720" height="576" alt="El ensamble del submarino TR-1700 S42 en el visor de CARDIS." loading="lazy">
+        <div><h3>Submarino TR-1700 S42</h3><p>756 archivos de pieza únicos, decodificados y mostrados juntos en el navegador. Ábrelo y gíralo.</p></div>
+      </a>
+      <div class="pcard"><h3>Motor V6</h3><p><b><span data-fig="ho.pass">61</span> de <span data-fig="ho.total">61</span></b> piezas de este modelo público de motor (repositorio Guilherme115/Motor-V6) se convierten en malla. Nunca se usó para ajustar el lector.</p></div>
+      <div class="pcard"><h3>Piezas de motor de Audi R8 y Ducati</h3><p>Comparadas triángulo por triángulo con mallas de referencia de las mismas piezas: completas con tolerancia de 1 mm, con <b>0.02%</b> y <b>0.00%</b> del área faltante. Son las únicas dos piezas con una referencia así.</p></div>
+      <div class="pcard"><h3><span data-fig="v2.total">319</span> piezas que nunca había visto</h3><p>De <span data-fig="v2.owners">26</span> dueños distintos, medidas una sola vez y sin ajustar nada para ellas: <b><span data-fig="v2.pass">292</span></b> se convierten en malla.</p></div>
+    </div>
+    <div class="split about">
+      <div class="panel">
+        <h2>Versiones</h2>
+        <ul class="ver">
+          <li><b>2.0.0.dev0</b><span>En desarrollo en la rama principal. Licencia AGPL-3.0 o comercial.</span></li>
+          <li><b>1.0</b><span>2026-11-18. Cerró las fases planeadas, con el visor en el navegador y los ensambles. Licencia Apache-2.0. <a href="../docs.html#release-1.0">Notas de la versión</a> (en inglés)</span></li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h2>Quién lo hace</h2>
+        <p class="lede">CARDIS lo hace Alan Daniel Salas Parada (<a href="https://github.com/MadManJohnSmith">MadManJohnSmith</a> en GitHub), de forma abierta: cada cambio, medición e idea descartada está en el repositorio.
+        Para ayudar, lee la <a href="https://github.com/MadManJohnSmith/cardis/blob/main/CONTRIBUTING.md">guía para contribuir</a> (en inglés); para reportar un problema, <a href="https://github.com/MadManJohnSmith/cardis/issues/new">abre un reporte en GitHub</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="why">
+    <h2 class="section" id="why">¿Por qué no un convertidor de pago?</h2>
+    <p class="section-sub">Un convertidor de pago es la herramienta correcta si necesitas geometría CAD exacta o soporte oficial. CARDIS es para cuando necesitas otra cosa.</p>
+    <div class="table-wrap">
+      <table class="plain compare">
+        <thead><tr><th scope="col"><span class="sr">Aspecto</span></th><th scope="col">CARDIS</th><th scope="col">Convertidores de pago</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Costo</th><td class="us" data-label="CARDIS">Gratis bajo AGPL-3.0; hay licencia comercial</td><td data-label="Convertidores de pago">Pago de licencia</td></tr>
+          <tr><th scope="row">Tus archivos</th><td class="us" data-label="CARDIS">Se quedan en tu computadora; el visor no sube nada</td><td data-label="Convertidores de pago">Depende del producto</td></tr>
+          <tr><th scope="row">Código fuente</th><td class="us" data-label="CARDIS">Abierto, con cada resultado respaldado por evidencia publicada</td><td data-label="Convertidores de pago">Cerrado</td></tr>
+          <tr><th scope="row">Resultado</th><td class="us" data-label="CARDIS">Mallas 3D y detalles del archivo; los sólidos CAD exactos siguen en investigación</td><td data-label="Convertidores de pago">Geometría CAD exacta</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="try">
+    <h2 class="section" id="try">Pruébalo.</h2>
+    <div class="split">
+      <div>
+        <p class="section-sub">El <a href="viewer.html">visor</a> no necesita instalación. Las herramientas necesitan Python 3.11 o más reciente y una copia del <a href="https://github.com/MadManJohnSmith/cardis">repositorio de CARDIS</a>, el nombre del proyecto antes de CARDIS.</p>
+        <div class="codebox"><button class="copy" type="button">Copiar</button><pre class="code"><span class="p">$ </span><span class="cmd">pip install .</span>
+<span class="p">$ </span><span class="cmd">cardis-inspect model.CATPart</span>              <span class="c"># detalles del archivo</span>
+<span class="p">$ </span><span class="cmd">cardis-export model.CATPart -o mesh.ply</span>   <span class="c"># malla 3D + reporte</span>
+<span class="p">$ </span><span class="cmd">cardis-diff A.CATPart B.CATPart --json</span>    <span class="c"># qué cambió</span></pre></div>
+      </div>
+      <div class="table-wrap" style="margin-top:0">
+        <table class="plain">
+          <thead><tr><th scope="col">Herramienta</th><th scope="col">Lo que obtienes</th></tr></thead>
+          <tbody>
+            <tr><td class="us"><a href="viewer.html">Visor en el navegador</a></td><td>Una pieza o un ensamble en 3D</td></tr>
+            <tr><td class="us"><code>cardis-inspect</code></td><td>Los detalles del archivo en JSON</td></tr>
+            <tr><td class="us"><code>cardis-export</code></td><td>Una malla PLY y un reporte de lo que se omitió o se dedujo</td></tr>
+            <tr><td class="us"><code>cardis-describe</code></td><td>Unidades, tamaño, operaciones, parámetros y piezas del ensamble</td></tr>
+            <tr><td class="us"><code>cardis-diff</code></td><td>Qué cambió entre dos versiones de un archivo</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="limits">
+    <h2 class="section" id="limits">Dónde termina el portal.</h2>
+    <p class="section-sub">Lo que todavía no hace, para que decidas antes de confiar en él.</p>
+    <ul class="gaps">
+      <li><strong>Mallas, no geometría CAD exacta</strong>El resultado está hecho de triángulos. Los sólidos exactos son investigación: <span data-fig="exact.count">609</span> de <span data-fig="exact.total">1,381</span> piezas hoy.</li>
+      <li><strong>No sirve para medir</strong>Una malla cuenta como aprobada cuando está limpia, aunque le falten partes. Revisa el reporte que acompaña cada exportación.</li>
+      <li><strong>Algunos archivos no tienen nada que mostrar</strong><span data-fig="l2.fail">101</span> piezas no dan malla; en la medición del 2026-12-12, 48 de ellas no contenían ninguna superficie.</li>
+      <li><strong>Algunas versiones de CATIA funcionan peor</strong>R18 aprueba 48.3%, los archivos sin marca de versión aprueban 78.3%, hay pocos archivos de R25 en adelante y ninguno de R33 a R35.</li>
+      <li><strong>Los ensambles muestran dónde va cada pieza</strong>Cuando un archivo no dice dónde va una pieza, el visor lo indica en vez de adivinar.</li>
+      <li><strong>Sin historial de diseño ni edición</strong>No se reconstruyen operaciones ni parámetros, y los archivos son de solo lectura.</li>
+    </ul>
+    <p class="more"><a href="results.html#known-gaps-in-detail">Cada limitación en detalle, con su evidencia (en inglés) &rarr;</a></p>
+  </section>
+
+  <section class="hide-sm" aria-labelledby="next">
+    <h2 class="section" id="next">Hacia dónde va.</h2>
+    <div class="road">
+      <div><h3>Lo siguiente</h3><p>Mallas para más piezas, más sólidos exactos y superficies que coincidan con las de CATIA en el modelo de referencia.</p></div>
+      <div><h3>Después</h3><p>Una herramienta que pueda comparar, editar y crear archivos CATIA. Comparar ya funciona; escribir archivos que CATIA acepte, todavía no.</p></div>
+      <div><h3>Más cobertura</h3><p>Más archivos de prueba públicos y versiones más nuevas de CATIA.</p></div>
+    </div>
+    <p class="more"><a href="../docs.html#roadmap">Plan completo y estado (en inglés) &rarr;</a></p>
+  </section>
+
+  <section class="hide-sm" aria-labelledby="all">
+    <h2 class="section" id="all">Todo lo que hay en este sitio.</h2>
+    <p class="section-sub">Cada página se arma con lo que guarda el repositorio: la salida real del decodificador, la documentación y la evidencia. Por ahora, solo la portada y los resultados están en español.</p>
+    <div class="explore">
+      <a href="viewer.html"><h3>Visor 3D</h3><p>Piezas y ensambles en tu navegador.</p></a>
+      <a href="viewer.html?flatAssembly=../viewer/assets/s42/assembly.json"><h3>Demo del submarino</h3><p>756 mallas de piezas únicas del TR-1700 S42.</p></a>
+      <a href="results.html"><h3>Resultados</h3><p>Cada cifra, con la medición que la respalda.</p></a>
+      <a href="../exact-step.html"><h3>Avance de STEP exacto</h3><p>La investigación hacia sólidos CAD exactos.</p></a>
+      <a href="../docs.html#architecture"><h3>Cómo está hecho</h3><p>El lector en Python, el port a Rust y las reglas detrás de cada cifra.</p></a>
+      <a href="../docs.html#format/README"><h3>Formato de archivo</h3><p>La estructura de CATIA V5 tal como se ha descifrado hasta ahora.</p></a>
+      <a href="../gallery.html"><h3>Galería de exportaciones</h3><p>Exportaciones reales, en 3D, con su reporte.</p></a>
+      <a href="../evidence.html"><h3>Evidencia</h3><p>Los datos detrás de cada afirmación, con búsqueda.</p></a>
+      <a href="../grind.html"><h3>Registro de progreso</h3><p>Cada paso del trabajo de decodificación y la gráfica de avance.</p></a>
+      <a href="../docs.html#roadmap"><h3>Hoja de ruta</h3><p>Fases, estado y el plan a largo plazo.</p></a>
+    </div>
+  </section>
+
+  <div class="band">
+    <div>
+      <h2>¿Lo usas en tu empresa?</h2>
+      <p>CARDIS es gratis bajo la AGPL-3.0. Para productos propietarios o de código cerrado, una licencia comercial quita las obligaciones de la AGPL, y hay soporte disponible.</p>
+    </div>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/MadManJohnSmith/cardis/blob/main/COMMERCIAL.md">Detalles de licencia</a>
+      <a class="btn" href="https://github.com/MadManJohnSmith/cardis/issues/new">Abrir un reporte</a>
+    </div>
+  </div>
+
+  <a class="float-cta btn primary" id="float-cta" href="viewer.html">Abrir el visor</a>
+
+  <!-- chrome:footer -->
+<footer><div class="cols"><div><h4>Úsalo</h4><ul><li><a href="../es/viewer.html">Abrir el visor</a></li><li><a href="../es/viewer.html?flatAssembly=../viewer/assets/s42/assembly.json">Demo del submarino</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Instalar las herramientas</a></li><li><a href="../gallery.html">Galería</a></li></ul></div><div><h4>Resultados</h4><ul><li><a href="../es/results.html">Todos los resultados</a></li><li><a href="../exact-step.html">Avance de STEP exacto</a></li><li><a href="../grind.html">Registro de progreso</a></li><li><a href="../evidence.html">Evidencia</a></li></ul></div><div><h4>Docs</h4><ul><li><a href="../docs.html#architecture">Cómo está hecho</a></li><li><a href="../docs.html#format/README">Formato de archivo</a></li><li><a href="../docs.html#roadmap">Hoja de ruta</a></li><li><a href="../docs.html#release-1.0">Notas de versión</a></li></ul></div><div><h4>Proyecto</h4><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Código en GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Reportar un problema</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">Licencia (AGPL-3.0)</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/COMMERCIAL.md">Licencia comercial</a></li></ul></div></div><p class="legal">Este proyecto lee el formato para lograr interoperabilidad. No usa código de Dassault ni especificaciones filtradas. CATIA es una marca de Dassault Systèmes SE; este proyecto no está afiliado a Dassault Systèmes ni cuenta con su respaldo. CARDIS se publicó primero como catpart-parser. El paquete de Python ahora se llama cardis; el repositorio conserva el nombre anterior por ahora. © 2026 Alan Daniel Salas Parada. Licencia AGPL-3.0-only o licencia comercial.</p></footer>
+<!-- /chrome:footer -->
+
+</div></div>
+<script src="../common.js"></script>
+<script src="../fitness.js"></script>
+<script src="../figures.js"></script>
+<script src="../handoff.js"></script>
+<script>
+{
+  // Drop zone: hand the files to the viewer through this browser's own storage, then open it.
+  const zone = document.getElementById("dropzone"), input = document.getElementById("drop-input");
+  const msg = document.getElementById("drop-msg");
+  const send = list => {
+    const files = window.CardisHandoff.accept(list);
+    if (!files.length) { msg.textContent = "Ese archivo no es .CATPart, .CATProduct ni .zip."; return; }
+    msg.textContent = "Abriendo " + (files.length === 1 ? files[0].name : files.length + " archivos") + " en el visor…";
+    window.CardisHandoff.put(files)
+      .then(() => { location.href = zone.dataset.viewer + "?from-home"; })
+      .catch(() => { msg.innerHTML = 'Este navegador no pudo pasar el archivo. <a href="' + zone.dataset.viewer + '">Abre el visor</a> y suéltalo ahí.'; });
+  };
+  document.getElementById("drop-pick").addEventListener("click", () => input.click());
+  input.addEventListener("change", () => send(input.files));
+  ["dragenter", "dragover"].forEach(t => document.addEventListener(t, e => { e.preventDefault(); zone.classList.add("over"); }));
+  ["dragleave", "dragend"].forEach(t => document.addEventListener(t, e => { if (!e.relatedTarget) zone.classList.remove("over"); }));
+  document.addEventListener("drop", e => { e.preventDefault(); zone.classList.remove("over"); if (e.dataTransfer) send(e.dataTransfer.files); });
+  // On phones a button to open the viewer stays at the bottom once the hero's own buttons scroll away.
+  const cta = document.getElementById("float-cta"), hero = document.querySelector(".portal-hero");
+  if (cta && hero && "IntersectionObserver" in window) {
+    cta.classList.add("away");
+    new IntersectionObserver(es => cta.classList.toggle("away", es[0].isIntersecting)).observe(hero);
+  }
+}
+</script>
+<script>
+{
+  // Floating bytes from the header every CATIA V5 file starts with (docs/format/header.md:
+  // the magic "V5_CFV2", ff x 8 and zeros) are pulled toward the corners of a turning solid.
+  const TOKENS = ["56", "35", "5F", "43", "46", "56", "32", "00", "FF", "FF", "00", "00"];
+  const c = document.getElementById("field"), g = c.getContext("2d"), btn = document.getElementById("pause");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+  let W = 0, H = 0, t = 0, mx = 0, my = 0, P = [], playing = !reduce.matches, visible = true, raf = 0;
+  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const V = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
+  const E = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7],[0,2],[4,6],[1,6],[3,4]];
+  function size() {
+    const d = Math.min(devicePixelRatio || 1, 2);
+    W = c.clientWidth; H = c.clientHeight;
+    c.width = W * d; c.height = H * d; g.setTransform(d, 0, 0, d, 0, 0);
+    P = Array.from({ length: Math.round(W * H / 9000) }, (_, i) => ({ x: Math.random() * W, y: Math.random() * H, ch: TOKENS[i % TOKENS.length], k: Math.random() }));
+  }
+  function proj(v, a, b, s) {
+    const [x, y, z] = v;
+    const x1 = x * Math.cos(a) - z * Math.sin(a), z1 = x * Math.sin(a) + z * Math.cos(a);
+    const y1 = y * Math.cos(b) - z1 * Math.sin(b), z2 = y * Math.sin(b) + z1 * Math.cos(b);
+    const f = 4 / (4 + z2);
+    return [W / 2 + x1 * s * f, H / 2 + y1 * s * f];
+  }
+  function frame() {
+    const ink = css("--ink"), hot = css("--accent"), cool = css("--cool");
+    g.clearRect(0, 0, W, H);
+    const s = Math.min(W, H) * 0.22, a = t + mx * 0.6, b = 0.5 + my * 0.4;
+    const pts = V.map(v => proj(v, a, b, s));
+    g.font = "12px ui-monospace, Menlo, monospace";
+    P.forEach((p, i) => {
+      if (playing) {
+        const tgt = pts[i % 8], pull = (Math.sin(t * 2 + p.k * 6) + 1) / 2 * 0.012;
+        p.x += (tgt[0] - p.x) * pull + (p.k - 0.5) * 0.4;
+        p.y += (tgt[1] - p.y) * pull + 0.25;
+        if (p.y > H) { p.y = -10; p.x = Math.random() * W; }
+      }
+      const hotByte = i % 9 === 0;
+      g.globalAlpha = hotByte ? 0.55 : 0.16; g.fillStyle = hotByte ? hot : ink;
+      g.fillText(p.ch, p.x, p.y);
+    });
+    g.lineWidth = 1.6;
+    E.forEach(([i, j], k) => {
+      g.globalAlpha = k > 11 ? 0.45 : 0.9; g.strokeStyle = k > 11 ? cool : hot;
+      g.beginPath(); g.moveTo(...pts[i]); g.lineTo(...pts[j]); g.stroke();
+    });
+    g.globalAlpha = 1;
+  }
+  function loop() { t += 0.006; frame(); raf = playing && visible ? requestAnimationFrame(loop) : 0; }
+  function setPlaying(on) {
+    playing = on;
+    btn.textContent = on ? "Pausar animación" : "Reanudar animación";
+    btn.setAttribute("aria-pressed", String(!on));
+    if (on && visible && !raf) raf = requestAnimationFrame(loop);
+    if (!on) frame();
+  }
+  btn.addEventListener("click", () => setPlaying(!playing));
+  addEventListener("pointermove", e => { mx = e.clientX / innerWidth - 0.5; my = e.clientY / innerHeight - 0.5; if (!playing) frame(); });
+  new IntersectionObserver(es => { visible = es[0].isIntersecting; if (visible && playing && !raf) raf = requestAnimationFrame(loop); }).observe(c);
+  const ro = new ResizeObserver(() => { size(); frame(); });
+  ro.observe(c);
+  matchMedia("(prefers-color-scheme: light)").addEventListener("change", frame);
+  document.addEventListener("cardis-theme", frame);
+  // The demo video plays on its own only when motion is allowed and it is on screen; it has controls.
+  const demo = document.getElementById("demo");
+  if (demo && !reduce.matches) {
+    new IntersectionObserver(es => { if (es[0].isIntersecting) demo.play().catch(() => {}); else demo.pause(); }, { threshold: .4 }).observe(demo);
+  }
+  size();
+  setPlaying(playing);
+}
+</script>
+</body>
+</html>

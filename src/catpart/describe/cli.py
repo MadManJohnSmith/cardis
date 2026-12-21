@@ -21,6 +21,7 @@ from pathlib import Path
 
 from catpart.byte_map import LAYER_STORAGE, DocumentByteMap, map_document_bytes
 from catpart.describe.describe import DescribeError, describe, to_prompt
+from catpart._prog import prog_name
 
 _TOP_ENTRIES = 5
 _TOP_BLOCKS = 5
@@ -84,7 +85,7 @@ def _byte_map_text(byte_map: DocumentByteMap, *, max_tokens: int) -> str:
 def main(argv: list[str] | None = None) -> int:
     """Entry point of the describer.  Returns the process exit code."""
     parser = argparse.ArgumentParser(
-        prog="catpart-describe",
+        prog=prog_name("catpart-describe"),
         description=(
             "Describe a CATIA V5 .CATPart/.CATProduct as one structured, "
             "honest document: file facts, units, bbox/area/volume, feature "
