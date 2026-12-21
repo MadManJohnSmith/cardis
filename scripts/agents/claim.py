@@ -214,8 +214,9 @@ class Issue:
     def remove_label(self) -> None:
         try:
             self._api("-X", "DELETE", f"{self.base}/{self.number}/labels/{LABEL}")
-        except GhError:
-            pass  # not there: nothing to remove
+        except GhError as exc:
+            if "HTTP 404" not in str(exc):  # 404: not there, nothing to remove
+                raise
 
 
 def _comment(raw: dict) -> Comment:

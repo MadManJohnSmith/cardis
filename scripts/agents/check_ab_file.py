@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """A/B file guard for metric-touching PRs (N-941, #953).
 
-If a PR touches ``src/catpart/geometry/**``, ``src/catpart/brep/**`` or
-``scripts/triage/exact_step_*.py``, it must add a
-``docs/evidence/data/ab-*.csv`` whose name carries the PR's merge base and
-a head commit on the PR branch, with at least one data row, a ``change``
-column and no ``lost`` row (0 losses). Otherwise the check fails, unless
-the PR carries the ``owner-approved`` label.
+A PR that changes ``src/catpart/geometry/**``, ``src/catpart/brep/**`` or
+``scripts/triage/exact_step_*.py`` must add the result of
+``scripts/agents/ab_run.py`` as
+``docs/evidence/data/ab-<base7>-<head7>-<sample>.csv``, where ``base7`` is the
+PR's merge base and ``head7`` a commit of the PR, with at least one row and no
+``lost`` or ``missing`` row. Other ``ab-*.csv`` tables are ignored. The
+``owner-approved`` label accepts an exception.
 
 Usage:
-    check_ab_file.py --base <sha> --head <sha> [--event PATH] [--github-annotations] [--repo PATH]
+    check_ab_file.py --base <merge base> --head <sha> [--event PATH]
+                     [--github-annotations] [--repo PATH]
 
 Exit 0 when the check passes (or is overridden), 1 when it fails, 2 on a
 usage error. Standard library only.
@@ -25,72 +27,54 @@ import re
 import subprocess
 import sys
 from collections.abc import Iterable
-from fnmatch import fnmatch
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from check_protected_paths import blob, changes, git, glob_regex, has_label  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 OVERRIDE_LABEL = "owner-approved"
-WATCHED = ("src/catpart/geometry/**", "src/catpart/brep/**", "scripts/triage/exact_step_*.py")
+WATCHED = [
+    glob_regex(glob)
+    for glob in ("src/catpart/geometry/**", "src/catpart/brep/**", "scripts/triage/exact_step_*.py")
+]
+AB_NAME = re.compile(r"docs/evidence/data/ab-([0-9a-f]{7})-([0-9a-f]{7})-[^/]+\.csv")
+#: ab_run.py also writes "lost", and "missing" for a part it could not measure.
+GOOD_CHANGES = frozenset({"same", "gained", "changed"})
 
 
-def git(*args: str, root: Path) -> bytes:
-    return subprocess.check_output(["git", *args], cwd=root, stderr=subprocess.PIPE)
-
-
-def changed_with_status(base: str, head: str, root: Path) -> list[tuple[str, str]]:
-    # --no-renames: moving a watched file away is a delete plus an add, so both ends count.
-    out = git("diff", "--name-status", "--no-renames", f"{base}..{head}", root=root).decode("utf-8", "replace")
-    rows = []
-    for line in out.splitlines():
-        parts = line.split("\t")
-        if len(parts) >= 2:
-            rows.append((parts[0], parts[-1]))
-    return rows
-
-
-def is_watched(path: str) -> bool:
-    return any(fnmatch(path, pat) for pat in WATCHED)
-
-
-def approved(event_path: str | None) -> bool:
-    if not event_path:
-        return False
-    event = json.loads(Path(event_path).read_text(encoding="utf-8"))
-    labels = (event.get("pull_request") or {}).get("labels") or []
-    return any(label.get("name") == OVERRIDE_LABEL for label in labels)
-
-
-# ab_run.py also writes "missing", for a part it could not measure: that run failed.
-CHANGES = frozenset({"same", "gained", "changed"})
-
-
-def ab_problems(text: str) -> str | None:
-    """Why ``text`` is not a usable A/B result file, or None when it is.
-
-    An empty or header-only file, or one without a ``change`` column, would
-    otherwise pass with "0 losses" while proving nothing.
-    """
+def ab_problem(text: str) -> str | None:
+    """Why ``text`` does not prove 0 losses, or None when it does."""
     reader = csv.DictReader(io.StringIO(text))
     rows = list(reader)
     if not rows:
         return "has no data rows"
     if "change" not in (reader.fieldnames or []):
         return "has no 'change' column"
-    for line, row in enumerate(rows, 2):
-        change = (row.get("change") or "").strip().lower()
-        if change == "lost":
-            return f"row {line} is 'lost' (0 losses required)"
-        if change not in CHANGES:
-            return f"row {line} has no valid change value ({change!r})"
-    return None
+    bad = [f"row {n} is {row['change']!r}" for n, row in enumerate(rows, 2)
+           if row["change"] not in GOOD_CHANGES]
+    return f"{bad[0]} ({len(bad)} such row(s), 0 allowed)" if bad else None
 
 
-def ab_name_ok(path: str, base7: str, branch_shas: set[str]) -> bool:
-    """The file name names the PR's base and a head commit on its branch."""
-    match = re.search(r"(?:^|/)ab-([0-9a-f]{7})-([0-9a-f]{7})-", Path(path).name)
-    if match is None or match.group(1) != base7:
-        return False
-    return any(sha.startswith(match.group(2)) for sha in branch_shas)
+def findings(base: str, head: str, root: Path) -> list[str]:
+    changed = changes(base, head, root)
+    if not any(regex.match(change.path) for change in changed for regex in WATCHED):
+        return []
+    base7 = git("rev-parse", base, root=root).decode()[:7]
+    # Only the PR's own commits: base-against-base always shows 0 losses.
+    commits = {sha[:7] for sha in git("rev-list", f"{base}..{head}", root=root).decode().split()}
+    results = [
+        change.path
+        for change in changed
+        if change.status == "A"
+        and (name := AB_NAME.fullmatch(change.path))
+        and name.group(1) == base7
+        and name.group(2) in commits
+    ]
+    if not results:
+        return [f"metric sources changed, but no ab-{base7}-<PR commit>-<sample>.csv was added"]
+    problems = ((path, ab_problem(blob(head, path, root).decode())) for path in results)
+    return [f"{path} {problem}" for path, problem in problems if problem]
 
 
 def main(argv: Iterable[str] | None = None) -> int:
@@ -101,58 +85,23 @@ def main(argv: Iterable[str] | None = None) -> int:
     ap.add_argument("--github-annotations", action="store_true")
     ap.add_argument("--repo", type=Path, default=ROOT)
     args = ap.parse_args(list(argv) if argv is not None else None)
-    root = args.repo
 
     try:
-        base = git("rev-parse", "--verify", f"{args.base}^{{commit}}", root=root).decode().strip()
-        head = git("rev-parse", "--verify", f"{args.head}^{{commit}}", root=root).decode().strip()
+        found = findings(args.base, args.head, args.repo)
+        overridden = has_label(args.event, OVERRIDE_LABEL)
     except subprocess.CalledProcessError as exc:
         print(f"error: {exc.stderr.decode().strip()}", file=sys.stderr)
         return 2
-
-    rows = changed_with_status(base, head, root)
-    watched_changed = [p for _st, p in rows if is_watched(p)]
-    if not watched_changed:
-        print("no watched paths changed: nothing to check")
-        return 0
-
-    added_ab = [p for st, p in rows if st.startswith("A") and fnmatch(p, "docs/evidence/data/ab-*.csv")]
-    if not added_ab:
-        msg = "watched paths changed but no ab-*.csv added"
-        print(f"::error title=ab-file::{msg}" if args.github_annotations else msg)
-        if approved(args.event):
-            print(f"overridden by {OVERRIDE_LABEL} label")
-            return 0
-        return 1
-
-    base7 = base[:7]
-    branch_shas = set(git("rev-list", head, root=root).decode().split())
-    ok = True
-    for p in added_ab:
-        try:
-            text = git("show", f"{head}:{p}", root=root).decode("utf-8", "replace")
-        except subprocess.CalledProcessError:
-            ok = False
-            print(f"{p}: cannot read at head")
-            continue
-        name_ok = ab_name_ok(p, base7, branch_shas)
-        problem = ab_problems(text)
-        if not name_ok:
-            print(f"{p}: filename does not name base {base7} and a head on this branch")
-            ok = False
-        if problem:
-            print(f"{p}: {problem}")
-            ok = False
-        if name_ok and problem is None:
-            print(f"{p}: OK")
-
-    if ok:
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    for text in found:
+        print(f"::error title=ab-file::{text}" if args.github_annotations else text)
+    if found and overridden:
+        print(f"the PR has the `{OVERRIDE_LABEL}` label: passing")
+    elif not found:
         print("A/B file check passed")
-        return 0
-    if approved(args.event):
-        print(f"overridden by {OVERRIDE_LABEL} label")
-        return 0
-    return 1
+    return 1 if found and not overridden else 0
 
 
 if __name__ == "__main__":

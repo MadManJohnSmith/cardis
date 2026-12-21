@@ -7,7 +7,7 @@ and that no open PR references. With ``--apply`` it removes the label and posts
 the expiry comment; the default only prints (dry run).
 
 Usage:
-    sweep_claims.py [--apply] [--repo OWNER/REPO] [--github-annotations]
+    sweep_claims.py [--apply | --dry-run] [--repo OWNER/REPO] [--github-annotations]
 
 Exit 0 when the sweep ran, 2 on a usage error or a ``gh api`` failure.
 Standard library only.
@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -25,6 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import claim  # noqa: E402
+from preflight import cites_issue  # noqa: E402
 
 DEFAULT_REPO = "MadManJohnSmith/catpart-parser"
 
@@ -45,9 +45,9 @@ def expired_claim(comments: Sequence[claim.Comment], now: datetime) -> claim.Cla
 
 
 def references(issue: int, pr: dict) -> bool:
-    return (
-        re.search(rf"#{issue}\b", pr.get("body") or "") is not None
-        or re.match(rf"agent/[^/]+/{issue}-", pr["head"]) is not None
+    head = pr["head"].split("/")
+    return cites_issue(pr["body"], issue) or (
+        head[0] == "agent" and head[-1].startswith(f"{issue}-")
     )
 
 
@@ -57,7 +57,9 @@ def main(
     now: datetime | None = None,
 ) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--apply", action="store_true", help="release the expired claims")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--apply", action="store_true", help="release the expired claims")
+    mode.add_argument("--dry-run", action="store_true", help="only print them (default)")
     ap.add_argument("--repo", default=DEFAULT_REPO)
     ap.add_argument("--github-annotations", action="store_true")
     args = ap.parse_args(argv)

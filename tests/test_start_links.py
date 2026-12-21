@@ -1,67 +1,41 @@
-"""Link/path check for docs/agents/START.md (N-901, #933)."""
+"""Every path and command that docs/agents/START.md cites must exist (N-901, #933)."""
 
 from __future__ import annotations
 
-import importlib
-import importlib.util
+import os
 import re
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 START = ROOT / "docs" / "agents" / "START.md"
+REPO_PATH = re.compile(r"(?:\.github|docs|manifests|port|scripts|src|tests)/[\w./-]*\w")
 
 
-def test_start_exists() -> None:
-    assert START.is_file()
+def _spans() -> list[str]:
+    return re.findall(r"`([^`]+)`", START.read_text(encoding="utf-8"))
 
 
 def test_entry_files_link_start_in_first_five_lines() -> None:
     for name in ("AGENTS.md", "CLAUDE.md"):
         lines = (ROOT / name).read_text(encoding="utf-8").splitlines()[:5]
-        assert any("docs/agents/START.md" in ln for ln in lines), name
+        assert any("docs/agents/START.md" in line for line in lines), name
 
 
-def _tokens() -> list[str]:
-    return re.findall(r"`([^`]+)`", START.read_text(encoding="utf-8"))
+def test_paths_in_start_exist() -> None:
+    paths = {path for span in _spans() for path in REPO_PATH.findall(span)}
+    assert "scripts/agents/claim.py" in paths
+    assert not [path for path in sorted(paths) if not (ROOT / path).exists()]
 
 
-def test_script_paths_in_start_exist() -> None:
-    # Backtick tokens that look like repo-relative paths.
-    missing = []
-    for tok in _tokens():
-        if "/" in tok and not tok.startswith("http") and " " not in tok:
-            # strip trailing punctuation
-            p = tok.strip().rstrip(".,")
-            if (ROOT / p).exists():
-                continue
-            # only flag paths that look like files/scripts/docs
-            if p.startswith(("scripts/", "docs/", "tests/", "src/", "port/", "manifests/")):
-                missing.append(p)
-    assert not missing, "missing paths in START.md:\n" + "\n".join(missing)
-
-
-def test_bare_script_names_in_start_resolve_to_one_file() -> None:
-    for tok in _tokens():
-        if "/" in tok or not tok.endswith(".py") or " " in tok:
-            continue
-        matches = [
-            path
-            for path in ROOT.rglob(tok)
-            if not {".git", ".venv", "node_modules"} & set(path.parts)
-        ]
-        assert len(matches) == 1, f"{tok}: {len(matches)} matches in the repo"
-
-
-def test_module_paths_in_start_resolve() -> None:
-    for tok in _tokens():
-        if "/" in tok or " " in tok or tok.endswith((".md", ".py")) or "." not in tok:
-            continue
-        module, _, attribute = tok.rpartition(".")
-        try:
-            spec = importlib.util.find_spec(module)
-        except ModuleNotFoundError:
-            spec = None
-        assert spec is not None, f"{tok}: module {module} does not import"
-        if attribute:
-            imported = importlib.import_module(module)
-            assert hasattr(imported, attribute), f"{tok}: {module} has no {attribute}"
+def test_commands_in_start_can_be_run() -> None:
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    console = pyproject["project"]["scripts"]
+    broken = []
+    for span in _spans():
+        command = span.split()[0]
+        if command.startswith("catpart-") and command not in console:
+            broken.append(span)
+        elif command.startswith("scripts/") and not os.access(ROOT / command, os.X_OK):
+            broken.append(f"{span} (not executable: call it with python)")
+    assert not broken

@@ -7,134 +7,86 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts" / "agents" / "check_scope.py"
-
-sys.path.insert(0, str(SCRIPT.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "agents"))
 import check_scope as guard  # noqa: E402
 
-
-def git(root: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
-         "-c", "commit.gpgsign=false", *args],
-        capture_output=True, text=True, check=True,
-    ).stdout.strip()
-
-
-def write(root: Path, files: dict[str, str | None]) -> None:
-    for path, text in files.items():
-        if text is None:
-            (root / path).unlink()
-        else:
-            (root / path).parent.mkdir(parents=True, exist_ok=True)
-            (root / path).write_text(text, encoding="utf-8")
-
-
-def make_repo(root: Path, head: dict[str, str | None]) -> Path:
-    root.mkdir(parents=True, exist_ok=True)
-    git(root, "init", "-q")
-    write(root, {"src/ok.py": "X = 1\n"})
-    git(root, "add", "-A")
-    git(root, "commit", "-q", "-m", "base")
-    write(root, head)
-    git(root, "add", "-A")
-    git(root, "commit", "-q", "--allow-empty", "-m", "head")
-    return root
-
-
 SPEC = {
-    "allowed_paths": ["src/ok.py", "tests/test_ok.py"],
-    "forbidden_paths": ["manifests/**"],
+    "allowed_paths": ["src/ok.py", "tests/**", "manifests/**"],
     "done_check": "true",
     "metric_effect": "none",
     "size": "S",
 }
+BODY = f"Do it.\n\n```agent-spec\n{json.dumps(SPEC)}\n```\n"
 
 
-def run(root: Path, spec: dict, *, event: Path | None = None) -> tuple[int, str]:
-    spec_path = root / "spec.json"
-    spec_path.write_text(json.dumps(spec), encoding="utf-8")
-    args = ["--repo", str(root), "--spec-file", str(spec_path)]
-    if event is not None:
-        args += ["--event", str(event)]
-    import io
-    import contextlib
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-        rc = guard.main(args)
-    return rc, buf.getvalue()
+def git(root: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+         "-c", "commit.gpgsign=false", *args],
+        capture_output=True, check=True,
+    )
 
 
-def test_in_scope_passes(tmp_path: Path) -> None:
-    repo = make_repo(tmp_path / "repo", {"src/ok.py": "X = 2\n", "tests/test_ok.py": "pass\n"})
-    rc, out = run(repo, SPEC)
-    assert rc == 0, out
+@pytest.fixture
+def check(tmp_path: Path, monkeypatch):
+    """Commit ``files`` (None deletes) on a base with two files, and run the guard."""
+
+    def _check(files: dict[str, str | None], *, body: str = BODY, labels: tuple[str, ...] = ()) -> int:
+        monkeypatch.setattr(guard.issue_spec, "fetch_body", lambda number: body)
+        root = tmp_path / "repo"
+        root.mkdir()
+        git(root, "init", "-q")
+        for step in ({"README.md": "read me\n", "src/ok.py": "X = 1\n"}, files):
+            for name, text in step.items():
+                path = root / name
+                if text is None:
+                    path.unlink()
+                else:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(text, encoding="utf-8")
+            git(root, "add", "-A")
+            git(root, "commit", "-q", "-m", "step")
+        event = tmp_path / "event.json"
+        event.write_text(
+            json.dumps({"pull_request": {"labels": [{"name": name} for name in labels]}}),
+            encoding="utf-8",
+        )
+        return guard.main(["--issue", "1", "--repo", str(root), "--event", str(event)])
+
+    return _check
 
 
-def test_extra_file_fails(tmp_path: Path) -> None:
-    repo = make_repo(tmp_path / "repo", {"src/ok.py": "X = 2\n", "README.md": "hi\n"})
-    rc, out = run(repo, SPEC)
-    assert rc == 1, out
-    assert "README.md" in out
+def test_changes_inside_the_scope_pass(check) -> None:
+    assert check({"src/ok.py": "X = 2\n", "tests/a/test_ok.py": "pass\n"}) == 0
 
 
-def test_forbidden_fails(tmp_path: Path) -> None:
-    repo = make_repo(tmp_path / "repo", {"manifests/x.csv": "a,b\n"})
-    rc, out = run(repo, SPEC)
-    assert rc == 1, out
+def test_a_file_outside_the_scope_fails_unless_overridden(check, capsys) -> None:
+    assert check({"src/ok.py": "X = 2\n", "docs/new.md": "hi\n"}) == 1
+    assert "docs/new.md" in capsys.readouterr().out
 
 
-def test_delete_outside_allowed_fails(tmp_path: Path) -> None:
-    root = tmp_path / "repo"
-    root.mkdir()
-    git(root, "init", "-q")
-    write(root, {"README.md": "read me\n", "src/ok.py": "X = 1\n"})
-    git(root, "add", "-A")
-    git(root, "commit", "-q", "-m", "base")
-    (root / "README.md").unlink()
-    git(root, "add", "-A")
-    git(root, "commit", "-q", "-m", "delete outside scope")
-    rc, out = run(root, SPEC)
-    assert rc == 1, out
-    assert "README.md" in out
+def test_the_override_label_passes(check) -> None:
+    assert check({"docs/new.md": "hi\n"}, labels=("scope-override",)) == 0
 
 
-def test_rename_from_outside_into_allowed_fails(tmp_path: Path) -> None:
-    # git diff --name-only reports only the destination of a rename; the
-    # source (outside allowed_paths) must still be checked.
-    root = tmp_path / "repo"
-    root.mkdir()
-    git(root, "init", "-q")
-    write(root, {"README.md": "read me\n", "src/ok.py": "X = 1\n", "tests/.keep": ""})
-    git(root, "add", "-A")
-    git(root, "commit", "-q", "-m", "base")
-    git(root, "mv", "README.md", "tests/test_ok.py")
-    git(root, "commit", "-q", "-m", "rename into scope")
-    rc, out = run(root, SPEC)
-    assert rc == 1, out
-    assert "README.md" in out
+def test_a_default_forbidden_path_fails_even_when_allowed(check) -> None:
+    assert check({"manifests/x.csv": "a,b\n"}) == 1
 
 
-def test_override_label_passes(tmp_path: Path) -> None:
-    repo = make_repo(tmp_path / "repo", {"README.md": "hi\n"})
-    event = tmp_path / "event.json"
-    event.write_text(json.dumps({"pull_request": {"labels": [{"name": "scope-override"}]}}), encoding="utf-8")
-    rc, out = run(repo, SPEC, event=event)
-    assert rc == 0, out
+def test_a_delete_outside_the_scope_fails(check) -> None:
+    assert check({"README.md": None}) == 1
 
 
-def test_usage_error(tmp_path: Path) -> None:
-    repo = make_repo(tmp_path / "repo", {})
-    rc, out = run_missing(repo)
-    assert rc == 2
+def test_a_rename_into_the_scope_still_deletes_its_source(check, capsys) -> None:
+    assert check({"README.md": None, "tests/readme.md": "read me\n"}) == 1
+    assert "README.md" in capsys.readouterr().out
 
 
-def run_missing(root: Path) -> tuple[int, str]:
-    import io
-    import contextlib
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-        rc = guard.main(["--repo", str(root)])
-    return rc, buf.getvalue()
+def test_an_issue_without_a_spec_has_no_scope(check) -> None:
+    assert check({"docs/new.md": "hi\n"}, body="Just prose.") == 0
+
+
+def test_an_invalid_spec_is_an_error(check) -> None:
+    assert check({"src/ok.py": "X = 2\n"}, body="```agent-spec\n{}\n```\n") == 2
