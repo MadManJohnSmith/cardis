@@ -51,16 +51,8 @@ jobs:
           git worktree add --quiet --detach "$base" HEAD^1
           issue=$(printf '%s' "$HEAD_REF" | sed -nE 's#^agent/[^/]+/([0-9]+)-.*#\1#p')
           test -n "$issue" || { echo "::error title=scope::branch does not name an issue"; exit 1; }
-          if ! python "$base/scripts/agents/issue_spec.py" "$issue" \
-              > "$RUNNER_TEMP/spec.json" 2> "$RUNNER_TEMP/spec.err"; then
-            cat "$RUNNER_TEMP/spec.err"
-            # Only a missing block passes; an invalid one or a failed fetch does not.
-            grep -q 'no ```agent-spec block' "$RUNNER_TEMP/spec.err" || exit 1
-            echo "::notice title=scope::issue #$issue has no agent-spec: no scope to check"
-            exit 0
-          fi
           python "$base/scripts/agents/check_scope.py" --repo "$GITHUB_WORKSPACE" \
-            --base HEAD^1 --head HEAD --issue "$issue" --spec-file "$RUNNER_TEMP/spec.json" \
+            --base HEAD^1 --head HEAD --issue "$issue" \
             --event "$GITHUB_EVENT_PATH" --github-annotations
 
   claim:
