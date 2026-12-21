@@ -1193,6 +1193,20 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/n250_f1_face_diagnosis.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n250_f1_kind2_seams.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/n251_torus_0xcc.py"
 args = ["--check"]
 corpus_free = true
