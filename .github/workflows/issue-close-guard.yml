@@ -1,0 +1,36 @@
+# An issue closed as completed with no merged PR is reopened, with a comment
+# that says how to close it (scripts/agents/check_issue_close.py lists what
+# lets a close stand). On 2026-12-19 agents closed eight issues by hand whose
+# work was not on main.
+#
+# `issues` events run this file and the checker from main. A reopen made with
+# GITHUB_TOKEN starts no other workflow, so this cannot loop.
+
+name: Issue close guard
+
+on:
+  issues:
+    types: [closed]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.issue.number }}
+
+jobs:
+  close-guard:
+    name: issue closed by a merged PR
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Check the close (standard library and gh only, no install)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: python scripts/agents/check_issue_close.py "$ISSUE" --repo "$GITHUB_REPOSITORY" --apply
