@@ -1,0 +1,99 @@
+# Guards for agent PRs (branches `agent/<agent-id>/<issue>-<slug>`):
+#
+# - scope (N-920, #941): every changed path is inside the closing issue's
+#   agent-spec; the `scope-override` label accepts an exception. An issue
+#   without an agent-spec has no scope to check, so the job says so and passes.
+# - claim (N-912, #940): the branch's agent holds the issue's live claim and
+#   the issue has no open blocker.
+# - ab-file (N-941, #953): a PR that touches the geometry, brep or exact-step
+#   sources adds an ab-<base7>-<head7>-*.csv with 0 losses; `owner-approved`
+#   accepts an exception. This one runs on every PR.
+#
+# The checkers run from the PR's base (HEAD^1 of the merge commit), so a PR
+# cannot loosen what judges it. Labelling, or editing the PR body, re-runs
+# them. None is a required check: that is the owner's switch in the branch
+# protection of main.
+
+name: Agent guards
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scope:
+    name: scope (issue allowed_paths)
+    if: startsWith(github.head_ref, 'agent/')
+    runs-on: ubuntu-latest
+    steps:
+      # The merge commit and its first parent (the base).
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Check changed paths against the issue's agent-spec
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          base="$RUNNER_TEMP/base"
+          git worktree add --quiet --detach "$base" HEAD^1
+          issue=$(printf '%s' "$HEAD_REF" | sed -nE 's#^agent/[^/]+/([0-9]+)-.*#\1#p')
+          test -n "$issue" || { echo "::error title=scope::branch does not name an issue"; exit 1; }
+          if ! python "$base/scripts/agents/issue_spec.py" "$issue" \
+              > "$RUNNER_TEMP/spec.json" 2> "$RUNNER_TEMP/spec.err"; then
+            cat "$RUNNER_TEMP/spec.err"
+            # Only a missing block passes; an invalid one or a failed fetch does not.
+            grep -q 'no ```agent-spec block' "$RUNNER_TEMP/spec.err" || exit 1
+            echo "::notice title=scope::issue #$issue has no agent-spec: no scope to check"
+            exit 0
+          fi
+          python "$base/scripts/agents/check_scope.py" --repo "$GITHUB_WORKSPACE" \
+            --base HEAD^1 --head HEAD --issue "$issue" --spec-file "$RUNNER_TEMP/spec.json" \
+            --event "$GITHUB_EVENT_PATH" --github-annotations
+
+  claim:
+    name: claim (live claim, no open blocker)
+    if: startsWith(github.head_ref, 'agent/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Check the claim (standard library and gh only, no install)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/agents/check_claim_pr.py --event "$GITHUB_EVENT_PATH"
+
+  ab-file:
+    name: A/B file (metric-touching PR)
+    runs-on: ubuntu-latest
+    steps:
+      # Full history: the file name carries the merge base and a branch commit.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Check the A/B file (standard library only, no install)
+        run: |
+          base="$RUNNER_TEMP/base"
+          git worktree add --quiet --detach "$base" HEAD^1
+          python "$base/scripts/agents/check_ab_file.py" --repo "$GITHUB_WORKSPACE" \
+            --base "$(git merge-base HEAD^1 HEAD^2)" --head HEAD^2 \
+            --event "$GITHUB_EVENT_PATH" --github-annotations
