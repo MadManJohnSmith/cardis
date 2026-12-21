@@ -27,6 +27,7 @@ import csv
 import datetime as dt
 import hashlib
 import io
+import re
 import sys
 import urllib.request
 from pathlib import Path
@@ -57,6 +58,8 @@ FIELDS = (
 MAGIC = b"V5_CFV2"
 LFS_POINTER = b"version https://git-lfs"
 NOT_CATIA = "upstream is not a CATIA file"
+DATE = re.compile(r"20\d\d-[01]\d-[0-3]\d")
+PREFIX_HEX = re.compile(r"[0-9a-f]{16}")
 #: The three smaller non-CATIA rows are stubs of 11 to 40 bytes.
 STUB_MAX_BYTES = 64
 
@@ -75,7 +78,8 @@ def _render(rows: list[dict[str, str]]) -> str:
 
 
 def _manifest() -> dict[str, dict[str, str]]:
-    return {row["sha256"]: row for row in _read(MANIFEST)}
+    """The Dev rows only (ADR-0005)."""
+    return {row["sha256"]: row for row in _read(MANIFEST) if row["split"] == "dev"}
 
 
 def _text(prefix: bytes) -> str:
@@ -144,10 +148,22 @@ def check() -> int:
         for sha, meta in _manifest().items()
         if meta["magic_ok"] == "no" and int(meta["size_bytes"]) > STUB_MAX_BYTES
     }
+    if any(tuple(row) != FIELDS or None in row.values() for row in rows):
+        print(f"n-105: FAIL the columns are not {', '.join(FIELDS)}", file=sys.stderr)
+        return 1
     problems = []
     if sorted(row["sha256"] for row in rows) != sorted(expected):
         problems.append("the rows are not the manifest's non-CATIA files above the stub size")
     for row in rows:
+        name = row["sha256"][:12]
+        problems += [
+            f"{name}: {field} is {row[field]!r}, not a date"
+            for field in ("fetch_date", "recheck_date", "refetch_date")
+            if not DATE.fullmatch(row[field])
+        ]
+        if not PREFIX_HEX.fullmatch(row["first_8_bytes_hex"]):
+            problems.append(f"{name}: first_8_bytes_hex is not 8 bytes in hex")
+            continue
         prefix = bytes.fromhex(row["first_8_bytes_hex"])
         want = {
             **{
@@ -163,14 +179,12 @@ def check() -> int:
             "refetch_matches_manifest": "yes",
         }
         problems += [
-            f"{row['sha256'][:12]}: {field} is {row[field]!r}, expected {value!r}"
+            f"{name}: {field} is {row[field]!r}, expected {value!r}"
             for field, value in want.items()
             if row[field] != value
         ]
-        if len(prefix) != 8 or prefix.startswith(MAGIC):
-            problems.append(f"{row['sha256'][:12]}: first_8_bytes_hex is not a non-CATIA prefix")
-        if not row["refetch_date"]:
-            problems.append(f"{row['sha256'][:12]}: no refetch date")
+        if prefix.startswith(MAGIC):
+            problems.append(f"{name}: first_8_bytes_hex is the CATIA magic")
     for problem in problems:
         print(f"n-105: FAIL {problem}", file=sys.stderr)
     if problems:
