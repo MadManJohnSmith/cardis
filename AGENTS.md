@@ -1,5 +1,7 @@
 # AGENTS.md
 
+Entry point for agents: `docs/agents/START.md`.
+
 ## Agent & Subagent Rules
 
 ### Subagent Spawning Constraint (CRITICAL)

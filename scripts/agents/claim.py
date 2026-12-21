@@ -24,8 +24,11 @@ Usage::
 
     scripts/agents/claim.py claim   <issue> --agent <id> [--hours 8 | --until <ISO>]
     scripts/agents/claim.py renew   <issue> --agent <id> [--hours 8 | --until <ISO>]
-    scripts/agents/claim.py release <issue> --agent <id>
+    scripts/agents/claim.py release <issue> --agent <id> [--if-expired]
     scripts/agents/claim.py status  <issue> [--agent <id>] [--json]
+
+``release --if-expired`` refuses (exit 1) when the claim is still live, so a
+sweeper can never end a claim that was renewed after it looked expired.
 
 Exit codes: 0 done; 1 another agent holds a live claim; 2 bad usage, a
 ``gh api`` failure, or a ``gh`` account whose comments do not count; 3 ``renew``
@@ -277,12 +280,19 @@ def cmd_renew(issue: Issue, agent: str, until: datetime, now: datetime, out, err
     return _post_claim(issue, agent, until, now, out, err)
 
 
-def cmd_release(issue: Issue, agent: str, now: datetime, out, err) -> int:
+def cmd_release(issue: Issue, agent: str, now: datetime, out, err, if_expired: bool = False) -> int:
     state = replay(issue.comments(), now)
     if state.active is None:
         issue.remove_label()  # an expired claim may have left it behind
         print(f"issue #{issue.number} has no live claim; nothing to release", file=out)
         return EXIT_OK
+    if if_expired:
+        print(
+            f"issue #{issue.number} is still claimed by agent={state.active.agent} "
+            f"until={format_time(state.active.until)}; not releasing",
+            file=err,
+        )
+        return EXIT_HELD
     if state.active.agent != agent:
         return _held(issue.number, state.active, err)
     issue.post(f"/release agent={agent}")
@@ -329,6 +339,11 @@ def _parser() -> argparse.ArgumentParser:
     when.add_argument("--hours", type=float, default=DEFAULT_HOURS, help="claim length (default 8)")
     when.add_argument("--until", help="claim end, UTC ISO-8601 (e.g. 2026-12-13T18:00:00Z)")
     parser.add_argument("--json", action="store_true", help="status as one JSON object")
+    parser.add_argument(
+        "--if-expired",
+        action="store_true",
+        help="release only when the claim has already expired",
+    )
     return parser
 
 
@@ -368,7 +383,7 @@ def main(
         if args.action == "renew":
             return cmd_renew(issue, args.agent, until, now, out, err)
         if args.action == "release":
-            return cmd_release(issue, args.agent, now, out, err)
+            return cmd_release(issue, args.agent, now, out, err, args.if_expired)
         return cmd_status(issue, args.agent, now, args.json, out)
     except GhError as exc:
         print(f"gh api failed: {exc}", file=err)
