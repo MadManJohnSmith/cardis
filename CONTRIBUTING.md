@@ -2,6 +2,7 @@
 
 ```console
 $ python -m venv .venv && .venv/bin/pip install -e '.[test,lint]'
+$ git config core.hooksPath scripts/hooks    # fast guards on each commit
 $ scripts/check.sh    # pinned ruff + pytest + the port/ cargo suite (mirrors CI)
 ```
 
