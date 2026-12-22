@@ -147,24 +147,46 @@ def load(directory: Path, sha12: str) -> dict[str, str]:
 
 
 def summary(rows: list[dict[str, str]]) -> str:
-    def total(name: str) -> int:
-        return sum(int(row[name]) for row in rows)
+    names = ("refits", "refused_n401", "refused", "kept_seed")
+
+    def line(label: str, some: list[dict[str, str]]) -> str:
+        counts = (sum(int(row[name]) for row in some) for name in names)
+        return f"| {label} | {len(some)} | " + " | ".join(map(str, counts)) + " |"
 
     out = [
-        "| emitter today | parts | corner refits | refused by the N-401 limit | refused today | corner kept |"
+        "| emitter today | parts | corner refits | refused by the N-401 limit "
+        "| refused by the limit of today | corner kept |",
+        "|---|---:|---:|---:|---:|---:|",
     ]
-    out.append("|---|---:|---:|---:|---:|---:|")
     for now in sorted({row["now"] for row in rows}):
-        some = [row for row in rows if row["now"] == now]
-        counts = [
-            sum(int(row[name]) for row in some)
-            for name in ("refits", "refused_n401", "refused", "kept_seed")
-        ]
-        out.append(f"| `{now}` | {len(some)} | " + " | ".join(map(str, counts)) + " |")
-    counts = [
-        total(name) for name in ("refits", "refused_n401", "refused", "kept_seed")
+        out.append(line(f"`{now}`", [row for row in rows if row["now"] == now]))
+    out.append(line("all", rows))
+    out += [
+        "",
+        "| code that read the corners (`refits_code`) | parts | corner refits "
+        "| refused by the N-401 limit | refused by the limit of today | corner kept |",
+        "|---|---:|---:|---:|---:|---:|",
     ]
-    out.append(f"| all | {len(rows)} | " + " | ".join(map(str, counts)) + " |")
+    for code in sorted({row["refits_code"] for row in rows}):
+        out.append(line(f"`{code}`", [row for row in rows if row["refits_code"] == code]))
+    excess = max(float(row["worst_excess_mm"]) for row in rows if row["worst_excess_mm"])
+    shifts = sorted(
+        (float(row["worst_kept_shift_mm"]), row["sha12"])
+        for row in rows
+        if row["worst_kept_shift_mm"]
+    )
+    out += [
+        "",
+        f"* Largest `worst_excess_mm`: {excess:.2g} mm.",
+        f"* `worst_kept_shift_mm`: {shifts[-1][0]:g} mm in `{shifts[-1][1]}`, and from "
+        f"{shifts[0][0]:g} to {shifts[-2][0]:g} mm in the other {len(shifts) - 1} parts that have one.",
+    ]
+    for row in rows:
+        if not row["worst_kept_shift_mm"]:
+            out.append(
+                f"* `{row['sha12']}`: {row['refits']} refits, all of them taken. "
+                f"N-401 has it as `{row['n401']}`."
+            )
     return "\n".join(out)
 
 

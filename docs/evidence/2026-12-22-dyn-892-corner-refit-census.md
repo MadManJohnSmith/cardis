@@ -22,8 +22,10 @@ added the float64 rounding term to the fit envelope. No tolerance changes.
 
 Some parts stop today before their corners: #1181 took away two surface fits
 that Rule 1 never accepted, so they end in `unfitted-faces`. Their corners were
-measured with the last code before it, `ef260542`. The column `refits_code` says
-which code gave each row.
+measured with the last code before it, `ef260542`. The column `refits_code` has
+the last commit that changed `src/catpart` in the code of each row: `26402b64` is
+the one of `ef260542`, and `0420bcc2` the one of today. The N-401 limit is the
+limit of today without its rounding term; the code of N-401 itself did not run.
 
 ```sh
 python scripts/triage/n451_corner_census.py --corpus-root DIR --part 28a7585a1d91 --out rows/
@@ -34,27 +36,40 @@ python scripts/triage/n451_corner_census.py --check
 ## Result
 
 <!-- dyn-892:result-table:begin (written by the script from the CSV; do not edit) -->
-| emitter today | parts | corner refits | refused by the N-401 limit | refused today | corner kept |
+| emitter today | parts | corner refits | refused by the N-401 limit | refused by the limit of today | corner kept |
 |---|---:|---:|---:|---:|---:|
 | `edge-spline-exceeded` | 10 | 3670 | 19 | 0 | 126 |
 | `step` | 2 | 502 | 4 | 0 | 16 |
 | `unfitted-faces` | 6 | 25562 | 9 | 0 | 58 |
 | all | 18 | 29734 | 32 | 0 | 200 |
+
+| code that read the corners (`refits_code`) | parts | corner refits | refused by the N-401 limit | refused by the limit of today | corner kept |
+|---|---:|---:|---:|---:|---:|
+| `0420bcc2` | 12 | 4172 | 23 | 0 | 142 |
+| `26402b64` | 6 | 25562 | 9 | 0 | 58 |
+
+* Largest `worst_excess_mm`: 5.3e-15 mm.
+* `worst_kept_shift_mm`: 1.71 mm in `346091a9dfba`, and from 0.00759 to 0.036 mm in the other 16 parts that have one.
+* `82acf24bf9ed`: 51 refits, all of them taken. N-401 has it as `exact_ok`.
 <!-- dyn-892:result-table:end -->
 
-**No corner is refused today.** The code already does what the issue asks for:
-when the refit would move a corner too far, the corner stays where the file has
-it, if it is inside the fit envelope of its faces.
+**The limit of today refuses no corner.** The current code shows it in the 12
+parts that reach their corners. The other 6 stop before them since #1181, so
+their corners were read with the code just before it, which has the same limit.
+
+The code already does what the issue asks for. When a refit does not pass, by
+its shift, by its residual or because the solver failed, the corner stays where
+the file has it, if it is inside the fit envelope of its faces.
 
 The refusals of N-401 were a rounding, not a displacement. In the parts where
-the old limit still refuses a corner, that corner was over the envelope by
-5.3e-15 mm at most (`worst_excess_mm`), and the refusal gave the name of the
-move that it had asked for. The rounding term of ADR-0011 removed them.
+the old limit still refuses a corner, that corner was over the envelope by the
+tiny `worst_excess_mm` above, and the refusal gave the name of the move that it
+had asked for. The rounding term of ADR-0011 removed them.
 
 `worst_kept_shift_mm` is the displacement that the issue asks to measure: the
-largest move that the emitter avoided in each part. It is 1.71 mm in
-`346091a9dfba` and at most 0.036 mm in the others. `82acf24bf9ed` has none: it
-was already exact in N-401, and every one of its 51 refits is inside the limit.
+largest move of a refit that the emitter did not take. `kept_seed` counts all
+the refits that were not taken, for any of the three reasons. The largest of
+each part is over the 2e-3 mm limit in every part that has one.
 
 ## Limits
 
