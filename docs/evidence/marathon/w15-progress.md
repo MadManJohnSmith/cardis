@@ -42,6 +42,11 @@ Orchestrator bisected to W3's merge (priority interrupt, fixed first).
   surface — the record's own knots are the face's parameterization
   (arc-vs-span in a 1 % band on ~99.9 %); the sizes read as the face's
   extents in the *original surface's* parameterization (candidate).
+- **Correction (2026-12-22)**: the band does not hold on ~99.9 %. The
+  final note of the branch measured 89.6 % (u) and 90.7 % (v) of 11,520
+  records, and a rerun on 381 Dev parts gives 85.2 % and 90.9 % of 1,587.
+  The layout above holds. The note and the probe were never merged; see
+  `docs/evidence/2026-12-22-archive-tags-review.md`.
 
 ## 2. The CT-02 id graph at file level (H2)
 
@@ -49,6 +54,9 @@ Orchestrator bisected to W3's merge (priority interrupt, fixed first).
   `docs/evidence/data/e5-id-graph-claims.csv` /
   `e5-id-graph-refs.csv`.
 - (pending final corpus numbers)
+- **Final numbers (added 2026-12-22 from the archived branch)**: of the
+  references that miss inside their own region (34 `ref1`, 546 `ref2`,
+  3 `ref3`), the file-level index resolves 0.
 
 ## Gates
 

@@ -11,6 +11,12 @@ The repository keeps two branches: `main` and `gh-pages`, which GitHub Pages ser
 
 A tag is `archive/<branch>` and points at the branch tip. To restore one: `git switch -c <branch> archive/<branch>`.
 
+**Update (2026-12-22):** the owner decided to delete all the `archive/` tags, these and the 960 of the branches retired on
+2026-12-16, after a review (`docs/evidence/2026-12-22-archive-tags-review.md`). `docs/evidence/data/archive-tags.csv` maps
+every tag to its commit and says where its work is in `main`. Once the tags are gone, the restore command above no longer
+works: the commits that are not in `main` are in a git bundle that the owner keeps outside the repository, except the heads of
+merged PRs, which GitHub also keeps (`git fetch origin refs/pull/<number>/head`).
+
 | Branch | Status | Tip | Tag | Last commit | Subject |
 |---|---|---|---|---|---|
 | `research/corpus-routes` | unique | `f114f46de16b` | `archive/research/corpus-routes` | 2026-11-06 | Research: public CATPart corpus routes (wayfinder ticket #2) |
