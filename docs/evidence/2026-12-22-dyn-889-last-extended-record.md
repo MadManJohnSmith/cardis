@@ -62,12 +62,12 @@ parts have none, so their mesh does not change.
 |---|---|---|---|---|---|---|---|
 | `0d68dc7f536f` | SpatialLoft-4076E | `0x43` | 334 | 3,370 | 214 | 3,582 | 0 |
 | `5110dfec8ac3` | Bout_Test_Tube | `0x4f` | 1,046 | 2,706 | 902 | 3,608 | 0 |
-| `5a4dcd70ac92` | P_Ve_6b52067b (5560) | `0x46` | 5,039 | 14,973 | 141 | 19,872 | 0 |
+| `5a4dcd70ac92` | 6b52067b_1c44_419bd478_5560 | `0x46` | 5,039 | 14,973 | 141 | 19,872 | 0 |
 | `5b38a50bcf85` | Etage1 | `0x4f` | 1,150 | 3,018 | 1,006 | 4,024 | 0 |
-| `996fc82b2592` | P_Ve_6b52067b (5560) | `0x46` | 5,039 | 14,973 | 141 | 19,872 | 0 |
-| `e3d4c2d11fdf` | P_Ve_6b52067b (4adf) | `0x46` | 5,039 | 14,973 | 141 | 19,872 | 0 |
+| `996fc82b2592` | 6b52067b_1c44_419bd478_5560 | `0x46` | 5,039 | 14,973 | 141 | 19,872 | 0 |
+| `e3d4c2d11fdf` | 6b52067b_1c44_419bd454_4adf | `0x46` | 5,039 | 14,973 | 141 | 19,872 | 0 |
 | `eefa07123a19` | Piece1 | `0x4f` | 536 | 1,422 | 474 | 1,896 | 0 |
-| `fcc76b636e75` | P_Ve_6b52067b (4adf) | `0x46` | 5,039 | 14,973 | 141 | 19,872 | 0 |
+| `fcc76b636e75` | 6b52067b_1c44_419bd454_4adf | `0x46` | 5,039 | 14,973 | 141 | 19,872 | 0 |
 
 `0d68dc7f536f` is the second kind, the other 7 are the first.
 
@@ -77,8 +77,8 @@ The 8 pass L2 before and after, because L2 does not ask for a closed mesh.
 
 - A ninth part, `f761ee7ee0bb`, is not in this run. The issue lists it as
   closed by a prototype of the same rule.
-- The four `0x46` files have no stored normal, so only the element space and
-  the repeats prove their record. The closed mesh is the outside check.
+- The `0x46` and `0x43` records store no normal, so only the element space and
+  the repeats prove those 5 [derived: 4 + 1]. The closed mesh is the outside check.
 - The gain in exact STEP is not measured here.
 
 ## Reopen criterion
