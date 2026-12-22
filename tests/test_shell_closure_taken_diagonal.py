@@ -18,24 +18,22 @@ from catpart.brep.shell_closure import _triangulate_polygon, close_shells
 CORNERS = [(0.0, 0.0), (1.0, 0.0), (0.52, 0.52), (0.0, 1.0)]
 
 
-def _block_with_a_facet_on_the_chord(first: int):
+def _block_with_a_facet_on_the_chord(turn: int):
     """Corners 0, 1 and 3 are the block; corner 2 is the tip of the facet."""
-    top = [(first + k) % 4 for k in range(4)]
-    vertices = [(0.0, 0.0, 0.0)] * 4
-    for k, (x, y) in enumerate(CORNERS):
-        vertices[top[k]] = (x, y, 1.0)
+    vertices = [(x, y, 1.0) for x, y in CORNERS]
     vertices += [(x, y, 0.0) for x, y in (CORNERS[0], CORNERS[1], CORNERS[3])]
-    a, b, tip, d = top
-    low = {a: 4, b: 5, d: 6}
-    triangles = [(4, 6, 5), (b, d, tip)]
-    for start, end in ((a, b), (b, d), (d, a)):
+    low = {0: 4, 1: 5, 3: 6}
+    triangles = [(4, 6, 5), (1, 3, 2)]
+    for start, end in ((0, 1), (1, 3), (3, 0)):
         triangles += [(low[start], low[end], end), (low[start], end, start)]
+    # The first open edge of the list is where the cap starts.
+    triangles = triangles[turn:] + triangles[:turn]
     return vertices, (FaceGroup(0, 0, tuple(triangles), "record"),)
 
 
-@pytest.mark.parametrize("first", range(4))
-def test_the_cap_takes_the_free_diagonal(first: int) -> None:
-    vertices, groups = _block_with_a_facet_on_the_chord(first)
+@pytest.mark.parametrize("turn", range(8))
+def test_the_cap_takes_the_free_diagonal(turn: int) -> None:
+    vertices, groups = _block_with_a_facet_on_the_chord(turn)
     result = close_shells(vertices, groups, allow_planar_caps=True)
     assert len(result.planar_caps) == 1
     assert result.planar_caps[0].volume_mm3 == pytest.approx(0.5)
