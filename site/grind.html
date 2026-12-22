@@ -45,6 +45,7 @@
     <li><b>2026-11-29</b><span>Tested once on 319 parts it had never seen: 292 passed.</span></li>
     <li><b>2026-12-12</b><span>Latest accepted run: <span data-fig="l2.pass">1,280</span> of <span data-fig="l2.total">1,381</span> parts become a mesh, with no part lost.</span></li>
     <li><b>2026-12-13</b><span>Exact solids, a research track, reach 609 of 1,381 parts.</span></li>
+    <li><b>2026-12-21</b><span>The part that took longest, almost six minutes, now exports in 15 seconds with the same mesh.</span></li>
   </ol>
 
   <div class="panel">
@@ -62,7 +63,7 @@
   </div>
 
   <h2 class="section">The working log</h2>
-  <p class="section-sub">Each entry is a merged change or a measurement. Ideas that failed stay in, marked as ruled out, with their date. The summary in the project's own words:</p>
+  <p class="section-sub">Each entry is a merged change or a measurement; work still waiting is marked as queued. Ideas that failed stay in, marked as ruled out, with their date. The summary in the project's own words:</p>
   <p class="lede">The historical #34 grind reached 90.44% (1,249/1,381) on the 2026-11-29 accepted run, after W28 added
     the face-GP extra-variant records (+2 parts, 13 parts changed, 0 pass&rarr;fail) to the W26 compact see-body route (+80 parts) on top of the 2026-11-23/24 close-out (unified 4-bit facet law and the W3/W15 exact-surface
     route; Submarino 98.02% = 742/757). The 2026-11-22 marathon added multi-region composite reads (Submarino 58.92% &rarr; 92.87%), and Phase 4 closed at 74.80%
@@ -91,6 +92,7 @@
     law: { t: "law landed", c: "var(--accent)" },
     row: { t: "fitness row accepted", c: "var(--good)" },
     census: { t: "census / refutation", c: "var(--warn)" },
+    work: { t: "tooling merged", c: "var(--ink)" },
     todo: { t: "queued", c: "var(--ink-faint)" },
   };
   document.getElementById("tl").innerHTML = D.timeline.map(function (e) {
