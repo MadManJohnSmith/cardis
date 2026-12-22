@@ -32,6 +32,7 @@ from catpart.geometry.errors import ExportError
 from catpart.geometry import export as export_mod
 from catpart.schema import load_schema
 from catpart.schema.validate import validate
+import fixtures_gen
 from fixtures_gen import build_fixture
 
 SUMMARY_SCHEMA = "export-summary-v1"
@@ -147,3 +148,54 @@ def test_walk_failing_node_keeps_no_pool_error(tmp_path: Path, capsys) -> None:
     assert error["error_class"] == "undecoded-variant"
     assert error["detail"].startswith("no 01 06 vertex pool decoded")
     assert "table walk" not in error["detail"]
+
+
+# --- records left unread on the clean route (N-265, #1147) --------------
+
+
+def _long_records_past_the_pool(monkeypatch) -> None:
+    """Every face that uses an element past the pool becomes a 0x47 record.
+
+    The short records then stay inside the pool, so nothing raises: the clean
+    reader refuses the long ones and keeps a mesh with holes.
+    """
+    short = fixtures_gen._facet_record
+
+    def record(marker, normal, refs, width=1):
+        if max(refs) < 8:
+            return short(marker, normal, refs, width)
+        a, b, c, d = refs
+        triangles = (a, b, c, c, b, d) if marker == 0x4A else (a, b, c, a, c, d)
+        return fixtures_gen._extended_record_047(triangles)
+
+    monkeypatch.setattr(fixtures_gen, "_facet_record", record)
+
+
+def test_unread_records_past_the_pool_route_to_composite(monkeypatch) -> None:
+    _long_records_past_the_pool(monkeypatch)
+    data = build_fixture(
+        "part", seed=7, variant="geometry-unrouted-elementspace-refs-beyond"
+    )
+    summary, vertices, triangles = export_mod._export_data(data)
+    assert (len(vertices), len(triangles)) == (12, 12)
+    assert summary["mesh"]["closed"] is True
+    assert summary["composite"]["element_decl"] == 12
+
+
+def test_the_clean_mesh_stands_when_the_composite_law_does_not_cover(
+    monkeypatch,
+) -> None:
+    _long_records_past_the_pool(monkeypatch)
+    payload = fixtures_gen._composite_node_payload
+    monkeypatch.setattr(
+        fixtures_gen,
+        "_composite_node_payload",
+        lambda elements: payload(elements, write_count_override=19),
+    )
+    data = build_fixture(
+        "part", seed=7, variant="geometry-unrouted-elementspace-refs-beyond"
+    )
+    summary, _vertices, triangles = export_mod._export_data(data)
+    assert len(triangles) == 2
+    assert "composite" not in summary
+    assert summary["quality"]["status"] == "partial"

@@ -9,6 +9,8 @@ import importlib.util
 from pathlib import Path
 
 import catpart.stream_pieces as sp
+import fixtures_gen
+from catpart.geometry import export
 
 V5 = sp.V5_MAGIC
 HEADER = 32
@@ -359,6 +361,22 @@ def test_nested_file_split_across_part_stores():
     for payload in (b"n" * 18, b"m" * 10):
         assert payload in result.data
     _assert_catalog_names(nested, result.data, origin=at)
+
+
+def test_the_mesh_export_reads_each_stream_in_one_piece():
+    store = fixtures_gen._geometry_store("geometry")
+    body = store[HEADER : int.from_bytes(store[8:12], "big")]
+    nested = build_file([("MainDataStream", body, [])], layout=[(0, 0)], root_blob=b"")
+    block = fixtures_gen._nested_store_block(b"CATStdCont", nested)
+    third = len(block) // 3
+    whole = build_file([("Part", block, []), ("Other", b"o" * 90, [])], layout=[(0, 0), (1, 0)])
+    split = build_file(
+        [("Part", block, [third, 2 * third]), ("Other", b"o" * 90, [30])],
+        layout=[(0, 2), (1, 0), (0, 0), (1, 1), (0, 1)],
+    )
+    _summary, vertices, triangles = export._export_data(whole)
+    assert triangles
+    assert export._export_data(split)[1:] == (vertices, triangles)
 
 
 # ---------------------------------------------------------------------------
