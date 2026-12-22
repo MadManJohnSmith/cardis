@@ -2038,7 +2038,7 @@ def _decode_fillet_loop(
         corners = []
         for index in range(len(lines)):
             corner = _line_intersection(lines[index - 1], lines[index])
-            if corner is None:
+            if corner is None or not all(math.isfinite(value) for value in corner):
                 return None
             corners.append(corner)
         bounds = (

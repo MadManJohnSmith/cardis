@@ -610,7 +610,7 @@ fn decode_body(body_id: u32, face_ids: &[u32], records: &Records<'_>) -> Option<
                 plane = Some(plane_basis(surface_payload)?);
             }
         }
-        if matches!(face.surface_class, CYLINDER | CONE | EXTRUSION) {
+        if matches!(face.surface_class, CYLINDER | CONE | EXTRUSION | FILLET) {
             let triangles = triangulate_cylinder_face(&face.loops[0], &coordinates)?;
             per_face_triangles.push(triangles);
             continue;
