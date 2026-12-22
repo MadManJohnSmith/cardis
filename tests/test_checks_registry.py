@@ -108,6 +108,11 @@ def test_run_reports_each_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert out.read_text(encoding="utf-8") == "All 1 registry checks passed.\n"
 
 
+def test_report_keeps_each_line_short() -> None:
+    text = cr.report(2, {"tracked files changed during the run": " M docs/a.csv" * 1000})
+    assert len(text.splitlines()[-1]) < 300
+
+
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
