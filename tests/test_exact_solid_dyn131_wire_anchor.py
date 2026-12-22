@@ -131,6 +131,15 @@ def test_conic_edge_falls_back_to_anchored_spline(
     assert curve.end == pytest.approx(end)
 
 
+def test_a_vertex_off_the_plane_of_the_conic_takes_the_spline() -> None:
+    # Moving the conic in its own plane cannot reach this vertex.
+    plane, cylinder, start, middle, end = _anchoring_case(0.0)
+    start = (start[0], start[1], start[2] + 2.0e-5)
+    curve = _build_edge_curve(plane, cylinder, [start, middle, end], start, end)
+    assert curve.kind == "B_SPLINE"
+    assert curve.control_points[0] == pytest.approx(start)
+
+
 def test_two_point_conic_chain_is_reanchored() -> None:
     """The N-452 case: a two-point chain the spline cannot interpolate.
 

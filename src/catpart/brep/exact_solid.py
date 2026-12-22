@@ -184,8 +184,8 @@ ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM = 1.0e-6
 #: this.  The 1e-6 law above is the refusal bound; the kernel's actual
 #: need is tighter: at a near-tangent join a miss of 1e-7 (the kernel's
 #: default confusion) already leaves the two pcurve ends apart and
-#: ``BRepCheck`` reads the wire as self-intersecting (N-452).  A conic
-#: that cannot be re-anchored this closely keeps the old law.
+#: ``BRepCheck`` reads the wire as self-intersecting (N-452).  A moved
+#: conic that still misses a vertex by more than the 1e-6 law is dropped.
 CONIC_ANCHOR_EPS_MM = 1.0e-9
 
 #: Fallback bound for a projected spline whose *tight* bound cannot be
@@ -2956,7 +2956,10 @@ def _build_edge_curve_ladder(
     anchored = _reanchor_conic(
         curve, v_start, v_end, chain_points, surface_a, surface_b
     )
-    if anchored is not None:
+    if anchored is not None and all(
+        _conic_endpoint_gap(anchored, vertex) <= ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM
+        for vertex in (v_start, v_end)
+    ):
         return anchored
     if (
         start_gap <= ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM
@@ -3046,10 +3049,13 @@ def _reanchor_conic(
     it: its centre slides on the in-plane perpendicular bisector of the
     two vertices, so both are exactly at the radius.  An ellipse keeps
     its shape and is translated by the damped Gauss-Newton solution of
-    the two point-on-conic equations.  The moved conic is kept only when its arc between the
-    vertices stays on both surfaces within the pair's analytic
-    tolerance, so a conic is never pushed onto another intersection
-    branch.  ``None`` keeps the caller's conic.
+    the two point-on-conic equations.  The moved conic is kept only when
+    its arc between the vertices stays on both surfaces within the
+    pair's analytic tolerance, so a conic is never pushed onto another
+    intersection branch.  ``None`` keeps the caller's conic.
+
+    The move is in the plane of the conic only: a vertex off that plane
+    still misses the result, so the caller must check the endpoint gaps.
     """
     if (
         curve.kind not in {"CIRCLE", "ELLIPSE"}
@@ -3101,11 +3107,6 @@ def _reanchor_conic(
         )
         if radius <= 0.0:
             return None
-        if max(
-            abs(math.hypot(u - shift[0], v - shift[1]) - radius)
-            for u, v in offsets
-        ) > CONIC_ANCHOR_EPS_MM:
-            return None
     else:
         converged = False
         for _iteration in range(24):
@@ -3141,11 +3142,6 @@ def _reanchor_conic(
                 return None
         if not converged:
             return None
-        for u, v in offsets:
-            du, dv = u - shift[0], v - shift[1]
-            radial = math.sqrt((du / semi_1) ** 2 + (dv / semi_2) ** 2)
-            if abs(radial - 1.0) * min(semi_1, semi_2) > CONIC_ANCHOR_EPS_MM:
-                return None
         radius = semi_1
     center = _add(
         center, _add(_scale(reference, shift[0]), _scale(second, shift[1]))
