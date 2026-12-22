@@ -87,5 +87,5 @@ jobs:
           base="$RUNNER_TEMP/base"
           git worktree add --quiet --detach "$base" HEAD^1
           python "$base/scripts/agents/check_ab_file.py" --repo "$GITHUB_WORKSPACE" \
-            --base "$(git merge-base HEAD^1 HEAD^2)" --head HEAD^2 \
+            --base HEAD^1 --head HEAD^2 \
             --event "$GITHUB_EVENT_PATH" --github-annotations
