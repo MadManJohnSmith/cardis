@@ -38,8 +38,8 @@ python scripts/triage/n451_corner_census.py --check
 |---|---:|---:|---:|---:|---:|
 | `edge-spline-exceeded` | 10 | 3670 | 19 | 0 | 126 |
 | `step` | 2 | 502 | 4 | 0 | 16 |
-| `unfitted-faces` | 6 | 25027 | 5 | 0 | 29 |
-| all | 18 | 29199 | 28 | 0 | 171 |
+| `unfitted-faces` | 6 | 25562 | 9 | 0 | 58 |
+| all | 18 | 29734 | 32 | 0 | 200 |
 <!-- dyn-892:result-table:end -->
 
 **No corner is refused today.** The code already does what the issue asks for:
@@ -53,13 +53,13 @@ move that it had asked for. The rounding term of ADR-0011 removed them.
 
 `worst_kept_shift_mm` is the displacement that the issue asks to measure: the
 largest move that the emitter avoided in each part. It is 1.71 mm in
-`346091a9dfba` and at most 0.036 mm in the others. `82acf24bf9ed` has none: it was already
-exact in N-401, and every one of its 51 refits is inside the limit.
+`346091a9dfba` and at most 0.036 mm in the others. `82acf24bf9ed` has none: it
+was already exact in N-401, and every one of its 51 refits is inside the limit.
 
 ## Limits
 
-* `a7aef50eedd7`, `e1e7f5f056ee` and `e7fe38a146ee` have no displacement yet.
-  They were run only with the code of today, which stops at `unfitted-faces`.
+* `a7aef50eedd7`, `e1e7f5f056ee` and `e7fe38a146ee` were run by `claude`, in a
+  corpus that still has the files of the manifest. Their public files changed.
 * `step` means that the emitter writes a STEP file. This script does not
   validate it with OCCT. `346091a9dfba` writes one, but the official run does not
   count it: Rule 3 refuses its volume.
