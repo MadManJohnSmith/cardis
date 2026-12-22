@@ -1,0 +1,16 @@
+key,value
+"parts, edge-spline-exceeded",94
+"exact_ok before, edge-spline-exceeded",0
+"exact_ok after, edge-spline-exceeded",29
+"lost, edge-spline-exceeded",0
+"parts, dyn126-regression-200",193
+"exact_ok before, dyn126-regression-200",193
+"exact_ok after, dyn126-regression-200",193
+"lost, dyn126-regression-200",0
+"after, edge-spline-exceeded",60
+"after, rule2",1
+"after, rule3",4
+refused edges before,880
+parts with a refused edge,91
+edges with the whole mesh chain on both surfaces,880
+edges with a curve through that chain on both surfaces,147
