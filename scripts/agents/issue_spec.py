@@ -48,6 +48,10 @@ class SpecError(Exception):
     """The issue body has no valid agent-spec block."""
 
 
+class NoSpecError(SpecError):
+    """The issue body has no agent-spec block at all."""
+
+
 def extract_block(body: str) -> str:
     """Return the content of the single ``agent-spec`` fenced block in ``body``.
 
@@ -76,7 +80,7 @@ def extract_block(body: str) -> str:
             blocks.append("\n".join(lines[index + 1 : end]))
         index = end + 1
     if not blocks:
-        raise SpecError(f"no ```{INFO_STRING} block in the issue body")
+        raise NoSpecError(f"no ```{INFO_STRING} block in the issue body")
     if len(blocks) > 1:
         raise SpecError(f"{len(blocks)} {INFO_STRING} blocks in the issue body; expected one")
     return blocks[0]

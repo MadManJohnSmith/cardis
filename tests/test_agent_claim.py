@@ -208,6 +208,28 @@ def test_release_ends_claim_and_removes_label() -> None:
     assert run(gh, "release", "938", "--agent", "agent-a", now=gh.clock)[0] == 0
 
 
+def test_release_if_expired_never_ends_a_live_claim() -> None:
+    gh = FakeGitHub()
+    assert run(gh, "claim", "938", "--agent", "agent-a")[0] == 0
+    gh.clock = T0 + timedelta(hours=1)  # the claim is still live
+    code, _, err = run(gh, "release", "938", "--agent", "agent-a", "--if-expired", now=gh.clock)
+    assert code == 1, err
+    assert gh.bodies() == ["/claim agent=agent-a until=2026-12-13T20:00:00Z"]
+    assert gh.labels == {"claimed"}
+
+
+def test_release_if_expired_clears_a_stale_label() -> None:
+    gh = FakeGitHub()
+    gh.add_comment("/claim agent=agent-a until=2026-12-13T20:00:00Z", at=T0)
+    gh.labels.add(claim.LABEL)
+    code, _, _ = run(
+        gh, "release", "938", "--agent", "agent-a", "--if-expired", now=T0 + timedelta(hours=9)
+    )
+    assert code == 0
+    assert gh.labels == set()
+    assert gh.bodies() == ["/claim agent=agent-a until=2026-12-13T20:00:00Z"]
+
+
 def test_release_from_other_agent_in_thread_is_ignored() -> None:
     gh = FakeGitHub()
     gh.add_comment("/claim agent=agent-a until=2026-12-13T20:00:00Z", at=T0)

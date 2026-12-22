@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+Entry point for agents: `docs/agents/START.md`.
+
 ## Agent & Subagent Rules
 
 - **No headless subagents**: Do not spawn background subagents (`invoke_subagent`). Work directly in the active thread where the user can supervise and monitor all steps in real time. See `AGENTS.md`.

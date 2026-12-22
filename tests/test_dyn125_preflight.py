@@ -6,6 +6,8 @@ import importlib.util
 import json
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "triage" / "run_exact_step_dyn125_dev.py"
 
@@ -183,3 +185,28 @@ def test_payload_gate_checks_size_hash_and_containment(tmp_path: Path):
         assert "unsafe Dev payload path" in str(exc)
     else:
         raise AssertionError("path escape must fail preflight")
+
+
+@pytest.mark.parametrize("rel", sorted(_load_preflight().EXPECTED_SOURCE_HASHES))
+def test_dyn125_source_pins_are_current(rel: str):
+    preflight = _load_preflight()
+    expected = preflight.EXPECTED_SOURCE_HASHES[rel]
+    actual = preflight.sha256_file(ROOT / rel)
+    assert actual == expected, (
+        f"metric source changed: {rel}; re-pin per #837 and record why "
+        "(current values: python scripts/triage/run_exact_step_dyn125_dev.py --source-hashes)"
+    )
+
+
+def test_source_hashes_command_lists_every_pin(capsys):
+    preflight = _load_preflight()
+    assert preflight.main(["--source-hashes"]) == 0
+    out = capsys.readouterr().out
+    for rel in preflight.EXPECTED_SOURCE_HASHES:
+        assert f"{rel}  {preflight.sha256_file(ROOT / rel)}" in out
+
+
+def test_mode_is_required_without_source_hashes(capsys):
+    preflight = _load_preflight()
+    assert preflight.main([]) == 2
+    assert "--mode is required" in capsys.readouterr().err

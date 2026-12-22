@@ -1,7 +1,7 @@
 # Build VM (`cloud-build`)
 
-Heavy builds and test suites run by default on a GCP spot VM (`c2d-highcpu-32`:
-32 vCPU, 62 GiB, Ubuntu 26.04) instead of the local hosts (`AGENTS.md`,
+Heavy builds and test suites run by default on a GCP spot VM (`c2d-standard-32`:
+32 vCPU, 125 GiB, Ubuntu 26.04) instead of the local hosts (`AGENTS.md`,
 "Build VM", lists the exceptions). On gallifrey, the
 exact-STEP plan of 2026-12-06 had to cap the gate at `MemoryMax=8G` and
 `CARGO_BUILD_JOBS=2`. The VM does not need those caps.
@@ -98,28 +98,19 @@ cloud-build push ~/.local/state/catpart-parser/coding-plan .local/state/catpart-
 into parallel shards, then merge with `--resume`. The merge pass skips every
 recorded part and writes the summary and taxonomy for the whole selection.
 
-Verified on 2026-12-12 (dev split, 10 parts): a single run and a 2-shard run plus
-`--resume` merge gave the same summary (`exact_ok=4`, `emitter_refused=6`) and a
-byte-identical taxonomy CSV. Per-process RSS peaked at 341 MB, so ~24 shards fit
-in the VM's 62 GiB under the same 8 GiB `ulimit`.
+Run them as a work queue with `scripts/triage/exact_step_vm_swarm.sh`: chunks
+of 5 parts, merged with `--resume`. `cb-slot` (installed on the VM) holds one of
+40 slots shared by everything running there, so several agents can launch runs
+at once without oversubscribing the 32 vCPUs. Use `cb-slot <command>` for any
+other parallel fan-out too.
 
 ```bash
-cloud-build run --pull .runtime/vm-run/ -- '
-  D=.runtime/vm-run; mkdir -p $D
-  TOTAL=600; N=24; S=$(( (TOTAL + N - 1) / N ))   # TOTAL = parts in the selection
-  C=(env PYTHONPATH=scripts/triage .venv/bin/python scripts/triage/exact_step_corpus_run.py
-     --split dev --manifest manifests/corpus-manifest.csv
-     --corpus-root "$HOME/dev/catpart-corpus" --batch-size 25 --part-timeout-s 300
-     --emitter exact_step_emitter:emit_exact_step
-     --occ-python "$HOME/.local/share/catpart-occ/bin/python")
-  for i in $(seq 0 $((N - 1))); do
-    (ulimit -Sv 8388608; "${C[@]}" --offset $((i * S)) --limit $S --out-jsonl $D/shard-$i.jsonl \
-      > $D/shard-$i.log 2>&1) &
-  done; wait
-  cat $D/shard-*.jsonl > $D/dev-parts.jsonl
-  "${C[@]}" --limit $TOTAL --resume --out-jsonl $D/dev-parts.jsonl \
-    --taxonomy-csv $D/dev-taxonomy-raw.csv --summary-json $D/dev-summary.json'
+cloud-build run --pull .runtime/vm-run/ -- 'TOTAL=600 bash scripts/triage/exact_step_vm_swarm.sh'
 ```
+
+`TOTAL` is the number of parts in the selection (`SPLIT` defaults to `dev`).
+CPU is the limit, not RAM: 32 shards on 2026-12-19 peaked at 10 GB RSS in total
+and 766 MB per process, on a VM with 128 GB.
 
 The `--pull` brings `dev-parts.jsonl`, the taxonomy and the summary to
 `~/Downloads/cloud-build/<host>-<checkout>/`. Copy them into the run directory

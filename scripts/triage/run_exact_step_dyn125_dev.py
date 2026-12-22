@@ -6,6 +6,10 @@ the corpus lock, validates the Dev-only manifest population and any resume
 JSONL, proves the authoritative validator and tuple emitter are available,
 runs the runner/checker selftests, records preflight provenance, then launches
 the runner with the fixed metric settings. It never opens CATPart payloads.
+
+``--source-hashes`` prints the current sha256 of every file pinned in
+``EXPECTED_SOURCE_HASHES``; after an intended metric-source change, run it and
+update the pins per #837, recording why.
 """
 
 from __future__ import annotations
@@ -37,10 +41,10 @@ DEFAULT_OCC_PYTHON = Path.home() / ".local/share/catpart-occ/bin/python"
 DEFAULT_LOCK = Path("/tmp/catpart-corpus-run.lock")
 EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88cf6b91d11b164"
 EXPECTED_SOURCE_HASHES = {
-    "scripts/triage/exact_step_corpus_run.py": "5fbd61439a863db8ca66261ab9efcbd44b76fd84c485d1ba1799d906919215a7",
-    "scripts/triage/exact_step_emitter.py": "2b774ea43e3cb9f9a055ff03b6aa1676106123657f26d9bd3cc5a3a9e1e35813",
-    "scripts/triage/exact_step_validate.py": "424231d121b8a0f713e8d72e8bde30d534b0ed52867de3440b384e09e18d3205",
-    "src/catpart/brep/exact_types.py": "a9821c2ed0fcfc47dc7be47ae4426ce8562e8c3d5c6909234ccf8d0dd389a5cf",
+    "scripts/triage/exact_step_corpus_run.py": "dd6fb833d88156aa78bf0ed8be243ec8ffdd940ebec577d103a76abbfa683990",
+    "scripts/triage/exact_step_emitter.py": "3a4e2ca63baed8f48074e248142c979f5884063b785cd2e98181c32828e7ac81",
+    "scripts/triage/exact_step_validate.py": "829bd4b8a156fdeb2e594afcc1b0138598f6567c129f159fe68021a7eefee118",
+    "src/catpart/brep/exact_types.py": "31095fa0e90218577beaa2a3b2e33291a9e7b27b242181dcbc740b487c7a97bc",
 }
 EXPECTED_PARTS = 1381
 EXPECTED_EMITTER = "exact_step_emitter:emit_exact_step"
@@ -268,7 +272,7 @@ def runtime_checks(occ_python: Path) -> tuple[dict[str, str], list[str]]:
     hashes = {name: sha256_file(ROOT / name) for name in EXPECTED_SOURCE_HASHES}
     drift = [name for name, expected in EXPECTED_SOURCE_HASHES.items() if hashes[name] != expected]
     if drift:
-        raise PreflightError(f"metric source hash drift: {drift}")
+        raise PreflightError(f"metric source changed: re-pin per #837 and record why: {drift}")
     return hashes, [
         f"validator=delegated:{validator.__name__}",
         f"emitter={EXPECTED_EMITTER} (tuple return annotation)",
@@ -353,7 +357,12 @@ def _record(args: argparse.Namespace, records: list[dict[str, Any]], source_hash
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("fresh", "continue"), required=True)
+    parser.add_argument("--mode", choices=("fresh", "continue"))
+    parser.add_argument(
+        "--source-hashes",
+        action="store_true",
+        help="print the sha256 of each pinned metric source and exit (for re-pinning, #837)",
+    )
     parser.add_argument("--run-dir", type=Path, default=DEFAULT_RUN_DIR)
     parser.add_argument("--manifest", type=Path, default=MANIFEST)
     parser.add_argument("--corpus-root", type=Path, default=DEFAULT_CORPUS_ROOT)
@@ -387,6 +396,16 @@ def _validate_output_mode(args: argparse.Namespace) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
+    if args.source_hashes:
+        for name in EXPECTED_SOURCE_HASHES:
+            print(f"{name}  {sha256_file(ROOT / name)}")
+        return 0
+    if args.mode is None:
+        print(
+            "run_exact_step_dyn125_dev: --mode is required unless --source-hashes is given",
+            file=sys.stderr,
+        )
+        return 2
     args.run_dir = args.run_dir.expanduser().resolve()
     args.out_jsonl = args.run_dir / "dev-parts.jsonl"
     args.manifest = args.manifest.expanduser().resolve()
