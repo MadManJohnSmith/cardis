@@ -1,0 +1,16 @@
+sha12,local_path,primary_cause,base_status,base_refusal,final_status,final_refusal,final_delta
+3f72f37af40d,corpus/SSadayuki/B31CAADoc/online/CAAScdStrUseCases/samples/CreateCutout/Plate_0053.CATPart,busqueda,emitter_refused,edge-spline-exceeded,emitter_refused,edge-spline-exceeded,same
+482a129f7ee3,corpus/SSadayuki/B31CAADoc/sample/CAAManufacturingItf.edu/CNext/resources/graphic/CAAMaiDumpToolPath7.CATPart,busqueda,emitter_refused,edge-spline-exceeded,emitter_refused,edge-spline-exceeded,same
+49634184566d,corpus/povdoigt/SP-02/CATIA/old_catia/CATIA1/SEPA/RAIL.CATPart,busqueda,emitter_refused,edge-spline-exceeded,emitter_refused,edge-spline-exceeded,same
+77645787e3e5,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecConnect/Part3.CATPart,busqueda,emitter_refused,edge-spline-exceeded,emitter_refused,edge-spline-exceeded,same
+8269ca4e5257,corpus/hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/SYSTEM/TouchRows_Strips.CATPart,busqueda,error,timeout: emitter exceeded 300s,error,timeout: emitter exceeded 300s,same
+842294f4694f,corpus/SSadayuki/B31CAADoc/sample/CAAManufacturingItf.edu/CNext/resources/graphic/CAAMaiDumpToolPath8.CATPart,busqueda,emitter_refused,edge-spline-exceeded,emitter_refused,edge-spline-exceeded,same
+842b5557792c,corpus/povdoigt/SP-02/CATIA/old_catia/CATIA3/SP02_Beta_Haut.CATPart,busqueda,validation_failed,rule1: B_SPLINE_SURFACE_WITH_KNOTS face 'face[49] fitted rms=0.000147561 max=0.000421687' has provenance 'fitted'; plan §1 admits only byte-decoded B-spline surfaces,validation_failed,rule1: B_SPLINE_SURFACE_WITH_KNOTS face 'face[49] fitted rms=0.000147561 max=0.000421687' has provenance 'fitted'; plan §1 admits only byte-decoded B-spline surfaces,same
+91084cfa4cea,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecConnectCases/Case1/Part3.CATPart,busqueda,emitter_refused,edge-spline-exceeded,emitter_refused,edge-spline-exceeded,same
+9f0d2adf8bff,corpus/Apoloo13/ASE_III/diseño_3d/lengua/lengua_v2/lengua_2.CATPart,busqueda,emitter_refused,edge-spline-exceeded,emitter_refused,edge-spline-exceeded,same
+a2914f8ba5df,corpus/dolganin/SO_SPIDAR300/spidar300/robot/cad/Gimbal/raspicam.CATPart,busqueda,emitter_refused,edge-spline-exceeded,emitter_refused,edge-spline-exceeded,same
+a9dc37110191,corpus/povdoigt/SP-02/CATIA/catia_lucas/SP02_ALPHA/SP02_ALPHA_AF/SP02_ALPHA_AF_BLOC_BAGUE1.CATPart,busqueda,emitter_refused,edge-spline-exceeded,emitter_refused,edge-spline-exceeded,same
+c73c54b1b6a7,corpus/Apoloo13/ASE_III/diseño_3d/lengua/lengua_v1/lengua_3.CATPart,busqueda,emitter_refused,edge-spline-exceeded,emitter_refused,edge-spline-exceeded,same
+c8de3cb0eb02,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecConnectCases/Case2/Part3.CATPart,busqueda,emitter_refused,edge-spline-exceeded,emitter_refused,edge-spline-exceeded,same
+d748c70cb995,corpus/povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/SMA-TH_BWSMA-KE-Z001~SMA-TH_5P-L6.5-W6.5-H9.8_BWSMA-KE-Z001~7Q6T.CATPart,busqueda,emitter_refused,edge-spline-exceeded,emitter_refused,edge-spline-exceeded,same
+f77303816bf3,corpus/Apoloo13/ASE_III/diseño_3d/labios/viela.CATPart,busqueda,emitter_refused,edge-spline-exceeded,emitter_refused,edge-spline-exceeded,same
