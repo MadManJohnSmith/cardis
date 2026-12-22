@@ -23,6 +23,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from test_exact_solid_revolution_bspline import _saddle_solid, _vase
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 EMITTER_SCRIPT = REPO_ROOT / "scripts" / "triage" / "exact_step_emitter.py"
 VALIDATOR_SCRIPT = REPO_ROOT / "scripts" / "triage" / "exact_step_validate.py"
@@ -402,6 +404,20 @@ def test_unfitted_face_is_refused(tmp_path: Path, monkeypatch) -> None:
 
     assert export.refusal == "unfitted-faces"
     assert export.step_text == ""
+
+
+@pytest.mark.parametrize("solid", [_vase, _saddle_solid])
+def test_face_that_only_a_rule1_refused_fit_explains_is_refused(
+    solid, tmp_path: Path, monkeypatch
+) -> None:
+    """N-429: no fitted surface of revolution or B-spline is emitted."""
+    vertices, groups = solid()
+    triangles = [triangle for group in groups for triangle in group.triangles]
+    _patch_geometry(monkeypatch, vertices, triangles, groups)
+
+    export, _, _ = ese.emit_exact_step(_part_file(tmp_path))
+
+    assert export.refusal == "unfitted-faces"
 
 
 def test_unsupported_surface_is_refused(tmp_path: Path, monkeypatch) -> None:
