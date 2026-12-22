@@ -1,4 +1,4 @@
-"""The rolling-ball fillets of the framed records, class 0x32 (#1216, dyn-904).
+"""The stored sweeps, classes 0x32 and 0x39 and their E5 twins (#1216, dyn-904).
 
 Every fillet here is made from a formula for its centre line, so the surface
 between two knots has a right answer that does not come from the record.
@@ -20,6 +20,7 @@ from catpart.brep.exact_solid import (
     _spline_surface_evaluate,
 )
 from catpart.brep.exact_types import FaceGroup
+from catpart.geometry import e5_planar
 
 Point = tuple[float, float, float]
 UP = (0.0, 0.0, 1.0)
@@ -317,3 +318,113 @@ def test_a_ruled_record_needs_its_two_points_at_one_millimetre() -> None:
     assert sweeps._read(0x39, _ruled(low=1.0, high=1.0)) is None
     # The class says how many columns a knot has.
     assert sweeps._read(0x32, _ruled()) is None
+
+
+def _long(value: int) -> bytes:
+    return struct.pack("<I", value)
+
+
+def _packed(value: int) -> bytes:
+    if value < 64:
+        return bytes(((value << 2) | 1,))
+    return (
+        b"\x08" + bytes((value,)) if value < 256 else b"\x18" + struct.pack("<H", value)
+    )
+
+
+def _parts(payload: bytes) -> tuple[int, bytes, bytes]:
+    """The number of knots of a framed record, the knots, and all from the values on."""
+    count = struct.unpack_from("<I", payload)[0]
+    knots = 13 if payload[12] == 4 else 17
+    values = knots + 8 * count + 1 + (0 if payload[12] == 4 else 4 * count)
+    return count, payload[knots : knots + 8 * count], payload[values:]
+
+
+def _lane(payload: bytes, integer: Callable[[int], bytes]) -> bytes:
+    """The same record in the form of the B-spline surfaces."""
+    count, knots, rest = _parts(payload)
+    head = b"".join(map(integer, (count, 5, 0, 0, count, 0)))
+    ends = b"".join(map(integer, (6, *[3] * (count - 2), 6)))
+    return b"\x80" + head + knots + ends + rest
+
+
+def _short(payload: bytes, listed: bool) -> bytes:
+    """The same record with packed integers and no byte after the knots."""
+    count, knots, rest = _parts(payload)
+    head = b"".join(map(_packed, (count, 5, count)))
+    ends = b"".join(map(_packed, (6, *[1] * (count - 2), 6)))
+    if listed:
+        return head + b"\0" + _packed(3) + knots + ends + rest
+    return head + b"\x0c" + knots + rest
+
+
+@pytest.mark.parametrize("count", [5, 25, 70])
+def test_every_form_of_a_record_gives_the_same_fillet(count: int) -> None:
+    payload = _payload(_parabola, count=count)
+    fillet = sweeps._read(0x32, payload)
+    assert fillet is not None and len(fillet.knots) == count
+    for other in (
+        _lane(payload, _packed),
+        _lane(payload, _long),
+        _short(payload, True),
+        _short(payload, False),
+    ):
+        assert sweeps._read(0x32, other) == fillet
+        for size in (0, 1, 3, 9, 60, len(other) - 40):
+            assert sweeps._read(0x32, other[:size]) is None
+    # A number that needs more bytes than its tag says is not a head.
+    assert sweeps._read(0x32, b"\x80\x38\x05") is None
+
+
+def test_the_e5_records_hold_the_same_sweeps(monkeypatch: pytest.MonkeyPatch) -> None:
+    fillet, ruled = _payload(_parabola), _ruled()
+    records = [
+        (0xD8, _lane(fillet, _long)),
+        (0xF3, _lane(ruled, _long)),
+        (0xF1, _lane(fillet, _long)),
+        (0xD8, b"\x80\x02"),
+        (0xD8, b"\x80" + b"\xff" * 300),
+    ]
+    monkeypatch.setattr(
+        e5_planar, "_record_index", lambda _data: dict(enumerate(records))
+    )
+    assert sweeps.read_framed_sweeps(_part()) == (
+        sweeps._read(0x32, fillet),
+        sweeps._read(0x39, ruled),
+    )
+    monkeypatch.setattr(e5_planar, "_record_index", lambda _data: None)
+    assert sweeps.read_framed_sweeps(_part()) == ()
+
+
+def test_a_fillet_can_close_at_an_end() -> None:
+    # The angle is 0 at the first knot, so the two walls meet there.
+    fillet = sweeps._read(0x32, _payload(_parabola, turn=0.8))
+    tip = _on_arc(_parabola, 0.0, -1.5)
+    assert fillet.distance(tip) < 1e-9
+    for t in (-1.5, -1.49, -1.2, 0.4):
+        for u in (0.0, 0.5, 1.0):
+            point = _spline_surface_evaluate(fillet.params, u, t)
+            centre, _side = _parabola(t)
+            assert math.dist(point, centre) == pytest.approx(0.5, abs=1e-5)
+            assert fillet.distance(point) < 1e-5
+    # Before the first knot there is no fillet.
+    centre, _side = _parabola(-1.7)
+    before = tuple(c + 0.5 * z for c, z in zip(centre, UP))
+    assert fillet.distance(before) == pytest.approx(math.dist(before, tip), abs=1e-9)
+    # Between two walls that are apart, an angle of 0 is no fillet.
+    assert sweeps._read(0x32, _payload(_parabola, turn=1.2 / 0.5)) is None
+
+
+def test_a_ruled_record_can_give_the_ends_of_its_lines() -> None:
+    payload = bytearray(_ruled(low=0.0, high=1.0))
+    at = 17 + 72 + 1 + 36
+    # The second point of the first knot goes to twice the length.
+    first, second = (struct.unpack_from("<3d", payload, at + k) for k in (0, 24))
+    far = [2.0 * b - a for a, b in zip(first, second)]
+    struct.pack_into("<3d", payload, at + 24, *far)
+    sweep = sweeps._read(0x39, bytes(payload))
+    assert sweep.limits == (0.0, 1.0)
+    assert sweep.distance(far) < 1e-9
+    # With other limits the parameter has to be the length, and it is not.
+    struct.pack_into("<d", payload, len(payload) - 32, -0.5)
+    assert sweeps._read(0x39, bytes(payload)) is None

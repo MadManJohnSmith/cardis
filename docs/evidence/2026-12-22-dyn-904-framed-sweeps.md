@@ -14,21 +14,36 @@ fillets of variable direction. Does the file store the surface of a fillet, and 
 ## The records
 
 They are length-framed records of `CATPrtCont`, like the ones of
-[dyn-900](2026-12-22-dyn-900-stored-surface-retry.md). The payload of the two classes starts
-the same way: the number `n` of knots, the degree 5, `n` again, a byte, the `n` knots, and then a
-table with the columns of the section. For each column and each knot there is a value, a first
-and a second derivative. Between two knots each column is the polynomial of degree 5 with those
-ends, so nothing is fitted.
+[dyn-900](2026-12-22-dyn-900-stored-surface-retry.md), and records of the E5 store. Each one
+has the degree, always 5, the knots, and a table with the columns of the section. For each
+column and each knot there is a value, a first and a second derivative. Between two knots each
+column is the polynomial of degree 5 with those ends, so nothing is fitted.
 
-- **Class `0x32`, a rolling-ball fillet.** Ten columns: the point where the ball touches the
-  first wall, the point where it touches the second one, the centre of the ball, and the angle
-  between the two points. The end of the record has the radius.
-- **Class `0x39`, a ruled surface.** Six columns: a point, and another point at 1 mm on the same
-  line. The end of the record says from where to where each line goes.
+- **Class `0x32`, or `0xd8` in the E5 store, a rolling-ball fillet.** Ten columns: the point
+  where the ball touches the first wall, the point where it touches the second one, the centre
+  of the ball, and the angle between the two points. The end of the record has the radius.
+- **Class `0x39`, or `0xf3` in the E5 store, a ruled surface.** Six columns: two points of each
+  line. The end of the record gives the parameters of the two points, and from where to where
+  each line goes.
 
-**The law.** In a fillet, at every knot, both contact points are at one radius from the centre,
-and the angle is the one that the three points give, within 1e-6. In a ruled surface the two
-points are at 1 mm, within 1e-6. A record that breaks its law is not read.
+**The head has four forms,** and the values and the end are the same in all of them:
+
+- the number of knots, the degree and the number of knots again, in integers of four bytes;
+- the same with packed integers. A value under 64 is one byte, `4 v + 1`. A larger one is the
+  byte `0x08`, `0x18` or `0x38` and then one, two or three bytes;
+- the byte `0x80` and a lane of knots like the ones of the B-spline surfaces, with packed
+  integers. `claude` found this one with the reader of #1212;
+- the same with integers of four bytes, in the E5 store.
+
+**The law of a fillet.** At every knot, both contact points are at the radius from the centre,
+and the angle is the one that the three points give, within 1e-6. At an end of the sweep the
+angle can be 0, where the two walls meet.
+
+**The law of a ruled surface.** The distance between the two points is the difference of their
+parameters, within 1e-6. When the lines go exactly from one point to the other, the parameter
+is not a length, and there is no law to check.
+
+A record that breaks its law is not read.
 
 **The STEP entity.** The arc of a fillet is a rational quadratic, and a line is a line. Both
 sweeps are B-spline surfaces of degree 5 along the sweep, with the poles computed from the
@@ -45,51 +60,40 @@ cylinder or the torus that it is.
 - **Between two knots:** the file has no value there. The radius of the ball is measured again
   in the middle of each space. It is right only if the derivatives and the degree are.
 
-Then the parts with a sweep went through the emitter. That tree is this branch joined with #1209
-(faster projection), because without it many of these parts take more than ten minutes. The
-limit was 600 s for each part. The parts that finished ran again in the same tree without the
-sweeps.
-
 ## Result
 
 <!-- dyn-904:result-table:begin (written by the script from the CSV; do not edit) -->
 | class | parts | records | follow the law | control |
 |---|---:|---:|---:|---:|
-| `0x32` fillet | 68 | 56889 | 56439 | 0 |
-| `0x39` ruled | 20 | 702 | 693 | 0 |
+| `0x32` fillet | 110 [derived: rows with fillet_read over 0] | 58017 | 57720 | 0 |
+| `0x39` ruled | 42 [derived: rows with ruled_read over 0] | 789 | 783 | 35 |
 
-Largest error of the radius between two knots: 3.5e-05 mm in `d7ed0772bd39`, and under 1e-4 mm in 68 parts.
+Largest error of the radius between two knots: 4.3e-04 mm in `6a92634b42b9`, and under 1e-4 mm in 108 [derived: rows of between_knots_mm] parts.
 
-| official run on `main` | with the sweeps | parts |
-|---|---|---:|
-| `unfitted-faces` | `not run` | 29 |
-| `unfitted-faces` | `unfitted-faces` | 14 |
-| `timeout` | `not run` | 5 |
-| `timeout` | `timeout` | 5 |
-| `unfitted-faces` | `emitted` | 5 |
-| `no-closed-shell` | `not run` | 4 |
-| `edge-spline-exceeded` | `emitted` | 3 |
-| `exact_ok` | `not run` | 2 |
-| `edge-spline-exceeded` | `edge-spline-exceeded` | 1 |
-| `edge-spline-exceeded` | `not run` | 1 |
-| `no-closed-shell` | `timeout` | 1 |
-| `timeout` | `unfitted-faces` | 1 |
-| `unfitted-faces` | `timeout` | 1 |
-
-Emitted with the sweeps and not without them, in the same tree: 5 parts, `2e6108a2cf51`, `3a0f71e84397`, `4436caff13c9`, `6b05e15dfe31`, `745b831d78fa`.
+| form of the record | parts | records that follow the law |
+|---|---:|---:|
+| framed, integers of four bytes | 75 | 57314 |
+| framed, packed integers | 2 | 171 |
+| framed, as the B-spline surfaces | 18 | 588 |
+| E5 store | 34 | 430 |
 <!-- dyn-904:result-table:end -->
 
-`emitted` means that the writer reached its end. It is not `exact_ok`, because Rules 1 to 3
-need OCCT, and this machine does not have it.
+- **Fillets:** no record passes the control.
+- **Ruled surfaces:** the control passes in the records whose lines go from one point to the
+  other, because those have no law. A face still has to pass every vertex to take one.
+
+What this does to the exact STEP is in the `ab-*.csv` of the pull request.
 
 ## What this does not show
 
-- No gain of exact STEP is proven here. The official runner has to say it.
 - **The threads of the nuts are not in these two classes.** `M4_Nut.CATPart` has no ruled record.
   The flanks are in class `0x34`, which #1212 reads. Without them the ladder gives a small
   cylinder to each strip of a thread, and an edge of it then ends in `edge-spline-exceeded`. So
   the nuts need the two readers together.
-- The records that have the head of a sweep and break the law are not explained. They are
-  counted in the CSV, in the difference between `records` and `read`.
+- **Fillets of variable radius are not read.** Two parts have one that goes from 4 mm to 3 mm.
+  Neither is an arc that goes past the two walls, which one record has.
+- The other records that break the law are not explained. They are the difference between
+  `records` and `read` in the CSV. In the ones that I opened, the first knots are right and the
+  end of the record is not.
 - The meaning of the smaller multiplicities that some records list is not used. The values and
   the derivatives already say how smooth the sweep is.

@@ -1,16 +1,19 @@
 """The swept surfaces that the file stores: fillets and ruled ones (#1216, dyn-904).
 
-Two classes of length-framed records of ``CATPrtCont`` store a surface as the
-sweep of a simple section.  For each knot along the sweep they have some points
-of the section with their first and second derivatives by the parameter.
-Between two knots, each value is the quintic polynomial with those ends.
+Two classes of length-framed records of ``CATPrtCont``, and their two older E5
+twins, store a surface as the sweep of a simple section.  For each knot along
+the sweep they have some points of the section with their first and second
+derivatives by the parameter.  Between two knots, each value is the quintic
+polynomial with those ends.
 
-* Class ``0x32`` is a rolling-ball fillet: the point where the ball touches each
-  of the two walls, the centre of the ball, and the angle between the two
-  points.  The section is an arc of constant radius.  A rational quadratic is
-  that arc exactly.
-* Class ``0x39`` is a ruled surface: a point, and another one at 1 mm on the
-  same line.  The end of the record says from where to where each line goes.
+* Class ``0x32``, E5 class ``0xd8``, is a rolling-ball fillet: the point where
+  the ball touches each of the two walls, the centre of the ball, and the angle
+  between the two points.  The section is an arc of constant radius.  A rational
+  quadratic is that arc exactly.  At an end of the sweep the two points can be
+  one.
+* Class ``0x39``, E5 class ``0xf3``, is a ruled surface: two points of each
+  line.  The end of the record gives the parameters of the two points, and from
+  where to where each line goes.
 
 So both are B-spline surfaces of degree 5 along the sweep, and nothing is
 fitted.  A fillet whose centre runs along a line or a circle is a cylinder or a
@@ -29,7 +32,7 @@ from collections.abc import Iterator, Sequence
 from typing import Any
 
 from catpart.brep.stored_surfaces import StoredSurface
-from catpart.geometry import grid
+from catpart.geometry import e5_planar, grid
 
 Point3 = tuple[float, float, float]
 #: A value and its first two derivatives.
@@ -38,6 +41,8 @@ Jet = tuple[float, float, float]
 #: Width of the token, flag, class.  The length has four bytes.
 _HEADER = re.compile(rb"[\xa5-\xa8][\x03\x13\x83][\x32\x39]", re.DOTALL)
 _FILLET, _RULED = 0x32, 0x39
+#: Class of an E5 record -> its framed twin.
+_E5_TWINS = {0xD8: _FILLET, 0xF3: _RULED}
 _DEGREE = 5
 #: The law of the record: both contact points at the radius, the angle right.
 _LAW_TOL = 1e-6
@@ -211,7 +216,22 @@ class Fillet(_Sweep):
             tuple(jets[k + j][0] for k in range(3)) for j in (0, 3, 6)
         )
         across = _cross(_sub(first, centre), _sub(second, centre))
-        return first, second, centre, _scaled(across, 1.0 / math.hypot(*across))
+        size = math.hypot(*across)
+        if size <= _LAW_TOL * self.radius**2:
+            # The arc is one point: the path of the centre has the same direction.
+            across = _scaled([jet[1] for jet in jets[6:]], self._sense)
+            size = math.hypot(*across) or 1.0
+        return first, second, centre, _scaled(across, 1.0 / size)
+
+    @functools.cached_property
+    def _sense(self) -> float:
+        """1 when the arcs turn around the direction of the path, or else -1."""
+        widest = max(self.jets, key=lambda knot: knot[9][0])
+        first, second, centre = (
+            tuple(widest[k + j][0] for k in range(3)) for j in (0, 3, 6)
+        )
+        across = _cross(_sub(first, centre), _sub(second, centre))
+        return math.copysign(1.0, _dot(across, [jet[1] for jet in widest[6:9]]))
 
     def _plane(self, parameter: float) -> tuple[Point3, Point3]:
         return self._section(parameter)[2:]
@@ -324,7 +344,11 @@ class Fillet(_Sweep):
 
 @dataclasses.dataclass(frozen=True)
 class Ruled(_Sweep):
-    """One class-0x39 record: columns 0 to 2 are a point, 3 to 5 the other one."""
+    """One class-0x39 record: columns 0 to 2 are a point, 3 to 5 the other one.
+
+    ``limits`` are the ends of the lines, with 0 at the first point and 1 at the
+    second one.
+    """
 
     limits: tuple[float, float]
 
@@ -393,31 +417,100 @@ def _product(a: Jet, b: Sequence[float]) -> Jet:
     )
 
 
-def _read(record_class: int, payload: bytes) -> Fillet | Ruled | None:
-    """The surface of a payload, or None when the law of its class fails."""
-    if len(payload) < 17:
-        return None
+def _long(payload: bytes, at: int) -> tuple[int, int]:
+    """An integer of four bytes, and where it ends."""
+    return struct.unpack_from("<I", payload, at)[0], at + 4
+
+
+def _packed(payload: bytes, at: int) -> tuple[int, int]:
+    """A packed integer: four times the value plus one in a byte, or a tag and bytes."""
+    tag = payload[at]
+    if tag & 3 == 1:
+        return tag >> 2, at + 1
+    end = at + 1 + {0x08: 1, 0x18: 2, 0x38: 3}[tag]
+    if end > len(payload):
+        raise IndexError(end)
+    return int.from_bytes(payload[at + 1 : end], "little"), end
+
+
+def _plain_head(payload: bytes) -> tuple[Sequence[float], int] | None:
+    """The knots and where the values start, in the form of the framed records."""
     count, degree, again = struct.unpack_from("<3I", payload)
-    columns = 10 if record_class == _FILLET else 6
     # A byte 4, or a byte 0 and an integer, go before the knots.  After them, a
     # byte 1, or a byte 0 and the multiplicity of each knot.  With a smaller one
     # the sweep is smoother there, and the values say the same.
-    at = {4: 13, 0: 17}.get(payload[12], len(payload))
-    after = at + 8 * count
-    listed = payload[after : after + 1] == b"\0"
-    start = after + 1 + (4 * count if listed else 0)
-    tail = start + 24 * columns * count
-    if (
-        degree != _DEGREE
-        or again != count
-        or count < 2
-        or tail + 40 > len(payload)
-        or payload[after] > 1
-    ):
+    after = {4: 13, 0: 17}[payload[12]] + 8 * count
+    if degree != _DEGREE or again != count or payload[after] > 1:
+        return None
+    knots = struct.unpack_from(f"<{count}d", payload, after - 8 * count)
+    return knots, after + 1 + (0 if payload[after] else 4 * count)
+
+
+def _short_head(payload: bytes) -> tuple[Sequence[float], int] | None:
+    """The same as :func:`_plain_head` with packed integers, and no byte after the knots."""
+    count, at = _packed(payload, 0)
+    degree, at = _packed(payload, at)
+    again, at = _packed(payload, at)
+    listed = {0x0C: False, 0: True}[payload[at]]
+    if degree != _DEGREE or again != count:
+        return None
+    at = _packed(payload, at + 1)[1] if listed else at + 1
+    knots = struct.unpack_from(f"<{count}d", payload, at)
+    at += 8 * count
+    for _ in range(count if listed else 0):
+        _multiplicity, at = _packed(payload, at)
+    return knots, at
+
+
+def _lane_head(payload: bytes, integer) -> tuple[Sequence[float], int] | None:
+    """The same in the form of the B-spline surfaces, with one kind of integer.
+
+    A byte ``0x80``, the number of knots, and a lane: the degree, two numbers
+    that are not read, the number of knots again, one more number, the knots and
+    their multiplicities.
+    """
+    fields, at = [], 1
+    for _ in range(6):
+        value, at = integer(payload, at)
+        fields.append(value)
+    count = fields[0]
+    if payload[0] != 0x80 or fields[1] != _DEGREE or fields[4] != count:
         return None
     knots = struct.unpack_from(f"<{count}d", payload, at)
+    at += 8 * count
+    for _ in range(count):
+        _multiplicity, at = integer(payload, at)
+    return knots, at
+
+
+def _head(payload: bytes) -> tuple[Sequence[float], int] | None:
+    for read in (
+        _plain_head,
+        _short_head,
+        functools.partial(_lane_head, integer=_packed),
+        functools.partial(_lane_head, integer=_long),
+    ):
+        try:
+            head = read(payload)
+        except (struct.error, IndexError, KeyError):
+            continue
+        if head is not None:
+            return head
+    return None
+
+
+def _read(record_class: int, payload: bytes) -> Fillet | Ruled | None:
+    """The surface of a payload, or None when the law of its class fails."""
+    head = _head(payload)
+    if head is None:
+        return None
+    knots, start = head
+    count, columns = len(knots), 10 if record_class == _FILLET else 6
+    tail = start + 24 * columns * count
+    if count < 2 or tail + 48 > len(payload):
+        return None
     values = struct.unpack_from(f"<{3 * columns * count}d", payload, start)
-    end = struct.unpack_from("<5d", payload, tail)
+    end = struct.unpack_from("<6d", payload, tail)
     if not all(map(math.isfinite, (*knots, *values, *end))) or any(
         b <= a for a, b in zip(knots, knots[1:])
     ):
@@ -437,21 +530,28 @@ def _read(record_class: int, payload: bytes) -> Fillet | Ruled | None:
 
 
 def _ruled(knots, jets, end: Sequence[float]) -> Ruled | None:
-    low, high = end[2:4]
-    if not low < high or any(
-        abs(math.dist(*([knot[k + j][0] for k in range(3)] for j in (0, 3))) - 1.0)
+    low, high, first, second = end[2:6]
+    if not low < high or not first < second:
+        return None
+    # The two points are the ends of the line, or the parameter is the length.
+    if (low, high) != (first, second) and any(
+        abs(
+            math.dist(*([knot[k + j][0] for k in range(3)] for j in (0, 3)))
+            - (second - first)
+        )
         > _LAW_TOL
         for knot in jets
     ):
         return None
-    return Ruled(knots, jets, (low, high))
+    size = second - first
+    return Ruled(knots, jets, ((low - first) / size, (high - first) / size))
 
 
 def _fillet(knots, jets, end: Sequence[float]) -> Fillet | None:
     radius = end[3]
     if radius <= 0.0:
         return None
-    for knot in jets:
+    for index, knot in enumerate(jets):
         first, second, centre = (
             tuple(knot[k + j][0] for k in range(3)) for j in (0, 3, 6)
         )
@@ -459,7 +559,8 @@ def _fillet(knots, jets, end: Sequence[float]) -> Fillet | None:
         if (
             abs(math.hypot(*u) - radius) > _LAW_TOL
             or abs(math.hypot(*v) - radius) > _LAW_TOL
-            or not 0.0 < angle < _MAX_ANGLE
+            or not (angle > 0.0 or (angle > -_LAW_TOL and index in (0, len(jets) - 1)))
+            or angle >= _MAX_ANGLE
             or abs(math.atan2(math.hypot(*_cross(u, v)), _dot(u, v)) - angle) > _LAW_TOL
         ):
             return None
@@ -479,9 +580,17 @@ def _payloads(data) -> Iterator[tuple[int, bytes]]:
                 yield data[head + 2], bytes(data[begin : begin + length])
 
 
+def _e5_records(data) -> Iterator[tuple[int, bytes]]:
+    """The records of the E5 store, with the class of their framed twin."""
+    for record_class, payload in (e5_planar._record_index(data) or {}).values():
+        if record_class in _E5_TWINS:
+            yield _E5_TWINS[record_class], bytes(payload)
+
+
 def read_framed_sweeps(data) -> tuple[Fillet | Ruled, ...]:
     """The fillets and ruled surfaces that the part stores, each one once."""
-    found = (_read(*record) for record in _payloads(data))
+    records = (*_payloads(data), *_e5_records(data))
+    found = (_read(*record) for record in records)
     return tuple(dict.fromkeys(sweep for sweep in found if sweep is not None))
 
 
