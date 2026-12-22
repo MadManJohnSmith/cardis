@@ -257,6 +257,19 @@ def test_rebuild_puts_each_stream_in_one_piece():
         assert payload in result.data
 
 
+def test_a_stream_goes_where_its_opening_bytes_are():
+    # The second piece sits in a hole before the block that names the
+    # stream: the stream must stay behind that block.
+    data = build_file(
+        [("BLOCK", b"b" * 8, []), ("STORE", b"S" * 10 + b"T" * 4, [10])],
+        layout=[(1, 1), (0, 0), (1, 0)],
+    )
+    out = sp.rebuild_streams(data)
+    assert out.reason is None
+    assert out.moved
+    assert b"b" * 8 + b"S" * 10 + b"T" * 4 in out.data
+
+
 def test_rebuild_is_a_permutation():
     import collections
 

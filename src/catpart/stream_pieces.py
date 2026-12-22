@@ -9,8 +9,12 @@ walks the raw bytes in file order then falls off the end of one piece
 into the bytes of another stream.
 
 This module walks the catalog with the measured record law and rebuilds
-the file with every stream in one piece (the stream goes where its
-first piece is), keeping the file's length and every non-stream byte.
+the file with every stream in one piece, keeping the file's length and
+every non-stream byte.  A stream goes where its opening bytes are (the
+piece at position 0), not at its lowest offset: a file reuses a small
+hole near its start for a later piece, and a nested file that moved there
+would sit in front of the ``CATSeeBodyCont`` / ``CATStdCont`` block that
+names it.
 The catalog itself is one more opaque segment: when it is not at the end
 of the file its new offset is written back into the header's dword8.
 
@@ -337,7 +341,6 @@ def _rebuild_region(
     segments.sort(key=lambda segment: (segment[0], segment[1]))
     out = bytearray()
     cur = origin
-    placed: set[int] = set()
     catalog_at: int | None = None
     for start, end, kind, stream in segments:
         if start < cur:
@@ -359,10 +362,9 @@ def _rebuild_region(
             # its bytes where they are.
             out += data[start:end]
             cur = end
-        elif stream.seq in placed:
-            cur = end  # this piece already travels with its stream
+        elif start != stream.pieces[0].start:
+            cur = end  # this piece travels with its stream
         else:
-            placed.add(stream.seq)
             for piece in stream.pieces:
                 out += data[piece.start : piece.end]
             cur = end

@@ -370,7 +370,6 @@ fn rebuild_region(
     segments.sort_by_key(|&(start, end, _)| (start, end));
     let mut out = Vec::with_capacity(region_end.saturating_sub(origin) as usize);
     let mut cur = origin;
-    let mut placed = HashSet::new();
     let mut catalog_at = None;
     for (start, end, entry) in segments {
         let kind = if entry.is_some() { "piece" } else { "catalog" };
@@ -398,8 +397,9 @@ fn rebuild_region(
                 out.extend_from_slice(clip(data, start, end));
             }
             Some(entry) => {
-                // A later piece already travelled with its stream.
-                if placed.insert(entry.seq) {
+                // The stream goes where its opening bytes are; its other
+                // pieces travel with them.
+                if start == entry.pieces[0].start {
                     for piece in &entry.pieces {
                         out.extend_from_slice(clip(data, piece.start, piece.end()));
                     }
