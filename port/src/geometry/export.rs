@@ -90,8 +90,8 @@ use super::errors::{
     UNREADABLE_FILE,
 };
 use super::{
-    composite, display, e5_planar, face_gp, facets, grid, mesh, ply, pool, seebody_gp, store,
-    surface, unclassified,
+    composite, display, e5_planar, early_brep, face_gp, facets, grid, mesh, ply, pool, seebody_gp,
+    store, surface, unclassified,
 };
 
 /// The summary's schema version (twin: ``EXPORT_SCHEMA_VERSION``).
@@ -1278,7 +1278,8 @@ fn display_fallback(
         .map(|outcome| outcome.vertices.clone())
         .unwrap_or_default();
     let scan = display::scan_part(data, spans, &pool_vertices);
-    if let Some(body) = e5_planar::decode(data) {
+    // No standard E5 body: early-V5 parts keep the B-rep as a b3 record chain.
+    if let Some(body) = e5_planar::decode(data).or_else(|| early_brep::decode(data)) {
         return Ok(e5_planar_outcome(data, previous, scan, grid_scan, body));
     }
     if !scan.has_carriers() {

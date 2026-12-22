@@ -61,6 +61,7 @@ except ImportError:
 from catpart.geometry.errors import ExportError
 from catpart.geometry import (
     display,
+    early_brep,
     e5_planar,
     face_gp,
     facets,
@@ -1122,6 +1123,9 @@ def _display_fallback(
     previous_vertices = list(previous[1]) if previous is not None else []
     scan = display.scan_part(data, spans, previous_vertices)
     planar_body = e5_planar.decode(data)
+    if planar_body is None:
+        # Early-V5 parts keep the B-rep as a b3 record chain.
+        planar_body = early_brep.decode(data)
     if planar_body is not None:
         tree = display.scan_feature_tree(data)
         summary, _, _ = _display_summary(previous, scan, tree, grid_scan)
