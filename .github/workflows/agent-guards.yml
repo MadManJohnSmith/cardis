@@ -1,8 +1,8 @@
 # Guards for agent PRs (branches `agent/<agent-id>/<issue>-<slug>`):
 #
-# - scope (N-920, #941): every changed path is inside the closing issue's
-#   agent-spec; the `scope-override` label accepts an exception. An issue
-#   without an agent-spec has no scope to check, so the job says so and passes.
+# - scope (N-920, #941): every changed path is inside the agent-spec of an issue
+#   that the PR closes; the `scope-override` label accepts an exception. When no
+#   closed issue has an agent-spec the job says so and passes.
 # - claim (N-912, #940): the branch's agent holds the issue's live claim and
 #   the issue has no open blocker.
 # - ab-file (N-941, #953): a PR that touches the geometry, brep or exact-step
@@ -45,31 +45,32 @@ jobs:
       - name: Check changed paths against the issue's agent-spec
         env:
           GH_TOKEN: ${{ github.token }}
-          HEAD_REF: ${{ github.head_ref }}
         run: |
           base="$RUNNER_TEMP/base"
           git worktree add --quiet --detach "$base" HEAD^1
-          issue=$(printf '%s' "$HEAD_REF" | sed -nE 's#^agent/[^/]+/([0-9]+)-.*#\1#p')
-          test -n "$issue" || { echo "::error title=scope::branch does not name an issue"; exit 1; }
           python "$base/scripts/agents/check_scope.py" --repo "$GITHUB_WORKSPACE" \
-            --base HEAD^1 --head HEAD --issue "$issue" \
-            --event "$GITHUB_EVENT_PATH" --github-annotations
+            --base HEAD^1 --head HEAD --event "$GITHUB_EVENT_PATH" --github-annotations
 
   claim:
     name: claim (live claim, no open blocker)
     if: startsWith(github.head_ref, 'agent/')
     runs-on: ubuntu-latest
     steps:
+      # The event's base sha can predate the checkers; the merge's parent does not.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 2
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
       - name: Check the claim (standard library and gh only, no install)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python scripts/agents/check_claim_pr.py --event "$GITHUB_EVENT_PATH"
+        run: |
+          base="$RUNNER_TEMP/base"
+          git worktree add --quiet --detach "$base" HEAD^1
+          python "$base/scripts/agents/check_claim_pr.py" --event "$GITHUB_EVENT_PATH" \
+            --repo "$GITHUB_REPOSITORY"
 
   ab-file:
     name: A/B file (metric-touching PR)
