@@ -1361,6 +1361,27 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/n504_public_pairs.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.4
+status = "green"
+
+[[check]]
+script = "scripts/triage/n504_revision_pairs.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n806_public_search.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/probe_dyn127_lm_budget.py"
 args = ["--check"]
 corpus_free = true
