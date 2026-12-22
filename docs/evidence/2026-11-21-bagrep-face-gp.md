@@ -131,3 +131,11 @@ Exactly **13 row changes** corpus-wide — every one a `fail → pass` flip amon
 - **degenerate reading**: repeated INDEX (the probe's verdict arm), not zero area — §2.4 item 5 documents why.
 - **the array envelope** (`|w| <= 1e5`, denormals refused, all-finite required): the shipped hardening over the probe's head-only check — it is what refuses the junk arrays (§2.2) and it keeps the bbox finite (the PLY/JSON contracts).
 - **no-regret**: the route sits behind three earlier routes and only ever turns a `fail` row into a pass (13 dev flips) or leaves every byte identical; held-out untouched.
+
+## Correction (2026-12-21)
+
+#1119 replaces the framing law of this note. In a class record that starts
+at `lo`, the float count is at `lo+63`, the points start at `lo+79`, and the
+face records follow the vertex normals one after the other. The graphic
+attribute ends its own record; it does not open the next one. Nothing is
+found by a search. See `docs/evidence/2026-12-21-dyn-858-face-gp-law.md`.

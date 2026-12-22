@@ -256,6 +256,8 @@ pub struct BagrepFaceGp {
     pub sub_records_counter: usize,
     /// Their strict-gate passes.
     pub sub_records_counter_gated: usize,
+    /// The face records that the ``CATSurfacicRep`` spans declare.
+    pub declared_faces: usize,
 }
 
 /// The compact see-body block (W26, 2026-11-24) — the twin's
@@ -470,7 +472,9 @@ pub fn quality_block(summary: &ExportSummary) -> Quality {
         .collect();
     let mut guard_refused = 0;
     if let Some(block) = &summary.bagrep_face_gp {
-        guard_refused += block.guard_refused;
+        // A declared face that was not read, or that failed the gate, is lost too.
+        guard_refused +=
+            block.guard_refused + block.declared_faces.saturating_sub(block.sub_records_gated);
     }
     if let Some(block) = &summary.seebody_gp {
         guard_refused += block.records_total.saturating_sub(block.records_accepted);
@@ -1096,6 +1100,7 @@ fn face_gp_fallback(
             dedup_dropped: scan.dedup_dropped,
             sub_records_counter: scan.sub_records_counter,
             sub_records_counter_gated: scan.sub_records_counter_gated,
+            declared_faces: scan.declared_faces,
         }),
         seebody_gp: None,
         store_recovery: None,

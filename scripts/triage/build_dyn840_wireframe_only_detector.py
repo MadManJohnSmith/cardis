@@ -25,7 +25,7 @@ Face side, every face carrier a committed census walks:
   the longest stride-8 face-bound run (FBB);
 * ``face_gp_subrecords`` -- CAT3DFaceGP ``0x51`` / counter-table ``0x50``
   sub-record openings (``[20|30] 04 04 ff ff <BGR> [51|50]``) anywhere in the
-  file, by ``catpart.geometry.face_gp._subrecord_positions``: the face
+  file, by ``legacy_face_gp._subrecord_positions``: the face
   tessellation the bag-rep and compact see-body routes mesh.
 
 ``face_evidence`` (derived):
@@ -194,7 +194,7 @@ def measure_part(data) -> dict[str, int]:
             sys.path.insert(0, str(extra))
     import probe_reference_plane_only as probe
     from catpart.brep import curves
-    from catpart.geometry import face_gp
+    import legacy_face_gp
 
     records = curves.iter_curve_records(data, 0, len(data))
     fam = Counter(r.family for r in records)
@@ -204,7 +204,7 @@ def measure_part(data) -> dict[str, int]:
         **{f"curve_{f:x}": fam[f] for f in FAMILIES},
         "curve_decoded": sum(_decodes(r, data) for r in records),
         **{k: int(faces[k]) for k in FACES if k in faces},
-        "face_gp_subrecords": len(face_gp._subrecord_positions(data, 0, len(data))),
+        "face_gp_subrecords": len(legacy_face_gp._subrecord_positions(data, 0, len(data))),
     }
     return out
 
