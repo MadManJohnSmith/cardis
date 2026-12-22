@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/catpart-parser/main/src/catpart/schema/fitness-report-v0.json",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/cardis/main/src/catpart/schema/fitness-report-v0.json",
   "title": "catpart-fitness run report, schema v0",
   "description": "Full report of one catpart-fitness run (ADR-0001: a report per run, kept next to the committed history). It is the audit trail behind the appended history row: per-file classifications, per-split aggregates and the no-regret verdict. Classification vocabulary follows ticket #14 and the Clean parse definition in GLOSSARY.md: clean, schema-invalid (validated against the committed catpart-inspect schema - v1 as of ticket #23), not-catia-container (documented refusal for a file too short to contain a CATIA header), crash (catpart-inspect raised an unexpected exception), missing-invariant (output valid but a minimal invariant fails), plus unavailable for manifest rows whose file is not on disk (never parsed, counts against the rate denominator). Since ticket #33 it also carries the L2 geometry-sanity scalar (scalars.L2, pass/total over kind=part rows), the per-split l2 detail blocks and per-part l2 records; since ticket #58 scalars.L3 carries the construct-coverage scalar (resolved/total over the frozen 23-construct denominator, no split). Evolution is additive within a schema version: consumers must ignore properties they do not know.",
   "type": "object",
@@ -26,7 +26,7 @@
     "tool_version": {
       "type": "string",
       "minLength": 1,
-      "description": "catpart-parser package version that produced the report."
+      "description": "cardis package version (catpart-parser before 2.0.0a1) that produced the report."
     },
     "manifest_path": {
       "type": "string",

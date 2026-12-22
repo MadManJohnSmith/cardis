@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/catpart-parser/main/src/catpart/schema/export-summary-v1.json",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/cardis/main/src/catpart/schema/export-summary-v1.json",
   "title": "catpart-export output, schema v1",
   "description": "Version-1 summary emitted by `catpart-export <file>` on success (ticket #32), alongside the binary little-endian PLY it writes. The summary describes the decoded CATStdCont nested-store geometry (docs/evidence/2026-11-09-nested-store.md G1, 2026-11-09-vertex-pool.md G2, 2026-11-09-facet-semantics.md G3): the vertex pool in walk order, the triangles decoded under G3's pinned primitive semantics (0x4a/0x42 triangle strips with the alternating flip and phase reset per loop, 0x4c closed polygons fan-triangulated from the first corner, lexicographic-rank references, CCW winding preserved as decoded). Failure is not a summary: classified errors exit nonzero with an error_class JSON line on stderr (missing-geometry-store / undecoded-variant / malformed-*). Evolution is additive within a schema version: consumers must ignore properties they do not know.",
   "type": "object",

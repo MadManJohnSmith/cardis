@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/catpart-parser/main/src/catpart/schema/spec-tree-v1.json",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/cardis/main/src/catpart/schema/spec-tree-v1.json",
   "title": "catpart parametric spec-tree scan, schema v1",
   "description": "Output of catpart.parametric.scan_spec_tree: the ordered specification-tree items decoded from the measured framed-name records (docs/format/parametric-records.md; evidence docs/evidence/2026-12-06-spec-tree-forensics.md). Items are in byte order by offset. A parameter item carries the e6 value tag and the little-endian float64 value; every other item keeps its name with a null value and tag. No unit and no parent/child link is part of this schema: both are documented negatives (V-06, L-02).",
   "type": "object",

@@ -27,7 +27,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "agents" / "preflight.py"
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "preflight"
-REPO = "MadManJohnSmith/catpart-parser"
+REPO = "MadManJohnSmith/cardis"
 CLAIM_JQ = ".[] | {id, created_at, author_association, body} | @json"
 
 # Inside the live claims recorded on #937 (until 2026-12-14T04:21:35Z)

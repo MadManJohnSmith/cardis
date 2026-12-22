@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/catpart-parser/main/src/catpart/schema/agent-issue-spec-v0.json",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/cardis/main/src/catpart/schema/agent-issue-spec-v0.json",
   "title": "agent-spec block of a ready-for-agent issue, schema v0",
   "description": "The machine-readable part of a ready-for-agent issue (N-903, #935): one JSON object in a fenced ```agent-spec block of the issue body, read by scripts/agents/issue_spec.py. Format and field rules: docs/agents/agent-spec.md. Unlike the output schemas, additionalProperties is false: the block is hand-written input, so a misspelled key must fail instead of being ignored. Adding a field means editing this schema (and the doc) in the same commit; a breaking change makes a new agent-issue-spec-v1 schema and a new fence info string.",
   "type": "object",

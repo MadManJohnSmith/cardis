@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/catpart-parser/main/src/catpart/schema/fitness-history-row-v0.json",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/cardis/main/src/catpart/schema/fitness-history-row-v0.json",
   "title": "catpart-fitness history row, schema v0",
   "description": "One line of the committed append-only fitness/history.jsonl (ADR-0001): exactly one row per run, accepted or rejected, each recording the corpus digest so a corpus change visibly invalidates comparisons. The scalars carry the per-level L1/L2/L3 ladder (ADR-0001): L1 since Spec C, L2 since ticket #33, L3 (construct coverage) since ticket #58 with no dev/held-out split. Evolution is additive within a schema version: consumers must ignore properties they do not know, which is why additionalProperties stays true.",
   "type": "object",
@@ -26,7 +26,7 @@
     "tool_version": {
       "type": "string",
       "minLength": 1,
-      "description": "catpart-parser package version that produced the row (importlib.metadata; '0+unknown' when the package is not installed)."
+      "description": "cardis package version (catpart-parser before 2.0.0a1) that produced the row (importlib.metadata; '0+unknown' when the package is not installed)."
     },
     "corpus_digest": {
       "type": "string",

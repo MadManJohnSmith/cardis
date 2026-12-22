@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import claim  # noqa: E402
 from preflight import cites_issue  # noqa: E402
 
-DEFAULT_REPO = "MadManJohnSmith/catpart-parser"
+DEFAULT_REPO = "MadManJohnSmith/cardis"
 
 
 def _rows(runner: claim.Runner, path: str, jq: str) -> list[dict]:
