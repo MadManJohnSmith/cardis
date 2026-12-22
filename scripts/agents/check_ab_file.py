@@ -10,8 +10,10 @@ PR's merge base and ``head7`` a commit of the PR, with at least one row and no
 ``owner-approved`` label accepts an exception.
 
 Usage:
-    check_ab_file.py --base <merge base> --head <sha> [--event PATH]
-                     [--github-annotations] [--repo PATH]
+    check_ab_file.py --base <target branch or sha> [--head <PR tip>]
+                     [--event PATH] [--github-annotations] [--repo PATH]
+
+On a GitHub merge commit that is ``--base HEAD^1 --head HEAD^2``.
 
 Exit 0 when the check passes (or is overridden), 1 when it fails, 2 on a
 usage error. Standard library only.
@@ -57,10 +59,11 @@ def ab_problem(text: str) -> str | None:
 
 
 def findings(base: str, head: str, root: Path) -> list[str]:
+    base = git("merge-base", base, head, root=root).decode().strip()
     changed = changes(base, head, root)
     if not any(regex.match(change.path) for change in changed for regex in WATCHED):
         return []
-    base7 = git("rev-parse", base, root=root).decode()[:7]
+    base7 = base[:7]
     # Only the PR's own commits: base-against-base always shows 0 losses.
     commits = {sha[:7] for sha in git("rev-list", f"{base}..{head}", root=root).decode().split()}
     results = [
@@ -79,8 +82,8 @@ def findings(base: str, head: str, root: Path) -> list[str]:
 
 def main(argv: Iterable[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--base", default="HEAD^1")
-    ap.add_argument("--head", default="HEAD")
+    ap.add_argument("--base", required=True, help="target branch; its merge base with head is used")
+    ap.add_argument("--head", default="HEAD", help="tip of the PR branch (default HEAD)")
     ap.add_argument("--event")
     ap.add_argument("--github-annotations", action="store_true")
     ap.add_argument("--repo", type=Path, default=ROOT)

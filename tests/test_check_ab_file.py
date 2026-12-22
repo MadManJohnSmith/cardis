@@ -47,11 +47,15 @@ def check(tmp_path: Path):
         *,
         source: str = "src/catpart/geometry/x.py",
         labels: tuple[str, ...] = (),
+        main_moves: bool = False,
     ) -> int:
         root = tmp_path / "repo"
         root.mkdir()
         git(root, "init", "-q")
-        base = commit(root, {source: "X = 1\n"})
+        base = target = commit(root, {source: "X = 1\n"})
+        if main_moves:
+            target = commit(root, {"src/catpart/geometry/other.py": "Y = 1\n"})
+            git(root, "checkout", "-q", "--detach", base)
         head = commit(root, {source: "X = 2\n"})
         if ab:
             names = {name.format(base=base[:7], head=head[:7]): text for name, text in ab.items()}
@@ -62,7 +66,7 @@ def check(tmp_path: Path):
             encoding="utf-8",
         )
         return guard.main(
-            ["--repo", str(root), "--base", base, "--head", head, "--event", str(event)]
+            ["--repo", str(root), "--base", target, "--head", head, "--event", str(event)]
         )
 
     return _check
@@ -87,6 +91,10 @@ def test_the_owner_label_accepts_an_exception(check) -> None:
 def test_a_result_with_no_losses_passes(check) -> None:
     # Sample tables share the prefix and are not results.
     assert check({"ab-{base}-{head}-dyn126.csv": SAME, "ab-n429-parts.csv": "sha256\nabc\n"}) == 0
+
+
+def test_the_merge_base_is_used_when_main_has_moved(check) -> None:
+    assert check({"ab-{base}-{head}-dyn126.csv": SAME}, main_moves=True) == 0
 
 
 @pytest.mark.parametrize(
