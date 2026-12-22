@@ -71,8 +71,8 @@ approximation; a writer fix needs explicit `PCURVE` emission, not done here.
 
 ## What this does not show
 
-* Only these nine parts and the dyn126 sample were measured; the Dev headline
-  moves only at the next full run. Other STEP readers were not tried.
+* Only the 675 parts of the A/B and the dyn126 sample were measured; the Dev
+  headline moves only at the next full run. Other STEP readers were not tried.
 * The two negatives are diagnosed, not proven impossible: a corner-slide
   policy and explicit pcurves would each need their own pre-registered metric.
 
@@ -84,4 +84,4 @@ when the writer can emit pcurves; both are measured in the per-part rows.
 ## Sources
 
 `docs/evidence/data/n452-wire-causes.csv`: one row per part with the bad
-faces, surface, status, cause and outcome.
+faces, surface, status, cause and outcome. The two `ab-*.csv` files are the A/B rows.
