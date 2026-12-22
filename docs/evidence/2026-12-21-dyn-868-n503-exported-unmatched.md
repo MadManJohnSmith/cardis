@@ -35,7 +35,8 @@ nearest same-type exported face and both parameter sets with the measured
 angle and distance. For each unpaired solid it also matches the one exported
 solid with the closest face count, one face to one face, without the
 face-count gate (`ungated_halfcyl`) - report only, the gate itself is not
-bypassed. For these solids it probes the nearest face of face 0 only.
+bypassed. For these solids it probes only face 0, and only against that
+exported solid.
 
 One process on the build VM, under `cb-slot`:
 
@@ -102,8 +103,8 @@ faces are credited (every half-cylinder credit here is a strict pair);
 unpaired and carry 64,928 faces. Matched one face to one face with the
 exported solid of the closest face count, only 2,384 of them would be
 credited without the face-count gate. Face 0 was the only face probed for a
-nearest miss: 3,056 of the solids have no exported face of its type and in
-the other 1,344 the nearest one is in the hopeless band. The count direction
+nearest miss: for 3,056 of the solids that exported solid has no face of its
+type, and for the other 1,344 the nearest one is in the hopeless band. The count direction
 is our solid carrying fewer faces:
 2,688 solids differ by -12, 1,344 by -4 and 368 by -2. This is a content
 gap, not a parameter gap. Worked example 1: `1d32095376dc`, oracle solid
@@ -144,7 +145,8 @@ solid grouping: up to 68,508 faces.
 - The count-gate figure is a lower bound: it is a strict match against one
   exported solid per oracle solid, not against all the solids of the product
   and without the half-cylinder credit that `pair_solids` gives.
-  `not_fixable` is what is left after it, so it is an upper bound.
+  `not_fixable` and `no_counterpart` are what is left after it, so both are
+  upper bounds.
 - Only products with at least one emitting stem are in scope, and only
   solids the W9 join owns; repeated instances of one CATPart share the
   export, so per-solid numbers are instance counts, not distinct geometry.
