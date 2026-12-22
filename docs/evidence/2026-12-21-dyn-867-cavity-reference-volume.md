@@ -3,6 +3,7 @@ sources:
   - docs/evidence/data/dyn-867-cavity-parts.csv
   - docs/evidence/data/dyn-867-cavity-shells.csv
   - docs/evidence/data/dyn-867-cavity-summary.csv
+  - docs/evidence/data/ab-c803031-26402b6-multishell-and-regression.csv
 ---
 # dyn-867: which inner shells are cavities (2026-12-21)
 
@@ -52,6 +53,11 @@ them have a closed shell inside another one, 28 inner shells in total:
   `extract_closed_components` wrote all 28 as voids. Now the 4 are voids and the
   24 are solids of their own.
 
+An exact A/B before and after the change has the same result in 340 of 340
+parts: the 153 with more than one closed shell and 187 [derived: 340 - 153]
+others. The exporter refuses the 5 parts with inner shells before Rule 3,
+for unfitted faces or an edge spline over the limit.
+
 [ADR-0012](../adr/0012-the-file-winding-says-what-is-a-cavity.md) has the
 decision.
 
@@ -73,6 +79,7 @@ shell.
 - `docs/evidence/data/dyn-867-cavity-parts.csv` (one row per part with several closed shells)
 - `docs/evidence/data/dyn-867-cavity-shells.csv` (one row per shell of those parts)
 - `docs/evidence/data/dyn-867-cavity-summary.csv`
+- `docs/evidence/data/ab-c803031-26402b6-multishell-and-regression.csv` (the A/B)
 - `scripts/triage/dyn_867_cavity_census.py`
 - `docs/adr/0006-preregistered-occt-exact-step-metric.md`
 - `docs/evidence/2026-12-17-dyn-854-n308-top02-lump-grouping.md` (no record that groups shells)

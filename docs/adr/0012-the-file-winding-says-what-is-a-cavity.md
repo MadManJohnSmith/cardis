@@ -29,8 +29,10 @@ and [`src/catpart/brep/exact_solid.py`](../../src/catpart/brep/exact_solid.py).
 Measured on the Dev parts
 ([dyn-867](../evidence/2026-12-21-dyn-867-cavity-reference-volume.md)): 28 inner
 shells in 5 parts. 4 are stored inward, all in `995383c2e6aa`; the other 24 are
-stored outward. The 5 parts are refused before Rule 3 for other reasons, so the
-exact rate does not move.
+stored outward. An exact A/B of 340 parts, among them the 153 with more than one
+closed shell, has 0 changes
+([rows](../evidence/data/ab-c803031-26402b6-multishell-and-regression.csv)). The
+5 parts are refused before Rule 3 for other reasons.
 
 ## Considered Options
 
