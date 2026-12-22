@@ -50,9 +50,9 @@ available on the machine of this run.
 | parts whose mesh is untrimmed surface patches | 31 | 6 |
 | open edges of the 25 parts that change route | 16896 | 996 |
 | of those parts, closed meshes | 0 | 20 |
-| bag-rep arrays read as points | 29 | 4 |
+| bag-rep arrays read as points | 29 | 5 |
 | parts whose points come from f32 runs | 8 | 1 |
-| points in the display sidecar | 4533 | 3817 |
+| points in the display sidecar | 4533 | 3821 |
 <!-- dyn-891:result-table:end -->
 
 No part gains or loses L2, and no other part that passes changes its route.
