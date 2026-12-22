@@ -272,9 +272,9 @@ def stored_pieces(
         members_of[position].append(index)
     whole = {owner[index] for index in taken}
     for position in sorted({owner[n] for index in taken for n in neighbours(index)} - whole):
-        entity = fitted[groups[position].face_id, groups[position].component_id].entity
+        surface = fitted.get((groups[position].face_id, groups[position].component_id))
         for number in sorted(right.get(position, ())):
-            if stored[number].entity == entity and all(
+            if surface and stored[number].entity == surface.entity and all(
                 mesh.corners_on(index, number) for index in members_of[position]
             ):
                 pieces.append((stored[number], members_of[position]))
