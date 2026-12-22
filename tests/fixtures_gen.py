@@ -3260,6 +3260,13 @@ def seebody_face(
     return out + bytes([0, mark, 4, 4, 0xFF, opacity, blue, green, red])
 
 
+def seebody_unclosed_face(n_tris: int) -> bytes:
+    """The head of a face record that declares ``n_tris`` triangles it lacks."""
+    head = seebody_face([()], escape=True)
+    at = head.index(b"\xff\x01\x00\x00\x00")
+    return head[: at + 1] + struct.pack("<I", n_tris) + head[at + 5 : -9]
+
+
 def seebody_normals(count: int, shapes=None) -> bytes:
     """``count`` normals along z: every x and y, or a 4-bit shape for each."""
     if not count:

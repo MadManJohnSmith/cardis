@@ -20,6 +20,7 @@ from fixtures_gen import (
     seebody_face,
     seebody_node,
     seebody_normals,
+    seebody_unclosed_face,
 )
 
 TETRA = [(0.0, 0.0, 0.0), (10.0, 0.0, 0.0), (0.0, 10.0, 0.0), (0.0, 0.0, 10.0)]
@@ -326,12 +327,20 @@ def test_the_points_of_a_node_are_not_searched_for_another() -> None:
     assert counts(seebody_gp.scan_part(outer + tetra())) == (2, 1, 1)
 
 
-def test_a_part_with_many_broken_nodes_is_refused() -> None:
-    # Each one could cost a read of the rest of the part.
+def test_nodes_that_read_the_same_bytes_again_and_again_refuse_the_part() -> None:
+    # Good points and a face with more triangles than bytes of its own: each
+    # node reads the rest of the part and fails.
+    endless = tetra(seebody_unclosed_face(3000))
+    good = bytes(9000) + tetra()
+    assert counts(seebody_gp.scan_part(endless * 2 + good)) == (3, 1, 1)
+    assert seebody_gp.scan_part(endless * 4 + good) is None
+
+
+def test_many_nodes_that_do_not_read_do_not_refuse_the_part() -> None:
     broken = tetra().replace(struct.pack("<I", 12), struct.pack("<I", 13), 1)
-    few = broken * (seebody_gp.MAX_BAD_NODES - 1)
-    assert counts(seebody_gp.scan_part(few + tetra())) == (1, 1, 1)
-    assert seebody_gp.scan_part(few + broken + tetra()) is None
+    assert counts(seebody_gp.scan_part(broken * 40 + tetra())) == (1, 1, 1)
+    unclosed = tetra(seebody_face(TETRA_TRIS, mark=0))
+    assert counts(seebody_gp.scan_part(unclosed * 40 + tetra())) == (41, 1, 1)
 
 
 def test_the_viewer_crease_fixture_decodes_two_native_colors(tmp_path) -> None:

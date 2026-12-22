@@ -41,30 +41,35 @@ fn take(data: &[u8], at: &mut usize, width: usize, n: u64) -> Option<Vec<u32>> {
     })
 }
 
-/// The body at ``at``, or ``None`` when its counts do not fit before ``end``.
+/// The body at ``at``, ``None`` when its counts do not fit before ``end``,
+/// and where the reading stopped.
 #[must_use]
 pub fn read_body(
     data: &[u8],
     mut at: usize,
     end: usize,
     width: usize,
-    n_tris: u32,
-    n_strips: u32,
-    n_fans: u32,
-) -> Option<FaceBody> {
+    counts: [u32; 3],
+) -> (Option<FaceBody>, usize) {
     let data = &data[..end.min(data.len())];
+    let body = body_at(data, &mut at, width, counts);
+    (body, at)
+}
+
+fn body_at(data: &[u8], at: &mut usize, width: usize, counts: [u32; 3]) -> Option<FaceBody> {
+    let [n_tris, n_strips, n_fans] = counts;
     let n_corners = 3 * u64::from(n_tris);
     if n_corners.max(u64::from(n_strips) + u64::from(n_fans)) > MAX_STREAM {
         return None;
     }
-    let corners = take(data, &mut at, width, n_corners)?;
+    let corners = take(data, at, width, n_corners)?;
     let mut loops = |n: u32| -> Option<Vec<Vec<u32>>> {
-        let counts = take(data, &mut at, width, u64::from(n))?;
+        let counts = take(data, at, width, u64::from(n))?;
         let total: u64 = counts.iter().map(|&count| u64::from(count)).sum();
         if total > MAX_STREAM {
             return None;
         }
-        let values = take(data, &mut at, width, total)?;
+        let values = take(data, at, width, total)?;
         let mut rest = values.as_slice();
         Some(
             counts
@@ -79,7 +84,7 @@ pub fn read_body(
     };
     let strips = loops(n_strips)?;
     let fans = loops(n_fans)?;
-    let tail = data.get(at..at + TAIL_BYTES)?;
+    let tail = data.get(*at..*at + TAIL_BYTES)?;
     let known = match tail[1] {
         0x20 | 0x30 => tail[5] == 0xff,
         flag => flag == 0xb0,
@@ -88,7 +93,7 @@ pub fn read_body(
         corners,
         strips,
         fans,
-        end: at + TAIL_BYTES,
+        end: *at + TAIL_BYTES,
         closed: tail[0] == 0 && tail[4] == 0xff && known,
         rgb: [tail[8], tail[7], tail[6]],
     })

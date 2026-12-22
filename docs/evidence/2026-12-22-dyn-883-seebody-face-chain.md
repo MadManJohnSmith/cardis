@@ -35,7 +35,8 @@ python scripts/triage/build_dyn883_seebody_face_chain.py --check
 
 1,319 of the 1,381 Dev parts were read. The other 62 were not available on the
 machine of this run: their source repositories store them in Git LFS, and the
-download did not match the manifest.
+download did not match the manifest. The review of the pull request (#1182) ran
+the builder on all 1,381 parts and got the same 124 rows.
 
 ## Result
 
@@ -92,8 +93,8 @@ and Rule 3 fails. The mesh is right and the solid did not change.
 
 - The published rates do not move here. They move with the next full run
   (ADR-0001).
-- The 62 parts that were not read. The parts of this route in the fitness
-  report `20261212T020324Z-9a461f` are all in the CSV.
+- An exact STEP run of the 62 parts that this machine lacks. None of them has a
+  node.
 - No Dev part has a `CATSurfacicRep` record with strips and fans together. The
   order of the count tables there is taken from the see-body records, where
   records with both read and end with their attribute.

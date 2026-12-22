@@ -181,7 +181,7 @@ def _read_record(data, start: int, end: int) -> SubRecord:
         return SubRecord(flag=flag)
     kind, n_tris, n_strips, n_fans = _HEADER.unpack_from(data, start + HEADER_AT)
     sub = SubRecord(flag=flag, kind=kind, n_tris=n_tris, n_strips=n_strips, n_fans=n_fans)
-    body = read_body(data, stream, end, 2, n_tris, n_strips, n_fans)
+    body, _ = read_body(data, stream, end, 2, n_tris, n_strips, n_fans)
     if body is None:
         return sub
     corners = [value // 3 for value in body.corners]

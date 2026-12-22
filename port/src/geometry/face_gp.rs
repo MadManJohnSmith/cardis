@@ -176,7 +176,8 @@ fn read_record(data: &[u8], start: usize, end: usize) -> SubRecord {
         n_fans: header(3),
         ..SubRecord::default()
     };
-    let Some(body) = read_body(data, stream, end, 2, sub.n_tris, sub.n_strips, sub.n_fans) else {
+    let counts = [sub.n_tris, sub.n_strips, sub.n_fans];
+    let (Some(body), _) = read_body(data, stream, end, 2, counts) else {
         return sub;
     };
     sub.triangles = body

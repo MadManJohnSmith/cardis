@@ -26,9 +26,9 @@ const CGR_HEADER_SIG: &[u8] = b"\xa5\xd4\x68\x53";
 const NO_NAME: u16 = 0xffff;
 const MAX_VERTS: usize = 3_000_000;
 const MAX_FACES: usize = 1_000_000;
-/// Heads whose points do not fit, in one part. A part with this many is
-/// corrupt and is refused, because each can cost a read of the rest of it.
-const MAX_BAD_NODES: usize = 16;
+/// The limit for the bytes of failed reads, in sizes of the part (the twin's
+/// ``MAX_REREAD``).
+const MAX_REREAD: usize = 2;
 
 /// One part's compact see-body decode — the twin's
 /// :class:`catpart.geometry.seebody_gp.SeeBodyScan` dataclass.
@@ -137,12 +137,15 @@ struct Head {
 }
 
 struct Node {
-    /// The declared points; ``None`` writes nothing.
-    elems: Vec<Option<Point>>,
-    /// Where the points end: the search for the next node goes on from here.
+    /// The declared points; ``None`` writes nothing. The whole list is
+    /// ``None`` when the points do not fit.
+    elems: Option<Vec<Option<Point>>>,
+    /// Where the search for the next node goes on: after the points that fit.
     end: usize,
     /// The first face record; ``None`` when no layout of the normals has one.
     first_face: Option<usize>,
+    /// The bytes of the points and of the first face that did not read.
+    wasted: usize,
 }
 
 /// The head of a node at ``start``, or ``None`` when it is not one.
@@ -186,21 +189,33 @@ fn find_cgr_nodes(data: &[u8], mut pos: usize) -> Option<Head> {
     None
 }
 
-/// The node after ``head``, or ``None`` when its points do not fit.
-fn node_at(data: &[u8], head: &Head) -> Option<Node> {
+/// The node after ``head``.
+fn node_at(data: &[u8], head: &Head) -> Node {
     let read = if head.full_write {
         all_points
     } else {
         shaped_points
     };
-    let (elems, end) = read(data, head.points_at, head.n_verts)?;
-    Some(Node {
+    let (elems, end) = read(data, head.points_at, head.n_verts);
+    if elems.is_none() {
+        return Node {
+            elems,
+            end: head.points_at,
+            first_face: None,
+            wasted: end - head.points_at,
+        };
+    }
+    let (first_face, wasted) = if head.n_faces > 0 {
+        first_face(data, end, head.n_verts)
+    } else {
+        (None, 0)
+    };
+    Node {
         elems,
         end,
-        first_face: (head.n_faces > 0)
-            .then(|| first_face(data, end, head.n_verts))
-            .flatten(),
-    })
+        first_face,
+        wasted,
+    }
 }
 
 fn floats(raw: &[u8]) -> impl Iterator<Item = f64> + '_ {
@@ -210,43 +225,52 @@ fn floats(raw: &[u8]) -> impl Iterator<Item = f64> + '_ {
         .map(|&word| f64::from(f32::from_le_bytes(word)))
 }
 
-type Region = (Vec<Option<Point>>, usize);
+/// The points, ``None`` when they do not fit, and where the reading stopped.
+type Region = (Option<Vec<Option<Point>>>, usize);
 
 /// Points with a 2-bit shape each; the write count is the gate.
-fn shaped_points(data: &[u8], tab_start: usize, n_verts: usize) -> Option<Region> {
+fn shaped_points(data: &[u8], tab_start: usize, n_verts: usize) -> Region {
     let words_at = tab_start + n_verts.div_ceil(4);
-    let table = data.get(tab_start..words_at)?;
+    let (Some(table), Some(count)) = (data.get(tab_start..words_at), bytes(data, words_at)) else {
+        return (None, tab_start);
+    };
     let shape = |i: usize| SHAPES[usize::from(table[i / 4] >> (2 * (i % 4)) & 3)];
     let written: usize = (0..n_verts).map(shape).sum();
-    if u32::from_le_bytes(bytes(data, words_at)?) as usize != written {
-        return None;
-    }
     let start = words_at + 4;
     let end = start + 4 * written;
-    let mut words = floats(data.get(start..end)?);
+    let words = data
+        .get(start..end)
+        .filter(|_| u32::from_le_bytes(count) as usize == written);
+    let Some(words) = words else {
+        return (None, start);
+    };
+    let mut words = floats(words);
     let mut point = [0.0; 3];
     let mut elems = Vec::with_capacity(n_verts);
     for i in 0..n_verts {
         let writes = shape(i);
-        for value in &mut point[3 - writes..] {
-            *value = words.next()?;
+        for (value, word) in point[3 - writes..].iter_mut().zip(&mut words) {
+            *value = word;
         }
-        if !point.iter().all(|&value| nice(value)) {
-            return None;
+        if writes > 0 && !point.iter().all(|&value| nice(value)) {
+            return (None, end);
         }
         elems.push((writes > 0).then_some(point.into()));
     }
-    Some((elems, end))
+    (Some(elems), end)
 }
 
-fn all_points(data: &[u8], start: usize, n_verts: usize) -> Option<Region> {
+fn all_points(data: &[u8], start: usize, n_verts: usize) -> Region {
     let end = start + 12 * n_verts;
-    let words: Vec<f64> = floats(data.get(start..end)?).collect();
-    if !words.iter().all(|&value| nice(value)) {
-        return None;
+    let Some(raw) = data.get(start..end) else {
+        return (None, start);
+    };
+    if !floats(raw).all(nice) {
+        return (None, end);
     }
+    let words: Vec<f64> = floats(raw).collect();
     let points = words.as_chunks::<3>().0.iter();
-    Some((points.map(|&point| Some(point.into())).collect(), end))
+    (Some(points.map(|&point| Some(point.into())).collect()), end)
 }
 
 /// The bytes of a reference to one of ``n_verts`` points.
@@ -254,12 +278,19 @@ fn width(n_verts: usize) -> usize {
     if n_verts <= 255 { 1 } else { 2 }
 }
 
-/// The first face record: the layout of the normals is the one that has it.
-fn first_face(data: &[u8], p: usize, n_verts: usize) -> Option<usize> {
-    after_normals(data, p, n_verts)?
-        .into_iter()
-        .flatten()
-        .find(|&after| face_at(data, after, width(n_verts)).is_some())
+/// The first face record, and the bytes of the ones that did not read. The
+/// layout of the normals is the one that has a face after it.
+fn first_face(data: &[u8], p: usize, n_verts: usize) -> (Option<usize>, usize) {
+    let mut wasted = 0;
+    let layouts = after_normals(data, p, n_verts).into_iter().flatten();
+    for after in layouts.flatten() {
+        let (face, reached) = face_at(data, after, width(n_verts));
+        if face.is_some() {
+            return (Some(after), wasted);
+        }
+        wasted += reached - after;
+    }
+    (None, wasted)
 }
 
 /// Where the texture coordinates and the normals can end. The twin's
@@ -341,8 +372,21 @@ struct Face {
     body: FaceBody,
 }
 
-/// The face record at ``start``, or ``None`` when it does not fit.
-fn face_at(data: &[u8], start: usize, width: usize) -> Option<Face> {
+/// The face record at ``start``, ``None`` when it does not close, and where
+/// the reading stopped.
+fn face_at(data: &[u8], start: usize, width: usize) -> (Option<Face>, usize) {
+    let Some((normal, body_at, counts)) = face_head(data, start) else {
+        return (None, start);
+    };
+    let (body, reached) = read_body(data, body_at, data.len(), width, counts);
+    let face = body
+        .filter(|body| body.closed)
+        .map(|body| Face { normal, body });
+    (face, reached)
+}
+
+/// Normal, start of the body and its counts.
+fn face_head(data: &[u8], start: usize) -> Option<(Option<[i16; 3]>, usize, [u32; 3])> {
     let flag = *data.get(start)?;
     if flag != FLAG_PLANAR && flag != FLAG_CURVED {
         return None;
@@ -370,9 +414,11 @@ fn face_at(data: &[u8], start: usize, width: usize) -> Option<Face> {
         normal = Some([0, 2, 4].map(|k| i16::from_le_bytes([raw[k], raw[k + 1]])));
         p += 6;
     }
-    let counts = [n_tris, n_strips, n_fans].map(|count| count as u32);
-    let body = read_body(data, p, data.len(), width, counts[0], counts[1], counts[2])?;
-    body.closed.then_some(Face { normal, body })
+    Some((
+        normal,
+        p,
+        [n_tris, n_strips, n_fans].map(|count| count as u32),
+    ))
 }
 
 /// The triangles in point ranks and the collapsed ones, or ``None`` if the
@@ -436,17 +482,17 @@ pub fn scan_part(data: &[u8]) -> Option<SeeBodyScan> {
         degenerate_filtered: 0,
     };
     let mut pos = 0;
-    let mut bad_nodes = 0;
+    let mut wasted = 0;
     while let Some(head) = find_cgr_nodes(data, pos) {
-        let Some(node) = node_at(data, &head) else {
-            bad_nodes += 1;
-            if bad_nodes == MAX_BAD_NODES {
-                return None;
-            }
-            pos = head.points_at;
+        if wasted > MAX_REREAD * data.len() {
+            return None;
+        }
+        let node = node_at(data, &head);
+        wasted += node.wasted;
+        pos = node.end;
+        let Some(elems) = node.elems else {
             continue;
         };
-        pos = node.end;
         scan.nodes += 1;
         scan.full_write_nodes += usize::from(head.full_write);
         scan.records_total += head.n_faces;
@@ -454,12 +500,14 @@ pub fn scan_part(data: &[u8]) -> Option<SeeBodyScan> {
             continue;
         };
         let width = width(head.n_verts);
-        let mut resolver = Resolver::new(&node.elems);
+        let mut resolver = Resolver::new(&elems);
         let mut guard = EdgeGuard::default();
         let base = scan.vertices.len() as u32;
         let before = scan.triangles.len();
         for _ in 0..head.n_faces {
-            let Some(face) = face_at(data, cur, width) else {
+            let (face, reached) = face_at(data, cur, width);
+            let Some(face) = face else {
+                wasted += reached - cur;
                 break;
             };
             scan.records_exact_close += 1;

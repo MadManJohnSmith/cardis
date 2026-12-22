@@ -38,8 +38,8 @@ reference to a point that writes nothing is the point before it. A run of
 those at the start of a node is the initial state, the origin, which joins the
 points only when a record uses it.
 
-A node whose points do not fit its own counts is skipped, and a part with
-``MAX_BAD_NODES`` of those is refused. In a node, a record
+A node whose points do not fit its own counts is skipped, and the search goes on
+right after its head (see ``MAX_REREAD``). In a node, a record
 that does not fit its counts or does not end with its attribute ends the walk:
 the faces that were declared and not read are counted (``records_total``
 against ``records_exact_close``). A face that reads but does not pass the
@@ -72,10 +72,10 @@ SHAPES = {0: 3, 1: 0, 2: 1, 3: 2}
 MAX_VERTS = 3_000_000
 MAX_FACES = 1_000_000
 
-#: Heads whose points do not fit, in one part. No available Dev part has more
-#: than one. Each can cost a read of the rest of the part, so a part with this
-#: many is corrupt and is refused.
-MAX_BAD_NODES = 16
+#: Points that do not fit and face records that do not close can be read again
+#: by the next node. When they add up to more than this many times the size of
+#: the part, it is corrupt and is refused.
+MAX_REREAD = 2
 
 NODE_MAGIC = b"\x04\x04\xfd\xff\x00\x00\x00\x01\x00"
 #: The two bytes before the counts of a node.
@@ -126,12 +126,15 @@ class _Head:
 
 @dataclasses.dataclass(frozen=True)
 class _Node:
-    #: ``(shape, point)`` per declared point; ``None`` writes nothing.
-    elems: list
-    #: Where the points end: the search for the next node goes on from here.
+    #: ``(shape, point)`` per declared point; ``None`` writes nothing. The whole
+    #: list is ``None`` when the points do not fit.
+    elems: list | None
+    #: Where the search for the next node goes on: after the points that fit.
     end: int
     #: The first face record; ``None`` when no layout of the normals has one.
     first_face: int | None
+    #: The bytes of the points and of the first face that did not read.
+    wasted: int
 
 
 def _head_at(data: bytes, start: int) -> _Head | None:
@@ -164,30 +167,32 @@ def _find_cgr_nodes(data: bytes, pos: int) -> _Head | None:
     return None
 
 
-def _node_at(data: bytes, head: _Head) -> _Node | None:
-    """The node after ``head``, or ``None`` when its points do not fit."""
+def _node_at(data: bytes, head: _Head) -> _Node:
+    """The node after ``head``."""
     read = _all_points if head.full_write else _shaped_points
-    region = read(data, head.points_at, head.n_verts)
-    if region is None:
-        return None
-    elems, end = region
-    first_face = _try(_first_face, data, end, head.n_verts) if head.n_faces else None
-    return _Node(elems, end, first_face)
+    elems, end = read(data, head.points_at, head.n_verts)
+    if elems is None:
+        return _Node(None, head.points_at, None, end - head.points_at)
+    first_face, wasted = _first_face(data, end, head.n_verts) if head.n_faces else (None, 0)
+    return _Node(elems, end, first_face, wasted)
 
 
 def _shaped_points(data: bytes, tab_start: int, n_verts: int):
-    """Points with a 2-bit shape each; the write count is the gate."""
+    """Points with a 2-bit shape each, and where the reading stopped.
+
+    The points are ``None`` when they do not fit; the write count is the gate.
+    """
     n = len(data)
     tab_len = (n_verts + 3) // 4
     wc_pos = tab_start + tab_len
     if wc_pos + 4 > n:
-        return None
+        return None, tab_start
     wc = struct.unpack_from("<I", data, wc_pos)[0]
     slots = [(byte >> shift) & 3 for byte in data[tab_start:wc_pos] for shift in (0, 2, 4, 6)]
     slots = slots[:n_verts]
-    if wc != sum(SHAPES[v] for v in slots) or wc_pos + 4 + 4 * wc > n:
-        return None
     fp = wc_pos + 4
+    if wc != sum(SHAPES[v] for v in slots) or fp + 4 * wc > n:
+        return None, fp
     x = y = z = 0.0
     elems = []
     for v in slots:
@@ -203,18 +208,19 @@ def _shaped_points(data: bytes, tab_start: int, n_verts: int):
             (z,) = struct.unpack_from("<f", data, fp)
         fp += 4 * sh
         if not (composite._nice(x) and composite._nice(y) and composite._nice(z)):
-            return None
+            return None, wc_pos + 4 + 4 * wc
         elems.append((v, (x, y, z)))
     return elems, fp
 
 
 def _all_points(data: bytes, start: int, n_verts: int):
+    """The same as :func:`_shaped_points`, for points that write every float."""
     end = start + 12 * n_verts
     if end > len(data):
-        return None
+        return None, start
     points = list(struct.iter_unpack("<fff", data[start:end]))
     if not all(composite._nice(value) for point in points for value in point):
-        return None
+        return None, end
     return [(0, point) for point in points], end
 
 
@@ -223,12 +229,18 @@ def _width(n_verts: int) -> int:
     return 1 if n_verts <= 255 else 2
 
 
-def _first_face(data: bytes, p: int, n_verts: int) -> int | None:
-    """The first face record: the layout of the normals is the one that has it."""
-    for after in _after_normals(data, p, n_verts):
-        if _try(_face_at, data, after, _width(n_verts)) is not None:
-            return after
-    return None
+def _first_face(data: bytes, p: int, n_verts: int) -> tuple[int | None, int]:
+    """The first face record, and the bytes of the ones that did not read.
+
+    The layout of the normals is the one that has a face after it.
+    """
+    wasted = 0
+    for after in _try(_after_normals, data, p, n_verts) or []:
+        face, reached = _face_at(data, after, _width(n_verts))
+        if face is not None:
+            return after, wasted
+        wasted += reached - after
+    return None, wasted
 
 
 def _after_normals(data: bytes, p: int, n_verts: int) -> list[int]:
@@ -322,8 +334,21 @@ class _Face:
     body: FaceBody
 
 
-def _face_at(data: bytes, start: int, width: int) -> _Face | None:
-    """The face record at ``start``, or ``None`` when it does not fit."""
+def _face_at(data: bytes, start: int, width: int) -> tuple[_Face | None, int]:
+    """The face record at ``start``, ``None`` when it does not close, and where
+    the reading stopped."""
+    head = _try(_face_head, data, start)
+    if head is None:
+        return None, start
+    flag, normal, body_at, counts = head
+    body, reached = read_body(data, body_at, len(data), width, *counts)
+    if body is None or not body.closed:
+        return None, reached
+    return _Face(flag, normal, body), reached
+
+
+def _face_head(data: bytes, start: int):
+    """Flag, normal, start of the body and its counts, or ``None``."""
     flag = data[start]
     if flag not in (FLAG_PLANAR, FLAG_CURVED):
         return None
@@ -342,10 +367,7 @@ def _face_at(data: bytes, start: int, width: int) -> _Face | None:
     if flag == FLAG_PLANAR:
         normal = struct.unpack_from("<3h", data, p)
         p += 6
-    body = read_body(data, p, len(data), width, n_tris, n_strips, n_fans)
-    if body is None or not body.closed:
-        return None
-    return _Face(flag, normal, body)
+    return flag, normal, p, (n_tris, n_strips, n_fans)
 
 
 def _face_triangles(face: _Face, resolver: _KeepResolver, points):
@@ -383,14 +405,14 @@ def _scan(data: bytes) -> SeeBodyScan | None:
     nodes = full_write_nodes = 0
     declared = read = tot_degenerate = 0
 
-    pos = bad_nodes = 0
+    pos = wasted = 0
     while (head := _find_cgr_nodes(data, pos)) is not None:
-        node = _try(_node_at, data, head)
-        if node is None:
-            bad_nodes += 1
-            if bad_nodes == MAX_BAD_NODES:
-                return None
-            pos = head.points_at
+        if wasted > MAX_REREAD * len(data):
+            return None
+        node = _node_at(data, head)
+        wasted += node.wasted
+        pos = node.end
+        if node.elems is None:
             continue
         nodes += 1
         full_write_nodes += head.full_write
@@ -401,8 +423,9 @@ def _scan(data: bytes) -> SeeBodyScan | None:
         base, before = len(all_pts), len(all_tris)
         cur = node.first_face
         for _ in range(head.n_faces if cur is not None else 0):
-            face = _try(_face_at, data, cur, _width(head.n_verts))
+            face, reached = _face_at(data, cur, _width(head.n_verts))
             if face is None:
+                wasted += reached - cur
                 break
             read += 1
             start, cur = cur, face.body.end
@@ -422,7 +445,8 @@ def _scan(data: bytes) -> SeeBodyScan | None:
             tot_degenerate += degenerate
         if len(all_tris) > before:
             all_pts.extend(points)
-        pos = node.end if cur is None else cur
+        if cur is not None:
+            pos = cur
 
     if not all_tris or not mesh.mesh_stats(all_tris).manifold:
         return None

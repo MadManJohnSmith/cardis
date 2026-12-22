@@ -48,11 +48,14 @@ class FaceBody:
 
 def read_body(
     data, at: int, end: int, width: int, n_tris: int, n_strips: int, n_fans: int
-) -> FaceBody | None:
-    """The body at ``at``, or ``None`` when its counts do not fit before ``end``."""
+) -> tuple[FaceBody | None, int]:
+    """The body at ``at`` and where the reading stopped.
+
+    The body is ``None`` when its counts do not fit before ``end``.
+    """
     end = min(end, len(data))
     if max(3 * n_tris, n_strips + n_fans) > MAX_STREAM or at + 3 * n_tris * width > end:
-        return None
+        return None, at
     letter = "B" if width == 1 else "H"
 
     def take(n: int) -> tuple[int, ...]:
@@ -65,11 +68,11 @@ def read_body(
     runs = []
     for n_runs in (n_strips, n_fans):
         if at + n_runs * width > end:
-            return None
+            return None, at
         counts = take(n_runs)
         total = sum(counts)
         if total > MAX_STREAM or at + total * width > end:
-            return None
+            return None, at
         values = take(total)
         cursor = 0
         loops = []
@@ -78,9 +81,9 @@ def read_body(
             cursor += count
         runs.append(tuple(loops))
     if at + TAIL_BYTES > end:
-        return None
+        return None, at
     flag, opacity = data[at + 1], data[at + 5]
-    return FaceBody(
+    body = FaceBody(
         corners=corners,
         strips=runs[0],
         fans=runs[1],
@@ -92,6 +95,7 @@ def read_body(
         ),
         rgb=(data[at + 8], data[at + 7], data[at + 6]),
     )
+    return body, at
 
 
 def unit_normal(normal) -> bool:
