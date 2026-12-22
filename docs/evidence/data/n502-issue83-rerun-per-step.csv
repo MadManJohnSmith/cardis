@@ -1,0 +1,10 @@
+step_file,oracle_solids,oracle_faces_total,faces_matched_strict,faces_matched_halfcyl,pct_faces_strict,pct_faces_halfcyl,issue83_step_strict,issue83_step_halfcyl,solids_paired,solids_complete_strict,solids_complete_equiv,parts_total,parts_exported,parts_failed,part_failure_causes,unmatched_plane,unmatched_cylindrical,unmatched_conical,unmatched_spherical,unmatched_toroidal,unmatched_bspline,unmatched_other
+BW-Flooding-compartment-sup,276,8547,0,0,0,0,0,0,0,0,0,5,0,5,edge-spline-exceeded:3;unfitted-faces:2,4311,3306,268,47,382,135,98
+BW-section-bow,580,10018,214,214,2.13615492,2.13615492,0,0,9,5,5,66,10,56,no-closed-shell:23;unfitted-faces:22;edge-spline-exceeded:5;timeout:4;unsupported-surface:2,4679,2983,105,45,1416,563,13
+MD-Compart-02A-mtu,3828,58206,546,546,0.938047624,0.938047624,0,0,196,4,4,10,8,2,loop-role-undecided:1;no-closed-shell:1,43210,14450,0,0,0,0,0
+MD-Control-power-room,2857,73468,3406,3474,4.63603201,4.72858932,0,0,432,40,81,151,115,36,no-closed-shell:13;edge-spline-exceeded:12;unfitted-faces:11,59000,10527,396,62,8,1,0
+MD-MTU-16V-652-MB81,1093,68319,723,733,1.05827076,1.07290798,0,0,112,16,20,179,58,121,edge-spline-exceeded:54;unfitted-faces:30;no-closed-shell:29;timeout:6;loop-role-undecided:1;shell-wire-unclosed:1,33463,30003,2224,144,1592,160,0
+MD-Medio-Stern,10995,196231,11864,11864,6.04593566,6.04593566,0,0,2476,226,226,209,149,60,no-closed-shell:25;edge-spline-exceeded:17;unfitted-faces:16;loop-role-undecided:2,157057,26875,266,36,109,24,0
+MD-swbd-panel-0A1w,647,16510,83,84,0.502725621,0.508782556,0,0,27,5,5,33,26,7,no-closed-shell:3;unfitted-faces:3;edge-spline-exceeded:1,13737,2549,120,20,0,0,0
+VM-vela-Mast,263,8222,2,2,0.0243249818,0.0243249818,0,0,2,0,0,30,5,25,unfitted-faces:15;no-closed-shell:9;edge-spline-exceeded:1,4065,3011,146,5,288,396,309
+submarine-Tr-1700-S42-vela-Mast,155,3147,4,4,0.12710518,0.12710518,0,0,2,0,0,27,5,22,unfitted-faces:12;no-closed-shell:9;edge-spline-exceeded:1,1278,735,30,0,236,605,259
