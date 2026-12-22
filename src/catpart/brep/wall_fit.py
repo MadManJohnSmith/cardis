@@ -58,6 +58,10 @@ FLAT_STEP_RAD = math.radians(15.0)
 COARSE_STEP_RAD = math.radians(46.0)
 #: Steps are equal when they differ by less than this share.
 EQUAL_SHARE = 0.15
+#: One step this many times longer than the shortest step of its arc is a flat
+#: beside a fine curve.  All of them can be on one large circle.  In the corpus
+#: the steps of one freeform outline differ by a factor of 2.1 at most.
+LONG_STEP = 3.0
 #: Halvings of the search interval of :func:`_pinned_arc`.
 SEARCH_STEPS = 60
 #: No search when its least-squares start is this many times outside the
@@ -331,14 +335,19 @@ def _fit_strip(
         # The corners of a polygon can lie on one circle with error zero.  A
         # curve has rim vertices between two shared columns, small steps, or
         # equal ones.  Where the arc cannot be told from the mesh, both are right.
-        bare = []
+        steps, bare = [], []
         for step in range(at, to):
             first, last = columns[step], columns[step + 1]
-            if len({i for edge in edges[first : last + 1] for i in edge}) <= 4:
-                half = min(math.dist(place(first), place(last)) / 2.0, radius)
-                if _bulge(half, radius) > tol_mm:
-                    bare.append(2.0 * math.asin(half / radius))
-        if not bare or max(bare) <= FLAT_STEP_RAD:
+            half = min(math.dist(place(first), place(last)) / 2.0, radius)
+            steps.append(2.0 * math.asin(half / radius))
+            empty = len({i for edge in edges[first : last + 1] for i in edge}) <= 4
+            if empty and _bulge(half, radius) > tol_mm:
+                bare.append(steps[-1])
+        if not bare:
+            return False
+        if max(bare) > LONG_STEP * min(steps):
+            return True
+        if max(bare) <= FLAT_STEP_RAD:
             return False
         equal = max(bare) - min(bare) <= EQUAL_SHARE * max(bare)
         few = len(bare) < 3 and not is_whole(at, to)

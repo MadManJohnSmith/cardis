@@ -333,6 +333,29 @@ def test_a_coarse_round_corner_stays_round(steps, sweep) -> None:
     assert surface.params["radius"] == pytest.approx(3.5, abs=1e-4)
 
 
+@pytest.mark.parametrize(
+    "length, radius, step, steps",
+    [(0.508, 0.363, 0.010, 6), (0.341, 0.069, 0.003, 5), (0.709, 2.411, 0.084, 2)],
+)
+def test_a_long_flat_beside_a_fine_curve_is_not_in_its_arc(
+    length, radius, step, steps
+) -> None:
+    """The cases of the review of #1226: one large circle passes them all."""
+    curve = _arc(
+        (length, radius), radius, -90, -90 + math.degrees(step / radius) * steps, steps
+    )
+    rim = [(0.0, 0.0), *curve]
+    vertices, groups = _wall(rim, rim)
+    fitted = {KEY: _cylinder(lean=0.5), (2, 0): CAP}
+    new, got, _ = refit_walls(vertices, groups, fitted, tol_mm=TOL_MM)
+    ends = {vertices[0][:2], vertices[1][:2]}
+    for group in new:
+        surface = got[(group.face_id, group.component_id)]
+        places = {vertices[i][:2] for t in group.triangles for i in t}
+        if group.face_id == 1 and ends <= places and surface != fitted[KEY]:
+            assert surface.entity == "PLANE"
+
+
 def test_two_flats_that_can_be_a_round_corner_are_not_written() -> None:
     """A straight side, then a corner of 90° in two steps: no fourth place."""
     corner = _arc((0.0, 0.0), 3.5, 0, 90, 2)
