@@ -1,301 +1,152 @@
 #!/usr/bin/env python3
-"""N-1142 census: the clean-store facet route over the Dev split (#1142).
+"""What the clean facet route reads, before and after #1142.
 
-For every Dev part whose export takes the clean facet route (the summary
-carries ``facet_candidate_count``, which only that route writes), measure
-the short-form scan alone ("before") and the short + multi-primitive scan
-("after"):
+One row per Dev part that exports through this route. "Before" is the same
+code without the two readings of #1142: the records with a 5- or 6-byte
+header, and the vertex order that the facet node stores. A triangle is "on
+plane" when its normal agrees with the one its record stores.
 
-- extended-header candidates, records the composite reader accepted and
-  records the manifold guard refused;
-- unresolved header candidates left on each side;
-- triangles and open (boundary) edges before and after;
-- the facet-level quality state before and after (``partial`` when any
-  candidate or parsed record stays unread) and the real export
-  ``quality.status`` after;
-- the unread header bytes grouped by marker (``4b:2;4d:1``).
+    python scripts/triage/n1142_clean_facets_census.py --corpus-root <corpus>
+    python scripts/triage/n1142_clean_facets_census.py --check
 
-One part per process (the VM fan-out unit):
-
-    python scripts/triage/n1142_clean_facets_census.py --part <sha12>
-
-then merge and write the CSV:
-
-    python scripts/triage/n1142_clean_facets_census.py \
-        --build-csvs --jsonl .runtime/n1142/parts.jsonl
-
-The clean-route set is defined by the export summary itself, never by a
-hand list: ``clean_route = "facet_candidate_count" in summary``.
+``--check`` needs no corpus. It refuses a row with an unread record and a
+``complete`` quality, a triangle off its plane, or more open edges than before.
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
-import json
-import mmap
+import multiprocessing
 import sys
-from collections import defaultdict
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
-DATA = ROOT / "docs" / "evidence" / "data"
-MANIFEST = ROOT / "manifests" / "corpus-manifest.csv"
-OUT = DATA / "n1142-clean-facets-census.csv"
-DEFAULT_CORPUS = Path("/home/alan/dev/catpart-corpus")
+sys.path.insert(0, str(ROOT / "src"))
 
+from catpart.geometry import ExportError, composite, export, facets  # noqa: E402
+
+OUT = ROOT / "docs/evidence/data/n1142-clean-facets-census.csv"
+SIDES = ("triangles", "open_edges", "on_plane", "off_plane", "quality")
 FIELDS = (
-    "sha256",
-    "sha12",
-    "rel_path",
-    "clean_route",
-    "extended_candidates",
-    "extended_records_read",
-    "extended_refused",
-    "unresolved_before",
-    "unresolved_after",
-    "triangles_before",
-    "open_edges_before",
-    "triangles_after",
-    "open_edges_after",
-    "facet_quality_before",
-    "facet_quality_after",
-    "export_quality_after",
-    "unread_headers",
-    "summary_matches",
+    "sha12", "path", "short_records", "long_records", "unread_records", "vertex_order",
+    *(f"{name}_{side}" for name in SIDES for side in ("before", "after")),
 )
 
 
-def _edge(a: int, b: int) -> tuple[int, int]:
-    return (a, b) if a <= b else (b, a)
-
-
-def _boundary_edges(triangles: Sequence[tuple[int, int, int]]) -> int:
-    uses: dict[tuple[int, int], int] = defaultdict(int)
-    for a, b, c in triangles:
-        for start, end in ((a, b), (b, c), (c, a)):
-            uses[_edge(start, end)] += 1
-    return sum(1 for count in uses.values() if count == 1)
-
-
-def _spans(data):
-    """Every located store span, in the exporter's probe order."""
-    from catpart.geometry import store
-
-    d8_outer = int.from_bytes(data[8:12], "big") if len(data) >= 12 else 0
-    blocks = store.valid_blocks(data)
-    for container, names in (
-        ("stdcont", ("CATStdCont",)),
-        ("xdoclink", ("CATXDocLinkCont",)),
-        ("seebody", ("CATSeeBodyCont",)),
-    ):
-        for block, name in blocks:
-            if name not in names:
-                continue
-            try:
-                span = store.locate_store(data, block, blocks, d8_outer, container=container)
-            except Exception:  # noqa: BLE001 - a probe failure is not a route
-                continue
-            if span is not None:
-                yield span
-
-
-def _unread_headers(data, body_lo: int, body_hi: int, accepted: set[int]) -> str:
-    from catpart.geometry import facets
-
-    counts: dict[str, int] = defaultdict(int)
-    for offset in facets.facet_headers(data, body_lo, body_hi):
-        if offset not in accepted:
-            counts[f"0x{data[offset + 1]:02x}"] += 1
-    return ";".join(f"{marker}:{count}" for marker, count in sorted(counts.items()))
-
-
-def measure(row: dict[str, str], corpus_root: Path) -> dict[str, Any]:
-    from catpart.geometry import composite, facets, pool
-    from catpart.geometry.export import _export_data, _export_store
-
-    record: dict[str, Any] = {
-        "sha256": row["sha256"],
-        "sha12": row["sha256"][:12],
-        "rel_path": row["local_path"],
-        "clean_route": 0,
-    }
-    path = corpus_root / row["local_path"]
-    if not path.is_file() or path.stat().st_size == 0:
-        record["error"] = "missing-or-empty"
-        return record
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    if digest != row["sha256"]:
-        record["error"] = "sha256-mismatch"
-        return record
-    with path.open("rb") as handle:
-        data = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
-        try:
-            summary, _vertices, _triangles = _export_data(data)
-            record["export_quality_after"] = summary["quality"]["status"]
-            target = (
-                summary["triangle_count"],
-                summary["mesh"]["boundary_edge_count"],
+def planes(pool, order, scan) -> tuple[int, int]:
+    """Triangles whose normal agrees, and does not, with that of their record."""
+    on = off = 0
+    for record in (*scan.records, *scan.extended):
+        if record.normal is None:
+            continue
+        single = facets.FacetScan(0, (), 0, {}, extended=(record,))
+        if record in scan.records:
+            single = facets.FacetScan(0, (record,), 0, {})
+        for a, b, c in facets.decode_soup(pool, order, single).triangles:
+            cross = facets._cross(
+                facets._sub(pool[b], pool[a]), facets._sub(pool[c], pool[a])
             )
-            chosen = None
-            for span in _spans(data):
-                try:
-                    result = _export_store(data, span, 0)
-                except Exception:  # noqa: BLE001 - not the exporter's store
-                    continue
-                if isinstance(result, tuple) and (
-                    result[0]["triangle_count"],
-                    result[0]["mesh"]["boundary_edge_count"],
-                ) == target:
-                    chosen = span
-                    break
-            if chosen is None:
-                record["error"] = "no-span-matches-the-export"
-                return record
-            span = chosen
-            groups, kinds = pool.scan_pool_groups(data, span.body_lo, span.body_hi)
-            if pool.has_composite_space(kinds):
-                # A composite store, not the clean facet route.
-                return record
-            flat = [vertex for group in groups for vertex in group.vertices]
-            if not flat:
-                return record
-            record["clean_route"] = 1
-            for span in (span,):
-                try:
-                    lex = facets.lex_rank_map(flat)
-                    short = facets.scan_facets(
-                        data, span.body_lo, span.body_hi, clean_store=True
-                    )
-                    short_soup = facets.decode_soup(flat, lex, short)
-                    extended, extended_candidates = (
-                        composite.parse_extended_facet_records(
-                            data,
-                            span.body_lo,
-                            span.body_hi,
-                            element_count=len(flat),
-                            elements=[(0, point) for point in flat],
-                            shipped_spans=tuple(
-                                (rec.offset, rec.end) for rec in short.records
-                            ),
-                        )
-                    )
-                    unresolved_after = short.unresolved_candidates + max(
-                        0, extended_candidates - len(extended)
-                    )
-                    after = facets.FacetScan(
-                        candidates=short.candidates,
-                        records=short.records,
-                        unresolved_candidates=unresolved_after,
-                        skipped_markers=short.skipped_markers,
-                        extended=tuple(extended),
-                        extended_candidates=extended_candidates,
-                    )
-                    after_soup = facets.decode_soup(flat, lex, after)
-                except Exception:  # noqa: BLE001 - try the exporter's next span
-                    continue
-                unread = _unread_headers(
-                    data,
-                    span.body_lo,
-                    span.body_hi,
-                    {rec.offset for rec in (*short.records, *extended)},
-                )
-                record.update(
-                    {
-                        "extended_candidates": extended_candidates,
-                        "extended_records_read": len(extended),
-                        "extended_refused": after_soup.extended_refused,
-                        "unresolved_before": short.unresolved_candidates,
-                        "unresolved_after": unresolved_after,
-                        "triangles_before": len(short_soup.triangles),
-                        "open_edges_before": _boundary_edges(short_soup.triangles),
-                        "triangles_after": len(after_soup.triangles),
-                        "open_edges_after": _boundary_edges(after_soup.triangles),
-                        "facet_quality_before": (
-                            "complete"
-                            if short.unresolved_candidates == 0
-                            else "partial"
-                        ),
-                        "facet_quality_after": (
-                            "complete"
-                            if unresolved_after == 0
-                            and after_soup.extended_refused == 0
-                            else "partial"
-                        ),
-                        "unread_headers": unread,
-                        "summary_matches": int(
-                            len(after_soup.triangles) == target[0]
-                            and _boundary_edges(after_soup.triangles) == target[1]
-                        ),
-                    }
-                )
-                return record
-            record["error"] = "no-facet-decode"
-        finally:
-            data.close()
-    return record
+            length = sum(v * v for v in cross) ** 0.5 * sum(v * v for v in record.normal) ** 0.5
+            agree = sum(p * q for p, q in zip(cross, record.normal)) > 0.999 * length
+            on, off = on + agree, off + (not agree)
+    return on, off
 
 
-def _cell(value: Any) -> str:
-    if value is None:
-        return ""
-    return str(value)
+def side(data) -> dict | None:
+    """One export, or None when it does not take the clean facet route."""
+    calls = []
+
+    def soup(*args):
+        calls.append(args[:3])
+        return decode(*args)
+
+    decode = facets._decode_soup
+    with mock.patch.object(facets, "_decode_soup", soup):
+        try:
+            summary, _, triangles = export._export_data(data)
+        except ExportError:
+            return None
+    if not calls or "composite" in summary or not summary["facet_record_count"]:
+        return None
+    pool, order, scan = calls[-1]
+    on, off = planes(pool, order, scan)
+    return {
+        "scan": scan,
+        "order": "xyz" if order == facets.lex_rank_map(pool) else "other",
+        "triangles": len(triangles),
+        "open_edges": summary["mesh"]["boundary_edge_count"],
+        "on_plane": on,
+        "off_plane": off,
+        "quality": summary["quality"]["status"],
+    }
 
 
-def build_csvs(rows: Iterable[dict[str, Any]], out: Path) -> int:
-    manifest = list(csv.DictReader(MANIFEST.open(encoding="utf-8")))
-    order = {row["sha256"]: index for index, row in enumerate(manifest)}
-    clean = [row for row in rows if row.get("clean_route")]
-    clean.sort(key=lambda row: order.get(row["sha256"], 10**9))
-    with out.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=FIELDS)
-        writer.writeheader()
-        for row in clean:
-            writer.writerow({field: _cell(row.get(field)) for field in FIELDS})
-    return len(clean)
+def measure(job: tuple[str, str, Path]) -> dict | None:
+    sha12, rel_path, path = job
+    data = path.read_bytes()
+    after = side(data)
+    if after is None:
+        return None
+    with (
+        mock.patch.object(composite, "parse_extended_facet_records", lambda *a, **k: ([], 0)),
+        mock.patch.object(composite, "unread_extended_headers", lambda *a: 0),
+        mock.patch.object(facets, "reference_order", lambda d, lo, hi, p: facets.lex_rank_map(p)),
+    ):
+        before = side(data)
+    scan = after["scan"]
+    row = {
+        "sha12": sha12,
+        "path": rel_path,
+        "short_records": len(scan.records),
+        "long_records": len(scan.extended),
+        "unread_records": scan.unresolved_candidates,
+        "vertex_order": after["order"],
+    }
+    for name in SIDES:
+        row |= {f"{name}_before": before[name], f"{name}_after": after[name]}
+    return row
 
 
-def _dev_rows() -> list[dict[str, str]]:
-    return [
-        row
-        for row in csv.DictReader(MANIFEST.open(encoding="utf-8"))
-        if row.get("split") == "dev" and row.get("kind") == "part"
-    ]
+def check() -> list[str]:
+    bad = []
+    with OUT.open(newline="", encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    for row in rows:
+        if row["unread_records"] != "0" and row["quality_after"] == "complete":
+            bad.append(f"{row['sha12']}: complete with an unread record")
+        if row["off_plane_after"] != "0":
+            bad.append(f"{row['sha12']}: a triangle is off its plane")
+        if int(row["open_edges_after"]) > int(row["open_edges_before"]):
+            bad.append(f"{row['sha12']}: more open edges than before")
+    print(f"n1142_clean_facets_census: {len(rows)} parts, {len(bad)} findings")
+    return bad
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--part", help="sha12 or sha256 of one Dev part")
-    parser.add_argument("--corpus-root", type=Path, default=DEFAULT_CORPUS)
-    parser.add_argument("--jsonl", type=Path)
-    parser.add_argument("--build-csvs", action="store_true")
-    parser.add_argument("--out", type=Path, default=OUT)
-    args = parser.parse_args(argv)
-    if args.build_csvs:
-        if args.jsonl is None:
-            parser.error("--build-csvs needs --jsonl")
-        rows = [
-            json.loads(line)
-            for line in args.jsonl.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
-        print(f"wrote {build_csvs(rows, args.out)} clean-route rows to {args.out}")
-        return 0
-    if args.part:
-        matches = [
-            row
-            for row in _dev_rows()
-            if row["sha256"] == args.part or row["sha256"].startswith(args.part)
-        ]
-        if len(matches) != 1:
-            parser.error(f"--part {args.part!r} matched {len(matches)} Dev parts")
-        record = measure(matches[0], args.corpus_root)
-        sys.stdout.write(json.dumps(record, sort_keys=True, allow_nan=False) + "\n")
-        return 0
-    parser.error("nothing to do: pass --part or --build-csvs")
-    return 2
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--corpus-root", type=Path)
+    ap.add_argument("--check", action="store_true")
+    args = ap.parse_args()
+    if not args.check:
+        if args.corpus_root is None:
+            ap.error("--corpus-root is needed without --check")
+        with (ROOT / "manifests/corpus-manifest.csv").open(newline="", encoding="utf-8") as fh:
+            jobs = [
+                (r["sha256"][:12], r["local_path"], args.corpus_root / r["local_path"])
+                for r in csv.DictReader(fh)
+                if r["split"] == "dev" and r["kind"] == "part"
+            ]
+        with multiprocessing.Pool() as pool:
+            rows = [row for row in pool.imap(measure, sorted(jobs)) if row]
+        with OUT.open("w", newline="", encoding="utf-8") as fh:
+            writer = csv.DictWriter(fh, fieldnames=FIELDS, lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+    bad = check()
+    print("\n".join(bad), end="\n" if bad else "")
+    return 1 if bad else 0
 
 
 if __name__ == "__main__":
