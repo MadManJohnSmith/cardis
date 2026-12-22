@@ -5,7 +5,9 @@ Lists the open issues that carry the ``ready-for-agent`` label and reports
 each one that lacks any of:
 
 * a valid ``agent-spec`` block (read by ``scripts/agents/issue_spec.py``,
-  N-903, #935; format in ``docs/agents/agent-spec.md``);
+  N-903, #935; format in ``docs/agents/agent-spec.md``) whose ``done_check``
+  can fail: a placeholder such as ``true`` says "done" before the work starts,
+  so it counts as no spec (N-961, #960);
 * a "Do" line;
 * a "Done when" line;
 * a parts list or a reproduce command.
@@ -80,6 +82,12 @@ LABELS = {
     "repro": "reproduce",
 }
 SKIPPED_SECTION = "rules for this issue"
+
+# A done_check that exits 0 whatever the repo holds: a no-op, or a command
+# whose failure is swallowed.
+_NO_OP = r"(?:true|/bin/true|/usr/bin/true|:|exit 0)"
+_CANNOT_FAIL = re.compile(rf"(?:.*(?:\|\||;)\s*)?{_NO_OP}\s*;?")
+
 EMPTY_VALUES = frozenset({"", "none", "no response", "n/a"})
 
 _HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*?)[ \t#]*$")
@@ -165,13 +173,23 @@ def prose_fields(body: str) -> set[str]:
     return found
 
 
+def cannot_fail(done_check: str) -> bool:
+    """Whether ``done_check`` is a no-op or ends by swallowing its own failure."""
+    return _CANNOT_FAIL.fullmatch(done_check.strip()) is not None
+
+
 def check_issue(number: int, title: str, body: str) -> Finding:
     """Check one issue body against the four requirements."""
     finding = Finding(number=number, title=title)
     spec: dict | None = None
     try:
         spec = issue_spec.parse_spec(body)
+        if cannot_fail(spec["done_check"]):
+            raise issue_spec.SpecError(
+                f"done_check `{spec['done_check']}` cannot fail, so it does not check 'Done when'"
+            )
     except issue_spec.SpecError as exc:
+        spec = None
         finding.spec_error = str(exc)
     fields = prose_fields(body)
     if spec is not None and (spec.get("parts_list") or spec.get("commands")):

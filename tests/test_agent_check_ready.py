@@ -58,7 +58,7 @@ HAND_CHECKED = {
 
 VALID_SPEC = {
     "allowed_paths": ["scripts/agents/check_ready.py"],
-    "done_check": "true",
+    "done_check": "python3 -m pytest -q tests/test_agent_check_ready.py",
     "metric_effect": "none",
     "size": "S",
 }
@@ -198,6 +198,32 @@ def test_invalid_spec_is_missing_with_its_reason():
     finding = check_ready.check_issue(1, "t", "- Do: x\n- Done when: y\n- Reproduce: z\n\n" + _spec_block(bad))
     assert finding.missing == [SPEC]
     assert "done_check" in finding.spec_error
+
+
+@pytest.mark.parametrize(
+    "done_check", ["true", ":", "exit 0", "/bin/true", "true;", "pytest -q || true", "pytest -q; exit 0"]
+)
+def test_a_done_check_that_cannot_fail_is_no_spec(done_check):
+    # Real placeholders of 2026-12-19 (#960): `true` passed on 16 open issues.
+    body = "- Do: x\n- Done when: y\n- Reproduce: z\n\n" + _spec_block(dict(VALID_SPEC, done_check=done_check))
+    finding = check_ready.check_issue(1, "t", body)
+    assert finding.missing == [SPEC]
+    assert "cannot fail" in finding.spec_error
+    assert "| #1 t | invalid | ok | ok | ok |" in check_ready.render([finding], "ready-for-agent", NOW)
+
+
+@pytest.mark.parametrize(
+    "done_check",
+    [
+        "test -s docs/true",
+        "for n in 1 2; do test -s $n || exit 1; done",
+        "grep -q true x.txt",
+        "test \"$(cat x)\" = true",
+    ],
+)
+def test_a_done_check_that_can_fail_counts(done_check):
+    body = "- Do: x\n- Done when: y\n- Reproduce: z\n\n" + _spec_block(dict(VALID_SPEC, done_check=done_check))
+    assert check_ready.check_issue(1, "t", body).ready
 
 
 # --- report and CLI -------------------------------------------------------------
