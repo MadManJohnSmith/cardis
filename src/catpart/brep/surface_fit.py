@@ -385,10 +385,6 @@ CYL_MIN_SENSE_AGREEMENT = 1e-9
 #: A/B switch for N-474 (the "before" arm sets it false).
 CYL_REJECT_UNDECIDED_SENSE = True
 
-#: Staged rollout switch: the generic B-spline ladder is measured after
-#: the surface-of-revolution step.  Production sets it true.
-GENERIC_BSPLINE_FIT = True
-
 #: Sentinel distinguishing "not precomputed" from a precomputed ``None``.
 _UNSET = object()
 
@@ -5712,6 +5708,7 @@ def refine_face_groups(
     tol_mm: float = TOL_MM,
     split_angle_deg: float = 15.0,
     merge_cosurface: bool = True,
+    rule1_only: bool = False,
     dense_budget: list[int] | None = None,
 ) -> tuple[tuple[FaceGroup, ...], dict[tuple[object, object], FaceSurface | None]]:
     """Fit, record-sub-split and co-surface-merge decoded face groups.
@@ -5737,6 +5734,10 @@ def refine_face_groups(
     the plane/cylinder/split/co-surface decisions are byte-identical.
     ``dense_budget`` shares the bounded dense-retry allowance across the
     pass; ``None`` creates it.
+
+    ``rule1_only`` skips the last two fits of the ladder, surface of
+    revolution and generic B-spline.  Rule 1 (ADR-0006) refuses both, and a
+    face that takes one of them never reaches the decoded pass (N-429).
     """
 
     current = list(groups)  # type: ignore[arg-type]
@@ -5829,7 +5830,7 @@ def refine_face_groups(
             _sphere=sphere,
         )
         surfaces[index] = torus
-        if surfaces[index] is not None:
+        if surfaces[index] is not None or rule1_only:
             continue
         surfaces[index] = fit_revolution_group(
             vertices,
@@ -5844,14 +5845,13 @@ def refine_face_groups(
         )
         if surfaces[index] is not None:
             continue
-        if GENERIC_BSPLINE_FIT:
-            surfaces[index] = fit_bspline_surface_group(
-                vertices,
-                group,
-                tol_mm=tol_mm,
-                _plane=None,
-                _revolution=None,
-            )
+        surfaces[index] = fit_bspline_surface_group(
+            vertices,
+            group,
+            tol_mm=tol_mm,
+            _plane=None,
+            _revolution=None,
+        )
 
     if decoded_surfaces:
         if dense_budget is None:
