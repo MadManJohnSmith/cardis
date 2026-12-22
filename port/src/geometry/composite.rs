@@ -1780,6 +1780,64 @@ pub(crate) fn parse_extended_facet_records(
     // #1186: false headers of a damaged store could each ask for a proof of
     // the same bytes. No Dev store needs more than 0.3 refs per byte.
     let proof_refs_left = Cell::new(4 * (hi - lo) as i64);
+    // #1186: whether the header at ``h`` starts a record of its own: the
+    // counts law holds, and at one width every reference is inside the
+    // element space with none repeated inside a triangle or a loop.
+    let reads_alone = |h: usize| -> bool {
+        let mk = data[h + 1];
+        let hlen = match facets::multi_prim_header_len(mk) {
+            Some(hlen)
+                if EXTENDED_HEADER_MARKERS.contains(&mk)
+                    && facets::header_len(data, h) == Some(hlen) =>
+            {
+                hlen
+            }
+            _ => return false,
+        };
+        let mut fields = data[h + 2..h + hlen].iter().map(|&b| u32::from(b));
+        let mut field = |bit: u8| {
+            if mk & bit != 0 {
+                fields.next().unwrap_or(0)
+            } else {
+                0
+            }
+        };
+        let ty = field(1);
+        let k = (field(2) + field(4)) as usize;
+        let normal_len = if EXTENDED_NORMAL_MARKERS.contains(&mk) {
+            12
+        } else {
+            0
+        };
+        let base = h + hlen + 4 + normal_len;
+        if base + k > hi {
+            return false;
+        }
+        let counts: Vec<u32> = data[base..base + k].iter().map(|&c| u32::from(c)).collect();
+        let n = u32::from_le_bytes([
+            data[h + hlen],
+            data[h + hlen + 1],
+            data[h + hlen + 2],
+            data[h + hlen + 3],
+        ]);
+        if n == 0 || n != 3 * ty + counts.iter().sum::<u32>() || counts.iter().any(|&c| c < 3) {
+            return false;
+        }
+        for &width in widths {
+            if base + k + width as usize * n as usize > hi {
+                break;
+            }
+            proof_refs_left.set(proof_refs_left.get() - i64::from(n));
+            if proof_refs_left.get() < 0 {
+                return true; // no budget to tell: do not cover it
+            }
+            let refs = read_refs(data, base + k, n as usize, width, false);
+            if !refs_oob(&refs, element_count) && !groups_repeat(&refs, ty, &counts) {
+                return true;
+            }
+        }
+        false
+    };
     let mut accepted_end = lo;
     for (i, &o) in hdrs.iter().enumerate() {
         let mk = data[o + 1];
@@ -1874,6 +1932,16 @@ pub(crate) fn parse_extended_facet_records(
                 || groups_repeat(&refs, ty, counts)
                 || loop_plane_penalty(&refs, ty, counts, normal, elements) > 0)
         };
+        // Only a loop beside a stored normal is measured on the elements.
+        // Without one, any small enough bytes pass as references, so the
+        // reading must not run over a header that starts a record.
+        let covers_a_record = |counts: &[u32], end: usize| -> bool {
+            if normal.is_some() && !counts.is_empty() {
+                return false;
+            }
+            let covered = hdrs.partition_point(|&h| h < end);
+            hdrs[i + 1..covered].iter().any(|&h| reads_alone(h))
+        };
         // The #62 width vote (exact tiling, in-bounds, repeats, loop
         // plane law, narrower width). ``repeats_ranked`` is the #64
         // escaped law's semantic — repeats are legitimate strip joins
@@ -1892,47 +1960,67 @@ pub(crate) fn parse_extended_facet_records(
             // disqualification while the #65 fallback readings rank
             // them; the emission keeps the per-record ``mesh_safe``
             // guard either way. The OOB post-gate lives in the vote.
-            let candidates = widths.iter().filter_map(|&width| {
+            let candidate = |width: u8, end: usize| WidthCandidate {
+                width,
+                little: false,
+                counts: counts.to_vec(),
+                counts_end: refs_start,
+                end,
+                exact: end == nxt_eff(end),
+                tri_count: ty,
+                relaxed_u16: false,
+                k: 0,
+            };
+            let choose = |candidates: Vec<WidthCandidate>| {
+                vote_ref_width(
+                    data,
+                    n,
+                    candidates,
+                    element_count,
+                    normal,
+                    elements,
+                    repeats_ranked,
+                )
+            };
+            // #65: past the next candidate header a record ends exactly on
+            // a later candidate header and swallows no shipped short record.
+            let mut viable = Vec::new();
+            let mut headless = Vec::new();
+            for &width in widths {
                 let end = refs_start + width as usize * n as usize;
                 if end > hi {
-                    return None;
+                    continue;
                 }
                 if end > nxt.min(hi) {
-                    // #65: past the next candidate header a record ends
-                    // exactly on a later candidate header and swallows no
-                    // shipped short record. #1186: a record that ends on
-                    // no header is viable only when its content proves
-                    // the reading; ``exact`` still ranks a header end
-                    // first.
                     if shipped_reach.overlaps(o, end) {
-                        return None;
+                        continue;
                     }
-                    if end != nxt_eff(end) && !proves_itself(counts, refs_start, width) {
-                        return None;
+                    if end != nxt_eff(end) {
+                        headless.push((width, end));
+                        continue;
                     }
                 }
-                Some(WidthCandidate {
-                    width,
-                    little: false,
-                    counts: counts.to_vec(),
-                    counts_end: refs_start,
-                    end,
-                    exact: end == nxt_eff(end),
-                    tri_count: ty,
-                    relaxed_u16: false,
-                    k: 0,
+                viable.push(candidate(width, end));
+            }
+            let mut won = choose(viable);
+            // #1186: a reading that runs past a header and ends on none is
+            // the last resort. It needs its own proof, and it never replaces
+            // a reading that ends on a header or that proves itself too.
+            if !headless.is_empty()
+                && won.as_ref().is_none_or(|won| {
+                    won.end != nxt_eff(won.end) && !proves_itself(counts, refs_start, won.width)
                 })
-            });
-            vote_ref_width(
-                data,
-                n,
-                candidates,
-                element_count,
-                normal,
-                elements,
-                repeats_ranked,
-            )
-            .map(|won| (won.refs, won.width, won.end, counts.to_vec()))
+            {
+                let proved = headless
+                    .into_iter()
+                    .filter(|&(width, end)| {
+                        proves_itself(counts, refs_start, width) && !covers_a_record(counts, end)
+                    })
+                    .map(|(width, end)| candidate(width, end))
+                    .collect();
+                won = choose(proved).or(won);
+            }
+            won.map(|won| (won.refs, won.width, won.end, counts.to_vec()))
         };
         // The counts-table reading chain (#65, 2026-11-20). The
         // committed u8 reading (the #62 law) runs first and alone on
@@ -6241,6 +6329,46 @@ mod tests {
             parse_extended_facet_records(&body, 0, body.len(), 900, Some(&flat), &[]);
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].refs, refs.map(u32::from));
+        assert_eq!((records[0].width, records[0].end), (2, end));
+    }
+
+    /// #1186: a record with no normal has little to prove, so it does not
+    /// take the bytes of the real record behind it.
+    #[test]
+    fn a_small_record_does_not_drop_the_record_behind_it() {
+        let flat: Vec<Element> = (0..900)
+            .map(|i| (0, Some((f64::from(i % 30), f64::from(i / 30), 0.0))))
+            .collect();
+        let small = b"\x01\x43\x01\x01\xff\x06\x00\x00\x00\x03";
+        let good = [0x0141u16, 0x01F0, 7, 40, 41, 71, 90, 95, 245, 240];
+        let real = extended_record(0x4F, 2, 0, 1, &[4], Some((0.0, 0.0, 1.0)), &good);
+        let read = |middle: &[u8], count| {
+            let body = [small.as_slice(), middle, &real].concat();
+            parse_extended_facet_records(&body, 0, body.len(), count, Some(&flat), &[]).0
+        };
+
+        let records = read(b"\x10\x11\x12", 900);
+        assert_eq!(records.len(), 1);
+        assert_eq!((records[0].offset, records[0].marker), (13, 0x4F));
+
+        let records = read(&[1, 2, 3, 4, 5, 6, 0, 7], 20_000);
+        assert_eq!(records.len(), 2);
+        assert_eq!(
+            (records[0].refs.as_slice(), records[0].width),
+            (&[1, 2, 3, 4, 5, 6][..], 1)
+        );
+        assert_eq!(records[1].refs, good.map(u32::from));
+
+        // Its own reference bytes can still hold a false header.
+        let mut body = small.to_vec();
+        for r in [0x0141u16, 0x01FF, 7, 40, 41, 71] {
+            body.extend_from_slice(&r.to_be_bytes());
+        }
+        let end = body.len();
+        body.extend_from_slice(b"\x30\x04\x04\xff\xff\xff\xd2\xd2");
+        let (records, _) =
+            parse_extended_facet_records(&body, 0, body.len(), 900, Some(&flat), &[]);
+        assert_eq!(records.len(), 1);
         assert_eq!((records[0].width, records[0].end), (2, end));
     }
 

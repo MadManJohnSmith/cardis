@@ -1289,7 +1289,10 @@ def parse_extended_facet_records(
     Its end is viable when the reading proves itself on the decoded
     elements: at least one reference and no loop under three, every
     reference in bounds, no repeat inside a triangle or a loop, every loop
-    on the plane of the stored normal.
+    on the plane of the stored normal. It is the last resort: a reading that
+    ends on a header, or before the next one with the same proof, stays. With
+    no loop beside a stored normal nothing is measured on the elements, and
+    the reading must not cover a header that starts a record of its own.
     """
     records = []
     candidates = 0
@@ -1298,6 +1301,34 @@ def parse_extended_facet_records(
         + facet_headers(data, lo, hi)
     )
     widths = (1, 2, 3) if element_count is not None and element_count > 65_535 else (1, 2)
+
+    def _reads_alone(h):
+        # #1186: whether the header at ``h`` starts a record of its own: the
+        # counts law holds, and at one width every reference is inside the
+        # element space with none repeated inside a triangle or a loop.
+        nonlocal proof_refs_left
+        mk = data[h + 1]
+        hlen = MULTI_PRIM_HEADER_LEN.get(mk)
+        if mk not in EXTENDED_HEADER_MARKERS or header_len(data, h) != hlen:
+            return False
+        fields = iter(data[h + 2 : h + hlen])
+        ty, b3, b4 = (next(fields) if mk & bit else 0 for bit in (1, 2, 4))
+        base = h + hlen + 4 + (12 if mk in EXTENDED_NORMAL_MARKERS else 0)
+        counts = tuple(data[base : base + b3 + b4])
+        n = int.from_bytes(data[h + hlen : h + hlen + 4], "little")
+        if n == 0 or n != 3 * ty + sum(counts) or min(counts, default=3) < 3:
+            return False
+        for width in widths:
+            if base + b3 + b4 + width * n > hi:
+                break
+            proof_refs_left -= n
+            if proof_refs_left < 0:
+                return True  # no budget to tell: do not cover it
+            refs = read_refs(data, base + b3 + b4, n, width, False)
+            if not refs_oob(refs, element_count) and not groups_repeat(refs, ty, counts):
+                return True
+        return False
+
     shipped_reach = _span_reach(shipped_spans)
     # #1186: false headers of a damaged store could each ask for a proof of
     # the same bytes. No Dev store needs more than 0.3 refs per byte.
@@ -1379,6 +1410,15 @@ def parse_extended_facet_records(
                 or loop_plane_penalty(refs, ty, counts, normal, elements)
             )
 
+        def _covers_a_record(counts, end):
+            # Only a loop beside a stored normal is measured on the elements.
+            # Without one, any small enough bytes pass as references, so the
+            # reading must not run over a header that starts a record.
+            if normal is not None and counts:
+                return False
+            covered = hdrs[i + 1 : bisect.bisect_left(hdrs, end)]
+            return any(_reads_alone(h) for h in covered)
+
         def _vote(counts, refs_start, repeats_ranked):
             # The #62 width vote (exact tiling, in-bounds, repeats,
             # loop plane law, narrower width) — the ONE rank in
@@ -1388,43 +1428,60 @@ def parse_extended_facet_records(
             # u8 reading keeps the misread disqualification while the
             # #65 fallback readings rank them; the emission keeps the
             # per-record ``_mesh_safe`` guard either way.
-            def _candidates():
-                for width in widths:
-                    end = refs_start + width * n
-                    if end > hi:
-                        continue
-                    if end > min(nxt, hi):
-                        # #65: past the next candidate header a record
-                        # ends exactly on a later candidate header and
-                        # swallows no shipped short record. #1186: a
-                        # record that ends on no header is viable only
-                        # when its content proves the reading; ``exact``
-                        # still ranks a header end first.
-                        if _overlaps_span(shipped_reach, o, end):
-                            continue
-                        if end != _nxt_eff(end) and not _proves_itself(
-                            counts, refs_start, width
-                        ):
-                            continue
-                    yield WidthCandidate(
-                        width=width,
-                        little=False,
-                        counts=tuple(counts),
-                        counts_end=refs_start,
-                        end=end,
-                        exact=(end == _nxt_eff(end)),
-                        tri_count=ty,
-                    )
+            def _candidate(width, end):
+                return WidthCandidate(
+                    width=width,
+                    little=False,
+                    counts=tuple(counts),
+                    counts_end=refs_start,
+                    end=end,
+                    exact=(end == _nxt_eff(end)),
+                    tri_count=ty,
+                )
 
-            won = vote_ref_width(
-                data,
-                n,
-                _candidates(),
-                element_count=element_count,
-                normal=normal,
-                elements=elements,
-                repeats_ranked=repeats_ranked,
-            )
+            def _choose(candidates):
+                return vote_ref_width(
+                    data,
+                    n,
+                    candidates,
+                    element_count=element_count,
+                    normal=normal,
+                    elements=elements,
+                    repeats_ranked=repeats_ranked,
+                )
+
+            # #65: past the next candidate header a record ends exactly on a
+            # later candidate header and swallows no shipped short record.
+            viable, headless = [], []
+            for width in widths:
+                end = refs_start + width * n
+                if end > hi:
+                    continue
+                if end > min(nxt, hi):
+                    if _overlaps_span(shipped_reach, o, end):
+                        continue
+                    if end != _nxt_eff(end):
+                        headless.append((width, end))
+                        continue
+                viable.append(_candidate(width, end))
+            won = _choose(viable)
+            # #1186: a reading that runs past a header and ends on none is the
+            # last resort. It needs its own proof, and it never replaces a
+            # reading that ends on a header or that proves itself too.
+            if headless and (
+                won is None
+                or (
+                    won[3] != _nxt_eff(won[3])
+                    and not _proves_itself(counts, refs_start, won[2])
+                )
+            ):
+                proved = [
+                    _candidate(width, end)
+                    for width, end in headless
+                    if _proves_itself(counts, refs_start, width)
+                    and not _covers_a_record(counts, end)
+                ]
+                won = _choose(proved) or won
             if won is None:
                 return None
             refs, _counts, width, end = won

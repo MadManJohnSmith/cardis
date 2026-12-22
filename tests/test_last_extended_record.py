@@ -30,12 +30,12 @@ def _record(refs=TRIANGLES + POLYGON, normal=(0.0, 0.0, 1.0), ty=2, counts=(4,))
     return head + struct.pack("<fff", *normal) + bytes(counts) + body
 
 
-def _read(body, elements=FLAT, shipped=()):
+def _read(body, elements=FLAT, shipped=(), element_count=len(FLAT)):
     return composite.parse_extended_facet_records(
         body,
         0,
         len(body),
-        element_count=len(FLAT),
+        element_count=element_count,
         elements=elements,
         shipped_spans=shipped,
     )[0]
@@ -87,7 +87,7 @@ def test_a_record_before_an_escaped_header_is_not_read_at_half_width() -> None:
                 (),
                 normal=struct.unpack("<fff", b"\x01\x41\x01\xff" + bytes(8)),
                 ty=0,
-                counts=(0,),
+                counts=(),
             ),
             id="no references",
         ),
@@ -105,6 +105,31 @@ def test_the_last_record_never_covers_a_record_already_read() -> None:
     record = _record()
     inside = (len(record) - 6, len(record) - 2)
     assert _read(record + COLOURS, shipped=(inside,)) == []
+
+
+#: Two ways to lose a real record behind a small one with no normal. Any byte
+#: is a reference inside 900 elements, so its bounds prove nothing.
+SMALL = bytes((0x01, 0x43, 1, 1, 0xFF)) + struct.pack("<I", 6) + bytes((3,))
+REAL = _record((0x0141, 0x01F0, 7, 40, 41, 71) + POLYGON)
+
+
+def test_a_false_header_does_not_cover_the_record_behind_it() -> None:
+    (got,) = _read(SMALL + bytes((0x10, 0x11, 0x12)) + REAL)
+    assert (got.offset, got.marker, got.width) == (len(SMALL) + 3, 0x4F, 2)
+
+
+def test_a_clean_narrow_reading_wins_over_one_that_ends_on_no_header() -> None:
+    body = SMALL + bytes((1, 2, 3, 4, 5, 6)) + bytes((0, 7)) + REAL
+    first, second = _read(body, element_count=20_000)
+    assert (tuple(first.refs), first.width) == ((1, 2, 3, 4, 5, 6), 1)
+    assert (second.marker, tuple(second.refs[6:])) == (0x4F, POLYGON)
+
+
+def test_a_record_without_a_normal_covers_a_false_header_of_its_own() -> None:
+    refs = (0x0141, 0x01FF, 7, 40, 41, 71)
+    record = SMALL + struct.pack(">6H", *refs)
+    (got,) = _read(record + COLOURS)
+    assert (tuple(got.refs), got.width, got.end) == (refs, 2, len(record))
 
 
 def test_false_headers_cannot_ask_for_the_same_proof_without_end(monkeypatch) -> None:
