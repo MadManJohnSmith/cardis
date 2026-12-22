@@ -1,7 +1,7 @@
 ---
 sources:
   - docs/evidence/data/dyn-858-face-gp-law.csv
-  - docs/evidence/data/ab-b4e58cd-3033ec3-facegp-l2.csv
+  - docs/evidence/data/ab-95969ad-b7cfa0d-all-dev.csv
 ---
 
 # dyn-858: face-gp law (2026-12-21)
@@ -24,7 +24,7 @@ face record ends with its own graphic attribute.
 `scripts/triage/build_dyn858_face_gp_law.py --corpus-root` reads the 17 parts
 with that code and with the reader it replaces (`27da570b`). `--check` compares
 the table below with the committed CSV and needs no corpus. The L2 A/B is
-`docs/evidence/data/ab-b4e58cd-3033ec3-facegp-l2.csv` (1,381 Dev parts).
+`docs/evidence/data/ab-95969ad-b7cfa0d-all-dev.csv` (1,381 Dev parts).
 
     .venv/bin/python scripts/triage/build_dyn858_face_gp_law.py --check
 
