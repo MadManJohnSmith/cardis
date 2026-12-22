@@ -39,7 +39,7 @@ both work; a block quoted inside another fence is ignored):
 | `allowed_paths` | yes | globs, at least one | Files the PR may add, change or delete. |
 | `forbidden_paths` | no | globs | Files the PR must not touch, even when `allowed_paths` matches them. See defaults below. |
 | `commands` | no (default `[]`) | shell lines | What the agent runs while working, in order, from the repo root. |
-| `done_check` | yes | one shell line | Run from the repo root; exits 0 only when "Done when" holds. |
+| `done_check` | yes | one shell line | Run from the repo root; exits 0 only when "Done when" holds, so it fails until the work is done. `check_ready.py` counts a spec whose check cannot fail (`true`, `<command> \|\| true`) as missing. |
 | `parts_list` | no | string or sha12 array | A generated part list by name (map issue #798, `lists.py`), or the parts inline as 12-hex sha12s. |
 | `metric_effect` | yes | `none` `L1` `L2` `L3` `exact` `parity` | The one metric the issue may move. |
 | `blocked_by` | no (default `[]`) | issue numbers | Issues that must be closed first. |
