@@ -1777,9 +1777,10 @@ pub(crate) fn parse_extended_facet_records(
     // #1186: false headers of a damaged store could each ask for a proof of
     // the same bytes. No Dev store needs more than 0.3 refs per byte.
     let proof_refs_left = Cell::new(4 * (hi - lo) as i64);
-    // #1186: whether the header at ``h`` starts a record of its own: the
-    // counts law holds, and at one width every reference is inside the
-    // element space with none repeated inside a triangle or a loop.
+    // #1186: whether the header at ``h`` starts a record of its own. It asks
+    // for no more than the reader below does: the counts law, and one width
+    // with every reference inside the element space. A loop can repeat a
+    // reference, or be short.
     let reads_alone = |h: usize| -> bool {
         let mk = data[h + 1];
         let hlen = match facets::multi_prim_header_len(mk) {
@@ -1816,9 +1817,6 @@ pub(crate) fn parse_extended_facet_records(
             data[h + hlen + 2],
             data[h + hlen + 3],
         ]);
-        if n == 0 {
-            return false;
-        }
         // The three forms of the counts table that the reader below accepts.
         let mut tables: Vec<(Vec<u32>, usize)> = vec![(
             data[base..base + k].iter().map(|&c| u32::from(c)).collect(),
@@ -1838,7 +1836,7 @@ pub(crate) fn parse_extended_facet_records(
         }
         for (counts, start) in tables {
             let sum: u64 = counts.iter().map(|&c| u64::from(c)).sum();
-            if u64::from(n) != 3 * u64::from(ty) + sum || counts.iter().any(|&c| c < 3) {
+            if u64::from(n) != 3 * u64::from(ty) + sum {
                 continue;
             }
             for &width in widths {
@@ -1850,7 +1848,7 @@ pub(crate) fn parse_extended_facet_records(
                     return true; // no budget to tell: do not cover it
                 }
                 let refs = read_refs(data, start, n as usize, width, false);
-                if !refs_oob(&refs, element_count) && !groups_repeat(&refs, ty, &counts) {
+                if !refs_oob(&refs, element_count) {
                     return true;
                 }
             }
@@ -1930,10 +1928,10 @@ pub(crate) fn parse_extended_facet_records(
         // header whose first count escapes (``01 47 ff``). The content has to
         // prove the reading then: every reference inside the element space,
         // none repeated inside a triangle or a loop, and every loop on the
-        // plane of the stored normal. A record without refs, a loop of
-        // fewer than three or a normal without a direction proves nothing.
+        // plane of the stored normal. A single triangle, a loop of fewer
+        // than three or a normal without a direction proves nothing.
         let proves_itself = |counts: &[u32], refs_start: usize, width: u8| -> bool {
-            if elements.is_none() || n == 0 || counts.iter().any(|&c| c < 3) {
+            if elements.is_none() || n <= 3 || counts.iter().any(|&c| c < 3) {
                 return false;
             }
             if let Some((x, y, z)) = normal {
@@ -1968,7 +1966,8 @@ pub(crate) fn parse_extended_facet_records(
         // ``mesh_safe`` guard either way.
         let vote = |counts: &[u32],
                     refs_start: usize,
-                    repeats_ranked: bool|
+                    repeats_ranked: bool,
+                    last_resort: bool|
          -> Option<(Vec<u32>, u8, usize, Vec<u32>)> {
             // The ONE width vote (`vote_ref_width`). ``repeats_ranked``
             // is the #64 escaped law's semantic — repeats are
@@ -2019,25 +2018,16 @@ pub(crate) fn parse_extended_facet_records(
                 }
                 viable.push(candidate(width, end));
             }
-            let mut won = choose(viable);
-            // #1186: a reading that runs past a header and ends on none is
-            // the last resort. It needs its own proof, and it never replaces
-            // a reading that ends on a header or that proves itself too.
-            if !headless.is_empty()
-                && won.as_ref().is_none_or(|won| {
-                    won.end != nxt_eff(won.end) && !proves_itself(counts, refs_start, won.width)
-                })
-            {
-                let proved = headless
+            if last_resort {
+                viable = headless
                     .into_iter()
                     .filter(|&(width, end)| {
                         proves_itself(counts, refs_start, width) && !covers_a_record(end)
                     })
                     .map(|(width, end)| candidate(width, end))
                     .collect();
-                won = choose(proved).or(won);
             }
-            won.map(|won| (won.refs, won.width, won.end, counts.to_vec()))
+            choose(viable).map(|won| (won.refs, won.width, won.end, counts.to_vec()))
         };
         // The counts-table reading chain (#65, 2026-11-20). The
         // committed u8 reading (the #62 law) runs first and alone on
@@ -2051,30 +2041,43 @@ pub(crate) fn parse_extended_facet_records(
         // IS 2-byte big-endian there — n-law exact at 767 = 3*18 + 713).
         // The fallback variants join with repeats RANKED and the same
         // gates (in-bounds refs, emission ``mesh_safe``).
-        let counts_u8: Vec<u32> = data[base..base + k].iter().map(|&c| u32::from(c)).collect();
-        let mut best = if n == 3 * ty + counts_u8.iter().copied().sum::<u32>() {
-            vote(&counts_u8, base + k, false)
-        } else {
-            None
-        };
-        if best.is_none()
-            && let Some((counts_p1g, clen)) = facets::read_counts(data, base, k, hi)
-            && n == 3 * ty + counts_p1g.iter().copied().sum::<u32>()
-        {
-            best = vote(&counts_p1g, base + clen, true);
-        }
-        if best.is_none() && base + 2 * k <= hi {
-            let counts16: Vec<u32> = (0..k)
-                .map(|j| {
-                    u32::from(u16::from_be_bytes([
-                        data[base + 2 * j],
-                        data[base + 2 * j + 1],
-                    ]))
-                })
-                .collect();
-            if n == 3 * ty + counts16.iter().copied().sum::<u32>() {
-                best = vote(&counts16, base + 2 * k, true);
+        let read = |last_resort: bool| {
+            let counts_u8: Vec<u32> = data[base..base + k].iter().map(|&c| u32::from(c)).collect();
+            let mut best = if n == 3 * ty + counts_u8.iter().copied().sum::<u32>() {
+                vote(&counts_u8, base + k, false, last_resort)
+            } else {
+                None
+            };
+            if best.is_none()
+                && let Some((counts_p1g, clen)) = facets::read_counts(data, base, k, hi)
+                && n == 3 * ty + counts_p1g.iter().copied().sum::<u32>()
+            {
+                best = vote(&counts_p1g, base + clen, true, last_resort);
             }
+            if best.is_none() && base + 2 * k <= hi {
+                let counts16: Vec<u32> = (0..k)
+                    .map(|j| {
+                        u32::from(u16::from_be_bytes([
+                            data[base + 2 * j],
+                            data[base + 2 * j + 1],
+                        ]))
+                    })
+                    .collect();
+                if n == 3 * ty + counts16.iter().copied().sum::<u32>() {
+                    best = vote(&counts16, base + 2 * k, true, last_resort);
+                }
+            }
+            best
+        };
+        let mut best = read(false);
+        // #1186: a reading that runs past a header and ends on none is the
+        // last resort. It needs its own proof, and it never replaces a reading
+        // that ends on a header or that proves itself too.
+        if best.as_ref().is_none_or(|(_, width, end, counts)| {
+            *end != nxt_eff(*end)
+                && !proves_itself(counts, end - usize::from(*width) * n as usize, *width)
+        }) {
+            best = read(true).or(best);
         }
         let Some((refs, width, end, counts)) = best else {
             continue;
@@ -6391,6 +6394,22 @@ mod tests {
             parse_extended_facet_records(&store, 0, store.len(), 20_000, Some(&wide), &[]);
         assert_eq!(records.len(), 1);
         assert_eq!((records[0].offset, records[0].marker), (25, 0x43));
+
+        // The record behind can repeat a reference in a loop.
+        let store = b"\xa1\xc9\x61\x01\x43\x01\x01\xff\x07\x00\x00\x00\x04\x19\x43\x46\x3b\x34\x57\x3b\xf8\x01\x4f\x00\x00\x02\xff\x09\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x80\x3f\x05\x04\x2d\x4e\x02\x25\x02\x5b\x51\xd5\xeb";
+        let (records, _) =
+            parse_extended_facet_records(store, 0, store.len(), 20_000, Some(&wide), &[]);
+        let spans: Vec<_> = records.iter().map(|r| (r.offset, r.end)).collect();
+        assert_eq!(spans, [(3, 20), (21, 54)]);
+
+        // A loop with a repeat that ends on a header stays.
+        let store = b"\x01\x4f\x00\x00\x01\xff\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x80\x3f\x04\x15\x15\x16\x17\x01\x43\x01\x00\xff\x99\x00\x00\x00";
+        let (records, _) =
+            parse_extended_facet_records(store, 0, store.len(), 20_000, Some(&wide), &[]);
+        assert_eq!(
+            (records.len(), records[0].width, records[0].end),
+            (1, 1, 27)
+        );
 
         // Its own reference bytes can still hold a false header.
         let mut body = small.to_vec();

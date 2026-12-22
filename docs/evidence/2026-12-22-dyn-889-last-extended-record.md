@@ -37,18 +37,18 @@ when the reading proves itself on the decoded elements:
 - none is repeated inside a triangle or a loop,
 - every loop is on the plane of the stored normal, if the record has one.
 
-A record without references, a loop of fewer than three, or a normal without a
+A single triangle, a loop of fewer than three, or a normal without a
 finite direction proves nothing. The proofs of one store may read at most 4
 references per byte, so a damaged file cannot make them slow.
 
-The rule is the last resort. A reading that ends on a header stays, and so does
-one that stops before the next header and passes the same proof. A reading
+The rule is the last resort, after every form of the counts that the reader
+knows. A reading that ends on a header stays, and so does one that stops before the next header and passes the same proof. A reading
 never covers a record that is already accepted.
 
 The proof can also hold by chance: in a large element space almost any bytes
 pass as references, and a loop of three is always on some plane. So the reading
 must also not run over a header that starts a record of its own: its counts add
-up, and its references are in bounds without a repeat. The made-up stores in
+up, and its references are in bounds. The made-up stores in
 `tests/test_last_extended_record.py` lost a real record without these two
 limits; the reviews of #1190 found them.
 

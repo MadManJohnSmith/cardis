@@ -1296,7 +1296,7 @@ def parse_extended_facet_records(
     not list a header whose ``ty`` escapes. With a false header pattern
     inside its refs such a record was dropped, or read at half its width.
     Its end is viable when the reading proves itself on the decoded
-    elements: at least one reference and no loop under three, every
+    elements: more than one triangle and no loop under three, every
     reference in bounds, no repeat inside a triangle or a loop, every loop
     on the plane of the stored normal. It is the last resort: a reading that
     ends on a header, or before the next one with the same proof, stays, and
@@ -1311,9 +1311,10 @@ def parse_extended_facet_records(
     widths = (1, 2, 3) if element_count is not None and element_count > 65_535 else (1, 2)
 
     def _reads_alone(h):
-        # #1186: whether the header at ``h`` starts a record of its own: the
-        # counts law holds, and at one width every reference is inside the
-        # element space with none repeated inside a triangle or a loop.
+        # #1186: whether the header at ``h`` starts a record of its own. It
+        # asks for no more than the reader below does: the counts law, and one
+        # width with every reference inside the element space. A loop can
+        # repeat a reference, or be short.
         nonlocal proof_refs_left
         mk = data[h + 1]
         hlen = MULTI_PRIM_HEADER_LEN.get(mk)
@@ -1324,7 +1325,7 @@ def parse_extended_facet_records(
         base = h + hlen + 4 + (12 if mk in EXTENDED_NORMAL_MARKERS else 0)
         k = b3 + b4
         n = int.from_bytes(data[h + hlen : h + hlen + 4], "little")
-        if n == 0 or base + k > hi:
+        if base + k > hi:
             return False
         # The three forms of the counts table that the reader below accepts.
         tables = [(tuple(data[base : base + k]), base + k)]
@@ -1334,7 +1335,7 @@ def parse_extended_facet_records(
         if base + 2 * k <= hi:
             tables.append((struct.unpack_from(f">{k}H", data, base), base + 2 * k))
         for counts, start in tables:
-            if n != 3 * ty + sum(counts) or min(counts, default=3) < 3:
+            if n != 3 * ty + sum(counts):
                 continue
             for width in widths:
                 if start + width * n > hi:
@@ -1342,10 +1343,7 @@ def parse_extended_facet_records(
                 proof_refs_left -= n
                 if proof_refs_left < 0:
                     return True  # no budget to tell: do not cover it
-                refs = read_refs(data, start, n, width, False)
-                if not refs_oob(refs, element_count) and not groups_repeat(
-                    refs, ty, counts
-                ):
+                if not refs_oob(read_refs(data, start, n, width, False), element_count):
                     return True
         return False
 
@@ -1411,12 +1409,11 @@ def parse_extended_facet_records(
             # header whose first count escapes (``01 47 ff``). The content has to
             # prove the reading then: every reference inside the element space,
             # none repeated inside a triangle or a loop, and every loop on the
-            # plane of the stored normal. A record without refs, a loop of
-            # fewer than three or a normal without a direction proves
-            # nothing.
+            # plane of the stored normal. A single triangle, a loop of fewer
+            # than three or a normal without a direction proves nothing.
             if elements is None or element_count is None:
                 return False
-            if n == 0 or min(counts, default=3) < 3:
+            if n <= 3 or min(counts, default=3) < 3:
                 return False
             if normal is not None and not 0 < sum(x * x for x in normal) < math.inf:
                 return False
@@ -1438,7 +1435,7 @@ def parse_extended_facet_records(
             covered = hdrs[i + 1 : bisect.bisect_left(hdrs, end)]
             return any(_reads_alone(h) for h in covered)
 
-        def _vote(counts, refs_start, repeats_ranked):
+        def _vote(counts, refs_start, repeats_ranked, last_resort):
             # The #62 width vote (exact tiling, in-bounds, repeats,
             # loop plane law, narrower width) — the ONE rank in
             # :mod:`catpart.geometry.vote`. ``repeats_ranked`` is the
@@ -1483,24 +1480,14 @@ def parse_extended_facet_records(
                         headless.append((width, end))
                         continue
                 viable.append(_candidate(width, end))
-            won = _choose(viable)
-            # #1186: a reading that runs past a header and ends on none is the
-            # last resort. It needs its own proof, and it never replaces a
-            # reading that ends on a header or that proves itself too.
-            if headless and (
-                won is None
-                or (
-                    won[3] != _nxt_eff(won[3])
-                    and not _proves_itself(counts, refs_start, won[2])
-                )
-            ):
-                proved = [
+            if last_resort:
+                viable = [
                     _candidate(width, end)
                     for width, end in headless
                     if _proves_itself(counts, refs_start, width)
                     and not _covers_a_record(end)
                 ]
-                won = _choose(proved) or won
+            won = _choose(viable)
             if won is None:
                 return None
             refs, _counts, width, end = won
@@ -1518,24 +1505,36 @@ def parse_extended_facet_records(
         # big-endian there — n-law exact at 767 = 3*18 + 713). The
         # fallback variants join with repeats RANKED and the same
         # gates (in-bounds refs, emission ``_mesh_safe``).
-        counts_u8 = tuple(data[base:refs_start])
-        best = None
-        if n == 3 * ty + sum(counts_u8):
-            best = _vote(counts_u8, refs_start, repeats_ranked=False)
-        if best is None:
-            read = read_counts(data, base, k, hi)
-            if read is not None:
-                counts_p1g, clen = read
-                counts_p1g = tuple(counts_p1g)
-                if n == 3 * ty + sum(counts_p1g):
-                    best = _vote(counts_p1g, base + clen, repeats_ranked=True)
-        if best is None and base + 2 * k <= hi:
-            counts16 = tuple(
-                int.from_bytes(data[base + 2 * j : base + 2 * j + 2], "big")
-                for j in range(k)
-            )
-            if n == 3 * ty + sum(counts16):
-                best = _vote(counts16, base + 2 * k, repeats_ranked=True)
+        def _read(last_resort):
+            counts_u8 = tuple(data[base:refs_start])
+            best = None
+            if n == 3 * ty + sum(counts_u8):
+                best = _vote(counts_u8, refs_start, False, last_resort)
+            if best is None:
+                read = read_counts(data, base, k, hi)
+                if read is not None:
+                    counts_p1g, clen = read
+                    counts_p1g = tuple(counts_p1g)
+                    if n == 3 * ty + sum(counts_p1g):
+                        best = _vote(counts_p1g, base + clen, True, last_resort)
+            if best is None and base + 2 * k <= hi:
+                counts16 = tuple(
+                    int.from_bytes(data[base + 2 * j : base + 2 * j + 2], "big")
+                    for j in range(k)
+                )
+                if n == 3 * ty + sum(counts16):
+                    best = _vote(counts16, base + 2 * k, True, last_resort)
+            return best
+
+        best = _read(last_resort=False)
+        # #1186: a reading that runs past a header and ends on none is the
+        # last resort. It needs its own proof, and it never replaces a reading
+        # that ends on a header or that proves itself too.
+        if best is None or (
+            best[2] != _nxt_eff(best[2])
+            and not _proves_itself(best[3], best[2] - best[1] * n, best[1])
+        ):
+            best = _read(last_resort=True) or best
         if best is None:
             continue
         refs, width, end, counts = best

@@ -136,6 +136,32 @@ def test_a_flat_loop_beside_a_normal_does_not_save_a_false_header() -> None:
 
 
 @pytest.mark.parametrize(
+    "tail",
+    [
+        # The store of the fourth review: the first loop repeats 0x02.
+        "014f000002ff0900000000000000000000000000803f05042d4e0225025b51d5eb",
+        # The same record with a loop of two and a loop of seven.
+        "014f000002ff0900000000000000000000000000803f02072d4e0225035b51d5eb",
+    ],
+)
+def test_the_record_behind_can_have_a_loop_that_draws_nothing(tail) -> None:
+    body = bytes.fromhex("a1c96101430101ff07000000041943463b34573bf8" + tail)
+    grid = [(0, (float(i % 200), float(i // 200), 0.0)) for i in range(20_000)]
+    got = _read(body, elements=grid, element_count=len(grid))
+    assert [(r.offset, r.end, r.width) for r in got] == [(3, 20, 1), (21, 54, 1)]
+
+
+def test_a_loop_with_a_repeat_that_ends_on_a_header_stays() -> None:
+    """The later forms of the counts read it; the last resort comes after them."""
+    body = bytes.fromhex(
+        "014f000001ff0400000000000000000000000000803f0415151617" + "01430100ff99000000"
+    )
+    grid = [(0, (float(i % 200), float(i // 200), 0.0)) for i in range(20_000)]
+    (got,) = _read(body, elements=grid, element_count=len(grid))
+    assert (tuple(got.refs), got.width, got.end) == ((21, 21, 22, 23), 1, 27)
+
+
+@pytest.mark.parametrize(
     "table",
     [
         pytest.param(b"\xff" + struct.pack("<I", 300), id="an escaped count"),
