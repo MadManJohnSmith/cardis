@@ -3650,35 +3650,20 @@ def _interior_probe(
     return vertices[triangles[0][0]]
 
 
-def _contains(outer: ShellComponent, inner: ShellComponent, vertices: Sequence[Point]) -> bool:
+def _shell_contains(
+    vertices: Sequence[Point],
+    outer: Sequence[Triangle],
+    inner: Sequence[Triangle],
+    inner_volume: float,
+) -> bool:
+    """Whether the closed shell ``inner`` lies strictly inside the shell ``outer``."""
+    outer_min, outer_max = _bbox(vertices, [corner for use in outer for corner in use])
+    inner_min, inner_max = _bbox(vertices, [corner for use in inner for corner in use])
     for axis in range(3):
-        if inner.bbox_min[axis] <= outer.bbox_min[axis]:
+        if inner_min[axis] <= outer_min[axis] or inner_max[axis] >= outer_max[axis]:
             return False
-        if inner.bbox_max[axis] >= outer.bbox_max[axis]:
-            return False
-    probe = _interior_probe(vertices, [use.corners for use in inner.triangles], inner.signed_volume)
     return _point_inside_shell(
-        probe, vertices, [use.corners for use in outer.triangles]
-    )
-
-
-def _reverse_component(component: ShellComponent) -> ShellComponent:
-    faces = tuple(
-        dataclasses.replace(
-            face,
-            triangles=tuple((a, c, b) for a, b, c in face.triangles),
-        )
-        for face in component.faces
-    )
-    triangles = tuple(
-        TriangleUse(use.group, (use.corners[0], use.corners[2], use.corners[1]))
-        for use in component.triangles
-    )
-    return dataclasses.replace(
-        component,
-        faces=faces,
-        triangles=triangles,
-        signed_volume=-component.signed_volume,
+        _interior_probe(vertices, inner, inner_volume), vertices, outer
     )
 
 
@@ -3721,10 +3706,10 @@ def extract_closed_components(
     Open, non-manifold and inconsistently oriented components are
     reported in ``excluded`` and never emitted.
 
-    Cavity grouping follows the contract: a negative-volume component
-    inside a positive one, or any strictly contained component, becomes
-    a void shell of the smallest containing positive shell.  Disjoint
-    positive shells stay independent ``MANIFOLD_SOLID_BREP`` solids.
+    Cavity grouping reads the winding (ADR-0012): a negative-volume
+    component inside a positive one becomes a void shell of the smallest
+    containing positive shell.  Every positive shell is a solid of its
+    own, also when it lies inside another one.
     """
     points = tuple(_point(vertex) for vertex in vertices)
     groups = tuple(face_groups)
@@ -3857,67 +3842,29 @@ def _group_solids(
     Returns the solids and the negative shells that no positive shell
     contains (reported by the caller as ``void-without-outer``).
     """
-    if not closed:
-        return [], []
     ordered = sorted(closed, key=lambda component: (component.bbox_min, component.component_id))
     positives = [component for component in ordered if component.signed_volume > 0.0]
-    if not positives:
-        return [], [component for component in ordered if component.signed_volume < 0.0]
-    containers: dict[int, int | None] = {}
+    voids: dict[int, list[ShellComponent]] = defaultdict(list)
+    orphans: list[ShellComponent] = []
     for component in ordered:
-        if component.signed_volume < 0.0:
-            candidates = [
-                outer
-                for outer in positives
-                if _contains(outer, component, vertices)
-            ]
-            containers[component.component_id] = (
-                min(candidates, key=lambda item: abs(item.signed_volume)).component_id
-                if candidates
-                else None
-            )
+        if component.signed_volume > 0.0:
             continue
+        inner = [use.corners for use in component.triangles]
         candidates = [
             outer
             for outer in positives
-            if outer.component_id != component.component_id
-            and _contains(outer, component, vertices)
-        ]
-        containers[component.component_id] = (
-            min(candidates, key=lambda item: abs(item.signed_volume)).component_id
-            if candidates
-            else None
-        )
-
-    outer_components = [
-        component
-        for component in positives
-        if containers.get(component.component_id) is None
-    ]
-    voids: dict[int, list[ShellComponent]] = defaultdict(list)
-    for component in ordered:
-        container = containers.get(component.component_id)
-        if container is None:
-            continue
-        void = component if component.signed_volume < 0.0 else _reverse_component(component)
-        if abs(void.signed_volume) > 1e-12:
-            voids[container].append(void)
-
-    solids: list[SolidComponent] = []
-    for outer in sorted(
-        outer_components, key=lambda component: (component.bbox_min, component.component_id)
-    ):
-        cavity_shells = tuple(
-            sorted(
-                voids.get(outer.component_id, []),
-                key=lambda component: (component.bbox_min, component.component_id),
+            if _shell_contains(
+                vertices, [use.corners for use in outer.triangles], inner, component.signed_volume
             )
-        )
-        solids.append(SolidComponent(outer=outer, voids=cavity_shells))
-    orphans = [
-        component
-        for component in ordered
-        if component.signed_volume < 0.0 and containers.get(component.component_id) is None
+        ]
+        if candidates:
+            container = min(candidates, key=lambda item: item.signed_volume)
+            voids[container.component_id].append(component)
+        else:
+            orphans.append(component)
+    solids = [
+        SolidComponent(outer=outer, voids=tuple(voids[outer.component_id]))
+        for outer in positives
     ]
     return solids, orphans
 

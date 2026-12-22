@@ -17,6 +17,7 @@ sheet, a non-planar boundary, and the explicit off switch.
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import sys
 from pathlib import Path
@@ -275,26 +276,51 @@ def test_closed_part_never_takes_the_rescue_path() -> None:
     assert after.metadata["shell_closure_planar_caps"] == 0
 
 
-def test_a_closed_shell_inside_another_stays_a_void() -> None:
-    # close_shells orients every closed shell outward before the solids are
-    # grouped, so the grouping must not read the winding of the inner shell.
-    mesh = _closed_box()
-    for corner in list(mesh.vertices):
-        mesh.vertex(tuple(2.5 + 0.5 * value for value in corner))
-    for group in list(mesh.groups):
-        triangles = tuple(tuple(v + 8 for v in triangle) for triangle in group.triangles)
-        mesh.groups.append(
-            FaceGroup(
-                face_id=len(mesh.groups),
-                component_id=1,
-                triangles=triangles,
-                provenance="record",
+def _box_in_a_box(inner_inward: bool) -> _Mesh:
+    outer, _, outer_groups = ese._box_geometry()
+    inner, _, inner_groups = ese._box_geometry(
+        (2.5, 2.5, 2.5), (5.0, 5.0, 5.0), face_id_offset=6, component_id=1
+    )
+    mesh = _Mesh()
+    mesh.vertices = [*outer, *inner]
+    step = -1 if inner_inward else 1
+    mesh.groups = [
+        *outer_groups,
+        *(
+            dataclasses.replace(
+                group, triangles=tuple(tuple(v + 8 for v in tri[::step]) for tri in group.triangles)
             )
-        )
-    export, _ = _emit(mesh)
+            for group in inner_groups
+        ),
+    ]
+    return mesh
+
+
+@pytest.mark.parametrize(
+    ("inner_inward", "voids", "solids", "volume"),
+    [(True, 1, 0, 1000.0 - 125.0), (False, 0, 2, 1000.0 + 125.0)],
+)
+def test_the_winding_of_an_inner_shell_says_if_it_is_a_cavity(
+    inner_inward: bool, voids: int, solids: int, volume: float
+) -> None:
+    # ADR-0012: the STEP and the Rule 3 reference volume agree on it.
+    mesh = _box_in_a_box(inner_inward)
+    export, triangles = _emit(mesh)
     assert export.refusal is None
-    assert export.step_text.count("BREP_WITH_VOIDS(") == 1
-    assert "MANIFOLD_SOLID_BREP(" not in export.step_text
+    assert export.step_text.count("BREP_WITH_VOIDS(") == voids
+    assert export.step_text.count("MANIFOLD_SOLID_BREP(") == solids
+    assert esv._signed_mesh_volume_mm3(mesh.vertices, triangles) == pytest.approx(volume)
+
+
+@requires_occt
+def test_rule3_accepts_a_cavity_only_where_the_file_has_one(tmp_path: Path) -> None:
+    cavity, body = _box_in_a_box(True), _box_in_a_box(False)
+    (cavity_step, cavity_mesh), (body_step, body_mesh) = _emit(cavity), _emit(body)
+    for export, mesh in ((cavity_step, cavity_mesh), (body_step, body_mesh)):
+        result = _validate(export, cavity.vertices, mesh, tmp_path)
+        assert result.ok, result.refusal
+    for export, mesh in ((cavity_step, body_mesh), (body_step, cavity_mesh)):
+        assert not _validate(export, cavity.vertices, mesh, tmp_path).rule3_ok
 
 
 def test_flat_sheet_is_not_capped_into_a_solid() -> None:

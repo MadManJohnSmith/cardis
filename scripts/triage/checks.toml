@@ -1207,6 +1207,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/dyn_867_cavity_census.py"
+args = ["--check"]
+corpus_free = false
+seconds = 188.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/early_brep_census.py"
 args = ["--check"]
 corpus_free = true

@@ -1,0 +1,10 @@
+metric,value
+dev_parts,1381
+decoded,1360
+decode_errors,21
+multi_shell_parts,153
+parts_with_contained_shell,5
+contained_stored_outward,24
+contained_stored_inward,4
+parts_with_cavity,1
+void_shells,4

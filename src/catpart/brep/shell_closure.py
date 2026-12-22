@@ -9,8 +9,9 @@ which step changed what:
 
 1. **orientation unification** - flip triangles inside each edge-connected
    component so shared edges are traversed in opposite directions; flip a
-   closed component with a negative signed volume so it is outward-wound.
-   A flip changes no coordinate.
+   closed component with a negative signed volume so it is outward-wound,
+   unless it is a cavity: a shell that the file stores inward inside
+   another closed shell (ADR-0012).  A flip changes no coordinate.
 2. **boundary weld** - the dyn-07 :func:`weld_open_boundaries` (bit-exact
    then tolerance merges, manifold-validated, whole-cluster reverts).
 3. **T-junction resolution** - when a boundary vertex lies on the interior
@@ -70,6 +71,7 @@ from catpart.brep.boundary_weld import (
     snap_boundary_clusters,
     weld_open_boundaries,
 )
+from catpart.brep.exact_solid import _shell_contains
 from catpart.brep.exact_types import FaceGroup
 
 __all__ = [
@@ -344,6 +346,8 @@ def _orient_groups(
     per-patch orientation, every closed manifold component with a
     negative signed volume is flipped whole so it becomes an outward
     shell (the emitter drops negative-volume voids without an outer).
+    A cavity keeps the inward winding of the file: a component with no
+    parity flip that lies inside another closed component (ADR-0012).
     """
     flat = _flat_triangles(groups)
     if not flat:
@@ -407,20 +411,23 @@ def _orient_groups(
     # volume has to be re-evaluated on the flipped triangles.
     reports = _component_reports(vertices, flat, uses=uses, positions=positions)
     whole_flips: dict[int, bool] = {}
-    if flipped_any:
-        flat_oriented = _flat_triangles(oriented)
-        for report in reports:
-            if not report.closed:
-                continue
-            triangles = [flat_oriented[position][1] for position in report.positions]
-            if _signed_volume(vertices, triangles) < 0.0:
-                for position in report.positions:
-                    whole_flips[position] = True
-    else:
-        for report in reports:
-            if report.closed and report.signed_volume < 0.0:
-                for position in report.positions:
-                    whole_flips[position] = True
+    flat_oriented = _flat_triangles(oriented) if flipped_any else flat
+    closed = [report for report in reports if report.closed]
+    for report in closed:
+        triangles = [flat_oriented[position][1] for position in report.positions]
+        volume = _signed_volume(vertices, triangles)
+        if volume >= 0.0:
+            continue
+        if not any(flips[position] for position in report.positions) and any(
+            _shell_contains(
+                vertices, [flat[position][1] for position in other.positions], triangles, volume
+            )
+            for other in closed
+            if other is not report
+        ):
+            continue
+        for position in report.positions:
+            whole_flips[position] = True
     if whole_flips:
         replacements = defaultdict(list)
         for position, (group_index, triangle) in enumerate(flat):
