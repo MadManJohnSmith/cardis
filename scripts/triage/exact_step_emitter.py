@@ -673,7 +673,12 @@ def emit_exact_step(
             except Exception:  # noqa: BLE001 - the index is an optional seed
                 store_circles = ()
         if use_stored_surfaces:
-            stored_surfaces = (*read_stored_surfaces(data), *stored_sweep_surfaces(data))
+            try:
+                stored_surfaces = (*read_stored_surfaces(data), *stored_sweep_surfaces(data))
+            except TimeoutError:
+                raise
+            except Exception:  # noqa: BLE001 - only the second try needs them
+                stored_surfaces = ()
     except TimeoutError:
         # SIGALRM raised by the runner's per-part cap: let it through.
         raise
