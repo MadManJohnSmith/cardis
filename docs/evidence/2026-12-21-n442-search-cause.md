@@ -18,9 +18,10 @@ Rules 1-3), and does it cost any of the 200 regression parts?
 
 ## Method and reproduce
 
-Base is `origin/main` (`b197f2cc`); the arm is this branch at the lever
-commit `4450899c`, which is reverted in the commit that adds this note.
-The base rows come from the shared `origin/main` Dev run on the build VM
+Base is `origin/main` (`b197f2cc`); the arm is the lever commit
+`4450899c` on its own branch, which is based on `a0bdeb78`. This branch
+carries only the measured negative (the revert), not the lever. The base
+rows come from the shared `origin/main` Dev run on the build VM
 (cohort.sh reports `pending` until that run reaches a part).
 
 ```sh
@@ -39,11 +40,11 @@ collocation solve returns `None`, per edge and per part.
 
 ## Result
 
-All 15 parts were measured: 0 gained, 0 lost, 0 changed. Every part keeps
-its `origin/main` status: 13 `emitter_refused` (`edge-spline-exceeded`),
-1 timeout (`8269ca4e5257`), 1 `validation_failed` rule 1
-(`842b5557792c`). The 200 regression parts are also unchanged: all 200 are
-`exact_ok` before and after, so 0 lost.
+All 15 parts ran: 14 [derived: 15 - 1] resolved and 1 timed out
+(`8269ca4e5257`). 0 gained, 0 lost, 0 changed. Every resolved part keeps its `origin/main`
+status: 13 `emitter_refused` (`edge-spline-exceeded`) and 1
+`validation_failed` rule 1 (`842b5557792c`). The 200 regression parts are
+also unchanged: all 200 are `exact_ok` before and after, so 0 lost.
 
 D3 acted on 4 retried solves, on 1 edge of 1 part (`842b5557792c`); none
 of the parts where it acts reaches `exact_ok`. D2b changed no part status.
@@ -72,6 +73,9 @@ the lever has no effect on its own cohort.
   diagnosed here.
 - D2b activations are not counted per edge; only its part-level effect
   (none) is measured.
+- `scripts/triage/n442_d3_activation_census.py` stops at the first refused
+  edge of a part, so it cannot see D3 acting on later edges (for example
+  `c73c54b1b6a7` edge 28).
 - The remaining failures are Newton-projection stalls, refinement
   non-convergence and overshoot; this lever does not address them.
 
