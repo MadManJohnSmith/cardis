@@ -26,13 +26,16 @@ On the build VM, from a checkout of `origin/main` at b197f2cc:
   --corpus-root ~/dev/catpart-corpus --part-timeout-s 300
   --emitter exact_step_emitter:emit_exact_step --occ-python
   ~/.local/share/catpart-occ/bin/python`.
-- Profile, default arm: `profile_budget_parts.py --list
-  docs/evidence/data/n455-budget-cap-parts.csv --jobs 4`.
-- Profile, shadow arm: `profile_budget_parts.py --list
-  docs/evidence/data/n455-budget-cap-parts.csv --jobs 3
-  --part-timeout-s 1800 --fit-budget 0 --validate`.
+- Profile, default arm: `profile_budget_parts.py --jobs 4` over the 4 parts
+  present in `n455-budget-profile-default.csv`: the 3 `over-fit-budget` parts
+  (`ab1c7b09f52a`, `ae85fae7b1e6`, `ccbb7862d8b2`) and `d594d37ad093`.
+- Profile, shadow arm: `profile_budget_parts.py --jobs 3
+  --part-timeout-s 1800 --fit-budget 0 --validate` over the 3
+  `over-fit-budget` parts only (the rows of
+  `n455-budget-profile-shadow.csv`).
 - Integration arm: the same shadow command on the integration branch
-  (`t3/ccf0cd3b`) over all seven budget/cap parts, with a local
+  (`t3/ccf0cd3b`) over all seven budget/cap parts
+  (`docs/evidence/data/n455-budget-cap-parts.csv`), with a local
   `CATPART_FIT_BUDGET_TRIANGLES=0` environment override. That override is
   not merged: `profile_budget_parts.py --fit-budget 0` passes the argument
   directly, and the emitter keeps only its metric constant.
@@ -64,7 +67,9 @@ stages are measured inside `refine-face-groups`).
 | `d594d37ad093` | refine-face-groups 3309.7 (fit:cylinder 1610.5, fit:cone 1459.0, fit:torus 225.5), shell-closure 125.9, step-render 143.9; `corner-refit-residual-exceeded` | not run (the residual does not depend on the cap) |
 
 `d594d37ad093` refuses on vertex 178: residual 0.000999992 mm against the
-0.000620426 mm limit (shift 0 mm against 0.002 mm). `086a4effaab7`,
+0.000620426 mm limit (shift 0 mm against 0.002 mm); the figures are in
+`docs/evidence/data/topology-refusals-parts.csv` (and
+`docs/evidence/data/dyn-131-residue-parts.csv`). `086a4effaab7`,
 `34aebc45ad63`, `41e4f9c9cd83` and `4d1b6c35efc8` are timeouts at the
 300 s cap, as the old note said; their stage profile on `origin/main` was
 not taken (the audit narrows the profile to the parts that still refuse

@@ -81,6 +81,7 @@ def _run_one(
     work: Path,
     timeout_s: float,
     fit_budget: int | None,
+    corpus_root: str,
     validate: bool,
     occ_python: str | None,
 ) -> Path:
@@ -99,6 +100,8 @@ def _run_one(
         "run",
         "--parts-csv",
         str(parts_csv),
+        "--corpus-root",
+        corpus_root,
         "--selection",
         "manual",
         "--part-id",
@@ -156,6 +159,7 @@ def main(argv: list[str] | None = None) -> int:
             work=work,
             timeout_s=args.part_timeout_s,
             fit_budget=args.fit_budget,
+            corpus_root=args.corpus_root,
             validate=args.validate,
             occ_python=args.occ_python,
         )
