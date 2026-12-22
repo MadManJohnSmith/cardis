@@ -2949,6 +2949,9 @@ fn torus_edge_points(
         if coeffs.dv != 0.0 || coeffs.du == 0.0 {
             continue;
         }
+        if !(coeffs.v0 / basis.minor).is_finite() {
+            return None;
+        }
         let ring = basis.major + basis.minor * (coeffs.v0 / basis.minor).cos();
         let height = basis.minor * (coeffs.v0 / basis.minor).sin();
         for &arc_id in form_ids {
