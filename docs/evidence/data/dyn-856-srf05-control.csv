@@ -1,0 +1,17 @@
+control,key,records,decoded,points,exact,worst_mm,note
+class,0x96,1,0,0,0,0,the torus layout does not accept this class
+class,0xc8,42219,0,0,0,0,the torus layout does not accept this class
+class,0xc9,33000,0,0,0,0,the torus layout does not accept this class
+class,0xca,1650,0,0,0,0,the torus layout does not accept this class
+class,0xcb,2501,0,0,0,0,the torus layout does not accept this class
+class,0xd2,134,0,0,0,0,the torus layout does not accept this class
+class,0xd3,20,0,0,0,0,the torus layout does not accept this class
+class,0xd4,962,0,0,0,0,the torus layout does not accept this class
+class,0xd6,71,0,0,0,0,the torus layout does not accept this class
+class,0xe7,10365,0,0,0,0,the torus layout does not accept this class
+class,0xf1,1478,0,0,0,0,the torus layout does not accept this class
+class,0xf2,8,0,0,0,0,the torus layout does not accept this class
+class,0xf3,4,0,0,0,0,the torus layout does not accept this class
+class,0xf4,552,0,0,0,0,the torus layout does not accept this class
+class,0xfb,14,0,0,0,0,the torus layout does not accept this class
+mismatch,0xcc,3220,3354,15174,20,916,each torus basis against another torus record's truth points; records without a distinguishable other torus are skipped
