@@ -20,7 +20,7 @@ Rules 1-3), and does it cost any of the 200 regression parts?
 
 Base is `origin/main` (`b197f2cc`); the arm is the lever commit
 `4450899c` on its own branch, which is based on `a0bdeb78`. This branch
-carries only the measured negative (the revert), not the lever. The base
+carries only the measured negative, not the lever. The base
 rows come from the shared `origin/main` Dev run on the build VM
 (cohort.sh reports `pending` until that run reaches a part).
 
@@ -49,8 +49,7 @@ also unchanged: all 200 are `exact_ok` before and after, so 0 lost.
 D3 acted on 4 retried solves, on 1 edge of 1 part (`842b5557792c`); none
 of the parts where it acts reaches `exact_ok`. D2b changed no part status.
 
-The lever is therefore reverted: it converts nothing and its fallbacks
-were not fail-closed (see below).
+The lever is therefore not merged: it converts nothing.
 
 ## What the earlier commit claimed
 
@@ -60,9 +59,9 @@ says no corpus run was executed, and a CSV whose every row is
 commit also found the cubic caller could receive a degree-2 knot vector,
 that the regularised least-squares fallback was returned without checking
 it against the chain points, that the point dedupe could drop the end
-vertex, and that the minimum-gap clamp could repeat knots. That commit is
-reverted here rather than repaired, because the measurement above shows
-the lever has no effect on its own cohort.
+vertex, and that the minimum-gap clamp could repeat knots, so its fallbacks were not
+fail-closed. That commit is left unmerged rather than repaired, because the
+measurement above shows the lever has no effect on its own cohort.
 
 ## What this does NOT show
 
