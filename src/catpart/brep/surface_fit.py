@@ -5661,89 +5661,103 @@ def _merged_stored_normal(left: FaceGroup, right: FaceGroup) -> Point3 | None:
     return left_normal
 
 
-def _facet_on_patch(
+def _strip_on_patch(
     vertices: object,
-    facet: FaceGroup,
+    strip: FaceGroup,
     neighbor: FaceGroup,
     patch: FaceSurface,
     tol_mm: float,
 ) -> FaceSurface | None:
-    """``patch`` for a lone triangle that is a facet of it, or ``None``.
+    """``patch`` for a fitted strip that is a piece of it, or ``None``.
 
-    Any three points are on a plane, so a strip of one triangle always gets
-    a plane of its own.  It is a facet of the patch beside it when its three
-    vertices are on that patch and the chord they share leaves it: a real
-    planar face would meet the patch along that straight chord.
+    Three points are always on a plane, and the few points of a short strip
+    are often on a cylinder, so such a strip of a stored patch gets a surface
+    of its own.  It is a piece of the patch beside it when all its vertices
+    are on that patch, every triangle faces the same way, and a chord that
+    both share leaves the patch: a planar face, or a cylinder along its
+    ruling, would meet the patch along that straight chord.
     """
-    ((a, b, c),), _refs = _group_triangles(vertices, facet)
-    near = [
-        surface_nearest(patch.params, point, span_seeds=True) for point in (a, b, c)
-    ]
-    worst = max(distance for _u, _v, _point, distance in near)
-    if worst > tol_mm:
-        return None
+    triangles, _refs = _group_triangles(vertices, strip)
+    near: dict[Point3, tuple[float, float]] = {}
+    worst = 0.0
+    for point in _unique_points(triangles):
+        u, v, _on_patch, distance = surface_nearest(
+            patch.params, point, span_seeds=True
+        )
+        if distance > tol_mm:
+            return None
+        near[point] = (u, v)
+        worst = max(worst, distance)
     shared = {
         edge
         for triangle in neighbor.triangles
         for edge in _triangle_edges(tuple(_ref_key(ref) for ref in triangle))
     }
-    refs = [_ref_key(ref) for ref in facet.triangles[0]]
-    corners = dict(zip(refs, (a, b, c)))
-    chords = [
-        _scale(_add(corners[start], corners[end]), 0.5)
-        for start, end in _triangle_edges(tuple(refs))
-        if (start, end) in shared
-    ]
-    if not any(
-        surface_nearest(patch.params, middle, span_seeds=True)[3] > tol_mm
-        for middle in chords
-    ):
+    leaves = False
+    for refs, corners in zip(strip.triangles, triangles):
+        keys = tuple(_ref_key(ref) for ref in refs)
+        position = dict(zip(keys, corners))
+        for start, end in _triangle_edges(keys):
+            middle = _scale(_add(position[start], position[end]), 0.5)
+            leaves = leaves or (
+                (start, end) in shared
+                and surface_nearest(patch.params, middle, span_seeds=True)[3] > tol_mm
+            )
+        cross = _triangle_cross(corners)
+        for corner in corners:
+            along_u, along_v = surface_derivatives(patch.params, *near[corner])
+            facing = _dot(cross, _cross(along_u, along_v))
+            if (facing > 0.0) != patch.same_sense:
+                return None
+    if not leaves:
         return None
-    cross = _triangle_cross((a, b, c))
-    for u, v, _on_patch, _distance in near:
-        along_u, along_v = surface_derivatives(patch.params, u, v)
-        facing = _dot(cross, _cross(along_u, along_v))
-        if (facing > 0.0) != patch.same_sense:
-            return None
     return dataclasses.replace(
         patch, rms_mm=max(patch.rms_mm, worst), max_mm=max(patch.max_mm, worst)
     )
 
 
-def _claim_lone_facets(
+def _claim_strips(
     vertices: object,
     groups: list[FaceGroup],
     surfaces: list[FaceSurface | None],
     tol_mm: float,
 ) -> None:
-    """Give each lone facet of a decoded patch the patch, in place (#1206)."""
-    lone = [
+    """Give each fitted strip of a decoded patch the patch, in place (#1206)."""
+
+    def decoded(surface: FaceSurface | None) -> bool:
+        return (
+            surface is not None
+            and surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
+            and surface.provenance == "decoded"
+        )
+
+    if not any(decoded(surface) for surface in surfaces):
+        return
+    adjacency = _group_adjacency(groups)
+    fitted = [
         index
-        for index, group in enumerate(groups)
-        if len(group.triangles) == 1
-        and len(group.triangles[0]) == 3
-        and surfaces[index] is not None
-        and surfaces[index].entity == "PLANE"
+        for index, surface in enumerate(surfaces)
+        if surface is not None
+        and surface.provenance == "fitted"
+        and all(len(triangle) == 3 for triangle in groups[index].triangles)
     ]
-    adjacency = _group_adjacency(groups) if lone else {}
     progress = True
     while progress:
         progress = False
-        for index in list(lone):
+        for index in list(fitted):
             for neighbor in sorted(adjacency[index]):
-                patch = surfaces[neighbor]
-                if (
-                    patch is None
-                    or patch.entity != "B_SPLINE_SURFACE_WITH_KNOTS"
-                    or patch.provenance != "decoded"
-                ):
+                if not decoded(surfaces[neighbor]):
                     continue
-                claimed = _facet_on_patch(
-                    vertices, groups[index], groups[neighbor], patch, tol_mm
+                claimed = _strip_on_patch(
+                    vertices,
+                    groups[index],
+                    groups[neighbor],
+                    surfaces[neighbor],
+                    tol_mm,
                 )
                 if claimed is not None:
                     surfaces[index] = claimed
-                    lone.remove(index)
+                    fitted.remove(index)
                     progress = True
                     break
 
@@ -6022,7 +6036,7 @@ def refine_face_groups(
             )
 
     if merge_cosurface:
-        _claim_lone_facets(vertices, current, surfaces, tol_mm)
+        _claim_strips(vertices, current, surfaces, tol_mm)
         progress = True
         while progress and len(current) > 1:
             adjacency = _group_adjacency(current)

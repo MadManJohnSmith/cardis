@@ -117,7 +117,7 @@ def _claim(vertices: list, facet: tuple, **changes) -> FaceSurface | None:
     surfaces = [dataclasses.replace(patch, **changes), _plane()]
     # The strip keeps its first triangle and the facet is the second one.
     groups = [_group(0, strip[:1]), _group(1, (facet,))]
-    sf._claim_lone_facets(vertices, groups, surfaces, 1e-3)
+    sf._claim_strips(vertices, groups, surfaces, 1e-3)
     return surfaces[1]
 
 
@@ -142,5 +142,23 @@ def test_a_plane_that_meets_the_patch_along_a_ruling_stays_a_plane() -> None:
     """The shared side is a straight line of the tube: it proves nothing."""
     groups = [_group(0, _strip(0)), _group(1, ((2, 6, 3),))]
     surfaces = [_surface(PARAMS, same_sense=_sense(_strip(0))), _plane()]
-    sf._claim_lone_facets(VERTICES, groups, surfaces, 1e-3)
+    sf._claim_strips(VERTICES, groups, surfaces, 1e-3)
     assert surfaces[1].entity == "PLANE"
+
+
+def test_a_short_strip_fitted_as_a_cylinder_takes_the_patch() -> None:
+    strip = _strip(1)
+    groups = [_group(0, _strip(0)), _group(1, strip)]
+    # The two strips share a ruling, so the end chord of a ring is shared too.
+    groups[0] = _group(0, (*_strip(0), (2, 4, 1)))
+    cylinder = FaceSurface(
+        entity="CYLINDRICAL_SURFACE",
+        params={"origin": (0.0, 0.0, 0.0), "axis": (1.0, 0.0, 0.0), "radius": 2.5},
+        same_sense=True,
+        rms_mm=0.0,
+        max_mm=0.0,
+        provenance="fitted",
+    )
+    surfaces = [_surface(PARAMS, same_sense=_sense(strip)), cylinder]
+    sf._claim_strips(VERTICES, groups, surfaces, 1e-3)
+    assert surfaces[1].params is PARAMS
