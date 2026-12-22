@@ -1,0 +1,78 @@
+"""Positive control of the N-417 classification: planted defects are found (#845)."""
+
+import importlib.util
+from pathlib import Path
+from types import SimpleNamespace
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "triage" / "n417_open_component.py"
+spec = importlib.util.spec_from_file_location("n417_open_component", SCRIPT)
+n417 = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(n417)
+
+SIDE = 10.0
+CORNERS = [(x, y, z) for z in (0.0, SIDE) for y in (0.0, SIDE) for x in (0.0, SIDE)]
+QUADS = [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5)]
+SHEET = [(20.0, 0.0, 0.0), (30.0, 0.0, 0.0), (30.0, 10.0, 0.0)]
+
+
+def _box(skip=()):
+    return [
+        [(a, b, c), (a, c, d)] for i, (a, b, c, d) in enumerate(QUADS) if i not in skip
+    ]
+
+
+def _classify(points, groups):
+    row = dict.fromkeys(n417.HEADER, "")
+    faces = [SimpleNamespace(triangles=triangles) for triangles in groups]
+    row.update(n417.measure(points, faces))
+    return n417.part_class(row), row
+
+
+def _slit(gap):
+    # The top edge 4-5 has a middle point on each of its two faces, `gap` apart.
+    points = [*CORNERS, (SIDE / 2, 0.0, SIDE), (SIDE / 2, gap, SIDE)]
+    groups = _box(skip=(1, 2))
+    groups.append([(0, 1, 8), (1, 5, 8), (0, 8, 4)])
+    groups.append([(4, 9, 6), (9, 7, 6), (9, 5, 7)])
+    return points, groups
+
+
+def _warped_hole():
+    points = [list(p) for p in CORNERS]
+    points[7][2] += 3.0
+    return points, _box(skip=(1,))
+
+
+def test_closed_box_is_closed():
+    assert _classify(CORNERS, _box())[0] == "closed-now"
+
+
+def test_crack_whose_sides_meet_at_both_ends_is_found():
+    name, row = _classify(*_slit(1.5e-3))
+    assert (name, row["n_crack"]) == ("crack", "1")
+
+
+def test_a_wide_slit_is_not_a_crack():
+    name, row = _classify(*_slit(0.5))
+    assert name != "crack" and row["n_crack"] == "0" and row["boundary_edges_left"] != "0"
+
+
+def test_warped_hole_is_found():
+    name, row = _classify(*_warped_hole())
+    assert (name, row["n_small_warped"]) == ("small-warped", "1")
+
+
+def test_planar_hole_is_found_where_the_cap_refuses():
+    # The loose sheet keeps the caps off: they ask that every component closes.
+    points = [*CORNERS, *SHEET]
+    name, row = _classify(points, [*_box(skip=(1,)), [(8, 9, 10)]])
+    assert (name, row["n_small_hole"], row["flat_components"]) == ("small-hole", "1", "1")
+
+
+def test_closed_box_beside_a_sheet_shows_its_closed_shell():
+    name, row = _classify([*CORNERS, *SHEET], [*_box(), [(8, 9, 10)]])
+    assert (name, row["closed_shells"]) == ("flat-sheet", "1")
+
+
+def test_inner_wall_is_not_closed_now():
+    assert _classify(CORNERS, [*_box(), [(0, 1, 7), (0, 7, 6)]])[0] != "closed-now"

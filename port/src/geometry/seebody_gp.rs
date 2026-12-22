@@ -484,11 +484,11 @@ pub fn scan_part(data: &[u8]) -> Option<SeeBodyScan> {
     let mut pos = 0;
     let mut wasted = 0;
     while let Some(head) = find_cgr_nodes(data, pos) {
-        if wasted > MAX_REREAD * data.len() {
+        if wasted > MAX_REREAD.saturating_mul(data.len()) {
             return None;
         }
         let node = node_at(data, &head);
-        wasted += node.wasted;
+        wasted = wasted.saturating_add(node.wasted);
         pos = node.end;
         let Some(elems) = node.elems else {
             continue;
@@ -507,7 +507,7 @@ pub fn scan_part(data: &[u8]) -> Option<SeeBodyScan> {
         for _ in 0..head.n_faces {
             let (face, reached) = face_at(data, cur, width);
             let Some(face) = face else {
-                wasted += reached - cur;
+                wasted = wasted.saturating_add(reached - cur);
                 break;
             };
             scan.records_exact_close += 1;

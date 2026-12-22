@@ -338,8 +338,10 @@ pub fn parse_facet_record(
     type Rank = (u8, u32);
     type BestParse = (Rank, u8, Vec<u32>, Vec<u32>, usize);
     let mut best: Option<BestParse> = None;
+    // The type byte declares the loop count, so a record with more than
+    // four loops is read at exactly that ``k`` (N-265 #1147).
     for width in [1u8, 2u8] {
-        for k in 0u8..5 {
+        for k in (0u8..5).chain((ty > 4).then_some(ty)) {
             // The P1g counts (a u8, ff escaping to u32le; the escaped
             // entry's five bytes are why the ref start is
             // ``counts_end``, not ``base + k``).
@@ -925,6 +927,28 @@ mod tests {
         assert_eq!(rec.width, 2);
         assert_eq!(rec.refs, vec![300, 258, 5, 6]);
         assert_eq!(rec.end, rec_bytes.len());
+    }
+
+    #[test]
+    fn a_record_reads_as_many_loops_as_its_type_byte_declares() {
+        // Six triangle loops, ty = 6 (the Python twin's test, #1147).
+        let refs: Vec<u32> = (0x0100..0x0112).collect();
+        let record = |ty: u8| {
+            let mut out = vec![0x01u8, 0x42, ty, 0xFF];
+            out.extend_from_slice(&18u32.to_le_bytes());
+            out.extend_from_slice(&[3; 6]);
+            for &r in &refs {
+                out.extend_from_slice(&(r as u16).to_be_bytes());
+            }
+            out
+        };
+        let data = record(6);
+        let rec = parse_facet_record(&data, 0, data.len(), data.len(), 1).unwrap();
+        assert_eq!(rec.refs, refs);
+        assert_eq!(rec.end, data.len());
+        // A type byte that declares another count leaves it unread.
+        let data = record(7);
+        assert!(parse_facet_record(&data, 0, data.len(), data.len(), 1).is_none());
     }
 
     #[test]

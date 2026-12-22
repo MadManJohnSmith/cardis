@@ -335,3 +335,15 @@ files); dword20 remains open. Outlier tail lengths (3138 .. 124164)
 are explained by region count (min) or by unidentified 20-65 KB blobs
 embedded in the tail (max family; open).
 ```
+
+## Correction (2026-12-22)
+
+#1147 replaces the catalog-entry layout of this note. The `6a` at `hdr+2` is
+not a marker. The first field of a record is the u32be length
+`M = 86 + 20k`, and `6a` (106) is its value when the stream has one piece
+(`k = 1`). The same law as entry 0 holds for every entry. The `[X][Y][Y]`
+record is the first of `k` extents of 20 bytes: start, length, length, position
+in the stream, index. A stream with several pieces has several extents, and
+this decoder stopped there. That is why the walk of W1 covered only 0.706 of
+the files. With the new law it ends at the trailer in all 1,315 Dev files that
+were checked. See `docs/evidence/2026-12-22-dyn-884-stream-pieces.md`.
