@@ -10,7 +10,8 @@
 ``--source-root``, first without caps and then with them, as the emitter does.
 For each part that gets caps it writes the number of closed shells, how many of
 them lie inside another one, and the sum of the volumes. A part whose file is
-not under ``--corpus-root`` is skipped. ``--build`` writes the CSV and the
+not under ``--corpus-root`` is skipped, and one that takes more than 300 s is an
+error. ``--build`` writes the CSV, with one row for each part read, and the
 tables of the note. ``--check`` reads only the repository.
 """
 
@@ -32,11 +33,12 @@ CSV = ROOT / "docs/evidence/data/dyn-898-n1182-lost-part.csv"
 NOTE = ROOT / "docs/evidence/2026-12-22-dyn-898-n1182-lost-part.md"
 BEGIN = "<!-- dyn-898:result-table:begin (written by the script from the CSV; do not edit) -->"
 END = "<!-- dyn-898:result-table:end -->"
+LIMIT_S = 300
 MEASURES = ("caps", "shells", "inside", "volume_mm3")
 FIELDS = (
     "sha12",
     "path",
-    *(f"{arm}_{name}" for arm in ("base", "head") for name in MEASURES),
+    *(f"{arm}_{name}" for arm in ("base", "head") for name in (*MEASURES, "error")),
 )
 
 
@@ -63,9 +65,22 @@ def winding(vertices: Any, triangles: Any, point: Any) -> float:
     return total / (4.0 * math.pi)
 
 
+def solids_inside(vertices: Any, shells: list[tuple[Any, float]]) -> int:
+    """How many shells of positive volume lie inside another shell."""
+    from catpart.brep.exact_solid import _interior_probe
+
+    count = 0
+    for slot, (shell, volume) in enumerate(shells):
+        probe = _interior_probe(vertices, shell, volume)
+        count += volume > 0.0 and any(
+            other != slot and abs(winding(vertices, around, probe)) > 0.5
+            for other, (around, _volume) in enumerate(shells)
+        )
+    return count
+
+
 def measure(job: tuple[str, str, str]) -> dict[str, Any]:
     sha12, name, path = job
-    from catpart.brep.exact_solid import _interior_probe
     from catpart.brep.shell_closure import (
         _component_reports,
         _flat_triangles,
@@ -78,7 +93,7 @@ def measure(job: tuple[str, str, str]) -> dict[str, Any]:
 
     row: dict[str, Any] = {"sha12": sha12, "path": name}
     signal.signal(signal.SIGALRM, stop)
-    signal.alarm(300)
+    signal.alarm(LIMIT_S)
     try:
         _summary, vertices, _triangles, groups = export_mesh_with_faces(
             Path(path).read_bytes()
@@ -94,16 +109,9 @@ def measure(job: tuple[str, str, str]) -> dict[str, Any]:
             ([flat[position][1] for position in report.positions], report.signed_volume)
             for report in _component_reports(result.vertices, flat)
         ]
-        inside = 0
-        for slot, (shell, volume) in enumerate(shells):
-            probe = _interior_probe(result.vertices, shell, volume)
-            inside += volume > 0.0 and any(
-                other != slot and abs(winding(result.vertices, around, probe)) > 0.5
-                for other, (around, _volume) in enumerate(shells)
-            )
         row |= {
             "shells": len(shells),
-            "inside": inside,
+            "inside": solids_inside(result.vertices, shells),
             "volume_mm3": f"{sum(volume for _shell, volume in shells):.6g}",
         }
     except Exception as exc:  # noqa: BLE001 - a part that does not export has no caps
@@ -145,11 +153,11 @@ def build(base: Path, head: Path) -> list[dict[str, str]]:
     out = []
     for sha12, before in arms[0].items():
         after = arms[1][sha12]
-        if before.get("caps") or after.get("caps"):
-            row = {"sha12": sha12, "path": before["path"]}
-            for arm, source in (("base", before), ("head", after)):
-                row |= {f"{arm}_{name}": str(source.get(name, "")) for name in MEASURES}
-            out.append(row)
+        row = {"sha12": sha12, "path": before["path"]}
+        for arm, source in (("base", before), ("head", after)):
+            row |= {f"{arm}_{name}": str(source.get(name, "")) for name in MEASURES}
+            row[f"{arm}_error"] = source.get("error", "").split(":")[0]
+        out.append(row)
     return out
 
 
@@ -158,22 +166,31 @@ def table(rows: list[dict[str, str]]) -> str:
         return sum(row[f"{arm}_{name}"] not in ("", "0") for row in rows)
 
     lines = ["| | before | after |", "|---|---:|---:|"]
-    lines.append(
-        f"| parts that get planar caps | {count('base', 'caps')} | {count('head', 'caps')} |"
-    )
-    lines.append(
-        f"| of them, with a solid inside another one | {count('base', 'inside')} | {count('head', 'inside')} |"
-    )
+    for label, name in (
+        ("parts with no result (no mesh, or over 300 s)", "error"),
+        ("parts that get planar caps", "caps"),
+        ("of them, with a solid inside another one", "inside"),
+    ):
+        lines.append(f"| {label} | {count('base', name)} | {count('head', name)} |")
+    lines.insert(2, f"| Dev parts read | {len(rows)} | {len(rows)} |")
     changed = [
         row
         for row in rows
-        if any(row[f"base_{n}"] != row[f"head_{n}"] for n in MEASURES)
+        if any(row[f"base_{n}"] != row[f"head_{n}"] for n in (*MEASURES, "error"))
     ]
-    lines += ["", "| part | caps | solids | volume, mm³ |", "|---|---|---|---|"]
+
+    def cell(row: dict[str, str], arm: str, name: str) -> str:
+        return row[f"{arm}_{name}"] or row[f"{arm}_error"] or "none"
+
+    lines += [
+        "",
+        "| part | caps | solids | solids inside another | volume, mm³ |",
+        "|---|---|---|---|---|",
+    ]
     for row in changed:
         cells = [
-            f"{row[f'base_{name}'] or 'none'} → {row[f'head_{name}'] or 'none'}"
-            for name in ("caps", "shells", "volume_mm3")
+            f"{cell(row, 'base', name)} → {cell(row, 'head', name)}"
+            for name in ("caps", "shells", "inside", "volume_mm3")
         ]
         lines.append(
             f"| `{row['sha12']}` {Path(row['path']).stem} | " + " | ".join(cells) + " |"
@@ -221,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
-    print(f"dyn-898: ok, {len(rows)} part(s) with caps")
+    print(f"dyn-898: ok, {len(rows)} part(s)")
     return 0
 
 

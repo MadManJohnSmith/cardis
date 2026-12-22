@@ -7,6 +7,8 @@ got its own caps, and the hole became a second solid inside the first one.
 
 from __future__ import annotations
 
+import random
+
 import pytest
 
 from catpart.brep.exact_solid import extract_closed_components
@@ -190,3 +192,82 @@ def test_two_holes_that_share_a_bridge_corner() -> None:
     _groups, result, volumes = _close(vertices, parts)
     assert volumes == [pytest.approx((0.5 * (10.0 + 0.2) * 30.0 - 4.0))]
     assert len(result.planar_caps) == 2
+
+
+def test_a_vertex_on_the_cap_is_refused() -> None:
+    """The wall has a corner of its own on the plane of the cap, away from the hole."""
+    vertices: list[Point] = []
+    block = _walls(vertices, _square(0, 0, 10), 0.0, 4.0, floor=True)
+    hole = _walls(vertices, _square(1, 1, 2), 1.0, 4.0, inward=True, floor=True)
+    vertices += [(7.0, 7.0, 4.0), (7.0, 8.0, 1.0), (8.0, 7.0, 1.0), (6.0, 6.0, 1.0)]
+    a, b, c, d = range(len(vertices) - 4, len(vertices))
+    # A spike that joins the floor of the block at one of its triangles.
+    i, j, k = block.pop()
+    spike = [(i, j, b), (j, k, c), (k, i, d), (i, b, d), (j, c, b), (k, d, c)]
+    spike += [(b, a, d), (c, a, b), (d, a, c)]
+    groups, result, _volumes = _close(vertices, [block + spike, hole])
+    assert result.face_groups == groups
+    assert not result.planar_caps
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_five_holes_anywhere(seed: int) -> None:
+    rng = random.Random(seed)
+    corners: list[tuple[float, float]] = []
+    while len(corners) < 5:
+        x, y = rng.uniform(0.2, 8.8), rng.uniform(0.2, 8.8)
+        if all(max(abs(x - p), abs(y - q)) > 1.1 for p, q in corners):
+            corners.append((x, y))
+    vertices: list[Point] = []
+    parts = [_walls(vertices, _square(0, 0, 10), 0.0, 4.0)]
+    parts += [_walls(vertices, _square(x, y, 1), 0.0, 4.0, inward=True) for x, y in corners]
+    _groups, _result, volumes = _close(vertices, parts)
+    assert volumes == [pytest.approx(95 * 4.0)]
+
+
+@pytest.mark.parametrize("low", [0.0, 1.0])
+def test_a_mesh_wound_inwards_is_turned(low: float) -> None:
+    vertices: list[Point] = []
+    parts = [
+        _walls(vertices, _square(0, 0, 10), 0.0, 4.0),
+        _walls(vertices, _square(1, 1, 2), low, 4.0, inward=True),
+    ]
+    inwards = [[(a, c, b) for a, b, c in part] for part in parts]
+    _groups, _result, volumes = _close(vertices, inwards)
+    assert volumes == [pytest.approx(400 - 4 * (4.0 - low))]
+
+
+def test_a_thin_plate_on_a_closed_block_gets_its_cap() -> None:
+    vertices: list[Point] = []
+    block = _walls(vertices, _square(-10, -10, 120), 0.0, 50.0, floor=True)
+    block += [(4, 5, 6), (4, 6, 7)]
+    walls = _walls(vertices, _square(0, 0, 100), 50.0, 50.005)
+    # The large face comes first, so a point 0.01 mm under it is in the block.
+    plate = [(12, 13, 14), (12, 14, 15), *walls]
+    _groups, _result, volumes = _close(vertices, [block, plate])
+    assert sorted(volumes) == pytest.approx([50.0, 120 * 120 * 50.0])
+
+
+def test_a_small_hole_in_float32_on_a_large_part() -> None:
+    """One corner of the hole is one float32 step off the plane."""
+    vertices: list[Point] = []
+    parts = [
+        _walls(vertices, _square(0, 0, 1000), 0.0, 1000.0),
+        _walls(vertices, _square(500, 500, 1), 0.0, 1000.0, inward=True),
+    ]
+    x, y, z = vertices[-1]
+    vertices[-1] = (x, y, z + 1000.0 * 2.0**-23)
+    _groups, _result, volumes = _close(vertices, parts)
+    assert volumes == [pytest.approx(1e9 - 1000.0)]
+
+
+def test_a_hole_across_a_concave_outline_is_refused() -> None:
+    """The corners of the hole are inside the outline and its edges are not."""
+    vertices: list[Point] = []
+    outline = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (5.0, 2.0), (0.0, 10.0)]
+    parts = [
+        _walls(vertices, outline, 0.0, 4.0),
+        _walls(vertices, [(1.0, 1.0), (9.0, 1.0), (9.0, 6.0), (1.0, 6.0)], 0.0, 4.0, inward=True),
+    ]
+    groups, result, _volumes = _close(vertices, parts)
+    assert result.face_groups == groups

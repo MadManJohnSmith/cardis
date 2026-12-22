@@ -68,7 +68,7 @@ import dataclasses
 import itertools
 import math
 from collections import defaultdict
-from typing import Sequence
+from typing import Iterable, Sequence
 
 from catpart.brep.boundary_weld import (
     SNAP_MAX_TOL_MM,
@@ -76,7 +76,7 @@ from catpart.brep.boundary_weld import (
     weld_open_boundaries,
 )
 from catpart.brep.exact_solid import (
-    _interior_probe,
+    _bbox,
     _point_inside_shell,
     _shell_contains,
 )
@@ -1054,22 +1054,29 @@ def _segments_intersect(
     return o1 != o2 and o3 != o4
 
 
-def _polygon_is_simple(points: Sequence[tuple[float, float]]) -> bool:
-    count = len(points)
+def _rings_cross(
+    points: Sequence[tuple[float, float]], rings: Iterable[Sequence[int]]
+) -> bool:
+    """True when two segments of the closed ``rings`` meet, except at a common corner."""
     # In x order, a segment meets only the ones that start before it ends.
-    spans = sorted(
-        (*sorted((points[i][0], points[(i + 1) % count][0])), i) for i in range(count)
+    segments = sorted(
+        (*sorted((points[a][0], points[b][0])), a, b)
+        for ring in rings
+        for a, b in zip(ring, (*ring[1:], ring[0]))
     )
-    for slot, (_low, high, i) in enumerate(spans):
-        a, b = points[i], points[(i + 1) % count]
-        for low, _high, j in itertools.islice(spans, slot + 1, None):
+    for slot, (_low, high, a, b) in enumerate(segments):
+        for low, _high, c, d in itertools.islice(segments, slot + 1, None):
             if low > high + 1e-9:
                 break
-            if (j + 1) % count == i or (i + 1) % count == j:
-                continue
-            if _segments_intersect(a, b, points[j], points[(j + 1) % count]):
-                return False
-    return True
+            if len({a, b, c, d}) == 4 and _segments_intersect(
+                points[a], points[b], points[c], points[d]
+            ):
+                return True
+    return False
+
+
+def _polygon_is_simple(points: Sequence[tuple[float, float]]) -> bool:
+    return not _rings_cross(points, [range(len(points))])
 
 
 def _triangulate_polygon(
@@ -1170,11 +1177,13 @@ def _triangulate_with_holes(
 
     triangles: list[tuple[int, int, int]] = []
     convex = [is_convex(slot) for slot in range(len(outline))]
+    slot = 0
     while len(outline) > 3:
         # Only a corner that is not convex can be the first one inside an ear.
         others = {index for index, is_ear in zip(outline, convex) if not is_ear}
-        for slot, is_ear in enumerate(convex):
-            if not is_ear:
+        for _turn in outline:
+            slot = (slot + 1) % len(outline)
+            if not convex[slot]:
                 continue
             i, j, k = outline[slot - 1], outline[slot], outline[(slot + 1) % len(outline)]
             if any(
@@ -1227,16 +1236,21 @@ def _caps_with_openings(
             if fit is not None and fit[2] <= planar_tol:
                 loops.append((loop, fit[0], fit[1], planar_tol))
 
+    boxes = [_bbox(vertices, loop) for loop, *_rest in loops]
     caps: list[tuple[list[Triangle], int, float, Point, float]] = []
     parents: dict[int, int] = {}
     for slot, (loop, normal, offset, planar_tol) in enumerate(loops):
         parent, parent_area = None, math.inf
         for other, (around, axis, distance, other_tol) in enumerate(loops):
-            if other == slot or set(around) & set(loop):
-                continue
-            if abs(sum(a * b for a, b in zip(normal, axis))) < 1.0 - 1e-9:
-                continue
             limit = max(planar_tol, other_tol)
+            if other == slot or any(
+                boxes[slot][0][k] < boxes[other][0][k] - limit
+                or boxes[slot][1][k] > boxes[other][1][k] + limit
+                for k in range(3)
+            ):
+                continue
+            if set(around) & set(loop):
+                continue
             if any(
                 abs(sum(a * b for a, b in zip(axis, vertices[i])) - distance) > limit
                 for i in loop
@@ -1268,7 +1282,7 @@ def _caps_with_openings(
         for ring in rings:
             starts.append(starts[-1] + len(ring))
         spans = [list(range(a, b)) for a, b in zip(starts, starts[1:])]
-        if not all(_polygon_is_simple([points[i] for i in span]) for span in spans):
+        if _rings_cross(points, spans):
             continue
         triangulation = _triangulate_with_holes(points, spans[0], spans[1:])
         if triangulation is None:
@@ -1283,6 +1297,63 @@ def _caps_with_openings(
             )
         )
     return caps
+
+
+def _touches_cap(
+    vertices: Sequence[Point],
+    triangles: Sequence[Triangle],
+    cap: PlanarCap,
+    shell: Sequence[Triangle],
+    tol_mm: float,
+) -> bool:
+    """True when another vertex of the shell lies on the cap, outside its openings."""
+    own = {corner for triangle in triangles for corner in triangle}
+    limit = max(tol_mm, _PLANARITY_REL_TOL * _diagonal(vertices, shell))
+    near = [
+        index
+        for index in {corner for triangle in shell for corner in triangle} - own
+        if abs(sum(a * b for a, b in zip(cap.plane_normal, vertices[index])) - cap.plane_offset)
+        <= limit
+    ]
+    return _any_in_cap(vertices, triangles, cap.plane_normal, [vertices[i] for i in near])
+
+
+def _any_in_cap(
+    vertices: Sequence[Point],
+    triangles: Sequence[Triangle],
+    normal: Point,
+    points: Sequence[Point],
+) -> bool:
+    flat = [_project_polygon([vertices[c] for c in t], normal) for t in triangles if points]
+    return any(
+        _point_in_polygon(point, triangle)
+        for point in _project_polygon(points, normal)
+        for triangle in flat
+    )
+
+
+def _point_in_material(
+    vertices: Sequence[Point], shell: Sequence[Triangle], volume: float
+) -> Point | None:
+    """A point just inside the closed shell, also when the solid is thin."""
+    a, b, c = max(shell, key=lambda triangle: _triangle_area2(vertices, triangle))
+    pa, pb, pc = vertices[a], vertices[b], vertices[c]
+    u, v = [q - p for p, q in zip(pa, pb)], [q - p for p, q in zip(pa, pc)]
+    normal = (
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    )
+    length = math.hypot(*normal)
+    if length == 0.0:
+        return None
+    center = [sum(p) / 3.0 for p in zip(pa, pb, pc)]
+    for step in (1e-4, 1e-5, 1e-6, 1e-7):
+        reach = -math.copysign(step / math.sqrt(length), volume)
+        x, y, z = (p + reach * n for p, n in zip(center, normal))
+        if _point_inside_shell((x, y, z), vertices, shell):
+            return (x, y, z)
+    return None
 
 
 def _pierced_cap(
@@ -1309,19 +1380,8 @@ def _pierced_cap(
                 crossings.append(
                     tuple(p + part * (q - p) for p, q in zip(vertices[a], vertices[b]))
                 )
-        if not crossings:
-            continue
-        corners = {
-            index: _project_polygon([vertices[index]], normal)[0]
-            for triangle in group.triangles
-            for index in triangle
-        }
-        for point in _project_polygon(crossings, normal):
-            if any(
-                _point_in_polygon(point, [corners[index] for index in triangle])
-                for triangle in group.triangles
-            ):
-                return True
+        if _any_in_cap(vertices, group.triangles, normal, crossings):
+            return True
     return False
 
 
@@ -1537,8 +1597,21 @@ def _cap_open_components(
             if _point_in_polygon(projected_point, projected):
                 return original, ()
 
-    # The same for an edge that goes through a cap, where a cap has openings: the
-    # wall of a hole that does not end on the face, so the input contradicts itself.
+    output_flat = _flat_triangles(output)
+    shells = [
+        (
+            [output_flat[position][1] for position in report.positions],
+            report.signed_volume,
+            {output[output_flat[position][0]].face_id for position in report.positions},
+        )
+        for report in final_reports
+    ]
+    shell_of = {face: shell for shell in shells for face in shell[2]}
+    # The same for a cap with openings, and for an edge that goes through a cap
+    # next to one: the wall of a hole that does not end on the face.
+    for group, cap in zip(opened, caps):
+        if _touches_cap(vertices, group.triangles, cap, shell_of[group.face_id][0], tol_mm):
+            return original, ()
     if opened and _pierced_cap(vertices, [*opened, *cap_groups], groups, caps, tol_mm):
         return original, ()
 
@@ -1546,41 +1619,25 @@ def _cap_open_components(
     # whose face is still missing, and not a solid.  Two solids in the same
     # place pass rule 3, because the mesh gets the same caps.
     capped_ids = {group.face_id for group in (*opened, *cap_groups)}
-    output_flat = _flat_triangles(output)
-    shells = [
-        (
-            [output_flat[position][1] for position in report.positions],
-            report.signed_volume,
-            any(
-                output[output_flat[position][0]].face_id in capped_ids
-                for position in report.positions
-            ),
-        )
-        for report in final_reports
-    ]
-    for slot, (inner, volume, is_capped) in enumerate(shells):
-        if not is_capped:
+    for slot, (inner, volume, faces) in enumerate(shells):
+        if not faces & capped_ids:
             continue
-        probe = _interior_probe(vertices, inner, volume)
-        if any(
-            other != slot
-            and all(
-                min(vertices[c][k] for t in outer for c in t)
-                <= probe[k]
-                <= max(vertices[c][k] for t in outer for c in t)
-                for k in range(3)
-            )
-            and _point_inside_shell(probe, vertices, outer)
-            for other, (outer, _volume, _capped) in enumerate(shells)
-        ):
+        probe = _point_in_material(vertices, inner, volume)
+        if probe is None:
             return original, ()
+        for other, (outer, _volume, _faces) in enumerate(shells):
+            low, high = _bbox(vertices, {corner for use in outer for corner in use})
+            if (
+                other != slot
+                and all(low[k] <= probe[k] <= high[k] for k in range(3))
+                and _point_inside_shell(probe, vertices, outer)
+            ):
+                return original, ()
     for slot, group in enumerate(opened):
-        volume = next(
-            abs(shell[1]) for shell in shells if group.triangles[0] in shell[0]
-        )
+        shell, volume = shell_of[group.face_id][0], abs(shell_of[group.face_id][1])
         # The same volume sanity as above: a washer with its own cap is a sheet.
         if volume <= max(
-            1e-9 * max(1.0, _diagonal(vertices, group.triangles)) ** 3,
+            1e-9 * max(1.0, _diagonal(vertices, shell)) ** 3,
             _MIN_CAP_VOLUME_RATIO * caps[slot].area_mm2**1.5,
         ):
             return original, ()
