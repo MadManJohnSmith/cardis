@@ -59,6 +59,5 @@ jobs:
         run: rustup toolchain install
       - name: Compare the PR with its base
         run: |
-          # Exit 1 is a finding: shown, not a failure. Exit 2 is a broken run.
           python scripts/agents/check_test_weakening.py --base HEAD^1 --head HEAD \
-            --collect --github-annotations || test $? -eq 1
+            --collect --github-annotations --report-only

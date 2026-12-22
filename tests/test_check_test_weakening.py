@@ -203,6 +203,9 @@ def test_cli_exit_code_and_annotations(tmp_path: Path, capsys: pytest.CaptureFix
 
     assert guard.main(["--repo", str(root), "--github-annotations"]) == 1
     assert "::warning title=test weakening (deleted)::" in capsys.readouterr().out
+    assert guard.main(["--repo", str(root), "--report-only"]) == 0
+    assert "1 finding(s)" in capsys.readouterr().out
+    assert guard.main(["--repo", str(root), "--base", "no-such-ref", "--report-only"]) == 2
 
 
 def test_cli_bad_ref_is_a_usage_error(tmp_path: Path) -> None:

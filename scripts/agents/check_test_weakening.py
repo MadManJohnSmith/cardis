@@ -22,18 +22,17 @@ Counts are whole-tree, not diff lines, so moving code around never trips
 the guard.  The base and head counts are always printed, so the job log
 records the baseline.
 
-The CI job shows the findings as warnings and passes (#1165).
-
 The same run also applies the metric-constant guard
 (`check_metric_constants.py`, N-924 #944) to the two refs.  Its exit code
 joins this one, so the CI `test guard` job carries it.
 
 Usage:
     check_test_weakening.py [--base HEAD^1] [--head HEAD] [--collect]
-                            [--github-annotations]
+                            [--github-annotations] [--report-only]
 
 Exit 0 when nothing is found, 1 when something is, 2 on a usage or collection
-error.  Standard library only.
+error.  `--report-only` shows the findings and exits 0; CI passes it (#1165).
+Standard library only.
 """
 
 from __future__ import annotations
@@ -255,6 +254,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     ap.add_argument("--head", default="HEAD", help="head ref (default HEAD)")
     ap.add_argument("--collect", action="store_true", help="also compare pytest and cargo collected counts")
     ap.add_argument("--github-annotations", action="store_true", help="print ::warning lines")
+    ap.add_argument("--report-only", action="store_true", help="report findings but exit 0")
     ap.add_argument("--repo", type=Path, default=ROOT, help=argparse.SUPPRESS)
     args = ap.parse_args(list(argv) if argv is not None else None)
 
@@ -292,7 +292,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     metric_args = ["--base", base_ref, "--head", head_ref, "--repo", str(args.repo)]
     if args.github_annotations:
         metric_args.append("--github-annotations")
-    return max(status, check_metric_constants.main(metric_args))
+    status = max(status, check_metric_constants.main(metric_args))
+    return 0 if args.report_only and status == 1 else status
 
 
 if __name__ == "__main__":

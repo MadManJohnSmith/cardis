@@ -18,14 +18,15 @@ A rename counts as a delete of the old path and an add of the new one.
 The rules are read from the base ref (`--rules-ref`, default the base), so a
 PR cannot loosen the rules that judge it; with no rules file at that ref the
 script reports so and passes.  File contents are compared as bytes and never
-printed.  The CI job shows the findings as warnings and passes (#1165).
+printed.
 
 Usage:
     check_protected_paths.py [--base HEAD^1] [--head HEAD]
-                             [--github-annotations]
+                             [--github-annotations] [--report-only]
 
 Exit 0 when nothing is found, 1 when something is, 2 on a usage error or a
-malformed rules file.  Standard library only.
+malformed rules file.  `--report-only` shows the findings and exits 0; CI
+passes it (#1165).  Standard library only.
 """
 
 from __future__ import annotations
@@ -169,6 +170,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     ap.add_argument("--head", default="HEAD", help="head ref (default HEAD)")
     ap.add_argument("--rules-ref", help="ref to read the rules from (default: the base)")
     ap.add_argument("--github-annotations", action="store_true", help="print ::warning lines")
+    ap.add_argument("--report-only", action="store_true", help="report findings but exit 0")
     ap.add_argument("--repo", type=Path, default=ROOT, help="git repo to check (default: the one holding this script)")
     args = ap.parse_args(list(argv) if argv is not None else None)
     root = args.repo
@@ -214,7 +216,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         print("no protected path broken")
         return 0
     print(f"{len(findings)} finding(s)")
-    return 1
+    return 0 if args.report_only else 1
 
 
 if __name__ == "__main__":

@@ -208,6 +208,8 @@ def test_annotations_are_warnings(tmp_path: Path, capsys: pytest.CaptureFixture[
     root = make_repo(tmp_path, {"docs/adr/0001-fitness-protocol.md": "# edited\n"})
     assert guard.main(["--repo", str(root), "--github-annotations"]) == 1
     assert "::warning file=docs/adr/0001-fitness-protocol.md,title=protected path::" in capsys.readouterr().out
+    assert guard.main(["--repo", str(root), "--report-only"]) == 0
+    assert "1 finding(s)" in capsys.readouterr().out
 
 
 def test_malformed_rules_is_a_usage_error(tmp_path: Path) -> None:

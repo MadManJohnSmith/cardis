@@ -2,8 +2,8 @@
 
 `scripts/agents/check_metric_constants.py` has two modes: the inventory
 (tagged constants of the tree == `docs/agents/metric-constants.csv`), run
-here against this repo, and the PR mode (base vs head refs plus the PR's
-label and body), run here on small git repos built per case.
+here against this repo, and the PR mode (base vs head
+refs), run here on small git repos built per case.
 """
 
 from __future__ import annotations
