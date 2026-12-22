@@ -100,8 +100,7 @@ TEXT = {
            ],
            "legal": "This project reads the format for interoperability. It uses no Dassault code and no leaked "
                     "specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or "
-                    "endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. The Python package is now "
-                    "cardis; the repository keeps the old name for now. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license."},
+                    "endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license."},
     "es": {"skip": "Ir al contenido", "site": "Sitio", "other": "English", "theme": "Cambiar entre claro y oscuro",
            "cols": [
                ("Úsalo", [("Abrir el visor", "es/viewer.html"),
@@ -117,8 +116,7 @@ TEXT = {
            ],
            "legal": "Este proyecto lee el formato para lograr interoperabilidad. No usa código de Dassault ni especificaciones "
                     "filtradas. CATIA es una marca de Dassault Systèmes SE; este proyecto no está afiliado a Dassault Systèmes "
-                    "ni cuenta con su respaldo. CARDIS se publicó primero como catpart-parser. El paquete de Python ahora se llama "
-                    "cardis; el repositorio conserva el nombre anterior por ahora. © 2026 Alan Daniel Salas Parada. Licencia AGPL-3.0-only o licencia comercial."},
+                    "ni cuenta con su respaldo. CARDIS se publicó primero como catpart-parser. © 2026 Alan Daniel Salas Parada. Licencia AGPL-3.0-only o licencia comercial."},
 }
 LOGO = (
     '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true">'
