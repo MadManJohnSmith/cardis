@@ -24,6 +24,9 @@ loops. The limits are the ones in force: 8 edges for a small hole (the issue),
 No tolerance changes. The class of a part is the one of its worst loop, and the
 loops of flat components do not count.
 
+Positive control: `tests/test_n417_open_component.py` plants a crack, a planar
+hole and a warped hole in a box, and the script finds each one.
+
 As the shadow run, the script closes each part a second time with the boundary
 snap of `shell_closure.py` at its limit of 1e-3 mm, which the emitter leaves
 off.
@@ -61,8 +64,13 @@ The three parts of the two classes that the issue wanted to close:
   caps refuse a boundary like that.
 
 In the 65 parts of `no-mesh` the exporter gives the warning
-`no-surface-display`: it found no surface to show. A part of `flat-sheet` has no
-thickness, so its mesh cannot become a solid.
+`no-surface-display`: it found no surface to show. No part of `flat-sheet` holds a
+closed shell beside its sheets (`closed_shells` is 0 in the 16), and a sheet has
+no thickness, so these meshes cannot become a solid.
+
+Three parts of `small-warped` have only openings under 1% of the part:
+`70d6aabc39b6`, `803c9860f69c` and `bad44bdf52f5`. No whole face is missing
+there, but a planar cap does not fit them.
 
 ## What this does not show
 
