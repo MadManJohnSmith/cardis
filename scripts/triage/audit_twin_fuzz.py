@@ -94,7 +94,7 @@ def seebody_seed_pool() -> list[bytes]:
         node(TETRA, [face(TETRA_TRIS), wrong_kind], slots=full),
         # Plain normals that also fit the layout with shapes.
         node(TETRA, one_by_one, slots=full, normals=b"\x0c\x00\x66\x66" + bytes(14)),
-        # Failed reads: small ones, and the same bytes twice and four times.
+        # Failed reads: small ones, and the same bytes twice and six times.
         broken * 10 + node(TETRA, [face(TETRA_TRIS)], slots=full),
         endless * 2 + bytes(900) + node(TETRA, [face(TETRA_TRIS)], slots=full),
         endless * 6 + bytes(900) + node(TETRA, [face(TETRA_TRIS)], slots=full),

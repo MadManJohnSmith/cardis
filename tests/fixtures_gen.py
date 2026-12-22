@@ -3524,38 +3524,39 @@ def build_seebody_crease_fixture() -> bytes:
 #
 # A synthetic CATSeeBodyCont payload carrying the CATSurfacicRep class
 # record measured on Cube.CATPart (b00e31c8...): its count-framed f32
-# array (declared count 51 at record offset +63, 16-byte gap, then 17
-# triples) contains the 8 corners of an axis-aligned 240 x 140 x 20 box
-# as one contiguous 8-triple f32le run (the last gap word -120 and the
-# first 23 point floats).  The 17 displayed points are 16 corner
-# occurrences plus the edge midpoint (-70, 0, 0).  This fixture is the
-# corpus-free carrier for the decoder issue opened by #817; no
+# array (declared count 51 at record offset +63, a 12-byte header of
+# faces, zero and sag, then 17 triples) is the 8 corners of an
+# axis-aligned 240 x 140 x 20 box, once in full and then 9 repeats.
+# dyn-845 read the first float (-120) as a part of the header, so its 17
+# points were shifted by one float and one of them was no corner.  No
 # connectivity law is claimed here.
 
 BAGREP_CUBE_RECORD_PREFIX = bytes.fromhex(
     "f9faffff00000000304001fdff0000000100000000000000"
     "716d0b430000000000000000000000000000204100"
 )
-BAGREP_CUBE_ARRAY_GAP = bytes.fromhex("0600000000000000cdcc4c3e0000f0c2")
+BAGREP_CUBE_ARRAY_GAP = bytes.fromhex("0600000000000000cdcc4c3e")
 BAGREP_CUBE_POINTS = (
-    (-70.0, 20.0, 120.0),
-    (-70.0, 20.0, -120.0),
-    (70.0, 20.0, 120.0),
-    (70.0, 20.0, 120.0),
-    (-70.0, 0.0, -120.0),
-    (-70.0, 0.0, 120.0),
-    (70.0, 0.0, -120.0),
-    (70.0, 0.0, -120.0),
-    (70.0, 0.0, 120.0),
-    (70.0, 20.0, 120.0),
-    (-70.0, 20.0, 120.0),
-    (-70.0, 0.0, 120.0),
-    (70.0, 0.0, 120.0),
-    (-70.0, 0.0, -120.0),
-    (-70.0, 0.0, -120.0),
-    (70.0, 20.0, -120.0),
-    (-70.0, 0.0, 0.0),
+    (-120.0, -70.0, 20.0),
+    (120.0, -70.0, 20.0),
+    (-120.0, 70.0, 20.0),
+    (120.0, 70.0, 20.0),
+    (120.0, -70.0, 0.0),
+    (-120.0, -70.0, 0.0),
+    (120.0, 70.0, 0.0),
+    (-120.0, 70.0, 0.0),
+    (-120.0, 70.0, 0.0),
+    (120.0, 70.0, 20.0),
+    (120.0, -70.0, 20.0),
+    (120.0, -70.0, 0.0),
+    (120.0, 70.0, 0.0),
+    (120.0, -70.0, 0.0),
+    (-120.0, -70.0, 0.0),
+    (-120.0, 70.0, 20.0),
+    (-120.0, -70.0, 0.0),
 )
+#: The bytes after the array: a zero word, which also reads as a float.
+BAGREP_CUBE_TAIL = bytes.fromhex("0000000000510000")
 
 
 def build_bagrep_cube_fixture() -> bytes:
@@ -3568,6 +3569,7 @@ def build_bagrep_cube_fixture() -> bytes:
         + struct.pack("<I", len(floats) // 4)
         + BAGREP_CUBE_ARRAY_GAP
         + floats
+        + BAGREP_CUBE_TAIL
         + struct.pack("<I", 11)
         + b"CAT3DBagRep"
     )
