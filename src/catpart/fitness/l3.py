@@ -326,15 +326,15 @@ RESOLUTION_REGISTRY: tuple[Resolution, ...] = (
     ),
     Resolution(
         construct_id="SRF-05",
-        outcome=DOCUMENTED_OPEN,
-        evidence="docs/evidence/data/br4-quadrics-claims.csv",
-        claim_id="SRF-05_upper_bound_allscopes_presence",
-        claim_scope="full corpus",
+        outcome=DECODED,
+        evidence="docs/evidence/data/dyn-856-srf05-claims.csv",
+        claim_id="DYN856_torus_presence_dev",
         claim_label="fact",
         owner="BR4",
         note=(
-            "no class-shaped bound: the full classified population "
-            "(SRF-05_upper_bound_classified_patches) is the upper bound"
+            "0xcc store records decode as tori (N-251 parser, N-303 Dev sweep): "
+            "every measured record is exact against independent edge points "
+            "(DYN856_record_exact); the tessellation upper bound is superseded"
         ),
     ),
     Resolution(
