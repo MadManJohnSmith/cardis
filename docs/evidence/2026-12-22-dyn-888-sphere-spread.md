@@ -59,13 +59,13 @@ those again on `main` at `e27f415f`.
 | exact before and not after | 0 |
 | `unfitted-faces` parts with E5 records | 145 |
 | of those, exact STEP with the fixed fit | 7 |
-| of those, exact STEP with the fixed fit and the store records | 13 |
+| of those, exact STEP with the fixed fit and the store records | 14 |
 | face groups without a surface, on a store sphere | 64 |
 | face groups without a surface, on a store torus | 127 |
-| face groups without a surface, on a store cone | 0 |
+| face groups without a surface, on a store cone | 22 |
 | face groups without a surface, on a store cylinder | 0 |
 | face groups without a surface, on a store plane | 2 |
-| face groups without a surface, with no store record | 812 |
+| face groups without a surface, with no store record | 790 |
 <!-- dyn-888:result-table:end -->
 
 ### The fit
@@ -73,23 +73,36 @@ those again on `main` at `e27f415f`.
 Seven parts are exact now, and no part is lost. In each one, a sphere
 face with all its points within 1e-4 mm of the fitted sphere was refused.
 
+**The new spheres are in the model.** Each of the seven files stores one `0xcb`
+record. The fitted centre and radius are within 2.3e-3 mm of it in the smallest
+cap, and within 2.3e-4 mm in the other parts. This was measured by hand and is
+not in the CSVs.
+
 In five parts the gate now refuses a face that it accepted before: the points
 cover a cap so small that they do not spread along two directions, and only the
 half-empty matrix said that they did. None of the five changes its result, and
 `b1aa1e3349d2` stays exact.
 
-### The reader of the store records
+### The records of the store
 
-The records add six parts after the correction of the fit. They are copies of
-one connector: `bc257632c53b`, `aa6621da4881`, `b77af663b2d5`, `ef433b07c612`,
-`7d8d9cfe44d5` and `618357053e10`. There the sphere fits on the whole face, but
-`refine_face_groups` tries only a plane and a cylinder before it splits the
-face, and the split leaves pieces of 6 or 7 points. #860 changes that step. So
-this work adds no reader of `0xcb` records.
+The records add seven parts after the correction of the fit:
 
-A torus record explains twice as many of the faces that stay without a surface,
-but it makes no part exact alone: of the 11 parts where a torus explains every
-such face, 5 stop next at `edge-spline-exceeded` and 6 for other reasons.
+- **Spheres, six parts:** copies of one connector, `bc257632c53b`,
+  `aa6621da4881`, `b77af663b2d5`, `ef433b07c612`, `7d8d9cfe44d5` and
+  `618357053e10`. There the sphere fits on the whole face, but
+  `refine_face_groups` tries only a plane and a cylinder before it splits the
+  face, and the split leaves pieces of 6 or 7 points.
+- **Cones, one part:** `bd79fa8e39e8`. The probe reads the angle of a `0xca`
+  record as the one between the wall and the plane across the axis. With the
+  other reading, the one of `e5_planar._cone_basis`, no cone record explained a
+  face.
+- **Tori, no part:** they explain twice as many faces as the spheres, but of the
+  11 parts where a torus explains every such face, 5 stop next at
+  `edge-spline-exceeded` and 6 for other reasons.
+
+This work adds no reader of these records to the writer. #860 changes the step
+that splits the face, and #1202 tries a refused part again with the surfaces of
+the file.
 
 ### L2
 
@@ -104,12 +117,13 @@ has. This was measured by hand and is not in the CSVs.
   (ADR-0001).
 - The result for the 32 parts that ended in a timeout and for the 62 that this
   machine lacks.
-- That #860 recovers the six connectors. That is measured in its own work.
+- That #860 or #1202 recovers the seven parts of the store records. Each one is
+  measured in its own work.
 
 ## Reopen criterion (ADR-0008)
 
 A part with a `0xcb` record that stays without a surface on that face after
-#860, and that becomes exact when `emit_store_seeds` uses the record.
+#860 and #1202, and that becomes exact when `emit_store_seeds` uses the record.
 
 ## Sources
 

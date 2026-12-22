@@ -77,7 +77,9 @@ def _surface(record_class: int, payload: bytes) -> Record | None:
         axis = sf._cross(basis[1], basis[2])
         return "cylinder", "CYLINDRICAL_SURFACE", {"origin": basis[0], "axis": axis, "radius": basis[3]}
     if record_class == e5.CONE and (basis := e5._cone_basis(payload)):
-        params = {"origin": basis[0], "axis": basis[3], "radius": basis[5], "semi_angle": basis[4]}
+        # The stored angle is between the wall and the plane across the axis.
+        angle = math.pi / 2.0 - basis[4]
+        params = {"origin": basis[0], "axis": basis[3], "radius": basis[5], "semi_angle": angle}
         return "cone", "CONICAL_SURFACE", params
     if record_class == e5.TORUS and (basis := e5._torus_basis(payload)):
         params = {"origin": basis[0], "axis": basis[3], "major_radius": basis[4], "minor_radius": basis[5]}

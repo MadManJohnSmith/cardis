@@ -27,7 +27,7 @@ sha12,path,sphere,torus,cone,cylinder,plane,none,fixed,seeded
 2aa2971373a4,corpus/povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/VSSOP-10_L3.0-W3.0-P0.50-LS4.9-BL~VSSOP-10_L3.0-W3.0-H1.1-LS4.9-P0.50~7Q6T.CATPart,2,0,0,0,0,0,unfitted-faces,edge-spline-exceeded
 2bfc85fd0179,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_BETA/SP02_BETA5_SEPA2_PRINCIPALE.CATPart,0,0,0,0,0,4,unfitted-faces,unfitted-faces
 2f1ab97dcc86,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SEPARATION/SP02_ALPHA5_SEPA2_CAPUCHON.CATPart,0,0,0,0,0,1,unfitted-faces,unfitted-faces
-335031e79838,corpus/SSadayuki/B31CAADoc/online/CAAScdPspUseCases/samples/V-GLOBE-FL-HW-RF-150-4in.CATPart,1,0,0,0,0,4,unfitted-faces,unfitted-faces
+335031e79838,corpus/SSadayuki/B31CAADoc/online/CAAScdPspUseCases/samples/V-GLOBE-FL-HW-RF-150-4in.CATPart,1,0,4,0,0,0,unfitted-faces,edge-spline-exceeded
 36c8ae72adc2,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_ALPHA5_SEPA2_SUPPORT_MOTEUR.CATPart,0,4,0,0,0,7,unfitted-faces,unfitted-faces
 396a9d79370f,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SEPARATION/SP02_ALPHA5_SEPA2_PRINCIPALE_1.CATPart,0,0,0,0,0,14,unfitted-faces,unfitted-faces
 3d9e3fe61afd,corpus/SSadayuki/B31CAADoc/sample/CAAManufacturingItf.edu/CNext/resources/graphic/CAAMaiUdfFor2DProfileContouringInstance.CATPart,0,0,0,0,0,1,unfitted-faces,unfitted-faces
@@ -89,7 +89,7 @@ sha12,path,sphere,torus,cone,cylinder,plane,none,fixed,seeded
 91084cfa4cea,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecConnectCases/Case1/Part3.CATPart,0,0,0,0,0,2,unfitted-faces,unfitted-faces
 91be66553263,corpus/povdoigt/SP-02/CATIA/preparation_commande_sepa/SP02_ALPHA_BETA_SEPA/_NPart#194323.CATPart,0,0,0,0,0,3,unfitted-faces,unfitted-faces
 91fce1ad248b,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SEPARATION/SP02_BETA5_SEPA2_PRINCIPALE.CATPart,0,0,0,0,0,27,unfitted-faces,unfitted-faces
-95636572111e,corpus/SSadayuki/B31CAADoc/online/CAAScdKhwUseCases/samples/CAAKhwRuleBaseCreate.CATPart,0,0,0,0,0,5,unfitted-faces,unfitted-faces
+95636572111e,corpus/SSadayuki/B31CAADoc/online/CAAScdKhwUseCases/samples/CAAKhwRuleBaseCreate.CATPart,0,0,5,0,0,0,unfitted-faces,edge-spline-exceeded
 96a08dd2f098,corpus/zhoujason457-stack/CAA_PrjSrc/CAAAerospaceSheetMetal.edu/Data.d/SurfacicFlange/CAATestModifyFlangeSurf.CATPart,0,0,0,0,0,10,unfitted-faces,unfitted-faces
 9a2f57fa7f66,corpus/povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/TSSOP-8_L3.0-W3.0-P0.65-LS4.9-BL~TSSOP-8_L3.0-W3.0-H1.1-LS4.9-P0.65~7Q6T.CATPart,3,0,0,0,0,0,unfitted-faces,edge-spline-exceeded
 9b8fc438a6cc,corpus/zhoujason457-stack/CAA_PrjSrc/CAAAerospaceSheetMetal.edu/Data.d/Joggle/CAATestCreateJoggle.CATPart,0,0,0,0,0,9,unfitted-faces,unfitted-faces
@@ -115,10 +115,10 @@ b77af663b2d5,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resou
 b912cbef805c,corpus/povdoigt/SP-02/CATIA/CATIA_vol/_NPart#194321.CATPart,0,0,0,0,0,6,unfitted-faces,unfitted-faces
 b98019663d0a,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-07122000-1609.CATPart,0,12,0,0,0,0,unfitted-faces,edge-spline-exceeded
 b9ae7809dfac,corpus/povdoigt/SP-02/CATIA/catia_lucas/SP02_BETA/SP02_BETA5_SEPA2_BAGUE-RETENUE.CATPart,0,0,0,0,0,18,unfitted-faces,unfitted-faces
-bb8ac44103e7,corpus/SSadayuki/B31CAADoc/sample/CAAPlantShipInterfaces.edu/CNext/resources/graphic/V-GLOBE-FL-HW-RF-150-4in.CATPart,1,0,0,0,0,4,unfitted-faces,unfitted-faces
+bb8ac44103e7,corpus/SSadayuki/B31CAADoc/sample/CAAPlantShipInterfaces.edu/CNext/resources/graphic/V-GLOBE-FL-HW-RF-150-4in.CATPart,1,0,4,0,0,0,unfitted-faces,edge-spline-exceeded
 bc21020dffe9,corpus/povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR~SOT-23-6_L2.9-W1.6-H1.5-LS2.8-P0.95~iaXJ.CATPart,3,0,0,0,0,0,unfitted-faces,edge-spline-exceeded
 bc257632c53b,corpus/SSadayuki/B31CAADoc/sample/CAAElecFlatteningItf.edu/CNext/resources/graphic/ModelFlatteningParameters/Connector_M.CATPart,2,0,0,0,0,0,unfitted-faces,exact_ok
-bd79fa8e39e8,corpus/povdoigt/SP-02/CATIA/old_catia/CATIA2/Corps.CATPart,0,0,0,0,0,4,unfitted-faces,unfitted-faces
+bd79fa8e39e8,corpus/povdoigt/SP-02/CATIA/old_catia/CATIA2/Corps.CATPart,0,0,4,0,0,0,unfitted-faces,exact_ok
 bdc6c8855f29,corpus/povdoigt/SP-02/CATIA/catia_lucas/SEPARATION/SP02_ALPHA5_SEPA2_VIS-SANS-FIN2.CATPart,0,0,0,0,0,2,unfitted-faces,unfitted-faces
 bfcf8a949ea9,corpus/povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/Bloc_ELEC_Etage1.CATPart,0,1,0,0,0,6,unfitted-faces,unfitted-faces
 c3973a6f2407,corpus/povdoigt/SP-02/CATIA/CATIA_vol/_NPart#194318.CATPart,0,0,0,0,0,2,unfitted-faces,unfitted-faces
@@ -135,7 +135,7 @@ d39149ebbfcc,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA5_SEPA2_
 d594d37ad093,corpus/povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/CONN-TH_2P-P3.00_MOLEX_436500200~CONN-TH_2P-P3.00_MOLEX_436500200~U5Q5.CATPart,0,0,0,0,1,0,unfitted-faces,edge-spline-exceeded
 d9e4d9dd6622,corpus/povdoigt/SP-02/CATIA/CATIA_vol/Composants_Generiques/MS580305BA01-00.CATPart,0,0,0,0,0,32,unfitted-faces,unfitted-faces
 dc69d8cb907b,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SEPARATION/SP02_ALPHA5_SEPA2_VIS-SANS-FIN2.CATPart,0,0,0,0,0,5,unfitted-faces,unfitted-faces
-dc7e292322cf,corpus/SSadayuki/B31CAADoc/online/CAAScdKhwUseCases/samples/CAAKhwRuleBaseRead.CATPart,0,0,0,0,0,5,unfitted-faces,unfitted-faces
+dc7e292322cf,corpus/SSadayuki/B31CAADoc/online/CAAScdKhwUseCases/samples/CAAKhwRuleBaseRead.CATPart,0,0,5,0,0,0,unfitted-faces,edge-spline-exceeded
 e1eed72192bb,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA5_SEPA2_PRINCIPALE_1.CATPart,0,0,0,0,0,10,unfitted-faces,unfitted-faces
 e5ba9c67be57,corpus/povdoigt/SP-02/CATIA/preparation_commande_sepa/SP02_ALPHA_BETA_SEPA/SP02_ALPHA5_SEPA2_VIS-SANS-FIN2.CATPart,0,0,0,0,0,6,unfitted-faces,unfitted-faces
 e8e299f86eea,corpus/povdoigt/SP-02/CATIA/preparation_commande_sepa/SP02_ALPHA_BETA_SEPA/_NPart#194324.CATPart,0,0,0,0,0,3,unfitted-faces,unfitted-faces
