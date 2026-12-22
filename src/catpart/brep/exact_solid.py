@@ -851,7 +851,15 @@ def _face_orientation(
                 (a[2] + b[2] + c[2]) / 3.0,
             )
             _value, outward = _signed_distance_gradient(surface, centroid)
-            total += area * _dot(normal, outward)
+            if surface.entity == "TOROIDAL_SURFACE":
+                # The chords of a long arc can sag by more than a thin tube
+                # is wide, and then the centroid is past the tube centre
+                # (#1222).  The corners are on the surface.
+                for corner in (a, b, c):
+                    _value, side = _signed_distance_gradient(surface, corner)
+                    total += area * _dot(normal, side) / 3.0
+            else:
+                total += area * _dot(normal, outward)
             if hint is None:
                 hint = outward
         if hint is None or total == 0.0:
