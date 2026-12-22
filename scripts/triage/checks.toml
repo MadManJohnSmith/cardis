@@ -1252,8 +1252,8 @@ status = "green"
 script = "scripts/triage/n453_open_components.py"
 args = ["--check"]
 corpus_free = false
-seconds = 0.0
-status = "unprobed"
+seconds = 33.3
+status = "green"
 
 [[check]]
 script = "scripts/triage/n501_tr1700_product_failure.py"
