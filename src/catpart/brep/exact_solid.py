@@ -188,6 +188,9 @@ ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM = 1.0e-6
 #: conic that still misses a vertex by more than the 1e-6 law is dropped.
 CONIC_ANCHOR_EPS_MM = 1.0e-9
 
+#: OCCT's ``Precision::Confusion``: two points closer than this are one.
+KERNEL_CONFUSION_MM = 1.0e-7
+
 #: Fallback bound for a projected spline whose *tight* bound cannot be
 #: met.  It never exceeds the rule-3 vertex-fidelity budget (``1e-3 mm``)
 #: and is used only after the tight attempt failed, so every currently
@@ -2956,9 +2959,18 @@ def _build_edge_curve_ladder(
     anchored = _reanchor_conic(
         curve, v_start, v_end, chain_points, surface_a, surface_b
     )
-    if anchored is not None and all(
-        _conic_endpoint_gap(anchored, vertex) <= ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM
-        for vertex in (v_start, v_end)
+    if (
+        anchored is not None
+        # A miss the kernel cannot see is not worth a move it can see: off
+        # the axis of its cylinder, a circle loses its exact pcurve.
+        and not max(start_gap, end_gap)
+        <= KERNEL_CONFUSION_MM
+        < math.dist(curve.center, anchored.center)
+        and all(
+            _conic_endpoint_gap(anchored, vertex)
+            <= ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM
+            for vertex in (v_start, v_end)
+        )
     ):
         return anchored
     if (

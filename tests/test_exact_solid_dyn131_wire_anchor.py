@@ -140,6 +140,23 @@ def test_a_vertex_off_the_plane_of_the_conic_takes_the_spline() -> None:
     assert curve.control_points[0] == pytest.approx(start)
 
 
+def test_a_miss_the_kernel_cannot_see_does_not_take_the_circle_off_its_axis() -> None:
+    # 99ea903ca869: the vertex misses by less than the kernel confusion, but on
+    # so short an arc the centre would move by more than it.
+    plane, cylinder, _start, _middle, end = _anchoring_case(0.0)
+    miss = 8.0e-8
+    angle = math.pi / 2.0 - 0.3
+    start = _point_on_circle(5.0 - miss, angle, 3.0)
+    raw = exact_solid._build_edge_curve_analytic(
+        plane, cylinder, [start, end], start, end
+    )
+    moved = exact_solid._reanchor_conic(raw, start, end, [start, end], plane, cylinder)
+    assert moved is not None
+    assert math.dist(raw.center, moved.center) > exact_solid.KERNEL_CONFUSION_MM
+    curve = _build_edge_curve(plane, cylinder, [start, end], start, end)
+    assert curve.center == raw.center
+
+
 def test_two_point_conic_chain_is_reanchored() -> None:
     """The N-452 case: a two-point chain the spline cannot interpolate.
 
