@@ -17,22 +17,21 @@ checks each changed path against the first rule whose glob matches it:
 A rename counts as a delete of the old path and an add of the new one.
 The rules are read from the base ref (`--rules-ref`, default the base), so a
 PR cannot loosen the rules that judge it; with no rules file at that ref the
-script reports so and passes.  When the PR carries the `owner-approved` label
-(read from `--event`), findings are printed but the exit code is 0.  File
-contents are compared as bytes and never printed.
+script reports so and passes.  File contents are compared as bytes and never
+printed.
 
 Usage:
     check_protected_paths.py [--base HEAD^1] [--head HEAD]
-                             [--event "$GITHUB_EVENT_PATH"] [--github-annotations]
+                             [--github-annotations] [--report-only]
 
-Exit 0 when nothing is found (or the PR is owner-approved), 1 when something
-is, 2 on a usage error or a malformed rules file.  Standard library only.
+Exit 0 when nothing is found, 1 when something is, 2 on a usage error or a
+malformed rules file.  `--report-only` shows the findings and exits 0; CI
+passes it (#1165).  Standard library only.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import re
 import subprocess
 import sys
@@ -43,7 +42,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 RULES_PATH = "docs/agents/protected-paths.txt"
-APPROVAL_LABEL = "owner-approved"
 MODES = ("frozen", "append-only", "add-only", "append-dated")
 
 _DATED_HEADING = re.compile(rb"^#{1,6}\s.*\b\d{4}-\d{2}-\d{2}\b")
@@ -166,21 +164,13 @@ def check_change(change: Change, rule: Rule, base: str, head: str, root: Path = 
     return "edited, but an existing note takes edits only as a new section at the end whose heading carries a date"
 
 
-def has_label(event_path: str | None, name: str) -> bool:
-    if not event_path:
-        return False
-    event = json.loads(Path(event_path).read_text(encoding="utf-8"))
-    labels = (event.get("pull_request") or {}).get("labels") or []
-    return any(label.get("name") == name for label in labels)
-
-
 def main(argv: Iterable[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--base", default="HEAD^1", help="base ref (default HEAD^1)")
     ap.add_argument("--head", default="HEAD", help="head ref (default HEAD)")
     ap.add_argument("--rules-ref", help="ref to read the rules from (default: the base)")
-    ap.add_argument("--event", help="GitHub event file; the owner-approved label makes the job pass")
-    ap.add_argument("--github-annotations", action="store_true", help="print ::error lines")
+    ap.add_argument("--github-annotations", action="store_true", help="print ::warning lines")
+    ap.add_argument("--report-only", action="store_true", help="report findings but exit 0")
     ap.add_argument("--repo", type=Path, default=ROOT, help="git repo to check (default: the one holding this script)")
     args = ap.parse_args(list(argv) if argv is not None else None)
     root = args.repo
@@ -221,15 +211,12 @@ def main(argv: Iterable[str] | None = None) -> int:
           f"{base[:12]}..{head[:12]}, {covered} under a rule")
     for f in findings:
         text = f"{f.path}: {f.message} (rule line {f.rule.line}: {f.rule.mode} {f.rule.glob})"
-        print(f"::error file={f.path},title=protected path::{text}" if args.github_annotations else text)
+        print(f"::warning file={f.path},title=protected path::{text}" if args.github_annotations else text)
     if not findings:
         print("no protected path broken")
         return 0
-    if has_label(args.event, APPROVAL_LABEL):
-        print(f"{len(findings)} finding(s), but the PR has the `{APPROVAL_LABEL}` label: passing")
-        return 0
-    print(f"{len(findings)} finding(s); the owner can accept them with the `{APPROVAL_LABEL}` label")
-    return 1
+    print(f"{len(findings)} finding(s)")
+    return 0 if args.report_only else 1
 
 
 if __name__ == "__main__":

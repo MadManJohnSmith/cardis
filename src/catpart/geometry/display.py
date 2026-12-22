@@ -765,10 +765,10 @@ def scan_part(data, spans=(), pool_points=()) -> DisplayScan:
 
 
 def _clean_pool(data, lo: int, hi: int):
-    """The region's clean pool and its lex map, or ``None``.
+    """The region's clean pool and its reference order, or ``None``.
 
-    The references of a clean store are the pool's lexicographic ranks
-    (F2/E2, the clean facet path's law).  A region whose pool walk fails,
+    The references of a clean store follow its vertex list
+    (:func:`facets.reference_order`, the clean facet path's law).  A region whose pool walk fails,
     whose pool is empty, or that marks the composite index space (an
     ``01 02`` edge group or an ``ff`` opener, F8) has no committed
     numbering for its references.
@@ -782,7 +782,7 @@ def _clean_pool(data, lo: int, hi: int):
     flat = [vertex for group in groups for vertex in group.vertices]
     if not flat:
         return None
-    return flat, facets.lex_rank_map(flat)
+    return flat, facets.reference_order(data, lo, hi, flat)
 
 
 def _polylines(data, regions, curves, points, segments) -> tuple[int, int, int, int]:

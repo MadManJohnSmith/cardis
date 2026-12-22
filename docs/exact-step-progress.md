@@ -1,6 +1,6 @@
 # Exact STEP progress
 
-**Status snapshot: 2026-12-09 (dyn-125 Dev run) · 2026-12-07 (TR-1700 wave-6 re-eval)**
+**Status snapshot: 2026-12-13 (N-401 Dev run) · 2026-12-21 (TR-1700, dyn-859) · 2026-12-22 (changes merged after N-401)**
 
 This page is the current guide to the post-v1 exact STEP work. It separates
 whole-corpus results from opt-in experiments and from the CATIA fidelity
@@ -27,7 +27,7 @@ There are two related measures:
 |---|---|---|
 | Whole Dev exact STEP | N-401: **609/1,381 (44.10%)**, measured 2026-12-13 under the current Rule 1 contract. [Parts CSV](evidence/data/n401-dev-parts.csv) · [summary CSV](evidence/data/n401-dev-summary.csv) · [vs dyn-125](evidence/data/n401-vs-dyn125.csv) · [N-401 evidence](evidence/2026-12-13-n401-dev-rerun.md). Earlier dyn-125: 530/1,381 (38.38%), 2026-12-09 · [parts CSV](evidence/data/dyn-125-dev-parts.csv) · [dyn-125 evidence](evidence/2026-12-09-dyn-125-current-rule1-dev.md) | Current whole-Dev exact-solid score from the instrumented N-401 run: 79 parts gained and none lost against dyn-125. The applied Rule 3 volume tolerance is persisted per row; it is per-part (max 8.617412), so 389 exact rows exceed 1e-4 relative volume error and 45 exact rows carry an applied tolerance above 0.1: a pass is not tight volume agreement. Historical wave 5 was 502/1,381 (36.35%) under the earlier Rule 1 contract; the comparison is observational, not causal. Separate from CATIA face fidelity. |
 | Record-set exact STEP probe | Historical bounded probe: the dyn-81 run recorded **92/92 candidates** and **2/2 controls** passing Rules 1–3; 94 rows and **984 emitted faces**. [Detail CSV](evidence/data/dyn81-record-set-exact.csv) · [summary CSV](evidence/data/dyn81-record-set-exact-summary.csv) · [dyn-81 note](evidence/2026-12-08-dyn-81-record-set-exact.md) | A fixed, opt-in run from before the later Rule 1 and signed-volume fixes. The rows use eligible surfaces/names and positive mesh volumes, but the probe has not been rerun. These are decoded record-set territories, not 92 proven CATIA bodies or 92 new corpus parts, and this is not a corpus figure. |
-| TR-1700 Issue #83 | Latest committed verdict (wave-6 re-eval, dyn-51, 2026-12-07): **0/9** exceeded 50% matched faces under both strict and half-cylinder metrics; half-cylinder matched **14,098/442,668 faces (3.18%)**. [Per-STEP CSV](evidence/data/issue83-wave6-per-step.csv) · [summary CSV](evidence/data/issue83-wave6-summary.csv) · [wave-6 note](evidence/2026-12-07-issue83-wave6-reeval.md) | The run predates the Rule 1 correction; a verdict under the current contract still needs re-evaluation. Target: at least 5/9. |
+| TR-1700 Issue #83 | Latest committed verdict (dyn-859, 2026-12-21): **0/9** exceeded 50% matched faces under both strict and half-cylinder metrics; half-cylinder matched **16,921/442,668 faces (3.82%)**. [Per-STEP CSV](evidence/data/n502-issue83-rerun-per-step.csv) · [summary CSV](evidence/data/n502-issue83-rerun-summary.csv) · [dyn-859 note](evidence/2026-12-21-dyn-859-n502-issue83-rerun.md). Earlier wave-6 run, 2026-12-07: 14,098 faces (3.18%) · [note](evidence/2026-12-07-issue83-wave6-reeval.md) | Measured under the current contract, and still a negative. 376 of the 710 STEP-part assignments export. In `MD-Medio-Stern`, 26 products that now export still miss 70,892 faces, most of them not in the CATParts ([dyn-868](evidence/2026-12-21-dyn-868-n503-exported-unmatched.md)). The owner keeps the matcher as it is. Target: at least 5/9. |
 
 **Do not combine these rows.** The whole-Dev figure counts Dev parts (wave 5
 is historical), dyn-81 counts selected record-set territories and controls,
@@ -49,6 +49,30 @@ The following changes are merged and present in the snapshot above:
   inward-wound mesh can no longer pass Rule 3 because its absolute volume was
   substituted for the preregistered signed value.
 
+Merged after the N-401 run, so not in its 609. Each was measured only on the
+parts it touches, with no exact part lost:
+
+- **N-428 (+2), N-475 (+4), N-472 (+4):** see [Full results](results.md).
+- **N-454 (#869), N-453 (#868) and N-452 (#867), +10 together:** the seam of a
+  cylinder starts at the vertex of its closed circle, the cap step also closes
+  components that the writer left out, and an arc or ellipse that misses its
+  corner is moved onto it.
+  [N-452](evidence/2026-12-21-n452-kernel-invalid-wires.md) ·
+  [N-453 and N-454](evidence/2026-12-21-n453-n454-seam-and-caps.md)
+- **N-262 (#1142), +36:** the simplest facet reader skipped records, and the
+  holes made the writer refuse the part.
+  [dyn-863](evidence/2026-12-21-dyn-863-clean-store-facets.md)
+- **Cavities (#1166), +1:** an inner shell is a cavity only when the file stores
+  it wound inward. The STEP and the reference volume of Rule 3 now agree on it.
+  [ADR-0012](adr/0012-the-file-winding-says-what-is-a-cavity.md) ·
+  [dyn-867](evidence/2026-12-21-dyn-867-cavity-reference-volume.md)
+
+Four ideas were measured and ruled out on 2026-12-21, with no part gained:
+[N-426](evidence/2026-12-19-n426-h3-close-band-denser-graph-net.md),
+[N-441](evidence/2026-12-21-N-441-conditioning-cause.md),
+[N-442](evidence/2026-12-21-n442-search-cause.md) and
+[N-455](evidence/2026-12-19-n455-budget-refusals.md).
+
 The exact STEP renderer is still an opt-in research path. The default
 `catpart-export` command writes a binary PLY mesh and prints a JSON summary.
 Faceted STEP output is a separate workflow; it is not produced by
@@ -56,9 +80,8 @@ Faceted STEP output is a separate workflow; it is not produced by
 
 ## Next steps
 
-1. Re-evaluate the TR-1700 Issue #83 verdict under the current Rule 1
-   contract, keeping strict and half-cylinder metrics separate. The
-   exact-solid run does not answer this; TR-1700 was not rerun.
+1. Run the whole of Dev again, so that the figure counts the changes merged
+   after N-401. This is the owner's run.
 2. Use the record-set probe as evidence for the opt-in component path, while
    continuing to label the sets as candidates until CATIA body identity is
    established. Any default-path adoption needs its own measured before/after
@@ -83,7 +106,8 @@ directory (or a wrapper re-pinned to the sources of the day: the dyn-125
 wrapper refuses the current sources). The wrapper verifies payload hashes,
 manifest-ordered resume coverage, Rule 3 tolerance coverage, the authoritative
 validator/emitter, and both light selftests before launching the runner. The
-CATIA TR-1700 face-fidelity track still needs its own current-contract rerun.
+CATIA TR-1700 face-fidelity track was measured again under the current contract
+on 2026-12-21 (dyn-859) and is still negative, 0 of 9.
 Phase 7's 0/1,442 remains a dated 2026-11-18 historical baseline.
 
 The committed evidence and its checkers are the source for the figures above:
@@ -94,7 +118,9 @@ python scripts/triage/check_exact_step_dyn125_csvs.py
 python scripts/triage/check_exact_step_n401_csvs.py
 python -m pytest -q tests/test_dyn125_preflight.py tests/test_n401_preflight.py
 python scripts/triage/check_dyn81_csvs.py
-python scripts/triage/check_issue83_verdict_csvs.py
+python scripts/triage/check_issue83_verdict_csvs.py \
+  --per-step docs/evidence/data/n502-issue83-rerun-per-step.csv \
+  --summary docs/evidence/data/n502-issue83-rerun-summary.csv
 ```
 
 The corpus-free test exercises JSONL prefix rejection and command construction.

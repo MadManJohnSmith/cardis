@@ -2,13 +2,12 @@
 
 `scripts/agents/check_metric_constants.py` has two modes: the inventory
 (tagged constants of the tree == `docs/agents/metric-constants.csv`), run
-here against this repo, and the PR mode (base vs head refs plus the PR's
-label and body), run here on small git repos built per case.
+here against this repo, and the PR mode (base vs head
+refs), run here on small git repos built per case.
 """
 
 from __future__ import annotations
 
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -59,14 +58,6 @@ def make_repo(root: Path, head: dict[str, str | None]) -> Path:
         git(root, "add", "-A")
         git(root, "commit", "-q", "--allow-empty", "-m", commit)
     return root
-
-
-def event(tmp_path: Path, labels: list[str], body: str) -> str:
-    path = tmp_path / "event.json"
-    path.write_text(
-        json.dumps({"pull_request": {"labels": [{"name": n} for n in labels], "body": body}}), encoding="utf-8"
-    )
-    return str(path)
 
 
 def edited(old: str, new: str) -> dict[str, str | None]:
@@ -184,18 +175,13 @@ def test_removed_tag_deleted_constant_and_deleted_file_are_findings(tmp_path: Pa
     ]
 
 
-def test_cli_needs_both_the_label_and_an_adr_reference(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_cli_exit_code_and_annotations(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root = make_repo(tmp_path / "repo", edited("= 1e-3", "= 2e-3"))
     args = ["--repo", str(root), "--base", "HEAD^1", "--head", "HEAD"]
     assert mc.main(args) == 1
-    assert mc.main([*args, "--event", event(tmp_path, ["owner-approved"], "No reference.")]) == 1
-    assert "an ADR reference in the PR body" in capsys.readouterr().out
-    assert mc.main([*args, "--event", event(tmp_path, ["process"], "Per ADR-0007.")]) == 1
-    assert "the `owner-approved` label" in capsys.readouterr().out
-    assert mc.main([*args, "--event", event(tmp_path, ["owner-approved"], "Per ADR-0007."), "--github-annotations"]) == 0
-    out = capsys.readouterr().out
-    assert "::error title=metric constant (value)::" in out
-    assert "names ADR-0007: passing" in out
+    assert "name the ADR that allows them" in capsys.readouterr().out
+    assert mc.main([*args, "--github-annotations"]) == 1
+    assert "::warning title=metric constant (value)::" in capsys.readouterr().out
 
 
 def test_cli_usage_errors(tmp_path: Path) -> None:
@@ -212,5 +198,3 @@ def test_test_guard_job_carries_the_metric_guard(tmp_path: Path, capsys: pytest.
     out = capsys.readouterr().out
     assert "no test weakening found" in out
     assert "`MAX_VERTEX_DIST_MM` (ADR-0006) changed from 1e-3 to 2e-3" in out
-    approved = event(tmp_path, ["owner-approved"], "Moves the Rule 3 budget per ADR-0006.")
-    assert weakening.main(["--repo", str(root), "--event", approved]) == 0

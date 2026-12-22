@@ -25,7 +25,7 @@
 //! (the 2026-11-18 gap-edge width choice) and validates a dropped loop
 //! at emission time (``e0b_dup_pin``).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use super::composite::Element;
 
@@ -71,19 +71,20 @@ pub fn loop_plane_status(
     ("coplanar", worst)
 }
 
+/// An element slot with no written point.
+fn is_skip(elements: &[Element], r: usize) -> bool {
+    matches!(elements.get(r), Some((_, None)))
+}
+
 /// The dup-pin weld targets for one loop — ``{skip slot: written
 /// element}`` — or ``None`` when a referenced skip slot has no
 /// preceding written element (unpinnable: the weld's fail-closed arm).
 /// The U4-D dup law (twin: ``dup_pin_map``).
-pub fn dup_pin_map(
-    elements: &[Element],
-    skips: &HashSet<usize>,
-    loop_refs: &[u32],
-) -> Option<HashMap<u32, u32>> {
+pub fn dup_pin_map(elements: &[Element], loop_refs: &[u32]) -> Option<HashMap<u32, u32>> {
     let mut pin: HashMap<u32, u32> = HashMap::new();
     for &r in loop_refs {
         let r = r as usize;
-        if !skips.contains(&r) {
+        if !is_skip(elements, r) {
             continue;
         }
         let mut j = r as i64 - 1;
@@ -168,12 +169,6 @@ pub fn loop_plane_penalty(
     let (Some(nm), Some(els)) = (normal, elements) else {
         return 0;
     };
-    let skips: HashSet<usize> = els
-        .iter()
-        .enumerate()
-        .filter(|(_, (_, pt))| pt.is_none())
-        .map(|(i, _)| i)
-        .collect();
     let mut nonplanar = 0u32;
     let mut off = 3 * tri_count as usize;
     for &c in counts {
@@ -186,8 +181,8 @@ pub fn loop_plane_penalty(
             continue;
         }
         let resolved: Vec<u32>;
-        let test: &[u32] = if loop_refs.iter().any(|&r| skips.contains(&(r as usize))) {
-            let Some(pin) = dup_pin_map(els, &skips, loop_refs) else {
+        let test: &[u32] = if loop_refs.iter().any(|&r| is_skip(els, r as usize)) {
+            let Some(pin) = dup_pin_map(els, loop_refs) else {
                 continue; // untestable: no battery
             };
             resolved = loop_refs

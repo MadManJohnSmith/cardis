@@ -1,8 +1,8 @@
 # Contributor License Agreement (Individual and Corporate)
 
 This Contributor License Agreement ("Agreement") applies to every
-Contribution submitted to catpart-parser
-(<https://github.com/MadManJohnSmith/catpart-parser>, the "Project").
+Contribution submitted to CARDIS, first published as catpart-parser
+(<https://github.com/MadManJohnSmith/cardis>, the "Project").
 The Project is maintained and its copyright is held by
 **Alan Daniel Salas Parada** ("the Maintainer"), who distributes it under the
 GNU AGPL-3.0-only and under separate commercial licenses (see

@@ -1,0 +1,70 @@
+#!/bin/bash
+# Fast guards on the files being committed. CI only sees a branch once it is
+# pushed as a PR; the swarm of 2026-12-19 left 31 local commits that no guard
+# had read. Enable once per clone (it covers every worktree of the clone):
+#
+#   git config core.hooksPath scripts/hooks
+#
+# scripts/check.sh and CI stay the authority. ruff reads the staged text; the
+# other checks read the working tree, so stage the whole of a note.
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)" || exit 1
+mapfile -d '' -t files < <(git diff --cached --name-only --diff-filter=ACMR -z)
+# With deletions and both ends of a move: removing a listed note or a registered
+# check breaks its list.
+mapfile -d '' -t touched < <(git diff --cached --name-only --no-renames -z)
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+
+py=() notes=() evidence=0 triage=0
+for f in "${files[@]}"; do
+  case "$f" in *.py) py+=("$f") ;; esac
+  case "$f" in
+    docs/evidence/*/*) ;;
+    docs/evidence/*.md) notes+=("$f") ;;
+  esac
+done
+for f in "${touched[@]}"; do
+  case "$f" in
+    docs/evidence/*/*) ;;
+    docs/evidence/*.md | docs/evidence/dyn-ids.csv | docs/agents/recount-baseline.txt) evidence=1 ;;
+    scripts/triage/*) triage=1 ;;
+  esac
+done
+[ $((${#py[@]} + evidence + triage)) -gt 0 ] || exit 0
+
+# This checkout's environment, else the main checkout's (worktrees have none).
+bin=""
+for d in .venv/bin "$(dirname "$common")/.venv/bin"; do
+  [ -x "$d/python" ] && [ -x "$d/ruff" ] && { bin=$d; break; }
+done
+[ -n "$bin" ] || {
+  echo "pre-commit: FAIL: no .venv with ruff here or in the main checkout." >&2
+  echo "            python -m venv .venv && .venv/bin/pip install -e '.[test,lint]'" >&2
+  exit 1
+}
+
+failed=()
+run() {
+  local name=$1 out; shift
+  out=$("$@" 2>&1) || { failed+=("$name"); printf '%s\n' "--- $name" "$out" >&2; }
+}
+lint_staged() {
+  local f bad=0
+  for f in "${py[@]}"; do
+    # Not a pipe: ruff leaves an excluded file unread, and git would die of SIGPIPE.
+    "$bin/ruff" check --force-exclude --stdin-filename "$f" - < <(git show ":$f") || bad=1
+  done
+  return $bad
+}
+[ ${#py[@]} -eq 0 ] || run "ruff" lint_staged
+# git exports these to hooks; a check that runs git itself must not inherit them.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX
+[ ${#notes[@]} -eq 0 ] || run "note figures" "$bin/python" scripts/agents/check_note_figures.py --in-scope "${notes[@]}"
+if [ $evidence -eq 1 ]; then
+  run "dyn ids" "$bin/python" scripts/agents/dyn_ids.py --check
+  run "recount policy" "$bin/python" scripts/agents/check_recount_policy.py --check
+fi
+[ $triage -eq 0 ] || run "checks registry" "$bin/python" -m pytest -q -p no:cacheprovider tests/test_checks_registry.py
+
+[ ${#failed[@]} -eq 0 ] || { printf 'pre-commit: FAIL:'; printf ' [%s]' "${failed[@]}"; echo; } >&2
+exit $((${#failed[@]} > 0))

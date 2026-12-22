@@ -96,7 +96,11 @@ def test_degenerate_records_fail_closed(payload: bytes) -> None:
     assert e5_planar._torus_basis(payload) is None
 
 
-def test_decoder_does_not_route_faces_to_the_torus() -> None:
-    """The parser is evidence-only: no evaluator dispatches on class 0xcc."""
+def test_decoder_routes_faces_to_the_torus() -> None:
+    """N-250: the surface evaluator dispatches on class 0xcc."""
     record = (e5_planar.TORUS, _payload())
-    assert e5_planar._surface_uv_point(record, 0.0, 0.0) is None
+    decoded = e5_planar._surface_uv_point(record, 0.0, 0.0)
+    assert decoded is not None
+    point, uv = decoded
+    assert _close(point, (1.5 + 40.0 * 0.6, -2.0 + 40.0 * 0.8, 3.25))
+    assert uv == (0.0, 0.0)

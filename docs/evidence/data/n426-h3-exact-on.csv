@@ -1,0 +1,14 @@
+sha12,base_status,base_refusal,arm_status,arm_refusal,delta
+1f9685813701,error,timeout: emitter exceeded 300s,emitter_refused,unfitted-faces,changed
+256e0fd42800,emitter_refused,unfitted-faces,emitter_refused,unfitted-faces,same
+3a04c0a7840b,emitter_refused,unfitted-faces,emitter_refused,unfitted-faces,same
+6a92634b42b9,emitter_refused,unfitted-faces,emitter_refused,unfitted-faces,same
+99cbee2764da,emitter_refused,unfitted-faces,emitter_refused,unfitted-faces,same
+a7237029f4ac,emitter_refused,unfitted-faces,emitter_refused,unfitted-faces,same
+b4367e2d05b1,emitter_refused,unfitted-faces,emitter_refused,unfitted-faces,same
+b6713632931d,emitter_refused,unfitted-faces,emitter_refused,unfitted-faces,same
+c502ce3c1384,emitter_refused,unfitted-faces,emitter_refused,unfitted-faces,same
+ddf10d7f2ccb,emitter_refused,unfitted-faces,emitter_refused,unfitted-faces,same
+e398a3604d28,emitter_refused,unfitted-faces,emitter_refused,unfitted-faces,same
+e9e06a925d79,emitter_refused,unfitted-faces,emitter_refused,unfitted-faces,same
+f4a5df2adceb,error,timeout: emitter exceeded 300s,error,timeout: emitter exceeded 300s,same

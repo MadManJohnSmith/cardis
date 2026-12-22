@@ -1,16 +1,16 @@
-# N-921 (#942): a PR may not break the rules in docs/agents/protected-paths.txt
+# N-921 (#942): show where a PR breaks the rules in docs/agents/protected-paths.txt
 # (frozen ADRs, manifests, workflows, toolchain pin and wasm pkg/; append-only
 # fitness histories; add-only fitness reports and evidence data; existing
-# evidence notes take only appended dated sections), unless the owner adds
-# the `owner-approved` label. The rules file AND the checker are taken from
-# the PR's base (HEAD^1 of the merge commit), so a PR cannot loosen what
-# judges it. Labelling or unlabelling the PR re-runs the job.
+# evidence notes take only appended dated sections). The rules file AND the
+# checker are taken from the PR's base (HEAD^1 of the merge commit), so a PR
+# cannot loosen what judges it. A finding is a warning, never a failure (owner
+# decision, #1165).
 
 name: Protected paths
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
@@ -40,4 +40,4 @@ jobs:
             cp scripts/agents/check_protected_paths.py "$checker"
           fi
           python "$checker" --repo "$GITHUB_WORKSPACE" --base HEAD^1 --head HEAD \
-            --event "$GITHUB_EVENT_PATH" --github-annotations
+            --github-annotations --report-only

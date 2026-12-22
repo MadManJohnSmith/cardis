@@ -160,3 +160,11 @@ byte-identical across runs.
   the two framings, the either-kind extents, the per-framing kind gate.
 - `docs/evidence/data/w4-face-gp-sweep.csv` — the fires table.
 - `docs/evidence/data/w4-face-gp-counter-table-claims.csv` — `FG2-01`..`FG2-08`.
+
+## Correction (2026-12-21)
+
+#1119 replaces the framing law of this note. In a class record that starts
+at `lo`, the float count is at `lo+63`, the points start at `lo+79`, and the
+face records follow the vertex normals one after the other. The graphic
+attribute ends its own record; it does not open the next one. Nothing is
+found by a search. See `docs/evidence/2026-12-21-dyn-858-face-gp-law.md`.

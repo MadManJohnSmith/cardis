@@ -233,6 +233,7 @@ from __future__ import annotations
 
 import bisect
 import dataclasses
+import itertools
 import os
 import struct
 
@@ -549,7 +550,7 @@ def parse_049_record(data, o: int, nxt: int, n: int, normal, element_count):
     return (o, 0x49, normal, (3,) * ty, refs, 2)
 
 
-def parse_041_record(data, o: int, nxt: int, n: int, element_count, bounds, hi: int, accepted_spans):
+def parse_041_record(data, o: int, nxt: int, n: int, element_count, bounds, hi: int):
     """The 0x41 triangle-list record under the unified 4-bit bitmask (bit0=ty,
     no normal, no count table — the normal-less twin of :func:`parse_049_record`).
 
@@ -572,9 +573,8 @@ def parse_041_record(data, o: int, nxt: int, n: int, element_count, bounds, hi: 
                 continue
             j = bisect.bisect_left(bounds, end)
             nxt_eff = bounds[j] if j < len(bounds) else hi
-            if end > nxt:
-                if end != nxt_eff or any(a < end and o < e for a, e in accepted_spans):
-                    continue
+            if end > nxt and end != nxt_eff:
+                continue
             yield WidthCandidate(
                 width=width,
                 little=False,
@@ -673,8 +673,10 @@ def parse_strip_records(data, lo: int, hi: int, element_count: int, elements=Non
     )
     # The #65 overlap guard's own accepts: exception-admitted records
     # may span past the next candidate header, so in-span positions are
-    # false positives in the record's refs and must not parse.
-    accepted_spans: list[tuple[int, int]] = []
+    # false positives in the record's refs and must not parse. Offsets
+    # grow and no record starts before ``accepted_end``, so it is the
+    # furthest end so far and a later record never overlaps an earlier one.
+    accepted_end = lo
     widths = (1, 2, 3) if element_count > 65_535 else (1, 2)
     ext_hdrs = (
         facet_headers(data, lo, hi)
@@ -686,7 +688,7 @@ def parse_strip_records(data, lo: int, hi: int, element_count: int, elements=Non
         # The #65 overlap guard (W7-B short-form extension): a walk
         # position inside an exception-admitted record's span is a false
         # positive in that record's refs, not a record of its own.
-        if any(a <= o < e for a, e in accepted_spans):
+        if o < accepted_end:
             continue
         nxt = hdrs[i + 1] if i + 1 < len(hdrs) else hi
         hlen = header_len(data, o)
@@ -814,16 +816,11 @@ def parse_strip_records(data, lo: int, hi: int, element_count: int, elements=Non
                             # headers are the record's own ref bytes
                             # (false positives), so an end past ``nxt``
                             # is viable only when it lands exactly on a
-                            # later merged candidate header and
-                            # swallows no accepted record (Motor.CATPart
+                            # later merged candidate header (Motor.CATPart
                             # u16 @ 51508595 / _NPart#194321 u24 @
                             # 1778227; their u8 misreads emitted the L2
                             # degenerate-triangles counts).
-                            if (
-                                end != nxt_eff
-                                or end > hi
-                                or any(a < end and o < e for a, e in accepted_spans)
-                            ):
+                            if end != nxt_eff or end > hi:
                                 continue
                         if (
                             endian == "little"
@@ -872,7 +869,7 @@ def parse_strip_records(data, lo: int, hi: int, element_count: int, elements=Non
             # can spell a coincidental count table) but never a winner
             # the anti-half-read battery declined above.
             rec41 = parse_041_record(
-                data, o, nxt, n, element_count, bounds, hi, accepted_spans
+                data, o, nxt, n, element_count, bounds, hi
             )
             if rec41 is not None:
                 _o41, _mk41, _nrm41, cnt41, refs41, w41, end41 = rec41
@@ -885,10 +882,10 @@ def parse_strip_records(data, lo: int, hi: int, element_count: int, elements=Non
             # no-count parse can still be a half-read on its own).
             continue
         out.append((o, mk, normal, counts, refs, width))
-        # The #65 overlap guard's input (W7-B short-form extension): the
-        # accepted record's span — an exception-admitted record ends
-        # past ``nxt``, so later in-span walk positions must skip.
-        accepted_spans.append((o, end))
+        # The #65 overlap guard's input (W7-B short-form extension): an
+        # exception-admitted record ends past ``nxt``, so later in-span
+        # walk positions must skip.
+        accepted_end = end
     return out, len(hdrs)
 
 
@@ -1019,15 +1016,13 @@ def _parse_escaped_extended_records(data, lo, hi, hdrs, element_count, elements,
         return [], 0
     bounds = sorted(set(hdrs) | positions | {hi})
     widths = (1, 2, 3) if element_count is not None and element_count > 65_535 else (1, 2)
-    shipped_spans = [(r.offset, r.end) for r in shipped]
+    shipped_reach = _span_reach((r.offset, r.end) for r in shipped)
     records = []
-    accepted: list[tuple[int, int]] = []
+    accepted_end = lo
     tried = 0
     for o in sorted(positions):
         tried += 1
-        if any(a <= o < e for a, e in shipped_spans):
-            continue
-        if any(a <= o < e for a, e in accepted):
+        if o < accepted_end or _overlaps_span(shipped_reach, o, o + 1):
             continue
         mk = data[o + 1]
         if mk not in EXTENDED_HEADER_MARKERS:
@@ -1068,7 +1063,8 @@ def _parse_escaped_extended_records(data, lo, hi, hdrs, element_count, elements,
                 continue
         except (IndexError, struct.error):
             continue
-        nxt = min((b for b in bounds if b > o), default=hi)
+        j = bisect.bisect_right(bounds, o)
+        nxt = bounds[j] if j < len(bounds) else hi
         won = vote_ref_width(
             data,
             n,
@@ -1109,8 +1105,36 @@ def _parse_escaped_extended_records(data, lo, hi, hdrs, element_count, elements,
                 width=width,
             )
         )
-        accepted.append((o, end))
+        accepted_end = end
     return records, tried
+
+
+def _span_reach(spans):
+    """The spans' starts in order, and the furthest end up to each."""
+    ordered = sorted(spans)
+    ends = itertools.accumulate((end for _start, end in ordered), max)
+    return [start for start, _end in ordered], list(ends)
+
+
+def _overlaps_span(reach, lo: int, hi: int) -> bool:
+    """Whether one of the spans of :func:`_span_reach` meets ``[lo, hi)``."""
+    starts, ends = reach
+    i = bisect.bisect_left(starts, hi)
+    return i > 0 and ends[i - 1] > lo
+
+
+def unread_headers(data, lo: int, hi: int, spans) -> int:
+    """Facet headers of any form in ``[lo, hi)`` that no span of ``spans`` covers.
+
+    With the spans of every accepted record these are the records that stay
+    unread. The candidate counts of the two readers cannot tell: each one
+    counts headers that the other accepted.
+    """
+    reach = _span_reach(spans)
+    found = set(facet_headers(data, lo, hi))
+    for pattern in (STRIP_RE, EXTENDED_ESCAPED_TY_RE, EXTENDED_ESCAPED_B4_RE):
+        found.update(m.start() for m in pattern.finditer(data, lo, hi))
+    return sum(not _overlaps_span(reach, o, o + 1) for o in found)
 
 
 def _short_record_spans(data, lo, hi, records):
@@ -1260,15 +1284,14 @@ def parse_extended_facet_records(
         + facet_headers(data, lo, hi)
     )
     widths = (1, 2, 3) if element_count is not None and element_count > 65_535 else (1, 2)
-    accepted: list[tuple[int, int]] = []
+    shipped_reach = _span_reach(shipped_spans)
+    accepted_end = lo
     for i, o in enumerate(hdrs):
         mk = data[o + 1]
         expected_hlen = MULTI_PRIM_HEADER_LEN.get(mk)
         if expected_hlen is None or header_len(data, o) != expected_hlen:
             continue
-        if any(a <= o < e for a, e in shipped_spans) or any(
-            a <= o < e for a, e in accepted
-        ):
+        if o < accepted_end or _overlaps_span(shipped_reach, o, o + 1):
             # #65 (2026-11-20): a candidate inside an already-accepted
             # record's span (a shipped short record, or an earlier
             # extended one) is a false-positive byte pattern in that
@@ -1313,14 +1336,6 @@ def parse_extended_facet_records(
             j = bisect.bisect_left(hdrs, end)
             return hdrs[j] if j < len(hdrs) else hi
 
-        def _overlaps(end):
-            # The exact-tiling exception must never swallow an
-            # already-accepted record: the shipped short spans and this
-            # law's own earlier accepts bound it.
-            return any(o < e and a < end for a, e in shipped_spans) or any(
-                o < e and a < end for a, e in accepted
-            )
-
         def _vote(counts, refs_start, repeats_ranked):
             # The #62 width vote (exact tiling, in-bounds, repeats,
             # loop plane law, narrower width) — the ONE rank in
@@ -1339,8 +1354,8 @@ def parse_extended_facet_records(
                         # #65: past the next candidate header only the
                         # exact-tiling exception is viable — the record
                         # ends exactly on a later candidate header, and
-                        # swallows no accepted record.
-                        if end != _nxt_eff(end) or _overlaps(end):
+                        # swallows no shipped short record.
+                        if end != _nxt_eff(end) or _overlaps_span(shipped_reach, o, end):
                             continue
                     yield WidthCandidate(
                         width=width,
@@ -1418,7 +1433,7 @@ def parse_extended_facet_records(
                 width=width,
             )
         )
-        accepted.append((o, end))
+        accepted_end = end
     # #64 (2026-11-20): the P1g-escaped header form joins as a SECOND
     # pass over the same span — the 6-byte form's candidates, boundaries
     # and rank above are byte-identical to the pre-#64 behavior, so every

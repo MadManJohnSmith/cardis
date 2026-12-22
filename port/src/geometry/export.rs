@@ -90,8 +90,8 @@ use super::errors::{
     UNREADABLE_FILE,
 };
 use super::{
-    composite, display, e5_planar, face_gp, facets, grid, mesh, ply, pool, seebody_gp, store,
-    surface, unclassified,
+    composite, display, e5_planar, early_brep, face_gp, facets, grid, mesh, ply, pool, seebody_gp,
+    store, surface, unclassified,
 };
 
 /// The summary's schema version (twin: ``EXPORT_SCHEMA_VERSION``).
@@ -256,6 +256,8 @@ pub struct BagrepFaceGp {
     pub sub_records_counter: usize,
     /// Their strict-gate passes.
     pub sub_records_counter_gated: usize,
+    /// The face records that the ``CATSurfacicRep`` spans declare.
+    pub declared_faces: usize,
 }
 
 /// The compact see-body block (W26, 2026-11-24) — the twin's
@@ -436,11 +438,12 @@ pub struct Quality {
 }
 
 /// Warning classes whose leading count is geometry NOT exported.
-pub const QUALITY_DECLINED_CLASSES: [&str; 4] = [
+pub const QUALITY_DECLINED_CLASSES: [&str; 5] = [
     WARN_CURVE_ENTRY,
     WARN_EXTENDED_DECLINED,
     WARN_PRIMARY_SKIP,
     WARN_GRID_REFUSED,
+    WARN_UNRESOLVED_FAMILY,
 ];
 /// Zero-area member filters (reported apart: no surface is lost).
 pub const QUALITY_FILTERED_CLASSES: [&str; 3] = [
@@ -470,7 +473,9 @@ pub fn quality_block(summary: &ExportSummary) -> Quality {
         .collect();
     let mut guard_refused = 0;
     if let Some(block) = &summary.bagrep_face_gp {
-        guard_refused += block.guard_refused;
+        // A declared face that was not read, or that failed the gate, is lost too.
+        guard_refused +=
+            block.guard_refused + block.declared_faces.saturating_sub(block.sub_records_gated);
     }
     if let Some(block) = &summary.seebody_gp {
         guard_refused += block.records_total.saturating_sub(block.records_accepted);
@@ -1096,6 +1101,7 @@ fn face_gp_fallback(
             dedup_dropped: scan.dedup_dropped,
             sub_records_counter: scan.sub_records_counter,
             sub_records_counter_gated: scan.sub_records_counter_gated,
+            declared_faces: scan.declared_faces,
         }),
         seebody_gp: None,
         store_recovery: None,
@@ -1273,7 +1279,8 @@ fn display_fallback(
         .map(|outcome| outcome.vertices.clone())
         .unwrap_or_default();
     let scan = display::scan_part(data, spans, &pool_vertices);
-    if let Some(body) = e5_planar::decode(data) {
+    // No standard E5 body: early-V5 parts keep the B-rep as a b3 record chain.
+    if let Some(body) = e5_planar::decode(data).or_else(|| early_brep::decode(data)) {
         return Ok(e5_planar_outcome(data, previous, scan, grid_scan, body));
     }
     if !scan.has_carriers() {
@@ -1803,12 +1810,36 @@ fn export_store(
             unclassified::no_pool_error(data, span, &kinds),
         );
     }
-    let lex = facets::lex_rank_map(&flat);
+    let lex = facets::reference_order(data, span.body_lo, span.body_hi, &flat);
     // The store-width context is bounded to the clean store class (#35,
     // 2026-11-10): composite stores never reach this line — they took
     // the composite path above — so the class knowledge this decode
     // already performed is always "clean" here.
-    let scan = facets::scan_facets(data, span.body_lo, span.body_hi, true);
+    let mut scan = facets::scan_facets(data, span.body_lo, span.body_hi, true);
+    // The short-form walk only discovers 4-byte headers.  The same body can
+    // carry multi-primitive records with 5/6-byte headers; reuse the
+    // composite reader's law instead of copying it.  Its accepted spans
+    // never overlap a short record this walk shipped.
+    let extended_elements: Vec<composite::Element> =
+        lex.iter().map(|&i| (0u8, Some(flat[i]))).collect();
+    let mut spans: Vec<(usize, usize)> = scan
+        .records
+        .iter()
+        .map(|rec| (rec.offset, rec.end))
+        .collect();
+    let (extended, _) = composite::parse_extended_facet_records(
+        data,
+        span.body_lo,
+        span.body_hi,
+        flat.len() as u32,
+        Some(&extended_elements),
+        &spans,
+    );
+    spans.extend(extended.iter().map(|rec| (rec.offset, rec.end)));
+    let unread = composite::unread_headers(data, span.body_lo, span.body_hi, spans.into_iter());
+    scan.candidates = scan.records.len() + extended.len() + unread;
+    scan.unresolved_candidates = unread;
+    scan.extended = extended;
     let beyond = scan
         .records
         .iter()
@@ -1903,17 +1934,26 @@ fn export_store(
         warnings.push(Warning {
             class: WARN_UNRESOLVED_FAMILY.to_string(),
             detail: format!(
-                "facet records of families whose primitive reading G3 has \
-                 not pinned: {}; unparseable header candidates: {} (G3 \
-                 open questions 3-5; in-pool loops of these markers still \
-                 decode under the structural strip reading, without the \
-                 pinned winding check)",
+                "{} unparseable facet header candidates; unexported \
+                 families: {} (G3 open questions 3-5; in-pool loops of \
+                 these markers still decode under the structural strip \
+                 reading, without the pinned winding check)",
+                scan.unresolved_candidates,
                 if scan.skipped_markers.is_empty() {
                     "none".to_string()
                 } else {
                     marker_names(&scan.skipped_markers)
-                },
-                scan.unresolved_candidates
+                }
+            ),
+        });
+    }
+
+    if soup.extended_refused > 0 {
+        warnings.push(Warning {
+            class: WARN_EXTENDED_DECLINED.to_string(),
+            detail: format!(
+                "{} extended-header records declined by the manifold guard",
+                soup.extended_refused
             ),
         });
     }
@@ -1935,7 +1975,7 @@ fn export_store(
         origin_kind: span.origin_kind.to_string(),
         pool_group_count: groups.len(),
         facet_candidate_count: scan.candidates,
-        facet_record_count: scan.records.len(),
+        facet_record_count: scan.records.len() + scan.extended.len(),
         degenerate_triangle_count: soup.degenerate_skipped,
         mesh: MeshBlock {
             edge_count: stats.edge_count,

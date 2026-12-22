@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/catpart-parser/main/docs/format/dictionary.schema.json",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/cardis/main/docs/format/dictionary.schema.json",
   "title": "CATIA V5 format dictionary",
   "description": "Machine-readable map of the CATIA V5 .CATPart/.CATProduct byte format. One entry per known structure or field; every entry traces to a committed evidence note, format document or decoder, and known gaps are explicit entries with confidence negative or unknown.",
   "type": "object",

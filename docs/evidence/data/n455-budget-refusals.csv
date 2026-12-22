@@ -1,0 +1,12 @@
+sha12,subcluster,local_path,status,refusal,rule1_ok,rule2_ok,rule3_ok,volume_mm3,mesh_volume_mm3,rel_volume_err,volume_tol_rel,max_vertex_dist_mm,emit_ms,fit_triangles,matches_old_claim
+086a4effaab7,unprofiled-over-cap,corpus/Apoloo13/ASE_III/diseño_3d/modelos_originales/head.CATPart,error,timeout: emitter exceeded 300s,,,,,,,,,300000.123,,yes
+34aebc45ad63,unprofiled-over-cap,corpus/hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/SYSTEM/LedStrips_GND_final.CATPart,error,timeout: emitter exceeded 300s,,,,,,,,,300000.123,,yes
+41e4f9c9cd83,unprofiled-over-cap,corpus/Apoloo13/ASE_III/diseño_3d/frente/frente_&_cachetes.CATPart,error,timeout: emitter exceeded 300s,,,,,,,,,300000.113,,yes
+4d1b6c35efc8,unprofiled-over-cap,corpus/hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/SYSTEM/LedStrips_WorkFile.CATPart,error,timeout: emitter exceeded 300s,,,,,,,,,300000.106,,yes
+7d20d4f1708f,envelope-boundary-precision,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_ALPHA/Maintien_Piles.CATPart,exact_ok,,True,True,True,7717.950157285397,7718.0205921142215,9.126022402235015e-06,0.0012740199916984646,0.00010735937900497542,2300.736,,no
+8372dba76349,residual-over-envelope,corpus/Apoloo13/ASE_III/diseño_3d/cachete/cachete_palanca_inferior.CATPart,emitter_refused,edge-spline-exceeded,,,,,,,,,32987.27,,no
+ab1c7b09f52a,over-fit-budget,corpus/Apoloo13/ASE_III/diseño_3d/moldes/head/head_hueca_x1.5.CATPart,emitter_refused,fit-budget-exceeded,,,,,,,,,24947.79,487214,yes
+ae85fae7b1e6,over-fit-budget,corpus/Apoloo13/ASE_III/diseño_3d/moldes/head/head_ia.CATPart,emitter_refused,fit-budget-exceeded,,,,,,,,,40690.87,658972,yes
+ccbb7862d8b2,over-fit-budget,corpus/Apoloo13/ASE_III/diseño_3d/modelos_originales/head_ia.CATPart,emitter_refused,fit-budget-exceeded,,,,,,,,,20539.725,484980,yes
+d594d37ad093,residual-over-envelope,corpus/povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/CONN-TH_2P-P3.00_MOLEX_436500200~CONN-TH_2P-P3.00_MOLEX_436500200~U5Q5.CATPart,emitter_refused,corner-refit-residual-exceeded,,,,,,,,,3754.195,,yes
+e42e380569bd,residual-over-envelope,corpus/dolganin/SO_SPIDAR300/spidar300/robot/cad/cuerpo/separador.CATPart,exact_ok,,True,True,True,8177.572679925906,8181.945468358256,0.0005344436050399669,0.003962794617658252,5.6662212561986835e-06,832.917,,no

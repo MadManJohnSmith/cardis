@@ -340,6 +340,12 @@ fn metadata_content(data: &[u8], block: usize, hi: usize) -> Option<usize> {
 
 /// Every ``CATPrtCont`` region's ``(start, end)`` in block order.
 pub fn regions(data: &[u8]) -> Vec<(usize, usize)> {
+    regions_in(data, "CATPrtCont")
+}
+
+/// [`regions`] of another container: early files keep the B-rep stream in
+/// `CATTTRSCont`, which only the E5 planar index reads.
+pub fn regions_in(data: &[u8], container: &str) -> Vec<(usize, usize)> {
     let blocks = store::valid_blocks(data);
     let outer = if data.len() >= 12 {
         u32::from_be_bytes([data[8], data[9], data[10], data[11]]) as usize
@@ -348,7 +354,7 @@ pub fn regions(data: &[u8]) -> Vec<(usize, usize)> {
     };
     blocks
         .iter()
-        .filter(|(_, name)| name == "CATPrtCont")
+        .filter(|(_, name)| name == container)
         .map(|(blk, _)| (*blk, store::probe_region(*blk, &blocks, outer, data.len())))
         .collect()
 }
@@ -360,8 +366,13 @@ pub fn regions(data: &[u8]) -> Vec<(usize, usize)> {
 /// the E5-surface route in :mod:`catpart.geometry.surface` consumes the
 /// ``0x00e7`` class records from it.
 pub fn e5_records(data: &[u8]) -> Vec<(usize, usize, u16)> {
+    e5_records_in(data, "CATPrtCont")
+}
+
+/// [`e5_records`] of another container.
+pub fn e5_records_in(data: &[u8], container: &str) -> Vec<(usize, usize, u16)> {
     let mut out = Vec::new();
-    for (block, hi) in regions(data) {
+    for (block, hi) in regions_in(data, container) {
         for (_start, payload, end, cls) in records(data, block, hi) {
             out.push((payload, end, cls));
         }
@@ -875,6 +886,10 @@ mod tests {
     }
 
     fn part_data(stalled: bool) -> Vec<u8> {
+        part_data_named(stalled, b"CATPrtCont")
+    }
+
+    fn part_data_named(stalled: bool, container: &[u8]) -> Vec<u8> {
         let rows = if stalled { 5 } else { 4 };
         let mut points = Vec::new();
         for i in 0..rows {
@@ -894,13 +909,22 @@ mod tests {
         data.extend(std::iter::repeat_n(0u8, 10));
         data.extend_from_slice(b"CATUnicodeString");
         data.extend_from_slice(b"\xa0\x02\x00\x00\x00\x00\x34");
-        data.push(10);
-        data.extend_from_slice(b"CATPrtCont");
+        data.push(container.len() as u8);
+        data.extend_from_slice(container);
         data.extend(std::iter::repeat_n(0u8, 64));
         record(&mut data, 0x00E7, &payload);
         record(&mut data, 0x0018, &[1, 2, 3, 4]);
         record(&mut data, 0x0018, &[5, 6, 7, 8]);
         data
+    }
+
+    #[test]
+    fn regions_in_reads_a_named_container_while_regions_keeps_the_default() {
+        let data = part_data_named(false, b"CATTTRSCont");
+        assert!(regions(&data).is_empty());
+        assert_eq!(regions_in(&data, "CATTTRSCont").len(), 1);
+        assert_eq!(e5_records_in(&data, "CATTTRSCont").len(), 3);
+        assert!(e5_records(&data).is_empty());
     }
 
     #[test]

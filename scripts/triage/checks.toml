@@ -640,6 +640,41 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn857_e5_catttrscont_index.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn858_face_gp_law.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn859_n502_issue83_rerun.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn860_n503_medio_stern.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn868_n503_exported_unmatched.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/census_srf08_store_bsplines.py"
 args = ["--check"]
 corpus_free = true
@@ -1172,6 +1207,27 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/dyn_867_cavity_census.py"
+args = ["--check"]
+corpus_free = false
+seconds = 188.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/early_brep_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/early_brep_outcome.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/estimate_dyn279_exact_refresh.py"
 args = ["--check"]
 corpus_free = true
@@ -1193,10 +1249,45 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/n1142_clean_facets_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
 script = "scripts/triage/n221_display_stream_census.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/n250_bridge_fallback_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n250_f1_mesh_measure.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n250_fallback_mesh_compare.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n250_kind2_seam_table.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
 status = "green"
 
 [[check]]
@@ -1218,6 +1309,27 @@ script = "scripts/triage/n306_conic_type_field.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.8
+status = "green"
+
+[[check]]
+script = "scripts/triage/n426_h3_close_band.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n441_conditioning_cause.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/n453_open_components.py"
+args = ["--check"]
+corpus_free = false
+seconds = 33.3
 status = "green"
 
 [[check]]

@@ -1,0 +1,406 @@
+[
+  {
+    "id": "dim-pad-thickness-plate",
+    "seed": "plate",
+    "change": {"kind": "dimension", "body": "PartBody", "feature": "Base", "limit": "first", "value": 15.0},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["volume", "area", "cog"],
+        "must_not_differ": ["parameters", "bodies", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "dim-pocket-depth-plate",
+    "seed": "plate",
+    "change": {"kind": "dimension", "body": "PartBody", "feature": "Cut", "limit": "first", "value": 6.0},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["volume", "area", "cog"],
+        "must_not_differ": ["parameters", "bodies", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "dim-riser-height-stacked",
+    "seed": "stacked",
+    "change": {"kind": "dimension", "body": "PartBody", "feature": "Riser", "limit": "first", "value": 18.0},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["volume", "area", "cog"],
+        "must_not_differ": ["parameters", "bodies", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "dim-base-thickness-stacked",
+    "seed": "stacked",
+    "change": {"kind": "dimension", "body": "PartBody", "feature": "Base", "limit": "first", "value": 5.0},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["volume", "area", "cog"],
+        "must_not_differ": ["parameters", "bodies", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "dim-pocket-depth-stacked",
+    "seed": "stacked",
+    "change": {"kind": "dimension", "body": "PartBody", "feature": "Cut", "limit": "first", "value": 2.0},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["volume", "area", "cog"],
+        "must_not_differ": ["parameters", "bodies", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "dim-base-thickness-plate",
+    "seed": "plate",
+    "change": {"kind": "dimension", "body": "PartBody", "feature": "Base", "limit": "first", "value": 7.5},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["volume", "area", "cog"],
+        "must_not_differ": ["parameters", "bodies", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "add-pad-plate",
+    "seed": "plate",
+    "change": {
+      "kind": "add_feature",
+      "shape": "pad",
+      "name": "Extra",
+      "body": "PartBody",
+      "plane": "xy",
+      "profile": {"type": "rectangle", "x": 0.0, "y": 0.0, "w": 10.0, "h": 10.0},
+      "height": 15.0
+    },
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["volume", "bodies"],
+        "must_not_differ": ["parameters", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "add-pocket-plate",
+    "seed": "plate",
+    "change": {
+      "kind": "add_feature",
+      "shape": "pocket",
+      "name": "ExtraCut",
+      "body": "PartBody",
+      "plane": "xy",
+      "profile": {"type": "circle", "cx": 30.0, "cy": 20.0, "r": 4.0},
+      "depth": 6.0
+    },
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["volume", "bodies"],
+        "must_not_differ": ["parameters", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "add-pad-stacked",
+    "seed": "stacked",
+    "change": {
+      "kind": "add_feature",
+      "shape": "pad",
+      "name": "Extra",
+      "body": "PartBody",
+      "plane": "xy",
+      "profile": {"type": "rectangle", "x": 5.0, "y": 5.0, "w": 8.0, "h": 8.0},
+      "height": 11.0
+    },
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["volume", "bodies"],
+        "must_not_differ": ["parameters", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "add-pocket-stacked",
+    "seed": "stacked",
+    "change": {
+      "kind": "add_feature",
+      "shape": "pocket",
+      "name": "ExtraCut",
+      "body": "PartBody",
+      "plane": "xy",
+      "profile": {"type": "circle", "cx": 25.0, "cy": 25.0, "r": 2.0},
+      "depth": 5.0
+    },
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["volume", "bodies"],
+        "must_not_differ": ["parameters", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "add-pad-multi",
+    "seed": "multi",
+    "change": {
+      "kind": "add_feature",
+      "shape": "pad",
+      "name": "Extra",
+      "body": "PartBody",
+      "plane": "xy",
+      "profile": {"type": "rectangle", "x": 0.0, "y": 0.0, "w": 5.0, "h": 5.0},
+      "height": 9.0
+    },
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["volume", "bodies"],
+        "must_not_differ": ["parameters", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "remove-cut-plate",
+    "seed": "plate",
+    "change": {"kind": "remove_feature", "body": "PartBody", "feature": "Cut"},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["volume", "bodies"],
+        "must_not_differ": ["parameters", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "remove-riser-stacked",
+    "seed": "stacked",
+    "change": {"kind": "remove_feature", "body": "PartBody", "feature": "Riser"},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["volume", "bodies"],
+        "must_not_differ": ["parameters", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "remove-cut-stacked",
+    "seed": "stacked",
+    "change": {"kind": "remove_feature", "body": "PartBody", "feature": "Cut"},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["volume", "bodies"],
+        "must_not_differ": ["parameters", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "remove-boss-pad-multi",
+    "seed": "multi",
+    "change": {"kind": "remove_feature", "body": "Boss", "feature": "BossPad"},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["bodies"],
+        "must_not_differ": ["volume", "area", "cog", "parameters", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "reorder-base-after-cut-plate",
+    "seed": "plate",
+    "change": {"kind": "reorder_feature", "body": "PartBody", "feature": "Base", "after": "Cut"},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["volume", "bodies"],
+        "must_not_differ": ["parameters", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "reorder-base-after-riser-stacked",
+    "seed": "stacked",
+    "change": {"kind": "reorder_feature", "body": "PartBody", "feature": "Base", "after": "Riser"},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["bodies"],
+        "must_not_differ": ["volume", "area", "cog", "parameters", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "reorder-cut-after-base-stacked",
+    "seed": "stacked",
+    "change": {"kind": "reorder_feature", "body": "PartBody", "feature": "Cut", "after": "Base"},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["volume", "bodies"],
+        "must_not_differ": ["parameters", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "param-thickness-plate",
+    "seed": "plate",
+    "change": {"kind": "parameter", "parameter": "Thickness", "value": 14.0, "unit": "mm"},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["parameters"],
+        "must_not_differ": ["volume", "area", "cog", "bodies", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "param-count-plate",
+    "seed": "plate",
+    "change": {"kind": "parameter", "parameter": "Count", "value": 5},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["parameters"],
+        "must_not_differ": ["volume", "area", "cog", "bodies", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "param-label-plate",
+    "seed": "plate",
+    "change": {"kind": "parameter", "parameter": "Label", "value": "plate-v2"},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["parameters"],
+        "must_not_differ": ["volume", "area", "cog", "bodies", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "param-height-stacked",
+    "seed": "stacked",
+    "change": {"kind": "parameter", "parameter": "Height", "value": 11.0, "unit": "mm"},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["parameters"],
+        "must_not_differ": ["volume", "area", "cog", "bodies", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "param-count-multi",
+    "seed": "multi",
+    "change": {"kind": "parameter", "parameter": "Count", "value": 3},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["parameters"],
+        "must_not_differ": ["volume", "area", "cog", "bodies", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "body-add-plate",
+    "seed": "plate",
+    "change": {"kind": "body", "action": "add", "name": "Extra"},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["bodies"],
+        "must_not_differ": ["volume", "area", "cog", "parameters", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "body-rename-multi",
+    "seed": "multi",
+    "change": {"kind": "body", "action": "rename", "name": "Boss", "new_name": "Boss2"},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["bodies"],
+        "must_not_differ": ["volume", "area", "cog", "parameters", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "body-set-main-multi",
+    "seed": "multi",
+    "change": {"kind": "body", "action": "set_main", "name": "Boss"},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["volume", "area", "cog"],
+        "must_not_differ": ["bodies", "parameters", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "rename-base-plate",
+    "seed": "plate",
+    "change": {"kind": "rename", "target": "feature", "body": "PartBody", "name": "Base", "new_name": "BaseA"},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["bodies"],
+        "must_not_differ": ["volume", "area", "cog", "parameters", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "rename-cut-stacked",
+    "seed": "stacked",
+    "change": {"kind": "rename", "target": "feature", "body": "PartBody", "name": "Cut", "new_name": "CutA"},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["bodies"],
+        "must_not_differ": ["volume", "area", "cog", "parameters", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "rename-param-plate",
+    "seed": "plate",
+    "change": {"kind": "rename", "target": "parameter", "name": "Label", "new_name": "Label2"},
+    "expect": {
+      "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
+      "report": {
+        "must_differ": ["parameters"],
+        "must_not_differ": ["volume", "area", "cog", "bodies", "update_status"]
+      }
+    }
+  },
+  {
+    "id": "save-no-change-plate",
+    "seed": "plate",
+    "change": {"kind": "save"},
+    "expect": {
+      "bytes": {
+        "must_differ": [],
+        "must_not_differ": [],
+        "note": "CATIA may rewrite save metadata, so no byte equality is claimed; the report must not change."
+      },
+      "report": {
+        "must_differ": [],
+        "must_not_differ": ["volume", "area", "cog", "parameters", "bodies", "update_status"]
+      }
+    }
+  }
+]

@@ -36,7 +36,7 @@ from catpart.schema.validate import ValidationError, validate  # noqa: E402
 
 SCHEMA_NAME = "agent-issue-spec-v0"
 INFO_STRING = "agent-spec"
-DEFAULT_REPO = "MadManJohnSmith/catpart-parser"
+DEFAULT_REPO = "MadManJohnSmith/cardis"
 DOC = "docs/agents/agent-spec.md"
 
 # An opening fence: up to 3 spaces, then 3+ backticks or tildes, then the

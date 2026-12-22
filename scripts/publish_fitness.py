@@ -130,10 +130,10 @@ COLOR_BAD = "red"
 #: Fixed identity of the publication commits (the .invalid domain marks
 #: them non-replyable); the commit date comes from the rendered history.
 COMMIT_IDENT = {
-    "GIT_AUTHOR_NAME": "catpart-parser",
-    "GIT_AUTHOR_EMAIL": "fitness@catpart-parser.invalid",
-    "GIT_COMMITTER_NAME": "catpart-parser",
-    "GIT_COMMITTER_EMAIL": "fitness@catpart-parser.invalid",
+    "GIT_AUTHOR_NAME": "cardis",
+    "GIT_AUTHOR_EMAIL": "fitness@cardis.invalid",
+    "GIT_COMMITTER_NAME": "cardis",
+    "GIT_COMMITTER_EMAIL": "fitness@cardis.invalid",
 }
 
 

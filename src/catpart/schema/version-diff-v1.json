@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/catpart-parser/main/src/catpart/schema/version-diff-v1.json",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/cardis/main/src/catpart/schema/version-diff-v1.json",
   "title": "catpart version diff, schema v1",
   "description": "Output of catpart.diff.diff_versions: a structured, fail-closed comparison of two CATIA V5 documents. Every semantic entry carries a confidence inherited from the docs/format/dictionary.json entry it relies on (confirmed | candidate | inference). Sections only ever restate a known decoder's output; bytes no decoder explains stay in unexplained_bytes. Geometric measures come from the stored tessellation (never the B-Rep) and are labelled by their own confidence.",
   "type": "object",

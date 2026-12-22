@@ -45,6 +45,8 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(REPO, "src"))
 
+import legacy_face_gp  # noqa: E402  (next to this script)
+
 from catpart.geometry import face_gp  # noqa: E402  (path set above)
 
 CORPUS_DEFAULT = "/home/alan/catpart-parser/corpus"
@@ -97,7 +99,7 @@ def _zones(data: bytes) -> tuple[int, int, int, collections.Counter]:
     (before the first record, after the last, or between two).
     """
     spans = face_gp._class_record_spans(data)
-    hits = face_gp._subrecord_positions(data, 0, len(data))
+    hits = legacy_face_gp._subrecord_positions(data, 0, len(data))
     flags: collections.Counter = collections.Counter()
     in_span = 0
     for h in hits:
@@ -154,10 +156,10 @@ def cmd_zones(root: str) -> None:
             zone_files["between-spans-only"] += 1
         flags_em.update(flags)
         if in_span:
-            subs = face_gp._subrecord_positions(data, 0, len(data))
+            subs = legacy_face_gp._subrecord_positions(data, 0, len(data))
             for j, s in enumerate(subs):
                 e = subs[j + 1] if j + 1 < len(subs) else len(data)
-                sub = face_gp.decode_sub_record(data, s, e)
+                sub = legacy_face_gp.decode_sub_record(data, s, e)
                 span_closed[(data[s + 8], sub.closed_exact)] += 1
         del data
         gc.collect()
@@ -178,10 +180,10 @@ def cmd_closure(root: str) -> None:
         for _s, _e, name in face_gp._class_record_spans(data):
             if name != "CATSurfacicRep":
                 continue
-            subs = face_gp._subrecord_positions(data, _s, _e)
+            subs = legacy_face_gp._subrecord_positions(data, _s, _e)
             for j, s in enumerate(subs):
                 e = subs[j + 1] if j + 1 < len(subs) else _e
-                sub = face_gp.decode_sub_record(data, s, e)
+                sub = legacy_face_gp.decode_sub_record(data, s, e)
                 flag = data[s + 8]
                 stat[(flag, sub.closed_exact)] += 1
                 if not sub.closed_exact:
@@ -217,10 +219,10 @@ def cmd_sweep(root: str, out: str) -> None:
             in_closed = 0
             in_total = 0
             if in_span:
-                subs = face_gp._subrecord_positions(data, 0, len(data))
+                subs = legacy_face_gp._subrecord_positions(data, 0, len(data))
                 for j, s in enumerate(subs):
                     e = subs[j + 1] if j + 1 < len(subs) else len(data)
-                    sub = face_gp.decode_sub_record(data, s, e)
+                    sub = legacy_face_gp.decode_sub_record(data, s, e)
                     in_total += 1
                     in_closed += 1 if sub.closed_exact else 0
             g = grid.scan_part(data)
@@ -243,23 +245,23 @@ def _selftest() -> int:
     """Synthetic fail-closed pins (no corpus) — the mirror of the tests."""
     import struct as st
 
-    SUBREC = face_gp.SUBREC
+    SUBREC = legacy_face_gp.SUBREC
     # 1. a flag-0x52 sibling is not a sub-record: the scan must not see it
     body = st.pack("<I", 9) + b"XX" + SUBREC + bytes([0x52]) + b"\x00" * 80
-    assert face_gp._subrecord_positions(body, 0, len(body)) == [], "0x52 matched"
+    assert legacy_face_gp._subrecord_positions(body, 0, len(body)) == [], "0x52 matched"
     # 2. a prefix sibling (30 04 05 ...) is not the family's signature
     not_family = b"\x30\x04\x05\xff\xff\xff\xd2\xd2\x51" + b"\x00" * 80
     assert SUBREC not in not_family, "30 04 05 matched SUBREC"
     # 3. the chain filler (flag 0x30) is not a sub-record
     filler = SUBREC + bytes([FILLER_FLAG]) + SUBREC + bytes([FILLER_FLAG])
-    assert face_gp._subrecord_positions(filler, 0, len(filler)) == [], "filler matched"
+    assert legacy_face_gp._subrecord_positions(filler, 0, len(filler)) == [], "filler matched"
     # 4. an edge-style record (inline f32 points, no counts) does not close
     points = st.pack("<3f", -50.0, -50.0, 10.0) * 3
     edge = SUBREC + bytes([0x51]) + st.pack("<I", 0x6AB) + st.pack("<H", 2) + b"32" \
         + points + b"\x00\x03\x00\x01\x00\xff\x04\x00\x00\x01\x80\x00\x00\x04DE@A\x00"
-    sub = face_gp.decode_sub_record(edge, 0, len(edge))
+    sub = legacy_face_gp.decode_sub_record(edge, 0, len(edge))
     assert not sub.closed_exact, "edge record closed?!"
-    assert not face_gp._gate_sub_record(sub, 3), "edge record gated"
+    assert not legacy_face_gp._gate_sub_record(sub, 3), "edge record gated"
     # 5. a strip count that overruns the span leaves the record open
     #    (the delta +0 family: pos == rel_len-1 with ok=False)
     n = 12
@@ -268,10 +270,10 @@ def _selftest() -> int:
     rec = SUBREC + bytes([0x51]) + b"\x00" * (57 - 9) + st.pack(
         "<4I", 3, 0, 1, 0) + b"\xff\x7f" + st.pack(">I", 999) \
         + b"\x00" * 6 + b"\x00"
-    sub = face_gp.decode_sub_record(rec, 0, len(rec))
+    sub = legacy_face_gp.decode_sub_record(rec, 0, len(rec))
     assert sub.kind == 3 and sub.n_strips == 1
     assert not sub.closed_exact, "overrunning strip closed?!"
-    assert not face_gp._gate_sub_record(sub, n), "overrunning strip gated"
+    assert not legacy_face_gp._gate_sub_record(sub, n), "overrunning strip gated"
     print("selftest: 5/5 fail-closed pins hold")
     return 0
 

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/catpart-parser/main/src/catpart/schema/v1.json",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/cardis/main/src/catpart/schema/v1.json",
   "title": "catpart-inspect output, schema v1",
   "description": "Version-1 report emitted by `catpart-inspect <file>` (ticket #23). Supersedes v0 (ticket #11): the container list is now the parsed container-name table records of docs/evidence/2026-11-07-container-table-and-trailer.md instead of v0's whole-file string scan (the v0 field container_names is dropped; that breaking change is why the version bumped), and the file metadata adds the part/product kind, the remaining header dwords and the trailer. Ticket #25 adds document_name (the CATIA identity block's save-time document name) additively within v1. Every field cites the evidence note and byte ranges that justify it; values whose semantics are unproven are reported as-is. Evolution is additive within a schema version: consumers must ignore properties they do not know.",
   "type": "object",

@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib.util
 import math
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -106,21 +107,22 @@ def _int_keyed(refined, fitted):
 
 
 def _validate(export, vertices, groups):
-    path = Path("/tmp/cp08c_revolution.stp")
-    path.write_text(export.step_text)
-    validator = esv.PersistentOCCTValidator(
-        occ_python=str(Path.home() / ".local/share/catpart-occ/bin/python")
-    )
-    try:
-        return esv.validate_exact_step(
-            validator,
-            path,
-            vertices=[list(vertex) for vertex in vertices],
-            triangles=[triangle for group in groups for triangle in group.triangles],
-            chord_tol=export.chord_vol_tol_rel,
+    with tempfile.TemporaryDirectory(prefix="revolution-") as scratch:
+        path = Path(scratch) / "solid.stp"
+        path.write_text(export.step_text)
+        validator = esv.PersistentOCCTValidator(
+            occ_python=str(Path.home() / ".local/share/catpart-occ/bin/python")
         )
-    finally:
-        validator.close()
+        try:
+            return esv.validate_exact_step(
+                validator,
+                path,
+                vertices=[list(vertex) for vertex in vertices],
+                triangles=[triangle for group in groups for triangle in group.triangles],
+                chord_tol=export.chord_vol_tol_rel,
+            )
+        finally:
+            validator.close()
 
 
 def test_vase_refines_to_surface_of_revolution():

@@ -1052,7 +1052,6 @@ fn parse_049_record(
 /// **no count table**, followed directly by the refs (the normal-less
 /// twin of :fn:`parse_049_record`). The width vote and exact-tiling
 /// boundary are the short-form law's.
-#[allow(clippy::too_many_arguments)]
 fn parse_041_record(
     data: &[u8],
     o: usize,
@@ -1061,7 +1060,6 @@ fn parse_041_record(
     element_count: u32,
     bounds: &[usize],
     hi: usize,
-    accepted: &[(usize, usize)],
 ) -> Option<RefVote> {
     let ty = u32::from(data[o + 2]);
     if ty == 0 || n != 3 * ty {
@@ -1081,7 +1079,7 @@ fn parse_041_record(
         }
         let j = bounds.partition_point(|&b| b < end);
         let nxt_eff = if j < bounds.len() { bounds[j] } else { hi };
-        if end > nxt && (end != nxt_eff || accepted.iter().any(|&(a, e)| a < end && o < e)) {
+        if end > nxt && end != nxt_eff {
             continue;
         }
         candidates.push(WidthCandidate {
@@ -1170,8 +1168,11 @@ fn parse_strip_records(
     bounds.dedup();
     // The #65 overlap guard's own accepts: exception-admitted records
     // may span past the next candidate header, so in-span positions are
-    // false positives in the record's refs and must not parse.
-    let mut accepted_spans: Vec<(usize, usize)> = Vec::new();
+    // false positives in the record's refs and must not parse. Offsets
+    // grow and no record starts before ``accepted_end``, so it is the
+    // furthest end so far and a later record never overlaps an earlier
+    // one.
+    let mut accepted_end = lo;
     let widths: &[u8] = if element_count > 65_535 {
         &[1, 2, 3]
     } else {
@@ -1183,7 +1184,7 @@ fn parse_strip_records(
         // position inside an exception-admitted record's span is a
         // false positive in that record's refs, not a record of its
         // own.
-        if accepted_spans.iter().any(|&(a, e)| a <= o && o < e) {
+        if o < accepted_end {
             continue;
         }
         let nxt = if i + 1 < hdrs.len() { hdrs[i + 1] } else { hi };
@@ -1332,14 +1333,10 @@ fn parse_strip_records(
                         // the record's own ref bytes (false positives),
                         // so an end past ``nxt`` is viable only when it
                         // lands exactly on a later merged candidate
-                        // header and swallows no accepted record
-                        // (Motor.CATPart u16 @ 51508595 / _NPart#194321
-                        // u24 @ 1778227; their u8 misreads emitted the
-                        // L2 degenerate-triangles counts).
-                        if end != nxt_eff
-                            || end > hi
-                            || accepted_spans.iter().any(|&(a, e)| a < end && o < e)
-                        {
+                        // header (Motor.CATPart u16 @ 51508595 /
+                        // _NPart#194321 u24 @ 1778227; their u8 misreads
+                        // emitted the L2 degenerate-triangles counts).
+                        if end != nxt_eff || end > hi {
                             continue;
                         }
                     }
@@ -1389,9 +1386,7 @@ fn parse_strip_records(
             // it replaces a viable count-law winner (the small u16 refs
             // can spell a coincidental count table) but never a winner
             // the anti-half-read battery declined above.
-            if let Some(rec41) =
-                parse_041_record(data, o, nxt, n, element_count, &bounds, hi, &accepted_spans)
-            {
+            if let Some(rec41) = parse_041_record(data, o, nxt, n, element_count, &bounds, hi) {
                 won = Some(rec41);
             }
         }
@@ -1418,11 +1413,41 @@ fn parse_strip_records(
             width,
         });
         // The #65 overlap guard's input (W7-B short-form extension):
-        // the accepted record's span — an exception-admitted record
-        // ends past ``nxt``, so later in-span walk positions must skip.
-        accepted_spans.push((o, end));
+        // an exception-admitted record ends past ``nxt``, so later
+        // in-span walk positions must skip.
+        accepted_end = end;
     }
     (out, hdrs.len())
+}
+
+/// Spans in order of start, each with the furthest end up to it (twin:
+/// ``_span_reach`` / ``_overlaps_span``).
+struct SpanReach {
+    starts: Vec<usize>,
+    ends: Vec<usize>,
+}
+
+impl SpanReach {
+    fn new(spans: impl Iterator<Item = (usize, usize)>) -> Self {
+        let mut ordered: Vec<(usize, usize)> = spans.collect();
+        ordered.sort_unstable();
+        let mut furthest = 0;
+        let ends = ordered
+            .iter()
+            .map(|&(_, end)| {
+                furthest = furthest.max(end);
+                furthest
+            })
+            .collect();
+        let starts = ordered.into_iter().map(|(start, _)| start).collect();
+        Self { starts, ends }
+    }
+
+    /// Whether one of the spans meets ``[lo, hi)``.
+    fn overlaps(&self, lo: usize, hi: usize) -> bool {
+        let i = self.starts.partition_point(|&start| start < hi);
+        i > 0 && self.ends[i - 1] > lo
+    }
 }
 
 /// One dropped curve-entry loop: (marker, record normal, loop refs) in
@@ -1464,27 +1489,8 @@ fn parse_escaped_extended_records(
     // discovery: ff at +2 (ty escaped), ff at +4 (b4 escaped), and the
     // committed header candidates with an extended marker the 6-byte
     // law skipped (the b3-escaped +3 shape).
-    let mut positions: Vec<usize> = Vec::new();
-    let mut i = lo;
-    while i + 3 <= hi {
-        if data[i] == 0x01 && EXTENDED_HEADER_MARKERS.contains(&data[i + 1]) && data[i + 2] == 0xFF
-        {
-            positions.push(i);
-            i += 3;
-        } else {
-            i += 1;
-        }
-    }
-    let mut i = lo;
-    while i + 5 <= hi {
-        if data[i] == 0x01 && EXTENDED_HEADER_MARKERS.contains(&data[i + 1]) && data[i + 4] == 0xFF
-        {
-            positions.push(i);
-            i += 5;
-        } else {
-            i += 1;
-        }
-    }
+    let mut positions = escaped_headers(data, lo, hi, 2);
+    positions.extend(escaped_headers(data, lo, hi, 4));
     for &h in hdrs {
         if EXTENDED_HEADER_MARKERS.contains(&data[h + 1])
             && facets::header_len(data, h) != facets::multi_prim_header_len(data[h + 1])
@@ -1508,11 +1514,12 @@ fn parse_escaped_extended_records(
         &[1, 2]
     };
     let mut records: Vec<ExtendedFacetRecord> = Vec::new();
-    let mut accepted: Vec<(usize, usize)> = shipped.iter().map(|r| (r.offset, r.end)).collect();
+    let shipped_reach = SpanReach::new(shipped.iter().map(|r| (r.offset, r.end)));
+    let mut accepted_end = lo;
     let mut tried = 0usize;
     for &o in &positions {
         tried += 1;
-        if accepted.iter().any(|&(a, e)| a <= o && o < e) {
+        if o < accepted_end || shipped_reach.overlaps(o, o + 1) {
             continue;
         }
         let mk = data[o + 1];
@@ -1579,7 +1586,8 @@ fn parse_escaped_extended_records(
         if n != 3 * ty + sum {
             continue;
         }
-        let nxt = bounds.iter().copied().find(|&b| b > o).unwrap_or(hi);
+        let j = bounds.partition_point(|&b| b <= o);
+        let nxt = bounds.get(j).copied().unwrap_or(hi);
         // The ONE width vote (`vote_ref_width`); the escaped family's
         // strip joins are legitimate repeats, so they RANK (the #64
         // semantic). The OOB post-gate lives in the vote.
@@ -1606,7 +1614,7 @@ fn parse_escaped_extended_records(
         else {
             continue;
         };
-        accepted.push((o, end));
+        accepted_end = end;
         records.push(ExtendedFacetRecord {
             offset: o,
             marker: mk,
@@ -1621,6 +1629,45 @@ fn parse_escaped_extended_records(
         });
     }
     (records, tried)
+}
+
+/// The escaped extended headers with ``ff`` at ``+ff_at``: the twin's
+/// ``EXTENDED_ESCAPED_TY_RE`` (2) and ``EXTENDED_ESCAPED_B4_RE`` (4), which
+/// resume at each match's end.
+fn escaped_headers(data: &[u8], lo: usize, hi: usize, ff_at: usize) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut i = lo;
+    while i + ff_at < hi {
+        if data[i] == 0x01
+            && EXTENDED_HEADER_MARKERS.contains(&data[i + 1])
+            && data[i + ff_at] == 0xFF
+        {
+            out.push(i);
+            i += ff_at + 1;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Facet headers of any form in ``[lo, hi)`` that no span of ``spans``
+/// covers (twin: ``unread_headers``).
+pub(crate) fn unread_headers(
+    data: &[u8],
+    lo: usize,
+    hi: usize,
+    spans: impl Iterator<Item = (usize, usize)>,
+) -> usize {
+    let reach = SpanReach::new(spans);
+    let mut found: HashSet<usize> = facets::facet_headers(data, lo, hi).into_iter().collect();
+    found.extend(facets::strip_headers(data, lo, hi));
+    found.extend(escaped_headers(data, lo, hi, 2));
+    found.extend(escaped_headers(data, lo, hi, 4));
+    found
+        .into_iter()
+        .filter(|&o| !reach.overlaps(o, o + 1))
+        .count()
 }
 
 /// Every extended-header record in ``[lo, hi)`` under the 2026-11-18
@@ -1704,7 +1751,7 @@ fn short_record_spans(data: &[u8], hi: usize, records: &[CompositeRecord]) -> Ve
     spans
 }
 
-fn parse_extended_facet_records(
+pub(crate) fn parse_extended_facet_records(
     data: &[u8],
     lo: usize,
     hi: usize,
@@ -1725,7 +1772,8 @@ fn parse_extended_facet_records(
     // The #65 own-accept spans: an extended candidate inside an earlier
     // extended record's span is a false-positive byte pattern in its
     // refs.
-    let mut accepted: Vec<(usize, usize)> = Vec::new();
+    let shipped_reach = SpanReach::new(shipped.iter().copied());
+    let mut accepted_end = lo;
     for (i, &o) in hdrs.iter().enumerate() {
         let mk = data[o + 1];
         let Some(expected_hlen) = facets::multi_prim_header_len(mk) else {
@@ -1734,9 +1782,7 @@ fn parse_extended_facet_records(
         if facets::header_len(data, o) != Some(expected_hlen) {
             continue;
         }
-        if shipped.iter().any(|&(a, e)| a <= o && o < e)
-            || accepted.iter().any(|&(a, e)| a <= o && o < e)
-        {
+        if o < accepted_end || shipped_reach.overlaps(o, o + 1) {
             // #65 (2026-11-20): a candidate inside an already-accepted
             // record's span (a shipped short record, or an earlier
             // extended one) is a false-positive byte pattern in that
@@ -1795,13 +1841,6 @@ fn parse_extended_facet_records(
             let j = hdrs.partition_point(|&h| h < end);
             if j < hdrs.len() { hdrs[j] } else { hi }
         };
-        // The exact-tiling exception must never swallow an
-        // already-accepted record: the shipped short spans and this
-        // law's own earlier accepts bound it.
-        let overlaps = |end: usize| -> bool {
-            shipped.iter().any(|&(a, e)| o < e && a < end)
-                || accepted.iter().any(|&(a, e)| o < e && a < end)
-        };
         // The #62 width vote (exact tiling, in-bounds, repeats, loop
         // plane law, narrower width). ``repeats_ranked`` is the #64
         // escaped law's semantic — repeats are legitimate strip joins
@@ -1829,8 +1868,8 @@ fn parse_extended_facet_records(
                     // #65: past the next candidate header only the
                     // exact-tiling exception is viable — the record ends
                     // exactly on a later candidate header, and swallows no
-                    // accepted record.
-                    if end != nxt_eff(end) || overlaps(end) {
+                    // shipped short record.
+                    if end != nxt_eff(end) || shipped_reach.overlaps(o, end) {
                         return None;
                     }
                 }
@@ -1897,7 +1936,7 @@ fn parse_extended_facet_records(
         let Some((refs, width, end, counts)) = best else {
             continue;
         };
-        accepted.push((o, end));
+        accepted_end = end;
         records.push(ExtendedFacetRecord {
             offset: o,
             marker: mk,
@@ -2876,12 +2915,6 @@ fn e0b_dup_pin(
     dropped: &[DroppedLoop],
     base_triangles: &[(u32, u32, u32)],
 ) -> DupPin {
-    let skips: HashSet<usize> = elements
-        .iter()
-        .enumerate()
-        .filter(|(_, (_, pt))| pt.is_none())
-        .map(|(i, _)| i)
-        .collect();
     let mut welds: Vec<(u32, u32, u32)> = Vec::new();
     let mut degenerate = 0u32;
     let mut split_skips = 0u32;
@@ -2889,7 +2922,7 @@ fn e0b_dup_pin(
     let mut refused = 0u32;
     let mut guard = EdgeGuard::from_triangles(base_triangles);
     for (mk, normal, loop_refs) in dropped {
-        let Some(pin) = dup_pin_map(elements, &skips, loop_refs) else {
+        let Some(pin) = dup_pin_map(elements, loop_refs) else {
             refused += 1;
             continue;
         };

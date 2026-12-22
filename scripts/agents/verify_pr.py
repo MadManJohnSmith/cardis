@@ -79,7 +79,7 @@ sys.path.insert(0, str(HERE))
 from check_pr_body import split_sections  # noqa: E402 - sibling script, path set up above
 from check_protected_paths import glob_regex  # noqa: E402
 
-DEFAULT_REPO = "MadManJohnSmith/catpart-parser"
+DEFAULT_REPO = "MadManJohnSmith/cardis"
 COMMANDS_SECTION = "commands run and where"
 EVIDENCE_SECTION = "evidence files"
 REGISTRY = "scripts/triage/checks.toml"

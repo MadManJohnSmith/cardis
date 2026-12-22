@@ -195,15 +195,15 @@ def _quad(triangles: list[Triangle], points: list[Point], normal: Point) -> None
 # ---------------------------------------------------------------------------
 
 
-def _cylinder_360(offset: float = 0.0, n: int = 24) -> _Mesh:
+def _cylinder_360(offset: float = 0.0, n: int = 24, phase: float = 0.0) -> _Mesh:
     mesh = _Mesh()
     radius, height = 5.0, 20.0
     axis = (0.0, 0.0, 1.0)
     center = (offset, 0.0, 0.0)
     ring = [
         (
-            offset + radius * math.cos(2.0 * math.pi * i / n),
-            radius * math.sin(2.0 * math.pi * i / n),
+            offset + radius * math.cos(phase + 2.0 * math.pi * i / n),
+            radius * math.sin(phase + 2.0 * math.pi * i / n),
             0.0,
         )
         for i in range(n)
@@ -989,6 +989,26 @@ def test_cylinder_360_step_structure_and_chord_bound() -> None:
     for line in closed:
         vertex_refs = re.findall(r"EDGE_CURVE\('',(#\d+),(#\d+),", line)
         assert vertex_refs and vertex_refs[0][0] == vertex_refs[0][1]
+
+
+def test_cylinder_seam_passes_through_a_closed_edge_vertex() -> None:
+    """A seam away from that vertex opened two Dev shells in OCCT (#869)."""
+    text = _render(_cylinder_360(phase=0.1)).step_text
+    entity = dict(re.findall(r"(#\d+)=(.+);", text))
+
+    def numbers(ref: str) -> list[float]:
+        return [float(value) for value in re.findall(r"-?\d+\.\d*(?:E-?\d+)?", entity[ref])]
+
+    placement = next(body for body in entity.values() if body.startswith("CYLINDRICAL_SURFACE"))
+    _origin, _axis, reference = re.findall(r"#\d+", entity[re.findall(r"#\d+", placement)[0]])
+    vertices = [
+        numbers(re.findall(r"#\d+", body)[0])
+        for body in entity.values()
+        if body.startswith("VERTEX_POINT")
+    ]
+    x, y, _z = numbers(reference)
+    seam = pytest.approx(math.atan2(y, x), abs=1e-9)
+    assert any(math.atan2(vertex[1], vertex[0]) == seam for vertex in vertices)
 
 
 def test_round_hole_cylinder_same_sense_is_negative() -> None:

@@ -2,6 +2,7 @@
 
 ```console
 $ python -m venv .venv && .venv/bin/pip install -e '.[test,lint]'
+$ git config core.hooksPath scripts/hooks    # fast guards on each commit
 $ scripts/check.sh    # pinned ruff + pytest + the port/ cargo suite (mirrors CI)
 ```
 
@@ -11,9 +12,9 @@ The corpus is never committed, downloaded or cached: CI runs fixture-free
 
 Work is tracked in [GitHub Issues](https://github.com/MadManJohnSmith/cardis/issues)
 with the triage labels in [docs/agents/triage-labels.md](docs/agents/triage-labels.md).
-Pull requests to `main` go through the required CI checks, including the
-[protected paths](docs/agents/protected-paths.txt) rules for frozen ADRs,
-manifests and append-only evidence. Agents working on the repository follow
+Pull requests to `main` go through the required CI checks. Another check warns
+when a pull request breaks the [protected paths](docs/agents/protected-paths.txt)
+rules for frozen ADRs, manifests and append-only evidence. Agents working on the repository follow
 [AGENTS.md](AGENTS.md). Domain terms are defined in [GLOSSARY.md](GLOSSARY.md).
 
 ## Licensing and CLA

@@ -1,0 +1,7 @@
+sha12,face,surface,edge,start,end
+3d0ec07206d0,3,cylinder R 49.9,side at x=49.3052 y=-7.6817,z=0,z=3.5
+3d0ec07206d0,7,plane,the same side,z=0,z=3.5
+3d0ec07206d0,62,plane,closed rim circle,z=0,z=0
+81cbaef95eb8,24,cylinder R 49.9,side at x=49.3052 y=-7.6817,z=3.5,z=7
+81cbaef95eb8,15,plane,the same side,z=3.5,z=7
+81cbaef95eb8,32,plane,closed rim circle,z=7,z=7

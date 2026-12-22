@@ -1,0 +1,12 @@
+claim,statement,scope,observations,passes,rate,label,note
+DYN857_files_read,Dev CATParts read with a matching manifest sha256,dev parts,1381,1381,1.000000,fact,held-out never opened (ADR-0005)
+DYN857_catttrscont_parts,Dev parts carrying admitted E5 records in CATTTRSCont,dev parts,1381,26,0.018827,fact,
+DYN857_both_containers,Dev parts carrying admitted E5 records in both CATPrtCont and CATTTRSCont,CATTTRSCont parts,26,0,0.000000,negative,"0 is what makes the fallback a fallback, never a merge"
+DYN857_catttrscont_gained_index,Dev parts whose E5 index is empty on CATPrtCont alone and non-empty with the CATTTRSCont fallback,no-index parts,506,26,0.051383,fact,the fallback rule
+DYN857_noindex_before,Dev parts with no E5 index on origin/main,dev parts,1381,506,0.366401,fact,"479 carry no E5 record at all, 26 carry them only in CATTTRSCont, 1 repeats ids in CATPrtCont"
+DYN857_other_container_parts,Dev parts carrying admitted E5 records in a container other than CATPrtCont or CATTTRSCont,dev parts,1381,47,0.034033,fact,not read by this change
+DYN857_mesh_gained,Dev parts whose E5 planar mesh exists only with the fallback,dev parts,1381,4,0.002896,fact,an E5 mesh is not an L2 pass
+DYN857_mesh_closed_oriented,gained E5 meshes that are closed and oriented,gained meshes,4,4,1.000000,confirmed,0 open or mis-oriented gained meshes
+DYN857_mesh_lost,Dev parts whose E5 planar mesh exists on origin/main but not with the change,dev parts,1381,0,0.000000,negative,must be 0
+DYN857_l2_gained,Dev parts whose L2 gate passes with the change and not on origin/main,dev L2 rows,1381,2,0.001448,fact,from the all-dev ab_run CSV
+DYN857_l2_lost,Dev parts whose L2 gate passes on origin/main but not with the change,dev L2 rows,1381,0,0.000000,negative,must be 0

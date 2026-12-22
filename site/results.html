@@ -69,12 +69,12 @@
         <p class="when">Measured <span data-fig="v2.date">2026-11-29</span></p>
       </article>
       <article class="r">
-        <div class="big">1,362<small> of 1,381</small></div>
+        <div class="big">1,376<small> of 1,381</small></div>
         <h3>Same answer in Python and Rust</h3>
-        <p>The Python tools and the Rust port that runs the browser viewer give the same result on <b>1,362 of 1,381</b> parts. The 19 that differ are known: on 14 only Python adds one extra field, and on 5 the triangle count differs.</p>
-        <p class="not">The earlier 3,266 of 3,266 (Rust) and 1,442 of 1,442 (browser) are from 2026-11-29 and no longer hold for Rust on the current code. The browser check has not been repeated on all parts.</p>
-        <div class="meter"><b style="width:98.62%"></b></div>
-        <p class="when">Checked 2026-12-15 · updated by hand</p>
+        <p>The Python tools and the Rust port that runs the browser viewer give the same result on <b>1,376 of 1,381</b> parts. The 5 that differ are known: the triangle count is not the same.</p>
+        <p class="not">The earlier 3,266 of 3,266 (Rust) and 1,442 of 1,442 (browser) are from 2026-11-29. The new check uses the same build that the <a href="viewer/viewer.html">viewer on this site</a> runs.</p>
+        <div class="meter"><b style="width:99.64%"></b></div>
+        <p class="when">Checked 2026-12-21 · updated by hand</p>
       </article>
       <article class="r research">
         <div class="big"><span data-fig="exact.pct">44.10</span><small>%</small></div>
@@ -95,7 +95,7 @@
     <div class="panel honest">
       <h2>Where it falls short</h2>
       <p class="lede"><b><span data-fig="l2.fail">101</span> parts give no mesh.</b> In the 2026-12-12 run, 48 of them hold no surface at all, so the most this test can reach today is 1,333 of 1,381 (96.52%).
-      Matching CATIA's own surfaces on the TR-1700 reference model is still far off: 0 of 9 files pass the target, where the goal is 5 of 9 (2026-12-07).
+      Matching CATIA's own surfaces on the TR-1700 reference model is still far off: 0 of 9 files pass the target, where the goal is 5 of 9 (2026-12-21).
       R18 files pass 48.3%, and there are no test files yet from R33 to R35.</p>
     </div>
     <dl class="gloss">

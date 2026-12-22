@@ -178,6 +178,11 @@ class FacetScan:
     records: tuple[FacetRecord, ...]  # records accepted by the tiling law
     unresolved_candidates: int  # header positions no parse accepted
     skipped_markers: dict[int, int]  # parsed records outside EXPORTED_MARKERS
+    #: Multi-primitive (5/6-byte) records the clean path also reads.  They
+    #: are `composite.ExtendedFacetRecord`s, attached by the caller that
+    #: knows the store class (export.py), so this module stays independent
+    #: of the composite reader.
+    extended: tuple = ()
 
 
 def parse_facet_record(
@@ -355,6 +360,76 @@ def lex_rank_map(pool: list[tuple[float, float, float]]) -> list[int]:
     )
 
 
+#: Before the vertex list of a facet store: ``ff ff 02 00 01``, the point count
+#: and a second count (P1g), then ``u32be`` 0 (packed) or 1 (every value written).
+VERTEX_LIST_TOKEN = b"\xff\xff\x02\x00\x01"
+#: Values that a 2-bit slot of the packed form writes; the others repeat.
+_SLOT_WRITES = (3, 0, 1, 2)
+
+
+def _vertex_list(data, p: int, hi: int, count: int) -> list[tuple[float, float, float]] | None:
+    """The vertex list whose point count is at ``p``, if it has ``count`` points."""
+    read = read_counts(data, p, 2, hi)
+    if read is None or read[0][0] != count:
+        return None
+    p += read[1] + 4
+    if p > hi:
+        return None
+    form = int.from_bytes(data[p - 4 : p], "big")
+    if form == 1:
+        slots = [0] * count
+        written = 3 * count
+    elif form == 0:
+        table = data[p : p + (count + 3) // 4]
+        p += len(table)
+        read = read_counts(data, p, 1, hi)
+        if read is None:
+            return None
+        slots = [table[i // 4] >> (2 * (i % 4)) & 3 for i in range(count)]
+        written = sum(_SLOT_WRITES[slot] for slot in slots)
+        if read[0][0] != written:
+            return None
+        p += read[1]
+    else:
+        return None
+    if p + 4 * written > hi:
+        return None
+    values = struct.unpack_from(f"<{written}f", data, p)
+    points = []
+    point = [0.0, 0.0, 0.0]
+    at = 0
+    for slot in slots:
+        writes = _SLOT_WRITES[slot]
+        point[3 - writes :] = values[at : at + writes]
+        at += writes
+        points.append(tuple(point))
+    return points
+
+
+def reference_order(data, lo: int, hi: int, pool: list[tuple[float, float, float]]) -> list[int]:
+    """The pool position of each reference value.
+
+    The facet node stores its vertices in the order that the references use.
+    That order is read from the first list in ``[lo, hi)`` that has exactly the
+    points of ``pool``; equal points keep the pool's order. Without such a list
+    it is the order by x, y, z (:func:`lex_rank_map`).
+
+    Evidence: docs/evidence/2026-12-21-dyn-863-clean-store-facets.md.
+    """
+    found = data.find(VERTEX_LIST_TOKEN, lo, hi)
+    while found >= 0:
+        points = _vertex_list(data, found + len(VERTEX_LIST_TOKEN), hi, len(pool))
+        if points is not None:
+            positions: dict[tuple[float, float, float], list[int]] = {}
+            for i in reversed(range(len(pool))):
+                positions.setdefault(pool[i], []).append(i)
+            order = [positions[point].pop() for point in points if positions.get(point)]
+            if len(order) == len(pool):
+                return order
+        found = data.find(VERTEX_LIST_TOKEN, found + 1, hi)
+    return lex_rank_map(pool)
+
+
 def record_loops(rec: FacetRecord) -> list[tuple[int, ...]]:
     """Split the record's references into its ty sub-loops (the k count
     bytes delimit them; G2's law, retained by G3)."""
@@ -384,6 +459,10 @@ class TriangleSoup:
 
     triangles: tuple[tuple[int, int, int], ...]  # pool walk positions
     degenerate_skipped: int
+    #: Multi-primitive records that the manifold guard (or an empty
+    #: emission) declined: they are parsed geometry that is NOT exported,
+    #: so the summary must count them.
+    extended_refused: int = 0
 
 
 def _decode_soup(
@@ -405,6 +484,7 @@ def _decode_soup(
     tri_face_ids: list[int] = []
     face_meta: dict[int, dict] = {}
     degenerate = 0
+    extended_refused = 0
     for rec_id, rec in enumerate(scan.records):
         if rec.marker not in SOUP_MARKERS:
             continue
@@ -442,8 +522,74 @@ def _decode_soup(
                     triangles.append(tri)
                     if track_faces:
                         tri_face_ids.append(rec_id)
+    if scan.extended:
+        # Multi-primitive records (5/6-byte headers) under the composite
+        # reader's law: ty independent triangles, then the counts-delimited
+        # loops (leading `strips` under the strip law, trailing `polygons`
+        # under the fan law).  A record is emitted whole only when it keeps
+        # the assembled mesh manifold (the same EdgeGuard the composite
+        # path uses).
+        from catpart.geometry.mesh import EdgeGuard
+
+        guard = EdgeGuard.from_triangles(triangles)
+        first_extended = len(scan.records)
+        for ext_index, rec in enumerate(scan.extended):
+            rec_degenerate = 0
+            rec_triangles: list[tuple[int, int, int]] = []
+            for j in range(0, 3 * rec.triangles, 3):
+                tri = tuple(lex[x] for x in rec.refs[j : j + 3])
+                a, b, c = pool[tri[0]], pool[tri[1]], pool[tri[2]]
+                if a == b or b == c or a == c or _cross(_sub(b, a), _sub(c, a)) == (
+                    0.0,
+                    0.0,
+                    0.0,
+                ):
+                    rec_degenerate += 1
+                    continue
+                rec_triangles.append(tri)
+            o = 3 * rec.triangles
+            for index, count in enumerate(rec.counts):
+                pts = [lex[x] for x in rec.refs[o : o + count]]
+                o += count
+                if index < rec.strips:
+                    for t in range(len(pts) - 2):
+                        tri = (pts[t], pts[t + 1], pts[t + 2])
+                        if t % 2 == 1:
+                            tri = (tri[2], tri[1], tri[0])
+                        a, b, c = pool[tri[0]], pool[tri[1]], pool[tri[2]]
+                        if a == b or b == c or a == c or _cross(
+                            _sub(b, a), _sub(c, a)
+                        ) == (0.0, 0.0, 0.0):
+                            rec_degenerate += 1
+                            continue
+                        rec_triangles.append(tri)
+                else:
+                    for t in range(1, len(pts) - 1):
+                        tri = (pts[0], pts[t], pts[t + 1])
+                        a, b, c = pool[tri[0]], pool[tri[1]], pool[tri[2]]
+                        if a == b or b == c or a == c:
+                            rec_degenerate += 1
+                            continue
+                        rec_triangles.append(tri)
+            if not rec_triangles or not guard.admit(rec_triangles):
+                extended_refused += 1
+                continue
+            degenerate += rec_degenerate
+            triangles.extend(rec_triangles)
+            if track_faces:
+                rec_id = first_extended + ext_index
+                face_meta[rec_id] = {
+                    "stored_normal": rec.normal,
+                    "source_marker": f"0x{rec.marker:02x}",
+                    "source_offset": rec.offset,
+                }
+                tri_face_ids.extend([rec_id] * len(rec_triangles))
     return (
-        TriangleSoup(triangles=tuple(triangles), degenerate_skipped=degenerate),
+        TriangleSoup(
+            triangles=tuple(triangles),
+            degenerate_skipped=degenerate,
+            extended_refused=extended_refused,
+        ),
         tuple(tri_face_ids),
         face_meta,
     )

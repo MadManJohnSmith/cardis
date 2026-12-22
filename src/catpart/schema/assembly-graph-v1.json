@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/catpart-parser/main/src/catpart/schema/assembly-graph-v1.json",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/cardis/main/src/catpart/schema/assembly-graph-v1.json",
   "title": "catpart assembly graph, schema v1",
   "description": "Output of catpart.assembly.build_assembly_graph: a product/part file graph with instance edges (4x4 transforms in mm), typed constraints, cycles, explicit unresolved references and instance counts. Nodes are files reached from the root; world bboxes are unions over every occurrence. Evidence: docs/evidence/2026-12-07-assembly-graph.md.",
   "type": "object",

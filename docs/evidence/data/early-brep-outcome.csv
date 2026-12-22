@@ -1,0 +1,29 @@
+sha12,framed,decoded,faces,triangles,closed,oriented,volume_mm3,display_triangles,display_volume_mm3,display_box_gap_mm,l2_before,l2_after
+084841b3a206,True,False,,,,,,,,,pass,pass
+1d1dfa2ab283,True,True,4,92,True,True,6211.657082,,,,fail missing-geometry-store,pass
+24173b9c1a4a,True,True,8,112,True,True,125788.342918,,,,fail missing-geometry-store,pass
+2e1684b0e046,True,False,,,,,,,,,pass,pass
+43405f84effa,False,False,,,,,,,,,pass,pass
+4c361f3c5f63,True,True,10,212,True,True,226447.085729,116,226500.000227,0.000000,pass,pass
+5983e0b638d3,True,False,,,,,,,,,fail missing-geometry-store,fail missing-geometry-store
+6769a88c824d,True,True,4,92,True,True,15529.142706,60,15307.338321,0.000000,pass,pass
+6f71ac5eba3f,True,False,,,,,,,,,fail missing-geometry-store,fail missing-geometry-store
+740a5d6654eb,True,False,,,,,,,,,fail missing-geometry-store,fail missing-geometry-store
+7bd0eeed0006,False,False,,,,,,,,,fail missing-geometry-store,fail missing-geometry-store
+9628d3293ba1,True,True,6,12,True,True,360000.000000,,,,fail missing-geometry-store,pass
+b00e31c89c8b,True,True,6,12,True,True,672000.000000,12,672000.000000,0.000000,pass,pass
+b0e07338249a,True,True,6,12,True,True,324000.000000,12,324000.000000,0.000000,pass,pass
+bce3f5be6c73,True,True,7,16,True,True,186000.000000,16,186000.000000,0.000000,pass,pass
+c2598108ba61,True,False,,,,,,,,,pass,pass
+c2d1ecc6dca4,True,True,6,12,True,True,160000.000000,12,160000.000000,0.000000,pass,pass
+c39744ba28cd,True,True,6,12,True,True,46170.002307,12,46170.004541,0.000002,pass,pass
+c485d068f876,True,False,,,,,,,,,pass,pass
+c807a7adb074,True,True,10,84,True,True,58646.072568,,,,fail missing-geometry-store,pass
+ca047ae9ad9e,True,False,,,,,,,,,fail empty-mesh,fail empty-mesh
+cd4ffbd08ab8,True,True,6,12,True,True,47936.762830,,,,fail missing-geometry-store,pass
+d796a8d724e5,True,False,,,,,,,,,fail missing-geometry-store,fail missing-geometry-store
+e0bacb7ff69e,False,False,,,,,,,,,fail missing-geometry-store,fail missing-geometry-store
+eaf6890653df,True,True,4,92,True,True,80751.542072,116,81085.560084,0.197516,pass,pass
+f826165a255c,True,True,12,204,True,True,47262.244114,,,,fail missing-geometry-store,pass
+fb489a7efbfd,True,True,4,92,True,True,23229.976169,,,,fail missing-geometry-store,pass
+fe8985b04d27,True,True,6,12,True,True,1000.000000,,,,fail missing-geometry-store,pass

@@ -987,7 +987,7 @@ def _per_file_record(
 
 def _tool_version() -> str:
     try:
-        return metadata.version("catpart-parser")
+        return metadata.version("cardis")
     except metadata.PackageNotFoundError:
         return "0+unknown"
 

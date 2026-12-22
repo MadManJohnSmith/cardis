@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Re-download the catpart-parser corpus from its documented sources.
 
-Usage (from a clone of MadManJohnSmith/catpart-parser):
+Usage (from a clone of MadManJohnSmith/cardis):
     python3 -I <path-to>/redownload_corpus.py <repo-root>
 
 Reads manifests/corpus-manifest.csv (columns include local_path, source_url,

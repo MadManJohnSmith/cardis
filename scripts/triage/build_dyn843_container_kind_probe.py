@@ -32,7 +32,7 @@ bounds:
 - ``face-gp-subrecord``: a ``[20|30] 04 04 ff ff <BGR> [50|51]`` sub-record
   inside a file-wide ``CATSurfacicRep`` class record that passes the strict
   per-sub-record gate against that record's declared array
-  (``catpart.geometry.face_gp``);
+  (``legacy_face_gp``, the reader before #1119);
 - ``surface-head``: an ``a5 03 34`` frame (class ``0x34``) whose payload head
   parses under :func:`catpart.geometry.surface.parse_surface_head`.
 
@@ -71,8 +71,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "src"))
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts/triage")]
 
+import legacy_face_gp  # noqa: E402
 from catpart.geometry import face_gp, facets, pool, seebody_gp, store, surface  # noqa: E402
 
 DATA = ROOT / "docs/evidence/data"
@@ -219,12 +220,12 @@ def probe_face_gp(data: bytes, lo: int, hi: int, spans) -> dict[str, object]:
     for start, end, name in spans:
         if name != "CATSurfacicRep" or end <= lo or start >= hi:
             continue
-        subs = face_gp._subrecord_positions(data, start, end)
+        subs = legacy_face_gp._subrecord_positions(data, start, end)
         inside = [s for s in subs if lo <= s < hi]
         total += len(inside)
         if not inside:
             continue
-        arrays = face_gp._declared_arrays(data, start, end)
+        arrays = legacy_face_gp._declared_arrays(data, start, end)
         if not arrays:
             continue
         points = max(arrays, key=lambda item: item[3])[3]
@@ -233,8 +234,8 @@ def probe_face_gp(data: bytes, lo: int, hi: int, spans) -> dict[str, object]:
                 continue
             sub_end = subs[j + 1] if j + 1 < len(subs) else end
             try:
-                ok = face_gp._gate_sub_record(
-                    face_gp.decode_sub_record(data, sub_start, sub_end), points
+                ok = legacy_face_gp._gate_sub_record(
+                    legacy_face_gp.decode_sub_record(data, sub_start, sub_end), points
                 )
             except (IndexError, struct.error, ValueError):
                 ok = False

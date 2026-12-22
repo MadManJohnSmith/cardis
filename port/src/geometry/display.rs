@@ -923,7 +923,7 @@ fn scan_polyline_lists(data: &[u8], lo: usize, hi: usize) -> Vec<PolylineList> {
 /// position).
 type CleanPool = (Vec<(f64, f64, f64)>, Vec<usize>);
 
-/// A region's clean pool and its lex map (the twin's ``_clean_pool``):
+/// A region's clean pool and its reference order (the twin's ``_clean_pool``):
 /// ``None`` when the pool walk fails, the pool is empty or the region
 /// marks the composite index space (F8).
 fn clean_pool(data: &[u8], lo: usize, hi: usize) -> Option<CleanPool> {
@@ -938,7 +938,7 @@ fn clean_pool(data: &[u8], lo: usize, hi: usize) -> Option<CleanPool> {
     if flat.is_empty() {
         return None;
     }
-    let lex = facets::lex_rank_map(&flat);
+    let lex = facets::reference_order(data, lo, hi, &flat);
     Some((flat, lex))
 }
 

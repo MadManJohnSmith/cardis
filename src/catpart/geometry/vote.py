@@ -222,7 +222,7 @@ def refs_oob(refs, element_count) -> bool:
     return False
 
 
-def loop_plane_penalty(refs, tri_count: int, counts, normal, elements, skips):
+def loop_plane_penalty(refs, tri_count: int, counts, normal, elements):
     """The battery's non-coplanar loop count for one candidate parse.
 
     Each counts-delimited loop (the triangles never take the plane
@@ -248,7 +248,7 @@ def loop_plane_penalty(refs, tri_count: int, counts, normal, elements, skips):
             if r >= elem_count:
                 oob = True
                 break
-            if r in skips:
+            if r >= 0 and elements[r][1] is None:
                 has_skip = True
         if oob:
             continue
@@ -335,15 +335,6 @@ def vote_ref_width(
     is NOT this family's record.  ``candidates`` may be any iterable;
     ties resolve to the first candidate in iteration order (the callers'
     width-ascending, big-endian-first enumeration)."""
-    # The skip map feeds only the loop-plane battery, which is silent
-    # without a stored normal: building it for every normal-less record
-    # is O(records * elements) on the big stores (the 13bb LedStrips
-    # profile). Lazy, never semantic.
-    skips = (
-        {i for i, (_v, pt) in enumerate(elements) if pt is None}
-        if elements is not None and normal is not None
-        else None
-    )
     best = None
     best_key = None
     best_prefix = None
@@ -367,7 +358,7 @@ def vote_ref_width(
             nonplanar = 0
         else:
             nonplanar = loop_plane_penalty(
-                refs, cand.tri_count, cand.counts, normal, elements, skips
+                refs, cand.tri_count, cand.counts, normal, elements
             )
         key = _rank_key(cand, oob, repeats, nonplanar)
         if best is None or key < best_key:

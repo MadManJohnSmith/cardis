@@ -20,6 +20,19 @@ Measured on the VM on 2026-12-12 against `origin/main`: `bash scripts/check.sh`
   VM counts as a local run started by hand.
 - The VM powers itself off after 10 idle minutes. If spot reclaims it, the
   command fails with an SSH error: retry, and `cloud-build` starts it again.
+- `cloud-build run` ends with one line on stderr. `FIN rc=N`: the command ended
+  with N. `NO EJECUTADO`: it never started. `INTERRUMPIDO` or `CONEXIÓN PERDIDA`:
+  it may not have finished, so it is not a result. Read that line: behind
+  `| tail` the shell sees the exit code of `tail`.
+- A command longer than your shell's time limit runs detached:
+
+  ```bash
+  cloud-build job start --job gate -- 'bash scripts/check.sh'  # returns at once
+  cloud-build job status                 # RUNNING, DONE rc=N or DEAD, and the age of the last output
+  cloud-build job wait gate --timeout 540  # exits with the job's code; 75 = still running
+  ```
+
+  `job status` and `job wait` never start the VM: if it is off, nothing runs there.
 
 ## How it works
 

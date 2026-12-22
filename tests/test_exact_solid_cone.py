@@ -15,6 +15,7 @@ from __future__ import annotations
 import importlib.util
 import math
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -184,23 +185,24 @@ def _render(vertices, groups, surfaces):
 
 
 def _validate(export, vertices, groups):
-    path = Path("/tmp/cp08a_cone.stp")
-    path.write_text(export.step_text)
-    validator = esv.PersistentOCCTValidator(
-        occ_python=str(Path.home() / ".local/share/catpart-occ/bin/python")
-    )
-    try:
-        return esv.validate_exact_step(
-            validator,
-            path,
-            vertices=list(vertices),
-            triangles=[
-                triangle for group in groups for triangle in group.triangles
-            ],
-            chord_tol=export.chord_vol_tol_rel,
+    with tempfile.TemporaryDirectory(prefix="cone-") as scratch:
+        path = Path(scratch) / "solid.stp"
+        path.write_text(export.step_text)
+        validator = esv.PersistentOCCTValidator(
+            occ_python=str(Path.home() / ".local/share/catpart-occ/bin/python")
         )
-    finally:
-        validator.close()
+        try:
+            return esv.validate_exact_step(
+                validator,
+                path,
+                vertices=list(vertices),
+                triangles=[
+                    triangle for group in groups for triangle in group.triangles
+                ],
+                chord_tol=export.chord_vol_tol_rel,
+            )
+        finally:
+            validator.close()
 
 
 def _cone(origin=(0.0, 0.0, 0.0), radius=5.0, semi_angle=math.radians(30.0)):

@@ -17,6 +17,7 @@ sheet, a non-planar boundary, and the explicit off switch.
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import sys
 from pathlib import Path
@@ -121,6 +122,43 @@ def _closed_box() -> _Mesh:
     return mesh
 
 
+def _add_open_box(mesh: _Mesh, origin: Point) -> None:
+    """Add a 10 mm box missing its top face at ``origin``."""
+    x0, y0, z0 = origin
+    x1, y1, z1 = x0 + 10.0, y0 + 10.0, z0 + 10.0
+    mesh.add_quad([(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0)])
+    mesh.add_quad([(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)])
+    mesh.add_quad([(x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1)])
+    mesh.add_quad([(x0, y0, z0), (x0, y1, z0), (x0, y1, z1), (x0, y0, z1)])
+    mesh.add_quad([(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)])
+
+
+def _closed_plus_open() -> _Mesh:
+    """One closed box plus a separate open box (the dropped-component case)."""
+    mesh = _closed_box()
+    _add_open_box(mesh, (20.0, 0.0, 0.0))
+    return mesh
+
+
+def _closed_plus_sheet() -> _Mesh:
+    """One closed box plus a separate flat sheet that cannot be capped."""
+    mesh = _closed_box()
+    x, y, z = 30.0, 0.0, 0.0
+    a = mesh.vertex((x, y, z))
+    b = mesh.vertex((x + 10.0, y, z))
+    c = mesh.vertex((x + 10.0, y + 10.0, z))
+    d = mesh.vertex((x, y + 10.0, z))
+    mesh.groups.append(
+        FaceGroup(
+            face_id=len(mesh.groups),
+            component_id=0,
+            triangles=((a, b, c), (a, c, d)),
+            provenance="record",
+        )
+    )
+    return mesh
+
+
 def _flat_sheet() -> _Mesh:
     mesh = _Mesh()
     a = mesh.vertex((0.0, 0.0, 0.0))
@@ -184,6 +222,41 @@ def test_rescue_closes_planar_shells_and_validates(
     assert result.rel_volume_err <= result.volume_tol_rel
 
 
+@requires_occt
+def test_dropped_component_is_capped_and_validates(tmp_path: Path) -> None:
+    """A closed component must not silence the cap rescue for the others."""
+    mesh = _closed_plus_open()
+    export, triangles = _emit(mesh)
+    assert export.refusal is None
+    assert export.metadata["rescue_dropped_components"] is True
+    assert export.metadata["shell_closure_planar_caps"] == 1
+    assert export.shell_count == 2
+
+    result = _validate(export, mesh.vertices, triangles, tmp_path)
+    assert result.ok, result.refusal
+    assert result.n_solids == 2
+
+
+def test_dropped_component_rescue_is_off_switchable() -> None:
+    mesh = _closed_plus_open()
+    export, _ = _emit(mesh, rescue_no_closed_shell=False)
+    assert export.refusal is None
+    assert "rescue_dropped_components" not in export.metadata
+    assert export.metadata["shell_closure_planar_caps"] == 0
+    assert export.shell_count == 1
+
+
+def test_unclosable_dropped_component_keeps_the_first_export() -> None:
+    """The rescue may not replace a good export with a failed attempt."""
+    mesh = _closed_plus_sheet()
+    before, before_triangles = _emit(mesh, rescue_no_closed_shell=False)
+    after, after_triangles = _emit(mesh)
+    assert before.refusal is None and after.refusal is None
+    assert after.step_text == before.step_text
+    assert after_triangles == before_triangles
+    assert "rescue_dropped_components" not in after.metadata
+
+
 def test_rescue_is_off_switchable() -> None:
     mesh = _open_box()
     export, _ = _emit(mesh, rescue_no_closed_shell=False)
@@ -201,6 +274,87 @@ def test_closed_part_never_takes_the_rescue_path() -> None:
     assert after_triangles == before_triangles
     assert "rescue_no_closed_shell" not in after.metadata
     assert after.metadata["shell_closure_planar_caps"] == 0
+
+
+def _box_in_a_box(inner_inward: bool) -> _Mesh:
+    outer, _, outer_groups = ese._box_geometry()
+    inner, _, inner_groups = ese._box_geometry(
+        (2.5, 2.5, 2.5), (5.0, 5.0, 5.0), face_id_offset=6, component_id=1
+    )
+    mesh = _Mesh()
+    mesh.vertices = [*outer, *inner]
+    step = -1 if inner_inward else 1
+    mesh.groups = [
+        *outer_groups,
+        *(
+            dataclasses.replace(
+                group, triangles=tuple(tuple(v + 8 for v in tri[::step]) for tri in group.triangles)
+            )
+            for group in inner_groups
+        ),
+    ]
+    return mesh
+
+
+@pytest.mark.parametrize(
+    ("inner_inward", "voids", "solids", "volume"),
+    [(True, 1, 0, 1000.0 - 125.0), (False, 0, 2, 1000.0 + 125.0)],
+)
+def test_the_winding_of_an_inner_shell_says_if_it_is_a_cavity(
+    inner_inward: bool, voids: int, solids: int, volume: float
+) -> None:
+    # ADR-0012: the STEP and the Rule 3 reference volume agree on it.
+    mesh = _box_in_a_box(inner_inward)
+    export, triangles = _emit(mesh)
+    assert export.refusal is None
+    assert export.step_text.count("BREP_WITH_VOIDS(") == voids
+    assert export.step_text.count("MANIFOLD_SOLID_BREP(") == solids
+    assert esv._signed_mesh_volume_mm3(mesh.vertices, triangles) == pytest.approx(volume)
+
+
+def _split_faces(mesh: _Mesh, faces: range) -> _Mesh:
+    """Give each of ``faces`` its own vertices, so that only a weld closes the shell."""
+    split = _Mesh()
+    split.vertices, split.groups = list(mesh.vertices), list(mesh.groups)
+    for index in faces:
+        group = split.groups[index]
+        own = {}
+        for v in {v for tri in group.triangles for v in tri}:
+            own[v] = len(split.vertices)
+            split.vertices.append(split.vertices[v])
+        split.groups[index] = dataclasses.replace(
+            group, triangles=tuple(tuple(own[v] for v in tri) for tri in group.triangles)
+        )
+    return split
+
+
+@pytest.mark.parametrize("faces", [range(6), range(6, 12)], ids=["outer", "inner"])
+def test_a_cavity_is_kept_when_a_shell_closes_by_weld(faces: range) -> None:
+    export, _ = _emit(_split_faces(_box_in_a_box(True), faces))
+    assert export.refusal is None
+    assert export.step_text.count("BREP_WITH_VOIDS(") == 1
+
+
+def test_an_inner_shell_with_mixed_winding_is_a_body() -> None:
+    mesh = _split_faces(_box_in_a_box(True), range(6, 7))
+    odd = mesh.groups[-1]
+    mesh.groups[-1] = dataclasses.replace(
+        odd, triangles=tuple(tri[::-1] for tri in odd.triangles)
+    )
+    export, _ = _emit(mesh)
+    assert export.refusal is None
+    assert export.step_text.count("MANIFOLD_SOLID_BREP(") == 2
+
+
+@requires_occt
+def test_rule3_accepts_a_cavity_only_where_the_file_has_one(tmp_path: Path) -> None:
+    cavity, body = _box_in_a_box(True), _box_in_a_box(False)
+    (cavity_step, cavity_mesh), (body_step, body_mesh) = _emit(cavity), _emit(body)
+    for export, mesh in ((cavity_step, cavity_mesh), (body_step, body_mesh)):
+        result = _validate(export, cavity.vertices, mesh, tmp_path)
+        assert result.ok, result.refusal
+    for export, mesh in ((cavity_step, body_mesh), (body_step, cavity_mesh)):
+        assert not _validate(export, cavity.vertices, mesh, tmp_path).rule3_ok
 
 
 def test_flat_sheet_is_not_capped_into_a_solid() -> None:

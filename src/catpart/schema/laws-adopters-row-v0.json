@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/catpart-parser/main/src/catpart/schema/laws-adopters-row-v0.json",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/cardis/main/src/catpart/schema/laws-adopters-row-v0.json",
   "title": "catpart laws-adopters registry row, schema v0",
   "description": "One line of the committed candidate-vs-law adopters registry (docs/evidence/data/phase4-laws-adopters-v0.jsonl): exactly one row per rule, recording where the audit's name lives in src/, the measured adopters (counts and the pieces behind them), the candidate|law state against the audit's bar, and what would confirm or refute the row. Population: the rules docs/evidence/audit-honesty.md section [DEUDA DE INGENIERIA] item 6 names as 0-2-adopter shipped rules without a candidate-vs-law record, measured per docs/evidence/2026-11-29-phase4-fidelity-and-laws.md section 4 and its registry CSV. Evolution is additive within a schema version: consumers must ignore properties they do not know, which is why additionalProperties stays true.",
   "type": "object",
