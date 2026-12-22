@@ -1,0 +1,29 @@
+key,value
+Dev parts,1381
+"parts with a surface of revolution fit, base",184
+"parts with a generic B-spline fit, base",173
+"parts with either fit, base",242
+"exact_ok among them, base",0
+"exact_ok among them, after",8
+"exact_ok, base",696
+"exact_ok, after",705
+parts gained,9
+parts lost,0
+parts changed,65
+"rule1:revolution, base",9
+"rule1:revolution, after",0
+"rule1:bspline, base",7
+"rule1:bspline, after",0
+"unfitted-faces, base",225
+"unfitted-faces, after",288
+"edge-spline-exceeded, base",142
+"edge-spline-exceeded, after",91
+"timeout, base",38
+"timeout, after",35
+"seconds in the revolution fit, base",4121
+"seconds in the bspline fit, base",2187
+"emit seconds, base",31330
+"emit seconds, after",30074
+parts without a timeout in either arm,1343
+"their emit seconds, base",19930
+"their emit seconds, after",18714
