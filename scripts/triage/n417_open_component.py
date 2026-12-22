@@ -14,8 +14,8 @@ components that are not flat are split into loops:
 A part is ``no-mesh`` when the export holds no triangle, ``flat-sheet`` when
 each of its open components lies in one plane, and ``not-a-shell`` when no edge
 is open but no closed outward shell comes out. The class of an open part is the
-one of its worst loop: a part is ``small-hole`` or ``crack`` only when all its
-loops are.
+one of its worst loop: a part is ``crack`` only when all its loops are cracks,
+and ``small-hole`` only when no loop is worse than a small hole.
 
     python scripts/triage/n417_open_component.py --build --corpus-root DIR
     python scripts/triage/n417_open_component.py --check      # no corpus

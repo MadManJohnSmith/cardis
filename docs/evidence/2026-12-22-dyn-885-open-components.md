@@ -58,10 +58,11 @@ The three parts of the two classes that the issue wanted to close:
 
 - `c7697f19d643` is the crack. Its sides are within 2e-3 mm, and the snap stops
   at 1e-3 mm. This note does not move that limit.
-- `5abff0b101e4` has four planar holes, and two flat sheets beside its solid
-  components. The caps ask that every component of the part closes.
-- `dbde88d5770d` has 20 planar holes, and some of them touch in one vertex. The
-  caps refuse a boundary like that.
+- `5abff0b101e4` has four components: two flat sheets, and two others with four
+  planar holes. The caps ask that every component of the part closes.
+- `dbde88d5770d` has 20 planar holes in four components. Some holes share a
+  vertex (read from the mesh, not in the CSV), and the caps refuse a boundary
+  like that.
 
 In the 65 parts of `no-mesh` the exporter gives the warning
 `no-surface-display`: it found no surface to show. No part of `flat-sheet` holds a
@@ -70,7 +71,8 @@ no thickness, so these meshes cannot become a solid.
 
 Three parts of `small-warped` have only openings under 1% of the part:
 `70d6aabc39b6`, `803c9860f69c` and `bad44bdf52f5`. No whole face is missing
-there, but a planar cap does not fit them.
+there, but a planar cap does not fit them. The class counts edges, not size:
+the opening of `95a9d8ce05b0` and of `f52eca6b4856` is 41% of the part.
 
 ## What this does not show
 
