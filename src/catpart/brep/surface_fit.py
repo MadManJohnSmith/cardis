@@ -4913,6 +4913,28 @@ def _bspline_bbox_hit(points: list[Point3], bbox, tol_mm: float) -> bool:
     return True
 
 
+def _grid_samples(
+    decoded, coarse_grid: int, evaluate
+) -> list[tuple[float, float, Point3]]:
+    """``(u, v, point)`` of the domain scan, in scan order.
+
+    The scan does not depend on the vertex, so one list serves every vertex
+    that is projected on the surface.
+    """
+
+    u0, u1 = decoded.u_domain
+    v0, v1 = decoded.v_domain
+    span_u = max(u1 - u0, 1e-30)
+    span_v = max(v1 - v0, 1e-30)
+    samples: list[tuple[float, float, Point3]] = []
+    for i in range(coarse_grid):
+        u = u0 + span_u * i / (coarse_grid - 1)
+        for j in range(coarse_grid):
+            v = v0 + span_v * j / (coarse_grid - 1)
+            samples.append((u, v, evaluate(decoded, u, v)))
+    return samples
+
+
 def _bspline_project(
     decoded,
     point: Point3,
@@ -4922,6 +4944,7 @@ def _bspline_project(
     coarse_grid: int = BSPLINE_COARSE_GRID,
     max_iterations: int = BSPLINE_MAX_ITERATIONS,
     evaluate=_decoded_evaluate,
+    samples: list[tuple[float, float, Point3]] | None = None,
 ) -> tuple[float, float, float]:
     """Nearest ``(u, v)`` on one decoded surface for one vertex.
 
@@ -4930,7 +4953,8 @@ def _bspline_project(
     distance; partials are central finite differences in parameter space
     and every update is clamped to the knot domain.  The dense retry
     passes 24/48 with the local-support evaluator; every other caller
-    keeps the shipped defaults.
+    keeps the shipped defaults.  ``samples`` is the scan of the same grid
+    from :func:`_grid_samples`, when the caller already has it.
     """
 
     u0, u1 = u_domain
@@ -4941,15 +4965,19 @@ def _bspline_project(
     best_u = u0
     best_v = v0
     best = math.inf
-    for i in range(coarse_grid):
-        u = u0 + span_u * i / (coarse_grid - 1)
-        for j in range(coarse_grid):
-            v = v0 + span_v * j / (coarse_grid - 1)
-            distance = _norm(_sub(evaluate(decoded, u, v), point))
-            if distance < best:
-                best = distance
-                best_u = u
-                best_v = v
+    if samples is None:
+        samples = _grid_samples(decoded, coarse_grid, evaluate)
+    px, py, pz = point
+    sqrt = math.sqrt
+    for u, v, (x, y, z) in samples:
+        dx = x - px
+        dy = y - py
+        dz = z - pz
+        distance = sqrt(dx * dx + dy * dy + dz * dz)
+        if distance < best:
+            best = distance
+            best_u = u
+            best_v = v
 
     step_u = BSPLINE_GRADIENT_STEP * span_u
     step_v = BSPLINE_GRADIENT_STEP * span_v
@@ -5020,11 +5048,17 @@ def _project_decoded_points(
     coarse_grid: int,
     max_iterations: int,
     evaluate,
+    reject=None,
 ) -> tuple[list[float], dict[Point3, tuple[float, float]]] | None:
-    """Project every point on one decoded surface; ``None`` on non-finite."""
+    """Project every point on one decoded surface; ``None`` on non-finite.
+
+    ``reject(point, distance, u, v)`` ends the walk with ``None`` at the first
+    vertex for which it is true: one vertex off the surface already refuses it.
+    """
 
     u_domain = decoded.u_domain
     v_domain = decoded.v_domain
+    samples = _grid_samples(decoded, coarse_grid, evaluate)
     distances: list[float] = []
     positions: dict[Point3, tuple[float, float]] = {}
     for point in points:
@@ -5036,8 +5070,11 @@ def _project_decoded_points(
             coarse_grid=coarse_grid,
             max_iterations=max_iterations,
             evaluate=evaluate,
+            samples=samples,
         )
         if not math.isfinite(distance):
+            return None
+        if reject is not None and reject(point, distance, u, v):
             return None
         distances.append(distance)
         positions[point] = (u, v)
@@ -5058,6 +5095,9 @@ def _dense_decoded_match(
     local-support evaluator is only a search backend.
     """
 
+    def too_far(_point: Point3, distance: float, _u: float, _v: float) -> bool:
+        return distance > tol_mm
+
     subset = (
         points
         if len(points) <= BSPLINE_DENSE_SUBSET_POINTS
@@ -5069,11 +5109,9 @@ def _dense_decoded_match(
         coarse_grid=BSPLINE_DENSE_GRID,
         max_iterations=BSPLINE_DENSE_MAX_ITERATIONS,
         evaluate=_dense_evaluate,
+        reject=too_far,
     )
     if probe is None:
-        return None
-    subset_distances, _ = probe
-    if _max_abs(subset_distances) > tol_mm:
         return None
     if len(subset) == len(points):
         search = probe
@@ -5084,11 +5122,9 @@ def _dense_decoded_match(
             coarse_grid=BSPLINE_DENSE_GRID,
             max_iterations=BSPLINE_DENSE_MAX_ITERATIONS,
             evaluate=_dense_evaluate,
+            reject=too_far,
         )
         if search is None:
-            return None
-        distances, _ = search
-        if _max_abs(distances) > tol_mm:
             return None
     _, positions = search
     verified = _verify_decoded_positions(decoded, points, positions, tol_mm)
@@ -5214,6 +5250,11 @@ def match_decoded_bspline_group(
         return None
     best: tuple[float, float, object, dict[Point3, tuple[float, float]]] | None = None
     rejected: list[tuple[float, _DecodedView]] = []
+    # Only the dense retry reads how far a rejected surface is.  Without it, a
+    # surface is dropped at its first vertex out of tolerance.
+    dense_retry = len(points) <= BSPLINE_DENSE_RETRY_MAX_POINTS and (
+        dense_budget is None or dense_budget[0] > 0
+    )
     for decoded in decoded_surfaces:  # type: ignore[union-attr]
         bbox = getattr(decoded, "bbox", None)
         if bbox is None or not _bspline_bbox_hit(points, bbox, tol_mm):
@@ -5222,12 +5263,22 @@ def match_decoded_bspline_group(
             view = _DecodedView(decoded)
         except (AttributeError, IndexError):
             continue
+
+        def off_surface(
+            point: Point3, distance: float, u: float, v: float, view=view
+        ) -> bool:
+            # Same test as _verify_decoded_positions, on one vertex.
+            return distance > tol_mm and (
+                _norm(_sub(_decoded_evaluate(view, u, v), point)) > tol_mm
+            )
+
         projected = _project_decoded_points(
             view,
             points,
             coarse_grid=BSPLINE_COARSE_GRID,
             max_iterations=BSPLINE_MAX_ITERATIONS,
             evaluate=_dense_evaluate,
+            reject=None if dense_retry and best is None else off_surface,
         )
         if projected is None:
             continue
