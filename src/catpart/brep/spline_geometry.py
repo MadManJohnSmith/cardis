@@ -362,12 +362,13 @@ class _Patch:
 
     A projection evaluates the same patch thousands of times.  The patch keeps
     what does not depend on the projected point: the expanded lanes, the
-    domain, and the samples of each coarse scan.
+    domain, the samples of each coarse scan, and the projections already done
+    (an edge asks again for the point where its last step ended).
     """
 
     __slots__ = (
         "control", "weights", "u_degree", "v_degree", "u_knots", "v_knots",
-        "u_low", "u_high", "v_low", "v_high", "_scans",
+        "u_low", "u_high", "v_low", "v_high", "_cells", "_scans", "nearest",
     )
 
     def __init__(self, params: dict) -> None:
@@ -381,6 +382,9 @@ class _Patch:
         self.u_high = self.u_knots[len(control)]
         self.v_low = self.v_knots[self.v_degree]
         self.v_high = self.v_knots[len(control[0])]
+        self._cells: dict[int, list[tuple[float, ...]]] = {}
+        #: Answers of :func:`surface_nearest`, by point and options.
+        self.nearest: dict[tuple, tuple[float, float, Point3, float]] = {}
         self._scans: dict[tuple[int, int], list[tuple[float, float, Point3]]] = {}
 
     def u_row(self, u: float) -> tuple[int, list[float]]:
@@ -397,27 +401,40 @@ class _Patch:
         self, u_row: tuple[int, list[float]], v_row: tuple[int, list[float]]
     ) -> Point3:
         """The patch point of two basis rows."""
-        control = self.control
+        cells = self._cells
         weights = self.weights
         u_start, u_values = u_row
         v_start, v_values = v_row
+        v_stop = v_start + len(v_values)
         x = y = z = denominator = 0.0
         for i, u_value in enumerate(u_values, u_start):
             if u_value == 0.0:
                 continue
-            row = control[i]
-            weight_row = weights[i] if weights is not None else None
-            for j, v_value in enumerate(v_values, v_start):
-                if v_value == 0.0:
-                    continue
-                pole = row[j]
-                weight = u_value * v_value
-                if weight_row is not None:
-                    weight *= weight_row[j]
+            row = cells.get(i)
+            if row is None:
+                poles = self.control[i]
+                row = cells[i] = (
+                    [(p[0], p[1], p[2]) for p in poles]
+                    if weights is None
+                    else [(p[0], p[1], p[2], w) for p, w in zip(poles, weights[i])]
+                )
+            if weights is None:
+                for v_value, (px, py, pz) in zip(v_values, row[v_start:v_stop]):
+                    if v_value == 0.0:
+                        continue
+                    weight = u_value * v_value
+                    x += weight * px
+                    y += weight * py
+                    z += weight * pz
+            else:
+                for v_value, (px, py, pz, w) in zip(v_values, row[v_start:v_stop]):
+                    if v_value == 0.0:
+                        continue
+                    weight = u_value * v_value * w
                     denominator += weight
-                x += weight * pole[0]
-                y += weight * pole[1]
-                z += weight * pole[2]
+                    x += weight * px
+                    y += weight * py
+                    z += weight * pz
         if denominator > 0.0:
             return (x / denominator, y / denominator, z / denominator)
         return (x, y, z)
@@ -501,6 +518,8 @@ class _Patch:
 
 #: Patches kept between calls: an edge alternates between two faces.
 _PATCH_CACHE_SIZE = 4
+#: Projections kept per patch before the store starts again from empty.
+_NEAREST_CACHE_SIZE = 20_000
 _PATCH_FIELDS = (
     "control_points", "weights", "u_degree", "v_degree",
     "u_knots", "v_knots", "u_multiplicities", "v_multiplicities",
@@ -599,8 +618,11 @@ def _surface_nearest_once(
             step_u = math.copysign(max_step, step_u)
         if abs(step_v) > max_step:
             step_v = math.copysign(max_step, step_v)
-        u = min(u_high, max(u_low, u + step_u))
-        v = min(v_high, max(v_low, v + step_v))
+        u_next = min(u_high, max(u_low, u + step_u))
+        v_next = min(v_high, max(v_low, v + step_v))
+        if u_next == u and v_next == v:
+            break  # a fixed point: every later step repeats this one
+        u, v = u_next, v_next
     sample = evaluate(u, v)
     return u, v, math.sqrt(_dot(_sub(sample, point), _sub(sample, point)))
 
@@ -669,6 +691,10 @@ def surface_nearest(
     """
     patch = _patch(params)
     count = max(3, int(grid))
+    key = (tuple(point), count, bool(span_seeds))
+    known = patch.nearest.get(key)
+    if known is not None:
+        return known
     best = (math.inf, patch.u_low, patch.v_low)
     for u, v, sample in patch.scan(count, count):
         delta = _sub(sample, point)
@@ -679,4 +705,8 @@ def surface_nearest(
     u, v, distance = _surface_nearest_once(patch, point, u, v)
     if span_seeds and distance > SPAN_SEED_RETRY_MM:
         u, v, distance = _span_seed_nearest(patch, point, (distance, u, v), count)
-    return u, v, surface_evaluate(params, u, v), distance
+    result = (u, v, patch.combine(patch.u_row(u), patch.v_row(v)), distance)
+    if len(patch.nearest) >= _NEAREST_CACHE_SIZE:
+        patch.nearest.clear()
+    patch.nearest[key] = result
+    return result
