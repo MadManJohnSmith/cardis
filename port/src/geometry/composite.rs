@@ -112,6 +112,7 @@
 //! ``../lib.rs`` for the full policy.
 #![allow(clippy::suboptimal_flops)]
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Serialize, Serializer, ser::SerializeMap};
@@ -1776,6 +1777,9 @@ pub(crate) fn parse_extended_facet_records(
     // extended record's span is a false-positive byte pattern in its
     // refs.
     let shipped_reach = SpanReach::new(shipped.iter().copied());
+    // #1186: false headers of a damaged store could each ask for a proof of
+    // the same bytes. No Dev store needs more than 0.3 refs per byte.
+    let proof_refs_left = Cell::new(4 * (hi - lo) as i64);
     let mut accepted_end = lo;
     for (i, &o) in hdrs.iter().enumerate() {
         let mk = data[o + 1];
@@ -1849,9 +1853,20 @@ pub(crate) fn parse_extended_facet_records(
         // header whose first count escapes (``01 47 ff``). The content has to
         // prove the reading then: every reference inside the element space,
         // none repeated inside a triangle or a loop, and every loop on the
-        // plane of the stored normal.
+        // plane of the stored normal. A record without refs, a loop of
+        // fewer than three or a normal without a direction proves nothing.
         let proves_itself = |counts: &[u32], refs_start: usize, width: u8| -> bool {
-            if elements.is_none() {
+            if elements.is_none() || n == 0 || counts.iter().any(|&c| c < 3) {
+                return false;
+            }
+            if let Some((x, y, z)) = normal {
+                let square = x * x + y * y + z * z;
+                if !(square > 0.0 && square < f64::INFINITY) {
+                    return false;
+                }
+            }
+            proof_refs_left.set(proof_refs_left.get() - i64::from(n));
+            if proof_refs_left.get() < 0 {
                 return false;
             }
             let refs = read_refs(data, refs_start, n as usize, width, false);
@@ -6198,6 +6213,22 @@ mod tests {
                 .0
                 .is_empty()
         );
+
+        // Nothing to prove: no finite direction, a loop of two, no refs.
+        for x in [f32::NAN, f32::INFINITY] {
+            assert!(read((x, 0.0, 1.0), &good, Some(&flat), &[]).0.is_empty());
+        }
+        assert!(read((0.0, 0.0, 0.0), &good, Some(&flat), &[]).0.is_empty());
+        let header = f32::from_le_bytes([0x01, 0x41, 0x01, 0xFF]);
+        for mut body in [
+            extended_record(0x4F, 2, 0, 1, &[2], Some(up), &good[..8]),
+            extended_record(0x4F, 0, 0, 1, &[0], Some((header, 0.0, 0.0)), &[]),
+        ] {
+            body.extend_from_slice(b"\x30\x04\x04\xff\xff\xff\xd2\xd2");
+            let (records, _) =
+                parse_extended_facet_records(&body, 0, body.len(), 900, Some(&flat), &[]);
+            assert!(records.is_empty());
+        }
 
         // Before a header whose first count escapes, the one-byte reading
         // stops short of the false header and does not win.

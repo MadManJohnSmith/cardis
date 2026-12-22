@@ -19,7 +19,7 @@ Usage::
     python3 scripts/triage/n1186_last_extended_record_census.py --check
 
 ``--check`` needs no corpus: it counts the committed rows and refuses a part
-that stops passing L2 or whose closed mesh opens.
+that stops passing L2, gains open edges or loses triangles.
 """
 
 from __future__ import annotations
@@ -50,6 +50,7 @@ FIELDS = (
     "records",
     "marker",
     "refs",
+    "without_rule",
     "next_bytes",
     *(f"before_{name}" for name in ARM),
     *(f"after_{name}" for name in ARM),
@@ -97,7 +98,9 @@ def census_row(job: tuple[str, dict]) -> dict:
     def spy(store, lo, hi, *args, **kwargs):
         records, candidates = read(store, lo, hi, *args, **kwargs)
         with rule_off():
-            known = {tuple(r.refs) for r in read(store, lo, hi, *args, **kwargs)[0]}
+            before = read(store, lo, hi, *args, **kwargs)[0]
+        known = {tuple(r.refs) for r in before}
+        width = {r.offset: r.width for r in before}
         # The refs name a record: two routes can try one store, and without
         # the rule the same header can still be read with other refs.
         for r in records:
@@ -105,6 +108,9 @@ def census_row(job: tuple[str, dict]) -> dict:
                 found[tuple(r.refs)] = (
                     r.marker,
                     len(r.refs),
+                    f"read-at-{width[r.offset]}-byte"
+                    if r.offset in width
+                    else "dropped",
                     bytes(store[r.end : r.end + 8]),
                 )
         return records, candidates
@@ -119,9 +125,10 @@ def census_row(job: tuple[str, dict]) -> dict:
         **row,
         "status": "read" if before != after else "read-same-mesh",
         "records": len(found),
-        "marker": " ".join(f"{marker:#04x}" for marker, _, _ in found.values()),
-        "refs": " ".join(str(refs) for _, refs, _ in found.values()),
-        "next_bytes": " ".join(after_it.hex() for _, _, after_it in found.values()),
+        "marker": " ".join(f"{marker:#04x}" for marker, *_ in found.values()),
+        "refs": " ".join(str(refs) for _, refs, *_ in found.values()),
+        "without_rule": " ".join(was for _, _, was, _ in found.values()),
+        "next_bytes": " ".join(after_it.hex() for *_, after_it in found.values()),
         **{f"before_{name}": before.get(name, "") for name in ARM},
         **{f"after_{name}": after.get(name, "") for name in ARM},
     }
@@ -133,8 +140,12 @@ def check(path: Path = OUT) -> int:
     bad = [
         f"{row['sha256'][:12]}: worse with the rule"
         for row in rows
-        if (row["before_l2"] == "pass" and row["after_l2"] != "pass")
-        or (row["before_open_edges"] == "0" and row["after_open_edges"] != "0")
+        if row["records"]
+        and (
+            (row["before_l2"] == "pass" and row["after_l2"] != "pass")
+            or int(row["before_open_edges"]) < int(row["after_open_edges"])
+            or int(row["before_triangles"]) > int(row["after_triangles"])
+        )
     ]
     print(
         f"{len(rows)} parts: {dict(sorted(Counter(row['status'] for row in rows).items()))}"

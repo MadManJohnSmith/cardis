@@ -234,6 +234,7 @@ from __future__ import annotations
 import bisect
 import dataclasses
 import itertools
+import math
 import os
 import struct
 
@@ -1286,8 +1287,9 @@ def parse_extended_facet_records(
     not list a header whose ``ty`` escapes. With a false header pattern
     inside its refs such a record was dropped, or read at half its width.
     Its end is viable when the reading proves itself on the decoded
-    elements: every reference in bounds, no repeat inside a triangle or a
-    loop, every loop on the plane of the stored normal.
+    elements: at least one reference and no loop under three, every
+    reference in bounds, no repeat inside a triangle or a loop, every loop
+    on the plane of the stored normal.
     """
     records = []
     candidates = 0
@@ -1297,6 +1299,9 @@ def parse_extended_facet_records(
     )
     widths = (1, 2, 3) if element_count is not None and element_count > 65_535 else (1, 2)
     shipped_reach = _span_reach(shipped_spans)
+    # #1186: false headers of a damaged store could each ask for a proof of
+    # the same bytes. No Dev store needs more than 0.3 refs per byte.
+    proof_refs_left = 4 * (hi - lo)
     accepted_end = lo
     for i, o in enumerate(hdrs):
         mk = data[o + 1]
@@ -1349,13 +1354,23 @@ def parse_extended_facet_records(
             return hdrs[j] if j < len(hdrs) else hi
 
         def _proves_itself(counts, refs_start, width):
+            nonlocal proof_refs_left
             # #1186: the end of a record can be on no known header. The last
             # record of a store has none after it, and the list leaves out a
             # header whose first count escapes (``01 47 ff``). The content has to
             # prove the reading then: every reference inside the element space,
             # none repeated inside a triangle or a loop, and every loop on the
-            # plane of the stored normal.
+            # plane of the stored normal. A record without refs, a loop of
+            # fewer than three or a normal without a direction proves
+            # nothing.
             if elements is None or element_count is None:
+                return False
+            if n == 0 or min(counts, default=3) < 3:
+                return False
+            if normal is not None and not 0 < sum(x * x for x in normal) < math.inf:
+                return False
+            proof_refs_left -= n
+            if proof_refs_left < 0:
                 return False
             refs = read_refs(data, refs_start, n, width, False)
             return not (
@@ -4165,7 +4180,12 @@ def _decode_raw_array(
         data, lo, hi, elem_decl, elements=elements
     )
     extended, ext_candidates = parse_extended_facet_records(
-        data, lo, hi, elem_decl, shipped_spans=_short_record_spans(data, lo, hi, records)
+        data,
+        lo,
+        hi,
+        elem_decl,
+        elements=elements,
+        shipped_spans=_short_record_spans(data, lo, hi, records),
     )
     all_refs = [
         r for _o, mk, _n, _c, refs, _w in records if mk in GATED for r in refs

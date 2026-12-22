@@ -8,6 +8,7 @@ list, here the 8-byte colour entries that measured parts carry (#1186).
 
 from __future__ import annotations
 
+import math
 import struct
 
 import pytest
@@ -23,14 +24,10 @@ POLYGON = (90, 95, 245, 240)
 COLOURS = bytes.fromhex("300404ffffffd2d2") * 6
 
 
-def _record(refs=TRIANGLES + POLYGON, normal=(0.0, 0.0, 1.0)):
-    head = bytes((0x01, 0x4F, 2, 0, 1, 0xFF)) + struct.pack("<I", len(refs))
-    return (
-        head
-        + struct.pack("<fff", *normal)
-        + bytes((4,))
-        + struct.pack(">%dH" % len(refs), *refs)
-    )
+def _record(refs=TRIANGLES + POLYGON, normal=(0.0, 0.0, 1.0), ty=2, counts=(4,)):
+    head = bytes((0x01, 0x4F, ty, 0, len(counts), 0xFF)) + struct.pack("<I", len(refs))
+    body = struct.pack(">%dH" % len(refs), *refs)
+    return head + struct.pack("<fff", *normal) + bytes(counts) + body
 
 
 def _read(body, elements=FLAT, shipped=()):
@@ -75,6 +72,25 @@ def test_a_record_before_an_escaped_header_is_not_read_at_half_width() -> None:
             _record((0x0141, 0x01FF, 7, 40, 41, 900) + POLYGON),
             id="a ref past the elements",
         ),
+        pytest.param(
+            _record(normal=(math.nan, 0.0, 1.0)), id="a normal that is not a number"
+        ),
+        pytest.param(_record(normal=(math.inf, 0.0, 1.0)), id="an infinite normal"),
+        pytest.param(_record(normal=(0.0, 0.0, 0.0)), id="a normal of length zero"),
+        pytest.param(
+            _record((0x0141, 0x01FF, 7, 40, 41, 71, 90, 95), counts=(2,)),
+            id="a loop of two references",
+        ),
+        # A false header in the bytes of the normal, before a record with no refs.
+        pytest.param(
+            _record(
+                (),
+                normal=struct.unpack("<fff", b"\x01\x41\x01\xff" + bytes(8)),
+                ty=0,
+                counts=(0,),
+            ),
+            id="no references",
+        ),
     ],
 )
 def test_the_last_record_stays_unread_when_its_content_does_not_hold(record) -> None:
@@ -89,3 +105,19 @@ def test_the_last_record_never_covers_a_record_already_read() -> None:
     record = _record()
     inside = (len(record) - 6, len(record) - 2)
     assert _read(record + COLOURS, shipped=(inside,)) == []
+
+
+def test_false_headers_cannot_ask_for_the_same_proof_without_end(monkeypatch) -> None:
+    read = []
+    real = composite.refs_oob
+    monkeypatch.setattr(
+        composite,
+        "refs_oob",
+        lambda refs, count: read.append(len(refs)) or real(refs, count),
+    )
+    n = 2000
+    header = bytes((0x01, 0x47, 0, 0, 1, 0xFF)) + struct.pack("<I", n)
+    # The counts of each header escape to ``n``: every one asks for a proof.
+    body = (header + b"\xff" + struct.pack("<I", n)) * 1000
+    assert _read(body) == []
+    assert sum(read) <= 4 * len(body)

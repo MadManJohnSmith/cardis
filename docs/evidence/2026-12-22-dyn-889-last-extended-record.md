@@ -26,7 +26,7 @@ header to end on:
 2. **A record before an escaped header.** `01 47 ff` opens a record whose first
    count takes more than one byte. The scan that lists the ends does not list
    that form. The two-byte reading was refused, and the one-byte reading, which
-   stops before the false header, won.
+   stops before the false header, won (`without_rule` is `read-at-1-byte`).
 
 ## Rule
 
@@ -37,6 +37,10 @@ when the reading proves itself on the decoded elements:
 - none is repeated inside a triangle or a loop,
 - every loop is on the plane of the stored normal, if the record has one.
 
+A record without references, a loop of fewer than three, or a normal without a
+finite direction proves nothing. The proofs of one store may read at most 4
+references per byte, so a damaged file cannot make them slow.
+
 An end on a header still ranks first, and a reading never covers a record
 that is already accepted. Without decoded elements nothing changes. The Rust
 port has the same rule.
@@ -46,7 +50,8 @@ port has the same rule.
 `scripts/triage/n1186_last_extended_record_census.py --corpus-root <corpus>`
 exports every Dev part and lists the records that only this rule accepts.
 Where there is one, it exports again without the rule and scores both meshes
-with the L2 gate of the fitness runner. `--check` needs no corpus.
+with the L2 gate of the fitness runner. `--check` needs no corpus. It fails
+when a part stops passing L2, gains open edges or loses triangles.
 
     .venv/bin/python scripts/triage/n1186_last_extended_record_census.py --check
 
@@ -56,7 +61,7 @@ CSV: their public source no longer serves the bytes that the manifest names.
 ## Result
 
 8 parts have such a record, one each. All 8 meshes close. The other 1,311
-parts have none, so their mesh does not change.
+parts are `no-such-record`: the rule accepts nothing in them.
 
 | Part | File | Marker | References | Triangles before | Open edges before | Triangles after | Open edges after |
 |---|---|---|---|---|---|---|---|
@@ -79,7 +84,8 @@ The 8 pass L2 before and after, because L2 does not ask for a closed mesh.
   closed by a prototype of the same rule.
 - The `0x46` and `0x43` records store no normal, so only the element space and
   the repeats prove those 5 [derived: 4 + 1]. The closed mesh is the outside check.
-- The gain in exact STEP is not measured here.
+- Exact STEP is not in the CSV. A local run on the 8 parts gave 3 that become
+  `exact_ok`: `5110dfec8ac3`, `5b38a50bcf85` and `eefa07123a19`.
 
 ## Reopen criterion
 
