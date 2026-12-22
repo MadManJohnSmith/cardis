@@ -141,6 +141,15 @@ const BAGREP_MAX_CONST_RUN: usize = 64;
 /// applied per point afterwards.
 const BAGREP_VALUE_FLOOR: f64 = 1e-6;
 const BAGREP_VALUE_CEIL: f64 = 1e6;
+/// The vertex-region header signature: `u16, sag, angle` precede it (the
+/// twin's `BAGREP_VERTEX_SIGNATURE`).
+const BAGREP_VERTEX_SIGNATURE: [u8; 4] = [0xa5, 0xd4, 0x68, 0x53];
+/// The sag and the angle of a header are above this (the twin's
+/// `BAGREP_HEADER_FLOOR`).
+const BAGREP_HEADER_FLOOR: f64 = 1e-4;
+/// A 12-byte f32 point run is framed by `52 00 <u8 triples> 01`; a run
+/// without it is not a point array.
+const F32_RUN_TAG: [u8; 2] = [0x52, 0x00];
 
 pub const FAMILY_LINE: u8 = 0x32;
 pub const FAMILY_MIDRING: u8 = 0x33;
@@ -175,9 +184,41 @@ struct CurveRecord {
     end: usize,
 }
 
+/// The run, if the `52 00 <n> 01` record frame is right before it (the
+/// twin's `_framed_run`); `None` when it is not a point array.
+fn framed_run(data: &[u8], start: usize, triples: usize) -> Option<(usize, usize)> {
+    if start < 4 || data[start - 4..start - 2] != F32_RUN_TAG || data[start - 1] != 0x01 {
+        return None;
+    }
+    if (data[start - 2] as usize) < triples {
+        return None;
+    }
+    Some((start, triples))
+}
+
+/// Whether the values are one geometric table (the twin's
+/// `_exponent_table_like`).
+fn exponent_table_like(data: &[u8], start: usize, triples: usize) -> bool {
+    let mut smallest = f64::INFINITY;
+    let mut largest = 0.0f64;
+    let mut seen = 0usize;
+    for index in 0..3 * triples {
+        let value = bagrep_f32(data, start + 4 * index);
+        if value == 0.0 {
+            continue;
+        }
+        let magnitude = value.abs();
+        let exponent = magnitude.log2().round();
+        let mantissa = magnitude / 2f64.powf(exponent);
+        smallest = smallest.min(mantissa);
+        largest = largest.max(mantissa);
+        seen += 1;
+    }
+    seen >= 4 && largest / smallest <= 1.0 + 1e-3
+}
+
 /// Maximal 12-byte-stride f32 point runs in `[lo, hi)` as
-/// `(start, triples)` (the twin's `_f32_point_runs`; the missing-store
-/// census law verbatim, region-local).
+/// `(start, triples)` (the twin's `_f32_point_runs`).
 fn f32_point_runs(data: &[u8], lo: usize, hi: usize) -> Vec<(usize, usize)> {
     let size = hi.saturating_sub(lo);
     if size < 12 {
@@ -204,15 +245,20 @@ fn f32_point_runs(data: &[u8], lo: usize, hi: usize) -> Vec<(usize, usize)> {
     while offset < ok.len() {
         if ok[offset] == 1 && (offset < 12 || ok[offset - 12] == 0) {
             let mut length = 0usize;
+            let start = offset;
             let mut cursor = offset;
             while cursor < ok.len() && ok[cursor] == 1 {
                 length += 1;
                 cursor += 12;
             }
-            if length >= F32_RUN_MIN_TRIPLES {
-                runs.push((lo + offset, length));
+            offset += 1; // a refused run must not hide one that starts inside it
+            if length >= F32_RUN_MIN_TRIPLES
+                && let Some(framed) = framed_run(data, lo + start, length)
+                && !exponent_table_like(data, framed.0, framed.1)
+            {
+                runs.push(framed);
+                offset = cursor;
             }
-            offset = cursor.max(offset + 1);
         } else {
             offset += 1;
         }
@@ -617,12 +663,79 @@ fn bagrep_max_const_run(data: &[u8], start: usize, count: usize) -> usize {
     longest
 }
 
+/// The data start of one count-first bag-rep array (the twin's
+/// `_bagrep_header`): the measured header forms are `faces, 0, sag`,
+/// `u16, sag, angle, signature`, or nothing. The flag says if there is one.
+fn bagrep_header(data: &[u8], offset: usize, hi: usize) -> (usize, bool) {
+    if offset + 16 <= hi {
+        let faces = u32::from_le_bytes([
+            data[offset + 4],
+            data[offset + 5],
+            data[offset + 6],
+            data[offset + 7],
+        ]);
+        let zero = u32::from_le_bytes([
+            data[offset + 8],
+            data[offset + 9],
+            data[offset + 10],
+            data[offset + 11],
+        ]);
+        let sag = bagrep_f32(data, offset + 12);
+        if (1..=10_000_000).contains(&faces) && zero == 0 && sag > BAGREP_HEADER_FLOOR && sag <= 1.0
+        {
+            return (offset + 16, true);
+        }
+    }
+    if offset + 18 <= hi {
+        let sag = bagrep_f32(data, offset + 6);
+        let angle = bagrep_f32(data, offset + 10);
+        if data[offset + 14..offset + 18] == BAGREP_VERTEX_SIGNATURE
+            && sag > BAGREP_HEADER_FLOOR
+            && sag <= 1.0
+            && angle > BAGREP_HEADER_FLOOR
+            && angle <= std::f64::consts::PI
+        {
+            return (offset + 18, true);
+        }
+    }
+    (offset + 4, false)
+}
+
+/// Whether the triples are a color/parameter table, not points (the
+/// twin's `_bagrep_color_like`).
+fn bagrep_color_like(data: &[u8], start: usize, count: usize) -> bool {
+    let mut equal = true;
+    let mut values: Vec<f64> = Vec::with_capacity(3 * (count / 3));
+    for index in 0..count / 3 {
+        let x = bagrep_f32(data, start + 12 * index);
+        let y = bagrep_f32(data, start + 12 * index + 4);
+        let z = bagrep_f32(data, start + 12 * index + 8);
+        let tolerance = 1e-5 * x.abs().max(y.abs()).max(z.abs()).max(1.0);
+        if (x - y).abs() > tolerance || (y - z).abs() > tolerance {
+            equal = false;
+        }
+        values.extend([x, y, z]);
+    }
+    let smallest = values.iter().copied().fold(f64::INFINITY, f64::min);
+    let largest = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    if largest - smallest < 1e-3 || equal {
+        return true;
+    }
+    if smallest >= 0.0 && largest < 1.0 {
+        let monotone_up = values.windows(2).all(|pair| pair[1] >= pair[0]);
+        let monotone_down = values.windows(2).all(|pair| pair[1] <= pair[0]);
+        if monotone_up || monotone_down {
+            return true;
+        }
+    }
+    false
+}
+
 /// The count-framed f32 arrays in ``[lo, hi)`` as ``(start, floats)``
 /// (the twin's ``_bagrep_arrays``).
 fn bagrep_arrays(data: &[u8], lo: usize, hi: usize) -> Vec<(usize, usize)> {
     let clean = BagrepClean::new(data, lo, hi);
     let mut found: Vec<(usize, usize)> = Vec::new();
-    let mut seen: Vec<(usize, usize)> = Vec::new();
     let mut offset = lo;
     while offset + 4 < hi {
         if data[offset + 3] == 0 {
@@ -634,45 +747,30 @@ fn bagrep_arrays(data: &[u8], lo: usize, hi: usize) -> Vec<(usize, usize)> {
             ]) as usize;
             #[allow(clippy::manual_range_contains, clippy::manual_is_multiple_of)]
             if count >= 9 && count <= BAGREP_MAX_FLOATS && count % 3 == 0 {
-                for delta in 0..17 {
-                    let start = offset + 4 + delta;
-                    if start + 4 * count > hi {
-                        break;
-                    }
-                    if !clean.all_clean(start, count) {
-                        continue;
-                    }
-                    if clean.clean_at(start + 4 * count) {
-                        continue;
-                    }
-                    if bagrep_nonzero(data, start, count) < BAGREP_MIN_NONZERO {
-                        continue;
-                    }
-                    if bagrep_max_const_run(data, start, count) > BAGREP_MAX_CONST_RUN {
-                        continue;
-                    }
-                    let key = (start, count);
-                    if !seen.contains(&key) {
-                        seen.push(key);
-                        found.push(key);
-                    }
-                    break;
+                let (start, framed) = bagrep_header(data, offset, hi);
+                if start + 4 * count <= hi
+                    && clean.all_clean(start, count)
+                    && (framed || !clean.clean_at(start + 4 * count))
+                    && bagrep_nonzero(data, start, count) >= BAGREP_MIN_NONZERO
+                    && bagrep_max_const_run(data, start, count) <= BAGREP_MAX_CONST_RUN
+                    && !bagrep_color_like(data, start, count)
+                {
+                    found.push((start, count));
                 }
             }
         }
         offset += 1;
     }
     found.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
-    let mut keep: Vec<(usize, usize)> = Vec::new();
-    for item in found {
-        let contained = keep.iter().any(|kept: &(usize, usize)| {
-            kept.0 <= item.0 && kept.0 + 4 * kept.1 >= item.0 + 4 * item.1
-        });
-        if !contained {
-            keep.push(item);
-        }
-    }
-    keep
+    // Sorted by start: the one with the largest end holds any repeat.
+    let mut kept_end = lo;
+    found.retain(|&(start, count)| {
+        let end = start + 4 * count;
+        let keep = end > kept_end;
+        kept_end = kept_end.max(end);
+        keep
+    });
+    found
 }
 
 fn append_point(points: &mut Vec<(f64, f64, f64)>, point: (f64, f64, f64)) -> Option<u32> {
@@ -1403,6 +1501,53 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_run_does_not_hide_the_framed_one_inside_it() {
+        // Equal coordinates also read as clean floats one byte earlier.
+        for first in [5.0f32, 12.0] {
+            let mut data = vec![0u8; 40];
+            data.extend_from_slice(&[0x52, 0x00, 0x04, 0x01]);
+            for value in [
+                first, first, first, 20.0, 10.0, 2.0, 30.0, 15.0, 3.0, 40.0, 20.0, 4.0,
+            ] {
+                data.extend_from_slice(&value.to_le_bytes());
+            }
+            assert_eq!(f32_point_runs(&data, 0, data.len()), vec![(44, 4)]);
+        }
+    }
+
+    #[test]
+    fn a_small_integer_is_no_sag() {
+        let mut data = 9u32.to_le_bytes().to_vec();
+        for word in [6u32, 0, 2] {
+            data.extend_from_slice(&word.to_le_bytes());
+        }
+        assert_eq!(bagrep_header(&data, 0, data.len()), (4, false));
+    }
+
+    #[test]
+    fn negative_coordinates_in_order_are_no_color_table() {
+        let mut data = Vec::new();
+        for value in -9..0 {
+            data.extend_from_slice(&(value as f32).to_le_bytes());
+        }
+        assert!(!bagrep_color_like(&data, 0, 9));
+    }
+
+    #[test]
+    fn a_header_frames_the_array_even_before_a_clean_word() {
+        // faces, zero and sag come before the points, as in Cube.CATPart.
+        let mut data = 9u32.to_le_bytes().to_vec();
+        data.extend_from_slice(&6u32.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&0.2f32.to_le_bytes());
+        for value in 1..=9 {
+            data.extend_from_slice(&(value as f32).to_le_bytes());
+        }
+        data.extend_from_slice(&0f32.to_le_bytes());
+        assert_eq!(bagrep_arrays(&data, 0, data.len()), vec![(16, 9)]);
+    }
+
+    #[test]
     fn a_count_that_is_not_a_multiple_of_three_frames_nothing() {
         let data = bagrep_array(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]);
         assert!(bagrep_arrays(&data, 0, data.len()).is_empty());
@@ -1421,17 +1566,38 @@ mod tests {
     }
 
     #[test]
-    fn f32_point_runs_follow_the_missing_store_law() {
-        // 7 consecutive 12-byte-stride triples: one run of 7 (#60).
-        let mut data = Vec::new();
+    fn f32_point_runs_require_their_record_frame() {
+        // C6: 7 consecutive 12-byte-stride triples under the
+        // `52 00 <n> 01` record frame are one run of 7.
+        let mut body = Vec::new();
         for i in 1..8u32 {
-            data.extend_from_slice(&(10.0f32 * i as f32).to_le_bytes());
-            data.extend_from_slice(&(5.0f32 * i as f32).to_le_bytes());
-            data.extend_from_slice(&(1.0f32 * i as f32).to_le_bytes());
+            body.extend_from_slice(&(10.0f32 * i as f32).to_le_bytes());
+            body.extend_from_slice(&(5.0f32 * i as f32).to_le_bytes());
+            body.extend_from_slice(&(1.0f32 * i as f32).to_le_bytes());
         }
-        assert_eq!(f32_point_runs(&data, 0, data.len()), vec![(0, 7)]);
+        let mut data = vec![0x52, 0x00, 7, 0x01];
+        data.extend_from_slice(&body);
+        assert_eq!(f32_point_runs(&data, 0, data.len()), vec![(4, 7)]);
+        // The same triples without the frame are not a point array.
+        assert!(f32_point_runs(&body, 0, body.len()).is_empty());
+        // An exponent lookup table keeps a constant mantissa even under
+        // a valid frame.
+        let mut table = vec![0x52, 0x00, 3, 0x01];
+        for value in [0.03125f32, 0.125, 0.5, 2.0, 8.0, 32.0, 128.0, 512.0, 2048.0] {
+            table.extend_from_slice(&value.to_le_bytes());
+        }
+        assert!(f32_point_runs(&table, 0, table.len()).is_empty());
+        // 0.2 is also the usual sag value, but under the frame it is a
+        // coordinate and the run keeps it.
+        let mut sag = vec![0x52, 0x00, 4, 0x01];
+        for value in [
+            0.2f32, 5.0, 1.0, 20.0, 10.0, 2.0, 30.0, 15.0, 3.0, 40.0, 20.0, 4.0,
+        ] {
+            sag.extend_from_slice(&value.to_le_bytes());
+        }
+        assert_eq!(f32_point_runs(&sag, 0, sag.len()), vec![(4, 4)]);
         // near-zero coordinates sit outside the measured envelope
-        let mut flat = Vec::new();
+        let mut flat = vec![0x52, 0x00, 5, 0x01];
         for _ in 0..5 {
             flat.extend_from_slice(&0.0f32.to_le_bytes());
             flat.extend_from_slice(&0.0f32.to_le_bytes());
