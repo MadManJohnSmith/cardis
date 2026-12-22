@@ -211,7 +211,7 @@ e7c3f3f5a8c1,2481,CONICAL_SURFACE|CYLINDRICAL_SURFACE,refinement-not-converged,,
 e7c3f3f5a8c1,2502,CONICAL_SURFACE|CYLINDRICAL_SURFACE,refinement-not-converged,,0.001,no,,refinement-not-converged,,no
 e7c3f3f5a8c1,2503,CONICAL_SURFACE|CYLINDRICAL_SURFACE,refinement-not-converged,,0.001,no,,refinement-not-converged,,no
 e9ca6192a285,5867,CYLINDRICAL_SURFACE|PLANE,refinement-not-converged,,5e-05,no,,refinement-not-converged,,no
-e9ca6192a285,5918,CYLINDRICAL_SURFACE|CYLINDRICAL_SURFACE,refinement-not-converged,,5e-05,converted,,,,yes
+e9ca6192a285,5918,CYLINDRICAL_SURFACE|CYLINDRICAL_SURFACE,refinement-not-converged,,5e-05,converted,B_SPLINE,,,yes
 e9ca6192a285,5924,CYLINDRICAL_SURFACE|PLANE,refinement-not-converged,,5e-05,no,,refinement-not-converged,,no
 e9ca6192a285,5941,CYLINDRICAL_SURFACE|PLANE,refinement-not-converged,,5e-05,no,,refinement-not-converged,,no
 e9ca6192a285,5989,CYLINDRICAL_SURFACE|PLANE,refinement-not-converged,,5e-05,no,,refinement-not-converged,,no

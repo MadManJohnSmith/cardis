@@ -317,6 +317,21 @@ def build() -> dict[Path, tuple[Sequence[str], list[dict[str, str]]]]:
     for key, before in census_off_edges.items():
         after = census_on_edges.get(key)
         sha, edge_index = key
+        on_counter = census_on.get(sha, {})
+        on_kinds = [
+            kind.split(":", 1)[0]
+            for kind in (on_counter.get("d4_kinds") or "").split(";")
+            if kind
+        ]
+        if after is not None:
+            d4_action = after["d4_action"]
+            d4_kind = after["d4_kind"]
+        else:
+            # A converted edge is no longer refused, so the ON census has no
+            # row for it.  The ON part counter is the only record of the
+            # branch that ran; use it only when it names a single kind.
+            d4_action = "converted"
+            d4_kind = on_kinds[0] if len(on_kinds) == 1 else ""
         edges.append(
             {
                 "sha12": sha,
@@ -325,8 +340,8 @@ def build() -> dict[Path, tuple[Sequence[str], list[dict[str, str]]]]:
                 "failure_class_before": before["failure_class"],
                 "worst_before": before["worst_mm"],
                 "tolerance_before": before["tolerance_sought_mm"],
-                "d4_action": "converted" if after is None else before["d4_action"],
-                "d4_kind": before["d4_kind"],
+                "d4_action": d4_action,
+                "d4_kind": d4_kind,
                 "failure_class_after": "" if after is None else after["failure_class"],
                 "worst_after": "" if after is None else after["worst_mm"],
                 "converted": "yes" if after is None else "no",

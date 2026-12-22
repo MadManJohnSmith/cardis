@@ -47,8 +47,9 @@ The cohort and the four evidence tables are built by
 `docs/evidence/data/ab-samples/dyn126-regression-200.csv`. D4 and its tests
 are on the source branch at commit `331ad7b1`, not in `main`; `--check` only
 recomputes the tables from the committed CSVs, it does not re-run the lever.
-The runs were made on the build VM, on `origin/main` plus this change, one
-process per part:
+The runs were made on the build VM from the integration branch
+`a0bdeb78` (origin/main plus unreviewed swarm commits), one process per
+part, with D4 OFF and ON:
 
 ```sh
 /home/alan/dev/catpart-wt/cohort.sh n441-main-off <35-list>
@@ -91,14 +92,14 @@ stay at their before status: 4 refuse `edge-spline-exceeded` and
 
 * No part converts. The remaining plane/cylinder blockers are chains
   that alternate between the two exact branches of a near-tangent pair
-  (for example 7ded692876be: two lines 0.958 mm apart, chain hopping
+  (for example 7ded692876be: two nearly parallel lines, the chain hopping
   between them); one `EDGE_CURVE` cannot represent such a chain, so this
   is a topology limit, not a search limit.
 * The cylinder/cylinder blockers are unequal-radius quartic pairs with
   no conic branch, and the cone/cylinder and cylinder/torus pairs are
   outside D4.
-* D4 stays off by default; it is kept as an A/B switch with no measured
-  part gain. No timing claim is made (the VM is shared).
+* D4 is not in `main`; on the source branch it stays off by default and
+  has no measured part gain. No timing claim is made (the VM is shared).
 * Held-out v1 was not opened and held-out v2 was never touched.
 
 ## Reopen criterion (ADR-0008)
