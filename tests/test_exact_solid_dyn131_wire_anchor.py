@@ -6,9 +6,10 @@ emitted ``VERTEX_POINT``: the STEP reader trims a conic by projecting
 the vertices onto it, so an off-conic corner leaves the adjacent pcurve
 ends apart.  These tests pin the two phase-2 behaviours:
 
-* a conic edge whose vertex is off the curve is replaced by the
-  projected B-spline that interpolates the *same* vertices, and the
-  conic is kept when that projected spline refuses (no new refusals);
+* a conic edge whose vertex is off the curve is re-anchored on that
+  vertex (the conic is translated, never replaced by a worse curve),
+  and the projected B-spline is still the fallback when re-anchoring
+  cannot stay on both surfaces;
 * ``_emit_shell`` refuses a topology whose loop/edge-use audit cannot
   close, before writing ``CLOSED_SHELL``.
 
@@ -29,6 +30,7 @@ import pytest
 from catpart.brep import exact_solid
 from catpart.brep.exact_solid import (
     ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM,
+    CONIC_ANCHOR_EPS_MM,
     ANALYTIC_EDGE_TOLERANCE_MM,
     EDGE_REFIT_TOLERANCE_MM,
     SPLINE_SURFACE_TOLERANCE_MM,
@@ -99,18 +101,32 @@ def _anchoring_case(offset: float):
     return plane, cylinder, shifted, middle, end
 
 
-def test_conic_edge_falls_back_to_anchored_spline() -> None:
+def test_conic_edge_reanchors_instead_of_spline() -> None:
     plane, cylinder, start, middle, end = _anchoring_case(2.0e-5)
     curve = _build_edge_curve(plane, cylinder, [start, middle, end], start, end)
-    assert curve.kind == "B_SPLINE"
+    assert curve.kind == "CIRCLE"
     assert curve.closed is False
     assert curve.same_sense is True
-    # The whole point: both interpolated endpoints are the emitted
-    # vertices, so the STEP EDGE_CURVE is anchored at its VERTEX_POINTs.
-    assert curve.control_points[0] == pytest.approx(start)
-    assert curve.control_points[-1] == pytest.approx(end)
+    # The whole point: both endpoints are the emitted vertices, so the
+    # STEP EDGE_CURVE is anchored at its VERTEX_POINTs.
+    assert exact_solid._conic_endpoint_gap(curve, start) <= CONIC_ANCHOR_EPS_MM
+    assert exact_solid._conic_endpoint_gap(curve, end) <= CONIC_ANCHOR_EPS_MM
     assert curve.start == pytest.approx(start)
     assert curve.end == pytest.approx(end)
+
+
+def test_two_point_conic_chain_is_reanchored() -> None:
+    """The N-452 case: a two-point chain the spline cannot interpolate.
+
+    A 2e-7 miss is under the old 1e-6 law, so the conic used to be kept
+    as-is; the pcurve ends at the shared corner then disagree by that
+    miss and a near-tangent wire is read as self-intersecting.
+    """
+    plane, cylinder, start, _middle, end = _anchoring_case(2.0e-7)
+    curve = _build_edge_curve(plane, cylinder, [start, end], start, end)
+    assert curve.kind == "CIRCLE"
+    assert exact_solid._conic_endpoint_gap(curve, start) <= CONIC_ANCHOR_EPS_MM
+    assert exact_solid._conic_endpoint_gap(curve, end) <= CONIC_ANCHOR_EPS_MM
 
 
 def test_conic_edge_stays_conic_when_vertices_are_on_the_curve() -> None:
@@ -120,7 +136,7 @@ def test_conic_edge_stays_conic_when_vertices_are_on_the_curve() -> None:
     assert curve.semi_axis_1 == pytest.approx(5.0)
 
 
-def test_anchor_keeps_the_conic_when_the_projected_spline_refuses(
+def test_anchor_reanchors_the_conic_when_the_projected_spline_refuses(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     plane, cylinder, start, middle, end = _anchoring_case(2.0e-5)
@@ -131,8 +147,20 @@ def test_anchor_keeps_the_conic_when_the_projected_spline_refuses(
     monkeypatch.setattr(exact_solid, "_interpolating_curve", refuse)
     curve = _build_edge_curve(plane, cylinder, [start, middle, end], start, end)
     assert curve.kind == "CIRCLE"
-    assert exact_solid._conic_endpoint_gap(curve, start) > (
-        ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM
+    assert exact_solid._conic_endpoint_gap(curve, start) <= CONIC_ANCHOR_EPS_MM
+
+
+def test_reanchor_refuses_when_the_arc_leaves_the_surfaces() -> None:
+    plane, cylinder, _start, _middle, end = _anchoring_case(0.0)
+    start = _point_on_circle(5.0, 0.0, 3.0)
+    conic = exact_solid._build_edge_curve_analytic(
+        plane, cylinder, [start, end], start, end
+    )
+    assert conic.kind == "CIRCLE"
+    far = (start[0] + 1.0, start[1], start[2])
+    assert (
+        exact_solid._reanchor_conic(conic, far, end, [far, end], plane, cylinder)
+        is None
     )
 
 

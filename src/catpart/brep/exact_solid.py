@@ -180,6 +180,14 @@ SPLINE_SURFACE_TOLERANCE_MM = 5.0e-5  # metric-constant: ADR-0006
 #: that interpolates the *same* vertices, so no rule-3 budget moves.
 ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM = 1.0e-6
 
+#: A conic is re-anchored when it misses a ``VERTEX_POINT`` by more than
+#: this.  The 1e-6 law above is the refusal bound; the kernel's actual
+#: need is tighter: at a near-tangent join a miss of 1e-7 (the kernel's
+#: default confusion) already leaves the two pcurve ends apart and
+#: ``BRepCheck`` reads the wire as self-intersecting (N-452).  A conic
+#: that cannot be re-anchored this closely keeps the old law.
+CONIC_ANCHOR_EPS_MM = 1.0e-9
+
 #: Fallback bound for a projected spline whose *tight* bound cannot be
 #: met.  It never exceeds the rule-3 vertex-fidelity budget (``1e-3 mm``)
 #: and is used only after the tight attempt failed, so every currently
@@ -2941,9 +2949,18 @@ def _build_edge_curve_ladder(
     )
     if curve.kind not in {"CIRCLE", "ELLIPSE"} or curve.closed:
         return curve
+    start_gap = _conic_endpoint_gap(curve, v_start)
+    end_gap = _conic_endpoint_gap(curve, v_end)
+    if start_gap <= CONIC_ANCHOR_EPS_MM and end_gap <= CONIC_ANCHOR_EPS_MM:
+        return curve
+    anchored = _reanchor_conic(
+        curve, v_start, v_end, chain_points, surface_a, surface_b
+    )
+    if anchored is not None:
+        return anchored
     if (
-        _conic_endpoint_gap(curve, v_start) <= ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM
-        and _conic_endpoint_gap(curve, v_end) <= ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM
+        start_gap <= ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM
+        and end_gap <= ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM
     ):
         return curve
     points = tuple(_point(point) for point in chain_points)
@@ -3004,6 +3021,199 @@ def _conic_endpoint_gap(curve: EdgeCurveGeometry, point: Point) -> float:
         else:
             low = left
     return math.sqrt(squared(0.5 * (low + high)) + axial * axial)
+
+
+def _reanchor_conic(
+    curve: EdgeCurveGeometry,
+    v_start: Point,
+    v_end: Point,
+    chain_points: Sequence[Point],
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+) -> EdgeCurveGeometry | None:
+    """Translate a conic minimally so both ``VERTEX_POINT``s sit on it.
+
+    The analytic conic is the exact intersection of the two fitted
+    surfaces, so a vertex that misses it by a fraction of a micron is a
+    vertex the corner refit could not place exactly on both surfaces (a
+    near-tangent corner is ill-conditioned).  The STEP reader trims the
+    conic by projecting the vertices onto it: when two edges meeting at a
+    corner miss it on opposite sides their pcurve ends do not meet, and
+    ``BRepCheck`` reads a wire that is closed in the file as
+    self-intersecting (N-452).
+
+    A circle is re-anchored the way :func:`_anchored_store_circle` does
+    it: its centre slides on the in-plane perpendicular bisector of the
+    two vertices, so both are exactly at the radius.  An ellipse keeps
+    its shape and is translated by the damped Gauss-Newton solution of
+    the two point-on-conic equations (one point: the minimum-norm
+    translation).  The moved conic is kept only when its arc between the
+    vertices stays on both surfaces within the pair's analytic
+    tolerance, so a conic is never pushed onto another intersection
+    branch.  ``None`` keeps the caller's conic.
+    """
+    if (
+        curve.kind not in {"CIRCLE", "ELLIPSE"}
+        or curve.center is None
+        or curve.axis is None
+        or curve.reference is None
+        or curve.semi_axis_1 is None
+    ):
+        return None
+    axis = _unit(curve.axis)
+    reference = _unit(curve.reference)
+    semi_1 = float(curve.semi_axis_1)
+    semi_2 = float(
+        curve.semi_axis_2 if curve.semi_axis_2 is not None else semi_1
+    )
+    if (
+        axis is None
+        or reference is None
+        or semi_1 <= 0.0
+        or semi_2 <= 0.0
+    ):
+        return None
+    second = _cross(axis, reference)
+    center = _point(curve.center)
+    anchors = (
+        [_point(v_start)] if curve.closed else [_point(v_start), _point(v_end)]
+    )
+    offsets = [
+        (_dot(_sub(anchor, center), reference), _dot(_sub(anchor, center), second))
+        for anchor in anchors
+    ]
+    shift = [0.0, 0.0]
+    if curve.kind == "CIRCLE":
+        if not curve.closed:
+            chord = (offsets[1][0] - offsets[0][0], offsets[1][1] - offsets[0][1])
+            length = math.hypot(*chord)
+            if length > 1e-12:
+                # In-plane perpendicular bisector of the two anchors.
+                bisector = (-chord[1] / length, chord[0] / length)
+                midpoint = (
+                    0.5 * (offsets[0][0] + offsets[1][0]),
+                    0.5 * (offsets[0][1] + offsets[1][1]),
+                )
+                projection = (
+                    (shift[0] - midpoint[0]) * bisector[0]
+                    + (shift[1] - midpoint[1]) * bisector[1]
+                )
+                shift = [
+                    midpoint[0] + projection * bisector[0],
+                    midpoint[1] + projection * bisector[1],
+                ]
+        radius = math.hypot(
+            offsets[0][0] - shift[0], offsets[0][1] - shift[1]
+        )
+        if radius <= 0.0:
+            return None
+        if max(
+            abs(math.hypot(u - shift[0], v - shift[1]) - radius)
+            for u, v in offsets
+        ) > CONIC_ANCHOR_EPS_MM:
+            return None
+    else:
+        converged = False
+        for _iteration in range(24):
+            rows: list[tuple[float, float]] = []
+            values: list[float] = []
+            for u, v in offsets:
+                du = u - shift[0]
+                dv = v - shift[1]
+                rows.append(
+                    (-2.0 * du / (semi_1 * semi_1), -2.0 * dv / (semi_2 * semi_2))
+                )
+                values.append((du / semi_1) ** 2 + (dv / semi_2) ** 2 - 1.0)
+            if max(abs(value) for value in values) <= 1e-15:
+                converged = True
+                break
+            a11 = sum(row[0] * row[0] for row in rows) + 1e-15
+            a12 = sum(row[0] * row[1] for row in rows)
+            a22 = sum(row[1] * row[1] for row in rows) + 1e-15
+            b1 = -sum(row[0] * value for row, value in zip(rows, values))
+            b2 = -sum(row[1] * value for row, value in zip(rows, values))
+            determinant = a11 * a22 - a12 * a12
+            if not math.isfinite(determinant) or abs(determinant) <= 1e-300:
+                return None
+            step = (
+                (b1 * a22 - b2 * a12) / determinant,
+                (a11 * b2 - a12 * b1) / determinant,
+            )
+            if math.hypot(step[0], step[1]) > 1e-2:
+                return None
+            shift[0] += step[0]
+            shift[1] += step[1]
+            if math.hypot(shift[0], shift[1]) > 1e-2:
+                return None
+        if not converged:
+            return None
+        for u, v in offsets:
+            du, dv = u - shift[0], v - shift[1]
+            radial = math.sqrt((du / semi_1) ** 2 + (dv / semi_2) ** 2)
+            if abs(radial - 1.0) * min(semi_1, semi_2) > CONIC_ANCHOR_EPS_MM:
+                return None
+        radius = semi_1
+    center = _add(
+        center, _add(_scale(reference, shift[0]), _scale(second, shift[1]))
+    )
+    first = radius if curve.kind == "CIRCLE" else semi_1
+    second_axis = radius if curve.kind == "CIRCLE" else semi_2
+    tolerance = max(
+        ANALYTIC_EDGE_TOLERANCE_MM,
+        surface_a.max_mm + surface_b.max_mm + EDGE_REFIT_TOLERANCE_MM,
+    )
+    if not _verify_conic(
+        chain_points,
+        curve.kind,
+        center,
+        axis,
+        reference,
+        first,
+        second_axis,
+        tolerance,
+    ):
+        return None
+    angles = [
+        _angular_parameter(
+            point, _point(curve.center), axis, reference, first, second_axis
+        )
+        for point in (_point(v_start), *chain_points[1:-1], _point(v_end))
+    ]
+    unwrapped = _unwrapped_angles(angles)
+    sweep = unwrapped[-1] - unwrapped[0]
+    if curve.closed:
+        sweep = 2.0 * math.pi
+    if abs(sweep) > 2.0 * math.pi + 1e-6:
+        return None
+    start_angle = _angular_parameter(
+        _point(v_start), center, axis, reference, first, second_axis
+    )
+    for sample in range(17):
+        theta = start_angle + sweep * sample / 16.0
+        point = _add(
+            center,
+            _add(
+                _scale(reference, first * math.cos(theta)),
+                _scale(second, second_axis * math.sin(theta)),
+            ),
+        )
+        if (
+            _surface_distance(point, surface_a) > tolerance
+            or _surface_distance(point, surface_b) > tolerance
+        ):
+            return None
+    return EdgeCurveGeometry(
+        kind=curve.kind,
+        start=curve.start,
+        end=curve.end,
+        closed=curve.closed,
+        same_sense=curve.same_sense,
+        center=center,
+        axis=axis,
+        reference=reference,
+        semi_axis_1=first,
+        semi_axis_2=second_axis,
+    )
 
 
 def _build_edge_curve_analytic(
