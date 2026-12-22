@@ -309,3 +309,15 @@ def test_a_part_that_is_good_today_has_no_second_try(
     assert export.refusal is None
     assert calls == [3]
     assert "first_refusal" not in export.metadata
+
+
+def test_records_that_cannot_be_read_do_not_touch_the_first_try(
+    tmp_path: Path, monkeypatch
+) -> None:
+    def broken(_data):
+        raise ValueError("a record that nobody expected")
+
+    monkeypatch.setattr(_emitter(), "read_stored_surfaces", broken)
+    export, calls = _emit(tmp_path, monkeypatch, WALL, fails=False)
+    assert export.refusal is None
+    assert calls == [3]
