@@ -387,10 +387,6 @@ def test_dyn125_current_run_is_published_everywhere() -> None:
         assert "instrumented" in text.lower()
         assert "0/1,442" in text
     assert "persisted per row" in exact_page
-    # The landing shows the current run only; the results page quotes this
-    # one as the step before it.
-    results = " ".join(re.sub(r"<[^>]+>", "", RESULTS_PATH.read_text(encoding="utf-8")).split())
-    assert f"up from {exact} four days earlier" in results
 
 
 # --- dyn-192: figures the dyn-175 audit found stale, pinned to the report ---
@@ -548,30 +544,45 @@ def test_stage_3b_big_form_figure_is_the_review_corrected_note_figure() -> None:
     assert "464/650" not in entry["text"]
 
 
-# --- N-401: the current whole-Dev measurement, published everywhere. ---
+# --- dyn-890: the current whole-Dev measurement; N-401 is the one before it. ---
 
 N401_SUMMARY = REPO_ROOT / "docs" / "evidence" / "data" / "n401-dev-summary.csv"
+DYN890_SUMMARY = REPO_ROOT / "docs" / "evidence" / "data" / "dyn890-dev-summary.csv"
 
 
-def test_n401_current_run_is_published_everywhere() -> None:
+def test_n401_superseded_run_stays_published() -> None:
+    _assert_run_is_published(
+        N401_SUMMARY, "n401-dev-parts.csv", (EXACT_STEP_PATH, PROGRESS_PATH, *README_PATHS)
+    )
+    # The landing shows the current run only; the results page quotes this
+    # one as the step before it.
     with N401_SUMMARY.open(newline="", encoding="utf-8") as handle:
+        exact = next(r["exact_ok"] for r in csv.DictReader(handle) if r["row"] == "all_dev_parts")
+    results = " ".join(re.sub(r"<[^>]+>", "", RESULTS_PATH.read_text(encoding="utf-8")).split())
+    assert f"up from {exact} nine days earlier" in results
+
+
+def test_dyn890_current_run_is_published_everywhere() -> None:
+    _assert_run_is_published(
+        DYN890_SUMMARY,
+        "dyn890-dev-parts.csv",
+        (INDEX_PATH, EXACT_STEP_PATH, PROGRESS_PATH, *README_PATHS),
+    )
+
+
+def _assert_run_is_published(summary: Path, parts_csv: str, pages: tuple[Path, ...]) -> None:
+    with summary.open(newline="", encoding="utf-8") as handle:
         rows = {row["row"]: row for row in csv.DictReader(handle)}
     row = rows["all_dev_parts"]
     exact, total = int(row["exact_ok"]), int(row["attempted"])
     assert total == 1381
     rate = f"{float(row['pct']):.2f}"
-    for path in (
-        INDEX_PATH,
-        EXACT_STEP_PATH,
-        PROGRESS_PATH,
-        REPO_ROOT / "README.md",
-        REPO_ROOT / "README.es.md",
-    ):
+    for path in pages:
         text = _flat(path)
-        assert f"{exact}/{total:,}" in text, f"{path.name}: N-401 Dev count missing"
-        assert f"{rate}%" in text, f"{path.name}: N-401 Dev rate missing"
-    assert "n401-dev-parts.csv" in EXACT_STEP_PATH.read_text(encoding="utf-8")
-    assert "n401-dev-parts.csv" in PROGRESS_PATH.read_text(encoding="utf-8")
+        assert f"{exact}/{total:,}" in text, f"{path.name}: {summary.name} Dev count missing"
+        assert f"{rate}%" in text, f"{path.name}: {summary.name} Dev rate missing"
+    assert parts_csv in EXACT_STEP_PATH.read_text(encoding="utf-8")
+    assert parts_csv in PROGRESS_PATH.read_text(encoding="utf-8")
 
 
 # --- N-942: fitness/baselines.json, the locked headline figures. ---
@@ -580,8 +591,8 @@ BASELINES_PATH = REPO_ROOT / "fitness" / "baselines.json"
 README_PATHS = (REPO_ROOT / "README.md", REPO_ROOT / "README.es.md")
 
 #: The landing quotes no parity figure (dated, see the parity pins below) and
-#: no superseded run (dyn-125 is on the exact STEP page); both READMEs do.
-SITE_QUOTES_NO = {"parity-rust", "parity-wasm", "exact-dev-dyn125"}
+#: no superseded run (dyn-125 and N-401 are on the exact STEP page); both READMEs do.
+SITE_QUOTES_NO = {"parity-rust", "parity-wasm", "exact-dev-dyn125", "exact-dev-n401"}
 
 
 def baselines() -> dict[str, dict]:
@@ -606,7 +617,7 @@ def _flat(path: Path) -> str:
 def test_baselines_are_the_issue_set_with_sources_that_exist() -> None:
     base = baselines()
     assert set(base) == {
-        "L1-dev", "L2-dev", "L3-decoded", "exact-dev", "exact-dev-dyn125",
+        "L1-dev", "L2-dev", "L3-decoded", "exact-dev", "exact-dev-n401", "exact-dev-dyn125",
         "parity-rust", "parity-wasm",
     }
     for b in base.values():
@@ -666,10 +677,11 @@ def _summary_all_dev(path: Path) -> tuple[int, int]:
 
 def test_exact_and_parity_baselines_are_their_committed_data() -> None:
     base = baselines()
-    for key in ("exact-dev", "exact-dev-dyn125"):
+    for key in ("exact-dev", "exact-dev-n401", "exact-dev-dyn125"):
         b = base[key]
         assert (b["count"], b["total"]) == _summary_all_dev(REPO_ROOT / b["source"]["data"]), key
-    assert base["exact-dev"]["source"]["data"] == N401_SUMMARY.relative_to(REPO_ROOT).as_posix()
+    assert base["exact-dev"]["source"]["data"] == DYN890_SUMMARY.relative_to(REPO_ROOT).as_posix()
+    assert base["exact-dev-n401"]["source"]["data"] == N401_SUMMARY.relative_to(REPO_ROOT).as_posix()
     assert base["exact-dev-dyn125"]["source"]["data"] == DYN125_SUMMARY.relative_to(REPO_ROOT).as_posix()
 
     rust = base["parity-rust"]
