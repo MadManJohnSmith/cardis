@@ -1,6 +1,8 @@
 <div align="center">
 
-# catpart-parser
+# CARDIS
+
+*CAD And Relative Dimensions In Solids*. Se publicó primero como catpart-parser.
 
 **Lee archivos `.CATPart` y `.CATProduct` de CATIA V5 sin CATIA.**
 
@@ -8,13 +10,13 @@ Un lector libre y de código abierto del formato binario cerrado de CATIA:
 una biblioteca de Python con herramientas de línea de comandos, y un visor
 en el navegador hecho en Rust y WebAssembly.
 
-[![CI](https://github.com/MadManJohnSmith/catpart-parser/actions/workflows/ci.yml/badge.svg)](https://github.com/MadManJohnSmith/catpart-parser/actions/workflows/ci.yml)
+[![CI](https://github.com/MadManJohnSmith/cardis/actions/workflows/ci.yml/badge.svg)](https://github.com/MadManJohnSmith/cardis/actions/workflows/ci.yml)
 [![Licencia: AGPL-3.0 / Comercial](https://img.shields.io/badge/licencia-AGPL--3.0%20%2F%20Comercial-blue.svg)](LICENSE)
 [![Python ≥ 3.11](https://img.shields.io/badge/python-%E2%89%A53.11-blue.svg)](pyproject.toml)
 
-[**Abrir el visor**](https://madmanjohnsmith.github.io/catpart-parser/viewer/viewer.html) ·
-[Demo del submarino](https://madmanjohnsmith.github.io/catpart-parser/viewer/viewer.html?flatAssembly=assets/s42/assembly.json) ·
-[Sitio del proyecto](https://madmanjohnsmith.github.io/catpart-parser/) ·
+[**Abrir el visor**](https://madmanjohnsmith.github.io/cardis/viewer/viewer.html) ·
+[Demo del submarino](https://madmanjohnsmith.github.io/cardis/viewer/viewer.html?flatAssembly=assets/s42/assembly.json) ·
+[Sitio del proyecto](https://madmanjohnsmith.github.io/cardis/) ·
 [English](README.md)
 
 </div>
@@ -33,14 +35,14 @@ desciframos: [Nuestro método](docs/architecture.md#our-method).
 
 ## Dónde estamos
 
-[![L1 clean-parse (Dev)](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/MadManJohnSmith/catpart-parser/gh-pages/fitness-latest.json)](https://github.com/MadManJohnSmith/catpart-parser/blob/main/fitness/history.jsonl)
+[![L1 clean-parse (Dev)](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/MadManJohnSmith/cardis/gh-pages/fitness-latest.json)](https://github.com/MadManJohnSmith/cardis/blob/main/fitness/history.jsonl)
 
 | Qué medimos | Resultado |
 |---|---|
 | Leer la estructura y los metadatos del archivo | **1,745/1,751** archivos (99.66%) |
 | Exportar una malla 3D | **1,280/1,381** piezas (92.69%) |
 | Exportar malla de piezas nunca usadas en el desarrollo | **292/319 (91.54%)** |
-| El mismo resultado en Python, Rust y el navegador | **3,266/3,266** (Rust) · **1,442/1,442** (navegador) |
+| El mismo resultado en Python, Rust y el navegador | **3,266/3,266** (Rust) · **1,442/1,442** (navegador) el 2026-11-29; una revisión del 2026-12-15 encontró que Rust coincide en 1,362/1,381 piezas Dev ([dyn-829](docs/evidence/2026-12-15-dyn-829-n603-polyline-display.md#parity)) |
 | Construir sólidos CAD exactos (STEP, investigación) | **609/1,381** piezas (44.10%) |
 | Reconocer los tipos de forma que guarda CATIA | **14 decodificados** de 23 tipos; 3 descartados, 6 aún abiertos |
 | Coincidir con las caras de CATIA en un modelo de referencia | **0/9** archivos (meta: 5) |
@@ -63,11 +65,15 @@ evidencia: [Resultados completos](docs/results.md).</sub>
 
 | Herramienta | Qué obtienes |
 |---|---|
-| `catpart-inspect` | La estructura y los metadatos del archivo en JSON |
-| `catpart-export` | Una malla 3D (PLY) y un reporte de lo que se decodificó, se omitió o se dedujo |
-| `catpart-describe` | Un resumen legible: unidades, tamaño, operaciones, parámetros, instancias del ensamble |
-| `catpart-diff` | Qué cambió entre dos versiones de un archivo |
-| [Visor en el navegador](https://madmanjohnsmith.github.io/catpart-parser/viewer/viewer.html) | Suelta una pieza o un ensamble completo y míralo en 3D; no se sube nada |
+| `cardis-inspect` | La estructura y los metadatos del archivo en JSON |
+| `cardis-export` | Una malla 3D (PLY) y un reporte de lo que se decodificó, se omitió o se dedujo |
+| `cardis-describe` | Un resumen legible: unidades, tamaño, operaciones, parámetros, instancias del ensamble |
+| `cardis-diff` | Qué cambió entre dos versiones de un archivo |
+| [Visor en el navegador](https://madmanjohnsmith.github.io/cardis/viewer/viewer.html) | Suelta una pieza o un ensamble completo y míralo en 3D; no se sube nada |
+
+Las herramientas se llamaban `catpart-inspect`, `catpart-export`, etc., y esos
+nombres siguen funcionando. El paquete de Python es `cardis` y el código lo
+importa como `catpart`.
 
 Cómo encajan las piezas: [Cómo está hecho](docs/architecture.md).
 
@@ -75,13 +81,13 @@ Cómo encajan las piezas: [Cómo está hecho](docs/architecture.md).
 
 ```console
 $ pip install .
-$ catpart-inspect model.CATPart              # estructura y metadatos
-$ catpart-export model.CATPart -o mesh.ply   # malla 3D + reporte de exportación
-$ catpart-diff A.CATPart B.CATPart --json    # qué cambió
+$ cardis-inspect model.CATPart              # estructura y metadatos
+$ cardis-export model.CATPart -o mesh.ply   # malla 3D + reporte de exportación
+$ cardis-diff A.CATPart B.CATPart --json    # qué cambió
 ```
 
 Necesita Python 3.11 o más reciente; ni CATIA ni licencia. O sin instalar
-nada, suelta un archivo en el [visor](https://madmanjohnsmith.github.io/catpart-parser/viewer/viewer.html).
+nada, suelta un archivo en el [visor](https://madmanjohnsmith.github.io/cardis/viewer/viewer.html).
 Para trabajar en el código: [Cómo contribuir](CONTRIBUTING.md).
 
 ## Lo que aún falta
@@ -111,15 +117,15 @@ Detalles y evidencia de cada punto: [Resultados completos](docs/results.md).
 ## Hacia dónde va
 
 - **A corto plazo:** cerrar la brecha en cada cifra publicada
-  ([#798](https://github.com/MadManJohnSmith/catpart-parser/issues/798)):
+  ([#798](https://github.com/MadManJohnSmith/cardis/issues/798)):
   llevar la exportación de mallas hacia su techo medido de 96.52%, más
   sólidos exactos, y coincidir con las caras de CATIA en el modelo de
-  referencia ([#83](https://github.com/MadManJohnSmith/catpart-parser/issues/83)).
+  referencia ([#83](https://github.com/MadManJohnSmith/cardis/issues/83)).
 - **A largo plazo:** un agente que pueda revisar, comparar, editar y crear
-  archivos de CATIA ([#81](https://github.com/MadManJohnSmith/catpart-parser/issues/81)).
+  archivos de CATIA ([#81](https://github.com/MadManJohnSmith/cardis/issues/81)).
   Comparar ya funciona; escribir archivos que CATIA acepte todavía no.
 - **Más cobertura:** más archivos públicos de prueba y versiones más nuevas
-  de CATIA ([#929](https://github.com/MadManJohnSmith/catpart-parser/issues/929)).
+  de CATIA ([#929](https://github.com/MadManJohnSmith/cardis/issues/929)).
 
 Plan completo y estado: [Roadmap](docs/ROADMAP.md).
 
@@ -144,7 +150,7 @@ cuenta con su respaldo.
 
 Copyright © 2026 Alan Daniel Salas Parada.
 
-catpart-parser tiene licencia dual: puedes usarlo bajo la
+CARDIS tiene licencia dual: puedes usarlo bajo la
 [GNU AGPL-3.0-only](LICENSE), o bajo una
 [licencia comercial](COMMERCIAL.md) para uso propietario o de código cerrado
 sin las obligaciones copyleft de la AGPL. Para una licencia comercial,

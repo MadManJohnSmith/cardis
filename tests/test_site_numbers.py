@@ -1,27 +1,27 @@
-"""The public site's hard-coded fitness quotes, pinned to the committed row.
+"""The public site's fitness quotes, pinned to the committed rows.
 
-``site/index.html`` carries the L1 headline as static markup; the L2 Dev
-percentage carries a static fallback from the committed row and is
-rewritten live from the embedded history payload (``site/fitness.js``). The rest is hand-written, so it drifts
-silently: the L2 held-out tile kept ``90.16% / 55 of 61`` for the whole
+The landing (``site/index.html``) and the results page (``site/results.html``)
+print their headline figures in ``<span data-fig="...">`` cells: each cell
+carries the committed value as text, so the pages read right without
+JavaScript, and ``site/figures.js`` rewrites it live from the published
+history (``site/fitness.js``). The rest is hand-written, so it drifts
+silently: the old held-out tile kept ``90.16% / 55 of 61`` for the whole
 stage-15 landing even though run ``20261113T231506Z-c2ab64`` moved the
 scalar to ``56/61``.
 
-This pin reads every displayed L1/L2 number from the last accepted row of
-``fitness/history.jsonl`` — the committed source the rest of the ladder
-already trusts — and fails the gate when a new accepted row is not
-mirrored on the site. The L3 close is pinned the same way: the roadmap
-pill and its support line quote the last row's ``L3`` block
-(``resolved``/``total`` and every ``by_outcome`` count), and L3 is
-construct coverage, never a fitness percentage, and it is printed as its
-decoded/negative/open split (never "N/N resolved"). The chart legend and the
-L2 Dev caption are pinned to the original 80% bar and the 74.80% Phase 4
-re-adjustment; the current rate is never called a bar.
+These pins read every displayed L1/L2/L3 figure from the last accepted row
+of ``fitness/history.jsonl`` (and baseline B from its own series), the
+committed sources the rest of the ladder already trusts, and fail the gate
+when a new accepted row is not mirrored on the site. L3 is construct
+coverage, never a fitness percentage, and it is printed as its
+decoded/negative/open split (never "N/N resolved"). The progress chart's
+legend keeps the original 80% target and the 74.80% Phase 4 re-adjustment;
+the current rate is never called a target or a bar.
 Corpus-free by construction: the history and the pages are both committed
 artifacts.
 
 Formatting follows the pages' own convention: percentages to two
-decimals, pass/total counts with thousands separators on the index tiles.
+decimals, counts with thousands separators.
 """
 
 from __future__ import annotations
@@ -41,31 +41,21 @@ from catpart.fitness.history import load_last_accepted_row
 REPO_ROOT = Path(__file__).resolve().parents[1]
 HISTORY_PATH = REPO_ROOT / "fitness" / "history.jsonl"
 INDEX_PATH = REPO_ROOT / "site" / "index.html"
+RESULTS_PATH = REPO_ROOT / "site" / "results.html"
 GRIND_PATH = REPO_ROOT / "site" / "grind.html"
+FIGURES_PATH = REPO_ROOT / "site" / "figures.js"
+#: Every page that prints ``data-fig`` cells, both languages.
+FIG_PAGES = (
+    INDEX_PATH,
+    RESULTS_PATH,
+    GRIND_PATH,
+    REPO_ROOT / "site" / "es" / "index.html",
+    REPO_ROOT / "site" / "es" / "results.html",
+)
 PUBLISH_PATH = REPO_ROOT / "scripts" / "publish_fitness.py"
 
-#: One index stat tile: label, value cell (the unit span carries the '%'),
-#: detail line. Pages never nest markup inside these three cells.
-_STAT = re.compile(
-    r'<div class="stat"><div class="k">(?P<label>[^<]+)</div>'
-    r'<div class="v[^"]*"[^>]*>(?P<value>[^<]*)<span class="unit">%</span></div>'
-    r'<div class="d">(?P<detail>[^<]*)</div></div>'
-)
-
-#: The roadmap's L3 support paragraph, captured as markup so the close-note
-#: href is pinned alongside its visible text.
-_L3_STATUS = re.compile(
-    r'<p class="section-sub" id="l3-status">(?P<html>.*?)</p>', re.S
-)
-
-#: ``by_outcome`` keys as the support line spells them.
-_L3_OUTCOME_LABEL = {
-    "decoded": "decoded",
-    "documented-negative": "documented negative",
-    "documented-open": "documented open",
-    "candidate": "candidate",
-    "pending-merge": "pending-merge",
-}
+#: One live figure cell: ``<span data-fig="l2.pct">92.69</span>``.
+_FIG = re.compile(r'<span data-fig="(?P<key>[a-z0-9]+\.[a-z]+)">(?P<value>[^<]*)</span>')
 
 #: The Phase 4 acceptance bar as the ROADMAP wrote it before the
 #: pre-authorized revision (``docs/ROADMAP.md``, Phase 4 acceptance).
@@ -77,14 +67,6 @@ L2_ORIGINAL_BAR = 80
 #: site printing "bar re-adjusted 90.30%", which these pins now forbid.
 L2_READJUSTED_BAR = "74.80"
 L2_READJUSTED_DATE = "2026-11-13"
-
-#: The held-out split's composition (one repository, two releases), quoted
-#: next to its rate so the number is not read as a corpus-wide holdout.
-HELD_OUT_SCOPE = "one repository (Guilherme115/Motor-V6, R20/R21)"
-
-#: Dated Phase 7 close-out baseline; post-v1 exact STEP has its own status.
-EXACT_STEP_SOLIDS_BASELINE = "Phase 7 close-out baseline: 0/1,442 exact STEP solids"
-
 
 def pct(rate: float) -> str:
     """A rate as the pages print it: two decimals, never a bare fraction."""
@@ -102,65 +84,127 @@ def last_row() -> dict:
     return row
 
 
-def l3_status(page: str) -> tuple[str, str]:
-    """The L3 support paragraph: (visible text, raw markup)."""
-    match = _L3_STATUS.search(page)
-    assert match, f"{INDEX_PATH}: the L3 status paragraph changed shape"
-    html = match.group("html")
-    text = " ".join(re.sub(r"<[^>]+>", " ", html).split())
-    return text, html
+def _heldout_v2_row() -> dict:
+    lines = [ln for ln in HELDOUT_V2_HISTORY.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    return json.loads(lines[-1])
 
 
-def stat_tiles(page: str) -> dict[str, tuple[str, str]]:
-    tiles = {
-        match.group("label").strip(): (match.group("value"), match.group("detail"))
-        for match in _STAT.finditer(page)
-    }
-    assert tiles, f"{INDEX_PATH}: no stat tiles parsed — the tile markup changed shape"
-    return tiles
-
-
-def test_l1_tile_quotes_the_last_accepted_row() -> None:
-    l1 = last_row()["scalars"]["L1"]
-    dev, held_out = l1["dev"], l1["held-out"]
-    value, detail = stat_tiles(INDEX_PATH.read_text(encoding="utf-8"))["L1 clean-parse (Dev)"]
-
-    assert value == pct(dev["rate"])
-    assert detail == (
-        f"{num(dev['clean'])} / {num(dev['total'])} files"
-        f" · held-out {held_out['clean']}/{held_out['total']}"
-    )
-
-
-def test_l2_held_out_tile_quotes_the_last_accepted_row() -> None:
-    # The tile that drifted: static percentage plus pass/total prose.
+def expected_figures() -> dict[str, str]:
+    """Every ``data-fig`` key, computed from the committed rows and printed
+    the way the pages print it (independently of figures.js)."""
     row = last_row()
-    l2 = row["scalars"]["L2"]
-    held_out = l2["held-out"]
-    value, detail = stat_tiles(INDEX_PATH.read_text(encoding="utf-8"))["L2 held-out"]
+    scalars, day = row["scalars"], row["timestamp"][:10]
+    l1, l2, held_out, l3 = (
+        scalars["L1"]["dev"], scalars["L2"]["dev"], scalars["L2"]["held-out"], scalars["L3"],
+    )
+    v2 = _heldout_v2_row()
+    base = baselines()
+    prev = next(b for b in base.values() if b.get("superseded_by") == "exact-dev")
+    return {
+        "l1.clean": num(l1["clean"]), "l1.total": num(l1["total"]),
+        "l1.pct": pct(l1["rate"]), "l1.date": day,
+        "l2.pass": num(l2["pass"]), "l2.total": num(l2["total"]), "l2.pct": pct(l2["rate"]),
+        "l2.fail": num(l2["total"] - l2["pass"]), "l2.date": day,
+        "ho.pass": num(held_out["pass"]), "ho.total": num(held_out["total"]),
+        "l3.decoded": num(l3["by_outcome"]["decoded"]),
+        "l3.negative": num(l3["by_outcome"]["documented-negative"]),
+        "l3.open": num(l3["by_outcome"]["documented-open"]),
+        "l3.total": num(l3["total"]),
+        "v2.pass": num(v2["L2"]["pass"]), "v2.total": num(v2["L2"]["total"]),
+        "v2.pct": pct(v2["L2"]["pass"] / v2["L2"]["total"]),
+        "v2.owners": num(v2["owners"]), "v2.date": v2["timestamp"][:10],
+        "exact.count": num(base["exact-dev"]["count"]), "exact.total": num(base["exact-dev"]["total"]),
+        "exact.pct": base["exact-dev"]["pct"], "exact.date": base["exact-dev"]["measured"],
+        "exact.prev": num(prev["count"]),
+    }
 
-    assert value == pct(held_out["rate"])
+
+def figures(path: Path) -> list[tuple[str, str]]:
+    return [(m.group("key"), m.group("value")) for m in _FIG.finditer(path.read_text(encoding="utf-8"))]
+
+
+def test_every_figure_cell_carries_the_committed_value() -> None:
+    # The static text of each live cell is what a reader without JavaScript
+    # sees, so it must already be the committed value, on every page and in
+    # both languages.
+    want = expected_figures()
+    for path in FIG_PAGES:
+        cells = figures(path)
+        assert cells, f"{path}: no data-fig cells found"
+        for key, value in cells:
+            assert key in want, f"{path.name}: unknown figure {key!r}"
+            assert value == want[key], f"{path.relative_to(REPO_ROOT)}: {key} shows {value}, the committed row says {want[key]}"
+    landing = {key for key, _ in figures(INDEX_PATH)}
+    assert {"l1.pct", "l1.clean", "l1.total", "l2.pct", "l2.pass", "l2.total",
+            "ho.pass", "ho.total", "v2.pass", "v2.total", "l3.decoded"} <= landing
+
+
+def test_l2_held_out_quote_names_its_scope_and_no_regression() -> None:
+    # The legacy held-out split is one repository: the landing names it next
+    # to the figure so the number is not read as a corpus-wide holdout.
+    row = last_row()
     assert not row["no_regret"]["l2_held_out_fell"]
-    assert detail == (
-        f"{held_out['pass']} / {held_out['total']} parts · {HELD_OUT_SCOPE}"
-        " · no regression"
+    page = INDEX_PATH.read_text(encoding="utf-8")
+    card = re.search(r'<div class="pcard"><h3>Motor-V6 engine</h3>(.*?)</div>', page, re.S)
+    assert card, f"{INDEX_PATH}: the Motor-V6 card changed shape"
+    assert "Guilherme115/Motor-V6" in card.group(1)
+    assert 'data-fig="ho.pass"' in card.group(1) and 'data-fig="ho.total"' in card.group(1)
+    assert "never used to tune" in card.group(1)
+
+
+def test_the_current_rate_is_never_called_a_bar_or_target() -> None:
+    rate = pct(last_row()["scalars"]["L2"]["dev"]["rate"])
+    for path in (*FIG_PAGES, REPO_ROOT / "site" / "exact-step.html"):
+        text = " ".join(re.sub(r"<[^>]+>", " ", path.read_text(encoding="utf-8")).split())
+        assert "bar re-adjusted" not in text, path.name
+        assert f"{rate}% target" not in text and f"{rate}% bar" not in text, path.name
+        assert "acceptance bar 80%" not in text, path.name
+
+
+def _render_figures(fitness_js: str, page: str) -> dict[str, str]:
+    """Run the published fitness.js and site/figures.js in node against a
+    stub DOM built from the page's cells; return what each cell ends up as."""
+    cells = [{"key": m.group("key"), "text": m.group("value")} for m in _FIG.finditer(page)]
+    harness = (
+        "const window = {};\n"
+        f"const cells = {json.dumps(cells)};\n"
+        "const nodes = cells.map(c => ({ textContent: c.text, getAttribute: () => c.key }));\n"
+        "const document = { querySelectorAll: sel => sel === '[data-fig]' ? nodes : [] };\n"
+        + fitness_js
+        + "\n"
+        + FIGURES_PATH.read_text(encoding="utf-8")
+        + "\nprocess.stdout.write(JSON.stringify(nodes.map((n, i) => [cells[i].key, n.textContent])));\n"
     )
-
-
-def test_l2_dev_tile_has_a_static_fallback_from_the_committed_row() -> None:
-    # The value cell carries the committed rate so the page reads without
-    # JavaScript; fitness.js overwrites it live (pinned below). The caption
-    # is static and must match the committed row.
-    l2 = last_row()["scalars"]["L2"]
-    dev = l2["dev"]
-    value, detail = stat_tiles(INDEX_PATH.read_text(encoding="utf-8"))["L2 geometry-sanity (Dev)"]
-
-    assert value == pct(dev["rate"])
-    assert detail == (
-        f"{num(dev['pass'])} / {num(dev['total'])} parts · non-empty mesh"
-        f" · bar {L2_READJUSTED_BAR}% ({L2_READJUSTED_DATE}), original {L2_ORIGINAL_BAR}%"
+    done = subprocess.run(
+        ["node", "-e", harness], capture_output=True, text=True, timeout=30, check=False
     )
-    assert "bar re-adjusted" not in detail, "the current rate is not a bar"
+    assert done.returncode == 0, done.stderr
+    return dict(json.loads(done.stdout))
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_figures_js_fills_the_cells_from_the_live_history() -> None:
+    # The live source: the published history document, not the static copy.
+    publish = _publish_module()
+    runs = publish._accepted_runs(publish.read_history(HISTORY_PATH))
+    files = publish._site_files(REPO_ROOT, runs)
+    page = files["index.html"].decode("utf-8")
+    shown = _render_figures(files["fitness.js"].decode("utf-8"), page)
+    want = expected_figures()
+    assert shown and all(shown[k] == want[k] for k in shown), shown
+
+    # Proven live, not coincidentally equal to the fallback: a different
+    # payload rewrites the cell to its own rate.
+    doc = publish._history_document(runs)
+    doc["runs"][-1]["l2"]["dev"]["pct"] = 12.345
+    fake = "window.FITNESS_HISTORY = " + json.dumps(doc) + ";"
+    assert _render_figures(fake, page)["l2.pct"] == "12.35"
+
+    # Unpublished (null history and null baseline B): the static text stays.
+    unpublished = (REPO_ROOT / "site" / "fitness.js").read_text(encoding="utf-8")
+    assert _render_figures(unpublished, page) == {
+        m.group("key"): m.group("value") for m in _FIG.finditer(page)
+    }
 
 
 def _publish_module():
@@ -170,136 +214,68 @@ def _publish_module():
     return module
 
 
-def _render_stat_l2(fitness_js: str, page: str) -> str:
-    """Run the published fitness.js and the index's inline script in node
-    against a stub DOM; return what ends up in ``#stat-l2``."""
-    tag = '<script src="common.js"></script>'
-    inline = page[page.index(tag) + len(tag) :]
-    inline = inline[inline.index("<script>") + len("<script>") : inline.index("</script>")]
-    harness = (
-        "const window = {}; const els = {'stat-l2': {innerHTML: 'STATIC'}};\n"
-        "const document = {getElementById: (id) => els[id] || null};\n"
-        + fitness_js
-        + "\n"
-        + inline
-        + "\nprocess.stdout.write(els['stat-l2'].innerHTML);\n"
-    )
-    done = subprocess.run(
-        ["node", "-e", harness], capture_output=True, text=True, timeout=30, check=False
-    )
-    assert done.returncode == 0, done.stderr
-    return done.stdout
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_fitness_js_overwrites_the_l2_dev_cell_from_the_live_history() -> None:
-    # The live source: the published history document, not the static copy.
-    publish = _publish_module()
-    runs = publish._accepted_runs(publish.read_history(HISTORY_PATH))
-    files = publish._site_files(REPO_ROOT, runs)
-    page = files["index.html"].decode("utf-8")
-    shown = _render_stat_l2(files["fitness.js"].decode("utf-8"), page)
-    assert shown == f'{pct(last_row()["scalars"]["L2"]["dev"]["rate"])}<span class="unit">%</span>'
-
-    # Proven live, not coincidentally equal to the fallback: a different
-    # payload rewrites the cell to its own rate.
-    doc = publish._history_document(runs)
-    doc["runs"][-1]["l2"]["dev"]["pct"] = 12.345
-    fake = "window.FITNESS_HISTORY = " + json.dumps(doc) + ";"
-    assert _render_stat_l2(fake, page) == '12.35<span class="unit">%</span>'
-
-    # Unpublished (null history): the static fallback stays.
-    unpublished = (REPO_ROOT / "site" / "fitness.js").read_text(encoding="utf-8")
-    assert _render_stat_l2(unpublished, page) == "STATIC"
-
-
-def test_l3_pill_and_support_quote_the_last_accepted_l3_row() -> None:
-    # L3 is construct coverage, not a corpus percentage: the pill and the
-    # support line mirror the resolved/total and by_outcome block of the
-    # last accepted row (Phase 7 closed on run 20261118T171127Z-0882ce).
+def test_l3_is_printed_as_its_split_never_as_a_percentage() -> None:
+    # L3 is construct coverage, not a corpus percentage: the results card
+    # and the landing print the decoded/negative/open split of the last
+    # accepted row (Phase 7 closed on run 20261118T171127Z-0882ce).
     l3 = last_row()["scalars"].get("L3")
     assert l3 is not None, "the last accepted row carries no L3 block to quote"
-    page = INDEX_PATH.read_text(encoding="utf-8")
-    resolved, total = l3["resolved"], l3["total"]
-
     by = l3["by_outcome"]
-    assert by["decoded"] + by["documented-negative"] + by["documented-open"] == resolved
-    assert (
-        f'<span class="pill good">{by["decoded"]} decoded · {by["documented-negative"]} negative'
-        f' · {by["documented-open"]} open · {EXACT_STEP_SOLIDS_BASELINE}</span>'
-    ) in page
-    assert f"{resolved}/{total} resolved" not in page, (
-        "'resolved' reads as done; print the decoded/negative/open split instead"
-    )
-
-    text, html = l3_status(page)
-    assert f"L3 construct coverage of the {total} frozen constructs" in text
-    assert "recognized from CATIA's stored tessellation, not read as exact B-rep records" in text
-    for key, label in _L3_OUTCOME_LABEL.items():
-        count = l3["by_outcome"][key]
-        assert f"{count} {label}" in text, (
-            f"the L3 support line does not quote {key}={count}"
+    assert by["decoded"] + by["documented-negative"] + by["documented-open"] == l3["resolved"]
+    for path in FIG_PAGES:
+        text = path.read_text(encoding="utf-8")
+        assert f"{l3['resolved']}/{l3['total']} resolved" not in text, (
+            "'resolved' reads as done; print the decoded/negative/open split instead"
         )
+    page = RESULTS_PATH.read_text(encoding="utf-8")
+    card = re.search(r'<article class="r research">\s*<div class="big"><span data-fig="l3\.decoded">.*?</article>', page, re.S)
+    assert card, f"{RESULTS_PATH}: the L3 card changed shape"
+    html = card.group(0)
+    for key in ("l3.decoded", "l3.negative", "l3.open", "l3.total"):
+        assert f'data-fig="{key}"' in html, key
+    text = " ".join(re.sub(r"<[^>]+>", " ", html).split())
     assert "%" not in text, "L3 is construct coverage; never print it as a percentage"
-    assert "Phase 7 close-out measured 0/1,442 exact STEP solids on 2026-11-18" in text
-    assert "later dyn-125 whole-Dev result is on the exact STEP progress page" in text
-    assert "later dyn-125 whole-Dev result is on the exact STEP progress page" in text
-    assert "docs/evidence/2026-11-18-phase7-close.md" in html
+    assert f"CATIA stores geometry as {l3['total']} kinds of records" in text
+    assert "recognized from CATIA's stored triangles, not read as exact records" in text
+    assert re.search(r'<span data-fig="l3\.decoded">\d+</span> decoded</b>', INDEX_PATH.read_text(encoding="utf-8"))
 
 
 def test_l2_legend_names_the_original_bar_and_its_readjustment() -> None:
-    # The legend called 80% the live acceptance bar while the L2 tile said
-    # the bar had been re-adjusted — two contradictory claims about the
-    # same scalar. Keep the original bar's name, print the re-adjustment
-    # from the last accepted row, and keep the held-out population current.
+    # The chart legend keeps the original 80% target and prints the
+    # re-adjustment with its date; the held-out and Dev populations it
+    # labels are the last accepted row's.
     l2 = last_row()["scalars"]["L2"]
     dev, held_out = l2["dev"], l2["held-out"]
-    page = INDEX_PATH.read_text(encoding="utf-8")
-
-    assert (
-        f"original {L2_ORIGINAL_BAR}% bar · re-adjusted to {L2_READJUSTED_BAR}%"
-        f" at the Phase 4 close ({L2_READJUSTED_DATE})"
-    ) in page
-    assert f"re-adjusted to {pct(dev['rate'])}%" not in page
-    assert "acceptance bar 80%" not in page
-    assert f"L2 held-out ({held_out['total']} parts)" in page
-
-
-def test_roadmap_pill_and_chart_legends_quote_the_committed_populations() -> None:
-    # The L2 roadmap row and the two chart legend entries are the other
-    # static quotes of the same scalar's pass/total pairs.
-    l2 = last_row()["scalars"]["L2"]
-    dev, held_out = l2["dev"], l2["held-out"]
-    page = INDEX_PATH.read_text(encoding="utf-8")
-
-    assert f'<span class="pill good">{pct(dev["rate"])}% current</span>' in page
-    assert f"L2 dev ({num(dev['total'])} parts)" in page
-    assert f"L2 held-out ({held_out['total']} parts)" in page
+    page = GRIND_PATH.read_text(encoding="utf-8")
+    legend = re.search(r'<div class="legend">(.*?)</div>', page, re.S)
+    assert legend, f"{GRIND_PATH}: the chart legend changed shape"
+    text = " ".join(re.sub(r"<[^>]+>", " ", legend.group(1)).split())
+    assert f"Original {L2_ORIGINAL_BAR}% target" in text
+    assert f"{L2_READJUSTED_BAR}% target set at the Phase 4 close ({L2_READJUSTED_DATE})" in text
+    assert f"{pct(dev['rate'])}%" not in text, "the current rate is not a target"
+    assert f"Dev parts ({num(dev['total'])})" in text
+    assert f"Held-out parts ({held_out['total']})" in text
 
 
-def test_every_static_percentage_on_the_index_is_in_the_committed_row() -> None:
-    # The drift shape is a percentage from an older accepted row left
-    # behind next to the current one. Whatever the markup grows, every
-    # stat value and roadmap pill must still be one of the scalars the
-    # last accepted row records.
+def test_every_headline_percentage_is_a_committed_figure() -> None:
+    # The drift shape is a percentage from an older run left behind next to
+    # the current one. Every big two-decimal percentage on the landing and
+    # the results page must be one the committed sources record.
     scalars = last_row()["scalars"]
+    v2 = _heldout_v2_row()["L2"]
     known = {
         pct(scalars["L1"]["dev"]["rate"]),
-        pct(scalars["L1"]["held-out"]["rate"]),
         pct(scalars["L2"]["dev"]["rate"]),
-        pct(scalars["L2"]["held-out"]["rate"]),
+        pct(v2["pass"] / v2["total"]),
+        baselines()["exact-dev"]["pct"],
     }
-    page = INDEX_PATH.read_text(encoding="utf-8")
-    displayed = set(
-        re.findall(r'<div class="v[^"]*"[^>]*>(\d+\.\d{2})<span class="unit">%</span>', page)
-        + re.findall(r'<span class="pill[^"]*">(\d+\.\d{2})%', page)
-    )
-
-    assert displayed, "no static percentages found on site/index.html"
-    assert displayed <= known, (
-        f"site/index.html displays {sorted(displayed - known)} from an older "
-        f"accepted row; the last accepted row records {sorted(known)}"
-    )
+    for path in FIG_PAGES[:2]:
+        page = path.read_text(encoding="utf-8")
+        shown = set(re.findall(
+            r'<div class="(?:n|big)">(?:<span data-fig="[^"]+">)?(\d+\.\d{2})(?:</span>)?<small>%', page
+        ))
+        assert shown, f"{path.name}: no headline percentages found"
+        assert shown <= known, f"{path.name} displays {sorted(shown - known)}; committed: {sorted(known)}"
 
 
 def test_grind_headline_quotes_the_last_accepted_l2_rate() -> None:
@@ -341,8 +317,9 @@ def test_baseline_b_is_quoted_from_its_own_series() -> None:
     lines = [ln for ln in HELDOUT_V2_HISTORY.read_text(encoding="utf-8").splitlines() if ln.strip()]
     row = __import__("json").loads(lines[-1])
     l1, l2 = row["L1"], row["L2"]
-    page = INDEX_PATH.read_text(encoding="utf-8")
-    assert f"<td>{l1['clean']}/{l1['total']}</td><td>{l2['pass']}/{l2['total']}</td><td>{row['run_id']}" in page
+    # The site's baseline B cells (v2.*) are pinned with every other figure
+    # cell in test_every_figure_cell_carries_the_committed_value.
+    assert l1["clean"] == l1["total"]
     readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
     assert f"**{l2['pass']}/{l2['total']} ({pct(l2['rate'])}%)**" in readme
     # The README links to docs/results.md, which names the run beside the figure.
@@ -372,7 +349,6 @@ def test_dyn125_current_run_is_published_everywhere() -> None:
     exact, total = int(row["exact_ok"]), int(row["attempted"])
     rate = f"{float(row['pct']):.2f}"
     surfaces = {
-        "site/index.html": INDEX_PATH,
         "site/exact-step.html": EXACT_STEP_PATH,
         "docs/exact-step-progress.md": PROGRESS_PATH,
         "README.md": REPO_ROOT / "README.md",
@@ -411,8 +387,10 @@ def test_dyn125_current_run_is_published_everywhere() -> None:
         assert "instrumented" in text.lower()
         assert "0/1,442" in text
     assert "persisted per row" in exact_page
-    index = INDEX_PATH.read_text(encoding="utf-8")
-    assert "530/1,381" in index
+    # The landing shows the current run only; the results page quotes this
+    # one as the step before it.
+    results = " ".join(re.sub(r"<[^>]+>", "", RESULTS_PATH.read_text(encoding="utf-8")).split())
+    assert f"up from {exact} four days earlier" in results
 
 
 # --- dyn-192: figures the dyn-175 audit found stale, pinned to the report ---
@@ -453,11 +431,11 @@ def _dev_l2_population(report: dict) -> list[dict]:
 
 def test_by_version_table_reproduces_the_last_accepted_report() -> None:
     # H1: the table reproduced the 2026-12-11 run, not the run it sits under.
-    page = INDEX_PATH.read_text(encoding="utf-8")
+    page = RESULTS_PATH.read_text(encoding="utf-8")
     report = _last_report()
     assert last_row()["run_id"] in page
-    table = re.search(r'<table class="road" id="l2-versions">(.*?)</table>', page, re.S)
-    assert table, f"{INDEX_PATH}: the by-version table changed shape"
+    table = re.search(r'<table class="plain" id="l2-versions">(.*?)</table>', page, re.S)
+    assert table, f"{RESULTS_PATH}: the by-version table changed shape"
 
     want: dict[str, dict[str, int]] = {}
     for f in _dev_l2_population(report):
@@ -499,27 +477,30 @@ def test_by_version_table_reproduces_the_last_accepted_report() -> None:
 
 def test_no_marker_rate_in_the_when_not_list_matches_the_table_row() -> None:
     # H2: the list printed the 2026-11-29 rate (164/240), the table another.
-    page = INDEX_PATH.read_text(encoding="utf-8")
+    results = RESULTS_PATH.read_text(encoding="utf-8")
+    index = INDEX_PATH.read_text(encoding="utf-8")
     nm = [f for f in _dev_l2_population(_last_report()) if _version_bucket(f["detected_version"]) == "No CNEXTINFOS marker"]
     passed = sum(1 for f in nm if f["l2"]["status"] == "pass")
     rate = f"{passed / len(nm) * 100:.1f}%"
     assert (passed, len(nm), rate) == (188, 240, "78.3%")
-    assert f"{passed} ({rate})" in page
-    assert f"only V5R8–R14 tokens) pass {rate}" in page
-    assert "68.3%" not in page and "73.3%" not in page
+    assert f"{passed} ({rate})" in results
+    assert f"files with no version marker pass {rate}" in index
+    for page in (results, index):
+        assert "68.3%" not in page and "73.3%" not in page
 
 
-def test_declined_geometry_count_agrees_across_the_index() -> None:
+def test_declined_geometry_count_agrees_across_the_site() -> None:
     # H3: 84 on the when-not list, 85 in the overlapping-counts sentence.
-    page = INDEX_PATH.read_text(encoding="utf-8")
+    page = " ".join(RESULTS_PATH.read_text(encoding="utf-8").split())
+    page_es = " ".join((REPO_ROOT / "site" / "es" / "results.html").read_text(encoding="utf-8").split())
     declined = sum(
         1
         for f in _dev_l2_population(_last_report())
         if f["l2"]["status"] == "pass" and f["l2"]["quality"]["declined_total"] > 0
     )
     assert declined == 85
-    assert f"{declined} passing parts declined geometry" in page
-    assert f"{declined} passing Dev parts declined geometry" in page
+    assert f"{declined} passing parts skipped some geometry" in page
+    assert f"{declined} piezas aprobadas omitieron parte de su geometría" in page_es
 
 
 def test_chart_and_phase4_window_make_no_unsupported_day_count() -> None:
@@ -529,10 +510,9 @@ def test_chart_and_phase4_window_make_no_unsupported_day_count() -> None:
     l2_accepted = [r for r in rows if r["accepted"] and r["scalars"]["L2"]]
     first, last = l2_accepted[0]["timestamp"][:10], l2_accepted[-1]["timestamp"][:10]
     assert (first, last) == ("2026-11-10", "2026-12-12")
-    index = INDEX_PATH.read_text(encoding="utf-8")
-    assert f"accepted L2 runs, {first} to {last}" in index
-    assert "3 days of the #34 grind" not in index
     grind = " ".join(GRIND_PATH.read_text(encoding="utf-8").split())
+    assert f"accepted L2 runs, {first} to {last}" in grind
+    assert "3 days of the #34 grind" not in grind
     assert "four days" not in grind
     assert "on 2026-11-13, three days after the 2026-11-10 baseline" in grind
     by_run = {r["run_id"]: r["timestamp"][:10] for r in l2_accepted}
@@ -587,7 +567,7 @@ def test_n401_current_run_is_published_everywhere() -> None:
         REPO_ROOT / "README.md",
         REPO_ROOT / "README.es.md",
     ):
-        text = re.sub(r"\s*/\s*", "/", path.read_text(encoding="utf-8"))
+        text = _flat(path)
         assert f"{exact}/{total:,}" in text, f"{path.name}: N-401 Dev count missing"
         assert f"{rate}%" in text, f"{path.name}: N-401 Dev rate missing"
     assert "n401-dev-parts.csv" in EXACT_STEP_PATH.read_text(encoding="utf-8")
@@ -599,8 +579,9 @@ def test_n401_current_run_is_published_everywhere() -> None:
 BASELINES_PATH = REPO_ROOT / "fitness" / "baselines.json"
 README_PATHS = (REPO_ROOT / "README.md", REPO_ROOT / "README.es.md")
 
-#: The index quotes no parity figure; both READMEs do (the part viewer row).
-SITE_QUOTES_NO = {"parity-rust", "parity-wasm"}
+#: The landing quotes no parity figure (dated, see the parity pins below) and
+#: no superseded run (dyn-125 is on the exact STEP page); both READMEs do.
+SITE_QUOTES_NO = {"parity-rust", "parity-wasm", "exact-dev-dyn125"}
 
 
 def baselines() -> dict[str, dict]:
@@ -613,10 +594,12 @@ def baselines() -> dict[str, dict]:
 
 def _flat(path: Path) -> str:
     """Page text with tags and the spacing around '/' dropped (`1,745 / 1,751`,
-    ``99.66<span class="unit">%</span>``)."""
+    ``99.66<small>%</small>``); on HTML pages "1,745 of 1,751" reads as
+    "1,745/1,751"."""
     text = path.read_text(encoding="utf-8")
     if path.suffix == ".html":
         text = re.sub(r"<[^>]+>", "", text)
+        text = re.sub(r"(\d)\s+of\s+(\d)", r"\1/\2", text)
     return re.sub(r"\s*/\s*", "/", text)
 
 

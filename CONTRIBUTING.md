@@ -9,7 +9,7 @@ The corpus is never committed, downloaded or cached: CI runs fixture-free
 (ADR-0003), and real fitness runs happen locally on the machine holding
 `corpus/`, then publish to `gh-pages`.
 
-Work is tracked in [GitHub Issues](https://github.com/MadManJohnSmith/catpart-parser/issues)
+Work is tracked in [GitHub Issues](https://github.com/MadManJohnSmith/cardis/issues)
 with the triage labels in [docs/agents/triage-labels.md](docs/agents/triage-labels.md).
 Pull requests to `main` go through the required CI checks, including the
 [protected paths](docs/agents/protected-paths.txt) rules for frozen ADRs,
@@ -18,7 +18,7 @@ manifests and append-only evidence. Agents working on the repository follow
 
 ## Licensing and CLA
 
-catpart-parser is dual-licensed under the GNU AGPL-3.0-only and a commercial
+CARDIS (first published as catpart-parser) is dual-licensed under the GNU AGPL-3.0-only and a commercial
 license ([COMMERCIAL.md](COMMERCIAL.md)). To keep both possible, every
 contribution is made under the [Contributor License Agreement](CLA.md):
 opening a pull request means you accept it for that contribution, and the
@@ -29,7 +29,7 @@ Dassault Systèmes binaries, SDKs or leaked specifications.
 ## Picking an issue
 
 Start from the map issue
-[#798](https://github.com/MadManJohnSmith/catpart-parser/issues/798): it lists
+[#798](https://github.com/MadManJohnSmith/cardis/issues/798): it lists
 each published figure, its gap and the issues that own it, with a work order.
 Take an issue labelled `ready-for-agent` that has no open blocker and no
 assignee.

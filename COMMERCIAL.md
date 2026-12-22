@@ -2,7 +2,7 @@
 
 Copyright (c) 2026 Alan Daniel Salas Parada.
 
-catpart-parser is dual-licensed. You may use it under **one** of these two
+CARDIS (first published as catpart-parser) is dual-licensed. You may use it under **one** of these two
 licenses, whichever fits your use.
 
 ## Option 1: GNU AGPL-3.0-only (open source)
@@ -14,14 +14,14 @@ version 3 only). It is free of charge and suits:
 - academic and research work;
 - open-source software whose license is compatible with the AGPL-3.0.
 
-The AGPL is a copyleft license. If you distribute catpart-parser, or a work
+The AGPL is a copyleft license. If you distribute CARDIS, or a work
 based on it, or let users interact with a modified version over a network
 (for example as part of a web service or SaaS), you must offer those users
 the complete corresponding source code under the AGPL-3.0.
 
 ## Option 2: Commercial license
 
-A private commercial license lets you use catpart-parser without the AGPL's
+A private commercial license lets you use CARDIS without the AGPL's
 copyleft obligations. It covers cases such as:
 
 - integrating the library into proprietary, closed-source products;
@@ -44,7 +44,7 @@ Terms and pricing are agreed case by case. Contact:
 
 ## Clean-room provenance
 
-catpart-parser is built by black-box analysis of publicly available CATIA V5
+CARDIS is built by black-box analysis of publicly available CATIA V5
 files, for interoperability. No Dassault Systèmes binaries, SDKs, source
 code or leaked specifications were used. CATIA is a trademark of Dassault
 Systèmes SE; this project is not affiliated with or endorsed by Dassault
@@ -52,7 +52,7 @@ Systèmes.
 
 ## Third-party components
 
-Third-party components shipped with catpart-parser keep their own licenses;
+Third-party components shipped with CARDIS keep their own licenses;
 see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). A commercial license
 covers only the code whose copyright Alan Daniel Salas Parada holds.
 

@@ -330,4 +330,48 @@ function newCamera() {
   assert.deepEqual(sortedA, sortedB, "reorder preserves the index multiset");
 }
 
+/* ---- pinch zoom: two pointers dolly, one pointer still orbits ---- */
+
+{
+  const handlers = {};
+  const canvas = {
+    addEventListener: (type, fn) => { handlers[type] = fn; },
+    setPointerCapture() {},
+    releasePointerCapture() {},
+  };
+  const camera = newCamera();
+  const orbit = createCadOrbit(camera, canvas);
+  orbit.setMode("part");
+  orbit.frame(new THREE.Vector3(0, 0, 0), 10);
+  const r0 = orbit.readout().radius;
+  const dir0 = orbit.readout().dir;
+  handlers.pointerdown({ pointerId: 1, clientX: 100, clientY: 100 });
+  handlers.pointerdown({ pointerId: 2, clientX: 200, clientY: 100 });
+  handlers.pointermove({ pointerId: 2, clientX: 300, clientY: 100 }); // spread 100 -> 200
+  const r1 = orbit.readout().radius;
+  assert.ok(Math.abs(r1 - r0 / 2) < 1e-9, `pinch out halves the radius: ${r0} -> ${r1}`);
+  assert.deepEqual(orbit.readout().dir.map((v) => +v.toFixed(9)), dir0.map((v) => +v.toFixed(9)), "pinch does not orbit");
+  handlers.pointerup({ pointerId: 2 });
+  handlers.pointermove({ pointerId: 1, clientX: 140, clientY: 100 }); // the finger left orbits
+  assert.notDeepEqual(orbit.readout().dir.map((v) => +v.toFixed(6)), dir0.map((v) => +v.toFixed(6)), "one finger orbits again");
+  assert.ok(Math.abs(orbit.readout().radius - r1) < 1e-9, "orbiting keeps the pinched radius");
+}
+
+/* ---- a shared link's pose: pose() then setPose() gives the same camera ---- */
+
+{
+  const camera = newCamera();
+  const sched = syncScheduler(16);
+  const orbit = createCadOrbit(camera, null, { scheduleFrame: sched.scheduleFrame, frameDelta: sched.frameDelta });
+  orbit.setMode("part");
+  orbit.frame(new THREE.Vector3(1, 2, 3), 7);
+  orbit.setPreset("top", { center: new THREE.Vector3(1, 2, 3), radius: 7 });
+  const saved = JSON.parse(JSON.stringify(orbit.pose()));
+  const before = camera.position.toArray();
+  orbit.setPreset("iso", { center: new THREE.Vector3(0, 0, 0), radius: 2 });
+  orbit.setPose(saved);
+  camera.position.toArray().forEach((v, i) => assert.ok(Math.abs(v - before[i]) < 1e-9, "setPose restores the camera"));
+  assert.equal(orbit.readout().currentView, null, "a restored pose names no preset");
+}
+
 console.log("test_viewer_cadviews: all checks passed");

@@ -1,4 +1,4 @@
-# catpart-parser
+# CARDIS
 
 Reader for CATIA V5 `.CATPart`/`.CATProduct` binaries built by reverse
 engineering the file format for interoperability, without a CATIA

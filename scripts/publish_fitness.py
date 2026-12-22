@@ -37,6 +37,11 @@ files, and rebuilds the ``gh-pages`` branch from exactly those files:
   under ``format/`` so the site's format portal fetches and renders them
   client-side (the page stays honest: what it shows is what the repo
   commits). No ``docs/format/`` publishes nothing extra.
+- ``docs/`` documents listed in ``PROJECT_DOCS`` (results, architecture,
+  roadmap, exact STEP progress, release notes) — published at the same
+  path under ``docs/`` so the site's
+  results page and docs hub render them client-side. A missing one is
+  skipped.
 
 Branch mechanics use git plumbing only (``hash-object`` / ``mktree`` /
 ``commit-tree`` / ``update-ref``): no worktree, no index checkout, the
@@ -86,9 +91,29 @@ HISTORY_FILENAME = "fitness-history.json"
 SITE_DIRNAME = "site"
 HISTORY_TOKEN = "/*__FITNESS_HISTORY__*/null"
 
+#: The never-seen-parts series (held-out v2, frozen 2026-11-29) and the token
+#: inside ``site/fitness.js`` replaced by its latest row, so the site's
+#: figures publish current without anyone typing them.
+HELDOUT_V2_HISTORY = "fitness/heldout-v2/history.jsonl"
+HELDOUT_V2_TOKEN = "/*__HELDOUT_V2__*/null"
+#: The locked headline figures (N-942), so the site's exact STEP figures come
+#: from the same file the README pins instead of being retyped.
+BASELINES = "fitness/baselines.json"
+BASELINES_TOKEN = "/*__BASELINES__*/null"
+
 #: The format-documentation sources the site's portal renders; published
 #: under ``format/`` in the gh-pages tree.
 FORMAT_DOCS_DIRNAME = "docs/format"
+
+#: The project documents the site's results page and docs hub render;
+#: published under ``docs/`` in the gh-pages tree, each only if it exists.
+PROJECT_DOCS = (
+    "docs/results.md",
+    "docs/architecture.md",
+    "docs/ROADMAP.md",
+    "docs/exact-step-progress.md",
+    "docs/releases/v1.0.md",
+)
 
 #: The publication branch (ADR-0003: gh-pages is the fitness visibility surface).
 PUBLISH_BRANCH = "gh-pages"
@@ -454,6 +479,65 @@ def render_files(history_path: Path) -> dict[str, bytes]:
     return _files_for(_accepted_runs(read_history(history_path)))
 
 
+def _heldout_v2_document(repo: Path) -> dict | None:
+    """The latest held-out v2 row, reduced to what the site shows, or ``None``.
+
+    A missing series publishes ``null`` (the page keeps its committed text);
+    a malformed last line is a hard error, like the main history.
+    """
+    path = repo / HELDOUT_V2_HISTORY
+    if not path.is_file():
+        return None
+    try:
+        lines = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    except OSError as exc:
+        raise PublishError(f"cannot read held-out v2 history {path}: {exc}") from exc
+    if not lines:
+        return None
+    try:
+        row = json.loads(lines[-1])
+        l2 = row["L2"]
+        return {
+            "run_id": str(row["run_id"]),
+            "timestamp": str(row["timestamp"]),
+            "parts": int(row["parts"]),
+            "owners": int(row["owners"]),
+            "l2": {
+                "pass": int(l2["pass"]),
+                "total": int(l2["total"]),
+                "pct": round(100.0 * int(l2["pass"]) / int(l2["total"]), 2),
+            },
+        }
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError, ZeroDivisionError) as exc:
+        raise PublishError(f"{path}: last held-out v2 row is malformed: {exc}") from exc
+
+
+def _baselines_document(repo: Path) -> dict | None:
+    """``fitness/baselines.json`` reduced to what the site shows, keyed by id,
+    or ``None`` when the file is missing (the page keeps its committed text).
+    A malformed file is a hard error, like the histories."""
+    path = repo / BASELINES
+    if not path.is_file():
+        return None
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        out = {}
+        for b in doc["baselines"]:
+            entry = {
+                "count": int(b["count"]),
+                "total": int(b["total"]),
+                "pct": b["pct"],
+                "measured": str(b["measured"]),
+                "status": str(b["status"]),
+            }
+            if "superseded_by" in b:
+                entry["superseded_by"] = str(b["superseded_by"])
+            out[str(b["id"])] = entry
+        return out
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+        raise PublishError(f"{path}: malformed baselines: {exc}") from exc
+
+
 def _site_files(
     repo: Path, runs: list[tuple[dict, tuple[int, int], dict | None, dict | None]]
 ) -> dict[str, bytes]:
@@ -472,6 +556,10 @@ def _site_files(
         return {}
     fresh = json.dumps(_history_document(runs), separators=(",", ":")).encode("utf-8")
     token = HISTORY_TOKEN.encode("utf-8")
+    v2_token = HELDOUT_V2_TOKEN.encode("utf-8")
+    v2 = json.dumps(_heldout_v2_document(repo), separators=(",", ":")).encode("utf-8")
+    base_token = BASELINES_TOKEN.encode("utf-8")
+    base = json.dumps(_baselines_document(repo), separators=(",", ":")).encode("utf-8")
     files: dict[str, bytes] = {}
     for path in sorted(p for p in site.rglob("*") if p.is_file()):
         rel = path.relative_to(site).as_posix()
@@ -481,8 +569,43 @@ def _site_files(
             raise PublishError(f"cannot read site file {path}: {exc}") from exc
         if token in blob:
             blob = blob.replace(token, fresh)
+        if v2_token in blob:
+            blob = blob.replace(v2_token, v2)
+        if base_token in blob:
+            blob = blob.replace(base_token, base)
         files[rel] = blob
     return files
+
+
+#: The viewer's sample parts (site/viewer/samples/), built at publish time
+#: by the repository's own synthetic fixture generator. They start with the
+#: CATIA magic, so they are never committed (the binary guard, A2 #12);
+#: gh-pages gets them fresh on every publish. file name -> generator variant.
+SAMPLE_VARIANTS = {
+    "box.sample": "geometry",
+    "curved-surface.sample": "geometry-surface-bspline",
+    "slanted-quad.sample": "geometry-composite-law-slanted",
+    "multi-rep.sample": "geometry-composite-law-multi-rep",
+    "big-grid.sample": "geometry-composite-law-big",
+}
+SAMPLE_DOCUMENT_NAME = "CARDIS-sample"
+
+
+def _sample_files(repo: Path) -> dict[str, bytes]:
+    """The viewer's sample parts, from tests/fixtures_gen.py (stdlib only).
+    A tree without the generator (the historical tree) yields nothing."""
+    gen_path = repo / "tests" / "fixtures_gen.py"
+    if not gen_path.is_file():
+        return {}
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("_cardis_fixtures_gen", gen_path)
+    gen = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gen)
+    return {
+        f"viewer/samples/{name}": gen.build_fixture("part", seed=0, variant=variant, document_name=SAMPLE_DOCUMENT_NAME)
+        for name, variant in SAMPLE_VARIANTS.items()
+    }
 
 
 def _format_doc_files(repo: Path) -> dict[str, bytes]:
@@ -499,6 +622,24 @@ def _format_doc_files(repo: Path) -> dict[str, bytes]:
             files[f"format/{path.name}"] = path.read_bytes()
         except OSError as exc:
             raise PublishError(f"cannot read format doc {path}: {exc}") from exc
+    return files
+
+
+def _project_doc_files(repo: Path) -> dict[str, bytes]:
+    """The project documents in ``PROJECT_DOCS``, published under ``docs/``.
+
+    The site renders them client-side, like the format portal, so what it
+    shows is what the repository commits. A missing document is skipped.
+    """
+    files: dict[str, bytes] = {}
+    for rel in PROJECT_DOCS:
+        path = repo / rel
+        if not path.is_file():
+            continue
+        try:
+            files[rel] = path.read_bytes()
+        except OSError as exc:
+            raise PublishError(f"cannot read project doc {path}: {exc}") from exc
     return files
 
 
@@ -545,13 +686,19 @@ def _commit_tree(repo: Path, tree: str, parent: str | None, last_accepted: dict)
 def _tree_summary(files: dict[str, bytes]) -> str:
     """One console line describing what the tree carries."""
     generated = {NOJEKYLL_FILENAME, LATEST_FILENAME, HISTORY_FILENAME}
-    site = sorted(n for n in files if n not in generated and not n.startswith("format/"))
+    site = sorted(
+        n for n in files
+        if n not in generated and not n.startswith("format/") and not n.startswith("docs/")
+    )
     docs = sorted(n for n in files if n.startswith("format/"))
+    project = sorted(n for n in files if n.startswith("docs/"))
     out = f"{NOJEKYLL_FILENAME}, {LATEST_FILENAME}, {HISTORY_FILENAME}"
     if site:
         out += f", + {len(site)} site file(s)"
     if docs:
         out += f", + {len(docs)} format doc(s)"
+    if project:
+        out += f", + {len(project)} project doc(s)"
     return out
 
 
@@ -561,6 +708,8 @@ def publish(repo: Path, history_path: Path, remote: str, *, push: bool) -> str:
     files = _files_for(runs)
     files.update(_site_files(repo, runs))
     files.update(_format_doc_files(repo))
+    files.update(_project_doc_files(repo))
+    files.update(_sample_files(repo))
     tree = build_tree(repo, files)
 
     head = _head_commit(repo, f"refs/heads/{PUBLISH_BRANCH}")

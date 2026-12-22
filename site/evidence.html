@@ -3,27 +3,54 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Evidence browser — catpart-parser</title>
-<meta name="description" content="The committed evidence CSVs behind every parser claim: searchable, sortable.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1120'/%3E%3Cpath d='M22 10a8 8 0 1 0 0 12' stroke='%2338e1ff' stroke-width='3.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<title>Evidence — CARDIS</title>
+<meta name="description" content="The data behind CARDIS&#x27;s claims about the CATIA V5 format, searchable and sortable.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
+<!-- chrome:head -->
+<script>try{var t=localStorage.getItem("cardis-theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&amp;family=Unbounded:wght@700;800&amp;display=swap">
+<link rel="canonical" href="https://madmanjohnsmith.github.io/cardis/evidence.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CARDIS">
+<meta property="og:title" content="Evidence — CARDIS">
+<meta property="og:description" content="The data behind CARDIS&#x27;s claims about the CATIA V5 format, searchable and sortable.">
+<meta property="og:url" content="https://madmanjohnsmith.github.io/cardis/evidence.html">
+<meta property="og:image" content="https://madmanjohnsmith.github.io/cardis/img/cardis-share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The CARDIS logo, a ring around a solid with a meshed face.">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<!-- /chrome:head -->
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
-<div class="page"><div class="wrap">
+<body><!-- chrome:nav -->
+<a class="skip" href="#main">Skip to content</a>
+<nav class="top" aria-label="Site"><div class="in"><a class="logo" href="index.html"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="28" stroke="#ff5a36" stroke-width="4.5"/><circle cx="32" cy="32" r="20.5" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="2.4 3.2"/><path d="M32 15.5 46.3 23.75 32 32 17.7 23.75Z" fill="#ff5a36"/><path d="M17.7 23.75 32 32v16.5l-14.3-8.25Z" fill="currentColor"/><path d="M32 32 46.3 23.75v16.5L32 48.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M32 40.25 46.3 32M39.15 27.9v16.5M32 32l7.15 4.12M39.15 27.9 46.3 32M32 40.25l7.15 4.13M39.15 36.02l7.15 4.13" stroke="currentColor" stroke-width="1.2"/></svg>CARDIS</a><div class="links"><a href="viewer/viewer.html">Viewer</a><a href="results.html">Results</a><a href="docs.html">Docs</a><a href="gallery.html">Gallery</a><a class="active" aria-current="page" href="evidence.html">Evidence</a><a href="grind.html">Progress</a><a class="gh" href="https://github.com/MadManJohnSmith/cardis">GitHub</a><a class="lang" hreflang="es" lang="es" href="es/index.html">Español</a></div><button class="theme" type="button" hidden aria-label="Switch between light and dark" title="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg></button></div></nav>
+<!-- /chrome:nav -->
 
-  <nav data-page="evidence"></nav>
+<div class="page"><div class="wrap" id="main">
 
-  <div class="page-head">
-    <div class="crumb">docs/evidence/data · committed</div>
-    <h1>Evidence, browsable</h1>
-    <p class="lead">The project's rule: no claim without a byte range and a reproduction command.
-    These are the curated claims and validation tables exactly as committed — searchable and
-    sortable here, canonical in the repository.</p>
+  <header class="page-head">
+    <h1>Evidence</h1>
+    <p class="lead">The data behind the project's claims. The rule is simple: nothing about the CATIA format counts as known
+    until it is tied to exact bytes in real files and a command anyone can rerun. These tables are those checks, exactly as
+    the repository keeps them, so you can search and sort them here.</p>
+  </header>
+  <div class="panel">
+    <h2>How to read a table</h2>
+    <p class="lede">Each tab is one investigation. A <b>claim</b> is a statement about the format, such as "this field always
+    holds the file size". <b>Observations</b> are how many places it was checked, <b>passes</b> how many agreed, and
+    <b>rate</b> is the share that agreed, split by CATIA <b>release</b> where it matters. Tables with a long code in the first
+    column list single files, named by a fingerprint of their bytes instead of their name. Every tab names its source file
+    in the repository.</p>
   </div>
 
   <div class="ev-tabs" id="ev-tabs"></div>
   <div class="ev-controls">
-    <input id="ev-search" type="search" placeholder="Filter rows (substring, any column)…" autocomplete="off">
+    <input id="ev-search" type="search" placeholder="Search this table…" aria-label="Search this table" autocomplete="off">
     <span class="ev-count" id="ev-count"></span>
   </div>
   <p class="ev-note" id="ev-note"></p>
@@ -31,7 +58,9 @@
     <table class="ev" id="ev-table"></table>
   </div>
 
-  <footer data-common></footer>
+  <!-- chrome:footer -->
+<footer><div class="cols"><div><h4>Use it</h4><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><h4>Results</h4><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><h4>Docs</h4><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><h4>Project</h4><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/COMMERCIAL.md">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. The Python package is now cardis; the repository keeps the old name for now. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
+<!-- /chrome:footer -->
 
 </div></div>
 
@@ -69,7 +98,7 @@
       b.classList.toggle("active", k === i);
     });
     var t = DATA.tables[i];
-    noteEl.innerHTML = t.note + ' · source: <a href="https://github.com/MadManJohnSmith/catpart-parser/blob/main/' +
+    noteEl.innerHTML = t.note + ' · source: <a href="https://github.com/MadManJohnSmith/cardis/blob/main/' +
       t.source + '"><code>' + t.source + "</code></a>";
     render();
   }

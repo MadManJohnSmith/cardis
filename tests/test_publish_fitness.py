@@ -352,7 +352,7 @@ def test_malformed_accepted_timestamp_fails_closed(tmp_path: Path) -> None:
 def test_readme_badge_reads_the_emitted_endpoint_file() -> None:
     readme = (SCRIPT_PATH.parents[1] / "README.md").read_text(encoding="utf-8")
     badge_url = (
-        "https://raw.githubusercontent.com/MadManJohnSmith/catpart-parser/"
+        "https://raw.githubusercontent.com/MadManJohnSmith/cardis/"
         f"gh-pages/{publish.LATEST_FILENAME}"
     )
     badge = f"https://img.shields.io/endpoint?url={badge_url}"
@@ -673,3 +673,84 @@ def test_format_docs_publish_under_format_for_the_portal(
     assert doc == "# Header\n\nbyte-ranged laws."  # run_git strips the trailing newline
     out = capsys.readouterr().out
     assert "+ 3 site file(s)" in out and "+ 1 format doc(s)" in out
+
+
+@requires_git
+def test_project_docs_publish_under_docs_for_the_site(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    """The results page and docs hub render docs/*.md published under docs/."""
+    origin = tmp_path / "origin.git"
+    run_git("init", "--bare", str(origin))
+    repo = tmp_path / "repo"
+    write_history(repo, synthetic_history())
+    write_site(repo)
+    (repo / "docs").mkdir(parents=True, exist_ok=True)
+    (repo / "docs" / "results.md").write_text("# Full results\n", encoding="utf-8")
+    (repo / "docs" / "private-notes.md").write_text("# not listed\n", encoding="utf-8")
+    run_git("init", str(repo))
+    monkeypatch.chdir(repo)
+
+    assert publish.main(["--remote", str(origin)]) == 0
+    names = run_git("-C", str(origin), "ls-tree", "-r", "--name-only", "refs/heads/gh-pages").splitlines()
+    assert "docs/results.md" in names
+    assert "docs/private-notes.md" not in names
+    assert "docs/architecture.md" not in names  # absent sources are skipped
+    out = capsys.readouterr().out
+    assert "+ 1 project doc(s)" in out
+
+
+def test_heldout_v2_token_is_replaced_by_the_latest_row(tmp_path: Path) -> None:
+    """The site's never-seen-parts figure comes from fitness/heldout-v2/history.jsonl."""
+    repo = tmp_path / "repo"
+    site = repo / publish.SITE_DIRNAME
+    site.mkdir(parents=True)
+    (site / "fitness.js").write_text("window.HELDOUT_V2 = " + publish.HELDOUT_V2_TOKEN + ";\n", encoding="utf-8")
+    hist = repo / publish.HELDOUT_V2_HISTORY
+    hist.parent.mkdir(parents=True)
+    hist.write_text(
+        json.dumps({"run_id": "old", "timestamp": "2026-11-01T00:00:00Z", "parts": 10, "owners": 2,
+                    "L2": {"pass": 5, "total": 10}}) + "\n" +
+        json.dumps({"run_id": "new", "timestamp": "2026-11-29T18:03:34Z", "parts": 319, "owners": 26,
+                    "L2": {"pass": 292, "total": 319}}) + "\n",
+        encoding="utf-8",
+    )
+    blob = publish._site_files(repo, [])["fitness.js"].decode("utf-8")
+    doc = json.loads(blob[len("window.HELDOUT_V2 = "):].rstrip().rstrip(";"))
+    assert doc["run_id"] == "new"
+    assert doc["l2"] == {"pass": 292, "total": 319, "pct": 91.54}
+    assert doc["owners"] == 26
+
+
+def test_heldout_v2_token_publishes_null_without_the_series(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    site = repo / publish.SITE_DIRNAME
+    site.mkdir(parents=True)
+    (site / "fitness.js").write_text("x = " + publish.HELDOUT_V2_TOKEN + ";", encoding="utf-8")
+    assert publish._site_files(repo, [])["fitness.js"] == b"x = null;"
+
+
+def test_baselines_token_is_replaced_by_the_locked_figures(tmp_path: Path) -> None:
+    """The site's exact STEP figures come from fitness/baselines.json."""
+    repo = tmp_path / "repo"
+    site = repo / publish.SITE_DIRNAME
+    site.mkdir(parents=True)
+    (site / "fitness.js").write_text("window.BASELINES = " + publish.BASELINES_TOKEN + ";\n", encoding="utf-8")
+    (repo / "fitness").mkdir()
+    (repo / publish.BASELINES).write_text(json.dumps({"schema": "fitness-baselines-v0", "baselines": [
+        {"id": "exact-dev", "count": 609, "total": 1381, "pct": "44.10", "measured": "2026-12-13", "status": "current"},
+        {"id": "exact-old", "count": 530, "total": 1381, "pct": "38.38", "measured": "2026-12-09",
+         "status": "superseded", "superseded_by": "exact-dev"},
+    ]}), encoding="utf-8")
+    blob = publish._site_files(repo, [])["fitness.js"].decode("utf-8")
+    doc = json.loads(blob[len("window.BASELINES = "):].rstrip().rstrip(";"))
+    assert doc["exact-dev"] == {"count": 609, "total": 1381, "pct": "44.10", "measured": "2026-12-13", "status": "current"}
+    assert doc["exact-old"]["superseded_by"] == "exact-dev"
+
+
+def test_baselines_token_publishes_null_without_the_file(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    site = repo / publish.SITE_DIRNAME
+    site.mkdir(parents=True)
+    (site / "fitness.js").write_text("x = " + publish.BASELINES_TOKEN + ";", encoding="utf-8")
+    assert publish._site_files(repo, [])["fitness.js"] == b"x = null;"

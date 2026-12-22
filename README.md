@@ -1,19 +1,21 @@
 <div align="center">
 
-# catpart-parser
+# CARDIS
+
+*CAD And Relative Dimensions In Solids*. First published as catpart-parser.
 
 **Open CATIA V5 `.CATPart` and `.CATProduct` files without CATIA.**
 
 Free and open source. It reads the structure of 99.66% of our test files and
 turns 92.69% of parts into a 3D model you can view, right in your browser.
 
-[![CI](https://github.com/MadManJohnSmith/catpart-parser/actions/workflows/ci.yml/badge.svg)](https://github.com/MadManJohnSmith/catpart-parser/actions/workflows/ci.yml)
+[![CI](https://github.com/MadManJohnSmith/cardis/actions/workflows/ci.yml/badge.svg)](https://github.com/MadManJohnSmith/cardis/actions/workflows/ci.yml)
 [![License: AGPL-3.0 / Commercial](https://img.shields.io/badge/license-AGPL--3.0%20%2F%20Commercial-blue.svg)](LICENSE)
 [![Python ≥ 3.11](https://img.shields.io/badge/python-%E2%89%A53.11-blue.svg)](pyproject.toml)
 
-[**Open the viewer**](https://madmanjohnsmith.github.io/catpart-parser/viewer/viewer.html) ·
-[Submarine demo](https://madmanjohnsmith.github.io/catpart-parser/viewer/viewer.html?flatAssembly=assets/s42/assembly.json) ·
-[Project site](https://madmanjohnsmith.github.io/catpart-parser/) ·
+[**Open the viewer**](https://madmanjohnsmith.github.io/cardis/viewer/viewer.html) ·
+[Submarine demo](https://madmanjohnsmith.github.io/cardis/viewer/viewer.html?flatAssembly=assets/s42/assembly.json) ·
+[Project site](https://madmanjohnsmith.github.io/cardis/) ·
 [Español](README.es.md)
 
 </div>
@@ -42,9 +44,9 @@ How we do it: [Our method](docs/architecture.md#our-method).
 ## Why not a paid converter?
 
 A paid converter is the right tool if you need exact CAD geometry or
-official support. catpart-parser is for when you need something else:
+official support. CARDIS is for when you need something else:
 
-| | catpart-parser | Paid converters |
+| | CARDIS | Paid converters |
 |---|---|---|
 | Cost | Free under AGPL-3.0; commercial license available for proprietary use | License fee |
 | Your files | Stay on your computer; the viewer uploads nothing | Depends on the product |
@@ -53,7 +55,7 @@ official support. catpart-parser is for when you need something else:
 
 ## Where it stands
 
-[![L1 clean-parse (Dev)](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/MadManJohnSmith/catpart-parser/gh-pages/fitness-latest.json)](https://github.com/MadManJohnSmith/catpart-parser/blob/main/fitness/history.jsonl)
+[![L1 clean-parse (Dev)](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/MadManJohnSmith/cardis/gh-pages/fitness-latest.json)](fitness/history.jsonl)
 
 Measured on public CATIA files. "Dev" files are the ones used while
 building the parser; the third row uses files it had never seen.
@@ -63,7 +65,7 @@ building the parser; the third row uses files it had never seen.
 | Read the file's structure and details | **1,745/1,751** files (99.66%) |
 | Turn a part into a 3D mesh | **1,280/1,381** parts (92.69%) |
 | The same, on parts it had never seen | **292/319 (91.54%)** |
-| Same result in Python, Rust and the browser | **3,266/3,266** (Rust) · **1,442/1,442** (browser) |
+| Same result in Python, Rust and the browser | **3,266/3,266** (Rust) · **1,442/1,442** (browser) on 2026-11-29; a 2026-12-15 check found Rust matching on 1,362/1,381 Dev parts ([dyn-829](docs/evidence/2026-12-15-dyn-829-n603-polyline-display.md#parity)) |
 | Build exact CAD solids (STEP, research) | **609/1,381** parts (44.10%) |
 | Recognize the kinds of shapes CATIA stores | **14 decoded** of 23 kinds; 3 ruled out, 6 still open |
 
@@ -75,27 +77,31 @@ Every figure, how it is measured and its evidence: [Full results](docs/results.m
 
 | Tool | What you get |
 |---|---|
-| [Browser viewer](https://madmanjohnsmith.github.io/catpart-parser/viewer/viewer.html) | Drop in a part, or a whole assembly with its parts, and look at it in 3D |
-| `catpart-inspect` | The file's details (name, version, contents) as JSON |
-| `catpart-export` | A 3D mesh (PLY file) and a report of anything it skipped or guessed |
-| `catpart-describe` | A readable summary: units, size, features, parameters, assembly parts |
-| `catpart-diff` | What changed between two versions of a file |
+| [Browser viewer](https://madmanjohnsmith.github.io/cardis/viewer/viewer.html) | Drop in a part, or a whole assembly with its parts, and look at it in 3D |
+| `cardis-inspect` | The file's details (name, version, contents) as JSON |
+| `cardis-export` | A 3D mesh (PLY file) and a report of anything it skipped or guessed |
+| `cardis-describe` | A readable summary: units, size, features, parameters, assembly parts |
+| `cardis-diff` | What changed between two versions of a file |
+
+The tools were first named `catpart-inspect`, `catpart-export` and so on.
+Those names still work. The Python package is `cardis`, and code imports it
+as `catpart`.
 
 How the pieces fit together: [How it's built](docs/architecture.md).
 
 ## Try it
 
 The quickest way: open the
-[viewer](https://madmanjohnsmith.github.io/catpart-parser/viewer/viewer.html)
+[viewer](https://madmanjohnsmith.github.io/cardis/viewer/viewer.html)
 and drop a file on it. Nothing to install.
 
 For the command-line tools (Python 3.11 or newer, no CATIA needed):
 
 ```console
 $ pip install .
-$ catpart-inspect model.CATPart              # file details
-$ catpart-export model.CATPart -o mesh.ply   # 3D mesh + report
-$ catpart-diff A.CATPart B.CATPart --json    # what changed
+$ cardis-inspect model.CATPart              # file details
+$ cardis-export model.CATPart -o mesh.ply   # 3D mesh + report
+$ cardis-diff A.CATPart B.CATPart --json    # what changed
 ```
 
 To work on the code: [Contributing](CONTRIBUTING.md).
@@ -124,22 +130,22 @@ Details and evidence: [Full results](docs/results.md).
 ## Where it's headed
 
 - **Next:** close the gap on every published figure
-  ([#798](https://github.com/MadManJohnSmith/catpart-parser/issues/798)):
+  ([#798](https://github.com/MadManJohnSmith/cardis/issues/798)):
   meshes for more parts (the measured ceiling is 96.52%), more exact solids,
   and matching CATIA's surfaces on the reference model
-  ([#83](https://github.com/MadManJohnSmith/catpart-parser/issues/83)).
+  ([#83](https://github.com/MadManJohnSmith/cardis/issues/83)).
 - **Later:** a tool that can compare, edit and create CATIA files
-  ([#81](https://github.com/MadManJohnSmith/catpart-parser/issues/81)).
+  ([#81](https://github.com/MadManJohnSmith/cardis/issues/81)).
   Comparing works today; writing files that CATIA accepts does not yet.
 - **Wider coverage:** more public test files and newer CATIA versions
-  ([#929](https://github.com/MadManJohnSmith/catpart-parser/issues/929)).
+  ([#929](https://github.com/MadManJohnSmith/cardis/issues/929)).
 
 Full plan and status: [Roadmap](docs/ROADMAP.md).
 
 ## Using it at your company?
 
-If your company wants to use catpart-parser or needs support,
-[open an issue](https://github.com/MadManJohnSmith/catpart-parser/issues/new)
+If your company wants to use CARDIS or needs support,
+[open an issue](https://github.com/MadManJohnSmith/cardis/issues/new)
 or reach the maintainer through
 [GitHub](https://github.com/MadManJohnSmith).
 
@@ -162,7 +168,7 @@ Systèmes.
 
 Copyright © 2026 Alan Daniel Salas Parada.
 
-catpart-parser is dual-licensed: use it under the
+CARDIS is dual-licensed: use it under the
 [GNU AGPL-3.0-only](LICENSE), or under a
 [commercial license](COMMERCIAL.md) for proprietary or closed-source use
 without the AGPL's copyleft obligations. For a commercial license, write to

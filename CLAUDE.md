@@ -11,7 +11,7 @@ Entry point for agents: `docs/agents/START.md`.
 
 ### Issue tracker
 
-GitHub Issues on MadManJohnSmith/catpart-parser, via `gh`. See `docs/agents/issue-tracker.md`.
+GitHub Issues on MadManJohnSmith/cardis, via `gh`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

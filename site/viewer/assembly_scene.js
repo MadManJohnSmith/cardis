@@ -423,7 +423,7 @@ export function buildCurvesGroup(curves, material = null) {
     return group;
   }
 
-  const mat = material || new THREE.LineBasicMaterial({ color: 0x38e1ff });
+  const mat = material || new THREE.LineBasicMaterial({ color: 0x9fe3d6 });
   for (const loop of curves) {
     if (!loop || loop.length < 6) continue;
     const geom = new THREE.BufferGeometry();
@@ -627,7 +627,7 @@ export class AssemblyScene {
     this.edgesEnabled = true;
     /** @type {THREE.LineBasicMaterial} Shared dark subtle edge-line material */
     this.edgesMaterial = new THREE.LineBasicMaterial({
-      color: 0x16202e,
+      color: 0x1c1d20,
       transparent: true,
       opacity: 0.85,
     });
