@@ -1277,6 +1277,13 @@ seconds = 0.2
 status = "green"
 
 [[check]]
+script = "scripts/triage/n1204_capped_holes.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/n221_display_stream_census.py"
 args = ["--check"]
 corpus_free = true

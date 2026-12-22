@@ -1,0 +1,229 @@
+#!/usr/bin/env python3
+"""Census of planar caps that turn a hole into a solid (#1204, dyn-898).
+
+    python scripts/triage/n1204_capped_holes.py --census base.jsonl --source-root BASE --corpus-root DIR
+    python scripts/triage/n1204_capped_holes.py --census head.jsonl --source-root . --corpus-root DIR
+    python scripts/triage/n1204_capped_holes.py --build base.jsonl head.jsonl
+    python scripts/triage/n1204_capped_holes.py --check
+
+``--census`` closes the mesh of each Dev part with the code of
+``--source-root``, first without caps and then with them, as the emitter does.
+For each part that gets caps it writes the number of closed shells, how many of
+them lie inside another one, and the sum of the volumes. A part whose file is
+not under ``--corpus-root`` is skipped. ``--build`` writes the CSV and the
+tables of the note. ``--check`` reads only the repository.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import io
+import json
+import signal
+import sys
+from multiprocessing import Pool
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+MANIFEST = ROOT / "manifests/corpus-manifest.csv"
+CSV = ROOT / "docs/evidence/data/dyn-898-n1182-lost-part.csv"
+NOTE = ROOT / "docs/evidence/2026-12-22-dyn-898-n1182-lost-part.md"
+BEGIN = "<!-- dyn-898:result-table:begin (written by the script from the CSV; do not edit) -->"
+END = "<!-- dyn-898:result-table:end -->"
+MEASURES = ("caps", "shells", "inside", "volume_mm3")
+FIELDS = (
+    "sha12",
+    "path",
+    *(f"{arm}_{name}" for arm in ("base", "head") for name in MEASURES),
+)
+
+
+def winding(vertices: Any, triangles: Any, point: Any) -> float:
+    """Winding number of a closed shell about ``point``."""
+    import math
+
+    total = 0.0
+    for triangle in triangles:
+        a, b, c = ([vertices[i][k] - point[k] for k in range(3)] for i in triangle)
+        la, lb, lc = math.hypot(*a), math.hypot(*b), math.hypot(*c)
+        triple = (
+            a[0] * (b[1] * c[2] - b[2] * c[1])
+            + a[1] * (b[2] * c[0] - b[0] * c[2])
+            + a[2] * (b[0] * c[1] - b[1] * c[0])
+        )
+
+        def dot(p: list[float], q: list[float]) -> float:
+            return p[0] * q[0] + p[1] * q[1] + p[2] * q[2]
+
+        total += 2.0 * math.atan2(
+            triple, la * lb * lc + dot(a, b) * lc + dot(b, c) * la + dot(c, a) * lb
+        )
+    return total / (4.0 * math.pi)
+
+
+def measure(job: tuple[str, str, str]) -> dict[str, Any]:
+    sha12, name, path = job
+    from catpart.brep.exact_solid import _interior_probe
+    from catpart.brep.shell_closure import (
+        _component_reports,
+        _flat_triangles,
+        close_shells,
+    )
+    from catpart.geometry.export import export_mesh_with_faces
+
+    def stop(*_: object) -> None:
+        raise TimeoutError
+
+    row: dict[str, Any] = {"sha12": sha12, "path": name}
+    signal.signal(signal.SIGALRM, stop)
+    signal.alarm(300)
+    try:
+        _summary, vertices, _triangles, groups = export_mesh_with_faces(
+            Path(path).read_bytes()
+        )
+        points = [tuple(float(c) for c in vertex) for vertex in vertices]
+        first = close_shells(points, groups)
+        result = close_shells(first.vertices, first.face_groups, allow_planar_caps=True)
+        row["caps"] = len(result.planar_caps)
+        if not row["caps"]:
+            return row
+        flat = _flat_triangles(result.face_groups)
+        shells = [
+            ([flat[position][1] for position in report.positions], report.signed_volume)
+            for report in _component_reports(result.vertices, flat)
+        ]
+        inside = 0
+        for slot, (shell, volume) in enumerate(shells):
+            probe = _interior_probe(result.vertices, shell, volume)
+            inside += volume > 0.0 and any(
+                other != slot and abs(winding(result.vertices, around, probe)) > 0.5
+                for other, (around, _volume) in enumerate(shells)
+            )
+        row |= {
+            "shells": len(shells),
+            "inside": inside,
+            "volume_mm3": f"{sum(volume for _shell, volume in shells):.6g}",
+        }
+    except Exception as exc:  # noqa: BLE001 - a part that does not export has no caps
+        row["error"] = f"{type(exc).__name__}: {exc}"[:120]
+    finally:
+        signal.alarm(0)
+    return row
+
+
+def census(out: Path, corpus_root: Path, jobs: int) -> None:
+    csv.field_size_limit(1 << 30)
+    work = []
+    for row in csv.DictReader(MANIFEST.open(newline="", encoding="utf-8")):
+        if row["split"] == "dev" and row["kind"] == "part":
+            path = corpus_root / row["local_path"]
+            if path.is_file():
+                work.append(
+                    (
+                        row["sha256"][:12],
+                        row["local_path"].removeprefix("corpus/"),
+                        str(path),
+                    )
+                )
+    with Pool(jobs) as pool, out.open("w", encoding="utf-8") as fh:
+        for row in pool.imap(measure, work):
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    print(f"dyn-898: {len(work)} part(s) read")
+
+
+def build(base: Path, head: Path) -> list[dict[str, str]]:
+    arms = []
+    for path in (base, head):
+        rows = [
+            json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()
+        ]
+        arms.append({row["sha12"]: row for row in rows})
+    if arms[0].keys() != arms[1].keys():
+        raise SystemExit("dyn-898: the two runs do not have the same parts")
+    out = []
+    for sha12, before in arms[0].items():
+        after = arms[1][sha12]
+        if before.get("caps") or after.get("caps"):
+            row = {"sha12": sha12, "path": before["path"]}
+            for arm, source in (("base", before), ("head", after)):
+                row |= {f"{arm}_{name}": str(source.get(name, "")) for name in MEASURES}
+            out.append(row)
+    return out
+
+
+def table(rows: list[dict[str, str]]) -> str:
+    def count(arm: str, name: str) -> int:
+        return sum(row[f"{arm}_{name}"] not in ("", "0") for row in rows)
+
+    lines = ["| | before | after |", "|---|---:|---:|"]
+    lines.append(
+        f"| parts that get planar caps | {count('base', 'caps')} | {count('head', 'caps')} |"
+    )
+    lines.append(
+        f"| of them, with a solid inside another one | {count('base', 'inside')} | {count('head', 'inside')} |"
+    )
+    changed = [
+        row
+        for row in rows
+        if any(row[f"base_{n}"] != row[f"head_{n}"] for n in MEASURES)
+    ]
+    lines += ["", "| part | caps | solids | volume, mm³ |", "|---|---|---|---|"]
+    for row in changed:
+        cells = [
+            f"{row[f'base_{name}'] or 'none'} → {row[f'head_{name}'] or 'none'}"
+            for name in ("caps", "shells", "volume_mm3")
+        ]
+        lines.append(
+            f"| `{row['sha12']}` {Path(row['path']).stem} | " + " | ".join(cells) + " |"
+        )
+    return "\n".join(lines)
+
+
+def splice(note: str, text: str) -> str:
+    head, begin, rest = note.partition(BEGIN + "\n")
+    _, end, tail = rest.partition(END)
+    if not begin or not end:
+        raise SystemExit("dyn-898: the note has no result-table markers")
+    return f"{head}{BEGIN}\n{text}\n{END}{tail}"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--census", type=Path, metavar="OUT")
+    mode.add_argument("--build", type=Path, nargs=2, metavar=("BASE", "HEAD"))
+    mode.add_argument("--check", action="store_true")
+    parser.add_argument("--source-root", type=Path, default=ROOT)
+    parser.add_argument("--corpus-root", type=Path, default=ROOT)
+    parser.add_argument("--jobs", type=int, default=4)
+    args = parser.parse_args(argv)
+    if args.census:
+        sys.path.insert(0, str(args.source_root.resolve() / "src"))
+        census(args.census, args.corpus_root, args.jobs)
+        return 0
+    if args.build:
+        rows = build(*args.build)
+        text = io.StringIO()
+        writer = csv.DictWriter(text, fieldnames=FIELDS, lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+        CSV.write_text(text.getvalue(), encoding="utf-8")
+        NOTE.write_text(
+            splice(NOTE.read_text(encoding="utf-8"), table(rows)), encoding="utf-8"
+        )
+    rows = list(csv.DictReader(CSV.open(newline="", encoding="utf-8")))
+    note = NOTE.read_text(encoding="utf-8")
+    if splice(note, table(rows)) != note:
+        print(
+            "dyn-898: FAIL, the table of the note is not the one of the CSV",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"dyn-898: ok, {len(rows)} part(s) with caps")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

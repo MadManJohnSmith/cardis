@@ -1,0 +1,18 @@
+sha12,path,base_caps,base_shells,base_inside,base_volume_mm3,head_caps,head_shells,head_inside,head_volume_mm3
+1ffad5964894,huanhuan233/CAAclean/3DjiexiCAA/tests/caa_completion/fixtures_manual/pd_pad_primitives.CATPart,1,1,0,167472,1,1,0,167472
+35bb681feef8,SSadayuki/B31CAADoc/sample/CAAPrismaticMachiningItf.edu/CNEXT/resources/graphic/CAAPmiUdfForMfgHoleTemplate.CATPart,4,3,2,1.19541e+06,2,1,0,1.15659e+06
+3fe450f171c5,SSadayuki/B31CAADoc/sample/CAAElecRoutingItf.edu/CNext/resources/graphic/CAAEwrListWiresInBundleSegment/connector-out-command-el.CATPart,22,13,12,910.841,10,1,0,858.687
+5110dfec8ac3,povdoigt/SP-02/CATIA/CATIA_vol/SP02_BETA/Bout_Test_Tube.CATPart,0,,,,1,1,0,103042
+530674d3eb8b,SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAAEhiProtectionSample/backshell_F.CATPart,1,1,0,38649.7,1,1,0,38649.7
+5445c9f48221,SSadayuki/B31CAADoc/sample/CAAElecFlatteningItf.edu/CNext/resources/graphic/ModelFlattenManager/Support01.CATPart,4,2,1,10756.5,2,1,0,5171.72
+5b38a50bcf85,povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/Etage1.CATPart,0,,,,1,1,0,76905.2
+60a15dfc5153,SSadayuki/B31CAADoc/sample/CAAPrismaticMachiningItf.edu/CNEXT/resources/graphic/CAAPmiUdfForMfgHoleInstance.CATPart,4,3,2,1.36341e+06,2,1,0,1.32459e+06
+90c36006ccb8,SSadayuki/B31CAADoc/sample/CAAElecRoutingItf.edu/CNext/resources/graphic/CAAEwrListWiresInBundleSegment/connector-in-command-el.CATPart,22,13,12,910.841,10,1,0,858.687
+9396c2b6fdd4,povdoigt/SP-02/CATIA/catia_lucas/SP02_BETA/SP02_BETA_Cage_Parachute.CATPart,1,1,0,45343.5,1,1,0,45343.5
+ae857334925e,povdoigt/SP-02/CATIA/CATIA_vol/Composants_Generiques/RunCam Thumb Pro V2.CATPart,1,1,0,18514.4,1,1,0,18514.4
+b3e2cdae8932,SSadayuki/B31CAADoc/sample/CAAElecFlatteningItf.edu/CNext/resources/graphic/ModelFlattenManagerExtract/Support01.CATPart,4,2,1,10756.5,2,1,0,5171.72
+bd3b6ca1bf37,HOLYNOTBAD/holydrone/Hardware/3dp4drone/nxholder/Part2.CATPart,2,1,0,6699.38,2,1,0,6699.38
+da0802ee47c7,SSadayuki/B31CAADoc/sample/CAAMechanicalModeler.edu/InputData/CAAMmrPartBodyRequest.CATPart,2,3,0,171875,2,3,0,171875
+e54a9739968b,SSadayuki/B31CAADoc/sample/CAAManufacturingItf.edu/CNext/resources/graphic/CAAMaiDumpProcess123.CATPart,3,2,1,829444,2,1,0,790556
+eefa07123a19,povdoigt/SP-02/CATIA/CATIA_vol/Usinage/Piece1.CATPart,0,,,,1,1,0,11980.4
+f21255ac24b9,dolganin/SO_SPIDAR300/spidar300/robot/cad/Tornilleria/Tornillo 996r.CATPart,1,1,0,64.6043,1,1,0,64.6043

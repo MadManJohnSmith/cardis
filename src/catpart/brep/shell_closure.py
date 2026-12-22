@@ -44,12 +44,15 @@ which step changed what:
    rejected.  The measured rule-3 gate (dyn-39) is stricter: every loop
    must be planar to float32 precision, the capped volume must not be a
    sheet (a flat annulus caps to zero volume), no cap may pass through
-   existing geometry (a hollow pipe is refused because an inner loop lies
-   inside the outer cap polygon),
-   and *every* component of the part must be closed afterwards - the
+   existing geometry, and *every* component of the part must be closed afterwards - the
    cp-00 metric compares the whole mesh volume and every mesh vertex
    against the solid, so a part with an unrelated open component can never
    pass rule 3 even when one component is capped correctly.
+
+   When the ends of hole walls lie inside a boundary loop, in its plane and in
+   the opposite direction, they get one cap together that keeps the holes
+   open, so the walls and the outline become one solid.  A capped component
+   that still ends inside another one is refused (#1204).
 
 All steps are fail-closed: non-finite input, an internal error, a
 non-improving result, or an increase in non-manifold edges returns the
@@ -71,7 +74,11 @@ from catpart.brep.boundary_weld import (
     snap_boundary_clusters,
     weld_open_boundaries,
 )
-from catpart.brep.exact_solid import _shell_contains
+from catpart.brep.exact_solid import (
+    _interior_probe,
+    _point_inside_shell,
+    _shell_contains,
+)
 from catpart.brep.exact_types import FaceGroup
 
 __all__ = [
@@ -863,6 +870,15 @@ class PlanarCap:
     plane_offset: float
 
 
+def _diagonal(vertices: Sequence[Point], triangles: Sequence[Triangle]) -> float:
+    """Diagonal of the bounding box."""
+    corners = [vertices[corner] for triangle in triangles for corner in triangle]
+    return math.dist(
+        [min(point[k] for point in corners) for k in range(3)],
+        [max(point[k] for point in corners) for k in range(3)],
+    )
+
+
 def _directed_boundary(
     flat: Sequence[tuple[int, Triangle]],
 ) -> list[tuple[int, int]] | None:
@@ -1095,6 +1111,149 @@ def _triangulate_polygon(
     return triangles
 
 
+def _bridge_holes(
+    points: Sequence[tuple[float, float]], outer: list[int], holes: Sequence[list[int]]
+) -> list[int] | None:
+    """One outline (CCW ``outer``, CW ``holes``) with a two-way bridge to each hole.
+
+    Every bridge joins two existing corners, so no position is invented.
+    """
+    rings = [outer, *holes]
+    segments = [(ring[k - 1], ring[k]) for ring in rings for k in range(len(ring))]
+    outline = list(outer)
+    for hole in sorted(holes, key=lambda ring: -max(points[i][0] for i in ring)):
+        candidates = sorted(
+            (math.dist(points[a], points[b]), slot, start)
+            for slot, a in enumerate(outline)
+            for start, b in enumerate(hole)
+        )
+        for _length, slot, start in candidates:
+            a, b = outline[slot], hole[start]
+            if all(
+                len({a, b, c, d}) < 4
+                or not _segments_intersect(points[a], points[b], points[c], points[d])
+                for c, d in segments
+            ):
+                break
+        else:
+            return None
+        segments.append((a, b))
+        outline[slot : slot + 1] = [a, *hole[start:], *hole[: start + 1], a]
+    return outline
+
+
+def _triangulate_with_holes(
+    points: Sequence[tuple[float, float]], outer: list[int], holes: Sequence[list[int]]
+) -> list[tuple[int, int, int]] | None:
+    """Ear clipping of a CCW outline with CW holes; indices into ``points``."""
+    outline = _bridge_holes(points, outer, holes)
+    if outline is None:
+        return None
+    triangles: list[tuple[int, int, int]] = []
+    while len(outline) > 3:
+        for slot in range(len(outline)):
+            i, j, k = outline[slot - 1], outline[slot], outline[(slot + 1) % len(outline)]
+            if _cross2(points[i], points[j], points[k]) <= 1e-12:
+                continue
+            if any(
+                other not in (i, j, k)
+                and _point_in_triangle(points[other], points[i], points[j], points[k])
+                for other in outline
+            ):
+                continue
+            triangles.append((i, j, k))
+            outline.pop(slot)
+            break
+        else:
+            return None
+    triangles.append((outline[0], outline[1], outline[2]))
+    want = sum(_polygon_area2([points[i] for i in ring]) for ring in (outer, *holes))
+    got = 0.0
+    for triangle in triangles:
+        area = _polygon_area2([points[i] for i in triangle])
+        if area <= 0.0:
+            return None
+        got += area
+    return triangles if abs(got - want) <= 1e-9 * want else None
+
+
+def _caps_with_openings(
+    vertices: Sequence[Point], flat: Sequence[tuple[int, Triangle]], tol_mm: float
+) -> list[tuple[list[Triangle], int, float, Point, float]]:
+    """Caps for the planar faces with openings that the mesh does not have.
+
+    When such a face is missing, its outline and the end of each hole wall are
+    boundary loops in one plane, in opposite directions: the file winds a hole
+    wall inwards. One cap over the outline that leaves the openings free joins
+    them. Two caps, one on the other, would turn each hole into a solid (#1204).
+
+    Returns ``(triangles, loop size, area, normal, offset)`` of each cap.
+    """
+    loops: list[tuple[list[int], Point, float, float]] = []
+    for report in _component_reports(vertices, flat):
+        if report.closed:
+            continue
+        directed = _directed_boundary([flat[position] for position in report.positions])
+        found = _loops_from_directed(directed) if directed is not None else None
+        diagonal = _diagonal(vertices, [flat[position][1] for position in report.positions])
+        planar_tol = max(tol_mm, _PLANARITY_REL_TOL * diagonal)
+        for loop in found or ():
+            fit = _plane_fit([vertices[index] for index in loop])
+            if fit is not None and fit[2] <= planar_tol:
+                loops.append((loop, fit[0], fit[1], planar_tol))
+
+    caps: list[tuple[list[Triangle], int, float, Point, float]] = []
+    openings: dict[int, list[int]] = defaultdict(list)
+    for slot, (loop, normal, offset, planar_tol) in enumerate(loops):
+        parent, parent_area = None, math.inf
+        for other, (around, axis, distance, other_tol) in enumerate(loops):
+            if other == slot or set(around) & set(loop):
+                continue
+            if abs(sum(a * b for a, b in zip(normal, axis))) < 1.0 - 1e-9:
+                continue
+            limit = max(planar_tol, other_tol)
+            if any(
+                abs(sum(a * b for a, b in zip(axis, vertices[i])) - distance) > limit
+                for i in loop
+            ):
+                continue
+            polygon = _project_polygon([vertices[i] for i in around], axis)
+            inside = _project_polygon([vertices[i] for i in loop], axis)
+            area = abs(_polygon_area2(polygon))
+            if area < parent_area and all(_point_in_polygon(q, polygon) for q in inside):
+                parent, parent_area = other, area
+        if parent is not None and sum(a * b for a, b in zip(normal, loops[parent][1])) < 0.0:
+            openings[parent].append(slot)
+    for parent, inner in openings.items():
+        if any(parent in others for others in openings.values()):
+            continue
+        around, axis, distance, _tol = loops[parent]
+        # The cap runs against the boundary, so it is CCW about ``-axis``.
+        down = (-axis[0], -axis[1], -axis[2])
+        rings = [list(reversed(loops[slot][0])) for slot in (parent, *inner)]
+        order = [index for ring in rings for index in ring]
+        points = _project_polygon([vertices[index] for index in order], down)
+        starts = [0]
+        for ring in rings:
+            starts.append(starts[-1] + len(ring))
+        spans = [list(range(a, b)) for a, b in zip(starts, starts[1:])]
+        if not all(_polygon_is_simple([points[i] for i in span]) for span in spans):
+            continue
+        triangulation = _triangulate_with_holes(points, spans[0], spans[1:])
+        if triangulation is None:
+            continue
+        caps.append(
+            (
+                [(order[i], order[j], order[k]) for i, j, k in triangulation],
+                len(order),
+                sum(_polygon_area2([points[i] for i in span]) for span in spans),
+                axis,
+                distance,
+            )
+        )
+    return caps
+
+
 def _cap_open_components(
     vertices: Sequence[Point],
     groups: Sequence[FaceGroup],
@@ -1110,9 +1269,10 @@ def _cap_open_components(
     sheet caps to ``|volume| ~ 0`` and is rejected.  Multi-loop
     components (boxes missing opposite faces, tubes missing both end
     disks) get one cap per loop; a flat annulus still caps to zero
-    volume, and a hollow pipe is refused by the through-geometry gate
-    because an inner loop lies inside the outer cap polygon.  Caps use
-    the loop vertices only, so no position is invented.
+    volume.  Caps use
+    the loop vertices only, so no position is invented.  A loop with the
+    ends of hole walls inside it gets one cap with openings first, see
+    :func:`_caps_with_openings`.
     """
     flat = _flat_triangles(groups)
     if not flat:
@@ -1121,9 +1281,28 @@ def _cap_open_components(
     if not any(len(signs) == 1 for signs in uses.values()):
         return tuple(groups), ()
 
+    original = tuple(groups)
+    caps: list[PlanarCap] = []
+    opened: list[FaceGroup] = []
+    for triangles, loop_count, area, normal, offset in _caps_with_openings(
+        vertices, flat, tol_mm
+    ):
+        opened.append(
+            FaceGroup(
+                face_id=next_face_id,
+                component_id=next_face_id,
+                triangles=tuple(triangles),
+                provenance="segmented",
+            )
+        )
+        next_face_id += 1
+        caps.append(PlanarCap(loop_count, len(triangles), area, 0.0, normal, offset))
+    if opened:
+        groups = (*groups, *opened)
+        flat = _flat_triangles(groups)
+
     new_flat = [(group_index, triangle) for group_index, triangle in flat]
     cap_groups: list[FaceGroup] = []
-    caps: list[PlanarCap] = []
     # (loop, normal, offset, component vertices, projected polygon, diagonal)
     cap_checks: list[
         tuple[list[int], Point, float, set[int], list[tuple[float, float]], float]
@@ -1245,7 +1424,7 @@ def _cap_open_components(
         cap_checks.extend(pending_checks)
 
     if not caps:
-        return tuple(groups), ()
+        return original, ()
     grouped: dict[int, list[Triangle]] = defaultdict(list)
     for group_index, triangle in new_flat:
         grouped[group_index].append(triangle)
@@ -1263,7 +1442,7 @@ def _cap_open_components(
     # all) instead of emitting a half-closed part.
     final_reports = _component_reports(vertices, _flat_triangles(output))
     if any(not report.closed or not report.oriented for report in final_reports):
-        return tuple(groups), ()
+        return original, ()
 
     # Gate 2: no cap may pass through existing geometry (conservative
     # vertex test: a non-loop vertex of the component lying on the cap
@@ -1285,7 +1464,51 @@ def _cap_open_components(
                 point[0] * basis_v[0] + point[1] * basis_v[1] + point[2] * basis_v[2],
             )
             if _point_in_polygon(projected_point, projected):
-                return tuple(groups), ()
+                return original, ()
+
+    # Gate 3 (#1204): a capped shell inside another one is the wall of a hole
+    # whose face is still missing, and not a solid.  Two solids in the same
+    # place pass rule 3, because the mesh gets the same caps.
+    capped_ids = {group.face_id for group in (*opened, *cap_groups)}
+    output_flat = _flat_triangles(output)
+    shells = [
+        (
+            [output_flat[position][1] for position in report.positions],
+            report.signed_volume,
+            any(
+                output[output_flat[position][0]].face_id in capped_ids
+                for position in report.positions
+            ),
+        )
+        for report in final_reports
+    ]
+    for slot, (inner, volume, is_capped) in enumerate(shells):
+        if not is_capped:
+            continue
+        probe = _interior_probe(vertices, inner, volume)
+        if any(
+            other != slot
+            and all(
+                min(vertices[c][k] for t in outer for c in t)
+                <= probe[k]
+                <= max(vertices[c][k] for t in outer for c in t)
+                for k in range(3)
+            )
+            and _point_inside_shell(probe, vertices, outer)
+            for other, (outer, _volume, _capped) in enumerate(shells)
+        ):
+            return original, ()
+    for slot, group in enumerate(opened):
+        volume = next(
+            abs(shell[1]) for shell in shells if group.triangles[0] in shell[0]
+        )
+        # The same volume sanity as above: a washer with its own cap is a sheet.
+        if volume <= max(
+            1e-9 * max(1.0, _diagonal(vertices, group.triangles)) ** 3,
+            _MIN_CAP_VOLUME_RATIO * caps[slot].area_mm2**1.5,
+        ):
+            return original, ()
+        caps[slot] = dataclasses.replace(caps[slot], volume_mm3=volume)
     return tuple(output), tuple(caps)
 
 
