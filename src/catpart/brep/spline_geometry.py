@@ -406,6 +406,9 @@ class _Patch:
         u_start, u_values = u_row
         v_start, v_values = v_row
         v_stop = v_start + len(v_values)
+        cubic = len(v_values) == 4
+        if cubic:
+            b0, b1, b2, b3 = v_values
         x = y = z = denominator = 0.0
         for i, u_value in enumerate(u_values, u_start):
             if u_value == 0.0:
@@ -418,6 +421,26 @@ class _Patch:
                     if weights is None
                     else [(p[0], p[1], p[2], w) for p, w in zip(poles, weights[i])]
                 )
+            if cubic:
+                # The loops below, written out for the usual degree: the same
+                # sums in the same order, so the same bits.
+                if weights is None:
+                    (px, py, pz), (qx, qy, qz), (rx, ry, rz), (sx, sy, sz) = row[
+                        v_start:v_stop
+                    ]
+                    e, f = u_value * b0, u_value * b1
+                    g, h = u_value * b2, u_value * b3
+                else:
+                    (px, py, pz, pw), (qx, qy, qz, qw), (rx, ry, rz, rw), (
+                        sx, sy, sz, sw,
+                    ) = row[v_start:v_stop]
+                    e, f = u_value * b0 * pw, u_value * b1 * qw
+                    g, h = u_value * b2 * rw, u_value * b3 * sw
+                    denominator = denominator + e + f + g + h
+                x = x + e * px + f * qx + g * rx + h * sx
+                y = y + e * py + f * qy + g * ry + h * sy
+                z = z + e * pz + f * qz + g * rz + h * sz
+                continue
             if weights is None:
                 for v_value, (px, py, pz) in zip(v_values, row[v_start:v_stop]):
                     if v_value == 0.0:
