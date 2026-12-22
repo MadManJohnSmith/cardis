@@ -27,7 +27,9 @@ another radius, so it got that surface, and that surface crosses the tube.
   (`surface_fit.py`). A strip with a fitted surface takes the decoded patch
   beside it when all its vertices are on that patch, every triangle of it faces
   the same way, and a chord that both share leaves the patch: a real face of
-  another surface would meet the patch along that chord.
+  another surface would meet the patch along that chord. A flat cut into
+  a dome also has its rim on it, so the strip may leave the patch between its
+  vertices by no more than four times what the strips beside it do.
 * When the crossing still refuses an edge, or needs the relaxed bound, the line
   of constant `u` or `v` through the edge is tried (`exact_solid.py`). Every
   vertex of the edge must be on the line, in order, and the samples between them
