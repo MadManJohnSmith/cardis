@@ -25,8 +25,8 @@ rows come from the shared `origin/main` Dev run on the build VM
 (cohort.sh reports `pending` until that run reaches a part).
 
 ```sh
-/home/alan/dev/catpart-wt/cohort.sh n442-final-15 docs/evidence/data/n442-search-cause-parts.csv
-/home/alan/dev/catpart-wt/cohort.sh n442-final-reg200 docs/evidence/data/ab-samples/dyn126-regression-200.csv
+scripts/agents/cohort.sh n442-final-15 docs/evidence/data/n442-search-cause-parts.csv
+scripts/agents/cohort.sh n442-final-reg200 docs/evidence/data/ab-samples/dyn126-regression-200.csv
 .venv/bin/python scripts/triage/n442_d3_activation_census.py --source 4450899c \
     --parts docs/evidence/data/n442-search-cause-parts.csv \
     --out docs/evidence/data/n442-d3-activation.csv

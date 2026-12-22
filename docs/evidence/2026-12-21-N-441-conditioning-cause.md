@@ -52,9 +52,9 @@ The runs were made on the build VM from the integration branch
 part, with D4 OFF and ON:
 
 ```sh
-/home/alan/dev/catpart-wt/cohort.sh n441-main-off <35-list>
-/home/alan/dev/catpart-wt/cohort.sh n441-main-on  <35-list> CATPART_D4_ANALYTIC_QUADRIC=1
-/home/alan/dev/catpart-wt/cohort.sh n441-main-reg-on <200-list> CATPART_D4_ANALYTIC_QUADRIC=1
+scripts/agents/cohort.sh n441-main-off <35-list>
+scripts/agents/cohort.sh n441-main-on  <35-list> CATPART_D4_ANALYTIC_QUADRIC=1
+scripts/agents/cohort.sh n441-main-reg-on <200-list> CATPART_D4_ANALYTIC_QUADRIC=1
 PYTHONPATH=src:scripts/triage .venv/bin/python \
   scripts/triage/n441_conditioning_cause.py --census --out .runtime/census-off
 CATPART_D4_ANALYTIC_QUADRIC=1 PYTHONPATH=src:scripts/triage \

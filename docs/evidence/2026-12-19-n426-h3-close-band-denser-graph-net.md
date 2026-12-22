@@ -53,10 +53,10 @@ scripts/triage/n426_h3_close_band.py --list-parts | xargs -P 13 -I{} cb-slot \
   --out-jsonl-dir .runtime/n426/decoded --timeout-s 3600
 
 # exact-STEP A/B, three paired repeats, plus the regression sample
-/home/alan/dev/catpart-wt/cohort.sh n426-off-1 .runtime/n426/parts.txt
-/home/alan/dev/catpart-wt/cohort.sh n426-on-1 .runtime/n426/parts.txt \
+scripts/agents/cohort.sh n426-off-1 .runtime/n426/parts.txt
+scripts/agents/cohort.sh n426-on-1 .runtime/n426/parts.txt \
   CATPART_BSPLINE_DENSE_LADDER=1
-/home/alan/dev/catpart-wt/cohort.sh n426-reg-on-1 \
+scripts/agents/cohort.sh n426-reg-on-1 \
   docs/evidence/data/ab-samples/dyn126-regression-200.csv \
   CATPART_BSPLINE_DENSE_LADDER=1
 ```
