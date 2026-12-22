@@ -1580,6 +1580,13 @@ def _interpolating_curve(
     except ExactSolidError as error:
         if error.refusal != "edge-spline-exceeded" or relaxed <= tight:
             raise
+        # A line of a patch that holds the tight bound is a better edge than
+        # any curve that needs the relaxed one, and it costs far less.
+        line = _parameter_line_edge(
+            surface_a, surface_b, chain_points, v_start, v_end, tight
+        )
+        if line is not None:
+            return line
         return _interpolating_curve_impl(
             surface_a,
             surface_b,
@@ -2863,6 +2870,7 @@ def _parameter_line_edge(
     chain_points: Sequence[Point],
     v_start: Point,
     v_end: Point,
+    tolerance: float | None = None,
 ) -> EdgeCurveGeometry | None:
     """The edge read from a parameter line of a B-spline patch, or ``None``.
 
@@ -2873,16 +2881,18 @@ def _parameter_line_edge(
     comes from the control points: no intersection is needed.
 
     A line is accepted only when every chain vertex is on it, in order,
-    and samples between the vertices are on both surfaces, all within the
-    bound that the projected spline already has for this pair.
+    and samples between the vertices are on both surfaces, all within
+    ``tolerance``: by default the relaxed bound that the projected spline
+    already has for this pair.
     """
     if _norm(_sub(v_start, v_end)) <= 1e-9:
         return None
-    tolerance = _relaxed_spline_tolerance(
-        surface_a,
-        surface_b,
-        _spline_surface_tolerance(surface_a, surface_b, (v_start, v_end)),
-    )
+    if tolerance is None:
+        tolerance = _relaxed_spline_tolerance(
+            surface_a,
+            surface_b,
+            _spline_surface_tolerance(surface_a, surface_b, (v_start, v_end)),
+        )
     points = [v_start, *(_point(point) for point in chain_points[1:-1]), v_end]
     for surface in (surface_a, surface_b):
         if surface.entity != "B_SPLINE_SURFACE_WITH_KNOTS":
