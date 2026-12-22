@@ -130,3 +130,41 @@ def test_two_faces_cut_from_one_patch_meet_on_an_inner_line():
 def test_a_rational_line_is_not_used():
     lines = list(es._parameter_lines(_half_tube(1.0).params, (0.0, 0.0, RADIUS)))
     assert [line["degree"] for line in lines] == [3]
+
+
+def _wavy_tube():
+    """Half of a tube with 40 spans: too long for the coarse scan."""
+    tube = _half_tube(1.0)
+    stations = [(10.0 * i, 12.0 * math.sin(1.1 * i)) for i in range(43)]
+    spans = len(stations) - 3
+    ring = [(0.0, RADIUS), (RADIUS, RADIUS), (RADIUS, 0.0)]
+    ring += [(RADIUS, -RADIUS), (0.0, -RADIUS)]
+    return es.dataclasses.replace(
+        tube,
+        params={
+            **tube.params,
+            "control_points": tuple(
+                tuple((x, bend + y, z) for x, bend in stations) for y, z in ring
+            ),
+            "weights": tuple(
+                (row[0],) * len(stations) for row in tube.params["weights"]
+            ),
+            "v_knots": tuple(float(index) for index in range(spans + 1)),
+            "v_multiplicities": (4, *(1,) * (spans - 1), 4),
+        },
+    )
+
+
+def test_a_refused_corner_on_a_long_tube_is_measured_again():
+    tube = _wavy_tube()
+    border = next(es._parameter_lines(tube.params, (0.0, 0.0, RADIUS)))
+    points = [
+        es._evaluate_spline(border["control_points"], 3, border["knots"], 0.25 * step)
+        for step in range(161)
+    ]
+    limit = 1e-4
+    missed = [p for p in points if es._surface_distance(p, tube) > limit]
+    assert missed, "the coarse scan no longer misses: the test proves nothing"
+    assert all(es._seed_on_surfaces((tube,), point, limit) for point in missed)
+    x, y, z = missed[0]
+    assert not es._seed_on_surfaces((tube,), (x, y, z + 0.01), limit)
