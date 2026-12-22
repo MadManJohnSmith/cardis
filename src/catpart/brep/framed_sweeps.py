@@ -90,11 +90,15 @@ class _Sweep:
             b3 = 10.0 * rise - 4.0 * slope + bend
             b4 = -15.0 * rise + 7.0 * slope - 2.0 * bend
             b5 = 6.0 * rise - 3.0 * slope + bend
-            out.append((
-                b0 + t * (b1 + t * (b2 + t * (b3 + t * (b4 + t * b5)))),
-                (b1 + t * (2 * b2 + t * (3 * b3 + t * (4 * b4 + t * 5 * b5)))) / width,
-                (2 * b2 + t * (6 * b3 + t * (12 * b4 + t * 20 * b5))) / (width * width),
-            ))
+            out.append(
+                (
+                    b0 + t * (b1 + t * (b2 + t * (b3 + t * (b4 + t * b5)))),
+                    (b1 + t * (2 * b2 + t * (3 * b3 + t * (4 * b4 + t * 5 * b5))))
+                    / width,
+                    (2 * b2 + t * (6 * b3 + t * (12 * b4 + t * 20 * b5)))
+                    / (width * width),
+                )
+            )
         return out
 
     def _plane(self, parameter: float) -> tuple[Point3, Point3]:
@@ -203,7 +207,9 @@ class Fillet(_Sweep):
     def _section(self, parameter: float) -> tuple[Point3, Point3, Point3, Point3]:
         """Both contact points and the centre, and the unit normal of their plane."""
         jets = self.at(parameter, range(9))
-        first, second, centre = (tuple(jets[k + j][0] for k in range(3)) for j in (0, 3, 6))
+        first, second, centre = (
+            tuple(jets[k + j][0] for k in range(3)) for j in (0, 3, 6)
+        )
         across = _cross(_sub(first, centre), _sub(second, centre))
         return first, second, centre, _scaled(across, 1.0 / math.hypot(*across))
 
@@ -239,7 +245,9 @@ class Fillet(_Sweep):
         """The cylinder or torus of a fillet whose centre runs on a line or a circle."""
         spans = zip(self.knots, self.knots[1:])
         path = [
-            self.at(a + (b - a) * step / 4.0, range(6, 9)) for a, b in spans for step in range(5)
+            self.at(a + (b - a) * step / 4.0, range(6, 9))
+            for a, b in spans
+            for step in range(5)
         ]
         centres = [tuple(jet[0] for jet in point) for point in path]
         start, end = centres[0], centres[-1]
@@ -247,7 +255,9 @@ class Fillet(_Sweep):
         length = math.hypot(*chord)
         if length > 0.0:
             axis = _scaled(chord, 1.0 / length)
-            if all(math.hypot(*_cross(_sub(c, start), axis)) <= tol_mm for c in centres):
+            if all(
+                math.hypot(*_cross(_sub(c, start), axis)) <= tol_mm for c in centres
+            ):
                 return StoredSurface(
                     "CYLINDRICAL_SURFACE",
                     start,
@@ -262,10 +272,12 @@ class Fillet(_Sweep):
         axis = _scaled(axis, 1.0 / size)
         major = pace**3 / size
         middle = tuple(
-            c + n * major for c, n in zip(start, _scaled(_cross(axis, speed), 1.0 / pace))
+            c + n * major
+            for c, n in zip(start, _scaled(_cross(axis, speed), 1.0 / pace))
         )
         if major <= self.radius or any(
-            abs(_dot(_sub(c, middle), axis)) > tol_mm or abs(math.dist(c, middle) - major) > tol_mm
+            abs(_dot(_sub(c, middle), axis)) > tol_mm
+            or abs(math.dist(c, middle) - major) > tol_mm
             for c in centres
         ):
             return None
@@ -273,7 +285,12 @@ class Fillet(_Sweep):
             "TOROIDAL_SURFACE",
             middle,
             axis,
-            {"origin": middle, "axis": axis, "major_radius": major, "minor_radius": self.radius},
+            {
+                "origin": middle,
+                "axis": axis,
+                "major_radius": major,
+                "minor_radius": self.radius,
+            },
         )
 
     @functools.cached_property
@@ -294,7 +311,9 @@ class Fillet(_Sweep):
                 p, q, c = knot[k], knot[3 + k], knot[6 + k]
                 chord = tuple(p[d] + q[d] - 2.0 * c[d] for d in range(3))
                 corner.append(
-                    tuple(a + b for a, b in zip(_product(weight, c), _product(g, chord)))
+                    tuple(
+                        a + b for a, b in zip(_product(weight, c), _product(g, chord))
+                    )
                 )
             one = (1.0, 0.0, 0.0)
             rows[0].append((*knot[0:3], one))
@@ -405,7 +424,9 @@ def _read(record_class: int, payload: bytes) -> Fillet | Ruled | None:
         return None
     jets = tuple(
         tuple(
-            tuple(values[columns * (order * count + index) + column] for order in range(3))
+            tuple(
+                values[columns * (order * count + index) + column] for order in range(3)
+            )
             for column in range(columns)
         )
         for index in range(count)
@@ -418,7 +439,8 @@ def _read(record_class: int, payload: bytes) -> Fillet | Ruled | None:
 def _ruled(knots, jets, end: Sequence[float]) -> Ruled | None:
     low, high = end[2:4]
     if not low < high or any(
-        abs(math.dist(*([knot[k + j][0] for k in range(3)] for j in (0, 3))) - 1.0) > _LAW_TOL
+        abs(math.dist(*([knot[k + j][0] for k in range(3)] for j in (0, 3))) - 1.0)
+        > _LAW_TOL
         for knot in jets
     ):
         return None
@@ -430,7 +452,9 @@ def _fillet(knots, jets, end: Sequence[float]) -> Fillet | None:
     if radius <= 0.0:
         return None
     for knot in jets:
-        first, second, centre = (tuple(knot[k + j][0] for k in range(3)) for j in (0, 3, 6))
+        first, second, centre = (
+            tuple(knot[k + j][0] for k in range(3)) for j in (0, 3, 6)
+        )
         u, v, angle = _sub(first, centre), _sub(second, centre), knot[9][0]
         if (
             abs(math.hypot(*u) - radius) > _LAW_TOL

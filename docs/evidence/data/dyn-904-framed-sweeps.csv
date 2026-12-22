@@ -1,0 +1,73 @@
+sha12,path,fillet_records,fillet_read,fillet_control,ruled_records,ruled_read,ruled_control,between_knots_mm,official,without_sweeps,with_sweeps
+08ab03c16e7c,SSadayuki/B31CAADoc/online/CAAScdSddUseCases/samples/CAASddEditStiffener.CATPart,0,0,0,32,31,0,,timeout,,timeout
+13bb5c0c4961,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/SYSTEM/LedStrips_Smooth.CATPart,13392,13319,0,0,0,0,5.6e-08,timeout,,timeout
+1f9685813701,SSadayuki/B31CAADoc/online/CAAScdSddUseCases/samples/CAASddCreateStiffener.CATPart,0,0,0,32,31,0,,unfitted-faces,,unfitted-faces
+223c9965ae17,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/STRUCTURE/CASE/Case_Top_Front.CATPart,82,82,0,0,0,0,3.2e-05,unfitted-faces,,unfitted-faces
+2251fd41fedc,huanhuan233/CAAclean/连接关系示例数据/连接关系示例数据/510.023 A.CATPart,6,6,0,2,2,0,1.1e-11,edge-spline-exceeded,,emitted
+234b04f89276,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/_standard/TerminalBlock10_CI.CATPart,70,70,0,0,0,0,1.1e-08,unfitted-faces,,unfitted-faces
+2d92b6996a45,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/CONTROL_BOARD/TerminalBlockCI.CATPart,6,6,0,0,0,0,9.6e-09,unfitted-faces,,unfitted-faces
+2e6108a2cf51,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/STRUCTURE/MainFoam.CATPart,8,8,0,0,0,0,3.1e-09,unfitted-faces,unfitted-faces,emitted
+2ec1f479a35e,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/_standard/M4_Locknut.CATPart,2375,2374,0,0,0,0,6.0e-07,edge-spline-exceeded,,edge-spline-exceeded
+34aebc45ad63,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/SYSTEM/LedStrips_GND_final.CATPart,140,139,0,0,0,0,2.4e-06,timeout,,timeout
+38af32267ff7,hssnadr/HTBX_01Ressources/01_Documentation/Hitbox_CatiaAssemblyPreview/Hitbox_Preview_01.CATPart,16,16,0,0,0,0,4.8e-06,timeout,,timeout
+3a0f71e84397,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/SYSTEM/TouchRows_Support.CATPart,8,8,0,0,0,0,4.6e-08,unfitted-faces,unfitted-faces,emitted
+3f10e1687b02,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/STRUCTURE/Base.CATPart,129,128,0,0,0,0,4.8e-06,unfitted-faces,,timeout
+40d765c7896d,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/_standard/M2.5_Nut.CATPart,2598,2592,0,55,54,0,2.2e-07,unfitted-faces,,unfitted-faces
+4436caff13c9,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/TOP_PLATFORM/DB25_Female.CATPart,6,2,0,0,0,0,8.2e-08,unfitted-faces,unfitted-faces,emitted
+44e63faa2d9a,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/_standard/M2.5_SerratedWasher.CATPart,2598,2592,0,55,54,0,2.2e-07,unfitted-faces,,unfitted-faces
+4d1b6c35efc8,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/SYSTEM/LedStrips_WorkFile.CATPart,424,387,0,2,0,0,2.4e-06,timeout,,
+50c37f72816f,SSadayuki/B31CAADoc/online/CAAScdSddUseCases/samples/CAASddEditPlate.CATPart,0,0,0,40,40,0,,timeout,,unfitted-faces
+50cd280f35dc,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/Hitbox_WorkFile_main.CATPart,8922,8875,0,0,0,0,4.8e-06,timeout,,timeout
+554ef6339fcf,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/SYSTEM/TouchCols_Solders.CATPart,50,50,0,0,0,0,2.8e-06,unfitted-faces,,unfitted-faces
+5689954c867a,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/_standard/M3x16_CHC.CATPart,2364,2346,0,55,55,0,7.0e-07,unfitted-faces,,
+5a982112b4f5,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/_standard/M4x10_Poelier.CATPart,2379,2375,0,0,0,0,6.0e-07,unfitted-faces,,unfitted-faces
+614bd5f7e31e,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/_standard/M4_Nut.CATPart,1244,1241,0,0,0,0,6.0e-07,unfitted-faces,,unfitted-faces
+6489ed166ecf,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/SYSTEM/LedStrips_WireControl_final.CATPart,131,131,0,2,0,0,5.9e-07,unfitted-faces,,
+691bc4c0a537,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/SYSTEM/MPU6050_Solders.CATPart,30,29,0,0,0,0,2.5e-07,unfitted-faces,,unfitted-faces
+6b05e15dfe31,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/TOP_PLATFORM/DB9_Female.CATPart,12,4,0,0,0,0,8.2e-08,unfitted-faces,unfitted-faces,emitted
+6dc601c83817,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/_standard/M3x20_CHC.CATPart,2364,2346,0,55,55,0,7.0e-07,unfitted-faces,,
+70f0c9818097,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/_standard/M3x10_CHC.CATPart,2364,2346,0,55,55,0,7.0e-07,unfitted-faces,,unfitted-faces
+738295758598,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/_standard/FuseBladeCI.CATPart,6,6,0,0,0,0,2.4e-06,edge-spline-exceeded,,emitted
+745b831d78fa,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/POWER_SUPPLY/Tight2.CATPart,8,6,0,0,0,0,1.0e-06,unfitted-faces,unfitted-faces,emitted
+7bfee99f85f2,huanhuan233/CAAclean/连接关系示例数据/连接关系示例数据/512.001 A.CATPart,74,66,0,1,1,0,2.4e-05,unfitted-faces,,unfitted-faces
+80aad8d83204,huanhuan233/CAAclean/连接关系示例数据/连接关系示例数据/510.000_NOTE A.CATPart,74,74,0,7,7,0,1.8e-06,timeout,,
+8269ca4e5257,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/SYSTEM/TouchRows_Strips.CATPart,382,382,0,0,0,0,9.1e-08,unfitted-faces,,
+83fd95c52237,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/POWER_BOARD/Hitbox_PowerBoardCase.CATPart,4,4,0,0,0,0,1.2e-07,edge-spline-exceeded,,emitted
+8aa66b9e3445,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/SYSTEM/Velostat.CATPart,8,8,0,0,0,0,4.5e-08,unfitted-faces,,
+8c4f570454f5,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/SYSTEM/TouchCols_Wires.CATPart,78,66,0,0,0,0,2.8e-06,unfitted-faces,,
+97a0a420923c,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/ExternalFoam_Main.CATPart,232,231,0,0,0,0,5.3e-09,timeout,,
+9c313c5fc016,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/TOP_PLATFORM/DB9_Male.CATPart,6,2,0,0,0,0,8.2e-08,unfitted-faces,,
+9e3ef68db7c0,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/POWER_SUPPLY/Tight1.CATPart,24,20,0,0,0,0,1.9e-06,unfitted-faces,,
+a24fad697156,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/TOP_PLATFORM/TopPlatform_WorkFile.CATPart,269,259,0,0,0,0,1.6e-05,unfitted-faces,,
+a380a2c5ed10,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/CONTROL_BOARD/PowerBoard_powerwire.CATPart,24,24,0,0,0,0,1.3e-06,no-closed-shell,,
+a61588e5fe2c,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/_standard/M3_SerratedWasher.CATPart,2344,2324,0,55,55,0,7.0e-07,unfitted-faces,,unfitted-faces
+aa84a202df09,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/STRUCTURE/TopFoamCut.CATPart,28,28,0,0,0,0,1.7e-06,no-closed-shell,,
+abc92ce8f30b,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/SYSTEM/TouchCols_Strips.CATPart,194,192,0,0,0,0,2.8e-06,unfitted-faces,,
+adc0b404f024,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/TOP_PLATFORM/DB25_Male.CATPart,6,2,0,0,0,0,8.2e-08,unfitted-faces,,
+af75eacb9908,dolganin/SO_SPIDAR300/spidar300/robot/cad/Gimbal/suspension frame down.CATPart,52,52,0,0,0,0,9.8e-06,unfitted-faces,,
+b9f617391933,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/STRUCTURE/FoamTube.CATPart,12,12,0,0,0,0,1.8e-06,edge-spline-exceeded,,
+ba5505989006,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/_standard/M4_SerratedWasher.CATPart,2663,2659,0,55,55,0,6.0e-07,unfitted-faces,,
+c101493e2327,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/STRUCTURE/CASE/Case_Logo_White.CATPart,91,91,0,0,0,0,2.5e-05,unfitted-faces,,
+c49381c2f038,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/STRUCTURE/TopCase_Foam.CATPart,32,32,0,0,0,0,4.2e-08,unfitted-faces,,
+c4b7e908b409,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/POWER_SUPPLY/RSP320/tn.1.1.1.CATPart,120,95,0,0,0,0,3.6e-07,unfitted-faces,,
+c502ce3c1384,dolganin/SO_SPIDAR300/spidar300/robot/cad/Gimbal/brazo 3.CATPart,8,8,0,0,0,0,2.2e-05,unfitted-faces,,
+c6ea532ed7fe,dolganin/SO_SPIDAR300/spidar300/robot/cad/Gimbal/brazo 2.CATPart,13,13,0,0,0,0,1.4e-05,unfitted-faces,,
+ca090500a25b,SSadayuki/B31CAADoc/online/CAAScdSddUseCases/samples/CAASddEditMember.CATPart,0,0,0,12,12,0,,unfitted-faces,,
+cd88ae9d4d51,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/SYSTEM/TouchRows_Wires.CATPart,180,164,0,0,0,0,8.2e-07,unfitted-faces,,
+d523721f99b2,hssnadr/HTBX_01Ressources/01_Documentation/Hitbox_CatiaAssemblyPreview/MPU6050_Clone.CATPart,6,2,0,0,0,0,8.2e-08,exact_ok,,
+d6651b9b7257,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/POWER_SUPPLY/PowerSupplySupport_WorkFile.CATPart,32,26,0,0,0,0,1.9e-06,exact_ok,,
+d6848e7bf18e,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/SYSTEM/TouchRows_Solders.CATPart,150,149,0,0,0,0,9.0e-08,unfitted-faces,,
+d7ed0772bd39,huanhuan233/CAAclean/连接关系示例数据/连接关系示例数据/512.000_NOTE A.CATPart,48,47,0,6,6,0,3.5e-05,no-closed-shell,,
+da95d672ff59,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/SYSTEM/MPU6050_Wires.CATPart,52,40,0,0,0,0,5.9e-07,unfitted-faces,,
+dbde88d5770d,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/STRUCTURE/CASE/Case_Logo_Black.CATPart,95,95,0,0,0,0,2.4e-05,no-closed-shell,,
+dcf614b94334,dolganin/SO_SPIDAR300/spidar300/robot/cad/Pata/Tibia.CATPart,22,16,0,0,0,0,2.4e-05,unfitted-faces,,
+e2378a63b87b,dolganin/SO_SPIDAR300/spidar300/robot/cad/Gimbal/brazo 1.CATPart,8,8,0,0,0,0,5.9e-06,unfitted-faces,,
+e48e2ee05ca5,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/_standard/M3x30_CHC.CATPart,2364,2346,0,55,55,0,7.0e-07,unfitted-faces,,
+e6338c4024b4,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/STRUCTURE/InnerCase_Cut.CATPart,48,47,0,0,0,0,1.7e-06,unfitted-faces,,
+e8d9a35806f5,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/SYSTEM/LedStrips_5V_final.CATPart,140,139,0,0,0,0,2.4e-06,timeout,,
+e9e06a925d79,dolganin/SO_SPIDAR300/spidar300/robot/cad/Gimbal/suspension frame up.CATPart,52,52,0,0,0,0,9.8e-06,unfitted-faces,,
+ed2637160af5,huanhuan233/CAAclean/连接关系示例数据/连接关系示例数据/510.001 A.CATPart,96,94,0,14,14,0,5.8e-06,unfitted-faces,,
+ef61cfc2c32c,hssnadr/HTBX_01Ressources/01_Documentation/Hitbox_CatiaAssemblyPreview/Base.CATPart,16,16,0,0,0,0,4.8e-06,timeout,,
+f2096cf22029,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/_standard/M2.5x25_CHC.CATPart,2598,2592,0,55,54,0,2.2e-07,no-closed-shell,,timeout
+f5b90eec19df,hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/_standard/M3_Nut.CATPart,2364,2346,0,55,55,0,7.0e-07,unfitted-faces,,unfitted-faces
+f5f7741ebcaa,huanhuan233/CAAclean/连接关系示例数据/连接关系示例数据/511.001 A.CATPart,148,132,0,2,2,0,2.4e-05,unfitted-faces,,

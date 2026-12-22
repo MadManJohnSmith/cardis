@@ -15,7 +15,10 @@ import pytest
 
 from catpart.brep import framed_sweeps as sweeps
 from catpart.brep import stored_surfaces as stored
-from catpart.brep.exact_solid import _spline_surface_derivatives, _spline_surface_evaluate
+from catpart.brep.exact_solid import (
+    _spline_surface_derivatives,
+    _spline_surface_evaluate,
+)
 from catpart.brep.exact_types import FaceGroup
 
 Point = tuple[float, float, float]
@@ -49,7 +52,9 @@ def _columns(path: Callable, radius: float, turn: float, t: float) -> list[float
     return [*first, *second, *centre, angle]
 
 
-def _payload(path: Callable, *, radius: float = 0.5, turn: float = 0.1, count: int = 7) -> bytes:
+def _payload(
+    path: Callable, *, radius: float = 0.5, turn: float = 0.1, count: int = 7
+) -> bytes:
     knots = [-1.5 + 3.0 * i / (count - 1) for i in range(count)]
     step = 1e-2
     values: list[list[float]] = [[], [], []]
@@ -60,7 +65,12 @@ def _payload(path: Callable, *, radius: float = 0.5, turn: float = 0.1, count: i
         values[0] += d
         for at in zip(a, b, c, d, e, f, g):
             first = (at[6] - at[0]) - 9.0 * (at[5] - at[1]) + 45.0 * (at[4] - at[2])
-            second = 2 * (at[0] + at[6]) - 27 * (at[1] + at[5]) + 270 * (at[2] + at[4]) - 490 * at[3]
+            second = (
+                2 * (at[0] + at[6])
+                - 27 * (at[1] + at[5])
+                + 270 * (at[2] + at[4])
+                - 490 * at[3]
+            )
             values[1].append(first / (60.0 * step))
             values[2].append(second / (180.0 * step * step))
     return (
@@ -74,7 +84,9 @@ def _payload(path: Callable, *, radius: float = 0.5, turn: float = 0.1, count: i
     )
 
 
-def _on_arc(path: Callable, u: float, t: float, *, radius: float = 0.5, turn: float = 0.1) -> Point:
+def _on_arc(
+    path: Callable, u: float, t: float, *, radius: float = 0.5, turn: float = 0.1
+) -> Point:
     centre, side = path(t)
     angle = u * (1.2 + turn * t)
     return tuple(
@@ -102,7 +114,9 @@ def _part(*frames: bytes) -> bytes:
 
 def test_the_records_of_the_part_stream_are_read_once() -> None:
     free, bent = _payload(_parabola), _payload(_circle, radius=1.0, count=25)
-    data = _part(_frame(free), _frame(bent, 4, 0x13), _frame(free, 2, 0x83), _frame(bytes(900)))
+    data = _part(
+        _frame(free), _frame(bent, 4, 0x13), _frame(free, 2, 0x83), _frame(bytes(900))
+    )
     found = sweeps.read_framed_sweeps(data)
     assert [fillet.radius for fillet in found] == [0.5, 1.0]
     assert [surface.entity for surface in sweeps.stored_sweep_surfaces(data)] == [
@@ -153,7 +167,10 @@ def test_the_surface_is_the_arc_between_the_knots_too() -> None:
 def test_the_distance_stops_at_the_walls_and_the_ends() -> None:
     fillet = sweeps._read(0x32, _payload(_parabola))
     centre, side = _parabola(0.35)
-    away = tuple(c + 0.7 * s * math.sin(0.6) + 0.7 * z * math.cos(0.6) for c, s, z in zip(centre, side, UP))
+    away = tuple(
+        c + 0.7 * s * math.sin(0.6) + 0.7 * z * math.cos(0.6)
+        for c, s, z in zip(centre, side, UP)
+    )
     assert fillet.distance(away) == pytest.approx(0.2, abs=1e-6)
     # The other side of the ball is at the radius too, and it is not the fillet.
     behind = tuple(c - 0.5 * s for c, s in zip(centre, side))
@@ -185,7 +202,9 @@ def test_a_straight_fillet_is_a_cylinder_and_a_round_one_a_torus() -> None:
 
 
 def _patch(*, move: float = 0.0, flip: bool = False) -> tuple[list[Point], FaceGroup]:
-    vertices = [_on_arc(_parabola, u / 4.0, -1.0 + t / 3.0) for t in range(6) for u in range(5)]
+    vertices = [
+        _on_arc(_parabola, u / 4.0, -1.0 + t / 3.0) for t in range(6) for u in range(5)
+    ]
     vertices[12] = tuple(c + move for c in vertices[12])
     triangles = [
         triangle
@@ -220,10 +239,14 @@ def test_a_face_takes_the_fillet_that_passes_its_vertices(flip: bool) -> None:
 def test_a_cylinder_that_passes_the_face_goes_before_a_fillet() -> None:
     fillet = sweeps._read(0x32, _payload(_line, turn=0.0))
     cylinder = fillet.as_quadric()
-    vertices = [_on_arc(_line, u / 4.0, t - 1.0, turn=0.0) for t in range(3) for u in range(5)]
+    vertices = [
+        _on_arc(_line, u / 4.0, t - 1.0, turn=0.0) for t in range(3) for u in range(5)
+    ]
     triangles = tuple((a, a + 1, a + 6) for a in (0, 1, 2, 3, 5, 6, 7, 8))
     group = FaceGroup(0, 0, triangles, "record")
-    surface = stored.match_stored_surface(vertices, group, (cylinder, fillet), tol_mm=1e-3)
+    surface = stored.match_stored_surface(
+        vertices, group, (cylinder, fillet), tol_mm=1e-3
+    )
     assert surface.entity == "CYLINDRICAL_SURFACE"
 
 
@@ -247,7 +270,10 @@ def _ruled(*, low: float = -0.5, high: float = 1.5, listed: bool = True) -> byte
             values[2] += [-radius * c, -radius * s, 0.0]
     head = struct.pack("<3I", 9, 5, 9)
     if listed:
-        between = b"\0" + struct.pack("<I", 4), b"\0" + struct.pack("<9I", 6, *[1] * 7, 6)
+        between = (
+            b"\0" + struct.pack("<I", 4),
+            b"\0" + struct.pack("<9I", 6, *[1] * 7, 6),
+        )
     else:
         between = b"\4", b"\1"
     return (
@@ -269,7 +295,9 @@ def test_a_thread_flank_is_a_ruled_surface(listed: bool) -> None:
         for u in (0.0, 0.25, 1.0):
             s = -0.5 + 2.0 * u
             point = tuple(a + s * (b - a) for a, b in zip(start, end))
-            assert _spline_surface_evaluate(sweep.params, u, t) == pytest.approx(point, abs=1e-5)
+            assert _spline_surface_evaluate(sweep.params, u, t) == pytest.approx(
+                point, abs=1e-5
+            )
             assert sweep.distance(point) < 1e-5
             along_u, along_v = _spline_surface_derivatives(sweep.params, u, t)
             normal = sweeps._cross(along_u, along_v)
