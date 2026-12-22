@@ -759,3 +759,4 @@ id,family,note,issue,date,collision
 885,dyn-885-open-components,docs/evidence/2026-12-22-dyn-885-open-components.md,845,2026-12-22,
 891,dyn-891-trimmed-mesh-first,docs/evidence/2026-12-22-dyn-891-trimmed-mesh-first.md,1143,2026-12-22,
 900,dyn-900-stored-surface-retry,docs/evidence/2026-12-22-dyn-900-stored-surface-retry.md,1202,2026-12-22,
+905,dyn-905-facet-repair,docs/evidence/2026-12-22-dyn-905-facet-repair.md,1217,2026-12-22,

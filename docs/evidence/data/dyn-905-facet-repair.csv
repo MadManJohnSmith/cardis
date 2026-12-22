@@ -1,0 +1,71 @@
+sha12,path,result_before,result_after,faces_before,faces_after,planes_before,planes_after,cylinders_before,cylinders_after,cones_before,cones_after,spheres_before,spheres_after,tori_before,tori_after,false_faces_before,false_faces_after
+0018baa84f3b,corpus/povdoigt/SP-02/CATIA/preparation_commande_sepa/SP02_ALPHA_BETA_SEPA/SP02_ALPHA5_SEPA2_RETENUE_ROULEMENT.CATPart,exact_ok,exact_ok,60,60,22,18,38,42,0,0,0,0,0,0,4,0
+02ee15440279,corpus/dolganin/SO_SPIDAR300/spidar300/robot/cad/Electronica/Raspberry pi - model B/672982090_USB.CATPart,exact_ok,exact_ok,753,753,587,561,166,192,0,0,0,0,0,0,26,0
+04adbcb7d69e,corpus/povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/CRYSTAL-SMD_L2.0-W1.2~CRYSTAL-SMD_L2.0-W1.2~U5Q5.CATPart,exact_ok,exact_ok,374,237,325,194,46,31,3,0,0,0,0,12,92,9
+07c530469806,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_BETA_TUBE (1).CATPart,exact_ok,exact_ok,63,47,45,14,18,33,0,0,0,0,0,0,31,0
+0a12298e4d91,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_ALPHA/SP02_BETA5_SEPA2_PALQUE-RETENUE.CATPart,exact_ok,exact_ok,202,194,62,38,78,86,62,70,0,0,0,0,12,0
+0b21494c92d9,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA5_SEPA2_(trouver-un-nom) .CATPart,exact_ok,exact_ok,124,55,61,33,57,17,2,5,4,0,0,0,0,0
+0f00ae30cb5e,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA_Vis-Retrein.CATPart,exact_ok,exact_ok,15,11,3,3,11,7,0,0,0,0,1,1,4,0
+1528c0d92f26,corpus/SSadayuki/B31CAADoc/sample/CAAElecFlatteningItf.edu/CNext/resources/graphic/ModelArrangeJunction/Connector_F.CATPart,exact_ok,exact_ok,24,9,19,3,5,5,0,0,0,1,0,0,16,0
+193319dbb2cb,corpus/povdoigt/SP-02/CATIA/preparation_commande_sepa/SP02_ALPHA_BETA_SEPA/SP02_BETA_TUBE (1).CATPart,exact_ok,exact_ok,63,47,43,14,20,33,0,0,0,0,0,0,29,0
+19b939afa509,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_APLPHA5_PASDIDEEDENOM.CATPart,exact_ok,exact_ok,42,38,25,17,17,21,0,0,0,0,0,0,8,0
+201bfb84a2f3,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAAEhiProtectionSample/connector_F.CATPart,exact_ok,exact_ok,24,9,19,3,5,5,0,0,0,1,0,0,16,0
+26ff109400d0,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SEPARATION/Billes.CATPart,exact_ok,exact_ok,416,8,256,0,160,0,0,0,0,8,0,0,400,0
+288303635e4f,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SEPARATION/Bague centrale .CATPart,exact_ok,exact_ok,177,10,144,2,21,3,12,4,0,0,0,1,40,0
+2ae2751fc4ed,corpus/SSadayuki/B31CAADoc/online/CAAEhiUseCases/samples/plug.CATPart,rule3,rule3,20,20,20,20,0,0,0,0,0,0,0,0,0,0
+356c3a7daada,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-15122000-1655.CATPart,exact_ok,exact_ok,95,63,64,32,29,29,2,0,0,0,0,2,35,1
+36facaacfa14,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_ALPHA/Document.CATPart,exact_ok,exact_ok,299,227,252,172,47,47,0,8,0,0,0,0,0,0
+3d9cb9548b01,corpus/dolganin/SO_SPIDAR300/spidar300/robot/cad/Electronica/Raspberry pi - model B/471510001_HDMI.CATPart,exact_ok,exact_ok,1164,1155,952,935,212,220,0,0,0,0,0,0,17,0
+43916c40dfc2,corpus/povdoigt/SP-02/CATIA/old_catia/CATIA6/BETA/SP02_BETA_SEPA_PRINCIPALE.CATPart,exact_ok,exact_ok,204,203,121,120,82,82,1,1,0,0,0,0,1,0
+4bda238f5c80,corpus/povdoigt/SP-02/CATIA/preparation_commande_sepa/SP02_ALPHA_BETA_SEPA/SP02_BETA5_SEPA2_PALQUE-RETENUE.CATPart,exact_ok,exact_ok,202,194,62,38,74,82,66,74,0,0,0,0,12,0
+50dd3e533e41,corpus/povdoigt/SP-02/CATIA/CATIA_vol/Cartes Electroniques/HDR-F-2.54_1X2~HDR-F-2.54_1x2~eucq.CATPart,exact_ok,exact_ok,1341,1339,1293,1285,48,54,0,0,0,0,0,0,8,0
+52390ddfc4ec,corpus/povdoigt/SP-02/CATIA/preparation_commande_sepa/SP02_ALPHA_BETA_SEPA/_NPart#194283.CATPart,exact_ok,exact_ok,77,77,30,26,47,51,0,0,0,0,0,0,4,0
+5445c9f48221,corpus/SSadayuki/B31CAADoc/sample/CAAElecFlatteningItf.edu/CNext/resources/graphic/ModelFlattenManager/Support01.CATPart,exact_ok,exact_ok,57,21,48,12,7,7,2,0,0,0,0,2,38,0
+553828a6cf47,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_BETA/Document.CATPart,exact_ok,exact_ok,299,227,252,172,47,47,0,8,0,0,0,0,0,0
+57b5c1dd0c31,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_FConnector.CATPart,exact_ok,exact_ok,43,11,37,5,4,4,2,0,0,0,0,2,34,0
+5e5e9258eeb6,corpus/dolganin/SO_SPIDAR300/spidar300/robot/cad/Electronica/Raspberry pi - model B/SD Card.CATPart,exact_ok,exact_ok,281,281,242,241,33,34,0,0,0,0,6,6,17,16
+5eac5773b308,corpus/povdoigt/SP-02/CATIA/old_catia/CATIA5/ALPHA/SP02_ALPHA_SEPA/SP02_ALPHA_SEPA_COUPLEUR.CATPart,exact_ok,exact_ok,77,23,41,5,24,12,12,3,0,3,0,0,54,0
+5ec5c865235e,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-29112000-1650.CATPart,rule2,exact_ok,54,32,37,18,17,10,0,0,0,4,0,0,28,0
+5eeee020fcb8,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceFactory/Single_Connector.CATPart,exact_ok,exact_ok,24,9,19,3,5,5,0,0,0,1,0,0,16,0
+60a34aa5c966,corpus/povdoigt/SP-02/CATIA/catia_lucas/Composants_Generiques/Patin.CATPart,exact_ok,exact_ok,16,9,12,4,4,4,0,1,0,0,0,0,8,0
+677ff5862739,corpus/SSadayuki/B31CAADoc/online/CAAScdAniUseCases/samples/bielle.CATPart,exact_ok,exact_ok,36,36,23,21,13,15,0,0,0,0,0,0,2,0
+75366f342387,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA_Support_Elec.CATPart,exact_ok,exact_ok,33,21,23,7,10,10,0,0,0,0,0,4,16,0
+75756ce67e47,corpus/povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/SOD-323_L1.8-W1.3-LS2.5-RD~SOD-323_L1.7-W1.3-H1.1-LS2.5~U5Q5.CATPart,rule2,rule3,335,162,291,110,44,44,0,0,0,0,0,8,58,0
+76a2bb524e3a,corpus/zhoujason457-stack/CAA_PrjSrc/CAAAerospaceSheetMetal.edu/Data.d/Joggle/CAATestModifyJoggle.CATPart,exact_ok,exact_ok,34,34,26,26,8,8,0,0,0,0,0,0,9,9
+7a9c929e882c,corpus/SSadayuki/B31CAADoc/sample/CAAElecRoutingItf.edu/CNext/resources/graphic/CAAEwrFilter/Connector_F.CATPart,exact_ok,exact_ok,24,9,19,3,5,5,0,0,0,1,0,0,16,0
+81cbaef95eb8,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA_AF/SP02_ALPHA_AF_BLOC_BAGUE0.CATPart,exact_ok,exact_ok,66,39,48,18,18,18,0,3,0,0,0,0,0,0
+822815ea745e,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_Support1.CATPart,exact_ok,exact_ok,80,23,65,9,13,9,2,0,0,0,0,5,62,0
+85b7fcaccf5a,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAA_EHIMultiSegmentSample/Ehi_Support1.CATPart,exact_ok,exact_ok,80,23,65,9,13,9,2,0,0,0,0,5,62,0
+8b4fa62166ad,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SEPARATION/SP02_ALPHA5_SEPA2_(trouver-un-nom) .CATPart,exact_ok,exact_ok,124,62,61,37,57,17,2,8,4,0,0,0,0,0
+933a7bcc7d81,corpus/povdoigt/SP-02/CATIA/CATIA_vol/Cartes Electroniques/SW-TH_MSS22D18GX~SW-TH_MSS22D18GX~eucq.CATPart,exact_ok,exact_ok,477,429,405,341,72,72,0,0,0,16,0,0,64,0
+940ab9c74034,corpus/povdoigt/SP-02/CATIA/CATIA_vol/_NPart#127221.CATPart,exact_ok,exact_ok,85,77,46,26,39,51,0,0,0,0,0,0,20,0
+9864e388e223,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceConnection/First_Single_Connector.CATPart,exact_ok,exact_ok,25,9,13,3,12,5,0,0,0,1,0,0,17,0
+9a1a46fb6f16,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_ALPHA/Bague centrale _1.CATPart,exact_ok,exact_ok,177,10,144,2,21,3,12,4,0,0,0,1,40,0
+9c5b68d9e800,corpus/SSadayuki/B31CAADoc/sample/CAADraftingInterfaces.edu/CNext/resources/graphic/Part2ForGenShapeUseCase.CATPart,exact_ok,exact_ok,19,6,17,3,2,2,0,1,0,0,0,0,14,0
+9ed8c3e1e667,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAAEhiProtectionSample/Battery6Volts.CATPart,exact_ok,exact_ok,56,30,39,7,13,13,4,0,0,8,0,2,36,0
+a404256f8d3d,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAA_EHIMultiSegmentSample/connector_F.CATPart,exact_ok,exact_ok,25,9,13,3,12,5,0,0,0,1,0,0,17,0
+aaa8bea88cbd,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_ALPHA_SEPA2_BAGUE.CATPart,exact_ok,exact_ok,61,57,32,24,29,33,0,0,0,0,0,0,8,0
+b1aa1e3349d2,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_BETA/SP02_BETA_Capuchon-Moule-Cage-Para.CATPart,exact_ok,exact_ok,22,22,8,8,9,9,3,5,2,0,0,0,0,0
+b3e2cdae8932,corpus/SSadayuki/B31CAADoc/sample/CAAElecFlatteningItf.edu/CNext/resources/graphic/ModelFlattenManagerExtract/Support01.CATPart,exact_ok,exact_ok,57,21,48,12,7,7,2,0,0,0,0,2,38,0
+b90b748115f4,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA_Bague-Vissage-Propu.CATPart,exact_ok,exact_ok,19,10,12,3,5,5,2,0,0,0,0,2,10,0
+b9dfb43cf47f,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SEPARATION/SP02_BETA5_SEPA2_PALQUE-RETENUE.CATPart,exact_ok,exact_ok,202,194,62,38,78,86,62,70,0,0,0,0,12,0
+bda049b6795a,corpus/SSadayuki/B31CAADoc/sample/CAAElecFlatteningItf.edu/CNext/resources/graphic/ModelFlatteningParameters/Connector_F.CATPart,exact_ok,exact_ok,25,9,13,3,12,5,0,0,0,1,0,0,17,0
+c2245d3ad7e7,corpus/SSadayuki/B31CAADoc/online/CAAEhiUseCases/samples/female-socket.CATPart,rule3,rule3,20,20,20,20,0,0,0,0,0,0,0,0,0,0
+c56e46173d4d,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_ALPHA/Billes.CATPart,exact_ok,exact_ok,416,8,256,0,160,0,0,0,0,8,0,0,400,0
+c93c92f90926,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_BETA/Crochet_F.CATPart,exact_ok,exact_ok,36,36,12,11,24,25,0,0,0,0,0,0,1,0
+cc789d253d5d,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SEPARATION/Document.CATPart,exact_ok,exact_ok,299,227,252,172,47,47,0,8,0,0,0,0,0,0
+ce3ad58e6847,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceFactory/MountingEquipment.CATPart,exact_ok,exact_ok,56,30,39,7,13,13,4,0,0,8,0,2,36,0
+d51eb38cda0d,corpus/povdoigt/SP-02/CATIA/new_catia/SP02_BETA/SP02_BETA_POINTE.CATPart,exact_ok,exact_ok,7,3,1,1,0,0,6,1,0,1,0,0,5,0
+d8c1bbc27d9f,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_Structure.CATPart,rule3,exact_ok,50,46,18,18,26,26,6,0,0,0,0,2,8,0
+df2ef82709e3,corpus/povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/SO-16_L10.3-W4.4-P1.27-LS7.0-BL~SO-16_L10.3-W4.4-H2.1-P1.27~U5Q5.CATPart,exact_ok,exact_ok,1668,1666,1110,1108,353,353,1,1,74,74,128,128,1,0
+e7c7218ad937,corpus/povdoigt/SP-02/CATIA/catia_lucas/SP02_BETA/SP02_BETA5_SEPA2_PALQUE-RETENUE.CATPart,exact_ok,exact_ok,202,154,150,38,34,66,18,50,0,0,0,0,56,0
+e9743e0af645,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_BETA5_SEPA2_PALQUE-RETENUE.CATPart,exact_ok,exact_ok,258,138,236,38,22,54,0,46,0,0,0,0,56,0
+ea2c21b75376,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_MConnector.CATPart,exact_ok,exact_ok,91,14,85,5,4,4,2,0,0,0,0,5,82,0
+ec5026e5bb8a,corpus/povdoigt/SP-02/CATIA/CATIA_vol/C-7-5530843-7.CATPart,exact_ok,exact_ok,159,153,134,122,25,31,0,0,0,0,0,0,12,0
+ee36ca87af44,corpus/povdoigt/SP-02/CATIA/catia_lucas/SP02_ALPHA/SP02_ALPHA_TUBE.CATPart,exact_ok,exact_ok,56,54,36,34,20,20,0,0,0,0,0,0,2,0
+f4d15246bacc,corpus/povdoigt/SP-02/CATIA/catia_lucas/SP02_BETA/SP02_BETA_COUPLEUR.CATPart,exact_ok,exact_ok,76,6,74,2,2,2,0,2,0,0,0,0,72,0
+f55f6ba7c826,corpus/povdoigt/SP-02/CATIA/preparation_commande_sepa/SP02_ALPHA_BETA_SEPA/main.CATPart,exact_ok,exact_ok,186,141,130,102,49,32,3,5,2,0,2,2,44,0
+fa7a8083251b,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-12012001-1146.CATPart,exact_ok,exact_ok,42,20,27,7,15,9,0,0,0,4,0,0,26,0
+fd82b17bd65b,corpus/dolganin/SO_SPIDAR300/spidar300/robot/cad/Electronica/Raspberry pi - model B/SJ1-3555NG.CATPart,exact_ok,exact_ok,101,92,97,87,4,4,0,1,0,0,0,0,0,0
+fe66038ce464,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceConnection/First_Mounting_Equipment.CATPart,exact_ok,exact_ok,56,30,39,7,13,13,4,0,0,8,0,2,36,0
+fec863960e43,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_EConnector.CATPart,exact_ok,exact_ok,41,26,37,21,4,4,0,1,0,0,0,0,0,0
