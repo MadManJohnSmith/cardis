@@ -321,6 +321,28 @@ def test_a_fine_curve_or_a_small_one_gets_arcs(scale, count) -> None:
     assert "CYLINDRICAL_SURFACE" in {s.entity for s in got.values()}
 
 
+@pytest.mark.parametrize("steps, sweep", [(3, 90), (2, 90), (2, 16), (8, 200)])
+def test_a_coarse_round_corner_stays_round(steps, sweep) -> None:
+    """The files draw a corner of 90° with steps of 30° or 45°, not as flats."""
+    rim = _arc((1.0, 2.0), 3.5, 0, sweep, steps)
+    vertices, groups = _wall(rim, rim, top=8.0)
+    fitted = {KEY: _cylinder(lean=0.5), (2, 0): CAP}
+    _, got, stats = refit_walls(vertices, groups, fitted, tol_mm=TOL_MM)
+    (surface,) = [s for key, s in got.items() if key != (2, 0)]
+    assert stats["pieces"] == 1 and surface.entity == "CYLINDRICAL_SURFACE"
+    assert surface.params["radius"] == pytest.approx(3.5, abs=1e-4)
+
+
+def test_two_flats_that_can_be_a_round_corner_are_not_written() -> None:
+    """A straight side, then a corner of 90° in two steps: no fourth place."""
+    corner = _arc((0.0, 0.0), 3.5, 0, 90, 2)
+    rim = [(3.5, -9.0), *corner, (-9.0, 3.5)]
+    vertices, groups = _wall(rim, rim, top=8.0)
+    fitted = {KEY: _cylinder(lean=0.5), (2, 0): CAP}
+    _, got, stats = refit_walls(vertices, groups, fitted, tol_mm=TOL_MM)
+    assert stats["pieces"] == 0 and got == fitted
+
+
 def test_a_short_rest_takes_places_from_its_neighbours() -> None:
     """Here the longest pieces first leave an arc through three places."""
     rim = _ellipse(25, 10.0)
@@ -331,7 +353,10 @@ def test_a_short_rest_takes_places_from_its_neighbours() -> None:
     )
     assert stats["groups_replaced"] == 1
     for group in new:
-        if group.face_id == 1 and got[(group.face_id, group.component_id)].entity == "CYLINDRICAL_SURFACE":
+        if (
+            group.face_id == 1
+            and got[(group.face_id, group.component_id)].entity == "CYLINDRICAL_SURFACE"
+        ):
             places = {vertices[i][:2] for t in group.triangles for i in t}
             assert len(places) >= 4
 

@@ -19,9 +19,11 @@ itself.
 Vertices alone do not tell an arc from a polygon: the four corners of a
 rectangle are on one circle, with error zero.  So a piece may not run over a
 step that looks like a flat (:data:`FLAT_STEP_RAD`).  An arc through three
-places has error zero too, whatever the curve is.  So an arc needs a fourth
-place, or it has to stay within the tolerance of the mesh between the vertices
-as well.  A coarse freeform wall has neither, and keeps its refusal.
+places has error zero too, whatever the curve is.  The ladder takes that for a
+whole stored face, and so does this module.  But a wall that has to be cut is
+not one circle.  There an arc needs a fourth place, or it has to stay within the
+tolerance of the mesh between the vertices as well.  A coarse freeform wall has
+neither, and keeps its refusal.
 
 The gate is the caller's unchanged ``tol_mm`` on every vertex.  A strip that
 does not pass keeps the surfaces it had.  The emitter always refits a wall whose
@@ -48,6 +50,14 @@ STRAIGHT_SHARE = 0.05
 #: of either rim in between, is a flat.  It is the angle at which the ladder
 #: splits a face (``refine_face_groups``).
 FLAT_STEP_RAD = math.radians(15.0)
+#: Three or more equal steps up to this one are a coarse arc and not a polygon,
+#: and so are the two equal steps of a whole stored face.
+#: The files draw a round corner of 90° with three steps of 30° or two of 45°.
+#: For the same reason two flats that turn less than this may be a round corner,
+#: and the wall keeps the surfaces it had.
+COARSE_STEP_RAD = math.radians(46.0)
+#: Steps are equal when they differ by less than this share.
+EQUAL_SHARE = 0.15
 #: Halvings of the search interval of :func:`_pinned_arc`.
 SEARCH_STEPS = 60
 #: No search when its least-squares start is this many times outside the
@@ -141,6 +151,13 @@ def _turn(before: Point2, corner: Point2, after: Point2) -> float:
             first[0] * second[0] + first[1] * second[1],
         )
     )
+
+
+def _bulge(half_chord: float, radius: float) -> float:
+    """How far a circle leaves the chord between two of its points."""
+    if math.isinf(radius):
+        return 0.0
+    return radius - math.sqrt(radius * radius - half_chord * half_chord)
 
 
 def _pinned_arc(
@@ -307,14 +324,25 @@ def _fit_strip(
         a, b = (flat[index] for index in edges[position])
         return ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0)
 
-    def is_flat(step: int, radius: float) -> bool:
+    def is_whole(at: int, to: int) -> bool:
+        return at == 0 and to == len(columns) - 1
+
+    def is_polygon(at: int, to: int, radius: float) -> bool:
         # The corners of a polygon can lie on one circle with error zero.  A
-        # curve has rim vertices between two shared columns; a flat has none.
-        first, last = columns[step], columns[step + 1]
-        if len({i for edge in edges[first : last + 1] for i in edge}) > 4:
+        # curve has rim vertices between two shared columns, small steps, or
+        # equal ones.  Where the arc cannot be told from the mesh, both are right.
+        bare = []
+        for step in range(at, to):
+            first, last = columns[step], columns[step + 1]
+            if len({i for edge in edges[first : last + 1] for i in edge}) <= 4:
+                half = min(math.dist(place(first), place(last)) / 2.0, radius)
+                if _bulge(half, radius) > tol_mm:
+                    bare.append(2.0 * math.asin(half / radius))
+        if not bare or max(bare) <= FLAT_STEP_RAD:
             return False
-        half = math.dist(place(first), place(last)) / (2.0 * radius)
-        return 2.0 * math.asin(min(1.0, half)) > FLAT_STEP_RAD
+        equal = max(bare) - min(bare) <= EQUAL_SHARE * max(bare)
+        few = len(bare) < 3 and not is_whole(at, to)
+        return few or not equal or max(bare) > COARSE_STEP_RAD
 
     @functools.cache
     def fit(at: int, to: int) -> tuple[list[int], Point2, Point2, tuple] | None:
@@ -324,7 +352,7 @@ def _fit_strip(
         arc = _pinned_arc([flat[index] for index in indices], start, end, tol_mm)
         if arc is None or arc[0] > tol_mm:
             return None
-        if to - at > 1 and any(is_flat(step, arc[2]) for step in range(at, to)):
+        if to - at > 1 and is_polygon(at, to, arc[2]):
             return None
         return indices, start, end, arc
 
@@ -367,7 +395,7 @@ def _fit_strip(
         if fitted is None:
             return False
         inside = between(at, to)
-        if len(inside) != 1:
+        if len(inside) != 1 or is_whole(at, to):
             return True
         _indices, start, end, (_worst, _centre, radius) = fitted
         # Three places: a line is evidence, and so is an arc that cannot be told
@@ -375,15 +403,19 @@ def _fit_strip(
         one, other = math.dist(inside[0], start), math.dist(inside[0], end)
         if one * other / (2.0 * radius) <= STRAIGHT_SHARE * tol_mm:
             return True
-        half = min(max(one, other) / 2.0, radius)
-        return radius - math.sqrt(radius * radius - half * half) <= tol_mm
+        return _bulge(min(max(one, other) / 2.0, radius), radius) <= tol_mm
+
+    def corner(before: Point2, middle: Point2, after: Point2) -> bool:
+        # Two flats that turn little can be a coarse curve.  They stay when that
+        # curve could not be told from them.
+        turn = _turn(before, middle, after)
+        chord = max(math.dist(before, middle), math.dist(middle, after))
+        return turn > COARSE_STEP_RAD or chord * turn / 8.0 <= tol_mm
 
     def joins(at: int, middle: int, to: int) -> bool:
-        # Two flats that turn little and have no vertex inside are a coarse curve.
         if between(at, middle) or between(middle, to):
             return True
-        corner = (place(columns[at]), place(columns[middle]), place(columns[to]))
-        return _turn(*corner) > FLAT_STEP_RAD
+        return corner(*(place(columns[step]) for step in (at, middle, to)))
 
     def holds(cuts: Sequence[int]) -> bool:
         spans = list(zip(cuts, cuts[1:]))
@@ -393,12 +425,7 @@ def _fit_strip(
         if not all(joins(*corner) for corner in corners):
             return False
         if closed and not (between(*spans[-1]) or between(*spans[0])):
-            seam = (
-                place(columns[cuts[-2]]),
-                place(columns[0]),
-                place(columns[cuts[1]]),
-            )
-            return _turn(*seam) > FLAT_STEP_RAD
+            return corner(*(place(columns[step]) for step in (cuts[-2], 0, cuts[1])))
         return True
 
     cuts = [0]
