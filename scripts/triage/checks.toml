@@ -689,6 +689,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn891_trimmed_mesh_first.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn895_clean_store_dedup.py"
 args = ["--check"]
 corpus_free = true
@@ -1323,6 +1330,13 @@ script = "scripts/triage/n254_edge_pcurve_census.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n265_stream_pieces_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
 status = "green"
 
 [[check]]
