@@ -325,7 +325,7 @@ def stream_pieces(data, origin: int = 0) -> tuple[Stream, ...]:
 
 def _rebuild_region(
     data, catalog: Catalog, *, whole: bool
-) -> tuple[bytes, int | None, list[tuple[int, int]]]:
+) -> tuple[bytearray, int | None, list[tuple[int, int]]]:
     """Permute one V5 file's pieces; ``whole`` also moves the catalog.
 
     The third value lists ``(extent offset, new start)`` for every piece,
@@ -384,7 +384,7 @@ def _rebuild_region(
         raise StreamCatalogError(
             "rebuild-length", f"{len(out)} bytes for [{origin}, {region_end})"
         )
-    return bytes(out), catalog_at, starts
+    return out, catalog_at, starts
 
 
 def _patch_extents(data: bytearray, starts: list[tuple[int, int]], shift: int) -> None:
@@ -412,17 +412,15 @@ def rebuild_streams(data) -> Rebuild:
     current: object = data
     if moved:
         try:
-            region, catalog_at, starts = _rebuild_region(data, outer, whole=True)
+            current, catalog_at, starts = _rebuild_region(data, outer, whole=True)
         except StreamCatalogError as exc:
             return Rebuild(data, False, f"outer: {exc.reason}", (str(exc),))
-        patched = bytearray(region)
-        _patch_extents(patched, starts, catalog_at - outer.start)
+        _patch_extents(current, starts, catalog_at - outer.start)
         if catalog_at != outer.start:
-            patched[8:12] = catalog_at.to_bytes(4, "big")
+            current[8:12] = catalog_at.to_bytes(4, "big")
             log.append(f"outer: catalog {outer.start} -> {catalog_at}")
         else:
             log.append("outer: moved")
-        current = bytes(patched)
     else:
         log.append("outer: whole")
 
@@ -456,15 +454,15 @@ def rebuild_streams(data) -> Rebuild:
             region, _, starts = _rebuild_region(current, nested, whole=False)
         except StreamCatalogError as exc:
             return Rebuild(data, False, f"nested@{at}: {exc.reason}", (str(exc),))
-        patched = bytearray(current)
-        patched[at : nested.start] = region
-        _patch_extents(patched, starts, 0)
-        current = bytes(patched)
+        if not isinstance(current, bytearray):
+            current = bytearray(current)
+        current[at : nested.start] = region
+        _patch_extents(current, starts, 0)
         log.append(f"nested@{at}: moved")
         moved = True
     if not moved:
         return Rebuild(data, False, None, tuple(log))
-    return Rebuild(current, True, None, tuple(log))
+    return Rebuild(bytes(current), True, None, tuple(log))
 
 
 def _find(data, needle: bytes, start: int) -> int:
