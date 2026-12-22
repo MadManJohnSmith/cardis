@@ -880,6 +880,15 @@ def _diagonal(vertices: Sequence[Point], triangles: Sequence[Triangle]) -> float
     )
 
 
+def _box_within(
+    inner: tuple[Point, Point], outer: tuple[Point, Point], tol_mm: float
+) -> bool:
+    return all(
+        inner[0][k] >= outer[0][k] - tol_mm and inner[1][k] <= outer[1][k] + tol_mm
+        for k in range(3)
+    )
+
+
 def _directed_boundary(
     flat: Sequence[tuple[int, Triangle]],
 ) -> list[tuple[int, int]] | None:
@@ -1243,11 +1252,7 @@ def _caps_with_openings(
         parent, parent_area = None, math.inf
         for other, (around, axis, distance, other_tol) in enumerate(loops):
             limit = max(planar_tol, other_tol)
-            if other == slot or any(
-                boxes[slot][0][k] < boxes[other][0][k] - limit
-                or boxes[slot][1][k] > boxes[other][1][k] + limit
-                for k in range(3)
-            ):
+            if other == slot or not _box_within(boxes[slot], boxes[other], limit):
                 continue
             if set(around) & set(loop):
                 continue
@@ -1618,21 +1623,27 @@ def _cap_open_components(
     # Gate 3 (#1204): a capped shell inside another one is the wall of a hole
     # whose face is still missing, and not a solid.  Two solids in the same
     # place pass rule 3, because the mesh gets the same caps.
+    # Bodies that only overlap are not that: the wall is inside with both ends.
     capped_ids = {group.face_id for group in (*opened, *cap_groups)}
+    boxes = [
+        _bbox(vertices, {corner for use in shell for corner in use})
+        for shell, _volume, _faces in shells
+    ]
     for slot, (inner, volume, faces) in enumerate(shells):
         if not faces & capped_ids:
             continue
+        around = [
+            outer
+            for other, (outer, _volume, _faces) in enumerate(shells)
+            if other != slot and _box_within(boxes[slot], boxes[other], tol_mm)
+        ]
+        if not around:
+            continue
         probe = _point_in_material(vertices, inner, volume)
-        if probe is None:
+        if probe is None or any(
+            _point_inside_shell(probe, vertices, outer) for outer in around
+        ):
             return original, ()
-        for other, (outer, _volume, _faces) in enumerate(shells):
-            low, high = _bbox(vertices, {corner for use in outer for corner in use})
-            if (
-                other != slot
-                and all(low[k] <= probe[k] <= high[k] for k in range(3))
-                and _point_inside_shell(probe, vertices, outer)
-            ):
-                return original, ()
     for slot, group in enumerate(opened):
         shell, volume = shell_of[group.face_id][0], abs(shell_of[group.face_id][1])
         # The same volume sanity as above: a washer with its own cap is a sheet.

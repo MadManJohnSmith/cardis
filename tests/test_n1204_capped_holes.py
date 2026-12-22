@@ -28,18 +28,20 @@ def _box(vertices: list, low: float, side: float, *, cavity: bool = False):
         for a, b, c in ((p, q, r), (p, r, s))
     ]
     if cavity:
-        return [(a, c, b) for a, b, c in shell], -(side**3)
-    return shell, side**3
+        return [(a, c, b) for a, b, c in shell], -(side**3), True
+    return shell, side**3, True
 
 
 @pytest.mark.parametrize(
     ("low", "side", "cavity", "expected"),
-    [(4.0, 2.0, False, 1), (4.0, 2.0, True, 0), (20.0, 2.0, False, 0)],
+    [(4.0, 2.0, False, 1), (4.0, 2.0, True, 0), (20.0, 2.0, False, 0), (9.0, 2.0, False, 0)],
 )
 def test_solids_inside(low: float, side: float, cavity: bool, expected: int) -> None:
     vertices: list = []
     shells = [_box(vertices, 0.0, 10.0), _box(vertices, low, side, cavity=cavity)]
     assert census.solids_inside(vertices, shells) == expected
+    closed_in_the_file = [(shell, volume, False) for shell, volume, _capped in shells]
+    assert census.solids_inside(vertices, closed_in_the_file) == 0
 
 
 def test_an_error_after_the_change_is_not_a_part_without_caps(tmp_path: Path) -> None:
@@ -50,5 +52,5 @@ def test_an_error_after_the_change_is_not_a_part_without_caps(tmp_path: Path) ->
     )
     head.write_text('{"sha12": "a", "path": "x.CATPart", "error": "TimeoutError: "}\n')
     text = census.table(census.build(base, head))
-    assert "| parts with no result (no mesh, or over 300 s) | 0 | 1 |" in text
+    assert "| parts with no result (no mesh, or out of time) | 0 | 1 |" in text
     assert "2 → TimeoutError" in text

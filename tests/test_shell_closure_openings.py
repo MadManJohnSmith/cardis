@@ -271,3 +271,13 @@ def test_a_hole_across_a_concave_outline_is_refused() -> None:
     ]
     groups, result, _volumes = _close(vertices, parts)
     assert result.face_groups == groups
+
+
+def test_a_pin_through_another_body_gets_its_cap() -> None:
+    """The two bodies overlap in the file. Neither one is a hole."""
+    vertices: list[Point] = []
+    block = _walls(vertices, _square(0, 0, 10), 0.0, 4.0, floor=True)
+    block += [(4, 5, 6), (4, 6, 7)]
+    pin = _walls(vertices, _square(4, 4, 1), -5.0, 9.0, floor=True)
+    _groups, _result, volumes = _close(vertices, [block, pin])
+    assert sorted(volumes) == pytest.approx([14.0, 400.0])

@@ -65,16 +65,34 @@ def winding(vertices: Any, triangles: Any, point: Any) -> float:
     return total / (4.0 * math.pi)
 
 
-def solids_inside(vertices: Any, shells: list[tuple[Any, float]]) -> int:
-    """How many shells of positive volume lie inside another shell."""
+def solids_inside(vertices: Any, shells: list[tuple[Any, float, bool]]) -> int:
+    """How many shells with a cap and a positive volume lie inside another shell.
+
+    The box of the shell has to be in the other one too, so two bodies that only
+    overlap do not count.  A body that the file stores closed does not count either.
+    """
     from catpart.brep.exact_solid import _interior_probe
 
+    boxes = [
+        [
+            (min(vertices[i][k] for t in shell for i in t), max(vertices[i][k] for t in shell for i in t))
+            for k in range(3)
+        ]
+        for shell, _volume, _capped in shells
+    ]
     count = 0
-    for slot, (shell, volume) in enumerate(shells):
+    for slot, (shell, volume, capped) in enumerate(shells):
+        if not capped or volume <= 0.0:
+            continue
         probe = _interior_probe(vertices, shell, volume)
-        count += volume > 0.0 and any(
-            other != slot and abs(winding(vertices, around, probe)) > 0.5
-            for other, (around, _volume) in enumerate(shells)
+        count += any(
+            other != slot
+            and all(
+                low >= around_low - 1e-3 and high <= around_high + 1e-3
+                for (low, high), (around_low, around_high) in zip(boxes[slot], boxes[other])
+            )
+            and abs(winding(vertices, around, probe)) > 0.5
+            for other, (around, _volume, _capped) in enumerate(shells)
         )
     return count
 
@@ -105,14 +123,22 @@ def measure(job: tuple[str, str, str]) -> dict[str, Any]:
         if not row["caps"]:
             return row
         flat = _flat_triangles(result.face_groups)
+        stored = {group.face_id for group in first.face_groups}
         shells = [
-            ([flat[position][1] for position in report.positions], report.signed_volume)
+            (
+                [flat[position][1] for position in report.positions],
+                report.signed_volume,
+                any(
+                    result.face_groups[flat[position][0]].face_id not in stored
+                    for position in report.positions
+                ),
+            )
             for report in _component_reports(result.vertices, flat)
         ]
         row |= {
             "shells": len(shells),
             "inside": solids_inside(result.vertices, shells),
-            "volume_mm3": f"{sum(volume for _shell, volume in shells):.6g}",
+            "volume_mm3": f"{sum(volume for _shell, volume, _capped in shells):.6g}",
         }
     except Exception as exc:  # noqa: BLE001 - a part that does not export has no caps
         row["error"] = f"{type(exc).__name__}: {exc}"[:120]
@@ -167,9 +193,9 @@ def table(rows: list[dict[str, str]]) -> str:
 
     lines = ["| | before | after |", "|---|---:|---:|"]
     for label, name in (
-        ("parts with no result (no mesh, or over 300 s)", "error"),
+        ("parts with no result (no mesh, or out of time)", "error"),
         ("parts that get planar caps", "caps"),
-        ("of them, with a solid inside another one", "inside"),
+        ("of them, with a capped solid inside another one", "inside"),
     ):
         lines.append(f"| {label} | {count('base', name)} | {count('head', name)} |")
     lines.insert(2, f"| Dev parts read | {len(rows)} | {len(rows)} |")
