@@ -1,6 +1,6 @@
 # Exact STEP progress
 
-**Status snapshot: 2026-12-09 (dyn-125 Dev run) · 2026-12-07 (TR-1700 wave-6 re-eval)**
+**Status snapshot: 2026-12-13 (N-401 Dev run) · 2026-12-07 (TR-1700 wave-6 re-eval) · 2026-12-21 (changes merged after N-401)**
 
 This page is the current guide to the post-v1 exact STEP work. It separates
 whole-corpus results from opt-in experiments and from the CATIA fidelity
@@ -48,6 +48,26 @@ The following changes are merged and present in the snapshot above:
 - **dyn-123 / PR #188:** preserve the sign of a computed mesh volume. An
   inward-wound mesh can no longer pass Rule 3 because its absolute volume was
   substituted for the preregistered signed value.
+
+Merged after the N-401 run, so not in its 609. Each was measured only on the
+parts it touches, with no exact part lost:
+
+- **N-428 (+2), N-475 (+4), N-472 (+4):** see [Full results](results.md).
+- **N-454 (#869), N-453 (#868) and N-452 (#867), +10 together:** the seam of a
+  cylinder starts at the vertex of its closed circle, the cap step also closes
+  components that the writer left out, and an arc or ellipse that misses its
+  corner is moved onto it.
+  [N-452](evidence/2026-12-21-n452-kernel-invalid-wires.md) ·
+  [N-453 and N-454](evidence/2026-12-21-n453-n454-seam-and-caps.md)
+- **N-262 (#1142), +36:** the simplest facet reader skipped records, and the
+  holes made the writer refuse the part.
+  [dyn-863](evidence/2026-12-21-dyn-863-clean-store-facets.md)
+
+Four ideas were measured and ruled out on 2026-12-21, with no part gained:
+[N-426](evidence/2026-12-19-n426-h3-close-band-denser-graph-net.md),
+[N-441](evidence/2026-12-21-N-441-conditioning-cause.md),
+[N-442](evidence/2026-12-21-n442-search-cause.md) and
+[N-455](evidence/2026-12-19-n455-budget-refusals.md).
 
 The exact STEP renderer is still an opt-in research path. The default
 `catpart-export` command writes a binary PLY mesh and prints a JSON summary.

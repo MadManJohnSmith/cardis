@@ -65,7 +65,7 @@ building the parser; the third row uses files it had never seen.
 | Read the file's structure and details | **1,745/1,751** files (99.66%) |
 | Turn a part into a 3D mesh | **1,280/1,381** parts (92.69%) |
 | The same, on parts it had never seen | **292/319 (91.54%)** |
-| Same result in Python, Rust and the browser | **3,266/3,266** (Rust) · **1,442/1,442** (browser) on 2026-11-29; a 2026-12-15 check found Rust matching on 1,362/1,381 Dev parts ([dyn-829](docs/evidence/2026-12-15-dyn-829-n603-polyline-display.md#parity)) |
+| Same result in Python, Rust and the browser | **3,266/3,266** (Rust) · **1,442/1,442** (browser) on 2026-11-29; a check of `main` on 2026-12-21 found 1,376/1,381 Dev parts equal ([rows](docs/evidence/data/wasm-parity-2026-12-21-dev.csv)). The site still ships an older build |
 | Build exact CAD solids (STEP, research) | **609/1,381** parts (44.10%) |
 | Recognize the kinds of shapes CATIA stores | **14 decoded** of 23 kinds; 3 ruled out, 6 still open |
 
