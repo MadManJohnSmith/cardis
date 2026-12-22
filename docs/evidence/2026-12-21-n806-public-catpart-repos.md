@@ -38,8 +38,8 @@ cardis-fitness --manifest manifests/corpus-v2-manifest.csv \
 ```
 
 The first command fetches the 20 parts, checks each blob, skips a file that the corpus or
-held-out v2 already has, and writes `manifests/corpus-v2-manifest.csv`. The second one is
-the new baseline (ADR-0005). It does not replace the official rates.
+held-out v2 already has, and writes the new manifest. The second one is the new baseline
+(ADR-0005). It does not replace the official rates.
 
 `manifests/corpus-manifest.csv` stays as it is. With 20 invented rows added to it, 123 of
 the 440 registry checks fail, because the committed evidence counts its rows.

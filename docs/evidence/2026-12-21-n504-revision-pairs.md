@@ -35,7 +35,7 @@ Issue #885 asks for two things among the revisions of one public `.CATPart`:
 | Under 1 KB | 0 | 2, both synthetic |
 | Smallest change of a CATIA save (bytes) | 4,159 | 3,139 |
 | Fewest runs of a CATIA save | 142 | 123 |
-| Pairs with a readable design parameter | 0 | 108 |
+| Pairs with a readable design parameter | 0 | 108 [derived: rows with parameters_a > 0] |
 | Pairs with a changed design parameter | 0 | 18 |
 
 The two pairs under 1 KB are test fixtures of `cadmpeg/cadmpeg`, which its own
