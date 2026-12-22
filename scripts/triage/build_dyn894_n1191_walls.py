@@ -45,6 +45,7 @@ SAMPLES = (
     "edge-spline-exceeded",
     "three-faces-or-fewer",
     "other-unfitted-faces",
+    "touched-exact-parts",
 )
 PART_FIELDS = (
     "sha12",
