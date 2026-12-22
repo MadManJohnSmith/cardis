@@ -90,7 +90,8 @@ changed.
   inside the tolerance. But the facet edges cut right through the wrong one. A face
   with 16 vertices or fewer now leaves out a cylinder when one of its facet edges
   turns more than 90° about the axis, and takes the one with the smallest residual
-  among the rest.
+  among the rest. Five vertices lie exactly on several cylinders. Then the residuals
+  are equal, and the cylinder closest to the facets wins.
 - **The torus search started from the centroid of the face.** That is far from
   the axis of a bend or a fillet. When the two older searches fail, a third one
   takes the axis from the centre of the mesh rows.
