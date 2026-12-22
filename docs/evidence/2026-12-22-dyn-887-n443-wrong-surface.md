@@ -44,10 +44,9 @@ python scripts/triage/build_dyn887_n443_wrong_surface.py --check
 ```
 
 The public files of a few parts of the samples changed, so this machine does not
-have them. They are not in the tables. Three parts of the list took more than
-10 minutes in the first step here (`2f1a6c001d9e`, `f32351260640` and
-`ff716a8865e0`), so their edges are not listed. All three stay refused after the
-change.
+have them. They are not in the tables. The edges of two more parts (`2f1a6c001d9e` and
+`f32351260640`) are not listed, because the first step takes too long on them here.
+Both stay refused after the change.
 
 ## Result
 
@@ -65,10 +64,17 @@ change.
 | after, edge-spline-exceeded | 60 |
 | after, rule2 | 1 |
 | after, rule3 | 4 |
-| refused edges before | 880 |
-| parts with a refused edge | 91 |
-| edges with the whole mesh chain on both surfaces | 880 |
-| edges with a curve through that chain on both surfaces | 147 |
+| refused edges before | 881 |
+| parts with a refused edge | 92 |
+| with the whole mesh chain on both surfaces | 881 |
+| with a curve through that chain on both surfaces | 147 |
+| without one, and with two vertices only | 644 |
+| whole faces read as CONICAL_SURFACE, where the file stores them | 141 |
+| of those, in the file, CONICAL_SURFACE | 141 |
+| whole faces read as SPHERICAL_SURFACE, where the file stores them | 77 |
+| of those, in the file, SPHERICAL_SURFACE | 77 |
+| whole faces read as TOROIDAL_SURFACE, where the file stores them | 39 |
+| of those, in the file, TOROIDAL_SURFACE | 27 |
 <!-- dyn-887:result-table:end -->
 
 The first and the last rows are the result. The rows on edges are weaker than the
