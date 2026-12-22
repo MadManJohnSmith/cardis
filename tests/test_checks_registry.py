@@ -77,10 +77,16 @@ def test_check_sh_runs_the_registry() -> None:
     assert not hand, "add evidence checks to scripts/triage/checks.toml, not check.sh"
 
 
+def _workflow(name: str) -> list[str]:
+    """The lines of a workflow, without comments."""
+    text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+    return [line.strip() for line in text.splitlines() if not line.lstrip().startswith("#")]
+
+
 def test_nightly_workflow_runs_the_registry() -> None:
-    text = (ROOT / ".github" / "workflows" / "evidence-nightly.yml").read_text(encoding="utf-8")
-    assert "schedule:" in text
-    assert "scripts/triage/checks_registry.py run --report" in text
+    lines = _workflow("evidence-nightly.yml")
+    assert "schedule:" in lines
+    assert any("scripts/triage/checks_registry.py run --report" in line for line in lines)
 
 
 def test_run_reports_each_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
