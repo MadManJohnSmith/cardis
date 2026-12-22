@@ -89,6 +89,8 @@ before the change, and not in `edge-spline-exceeded`.
 ### Are the new surfaces in the file?
 
 Many files store the exact surfaces, and the whole faces can be compared with them.
+The comparison is by size: both radii of a torus, the radius of a sphere, the angle
+of a cone. It does not compare the position.
 In the parts that become exact, every whole face that can be compared is in the
 file. In both samples together, two parts have tori that are not there, and both
 stay refused:
