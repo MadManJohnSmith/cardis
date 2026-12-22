@@ -293,6 +293,49 @@ def test_the_corners_of_a_polygon_are_not_an_arc(corners) -> None:
     assert {s.entity for key, s in surfaces.items() if key[0] == 1} == {"PLANE"}
 
 
+def _ellipse(count, scale=1.0):
+    return [
+        (scale * math.cos(math.radians(a)), 0.4 * scale * math.sin(math.radians(a)))
+        for a in (90.0 * i / count for i in range(count + 1))
+    ]
+
+
+@pytest.mark.parametrize("count", [6, 7, 9])
+def test_arcs_through_three_places_prove_nothing(count) -> None:
+    """Three places are always on one circle, so a coarse curve would pass."""
+    rim = _ellipse(count, 20.0)
+    vertices, groups = _wall(rim, rim)
+    fitted = {KEY: None, (2, 0): CAP}
+    _, got, stats = refit_walls(vertices, groups, fitted, tol_mm=TOL_MM, all_walls=True)
+    assert stats["groups_replaced"] == 0 and got[KEY] is None
+
+
+@pytest.mark.parametrize("scale, count", [(20.0, 400), (0.1, 6)])
+def test_a_fine_curve_or_a_small_one_gets_arcs(scale, count) -> None:
+    """With more places, or with arcs that follow the mesh between them."""
+    rim = _ellipse(count, scale)
+    vertices, groups = _wall(rim, rim)
+    fitted = {KEY: None, (2, 0): CAP}
+    _, got, stats = refit_walls(vertices, groups, fitted, tol_mm=TOL_MM, all_walls=True)
+    assert stats["groups_replaced"] == 1
+    assert "CYLINDRICAL_SURFACE" in {s.entity for s in got.values()}
+
+
+def test_a_short_rest_takes_places_from_its_neighbours() -> None:
+    """Here the longest pieces first leave an arc through three places."""
+    rim = _ellipse(25, 10.0)
+    vertices, groups = _wall(rim, rim)
+    fitted = {KEY: None, (2, 0): CAP}
+    new, got, stats = refit_walls(
+        vertices, groups, fitted, tol_mm=TOL_MM, all_walls=True
+    )
+    assert stats["groups_replaced"] == 1
+    for group in new:
+        if group.face_id == 1 and got[(group.face_id, group.component_id)].entity == "CYLINDRICAL_SURFACE":
+            places = {vertices[i][:2] for t in group.triangles for i in t}
+            assert len(places) >= 4
+
+
 @pytest.mark.parametrize("sweep", [1, 60, 179, 200, 300])
 def test_the_pinned_arc_finds_the_circle(sweep) -> None:
     points = _arc((3.0, -2.0), 0.7, 25, 25 + sweep, 9)

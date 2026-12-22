@@ -44,6 +44,7 @@ SAMPLES = (
     "dyn126-regression-200",
     "edge-spline-exceeded",
     "three-faces-or-fewer",
+    "other-unfitted-faces",
 )
 PART_FIELDS = (
     "sha12",

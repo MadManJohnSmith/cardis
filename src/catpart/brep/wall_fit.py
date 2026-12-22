@@ -18,7 +18,10 @@ itself.
 
 Vertices alone do not tell an arc from a polygon: the four corners of a
 rectangle are on one circle, with error zero.  So a piece may not run over a
-step that looks like a flat (:data:`FLAT_STEP_RAD`).
+step that looks like a flat (:data:`FLAT_STEP_RAD`).  An arc through three
+places has error zero too, whatever the curve is.  So an arc needs a fourth
+place, or it has to stay within the tolerance of the mesh between the vertices
+as well.  A coarse freeform wall has neither, and keeps its refusal.
 
 The gate is the caller's unchanged ``tol_mm`` on every vertex.  A strip that
 does not pass keeps the surfaces it had.  The emitter always refits a wall whose
@@ -29,6 +32,7 @@ not.  It refits the other walls only in a part that it would refuse.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import math
 from collections import defaultdict
 from typing import Any, Sequence
@@ -50,6 +54,12 @@ SEARCH_STEPS = 60
 #: tolerance.  In the walls of the corpus the start is at most 1.6 times worse
 #: than the best arc.
 HOPELESS = 10.0
+
+#: The search for the fewest pieces with evidence tries every end within this
+#: many steps, and only in walls with at most this many columns.  It keeps the
+#: work of one wall bounded.
+SHORT_STEPS = 8
+MAX_COLUMNS = 400
 
 #: Surfaces that no wall with vertical edges can have.
 NOT_A_WALL = ("CONICAL_SURFACE", "SPHERICAL_SURFACE", "TOROIDAL_SURFACE")
@@ -119,6 +129,18 @@ class _Frame:
             + height * self.normal[i]
             for i in range(3)
         )  # type: ignore[return-value]
+
+
+def _turn(before: Point2, corner: Point2, after: Point2) -> float:
+    """The angle by which the way through three places bends at the second."""
+    first = (corner[0] - before[0], corner[1] - before[1])
+    second = (after[0] - corner[0], after[1] - corner[1])
+    return abs(
+        math.atan2(
+            first[0] * second[1] - first[1] * second[0],
+            first[0] * second[0] + first[1] * second[1],
+        )
+    )
 
 
 def _pinned_arc(
@@ -294,6 +316,7 @@ def _fit_strip(
         half = math.dist(place(first), place(last)) / (2.0 * radius)
         return 2.0 * math.asin(min(1.0, half)) > FLAT_STEP_RAD
 
+    @functools.cache
     def fit(at: int, to: int) -> tuple[list[int], Point2, Point2, tuple] | None:
         first, last = columns[at], columns[to]
         indices = sorted({i for edge in edges[first : last + 1] for i in edge})
@@ -306,14 +329,13 @@ def _fit_strip(
         return indices, start, end, arc
 
     count = len(columns) - 1
-    cuts = [0]
-    while cuts[-1] < count:
-        at = cuts[-1]
+
+    def reach(at: int) -> int | None:
+        """The end of a long piece from ``at``; None when no step fits."""
         # One piece cannot be pinned on one edge, so a loop has two at least.
         farthest = (count + 1) // 2 if closed and at == 0 else count
         if fit(at, farthest) is not None:
-            cuts.append(farthest)
-            continue
+            return farthest
         if fit(at, at + 1) is None:
             return None
         # Reach out in growing steps, then halve them: a long freeform wall
@@ -326,16 +348,98 @@ def _fit_strip(
             else:
                 step //= 2
                 growing = False
-        cuts.append(to)
-    # The two edges of a single step say nothing about its curvature.  Give the
-    # last step a neighbour when the piece before it can spare one.
-    if len(cuts) > 2 and cuts[-1] - cuts[-2] == 1 and cuts[-2] - cuts[-3] > 2:
-        moved = cuts[-2] - 1
-        if fit(cuts[-3], moved) is not None and fit(moved, cuts[-1]) is not None:
-            cuts[-2] = moved
+        return to
+
+    def between(at: int, to: int) -> list[Point2]:
+        """At most two places of vertices that are not on the ends."""
+        found = [place(columns[at]), place(columns[to])]
+        for edge in edges[columns[at] : columns[to] + 1]:
+            for index in edge:
+                if all(math.dist(flat[index], other) > RIM_MM for other in found):
+                    found.append(flat[index])
+                    if len(found) == 4:
+                        return found[2:]
+        return found[2:]
+
+    def stands(at: int, to: int) -> bool:
+        """Whether the vertices say more than "some circle passes here"."""
+        fitted = fit(at, to)
+        if fitted is None:
+            return False
+        inside = between(at, to)
+        if len(inside) != 1:
+            return True
+        _indices, start, end, (_worst, _centre, radius) = fitted
+        # Three places: a line is evidence, and so is an arc that cannot be told
+        # from the mesh anywhere.
+        one, other = math.dist(inside[0], start), math.dist(inside[0], end)
+        if one * other / (2.0 * radius) <= STRAIGHT_SHARE * tol_mm:
+            return True
+        half = min(max(one, other) / 2.0, radius)
+        return radius - math.sqrt(radius * radius - half * half) <= tol_mm
+
+    def joins(at: int, middle: int, to: int) -> bool:
+        # Two flats that turn little and have no vertex inside are a coarse curve.
+        if between(at, middle) or between(middle, to):
+            return True
+        corner = (place(columns[at]), place(columns[middle]), place(columns[to]))
+        return _turn(*corner) > FLAT_STEP_RAD
+
+    def holds(cuts: Sequence[int]) -> bool:
+        spans = list(zip(cuts, cuts[1:]))
+        if not all(stands(at, to) for at, to in spans):
+            return False
+        corners = list(zip(cuts, cuts[1:], cuts[2:]))
+        if not all(joins(*corner) for corner in corners):
+            return False
+        if closed and not (between(*spans[-1]) or between(*spans[0])):
+            seam = (
+                place(columns[cuts[-2]]),
+                place(columns[0]),
+                place(columns[cuts[1]]),
+            )
+            return _turn(*seam) > FLAT_STEP_RAD
+        return True
+
+    cuts = [0]
+    while cuts[-1] < count:
+        onward = reach(cuts[-1])
+        if onward is None:
+            return None
+        cuts.append(onward)
+    if not holds(cuts):
+        # The longest pieces first can leave a short rest without evidence.
+        # Look for the fewest pieces that all stand.
+        if count > MAX_COLUMNS:
+            return None
+        found: dict[tuple[int, int], list[int]] = {(0, 0): [0]}
+        for at in range(count):
+            here = [cuts for (end, _), cuts in found.items() if end == at]
+            if not here:
+                continue
+            ends = {
+                *range(at + 1, min(at + SHORT_STEPS, count) + 1),
+                reach(at) or at + 1,
+            }
+            if closed and at == 0:
+                ends.discard(count)
+            for to in sorted(ends):
+                if not stands(at, to):
+                    continue
+                for way in here:
+                    if len(way) > 1 and not joins(way[-2], at, to):
+                        continue
+                    known = found.get((to, at))
+                    if known is None or len(way) + 1 < len(known):
+                        found[to, at] = [*way, to]
+        ways = [way for (end, _), way in found.items() if end == count and holds(way)]
+        if not ways:
+            return None
+        cuts = min(ways, key=len)
+    spans = list(zip(cuts, cuts[1:]))
 
     pieces = []
-    for at, to in zip(cuts, cuts[1:]):
+    for at, to in spans:
         faces = tuple(triangles[order[i]] for i in range(columns[at], columns[to]))
         surface = _piece_surface(vertices, faces, frame, fit(at, to), tol_mm)
         if surface is None:
