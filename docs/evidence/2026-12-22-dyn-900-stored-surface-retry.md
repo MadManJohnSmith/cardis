@@ -32,33 +32,37 @@ Then, only after `unfitted-faces` or `edge-spline-exceeded`:
 **The parts.** The Dev parts of the N-421 census of `unfitted-faces`, the ones with E5 records
 that dyn-888 found in the same refusal, and the ones that ended in `edge-spline-exceeded` in
 dyn-882 and dyn-883. Parts whose public file changed are not in the table, because this
-machine does not have them.
+machine does not have them. Neither are a few of the largest files, whose run had not ended.
 
 ## Result
 
 <!-- dyn-900:result-table:begin (written by the builder from the CSV; do not edit) -->
 | key | value |
 |---|---:|
-| parts | 34 |
-| before: edge-spline-exceeded | 5 |
-| before: edge-spline-exceeded, after: edge-spline-exceeded | 1 |
-| before: edge-spline-exceeded, after: emitted | 4 |
-| before: emitted | 1 |
-| before: emitted, after: emitted | 1 |
-| before: unfitted-faces | 28 |
-| before: unfitted-faces, after: emitted | 13 |
-| before: unfitted-faces, after: unfitted-faces | 15 |
-| parts that the second try emits | 17 |
-| of them, with surfaces in the E5 records | 12 |
-| of them, with surfaces in the framed records | 5 |
-| faces of those parts on a stored surface | 239 |
+| parts | 305 |
+| before: edge-spline-exceeded | 94 |
+| before: edge-spline-exceeded, after: edge-spline-exceeded | 58 |
+| before: edge-spline-exceeded, after: emitted | 36 |
+| before: emitted | 2 |
+| before: emitted, after: emitted | 2 |
+| before: timeout | 2 |
+| before: timeout, after: timeout | 2 |
+| before: unfitted-faces | 207 |
+| before: unfitted-faces, after: emitted | 35 |
+| before: unfitted-faces, after: unfitted-faces | 172 |
+| parts that the second try emits | 71 |
+| of them, with surfaces in the E5 records | 48 |
+| of them, with surfaces in the framed records | 23 |
+| faces of those parts on a stored surface | 4135 |
 | faces where another stored surface also fits | 0 |
 | largest distance from one of them to its surface (mm) | 4.3e-04 |
 | parts of the second try with planar caps | 1 |
 <!-- dyn-900:result-table:end -->
 
 **`emitted` is not `exact_ok`.** It means that the writer reached its end. Rules 1 to 3 need
-OCCT, which this machine does not have.
+OCCT, which this machine does not have. Two other machines ran the official runner on the first
+54 parts, and the counts are in the pull request. The rows of the official verdict come from
+the comparison with `main`.
 
 ## The framed records
 
