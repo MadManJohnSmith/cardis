@@ -323,7 +323,7 @@ def test_loop_plane_penalty_matches_reference():
         normal = rng.choice((None, (0.0, 0.0, 0.0), _rand_point(rng)))
         elems = rng.choice((None, elements))
         assert _outcome(
-            loop_plane_penalty, refs, tri_count, counts, normal, elems, skips
+            loop_plane_penalty, refs, tri_count, counts, normal, elems
         ) == _outcome(
             _orig_loop_plane_penalty, refs, tri_count, counts, normal, elems, skips
         ), (refs, tri_count, counts, normal, elems)
