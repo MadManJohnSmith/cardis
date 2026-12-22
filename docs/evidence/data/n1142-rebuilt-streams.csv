@@ -1,4 +1,0 @@
-sha12,original_bytes,rebuilt_bytes,original_T,rebuilt_T,original_bnd,rebuilt_bnd,original_closed,rebuilt_closed,original_quality,rebuilt_quality,same_mesh,log
-e8c4fe200220,330430,330430,684,684,0,0,True,True,complete,partial,0,whole|nested@260051:moved
-f393cea8abdf,437978,437978,1012,676,0,284,True,False,complete,partial,0,whole|nested@349361:moved
-abc92ce8f30b,2047193,2047193,2314,535,0,675,True,False,inferred,partial,0,moved|nested@1948981:moved
