@@ -108,6 +108,9 @@ fn class_record_spans(data: &[u8]) -> Vec<(usize, usize, bool)> {
 
 fn find_str(data: &[u8], needle: &[u8], from: usize) -> Option<usize> {
     if needle.is_empty() { return Some(from); }
+    if needle.len() > data.len() || from + needle.len() > data.len() {
+        return None;
+    }
     (from..=data.len().saturating_sub(needle.len())).find(|&i| &data[i..i + needle.len()] == needle)
 }
 
