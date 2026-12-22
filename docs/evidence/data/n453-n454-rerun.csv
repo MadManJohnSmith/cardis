@@ -1,0 +1,21 @@
+sha12,repeat,commit,status,refusal,emit_s,validate_s
+34896b10169b,1,88a9924a,exact_ok,,183.8,2.7
+34896b10169b,1,8e75eaf3,exact_ok,,184.1,2.9
+34896b10169b,2,88a9924a,exact_ok,,115.9,2.3
+34896b10169b,2,8e75eaf3,exact_ok,,120.0,2.6
+7c9244b6c088,1,88a9924a,validation_failed,worker: worker restart after timeout/crash; stderr tail: <none>,21.2,60.6
+7c9244b6c088,1,8e75eaf3,exact_ok,,18.5,55.6
+7c9244b6c088,2,88a9924a,exact_ok,,9.0,29.0
+7c9244b6c088,2,8e75eaf3,exact_ok,,9.7,27.6
+ac4684a268ac,1,88a9924a,validation_failed,"rule2: solids=1 valid=False free_edges=0 volume=61266.441154229986 statuses=['BRepCheck_InvalidWire', 'BRepCheck_SelfIntersectingWire', 'BRepCheck_UnorientableShape'] brepcheck=wire-census:bad_wires=29,seam_edges=6",36.8,38.0
+ac4684a268ac,1,8e75eaf3,validation_failed,"rule2: solids=1 valid=False free_edges=0 volume=61266.441154229986 statuses=['BRepCheck_InvalidWire', 'BRepCheck_SelfIntersectingWire', 'BRepCheck_UnorientableShape'] brepcheck=wire-census:bad_wires=29,seam_edges=6",51.0,36.0
+ac4684a268ac,2,88a9924a,validation_failed,"rule2: solids=1 valid=False free_edges=0 volume=61266.441154229986 statuses=['BRepCheck_InvalidWire', 'BRepCheck_SelfIntersectingWire', 'BRepCheck_UnorientableShape'] brepcheck=wire-census:bad_wires=29,seam_edges=6",22.7,24.9
+ac4684a268ac,2,8e75eaf3,validation_failed,"rule2: solids=1 valid=False free_edges=0 volume=61266.441154229986 statuses=['BRepCheck_InvalidWire', 'BRepCheck_SelfIntersectingWire', 'BRepCheck_UnorientableShape'] brepcheck=wire-census:bad_wires=29,seam_edges=6",19.2,18.3
+b00df314a597,1,88a9924a,validation_failed,worker: worker restart after timeout/crash; stderr tail: <none>,5.3,60.5
+b00df314a597,1,8e75eaf3,validation_failed,worker: worker restart after timeout/crash; stderr tail: <none>,5.3,60.5
+b00df314a597,2,88a9924a,exact_ok,,1.7,51.6
+b00df314a597,2,8e75eaf3,exact_ok,,2.2,50.7
+b5e5546d27e6,1,88a9924a,validation_failed,worker: worker restart after timeout/crash; stderr tail: <none>,12.6,61.4
+b5e5546d27e6,1,8e75eaf3,validation_failed,worker: worker restart after timeout/crash; stderr tail: <none>,14.2,61.0
+b5e5546d27e6,2,88a9924a,exact_ok,,3.9,53.5
+b5e5546d27e6,2,8e75eaf3,exact_ok,,6.5,50.9

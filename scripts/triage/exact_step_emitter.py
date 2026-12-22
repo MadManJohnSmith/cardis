@@ -347,9 +347,10 @@ def _emit_from_groups(
     the opt-in planar-cap closure step.  The retry only runs after a
     no-cap attempt found zero closed components, and it is accepted only
     when ``close_shells`` itself added at least one cap and every
-    component of the part ended closed (its own fail-closed gates).  A
-    part that already has a closed component never takes this path, so
-    the pre-dyn-126 output for exact parts is unchanged.
+    component of the part ended closed (its own fail-closed gates).  The
+    same step also gets one try when closed components rendered but open
+    ones were left out (#866, #868); a refusal there keeps the first
+    export.  A part with no open component never takes either path.
 
     ``decoded_surfaces`` is the exact B-spline tuple decoded from the
     part bytes (dyn-134 phase 2).  When it is non-empty it is forwarded
@@ -540,6 +541,34 @@ def _emit_from_groups(
             return _refusal(f"render-failed:{type(exc).__name__}: {exc}", base), final_triangles
         if export.refusal is None and not export.step_text:
             return _refusal("render-failed:empty-step-text", base), final_triangles
+        if extraction.excluded and export.refusal is None and attempt_index + 1 < len(cap_attempts):
+            capped_vertices, capped_triangles, capped_groups, closure = _apply_shell_closure(
+                vertices, triangles, groups, enabled=True, planar_caps=True
+            )
+            if closure.get("shell_closure_planar_caps"):
+                capped, capped_triangles = _emit_from_groups(
+                    capped_vertices,
+                    capped_triangles,
+                    capped_groups,
+                    merge_cosurface=merge_cosurface,
+                    tol_mm=tol_mm,
+                    header_name=header_name,
+                    shell_closure=False,
+                    absorb_slivers_enabled=absorb_slivers_enabled,
+                    fit_budget_triangles=fit_budget_triangles,
+                    require_identity_face_ids=require_identity_face_ids,
+                    decoded_surfaces=decoded,
+                    decoded_error=decoded_error,
+                    store_circles=store_circles,
+                    store_circle_index=store_circle_index,
+                )
+                if capped.refusal is None:
+                    return (
+                        _with_metadata(
+                            capped, {**closure, "rescue_dropped_components": True}
+                        ),
+                        capped_triangles,
+                    )
         return _with_metadata(export, base), final_triangles
     raise AssertionError("unreachable: every cap attempt returns")
 
