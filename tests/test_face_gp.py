@@ -39,10 +39,9 @@ def sub_record(
     body = b""
     for tri in tris:
         body += b"".join(struct.pack(">H", 3 * v) for v in tri)
-    for values in (*strips, *fans):
-        body += struct.pack(">H", len(values))
-    for values in (*strips, *fans):
-        body += b"".join(struct.pack(">H", v) for v in values)
+    for loops in (strips, fans):
+        body += b"".join(struct.pack(">H", len(values)) for values in loops)
+        body += b"".join(struct.pack(">H", v) for values in loops for v in values)
     if flag == 0x51:
         between = bytes([4]) + struct.pack("<3h", *normal)
     else:

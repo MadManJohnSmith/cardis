@@ -455,7 +455,9 @@ def export_triangles(data: bytes) -> int:
 
 
 def measure_part(data: bytes, dyn151) -> tuple[dict[str, str], list[dict[str, str]]]:
-    from catpart.geometry import seebody_gp, store
+    from catpart.geometry import store
+
+    import legacy_seebody_gp as seebody_gp
     from catpart.geometry.facets import scan_facets
 
     spans = probe_spans(data, dyn151)

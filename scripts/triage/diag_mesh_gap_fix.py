@@ -471,7 +471,7 @@ def build_regression(args: argparse.Namespace) -> int:
 
 def _seebody_census(data) -> dict:
     """The see-body experiment census of one part (round 2)."""
-    from catpart.geometry import seebody_gp
+    import legacy_seebody_gp as seebody_gp
 
     magics = []
     pos = 0

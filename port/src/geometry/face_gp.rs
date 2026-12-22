@@ -5,21 +5,20 @@
 
 use std::collections::HashSet;
 
+use super::face_record::{self, read_body, unit_normal};
 use super::grid::COORD_CEIL;
 use super::{mesh, store};
 
 pub const SOURCE: &str = "bagrep-face-gp";
 
-pub const FLAG_FACE_GP: u8 = 0x51;
-pub const FLAG_COUNTER_TABLE: u8 = 0x50;
+pub const FLAG_FACE_GP: u8 = face_record::FLAG_PLANAR;
+pub const FLAG_COUNTER_TABLE: u8 = face_record::FLAG_CURVED;
 
 pub const KIND_FACE_GP: u32 = 3;
 pub const KIND_COUNTER_TABLE: u32 = 0;
 
 const MAX_FLOATS: u32 = 3_000_000;
 const MAX_FACES: u32 = 1_000_000;
-/// Strips and fans of one record, and their values.
-const MAX_STREAM: u64 = 100_000;
 
 const HEAD_WORDS: usize = 96;
 const HEAD_ABS_MAX: f64 = 1e9;
@@ -35,8 +34,6 @@ const HEADER_AT: usize = 49;
 const NORMAL_AT: usize = 66;
 const STREAM_AT_FACEGP: usize = 72;
 const STREAM_AT_COUNTER: usize = 66;
-/// The zero byte and the graphic attribute that end a face record.
-const TAIL_BYTES: usize = 9;
 
 /// One face record; ``length`` is what its own counts give, 0 if they do
 /// not fit.
@@ -52,6 +49,7 @@ pub struct SubRecord {
     pub indices: Vec<u32>,
     pub triangles: Vec<(u32, u32, u32)>,
     pub normal: Option<[i16; 3]>,
+    pub rgb: (u8, u8, u8),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -87,13 +85,6 @@ fn f32_wide(data: &[u8], at: usize) -> f64 {
 
 fn normal_at(data: &[u8], at: usize) -> [i16; 3] {
     [0, 2, 4].map(|k| i16::from_le_bytes([data[at + k], data[at + k + 1]]))
-}
-
-/// ``n`` u16be values from ``at``.
-fn u16s_be(data: &[u8], at: usize, n: usize) -> Vec<u32> {
-    (0..n)
-        .map(|i| u32::from(u16::from_be_bytes([data[at + 2 * i], data[at + 2 * i + 1]])))
-        .collect()
 }
 
 fn class_record_spans(data: &[u8]) -> Vec<(usize, usize, bool)> {
@@ -159,9 +150,7 @@ pub fn decode_sub_record(data: &[u8], start: usize, end: usize) -> SubRecord {
     sub
 }
 
-/// The face record at ``start``, bounded by ``end``. The counts are u32
-/// values from the file: the sums are u64 so that they cannot wrap, and
-/// every position is compared with ``end`` before it is used.
+/// The face record at ``start``, bounded by ``end``.
 fn read_record(data: &[u8], start: usize, end: usize) -> SubRecord {
     let end = end.min(data.len());
     if start + HEADER_AT + 16 > end {
@@ -187,57 +176,37 @@ fn read_record(data: &[u8], start: usize, end: usize) -> SubRecord {
         n_fans: header(3),
         ..SubRecord::default()
     };
-    let n_counts = u64::from(sub.n_strips) + u64::from(sub.n_fans);
-    let counts_at = stream as u64 + 6 * u64::from(sub.n_tris);
-    let values_at = counts_at + 2 * n_counts;
-    if n_counts > MAX_STREAM || values_at > end as u64 {
+    let Some(body) = read_body(data, stream, end, 2, sub.n_tris, sub.n_strips, sub.n_fans) else {
         return sub;
-    }
-    let counts = u16s_be(data, counts_at as usize, n_counts as usize);
-    let n_values: u64 = counts.iter().map(|&count| u64::from(count)).sum();
-    let tail = values_at + 2 * n_values;
-    if n_values > MAX_STREAM || tail + TAIL_BYTES as u64 > end as u64 {
-        return sub;
-    }
-    let tail = tail as usize;
-    sub.indices = u16s_be(data, stream, 3 * sub.n_tris as usize);
-    sub.triangles = sub
-        .indices
+    };
+    sub.triangles = body
+        .corners
         .as_chunks::<3>()
         .0
         .iter()
         .map(|&[a, b, c]| (a / 3, b / 3, c / 3))
         .collect();
-    let values = u16s_be(data, values_at as usize, n_values as usize);
-    let mut cursor = 0;
-    for (k, &count) in counts.iter().enumerate() {
-        let run: Vec<u32> = values[cursor..cursor + count as usize]
-            .iter()
-            .map(|value| value / 3)
-            .collect();
-        cursor += count as usize;
-        for (w, window) in run.windows(3).enumerate() {
-            sub.triangles.push(if k >= sub.n_strips as usize {
-                (run[0], window[1], window[2])
-            } else if w % 2 == 0 {
-                (window[0], window[1], window[2])
-            } else {
-                (window[1], window[0], window[2])
-            });
+    for strip in &body.strips {
+        for (w, run) in strip.windows(3).enumerate() {
+            let (a, b, c) = (run[0] / 3, run[1] / 3, run[2] / 3);
+            sub.triangles
+                .push(if w % 2 == 0 { (a, b, c) } else { (b, a, c) });
         }
     }
-    sub.indices.extend(values);
-    sub.length = tail + TAIL_BYTES - start;
-    sub.closed_exact = data[tail] == 0
-        && matches!(data[tail + 1], 0x20 | 0x30)
-        && data[tail + 4..tail + 6] == [0xff, 0xff];
+    for fan in &body.fans {
+        for pair in fan.get(1..).unwrap_or_default().windows(2) {
+            sub.triangles.push((fan[0] / 3, pair[0] / 3, pair[1] / 3));
+        }
+    }
+    sub.indices = body.corners;
+    for run in body.strips.iter().chain(&body.fans) {
+        sub.indices.extend(run);
+    }
+    sub.length = body.end - start;
+    sub.closed_exact = body.closed;
+    sub.rgb = body.rgb.into();
     sub.normal = (flag == FLAG_FACE_GP).then(|| normal_at(data, start + NORMAL_AT));
     sub
-}
-
-fn unit(normal: [i16; 3]) -> bool {
-    let squares: f64 = normal.iter().map(|&value| f64::from(value).powi(2)).sum();
-    (squares.sqrt() - 32767.0).abs() <= 40.0
 }
 
 pub fn gate_sub_record(sub: &SubRecord, n_declared: u32) -> bool {
@@ -269,7 +238,7 @@ pub fn gate_sub_record(sub: &SubRecord, n_declared: u32) -> bool {
     {
         return false;
     }
-    if sub.normal.is_some_and(|normal| !unit(normal)) {
+    if sub.normal.is_some_and(|normal| !unit_normal(normal)) {
         return false;
     }
     mesh::EdgeGuard::default().admit(&sub.triangles)
@@ -383,7 +352,7 @@ pub fn scan_part(data: &[u8]) -> Option<FaceGpScan> {
         let mut cur = first as usize;
         if !(normals_at..cur)
             .step_by(6)
-            .all(|at| unit(normal_at(data, at)))
+            .all(|at| unit_normal(normal_at(data, at)))
         {
             continue;
         }
@@ -405,9 +374,8 @@ pub fn scan_part(data: &[u8]) -> Option<FaceGpScan> {
             scan.sub_records += 1;
             scan.sub_records_counter += counter;
             if gate_sub_record(&sub, points.len() as u32) {
-                let rgb = (data[stop - 1], data[stop - 2], data[stop - 3]);
                 let id = scan.sub_records_gated as u32;
-                members.push((sub.triangles, id, sub.flag, cur, rgb));
+                members.push((sub.triangles, id, sub.flag, cur, sub.rgb));
                 scan.sub_records_gated += 1;
                 scan.sub_records_counter_gated += counter;
             }
@@ -475,16 +443,15 @@ mod tests {
         } else {
             out.push(0);
         }
-        let runs = || strips.iter().chain(fans);
-        let corners = tris.iter().flat_map(|&(a, b, c)| [3 * a, 3 * b, 3 * c]);
-        let counts = runs().map(|run| run.len() as u16);
-        let values = runs().flat_map(|run| run.iter().copied());
-        out.extend(
-            corners
-                .chain(counts)
-                .chain(values)
-                .flat_map(u16::to_be_bytes),
-        );
+        let mut body: Vec<u16> = tris
+            .iter()
+            .flat_map(|&(a, b, c)| [3 * a, 3 * b, 3 * c])
+            .collect();
+        for runs in [strips, fans] {
+            body.extend(runs.iter().map(|run| run.len() as u16));
+            body.extend(runs.iter().copied().flatten());
+        }
+        out.extend(body.into_iter().flat_map(u16::to_be_bytes));
         out.extend([0, 0x30, 4, 4, 0xff, 0xff, 0x10, 0x20, 0x30]);
         out
     }

@@ -19,7 +19,7 @@ parser):
   records, ``33 3X`` curve records, ``a5 03 34``/E5 surface frames,
   spec-tree feature names (``catpart.geometry.display``), W9 position
   matrices (``catpart.fixtures_assembly``) and compact see-body face
-  records (``catpart.geometry.seebody_gp`` discovery laws);
+  records (``legacy_seebody_gp`` discovery laws);
 * byte coverage: the union of the outer header, the trailer/tail
   region, the container-name table records, the nested stores and the
   storage-block preamble windows, versus the rest of the file
@@ -71,7 +71,9 @@ if str(_REPO_ROOT / "src") not in sys.path:
 from catpart.containers import ANCHOR, _parse_record, detect_kind, parse_container_table  # noqa: E402
 from catpart.fixtures_assembly import parse_position_matrix_records  # noqa: E402
 from catpart.geometry import curves as geometry_curves  # noqa: E402
-from catpart.geometry import facets, pool, seebody_gp, store, surface  # noqa: E402
+from catpart.geometry import facets, pool, store, surface  # noqa: E402
+
+import legacy_seebody_gp as seebody_gp  # noqa: E402
 from catpart.geometry import display  # noqa: E402
 from catpart.header import parse_header  # noqa: E402
 from catpart.version import detect_version  # noqa: E402

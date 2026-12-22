@@ -16,11 +16,8 @@ array and a chain of face records:
     +49      4 x u32le  kind (3 planar, 0 curved), triangles, strips, fans
     +65      u8         4 planar, 0 curved
     +66      3 x i16le  the plane normal, length 32767 (0x51 only)
-    then     u16be      3 per triangle, one count per strip and per fan,
-                        then the values of the strips and fans; every
-                        value is 3 * vertex
-    then     u8 0 and the graphic attribute of THIS record:
-             [0x20|0x30] a b ff ff B G R
+    then     u16be      the body (:mod:`catpart.geometry.face_record`);
+                        every value is 3 * vertex
 
 Nothing is searched for: a record starts where the one before it ends, so
 a record whose own counts or attribute do not fit ends the walk of its
@@ -40,13 +37,14 @@ import struct
 
 from catpart.geometry import grid
 from catpart.geometry import mesh
+from catpart.geometry.face_record import FLAG_CURVED, FLAG_PLANAR, read_body, unit_normal
 
 #: The route's source label.
 SOURCE = "bagrep-face-gp"
 
 #: The two face-record flags: 0x51 = planar, 0x50 = curved.
-FLAG_FACE_GP = 0x51
-FLAG_COUNTER_TABLE = 0x50
+FLAG_FACE_GP = FLAG_PLANAR
+FLAG_COUNTER_TABLE = FLAG_CURVED
 
 #: kind for each framing.
 KIND_FACE_GP = 3
@@ -54,8 +52,6 @@ KIND_COUNTER_TABLE = 0
 
 MAX_FLOATS = 3_000_000
 MAX_FACES = 1_000_000
-#: Strips and fans of one record, and their values.
-MAX_STREAM = 100_000
 
 #: The bounds of the array's first words.
 HEAD_WORDS = 96
@@ -75,8 +71,6 @@ HEADER_AT = 49
 NORMAL_AT = 66
 STREAM_AT_FACEGP = 72
 STREAM_AT_COUNTER = 66
-#: The zero byte and the graphic attribute that end a face record.
-TAIL_BYTES = 9
 
 _U32 = struct.Struct("<I")
 _HEADER = struct.Struct("<4I")
@@ -96,6 +90,7 @@ class SubRecord:
     indices: tuple[int, ...] = ()
     triangles: tuple[tuple[int, int, int], ...] = ()
     normal: tuple[int, int, int] | None = None
+    rgb: tuple[int, int, int] = (0, 0, 0)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -185,51 +180,33 @@ def _read_record(data, start: int, end: int) -> SubRecord:
         return SubRecord(flag=flag)
     kind, n_tris, n_strips, n_fans = _HEADER.unpack_from(data, start + HEADER_AT)
     sub = SubRecord(flag=flag, kind=kind, n_tris=n_tris, n_strips=n_strips, n_fans=n_fans)
-    n_counts = n_strips + n_fans
-    counts_at = stream + 6 * n_tris
-    values_at = counts_at + 2 * n_counts
-    if n_counts > MAX_STREAM or values_at > end:
+    body = read_body(data, stream, end, 2, n_tris, n_strips, n_fans)
+    if body is None:
         return sub
-    counts = struct.unpack_from(f">{n_counts}H", data, counts_at)
-    n_values = sum(counts)
-    tail = values_at + 2 * n_values
-    if n_values > MAX_STREAM or tail + TAIL_BYTES > end:
-        return sub
-    corners = struct.unpack_from(f">{3 * n_tris}H", data, stream)
-    values = struct.unpack_from(f">{n_values}H", data, values_at)
-    triangles = [
-        (corners[j] // 3, corners[j + 1] // 3, corners[j + 2] // 3)
-        for j in range(0, len(corners), 3)
-    ]
-    cursor = 0
-    for k, count in enumerate(counts):
-        run = [value // 3 for value in values[cursor : cursor + count]]
-        cursor += count
-        for w in range(count - 2):
-            if k >= n_strips:
-                triangles.append((run[0], run[w + 1], run[w + 2]))
-            elif w % 2 == 0:
+    corners = [value // 3 for value in body.corners]
+    triangles = list(zip(corners[0::3], corners[1::3], corners[2::3]))
+    for strip in body.strips:
+        run = [value // 3 for value in strip]
+        for w in range(len(run) - 2):
+            if w % 2 == 0:
                 triangles.append((run[w], run[w + 1], run[w + 2]))
             else:
                 triangles.append((run[w + 1], run[w], run[w + 2]))
+    for fan in body.fans:
+        run = [value // 3 for value in fan]
+        for w in range(1, len(run) - 1):
+            triangles.append((run[0], run[w], run[w + 1]))
     return dataclasses.replace(
         sub,
-        length=tail + TAIL_BYTES - start,
-        closed_exact=(
-            data[tail] == 0
-            and data[tail + 1] in (0x20, 0x30)
-            and data[tail + 4] == data[tail + 5] == 0xFF
-        ),
-        indices=corners + values,
+        length=body.end - start,
+        closed_exact=body.closed,
+        indices=body.corners + sum(body.strips, ()) + sum(body.fans, ()),
         triangles=tuple(triangles),
         normal=(
             struct.unpack_from("<3h", data, start + NORMAL_AT) if flag == FLAG_FACE_GP else None
         ),
+        rgb=body.rgb,
     )
-
-
-def _unit(normal) -> bool:
-    return abs(math.sqrt(sum(value * value for value in normal)) - 32767) <= 40
 
 
 def _gate_sub_record(sub: SubRecord, n_declared: int) -> bool:
@@ -249,7 +226,7 @@ def _gate_sub_record(sub: SubRecord, n_declared: int) -> bool:
         for tri in sub.triangles
     ):
         return False
-    if sub.normal is not None and not _unit(sub.normal):
+    if sub.normal is not None and not unit_normal(sub.normal):
         return False
     return mesh.EdgeGuard().admit(sub.triangles)
 
@@ -318,7 +295,7 @@ def scan_part(data) -> FaceGpScan | None:
         if n_normals % 3 or cur >= end:
             continue
         normals = struct.unpack_from(f"<{n_normals}h", data, normals_at)
-        if not all(_unit(normals[j : j + 3]) for j in range(0, n_normals, 3)):
+        if not all(unit_normal(normals[j : j + 3]) for j in range(0, n_normals, 3)):
             continue
         points = [words[j : j + 3] for j in range(0, count, 3)]
         declared_faces += faces
@@ -331,8 +308,7 @@ def scan_part(data) -> FaceGpScan | None:
             sub_records += 1
             counter_records += sub.flag == FLAG_COUNTER_TABLE
             if _gate_sub_record(sub, len(points)):
-                rgb = (data[stop - 1], data[stop - 2], data[stop - 3])
-                members.append((sub.triangles, gated, sub.flag, cur, rgb))
+                members.append((sub.triangles, gated, sub.flag, cur, sub.rgb))
                 gated += 1
                 counter_gated += sub.flag == FLAG_COUNTER_TABLE
             cur = stop

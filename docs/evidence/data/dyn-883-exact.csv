@@ -1,0 +1,75 @@
+sha12,path,before,after
+002e03ea0325,corpus/SSadayuki/B31CAADoc/sample/CAACATIAApplicationFrm.edu/InputData/CAACafSearch.CATPart,exact_ok,"rule3: max_vertex_dist_mm=208.08087163947863 rel_volume_err=0.2640334478827746 (tol volume=0.0012009087169912273, dist=0.001)"
+06de1bdb8a78,corpus/SSadayuki/B31CAADoc/online/CAAScdMatUseCases/samples/Part1.CATPart,no-closed-shell,exact_ok
+0a769a61cfbc,corpus/SSadayuki/B31CAADoc/online/CAAScdDmuUseCases/samples/rod_3d.CATPart,no-closed-shell,rule2: solids=1 valid=True free_edges=0 volume=-7260.972834656807 statuses=[]
+15b865041e7a,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAA_EHIMultiSegmentSample/Battery6Volts.CATPart,no-closed-shell,edge-spline-exceeded
+18a5e736be72,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_BundleSegment3_2.CATPart,no-closed-shell,unfitted-faces
+1950ec3d7e9b,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceConnection/Third_Single_Connector.CATPart,no-closed-shell,exact_ok
+2518ea2c8214,corpus/SSadayuki/B31CAADoc/online/CAAScdPriUseCases/samples/CAAPriChangePattern.CATPart,no-closed-shell,edge-spline-exceeded
+2aa2dc84be5d,corpus/SSadayuki/B31CAADoc/sample/CAAProductStructure.edu/CNext/resources/graphic/CAAPstContextualProduct_Plate.CATPart,exact_ok,exact_ok
+2da277016f76,corpus/SSadayuki/B31CAADoc/online/CAAScdDmuUseCases/samples/fix_3d.CATPart,"rule3: max_vertex_dist_mm=213.1244033641389 rel_volume_err=0.002258255011054301 (tol volume=0.03801981922966702, dist=0.001)",exact_ok
+34c18f595928,corpus/SSadayuki/B31CAADoc/online/CAAScdAsmUseCases/samples/Plaque2.CATPart,exact_ok,exact_ok
+34e031c0aa25,corpus/SSadayuki/B31CAADoc/online/CAAScdAniUseCases/samples/FlangeForVirtualUsage.CATPart,loop-role-undecided,loop-role-undecided
+356c3a7daada,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-15122000-1655.CATPart,no-closed-shell,exact_ok
+4360727601d9,corpus/SSadayuki/B31CAADoc/sample/CAAComponentsCatalogs.edu/InputData/CAANuts6Sides.CATPart,exact_ok,exact_ok
+49b5981a0a13,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAA_EHIMultiSegmentSample/Ehi_Support2.CATPart,unfitted-faces,unfitted-faces
+4a3f8ef2bd1f,corpus/SSadayuki/B31CAADoc/online/CAAScdAniUseCases/samples/Crankshaft.CATPart,no-closed-shell,exact_ok
+4dd965a6dc88,corpus/SSadayuki/B31CAADoc/sample/CAAManufacturingItf.edu/CNext/resources/graphic/CAAMaiUdfWithAxisSystemInstance.CATPart,no-closed-shell,exact_ok
+4e6b486b9e25,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-06122000-0836.CATPart,no-closed-shell,no-closed-shell
+4e7886484df5,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceConnection/Second_Mounting_Equipment.CATPart,exact_ok,exact_ok
+4f0dcd4a52d2,corpus/SSadayuki/B31CAADoc/sample/CAAGeometryVisualization.edu/InputData/CAAProperty.CATPart,no-closed-shell,no-closed-shell
+505a36f64a44,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_Support2.CATPart,unfitted-faces,unfitted-faces
+5122a961966c,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_BundleSegment4_2.CATPart,no-closed-shell,unfitted-faces
+530b2c4aa71d,corpus/SSadayuki/B31CAADoc/sample/CAAProductStructure.edu/CNext/resources/graphic/CAAPstBlockMovable_link.CATPart,no-closed-shell,exact_ok
+5310c0320d94,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceConnection/First_Equipment.CATPart,exact_ok,exact_ok
+57b5c1dd0c31,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_FConnector.CATPart,no-closed-shell,exact_ok
+5e7fd49451ba,corpus/zhoujason457-stack/CAA_PrjSrc/CAATPSInterfaces.edu/FunctionTests/InputData/TPSPartToleranced.CATPart,exact_ok,exact_ok
+5eeee020fcb8,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceFactory/Single_Connector.CATPart,no-closed-shell,exact_ok
+6523a7144def,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_clamp1.CATPart,no-closed-shell,"rule2: solids=1 valid=False free_edges=0 volume=8034.068066026912 statuses=['BRepCheck_CheckFail'] brepcheck=wire-census:bad_wires=0,seam_edges=0"
+677ff5862739,corpus/SSadayuki/B31CAADoc/online/CAAScdAniUseCases/samples/bielle.CATPart,no-closed-shell,exact_ok
+711475ecfb70,corpus/SSadayuki/B31CAADoc/online/CAAScdRscUseCases/samples/Gruyere.CATPart,exact_ok,exact_ok
+77af3e0fd6eb,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceFactory/Second_SingleConnector.CATPart,no-closed-shell,exact_ok
+78feede07dfa,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-19102000-1100.CATPart,no-closed-shell,exact_ok
+79f1b7642827,corpus/SSadayuki/B31CAADoc/sample/CAAComponentsCatalogs.edu/InputData/CAAScrew.CATPart,no-closed-shell,exact_ok
+7d8d9cfe44d5,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceConnection/Second_Single_Connector.CATPart,no-closed-shell,unfitted-faces
+822815ea745e,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_Support1.CATPart,no-closed-shell,exact_ok
+82de01194064,corpus/SSadayuki/B31CAADoc/sample/CAADraftingInterfaces.edu/CNext/resources/graphic/Part1ForGenShapeUseCase.CATPart,no-closed-shell,exact_ok
+85b7fcaccf5a,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAA_EHIMultiSegmentSample/Ehi_Support1.CATPart,no-closed-shell,exact_ok
+87922c59fe7a,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-0812000-1707.CATPart,unfitted-faces,unfitted-faces
+8fc0edec66f3,corpus/SSadayuki/B31CAADoc/online/CAAScdRscUseCases/samples/Fond.CATPart,exact_ok,exact_ok
+9864e388e223,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceConnection/First_Single_Connector.CATPart,no-closed-shell,exact_ok
+9c5b68d9e800,corpus/SSadayuki/B31CAADoc/sample/CAADraftingInterfaces.edu/CNext/resources/graphic/Part2ForGenShapeUseCase.CATPart,no-closed-shell,exact_ok
+a404256f8d3d,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAA_EHIMultiSegmentSample/connector_F.CATPart,no-closed-shell,exact_ok
+a4d6875d6633,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAA_EHIMultiBranchableSample/RefProt.CATPart,no-closed-shell,exact_ok
+a5da68a0b81a,corpus/SSadayuki/B31CAADoc/online/CAAScdAniUseCases/samples/cyl.CATPart,no-closed-shell,exact_ok
+ad895d409c73,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_BundleSegment1_2.CATPart,no-closed-shell,unfitted-faces
+b0b76dc355b2,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_Equipment.CATPart,unfitted-faces,unfitted-faces
+b4e58796023f,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_BundleSegment1_1.CATPart,no-closed-shell,unfitted-faces
+b5f7144a6680,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-15012001-1307.CATPart,no-closed-shell,exact_ok
+b77af663b2d5,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/CAA_EHIMultiSegmentSample/connector_M.CATPart,no-closed-shell,unfitted-faces
+b98019663d0a,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-07122000-1609.CATPart,unfitted-faces,unfitted-faces
+bc257632c53b,corpus/SSadayuki/B31CAADoc/sample/CAAElecFlatteningItf.edu/CNext/resources/graphic/ModelFlatteningParameters/Connector_M.CATPart,no-closed-shell,unfitted-faces
+bda049b6795a,corpus/SSadayuki/B31CAADoc/sample/CAAElecFlatteningItf.edu/CNext/resources/graphic/ModelFlatteningParameters/Connector_F.CATPart,no-closed-shell,exact_ok
+c25fbe0d44d7,corpus/SSadayuki/B31CAADoc/online/CAAScdDriUseCases/samples/CAADriDimension.CATPart,exact_ok,exact_ok
+c617b20a2bbe,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceFactory/Third_Single_Connector.CATPart,no-closed-shell,exact_ok
+c975b4083c41,corpus/SSadayuki/B31CAADoc/online/CAAScdDmuUseCases/samples/driver_3d.CATPart,rule2: solids=1 valid=True free_edges=0 volume=-4356.855714175886 statuses=[],exact_ok
+c98bce652d28,corpus/SSadayuki/B31CAADoc/online/CAAEwrUseCases/samples/PN-27112000-1700.CATPart,exact_ok,exact_ok
+cb3c7762e15a,corpus/SSadayuki/B31CAADoc/online/CAAMmrTechArticles/images/CAAMmrTableWood.CATPart,exact_ok,exact_ok
+cc8288bcdba7,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_BundleSegment2_2.CATPart,no-closed-shell,unfitted-faces
+ce3ad58e6847,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceFactory/MountingEquipment.CATPart,no-closed-shell,exact_ok
+ceee84085a19,corpus/SSadayuki/B31CAADoc/sample/CAAProductStructure.edu/CNext/resources/graphic/CAAPstContextualProduct_Cylinder.CATPart,"rule3: max_vertex_dist_mm=55.74181716951672 rel_volume_err=0.49376740863937985 (tol volume=0.03451623152960266, dist=0.001)","rule3: max_vertex_dist_mm=55.74181716951672 rel_volume_err=0.49376740863937985 (tol volume=0.03451623152960266, dist=0.001)"
+d49a5cff2221,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-27112000-1700.CATPart,no-closed-shell,exact_ok
+d4cb35da12c8,corpus/SSadayuki/B31CAADoc/sample/CAAComponentsCatalogs.edu/InputData/CAAGroovedScrew.CATPart,no-closed-shell,no-closed-shell
+d5fe542dd694,corpus/SSadayuki/B31CAADoc/sample/CAAComponentsCatalogs.edu/InputData/CAANuts4Sides.CATPart,exact_ok,exact_ok
+d8c1bbc27d9f,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_Structure.CATPart,no-closed-shell,"rule3: max_vertex_dist_mm=5.5530807484903356e-05 rel_volume_err=5.624723093016412 (tol volume=0.34968710816254095, dist=0.001)"
+dd956126751a,corpus/SSadayuki/B31CAADoc/online/CAAScdDmuUseCases/samples/piston_3d.CATPart,no-closed-shell,exact_ok
+df72bc96c220,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-15122000-1615.CATPart,edge-spline-exceeded,edge-spline-exceeded
+e066bd97a209,corpus/SSadayuki/B31CAADoc/sample/CAAManufacturingItf.edu/CNext/resources/graphic/CAAMaiDumpToolPath4.CATPart,no-closed-shell,exact_ok
+e37f90d2b4f6,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-29112000-1640.CATPart,edge-spline-exceeded,edge-spline-exceeded
+e460139494d5,corpus/SSadayuki/B31CAADoc/online/CAAScdAsmUseCases/samples/Plaque1.CATPart,exact_ok,exact_ok
+ea2c21b75376,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_MConnector.CATPart,no-closed-shell,exact_ok
+eaccbb5627f6,corpus/SSadayuki/B31CAADoc/online/CAAScdAniUseCases/samples/SimpleCrank.CATPart,no-closed-shell,edge-spline-exceeded
+f7bc402ed7f2,corpus/SSadayuki/B31CAADoc/sample/CAAApplicationFrame.edu/InputData/CAAAfrPart2.CATPart,no-closed-shell,exact_ok
+fa7a8083251b,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-12012001-1146.CATPart,no-closed-shell,exact_ok
+fe66038ce464,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/CAAElecDeviceConnection/First_Mounting_Equipment.CATPart,no-closed-shell,exact_ok
+fec863960e43,corpus/SSadayuki/B31CAADoc/sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_EConnector.CATPart,exact_ok,exact_ok

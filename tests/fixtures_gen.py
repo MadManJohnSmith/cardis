@@ -3210,17 +3210,111 @@ def build_fixture(
     return data
 
 
+# --- compact see-body nodes (dyn-883) -----------------------------------
+#
+# The layout is in the docstring of ``catpart.geometry.seebody_gp``; these
+# builders write it from the other side.
+
+SEEBODY_SHAPES = {0: 3, 1: 0, 2: 1, 3: 2}
+
+
+def p1g(value: int, escape: bool = False) -> bytes:
+    """A u8, or ``ff`` and a u32le when it does not fit (or on demand)."""
+    if value < 255 and not escape:
+        return bytes([value])
+    return b"\xff" + struct.pack("<I", value)
+
+
+def seebody_face(
+    tris=(),
+    strips=(),
+    fans=(),
+    *,
+    flag: int = 0x51,
+    width: int = 1,
+    name: bytes | None = b"32",
+    color=(210, 210, 255),
+    mark: int = 0x30,
+    opacity: int = 0xFF,
+    normal=(0, 0, 32767),
+    escape: bool = False,
+) -> bytes:
+    """One face record, with the graphic attribute that ends it."""
+    letter = "B" if width == 1 else "H"
+
+    def refs(values) -> bytes:
+        return struct.pack(f">{len(values)}{letter}", *values)
+
+    planar = flag == 0x51
+    out = bytes([flag]) + struct.pack("<I", 7)
+    out += struct.pack("<H", 0xFFFF) if name is None else struct.pack("<H", len(name)) + name
+    out += struct.pack("<10f", *[0.0] * 9, 10.0) + b"\x00"
+    for value in (3 if planar else 0, len(tris), len(strips), len(fans)):
+        out += p1g(value, escape and value > 0)
+    out += b"\x01\x04" + struct.pack("<3h", *normal) if planar else b"\x01\x00"
+    out += refs([v for tri in tris for v in tri])
+    for loops in (strips, fans):
+        out += refs([len(loop) for loop in loops])
+        out += refs([v for loop in loops for v in loop])
+    red, green, blue = color
+    return out + bytes([0, mark, 4, 4, 0xFF, opacity, blue, green, red])
+
+
+def seebody_normals(count: int, shapes=None) -> bytes:
+    """``count`` normals along z: every x and y, or a 4-bit shape for each."""
+    if not count:
+        return b"\x00"
+    if shapes is None:
+        return p1g(3 * count) + bytes(4 * count) + bytes((count + 7) // 8)
+    written = sum(shape < 6 for shape in shapes)
+    table = bytearray((count + 1) // 2)
+    for i, shape in enumerate(shapes):
+        table[i // 2] |= shape << (4 * (i % 2))
+    return p1g(3 * count) + p1g(2 * written) + bytes(4 * written) + bytes(table)
+
+
+def seebody_node(
+    points,
+    faces,
+    *,
+    slots=None,
+    short_counts: bool = False,
+    normals: bytes = b"\x00",
+    texture: bool = False,
+    declared: int | None = None,
+) -> bytes:
+    """A node with its points and ``faces`` (record bytes).
+
+    ``slots`` has the shape of each point; ``None`` writes them all with no
+    table. ``declared`` is the face count of the node when it must be wrong.
+    """
+    out = b"\x04\x04\xfd\xff\x00\x00\x00\x01\x00"
+    out += struct.pack("<fIfffI", 10.0, 0, 0.0, 0.0, 0.0, 6)
+    out += b"\xff\xff\x00" if short_counts else b"\xff\xff\x02\x00"
+    out += p1g(3 * len(points)) + p1g(len(faces) if declared is None else declared)
+    out += b"\x00" + struct.pack("<ff", 0.2, 0.7853982) + b"\xa5\xd4\x68\x53"
+    if slots is None:
+        out += b"\x01" + b"".join(struct.pack("<3f", *point) for point in points)
+    else:
+        table = bytearray((len(points) + 3) // 4)
+        words = []
+        for i, (point, slot) in enumerate(zip(points, slots, strict=True)):
+            table[i // 4] |= slot << (2 * (i % 4))
+            words += point[3 - SEEBODY_SHAPES[slot] :]
+        out += b"\x00" + bytes(table) + struct.pack("<I", len(words))
+        out += struct.pack(f"<{len(words)}f", *words)
+    out += b"\x02" + bytes(8 * len(points)) if texture else b"\x00"
+    return out + normals + b"".join(faces) + b"\x00"
+
+
 # --- the viewer's native-color + crease fixture (honesty audit 2026-11-29) ---
 #
-# A compact see-body face-GP part (the W26 route, the only one carrying
-# per-triangle native colors): four 10 mm panels A-B-C-D in a strip. A->B
-# folds 20 deg, B->C is coplanar, C->D folds a further 40 deg. Under the
-# viewer's 28 deg crease law A, B and C share one smoothing group and D
-# splits off. The two native colors (``<B><G><R>`` header bytes) change at
-# the COPLANAR B|C hinge, so the color split never coincides with (and
-# never masks) a crease decision. The stream is the measured one
-# ``tests/test_seebody_gp.py`` pins: the ``04 04 fd ff`` node, LCP header,
-# 2-bit slot table (all full xyz), ``u32le`` write count, ``0x51`` records.
+# A compact see-body face-GP part (the route with per-triangle native colors):
+# four 10 mm panels A-B-C-D in a strip. A->B folds 20 deg, B->C is coplanar,
+# C->D folds a further 40 deg. Under the viewer's 28 deg crease law A, B and C
+# share one smoothing group and D splits off. The two native colors change at
+# the COPLANAR B|C hinge, so the color split never coincides with (and never
+# masks) a crease decision.
 
 SEEBODY_CREASE_COLORS = ((200, 40, 40), (40, 40, 200))
 
@@ -3249,18 +3343,14 @@ SEEBODY_CREASE_RECORDS = (
 
 
 def build_seebody_crease_fixture() -> bytes:
-    pts = seebody_crease_points()
-    out = b"\x04\x04\xfd\xff" + b"\xff\xff\x02\x00" + bytes([3 * len(pts)])
-    out += b"\x11" * 5 + b"\xa5\xd4\x68\x53\x00"
-    out += bytes((len(pts) + 3) // 4)  # every slot 0: full xyz written
-    out += struct.pack("<I", 3 * len(pts))
-    out += b"".join(struct.pack("<f", v) for pt in pts for v in pt)
-    for tris, (r, g, b) in zip(SEEBODY_CREASE_RECORDS, SEEBODY_CREASE_COLORS, strict=True):
-        out += b"\x30\x04\x04\xff\xff" + bytes([b, g, r])
-        out += b"\x51" + struct.pack("<I", 1) + b"\x02\x00\x33\x32" + b"\x22" * 40
-        out += struct.pack(">H", 3) + bytes([len(tris), 0, 0]) + b"\x33" * 8
-        out += bytes(v for tri in tris for v in tri) + b"\x00"
-    return out
+    return seebody_node(
+        seebody_crease_points(),
+        [
+            seebody_face(tris, color=color)
+            for tris, color in zip(SEEBODY_CREASE_RECORDS, SEEBODY_CREASE_COLORS, strict=True)
+        ],
+    )
+
 
 # --- the bag-rep Cube object (N-234, #817; 2026-12-17) ------------------
 #
