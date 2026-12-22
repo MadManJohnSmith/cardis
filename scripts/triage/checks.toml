@@ -1235,6 +1235,34 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/n250_bridge_fallback_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n250_f1_mesh_measure.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n250_fallback_mesh_compare.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n250_kind2_seam_table.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/n251_torus_0xcc.py"
 args = ["--check"]
 corpus_free = true
