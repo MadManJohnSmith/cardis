@@ -83,6 +83,11 @@ def test_nightly_workflow_runs_the_registry() -> None:
     assert "scripts/triage/checks_registry.py run --report" in text
 
 
+def test_ci_runs_the_registry() -> None:
+    text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "scripts/triage/checks_registry.py run" in text
+
+
 def test_run_reports_each_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     good, bad = tmp_path / "good.py", tmp_path / "bad.py"
     good.write_text("print('fine')\n", encoding="utf-8")
