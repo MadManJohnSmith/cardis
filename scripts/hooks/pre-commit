@@ -51,7 +51,8 @@ run() {
 lint_staged() {
   local f bad=0
   for f in "${py[@]}"; do
-    git show ":$f" | "$bin/ruff" check --force-exclude --stdin-filename "$f" - || bad=1
+    # Not a pipe: ruff leaves an excluded file unread, and git would die of SIGPIPE.
+    "$bin/ruff" check --force-exclude --stdin-filename "$f" - < <(git show ":$f") || bad=1
   done
   return $bad
 }

@@ -10,7 +10,7 @@
 # VM, made as docs/agents/swarm-brief.md says).
 # Result: .runtime/ARM/parts.jsonl and .runtime/ARM/compare.csv in this checkout.
 set -euo pipefail
-[ $# -ge 2 ] || { sed -n '5,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+[ $# -ge 2 ] || { sed -n '5,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 arm=$1 list=$2; shift 2
 [[ $arm =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "cohort: bad arm name: $arm" >&2; exit 2; }
 [ -r "$list" ] || { echo "cohort: cannot read $list" >&2; exit 2; }

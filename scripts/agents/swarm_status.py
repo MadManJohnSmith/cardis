@@ -47,8 +47,9 @@ class Process:
 
 
 def git(cwd: Path, *args: str) -> str:
+    # No optional locks: `git status` would take index.lock from a child that commits.
     return subprocess.run(
-        ["git", "-C", str(cwd), *args], capture_output=True, text=True, check=True
+        ["git", "--no-optional-locks", "-C", str(cwd), *args], capture_output=True, text=True, check=True
     ).stdout
 
 
