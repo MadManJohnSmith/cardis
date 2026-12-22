@@ -326,8 +326,8 @@ the 2026-11-18 Phase 7 close-out, and `facet` mode 53/1,442. The old exact
 STEP figure is a dated baseline, not a current post-v1 corpus result. Exact
 STEP research resumed separately; the instrumented dyn-125 run measured
 530/1,381 (38.38%, 2026-12-09) with the applied Rule 3 volume tolerance
-persisted per row. The separate TR-1700 face-fidelity verdict still needs a
-current-contract rerun; see
+persisted per row. The separate TR-1700 face-fidelity verdict was measured
+again under the current contract on 2026-12-21 and is still negative, 0 of 9; see
 [docs/exact-step-progress.md](exact-step-progress.md). Disclosure: 8 of the frozen vocabulary's 23
 count/rate cells have no committed generator
 (`docs/agents/br6-vocabulary-provenance.md`); the L3 headline is

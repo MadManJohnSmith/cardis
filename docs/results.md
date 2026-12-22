@@ -17,7 +17,7 @@ to the committed evidence behind it.
 | **Python ≡ Rust ≡ WASM** parity | native Rust **3,266/3,266**, browser WASM **1,442/1,442** parts. A WASM build of `main` matches Python on **1,376/1,381** Dev parts on 2026-12-21; the other 5 have a different `triangle_count` ([#1141](https://github.com/MadManJohnSmith/cardis/issues/1141)). The viewer on the site is that build ([#1167](https://github.com/MadManJohnSmith/cardis/issues/1167)) | `93760ce`, 2026-11-29; `3b75566`, 2026-12-21 | [parity](evidence/2026-11-29-phase3-dup-pin-ablation.md#3-parity-on-the-full-corpus-agentvm2) · [rows of 2026-12-21](evidence/data/wasm-parity-2026-12-21-dev.csv) (they compare the triangle arrays; [dyn-829](evidence/2026-12-15-dyn-829-n603-polyline-display.md#parity) found that the count differs) |
 | **L3** B-rep construct coverage | **23/23** classes resolved: 14 decoded · 3 negative · 6 open | Phase 7 close, 2026-11-18 | [close-out](evidence/2026-11-18-phase7-close.md) |
 | **Exact STEP solids** (research, opt-in) | **609/1,381** Dev parts (44.10%) | N-401, 2026-12-13 | [progress](exact-step-progress.md) |
-| **CATIA face fidelity** on TR-1700 (Issue #83) | **0/9** STEP files above 50% matched faces (target 5/9) | wave-6 re-eval, 2026-12-07 | [note](evidence/2026-12-07-issue83-wave6-reeval.md) |
+| **CATIA face fidelity** on TR-1700 (Issue #83) | **0/9** STEP files above 50% matched faces (target 5/9) | dyn-859, 2026-12-21 | [note](evidence/2026-12-21-dyn-859-n502-issue83-rerun.md) |
 
 **How to read these numbers**
 
@@ -43,7 +43,7 @@ public site carry file metadata (sha256, source URL, license), not file bytes.
 
 ## Exact STEP: three scoreboards, never combined
 
-*Dev 2026-12-13 · TR-1700 2026-12-07*
+*Dev 2026-12-13 · TR-1700 2026-12-21*
 
 The project measures whether decoded CATIA geometry can produce exact,
 OCCT-valid STEP solids. This work is separate from the shipped faceted mesh
@@ -53,7 +53,7 @@ export.
 |---|---|---|
 | Whole Dev corpus (1,381 parts) | **609 exact of 1,381 (44.10%)**, measured 2026-12-13 (N-401) under the current Rule 1 contract: 79 parts gained and none lost against dyn-125, which measured 530/1,381 (38.38%) on 2026-12-09. Historical wave 5 was 502 (36.35%) under the earlier contract. | Current exact-solid score with the applied Rule 3 volume tolerance persisted per row. That tolerance is per-part (max 8.617412), so 389 exact rows have a relative volume error above 1e-4 and 45 exact rows carry an applied tolerance above 0.1: a pass is not tight volume agreement ([N-401 note](evidence/2026-12-13-n401-dev-rerun.md), [parts CSV](evidence/data/n401-dev-parts.csv); earlier [dyn-125 note](evidence/2026-12-09-dyn-125-current-rule1-dev.md), [parts CSV](evidence/data/dyn-125-dev-parts.csv)). The wave-5 comparison is observational, not causal. |
 | Opt-in record-set probe | Historical bounded probe: the dyn-81 run recorded **92/92 candidates + 2 controls** passing Rules 1–3; 984 emitted faces across 94 rows ([note](evidence/2026-12-08-dyn-81-record-set-exact.md), [summary CSV](evidence/data/dyn81-record-set-exact-summary.csv)). | Not a corpus figure: these are 94 record-set rows, not 94 corpus parts or proof that record sets are CATIA bodies. It predates the corrected Rule 1 and has not been rerun. |
-| TR-1700 / Issue #83 | **Latest committed verdict (wave-6 re-eval, dyn-51, 2026-12-07): 0/9 STEP files** exceeded 50% matched oracle faces (strict and half-cylinder metrics). Half-cylinder matched **14,098/442,668 faces (3.18%)**. Target: at least 5/9 ([wave-6 note](evidence/2026-12-07-issue83-wave6-reeval.md), [summary CSV](evidence/data/issue83-wave6-summary.csv)). | The verdict predates the Rule 1 correction; a rerun under the current contract is still pending. Exact-solid validity does not imply oracle-face matching. |
+| TR-1700 / Issue #83 | **Latest committed verdict (dyn-859, 2026-12-21): 0/9 STEP files** exceeded 50% matched oracle faces (strict and half-cylinder metrics). Half-cylinder matched **16,921/442,668 faces (3.82%)**, from 14,098 (3.18%) in the wave-6 run of 2026-12-07. Target: at least 5/9 ([dyn-859 note](evidence/2026-12-21-dyn-859-n502-issue83-rerun.md), [summary CSV](evidence/data/n502-issue83-rerun-summary.csv); [wave-6 note](evidence/2026-12-07-issue83-wave6-reeval.md)). | Measured under the current Rule 1 contract. 376 of the 710 STEP-part assignments export. In `MD-Medio-Stern`, most of the faces that exported products miss are not in the CATParts ([dyn-868](evidence/2026-12-21-dyn-868-n503-exported-unmatched.md)). The owner keeps the matcher as it is, so #883 and #884 are closed as a negative. Exact-solid validity does not imply oracle-face matching. |
 
 The L3 quadrics (cylinders, cones, spheres) counted as "decoded" are
 recognized from the tessellation, not read as exact B-rep records; the
@@ -74,6 +74,11 @@ changes merged, also with no exact part lost:
   [N-453 and N-454](evidence/2026-12-21-n453-n454-seam-and-caps.md));
 - every record of the clean facet route: +36 over its 112 parts and 33 more
   ([dyn-863](evidence/2026-12-21-dyn-863-clean-store-facets.md)).
+
+On 2026-12-22 the export began to read from the file which inner shells are
+cavities: +1 and no part lost, over 344 parts
+([ADR-0012](adr/0012-the-file-winding-says-what-is-a-cavity.md),
+[dyn-867](evidence/2026-12-21-dyn-867-cavity-reference-volume.md)).
 
 **L2 after run `20261212T020324Z-9a461f`.** Four changes merged on 2026-12-21,
 each compared over the 1,381 Dev parts with no part lost:
