@@ -1,0 +1,377 @@
+"""Synthetic tests for :mod:`catpart.stream_pieces` (N-265, #1147).
+
+Every fixture is built in the test from the record law: no CATIA binaries.
+"""
+
+from __future__ import annotations
+
+import catpart.stream_pieces as sp
+
+V5 = sp.V5_MAGIC
+HEADER = 32
+
+
+# ---------------------------------------------------------------------------
+# fixture builder
+
+
+def _name_field(name: str) -> bytes:
+    raw = name.encode("utf-16-be") + b"\x00\x00"
+    return len(raw).to_bytes(2, "big") + raw
+
+
+def _record_len(seq: int, k: int, name: str | None) -> int:
+    size = sp.RECORD_HEAD + sp.EXTENT_SIZE * k
+    if seq == sp.STREAM_ROOT:
+        size += sp.ROOT_EXTRA
+    if name is None:
+        size += 4 + len(sp.CB_END)  # the trailer follows the last record
+    else:
+        size += sp.NAME_PREFIX + len(_name_field(name))
+    return size
+
+
+def _record(seq: int, kind: int, size: int, extents, name: str | None) -> bytes:
+    """One catalog record: [head M][k extents][prefix 78][name], or no name."""
+    k = len(extents)
+    m = sp.RECORD_HEAD + sp.EXTENT_SIZE * k
+    head = bytearray(m)
+    head[0:4] = m.to_bytes(4, "big")
+    head[4:8] = seq.to_bytes(4, "big")
+    head[8:10] = kind.to_bytes(2, "big")
+    head[14:18] = size.to_bytes(4, "big")
+    head[82:86] = k.to_bytes(4, "big")
+    for i, (start, length, position, index) in enumerate(extents):
+        at = sp.RECORD_HEAD + sp.EXTENT_SIZE * i
+        head[at : at + 4] = start.to_bytes(4, "big")
+        head[at + 4 : at + 8] = length.to_bytes(4, "big")
+        head[at + 8 : at + 12] = length.to_bytes(4, "big")
+        head[at + 12 : at + 16] = position.to_bytes(4, "big")
+        head[at + 16 : at + 20] = index.to_bytes(4, "big")
+    extra = b"\x00" * sp.ROOT_EXTRA if seq == sp.STREAM_ROOT else b""
+    if name is None:
+        # the last record: [u32 catalog length][CB__END], no name field
+        return bytes(head) + extra + b"\x00\x00\x00\x00" + sp.CB_END
+    return bytes(head) + extra + b"\x00" * sp.NAME_PREFIX + _name_field(name)
+
+
+def build_file(
+    streams,
+    layout,
+    *,
+    catalog_after: int | None = None,
+    root_blob: bytes = b"ROOTDATA",
+    filler: bytes = b"",
+):
+    """Build one synthetic V5 file.
+
+    ``streams``: ``[(name, payload, cuts)]``; ``cuts`` splits the payload
+    into pieces.  ``layout``: the file order of the slots as
+    ``(stream index, piece index)`` - every piece exactly once.
+    ``catalog_after``: place the catalog after that many layout slots
+    (default: at the end); the rest of the slots follow it.
+    ``filler``: bytes inserted after every slot (a gap the catalog does
+    not name).
+    """
+    pieces = []
+    for stream_i, (name, payload, cuts) in enumerate(streams):
+        bounds = [0, *cuts, len(payload)]
+        for i in range(len(bounds) - 1):
+            pieces.append(
+                {
+                    "stream": stream_i,
+                    "payload": payload[bounds[i] : bounds[i + 1]],
+                    "position": bounds[i],
+                    "index": i,
+                }
+            )
+    assert sorted(layout) == sorted((p["stream"], p["index"]) for p in pieces)
+    slots = [next(p for p in pieces if (p["stream"], p["index"]) == key) for key in layout]
+    before = slots if catalog_after is None else slots[:catalog_after]
+    after = [] if catalog_after is None else slots[catalog_after:]
+
+    names = [name for name, _, _ in streams]
+    ks = [len(cuts) + 1 for _, _, cuts in streams]
+    catalog_len = (
+        sp.PREAMBLE_SIZE
+        + _record_len(sp.STREAM_ROOT, 1, "root")
+        + sum(
+            _record_len(i + 2, ks[i], names[i] if i < len(names) - 1 else None)
+            for i in range(len(streams))
+        )
+    )
+
+    pos = HEADER
+    root_start = pos
+    pos += len(root_blob)
+    for piece in before:
+        piece["start"] = pos
+        pos += len(piece["payload"]) + len(filler)
+    catalog_at = pos
+    pos += catalog_len
+    for piece in after:
+        piece["start"] = pos
+        pos += len(piece["payload"]) + len(filler)
+
+    extents = {i: [] for i in range(len(streams))}
+    for piece in pieces:
+        extents[piece["stream"]].append(
+            (piece["start"], len(piece["payload"]), piece["position"], piece["index"])
+        )
+    catalog = bytearray(sp.PREAMBLE_SIZE)
+    catalog[0:16] = sp.CB0001
+    catalog += _record(sp.STREAM_ROOT, 0, 0, [(root_start, len(root_blob), 0, 1)], "root")
+    for i, (name, payload, cuts) in enumerate(streams):
+        catalog += _record(
+            i + 2,
+            sp.TYPE_STREAM,
+            len(payload),
+            extents[i],
+            name if i < len(streams) - 1 else None,
+        )
+    trailer = len(catalog) - 4 - len(sp.CB_END)
+    catalog[trailer : trailer + 4] = len(catalog).to_bytes(4, "big")
+    assert len(catalog) == catalog_len, (len(catalog), catalog_len)
+
+    # the physical layout: header, before slots, catalog, after slots
+    chunks = [bytes([0]) * 0]
+    body = bytearray(root_blob)
+    for piece in before:
+        body.extend(piece["payload"])
+        body.extend(filler)
+    head = bytearray(HEADER)
+    head[0:8] = V5
+    head[8:12] = catalog_at.to_bytes(4, "big")
+    head[12:16] = len(catalog).to_bytes(4, "big")
+    head[16:24] = b"\xff" * 8
+    rest = bytearray()
+    for piece in after:
+        rest.extend(piece["payload"])
+        rest.extend(filler)
+    chunks = [bytes(head), bytes(body), bytes(catalog), bytes(rest)]
+    return b"".join(chunks)
+
+
+def _catalog(data, origin=0):
+    catalog = sp.read_catalog(data, origin)
+    assert catalog is not None
+    return catalog
+
+
+def _record_offset(data, index: int) -> int:
+    """Offset of catalog record ``index`` (0 = root) in a fixture."""
+    catalog = _catalog(data)
+    p = catalog.start + sp.PREAMBLE_SIZE
+    for _ in range(index):
+        m = int.from_bytes(data[p : p + 4], "big")
+        seq = int.from_bytes(data[p + 4 : p + 8], "big")
+        q = p + m
+        if seq == sp.STREAM_ROOT:
+            q += sp.ROOT_EXTRA
+        ln = int.from_bytes(data[q + sp.NAME_PREFIX : q + sp.NAME_PREFIX + 2], "big")
+        p = q + sp.NAME_PREFIX + 2 + ln
+    return p
+
+
+# ---------------------------------------------------------------------------
+# the walk
+
+
+def test_pieces_ascending():
+    data = build_file(
+        [("A", b"a" * 30, [10, 20])],
+        layout=[(0, 0), (0, 1), (0, 2)],
+    )
+    (stream,) = _catalog(data).streams
+    assert [p.position for p in stream.pieces] == [0, 10, 20]
+    assert [p.length for p in stream.pieces] == [10, 10, 10]
+    assert [p.start for p in stream.pieces] == sorted(p.start for p in stream.pieces)
+    # pieces listed in order and contiguous: nothing to move
+    assert _catalog(data).fragmented
+    assert not _catalog(data).needs_rebuild
+
+
+def test_pieces_descending_list_order():
+    data = build_file(
+        [("A", b"a" * 30, [10, 20])],
+        layout=[(0, 2), (0, 0), (0, 1)],
+    )
+    (stream,) = _catalog(data).streams
+    # the law sorts by position whatever order the file lists them
+    assert [p.position for p in stream.pieces] == [0, 10, 20]
+    assert [p.start for p in stream.pieces] != sorted(p.start for p in stream.pieces)
+    assert _catalog(data).fragmented
+    assert b"".join(
+        data[p.start : p.start + p.length] for p in stream.pieces
+    ) == b"a" * 30
+
+
+def test_k_one_two_six():
+    payload = bytes(range(60))
+    data = build_file(
+        [
+            ("one", payload[:12], []),
+            ("two", payload[12:36], [8]),
+            ("six", payload[36:], [4, 8, 12, 16, 20]),
+        ],
+        layout=[(2, 5), (0, 0), (1, 1), (2, 0), (1, 0), (2, 3), (2, 1), (2, 4), (2, 2)],
+    )
+    by_seq = {s.seq: s for s in _catalog(data).streams}
+    assert len(by_seq[2].pieces) == 1  # one
+    assert len(by_seq[3].pieces) == 2  # two
+    assert len(by_seq[4].pieces) == 6  # six
+
+
+# ---------------------------------------------------------------------------
+# the rebuild
+
+
+def test_whole_file_returns_the_same_object():
+    data = build_file(
+        [("A", b"a" * 30, []), ("B", b"b" * 8, [])],
+        layout=[(0, 0), (1, 0)],
+    )
+    assert sp.in_one_piece(data) is data
+    result = sp.rebuild_streams(data)
+    assert not result.moved and result.reason is None
+
+
+def test_rebuild_puts_each_stream_in_one_piece():
+    streams = [
+        ("A", bytes(range(30)), [10, 20]),
+        ("B", b"B" * 25, [5]),
+        ("C", b"C" * 6, []),
+    ]
+    payloads = {i + 2: payload for i, (name, payload, _) in enumerate(streams)}
+    data = build_file(
+        streams,
+        layout=[(0, 2), (1, 1), (0, 0), (2, 0), (1, 0), (0, 1)],
+    )
+    result = sp.rebuild_streams(data)
+    assert result.moved and result.reason is None
+    assert len(result.data) == len(data)
+    for payload in payloads.values():
+        assert payload in result.data
+
+
+def test_rebuild_is_a_permutation():
+    import collections
+
+    data = build_file(
+        [("A", b"0123456789", [3, 7]), ("B", b"abcdef", [2])],
+        layout=[(0, 1), (1, 1), (0, 2), (0, 0), (1, 0)],
+        filler=b"GAP!",
+    )
+    rebuilt = sp.in_one_piece(data)
+    assert len(rebuilt) == len(data)
+    assert collections.Counter(data) == collections.Counter(rebuilt)
+
+
+def test_catalog_in_the_middle_moves_and_patches_dword8():
+    data = build_file(
+        [("A", b"A" * 20, [10]), ("B", b"B" * 12, [6])],
+        layout=[(0, 0), (0, 1), (1, 0), (1, 1)],
+        catalog_after=1,  # A's second piece sits after the catalog
+        filler=b"..",
+    )
+    old_catalog = int.from_bytes(data[8:12], "big")
+    catalog = _catalog(data)
+    payloads = {stream.seq: stream for stream in catalog.streams}
+    result = sp.rebuild_streams(data)
+    assert result.moved and result.reason is None
+    new_catalog = int.from_bytes(result.data[8:12], "big")
+    assert new_catalog != old_catalog
+    old = data[old_catalog : old_catalog + int.from_bytes(data[12:16], "big")]
+    assert result.data[new_catalog : new_catalog + len(old)] == old
+    assert len(result.data) == len(data)
+    for seq, stream in payloads.items():
+        start = stream.pieces[0].start
+        payload = b"".join(
+            data[p.start : p.start + p.length] for p in stream.pieces
+        )
+        assert result.data[start : start + stream.size] == payload, seq
+
+
+def test_nested_file_split_across_part_stores():
+    nested = build_file(
+        [("NA", b"n" * 18, [6]), ("NB", b"m" * 10, [4])],
+        layout=[(0, 1), (1, 1), (0, 0), (1, 0)],
+    )
+    cut = [len(nested) // 3, 2 * len(nested) // 3]
+    outer = build_file(
+        [("MainDataStream", nested, cut), ("Other", b"o" * 40, [15])],
+        layout=[(0, 1), (1, 1), (0, 2), (1, 0), (0, 0)],
+    )
+    result = sp.rebuild_streams(outer)
+    assert result.moved and result.reason is None
+    at = result.data.find(V5, 8)
+    assert at > 0
+    inner = _catalog(result.data, at)
+    assert inner.start == at + int.from_bytes(result.data[at + 8 : at + 12], "big")
+    for payload in (b"n" * 18, b"m" * 10):
+        assert payload in result.data
+
+
+# ---------------------------------------------------------------------------
+# fail closed
+
+
+def _assert_fails(data, reason):
+    result = sp.rebuild_streams(data)
+    assert not result.moved
+    assert result.data is data
+    assert reason in (result.reason or ""), result.reason
+
+
+def test_overlapping_pieces_fail_closed():
+    data = bytearray(
+        build_file(
+            [("A", b"a" * 20, [10]), ("B", b"b" * 20, [10])],
+            layout=[(0, 0), (1, 0), (0, 1), (1, 1)],
+        )
+    )
+    # point B's second extent at A's second piece
+    a = _catalog(bytes(data)).streams[0]
+    b_at = _record_offset(bytes(data), 2)
+    field = b_at + sp.RECORD_HEAD + sp.EXTENT_SIZE  # B's extent 1, start field
+    data[field : field + 4] = a.pieces[1].start.to_bytes(4, "big")
+    _assert_fails(bytes(data), "piece-overlap")
+
+
+def test_short_stream_fails_closed():
+    data = bytearray(
+        build_file(
+            [("A", b"a" * 20, [10])],
+            layout=[(0, 0), (0, 1)],
+        )
+    )
+    p = _record_offset(bytes(data), 1)  # A's record
+    data[p + 14 : p + 18] = (21).to_bytes(4, "big")  # declared 21, pieces add to 20
+    _assert_fails(bytes(data), "stream-short")
+
+
+def test_truncated_catalog_fails_closed():
+    data = build_file([("A", b"a" * 20, [10])], layout=[(0, 0), (0, 1)])
+    catalog = _catalog(data)
+    _assert_fails(data[: catalog.start + 70], "catalog-truncated")
+
+
+def test_bad_record_length_fails_closed():
+    data = bytearray(build_file([("A", b"a" * 8, [])], layout=[(0, 0)]))
+    p = _record_offset(bytes(data), 0)
+    data[p : p + 4] = (999).to_bytes(4, "big")
+    _assert_fails(bytes(data), "record-length")
+
+
+def test_missing_catalog_magic_fails_closed():
+    data = bytearray(build_file([("A", b"a" * 8, [])], layout=[(0, 0)]))
+    lo = int.from_bytes(data[8:12], "big")
+    data[lo] = 0
+    _assert_fails(bytes(data), "catalog-magic-missing")
+
+
+def test_not_a_catia_file():
+    data = b"not a catia file at all"
+    result = sp.rebuild_streams(data)
+    assert not result.moved and result.data is data
+    assert result.reason == "not-a-catia-container"
