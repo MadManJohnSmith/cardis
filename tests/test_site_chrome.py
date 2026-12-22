@@ -6,6 +6,7 @@ step. ``--check`` reports that without changing anything."""
 from __future__ import annotations
 
 import importlib.util
+import re
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -41,3 +42,12 @@ def test_every_page_in_both_languages_is_in_the_sitemap() -> None:
             assert f"<loc>{loc}</loc>" in sitemap, path
             page = (chrome.SITE / path).read_text(encoding="utf-8")
             assert 'hreflang="en"' in page and 'hreflang="es"' in page, path
+
+
+def test_viewer_pages_load_nothing_from_another_server() -> None:
+    chrome = _module()
+    loads = re.compile(r'<(?:script|img|iframe)\b[^>]*\bsrc="https?:|<link\b[^>]*\brel="(?:stylesheet|preconnect|preload)"[^>]*\bhref="https?:')
+    for path in chrome.VIEWERS:
+        text = (chrome.SITE / path).read_text(encoding="utf-8")
+        assert not loads.search(text), path
+    assert loads.search((chrome.SITE / "index.html").read_text(encoding="utf-8"))
