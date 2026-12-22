@@ -1930,17 +1930,22 @@ def _interpolating_curve_impl(
             worst = 0.0
             flagged: list[int] = []
             for segment in range(len(cleaned) - 1):
+                # One reading over the bound is enough to split the segment,
+                # so ``worst`` is the largest reading only when all pass.
                 segment_worst = 0.0
                 for fraction in (0.25, 0.5, 0.75):
                     parameter = parameters[segment] + fraction * (
                         parameters[segment + 1] - parameters[segment]
                     )
                     sample = _evaluate_spline(control, 3, knots, parameter)
-                    deviation = max(
-                        _surface_distance(sample, surface_a),
-                        _surface_distance(sample, surface_b),
-                    )
-                    segment_worst = max(segment_worst, deviation)
+                    for surface in (surface_a, surface_b):
+                        segment_worst = max(
+                            segment_worst, _surface_distance(sample, surface)
+                        )
+                        if segment_worst > tolerance:
+                            break
+                    if segment_worst > tolerance:
+                        break
                 worst = max(worst, segment_worst)
                 if segment_worst > tolerance:
                     flagged.append(segment)
@@ -1953,7 +1958,7 @@ def _interpolating_curve_impl(
                 raise ExactSolidError(
                     "edge-spline-exceeded",
                     f"projected B-spline cannot reach {tolerance:g} mm "
-                    f"(worst {worst:.6g} mm)",
+                    f"(at least {worst:.6g} mm)",
                 )
             insertions: list[tuple[int, Point]] = []
             for segment in flagged:
@@ -1996,7 +2001,7 @@ def _interpolating_curve_impl(
             raise ExactSolidError(
                 "edge-spline-exceeded",
                 "projected B-spline refinement did not converge "
-                f"(worst {worst:.6g} mm after 10 passes)",
+                f"(at least {worst:.6g} mm after 10 passes)",
             )
         if not control:
             raise ExactSolidError(
