@@ -493,3 +493,21 @@ def test_only_headers_outside_the_read_records_are_unread() -> None:
     assert composite.unread_headers(data, 0, len(data), [(0, 30), (30, 60)]) == 1
     assert composite.unread_headers(data, 0, len(data), [(0, 30)]) == 2
     assert composite.unread_headers(data, 0, 60, [(0, 30), (30, 60)]) == 0
+
+
+def test_a_record_reads_as_many_loops_as_its_type_byte_declares() -> None:
+    """Six triangle loops (``ty = 6``): the two widest records of a Dev
+    connector carry 42 and 41 loops and were left unread at ``k <= 4``
+    (N-265, #1147)."""
+    refs = tuple(range(0x0100, 0x0112))
+    body = facet_record(0x42, 6, 18, (3,) * 6, u16be_refs(refs))
+    record = facets.parse_facet_record(body, 0, len(body), len(body))
+    assert record is not None
+    assert record.counts == (3,) * 6
+    assert record.refs == refs
+    assert record.end == len(body)
+
+
+def test_a_loop_count_the_type_byte_does_not_declare_stays_unread() -> None:
+    body = facet_record(0x42, 7, 18, (3,) * 6, u16be_refs(tuple(range(0x0100, 0x0112))))
+    assert facets.parse_facet_record(body, 0, len(body), len(body)) is None
