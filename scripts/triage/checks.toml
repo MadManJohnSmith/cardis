@@ -689,6 +689,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn888_sphere_spread.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/census_srf08_store_bsplines.py"
 args = ["--check"]
 corpus_free = true
