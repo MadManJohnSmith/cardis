@@ -1340,6 +1340,13 @@ seconds = 0.8
 status = "green"
 
 [[check]]
+script = "scripts/triage/n417_open_component.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/n426_h3_close_band.py"
 args = ["--check"]
 corpus_free = true
