@@ -660,8 +660,8 @@ fn bagrep_max_const_run(data: &[u8], start: usize, count: usize) -> usize {
 
 /// The data start of one count-first bag-rep array (the twin's
 /// `_bagrep_header`): the measured header forms are `faces, 0, sag`,
-/// `u16, sag, angle, signature`, or nothing.
-fn bagrep_header(data: &[u8], offset: usize, hi: usize) -> usize {
+/// `u16, sag, angle, signature`, or nothing. The flag says if there is one.
+fn bagrep_header(data: &[u8], offset: usize, hi: usize) -> (usize, bool) {
     if offset + 16 <= hi {
         let faces = u32::from_le_bytes([
             data[offset + 4],
@@ -677,7 +677,7 @@ fn bagrep_header(data: &[u8], offset: usize, hi: usize) -> usize {
         ]);
         let sag = bagrep_f32(data, offset + 12);
         if (1..=10_000_000).contains(&faces) && zero == 0 && sag > 0.0 && sag <= 1.0 {
-            return offset + 16;
+            return (offset + 16, true);
         }
     }
     if offset + 18 <= hi {
@@ -689,10 +689,10 @@ fn bagrep_header(data: &[u8], offset: usize, hi: usize) -> usize {
             && angle > 0.0
             && angle <= std::f64::consts::PI
         {
-            return offset + 18;
+            return (offset + 18, true);
         }
     }
-    offset + 4
+    (offset + 4, false)
 }
 
 /// Whether the triples are a color/parameter table, not points (the
@@ -742,10 +742,10 @@ fn bagrep_arrays(data: &[u8], lo: usize, hi: usize) -> Vec<(usize, usize)> {
             ]) as usize;
             #[allow(clippy::manual_range_contains, clippy::manual_is_multiple_of)]
             if count >= 9 && count <= BAGREP_MAX_FLOATS && count % 3 == 0 {
-                let start = bagrep_header(data, offset, hi);
+                let (start, framed) = bagrep_header(data, offset, hi);
                 if start + 4 * count <= hi
                     && clean.all_clean(start, count)
-                    && !clean.clean_at(start + 4 * count)
+                    && (framed || !clean.clean_at(start + 4 * count))
                     && bagrep_nonzero(data, start, count) >= BAGREP_MIN_NONZERO
                     && bagrep_max_const_run(data, start, count) <= BAGREP_MAX_CONST_RUN
                     && !bagrep_color_like(data, start, count)
@@ -1498,6 +1498,20 @@ mod tests {
             data.extend_from_slice(&(value as f32).to_le_bytes());
         }
         assert!(bagrep_arrays(&data, 0, data.len()).is_empty());
+    }
+
+    #[test]
+    fn a_header_frames_the_array_even_before_a_clean_word() {
+        // faces, zero and sag come before the points, as in Cube.CATPart.
+        let mut data = 9u32.to_le_bytes().to_vec();
+        data.extend_from_slice(&6u32.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&0.2f32.to_le_bytes());
+        for value in 1..=9 {
+            data.extend_from_slice(&(value as f32).to_le_bytes());
+        }
+        data.extend_from_slice(&0f32.to_le_bytes());
+        assert_eq!(bagrep_arrays(&data, 0, data.len()), vec![(16, 9)]);
     }
 
     #[test]

@@ -284,9 +284,16 @@ def test_bagrep_array_rejects_colors_and_parses_the_vertex_header() -> None:
     assert scan.bagrep_arrays == 1
     assert scan.bagrep_points == 3
     assert scan.points == tuple(points)
+    # The header frames the array, so a clean word after it does not matter.
+    # Without a header, it does.
+    after = struct.pack("<f", 0.0)
+    scan = display.scan_part(bagrep_part(struct.pack("<I", 9) + header + floats + after))
+    assert scan.points == tuple(points)
+    assert display.scan_part(bagrep_part(struct.pack("<I", 9) + floats + after)).bagrep_arrays == 0
 
 
-def test_bagrep_array_gates_are_fail_closed(tmp_path: Path) -> None:    # A count-framed block whose clean run does NOT end (a clean f32
+def test_bagrep_array_gates_are_fail_closed(tmp_path: Path) -> None:
+    # A count-framed block whose clean run does NOT end (a clean f32
     # follows the declared block) is a byte pattern, not an array; a
     # declared count that is not a multiple of three is not a point
     # array.  Neither contributes a bag-rep point: the bag-rep route

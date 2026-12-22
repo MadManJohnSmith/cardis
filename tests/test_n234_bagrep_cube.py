@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import struct
 
 from catpart.geometry import display
@@ -25,15 +26,22 @@ def test_cube_fixture_is_the_17_point_bagrep_array() -> None:
     assert scan.segments == ()
 
 
-def test_cube_fixture_array_starts_after_the_sag_header() -> None:
-    # C5: the point array starts after the sag scalar, never on it (the
-    # old shift read the scalar as the first coordinate).
+def test_cube_fixture_array_is_the_box() -> None:
+    # The points start right after the sag of the header, and every one of
+    # them is a corner of the 240 x 140 x 20 box. The word after the array is
+    # a zero, so only the header says where the array ends.
     data = build_bagrep_cube_fixture()
     first = struct.pack("<3f", *BAGREP_CUBE_POINTS[0])
     gap = BAGREP_CUBE_ARRAY_GAP
     at = data.find(gap + first)
     assert at >= 0
-    assert struct.unpack_from("<f", data, at + len(gap) - 4)[0] == struct.unpack("<f", struct.pack("<f", 0.2))[0]
+    start = at + len(gap)
+    assert struct.unpack_from("<f", data, start - 4) == struct.unpack("<f", struct.pack("<f", 0.2))
+    assert struct.unpack_from("<f", data, start + 12 * len(BAGREP_CUBE_POINTS)) == (0.0,)
+    points = display.scan_part(data).points
+    axes = [sorted({point[axis] for point in points}) for axis in range(3)]
+    assert axes == [[-120.0, 120.0], [-70.0, 70.0], [0.0, 20.0]]
+    assert set(points[:8]) == set(points) == set(itertools.product(*axes))
 
 
 def test_cube_fixture_exports_no_triangles() -> None:

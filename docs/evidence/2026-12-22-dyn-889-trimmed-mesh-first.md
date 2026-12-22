@@ -23,6 +23,9 @@ patches. The rule looks at the two meshes and never at a list of parts.
 
 **Display points.** `_bagrep_arrays` parses the header of the array and does not
 try the 17 byte offsets after the count any more. It refuses a table of colours.
+With a header, the count alone says where the array ends. This matters in
+`Cube` (`b00e31c89c8b`), where a zero word follows the array: its 17 points are
+now the corners of the box of dyn-845, with no float of shift.
 `_f32_point_runs` asks for the frame `52 00 <n> 01` right before the run and
 refuses a table of exponents.
 

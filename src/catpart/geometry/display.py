@@ -512,8 +512,8 @@ def _bagrep_max_const_run(data, start: int, count: int) -> int:
     return longest
 
 
-def _bagrep_header(data, offset: int, hi: int) -> int:
-    """The data start of one count-first bag-rep array.
+def _bagrep_header(data, offset: int, hi: int) -> tuple[int, bool]:
+    """The data start of one count-first bag-rep array, and if a header gave it.
 
     The count word is followed by one of the measured header forms:
 
@@ -521,15 +521,16 @@ def _bagrep_header(data, offset: int, hi: int) -> int:
     * ``u16, f32 sag, f32 angle, a5 d4 68 53`` (the compact vertex region);
     * nothing (the count is immediately before the points).
 
-    The caller then checks the declared count against the clean run, so a
-    header that does not frame anything is rejected rather than shifted into.
+    With a header, the count alone says where the array ends: the word after
+    it can be a zero, as in ``Cube``. Without one, the caller also checks that
+    the clean run ends there.
     """
     if offset + 16 <= hi:
         faces = U32.unpack_from(data, offset + 4)[0]
         zero = U32.unpack_from(data, offset + 8)[0]
         sag = struct.unpack_from("<f", data, offset + 12)[0]
         if 1 <= faces <= 10_000_000 and zero == 0 and 0.0 < sag <= 1.0:
-            return offset + 16
+            return offset + 16, True
     if offset + 18 <= hi:
         sag = struct.unpack_from("<f", data, offset + 6)[0]
         angle = struct.unpack_from("<f", data, offset + 10)[0]
@@ -538,8 +539,8 @@ def _bagrep_header(data, offset: int, hi: int) -> int:
             and 0.0 < sag <= 1.0
             and 0.0 < angle <= math.pi
         ):
-            return offset + 18
-    return offset + 4
+            return offset + 18, True
+    return offset + 4, False
 
 
 def _bagrep_color_like(data, start: int, count: int) -> bool:
@@ -578,10 +579,10 @@ def _bagrep_arrays(
     """The count-framed f32 arrays in ``[lo, hi)`` as ``(start, floats)``.
 
     The same four gates as the bag-rep measurement: a plausible declared
-    count (``V % 3 == 0``), ``V`` clean f32 at one 4-byte frame, the block
-    ending where the clean run ends (the test that separates a declared
-    array from a byte pattern), a non-zero share and no fill run.  The
-    start comes from the parsed header (:func:`_bagrep_header`), never
+    count (``V % 3 == 0``), ``V`` clean f32 at one 4-byte frame, a header or
+    a block ending where the clean run ends (the test that separates a
+    declared array from a byte pattern), a non-zero share and no fill run.
+    The start comes from the parsed header (:func:`_bagrep_header`), never
     from a byte shift, and a constant-color array is rejected
     (:func:`_bagrep_color_like`).  Arrays contained in a longer one are
     dropped.
@@ -596,12 +597,13 @@ def _bagrep_arrays(
         count = U32.unpack_from(data, offset)[0]
         if count < 9 or count > BAGREP_MAX_FLOATS or count % 3:
             continue
-        start = _bagrep_header(data, offset, hi)
+        start, framed = _bagrep_header(data, offset, hi)
         if start + 4 * count > hi:
             continue
         if not clean.all_clean(start, count):
             continue
-        if start + 4 * count + 4 <= hi and clean.clean_at(start + 4 * count):
+        end = start + 4 * count
+        if not framed and end + 4 <= hi and clean.clean_at(end):
             continue
         if _bagrep_nonzero(data, start, count) < BAGREP_MIN_NONZERO:
             continue
