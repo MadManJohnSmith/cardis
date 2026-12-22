@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Preflight and launch the dyn-887 full-Dev exact-STEP run (#1184).
+"""Preflight and launch the dyn-890 full-Dev exact-STEP run (#1184).
 
 The N-401 wrapper pins the sources of `main` 6a3a364, so it refuses to run at
 later commits. This is that wrapper, unchanged in method and settings, with the
@@ -24,5 +24,5 @@ if __name__ == "__main__":
     try:
         raise SystemExit(base.main())
     except base.PreflightError as exc:
-        print(f"dyn-887 preflight refused: {exc}")
+        print(f"dyn-890 preflight refused: {exc}")
         raise SystemExit(2) from exc
