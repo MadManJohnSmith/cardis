@@ -106,7 +106,7 @@ A/B reopens the rule.
 - `docs/evidence/data/dyn-857-e5-catttrscont-parts.csv` (one row per Dev part)
 - `docs/evidence/data/dyn-857-e5-catttrscont-containers.csv` (one row per container)
 - `docs/evidence/data/dyn-857-e5-catttrscont-claims.csv` (claim rows, ADR-0009 labels)
-- `docs/evidence/data/dyn-857-e5-catttrscont-refusals.csv` (record classes of indexed parts that do not mesh)
+- `docs/evidence/data/dyn-857-e5-catttrscont-refusals.csv` (record classes of the parts that gain an index from `CATTTRSCont` and do not mesh)
 - `docs/evidence/data/dyn-857-l2-ab.csv` (all-dev L2 A/B)
 - `scripts/triage/build_dyn857_e5_catttrscont_index.py`
 - `scripts/agents/ab_run.py`
