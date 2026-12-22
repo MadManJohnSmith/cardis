@@ -3,20 +3,23 @@
 # Small chunks instead of one fixed block per shard, so no core idles behind a
 # slow block; `cb-slot` caps the OCCT processes of the whole VM, across agents.
 #
-#   TOTAL=600 [SPLIT=dev] [CHUNK=5] [OUT=.runtime/vm-run] bash scripts/triage/exact_step_vm_swarm.sh
+#   TOTAL=600 [SPLIT=dev] [CHUNK=5] [OUT=.runtime/vm-run] \
+#     [EMITTER=module:function] [MANIFEST=<csv>] bash scripts/triage/exact_step_vm_swarm.sh
 set -euo pipefail
 : "${TOTAL:?TOTAL = number of parts in the selection}"
 SPLIT=${SPLIT:-dev}
 CHUNK=${CHUNK:-5}
 OUT=${OUT:-.runtime/vm-run}
+EMITTER=${EMITTER:-exact_step_emitter:emit_exact_step}
+MANIFEST=${MANIFEST:-manifests/corpus-manifest.csv}
 command -v cb-slot >/dev/null || { echo "cb-slot not found: this runs on the build VM only" >&2; exit 2; }
 mkdir -p "$OUT/chunks"
 rm -f "$OUT"/chunks/*
 
 run=(env PYTHONPATH=scripts/triage .venv/bin/python scripts/triage/exact_step_corpus_run.py
-  --split "$SPLIT" --manifest manifests/corpus-manifest.csv
+  --split "$SPLIT" --manifest "$MANIFEST"
   --corpus-root "$HOME/dev/catpart-corpus" --batch-size 25 --part-timeout-s 300
-  --emitter exact_step_emitter:emit_exact_step
+  --emitter "$EMITTER"
   --occ-python "$HOME/.local/share/catpart-occ/bin/python")
 
 ulimit -Sv 8388608

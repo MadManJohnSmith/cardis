@@ -522,4 +522,39 @@ mod tests {
         assert_eq!(degenerate, 0);
         assert_eq!(triangles, vec![(0, 1, 2), (3, 2, 1)]);
     }
+    #[test]
+    fn corpus_samples_if_available() {
+        let root = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../corpus/SSadayuki/B31CAADoc/sample/"
+        );
+        let graphic = "CNext/resources/graphic";
+        let cases = [
+            (
+                format!("CAAElecHarnessItf.edu/{graphic}/Ehi_BundleSegment1_2.CATPart"),
+                6,
+                5104,
+            ),
+            (
+                format!("CAAElecHarnessItf.edu/{graphic}/Ehi_Equipment.CATPart"),
+                55,
+                1008,
+            ),
+            (
+                format!("CAAElecDeviceItf.edu/{graphic}/PN-0812000-1707.CATPart"),
+                85,
+                724,
+            ),
+        ];
+        for (rel, records, triangles) in cases {
+            let data = match std::fs::read(format!("{root}{rel}")) {
+                Ok(data) => data,
+                Err(_) => continue,
+            };
+            let scan = scan_part(&data).expect(&rel);
+            assert_eq!(scan.records_total, records, "{rel}");
+            assert_eq!(scan.records_exact_close, records, "{rel}");
+            assert_eq!(scan.triangles.len(), triangles, "{rel}");
+        }
+    }
 }
