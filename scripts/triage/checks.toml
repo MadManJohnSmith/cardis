@@ -1333,10 +1333,24 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/n265_stream_pieces_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
 script = "scripts/triage/n306_conic_type_field.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.8
+status = "green"
+
+[[check]]
+script = "scripts/triage/n417_open_component.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
 status = "green"
 
 [[check]]
