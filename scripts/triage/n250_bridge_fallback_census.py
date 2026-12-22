@@ -9,7 +9,7 @@ fallback calls per part, and joins the committed L2 A/B base status.
 
     PYTHONPATH=src python3 scripts/triage/n250_bridge_fallback_census.py \
         --corpus-root /path/to/corpus \
-        --ab-csv docs/evidence/data/ab-f3a4617-576edf8-all-dev.csv
+        --ab-csv docs/evidence/data/ab-ca60870-29f985a-all-dev.csv
 """
 
 from __future__ import annotations
