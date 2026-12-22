@@ -78,10 +78,13 @@ record. The fitted centre and radius are within 2.3e-3 mm of it in the smallest
 cap, and within 2.3e-4 mm in the other parts. This was measured by hand and is
 not in the CSVs.
 
-In five parts the gate now refuses a face that it accepted before: the points
-cover a cap so small that they do not spread along two directions, and only the
-half-empty matrix said that they did. None of the five changes its result, and
-`b1aa1e3349d2` stays exact.
+In five parts the gate now refuses a face that it accepted before. In four of
+them (`b1aa1e3349d2`, `4f9f3bc5e418`, `396a9d79370f` and `bfcf8a949ea9`) the face
+is a chamfer: its points are on two circles, and a sphere goes through any two
+circles with one axis. Only the half-empty matrix said that they spread enough.
+None of the five changes between exact and refused. `b1aa1e3349d2` stays exact,
+and its STEP file gets better: two wrong spheres become the cones of 45 degrees
+that they are. The review of #1208 found this.
 
 ### The records of the store
 
@@ -113,6 +116,10 @@ has. This was measured by hand and is not in the CSVs.
 
 ## What this does NOT show
 
+- That no chamfer can pass as a sphere. When its arc is wide enough, two circles
+  still spread along three directions, and the cone fit does not always take the
+  face first. The review of #1208 built such a face. None of the spheres that are
+  new in these 14 parts is one.
 - The published rates do not move here. They move with the next full run
   (ADR-0001).
 - The result for the 32 parts that ended in a timeout and for the 62 that this
