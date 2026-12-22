@@ -53,7 +53,7 @@ Run:
 | eaf6890653df | online/CAAScdPstUseCases/samples/CAAPstPad1_2.CATPart | 4 | 4 | 60 | 116 | 0 | 0 | 81085.560084 |
 <!-- dyn-858:result-table:end -->
 
-15 of the 17 parts read all declared faces. `43405f84effa` reads 12 of 18: the chain stops at byte offset 24017 [derived: measured walk] on the planar face whose normal is `(0, 10240, 0)` (not unit length, 32767 [derived: unit-length gate]), so that record and the 6 that follow in the same span are refused (fail-closed). `7bd0eeed0006` carries no face records (0 declared).
+15 of the 17 parts read all declared faces. `43405f84effa` reads 12 of 18 in the stored order: the walk runs off the end of the first piece of the stream at byte offset 24017 [derived: measured walk] into bytes of another stream, where it finds a "normal" of `(0, 10240, 0)` (not unit length), so that record and the following ones are refused (fail-closed). The second piece of the same record sits at byte 132023 [derived: measured walk]. Joining the two pieces (in memory, via the prototype `defragment`) lets the reader read all 18 of 18 faces (588 triangles). `7bd0eeed0006` carries no face records (0 declared).
 
 Two parts gain L2: `b00e31c89c8b` (Cube) and `2e1684b0e046` (CAAGsiCreateJoinSurface), which exported nothing before. The other parts show open edges in `open_edges` because their vertices are duplicated per face; after welding by exact coordinate (`open_edges_welded`) every one of them is 0 except `2e1684b0e046` (11, an open surface) and `43405f84effa` (144, partial read).
 
@@ -68,4 +68,3 @@ measure exact-STEP L2 residual, only the export-level A/B.
 Reopen if a part with a `CATSurfacicRep` record reads fewer faces than it
 declares without a documented cause, or if a future law change alters the
 triangle count of any of the 15 fully-read parts.
-EOF
