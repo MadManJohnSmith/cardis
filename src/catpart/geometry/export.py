@@ -74,6 +74,7 @@ from catpart.geometry import (
     surface,
 )
 from catpart.geometry import composite, unclassified
+from catpart.stream_pieces import in_one_piece
 
 EXPORT_SCHEMA_VERSION = 1
 
@@ -409,8 +410,12 @@ def _export_data(data, *, track_faces: bool = False):
     With ``track_faces`` the face side channel rides as a fourth return
     value (``summary, vertices, triangles, track``); the first three are
     exactly the default call's.
+
+    The readers walk the store in file order, so a file that keeps a stream
+    in several pieces is put back in one piece first (N-265, #1147).  Byte
+    offsets in the summary then refer to those bytes.
     """
-    result = _export_routes(data, track_faces=track_faces)
+    result = _export_routes(in_one_piece(data), track_faces=track_faces)
     summary = result[0]
     summary["quality"] = quality_block(summary)
     return result
@@ -1489,6 +1494,23 @@ def _export_store(
             ),
             track_faces=track_faces,
         )
+    if unread and composite.declares_more_elements(data, span, len(flat)):
+        # The store declares more elements than its pool holds and the
+        # clean reader left records unread: their references may point past
+        # the pool.  The composite decode gets the store; where its law does
+        # not cover it, the clean mesh stands (N-265, #1147).
+        try:
+            return _export_composite_store(
+                data,
+                span,
+                ordinal,
+                groups,
+                kinds,
+                allow_unrouted_elements=True,
+                track_faces=track_faces,
+            )
+        except ExportError:
+            pass
     if track_faces:
         soup, tri_face_ids, face_meta = facets.decode_soup_with_faces(flat, lex, scan)
     else:
