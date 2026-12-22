@@ -442,6 +442,7 @@ def _emit_from_groups(
                 decoded_surfaces=decoded,
                 tol_mm=tol_mm,
                 merge_cosurface=merge_cosurface,
+                rule1_only=True,
             )
         except TimeoutError:
             # The runner's per-part cap (cp-07c) must stay a timeout row, not
