@@ -101,7 +101,8 @@ def _seed_stacked(api) -> None:
     api.pad("PartBody", sketch, 8.0, "Base")
     sketch = api.add_sketch_rectangle("PartBody", "xy", 15.0, 15.0, 20.0, 20.0)
     api.pad("PartBody", sketch, 12.0, "Riser")
-    sketch = api.add_sketch_circle("PartBody", "xy", 10.0, 10.0, 3.0)
+    # Half under the riser, so moving Cut before Riser changes the volume.
+    sketch = api.add_sketch_circle("PartBody", "xy", 15.0, 25.0, 3.0)
     api.pocket("PartBody", sketch, 4.0, "Cut")
     api.add_parameter("length", "Height", 8.0)
     api.add_parameter("length", "RiserHeight", 12.0)
@@ -132,7 +133,9 @@ def build_seed(api, seed: str) -> None:
     try:
         recipe = SEEDS[seed]
     except KeyError:
-        raise SpecError(f"unknown seed {seed!r}; known: {', '.join(sorted(SEEDS))}") from None
+        raise SpecError(
+            f"unknown seed {seed!r}; known: {', '.join(sorted(SEEDS))}"
+        ) from None
     recipe(api)
 
 
@@ -243,7 +246,9 @@ def validate_spec(spec: dict, check_names: bool = True) -> None:
         else:
             need_body(body)
             if name not in model.bodies[body]:
-                raise SpecError(f"spec {spec['id']}: unknown feature {name!r} in body {body!r}")
+                raise SpecError(
+                    f"spec {spec['id']}: unknown feature {name!r} in body {body!r}"
+                )
 
     body = change.get("body", "PartBody")
     if kind in {"dimension", "remove_feature"}:
@@ -346,7 +351,9 @@ class CatiaApi:
         sketch.close_edition()
         return sketch
 
-    def add_sketch_rectangle(self, body: str, plane: str, x: float, y: float, w: float, h: float):
+    def add_sketch_rectangle(
+        self, body: str, plane: str, x: float, y: float, w: float, h: float
+    ):
         corners = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
 
         def draw(factory_2d) -> None:
@@ -361,7 +368,9 @@ class CatiaApi:
 
         return self._sketch(body, plane, draw)
 
-    def add_sketch_circle(self, body: str, plane: str, cx: float, cy: float, radius: float):
+    def add_sketch_circle(
+        self, body: str, plane: str, cx: float, cy: float, radius: float
+    ):
         def draw(factory_2d) -> None:
             factory_2d.create_closed_circle(cx, cy, radius)
 
@@ -466,7 +475,9 @@ class CatiaApi:
             "parameters": {
                 p.name.rsplit("\\", 1)[-1]: p.value_as_string() for p in user_parameters
             },
-            "all_parameters": {p.name: p.value_as_string() for p in self.part.parameters},
+            "all_parameters": {
+                p.name: p.value_as_string() for p in self.part.parameters
+            },
             "bodies": {b.name: [s.name for s in b.shapes] for b in self.part.bodies},
         }
 
@@ -478,6 +489,8 @@ class CatiaApi:
             "version": configuration.version,
             "operating_system": configuration.operating_system,
         }
+
+
 def apply_change(api, change: dict) -> None:
     kind = change.get("kind")
     if kind == "dimension":
@@ -518,7 +531,9 @@ def apply_change(api, change: dict) -> None:
     elif kind == "remove_feature":
         api.remove_feature(change.get("body", "PartBody"), change["feature"])
     elif kind == "reorder_feature":
-        api.reorder_feature(change.get("body", "PartBody"), change["feature"], change["after"])
+        api.reorder_feature(
+            change.get("body", "PartBody"), change["feature"], change["after"]
+        )
     elif kind == "parameter":
         api.set_parameter(change["parameter"], change["value"], change.get("unit"))
     elif kind == "body":
@@ -534,7 +549,9 @@ def apply_change(api, change: dict) -> None:
     elif kind == "rename":
         target = change["target"]
         if target == "feature":
-            api.rename_feature(change.get("body", "PartBody"), change["name"], change["new_name"])
+            api.rename_feature(
+                change.get("body", "PartBody"), change["name"], change["new_name"]
+            )
         elif target == "parameter":
             api.rename_parameter(change["name"], change["new_name"])
         elif target == "body":
@@ -555,21 +572,29 @@ def load_specs(path: Path = DEFAULT_SPECS) -> list[dict]:
     for spec in specs:
         missing = {"id", "seed", "change", "expect"} - set(spec)
         if missing:
-            raise SpecError(f"spec {spec.get('id', '?')}: missing {', '.join(sorted(missing))}")
+            raise SpecError(
+                f"spec {spec.get('id', '?')}: missing {', '.join(sorted(missing))}"
+            )
         if spec["id"] in seen:
             raise SpecError(f"duplicate spec id {spec['id']!r}")
         seen.add(spec["id"])
         if spec["seed"] not in SEEDS:
             raise SpecError(f"spec {spec['id']}: unknown seed {spec['seed']!r}")
         if spec["change"].get("kind") not in CHANGE_KINDS:
-            raise SpecError(f"spec {spec['id']}: unknown change kind {spec['change'].get('kind')!r}")
+            raise SpecError(
+                f"spec {spec['id']}: unknown change kind {spec['change'].get('kind')!r}"
+            )
         expect = spec["expect"]
         for group, allowed in (("bytes", BYTE_TOKENS), ("report", REPORT_TOKENS)):
             block = expect.get(group, {})
-            unknown = set(block.get("must_differ", [])) | set(block.get("must_not_differ", []))
+            unknown = set(block.get("must_differ", [])) | set(
+                block.get("must_not_differ", [])
+            )
             unknown -= allowed
             if unknown:
-                raise SpecError(f"spec {spec['id']}: unknown {group} tokens {sorted(unknown)}")
+                raise SpecError(
+                    f"spec {spec['id']}: unknown {group} tokens {sorted(unknown)}"
+                )
     return specs
 
 
@@ -603,7 +628,9 @@ def _same(token: str, left, right) -> bool:
     return left == right
 
 
-def observations(a_path: Path, b_path: Path, a_report: dict, b_report: dict, a_errors, b_errors) -> dict:
+def observations(
+    a_path: Path, b_path: Path, a_report: dict, b_report: dict, a_errors, b_errors
+) -> dict:
     def status(errors):
         return "ok" if not errors else "error: " + "; ".join(errors)
 
@@ -628,11 +655,15 @@ def check_expectations(expect: dict, observed: dict) -> list[str]:
                 failures.append(f"{token} must differ but A and B are equal")
         for token in block.get("must_not_differ", []):
             if not _same(token, *observed[token]):
-                failures.append(f"{token} must not differ but A={observed[token][0]!r} B={observed[token][1]!r}")
+                failures.append(
+                    f"{token} must not differ but A={observed[token][0]!r} B={observed[token][1]!r}"
+                )
     return failures
 
 
-def execute_pair(api, spec: dict, out_dir: Path, seed_file: Path | None = None) -> dict | None:
+def execute_pair(
+    api, spec: dict, out_dir: Path, seed_file: Path | None = None
+) -> dict | None:
     out_dir = Path(out_dir)
     if seed_file is not None:
         api.open_part(seed_file)
@@ -643,7 +674,9 @@ def execute_pair(api, spec: dict, out_dir: Path, seed_file: Path | None = None) 
     try:
         a_errors = api.update()
         if a_errors:
-            raise SpecError(f"seed {spec['seed']} did not update: {'; '.join(a_errors)}")
+            raise SpecError(
+                f"seed {spec['seed']} did not update: {'; '.join(a_errors)}"
+            )
         api.save_as(a_path)
         a_report = api.report()
 
@@ -681,7 +714,9 @@ def execute_pair(api, spec: dict, out_dir: Path, seed_file: Path | None = None) 
         "expectation_failures": check_expectations(spec["expect"], observed),
     }
     record_path = out_dir / f"{spec['id']}.report.json"
-    record_path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    record_path.write_text(
+        json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
     return record
 
 
@@ -724,15 +759,31 @@ def make_seed(seed: str, out_dir: Path, *, dry_run: bool, out=print) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--specs", default=str(DEFAULT_SPECS), help="change spec JSON file")
-    parser.add_argument("--spec", action="append", default=[], help="spec id to run (repeatable)")
+    parser.add_argument(
+        "--specs", default=str(DEFAULT_SPECS), help="change spec JSON file"
+    )
+    parser.add_argument(
+        "--spec", action="append", default=[], help="spec id to run (repeatable)"
+    )
     parser.add_argument("--all", action="store_true", help="run every spec")
     parser.add_argument("--list", action="store_true", help="list spec ids")
     parser.add_argument("--list-seeds", action="store_true", help="list seed ids")
-    parser.add_argument("--make-seed", metavar="SEED", help="build one seed model and save it")
-    parser.add_argument("--seed-file", type=Path, help="use an existing CATPart instead of a seed recipe")
-    parser.add_argument("--out", type=Path, default=Path("oracle-out"), help="output directory")
-    parser.add_argument("--dry-run", action="store_true", help="print the pycatia calls; no CATIA needed")
+    parser.add_argument(
+        "--make-seed", metavar="SEED", help="build one seed model and save it"
+    )
+    parser.add_argument(
+        "--seed-file",
+        type=Path,
+        help="use an existing CATPart instead of a seed recipe",
+    )
+    parser.add_argument(
+        "--out", type=Path, default=Path("oracle-out"), help="output directory"
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print the pycatia calls; no CATIA needed",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -760,7 +811,11 @@ def main(argv: list[str] | None = None) -> int:
             out_dir=args.out,
             seed_file=args.seed_file,
         )
-        failed = [record["id"] for record in records if record and record["expectation_failures"]]
+        failed = [
+            record["id"]
+            for record in records
+            if record and record["expectation_failures"]
+        ]
         if failed:
             print(f"expectation failures: {', '.join(failed)}", file=sys.stderr)
             return 1

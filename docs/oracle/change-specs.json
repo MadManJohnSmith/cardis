@@ -81,7 +81,7 @@
       "body": "PartBody",
       "plane": "xy",
       "profile": {"type": "rectangle", "x": 0.0, "y": 0.0, "w": 10.0, "h": 10.0},
-      "height": 5.0
+      "height": 15.0
     },
     "expect": {
       "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
@@ -121,7 +121,7 @@
       "body": "PartBody",
       "plane": "xy",
       "profile": {"type": "rectangle", "x": 5.0, "y": 5.0, "w": 8.0, "h": 8.0},
-      "height": 3.0
+      "height": 11.0
     },
     "expect": {
       "bytes": {"must_differ": ["sha256"], "must_not_differ": []},
@@ -161,7 +161,7 @@
       "body": "PartBody",
       "plane": "xy",
       "profile": {"type": "rectangle", "x": 0.0, "y": 0.0, "w": 5.0, "h": 5.0},
-      "height": 4.0
+      "height": 9.0
     },
     "expect": {
       "bytes": {"must_differ": ["sha256"], "must_not_differ": []},

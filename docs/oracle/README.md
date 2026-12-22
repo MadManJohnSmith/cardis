@@ -52,6 +52,8 @@ seed's own update reports errors, the run stops before any pair is written.
   `bytes` takes `sha256` and `size`; `report` takes `volume`, `area`, `cog`,
   `parameters`, `bodies` and `update_status`. The save-with-no-change spec
   claims no byte equality because CATIA may rewrite save metadata.
+  The test suite computes each spec's volume before and after the change on
+  a 0.5 mm grid and fails if the `volume` expectation is false for the shape.
 
 Lengths are millimetres. Length parameters and feature limit dimensions are
 set with `Parameter.ValuateFromString("...mm")` rather than a bare double,
