@@ -70,6 +70,7 @@ from catpart.brep.exact_types import (
 from catpart.brep.shell_closure import close_shells
 from catpart.brep.sliver_absorb import absorb_slivers, sliver_reasons
 from catpart.brep.store_face_fallback import fit_unfitted_from_store
+from catpart.brep.wall_fit import refit_walls
 from catpart.brep.surface_fit import refine_face_groups
 from catpart.geometry.export import export_mesh_with_faces
 from catpart.geometry.surface import decode_exact_surfaces
@@ -308,6 +309,63 @@ def _apply_shell_closure(
     return repaired_vertices, repaired_triangles, result.face_groups, info
 
 
+#: Refusals that a wall of raised text can cause (#1191).
+WALL_REFUSALS = ("edge-spline-exceeded", "unfitted-faces")
+
+
+def _emit_with_walls(
+    vertices: Sequence[Point],
+    refined: Sequence[FaceGroup],
+    fitted: dict[Any, FaceSurface | None],
+    refusal: str,
+    base: dict[str, Any],
+    tol_mm: float,
+    header_name: str | None,
+    store_circles: Any,
+) -> ExactStepExport | None:
+    """One more try for a refused part, with its thin walls refitted.
+
+    ``None`` when the part has no such wall or is refused again: the caller
+    then returns its own refusal, so this can only turn a refusal into a STEP.
+    """
+    if refusal not in WALL_REFUSALS:
+        return None
+    try:
+        groups, surfaces_by_key, stats = refit_walls(
+            vertices, refined, fitted, tol_mm=tol_mm, all_walls=True
+        )
+        if not stats["walls"]:
+            return None
+        rewritten, surfaces, renumbered = _reindex_face_keys(groups, surfaces_by_key)
+        extraction = exact_solid.extract_closed_components(vertices, rewritten)
+        faces = [
+            face
+            for solid in extraction.solids
+            for shell in (solid.outer, *solid.voids)
+            for face in shell.faces
+        ]
+        if not faces or any(
+            _surface_refusal(surfaces.get(int(face.face_id))) is not None for face in faces
+        ):
+            return None
+        export = exact_solid.render_exact_solid_step(
+            vertices,
+            rewritten,
+            surfaces,
+            part_name=header_name or DEFAULT_HEADER_NAME,
+            store_circles=store_circles,
+        )
+    except TimeoutError:
+        raise
+    except Exception:  # noqa: BLE001 - the extra try is fail-closed
+        return None
+    if export.refusal is not None or not export.step_text:
+        return None
+    return _with_metadata(
+        export, {**base, **renumbered, "wall_refit": {**stats, "refusal_before": refusal}}
+    )
+
+
 def _emit_from_groups(
     vertices: Sequence[Sequence[float]],
     triangles: Sequence[Sequence[int]],
@@ -477,6 +535,15 @@ def _emit_from_groups(
                 store_stats = {"error": f"{type(exc).__name__}: {exc}"}
             base["store_face_fallback"] = store_stats
 
+        # #1191: a wall with vertical edges cannot be a cone or a leaning cylinder.
+        try:
+            refined, fitted, wall_stats = refit_walls(vertices, refined, fitted, tol_mm=tol_mm)
+        except TimeoutError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - the refit is fail-closed
+            wall_stats = {"error": f"{type(exc).__name__}: {exc}"}
+        base["wall_fit"] = wall_stats
+
         rewritten, surfaces, stats = _reindex_face_keys(refined, fitted)
         base.update(stats)
         if require_identity_face_ids and stats["reindexed_faces"]:
@@ -524,6 +591,11 @@ def _emit_from_groups(
                             and _is_sliver_face(vertices, rewritten, int(face.face_id))
                         ):
                             reason = "sliver-unabsorbable"
+                        walls = _emit_with_walls(
+                            vertices, refined, fitted, reason, base, tol_mm, header_name, store_circles
+                        )
+                        if walls is not None:
+                            return walls, final_triangles
                         return _refusal(
                             reason, {**base, "face_id": int(face.face_id)}
                         ), final_triangles
@@ -540,6 +612,12 @@ def _emit_from_groups(
             raise
         except Exception as exc:  # noqa: BLE001 - render defects are refusals
             return _refusal(f"render-failed:{type(exc).__name__}: {exc}", base), final_triangles
+        if export.refusal is not None:
+            walls = _emit_with_walls(
+                vertices, refined, fitted, export.refusal, base, tol_mm, header_name, store_circles
+            )
+            if walls is not None:
+                return walls, final_triangles
         if export.refusal is None and not export.step_text:
             return _refusal("render-failed:empty-step-text", base), final_triangles
         if extraction.excluded and export.refusal is None and attempt_index + 1 < len(cap_attempts):
