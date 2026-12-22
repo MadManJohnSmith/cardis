@@ -32,7 +32,10 @@ shells in 5 parts. 4 are stored inward, all in `995383c2e6aa`; the other 24 are
 stored outward. An exact A/B of 340 parts, among them the 153 with more than one
 closed shell, has 0 changes
 ([rows](../evidence/data/ab-c803031-26402b6-multishell-and-regression.csv)). The
-5 parts are refused before Rule 3 for other reasons.
+5 parts are refused before Rule 3 for other reasons. When the exporter closes
+open shells with planar caps, 4 more parts have an inner shell, all stored
+outward. One of them, `35bb681feef8`, failed Rule 3 and now passes
+([rows](../evidence/data/ab-c803031-06de361-capped-inner.csv)).
 
 ## Considered Options
 

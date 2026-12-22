@@ -4,6 +4,7 @@ sources:
   - docs/evidence/data/dyn-867-cavity-shells.csv
   - docs/evidence/data/dyn-867-cavity-summary.csv
   - docs/evidence/data/ab-c803031-26402b6-multishell-and-regression.csv
+  - docs/evidence/data/ab-c803031-06de361-capped-inner.csv
 ---
 # dyn-867: which inner shells are cavities (2026-12-21)
 
@@ -58,6 +59,12 @@ parts: the 153 with more than one closed shell and 187 [derived: 340 - 153]
 others. The exporter refuses the 5 parts with inner shells before Rule 3,
 for unfitted faces or an edge spline over the limit.
 
+The exporter can also close an open shell with planar caps, as a rescue. The
+census does not use caps. With them, 4 more parts have a closed shell inside
+another one, all stored outward. In a second A/B, on these 4 parts,
+35bb681feef8 goes from `validation_failed` in Rule 3 to `exact_ok`, and the
+other 3 keep their result.
+
 [ADR-0012](../adr/0012-the-file-winding-says-what-is-a-cavity.md) has the
 decision.
 
@@ -80,6 +87,7 @@ shell.
 - `docs/evidence/data/dyn-867-cavity-shells.csv` (one row per shell of those parts)
 - `docs/evidence/data/dyn-867-cavity-summary.csv`
 - `docs/evidence/data/ab-c803031-26402b6-multishell-and-regression.csv` (the A/B)
+- `docs/evidence/data/ab-c803031-06de361-capped-inner.csv` (the A/B of the 4 parts that need caps)
 - `scripts/triage/dyn_867_cavity_census.py`
 - `docs/adr/0006-preregistered-occt-exact-step-metric.md`
 - `docs/evidence/2026-12-17-dyn-854-n308-top02-lump-grouping.md` (no record that groups shells)
