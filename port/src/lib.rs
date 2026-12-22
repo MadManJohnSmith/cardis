@@ -19,6 +19,7 @@
 //! | `catpart/trailer.py`            | `trailer.rs`            | A..G dwords, CB__END |
 //! | `catpart/version.py`            | `version.rs`            | CNEXTINFOS detection |
 //! | `catpart/identity.py`           | `identity.rs`           | document_name (C3) |
+//! | `catpart/stream_pieces.py`      | `stream_pieces.rs`      | CB0001 catalog, streams in one piece |
 //! | `catpart/geometry/store.py`     | `geometry/store.rs`     | G1 + stage-3a/12 probes |
 //! | `catpart/geometry/pool.py`      | `geometry/pool.rs`      | G2, `01 06` groups |
 //! | `catpart/geometry/facets.py`    | `geometry/facets.rs`    | G3 tiling + soup |
@@ -132,6 +133,7 @@ pub mod identity;
 pub mod inspect;
 pub mod parametric;
 pub mod product;
+pub mod stream_pieces;
 pub mod trailer;
 pub mod version;
 
