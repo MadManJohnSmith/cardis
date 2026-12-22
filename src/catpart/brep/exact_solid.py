@@ -2894,6 +2894,27 @@ def _parameter_line_edge(
     return None
 
 
+def _seed_on_surfaces(
+    surfaces: Sequence[FaceSurface], seed: Point, residual_limit: float
+) -> bool:
+    """Whether a refused corner is on its surfaces after all (#1206).
+
+    The refit measures with the coarse scan.  When that scan ends on the
+    far side of a tube, the residual of a corner of the file is the
+    diameter and the refit moves the corner across.  A refused corner is
+    therefore measured again with :func:`_reseeded_distance`, against the
+    same limit, and stays where the file has it when it passes.
+    """
+    return all(
+        min(
+            abs(_signed_distance_gradient(surface, seed)[0]),
+            _reseeded_distance(seed, surface),
+        )
+        <= residual_limit
+        for surface in surfaces
+    )
+
+
 def _reseeded_distance(point: Point, surface: FaceSurface) -> float:
     """Distance to a patch from one seed per knot span (N-476).
 
@@ -5143,7 +5164,9 @@ def build_shell_topology(
         solution, refusal, action = _accept_corner_refit(
             solved, seed, shift_limit, residual_limit
         )
-        if refusal is not None:
+        if refusal is not None and not _seed_on_surfaces(
+            surfaces, seed, residual_limit
+        ):
             raise ExactSolidError(
                 refusal,
                 f"vertex {corner}: refit {action} "
@@ -5201,7 +5224,9 @@ def build_shell_topology(
                 _corner_shift_limit(seed),
                 _corner_residual_limit(pair, seed),
             )
-            if refusal is not None:
+            if refusal is not None and not _seed_on_surfaces(
+                pair, seed, _corner_residual_limit(pair, seed)
+            ):
                 raise ExactSolidError(
                     refusal,
                     f"edge anchor {endpoint}: projection {action} "
