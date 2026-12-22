@@ -216,6 +216,11 @@ def test_invalid_spec_is_missing_with_its_reason():
         "# TODO",
         "pytest -q || true # todo",
         "grep -q '#' f || true # it's a todo",
+        "exit;",
+        "test $# = 0 || true",
+        "grep -q -e'#960' f || true",
+        'grep -q "\\"" f || true',
+        "grep -q \\\\# f || true;# todo",
     ],
 )
 def test_a_done_check_that_cannot_fail_is_no_spec(done_check):

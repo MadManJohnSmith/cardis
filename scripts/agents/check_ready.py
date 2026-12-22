@@ -43,7 +43,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import shlex
 import sys
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
@@ -88,7 +87,7 @@ SKIPPED_SECTION = "rules for this issue"
 # whose failure is swallowed. An earlier non-zero `exit` or a `set -e` can
 # still end the line with a failure, so neither is refused.
 _NO_OP = r"(?:true|/bin/true|/usr/bin/true|:|exit\s+0)"
-_CANNOT_FAIL = re.compile(rf"exit|(?:.*(?:\|\||;)\s*)?{_NO_OP}\s*;?")
+_CANNOT_FAIL = re.compile(rf"(?:exit|(?:.*(?:\|\||;)\s*)?{_NO_OP})\s*;?")
 _EARLY_FAILURE = re.compile(r"\bexit\s+(?!0\b)\S|\bset\s+-\w*e")
 
 EMPTY_VALUES = frozenset({"", "none", "no response", "n/a"})
@@ -176,15 +175,32 @@ def prose_fields(body: str) -> set[str]:
     return found
 
 
+def _without_comment(line: str) -> str:
+    """``line`` up to its shell comment: a ``#`` outside quotes that starts a word."""
+    quote = ""
+    word_start = True
+    index = 0
+    while index < len(line):
+        char = line[index]
+        if quote:
+            if char == "\\" and quote == '"':
+                index += 1
+            elif char == quote:
+                quote = ""
+        elif char == "#" and word_start:
+            return line[:index]
+        elif char == "\\":
+            index += 1
+        elif char in "'\"":
+            quote = char
+        word_start = not quote and char in " \t;|&()<>"
+        index += 1
+    return line
+
+
 def cannot_fail(done_check: str) -> bool:
     """Whether ``done_check`` is a no-op or ends by swallowing its own failure."""
-    # Drops a trailing comment and keeps quoted text, `#` included, as written.
-    lexer = shlex.shlex(done_check, posix=False)
-    lexer.whitespace_split = True
-    try:
-        command = " ".join(lexer)
-    except ValueError:  # unbalanced quotes: the shell refuses the line
-        return False
+    command = _without_comment(done_check).strip()
     if not command:
         return True
     return _CANNOT_FAIL.fullmatch(command) is not None and not _EARLY_FAILURE.search(command)
