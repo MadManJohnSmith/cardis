@@ -321,6 +321,7 @@ QUALITY_DECLINED_CLASSES = (
     WARN_EXTENDED_DECLINED,
     WARN_PRIMARY_SKIP,
     WARN_GRID_REFUSED,
+    WARN_UNRESOLVED_FAMILY,
 )
 QUALITY_FILTERED_CLASSES = (
     WARN_EXTENDED_FILTERED,
@@ -1408,7 +1409,30 @@ def _export_store(
         span.body_hi,
         clean_store=True,
     )
-    beyond = max((max(rec.refs, default=-1) for rec in scan.records), default=-1)
+    # The short-form walk above only discovers 4-byte headers.  The SAME
+    # store body can carry multi-primitive records with 5/6-byte headers
+    # (0x43/45/46/4b/4d/4e/47/4f); the composite reader already decodes
+    # them, so reuse it instead of copying its law.  Its accepted spans
+    # never overlap a short record this walk shipped.
+    extended, extended_candidates = composite.parse_extended_facet_records(
+        data,
+        span.body_lo,
+        span.body_hi,
+        element_count=len(flat),
+        elements=[(0, point) for point in flat],
+        shipped_spans=tuple((rec.offset, rec.end) for rec in scan.records),
+    )
+    scan = dataclasses.replace(
+        scan,
+        extended=tuple(extended),
+        extended_candidates=extended_candidates,
+        unresolved_candidates=scan.unresolved_candidates
+        + max(0, extended_candidates - len(extended)),
+    )
+    beyond = max(
+        (max(rec.refs, default=-1) for rec in (*scan.records, *scan.extended)),
+        default=-1,
+    )
     if beyond >= len(flat):
         return _unrouted_element_space(
             data,
@@ -1486,14 +1510,12 @@ def _export_store(
         warnings.append(
             {
                 "class": WARN_UNRESOLVED_FAMILY,
-                "detail": "facet records of families whose primitive "
-                "reading G3 has not pinned: "
-                f"{_marker_names(scan.skipped_markers) or 'none'}"
-                f"; unparseable header candidates: "
-                f"{scan.unresolved_candidates} (G3 open questions 3-5; "
-                "in-pool loops of these markers still decode under the "
-                "structural strip reading, without the pinned winding "
-                "check)",
+                "detail": f"{scan.unresolved_candidates} unparseable "
+                "facet header candidates; unexported families: "
+                f"{_marker_names(scan.skipped_markers) or 'none'} "
+                "(G3 open questions 3-5; in-pool loops of these markers "
+                "still decode under the structural strip reading, without "
+                "the pinned winding check)",
             }
         )
 
@@ -1507,8 +1529,8 @@ def _export_store(
         "store_ordinal": ordinal,
         "origin_kind": span.origin_kind,
         "pool_group_count": len(groups),
-        "facet_candidate_count": scan.candidates,
-        "facet_record_count": len(scan.records),
+        "facet_candidate_count": scan.candidates + scan.extended_candidates,
+        "facet_record_count": len(scan.records) + len(scan.extended),
         "degenerate_triangle_count": soup.degenerate_skipped,
         "mesh": {
             "edge_count": stats.edge_count,

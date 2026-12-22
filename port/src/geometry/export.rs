@@ -438,11 +438,12 @@ pub struct Quality {
 }
 
 /// Warning classes whose leading count is geometry NOT exported.
-pub const QUALITY_DECLINED_CLASSES: [&str; 4] = [
+pub const QUALITY_DECLINED_CLASSES: [&str; 5] = [
     WARN_CURVE_ENTRY,
     WARN_EXTENDED_DECLINED,
     WARN_PRIMARY_SKIP,
     WARN_GRID_REFUSED,
+    WARN_UNRESOLVED_FAMILY,
 ];
 /// Zero-area member filters (reported apart: no surface is lost).
 pub const QUALITY_FILTERED_CLASSES: [&str; 3] = [
@@ -1814,11 +1815,36 @@ fn export_store(
     // 2026-11-10): composite stores never reach this line — they took
     // the composite path above — so the class knowledge this decode
     // already performed is always "clean" here.
-    let scan = facets::scan_facets(data, span.body_lo, span.body_hi, true);
+    let mut scan = facets::scan_facets(data, span.body_lo, span.body_hi, true);
+    // The short-form walk only discovers 4-byte headers.  The same body can
+    // carry multi-primitive records with 5/6-byte headers; reuse the
+    // composite reader's law instead of copying it.  Its accepted spans
+    // never overlap a short record this walk shipped.
+    let extended_elements: Vec<composite::Element> =
+        flat.iter().map(|&point| (0u8, Some(point))).collect();
+    let shipped_spans: Vec<(usize, usize)> =
+        scan.records.iter().map(|rec| (rec.offset, rec.end)).collect();
+    let (extended, extended_candidates) = composite::parse_extended_facet_records(
+        data,
+        span.body_lo,
+        span.body_hi,
+        flat.len() as u32,
+        Some(&extended_elements),
+        &shipped_spans,
+    );
+    let extended_accepted = extended.len();
+    scan.unresolved_candidates += extended_candidates.saturating_sub(extended_accepted);
+    scan.extended_candidates = extended_candidates;
+    scan.extended = extended;
     let beyond = scan
         .records
         .iter()
         .map(|rec| rec.refs.iter().max().map(|&r| r as i64).unwrap_or(-1))
+        .chain(
+            scan.extended
+                .iter()
+                .map(|rec| rec.refs.iter().max().map(|&r| r as i64).unwrap_or(-1)),
+        )
         .max()
         .unwrap_or(-1);
     if beyond >= flat.len() as i64 {
@@ -1909,17 +1935,16 @@ fn export_store(
         warnings.push(Warning {
             class: WARN_UNRESOLVED_FAMILY.to_string(),
             detail: format!(
-                "facet records of families whose primitive reading G3 has \
-                 not pinned: {}; unparseable header candidates: {} (G3 \
-                 open questions 3-5; in-pool loops of these markers still \
-                 decode under the structural strip reading, without the \
-                 pinned winding check)",
+                "{} unparseable facet header candidates; unexported \
+                 families: {} (G3 open questions 3-5; in-pool loops of \
+                 these markers still decode under the structural strip \
+                 reading, without the pinned winding check)",
+                scan.unresolved_candidates,
                 if scan.skipped_markers.is_empty() {
                     "none".to_string()
                 } else {
                     marker_names(&scan.skipped_markers)
-                },
-                scan.unresolved_candidates
+                }
             ),
         });
     }
@@ -1940,8 +1965,8 @@ fn export_store(
         store_ordinal: ordinal,
         origin_kind: span.origin_kind.to_string(),
         pool_group_count: groups.len(),
-        facet_candidate_count: scan.candidates,
-        facet_record_count: scan.records.len(),
+        facet_candidate_count: scan.candidates + scan.extended_candidates,
+        facet_record_count: scan.records.len() + scan.extended.len(),
         degenerate_triangle_count: soup.degenerate_skipped,
         mesh: MeshBlock {
             edge_count: stats.edge_count,

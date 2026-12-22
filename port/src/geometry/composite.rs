@@ -1731,7 +1731,7 @@ fn short_record_spans(data: &[u8], hi: usize, records: &[CompositeRecord]) -> Ve
     spans
 }
 
-fn parse_extended_facet_records(
+pub(crate) fn parse_extended_facet_records(
     data: &[u8],
     lo: usize,
     hi: usize,

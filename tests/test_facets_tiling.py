@@ -371,3 +371,55 @@ def test_raw_u8_reading_of_the_escaped_count_would_reject() -> None:
     scan = scan_facets(broken, 0, len(broken))
     assert scan.records == ()
     assert scan.unresolved_candidates == 1
+
+
+def test_extended_records_decode_ty_strip_and_polygon() -> None:
+    from catpart.geometry import facets
+    from catpart.geometry.composite import ExtendedFacetRecord
+
+    pool = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
+    lex = [0, 1, 2, 3]
+    strip = ExtendedFacetRecord(
+        offset=0,
+        marker=0x4B,
+        triangles=1,
+        strips=1,
+        polygons=0,
+        counts=(3,),
+        refs=(0, 1, 2, 0, 2, 3),
+        end=6,
+        normal=(0.0, 0.0, 1.0),
+        width=1,
+    )
+    scan = facets.FacetScan(
+        candidates=1,
+        records=(),
+        unresolved_candidates=0,
+        skipped_markers={},
+        extended=(strip,),
+        extended_candidates=1,
+    )
+    soup = facets.decode_soup(pool, lex, scan)
+    assert soup.triangles == ((0, 1, 2), (0, 2, 3))
+    polygon = ExtendedFacetRecord(
+        offset=0,
+        marker=0x4D,
+        triangles=1,
+        strips=0,
+        polygons=1,
+        counts=(4,),
+        refs=(0, 1, 2, 3, 0, 1, 2),
+        end=7,
+        normal=None,
+        width=1,
+    )
+    scan = facets.FacetScan(
+        candidates=1,
+        records=(),
+        unresolved_candidates=0,
+        skipped_markers={},
+        extended=(polygon,),
+        extended_candidates=1,
+    )
+    soup = facets.decode_soup(pool, lex, scan)
+    assert soup.triangles == ((0, 1, 2), (3, 0, 1), (3, 1, 2))

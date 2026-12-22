@@ -94,6 +94,9 @@
 
 use std::collections::BTreeMap;
 
+use crate::geometry::composite::ExtendedFacetRecord;
+use crate::geometry::mesh::EdgeGuard;
+
 /// The header regex as a predicate over a 4-byte window: the twin's
 /// ``STRIP_RE = re.compile(rb"\x01[\x41-\x4f].\xff", re.DOTALL)``.
 pub const STRIP_MARKERS: [u8; 4] = [0x41, 0x42, 0x49, 0x4A];
@@ -166,6 +169,11 @@ pub struct FacetScan {
     pub unresolved_candidates: usize,
     /// Parsed records outside ``EXPORTED_MARKERS``, per marker.
     pub skipped_markers: BTreeMap<u8, u32>,
+    /// Multi-primitive (5/6-byte) records the clean path also reads
+    /// (twin: ``extended``).  They come from the composite reader.
+    pub extended: Vec<ExtendedFacetRecord>,
+    /// Extended-header positions seen (twin: ``extended_candidates``).
+    pub extended_candidates: usize,
 }
 
 /// The twin's ``STRIP_RE.finditer(data, body_lo, body_hi)``: the
@@ -480,6 +488,8 @@ pub fn scan_facets(data: &[u8], body_lo: usize, body_hi: usize, clean_store: boo
         records,
         unresolved_candidates: hdrs.len() - consumed.len(),
         skipped_markers: skipped,
+        extended: Vec::new(),
+        extended_candidates: 0,
     }
 }
 
@@ -603,6 +613,84 @@ pub fn decode_soup(pool: &[(f64, f64, f64)], lex: &[usize], scan: &FacetScan) ->
                     triangles.push(tri);
                 }
             }
+        }
+    }
+    if !scan.extended.is_empty() {
+        // Multi-primitive records under the composite reader's law: ty
+        // independent triangles, then the counts-delimited loops
+        // (leading strips, trailing polygons).  A record is emitted whole
+        // only when it keeps the assembled mesh manifold.
+        let mut guard = EdgeGuard::from_triangles(&triangles);
+        for rec in &scan.extended {
+            let mut rec_triangles: Vec<(u32, u32, u32)> = Vec::new();
+            let mut j = 0usize;
+            while j < 3 * rec.triangles as usize {
+                let tri = (
+                    lex[rec.refs[j] as usize] as u32,
+                    lex[rec.refs[j + 1] as usize] as u32,
+                    lex[rec.refs[j + 2] as usize] as u32,
+                );
+                j += 3;
+                let (a, b, c) = (
+                    pool[tri.0 as usize],
+                    pool[tri.1 as usize],
+                    pool[tri.2 as usize],
+                );
+                if a == b || b == c || a == c || cross(sub(b, a), sub(c, a)) == (0.0, 0.0, 0.0)
+                {
+                    degenerate += 1;
+                    continue;
+                }
+                rec_triangles.push(tri);
+            }
+            let mut o = 3 * rec.triangles as usize;
+            for (index, &count) in rec.counts.iter().enumerate() {
+                let pts: Vec<usize> = rec.refs[o..o + count as usize]
+                    .iter()
+                    .map(|&x| lex[x as usize])
+                    .collect();
+                o += count as usize;
+                if index < rec.strips as usize {
+                    for t in 0..pts.len().saturating_sub(2) {
+                        let mut tri = (pts[t] as u32, pts[t + 1] as u32, pts[t + 2] as u32);
+                        if t % 2 == 1 {
+                            tri = (tri.2, tri.1, tri.0);
+                        }
+                        let (a, b, c) = (
+                            pool[tri.0 as usize],
+                            pool[tri.1 as usize],
+                            pool[tri.2 as usize],
+                        );
+                        if a == b
+                            || b == c
+                            || a == c
+                            || cross(sub(b, a), sub(c, a)) == (0.0, 0.0, 0.0)
+                        {
+                            degenerate += 1;
+                            continue;
+                        }
+                        rec_triangles.push(tri);
+                    }
+                } else {
+                    for t in 1..pts.len().saturating_sub(1) {
+                        let tri = (pts[0] as u32, pts[t] as u32, pts[t + 1] as u32);
+                        let (a, b, c) = (
+                            pool[tri.0 as usize],
+                            pool[tri.1 as usize],
+                            pool[tri.2 as usize],
+                        );
+                        if a == b || b == c || a == c {
+                            degenerate += 1;
+                            continue;
+                        }
+                        rec_triangles.push(tri);
+                    }
+                }
+            }
+            if rec_triangles.is_empty() || !guard.admit(&rec_triangles) {
+                continue;
+            }
+            triangles.extend(rec_triangles);
         }
     }
     TriangleSoup {
@@ -837,6 +925,8 @@ mod tests {
             candidates: 1,
             records: vec![rec],
             unresolved_candidates: 0,
+            extended: Vec::new(),
+            extended_candidates: 0,
             skipped_markers: BTreeMap::new(),
         };
         let soup = decode_soup(&pool, &lex, &scan);
@@ -875,6 +965,8 @@ mod tests {
             candidates: 1,
             records: vec![rec],
             unresolved_candidates: 0,
+            extended: Vec::new(),
+            extended_candidates: 0,
             skipped_markers: BTreeMap::new(),
         };
         let soup = decode_soup(&pool, &lex, &scan);
@@ -908,6 +1000,8 @@ mod tests {
             candidates: 1,
             records: vec![rec],
             unresolved_candidates: 0,
+            extended: Vec::new(),
+            extended_candidates: 0,
             skipped_markers: BTreeMap::new(),
         };
         let soup = decode_soup(&pool, &lex, &scan);

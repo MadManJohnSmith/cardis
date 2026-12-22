@@ -178,6 +178,12 @@ class FacetScan:
     records: tuple[FacetRecord, ...]  # records accepted by the tiling law
     unresolved_candidates: int  # header positions no parse accepted
     skipped_markers: dict[int, int]  # parsed records outside EXPORTED_MARKERS
+    #: Multi-primitive (5/6-byte) records the clean path also reads.  They
+    #: are `composite.ExtendedFacetRecord`s, attached by the caller that
+    #: knows the store class (export.py), so this module stays independent
+    #: of the composite reader.
+    extended: tuple = ()
+    extended_candidates: int = 0
 
 
 def parse_facet_record(
@@ -442,6 +448,65 @@ def _decode_soup(
                     triangles.append(tri)
                     if track_faces:
                         tri_face_ids.append(rec_id)
+    if scan.extended:
+        # Multi-primitive records (5/6-byte headers) under the composite
+        # reader's law: ty independent triangles, then the counts-delimited
+        # loops (leading `strips` under the strip law, trailing `polygons`
+        # under the fan law).  A record is emitted whole only when it keeps
+        # the assembled mesh manifold (the same EdgeGuard the composite
+        # path uses).
+        from catpart.geometry.mesh import EdgeGuard
+
+        guard = EdgeGuard.from_triangles(triangles)
+        first_extended = len(scan.records)
+        for ext_index, rec in enumerate(scan.extended):
+            rec_id = first_extended + ext_index
+            if track_faces:
+                face_meta[rec_id] = {
+                    "stored_normal": rec.normal,
+                    "source_marker": f"0x{rec.marker:02x}",
+                    "source_offset": rec.offset,
+                }
+            rec_triangles: list[tuple[int, int, int]] = []
+            for j in range(0, 3 * rec.triangles, 3):
+                tri = tuple(lex[x] for x in rec.refs[j : j + 3])
+                if len(set(tri)) != 3:
+                    degenerate += 1
+                    continue
+                a, b, c = pool[tri[0]], pool[tri[1]], pool[tri[2]]
+                if _cross(_sub(b, a), _sub(c, a)) == (0.0, 0.0, 0.0):
+                    degenerate += 1
+                    continue
+                rec_triangles.append(tri)
+            o = 3 * rec.triangles
+            for index, count in enumerate(rec.counts):
+                pts = [lex[x] for x in rec.refs[o : o + count]]
+                o += count
+                if index < rec.strips:
+                    for t in range(len(pts) - 2):
+                        tri = (pts[t], pts[t + 1], pts[t + 2])
+                        if t % 2 == 1:
+                            tri = (tri[2], tri[1], tri[0])
+                        a, b, c = pool[tri[0]], pool[tri[1]], pool[tri[2]]
+                        if a == b or b == c or a == c or _cross(
+                            _sub(b, a), _sub(c, a)
+                        ) == (0.0, 0.0, 0.0):
+                            degenerate += 1
+                            continue
+                        rec_triangles.append(tri)
+                else:
+                    for t in range(1, len(pts) - 1):
+                        tri = (pts[0], pts[t], pts[t + 1])
+                        a, b, c = pool[tri[0]], pool[tri[1]], pool[tri[2]]
+                        if a == b or b == c or a == c:
+                            degenerate += 1
+                            continue
+                        rec_triangles.append(tri)
+            if not rec_triangles or not guard.admit(rec_triangles):
+                continue
+            triangles.extend(rec_triangles)
+            if track_faces:
+                tri_face_ids.extend([rec_id] * len(rec_triangles))
     return (
         TriangleSoup(triangles=tuple(triangles), degenerate_skipped=degenerate),
         tuple(tri_face_ids),
