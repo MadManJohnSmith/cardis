@@ -19,11 +19,11 @@ Issue #885 asks for two things among the revisions of one public `.CATPart`:
 
 1. **No measured pair of CATIA saves has a local change.** The smallest one needs 1,466
    deleted and 1,466 inserted bytes, on a file of 36,695 bytes. This is the exact minimum. It
-   covers the 3,069 [derived: 427 + 2,644 - 2 synthetic] measured pairs, not the
+   covers the 3,068 [derived: 427 + 2,644 - 3 synthetic] measured pairs, not the
    275 [derived: 84 + 191] that are too large.
 2. **18 changed values are located**, in 18 pairs of one repository,
-   `tgenovese/hailfire-catia`. In three of them the old and the new value are also
-   the end of the exported solid, before and after.
+   `tgenovese/hailfire-catia`. In four of them the old and the new value are also
+   an end of the exported solid, before and after.
 
 | | Dev | Public, outside the corpus |
 | :--- | ---: | ---: |
@@ -38,7 +38,8 @@ Issue #885 asks for two things among the revisions of one public `.CATPart`:
 | Pairs with a changed design parameter | 0 | 18 |
 
 The two pairs under 1 KB are test fixtures of `cadmpeg/cadmpeg`, which its own
-code writes. CATIA did not save them.
+code writes. CATIA did not save them. The third pair of that repository, of 1,045
+bytes, is of the same kind and does not count as the smallest change either.
 
 ### The clearest pair
 
@@ -50,7 +51,7 @@ code writes. CATIA did not save them.
   not change.
 
 `elec-motors` (5.0 to 3.0) and `frame-elec-holder` (2.5 to 3.0) agree with their solids
-in the same way. In `elec-mcu`, `elec-power` and `elec-standard` only the new value is
+in the same way, and so does `Sense` in `diabolo` (11.75 to 11.85). In `elec-mcu`, `elec-power` and `elec-standard` only the new value is
 an end of the solid. The commit of these three says "Shorter standoffs", and each
 value gets smaller. The first located `Prism_EndLimit_Length` of a file can belong to
 another pad.
