@@ -31,6 +31,15 @@ faces, and the result counts only if it is not a refusal. A part with no false
 face does not run twice, and its STEP file does not change. Only the E5 records
 are used, because no plane is read in the framed ones.
 
+The planes matter as much as the curved surfaces, because a real flat with four
+corners on a shaft looks like a facet. `e5_planar` reads some forms of the plane
+record. All the forms that leave numbers out follow one law: byte 25 is a mask of
+the six numbers of the two axes that are zero. With it, the 38,262 records of the
+Dev parts that `e5_planar` reads this way give the same plane, and 3,460 more can
+be read. Nine records in nine parts cannot, and those parts have no repair. The
+review of #1228 found this: before it, four flats of `0b21494c92d9` went into a
+cone.
+
 The CSV has the 71 Dev parts where the writer finds such facets. They come from
 a search of the exact parts of #1184, the parts that #1202 brings to the end of
 the writer, and the ones that OCCT refuses today, on top of #1202. A part that
@@ -59,10 +68,10 @@ python scripts/triage/build_dyn905_facet_repair.py --check
 | exact STEP | 65 | 68 |
 | parts with a false face | 60 | 4 |
 | false faces | 2417 | 35 |
-| faces | 12623 | 9545 |
-| planes | 9440 | 6510 |
+| faces | 12623 | 9552 |
+| planes | 9440 | 6514 |
 | cylinders | 2659 | 2303 |
-| cones | 299 | 383 |
+| cones | 299 | 386 |
 | spheres | 86 | 149 |
 | tori | 137 | 198 |
 <!-- dyn-905:result-table:end -->
@@ -95,5 +104,5 @@ all but four of these parts have no false face left.
 - Parts with no E5 records. Nothing says there if a flat face is a facet.
 - A real flat with three or four corners on a curved surface, if the file does
   not store its plane. The writer would bend it. The volume check of Rule 3 is
-  the only guard, and no such part was found.
+  the only guard.
 - Files that OCCT accepts and CATIA draws in another way.

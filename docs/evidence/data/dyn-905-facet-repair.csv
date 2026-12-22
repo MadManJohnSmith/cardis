@@ -4,7 +4,7 @@ sha12,path,result_before,result_after,faces_before,faces_after,planes_before,pla
 04adbcb7d69e,corpus/povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/CRYSTAL-SMD_L2.0-W1.2~CRYSTAL-SMD_L2.0-W1.2~U5Q5.CATPart,exact_ok,exact_ok,374,237,325,194,46,31,3,0,0,0,0,12,92,9
 07c530469806,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_BETA_TUBE (1).CATPart,exact_ok,exact_ok,63,47,45,14,18,33,0,0,0,0,0,0,31,0
 0a12298e4d91,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_ALPHA/SP02_BETA5_SEPA2_PALQUE-RETENUE.CATPart,exact_ok,exact_ok,202,194,62,38,78,86,62,70,0,0,0,0,12,0
-0b21494c92d9,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA5_SEPA2_(trouver-un-nom) .CATPart,exact_ok,exact_ok,124,55,61,33,57,17,2,5,4,0,0,0,0,0
+0b21494c92d9,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA5_SEPA2_(trouver-un-nom) .CATPart,exact_ok,exact_ok,124,62,61,37,57,17,2,8,4,0,0,0,0,0
 0f00ae30cb5e,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA_Vis-Retrein.CATPart,exact_ok,exact_ok,15,11,3,3,11,7,0,0,0,0,1,1,4,0
 1528c0d92f26,corpus/SSadayuki/B31CAADoc/sample/CAAElecFlatteningItf.edu/CNext/resources/graphic/ModelArrangeJunction/Connector_F.CATPart,exact_ok,exact_ok,24,9,19,3,5,5,0,0,0,1,0,0,16,0
 193319dbb2cb,corpus/povdoigt/SP-02/CATIA/preparation_commande_sepa/SP02_ALPHA_BETA_SEPA/SP02_BETA_TUBE (1).CATPart,exact_ok,exact_ok,63,47,43,14,20,33,0,0,0,0,0,0,29,0

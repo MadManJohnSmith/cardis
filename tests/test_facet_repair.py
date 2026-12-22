@@ -171,17 +171,59 @@ def _pieces(monkeypatch, vertices, groups, *records):
     return [{triangles[index] for index in piece} for _surface, piece in pieces]
 
 
+def _flat_of(vertices, side: FaceGroup) -> tuple[int, bytes]:
+    """The plane record of a side whose axes are (x, y, 0) and (0, 0, 1)."""
+    a, b, _c = (vertices[ref] for ref in side.triangles[0])
+    along = [(b[i] - a[i]) / math.dist(a, b) for i in range(3)]
+    rest = _payload(*along[:2], 1.0, 1.0, 1.0, *[9.0] * 4)[1:]
+    return e5_planar.PLANE, _payload(*a) + bytes([0b011100]) + rest
+
+
 def test_a_flat_that_the_file_stores_is_not_a_facet(monkeypatch) -> None:
     vertices, groups = _drum()
     side = groups[5]
-    a, b, _c = (vertices[ref] for ref in side.triangles[0])
-    along = [(b[i] - a[i]) / math.dist(a, b) for i in range(3)]
-    # The short form of a plane whose axes are (x, y, 0) and (0, 0, z).
-    record = _payload(*a) + bytes([28]) + _payload(*along[:2], 1.0, 1.0, *[9.0] * 5)[1:]
-    plane = e5_planar.PLANE, record
+    plane = _flat_of(vertices, side)
     (piece,) = _pieces(monkeypatch, vertices, groups, _cylinder(RADIUS), plane)
     walls = {t for group in groups[2:] for t in group.triangles}
     assert piece == walls - set(side.triangles)
+
+
+@pytest.mark.parametrize(
+    ("u_axis", "v_axis", "absent"),
+    [
+        ((1 / 3, 2 / 3, 2 / 3), (2 / 3, 1 / 3, -2 / 3), 0b000000),
+        ((0.0, 0.8, 0.6), (0.8, -0.36, 0.48), 0b000001),
+        ((0.6, 0.0, 0.8), (0.64, 0.6, -0.48), 0b000010),
+        ((0.6, 0.8, 0.0), (0.64, -0.48, 0.6), 0b000100),
+        ((0.8, -0.36, 0.48), (0.0, 0.8, 0.6), 0b001000),
+        ((0.6, 0.8, 0.0), (-0.8, 0.6, 0.0), 0b100100),
+        ((0.0, 0.6, 0.8), (1.0, 0.0, 0.0), 0b110001),
+        ((0.0, 1.0, 0.0), (0.0, 0.0, 1.0), 0b011101),
+    ],
+)
+def test_a_plane_record_leaves_out_the_zeros_of_its_axes(
+    u_axis, v_axis, absent: int
+) -> None:
+    axes = (*u_axis, *v_axis)
+    stored = [value for bit, value in enumerate(axes) if not absent >> bit & 1]
+    record = _payload(1.0, 2.0, 3.0) + bytes([absent])
+    record += _payload(*stored, 1.0, 1.0, *[9.0] * 4)[1:]
+    origin, normal = facet_repair._plane(record)
+    assert origin == (1.0, 2.0, 3.0)
+    assert math.hypot(*normal) == pytest.approx(1.0)
+    for axis in (u_axis, v_axis):
+        assert sum(a * b for a, b in zip(axis, normal, strict=True)) == pytest.approx(0.0)
+    assert facet_repair._plane(record[:-8]) is None
+
+
+def test_a_part_with_a_plane_that_cannot_be_read_is_left_alone(
+    tmp_path, monkeypatch
+) -> None:
+    unknown = e5_planar.PLANE, b"\x80" + bytes(99)
+    export, calls = _emit(tmp_path, monkeypatch, _drum(), _cylinder(RADIUS), unknown)
+    assert export.refusal is None
+    assert _count(export, "PLANE") == SEGMENTS + 2
+    assert calls == 1
 
 
 def test_a_triangle_that_closes_a_gap_across_the_ball_goes_with_it(monkeypatch) -> None:

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import struct
 from collections import Counter, defaultdict
 from collections.abc import Sequence
 from typing import Any
@@ -40,19 +41,52 @@ FOLLOWS = 0.5
 FACET_CORNERS = 4
 
 
+def _plane(payload: bytes) -> Plane | None:
+    """A point and the normal of a class-0xc8 plane, or None.
+
+    ``e5_planar._plane_basis`` feeds the mesh and reads only the forms that it
+    was measured on.  They all follow one law: byte 25 is a mask of the six
+    numbers of the U and V axes that are zero and left out, as in the compact
+    cylinder of :mod:`catpart.brep.stored_surfaces`.
+    """
+    basis = e5_planar._plane_basis(payload)
+    if basis is not None:
+        return basis[0], sf._cross(basis[1], basis[2])
+    if len(payload) < 74 or payload[0] != 0x80 or payload[25] > 0x3F:
+        return None
+    absent = payload[25]
+    count = 6 - absent.bit_count()
+    if len(payload) != 74 + 8 * count:
+        return None
+    values = iter(struct.unpack_from(f"<{count + 2}d", payload, 26))
+    axes = [0.0 if absent >> bit & 1 else next(values) for bit in range(6)]
+    origin, u_axis, v_axis = struct.unpack_from("<3d", payload, 1), axes[:3], axes[3:]
+    if (
+        tuple(values) != (1.0, 1.0)
+        or not all(map(math.isfinite, (*origin, *axes)))
+        or abs(sf._dot(u_axis, u_axis) - 1.0) > 1e-9
+        or abs(sf._dot(v_axis, v_axis) - 1.0) > 1e-9
+        or abs(sf._dot(u_axis, v_axis)) > 1e-9
+    ):
+        return None
+    return origin, sf._cross(u_axis, v_axis)
+
+
 def read_e5_surfaces(data) -> tuple[tuple[StoredSurface, ...], tuple[Plane, ...]]:
     """The curved surfaces and the planes of the E5 records.
 
-    The framed records are left out: no plane is read there, so a real flat
-    on a shaft would look like a facet.
+    A real flat on a shaft looks like a facet when its plane is not known. So
+    a part with a plane record that cannot be read has no surfaces here, and
+    the framed records are left out: no plane is read there.
     """
     curved: dict[Any, StoredSurface] = {}
     planes: dict[Plane, None] = {}
     for record_class, payload in (e5_planar._record_index(data) or {}).values():
         if record_class == e5_planar.PLANE:
-            basis = e5_planar._plane_basis(payload)
-            if basis is not None:
-                planes[basis[0], sf._cross(basis[1], basis[2])] = None
+            plane = _plane(payload)
+            if plane is None:
+                return (), ()
+            planes[plane] = None
         elif (surface := _stored_surface(record_class, payload)) is not None:
             curved[surface.entity, *surface.params.values()] = surface
     return tuple(curved.values()), tuple(planes)
