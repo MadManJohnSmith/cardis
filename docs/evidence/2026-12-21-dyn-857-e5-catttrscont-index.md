@@ -3,6 +3,7 @@ sources:
   - docs/evidence/data/dyn-857-e5-catttrscont-parts.csv
   - docs/evidence/data/dyn-857-e5-catttrscont-containers.csv
   - docs/evidence/data/dyn-857-e5-catttrscont-claims.csv
+  - docs/evidence/data/dyn-857-e5-catttrscont-refusals.csv
   - docs/evidence/data/dyn-857-l2-ab.csv
 ---
 # dyn-857: the E5 index reads CATTTRSCont when CATPrtCont is empty (2026-12-21)
@@ -32,9 +33,7 @@ merge; the claim table measures that no Dev part carries records in both.
 
 The census walks every storage block of every Dev part, counts admitted
 `e5 0d` records per container, and rebuilds the E5 index and the planar mesh
-before (`CATPrtCont` only) and after (fallback). The L2 A/B runs both commits
-over all Dev parts with the `all-dev` sample of `scripts/agents/ab_run.py`
-(one child process per part, R-EXPORT seam, L2 gate):
+before (`CATPrtCont` only) and after (fallback). The L2 A/B over all Dev parts is `docs/evidence/data/dyn-857-l2-ab.csv` (R-EXPORT seam, L2 gate; the sample and the command are finalized on the merge commit).
 
 ```sh
 .venv/bin/python scripts/triage/build_dyn857_e5_catttrscont_index.py --list > /tmp/parts.txt
@@ -42,13 +41,11 @@ xargs -P 12 -I{} cb-slot .venv/bin/python scripts/triage/build_dyn857_e5_catttrs
     --part {} --out .runtime/dyn857 < /tmp/parts.txt
 .venv/bin/python scripts/triage/build_dyn857_e5_catttrscont_index.py --aggregate --out .runtime/dyn857
 .venv/bin/python scripts/triage/build_dyn857_e5_catttrscont_index.py --check
-.venv/bin/python scripts/agents/ab_run.py --base origin/main \
-    --head <sha> --sample all-dev --level l2 --runner vm --jobs 12
 ```
 
 `--check` is corpus-free: it re-reads the committed CSVs and re-derives every claim.
 
-The Rust twin has a unit test for the same rule in `port/src/geometry/grid.rs`.
+The Rust twin has a unit test for the same rule in `port/src/geometry/e5_planar.rs`.
 
 ## Result
 
@@ -57,7 +54,7 @@ Container census over the Dev parts:
 <!-- dyn-857:containers-table:begin -->
 | container | parts | records | unique_ids | parts_index_empty |
 |---|---|---|---|---|
-| CATPrtCont | 876 | 2526383 | 2526383 | 1 |
+| CATPrtCont | 876 | 2526383 | 2526217 | 1 |
 | CATCtorProxyCont | 38 | 498 | 498 | 0 |
 | CATTTRSCont | 26 | 38514 | 38514 | 26 |
 | CATDrwCont | 7 | 351 | 351 | 0 |
@@ -72,7 +69,6 @@ Container census over the Dev parts:
 | DYN857_both_containers | 26 | 0 | 0.000000 | negative |
 | DYN857_catttrscont_gained_index | 506 | 26 | 0.051383 | fact |
 | DYN857_noindex_before | 1381 | 506 | 0.366401 | fact |
-| DYN857_noindex_catttrscont | 506 | 26 | 0.051383 | fact |
 | DYN857_other_container_parts | 1381 | 47 | 0.034033 | fact |
 | DYN857_mesh_gained | 1381 | 4 | 0.002896 | fact |
 | DYN857_mesh_closed_oriented | 4 | 4 | 1.000000 | confirmed |
@@ -82,10 +78,10 @@ Container census over the Dev parts:
 <!-- dyn-857:claims-table:end -->
 
 `89fad3db7102` (`online/CAAScdAsmUseCases/samples/NewScrew.CATPart`) gains an
-index from `CATTTRSCont` but still decodes no mesh: its faces include a
-`0xcc` torus surface (`_decode_face` accepts only plane, cylinder, cone and
-extrusion) and a plane loop whose `0x97` arc edge `_decode_edge` refuses.
-That is a decoder gap, not a container gap.
+index from `CATTTRSCont` but still decodes no mesh: its index carries
+`0xcc` (torus) and `0x97` (arc) records (refusals CSV), and `_decode_face`
+accepts only plane, cylinder, cone and extrusion while `_decode_edge`
+refuses that arc edge. That is a decoder gap, not a container gap.
 
 ## What this does NOT show
 
@@ -110,9 +106,10 @@ A/B reopens the rule.
 - `docs/evidence/data/dyn-857-e5-catttrscont-parts.csv` (one row per Dev part)
 - `docs/evidence/data/dyn-857-e5-catttrscont-containers.csv` (one row per container)
 - `docs/evidence/data/dyn-857-e5-catttrscont-claims.csv` (claim rows, ADR-0009 labels)
-- `docs/evidence/data/dyn-857-l2-ab.csv` (all-dev L2 A/B, `ab_run.py`)
+- `docs/evidence/data/dyn-857-e5-catttrscont-refusals.csv` (record classes of indexed parts that do not mesh)
+- `docs/evidence/data/dyn-857-l2-ab.csv` (all-dev L2 A/B)
 - `scripts/triage/build_dyn857_e5_catttrscont_index.py`
 - `scripts/agents/ab_run.py`
-- `manifests/corpus-manifest.csv`, `docs/evidence/data/brep-census-files.csv`
+- `manifests/corpus-manifest.csv`
 - `docs/adr/0005-split-hygiene-and-held-out-policy.md`, `docs/adr/0008-honest-negative-evidence-policy.md`, `docs/adr/0009-semantic-map-confidence-and-no-invention.md`
 - Issue #1144
