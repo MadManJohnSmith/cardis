@@ -160,3 +160,10 @@ byte-identical across runs.
   the two framings, the either-kind extents, the per-framing kind gate.
 - `docs/evidence/data/w4-face-gp-sweep.csv` — the fires table.
 - `docs/evidence/data/w4-face-gp-counter-table-claims.csv` — `FG2-01`..`FG2-08`.
+
+## Correction (2026-12-21)
+
+The framing law in this note is superseded by #1119: the point array starts
+at `lo+16` (not `count+8`), face records are chained from `lo+63` with the
+graphic attribute trailing each record, and there is no marker search. See
+`docs/evidence/2026-12-21-dyn-1120-face-gp-law.md`.
