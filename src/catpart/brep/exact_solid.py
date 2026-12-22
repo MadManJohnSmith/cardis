@@ -3046,14 +3046,14 @@ def _reanchor_conic(
     it: its centre slides on the in-plane perpendicular bisector of the
     two vertices, so both are exactly at the radius.  An ellipse keeps
     its shape and is translated by the damped Gauss-Newton solution of
-    the two point-on-conic equations (one point: the minimum-norm
-    translation).  The moved conic is kept only when its arc between the
+    the two point-on-conic equations.  The moved conic is kept only when its arc between the
     vertices stays on both surfaces within the pair's analytic
     tolerance, so a conic is never pushed onto another intersection
     branch.  ``None`` keeps the caller's conic.
     """
     if (
         curve.kind not in {"CIRCLE", "ELLIPSE"}
+        or curve.closed
         or curve.center is None
         or curve.axis is None
         or curve.reference is None
@@ -3075,33 +3075,27 @@ def _reanchor_conic(
         return None
     second = _cross(axis, reference)
     center = _point(curve.center)
-    anchors = (
-        [_point(v_start)] if curve.closed else [_point(v_start), _point(v_end)]
-    )
+    anchors = (_point(v_start), _point(v_end))
     offsets = [
         (_dot(_sub(anchor, center), reference), _dot(_sub(anchor, center), second))
         for anchor in anchors
     ]
     shift = [0.0, 0.0]
     if curve.kind == "CIRCLE":
-        if not curve.closed:
-            chord = (offsets[1][0] - offsets[0][0], offsets[1][1] - offsets[0][1])
-            length = math.hypot(*chord)
-            if length > 1e-12:
-                # In-plane perpendicular bisector of the two anchors.
-                bisector = (-chord[1] / length, chord[0] / length)
-                midpoint = (
-                    0.5 * (offsets[0][0] + offsets[1][0]),
-                    0.5 * (offsets[0][1] + offsets[1][1]),
-                )
-                projection = (
-                    (shift[0] - midpoint[0]) * bisector[0]
-                    + (shift[1] - midpoint[1]) * bisector[1]
-                )
-                shift = [
-                    midpoint[0] + projection * bisector[0],
-                    midpoint[1] + projection * bisector[1],
-                ]
+        chord = (offsets[1][0] - offsets[0][0], offsets[1][1] - offsets[0][1])
+        length = math.hypot(*chord)
+        if length > 1e-12:
+            # In-plane perpendicular bisector of the two anchors.
+            bisector = (-chord[1] / length, chord[0] / length)
+            midpoint = (
+                0.5 * (offsets[0][0] + offsets[1][0]),
+                0.5 * (offsets[0][1] + offsets[1][1]),
+            )
+            projection = -midpoint[0] * bisector[0] - midpoint[1] * bisector[1]
+            shift = [
+                midpoint[0] + projection * bisector[0],
+                midpoint[1] + projection * bisector[1],
+            ]
         radius = math.hypot(
             offsets[0][0] - shift[0], offsets[0][1] - shift[1]
         )
@@ -3174,22 +3168,15 @@ def _reanchor_conic(
     ):
         return None
     angles = [
-        _angular_parameter(
-            point, _point(curve.center), axis, reference, first, second_axis
-        )
+        _angular_parameter(point, center, axis, reference, first, second_axis)
         for point in (_point(v_start), *chain_points[1:-1], _point(v_end))
     ]
     unwrapped = _unwrapped_angles(angles)
     sweep = unwrapped[-1] - unwrapped[0]
-    if curve.closed:
-        sweep = 2.0 * math.pi
     if abs(sweep) > 2.0 * math.pi + 1e-6:
         return None
-    start_angle = _angular_parameter(
-        _point(v_start), center, axis, reference, first, second_axis
-    )
     for sample in range(17):
-        theta = start_angle + sweep * sample / 16.0
+        theta = unwrapped[0] + sweep * sample / 16.0
         point = _add(
             center,
             _add(

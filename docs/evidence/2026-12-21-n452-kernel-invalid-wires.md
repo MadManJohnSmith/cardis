@@ -5,9 +5,8 @@ sources:
 
 # N-452: kernel-invalid wires of the rule-3-valid family (#867)
 
-Issue #867, measured on `agent/subq/867-kernel-invalid-wires`, based on
-`agent/claude/869-cylinder-seam` (`origin/main` b4e58cda plus the
-cylinder-seam fix). Dev split only; no held-out file was opened.
+Issue #867, measured on top of the cylinder seam fix of #869 (N-454). Dev
+split only; no held-out file was opened (ADR-0005).
 
 ## Question
 
@@ -24,9 +23,9 @@ Read the STEP with OCCT (`/home/alan/.local/share/catpart-occ/bin/python`); for
 every face `BRepCheck_Analyzer` rejects, print the surface type, the
 `ShapeAnalysis_Wire` checks and per edge the vertices, 3D curve type, pcurve
 type/range and surface distance. `CheckIntersectingEdges(i, j)` names the
-crossing pair. Cohort A/B of the parts, then of the dyn126 sample:
+crossing pair. A/B of the regression sample:
 
-    /home/alan/dev/catpart-wt/cohort.sh <arm> <list>
+    .venv/bin/python scripts/agents/ab_run.py --base origin/main --head <sha> --sample dyn126-regression-200 --level exact --runner vm
 
 The fix is `_reanchor_conic` in `src/catpart/brep/exact_solid.py`.
 `_build_edge_curve_ladder` used to keep a `CIRCLE`/`ELLIPSE` that missed a

@@ -114,6 +114,23 @@ def test_conic_edge_reanchors_instead_of_spline() -> None:
     assert curve.end == pytest.approx(end)
 
 
+def test_conic_edge_falls_back_to_anchored_spline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(exact_solid, "_reanchor_conic", lambda *_args: None)
+    plane, cylinder, start, middle, end = _anchoring_case(2.0e-5)
+    curve = _build_edge_curve(plane, cylinder, [start, middle, end], start, end)
+    assert curve.kind == "B_SPLINE"
+    assert curve.closed is False
+    assert curve.same_sense is True
+    # The whole point: both interpolated endpoints are the emitted
+    # vertices, so the STEP EDGE_CURVE is anchored at its VERTEX_POINTs.
+    assert curve.control_points[0] == pytest.approx(start)
+    assert curve.control_points[-1] == pytest.approx(end)
+    assert curve.start == pytest.approx(start)
+    assert curve.end == pytest.approx(end)
+
+
 def test_two_point_conic_chain_is_reanchored() -> None:
     """The N-452 case: a two-point chain the spline cannot interpolate.
 
@@ -135,7 +152,7 @@ def test_conic_edge_stays_conic_when_vertices_are_on_the_curve() -> None:
     assert curve.semi_axis_1 == pytest.approx(5.0)
 
 
-def test_anchor_reanchors_the_conic_when_the_projected_spline_refuses(
+def test_anchor_keeps_the_conic_when_the_projected_spline_refuses(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     plane, cylinder, start, middle, end = _anchoring_case(2.0e-5)
@@ -144,9 +161,12 @@ def test_anchor_reanchors_the_conic_when_the_projected_spline_refuses(
         raise ExactSolidError("edge-spline-exceeded", "synthetic refusal")
 
     monkeypatch.setattr(exact_solid, "_interpolating_curve", refuse)
+    monkeypatch.setattr(exact_solid, "_reanchor_conic", lambda *_args: None)
     curve = _build_edge_curve(plane, cylinder, [start, middle, end], start, end)
     assert curve.kind == "CIRCLE"
-    assert exact_solid._conic_endpoint_gap(curve, start) <= exact_solid.CONIC_ANCHOR_EPS_MM
+    assert exact_solid._conic_endpoint_gap(curve, start) > (
+        ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM
+    )
 
 
 def test_reanchor_refuses_when_the_arc_leaves_the_surfaces() -> None:
