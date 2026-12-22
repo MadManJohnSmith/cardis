@@ -30,7 +30,6 @@ import pytest
 from catpart.brep import exact_solid
 from catpart.brep.exact_solid import (
     ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM,
-    CONIC_ANCHOR_EPS_MM,
     ANALYTIC_EDGE_TOLERANCE_MM,
     EDGE_REFIT_TOLERANCE_MM,
     SPLINE_SURFACE_TOLERANCE_MM,
@@ -109,8 +108,8 @@ def test_conic_edge_reanchors_instead_of_spline() -> None:
     assert curve.same_sense is True
     # The whole point: both endpoints are the emitted vertices, so the
     # STEP EDGE_CURVE is anchored at its VERTEX_POINTs.
-    assert exact_solid._conic_endpoint_gap(curve, start) <= CONIC_ANCHOR_EPS_MM
-    assert exact_solid._conic_endpoint_gap(curve, end) <= CONIC_ANCHOR_EPS_MM
+    assert exact_solid._conic_endpoint_gap(curve, start) <= exact_solid.CONIC_ANCHOR_EPS_MM
+    assert exact_solid._conic_endpoint_gap(curve, end) <= exact_solid.CONIC_ANCHOR_EPS_MM
     assert curve.start == pytest.approx(start)
     assert curve.end == pytest.approx(end)
 
@@ -125,8 +124,8 @@ def test_two_point_conic_chain_is_reanchored() -> None:
     plane, cylinder, start, _middle, end = _anchoring_case(2.0e-7)
     curve = _build_edge_curve(plane, cylinder, [start, end], start, end)
     assert curve.kind == "CIRCLE"
-    assert exact_solid._conic_endpoint_gap(curve, start) <= CONIC_ANCHOR_EPS_MM
-    assert exact_solid._conic_endpoint_gap(curve, end) <= CONIC_ANCHOR_EPS_MM
+    assert exact_solid._conic_endpoint_gap(curve, start) <= exact_solid.CONIC_ANCHOR_EPS_MM
+    assert exact_solid._conic_endpoint_gap(curve, end) <= exact_solid.CONIC_ANCHOR_EPS_MM
 
 
 def test_conic_edge_stays_conic_when_vertices_are_on_the_curve() -> None:
@@ -147,7 +146,7 @@ def test_anchor_reanchors_the_conic_when_the_projected_spline_refuses(
     monkeypatch.setattr(exact_solid, "_interpolating_curve", refuse)
     curve = _build_edge_curve(plane, cylinder, [start, middle, end], start, end)
     assert curve.kind == "CIRCLE"
-    assert exact_solid._conic_endpoint_gap(curve, start) <= CONIC_ANCHOR_EPS_MM
+    assert exact_solid._conic_endpoint_gap(curve, start) <= exact_solid.CONIC_ANCHOR_EPS_MM
 
 
 def test_reanchor_refuses_when_the_arc_leaves_the_surfaces() -> None:
