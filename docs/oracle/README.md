@@ -27,9 +27,14 @@ script (`--make-seed <seed>`):
 | `stacked` | `PartBody`: `Base` (pad 50x50x8), `Riser` (pad 20x20x12), `Cut` (pocket r3x4) | `Height` (length 8), `RiserHeight` (length 12), `Label` (string "stacked"), `Count` (integer 2) |
 | `multi` | `PartBody`: `Base` (pad 40x40x6); `Boss`: `BossPad` (pad 10x10x10) | `Thickness` (length 6), `Label` (string "multi"), `Count` (integer 0) |
 
-Sketches are drawn on the XY plane with `Factory2D`; pads and pockets are made
-with the part's `ShapeFactory`. Features are renamed to the stable names
-above right after creation, so a spec can name them.
+Sketches are drawn on the XY plane with `Factory2D`; a rectangle is four
+`create_point` points reused as each line's `start_point`/`end_point`, so the
+profile is closed by construction. Pads and pockets are made with the part's
+`ShapeFactory`; pockets are set `is_symmetric = True` so they cut on both
+sides of the sketch instead of depending on CATIA's default direction (the
+sketch sits on the bottom face of the pad). Features are renamed to the
+stable names above right after creation, so a spec can name them. If the
+seed's own update reports errors, the run stops before any pair is written.
 
 ## Change specs
 
@@ -77,9 +82,15 @@ python3 scripts/oracle/catia_pair_generator.py --all --dry-run
 
 Each real run writes `<id>-A.CATPart`, `<id>-B.CATPart` and
 `<id>.report.json` under `--out`. The report has the spec, the CATIA release,
-sha256 and size of both files, CATIA's volume/area/centre of gravity,
-parameter list and body/feature tree for both sides, update errors, and the
-`expectation_failures` found by comparing the two sides.
+sha256 and size of both files, CATIA's volume/area/centre of gravity, the
+user parameter list and the body/feature tree for both sides, update errors,
+and the `expectation_failures` found by comparing the two sides.
+
+`parameters` is the part's user parameters only:
+`Part.Parameters.RootParameterSet.DirectParameters`, keyed without the
+part-name prefix (the length of a pad or a sketch constraint is not a user
+parameter). The full `Part.Parameters` list is reported separately as
+`all_parameters`, with no expectation attached to it.
 
 ## What the dry run cannot check
 

@@ -141,227 +141,151 @@ def build_seed(api, seed: str) -> None:
 # --------------------------------------------------------------------------
 
 
-class DryRunApi:
-    """Print the pycatia calls and keep just enough state to check names."""
+def _render(value) -> str:
+    if isinstance(value, Recorder):
+        return value._name
+    if isinstance(value, str):
+        return json.dumps(value)
+    if isinstance(value, Path):
+        return f"Path({json.dumps(str(value))})"
+    return repr(value)
 
-    def __init__(self, out=print, validate: bool = True) -> None:
-        self.out = out
-        self.validate = validate
-        self.counter = 0
-        self.bodies: dict[str, list[str]] = {"PartBody": []}
-        self.parameters: dict[str, object] = {}
-        self.main_body = "PartBody"
 
-    # -- helpers ----------------------------------------------------------
+class Recorder:
+    """Stands in for pycatia during ``--dry-run``.
 
-    def _emit(self, line: str) -> None:
-        self.out(line)
+    Attribute reads, attribute writes and calls print themselves; every
+    result is another recorder with a stable name (``r1``, ``r2``, ...).
+    """
 
-    def _name(self, prefix: str) -> str:
-        self.counter += 1
-        return f"{prefix}_{self.counter}"
+    def __init__(self, out, name: str = "", counter: list | None = None) -> None:
+        object.__setattr__(self, "_out", out)
+        object.__setattr__(self, "_name", name)
+        object.__setattr__(self, "_counter", counter if counter is not None else [0])
 
-    def _body_expr(self, name: str) -> str:
-        if self.validate and name not in self.bodies:
-            raise SpecError(f"unknown body {name!r}")
-        return "part.main_body" if name == "PartBody" else f'part.bodies.item({name!r})'
+    def lookup(self, name: str) -> "Recorder":
+        path = f"{self._name}.{name}" if self._name else name
+        return Recorder(self._out, path, self._counter)
 
-    def _has_feature(self, body: str, feature: str) -> bool:
-        return feature in self.bodies.get(body, [])
+    def __getattr__(self, attr: str) -> "Recorder":
+        child = self.lookup(attr)
+        self._out(child._name)
+        return child
 
-    def _check_feature(self, body: str, feature: str) -> None:
-        if self.validate and not self._has_feature(body, feature):
-            raise SpecError(f"unknown feature {feature!r} in body {body!r}")
+    def __setattr__(self, attr: str, value) -> None:
+        if attr.startswith("_"):
+            object.__setattr__(self, attr, value)
+            return
+        self._out(f"{self._name}.{attr} = {_render(value)}")
 
-    def _all_features(self) -> list[str]:
-        return [name for names in self.bodies.values() for name in names]
+    def __call__(self, *args, **kwargs) -> "Recorder":
+        rendered = [_render(arg) for arg in args]
+        rendered += [f"{key}={_render(value)}" for key, value in kwargs.items()]
+        self._out(f"{self._name}({', '.join(rendered)})")
+        self._counter[0] += 1
+        return Recorder(self._out, f"r{self._counter[0]}", self._counter)
 
-    # -- document ---------------------------------------------------------
+    def __iter__(self):
+        return iter(())
+
+
+class SeedModel:
+    """Collects the names a seed recipe creates, for spec validation."""
+
+    def __init__(self) -> None:
+        self.bodies = {"PartBody": []}
+        self.parameters = set()
 
     def new_part(self) -> None:
-        self._emit("app = catia()")
-        self._emit('doc = PartDocument(app.documents.add("Part"))')
-        self._emit("part = doc.part")
-        self._emit("body = part.main_body")
-        self.bodies = {"PartBody": []}
-        self.parameters = {}
-        self.main_body = "PartBody"
-
-    def open_part(self, path: Path) -> None:
-        self._emit(f"doc = PartDocument(app.documents.open(Path({str(path)!r})))")
-        self._emit("part = doc.part")
-        self.validate = False
-
-    def save_as(self, path: Path) -> None:
-        self._emit(f"doc.save_as(Path({str(path)!r}), overwrite=True)")
-
-    def close(self) -> None:
-        self._emit("doc.close()")
-
-    # -- bodies and features ---------------------------------------------
+        pass
 
     def add_body(self, name: str) -> None:
-        self._emit("body = part.bodies.add()")
-        self._emit(f"body.name = {name!r}")
-        self._emit("part.in_work_object = body")
         self.bodies[name] = []
 
-    def add_sketch_rectangle(self, body: str, plane: str, x: float, y: float, w: float, h: float) -> str:
-        sketch = self._name("sketch")
-        body_expr = self._body_expr(body)
-        self._emit(
-            f"{sketch} = {body_expr}.sketches.add("
-            f"part.create_reference_from_object(part.origin_elements.plane_{plane}))"
-        )
-        self._emit(f"factory2d = {sketch}.open_edition()")
-        points = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
-        for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1]):
-            self._emit(f"factory2d.create_line({x1!r}, {y1!r}, {x2!r}, {y2!r})")
-        self._emit(f"{sketch}.close_edition()")
-        return sketch
+    def add_sketch_rectangle(self, *args):
+        return None
 
-    def add_sketch_circle(self, body: str, plane: str, cx: float, cy: float, radius: float) -> str:
-        sketch = self._name("sketch")
-        body_expr = self._body_expr(body)
-        self._emit(
-            f"{sketch} = {body_expr}.sketches.add("
-            f"part.create_reference_from_object(part.origin_elements.plane_{plane}))"
-        )
-        self._emit(f"factory2d = {sketch}.open_edition()")
-        self._emit(f"factory2d.create_closed_circle({cx!r}, {cy!r}, {radius!r})")
-        self._emit(f"{sketch}.close_edition()")
-        return sketch
+    add_sketch_circle = add_sketch_rectangle
 
-    def pad(self, body: str, sketch: str, height: float, name: str) -> None:
-        self._emit(f"{name} = part.shape_factory.add_new_pad({sketch}, {height!r})")
-        self._emit(f"{name}.name = {name!r}")
-        self.bodies.setdefault(body, []).append(name)
+    def pad(self, body: str, sketch, size: float, name: str) -> None:
+        self.bodies[body].append(name)
 
-    def pocket(self, body: str, sketch: str, depth: float, name: str) -> None:
-        self._emit(f"{name} = part.shape_factory.add_new_pocket({sketch}, {depth!r})")
-        self._emit(f"{name}.name = {name!r}")
-        self.bodies.setdefault(body, []).append(name)
+    pocket = pad
 
-    def add_parameter(self, kind: str, name: str, value: object) -> None:
-        if kind == "length":
-            self._emit(f'parameter = part.parameters.create_dimension({name!r}, "LENGTH", 0.0)')
-            self._emit(f"parameter.valuate_from_string({str(value) + 'mm'!r})")
-        elif kind == "angle":
-            self._emit(f'parameter = part.parameters.create_dimension({name!r}, "ANGLE", 0.0)')
-            self._emit(f"parameter.valuate_from_string({str(value) + 'rad'!r})")
-        elif kind == "integer":
-            self._emit(f"part.parameters.create_integer({name!r}, {value!r})")
-        elif kind == "real":
-            self._emit(f"part.parameters.create_real({name!r}, {value!r})")
-        elif kind == "string":
-            self._emit(f"part.parameters.create_string({name!r}, {value!r})")
-        elif kind == "boolean":
-            self._emit(f"part.parameters.create_boolean({name!r}, {value!r})")
+    def add_parameter(self, kind: str, name: str, value) -> None:
+        self.parameters.add(name)
+
+
+SEED_MODELS = {}
+for _seed_name, _recipe in SEEDS.items():
+    _model = SeedModel()
+    _recipe(_model)
+    SEED_MODELS[_seed_name] = _model
+
+
+def validate_spec(spec: dict, check_names: bool = True) -> None:
+    change = spec["change"]
+    kind = change.get("kind")
+    if kind not in CHANGE_KINDS:
+        raise SpecError(f"spec {spec['id']}: unknown change kind {kind!r}")
+    if not check_names:
+        return
+    model = SEED_MODELS[spec["seed"]]
+
+    def need_body(body: str) -> None:
+        if body not in model.bodies:
+            raise SpecError(f"spec {spec['id']}: unknown body {body!r}")
+
+    def need(name: str, body: str | None = None) -> None:
+        if body is None:
+            if name not in model.parameters:
+                raise SpecError(f"spec {spec['id']}: unknown parameter {name!r}")
         else:
-            raise SpecError(f"unknown parameter kind {kind!r}")
-        self.parameters[name] = value
+            need_body(body)
+            if name not in model.bodies[body]:
+                raise SpecError(f"spec {spec['id']}: unknown feature {name!r} in body {body!r}")
 
-    def set_parameter(self, name: str, value: object, unit: str | None = None) -> None:
-        if self.validate and name not in self.parameters:
-            raise SpecError(f"unknown parameter {name!r}")
-        self._emit(f"parameter = part.parameters.item({name!r})")
-        if unit is not None:
-            self._emit(f"parameter.valuate_from_string({str(value) + unit!r})")
-        elif isinstance(value, bool):
-            self._emit(f"BoolParam(parameter.com_object).value = {value!r}")
-        elif isinstance(value, str):
-            self._emit(f"StrParam(parameter.com_object).value = {value!r}")
-        elif isinstance(value, int):
-            self._emit(f"IntParam(parameter.com_object).value = {value!r}")
-        else:
-            self._emit(f"RealParam(parameter.com_object).value = {value!r}")
-        self.parameters[name] = value
-
-    def set_dimension(self, body: str, feature: str, limit: str, value: float) -> None:
-        self._check_feature(body, feature)
-        self._emit(f"shape = {self._body_expr(body)}.shapes.item({feature!r})")
-        self._emit(f"limit = Prism(shape.com_object).{limit}_limit")
-        self._emit(f"limit.dimension.valuate_from_string({str(value) + 'mm'!r})")
-
-    def remove_feature(self, body: str, feature: str) -> None:
-        self._check_feature(body, feature)
-        self._emit(f"shape = {self._body_expr(body)}.shapes.item({feature!r})")
-        self._emit("doc.selection.clear()")
-        self._emit("doc.selection.add(shape)")
-        self._emit("doc.selection.delete()")
-        if self.validate:
-            self.bodies[body].remove(feature)
-
-    def reorder_feature(self, body: str, feature: str, after: str) -> None:
-        self._check_feature(body, feature)
-        self._check_feature(body, after)
-        self._emit(f"shape = {self._body_expr(body)}.shapes.item({feature!r})")
-        self._emit(f"target = {self._body_expr(body)}.shapes.item({after!r})")
-        self._emit("doc.selection.clear()")
-        self._emit("doc.selection.add(shape)")
-        self._emit("doc.selection.cut()")
-        self._emit("part.in_work_object = target")
-        self._emit("doc.selection.paste()")
-        if self.validate:
-            names = self.bodies[body]
-            names.remove(feature)
-            names.insert(names.index(after) + 1, feature)
-
-    def rename_feature(self, body: str, name: str, new_name: str) -> None:
-        self._check_feature(body, name)
-        self._emit(f"shape = {self._body_expr(body)}.shapes.item({name!r})")
-        self._emit(f"shape.name = {new_name!r}")
-        if self.validate:
-            names = self.bodies[body]
-            names[names.index(name)] = new_name
-
-    def rename_parameter(self, name: str, new_name: str) -> None:
-        if self.validate and name not in self.parameters:
-            raise SpecError(f"unknown parameter {name!r}")
-        self._emit(f"part.parameters.item({name!r}).rename({new_name!r})")
-        if self.validate:
-            self.parameters[new_name] = self.parameters.pop(name)
-
-    def rename_body(self, name: str, new_name: str) -> None:
-        self._body_expr(name)
-        self._emit(f"part.bodies.item({name!r}).name = {new_name!r}")
-        if self.validate:
-            self.bodies[new_name] = self.bodies.pop(name)
-    def set_main_body(self, name: str) -> None:
-        self._body_expr(name)
-        self._emit(f"part.main_body = part.bodies.item({name!r})")
-        self.main_body = name
-
-    # -- update and report ------------------------------------------------
-
-    def update(self) -> list[str]:
-        self._emit("try:")
-        self._emit("    part.update()")
-        self._emit("except Exception as error:")
-        self._emit("    update_errors.append(str(error))")
-        return []
-
-    def report(self) -> dict:
-        self._emit("body = part.main_body")
-        self._emit("reference = part.create_reference_from_object(body)")
-        self._emit("measurable = doc.spa_workbench().get_measurable(reference)")
-        self._emit("volume = measurable.volume")
-        self._emit("area = measurable.area")
-        self._emit("cog = list(measurable.get_cog())")
-        self._emit("parameters = {p.name: p.value_as_string() for p in part.parameters}")
-        self._emit("bodies = {b.name: [s.name for s in b.shapes] for b in part.bodies}")
-        return {}
-
-
-# --------------------------------------------------------------------------
-# CATIA backend.  pycatia is imported here, never at module import.
-# --------------------------------------------------------------------------
+    body = change.get("body", "PartBody")
+    if kind in {"dimension", "remove_feature"}:
+        need(change["feature"], body)
+    elif kind == "add_feature":
+        need_body(body)
+    elif kind == "reorder_feature":
+        need(change["feature"], body)
+        need(change["after"], body)
+    elif kind == "parameter":
+        need(change["parameter"])
+    elif kind == "rename":
+        if change["target"] == "feature":
+            need(change["name"], body)
+        elif change["target"] == "parameter":
+            need(change["name"])
+    elif kind == "body" and change["action"] != "add":
+        need_body(change["name"])
 
 
 class CatiaApi:
-    """Thin wrapper over the pycatia calls documented in the module docstring."""
+    """Thin wrapper over the pycatia calls documented in the module docstring.
 
-    def __init__(self, out=print) -> None:
+    ``recorder`` replaces pycatia for ``--dry-run``: the same calls run, but
+    against :class:`Recorder` instead of COM.
+    """
+
+    def __init__(self, out=print, recorder: Recorder | None = None) -> None:
+        self.out = out
+        self.doc = None
+        self.part = None
+        self.dry_run = recorder is not None
+        if recorder is not None:
+            self.app = recorder.catia()
+            self.PartDocument = recorder.lookup("PartDocument")
+            self.Prism = recorder.lookup("Prism")
+            self.BoolParam = recorder.lookup("BoolParam")
+            self.IntParam = recorder.lookup("IntParam")
+            self.RealParam = recorder.lookup("RealParam")
+            self.StrParam = recorder.lookup("StrParam")
+            return
+
         from pycatia import catia
         from pycatia.knowledge_interfaces.bool_param import BoolParam
         from pycatia.knowledge_interfaces.int_param import IntParam
@@ -370,7 +294,6 @@ class CatiaApi:
         from pycatia.mec_mod_interfaces.part_document import PartDocument
         from pycatia.part_interfaces.prism import Prism
 
-        self.out = out
         self.PartDocument = PartDocument
         self.Prism = Prism
         self.BoolParam = BoolParam
@@ -380,11 +303,6 @@ class CatiaApi:
         self.app = catia()
         self.app.display_file_alerts = False
         self.app.refresh_display = False
-        self.doc = None
-        self.part = None
-
-    def _say(self, message: str) -> None:
-        self.out(message)
 
     # -- document ---------------------------------------------------------
 
@@ -429,10 +347,17 @@ class CatiaApi:
         return sketch
 
     def add_sketch_rectangle(self, body: str, plane: str, x: float, y: float, w: float, h: float):
+        corners = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
+
         def draw(factory_2d) -> None:
-            points = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
-            for (x1, y1), (x2, y2) in zip(points, points[1:] + points[:1]):
-                factory_2d.create_line(x1, y1, x2, y2)
+            points = [factory_2d.create_point(px, py) for px, py in corners]
+            for index, start in enumerate(points):
+                end = points[(index + 1) % len(points)]
+                x1, y1 = corners[index]
+                x2, y2 = corners[(index + 1) % len(corners)]
+                line = factory_2d.create_line(x1, y1, x2, y2)
+                line.start_point = start
+                line.end_point = end
 
         return self._sketch(body, plane, draw)
 
@@ -449,6 +374,7 @@ class CatiaApi:
     def pocket(self, body: str, sketch, depth: float, name: str) -> None:
         feature = self.part.shape_factory.add_new_pocket(sketch, depth)
         feature.name = name
+        feature.is_symmetric = True
 
     def add_parameter(self, kind: str, name: str, value: object) -> None:
         parameters = self.part.parameters
@@ -532,11 +458,15 @@ class CatiaApi:
         body = self.part.main_body
         reference = self.part.create_reference_from_object(body)
         measurable = self.doc.spa_workbench().get_measurable(reference)
+        user_parameters = self.part.parameters.root_parameter_set.direct_parameters
         return {
             "volume": measurable.volume,
             "area": measurable.area,
             "cog": list(measurable.get_cog()),
-            "parameters": {p.name: p.value_as_string() for p in self.part.parameters},
+            "parameters": {
+                p.name.rsplit("\\", 1)[-1]: p.value_as_string() for p in user_parameters
+            },
+            "all_parameters": {p.name: p.value_as_string() for p in self.part.parameters},
             "bodies": {b.name: [s.name for s in b.shapes] for b in self.part.bodies},
         }
 
@@ -548,13 +478,6 @@ class CatiaApi:
             "version": configuration.version,
             "operating_system": configuration.operating_system,
         }
-
-
-# --------------------------------------------------------------------------
-# Change specs
-# --------------------------------------------------------------------------
-
-
 def apply_change(api, change: dict) -> None:
     kind = change.get("kind")
     if kind == "dimension":
@@ -719,6 +642,8 @@ def execute_pair(api, spec: dict, out_dir: Path, seed_file: Path | None = None) 
     b_path = out_dir / f"{spec['id']}-B.CATPart"
     try:
         a_errors = api.update()
+        if a_errors:
+            raise SpecError(f"seed {spec['seed']} did not update: {'; '.join(a_errors)}")
         api.save_as(a_path)
         a_report = api.report()
 
@@ -729,7 +654,7 @@ def execute_pair(api, spec: dict, out_dir: Path, seed_file: Path | None = None) 
     finally:
         api.close()
 
-    if not hasattr(api, "release"):
+    if api.dry_run:
         return None
 
     observed = observations(a_path, b_path, a_report, b_report, a_errors, b_errors)
@@ -768,19 +693,25 @@ def run_pairs(
     out=print,
     seed_file: Path | None = None,
 ) -> list[dict | None]:
+    for spec in specs:
+        validate_spec(spec, check_names=seed_file is None)
     records = []
     for spec in specs:
         out(f"# spec: {spec['id']} (seed {spec['seed']})")
-        api = DryRunApi(out=out) if dry_run else CatiaApi(out=out)
+        recorder = Recorder(out) if dry_run else None
+        api = CatiaApi(out=out, recorder=recorder)
         records.append(execute_pair(api, spec, out_dir, seed_file=seed_file))
         out("")
     return records
 
 
 def make_seed(seed: str, out_dir: Path, *, dry_run: bool, out=print) -> None:
-    api = DryRunApi(out=out) if dry_run else CatiaApi(out=out)
+    recorder = Recorder(out) if dry_run else None
+    api = CatiaApi(out=out, recorder=recorder)
     build_seed(api, seed)
-    api.update()
+    errors = api.update()
+    if errors:
+        raise SpecError(f"seed {seed} did not update: {'; '.join(errors)}")
     path = Path(out_dir) / f"seed-{seed}.CATPart"
     api.save_as(path)
     api.close()

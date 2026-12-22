@@ -40,8 +40,16 @@ def test_dry_run_over_all_specs_is_stable() -> None:
     assert text == second.getvalue()
     for spec in specs:
         assert f"# spec: {spec['id']}" in text
-    assert "part.shape_factory.add_new_pad" in text
-    assert "doc.save_as(" in text
+    assert "shape_factory.add_new_pad" in text
+    assert "save_as(" in text
+
+
+def test_dimension_dry_run_prints_the_limit_call() -> None:
+    specs = generator.load_specs(generator.DEFAULT_SPECS)
+    spec = generator.spec_by_id(specs, "dim-pad-thickness-plate")
+    out = io.StringIO()
+    generator.run_pairs([spec], dry_run=True, out_dir=Path("unused"), out=out.write)
+    assert 'first_limit.dimension.valuate_from_string("15.0mm")' in out.getvalue()
 
 
 def test_unknown_change_kind_fails() -> None:
