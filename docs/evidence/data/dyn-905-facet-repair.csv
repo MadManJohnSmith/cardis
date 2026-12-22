@@ -13,6 +13,7 @@ sha12,path,result_before,result_after,faces_before,faces_after,planes_before,pla
 26ff109400d0,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SEPARATION/Billes.CATPart,exact_ok,exact_ok,416,8,256,0,160,0,0,0,0,8,0,0,400,0
 288303635e4f,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SEPARATION/Bague centrale .CATPart,exact_ok,exact_ok,177,10,144,2,21,3,12,4,0,0,0,1,40,0
 2ae2751fc4ed,corpus/SSadayuki/B31CAADoc/online/CAAEhiUseCases/samples/plug.CATPart,rule3,rule3,20,20,20,20,0,0,0,0,0,0,0,0,0,0
+2b7d5e73dd24,corpus/povdoigt/SP-02/CATIA/catia_lucas/SP02_BETA/SP02_BETA_BAGUE_0.CATPart,rule2,exact_ok,151,20,121,9,30,6,0,3,0,0,0,2,112,0
 356c3a7daada,corpus/SSadayuki/B31CAADoc/sample/CAAElecDeviceItf.edu/CNext/resources/graphic/PN-15122000-1655.CATPart,exact_ok,exact_ok,95,63,64,32,29,29,2,0,0,0,0,2,35,1
 36facaacfa14,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_ALPHA/Document.CATPart,exact_ok,exact_ok,299,227,252,172,47,47,0,8,0,0,0,0,0,0
 3d9cb9548b01,corpus/dolganin/SO_SPIDAR300/spidar300/robot/cad/Electronica/Raspberry pi - model B/471510001_HDMI.CATPart,exact_ok,exact_ok,1164,1155,952,935,212,220,0,0,0,0,0,0,17,0

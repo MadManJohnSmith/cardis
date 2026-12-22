@@ -31,7 +31,7 @@ faces, and the result counts only if it is not a refusal. A part with no false
 face does not run twice, and its STEP file does not change. Only the E5 records
 are used, because no plane is read in the framed ones.
 
-The CSV has the 70 Dev parts where the writer finds such facets. They come from
+The CSV has the 71 Dev parts where the writer finds such facets. They come from
 a search of the exact parts of #1184, the parts that #1202 brings to the end of
 the writer, and the ones that OCCT refuses today, on top of #1202. A part that
 the writer refuses in all its tries cannot change, so it is not in the search.
@@ -55,20 +55,21 @@ python scripts/triage/build_dyn905_facet_repair.py --check
 <!-- dyn-905:result-table:begin (written by the builder from the CSV; do not edit) -->
 | | facets | repaired |
 |---|---:|---:|
-| parts | 70 | 70 |
-| exact STEP | 65 | 67 |
-| parts with a false face | 59 | 4 |
-| false faces | 2305 | 35 |
-| faces | 12472 | 9525 |
-| planes | 9319 | 6501 |
-| cylinders | 2629 | 2297 |
-| cones | 299 | 380 |
+| parts | 71 | 71 |
+| exact STEP | 65 | 68 |
+| parts with a false face | 60 | 4 |
+| false faces | 2417 | 35 |
+| faces | 12623 | 9545 |
+| planes | 9440 | 6510 |
+| cylinders | 2659 | 2303 |
+| cones | 299 | 383 |
 | spheres | 86 | 149 |
-| tori | 137 | 196 |
+| tori | 137 | 198 |
 <!-- dyn-905:result-table:end -->
 
-**No part is lost, and two are gained:** `5ec5c865235e` and `d8c1bbc27d9f`, which
-fail Rule 2 and Rule 3 with their facets. Three parts fail before and after.
+**No part is lost, and three are gained:** `2b7d5e73dd24`, `5ec5c865235e` and
+`d8c1bbc27d9f`, which fail Rule 2 or Rule 3 with their facets. Three parts fail
+before and after.
 
 **Almost every false face is gone.** The two `Billes.CATPart` (`26ff109400d0` and
 `c56e46173d4d`) had 416 faces for eight balls, and now they have eight, all of
