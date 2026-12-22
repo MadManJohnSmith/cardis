@@ -14,7 +14,11 @@ status ``missing`` / ``other-bytes`` and is not read further.
 Usage::
 
     PYTHONPATH=src python3 scripts/triage/n265_stream_pieces_census.py \\
-        --corpus-root <root> --out <csv> [--jobs 4] [--max-bytes N]
+        --corpus-root <root> [--out <csv>] [--jobs 4] [--max-bytes N]
+    python3 scripts/triage/n265_stream_pieces_census.py --check
+
+``--check`` needs no corpus: it counts the committed rows and refuses a part
+that stops passing L2 or whose closed mesh opens.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ import argparse
 import csv
 import hashlib
 import sys
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
@@ -35,6 +40,7 @@ from catpart.geometry.errors import ExportError  # noqa: E402
 from catpart.stream_pieces import rebuild_streams  # noqa: E402
 
 MANIFEST = ROOT / "manifests" / "corpus-manifest.csv"
+OUT = ROOT / "docs" / "evidence" / "data" / "dyn-884-stream-pieces-parts.csv"
 ARM = ("l2", "failed_check", "error_class", "vertices", "triangles", "open_edges", "closed")
 FIELDS = (
     "sha256",
@@ -101,14 +107,35 @@ def census_row(job: tuple[str, dict]) -> dict:
     }
 
 
+def check(path: Path = OUT) -> int:
+    with path.open(newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    bad = [
+        f"{row['sha256'][:12]}: worse on the rebuilt bytes"
+        for row in rows
+        if (row["raw_l2"] == "pass" and row["rebuilt_l2"] != "pass")
+        or (row["raw_closed"] == "True" and row["rebuilt_closed"] != "True")
+    ]
+    status = Counter(row["status"] for row in rows)
+    changed = sum(row["mesh"] == "changed" for row in rows)
+    print(f"{len(rows)} parts: {dict(sorted(status.items()))}, {changed} meshes change")
+    print("\n".join(bad), end="\n" if bad else "")
+    return 1 if bad else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--corpus-root", type=Path, required=True)
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--corpus-root", type=Path)
+    parser.add_argument("--out", type=Path, default=OUT)
+    parser.add_argument("--check", action="store_true")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--min-bytes", type=int, default=0, help="skip smaller parts")
     parser.add_argument("--max-bytes", type=int, help="skip larger parts (a quick look)")
     args = parser.parse_args()
+    if args.check:
+        return check()
+    if args.corpus_root is None:
+        parser.error("--corpus-root is needed without --check")
     with MANIFEST.open(newline="", encoding="utf-8") as handle:
         parts = [
             row
@@ -130,7 +157,7 @@ def main() -> int:
         writer = csv.DictWriter(handle, FIELDS, restval="", lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
-    return 0
+    return check(args.out)
 
 
 if __name__ == "__main__":
