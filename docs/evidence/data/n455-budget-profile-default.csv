@@ -1,0 +1,16 @@
+part_id,selection,profiler,status,refusal,timed_out,timeout_stage,stage,calls,total_ms
+ab1c7b09f52a9658831c4bcba18fa8c6ff2cfc90997f060f22cca2bf4fd546c0,default,stages,emitter_refused,fit-budget-exceeded,0,,mesh-export,1,19034.546963
+ae85fae7b1e69dbd88f1ae1b2f4f416aa0fdbc4f1f9a13bbe2b47b39ab352195,default,stages,emitter_refused,fit-budget-exceeded,0,,mesh-export,1,29242.590648
+ccbb7862d8b280b5781a3365d430ee8140595b81f2e61312e04e913af516c64e,default,stages,emitter_refused,fit-budget-exceeded,0,,mesh-export,1,18926.664331
+d594d37ad093893fdbdbfb42c469a9e8b1f59946379c14d719dc0cf9dd283589,default,stages,emitter_refused,corner-refit-residual-exceeded,0,,refine-face-groups,1,3309.730252
+d594d37ad093893fdbdbfb42c469a9e8b1f59946379c14d719dc0cf9dd283589,default,stages,emitter_refused,corner-refit-residual-exceeded,0,,fit:cylinder,21,1610.497619
+d594d37ad093893fdbdbfb42c469a9e8b1f59946379c14d719dc0cf9dd283589,default,stages,emitter_refused,corner-refit-residual-exceeded,0,,fit:cone,4,1458.994850
+d594d37ad093893fdbdbfb42c469a9e8b1f59946379c14d719dc0cf9dd283589,default,stages,emitter_refused,corner-refit-residual-exceeded,0,,fit:torus,1,225.520683
+d594d37ad093893fdbdbfb42c469a9e8b1f59946379c14d719dc0cf9dd283589,default,stages,emitter_refused,corner-refit-residual-exceeded,0,,mesh-export,1,199.591164
+d594d37ad093893fdbdbfb42c469a9e8b1f59946379c14d719dc0cf9dd283589,default,stages,emitter_refused,corner-refit-residual-exceeded,0,,step-render,1,143.929759
+d594d37ad093893fdbdbfb42c469a9e8b1f59946379c14d719dc0cf9dd283589,default,stages,emitter_refused,corner-refit-residual-exceeded,0,,shell-closure,1,125.878190
+d594d37ad093893fdbdbfb42c469a9e8b1f59946379c14d719dc0cf9dd283589,default,stages,emitter_refused,corner-refit-residual-exceeded,0,,exact-solid-build,2,68.358365
+d594d37ad093893fdbdbfb42c469a9e8b1f59946379c14d719dc0cf9dd283589,default,stages,emitter_refused,corner-refit-residual-exceeded,0,,fit:plane,244,44.105464
+d594d37ad093893fdbdbfb42c469a9e8b1f59946379c14d719dc0cf9dd283589,default,stages,emitter_refused,corner-refit-residual-exceeded,0,,merge-groups,2,8.465529
+d594d37ad093893fdbdbfb42c469a9e8b1f59946379c14d719dc0cf9dd283589,default,stages,emitter_refused,corner-refit-residual-exceeded,0,,fit:sphere,1,7.644890
+d594d37ad093893fdbdbfb42c469a9e8b1f59946379c14d719dc0cf9dd283589,default,stages,emitter_refused,corner-refit-residual-exceeded,0,,split-components,6,1.782940
