@@ -61,8 +61,8 @@ faces, 12 read, `partial`. Reading a stream that is stored in pieces is #1147.
 
 **The reader that this one replaces put every point in the wrong place.** It
 took the points to start 8 bytes after their count, and they start 16 bytes
-after it. Each point was made of the third coordinate of one point and the
-first two of the next. No triangle of the 14 parts that it exported has the
+after it. Each point was made of the last two coordinates of one point and the
+first of the next. No triangle of the 14 parts that it exported has the
 points of a triangle of the new mesh (`old_in_place`). These parts passed L2
 because L2 asks for a mesh that is not empty and is manifold, not for the
 right shape.

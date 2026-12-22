@@ -356,8 +356,8 @@ def quality_block(summary: dict) -> dict:
     guard_refused = 0
     face_gp_block = summary.get("bagrep_face_gp") or {}
     # A declared face that was not read, or that failed the gate, is lost too.
-    guard_refused += face_gp_block.get("guard_refused", 0) + (
-        face_gp_block.get("declared_faces", 0) - face_gp_block.get("sub_records_gated", 0)
+    guard_refused += face_gp_block.get("guard_refused", 0) + max(
+        0, face_gp_block.get("declared_faces", 0) - face_gp_block.get("sub_records_gated", 0)
     )
     seebody_block = summary.get("seebody_gp") or {}
     guard_refused += seebody_block.get("records_total", 0) - seebody_block.get(

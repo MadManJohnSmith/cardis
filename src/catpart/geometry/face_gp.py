@@ -80,7 +80,6 @@ TAIL_BYTES = 9
 
 _U32 = struct.Struct("<I")
 _HEADER = struct.Struct("<4I")
-_F3 = struct.Struct("<3f")
 
 
 @dataclasses.dataclass(frozen=True)
