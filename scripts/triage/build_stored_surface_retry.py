@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the CSV and the Result table of dyn-900 (#1202).
+"""Build the CSVs and the Result table of dyn-900 (#1202).
 
 ``--measure CORPUS_ROOT SHA12 ...`` emits Dev parts of the manifest and
 replaces their rows in ``docs/evidence/data/dyn-900-stored-surface-retry.csv``.
@@ -11,7 +11,7 @@ Run::
 
     python scripts/triage/build_stored_surface_retry.py --measure ROOT SHA12 [SHA12 ...]
     python scripts/triage/build_stored_surface_retry.py --ab docs/evidence/data/ab-X-Y-L.csv
-    python scripts/triage/build_stored_surface_retry.py          # the table of the note
+    python scripts/triage/build_stored_surface_retry.py          # the summary and the table of the note
     python scripts/triage/build_stored_surface_retry.py --check  # compare, write nothing
 """
 
@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "manifests/corpus-manifest.csv"
 NOTE = ROOT / "docs/evidence/2026-12-22-dyn-900-stored-surface-retry.md"
 CSV = ROOT / "docs/evidence/data/dyn-900-stored-surface-retry.csv"
+SUMMARY = ROOT / "docs/evidence/data/dyn-900-stored-surface-retry-summary.csv"
 BEGIN = "<!-- dyn-900:result-table:begin (written by the builder from the CSV; do not edit) -->"
 END = "<!-- dyn-900:result-table:end -->"
 FIELDS = (
@@ -190,8 +191,7 @@ def build() -> list[tuple[str, str]]:
         ("of them, with surfaces in the E5 records", sum(r["e5_surfaces"] != "0" for r in second)),
         (
             "of them, with surfaces in the framed records",
-            f"{sum(r['framed_surfaces'] != '0' for r in second)}"
-            " [derived: rows with framed_surfaces over 0]",
+            sum(r["framed_surfaces"] != "0" for r in second),
         ),
         ("faces of those parts on a stored surface", sum(int(r["stored_faces"]) for r in second)),
         (
@@ -216,9 +216,9 @@ def build() -> list[tuple[str, str]]:
     return [(name, str(value)) for name, value in lines]
 
 
-def render_csv(rows: list[dict[str, str]]) -> str:
+def render_csv(rows: list[dict[str, str]], fields: tuple[str, ...] = FIELDS) -> str:
     buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=FIELDS, lineterminator="\n")
+    writer = csv.DictWriter(buf, fieldnames=fields, lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)
     return buf.getvalue()
@@ -244,16 +244,26 @@ def main(argv: list[str] | None = None) -> int:
         measure(Path(args.measure[0]), args.measure[1:])
     if args.ab:
         add_ab(args.ab)
-    note = NOTE.read_text(encoding="utf-8")
-    want = splice(note, build())
+    lines = build()
+    summary = [{"key": key, "value": value} for key, value in lines]
+    want = {
+        SUMMARY: render_csv(summary, ("key", "value")),
+        NOTE: splice(NOTE.read_text(encoding="utf-8"), lines),
+    }
     if args.check:
-        if note != want:
-            print("dyn-900: FAIL, the table of the note is out of date", file=sys.stderr)
+        stale = [
+            path.name
+            for path, text in want.items()
+            if not path.is_file() or path.read_text(encoding="utf-8") != text
+        ]
+        if stale:
+            print(f"dyn-900: FAIL, out of date: {', '.join(stale)}", file=sys.stderr)
             return 1
         print("dyn-900: ok")
         return 0
-    NOTE.write_text(want, encoding="utf-8")
-    print(f"dyn-900: wrote the table of {NOTE.name}")
+    for path, text in want.items():
+        path.write_text(text, encoding="utf-8")
+    print(f"dyn-900: wrote {SUMMARY.name} and the table of {NOTE.name}")
     return 0
 
 

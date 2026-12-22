@@ -1,6 +1,7 @@
 ---
 sources:
   - docs/evidence/data/dyn-900-stored-surface-retry.csv
+  - docs/evidence/data/dyn-900-stored-surface-retry-summary.csv
 ---
 # dyn-900: after a refusal, try again with the surfaces that the file stores (2026-12-22)
 
@@ -32,27 +33,27 @@ Then, only after `unfitted-faces` or `edge-spline-exceeded`:
 **The parts.** The Dev parts of the N-421 census of `unfitted-faces`, the ones with E5 records
 that dyn-888 found in the same refusal, and the ones that ended in `edge-spline-exceeded` in
 dyn-882 and dyn-883. Parts whose public file changed are not in the table, because this
-machine does not have them. Neither are a few of the largest files, whose run had not ended.
+machine does not have them.
 
 ## Result
 
 <!-- dyn-900:result-table:begin (written by the builder from the CSV; do not edit) -->
 | key | value |
 |---|---:|
-| parts | 305 |
+| parts | 313 |
 | before: edge-spline-exceeded | 94 |
 | before: edge-spline-exceeded, after: edge-spline-exceeded | 58 |
 | before: edge-spline-exceeded, after: emitted | 36 |
 | before: emitted | 2 |
 | before: emitted, after: emitted | 2 |
-| before: timeout | 2 |
-| before: timeout, after: timeout | 2 |
-| before: unfitted-faces | 207 |
+| before: timeout | 4 |
+| before: timeout, after: timeout | 4 |
+| before: unfitted-faces | 213 |
 | before: unfitted-faces, after: emitted | 35 |
-| before: unfitted-faces, after: unfitted-faces | 172 |
+| before: unfitted-faces, after: unfitted-faces | 178 |
 | parts that the second try emits | 71 |
 | of them, with surfaces in the E5 records | 48 |
-| of them, with surfaces in the framed records | 23 [derived: rows with framed_surfaces over 0] |
+| of them, with surfaces in the framed records | 23 |
 | faces of those parts on a stored surface | 4135 |
 | faces where another stored surface also fits | 0 |
 | largest distance from one of them to its surface (mm) | 4.3e-04 |
@@ -120,6 +121,7 @@ first refusal stays.
 
 - `docs/evidence/data/dyn-900-stored-surface-retry.csv`, written by
   `scripts/triage/build_stored_surface_retry.py --measure`
+- `docs/evidence/data/dyn-900-stored-surface-retry-summary.csv`, the counts of the table
 - `docs/evidence/data/n421-unfitted-parts-shard-*.csv` and
   `docs/evidence/2026-12-22-dyn-882-n429-generic-bspline-fit.md`, the lists of parts
 - Issues #1202, #846

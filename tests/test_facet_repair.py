@@ -148,6 +148,20 @@ def test_a_result_that_the_writer_refuses_is_not_taken(tmp_path, monkeypatch) ->
     assert calls == 2
 
 
+@pytest.mark.parametrize("name", ["read_e5_surfaces", "stored_pieces"])
+def test_an_error_in_the_search_keeps_the_first_result(
+    tmp_path, monkeypatch, name
+) -> None:
+    def broken(*_args, **_options):
+        raise ValueError(name)
+
+    monkeypatch.setattr(_emitter(), name, broken)
+    export, calls = _emit(tmp_path, monkeypatch, _drum(), _cylinder(RADIUS))
+    assert export.refusal is None
+    assert _count(export, "PLANE") == SEGMENTS + 2
+    assert calls == 1
+
+
 def _pieces(monkeypatch, vertices, groups, *records):
     _records(monkeypatch, *records)
     refined, fitted = refine_face_groups(vertices, groups, rule1_only=True)

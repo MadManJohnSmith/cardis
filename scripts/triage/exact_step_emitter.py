@@ -503,9 +503,15 @@ def _emit_from_groups(
             base["store_face_fallback"] = store_stats
 
         if e5_surfaces[0]:
-            pieces, flat, owner = stored_pieces(
-                vertices, refined, fitted, *e5_surfaces, tol_mm=tol_mm
-            )
+            try:
+                pieces, flat, owner = stored_pieces(
+                    vertices, refined, fitted, *e5_surfaces, tol_mm=tol_mm
+                )
+            except TimeoutError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - facets stay as they are
+                pieces = []
+                base["facet_error"] = f"{type(exc).__name__}: {exc}"
             if pieces:
                 base["facet_pieces"] = len(pieces)
                 if repair_facets:
@@ -698,9 +704,19 @@ def emit_exact_step(
             except Exception:  # noqa: BLE001 - the index is an optional seed
                 store_circles = ()
         if use_stored_surfaces:
-            stored_surfaces = read_stored_surfaces(data)
+            try:
+                stored_surfaces = read_stored_surfaces(data)
+            except TimeoutError:
+                raise
+            except Exception:  # noqa: BLE001 - only the second try needs them
+                stored_surfaces = ()
         if use_facet_repair:
-            e5_surfaces = read_e5_surfaces(data)
+            try:
+                e5_surfaces = read_e5_surfaces(data)
+            except TimeoutError:
+                raise
+            except Exception:  # noqa: BLE001 - the first result does not need them
+                e5_surfaces = ((), ())
     except TimeoutError:
         # SIGALRM raised by the runner's per-part cap: let it through.
         raise
