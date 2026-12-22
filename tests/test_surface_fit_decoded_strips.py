@@ -162,3 +162,51 @@ def test_a_short_strip_fitted_as_a_cylinder_takes_the_patch() -> None:
     surfaces = [_surface(PARAMS, same_sense=_sense(strip)), cylinder]
     sf._claim_strips(VERTICES, groups, surfaces, 1e-3)
     assert surfaces[1].params is PARAMS
+
+
+def _dome_with_flat(depth: float) -> tuple[list, list[FaceGroup], list]:
+    """A flat ``depth`` under the top of a dome, inside a ring of its strips."""
+    side = (0.0, 40.0 / 3.0, 80.0 / 3.0, 40.0)
+
+    def bump(t: float) -> float:
+        return 1.0 - 0.6 * ((t - 20.0) / 20.0) ** 2
+
+    dome = {
+        "u_degree": 3,
+        "v_degree": 3,
+        "control_points": tuple(
+            tuple((x, y, 5.0 * bump(x) * bump(y)) for y in side) for x in side
+        ),
+        "u_knots": (0.0, 1.0),
+        "v_knots": (0.0, 1.0),
+        "u_multiplicities": (4, 4),
+        "v_multiplicities": (4, 4),
+    }
+    level = surface_evaluate(dome, 0.5, 0.5)[2] - depth
+    count, rim, outer = 24, [], []
+    for step in range(count):
+        c, s = (f(2.0 * math.pi * step / count) for f in (math.cos, math.sin))
+        low, high = 0.0, 0.5
+        for _ in range(60):
+            r = 0.5 * (low + high)
+            above = surface_evaluate(dome, 0.5 + r * c, 0.5 + r * s)[2] > level
+            low, high = (r, high) if above else (low, r)
+        rim.append((*surface_evaluate(dome, 0.5 + low * c, 0.5 + low * s)[:2], level))
+        outer.append(surface_evaluate(dome, 0.5 + 1.25 * low * c, 0.5 + 1.25 * low * s))
+    ring = []
+    for k in range(count):
+        j = (k + 1) % count
+        ring += [(k, count + k, count + j), (k, count + j, j)]
+    flat = tuple((0, k, k + 1) for k in range(1, count - 1))
+    plane = dataclasses.replace(
+        _plane(), params={"origin": (0.0, 0.0, level), "normal": (0.0, 0.0, 1.0)}
+    )
+    groups = [_group(0, tuple(ring)), _group(1, flat)]
+    return rim + outer, groups, [_surface(dome), plane]
+
+
+def test_a_flat_cut_into_a_dome_stays_a_plane() -> None:
+    """Its rim is on the dome and it faces the same way, but its middle is not."""
+    vertices, groups, surfaces = _dome_with_flat(0.5)
+    sf._claim_strips(vertices, groups, surfaces, 1e-3)
+    assert surfaces[1].entity == "PLANE"
