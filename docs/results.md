@@ -14,7 +14,7 @@ to the committed evidence behind it.
 | **L1** metadata and containers (`catpart-inspect`) | **1,745/1,751** Dev files (99.66%) · held-out **73/73** | run `20261212T020324Z-9a461f`, 2026-12-12 | [format docs](format/README.md) |
 | **L2** mesh export (`catpart-export`, binary PLY) | **1,280/1,381** Dev parts (92.69%) · held-out **61/61** | run `20261212T020324Z-9a461f`, 2026-12-12 | [run note](evidence/2026-12-11-l2-full-xyz-run.md) |
 | **L2** on never-seen parts (held-out v2, 26 owners) | **292/319 (91.54%)** | run `20261129T180334Z-7897bb`, 2026-11-29 | [held-out v2](design/heldout-v2.md) |
-| **Python ≡ Rust ≡ WASM** parity | native Rust **3,266/3,266**, browser WASM **1,442/1,442** parts; no longer current for Rust: 1,362/1,381 Dev parts match on 2026-12-15 (19 mismatches: 14 with the `e5_planar_body` key only in Python, 5 with a different `triangle_count`) | `93760ce`, 2026-11-29; recheck 2026-12-15 | [parity](evidence/2026-11-29-phase3-dup-pin-ablation.md#3-parity-on-the-full-corpus-agentvm2) · [dyn-829](evidence/2026-12-15-dyn-829-n603-polyline-display.md#parity) |
+| **Python ≡ Rust ≡ WASM** parity | native Rust **3,266/3,266**, browser WASM **1,442/1,442** parts. A WASM build of `main` matches Python on **1,376/1,381** Dev parts on 2026-12-21; the other 5 have a different `triangle_count` ([#1141](https://github.com/MadManJohnSmith/cardis/issues/1141)). The viewer on the site still ships an older build | `93760ce`, 2026-11-29; `3b75566`, 2026-12-21 | [parity](evidence/2026-11-29-phase3-dup-pin-ablation.md#3-parity-on-the-full-corpus-agentvm2) · [rows of 2026-12-21](evidence/data/wasm-parity-2026-12-21-dev.csv) (they compare the triangle arrays; [dyn-829](evidence/2026-12-15-dyn-829-n603-polyline-display.md#parity) found that the count differs) |
 | **L3** B-rep construct coverage | **23/23** classes resolved: 14 decoded · 3 negative · 6 open | Phase 7 close, 2026-11-18 | [close-out](evidence/2026-11-18-phase7-close.md) |
 | **Exact STEP solids** (research, opt-in) | **609/1,381** Dev parts (44.10%) | N-401, 2026-12-13 | [progress](exact-step-progress.md) |
 | **CATIA face fidelity** on TR-1700 (Issue #83) | **0/9** STEP files above 50% matched faces (target 5/9) | wave-6 re-eval, 2026-12-07 | [note](evidence/2026-12-07-issue83-wave6-reeval.md) |
@@ -66,7 +66,27 @@ only on the parts they touch, with no exact part lost: N-428 (+2), N-475 (+4)
 and N-472 (+4) ([N-428](evidence/2026-12-13-n428-store-seed-faces.md),
 [N-475](evidence/2026-12-14-n475-bspline-loops.md),
 [N-472](evidence/2026-12-14-n472-closed-chain-split.md)). The whole-Dev figure
-stays 609/1,381 until a full run measures it again.
+stays 609/1,381 until a full run measures it again. On 2026-12-21 two more
+changes merged, also with no exact part lost:
+
+- the seams, corners and caps of N-452, N-453 and N-454: +10 over the 675
+  parts that had a STEP file ([N-452](evidence/2026-12-21-n452-kernel-invalid-wires.md),
+  [N-453 and N-454](evidence/2026-12-21-n453-n454-seam-and-caps.md));
+- every record of the clean facet route: +36 over its 112 parts and 33 more
+  ([dyn-863](evidence/2026-12-21-dyn-863-clean-store-facets.md)).
+
+**L2 after run `20261212T020324Z-9a461f`.** Four changes merged on 2026-12-21,
+each compared over the 1,381 Dev parts with no part lost:
+
+| Change | L2 | Comparison |
+|---|---:|---|
+| E5 index inside `CATTTRSCont` ([dyn-857](evidence/2026-12-21-dyn-857-e5-catttrscont-index.md)) | +2 | [rows](evidence/data/ab-27da570-98bb8e8-all-dev.csv) |
+| Face records of `CATSurfacicRep` ([dyn-858](evidence/2026-12-21-dyn-858-face-gp-law.md)) | +2 | [rows](evidence/data/ab-95969ad-b7cfa0d-all-dev.csv) |
+| Early-V5 record chain ([N-220](evidence/2026-12-21-c810-early-brep.md)) | +8 | [rows](evidence/data/ab-ca60870-54bda46-all-dev.csv) |
+| `0xf1` fillets of kind 2 ([dyn-862](evidence/2026-12-21-dyn-862-n250-f1-kind2-route.md)) | +1 | [rows](evidence/data/ab-609dbd3-f68b228-all-dev.csv) |
+
+1,293 parts pass in the last of them. The published rate stays 1,280/1,381
+until the owner's fitness run accepts a new row.
 
 
 ## What an L2 pass means: quality breakdown

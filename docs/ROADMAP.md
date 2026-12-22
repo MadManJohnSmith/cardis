@@ -21,7 +21,7 @@ exact B-rep are out of scope of the closed plan.
 |---|---|---|
 | L0 | Public corpus + byte-level triage with reproducible evidence | done (Phase 0/1) |
 | L1 | Container/section map, metadata, container inventory, names | done (Phase 3, 2026-11-08) |
-| L2 | Renderable meshes; **faceted STEP (triangle mesh, not exact B-rep)** | done (Phase 4, 2026-11-13); now 1,280/1,381 Dev |
+| L2 | Renderable meshes; **faceted STEP (triangle mesh, not exact B-rep)** | done (Phase 4, 2026-11-13); now 1,280/1,381 Dev (accepted run of 2026-12-12). Merged on 2026-12-21 and not in that rate yet: +13 ([results](results.md)) |
 | Phase 5 | Part viewer: client-side `.CATPart` parsing in WebAssembly, WebGL render | done (2026-11-14) |
 | Phase 6 | Assembly viewer: client-side `.CATProduct` parsing, instancing, 3D placement | done (2026-11-16) |
 | L3 | B-rep constructs: topology graph + **faceted STEP (not exact B-rep)** | done (Phase 7, 2026-11-18): 14 decoded · 3 negative · 6 open |
