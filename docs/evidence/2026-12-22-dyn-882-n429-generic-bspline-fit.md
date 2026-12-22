@@ -2,6 +2,7 @@
 sources:
   - docs/evidence/data/dyn-882-n429-generic-bspline-fit.csv
   - docs/evidence/data/dyn-882-n429-parts.csv
+  - docs/evidence/data/n401-dev-parts.csv
 ---
 # dyn-882: two fits that Rule 1 refuses hid 8 exact parts on Dev (2026-12-22)
 
@@ -76,16 +77,18 @@ python scripts/triage/build_dyn882_n429_generic_bspline_fit.py --check
 
 - **242 parts took at least one of the two fits, and none of them was exact.**
   Without the fits, 8 of them are exact. No part is lost.
-- The table counts 9 gained parts. The ninth, `89d0279a1f27`, took neither fit:
-  it finishes close to the time limit, and it was also exact in an earlier run
-  of the base exporter. It is not a gain of this change.
+- The table counts 9 gained parts. In the ninth, `89d0279a1f27`, neither fit
+  found a surface: it finishes close to the time limit, and it was already exact
+  in N-401 (`n401-dev-parts.csv`). It is not a gain of this change.
 - The 16 Rule 1 failures are gone. Of those parts, 15 now refuse as
   `unfitted-faces` before the validation, and one is exact.
 - `edge-spline-exceeded` falls from 142 parts to 91. Of the parts that leave it,
   44 now show their real cause, `unfitted-faces`, 7 are exact, and one reaches
   the validation and fails Rule 3. One part comes in from `unsupported-surface`.
-- Total emit time falls from 31,330 s to 30,074 s. The two fits took 6,308 [derived: 4121 + 2187] s;
-  most of that time now goes to the search in the B-spline records of the file.
+- Total emit time falls from 31,330 s to 30,074 s, and from 19,930 s to 18,714 s
+  over the 1,343 parts without a timeout. That is less than the
+  6,308 [derived: 4121 + 2187] s of the two fits, because the later steps now
+  have more work. The CSVs do not time those steps one by one.
 
 The exporter now skips both fits (`rule1_only=True` in `refine_face_groups`).
 The early refusal that #855 proposed, `fitted-bspline-not-rule1`, is not needed:
