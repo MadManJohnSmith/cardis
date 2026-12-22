@@ -1,6 +1,6 @@
 # Model routing — matriz modelo → tarea / nivel de pensamiento
 
-> Síntesis para rutear trabajo en `catpart-parser`. Autocontenido: un agente nuevo
+> Síntesis para rutear trabajo en CARDIS (`MadManJohnSmith/cardis`). Autocontenido: un agente nuevo
 > puede rutear sin leer las 4 notas de research, pero cada afirmación clave cita la
 > sección de la nota (o el hecho empírico) que la sustenta. Fuentes: las 4 notas
 > en `docs/evidence/2026-12-12-model-research-{beam,iceman,muse-ember,savant}.md`

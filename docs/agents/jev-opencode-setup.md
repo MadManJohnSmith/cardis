@@ -164,7 +164,7 @@ jev-decide classify \
 
 ---
 
-## 5. Ruta B — OpenCode System One (la que usa catpart-parser)
+## 5. Ruta B — OpenCode System One (la que usa CARDIS)
 
 Esta es la ruta de `scripts/triage/jev_arbiter.py` y del benchmark S8/L5. No necesita OpenRouter ni TypeSafe; usa la key de OpenCode.
 
@@ -253,13 +253,13 @@ Lecturas importantes:
 
 - **`choice`** ya viene elegida y con `probabilities`; `confidence` es la del modelo.
 - **`noul`** es una **probabilidad** (0.2 = no escalar); el cliente decide `>= 0.5`.
-- **`score`** es **continuo en [0, N-1]** (`0.03`), no un entero 1–5. El harness de catpart-parser mapea `risk = round(score) + 1` y lo acota a 1–5.
+- **`score`** es **continuo en [0, N-1]** (`0.03`), no un entero 1–5. El harness de CARDIS mapea `risk = round(score) + 1` y lo acota a 1–5.
 - **`usage.cost`** es el coste de lista; en free es 0. Revisa `usage.opencode.billing_source`.
 - La respuesta puede variar ligeramente entre llamadas (`noul` 0.19 vs 0.2): no escribas tests de igualdad exacta.
 
 ### 5.4 Reutilizar el cliente de triage
 
-Para el corpus de catpart-parser, no escribas otro cliente: usa el que ya existe.
+Para el corpus de CARDIS, no escribas otro cliente: usa el que ya existe.
 
 ```bash
 python3 scripts/triage/run_triage.py \
@@ -363,7 +363,7 @@ No probado en esta máquina: una llamada real de la **ruta A** (OpenRouter/TypeS
 - Claves **fuera del repo**, permisos `600`; nunca en `AGENTS.md`, chats, logs ni commits.
 - `/tmp/oc_key.txt` es transitorio: al reiniciar desaparece. Si el triage pasa a producción, muévela al almacén de secretos del host.
 - Las llamadas reales **cuestan**; el free tier puede agotarse o desaparecer. No hay fallback automático.
-- No envíes datos privados sin aprobación. El harness de catpart-parser envía solo features compactas, nunca el binario.
+- No envíes datos privados sin aprobación. El harness de CARDIS envía solo features compactas, nunca el binario.
 - Registra estado, latencia y coste; no registres cuerpos con credenciales.
 - Un error del proveedor no es permiso para cambiar de servicio ni para simular y presentarlo como Jev.
 

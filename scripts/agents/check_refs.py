@@ -58,7 +58,7 @@ from pathlib import Path
 from check_pr_body import body_from_event
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_REPO = "MadManJohnSmith/catpart-parser"
+DEFAULT_REPO = "MadManJohnSmith/cardis"
 LINE_SLACK = 5
 EXTENSIONS = frozenset(
     "py pyi rs md csv json jsonl toml yml yaml txt sh js mjs ts html css lock cfg ini svg wasm".split()

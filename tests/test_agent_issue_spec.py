@@ -254,7 +254,7 @@ def test_cli_fetches_the_body_with_gh_api(monkeypatch, capsys):
     monkeypatch.setattr(issue_spec.subprocess, "run", fake_run)
     assert issue_spec.main(["935"]) == 0
     assert calls == [
-        ["gh", "api", "repos/MadManJohnSmith/catpart-parser/issues/935", "--jq", '.body // ""']
+        ["gh", "api", "repos/MadManJohnSmith/cardis/issues/935", "--jq", '.body // ""']
     ]
     assert json.loads(capsys.readouterr().out)["blocked_by"] == [935]
 

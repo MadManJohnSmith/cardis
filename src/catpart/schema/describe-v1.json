@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/catpart-parser/main/src/catpart/schema/describe-v1.json",
+  "$id": "https://raw.githubusercontent.com/MadManJohnSmith/cardis/main/src/catpart/schema/describe-v1.json",
   "title": "catpart.describe description, schema v1",
   "description": "Output of catpart.describe.describe: one structured, honest description of a CATIA V5 .CATPart/.CATProduct assembled only from trusted decoders. Every section names its decoder `source` and its `confidence` (confirmed | candidate | inference | assumption | negative | unknown); a section that cannot be decoded is null and its reason is recorded in `absent`; gaps the file cannot close are listed in `known_unknowns`. No semantics are invented: feature-type meaning, parameter units/owners and constraint operands are null with their documented-negative reasons.",
   "type": "object",

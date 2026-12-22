@@ -9,7 +9,7 @@ substring patterns (or every missing row with ``--all-missing``),
 verifying each download against the manifest sha256 (the same rule
 ``redownload_corpus.py`` applies corpus-wide).
 
-Usage (from a clone of MadManJohnSmith/catpart-parser):
+Usage (from a clone of MadManJohnSmith/cardis):
 
     python3 -I scripts/triage/download_corpus_subset.py [pattern ...]
 

@@ -23,7 +23,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "agents" / "check_ready.py"
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "check_ready" / "issues-ready-for-agent.json"
-REPO = "MadManJohnSmith/catpart-parser"
+REPO = "MadManJohnSmith/cardis"
 NOW = datetime(2026, 12, 15, 12, 0, 0, tzinfo=UTC)
 
 

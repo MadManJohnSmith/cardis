@@ -28,7 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import claim  # noqa: E402
 
-DEFAULT_REPO = "MadManJohnSmith/catpart-parser"
+DEFAULT_REPO = "MadManJohnSmith/cardis"
 BRANCH_RE = re.compile(rf"agent/({claim.AGENT_ID_RE.pattern})/\d+-")
 COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
 CLOSES_RE = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b", re.I)
