@@ -32,6 +32,7 @@ Evidence: docs/evidence/2026-12-21-dyn-858-face-gp-law.md.
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import math
 import struct
 
@@ -200,7 +201,7 @@ def _read_record(data, start: int, end: int) -> SubRecord:
         sub,
         length=body.end - start,
         closed_exact=body.closed,
-        indices=body.corners + sum(body.strips, ()) + sum(body.fans, ()),
+        indices=tuple(itertools.chain(body.corners, *body.strips, *body.fans)),
         triangles=tuple(triangles),
         normal=(
             struct.unpack_from("<3h", data, start + NORMAL_AT) if flag == FLAG_FACE_GP else None

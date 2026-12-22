@@ -73,6 +73,7 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts/triage"))
 DATA = ROOT / "docs/evidence/data"
 NOTE = ROOT / "docs/evidence/2026-12-15-dyn-842-no-e5-topology-verdicts.md"
 VERDICTS = DATA / "dyn-842-no-e5-topology-verdicts.csv"

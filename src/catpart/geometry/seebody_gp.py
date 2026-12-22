@@ -38,7 +38,8 @@ reference to a point that writes nothing is the point before it. A run of
 those at the start of a node is the initial state, the origin, which joins the
 points only when a record uses it.
 
-A node whose points do not fit its own counts is skipped. In a node, a record
+A node whose points do not fit its own counts is skipped, and a part with
+``MAX_BAD_NODES`` of those is refused. In a node, a record
 that does not fit its counts or does not end with its attribute ends the walk:
 the faces that were declared and not read are counted (``records_total``
 against ``records_exact_close``). A face that reads but does not pass the
@@ -70,6 +71,11 @@ SHAPES = {0: 3, 1: 0, 2: 1, 3: 2}
 #: inside a part-scale envelope before the LCP table's slot list is built.
 MAX_VERTS = 3_000_000
 MAX_FACES = 1_000_000
+
+#: Heads whose points do not fit, in one part. No available Dev part has more
+#: than one. Each can cost a read of the rest of the part, so a part with this
+#: many is corrupt and is refused.
+MAX_BAD_NODES = 16
 
 NODE_MAGIC = b"\x04\x04\xfd\xff\x00\x00\x00\x01\x00"
 #: The two bytes before the counts of a node.
@@ -111,18 +117,25 @@ def _read_p1g(data: bytes, p: int) -> tuple[int, int]:
 
 
 @dataclasses.dataclass(frozen=True)
-class _Node:
+class _Head:
     n_verts: int
     n_faces: int
+    full_write: bool
+    points_at: int
+
+
+@dataclasses.dataclass(frozen=True)
+class _Node:
     #: ``(shape, point)`` per declared point; ``None`` writes nothing.
     elems: list
-    full_write: bool
-    #: The first face record; ``None`` when the normals do not fit.
+    #: Where the points end: the search for the next node goes on from here.
+    end: int
+    #: The first face record; ``None`` when no layout of the normals has one.
     first_face: int | None
 
 
-def _node_at(data: bytes, start: int) -> _Node | None:
-    """The node at ``start``, or ``None`` when its points do not fit."""
+def _head_at(data: bytes, start: int) -> _Head | None:
+    """The head of a node at ``start``, or ``None`` when it is not one."""
     p = start + COUNTS_AT
     if data[p : p + 2] != b"\xff\xff":
         return None
@@ -136,27 +149,30 @@ def _node_at(data: bytes, start: int) -> _Node | None:
     n_faces, p = _read_p1g(data, p)
     if not 0 < n_floats <= 3 * MAX_VERTS or n_floats % 3 or n_faces > MAX_FACES:
         return None
-    if data[p] != 0 or data[p + 9 : p + 13] != CGR_HEADER_SIG:
+    if data[p] != 0 or data[p + 9 : p + 13] != CGR_HEADER_SIG or data[p + 13] > 1:
         return None
-    n_verts = n_floats // 3
-    full_write = data[p + 13] == 1
-    if data[p + 13] > 1:
-        return None
-    region = (_all_points if full_write else _shaped_points)(data, p + 14, n_verts)
+    return _Head(n_floats // 3, n_faces, data[p + 13] == 1, p + 14)
+
+
+def _find_cgr_nodes(data: bytes, pos: int) -> _Head | None:
+    """The first node head from ``pos`` on."""
+    while (start := data.find(NODE_MAGIC, pos)) >= 0:
+        head = _try(_head_at, data, start)
+        if head is not None:
+            return head
+        pos = start + len(NODE_MAGIC)
+    return None
+
+
+def _node_at(data: bytes, head: _Head) -> _Node | None:
+    """The node after ``head``, or ``None`` when its points do not fit."""
+    read = _all_points if head.full_write else _shaped_points
+    region = read(data, head.points_at, head.n_verts)
     if region is None:
         return None
-    elems, p = region
-    return _Node(n_verts, n_faces, elems, full_write, _try(_after_normals, data, p, n_verts))
-
-
-def _find_cgr_nodes(data: bytes, pos: int) -> tuple[_Node, int] | None:
-    """The first node from ``pos`` on, with the offset after its magic."""
-    while (start := data.find(NODE_MAGIC, pos)) >= 0:
-        pos = start + len(NODE_MAGIC)
-        node = _try(_node_at, data, start)
-        if node is not None:
-            return node, pos
-    return None
+    elems, end = region
+    first_face = _try(_first_face, data, end, head.n_verts) if head.n_faces else None
+    return _Node(elems, end, first_face)
 
 
 def _shaped_points(data: bytes, tab_start: int, n_verts: int):
@@ -202,11 +218,25 @@ def _all_points(data: bytes, start: int, n_verts: int):
     return [(0, point) for point in points], end
 
 
-def _after_normals(data: bytes, p: int, n_verts: int) -> int | None:
-    """Where the face records start: after the texture coordinates and normals.
+def _width(n_verts: int) -> int:
+    """The bytes of a reference to one of ``n_verts`` points."""
+    return 1 if n_verts <= 255 else 2
+
+
+def _first_face(data: bytes, p: int, n_verts: int) -> int | None:
+    """The first face record: the layout of the normals is the one that has it."""
+    for after in _after_normals(data, p, n_verts):
+        if _try(_face_at, data, after, _width(n_verts)) is not None:
+            return after
+    return None
+
+
+def _after_normals(data: bytes, p: int, n_verts: int) -> list[int]:
+    """Where the texture coordinates and the normals can end.
 
     A normal is stored as x and y (i16, 32767 = 1) and the sign of z. There are
-    two layouts, and the node does not say which one it has:
+    two layouts, and the node does not say which one it has. Short data can fit
+    both, so the caller looks for a face record after each:
 
     - a P1g number of i16 values, the values, and 4 bits per normal: below 6
       the normal writes x and y, from 6 to 11 it writes nothing. The number of
@@ -217,27 +247,27 @@ def _after_normals(data: bytes, p: int, n_verts: int) -> int | None:
     if data[p] == 2:
         p += 8 * n_verts
     elif data[p] != 0:
-        return None
+        return []
     count, p = _read_p1g(data, p + 1)
     if count == 0:
-        return p
+        return [p]
     n = count // 3
     if count % 3 or n > n_verts:
-        return None
+        return []
+    found = []
     n_values, values_at = _read_p1g(data, p)
     table_at = values_at + 2 * n_values
     after = table_at + (n + 1) // 2
     if after <= len(data):
         table = [nibble for byte in data[table_at:after] for nibble in (byte & 15, byte >> 4)]
         if max(table) < 12 and n_values == 2 * sum(nibble < 6 for nibble in table[:n]):
-            return after
+            found.append(after)
     after = p + 4 * n + (n + 7) // 8
-    if after > len(data):
-        return None
-    pairs = struct.iter_unpack("<2h", data[p : p + 4 * n])
-    if any(x * x + y * y > 32769 * 32769 for x, y in pairs):
-        return None
-    return after
+    if after <= len(data):
+        pairs = struct.iter_unpack("<2h", data[p : p + 4 * n])
+        if all(x * x + y * y <= 32769 * 32769 for x, y in pairs):
+            found.append(after)
+    return found
 
 
 class _KeepResolver:
@@ -353,20 +383,25 @@ def _scan(data: bytes) -> SeeBodyScan | None:
     nodes = full_write_nodes = 0
     declared = read = tot_degenerate = 0
 
-    pos = 0
-    while (found_node := _find_cgr_nodes(data, pos)) is not None:
-        node, pos = found_node
+    pos = bad_nodes = 0
+    while (head := _find_cgr_nodes(data, pos)) is not None:
+        node = _try(_node_at, data, head)
+        if node is None:
+            bad_nodes += 1
+            if bad_nodes == MAX_BAD_NODES:
+                return None
+            pos = head.points_at
+            continue
         nodes += 1
-        full_write_nodes += node.full_write
-        declared += node.n_faces
-        width = 1 if node.n_verts <= 255 else 2
+        full_write_nodes += head.full_write
+        declared += head.n_faces
         points: list[tuple[float, float, float]] = []
         resolver = _KeepResolver(node.elems, points)
         guard = mesh.EdgeGuard()
         base, before = len(all_pts), len(all_tris)
         cur = node.first_face
-        for _ in range(node.n_faces if cur is not None else 0):
-            face = _try(_face_at, data, cur, width)
+        for _ in range(head.n_faces if cur is not None else 0):
+            face = _try(_face_at, data, cur, _width(head.n_verts))
             if face is None:
                 break
             read += 1
@@ -387,7 +422,7 @@ def _scan(data: bytes) -> SeeBodyScan | None:
             tot_degenerate += degenerate
         if len(all_tris) > before:
             all_pts.extend(points)
-        pos = max(pos, cur or 0)
+        pos = node.end if cur is None else cur
 
     if not all_tris or not mesh.mesh_stats(all_tris).manifold:
         return None

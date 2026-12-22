@@ -26,6 +26,9 @@ const CGR_HEADER_SIG: &[u8] = b"\xa5\xd4\x68\x53";
 const NO_NAME: u16 = 0xffff;
 const MAX_VERTS: usize = 3_000_000;
 const MAX_FACES: usize = 1_000_000;
+/// Heads whose points do not fit, in one part. A part with this many is
+/// corrupt and is refused, because each can cost a read of the rest of it.
+const MAX_BAD_NODES: usize = 16;
 
 /// One part's compact see-body decode — the twin's
 /// :class:`catpart.geometry.seebody_gp.SeeBodyScan` dataclass.
@@ -126,18 +129,24 @@ fn loop_triangles(
     (out, degenerate)
 }
 
-struct Node {
+struct Head {
     n_verts: usize,
     n_faces: usize,
+    full_write: bool,
+    points_at: usize,
+}
+
+struct Node {
     /// The declared points; ``None`` writes nothing.
     elems: Vec<Option<Point>>,
-    full_write: bool,
-    /// The first face record; ``None`` when the normals do not fit.
+    /// Where the points end: the search for the next node goes on from here.
+    end: usize,
+    /// The first face record; ``None`` when no layout of the normals has one.
     first_face: Option<usize>,
 }
 
-/// The node at ``start``, or ``None`` when its points do not fit.
-fn node_at(data: &[u8], start: usize) -> Option<Node> {
+/// The head of a node at ``start``, or ``None`` when it is not one.
+fn head_at(data: &[u8], start: usize) -> Option<Head> {
     let p = start + COUNTS_AT;
     let head: [u8; 4] = bytes(data, p)?;
     let p = match head {
@@ -153,38 +162,45 @@ fn node_at(data: &[u8], start: usize) -> Option<Node> {
         || n_faces > MAX_FACES
         || *data.get(p)? != 0
         || data.get(p + 9..p + 13)? != CGR_HEADER_SIG
+        || *data.get(p + 13)? > 1
     {
         return None;
     }
-    let n_verts = n_floats / 3;
-    let full_write = match *data.get(p + 13)? {
-        0 => false,
-        1 => true,
-        _ => return None,
-    };
-    let (elems, p) = if full_write {
-        all_points(data, p + 14, n_verts)?
-    } else {
-        shaped_points(data, p + 14, n_verts)?
-    };
-    Some(Node {
-        n_verts,
+    Some(Head {
+        n_verts: n_floats / 3,
         n_faces,
-        elems,
-        full_write,
-        first_face: after_normals(data, p, n_verts),
+        full_write: data[p + 13] == 1,
+        points_at: p + 14,
     })
 }
 
-/// The first node from ``pos`` on, with the offset after its magic.
-fn find_cgr_nodes(data: &[u8], mut pos: usize) -> Option<(Node, usize)> {
+/// The first node head from ``pos`` on.
+fn find_cgr_nodes(data: &[u8], mut pos: usize) -> Option<Head> {
     while let Some(start) = store::find(data, NODE_MAGIC, pos, data.len()) {
-        pos = start + NODE_MAGIC.len();
-        if let Some(node) = node_at(data, start) {
-            return Some((node, pos));
+        let head = head_at(data, start);
+        if head.is_some() {
+            return head;
         }
+        pos = start + NODE_MAGIC.len();
     }
     None
+}
+
+/// The node after ``head``, or ``None`` when its points do not fit.
+fn node_at(data: &[u8], head: &Head) -> Option<Node> {
+    let read = if head.full_write {
+        all_points
+    } else {
+        shaped_points
+    };
+    let (elems, end) = read(data, head.points_at, head.n_verts)?;
+    Some(Node {
+        elems,
+        end,
+        first_face: (head.n_faces > 0)
+            .then(|| first_face(data, end, head.n_verts))
+            .flatten(),
+    })
 }
 
 fn floats(raw: &[u8]) -> impl Iterator<Item = f64> + '_ {
@@ -233,9 +249,22 @@ fn all_points(data: &[u8], start: usize, n_verts: usize) -> Option<Region> {
     Some((points.map(|&point| Some(point.into())).collect(), end))
 }
 
-/// Where the face records start: after the texture coordinates and normals.
-/// The twin's docstring has the two layouts of the normals.
-fn after_normals(data: &[u8], p: usize, n_verts: usize) -> Option<usize> {
+/// The bytes of a reference to one of ``n_verts`` points.
+fn width(n_verts: usize) -> usize {
+    if n_verts <= 255 { 1 } else { 2 }
+}
+
+/// The first face record: the layout of the normals is the one that has it.
+fn first_face(data: &[u8], p: usize, n_verts: usize) -> Option<usize> {
+    after_normals(data, p, n_verts)?
+        .into_iter()
+        .flatten()
+        .find(|&after| face_at(data, after, width(n_verts)).is_some())
+}
+
+/// Where the texture coordinates and the normals can end. The twin's
+/// docstring has the two layouts of the normals.
+fn after_normals(data: &[u8], p: usize, n_verts: usize) -> Option<[Option<usize>; 2]> {
     let p = match *data.get(p)? {
         0 => p,
         2 => p + 8 * n_verts,
@@ -243,7 +272,7 @@ fn after_normals(data: &[u8], p: usize, n_verts: usize) -> Option<usize> {
     };
     let (count, p) = read_p1g(data, p + 1)?;
     if count == 0 {
-        return Some(p);
+        return Some([Some(p), None]);
     }
     let n = count / 3;
     if !count.is_multiple_of(3) || n > n_verts {
@@ -253,21 +282,20 @@ fn after_normals(data: &[u8], p: usize, n_verts: usize) -> Option<usize> {
     // 32-bit usize: a count from the file must not wrap.
     let table_at = n_values.saturating_mul(2).saturating_add(values_at);
     let after = table_at.saturating_add(n.div_ceil(2));
-    if let Some(table) = data.get(table_at..after) {
+    let shaped = data.get(table_at..after).is_some_and(|table| {
         let nibble = |i: usize| table[i / 2] >> (4 * (i % 2)) & 15;
         let written = (0..n).filter(|&i| nibble(i) < 6).count();
-        if (0..2 * table.len()).all(|i| nibble(i) < 12) && n_values == 2 * written {
-            return Some(after);
-        }
-    }
-    let after = p + 4 * n + n.div_ceil(8);
-    data.get(p..after)?;
-    let fits = data[p..p + 4 * n].as_chunks::<4>().0.iter().all(|&raw| {
-        let x = i64::from(i16::from_le_bytes([raw[0], raw[1]]));
-        let y = i64::from(i16::from_le_bytes([raw[2], raw[3]]));
-        x * x + y * y <= 32769 * 32769
+        (0..2 * table.len()).all(|i| nibble(i) < 12) && n_values == 2 * written
     });
-    fits.then_some(after)
+    let plain_after = p + 4 * n + n.div_ceil(8);
+    let plain = data.get(p..plain_after).is_some_and(|raw| {
+        raw[..4 * n].as_chunks::<4>().0.iter().all(|&raw| {
+            let x = i64::from(i16::from_le_bytes([raw[0], raw[1]]));
+            let y = i64::from(i16::from_le_bytes([raw[2], raw[3]]));
+            x * x + y * y <= 32769 * 32769
+        })
+    });
+    Some([shaped.then_some(after), plain.then_some(plain_after)])
 }
 
 /// Resolves references to point ranks (the twin's ``_KeepResolver``): a
@@ -408,20 +436,29 @@ pub fn scan_part(data: &[u8]) -> Option<SeeBodyScan> {
         degenerate_filtered: 0,
     };
     let mut pos = 0;
-    while let Some((node, after_magic)) = find_cgr_nodes(data, pos) {
-        pos = after_magic;
+    let mut bad_nodes = 0;
+    while let Some(head) = find_cgr_nodes(data, pos) {
+        let Some(node) = node_at(data, &head) else {
+            bad_nodes += 1;
+            if bad_nodes == MAX_BAD_NODES {
+                return None;
+            }
+            pos = head.points_at;
+            continue;
+        };
+        pos = node.end;
         scan.nodes += 1;
-        scan.full_write_nodes += usize::from(node.full_write);
-        scan.records_total += node.n_faces;
+        scan.full_write_nodes += usize::from(head.full_write);
+        scan.records_total += head.n_faces;
         let Some(mut cur) = node.first_face else {
             continue;
         };
-        let width = if node.n_verts <= 255 { 1 } else { 2 };
+        let width = width(head.n_verts);
         let mut resolver = Resolver::new(&node.elems);
         let mut guard = EdgeGuard::default();
         let base = scan.vertices.len() as u32;
         let before = scan.triangles.len();
-        for _ in 0..node.n_faces {
+        for _ in 0..head.n_faces {
             let Some(face) = face_at(data, cur, width) else {
                 break;
             };
@@ -446,7 +483,7 @@ pub fn scan_part(data: &[u8]) -> Option<SeeBodyScan> {
         if scan.triangles.len() > before {
             scan.vertices.append(&mut resolver.points);
         }
-        pos = pos.max(cur);
+        pos = cur;
     }
     (!scan.triangles.is_empty() && mesh::mesh_stats(&scan.triangles).manifold).then_some(scan)
 }

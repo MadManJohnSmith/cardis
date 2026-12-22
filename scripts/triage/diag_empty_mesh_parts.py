@@ -65,8 +65,9 @@ from pathlib import Path
 from typing import Any, Iterable
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-if str(_REPO_ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(_REPO_ROOT / "src"))
+for _path in ("scripts/triage", "src"):
+    if str(_REPO_ROOT / _path) not in sys.path:
+        sys.path.insert(0, str(_REPO_ROOT / _path))
 
 from catpart.containers import ANCHOR, _parse_record, detect_kind, parse_container_table  # noqa: E402
 from catpart.fixtures_assembly import parse_position_matrix_records  # noqa: E402

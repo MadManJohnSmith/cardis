@@ -16,6 +16,7 @@ from catpart.geometry import build_export, mesh, seebody_gp
 from fixtures_gen import (
     SEEBODY_CREASE_COLORS,
     build_seebody_crease_fixture,
+    p1g,
     seebody_face,
     seebody_node,
     seebody_normals,
@@ -30,6 +31,14 @@ SIX = [*TETRA, (10.0, 10.0, 0.0), (5.0, 5.0, 10.0)]
 MIXED = {"strips": [(0, 1, 2, 3), (3, 4, 5)], "fans": [(5, 0, 3)]}
 
 RED, GREEN, BLUE = (200, 10, 20), (30, 200, 40), (50, 60, 200)
+
+
+#: Plain normals (x, y and a bit for the sign of z) that also fit the layout
+#: with a 4-bit shape per normal, which would end them too early.
+AMBIGUOUS_NORMALS = {
+    n: p1g(3 * n) + (b"\x00" + b"\x66" * ((n + 1) // 2)).ljust(4 * n + 1, b"\x00")
+    for n in (1, 2, 4)
+}
 
 
 def tetra(*faces, **node) -> bytes:
@@ -151,6 +160,17 @@ def test_the_name_of_a_record_is_skipped_by_its_length(name, flag) -> None:
     assert counts(seebody_gp.scan_part(tetra(*faces))) == (4, 4, 4)
 
 
+KIND_AT = 1 + 4 + 2 + 2 + 40 + 1
+
+
+@pytest.mark.parametrize("flag, at, value", ((0x51, KIND_AT, 0), (0x51, KIND_AT + 5, 0), (0x50, KIND_AT, 3)))
+def test_a_flag_with_the_kind_of_the_other_one_does_not_read(flag, at, value) -> None:
+    face = bytearray(seebody_face(TETRA_TRIS, flag=flag))
+    assert face[at] != value
+    face[at] = value
+    assert seebody_gp.scan_part(tetra(bytes(face))) is None
+
+
 def test_a_transparent_attribute_ends_a_record_too() -> None:
     glass = seebody_face(TETRA_TRIS[:2], mark=0xB0, opacity=0xBD, color=GREEN)
     scan = seebody_gp.scan_part(tetra(glass, seebody_face(TETRA_TRIS[2:], color=RED)))
@@ -198,8 +218,9 @@ def test_a_face_that_would_use_an_edge_three_times_is_refused() -> None:
         seebody_normals(4),
         seebody_normals(3, shapes=[2, 11, 5]),
         seebody_normals(4, shapes=[0, 6, 7, 8]),
+        *AMBIGUOUS_NORMALS.values(),
     ),
-    ids=("none", "one", "all", "shaped-odd", "shaped-even"),
+    ids=("none", "one", "all", "shaped-odd", "shaped-even", "both-1", "both-2", "both-4"),
 )
 @pytest.mark.parametrize("texture", (False, True))
 def test_the_faces_start_after_the_normals(normals, texture) -> None:
@@ -293,6 +314,24 @@ def test_wild_counts_are_refused_before_they_are_used(value) -> None:
     data = tetra()
     for at in (seebody_gp.COUNTS_AT + 4, seebody_gp.COUNTS_AT + 5):
         assert seebody_gp.scan_part(data[:at] + wild + data[at + 1 :]) is None
+
+
+def test_the_points_of_a_node_are_not_searched_for_another() -> None:
+    # The shape table of the outer node has the bytes of a whole node.
+    table = tetra()
+    slots = [byte >> shift & 3 for byte in table for shift in (0, 2, 4, 6)]
+    outer = seebody_node([(1.0, 1.0, 1.0)] * len(slots), [], slots=slots, declared=1)
+    assert table in outer
+    assert seebody_gp.scan_part(outer) is None
+    assert counts(seebody_gp.scan_part(outer + tetra())) == (2, 1, 1)
+
+
+def test_a_part_with_many_broken_nodes_is_refused() -> None:
+    # Each one could cost a read of the rest of the part.
+    broken = tetra().replace(struct.pack("<I", 12), struct.pack("<I", 13), 1)
+    few = broken * (seebody_gp.MAX_BAD_NODES - 1)
+    assert counts(seebody_gp.scan_part(few + tetra())) == (1, 1, 1)
+    assert seebody_gp.scan_part(few + broken + tetra()) is None
 
 
 def test_the_viewer_crease_fixture_decodes_two_native_colors(tmp_path) -> None:

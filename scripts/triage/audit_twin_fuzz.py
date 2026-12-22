@@ -83,10 +83,18 @@ def seebody_seed_pool() -> list[bytes]:
     one_by_one = [face([tri], color=color) for tri, color in zip(TETRA_TRIS, (red, blue) * 2)]
     mixed = {"strips": [(0, 1, 2, 3), (3, 4, 5)], "fans": [(5, 0, 3)]}
     many = [(float(i), float(i % 7), float(i % 3)) for i in range(300)]
+    broken = node(TETRA, [face(TETRA_TRIS)], slots=full).replace(b"\x0c\x00\x00\x00", b"\x0d\x00\x00\x00", 1)
+    wrong_kind = face(TETRA_TRIS).replace(b"\x00\x03\x04", b"\x00\x00\x04", 1)
     return [
         node(TETRA, [face(TETRA_TRIS)], slots=full),
         node(TETRA, one_by_one, slots=full),
         node(TETRA, [face(TETRA_TRIS)], slots=[1, 0, 0, 0]),
+        node(TETRA, [face([(1, 2, 3)])], slots=[1, 0, 0, 0]),
+        node(TETRA, [face(TETRA_TRIS), wrong_kind], slots=full),
+        # Plain normals that also fit the layout with shapes.
+        node(TETRA, one_by_one, slots=full, normals=b"\x0c\x00\x66\x66" + bytes(14)),
+        broken * 15 + node(TETRA, [face(TETRA_TRIS)], slots=full),
+        broken * 16 + node(TETRA, [face(TETRA_TRIS)], slots=full),
         node(TETRA, [face(TETRA_TRIS)], slots=full, short_counts=True),
         node(TETRA, [face(TETRA_TRIS)]),
         node(SIX, [face(**mixed, flag=0x50, name=None)], slots=[0] * 6),

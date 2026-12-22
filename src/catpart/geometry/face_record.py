@@ -26,7 +26,8 @@ import struct
 FLAG_PLANAR = 0x51
 FLAG_CURVED = 0x50
 
-#: Strips and fans of one record, and their references.
+#: The references of the triangles of one record, its strips and fans together,
+#: and the references of each.
 MAX_STREAM = 1_000_000
 
 #: The zero byte and the graphic attribute that end a face record.
@@ -50,7 +51,7 @@ def read_body(
 ) -> FaceBody | None:
     """The body at ``at``, or ``None`` when its counts do not fit before ``end``."""
     end = min(end, len(data))
-    if n_strips + n_fans > MAX_STREAM or at + 3 * n_tris * width > end:
+    if max(3 * n_tris, n_strips + n_fans) > MAX_STREAM or at + 3 * n_tris * width > end:
         return None
     letter = "B" if width == 1 else "H"
 

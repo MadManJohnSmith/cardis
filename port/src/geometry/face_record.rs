@@ -4,7 +4,8 @@
 pub const FLAG_PLANAR: u8 = 0x51;
 pub const FLAG_CURVED: u8 = 0x50;
 
-/// Strips and fans of one record, and their references.
+/// The references of the triangles of one record, its strips and fans
+/// together, and the references of each.
 const MAX_STREAM: u64 = 1_000_000;
 /// The zero byte and the graphic attribute that end a face record.
 const TAIL_BYTES: usize = 9;
@@ -52,10 +53,11 @@ pub fn read_body(
     n_fans: u32,
 ) -> Option<FaceBody> {
     let data = &data[..end.min(data.len())];
-    if u64::from(n_strips) + u64::from(n_fans) > MAX_STREAM {
+    let n_corners = 3 * u64::from(n_tris);
+    if n_corners.max(u64::from(n_strips) + u64::from(n_fans)) > MAX_STREAM {
         return None;
     }
-    let corners = take(data, &mut at, width, 3 * u64::from(n_tris))?;
+    let corners = take(data, &mut at, width, n_corners)?;
     let mut loops = |n: u32| -> Option<Vec<Vec<u32>>> {
         let counts = take(data, &mut at, width, u64::from(n))?;
         let total: u64 = counts.iter().map(|&count| u64::from(count)).sum();

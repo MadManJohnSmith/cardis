@@ -67,13 +67,15 @@ are open in the file, except for the refused face of `4e6b486b9e25`.
 ### L2
 
 `4f0dcd4a52d2` exports a mesh now and did not before. No part that this run
-read loses L2. The all-Dev A/B of the pull request is the full measure.
+read loses L2. These two results are not in the CSVs of this note: the all-Dev
+A/B CSV of the pull request has them.
 
 Three parts change their route: `4360727601d9`, `c98bce652d28` and
 `d5fe542dd694`. They exported the planar body
 (`docs/evidence/2026-12-11-e5-planar-body.md`) and now export the see-body mesh, because that route comes first and the old reader did not
 read their nodes. Both meshes are closed and have the same box. The volumes
-differ by less than 1% [derived: 5780.3 / 5835.5 for the largest one].
+differ by less than 1% [derived: 5780.3 / 5835.5 for the largest one]. They were
+measured by hand and are not in the CSVs.
 
 ### Exact STEP
 
@@ -93,9 +95,13 @@ and Rule 3 fails. The mesh is right and the solid did not change.
 - The 62 parts that were not read. The parts of this route in the fitness
   report `20261212T020324Z-9a461f` are all in the CSV.
 - No Dev part has a `CATSurfacicRep` record with strips and fans together. The
-  order of the count tables there is taken from the see-body records, where 49
-  records have both (36 planar and 13 curved, in the 94 parts that the old
-  reader exported).
+  order of the count tables there is taken from the see-body records, where
+  records with both read and end with their attribute.
+- The nodes with an older head, in `d7e4a65dec9a`, `b6c0ff54d155`,
+  `e767d1435b54`, `cb2686d6d215` and `314092359a7c`. All the floats follow the
+  head at once, with no byte for their layout, and their faces are not decoded.
+  Neither reader takes them for nodes, so they are not in the table. These parts
+  export a mesh by other routes.
 - What the byte before the planar mark means (1 or 0xff), and whether the byte
   that is not 0xff in a `0xb0` colour is an opacity.
 - Whether the see-body mesh or the planar body should come first. That is #1143.

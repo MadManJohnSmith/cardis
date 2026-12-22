@@ -27,7 +27,7 @@ import sys
 from collections import Counter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path[:0] = [os.path.join(ROOT, "src"), os.path.join(ROOT, "scripts", "triage")]
 
 from catpart.geometry import composite, mesh  # noqa: E402
 import legacy_seebody_gp as sg  # noqa: E402
