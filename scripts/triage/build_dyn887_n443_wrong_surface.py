@@ -53,6 +53,8 @@ SAMPLES = {
     "200": "dyn126-regression-200",
     "739": "exact in dyn-890",
 }
+#: The run before the change for the last sample: the official one.
+OFFICIAL = DATA / "dyn890-dev-parts.csv"
 PART_FIELDS = ("sha12", "sample", "before_status", "before_cause", "after_status", "after_cause", "change")
 #: The rule-3 vertex budget (ADR-0006), only to count edges in the table.
 BUDGET_MM = 1e-3
@@ -80,6 +82,10 @@ def _arm(directory: Path) -> dict[str, tuple[str, str]]:
     return out
 
 
+def _official() -> dict[str, tuple[str, str]]:
+    return {r["sha256"][:12]: ("exact_ok", "") for r in _read(OFFICIAL) if r["status"] == "exact_ok"}
+
+
 def _change(before: tuple[str, str], after: tuple[str, str]) -> str:
     if before == after:
         return "same"
@@ -91,11 +97,12 @@ def _change(before: tuple[str, str], after: tuple[str, str]) -> str:
 def from_run(run: Path) -> None:
     parts = []
     for size, sample in SAMPLES.items():
-        before, after = _arm(run / f"before{size}"), _arm(run / f"after{size}")
+        after = _arm(run / f"after{size}")
+        before = _official() if size == "739" else _arm(run / f"before{size}")
         if before.keys() != after.keys():
             raise SystemExit(f"dyn-887: the two arms of {sample} do not have the same parts")
         for sha in sorted(before):
-            if before[sha][1] == "export-failed" and after[sha][1] == "export-failed":
+            if after[sha][1] == "export-failed":
                 continue  # the public file changed, so this machine does not have the part
             values = (sha, sample, *before[sha], *after[sha], _change(before[sha], after[sha]))
             parts.append(dict(zip(PART_FIELDS, values)))

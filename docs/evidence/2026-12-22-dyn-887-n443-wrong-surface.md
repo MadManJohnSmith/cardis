@@ -27,12 +27,13 @@ surfaces?
 2. The parts are run before (`4b950a4f`) and after the change with the official
    per-part runner, its Rules 1 to 3 and its limit of 300 s
    [derived: default of `--part-timeout-s`].
-3. The same two runs on three more lists: the regression sample
-   `dyn126-regression-200`, the exact parts of the official run dyn-890, and the
-   parts of dyn-886 that miss a surface only because of the split. Here the run
-   before the change is `main` at `1e72db04` for the last two.
-4. `n443_whole_faces_in_file.py` takes every face of the first two lists that the change
-   reads as one cone, sphere or torus where the split gave several surfaces, and
+3. Three more lists run the same way: the regression sample
+   `dyn126-regression-200`, the parts of dyn-886 that miss a surface only because of
+   the split (before the change: `main` at `1e72db04`), and the exact parts of the
+   official run dyn-890 (before the change: that run). The last list ran with the
+   change on top of #1220, the second try with the surfaces of the file.
+4. `n443_whole_faces_in_file.py` takes every face of the edge list, of the
+   regression sample and of the ten parts gained in dyn-886 that the change reads as one cone, sphere or torus where the split gave several surfaces, and
    looks for it among the exact surfaces that the file stores (E5 records).
 
 ```sh
@@ -58,36 +59,49 @@ Both stay refused after the change.
 |---|---|
 | parts, edge-spline-exceeded | 94 |
 | exact_ok before, edge-spline-exceeded | 0 |
-| exact_ok after, edge-spline-exceeded | 29 |
+| exact_ok after, edge-spline-exceeded | 28 |
 | lost, edge-spline-exceeded | 0 |
+| parts, unfitted-faces, wrong split | 20 |
+| exact_ok before, unfitted-faces, wrong split | 0 |
+| exact_ok after, unfitted-faces, wrong split | 10 |
+| lost, unfitted-faces, wrong split | 0 |
 | parts, dyn126-regression-200 | 193 |
 | exact_ok before, dyn126-regression-200 | 193 |
 | exact_ok after, dyn126-regression-200 | 193 |
 | lost, dyn126-regression-200 | 0 |
-| after, edge-spline-exceeded | 60 |
+| parts, exact in dyn-890 | 718 |
+| exact_ok before, exact in dyn-890 | 718 |
+| exact_ok after, exact in dyn-890 | 716 |
+| lost, exact in dyn-890 | 2 |
+| after, edge-spline-exceeded | 59 |
 | after, rule2 | 1 |
 | after, rule3 | 4 |
+| after, timeout | 2 |
 | refused edges before | 881 |
 | parts with a refused edge | 92 |
 | with the whole mesh chain on both surfaces | 881 |
 | with a curve through that chain on both surfaces | 147 |
 | without one, and with two vertices only | 644 |
-| whole faces read as CONICAL_SURFACE, where the file stores them | 141 |
-| of those, in the file, CONICAL_SURFACE | 141 |
+| whole faces read as CONICAL_SURFACE, where the file stores them | 151 |
+| of those, in the file, CONICAL_SURFACE | 151 |
 | whole faces read as SPHERICAL_SURFACE, where the file stores them | 77 |
 | of those, in the file, SPHERICAL_SURFACE | 77 |
-| whole faces read as TOROIDAL_SURFACE, where the file stores them | 39 |
-| of those, in the file, TOROIDAL_SURFACE | 27 |
+| whole faces read as TOROIDAL_SURFACE, where the file stores them | 59 |
+| of those, in the file, TOROIDAL_SURFACE | 47 |
 <!-- dyn-887:result-table:end -->
 
-The first and the last rows are the result. The rows on edges are weaker than the
+The two parts that the last list loses, `343b75614cc4` and `f23efa7773a9`, are not
+lost by this change. `main` at `1e72db04` refuses both, since the better trimmed
+meshes of #1187.
+
+The rows on exact parts and on whole faces are the result. The rows on edges are weaker than the
 first version of this note said. Most refused edges have only two vertices, so the
 script measures the straight line between them. That does not prove that no curve on
 both surfaces fits. The gain itself comes from the surfaces, because nothing else
 changed.
 
 Two of the 94 parts (`f32351260640` and `ff716a8865e0`) ended in a timeout here
-before the change, and not in `edge-spline-exceeded`.
+before and after the change, and not in `edge-spline-exceeded`.
 
 ### Are the new surfaces in the file?
 
@@ -95,7 +109,7 @@ Many files store the exact surfaces, and the whole faces can be compared with th
 The comparison is by size: both radii of a torus, the radius of a sphere, the angle
 of a cone. It does not compare the position.
 In the parts that become exact, every whole face that can be compared is in the
-file. In both samples together, two parts have tori that are not there, and both
+file. In all these parts together, two parts have tori that are not there, and both
 stay refused:
 
 - `a34acec5af99` stores one torus, of another size. The radii of the faces are
@@ -154,8 +168,9 @@ mesh as well:
 ## What this does NOT show
 
 - It is not the official exact rate, which moves only with a whole-Dev run.
-- It says nothing yet about `unfitted-faces`. The same change gives some of those
-  parts a surface, and #846 and #1191 measure them.
+- What it does alone on the exact parts of dyn-890. `f55f6ba7c826` needs #1220: with
+  the change alone, its cone and its torus are right, and one edge between them is
+  0.002 mm off. So this change goes in after #1220.
 - The parts that stay refused are not explained one by one, and neither are the
   147 edges that have a curve on both surfaces.
 - That every whole face is right. Flat bevels in one record whose corners lie on a
@@ -172,7 +187,7 @@ the regression sample loses a part.
 
 ## Sources
 
-- `docs/evidence/data/dyn-887-n443-parts.csv` (both samples, one row per part)
+- `docs/evidence/data/dyn-887-n443-parts.csv` (every list, one row per part)
 - `docs/evidence/data/dyn-887-n443-refused-edges.csv` (one row per refused edge)
 - `docs/evidence/data/dyn-887-n443-wrong-surface.csv` (generated from them)
 - `docs/evidence/data/dyn-887-n443-whole-faces.csv` (one row per part and entity)
@@ -180,4 +195,5 @@ the regression sample loses a part.
 - `scripts/triage/n443_whole_faces_in_file.py`
 - `scripts/triage/build_dyn887_n443_wrong_surface.py`
 - `tests/test_surface_fit_whole_face.py`
+- `docs/evidence/data/dyn890-dev-parts.csv` (the exact parts of the official run)
 - Issue #860

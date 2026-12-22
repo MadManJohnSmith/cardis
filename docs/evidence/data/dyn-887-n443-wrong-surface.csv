@@ -1,23 +1,32 @@
 key,value
 "parts, edge-spline-exceeded",94
 "exact_ok before, edge-spline-exceeded",0
-"exact_ok after, edge-spline-exceeded",29
+"exact_ok after, edge-spline-exceeded",28
 "lost, edge-spline-exceeded",0
+"parts, unfitted-faces, wrong split",20
+"exact_ok before, unfitted-faces, wrong split",0
+"exact_ok after, unfitted-faces, wrong split",10
+"lost, unfitted-faces, wrong split",0
 "parts, dyn126-regression-200",193
 "exact_ok before, dyn126-regression-200",193
 "exact_ok after, dyn126-regression-200",193
 "lost, dyn126-regression-200",0
-"after, edge-spline-exceeded",60
+"parts, exact in dyn-890",718
+"exact_ok before, exact in dyn-890",718
+"exact_ok after, exact in dyn-890",716
+"lost, exact in dyn-890",2
+"after, edge-spline-exceeded",59
 "after, rule2",1
 "after, rule3",4
+"after, timeout",2
 refused edges before,881
 parts with a refused edge,92
 with the whole mesh chain on both surfaces,881
 with a curve through that chain on both surfaces,147
 "without one, and with two vertices only",644
-"whole faces read as CONICAL_SURFACE, where the file stores them",141
-"of those, in the file, CONICAL_SURFACE",141
+"whole faces read as CONICAL_SURFACE, where the file stores them",151
+"of those, in the file, CONICAL_SURFACE",151
 "whole faces read as SPHERICAL_SURFACE, where the file stores them",77
 "of those, in the file, SPHERICAL_SURFACE",77
-"whole faces read as TOROIDAL_SURFACE, where the file stores them",39
-"of those, in the file, TOROIDAL_SURFACE",27
+"whole faces read as TOROIDAL_SURFACE, where the file stores them",59
+"of those, in the file, TOROIDAL_SURFACE",47
