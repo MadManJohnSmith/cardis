@@ -52,7 +52,7 @@ Where is the shape of each part, and can the exporter read it?
 <!-- dyn-896:result-table:end -->
 
 The rows of the second part were measured on Gallifrey, on the file of the manifest. The
-public file of today (`ddce38267168`) is another version, with 614 faces and the same laws.
+public file of today (`ddce38267168`) is another version, and the same laws hold there.
 
 ## The torus face
 
