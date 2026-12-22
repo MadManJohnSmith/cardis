@@ -270,8 +270,11 @@ def run_side_vm(checkout: Path, rows: list[dict[str, str]], cfg: SideConfig) -> 
         raise ABError("cloud-build is not on PATH; use --runner local --corpus-root DIR")
     write_manifest(checkout / INPUT_DIR / "sample-manifest.csv", rows)
     shutil.copy2(SIDE_SCRIPT, checkout / INPUT_DIR / "ab_side.py")
+    # The VM folder is named after the checkout, and every run calls it
+    # catpart-ab-base/head: without the workdir two runs share one folder.
+    name = f"{checkout.parent.name}-{checkout.name}"
     proc = subprocess.run(
-        ["cloud-build", "run", "--", vm_command(cfg)],
+        ["cloud-build", "run", "--name", name, "--", vm_command(cfg)],
         cwd=checkout, capture_output=True, text=True, check=False,
     )
     if proc.returncode != 0:
