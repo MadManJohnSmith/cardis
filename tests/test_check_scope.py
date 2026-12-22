@@ -33,8 +33,15 @@ def git(root: Path, *args: str) -> None:
 def check(tmp_path: Path, monkeypatch):
     """Commit ``files`` (None deletes) on a base with two files, and run the guard."""
 
-    def _check(files: dict[str, str | None], *, body: str = BODY, labels: tuple[str, ...] = ()) -> int:
-        monkeypatch.setattr(guard.issue_spec, "fetch_body", lambda number: body)
+    def _check(
+        files: dict[str, str | None],
+        *,
+        body: str = BODY,
+        labels: tuple[str, ...] = (),
+        closes: dict[int, str] | None = None,
+    ) -> int:
+        bodies = {1: body} if closes is None else closes
+        monkeypatch.setattr(guard.issue_spec, "fetch_body", bodies.__getitem__)
         root = tmp_path / "repo"
         root.mkdir()
         git(root, "init", "-q")
@@ -50,10 +57,13 @@ def check(tmp_path: Path, monkeypatch):
             git(root, "commit", "-q", "-m", "step")
         event = tmp_path / "event.json"
         event.write_text(
-            json.dumps({"pull_request": {"labels": [{"name": name} for name in labels]}}),
+            json.dumps({"pull_request": {
+                "labels": [{"name": name} for name in labels],
+                "body": "\n".join(f"Closes #{number}" for number in bodies),
+            }}),
             encoding="utf-8",
         )
-        return guard.main(["--issue", "1", "--repo", str(root), "--event", str(event)])
+        return guard.main(["--repo", str(root), "--event", str(event)])
 
     return _check
 
@@ -90,3 +100,17 @@ def test_an_issue_without_a_spec_has_no_scope(check) -> None:
 
 def test_an_invalid_spec_is_an_error(check) -> None:
     assert check({"src/ok.py": "X = 2\n"}, body="```agent-spec\n{}\n```\n") == 2
+
+
+def test_the_scope_is_what_the_closed_issues_allow_together(check) -> None:
+    docs = BODY.replace("src/ok.py", "docs/note.md")
+    closes = {7: "no spec here", 1: BODY, 2: docs}
+    assert check({"src/ok.py": "X = 2\n", "docs/note.md": "n\n"}, closes=closes) == 0
+
+
+def test_an_issue_without_a_spec_does_not_widen_the_scope(check) -> None:
+    assert check({"README.md": "changed\n"}, closes={7: "no spec here", 1: BODY}) == 1
+
+
+def test_a_pr_that_closes_no_issue_fails(check) -> None:
+    assert check({"src/ok.py": "X = 2\n"}, closes={}) == 1
