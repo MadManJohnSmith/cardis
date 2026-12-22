@@ -1650,6 +1650,25 @@ fn parse_escaped_extended_records(
     (records, tried)
 }
 
+/// Extended-form headers in ``[lo, hi)`` that no span of ``spans`` covers
+/// (twin: ``unread_extended_headers``).
+pub(crate) fn unread_extended_headers(
+    data: &[u8],
+    lo: usize,
+    hi: usize,
+    spans: impl Iterator<Item = (usize, usize)>,
+) -> usize {
+    let reach = SpanReach::new(spans);
+    let mut found: HashSet<usize> = facets::facet_headers(data, lo, hi).into_iter().collect();
+    found.extend((lo..hi.saturating_sub(2)).filter(|&i| {
+        data[i] == 0x01 && EXTENDED_HEADER_MARKERS.contains(&data[i + 1]) && data[i + 2] == 0xFF
+    }));
+    found
+        .into_iter()
+        .filter(|&o| !reach.overlaps(o, o + 1))
+        .count()
+}
+
 /// Every extended-header record in ``[lo, hi)`` under the 2026-11-18
 /// law — the twin's ``composite.parse_extended_facet_records``.
 ///

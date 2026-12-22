@@ -1810,7 +1810,7 @@ fn export_store(
             unclassified::no_pool_error(data, span, &kinds),
         );
     }
-    let lex = facets::lex_rank_map(&flat);
+    let lex = facets::reference_order(data, span.body_lo, span.body_hi, &flat);
     // The store-width context is bounded to the clean store class (#35,
     // 2026-11-10): composite stores never reach this line — they took
     // the composite path above — so the class knowledge this decode
@@ -1822,22 +1822,24 @@ fn export_store(
     // never overlap a short record this walk shipped.
     let extended_elements: Vec<composite::Element> =
         flat.iter().map(|&point| (0u8, Some(point))).collect();
-    let shipped_spans: Vec<(usize, usize)> = scan
+    let mut spans: Vec<(usize, usize)> = scan
         .records
         .iter()
         .map(|rec| (rec.offset, rec.end))
         .collect();
-    let (extended, extended_candidates) = composite::parse_extended_facet_records(
+    let (extended, _) = composite::parse_extended_facet_records(
         data,
         span.body_lo,
         span.body_hi,
         flat.len() as u32,
         Some(&extended_elements),
-        &shipped_spans,
+        &spans,
     );
-    let extended_accepted = extended.len();
-    scan.unresolved_candidates += extended_candidates.saturating_sub(extended_accepted);
-    scan.extended_candidates = extended_candidates;
+    spans.extend(extended.iter().map(|rec| (rec.offset, rec.end)));
+    let unread =
+        composite::unread_extended_headers(data, span.body_lo, span.body_hi, spans.into_iter());
+    scan.candidates += extended.len() + unread;
+    scan.unresolved_candidates += unread;
     scan.extended = extended;
     let beyond = scan
         .records
@@ -1978,7 +1980,7 @@ fn export_store(
         store_ordinal: ordinal,
         origin_kind: span.origin_kind.to_string(),
         pool_group_count: groups.len(),
-        facet_candidate_count: scan.candidates + scan.extended_candidates,
+        facet_candidate_count: scan.candidates,
         facet_record_count: scan.records.len() + scan.extended.len(),
         degenerate_triangle_count: soup.degenerate_skipped,
         mesh: MeshBlock {

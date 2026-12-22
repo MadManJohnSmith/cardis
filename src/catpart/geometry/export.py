@@ -1398,7 +1398,7 @@ def _export_store(
             unclassified.no_pool_error(data, span, kinds),
             track_faces=track_faces,
         )
-    lex = facets.lex_rank_map(flat)
+    lex = facets.reference_order(data, span.body_lo, span.body_hi, flat)
     # The store-width context is bounded to the clean store class (#35,
     # 2026-11-10): composite stores never reach this line — they took
     # the composite path above — so the class knowledge this decode
@@ -1414,20 +1414,26 @@ def _export_store(
     # (0x43/45/46/4b/4d/4e/47/4f); the composite reader already decodes
     # them, so reuse it instead of copying its law.  Its accepted spans
     # never overlap a short record this walk shipped.
-    extended, extended_candidates = composite.parse_extended_facet_records(
+    short_spans = tuple((rec.offset, rec.end) for rec in scan.records)
+    extended, _ = composite.parse_extended_facet_records(
         data,
         span.body_lo,
         span.body_hi,
         element_count=len(flat),
         elements=[(0, point) for point in flat],
-        shipped_spans=tuple((rec.offset, rec.end) for rec in scan.records),
+        shipped_spans=short_spans,
+    )
+    unread = composite.unread_extended_headers(
+        data,
+        span.body_lo,
+        span.body_hi,
+        (*short_spans, *((rec.offset, rec.end) for rec in extended)),
     )
     scan = dataclasses.replace(
         scan,
+        candidates=scan.candidates + len(extended) + unread,
         extended=tuple(extended),
-        extended_candidates=extended_candidates,
-        unresolved_candidates=scan.unresolved_candidates
-        + max(0, extended_candidates - len(extended)),
+        unresolved_candidates=scan.unresolved_candidates + unread,
     )
     beyond = max(
         (max(rec.refs, default=-1) for rec in (*scan.records, *scan.extended)),
@@ -1538,7 +1544,7 @@ def _export_store(
         "store_ordinal": ordinal,
         "origin_kind": span.origin_kind,
         "pool_group_count": len(groups),
-        "facet_candidate_count": scan.candidates + scan.extended_candidates,
+        "facet_candidate_count": scan.candidates,
         "facet_record_count": len(scan.records) + len(scan.extended),
         "degenerate_triangle_count": soup.degenerate_skipped,
         "mesh": {

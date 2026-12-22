@@ -92,10 +92,11 @@
 //! deliberately NOT used).
 #![allow(clippy::suboptimal_flops)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::geometry::composite::ExtendedFacetRecord;
 use crate::geometry::mesh::EdgeGuard;
+use crate::geometry::store;
 
 /// The header regex as a predicate over a 4-byte window: the twin's
 /// ``STRIP_RE = re.compile(rb"\x01[\x41-\x4f].\xff", re.DOTALL)``.
@@ -172,8 +173,6 @@ pub struct FacetScan {
     /// Multi-primitive (5/6-byte) records the clean path also reads
     /// (twin: ``extended``).  They come from the composite reader.
     pub extended: Vec<ExtendedFacetRecord>,
-    /// Extended-header positions seen (twin: ``extended_candidates``).
-    pub extended_candidates: usize,
 }
 
 /// The twin's ``STRIP_RE.finditer(data, body_lo, body_hi)``: the
@@ -489,7 +488,6 @@ pub fn scan_facets(data: &[u8], body_lo: usize, body_hi: usize, clean_store: boo
         unresolved_candidates: hdrs.len() - consumed.len(),
         skipped_markers: skipped,
         extended: Vec::new(),
-        extended_candidates: 0,
     }
 }
 
@@ -518,6 +516,91 @@ pub fn lex_rank_map(pool: &[(f64, f64, f64)]) -> Vec<usize> {
         axis(a, b, 0).then(axis(a, b, 1)).then(axis(a, b, 2))
     });
     order
+}
+
+/// Before the vertex list of a facet store: ``ff ff 02 00 01``, the point count
+/// (P1g), one byte, then ``u32be`` 0 (packed) or 1 (every value written).
+const VERTEX_LIST_TOKEN: [u8; 5] = [0xFF, 0xFF, 0x02, 0x00, 0x01];
+/// Values that a 2-bit slot of the packed form writes; the others repeat.
+const SLOT_WRITES: [usize; 4] = [3, 0, 1, 2];
+
+/// The vertex list whose point count is at ``p``, if it has ``count`` points.
+fn vertex_list(data: &[u8], mut p: usize, hi: usize, count: usize) -> Option<Vec<[f32; 3]>> {
+    let (declared, length) = read_counts(data, p, 1, hi)?;
+    if declared[0] as usize != count {
+        return None;
+    }
+    p += length + 5;
+    if p > hi {
+        return None;
+    }
+    let slots: Vec<usize> = match data[p - 4..p] {
+        [0, 0, 0, 1] => vec![0; count],
+        [0, 0, 0, 0] => {
+            let table = data[..hi].get(p..p + count.div_ceil(4))?;
+            p += table.len();
+            let (written, length) = read_counts(data, p, 1, hi)?;
+            p += length;
+            let slots: Vec<usize> = (0..count)
+                .map(|i| usize::from(table[i / 4] >> (2 * (i % 4)) & 3))
+                .collect();
+            if written[0] as usize != slots.iter().map(|&slot| SLOT_WRITES[slot]).sum::<usize>() {
+                return None;
+            }
+            slots
+        }
+        _ => return None,
+    };
+    let written: usize = slots.iter().map(|&slot| SLOT_WRITES[slot]).sum();
+    let mut values = data[..hi]
+        .get(p..p + 4 * written)?
+        .as_chunks::<4>()
+        .0
+        .iter();
+    let mut point = [0f32; 3];
+    let mut points = Vec::with_capacity(count);
+    for slot in slots {
+        for value in &mut point[3 - SLOT_WRITES[slot]..] {
+            *value = f32::from_le_bytes(*values.next()?);
+        }
+        points.push(point);
+    }
+    Some(points)
+}
+
+/// The pool position of each reference value (twin: ``reference_order``).
+///
+/// The facet node stores its vertices in the order that the references use.
+/// That order is read from the first list in ``[lo, hi)`` that has exactly the
+/// points of ``pool``; equal points keep the pool's order. Without such a list
+/// it is the order by x, y, z ([`lex_rank_map`]).
+pub fn reference_order(data: &[u8], lo: usize, hi: usize, pool: &[(f64, f64, f64)]) -> Vec<usize> {
+    // ``+ 0.0`` makes -0.0 and 0.0 one key; a NaN never matches.
+    let key = |point: [f64; 3]| {
+        (!point.iter().any(|value| value.is_nan())).then(|| point.map(|v| (v + 0.0).to_bits()))
+    };
+    let mut from = lo;
+    while let Some(found) = store::find(data, &VERTEX_LIST_TOKEN, from, hi) {
+        from = found + 1;
+        let start = found + VERTEX_LIST_TOKEN.len();
+        let Some(points) = vertex_list(data, start, hi, pool.len()) else {
+            continue;
+        };
+        let mut positions: HashMap<[u64; 3], Vec<usize>> = HashMap::new();
+        for (i, &(x, y, z)) in pool.iter().enumerate().rev() {
+            if let Some(key) = key([x, y, z]) {
+                positions.entry(key).or_default().push(i);
+            }
+        }
+        let order: Vec<usize> = points
+            .iter()
+            .filter_map(|point| positions.get_mut(&key(point.map(f64::from))?)?.pop())
+            .collect();
+        if order.len() == pool.len() {
+            return order;
+        }
+    }
+    lex_rank_map(pool)
 }
 
 /// Split the record's references into its ty sub-loops (the k count
@@ -712,6 +795,54 @@ pub fn decode_soup(pool: &[(f64, f64, f64)], lex: &[usize], scan: &FacetScan) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn references_follow_the_stored_vertex_list() {
+        // z runs slowest here, so the order by x, y, z is another one.
+        let stored = [
+            [0.0, 0.0, -10.0],
+            [0.0, 5.0, -10.0],
+            [5.0, 0.0, -10.0],
+            [0.0; 3],
+        ];
+        let point = |i: usize| {
+            let [x, y, z]: [f32; 3] = stored[i];
+            (f64::from(x), f64::from(y), f64::from(z))
+        };
+        let pool = [point(3), point(1), point(0), point(2)];
+        let floats = |values: &[f32]| -> Vec<u8> {
+            values
+                .iter()
+                .flat_map(|value| value.to_le_bytes())
+                .collect()
+        };
+        let mut packed = vec![
+            0xFF,
+            0xFF,
+            0x02,
+            0x00,
+            0x01,
+            4,
+            4,
+            0,
+            0,
+            0,
+            0,
+            0b00_00_11_10,
+            9,
+        ];
+        packed.extend(floats(&[-10.0, 5.0, -10.0, 5.0, 0.0, -10.0, 0.0, 0.0, 0.0]));
+        let mut full = vec![0xFF, 0xFF, 0x02, 0x00, 0x01, 4, 4, 0, 0, 0, 1];
+        full.extend(floats(stored.as_flattened()));
+        for list in [packed, full] {
+            let order = |data: &[u8]| reference_order(data, 0, data.len(), &pool);
+            assert_eq!(order(&list), [2, 1, 3, 0]);
+            for cut in 0..list.len() {
+                assert_eq!(order(&list[..cut]), lex_rank_map(&pool));
+            }
+        }
+        assert_ne!(lex_rank_map(&pool), [2, 1, 3, 0]);
+    }
 
     /// The fixture generator's `_facet_record`: 4-byte header, u32le n,
     /// optional 12-byte f32le normal, one count byte (k=1), refs.
@@ -936,7 +1067,6 @@ mod tests {
             records: vec![rec],
             unresolved_candidates: 0,
             extended: Vec::new(),
-            extended_candidates: 0,
             skipped_markers: BTreeMap::new(),
         };
         let soup = decode_soup(&pool, &lex, &scan);
@@ -976,7 +1106,6 @@ mod tests {
             records: vec![rec],
             unresolved_candidates: 0,
             extended: Vec::new(),
-            extended_candidates: 0,
             skipped_markers: BTreeMap::new(),
         };
         let soup = decode_soup(&pool, &lex, &scan);
@@ -1011,7 +1140,6 @@ mod tests {
             records: vec![rec],
             unresolved_candidates: 0,
             extended: Vec::new(),
-            extended_candidates: 0,
             skipped_markers: BTreeMap::new(),
         };
         let soup = decode_soup(&pool, &lex, &scan);

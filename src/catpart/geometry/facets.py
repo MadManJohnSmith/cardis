@@ -183,7 +183,6 @@ class FacetScan:
     #: knows the store class (export.py), so this module stays independent
     #: of the composite reader.
     extended: tuple = ()
-    extended_candidates: int = 0
 
 
 def parse_facet_record(
@@ -359,6 +358,76 @@ def lex_rank_map(pool: list[tuple[float, float, float]]) -> list[int]:
         range(len(pool)),
         key=lambda i: (pool[i][0], pool[i][1], pool[i][2]),
     )
+
+
+#: Before the vertex list of a facet store: ``ff ff 02 00 01``, the point count
+#: (P1g), one byte, then ``u32be`` 0 (packed) or 1 (every value written).
+VERTEX_LIST_TOKEN = b"\xff\xff\x02\x00\x01"
+#: Values that a 2-bit slot of the packed form writes; the others repeat.
+_SLOT_WRITES = (3, 0, 1, 2)
+
+
+def _vertex_list(data, p: int, hi: int, count: int) -> list[tuple[float, float, float]] | None:
+    """The vertex list whose point count is at ``p``, if it has ``count`` points."""
+    read = read_counts(data, p, 1, hi)
+    if read is None or read[0][0] != count:
+        return None
+    p += read[1] + 5
+    if p > hi:
+        return None
+    form = int.from_bytes(data[p - 4 : p], "big")
+    if form == 1:
+        slots = [0] * count
+        written = 3 * count
+    elif form == 0:
+        table = data[p : p + (count + 3) // 4]
+        p += len(table)
+        read = read_counts(data, p, 1, hi)
+        if read is None:
+            return None
+        slots = [table[i // 4] >> (2 * (i % 4)) & 3 for i in range(count)]
+        written = sum(_SLOT_WRITES[slot] for slot in slots)
+        if read[0][0] != written:
+            return None
+        p += read[1]
+    else:
+        return None
+    if p + 4 * written > hi:
+        return None
+    values = struct.unpack_from(f"<{written}f", data, p)
+    points = []
+    point = [0.0, 0.0, 0.0]
+    at = 0
+    for slot in slots:
+        writes = _SLOT_WRITES[slot]
+        point[3 - writes :] = values[at : at + writes]
+        at += writes
+        points.append(tuple(point))
+    return points
+
+
+def reference_order(data, lo: int, hi: int, pool: list[tuple[float, float, float]]) -> list[int]:
+    """The pool position of each reference value.
+
+    The facet node stores its vertices in the order that the references use.
+    That order is read from the first list in ``[lo, hi)`` that has exactly the
+    points of ``pool``; equal points keep the pool's order. Without such a list
+    it is the order by x, y, z (:func:`lex_rank_map`).
+
+    Evidence: docs/evidence/2026-12-21-dyn-863-clean-store-facets.md.
+    """
+    found = data.find(VERTEX_LIST_TOKEN, lo, hi)
+    while found >= 0:
+        points = _vertex_list(data, found + len(VERTEX_LIST_TOKEN), hi, len(pool))
+        if points is not None:
+            positions: dict[tuple[float, float, float], list[int]] = {}
+            for i in reversed(range(len(pool))):
+                positions.setdefault(pool[i], []).append(i)
+            order = [positions[point].pop() for point in points if positions.get(point)]
+            if len(order) == len(pool):
+                return order
+        found = data.find(VERTEX_LIST_TOKEN, found + 1, hi)
+    return lex_rank_map(pool)
 
 
 def record_loops(rec: FacetRecord) -> list[tuple[int, ...]]:

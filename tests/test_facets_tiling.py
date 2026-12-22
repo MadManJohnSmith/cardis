@@ -36,6 +36,7 @@ import struct
 
 import pytest
 
+from catpart.geometry import composite, facets
 from catpart.geometry.export import ExportError, _export_store
 from catpart.geometry.facets import scan_facets
 from catpart.geometry.store import StoreSpan
@@ -374,7 +375,6 @@ def test_raw_u8_reading_of_the_escaped_count_would_reject() -> None:
 
 
 def test_extended_records_decode_ty_strip_and_polygon() -> None:
-    from catpart.geometry import facets
     from catpart.geometry.composite import ExtendedFacetRecord
 
     pool = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)]
@@ -397,7 +397,6 @@ def test_extended_records_decode_ty_strip_and_polygon() -> None:
         unresolved_candidates=0,
         skipped_markers={},
         extended=(strip,),
-        extended_candidates=1,
     )
     soup = facets.decode_soup(pool, lex, scan)
     assert soup.triangles == ((0, 1, 2), (0, 2, 3))
@@ -419,14 +418,12 @@ def test_extended_records_decode_ty_strip_and_polygon() -> None:
         unresolved_candidates=0,
         skipped_markers={},
         extended=(polygon,),
-        extended_candidates=1,
     )
     soup = facets.decode_soup(pool, lex, scan)
     assert soup.triangles == ((0, 1, 2), (3, 0, 1), (3, 1, 2))
 
 
 def test_extended_record_refused_by_the_guard_is_counted() -> None:
-    from catpart.geometry import facets
     from catpart.geometry.composite import ExtendedFacetRecord
 
     pool = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
@@ -449,7 +446,6 @@ def test_extended_record_refused_by_the_guard_is_counted() -> None:
         unresolved_candidates=0,
         skipped_markers={},
         extended=(record, record, record),
-        extended_candidates=3,
     )
     soup = facets.decode_soup(pool, lex, scan)
     # Two uses per edge are admitted; the third copy would tip them past
@@ -457,3 +453,44 @@ def test_extended_record_refused_by_the_guard_is_counted() -> None:
     assert soup.triangles == ((0, 1, 2), (0, 1, 2))
     assert soup.extended_records == 3
     assert soup.extended_refused == 1
+
+
+def _vertex_list_bytes(points, form: int, *, table: bytes = b"", values=()) -> bytes:
+    """A vertex list as the facet node stores it (layout of ``b9b887db0d51``)."""
+    head = b"\xff\xff\x02\x00\x01" + bytes([len(points)]) + b"\x04" + struct.pack(">I", form)
+    if form == 0:
+        return head + table + bytes([len(values)]) + struct.pack(f"<{len(values)}f", *values)
+    return head + b"".join(struct.pack("<3f", *point) for point in points)
+
+
+def test_references_follow_the_stored_vertex_list() -> None:
+    # z runs slowest here, so the order by x, y, z is another one.
+    stored = [(0.0, 0.0, -10.0), (0.0, 5.0, -10.0), (5.0, 0.0, -10.0), (0.0, 0.0, 0.0)]
+    pool = [stored[3], stored[1], stored[0], stored[2]]
+    want = [2, 1, 3, 0]
+    # Slots: one value (z), two (y, z), then all three twice.
+    packed = _vertex_list_bytes(
+        stored,
+        0,
+        table=bytes([0b00_00_11_10]),
+        values=(-10.0, 5.0, -10.0, *stored[2], *stored[3]),
+    )
+    full = _vertex_list_bytes(stored, 1)
+    for body in (packed, full):
+        data = b"\x00" * 7 + body + b"\x00" * 7
+        assert facets.reference_order(data, 0, len(data), pool) == want
+        # A list that is cut, or that has other points, is not used.
+        cut = data[: 7 + len(body) - 1]
+        assert facets.reference_order(cut, 0, len(cut), pool) == facets.lex_rank_map(pool)
+        other = [*pool[:3], (9.0, 9.0, 9.0)]
+        assert facets.reference_order(data, 0, len(data), other) == facets.lex_rank_map(other)
+    assert facets.lex_rank_map(pool) != want
+
+
+def test_only_headers_outside_the_read_records_are_unread() -> None:
+    header = b"\x01\x4b\x01\x01\xff"  # 5-byte header, as in ``fe6d27fdc91c``
+    escaped = b"\x01\x47\xff"  # its triangle count is an escaped u32
+    data = header + b"\x00" * 25 + header + b"\x00" * 25 + escaped + b"\x00" * 8
+    assert composite.unread_extended_headers(data, 0, len(data), [(0, 30), (30, 60)]) == 1
+    assert composite.unread_extended_headers(data, 0, len(data), [(0, 30)]) == 2
+    assert composite.unread_extended_headers(data, 0, 60, [(0, 30), (30, 60)]) == 0
