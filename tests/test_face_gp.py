@@ -361,6 +361,36 @@ def test_non_unit_normal_refuses_the_record():
 GRAPHIC = b"\x30\x04\x04\xff\xff\xff\xd2\xd2"
 
 
+def test_a_record_that_does_not_close_ends_the_chain_and_is_reported(tmp_path):
+    broken = bytearray(sub_record(tris=[(2, 3, 4)]))
+    broken[-8] = 0
+    body = face_gp_span(
+        TWELVE_POINTS,
+        sub_record(tris=[(0, 1, 2)]),
+        bytes(broken),
+        sub_record(tris=[(4, 5, 6)]),
+    )
+    path = tmp_path / "partial.CATPart"
+    path.write_bytes(part(body))
+    summary = build_export(path, tmp_path / "partial.ply")
+    block = summary["bagrep_face_gp"]
+    assert (block["declared_faces"], block["sub_records"], block["sub_records_gated"]) == (3, 1, 1)
+    assert summary["triangle_count"] == 1
+    assert summary["quality"]["status"] == "partial"
+    assert summary["quality"]["declined"] == {"route-records-refused": 2}
+
+
+def test_every_cut_and_every_wild_count_refuses_without_an_error():
+    good = sub_record(tris=[(0, 1, 2)])
+    body = face_gp_span(TWELVE_POINTS, good)[: -4 - len(b"CAT3DBagRep")]
+    assert face_gp.scan_part(body) is not None
+    assert all(face_gp.scan_part(body[:cut]) is None for cut in range(len(body)))
+    for counts in ((0, 1 << 31, 1 << 31), (0xFFFFFFFF, 0, 0), (0, 0xFFFFFFFF, 0)):
+        raw = bytearray(good)
+        struct.pack_into("<3I", raw, face_gp.HEADER_AT + 4, *counts)
+        assert face_gp.scan_part(face_gp_span(TWELVE_POINTS, bytes(raw))) is None
+
+
 def test_a_flag_01_chain_terminator_is_not_a_sub_record():
     stray = b"\x01" + sub_record(tris=[(0, 1, 2)])[1:]
     assert face_gp.scan_part(face_gp_span(TWELVE_POINTS, stray)) is None

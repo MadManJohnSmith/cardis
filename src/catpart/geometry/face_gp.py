@@ -1,30 +1,35 @@
-"""The ``CATSurfacicRep`` face mesh — the real layout (#1119).
+"""The ``CATSurfacicRep`` face mesh (#1119).
 
-Inside a ``CATSurfacicRep`` class record, the geometry lives at a fixed
-offset from the record start (``lo + 63``):
+A ``CATSurfacicRep`` class record that starts at ``lo`` holds one point
+array and a chain of face records:
 
-- ``lo+63``   u32le  number of floats (``3 * points``)  = C
-- ``C+4``     u32le  number of faces (sub-records)
-- ``C+8``     u32le  0
-- ``C+12``    f32le  tessellation sag
-- ``C+16``    f32le * count   points
-- then        u8 0, u32le 3k, i16le * 3k   (unit vertex normals of the k
-  curved points)
-- then the declared number of face records, each:
+- ``C = lo+63``  u32le  number of floats (``3 * points``)
+- ``C+4``        u32le  number of face records
+- ``C+8``        u32le  0
+- ``C+12``       f32le  tessellation sag
+- ``C+16``       f32le  the points
+- then           u8 0, u32le ``n``, i16le * ``n``: the unit normals of
+  the curved points
+- then the face records, one after the other, each:
 
-    F+0       u8     flag (0x51 planar, 0x50 curved)
-    F+49      4 x u32le   kind (3 planar, 0 curved), triangles, strips, fans
-    F+65      u8     (4 planar, 0 curved)
-    F+66      3 x i16le  plane normal, unit 32767   (0x51 only)
-    then      u16be * 3*triangles, u16be count table (strips, then fans),
-              u16be values (every index is 3 * vertex)
-    then      u8 0, then the 8-byte graphic attribute OF THIS record:
-              [0x20|0x30] a b ff ff B G R
+    +0       u8         flag: 0x51 planar, 0x50 curved
+    +49      4 x u32le  kind (3 planar, 0 curved), triangles, strips, fans
+    +65      u8         4 planar, 0 curved
+    +66      3 x i16le  the plane normal, length 32767 (0x51 only)
+    then     u16be      3 per triangle, one count per strip and per fan,
+                        then the values of the strips and fans; every
+                        value is 3 * vertex
+    then     u8 0 and the graphic attribute of THIS record:
+             [0x20|0x30] a b ff ff B G R
 
-The face records are chained (each ends with its own trailing graphic
-attribute); there is no marker search and no search for sub-record
-openings.  Strict gates: declared faces all read, indices multiple of 3
-and in range, normals unit length, zero words zero; fail-closed.
+Nothing is searched for: a record starts where the one before it ends, so
+a record whose own counts or attribute do not fit ends the walk of its
+class record, and the faces that were declared and not read are counted
+(``declared_faces`` against ``sub_records``).  A record contributes only
+through the strict gate (:func:`_gate_sub_record`) and the in-order,
+manifold-safe assembly (:func:`_assemble`).
+
+Evidence: docs/evidence/2026-12-21-dyn-858-face-gp-law.md.
 """
 
 from __future__ import annotations
@@ -47,10 +52,12 @@ FLAG_COUNTER_TABLE = 0x50
 KIND_FACE_GP = 3
 KIND_COUNTER_TABLE = 0
 
-#: Count-first framing bounds.
 MAX_FLOATS = 3_000_000
+MAX_FACES = 1_000_000
+#: Strips and fans of one record, and their values.
+MAX_STREAM = 100_000
 
-#: Candidate filter bounds (kept for the full-array envelope).
+#: The bounds of the array's first words.
 HEAD_WORDS = 96
 HEAD_ABS_MAX = 1e9
 HEAD_MIN_NONZERO = 0.5
@@ -68,25 +75,27 @@ HEADER_AT = 49
 NORMAL_AT = 66
 STREAM_AT_FACEGP = 72
 STREAM_AT_COUNTER = 66
+#: The zero byte and the graphic attribute that end a face record.
+TAIL_BYTES = 9
 
 _U32 = struct.Struct("<I")
 _HEADER = struct.Struct("<4I")
-_U16BE = struct.Struct(">H")
 _F3 = struct.Struct("<3f")
 
 
 @dataclasses.dataclass(frozen=True)
 class SubRecord:
-    kind: int
-    n_tris: int
-    n_strips: int
-    n_fans: int
-    pos_rel: int
-    rel_len: int
-    closed_exact: bool
-    indices: tuple[int, ...]
-    triangles: tuple[tuple[int, int, int], ...]
-    flag: int = FLAG_FACE_GP
+    """One face record; ``length`` is what its own counts give, 0 if they do not fit."""
+
+    flag: int = 0
+    kind: int = 0
+    n_tris: int = 0
+    n_strips: int = 0
+    n_fans: int = 0
+    length: int = 0
+    closed_exact: bool = False
+    indices: tuple[int, ...] = ()
+    triangles: tuple[tuple[int, int, int], ...] = ()
     normal: tuple[int, int, int] | None = None
 
 
@@ -104,8 +113,6 @@ class FaceGpScan:
     tri_face_ids: tuple[int, ...] = ()
     face_meta: dict[int, dict] = dataclasses.field(default_factory=dict)
     declared_faces: int = 0
-    read_faces: int = 0
-    partial: bool = False
 
 
 @dataclasses.dataclass
@@ -160,102 +167,70 @@ def _word_ok(value: float) -> bool:
 
 
 def decode_sub_record(data, start: int, end: int) -> SubRecord:
-    if start >= len(data):
-        return SubRecord(
-            kind=0, n_tris=0, n_strips=0, n_fans=0, pos_rel=0,
-            rel_len=end - start, closed_exact=False, indices=(), triangles=(),
-        )
-    return _decode_record(data, start, end)
+    """The face record that takes exactly ``[start, end)``."""
+    sub = _read_record(data, start, end)
+    return sub if sub.length == end - start else dataclasses.replace(sub, closed_exact=False)
 
 
-def _decode_record(data, start: int, end: int) -> SubRecord:
-    rel_len = end - start
-    if start >= len(data):
-        return SubRecord(
-            kind=0, n_tris=0, n_strips=0, n_fans=0, pos_rel=rel_len,
-            rel_len=rel_len, closed_exact=False, indices=(), triangles=(),
-        )
+def _read_record(data, start: int, end: int) -> SubRecord:
+    """The face record at ``start``, bounded by ``end``."""
+    end = min(end, len(data))
+    if start + HEADER_AT + 16 > end:
+        return SubRecord()
     flag = data[start]
-    if start + HEADER_AT + 16 > len(data):
-        return SubRecord(
-            kind=0, n_tris=0, n_strips=0, n_fans=0, pos_rel=rel_len,
-            rel_len=rel_len, closed_exact=False, indices=(), triangles=(),
-            flag=flag,
-        )
+    if flag == FLAG_FACE_GP:
+        stream = start + STREAM_AT_FACEGP
+    elif flag == FLAG_COUNTER_TABLE:
+        stream = start + STREAM_AT_COUNTER
+    else:
+        return SubRecord(flag=flag)
     kind, n_tris, n_strips, n_fans = _HEADER.unpack_from(data, start + HEADER_AT)
-    stream_start = STREAM_AT_FACEGP if flag == FLAG_FACE_GP else STREAM_AT_COUNTER
-    normal = None
-    if flag == FLAG_FACE_GP and start + NORMAL_AT + 6 <= end and start + NORMAL_AT + 6 <= len(data):
-        normal = struct.unpack_from("<3h", data, start + NORMAL_AT)
-    p = stream_start
-    indices: list[int] = []
-    counts: list[int] = []
-    ok = True
-    for _ in range(n_tris * 3):
-        if p + 2 > rel_len:
-            ok = False
-            break
-        indices.append(_U16BE.unpack_from(data, start + p)[0])
-        p += 2
-    if ok:
-        for _ in range(n_strips + n_fans):
-            if p + 2 > rel_len:
-                ok = False
-                break
-            counts.append(_U16BE.unpack_from(data, start + p)[0])
-            p += 2
-    if ok:
-        tot = sum(counts)
-        if tot > 100000:
-            ok = False
-        else:
-            for _ in range(tot):
-                if p + 2 > rel_len:
-                    ok = False
-                    break
-                indices.append(_U16BE.unpack_from(data, start + p)[0])
-                p += 2
-    triangles: list[tuple[int, int, int]] = []
-    head = min(3 * n_tris, len(indices))
-    j = 0
-    while j + 3 <= head:
-        triangles.append((indices[j] // 3, indices[j + 1] // 3, indices[j + 2] // 3))
-        j += 3
-    cursor = head
-    for count in counts[:n_strips]:
-        values = indices[cursor:cursor + count]
+    sub = SubRecord(flag=flag, kind=kind, n_tris=n_tris, n_strips=n_strips, n_fans=n_fans)
+    n_counts = n_strips + n_fans
+    counts_at = stream + 6 * n_tris
+    values_at = counts_at + 2 * n_counts
+    if n_counts > MAX_STREAM or values_at > end:
+        return sub
+    counts = struct.unpack_from(f">{n_counts}H", data, counts_at)
+    n_values = sum(counts)
+    tail = values_at + 2 * n_values
+    if n_values > MAX_STREAM or tail + TAIL_BYTES > end:
+        return sub
+    corners = struct.unpack_from(f">{3 * n_tris}H", data, stream)
+    values = struct.unpack_from(f">{n_values}H", data, values_at)
+    triangles = [
+        (corners[j] // 3, corners[j + 1] // 3, corners[j + 2] // 3)
+        for j in range(0, len(corners), 3)
+    ]
+    cursor = 0
+    for k, count in enumerate(counts):
+        run = [value // 3 for value in values[cursor : cursor + count]]
         cursor += count
-        for w in range(len(values) - 2):
-            if w % 2 == 0:
-                triangles.append((values[w] // 3, values[w + 1] // 3, values[w + 2] // 3))
+        for w in range(count - 2):
+            if k >= n_strips:
+                triangles.append((run[0], run[w + 1], run[w + 2]))
+            elif w % 2 == 0:
+                triangles.append((run[w], run[w + 1], run[w + 2]))
             else:
-                triangles.append((values[w + 1] // 3, values[w] // 3, values[w + 2] // 3))
-    for count in counts[n_strips:]:
-        values = indices[cursor:cursor + count]
-        cursor += count
-        for w in range(1, len(values) - 1):
-            triangles.append((values[0] // 3, values[w] // 3, values[w + 1] // 3))
-    # The record ends with a zero byte and its own graphic attribute.
-    closed = (
-        ok
-        and p == rel_len - 9
-        and data[start + p] == 0
-        and data[start + p + 1] in (0x20, 0x30)
-        and bytes(data[start + p + 4 : start + p + 6]) == b"\xff\xff"
-    )
-    return SubRecord(
-        kind=kind,
-        n_tris=n_tris,
-        n_strips=n_strips,
-        n_fans=n_fans,
-        pos_rel=p,
-        rel_len=rel_len,
-        closed_exact=closed,
-        indices=tuple(indices),
+                triangles.append((run[w + 1], run[w], run[w + 2]))
+    return dataclasses.replace(
+        sub,
+        length=tail + TAIL_BYTES - start,
+        closed_exact=(
+            data[tail] == 0
+            and data[tail + 1] in (0x20, 0x30)
+            and data[tail + 4] == data[tail + 5] == 0xFF
+        ),
+        indices=corners + values,
         triangles=tuple(triangles),
-        flag=flag,
-        normal=normal,
+        normal=(
+            struct.unpack_from("<3h", data, start + NORMAL_AT) if flag == FLAG_FACE_GP else None
+        ),
     )
+
+
+def _unit(normal) -> bool:
+    return abs(math.sqrt(sum(value * value for value in normal)) - 32767) <= 40
 
 
 def _gate_sub_record(sub: SubRecord, n_declared: int) -> bool:
@@ -275,12 +250,7 @@ def _gate_sub_record(sub: SubRecord, n_declared: int) -> bool:
         for tri in sub.triangles
     ):
         return False
-    if sub.flag == FLAG_FACE_GP and sub.normal is not None:
-        L = math.sqrt(sum(x * x for x in sub.normal))
-        if abs(L - 32767) > 40:
-            return False
-    # also require normal present for face_gp
-    if sub.flag == FLAG_FACE_GP and sub.normal is None:
+    if sub.normal is not None and not _unit(sub.normal):
         return False
     return mesh.EdgeGuard().admit(sub.triangles)
 
@@ -321,139 +291,52 @@ def _assemble(members, track: _FaceTrack | None = None):
 def scan_part(data) -> FaceGpScan | None:
     vertices: list[tuple[float, float, float]] = []
     triangles: list[tuple[int, int, int]] = []
-    records = 0
-    sub_records = 0
-    gated = 0
-    guard_refused = 0
-    dedup_dropped = 0
-    counter_records = 0
-    counter_gated = 0
+    records = sub_records = gated = guard_refused = dedup_dropped = 0
+    counter_records = counter_gated = declared_faces = 0
     tri_face_ids: list[int] = []
     face_meta: dict[int, dict] = {}
-    next_fid = 0
-    declared_faces_total = 0
-    read_faces_total = 0
-    partial = False
     for start, end, name in _class_record_spans(data):
         if name != "CATSurfacicRep":
             continue
-        C = start + POINTS_COUNT_AT
-        if C + 16 > end:
+        head = start + POINTS_COUNT_AT
+        if head + 16 > end:
             continue
-        try:
-            count, faces, zero, sag = struct.unpack_from("<3If", data, C)
-        except struct.error:
+        count, faces, zero, sag = struct.unpack_from("<3If", data, head)
+        if count % 3 or not 9 <= count <= MAX_FLOATS:
             continue
-        if count % 3 or count < 9 or count > MAX_FLOATS:
+        if not 1 <= faces <= MAX_FACES or zero != 0 or not 1e-4 < sag < 10:
             continue
-        if faces <= 0 or faces > 1_000_000:
+        normals_at = head + 16 + 4 * count + 5
+        if normals_at > end:
             continue
-        if zero != 0:
+        words = struct.unpack_from(f"<{count}f", data, head + 16)
+        if not _head_gate(words[:HEAD_WORDS]) or not all(_word_ok(word) for word in words):
             continue
-        if not (1e-4 < sag < 10):
+        if data[normals_at - 5] != 0:
             continue
-        if C + 16 + 4 * count + 4 > end:
+        n_normals = _U32.unpack_from(data, normals_at - 4)[0]
+        cur = normals_at + 2 * n_normals
+        if n_normals % 3 or cur >= end:
             continue
-        words = struct.unpack_from(f"<{count}f", data, C + 16)
-        if not _head_gate(words[:HEAD_WORDS]):
+        normals = struct.unpack_from(f"<{n_normals}h", data, normals_at)
+        if not all(_unit(normals[j : j + 3]) for j in range(0, n_normals, 3)):
             continue
-        if not all(_word_ok(w) for w in words):
-            continue
-        q = C + 16 + 4 * count
-        if data[q] != 0:
-            continue
-        try:
-            nn = struct.unpack_from("<I", data, q + 1)[0]
-        except struct.error:
-            continue
-        if nn % 3:
-            continue
-        if q + 5 + 2 * nn >= end:
-            continue
-        normals_i16 = struct.unpack_from(f"<{nn}h", data, q + 5)
-        unit_ok = True
-        for j in range(0, nn, 3):
-            L = math.sqrt(sum(normals_i16[j + k] ** 2 for k in range(3)))
-            if abs(L - 32767) > 40:
-                unit_ok = False
-                break
-        if not unit_ok:
-            continue
-        points_count = count // 3
-        points = [_F3.unpack_from(data, C + 16 + 12 * i) for i in range(points_count)]
-        F = q + 5 + 2 * nn
-        cur = F
+        points = [words[j : j + 3] for j in range(0, count, 3)]
+        declared_faces += faces
         members = []
-        span_sub = 0
-        span_declared = faces
-        span_read = 0
-        for i in range(faces):
-            if cur >= end:
-                partial = True
+        for _ in range(faces):
+            sub = _read_record(data, cur, end)
+            if not sub.closed_exact:
                 break
-            if cur + HEADER_AT + 16 > end or cur + HEADER_AT + 16 > len(data):
-                partial = True
-                break
-            flag = data[cur]
-            if flag not in (FLAG_FACE_GP, FLAG_COUNTER_TABLE):
-                partial = True
-                break
-            try:
-                kind, nt, ns, nf = _HEADER.unpack_from(data, cur + HEADER_AT)
-            except struct.error:
-                partial = True
-                break
-            ss = STREAM_AT_FACEGP if flag == FLAG_FACE_GP else STREAM_AT_COUNTER
-            if cur + ss > end:
-                partial = True
-                break
-            p = ss
-            # triangles
-            if cur + p + 6 * nt > end:
-                partial = True
-                break
-            p += 6 * nt
-            if ns + nf > 100000:
-                partial = True
-                break
-            if cur + p + 2 * (ns + nf) > end:
-                partial = True
-                break
-            counts = list(struct.unpack_from(f">{ns + nf}H", data, cur + p))
-            p += 2 * (ns + nf)
-            tot = sum(counts)
-            if tot > 100000:
-                partial = True
-                break
-            if cur + p + 2 * tot > end:
-                partial = True
-                break
-            p += 2 * tot
-            rec_end = cur + p + 9
-            if rec_end > end:
-                partial = True
-                break
-            if data[cur + p] != 0:
-                partial = True
-                break
-            sub = decode_sub_record(data, cur, rec_end)
-            span_sub += 1
-            span_read += 1
+            stop = cur + sub.length
             sub_records += 1
-            if flag == FLAG_COUNTER_TABLE:
-                counter_records += 1
-            if _gate_sub_record(sub, points_count):
+            counter_records += sub.flag == FLAG_COUNTER_TABLE
+            if _gate_sub_record(sub, len(points)):
+                rgb = (data[stop - 1], data[stop - 2], data[stop - 3])
+                members.append((sub.triangles, gated, sub.flag, cur, rgb))
                 gated += 1
-                if flag == FLAG_COUNTER_TABLE:
-                    counter_gated += 1
-                rgb = (data[rec_end - 1], data[rec_end - 2], data[rec_end - 3])
-                members.append((sub.triangles, next_fid, sub.flag, cur, rgb))
-                next_fid += 1
-            cur = rec_end
-        declared_faces_total += span_declared
-        read_faces_total += span_read
-        if not members:
-            continue
+                counter_gated += sub.flag == FLAG_COUNTER_TABLE
+            cur = stop
         track = _FaceTrack()
         folded, dropped, refused = _assemble(members, track)
         dedup_dropped += dropped
@@ -461,9 +344,9 @@ def scan_part(data) -> FaceGpScan | None:
         if not folded:
             continue
         records += 1
-        offset_v = len(vertices)
+        offset = len(vertices)
         vertices.extend(points)
-        triangles.extend((a + offset_v, b + offset_v, c + offset_v) for a, b, c in folded)
+        triangles.extend((a + offset, b + offset, c + offset) for a, b, c in folded)
         tri_face_ids.extend(track.tri_face_ids)
         face_meta.update(track.face_meta)
     if not triangles:
@@ -480,25 +363,17 @@ def scan_part(data) -> FaceGpScan | None:
         sub_records_counter_gated=counter_gated,
         tri_face_ids=tuple(tri_face_ids),
         face_meta=face_meta,
-        declared_faces=declared_faces_total,
-        read_faces=read_faces_total,
-        partial=partial,
+        declared_faces=declared_faces,
     )
 
 
 def warning_detail(scan: FaceGpScan) -> str:
-    base = (
-        "no surface decoded: the CATSurfacicRep face records decode under "
-        "the real layout (#1119): count at lo+63, points at count+16, "
-        "unit normals, chained face records (0x51 planar / 0x50 curved) "
-        "with trailing graphic attribute; "
-        f"{scan.sub_records_gated} gated sub-record(s) of "
-        f"{scan.sub_records} folded into a manifold mesh across "
-        f"{scan.records} record stream(s), guard refused "
-        f"{scan.guard_refused}, duplicate unordered triangles dropped "
-        f"{scan.dedup_dropped}; source {SOURCE}. "
-        f"declared faces {scan.declared_faces}, read faces {scan.read_faces}."
+    return (
+        "no surface decoded: the CATSurfacicRep face records decode as one "
+        "chain (#1119: 0x51 planar and 0x50 curved records, each closed by "
+        f"its graphic attribute); {scan.sub_records_gated} gated of "
+        f"{scan.sub_records} read of {scan.declared_faces} declared face "
+        f"record(s) folded into a manifold mesh across {scan.records} record "
+        f"stream(s), guard refused {scan.guard_refused}, duplicate unordered "
+        f"triangles dropped {scan.dedup_dropped}; source {SOURCE}"
     )
-    if scan.partial or scan.read_faces < scan.declared_faces:
-        base += " PARTIAL: not all declared faces were read; this mesh is not complete."
-    return base

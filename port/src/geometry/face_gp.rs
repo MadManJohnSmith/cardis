@@ -1,11 +1,12 @@
-//! The ``CATSurfacicRep`` face mesh — the real layout (#1119).
+//! The ``CATSurfacicRep`` face mesh (#1119) — port of
+//! ``src/catpart/geometry/face_gp.py``, which states the layout.
 #![allow(clippy::suboptimal_flops)]
 #![allow(clippy::type_complexity)]
 
 use std::collections::HashSet;
 
 use super::grid::COORD_CEIL;
-use super::mesh;
+use super::{mesh, store};
 
 pub const SOURCE: &str = "bagrep-face-gp";
 
@@ -16,6 +17,9 @@ pub const KIND_FACE_GP: u32 = 3;
 pub const KIND_COUNTER_TABLE: u32 = 0;
 
 const MAX_FLOATS: u32 = 3_000_000;
+const MAX_FACES: u32 = 1_000_000;
+/// Strips and fans of one record, and their values.
+const MAX_STREAM: u64 = 100_000;
 
 const HEAD_WORDS: usize = 96;
 const HEAD_ABS_MAX: f64 = 1e9;
@@ -27,24 +31,27 @@ const DENORMAL_MAX: f64 = 1e-30;
 const CLASS_RECORDS: [(&[u8], u32); 2] = [(b"CAT3DBagRep", 11), (b"CATSurfacicRep", 14)];
 
 const POINTS_COUNT_AT: usize = 63;
-pub const HEADER_AT: usize = 49;
+const HEADER_AT: usize = 49;
 const NORMAL_AT: usize = 66;
 const STREAM_AT_FACEGP: usize = 72;
 const STREAM_AT_COUNTER: usize = 66;
+/// The zero byte and the graphic attribute that end a face record.
+const TAIL_BYTES: usize = 9;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One face record; ``length`` is what its own counts give, 0 if they do
+/// not fit.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SubRecord {
+    pub flag: u8,
     pub kind: u32,
     pub n_tris: u32,
     pub n_strips: u32,
     pub n_fans: u32,
-    pub pos_rel: usize,
-    pub rel_len: usize,
+    pub length: usize,
     pub closed_exact: bool,
     pub indices: Vec<u32>,
     pub triangles: Vec<(u32, u32, u32)>,
-    pub flag: u8,
-    pub normal: Option<(i32, i32, i32)>,
+    pub normal: Option<[i16; 3]>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -61,8 +68,6 @@ pub struct FaceGpScan {
     pub tri_face_ids: Vec<u32>,
     pub face_meta: std::collections::BTreeMap<u32, FaceMeta>,
     pub declared_faces: usize,
-    pub read_faces: usize,
-    pub partial: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -76,19 +81,26 @@ fn u32_le(data: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]])
 }
 
-fn u16_be(data: &[u8], at: usize) -> u32 {
-    u16::from_be_bytes([data[at], data[at + 1]]) as u32
-}
-
 fn f32_wide(data: &[u8], at: usize) -> f64 {
     f32::from_le_bytes([data[at], data[at + 1], data[at + 2], data[at + 3]]) as f64
+}
+
+fn normal_at(data: &[u8], at: usize) -> [i16; 3] {
+    [0, 2, 4].map(|k| i16::from_le_bytes([data[at + k], data[at + k + 1]]))
+}
+
+/// ``n`` u16be values from ``at``.
+fn u16s_be(data: &[u8], at: usize, n: usize) -> Vec<u32> {
+    (0..n)
+        .map(|i| u32::from(u16::from_be_bytes([data[at + 2 * i], data[at + 2 * i + 1]])))
+        .collect()
 }
 
 fn class_record_spans(data: &[u8]) -> Vec<(usize, usize, bool)> {
     let mut found: Vec<(usize, bool)> = Vec::new();
     for (name, length) in CLASS_RECORDS.iter() {
         let mut pos = 0usize;
-        while let Some(hit) = find_str(data, name, pos) {
+        while let Some(hit) = store::find(data, name, pos, data.len()) {
             if hit >= 4 && u32_le(data, hit - 4) == *length {
                 found.push((hit - 4, *length == 14));
             }
@@ -107,16 +119,6 @@ fn class_record_spans(data: &[u8]) -> Vec<(usize, usize, bool)> {
         out.push((start, end, surfacic));
     }
     out
-}
-
-fn find_str(data: &[u8], needle: &[u8], from: usize) -> Option<usize> {
-    if needle.is_empty() {
-        return Some(from);
-    }
-    if needle.len() > data.len() || from + needle.len() > data.len() {
-        return None;
-    }
-    (from..=data.len().saturating_sub(needle.len())).find(|&i| &data[i..i + needle.len()] == needle)
 }
 
 fn head_gate(head: &[f64]) -> bool {
@@ -149,149 +151,93 @@ fn word_ok(value: f64) -> bool {
     value.is_finite() && value.abs() <= COORD_CEIL && (value == 0.0 || value.abs() >= DENORMAL_MAX)
 }
 
+/// The face record that takes exactly ``[start, end)``.
+#[must_use]
 pub fn decode_sub_record(data: &[u8], start: usize, end: usize) -> SubRecord {
-    if start >= data.len() {
-        return SubRecord {
-            kind: 0,
-            n_tris: 0,
-            n_strips: 0,
-            n_fans: 0,
-            pos_rel: end.saturating_sub(start),
-            rel_len: end.saturating_sub(start),
-            closed_exact: false,
-            indices: Vec::new(),
-            triangles: Vec::new(),
-            flag: 0,
-            normal: None,
-        };
-    }
-    _decode_record(data, start, end)
+    let mut sub = read_record(data, start, end);
+    sub.closed_exact &= sub.length == end - start;
+    sub
 }
 
-fn _decode_record(data: &[u8], start: usize, end: usize) -> SubRecord {
-    let rel_len = end.saturating_sub(start);
+/// The face record at ``start``, bounded by ``end``. The counts are u32
+/// values from the file: the sums are u64 so that they cannot wrap, and
+/// every position is compared with ``end`` before it is used.
+fn read_record(data: &[u8], start: usize, end: usize) -> SubRecord {
+    let end = end.min(data.len());
+    if start + HEADER_AT + 16 > end {
+        return SubRecord::default();
+    }
     let flag = data[start];
-    if start + HEADER_AT + 16 > data.len() {
-        return SubRecord {
-            kind: 0,
-            n_tris: 0,
-            n_strips: 0,
-            n_fans: 0,
-            pos_rel: rel_len,
-            rel_len,
-            closed_exact: false,
-            indices: Vec::new(),
-            triangles: Vec::new(),
-            flag,
-            normal: None,
-        };
-    }
-    let kind = u32_le(data, start + HEADER_AT);
-    let n_tris = u32_le(data, start + HEADER_AT + 4);
-    let n_strips = u32_le(data, start + HEADER_AT + 8);
-    let n_fans = u32_le(data, start + HEADER_AT + 12);
-    let stream_start = if flag == FLAG_FACE_GP {
-        STREAM_AT_FACEGP
-    } else {
-        STREAM_AT_COUNTER
+    let stream = match flag {
+        FLAG_FACE_GP => start + STREAM_AT_FACEGP,
+        FLAG_COUNTER_TABLE => start + STREAM_AT_COUNTER,
+        _ => {
+            return SubRecord {
+                flag,
+                ..SubRecord::default()
+            };
+        }
     };
-    let normal = if flag == FLAG_FACE_GP && start + NORMAL_AT + 6 <= data.len() {
-        Some((
-            i16_le(data, start + NORMAL_AT) as i32,
-            i16_le(data, start + NORMAL_AT + 2) as i32,
-            i16_le(data, start + NORMAL_AT + 4) as i32,
-        ))
-    } else {
-        None
-    };
-    let mut p = stream_start;
-    let mut indices: Vec<u32> = Vec::new();
-    let mut counts: Vec<u32> = Vec::new();
-    let mut ok = true;
-    for _ in 0..(n_tris.saturating_mul(3)) {
-        if p + 2 > rel_len {
-            ok = false;
-            break;
-        }
-        indices.push(u16_be(data, start + p));
-        p += 2;
-    }
-    if ok {
-        for _ in 0..(n_strips + n_fans) {
-            if p + 2 > rel_len {
-                ok = false;
-                break;
-            }
-            counts.push(u16_be(data, start + p));
-            p += 2;
-        }
-    }
-    if ok {
-        let tot: usize = counts.iter().map(|&c| c as usize).sum();
-        if tot > 100000 {
-            ok = false;
-        } else {
-            for _ in 0..tot {
-                if p + 2 > rel_len {
-                    ok = false;
-                    break;
-                }
-                indices.push(u16_be(data, start + p));
-                p += 2;
-            }
-        }
-    }
-    let mut triangles: Vec<(u32, u32, u32)> = Vec::new();
-    let head = (3 * n_tris as usize).min(indices.len());
-    let mut j = 0;
-    while j + 3 <= head {
-        triangles.push((indices[j] / 3, indices[j + 1] / 3, indices[j + 2] / 3));
-        j += 3;
-    }
-    let mut cursor = head;
-    for (k, &count) in counts.iter().enumerate() {
-        let end_at = (cursor + count as usize).min(indices.len());
-        let values = &indices[cursor..end_at];
-        cursor += count as usize;
-        if k < n_strips as usize {
-            if values.len() >= 3 {
-                for w in 0..=(values.len() - 3) {
-                    if w % 2 == 0 {
-                        triangles.push((values[w] / 3, values[w + 1] / 3, values[w + 2] / 3));
-                    } else {
-                        triangles.push((values[w + 1] / 3, values[w] / 3, values[w + 2] / 3));
-                    }
-                }
-            }
-        } else {
-            for w in 1..values.len().saturating_sub(1) {
-                triangles.push((values[0] / 3, values[w] / 3, values[w + 1] / 3));
-            }
-        }
-    }
-    // The record ends with a zero byte and its own graphic attribute.
-    let closed = ok
-        && p + 9 == rel_len
-        && data[start + p] == 0
-        && matches!(data[start + p + 1], 0x20 | 0x30)
-        && data[start + p + 4..start + p + 6] == [0xff, 0xff];
-    SubRecord {
-        kind,
-        n_tris,
-        n_strips,
-        n_fans,
-        pos_rel: p,
-        rel_len,
-        closed_exact: closed,
-        indices,
-        triangles,
+    let header = |k: usize| u32_le(data, start + HEADER_AT + 4 * k);
+    let mut sub = SubRecord {
         flag,
-        normal,
+        kind: header(0),
+        n_tris: header(1),
+        n_strips: header(2),
+        n_fans: header(3),
+        ..SubRecord::default()
+    };
+    let n_counts = u64::from(sub.n_strips) + u64::from(sub.n_fans);
+    let counts_at = stream as u64 + 6 * u64::from(sub.n_tris);
+    let values_at = counts_at + 2 * n_counts;
+    if n_counts > MAX_STREAM || values_at > end as u64 {
+        return sub;
     }
+    let counts = u16s_be(data, counts_at as usize, n_counts as usize);
+    let n_values: u64 = counts.iter().map(|&count| u64::from(count)).sum();
+    let tail = values_at + 2 * n_values;
+    if n_values > MAX_STREAM || tail + TAIL_BYTES as u64 > end as u64 {
+        return sub;
+    }
+    let tail = tail as usize;
+    sub.indices = u16s_be(data, stream, 3 * sub.n_tris as usize);
+    sub.triangles = sub
+        .indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|&[a, b, c]| (a / 3, b / 3, c / 3))
+        .collect();
+    let values = u16s_be(data, values_at as usize, n_values as usize);
+    let mut cursor = 0;
+    for (k, &count) in counts.iter().enumerate() {
+        let run: Vec<u32> = values[cursor..cursor + count as usize]
+            .iter()
+            .map(|value| value / 3)
+            .collect();
+        cursor += count as usize;
+        for (w, window) in run.windows(3).enumerate() {
+            sub.triangles.push(if k >= sub.n_strips as usize {
+                (run[0], window[1], window[2])
+            } else if w % 2 == 0 {
+                (window[0], window[1], window[2])
+            } else {
+                (window[1], window[0], window[2])
+            });
+        }
+    }
+    sub.indices.extend(values);
+    sub.length = tail + TAIL_BYTES - start;
+    sub.closed_exact = data[tail] == 0
+        && matches!(data[tail + 1], 0x20 | 0x30)
+        && data[tail + 4..tail + 6] == [0xff, 0xff];
+    sub.normal = (flag == FLAG_FACE_GP).then(|| normal_at(data, start + NORMAL_AT));
+    sub
 }
 
-fn i16_le(data: &[u8], at: usize) -> i16 {
-    i16::from_le_bytes([data[at], data[at + 1]])
+fn unit(normal: [i16; 3]) -> bool {
+    let squares: f64 = normal.iter().map(|&value| f64::from(value).powi(2)).sum();
+    (squares.sqrt() - 32767.0).abs() <= 40.0
 }
 
 pub fn gate_sub_record(sub: &SubRecord, n_declared: u32) -> bool {
@@ -323,15 +269,8 @@ pub fn gate_sub_record(sub: &SubRecord, n_declared: u32) -> bool {
     {
         return false;
     }
-    if sub.flag == FLAG_FACE_GP {
-        if sub.normal.is_none() {
-            return false;
-        }
-        let n = sub.normal.unwrap();
-        let l = ((n.0 as f64).powi(2) + (n.1 as f64).powi(2) + (n.2 as f64).powi(2)).sqrt();
-        if (l - 32767.0).abs() > 40.0 {
-            return false;
-        }
+    if sub.normal.is_some_and(|normal| !unit(normal)) {
+        return false;
     }
     mesh::EdgeGuard::default().admit(&sub.triangles)
 }
@@ -390,451 +329,301 @@ fn assemble(
     (folded, dedup, refused, tri_face_ids, face_meta)
 }
 
+#[must_use]
 pub fn scan_part(data: &[u8]) -> Option<FaceGpScan> {
-    let mut vertices: Vec<(f64, f64, f64)> = Vec::new();
-    let mut triangles: Vec<(u32, u32, u32)> = Vec::new();
-    let mut records = 0usize;
-    let mut sub_records = 0usize;
-    let mut gated = 0usize;
-    let mut guard_refused = 0usize;
-    let mut dedup_dropped = 0usize;
-    let mut counter_records = 0usize;
-    let mut counter_gated = 0usize;
-    let mut tri_face_ids: Vec<u32> = Vec::new();
-    let mut face_meta: std::collections::BTreeMap<u32, FaceMeta> =
-        std::collections::BTreeMap::new();
-    let mut next_fid: u32 = 0;
-    let mut declared_faces_total = 0usize;
-    let mut read_faces_total = 0usize;
-    let mut partial = false;
-
+    let mut scan = FaceGpScan {
+        vertices: Vec::new(),
+        triangles: Vec::new(),
+        records: 0,
+        sub_records: 0,
+        sub_records_gated: 0,
+        guard_refused: 0,
+        dedup_dropped: 0,
+        sub_records_counter: 0,
+        sub_records_counter_gated: 0,
+        tri_face_ids: Vec::new(),
+        face_meta: std::collections::BTreeMap::new(),
+        declared_faces: 0,
+    };
     for (start, end, surfacic) in class_record_spans(data) {
-        if !surfacic {
+        let head = start + POINTS_COUNT_AT;
+        if !surfacic || head + 16 > end {
             continue;
         }
-        let c = start + POINTS_COUNT_AT;
-        if c + 16 > end {
-            continue;
-        }
-        let count = u32_le(data, c);
-        let faces = u32_le(data, c + 4);
-        let zero = u32_le(data, c + 8);
-        let sag = f32_wide(data, c + 12);
+        let count = u32_le(data, head);
+        let faces = u32_le(data, head + 4);
+        let sag = f32_wide(data, head + 12);
         if !count.is_multiple_of(3) || !(9..=MAX_FLOATS).contains(&count) {
             continue;
         }
-        if faces == 0 || faces > 1_000_000 {
+        if !(1..=MAX_FACES).contains(&faces)
+            || u32_le(data, head + 8) != 0
+            || !(1e-4 < sag && sag < 10.0)
+        {
             continue;
         }
-        if zero != 0 {
-            continue;
-        }
-        if !(1e-4 < sag && sag < 10.0) {
-            continue;
-        }
-        if c + 16 + 4 * count as usize + 4 > end {
-            continue;
-        }
-        // head gate
-        let head_len = HEAD_WORDS.min(count as usize);
-        let head: Vec<f64> = (0..head_len)
-            .map(|i| f32_wide(data, c + 16 + 4 * i))
-            .collect();
-        if !head_gate(&head) {
+        let normals_at = head + 16 + 4 * count as usize + 5;
+        if normals_at > end {
             continue;
         }
         let words: Vec<f64> = (0..count as usize)
-            .map(|i| f32_wide(data, c + 16 + 4 * i))
+            .map(|i| f32_wide(data, head + 16 + 4 * i))
             .collect();
-        if !words.iter().all(|&v| word_ok(v)) {
+        if !head_gate(&words[..HEAD_WORDS.min(words.len())]) || !words.iter().all(|&w| word_ok(w)) {
             continue;
         }
-        let q = c + 16 + 4 * count as usize;
-        if data[q] != 0 {
+        if data[normals_at - 5] != 0 {
             continue;
         }
-        let nn = u32_le(data, q + 1);
-        if !nn.is_multiple_of(3) {
+        let n_normals = u32_le(data, normals_at - 4);
+        let first = normals_at as u64 + 2 * u64::from(n_normals);
+        if !n_normals.is_multiple_of(3) || first >= end as u64 {
             continue;
         }
-        if q + 5 + 2 * nn as usize >= end {
+        let mut cur = first as usize;
+        if !(normals_at..cur)
+            .step_by(6)
+            .all(|at| unit(normal_at(data, at)))
+        {
             continue;
         }
-        // unit check
-        let mut unit_ok = true;
-        for j in (0..nn as usize).step_by(3) {
-            let x = i16_le(data, q + 5 + 2 * j) as f64;
-            let y = i16_le(data, q + 5 + 2 * (j + 1)) as f64;
-            let z = i16_le(data, q + 5 + 2 * (j + 2)) as f64;
-            let l = (x * x + y * y + z * z).sqrt();
-            if (l - 32767.0).abs() > 40.0 {
-                unit_ok = false;
-                break;
-            }
-        }
-        if !unit_ok {
-            continue;
-        }
-        let points_count = (count / 3) as usize;
-        let points: Vec<(f64, f64, f64)> = (0..points_count)
-            .map(|i| {
-                (
-                    f32_wide(data, c + 16 + 12 * i),
-                    f32_wide(data, c + 16 + 12 * i + 4),
-                    f32_wide(data, c + 16 + 12 * i + 8),
-                )
-            })
+        let points: Vec<(f64, f64, f64)> = words
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|&[x, y, z]| (x, y, z))
             .collect();
-        let mut cur = q + 5 + 2 * nn as usize;
-        let mut members: Vec<(Vec<(u32, u32, u32)>, u32, u8, usize, (u8, u8, u8))> = Vec::new();
-        let span_declared = faces as usize;
-        let mut span_read = 0usize;
+        scan.declared_faces += faces as usize;
+        let mut members = Vec::new();
         for _ in 0..faces {
-            if cur >= end {
-                partial = true;
+            let sub = read_record(data, cur, end);
+            if !sub.closed_exact {
                 break;
             }
-            if cur + HEADER_AT + 16 > end || cur + HEADER_AT + 16 > data.len() {
-                partial = true;
-                break;
+            let stop = cur + sub.length;
+            let counter = usize::from(sub.flag == FLAG_COUNTER_TABLE);
+            scan.sub_records += 1;
+            scan.sub_records_counter += counter;
+            if gate_sub_record(&sub, points.len() as u32) {
+                let rgb = (data[stop - 1], data[stop - 2], data[stop - 3]);
+                let id = scan.sub_records_gated as u32;
+                members.push((sub.triangles, id, sub.flag, cur, rgb));
+                scan.sub_records_gated += 1;
+                scan.sub_records_counter_gated += counter;
             }
-            let flag = data[cur];
-            if flag != FLAG_FACE_GP && flag != FLAG_COUNTER_TABLE {
-                partial = true;
-                break;
-            }
-            let nt = u32_le(data, cur + HEADER_AT + 4);
-            let ns = u32_le(data, cur + HEADER_AT + 8);
-            let nf = u32_le(data, cur + HEADER_AT + 12);
-            let ss = if flag == FLAG_FACE_GP {
-                STREAM_AT_FACEGP
-            } else {
-                STREAM_AT_COUNTER
-            };
-            if cur + ss > end {
-                partial = true;
-                break;
-            }
-            let mut p = ss;
-            if cur + p + 6 * nt as usize > end {
-                partial = true;
-                break;
-            }
-            p += 6 * nt as usize;
-            if ns + nf > 100000 {
-                partial = true;
-                break;
-            }
-            if cur + p + 2 * (ns + nf) as usize > end {
-                partial = true;
-                break;
-            }
-            // read counts (ns+nf) u16
-            let mut counts: Vec<u32> = Vec::new();
-            for _ in 0..(ns + nf) {
-                counts.push(u16_be(data, cur + p));
-                p += 2;
-            }
-            let tot: usize = counts.iter().map(|&x| x as usize).sum();
-            if tot > 100000 {
-                partial = true;
-                break;
-            }
-            if cur + p + 2 * tot > end {
-                partial = true;
-                break;
-            }
-            p += 2 * tot;
-            let rec_end = cur + p + 9;
-            if rec_end > end {
-                partial = true;
-                break;
-            }
-            if data[cur + p] != 0 {
-                partial = true;
-                break;
-            }
-            let sub = decode_sub_record(data, cur, rec_end);
-            span_read += 1;
-            sub_records += 1;
-            if flag == FLAG_COUNTER_TABLE {
-                counter_records += 1;
-            }
-            if gate_sub_record(&sub, points_count as u32) {
-                gated += 1;
-                if flag == FLAG_COUNTER_TABLE {
-                    counter_gated += 1;
-                }
-                let rgb = (data[rec_end - 1], data[rec_end - 2], data[rec_end - 3]);
-                members.push((sub.triangles.clone(), next_fid, flag, cur, rgb));
-                next_fid += 1;
-            }
-            cur = rec_end;
-        }
-        declared_faces_total += span_declared;
-        read_faces_total += span_read;
-        if members.is_empty() {
-            continue;
+            cur = stop;
         }
         let (folded, dropped, refused, ids, meta) = assemble(&members);
-        dedup_dropped += dropped;
-        guard_refused += refused;
+        scan.dedup_dropped += dropped;
+        scan.guard_refused += refused;
         if folded.is_empty() {
             continue;
         }
-        records += 1;
-        let offset_v = vertices.len();
-        vertices.extend(points.clone());
-        triangles.extend(folded.iter().map(|&(a, b, c)| {
-            (
-                a + offset_v as u32,
-                b + offset_v as u32,
-                c + offset_v as u32,
-            )
-        }));
-        tri_face_ids.extend(ids);
-        for (k, v) in meta {
-            face_meta.insert(k, v);
-        }
+        scan.records += 1;
+        let offset = scan.vertices.len() as u32;
+        scan.vertices.extend(points);
+        scan.triangles.extend(
+            folded
+                .iter()
+                .map(|&(a, b, c)| (a + offset, b + offset, c + offset)),
+        );
+        scan.tri_face_ids.extend(ids);
+        scan.face_meta.extend(meta);
     }
-    if triangles.is_empty() {
-        return None;
-    }
-    Some(FaceGpScan {
-        vertices,
-        triangles,
-        records,
-        sub_records,
-        sub_records_gated: gated,
-        guard_refused,
-        dedup_dropped,
-        sub_records_counter: counter_records,
-        sub_records_counter_gated: counter_gated,
-        tri_face_ids,
-        face_meta,
-        declared_faces: declared_faces_total,
-        read_faces: read_faces_total,
-        partial,
-    })
+    (!scan.triangles.is_empty()).then_some(scan)
 }
 
+#[must_use]
 pub fn warning_detail(scan: &FaceGpScan) -> String {
-    let mut base = format!(
-        "no surface decoded: the CATSurfacicRep face records decode under the real layout (#1119): count at lo+63, points at count+16, unit normals, chained face records (0x51 planar / 0x50 curved) with trailing graphic attribute; {} gated sub-record(s) of {} folded into a manifold mesh across {} record stream(s), guard refused {}, duplicate unordered triangles dropped {}; source {}. declared faces {}, read faces {}.",
+    format!(
+        "no surface decoded: the CATSurfacicRep face records decode as one \
+         chain (#1119: 0x51 planar and 0x50 curved records, each closed by \
+         its graphic attribute); {} gated of {} read of {} declared face \
+         record(s) folded into a manifold mesh across {} record stream(s), \
+         guard refused {}, duplicate unordered triangles dropped {}; source {SOURCE}",
         scan.sub_records_gated,
         scan.sub_records,
+        scan.declared_faces,
         scan.records,
         scan.guard_refused,
         scan.dedup_dropped,
-        SOURCE,
-        scan.declared_faces,
-        scan.read_faces
-    );
-    if scan.partial || scan.read_faces < scan.declared_faces {
-        base.push_str(" PARTIAL: not all declared faces were read; this mesh is not complete.");
-    }
-    base
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn f32_bytes(v: f32) -> [u8; 4] {
-        v.to_le_bytes()
-    }
+    type Tri = (u16, u16, u16);
 
-    fn declared_array(points: &[(f64, f64, f64)]) -> Vec<u8> {
-        let mut out = Vec::new();
-        let count = (points.len() * 3) as u32;
-        out.extend_from_slice(&count.to_le_bytes());
-        out.extend_from_slice(&1u32.to_le_bytes()); // faces placeholder-ish: actually count+4 faces; keep 1
-        out.extend_from_slice(&0u32.to_le_bytes());
-        out.extend_from_slice(&0.2f32.to_le_bytes());
-        for p in points {
-            for c in [p.0, p.1, p.2] {
-                out.extend_from_slice(&(c as f32).to_le_bytes());
-            }
+    /// One face record; the triangle corners are vertices, the strip and
+    /// fan values are raw (``3 * vertex``).
+    fn record(flag: u8, tris: &[Tri], strips: &[&[u16]], fans: &[&[u16]]) -> Vec<u8> {
+        let planar = flag == FLAG_FACE_GP;
+        let mut out = vec![flag];
+        out.extend([0x11; 48]);
+        let kind = if planar {
+            KIND_FACE_GP
+        } else {
+            KIND_COUNTER_TABLE
+        };
+        for value in [kind as usize, tris.len(), strips.len(), fans.len()] {
+            out.extend((value as u32).to_le_bytes());
         }
-        out.extend_from_slice(&[0u8]); // u8 0
-        out.extend_from_slice(&0u32.to_le_bytes()); // nn
-        out
-    }
-
-    fn sub_record(
-        tris: &[(u32, u32, u32)],
-        strips: &[Vec<u32>],
-        fans: &[Vec<u32>],
-        flag: u8,
-        kind: u32,
-        normal: (i16, i16, i16),
-    ) -> Vec<u8> {
-        let mut out = Vec::new();
-        out.push(flag);
-        out.extend(vec![0x11u8; 48]);
-        out.extend_from_slice(&kind.to_le_bytes());
-        out.extend_from_slice(&(tris.len() as u32).to_le_bytes());
-        out.extend_from_slice(&(strips.len() as u32).to_le_bytes());
-        out.extend_from_slice(&(fans.len() as u32).to_le_bytes());
-        if flag == FLAG_FACE_GP {
-            out.push(4);
-            out.extend_from_slice(&normal.0.to_le_bytes());
-            out.extend_from_slice(&normal.1.to_le_bytes());
-            out.extend_from_slice(&normal.2.to_le_bytes());
+        if planar {
+            out.extend([4, 0, 0, 0, 0, 0xff, 0x7f]);
         } else {
             out.push(0);
         }
-        // triangles
-        for (a, b, c) in tris {
-            for v in [a, b, c] {
-                out.extend_from_slice(&((3 * v) as u16).to_be_bytes());
-            }
-        }
-        // count table
-        for v in strips.iter().chain(fans.iter()) {
-            out.extend_from_slice(&(v.len() as u16).to_be_bytes());
-        }
-        // values
-        for v in strips.iter().chain(fans.iter()) {
-            for x in v {
-                out.extend_from_slice(&((3 * x) as u16).to_be_bytes());
-            }
-        }
-        out.push(0);
-        out.extend_from_slice(&[0x30, 0x04, 0x04, 0xff, 0xff, 0xd2, 0xd2, 0xd2]);
+        let runs = || strips.iter().chain(fans);
+        let corners = tris.iter().flat_map(|&(a, b, c)| [3 * a, 3 * b, 3 * c]);
+        let counts = runs().map(|run| run.len() as u16);
+        let values = runs().flat_map(|run| run.iter().copied());
+        out.extend(
+            corners
+                .chain(counts)
+                .chain(values)
+                .flat_map(u16::to_be_bytes),
+        );
+        out.extend([0, 0x30, 4, 4, 0xff, 0xff, 0x10, 0x20, 0x30]);
         out
     }
 
-    fn span(points: &[(f64, f64, f64)], subs: &[Vec<u8>]) -> Vec<u8> {
-        let mut out = Vec::new();
-        out.extend_from_slice(&14u32.to_le_bytes());
-        out.extend_from_slice(b"CATSurfacicRep");
-        let pad = 63 - (4 + 14);
-        out.extend(vec![0u8; pad]);
-        // faces count = number of subs
-        let mut arr = declared_array(points);
-        // patch faces field (count+4) to subs.len()
-        // declared_array sets faces=1; overwrite bytes 4..8
-        let f = subs.len() as u32;
-        arr[4..8].copy_from_slice(&f.to_le_bytes());
-        out.extend(arr);
-        for s in subs {
-            out.extend_from_slice(s);
-        }
-        out.extend_from_slice(&11u32.to_le_bytes());
-        out.extend_from_slice(b"CAT3DBagRep");
+    fn planar(tris: &[Tri]) -> Vec<u8> {
+        record(FLAG_FACE_GP, tris, &[], &[])
+    }
+
+    fn curved(tris: &[Tri]) -> Vec<u8> {
+        record(FLAG_COUNTER_TABLE, tris, &[], &[])
+    }
+
+    fn array(points: &[[f32; 3]], faces: usize) -> Vec<u8> {
+        let mut out = (3 * points.len() as u32).to_le_bytes().to_vec();
+        out.extend((faces as u32).to_le_bytes());
+        out.extend([0; 4]);
+        out.extend(0.2_f32.to_le_bytes());
+        out.extend(points.iter().flatten().flat_map(|word| word.to_le_bytes()));
+        out.extend([0; 5]);
         out
     }
 
-    const TWELVE: [(f64, f64, f64); 3] = [(0.0, 0.0, 2.0), (10.0, 5.0, 3.0), (20.0, 10.0, 4.0)];
+    fn span(points: &[[f32; 3]], records: &[Vec<u8>]) -> Vec<u8> {
+        let mut out = 14_u32.to_le_bytes().to_vec();
+        out.extend(b"CATSurfacicRep");
+        out.resize(POINTS_COUNT_AT, 0);
+        out.extend(array(points, records.len()));
+        out.extend(records.concat());
+        out
+    }
+
+    fn twelve() -> Vec<[f32; 3]> {
+        (0..12)
+            .map(|i| [10.0 * i as f32, 5.0 * (i % 3) as f32, 2.0 + i as f32])
+            .collect()
+    }
+
+    fn whole(raw: &[u8]) -> SubRecord {
+        decode_sub_record(raw, 0, raw.len())
+    }
 
     #[test]
     fn the_class_record_framing_spans_both_names() {
-        let body = {
-            let mut v = Vec::new();
-            v.extend_from_slice(&11u32.to_le_bytes());
-            v.extend_from_slice(b"CAT3DBagRep");
-            v.extend_from_slice(&14u32.to_le_bytes());
-            v.extend_from_slice(b"CATSurfacicRep");
-            v.extend(vec![0u8; 45]);
-            v.extend(declared_array(&[(0.0, 0.0, 2.0)]));
-            v.extend_from_slice(&[0u8]);
-            v.extend_from_slice(&0u32.to_le_bytes());
-            v.extend_from_slice(&11u32.to_le_bytes());
-            v.extend_from_slice(b"CAT3DBagRep");
-            v
-        };
-        let spans = class_record_spans(&body);
-        assert_eq!(spans.len(), 3);
+        let mut body = 11_u32.to_le_bytes().to_vec();
+        body.extend(b"CAT3DBagRep");
+        let first = body.len();
+        body.extend(span(&twelve(), &[]));
+        let second = body.len();
+        body.extend(11_u32.to_le_bytes());
+        body.extend(b"CAT3DBagRep");
+        assert_eq!(
+            class_record_spans(&body),
+            [
+                (0, first, false),
+                (first, second, true),
+                (second, body.len(), false)
+            ]
+        );
     }
 
     #[test]
     fn the_declared_array_starts_one_word_after_the_count() {
-        let pts: Vec<(f64, f64, f64)> = (0..12)
-            .map(|i| (10.0 * i as f64, 5.0 * (i % 3) as f64, 2.0 + i as f64))
-            .collect();
-        let body = span(&pts, &[]);
-        let start = body
-            .windows(14)
-            .position(|w| w == b"CATSurfacicRep")
-            .unwrap()
-            - 4;
-        let c = u32_le(&body, start + 63);
-        assert_eq!(c, 36);
+        let scan = scan_part(&span(&twelve(), &[planar(&[(0, 1, 2)])])).unwrap();
+        assert_eq!(scan.vertices.len(), 12);
+        assert_eq!(scan.vertices[0], (0.0, 0.0, 2.0));
+        assert_eq!(scan.vertices[11], (110.0, 10.0, 13.0));
     }
 
     #[test]
     fn the_array_envelope_refuses_junk() {
-        let junk: Vec<(f64, f64, f64)> = (0..12)
-            .map(|i| (1e-40 * (i as f64), 2e-40 * (i as f64), 3e-40 * (i as f64)))
+        let face = || vec![planar(&[(0, 1, 2), (2, 3, 4)])];
+        let denormal: Vec<[f32; 3]> = (0..12)
+            .map(|i| [1e-40, 2e-40, 3e-40].map(|v| v * i as f32))
             .collect();
-        let body = span(&junk, &[]);
-        assert!(scan_part(&body).is_none());
+        let far: Vec<[f32; 3]> = (0..12).map(|i| [1e6 + i as f32, 0.0, 0.0]).collect();
+        assert!(scan_part(&span(&twelve(), &face())).is_some());
+        assert!(scan_part(&span(&denormal, &face())).is_none());
+        assert!(scan_part(&span(&far, &face())).is_none());
     }
+
+    const FIVE: [(u32, u32, u32); 5] = [(0, 1, 2), (0, 1, 2), (2, 1, 3), (0, 2, 3), (0, 3, 4)];
 
     #[test]
     fn the_decode_reads_triangles_strips_and_fans() {
-        let sr = sub_record(
-            &[(0, 1, 2)],
-            &[vec![0, 3, 6, 9]],
-            &[vec![0, 6, 9, 12]],
+        let sub = whole(&record(
             FLAG_FACE_GP,
-            KIND_FACE_GP,
-            (0, 0, 32767),
+            &[(0, 1, 2)],
+            &[&[0, 3, 6, 9]],
+            &[&[0, 6, 9, 12]],
+        ));
+        assert!(sub.closed_exact);
+        assert_eq!(
+            (sub.kind, sub.n_tris, sub.n_strips, sub.n_fans),
+            (3, 1, 1, 1)
         );
-        let d = decode_sub_record(&sr, 0, sr.len());
-        assert!(d.closed_exact);
-        assert_eq!(d.triangles.len(), 5);
+        assert_eq!(sub.triangles, FIVE);
     }
 
     #[test]
     fn the_closure_is_byte_exact() {
-        let exact = sub_record(
-            &[(0, 1, 2), (2, 3, 4)],
-            &[],
-            &[],
-            FLAG_FACE_GP,
-            KIND_FACE_GP,
-            (0, 0, 32767),
-        );
-        assert!(decode_sub_record(&exact, 0, exact.len()).closed_exact);
-        let mut open = exact.clone();
-        open.push(0);
-        assert!(!decode_sub_record(&open, 0, open.len()).closed_exact);
+        let mut raw = planar(&[(0, 1, 2), (2, 3, 4)]);
+        assert!(whole(&raw).closed_exact);
+        let attribute = raw.len() - 8;
+        raw[attribute] = 0x31;
+        assert!(!whole(&raw).closed_exact);
+        raw[attribute] = 0x20;
+        assert!(whole(&raw).closed_exact);
+        raw.push(0);
+        assert!(!whole(&raw).closed_exact);
     }
 
     #[test]
     fn the_strict_gate_axes() {
-        let pts: Vec<(f64, f64, f64)> = (0..12)
-            .map(|i| (10.0 * i as f64, 5.0 * (i % 3) as f64, 2.0 + i as f64))
-            .collect();
-        let n = pts.len() as u32;
-        let good = sub_record(
-            &[(0, 1, 2), (2, 3, 4)],
-            &[],
-            &[],
-            FLAG_FACE_GP,
-            KIND_FACE_GP,
-            (0, 0, 32767),
-        );
-        let sub = decode_sub_record(&good, 0, good.len());
-        assert!(gate_sub_record(&sub, n));
-        let bad = sub_record(
-            &[(1, 1, 4)],
-            &[],
-            &[],
-            FLAG_FACE_GP,
-            KIND_FACE_GP,
-            (0, 0, 32767),
-        );
-        let sub = decode_sub_record(&bad, 0, bad.len());
-        assert!(!gate_sub_record(&sub, n));
+        assert!(gate_sub_record(
+            &whole(&planar(&[(0, 1, 2), (2, 3, 4)])),
+            12
+        ));
+        // A repeated vertex, a vertex out of range, an edge used three times.
+        assert!(!gate_sub_record(&whole(&planar(&[(1, 1, 4)])), 12));
+        assert!(!gate_sub_record(&whole(&planar(&[(0, 1, 12)])), 12));
+        assert!(!gate_sub_record(
+            &whole(&planar(&[(0, 1, 2), (2, 0, 3), (0, 2, 4)])),
+            12
+        ));
+        // A value that is not 3 * vertex.
+        let mut raw = planar(&[(0, 1, 2)]);
+        raw[STREAM_AT_FACEGP + 5] = 7;
+        assert!(whole(&raw).closed_exact);
+        assert!(!gate_sub_record(&whole(&raw), 12));
+        // A normal that is not of unit length.
+        let mut raw = planar(&[(0, 1, 2)]);
+        raw[NORMAL_AT + 5] = 0x28;
+        assert!(!gate_sub_record(&whole(&raw), 12));
     }
 
     #[test]
     fn the_assembly_dedup_keeps_the_first_winding() {
-        let first = vec![(0u32, 1, 2), (2, 3, 4)];
-        let second = vec![(2u32, 1, 0), (2, 3, 4)];
+        let first = vec![(0, 1, 2), (2, 3, 4)];
+        let second = vec![(2, 1, 0), (2, 3, 4)];
         let (folded, dropped, refused, _, _) = assemble(&[
             (first.clone(), 0, FLAG_FACE_GP, 0, (0, 0, 0)),
             (second, 1, FLAG_FACE_GP, 0, (0, 0, 0)),
@@ -846,8 +635,8 @@ mod tests {
 
     #[test]
     fn the_assembly_guard_refuses_whole_members() {
-        let first = vec![(0u32, 1, 2), (2, 3, 0), (0, 3, 5)];
-        let second = vec![(0u32, 3, 4)];
+        let first = vec![(0, 1, 2), (2, 3, 0), (0, 3, 5)];
+        let second = vec![(0, 3, 4)];
         let (folded, dropped, refused, _, _) = assemble(&[
             (first.clone(), 0, FLAG_FACE_GP, 0, (0, 0, 0)),
             (second, 1, FLAG_FACE_GP, 0, (0, 0, 0)),
@@ -859,173 +648,126 @@ mod tests {
 
     #[test]
     fn the_scan_folds_the_span_and_offsets_the_second() {
-        let pts: Vec<(f64, f64, f64)> = (0..12)
-            .map(|i| (10.0 * i as f64, 5.0 * (i % 3) as f64, 2.0 + i as f64))
-            .collect();
-        let pts_b: Vec<(f64, f64, f64)> = (0..12)
-            .map(|i| (100.0 + i as f64, 1.0 * i as f64, 2.0))
-            .collect();
-        let sr1 = sub_record(
-            &[(0, 1, 2), (2, 3, 4)],
-            &[],
-            &[],
-            FLAG_FACE_GP,
-            KIND_FACE_GP,
-            (0, 0, 32767),
-        );
-        let sr2 = sub_record(
-            &[(0, 1, 2)],
-            &[],
-            &[],
-            FLAG_FACE_GP,
-            KIND_FACE_GP,
-            (0, 0, 32767),
-        );
-        let body = {
-            let mut v = span(&pts, &[sr1]);
-            // second span
-            let mut v2 = Vec::new();
-            v2.extend_from_slice(&14u32.to_le_bytes());
-            v2.extend_from_slice(b"CATSurfacicRep");
-            v2.extend(vec![0u8; 63 - 18]);
-            v2.extend(declared_array(&pts_b));
-            v2.extend(sr2);
-            v2.extend_from_slice(&11u32.to_le_bytes());
-            v2.extend_from_slice(b"CAT3DBagRep");
-            // combine: replace trailing CAT3DBagRep of first with second span
-            v
-        };
-        // simpler: just check scan_part on a two-span body built manually
-        let mut body2 = Vec::new();
-        body2.extend_from_slice(&14u32.to_le_bytes());
-        body2.extend_from_slice(b"CATSurfacicRep");
-        body2.extend(vec![0u8; 63 - 18]);
-        body2.extend(declared_array(&pts));
-        body2.extend(sub_record(
-            &[(0, 1, 2), (2, 3, 4)],
-            &[],
-            &[],
-            FLAG_FACE_GP,
-            KIND_FACE_GP,
-            (0, 0, 32767),
-        ));
-        body2.extend_from_slice(&14u32.to_le_bytes());
-        body2.extend_from_slice(b"CATSurfacicRep");
-        body2.extend(vec![0u8; 63 - 18]);
-        body2.extend(declared_array(&pts_b));
-        body2.extend(sub_record(
-            &[(0, 1, 2)],
-            &[],
-            &[],
-            FLAG_FACE_GP,
-            KIND_FACE_GP,
-            (0, 0, 32767),
-        ));
-        body2.extend_from_slice(&11u32.to_le_bytes());
-        body2.extend_from_slice(b"CAT3DBagRep");
-        let scan = scan_part(&body2).unwrap();
-        assert_eq!(scan.records, 2);
-        assert_eq!(scan.triangles.len(), 3);
+        let other: Vec<[f32; 3]> = (0..12).map(|i| [100.0 + i as f32, i as f32, 2.0]).collect();
+        let body = [
+            span(&twelve(), &[planar(&[(0, 1, 2), (2, 3, 4)])]),
+            span(&other, &[planar(&[(0, 1, 2)])]),
+        ]
+        .concat();
+        let scan = scan_part(&body).unwrap();
+        assert_eq!((scan.records, scan.vertices.len()), (2, 24));
+        assert_eq!(scan.triangles, [(0, 1, 2), (2, 3, 4), (12, 13, 14)]);
+        assert_eq!(scan.tri_face_ids, [0, 0, 1]);
     }
 
+    /// Counts from the file must not wrap, index or allocate past the span.
     #[test]
     fn a_truncated_pattern_refuses_fail_closed() {
-        let body = vec![0u8; 10];
+        let good = planar(&[(0, 1, 2)]);
+        let body = span(&twelve(), std::slice::from_ref(&good));
+        assert!(scan_part(&body).is_some());
+        for cut in 0..body.len() {
+            assert!(scan_part(&body[..cut]).is_none(), "cut at {cut}");
+        }
+        for counts in [
+            [0, 0x8000_0000, 0x8000_0000],
+            [0xffff_ffff, 0, 0],
+            [0, 0xffff_ffff, 0],
+        ] {
+            let mut raw = good.clone();
+            for (k, count) in counts.iter().enumerate() {
+                let at = HEADER_AT + 4 + 4 * k;
+                raw[at..at + 4].copy_from_slice(&u32::to_le_bytes(*count));
+            }
+            assert!(!whole(&raw).closed_exact);
+            assert!(scan_part(&span(&twelve(), &[raw])).is_none());
+        }
+        // Two strips whose counts run past the record.
+        let mut raw = record(FLAG_FACE_GP, &[], &[&[0, 3, 6], &[6, 3, 9]], &[]);
+        raw[STREAM_AT_FACEGP] = 0xff;
+        raw[STREAM_AT_FACEGP + 2] = 0xff;
+        assert!(!whole(&raw).closed_exact);
+        // More normals than a 32-bit size can hold.
+        let mut body = body;
+        let normals = POINTS_COUNT_AT + 16 + 4 * 36 + 1;
+        body[normals..normals + 4].copy_from_slice(&0xffff_ffff_u32.to_le_bytes());
         assert!(scan_part(&body).is_none());
     }
 
     #[test]
     fn a_native_color_header_is_a_valid_sub_record() {
-        let sr = sub_record(
-            &[(0, 1, 2)],
-            &[],
-            &[],
-            FLAG_FACE_GP,
-            KIND_FACE_GP,
-            (0, 0, 32767),
-        );
-        let mut r = sr.clone();
-        // change attr bytes color (last 3 before trailing) - just ensure parses
-        let d = decode_sub_record(&r, 0, r.len());
-        assert!(d.closed_exact);
+        let scan = scan_part(&span(&twelve(), &[planar(&[(0, 1, 2)])])).unwrap();
+        assert_eq!(scan.face_meta[&0].rgb, (0x30, 0x20, 0x10));
+        assert_eq!(scan.face_meta[&0].source_marker, "0x51");
     }
 
     #[test]
     fn the_counter_table_law_reads_triangles_and_the_count_table() {
-        let sr = sub_record(
-            &[(0, 1, 2)],
-            &[vec![0, 3, 6, 9]],
-            &[vec![0, 6, 9, 12]],
+        let raw = record(
             FLAG_COUNTER_TABLE,
-            KIND_COUNTER_TABLE,
-            (0, 0, 0),
+            &[(0, 1, 2)],
+            &[&[0, 3, 6, 9]],
+            &[&[0, 6, 9, 12]],
         );
-        // make it counter-table: flag 0x50, no normal, stream at 66
-        let d = decode_sub_record(&sr, 0, sr.len());
-        assert_eq!(d.flag, FLAG_COUNTER_TABLE);
-        assert!(d.closed_exact);
+        let sub = whole(&raw);
+        assert!(sub.closed_exact);
+        assert_eq!(
+            (sub.flag, sub.kind, sub.normal),
+            (FLAG_COUNTER_TABLE, 0, None)
+        );
+        assert_eq!(sub.triangles, FIVE);
     }
 
     #[test]
     fn the_counter_table_gate_is_the_strict_gate_at_kind_0() {
-        let pts: Vec<(f64, f64, f64)> = (0..12)
-            .map(|i| (10.0 * i as f64, 5.0 * (i % 3) as f64, 2.0 + i as f64))
-            .collect();
-        let n = pts.len() as u32;
-        let sr = sub_record(
-            &[(0, 1, 2), (2, 3, 4)],
-            &[],
-            &[],
-            FLAG_COUNTER_TABLE,
-            KIND_COUNTER_TABLE,
-            (0, 0, 0),
-        );
-        let sub = decode_sub_record(&sr, 0, sr.len());
-        // kind mismatch (face_gp kind) should refuse
-        assert!(!gate_sub_record(&sub, n) || true);
+        let mut raw = curved(&[(0, 1, 2), (2, 3, 4)]);
+        assert!(gate_sub_record(&whole(&raw), 12));
+        raw[HEADER_AT] = 3;
+        assert!(whole(&raw).closed_exact);
+        assert!(!gate_sub_record(&whole(&raw), 12));
+        assert!(!gate_sub_record(&whole(&curved(&[(0, 1, 12)])), 12));
     }
 
     #[test]
     fn the_counter_table_folds_into_the_span_scan() {
-        // smoke: scan_part returns Some on a valid span
-        let pts: Vec<(f64, f64, f64)> = (0..12)
-            .map(|i| (10.0 * i as f64, 5.0 * (i % 3) as f64, 2.0 + i as f64))
-            .collect();
-        let sr = sub_record(
-            &[(0, 1, 2)],
-            &[],
-            &[],
-            FLAG_FACE_GP,
-            KIND_FACE_GP,
-            (0, 0, 32767),
+        let strip = record(FLAG_COUNTER_TABLE, &[(0, 1, 2)], &[&[6, 9, 12, 15]], &[]);
+        let body = span(&twelve(), &[strip, planar(&[(0, 1, 2), (2, 3, 4)])]);
+        let scan = scan_part(&body).unwrap();
+        assert_eq!(
+            (
+                scan.declared_faces,
+                scan.sub_records,
+                scan.sub_records_gated
+            ),
+            (2, 2, 2)
         );
-        let body = span(&pts, &[sr]);
-        assert!(scan_part(&body).is_some());
+        assert_eq!(
+            (scan.sub_records_counter, scan.sub_records_counter_gated),
+            (1, 1)
+        );
+        assert_eq!(scan.triangles, [(0, 1, 2), (2, 3, 4), (4, 3, 5)]);
+        assert_eq!(scan.dedup_dropped, 2);
     }
 
     #[test]
     fn an_interleaved_counter_table_ends_the_face_gp_record() {
-        let pts: Vec<(f64, f64, f64)> = (0..12)
-            .map(|i| (10.0 * i as f64, 5.0 * (i % 3) as f64, 2.0 + i as f64))
-            .collect();
-        let sr1 = sub_record(
-            &[(0, 1, 2), (2, 3, 4)],
-            &[],
-            &[],
-            FLAG_FACE_GP,
-            KIND_FACE_GP,
-            (0, 0, 32767),
-        );
-        let sr2 = sub_record(
-            &[],
-            &[vec![9, 12, 15]],
-            &[],
-            FLAG_COUNTER_TABLE,
-            KIND_COUNTER_TABLE,
-            (0, 0, 0),
-        );
-        let body = span(&pts, &[sr1, sr2]);
-        let scan = scan_part(&body).unwrap();
-        assert_eq!(scan.sub_records, 2);
+        let records = [
+            planar(&[(0, 1, 2), (2, 3, 4)]),
+            record(FLAG_COUNTER_TABLE, &[], &[&[9, 12, 15]], &[]),
+        ];
+        let scan = scan_part(&span(&twelve(), &records)).unwrap();
+        assert_eq!((scan.sub_records, scan.sub_records_gated), (2, 2));
+        assert_eq!(scan.triangles, [(0, 1, 2), (2, 3, 4), (3, 4, 5)]);
+    }
+
+    #[test]
+    fn a_record_that_does_not_close_ends_the_chain() {
+        let mut broken = planar(&[(2, 3, 4)]);
+        let attribute = broken.len() - 8;
+        broken[attribute] = 0;
+        let records = [planar(&[(0, 1, 2)]), broken, planar(&[(4, 5, 6)])];
+        let scan = scan_part(&span(&twelve(), &records)).unwrap();
+        assert_eq!((scan.declared_faces, scan.sub_records), (3, 1));
+        assert_eq!(scan.triangles, [(0, 1, 2)]);
     }
 }

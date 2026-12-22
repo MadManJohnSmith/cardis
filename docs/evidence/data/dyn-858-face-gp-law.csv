@@ -4,7 +4,7 @@ sha12,path,declared_faces,read_faces,points,triangles,open_edges,open_edges_weld
 43405f84effa,sample/CAAManufacturingItf.edu/CNext/resources/graphic/CAAMaiToolEditionCustomization.CATPart,18,12,286,352,144,144,84118.618649
 4c361f3c5f63,online/CAAScdAsmUseCases/samples/Plate.CATPart,10,10,118,116,118,0,226500.000227
 6769a88c824d,online/CAAScdPstUseCases/samples/CAAPstFunnel.CATPart,4,4,32,60,0,0,15307.338321
-7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,0,0,0,0,0,0,0
+7bd0eeed0006,online/CAAScdStrUseCases/samples/grille/grid.CATPart,0,0,0,0,0,0,0.000000
 95636572111e,online/CAAScdKhwUseCases/samples/CAAKhwRuleBaseCreate.CATPart,52,52,604,700,518,0,967234.316692
 9c14d692c9e1,sample/CAAManufacturingItf.edu/CNext/resources/graphic/CAAMaiUserToolDatabaseCustomization.CATPart,18,18,286,588,0,0,1528242.976822
 b00e31c89c8b,online/CAAScdDriUseCases/samples/Cube.CATPart,6,6,17,12,22,0,672000.000000

@@ -36,8 +36,6 @@ def _sub(flag, tris, rgb, kind=None):
         between = bytes([0])
     red, green, blue = rgb
     attr = bytes([0x30, 0, 0, 0xff, 0xff, blue, green, red])
-    if flag == face_gp.FLAG_FACE_GP:
-        attr = bytes([0x30, 0, 0, 0xff, 0xff, blue, green, red])
     return (
         bytes([flag])
         + b"\x11" * 48
