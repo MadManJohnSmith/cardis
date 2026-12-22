@@ -5195,8 +5195,37 @@ def _emit_axis1_placement(
     )
 
 
-def _emit_surface(writer: _Writer, surface: FaceSurface) -> str:
-    """Emit the surface of one ``ADVANCED_FACE``."""
+def _seam_reference(face: FaceTopology, topology: ShellTopology) -> Point | None:
+    """The placement X axis that puts a cylinder's seam on a closed edge's vertex.
+
+    A closed edge already breaks at its vertex; a seam anywhere else makes
+    OCCT cut the full circle again, together with whatever arcs of the other
+    loops the seam crosses (N-454, #869).  ``None`` keeps the default axis,
+    also when the largest loop has two edges: a rim in two halves reads well
+    as it is, and moving it lost ``466dd6e51017`` on the vertex distance.
+    """
+    if (
+        face.surface.entity != "CYLINDRICAL_SURFACE"
+        or max(map(len, (loop.edge_uses for loop in face.loops)), default=0) == 2
+    ):
+        return None
+    origin, axis, _radius = _cylinder_equation(face.surface)
+    for loop in face.loops:
+        if len(loop.edge_uses) == 1:
+            vertex = topology.edges[loop.edge_uses[0][0]].vertices[0]
+            offset = _sub(topology.positions[vertex], origin)
+            radial = _sub(offset, _scale(axis, _dot(offset, axis)))
+            return _unit(radial)
+    return None
+
+
+def _emit_surface(
+    writer: _Writer, surface: FaceSurface, seam: Point | None = None
+) -> str:
+    """Emit the surface of one ``ADVANCED_FACE``.
+
+    ``seam`` is the placement X axis of a cylinder (``None``: the default).
+    """
     if surface.entity == "PLANE":
         normal, offset = _plane_equation(surface)
         # STEP's PLANE passes through the AXIS2_PLACEMENT_3D location;
@@ -5208,7 +5237,7 @@ def _emit_surface(writer: _Writer, surface: FaceSurface) -> str:
         return writer.add("PLANE", f"PLANE('',{placement})")
     if surface.entity == "CYLINDRICAL_SURFACE":
         origin, axis, radius = _cylinder_equation(surface)
-        placement = _emit_placement(writer, origin, axis)
+        placement = _emit_placement(writer, origin, axis, seam)
         return writer.add(
             "CYLINDRICAL_SURFACE",
             f"CYLINDRICAL_SURFACE('',{placement},{_real(radius)})",
@@ -5522,7 +5551,9 @@ def _emit_shell(
 
     face_refs: list[str] = []
     for face in topology.faces:
-        surface_ref = _emit_surface(writer, face.surface)
+        surface_ref = _emit_surface(
+            writer, face.surface, _seam_reference(face, topology)
+        )
         bounds: list[str] = []
         if not face.loops and face.surface.entity == "SPHERICAL_SURFACE":
             bounds.append(_emit_sphere_seam_bound(writer, face.surface))
