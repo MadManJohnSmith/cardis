@@ -77,6 +77,31 @@ def test_check_sh_runs_the_registry() -> None:
     assert not hand, "add evidence checks to scripts/triage/checks.toml, not check.sh"
 
 
+def test_nightly_workflow_runs_the_registry() -> None:
+    text = (ROOT / ".github" / "workflows" / "evidence-nightly.yml").read_text(encoding="utf-8")
+    assert "schedule:" in text
+    assert "scripts/triage/checks_registry.py run --report" in text
+
+
+def test_run_reports_each_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    good, bad = tmp_path / "good.py", tmp_path / "bad.py"
+    good.write_text("print('fine')\n", encoding="utf-8")
+    bad.write_text("print('row 3 of `x.csv` differs')\nraise SystemExit(1)\n", encoding="utf-8")
+    entries = [cr.Entry(str(p), corpus_free=True, status="green") for p in (good, bad)]
+    monkeypatch.setattr(cr, "load", lambda: entries)
+    out = tmp_path / "report.md"
+
+    assert cr.main(["run", "--jobs", "1", "--report", str(out)]) == 1
+    assert out.read_text(encoding="utf-8") == (
+        "1 registry failure(s) in 2 checks:\n\n"
+        f"- `{bad} --check`: `exit 1: row 3 of 'x.csv' differs`\n"
+    )
+
+    entries.pop()
+    assert cr.main(["run", "--jobs", "1", "--report", str(out)]) == 0
+    assert out.read_text(encoding="utf-8") == "All 1 registry checks passed.\n"
+
+
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
