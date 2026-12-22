@@ -21,18 +21,16 @@ Two modes:
   tagged value changed without its row fails there.
 - PR (`--base REF --head REF`): a constant tagged at the base whose value
   changed at the head, or which is gone, untagged or bound a second time
-  there (`X *= 2`, a rebinding under `if`), is a finding.
-  Findings pass only when the PR (read from `--event`) has the
-  `owner-approved` label and its body names an ADR (`ADR-NNNN`).  Run by
-  `check_test_weakening.py`, i.e. in the CI `test guard` job.
+  there (`X *= 2`, a rebinding under `if`), is a finding.  Run by
+  `check_test_weakening.py`, i.e. in the CI `test guard` job, which shows the
+  findings as warnings and passes (#1165).
 
 Usage:
     check_metric_constants.py [--csv docs/agents/metric-constants.csv]
-    check_metric_constants.py --base HEAD^1 --head HEAD
-                              [--event "$GITHUB_EVENT_PATH"] [--github-annotations]
+    check_metric_constants.py --base HEAD^1 --head HEAD [--github-annotations]
 
-Exit 0 when nothing is found (or the PR is approved), 1 when something is,
-2 on a usage error.  Standard library only.
+Exit 0 when nothing is found, 1 when something is, 2 on a usage error.
+Standard library only.
 """
 
 from __future__ import annotations
@@ -41,7 +39,6 @@ import argparse
 import ast
 import csv
 import io
-import json
 import re
 import subprocess
 import sys
@@ -54,7 +51,6 @@ ROOT = Path(__file__).resolve().parents[2]
 CSV_PATH = "docs/agents/metric-constants.csv"
 CSV_FIELDS = ("file", "name", "value", "adr", "why")
 SCAN_DIRS = ("src", "scripts")
-APPROVAL_LABEL = "owner-approved"
 TAG_MARKER = "metric-constant:"
 
 _TAG = re.compile(r"#\s*metric-constant:(.*)")
@@ -265,19 +261,10 @@ def compare(base: Mapping[tuple[str, str], Constant], head_files: Mapping[str, s
     return findings
 
 
-def approval(event_path: str | None) -> tuple[bool, list[str]]:
-    """Whether the PR has the approval label, and the ADRs its body names."""
-    if not event_path:
-        return False, []
-    pr = json.loads(Path(event_path).read_text(encoding="utf-8")).get("pull_request") or {}
-    labelled = any(label.get("name") == APPROVAL_LABEL for label in pr.get("labels") or [])
-    return labelled, sorted(set(_ADR.findall(pr.get("body") or "")))
-
-
 def report(findings: Iterable[Finding], annotations: bool) -> None:
     for f in findings:
         if annotations:
-            print(f"::error title=metric constant ({f.kind})::{f.message}")
+            print(f"::warning title=metric constant ({f.kind})::{f.message}")
         else:
             print(f"{f.kind}: {f.message}")
 
@@ -294,7 +281,7 @@ def run_inventory(root: Path, csv_path: Path, annotations: bool) -> int:
     return 1 if findings else 0
 
 
-def run_pr(root: Path, base: str, head: str, event: str | None, annotations: bool) -> int:
+def run_pr(root: Path, base: str, head: str, annotations: bool) -> int:
     base_constants, _ = scan(tagged_files(base, root))
     head_files: dict[str, str | None] = {}
     for path in {c.path for c in base_constants.values()}:
@@ -308,12 +295,7 @@ def run_pr(root: Path, base: str, head: str, event: str | None, annotations: boo
     if not findings:
         print("no metric constant changed")
         return 0
-    labelled, adrs = approval(event)
-    if labelled and adrs:
-        print(f"{len(findings)} change(s), PR has `{APPROVAL_LABEL}` and names {', '.join(adrs)}: passing")
-        return 0
-    missing = [m for m, ok in ((f"the `{APPROVAL_LABEL}` label", labelled), ("an ADR reference in the PR body", adrs)) if not ok]
-    print(f"{len(findings)} metric constant change(s) need {' and '.join(missing)}")
+    print(f"{len(findings)} metric constant change(s): name the ADR that allows them in the PR body")
     return 1
 
 
@@ -322,8 +304,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     ap.add_argument("--csv", type=Path, help=f"inventory CSV (default {CSV_PATH})")
     ap.add_argument("--base", help="PR mode: base ref (with --head)")
     ap.add_argument("--head", help="PR mode: head ref (with --base)")
-    ap.add_argument("--event", help="GitHub event file: label and PR body")
-    ap.add_argument("--github-annotations", action="store_true", help="print ::error lines")
+    ap.add_argument("--github-annotations", action="store_true", help="print ::warning lines")
     ap.add_argument("--repo", type=Path, default=ROOT, help=argparse.SUPPRESS)
     args = ap.parse_args(list(argv) if argv is not None else None)
 
@@ -334,7 +315,7 @@ def main(argv: Iterable[str] | None = None) -> int:
             return run_inventory(args.repo, args.csv or args.repo / CSV_PATH, args.github_annotations)
         base = git("rev-parse", "--verify", f"{args.base}^{{commit}}", root=args.repo).strip()
         head = git("rev-parse", "--verify", f"{args.head}^{{commit}}", root=args.repo).strip()
-        return run_pr(args.repo, base, head, args.event, args.github_annotations)
+        return run_pr(args.repo, base, head, args.github_annotations)
     except subprocess.CalledProcessError as exc:
         print(f"error: {exc.stderr.strip()}", file=sys.stderr)
         return 2

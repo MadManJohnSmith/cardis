@@ -7,7 +7,6 @@ diff), so the tests do not depend on the files of this repo.
 
 from __future__ import annotations
 
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -194,7 +193,7 @@ def test_compare_collected_flags_only_a_drop() -> None:
     assert [(f.kind, f.message) for f in found] == [("collected", "pytest collected count went from 10 to 9")]
 
 
-def test_cli_exit_codes_and_owner_approved_label(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_cli_exit_code_and_annotations(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     root = make_repo(tmp_path / "repo", {"tests/test_b.py": None})
     assert guard.main(["--repo", str(root)]) == 1
     out = capsys.readouterr().out
@@ -202,16 +201,11 @@ def test_cli_exit_codes_and_owner_approved_label(tmp_path: Path, capsys: pytest.
     assert "py=3 rs=2" in out.splitlines()[0]
     assert "deleted: test function `test_three`" in out
 
-    event = tmp_path / "event.json"
-    event.write_text(json.dumps({"pull_request": {"labels": [{"name": "owner-approved"}]}}), encoding="utf-8")
-    assert guard.main(["--repo", str(root), "--event", str(event), "--github-annotations"]) == 0
-    out = capsys.readouterr().out
-    assert "::error title=test weakening (deleted)::" in out
-    assert "owner-approved" in out
-
-    other = tmp_path / "other.json"
-    other.write_text(json.dumps({"pull_request": {"labels": [{"name": "process"}]}}), encoding="utf-8")
-    assert guard.main(["--repo", str(root), "--event", str(other)]) == 1
+    assert guard.main(["--repo", str(root), "--github-annotations"]) == 1
+    assert "::warning title=test weakening (deleted)::" in capsys.readouterr().out
+    assert guard.main(["--repo", str(root), "--report-only"]) == 0
+    assert "1 finding(s)" in capsys.readouterr().out
+    assert guard.main(["--repo", str(root), "--base", "no-such-ref", "--report-only"]) == 2
 
 
 def test_cli_bad_ref_is_a_usage_error(tmp_path: Path) -> None:

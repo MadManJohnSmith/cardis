@@ -76,7 +76,7 @@ site/viewer/pkg/**
 
 `issue_spec.py` prints the default list followed by any extra globs the
 block names, so a block can add globs but never remove a default. Forbidden
-wins over allowed; an owner override is a PR label (#941, #942), not a spec
+wins over allowed; an exception is the `scope-override` label (#941), not a spec
 edit. #935 only says the defaults come from #942; the add-only merge and the
 precedence are N-903's reading of it.
 

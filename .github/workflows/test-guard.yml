@@ -1,6 +1,6 @@
-# N-923 (#943): fail a PR that weakens the test suite, unless the owner
-# accepts it with the `owner-approved` label. The PR (its merge commit, HEAD)
-# is compared with its base (HEAD^1) by scripts/agents/check_test_weakening.py:
+# N-923 (#943): show where a PR weakens the test suite. The PR (its merge
+# commit, HEAD) is compared with its base (HEAD^1) by
+# scripts/agents/check_test_weakening.py:
 #
 # - more skip/xfail markers under tests/, or more `#[ignore]` under port/;
 # - a test function deleted (`def test_*` under tests/, a `#[test]` or
@@ -10,14 +10,14 @@
 #   `cargo test --locked -- --list`), each collected in a worktree of the ref.
 #
 # The base and head counts are printed first, so every run's log records
-# the baseline. Corpus-free (ADR-0003). Labelling or unlabelling the PR
-# re-runs the job, so adding `owner-approved` turns it green.
+# the baseline. Corpus-free (ADR-0003). A finding is a warning, never a
+# failure (owner decision, #1165).
 
 name: Test guard
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
@@ -60,4 +60,4 @@ jobs:
       - name: Compare the PR with its base
         run: |
           python scripts/agents/check_test_weakening.py --base HEAD^1 --head HEAD \
-            --collect --event "$GITHUB_EVENT_PATH" --github-annotations
+            --collect --github-annotations --report-only

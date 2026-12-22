@@ -12,9 +12,10 @@
 #                 prefix and start the appended text with a heading that carries
 #                 a date (`## Addendum (2026-12-13): ...`); no delete
 #
-# A PR that needs to break a rule gets the `owner-approved` label from the
-# owner. The CI job reads this file and the checker from the PR's base, so a
-# PR cannot loosen the rules that judge it.
+# The CI job shows each broken rule as a warning and does not block the PR
+# (owner decision, #1165). It reads this file and the checker from the PR's
+# base, so a PR cannot loosen the rules that judge it. Say in the PR body why
+# you break a rule.
 
 frozen        docs/agents/protected-paths.txt
 frozen        docs/adr/**

@@ -22,20 +22,17 @@ Counts are whole-tree, not diff lines, so moving code around never trips
 the guard.  The base and head counts are always printed, so the job log
 records the baseline.
 
-When the PR carries the `owner-approved` label (read from `--event`), the
-findings are printed but the exit code is 0.
-
 The same run also applies the metric-constant guard
-(`check_metric_constants.py`, N-924 #944) to the two refs: a tagged metric
-constant whose value changes needs the label and an ADR reference in the PR
-body.  Its exit code joins this one, so the CI `test guard` job carries it.
+(`check_metric_constants.py`, N-924 #944) to the two refs.  Its exit code
+joins this one, so the CI `test guard` job carries it.
 
 Usage:
     check_test_weakening.py [--base HEAD^1] [--head HEAD] [--collect]
-                            [--event "$GITHUB_EVENT_PATH"] [--github-annotations]
+                            [--github-annotations] [--report-only]
 
-Exit 0 when nothing is found (or the PR is owner-approved), 1 when something
-is, 2 on a usage or collection error.  Standard library only.
+Exit 0 when nothing is found, 1 when something is, 2 on a usage or collection
+error.  `--report-only` shows the findings and exits 0; CI passes it (#1165).
+Standard library only.
 """
 
 from __future__ import annotations
@@ -43,7 +40,6 @@ from __future__ import annotations
 import argparse
 import ast
 import io
-import json
 import os
 import re
 import subprocess
@@ -58,7 +54,6 @@ from pathlib import Path
 import check_metric_constants
 
 ROOT = Path(__file__).resolve().parents[2]
-APPROVAL_LABEL = "owner-approved"
 
 # Matched on Python code with strings and comments removed (see `python_code`),
 # whose tokens are joined by single spaces.
@@ -243,14 +238,6 @@ def collect(ref: str, root: Path = ROOT) -> dict[str, int]:
     return counts
 
 
-def approved(event_path: str | None) -> bool:
-    if not event_path:
-        return False
-    event = json.loads(Path(event_path).read_text(encoding="utf-8"))
-    labels = (event.get("pull_request") or {}).get("labels") or []
-    return any(label.get("name") == APPROVAL_LABEL for label in labels)
-
-
 def describe(label: str, snap: Snapshot, collected: dict[str, int] | None) -> str:
     markers = ", ".join(f"{k}={snap.markers[k]}" for k in [*PY_MARKERS, *RS_MARKERS])
     py = sum(n for k, n in snap.tests.items() if k.startswith("py::"))
@@ -266,8 +253,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     ap.add_argument("--base", default="HEAD^1", help="base ref (default HEAD^1)")
     ap.add_argument("--head", default="HEAD", help="head ref (default HEAD)")
     ap.add_argument("--collect", action="store_true", help="also compare pytest and cargo collected counts")
-    ap.add_argument("--event", help="GitHub event file; the owner-approved label makes the job pass")
-    ap.add_argument("--github-annotations", action="store_true", help="print ::error lines")
+    ap.add_argument("--github-annotations", action="store_true", help="print ::warning lines")
+    ap.add_argument("--report-only", action="store_true", help="report findings but exit 0")
     ap.add_argument("--repo", type=Path, default=ROOT, help=argparse.SUPPRESS)
     args = ap.parse_args(list(argv) if argv is not None else None)
 
@@ -293,24 +280,20 @@ def main(argv: Iterable[str] | None = None) -> int:
     print(describe(f"head {head_ref[:12]}", head, head_c))
     for f in findings:
         if args.github_annotations:
-            print(f"::error title=test weakening ({f.kind})::{f.message}")
+            print(f"::warning title=test weakening ({f.kind})::{f.message}")
         else:
             print(f"{f.kind}: {f.message}")
     if not findings:
         print("no test weakening found")
         status = 0
-    elif approved(args.event):
-        print(f"{len(findings)} finding(s), but the PR has the `{APPROVAL_LABEL}` label: passing")
-        status = 0
     else:
-        print(f"{len(findings)} finding(s); the owner can accept them with the `{APPROVAL_LABEL}` label")
+        print(f"{len(findings)} finding(s)")
         status = 1
     metric_args = ["--base", base_ref, "--head", head_ref, "--repo", str(args.repo)]
-    if args.event:
-        metric_args += ["--event", args.event]
     if args.github_annotations:
         metric_args.append("--github-annotations")
-    return max(status, check_metric_constants.main(metric_args))
+    status = max(status, check_metric_constants.main(metric_args))
+    return 0 if args.report_only and status == 1 else status
 
 
 if __name__ == "__main__":
