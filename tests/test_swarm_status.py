@@ -15,8 +15,6 @@ sys.path.insert(0, str(ROOT / "scripts" / "agents"))
 
 import swarm_status as ss  # noqa: E402
 
-pytestmark = pytest.mark.skipif(not Path("/proc/self/cwd").exists(), reason="reads Linux /proc")
-
 HOUR_AGO = str(int(time.time()) - 3600)
 ENV = {
     **os.environ,
