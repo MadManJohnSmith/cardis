@@ -1,3 +1,9 @@
+---
+sources:
+  - docs/evidence/data/n470-small-families-counts.csv
+  - docs/evidence/data/n470-small-families.csv
+---
+
 # N-470: where the small refusal families stand (2026-12-22)
 
 Issue #874 (small refusal families), the parent of #875 to #880. Each
@@ -22,12 +28,12 @@ No code changes here. Dev only. No held-out file was opened (ADR-0005).
 | #878 | `face-degenerate-triangle` | 1 | 0 | 0 |
 | #879 | `loop-role-undecided` | 11 | 5 | 1 |
 | #880 | `unsupported-surface` | 26 | 1 | 13 |
-| | all | 53 | 19 | 14 |
+|  | all | 53 | 19 | 14 |
 <!-- n470:families:end -->
 
 "Now" is the official run of dyn-890, on `main` at `4b950a4f`. In that run, no
-other Dev part has one of these six causes. The issue spoke of 16 parts. The sub-issues took their lists from the later run N-401, so they
-have more.
+other Dev part has one of these six causes. The title of the issue has a lower
+count, because the sub-issues took their lists from the later run N-401.
 
 The parts that are not exact end for these causes now:
 
@@ -77,5 +83,6 @@ and with the two tables above. No part was run again.
 ## Sources
 
 - `docs/evidence/data/n470-small-families.csv` (one row per part)
+- `docs/evidence/data/n470-small-families-counts.csv` (the counts of the tables)
 - `docs/evidence/data/dyn890-dev-parts.csv` and
   `docs/evidence/2026-12-22-dyn-890-dev-rerun.md` (the official run)

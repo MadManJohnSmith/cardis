@@ -5,12 +5,13 @@ Inputs, all committed: ``ab-n471-parts.csv`` to ``ab-n476-parts.csv`` (the
 parts of each sub-issue and what its fix gave) and ``dyn890-dev-parts.csv``
 (the official run on all of Dev).
 
-Outputs: ``docs/evidence/data/n470-small-families.csv``, one row per part, and
-the two tables between the markers in the note.
+Outputs: ``docs/evidence/data/n470-small-families.csv``, one row per part,
+``n470-small-families-counts.csv`` with the counts, and the two tables between
+the markers in the note.
 
 Run::
 
-    python scripts/triage/build_n470_small_families.py          # write both
+    python scripts/triage/build_n470_small_families.py          # write all
     python scripts/triage/build_n470_small_families.py --check  # compare only
 """
 
@@ -27,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "docs/evidence/data"
 NOTE = ROOT / "docs/evidence/2026-12-22-n470-small-families.md"
 CSV = DATA / "n470-small-families.csv"
+COUNTS = DATA / "n470-small-families-counts.csv"
 OFFICIAL = DATA / "dyn890-dev-parts.csv"
 FAMILIES = {
     "n471": ("cone-apex-degenerate", 875),
@@ -58,29 +60,41 @@ def build() -> list[dict[str, str]]:
     return rows
 
 
-def csv_text(rows: list[dict[str, str]]) -> str:
+def _text(fields: tuple[str, ...], rows: list[dict[str, str]]) -> str:
     buf = io.StringIO()
-    writer = csv.DictWriter(buf, fieldnames=FIELDS, lineterminator="\n")
+    writer = csv.DictWriter(buf, fieldnames=fields, lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)
     return buf.getvalue()
 
 
-def tables(rows: list[dict[str, str]]) -> dict[str, str]:
-    lines = ["| Issue | Family | Parts | `exact_ok` now | Still refused for this cause |", "|---|---|---:|---:|---:|"]
-    left: Counter[str] = Counter()
-    for family, issue in FAMILIES.values():
-        own = [r for r in rows if r["family"] == family]
+def counts(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+    out = []
+    for family in [name for name, _issue in FAMILIES.values()] + ["all"]:
+        own = [r for r in rows if family in ("all", r["family"])]
         exact = sum(r["official_status"] == "exact_ok" for r in own)
-        same = sum(r["official_cause"] == family for r in own)
-        lines.append(f"| #{issue} | `{family}` | {len(own)} | {exact} | {same} |")
-    exact = sum(r["official_status"] == "exact_ok" for r in rows)
-    same = sum(r["official_cause"] == r["family"] for r in rows)
-    lines.append(f"| | all | {len(rows)} | {exact} | {same} |")
-    left.update(r["official_cause"] for r in rows if r["official_status"] != "exact_ok")
+        same = sum(r["official_cause"] == r["family"] for r in own)
+        out += [
+            {"count": "parts", "name": family, "parts": str(len(own))},
+            {"count": "exact_ok", "name": family, "parts": str(exact)},
+            {"count": "same cause", "name": family, "parts": str(same)},
+        ]
+    left = Counter(r["official_cause"] for r in rows if r["official_cause"])
+    for cause, parts in sorted(left.items(), key=lambda x: (-x[1], x[0])):
+        out.append({"count": "cause now", "name": cause, "parts": str(parts)})
+    return out
+
+
+def tables(rows: list[dict[str, str]]) -> dict[str, str]:
+    numbers = {(c["count"], c["name"]): c["parts"] for c in counts(rows)}
+    families = ["| Issue | Family | Parts | `exact_ok` now | Still refused for this cause |", "|---|---|---:|---:|---:|"]
+    for family, issue in [*FAMILIES.values(), ("all", None)]:
+        cells = [numbers[kind, family] for kind in ("parts", "exact_ok", "same cause")]
+        label = f"#{issue} | `{family}`" if issue else " | all"
+        families.append(f"| {label} | {' | '.join(cells)} |")
     causes = ["| Cause now | Parts |", "|---|---:|"]
-    causes += [f"| `{cause}` | {count} |" for cause, count in sorted(left.items(), key=lambda x: (-x[1], x[0]))]
-    return {"families": "\n".join(lines), "left": "\n".join(causes)}
+    causes += [f"| `{name}` | {parts} |" for (kind, name), parts in numbers.items() if kind == "cause now"]
+    return {"families": "\n".join(families), "left": "\n".join(causes)}
 
 
 def note_text(note: str, rows: list[dict[str, str]]) -> str:
@@ -97,7 +111,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     rows = build()
     note = NOTE.read_text(encoding="utf-8")
-    want = {CSV: csv_text(rows), NOTE: note_text(note, rows)}
+    want = {
+        CSV: _text(FIELDS, rows),
+        COUNTS: _text(("count", "name", "parts"), counts(rows)),
+        NOTE: note_text(note, rows),
+    }
     if args.check:
         stale = [p.name for p, text in want.items() if not p.exists() or p.read_text(encoding="utf-8") != text]
         print(f"n470: {'stale: ' + ', '.join(stale) if stale else f'ok, {len(rows)} part(s)'}")
