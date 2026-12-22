@@ -121,7 +121,10 @@ use super::facets;
 use super::mesh::{self, EdgeGuard, loop_area};
 use super::pool::{EDGE_SUBKIND, PoolGroup};
 use super::store::{StoreSpan, find};
-use super::vote::{RefVote, WidthCandidate, dup_pin_map, loop_plane_status, vote_ref_width};
+use super::vote::{
+    RefVote, WidthCandidate, dup_pin_map, groups_repeat, loop_plane_penalty, loop_plane_status,
+    read_refs, refs_oob, vote_ref_width,
+};
 
 /// The scene-graph node record magic (twin: ``NODE_MAGIC``).
 pub const NODE_MAGIC: &[u8; 4] = b"\x04\x04\xfd\xff";
@@ -1841,6 +1844,21 @@ pub(crate) fn parse_extended_facet_records(
             let j = hdrs.partition_point(|&h| h < end);
             if j < hdrs.len() { hdrs[j] } else { hi }
         };
+        // #1186: the end of a record can be on no known header. The last
+        // record of a store has none after it, and the list leaves out a
+        // header whose first count escapes (``01 47 ff``). The content has to
+        // prove the reading then: every reference inside the element space,
+        // none repeated inside a triangle or a loop, and every loop on the
+        // plane of the stored normal.
+        let proves_itself = |counts: &[u32], refs_start: usize, width: u8| -> bool {
+            if elements.is_none() {
+                return false;
+            }
+            let refs = read_refs(data, refs_start, n as usize, width, false);
+            !(refs_oob(&refs, element_count)
+                || groups_repeat(&refs, ty, counts)
+                || loop_plane_penalty(&refs, ty, counts, normal, elements) > 0)
+        };
         // The #62 width vote (exact tiling, in-bounds, repeats, loop
         // plane law, narrower width). ``repeats_ranked`` is the #64
         // escaped law's semantic — repeats are legitimate strip joins
@@ -1865,11 +1883,16 @@ pub(crate) fn parse_extended_facet_records(
                     return None;
                 }
                 if end > nxt.min(hi) {
-                    // #65: past the next candidate header only the
-                    // exact-tiling exception is viable — the record ends
-                    // exactly on a later candidate header, and swallows no
-                    // shipped short record.
-                    if end != nxt_eff(end) || shipped_reach.overlaps(o, end) {
+                    // #65: past the next candidate header a record ends
+                    // exactly on a later candidate header and swallows no
+                    // shipped short record. #1186: a record that ends on
+                    // no header is viable only when its content proves
+                    // the reading; ``exact`` still ranks a header end
+                    // first.
+                    if shipped_reach.overlaps(o, end) {
+                        return None;
+                    }
+                    if end != nxt_eff(end) && !proves_itself(counts, refs_start, width) {
                         return None;
                     }
                 }
@@ -6133,6 +6156,61 @@ mod tests {
             out.extend_from_slice(&r.to_be_bytes());
         }
         out
+    }
+
+    /// #1186, twin of `tests/test_last_extended_record.py`: a record that
+    /// ends on no known header is read when its content proves it. Refs
+    /// 0x0141, 0x01ff read as a header (`01 41 01 ff`).
+    #[test]
+    fn the_last_extended_record_is_read_only_when_its_content_proves_it() {
+        let flat: Vec<Element> = (0..900)
+            .map(|i| (0, Some((f64::from(i % 30), f64::from(i / 30), 0.0))))
+            .collect();
+        let read =
+            |normal, refs: &[u16], elements: Option<&[Element]>, shipped: &[(usize, usize)]| {
+                let mut body = extended_record(0x4F, 2, 0, 1, &[4], Some(normal), refs);
+                let end = body.len();
+                for _ in 0..6 {
+                    body.extend_from_slice(b"\x30\x04\x04\xff\xff\xff\xd2\xd2");
+                }
+                let (records, _) =
+                    parse_extended_facet_records(&body, 0, body.len(), 900, elements, shipped);
+                (records, end)
+            };
+        let up = (0.0f32, 0.0f32, 1.0f32);
+        let good = [0x0141u16, 0x01FF, 7, 40, 41, 71, 90, 95, 245, 240];
+        let (records, end) = read(up, &good, Some(&flat), &[]);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].refs, good.map(u32::from));
+        assert_eq!(records[0].counts, [4]);
+        assert_eq!((records[0].width, records[0].end), (2, end));
+
+        let mut repeat = good;
+        repeat[4] = 40;
+        let mut outside = good;
+        outside[5] = 900;
+        assert!(read((0.0, 0.6, 0.8), &good, Some(&flat), &[]).0.is_empty());
+        assert!(read(up, &repeat, Some(&flat), &[]).0.is_empty());
+        assert!(read(up, &outside, Some(&flat), &[]).0.is_empty());
+        assert!(read(up, &good, None, &[]).0.is_empty());
+        assert!(
+            read(up, &good, Some(&flat), &[(end - 6, end - 2)])
+                .0
+                .is_empty()
+        );
+
+        // Before a header whose first count escapes, the one-byte reading
+        // stops short of the false header and does not win.
+        let refs = [90u16, 95, 245, 240, 40, 41, 71, 7, 0x0141, 0x01FF];
+        let mut body = extended_record(0x4F, 2, 0, 1, &[4], Some(up), &refs);
+        let end = body.len();
+        body.extend_from_slice(b"\x01\x47\xff\x3a\x01\x00\x00");
+        body.extend_from_slice(&[0; 9]);
+        let (records, _) =
+            parse_extended_facet_records(&body, 0, body.len(), 900, Some(&flat), &[]);
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].refs, refs.map(u32::from));
+        assert_eq!((records[0].width, records[0].end), (2, end));
     }
 
     /// The escaped-header forms (#64, 2026-11-20): `ty`/`b3`/`b4` may

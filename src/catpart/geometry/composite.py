@@ -255,7 +255,11 @@ from catpart.geometry.mesh import EdgeGuard, loop_area, mesh_area
 from catpart.geometry.vote import (
     WidthCandidate,
     dup_pin_map as _dup_pin_map,
+    groups_repeat,
+    loop_plane_penalty,
     loop_plane_status as _loop_plane_status,
+    read_refs,
+    refs_oob,
     vote_ref_width,
 )
 
@@ -1276,6 +1280,14 @@ def parse_extended_facet_records(
     path's semantics are provably unchanged: with ``end <= nxt`` the
     ``_nxt_eff`` boundary degenerates to ``nxt`` and no candidate can
     sit inside the span.
+
+    #1186 (docs/evidence/2026-12-22-dyn-889-last-extended-record.md):
+    the last record of a store has no header after it, and discovery does
+    not list a header whose ``ty`` escapes. With a false header pattern
+    inside its refs such a record was dropped, or read at half its width.
+    Its end is viable when the reading proves itself on the decoded
+    elements: every reference in bounds, no repeat inside a triangle or a
+    loop, every loop on the plane of the stored normal.
     """
     records = []
     candidates = 0
@@ -1336,6 +1348,22 @@ def parse_extended_facet_records(
             j = bisect.bisect_left(hdrs, end)
             return hdrs[j] if j < len(hdrs) else hi
 
+        def _proves_itself(counts, refs_start, width):
+            # #1186: the end of a record can be on no known header. The last
+            # record of a store has none after it, and the list leaves out a
+            # header whose first count escapes (``01 47 ff``). The content has to
+            # prove the reading then: every reference inside the element space,
+            # none repeated inside a triangle or a loop, and every loop on the
+            # plane of the stored normal.
+            if elements is None or element_count is None:
+                return False
+            refs = read_refs(data, refs_start, n, width, False)
+            return not (
+                refs_oob(refs, element_count)
+                or groups_repeat(refs, ty, counts)
+                or loop_plane_penalty(refs, ty, counts, normal, elements)
+            )
+
         def _vote(counts, refs_start, repeats_ranked):
             # The #62 width vote (exact tiling, in-bounds, repeats,
             # loop plane law, narrower width) — the ONE rank in
@@ -1351,11 +1379,17 @@ def parse_extended_facet_records(
                     if end > hi:
                         continue
                     if end > min(nxt, hi):
-                        # #65: past the next candidate header only the
-                        # exact-tiling exception is viable — the record
-                        # ends exactly on a later candidate header, and
-                        # swallows no shipped short record.
-                        if end != _nxt_eff(end) or _overlaps_span(shipped_reach, o, end):
+                        # #65: past the next candidate header a record
+                        # ends exactly on a later candidate header and
+                        # swallows no shipped short record. #1186: a
+                        # record that ends on no header is viable only
+                        # when its content proves the reading; ``exact``
+                        # still ranks a header end first.
+                        if _overlaps_span(shipped_reach, o, end):
+                            continue
+                        if end != _nxt_eff(end) and not _proves_itself(
+                            counts, refs_start, width
+                        ):
                             continue
                     yield WidthCandidate(
                         width=width,
