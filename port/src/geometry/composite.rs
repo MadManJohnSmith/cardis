@@ -657,30 +657,27 @@ fn find_list_node(data: &[u8], lo: usize, hi: usize) -> Option<(usize, usize, u3
         };
         let (plo, phi) = (at + 4, end);
         let payload = &data[plo..phi];
+        // A node that ends inside its two counts is not a list node.
         if let Some(tok) = find(payload, LIST_TOKEN, 0, payload.len())
             && tok <= 64
+            && let Some((c1, p)) = read_count_checked(payload, tok + 5)
+            && let Some((c2, p)) = read_count_checked(payload, p)
+            && p <= payload.len()
+            && (1..=MAX_ELEMENT_COUNT).contains(&c1)
+            && best.is_none_or(|(bplo, bphi, _, _)| phi - plo > bphi - bplo)
         {
-            let p = tok + 5;
-            // The twin's ``read_count`` here is UNCAUGHT: a payload
-            // truncated inside the declared counts raises IndexError
-            // out of the exporter (an unclassified crash; the
-            // compared populations never reach it) — the port
-            // mirrors the crash (see ``fidelity-cli.rs``).
-            let (c1, p2) = read_count(payload, p);
-            let (c2, _p3) = read_count(payload, p2);
-            if 0 < c1 && c1 <= MAX_ELEMENT_COUNT {
-                let better = match best {
-                    None => true,
-                    Some((bplo, bphi, _, _)) => phi - plo > bphi - bplo,
-                };
-                if better {
-                    best = Some((plo, phi, c1, c2));
-                }
-            }
+            best = Some((plo, phi, c1, c2));
         }
         pos = at + 1;
     }
     best
+}
+
+/// True when the list node declares more elements than the pool holds —
+/// the twin's ``declares_more_elements``.
+pub fn declares_more_elements(data: &[u8], span: &StoreSpan, pool_size: usize) -> bool {
+    find_list_node(data, span.body_lo, span.body_hi)
+        .is_some_and(|(_, _, elements, _)| elements as usize > pool_size)
 }
 
 /// Region layout after the zero block (P1t corrected, stage 3b) — the
@@ -6370,6 +6367,19 @@ mod tests {
             parse_extended_facet_records(&body, 0, body.len(), 900, Some(&flat), &[]);
         assert_eq!(records.len(), 1);
         assert_eq!((records[0].width, records[0].end), (2, end));
+    }
+
+    /// Twin of `test_a_node_that_ends_inside_its_counts_is_skipped`
+    /// (#1147): the clean route calls this reader too, so it may not panic.
+    #[test]
+    fn a_node_that_ends_inside_its_counts_is_skipped() {
+        for counts in [&b""[..], b"\x05", b"\x05\xff\x01\x00", b"\xff\x05"] {
+            let mut data = [&NODE_MAGIC[..], LIST_TOKEN, counts].concat();
+            assert_eq!(find_list_node(&data, 0, data.len()), None);
+            data.extend([&NODE_MAGIC[..], LIST_TOKEN, b"\x07\x02"].concat());
+            let (_, _, elements, bound) = find_list_node(&data, 0, data.len()).unwrap();
+            assert_eq!((elements, bound), (7, 2));
+        }
     }
 
     /// The escaped-header forms (#64, 2026-11-20): `ty`/`b3`/`b4` may

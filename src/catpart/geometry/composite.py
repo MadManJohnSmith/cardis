@@ -336,14 +336,23 @@ def find_list_node(data, lo: int, hi: int):
         payload = bytes(data[pos + 4 : end])
         tok = payload.find(LIST_TOKEN)
         if 0 <= tok <= 64:
-            p = tok + 5
-            c1, p = read_count(payload, p)
-            c2, p = read_count(payload, p)
-            if 0 < c1 <= MAX_ELEMENT_COUNT:
+            try:
+                c1, p = read_count(payload, tok + 5)
+                c2, p = read_count(payload, p)
+            except IndexError:
+                p = len(payload) + 1
+            # A node that ends inside its two counts is not a list node.
+            if p <= len(payload) and 0 < c1 <= MAX_ELEMENT_COUNT:
                 if best is None or len(payload) > len(best[0]):
                     best = (payload, c1, c2)
         pos += 1
     return best
+
+
+def declares_more_elements(data, span, pool_size: int) -> bool:
+    """True when the list node declares more elements than the pool holds."""
+    node = find_list_node(data, span.body_lo, span.body_hi)
+    return node is not None and node[1] > pool_size
 
 
 def layout(payload: bytes, element_count: int):

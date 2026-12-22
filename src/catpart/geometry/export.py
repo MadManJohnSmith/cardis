@@ -74,6 +74,7 @@ from catpart.geometry import (
     surface,
 )
 from catpart.geometry import composite, unclassified
+from catpart.stream_pieces import in_one_piece
 
 EXPORT_SCHEMA_VERSION = 1
 
@@ -409,8 +410,12 @@ def _export_data(data, *, track_faces: bool = False):
     With ``track_faces`` the face side channel rides as a fourth return
     value (``summary, vertices, triangles, track``); the first three are
     exactly the default call's.
+
+    The readers walk the store in file order, so a file that keeps a stream
+    in several pieces is put back in one piece first (N-265, #1147).  Byte
+    offsets in the summary then refer to those bytes.
     """
-    result = _export_routes(data, track_faces=track_faces)
+    result = _export_routes(in_one_piece(data), track_faces=track_faces)
     summary = result[0]
     summary["quality"] = quality_block(summary)
     return result
@@ -645,6 +650,16 @@ def _surface_fallback(
     vertices = list(result.vertices)
     triangles = list(result.triangles)
     stats = mesh.mesh_stats(triangles)
+    if result.untrimmed_domain:
+        # C4: an untrimmed B-spline patch mesh can cover far more than the
+        # real face.  A decoded compact see-body mesh that closes (or that
+        # has fewer boundary edges with every record read) is the trimmed
+        # geometry and wins.  Property-based, never a part list.
+        compact = seebody_gp.scan_part(data)
+        if compact is not None and _seebody_preferred(
+            compact, stats.boundary_edges
+        ):
+            return _seebody_export(compact, previous, track_faces=track_faces)
     if result.e5_evaluable:
         carrier_detail = (
             f"{result.evaluable - result.e5_evaluable} evaluable a5 03 34 "
@@ -995,28 +1010,14 @@ def _face_gp_fallback(
     return _tracked((summary, vertices, triangles), track, track_faces)
 
 
-def _seebody_fallback(
-    data, original, previous, spans, grid_scan, *, track_faces: bool = False
+def _seebody_export(
+    scan,
+    previous,
+    *,
+    track_faces: bool = False,
+    grid_scan=None,
 ) -> tuple[dict, list, list]:
-    """The compact CATSeeBodyCont face-GP route (W26, 2026-11-24).
-
-    The official ``empty-mesh`` parts carry a declared vertex region with
-    a 2-bit LCP table and ``0x51``/``0x50`` face records under the
-    CAT3DFaceGP law (:mod:`catpart.geometry.seebody_gp`), but no 01 06
-    pool for the composite route and no ``CATSurfacicRep`` span for the
-    face-gp route.  A part whose compact nodes walk exact and whose
-    gated records fold into a non-empty manifold mesh exports it —
-    source label ``seebody-compact-face-gp`` — replacing the store
-    path's vertices-only success when there is one.  A part with no
-    walk-exact compact node or no folded triangle falls through to the
-    display-carrier route with its summary unchanged.
-    """
-    scan = seebody_gp.scan_part(data)
-    if scan is None:
-        return _display_fallback(
-            data, original, previous, spans, grid_scan, track_faces=track_faces
-        )
-
+    """Build the export of one decoded compact see-body scan."""
     vertices = list(scan.vertices)
     triangles = list(scan.triangles)
     stats = mesh.mesh_stats(triangles)
@@ -1027,7 +1028,7 @@ def _seebody_fallback(
             "detail": seebody_gp.warning_detail(scan),
         }
     )
-    if grid_scan.has_candidates and grid_scan.refused:
+    if grid_scan is not None and grid_scan.has_candidates and grid_scan.refused:
         refusals = ", ".join(
             f"{reason}={count}" for reason, count in grid_scan.refusals
         )
@@ -1095,6 +1096,48 @@ def _seebody_fallback(
     _self_check(summary)
     track = _FaceTrack(list(scan.tri_face_ids), dict(scan.face_meta))
     return _tracked((summary, vertices, triangles), track, track_faces)
+
+
+def _seebody_preferred(scan, surface_boundary_edges: int) -> bool:
+    """Whether a compact see-body mesh should win over an untrimmed surface mesh.
+
+    Measured property, never a part list: a mesh that closes wins; an open
+    one wins only when every declared record was read and accepted (no
+    face lost) and it has fewer boundary edges than the mesh it replaces.
+    """
+    if not scan.triangles:
+        return False
+    stats = mesh.mesh_stats(scan.triangles)
+    if stats.boundary_edges == 0:
+        return True
+    return (
+        scan.records_accepted == scan.records_total
+        and stats.boundary_edges < surface_boundary_edges
+    )
+
+
+def _seebody_fallback(
+    data, original, previous, spans, grid_scan, *, track_faces: bool = False
+) -> tuple[dict, list, list]:
+    """The compact CATSeeBodyCont face-GP route (W26, 2026-11-24).
+
+    The official ``empty-mesh`` parts carry a declared vertex region with
+    a 2-bit LCP table and ``0x51``/``0x50`` face records under the
+    CAT3DFaceGP law (:mod:`catpart.geometry.seebody_gp`), but no 01 06
+    pool for the composite route and no ``CATSurfacicRep`` span for the
+    face-gp route.  A part whose compact nodes walk exact and whose
+    gated records fold into a non-empty manifold mesh exports it —
+    source label ``seebody-compact-face-gp`` — replacing the store
+    path's vertices-only success when there is one.  A part with no
+    walk-exact compact node or no folded triangle falls through to the
+    display-carrier route with its summary unchanged.
+    """
+    scan = seebody_gp.scan_part(data)
+    if scan is None:
+        return _display_fallback(
+            data, original, previous, spans, grid_scan, track_faces=track_faces
+        )
+    return _seebody_export(scan, previous, track_faces=track_faces, grid_scan=grid_scan)
 
 
 def _display_fallback(
@@ -1451,6 +1494,23 @@ def _export_store(
             ),
             track_faces=track_faces,
         )
+    if unread and composite.declares_more_elements(data, span, len(flat)):
+        # The store declares more elements than its pool holds and the
+        # clean reader left records unread: their references may point past
+        # the pool.  The composite decode gets the store; where its law does
+        # not cover it, the clean mesh stands (N-265, #1147).
+        try:
+            return _export_composite_store(
+                data,
+                span,
+                ordinal,
+                groups,
+                kinds,
+                allow_unrouted_elements=True,
+                track_faces=track_faces,
+            )
+        except ExportError:
+            pass
     if track_faces:
         soup, tri_face_ids, face_meta = facets.decode_soup_with_faces(flat, lex, scan)
     else:
