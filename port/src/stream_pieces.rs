@@ -4,7 +4,8 @@
 //! The tail catalog (``CATIA_V5 CB0001\0``) of a ``V5_CFV2\0`` file names
 //! every stream with one extent per piece. This module walks the catalog
 //! with the measured record law and rebuilds the file with every stream
-//! in one piece, keeping the file's length and every non-stream byte.
+//! in one piece, keeping the file's length and every non-stream byte
+//! except the starts of the pieces, which the catalog names again.
 //! The record law, the fail-closed rules and the evidence are in the
 //! Python module; reasons and log lines are the same strings.
 //!
@@ -60,6 +61,8 @@ pub struct Piece {
     pub length_copy: u64,
     pub position: u64,
     pub index: u64,
+    /// Offset of the extent itself, in the catalog.
+    pub at: u64,
 }
 
 impl Piece {
@@ -232,6 +235,7 @@ pub fn read_catalog(data: &[u8], origin: u64) -> Result<Option<Catalog>, StreamC
                     length_copy: be_u32(data, at + 8),
                     position: be_u32(data, at + 12),
                     index: be_u32(data, at + 16),
+                    at,
                 }
             })
             .collect();
@@ -345,13 +349,31 @@ fn check_pieces(catalog: &Catalog) -> Result<(), StreamCatalogError> {
     Ok(())
 }
 
-/// Permute one V5 file's pieces; ``whole`` also moves the catalog and
-/// returns its new offset. Otherwise the region ends at the catalog.
+/// One V5 file with its pieces permuted.
+struct Region {
+    bytes: Vec<u8>,
+    /// The catalog's new offset, when the catalog is part of the region.
+    catalog_at: Option<u64>,
+    /// ``(extent offset, new start)`` for every piece.
+    starts: Vec<(u64, u64)>,
+}
+
+/// Write each piece's new start into the catalog (moved from ``from`` to
+/// ``to``).
+fn patch_extents(data: &mut [u8], starts: &[(u64, u64)], from: u64, to: u64) {
+    for &(at, start) in starts {
+        let at = (at - from + to) as usize;
+        data[at..at + 4].copy_from_slice(&(start as u32).to_be_bytes());
+    }
+}
+
+/// Permute one V5 file's pieces; ``whole`` also moves the catalog.
+/// Otherwise the region ends at the catalog.
 fn rebuild_region(
     data: &[u8],
     catalog: &Catalog,
     whole: bool,
-) -> Result<(Vec<u8>, Option<u64>), StreamCatalogError> {
+) -> Result<Region, StreamCatalogError> {
     let origin = catalog.origin;
     let region_end = if whole {
         data.len() as u64
@@ -371,6 +393,7 @@ fn rebuild_region(
     let mut out = Vec::with_capacity(region_end.saturating_sub(origin) as usize);
     let mut cur = origin;
     let mut catalog_at = None;
+    let mut starts = Vec::new();
     for (start, end, entry) in segments {
         let kind = if entry.is_some() { "piece" } else { "catalog" };
         if start < cur {
@@ -394,6 +417,9 @@ fn rebuild_region(
             }
             // The root entry's extent is not a stream we reorder.
             Some(entry) if entry.seq == STREAM_ROOT => {
+                let here = out.len() as u64;
+                let pieces = entry.pieces.iter().filter(|piece| piece.start == start);
+                starts.extend(pieces.map(|piece| (piece.at, here)));
                 out.extend_from_slice(clip(data, start, end));
             }
             Some(entry) => {
@@ -401,6 +427,7 @@ fn rebuild_region(
                 // pieces travel with them.
                 if start == entry.pieces[0].start {
                     for piece in &entry.pieces {
+                        starts.push((piece.at, out.len() as u64));
                         out.extend_from_slice(clip(data, piece.start, piece.end()));
                     }
                 }
@@ -414,7 +441,11 @@ fn rebuild_region(
             format!("{} bytes for [{origin}, {region_end})", out.len()),
         ));
     }
-    Ok((out, catalog_at))
+    Ok(Region {
+        bytes: out,
+        catalog_at,
+        starts,
+    })
 }
 
 fn failed<'a>(data: &'a [u8], at: &str, error: &StreamCatalogError) -> Rebuild<'a> {
@@ -446,16 +477,18 @@ pub fn rebuild_streams(data: &[u8]) -> Rebuild<'_> {
     };
     let mut current = Cow::Borrowed(data);
     if outer.needs_rebuild() {
-        let (mut rebuilt, catalog_at) = match rebuild_region(data, &outer, true) {
+        let region = match rebuild_region(data, &outer, true) {
             Err(error) => return failed(data, "outer", &error),
-            Ok(result) => result,
+            Ok(region) => region,
         };
-        match catalog_at {
-            Some(at) if at != outer.start => {
-                rebuilt[8..12].copy_from_slice(&(at as u32).to_be_bytes());
-                log.push(format!("outer: catalog {} -> {at}", outer.start));
-            }
-            _ => log.push("outer: moved".to_string()),
+        let mut rebuilt = region.bytes;
+        let at = region.catalog_at.unwrap_or(outer.start);
+        patch_extents(&mut rebuilt, &region.starts, outer.start, at);
+        if at == outer.start {
+            log.push("outer: moved".to_string());
+        } else {
+            rebuilt[8..12].copy_from_slice(&(at as u32).to_be_bytes());
+            log.push(format!("outer: catalog {} -> {at}", outer.start));
         }
         current = Cow::Owned(rebuilt);
     } else {
@@ -488,9 +521,11 @@ pub fn rebuild_streams(data: &[u8]) -> Rebuild<'_> {
         }
         match rebuild_region(&current, &nested, false) {
             Err(error) => return failed(data, &label, &error),
-            Ok((rebuilt, _)) => {
+            Ok(region) => {
                 let lo = at as usize;
-                current.to_mut()[lo..lo + rebuilt.len()].copy_from_slice(&rebuilt);
+                let out = current.to_mut();
+                out[lo..lo + region.bytes.len()].copy_from_slice(&region.bytes);
+                patch_extents(out, &region.starts, 0, 0);
             }
         }
         log.push(format!("{label}: moved"));

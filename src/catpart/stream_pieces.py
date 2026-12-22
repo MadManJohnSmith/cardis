@@ -9,14 +9,16 @@ walks the raw bytes in file order then falls off the end of one piece
 into the bytes of another stream.
 
 This module walks the catalog with the measured record law and rebuilds
-the file with every stream in one piece, keeping the file's length and
-every non-stream byte.  A stream goes where its opening bytes are (the
+the file with every stream in one piece, keeping the file's length.  A
+stream goes where its opening bytes are (the
 piece at position 0), not at its lowest offset: a file reuses a small
 hole near its start for a later piece, and a nested file that moved there
 would sit in front of the ``CATSeeBodyCont`` / ``CATStdCont`` block that
 names it.
-The catalog itself is one more opaque segment: when it is not at the end
-of the file its new offset is written back into the header's dword8.
+The catalog itself is one more segment: when it is not at the end of the
+file its new offset is written back into the header's dword8.  The start
+of every piece is written back into its extent, so the rebuilt bytes name
+their own streams and a second rebuild finds nothing to move.
 
 Record law (big-endian, measured over the Dev corpus - the walk ends
 exactly at the trailer in every Dev file with the V5 magic)::
@@ -41,7 +43,7 @@ nothing moves, the input object is returned as-is - most files - so the
 common path never copies the file.
 
 Dev split only (ADR-0005): this reads no held-out data itself; the
-measurements in ``docs/evidence/2026-12-21-stream-pieces.md`` are Dev.
+measurements in ``docs/evidence/2026-12-22-dyn-884-stream-pieces.md`` are Dev.
 """
 
 from __future__ import annotations
@@ -86,6 +88,7 @@ class Piece:
     length_copy: int
     position: int  # offset of this piece inside the stream
     index: int
+    at: int  # absolute offset of the extent itself, in the catalog
 
     @property
     def end(self) -> int:
@@ -235,7 +238,7 @@ def read_catalog(data, origin: int = 0) -> Catalog | None:
                 _u32(data, at + 12),
                 _u32(data, at + 16),
             )
-            pieces.append(Piece(origin + ps, pl, pl2, pos, idx))
+            pieces.append(Piece(origin + ps, pl, pl2, pos, idx, at))
         q = p + m
         if bytes(data[q + 4 : q + 12]) == CB_END:
             # the last record carries no name: its fixed part is followed
@@ -322,8 +325,11 @@ def stream_pieces(data, origin: int = 0) -> tuple[Stream, ...]:
 
 def _rebuild_region(
     data, catalog: Catalog, *, whole: bool
-) -> tuple[bytes, int | None, tuple[str, ...]]:
+) -> tuple[bytes, int | None, list[tuple[int, int]]]:
     """Permute one V5 file's pieces; ``whole`` also moves the catalog.
+
+    The third value lists ``(extent offset, new start)`` for every piece,
+    for :func:`_patch_extents`.
 
     With ``whole`` the region is ``[origin, len(data))`` and the catalog
     is one opaque segment whose new offset is returned (to patch dword8).
@@ -340,8 +346,9 @@ def _rebuild_region(
         segments.append((catalog.start, catalog.end, "catalog", None))
     segments.sort(key=lambda segment: (segment[0], segment[1]))
     out = bytearray()
+    starts: list[tuple[int, int]] = []
     cur = origin
-    catalog_at: int | None = None
+    catalog_at = None
     for start, end, kind, stream in segments:
         if start < cur:
             raise StreamCatalogError(
@@ -360,12 +367,16 @@ def _rebuild_region(
         elif stream.seq == STREAM_ROOT:
             # The root entry's extent is not a stream we reorder: keep
             # its bytes where they are.
+            starts.extend(
+                (piece.at, len(out)) for piece in stream.pieces if piece.start == start
+            )
             out += data[start:end]
             cur = end
         elif start != stream.pieces[0].start:
             cur = end  # this piece travels with its stream
         else:
             for piece in stream.pieces:
+                starts.append((piece.at, len(out)))
                 out += data[piece.start : piece.end]
             cur = end
     out += data[cur:region_end]
@@ -373,7 +384,13 @@ def _rebuild_region(
         raise StreamCatalogError(
             "rebuild-length", f"{len(out)} bytes for [{origin}, {region_end})"
         )
-    return bytes(out), catalog_at, ()
+    return bytes(out), catalog_at, starts
+
+
+def _patch_extents(data: bytearray, starts: list[tuple[int, int]], shift: int) -> None:
+    """Write each piece's new start into the catalog (moved by ``shift``)."""
+    for at, start in starts:
+        data[at + shift : at + shift + 4] = start.to_bytes(4, "big")
 
 
 def rebuild_streams(data) -> Rebuild:
@@ -395,17 +412,17 @@ def rebuild_streams(data) -> Rebuild:
     current: object = data
     if moved:
         try:
-            rebuilt, catalog_at, _ = _rebuild_region(data, outer, whole=True)
+            region, catalog_at, starts = _rebuild_region(data, outer, whole=True)
         except StreamCatalogError as exc:
             return Rebuild(data, False, f"outer: {exc.reason}", (str(exc),))
-        if catalog_at is not None and catalog_at != outer.start:
-            patched = bytearray(rebuilt)
+        patched = bytearray(region)
+        _patch_extents(patched, starts, catalog_at - outer.start)
+        if catalog_at != outer.start:
             patched[8:12] = catalog_at.to_bytes(4, "big")
-            rebuilt = bytes(patched)
             log.append(f"outer: catalog {outer.start} -> {catalog_at}")
         else:
             log.append("outer: moved")
-        current = rebuilt
+        current = bytes(patched)
     else:
         log.append("outer: whole")
 
@@ -436,12 +453,13 @@ def rebuild_streams(data) -> Rebuild:
             log.append(f"nested@{at}: whole")
             continue
         try:
-            rebuilt, catalog_at, _ = _rebuild_region(current, nested, whole=False)
+            region, _, starts = _rebuild_region(current, nested, whole=False)
         except StreamCatalogError as exc:
             return Rebuild(data, False, f"nested@{at}: {exc.reason}", (str(exc),))
-        if catalog_at is not None and catalog_at != nested.start:
-            raise AssertionError("nested rebuild never moves its catalog")
-        current = current[:at] + rebuilt + current[nested.start :]
+        patched = bytearray(current)
+        patched[at : nested.start] = region
+        _patch_extents(patched, starts, 0)
+        current = bytes(patched)
         log.append(f"nested@{at}: moved")
         moved = True
     if not moved:

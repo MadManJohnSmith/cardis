@@ -35,7 +35,7 @@ from catpart.geometry.errors import ExportError  # noqa: E402
 from catpart.stream_pieces import rebuild_streams  # noqa: E402
 
 MANIFEST = ROOT / "manifests" / "corpus-manifest.csv"
-ARM = ("l2", "failed_check", "error_class", "route", "vertices", "triangles", "open_edges", "closed")
+ARM = ("l2", "failed_check", "error_class", "vertices", "triangles", "open_edges", "closed")
 FIELDS = (
     "sha256",
     "local_path",
@@ -49,10 +49,11 @@ FIELDS = (
 )
 
 
-def measure(data) -> tuple[dict, bytes]:
+def measure(data, route=export._export_data) -> tuple[dict, bytes]:
     """The L2 score of one export, and a digest of the mesh itself."""
     try:
-        summary, vertices, triangles = export._export_data(data)[:3]
+        summary, vertices, triangles = route(data)[:3]
+        summary.setdefault("quality", export.quality_block(summary))
     except ExportError as exc:
         return {"l2": "fail", "error_class": exc.error_class}, b""
     except Exception as exc:  # noqa: BLE001 - one part must not stop the census
@@ -63,7 +64,6 @@ def measure(data) -> tuple[dict, bytes]:
     return {
         "l2": score["status"],
         "failed_check": score["failed_check"] or "",
-        "route": (score["quality"] or {}).get("route", ""),
         "vertices": score["vertex_count"],
         "triangles": score["triangle_count"],
         "open_edges": mesh["boundary_edge_count"],
@@ -89,7 +89,8 @@ def census_row(job: tuple[str, dict]) -> dict:
     row["nested"] = " ".join(nested)
     if not result.moved:
         return {**row, "status": "whole"}
-    before, mesh_before = measure(data)
+    # ``_export_data`` puts the streams in one piece; its routes do not.
+    before, mesh_before = measure(data, export._export_routes)
     after, mesh_after = measure(result.data)
     return {
         **row,

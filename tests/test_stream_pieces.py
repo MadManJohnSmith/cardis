@@ -239,6 +239,19 @@ def test_whole_file_returns_the_same_object():
     assert not result.moved and result.reason is None
 
 
+def _assert_catalog_names(data, rebuilt, origin=0, source_origin=0):
+    """The rebuilt catalog finds every stream, whole, and nothing is left to move."""
+    before, after = _catalog(data, source_origin), _catalog(rebuilt, origin)
+    assert not after.needs_rebuild
+    for old, new in zip(before.entries, after.entries, strict=True):
+        assert (old.seq, old.size, old.name) == (new.seq, new.size, new.name)
+        want = b"".join(data[p.start : p.end] for p in old.pieces)
+        assert b"".join(rebuilt[p.start : p.end] for p in new.pieces) == want
+        if new.seq != sp.STREAM_ROOT:
+            start = new.pieces[0].start
+            assert rebuilt[start : start + new.size] == want
+
+
 def test_rebuild_puts_each_stream_in_one_piece():
     streams = [
         ("A", bytes(range(30)), [10, 20]),
@@ -255,6 +268,18 @@ def test_rebuild_puts_each_stream_in_one_piece():
     assert len(result.data) == len(data)
     for payload in payloads.values():
         assert payload in result.data
+    _assert_catalog_names(data, result.data)
+
+
+def test_a_second_rebuild_finds_nothing_to_move():
+    data = build_file(
+        [("A", bytes(range(30)), [10, 20]), ("B", b"B" * 25, [5])],
+        layout=[(0, 2), (1, 1), (0, 0), (1, 0), (0, 1)],
+        catalog_after=2,
+    )
+    once = sp.in_one_piece(data)
+    assert once != data
+    assert sp.in_one_piece(once) is once
 
 
 def test_a_stream_goes_where_its_opening_bytes_are():
@@ -280,7 +305,15 @@ def test_rebuild_is_a_permutation():
     )
     rebuilt = sp.in_one_piece(data)
     assert len(rebuilt) == len(data)
-    assert collections.Counter(data) == collections.Counter(rebuilt)
+    old, new = _catalog(data), _catalog(rebuilt)
+    assert collections.Counter(data[: old.start]) == collections.Counter(rebuilt[: new.start])
+    # The catalog keeps every byte but the starts of its pieces.
+    old_bytes, new_bytes = bytearray(data[old.start :]), bytearray(rebuilt[new.start :])
+    for catalog, raw in ((old, old_bytes), (new, new_bytes)):
+        for piece in (piece for entry in catalog.entries for piece in entry.pieces):
+            raw[piece.at - catalog.start : piece.at - catalog.start + 4] = bytes(4)
+    assert old_bytes == new_bytes
+    _assert_catalog_names(data, rebuilt)
 
 
 def test_catalog_in_the_middle_moves_and_patches_dword8():
@@ -297,8 +330,7 @@ def test_catalog_in_the_middle_moves_and_patches_dword8():
     assert result.moved and result.reason is None
     new_catalog = int.from_bytes(result.data[8:12], "big")
     assert new_catalog != old_catalog
-    old = data[old_catalog : old_catalog + int.from_bytes(data[12:16], "big")]
-    assert result.data[new_catalog : new_catalog + len(old)] == old
+    _assert_catalog_names(data, result.data)
     assert len(result.data) == len(data)
     for seq, stream in payloads.items():
         start = stream.pieces[0].start
@@ -326,6 +358,7 @@ def test_nested_file_split_across_part_stores():
     assert inner.start == at + int.from_bytes(result.data[at + 8 : at + 12], "big")
     for payload in (b"n" * 18, b"m" * 10):
         assert payload in result.data
+    _assert_catalog_names(nested, result.data, origin=at)
 
 
 # ---------------------------------------------------------------------------
