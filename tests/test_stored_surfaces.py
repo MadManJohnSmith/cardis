@@ -321,6 +321,8 @@ def test_records_that_cannot_be_read_do_not_touch_the_first_try(
         raise ValueError("a record that nobody expected")
 
     monkeypatch.setattr(_emitter(), "read_stored_surfaces", broken)
-    export, calls = _emit(tmp_path, monkeypatch, WALL, fails=False)
+    export, calls = _emit(
+        tmp_path, monkeypatch, WALL, fails=False, use_facet_repair=False
+    )
     assert export.refusal is None
     assert calls == [3]
