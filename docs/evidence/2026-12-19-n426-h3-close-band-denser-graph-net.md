@@ -96,7 +96,10 @@ same and 1 is changed (base timeout, arm `emitter_refused`): 0 gained, 0 lost.
 The 200-part regression sample stays exact_ok on 200/200 parts with the
 toggle on (`n426-regression-200.csv`): 0 lost.
 
-**Cost.** The median emit-time ratio ON/OFF is 1.1636 over the three repeats.
+**Cost.** The median emit-time ratio ON/OFF is 1.1637 over the 12 parts that
+resolve; `f4a5df2adceb` hits the runner's per-part timeout in every OFF and ON
+repeat and in the base run, so its ratio is a capped timeout, not a measured
+cost.
 
 **Why this is a negative.** Rule 1 of `scripts/triage/exact_step_validate.py`
 refuses a `B_SPLINE_SURFACE_WITH_KNOTS` face whose provenance is `fitted`; the
@@ -111,9 +114,6 @@ itself, and the only admissible decoded surfaces are absent or 2.3716641 mm to
   projected.
 - Whether the 21 non-crossing groups could cross with more than the admissible
   pole count; the ladder never exceeds `control_count^2 <= n_points`.
-- Exact status for the remaining 11 H3 parts against the shared base run: that
-  base had not reached them when this was measured, so only the paired OFF/ON
-  statuses are complete.
 - Any L2 effect of the toggle; only the exact-STEP metric was measured.
 
 ## Reopen criterion (ADR-0008)
