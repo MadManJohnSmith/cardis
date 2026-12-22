@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 DATA = ROOT / "docs/evidence/data"
 CENSUS_CSV = DATA / "early-brep-census.csv"
-AB_CSV = DATA / "ab-f3a4617-a33a8eb-all-dev.csv"
+AB_CSV = DATA / "ab-ca60870-54bda46-all-dev.csv"
 OUT_CSV = DATA / "early-brep-outcome.csv"
 FIELDS = (
     "sha12", "framed", "decoded", "faces", "triangles", "closed", "oriented", "volume_mm3",
