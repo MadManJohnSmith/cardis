@@ -654,6 +654,27 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn859_n502_issue83_rerun.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn860_n503_medio_stern.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn868_n503_exported_unmatched.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/census_srf08_store_bsplines.py"
 args = ["--check"]
 corpus_free = true

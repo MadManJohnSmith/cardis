@@ -101,6 +101,23 @@ PER_STEP_HEADER = [
 
 SUMMARY_HEADER = ["section", "key", "count", "fraction"]
 
+#: One row per credited oracle face (N-502): the pair the matcher credited
+#: and the measured surface parameters difference.  ``distance_mm`` is
+#: ``step_oracle_fidelity.compare_surfaces``'s distance (offset / radius /
+#: apex / centre difference, B-spline Hausdorff), the same quantity the
+#: tolerance band gates; the per-STEP p95 is its nearest-rank percentile.
+MATCHED_HEADER = [
+    "step_file",
+    "product_name",
+    "solid_eid",
+    "oracle_face_index",
+    "our_face_index",
+    "entity",
+    "credit",
+    "angle_rad",
+    "distance_mm",
+]
+
 #: Oracle surface entity -> per-step unmatched column.
 SURFACE_COLUMNS = {
     "PLANE": "unmatched_plane",
@@ -439,6 +456,15 @@ def evaluate_step_instances(
             row["solids_complete_equiv"] += 1
         credited = ({j for _, j in match.pairs}
                     | {j for _, j in match.halfcyl_extra})
+        pairs = [(i, j, "strict") for i, j in match.pairs]
+        pairs += [(i, j, "halfcyl") for i, j in match.halfcyl_extra]
+        distances = row.setdefault("matched_pairs", [])
+        for i, j, credit in pairs:
+            diff = sof.compare_surfaces(candidates[mi].faces[i], placed.faces[j])
+            distances.append(
+                (step, placed.product_name, placed.solid_eid, j, i,
+                 placed.faces[j].entity, credit, diff.angle, diff.distance)
+            )
         for fi, face in enumerate(placed.faces):
             if fi in credited:
                 continue
@@ -635,6 +661,19 @@ def write_summary_csv(path: Path,
                              fmt_number(fraction) if fraction is not None else ""])
 
 
+def write_matched_csv(path: Path, rows: list[tuple]) -> None:
+    """One row per credited oracle face: the pair and its measured distance."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle, lineterminator="\n")
+        writer.writerow(MATCHED_HEADER)
+        for row in rows:
+            writer.writerow([
+                row[0], row[1], row[2], row[3], row[4], row[5], row[6],
+                fmt_number(row[7]), fmt_number(row[8]),
+            ])
+
+
 # ---------------------------------------------------------------------------
 # Full run
 # ---------------------------------------------------------------------------
@@ -664,6 +703,9 @@ def run(args: argparse.Namespace) -> int:
         run_export(stems, catparts_dir, out_dir, args.part_timeout_s,
                    resume=args.resume, retry_failed=args.retry_failed,
                    limit=args.limit)
+    if args.export_only:
+        print(f"issue83: export-only done ({len(stems)} stems)", file=sys.stderr)
+        return 0
     part_rows = load_part_rows(out_dir / "parts.jsonl")
 
     oracle = sof.load_oracle_jsonl(args.oracle_jsonl)
@@ -682,6 +724,7 @@ def run(args: argparse.Namespace) -> int:
 
     rows: list[dict] = []
     unmatched: list[tuple[str, str, str]] = []
+    matched: list[tuple] = []
     exported_stems = {path.stem for path in (out_dir / "exported").glob("*.stp")}
     wanted_steps = set(args.step or ())
     for step in sorted(oracle_by_step):
@@ -696,11 +739,14 @@ def run(args: argparse.Namespace) -> int:
                                       "refusal": "not-run"})
                  for stem in stems_by_step.get(step, [])]
         row = finalize_step_row(raw, step_unmatched, parts, exported_stems)
+        matched.extend(row.pop("matched_pairs", []))
         rows.append(row)
         unmatched.extend(step_unmatched)
 
     write_per_step_csv(args.per_step_csv, rows)
     write_summary_csv(args.summary_csv, build_summary(rows, unmatched))
+    if args.matched_csv is not None:
+        write_matched_csv(args.matched_csv, matched)
     pcts = [float(row["pct_faces_halfcyl"]) for row in rows]
     print(f"issue83: {sum(1 for p in pcts if p > ISSUE83_THRESHOLD)}"
           f"/{len(rows)} STEP > 50% faces (halfcyl), verdict="
@@ -812,6 +858,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--summary-csv", type=Path,
                         default=ROOT / "docs" / "evidence" / "data"
                         / "issue83-verdict-summary.csv")
+    parser.add_argument("--matched-csv", type=Path, default=None,
+                        help="optional per-credited-face CSV (pair + distance) "
+                             "for the p95 distance report")
     parser.add_argument("--part-timeout-s", type=float, default=300.0,
                         help="per-part emitter wall-clock cap (0 disables)")
     parser.add_argument("--resume", action="store_true",
@@ -820,6 +869,9 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="re-run parts whose recorded status is not exported")
     parser.add_argument("--skip-export", action="store_true",
                         help="match only what --out-dir already holds")
+    parser.add_argument("--export-only", action="store_true",
+                        help="export the pending CATParts and stop (for "
+                             "sharded export runs; writes no verdict CSV)")
     parser.add_argument("--limit", type=int,
                         help="debug: cap the number of pending parts")
     parser.add_argument("--step", action="append",

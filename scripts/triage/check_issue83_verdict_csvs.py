@@ -510,6 +510,10 @@ def main(argv: list[str] | None = None) -> int:
         description="Arithmetic/taxonomy check for the dyn-26 Issue #83 "
                     "verdict CSVs.")
     parser.add_argument("--selftest", action="store_true")
+    parser.add_argument("--per-step", type=Path, default=PER_STEP,
+                        help="verdict per-step CSV (default: the committed one)")
+    parser.add_argument("--summary", type=Path, default=SUMMARY,
+                        help="verdict summary CSV (default: the committed one)")
     args = parser.parse_args(argv)
     if args.selftest:
         failures = run_selftest()
@@ -519,7 +523,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         print("selftest ok: valid fixture accepted, every corruption caught")
         return 0
-    found = check_committed()
+    found = check_files(args.per_step, args.summary)
     if found:
         for failure in found:
             print(f"FAIL: {failure}")

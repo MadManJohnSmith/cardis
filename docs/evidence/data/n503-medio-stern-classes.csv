@@ -1,0 +1,8 @@
+step_file,failure_class,products,stems,oracle_faces,share_of_step,diagnosed_stems,root_cause_classes
+MD-Medio-Stern,no-closed-shell,32,32,95630,0.487333806,8,open-nonplanar:6;planar-cap-hole:2
+MD-Medio-Stern,exported,52,52,29980,0.152779123,0,
+MD-Medio-Stern,edge-spline-exceeded,9,9,27236,0.138795603,9,mesh-open:9
+MD-Medio-Stern,unknown,107,107,23765,0.121107266,0,
+MD-Medio-Stern,unfitted-faces,8,8,18476,0.0941543385,8,mesh-open:8
+MD-Medio-Stern,loop-role-undecided,1,1,588,0.00299646845,0,
+MD-Medio-Stern,no_catpart,2,0,556,0.00283339534,0,
