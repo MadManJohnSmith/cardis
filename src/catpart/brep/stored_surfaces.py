@@ -274,7 +274,15 @@ def match_stored_surface(
     if not points or sf.fit_plane_group(vertices, group, tol_mm=tol_mm) is not None:
         return None
     best: tuple[float, FaceSurface] | None = None
+    low = [min(point[k] for point in points) + tol_mm for k in range(3)]
+    high = [max(point[k] for point in points) - tol_mm for k in range(3)]
     for surface in stored:
+        if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":  # a sweep (#1216)
+            if best is not None:
+                break
+            start, end = surface.box
+            if any(start[k] > low[k] or end[k] < high[k] for k in range(3)):
+                continue
         limit = tol_mm if best is None else best[0]
         distances = []
         for point in points:

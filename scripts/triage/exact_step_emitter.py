@@ -68,6 +68,7 @@ from catpart.brep.exact_types import (
     FaceGroup,
     FaceSurface,
 )
+from catpart.brep.framed_sweeps import stored_sweep_surfaces
 from catpart.brep.shell_closure import close_shells
 from catpart.brep.sliver_absorb import absorb_slivers, sliver_reasons
 from catpart.brep.store_face_fallback import fit_unfitted_from_store
@@ -672,7 +673,7 @@ def emit_exact_step(
             except Exception:  # noqa: BLE001 - the index is an optional seed
                 store_circles = ()
         if use_stored_surfaces:
-            stored_surfaces = read_stored_surfaces(data)
+            stored_surfaces = (*read_stored_surfaces(data), *stored_sweep_surfaces(data))
     except TimeoutError:
         # SIGALRM raised by the runner's per-part cap: let it through.
         raise
