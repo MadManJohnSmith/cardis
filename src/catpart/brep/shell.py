@@ -175,10 +175,9 @@ def _record_triangles(pool: list[Point3], lex: list[int], rec) -> tuple[tuple[in
     """One record's triangles under the shipped export reading (G3 F7).
 
     Reuses :func:`catpart.geometry.facets.decode_soup` on a one-record
-    scan so the shell partition is over the triangles the exporter
-    decodes (degenerate skip included) — no second copy of the
-    primitive semantics. A facet that a clean store lists twice is here
-    twice; the exporter drops the copy (#1196). The byte-parse loop split is identical to
+    scan so the shell partition is over exactly the triangles the
+    exporter emits (degenerate skip included) — no second copy of the
+    primitive semantics. The byte-parse loop split is identical to
     :func:`catpart.brep.planar.record_true_loops` for triangle geometry
     (BR2 §3: phantom empty u16 loops consume no references).
     """
