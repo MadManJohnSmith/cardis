@@ -87,7 +87,10 @@ def build() -> list[dict[str, str]]:
     add("solids", "paired_unmatched", total(products, "faces_unmatched")
         - total(unpaired, "oracle_faces"))
     for column in sorted(
-        column for column in products[0] if column.startswith("cause_")
+        column
+        for column in products[0]
+        # The parent of count_gate and zero_face_overlap: see unpaired_oracle_faces.
+        if column.startswith("cause_") and column != "cause_solid_not_paired"
     ):
         value = total(products, column)
         if value:
@@ -99,11 +102,12 @@ def build() -> list[dict[str, str]]:
         key = row["count_delta"] or ""
         count_delta[key] = count_delta.get(key, 0) + 1
     for key, count in sorted(count_delta.items()):
-        add("count_delta", f"oracle_minus_ours|{key}", count)
+        add("count_delta", f"ours_minus_oracle|{key}", count)
 
     unmatched = total(products, "faces_unmatched")
     ungated = total(unpaired, "ungated_halfcyl")
-    add("ceiling", "emitter_fixable", ungated + total(products, "near_miss_faces"))
+    add("ceiling", "emitter_fixable", total(products, "near_miss_faces"))
+    add("ceiling", "matcher_count_gate", ungated)
     add(
         "ceiling",
         "not_fixable",

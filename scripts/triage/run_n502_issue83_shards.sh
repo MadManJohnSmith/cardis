@@ -55,15 +55,14 @@ ls "$SHARD_DIR"/*.csv | xargs -P "$PARALLEL" -I{} bash -c '
 
 MERGED="$RUN_ROOT-merged"
 mkdir -p "$MERGED/exported"
-: > "$MERGED/parts.jsonl"
+# The matcher de-duplicates rows by stem (later wins), so the rows of the
+# earlier sequential attempt go first.
+cat "$RUN_ROOT/parts.jsonl" > "$MERGED/parts.jsonl" 2>/dev/null || true
 for shard_dir in "$RUN_ROOT"-shard-*; do
   [ -d "$shard_dir" ] || continue
   cat "$shard_dir/parts.jsonl" >> "$MERGED/parts.jsonl" 2>/dev/null || true
   cp -n "$shard_dir"/exported/*.stp "$MERGED/exported/" 2>/dev/null || true
 done
-# Rows and exports of the earlier sequential attempt are kept too; the
-# matcher de-duplicates rows by stem (later wins).
-cat "$RUN_ROOT/parts.jsonl" >> "$MERGED/parts.jsonl" 2>/dev/null || true
 cp -n "$RUN_ROOT"/exported/*.stp "$MERGED/exported/" 2>/dev/null || true
 MERGED="$MERGED" python3 - <<'PY'
 import json, os

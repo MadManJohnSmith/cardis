@@ -32,9 +32,10 @@ face, all unchanged. For every oracle solid it records the exported solid it
 paired with (if any), the worst pair residual, or the first reason it did
 not pair; for the first uncredited face it records the reason code, the
 nearest same-type exported face and both parameter sets with the measured
-angle and distance. For unpaired solids it also reports what the unchanged
-face matcher would credit without the face-count gate
-(`ungated_halfcyl`) - report only, the gate itself is not bypassed.
+angle and distance. For each unpaired solid it also matches the one exported
+solid with the closest face count, one face to one face, without the
+face-count gate (`ungated_halfcyl`) - report only, the gate itself is not
+bypassed. For these solids it probes the nearest face of face 0 only.
 
 One process on the build VM, under `cb-slot`:
 
@@ -78,15 +79,15 @@ plus the table under Result; `--check` recomputes both and writes nothing.
 | cause | count_gate | 62624 |
 | cause | extra_or_missing_face_count | 2112 |
 | cause | offset_or_radius_mismatch | 3852 |
-| cause | solid_not_paired | 64928 |
 | cause | zero_face_overlap | 2304 |
 | nearest_miss | near_miss_faces | 0 |
 | nearest_miss | far_miss_faces | 0 |
 | nearest_miss | hopeless_faces | 5964 |
-| count_delta | oracle_minus_ours\|-12 | 2688 |
-| count_delta | oracle_minus_ours\|-2 | 368 |
-| count_delta | oracle_minus_ours\|-4 | 1344 |
-| ceiling | emitter_fixable | 2384 |
+| count_delta | ours_minus_oracle\|-12 | 2688 |
+| count_delta | ours_minus_oracle\|-2 | 368 |
+| count_delta | ours_minus_oracle\|-4 | 1344 |
+| ceiling | emitter_fixable | 0 |
+| ceiling | matcher_count_gate | 2384 |
 | ceiling | not_fixable | 68508 |
 | ceiling | no_counterpart | 62544 |
 <!-- dyn-868:result-table:end -->
@@ -98,10 +99,12 @@ faces are credited (every half-cylinder credit here is a strict pair);
 70,892 faces stay unmatched.
 
 **Largest cause: no counterpart (62,544 faces).** 4,400 oracle solids stay
-unpaired and carry 64,928 faces. The unchanged face matcher would credit
-only 2,384 of them if the face-count gate were ignored, so the rest have no
-same-type exported face at any useful distance - every nearest miss is in
-the hopeless band. The count direction is our solid carrying fewer faces:
+unpaired and carry 64,928 faces. Matched one face to one face with the
+exported solid of the closest face count, only 2,384 of them would be
+credited without the face-count gate. Face 0 was the only face probed for a
+nearest miss: 3,056 of the solids have no exported face of its type and in
+the other 1,344 the nearest one is in the hopeless band. The count direction
+is our solid carrying fewer faces:
 2,688 solids differ by -12, 1,344 by -4 and 368 by -2. This is a content
 gap, not a parameter gap. Worked example 1: `1d32095376dc`, oracle solid
 59678, face 0 is a `PLANE` with `normal=(-0.707106781,0.707106781,0)`,
@@ -121,34 +124,35 @@ face 0 is a `CYLINDRICAL_SURFACE` with `axis=(0,-1,0)`,
 all, so there is no parameter set to compare. Not fixable by band or
 parameter work either.
 
-**The only measurable gate-side ceiling: the face-count gate (2,384
-faces).** Worked example 3: `a4036955f415`, oracle solid 62458 has 10 faces
+**What the face-count gate holds back (2,384 faces measured, against the
+exported solid with the closest face count only).** Worked example 3: `a4036955f415`, oracle solid 62458 has 10 faces
 and the best exported solid has 8; without the count gate the unchanged
 matcher credits 8 faces with a worst distance of 1.44e-5 mm. Relaxing the
 gate is a matcher change and the user's decision, so it is reported, not
 applied.
 
 Fixable in the emitter today: none of the causes above; the CATParts do not
-carry the missing faces. Decidable by the owner (matcher gate): 2,384
-faces. Not fixable without a different CATPart revision or a different
-solid grouping: 68,508 faces.
+carry the missing faces. Decidable by the owner (matcher gate): at least
+2,384 faces. Not fixable without a different CATPart revision or a different
+solid grouping: up to 68,508 faces.
 
 ## What this does NOT show
 
 - The cause labels come from the matcher's own `classify_unmatched` codes
   and the nearest same-type face; a "no counterpart" face could still be a
   counterpart of another surface type that the matcher never compares.
-- The ceilings assume a cause fully resolved: the count-gate ceiling is
-  what the unchanged matcher credits without the gate, and the other
-  ceilings are faces with no same-type face within many band widths.
+- The count-gate figure is a lower bound: it is a strict match against one
+  exported solid per oracle solid, not against all the solids of the product
+  and without the half-cylinder credit that `pair_solids` gives.
+  `not_fixable` is what is left after it, so it is an upper bound.
 - Only products with at least one emitting stem are in scope, and only
   solids the W9 join owns; repeated instances of one CATPart share the
   export, so per-solid numbers are instance counts, not distinct geometry.
 
 ## Owner decision (2026-12-22)
 
-The face-count gate of the matcher stays as it is, so its ceiling is not
-credited. No emitter change can win the other faces from these CATParts.
+The face-count gate of the matcher stays as it is, so the faces that it
+holds back are not credited. No emitter change can win the other faces from these CATParts.
 Issue #884 closes as a documented negative (ADR-0008).
 
 ## Reopen criterion (ADR-0008)
