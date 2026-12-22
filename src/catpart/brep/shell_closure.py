@@ -296,20 +296,6 @@ def _stats(
     return boundary, non_manifold, closed, oriented
 
 
-def _rebuild_groups(
-    groups: Sequence[FaceGroup],
-    replacements: dict[int, list[Triangle]],
-) -> tuple[FaceGroup, ...]:
-    output: list[FaceGroup] = []
-    for group_index, group in enumerate(groups):
-        new = replacements.get(group_index)
-        if new is None:
-            output.append(group)
-        else:
-            output.append(dataclasses.replace(group, triangles=tuple(new)))
-    return tuple(output)
-
-
 def _groups_from_flat(
     groups: Sequence[FaceGroup],
     flat: Sequence[tuple[int, Triangle]],
@@ -337,23 +323,17 @@ def _groups_from_flat(
 
 
 def _orient_groups(
-    vertices: Sequence[Point], groups: Sequence[FaceGroup]
-) -> tuple[tuple[FaceGroup, ...], int, int]:
-    """Return ``(groups, flipped_triangles, unorientable_patches)``.
+    groups: Sequence[FaceGroup],
+) -> tuple[tuple[FaceGroup, ...], set[int], int, int]:
+    """Return ``(groups, flipped groups, flipped triangles, unorientable patches)``.
 
     Each patch connected through manifold (2-use) edges is oriented by
-    parity.  A patch with a parity conflict is left bit-identical.  After
-    per-patch orientation, every closed manifold component with a
-    negative signed volume is flipped whole so it becomes an outward
-    shell (the emitter drops negative-volume voids without an outer).
-    A cavity keeps the inward winding of the file: a component with no
-    parity flip that lies inside another closed component (ADR-0012).
+    parity.  A patch with a parity conflict is left bit-identical.
     """
     flat = _flat_triangles(groups)
     if not flat:
-        return tuple(groups), 0, 0
+        return tuple(groups), set(), 0, 0
     uses = _edge_uses(flat)
-    positions = _components(flat)
 
     adjacency: dict[int, list[tuple[int, int]]] = defaultdict(list)
     for signs in uses.values():
@@ -391,56 +371,63 @@ def _orient_groups(
         for position in patch:
             flips[position] = parity[position] or 0
 
-    flipped_any = any(flips)
-    if flipped_any:
-        replacements: dict[int, list[Triangle]] = defaultdict(list)
-        for position, (group_index, triangle) in enumerate(flat):
-            a, b, c = triangle
-            if flips[position]:
-                a, b, c = a, c, b
-            replacements[group_index].append((a, b, c))
-        oriented = _rebuild_groups(groups, replacements)
-    else:
+    if not any(flips):
         # No winding changed: rebuilding every FaceGroup (and paying its
         # validation) would produce value-identical objects.
-        oriented = tuple(groups)
+        return tuple(groups), set(), 0, unorientable
+    return (
+        _groups_from_flat(groups, _flip(flat, {p for p, flip in enumerate(flips) if flip})),
+        {flat[position][0] for position, flip in enumerate(flips) if flip},
+        sum(flips),
+        unorientable,
+    )
 
-    # Outward winding for closed components (the second half of the step).
-    # Flipping changes no edge multiplicity, so the component decomposition
-    # and every closed flag are the ones already computed; only the signed
-    # volume has to be re-evaluated on the flipped triangles.
-    reports = _component_reports(vertices, flat, uses=uses, positions=positions)
-    whole_flips: dict[int, bool] = {}
-    flat_oriented = _flat_triangles(oriented) if flipped_any else flat
-    closed = [report for report in reports if report.closed]
+
+def _flip(
+    flat: Sequence[tuple[int, Triangle]], positions: set[int]
+) -> list[tuple[int, Triangle]]:
+    return [
+        (group_index, (a, c, b) if position in positions else (a, b, c))
+        for position, (group_index, (a, b, c)) in enumerate(flat)
+    ]
+
+
+def _turn_shells_outward(
+    vertices: Sequence[Point], groups: Sequence[FaceGroup], unified: set[int]
+) -> tuple[tuple[FaceGroup, ...], int]:
+    """Return ``(groups, flipped_triangles)`` with every closed shell outward.
+
+    A closed component with a negative signed volume is flipped whole (the
+    emitter drops negative-volume voids without an outer).  A cavity keeps
+    the inward winding of the file (ADR-0012): it lies inside another closed
+    component and none of its groups is in ``unified``, the groups that the
+    parity step had to flip.
+    """
+    flat = _flat_triangles(groups)
+    closed = [report for report in _component_reports(vertices, flat) if report.closed]
+    turned: set[int] = set()
     for report in closed:
-        triangles = [flat_oriented[position][1] for position in report.positions]
-        volume = _signed_volume(vertices, triangles)
-        if volume >= 0.0:
+        if report.signed_volume >= 0.0:
             continue
-        if not any(flips[position] for position in report.positions) and any(
-            _shell_contains(
-                vertices, [flat[position][1] for position in other.positions], triangles, volume
+        if (
+            report.oriented
+            and unified.isdisjoint(flat[position][0] for position in report.positions)
+            and any(
+                _shell_contains(
+                    vertices,
+                    [flat[position][1] for position in other.positions],
+                    [flat[position][1] for position in report.positions],
+                    report.signed_volume,
+                )
+                for other in closed
+                if other is not report and other.oriented and abs(other.signed_volume) > 1e-12
             )
-            for other in closed
-            if other is not report
         ):
             continue
-        for position in report.positions:
-            whole_flips[position] = True
-    if whole_flips:
-        replacements = defaultdict(list)
-        for position, (group_index, triangle) in enumerate(flat):
-            a, b, c = triangle
-            if flips[position]:
-                a, b, c = a, c, b
-            if position in whole_flips:
-                a, b, c = a, c, b
-                flips[position] = 1
-            replacements[group_index].append((a, b, c))
-        oriented = _rebuild_groups(oriented, replacements)
-
-    return oriented, sum(flips), unorientable
+        turned.update(report.positions)
+    if not turned:
+        return tuple(groups), 0
+    return _groups_from_flat(groups, _flip(flat, turned)), len(turned)
 
 
 # ---------------------------------------------------------------------------
@@ -1492,6 +1479,7 @@ def _close_shells_inner(
     vertices = points
     steps: list[str] = []
     flips = 0
+    unified: set[int] = set()
     welded = 0
     splits = 0
     snapped = 0
@@ -1505,9 +1493,10 @@ def _close_shells_inner(
     for _pass in range(max_passes):
         changed = False
         if enable_orientation:
-            oriented, flipped, _unorientable = _orient_groups(vertices, current)
+            oriented, flipped_groups, flipped, _unorientable = _orient_groups(current)
             if flipped:
                 current = oriented
+                unified |= flipped_groups
                 flips += flipped
                 if "orient" not in steps:
                     steps.append("orient")
@@ -1545,6 +1534,14 @@ def _close_shells_inner(
                 changed = True
         if not changed:
             break
+    if enable_orientation:
+        # After the loop: only now is every shell that can close closed, so
+        # an inner shell can be told from a shell on its own.
+        current, turned = _turn_shells_outward(vertices, current, unified)
+        if turned:
+            flips += turned
+            if "orient" not in steps:
+                steps.append("orient")
 
     # One bounded snap pass after the weld/T-junction fixpoint (dyn-62).
     # It is opt-in, runs at most once per call (so a vertex can never be

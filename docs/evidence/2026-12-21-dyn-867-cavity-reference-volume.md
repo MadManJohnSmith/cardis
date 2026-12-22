@@ -42,8 +42,8 @@ them have a closed shell inside another one, 28 inner shells in total:
 | b4629da168fc | 0 | 10 | 42631.9140713 | 42631.9140713 |
 
 - The file does tell them apart. 4 inner shells are stored inward, all in
-  995383c2e6aa (`DB25_08`, a connector). No closed shell outside another one is
-  stored inward.
+  995383c2e6aa (`DB25_08`, a connector). In these 153 parts no closed shell
+  outside another one is stored inward.
 - The other 24 are stored outward, like any body. 4902c6507a31
   (`CAAGsiStartVolumeForBoolean`) is a set of separate volumes made to try
   Boolean operations. The other three parts are versions of one servo

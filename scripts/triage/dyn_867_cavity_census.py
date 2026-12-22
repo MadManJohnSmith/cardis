@@ -8,7 +8,7 @@ runs :func:`catpart.brep.shell_closure.close_shells` and repeats the split on
 its output.  A part is written when the closure output has more than one
 closed component.
 
-Two CSVs are produced:
+Three CSVs are produced:
 
 * ``docs/evidence/data/dyn-867-cavity-parts.csv`` -- one row per such part:
   closed shells, solids and voids (the emitter's grouping), the contained
@@ -17,7 +17,8 @@ Two CSVs are produced:
   turned outward (``rule3_reference_outward``, the reference before ADR-0012);
 * ``docs/evidence/data/dyn-867-cavity-shells.csv`` -- one row per shell of
   those parts: stored signed volume and orientation, post-closure signed
-  volume and orientation, whether it is contained in another shell.
+  volume and orientation, whether it is contained in another shell;
+* ``docs/evidence/data/dyn-867-cavity-summary.csv`` -- the counts.
 
 Run from the worktree root::
 
@@ -25,8 +26,8 @@ Run from the worktree root::
     PYTHONPATH=src python scripts/triage/dyn_867_cavity_census.py --check
 
 ``--check`` recomputes the census from the corpus and fails on any drift from
-the committed CSVs.  It needs the corpus (``~/dev/catpart-corpus``), so it is
-not corpus-free.
+the committed CSVs.  It needs the corpus (``--corpus-root``, ``CATPART_CORPUS_ROOT``
+or ``CATPART_CORPUS``), so it is not corpus-free.
 """
 
 from __future__ import annotations
@@ -34,8 +35,10 @@ from __future__ import annotations
 import argparse
 import csv
 import io
+import os
 import sys
 from collections import defaultdict
+from functools import partial
 from multiprocessing import Pool
 from pathlib import Path
 from typing import Sequence
@@ -47,7 +50,11 @@ from catpart.brep import exact_solid as es  # noqa: E402
 from catpart.brep.shell_closure import close_shells  # noqa: E402
 from catpart.geometry.export import export_mesh_with_faces  # noqa: E402
 
-CORPUS_ROOT = Path("/home/alan/dev/catpart-corpus")
+DEFAULT_CORPUS = (
+    os.environ.get("CATPART_CORPUS_ROOT")
+    or os.environ.get("CATPART_CORPUS")
+    or "/home/alan/dev/catpart-corpus"
+)
 MANIFEST = ROOT / "manifests" / "corpus-manifest.csv"
 PARTS_CSV = ROOT / "docs/evidence/data/dyn-867-cavity-parts.csv"
 SHELLS_CSV = ROOT / "docs/evidence/data/dyn-867-cavity-shells.csv"
@@ -148,7 +155,11 @@ def _map_raw_to_post(raw, post) -> dict[int, int]:
     return mapping
 
 
-def _census_one(row: dict[str, str]) -> dict:
+def _orientation(volume: float | None) -> str:
+    return "" if not volume else "outward" if volume > 0 else "inward"
+
+
+def _census_one(corpus_root: Path, row: dict[str, str]) -> dict:
     result: dict = {
         "sha256": row["sha256"], "sha12": row["sha256"][:12],
         "local_path": row["local_path"], "decode_status": "ok", "shells": [],
@@ -156,17 +167,15 @@ def _census_one(row: dict[str, str]) -> dict:
         "contained_stored_inward": 0, "contained_stored_outward": 0,
         "rule3_reference_outward": 0.0, "rule3_reference": 0.0,
     }
+    data = (corpus_root / row["local_path"]).read_bytes()
     try:
-        _summary, vertices, _triangles, groups = export_mesh_with_faces(
-            (CORPUS_ROOT / row["local_path"]).read_bytes()
-        )
+        _summary, vertices, _triangles, groups = export_mesh_with_faces(data)
     except Exception as exc:  # noqa: BLE001 - decoded failures are reported, never invented
         result["decode_status"] = f"error:{type(exc).__name__}"
         return result
     raw = _components(vertices, groups)
     closure = close_shells(vertices, groups)
     post = _components(closure.vertices, closure.face_groups)
-    raw_closed = [component for component in raw if component["closed"]]
     post_closed = [component for component in post if component["closed"]]
     if len(post_closed) <= 1:
         return result
@@ -193,12 +202,10 @@ def _census_one(row: dict[str, str]) -> dict:
             "raw_closed": int(bool(raw_id is not None and raw_by_id[raw_id]["closed"])),
             "raw_reason": raw_by_id[raw_id]["reason"] if raw_id is not None else "unmapped",
             "raw_signed_volume": raw_volume if raw_volume is not None else "",
-            "raw_orientation": (
-                "" if raw_volume is None else "outward" if raw_volume > 0 else "inward"
-            ),
+            "raw_orientation": _orientation(raw_volume),
             "post_component_id": component["component_id"],
             "post_signed_volume": component["signed_volume"],
-            "post_orientation": "outward" if component["signed_volume"] > 0 else "inward",
+            "post_orientation": _orientation(component["signed_volume"]),
             "mapped": int(raw_id is not None),
             "contained_in": container,
             "is_void": int(container != "" and component["signed_volume"] < 0),
@@ -246,10 +253,10 @@ def _csv(rows, columns) -> str:
     return buffer.getvalue()
 
 
-def build(jobs: int) -> tuple[str, str, str, dict[str, int]]:
+def build(jobs: int, corpus_root: Path) -> tuple[str, str, str, dict[str, int]]:
     rows = _dev_rows()
     with Pool(max(1, jobs)) as pool:
-        census = pool.map(_census_one, rows, chunksize=4)
+        census = pool.map(partial(_census_one, corpus_root), rows, chunksize=4)
     census.sort(key=lambda row: row["sha256"])
     multi = [row for row in census if int(row["closed_shells"]) > 1]
     shells = [
@@ -282,8 +289,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--jobs", type=int, default=12)
     parser.add_argument("--check", action="store_true", help="recompute and compare with the committed CSVs")
+    parser.add_argument("--corpus-root", type=Path, default=Path(DEFAULT_CORPUS))
     args = parser.parse_args(argv)
-    parts_text, shells_text, summary_text, stats = build(args.jobs)
+    if not args.corpus_root.is_dir():
+        parser.error(f"no corpus at {args.corpus_root}")
+    parts_text, shells_text, summary_text, stats = build(args.jobs, args.corpus_root)
     print(" ".join(f"{key}={value}" for key, value in stats.items()))
     outputs = (
         (PARTS_CSV, parts_text),

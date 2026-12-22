@@ -312,6 +312,40 @@ def test_the_winding_of_an_inner_shell_says_if_it_is_a_cavity(
     assert esv._signed_mesh_volume_mm3(mesh.vertices, triangles) == pytest.approx(volume)
 
 
+def _split_faces(mesh: _Mesh, faces: range) -> _Mesh:
+    """Give each of ``faces`` its own vertices, so that only a weld closes the shell."""
+    split = _Mesh()
+    split.vertices, split.groups = list(mesh.vertices), list(mesh.groups)
+    for index in faces:
+        group = split.groups[index]
+        own = {}
+        for v in {v for tri in group.triangles for v in tri}:
+            own[v] = len(split.vertices)
+            split.vertices.append(split.vertices[v])
+        split.groups[index] = dataclasses.replace(
+            group, triangles=tuple(tuple(own[v] for v in tri) for tri in group.triangles)
+        )
+    return split
+
+
+@pytest.mark.parametrize("faces", [range(6), range(6, 12)], ids=["outer", "inner"])
+def test_a_cavity_is_kept_when_a_shell_closes_by_weld(faces: range) -> None:
+    export, _ = _emit(_split_faces(_box_in_a_box(True), faces))
+    assert export.refusal is None
+    assert export.step_text.count("BREP_WITH_VOIDS(") == 1
+
+
+def test_an_inner_shell_with_mixed_winding_is_a_body() -> None:
+    mesh = _split_faces(_box_in_a_box(True), range(6, 7))
+    odd = mesh.groups[-1]
+    mesh.groups[-1] = dataclasses.replace(
+        odd, triangles=tuple(tri[::-1] for tri in odd.triangles)
+    )
+    export, _ = _emit(mesh)
+    assert export.refusal is None
+    assert export.step_text.count("MANIFOLD_SOLID_BREP(") == 2
+
+
 @requires_occt
 def test_rule3_accepts_a_cavity_only_where_the_file_has_one(tmp_path: Path) -> None:
     cavity, body = _box_in_a_box(True), _box_in_a_box(False)
