@@ -30,29 +30,29 @@ Where is the shape of each part, and can the exporter read it?
 | NewScrew | 89fad3db7102 | L2 | pass |
 | NewScrew | 89fad3db7102 | display points on the head | 56 |
 | NewScrew | 89fad3db7102 | farthest of them from the torus (mm) | 6.5e-06 |
-| cachete_soporte_mirror | ddce38267168 | bytes | 1046370 |
-| cachete_soporte_mirror | ddce38267168 | bytes of CGMGeom | 74527 |
-| cachete_soporte_mirror | ddce38267168 | framed records in CGMGeom | 0 |
-| cachete_soporte_mirror | ddce38267168 | bytes of CATPrtCont | 928996 |
-| cachete_soporte_mirror | ddce38267168 | framed records in CATPrtCont | 14689 |
-| cachete_soporte_mirror | ddce38267168 | different record ids | 14689 |
-| cachete_soporte_mirror | ddce38267168 | faces | 614 |
-| cachete_soporte_mirror | ddce38267168 | faces with one surface and its loops | 614 |
-| cachete_soporte_mirror | ddce38267168 | loops | 691 |
-| cachete_soporte_mirror | ddce38267168 | edges | 1802 |
-| cachete_soporte_mirror | ddce38267168 | vertices | 1186 |
-| cachete_soporte_mirror | ddce38267168 | reference lists of these four classes that do not parse | 0 |
-| cachete_soporte_mirror | ddce38267168 | references of these four classes | 19364 |
-| cachete_soporte_mirror | ddce38267168 | references that name a record | 19358 |
-| cachete_soporte_mirror | ddce38267168 | faces on a plane | 379 |
-| cachete_soporte_mirror | ddce38267168 | faces on a cylinder | 98 |
-| cachete_soporte_mirror | ddce38267168 | faces on another surface | 137 |
-| cachete_soporte_mirror | ddce38267168 | plane records that the E5 plane law reads | 304/304 |
-| cachete_soporte_mirror | ddce38267168 | cylinder records that the E5 cylinder law reads | 111/111 |
+| cachete_soporte_mirror | 8497f19a04c4 | bytes | 1039244 |
+| cachete_soporte_mirror | 8497f19a04c4 | bytes of CGMGeom | 74527 |
+| cachete_soporte_mirror | 8497f19a04c4 | framed records in CGMGeom | 0 |
+| cachete_soporte_mirror | 8497f19a04c4 | bytes of CATPrtCont | 919856 |
+| cachete_soporte_mirror | 8497f19a04c4 | framed records in CATPrtCont | 14698 |
+| cachete_soporte_mirror | 8497f19a04c4 | different record ids | 14698 |
+| cachete_soporte_mirror | 8497f19a04c4 | faces | 615 |
+| cachete_soporte_mirror | 8497f19a04c4 | faces with one surface and its loops | 615 |
+| cachete_soporte_mirror | 8497f19a04c4 | loops | 692 |
+| cachete_soporte_mirror | 8497f19a04c4 | edges | 1804 |
+| cachete_soporte_mirror | 8497f19a04c4 | vertices | 1187 |
+| cachete_soporte_mirror | 8497f19a04c4 | reference lists of these four classes that do not parse | 0 |
+| cachete_soporte_mirror | 8497f19a04c4 | references of these four classes | 19386 |
+| cachete_soporte_mirror | 8497f19a04c4 | references that name a record | 19386 |
+| cachete_soporte_mirror | 8497f19a04c4 | faces on a plane | 380 |
+| cachete_soporte_mirror | 8497f19a04c4 | faces on a cylinder | 98 |
+| cachete_soporte_mirror | 8497f19a04c4 | faces on another surface | 137 |
+| cachete_soporte_mirror | 8497f19a04c4 | plane records that the E5 plane law reads | 304/304 |
+| cachete_soporte_mirror | 8497f19a04c4 | cylinder records that the E5 cylinder law reads | 111/111 |
 <!-- dyn-896:result-table:end -->
 
-The rows of the second part come from the public file of today (`ddce38267168`), which is
-not the one of the manifest: its size is different, and that of `CGMGeom` is the same.
+The rows of the second part were measured on Gallifrey, on the file of the manifest. The
+public file of today (`ddce38267168`) is another version, with 614 faces and the same laws.
 
 ## The torus face
 
@@ -101,7 +101,8 @@ python scripts/triage/build_issue813_last_two_parts.py --check
 
 `tests/test_e5_torus_cap.py` has a synthetic bolt with this layout: its points are on the
 torus, its volume is the one of the solid, and a rim out of place gives no mesh.
-`scripts/fidelity_run.py --fixtures` compares the same bolt with the Rust port.
+`scripts/fidelity_run.py --fixtures` compares the same bolt with the Rust port. No row of the
+CSV holds that result; `tests/test_port_fidelity.py` runs it in CI.
 
 ## What this does NOT show
 
@@ -111,6 +112,8 @@ torus, its volume is the one of the solid, and a rim out of place gives no mesh.
 - That the framed records of other parts have ids. In some small parts the token is one byte
   and repeats.
 - Whether the body of `cachete_soporte_mirror` is closed.
+- That each face turns the right way by itself. The decoder turns whole faces until the shell
+  agrees, as it does for the other surfaces, and nothing compares them with the torus normal.
 
 ## Reopen criterion (ADR-0008)
 

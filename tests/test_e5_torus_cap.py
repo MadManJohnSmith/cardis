@@ -120,6 +120,48 @@ def test_a_loop_that_is_not_a_cap_fails_closed() -> None:
     assert e5_planar._triangulate_torus_cap(1, torus, loop, coordinates) is None
 
 
+def _cap(
+    pole_phi: float = gen.E5_CAP_POLE_PHI, tilt: float = 0.0, row: float = 1.0
+) -> object:
+    """The triangles of a half cap with one meridian that can be moved.
+
+    ``pole_phi`` moves the end of both meridians, ``tilt`` the middle point
+    of the second one along the tube, and ``row`` scales its distance.
+    """
+    torus = next(
+        payload
+        for record_class, payload in _records().values()
+        if record_class == e5_planar.TORUS
+    )
+    basis = e5_planar._torus_basis(torus)
+    assert basis is not None
+
+    def at(theta: float, phi: float) -> e5_planar.Vec3:
+        point = e5_planar._torus_point(
+            basis, theta * gen.E5_CAP_MAJOR, phi * gen.E5_CAP_MINOR
+        )
+        assert point is not None
+        return point
+
+    rim, middle = gen.E5_CAP_RIM_PHI, (gen.E5_CAP_RIM_PHI + pole_phi) / 2.0
+    corners = {0: at(0.0, rim), 1: at(math.pi, rim), 2: at(0.0, pole_phi)}
+    moved = tuple(value * row for value in at(math.pi, middle + tilt))
+    edges = (
+        e5_planar._Edge(0, 1, corners[0], corners[1], (at(math.pi / 2, rim),), 10),
+        e5_planar._Edge(1, 2, corners[1], corners[2], (moved,), 11),
+        e5_planar._Edge(2, 0, corners[2], corners[0], (at(0.0, middle),), 12),
+    )
+    loop = e5_planar._Face(face_id=1, edges=edges)
+    return e5_planar._triangulate_torus_cap(1, torus, loop, corners)
+
+
+def test_a_cap_needs_its_pole_and_two_level_meridians() -> None:
+    assert _cap() is not None
+    assert _cap(pole_phi=gen.E5_CAP_POLE_PHI + 0.1) is None
+    assert _cap(tilt=0.05) is None
+    assert _cap(row=math.nan) is None
+
+
 def _records() -> dict[int, tuple[int, bytes]]:
     records = e5_planar._record_index(_part())
     assert records is not None

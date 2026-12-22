@@ -2704,7 +2704,10 @@ def _triangulate_torus_cap(
     rim_radius, rim_height = _torus_profile(basis, rim[0][1])
     for _key, point, _uv in rim:
         radial, height = _torus_profile(basis, point)
-        if abs(radial - rim_radius) > limit or abs(height - rim_height) > limit:
+        if (
+            not abs(radial - rim_radius) <= limit
+            or not abs(height - rim_height) <= limit
+        ):
             return None
     inner: dict[tuple[str, int, int], Vec3] = {}
     pole_key = first[0][0]
@@ -2714,9 +2717,9 @@ def _triangulate_torus_cap(
         radial, height = _torus_profile(basis, first[row][1])
         other_radial, other_height = _torus_profile(basis, last[row][1])
         if (
-            radial <= limit
-            or abs(radial - other_radial) > limit
-            or abs(height - other_height) > limit
+            not radial > limit
+            or not abs(radial - other_radial) <= limit
+            or not abs(height - other_height) <= limit
         ):
             return None
         if row == len(first) - 1:

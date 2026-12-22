@@ -3022,7 +3022,8 @@ fn triangulate_torus_cap(
     let (rim_radius, rim_height) = torus_profile(&basis, &rim[0].1);
     for (_, point, _) in rim {
         let (radial, height) = torus_profile(&basis, point);
-        if (radial - rim_radius).abs() > limit || (height - rim_height).abs() > limit {
+        let on_rim = (radial - rim_radius).abs() <= limit && (height - rim_height).abs() <= limit;
+        if !on_rim {
             return None;
         }
     }
@@ -3032,10 +3033,10 @@ fn triangulate_torus_cap(
     for row in 1..first.len() {
         let (radial, height) = torus_profile(&basis, &first[row].1);
         let (other_radial, other_height) = torus_profile(&basis, &last[row].1);
-        if radial <= limit
-            || (radial - other_radial).abs() > limit
-            || (height - other_height).abs() > limit
-        {
+        let level = radial > limit
+            && (radial - other_radial).abs() <= limit
+            && (height - other_height).abs() <= limit;
+        if !level {
             return None;
         }
         let mut current: Vec<Key> = Vec::with_capacity(rim.len());
