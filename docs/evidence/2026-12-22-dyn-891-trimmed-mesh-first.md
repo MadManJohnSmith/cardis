@@ -1,8 +1,8 @@
 ---
 sources:
-  - docs/evidence/data/dyn-889-trimmed-mesh-first.csv
+  - docs/evidence/data/dyn-891-trimmed-mesh-first.csv
 ---
-# dyn-889: the trimmed see-body mesh goes before the untrimmed surface patches (2026-12-22)
+# dyn-891: the trimmed see-body mesh goes before the untrimmed surface patches (2026-12-22)
 
 Issue #1143.
 
@@ -33,7 +33,7 @@ refuses a table of exponents.
 joins two runs: before is `main` with #1182, after adds this change.
 
 ```sh
-python scripts/triage/build_dyn889_trimmed_mesh_first.py --check
+python scripts/triage/build_dyn891_trimmed_mesh_first.py --check
 ```
 
 The CSV has the Dev parts that the change can reach: the ones that the audit of
@@ -43,7 +43,7 @@ available on the machine of this run.
 
 ## Result
 
-<!-- dyn-889:result-table:begin (written by the builder from the CSV; do not edit) -->
+<!-- dyn-891:result-table:begin (written by the builder from the CSV; do not edit) -->
 | 240 Dev parts | before | after |
 |---|---:|---:|
 | parts that pass L2 | 154 | 154 |
@@ -53,7 +53,7 @@ available on the machine of this run.
 | bag-rep arrays read as points | 29 | 4 |
 | parts whose points come from f32 runs | 8 | 1 |
 | points in the display sidecar | 4533 | 3817 |
-<!-- dyn-889:result-table:end -->
+<!-- dyn-891:result-table:end -->
 
 No part gains or loses L2, and no other part changes its route.
 

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Build the dyn-889 CSV and the Result table of its note (issue #1143).
+"""Build the dyn-891 CSV and the Result table of its note (issue #1143).
 
-``dyn-889-trimmed-mesh-first.csv`` has one row per Dev part that the change can
+``dyn-891-trimmed-mesh-first.csv`` has one row per Dev part that the change can
 reach, with the L2 result, the route, the mesh and the display points before
 (``base_``) and after (``head_``). The input is two runs of
 ``n263_route_census.py``, one per checkout.
 
 Run::
 
-    build_dyn889_trimmed_mesh_first.py --census BASE.csv HEAD.csv
-    build_dyn889_trimmed_mesh_first.py --check   # the table is the CSV; no corpus
+    build_dyn891_trimmed_mesh_first.py --census BASE.csv HEAD.csv
+    build_dyn891_trimmed_mesh_first.py --check   # the table is the CSV; no corpus
 """
 
 from __future__ import annotations
@@ -22,10 +22,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-NOTE = ROOT / "docs/evidence/2026-12-22-dyn-889-trimmed-mesh-first.md"
-CSV = ROOT / "docs/evidence/data/dyn-889-trimmed-mesh-first.csv"
-BEGIN = "<!-- dyn-889:result-table:begin (written by the builder from the CSV; do not edit) -->"
-END = "<!-- dyn-889:result-table:end -->"
+NOTE = ROOT / "docs/evidence/2026-12-22-dyn-891-trimmed-mesh-first.md"
+CSV = ROOT / "docs/evidence/data/dyn-891-trimmed-mesh-first.csv"
+BEGIN = "<!-- dyn-891:result-table:begin (written by the builder from the CSV; do not edit) -->"
+END = "<!-- dyn-891:result-table:end -->"
 
 # CSV column -> census column, each once with ``base_`` and once with ``head_``.
 MEASURES = {
@@ -52,7 +52,7 @@ def cell(value: str) -> str:
 def join(base: Path, head: Path) -> list[dict[str, str]]:
     old, new = ({row["sha256"]: row for row in read_csv(path)} for path in (base, head))
     if old.keys() != new.keys():
-        raise SystemExit("dyn-889: the two runs do not have the same parts")
+        raise SystemExit("dyn-891: the two runs do not have the same parts")
     rows = []
     for sha in sorted(new):
         row = {"sha12": sha[:12], "path": new[sha]["local_path"].removeprefix("corpus/")}
@@ -123,12 +123,12 @@ def main(argv: list[str] | None = None) -> int:
     want = splice(note, summary(rows))
     if args.check:
         if want != note:
-            print("dyn-889: FAIL, the table of the note is not the CSV", file=sys.stderr)
+            print("dyn-891: FAIL, the table of the note is not the CSV", file=sys.stderr)
             return 1
-        print(f"dyn-889: ok, {len(rows)} row(s)")
+        print(f"dyn-891: ok, {len(rows)} row(s)")
         return 0
     NOTE.write_text(want, encoding="utf-8")
-    print(f"dyn-889: {len(rows)} row(s)")
+    print(f"dyn-891: {len(rows)} row(s)")
     return 0
 
 

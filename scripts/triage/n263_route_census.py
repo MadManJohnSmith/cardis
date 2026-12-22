@@ -5,7 +5,7 @@ One CSV row per part: the L2 result, the route that gave the mesh (``store``,
 ``surface``, ``grid``, ``face_gp``, ``seebody``, ``display``), the mesh, the
 compact see-body mesh that the same bytes can give, and the counts of the
 display sidecar. It edits no decoder and opens only ``split=dev`` rows of the
-manifest. ``build_dyn889_trimmed_mesh_first.py`` joins the runs of two
+manifest. ``build_dyn891_trimmed_mesh_first.py`` joins the runs of two
 checkouts.
 
     python scripts/triage/n263_route_census.py --corpus-root DIR --source-root CHECKOUT --out base.csv
