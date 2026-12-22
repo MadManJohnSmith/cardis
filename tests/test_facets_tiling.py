@@ -451,7 +451,6 @@ def test_extended_record_refused_by_the_guard_is_counted() -> None:
     # Two uses per edge are admitted; the third copy would tip them past
     # the manifold invariant, so the guard refuses exactly that record.
     assert soup.triangles == ((0, 1, 2), (0, 1, 2))
-    assert soup.extended_records == 3
     assert soup.extended_refused == 1
 
 
@@ -491,6 +490,6 @@ def test_only_headers_outside_the_read_records_are_unread() -> None:
     header = b"\x01\x4b\x01\x01\xff"  # 5-byte header, as in ``fe6d27fdc91c``
     escaped = b"\x01\x47\xff"  # its triangle count is an escaped u32
     data = header + b"\x00" * 25 + header + b"\x00" * 25 + escaped + b"\x00" * 8
-    assert composite.unread_extended_headers(data, 0, len(data), [(0, 30), (30, 60)]) == 1
-    assert composite.unread_extended_headers(data, 0, len(data), [(0, 30)]) == 2
-    assert composite.unread_extended_headers(data, 0, 60, [(0, 30), (30, 60)]) == 0
+    assert composite.unread_headers(data, 0, len(data), [(0, 30), (30, 60)]) == 1
+    assert composite.unread_headers(data, 0, len(data), [(0, 30)]) == 2
+    assert composite.unread_headers(data, 0, 60, [(0, 30), (30, 60)]) == 0

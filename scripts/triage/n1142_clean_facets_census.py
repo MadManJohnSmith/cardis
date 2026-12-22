@@ -10,7 +10,8 @@ plane" when its normal agrees with the one its record stores.
     python scripts/triage/n1142_clean_facets_census.py --check
 
 ``--check`` needs no corpus. It refuses a row with an unread record and a
-``complete`` quality, a triangle off its plane, or more open edges than before.
+``complete`` quality, a triangle off its plane, more open edges than before, or
+an order that no stored list gives.
 """
 
 from __future__ import annotations
@@ -56,14 +57,21 @@ def planes(pool, order, scan) -> tuple[int, int]:
 
 def side(data) -> dict | None:
     """One export, or None when it does not take the clean facet route."""
-    calls = []
+    calls, sorted_pools = [], []
 
     def soup(*args):
         calls.append(args[:3])
         return decode(*args)
 
-    decode = facets._decode_soup
-    with mock.patch.object(facets, "_decode_soup", soup):
+    def rank(pool):
+        sorted_pools.append(pool)
+        return by_xyz(pool)
+
+    decode, by_xyz = facets._decode_soup, facets.lex_rank_map
+    with (
+        mock.patch.object(facets, "_decode_soup", soup),
+        mock.patch.object(facets, "lex_rank_map", rank),
+    ):
         try:
             summary, _, triangles = export._export_data(data)
         except ExportError:
@@ -74,7 +82,12 @@ def side(data) -> dict | None:
     on, off = planes(pool, order, scan)
     return {
         "scan": scan,
-        "order": "xyz" if order == facets.lex_rank_map(pool) else "other",
+        # "sorted": no stored list has the points of the pool.
+        "order": "sorted"
+        if any(seen is pool for seen in sorted_pools)
+        else "xyz"
+        if order == by_xyz(pool)
+        else "other",
         "triangles": len(triangles),
         "open_edges": summary["mesh"]["boundary_edge_count"],
         "on_plane": on,
@@ -91,7 +104,7 @@ def measure(job: tuple[str, str, Path]) -> dict | None:
         return None
     with (
         mock.patch.object(composite, "parse_extended_facet_records", lambda *a, **k: ([], 0)),
-        mock.patch.object(composite, "unread_extended_headers", lambda *a: 0),
+        mock.patch.object(composite, "unread_headers", lambda *a: 0),
         mock.patch.object(facets, "reference_order", lambda d, lo, hi, p: facets.lex_rank_map(p)),
     ):
         before = side(data)
@@ -118,6 +131,8 @@ def check() -> list[str]:
             bad.append(f"{row['sha12']}: complete with an unread record")
         if row["off_plane_after"] != "0":
             bad.append(f"{row['sha12']}: a triangle is off its plane")
+        if row["vertex_order"] == "sorted":
+            bad.append(f"{row['sha12']}: no stored vertex list")
         if int(row["open_edges_after"]) > int(row["open_edges_before"]):
             bad.append(f"{row['sha12']}: more open edges than before")
     print(f"n1142_clean_facets_census: {len(rows)} parts, {len(bad)} findings")

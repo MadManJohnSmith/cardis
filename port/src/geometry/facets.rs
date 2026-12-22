@@ -519,18 +519,18 @@ pub fn lex_rank_map(pool: &[(f64, f64, f64)]) -> Vec<usize> {
 }
 
 /// Before the vertex list of a facet store: ``ff ff 02 00 01``, the point count
-/// (P1g), one byte, then ``u32be`` 0 (packed) or 1 (every value written).
+/// and a second count (P1g), then ``u32be`` 0 (packed) or 1 (every value written).
 const VERTEX_LIST_TOKEN: [u8; 5] = [0xFF, 0xFF, 0x02, 0x00, 0x01];
 /// Values that a 2-bit slot of the packed form writes; the others repeat.
 const SLOT_WRITES: [usize; 4] = [3, 0, 1, 2];
 
 /// The vertex list whose point count is at ``p``, if it has ``count`` points.
 fn vertex_list(data: &[u8], mut p: usize, hi: usize, count: usize) -> Option<Vec<[f32; 3]>> {
-    let (declared, length) = read_counts(data, p, 1, hi)?;
+    let (declared, length) = read_counts(data, p, 2, hi)?;
     if declared[0] as usize != count {
         return None;
     }
-    p += length + 5;
+    p += length + 4;
     if p > hi {
         return None;
     }
@@ -639,10 +639,8 @@ pub struct TriangleSoup {
     pub triangles: Vec<(u32, u32, u32)>,
     /// The degenerate strip triangles skipped (F7).
     pub degenerate_skipped: usize,
-    /// Multi-primitive records offered by the scan.
-    pub extended_records: usize,
-    /// Of those, the records the manifold guard (or an empty emission)
-    /// declined: parsed geometry that is NOT exported.
+    /// Multi-primitive records that the manifold guard (or an empty
+    /// emission) declined: parsed geometry that is NOT exported.
     pub extended_refused: usize,
 }
 
@@ -662,7 +660,6 @@ pub struct TriangleSoup {
 pub fn decode_soup(pool: &[(f64, f64, f64)], lex: &[usize], scan: &FacetScan) -> TriangleSoup {
     let mut triangles: Vec<(u32, u32, u32)> = Vec::new();
     let mut degenerate = 0usize;
-    let mut extended_records = 0usize;
     let mut extended_refused = 0usize;
     for rec in &scan.records {
         if !SOUP_MARKERS.contains(&rec.marker) {
@@ -712,7 +709,7 @@ pub fn decode_soup(pool: &[(f64, f64, f64)], lex: &[usize], scan: &FacetScan) ->
         // only when it keeps the assembled mesh manifold.
         let mut guard = EdgeGuard::from_triangles(&triangles);
         for rec in &scan.extended {
-            extended_records += 1;
+            let mut rec_degenerate = 0usize;
             let mut rec_triangles: Vec<(u32, u32, u32)> = Vec::new();
             let mut j = 0usize;
             while j < 3 * rec.triangles as usize {
@@ -728,7 +725,7 @@ pub fn decode_soup(pool: &[(f64, f64, f64)], lex: &[usize], scan: &FacetScan) ->
                     pool[tri.2 as usize],
                 );
                 if a == b || b == c || a == c || cross(sub(b, a), sub(c, a)) == (0.0, 0.0, 0.0) {
-                    degenerate += 1;
+                    rec_degenerate += 1;
                     continue;
                 }
                 rec_triangles.push(tri);
@@ -756,7 +753,7 @@ pub fn decode_soup(pool: &[(f64, f64, f64)], lex: &[usize], scan: &FacetScan) ->
                             || a == c
                             || cross(sub(b, a), sub(c, a)) == (0.0, 0.0, 0.0)
                         {
-                            degenerate += 1;
+                            rec_degenerate += 1;
                             continue;
                         }
                         rec_triangles.push(tri);
@@ -770,7 +767,7 @@ pub fn decode_soup(pool: &[(f64, f64, f64)], lex: &[usize], scan: &FacetScan) ->
                             pool[tri.2 as usize],
                         );
                         if a == b || b == c || a == c {
-                            degenerate += 1;
+                            rec_degenerate += 1;
                             continue;
                         }
                         rec_triangles.push(tri);
@@ -781,13 +778,13 @@ pub fn decode_soup(pool: &[(f64, f64, f64)], lex: &[usize], scan: &FacetScan) ->
                 extended_refused += 1;
                 continue;
             }
+            degenerate += rec_degenerate;
             triangles.extend(rec_triangles);
         }
     }
     TriangleSoup {
         triangles,
         degenerate_skipped: degenerate,
-        extended_records,
         extended_refused,
     }
 }

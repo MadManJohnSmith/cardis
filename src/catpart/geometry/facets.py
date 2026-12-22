@@ -361,7 +361,7 @@ def lex_rank_map(pool: list[tuple[float, float, float]]) -> list[int]:
 
 
 #: Before the vertex list of a facet store: ``ff ff 02 00 01``, the point count
-#: (P1g), one byte, then ``u32be`` 0 (packed) or 1 (every value written).
+#: and a second count (P1g), then ``u32be`` 0 (packed) or 1 (every value written).
 VERTEX_LIST_TOKEN = b"\xff\xff\x02\x00\x01"
 #: Values that a 2-bit slot of the packed form writes; the others repeat.
 _SLOT_WRITES = (3, 0, 1, 2)
@@ -369,10 +369,10 @@ _SLOT_WRITES = (3, 0, 1, 2)
 
 def _vertex_list(data, p: int, hi: int, count: int) -> list[tuple[float, float, float]] | None:
     """The vertex list whose point count is at ``p``, if it has ``count`` points."""
-    read = read_counts(data, p, 1, hi)
+    read = read_counts(data, p, 2, hi)
     if read is None or read[0][0] != count:
         return None
-    p += read[1] + 5
+    p += read[1] + 4
     if p > hi:
         return None
     form = int.from_bytes(data[p - 4 : p], "big")
@@ -459,10 +459,9 @@ class TriangleSoup:
 
     triangles: tuple[tuple[int, int, int], ...]  # pool walk positions
     degenerate_skipped: int
-    #: Multi-primitive records offered by the scan, and how many the
-    #: manifold guard (or an empty emission) declined: they are parsed
-    #: geometry that is NOT exported, so the summary must count them.
-    extended_records: int = 0
+    #: Multi-primitive records that the manifold guard (or an empty
+    #: emission) declined: they are parsed geometry that is NOT exported,
+    #: so the summary must count them.
     extended_refused: int = 0
 
 
@@ -485,7 +484,6 @@ def _decode_soup(
     tri_face_ids: list[int] = []
     face_meta: dict[int, dict] = {}
     degenerate = 0
-    extended_records = 0
     extended_refused = 0
     for rec_id, rec in enumerate(scan.records):
         if rec.marker not in SOUP_MARKERS:
@@ -536,23 +534,17 @@ def _decode_soup(
         guard = EdgeGuard.from_triangles(triangles)
         first_extended = len(scan.records)
         for ext_index, rec in enumerate(scan.extended):
-            extended_records += 1
-            rec_id = first_extended + ext_index
-            if track_faces:
-                face_meta[rec_id] = {
-                    "stored_normal": rec.normal,
-                    "source_marker": f"0x{rec.marker:02x}",
-                    "source_offset": rec.offset,
-                }
+            rec_degenerate = 0
             rec_triangles: list[tuple[int, int, int]] = []
             for j in range(0, 3 * rec.triangles, 3):
                 tri = tuple(lex[x] for x in rec.refs[j : j + 3])
-                if len(set(tri)) != 3:
-                    degenerate += 1
-                    continue
                 a, b, c = pool[tri[0]], pool[tri[1]], pool[tri[2]]
-                if _cross(_sub(b, a), _sub(c, a)) == (0.0, 0.0, 0.0):
-                    degenerate += 1
+                if a == b or b == c or a == c or _cross(_sub(b, a), _sub(c, a)) == (
+                    0.0,
+                    0.0,
+                    0.0,
+                ):
+                    rec_degenerate += 1
                     continue
                 rec_triangles.append(tri)
             o = 3 * rec.triangles
@@ -568,7 +560,7 @@ def _decode_soup(
                         if a == b or b == c or a == c or _cross(
                             _sub(b, a), _sub(c, a)
                         ) == (0.0, 0.0, 0.0):
-                            degenerate += 1
+                            rec_degenerate += 1
                             continue
                         rec_triangles.append(tri)
                 else:
@@ -576,20 +568,26 @@ def _decode_soup(
                         tri = (pts[0], pts[t], pts[t + 1])
                         a, b, c = pool[tri[0]], pool[tri[1]], pool[tri[2]]
                         if a == b or b == c or a == c:
-                            degenerate += 1
+                            rec_degenerate += 1
                             continue
                         rec_triangles.append(tri)
             if not rec_triangles or not guard.admit(rec_triangles):
                 extended_refused += 1
                 continue
+            degenerate += rec_degenerate
             triangles.extend(rec_triangles)
             if track_faces:
+                rec_id = first_extended + ext_index
+                face_meta[rec_id] = {
+                    "stored_normal": rec.normal,
+                    "source_marker": f"0x{rec.marker:02x}",
+                    "source_offset": rec.offset,
+                }
                 tri_face_ids.extend([rec_id] * len(rec_triangles))
     return (
         TriangleSoup(
             triangles=tuple(triangles),
             degenerate_skipped=degenerate,
-            extended_records=extended_records,
             extended_refused=extended_refused,
         ),
         tuple(tri_face_ids),

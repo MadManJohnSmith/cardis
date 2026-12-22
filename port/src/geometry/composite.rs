@@ -1489,27 +1489,8 @@ fn parse_escaped_extended_records(
     // discovery: ff at +2 (ty escaped), ff at +4 (b4 escaped), and the
     // committed header candidates with an extended marker the 6-byte
     // law skipped (the b3-escaped +3 shape).
-    let mut positions: Vec<usize> = Vec::new();
-    let mut i = lo;
-    while i + 3 <= hi {
-        if data[i] == 0x01 && EXTENDED_HEADER_MARKERS.contains(&data[i + 1]) && data[i + 2] == 0xFF
-        {
-            positions.push(i);
-            i += 3;
-        } else {
-            i += 1;
-        }
-    }
-    let mut i = lo;
-    while i + 5 <= hi {
-        if data[i] == 0x01 && EXTENDED_HEADER_MARKERS.contains(&data[i + 1]) && data[i + 4] == 0xFF
-        {
-            positions.push(i);
-            i += 5;
-        } else {
-            i += 1;
-        }
-    }
+    let mut positions = escaped_headers(data, lo, hi, 2);
+    positions.extend(escaped_headers(data, lo, hi, 4));
     for &h in hdrs {
         if EXTENDED_HEADER_MARKERS.contains(&data[h + 1])
             && facets::header_len(data, h) != facets::multi_prim_header_len(data[h + 1])
@@ -1650,9 +1631,29 @@ fn parse_escaped_extended_records(
     (records, tried)
 }
 
-/// Extended-form headers in ``[lo, hi)`` that no span of ``spans`` covers
-/// (twin: ``unread_extended_headers``).
-pub(crate) fn unread_extended_headers(
+/// The escaped extended headers with ``ff`` at ``+ff_at``: the twin's
+/// ``EXTENDED_ESCAPED_TY_RE`` (2) and ``EXTENDED_ESCAPED_B4_RE`` (4), which
+/// resume at each match's end.
+fn escaped_headers(data: &[u8], lo: usize, hi: usize, ff_at: usize) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut i = lo;
+    while i + ff_at < hi {
+        if data[i] == 0x01
+            && EXTENDED_HEADER_MARKERS.contains(&data[i + 1])
+            && data[i + ff_at] == 0xFF
+        {
+            out.push(i);
+            i += ff_at + 1;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Facet headers of any form in ``[lo, hi)`` that no span of ``spans``
+/// covers (twin: ``unread_headers``).
+pub(crate) fn unread_headers(
     data: &[u8],
     lo: usize,
     hi: usize,
@@ -1660,9 +1661,9 @@ pub(crate) fn unread_extended_headers(
 ) -> usize {
     let reach = SpanReach::new(spans);
     let mut found: HashSet<usize> = facets::facet_headers(data, lo, hi).into_iter().collect();
-    found.extend((lo..hi.saturating_sub(2)).filter(|&i| {
-        data[i] == 0x01 && EXTENDED_HEADER_MARKERS.contains(&data[i + 1]) && data[i + 2] == 0xFF
-    }));
+    found.extend(facets::strip_headers(data, lo, hi));
+    found.extend(escaped_headers(data, lo, hi, 2));
+    found.extend(escaped_headers(data, lo, hi, 4));
     found
         .into_iter()
         .filter(|&o| !reach.overlaps(o, o + 1))

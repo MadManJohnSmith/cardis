@@ -1420,10 +1420,10 @@ def _export_store(
         span.body_lo,
         span.body_hi,
         element_count=len(flat),
-        elements=[(0, point) for point in flat],
+        elements=[(0, flat[i]) for i in lex],
         shipped_spans=short_spans,
     )
-    unread = composite.unread_extended_headers(
+    unread = composite.unread_headers(
         data,
         span.body_lo,
         span.body_hi,
@@ -1431,14 +1431,11 @@ def _export_store(
     )
     scan = dataclasses.replace(
         scan,
-        candidates=scan.candidates + len(extended) + unread,
+        candidates=len(scan.records) + len(extended) + unread,
         extended=tuple(extended),
-        unresolved_candidates=scan.unresolved_candidates + unread,
+        unresolved_candidates=unread,
     )
-    beyond = max(
-        (max(rec.refs, default=-1) for rec in (*scan.records, *scan.extended)),
-        default=-1,
-    )
+    beyond = max((max(rec.refs, default=-1) for rec in scan.records), default=-1)
     if beyond >= len(flat):
         return _unrouted_element_space(
             data,

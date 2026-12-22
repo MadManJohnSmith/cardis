@@ -1821,7 +1821,7 @@ fn export_store(
     // composite reader's law instead of copying it.  Its accepted spans
     // never overlap a short record this walk shipped.
     let extended_elements: Vec<composite::Element> =
-        flat.iter().map(|&point| (0u8, Some(point))).collect();
+        lex.iter().map(|&i| (0u8, Some(flat[i]))).collect();
     let mut spans: Vec<(usize, usize)> = scan
         .records
         .iter()
@@ -1836,20 +1836,14 @@ fn export_store(
         &spans,
     );
     spans.extend(extended.iter().map(|rec| (rec.offset, rec.end)));
-    let unread =
-        composite::unread_extended_headers(data, span.body_lo, span.body_hi, spans.into_iter());
-    scan.candidates += extended.len() + unread;
-    scan.unresolved_candidates += unread;
+    let unread = composite::unread_headers(data, span.body_lo, span.body_hi, spans.into_iter());
+    scan.candidates = scan.records.len() + extended.len() + unread;
+    scan.unresolved_candidates = unread;
     scan.extended = extended;
     let beyond = scan
         .records
         .iter()
         .map(|rec| rec.refs.iter().max().map(|&r| r as i64).unwrap_or(-1))
-        .chain(
-            scan.extended
-                .iter()
-                .map(|rec| rec.refs.iter().max().map(|&r| r as i64).unwrap_or(-1)),
-        )
         .max()
         .unwrap_or(-1);
     if beyond >= flat.len() as i64 {

@@ -1123,16 +1123,17 @@ def _overlaps_span(reach, lo: int, hi: int) -> bool:
     return i > 0 and ends[i - 1] > lo
 
 
-def unread_extended_headers(data, lo: int, hi: int, spans) -> int:
-    """Extended-form headers in ``[lo, hi)`` that no span of ``spans`` covers.
+def unread_headers(data, lo: int, hi: int, spans) -> int:
+    """Facet headers of any form in ``[lo, hi)`` that no span of ``spans`` covers.
 
     With the spans of every accepted record these are the records that stay
-    unread. The candidate count of :func:`parse_extended_facet_records` cannot
-    tell: its escaped pass counts the accepted headers again.
+    unread. The candidate counts of the two readers cannot tell: each one
+    counts headers that the other accepted.
     """
     reach = _span_reach(spans)
-    found = {m.start() for m in EXTENDED_ESCAPED_TY_RE.finditer(data, lo, hi)}
-    found.update(facet_headers(data, lo, hi))
+    found = set(facet_headers(data, lo, hi))
+    for pattern in (STRIP_RE, EXTENDED_ESCAPED_TY_RE, EXTENDED_ESCAPED_B4_RE):
+        found.update(m.start() for m in pattern.finditer(data, lo, hi))
     return sum(not _overlaps_span(reach, o, o + 1) for o in found)
 
 
