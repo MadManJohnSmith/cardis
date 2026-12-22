@@ -1922,11 +1922,15 @@ fn export_store(
     // No guard looks at the short records of a clean store, so a facet that
     // the file lists twice reaches the mesh twice.  The composite route's
     // stage-15 law applies here too: it acts only on a mesh that is not
-    // manifold, and only when the result is manifold (#1196).
+    // manifold, and only when the result is manifold (#1196).  A clean store
+    // has one index space, so the key is the index and not the position: the
+    // wall that two boxes share is two facets, and both stay.  When a repeat
+    // made the guard refuse an extended record, the mesh without the repeat
+    // still has that hole, so the store keeps its triangles and fails L2.
     let mut stats = mesh::mesh_stats(&soup.triangles);
     let mut dedup = UnorderedDedup::Untouched;
-    if !stats.manifold {
-        (soup.triangles, dedup) = composite::dedup_unordered(soup.triangles, &flat, &[]);
+    if !stats.manifold && soup.extended_refused == 0 {
+        (soup.triangles, dedup) = composite::dedup_unordered(soup.triangles, None, &[]);
         if let UnorderedDedup::Dropped(_) = dedup {
             stats = mesh::mesh_stats(&soup.triangles);
         }

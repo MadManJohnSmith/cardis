@@ -3045,7 +3045,7 @@ fn apply_unordered_dedup(
     points: &[(f64, f64, f64)],
     space_offsets: &[usize],
 ) -> Vec<(u32, u32, u32)> {
-    let (kept, outcome) = dedup_unordered(triangles, points, space_offsets);
+    let (kept, outcome) = dedup_unordered(triangles, Some(points), space_offsets);
     match outcome {
         UnorderedDedup::Untouched => {}
         UnorderedDedup::Dropped(dropped) => info.unordered_dedup_dropped = Some(dropped),
@@ -3067,10 +3067,11 @@ pub(crate) enum UnorderedDedup {
 }
 
 /// The law of [`apply_unordered_dedup`] on a plain triangle list: the
-/// clean-store route applies it too (#1196).
+/// clean-store route applies it too (#1196).  Without ``points`` the index
+/// triple is the key, for a list with one index space.
 pub(crate) fn dedup_unordered(
     triangles: Vec<(u32, u32, u32)>,
-    points: &[(f64, f64, f64)],
+    points: Option<&[(f64, f64, f64)]>,
     space_offsets: &[usize],
 ) -> (Vec<(u32, u32, u32)>, UnorderedDedup) {
     /// One triangle's canonical coordinate key: its three vertex keys,
@@ -3082,6 +3083,10 @@ pub(crate) fn dedup_unordered(
     // Coordinate keys (``vkey``: exact f64 bits, -0.0 collapsed to
     // 0.0, the twin's float equality), canonicalized by sorting the
     // three vertex keys.
+    let corner = |i: u32| match points {
+        Some(points) => vkey(points[i as usize]),
+        None => (u64::from(i), 0, 0),
+    };
     let mut keyed: Vec<Option<CoordKey>> = Vec::with_capacity(triangles.len());
     // Best (space rank, position) per coordinate key.
     let mut best: HashMap<CoordKey, (usize, usize)> = HashMap::new();
@@ -3097,11 +3102,7 @@ pub(crate) fn dedup_unordered(
                 offsets.partition_point(|&start| start <= first) - 1
             }
         };
-        let mut key = [
-            vkey(points[tri.0 as usize]),
-            vkey(points[tri.1 as usize]),
-            vkey(points[tri.2 as usize]),
-        ];
+        let mut key = [corner(tri.0), corner(tri.1), corner(tri.2)];
         key.sort_unstable();
         keyed.push(Some(key));
         match best.get(&key) {

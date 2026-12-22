@@ -3,7 +3,7 @@
 The composite route drops the second copy (stage 15).  The clean-store route
 now applies the same law, on the same terms: only on a mesh that is not
 manifold, and only when the result is manifold.  ``tests/test_port_fidelity.py``
-runs the two fixtures through the Rust port and compares the bytes.
+runs the four fixtures through the Rust port and compares the bytes.
 """
 
 from __future__ import annotations
@@ -43,6 +43,25 @@ def test_a_mesh_that_the_law_cannot_solve_keeps_its_triangles() -> None:
     assert not summary["mesh"]["manifold"]
     assert triangles[:12] == box and len(triangles) == 14
     assert sorted(triangles[12]) in [sorted(tri) for tri in box]
+
+
+def test_the_wall_that_two_boxes_share_is_not_a_copy() -> None:
+    summary, points, triangles, classes = _export("geometry-relisted-facet-two-boxes")
+    assert classes == [WARN_DEDUP]
+    assert summary["mesh"]["manifold"] and summary["mesh"]["closed"]
+    assert len(triangles) == 24
+    # The two triangles of the wall are there once for each box.
+    places = [tuple(sorted(points[i] for i in triangle)) for triangle in triangles]
+    assert len(set(places)) == 22
+
+
+def test_a_refused_extended_record_stops_the_law() -> None:
+    summary, _, triangles, classes = _export("geometry-relisted-facet-extended")
+    # Without the copy the mesh is manifold, and one triangle is missing.
+    assert classes == []
+    assert not summary["mesh"]["manifold"]
+    assert len(triangles) == 12
+    assert "extended-header-geometry-declined" in {w["class"] for w in summary["warnings"]}
 
 
 @pytest.mark.parametrize("variant", ["geometry", "geometry-open-shell", "geometry-u16be-facets"])

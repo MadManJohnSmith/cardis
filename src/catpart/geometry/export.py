@@ -1519,11 +1519,15 @@ def _export_store(
     # No guard looks at the short records of a clean store, so a facet that
     # the file lists twice reaches the mesh twice.  The composite route's
     # stage-15 law applies here too: it acts only on a mesh that is not
-    # manifold, and only when the result is manifold (#1196).
+    # manifold, and only when the result is manifold (#1196).  A clean store
+    # has one index space, so the key is the index and not the position: the
+    # wall that two boxes share is two facets, and both stay.  When a repeat
+    # made the guard refuse an extended record, the mesh without the repeat
+    # still has that hole, so the store keeps its triangles and fails L2.
     stats = mesh.mesh_stats(list(soup.triangles))
     dedup: dict = {"_tri_face_ids": tri_face_ids} if track_faces else {}
-    if not stats.manifold:
-        kept = composite._apply_unordered_dedup(soup.triangles, dedup, points=flat)
+    if not stats.manifold and not soup.extended_refused:
+        kept = composite._apply_unordered_dedup(soup.triangles, dedup)
         if len(kept) < len(soup.triangles):
             soup = dataclasses.replace(soup, triangles=tuple(kept))
             stats = mesh.mesh_stats(kept)
