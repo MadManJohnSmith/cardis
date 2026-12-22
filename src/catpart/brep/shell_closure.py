@@ -65,6 +65,7 @@ above the current maximum).
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import math
 from collections import defaultdict
 from typing import Sequence
@@ -1055,13 +1056,18 @@ def _segments_intersect(
 
 def _polygon_is_simple(points: Sequence[tuple[float, float]]) -> bool:
     count = len(points)
-    for i in range(count):
+    # In x order, a segment meets only the ones that start before it ends.
+    spans = sorted(
+        (*sorted((points[i][0], points[(i + 1) % count][0])), i) for i in range(count)
+    )
+    for slot, (_low, high, i) in enumerate(spans):
         a, b = points[i], points[(i + 1) % count]
-        for j in range(i + 1, count):
-            if j == i or (j + 1) % count == i or (i + 1) % count == j:
+        for low, _high, j in itertools.islice(spans, slot + 1, None):
+            if low > high + 1e-9:
+                break
+            if (j + 1) % count == i or (i + 1) % count == j:
                 continue
-            c, d = points[j], points[(j + 1) % count]
-            if _segments_intersect(a, b, c, d):
+            if _segments_intersect(a, b, points[j], points[(j + 1) % count]):
                 return False
     return True
 
@@ -1116,19 +1122,27 @@ def _bridge_holes(
 ) -> list[int] | None:
     """One outline (CCW ``outer``, CW ``holes``) with a two-way bridge to each hole.
 
-    Every bridge joins two existing corners, so no position is invented.
+    Every bridge joins two existing corners, so no position is invented.  The
+    rightmost corner of the rightmost hole left always sees a corner of the
+    outline, so that is the only one to try.
     """
     rings = [outer, *holes]
     segments = [(ring[k - 1], ring[k]) for ring in rings for k in range(len(ring))]
     outline = list(outer)
     for hole in sorted(holes, key=lambda ring: -max(points[i][0] for i in ring)):
-        candidates = sorted(
-            (math.dist(points[a], points[b]), slot, start)
-            for slot, a in enumerate(outline)
-            for start, b in enumerate(hole)
-        )
-        for _length, slot, start in candidates:
-            a, b = outline[slot], hole[start]
+        start = max(range(len(hole)), key=lambda k: points[hole[k]])
+        b = hole[start]
+        for slot in sorted(
+            range(len(outline)), key=lambda k: math.dist(points[outline[k]], points[b])
+        ):
+            a = outline[slot]
+            before, after = outline[slot - 1], outline[(slot + 1) % len(outline)]
+            # A corner with a bridge is in the outline twice: take the side of the hole.
+            left = _cross2(points[before], points[a], points[b]) > 0.0
+            right = _cross2(points[a], points[after], points[b]) > 0.0
+            convex = _cross2(points[before], points[a], points[after]) > 0.0
+            if not (left and right if convex else left or right):
+                continue
             if all(
                 len({a, b, c, d}) < 4
                 or not _segments_intersect(points[a], points[b], points[c], points[d])
@@ -1149,20 +1163,31 @@ def _triangulate_with_holes(
     outline = _bridge_holes(points, outer, holes)
     if outline is None:
         return None
+
+    def is_convex(slot: int) -> bool:
+        i, j, k = outline[slot - 1], outline[slot], outline[(slot + 1) % len(outline)]
+        return _cross2(points[i], points[j], points[k]) > 1e-12
+
     triangles: list[tuple[int, int, int]] = []
+    convex = [is_convex(slot) for slot in range(len(outline))]
     while len(outline) > 3:
-        for slot in range(len(outline)):
-            i, j, k = outline[slot - 1], outline[slot], outline[(slot + 1) % len(outline)]
-            if _cross2(points[i], points[j], points[k]) <= 1e-12:
+        # Only a corner that is not convex can be the first one inside an ear.
+        others = {index for index, is_ear in zip(outline, convex) if not is_ear}
+        for slot, is_ear in enumerate(convex):
+            if not is_ear:
                 continue
+            i, j, k = outline[slot - 1], outline[slot], outline[(slot + 1) % len(outline)]
             if any(
                 other not in (i, j, k)
                 and _point_in_triangle(points[other], points[i], points[j], points[k])
-                for other in outline
+                for other in others
             ):
                 continue
             triangles.append((i, j, k))
             outline.pop(slot)
+            convex.pop(slot)
+            for near in (slot - 1, slot % len(outline)):
+                convex[near] = is_convex(near)
             break
         else:
             return None
@@ -1203,7 +1228,7 @@ def _caps_with_openings(
                 loops.append((loop, fit[0], fit[1], planar_tol))
 
     caps: list[tuple[list[Triangle], int, float, Point, float]] = []
-    openings: dict[int, list[int]] = defaultdict(list)
+    parents: dict[int, int] = {}
     for slot, (loop, normal, offset, planar_tol) in enumerate(loops):
         parent, parent_area = None, math.inf
         for other, (around, axis, distance, other_tol) in enumerate(loops):
@@ -1223,10 +1248,16 @@ def _caps_with_openings(
             if area < parent_area and all(_point_in_polygon(q, polygon) for q in inside):
                 parent, parent_area = other, area
         if parent is not None and sum(a * b for a, b in zip(normal, loops[parent][1])) < 0.0:
+            parents[slot] = parent
+    # Outline, opening, island in the opening, opening in the island, ...
+    openings: dict[int, list[int]] = defaultdict(list)
+    for slot, parent in parents.items():
+        depth, outer = 1, parent
+        while outer in parents:
+            depth, outer = depth + 1, parents[outer]
+        if depth % 2:
             openings[parent].append(slot)
     for parent, inner in openings.items():
-        if any(parent in others for others in openings.values()):
-            continue
         around, axis, distance, _tol = loops[parent]
         # The cap runs against the boundary, so it is CCW about ``-axis``.
         down = (-axis[0], -axis[1], -axis[2])
@@ -1252,6 +1283,46 @@ def _caps_with_openings(
             )
         )
     return caps
+
+
+def _pierced_cap(
+    vertices: Sequence[Point],
+    cap_groups: Sequence[FaceGroup],
+    groups: Sequence[FaceGroup],
+    caps: Sequence[PlanarCap],
+    tol_mm: float,
+) -> bool:
+    """True when an edge of ``groups`` crosses the inside of one of the caps."""
+    edges = {
+        _edge(a, b)
+        for _group, triangle in _flat_triangles(groups)
+        for a, b in zip(triangle, (*triangle[1:], triangle[0]))
+    }
+    for group, cap in zip(cap_groups, caps):
+        normal, offset = cap.plane_normal, cap.plane_offset
+        limit = max(tol_mm, _PLANARITY_REL_TOL * _diagonal(vertices, group.triangles))
+        side = [sum(a * b for a, b in zip(normal, point)) - offset for point in vertices]
+        crossings = []
+        for a, b in edges:
+            if min(side[a], side[b]) < -limit and max(side[a], side[b]) > limit:
+                part = side[a] / (side[a] - side[b])
+                crossings.append(
+                    tuple(p + part * (q - p) for p, q in zip(vertices[a], vertices[b]))
+                )
+        if not crossings:
+            continue
+        corners = {
+            index: _project_polygon([vertices[index]], normal)[0]
+            for triangle in group.triangles
+            for index in triangle
+        }
+        for point in _project_polygon(crossings, normal):
+            if any(
+                _point_in_polygon(point, [corners[index] for index in triangle])
+                for triangle in group.triangles
+            ):
+                return True
+    return False
 
 
 def _cap_open_components(
@@ -1465,6 +1536,11 @@ def _cap_open_components(
             )
             if _point_in_polygon(projected_point, projected):
                 return original, ()
+
+    # The same for an edge that goes through a cap, where a cap has openings: the
+    # wall of a hole that does not end on the face, so the input contradicts itself.
+    if opened and _pierced_cap(vertices, [*opened, *cap_groups], groups, caps, tol_mm):
+        return original, ()
 
     # Gate 3 (#1204): a capped shell inside another one is the wall of a hole
     # whose face is still missing, and not a solid.  Two solids in the same

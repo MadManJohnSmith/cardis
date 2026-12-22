@@ -152,3 +152,41 @@ def test_a_cavity_that_the_file_closes_stays_a_cavity() -> None:
     assert volumes == [pytest.approx(400.0)]
     (solid,) = extract_closed_components(result.vertices, result.face_groups).solids
     assert [void.signed_volume for void in solid.voids] == [pytest.approx(-18.0)]
+
+
+def test_a_hole_in_an_island_in_a_hole() -> None:
+    vertices: list[Point] = []
+    parts = [
+        _walls(vertices, _square(0, 0, 10), 0.0, 4.0),
+        _walls(vertices, _square(1, 1, 8), 0.0, 4.0, inward=True),
+        _walls(vertices, _square(2, 2, 6), 0.0, 4.0),
+        _walls(vertices, _square(3, 3, 2), 0.0, 4.0, inward=True),
+    ]
+    _groups, _result, volumes = _close(vertices, parts)
+    assert sorted(volumes) == pytest.approx([(36 - 4) * 4.0, (100 - 64) * 4.0])
+
+
+@pytest.mark.parametrize("through", [(0.0, 5.0), (-1.0, 4.0), (-1.0, 5.0)])
+def test_a_hole_wall_that_goes_through_a_cap_is_refused(through: tuple[float, float]) -> None:
+    """One hole is right. The wall of the other one does not end on the block."""
+    vertices: list[Point] = []
+    parts = [
+        _walls(vertices, _square(0, 0, 10), 0.0, 4.0),
+        _walls(vertices, _square(1, 1, 2), 0.0, 4.0, inward=True),
+        _walls(vertices, _square(6, 6, 2), *through, inward=True),
+    ]
+    groups, result, _volumes = _close(vertices, parts)
+    assert result.face_groups == groups
+    assert not result.planar_caps
+
+
+def test_two_holes_that_share_a_bridge_corner() -> None:
+    """A comb of holes: the second bridge starts at a corner that has one."""
+    vertices: list[Point] = []
+    outline = [(0.0, 0.0), (30.0, 4.9), (30.0, 5.1), (0.0, 10.0)]
+    holes = [_square(x, 4.5, 1) for x in (2.0, 5.0, 8.0, 11.0)]
+    parts = [_walls(vertices, outline, 0.0, 1.0)]
+    parts += [_walls(vertices, hole, 0.0, 1.0, inward=True) for hole in holes]
+    _groups, result, volumes = _close(vertices, parts)
+    assert volumes == [pytest.approx((0.5 * (10.0 + 0.2) * 30.0 - 4.0))]
+    assert len(result.planar_caps) == 2
