@@ -22,6 +22,7 @@ local gate runs only the entries that are ``corpus_free`` and ``green``.
 Run::
 
     python scripts/triage/checks_registry.py run           # the gate (check.sh)
+    python scripts/triage/checks_registry.py run --report FILE  # plus a Markdown report
     python scripts/triage/checks_registry.py list          # gate commands
     python scripts/triage/checks_registry.py missing       # unregistered --check scripts
     python scripts/triage/checks_registry.py probe         # no-corpus pass
@@ -217,10 +218,22 @@ def _tracked_changes() -> str:
     ).stdout.strip()
 
 
+def report(total: int, failed: dict[str, str]) -> str:
+    """Markdown for the nightly job: the count, then one line per failure."""
+    if not failed:
+        return f"All {total} registry checks passed.\n"
+    lines = [f"{len(failed)} registry failure(s) in {total} checks:", ""]
+    for label, detail in sorted(failed.items()):
+        # GitHub refuses a comment over 65,536 characters: keep each line short.
+        detail = detail.replace("`", "'")[:200]
+        lines.append(f"- `{label}`: `{detail}`")
+    return "\n".join(lines) + "\n"
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     gate = [e for e in load() if e.gated]
     env = dict(os.environ)
-    failed: list[str] = []
+    failed: dict[str, str] = {}
     lock = threading.Lock()
 
     def one(e: Entry) -> None:
@@ -232,7 +245,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             else:
                 state = "timeout" if rc is None else f"exit {rc}"
                 print(f"check: FAIL ({state}) {label}\n{out}", flush=True)
-                failed.append(label)
+                failed[label] = f"{state}: {_last_line(out)}"
 
     print(f"check: registry gate, {len(gate)} entries, {args.jobs} job(s)", flush=True)
     before = _tracked_changes()
@@ -240,11 +253,13 @@ def cmd_run(args: argparse.Namespace) -> int:
         list(pool.map(one, gate))
     after = _tracked_changes()
     if after != before:
-        failed.append("tracked files changed during the run: " + after.replace("\n", " "))
+        failed["tracked files changed during the run"] = after.replace("\n", " ")
+    if args.report:
+        args.report.write_text(report(len(gate), failed), encoding="utf-8")
     if failed:
         print(f"check: FAIL — {len(failed)} registry check(s) failed:", file=sys.stderr)
-        for label in sorted(failed):
-            print(f"        {label}", file=sys.stderr)
+        for label, detail in sorted(failed.items()):
+            print(f"        {label} ({detail})", file=sys.stderr)
         return 1
     return 0
 
@@ -348,6 +363,7 @@ def main(argv: list[str] | None = None) -> int:
     run = sub.add_parser("run", help="run the corpus-free green entries")
     run.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
     run.add_argument("--timeout", type=float, default=600)
+    run.add_argument("--report", type=Path, metavar="FILE", help="write the result as Markdown")
     run.set_defaults(func=cmd_run)
     sub.add_parser("list", help="print the gate commands").set_defaults(func=cmd_list)
     sub.add_parser("missing", help="list --check scripts with no entry").set_defaults(
