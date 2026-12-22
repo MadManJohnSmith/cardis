@@ -22,7 +22,11 @@ Implements the fitness protocol of ADR-0001 for ticket #14. Per run,
    ``split`` column encodes the ADR-0001 author-grouped split (dev =
    all repos except Motor-V6, held-out = Motor-V6); the runner consumes
    it as-is and fails closed on any other value, keeping the grouping in
-   one place (the manifest) instead of forking it into code;
+   one place (the manifest) instead of forking it into code. The same
+   rows carry the reported, NON-GATING round-trip rate (#891,
+   :mod:`catpart.fitness.roundtrip`): ``splits.<split>.roundtrip``
+   counts the files ``catpart-rewrite`` gives back byte for byte
+   (``roundtrip_identical``) and classes the rest by structure;
 4. measures the L2 geometry-sanity scalar per split over the manifest's
    ``kind=part`` rows (ticket #33; products are excluded — the
    documented negative, 0/37 sampled products carry any geometry store)
@@ -116,6 +120,9 @@ from catpart.fitness.coverage import measure_ply
 from catpart.fitness.coverage import split_block as coverage_split_block
 from catpart.fitness.invariants import check_invariants
 from catpart.fitness.l3 import OUTCOME_ORDER, score_l3
+from catpart.fitness.roundtrip import measure_file as measure_roundtrip
+from catpart.fitness.roundtrip import split_block as roundtrip_split_block
+from catpart.fitness.roundtrip import unavailable as roundtrip_unavailable
 from catpart.geometry import ExportError, build_export
 from catpart.geometry.export import (
     WARN_NO_FACETS,
@@ -958,6 +965,7 @@ def _per_file_record(
     error: str | None,
     output: dict | None,
     l2: dict | None,
+    roundtrip: dict,
 ) -> dict:
     # Schema-invalid output may be missing any field, so inspect-derived
     # values use .get() and report whatever the parser actually emitted.
@@ -981,6 +989,7 @@ def _per_file_record(
         "kind": None if output is None else output.get("kind"),
         "container_names": container_names,
         "l2": l2,
+        "roundtrip": roundtrip,
         "error": error,
     }
 
@@ -1114,6 +1123,9 @@ def run_fitness(
         raise FitnessError(str(exc)) from exc
 
     results: list[tuple[dict[str, str], str, str | None, dict | None, dict | None]] = []
+    # The round-trip records (#891) stay out of ``results``: what the
+    # scalars are computed from never carries them.
+    roundtrips: list[dict] = []
     # The exports' PLY output is a side effect of the seam contract; it is
     # written to a run-scoped scratch directory and discarded with it.
     with tempfile.TemporaryDirectory(prefix="catpart-fitness-l2-") as scratch:
@@ -1128,6 +1140,7 @@ def run_fitness(
                     if row["kind"] == L2_POPULATION_KIND
                     else None
                 )
+                roundtrip = measure_roundtrip(file_path)
             else:
                 classification, error, output = (
                     CLASS_UNAVAILABLE,
@@ -1139,9 +1152,11 @@ def run_fitness(
                     if row["kind"] == L2_POPULATION_KIND
                     else None
                 )
+                roundtrip = roundtrip_unavailable(f"missing on disk: {row['local_path']}")
             if l2 is not None:
                 l2["coverage"] = _l2_coverage(l2, ply_path)
             results.append((row, classification, error, output, l2))
+            roundtrips.append(roundtrip)
 
     splits, totals, level_scores = _aggregate(results)
 
@@ -1160,6 +1175,12 @@ def run_fitness(
         validator_script=validator_script,
         include_exact_step=include_exact_step,
     )
+
+    # Reported, never gated (#891): the gate reads level_scores and l3_score.
+    for split in SPLITS:
+        splits[split]["roundtrip"] = roundtrip_split_block(
+            [record for (row, *_), record in zip(results, roundtrips) if row["split"] == split]
+        )
 
     baseline = load_last_accepted_row(fitness_dir / "history.jsonl")
     if baseline is None:
@@ -1239,7 +1260,10 @@ def run_fitness(
         "baseline_run_id": baseline_run_id,
         "no_regret": no_regret.to_json(),
         "exact_step": exact_step,
-        "files": [_per_file_record(row, c, err, out, l2) for row, c, err, out, l2 in results],
+        "files": [
+            _per_file_record(*result, roundtrip)
+            for result, roundtrip in zip(results, roundtrips)
+        ],
     }
     history_row = {
         "schema_version": 0,

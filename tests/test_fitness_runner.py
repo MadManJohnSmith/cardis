@@ -441,6 +441,17 @@ def test_unavailable_file_counts_against_rate(tmp_path: Path, build_catpart, cap
                 "used_vertex_fraction_median": None,
             },
         },
+        # #891: reported beside the L1 counters, never gated.
+        "roundtrip": {
+            "files": 3,
+            "roundtrip_identical": 0,
+            "differs": 0,
+            "refused": 2,
+            "unavailable": 1,
+            "rate": 0.0,
+            "failures_by_structure": {"header": 1, "tail-catalog": 1},
+            "error_classes": {"not-a-catia-container": 1, "uncovered-bytes": 1},
+        },
     }
     assert report["totals"]["files"] == 5
     assert report["totals"]["available"] == 4

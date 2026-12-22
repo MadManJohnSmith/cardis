@@ -105,6 +105,38 @@
               }
             },
             "additionalProperties": true
+          },
+          "roundtrip": {
+            "type": "object",
+            "description": "Reported, NON-GATING round-trip rate of catpart-rewrite over this split (#891), parts and products: roundtrip_identical = files whose rewritten bytes have the input's sha256, differs = files written with other bytes, refused = files the writer refused (nothing written) or crashed on, unavailable = manifest rows not on disk; the four sum to files. rate = roundtrip_identical / files, L1's denominator (null for an empty split). failures_by_structure and error_classes count the differs and refused files. Never read by scalars, accepted or no_regret. Absent in reports emitted before #891.",
+            "properties": {
+              "files": { "type": "integer", "minimum": 0 },
+              "roundtrip_identical": { "type": "integer", "minimum": 0 },
+              "differs": { "type": "integer", "minimum": 0 },
+              "refused": { "type": "integer", "minimum": 0 },
+              "unavailable": { "type": "integer", "minimum": 0 },
+              "rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+              "failures_by_structure": {
+                "type": "object",
+                "additionalProperties": { "type": "integer", "minimum": 0 },
+                "description": "Keys: header, container-table, tail-catalog, trailer-registration, geometry-stream (the structure of the first gap or difference), or unclassified (a crash or an I/O error)."
+              },
+              "error_classes": {
+                "type": "object",
+                "additionalProperties": { "type": "integer", "minimum": 0 }
+              }
+            },
+            "required": [
+              "files",
+              "roundtrip_identical",
+              "differs",
+              "refused",
+              "unavailable",
+              "rate",
+              "failures_by_structure",
+              "error_classes"
+            ],
+            "additionalProperties": true
           }
         },
         "required": [
@@ -434,6 +466,18 @@
                 "additionalProperties": true
               }
             },
+            "additionalProperties": true
+          },
+          "roundtrip": {
+            "type": "object",
+            "description": "Reported, NON-GATING round-trip record (#891): status, and for a differs or refused file the structure (null for a crash or an I/O error), the writer's error_class (rewrite-crash for an unexpected exception) and the detail. Absent in reports emitted before #891.",
+            "properties": {
+              "status": { "type": "string", "enum": ["identical", "differs", "refused", "unavailable"] },
+              "structure": { "type": ["string", "null"] },
+              "error_class": { "type": ["string", "null"] },
+              "error": { "type": ["string", "null"] }
+            },
+            "required": ["status", "structure", "error_class", "error"],
             "additionalProperties": true
           },
           "error": {

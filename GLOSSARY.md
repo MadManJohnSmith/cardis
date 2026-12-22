@@ -321,6 +321,14 @@ edits.
 _Avoid_: version, duplicate
 Source: [docs/evidence/2026-12-06-git-revisions.md](docs/evidence/2026-12-06-git-revisions.md), [docs/evidence/2026-12-06-version-pairs.md](docs/evidence/2026-12-06-version-pairs.md)
 
+**Round-trip rate**:
+The reported, never-gated share of a split's files that `catpart-rewrite`
+gives back byte for byte (same sha256). It says how many files the documented
+spans cover end to end, not how much is decoded: most bytes are copied as
+opaque spans. No scalar or no-regret input reads it.
+_Avoid_: decode rate, edit support
+Source: [src/catpart/fitness/roundtrip.py](src/catpart/fitness/roundtrip.py), [docs/evidence/2026-12-13-n520-rewrite-roundtrip.md](docs/evidence/2026-12-13-n520-rewrite-roundtrip.md)
+
 **Shell closure**:
 The fail-closed sequence that turns an open triangle shell into a closed one:
 orientation unification, boundary weld, T-junction resolution and (opt-in)
