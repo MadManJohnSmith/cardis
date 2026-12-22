@@ -57,6 +57,7 @@ CYLINDER = 0xC9
 CONE = 0xCA
 TORUS = 0xCC
 EXTRUSION = 0xD2
+FILLET = 0xF1
 UNBOUNDED_PARAMETER = 1e6
 MAX_FACES = 256
 MAX_EDGES = 2048
@@ -224,29 +225,15 @@ def _decode_body(
         elif surface_class == EXTRUSION:
             if _d2_basis(records, surface_id) is None:
                 return None
-        elif surface_class == 0xF1:
+        elif surface_class == FILLET:
             if _fillet_torus(records, surface_id) is None:
                 return None
         else:
             plane_basis = _plane_basis(records[surface_id][1])
             if plane_basis is None:
                 return None
-        if surface_class in (CYLINDER, CONE, EXTRUSION):
+        if surface_class in (CYLINDER, CONE, EXTRUSION, FILLET):
             triangles = _triangulate_cylinder_face(loops[0], coordinates)
-            if triangles is None:
-                return None
-            per_face_triangles.append(triangles)
-            continue
-        if surface_class == 0xF1:
-            fillet_torus = _fillet_torus(records, surface_id)
-            torus_basis = (
-                None if fillet_torus is None else _torus_basis(fillet_torus[1])
-            )
-            if torus_basis is None:
-                return None
-            triangles = _triangulate_torus_face(
-                loops[0], coordinates, torus_basis
-            )
             if triangles is None:
                 return None
             per_face_triangles.append(triangles)
@@ -517,9 +504,8 @@ def _parameter_map(payload: bytes) -> dict[int, float] | None:
     # their values are equal; differing values fail closed.
     mapped: dict[int, float] = {}
     for ref_id, value in zip(ref_ids, candidates[0], strict=True):
-        if ref_id in mapped and mapped[ref_id] != value:
+        if mapped.setdefault(ref_id, value) != value:
             return None
-        mapped[ref_id] = value
     return mapped
 
 
@@ -550,10 +536,11 @@ def _parameter_entries(payload: bytes) -> dict[int, tuple[float, int]] | None:
     if len(candidates) != 1:
         return None
     values, markers = candidates[0]
-    return {
-        ref_id: (value, marker)
-        for ref_id, value, marker in zip(ref_ids, values, markers, strict=True)
-    }
+    entries: dict[int, tuple[float, int]] = {}
+    for ref_id, value, marker in zip(ref_ids, values, markers, strict=True):
+        if entries.setdefault(ref_id, (value, marker)) != (value, marker):
+            return None
+    return entries
 
 
 _PLANE90_BYTE_AXES = {
@@ -1076,68 +1063,6 @@ def _arc97_cylinder_parameters(
     return (t_start, t_end) if t_start < t_end else (t_end, t_start)
 
 
-def _arc97_plane_points(
-    payload: bytes,
-    surface_id: int,
-    surface_record: tuple[int, bytes],
-    start_parameter: float,
-    end_parameter: float,
-    _records: dict[int, tuple[int, bytes]] | None = None,
-) -> tuple[tuple[Vec3, ...], tuple[Vec2, ...]] | None:
-    """Evaluate a class-0x97 arc on a plane at two arc lengths.
-
-    Measured by N-250 (#820): the payload carries the circle centre in the
-    plane's (U, V) coordinates, the radius, the native arc-length limits and
-    a 1.0 marker; a point at arc length ``s`` sits at angle ``s/R`` from U
-    toward V.  Only the plane case is evaluated here; the cylinder rim
-    conversion is ``_arc97_cylinder_parameters``.
-    """
-    if surface_record[0] != PLANE:
-        return None
-    refs = _references(payload)
-    if refs is None or refs[0] != [surface_id]:
-        return None
-    plane_basis = _plane_basis(surface_record[1])
-    if plane_basis is None:
-        return None
-    remainder = len(payload) - refs[1]
-    if remainder == 56:
-        values = struct.unpack_from("<7d", payload, refs[1])
-    elif remainder == 64:
-        values = struct.unpack_from("<8d", payload, refs[1])
-    else:
-        return None
-    centre_u, centre_v, _unused, radius, s_min, s_max, marker = values[:7]
-    if (
-        not all(math.isfinite(word) for word in values)
-        or radius <= 0.0
-        or s_min >= s_max
-        or abs(s_min) >= UNBOUNDED_PARAMETER
-        or abs(s_max) >= UNBOUNDED_PARAMETER
-        or abs(marker - 1.0) > 1e-9
-        or not math.isfinite(start_parameter)
-        or not math.isfinite(end_parameter)
-        or abs(start_parameter) >= UNBOUNDED_PARAMETER
-        or abs(end_parameter) >= UNBOUNDED_PARAMETER
-        or start_parameter >= end_parameter
-    ):
-        return None
-    origin, u_axis, v_axis = plane_basis
-    points = []
-    for arc_length in (start_parameter, end_parameter):
-        angle = arc_length / radius
-        point = tuple(
-            origin[i]
-            + (centre_u + radius * math.cos(angle)) * u_axis[i]
-            + (centre_v + radius * math.sin(angle)) * v_axis[i]
-            for i in range(3)
-        )
-        if not all(math.isfinite(value) for value in point):
-            return None
-        points.append(point)
-    return tuple(points), ()
-
-
 def _pcurve96_points(
     payload: bytes,
     surface_id: int,
@@ -1241,6 +1166,8 @@ def _pcurve96_points(
         major, minor = basis[4], basis[5]
         delta_theta = abs(du * (end_parameter - start_parameter)) / major
         delta_phi = abs(dv * (end_parameter - start_parameter)) / minor
+        if not math.isfinite(delta_theta) or not math.isfinite(delta_phi):
+            return None
         segments = max(
             1, math.ceil(max(delta_theta, delta_phi) / _ARC_STEP_RAD - 1e-9)
         )
@@ -1840,7 +1767,7 @@ def _decode_face(
     surface_record = records.get(surface_id)
     if surface_record is None:
         return None
-    if surface_record[0] == 0xF1:
+    if surface_record[0] == FILLET:
         # N-250: only the kind-2 fillet has a measured surface (the ref0
         # 0xcc torus).  Kinds 1 and 3 stay fail-closed.
         if _fillet_torus(records, surface_id) is None:
@@ -1852,14 +1779,14 @@ def _decode_face(
         EXTRUSION,
     ):
         return None
-    if surface_record[0] in (CYLINDER, CONE, EXTRUSION, 0xF1) and len(loop_ids) != 1:
+    if surface_record[0] in (CYLINDER, CONE, EXTRUSION, FILLET) and len(loop_ids) != 1:
         return None
 
     loops: list[_Face] = []
     for loop_id in loop_ids:
         loop = (
             _decode_fillet_loop(loop_id, surface_id, records)
-            if surface_record[0] == 0xF1
+            if surface_record[0] == FILLET
             else _decode_loop(loop_id, surface_id, records)
         )
         if loop is None:
@@ -1873,7 +1800,7 @@ def _fillet_torus(
 ) -> tuple[int, bytes] | None:
     """The ref0 0xcc torus of a kind-2 0xf1 fillet, or None."""
     surface = records.get(surface_id)
-    if surface is None or surface[0] != 0xF1:
+    if surface is None or surface[0] != FILLET:
         return None
     refs = _references(surface[1])
     if refs is None or not refs[0] or len(surface[1]) < refs[1] + 2:
@@ -1889,7 +1816,12 @@ def _fillet_torus(
 def _flatten_curve_forms(
     records: dict[int, tuple[int, bytes]], ref_ids: list[int], depth: int = 0
 ) -> list[int]:
-    """Flatten composite-curve references to p-curve candidates."""
+    """Flatten composite-curve references to p-curve candidates.
+
+    The class-0xc1 form lists class-0xc0 sub-curves, each in turn
+    listing its p-curve forms (measured on Jack_Branch_3); plain
+    forms list p-curves directly and pass through.
+    """
     collected: list[int] = []
     for ref_id in ref_ids:
         record = records.get(ref_id)
@@ -1923,39 +1855,75 @@ def _line_intersection(
     return u0 + du * t, v0 + dv * t
 
 
-def _torus_line_uv(
-    basis: tuple[Vec3, Vec3, Vec3, Vec3, float, float],
-    line: tuple[float, float, float, float],
-    point: Vec3,
-    reference: tuple[float, float],
-) -> tuple[float, float] | None:
-    """(u, v) of ``point`` on the torus line, nearest to ``reference``."""
-    origin, u_axis, v_axis, w_axis, major, minor = basis
-    u0, v0, du, dv = line
-    relative = tuple(point[i] - origin[i] for i in range(3))
-    if dv == 0.0 and du != 0.0:
-        x = sum(relative[i] * u_axis[i] for i in range(3))
-        y = sum(relative[i] * v_axis[i] for i in range(3))
-        theta = math.atan2(y, x)
-        u = major * theta
-        period = 2.0 * math.pi * major
-        u += period * round((reference[0] - u) / period)
-        return (u, v0)
-    if du == 0.0 and dv != 0.0:
-        theta = u0 / major
-        cos_theta, sin_theta = math.cos(theta), math.sin(theta)
-        radial = tuple(
-            cos_theta * u_axis[i] + sin_theta * v_axis[i] for i in range(3)
+def _form_point(
+    records: dict[int, tuple[int, bytes]], form_id: int, value: float
+) -> Vec3 | None:
+    """The 3D point of a class-0x96 form at one parameter value."""
+    form = records.get(form_id)
+    if form is None or form[0] != PCURVE or abs(value) >= UNBOUNDED_PARAMETER:
+        return None
+    coeffs = _pcurve96_coeffs(form[1])
+    refs = _references(form[1])
+    if coeffs is None or refs is None or len(refs[0]) != 1:
+        return None
+    if not all(math.isfinite(word) for word in coeffs[6]):
+        return None
+    surface = records.get(refs[0][0])
+    if surface is not None and surface[0] == FILLET:
+        surface = _fillet_torus(records, refs[0][0])
+    if surface is None:
+        return None
+    decoded = _surface_uv_point(
+        surface, coeffs[0] + coeffs[2] * value, coeffs[1] + coeffs[3] * value
+    )
+    return None if decoded is None else decoded[0]
+
+
+def _is_straight_form(records: dict[int, tuple[int, bytes]], form_id: int) -> bool:
+    """True for a class-0x96 line on a plane or a cylinder generator."""
+    form = records.get(form_id)
+    if form is None or form[0] != PCURVE:
+        return False
+    coeffs = _pcurve96_coeffs(form[1])
+    refs = _references(form[1])
+    if coeffs is None or refs is None or len(refs[0]) != 1:
+        return False
+    surface = records.get(refs[0][0])
+    if surface is None:
+        return False
+    return surface[0] == PLANE or (surface[0] == CYLINDER and coeffs[2] == 0.0)
+
+
+def _split_keyed_endpoints(
+    records: dict[int, tuple[int, bytes]],
+    form_ids: list[int],
+    start_values: dict[int, float],
+    end_values: dict[int, float],
+) -> tuple[Vec3, Vec3] | None:
+    """Endpoints of a straight edge whose two ends key different forms.
+
+    Measured by N-250 (#820) on Bague-Vissage-Propu edge 0x7e1f: two
+    coaxial cylinders share a generator, the start record keys one form
+    and the end record the other. Each value stays with its own form.
+    Two points are the whole edge only when it is straight, so an edge
+    with any curved form is left to the attempts below.
+    """
+    if any(form_id in start_values and form_id in end_values for form_id in form_ids):
+        return None
+    if not all(_is_straight_form(records, form_id) for form_id in form_ids):
+        return None
+    ends = []
+    for values in (start_values, end_values):
+        points = (
+            _form_point(records, form_id, values[form_id])
+            for form_id in form_ids
+            if form_id in values
         )
-        ring = sum(relative[i] * radial[i] for i in range(3)) - major
-        axial = sum(relative[i] * w_axis[i] for i in range(3))
-        phi = math.atan2(axial, ring)
-        v = minor * phi
-        period = 2.0 * math.pi * minor
-        v += period * round((reference[1] - v) / period)
-        return (u0, v)
-    # A general line is not measured on this route: fail closed.
-    return None
+        point = next((point for point in points if point is not None), None)
+        if point is None:
+            return None
+        ends.append(point)
+    return ends[0], ends[1]
 
 
 def _vertex_truth(
@@ -1983,43 +1951,7 @@ def _vertex_truth(
             if not mapped:
                 continue
             for form_id, value in mapped.items():
-                form = records.get(form_id)
-                if form is None or form[0] != PCURVE:
-                    continue
-                coeffs = _pcurve96_coeffs(form[1])
-                info_refs = _references(form[1])
-                if coeffs is None or info_refs is None or len(info_refs[0]) != 1:
-                    continue
-                surface = records.get(info_refs[0][0])
-                if surface is None:
-                    continue
-                u = coeffs[0] + coeffs[2] * value
-                v = coeffs[1] + coeffs[3] * value
-                point: Vec3 | None = None
-                if surface[0] == PLANE:
-                    point = _plane_point(surface[1], u, v)
-                elif surface[0] == CYLINDER:
-                    basis = _cylinder_basis(surface[1])
-                    point = (
-                        None
-                        if basis is None
-                        else _cylinder_point(basis, u, v)
-                    )
-                elif surface[0] == CONE:
-                    basis = _cone_basis(surface[1])
-                    point = None if basis is None else _cone_point(basis, u, v)
-                elif surface[0] == TORUS:
-                    basis = _torus_basis(surface[1])
-                    point = None if basis is None else _torus_point(basis, u, v)
-                elif surface[0] == 0xF1:
-                    underlying = _fillet_torus(records, info_refs[0][0])
-                    if underlying is not None:
-                        basis = _torus_basis(underlying[1])
-                        point = (
-                            None
-                            if basis is None
-                            else _torus_point(basis, u, v)
-                        )
+                point = _form_point(records, form_id, value)
                 if point is not None:
                     return point
     return None
@@ -2063,54 +1995,67 @@ def _decode_fillet_loop(
         bounds = struct.unpack_from(
             "<4d", loop_record[1], loop_refs[1] + 9 + 6 * edge_count
         )
-        if (
-            not all(math.isfinite(value) for value in bounds)
-            or bounds[0] >= bounds[2]
-            or bounds[1] >= bounds[3]
-            or bounds[2] - bounds[0] > 2.0 * math.pi * basis[4]
-            or bounds[3] - bounds[1] > 2.0 * math.pi * basis[5]
-        ):
-            return None
     elif tail_length != 9 + 6 * edge_count:
         return None
     edge_data = []
     lines = []
     for pcurve_id, edge_id in zip(edge_refs[::2], edge_refs[1::2], strict=True):
         edge = records.get(edge_id)
-        edge_refs2 = _references(edge[1]) if edge else None
-        if edge_refs2 is None or len(edge_refs2[0]) != 5:
+        if edge is None or edge[0] != EDGE_USE:
             return None
-        curve_id, v0, v1, _start_id, _end_id = edge_refs2[0]
+        use_refs = _references(edge[1])
+        if (
+            use_refs is None
+            or len(use_refs[0]) != 5
+            or edge[1][use_refs[1] :] not in _EDGE_USE_TAILS
+        ):
+            return None
+        curve_id, v0, v1, _start_id, _end_id = use_refs[0]
         curve = records.get(curve_id)
-        curve_refs = _references(curve[1]) if curve else None
-        if curve_refs is None:
+        if (
+            v0 == v1
+            or curve is None
+            or curve[0] not in (CURVE, CIRCLE_CURVE, COMPOSITE_CURVE)
+            or (curve_refs := _references(curve[1])) is None
+        ):
             return None
         forms = _flatten_curve_forms(records, curve_refs[0])
         pcurve = records.get(pcurve_id)
-        coeffs = (
-            _pcurve96_coeffs(pcurve[1])
-            if pcurve is not None and pcurve[0] == PCURVE
-            else None
-        )
-        if coeffs is None:
+        if pcurve_id not in forms or pcurve is None or pcurve[0] != PCURVE:
+            return None
+        coeffs = _pcurve96_coeffs(pcurve[1])
+        pcurve_refs = _references(pcurve[1])
+        if (
+            coeffs is None
+            or pcurve_refs is None
+            or pcurve_refs[0] != [surface_id]
+            or not all(math.isfinite(value) for value in coeffs[6])
+        ):
             return None
         lines.append(coeffs[:4])
         edge_data.append((pcurve_id, edge_id, v0, v1, forms))
-    if bounds is not None:
-        u_min, v_min, u_max, v_max = bounds
-    else:
+    if bounds is None:
         corners = []
         for index in range(len(lines)):
             corner = _line_intersection(lines[index - 1], lines[index])
             if corner is None:
                 return None
             corners.append(corner)
-        u_min = min(corner[0] for corner in corners)
-        u_max = max(corner[0] for corner in corners)
-        v_min = min(corner[1] for corner in corners)
-        v_max = max(corner[1] for corner in corners)
-        if u_min >= u_max or v_min >= v_max:
-            return None
+        bounds = (
+            min(corner[0] for corner in corners),
+            min(corner[1] for corner in corners),
+            max(corner[0] for corner in corners),
+            max(corner[1] for corner in corners),
+        )
+    u_min, v_min, u_max, v_max = bounds
+    if (
+        not all(math.isfinite(value) for value in bounds)
+        or u_min >= u_max
+        or v_min >= v_max
+        or u_max - u_min > 2.0 * math.pi * basis[4]
+        or v_max - v_min > 2.0 * math.pi * basis[5]
+    ):
+        return None
     rectangle = [
         (u_min, v_min),
         (u_max, v_min),
@@ -2144,7 +2089,7 @@ def _decode_fillet_loop(
         taken.add(best)
         assigned[vertex_id] = rectangle[best]
     edges: list[_Edge] = []
-    for index, (pcurve_id, edge_id, v0, v1, forms) in enumerate(edge_data):
+    for pcurve_id, edge_id, v0, v1, forms in edge_data:
         sibling = None
         for form_id in forms:
             if form_id == pcurve_id or form_id not in records:
@@ -2154,7 +2099,7 @@ def _decode_fillet_loop(
             if form_refs is None or len(form_refs[0]) != 1:
                 continue
             form_surface = records.get(form_refs[0][0])
-            if form_surface is None or form_surface[0] == 0xF1:
+            if form_surface is None or form_surface[0] == FILLET:
                 # Both sides of a fillet-fillet seam are placed by their own
                 # patch rectangle, never by one side's parameter value.
                 continue
@@ -2170,14 +2115,6 @@ def _decode_fillet_loop(
             mid_points = ()
             if p0 is None or p1 is None:
                 return None
-        uv_points = []
-        for point in (p0, *mid_points, p1):
-            uv = _torus_line_uv(
-                basis, lines[index], point, assigned[v0]
-            )
-            if uv is None:
-                return None
-            uv_points.append(uv)
         edges.append(
             _Edge(
                 v0=v0,
@@ -2186,7 +2123,6 @@ def _decode_fillet_loop(
                 p1=p1,
                 mid_points=mid_points,
                 edge_id=edge_id,
-                uv_points=tuple(uv_points),
             )
         )
     return tuple(edges)
@@ -2300,29 +2236,7 @@ def _decode_edge(
     ):
         return None
 
-    def collect_candidates(ref_ids: list[int], depth: int = 0) -> list[int]:
-        """Flatten composite-curve references to p-curve candidates.
-
-        The class-0xc1 form lists class-0xc0 sub-curves, each in
-        turn listing its p-curve forms (measured on Jack_Branch_3);
-        plain forms list p-curves directly and pass through.
-        """
-        collected: list[int] = []
-        for ref_id in ref_ids:
-            ref_record = records.get(ref_id)
-            if (
-                ref_record is not None
-                and ref_record[0] in (CURVE, CIRCLE_CURVE, COMPOSITE_CURVE)
-                and depth < 3
-            ):
-                sub_refs = _references(ref_record[1])
-                if sub_refs is not None:
-                    collected.extend(collect_candidates(sub_refs[0], depth + 1))
-                    continue
-            collected.append(ref_id)
-        return collected
-
-    flattened_refs = collect_candidates(curve_refs[0])
+    flattened_refs = _flatten_curve_forms(records, curve_refs[0])
     if pcurve_id not in flattened_refs:
         return None
     start_values = _parameter_map(start_record[1])
@@ -2365,78 +2279,11 @@ def _decode_edge(
             return None
         return record_refs[0][0], surface[0]
 
-    def endpoint_point(
-        values: dict[int, float], form_ids: list[int]
-    ) -> Vec3 | None:
-        """3D point at one endpoint from any form keyed there.
-
-        N-250 (#820): an edge endpoint is shared by every p-curve form of
-        the edge, but the parameter records may key a different form at each
-        end (measured on Bague-Vissage-Propu).  Each value stays with its own
-        form; no value is moved to another form.
-        """
-        for form_id in form_ids:
-            value = values.get(form_id)
-            if value is None:
-                continue
-            form = records.get(form_id)
-            if form is None:
-                continue
-            if form[0] == PCURVE:
-                coeffs = _pcurve96_coeffs(form[1])
-                refs = _references(form[1])
-                if coeffs is None or refs is None or len(refs[0]) != 1:
-                    continue
-                surface_id = refs[0][0]
-                surface = records.get(surface_id)
-                if surface is None:
-                    continue
-                if surface[0] == 0xF1:
-                    surface = _fillet_torus(records, surface_id)
-                    if surface is None:
-                        continue
-                if surface[0] not in (PLANE, CYLINDER, CONE, TORUS):
-                    continue
-                delta = 1e-9 * max(1.0, abs(value))
-                decoded = _pcurve96_points(
-                    form[1],
-                    surface_id,
-                    surface,
-                    value,
-                    value + delta,
-                    records,
-                )
-                if decoded is not None:
-                    return decoded[0][0]
-            elif form[0] == ARC_PCURVE:
-                refs = _references(form[1])
-                if refs is None or len(refs[0]) != 1:
-                    continue
-                surface = records.get(refs[0][0])
-                if surface is None or surface[0] != PLANE:
-                    continue
-                delta = 1e-9 * max(1.0, abs(value))
-                decoded = _arc97_plane_points(
-                    form[1], refs[0][0], surface, value, value + delta, records
-                )
-                if decoded is not None:
-                    return decoded[0][0]
-        return None
-
-    if not any(
-        candidate in (start_values or {}) and candidate in (end_values or {})
-        for candidate in candidate_order
-    ):
-        mixed_start = endpoint_point(start_values or {}, candidate_order)
-        mixed_end = endpoint_point(end_values or {}, candidate_order)
-        if mixed_start is not None and mixed_end is not None:
-            return _Edge(
-                v0=v0,
-                v1=v1,
-                p0=mixed_start,
-                p1=mixed_end,
-                edge_id=edge_id,
-            )
+    ends = _split_keyed_endpoints(
+        records, flattened_refs, start_values or {}, end_values or {}
+    )
+    if ends is not None:
+        return _Edge(v0=v0, v1=v1, p0=ends[0], p1=ends[1], edge_id=edge_id)
 
     # Attempt order: parameter-keyed forms in listed order (own
     # form first, then paired forms), then cylinder forms driven
@@ -2605,13 +2452,6 @@ def _decode_edge(
             if coeffs is None:
                 return
             attempts.append((pcurve_record_id, coeffs[4], coeffs[5]))
-        elif record[0] == ARC_PCURVE:
-            refs = _references(record[1])
-            if refs is None or len(record[1]) - refs[1] not in (56, 64):
-                return
-            values = struct.unpack_from("<7d", record[1], refs[1])
-            if values[4] < values[5]:
-                attempts.append((pcurve_record_id, values[4], values[5]))
         elif record[0] == SPLINE_PCURVE:
             parsed = _spline_a0(record[1])
             if parsed is None:
@@ -2624,7 +2464,6 @@ def _decode_edge(
         candidate = records.get(candidate_id)
         if candidate is None or candidate[0] not in (
             PCURVE,
-            ARC_PCURVE,
             SPLINE_PCURVE,
             COSINE_PCURVE,
             ELLIPSE_PCURVE,
@@ -2636,7 +2475,7 @@ def _decode_edge(
         surface_record = records.get(candidate_refs[0][0])
         if surface_record is None:
             continue
-        if surface_record[0] == 0xF1:
+        if surface_record[0] == FILLET:
             # N-250: a kind-2 fillet is the ref0 torus; the p-curve keeps the
             # fillet id as its surface key, the torus payload does the maths.
             surface_record = _fillet_torus(records, candidate_refs[0][0])
@@ -2651,8 +2490,6 @@ def _decode_edge(
             continue
         if candidate[0] == PCURVE:
             evaluator = _pcurve96_points
-        elif candidate[0] == ARC_PCURVE:
-            evaluator = _arc97_plane_points
         elif candidate[0] == SPLINE_PCURVE:
             evaluator = _spline_a0_points
         elif candidate[0] == ELLIPSE_PCURVE:
@@ -2838,137 +2675,6 @@ def _is_convex_polygon2d(points2: list[Vec2]) -> bool:
         if abs(turn) > epsilon:
             signs.add(turn > 0.0)
     return len(signs) == 1
-
-
-def _triangulate_torus_face(
-    loop: _Face,
-    coordinates: dict[int, Vec3],
-    basis: tuple[Vec3, Vec3, Vec3, Vec3, float, float],
-) -> list[tuple[tuple[str, int, int], ...]] | None:
-    """Triangulate a kind-2 fillet patch in the torus (u, v) plane.
-
-    The boundary is the loop's own edge points (so every shared edge keeps
-    the neighbour's keys); u and v are unwrapped by whole turns and the
-    polygon is ear clipped in parameter space.
-    """
-    order = _cycle_edge_order(loop.edges)
-    if order is None:
-        return None
-    period_u = 2.0 * math.pi * basis[4]
-    period_v = 2.0 * math.pi * basis[5]
-    keys: list[tuple[str, int, int]] = []
-    points2: list[Vec2] = []
-    for edge, forward in order:
-        entries = _edge_entries(edge, coordinates)
-        if not forward:
-            entries.reverse()
-        segment = entries if not keys else entries[1:]
-        for key, _point, uv in segment:
-            if uv is None:
-                return None
-            u, v = uv
-            if points2:
-                previous_u, previous_v = points2[-1]
-                while u - previous_u > period_u / 2.0:
-                    u -= period_u
-                while previous_u - u > period_u / 2.0:
-                    u += period_u
-                while v - previous_v > period_v / 2.0:
-                    v -= period_v
-                while previous_v - v > period_v / 2.0:
-                    v += period_v
-            keys.append(key)
-            points2.append((u, v))
-    if keys and keys[0] == keys[-1]:
-        keys.pop()
-        points2.pop()
-    if len(keys) < 3 or len(keys) > MAX_FACE_VERTICES:
-        return None
-    if not _is_simple_polygon2d(points2):
-        return None
-    area = abs(_signed_area(points2))
-    if area <= 0.0:
-        return None
-    triangles = _triangulate_loops([(keys, points2, area)])
-    if triangles is not None:
-        return triangles
-    # Ear clipping stalls when the last points left are collinear
-    # (the boundary carries the neighbours' subdivisions on all four
-    # sides).  Split the boundary at two opposite corners and zip the
-    # two halves by 3D arc-length fraction instead; every boundary key
-    # is kept.
-    corners = [
-        index
-        for index in range(len(points2))
-        if _orientation(
-            points2[index - 1], points2[index], points2[(index + 1) % len(points2)]
-        )
-        != 0.0
-    ]
-    if len(corners) < 4:
-        return None
-    first_corner = corners[0]
-    opposite = next(
-        (
-            corner
-            for corner in corners
-            if (corner - first_corner) % len(points2)
-            >= len(points2) // 2
-        ),
-        None,
-    )
-    if opposite is None:
-        return None
-    half_a = list(range(first_corner, opposite + 1))
-    half_b = list(range(opposite, len(points2))) + list(range(0, first_corner + 1))
-    half_b.reverse()
-    if len(half_a) < 2 or len(half_b) < 2:
-        return None
-
-    def fractions(indices: list[int]) -> list[float]:
-        cumulative = [0.0]
-        for previous, current in zip(indices, indices[1:], strict=False):
-            cumulative.append(
-                cumulative[-1]
-                + math.dist(
-                    (
-                        _torus_point(basis, *points2[previous])
-                        or (0.0, 0.0, 0.0)
-                    ),
-                    _torus_point(basis, *points2[current]) or (0.0, 0.0, 0.0),
-                )
-            )
-        total = cumulative[-1]
-        if total <= 0.0 or not math.isfinite(total):
-            return []
-        return [value / total for value in cumulative]
-
-    frac_a = fractions(half_a)
-    frac_b = fractions(half_b)
-    if not frac_a or not frac_b:
-        return None
-    zipped: list[tuple[tuple[str, int, int], ...]] = [
-        (keys[half_a[0]], keys[half_a[1]], keys[half_b[1]]),
-        (keys[half_a[-2]], keys[half_a[-1]], keys[half_b[-2]]),
-    ]
-    index_a = index_b = 1
-    while index_a < len(half_a) - 2 or index_b < len(half_b) - 2:
-        if index_b >= len(half_b) - 2 or (
-            index_a < len(half_a) - 2
-            and frac_a[index_a + 1] <= frac_b[index_b + 1]
-        ):
-            zipped.append(
-                (keys[half_a[index_a]], keys[half_a[index_a + 1]], keys[half_b[index_b]])
-            )
-            index_a += 1
-        else:
-            zipped.append(
-                (keys[half_a[index_a]], keys[half_b[index_b + 1]], keys[half_b[index_b]])
-            )
-            index_b += 1
-    if any(len(set(triangle)) != 3 for triangle in zipped):
-        return None
-    return zipped
 
 
 def _triangulate_cylinder_face(
@@ -3417,7 +3123,7 @@ def _triangulate_loops(
             hole_points,
         )
         if merged is None:
-            return None
+            return _triangulate_loops_visible(ordered)
         merged_ids, merged_points = merged
 
     # Fan when the loop is convex and some corner fans without a
@@ -3450,19 +3156,27 @@ def _triangulate_loops(
                 break
     if triangles is None:
         triangles = _ear_clip(merged_points, merged_ids)
-    if triangles is None:
-        return _triangulate_loops_visible(ordered)
-    points_by_id = dict(zip(outer_ids, outer_points, strict=True))
-    for hole_ids, hole_points, _ in holes:
-        points_by_id.update(zip(hole_ids, hole_points, strict=True))
+    if triangles is not None and _reproduces_area(triangles, ordered):
+        return triangles
+    return _triangulate_loops_visible(ordered) if holes else None
+
+
+def _reproduces_area(
+    triangles: list[tuple[int, int, int]],
+    polygons: list[tuple[list[int], list[Vec2], float]],
+) -> bool:
+    """True when the triangles cover the outer loop's area minus the holes'."""
+    points_by_id: dict[int, Vec2] = {}
+    for ids, points, _ in polygons:
+        points_by_id.update(zip(ids, points, strict=True))
     triangulated_area = sum(
         abs(_signed_area([points_by_id[a], points_by_id[b], points_by_id[c]]))
         for a, b, c in triangles
     )
-    expected_area = outer_area - sum(hole_area for _, _, hole_area in holes)
-    if abs(triangulated_area - expected_area) > max(1e-9 * triangulated_area, 1e-9):
-        return _triangulate_loops_visible(ordered)
-    return triangles
+    expected_area = polygons[0][2] - sum(area for _, _, area in polygons[1:])
+    return abs(triangulated_area - expected_area) <= max(
+        1e-9 * triangulated_area, 1e-9
+    )
 
 
 def _bridge_hole_visible(
@@ -3545,7 +3259,7 @@ def _triangulate_loops_visible(
     ordered: list[tuple[list[int], list[Vec2], float]],
 ) -> list[tuple[int, int, int]] | None:
     """Fallback: bridge the holes rightmost-first, then ear clip."""
-    outer_ids, outer_points, outer_area = ordered[0]
+    outer_ids, outer_points, _ = ordered[0]
     holes = ordered[1:]
     if _signed_area(outer_points) < 0.0:
         outer_ids = outer_ids[::-1]
@@ -3573,17 +3287,7 @@ def _triangulate_loops_visible(
             return None
         merged_ids, merged_points = merged
     triangles = _ear_clip(merged_points, merged_ids)
-    if triangles is None:
-        return None
-    points_by_id = dict(zip(outer_ids, outer_points, strict=True))
-    for hole_ids, hole_points, _ in holes:
-        points_by_id.update(zip(hole_ids, hole_points, strict=True))
-    triangulated_area = sum(
-        abs(_signed_area([points_by_id[a], points_by_id[b], points_by_id[c]]))
-        for a, b, c in triangles
-    )
-    expected_area = outer_area - sum(hole_area for _, _, hole_area in holes)
-    if abs(triangulated_area - expected_area) > max(1e-9 * triangulated_area, 1e-9):
+    if triangles is None or not _reproduces_area(triangles, ordered):
         return None
     return triangles
 

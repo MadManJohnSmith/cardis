@@ -39,7 +39,7 @@ use std::f64::consts::PI;
 
 use super::{
     grid, mesh,
-    torus::{TorusBasis, torus_basis, torus_point},
+    torus::{torus_basis, torus_point},
 };
 
 pub const FACE: u8 = 0x00;
@@ -615,13 +615,6 @@ fn decode_body(body_id: u32, face_ids: &[u32], records: &Records<'_>) -> Option<
             per_face_triangles.push(triangles);
             continue;
         }
-        if face.surface_class == FILLET {
-            let torus = fillet_torus(records, face.surface_id)?;
-            let basis = torus_basis(torus.1)?;
-            let triangles = triangulate_torus_face(&face.loops[0], &coordinates, &basis)?;
-            per_face_triangles.push(triangles);
-            continue;
-        }
         let (origin, u_axis, v_axis) = plane?;
         let mut polygons: Vec<(Vec<Key>, Vec<V2>, f64)> = Vec::new();
         for lp in &face.loops {
@@ -894,17 +887,23 @@ fn parameter_map(payload: &[u8]) -> Option<Vec<(u32, f64)>> {
     if candidates.len() != 1 {
         return None;
     }
-    // A record may repeat one reference (N-250, #820: 356 such
-    // records).  The repeated entries are one map entry only when their
-    // values are equal; differing values fail closed.
-    let mut mapped: Vec<(u32, f64)> = Vec::new();
-    for (ref_id, value) in ref_ids.into_iter().zip(candidates[0].iter().copied()) {
-        if let Some(existing) = mapped.iter().find(|(id, _)| *id == ref_id) {
-            if existing.1 != value {
-                return None;
-            }
-        } else {
-            mapped.push((ref_id, value));
+    unique_entries(ref_ids.into_iter().zip(candidates[0].iter().copied()))
+}
+
+/// The entries of a parameter record, one per reference.
+///
+/// A record may repeat one reference (N-250, #820: 356 such records).
+/// Repeated entries are one map entry only when they are equal; differing
+/// entries fail closed.
+fn unique_entries<T: Copy + PartialEq>(
+    entries: impl Iterator<Item = (u32, T)>,
+) -> Option<Vec<(u32, T)>> {
+    let mut mapped: Vec<(u32, T)> = Vec::new();
+    for (ref_id, entry) in entries {
+        match lookup(Some(&mapped), ref_id) {
+            Some(existing) if existing != entry => return None,
+            Some(_) => {}
+            None => mapped.push((ref_id, entry)),
         }
     }
     Some(mapped)
@@ -927,11 +926,10 @@ fn parameter_entries(payload: &[u8]) -> Option<Vec<(u32, (f64, u32))>> {
         return None;
     }
     let (values, markers) = candidates[0];
-    Some(
+    unique_entries(
         ref_ids
             .into_iter()
-            .zip(values.iter().copied().zip(markers.iter().copied()))
-            .collect(),
+            .zip(values.iter().copied().zip(markers.iter().copied())),
     )
 }
 
@@ -1281,56 +1279,6 @@ fn pcurve96_coeffs(payload: &[u8]) -> Option<Pcurve96> {
 
 /// Convert 0x97 arc-length values to a paired cylinder p-curve's t —
 /// the twin's ``_arc97_cylinder_parameters``.
-/// Evaluate a class-0x97 arc on a plane at two arc lengths (N-250).
-///
-/// The payload carries the circle centre in the plane's (U, V)
-/// coordinates, the radius, the native arc-length limits and a 1.0 marker;
-/// a point at arc length ``s`` sits at angle ``s/R`` from U toward V.
-fn arc97_plane_points(
-    payload: &[u8],
-    surface_record: (u8, &[u8]),
-    start_parameter: f64,
-    end_parameter: f64,
-) -> Option<Points> {
-    if surface_record.0 != PLANE {
-        return None;
-    }
-    let (origin, u_axis, v_axis) = plane_basis(surface_record.1)?;
-    let remainder = &payload[references(payload)?.1..];
-    let values: Vec<f64> = match remainder.len() {
-        56 => f64s_at::<7>(remainder, 0).to_vec(),
-        64 => f64s_at::<8>(remainder, 0).to_vec(),
-        _ => return None,
-    };
-    let (centre_u, centre_v, _unused, radius, s_min, s_max, marker) = (
-        values[0], values[1], values[2], values[3], values[4], values[5], values[6],
-    );
-    if !finite(&values)
-        || radius <= 0.0
-        || s_min >= s_max
-        || s_min.abs() >= UNBOUNDED_PARAMETER
-        || s_max.abs() >= UNBOUNDED_PARAMETER
-        || (marker - 1.0).abs() > 1e-9
-        || !bounded_range(start_parameter, end_parameter)
-    {
-        return None;
-    }
-    let mut points = Vec::new();
-    for arc_length in [start_parameter, end_parameter] {
-        let angle = arc_length / radius;
-        let point: V3 = std::array::from_fn(|i| {
-            origin[i]
-                + (centre_u + radius * angle.cos()) * u_axis[i]
-                + (centre_v + radius * angle.sin()) * v_axis[i]
-        });
-        if !finite(&point) {
-            return None;
-        }
-        points.push(point);
-    }
-    Some((points, Vec::new()))
-}
-
 fn arc97_cylinder_parameters(
     records: &Records<'_>,
     arc_id: u32,
@@ -1543,6 +1491,9 @@ fn pcurve96_points(
             let span = (end_parameter - start_parameter).abs();
             let angular = (du * span).abs() / basis.major;
             let tube = (dv * span).abs() / basis.minor;
+            if !angular.is_finite() || !tube.is_finite() {
+                return None;
+            }
             let segments = segments_for(angular.max(tube))?;
             sample(segments, &|u, v| torus_point(&basis, u, v))
         }
@@ -2059,7 +2010,6 @@ fn cosine_9b_points(
 
 // --- topology ----------------------------------------------------------------
 
-/// Decode one face's surface and its loops.
 /// The ref0 0xcc torus of a kind-2 0xf1 fillet (N-250), or None.
 fn fillet_torus<'a>(records: &Records<'a>, surface_id: u32) -> Option<(u8, &'a [u8])> {
     let surface = records.get(surface_id)?;
@@ -2078,6 +2028,7 @@ fn fillet_torus<'a>(records: &Records<'a>, surface_id: u32) -> Option<(u8, &'a [
     Some(torus)
 }
 
+/// Decode one face's surface and its loops.
 fn decode_face(face_id: u32, records: &Records<'_>) -> Option<(u32, u8, Vec<Loop>)> {
     let face_record = records.get(face_id)?;
     if face_record.0 != FACE {
@@ -2128,37 +2079,73 @@ fn line_intersection(
     Some((u0 + du * t, v0 + dv * t))
 }
 
-/// (u, v) of one point on the torus line, nearest to `reference`.
-fn torus_line_uv(
-    basis: &TorusBasis,
-    line: (f64, f64, f64, f64),
-    point: &V3,
-    reference: (f64, f64),
-) -> Option<(f64, f64)> {
-    let (u0, v0, du, dv) = line;
-    let relative: V3 = std::array::from_fn(|i| point[i] - basis.origin[i]);
-    if dv == 0.0 && du != 0.0 {
-        let x = dot3(&relative, &basis.u_axis);
-        let y = dot3(&relative, &basis.v_axis);
-        let mut u = basis.major * y.atan2(x);
-        let period = 2.0 * PI * basis.major;
-        u += period * ((reference.0 - u) / period).round();
-        return Some((u, v0));
+/// The 3D point of a class-0x96 form at one parameter value.
+fn form_point(records: &Records<'_>, form_id: u32, value: f64) -> Option<V3> {
+    let form = records.get(form_id)?;
+    if form.0 != PCURVE || value.abs() >= UNBOUNDED_PARAMETER {
+        return None;
     }
-    if du == 0.0 && dv != 0.0 {
-        let theta = u0 / basis.major;
-        let (cos_theta, sin_theta) = (theta.cos(), theta.sin());
-        let radial: V3 =
-            std::array::from_fn(|i| cos_theta * basis.u_axis[i] + sin_theta * basis.v_axis[i]);
-        let ring = dot3(&relative, &radial) - basis.major;
-        let axial = dot3(&relative, &basis.w_axis);
-        let mut v = basis.minor * axial.atan2(ring);
-        let period = 2.0 * PI * basis.minor;
-        v += period * ((reference.1 - v) / period).round();
-        return Some((u0, v));
+    let coeffs = pcurve96_coeffs(form.1)?;
+    let (refs, _) = references(form.1)?;
+    if refs.len() != 1 || !finite(&coeffs.values) {
+        return None;
     }
-    // A general line is not measured on this route: fail closed.
-    None
+    let mut surface = records.get(refs[0])?;
+    if surface.0 == FILLET {
+        surface = fillet_torus(records, refs[0])?;
+    }
+    if surface.0 == EXTRUSION {
+        return None;
+    }
+    let (u, v) = (coeffs.u0 + coeffs.du * value, coeffs.v0 + coeffs.dv * value);
+    surface_uv_point(surface, u, v, records, refs[0]).map(|(point, _uv)| point)
+}
+
+/// True for a class-0x96 line on a plane or a cylinder generator.
+fn is_straight_form(records: &Records<'_>, form_id: u32) -> bool {
+    let Some((PCURVE, payload)) = records.get(form_id) else {
+        return false;
+    };
+    let (Some(coeffs), Some((refs, _))) = (pcurve96_coeffs(payload), references(payload)) else {
+        return false;
+    };
+    if refs.len() != 1 {
+        return false;
+    }
+    match records.class_of(refs[0]) {
+        Some(PLANE) => true,
+        Some(CYLINDER) => coeffs.du == 0.0,
+        _ => false,
+    }
+}
+
+/// Endpoints of a straight edge whose two ends key different forms.
+///
+/// Measured by N-250 (#820) on Bague-Vissage-Propu edge 0x7e1f: two
+/// coaxial cylinders share a generator, the start record keys one form and
+/// the end record the other. Each value stays with its own form. Two points
+/// are the whole edge only when it is straight, so an edge with any curved
+/// form is left to the attempts of `decode_edge`.
+fn split_keyed_endpoints(
+    records: &Records<'_>,
+    form_ids: &[u32],
+    start_values: Option<&Vec<(u32, f64)>>,
+    end_values: Option<&Vec<(u32, f64)>>,
+) -> Option<(V3, V3)> {
+    if form_ids.iter().any(|form_id| {
+        lookup(start_values, *form_id).is_some() && lookup(end_values, *form_id).is_some()
+    }) || !form_ids
+        .iter()
+        .all(|form_id| is_straight_form(records, *form_id))
+    {
+        return None;
+    }
+    let end = |values| {
+        form_ids
+            .iter()
+            .find_map(|form_id| form_point(records, *form_id, lookup(values, *form_id)?))
+    };
+    Some((end(start_values)?, end(end_values)?))
 }
 
 /// The point of the first 0x96 form that the vertex's parameter records key.
@@ -2189,39 +2176,8 @@ fn vertex_truth(records: &Records<'_>, vertex_id: u32) -> Option<V3> {
                 continue;
             };
             for (form_id, value) in mapped {
-                let Some(form) = records.get(form_id) else {
-                    continue;
-                };
-                if form.0 != PCURVE {
-                    continue;
-                }
-                let Some(coeffs) = pcurve96_coeffs(form.1) else {
-                    continue;
-                };
-                let Some((info_refs, _)) = references(form.1) else {
-                    continue;
-                };
-                if info_refs.len() != 1 {
-                    continue;
-                }
-                let Some(surface) = records.get(info_refs[0]) else {
-                    continue;
-                };
-                let (u, v) = (coeffs.u0 + coeffs.du * value, coeffs.v0 + coeffs.dv * value);
-                let point = match surface.0 {
-                    PLANE => plane_point(surface.1, u, v),
-                    CYLINDER => {
-                        cylinder_basis(surface.1).and_then(|basis| cylinder_point(&basis, u, v))
-                    }
-                    CONE => cone_basis(surface.1).and_then(|basis| cone_point(&basis, u, v)),
-                    TORUS => torus_basis(surface.1).and_then(|basis| torus_point(&basis, u, v)),
-                    FILLET => fillet_torus(records, info_refs[0])
-                        .and_then(|torus| torus_basis(torus.1))
-                        .and_then(|basis| torus_point(&basis, u, v)),
-                    _ => None,
-                };
-                if point.is_some() {
-                    return point;
+                if let Some(point) = form_point(records, form_id, value) {
+                    return Some(point);
                 }
             }
         }
@@ -2247,16 +2203,7 @@ fn decode_fillet_loop(loop_id: u32, surface_id: u32, records: &Records<'_>) -> O
     let edge_count = edge_refs.len() / 2;
     let tail_length = loop_record.1.len() - refs_end;
     let bounds: Option<[f64; 4]> = if tail_length == 82 + 6 * edge_count {
-        let bounds = f64s_at::<4>(loop_record.1, refs_end + 9 + 6 * edge_count);
-        if !finite(&bounds)
-            || bounds[0] >= bounds[2]
-            || bounds[1] >= bounds[3]
-            || bounds[2] - bounds[0] > 2.0 * PI * basis.major
-            || bounds[3] - bounds[1] > 2.0 * PI * basis.minor
-        {
-            return None;
-        }
-        Some(bounds)
+        Some(f64s_at::<4>(loop_record.1, refs_end + 9 + 6 * edge_count))
     } else if tail_length == 9 + 6 * edge_count {
         None
     } else {
@@ -2267,48 +2214,64 @@ fn decode_fillet_loop(loop_id: u32, surface_id: u32, records: &Records<'_>) -> O
     for pair in edge_refs.chunks(2) {
         let (pcurve_id, edge_id) = (pair[0], pair[1]);
         let edge = records.get(edge_id)?;
-        let (edge_refs2, _) = references(edge.1)?;
-        if edge_refs2.len() != 5 {
+        if edge.0 != EDGE_USE {
             return None;
         }
-        let (curve_id, v0, v1) = (edge_refs2[0], edge_refs2[1], edge_refs2[2]);
+        let (use_refs, use_end) = references(edge.1)?;
+        if use_refs.len() != 5 || !EDGE_USE_TAILS.contains(&&edge.1[use_end..]) {
+            return None;
+        }
+        let (curve_id, v0, v1) = (use_refs[0], use_refs[1], use_refs[2]);
         let curve = records.get(curve_id)?;
+        if v0 == v1 || !matches!(curve.0, CURVE | CIRCLE_CURVE | COMPOSITE_CURVE) {
+            return None;
+        }
         let (curve_refs, _) = references(curve.1)?;
         let forms = collect_candidates(records, &curve_refs, 0);
         let pcurve = records.get(pcurve_id)?;
-        if pcurve.0 != PCURVE {
+        if !forms.contains(&pcurve_id) || pcurve.0 != PCURVE {
             return None;
         }
         let coeffs = pcurve96_coeffs(pcurve.1)?;
+        let (pcurve_refs, _) = references(pcurve.1)?;
+        if pcurve_refs != [surface_id] || !finite(&coeffs.values) {
+            return None;
+        }
         lines.push((coeffs.u0, coeffs.v0, coeffs.du, coeffs.dv));
         edge_data.push((pcurve_id, edge_id, v0, v1, forms));
     }
-    let [u_min, v_min, u_max, v_max] = match bounds {
+    let bounds = match bounds {
         Some(bounds) => bounds,
         None => {
             let mut corners = Vec::new();
             for index in 0..lines.len() {
-                corners.push(line_intersection(
-                    lines[(index + lines.len() - 1) % lines.len()],
-                    lines[index],
-                )?);
+                let previous = lines[(index + lines.len() - 1) % lines.len()];
+                let (u, v) = line_intersection(previous, lines[index])?;
+                if !finite(&[u, v]) {
+                    return None;
+                }
+                corners.push((u, v));
             }
-            let u_min = corners.iter().map(|c| c.0).fold(f64::INFINITY, f64::min);
-            let u_max = corners
-                .iter()
-                .map(|c| c.0)
-                .fold(f64::NEG_INFINITY, f64::max);
-            let v_min = corners.iter().map(|c| c.1).fold(f64::INFINITY, f64::min);
-            let v_max = corners
-                .iter()
-                .map(|c| c.1)
-                .fold(f64::NEG_INFINITY, f64::max);
-            if u_min >= u_max || v_min >= v_max {
-                return None;
-            }
-            [u_min, v_min, u_max, v_max]
+            let low = |values: &mut dyn Iterator<Item = f64>| values.fold(f64::INFINITY, f64::min);
+            let high =
+                |values: &mut dyn Iterator<Item = f64>| values.fold(f64::NEG_INFINITY, f64::max);
+            [
+                low(&mut corners.iter().map(|corner| corner.0)),
+                low(&mut corners.iter().map(|corner| corner.1)),
+                high(&mut corners.iter().map(|corner| corner.0)),
+                high(&mut corners.iter().map(|corner| corner.1)),
+            ]
         }
     };
+    let [u_min, v_min, u_max, v_max] = bounds;
+    if !finite(&bounds)
+        || u_min >= u_max
+        || v_min >= v_max
+        || u_max - u_min > 2.0 * PI * basis.major
+        || v_max - v_min > 2.0 * PI * basis.minor
+    {
+        return None;
+    }
     let rectangle = [
         (u_min, v_min),
         (u_max, v_min),
@@ -2351,7 +2314,7 @@ fn decode_fillet_loop(loop_id: u32, surface_id: u32, records: &Records<'_>) -> O
                 .map(|value| value.abs())
                 .fold(0.0_f64, f64::max),
         );
-        let input_precision = f32_ulp(magnitude);
+        let input_precision = ldexp_one(frexp_exponent(magnitude) - 24);
         let limit = 1e-8_f64
             .max(32.0 * f64::EPSILON * magnitude)
             .max(input_precision);
@@ -2362,7 +2325,7 @@ fn decode_fillet_loop(loop_id: u32, surface_id: u32, records: &Records<'_>) -> O
         assigned.insert(vertex_id, rectangle[best]);
     }
     let mut edges = Vec::new();
-    for (index, (pcurve_id, edge_id, v0, v1, forms)) in edge_data.iter().enumerate() {
+    for (pcurve_id, edge_id, v0, v1, forms) in &edge_data {
         let mut sibling: Option<Edge> = None;
         for &form_id in forms {
             if form_id == *pcurve_id {
@@ -2398,15 +2361,6 @@ fn decode_fillet_loop(loop_id: u32, surface_id: u32, records: &Records<'_>) -> O
                 Vec::new(),
             ),
         };
-        let mut uv_points = Vec::new();
-        for point in std::iter::once(&p0)
-            .chain(mid_points.iter())
-            .chain(std::iter::once(&p1))
-        {
-            let [u, v] =
-                torus_line_uv(&basis, lines[index], point, assigned[v0]).map(|(u, v)| [u, v])?;
-            uv_points.push([u, v]);
-        }
         edges.push(Edge {
             v0: *v0,
             v1: *v1,
@@ -2414,37 +2368,10 @@ fn decode_fillet_loop(loop_id: u32, surface_id: u32, records: &Records<'_>) -> O
             p1,
             mid_points,
             edge_id: *edge_id,
-            uv_points,
+            uv_points: Vec::new(),
         });
     }
     Some(edges)
-}
-
-/// The float32 spacing at |magnitude| (subnormal-safe), as exact_solid.
-fn f32_ulp(magnitude: f64) -> f64 {
-    let magnitude = magnitude.abs();
-    if magnitude == 0.0 {
-        return 2.0_f64.powi(-149);
-    }
-    let (_, exponent) = frexp(magnitude);
-    (2.0_f64).powi(exponent - 24)
-}
-
-/// (fraction, exponent) with fraction in [0.5, 1), like math.frexp.
-fn frexp(value: f64) -> (f64, i32) {
-    if value == 0.0 || !value.is_finite() {
-        return (value, 0);
-    }
-    let bits = value.abs().to_bits();
-    let exponent = ((bits >> 52) & 0x7FF) as i32;
-    if exponent == 0 {
-        // subnormal: scale up
-        let scaled = value * 2.0_f64.powi(54);
-        let (fraction, exp) = frexp(scaled);
-        return (fraction, exp - 54);
-    }
-    let fraction = f64::from_bits((bits & !(0x7FF_u64 << 52)) | (1022_u64 << 52));
-    (value.signum() * fraction, exponent - 1022)
 }
 
 fn decode_loop(loop_id: u32, surface_id: u32, records: &Records<'_>) -> Option<Vec<Edge>> {
@@ -2608,6 +2535,23 @@ fn decode_edge(pcurve_id: u32, edge_id: u32, records: &Records<'_>) -> Option<Ed
         return None;
     }
 
+    if let Some((p0, p1)) = split_keyed_endpoints(
+        records,
+        &flattened_refs,
+        start_values.as_ref(),
+        end_values.as_ref(),
+    ) {
+        return Some(Edge {
+            v0,
+            v1,
+            p0,
+            p1,
+            mid_points: Vec::new(),
+            edge_id,
+            uv_points: Vec::new(),
+        });
+    }
+
     // Two-reference records carry one value per referencing form; the
     // forms agree only up to measured equivalences (exact to writer
     // rounding, a whole number of surface turns, or a constant origin
@@ -2661,90 +2605,6 @@ fn decode_edge(pcurve_id: u32, edge_id: u32, records: &Records<'_>) -> Option<Ed
             if !agrees {
                 return None;
             }
-        }
-    }
-
-    // N-250 (#820): an edge endpoint is shared by every p-curve form of
-    // the edge, but the parameter records may key a different form at each
-    // end.  Each value stays with its own form; no value is moved to
-    // another form.  Only used when no single form is keyed at both ends.
-    if !candidate_order.iter().any(|candidate| {
-        lookup(start_values.as_ref(), *candidate).is_some()
-            && lookup(end_values.as_ref(), *candidate).is_some()
-    }) {
-        let endpoint_point = |values: Option<&Vec<(u32, f64)>>| -> Option<V3> {
-            for &form_id in &candidate_order {
-                let Some(value) = lookup(values, form_id) else {
-                    continue;
-                };
-                let Some(form) = records.get(form_id) else {
-                    continue;
-                };
-                if form.0 == PCURVE {
-                    if pcurve96_coeffs(form.1).is_none() {
-                        continue;
-                    }
-                    let Some((form_refs, _)) = references(form.1) else {
-                        continue;
-                    };
-                    if form_refs.len() != 1 {
-                        continue;
-                    }
-                    let surface_id = form_refs[0];
-                    let Some(mut surface) = records.get(surface_id) else {
-                        continue;
-                    };
-                    if surface.0 == FILLET {
-                        let Some(resolved) = fillet_torus(records, surface_id) else {
-                            continue;
-                        };
-                        surface = resolved;
-                    }
-                    if !matches!(surface.0, PLANE | CYLINDER | CONE | TORUS) {
-                        continue;
-                    }
-                    let delta = 1e-9 * value.abs().max(1.0);
-                    if let Some((points, _)) =
-                        pcurve96_points(form.1, surface_id, surface, value, value + delta, records)
-                    {
-                        return points.first().copied();
-                    }
-                } else if form.0 == ARC_PCURVE {
-                    let Some((form_refs, _)) = references(form.1) else {
-                        continue;
-                    };
-                    if form_refs.len() != 1 {
-                        continue;
-                    }
-                    let Some(surface) = records.get(form_refs[0]) else {
-                        continue;
-                    };
-                    if surface.0 != PLANE {
-                        continue;
-                    }
-                    let delta = 1e-9 * value.abs().max(1.0);
-                    if let Some((points, _)) =
-                        arc97_plane_points(form.1, surface, value, value + delta)
-                    {
-                        return points.first().copied();
-                    }
-                }
-            }
-            None
-        };
-        if let (Some(p0), Some(p1)) = (
-            endpoint_point(start_values.as_ref()),
-            endpoint_point(end_values.as_ref()),
-        ) {
-            return Some(Edge {
-                v0,
-                v1,
-                p0,
-                p1,
-                mid_points: Vec::new(),
-                edge_id,
-                uv_points: Vec::new(),
-            });
         }
     }
 
@@ -2876,19 +2736,6 @@ fn decode_edge(pcurve_id: u32, edge_id: u32, records: &Records<'_>) -> Option<Ed
             && let Some(coeffs) = pcurve96_coeffs(record.1)
         {
             attempts.push((candidate_id, coeffs.native_start, coeffs.native_end));
-        } else if record.0 == ARC_PCURVE {
-            if let Some((_arc_refs, refs_end)) = references(record.1) {
-                let values: Option<Vec<f64>> = match record.1.len() - refs_end {
-                    56 => Some(f64s_at::<7>(record.1, refs_end).to_vec()),
-                    64 => Some(f64s_at::<8>(record.1, refs_end).to_vec()),
-                    _ => None,
-                };
-                if let Some(values) = values
-                    && values[4] < values[5]
-                {
-                    attempts.push((candidate_id, values[4], values[5]));
-                }
-            }
         } else if record.0 == SPLINE_PCURVE
             && let Some(spline) = spline_a0(record.1)
         {
@@ -2907,7 +2754,7 @@ fn decode_edge(pcurve_id: u32, edge_id: u32, records: &Records<'_>) -> Option<Ed
         };
         if !matches!(
             candidate.0,
-            PCURVE | ARC_PCURVE | SPLINE_PCURVE | COSINE_PCURVE | ELLIPSE_PCURVE
+            PCURVE | SPLINE_PCURVE | COSINE_PCURVE | ELLIPSE_PCURVE
         ) {
             continue;
         }
@@ -2922,15 +2769,13 @@ fn decode_edge(pcurve_id: u32, edge_id: u32, records: &Records<'_>) -> Option<Ed
             continue;
         };
         if surface_record.0 == FILLET {
-            let Some(resolved) = fillet_torus(records, surface_id) else {
+            // N-250: a kind-2 fillet is the ref0 torus; the p-curve keeps
+            // the fillet id as its surface key.
+            let Some(torus) = fillet_torus(records, surface_id) else {
                 continue;
             };
-            surface_record = resolved;
-        }
-        if !matches!(
-            surface_record.0,
-            PLANE | CYLINDER | CONE | EXTRUSION | TORUS
-        ) {
+            surface_record = torus;
+        } else if !matches!(surface_record.0, PLANE | CYLINDER | CONE | EXTRUSION) {
             continue;
         }
         points_and_uv = match candidate.0 {
@@ -2942,9 +2787,6 @@ fn decode_edge(pcurve_id: u32, edge_id: u32, records: &Records<'_>) -> Option<Ed
                 end_parameter,
                 records,
             ),
-            ARC_PCURVE => {
-                arc97_plane_points(candidate.1, surface_record, start_parameter, end_parameter)
-            }
             SPLINE_PCURVE => spline_a0_points(
                 candidate.1,
                 surface_id,
@@ -3147,144 +2989,6 @@ fn is_convex_polygon2d(points2: &[V2]) -> bool {
 
 /// Triangulate a cylinder (cone, extrusion) face as an arc-by-axial
 /// strip, or by the generalized chain/side zipper.
-/// Triangulate a kind-2 fillet patch in the torus (u, v) plane (N-250).
-fn triangulate_torus_face(
-    lp: &Loop,
-    coordinates: &Coordinates,
-    basis: &TorusBasis,
-) -> Option<Vec<[Key; 3]>> {
-    let order = cycle_edge_order(&lp.edges)?;
-    let period_u = 2.0 * PI * basis.major;
-    let period_v = 2.0 * PI * basis.minor;
-    let mut keys: Vec<Key> = Vec::new();
-    let mut points2: Vec<V2> = Vec::new();
-    for (index, forward) in &order {
-        let mut entries = edge_entries(&lp.edges[*index], coordinates)?;
-        if !forward {
-            entries.reverse();
-        }
-        let segment = if keys.is_empty() {
-            &entries[..]
-        } else {
-            &entries[1..]
-        };
-        for (key, _point, uv) in segment {
-            let [mut u, mut v] = (*uv)?;
-            if let Some(previous) = points2.last() {
-                while u - previous[0] > period_u / 2.0 {
-                    u -= period_u;
-                }
-                while previous[0] - u > period_u / 2.0 {
-                    u += period_u;
-                }
-                while v - previous[1] > period_v / 2.0 {
-                    v -= period_v;
-                }
-                while previous[1] - v > period_v / 2.0 {
-                    v += period_v;
-                }
-            }
-            keys.push(*key);
-            points2.push([u, v]);
-        }
-    }
-    if keys.len() > 1 && keys[0] == keys[keys.len() - 1] {
-        keys.pop();
-        points2.pop();
-    }
-    if keys.len() < 3 || keys.len() > MAX_FACE_VERTICES {
-        return None;
-    }
-    if !is_simple_polygon2d(&points2) {
-        return None;
-    }
-    let area = signed_area(&points2).abs();
-    if area <= 0.0 {
-        return None;
-    }
-    let triangles = triangulate_loops(vec![(keys.clone(), points2.clone(), area)]);
-    if triangles.is_some() {
-        return triangles;
-    }
-    // Ear clipping stalls when the last points left are collinear (the
-    // boundary carries the neighbours' subdivisions on all four sides).
-    // Split the boundary at two opposite corners and zip the two halves by
-    // 3D arc-length fraction instead; every boundary key is kept.
-    let count = points2.len();
-    let corners: Vec<usize> = (0..count)
-        .filter(|&index| {
-            orientation(
-                &points2[(index + count - 1) % count],
-                &points2[index],
-                &points2[(index + 1) % count],
-            ) != 0.0
-        })
-        .collect();
-    if corners.len() < 4 {
-        return None;
-    }
-    let first_corner = corners[0];
-    let opposite = *corners
-        .iter()
-        .find(|&&corner| (corner + count - first_corner) % count >= count / 2)?;
-    let half_a: Vec<usize> = (first_corner..=opposite).collect();
-    let mut half_b: Vec<usize> = (opposite..count).chain(0..=first_corner).collect();
-    half_b.reverse();
-    if half_a.len() < 2 || half_b.len() < 2 {
-        return None;
-    }
-    let fractions = |indices: &[usize]| -> Option<Vec<f64>> {
-        let mut cumulative = vec![0.0_f64];
-        for pair in indices.windows(2) {
-            let first = torus_point(basis, points2[pair[0]][0], points2[pair[0]][1])?;
-            let second = torus_point(basis, points2[pair[1]][0], points2[pair[1]][1])?;
-            let last = cumulative[cumulative.len() - 1];
-            cumulative.push(last + py_dist(&first, &second));
-        }
-        let total = *cumulative.last()?;
-        if total <= 0.0 || !total.is_finite() {
-            return None;
-        }
-        Some(cumulative.iter().map(|value| value / total).collect())
-    };
-    let frac_a = fractions(&half_a)?;
-    let frac_b = fractions(&half_b)?;
-    let mut zipped: Vec<[Key; 3]> = vec![
-        [keys[half_a[0]], keys[half_a[1]], keys[half_b[1]]],
-        [
-            keys[half_a[half_a.len() - 2]],
-            keys[half_a[half_a.len() - 1]],
-            keys[half_b[half_b.len() - 2]],
-        ],
-    ];
-    let (mut index_a, mut index_b) = (1_usize, 1_usize);
-    while index_a + 2 < half_a.len() || index_b + 2 < half_b.len() {
-        if index_b + 2 >= half_b.len()
-            || (index_a + 2 < half_a.len() && frac_a[index_a + 1] <= frac_b[index_b + 1])
-        {
-            zipped.push([
-                keys[half_a[index_a]],
-                keys[half_a[index_a + 1]],
-                keys[half_b[index_b]],
-            ]);
-            index_a += 1;
-        } else {
-            zipped.push([
-                keys[half_a[index_a]],
-                keys[half_b[index_b + 1]],
-                keys[half_b[index_b]],
-            ]);
-            index_b += 1;
-        }
-    }
-    if zipped.iter().any(|triangle| {
-        triangle[0] == triangle[1] || triangle[1] == triangle[2] || triangle[0] == triangle[2]
-    }) {
-        return None;
-    }
-    Some(zipped)
-}
-
 fn triangulate_cylinder_face(lp: &Loop, coordinates: &Coordinates) -> Option<Vec<[Key; 3]>> {
     let order = cycle_edge_order(&lp.edges)?;
     if order.len() < 4 {
@@ -3704,14 +3408,12 @@ type Polygon = (Vec<Key>, Vec<V2>, f64);
 /// other loop a convex hole strictly inside it (bridged, ear clipped).
 fn triangulate_loops(mut polygons: Vec<Polygon>) -> Option<Vec<[Key; 3]>> {
     polygons.sort_by(|a, b| (-a.2).total_cmp(&(-b.2)));
-    let original = polygons.clone();
-    let mut ordered = polygons.into_iter();
-    let (mut outer_ids, mut outer_points, outer_area) = ordered.next()?;
-    let holes: Vec<Polygon> = ordered.collect();
+    let (mut outer_ids, mut outer_points, outer_area) = polygons.first()?.clone();
+    let holes = &polygons[1..];
     if holes.iter().any(|hole| hole.2 >= outer_area) {
         return None;
     }
-    for hole in &holes {
+    for hole in holes {
         if !hole
             .1
             .iter()
@@ -3750,20 +3452,22 @@ fn triangulate_loops(mut polygons: Vec<Polygon>) -> Option<Vec<[Key; 3]>> {
     let mut merged_ids = outer_ids.clone();
     let mut merged_points = outer_points.clone();
     let hole_polygons: Vec<Vec<V2>> = holes.iter().map(|hole| hole.1.clone()).collect();
-    for hole in &holes {
+    for hole in holes {
         let (mut hole_ids, mut hole_points) = (hole.0.clone(), hole.1.clone());
         if signed_area(&hole_points) > 0.0 {
             hole_ids.reverse();
             hole_points.reverse();
         }
-        let (ids, points) = bridge_hole(
+        let Some((ids, points)) = bridge_hole(
             &merged_ids,
             &merged_points,
             &outer_points,
             &hole_polygons,
             &hole_ids,
             &hole_points,
-        )?;
+        ) else {
+            return triangulate_loops_visible(&polygons);
+        };
         merged_ids = ids;
         merged_points = points;
     }
@@ -3800,45 +3504,34 @@ fn triangulate_loops(mut polygons: Vec<Polygon>) -> Option<Vec<[Key; 3]>> {
             }
         }
     }
-    let triangles = match triangles {
-        Some(triangles) => triangles,
-        None => match ear_clip(&merged_points, &merged_ids) {
-            Some(triangles) => triangles,
-            None => return triangulate_loops_visible(original),
-        },
-    };
-    let mut points_by_id: HashMap<Key, V2> = HashMap::new();
-    for (key, point) in outer_ids.iter().zip(outer_points.iter()) {
-        points_by_id.insert(*key, *point);
+    let triangles = triangles.or_else(|| ear_clip(&merged_points, &merged_ids));
+    match triangles {
+        Some(triangles) if reproduces_area(&triangles, &polygons) => Some(triangles),
+        _ if holes.is_empty() => None,
+        _ => triangulate_loops_visible(&polygons),
     }
-    for hole in &holes {
-        for (key, point) in hole.0.iter().zip(hole.1.iter()) {
-            points_by_id.insert(*key, *point);
-        }
-    }
-    let mut areas = Vec::with_capacity(triangles.len());
-    for triangle in &triangles {
-        let corners = [
-            *points_by_id.get(&triangle[0])?,
-            *points_by_id.get(&triangle[1])?,
-            *points_by_id.get(&triangle[2])?,
-        ];
-        areas.push(signed_area(&corners).abs());
-    }
-    let triangulated_area = py_sum(&areas);
-    let hole_areas: Vec<f64> = holes.iter().map(|hole| hole.2).collect();
-    let expected_area = outer_area - py_sum(&hole_areas);
-    if (triangulated_area - expected_area).abs() > max_first(1e-9 * triangulated_area, 1e-9) {
-        return triangulate_loops_visible(original);
-    }
-    Some(triangles)
 }
 
-/// Fallback: bridge the holes rightmost-first, then ear clip.
-fn triangulate_loops_visible(mut polygons: Vec<Polygon>) -> Option<Vec<[Key; 3]>> {
-    polygons.sort_by(|a, b| (-a.2).total_cmp(&(-b.2)));
-    let (mut outer_ids, mut outer_points, outer_area) = polygons[0].clone();
-    let holes: Vec<Polygon> = polygons[1..].to_vec();
+/// True when the triangles cover the outer loop's area minus the holes'.
+fn reproduces_area(triangles: &[[Key; 3]], polygons: &[Polygon]) -> bool {
+    let points_by_id: HashMap<Key, V2> = polygons
+        .iter()
+        .flat_map(|(ids, points, _)| ids.iter().copied().zip(points.iter().copied()))
+        .collect();
+    let areas: Vec<f64> = triangles
+        .iter()
+        .map(|triangle| signed_area(&triangle.map(|key| points_by_id[&key])).abs())
+        .collect();
+    let triangulated_area = py_sum(&areas);
+    let hole_areas: Vec<f64> = polygons[1..].iter().map(|hole| hole.2).collect();
+    let expected_area = polygons[0].2 - py_sum(&hole_areas);
+    (triangulated_area - expected_area).abs() <= max_first(1e-9 * triangulated_area, 1e-9)
+}
+
+/// Fallback: bridge the holes rightmost-first, then ear clip. `polygons`
+/// is in `triangulate_loops`' order, the outer loop first.
+fn triangulate_loops_visible(polygons: &[Polygon]) -> Option<Vec<[Key; 3]>> {
+    let (mut outer_ids, mut outer_points, _) = polygons[0].clone();
     if signed_area(&outer_points) < 0.0 {
         outer_ids.reverse();
         outer_points.reverse();
@@ -3849,10 +3542,11 @@ fn triangulate_loops_visible(mut polygons: Vec<Polygon>) -> Option<Vec<[Key; 3]>
             .iter()
             .map(|point| point[0])
             .fold(f64::NEG_INFINITY, f64::max)
+            + 0.0
     };
-    let mut remaining = holes.clone();
+    let mut remaining = polygons[1..].to_vec();
     remaining.sort_by(|a, b| rightmost(b).total_cmp(&rightmost(a)));
-    let mut merged_ids = outer_ids.clone();
+    let mut merged_ids = outer_ids;
     let mut merged_points = outer_points.clone();
     while !remaining.is_empty() {
         let (mut hole_ids, mut hole_points, _) = remaining.remove(0);
@@ -3873,31 +3567,19 @@ fn triangulate_loops_visible(mut polygons: Vec<Polygon>) -> Option<Vec<[Key; 3]>
         merged_points = points;
     }
     let triangles = ear_clip(&merged_points, &merged_ids)?;
-    let mut points_by_id: HashMap<Key, V2> = HashMap::new();
-    for (key, point) in outer_ids.iter().zip(outer_points.iter()) {
-        points_by_id.insert(*key, *point);
-    }
-    for hole in &holes {
-        for (key, point) in hole.0.iter().zip(hole.1.iter()) {
-            points_by_id.insert(*key, *point);
+    reproduces_area(&triangles, polygons).then_some(triangles)
+}
+
+/// Index of the largest (x, y) vertex, the first one on a tie.
+fn rightmost_vertex(points: &[V2]) -> usize {
+    let mut best = 0;
+    for (index, point) in points.iter().enumerate().skip(1) {
+        if point[0] > points[best][0] || (point[0] == points[best][0] && point[1] > points[best][1])
+        {
+            best = index;
         }
     }
-    let mut areas = Vec::with_capacity(triangles.len());
-    for triangle in &triangles {
-        let corners = [
-            *points_by_id.get(&triangle[0])?,
-            *points_by_id.get(&triangle[1])?,
-            *points_by_id.get(&triangle[2])?,
-        ];
-        areas.push(signed_area(&corners).abs());
-    }
-    let triangulated_area = py_sum(&areas);
-    let hole_areas: Vec<f64> = holes.iter().map(|hole| hole.2).collect();
-    let expected_area = outer_area - py_sum(&hole_areas);
-    if (triangulated_area - expected_area).abs() > max_first(1e-9 * triangulated_area, 1e-9) {
-        return None;
-    }
-    Some(triangles)
+    best
 }
 
 /// Bridge one hole at its rightmost vertex to a mutually visible vertex.
@@ -3909,21 +3591,12 @@ fn bridge_hole_visible(
     hole_ids: &[Key],
     hole_points: &[V2],
 ) -> Option<(Vec<Key>, Vec<V2>)> {
-    let hole_count = hole_points.len();
-    let hole_start = (0..hole_count)
-        .max_by(|a, b| {
-            hole_points[*a]
-                .partial_cmp(&hole_points[*b])
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
-        .unwrap_or(0);
+    let hole_start = rightmost_vertex(hole_points);
     let hole_point = hole_points[hole_start];
-    let rotated_ids: Vec<Key> = (0..hole_ids.len())
-        .map(|i| hole_ids[(hole_start + i) % hole_ids.len()])
-        .collect();
-    let rotated_points: Vec<V2> = (0..hole_count)
-        .map(|i| hole_points[(hole_start + i) % hole_count])
-        .collect();
+    let mut rotated_ids = hole_ids.to_vec();
+    rotated_ids.rotate_left(hole_start);
+    let mut rotated_points = hole_points.to_vec();
+    rotated_points.rotate_left(hole_start);
     let mut candidates: Vec<usize> = (0..merged_points.len()).collect();
     candidates.sort_by(|a, b| {
         py_dist2(&merged_points[*a], &hole_point)
@@ -3994,13 +3667,7 @@ fn bridge_hole(
     hole_ids: &[Key],
     hole_points: &[V2],
 ) -> Option<(Vec<Key>, Vec<V2>)> {
-    let mut hole_start = 0;
-    for index in 1..hole_points.len() {
-        let (best, candidate) = (hole_points[hole_start], hole_points[index]);
-        if candidate[0] > best[0] || (candidate[0] == best[0] && candidate[1] > best[1]) {
-            hole_start = index;
-        }
-    }
+    let hole_start = rightmost_vertex(hole_points);
     let hole_point = hole_points[hole_start];
     let mut rotated_ids = hole_ids.to_vec();
     rotated_ids.rotate_left(hole_start);
@@ -4603,44 +4270,65 @@ mod tests {
     }
 
     fn torus_payload() -> Vec<u8> {
+        let limits = [0.0, PI, -PI / 2.0, PI / 2.0];
         let mut out = vec![0x80];
-        out.extend(doubles(&[
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            5.0,
-            2.0,
-            0.0,
-            PI,
-            -PI / 2.0,
-            PI / 2.0,
-            0.0,
-            PI,
-            -PI / 2.0,
-            PI / 2.0,
-            5.0,
-            2.0,
-            0.0,
-        ]));
+        out.extend(doubles(&[0.0, 0.0, 0.0]));
+        out.extend(doubles(&[1.0, 0.0, 0.0]));
+        out.extend(doubles(&[0.0, 1.0, 0.0]));
+        out.extend(doubles(&[0.0, 0.0, 1.0]));
+        out.extend(doubles(&[5.0, 2.0]));
+        out.extend(doubles(&limits));
+        out.extend(doubles(&limits));
+        out.extend(doubles(&[5.0, 2.0, 0.0]));
         out
     }
 
-    fn plane_payload() -> Vec<u8> {
-        let mut out = vec![0x80];
-        out.extend(doubles(&[1.0, 2.0, 3.0]));
-        out.extend(doubles(&[1.0, 0.0, 0.0]));
-        out.extend(doubles(&[0.0, 1.0, 0.0]));
-        out.extend(doubles(&[1.0, 1.0, -1e6, 1e6, -1e6, 1e6]));
+    fn parameter_payload(entries: &[(u32, f64)]) -> Vec<u8> {
+        let ref_ids: Vec<u32> = entries.iter().map(|entry| entry.0).collect();
+        let mut out = reference_list(&ref_ids);
+        out.push(0x80 + entries.len() as u8);
+        for (_, value) in entries {
+            out.extend(doubles(&[*value]));
+            out.extend(1_u32.to_le_bytes());
+        }
         out
+    }
+
+    /// Two coaxial cylinders of radius 2 with origins 10 mm apart, and the
+    /// edge between z = 11 and z = 14: the start record keys the first
+    /// form, the end record the second (`du` is that of both forms).
+    fn split_keyed_edge(du: f64, dv: f64) -> Option<Edge> {
+        let cylinder = |z: f64| {
+            let mut out = vec![0x80];
+            out.extend(doubles(&[0.0, 0.0, z, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]));
+            out.extend(doubles(&[2.0, 0.0, 4.0 * PI, -50.0, 50.0, 1.0, 1.0]));
+            out
+        };
+        let form = |surface_id: u32| {
+            let mut out = reference_list(&[surface_id]);
+            out.extend(doubles(&[0.0, 0.0, du, dv, 0.0, 20.0]));
+            out
+        };
+        let mut edge_use = reference_list(&[5, 6, 7, 8, 9]);
+        edge_use.push(0x21);
+        let payloads = [
+            (1, CYLINDER, cylinder(0.0)),
+            (2, CYLINDER, cylinder(10.0)),
+            (3, PCURVE, form(1)),
+            (4, PCURVE, form(2)),
+            (5, CURVE, reference_list(&[3, 4])),
+            (8, PARAMETER, parameter_payload(&[(5, 1.0), (3, 11.0)])),
+            (9, PARAMETER, parameter_payload(&[(5, 14.5), (4, 4.0)])),
+            (10, EDGE_USE, edge_use),
+        ];
+        let records = Records {
+            order: payloads.iter().map(|record| record.0).collect(),
+            map: payloads
+                .iter()
+                .map(|(id, class, payload)| (*id, (*class, payload.as_slice())))
+                .collect(),
+        };
+        decode_edge(3, 10, &records)
     }
 
     #[test]
@@ -4651,41 +4339,80 @@ mod tests {
 
     #[test]
     fn repeated_parameter_reference_needs_equal_values() {
-        let payload = |first: f64, second: f64| {
-            let mut out = reference_list(&[7, 7]);
-            out.push(0x82);
-            out.extend(doubles(&[first]));
-            out.extend(1_u32.to_le_bytes());
-            out.extend(doubles(&[second]));
-            out.extend(1_u32.to_le_bytes());
-            out
-        };
-        assert_eq!(parameter_map(&payload(1.5, 1.5)), Some(vec![(7, 1.5)]));
-        assert_eq!(parameter_map(&payload(1.5, 2.5)), None);
+        let same = parameter_payload(&[(7, 1.5), (7, 1.5)]);
+        let different = parameter_payload(&[(7, 1.5), (7, 2.5)]);
+        assert_eq!(parameter_map(&same), Some(vec![(7, 1.5)]));
+        assert_eq!(parameter_map(&different), None);
+        assert_eq!(parameter_entries(&same), Some(vec![(7, (1.5, 1))]));
+        assert_eq!(parameter_entries(&different), None);
     }
 
     #[test]
-    fn arc97_on_a_plane_is_evaluated_at_its_arc_length() {
-        let plane_data = plane_payload();
-        let plane = (PLANE, plane_data.as_slice());
-        let radius = 2.0_f64;
-        let mut arc = reference_list(&[3]);
-        arc.extend(doubles(&[0.0, 0.0, 0.0, radius, 0.0, PI, 1.0]));
-        let (points, uv) = arc97_plane_points(&arc, plane, PI / 4.0 * radius, PI / 2.0 * radius)
-            .expect("arc decodes");
-        assert!(uv.is_empty());
-        let expected = [
-            [
-                1.0 + radius * (PI / 4.0).cos(),
-                2.0 + radius * (PI / 4.0).sin(),
-                3.0,
+    fn straight_edge_keyed_by_a_different_form_at_each_end() {
+        let edge = split_keyed_edge(0.0, 1.0).expect("the generator decodes");
+        assert_eq!(edge.p0, [2.0, 0.0, 11.0]);
+        assert_eq!(edge.p1, [2.0, 0.0, 14.0]);
+        assert!(edge.mid_points.is_empty());
+        // A rim is curved: two points are not the edge.
+        assert!(split_keyed_edge(1.0, 0.0).is_none());
+    }
+
+    /// A half-turn fillet strip keeps every triangle on its own 15 degree
+    /// sector: no chord crosses the bore.
+    #[test]
+    fn fillet_strip_does_not_cross_the_bore() {
+        let basis = torus_basis(&torus_payload()).expect("torus");
+        let segments = 12;
+        let at = |index: usize, v: f64| {
+            let u = basis.major * PI * index as f64 / segments as f64;
+            torus_point(&basis, u, v).expect("point")
+        };
+        let ring = |edge_id: u32, v0: u32, v1: u32, v: f64| Edge {
+            v0,
+            v1,
+            p0: at(0, v),
+            p1: at(segments, v),
+            mid_points: (1..segments).map(|index| at(index, v)).collect(),
+            edge_id,
+            uv_points: Vec::new(),
+        };
+        let side = |edge_id: u32, v0: u32, v1: u32, index: usize| Edge {
+            v0,
+            v1,
+            p0: at(index, 0.0),
+            p1: at(index, PI),
+            mid_points: Vec::new(),
+            edge_id,
+            uv_points: Vec::new(),
+        };
+        let lp = Loop {
+            edges: vec![
+                ring(11, 1, 2, 0.0),
+                side(12, 2, 3, segments),
+                ring(13, 4, 3, PI),
+                side(14, 1, 4, 0),
             ],
-            [1.0, 2.0 + radius, 3.0],
-        ];
-        for (point, target) in points.iter().zip(expected.iter()) {
-            for i in 0..3 {
-                assert!((point[i] - target[i]).abs() <= 1e-12);
+        };
+        let coordinates = Coordinates::from([
+            (1, at(0, 0.0)),
+            (2, at(segments, 0.0)),
+            (3, at(segments, PI)),
+            (4, at(0, PI)),
+        ]);
+        let triangles = triangulate_cylinder_face(&lp, &coordinates).expect("strip");
+        assert_eq!(triangles.len(), 2 * segments);
+        let mut points: HashMap<Key, V3> = HashMap::new();
+        for edge in &lp.edges {
+            for (key, point, _) in edge_entries(edge, &coordinates).expect("entries") {
+                points.insert(key, point);
             }
+        }
+        for triangle in &triangles {
+            let corners = triangle.map(|key| points[&key]);
+            let angles = corners.map(|point| point[1].atan2(point[0]));
+            let low = angles.iter().copied().fold(f64::INFINITY, f64::min);
+            let high = angles.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            assert!(high - low <= PI / segments as f64 + 1e-9);
         }
     }
 
