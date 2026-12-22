@@ -1,73 +1,81 @@
 ---
 sources:
   - docs/evidence/data/n806-public-catpart-repos.csv
+  - docs/evidence/data/n806-public-parts.csv
 ---
-# N-806: public CATPart repositories not in the corpus manifest (2026-12-21, #929)
+# N-806: public CATPart repositories outside the corpus (#929)
+
+Started on 2026-12-21, finished on 2026-12-22.
 
 ## Question
 
-Which public GitHub repositories hold `.CATPart` files and are not in
-`manifests/corpus-manifest.csv`? This is only a candidate list: nothing is
-added to the corpus or to `manifests/`, which the owner decides under ADR-0005.
-
-## Method and reproduce
-
-Read-only `gh api` / `gh search` with the existing login.
-
-1. Code search: `gh api 'search/code?q=extension:CATPart&per_page=100&page=N'`
-   (4 pages; 370 hits, 14 repositories, 13 of them already in the manifest).
-2. Repository search, the Phase-0 queries: `gh search repos <q> --limit 100
-   --json fullName,defaultBranch,pushedAt,license` for `catia`, `catpart`,
-   `catia v5`, `catproduct`, `catia model`, `catia design` (287 unique
-   repositories).
-3. Tree listing of every repository not already excluded:
-   `gh api 'repos/<owner>/<repo>/git/trees/<branch>?recursive=1'`, counting
-   blobs whose path ends in `.catpart` (case-insensitive) and summing their
-   sizes; metadata from `gh api repos/<owner>/<repo>`.
-
-Excluded, and why:
-- the 13 repositories of the corpus manifest (they are already ours);
-- all 54 repositories of the held-out v2 candidate pool
-  (`docs/evidence/data/phase4-heldout-candidates-census.csv`, the pool that
-  `docs/design/heldout-v2.md` froze into held-out v2, reserve and over-cap)
-  and the owners named there (SheydaKarimabadi, papucsebastian,
-  vigneshravi-design, SimonLhoest), plus `Guilherme115/Motor-V6` (the
-  current held-out). None of their files was opened, listed or decoded here.
+Which public GitHub repositories have `.CATPart` files and are not in
+`manifests/corpus-manifest.csv`, and which of them does the owner admit?
 
 ## Result
 
-| repo | CATPart files | total CATPart bytes | licence | default branch | last push | found by |
-| :--- | ---: | ---: | :--- | :--- | :--- | :--- |
-| vishnubalu1757-spec/CATIA-Models | 19 | 5258181 | none | main | 2026-12-13T02:48:34Z | repository search + tree |
-| RiyanJamy/PyCatia | 1 | 362311 | none | main | 2024-12-03T08:52:20Z | repository search + tree |
-| MLYengineering/catre | 2 | 127545 | Apache-2.0 | main | 2026-12-21T20:49:14Z | repository search + tree |
-| kaiolafketelhut/oeneye-suite | 1 | 55 | none | master | 2026-12-03T10:12:17Z | code search |
+1. **The candidate list has 451 repositories with 15,980 `.CATPart` files.** The first
+   list, of 2026-12-21, had four repositories.
+2. **Six of the 451 must stay out.** They hold copies of held-out v2 files (44, column
+   `heldout_blobs`). The other 445 have 9,917 files, and 65 of the 445 declare a licence that
+   GitHub recognises.
+3. **The owner admitted the parts of the first list on 2026-12-22**, with or without a
+   licence, up to 22, on the corpus machine only and never published. This follows the
+   rule of 2026-11-29 for held-out v2 (`docs/design/heldout-v2.md`, section 4).
+4. **20 of those 22 are real parts**, and `n806-public-parts.csv` pins them to a commit
+   and a blob: 19 of `vishnubalu1757-spec/CATIA-Models` and 1 of `RiyanJamy/PyCatia`.
+   The other two are of `MLYengineering/catre`, and its Python generator writes them.
 
-The CSV has one row per repository.
+The decision covers only those parts. The rest of the 451 repositories are candidates, and
+nothing of them enters the corpus without a new decision.
+
+## Next step, on the corpus machine
+
+```
+python scripts/triage/n806_public_parts.py --corpus-root ~/dev/catpart-corpus
+cardis-fitness --manifest manifests/corpus-v2-manifest.csv \
+    --corpus-root ~/dev/catpart-corpus --fitness-dir fitness/corpus-v2
+```
+
+The first command fetches the 20 parts, checks each blob, skips a file that the corpus or
+held-out v2 already has, and writes `manifests/corpus-v2-manifest.csv`. The second one is
+the new baseline (ADR-0005). It does not replace the official rates.
+
+`manifests/corpus-manifest.csv` stays as it is. With 20 invented rows added to it, 123 of
+the 440 registry checks fail, because the committed evidence counts its rows.
+
+## Method and reproduce
+
+```
+python scripts/triage/n806_public_search.py search --work DIR
+python scripts/triage/n806_public_search.py list --work DIR
+```
+
+1. `search` runs 26 repository searches (the script has the list) and keeps up to 1,000
+   hits of each: 4,029 repositories. The first list read 100 hits of six searches.
+2. `list` leaves out the 136 repositories of owners in the corpus, in held-out v2 or in
+   its candidate pool, before it clones anything. It reads the tree of the other 3,893
+   from a clone without blobs. Two of them were not readable.
+3. The blob ids of each tree and history are compared with the held-out v2 manifest. This
+   compares ids and opens no file.
+
+`kaiolafketelhut/oeneye-suite`, of the first list, came from a code search. Its only
+`.catpart` has 55 bytes of text.
 
 ## What this does NOT show
 
-- No file was downloaded, opened or decoded, so nothing is known about their
-  versions, validity or parameter content; the 55-byte `mains/main.catpart`
-  of `oeneye-suite` is almost certainly not a CATPart.
-- Code search only sees indexed files of default branches: repositories whose
-  CATParts live on other branches, are over the indexing size limit or are
-  Git-LFS pointers can be missed.
-- Counts and sizes are the default-branch tree at scan time, not a pinned
-  commit; they can change.
-- Licence is the repository's declared licence (`none` when GitHub reports
-  none), not a per-file statement.
+- That the files are CATIA saves. `cadmpeg/cadmpeg`, for example, has synthetic fixtures.
+- How many are copies of a corpus part: the corpus manifest has no blob ids. The 9,917
+  files have 9,428 different blobs inside their repositories.
+- Repositories that no search returned, other branches than the default one, and held-out
+  copies stored in Git LFS, whose blob id is the one of the pointer.
+- The licence of each file. The column has the licence that GitHub reports for the
+  repository.
+
+N-504 (#885) read files of 49 of these repositories to measure their revisions. They are the
+ones in `n504-public-pairs.csv`, and they can no longer be a held-out set.
 
 ## Reopen criterion (ADR-0008)
 
-Reopen when the owner wants a repository admitted to the corpus (ADR-0005),
-or when a new code-search query or indexing change surfaces a repository not
-in this list.
-
-## Sources
-
-- `docs/evidence/data/n806-public-catpart-repos.csv` -- the four candidates.
-- `scripts/triage/n806_tree_scan.sh` -- the tree scan as run.
-- `manifests/corpus-manifest.csv` -- the repositories excluded as ours.
-- `docs/evidence/data/phase4-heldout-candidates-census.csv` -- the excluded
-  held-out v2 pool.
+Reopen when the owner wants more of these repositories in the corpus or in a new held-out
+set.
