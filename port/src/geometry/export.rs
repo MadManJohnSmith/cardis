@@ -632,8 +632,12 @@ pub fn build_export(path: &str, out_path: &str) -> Result<ExportSummary, ExportE
 /// segments, **never** a surface), which keeps the original
 /// classification only when the part has no displayable carrier.
 /// Priority is facets > a5 surface > grid > display carriers.
+///
+/// The readers walk the store in file order, so a file that keeps a
+/// stream in several pieces is put back in one piece first (N-265,
+/// #1147). Byte offsets in the summary then refer to those bytes.
 pub fn export_data(data: &[u8]) -> Result<ExportOutcome, ExportError> {
-    let mut outcome = export_routes(data)?;
+    let mut outcome = export_routes(&crate::stream_pieces::in_one_piece(data))?;
     outcome.summary.quality = Some(quality_block(&outcome.summary));
     Ok(outcome)
 }
@@ -1865,6 +1869,15 @@ fn export_store(
                 ),
             ),
         );
+    }
+    if unread > 0 && composite::declares_more_elements(data, span, flat.len()) {
+        // The store declares more elements than its pool holds and the
+        // clean reader left records unread: their references may point past
+        // the pool. The composite decode gets the store; where its law does
+        // not cover it, the clean mesh stands (N-265, #1147).
+        if let Ok(outcome) = export_composite_store(data, span, ordinal, &groups, &kinds, true) {
+            return Ok(outcome);
+        }
     }
     let soup = facets::decode_soup(&flat, &lex, &scan);
 

@@ -341,6 +341,12 @@ def find_list_node(data, lo: int, hi: int):
     return best
 
 
+def declares_more_elements(data, span, pool_size: int) -> bool:
+    """True when the list node declares more elements than the pool holds."""
+    node = find_list_node(data, span.body_lo, span.body_hi)
+    return node is not None and node[1] > pool_size
+
+
 def layout(payload: bytes, element_count: int):
     """Region layout after the zero block (P1t corrected, stage 3b).
 

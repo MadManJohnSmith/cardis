@@ -679,6 +679,13 @@ fn find_list_node(data: &[u8], lo: usize, hi: usize) -> Option<(usize, usize, u3
     best
 }
 
+/// True when the list node declares more elements than the pool holds —
+/// the twin's ``declares_more_elements``.
+pub fn declares_more_elements(data: &[u8], span: &StoreSpan, pool_size: usize) -> bool {
+    find_list_node(data, span.body_lo, span.body_hi)
+        .is_some_and(|(_, _, elements, _)| elements as usize > pool_size)
+}
+
 /// Region layout after the zero block (P1t corrected, stage 3b) — the
 /// twin's ``layout``. The 2-bit table spans exactly
 /// ``ceil(element_count / 4)`` bytes after the zero block, then the
