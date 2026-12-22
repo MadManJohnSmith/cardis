@@ -1123,6 +1123,20 @@ def _overlaps_span(reach, lo: int, hi: int) -> bool:
     return i > 0 and ends[i - 1] > lo
 
 
+def unread_headers(data, lo: int, hi: int, spans) -> int:
+    """Facet headers of any form in ``[lo, hi)`` that no span of ``spans`` covers.
+
+    With the spans of every accepted record these are the records that stay
+    unread. The candidate counts of the two readers cannot tell: each one
+    counts headers that the other accepted.
+    """
+    reach = _span_reach(spans)
+    found = set(facet_headers(data, lo, hi))
+    for pattern in (STRIP_RE, EXTENDED_ESCAPED_TY_RE, EXTENDED_ESCAPED_B4_RE):
+        found.update(m.start() for m in pattern.finditer(data, lo, hi))
+    return sum(not _overlaps_span(reach, o, o + 1) for o in found)
+
+
 def _short_record_spans(data, lo, hi, records):
     """(start, end) spans of the accepted short records.
 

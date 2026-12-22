@@ -321,6 +321,7 @@ QUALITY_DECLINED_CLASSES = (
     WARN_EXTENDED_DECLINED,
     WARN_PRIMARY_SKIP,
     WARN_GRID_REFUSED,
+    WARN_UNRESOLVED_FAMILY,
 )
 QUALITY_FILTERED_CLASSES = (
     WARN_EXTENDED_FILTERED,
@@ -1397,7 +1398,7 @@ def _export_store(
             unclassified.no_pool_error(data, span, kinds),
             track_faces=track_faces,
         )
-    lex = facets.lex_rank_map(flat)
+    lex = facets.reference_order(data, span.body_lo, span.body_hi, flat)
     # The store-width context is bounded to the clean store class (#35,
     # 2026-11-10): composite stores never reach this line — they took
     # the composite path above — so the class knowledge this decode
@@ -1407,6 +1408,32 @@ def _export_store(
         span.body_lo,
         span.body_hi,
         clean_store=True,
+    )
+    # The short-form walk above only discovers 4-byte headers.  The SAME
+    # store body can carry multi-primitive records with 5/6-byte headers
+    # (0x43/45/46/4b/4d/4e/47/4f); the composite reader already decodes
+    # them, so reuse it instead of copying its law.  Its accepted spans
+    # never overlap a short record this walk shipped.
+    short_spans = tuple((rec.offset, rec.end) for rec in scan.records)
+    extended, _ = composite.parse_extended_facet_records(
+        data,
+        span.body_lo,
+        span.body_hi,
+        element_count=len(flat),
+        elements=[(0, flat[i]) for i in lex],
+        shipped_spans=short_spans,
+    )
+    unread = composite.unread_headers(
+        data,
+        span.body_lo,
+        span.body_hi,
+        (*short_spans, *((rec.offset, rec.end) for rec in extended)),
+    )
+    scan = dataclasses.replace(
+        scan,
+        candidates=len(scan.records) + len(extended) + unread,
+        extended=tuple(extended),
+        unresolved_candidates=unread,
     )
     beyond = max((max(rec.refs, default=-1) for rec in scan.records), default=-1)
     if beyond >= len(flat):
@@ -1486,14 +1513,21 @@ def _export_store(
         warnings.append(
             {
                 "class": WARN_UNRESOLVED_FAMILY,
-                "detail": "facet records of families whose primitive "
-                "reading G3 has not pinned: "
-                f"{_marker_names(scan.skipped_markers) or 'none'}"
-                f"; unparseable header candidates: "
-                f"{scan.unresolved_candidates} (G3 open questions 3-5; "
-                "in-pool loops of these markers still decode under the "
-                "structural strip reading, without the pinned winding "
-                "check)",
+                "detail": f"{scan.unresolved_candidates} unparseable "
+                "facet header candidates; unexported families: "
+                f"{_marker_names(scan.skipped_markers) or 'none'} "
+                "(G3 open questions 3-5; in-pool loops of these markers "
+                "still decode under the structural strip reading, without "
+                "the pinned winding check)",
+            }
+        )
+
+    if soup.extended_refused:
+        warnings.append(
+            {
+                "class": WARN_EXTENDED_DECLINED,
+                "detail": f"{soup.extended_refused} extended-header "
+                "records declined by the manifold guard",
             }
         )
 
@@ -1508,7 +1542,7 @@ def _export_store(
         "origin_kind": span.origin_kind,
         "pool_group_count": len(groups),
         "facet_candidate_count": scan.candidates,
-        "facet_record_count": len(scan.records),
+        "facet_record_count": len(scan.records) + len(scan.extended),
         "degenerate_triangle_count": soup.degenerate_skipped,
         "mesh": {
             "edge_count": stats.edge_count,

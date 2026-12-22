@@ -70,3 +70,20 @@ def test_dup_pin_grids_and_untrimmed_surfaces() -> None:
     )
     assert grid_only["status"] == "inferred"
     assert grid_only["inferred_grid_meshes"] == 2
+
+
+def test_unresolved_facet_candidates_make_it_partial() -> None:
+    q = export.quality_block(
+        _summary(
+            warnings=[
+                {
+                    "class": export.WARN_UNRESOLVED_FAMILY,
+                    "detail": "2 unparseable facet header candidates; "
+                    "unexported families: none",
+                }
+            ]
+        )
+    )
+    assert q["status"] == "partial"
+    assert q["declined"] == {export.WARN_UNRESOLVED_FAMILY: 2}
+    assert q["declined_total"] == 2
