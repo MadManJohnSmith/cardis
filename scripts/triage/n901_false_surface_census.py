@@ -292,8 +292,11 @@ def census_part(job: tuple[str, str, str]) -> dict[str, Any]:
     render = solid.render_exact_solid_step
 
     def spy(vertices, groups, surfaces, **options):
-        seen[:] = [(vertices, groups, surfaces)]
-        return render(vertices, groups, surfaces, **options)
+        out = render(vertices, groups, surfaces, **options)
+        # A later try that the writer refuses does not count (#1217).
+        if out.refusal is None:
+            seen[:] = [(vertices, groups, surfaces)]
+        return out
 
     def stop(*_: object) -> None:
         raise TimeoutError
