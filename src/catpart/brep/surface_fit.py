@@ -391,8 +391,6 @@ CYL_REJECT_UNDECIDED_SENSE = True
 #: axis gives way to one whose edges do not: no tessellator draws such a chord.
 CYL_AMBIGUOUS_POINTS = 16
 CYL_MAX_EDGE_TURN_DEG = 90.0
-#: Residuals of two cylinders that differ by less are equal.
-CYL_EXACT_TIE_MM = 1e-9
 #: N-443: the vertices of a file are f32, so a residual under this many f32
 #: steps, or under the floor, does not tell two surfaces apart.
 FILE_NOISE_STEPS = 6.0
@@ -1683,8 +1681,7 @@ def fit_cylinder_group(
     are verified exactly on every vertex.  A decoded circle match can
     promote the winner to ``decoded``.  A face of at most
     :data:`CYL_AMBIGUOUS_POINTS` vertices first leaves out the cylinders whose
-    facet edges turn too far (:func:`_facet_sag`), unless all of them do.  Among
-    cylinders with the same residual, the one closest to the facets wins.
+    facet edges turn too far (:func:`_facet_sag`), unless all of them do.
     """
 
     triangles, _refs = _group_triangles(vertices, group)
@@ -1825,20 +1822,11 @@ def fit_cylinder_group(
     if ambiguous and not (winner.decoded or winner.confirmed):
         # The sag of a chord is r (1 - cos(turn / 2)).
         limit = 1.0 - math.cos(math.radians(CYL_MAX_EDGE_TURN_DEG / 2.0))
-        sags = [
-            (_facet_sag(triangles, fit.axis, fit.origin, fit.radius, centroid), fit)
-            for fit in candidates
-        ]
-        kept = [(sag, fit) for sag, fit in sags if sag <= limit * fit.radius]
-        if kept:
-            # Several cylinders pass exactly through five vertices, and then
-            # only rounding tells their residuals apart.  Two seeds that reach
-            # one cylinder keep their order.
-            least, winner = kept[0]
-            best_mm = winner.max_mm
-            for sag, fit in kept[1:]:
-                if fit.max_mm <= best_mm + CYL_EXACT_TIE_MM and sag < least - EARLY_EXIT_MM:
-                    least, winner = sag, fit
+        for fit in candidates:
+            sag = _facet_sag(triangles, fit.axis, fit.origin, fit.radius, centroid)
+            if sag <= limit * fit.radius:
+                winner = fit
+                break
     return FaceSurface(
         entity="CYLINDRICAL_SURFACE",
         params={

@@ -145,32 +145,6 @@ def test_an_exact_cylinder_wins_over_a_thin_one_closer_to_its_facets():
     assert surface.params["radius"] == pytest.approx(10.0, abs=1e-9)
 
 
-def test_five_vertices_take_the_cylinder_closest_to_the_facets(monkeypatch):
-    # Three vertices on one end of a fillet and two on the other. Five points
-    # lie exactly on several cylinders, so the residual says nothing.
-    ends = [((0, 30, 80), (-1.0, -0.5, -1.0)), ((0, 80), (0.9, 0.2))]
-    vertices = [
-        (math.cos(math.radians(a)), math.sin(math.radians(a)), z)
-        for angles, heights in ends
-        for a, z in zip(angles, heights, strict=True)
-    ]
-    group = FaceGroup(
-        face_id=0,
-        component_id=0,
-        triangles=((0, 1, 3), (1, 4, 3), (1, 2, 4)),
-        provenance="record",
-    )
-
-    def radius():
-        axes = ((0.0, 0.0, 1.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
-        return surface_fit.fit_cylinder_group(vertices, group, neighbor_axes=axes).params["radius"]
-
-    assert radius() == pytest.approx(1.0, abs=1e-9)
-    # Rounding alone chooses another one, so this face shows the case.
-    monkeypatch.setattr(surface_fit, "CYL_EXACT_TIE_MM", 0.0)
-    assert radius() != pytest.approx(1.0, abs=1e-3)
-
-
 def test_a_large_face_is_only_split(monkeypatch):
     tried = []
     ladder = surface_fit._fit_curved_ladder

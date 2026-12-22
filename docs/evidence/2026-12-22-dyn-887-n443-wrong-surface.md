@@ -27,8 +27,11 @@ surfaces?
 2. The parts are run before (`4b950a4f`) and after the change with the official
    per-part runner, its Rules 1 to 3 and its limit of 300 s
    [derived: default of `--part-timeout-s`].
-3. The same two runs on the regression sample `dyn126-regression-200`.
-4. `n443_whole_faces_in_file.py` takes every face of both samples that the change
+3. The same two runs on three more lists: the regression sample
+   `dyn126-regression-200`, the exact parts of the official run dyn-890, and the
+   parts of dyn-886 that miss a surface only because of the split. Here the run
+   before the change is `main` at `1e72db04` for the last two.
+4. `n443_whole_faces_in_file.py` takes every face of the first two lists that the change
    reads as one cone, sphere or torus where the split gave several surfaces, and
    looks for it among the exact surfaces that the file stores (E5 records).
 
@@ -105,7 +108,7 @@ them.
 
 ## The three causes and the change
 
-All three are in `src/catpart/brep/surface_fit.py`. No tolerance, rule or limit
+These three are in `src/catpart/brep/surface_fit.py`. No tolerance, rule or limit
 changed.
 
 - **The split came before the curved surfaces.** `refine_face_groups` tried a
@@ -120,11 +123,21 @@ changed.
   inside the tolerance. But the facet edges cut right through the wrong one. A face
   with 16 vertices or fewer now leaves out a cylinder when one of its facet edges
   turns more than 90° about the axis, and takes the one with the smallest residual
-  among the rest. Five vertices lie exactly on several cylinders. Then the residuals
-  are equal, and the cylinder closest to the facets wins.
+  among the rest.
 - **The torus search started from the centroid of the face.** That is far from
   the axis of a bend or a fillet. When the two older searches fail, a third one
   takes the axis from the centre of the mesh rows.
+
+### The axis of a sphere
+
+A fourth change is in the writer, `src/catpart/brep/exact_solid.py`. It placed every
+sphere on the axis +Z. The round bottom of a hole along X has a rim that passes
+through both poles of that axis, and OCCT then took the other half of the ball.
+Before, the split wrote that bottom as flat facets, so the fault did not show. The
+first version of this change lost three exact parts that way: `a404256f8d3d`,
+`bda049b6795a` and `9864e388e223`. The regression sample has none of them. Now the
+writer keeps +Z unless the rim is near a pole, and then takes the axis whose poles are
+farthest from it. The three are exact again, and their round bottom is one sphere.
 
 ### When the whole face is not taken
 

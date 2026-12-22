@@ -11,7 +11,7 @@ Committed inputs, which ``--from-run DIR`` writes from the raw runs:
   entity that the whole-face attempt gave after the change, compared with the
   surfaces stored in the file (``n443_whole_faces_in_file.py``).
 
-``DIR`` holds ``before94``, ``after94``, ``before200``, ``after200`` (runner
+``DIR`` holds ``beforeN`` and ``afterN`` for each N of :data:`SAMPLES` (runner
 JSONL files), and ``edges`` and ``whole`` (one JSON file per part).
 
 Outputs: ``docs/evidence/data/dyn-887-n443-wrong-surface.csv`` and the table
@@ -47,7 +47,12 @@ EDGES = DATA / "dyn-887-n443-refused-edges.csv"
 WHOLE = DATA / "dyn-887-n443-whole-faces.csv"
 BEGIN = "<!-- dyn-887:result-table:begin (written by the builder from the CSVs; do not edit) -->"
 END = "<!-- dyn-887:result-table:end -->"
-SAMPLES = {"94": "edge-spline-exceeded", "200": "dyn126-regression-200"}
+SAMPLES = {
+    "94": "edge-spline-exceeded",
+    "20": "unfitted-faces, wrong split",
+    "200": "dyn126-regression-200",
+    "739": "exact in dyn-890",
+}
 PART_FIELDS = ("sha12", "sample", "before_status", "before_cause", "after_status", "after_cause", "change")
 #: The rule-3 vertex budget (ADR-0006), only to count edges in the table.
 BUDGET_MM = 1e-3
