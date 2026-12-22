@@ -389,9 +389,9 @@ fn max_with_one(values: impl IntoIterator<Item = f64>) -> f64 {
 
 /// The twin's ``records`` dict: record id -> ``(class & 0xff, payload)``,
 /// iterated in insertion (scan) order.
-struct Records<'a> {
-    order: Vec<u32>,
-    map: HashMap<u32, (u8, &'a [u8])>,
+pub(crate) struct Records<'a> {
+    pub(crate) order: Vec<u32>,
+    pub(crate) map: HashMap<u32, (u8, &'a [u8])>,
 }
 
 impl<'a> Records<'a> {
@@ -444,7 +444,7 @@ fn records_in<'a>(data: &'a [u8], container: &str) -> Option<Records<'a>> {
     Some(records)
 }
 
-fn decode_records(records: &Records<'_>) -> Option<PlanarBodyMesh> {
+pub(crate) fn decode_records(records: &Records<'_>) -> Option<PlanarBodyMesh> {
     let mut candidates: Vec<(u32, Vec<u32>)> = Vec::new();
     for candidate in linked_bodies(records) {
         if !candidates.contains(&candidate) {
