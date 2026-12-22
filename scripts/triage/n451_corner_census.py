@@ -9,8 +9,12 @@ limit that N-401 had, before #1099 added the rounding term to the fit envelope.
 It edits no decoder and opens only the 18 Dev parts of the list.
 
     python scripts/triage/n451_corner_census.py --corpus-root DIR --part 28a7585a1d91 --out rows/
-    python scripts/triage/n451_corner_census.py --merge rows/   # write the CSV and the note table
+    python scripts/triage/n451_corner_census.py --merge rows/ --earlier old-rows/
     python scripts/triage/n451_corner_census.py --check         # the table is the CSV; no corpus
+
+``--merge`` writes the CSV and the table of the note. Some parts stop today
+before their corners are read. ``--earlier`` has their rows from a checkout that
+still reached them, and ``refits_code`` says which one.
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ import csv
 import hashlib
 import io
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -37,8 +42,9 @@ PARTS = (
     "a7aef50eedd7 b6a5ecc5f1a0 c0b2614649da d1dae6aa80a0 e1e7f5f056ee e7fe38a146ee"
 ).split()
 # n401: the result of N-401. now: the refusal of the emitter today, or
-# ``step`` when it writes one (not validated here). refits: every corner and
-# edge anchor. refused / refused_n401: with each limit. kept_seed: the corner
+# ``step`` when it writes one (not validated here). refits_code: the last commit
+# in ``src/catpart`` of the checkout that gave the columns after it. refits:
+# every corner and edge anchor. refused / refused_n401: with each limit. kept_seed: the corner
 # stays where the file has it, because the refit would move it too far.
 # worst_kept_shift_mm: the largest move so avoided. worst_excess_mm: how far
 # the refused_n401 corners were over that limit.
@@ -47,6 +53,7 @@ FIELDS = (
     "path",
     "n401",
     "now",
+    "refits_code",
     "refits",
     "refused_n401",
     "worst_excess_mm",
@@ -60,7 +67,11 @@ def dev_part(sha12: str, corpus_root: Path) -> tuple[str, Path]:
     if sha12 not in PARTS:
         raise SystemExit(f"n451: {sha12} is not in the list of the issue")
     for row in read_csv(MANIFEST):
-        if row["split"] == "dev" and row["kind"] == "part" and row["sha256"][:12] == sha12:
+        if (
+            row["split"] == "dev"
+            and row["kind"] == "part"
+            and row["sha256"][:12] == sha12
+        ):
             path = corpus_root / row["local_path"]
             if hashlib.sha256(path.read_bytes()).hexdigest() != row["sha256"]:
                 raise SystemExit(f"n451: {path} is not the file of the manifest")
@@ -75,7 +86,10 @@ def measure(sha12: str, corpus_root: Path) -> dict[str, str]:
     from catpart.brep import exact_solid
 
     name, path = dev_part(sha12, corpus_root)
-    accept, limit_of = exact_solid._accept_corner_refit, exact_solid._corner_residual_limit
+    accept, limit_of = (
+        exact_solid._accept_corner_refit,
+        exact_solid._corner_residual_limit,
+    )
     old_limits: list[float] = []
     excess: list[float] = []
     kept: list[float] = []
@@ -87,7 +101,9 @@ def measure(sha12: str, corpus_root: Path) -> dict[str, str]:
         exact_solid.CORNER_FIT_ENVELOPE_ROUNDING = True
         return limit_of(surfaces, seed)
 
-    def counted(solved: Any, seed: Any, shift_limit: float, residual_limit: float) -> Any:
+    def counted(
+        solved: Any, seed: Any, shift_limit: float, residual_limit: float
+    ) -> Any:
         nonlocal refits, refused
         refits += 1
         old_limit = old_limits.pop()
@@ -110,6 +126,13 @@ def measure(sha12: str, corpus_root: Path) -> dict[str, str]:
         "path": name,
         "n401": before["refusal"] or before["status"],
         "now": (export.refusal or "step").split(":")[0],
+        "refits_code": subprocess.run(
+            ["git", "log", "-1", "--format=%h", "--abbrev=8", "--", "src/catpart"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip(),
         "refits": str(refits),
         "refused_n401": str(len(excess)),
         "worst_excess_mm": f"{max(excess):.3g}" if excess else "",
@@ -119,17 +142,28 @@ def measure(sha12: str, corpus_root: Path) -> dict[str, str]:
     }
 
 
+def load(directory: Path, sha12: str) -> dict[str, str]:
+    return json.loads((directory / f"{sha12}.json").read_text(encoding="utf-8"))
+
+
 def summary(rows: list[dict[str, str]]) -> str:
     def total(name: str) -> int:
         return sum(int(row[name]) for row in rows)
 
-    out = ["| emitter today | parts | corner refits | refused by the N-401 limit | refused today | corner kept |"]
+    out = [
+        "| emitter today | parts | corner refits | refused by the N-401 limit | refused today | corner kept |"
+    ]
     out.append("|---|---:|---:|---:|---:|---:|")
     for now in sorted({row["now"] for row in rows}):
         some = [row for row in rows if row["now"] == now]
-        counts = [sum(int(row[name]) for row in some) for name in ("refits", "refused_n401", "refused", "kept_seed")]
+        counts = [
+            sum(int(row[name]) for row in some)
+            for name in ("refits", "refused_n401", "refused", "kept_seed")
+        ]
         out.append(f"| `{now}` | {len(some)} | " + " | ".join(map(str, counts)) + " |")
-    counts = [total(name) for name in ("refits", "refused_n401", "refused", "kept_seed")]
+    counts = [
+        total(name) for name in ("refits", "refused_n401", "refused", "kept_seed")
+    ]
     out.append(f"| all | {len(rows)} | " + " | ".join(map(str, counts)) + " |")
     return "\n".join(out)
 
@@ -162,6 +196,9 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--part", help="measure one part (sha12)")
     mode.add_argument("--merge", type=Path, help="join the rows of --part")
     mode.add_argument("--check", action="store_true", help="compare, write nothing")
+    parser.add_argument(
+        "--earlier", type=Path, help="with --merge: rows of an earlier checkout"
+    )
     parser.add_argument("--corpus-root", type=Path, default=ROOT)
     parser.add_argument("--out", type=Path, help="with --part: directory of the row")
     args = parser.parse_args(argv)
@@ -174,14 +211,24 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(row))
         return 0
     if args.merge:
-        rows = [json.loads((args.merge / f"{sha}.json").read_text(encoding="utf-8")) for sha in PARTS]
+        rows = [load(args.merge, sha) for sha in PARTS]
+        for row in rows:
+            if (
+                row["refits"] == "0"
+                and args.earlier
+                and (args.earlier / f"{row['sha12']}.json").is_file()
+            ):
+                row |= load(args.earlier, row["sha12"]) | {"now": row["now"]}
         CSV.write_text(render_csv(rows), encoding="utf-8")
     rows = read_csv(CSV)
     note = NOTE.read_text(encoding="utf-8")
     want = splice(note, summary(rows))
     if args.check:
         if [row["sha12"] for row in rows] != PARTS or want != note:
-            print("dyn-892: FAIL, the CSV or the table of the note is not right", file=sys.stderr)
+            print(
+                "dyn-892: FAIL, the CSV or the table of the note is not right",
+                file=sys.stderr,
+            )
             return 1
         print(f"dyn-892: ok, {len(rows)} row(s)")
         return 0
