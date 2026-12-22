@@ -3477,24 +3477,6 @@ def fit_torus_group(
         candidates.append(candidate)
         if candidate.max_mm <= EARLY_EXIT_MM:
             break
-    if not candidates and TORUS_SEED_FROM_RINGS:
-        # The ordinary path starts with the axis through the centroid, which
-        # is wrong for a fillet or a bend: start again from the mesh rows.
-        for seed in seeds:
-            for circle_seed in _torus_ring_seeds(centered, seed):
-                candidate = _torus_candidate(
-                    centered,
-                    triangles,
-                    seed,
-                    centroid,
-                    lm_points=lm_points,
-                    circle_seed=circle_seed,
-                )
-                if candidate is not None and allowed(candidate):
-                    candidates.append(candidate)
-                    break
-            if candidates and candidates[-1].max_mm <= EARLY_EXIT_MM:
-                break
     if not candidates:
         # Recovery only after the ordinary path failed: the tube-circle
         # scan fixes the axis line (not just its direction) and the
@@ -3519,6 +3501,25 @@ def fit_torus_group(
                 continue
             candidates.append(candidate)
             if candidate.max_mm <= EARLY_EXIT_MM:
+                break
+    if not candidates and TORUS_SEED_FROM_RINGS:
+        # Both paths can miss a coarse bend, whose axis is far from the
+        # centroid and whose facets are far from the tube: start again from
+        # the mesh rows.
+        for seed in seeds:
+            for circle_seed in _torus_ring_seeds(centered, seed):
+                candidate = _torus_candidate(
+                    centered,
+                    triangles,
+                    seed,
+                    centroid,
+                    lm_points=lm_points,
+                    circle_seed=circle_seed,
+                )
+                if candidate is not None and allowed(candidate):
+                    candidates.append(candidate)
+                    break
+            if candidates and candidates[-1].max_mm <= EARLY_EXIT_MM:
                 break
     if not candidates:
         return None
