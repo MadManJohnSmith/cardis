@@ -240,6 +240,32 @@ def judge(vertices, faces: list[tuple[Any, tuple[str, dict] | None, Any]], store
 # --- the parts ----------------------------------------------------------------
 
 
+def masked_plane(payload: bytes):
+    """Origin and axes of a plane record that ``e5_planar`` does not read, or None.
+
+    Byte 25 is a mask of the six numbers of the U and V axes that are zero and
+    left out.  Without these records a real flat would count as a facet.
+    """
+    import struct
+
+    if len(payload) < 74 or payload[0] != 0x80 or payload[25] > 0x3F:
+        return None
+    absent = payload[25]
+    count = 6 - absent.bit_count()
+    if len(payload) != 74 + 8 * count:
+        return None
+    values = iter(struct.unpack_from(f"<{count + 2}d", payload, 26))
+    axes = [0.0 if absent >> bit & 1 else next(values) for bit in range(6)]
+    u, v = axes[:3], axes[3:]
+    if tuple(values) != (1.0, 1.0) or not all(map(math.isfinite, axes)):
+        return None
+    if abs(math.hypot(*u) - 1.0) > 1e-9 or abs(math.hypot(*v) - 1.0) > 1e-9:
+        return None
+    if abs(sum(a * b for a, b in zip(u, v, strict=True))) > 1e-9:
+        return None
+    return struct.unpack_from("<3d", payload, 1), u, v
+
+
 def stored_surfaces(data: bytes) -> list[tuple[str, dict]]:
     import struct
 
@@ -251,7 +277,7 @@ def stored_surfaces(data: bytes) -> list[tuple[str, dict]]:
     found = {}
     for record_class, payload in (e5._record_index(data) or {}).values():
         basis = None
-        if record_class == 0xC8 and (basis := e5._plane_basis(payload)):
+        if record_class == 0xC8 and (basis := e5._plane_basis(payload) or masked_plane(payload)):
             surface = "plane", {"origin": basis[0], "normal": cross(basis[1], basis[2])}
         elif record_class == 0xC9 and (basis := e5._cylinder_basis(payload)):
             axis = cross(basis[1], basis[2])

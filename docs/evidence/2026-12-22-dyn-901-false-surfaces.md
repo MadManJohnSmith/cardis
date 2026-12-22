@@ -25,7 +25,10 @@ of Rule 3, because each of the two surfaces can be 1e-3 mm off.
 
 The count is a lower bound. A triangle takes the nearest of the stored surfaces
 that go through it, and a face with a triangle that no record explains is not
-judged.
+judged. `e5_planar` does not read every form of the plane record, so the script
+reads the others with their law: byte 25 is a mask of the numbers of the two axes
+that are zero and left out. Without that, only 347 parts of `main` had every face
+read as the one of the file, and 49 had a false surface, as now.
 
 ```sh
 python scripts/triage/n901_false_surface_census.py --selftest
@@ -38,7 +41,7 @@ python scripts/triage/n901_false_surface_census.py --check
 The column `main` is the official list of #1184 at `4b950a4f`. The other columns
 are the gains of four open pull requests, each with its own code: #1199 at
 `9d037ff7` (fit the whole face first), #1202 at `26bf5eef` (the surfaces of the
-file), #1205 at `a225d257` (small faces) and #1208 at `3ff0d580` (sphere fit).
+file), #1205 at `a225d257` (small faces) and #1208 at `71ffd6ac` (sphere fit).
 Their parts overlap, so the columns do not add up.
 
 ## Result
@@ -46,16 +49,16 @@ Their parts overlap, so the columns do not add up.
 <!-- dyn-901:result-table:begin (written by the script from the CSVs; do not edit) -->
 | | main | #1199 | #1202 | #1205 | #1208 |
 |---|---:|---:|---:|---:|---:|
-| exact parts read | 517 | 17 | 35 | 7 | 7 |
+| exact parts read | 519 | 17 | 35 | 7 | 7 |
 | parts with a false surface | 49 | 7 | 6 | 3 | 1 |
 | of those, over 0.01 mm | 43 | 2 | 6 | 3 | 0 |
 | of those, over 0.1 mm | 32 | 1 | 1 | 0 | 0 |
-| parts where every face is the one of the file | 347 | 7 | 18 | 2 | 2 |
-| faces | 19506 | 3250 | 2581 | 636 | 364 |
-| faces, the surface of the file | 14340 | 2322 | 2018 | 375 | 351 |
+| parts where every face is the one of the file | 365 | 7 | 18 | 2 | 5 |
+| faces | 19518 | 3250 | 2581 | 636 | 364 |
+| faces, the surface of the file | 14816 | 2350 | 2061 | 414 | 357 |
 | faces, false surface | 2093 | 169 | 117 | 36 | 1 |
-| faces, partly covered | 325 | 78 | 22 | 2 | 0 |
-| faces, not measured | 2748 | 681 | 424 | 223 | 12 |
+| faces, partly covered | 342 | 78 | 22 | 2 | 0 |
+| faces, not measured | 2267 | 653 | 381 | 184 | 6 |
 <!-- dyn-901:result-table:end -->
 
 **The false surfaces are facets.** A stored sphere, torus, cylinder or cone comes
