@@ -270,8 +270,23 @@ def test_bagrep_array_reaches_the_export_block(tmp_path: Path) -> None:
     assert b"element vertex 0\n" in out.read_bytes()
 
 
-def test_bagrep_array_gates_are_fail_closed(tmp_path: Path) -> None:
-    # A count-framed block whose clean run does NOT end (a clean f32
+def test_bagrep_array_rejects_colors_and_parses_the_vertex_header() -> None:
+    # C5: a constant-color table is not a point array.
+    color = b"".join(struct.pack("<3f", 0.25, 0.25, 0.25) for _ in range(3))
+    scan = display.scan_part(bagrep_part(struct.pack("<I", 9) + color))
+    assert scan.bagrep_arrays == 0
+    # The measured header (face count, zero, sag) is consumed: points
+    # start after sag, never on it.
+    points = [(1.0, 2.0, 3.0), (4.0, 5.0, 6.0), (7.0, 8.0, 9.0)]
+    floats = b"".join(struct.pack("<3f", *point) for point in points)
+    header = struct.pack("<II", 6, 0) + struct.pack("<f", 0.2)
+    scan = display.scan_part(bagrep_part(struct.pack("<I", 9) + header + floats))
+    assert scan.bagrep_arrays == 1
+    assert scan.bagrep_points == 3
+    assert scan.points == tuple(points)
+
+
+def test_bagrep_array_gates_are_fail_closed(tmp_path: Path) -> None:    # A count-framed block whose clean run does NOT end (a clean f32
     # follows the declared block) is a byte pattern, not an array; a
     # declared count that is not a multiple of three is not a point
     # array.  Neither contributes a bag-rep point: the bag-rep route
@@ -288,10 +303,12 @@ def test_bagrep_array_gates_are_fail_closed(tmp_path: Path) -> None:
     scan = display.scan_part(data)
     assert scan.bagrep_arrays == 0
     assert scan.bagrep_points == 0
-    assert scan.f32_runs == 2
-    assert scan.f32_points == 10
+    # A bare 12-byte run without its record frame is not a point array
+    # (C6): no points, no f32-run source.
+    assert scan.f32_runs == 0
+    assert scan.f32_points == 0
     assert display.SOURCE_BAGREP not in scan.sources
-    assert display.SOURCE_F32_RUNS in scan.sources
+    assert display.SOURCE_F32_RUNS not in scan.sources
 
     # The 100 m display envelope is applied per point: a clean array of
     # out-of-envelope coordinates frames (pool scale allows 1e6) but
@@ -737,14 +754,16 @@ def test_corpus_population_renders_the_decoded_carriers(tmp_path: Path) -> None:
 
 
 def test_empty_scan_f32_run_fallback_opens_container_less_carriers() -> None:
-    # #60: a part whose only geometry is a plain 12-byte-stride f32 run
-    # (no count framing for the bag-rep law, no grid reading, no curve
-    # record) displays the run's points under the measured missing-store
-    # law — the CAAMaiUdfForMfgHole* lever (+2 open) and the 22 further
-    # BLANK rows the same fallback rescues.  The fallback never runs
-    # when any primary carrier decoded (the gates test pins that side).
-    payload = b"".join(
-        struct.pack("<3f", 10.0 * i, 5.0 * i, 1.0 * i) for i in range(1, 8)
+    # #60, reframed by C6: a 12-byte-stride f32 run displays only under its
+    # ``52 00 <n> 01`` record frame.  The frame declares 7 triples and the
+    # run holds exactly 7.
+    payload = (
+        b"\x52\x00"
+        + bytes([7])
+        + b"\x01"
+        + b"".join(
+            struct.pack("<3f", 10.0 * i, 5.0 * i, 1.0 * i) for i in range(1, 8)
+        )
     )
     scan = display.scan_part(bagrep_part(payload))
     assert scan.f32_runs == 1
@@ -754,12 +773,38 @@ def test_empty_scan_f32_run_fallback_opens_container_less_carriers() -> None:
     assert scan.label == "no surface — showing 7 points, 0 curve segments"
 
 
+def test_framed_f32_run_keeps_a_first_point_that_looks_like_a_header_scalar() -> None:
+    # 0.2 is also the usual sag value, but under the frame it is a coordinate.
+    points = ((0.2, 5.0, 1.0), (20.0, 10.0, 2.0), (30.0, 15.0, 3.0), (40.0, 20.0, 4.0))
+    payload = b"\x52\x00\x04\x01" + b"".join(struct.pack("<3f", *point) for point in points)
+    scan = display.scan_part(bagrep_part(payload))
+    assert (scan.f32_runs, scan.f32_points) == (1, 4)
+    assert scan.points[0][0] == struct.unpack("<f", struct.pack("<f", 0.2))[0]
+
+
+def test_f32_run_fallback_rejects_unframed_and_exponent_tables() -> None:
+    # C6: no frame, no points.  A bare run is not a point array.
+    bare = b"".join(struct.pack("<3f", 10.0 * i, 5.0 * i, 1.0 * i) for i in range(1, 8))
+    assert display.scan_part(bagrep_part(bare)).f32_runs == 0
+    # An exponent lookup table keeps a constant mantissa after normalising
+    # by the nearest power of two, even under a valid frame.
+    table = (0.03125, 0.125, 0.5, 2.0, 8.0, 32.0, 128.0, 512.0, 2048.0)
+    framed = (
+        b"\x52\x00"
+        + bytes([3])
+        + b"\x01"
+        + b"".join(struct.pack("<f", value) for value in table)
+    )
+    assert display.scan_part(bagrep_part(framed)).f32_runs == 0
+
+
 def _triples(base: float, count: int) -> bytes:
-    """``count`` distinct 12-byte-stride f32 triples (a fallback run)."""
-    return b"".join(
+    """``count`` distinct 12-byte-stride f32 triples under their record frame."""
+    body = b"".join(
         struct.pack("<3f", base + i, base + 2 * i, base + 3 * i)
         for i in range(1, count + 1)
     )
+    return b"\x52\x00" + bytes([count]) + b"\x01" + body
 
 
 def test_f32_run_fallback_skips_the_parametric_containers() -> None:

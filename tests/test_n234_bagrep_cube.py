@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import itertools
-import math
 import struct
 
 from catpart.geometry import display
@@ -27,22 +25,15 @@ def test_cube_fixture_is_the_17_point_bagrep_array() -> None:
     assert scan.segments == ()
 
 
-def test_cube_fixture_contiguous_eight_triples_form_the_box() -> None:
+def test_cube_fixture_array_starts_after_the_sag_header() -> None:
+    # C5: the point array starts after the sag scalar, never on it (the
+    # old shift read the scalar as the first coordinate).
     data = build_bagrep_cube_fixture()
     first = struct.pack("<3f", *BAGREP_CUBE_POINTS[0])
     gap = BAGREP_CUBE_ARRAY_GAP
     at = data.find(gap + first)
     assert at >= 0
-    # The contiguous run starts one float before the display array: the
-    # gap's last word (-120) plus the first 23 point floats.
-    start = at + len(gap) - 4
-    values = struct.unpack_from("<24f", data, start)
-    points = [tuple(values[i : i + 3]) for i in range(0, 24, 3)]
-    assert len(set(points)) == 8
-    assert all(all(math.isfinite(v) for v in point) for point in points)
-    axes = [sorted({point[axis] for point in points}) for axis in range(3)]
-    assert axes == [[-120.0, 120.0], [-70.0, 70.0], [0.0, 20.0]]
-    assert set(points) == set(itertools.product(*axes))
+    assert struct.unpack_from("<f", data, at + len(gap) - 4)[0] == struct.unpack("<f", struct.pack("<f", 0.2))[0]
 
 
 def test_cube_fixture_exports_no_triangles() -> None:
