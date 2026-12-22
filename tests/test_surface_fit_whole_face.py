@@ -85,7 +85,7 @@ def test_split_still_runs_when_no_single_surface_fits():
     assert {part.provenance for part in groups} == {"record-subsplit"}
 
 
-def test_ambiguous_cylinder_takes_the_one_that_follows_the_facets(monkeypatch):
+def test_ambiguous_cylinder_leaves_out_the_one_its_edges_cut_through(monkeypatch):
     vertices, group = _two_rows_of_an_arc()
 
     def fit():
@@ -97,3 +97,73 @@ def test_ambiguous_cylinder_takes_the_one_that_follows_the_facets(monkeypatch):
     # The residuals alone choose the other one, so this face shows the case.
     monkeypatch.setattr(surface_fit, "CYL_RESOLVE_AMBIGUOUS", False)
     assert fit().params["radius"] == pytest.approx(1.5747, abs=1e-2)
+
+
+def _rings(profile, count=48):
+    """Closed rows of vertices, one per ``(radius, height)`` of the profile."""
+    turn = math.tau / count
+    return _grid_group(
+        [
+            [(r * math.cos(turn * j), r * math.sin(turn * j), z) for j in range(count + 1)]
+            for r, z in profile
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    "profile, entities",
+    [
+        # Three rows always lie on some torus.
+        ([(20, 0), (18, 0), (16, -2)], ["CONICAL_SURFACE", "PLANE"]),
+        ([(20, 0), (18, 0), (16, -1.1547)], ["CONICAL_SURFACE", "PLANE"]),
+        ([(20, 0), (18, 1), (15, 4)], ["CONICAL_SURFACE", "CONICAL_SURFACE"]),
+    ],
+)
+def test_a_ring_and_its_chamfer_in_one_record_stay_two_surfaces(profile, entities):
+    vertices, group = _rings(profile)
+    _groups, fitted = refine_face_groups(vertices, [group], rule1_only=True)
+    assert sorted(surface.entity for surface in fitted.values()) == entities
+
+
+def test_three_even_rows_of_a_fillet_are_one_torus():
+    rows = [math.radians(angle) for angle in (0.0, 45.0, 90.0)]
+    vertices, group = _rings([(20 + 2 * math.cos(v), 2 * math.sin(v)) for v in rows], 24)
+    _groups, fitted = refine_face_groups(vertices, [group], rule1_only=True)
+    (surface,) = fitted.values()
+    assert surface.entity == "TOROIDAL_SURFACE"
+    assert surface.params["major_radius"] == pytest.approx(20.0, abs=1e-6)
+    assert surface.params["minor_radius"] == pytest.approx(2.0, abs=1e-6)
+
+
+def test_an_exact_cylinder_wins_over_a_thin_one_closer_to_its_facets():
+    angles = [math.radians(angle) for angle in (-35.005, -30.0, 30.0, 35.0)]
+    vertices, group = _grid_group(
+        [[(10 * math.sin(a), y, 10 * math.cos(a)) for a in angles] for y in (0.0, 0.8)]
+    )
+    axes = ((0.0, 1.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0))
+    surface = surface_fit.fit_cylinder_group(vertices, group, neighbor_axes=axes)
+    assert surface.params["radius"] == pytest.approx(10.0, abs=1e-9)
+
+
+def test_a_large_face_is_only_split(monkeypatch):
+    tried = []
+    ladder = surface_fit._fit_curved_ladder
+    monkeypatch.setattr(
+        surface_fit,
+        "_fit_curved_ladder",
+        lambda vertices, group, *args: tried.append(group.provenance)
+        or ladder(vertices, group, *args),
+    )
+    corner = [(x, 0.0) for x in range(20)] + [(19.0, z) for z in range(1, 20)]
+    vertices, group = _grid_group([[(x, y, z) for y in range(20)] for x, z in corner])
+    _groups, fitted = refine_face_groups(vertices, [group], rule1_only=True)
+    assert [surface.entity for surface in fitted.values()] == ["PLANE"] * 2
+    assert tried == []
+
+
+def test_ring_seeds_do_not_chain_close_heights_into_one_row():
+    # Twelve vertices, each 9e-5 mm above the one before: no row of three.
+    ramp = [
+        (5.0 * math.cos(0.1 * i), 5.0 * math.sin(0.1 * i), 9e-5 * i) for i in range(12)
+    ]
+    assert surface_fit._torus_ring_seeds(ramp, (0.0, 0.0, 1.0)) == []

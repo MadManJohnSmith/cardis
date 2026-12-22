@@ -386,16 +386,34 @@ CYL_MIN_SENSE_AGREEMENT = 1e-9
 CYL_REJECT_UNDECIDED_SENSE = True
 #: N-443: a face with this few vertices can lie on several cylinders inside
 #: the tolerance (two rows of four points admit a second one about a
-#: transverse axis).  Vertex residuals cannot tell them apart, so every seed
-#: is tried and the cylinder closest to the facet edges wins.
+#: transverse axis).  Every seed is tried, and a cylinder whose facet edges
+#: turn further than :data:`CYL_MAX_EDGE_TURN_DEG` about its axis gives way to
+#: one whose edges do not: no tessellator draws such a chord.
 CYL_AMBIGUOUS_POINTS = 16
+CYL_MAX_EDGE_TURN_DEG = 90.0
+#: N-443: the vertices of a file are f32, so a residual under this many f32
+#: steps, or under the floor, does not tell two surfaces apart.
+FILE_NOISE_STEPS = 6.0
+FILE_NOISE_FLOOR_MM = 5.0e-6
 #: A/B switches for N-443 (the "before" arm sets both false).
 CYL_RESOLVE_AMBIGUOUS = True
 WHOLE_FACE_BEFORE_SPLIT = True
 #: N-443: a facet of a mesh of one curved face turns at most this far from
 #: the surface normal at its own vertices.  The flats of a step can share
-#: their few vertices with a cone, but they turn 90 degrees from it.
+#: their few vertices with a cone, but they turn 90 degrees from it.  Tori that
+#: the file stores reach 33 degrees here (dyn-887).
 WHOLE_FACE_MAX_TURN_DEG = 45.0
+#: One flat cell of a cone or a sphere has four vertices, and a few more where a
+#: neighbour adds them.  A flat region with more vertices is a plane of the
+#: model.  A torus is not judged by this: the strip at the top of its tube is
+#: flat.
+WHOLE_FACE_MAX_FLAT_POINTS = 8
+#: Three rows of vertices always lie on some torus.  They count as one only
+#: when both steps between them turn the same angle, within this ratio, as the
+#: steps of a tessellated tube do.
+WHOLE_FACE_MAX_STEP_RATIO = 1.1
+#: The whole-face attempt is for coarse meshes: a larger face is only split.
+WHOLE_FACE_MAX_POINTS = 512
 
 #: Sentinel distinguishing "not precomputed" from a precomputed ``None``.
 _UNSET = object()
@@ -1611,6 +1629,13 @@ def _circle_confirmation(
     return confirmed, decoded, exact
 
 
+def _file_noise_mm(points: list[Point3], tol_mm: float) -> float:
+    """The largest residual that the f32 vertices of a file can explain."""
+
+    step = math.ldexp(1.0, math.frexp(max(_coord_magnitude(points), 1e-30))[1] - 24)
+    return min(tol_mm, max(FILE_NOISE_FLOOR_MM, FILE_NOISE_STEPS * step))
+
+
 def _facet_sag(
     triangles: list[tuple[Point3, Point3, Point3]],
     axis: Point3,
@@ -1620,8 +1645,8 @@ def _facet_sag(
 ) -> float:
     """Largest distance from a facet edge's midpoint to the cylinder.
 
-    A tessellator keeps its chords close to the surface, so of two cylinders
-    through the same vertices the real one has the smaller sag.
+    A chord that turns by ``t`` about the axis has a sag of
+    ``radius * (1 - cos(t / 2))``.
     """
 
     worst = 0.0
@@ -1655,8 +1680,8 @@ def fit_cylinder_group(
     :data:`LARGE_GROUP_POINTS` run the LM on a representative subset and
     are verified exactly on every vertex.  A decoded circle match can
     promote the winner to ``decoded``.  A face of at most
-    :data:`CYL_AMBIGUOUS_POINTS` vertices tries every seed and, without such
-    a match, takes the cylinder with the smallest :func:`_facet_sag`.
+    :data:`CYL_AMBIGUOUS_POINTS` vertices first leaves out the cylinders whose
+    facet edges turn too far (:func:`_facet_sag`), unless all of them do.
     """
 
     triangles, _refs = _group_triangles(vertices, group)
@@ -1795,14 +1820,13 @@ def fit_cylinder_group(
     )
     winner = candidates[0]
     if ambiguous and not (winner.decoded or winner.confirmed):
-        winner = min(
-            candidates,
-            # Two seeds of one cylinder differ by float noise: keep their order.
-            key=lambda fit: round(
-                _facet_sag(triangles, fit.axis, fit.origin, fit.radius, centroid),
-                6,
-            ),
-        )
+        # The sag of a chord is r (1 - cos(turn / 2)).
+        limit = 1.0 - math.cos(math.radians(CYL_MAX_EDGE_TURN_DEG / 2.0))
+        for fit in candidates:
+            sag = _facet_sag(triangles, fit.axis, fit.origin, fit.radius, centroid)
+            if sag <= limit * fit.radius:
+                winner = fit
+                break
     return FaceSurface(
         entity="CYLINDRICAL_SURFACE",
         params={
@@ -3173,12 +3197,12 @@ def _torus_ring_seeds(
     e1, e2 = frame
     local = sorted((_dot(p, axis), _dot(p, e1), _dot(p, e2)) for p in centered)
     rings: list[list[tuple[float, float]]] = []
-    previous = -math.inf
+    first = -math.inf
     for height, u, v in local:
-        if height - previous > TORUS_RING_HEIGHT_MM:
+        if height - first > TORUS_RING_HEIGHT_MM:
             rings.append([])
+            first = height
         rings[-1].append((u, v))
-        previous = height
     rings.sort(key=len, reverse=True)
     seeds: list[tuple[float, float, float, float, float]] = []
     for ring in rings[:TORUS_RING_SEEDS]:
@@ -5846,6 +5870,63 @@ def _facets_follow(
     return True
 
 
+def _even_tube_steps(surface: FaceSurface, points: list[Point3]) -> bool:
+    """Whether a torus with three rows of vertices has two equal steps.
+
+    With more rows the residual already checks the torus.
+    """
+
+    axis = _point(surface.params["axis"])
+    origin = _point(surface.params["origin"])
+    major = float(surface.params["major_radius"])  # type: ignore[arg-type]
+    angles: list[float] = []
+    for point in points:
+        delta = _sub(point, origin)
+        height = _dot(delta, axis)
+        radius = _norm(_sub(delta, _scale(axis, height)))
+        angles.append(math.atan2(height, radius - major))
+    angles.sort()
+    rows = [angles[0]]
+    for angle in angles:
+        if angle - rows[-1] > math.radians(1.0):
+            rows.append(angle)
+    if len(rows) > 1 and rows[0] + math.tau - rows[-1] <= math.radians(1.0):
+        rows.pop()
+    if len(rows) != 3:
+        return len(rows) > 3
+    steps = [rows[1] - rows[0], rows[2] - rows[1], rows[0] + math.tau - rows[2]]
+    steps.sort()
+    return steps[1] <= WHOLE_FACE_MAX_STEP_RATIO * steps[0]
+
+
+def _is_one_curved_face(
+    surface: FaceSurface,
+    points: list[Point3],
+    triangles: list[tuple[Point3, Point3, Point3]],
+    components: list[list[int]],
+    noise_mm: float,
+) -> bool:
+    """Whether the mesh, and not only its vertices, looks like ``surface``.
+
+    ``components`` are the parts of the split at the sharp dihedrals.  A flat
+    ring and its chamfer have all their vertices on a torus, so the vertices
+    are not enough to join them.
+    """
+
+    if not _facets_follow(surface, triangles):
+        return False
+    if surface.entity == "TOROIDAL_SURFACE":
+        return _even_tube_steps(surface, points)
+    for component in components:
+        part = [triangles[index] for index in component]
+        corners = _unique_points(part)
+        if len(corners) > WHOLE_FACE_MAX_FLAT_POINTS:
+            plane = _plane_geometry(corners, part)
+            if plane is not None and plane[3] <= noise_mm:
+                return False
+    return True
+
+
 def _fit_curved_ladder(
     vertices: object,
     group: FaceGroup,
@@ -5930,12 +6011,18 @@ def refine_face_groups(
             if surfaces[index] is not None:
                 continue
             triangles, refs = _group_triangles(vertices, group)
-            if _split_components(triangles, refs, split_radians) is None:
+            points = _unique_points(triangles)
+            if len(points) > WHOLE_FACE_MAX_POINTS:
+                continue
+            components = _split_components(triangles, refs, split_radians)
+            if components is None:
                 continue
             whole = _fit_curved_ladder(
                 vertices, group, _neighbor_axes(adjacency[index], surfaces), tol_mm
             )
-            if whole is not None and _facets_follow(whole, triangles):
+            if whole is not None and _is_one_curved_face(
+                whole, points, triangles, components, _file_noise_mm(points, tol_mm)
+            ):
                 surfaces[index] = whole
     integer_ids = [
         group.component_id

@@ -6,10 +6,13 @@ Committed inputs, which ``--from-run DIR`` writes from the raw runs:
 * ``docs/evidence/data/dyn-887-n443-parts.csv``: one row per part of the two
   samples, with ``exact_step_corpus_run.py`` before and after the change;
 * ``docs/evidence/data/dyn-887-n443-refused-edges.csv``: one row per edge that
-  the exporter refused before the change (``n443_refused_edges.py``).
+  the exporter refused before the change (``n443_refused_edges.py``);
+* ``docs/evidence/data/dyn-887-n443-whole-faces.csv``: one row per part and
+  entity that the whole-face attempt gave after the change, compared with the
+  surfaces stored in the file (``n443_whole_faces_in_file.py``).
 
 ``DIR`` holds ``before94``, ``after94``, ``before200``, ``after200`` (runner
-JSONL files) and ``edges`` (one JSON file per part).
+JSONL files), and ``edges`` and ``whole`` (one JSON file per part).
 
 Outputs: ``docs/evidence/data/dyn-887-n443-wrong-surface.csv`` and the table
 between the markers under Result in the note.
@@ -34,12 +37,14 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from n443_refused_edges import FIELDS as EDGE_FIELDS  # noqa: E402
+from n443_whole_faces_in_file import FIELDS as WHOLE_FIELDS  # noqa: E402
 
 NOTE = ROOT / "docs/evidence/2026-12-22-dyn-887-n443-wrong-surface.md"
 DATA = ROOT / "docs/evidence/data"
 CSV = DATA / "dyn-887-n443-wrong-surface.csv"
 PARTS = DATA / "dyn-887-n443-parts.csv"
 EDGES = DATA / "dyn-887-n443-refused-edges.csv"
+WHOLE = DATA / "dyn-887-n443-whole-faces.csv"
 BEGIN = "<!-- dyn-887:result-table:begin (written by the builder from the CSVs; do not edit) -->"
 END = "<!-- dyn-887:result-table:end -->"
 SAMPLES = {"94": "edge-spline-exceeded", "200": "dyn126-regression-200"}
@@ -89,13 +94,14 @@ def from_run(run: Path) -> None:
                 continue  # the public file changed, so this machine does not have the part
             values = (sha, sample, *before[sha], *after[sha], _change(before[sha], after[sha]))
             parts.append(dict(zip(PART_FIELDS, values)))
-    edges = [
-        row
-        for path in sorted((run / "edges").glob("*.json"))
-        for row in json.loads(path.read_text(encoding="utf-8"))
-    ]
+
+    def listed(name: str) -> list[dict[str, str]]:
+        paths = sorted((run / name).glob("*.json"))
+        return [row for path in paths for row in json.loads(path.read_text(encoding="utf-8"))]
+
     PARTS.write_text(_text(PART_FIELDS, parts), encoding="utf-8")
-    EDGES.write_text(_text(EDGE_FIELDS, edges), encoding="utf-8")
+    EDGES.write_text(_text(EDGE_FIELDS, listed("edges")), encoding="utf-8")
+    WHOLE.write_text(_text(WHOLE_FIELDS, listed("whole")), encoding="utf-8")
 
 
 def build() -> list[dict[str, str]]:
@@ -113,15 +119,24 @@ def build() -> list[dict[str, str]]:
     causes = sorted({p["after_cause"] for p in left})
     out += [(f"after, {cause}", sum(p["after_cause"] == cause for p in left)) for cause in causes]
 
-    def within(field: str) -> int:
-        return sum(bool(e[field]) and float(e[field]) <= BUDGET_MM for e in edges)
+    def within(edge: dict[str, str], field: str) -> bool:
+        return bool(edge[field]) and float(edge[field]) <= BUDGET_MM
 
+    apart = [e for e in edges if not within(e, "curve_to_surfaces_mm")]
     out += [
         ("refused edges before", len(edges)),
         ("parts with a refused edge", len({e["sha12"] for e in edges})),
-        ("edges with the whole mesh chain on both surfaces", within("chain_to_surfaces_mm")),
-        ("edges with a curve through that chain on both surfaces", within("curve_to_surfaces_mm")),
+        ("with the whole mesh chain on both surfaces", sum(within(e, "chain_to_surfaces_mm") for e in edges)),
+        ("with a curve through that chain on both surfaces", len(edges) - len(apart)),
+        ("without one, and with two vertices only", sum(e["chain_points"] == "2" for e in apart)),
     ]
+    stored = [w for w in _read(WHOLE) if w["stored_records"] != "0"]
+    for entity in sorted({w["entity"] for w in stored}):
+        rows = [w for w in stored if w["entity"] == entity]
+        out += [
+            (f"whole faces read as {entity}, where the file stores them", sum(int(w["whole_faces"]) for w in rows)),
+            (f"of those, in the file, {entity}", sum(int(w["in_file"]) for w in rows)),
+        ]
     return [{"key": key, "value": str(value)} for key, value in out]
 
 

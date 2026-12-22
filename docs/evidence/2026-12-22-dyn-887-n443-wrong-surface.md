@@ -3,8 +3,9 @@ sources:
   - docs/evidence/data/dyn-887-n443-wrong-surface.csv
   - docs/evidence/data/dyn-887-n443-parts.csv
   - docs/evidence/data/dyn-887-n443-refused-edges.csv
+  - docs/evidence/data/dyn-887-n443-whole-faces.csv
 ---
-# dyn-887: most edges that do not close are between faces with the wrong surface (2026-12-22)
+# dyn-887: some edges do not close because a face has the wrong surface (2026-12-22)
 
 Issue #860.
 
@@ -27,10 +28,14 @@ surfaces?
    per-part runner, its Rules 1 to 3 and its limit of 300 s
    [derived: default of `--part-timeout-s`].
 3. The same two runs on the regression sample `dyn126-regression-200`.
+4. `n443_whole_faces_in_file.py` takes every face of both samples that the change
+   reads as one cone, sphere or torus where the split gave several surfaces, and
+   looks for it among the exact surfaces that the file stores (E5 records).
 
 ```sh
 # for each part of the list
 python scripts/triage/n443_refused_edges.py --corpus-root CORPUS --part SHA12 --out DIR/edges
+python scripts/triage/n443_whole_faces_in_file.py --corpus-root CORPUS --part SHA12 --out DIR/whole
 # for each arm and each list, with a manifest that has only those rows
 python scripts/triage/exact_step_corpus_run.py --manifest LIST.csv --corpus-root CORPUS \
   --split dev --out-jsonl DIR/after94/p0.jsonl --emitter exact_step_emitter:emit_exact_step
@@ -66,17 +71,7 @@ change.
 | edges with a curve through that chain on both surfaces | 147 |
 <!-- dyn-887:result-table:end -->
 
-The mesh is not the problem. All 880 refused edges have a chain whose vertices
-lie on both fitted surfaces inside the rule-3 budget. In 733 [derived: 880 - 147]
-of them, a curve through that chain leaves one of the surfaces by more than the
-budget: two surfaces that share a few vertices do not share the line between
-them. The other 147 have such a curve and are refused all the same; this note
-does not explain them.
-
-With the change, 29 of the 94 parts become exact, and no part of the regression
-sample is lost. In 5 more parts every edge closes, but the solid then
-fails rule 2 or rule 3, so they stay refused. The other 60 still have at least
-one refused edge.
+RESULT
 
 ## The three causes and the change
 
@@ -87,18 +82,30 @@ changed.
   plane and a cylinder on a face, and then split it at each dihedral over 15°.
   A coarse mesh of one torus has such dihedrals. Each strip then fitted a cone
   that is not in the model: `ae20200ac6ed` is a tube with 30° facets, and its
-  bends became cones. The whole face now tries cone, sphere and torus first. A
-  guard refuses a surface that a facet leaves by more than 45°, because the
-  flats of a step can share their few vertices with a cone.
+  bends became cones. The whole face now tries cone, sphere and torus first, up to
+  512 vertices.
 - **Two cylinders pass through the same few vertices.** A face with two rows of
   four vertices lies on its own cylinder and on a second one about a transverse
-  axis. In `7ded692876be` the wrong one has the smaller residual, 3.7e-6 mm
-  against 2.1e-5 mm, and both are far inside the tolerance. A face with 16
-  vertices or fewer now takes the cylinder closest to the middle of its facet
-  edges, because a tessellator keeps its chords near the surface.
+  axis. In `7ded692876be` the wrong one has the smaller residual, and both are far
+  inside the tolerance. But the facet edges cut right through the wrong one. A face
+  with 16 vertices or fewer now leaves out a cylinder when one of its facet edges
+  turns more than 90° about the axis, and takes the one with the smallest residual
+  among the rest.
 - **The torus search started from the centroid of the face.** That is far from
   the axis of a bend or a fillet. When the two older searches fail, a third one
   takes the axis from the centre of the mesh rows.
+
+### When the whole face is not taken
+
+Vertices alone do not prove a surface. Three circles about one axis always lie on
+some torus, so a flat ring and its chamfer in one record would become a torus with
+error 0. The review of the first version found this. Three checks look at the
+mesh as well:
+
+- A torus with only three rows of vertices needs two equal steps between them,
+  within 10%. More rows check the torus by themselves.
+- A cone or a sphere cannot have a flat region of more than 8 vertices.
+- No facet may turn more than 45° from the surface at its own vertices.
 
 ## What this does NOT show
 
@@ -119,7 +126,9 @@ the regression sample loses a part.
 - `docs/evidence/data/dyn-887-n443-parts.csv` (both samples, one row per part)
 - `docs/evidence/data/dyn-887-n443-refused-edges.csv` (one row per refused edge)
 - `docs/evidence/data/dyn-887-n443-wrong-surface.csv` (generated from them)
+- `docs/evidence/data/dyn-887-n443-whole-faces.csv` (one row per part and entity)
 - `scripts/triage/n443_refused_edges.py`
+- `scripts/triage/n443_whole_faces_in_file.py`
 - `scripts/triage/build_dyn887_n443_wrong_surface.py`
 - `tests/test_surface_fit_whole_face.py`
 - Issue #860
