@@ -70,9 +70,8 @@ those again on `main` at `e27f415f`.
 
 ### The fit
 
-Seven parts are exact now, and no part is lost. In each one, a sphere face
-of 38 to 1,036 points was refused, with all its points within 1e-4 mm of the
-fitted sphere.
+Seven parts are exact now, and no part is lost. In each one, a sphere
+face with all its points within 1e-4 mm of the fitted sphere was refused.
 
 In five parts the gate now refuses a face that it accepted before: the points
 cover a cap so small that they do not spread along two directions, and only the
