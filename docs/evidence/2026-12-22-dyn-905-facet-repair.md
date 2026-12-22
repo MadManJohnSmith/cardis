@@ -76,16 +76,18 @@ them spheres. `f4d15246bacc`, the worst part of dyn-901, goes from 76 faces to 6
 
 The parts that still have a false face:
 
-- `76a2bb524e3a` and `5e5e9258eeb6`: the writer refuses the second result with
-  `edge-spline-exceeded`, so they keep the first one.
+- `76a2bb524e3a`: the writer refuses the second result with
+  `edge-spline-exceeded`, so the part keeps the first one.
+- `5e5e9258eeb6`: its facets are on a torus whose tube is wider than its ring.
+  The writer takes only ring tori, so they stay.
 - `04adbcb7d69e`: nine flat faces of three triangles with five corners. The rule
   of four corners takes them for flats of the model.
 - `356c3a7daada`: one cylinder that goes over two stored cylinders and a plane.
 
 ## Verdict
 
-**CONFIRMED**: with the surfaces of the file, the parts of dyn-901 stay exact, and
-their curved faces are the ones of the model.
+**CONFIRMED**: the parts of dyn-901 stay exact with the surfaces of the file, and
+all but four of these parts have no false face left.
 
 ## What this does not show
 
