@@ -27,6 +27,11 @@ loops of flat components do not count.
 Positive control: `tests/test_n417_open_component.py` plants a crack, a planar
 hole and a warped hole in a box, and the script finds each one.
 
+Correction (#1225): until that issue, the control passed without running the
+closure, and `_is_crack` could take a wide opening with very short edges for a
+crack. The script is fixed and the CSV comes from the fixed one, with the code of
+`4b950a4f` for the rest. One row changed, `cf7394eee6d4`, and no class did.
+
 As the shadow run, the script closes each part a second time with the boundary
 snap of `shell_closure.py` at its limit of 1e-3 mm, which the emitter leaves
 off.
@@ -60,9 +65,8 @@ The three parts of the two classes that the issue wanted to close:
   at 1e-3 mm. This note does not move that limit.
 - `5abff0b101e4` has four components: two flat sheets, and two others with four
   planar holes. The caps ask that every component of the part closes.
-- `dbde88d5770d` has 20 planar holes in four components. Some holes share a
-  vertex (read from the mesh, not in the CSV), and the caps refuse a boundary
-  like that.
+- `dbde88d5770d` has 20 planar holes in four components. The CSV does not say
+  why the caps leave them open.
 
 In the 65 parts of `no-mesh` the exporter gives the warning
 `no-surface-display`: it found no surface to show. No part of `flat-sheet` holds a
@@ -70,8 +74,8 @@ closed shell beside its sheets (`closed_shells` is 0 in the 16), and a sheet has
 no thickness, so these meshes cannot become a solid.
 
 Three parts of `small-warped` have only openings under 1% of the part:
-`70d6aabc39b6`, `803c9860f69c` and `bad44bdf52f5`. No whole face is missing
-there, but a planar cap does not fit them. The class counts edges, not size:
+`70d6aabc39b6`, `803c9860f69c` and `bad44bdf52f5`. They are
+not planar, so a planar cap does not fit them. The class counts edges, not size:
 the opening of `95a9d8ce05b0` and of `f52eca6b4856` is 41% of the part.
 
 ## What this does not show
