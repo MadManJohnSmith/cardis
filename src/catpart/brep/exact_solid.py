@@ -58,7 +58,7 @@ import dataclasses
 import hashlib
 import math
 from collections import defaultdict
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterator, Mapping, Sequence
 
 try:  # pragma: no cover - exercised by the merged tree, not in isolation
     from catpart.brep.exact_types import (  # type: ignore[import-not-found]
@@ -137,6 +137,7 @@ from catpart.brep.revolution import (
     surface_signed_distance_gradient as _revolution_distance_gradient,
 )
 from catpart.brep.spline_geometry import (
+    expand_knots,
     surface_derivatives as _spline_surface_derivatives,
     surface_evaluate as _spline_surface_evaluate,
     surface_nearest as _spline_surface_nearest,
@@ -2716,14 +2717,232 @@ def _build_edge_curve(
             surface_a, surface_b, chain_points, v_start, v_end
         )
     except ExactSolidError as error:
-        if error.refusal != "edge-spline-exceeded" or not store_circles:
+        if error.refusal != "edge-spline-exceeded":
             raise
-        curve = _store_circle_edge(
-            surface_a, surface_b, chain_points, v_start, v_end, store_circles
+        curve = _patch_border_edge(
+            surface_a, surface_b, chain_points, v_start, v_end
         )
+        if curve is None and store_circles:
+            curve = _store_circle_edge(
+                surface_a, surface_b, chain_points, v_start, v_end, store_circles
+            )
         if curve is None:
             raise
         return curve
+
+
+def _patch_borders(params: dict) -> Iterator[dict]:
+    """The border curves of a B-spline patch.
+
+    A rational patch, such as half a tube, has borders whose weights are
+    all equal; those are plain B-splines.  The other borders are left out.
+    """
+    grid = params["control_points"]
+    weights = params.get("weights") or [[1.0] * len(row) for row in grid]
+    lanes = (
+        ("v_degree", "v_knots", "v_multiplicities", tuple(zip(grid, weights))),
+        (
+            "u_degree",
+            "u_knots",
+            "u_multiplicities",
+            tuple(zip(zip(*grid), zip(*weights))),
+        ),
+    )
+    for degree, knots, multiplicities, rows in lanes:
+        order = params[degree] + 1
+        ends = params[multiplicities]
+        if ends[0] != order or ends[-1] != order:
+            continue
+        expanded = expand_knots(params[knots], ends)
+        for row, row_weights in (rows[0], rows[-1]):
+            if any(weight != row_weights[0] for weight in row_weights):
+                continue
+            yield {
+                "degree": params[degree],
+                "knots": expanded,
+                "control_points": [_point(point) for point in row],
+            }
+
+
+def _insert_knot(
+    control: list[Point], degree: int, knots: list[float], value: float
+) -> tuple[list[Point], list[float]]:
+    """Boehm knot insertion: one more knot, the same curve."""
+    span = _find_span(len(control), degree, value, knots)
+    points = control[: span - degree + 1]
+    for index in range(span - degree + 1, span + 1):
+        width = knots[index + degree] - knots[index]
+        ratio = (value - knots[index]) / width if width > 0.0 else 0.0
+        points.append(
+            _add(_scale(control[index - 1], 1.0 - ratio), _scale(control[index], ratio))
+        )
+    points.extend(control[span:])
+    return points, [*knots[: span + 1], value, *knots[span + 1 :]]
+
+
+def _trimmed_border(
+    border: dict, low: float, high: float
+) -> tuple[list[Point], list[float]]:
+    """The part of a clamped curve between two parameters, clamped again."""
+    degree = border["degree"]
+    control, knots = list(border["control_points"]), list(border["knots"])
+    for value in (low, high):
+        if value in (knots[0], knots[-1]):
+            continue
+        while knots.count(value) < degree:
+            control, knots = _insert_knot(control, degree, knots, value)
+    first = 0 if low == knots[0] else knots.index(low) - 1
+    last = (
+        len(control)
+        if high == knots[-1]
+        else len(knots) - 1 - knots[::-1].index(high) - degree + 1
+    )
+    control = control[first:last]
+    inner = [value for value in knots if low < value < high]
+    return control, [low] * (degree + 1) + inner + [high] * (degree + 1)
+
+
+def _border_parameter(border: dict, point: Point) -> tuple[float, float]:
+    """The nearest parameter of a border curve and its distance."""
+    degree, knots = border["degree"], border["knots"]
+    control = border["control_points"]
+
+    def distance(value: float) -> float:
+        return _norm(_sub(_evaluate_spline(control, degree, knots, value), point))
+
+    spans = sorted(set(knots))
+    grid = [
+        low + (high - low) * step / BORDER_SCAN_STEPS
+        for low, high in zip(spans, spans[1:])
+        for step in range(BORDER_SCAN_STEPS)
+    ] + [spans[-1]]
+    best = min(range(len(grid)), key=lambda index: distance(grid[index]))
+    low, high = grid[max(best - 1, 0)], grid[min(best + 1, len(grid) - 1)]
+    ratio = 0.5 * (math.sqrt(5.0) - 1.0)
+    for _ in range(80):
+        if high - low <= 1e-12 * max(1.0, abs(low), abs(high)):
+            break
+        left, right = high - ratio * (high - low), low + ratio * (high - low)
+        if distance(left) <= distance(right):
+            high = right
+        else:
+            low = left
+    value = min((grid[best], low, high, 0.5 * (low + high)), key=distance)
+    # A vertex on a knot takes the knot itself, not a value beside it.
+    knot = min(spans, key=lambda item: abs(item - value))
+    if abs(knot - value) <= 1e-9 * (spans[-1] - spans[0]):
+        value = knot
+    return value, distance(value)
+
+
+#: Scan steps per knot span when a chain vertex is placed on a border.
+BORDER_SCAN_STEPS = 4
+
+
+def _patch_border_edge(
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    chain_points: Sequence[Point],
+    v_start: Point,
+    v_end: Point,
+) -> EdgeCurveGeometry | None:
+    """The edge read from the border of a B-spline patch, or ``None``.
+
+    Two patches that continue each other smoothly are tangent along the
+    edge, so ``S1 cap S2`` has no stable solution there and the projected
+    spline drifts away.  That edge is the border of a patch, and a border
+    of a clamped patch is the B-spline of its first or last row of control
+    points: no intersection is needed.
+
+    A border is accepted only when every chain vertex is on it, in order,
+    and samples between the vertices are on both surfaces, all within the
+    bound that the projected spline already has for this pair.
+    """
+    if _norm(_sub(v_start, v_end)) <= 1e-9:
+        return None
+    tolerance = _relaxed_spline_tolerance(
+        surface_a,
+        surface_b,
+        _spline_surface_tolerance(surface_a, surface_b, (v_start, v_end)),
+    )
+    points = [v_start, *(_point(point) for point in chain_points[1:-1]), v_end]
+    for surface in (surface_a, surface_b):
+        if surface.entity != "B_SPLINE_SURFACE_WITH_KNOTS":
+            continue
+        for border in _patch_borders(surface.params):
+            curve = _border_curve(border, surface_a, surface_b, points, tolerance)
+            if curve is not None:
+                return curve
+    return None
+
+
+def _reseeded_distance(point: Point, surface: FaceSurface) -> float:
+    """Distance to a patch from one seed per knot span (N-476).
+
+    On a long tube the coarse scan can end on the far side and report the
+    diameter.  Any point of the patch bounds the distance from above, so
+    the smaller of the two readings is the better one.
+    """
+    if surface.entity != "B_SPLINE_SURFACE_WITH_KNOTS":
+        return math.inf
+    return _spline_surface_nearest(surface.params, point, span_seeds=True)[3]
+
+
+def _border_curve(
+    border: dict,
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    points: Sequence[Point],
+    tolerance: float,
+) -> EdgeCurveGeometry | None:
+    parameters: list[float] = []
+    for point in points:
+        value, distance = _border_parameter(border, point)
+        if distance > tolerance:
+            return None
+        parameters.append(value)
+    if parameters[0] > parameters[-1]:
+        # The curve runs from start to end, so the border turns around.
+        total = border["knots"][0] + border["knots"][-1]
+        border = {
+            "degree": border["degree"],
+            "knots": [total - value for value in reversed(border["knots"])],
+            "control_points": border["control_points"][::-1],
+        }
+        parameters = [total - value for value in parameters]
+    if any(after <= before for before, after in zip(parameters, parameters[1:])):
+        return None
+    degree = border["degree"]
+    control, knots = _trimmed_border(border, parameters[0], parameters[-1])
+    # The edge must end on its two vertices, which are within the bound.
+    control[0], control[-1] = points[0], points[-1]
+    worst = 0.0
+    stops = sorted({*parameters, *knots})
+    for low, high in zip(stops, stops[1:]):
+        for fraction in (0.25, 0.5, 0.75, 1.0):
+            sample = _evaluate_spline(
+                control, degree, knots, low + fraction * (high - low)
+            )
+            for surface in (surface_a, surface_b):
+                distance = _surface_distance(sample, surface)
+                if distance > tolerance:
+                    distance = _reseeded_distance(sample, surface)
+                worst = max(worst, distance)
+            if not worst <= tolerance:
+                return None
+    distinct = sorted(set(knots))
+    return EdgeCurveGeometry(
+        kind="B_SPLINE",
+        start=points[0],
+        end=points[-1],
+        closed=False,
+        same_sense=True,
+        control_points=tuple(control),
+        degree=degree,
+        knots=tuple(distinct),
+        multiplicities=tuple(knots.count(value) for value in distinct),
+        max_deviation_mm=worst,
+    )
 
 
 #: Samples per edge used to check that a store-circle arc stays on both

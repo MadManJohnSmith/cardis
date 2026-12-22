@@ -1,0 +1,115 @@
+"""The edge between two smooth B-spline patches is read from their border."""
+
+import math
+
+import pytest
+
+from catpart.brep import exact_solid as es
+from catpart.brep.exact_types import FaceSurface
+
+ROOT_HALF = math.sqrt(0.5)
+STATIONS = [(0.0, 0.0), (40.0, 6.0), (80.0, -9.0), (120.0, 14.0), (160.0, 0.0), (200.0, 5.0)]
+RADIUS = 2.5
+
+
+def _half_tube(side):
+    """Half of a bent tube: a rational half circle swept along STATIONS."""
+    ring = [(0.0, RADIUS), (side * RADIUS, RADIUS), (side * RADIUS, 0.0)]
+    ring += [(side * RADIUS, -RADIUS), (0.0, -RADIUS)]
+    return FaceSurface(
+        entity="B_SPLINE_SURFACE_WITH_KNOTS",
+        params={
+            "u_degree": 2,
+            "v_degree": 3,
+            "control_points": tuple(
+                tuple((x, bend + y, z) for x, bend in STATIONS) for y, z in ring
+            ),
+            "weights": tuple(
+                (weight,) * len(STATIONS)
+                for weight in (1.0, ROOT_HALF, 1.0, ROOT_HALF, 1.0)
+            ),
+            "u_knots": (0.0, 0.5, 1.0),
+            "u_multiplicities": (3, 2, 3),
+            "v_knots": (0.0, 1.0, 2.0, 3.0),
+            "v_multiplicities": (4, 1, 1, 4),
+        },
+        same_sense=True,
+        rms_mm=0.0,
+        max_mm=0.0,
+        provenance="decoded",
+    )
+
+
+def _seam(parameters):
+    border = next(es._patch_borders(_half_tube(1.0).params))
+    return [
+        es._evaluate_spline(border["control_points"], 3, border["knots"], value)
+        for value in parameters
+    ]
+
+
+def _edge(points, left=None, right=None):
+    return es._patch_border_edge(
+        left or _half_tube(1.0), right or _half_tube(-1.0), points, points[0], points[-1]
+    )
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        (0.0, 0.4, 1.0, 1.7, 2.6, 3.0),
+        (0.3, 0.9, 1.0, 2.2),
+        (2.7, 2.0, 1.1, 0.2),
+        (3.0, 1.5, 0.0),
+    ],
+    ids=["whole", "inside", "backwards", "whole-backwards"],
+)
+def test_the_seam_of_two_half_tubes_is_their_border(parameters):
+    points = _seam(parameters)
+    curve = _edge(points)
+    assert curve is not None and (curve.kind, curve.degree) == ("B_SPLINE", 3)
+    assert (curve.start, curve.end) == (points[0], points[-1])
+    assert (curve.control_points[0], curve.control_points[-1]) == (points[0], points[-1])
+    assert sum(curve.multiplicities) == len(curve.control_points) + curve.degree + 1
+    assert curve.max_deviation_mm <= 1e-6
+    knots = es.expand_knots(curve.knots, curve.multiplicities)
+    border = next(es._patch_borders(_half_tube(1.0).params))
+    middle = es._evaluate_spline(
+        curve.control_points, 3, knots, 0.5 * (knots[0] + knots[-1])
+    )
+    assert es._border_parameter(border, middle)[1] <= 1e-9
+
+
+def test_the_edge_builder_uses_the_border_when_the_intersection_refuses(monkeypatch):
+    def refuse(*_args, **_kwargs):
+        raise es.ExactSolidError("edge-spline-exceeded", "planted")
+
+    monkeypatch.setattr(es, "_build_edge_curve_ladder", refuse)
+    points = _seam((0.0, 1.0, 2.0, 3.0))
+    left, right = _half_tube(1.0), _half_tube(-1.0)
+    curve = es._build_edge_curve(left, right, points, points[0], points[-1])
+    assert curve.kind == "B_SPLINE"
+    off = [points[0], (points[1][0], points[1][1] + 0.01, points[1][2]), *points[2:]]
+    with pytest.raises(es.ExactSolidError, match="planted"):
+        es._build_edge_curve(left, right, off, points[0], points[-1])
+
+
+def test_a_border_that_leaves_the_other_surface_is_refused():
+    points = _seam((0.0, 1.0, 2.0, 3.0))
+    moved = _half_tube(-1.0)
+    grid = [list(row) for row in moved.params["control_points"]]
+    # Only between the chain vertices: the ends of the seam stay in place.
+    grid[0][2] = (grid[0][2][0], grid[0][2][1], grid[0][2][2] + 0.05)
+    other = es.dataclasses.replace(
+        moved, params={**moved.params, "control_points": tuple(map(tuple, grid))}
+    )
+    assert _edge([points[0], points[-1]], right=other) is None
+
+
+def test_a_chain_that_goes_back_on_itself_is_refused():
+    assert _edge(_seam((0.0, 2.0, 1.0, 3.0))) is None
+
+
+def test_a_rational_border_is_not_used():
+    borders = list(es._patch_borders(_half_tube(1.0).params))
+    assert [border["degree"] for border in borders] == [3, 3]
