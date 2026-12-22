@@ -85,6 +85,8 @@ COLUMNS = (
     "line_dv",
     "native_start",
     "native_end",
+    "loop_bounds",
+    "corner_in_bounds",
     "corner_u",
     "corner_v",
     "torus_point",
@@ -312,6 +314,11 @@ def build(corpus_root: Path, kind: int = 2) -> list[dict[str, str]]:
                 if len(edge_refs) % 2 == 1 and edge_refs[-1] == surface_id:
                     edge_refs = edge_refs[:-1]
                 pairs = list(zip(edge_refs[::2], edge_refs[1::2], strict=True))
+                loop_bounds = None
+                if len(loop[1]) - loop_refs[1] == 82 + 6 * len(pairs):
+                    loop_bounds = struct.unpack_from(
+                        "<4d", loop[1], loop_refs[1] + 9 + 6 * len(pairs)
+                    )
                 lines: list[tuple[float, float, float, float]] = []
                 natives: list[tuple[float, float] | None] = []
                 metas = []
@@ -460,6 +467,19 @@ def build(corpus_root: Path, kind: int = 2) -> list[dict[str, str]]:
                                 "line_dv": f"{coeffs[3]:.17g}",
                                 "native_start": f"{native[0]:.17g}",
                                 "native_end": f"{native[1]:.17g}",
+                                "loop_bounds": ""
+                                if loop_bounds is None
+                                else ";".join(f"{value:.17g}" for value in loop_bounds),
+                                "corner_in_bounds": ""
+                                if loop_bounds is None or corner is None
+                                else str(
+                                    loop_bounds[0] - 1e-9
+                                    <= corner[0]
+                                    <= loop_bounds[2] + 1e-9
+                                    and loop_bounds[1] - 1e-9
+                                    <= corner[1]
+                                    <= loop_bounds[3] + 1e-9
+                                ),
                                 "corner_u": ""
                                 if corner is None
                                 else f"{corner[0]:.17g}",
