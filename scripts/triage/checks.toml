@@ -360,13 +360,6 @@ seconds = 0.1
 status = "green"
 
 [[check]]
-script = "scripts/triage/build_dyn858_face_gp_law.py"
-args = ["--check"]
-corpus_free = true
-seconds = 0.1
-status = "green"
-
-[[check]]
 script = "scripts/triage/build_dyn127_sample.py"
 args = ["--check"]
 corpus_free = true
@@ -651,6 +644,13 @@ script = "scripts/triage/build_dyn857_e5_catttrscont_index.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn858_face_gp_law.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
 status = "green"
 
 [[check]]
