@@ -39,7 +39,7 @@ use std::f64::consts::PI;
 
 use super::{
     grid, mesh,
-    torus::{torus_basis, torus_point},
+    torus::{TorusBasis, torus_basis, torus_point},
 };
 
 pub const FACE: u8 = 0x00;
@@ -95,6 +95,9 @@ type V2 = [f64; 2];
 type Key = (u8, u32, u32);
 const KEY_VERTEX: u8 = b'v';
 const KEY_MID: u8 = b'm';
+/// A point inside a face: `(KEY_FACE, face id, index)`.  It sorts before
+/// the arc points, as the twin's `"f"` does.
+const KEY_FACE: u8 = b'f';
 
 /// A single decoded E5 shell and the face IDs that own its triangles —
 /// the twin's ``PlanarBodyMesh``.
@@ -570,12 +573,12 @@ fn decode_body(body_id: u32, face_ids: &[u32], records: &Records<'_>) -> Option<
 
     // Interior arc points, keyed by (edge-use, segment index) so the two
     // faces sharing a curved edge tessellate it identically.
-    let mut mid_points: BTreeMap<(u32, u32), V3> = BTreeMap::new();
+    let mut mid_points: BTreeMap<Key, V3> = BTreeMap::new();
     for face in &decoded_faces {
         for lp in &face.loops {
             for edge in &lp.edges {
                 for (index, point) in edge.mid_points.iter().enumerate() {
-                    let key = (edge.edge_id, index as u32);
+                    let key = (KEY_MID, edge.edge_id, index as u32);
                     let prior = *mid_points.entry(key).or_insert(*point);
                     if py_dist(&prior, point) > tolerance {
                         return None;
@@ -605,6 +608,20 @@ fn decode_body(body_id: u32, face_ids: &[u32], records: &Records<'_>) -> Option<
             }
             FILLET => {
                 fillet_torus(records, face.surface_id)?;
+            }
+            TORUS => {
+                let (triangles, inner_points) = triangulate_torus_cap(
+                    face.face_id,
+                    surface_payload,
+                    &face.loops[0],
+                    &coordinates,
+                )?;
+                mid_points.extend(inner_points);
+                if mid_points.len() > MAX_MID_POINTS {
+                    return None;
+                }
+                per_face_triangles.push(triangles);
+                continue;
             }
             _ => {
                 plane = Some(plane_basis(surface_payload)?);
@@ -665,10 +682,7 @@ fn decode_body(body_id: u32, face_ids: &[u32], records: &Records<'_>) -> Option<
         vertex_index.insert((KEY_VERTEX, *id, 0), index as u32);
     }
     for (offset, key) in mid_points.keys().enumerate() {
-        vertex_index.insert(
-            (KEY_MID, key.0, key.1),
-            (all_vertex_ids.len() + offset) as u32,
-        );
+        vertex_index.insert(*key, (all_vertex_ids.len() + offset) as u32);
     }
     let mut indexed: Vec<Vec<(u32, u32, u32)>> = Vec::new();
     for triangles in &per_face_triangles {
@@ -2045,10 +2059,10 @@ fn decode_face(face_id: u32, records: &Records<'_>) -> Option<(u32, u8, Vec<Loop
         // N-250: only the kind-2 fillet has a measured surface (the ref0
         // 0xcc torus).  Kinds 1 and 3 stay fail-closed.
         fillet_torus(records, surface_id)?;
-    } else if !matches!(surface_class, PLANE | CYLINDER | CONE | EXTRUSION) {
+    } else if !matches!(surface_class, PLANE | CYLINDER | CONE | EXTRUSION | TORUS) {
         return None;
     }
-    if matches!(surface_class, CYLINDER | CONE | EXTRUSION | FILLET) && loop_ids.len() != 1 {
+    if surface_class != PLANE && loop_ids.len() != 1 {
         return None;
     }
     let mut loops = Vec::new();
@@ -2815,6 +2829,14 @@ fn decode_edge(pcurve_id: u32, edge_id: u32, records: &Records<'_>) -> Option<Ed
             break;
         }
     }
+    if points_and_uv.is_none() {
+        points_and_uv = torus_edge_points(
+            records,
+            &flattened_refs,
+            start_values.as_ref(),
+            end_values.as_ref(),
+        );
+    }
     let (points, uv_points) = points_and_uv?;
     let last = points.len() - 1;
     Some(Edge {
@@ -2830,6 +2852,219 @@ fn decode_edge(pcurve_id: u32, edge_id: u32, records: &Records<'_>) -> Option<Ed
         edge_id,
         uv_points,
     })
+}
+
+/// Points of a 0x97 arc between two arc lengths, on its own plane — the
+/// twin's ``_arc97_points``.
+fn arc97_points(records: &Records<'_>, arc_id: u32, start_s: f64, end_s: f64) -> Option<Vec<V3>> {
+    let arc_record = records.get(arc_id)?;
+    if arc_record.0 != ARC_PCURVE {
+        return None;
+    }
+    let (arc_refs, arc_end) = references(arc_record.1)?;
+    if arc_refs.len() != 1 {
+        return None;
+    }
+    let plane_record = records.get(arc_refs[0])?;
+    if plane_record.0 != PLANE {
+        return None;
+    }
+    let (origin, u_axis, v_axis) = plane_basis(plane_record.1)?;
+    if !matches!(arc_record.1.len() - arc_end, 56 | 64) {
+        return None;
+    }
+    let [centre_u, centre_v, _unused, radius] = f64s_at::<4>(arc_record.1, arc_end);
+    let bounded = |value: f64| value.abs() < UNBOUNDED_PARAMETER;
+    if !finite(&[centre_u, centre_v, radius])
+        || radius <= 0.0
+        || !bounded(start_s)
+        || !bounded(end_s)
+        || start_s == end_s
+    {
+        return None;
+    }
+    let segments = arc_segments((end_s - start_s).abs() / radius)?;
+    let mut points = Vec::with_capacity(segments + 1);
+    for index in 0..=segments {
+        let angle = sample_parameter(start_s, end_s, index, segments) / radius;
+        let u = centre_u + radius * angle.cos();
+        let v = centre_v + radius * angle.sin();
+        points.push(std::array::from_fn(|i| {
+            origin[i] + u * u_axis[i] + v * v_axis[i]
+        }));
+    }
+    Some(points)
+}
+
+/// (distance to the torus axis, height along it) of a point.
+fn torus_profile(basis: &TorusBasis, point: &V3) -> (f64, f64) {
+    let relative: V3 = std::array::from_fn(|i| point[i] - basis.origin[i]);
+    let height = dot3(&relative, &basis.w_axis);
+    let across: V3 = std::array::from_fn(|i| relative[i] - height * basis.w_axis[i]);
+    (dot3(&across, &across).sqrt(), height)
+}
+
+/// Points of an edge that is an axis line of a 0xcc torus — the twin's
+/// ``_torus_edge_points`` (#1197).  A meridian is keyed by its own torus
+/// form; a parallel by the 0x97 arc of the plane at its other side.
+fn torus_edge_points(
+    records: &Records<'_>,
+    form_ids: &[u32],
+    start_values: Option<&Vec<(u32, f64)>>,
+    end_values: Option<&Vec<(u32, f64)>>,
+) -> Option<Points> {
+    for &form_id in form_ids {
+        let Some((PCURVE, payload)) = records.get(form_id) else {
+            continue;
+        };
+        let (Some(coeffs), Some((refs, _))) = (pcurve96_coeffs(payload), references(payload))
+        else {
+            continue;
+        };
+        if refs.len() != 1 {
+            continue;
+        }
+        let Some(torus) = records.get(refs[0]) else {
+            continue;
+        };
+        if torus.0 != TORUS {
+            continue;
+        }
+        let basis = torus_basis(torus.1)?;
+        if coeffs.du == 0.0 && coeffs.dv != 0.0 {
+            let (Some(start), Some(end)) =
+                (lookup(start_values, form_id), lookup(end_values, form_id))
+            else {
+                continue;
+            };
+            return pcurve96_points(
+                payload,
+                refs[0],
+                torus,
+                min_first(start, end),
+                max_first(start, end),
+                records,
+            );
+        }
+        if coeffs.dv != 0.0 || coeffs.du == 0.0 {
+            continue;
+        }
+        let ring = basis.major + basis.minor * (coeffs.v0 / basis.minor).cos();
+        let height = basis.minor * (coeffs.v0 / basis.minor).sin();
+        for &arc_id in form_ids {
+            let (Some(start), Some(end)) =
+                (lookup(start_values, arc_id), lookup(end_values, arc_id))
+            else {
+                continue;
+            };
+            let Some(points) = arc97_points(records, arc_id, start, end) else {
+                continue;
+            };
+            let limit = 1e-6 * max_with_one([basis.minor]);
+            let on_parallel = points.iter().all(|point| {
+                let (radial, axial) = torus_profile(&basis, point);
+                (radial - ring.abs()).abs() <= limit && (axial - height).abs() <= limit
+            });
+            return on_parallel.then(|| (points, Vec::new()));
+        }
+    }
+    None
+}
+
+type CapMesh = (Vec<[Key; 3]>, Vec<(Key, V3)>);
+
+/// Triangulate the part of a torus between a parallel and its pole — the
+/// twin's ``_triangulate_torus_cap`` (#1197).  Any loop but one rim arc and
+/// two meridians that meet at the pole fails closed.
+fn triangulate_torus_cap(
+    face_id: u32,
+    payload: &[u8],
+    lp: &Loop,
+    coordinates: &Coordinates,
+) -> Option<CapMesh> {
+    let basis = torus_basis(payload)?;
+    let order = cycle_edge_order(&lp.edges)?;
+    if order.len() != 3 {
+        return None;
+    }
+    let limit = 1e-6 * max_with_one([basis.minor]);
+    let mut poles: Vec<u32> = Vec::new();
+    for edge in &lp.edges {
+        for vertex in [edge.v0, edge.v1] {
+            if !poles.contains(&vertex)
+                && torus_profile(&basis, coordinates.get(&vertex)?).0 <= limit
+            {
+                poles.push(vertex);
+            }
+        }
+    }
+    if poles.len() != 1 {
+        return None;
+    }
+    // Start the walk at the pole: meridian, rim, meridian.
+    let mut walk = Vec::with_capacity(3);
+    for (edge_index, forward) in order {
+        let mut entries = edge_entries(&lp.edges[edge_index], coordinates)?;
+        if !forward {
+            entries.reverse();
+        }
+        walk.push(entries);
+    }
+    let start = walk
+        .iter()
+        .position(|entries| entries[0].0 == (KEY_VERTEX, poles[0], 0))?;
+    walk.rotate_left(start);
+    walk[2].reverse();
+    let (first, rim, last) = (&walk[0], &walk[1], &walk[2]);
+    if first.len() != last.len() || first.len() < 2 || rim.len() < 3 {
+        return None;
+    }
+    let (rim_radius, rim_height) = torus_profile(&basis, &rim[0].1);
+    for (_, point, _) in rim {
+        let (radial, height) = torus_profile(&basis, point);
+        if (radial - rim_radius).abs() > limit || (height - rim_height).abs() > limit {
+            return None;
+        }
+    }
+    let mut inner: Vec<(Key, V3)> = Vec::new();
+    let mut previous: Vec<Key> = vec![first[0].0; rim.len()];
+    let mut triangles: Vec<[Key; 3]> = Vec::new();
+    for row in 1..first.len() {
+        let (radial, height) = torus_profile(&basis, &first[row].1);
+        let (other_radial, other_height) = torus_profile(&basis, &last[row].1);
+        if radial <= limit
+            || (radial - other_radial).abs() > limit
+            || (height - other_height).abs() > limit
+        {
+            return None;
+        }
+        let mut current: Vec<Key> = Vec::with_capacity(rim.len());
+        if row == first.len() - 1 {
+            current.extend(rim.iter().map(|entry| entry.0));
+        } else {
+            current.push(first[row].0);
+            for (_, rim_point, _) in &rim[1..rim.len() - 1] {
+                let key = (KEY_FACE, face_id, inner.len() as u32);
+                let point = std::array::from_fn(|i| {
+                    basis.origin[i]
+                        + height * basis.w_axis[i]
+                        + (rim_point[i] - basis.origin[i] - rim_height * basis.w_axis[i])
+                            * (radial / rim_radius)
+                });
+                inner.push((key, point));
+                current.push(key);
+            }
+            current.push(last[row].0);
+        }
+        for column in 0..rim.len() - 1 {
+            if row > 1 {
+                triangles.push([previous[column], current[column + 1], previous[column + 1]]);
+            }
+            triangles.push([previous[column], current[column], current[column + 1]]);
+        }
+        previous = current;
+    }
+    Some((triangles, inner))
 }
 
 /// Walk a loop's edges in cycle order: (edge index, traversed v0 -> v1).

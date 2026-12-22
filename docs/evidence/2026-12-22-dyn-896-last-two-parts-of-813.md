@@ -1,0 +1,125 @@
+---
+sources:
+  - docs/evidence/data/dyn-896-last-two-parts.csv
+---
+# dyn-896: the last two parts of #813, one torus head and one unread B-rep stream (2026-12-22)
+
+Issue #1197, child of #813. [dyn-842](2026-12-15-dyn-842-no-e5-topology-verdicts.md)
+left two parts `open`: `NewScrew` (`89fad3db7102`) and `cachete_soporte_mirror`
+(`8497f19a04c4`). The other 16 parts of #813 have a result.
+
+## Question
+
+Where is the shape of each part, and can the exporter read it?
+
+## Result
+
+- **`NewScrew` passes L2.** Two of its faces name a torus record, and the reader now takes them.
+- **`cachete_soporte_mirror` still fails, but its shape is in the file.** The faces are in
+  `CATPrtCont`, in length-framed records that no route reads. `CGMGeom` has no geometry.
+  This is a negative for #1197, and the reader is proposed as an issue of its own.
+
+<!-- dyn-896:result-table:begin (written by the builder from the CSV; do not edit) -->
+| part | sha12 | measure | value |
+|---|---|---|---:|
+| NewScrew | 89fad3db7102 | faces of the body | 6 |
+| NewScrew | 89fad3db7102 | faces on the torus | 2 |
+| NewScrew | 89fad3db7102 | vertices | 169 |
+| NewScrew | 89fad3db7102 | triangles | 334 |
+| NewScrew | 89fad3db7102 | closed and manifold | true |
+| NewScrew | 89fad3db7102 | L2 | pass |
+| NewScrew | 89fad3db7102 | display points on the head | 56 |
+| NewScrew | 89fad3db7102 | farthest of them from the torus (mm) | 6.5e-06 |
+| cachete_soporte_mirror | ddce38267168 | bytes | 1046370 |
+| cachete_soporte_mirror | ddce38267168 | bytes of CGMGeom | 74527 |
+| cachete_soporte_mirror | ddce38267168 | framed records in CGMGeom | 0 |
+| cachete_soporte_mirror | ddce38267168 | bytes of CATPrtCont | 928996 |
+| cachete_soporte_mirror | ddce38267168 | framed records in CATPrtCont | 14689 |
+| cachete_soporte_mirror | ddce38267168 | different record ids | 14689 |
+| cachete_soporte_mirror | ddce38267168 | faces | 614 |
+| cachete_soporte_mirror | ddce38267168 | faces with one surface and its loops | 614 |
+| cachete_soporte_mirror | ddce38267168 | loops | 691 |
+| cachete_soporte_mirror | ddce38267168 | edges | 1802 |
+| cachete_soporte_mirror | ddce38267168 | vertices | 1186 |
+| cachete_soporte_mirror | ddce38267168 | references of these four classes | 19364 |
+| cachete_soporte_mirror | ddce38267168 | references that name a record | 19358 |
+| cachete_soporte_mirror | ddce38267168 | faces on a plane | 379 |
+| cachete_soporte_mirror | ddce38267168 | faces on a cylinder | 98 |
+| cachete_soporte_mirror | ddce38267168 | faces on another surface | 137 |
+| cachete_soporte_mirror | ddce38267168 | plane records that the E5 plane law reads | 304/304 |
+| cachete_soporte_mirror | ddce38267168 | cylinder records that the E5 cylinder law reads | 111/111 |
+<!-- dyn-896:result-table:end -->
+
+The rows of the second part come from the public file of today (`ddce38267168`), which is
+not the one of the manifest: its size is different, and that of `CGMGeom` is the same.
+
+## The torus face
+
+`NewScrew` is a bolt. Its head is a dome of two faces on one `0xcc` record, with the
+[N-251](2026-12-13-n251-torus-0xcc.md) layout. The minor radius is larger than the major
+one, so the tube crosses the axis, and the crossing is the top of the dome.
+
+Each face has one loop of three edges:
+
+- **Rim:** a `0x96` line of constant `v`, paired with the `0x97` arc of the ring plane. The
+  parameter records key the arc, so the arc gives the points. Both halves of the rim share
+  the native range of the torus form, so that range is never used.
+- **Two meridians:** `0x96` lines of constant `u`, keyed by their own torus form. Their
+  values run downward, from the rim to the pole.
+
+The rows of the meridians and the columns of the rim give a grid. Its inner points are on
+the torus. A rim that leaves the torus, a loop with other edges, or meridians that do not
+meet at the pole give no mesh. The limit is the one that the arc of a cylinder has
+today, 1e-6 of the radius and at least 1e-6 mm. No tolerance changes.
+
+**Check against the file.** The part also stores display points. The builder compares those of the
+head with the torus record. They are not an input of the reader.
+
+## The framed stream
+
+The [bulk-stream note](2026-11-19-bulk-stream.md) framed these records and gave no meaning
+to their classes. This part shows more:
+
+- The token after the length is the id of the record, and no id repeats.
+- The reference lists are the ones of the E5 dialect. A face (`0x5f`) names a surface and
+  its loops, a loop (`0x62`) names p-curves and edges, an edge (`0x5e`) names a curve, two
+  vertices and two parameter records.
+- Plane (`0x27`) and cylinder (`0x28`) records have the bytes of the E5 `0xc8` and `0xc9`
+  records, and the E5 laws read every one of them.
+
+So the stream looks like the E5 body graph with other class numbers. The trailers of its loops and
+parameter records are different, and the E5 reader decodes none of its faces as it is.
+
+## Reproduce
+
+```sh
+python scripts/triage/build_issue813_last_two_parts.py --measure NewScrew.CATPart cachete_soporte_mirror.CATPart
+python scripts/triage/build_issue813_last_two_parts.py --check
+```
+
+`tests/test_e5_torus_cap.py` has a synthetic bolt with this layout: its points are on the
+torus, its volume is the one of the solid, and a rim out of place gives no mesh.
+`scripts/fidelity_run.py --fixtures` compares the same bolt with the Rust port.
+
+## What this does NOT show
+
+- That other parts gain. The L2 comparison on all Dev is in the pull request.
+- A torus face with other edges: a band, a patch, or a face with a hole.
+- An exact STEP of `NewScrew`. The writer refuses a torus that crosses its axis.
+- That the framed records of other parts have ids. In some small parts the token is one byte
+  and repeats.
+- Whether the body of `cachete_soporte_mirror` is closed.
+
+## Reopen criterion (ADR-0008)
+
+- **Torus:** a Dev part whose body stops at a torus face with another loop.
+- **`cachete_soporte_mirror`:** a reader of the framed faces. The part is its first target.
+
+## Sources
+
+- `docs/evidence/data/dyn-896-last-two-parts.csv`, written by
+  `scripts/triage/build_issue813_last_two_parts.py --measure`
+- `docs/evidence/2026-12-13-n251-torus-0xcc.md`
+- `docs/evidence/2026-11-19-bulk-stream.md`
+- `docs/evidence/2026-12-15-dyn-842-no-e5-topology-verdicts.md`
+- Issues #1197, #813
