@@ -54,12 +54,16 @@ V5_MAGIC = b"V5_CFV2\x00"
 CB0001 = b"CATIA_V5 CB0001\x00"
 CB_END = b"CB__END\x00"
 
+HEADER_FIELDS = 16  # the magic, the catalog offset and its length
 PREAMBLE_SIZE = 64
 RECORD_HEAD = 86
 EXTENT_SIZE = 20
 NAME_PREFIX = 78
 ROOT_EXTRA = 8
 MAX_NAME_LEN = 1024
+#: The nested files of one input may read and rebuild this many times its
+#: size.  Every measured Dev file needs less than one time its size.
+MAX_NESTED_WORK = 4
 
 STREAM_ROOT = 1
 TYPE_STORAGE = 1
@@ -203,7 +207,7 @@ def read_catalog(data, origin: int = 0) -> Catalog | None:
     stream's pieces do not add up.
     """
     size = len(data)
-    if origin < 0 or origin + 16 > size or bytes(data[origin : origin + 8]) != V5_MAGIC:
+    if origin < 0 or origin + HEADER_FIELDS > size or bytes(data[origin : origin + 8]) != V5_MAGIC:
         return None
     start = origin + _u32(data, origin + 8)
     if start + 16 > size or bytes(data[start : start + 16]) != CB0001:
@@ -243,14 +247,14 @@ def read_catalog(data, origin: int = 0) -> Catalog | None:
         if bytes(data[q + 4 : q + 12]) == CB_END:
             # the last record carries no name: its fixed part is followed
             # directly by [u32 catalog length][CB__END]
-            entries.append(_stream(seq, kind, stream_size, "", pieces, size))
+            entries.append(_stream(seq, kind, stream_size, "", pieces, origin, size))
             end = q + 12
             declared = _u32(data, q)
             break
         if seq == STREAM_ROOT:
             q += ROOT_EXTRA
         name, p = _read_name(data, q + NAME_PREFIX, size)
-        entries.append(_stream(seq, kind, stream_size, name, pieces, size))
+        entries.append(_stream(seq, kind, stream_size, name, pieces, origin, size))
     catalog = Catalog(
         origin=origin,
         start=start,
@@ -262,7 +266,7 @@ def read_catalog(data, origin: int = 0) -> Catalog | None:
     return catalog
 
 
-def _stream(seq, kind, size, name, pieces, limit) -> Stream:
+def _stream(seq, kind, size, name, pieces, origin, limit) -> Stream:
     """Validate one entry's pieces and keep the non-empty ones by position."""
     if seq != STREAM_ROOT:
         if kind not in (TYPE_STORAGE, TYPE_STREAM):
@@ -287,7 +291,7 @@ def _stream(seq, kind, size, name, pieces, limit) -> Stream:
     pieces = [piece for piece in pieces if piece.length]
     pieces.sort(key=lambda x: (x.position, x.index))
     for piece in pieces:
-        if piece.start < 0 or piece.end > limit:
+        if piece.start < origin + HEADER_FIELDS or piece.end > limit:
             raise StreamCatalogError(
                 "piece-out-of-range", f"seq {seq}: [{piece.start}, {piece.end})"
             )
@@ -426,9 +430,12 @@ def rebuild_streams(data) -> Rebuild:
 
     # Nested V5 files: each is rebuilt inside its own [origin, catalog)
     # region; the outer bytes after it are not touched.
+    if not hasattr(current, "find"):  # a memoryview
+        current = bytes(current)
+    work = 0
     search = 8
     while True:
-        at = _find(current, V5_MAGIC, search)
+        at = current.find(V5_MAGIC, search)
         if at < 0:
             break
         search = at + 8
@@ -447,6 +454,10 @@ def rebuild_streams(data) -> Rebuild:
             continue
         if nested is None:
             continue
+        work += nested.end - (at if nested.needs_rebuild else nested.start)
+        if work > MAX_NESTED_WORK * len(data):
+            # Crafted headers can share one catalog; a CATIA file never does.
+            return Rebuild(data, False, "nested-work-limit", (f"at {at}",))
         if not nested.needs_rebuild:
             log.append(f"nested@{at}: whole")
             continue
@@ -454,8 +465,8 @@ def rebuild_streams(data) -> Rebuild:
             region, _, starts = _rebuild_region(current, nested, whole=False)
         except StreamCatalogError as exc:
             return Rebuild(data, False, f"nested@{at}: {exc.reason}", (str(exc),))
-        if not isinstance(current, bytearray):
-            current = bytearray(current)
+        if current is data or not isinstance(current, bytearray):
+            current = bytearray(current)  # never write into the input
         current[at : nested.start] = region
         _patch_extents(current, starts, 0)
         log.append(f"nested@{at}: moved")
@@ -463,13 +474,6 @@ def rebuild_streams(data) -> Rebuild:
     if not moved:
         return Rebuild(data, False, None, tuple(log))
     return Rebuild(bytes(current), True, None, tuple(log))
-
-
-def _find(data, needle: bytes, start: int) -> int:
-    find = getattr(data, "find", None)
-    if find is not None:
-        return find(needle, start)
-    return bytes(data).find(needle, start)
 
 
 def in_one_piece(data) -> bytes:

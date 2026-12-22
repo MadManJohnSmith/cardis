@@ -297,6 +297,15 @@ def test_a_stream_goes_where_its_opening_bytes_are():
     assert b"b" * 8 + b"S" * 10 + b"T" * 4 in out.data
 
 
+def _catalog_without_starts(data) -> bytes:
+    """The bytes of the catalog, with the starts of its pieces set to zero."""
+    catalog = _catalog(data)
+    raw = bytearray(data[catalog.start : catalog.end])
+    for piece in (piece for entry in catalog.entries for piece in entry.pieces):
+        raw[piece.at - catalog.start : piece.at - catalog.start + 4] = bytes(4)
+    return bytes(raw)
+
+
 def test_rebuild_is_a_permutation():
     import collections
 
@@ -309,12 +318,7 @@ def test_rebuild_is_a_permutation():
     assert len(rebuilt) == len(data)
     old, new = _catalog(data), _catalog(rebuilt)
     assert collections.Counter(data[: old.start]) == collections.Counter(rebuilt[: new.start])
-    # The catalog keeps every byte but the starts of its pieces.
-    old_bytes, new_bytes = bytearray(data[old.start :]), bytearray(rebuilt[new.start :])
-    for catalog, raw in ((old, old_bytes), (new, new_bytes)):
-        for piece in (piece for entry in catalog.entries for piece in entry.pieces):
-            raw[piece.at - catalog.start : piece.at - catalog.start + 4] = bytes(4)
-    assert old_bytes == new_bytes
+    assert _catalog_without_starts(data) == _catalog_without_starts(rebuilt)
     _assert_catalog_names(data, rebuilt)
 
 
@@ -332,6 +336,7 @@ def test_catalog_in_the_middle_moves_and_patches_dword8():
     assert result.moved and result.reason is None
     new_catalog = int.from_bytes(result.data[8:12], "big")
     assert new_catalog != old_catalog
+    assert _catalog_without_starts(data) == _catalog_without_starts(result.data)
     _assert_catalog_names(data, result.data)
     assert len(result.data) == len(data)
     for seq, stream in payloads.items():
@@ -388,6 +393,44 @@ def _assert_fails(data, reason):
     assert not result.moved
     assert result.data is data
     assert reason in (result.reason or ""), result.reason
+
+
+def _nested(streams, layout):
+    """A whole outer file whose stream holds a nested file."""
+    return build_file([("Part", build_file(streams, layout), [])], layout=[(0, 0)])
+
+
+def test_the_input_never_changes():
+    data = bytearray(_nested([("N", b"n" * 18, [6])], [(0, 1), (0, 0)]))
+    before = bytes(data)
+    result = sp.rebuild_streams(data)
+    assert result.moved
+    assert data == before != result.data
+    assert sp.rebuild_streams(memoryview(before)).data == result.data
+
+
+def test_a_piece_inside_the_header_fails_closed():
+    data = bytearray(build_file([("A", b"a" * 8, [])], layout=[(0, 0)]))
+    field = _record_offset(bytes(data), 1) + sp.RECORD_HEAD
+    data[field : field + 4] = (8).to_bytes(4, "big")
+    _assert_fails(bytes(data), "piece-out-of-range")
+
+
+def shared_catalog(headers: int) -> bytes:
+    """Many nested headers that name one catalog, whose pieces are all empty."""
+    size = 16 * headers
+    catalog = bytearray(sp.PREAMBLE_SIZE)
+    catalog[:16] = sp.CB0001
+    catalog += _record(2, sp.TYPE_STREAM, 0, [(0, 0, 0, i) for i in range(200)], None)
+    head = b"".join(
+        V5 + (size - 16 * i).to_bytes(4, "big") + bytes(4) for i in range(headers)
+    )
+    return build_file([("Part", head + catalog, [])], layout=[(0, 0)])
+
+
+def test_headers_that_share_a_catalog_stop_at_the_limit():
+    assert sp.rebuild_streams(shared_catalog(3)).reason is None
+    _assert_fails(shared_catalog(60), "nested-work-limit")
 
 
 def test_overlapping_pieces_fail_closed():

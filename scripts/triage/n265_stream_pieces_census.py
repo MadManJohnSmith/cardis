@@ -18,7 +18,8 @@ Usage::
     python3 scripts/triage/n265_stream_pieces_census.py --check
 
 ``--check`` needs no corpus: it counts the committed rows and refuses a part
-that stops passing L2 or whose closed mesh opens.
+that stops passing L2, whose closed mesh opens, or whose catalog does not
+walk to its trailer.
 """
 
 from __future__ import annotations
@@ -55,15 +56,24 @@ FIELDS = (
 )
 
 
-def measure(data, route=export._export_data) -> tuple[dict, bytes]:
-    """The L2 score of one export, and a digest of the mesh itself."""
+def faces(vertices, triangles) -> bytes:
+    """A digest of the triangles by position, whatever their order."""
+    soup = []
+    for triangle in triangles:
+        a, b, c = (tuple(vertices[index]) for index in triangle)
+        soup.append(min((a, b, c), (b, c, a), (c, a, b)))
+    return hashlib.sha256(repr(sorted(soup)).encode()).digest()
+
+
+def measure(data, route=export._export_data) -> tuple[dict, bytes, bytes]:
+    """The L2 score of one export, a digest of the mesh and one of its faces."""
     try:
         summary, vertices, triangles = route(data)[:3]
         summary.setdefault("quality", export.quality_block(summary))
     except ExportError as exc:
-        return {"l2": "fail", "error_class": exc.error_class}, b""
+        return {"l2": "fail", "error_class": exc.error_class}, b"", b""
     except Exception as exc:  # noqa: BLE001 - one part must not stop the census
-        return {"l2": "fail", "error_class": f"crash:{type(exc).__name__}"}, b""
+        return {"l2": "fail", "error_class": f"crash:{type(exc).__name__}"}, b"", b""
     score = _score_export(summary)
     mesh = score["mesh"]
     digest = hashlib.sha256(repr((vertices, triangles)).encode()).digest()
@@ -74,7 +84,7 @@ def measure(data, route=export._export_data) -> tuple[dict, bytes]:
         "triangles": score["triangle_count"],
         "open_edges": mesh["boundary_edge_count"],
         "closed": mesh["closed"],
-    }, digest
+    }, digest, faces(vertices, triangles)
 
 
 def census_row(job: tuple[str, dict]) -> dict:
@@ -96,14 +106,18 @@ def census_row(job: tuple[str, dict]) -> dict:
     if not result.moved:
         return {**row, "status": "whole"}
     # ``_export_data`` puts the streams in one piece; its routes do not.
-    before, mesh_before = measure(data, export._export_routes)
-    after, mesh_after = measure(result.data)
+    before, mesh_before, faces_before = measure(data, export._export_routes)
+    after, mesh_after, faces_after = measure(result.data)
+    if before != after or faces_before != faces_after:
+        mesh = "changed"
+    else:
+        mesh = "same" if mesh_before == mesh_after else "other-order"
     return {
         **row,
         "status": "rebuilt",
         **{f"raw_{name}": before.get(name, "") for name in ARM},
         **{f"rebuilt_{name}": after.get(name, "") for name in ARM},
-        "mesh": "same" if mesh_before == mesh_after and before == after else "changed",
+        "mesh": mesh,
     }
 
 
@@ -116,9 +130,14 @@ def check(path: Path = OUT) -> int:
         if (row["raw_l2"] == "pass" and row["rebuilt_l2"] != "pass")
         or (row["raw_closed"] == "True" and row["rebuilt_closed"] != "True")
     ]
+    bad += [
+        f"{row['sha256'][:12]}: {row['reason']}"
+        for row in rows
+        if row["status"] == "refused" and row["reason"] != "not-a-catia-container"
+    ]
     status = Counter(row["status"] for row in rows)
-    changed = sum(row["mesh"] == "changed" for row in rows)
-    print(f"{len(rows)} parts: {dict(sorted(status.items()))}, {changed} meshes change")
+    mesh = Counter(row["mesh"] for row in rows if row["mesh"])
+    print(f"{len(rows)} parts: {dict(sorted(status.items()))}, meshes: {dict(sorted(mesh.items()))}")
     print("\n".join(bad), end="\n" if bad else "")
     return 1 if bad else 0
 

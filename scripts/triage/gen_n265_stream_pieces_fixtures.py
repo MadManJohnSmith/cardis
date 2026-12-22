@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
 
 from catpart import stream_pieces as sp  # noqa: E402
-from test_stream_pieces import build_file  # noqa: E402
+from test_stream_pieces import build_file, shared_catalog  # noqa: E402
 
 DEFAULT_OUT = ROOT / "port" / "tests" / "fixtures" / "stream_pieces_parity.json"
 SEED = 1147
@@ -68,6 +68,13 @@ def mutate(data: bytes, rng: random.Random) -> bytes:
     return bytes(out)
 
 
+def piece_inside_the_header() -> bytes:
+    data = bytearray(build_file([("A", b"a" * 8, [])], [(0, 0)]))
+    at = sp.read_catalog(bytes(data)).streams[0].pieces[0].at
+    data[at : at + 4] = (8).to_bytes(4, "big")
+    return bytes(data)
+
+
 def fixture_files() -> list[tuple[str, bytes]]:
     rng = random.Random(SEED)
     whole = [random_file(rng) for _ in range(WELL_FORMED)]
@@ -80,6 +87,9 @@ def fixture_files() -> list[tuple[str, bytes]]:
         ("edge_magic_only", sp.V5_MAGIC),
         ("edge_not_catia", b"not a catia file at all"),
         ("edge_catalog_offset_past_end", sp.V5_MAGIC + b"\xff" * 24),
+        ("edge_piece_inside_the_header", piece_inside_the_header()),
+        ("edge_shared_catalog", shared_catalog(3)),
+        ("edge_shared_catalog_past_the_limit", shared_catalog(60)),
     ]
     return files
 

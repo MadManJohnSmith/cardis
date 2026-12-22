@@ -28,6 +28,7 @@ from pathlib import Path
 import pytest
 
 from catpart.fitness.runner import _score_export
+from catpart.geometry import composite
 from catpart.geometry.errors import ExportError
 from catpart.geometry import export as export_mod
 from catpart.schema import load_schema
@@ -199,3 +200,11 @@ def test_the_clean_mesh_stands_when_the_composite_law_does_not_cover(
     assert len(triangles) == 2
     assert "composite" not in summary
     assert summary["quality"]["status"] == "partial"
+
+
+@pytest.mark.parametrize("counts", [b"", b"\x05", b"\x05\xff\x01\x00", b"\xff\x05"])
+def test_a_node_that_ends_inside_its_counts_is_skipped(counts: bytes) -> None:
+    cut = composite.NODE_MAGIC + composite.LIST_TOKEN + counts
+    assert composite.find_list_node(cut, 0, len(cut)) is None
+    data = cut + composite.NODE_MAGIC + composite.LIST_TOKEN + b"\x07\x02"
+    assert composite.find_list_node(data, 0, len(data))[1:] == (7, 2)

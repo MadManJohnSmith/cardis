@@ -21,12 +21,17 @@ pub const V5_MAGIC: &[u8] = b"V5_CFV2\0";
 pub const CB0001: &[u8] = b"CATIA_V5 CB0001\0";
 pub const CB_END: &[u8] = b"CB__END\0";
 
+/// The magic, the catalog offset and its length.
+const HEADER_FIELDS: u64 = 16;
 pub const PREAMBLE_SIZE: u64 = 64;
 pub const RECORD_HEAD: u64 = 86;
 pub const EXTENT_SIZE: u64 = 20;
 pub const NAME_PREFIX: u64 = 78;
 pub const ROOT_EXTRA: u64 = 8;
 pub const MAX_NAME_LEN: u64 = 1024;
+/// The nested files of one input may read and rebuild this many times its
+/// size. Every measured Dev file needs less than one time its size.
+const MAX_NESTED_WORK: u64 = 4;
 
 pub const STREAM_ROOT: u64 = 1;
 pub const TYPE_STORAGE: u64 = 1;
@@ -183,7 +188,7 @@ fn read_name(data: &[u8], at: u64, limit: u64) -> Result<(String, u64), StreamCa
 /// stream's pieces do not add up.
 pub fn read_catalog(data: &[u8], origin: u64) -> Result<Option<Catalog>, StreamCatalogError> {
     let size = data.len() as u64;
-    if origin + 16 > size || clip(data, origin, origin + 8) != V5_MAGIC {
+    if origin.saturating_add(HEADER_FIELDS) > size || clip(data, origin, origin + 8) != V5_MAGIC {
         return Ok(None);
     }
     let start = origin + be_u32(data, origin + 8);
@@ -194,6 +199,8 @@ pub fn read_catalog(data: &[u8], origin: u64) -> Result<Option<Catalog>, StreamC
         ));
     }
     let mut p = start + PREAMBLE_SIZE;
+    // A piece sits after the header of its file.
+    let limits = (origin + HEADER_FIELDS, size);
     let mut entries = Vec::new();
     let mut seen = HashSet::new();
     let (end, declared_length) = loop {
@@ -243,7 +250,14 @@ pub fn read_catalog(data: &[u8], origin: u64) -> Result<Option<Catalog>, StreamC
         if clip(data, q + 4, q + 12) == CB_END {
             // The last record carries no name: its fixed part is followed
             // directly by [u32 catalog length][CB__END].
-            entries.push(stream(seq, kind, stream_size, String::new(), pieces, size)?);
+            entries.push(stream(
+                seq,
+                kind,
+                stream_size,
+                String::new(),
+                pieces,
+                limits,
+            )?);
             break (q + 12, be_u32(data, q));
         }
         if seq == STREAM_ROOT {
@@ -251,7 +265,7 @@ pub fn read_catalog(data: &[u8], origin: u64) -> Result<Option<Catalog>, StreamC
         }
         let (name, next) = read_name(data, q + NAME_PREFIX, size)?;
         p = next;
-        entries.push(stream(seq, kind, stream_size, name, pieces, size)?);
+        entries.push(stream(seq, kind, stream_size, name, pieces, limits)?);
     };
     let catalog = Catalog {
         origin,
@@ -271,7 +285,7 @@ fn stream(
     size: u64,
     name: String,
     mut pieces: Vec<Piece>,
-    limit: u64,
+    (lo, hi): (u64, u64),
 ) -> Result<Stream, StreamCatalogError> {
     pieces.sort_by_key(|piece| (piece.position, piece.index));
     if seq != STREAM_ROOT {
@@ -312,7 +326,7 @@ fn stream(
     }
     pieces.retain(|piece| piece.length != 0);
     for piece in &pieces {
-        if piece.end() > limit {
+        if piece.start < lo || piece.end() > hi {
             return Err(StreamCatalogError::new(
                 "piece-out-of-range",
                 format!("seq {seq}: [{}, {})", piece.start, piece.end()),
@@ -497,6 +511,7 @@ pub fn rebuild_streams(data: &[u8]) -> Rebuild<'_> {
 
     // Nested V5 files: each is rebuilt inside its own [origin, catalog)
     // region; the outer bytes after it are not touched.
+    let mut work = 0;
     let mut search = 8;
     while let Some(at) = find(&current, V5_MAGIC, search, current.len()) {
         search = at + 8;
@@ -515,6 +530,21 @@ pub fn rebuild_streams(data: &[u8]) -> Rebuild<'_> {
             Ok(None) => continue,
             Ok(Some(catalog)) => catalog,
         };
+        let from = if nested.needs_rebuild() {
+            at
+        } else {
+            nested.start
+        };
+        work += nested.end - from;
+        if work > MAX_NESTED_WORK * data.len() as u64 {
+            // Crafted headers can share one catalog; a CATIA file never does.
+            return Rebuild {
+                data: Cow::Borrowed(data),
+                moved: false,
+                reason: Some("nested-work-limit".to_string()),
+                log: vec![format!("at {at}")],
+            };
+        }
         if !nested.needs_rebuild() {
             log.push(format!("{label}: whole"));
             continue;

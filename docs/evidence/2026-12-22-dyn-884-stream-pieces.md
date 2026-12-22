@@ -18,12 +18,15 @@ does reading each stream in one piece lose any?
 `scripts/triage/n265_stream_pieces_census.py --corpus-root <corpus>` puts the
 streams of every Dev part in one piece. Where a piece moves, it exports the
 mesh from the raw and from the rebuilt bytes, and scores both with the L2 gate
-of the fitness runner. `--check` needs no corpus.
+of the fitness runner. Two meshes with the same triangles by position, in
+another order, get `other-order`; any other difference gets `changed`.
+`--check` needs no corpus.
 
     .venv/bin/python scripts/triage/n265_stream_pieces_census.py --check
 
 The run had 1,319 of the 1,381 Dev parts. The other 62 are `missing` in the
 CSV: their public source no longer serves the bytes that the manifest names.
+The 872 parts that are already whole were not exported twice in this run.
 
 ## Result
 
@@ -36,8 +39,8 @@ CSV: their public source no longer serves the bytes that the manifest names.
 
 The catalog walks to its trailer in all 1,315 files with the magic. No part
 stops passing L2 and no closed mesh opens. Of the 443 rebuilt parts, 13 get
-another mesh file. In 5 of them the triangles are the same in another order.
-In 8 the shape changes:
+another mesh file. In 5 of them (`other-order`) every triangle is the same and
+only the order changes. In 8 (`changed`) the shape changes:
 
 | Part | File | Triangles before | Open edges before | Triangles after | Open edges after |
 |---|---|---|---|---|---|
@@ -71,7 +74,8 @@ The issue names these 8 parts and 7 more. The 7 keep their triangles and open ed
 escaped number of the same stream. In the raw bytes of `086a4effaab7`,
 `abc92ce8f30b`, `e8c4fe200220` and `f393cea8abdf` the wrapper ends a piece, and
 the `ff` belongs to another stream. Read in one piece, they take the clean
-route, which had two faults:
+route, which had two faults. The counts in this section were read by hand from
+those files, and no script keeps them:
 
 1. **Loop count.** The type byte of a 4-byte facet header is the number of
    loops. The clean reader tried only 0 to 4. `f393cea8abdf` has records with
@@ -97,10 +101,15 @@ so the nested file moved in front of the `CATSeeBodyCont` or `CATStdCont` block
 that names it, and 12 parts lost their mesh. The catalog of the rebuilt file
 holds the new starts, so a second rebuild finds nothing to move.
 
+A file that is damaged or made to be slow is returned as it is, with the reason.
+A piece may not start inside the 16-byte header, and the nested files together
+may read and rebuild at most 4 times the size of the file. No Dev part of this
+run needs even one time its size.
+
 ## What this does not show
 
-- The 62 parts that are not in this run. The A/B over all of Dev is needed
-  before the change is accepted.
+- The 62 parts that are not in this run, and the 872 whole parts before and
+  after. The L2 A/B over all of Dev covers both, for L2 only.
 - L2 does not measure the shape. The 6 open meshes have more of the part, not
   all of it.
 - `catpart.describe` and `catpart.diff` get the new mesh. Their other sections
