@@ -15,7 +15,8 @@ A tag is `archive/<branch>` and points at the branch tip. To restore one: `git s
 2026-12-16, after a review (`docs/evidence/2026-12-22-archive-tags-review.md`). `docs/evidence/data/archive-tags.csv` maps
 every tag to its commit and says where its work is in `main`. Once the tags are gone, the restore command above no longer
 works: the commits that are not in `main` are in a git bundle that the owner keeps outside the repository, except the heads of
-merged PRs, which GitHub also keeps (`git fetch origin refs/pull/<number>/head`).
+merged PRs, which GitHub also keeps (`git fetch origin refs/pull/<number>/head`). The notes and small tables that only these
+branches had are in `docs/evidence/archive-tags/`.
 
 | Branch | Status | Tip | Tag | Last commit | Subject |
 |---|---|---|---|---|---|

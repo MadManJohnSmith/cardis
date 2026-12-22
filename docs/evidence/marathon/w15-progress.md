@@ -45,7 +45,8 @@ Orchestrator bisected to W3's merge (priority interrupt, fixed first).
 - **Correction (2026-12-22)**: the band does not hold on ~99.9 %. The
   final note of the branch measured 89.6 % (u) and 90.7 % (v) of 11,520
   records, and a rerun on 381 Dev parts gives 85.2 % and 90.9 % of 1,587.
-  The layout above holds. The note and the probe were never merged; see
+  The layout above holds. The note was never merged: a copy is in
+  `docs/evidence/archive-tags/w15-e5-tail/`. The probe is not in `main`; see
   `docs/evidence/2026-12-22-archive-tags-review.md`.
 
 ## 2. The CT-02 id graph at file level (H2)
@@ -56,7 +57,8 @@ Orchestrator bisected to W3's merge (priority interrupt, fixed first).
 - (pending final corpus numbers)
 - **Final numbers (added 2026-12-22 from the archived branch)**: of the
   references that miss inside their own region (34 `ref1`, 546 `ref2`,
-  3 `ref3`), the file-level index resolves 0.
+  3 `ref3`; 876 files with records), the file-level index resolves 0. A
+  rerun on 381 Dev parts also resolves 0, of 18 `ref1` and 170 `ref2`.
 
 ## Gates
 

@@ -7,6 +7,7 @@ w24,1806b46f94cc,factor-1,diagonal ratio 1.0000
 w24,20701cc60686,factor-1,diagonal ratio 1.0000
 w24,278c79cb5e43,factor-1,diagonal ratio 1.0000
 w24,2fca9bc4bb7a,refused,diagonal ratio 0.9159
+w24,3475b42b8851,factor-1,diagonal ratio 1.0000
 w24,3dff4d934c50,factor-1,diagonal ratio 0.9585
 w24,45bda541e4ef,factor-1,diagonal ratio 1.0000
 w24,4d2a06a60d49,factor-1,diagonal ratio 1.0000
@@ -673,6 +674,6 @@ w15-tail,ST-04.c56.rational,60,60
 w15-tail,ST-05.reserved.rational,60,60
 w15-tail,ST-06.arc_u,1352,1587
 w15-tail,ST-06.arc_v,1443,1587
-w15-id-graph,IG-05.ref1,0,34
-w15-id-graph,IG-05.ref2,0,546
-w15-id-graph,IG-05.ref3,0,3
+w15-id-graph,IG-05.ref1,0,18
+w15-id-graph,IG-05.ref2,0,170
+w15-id-graph,IG-05.ref3,0,0
