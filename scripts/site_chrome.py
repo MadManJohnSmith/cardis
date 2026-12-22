@@ -72,6 +72,7 @@ PAGES: dict[str, tuple[str, str, str, str]] = {
     "es/results.html": ("es", "results", "Resultados — CARDIS",
                         "Lo que CARDIS puede hacer hoy, en palabras claras: cuántos archivos CATIA lee, cuántas piezas muestra en 3D y qué significa cada cifra."),
 }
+VIEWERS = ("viewer/viewer.html", "es/viewer.html")
 # Pages that exist in both languages: English path -> Spanish path.
 TRANSLATED = {"index.html": "es/index.html", "results.html": "es/results.html",
               "viewer/viewer.html": "es/viewer.html"}
@@ -163,9 +164,12 @@ def head_block(path: str) -> str:
         # The reader's theme choice, applied before the page paints.
         '<script>try{var t=localStorage.getItem("cardis-theme");'
         'if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}</script>',
-        '<link rel="preconnect" href="https://fonts.googleapis.com">',
-        '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>',
-        f'<link rel="stylesheet" href="{e(FONTS)}">',
+        # The viewer makes no request to another server, so it uses system fonts.
+        *([] if path in VIEWERS else [
+            '<link rel="preconnect" href="https://fonts.googleapis.com">',
+            '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>',
+            f'<link rel="stylesheet" href="{e(FONTS)}">',
+        ]),
         f'<link rel="canonical" href="{url}">',
         '<meta property="og:type" content="website">',
         '<meta property="og:site_name" content="CARDIS">',
