@@ -9,7 +9,9 @@ The tests of the text run everywhere. The round trip needs the OCCT venv.
 
 from __future__ import annotations
 
+import json
 import math
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -164,15 +166,49 @@ def test_conic_prism_passes_rule_1(kind: str) -> None:
     assert text.count(f"= {kind.upper()}(") == 2
 
 
+#: Nine points of every conic edge, as OCCT reads the file. It runs in the
+#: OCCT venv, which has no ``catpart``.
+READ_CONIC_EDGES = """
+import json, sys
+from OCP.BRepAdaptor import BRepAdaptor_Curve
+from OCP.GeomAbs import GeomAbs_Hyperbola, GeomAbs_Parabola
+from OCP.STEPControl import STEPControl_Reader
+from OCP.TopAbs import TopAbs_EDGE
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopoDS import TopoDS
+
+reader = STEPControl_Reader()
+reader.ReadFile(sys.argv[1])
+reader.TransferRoots()
+explorer = TopExp_Explorer(reader.OneShape(), TopAbs_EDGE)
+found = {"parabola": [], "hyperbola": []}
+while explorer.More():
+    curve = BRepAdaptor_Curve(TopoDS.Edge(explorer.Current()))
+    explorer.Next()
+    if curve.GetType() == GeomAbs_Parabola:
+        points = found["parabola"]
+    elif curve.GetType() == GeomAbs_Hyperbola:
+        points = found["hyperbola"]
+    else:
+        continue
+    first, last = curve.FirstParameter(), curve.LastParameter()
+    at = [curve.Value(first + (last - first) * k / 8) for k in range(9)]
+    points.append([[p.X(), p.Y(), p.Z()] for p in at])
+print(json.dumps(found))
+"""
+
+
 @requires_occt
 @pytest.mark.parametrize(
-    ("kind", "area"),
+    ("kind", "area", "rel"),
     [
-        ("parabola", 4 / 3 * HALF_WIDTH * HALF_WIDTH**2 / (4 * FOCAL)),
-        ("hyperbola", SEMI_AXIS * SEMI_IMAG * (math.sinh(U_END) * math.cosh(U_END) - U_END)),
+        # OCCT integrates a plane face with a parabola edge to about 1.5e-3.
+        # That is its quadrature, not the shape: the test below pins the edge.
+        ("parabola", 4 / 3 * HALF_WIDTH * HALF_WIDTH**2 / (4 * FOCAL), 2e-3),
+        ("hyperbola", SEMI_AXIS * SEMI_IMAG * (math.sinh(U_END) * math.cosh(U_END) - U_END), 1e-8),
     ],
 )
-def test_occt_reads_the_conic_edges(tmp_path: Path, kind: str, area: float) -> None:
+def test_occt_reads_the_conic_prism(tmp_path: Path, kind: str, area: float, rel: float) -> None:
     text, vertices = _conic_prism(kind)
     path = tmp_path / "part.stp"
     path.write_text(text, encoding="utf-8")
@@ -182,5 +218,33 @@ def test_occt_reads_the_conic_edges(tmp_path: Path, kind: str, area: float) -> N
         )
     assert result.ok and result.refusal is None
     assert result.is_valid and result.free_edges == 0 and result.n_solids == 1
-    assert result.volume_mm3 == pytest.approx(area * HEIGHT, rel=1e-9)
+    assert result.volume_mm3 == pytest.approx(area * HEIGHT, rel=rel)
     assert result.max_vertex_dist_mm <= 1e-6
+
+
+@requires_occt
+@pytest.mark.parametrize("kind", ["parabola", "hyperbola"])
+def test_occt_edges_are_on_the_conic(tmp_path: Path, kind: str) -> None:
+    """Curve, branch, direction and trim, without the volume integral."""
+    path = tmp_path / "part.stp"
+    path.write_text(_conic_prism(kind)[0], encoding="utf-8")
+    run = subprocess.run(
+        [str(esv._resolve_occ_python(None)), "-c", READ_CONIC_EDGES, str(path)],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=120,
+    )
+    # OCCT may print its own lines before the answer.
+    found = json.loads(run.stdout.splitlines()[-1])
+    expected = (_parabola_arc() if kind == "parabola" else _hyperbola_arc())[2][::2]
+    # Two edges, and each one is in two faces.
+    assert len(found[kind]) == 4
+    assert not found["hyperbola" if kind == "parabola" else "parabola"]
+    heights = []
+    for edge in found[kind]:
+        z = min((0.0, HEIGHT), key=lambda h: math.dist(edge[4], _world(*expected[4], h)))
+        heights.append(z)
+        for at, (x, y) in zip(edge, expected):
+            assert at == pytest.approx(_world(x, y, z), abs=1e-9)
+    assert sorted(heights) == [0.0, 0.0, HEIGHT, HEIGHT]
