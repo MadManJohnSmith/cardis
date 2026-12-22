@@ -47,7 +47,7 @@ seed's own update reports errors, the run stops before any pair is written.
   `remove_feature`, `reorder_feature` (cut the feature and paste it after
   another; CATIA's automation API has no direct reorder method),
   `parameter`, `body` (`add`, `rename`, `set_main`), `rename`
-  (`feature`, `parameter`, `body`) or `save` (no change).
+  (`feature`, `parameter`) or `save` (no change).
 - `expect`: what must differ and must not differ between A and B.
   `bytes` takes `sha256` and `size`; `report` takes `volume`, `area`, `cog`,
   `parameters`, `bodies` and `update_status`. The save-with-no-change spec
@@ -99,8 +99,8 @@ parameter). The full `Part.Parameters` list is reported separately as
 - That the COM calls execute: sketch closure, pad/pocket validity, and the
   update result.
 - The geometric expectations (volume, area, centre of gravity, body tree).
-- The cut/paste reorder sequence, whose paste location follows
-  `Part.InWorkObject`.
+- The cut/paste reorder sequence. The paste goes after the selected feature,
+  so the generator selects it again after the cut.
 - Whether CATIA's save is byte-deterministic with no change.
 
 Those are exactly what the first seat run is for; its reports are the

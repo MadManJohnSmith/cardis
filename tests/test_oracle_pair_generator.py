@@ -31,25 +31,20 @@ def test_thirty_specs_with_unique_ids_cover_every_kind() -> None:
     assert {spec["change"]["kind"] for spec in specs} == generator.CHANGE_KINDS
 
 
-def test_dry_run_over_all_specs_is_stable() -> None:
+def test_dry_run_over_all_specs_is_stable(tmp_path) -> None:
     specs = generator.load_specs(generator.DEFAULT_SPECS)
     first, second = io.StringIO(), io.StringIO()
-    generator.run_pairs(specs, dry_run=True, out_dir=Path("unused"), out=first.write)
-    generator.run_pairs(specs, dry_run=True, out_dir=Path("unused"), out=second.write)
+    unused = tmp_path / "unused"
+    generator.run_pairs(specs, dry_run=True, out_dir=unused, out=first.write)
+    generator.run_pairs(specs, dry_run=True, out_dir=unused, out=second.write)
+    assert not unused.exists()
     text = first.getvalue()
     assert text == second.getvalue()
     for spec in specs:
         assert f"# spec: {spec['id']}" in text
     assert "shape_factory.add_new_pad" in text
     assert "save_as(" in text
-
-
-def test_dimension_dry_run_prints_the_limit_call() -> None:
-    specs = generator.load_specs(generator.DEFAULT_SPECS)
-    spec = generator.spec_by_id(specs, "dim-pad-thickness-plate")
-    out = io.StringIO()
-    generator.run_pairs([spec], dry_run=True, out_dir=Path("unused"), out=out.write)
-    assert 'first_limit.dimension.valuate_from_string("15.0mm")' in out.getvalue()
+    assert 'first_limit.dimension.valuate_from_string("15.0mm")' in text
 
 
 def test_unknown_change_kind_fails() -> None:

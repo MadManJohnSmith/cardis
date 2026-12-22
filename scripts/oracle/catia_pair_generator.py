@@ -276,8 +276,7 @@ class CatiaApi:
     against :class:`Recorder` instead of COM.
     """
 
-    def __init__(self, out=print, recorder: Recorder | None = None) -> None:
-        self.out = out
+    def __init__(self, recorder: Recorder | None = None) -> None:
         self.doc = None
         self.part = None
         self.dry_run = recorder is not None
@@ -317,16 +316,23 @@ class CatiaApi:
         self.part = self.doc.part
 
     def open_part(self, path: Path) -> None:
-        opened = self.app.documents.open(Path(path))
+        opened = self.app.documents.open(self._absolute(path))
         self.doc = self.PartDocument(opened.com_object)
         self.part = self.doc.part
 
     def save_as(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self.doc.save_as(path, overwrite=True)
+        if not self.dry_run:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        self.doc.save_as(self._absolute(path), overwrite=True)
+
+    def _absolute(self, path: Path) -> Path:
+        # CATIA is another process: a relative path would follow its own folder.
+        return path if self.dry_run else path.resolve()
 
     def close(self) -> None:
-        self.doc.close()
+        if self.doc is not None:
+            self.doc.close()
+            self.doc = None
 
     # -- bodies and features ---------------------------------------------
 
@@ -438,8 +444,12 @@ class CatiaApi:
         selection.clear()
         selection.add(shape)
         selection.cut()
-        self.part.in_work_object = target
+        # Cut clears the selection. Paste puts the clipboard after the selected
+        # feature and fails when nothing is selected.
+        selection.clear()
+        selection.add(target)
         selection.paste()
+        selection.clear()
 
     def rename_feature(self, body: str, name: str, new_name: str) -> None:
         shape = self.body(body).shapes.item(name)
@@ -554,8 +564,6 @@ def apply_change(api, change: dict) -> None:
             )
         elif target == "parameter":
             api.rename_parameter(change["name"], change["new_name"])
-        elif target == "body":
-            api.rename_body(change["name"], change["new_name"])
         else:
             raise SpecError(f"unknown rename target {target!r}")
     elif kind == "save":
@@ -665,20 +673,21 @@ def execute_pair(
     api, spec: dict, out_dir: Path, seed_file: Path | None = None
 ) -> dict | None:
     out_dir = Path(out_dir)
-    if seed_file is not None:
-        api.open_part(seed_file)
-    else:
-        build_seed(api, spec["seed"])
     a_path = out_dir / f"{spec['id']}-A.CATPart"
     b_path = out_dir / f"{spec['id']}-B.CATPart"
     try:
+        if seed_file is not None:
+            api.open_part(seed_file)
+        else:
+            build_seed(api, spec["seed"])
         a_errors = api.update()
         if a_errors:
             raise SpecError(
                 f"seed {spec['seed']} did not update: {'; '.join(a_errors)}"
             )
-        api.save_as(a_path)
+        # The report can create the root parameter set, so it runs before the save.
         a_report = api.report()
+        api.save_as(a_path)
 
         apply_change(api, spec["change"])
         b_errors = api.update()
@@ -734,7 +743,7 @@ def run_pairs(
     for spec in specs:
         out(f"# spec: {spec['id']} (seed {spec['seed']})")
         recorder = Recorder(out) if dry_run else None
-        api = CatiaApi(out=out, recorder=recorder)
+        api = CatiaApi(recorder=recorder)
         records.append(execute_pair(api, spec, out_dir, seed_file=seed_file))
         out("")
     return records
@@ -742,14 +751,15 @@ def run_pairs(
 
 def make_seed(seed: str, out_dir: Path, *, dry_run: bool, out=print) -> None:
     recorder = Recorder(out) if dry_run else None
-    api = CatiaApi(out=out, recorder=recorder)
-    build_seed(api, seed)
-    errors = api.update()
-    if errors:
-        raise SpecError(f"seed {seed} did not update: {'; '.join(errors)}")
-    path = Path(out_dir) / f"seed-{seed}.CATPart"
-    api.save_as(path)
-    api.close()
+    api = CatiaApi(recorder=recorder)
+    try:
+        build_seed(api, seed)
+        errors = api.update()
+        if errors:
+            raise SpecError(f"seed {seed} did not update: {'; '.join(errors)}")
+        api.save_as(Path(out_dir) / f"seed-{seed}.CATPart")
+    finally:
+        api.close()
 
 
 # --------------------------------------------------------------------------
