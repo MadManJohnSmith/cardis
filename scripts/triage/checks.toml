@@ -696,6 +696,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_n470_small_families.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/census_srf08_store_bsplines.py"
 args = ["--check"]
 corpus_free = true
@@ -3743,11 +3750,4 @@ script = "scripts/triage/recount_dyn802_dyn790_via_collect_all_dict_and_tokenize
 args = ["--check"]
 corpus_free = true
 seconds = 0.2
-status = "green"
-
-[[check]]
-script = "scripts/triage/build_n470_small_families.py"
-args = ["--check"]
-corpus_free = true
-seconds = 0.1
 status = "green"
