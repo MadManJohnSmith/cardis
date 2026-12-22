@@ -215,8 +215,12 @@ def parse_facet_record(
     if base > body_hi:
         return None
     best = None
+    # The type byte declares the loop count, so a record with more than
+    # four loops is read at exactly that ``k`` (N-265 #1147: two cable
+    # connector records with 42 and 41 loops were left unread).
+    loop_counts = (0, 1, 2, 3, 4, ty) if ty > 4 else (0, 1, 2, 3, 4)
     for width in (1, 2):
-        for k in range(0, 5):
+        for k in loop_counts:
             read = read_counts(data, base, k, min(nxt, body_hi))
             if read is None:
                 break
