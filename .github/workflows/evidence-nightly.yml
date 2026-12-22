@@ -1,0 +1,73 @@
+# N-703 (#918): every night, run the committed evidence builders that need no
+# corpus with --check. The list is the gate of scripts/triage/checks.toml
+# (N-934, #950), the same one that scripts/check.sh runs. It replaces recount
+# notes (owner decision N-701, #916). Corpus-free (ADR-0003). A failure is a
+# comment on the process-health epic, #915; a pull request that changes this
+# file runs the checks and comments nothing.
+
+name: Evidence nightly
+
+on:
+  schedule:
+    - cron: "43 9 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths: [.github/workflows/evidence-nightly.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  checks:
+    name: evidence builders (--check, no corpus)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      report: ${{ steps.report.outputs.report }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install package
+        run: python -m pip install -e '.[test]'
+      # The limit is on the step: a job that reaches its own limit counts as
+      # cancelled, not failed, and then nothing is posted.
+      - name: Run the registry
+        timeout-minutes: 25
+        run: python scripts/triage/checks_registry.py run --report "$RUNNER_TEMP/report.md"
+      - name: Publish the report
+        id: report
+        if: always()
+        run: |
+          report="$RUNNER_TEMP/report.md"
+          # No report means that the job failed before the checks ended.
+          [ -s "$report" ] || echo 'No report: see the log of the run.' > "$report"
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          end="end-$(openssl rand -hex 16)"
+          { echo "report<<$end"; head -n 200 "$report"; echo; echo "$end"; } >> "$GITHUB_OUTPUT"
+
+  # The only job with a token that can write: it runs no code of the repository.
+  comment:
+    name: report a failure on the issue
+    needs: checks
+    if: failure() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: "915"
+          REPORT: ${{ needs.checks.outputs.report }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          printf 'The nightly evidence checks failed at `%s`: %s\n\n%s\n' \
+            "${GITHUB_SHA:0:12}" "$RUN_URL" "$REPORT" > body.md
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" -F body=@body.md --jq .html_url
