@@ -696,6 +696,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn899_parameter_lines.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/census_srf08_store_bsplines.py"
 args = ["--check"]
 corpus_free = true
@@ -1366,6 +1373,14 @@ args = ["--check"]
 corpus_free = false
 seconds = 33.3
 status = "green"
+
+[[check]]
+script = "scripts/triage/n461_bspline_projection_speed.py"
+args = ["--check"]
+corpus_free = false
+seconds = 0.1
+status = "fail"
+note = "FileNotFoundError: [Errno 2] No such file or directory: 'docs/evidence/data/dyn-893-n461-bspline-projection-speed.csv'"
 
 [[check]]
 script = "scripts/triage/n501_tr1700_product_failure.py"

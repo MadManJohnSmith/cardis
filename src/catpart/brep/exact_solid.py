@@ -58,7 +58,7 @@ import dataclasses
 import hashlib
 import math
 from collections import defaultdict
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterator, Mapping, Sequence
 
 try:  # pragma: no cover - exercised by the merged tree, not in isolation
     from catpart.brep.exact_types import (  # type: ignore[import-not-found]
@@ -137,6 +137,7 @@ from catpart.brep.revolution import (
     surface_signed_distance_gradient as _revolution_distance_gradient,
 )
 from catpart.brep.spline_geometry import (
+    expand_knots,
     surface_derivatives as _spline_surface_derivatives,
     surface_evaluate as _spline_surface_evaluate,
     surface_nearest as _spline_surface_nearest,
@@ -1579,6 +1580,13 @@ def _interpolating_curve(
     except ExactSolidError as error:
         if error.refusal != "edge-spline-exceeded" or relaxed <= tight:
             raise
+        # A line of a patch that holds the tight bound is a better edge than
+        # any curve that needs the relaxed one, and it costs far less.
+        line = _parameter_line_edge(
+            surface_a, surface_b, chain_points, v_start, v_end, tight
+        )
+        if line is not None:
+            return line
         return _interpolating_curve_impl(
             surface_a,
             surface_b,
@@ -1922,17 +1930,22 @@ def _interpolating_curve_impl(
             worst = 0.0
             flagged: list[int] = []
             for segment in range(len(cleaned) - 1):
+                # One reading over the bound is enough to split the segment,
+                # so ``worst`` is the largest reading only when all pass.
                 segment_worst = 0.0
                 for fraction in (0.25, 0.5, 0.75):
                     parameter = parameters[segment] + fraction * (
                         parameters[segment + 1] - parameters[segment]
                     )
                     sample = _evaluate_spline(control, 3, knots, parameter)
-                    deviation = max(
-                        _surface_distance(sample, surface_a),
-                        _surface_distance(sample, surface_b),
-                    )
-                    segment_worst = max(segment_worst, deviation)
+                    for surface in (surface_a, surface_b):
+                        segment_worst = max(
+                            segment_worst, _surface_distance(sample, surface)
+                        )
+                        if segment_worst > tolerance:
+                            break
+                    if segment_worst > tolerance:
+                        break
                 worst = max(worst, segment_worst)
                 if segment_worst > tolerance:
                     flagged.append(segment)
@@ -1945,7 +1958,7 @@ def _interpolating_curve_impl(
                 raise ExactSolidError(
                     "edge-spline-exceeded",
                     f"projected B-spline cannot reach {tolerance:g} mm "
-                    f"(worst {worst:.6g} mm)",
+                    f"(at least {worst:.6g} mm)",
                 )
             insertions: list[tuple[int, Point]] = []
             for segment in flagged:
@@ -1988,7 +2001,7 @@ def _interpolating_curve_impl(
             raise ExactSolidError(
                 "edge-spline-exceeded",
                 "projected B-spline refinement did not converge "
-                f"(worst {worst:.6g} mm after 10 passes)",
+                f"(at least {worst:.6g} mm after 10 passes)",
             )
         if not control:
             raise ExactSolidError(
@@ -2716,14 +2729,274 @@ def _build_edge_curve(
             surface_a, surface_b, chain_points, v_start, v_end
         )
     except ExactSolidError as error:
-        if error.refusal != "edge-spline-exceeded" or not store_circles:
+        if error.refusal != "edge-spline-exceeded":
             raise
-        curve = _store_circle_edge(
-            surface_a, surface_b, chain_points, v_start, v_end, store_circles
+        curve = _parameter_line_edge(
+            surface_a, surface_b, chain_points, v_start, v_end
         )
+        if curve is None and store_circles:
+            curve = _store_circle_edge(
+                surface_a, surface_b, chain_points, v_start, v_end, store_circles
+            )
         if curve is None:
             raise
         return curve
+
+
+def _parameter_lines(params: dict, point: Point) -> Iterator[dict]:
+    """The two parameter lines of a B-spline patch through ``point``.
+
+    A line of constant ``u`` is the B-spline of the control rows weighted
+    by the basis values at that ``u``; a border is the case where only one
+    row counts.  A rational patch, such as half a tube, has lines whose
+    weights are all equal; those are plain B-splines.  Others are left out.
+    """
+    grid = params["control_points"]
+    weights = params.get("weights") or [[1.0] * len(row) for row in grid]
+    u, v = _spline_surface_nearest(params, point, span_seeds=True)[:2]
+    lanes = (
+        ("u", u, "v", grid, weights),
+        ("v", v, "u", tuple(zip(*grid)), tuple(zip(*weights))),
+    )
+    for fixed, value, free, rows, row_weights in lanes:
+        order = params[f"{free}_degree"] + 1
+        ends = params[f"{free}_multiplicities"]
+        if ends[0] != order or ends[-1] != order:
+            continue
+        degree = params[f"{fixed}_degree"]
+        knots = expand_knots(params[f"{fixed}_knots"], params[f"{fixed}_multiplicities"])
+        for end in (knots[degree], knots[-degree - 1]):
+            if abs(value - end) <= 1e-9 * (knots[-degree - 1] - knots[degree]):
+                value = end
+        span = _find_span(len(rows), degree, value, knots)
+        basis = _basis_functions(span, value, degree, knots)
+        used = range(span - degree, span + 1)
+        line_weights = [
+            sum(part * row_weights[row][column] for part, row in zip(basis, used))
+            for column in range(len(rows[0]))
+        ]
+        if max(line_weights) - min(line_weights) > 1e-12 * max(line_weights):
+            continue
+        yield {
+            "degree": order - 1,
+            "knots": expand_knots(params[f"{free}_knots"], ends),
+            "control_points": [
+                tuple(
+                    sum(
+                        part * row_weights[row][column] * rows[row][column][axis]
+                        for part, row in zip(basis, used)
+                    )
+                    / line_weights[column]
+                    for axis in range(3)
+                )
+                for column in range(len(rows[0]))
+            ],
+        }
+
+
+def _insert_knot(
+    control: list[Point], degree: int, knots: list[float], value: float
+) -> tuple[list[Point], list[float]]:
+    """Boehm knot insertion: one more knot, the same curve."""
+    span = _find_span(len(control), degree, value, knots)
+    points = control[: span - degree + 1]
+    for index in range(span - degree + 1, span + 1):
+        width = knots[index + degree] - knots[index]
+        ratio = (value - knots[index]) / width if width > 0.0 else 0.0
+        points.append(
+            _add(_scale(control[index - 1], 1.0 - ratio), _scale(control[index], ratio))
+        )
+    points.extend(control[span:])
+    return points, [*knots[: span + 1], value, *knots[span + 1 :]]
+
+
+def _trimmed_line(
+    line: dict, low: float, high: float
+) -> tuple[list[Point], list[float]]:
+    """The part of a clamped curve between two parameters, clamped again."""
+    degree = line["degree"]
+    control, knots = list(line["control_points"]), list(line["knots"])
+    for value in (low, high):
+        if value in (knots[0], knots[-1]):
+            continue
+        while knots.count(value) < degree:
+            control, knots = _insert_knot(control, degree, knots, value)
+    first = 0 if low == knots[0] else knots.index(low) - 1
+    last = (
+        len(control)
+        if high == knots[-1]
+        else len(knots) - 1 - knots[::-1].index(high) - degree + 1
+    )
+    control = control[first:last]
+    inner = [value for value in knots if low < value < high]
+    return control, [low] * (degree + 1) + inner + [high] * (degree + 1)
+
+
+def _line_parameter(line: dict, point: Point) -> tuple[float, float]:
+    """The nearest parameter of a parameter line and its distance."""
+    degree, knots = line["degree"], line["knots"]
+    control = line["control_points"]
+
+    def distance(value: float) -> float:
+        return _norm(_sub(_evaluate_spline(control, degree, knots, value), point))
+
+    spans = sorted(set(knots))
+    grid = [
+        low + (high - low) * step / LINE_SCAN_STEPS
+        for low, high in zip(spans, spans[1:])
+        for step in range(LINE_SCAN_STEPS)
+    ] + [spans[-1]]
+    best = min(range(len(grid)), key=lambda index: distance(grid[index]))
+    low, high = grid[max(best - 1, 0)], grid[min(best + 1, len(grid) - 1)]
+    ratio = 0.5 * (math.sqrt(5.0) - 1.0)
+    for _ in range(80):
+        if high - low <= 1e-12 * max(1.0, abs(low), abs(high)):
+            break
+        left, right = high - ratio * (high - low), low + ratio * (high - low)
+        if distance(left) <= distance(right):
+            high = right
+        else:
+            low = left
+    value = min((grid[best], low, high, 0.5 * (low + high)), key=distance)
+    # A vertex on a knot takes the knot itself, not a value beside it.
+    knot = min(spans, key=lambda item: abs(item - value))
+    if abs(knot - value) <= 1e-9 * (spans[-1] - spans[0]):
+        value = knot
+    return value, distance(value)
+
+
+#: Scan steps per knot span when a chain vertex is placed on a parameter line.
+LINE_SCAN_STEPS = 4
+
+
+def _parameter_line_edge(
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    chain_points: Sequence[Point],
+    v_start: Point,
+    v_end: Point,
+    tolerance: float | None = None,
+) -> EdgeCurveGeometry | None:
+    """The edge read from a parameter line of a B-spline patch, or ``None``.
+
+    Two patches that continue each other smoothly, or two faces cut from
+    one patch, are tangent along the edge, so ``S1 cap S2`` has no stable
+    solution there and the projected spline drifts away.  Such an edge is
+    a line of constant ``u`` or ``v``, often the border, and its B-spline
+    comes from the control points: no intersection is needed.
+
+    A line is accepted only when every chain vertex is on it, in order,
+    and samples between the vertices are on both surfaces, all within
+    ``tolerance``: by default the relaxed bound that the projected spline
+    already has for this pair.
+    """
+    if _norm(_sub(v_start, v_end)) <= 1e-9:
+        return None
+    if tolerance is None:
+        tolerance = _relaxed_spline_tolerance(
+            surface_a,
+            surface_b,
+            _spline_surface_tolerance(surface_a, surface_b, (v_start, v_end)),
+        )
+    points = [v_start, *(_point(point) for point in chain_points[1:-1]), v_end]
+    for surface in (surface_a, surface_b):
+        if surface.entity != "B_SPLINE_SURFACE_WITH_KNOTS":
+            continue
+        for line in _parameter_lines(surface.params, points[len(points) // 2]):
+            curve = _line_curve(line, surface_a, surface_b, points, tolerance)
+            if curve is not None:
+                return curve
+    return None
+
+
+def _seed_on_surfaces(
+    surfaces: Sequence[FaceSurface], seed: Point, residual_limit: float
+) -> bool:
+    """Whether a refused corner is on its surfaces after all (#1206).
+
+    The refit measures with the coarse scan.  When that scan ends on the
+    far side of a tube, the residual of a corner of the file is the
+    diameter and the refit moves the corner across.  A refused corner is
+    therefore measured again with :func:`_reseeded_distance`, against the
+    same limit, and stays where the file has it when it passes.
+    """
+    return all(
+        min(
+            abs(_signed_distance_gradient(surface, seed)[0]),
+            _reseeded_distance(seed, surface),
+        )
+        <= residual_limit
+        for surface in surfaces
+    )
+
+
+def _reseeded_distance(point: Point, surface: FaceSurface) -> float:
+    """Distance to a patch from one seed per knot span (N-476).
+
+    On a long tube the coarse scan can end on the far side and report the
+    diameter.  Any point of the patch bounds the distance from above, so
+    the smaller of the two readings is the better one.
+    """
+    if surface.entity != "B_SPLINE_SURFACE_WITH_KNOTS":
+        return math.inf
+    return _spline_surface_nearest(surface.params, point, span_seeds=True)[3]
+
+
+def _line_curve(
+    line: dict,
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    points: Sequence[Point],
+    tolerance: float,
+) -> EdgeCurveGeometry | None:
+    parameters: list[float] = []
+    for point in points:
+        value, distance = _line_parameter(line, point)
+        if distance > tolerance:
+            return None
+        parameters.append(value)
+    if parameters[0] > parameters[-1]:
+        # The curve runs from start to end, so the line turns around.
+        total = line["knots"][0] + line["knots"][-1]
+        line = {
+            "degree": line["degree"],
+            "knots": [total - value for value in reversed(line["knots"])],
+            "control_points": line["control_points"][::-1],
+        }
+        parameters = [total - value for value in parameters]
+    if any(after <= before for before, after in zip(parameters, parameters[1:])):
+        return None
+    degree = line["degree"]
+    control, knots = _trimmed_line(line, parameters[0], parameters[-1])
+    # The edge must end on its two vertices, which are within the bound.
+    control[0], control[-1] = points[0], points[-1]
+    worst = 0.0
+    stops = sorted({*parameters, *knots})
+    for low, high in zip(stops, stops[1:]):
+        for fraction in (0.25, 0.5, 0.75, 1.0):
+            sample = _evaluate_spline(
+                control, degree, knots, low + fraction * (high - low)
+            )
+            for surface in (surface_a, surface_b):
+                distance = _surface_distance(sample, surface)
+                if distance > tolerance:
+                    distance = _reseeded_distance(sample, surface)
+                worst = max(worst, distance)
+            if not worst <= tolerance:
+                return None
+    distinct = sorted(set(knots))
+    return EdgeCurveGeometry(
+        kind="B_SPLINE",
+        start=points[0],
+        end=points[-1],
+        closed=False,
+        same_sense=True,
+        control_points=tuple(control),
+        degree=degree,
+        knots=tuple(distinct),
+        multiplicities=tuple(knots.count(value) for value in distinct),
+        max_deviation_mm=worst,
+    )
 
 
 #: Samples per edge used to check that a store-circle arc stays on both
@@ -4906,7 +5179,9 @@ def build_shell_topology(
         solution, refusal, action = _accept_corner_refit(
             solved, seed, shift_limit, residual_limit
         )
-        if refusal is not None:
+        if refusal is not None and not _seed_on_surfaces(
+            surfaces, seed, residual_limit
+        ):
             raise ExactSolidError(
                 refusal,
                 f"vertex {corner}: refit {action} "
@@ -4964,7 +5239,9 @@ def build_shell_topology(
                 _corner_shift_limit(seed),
                 _corner_residual_limit(pair, seed),
             )
-            if refusal is not None:
+            if refusal is not None and not _seed_on_surfaces(
+                pair, seed, _corner_residual_limit(pair, seed)
+            ):
                 raise ExactSolidError(
                     refusal,
                     f"edge anchor {endpoint}: projection {action} "
@@ -5910,15 +6187,15 @@ def _validate_curved_fit(
         and surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
     )
     worst = 0.0
-    for triangle in face.triangles:
-        for vertex in triangle:
-            if span_seeded:
-                distance, _gradient = _bspline_signed_distance_gradient(
-                    surface.params, points[vertex], span_seeds=True
-                )
-            else:
-                distance = _surface_distance(points[vertex], surface)
-            worst = max(worst, abs(distance))
+    # Triangles share their vertices: measure each one once, in mesh order.
+    for vertex in dict.fromkeys(v for triangle in face.triangles for v in triangle):
+        if span_seeded:
+            distance, _gradient = _bspline_signed_distance_gradient(
+                surface.params, points[vertex], span_seeds=True
+            )
+        else:
+            distance = _surface_distance(points[vertex], surface)
+        worst = max(worst, abs(distance))
     if worst > tolerance:
         raise ExactSolidError(
             "unsupported-surface",
