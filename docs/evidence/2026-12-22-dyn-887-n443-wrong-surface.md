@@ -28,12 +28,12 @@ surfaces?
    per-part runner, its Rules 1 to 3 and its limit of 300 s
    [derived: default of `--part-timeout-s`].
 3. Three more lists run the same way: the regression sample
-   `dyn126-regression-200`, the parts of dyn-886 that miss a surface only because of
+   `dyn126-regression-200`, the parts of #1192 that miss a surface only because of
    the split (before the change: `main` at `1e72db04`), and the exact parts of the
    official run dyn-890 (before the change: that run). The last list ran with the
    change on top of #1220, the second try with the surfaces of the file.
 4. `n443_whole_faces_in_file.py` takes every face of the edge list, of the
-   regression sample and of the ten parts gained in dyn-886 that the change reads as one cone, sphere or torus where the split gave several surfaces, and
+   regression sample and of the ten parts gained in #1192 that the change reads as one cone, sphere or torus where the split gave several surfaces, and
    looks for it among the exact surfaces that the file stores (E5 records).
 
 ```sh
