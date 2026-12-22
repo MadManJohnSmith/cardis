@@ -275,6 +275,28 @@ def test_closed_part_never_takes_the_rescue_path() -> None:
     assert after.metadata["shell_closure_planar_caps"] == 0
 
 
+def test_a_closed_shell_inside_another_stays_a_void() -> None:
+    # close_shells orients every closed shell outward before the solids are
+    # grouped, so the grouping must not read the winding of the inner shell.
+    mesh = _closed_box()
+    for corner in list(mesh.vertices):
+        mesh.vertex(tuple(2.5 + 0.5 * value for value in corner))
+    for group in list(mesh.groups):
+        triangles = tuple(tuple(v + 8 for v in triangle) for triangle in group.triangles)
+        mesh.groups.append(
+            FaceGroup(
+                face_id=len(mesh.groups),
+                component_id=1,
+                triangles=triangles,
+                provenance="record",
+            )
+        )
+    export, _ = _emit(mesh)
+    assert export.refusal is None
+    assert export.step_text.count("BREP_WITH_VOIDS(") == 1
+    assert "MANIFOLD_SOLID_BREP(" not in export.step_text
+
+
 def test_flat_sheet_is_not_capped_into_a_solid() -> None:
     mesh = _flat_sheet()
     export, _ = _emit(mesh)

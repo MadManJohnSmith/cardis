@@ -66,7 +66,7 @@ def measure(sha12: str, path: Path) -> dict[str, object]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--corpus-root", type=Path, required=True)
+    parser.add_argument("--corpus-root", type=Path, default=ROOT)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
     with (ROOT / "manifests/corpus-manifest.csv").open(newline="", encoding="utf-8") as handle:
