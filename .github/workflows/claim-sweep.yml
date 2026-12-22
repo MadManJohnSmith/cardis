@@ -1,0 +1,34 @@
+# N-911 (#939): every hour, list the issues whose claim expired and that no
+# open PR references. Dry run (a warning per claim) until the owner sets the
+# repository variable CLAIM_SWEEP_APPLY to "true"; then the label comes off
+# and the issue gets the expiry comment.
+
+name: Claim sweep
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}
+
+jobs:
+  sweep:
+    name: expired claims
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Sweep (standard library and gh only, no install)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPLY: ${{ vars.CLAIM_SWEEP_APPLY == 'true' && '--apply' || '' }}
+        run: python scripts/agents/sweep_claims.py $APPLY --github-annotations --repo "$GITHUB_REPOSITORY"
