@@ -23,6 +23,7 @@ pub mod early_brep;
 pub mod errors;
 pub mod export;
 pub mod face_gp;
+pub mod face_record;
 pub mod facets;
 pub mod grid;
 pub mod mesh;

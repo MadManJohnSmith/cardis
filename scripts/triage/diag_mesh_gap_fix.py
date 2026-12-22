@@ -68,6 +68,7 @@ import time
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(_REPO_ROOT / "scripts/triage"))
 DEFAULT_CORPUS_ROOT = Path("/home/alan/dev/catpart-corpus")
 DEFAULT_PARTS = _REPO_ROOT / "docs/evidence/data/mesh-gap-parts.csv"
 DEFAULT_MANIFEST = _REPO_ROOT / "manifests/corpus-manifest.csv"
@@ -471,7 +472,7 @@ def build_regression(args: argparse.Namespace) -> int:
 
 def _seebody_census(data) -> dict:
     """The see-body experiment census of one part (round 2)."""
-    from catpart.geometry import seebody_gp
+    import legacy_seebody_gp as seebody_gp
 
     magics = []
     pos = 0
