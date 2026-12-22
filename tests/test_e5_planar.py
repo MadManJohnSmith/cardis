@@ -75,6 +75,7 @@ def _cube_part(
     parameter_mismatch: bool = False,
     scale: float = 1.0,
     container: bytes = b"CATPrtCont",
+    empty_before: bytes | None = None,
     duplicate_in: bytes | None = None,
 ) -> bytes:
     """Build a six-face cube using observed E5 reference and trailer forms."""
@@ -212,11 +213,10 @@ def _cube_part(
         )
 
     body = b"".join(records)
-    payload = (
-        fixtures_gen.storage_property_block(container, b"CATContainer")
-        + b"\x00" * 64
-        + body
-    )
+    payload = b""
+    if empty_before is not None:
+        payload += fixtures_gen.storage_property_block(empty_before, b"CATContainer") + b"\x00" * 64
+    payload += fixtures_gen.storage_property_block(container, b"CATContainer") + b"\x00" * 64 + body
     if duplicate_in is not None:
         payload += (
             fixtures_gen.storage_property_block(duplicate_in, b"CATContainer")
@@ -258,10 +258,11 @@ def test_bounded_e5_body_exports_a_closed_mesh_that_passes_the_existing_l2_gate(
 
 def test_e5_index_reads_catttrscont_when_catprtcont_is_empty() -> None:
     # Early files keep the standard B-rep stream in CATTTRSCont and leave
-    # CATPrtCont empty (measured on Dev: dyn-857 census). The same cube bytes
-    # decode only after the fallback is read.
-    assert e5_planar.decode(_cube_part()) is not None
-    decoded = e5_planar.decode(_cube_part(container=b"CATTTRSCont"))
+    # an empty CATPrtCont block before it (measured on Dev: dyn-857 census).
+    # The same cube bytes decode only after the fallback is read.
+    decoded = e5_planar.decode(
+        _cube_part(container=b"CATTTRSCont", empty_before=b"CATPrtCont")
+    )
     assert decoded is not None
     assert len(decoded.triangles) == 12
 

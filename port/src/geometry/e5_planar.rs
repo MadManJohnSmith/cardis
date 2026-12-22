@@ -3606,6 +3606,52 @@ mod tests {
         out
     }
 
+    fn container_block(container: &str, records: &[(u32, u16, &[u8])]) -> Vec<u8> {
+        let mut data = vec![0u8; 32];
+        data.extend_from_slice(b"\x34\x12CATStorageProperty");
+        data.extend(std::iter::repeat_n(0u8, 10));
+        data.extend_from_slice(b"CATUnicodeString");
+        data.extend_from_slice(b"\xa0\x02\x00\x00\x00\x00\x34");
+        data.push(container.len() as u8);
+        data.extend_from_slice(container.as_bytes());
+        data.extend(std::iter::repeat_n(0u8, 64));
+        for (id, class, payload) in records {
+            data.extend_from_slice(&grid::E5_MARKER);
+            data.push(3);
+            data.extend_from_slice(&class.to_le_bytes());
+            data.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            data.extend_from_slice(&id.to_le_bytes());
+            data.extend_from_slice(payload);
+        }
+        data
+    }
+
+    #[test]
+    fn record_index_reads_catttrscont_only_as_a_fallback() {
+        let trs = container_block(
+            "CATTTRSCont",
+            &[(7, 0x00E7, &[1]), (8, 0x00E7, &[1]), (9, 0x00E7, &[1])],
+        );
+        // Empty CATPrtCont: the fallback is read.
+        let mut data = container_block("CATPrtCont", &[]);
+        data.extend_from_slice(&trs);
+        assert_eq!(record_index(&data).unwrap().order, vec![7, 8, 9]);
+        // Both populated: only CATPrtCont is read, never merged.
+        let mut data = container_block(
+            "CATPrtCont",
+            &[(5, 0x00E7, &[1]), (6, 0x00E7, &[1]), (7, 0x00E7, &[1])],
+        );
+        data.extend_from_slice(&trs);
+        assert_eq!(record_index(&data).unwrap().order, vec![5, 6, 7]);
+        // A repeated id in CATPrtCont: no records, and no fallback.
+        let mut data = container_block(
+            "CATPrtCont",
+            &[(4, 0x00E7, &[1]), (4, 0x00E7, &[2]), (5, 0x00E7, &[1])],
+        );
+        data.extend_from_slice(&trs);
+        assert!(record_index(&data).is_none());
+    }
+
     #[test]
     fn cube_record_graph_decodes_a_closed_positive_shell() {
         let records = cube_records(1.0, false, false);

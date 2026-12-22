@@ -25,9 +25,8 @@ Modes::
     python scripts/triage/build_dyn857_e5_catttrscont_index.py --check
 
 ``--part`` reads one Dev part and writes ``<out>/<sha256>.json``; the corpus is
-``--corpus-root``.  ``--check`` is corpus-free.  The L2 A/B is
-``scripts/agents/ab_run.py`` on the ``all-dev`` sample; its CSV is the second
-source of the claims (``docs/evidence/data/dyn-857-l2-ab.csv``).
+``--corpus-root``.  ``--check`` is corpus-free.  The L2 A/B CSV (``AB_CSV``)
+is the second source of the claims.
 """
 
 from __future__ import annotations
@@ -44,20 +43,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "docs/evidence/data"
 MANIFEST = ROOT / "manifests/corpus-manifest.csv"
-CENSUS = DATA / "brep-census-files.csv"
 AB_CSV = DATA / "dyn-857-l2-ab.csv"
 
 PARTS_CSV = DATA / "dyn-857-e5-catttrscont-parts.csv"
 CONTAINERS_CSV = DATA / "dyn-857-e5-catttrscont-containers.csv"
 CLAIMS_CSV = DATA / "dyn-857-e5-catttrscont-claims.csv"
+REFUSALS_CSV = DATA / "dyn-857-e5-catttrscont-refusals.csv"
 
 PARTS_COLUMNS = (
-    "sha256", "path", "l2_status", "n_catprtcont", "n_catttrscont",
+    "sha256", "path", "n_catprtcont", "n_catttrscont",
     "n_other", "ids_catprtcont", "ids_catttrscont", "duplicates",
     "index_before", "index_after", "records_before", "records_after",
     "mesh_before", "mesh_after", "closed", "manifold", "oriented",
 )
 CONTAINERS_COLUMNS = ("container", "parts", "records", "unique_ids", "parts_index_empty")
+REFUSALS_COLUMNS = ("sha256", "record_class", "records")
 CLAIM_COLUMNS = ("claim", "statement", "scope", "observations", "passes", "rate", "label", "note")
 NOTE = ROOT / "docs/evidence/2026-12-21-dyn-857-e5-catttrscont-index.md"
 BEGIN_CONTAINERS = "<!-- dyn-857:containers-table:begin -->"
@@ -82,26 +82,6 @@ def dev_parts():
     with MANIFEST.open(newline="", encoding="utf-8") as handle:
         rows = [row for row in csv.DictReader(handle) if row["split"] == "dev" and row["kind"] == "part"]
     return sorted(rows, key=lambda row: row["sha256"])
-
-
-def l2_status():
-    with CENSUS.open(newline="", encoding="utf-8") as handle:
-        return {row["sha256"]: row["l2_status"] for row in csv.DictReader(handle)}
-
-
-def _records_in(data, grid, container):
-    """``(records, duplicate_count)`` of one named container, ids retained."""
-    records = {}
-    duplicates = 0
-    for lo, hi in grid.regions(data, container):
-        for _run_start, payload, end, record_class in grid._records(data, lo, hi):
-            start = payload - grid.E5_HEADER_BYTES
-            record_id = struct.unpack_from("<I", data, start + 9)[0]
-            if record_id in records:
-                duplicates += 1
-                continue
-            records[record_id] = (record_class & 0xFF, bytes(data[payload:end]))
-    return (None if duplicates else records), duplicates
 
 
 def measure_part(row, corpus_root):
@@ -140,34 +120,33 @@ def measure_part(row, corpus_root):
         return out
     blocks = store.valid_blocks(data)
     outer = int.from_bytes(data[8:12], "big") if len(data) >= 12 else 0
+    per_container = collections.OrderedDict()
     for blk, name in blocks:
         hi = store.probe_region(data, blk, blocks, outer)
-        records = {}
-        duplicates = 0
+        bucket = per_container.setdefault(name, {"records": 0, "ids": set()})
         for _run_start, payload, end, record_class in grid._records(data, blk, hi):
             start = payload - grid.E5_HEADER_BYTES
             record_id = struct.unpack_from("<I", data, start + 9)[0]
-            if record_id in records:
-                duplicates += 1
-                continue
-            records[record_id] = (record_class & 0xFF, bytes(data[payload:end]))
-        if not records:
+            bucket["records"] += 1
+            bucket["ids"].add(record_id)
+    for name, bucket in per_container.items():
+        if not bucket["records"]:
             continue
+        unique = len(bucket["ids"])
         out["containers"].append(
-            {"container": name, "records": len(records) + duplicates, "unique_ids": len(records), "duplicates": duplicates}
+            {"container": name, "records": bucket["records"], "unique_ids": unique, "duplicates": bucket["records"] - unique}
         )
-        out["duplicates"] += duplicates
         if name == "CATPrtCont":
-            out["n_catprtcont"] += len(records) + duplicates
-            out["ids_catprtcont"] += len(records)
+            out["n_catprtcont"] += bucket["records"]
+            out["ids_catprtcont"] += unique
         elif name == "CATTTRSCont":
-            out["n_catttrscont"] += len(records) + duplicates
-            out["ids_catttrscont"] += len(records)
+            out["n_catttrscont"] += bucket["records"]
+            out["ids_catttrscont"] += unique
         else:
-            out["n_other"] += len(records) + duplicates
-    before, before_dups = _records_in(data, grid, "CATPrtCont")
-    after, after_dups = (before, before_dups) if before else _records_in(data, grid, "CATTTRSCont")
-    out["duplicates"] = before_dups or after_dups
+            out["n_other"] += bucket["records"]
+    out["duplicates"] = sum(entry["duplicates"] for entry in out["containers"])
+    before = E._records_in(data, "CATPrtCont")
+    after = E._record_index(data)
     out["index_before"] = int(bool(before))
     out["index_after"] = int(bool(after))
     out["records_before"] = 0 if before is None else len(before)
@@ -176,6 +155,9 @@ def measure_part(row, corpus_root):
     mesh_after = E._decode_records(after) if after else None
     out["mesh_before"] = 0 if mesh_before is None else len(mesh_before.triangles)
     out["mesh_after"] = 0 if mesh_after is None else len(mesh_after.triangles)
+    if after and not before and mesh_after is None:
+        classes = collections.Counter(record_class for record_class, _payload in after.values())
+        out["after_classes"] = {str(cls): count for cls, count in sorted(classes.items())}
     if mesh_after is not None:
         stats = mesh.mesh_stats(mesh_after.triangles)
         out["closed"] = int(stats.closed)
@@ -201,17 +183,20 @@ def _read_csv(path, columns):
         return [dict(row) for row in reader]
 
 
-def aggregate(out_dir, l2):
+def aggregate(out_dir):
     parts = []
     for path in sorted(Path(out_dir).glob("*.json")):
         with path.open(encoding="utf-8") as handle:
             parts.append(json.load(handle))
     rows = []
+    refusals = []
     containers = collections.OrderedDict()
     for part in parts:
-        row = {column: part.get(column, "") for column in PARTS_COLUMNS if column != "l2_status"}
-        row["l2_status"] = l2.get(part["sha256"], "")
-        rows.append(row)
+        if part["status"] != "ok":
+            raise SystemExit(f"{part['sha256']}: status {part['status']}")
+        rows.append({column: part.get(column, "") for column in PARTS_COLUMNS})
+        for record_class, count in part.get("after_classes", {}).items():
+            refusals.append({"sha256": part["sha256"], "record_class": record_class, "records": count})
         for entry in part["containers"]:
             key = entry["container"]
             if key not in containers:
@@ -228,7 +213,7 @@ def aggregate(out_dir, l2):
         bucket["parts"] = len(bucket.pop("part_set"))
         bucket["parts_index_empty"] = len(bucket.pop("empty_set"))
         container_rows.append(bucket)
-    return rows, container_rows
+    return rows, container_rows, refusals
 
 
 def read_ab():
@@ -237,7 +222,7 @@ def read_ab():
     return _read_csv(AB_CSV, ("sha256", "base_status", "head_status", "change", "level", "base_detail", "head_detail"))
 
 
-def build_claims(rows, container_rows, ab_rows):
+def build_claims(rows, ab_rows):
     claims = []
 
     def add(claim, statement, scope, observations, passes, label, note):
@@ -258,7 +243,6 @@ def build_claims(rows, container_rows, ab_rows):
     trs = [row for row in rows if int(row["n_catttrscont"] or 0)]
     other = [row for row in rows if int(row["n_other"] or 0)]
     noindex = [row for row in rows if not int(row["index_before"] or 0)]
-    noindex_trs = [row for row in noindex if int(row["n_catttrscont"] or 0)]
     gained_index = [row for row in rows if not int(row["index_before"] or 0) and int(row["index_after"] or 0)]
     gained_mesh = [row for row in rows if not int(row["mesh_before"] or 0) and int(row["mesh_after"] or 0)]
     lost_mesh = [row for row in rows if int(row["mesh_before"] or 0) and not int(row["mesh_after"] or 0)]
@@ -269,10 +253,9 @@ def build_claims(rows, container_rows, ab_rows):
     add("DYN857_files_read", "Dev CATParts read with a matching manifest sha256", "dev parts", n_files, n_files, "fact", "held-out never opened (ADR-0005)")
     add("DYN857_catttrscont_parts", "Dev parts carrying admitted E5 records in CATTTRSCont", "dev parts", n_files, len(trs), "fact", "")
     both = [row for row in trs if int(row["n_catprtcont"] or 0)]
-    add("DYN857_both_containers", "Dev parts carrying admitted E5 records in both CATPrtCont and CATTTRSCont", "dev parts", len(trs), len(both), "negative", "0 is what makes the fallback a fallback, never a merge")
-    add("DYN857_catttrscont_gained_index", "Dev parts whose E5 index is empty on CATPrtCont alone and non-empty with the CATTTRSCont fallback", "dev parts", len(noindex), len(gained_index), "fact", "the fallback rule")
+    add("DYN857_both_containers", "Dev parts carrying admitted E5 records in both CATPrtCont and CATTTRSCont", "CATTTRSCont parts", len(trs), len(both), "negative", "0 is what makes the fallback a fallback, never a merge")
+    add("DYN857_catttrscont_gained_index", "Dev parts whose E5 index is empty on CATPrtCont alone and non-empty with the CATTTRSCont fallback", "no-index parts", len(noindex), len(gained_index), "fact", "the fallback rule")
     add("DYN857_noindex_before", "Dev parts with no E5 index on origin/main", "dev parts", n_files, len(noindex), "fact", "479 carry no E5 record at all, 26 carry them only in CATTTRSCont, 1 repeats ids in CATPrtCont")
-    add("DYN857_noindex_catttrscont", "Dev parts with no E5 index on CATPrtCont alone whose records are in CATTTRSCont", "no-index parts", len(noindex), len(noindex_trs), "fact", "every no-index part with CATTTRSCont records is in the gain list")
     add("DYN857_other_container_parts", "Dev parts carrying admitted E5 records in a container other than CATPrtCont or CATTTRSCont", "dev parts", n_files, len(other), "fact", "not read by this change")
     add("DYN857_mesh_gained", "Dev parts whose E5 planar mesh exists only with the fallback", "dev parts", n_files, len(gained_mesh), "fact", "an E5 mesh is not an L2 pass")
     add("DYN857_mesh_closed_oriented", "gained E5 meshes that are closed and oriented", "gained meshes", len(gained_mesh), len(closed), "confirmed", "0 open or mis-oriented gained meshes")
@@ -310,14 +293,15 @@ def update_note(with_claims):
 
 
 def write_outputs(out_dir, with_claims=True):
-    rows, container_rows = aggregate(out_dir, l2_status())
+    rows, container_rows, refusals = aggregate(out_dir)
     _write_csv(PARTS_CSV, PARTS_COLUMNS, rows)
     _write_csv(CONTAINERS_CSV, CONTAINERS_COLUMNS, container_rows)
+    _write_csv(REFUSALS_CSV, REFUSALS_COLUMNS, refusals)
     if with_claims:
-        claims = build_claims(rows, container_rows, read_ab())
+        claims = build_claims(rows, read_ab())
         _write_csv(CLAIMS_CSV, CLAIM_COLUMNS, claims)
     update_note(with_claims)
-    print(f"dyn-857: {len(rows)} parts, {len(container_rows)} containers")
+    print(f"dyn-857: {len(rows)} parts, {len(container_rows)} containers, {len(refusals)} refusal rows")
 
 
 def check():
@@ -339,16 +323,28 @@ def check():
             failures.append(f"{row['sha256']}: mesh_after without an index")
         if int(row["mesh_after"] or 0) and row["closed"] not in ("0", "1"):
             failures.append(f"{row['sha256']}: mesh without closed flag")
-    by_container = collections.Counter()
     for row in rows:
-        if int(row["n_catttrscont"] or 0):
-            by_container["CATTTRSCont"] += 1
-        if int(row["n_other"] or 0):
-            by_container["other"] += 1
-    for row in containers:
-        if row["container"] == "CATTTRSCont" and int(row["parts"]) != by_container["CATTTRSCont"]:
-            failures.append("containers CSV disagrees with the parts CSV on CATTTRSCont")
-    want = {row["claim"]: row for row in build_claims(rows, containers, read_ab())}
+        if int(row["n_catprtcont"] or 0) and int(row["n_catttrscont"] or 0):
+            failures.append(f"{row['sha256']}: records in both CATPrtCont and CATTTRSCont")
+    for name, column in (("CATPrtCont", "n_catprtcont"), ("CATTTRSCont", "n_catttrscont")):
+        carrying = sum(1 for row in rows if int(row[column] or 0))
+        committed = next(row for row in containers if row["container"] == name)
+        if int(committed["parts"]) != carrying:
+            failures.append(f"containers CSV disagrees with the parts CSV on {name}")
+    refusals = _read_csv(REFUSALS_CSV, REFUSALS_COLUMNS)
+    for row in refusals:
+        if int(row["records"] or 0) <= 0:
+            failures.append(f"{row['sha256']}: refusal row without records")
+    ab_rows = read_ab()
+    by_sha = {row["sha256"]: row for row in rows}
+    for row in ab_rows:
+        if row["change"] == "lost":
+            failures.append(f"{row['sha256']}: L2 lost")
+        elif row["change"] == "gained":
+            part = by_sha[row["sha256"]]
+            if row["head_status"] != "pass" or not int(part["mesh_after"] or 0) or (part["closed"], part["oriented"]) != ("1", "1"):
+                failures.append(f"{row['sha256']}: L2 gain without a closed mesh")
+    want = {row["claim"]: row for row in build_claims(rows, ab_rows)}
     for row in claims:
         if row["claim"] not in want:
             failures.append(f"claim {row['claim']}: not re-derived")
