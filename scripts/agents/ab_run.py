@@ -40,7 +40,8 @@ Samples are committed CSVs (``sha256,local_path``) in
 * ``dyn126-ncs-100``: its 100 ``cohort_no_closed_shell`` rows;
 * ``speed-timing-50``: the first 50 Dev parts in path order, the prefix
   ``catpart.fitness.speed.collect_files`` takes with ``--limit 50``,
-  restricted to the Dev rows of the manifest.
+  restricted to the Dev rows of the manifest;
+* ``all-dev``: every Dev part, for a full-population A/B (1,381 rows).
 
 Every sample row must be a Dev part of ``manifests/corpus-manifest.csv``
 (read with the N-401 wrapper's ``read_dev_manifest``, which refuses held-out
@@ -114,10 +115,16 @@ def _speed_prefix(root: Path, dev: list[dict[str, str]]) -> list[dict[str, str]]
     return [{"sha256": r["sha256"], "local_path": r["local_path"]} for r in ordered]
 
 
+def _all_dev(root: Path, dev: list[dict[str, str]]) -> list[dict[str, str]]:
+    return [{"sha256": r["sha256"], "local_path": r["local_path"]} for r in dev]
+
+
 SAMPLES = {
     "dyn126-regression-200": (_dyn126("regression_exact_ok"), 200),
     "dyn126-ncs-100": (_dyn126("cohort_no_closed_shell"), 100),
     "speed-timing-50": (_speed_prefix, SPEED_SAMPLE_SIZE),
+    # The whole Dev split: full-population A/Bs (e.g. an L2 no-loss gate).
+    "all-dev": (_all_dev, 1381),
 }
 
 

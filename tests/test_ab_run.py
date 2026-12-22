@@ -79,7 +79,12 @@ def test_samples_are_dev_parts_with_the_issue_sizes() -> None:
     dev = ab_run.dev_manifest()
     sizes = {name: len(ab_run.manifest_rows(ab_run.load_sample(name), dev))
              for name in ab_run.SAMPLES}
-    assert sizes == {"dyn126-regression-200": 200, "dyn126-ncs-100": 100, "speed-timing-50": 50}
+    assert sizes == {
+        "dyn126-regression-200": 200,
+        "dyn126-ncs-100": 100,
+        "speed-timing-50": 50,
+        "all-dev": len(dev),
+    }
 
 
 def test_a_sample_row_outside_the_dev_manifest_is_refused() -> None:
