@@ -414,6 +414,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("notes", nargs="*", type=Path, help="evidence notes to check")
     parser.add_argument("--new", action="store_true",
                         help=f"check every note dated {NEW_NOTES_FROM} or later or with `sources:`")
+    parser.add_argument("--in-scope", action="store_true",
+                        help="of the notes given, skip those --new would not check")
     parser.add_argument("--root", type=Path, default=ROOT, help="repo checkout (default: this script's repo)")
     parser.add_argument("--report-only", action="store_true", help="report findings but exit 0")
     args = parser.parse_args(argv)
@@ -425,6 +427,8 @@ def main(argv: list[str] | None = None) -> int:
     for note in notes:
         if not note.is_file():
             parser.error(f"{note}: no such file")
+        if args.in_scope and not in_scope(note):
+            continue
         report = check_note(note, root)
         total += len(report.findings)
         for f in report.findings:

@@ -140,9 +140,9 @@ def test_density_change_is_the_named_blind_spot() -> None:
     assert abs(gt.total_area(dense) / gt.total_area(base) - 2.0) <= TOL
 
 
-def test_stl_binary_and_ascii_readers_agree() -> None:
+def test_stl_binary_and_ascii_readers_agree(tmp_path: Path) -> None:
     cube = _cube_mesh()
-    binary_path, ascii_path = Path("/tmp/gt-binary.stl"), Path("/tmp/gt-ascii.stl")
+    binary_path, ascii_path = tmp_path / "gt-binary.stl", tmp_path / "gt-ascii.stl"
     _write_binary_stl(binary_path, cube)
     _write_ascii_stl(ascii_path, cube)
     from_binary, from_ascii = gt._read_stl(binary_path), gt._read_stl(ascii_path)
@@ -150,8 +150,6 @@ def test_stl_binary_and_ascii_readers_agree() -> None:
     assert from_ascii.vertex_count == from_binary.vertex_count
     assert abs(gt.total_area(from_ascii) - gt.total_area(from_binary)) <= TOL
     assert abs(gt.total_area(from_binary) - gt.total_area(cube)) <= TOL
-    binary_path.unlink()
-    ascii_path.unlink()
 
 
 # --- end to end: CATPart export vs STL of the same mesh ----------------------

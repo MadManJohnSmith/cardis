@@ -12,6 +12,7 @@ from __future__ import annotations
 import importlib.util
 import math
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -322,21 +323,24 @@ def _render(vertices, groups, surfaces, name: str):
 
 
 def _validate(export, vertices, groups):
-    path = Path("/tmp/cp08b_torus_sphere.stp")
-    path.write_text(export.step_text)
     validator = esv.PersistentOCCTValidator(
         occ_python=str(Path.home() / ".local/share/catpart-occ/bin/python")
     )
-    try:
-        return esv.validate_exact_step(
-            validator,
-            path,
-            vertices=list(vertices),
-            triangles=[triangle for group in groups for triangle in group.triangles],
-            chord_tol=export.chord_vol_tol_rel,
-        )
-    finally:
-        validator.close()
+    # A directory per call: a fixed /tmp path made suites that ran at the same
+    # time on the build VM validate each other's solid.
+    with tempfile.TemporaryDirectory(prefix="torus-sphere-") as directory:
+        path = Path(directory) / "solid.stp"
+        path.write_text(export.step_text)
+        try:
+            return esv.validate_exact_step(
+                validator,
+                path,
+                vertices=list(vertices),
+                triangles=[triangle for group in groups for triangle in group.triangles],
+                chord_tol=export.chord_vol_tol_rel,
+            )
+        finally:
+            validator.close()
 
 
 def test_two_hemispheres_emit_spherical_faces_with_a_periodic_rim() -> None:

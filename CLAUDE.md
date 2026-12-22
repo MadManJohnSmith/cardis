@@ -4,7 +4,7 @@ Entry point for agents: `docs/agents/START.md`.
 
 ## Agent & Subagent Rules
 
-- **No headless subagents**: Do not spawn background subagents (`invoke_subagent`). Work directly in the active thread where the user can supervise and monitor all steps in real time. See `AGENTS.md`.
+- **Subagents**: only when the user asks, through `delegate_task` with one worktree and one issue per child. See `AGENTS.md` § Subagents.
 - **No recount notes**: a recount of a committed evidence note is replaced by the builder's `--check` mode and the nightly job (owner decision N-701, #916, option (b)); `scripts/agents/check_recount_policy.py` fails on a new `docs/evidence/*recount*.md`. See `AGENTS.md` § Evidence recounts.
 
 ## Agent skills
