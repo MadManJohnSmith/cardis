@@ -78,6 +78,7 @@ from catpart.brep.spline_geometry import (
     greville_abscissae,
     open_uniform_knots,
     surface_derivatives,
+    surface_nearest,
     surface_evaluate,
 )
 
@@ -5551,6 +5552,13 @@ def _merge_compatible(left: FaceSurface, right: FaceSurface) -> bool:
             if abs(left_radius - right_radius) > MERGE_OFFSET_MM:
                 return False
         return True
+    if left.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+        # Only strips of one patch of the file: a fitted patch is made for
+        # its own group, so two of them are never the same surface.
+        return (
+            left.provenance == right.provenance == "decoded"
+            and left.params == right.params
+        )
     return False
 
 
@@ -5653,6 +5661,93 @@ def _merged_stored_normal(left: FaceGroup, right: FaceGroup) -> Point3 | None:
     return left_normal
 
 
+def _facet_on_patch(
+    vertices: object,
+    facet: FaceGroup,
+    neighbor: FaceGroup,
+    patch: FaceSurface,
+    tol_mm: float,
+) -> FaceSurface | None:
+    """``patch`` for a lone triangle that is a facet of it, or ``None``.
+
+    Any three points are on a plane, so a strip of one triangle always gets
+    a plane of its own.  It is a facet of the patch beside it when its three
+    vertices are on that patch and the chord they share leaves it: a real
+    planar face would meet the patch along that straight chord.
+    """
+    ((a, b, c),), _refs = _group_triangles(vertices, facet)
+    near = [
+        surface_nearest(patch.params, point, span_seeds=True) for point in (a, b, c)
+    ]
+    worst = max(distance for _u, _v, _point, distance in near)
+    if worst > tol_mm:
+        return None
+    shared = {
+        edge
+        for triangle in neighbor.triangles
+        for edge in _triangle_edges(tuple(_ref_key(ref) for ref in triangle))
+    }
+    refs = [_ref_key(ref) for ref in facet.triangles[0]]
+    corners = dict(zip(refs, (a, b, c)))
+    chords = [
+        _scale(_add(corners[start], corners[end]), 0.5)
+        for start, end in _triangle_edges(tuple(refs))
+        if (start, end) in shared
+    ]
+    if not any(
+        surface_nearest(patch.params, middle, span_seeds=True)[3] > tol_mm
+        for middle in chords
+    ):
+        return None
+    cross = _triangle_cross((a, b, c))
+    for u, v, _on_patch, _distance in near:
+        along_u, along_v = surface_derivatives(patch.params, u, v)
+        facing = _dot(cross, _cross(along_u, along_v))
+        if (facing > 0.0) != patch.same_sense:
+            return None
+    return dataclasses.replace(
+        patch, rms_mm=max(patch.rms_mm, worst), max_mm=max(patch.max_mm, worst)
+    )
+
+
+def _claim_lone_facets(
+    vertices: object,
+    groups: list[FaceGroup],
+    surfaces: list[FaceSurface | None],
+    tol_mm: float,
+) -> None:
+    """Give each lone facet of a decoded patch the patch, in place (#1206)."""
+    lone = [
+        index
+        for index, group in enumerate(groups)
+        if len(group.triangles) == 1
+        and len(group.triangles[0]) == 3
+        and surfaces[index] is not None
+        and surfaces[index].entity == "PLANE"
+    ]
+    adjacency = _group_adjacency(groups) if lone else {}
+    progress = True
+    while progress:
+        progress = False
+        for index in list(lone):
+            for neighbor in sorted(adjacency[index]):
+                patch = surfaces[neighbor]
+                if (
+                    patch is None
+                    or patch.entity != "B_SPLINE_SURFACE_WITH_KNOTS"
+                    or patch.provenance != "decoded"
+                ):
+                    continue
+                claimed = _facet_on_patch(
+                    vertices, groups[index], groups[neighbor], patch, tol_mm
+                )
+                if claimed is not None:
+                    surfaces[index] = claimed
+                    lone.remove(index)
+                    progress = True
+                    break
+
+
 def _merge_groups(
     vertices: object,
     groups: list[FaceGroup],
@@ -5712,17 +5807,25 @@ def _merge_groups(
                     {neighbor for neighbor in neighbors if active[neighbor]},
                     surfaces,
                 )
-                merged_surface = _refit_entity(
-                    vertices,
-                    merged_group,
-                    left_surface.entity,
-                    neighbor_axes=union_axes,
-                    circles=circles,
-                    decoded_surfaces=decoded_surfaces,
-                    tol_mm=tol_mm,
-                    expand_neighbor_crosses=False,
-                    dense_budget=dense_budget,
-                )
+                if left_surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+                    # Both strips were measured against this very patch.
+                    merged_surface = dataclasses.replace(
+                        left_surface,
+                        rms_mm=max(left_surface.rms_mm, right_surface.rms_mm),
+                        max_mm=max(left_surface.max_mm, right_surface.max_mm),
+                    )
+                else:
+                    merged_surface = _refit_entity(
+                        vertices,
+                        merged_group,
+                        left_surface.entity,
+                        neighbor_axes=union_axes,
+                        circles=circles,
+                        decoded_surfaces=decoded_surfaces,
+                        tol_mm=tol_mm,
+                        expand_neighbor_crosses=False,
+                        dense_budget=dense_budget,
+                    )
                 if merged_surface is None or merged_surface.max_mm > tol_mm:
                     continue
                 groups[left] = merged_group
@@ -5919,6 +6022,7 @@ def refine_face_groups(
             )
 
     if merge_cosurface:
+        _claim_lone_facets(vertices, current, surfaces, tol_mm)
         progress = True
         while progress and len(current) > 1:
             adjacency = _group_adjacency(current)
