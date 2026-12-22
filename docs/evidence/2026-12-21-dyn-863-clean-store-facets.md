@@ -1,9 +1,9 @@
 ---
 sources:
   - docs/evidence/data/n1142-clean-facets-census.csv
-  - docs/evidence/data/ab-f3a4617-250ddaa-all-dev.csv
-  - docs/evidence/data/ab-f3a4617-250ddaa-list-1142.csv
-  - docs/evidence/data/ab-f3a4617-250ddaa-dyn126-regression-200.csv
+  - docs/evidence/data/ab-4bf3f40-4b86641-all-dev.csv
+  - docs/evidence/data/ab-4bf3f40-4b86641-list-1142.csv
+  - docs/evidence/data/ab-4bf3f40-4b86641-dyn126-regression-200.csv
 ---
 
 # dyn-863: the clean facet route reads every record, in the stored vertex order (2026-12-21)
@@ -26,10 +26,10 @@ the one that the facet record stores. `--check` needs no corpus.
 
 The A/B files in `docs/evidence/data/`:
 
-- `ab-f3a4617-250ddaa-all-dev.csv`: L2, 1,381 Dev parts
-- `ab-f3a4617-250ddaa-list-1142.csv`: exact STEP, the 112 parts and 33 more
+- `ab-4bf3f40-4b86641-all-dev.csv`: L2, 1,381 Dev parts
+- `ab-4bf3f40-4b86641-list-1142.csv`: exact STEP, the 112 parts and 33 more
   from the cohort of #845
-- `ab-f3a4617-250ddaa-dyn126-regression-200.csv`: exact STEP, the 200 parts of
+- `ab-4bf3f40-4b86641-dyn126-regression-200.csv`: exact STEP, the 200 parts of
   the regression sample
 
 ## Result
