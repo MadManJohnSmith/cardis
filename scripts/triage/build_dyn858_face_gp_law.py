@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Build the dyn-1120 CSV and the Result table of its note (issue #1119).
+"""Build the dyn-858 CSV and the Result table of its note (issue #1119).
 
 Scaffolded by scripts/agents/new_note.py.  Fill in FIELDS and build(); the
 rest writes and checks the outputs:
 
-* docs/evidence/data/dyn-1120-face-gp-law.csv
+* docs/evidence/data/dyn-858-face-gp-law.csv
 * the table between the markers under Result in
-  docs/evidence/2026-12-21-dyn-1120-face-gp-law.md
+  docs/evidence/2026-12-21-dyn-858-face-gp-law.md
 
 Run::
 
-    python scripts/triage/build_dyn1120_face_gp_law.py          # write both
-    python scripts/triage/build_dyn1120_face_gp_law.py --check  # recompute, compare, write nothing
+    python scripts/triage/build_dyn858_face_gp_law.py          # write both
+    python scripts/triage/build_dyn858_face_gp_law.py --check  # recompute, compare, write nothing
 
 After changing build(), re-probe the registry entry::
 
-    python scripts/triage/checks_registry.py probe --only scripts/triage/build_dyn1120_face_gp_law.py
+    python scripts/triage/checks_registry.py probe --only scripts/triage/build_dyn858_face_gp_law.py
 """
 
 from __future__ import annotations
@@ -28,10 +28,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-NOTE = ROOT / "docs/evidence/2026-12-21-dyn-1120-face-gp-law.md"
-CSV = ROOT / "docs/evidence/data/dyn-1120-face-gp-law.csv"
-BEGIN = "<!-- dyn-1120:result-table:begin (written by the builder from the CSV; do not edit) -->"
-END = "<!-- dyn-1120:result-table:end -->"
+NOTE = ROOT / "docs/evidence/2026-12-21-dyn-858-face-gp-law.md"
+CSV = ROOT / "docs/evidence/data/dyn-858-face-gp-law.csv"
+BEGIN = "<!-- dyn-858:result-table:begin (written by the builder from the CSV; do not edit) -->"
+END = "<!-- dyn-858:result-table:end -->"
 
 ROOT_SRC = ROOT / "src"
 if str(ROOT_SRC) not in sys.path:
@@ -45,6 +45,7 @@ FIELDS = (
     "points",
     "triangles",
     "open_edges",
+    "open_edges_welded",
     "volume",
 )
 
@@ -115,11 +116,26 @@ def scan(corpus_root: Path) -> list[dict[str, str]]:
                     "points": "0",
                     "triangles": "0",
                     "open_edges": "0",
+                    "open_edges_welded": "0",
                     "volume": "0",
                 })
                 continue
             verts = list(sc.vertices)
             tris = list(sc.triangles)
+            # weld vertices by exact coordinates
+            idxmap = {}
+            wverts = []
+            wtris = []
+            for v in verts:
+                key = (v[0], v[1], v[2])
+                if key not in idxmap:
+                    idxmap[key] = len(wverts)
+                    wverts.append(key)
+                # placeholder
+            for a,b,c in tris:
+                wtris.append((idxmap[(verts[a][0],verts[a][1],verts[a][2])],
+                             idxmap[(verts[b][0],verts[b][1],verts[b][2])],
+                             idxmap[(verts[c][0],verts[c][1],verts[c][2])]))
             rows_out.append({
                 "sha12": row["sha256"][:12],
                 "path": row["path"],
@@ -128,6 +144,7 @@ def scan(corpus_root: Path) -> list[dict[str, str]]:
                 "points": str(len(verts)),
                 "triangles": str(len(tris)),
                 "open_edges": str(_open_edges(tris)),
+                "open_edges_welded": str(_open_edges(wtris)),
                 "volume": f"{_volume(verts, tris):.6f}",
             })
     rows_out.sort(key=lambda r: r["sha12"])
@@ -174,13 +191,13 @@ def main(argv: list[str] | None = None) -> int:
         CSV.write_text(render_csv(rows), encoding="utf-8")
         # ensure note exists
         if not NOTE.is_file():
-            NOTE.write_text("# dyn-1120: face-gp law\n\n" + BEGIN + "\n" + END + "\n", encoding="utf-8")
+            NOTE.write_text("# dyn-858: face-gp law\n\n" + BEGIN + "\n" + END + "\n", encoding="utf-8")
         NOTE.write_text(splice(NOTE.read_text(encoding="utf-8"), render_table(rows)), encoding="utf-8")
-        print(f"dyn-1120: wrote {CSV.relative_to(ROOT)} ({len(rows)} row(s))")
+        print(f"dyn-858: wrote {CSV.relative_to(ROOT)} ({len(rows)} row(s))")
         return 0
     rows = build()
     if not NOTE.is_file():
-        NOTE.write_text("# dyn-1120: face-gp law\n\n" + BEGIN + "\n" + END + "\n", encoding="utf-8")
+        NOTE.write_text("# dyn-858: face-gp law\n\n" + BEGIN + "\n" + END + "\n", encoding="utf-8")
     want = {CSV: render_csv(rows), NOTE: splice(NOTE.read_text(encoding="utf-8"), render_table(rows))}
     if args.check:
         stale = [
@@ -189,13 +206,13 @@ def main(argv: list[str] | None = None) -> int:
             if not path.is_file() or path.read_text(encoding="utf-8") != text
         ]
         if stale:
-            print(f"dyn-1120: FAIL, out of date (rerun without --check): {', '.join(stale)}", file=sys.stderr)
+            print(f"dyn-858: FAIL, out of date (rerun without --check): {', '.join(stale)}", file=sys.stderr)
             return 1
-        print(f"dyn-1120: ok, {len(rows)} row(s)")
+        print(f"dyn-858: ok, {len(rows)} row(s)")
         return 0
     for path, text in want.items():
         path.write_text(text, encoding="utf-8")
-    print(f"dyn-1120: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)")
+    print(f"dyn-858: wrote {CSV.relative_to(ROOT)} and the note's table, {len(rows)} row(s)")
     return 0
 
 

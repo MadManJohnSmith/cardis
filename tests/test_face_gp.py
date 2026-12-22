@@ -347,3 +347,9 @@ def test_shifted_coordinates_fail_on_old_code():
     scan = face_gp.scan_part(body)
     assert scan is not None
     assert scan.vertices[0] == TWELVE_POINTS[0]
+
+
+def test_non_unit_normal_refuses_the_record() -> None:
+    built = sub_record(normal=(0, 1, 0))
+    sub = face_gp.decode_sub_record(built, 0, len(built))
+    assert not face_gp._gate_sub_record(sub, len(TWELVE_POINTS))

@@ -7,7 +7,6 @@ use std::collections::HashSet;
 use super::grid::COORD_CEIL;
 use super::mesh;
 
-
 pub const SOURCE: &str = "bagrep-face-gp";
 
 pub const FLAG_FACE_GP: u8 = 0x51;
@@ -100,14 +99,20 @@ fn class_record_spans(data: &[u8]) -> Vec<(usize, usize, bool)> {
     let mut out = Vec::new();
     for i in 0..found.len() {
         let (start, surfacic) = found[i];
-        let end = if i + 1 < found.len() { found[i + 1].0 } else { data.len() };
+        let end = if i + 1 < found.len() {
+            found[i + 1].0
+        } else {
+            data.len()
+        };
         out.push((start, end, surfacic));
     }
     out
 }
 
 fn find_str(data: &[u8], needle: &[u8], from: usize) -> Option<usize> {
-    if needle.is_empty() { return Some(from); }
+    if needle.is_empty() {
+        return Some(from);
+    }
     if needle.len() > data.len() || from + needle.len() > data.len() {
         return None;
     }
@@ -123,11 +128,15 @@ fn head_gate(head: &[f64]) -> bool {
         if !value.is_finite() || value.abs() >= HEAD_ABS_MAX {
             return false;
         }
-        if value != 0.0 { nonzero += 1; }
+        if value != 0.0 {
+            nonzero += 1;
+        }
         match previous {
             Some(prev) if value == prev => {
                 run += 1;
-                if run > longest { longest = run; }
+                if run > longest {
+                    longest = run;
+                }
             }
             _ => run = 1,
         }
@@ -141,44 +150,92 @@ fn word_ok(value: f64) -> bool {
 }
 
 pub fn decode_sub_record(data: &[u8], start: usize, end: usize) -> SubRecord {
-    if start < data.len() && data[start] == FLAG_COUNTER_TABLE {
-        return decode_counter_table(data, start, end);
+    if start >= data.len() {
+        return SubRecord {
+            kind: 0,
+            n_tris: 0,
+            n_strips: 0,
+            n_fans: 0,
+            pos_rel: end.saturating_sub(start),
+            rel_len: end.saturating_sub(start),
+            closed_exact: false,
+            indices: Vec::new(),
+            triangles: Vec::new(),
+            flag: 0,
+            normal: None,
+        };
     }
-    decode_face_gp(data, start, end)
+    _decode_record(data, start, end)
 }
 
-fn decode_counter_table(data: &[u8], start: usize, end: usize) -> SubRecord {
+fn _decode_record(data: &[u8], start: usize, end: usize) -> SubRecord {
     let rel_len = end.saturating_sub(start);
+    let flag = data[start];
     if start + HEADER_AT + 16 > data.len() {
-        return SubRecord { kind: 0, n_tris: 0, n_strips: 0, n_fans: 0, pos_rel: rel_len, rel_len, closed_exact: false, indices: Vec::new(), triangles: Vec::new(), flag: FLAG_COUNTER_TABLE, normal: None };
+        return SubRecord {
+            kind: 0,
+            n_tris: 0,
+            n_strips: 0,
+            n_fans: 0,
+            pos_rel: rel_len,
+            rel_len,
+            closed_exact: false,
+            indices: Vec::new(),
+            triangles: Vec::new(),
+            flag,
+            normal: None,
+        };
     }
     let kind = u32_le(data, start + HEADER_AT);
     let n_tris = u32_le(data, start + HEADER_AT + 4);
     let n_strips = u32_le(data, start + HEADER_AT + 8);
     let n_fans = u32_le(data, start + HEADER_AT + 12);
-    let stream_start = STREAM_AT_COUNTER;
+    let stream_start = if flag == FLAG_FACE_GP {
+        STREAM_AT_FACEGP
+    } else {
+        STREAM_AT_COUNTER
+    };
+    let normal = if flag == FLAG_FACE_GP && start + NORMAL_AT + 6 <= data.len() {
+        Some((
+            i16_le(data, start + NORMAL_AT) as i32,
+            i16_le(data, start + NORMAL_AT + 2) as i32,
+            i16_le(data, start + NORMAL_AT + 4) as i32,
+        ))
+    } else {
+        None
+    };
     let mut p = stream_start;
     let mut indices: Vec<u32> = Vec::new();
     let mut counts: Vec<u32> = Vec::new();
     let mut ok = true;
     for _ in 0..(n_tris.saturating_mul(3)) {
-        if p + 2 > rel_len { ok = false; break; }
+        if p + 2 > rel_len {
+            ok = false;
+            break;
+        }
         indices.push(u16_be(data, start + p));
         p += 2;
     }
     if ok {
         for _ in 0..(n_strips + n_fans) {
-            if p + 2 > rel_len { ok = false; break; }
+            if p + 2 > rel_len {
+                ok = false;
+                break;
+            }
             counts.push(u16_be(data, start + p));
             p += 2;
         }
     }
     if ok {
         let tot: usize = counts.iter().map(|&c| c as usize).sum();
-        if tot > 100000 { ok = false; }
-        else {
+        if tot > 100000 {
+            ok = false;
+        } else {
             for _ in 0..tot {
-                if p + 2 > rel_len { ok = false; break; }
+                if p + 2 > rel_len {
+                    ok = false;
+                    break;
+                }
                 indices.push(u16_be(data, start + p));
                 p += 2;
             }
@@ -212,87 +269,23 @@ fn decode_counter_table(data: &[u8], start: usize, end: usize) -> SubRecord {
             }
         }
     }
-    let closed = ok && p == rel_len.saturating_sub(9) && rel_len >= 9 && data.get(start + p).copied() == Some(0);
-    SubRecord { kind, n_tris, n_strips, n_fans, pos_rel: p, rel_len, closed_exact: closed, indices, triangles, flag: FLAG_COUNTER_TABLE, normal: None }
-}
-
-fn decode_face_gp(data: &[u8], start: usize, end: usize) -> SubRecord {
-    let rel_len = end.saturating_sub(start);
-    if start + HEADER_AT + 16 > data.len() {
-        return SubRecord { kind: 0, n_tris: 0, n_strips: 0, n_fans: 0, pos_rel: rel_len, rel_len, closed_exact: false, indices: Vec::new(), triangles: Vec::new(), flag: FLAG_FACE_GP, normal: None };
+    let closed = ok
+        && p == rel_len.saturating_sub(9)
+        && rel_len >= 9
+        && data.get(start + p).copied() == Some(0);
+    SubRecord {
+        kind,
+        n_tris,
+        n_strips,
+        n_fans,
+        pos_rel: p,
+        rel_len,
+        closed_exact: closed,
+        indices,
+        triangles,
+        flag,
+        normal,
     }
-    let kind = u32_le(data, start + HEADER_AT);
-    let n_tris = u32_le(data, start + HEADER_AT + 4);
-    let n_strips = u32_le(data, start + HEADER_AT + 8);
-    let n_fans = u32_le(data, start + HEADER_AT + 12);
-    let stream_start = STREAM_AT_FACEGP;
-    let normal = if start + NORMAL_AT + 6 <= data.len() {
-        let n = (
-            i16_le(data, start + NORMAL_AT) as i32,
-            i16_le(data, start + NORMAL_AT + 2) as i32,
-            i16_le(data, start + NORMAL_AT + 4) as i32,
-        );
-        Some(n)
-    } else { None };
-    let mut p = stream_start;
-    let mut indices: Vec<u32> = Vec::new();
-    let mut counts: Vec<u32> = Vec::new();
-    let mut ok = true;
-    for _ in 0..(n_tris.saturating_mul(3)) {
-        if p + 2 > rel_len { ok = false; break; }
-        indices.push(u16_be(data, start + p));
-        p += 2;
-    }
-    if ok {
-        for _ in 0..(n_strips + n_fans) {
-            if p + 2 > rel_len { ok = false; break; }
-            counts.push(u16_be(data, start + p));
-            p += 2;
-        }
-    }
-    if ok {
-        let tot: usize = counts.iter().map(|&c| c as usize).sum();
-        if tot > 100000 { ok = false; }
-        else {
-            for _ in 0..tot {
-                if p + 2 > rel_len { ok = false; break; }
-                indices.push(u16_be(data, start + p));
-                p += 2;
-            }
-        }
-    }
-    let mut triangles: Vec<(u32, u32, u32)> = Vec::new();
-    let head = (3 * n_tris as usize).min(indices.len());
-    let mut j = 0;
-    while j + 3 <= head {
-        triangles.push((indices[j] / 3, indices[j + 1] / 3, indices[j + 2] / 3));
-        j += 3;
-    }
-    let mut cursor = head;
-    for &count in counts.iter().take(n_strips as usize) {
-        let end_at = (cursor + count as usize).min(indices.len());
-        let values = &indices[cursor..end_at];
-        cursor += count as usize;
-        if values.len() >= 3 {
-            for w in 0..=(values.len() - 3) {
-                if w % 2 == 0 {
-                    triangles.push((values[w] / 3, values[w + 1] / 3, values[w + 2] / 3));
-                } else {
-                    triangles.push((values[w + 1] / 3, values[w] / 3, values[w + 2] / 3));
-                }
-            }
-        }
-    }
-    for &count in counts.iter().skip(n_strips as usize) {
-        let end_at = (cursor + count as usize).min(indices.len());
-        let values = &indices[cursor..end_at];
-        cursor += count as usize;
-        for w in 1..values.len().saturating_sub(1) {
-            triangles.push((values[0] / 3, values[w] / 3, values[w + 1] / 3));
-        }
-    }
-    let closed = ok && p == rel_len.saturating_sub(9) && rel_len >= 9 && data.get(start + p).copied() == Some(0);
-    SubRecord { kind, n_tris, n_strips, n_fans, pos_rel: p, rel_len, closed_exact: closed, indices, triangles, flag: FLAG_FACE_GP, normal }
 }
 
 fn i16_le(data: &[u8], at: usize) -> i16 {
@@ -300,39 +293,80 @@ fn i16_le(data: &[u8], at: usize) -> i16 {
 }
 
 pub fn gate_sub_record(sub: &SubRecord, n_declared: u32) -> bool {
-    let expected = if sub.flag == FLAG_COUNTER_TABLE { KIND_COUNTER_TABLE } else { KIND_FACE_GP };
-    if !sub.closed_exact || sub.kind != expected { return false; }
-    if sub.triangles.is_empty() { return false; }
-    if sub.indices.iter().any(|&i| i % 3 != 0) { return false; }
-    if sub.triangles.iter().any(|&(a, b, c)| a >= n_declared || b >= n_declared || c >= n_declared) { return false; }
-    if sub.triangles.iter().any(|&(a, b, c)| a == b || b == c || a == c) { return false; }
+    let expected = if sub.flag == FLAG_COUNTER_TABLE {
+        KIND_COUNTER_TABLE
+    } else {
+        KIND_FACE_GP
+    };
+    if !sub.closed_exact || sub.kind != expected {
+        return false;
+    }
+    if sub.triangles.is_empty() {
+        return false;
+    }
+    if sub.indices.iter().any(|&i| i % 3 != 0) {
+        return false;
+    }
+    if sub
+        .triangles
+        .iter()
+        .any(|&(a, b, c)| a >= n_declared || b >= n_declared || c >= n_declared)
+    {
+        return false;
+    }
+    if sub
+        .triangles
+        .iter()
+        .any(|&(a, b, c)| a == b || b == c || a == c)
+    {
+        return false;
+    }
     if sub.flag == FLAG_FACE_GP {
-        if sub.normal.is_none() { return false; }
+        if sub.normal.is_none() {
+            return false;
+        }
         let n = sub.normal.unwrap();
         let l = ((n.0 as f64).powi(2) + (n.1 as f64).powi(2) + (n.2 as f64).powi(2)).sqrt();
-        if (l - 32767.0).abs() > 40.0 { return false; }
+        if (l - 32767.0).abs() > 40.0 {
+            return false;
+        }
     }
     mesh::EdgeGuard::default().admit(&sub.triangles)
 }
 
-fn assemble(members: &[(Vec<(u32, u32, u32)>, u32, u8, usize, (u8, u8, u8))]) -> (Vec<(u32, u32, u32)>, usize, usize, Vec<u32>, std::collections::BTreeMap<u32, FaceMeta>) {
+fn assemble(
+    members: &[(Vec<(u32, u32, u32)>, u32, u8, usize, (u8, u8, u8))],
+) -> (
+    Vec<(u32, u32, u32)>,
+    usize,
+    usize,
+    Vec<u32>,
+    std::collections::BTreeMap<u32, FaceMeta>,
+) {
     let mut folded: Vec<(u32, u32, u32)> = Vec::new();
     let mut seen: HashSet<(u32, u32, u32)> = HashSet::new();
     let mut guard = mesh::EdgeGuard::default();
     let mut dedup = 0usize;
     let mut refused = 0usize;
     let mut tri_face_ids: Vec<u32> = Vec::new();
-    let mut face_meta: std::collections::BTreeMap<u32, FaceMeta> = std::collections::BTreeMap::new();
+    let mut face_meta: std::collections::BTreeMap<u32, FaceMeta> =
+        std::collections::BTreeMap::new();
     for (tris, sub_id, flag, sub_start, rgb) in members {
         let mut fresh: Vec<(u32, u32, u32)> = Vec::new();
         for &tri in tris {
-                let mut arr = [tri.0, tri.1, tri.2];
+            let mut arr = [tri.0, tri.1, tri.2];
             arr.sort();
             let skey = (arr[0], arr[1], arr[2]);
-            if seen.contains(&skey) { dedup += 1; continue; }
+            if seen.contains(&skey) {
+                dedup += 1;
+                continue;
+            }
             fresh.push(tri);
         }
-        if !guard.admit(&fresh) { refused += 1; continue; }
+        if !guard.admit(&fresh) {
+            refused += 1;
+            continue;
+        }
         for tri in &fresh {
             let mut arr = [tri.0, tri.1, tri.2];
             arr.sort();
@@ -341,11 +375,14 @@ fn assemble(members: &[(Vec<(u32, u32, u32)>, u32, u8, usize, (u8, u8, u8))]) ->
         folded.extend_from_slice(&fresh);
         if !fresh.is_empty() {
             tri_face_ids.extend(std::iter::repeat_n(*sub_id, fresh.len()));
-            face_meta.insert(*sub_id, FaceMeta {
-                source_marker: format!("0x{:02x}", flag),
-                source_offset: *sub_start,
-                rgb: *rgb,
-            });
+            face_meta.insert(
+                *sub_id,
+                FaceMeta {
+                    source_marker: format!("0x{:02x}", flag),
+                    source_offset: *sub_start,
+                    rgb: *rgb,
+                },
+            );
         }
     }
     (folded, dedup, refused, tri_face_ids, face_meta)
@@ -362,36 +399,65 @@ pub fn scan_part(data: &[u8]) -> Option<FaceGpScan> {
     let mut counter_records = 0usize;
     let mut counter_gated = 0usize;
     let mut tri_face_ids: Vec<u32> = Vec::new();
-    let mut face_meta: std::collections::BTreeMap<u32, FaceMeta> = std::collections::BTreeMap::new();
+    let mut face_meta: std::collections::BTreeMap<u32, FaceMeta> =
+        std::collections::BTreeMap::new();
     let mut next_fid: u32 = 0;
     let mut declared_faces_total = 0usize;
     let mut read_faces_total = 0usize;
     let mut partial = false;
 
     for (start, end, surfacic) in class_record_spans(data) {
-        if !surfacic { continue; }
+        if !surfacic {
+            continue;
+        }
         let c = start + POINTS_COUNT_AT;
-        if c + 16 > end { continue; }
+        if c + 16 > end {
+            continue;
+        }
         let count = u32_le(data, c);
         let faces = u32_le(data, c + 4);
         let zero = u32_le(data, c + 8);
         let sag = f32_wide(data, c + 12);
-        if !count.is_multiple_of(3) || !(9..=MAX_FLOATS).contains(&count) { continue; }
-        if faces == 0 || faces > 1_000_000 { continue; }
-        if zero != 0 { continue; }
-        if !(1e-4 < sag && sag < 10.0) { continue; }
-        if c + 16 + 4 * count as usize + 4 > end { continue; }
+        if !count.is_multiple_of(3) || !(9..=MAX_FLOATS).contains(&count) {
+            continue;
+        }
+        if faces == 0 || faces > 1_000_000 {
+            continue;
+        }
+        if zero != 0 {
+            continue;
+        }
+        if !(1e-4 < sag && sag < 10.0) {
+            continue;
+        }
+        if c + 16 + 4 * count as usize + 4 > end {
+            continue;
+        }
         // head gate
         let head_len = HEAD_WORDS.min(count as usize);
-        let head: Vec<f64> = (0..head_len).map(|i| f32_wide(data, c + 16 + 4 * i)).collect();
-        if !head_gate(&head) { continue; }
-        let words: Vec<f64> = (0..count as usize).map(|i| f32_wide(data, c + 16 + 4 * i)).collect();
-        if !words.iter().all(|&v| word_ok(v)) { continue; }
+        let head: Vec<f64> = (0..head_len)
+            .map(|i| f32_wide(data, c + 16 + 4 * i))
+            .collect();
+        if !head_gate(&head) {
+            continue;
+        }
+        let words: Vec<f64> = (0..count as usize)
+            .map(|i| f32_wide(data, c + 16 + 4 * i))
+            .collect();
+        if !words.iter().all(|&v| word_ok(v)) {
+            continue;
+        }
         let q = c + 16 + 4 * count as usize;
-        if data[q] != 0 { continue; }
+        if data[q] != 0 {
+            continue;
+        }
         let nn = u32_le(data, q + 1);
-        if !nn.is_multiple_of(3) { continue; }
-        if q + 5 + 2 * nn as usize >= end { continue; }
+        if !nn.is_multiple_of(3) {
+            continue;
+        }
+        if q + 5 + 2 * nn as usize >= end {
+            continue;
+        }
         // unit check
         let mut unit_ok = true;
         for j in (0..nn as usize).step_by(3) {
@@ -399,32 +465,68 @@ pub fn scan_part(data: &[u8]) -> Option<FaceGpScan> {
             let y = i16_le(data, q + 5 + 2 * (j + 1)) as f64;
             let z = i16_le(data, q + 5 + 2 * (j + 2)) as f64;
             let l = (x * x + y * y + z * z).sqrt();
-            if (l - 32767.0).abs() > 40.0 { unit_ok = false; break; }
+            if (l - 32767.0).abs() > 40.0 {
+                unit_ok = false;
+                break;
+            }
         }
-        if !unit_ok { continue; }
+        if !unit_ok {
+            continue;
+        }
         let points_count = (count / 3) as usize;
         let points: Vec<(f64, f64, f64)> = (0..points_count)
-            .map(|i| (f32_wide(data, c + 16 + 12 * i), f32_wide(data, c + 16 + 12 * i + 4), f32_wide(data, c + 16 + 12 * i + 8)))
+            .map(|i| {
+                (
+                    f32_wide(data, c + 16 + 12 * i),
+                    f32_wide(data, c + 16 + 12 * i + 4),
+                    f32_wide(data, c + 16 + 12 * i + 8),
+                )
+            })
             .collect();
         let mut cur = q + 5 + 2 * nn as usize;
         let mut members: Vec<(Vec<(u32, u32, u32)>, u32, u8, usize, (u8, u8, u8))> = Vec::new();
         let span_declared = faces as usize;
         let mut span_read = 0usize;
         for _ in 0..faces {
-            if cur >= end { partial = true; break; }
-            if cur + HEADER_AT + 16 > end || cur + HEADER_AT + 16 > data.len() { partial = true; break; }
+            if cur >= end {
+                partial = true;
+                break;
+            }
+            if cur + HEADER_AT + 16 > end || cur + HEADER_AT + 16 > data.len() {
+                partial = true;
+                break;
+            }
             let flag = data[cur];
-            if flag != FLAG_FACE_GP && flag != FLAG_COUNTER_TABLE { partial = true; break; }
+            if flag != FLAG_FACE_GP && flag != FLAG_COUNTER_TABLE {
+                partial = true;
+                break;
+            }
             let nt = u32_le(data, cur + HEADER_AT + 4);
             let ns = u32_le(data, cur + HEADER_AT + 8);
             let nf = u32_le(data, cur + HEADER_AT + 12);
-            let ss = if flag == FLAG_FACE_GP { STREAM_AT_FACEGP } else { STREAM_AT_COUNTER };
-            if cur + ss > end { partial = true; break; }
+            let ss = if flag == FLAG_FACE_GP {
+                STREAM_AT_FACEGP
+            } else {
+                STREAM_AT_COUNTER
+            };
+            if cur + ss > end {
+                partial = true;
+                break;
+            }
             let mut p = ss;
-            if cur + p + 6 * nt as usize > end { partial = true; break; }
+            if cur + p + 6 * nt as usize > end {
+                partial = true;
+                break;
+            }
             p += 6 * nt as usize;
-            if ns + nf > 100000 { partial = true; break; }
-            if cur + p + 2 * (ns + nf) as usize > end { partial = true; break; }
+            if ns + nf > 100000 {
+                partial = true;
+                break;
+            }
+            if cur + p + 2 * (ns + nf) as usize > end {
+                partial = true;
+                break;
+            }
             // read counts (ns+nf) u16
             let mut counts: Vec<u32> = Vec::new();
             for _ in 0..(ns + nf) {
@@ -432,19 +534,35 @@ pub fn scan_part(data: &[u8]) -> Option<FaceGpScan> {
                 p += 2;
             }
             let tot: usize = counts.iter().map(|&x| x as usize).sum();
-            if tot > 100000 { partial = true; break; }
-            if cur + p + 2 * tot > end { partial = true; break; }
+            if tot > 100000 {
+                partial = true;
+                break;
+            }
+            if cur + p + 2 * tot > end {
+                partial = true;
+                break;
+            }
             p += 2 * tot;
             let rec_end = cur + p + 9;
-            if rec_end > end { partial = true; break; }
-            if data[cur + p] != 0 { partial = true; break; }
+            if rec_end > end {
+                partial = true;
+                break;
+            }
+            if data[cur + p] != 0 {
+                partial = true;
+                break;
+            }
             let sub = decode_sub_record(data, cur, rec_end);
             span_read += 1;
             sub_records += 1;
-            if flag == FLAG_COUNTER_TABLE { counter_records += 1; }
+            if flag == FLAG_COUNTER_TABLE {
+                counter_records += 1;
+            }
             if gate_sub_record(&sub, points_count as u32) {
                 gated += 1;
-                if flag == FLAG_COUNTER_TABLE { counter_gated += 1; }
+                if flag == FLAG_COUNTER_TABLE {
+                    counter_gated += 1;
+                }
                 let rgb = (data[rec_end - 1], data[rec_end - 2], data[rec_end - 3]);
                 members.push((sub.triangles.clone(), next_fid, flag, cur, rgb));
                 next_fid += 1;
@@ -453,19 +571,33 @@ pub fn scan_part(data: &[u8]) -> Option<FaceGpScan> {
         }
         declared_faces_total += span_declared;
         read_faces_total += span_read;
-        if members.is_empty() { continue; }
+        if members.is_empty() {
+            continue;
+        }
         let (folded, dropped, refused, ids, meta) = assemble(&members);
         dedup_dropped += dropped;
         guard_refused += refused;
-        if folded.is_empty() { continue; }
+        if folded.is_empty() {
+            continue;
+        }
         records += 1;
         let offset_v = vertices.len();
         vertices.extend(points.clone());
-        triangles.extend(folded.iter().map(|&(a, b, c)| (a + offset_v as u32, b + offset_v as u32, c + offset_v as u32)));
+        triangles.extend(folded.iter().map(|&(a, b, c)| {
+            (
+                a + offset_v as u32,
+                b + offset_v as u32,
+                c + offset_v as u32,
+            )
+        }));
         tri_face_ids.extend(ids);
-        for (k, v) in meta { face_meta.insert(k, v); }
+        for (k, v) in meta {
+            face_meta.insert(k, v);
+        }
     }
-    if triangles.is_empty() { return None; }
+    if triangles.is_empty() {
+        return None;
+    }
     Some(FaceGpScan {
         vertices,
         triangles,
@@ -487,7 +619,14 @@ pub fn scan_part(data: &[u8]) -> Option<FaceGpScan> {
 pub fn warning_detail(scan: &FaceGpScan) -> String {
     let mut base = format!(
         "no surface decoded: the CATSurfacicRep face records decode under the real layout (#1119): count at lo+63, points at count+16, unit normals, chained face records (0x51 planar / 0x50 curved) with trailing graphic attribute; {} gated sub-record(s) of {} folded into a manifold mesh across {} record stream(s), guard refused {}, duplicate unordered triangles dropped {}; source {}. declared faces {}, read faces {}.",
-        scan.sub_records_gated, scan.sub_records, scan.records, scan.guard_refused, scan.dedup_dropped, SOURCE, scan.declared_faces, scan.read_faces
+        scan.sub_records_gated,
+        scan.sub_records,
+        scan.records,
+        scan.guard_refused,
+        scan.dedup_dropped,
+        SOURCE,
+        scan.declared_faces,
+        scan.read_faces
     );
     if scan.partial || scan.read_faces < scan.declared_faces {
         base.push_str(" PARTIAL: not all declared faces were read; this mesh is not complete.");

@@ -165,98 +165,27 @@ def decode_sub_record(data, start: int, end: int) -> SubRecord:
             kind=0, n_tris=0, n_strips=0, n_fans=0, pos_rel=0,
             rel_len=end - start, closed_exact=False, indices=(), triangles=(),
         )
+    return _decode_record(data, start, end)
+
+
+def _decode_record(data, start: int, end: int) -> SubRecord:
+    rel_len = end - start
+    if start >= len(data):
+        return SubRecord(
+            kind=0, n_tris=0, n_strips=0, n_fans=0, pos_rel=rel_len,
+            rel_len=rel_len, closed_exact=False, indices=(), triangles=(),
+        )
     flag = data[start]
-    if flag == FLAG_COUNTER_TABLE:
-        return _decode_counter_table(data, start, end)
-    return _decode_face_gp(data, start, end)
-
-
-def _decode_counter_table(data, start: int, end: int) -> SubRecord:
-    rel_len = end - start
     if start + HEADER_AT + 16 > len(data):
         return SubRecord(
             kind=0, n_tris=0, n_strips=0, n_fans=0, pos_rel=rel_len,
             rel_len=rel_len, closed_exact=False, indices=(), triangles=(),
-            flag=FLAG_COUNTER_TABLE,
+            flag=flag,
         )
     kind, n_tris, n_strips, n_fans = _HEADER.unpack_from(data, start + HEADER_AT)
-    stream_start = STREAM_AT_COUNTER
-    p = stream_start
-    indices: list[int] = []
-    counts: list[int] = []
-    ok = True
-    # triangles: 3*nt u16
-    for _ in range(n_tris * 3):
-        if p + 2 > rel_len:
-            ok = False
-            break
-        indices.append(_U16BE.unpack_from(data, start + p)[0])
-        p += 2
-    if ok:
-        for _ in range(n_strips + n_fans):
-            if p + 2 > rel_len:
-                ok = False
-                break
-            counts.append(_U16BE.unpack_from(data, start + p)[0])
-            p += 2
-    if ok:
-        tot = sum(counts)
-        if tot > 100000:
-            ok = False
-        else:
-            for _ in range(tot):
-                if p + 2 > rel_len:
-                    ok = False
-                    break
-                indices.append(_U16BE.unpack_from(data, start + p)[0])
-                p += 2
-    triangles: list[tuple[int, int, int]] = []
-    head = min(3 * n_tris, len(indices))
-    j = 0
-    while j + 3 <= head:
-        triangles.append((indices[j] // 3, indices[j + 1] // 3, indices[j + 2] // 3))
-        j += 3
-    cursor = head
-    for k, count in enumerate(counts[:n_strips]):
-        values = indices[cursor:cursor + count]
-        cursor += count
-        for w in range(len(values) - 2):
-            if w % 2 == 0:
-                triangles.append((values[w] // 3, values[w + 1] // 3, values[w + 2] // 3))
-            else:
-                triangles.append((values[w + 1] // 3, values[w] // 3, values[w + 2] // 3))
-    for count in counts[n_strips:]:
-        values = indices[cursor:cursor + count]
-        cursor += count
-        for w in range(1, len(values) - 1):
-            triangles.append((values[0] // 3, values[w] // 3, values[w + 1] // 3))
-    closed = ok and p == rel_len - 9 and rel_len >= 9 and data[start + p] == 0
-    return SubRecord(
-        kind=kind,
-        n_tris=n_tris,
-        n_strips=n_strips,
-        n_fans=n_fans,
-        pos_rel=p,
-        rel_len=rel_len,
-        closed_exact=closed,
-        indices=tuple(indices),
-        triangles=tuple(triangles),
-        flag=FLAG_COUNTER_TABLE,
-    )
-
-
-def _decode_face_gp(data, start: int, end: int) -> SubRecord:
-    rel_len = end - start
-    if start + HEADER_AT + 16 > len(data):
-        return SubRecord(
-            kind=0, n_tris=0, n_strips=0, n_fans=0, pos_rel=rel_len,
-            rel_len=rel_len, closed_exact=False, indices=(), triangles=(),
-            flag=FLAG_FACE_GP,
-        )
-    kind, n_tris, n_strips, n_fans = _HEADER.unpack_from(data, start + HEADER_AT)
-    stream_start = STREAM_AT_FACEGP
+    stream_start = STREAM_AT_FACEGP if flag == FLAG_FACE_GP else STREAM_AT_COUNTER
     normal = None
-    if start + NORMAL_AT + 6 <= end and start + NORMAL_AT + 6 <= len(data):
+    if flag == FLAG_FACE_GP and start + NORMAL_AT + 6 <= end and start + NORMAL_AT + 6 <= len(data):
         normal = struct.unpack_from("<3h", data, start + NORMAL_AT)
     p = stream_start
     indices: list[int] = []
@@ -317,7 +246,7 @@ def _decode_face_gp(data, start: int, end: int) -> SubRecord:
         closed_exact=closed,
         indices=tuple(indices),
         triangles=tuple(triangles),
-        flag=FLAG_FACE_GP,
+        flag=flag,
         normal=normal,
     )
 
