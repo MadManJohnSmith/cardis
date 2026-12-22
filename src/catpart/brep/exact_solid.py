@@ -2719,7 +2719,7 @@ def _build_edge_curve(
     except ExactSolidError as error:
         if error.refusal != "edge-spline-exceeded":
             raise
-        curve = _patch_border_edge(
+        curve = _parameter_line_edge(
             surface_a, surface_b, chain_points, v_start, v_end
         )
         if curve is None and store_circles:
@@ -2731,37 +2731,55 @@ def _build_edge_curve(
         return curve
 
 
-def _patch_borders(params: dict) -> Iterator[dict]:
-    """The border curves of a B-spline patch.
+def _parameter_lines(params: dict, point: Point) -> Iterator[dict]:
+    """The two parameter lines of a B-spline patch through ``point``.
 
-    A rational patch, such as half a tube, has borders whose weights are
-    all equal; those are plain B-splines.  The other borders are left out.
+    A line of constant ``u`` is the B-spline of the control rows weighted
+    by the basis values at that ``u``; a border is the case where only one
+    row counts.  A rational patch, such as half a tube, has lines whose
+    weights are all equal; those are plain B-splines.  Others are left out.
     """
     grid = params["control_points"]
     weights = params.get("weights") or [[1.0] * len(row) for row in grid]
+    u, v = _spline_surface_nearest(params, point, span_seeds=True)[:2]
     lanes = (
-        ("v_degree", "v_knots", "v_multiplicities", tuple(zip(grid, weights))),
-        (
-            "u_degree",
-            "u_knots",
-            "u_multiplicities",
-            tuple(zip(zip(*grid), zip(*weights))),
-        ),
+        ("u", u, "v", grid, weights),
+        ("v", v, "u", tuple(zip(*grid)), tuple(zip(*weights))),
     )
-    for degree, knots, multiplicities, rows in lanes:
-        order = params[degree] + 1
-        ends = params[multiplicities]
+    for fixed, value, free, rows, row_weights in lanes:
+        order = params[f"{free}_degree"] + 1
+        ends = params[f"{free}_multiplicities"]
         if ends[0] != order or ends[-1] != order:
             continue
-        expanded = expand_knots(params[knots], ends)
-        for row, row_weights in (rows[0], rows[-1]):
-            if any(weight != row_weights[0] for weight in row_weights):
-                continue
-            yield {
-                "degree": params[degree],
-                "knots": expanded,
-                "control_points": [_point(point) for point in row],
-            }
+        degree = params[f"{fixed}_degree"]
+        knots = expand_knots(params[f"{fixed}_knots"], params[f"{fixed}_multiplicities"])
+        for end in (knots[degree], knots[-degree - 1]):
+            if abs(value - end) <= 1e-9 * (knots[-degree - 1] - knots[degree]):
+                value = end
+        span = _find_span(len(rows), degree, value, knots)
+        basis = _basis_functions(span, value, degree, knots)
+        used = range(span - degree, span + 1)
+        line_weights = [
+            sum(part * row_weights[row][column] for part, row in zip(basis, used))
+            for column in range(len(rows[0]))
+        ]
+        if max(line_weights) - min(line_weights) > 1e-12 * max(line_weights):
+            continue
+        yield {
+            "degree": order - 1,
+            "knots": expand_knots(params[f"{free}_knots"], ends),
+            "control_points": [
+                tuple(
+                    sum(
+                        part * row_weights[row][column] * rows[row][column][axis]
+                        for part, row in zip(basis, used)
+                    )
+                    / line_weights[column]
+                    for axis in range(3)
+                )
+                for column in range(len(rows[0]))
+            ],
+        }
 
 
 def _insert_knot(
@@ -2780,12 +2798,12 @@ def _insert_knot(
     return points, [*knots[: span + 1], value, *knots[span + 1 :]]
 
 
-def _trimmed_border(
-    border: dict, low: float, high: float
+def _trimmed_line(
+    line: dict, low: float, high: float
 ) -> tuple[list[Point], list[float]]:
     """The part of a clamped curve between two parameters, clamped again."""
-    degree = border["degree"]
-    control, knots = list(border["control_points"]), list(border["knots"])
+    degree = line["degree"]
+    control, knots = list(line["control_points"]), list(line["knots"])
     for value in (low, high):
         if value in (knots[0], knots[-1]):
             continue
@@ -2802,19 +2820,19 @@ def _trimmed_border(
     return control, [low] * (degree + 1) + inner + [high] * (degree + 1)
 
 
-def _border_parameter(border: dict, point: Point) -> tuple[float, float]:
-    """The nearest parameter of a border curve and its distance."""
-    degree, knots = border["degree"], border["knots"]
-    control = border["control_points"]
+def _line_parameter(line: dict, point: Point) -> tuple[float, float]:
+    """The nearest parameter of a parameter line and its distance."""
+    degree, knots = line["degree"], line["knots"]
+    control = line["control_points"]
 
     def distance(value: float) -> float:
         return _norm(_sub(_evaluate_spline(control, degree, knots, value), point))
 
     spans = sorted(set(knots))
     grid = [
-        low + (high - low) * step / BORDER_SCAN_STEPS
+        low + (high - low) * step / LINE_SCAN_STEPS
         for low, high in zip(spans, spans[1:])
-        for step in range(BORDER_SCAN_STEPS)
+        for step in range(LINE_SCAN_STEPS)
     ] + [spans[-1]]
     best = min(range(len(grid)), key=lambda index: distance(grid[index]))
     low, high = grid[max(best - 1, 0)], grid[min(best + 1, len(grid) - 1)]
@@ -2835,26 +2853,26 @@ def _border_parameter(border: dict, point: Point) -> tuple[float, float]:
     return value, distance(value)
 
 
-#: Scan steps per knot span when a chain vertex is placed on a border.
-BORDER_SCAN_STEPS = 4
+#: Scan steps per knot span when a chain vertex is placed on a parameter line.
+LINE_SCAN_STEPS = 4
 
 
-def _patch_border_edge(
+def _parameter_line_edge(
     surface_a: FaceSurface,
     surface_b: FaceSurface,
     chain_points: Sequence[Point],
     v_start: Point,
     v_end: Point,
 ) -> EdgeCurveGeometry | None:
-    """The edge read from the border of a B-spline patch, or ``None``.
+    """The edge read from a parameter line of a B-spline patch, or ``None``.
 
-    Two patches that continue each other smoothly are tangent along the
-    edge, so ``S1 cap S2`` has no stable solution there and the projected
-    spline drifts away.  That edge is the border of a patch, and a border
-    of a clamped patch is the B-spline of its first or last row of control
-    points: no intersection is needed.
+    Two patches that continue each other smoothly, or two faces cut from
+    one patch, are tangent along the edge, so ``S1 cap S2`` has no stable
+    solution there and the projected spline drifts away.  Such an edge is
+    a line of constant ``u`` or ``v``, often the border, and its B-spline
+    comes from the control points: no intersection is needed.
 
-    A border is accepted only when every chain vertex is on it, in order,
+    A line is accepted only when every chain vertex is on it, in order,
     and samples between the vertices are on both surfaces, all within the
     bound that the projected spline already has for this pair.
     """
@@ -2869,8 +2887,8 @@ def _patch_border_edge(
     for surface in (surface_a, surface_b):
         if surface.entity != "B_SPLINE_SURFACE_WITH_KNOTS":
             continue
-        for border in _patch_borders(surface.params):
-            curve = _border_curve(border, surface_a, surface_b, points, tolerance)
+        for line in _parameter_lines(surface.params, points[len(points) // 2]):
+            curve = _line_curve(line, surface_a, surface_b, points, tolerance)
             if curve is not None:
                 return curve
     return None
@@ -2888,8 +2906,8 @@ def _reseeded_distance(point: Point, surface: FaceSurface) -> float:
     return _spline_surface_nearest(surface.params, point, span_seeds=True)[3]
 
 
-def _border_curve(
-    border: dict,
+def _line_curve(
+    line: dict,
     surface_a: FaceSurface,
     surface_b: FaceSurface,
     points: Sequence[Point],
@@ -2897,23 +2915,23 @@ def _border_curve(
 ) -> EdgeCurveGeometry | None:
     parameters: list[float] = []
     for point in points:
-        value, distance = _border_parameter(border, point)
+        value, distance = _line_parameter(line, point)
         if distance > tolerance:
             return None
         parameters.append(value)
     if parameters[0] > parameters[-1]:
-        # The curve runs from start to end, so the border turns around.
-        total = border["knots"][0] + border["knots"][-1]
-        border = {
-            "degree": border["degree"],
-            "knots": [total - value for value in reversed(border["knots"])],
-            "control_points": border["control_points"][::-1],
+        # The curve runs from start to end, so the line turns around.
+        total = line["knots"][0] + line["knots"][-1]
+        line = {
+            "degree": line["degree"],
+            "knots": [total - value for value in reversed(line["knots"])],
+            "control_points": line["control_points"][::-1],
         }
         parameters = [total - value for value in parameters]
     if any(after <= before for before, after in zip(parameters, parameters[1:])):
         return None
-    degree = border["degree"]
-    control, knots = _trimmed_border(border, parameters[0], parameters[-1])
+    degree = line["degree"]
+    control, knots = _trimmed_line(line, parameters[0], parameters[-1])
     # The edge must end on its two vertices, which are within the bound.
     control[0], control[-1] = points[0], points[-1]
     worst = 0.0

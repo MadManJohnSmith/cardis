@@ -1,4 +1,4 @@
-"""The edge between two smooth B-spline patches is read from their border."""
+"""The edge between two smooth B-spline patches is read from a parameter line."""
 
 import math
 
@@ -40,8 +40,12 @@ def _half_tube(side):
     )
 
 
+def _line(point=(0.0, 0.0, RADIUS)):
+    return next(es._parameter_lines(_half_tube(1.0).params, point))
+
+
 def _seam(parameters):
-    border = next(es._patch_borders(_half_tube(1.0).params))
+    border = _line()
     return [
         es._evaluate_spline(border["control_points"], 3, border["knots"], value)
         for value in parameters
@@ -49,7 +53,7 @@ def _seam(parameters):
 
 
 def _edge(points, left=None, right=None):
-    return es._patch_border_edge(
+    return es._parameter_line_edge(
         left or _half_tube(1.0), right or _half_tube(-1.0), points, points[0], points[-1]
     )
 
@@ -73,14 +77,13 @@ def test_the_seam_of_two_half_tubes_is_their_border(parameters):
     assert sum(curve.multiplicities) == len(curve.control_points) + curve.degree + 1
     assert curve.max_deviation_mm <= 1e-6
     knots = es.expand_knots(curve.knots, curve.multiplicities)
-    border = next(es._patch_borders(_half_tube(1.0).params))
     middle = es._evaluate_spline(
         curve.control_points, 3, knots, 0.5 * (knots[0] + knots[-1])
     )
-    assert es._border_parameter(border, middle)[1] <= 1e-9
+    assert es._line_parameter(_line(), middle)[1] <= 1e-9
 
 
-def test_the_edge_builder_uses_the_border_when_the_intersection_refuses(monkeypatch):
+def test_the_edge_builder_uses_the_line_when_the_intersection_refuses(monkeypatch):
     def refuse(*_args, **_kwargs):
         raise es.ExactSolidError("edge-spline-exceeded", "planted")
 
@@ -110,6 +113,20 @@ def test_a_chain_that_goes_back_on_itself_is_refused():
     assert _edge(_seam((0.0, 2.0, 1.0, 3.0))) is None
 
 
-def test_a_rational_border_is_not_used():
-    borders = list(es._patch_borders(_half_tube(1.0).params))
-    assert [border["degree"] for border in borders] == [3, 3]
+def test_two_faces_cut_from_one_patch_meet_on_an_inner_line():
+    angle = 0.6
+    start = (0.0, RADIUS * math.sin(angle), RADIUS * math.cos(angle))
+    line = _line(start)
+    points = [
+        es._evaluate_spline(line["control_points"], 3, line["knots"], value)
+        for value in (0.0, 0.8, 1.9, 3.0)
+    ]
+    for (x, bend), point in zip((STATIONS[0], STATIONS[-1]), (points[0], points[-1])):
+        assert point == pytest.approx((x, bend + start[1], start[2]), abs=1e-6)
+    curve = _edge(points, right=_half_tube(1.0))
+    assert curve is not None and curve.max_deviation_mm <= 1e-6
+
+
+def test_a_rational_line_is_not_used():
+    lines = list(es._parameter_lines(_half_tube(1.0).params, (0.0, 0.0, RADIUS)))
+    assert [line["degree"] for line in lines] == [3]
