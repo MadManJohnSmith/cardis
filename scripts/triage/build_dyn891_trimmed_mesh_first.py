@@ -32,6 +32,7 @@ MEASURES = {
     "status": "status",
     "failed_check": "failed_check",
     "route": "route",
+    "untrimmed_surfaces": "surface_untrimmed",
     "triangles": "triangles",
     "open_edges": "boundary_edges",
     "display_points": "display_points",
@@ -76,7 +77,7 @@ def summary(rows: list[dict[str, str]]) -> str:
     arms = ("base", "head")
     lines = [
         ("parts that pass L2", [count(arm, "status", "pass") for arm in arms]),
-        ("parts whose mesh is untrimmed surface patches", [count(arm, "route", "surface") for arm in arms]),
+        ("parts whose mesh is untrimmed surface patches", [sum(row[f"{arm}_untrimmed_surfaces"] not in ("", "0") for row in rows) for arm in arms]),
         (f"open edges of the {len(switched)} parts that change route", [total(arm, "open_edges", switched) for arm in arms]),
         ("of those parts, closed meshes", [count(arm, "open_edges", "0", switched) for arm in arms]),
         ("bag-rep arrays read as points", [total(arm, "bagrep_arrays") for arm in arms]),

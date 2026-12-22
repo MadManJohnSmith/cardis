@@ -789,6 +789,32 @@ def test_framed_f32_run_keeps_a_first_point_that_looks_like_a_header_scalar() ->
     assert scan.points[0][0] == struct.unpack("<f", struct.pack("<f", 0.2))[0]
 
 
+@pytest.mark.parametrize("first", [5.0, 12.0])
+def test_refused_run_does_not_hide_the_framed_one_inside_it(first: float) -> None:
+    # Three equal coordinates also read as a clean triple a few bytes earlier.
+    points = ((first,) * 3, (20.0, 10.0, 2.0), (30.0, 15.0, 3.0), (40.0, 20.0, 4.0))
+    data = bytes(40) + b"\x52\x00\x04\x01" + b"".join(struct.pack("<3f", *p) for p in points)
+    assert display._f32_point_runs(data, 0, len(data)) == [(44, 4)]
+
+
+def test_bagrep_header_needs_a_real_sag() -> None:
+    # The integer 2 reads as a float of 2.8e-45, which is no sag.
+    header = struct.pack("<4I", 9, 6, 0, 2)
+    assert display._bagrep_header(header, 0, len(header)) == (4, False)
+
+
+def test_bagrep_negative_coordinates_in_order_are_no_color_table() -> None:
+    assert not display._bagrep_color_like(struct.pack("<9f", *range(-9, 0)), 0, 9)
+
+
+def test_bagrep_arrays_are_linear_in_a_corrupt_region() -> None:
+    # Many arrays in one region: each is compared with one end, not with all.
+    block = struct.pack("<I9f", 9, *(float(value) for value in range(1, 10)))
+    data = block * 4000
+    found = display._bagrep_arrays(data, 0, len(data))
+    assert found == [(40 * index + 4, 9) for index in range(4000)]
+
+
 def test_f32_run_fallback_rejects_unframed_and_exponent_tables() -> None:
     # C6: no frame, no points.  A bare run is not a point array.
     bare = b"".join(struct.pack("<3f", 10.0 * i, 5.0 * i, 1.0 * i) for i in range(1, 8))

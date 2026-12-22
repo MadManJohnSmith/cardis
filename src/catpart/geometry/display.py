@@ -115,6 +115,9 @@ BAGREP_VALUE_CEIL = 1e6
 #: (the compact see-body header law; the same bytes frame a bag-rep
 #: point array).
 BAGREP_VERTEX_SIGNATURE = b"\xa5\xd4\x68\x53"
+#: The sag and the angle of a header are above this, as in ``face_gp``: the
+#: bytes of a small integer read as a float of about 1e-45.
+BAGREP_HEADER_FLOOR = 1e-4
 #: A 12-byte f32 point run is framed by this record: ``52 00 <u8
 #: triples> 01``.  A run without it is not a point array.
 F32_RUN_TAG = b"\x52\x00"
@@ -529,15 +532,15 @@ def _bagrep_header(data, offset: int, hi: int) -> tuple[int, bool]:
         faces = U32.unpack_from(data, offset + 4)[0]
         zero = U32.unpack_from(data, offset + 8)[0]
         sag = struct.unpack_from("<f", data, offset + 12)[0]
-        if 1 <= faces <= 10_000_000 and zero == 0 and 0.0 < sag <= 1.0:
+        if 1 <= faces <= 10_000_000 and zero == 0 and BAGREP_HEADER_FLOOR < sag <= 1.0:
             return offset + 16, True
     if offset + 18 <= hi:
         sag = struct.unpack_from("<f", data, offset + 6)[0]
         angle = struct.unpack_from("<f", data, offset + 10)[0]
         if (
             data[offset + 14 : offset + 18] == BAGREP_VERTEX_SIGNATURE
-            and 0.0 < sag <= 1.0
-            and 0.0 < angle <= math.pi
+            and BAGREP_HEADER_FLOOR < sag <= 1.0
+            and BAGREP_HEADER_FLOOR < angle <= math.pi
         ):
             return offset + 18, True
     return offset + 4, False
@@ -548,7 +551,7 @@ def _bagrep_color_like(data, start: int, count: int) -> bool:
 
     A material table writes three nearly equal components per entry; a
     real point is not on the x = y = z diagonal for every entry.  A
-    normalized (all values below 1 mm) monotone sequence is a parameter
+    normalized (all values from 0 to 1) monotone sequence is a parameter
     table, and an array whose whole bounding box is below the metric
     tolerance carries no shape.
     """
@@ -564,7 +567,7 @@ def _bagrep_color_like(data, start: int, count: int) -> bool:
     largest = max(values)
     if largest - smallest < 1e-3 or equal:
         return True
-    if largest < 1.0:
+    if smallest >= 0.0 and largest < 1.0:
         steps = [right - left for left, right in zip(values, values[1:])]
         if all(step >= 0.0 for step in steps) or all(
             step <= 0.0 for step in steps
@@ -590,7 +593,6 @@ def _bagrep_arrays(
     if clean is None:
         clean = _BagrepClean(data, lo, hi)
     found: list[tuple[int, int]] = []
-    seen: set[tuple[int, int]] = set()
     for offset in range(lo, hi - 4):
         if data[offset + 3]:
             continue
@@ -611,19 +613,15 @@ def _bagrep_arrays(
             continue
         if _bagrep_color_like(data, start, count):
             continue
-        key = (start, count)
-        if key not in seen:
-            seen.add(key)
-            found.append(key)
+        found.append((start, count))
     found.sort(key=lambda item: (item[0], -item[1]))
     keep: list[tuple[int, int]] = []
-    for item in found:
-        if any(
-            kept[0] <= item[0] and kept[0] + 4 * kept[1] >= item[0] + 4 * item[1]
-            for kept in keep
-        ):
-            continue
-        keep.append(item)
+    kept_end = lo
+    for start, count in found:
+        # Sorted by start: the one with the largest end holds any repeat.
+        if start + 4 * count > kept_end:
+            kept_end = start + 4 * count
+            keep.append((start, count))
     return keep
 
 
@@ -706,16 +704,17 @@ def _f32_point_runs(data, lo: int, hi: int) -> list[tuple[int, int]]:
         if ok[offset] and (offset < 12 or not ok[offset - 12]):
             length = 0
             cursor = offset
+            offset += 1  # a refused run must not hide one that starts inside it
             while cursor < len(ok) and ok[cursor]:
                 length += 1
                 cursor += 12
             if length >= F32_RUN_MIN_TRIPLES:
-                framed = _framed_run(data, lo + offset, length)
+                framed = _framed_run(data, lo + offset - 1, length)
                 if framed is not None and not _exponent_table_like(
                     data, framed[0], framed[1]
                 ):
                     runs.append(framed)
-            offset = max(cursor, offset + 1)
+                    offset = cursor
         else:
             offset += 1
     return runs

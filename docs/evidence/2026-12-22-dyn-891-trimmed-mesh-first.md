@@ -55,7 +55,7 @@ available on the machine of this run.
 | points in the display sidecar | 4533 | 3817 |
 <!-- dyn-891:result-table:end -->
 
-No part gains or loses L2, and no other part changes its route.
+No part gains or loses L2, and no other part that passes changes its route.
 
 The parts that failed before still fail. The ones that failed with
 `empty-mesh` only because of points that are not points now say what is
