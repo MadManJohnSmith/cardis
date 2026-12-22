@@ -33,6 +33,7 @@ from catpart.brep.exact_solid import (
     _corner_shift_limit,
     _refit_corner,
     _solve_corner,
+    _solve_tangent_corner,
 )
 
 Point = tuple[float, float, float]
@@ -327,3 +328,53 @@ def test_a_seed_on_its_own_fit_envelope_survives_re_evaluation_rounding(
 
     monkeypatch.setattr(exact_solid, "CORNER_FIT_ENVELOPE_ROUNDING", False)
     assert _corner_residual_limit(surfaces, seed) == envelope < distance
+
+
+def test_a_corner_goes_on_the_line_where_a_plane_touches_a_cylinder() -> None:
+    # E_MotorE.CATPart: float32 puts the corner 1.4e-5 mm past the line
+    # where the side y = 254 touches the cylinder.  The plain solve has
+    # nothing to say about that direction and keeps it there.
+    center = (1155.7, 0.0, 393.699998565)
+    surfaces = [
+        _plane((0.0, 1.0, 0.0), (0.0, 254.0, 0.0)),
+        _plane((1.0, 0.0, 0.0), (1155.7, 0.0, 0.0)),
+        _cylinder(center, (1.0, 0.0, 0.0), 254.0),
+    ]
+    seed = (1155.7, 254.0, 393.700012207)
+    limits = (_corner_shift_limit(seed), _corner_residual_limit(surfaces, seed))
+
+    assert _solve_corner(surfaces, seed, 0).point[2] == pytest.approx(seed[2], abs=1e-9)
+    solved = _solve_tangent_corner(surfaces, seed, 0, *limits)
+    assert solved is not None
+    assert _distance(solved.point, (1155.7, 254.0, center[2])) < 1e-9
+    assert _accept_corner_refit(solved, seed, *limits)[2] == "candidate"
+
+
+@pytest.mark.parametrize(
+    ("height", "axis"),
+    [
+        (253.9, (1.0, 0.0, 0.0)),  # the plane cuts the cylinder
+        (254.0, (0.999, 0.0447101778, 0.0)),  # the axis leans over the plane
+    ],
+)
+def test_a_plane_that_does_not_touch_the_cylinder_keeps_the_usual_solve(
+    height: float, axis: Point
+) -> None:
+    surfaces = [
+        _plane((0.0, 1.0, 0.0), (0.0, height, 0.0)),
+        _plane((1.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
+        _cylinder((0.0, 0.0, 0.0), axis, 254.0),
+    ]
+    assert _solve_tangent_corner(surfaces, (0.0, height, 0.0), 0, 2e-3, 1e-3) is None
+
+
+def test_a_tangent_corner_that_would_move_too_far_keeps_the_usual_solve() -> None:
+    surfaces = [
+        _plane((0.0, 1.0, 0.0), (0.0, 254.0, 0.0)),
+        _plane((1.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
+        _cylinder((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), 254.0),
+    ]
+    seed = (0.0, 254.0, 2.0 * CORNER_REFIT_TOLERANCE_MM)
+    assert _solve_tangent_corner(
+        surfaces, seed, 0, _corner_shift_limit(seed), 1e-3
+    ) is None
