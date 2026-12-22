@@ -74,6 +74,8 @@ def _cube_part(
     extra_link: bool = False,
     parameter_mismatch: bool = False,
     scale: float = 1.0,
+    container: bytes = b"CATPrtCont",
+    duplicate_in: bytes | None = None,
 ) -> bytes:
     """Build a six-face cube using observed E5 reference and trailer forms."""
     records: list[bytes] = []
@@ -211,10 +213,16 @@ def _cube_part(
 
     body = b"".join(records)
     payload = (
-        fixtures_gen.storage_property_block(b"CATPrtCont", b"CATContainer")
+        fixtures_gen.storage_property_block(container, b"CATContainer")
         + b"\x00" * 64
         + body
     )
+    if duplicate_in is not None:
+        payload += (
+            fixtures_gen.storage_property_block(duplicate_in, b"CATContainer")
+            + b"\x00" * 64
+            + body
+        )
     return fixtures_gen.build_catpart(
         header_dword=0x0000_0100,
         payload=payload,
@@ -246,6 +254,26 @@ def test_bounded_e5_body_exports_a_closed_mesh_that_passes_the_existing_l2_gate(
     assert summary["e5_planar_body"]["body_selection"] == "unique-largest-linked-body"
     assert summary["e5_planar_body"]["planar_faces_convex"] is True
     assert summary["warnings"][-1]["class"] == "e5-planar-body-meshed"
+
+
+def test_e5_index_reads_catttrscont_when_catprtcont_is_empty() -> None:
+    # Early files keep the standard B-rep stream in CATTTRSCont and leave
+    # CATPrtCont empty (measured on Dev: dyn-857 census). The same cube bytes
+    # decode only after the fallback is read.
+    assert e5_planar.decode(_cube_part()) is not None
+    decoded = e5_planar.decode(_cube_part(container=b"CATTTRSCont"))
+    assert decoded is not None
+    assert len(decoded.triangles) == 12
+
+
+def test_e5_index_keeps_catprtcont_first_so_a_second_container_cannot_collide() -> None:
+    # The fallback is read only when CATPrtCont yields no record: two copies
+    # of the same body would repeat every record id, and a naive merge would
+    # fail closed. The first container alone must still decode.
+    data = _cube_part(duplicate_in=b"CATTTRSCont")
+    decoded = e5_planar.decode(data)
+    assert decoded is not None
+    assert len(decoded.triangles) == 12
 
 
 def test_e5_body_decoder_uses_the_catia_record_graph_and_keeps_edge_faces() -> None:

@@ -356,8 +356,25 @@ def _linked_bodies(
 
 
 def _record_index(data) -> dict[int, tuple[int, bytes]] | None:
+    """The E5 record index: ``CATPrtCont`` first, ``CATTTRSCont`` as fallback.
+
+    Early files keep the standard B-rep stream in ``CATTTRSCont`` and leave
+    ``CATPrtCont`` empty.  The second container is read only when the first
+    yields no record at all: merging the two could repeat a record id, and
+    ``_record_index`` fails closed on a repeat.  A repeated id inside the
+    container that was read still returns ``None``.
+    """
+    records = _records_in(data, "CATPrtCont")
+    if records is None:
+        return None
+    if not records:
+        records = _records_in(data, "CATTTRSCont")
+    return records or None
+
+
+def _records_in(data, container) -> dict[int, tuple[int, bytes]] | None:
     records: dict[int, tuple[int, bytes]] = {}
-    for lo, hi in grid.regions(data):
+    for lo, hi in grid.regions(data, container):
         for _run_start, payload, end, record_class in grid._records(data, lo, hi):
             start = payload - grid.E5_HEADER_BYTES
             record_id = struct.unpack_from("<I", data, start + 9)[0]
@@ -366,7 +383,7 @@ def _record_index(data) -> dict[int, tuple[int, bytes]] | None:
             # The measured class table keys records by the low byte of the
             # u16 class field (0x0209 is the loop class 0x09).
             records[record_id] = (record_class & 0xFF, bytes(data[payload:end]))
-    return records or None
+    return records
 
 
 def _reference_token(payload: bytes, offset: int) -> tuple[int, int] | None:

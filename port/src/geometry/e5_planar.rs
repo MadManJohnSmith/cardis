@@ -412,12 +412,22 @@ pub fn decode(data: &[u8]) -> Option<PlanarBodyMesh> {
     decode_records(&records)
 }
 
+/// The E5 record index: `CATPrtCont`, or `CATTTRSCont` when the first has
+/// no record at all (early files keep the B-rep stream there).
 fn record_index(data: &[u8]) -> Option<Records<'_>> {
+    let mut records = records_in(data, "CATPrtCont")?;
+    if records.order.is_empty() {
+        records = records_in(data, "CATTTRSCont")?;
+    }
+    (!records.order.is_empty()).then_some(records)
+}
+
+fn records_in<'a>(data: &'a [u8], container: &str) -> Option<Records<'a>> {
     let mut records = Records {
         order: Vec::new(),
         map: HashMap::new(),
     };
-    for (payload, end, record_class) in grid::e5_records(data) {
+    for (payload, end, record_class) in grid::e5_records_in(data, container) {
         let start = payload - grid::E5_HEADER_BYTES;
         let record_id = u32_at(data, start + 9);
         if records.map.contains_key(&record_id) {
@@ -431,11 +441,7 @@ fn record_index(data: &[u8]) -> Option<Records<'_>> {
         );
         records.order.push(record_id);
     }
-    if records.order.is_empty() {
-        None
-    } else {
-        Some(records)
-    }
+    Some(records)
 }
 
 fn decode_records(records: &Records<'_>) -> Option<PlanarBodyMesh> {
