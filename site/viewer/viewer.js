@@ -797,7 +797,7 @@ function featureTypeOf(name) {
 }
 
 function scanFeatureTree(bytes) {
-  const containers = countToken(bytes, "CATPrtCont");
+  const containers = { catprtcont: countToken(bytes, "CATPrtCont") };
   const order = [];
   const counts = new Map();
   const offsets = new Map();
@@ -863,7 +863,7 @@ function countToken(bytes, token) {
 
 function renderFeatureTree(tree, hasGeometry) {
   if (!els.featurePanel || !els.featureTree) return;
-  if (!tree || (!tree.containers && tree.features.length === 0)) {
+  if (!tree || (!tree.containers.catprtcont && tree.features.length === 0)) {
     els.featurePanel.hidden = true;
     return;
   }
@@ -891,7 +891,7 @@ function renderFeatureTree(tree, hasGeometry) {
     <ul class="feature-list">
       <li class="feature-row feature-container">
         <span class="feature-type">CATPrtCont</span>
-        <span class="feature-count">${tree.containers}</span>
+        <span class="feature-count">${tree.containers.catprtcont}</span>
       </li>
       ${rows || `<li class="feature-row dim"><span class="feature-type">no framed feature name</span></li>`}
     </ul>
@@ -1424,10 +1424,12 @@ async function loadFile(file) {
   const displayPoints = decoded && decoded.points ? decoded.points : null;
   const displaySegments =
     decoded && decoded.curveSegments ? decoded.curveSegments : null;
+  // An E5 part has triangles and the block: then the surface is what is drawn.
   const hasDisplay =
     displayBlock !== null &&
     displayBlock !== undefined &&
     displayPoints !== null &&
+    decoded.triangles.length === 0 &&
     displayPoints.length > 0; // segments are always indexed into points
   if (decoded) {
     if (decoded.triangles.length > 0) {
