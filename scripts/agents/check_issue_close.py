@@ -34,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import claim  # noqa: E402
 
-DEFAULT_REPO = "MadManJohnSmith/catpart-parser"
+DEFAULT_REPO = "MadManJohnSmith/cardis"
 OWNER_LABEL = "owner-approved"
 QUERY = """
 query($owner: String!, $name: String!, $number: Int!) {
