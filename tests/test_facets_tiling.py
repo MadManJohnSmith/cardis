@@ -423,3 +423,37 @@ def test_extended_records_decode_ty_strip_and_polygon() -> None:
     )
     soup = facets.decode_soup(pool, lex, scan)
     assert soup.triangles == ((0, 1, 2), (3, 0, 1), (3, 1, 2))
+
+
+def test_extended_record_refused_by_the_guard_is_counted() -> None:
+    from catpart.geometry import facets
+    from catpart.geometry.composite import ExtendedFacetRecord
+
+    pool = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
+    lex = [0, 1, 2]
+    record = ExtendedFacetRecord(
+        offset=0,
+        marker=0x4B,
+        triangles=1,
+        strips=0,
+        polygons=0,
+        counts=(),
+        refs=(0, 1, 2),
+        end=3,
+        normal=None,
+        width=1,
+    )
+    scan = facets.FacetScan(
+        candidates=3,
+        records=(),
+        unresolved_candidates=0,
+        skipped_markers={},
+        extended=(record, record, record),
+        extended_candidates=3,
+    )
+    soup = facets.decode_soup(pool, lex, scan)
+    # Two uses per edge are admitted; the third copy would tip them past
+    # the manifold invariant, so the guard refuses exactly that record.
+    assert soup.triangles == ((0, 1, 2), (0, 1, 2))
+    assert soup.extended_records == 3
+    assert soup.extended_refused == 1

@@ -1822,8 +1822,11 @@ fn export_store(
     // never overlap a short record this walk shipped.
     let extended_elements: Vec<composite::Element> =
         flat.iter().map(|&point| (0u8, Some(point))).collect();
-    let shipped_spans: Vec<(usize, usize)> =
-        scan.records.iter().map(|rec| (rec.offset, rec.end)).collect();
+    let shipped_spans: Vec<(usize, usize)> = scan
+        .records
+        .iter()
+        .map(|rec| (rec.offset, rec.end))
+        .collect();
     let (extended, extended_candidates) = composite::parse_extended_facet_records(
         data,
         span.body_lo,
@@ -1945,6 +1948,16 @@ fn export_store(
                 } else {
                     marker_names(&scan.skipped_markers)
                 }
+            ),
+        });
+    }
+
+    if soup.extended_refused > 0 {
+        warnings.push(Warning {
+            class: WARN_EXTENDED_DECLINED.to_string(),
+            detail: format!(
+                "{} extended-header records declined by the manifold guard",
+                soup.extended_refused
             ),
         });
     }

@@ -1519,6 +1519,15 @@ def _export_store(
             }
         )
 
+    if soup.extended_refused:
+        warnings.append(
+            {
+                "class": WARN_EXTENDED_DECLINED,
+                "detail": f"{soup.extended_refused} extended-header "
+                "records declined by the manifold guard",
+            }
+        )
+
     bbox_min, bbox_max = mesh.bounding_box(flat)
     summary = {
         "schema_version": EXPORT_SCHEMA_VERSION,

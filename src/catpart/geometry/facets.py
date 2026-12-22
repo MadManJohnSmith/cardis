@@ -390,6 +390,11 @@ class TriangleSoup:
 
     triangles: tuple[tuple[int, int, int], ...]  # pool walk positions
     degenerate_skipped: int
+    #: Multi-primitive records offered by the scan, and how many the
+    #: manifold guard (or an empty emission) declined: they are parsed
+    #: geometry that is NOT exported, so the summary must count them.
+    extended_records: int = 0
+    extended_refused: int = 0
 
 
 def _decode_soup(
@@ -411,6 +416,8 @@ def _decode_soup(
     tri_face_ids: list[int] = []
     face_meta: dict[int, dict] = {}
     degenerate = 0
+    extended_records = 0
+    extended_refused = 0
     for rec_id, rec in enumerate(scan.records):
         if rec.marker not in SOUP_MARKERS:
             continue
@@ -460,6 +467,7 @@ def _decode_soup(
         guard = EdgeGuard.from_triangles(triangles)
         first_extended = len(scan.records)
         for ext_index, rec in enumerate(scan.extended):
+            extended_records += 1
             rec_id = first_extended + ext_index
             if track_faces:
                 face_meta[rec_id] = {
@@ -503,12 +511,18 @@ def _decode_soup(
                             continue
                         rec_triangles.append(tri)
             if not rec_triangles or not guard.admit(rec_triangles):
+                extended_refused += 1
                 continue
             triangles.extend(rec_triangles)
             if track_faces:
                 tri_face_ids.extend([rec_id] * len(rec_triangles))
     return (
-        TriangleSoup(triangles=tuple(triangles), degenerate_skipped=degenerate),
+        TriangleSoup(
+            triangles=tuple(triangles),
+            degenerate_skipped=degenerate,
+            extended_records=extended_records,
+            extended_refused=extended_refused,
+        ),
         tuple(tri_face_ids),
         face_meta,
     )

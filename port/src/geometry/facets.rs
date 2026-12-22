@@ -556,6 +556,11 @@ pub struct TriangleSoup {
     pub triangles: Vec<(u32, u32, u32)>,
     /// The degenerate strip triangles skipped (F7).
     pub degenerate_skipped: usize,
+    /// Multi-primitive records offered by the scan.
+    pub extended_records: usize,
+    /// Of those, the records the manifold guard (or an empty emission)
+    /// declined: parsed geometry that is NOT exported.
+    pub extended_refused: usize,
 }
 
 /// Decode the pinned facet families to a triangle soup (F3/F4/F5/F7)
@@ -574,6 +579,8 @@ pub struct TriangleSoup {
 pub fn decode_soup(pool: &[(f64, f64, f64)], lex: &[usize], scan: &FacetScan) -> TriangleSoup {
     let mut triangles: Vec<(u32, u32, u32)> = Vec::new();
     let mut degenerate = 0usize;
+    let mut extended_records = 0usize;
+    let mut extended_refused = 0usize;
     for rec in &scan.records {
         if !SOUP_MARKERS.contains(&rec.marker) {
             continue;
@@ -622,6 +629,7 @@ pub fn decode_soup(pool: &[(f64, f64, f64)], lex: &[usize], scan: &FacetScan) ->
         // only when it keeps the assembled mesh manifold.
         let mut guard = EdgeGuard::from_triangles(&triangles);
         for rec in &scan.extended {
+            extended_records += 1;
             let mut rec_triangles: Vec<(u32, u32, u32)> = Vec::new();
             let mut j = 0usize;
             while j < 3 * rec.triangles as usize {
@@ -636,8 +644,7 @@ pub fn decode_soup(pool: &[(f64, f64, f64)], lex: &[usize], scan: &FacetScan) ->
                     pool[tri.1 as usize],
                     pool[tri.2 as usize],
                 );
-                if a == b || b == c || a == c || cross(sub(b, a), sub(c, a)) == (0.0, 0.0, 0.0)
-                {
+                if a == b || b == c || a == c || cross(sub(b, a), sub(c, a)) == (0.0, 0.0, 0.0) {
                     degenerate += 1;
                     continue;
                 }
@@ -688,6 +695,7 @@ pub fn decode_soup(pool: &[(f64, f64, f64)], lex: &[usize], scan: &FacetScan) ->
                 }
             }
             if rec_triangles.is_empty() || !guard.admit(&rec_triangles) {
+                extended_refused += 1;
                 continue;
             }
             triangles.extend(rec_triangles);
@@ -696,6 +704,8 @@ pub fn decode_soup(pool: &[(f64, f64, f64)], lex: &[usize], scan: &FacetScan) ->
     TriangleSoup {
         triangles,
         degenerate_skipped: degenerate,
+        extended_records,
+        extended_refused,
     }
 }
 
