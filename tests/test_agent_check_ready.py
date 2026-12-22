@@ -201,7 +201,22 @@ def test_invalid_spec_is_missing_with_its_reason():
 
 
 @pytest.mark.parametrize(
-    "done_check", ["true", ":", "exit 0", "/bin/true", "true;", "pytest -q || true", "pytest -q; exit 0"]
+    "done_check",
+    [
+        "true",
+        ":",
+        "exit",
+        "exit 0",
+        "exit  0",
+        "/bin/true",
+        "true;",
+        "pytest -q || true",
+        "pytest -q; exit 0",
+        "true # placeholder",
+        "# TODO",
+        "pytest -q || true # todo",
+        "grep -q '#' f || true # it's a todo",
+    ],
 )
 def test_a_done_check_that_cannot_fail_is_no_spec(done_check):
     # Real placeholders of 2026-12-19 (#960): `true` passed on 16 open issues.
@@ -219,6 +234,11 @@ def test_a_done_check_that_cannot_fail_is_no_spec(done_check):
         "for n in 1 2; do test -s $n || exit 1; done",
         "grep -q true x.txt",
         "test \"$(cat x)\" = true",
+        "grep -q BAD f && exit 1 || true",
+        "set -e; pytest -q; exit 0",
+        "pytest -q || exit",
+        "grep -q ' # true' f",
+        "test $# = 0 || test -s a#b",
     ],
 )
 def test_a_done_check_that_can_fail_counts(done_check):
