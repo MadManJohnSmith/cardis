@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The two torus faces that dyn-127 left as ``search-miss`` (#853, dyn-905).
+"""The two torus faces that dyn-127 left as ``search-miss`` (#853, dyn-906).
 
 ``--measure`` reads the two parts of ``dyn-127-unfitted-face-census.csv``,
 starts the torus fit from every axis, and compares the best torus with the
@@ -21,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts/triage")]
 CENSUS = ROOT / "docs/evidence/data/dyn-127-unfitted-face-census.csv"
-CSV = ROOT / "docs/evidence/data/dyn-905-torus-deep-seed.csv"
+CSV = ROOT / "docs/evidence/data/dyn-906-torus-deep-seed.csv"
 FIELDS = (
     "sha12",
     "face_id",
@@ -135,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
         writer.writerows(measure(args.corpus_root))
         CSV.write_text(out.getvalue(), encoding="utf-8")
     problem = check()
-    print(f"dyn-905: {'FAIL, ' + problem if problem else 'ok, 2 faces'}")
+    print(f"dyn-906: {'FAIL, ' + problem if problem else 'ok, 2 faces'}")
     return int(problem is not None)
 
 

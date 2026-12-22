@@ -1,9 +1,9 @@
 ---
 sources:
-  - docs/evidence/data/dyn-905-torus-deep-seed.csv
+  - docs/evidence/data/dyn-906-torus-deep-seed.csv
   - docs/evidence/data/dyn-127-unfitted-face-census.csv
 ---
-# dyn-905: the two torus faces with no fit are not tori (2026-12-22)
+# dyn-906: the two torus faces with no fit are not tori (2026-12-22)
 
 Issue #853. Negative result.
 
@@ -61,7 +61,7 @@ a coarse torus with facets that follow it is missed by the search.
 
 ## Sources
 
-- `docs/evidence/data/dyn-905-torus-deep-seed.csv` (one row per face)
+- `docs/evidence/data/dyn-906-torus-deep-seed.csv` (one row per face)
 - `docs/evidence/data/dyn-127-unfitted-face-census.csv` (the list of faces)
 - `scripts/triage/n427_torus_deep_seed.py`
 - Issue #853
