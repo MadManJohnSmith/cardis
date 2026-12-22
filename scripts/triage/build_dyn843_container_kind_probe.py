@@ -27,7 +27,7 @@ bounds:
   header pattern and the n = 0 tiling case accept chance bytes;
 - ``seebody-node``: a ``04 04 fd ff`` node whose declared vertex region
   walks exact under the compact see-body law
-  (``catpart.geometry.seebody_gp._node_at``: LCP table + write count, or the
+  (``legacy_seebody_gp._node_at``: LCP table + write count, or the
   candidate full-XYZ framing);
 - ``face-gp-subrecord``: a ``[20|30] 04 04 ff ff <BGR> [50|51]`` sub-record
   inside a file-wide ``CATSurfacicRep`` class record that passes the strict
@@ -74,7 +74,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts/triage")]
 
 import legacy_face_gp  # noqa: E402
-from catpart.geometry import face_gp, facets, pool, seebody_gp, store, surface  # noqa: E402
+import legacy_seebody_gp as seebody_gp  # noqa: E402
+from catpart.geometry import face_gp, facets, pool, store, surface  # noqa: E402
 
 DATA = ROOT / "docs/evidence/data"
 DYN151_BLOCKS = DATA / "dyn-151-store-probes-blocks.csv"

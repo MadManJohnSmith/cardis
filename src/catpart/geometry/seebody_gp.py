@@ -1,106 +1,88 @@
-"""Compact ``CATSeeBodyCont`` CAT3DFaceGP decoder (W26 C06, 2026-11-24).
+"""Compact ``CATSeeBodyCont`` CAT3DFaceGP decoder.
 
-The official ``empty-mesh`` parts carry a compact face-GP stream inside
-``CATSeeBodyCont`` / ``CATBRepModeContainer`` regions: a declared vertex
-region whose 2-bit LCP table writes only the coordinates that changed
-since the previous vertex, followed immediately by ``0x51`` face-GP (and
-``0x50`` counter-table) records over that node's own element space.  The
-nested-store route finds no 01 06 pool in these parts, so the regular
-composite, facet, surface, grid and CATSurfacicRep routes all stay empty;
-this module decodes the compact stream directly.
+The parts of this route have no 01 06 pool: their mesh is in compact nodes
+inside the ``CATSeeBodyCont`` / ``CATBRepModeContainer`` regions. A node
+declares its points and its faces, and everything after its magic is read in
+place, one field after the other::
 
-Format law (verified byte-exact on the W26 C06 samples; the corpus-wide
-census is in ``docs/evidence/2026-11-24-seebody-compact-face-gp.md``):
+    +0       04 04 fd ff, 00 00 00 01 00
+    +9       f32 radius, 4 bytes (0 in every Dev node), 3 x f32 centre
+    +29      u32le id
+    +33      ff ff, then u8 0, or u8 2 and u8 0
+    then     P1g   number of floats, 3 * points
+             P1g   number of FACE RECORDS
+             u8 0, f32 tessellation sag, f32 angle, a5 d4 68 53
+             u8 0: a 2-bit shape per point, u32le number of written floats and
+                   the written floats. SHAPES gives how many of x, y, z a
+                   point writes; it keeps the rest of the point before it
+             u8 1: all the floats
+             u8 0, or u8 2 and 2 x f32 texture coordinates per point
+             P1g   3 * n, the unit normals of the curved points (see
+                   ``_after_normals``)
+    then     the face records, each where the one before it ends
+    then     u8 0
 
-1. The vertex region opens inside a ``04 04 fd ff`` node with a
-   ``ff ff 02 00 <n_floats@P1g>`` token (``n_verts = n_floats // 3``),
-   a header containing ``a5 d4 68 53`` (preceded by ``sag=0.2f`` and
-   ``angle=pi/4``), ``ceil(n_verts / 4)`` bytes of the 2-bit LCP table
-   (``SHAPES = {0: 3, 1: 0, 2: 1, 3: 2}``: full write, keep, only
-   ``z``, only ``y``/``z``), a ``u32le write_count`` that must equal
-   ``sum(SHAPES[v])`` (the strict walk-exact gate), and
-   ``write_count * f32le`` coordinate words.
-2. ``0x51`` records: optional ``[0x20|0x30] 04 04 ff ff <B><G><R>``
-   graphic attribute header, ``51``, ``u32le id``, ``02 00 33 32``,
-   40B bbox/sphere, ``u16be kind == 3``, ``3 * u8`` counts
-   (N_tris, N_strips, N_fans), an 8B normal block, ``3 * N_tris``
-   refs, then per strip/fan a width-matched count and refs, then ``00``.
-3. ``0x50`` records: the same optional color header, ``50``,
-   ``u32le id``, 2B, 40B bbox/sphere, ``u16be kind == 0``, the
-   counts, 2B flag, refs/counts as above, then ``00``.
-4. Reference width is 1 (u8) when ``n_verts <= 255``, 2 (u16be)
-   otherwise.  A reference to a written element resolves directly; a
-   reference to a missing element resolves to the immediately preceding
-   written element (the LCP keep-slot convention); a keep run that
-   reaches the first slot resolves to the LCP initial state, the origin
-   ``(0, 0, 0)`` (P1i), which is added to the node's point list only when
-   a record references it.
+P1g is a u8, or ``ff`` and a u32le. A face record is::
 
-Record variants (W28, measured on the 143 closure refusals of
-``docs/evidence/2026-11-29-facegp-extra-variant.md``; the census walked
-them byte-exact 137/137 under the kind@+55 anchor — every gate below
-still applies to each of them):
+    +0       u8         0x51 planar, 0x50 curved
+    +1       u32le      id
+    +5       u16le      length of a name (ffff = no name), and the name
+    then     10 x f32   box and sphere
+             u8 0, P1g x 4: kind (3 planar, 0 curved), triangles, strips, fans
+             u8 (1 or ff in Dev, not decoded), u8 4 planar, 0 curved
+             3 x i16le  the plane normal, length 32767 (0x51 only)
+    then     the body, :mod:`catpart.geometry.face_record`
 
-5. ``0x50`` records whose ``extra`` slot (u16le at +13) is ``0xffff``
-   ("no extra") carry their ``u16be kind == 0`` at +55 instead of
-   ``+55 + extra``.  Their body has two encodings: format A (the
-   ``+57`` count byte is not ``ff``) keeps the u8 counts but SPLITS the
-   loop tables — 3×nt refs, then the strips' counts + their values,
-   then the fans' counts + their values — and format B (``ff`` escape
-   at +57) widens the counts to u16le (nt at +58, ns at +62, nf at
-   +64, refs from +66) and keeps one up-front strips' table (ns
-   counts) + values; the nf header field has no body counterpart (the
-   fan reading is refused by the edge guard, the strips reading walks
-   byte-exact).  Any other ``extra > 256`` value stays refused.
-6. ``0x51``-flagged records in the 0x50 header shape (no ``02 00 33
-   32`` tag at +13..16, ``extra == 0``, ``u16be kind == 3`` at +55):
-   format A-51 — the 8B normal block sits at +60..67 and the body is
-   format A's split tables.
-7. A fixed 8-byte ``b0 04 04 ff <4B>`` block may replace the
-   ``[0x20|0x30]`` color header before a bare ``0x51`` record: the
-   block is a boundary variant (the record starts at the block), no
-   color is claimed from it.  Where the block is node-final (nothing
-   follows but the terminator) the preceding record still refuses —
-   the variant closes exactly the 4/6 measured rows.
-8. An ``extra <= 256`` ``0x50`` header (the W26 up-front class) may
-   carry the split-table body when it mixes strips and fans (``ns > 0
-   and nf > 0``).  The up-front reading is always tried first; the
-   split reading is committed only when it ends exactly at the same
-   record boundary and every ref/count passes the same guards (the two
-   measured ``FlangeForVirtualUsage`` records, ``nt=45/ns=30/nf=2``,
-   ``extra=18``).  Records that close exactly up front never reach the
-   fallback, and every currently accepted record keeps its reading.
+The references of a node with more than 255 points are u16be, else u8. A
+reference to a point that writes nothing is the point before it. A run of
+those at the start of a node is the initial state, the origin, which joins the
+points only when a record uses it.
 
-Fail-closed: a node that does not walk exact is skipped, a record that
-does not close byte-exact is not emitted, every emitted member passes the
-incremental :class:`catpart.geometry.mesh.EdgeGuard`, and the whole scan
-returns ``None`` unless the merged triangle soup is non-empty and
-manifold.  ``tri_colors`` carries the per-triangle native CATIA BGR
-decoded to RGB (``<B><G><R>`` header bytes read back as ``(R, G, B)``),
-defaulting to the CATIA V5 lavender-gray ``(210, 210, 255)``.
+A node whose points do not fit its own counts is skipped, and the search goes on
+right after its head (see ``MAX_REREAD``). In a node, a record
+that does not fit its counts or does not end with its attribute ends the walk:
+the faces that were declared and not read are counted (``records_total``
+against ``records_exact_close``). A face that reads but does not pass the
+gates is not emitted (``records_accepted``). The colour of a face is the one of
+its own attribute, read as B, G, R.
+
+Evidence: docs/evidence/2026-12-22-dyn-883-seebody-face-chain.md. The layout of
+the points is from docs/evidence/2026-11-24-seebody-compact-face-gp.md.
 """
 
 from __future__ import annotations
 
 import dataclasses
-import re
 import struct
 
 from catpart.geometry import composite, mesh
+from catpart.geometry.face_record import (
+    FLAG_CURVED,
+    FLAG_PLANAR,
+    FaceBody,
+    read_body,
+    unit_normal,
+)
 
 SOURCE = "seebody-compact-face-gp"
 
 SHAPES = {0: 3, 1: 0, 2: 1, 3: 2}
-DEFAULT_COLOR = (210, 210, 255)
 #: Walk-exact node bound (anti-OOM): the declared vertex count must stay
 #: inside a part-scale envelope before the LCP table's slot list is built.
 MAX_VERTS = 3_000_000
-_TAG_51_RE = re.compile(rb"\x02\x00\x33\x32")
-_TAG_50_RE = re.compile(rb"[\x20\x30]\x04\x04\xff\xff.{3}\x50", re.DOTALL)
-#: the 0x50 header shape with the 0x51 event flag (format A-51 records;
-#: the normal 0x51 records are excluded by their ``02 00 33 32`` tag)
-_HDR_51_RE = re.compile(rb"[\x20\x30]\x04\x04\xff\xff.{3}\x51", re.DOTALL)
-_TERM_RE = re.compile(rb"[\x20\x30]\x04\x04\xff\xff.{3}\x00", re.DOTALL)
+MAX_FACES = 1_000_000
+
+#: Points that do not fit and face records that do not close can be read again
+#: by the next node. When they add up to more than this many times the size of
+#: the part, it is corrupt and is refused.
+MAX_REREAD = 2
+
+NODE_MAGIC = b"\x04\x04\xfd\xff\x00\x00\x00\x01\x00"
+#: The two bytes before the counts of a node.
+COUNTS_AT = 33
+CGR_HEADER_SIG = b"\xa5\xd4\x68\x53"
+#: A name of this length is no name.
+NO_NAME = 0xFFFF
 
 
 @dataclasses.dataclass(frozen=True)
@@ -111,8 +93,10 @@ class SeeBodyScan:
     triangles: tuple[tuple[int, int, int], ...]
     tri_colors: tuple[tuple[int, int, int], ...]
     nodes: int
-    #: Nodes using the two-sample, candidate full-XYZ array framing.
+    #: Nodes that write every float of their points.
     full_write_nodes: int
+    #: The face records that the nodes declare, the ones that read, and the
+    #: ones in the mesh.
     records_total: int
     records_exact_close: int
     records_accepted: int
@@ -128,98 +112,87 @@ class SeeBodyScan:
 
 def _read_p1g(data: bytes, p: int) -> tuple[int, int]:
     if data[p] == 0xFF:
-        return int.from_bytes(data[p + 1 : p + 5], "little"), p + 5
+        return struct.unpack_from("<I", data, p + 1)[0], p + 5
     return data[p], p + 1
 
 
-def _find_cgr_nodes(data: bytes):
-    nodes = []
-    pos = 0
-    n = len(data)
-    while True:
-        npos = data.find(b"\x04\x04\xfd\xff", pos)
-        if npos < 0:
-            break
-        node = _node_at(data, npos, n)
-        if node is not None:
-            nodes.append(node)
-        pos = npos + 4
-    return nodes
+@dataclasses.dataclass(frozen=True)
+class _Head:
+    n_verts: int
+    n_faces: int
+    full_write: bool
+    points_at: int
 
 
-#: The shipped token form: ``ff ff 02 00`` + P1g float count.
-CGR_TOKEN = b"\xff\xff\x02\x00"
-#: The count-first token form (dyn-30, candidate): ``ff ff 00 ff`` +
-#: u32le float count.  Measured on the see-body-empty population: the
-#: only exact-walk node form of 9/25 parts (the shipped form finds no
-#: token at all in them).
-CGR_COUNT_FIRST_TOKEN = b"\xff\xff\x00\xff"
-#: The vertex-region header signature (sag=0.2f, angle=pi/4 before it).
-CGR_HEADER_SIG = b"\xa5\xd4\x68\x53"
+@dataclasses.dataclass(frozen=True)
+class _Node:
+    #: ``(shape, point)`` per declared point; ``None`` writes nothing. The whole
+    #: list is ``None`` when the points do not fit.
+    elems: list | None
+    #: Where the search for the next node goes on: after the points that fit.
+    end: int
+    #: The first face record; ``None`` when no layout of the normals has one.
+    first_face: int | None
+    #: The bytes of the points and of the first face that did not read.
+    wasted: int
 
 
-def _node_at(data: bytes, npos: int, n: int):
-    """One ``04 04 fd ff`` node under the declared vertex-region law.
+def _head_at(data: bytes, start: int) -> _Head | None:
+    """The head of a node at ``start``, or ``None`` when it is not one."""
+    p = start + COUNTS_AT
+    if data[p : p + 2] != b"\xff\xff":
+        return None
+    if data[p + 2 : p + 4] == b"\x02\x00":
+        p += 4
+    elif data[p + 2] == 0:
+        p += 3
+    else:
+        return None
+    n_floats, p = _read_p1g(data, p)
+    n_faces, p = _read_p1g(data, p)
+    if not 0 < n_floats <= 3 * MAX_VERTS or n_floats % 3 or n_faces > MAX_FACES:
+        return None
+    if data[p] != 0 or data[p + 9 : p + 13] != CGR_HEADER_SIG or data[p + 13] > 1:
+        return None
+    return _Head(n_floats // 3, n_faces, data[p + 13] == 1, p + 14)
 
-    Tries the shipped token form first, then the count-first form; the
-    first walk-exact declaration wins (one node per magic, the shipped
-    priority kept).  Every gate below is the committed one: the 2-bit
-    LCP table walk must consume exactly the declared u32le write count,
-    every coordinate must be plausible, and the region must fit.
-    """
-    limit = min(n, npos + 64)
-    tok = data.find(CGR_TOKEN, npos + 4, limit)
-    if tok >= 0 and tok + 5 <= n:
-        try:
-            n_floats, after = _read_p1g(data, tok + 4)
-        except (IndexError, struct.error):
-            n_floats = None
-        if n_floats is not None:
-            node = _walk_vertex_region(data, npos, n_floats, after)
-            if node is not None:
-                return node
-            node = _walk_full_write_vertex_region(data, npos, n_floats, after)
-            if node is not None:
-                return node
-    tok = data.find(CGR_COUNT_FIRST_TOKEN, npos + 4, limit)
-    if tok >= 0 and tok + 8 <= n:
-        n_floats = int.from_bytes(data[tok + 4 : tok + 8], "little")
-        after = tok + 8
-        node = _walk_vertex_region(data, npos, n_floats, after)
-        if node is not None:
-            return node
-        return _walk_full_write_vertex_region(data, npos, n_floats, after)
+
+def _find_cgr_nodes(data: bytes, pos: int) -> _Head | None:
+    """The first node head from ``pos`` on."""
+    while (start := data.find(NODE_MAGIC, pos)) >= 0:
+        head = _try(_head_at, data, start)
+        if head is not None:
+            return head
+        pos = start + len(NODE_MAGIC)
     return None
 
 
-def _walk_vertex_region(data: bytes, npos: int, n_floats: int, count_end: int):
-    """The walk-exact gate of one declared vertex region (see _node_at)."""
-    if not (n_floats > 0 and n_floats % 3 == 0 and n_floats // 3 <= MAX_VERTS):
-        return None
-    n_verts = n_floats // 3
+def _node_at(data: bytes, head: _Head) -> _Node:
+    """The node after ``head``."""
+    read = _all_points if head.full_write else _shaped_points
+    elems, end = read(data, head.points_at, head.n_verts)
+    if elems is None:
+        return _Node(None, head.points_at, None, end - head.points_at)
+    first_face, wasted = _first_face(data, end, head.n_verts) if head.n_faces else (None, 0)
+    return _Node(elems, end, first_face, wasted)
+
+
+def _shaped_points(data: bytes, tab_start: int, n_verts: int):
+    """Points with a 2-bit shape each, and where the reading stopped.
+
+    The points are ``None`` when they do not fit; the write count is the gate.
+    """
     n = len(data)
-    sig = data.find(CGR_HEADER_SIG, count_end, min(n, count_end + 32))
-    if sig < 0:
-        return None
-    tab_start = sig + 5
     tab_len = (n_verts + 3) // 4
     wc_pos = tab_start + tab_len
     if wc_pos + 4 > n:
-        return None
-    wc = int.from_bytes(data[wc_pos : wc_pos + 4], "little")
-    slots = []
-    for i in range(tab_start, tab_start + tab_len):
-        b = data[i]
-        slots += [
-            (b >> 0) & 3,
-            (b >> 2) & 3,
-            (b >> 4) & 3,
-            (b >> 6) & 3,
-        ]
+        return None, tab_start
+    wc = struct.unpack_from("<I", data, wc_pos)[0]
+    slots = [(byte >> shift) & 3 for byte in data[tab_start:wc_pos] for shift in (0, 2, 4, 6)]
     slots = slots[:n_verts]
-    if wc != sum(SHAPES[v] for v in slots) or wc_pos + 4 + 4 * wc > n:
-        return None
     fp = wc_pos + 4
+    if wc != sum(SHAPES[v] for v in slots) or fp + 4 * wc > n:
+        return None, fp
     x = y = z = 0.0
     elems = []
     for v in slots:
@@ -229,44 +202,84 @@ def _walk_vertex_region(data: bytes, npos: int, n_floats: int, count_end: int):
             continue
         if sh == 3:
             x, y, z = struct.unpack_from("<fff", data, fp)
-            fp += 12
         elif sh == 2:
             y, z = struct.unpack_from("<ff", data, fp)
-            fp += 8
         else:
             (z,) = struct.unpack_from("<f", data, fp)
-            fp += 4
+        fp += 4 * sh
         if not (composite._nice(x) and composite._nice(y) and composite._nice(z)):
-            return None
+            return None, wc_pos + 4 + 4 * wc
         elems.append((v, (x, y, z)))
-    return (npos, n_verts, fp, elems, "lcp")
+    return elems, fp
 
 
-def _walk_full_write_vertex_region(data: bytes, npos: int, n_floats: int, count_end: int):
-    """Read the candidate direct-XYZ variant measured in two gap parts.
+def _all_points(data: bytes, start: int, n_verts: int):
+    """The same as :func:`_shaped_points`, for points that write every float."""
+    end = start + 12 * n_verts
+    if end > len(data):
+        return None, start
+    points = list(struct.iter_unpack("<fff", data[start:end]))
+    if not all(composite._nice(value) for point in points for value in point):
+        return None, end
+    return [(0, point) for point in points], end
 
-    The declared float count and the normal CGR header remain in place,
-    but marker ``0x01`` is followed by all ``n_floats`` xyz words rather
-    than the LCP table/write-count pair.  This is deliberately lower
-    priority than the walk-exact LCP framing, and the records still have
-    to close byte-exactly and pass the merged manifold gate.
+
+def _width(n_verts: int) -> int:
+    """The bytes of a reference to one of ``n_verts`` points."""
+    return 1 if n_verts <= 255 else 2
+
+
+def _first_face(data: bytes, p: int, n_verts: int) -> tuple[int | None, int]:
+    """The first face record, and the bytes of the ones that did not read.
+
+    The layout of the normals is the one that has a face after it.
     """
-    if not (n_floats > 0 and n_floats % 3 == 0 and n_floats // 3 <= MAX_VERTS):
-        return None
-    n_verts = n_floats // 3
-    n = len(data)
-    sig = data.find(CGR_HEADER_SIG, count_end, min(n, count_end + 32))
-    if sig < 0 or sig + 5 > n or data[sig + 4] != 0x01:
-        return None
-    fp = sig + 5
-    end = fp + 4 * n_floats
-    if end > n:
-        return None
-    points = list(struct.iter_unpack("<fff", data[fp:end]))
-    if not all(composite._nice(x) and composite._nice(y) and composite._nice(z) for x, y, z in points):
-        return None
-    elems = [(0, point) for point in points]
-    return (npos, n_verts, end, elems, "candidate-full-write")
+    wasted = 0
+    for after in _try(_after_normals, data, p, n_verts) or []:
+        face, reached = _face_at(data, after, _width(n_verts))
+        if face is not None:
+            return after, wasted
+        wasted += reached - after
+    return None, wasted
+
+
+def _after_normals(data: bytes, p: int, n_verts: int) -> list[int]:
+    """Where the texture coordinates and the normals can end.
+
+    A normal is stored as x and y (i16, 32767 = 1) and the sign of z. There are
+    two layouts, and the node does not say which one it has. Short data can fit
+    both, so the caller looks for a face record after each:
+
+    - a P1g number of i16 values, the values, and 4 bits per normal: below 6
+      the normal writes x and y, from 6 to 11 it writes nothing. The number of
+      values must be the one that the table gives.
+    - x and y of every normal, and one bit per normal. No x, y pair can be
+      longer than 1.
+    """
+    if data[p] == 2:
+        p += 8 * n_verts
+    elif data[p] != 0:
+        return []
+    count, p = _read_p1g(data, p + 1)
+    if count == 0:
+        return [p]
+    n = count // 3
+    if count % 3 or n > n_verts:
+        return []
+    found = []
+    n_values, values_at = _read_p1g(data, p)
+    table_at = values_at + 2 * n_values
+    after = table_at + (n + 1) // 2
+    if after <= len(data):
+        table = [nibble for byte in data[table_at:after] for nibble in (byte & 15, byte >> 4)]
+        if max(table) < 12 and n_values == 2 * sum(nibble < 6 for nibble in table[:n]):
+            found.append(after)
+    after = p + 4 * n + (n + 7) // 8
+    if after <= len(data):
+        pairs = struct.iter_unpack("<2h", data[p : p + 4 * n])
+        if all(x * x + y * y <= 32769 * 32769 for x, y in pairs):
+            found.append(after)
+    return found
 
 
 class _KeepResolver:
@@ -298,6 +311,10 @@ class _KeepResolver:
                 points.append(pt)
             self._resolved.append(rank)
 
+    @property
+    def size(self) -> int:
+        return len(self._resolved)
+
     def resolve(self, r: int) -> int | None:
         if r >= len(self._resolved):
             return None
@@ -310,316 +327,126 @@ class _KeepResolver:
         return self._origin_rank
 
 
-def _read_ref(data: bytes, p: int, width: int) -> tuple[int, int]:
-    """One topology reference at ``p``: u8, or u16be on a wide node."""
-    if width == 1:
-        return data[p], p + 1
-    return int.from_bytes(data[p : p + 2], "big"), p + 2
+@dataclasses.dataclass(frozen=True)
+class _Face:
+    flag: int
+    normal: tuple[int, int, int] | None
+    body: FaceBody
 
 
-def _decode_loop_tables(
-    data: bytes,
-    p: int,
-    rend: int,
-    width: int,
-    n_strips: int,
-    n_fans: int,
-    *,
-    split: bool,
-    resolver: _KeepResolver,
-    points: list[tuple[float, float, float]],
-) -> tuple[bool, int, list[tuple[int, int, int]], int]:
-    """Walk a record's strip/fan tables under one of the two body orders.
+def _face_at(data: bytes, start: int, width: int) -> tuple[_Face | None, int]:
+    """The face record at ``start``, ``None`` when it does not close, and where
+    the reading stopped."""
+    head = _try(_face_head, data, start)
+    if head is None:
+        return None, start
+    flag, normal, body_at, counts = head
+    body, reached = read_body(data, body_at, len(data), width, *counts)
+    if body is None or not body.closed:
+        return None, reached
+    return _Face(flag, normal, body), reached
 
-    ``split=False`` is the W26 up-front law: one counts table holding the
-    strips' and fans' counts, then their values in the same order.
-    ``split=True`` is the W28 split law: the strips' counts and values,
-    then the fans' counts and values.  The caller's byte-exact closure
-    gate alone decides whether either reading is the record's body.
-    """
-    tris: list[tuple[int, int, int]] = []
+
+def _face_head(data: bytes, start: int):
+    """Flag, normal, start of the body and its counts, or ``None``."""
+    flag = data[start]
+    if flag not in (FLAG_PLANAR, FLAG_CURVED):
+        return None
+    name = struct.unpack_from("<H", data, start + 5)[0]
+    p = start + 7 + (0 if name == NO_NAME else name) + 40
+    if data[p] != 0:
+        return None
+    kind, p = _read_p1g(data, p + 1)
+    n_tris, p = _read_p1g(data, p)
+    n_strips, p = _read_p1g(data, p)
+    n_fans, p = _read_p1g(data, p)
+    if (kind, data[p + 1]) != ((3, 4) if flag == FLAG_PLANAR else (0, 0)):
+        return None
+    p += 2
+    normal = None
+    if flag == FLAG_PLANAR:
+        normal = struct.unpack_from("<3h", data, p)
+        p += 6
+    return flag, normal, p, (n_tris, n_strips, n_fans)
+
+
+def _face_triangles(face: _Face, resolver: _KeepResolver, points):
+    """``(triangles, collapsed ones)`` in point ranks, or ``None`` if refused."""
+    body = face.body
+    if face.normal is not None and not unit_normal(face.normal):
+        return None
+    if any(len(loop) < 3 for loop in body.strips + body.fans):
+        return None
+    if any(ref >= resolver.size for refs in (body.corners, *body.strips, *body.fans) for ref in refs):
+        return None
+    triangles = []
     degenerate = 0
-    ok = True
-
-    def read_count(at: int) -> int:
-        if width == 1:
-            return data[at]
-        return int.from_bytes(data[at : at + 2], "big")
-
-    if split:
-        for phase, count_n in ((0, n_strips), (1, n_fans)):
-            if not ok:
-                break
-            cnts = []
-            for _ in range(count_n):
-                if p + width > rend:
-                    ok = False
-                    break
-                c = read_count(p)
-                p += width
-                cnts.append(c)
-            if not ok:
-                break
-            for c in cnts:
-                if c < 3 or p + c * width > rend:
-                    ok = False
-                    break
-                rloop = []
-                for _j in range(c):
-                    r, p = _read_ref(data, p, width)
-                    rr = resolver.resolve(r)
-                    if rr is None:
-                        ok = False
-                        break
-                    rloop.append(rr)
-                if not ok:
-                    break
-                kind_m = 0x42 if phase == 0 else 0x4C
-                t, d = composite._loop_triangles(kind_m, rloop, points)
-                tris.extend(t)
-                degenerate += d
-    else:
-        if p + (n_strips + n_fans) * width > rend:
-            ok = False
+    for k in range(0, len(body.corners), 3):
+        a, b, c = (resolver.resolve(ref) for ref in body.corners[k : k + 3])
+        if a != b and b != c and a != c:
+            triangles.append((a, b, c))
         else:
-            cnts = []
-            for _ in range(n_strips + n_fans):
-                c = read_count(p)
-                p += width
-                cnts.append(c)
-            for s_i, c in enumerate(cnts):
-                if c < 3 or p + c * width > rend:
-                    ok = False
-                    break
-                rloop = []
-                for _j in range(c):
-                    r, p = _read_ref(data, p, width)
-                    rr = resolver.resolve(r)
-                    if rr is None:
-                        ok = False
-                        break
-                    rloop.append(rr)
-                if not ok:
-                    break
-                kind_m = 0x42 if s_i < n_strips else 0x4C
-                t, d = composite._loop_triangles(kind_m, rloop, points)
-                tris.extend(t)
-                degenerate += d
-    return ok, p, tris, degenerate
+            degenerate += 1
+    for kind, loops in ((0x42, body.strips), (0x4C, body.fans)):
+        for loop in loops:
+            ranks = [resolver.resolve(ref) for ref in loop]
+            found, skipped = composite._loop_triangles(kind, ranks, points)
+            triangles.extend(found)
+            degenerate += skipped
+    return triangles, degenerate
 
 
 def _scan(data: bytes) -> SeeBodyScan | None:
-    nodes = _find_cgr_nodes(data)
-    if not nodes:
-        return None
     all_pts: list[tuple[float, float, float]] = []
     all_tris: list[tuple[int, int, int]] = []
     all_cols: list[tuple[int, int, int]] = []
     all_fids: list[int] = []
     face_meta: dict[int, dict] = {}
-    next_fid = 0
-    tot_recs = tot_exact = tot_acc = tot_degenerate = 0
+    nodes = full_write_nodes = 0
+    declared = read = tot_degenerate = 0
 
-    for ni, (npos, n_verts, fend, elems, _layout) in enumerate(nodes):
-        hi = nodes[ni + 1][0] if ni + 1 < len(nodes) else len(data)
-        width = 1 if n_verts <= 255 else 2
-        events = []
-        for m in _TAG_51_RE.finditer(data, fend, hi):
-            o = m.start()
-            if o >= fend + 5 and data[o - 5] == 0x51 and o + 49 <= hi and data[o + 44 : o + 46] == b"\x00\x03":
-                has_col = (
-                    o >= fend + 13
-                    and data[o - 13] in (0x20, 0x30)
-                    and data[o - 12 : o - 8] == b"\x04\x04\xff\xff"
-                )
-                has_b0 = (
-                    o >= fend + 13
-                    and data[o - 13] == 0xB0
-                    and data[o - 12 : o - 9] == b"\x04\x04\xff"
-                )
-                rstart = o - 13 if (has_col or has_b0) else o - 5
-                rgb = (data[o - 6], data[o - 7], data[o - 8]) if has_col else None
-                events.append((rstart, 0x51, o + 44, rgb, "upfront"))
-        for m in _HDR_51_RE.finditer(data, fend, hi):
-            o = m.start()
-            if (
-                o + 60 <= hi
-                and data[o + 13 : o + 17] != b"\x02\x00\x33\x32"
-                and data[o + 13 : o + 15] == b"\x00\x00"
-                and data[o + 55 : o + 57] == b"\x00\x03"
-            ):
-                rgb = (data[o + 7], data[o + 6], data[o + 5])
-                events.append((o, 0x51, o + 55, rgb, "split"))
-        for m in _TAG_50_RE.finditer(data, fend, hi):
-            o = m.start()
-            if o + 15 > hi:
-                continue
-            extra = int.from_bytes(data[o + 13 : o + 15], "little")
-            if extra <= 256:
-                kind_off = o + 55 + extra
-                if kind_off + 7 <= hi and data[kind_off : kind_off + 2] == b"\x00\x00":
-                    rgb = (data[o + 7], data[o + 6], data[o + 5])
-                    events.append((o, 0x50, kind_off, rgb, "upfront"))
-            elif (
-                extra == 0xFFFF
-                and o + 62 <= hi
-                and data[o + 55 : o + 57] == b"\x00\x00"
-            ):
-                rgb = (data[o + 7], data[o + 6], data[o + 5])
-                if data[o + 57] == 0xFF:
-                    if o + 66 <= hi:
-                        events.append((o, 0x50, o + 55, rgb, "escape"))
-                else:
-                    events.append((o, 0x50, o + 55, rgb, "split"))
-        terms = [m.start() for m in _TERM_RE.finditer(data, fend, hi)]
-        events.sort(key=lambda e: e[0])
-
+    pos = wasted = 0
+    while (head := _find_cgr_nodes(data, pos)) is not None:
+        if wasted > MAX_REREAD * len(data):
+            return None
+        node = _node_at(data, head)
+        wasted += node.wasted
+        pos = node.end
+        if node.elems is None:
+            continue
+        nodes += 1
+        full_write_nodes += head.full_write
+        declared += head.n_faces
         points: list[tuple[float, float, float]] = []
-        resolver = _KeepResolver(elems, points)
-
+        resolver = _KeepResolver(node.elems, points)
         guard = mesh.EdgeGuard()
-        node_tris: list[tuple[int, int, int]] = []
-        node_cols: list[tuple[int, int, int]] = []
-        node_fids: list[int] = []
-        last_rgb = DEFAULT_COLOR
-        tot_recs += len(events)
-
-        for idx, (rstart, flag, kind_off, rgb, fmt) in enumerate(events):
-            if rgb is not None:
-                last_rgb = rgb
-            rend = events[idx + 1][0] if idx + 1 < len(events) else hi
-            for tm in terms:
-                if rstart < tm < rend:
-                    rend = tm
-                    break
-            if fmt == "escape":
-                # format B: u16le counts nt at +58, ns at +62 (nf at +64
-                # is header-only — the body's one table is ns counts)
-                n_tris = int.from_bytes(data[kind_off + 3 : kind_off + 5], "little")
-                n_strips = int.from_bytes(data[kind_off + 7 : kind_off + 9], "little")
-                n_fans = 0
-                p = kind_off + 11
-            else:
-                n_tris = data[kind_off + 2]
-                n_strips = data[kind_off + 3]
-                n_fans = data[kind_off + 4]
-                p = kind_off + 5 + (8 if flag == 0x51 else 2)
-            rec_tris: list[tuple[int, int, int]] = []
-            rec_degenerate = 0
-            ok = True
-            for _ in range(n_tris):
-                if p + 3 * width > rend:
-                    ok = False
-                    break
-                a, p = _read_ref(data, p, width)
-                b, p = _read_ref(data, p, width)
-                c, p = _read_ref(data, p, width)
-                ra, rb, rc = resolver.resolve(a), resolver.resolve(b), resolver.resolve(c)
-                if ra is None or rb is None or rc is None:
-                    ok = False
-                    break
-                if ra != rb and rb != rc and ra != rc:
-                    rec_tris.append((ra, rb, rc))
-                else:
-                    rec_degenerate += 1
-            if ok and (n_strips > 0 or n_fans > 0):
-                if fmt == "escape":
-                    if p + n_strips * width > rend:
-                        ok = False
-                    else:
-                        cnts = []
-                        for _ in range(n_strips):
-                            c = data[p] if width == 1 else int.from_bytes(data[p : p + 2], "big")
-                            p += width
-                            cnts.append(c)
-                        for c in cnts:
-                            if c < 3 or p + c * width > rend:
-                                ok = False
-                                break
-                            rloop = []
-                            for _j in range(c):
-                                r, p = _read_ref(data, p, width)
-                                rr = resolver.resolve(r)
-                                if rr is None:
-                                    ok = False
-                                    break
-                                rloop.append(rr)
-                            if not ok:
-                                break
-                            t, degenerate = composite._loop_triangles(0x42, rloop, points)
-                            rec_tris.extend(t)
-                            rec_degenerate += degenerate
-                else:
-                    loop_start = p
-                    prefix_len = len(rec_tris)
-                    prefix_degenerate = rec_degenerate
-                    loop_point_len = len(points)
-                    loop_origin_rank = resolver._origin_rank
-                    loop_ok, p, loop_tris, loop_degenerate = _decode_loop_tables(
-                        data,
-                        p,
-                        rend,
-                        width,
-                        n_strips,
-                        n_fans,
-                        split=(fmt == "split"),
-                        resolver=resolver,
-                        points=points,
-                    )
-                    ok = loop_ok
-                    rec_tris.extend(loop_tris)
-                    rec_degenerate += loop_degenerate
-                    if (
-                        flag == 0x50
-                        and fmt == "upfront"
-                        and n_strips > 0
-                        and n_fans > 0
-                        and not (ok and p in (rend, rend - 1))
-                    ):
-                        # The measured extra <= 256 mixed records carry the
-                        # split-table body; retry that ordering only after
-                        # the up-front reading missed exact closure.  The
-                        # same-signature 0x51 tails are unverified and stay
-                        # outside this fallback.
-                        del rec_tris[prefix_len:]
-                        rec_degenerate = prefix_degenerate
-                        del points[loop_point_len:]
-                        resolver._origin_rank = loop_origin_rank
-                        p = loop_start
-                        ok, p, loop_tris, loop_degenerate = _decode_loop_tables(
-                            data,
-                            p,
-                            rend,
-                            width,
-                            n_strips,
-                            n_fans,
-                            split=True,
-                            resolver=resolver,
-                            points=points,
-                        )
-                        rec_tris.extend(loop_tris)
-                        rec_degenerate += loop_degenerate
-            if ok and p in (rend, rend - 1):
-                tot_exact += 1
-            if ok and p in (rend, rend - 1) and rec_tris and guard.admit(rec_tris):
-                node_tris.extend(rec_tris)
-                node_cols.extend([last_rgb] * len(rec_tris))
-                face_meta[next_fid] = {
-                    "source_marker": f"0x{flag:02x}",
-                    "source_offset": rstart,
-                    "rgb": last_rgb,
-                }
-                node_fids.extend([next_fid] * len(rec_tris))
-                next_fid += 1
-                tot_degenerate += rec_degenerate
-                tot_acc += 1
-
-        if node_tris:
-            base = len(all_pts)
+        base, before = len(all_pts), len(all_tris)
+        cur = node.first_face
+        for _ in range(head.n_faces if cur is not None else 0):
+            face, reached = _face_at(data, cur, _width(head.n_verts))
+            if face is None:
+                wasted += reached - cur
+                break
+            read += 1
+            start, cur = cur, face.body.end
+            found = _face_triangles(face, resolver, points)
+            if found is None or not found[0] or not guard.admit(found[0]):
+                continue
+            triangles, degenerate = found
+            face_id = len(face_meta)
+            face_meta[face_id] = {
+                "source_marker": f"0x{face.flag:02x}",
+                "source_offset": start,
+                "rgb": face.body.rgb,
+            }
+            all_tris.extend((a + base, b + base, c + base) for a, b, c in triangles)
+            all_cols.extend([face.body.rgb] * len(triangles))
+            all_fids.extend([face_id] * len(triangles))
+            tot_degenerate += degenerate
+        if len(all_tris) > before:
             all_pts.extend(points)
-            all_tris.extend((a + base, b + base, c + base) for a, b, c in node_tris)
-            all_cols.extend(node_cols)
-            all_fids.extend(node_fids)
+        if cur is not None:
+            pos = cur
 
     if not all_tris or not mesh.mesh_stats(all_tris).manifold:
         return None
@@ -627,39 +454,44 @@ def _scan(data: bytes) -> SeeBodyScan | None:
         vertices=tuple(all_pts),
         triangles=tuple(all_tris),
         tri_colors=tuple(all_cols),
-        nodes=len(nodes),
-        records_total=tot_recs,
-        records_exact_close=tot_exact,
-        records_accepted=tot_acc,
+        nodes=nodes,
+        records_total=declared,
+        records_exact_close=read,
+        records_accepted=len(face_meta),
         degenerate_filtered=tot_degenerate,
-        full_write_nodes=sum(1 for node in nodes if node[4] == "candidate-full-write"),
+        full_write_nodes=full_write_nodes,
         tri_face_ids=tuple(all_fids),
         face_meta=face_meta,
     )
 
 
-def scan_part(data: bytes) -> SeeBodyScan | None:
-    """Decode a part's compact see-body face-GP nodes, fail-closed."""
+def _try(read, data: bytes, *args):
+    """``read``, with ``None`` for a structure that the data cuts."""
     try:
-        return _scan(data)
-    except (IndexError, struct.error, ValueError):
+        return read(data, *args)
+    except (IndexError, struct.error):
         return None
+
+
+def scan_part(data: bytes) -> SeeBodyScan | None:
+    """The mesh of a part's compact see-body nodes, or ``None``."""
+    return _scan(data)
 
 
 def warning_detail(scan: SeeBodyScan) -> str:
     """The summary warning's prose (the counters the scan measured)."""
     detail = (
         f"{scan.nodes} compact see-body node(s), "
-        f"{scan.records_accepted}/{scan.records_total} face record(s) "
-        f"accepted ({scan.records_exact_close} byte-exact closures), "
+        f"{scan.records_accepted} accepted of {scan.records_exact_close} read "
+        f"of {scan.records_total} declared face record(s), "
         f"{len(scan.vertices)} vertices, {len(scan.triangles)} triangles: "
-        "the declared vertex region's exact coordinate gate (2-bit LCP "
-        "or candidate direct full-XYZ framing), "
-        "the per-record byte-exact closure gate and the incremental "
-        "edge guard (docs/evidence/2026-11-24-seebody-compact-face-gp.md)"
+        "the exact coordinate gate of the points (2-bit shapes or all the "
+        "floats), one chain of face records, each closed by its graphic "
+        "attribute, and the incremental edge guard "
+        "(docs/evidence/2026-12-22-dyn-883-seebody-face-chain.md)"
     )
     if scan.full_write_nodes:
-        detail += f"; {scan.full_write_nodes} candidate direct full-XYZ node(s)"
+        detail += f"; {scan.full_write_nodes} node(s) that write every float"
     if scan.degenerate_filtered:
         detail += (
             f"; {scan.degenerate_filtered} collapsed (zero-area or "

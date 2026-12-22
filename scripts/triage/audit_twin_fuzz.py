@@ -10,7 +10,7 @@ bytes only: no corpus file, no CATIA binary is read):
   ``port::parametric::spec_tree::scan_spec_tree``.
 
 Inputs start from the existing parity fixtures/generators (the compact
-see-body fixture builders of ``tests/test_seebody_gp.py`` and the
+see-body fixture builders of ``tests/fixtures_gen.py`` and the
 committed ``port/tests/fixtures/spec_tree_parity.json`` bytes) and are
 then mutated by a seeded RNG (byte flips, truncations, insertions,
 splices and tail garbage), so the fuzz lands on the parsing edges the
@@ -43,6 +43,10 @@ import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "tests"))
+
+import fixtures_gen as gen  # noqa: E402
+
 DEFAULT_OUT = REPO_ROOT / "docs" / "evidence" / "data" / "brep-audit-twin-fuzz.csv"
 PARITY_FIXTURES = REPO_ROOT / "port" / "tests" / "fixtures" / "spec_tree_parity.json"
 PORT_DIR = REPO_ROOT / "port"
@@ -53,7 +57,6 @@ CSV_HEADER = (
     "twin,cases,divergences,seed,first_divergence_hex,first_divergence_detail"
 )
 
-SHAPES = {0: 3, 1: 0, 2: 1, 3: 2}
 TETRA = [(0.0, 0.0, 0.0), (10.0, 0.0, 0.0), (0.0, 10.0, 0.0), (0.0, 0.0, 10.0)]
 TETRA_TRIS = [(0, 2, 1), (0, 1, 3), (1, 2, 3), (0, 3, 2)]
 SIX = [
@@ -67,123 +70,54 @@ SIX = [
 
 
 # ---------------------------------------------------------------------------
-# See-body seed generators (the tests/test_seebody_gp.py fixture builders)
+# See-body seeds
 # ---------------------------------------------------------------------------
 
 
-def lcp_node(points, slots, count_first: bool = False) -> bytes:
-    n_verts = len(points)
-    assert len(slots) == n_verts
-    floats: list[float] = []
-    for point, slot in zip(points, slots):
-        shape = SHAPES[slot]
-        if shape == 3:
-            floats += list(point)
-        elif shape == 2:
-            floats += [point[1], point[2]]
-        elif shape == 1:
-            floats += [point[2]]
-    out = b"\x04\x04\xfd\xff"
-    if count_first:
-        out += b"\xff\xff\x00\xff" + struct.pack("<I", 3 * n_verts)
-    else:
-        out += b"\xff\xff\x02\x00"
-        if 3 * n_verts <= 255:
-            out += bytes([3 * n_verts])
-        else:
-            out += b"\xff" + struct.pack("<I", 3 * n_verts)
-    out += b"\x11" * 5 + b"\xa5\xd4\x68\x53\x00"
-    table = bytearray((n_verts + 3) // 4)
-    for i, slot in enumerate(slots):
-        table[i // 4] |= slot << (2 * (i % 4))
-    out += bytes(table) + struct.pack("<I", len(floats))
-    out += b"".join(struct.pack("<f", value) for value in floats)
-    return out
-
-
-def face_record(tris, n_verts: int, color=None, tail: bytes = b"\x00") -> bytes:
-    width = 1 if n_verts <= 255 else 2
-    out = b""
-    if color is not None:
-        r, g, b = color
-        out += b"\x30\x04\x04\xff\xff" + bytes([b, g, r])
-    out += b"\x51" + struct.pack("<I", 1) + b"\x02\x00\x33\x32" + b"\x22" * 40
-    out += struct.pack(">H", 3) + bytes([len(tris), 0, 0]) + b"\x33" * 8
-    for tri in tris:
-        for vertex in tri:
-            out += bytes([vertex]) if width == 1 else struct.pack(">H", vertex)
-    return out + tail
-
-
-def _refs(values, width: int) -> bytes:
-    return b"".join(
-        bytes([value]) if width == 1 else struct.pack(">H", value) for value in values
-    )
-
-
-def a_record(strips, fans, tris, extra: int = 0xFFFF) -> bytes:
-    out = b"\x30\x04\x04\xff\xff\x10\x20\x30\x50" + struct.pack("<I", 2)
-    out += struct.pack("<H", extra) + b"\x22" * 40 + b"\x00\x00"
-    out += bytes([len(tris), len(strips), len(fans)]) + b"\x77\x77"
-    out += _refs([v for tri in tris for v in tri], 1)
-    for family in (strips, fans):
-        if family:
-            out += _refs([len(loop) for loop in family], 1)
-            out += _refs([v for loop in family for v in loop], 1)
-    return out + b"\x00"
-
-
-def a51_record(strips, fans, tris) -> bytes:
-    out = b"\x30\x04\x04\xff\xff\x10\x20\x30\x51" + struct.pack("<I", 3)
-    out += struct.pack("<H", 0) + b"\x22" * 40 + b"\x00\x03"
-    out += bytes([len(tris), len(strips), len(fans)]) + b"\x44" * 8
-    out += _refs([v for tri in tris for v in tri], 1)
-    for family in (strips, fans):
-        if family:
-            out += bytes(len(loop) for loop in family)
-            out += _refs([v for loop in family for v in loop], 1)
-    return out + b"\x00"
-
-
-def b_record(tris, strips) -> bytes:
-    out = b"\x30\x04\x04\xff\xff\x10\x20\x30\x50" + struct.pack("<I", 4)
-    out += struct.pack("<H", 0xFFFF) + b"\x22" * 40 + b"\x00\x00\xff"
-    out += struct.pack("<H", len(tris)) + b"\x77\x77"
-    out += struct.pack("<H", len(strips)) + struct.pack("<H", 1)
-    out += _refs([v for tri in tris for v in tri], 1)
-    if strips:
-        out += _refs([len(loop) for loop in strips], 1)
-        out += _refs([v for loop in strips for v in loop], 1)
-    return out + b"\x00"
-
-
-def bare51_record(tris, rec_id: int = 6) -> bytes:
-    out = b"\x51" + struct.pack("<I", rec_id) + b"\x02\x00\x33\x32" + b"\x22" * 40
-    out += struct.pack(">H", 3) + bytes([len(tris), 0, 0]) + b"\x33" * 8
-    out += _refs([v for tri in tris for v in tri], 1)
-    return out + b"\x00"
-
-
 def seebody_seed_pool() -> list[bytes]:
-    """Every base see-body fixture family (the tests/test_seebody_gp.py
-    builders); shared with the parity-fixture generator."""
-    seeds = [
-        lcp_node(TETRA, [0, 0, 0, 0]) + face_record(TETRA_TRIS, 4),
-        lcp_node(TETRA, [0, 0, 0, 0])
-        + face_record(TETRA_TRIS, 4, color=(0x30, 0x20, 0x10)),
-        lcp_node(TETRA, [1, 0, 0, 0]) + face_record(TETRA_TRIS, 4),
-        lcp_node(SIX, [0] * 6) + a_record([(0, 1, 2, 3), (3, 4, 5)], [(5, 0, 3)], []),
-        lcp_node(SIX, [0] * 6) + a51_record([(0, 1, 2, 3), (3, 4, 5)], [(5, 0, 3)], []),
-        lcp_node(SIX, [0] * 6) + b_record([(5, 0, 3)], [(0, 1, 2, 3)]),
-        lcp_node(SIX, [0] * 6) + bare51_record([(1, 2, 3), (0, 2, 3)]),
-        lcp_node(TETRA, [0, 0, 0, 0], count_first=True) + face_record(TETRA_TRIS, 4),
-        lcp_node(TETRA, [0, 0, 0, 0])
-        + b"\xb0\x04\x04\xff\xd9\x00\xff\xff"
-        + bare51_record([(1, 2, 3), (0, 2, 3)]),
-    ]
+    """One see-body part per branch of the layout, from the builders of
+    tests/fixtures_gen.py; shared with the parity-fixture generator."""
+    face, node, normals = gen.seebody_face, gen.seebody_node, gen.seebody_normals
+    full = [0, 0, 0, 0]
+    red, blue = (200, 10, 20), (50, 60, 200)
+    one_by_one = [face([tri], color=color) for tri, color in zip(TETRA_TRIS, (red, blue) * 2)]
+    mixed = {"strips": [(0, 1, 2, 3), (3, 4, 5)], "fans": [(5, 0, 3)]}
     many = [(float(i), float(i % 7), float(i % 3)) for i in range(300)]
-    seeds.append(lcp_node(many, [i % 4 for i in range(300)]) + face_record([(0, 1, 2)], 300))
-    return seeds
+    broken = node(TETRA, [face(TETRA_TRIS)], slots=full).replace(b"\x0c\x00\x00\x00", b"\x0d\x00\x00\x00", 1)
+    endless = node(TETRA, [gen.seebody_unclosed_face(300)], slots=full)
+    wrong_kind = face(TETRA_TRIS).replace(b"\x00\x03\x04", b"\x00\x00\x04", 1)
+    return [
+        node(TETRA, [face(TETRA_TRIS)], slots=full),
+        node(TETRA, one_by_one, slots=full),
+        node(TETRA, [face(TETRA_TRIS)], slots=[1, 0, 0, 0]),
+        node(TETRA, [face([(1, 2, 3)])], slots=[1, 0, 0, 0]),
+        node(TETRA, [face(TETRA_TRIS), wrong_kind], slots=full),
+        # Plain normals that also fit the layout with shapes.
+        node(TETRA, one_by_one, slots=full, normals=b"\x0c\x00\x66\x66" + bytes(14)),
+        # Failed reads: small ones, and the same bytes twice and four times.
+        broken * 10 + node(TETRA, [face(TETRA_TRIS)], slots=full),
+        endless * 2 + bytes(900) + node(TETRA, [face(TETRA_TRIS)], slots=full),
+        endless * 6 + bytes(900) + node(TETRA, [face(TETRA_TRIS)], slots=full),
+        node(TETRA, [face(TETRA_TRIS)], slots=full, short_counts=True),
+        node(TETRA, [face(TETRA_TRIS)]),
+        node(SIX, [face(**mixed, flag=0x50, name=None)], slots=[0] * 6),
+        node(SIX, [face([(4, 1, 5)], **mixed)], slots=[0] * 6),
+        node(SIX, [face([(5, 0, 3)], strips=[(0, 1, 2, 3)], flag=0x50, escape=True)], slots=[0] * 6),
+        node(
+            TETRA,
+            [face(TETRA_TRIS[:2], mark=0xB0, opacity=0xBD, color=red), face(TETRA_TRIS[2:])],
+            slots=full,
+            normals=normals(3, shapes=[2, 11, 5]),
+        ),
+        node(TETRA, one_by_one, slots=full, normals=normals(4), texture=True),
+        node(TETRA, one_by_one[:2], slots=full, declared=5),
+        node(TETRA, one_by_one, slots=full) + node(SIX, [face([(3, 4, 5)])], slots=[0] * 6),
+        node(
+            many,
+            [face([(0, 1, 2)], strips=[(9, 10, 11, 12, 299)], width=2)],
+            slots=[i % 4 for i in range(20)] + [1] * 279 + [0],
+        ),
+    ]
 
 
 def seebody_seeds(rng: random.Random) -> list[bytes]:

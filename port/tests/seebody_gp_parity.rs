@@ -56,6 +56,7 @@ fn outcome(scan: Option<SeeBodyScan>) -> serde_json::Value {
         Some(scan) => serde_json::json!({
             "outcome": "scan",
             "nodes": scan.nodes,
+            "full_write_nodes": scan.full_write_nodes,
             "records_total": scan.records_total,
             "records_exact_close": scan.records_exact_close,
             "records_accepted": scan.records_accepted,

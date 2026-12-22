@@ -3,7 +3,7 @@
 every walk-exact compact node (evidence note
 ``docs/evidence/2026-11-29-facegp-extra-variant.md``).
 
-The new-law walk mirrors ``catpart.geometry.seebody_gp._scan`` line for
+The new-law walk mirrors ``legacy_seebody_gp._scan`` line for
 line with the W28 event forms (the ``extra == 0xffff`` format A/B
 anchors, the A-51 header arm, the ``b0`` boundary); the old-law walk is
 the same walk restricted to the module's W26 events.  Per file it
@@ -27,10 +27,10 @@ import sys
 from collections import Counter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path[:0] = [os.path.join(ROOT, "src"), os.path.join(ROOT, "scripts", "triage")]
 
 from catpart.geometry import composite, mesh  # noqa: E402
-from catpart.geometry import seebody_gp as sg  # noqa: E402
+import legacy_seebody_gp as sg  # noqa: E402
 
 TAG_51 = b"\x02\x00\x33\x32"
 COL_MID = b"\x04\x04\xff\xff"
