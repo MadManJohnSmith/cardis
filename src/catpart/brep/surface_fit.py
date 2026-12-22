@@ -392,6 +392,10 @@ CYL_AMBIGUOUS_POINTS = 16
 #: A/B switches for N-443 (the "before" arm sets both false).
 CYL_RESOLVE_AMBIGUOUS = True
 WHOLE_FACE_BEFORE_SPLIT = True
+#: N-443: a facet of a mesh of one curved face turns at most this far from
+#: the surface normal at its own vertices.  The flats of a step can share
+#: their few vertices with a cone, but they turn 90 degrees from it.
+WHOLE_FACE_MAX_TURN_DEG = 45.0
 
 #: Sentinel distinguishing "not precomputed" from a precomputed ``None``.
 _UNSET = object()
@@ -437,6 +441,12 @@ TORUS_MIN_POINTS = 12
 #: by the fitter and labelled ``torus-spindle-degenerate`` by the
 #: emitter.  The relative margin keeps a numerically near-horn patch out.
 TORUS_MIN_RING_MARGIN = 1e-3
+#: N-443: vertices closer than this along an axis are one parallel circle.
+TORUS_RING_HEIGHT_MM = 1e-4
+#: Parallel circles that may seed the axis position, those with most vertices.
+TORUS_RING_SEEDS = 3
+#: A/B switch for N-443 (the "before" arm sets it false).
+TORUS_SEED_FROM_RINGS = True
 
 BSPLINE_BBOX_SLACK = 5.0
 BSPLINE_COARSE_GRID = 8
@@ -3147,6 +3157,44 @@ def _torus_tube_circle_seeds(
     return seeds
 
 
+def _torus_ring_seeds(
+    centered: list[Point3], axis: Point3
+) -> list[tuple[float, float, float, float, float]]:
+    """``circle_seed`` tuples whose axis goes through a parallel circle's centre.
+
+    A mesh of a torus has rows of vertices at one height along the axis.  Each
+    row is an arc about the axis, so three of its vertices place the axis even
+    on a narrow bend, where the axis is far from the centroid.
+    """
+
+    frame = _perp_basis(axis)
+    if frame is None:
+        return []
+    e1, e2 = frame
+    local = sorted((_dot(p, axis), _dot(p, e1), _dot(p, e2)) for p in centered)
+    rings: list[list[tuple[float, float]]] = []
+    previous = -math.inf
+    for height, u, v in local:
+        if height - previous > TORUS_RING_HEIGHT_MM:
+            rings.append([])
+        rings[-1].append((u, v))
+        previous = height
+    rings.sort(key=len, reverse=True)
+    seeds: list[tuple[float, float, float, float, float]] = []
+    for ring in rings[:TORUS_RING_SEEDS]:
+        centre = _kasa_circle_2d(ring)
+        if centre is None:
+            continue
+        u0, v0, _radius = centre
+        tube = _kasa_circle_2d(
+            [(height, math.hypot(u - u0, v - v0)) for height, u, v in local]
+        )
+        if tube is not None:
+            h0, major, minor = tube
+            seeds.append((h0, major, minor, u0, v0))
+    return seeds
+
+
 def _torus_variable_projection(
     centered: list[Point3],
     seed_axis: Point3,
@@ -3429,6 +3477,24 @@ def fit_torus_group(
         candidates.append(candidate)
         if candidate.max_mm <= EARLY_EXIT_MM:
             break
+    if not candidates and TORUS_SEED_FROM_RINGS:
+        # The ordinary path starts with the axis through the centroid, which
+        # is wrong for a fillet or a bend: start again from the mesh rows.
+        for seed in seeds:
+            for circle_seed in _torus_ring_seeds(centered, seed):
+                candidate = _torus_candidate(
+                    centered,
+                    triangles,
+                    seed,
+                    centroid,
+                    lm_points=lm_points,
+                    circle_seed=circle_seed,
+                )
+                if candidate is not None and allowed(candidate):
+                    candidates.append(candidate)
+                    break
+            if candidates and candidates[-1].max_mm <= EARLY_EXIT_MM:
+                break
     if not candidates:
         # Recovery only after the ordinary path failed: the tube-circle
         # scan fixes the axis line (not just its direction) and the
@@ -5742,6 +5808,43 @@ def _merge_groups(
     )
 
 
+def _curved_normal(surface: FaceSurface, point: Point3) -> Point3 | None:
+    """The outward normal of a cone, sphere or torus at ``point``."""
+
+    params = surface.params
+    if surface.entity == "SPHERICAL_SURFACE":
+        return _unit(_sub(point, _point(params["center"])))
+    axis = _point(params["axis"])
+    delta = _sub(point, _point(params["origin"]))
+    height = _dot(delta, axis)
+    radial = _unit(_sub(delta, _scale(axis, height)))
+    if radial is None:
+        return None
+    if surface.entity == "CONICAL_SURFACE":
+        angle = float(params["semi_angle"])  # type: ignore[arg-type]
+        return _sub(_scale(radial, math.cos(angle)), _scale(axis, math.sin(angle)))
+    major = float(params["major_radius"])  # type: ignore[arg-type]
+    return _unit(_sub(delta, _scale(radial, major)))
+
+
+def _facets_follow(
+    surface: FaceSurface, triangles: list[tuple[Point3, Point3, Point3]]
+) -> bool:
+    """Whether every facet is within :data:`WHOLE_FACE_MAX_TURN_DEG`."""
+
+    limit = math.cos(math.radians(WHOLE_FACE_MAX_TURN_DEG))
+    for triangle in triangles:
+        facet = _unit(_triangle_cross(triangle))
+        if facet is None:
+            continue
+        for point in triangle:
+            normal = _curved_normal(surface, point)
+            # The apex of a cone and the axis of a torus have no normal.
+            if normal is not None and abs(_dot(facet, normal)) < limit:
+                return False
+    return True
+
+
 def _fit_curved_ladder(
     vertices: object,
     group: FaceGroup,
@@ -5825,13 +5928,14 @@ def refine_face_groups(
         for index, group in enumerate(current):
             if surfaces[index] is not None:
                 continue
-            if _split_components(
-                *_group_triangles(vertices, group), split_radians
-            ) is None:
+            triangles, refs = _group_triangles(vertices, group)
+            if _split_components(triangles, refs, split_radians) is None:
                 continue
-            surfaces[index] = _fit_curved_ladder(
+            whole = _fit_curved_ladder(
                 vertices, group, _neighbor_axes(adjacency[index], surfaces), tol_mm
             )
+            if whole is not None and _facets_follow(whole, triangles):
+                surfaces[index] = whole
     integer_ids = [
         group.component_id
         for group in current
