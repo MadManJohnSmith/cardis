@@ -80,6 +80,7 @@ from catpart.brep.stored_surfaces import (
 from catpart.brep.surface_fit import refine_face_groups
 from catpart.geometry.export import export_mesh_with_faces
 from catpart.geometry.surface import decode_exact_surfaces
+from catpart.stream_pieces import in_one_piece
 
 __all__ = [
     "emit_exact_step",
@@ -651,10 +652,11 @@ def emit_exact_step(
     try:
         with open(path, "rb") as handle:
             data = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
-        _summary, vertices, triangles, groups = export_mesh_with_faces(data)
+        whole = in_one_piece(data)
+        _summary, vertices, triangles, groups = export_mesh_with_faces(whole)
         if use_decoded_surfaces:
             try:
-                decoded = decode_exact_surfaces(data)
+                decoded = decode_exact_surfaces(whole)
             except TimeoutError:
                 raise
             except Exception as exc:  # noqa: BLE001 - decoder is fail-closed
@@ -662,7 +664,7 @@ def emit_exact_step(
                 decoded_error = f"{type(exc).__name__}: {exc}"
         if use_store_circles:
             try:
-                index = extract_store_curves(data)
+                index = extract_store_curves(whole)
                 store_circles = tuple(
                     (circle.center, circle.radius) for circle in index.circles
                 )
@@ -674,7 +676,7 @@ def emit_exact_step(
                 store_circles = ()
         if use_stored_surfaces:
             try:
-                stored_surfaces = (*read_stored_surfaces(data), *stored_sweep_surfaces(data))
+                stored_surfaces = (*read_stored_surfaces(whole), *stored_sweep_surfaces(whole))
             except TimeoutError:
                 raise
             except Exception:  # noqa: BLE001 - only the second try needs them

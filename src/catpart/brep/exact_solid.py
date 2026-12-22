@@ -763,7 +763,9 @@ def _signed_distance_gradient(
     if surface.entity == "SURFACE_OF_REVOLUTION":
         return _revolution_distance_gradient(surface.params, point)
     if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
-        return _bspline_signed_distance_gradient(surface.params, point)
+        return _bspline_signed_distance_gradient(
+            surface.params, point, span_seeds=True
+        )
     if surface.entity in {
         "CONICAL_SURFACE",
         "SPHERICAL_SURFACE",
