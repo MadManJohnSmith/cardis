@@ -351,14 +351,19 @@ def _metadata_content(data, block: int, hi: int) -> int | None:
     return None
 
 
-def regions(data) -> list[tuple[int, int]]:
-    """Every ``CATPrtCont`` region's ``(start, end)`` in block order."""
+def regions(data, container="CATPrtCont") -> list[tuple[int, int]]:
+    """Every ``container`` region's ``(start, end)`` in block order.
+
+    Early files keep the B-rep stream in ``CATTTRSCont``, which only the
+    E5 planar index reads
+    (``docs/evidence/2026-12-21-dyn-857-e5-catttrscont-index.md``).
+    """
     blocks = store.valid_blocks(data)
     outer = int.from_bytes(data[8:12], "big") if len(data) >= 12 else 0
     return [
         (blk, store.probe_region(data, blk, blocks, outer))
         for blk, name in blocks
-        if name == "CATPrtCont"
+        if name == container
     ]
 
 

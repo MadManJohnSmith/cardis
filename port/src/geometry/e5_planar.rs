@@ -412,12 +412,22 @@ pub fn decode(data: &[u8]) -> Option<PlanarBodyMesh> {
     decode_records(&records)
 }
 
+/// The E5 record index: `CATPrtCont`, or `CATTTRSCont` when the first has
+/// no record at all (early files keep the B-rep stream there).
 fn record_index(data: &[u8]) -> Option<Records<'_>> {
+    let mut records = records_in(data, "CATPrtCont")?;
+    if records.order.is_empty() {
+        records = records_in(data, "CATTTRSCont")?;
+    }
+    (!records.order.is_empty()).then_some(records)
+}
+
+fn records_in<'a>(data: &'a [u8], container: &str) -> Option<Records<'a>> {
     let mut records = Records {
         order: Vec::new(),
         map: HashMap::new(),
     };
-    for (payload, end, record_class) in grid::e5_records(data) {
+    for (payload, end, record_class) in grid::e5_records_in(data, container) {
         let start = payload - grid::E5_HEADER_BYTES;
         let record_id = u32_at(data, start + 9);
         if records.map.contains_key(&record_id) {
@@ -431,11 +441,7 @@ fn record_index(data: &[u8]) -> Option<Records<'_>> {
         );
         records.order.push(record_id);
     }
-    if records.order.is_empty() {
-        None
-    } else {
-        Some(records)
-    }
+    Some(records)
 }
 
 fn decode_records(records: &Records<'_>) -> Option<PlanarBodyMesh> {
@@ -3598,6 +3604,52 @@ mod tests {
             out.map.insert(*id, (*class, payload.as_slice()));
         }
         out
+    }
+
+    fn container_block(container: &str, records: &[(u32, u16, &[u8])]) -> Vec<u8> {
+        let mut data = vec![0u8; 32];
+        data.extend_from_slice(b"\x34\x12CATStorageProperty");
+        data.extend(std::iter::repeat_n(0u8, 10));
+        data.extend_from_slice(b"CATUnicodeString");
+        data.extend_from_slice(b"\xa0\x02\x00\x00\x00\x00\x34");
+        data.push(container.len() as u8);
+        data.extend_from_slice(container.as_bytes());
+        data.extend(std::iter::repeat_n(0u8, 64));
+        for (id, class, payload) in records {
+            data.extend_from_slice(&grid::E5_MARKER);
+            data.push(3);
+            data.extend_from_slice(&class.to_le_bytes());
+            data.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            data.extend_from_slice(&id.to_le_bytes());
+            data.extend_from_slice(payload);
+        }
+        data
+    }
+
+    #[test]
+    fn record_index_reads_catttrscont_only_as_a_fallback() {
+        let trs = container_block(
+            "CATTTRSCont",
+            &[(7, 0x00E7, &[1]), (8, 0x00E7, &[1]), (9, 0x00E7, &[1])],
+        );
+        // Empty CATPrtCont: the fallback is read.
+        let mut data = container_block("CATPrtCont", &[]);
+        data.extend_from_slice(&trs);
+        assert_eq!(record_index(&data).unwrap().order, vec![7, 8, 9]);
+        // Both populated: only CATPrtCont is read, never merged.
+        let mut data = container_block(
+            "CATPrtCont",
+            &[(5, 0x00E7, &[1]), (6, 0x00E7, &[1]), (7, 0x00E7, &[1])],
+        );
+        data.extend_from_slice(&trs);
+        assert_eq!(record_index(&data).unwrap().order, vec![5, 6, 7]);
+        // A repeated id in CATPrtCont: no records, and no fallback.
+        let mut data = container_block(
+            "CATPrtCont",
+            &[(4, 0x00E7, &[1]), (4, 0x00E7, &[2]), (5, 0x00E7, &[1])],
+        );
+        data.extend_from_slice(&trs);
+        assert!(record_index(&data).is_none());
     }
 
     #[test]
