@@ -632,8 +632,12 @@ pub fn build_export(path: &str, out_path: &str) -> Result<ExportSummary, ExportE
 /// segments, **never** a surface), which keeps the original
 /// classification only when the part has no displayable carrier.
 /// Priority is facets > a5 surface > grid > display carriers.
+///
+/// The readers walk the store in file order, so a file that keeps a
+/// stream in several pieces is put back in one piece first (N-265,
+/// #1147). Byte offsets in the summary then refer to those bytes.
 pub fn export_data(data: &[u8]) -> Result<ExportOutcome, ExportError> {
-    let mut outcome = export_routes(data)?;
+    let mut outcome = export_routes(&crate::stream_pieces::in_one_piece(data))?;
     outcome.summary.quality = Some(quality_block(&outcome.summary));
     Ok(outcome)
 }
@@ -689,6 +693,17 @@ fn surface_fallback(
     let vertices = scan.vertices.clone();
     let triangles = scan.triangles.clone();
     let stats = mesh::mesh_stats(&triangles);
+    if scan.untrimmed_domain > 0 {
+        // C4: an untrimmed B-spline patch mesh can cover far more than the
+        // real face. A decoded compact see-body mesh that closes (or that
+        // has fewer boundary edges with every record read) is the trimmed
+        // geometry and wins. Property-based, never a part list.
+        if let Some(compact) = seebody_gp::scan_part(data)
+            && seebody_preferred(&compact, stats.boundary_edges)
+        {
+            return Ok(seebody_export(compact, previous, None));
+        }
+    }
     let mut warnings = vec![Warning {
         class: WARN_SURFACE_TESSELLATED.to_string(),
         detail: if scan.e5_evaluable > 0 {
@@ -1143,7 +1158,31 @@ fn seebody_fallback(
         Some(scan) => scan,
         None => return display_fallback(data, original, previous, spans, grid_scan),
     };
+    Ok(seebody_export(scan, previous, Some(grid_scan)))
+}
 
+/// Whether a compact see-body mesh should win over an untrimmed surface mesh.
+///
+/// Measured property, never a part list: a mesh that closes wins; an open
+/// one wins only when every declared record was read and accepted (no face
+/// lost) and it has fewer boundary edges than the mesh it replaces.
+fn seebody_preferred(scan: &seebody_gp::SeeBodyScan, surface_boundary_edges: usize) -> bool {
+    if scan.triangles.is_empty() {
+        return false;
+    }
+    let stats = mesh::mesh_stats(&scan.triangles);
+    if stats.boundary_edges == 0 {
+        return true;
+    }
+    scan.records_accepted == scan.records_total && stats.boundary_edges < surface_boundary_edges
+}
+
+/// Build the export of one decoded compact see-body scan.
+fn seebody_export(
+    scan: seebody_gp::SeeBodyScan,
+    previous: Option<ExportOutcome>,
+    grid_scan: Option<&grid::GridScan>,
+) -> ExportOutcome {
     let vertices = scan.vertices.clone();
     let triangles = scan.triangles.clone();
     let stats = mesh::mesh_stats(&triangles);
@@ -1155,7 +1194,10 @@ fn seebody_fallback(
         class: WARN_SEEBODY_GP_MESHED.to_string(),
         detail: seebody_gp::warning_detail(&scan),
     });
-    if grid_scan.has_candidates() && grid_scan.refused > 0 {
+    if let Some(grid_scan) = grid_scan
+        && grid_scan.has_candidates()
+        && grid_scan.refused > 0
+    {
         let refusals = grid_scan
             .refusals
             .iter()
@@ -1244,13 +1286,13 @@ fn seebody_fallback(
         e5_planar_body: None,
         quality: None,
     };
-    Ok(ExportOutcome {
+    ExportOutcome {
         summary,
         vertices,
         triangles,
         curves: Vec::new(),
         tri_colors: scan.tri_colors,
-    })
+    }
 }
 
 /// Display the decoded carriers of a part with no surface, or fail — the
@@ -1865,6 +1907,15 @@ fn export_store(
                 ),
             ),
         );
+    }
+    if unread > 0 && composite::declares_more_elements(data, span, flat.len()) {
+        // The store declares more elements than its pool holds and the
+        // clean reader left records unread: their references may point past
+        // the pool. The composite decode gets the store; where its law does
+        // not cover it, the clean mesh stands (N-265, #1147).
+        if let Ok(outcome) = export_composite_store(data, span, ordinal, &groups, &kinds, true) {
+            return Ok(outcome);
+        }
     }
     let soup = facets::decode_soup(&flat, &lex, &scan);
 

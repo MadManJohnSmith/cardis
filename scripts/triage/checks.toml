@@ -689,6 +689,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn891_trimmed_mesh_first.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/census_srf08_store_bsplines.py"
 args = ["--check"]
 corpus_free = true
@@ -1333,10 +1340,24 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/n265_stream_pieces_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
 script = "scripts/triage/n306_conic_type_field.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.8
+status = "green"
+
+[[check]]
+script = "scripts/triage/n417_open_component.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
 status = "green"
 
 [[check]]
@@ -1362,6 +1383,27 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/n501_tr1700_product_failure.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n504_public_pairs.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.4
+status = "green"
+
+[[check]]
+script = "scripts/triage/n504_revision_pairs.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n806_public_search.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
