@@ -19,8 +19,14 @@ sys.path.insert(0, str(ROOT / "scripts" / "agents"))
 import check_issue_close as guard  # noqa: E402
 import claim  # noqa: E402
 
-PR_1134 = {"number": 1134, "merged": True, "baseRefName": "main"}
+HERE = {"nameWithOwner": "MadManJohnSmith/cardis"}
+PR_1134 = {
+    "number": 1134, "merged": True, "mergedAt": "2026-12-19T22:00:09Z", "baseRefName": "main", "repository": HERE,
+}
+COMMIT = {"__typename": "Commit", "oid": "a" * 40, "repository": HERE}
+ELSEWHERE = {"repository": {"nameWithOwner": "MadManJohnSmith/other"}}
 BY_PR = {
+    **HERE,
     "defaultBranchRef": {"name": "main"},
     "issue": {
         "state": "CLOSED",
@@ -28,10 +34,12 @@ BY_PR = {
         "labels": {"nodes": [{"name": "ready-for-agent"}, {"name": "l2"}]},
         "subIssuesSummary": {"total": 0, "completed": 0},
         "closedByPullRequestsReferences": {"nodes": [PR_1134]},
-        "timelineItems": {"nodes": [{"closer": {"__typename": "PullRequest", **PR_1134}}]},
+        "reopened": {"nodes": []},
+        "closed": {"nodes": [{"closer": {"__typename": "PullRequest", **PR_1134}}]},
     },
 }
 BY_HAND = {
+    **HERE,
     "defaultBranchRef": {"name": "main"},
     "issue": {
         "state": "CLOSED",
@@ -39,7 +47,8 @@ BY_HAND = {
         "labels": {"nodes": [{"name": "ready-for-agent"}, {"name": "process"}]},
         "subIssuesSummary": {"total": 0, "completed": 0},
         "closedByPullRequestsReferences": {"nodes": []},
-        "timelineItems": {"nodes": [{"closer": None}]},
+        "reopened": {"nodes": []},
+        "closed": {"nodes": [{"closer": None}]},
     },
 }
 
@@ -64,8 +73,12 @@ def test_a_merged_pr_closes_and_a_hand_does_not() -> None:
         {"labels": {"nodes": [{"name": "process"}, {"name": "owner-approved"}]}},
         {"labels": {"nodes": [{"name": "wayfinder:research"}]}},
         {"subIssuesSummary": {"total": 29, "completed": 29}},
-        {"closedByPullRequestsReferences": {"nodes": [PR_1134]}},
-        {"timelineItems": {"nodes": [{"closer": {"__typename": "Commit", "oid": "a" * 40}}]}},
+        {"closedByPullRequestsReferences": {"nodes": [None, PR_1134]}},
+        {
+            "closedByPullRequestsReferences": {"nodes": [PR_1134]},
+            "reopened": {"nodes": [{"createdAt": "2026-12-19T21:00:00Z"}]},
+        },
+        {"closed": {"nodes": [{"closer": COMMIT}]}},
     ],
 )
 def test_closes_that_stand(changes: dict) -> None:
@@ -79,10 +92,21 @@ def test_closes_that_stand(changes: dict) -> None:
         {"subIssuesSummary": {"total": 29, "completed": 20}},
         {"closedByPullRequestsReferences": {"nodes": [{**PR_1134, "merged": False}]}},
         {"closedByPullRequestsReferences": {"nodes": [{**PR_1134, "baseRefName": "integration/x"}]}},
+        {"closedByPullRequestsReferences": {"nodes": [{**PR_1134, **ELSEWHERE}]}},
+        {"closed": {"nodes": [{"closer": {"__typename": "PullRequest", **PR_1134, **ELSEWHERE}}]}},
+        {"closed": {"nodes": [{"closer": {**COMMIT, **ELSEWHERE}}]}},
     ],
 )
 def test_closes_that_do_not(changes: dict) -> None:
     assert not guard.verdict(by_hand(**changes))[0]
+
+
+def test_a_pr_from_before_the_last_reopen_does_not_count() -> None:
+    stands, why = guard.verdict(by_hand(
+        closedByPullRequestsReferences={"nodes": [PR_1134]},
+        reopened={"nodes": [{"createdAt": "2026-12-21T23:35:48Z"}]},
+    ))
+    assert not stands and why.endswith("since it was last reopened")
 
 
 class Gh:
@@ -102,6 +126,7 @@ def test_apply_reopens_and_says_why() -> None:
     reopen, comment = gh.writes
     assert reopen == ["api", "-X", "PATCH", "repos/o/r/issues/951", "-f", "state=open"]
     assert comment[1] == "repos/o/r/issues/951/comments" and "Closes #951" in comment[-1]
+    assert "this issue was closed as completed with no PR merged into main." in comment[-1]
 
 
 @pytest.mark.parametrize(("answer", "code"), [(BY_HAND, 1), (BY_PR, 0)])
