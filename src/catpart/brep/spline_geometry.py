@@ -357,21 +357,181 @@ def curve_nearest_2d(
     return parameter, q, tangent, distance
 
 
-def _surface_row(params: dict, u: float, v: float):
-    control = params["control_points"]
-    u_degree = int(params["u_degree"])
-    v_degree = int(params["v_degree"])
-    u_knots = expand_knots(params["u_knots"], params["u_multiplicities"])
-    v_knots = expand_knots(params["v_knots"], params["v_multiplicities"])
-    u_count = len(control)
-    v_count = len(control[0])
-    u = min(u_knots[u_count], max(u_knots[u_degree], float(u)))
-    v = min(v_knots[v_count], max(v_knots[v_degree], float(v)))
-    u_span = _find_span(u_count, u_degree, u, u_knots)
-    v_span = _find_span(v_count, v_degree, v, v_knots)
-    u_start, u_values = _basis(u_span, u, u_degree, u_knots)
-    v_start, v_values = _basis(v_span, v, v_degree, v_knots)
-    return u_start, u_values, v_start, v_values, u, v
+class _Patch:
+    """One B-spline patch with its knot lanes, domain and scans ready.
+
+    A projection evaluates the same patch thousands of times.  The patch keeps
+    what does not depend on the projected point: the expanded lanes, the
+    domain, and the samples of each coarse scan.
+    """
+
+    __slots__ = (
+        "control", "weights", "u_degree", "v_degree", "u_knots", "v_knots",
+        "u_low", "u_high", "v_low", "v_high", "_scans",
+    )
+
+    def __init__(self, params: dict) -> None:
+        self.control = control = params["control_points"]
+        self.weights = params.get("weights")
+        self.u_degree = int(params["u_degree"])
+        self.v_degree = int(params["v_degree"])
+        self.u_knots = expand_knots(params["u_knots"], params["u_multiplicities"])
+        self.v_knots = expand_knots(params["v_knots"], params["v_multiplicities"])
+        self.u_low = self.u_knots[self.u_degree]
+        self.u_high = self.u_knots[len(control)]
+        self.v_low = self.v_knots[self.v_degree]
+        self.v_high = self.v_knots[len(control[0])]
+        self._scans: dict[tuple[int, int], list[tuple[float, float, Point3]]] = {}
+
+    def u_row(self, u: float) -> tuple[int, list[float]]:
+        u = min(self.u_high, max(self.u_low, float(u)))
+        span = _find_span(len(self.control), self.u_degree, u, self.u_knots)
+        return _basis(span, u, self.u_degree, self.u_knots)
+
+    def v_row(self, v: float) -> tuple[int, list[float]]:
+        v = min(self.v_high, max(self.v_low, float(v)))
+        span = _find_span(len(self.control[0]), self.v_degree, v, self.v_knots)
+        return _basis(span, v, self.v_degree, self.v_knots)
+
+    def combine(
+        self, u_row: tuple[int, list[float]], v_row: tuple[int, list[float]]
+    ) -> Point3:
+        """The patch point of two basis rows."""
+        control = self.control
+        weights = self.weights
+        u_start, u_values = u_row
+        v_start, v_values = v_row
+        x = y = z = denominator = 0.0
+        for i, u_value in enumerate(u_values, u_start):
+            if u_value == 0.0:
+                continue
+            row = control[i]
+            weight_row = weights[i] if weights is not None else None
+            for j, v_value in enumerate(v_values, v_start):
+                if v_value == 0.0:
+                    continue
+                pole = row[j]
+                weight = u_value * v_value
+                if weight_row is not None:
+                    weight *= weight_row[j]
+                    denominator += weight
+                x += weight * pole[0]
+                y += weight * pole[1]
+                z += weight * pole[2]
+        if denominator > 0.0:
+            return (x / denominator, y / denominator, z / denominator)
+        return (x, y, z)
+
+    def evaluator(self):
+        """``evaluate(u, v)`` that remembers the rows and points it computed.
+
+        The steps of one refinement ask for the same few parameters many
+        times.  Use one evaluator per refinement, so that it stays small.
+        """
+        u_rows: dict[float, tuple[int, list[float]]] = {}
+        v_rows: dict[float, tuple[int, list[float]]] = {}
+        known: dict[tuple[float, float], Point3] = {}
+
+        def evaluate(u: float, v: float) -> Point3:
+            key = (u, v)
+            found = known.get(key)
+            if found is None:
+                u_row = u_rows.get(u)
+                if u_row is None:
+                    u_row = u_rows[u] = self.u_row(u)
+                v_row = v_rows.get(v)
+                if v_row is None:
+                    v_row = v_rows[v] = self.v_row(v)
+                found = known[key] = self.combine(u_row, v_row)
+            return found
+
+        return evaluate
+
+    def scan(self, u_count: int, v_count: int) -> list[tuple[float, float, Point3]]:
+        """``(u, v, point)`` of a uniform scan of the domain, u outermost."""
+        samples = self._scans.get((u_count, v_count))
+        if samples is None:
+            evaluate = self.evaluator()
+            u_low, u_high = self.u_low, self.u_high
+            v_low, v_high = self.v_low, self.v_high
+            samples = []
+            for i in range(u_count + 1):
+                u = u_low + (u_high - u_low) * i / u_count
+                for j in range(v_count + 1):
+                    v = v_low + (v_high - v_low) * j / v_count
+                    samples.append((u, v, evaluate(u, v)))
+            self._scans[u_count, v_count] = samples
+        return samples
+
+    def derivatives(self, evaluate, u: float, v: float) -> tuple[Point3, Point3]:
+        u_low, u_high = self.u_low, self.u_high
+        v_low, v_high = self.v_low, self.v_high
+        u_step = max(1e-9, 1e-6 * (u_high - u_low))
+        v_step = max(1e-9, 1e-6 * (v_high - v_low))
+        u = min(u_high, max(u_low, float(u)))
+        v = min(v_high, max(v_low, float(v)))
+        u_before = max(u_low, u - u_step)
+        u_after = min(u_high, u + u_step)
+        v_before = max(v_low, v - v_step)
+        v_after = min(v_high, v + v_step)
+        if u_after <= u_before:
+            su = (0.0, 0.0, 0.0)
+        else:
+            high = evaluate(u_after, v)
+            low = evaluate(u_before, v)
+            inverse = 1.0 / (u_after - u_before)
+            su = (
+                (high[0] - low[0]) * inverse,
+                (high[1] - low[1]) * inverse,
+                (high[2] - low[2]) * inverse,
+            )
+        if v_after <= v_before:
+            sv = (0.0, 0.0, 0.0)
+        else:
+            high = evaluate(u, v_after)
+            low = evaluate(u, v_before)
+            inverse = 1.0 / (v_after - v_before)
+            sv = (
+                (high[0] - low[0]) * inverse,
+                (high[1] - low[1]) * inverse,
+                (high[2] - low[2]) * inverse,
+            )
+        return su, sv
+
+
+#: Patches kept between calls: an edge alternates between two faces.
+_PATCH_CACHE_SIZE = 4
+_PATCH_FIELDS = (
+    "control_points", "weights", "u_degree", "v_degree",
+    "u_knots", "v_knots", "u_multiplicities", "v_multiplicities",
+)
+_patches: list[tuple[tuple, _Patch]] = []
+
+
+def _is_frozen(value) -> bool:
+    if isinstance(value, tuple):
+        return all(_is_frozen(item) for item in value)
+    return value is None or isinstance(value, (int, float))
+
+
+def _patch(params: dict) -> _Patch:
+    """The :class:`_Patch` of ``params``, kept while its fields are the same.
+
+    A field counts as the same only when it is the same object, and only
+    patches made of tuples are kept, so a caller that edits a list never gets
+    a stale answer.
+    """
+    fields = tuple(params.get(name) for name in _PATCH_FIELDS)
+    for index, (kept, patch) in enumerate(_patches):
+        if all(a is b for a, b in zip(kept, fields)):
+            if index:
+                _patches.insert(0, _patches.pop(index))
+            return patch
+    patch = _Patch(params)
+    if _is_frozen(fields):
+        _patches.insert(0, (fields, patch))
+        del _patches[_PATCH_CACHE_SIZE:]
+    return patch
 
 
 def surface_evaluate(params: dict, u: float, v: float) -> Point3:
@@ -382,95 +542,27 @@ def surface_evaluate(params: dict, u: float, v: float) -> Point3:
     patches keep the same distance/orientation semantics as the fitted
     non-rational ones.
     """
-    control = params["control_points"]
-    weights = params.get("weights")
-    u_start, u_values, v_start, v_values, _u, _v = _surface_row(
-        params, u, v
-    )
-    point = [0.0, 0.0, 0.0]
-    denominator = 0.0
-    for i, u_value in enumerate(u_values):
-        if u_value == 0.0:
-            continue
-        row = control[u_start + i]
-        weight_row = weights[u_start + i] if weights is not None else None
-        for j, v_value in enumerate(v_values):
-            if v_value == 0.0:
-                continue
-            pole = row[v_start + j]
-            weight = u_value * v_value
-            if weight_row is not None:
-                weight *= float(weight_row[v_start + j])
-                denominator += weight
-            point[0] += weight * float(pole[0])
-            point[1] += weight * float(pole[1])
-            point[2] += weight * float(pole[2])
-    if denominator > 0.0:
-        return (
-            point[0] / denominator,
-            point[1] / denominator,
-            point[2] / denominator,
-        )
-    return (point[0], point[1], point[2])
+    patch = _patch(params)
+    return patch.combine(patch.u_row(u), patch.v_row(v))
 
 
 def surface_derivatives(
     params: dict, u: float, v: float
 ) -> tuple[Point3, Point3]:
     """First partials ``(S_u, S_v)`` by central differences."""
-    control = params["control_points"]
-    u_knots = expand_knots(params["u_knots"], params["u_multiplicities"])
-    v_knots = expand_knots(params["v_knots"], params["v_multiplicities"])
-    u_degree = int(params["u_degree"])
-    v_degree = int(params["v_degree"])
-    u_low, u_high = u_knots[u_degree], u_knots[len(control)]
-    v_low, v_high = v_knots[v_degree], v_knots[len(control[0])]
-    u_step = max(1e-9, 1e-6 * (u_high - u_low))
-    v_step = max(1e-9, 1e-6 * (v_high - v_low))
-    u = min(u_high, max(u_low, float(u)))
-    v = min(v_high, max(v_low, float(v)))
-    u_before = max(u_low, u - u_step)
-    u_after = min(u_high, u + u_step)
-    v_before = max(v_low, v - v_step)
-    v_after = min(v_high, v + v_step)
-    if u_after <= u_before:
-        su = (0.0, 0.0, 0.0)
-    else:
-        high = surface_evaluate(params, u_after, v)
-        low = surface_evaluate(params, u_before, v)
-        inverse = 1.0 / (u_after - u_before)
-        su = (
-            (high[0] - low[0]) * inverse,
-            (high[1] - low[1]) * inverse,
-            (high[2] - low[2]) * inverse,
-        )
-    if v_after <= v_before:
-        sv = (0.0, 0.0, 0.0)
-    else:
-        high = surface_evaluate(params, u, v_after)
-        low = surface_evaluate(params, u, v_before)
-        inverse = 1.0 / (v_after - v_before)
-        sv = (
-            (high[0] - low[0]) * inverse,
-            (high[1] - low[1]) * inverse,
-            (high[2] - low[2]) * inverse,
-        )
-    return su, sv
+    patch = _patch(params)
+    return patch.derivatives(patch.evaluator(), u, v)
 
 
 def _surface_nearest_once(
-    params: dict, point: Point3, u: float, v: float
+    patch: _Patch, point: Point3, u: float, v: float
 ) -> tuple[float, float, float]:
-    control = params["control_points"]
-    u_knots = expand_knots(params["u_knots"], params["u_multiplicities"])
-    v_knots = expand_knots(params["v_knots"], params["v_multiplicities"])
-    u_degree = int(params["u_degree"])
-    v_degree = int(params["v_degree"])
-    u_low, u_high = u_knots[u_degree], u_knots[len(control)]
-    v_low, v_high = v_knots[v_degree], v_knots[len(control[0])]
+    u_low, u_high = patch.u_low, patch.u_high
+    v_low, v_high = patch.v_low, patch.v_high
+    evaluate = patch.evaluator()
     for _ in range(8):
-        sample = surface_evaluate(params, u, v)
-        su, sv = surface_derivatives(params, u, v)
+        sample = evaluate(u, v)
+        su, sv = patch.derivatives(evaluate, u, v)
         delta = _sub(sample, point)
         f1 = _dot(delta, su)
         f2 = _dot(delta, sv)
@@ -484,8 +576,8 @@ def _surface_nearest_once(
             break
 
         def equations(uu: float, vv: float) -> tuple[float, float]:
-            sample_uu = surface_evaluate(params, uu, vv)
-            su_uu, sv_uu = surface_derivatives(params, uu, vv)
+            sample_uu = evaluate(uu, vv)
+            su_uu, sv_uu = patch.derivatives(evaluate, uu, vv)
             delta_uu = _sub(sample_uu, point)
             return _dot(delta_uu, su_uu), _dot(delta_uu, sv_uu)
 
@@ -509,7 +601,7 @@ def _surface_nearest_once(
             step_v = math.copysign(max_step, step_v)
         u = min(u_high, max(u_low, u + step_u))
         v = min(v_high, max(v_low, v + step_v))
-    sample = surface_evaluate(params, u, v)
+    sample = evaluate(u, v)
     return u, v, math.sqrt(_dot(_sub(sample, point), _sub(sample, point)))
 
 
@@ -534,28 +626,23 @@ def _domain_spans(knots: list[float], low: float, high: float) -> int:
 
 
 def _span_seed_nearest(
-    params: dict,
+    patch: _Patch,
     point: Point3,
     found: tuple[float, float, float],
-    u_knots: list[float],
-    v_knots: list[float],
     count: int,
-    domain: tuple[float, float, float, float],
 ) -> tuple[float, float, float]:
     """Retry a projection from the nearest samples of a per-span scan."""
-    u_low, u_high, v_low, v_high = domain
-    u_count = max(count, SEEDS_PER_SPAN * _domain_spans(u_knots, u_low, u_high))
-    v_count = max(count, SEEDS_PER_SPAN * _domain_spans(v_knots, v_low, v_high))
+    u_spans = _domain_spans(patch.u_knots, patch.u_low, patch.u_high)
+    v_spans = _domain_spans(patch.v_knots, patch.v_low, patch.v_high)
+    u_count = max(count, SEEDS_PER_SPAN * u_spans)
+    v_count = max(count, SEEDS_PER_SPAN * v_spans)
     seeds: list[tuple[float, float, float]] = []
-    for i in range(u_count + 1):
-        u = u_low + (u_high - u_low) * i / u_count
-        for j in range(v_count + 1):
-            v = v_low + (v_high - v_low) * j / v_count
-            delta = _sub(surface_evaluate(params, u, v), point)
-            seeds.append((math.sqrt(_dot(delta, delta)), u, v))
+    for u, v, sample in patch.scan(u_count, v_count):
+        delta = _sub(sample, point)
+        seeds.append((math.sqrt(_dot(delta, delta)), u, v))
     seeds.sort()
     for _seed_distance, seed_u, seed_v in seeds[:SPAN_SEED_REFINES]:
-        u, v, distance = _surface_nearest_once(params, point, seed_u, seed_v)
+        u, v, distance = _surface_nearest_once(patch, point, seed_u, seed_v)
         if distance < found[0]:
             found = (distance, u, v)
     distance, u, v = found
@@ -580,29 +667,16 @@ def surface_nearest(
     with at least ``SEEDS_PER_SPAN`` steps per knot span, and the closest
     answer is kept (N-476).
     """
-    control = params["control_points"]
-    u_knots = expand_knots(params["u_knots"], params["u_multiplicities"])
-    v_knots = expand_knots(params["v_knots"], params["v_multiplicities"])
-    u_degree = int(params["u_degree"])
-    v_degree = int(params["v_degree"])
-    u_low, u_high = u_knots[u_degree], u_knots[len(control)]
-    v_low, v_high = v_knots[v_degree], v_knots[len(control[0])]
+    patch = _patch(params)
     count = max(3, int(grid))
-    best = (math.inf, u_low, v_low)
-    for i in range(count + 1):
-        u = u_low + (u_high - u_low) * i / count
-        for j in range(count + 1):
-            v = v_low + (v_high - v_low) * j / count
-            sample = surface_evaluate(params, u, v)
-            delta = _sub(sample, point)
-            distance = math.sqrt(_dot(delta, delta))
-            if distance < best[0]:
-                best = (distance, u, v)
+    best = (math.inf, patch.u_low, patch.v_low)
+    for u, v, sample in patch.scan(count, count):
+        delta = _sub(sample, point)
+        distance = math.sqrt(_dot(delta, delta))
+        if distance < best[0]:
+            best = (distance, u, v)
     _distance, u, v = best
-    u, v, distance = _surface_nearest_once(params, point, u, v)
+    u, v, distance = _surface_nearest_once(patch, point, u, v)
     if span_seeds and distance > SPAN_SEED_RETRY_MM:
-        u, v, distance = _span_seed_nearest(
-            params, point, (distance, u, v), u_knots, v_knots, count,
-            (u_low, u_high, v_low, v_high),
-        )
+        u, v, distance = _span_seed_nearest(patch, point, (distance, u, v), count)
     return u, v, surface_evaluate(params, u, v), distance

@@ -5910,15 +5910,15 @@ def _validate_curved_fit(
         and surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
     )
     worst = 0.0
-    for triangle in face.triangles:
-        for vertex in triangle:
-            if span_seeded:
-                distance, _gradient = _bspline_signed_distance_gradient(
-                    surface.params, points[vertex], span_seeds=True
-                )
-            else:
-                distance = _surface_distance(points[vertex], surface)
-            worst = max(worst, abs(distance))
+    # Triangles share their vertices: measure each one once, in mesh order.
+    for vertex in dict.fromkeys(v for triangle in face.triangles for v in triangle):
+        if span_seeded:
+            distance, _gradient = _bspline_signed_distance_gradient(
+                surface.params, points[vertex], span_seeds=True
+            )
+        else:
+            distance = _surface_distance(points[vertex], surface)
+        worst = max(worst, abs(distance))
     if worst > tolerance:
         raise ExactSolidError(
             "unsupported-surface",
