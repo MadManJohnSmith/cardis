@@ -166,12 +166,12 @@ def check_change(change: Change, rule: Rule, base: str, head: str, root: Path = 
     return "edited, but an existing note takes edits only as a new section at the end whose heading carries a date"
 
 
-def approved(event_path: str | None) -> bool:
+def has_label(event_path: str | None, name: str) -> bool:
     if not event_path:
         return False
     event = json.loads(Path(event_path).read_text(encoding="utf-8"))
     labels = (event.get("pull_request") or {}).get("labels") or []
-    return any(label.get("name") == APPROVAL_LABEL for label in labels)
+    return any(label.get("name") == name for label in labels)
 
 
 def main(argv: Iterable[str] | None = None) -> int:
@@ -225,7 +225,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     if not findings:
         print("no protected path broken")
         return 0
-    if approved(args.event):
+    if has_label(args.event, APPROVAL_LABEL):
         print(f"{len(findings)} finding(s), but the PR has the `{APPROVAL_LABEL}` label: passing")
         return 0
     print(f"{len(findings)} finding(s); the owner can accept them with the `{APPROVAL_LABEL}` label")
