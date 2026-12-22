@@ -10,7 +10,9 @@ writes one row:
 - when every face decodes: vertices, triangles, closed/manifold/oriented,
   signed volume, bounding box, and the worst distance between a decoded edge
   endpoint and its solved vertex coordinate (the seam residual) with the
-  ADR-0007 limit at that point;
+  ADR-0007 limit at that point, and the worst distance from the centre of a
+  fillet triangle to its torus (a chord across the bore shows here, not in
+  the closed-shell checks);
 - the L2 export summary (vertex/triangle counts and the failed check).
 
     PYTHONPATH=src python3 scripts/triage/n250_f1_mesh_measure.py \
@@ -53,6 +55,7 @@ COLUMNS = (
     "bbox_max",
     "worst_seam_residual",
     "limit",
+    "worst_fillet_mm",
     "export_vertices",
     "export_triangles",
     "export_failed_check",
@@ -141,6 +144,26 @@ def _face_blockers(face_id, surface_class, loop_ids, records) -> list[str]:
     return list(dict.fromkeys(blockers))
 
 
+def _worst_fillet_mm(records, mesh_body) -> float:
+    """Largest distance from a fillet triangle's centre to its torus."""
+    worst = 0.0
+    for triangle, face_id in zip(
+        mesh_body.triangles, mesh_body.triangle_face_ids, strict=True
+    ):
+        torus = e5_planar._fillet_torus(
+            records, e5_planar._references(records[face_id][1])[0][0]
+        )
+        if torus is None:
+            continue
+        origin, _u, _v, axis, major, minor = e5_planar._torus_basis(torus[1])
+        corners = [mesh_body.vertices[index] for index in triangle]
+        centre = [sum(point[i] for point in corners) / 3.0 - origin[i] for i in range(3)]
+        axial = math.sumprod(centre, axis)
+        radial = math.sqrt(max(0.0, math.sumprod(centre, centre) - axial * axial))
+        worst = max(worst, abs(math.hypot(radial - major, axial) - minor))
+    return worst
+
+
 def build(corpus_root: Path) -> list[dict[str, str]]:
     manifest = {}
     with MANIFEST.open(newline="", encoding="utf-8") as handle:
@@ -212,6 +235,7 @@ def build(corpus_root: Path) -> list[dict[str, str]]:
             "bbox_max": "",
             "worst_seam_residual": "",
             "limit": "",
+            "worst_fillet_mm": "",
         }
         if not blocked:
             solved = e5_planar._solve_vertex_coordinates(
@@ -257,6 +281,7 @@ def build(corpus_root: Path) -> list[dict[str, str]]:
                         "limit": ""
                         if worst_point is None
                         else f"{_corner_residual_limit((), worst_point):.6g}",
+                        "worst_fillet_mm": f"{_worst_fillet_mm(records, mesh_body):.6g}",
                     }
                 )
         with tempfile.TemporaryDirectory() as directory:

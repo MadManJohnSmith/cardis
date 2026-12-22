@@ -1,14 +1,9 @@
 sha12,path,fallback_faces,decodes,base_status
-0f00ae30cb5e,CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA_Vis-Retrein.CATPart,1,yes,pass
 275c4ec5b9a7,CATIA/CATIA_vol/Carte_elec_finales/PCB_SEQUENCEUR_Simplifie.CATPart,1,no,pass
 2da277016f76,online/CAAScdDmuUseCases/samples/fix_3d.CATPart,1,no,pass
-3ddf27f7b9f0,CATIA/CATIA_vol/SP02_ALPHA/Jack_Male.CATPart,1,yes,pass
-5422569b17b9,CATIA/CATIA_vol/Cartes Electroniques/SP02_ALPHA_Bague-Vissage-Propu.CATPart,3,yes,pass
-57b5c1dd0c31,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_FConnector.CATPart,2,yes,pass
+5422569b17b9,CATIA/CATIA_vol/Cartes Electroniques/SP02_ALPHA_Bague-Vissage-Propu.CATPart,2,yes,pass
 711475ecfb70,online/CAAScdRscUseCases/samples/Gruyere.CATPart,1,no,pass
 a10ce6d497d4,CATIA/CATIA_vol/Carte_elec_finales/KEY-SMD_B3U-1000PM~KEY-SMD_2P-L3.0-W2.5-H1.6-LS4.0~U5Q5.CATPart,1,no,pass
 abbd842d269b,sample/CAACommonLayoutItf.edu/InputData/HangerModel/E_PowerPanelE.CATPart,1,no,pass
-b90b748115f4,CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA_Bague-Vissage-Propu.CATPart,4,yes,fail
+b90b748115f4,CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA_Bague-Vissage-Propu.CATPart,2,yes,fail
 bc1ed14a4054,CATIA/CATIA_vol/SP02_ALPHA/SP02_ALPHA_AF/SP02_ALPHA_AF_BLOC_RONDELLE.CATPart,1,yes,pass
-bdf09b287170,sample/CAACommonLayoutItf.edu/InputData/HangerModel/E_ControlPanelE.CATPart,1,no,pass
-ea2c21b75376,sample/CAAElecHarnessItf.edu/CNext/resources/graphic/Ehi_MConnector.CATPart,5,yes,pass
