@@ -202,10 +202,11 @@ print(json.dumps(found))
 @pytest.mark.parametrize(
     ("kind", "area", "rel"),
     [
-        # OCCT integrates a plane face with a parabola edge to about 1.5e-3.
-        # That is its quadrature, not the shape: the test below pins the edge.
+        # OCCT integrates a plane face with a parabola edge to 1.5e-3, and with
+        # a hyperbola edge to 2.2e-8 (both measured). That is its quadrature,
+        # not the shape: the test below pins the edge.
         ("parabola", 4 / 3 * HALF_WIDTH * HALF_WIDTH**2 / (4 * FOCAL), 2e-3),
-        ("hyperbola", SEMI_AXIS * SEMI_IMAG * (math.sinh(U_END) * math.cosh(U_END) - U_END), 1e-8),
+        ("hyperbola", SEMI_AXIS * SEMI_IMAG * (math.sinh(U_END) * math.cosh(U_END) - U_END), 1e-7),
     ],
 )
 def test_occt_reads_the_conic_prism(tmp_path: Path, kind: str, area: float, rel: float) -> None:
