@@ -386,9 +386,9 @@ CYL_MIN_SENSE_AGREEMENT = 1e-9
 CYL_REJECT_UNDECIDED_SENSE = True
 #: N-443: a face with this few vertices can lie on several cylinders inside
 #: the tolerance (two rows of four points admit a second one about a
-#: transverse axis).  Every seed is tried, and a cylinder whose facet edges
-#: turn further than :data:`CYL_MAX_EDGE_TURN_DEG` about its axis gives way to
-#: one whose edges do not: no tessellator draws such a chord.
+#: transverse axis).  An exact seed does not stop the search, and a cylinder
+#: whose facet edges turn further than :data:`CYL_MAX_EDGE_TURN_DEG` about its
+#: axis gives way to one whose edges do not: no tessellator draws such a chord.
 CYL_AMBIGUOUS_POINTS = 16
 CYL_MAX_EDGE_TURN_DEG = 90.0
 #: Residuals of two cylinders that differ by less are equal.
@@ -1832,12 +1832,13 @@ def fit_cylinder_group(
         kept = [(sag, fit) for sag, fit in sags if sag <= limit * fit.radius]
         if kept:
             # Several cylinders pass exactly through five vertices, and then
-            # only rounding tells their residuals apart.
-            best_mm = kept[0][1].max_mm
-            winner = min(
-                (pair for pair in kept if pair[1].max_mm <= best_mm + CYL_EXACT_TIE_MM),
-                key=lambda pair: pair[0],
-            )[1]
+            # only rounding tells their residuals apart.  Two seeds that reach
+            # one cylinder keep their order.
+            least, winner = kept[0]
+            best_mm = winner.max_mm
+            for sag, fit in kept[1:]:
+                if fit.max_mm <= best_mm + CYL_EXACT_TIE_MM and sag < least - EARLY_EXIT_MM:
+                    least, winner = sag, fit
     return FaceSurface(
         entity="CYLINDRICAL_SURFACE",
         params={
@@ -5866,7 +5867,10 @@ def _curved_normal(surface: FaceSurface, point: Point3) -> Point3 | None:
 def _facets_follow(
     surface: FaceSurface, triangles: list[tuple[Point3, Point3, Point3]]
 ) -> bool:
-    """Whether every facet is within :data:`WHOLE_FACE_MAX_TURN_DEG`."""
+    """Whether every facet is within :data:`WHOLE_FACE_MAX_TURN_DEG`.
+
+    The sign does not count, because the sense of the face is not known yet.
+    """
 
     limit = math.cos(math.radians(WHOLE_FACE_MAX_TURN_DEG))
     for triangle in triangles:

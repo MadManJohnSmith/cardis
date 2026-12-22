@@ -71,7 +71,29 @@ change.
 | edges with a curve through that chain on both surfaces | 147 |
 <!-- dyn-887:result-table:end -->
 
-RESULT
+The first and the last rows are the result. The rows on edges are weaker than the
+first version of this note said. Most refused edges have only two vertices, so the
+script measures the straight line between them. That does not prove that no curve on
+both surfaces fits. The gain itself comes from the surfaces, because nothing else
+changed.
+
+Two of the 94 parts (`f32351260640` and `ff716a8865e0`) ended in a timeout here
+before the change, and not in `edge-spline-exceeded`.
+
+### Are the new surfaces in the file?
+
+Many files store the exact surfaces, and the whole faces can be compared with them.
+In the parts that become exact, every whole face that can be compared is in the
+file. In both samples together, two parts have tori that are not there, and both
+stay refused:
+
+- `a34acec5af99` stores one torus, of another size. The radii of the faces are
+  round numbers in inches, so the file seems to store only some of its surfaces.
+- `df2ef82709e3` is a chip with pins. The bend of a pin is within the tolerance of
+  a torus, but its radii are not round, so it may be a free blend.
+
+The other files have no record of that kind, and this check says nothing about
+them.
 
 ## The three causes and the change
 
@@ -115,6 +137,11 @@ mesh as well:
   parts a surface, and #846 and #1191 measure them.
 - The parts that stay refused are not explained one by one, and neither are the
   147 edges that have a curve on both surfaces.
+- That every whole face is right. Flat bevels in one record whose corners lie on a
+  cone, and that turn less than 45° from it, still become that cone.
+- That the result does not depend on rounding. `aa35a372d154` and `edd35192eac6`
+  are almost the same very small part. One is exact and the other stops at rule 3,
+  and a change in the last digits of an axis swaps them.
 - Only Dev. No held-out file was opened (ADR-0005).
 
 ## Reopen criterion (ADR-0008)
