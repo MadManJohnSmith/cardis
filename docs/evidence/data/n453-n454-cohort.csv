@@ -135,11 +135,11 @@ sha12,base_status,base_refusal,base_volume_mm3,volume_tol_rel,head_status,head_r
 343b75614cc4,exact_ok,,1410.3420708559247,0.05020564363339976,exact_ok,,1410.3420708559247,same
 346091a9dfba,validation_failed,"rule3: max_vertex_dist_mm=4.3047700507151536e-05 rel_volume_err=1.0068271298963695e-06 (tol volume=1e-06, dist=0.001)",17268.50553307251,1e-06,validation_failed,"rule3: max_vertex_dist_mm=4.3047700507151536e-05 rel_volume_err=1.0068271298963695e-06 (tol volume=1e-06, dist=0.001)",17268.50553307251,same
 3475b42b8851,exact_ok,,14086.521730094608,0.01468535389400877,exact_ok,,14086.521730094608,same
-34896b10169b,exact_ok,,7509157.670711904,0.06307513608052767,exact_ok,,7509157.71072018,same
+34896b10169b,exact_ok,,7509157.670711904,0.06307513608052767,error,timeout: emitter exceeded 300s,,lost
 34c18f595928,exact_ok,,255999.99999999994,1e-06,exact_ok,,255999.99999999994,same
 34ea70d9268d,exact_ok,,106602.87551112572,0.0048859894282837855,exact_ok,,106602.87551112572,same
 358626639832,validation_failed,"rule2: solids=1 valid=False free_edges=0 volume=208050.95779310475 statuses=['BRepCheck_InvalidWire', 'BRepCheck_SelfIntersectingWire'] brepcheck=wire-census:bad_wires=61,seam_edges=0",208050.95779310475,0.006552046591132386,validation_failed,"rule2: solids=1 valid=False free_edges=0 volume=208050.95779310475 statuses=['BRepCheck_InvalidWire', 'BRepCheck_SelfIntersectingWire'] brepcheck=wire-census:bad_wires=61,seam_edges=0",208050.95779310475,same
-35bb681feef8,validation_failed,"rule3: max_vertex_dist_mm=3.294147814199244e-07 rel_volume_err=0.007514273106747425 (tol volume=0.0013627243408035295, dist=0.001)",1186425.1573633975,0.0013627243408035295,exact_ok,,1195734.131035624,gained
+35bb681feef8,validation_failed,"rule3: max_vertex_dist_mm=3.294147814199244e-07 rel_volume_err=0.007514273106747425 (tol volume=0.0013627243408035295, dist=0.001)",1186425.1573633975,0.0013627243408035295,validation_failed,"rule3: max_vertex_dist_mm=3.294147814199244e-07 rel_volume_err=0.007514273106747425 (tol volume=0.0013627243408035295, dist=0.001)",1186425.1573633975,same
 367a75f99309,exact_ok,,347599.9999999994,1e-06,exact_ok,,347599.9999999994,same
 369fc90b25b4,exact_ok,,456.9600275778746,1e-06,exact_ok,,456.9600275778746,same
 36b10bc6661c,exact_ok,,26269.91980719054,0.006043369643456653,exact_ok,,26269.91980719054,same
@@ -473,7 +473,7 @@ ade902ae8ffb,exact_ok,,21522.29496978503,0.0023228542605366045,exact_ok,,21522.2
 ae646da50ddd,exact_ok,,565100.3875837785,0.020558992592551225,exact_ok,,565100.3875837785,same
 ae9aaff9740a,exact_ok,,47195023.935966246,0.0001,exact_ok,,47195023.935966246,same
 afaa78c3dd41,exact_ok,,3958.4069961805494,0.22471893630577125,exact_ok,,3958.4069961805494,same
-b00df314a597,validation_failed,worker: worker restart after timeout/crash; stderr tail: <none>,,,validation_failed,worker: worker restart after timeout/crash; stderr tail: <none>,,same
+b00df314a597,validation_failed,worker: worker restart after timeout/crash; stderr tail: <none>,,,exact_ok,,329339.3146218462,gained
 b04ed01f8ac3,validation_failed,"rule2: solids=1 valid=False free_edges=0 volume=53051.07370258824 statuses=['BRepCheck_SelfIntersectingWire'] brepcheck=wire-census:bad_wires=2,seam_edges=40",53051.07370258824,0.0024326028022690215,validation_failed,"rule2: solids=1 valid=False free_edges=0 volume=53051.07370258824 statuses=['BRepCheck_SelfIntersectingWire'] brepcheck=wire-census:bad_wires=1,seam_edges=40",53051.07370258824,changed
 b0de68d8508d,exact_ok,,3357.1449227676467,0.10346250279296568,exact_ok,,3357.1448290737103,same
 b137006b99e1,exact_ok,,50265.483487448335,0.0009796225480065241,exact_ok,,50265.48348744834,same
@@ -488,7 +488,7 @@ b3e2cdae8932,exact_ok,,10842.727041335262,0.024949297933579667,exact_ok,,10842.7
 b4011ed92ecc,validation_failed,"rule2: solids=1 valid=False free_edges=0 volume=886330577.4193772 statuses=['BRepCheck_InvalidWire', 'BRepCheck_SelfIntersectingWire'] brepcheck=wire-census:bad_wires=3,seam_edges=4",886330577.4193772,0.0018968353952365593,validation_failed,"rule2: solids=1 valid=False free_edges=0 volume=886330577.4193772 statuses=['BRepCheck_InvalidWire', 'BRepCheck_SelfIntersectingWire'] brepcheck=wire-census:bad_wires=3,seam_edges=4",886330577.4193772,same
 b55584b8d2ff,exact_ok,,24837.112523257245,0.005027547763982075,exact_ok,,24837.112523257245,same
 b5924a125fc8,exact_ok,,11876.382757004028,0.0013465730916675327,exact_ok,,11876.382757004028,same
-b5e5546d27e6,validation_failed,worker: worker restart after timeout/crash; stderr tail: <none>,,,validation_failed,worker: worker restart after timeout/crash; stderr tail: <none>,,same
+b5e5546d27e6,validation_failed,worker: worker restart after timeout/crash; stderr tail: <none>,,,exact_ok,,596797.0790403727,gained
 b699c7c1b87e,exact_ok,,881.333104685332,0.011503472059333508,exact_ok,,881.333104685332,same
 b6ae87607240,exact_ok,,1868.705751488019,0.010342030093971262,exact_ok,,1868.705751488019,same
 b6c0ff54d155,exact_ok,,487680.7081139897,0.00012309220995753518,exact_ok,,487680.7081139897,same
