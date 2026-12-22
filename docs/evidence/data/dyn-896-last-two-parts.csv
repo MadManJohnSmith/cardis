@@ -5,8 +5,8 @@ NewScrew,89fad3db7102,vertices,169
 NewScrew,89fad3db7102,triangles,334
 NewScrew,89fad3db7102,closed and manifold,true
 NewScrew,89fad3db7102,L2,pass
-NewScrew,89fad3db7102,display points on the head,56
-NewScrew,89fad3db7102,farthest of them from the torus (mm),6.5e-06
+NewScrew,89fad3db7102,display points on the head,8
+NewScrew,89fad3db7102,farthest of them from the torus (mm),5.3e-06
 cachete_soporte_mirror,8497f19a04c4,bytes,1039244
 cachete_soporte_mirror,8497f19a04c4,bytes of CGMGeom,74527
 cachete_soporte_mirror,8497f19a04c4,framed records in CGMGeom,0

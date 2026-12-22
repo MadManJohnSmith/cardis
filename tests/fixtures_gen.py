@@ -2994,7 +2994,7 @@ E5_CAP_RIM_PHI, E5_CAP_PHASE = 2.0 * math.pi - 0.6, 0.4
 E5_CAP_POLE_PHI = math.pi + math.acos(E5_CAP_MAJOR / E5_CAP_MINOR)
 
 
-def _e5_torus_cap_payload(rim_shift: float = 0.0) -> bytes:
+def _e5_torus_cap_payload(rim_shift: float = 0.0, pole_turns: int = 0) -> bytes:
     """A bolt whose domed head is two faces on a class-0xcc torus (#1197).
 
     The layout is the one measured on NewScrew: a shaft of two cylinder
@@ -3003,7 +3003,8 @@ def _e5_torus_cap_payload(rim_shift: float = 0.0) -> bytes:
     0x97 arc of the ring plane, and two meridians that run down to the
     pole, keyed by their own torus form.  The halves of one circle share
     their p-curves, and the seam meridian has two forms one turn apart.
-    ``rim_shift`` moves the rim circle off the torus.
+    ``rim_shift`` moves the rim circle off the torus, and ``pole_turns``
+    makes the meridians reach the same pole by another way round the tube.
     """
     records: list[bytes] = []
     ids = iter(range(200, 1000))
@@ -3025,7 +3026,8 @@ def _e5_torus_cap_payload(rim_shift: float = 0.0) -> bytes:
 
     major, minor = E5_CAP_MAJOR, E5_CAP_MINOR
     rim_radius = major + minor * math.cos(E5_CAP_RIM_PHI)
-    v_rim, v_pole = minor * E5_CAP_RIM_PHI, minor * E5_CAP_POLE_PHI
+    v_rim = minor * E5_CAP_RIM_PHI
+    v_pole = minor * (E5_CAP_POLE_PHI + 2.0 * math.pi * pole_turns)
     frame = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
     unbounded = (1.0, 1.0, -1e6, 1e6, -1e6, 1e6)
     bottom = surface(0x00C8, 0.0, 0.0, 0.0, *frame, *unbounded)

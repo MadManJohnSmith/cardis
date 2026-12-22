@@ -7,6 +7,7 @@ caps of a spindle torus, whose tube crosses the axis at the pole.
 from __future__ import annotations
 
 import math
+import struct
 from pathlib import Path
 
 import fixtures_gen as gen
@@ -120,46 +121,95 @@ def test_a_loop_that_is_not_a_cap_fails_closed() -> None:
     assert e5_planar._triangulate_torus_cap(1, torus, loop, coordinates) is None
 
 
-def _cap(
-    pole_phi: float = gen.E5_CAP_POLE_PHI, tilt: float = 0.0, row: float = 1.0
-) -> object:
-    """The triangles of a half cap with one meridian that can be moved.
+@pytest.mark.parametrize("turns", [-1, 1])
+def test_meridians_that_go_the_long_way_round_fail_closed(turns: int) -> None:
+    """The pole is the same, and the shell would close with another shape."""
+    assert e5_planar.decode(_part(pole_turns=turns)) is None
 
-    ``pole_phi`` moves the end of both meridians, ``tilt`` the middle point
-    of the second one along the tube, and ``row`` scales its distance.
+
+def _cap(
+    pole: float = gen.E5_CAP_POLE_PHI,
+    tilt: float = 0.0,
+    turn: float = 0.0,
+    scale: float = 1.0,
+    rim_turn: float = math.pi,
+    radii: tuple[float, float] | None = None,
+) -> object:
+    """The triangles of a cap whose parts can be moved.
+
+    ``pole`` is the tube angle where both meridians end. ``tilt`` moves the
+    middle point of the second one along the tube, ``turn`` moves it around
+    the axis and ``scale`` multiplies it. ``rim_turn`` is the length of the
+    rim, and ``radii`` the ones that the record gives.
     """
-    torus = next(
-        payload
-        for record_class, payload in _records().values()
-        if record_class == e5_planar.TORUS
+    frame = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+    major, minor = gen.E5_CAP_MAJOR, gen.E5_CAP_MINOR
+    payload = b"\x80" + struct.pack(
+        "<25d", 0.0, 0.0, 0.0, *frame, *(radii or (major, minor)), *[0.0] * 11
     )
-    basis = e5_planar._torus_basis(torus)
-    assert basis is not None
 
     def at(theta: float, phi: float) -> e5_planar.Vec3:
-        point = e5_planar._torus_point(
-            basis, theta * gen.E5_CAP_MAJOR, phi * gen.E5_CAP_MINOR
-        )
-        assert point is not None
-        return point
+        ring = major + minor * math.cos(phi)
+        return ring * math.cos(theta), ring * math.sin(theta), minor * math.sin(phi)
 
-    rim, middle = gen.E5_CAP_RIM_PHI, (gen.E5_CAP_RIM_PHI + pole_phi) / 2.0
-    corners = {0: at(0.0, rim), 1: at(math.pi, rim), 2: at(0.0, pole_phi)}
-    moved = tuple(value * row for value in at(math.pi, middle + tilt))
+    rim, middle = gen.E5_CAP_RIM_PHI, (gen.E5_CAP_RIM_PHI + pole) / 2.0
+    corners = {0: at(0.0, rim), 1: at(rim_turn, rim), 2: at(0.0, pole)}
+    columns = 24
+    arc = tuple(at(rim_turn * step / columns, rim) for step in range(1, columns))
+    moved = tuple(value * scale for value in at(rim_turn + turn, middle + tilt))
     edges = (
-        e5_planar._Edge(0, 1, corners[0], corners[1], (at(math.pi / 2, rim),), 10),
+        e5_planar._Edge(0, 1, corners[0], corners[1], arc, 10),
         e5_planar._Edge(1, 2, corners[1], corners[2], (moved,), 11),
         e5_planar._Edge(2, 0, corners[2], corners[0], (at(0.0, middle),), 12),
     )
     loop = e5_planar._Face(face_id=1, edges=edges)
-    return e5_planar._triangulate_torus_cap(1, torus, loop, corners)
+    return e5_planar._triangulate_torus_cap(1, payload, loop, corners)
 
 
-def test_a_cap_needs_its_pole_and_two_level_meridians() -> None:
-    assert _cap() is not None
-    assert _cap(pole_phi=gen.E5_CAP_POLE_PHI + 0.1) is None
-    assert _cap(tilt=0.05) is None
-    assert _cap(row=math.nan) is None
+@pytest.mark.parametrize("rim_turn", [math.pi, -math.pi, 1.5 * math.pi])
+def test_a_cap_of_up_to_one_turn_is_read(rim_turn: float) -> None:
+    assert _cap(rim_turn=rim_turn) is not None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"pole": gen.E5_CAP_POLE_PHI + 0.1},
+        {"tilt": 0.05},
+        {"turn": 0.05},
+        {"scale": math.nan},
+        {"rim_turn": 3.0 * math.pi},
+        # Another tube, and a ring torus, which has no pole.
+        {"radii": (gen.E5_CAP_MAJOR, gen.E5_CAP_MINOR + 0.1)},
+        {"radii": (gen.E5_CAP_MINOR, gen.E5_CAP_MAJOR)},
+    ],
+    ids=lambda change: "-".join(change),
+)
+def test_a_cap_that_leaves_its_torus_fails_closed(change: dict) -> None:
+    assert _cap(**change) is None
+
+
+@pytest.mark.parametrize("radius", [1e-308, 5e-324])
+def test_a_radius_near_zero_gives_no_points(radius: float) -> None:
+    """The number of segments is infinite, and nothing may raise."""
+    frame = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+    plane = b"\x80" + struct.pack("<15d", *[0.0] * 3, *frame, *[1.0] * 6)
+    torus = b"\x80" + struct.pack(
+        "<25d", *[0.0] * 3, *frame, 0.0, 0.0, 1.0, 1.0, radius, *[0.0] * 11
+    )
+    arc = b"\x81\x81" + struct.pack("<7d", 0.0, 0.0, 0.0, radius, 0.0, 1.0, 1.0)
+    form = b"\x81\x82" + struct.pack("<6d", 0.0, 0.0, 0.0, 1.0, 0.0, 1.0)
+    records = {
+        1: (e5_planar.PLANE, plane),
+        2: (e5_planar.TORUS, torus),
+        3: (e5_planar.ARC_PCURVE, arc),
+        4: (e5_planar.PCURVE, form),
+    }
+    assert e5_planar._plane_basis(plane) is not None
+    assert e5_planar._torus_basis(torus) is not None
+    assert e5_planar._arc97_points(records, 3, 0.0, 1.0) is None
+    values = {4: 0.0}, {4: 1.0}
+    assert e5_planar._torus_edge_points(records, [4], *values) is None
 
 
 def _records() -> dict[int, tuple[int, bytes]]:

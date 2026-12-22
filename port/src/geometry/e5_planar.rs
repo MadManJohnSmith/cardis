@@ -2973,9 +2973,24 @@ fn torus_edge_points(
 
 type CapMesh = (Vec<[Key; 3]>, Vec<(Key, V3)>);
 
+/// Angle around the tube of a point on the outer side of the torus — the
+/// twin's ``_tube_angle``.  A point off the torus, or on the part of a
+/// spindle torus inside, gives None.
+fn tube_angle(basis: &TorusBasis, point: &V3, limit: f64) -> Option<f64> {
+    let (radial, height) = torus_profile(basis, point);
+    let from_tube = (py_hypot(radial - basis.major, height) - basis.minor).abs();
+    (from_tube <= limit).then(|| height.atan2(radial - basis.major))
+}
+
+/// Are the values all over zero, or all under it?
+fn one_way(values: &[f64]) -> bool {
+    values.iter().all(|&value| value > 0.0) || values.iter().all(|&value| value < 0.0)
+}
+
 /// Triangulate the part of a torus between a parallel and its pole — the
-/// twin's ``_triangulate_torus_cap`` (#1197).  Any loop but one rim arc and
-/// two meridians that meet at the pole fails closed.
+/// twin's ``_triangulate_torus_cap`` (#1197).  Any loop but one rim arc of at
+/// most one turn and two meridians that go straight to the pole on the outer
+/// side fails closed.
 fn triangulate_torus_cap(
     face_id: u32,
     payload: &[u8],
@@ -2985,6 +3000,9 @@ fn triangulate_torus_cap(
     let basis = torus_basis(payload)?;
     let order = cycle_edge_order(&lp.edges)?;
     if order.len() != 3 {
+        return None;
+    }
+    if basis.minor <= basis.major {
         return None;
     }
     let limit = 1e-6 * max_with_one([basis.minor]);
@@ -3019,24 +3037,53 @@ fn triangulate_torus_cap(
     if first.len() != last.len() || first.len() < 2 || rim.len() < 3 {
         return None;
     }
+
+    let tube = first
+        .iter()
+        .map(|entry| tube_angle(&basis, &entry.1, limit))
+        .collect::<Option<Vec<f64>>>()?;
+    let moves: Vec<f64> = tube.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    if !one_way(&moves) {
+        return None;
+    }
+
     let (rim_radius, rim_height) = torus_profile(&basis, &rim[0].1);
+    let mut across: Vec<V3> = Vec::with_capacity(rim.len());
     for (_, point, _) in rim {
         let (radial, height) = torus_profile(&basis, point);
         let on_rim = (radial - rim_radius).abs() <= limit && (height - rim_height).abs() <= limit;
         if !on_rim {
             return None;
         }
+        across.push(std::array::from_fn(|i| {
+            point[i] - basis.origin[i] - rim_height * basis.w_axis[i]
+        }));
     }
+    let turns: Vec<f64> = across
+        .windows(2)
+        .map(|pair| dot3(&basis.w_axis, &cross(&pair[0], &pair[1])).atan2(dot3(&pair[0], &pair[1])))
+        .collect();
+    if !one_way(&turns) || fsum(&turns).abs() > 2.0 * PI * (1.0 + 1e-7) {
+        return None;
+    }
+
     let mut inner: Vec<(Key, V3)> = Vec::new();
     let mut previous: Vec<Key> = vec![first[0].0; rim.len()];
     let mut triangles: Vec<[Key; 3]> = Vec::new();
     for row in 1..first.len() {
         let (radial, height) = torus_profile(&basis, &first[row].1);
-        let (other_radial, other_height) = torus_profile(&basis, &last[row].1);
-        let level = radial > limit
-            && (radial - other_radial).abs() <= limit
-            && (height - other_height).abs() <= limit;
-        if !level {
+        let points: Vec<V3> = across
+            .iter()
+            .map(|side| {
+                std::array::from_fn(|i| {
+                    basis.origin[i] + height * basis.w_axis[i] + side[i] * (radial / rim_radius)
+                })
+            })
+            .collect();
+        let on_meridians = radial > limit
+            && py_dist(&points[0], &first[row].1) <= limit
+            && py_dist(&points[points.len() - 1], &last[row].1) <= limit;
+        if !on_meridians {
             return None;
         }
         let mut current: Vec<Key> = Vec::with_capacity(rim.len());
@@ -3044,15 +3091,9 @@ fn triangulate_torus_cap(
             current.extend(rim.iter().map(|entry| entry.0));
         } else {
             current.push(first[row].0);
-            for (_, rim_point, _) in &rim[1..rim.len() - 1] {
+            for point in &points[1..points.len() - 1] {
                 let key = (KEY_FACE, face_id, inner.len() as u32);
-                let point = std::array::from_fn(|i| {
-                    basis.origin[i]
-                        + height * basis.w_axis[i]
-                        + (rim_point[i] - basis.origin[i] - rim_height * basis.w_axis[i])
-                            * (radial / rim_radius)
-                });
-                inner.push((key, point));
+                inner.push((key, *point));
                 current.push(key);
             }
             current.push(last[row].0);

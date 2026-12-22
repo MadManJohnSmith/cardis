@@ -898,6 +898,8 @@ def _torus_point(
     origin, u_axis, v_axis, w_axis, major, minor = basis
     theta = u / major
     phi = v / minor
+    if not math.isfinite(theta) or not math.isfinite(phi):
+        return None
     ring = major + minor * math.cos(phi)
     axial = minor * math.sin(phi)
     cos_theta, sin_theta = math.cos(theta), math.sin(theta)
@@ -1182,11 +1184,10 @@ def _pcurve96_points(
         delta_phi = abs(dv * (end_parameter - start_parameter)) / minor
         if not math.isfinite(delta_theta) or not math.isfinite(delta_phi):
             return None
-        segments = max(
-            1, math.ceil(max(delta_theta, delta_phi) / _ARC_STEP_RAD - 1e-9)
-        )
-        if segments > MAX_FACE_VERTICES:
+        steps = max(delta_theta, delta_phi) / _ARC_STEP_RAD
+        if steps > MAX_FACE_VERTICES:
             return None
+        segments = max(1, math.ceil(steps - 1e-9))
         points = []
         uv_points = []
         for index in range(segments + 1):
@@ -2571,9 +2572,10 @@ def _arc97_points(
     ):
         return None
     origin, u_axis, v_axis = basis
-    segments = max(1, math.ceil(abs(end_s - start_s) / radius / _ARC_STEP_RAD - 1e-9))
-    if segments > MAX_FACE_VERTICES:
+    steps = abs(end_s - start_s) / radius / _ARC_STEP_RAD
+    if steps > MAX_FACE_VERTICES:
         return None
+    segments = max(1, math.ceil(steps - 1e-9))
     points = []
     for index in range(segments + 1):
         angle = (start_s + (end_s - start_s) * (index / segments)) / radius
@@ -2636,6 +2638,8 @@ def _torus_edge_points(
         if dv != 0.0 or du == 0.0:
             continue
         major, minor = basis[4], basis[5]
+        if not math.isfinite(v0 / minor):
+            return None
         ring = major + minor * math.cos(v0 / minor)
         height = minor * math.sin(v0 / minor)
         for arc_id in form_ids:
@@ -2658,6 +2662,33 @@ def _torus_edge_points(
     return None
 
 
+def _dot(a: Vec3, b: Vec3) -> float:
+    return sum(a[i] * b[i] for i in range(3))
+
+
+def _cross(a: Vec3, b: Vec3) -> Vec3:
+    return (
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    )
+
+
+def _tube_angle(
+    basis: tuple[Vec3, Vec3, Vec3, Vec3, float, float], point: Vec3, limit: float
+) -> float | None:
+    """Angle around the tube of a point on the outer side of the torus.
+
+    The outer side is the part of a spindle torus that faces away from the
+    axis. A point off the torus, or on the part inside, gives None.
+    """
+    radial, height = _torus_profile(basis, point)
+    major, minor = basis[4], basis[5]
+    if not abs(math.hypot(radial - major, height) - minor) <= limit:
+        return None
+    return math.atan2(height, radial - major)
+
+
 def _triangulate_torus_cap(
     face_id: int,
     payload: bytes,
@@ -2676,13 +2707,17 @@ def _triangulate_torus_cap(
     crosses the axis, and the face is bounded by one rim arc and by the two
     meridians from the ends of the rim to that pole. The rows of the
     meridians and the columns of the rim give the grid, whose inner points
-    are on the torus. Any other loop fails closed.
+    are on the torus. Every row stays on the outer side, moves one way along
+    the tube, and ends on the two meridians; the rim turns one way and not
+    more than one turn. Any other loop fails closed.
     """
     basis = _torus_basis(payload)
     order = _cycle_edge_order(loop.edges)
     if basis is None or order is None or len(order) != 3:
         return None
-    origin, _u_axis, _v_axis, w_axis, _major, minor = basis
+    origin, _u_axis, _v_axis, w_axis, major, minor = basis
+    if minor <= major:
+        return None
     limit = 1e-6 * max(1.0, minor)
     poles = [
         vertex
@@ -2701,7 +2736,16 @@ def _triangulate_torus_cap(
     first, rim, last = walk[0], walk[1], walk[2][::-1]
     if len(first) != len(last) or len(first) < 2 or len(rim) < 3:
         return None
+
+    tube = [_tube_angle(basis, point, limit) for _key, point, _uv in first]
+    if None in tube:
+        return None
+    moves = [after - before for before, after in zip(tube, tube[1:], strict=False)]
+    if not (all(move > 0.0 for move in moves) or all(move < 0.0 for move in moves)):
+        return None
+
     rim_radius, rim_height = _torus_profile(basis, rim[0][1])
+    across = []
     for _key, point, _uv in rim:
         radial, height = _torus_profile(basis, point)
         if (
@@ -2709,33 +2753,44 @@ def _triangulate_torus_cap(
             or not abs(height - rim_height) <= limit
         ):
             return None
+        across.append(
+            tuple(point[i] - origin[i] - rim_height * w_axis[i] for i in range(3))
+        )
+    turns = [
+        math.atan2(_dot(w_axis, _cross(before, after)), _dot(before, after))
+        for before, after in zip(across, across[1:], strict=False)
+    ]
+    if not (all(turn > 0.0 for turn in turns) or all(turn < 0.0 for turn in turns)):
+        return None
+    if abs(math.fsum(turns)) > 2.0 * math.pi * (1.0 + 1e-7):
+        return None
+
     inner: dict[tuple[str, int, int], Vec3] = {}
-    pole_key = first[0][0]
-    previous = [pole_key] * len(rim)
+    previous = [first[0][0]] * len(rim)
     triangles: list[tuple[tuple[str, int, int], ...]] = []
     for row in range(1, len(first)):
         radial, height = _torus_profile(basis, first[row][1])
-        other_radial, other_height = _torus_profile(basis, last[row][1])
+        if not radial > limit:
+            return None
+        points = [
+            tuple(
+                origin[i] + height * w_axis[i] + side[i] * (radial / rim_radius)
+                for i in range(3)
+            )
+            for side in across
+        ]
         if (
-            not radial > limit
-            or not abs(radial - other_radial) <= limit
-            or not abs(height - other_height) <= limit
+            not math.dist(points[0], first[row][1]) <= limit
+            or not math.dist(points[-1], last[row][1]) <= limit
         ):
             return None
         if row == len(first) - 1:
             current = [key for key, _point, _uv in rim]
         else:
             current = [first[row][0]]
-            for column in range(1, len(rim) - 1):
+            for point in points[1:-1]:
                 key = ("f", face_id, len(inner))
-                rim_point = rim[column][1]
-                inner[key] = tuple(  # type: ignore[assignment]
-                    origin[i]
-                    + height * w_axis[i]
-                    + (rim_point[i] - origin[i] - rim_height * w_axis[i])
-                    * (radial / rim_radius)
-                    for i in range(3)
-                )
+                inner[key] = point  # type: ignore[assignment]
                 current.append(key)
             current.append(last[row][0])
         for column in range(len(rim) - 1):

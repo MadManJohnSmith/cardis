@@ -5,8 +5,9 @@ sources:
 # dyn-896: the last two parts of #813, one torus head and one unread B-rep stream (2026-12-22)
 
 Issue #1197, child of #813. [dyn-842](2026-12-15-dyn-842-no-e5-topology-verdicts.md)
-left two parts `open`: `NewScrew` (`89fad3db7102`) and `cachete_soporte_mirror`
-(`8497f19a04c4`). The other 16 parts of #813 have a result.
+left four parts `open`. Two of them pass L2 now, `314092359a7c` and `989d0dbbdf54`
+([L2 on all Dev](data/ab-e27f415-943c943-all-dev.csv)). This note is about the other two:
+`NewScrew` (`89fad3db7102`) and `cachete_soporte_mirror` (`8497f19a04c4`).
 
 ## Question
 
@@ -28,8 +29,8 @@ Where is the shape of each part, and can the exporter read it?
 | NewScrew | 89fad3db7102 | triangles | 334 |
 | NewScrew | 89fad3db7102 | closed and manifold | true |
 | NewScrew | 89fad3db7102 | L2 | pass |
-| NewScrew | 89fad3db7102 | display points on the head | 56 |
-| NewScrew | 89fad3db7102 | farthest of them from the torus (mm) | 6.5e-06 |
+| NewScrew | 89fad3db7102 | display points on the head | 8 |
+| NewScrew | 89fad3db7102 | farthest of them from the torus (mm) | 5.3e-06 |
 | cachete_soporte_mirror | 8497f19a04c4 | bytes | 1039244 |
 | cachete_soporte_mirror | 8497f19a04c4 | bytes of CGMGeom | 74527 |
 | cachete_soporte_mirror | 8497f19a04c4 | framed records in CGMGeom | 0 |
@@ -69,8 +70,9 @@ Each face has one loop of three edges:
   values run downward, from the rim to the pole.
 
 The rows of the meridians and the columns of the rim give a grid. Its inner points are on
-the torus. A rim that leaves the torus, a loop with other edges, or meridians that do not
-meet at the pole give no mesh. The limit is the one that the arc of a cylinder has
+the torus. These give no mesh: a rim that leaves the torus or turns more than once, a loop
+with other edges, and meridians that leave the outer side of the tube, turn back or do not
+meet at the pole. The limit is the one that the arc of a cylinder has
 today, 1e-6 of the radius and at least 1e-6 mm. No tolerance changes.
 
 **Check against the file.** The part also stores display points. The builder compares those of the
@@ -92,6 +94,12 @@ to their classes. This part shows more:
 So the stream looks like the E5 body graph with other class numbers. The trailers of its loops and
 parameter records are different, and the E5 reader decodes none of its faces as it is.
 
+**What the scan can miss.** It is `probe_bulk_stream.clusters` over the whole container. It
+counts a run of three records or more, one right after the other, each with a payload of at
+most 1 MiB. So the zero of `CGMGeom` says nothing about a record alone, or a pair.
+`tests/test_issue813_last_two_parts.py` plants records in `CGMGeom` and finds them, up to
+that length.
+
 ## Reproduce
 
 ```sh
@@ -100,7 +108,7 @@ python scripts/triage/build_issue813_last_two_parts.py --check
 ```
 
 `tests/test_e5_torus_cap.py` has a synthetic bolt with this layout: its points are on the
-torus, its volume is the one of the solid, and a rim out of place gives no mesh.
+torus, its volume is the one of the solid, and a rim or a meridian out of place gives no mesh.
 `scripts/fidelity_run.py --fixtures` compares the same bolt with the Rust port. No row of the
 CSV holds that result; `tests/test_port_fidelity.py` runs it in CI.
 
@@ -127,4 +135,5 @@ CSV holds that result; `tests/test_port_fidelity.py` runs it in CI.
 - `docs/evidence/2026-12-13-n251-torus-0xcc.md`
 - `docs/evidence/2026-11-19-bulk-stream.md`
 - `docs/evidence/2026-12-15-dyn-842-no-e5-topology-verdicts.md`
+- `docs/evidence/data/ab-e27f415-943c943-all-dev.csv`, for the two parts that pass now
 - Issues #1197, #813
