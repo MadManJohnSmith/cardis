@@ -756,5 +756,6 @@ id,family,note,issue,date,collision
 882,dyn-882-n429-generic-bspline-fit,docs/evidence/2026-12-22-dyn-882-n429-generic-bspline-fit.md,855,2026-12-22,
 883,dyn-883-seebody-face-chain,docs/evidence/2026-12-22-dyn-883-seebody-face-chain.md,1141,2026-12-22,
 884,dyn-884-stream-pieces,docs/evidence/2026-12-22-dyn-884-stream-pieces.md,1147,2026-12-22,
+885,dyn-885-open-components,docs/evidence/2026-12-22-dyn-885-open-components.md,845,2026-12-22,
 888,dyn-888-sphere-spread,docs/evidence/2026-12-22-dyn-888-sphere-spread.md,822,2026-12-22,
 891,dyn-891-trimmed-mesh-first,docs/evidence/2026-12-22-dyn-891-trimmed-mesh-first.md,1143,2026-12-22,
