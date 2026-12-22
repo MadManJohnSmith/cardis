@@ -31,8 +31,9 @@ The Rust twin has the same three changes.
 
 ## Result
 
-**All 1,381 Dev parts give the same result, and the CPU time of the whole set goes from 1,000
-[derived: sum of cpu_s_before, rounded] to 483 [derived: sum of cpu_s_after, rounded] seconds.** "The same
+**All 1,381 Dev parts give the same result, and the CPU time of the whole set is cut by half**: from
+1,000 [derived: sum of cpu_s_before, rounded] to 483 [derived: sum of cpu_s_after, rounded] seconds.
+"The same
 result" is an equal digest of the full output of `export_mesh_with_faces` (vertices, triangles and
 face groups, in order). The 29 [derived: rows whose digest is an error text] parts that the exporter
 refuses give the same error text on both sides.
