@@ -54,6 +54,7 @@ topology.
 
 from __future__ import annotations
 
+import bisect
 import dataclasses
 import hashlib
 import math
@@ -2942,6 +2943,53 @@ def _reseeded_distance(point: Point, surface: FaceSurface) -> float:
     return _spline_surface_nearest(surface.params, point, span_seeds=True)[3]
 
 
+def _ring_parameters(
+    line: dict, points: Sequence[Point], parameters: list[float], tolerance: float
+) -> list[float] | None:
+    """The parameters of a chain on a line that closes, or ``None``.
+
+    The seam has two parameters, and the nearest one is a matter of rounding.
+    An end on the seam takes the one that leaves every step of the chain at
+    no more than half of the ring: a step the long way round is not the edge.
+    """
+    knots, control = line["knots"], line["control_points"]
+    spans = sorted(set(knots))
+    stops = [
+        low + (high - low) * step / RING_LENGTH_STEPS
+        for low, high in zip(spans, spans[1:])
+        for step in range(RING_LENGTH_STEPS)
+    ] + [spans[-1]]
+    samples = [_evaluate_spline(control, line["degree"], knots, stop) for stop in stops]
+    lengths = [0.0]
+    for before, after in zip(samples, samples[1:]):
+        lengths.append(lengths[-1] + _norm(_sub(after, before)))
+
+    def length(value: float) -> float:
+        index = min(max(bisect.bisect_right(stops, value), 1), len(stops) - 1)
+        low, high = stops[index - 1], stops[index]
+        share = (value - low) / (high - low)
+        return lengths[index - 1] + share * (lengths[index] - lengths[index - 1])
+
+    def choices(point: Point, value: float) -> tuple[float, ...]:
+        on_seam = _norm(_sub(point, control[0])) <= tolerance
+        return (knots[0], knots[-1]) if on_seam else (value,)
+
+    for first in choices(points[0], parameters[0]):
+        for last in choices(points[-1], parameters[-1]):
+            chain = [first, *parameters[1:-1], last]
+            along = [length(value) for value in chain]
+            steps = [after - before for before, after in zip(along, along[1:])]
+            if (min(steps) > 0.0 or max(steps) < 0.0) and (
+                max(map(abs, steps)) <= 0.5 * lengths[-1]
+            ):
+                return chain
+    return None
+
+
+#: Chords per knot span when the length along a closed line is measured.
+RING_LENGTH_STEPS = 16
+
+
 def _line_curve(
     line: dict,
     surface_a: FaceSurface,
@@ -2955,6 +3003,10 @@ def _line_curve(
         if distance > tolerance:
             return None
         parameters.append(value)
+    if _norm(_sub(line["control_points"][0], line["control_points"][-1])) <= tolerance:
+        parameters = _ring_parameters(line, points, parameters, tolerance)
+        if parameters is None:
+            return None
     if parameters[0] > parameters[-1]:
         # The curve runs from start to end, so the line turns around.
         total = line["knots"][0] + line["knots"][-1]

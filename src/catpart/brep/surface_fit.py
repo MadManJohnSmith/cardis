@@ -5661,6 +5661,31 @@ def _merged_stored_normal(left: FaceGroup, right: FaceGroup) -> Point3 | None:
     return left_normal
 
 
+#: A strip of a patch leaves it between the vertices by at most this many times
+#: what the strips beside it do.  In the parts that need it (dyn-899) the
+#: largest ratio is 1.9; a flat 0.5 mm under the top of a dome has 26.
+STRIP_SAG_RATIO = 4.0
+
+
+def _patch_sag(
+    patch: FaceSurface, triangles: list[tuple[Point3, Point3, Point3]]
+) -> float:
+    """How far triangles leave a patch at their centre and at their edges."""
+    middles = {
+        _scale(_add(*sorted(pair)), 0.5)
+        for a, b, c in triangles
+        for pair in ((a, b), (b, c), (c, a))
+    }
+    middles.update(_scale(_add(_add(a, b), c), 1.0 / 3.0) for a, b, c in triangles)
+    return max(
+        (
+            surface_nearest(patch.params, point, span_seeds=True)[3]
+            for point in middles
+        ),
+        default=0.0,
+    )
+
+
 def _strip_on_patch(
     vertices: object,
     strip: FaceGroup,
@@ -5675,7 +5700,9 @@ def _strip_on_patch(
     of its own.  It is a piece of the patch beside it when all its vertices
     are on that patch, every triangle faces the same way, and a chord that
     both share leaves the patch: a planar face, or a cylinder along its
-    ruling, would meet the patch along that straight chord.
+    ruling, would meet the patch along that straight chord.  A flat cut into
+    a domed patch also has its rim on it, but between the vertices it is much
+    farther away than the strips around it (:data:`STRIP_SAG_RATIO`).
     """
     triangles, _refs = _group_triangles(vertices, strip)
     near: dict[Point3, tuple[float, float]] = {}
@@ -5710,6 +5737,21 @@ def _strip_on_patch(
             if (facing > 0.0) != patch.same_sense:
                 return None
     if not leaves:
+        return None
+    used = {_ref_key(ref) for refs in strip.triangles for ref in refs}
+    beside, _refs = _group_triangles(vertices, neighbor)
+    limit = STRIP_SAG_RATIO * max(
+        tol_mm,
+        _patch_sag(
+            patch,
+            [
+                corners
+                for refs, corners in zip(neighbor.triangles, beside)
+                if not used.isdisjoint(map(_ref_key, refs))
+            ],
+        ),
+    )
+    if _patch_sag(patch, triangles) > limit:
         return None
     return dataclasses.replace(
         patch, rms_mm=max(patch.rms_mm, worst), max_mm=max(patch.max_mm, worst)

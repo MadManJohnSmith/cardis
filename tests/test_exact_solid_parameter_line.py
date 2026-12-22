@@ -6,6 +6,7 @@ import pytest
 
 from catpart.brep import exact_solid as es
 from catpart.brep.exact_types import FaceSurface
+from catpart.brep.spline_geometry import surface_evaluate
 
 ROOT_HALF = math.sqrt(0.5)
 STATIONS = [(0.0, 0.0), (40.0, 6.0), (80.0, -9.0), (120.0, 14.0), (160.0, 0.0), (200.0, 5.0)]
@@ -168,3 +169,61 @@ def test_a_refused_corner_on_a_long_tube_is_measured_again():
     assert all(es._seed_on_surfaces((tube,), point, limit) for point in missed)
     x, y, z = missed[0]
     assert not es._seed_on_surfaces((tube,), (x, y, z + 0.01), limit)
+
+
+def _round_tube(side):
+    """A whole tube of radius 5 whose border at x = 0 closes on its seam."""
+    k = 4.0 / 3.0 * math.tan(math.pi / 8.0)
+    ring = [(1.0, 0.0)]
+    for quarter in range(4):
+        c, s = round(math.cos(quarter * math.pi / 2)), round(math.sin(quarter * math.pi / 2))
+        ring += [(c * x - s * y, s * x + c * y) for x, y in ((1.0, k), (k, 1.0), (0.0, 1.0))]
+    return FaceSurface(
+        entity="B_SPLINE_SURFACE_WITH_KNOTS",
+        params={
+            "u_degree": 3,
+            "v_degree": 1,
+            "control_points": tuple(
+                ((0.0, 5.0 * y, 5.0 * z), (side * 10.0, 5.0 * y, 5.0 * z)) for y, z in ring
+            ),
+            "u_knots": (0.0, 1.0, 2.0, 3.0, 4.0),
+            "u_multiplicities": (4, 3, 3, 3, 4),
+            "v_knots": (0.0, 1.0),
+            "v_multiplicities": (2, 2),
+        },
+        same_sense=True,
+        rms_mm=0.0,
+        max_mm=0.0,
+        provenance="decoded",
+    )
+
+
+@pytest.mark.parametrize(
+    ("angles", "expected"),
+    [
+        ((300.0, 360.0), 60.0),
+        ((360.0, 300.0), 60.0),
+        ((0.0, 60.0), 60.0),
+        ((270.0, 300.0, 360.0), 90.0),
+        ((300.0, 330.0, 0.0), 60.0),
+        ((40.0, 100.0), 60.0),
+        ((330.0, 30.0), None),
+    ],
+)
+def test_an_edge_that_ends_on_the_seam_takes_the_short_way(angles, expected):
+    points = [
+        surface_evaluate(_round_tube(1.0).params, angle / 90.0, 0.0) for angle in angles
+    ]
+    curve = _edge(points, _round_tube(1.0), _round_tube(-1.0))
+    if expected is None:
+        assert curve is None  # it crosses the seam: one trimmed line cannot be it
+        return
+    knots = es.expand_knots(curve.knots, curve.multiplicities)
+    samples = [
+        es._evaluate_spline(
+            curve.control_points, 3, knots, knots[0] + (knots[-1] - knots[0]) * step / 64
+        )
+        for step in range(65)
+    ]
+    length = sum(map(math.dist, samples, samples[1:]))
+    assert length == pytest.approx(5.0 * math.radians(expected), rel=0.02)
