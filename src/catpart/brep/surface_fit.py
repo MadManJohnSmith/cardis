@@ -384,6 +384,14 @@ AZIMUTH_DEDUPE_RAD = 1e-3
 CYL_MIN_SENSE_AGREEMENT = 1e-9
 #: A/B switch for N-474 (the "before" arm sets it false).
 CYL_REJECT_UNDECIDED_SENSE = True
+#: N-443: a face with this few vertices can lie on several cylinders inside
+#: the tolerance (two rows of four points admit a second one about a
+#: transverse axis).  Vertex residuals cannot tell them apart, so every seed
+#: is tried and the cylinder closest to the facet edges wins.
+CYL_AMBIGUOUS_POINTS = 16
+#: A/B switches for N-443 (the "before" arm sets both false).
+CYL_RESOLVE_AMBIGUOUS = True
+WHOLE_FACE_BEFORE_SPLIT = True
 
 #: Sentinel distinguishing "not precomputed" from a precomputed ``None``.
 _UNSET = object()
@@ -1593,6 +1601,29 @@ def _circle_confirmation(
     return confirmed, decoded, exact
 
 
+def _facet_sag(
+    triangles: list[tuple[Point3, Point3, Point3]],
+    axis: Point3,
+    center: Point3,
+    radius: float,
+    centroid: Point3,
+) -> float:
+    """Largest distance from a facet edge's midpoint to the cylinder.
+
+    A tessellator keeps its chords close to the surface, so of two cylinders
+    through the same vertices the real one has the smaller sag.
+    """
+
+    worst = 0.0
+    for a, b, c in triangles:
+        for left, right in ((a, b), (b, c), (c, a)):
+            middle = _sub(_scale(_add(left, right), 0.5), centroid)
+            delta = _sub(middle, center)
+            radial = _sub(delta, _scale(axis, _dot(delta, axis)))
+            worst = max(worst, abs(_norm(radial) - radius))
+    return worst
+
+
 def fit_cylinder_group(
     vertices: object,
     group: FaceGroup,
@@ -1613,7 +1644,9 @@ def fit_cylinder_group(
     only the best few reach the five-parameter LM.  Groups above
     :data:`LARGE_GROUP_POINTS` run the LM on a representative subset and
     are verified exactly on every vertex.  A decoded circle match can
-    promote the winner to ``decoded``.
+    promote the winner to ``decoded``.  A face of at most
+    :data:`CYL_AMBIGUOUS_POINTS` vertices tries every seed and, without such
+    a match, takes the cylinder with the smallest :func:`_facet_sag`.
     """
 
     triangles, _refs = _group_triangles(vertices, group)
@@ -1673,6 +1706,7 @@ def fit_cylinder_group(
         if kasa_max <= KASA_PREFILTER_TOL_FACTOR * tol_mm:
             selected.append(seed)
 
+    ambiguous = CYL_RESOLVE_AMBIGUOUS and len(points) <= CYL_AMBIGUOUS_POINTS
     candidates: list[_CylinderFit] = []
     attempts = _seed_search_attempts(selected, scored)
     for seeds_attempt in attempts:
@@ -1733,7 +1767,7 @@ def fit_cylinder_group(
                 candidate, confirmed=confirmed, decoded=decoded
             )
             candidates.append(candidate)
-            if candidate.max_mm <= EARLY_EXIT_MM or decoded:
+            if decoded or (candidate.max_mm <= EARLY_EXIT_MM and not ambiguous):
                 break
         if candidates:
             break
@@ -1750,6 +1784,15 @@ def fit_cylinder_group(
         reverse=True,
     )
     winner = candidates[0]
+    if ambiguous and not (winner.decoded or winner.confirmed):
+        winner = min(
+            candidates,
+            # Two seeds of one cylinder differ by float noise: keep their order.
+            key=lambda fit: round(
+                _facet_sag(triangles, fit.axis, fit.origin, fit.radius, centroid),
+                6,
+            ),
+        )
     return FaceSurface(
         entity="CYLINDRICAL_SURFACE",
         params={
@@ -5699,6 +5742,39 @@ def _merge_groups(
     )
 
 
+def _fit_curved_ladder(
+    vertices: object,
+    group: FaceGroup,
+    axes: object,
+    tol_mm: float,
+) -> FaceSurface | None:
+    """The first of cone, sphere and ring torus that reproduces the group."""
+
+    surface = fit_cone_group(
+        vertices,
+        group,
+        neighbor_axes=axes,
+        tol_mm=tol_mm,
+        expand_neighbor_crosses=False,
+    )
+    if surface is None:
+        surface = fit_sphere_group(
+            vertices, group, tol_mm=tol_mm, _cylinder=None, _cone=None
+        )
+    if surface is None:
+        surface = fit_torus_group(
+            vertices,
+            group,
+            neighbor_axes=axes,
+            tol_mm=tol_mm,
+            expand_neighbor_crosses=False,
+            _cylinder=None,
+            _cone=None,
+            _sphere=None,
+        )
+    return surface
+
+
 def refine_face_groups(
     vertices: object,
     groups: object,
@@ -5715,13 +5791,14 @@ def refine_face_groups(
 
     Pass 1 fits planes; pass 2 fits cylinders to the non-planar groups with
     neighbour-plane seeds.  A group that fits neither and contains an
-    internal dihedral above ``split_angle_deg`` is partitioned along the
-    sharp edges into ``record-subsplit`` components and re-fitted.  After
-    that split pass, a still-unfitted group walks the cp-08a/cp-08b
-    ladder: cone, then sphere, then ring torus.  Doing it after the split
-    keeps every plane/cylinder decision and every record-subsplit
-    boundary of the cp-04 contract byte-identical, and a group that fits
-    a simpler entity is never re-examined as a more complex one.  With
+    internal dihedral above ``split_angle_deg`` walks the cp-08a/cp-08b
+    ladder as a whole: cone, then sphere, then ring torus (N-443).  A coarse
+    mesh of one curved face has such dihedrals too, and each strip of a
+    split torus fits a cone that is not in the model.  Only a group that the
+    ladder leaves unfitted is partitioned along the sharp edges into
+    ``record-subsplit`` components and re-fitted; what is still unfitted
+    after that walks the same ladder.  A group that fits a simpler entity is
+    never re-examined as a more complex one.  With
     ``merge_cosurface`` adjacent groups of the same entity that remain
     aligned after a union refit are folded into ``record-merged`` groups.
 
@@ -5744,6 +5821,17 @@ def refine_face_groups(
     surfaces, adjacency = _fit_all_groups(vertices, current, circles, tol_mm)
 
     split_radians = math.radians(split_angle_deg)
+    if WHOLE_FACE_BEFORE_SPLIT:
+        for index, group in enumerate(current):
+            if surfaces[index] is not None:
+                continue
+            if _split_components(
+                *_group_triangles(vertices, group), split_radians
+            ) is None:
+                continue
+            surfaces[index] = _fit_curved_ladder(
+                vertices, group, _neighbor_axes(adjacency[index], surfaces), tol_mm
+            )
     integer_ids = [
         group.component_id
         for group in current
@@ -5799,37 +5887,7 @@ def refine_face_groups(
         if surfaces[index] is not None:
             continue
         axes = _neighbor_axes(adjacency[index], surfaces)
-        cone = fit_cone_group(
-            vertices,
-            group,
-            neighbor_axes=axes,
-            tol_mm=tol_mm,
-            expand_neighbor_crosses=False,
-        )
-        surfaces[index] = cone
-        if surfaces[index] is not None:
-            continue
-        sphere = fit_sphere_group(
-            vertices,
-            group,
-            tol_mm=tol_mm,
-            _cylinder=None,
-            _cone=None,
-        )
-        surfaces[index] = sphere
-        if surfaces[index] is not None:
-            continue
-        torus = fit_torus_group(
-            vertices,
-            group,
-            neighbor_axes=axes,
-            tol_mm=tol_mm,
-            expand_neighbor_crosses=False,
-            _cylinder=None,
-            _cone=cone,
-            _sphere=sphere,
-        )
-        surfaces[index] = torus
+        surfaces[index] = _fit_curved_ladder(vertices, group, axes, tol_mm)
         if surfaces[index] is not None or rule1_only:
             continue
         surfaces[index] = fit_revolution_group(
@@ -5839,8 +5897,8 @@ def refine_face_groups(
             tol_mm=tol_mm,
             _plane=None,
             _cylinder=None,
-            _cone=cone,
-            _sphere=sphere,
+            _cone=None,
+            _sphere=None,
             _torus=None,
         )
         if surfaces[index] is not None:
