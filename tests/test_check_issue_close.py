@@ -70,7 +70,6 @@ def test_a_merged_pr_closes_and_a_hand_does_not() -> None:
         {"state": "OPEN", "stateReason": "REOPENED"},
         {"stateReason": "NOT_PLANNED"},
         {"stateReason": "DUPLICATE"},
-        {"labels": {"nodes": [{"name": "process"}, {"name": "owner-approved"}]}},
         {"labels": {"nodes": [{"name": "wayfinder:research"}]}},
         {"subIssuesSummary": {"total": 29, "completed": 29}},
         {"closedByPullRequestsReferences": {"nodes": [None, PR_1134]}},

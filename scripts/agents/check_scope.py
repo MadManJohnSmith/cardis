@@ -32,10 +32,18 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import issue_spec  # noqa: E402
 from check_claim_pr import closed_issues  # noqa: E402
-from check_protected_paths import changes, glob_regex, has_label  # noqa: E402
+from check_protected_paths import changes, glob_regex  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 OVERRIDE_LABEL = "scope-override"
+
+
+def has_label(event_path: str | None, name: str) -> bool:
+    if not event_path:
+        return False
+    event = json.loads(Path(event_path).read_text(encoding="utf-8"))
+    labels = (event.get("pull_request") or {}).get("labels") or []
+    return any(label.get("name") == name for label in labels)
 
 
 def out_of_scope(paths: Iterable[str], spec: dict) -> list[str]:

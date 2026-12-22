@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -46,7 +45,6 @@ def check(tmp_path: Path):
         ab: dict[str, str],
         *,
         source: str = "src/catpart/geometry/x.py",
-        labels: tuple[str, ...] = (),
         main_moves: bool = False,
     ) -> int:
         root = tmp_path / "repo"
@@ -60,14 +58,7 @@ def check(tmp_path: Path):
         if ab:
             names = {name.format(base=base[:7], head=head[:7]): text for name, text in ab.items()}
             head = commit(root, {f"docs/evidence/data/{n}": text for n, text in names.items()})
-        event = tmp_path / "event.json"
-        event.write_text(
-            json.dumps({"pull_request": {"labels": [{"name": name} for name in labels]}}),
-            encoding="utf-8",
-        )
-        return guard.main(
-            ["--repo", str(root), "--base", target, "--head", head, "--event", str(event)]
-        )
+        return guard.main(["--repo", str(root), "--base", target, "--head", head])
 
     return _check
 
@@ -82,10 +73,6 @@ def test_other_sources_need_no_ab_file(check) -> None:
 )
 def test_metric_sources_need_one(check, source) -> None:
     assert check({}, source=source) == 1
-
-
-def test_the_owner_label_accepts_an_exception(check) -> None:
-    assert check({}, labels=("owner-approved",)) == 0
 
 
 def test_a_result_with_no_losses_passes(check) -> None:

@@ -8,7 +8,6 @@ rules file and one file per rule, then applies one fixture diff as the head.
 
 from __future__ import annotations
 
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -205,16 +204,10 @@ def test_missing_rules_file_at_the_base_passes(tmp_path: Path, capsys: pytest.Ca
     assert "no docs/agents/protected-paths.txt at" in capsys.readouterr().out
 
 
-def test_owner_approved_label_passes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    root = make_repo(tmp_path / "repo", {"docs/adr/0001-fitness-protocol.md": "# edited\n"})
-    event = tmp_path / "event.json"
-    event.write_text(json.dumps({"pull_request": {"labels": [{"name": "owner-approved"}]}}), encoding="utf-8")
-    assert guard.main(["--repo", str(root), "--event", str(event), "--github-annotations"]) == 0
-    out = capsys.readouterr().out
-    assert "::error file=docs/adr/0001-fitness-protocol.md,title=protected path::" in out
-    other = tmp_path / "other.json"
-    other.write_text(json.dumps({"pull_request": {"labels": []}}), encoding="utf-8")
-    assert guard.main(["--repo", str(root), "--event", str(other)]) == 1
+def test_annotations_are_warnings(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root = make_repo(tmp_path, {"docs/adr/0001-fitness-protocol.md": "# edited\n"})
+    assert guard.main(["--repo", str(root), "--github-annotations"]) == 1
+    assert "::warning file=docs/adr/0001-fitness-protocol.md,title=protected path::" in capsys.readouterr().out
 
 
 def test_malformed_rules_is_a_usage_error(tmp_path: Path) -> None:

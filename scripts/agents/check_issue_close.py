@@ -9,7 +9,6 @@ nothing; what counts is how the issue was closed.  A close stands when:
 * a PR merged into this repo's default branch, or a commit of this repo, closed
   it; or such a PR is linked as closing it and merged after the last reopen;
 * its reason is "not planned" or "duplicate";
-* it has the ``owner-approved`` label (a decision, not a deliverable);
 * it is a wayfinder ticket (any ``wayfinder:*`` label), which is resolved by a
   comment (docs/agents/issue-tracker.md, Resolve);
 * it is an epic and all its sub-issues are closed as completed.
@@ -35,7 +34,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import claim  # noqa: E402
 
 DEFAULT_REPO = "MadManJohnSmith/cardis"
-OWNER_LABEL = "owner-approved"
 QUERY = """
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
@@ -73,8 +71,7 @@ Reopened automatically: this issue was {why}.
 An issue is done when its "Done when" holds on `main`. To close it:
 
 - merge a PR whose body says `Closes #{number}`; or
-- close it as "not planned" if it will not be done; or
-- if it only needed a decision, the owner adds the `owner-approved` label and closes it.
+- close it as "not planned" if it will not be done, or if it only needed a decision; say which in a comment.
 
 Rule: `scripts/agents/check_issue_close.py`.
 """
@@ -95,7 +92,7 @@ def verdict(repository: dict) -> tuple[bool, str]:
     if issue["stateReason"] in ("NOT_PLANNED", "DUPLICATE"):
         return True, f"closed as {issue['stateReason'].lower().replace('_', ' ')}"
     for label in (node["name"] for node in issue["labels"]["nodes"]):
-        if label == OWNER_LABEL or label.startswith("wayfinder:"):
+        if label.startswith("wayfinder:"):
             return True, f"label {label}"
     closed = issue["closed"]["nodes"]
     closer = (closed[0].get("closer") if closed else None) or {}

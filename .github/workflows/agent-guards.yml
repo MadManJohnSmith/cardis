@@ -6,8 +6,8 @@
 # - claim (N-912, #940): the branch's agent holds the issue's live claim and
 #   the issue has no open blocker.
 # - ab-file (N-941, #953): a PR that touches the geometry, brep or exact-step
-#   sources adds an ab-<base7>-<head7>-*.csv with 0 losses; `owner-approved`
-#   accepts an exception. This one runs on every PR.
+#   sources adds an ab-<base7>-<head7>-*.csv with 0 losses. This one runs on
+#   every PR.
 #
 # The checkers run from the PR's base (HEAD^1 of the merge commit), so a PR
 # cannot loosen what judges it. Labelling, or editing the PR body, re-runs
@@ -88,5 +88,4 @@ jobs:
           base="$RUNNER_TEMP/base"
           git worktree add --quiet --detach "$base" HEAD^1
           python "$base/scripts/agents/check_ab_file.py" --repo "$GITHUB_WORKSPACE" \
-            --base HEAD^1 --head HEAD^2 \
-            --event "$GITHUB_EVENT_PATH" --github-annotations
+            --base HEAD^1 --head HEAD^2 --github-annotations
