@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cardis"
-version = "2.0.0.dev0"
+version = "2.0.0a1"
 description = "CARDIS (CAD And Relative Dimensions In Solids): reader for CATIA V5 .CATPart/.CATProduct binaries, built by evidence-driven reverse engineering."
 readme = "README.md"
 requires-python = ">=3.11"
