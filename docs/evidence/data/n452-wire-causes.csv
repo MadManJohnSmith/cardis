@@ -1,0 +1,10 @@
+sha12,bad_faces,surface,brepcheck_status,cause,outcome
+04adbcb7d69e,0,,,none on the base,exact_ok
+2b7d5e73dd24,8,PLANE,BRepCheck_InvalidWire+BRepCheck_SelfIntersectingWire,"near-tangent edge curves still cross about 1 mm from the shared corner after exact re-anchoring; the corner cannot move that far under the 2e-3 mm shift allowance (ADR-0007)",validation_failed
+358626639832,2,CYLINDER+PLANE,BRepCheck_InvalidWire+BRepCheck_SelfIntersectingWire,"one ELLIPSE edge is SameParameter=False: its pcurve on the cylinder is a B-spline approximation 2.4e-7 off the 3D curve, and the writer emits no pcurves",validation_failed
+5eac5773b308,0,,,none on the base,exact_ok
+6a53ddc2d2ca,1,PLANE,BRepCheck_SelfIntersectingWire,"tangent CIRCLE pair: the pcurve ends differ by 4e-8 at the shared vertex",exact_ok
+998e4b3944ca,0,,,none on the base,exact_ok
+b04ed01f8ac3,1,PLANE,BRepCheck_SelfIntersectingWire,"adjacent CIRCLE edges: pcurve ends miss by 6e-7 at the shared vertex",exact_ok
+c0315f35c8a1,1,PLANE,BRepCheck_SelfIntersectingWire,"adjacent CIRCLE/LINE pcurves: ends miss by up to 4e-7, 8 pairs flagged",exact_ok
+e4f41b6c48e1,3,PLANE,BRepCheck_SelfIntersectingWire,"adjacent CIRCLE pcurves miss by up to 8e-7 at shared vertices",exact_ok
