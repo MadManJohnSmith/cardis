@@ -77,6 +77,46 @@ def test_check_sh_runs_the_registry() -> None:
     assert not hand, "add evidence checks to scripts/triage/checks.toml, not check.sh"
 
 
+def _workflow(name: str) -> list[str]:
+    """The lines of a workflow, without comments."""
+    text = (ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+    return [line.strip() for line in text.splitlines() if not line.lstrip().startswith("#")]
+
+
+def test_nightly_workflow_runs_the_registry() -> None:
+    lines = _workflow("evidence-nightly.yml")
+    assert "schedule:" in lines
+    assert any("scripts/triage/checks_registry.py run --report" in line for line in lines)
+
+
+def test_ci_runs_the_registry() -> None:
+    assert any("scripts/triage/checks_registry.py run" in line for line in _workflow("ci.yml"))
+
+
+def test_run_reports_each_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    good, bad = tmp_path / "good.py", tmp_path / "bad.py"
+    good.write_text("print('fine')\n", encoding="utf-8")
+    bad.write_text("print('row 3 of `x.csv` differs')\nraise SystemExit(1)\n", encoding="utf-8")
+    entries = [cr.Entry(str(p), corpus_free=True, status="green") for p in (good, bad)]
+    monkeypatch.setattr(cr, "load", lambda: entries)
+    out = tmp_path / "report.md"
+
+    assert cr.main(["run", "--jobs", "1", "--report", str(out)]) == 1
+    assert out.read_text(encoding="utf-8") == (
+        "1 registry failure(s) in 2 checks:\n\n"
+        f"- `{bad} --check`: `exit 1: row 3 of 'x.csv' differs`\n"
+    )
+
+    entries.pop()
+    assert cr.main(["run", "--jobs", "1", "--report", str(out)]) == 0
+    assert out.read_text(encoding="utf-8") == "All 1 registry checks passed.\n"
+
+
+def test_report_keeps_each_line_short() -> None:
+    text = cr.report(2, {"tracked files changed during the run": " M docs/a.csv" * 1000})
+    assert len(text.splitlines()[-1]) < 300
+
+
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
