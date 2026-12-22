@@ -1052,7 +1052,6 @@ fn parse_049_record(
 /// **no count table**, followed directly by the refs (the normal-less
 /// twin of :fn:`parse_049_record`). The width vote and exact-tiling
 /// boundary are the short-form law's.
-#[allow(clippy::too_many_arguments)]
 fn parse_041_record(
     data: &[u8],
     o: usize,
