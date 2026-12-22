@@ -43,7 +43,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "docs/evidence/data"
 MANIFEST = ROOT / "manifests/corpus-manifest.csv"
-AB_CSV = DATA / "dyn-857-l2-ab.csv"
+AB_CSV = DATA / "ab-e9625c2-6aa09b1-all-dev.csv"
 
 PARTS_CSV = DATA / "dyn-857-e5-catttrscont-parts.csv"
 CONTAINERS_CSV = DATA / "dyn-857-e5-catttrscont-containers.csv"

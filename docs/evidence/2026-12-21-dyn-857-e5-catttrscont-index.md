@@ -4,7 +4,7 @@ sources:
   - docs/evidence/data/dyn-857-e5-catttrscont-containers.csv
   - docs/evidence/data/dyn-857-e5-catttrscont-claims.csv
   - docs/evidence/data/dyn-857-e5-catttrscont-refusals.csv
-  - docs/evidence/data/dyn-857-l2-ab.csv
+  - docs/evidence/data/ab-e9625c2-6aa09b1-all-dev.csv
 ---
 # dyn-857: the E5 index reads CATTTRSCont when CATPrtCont is empty (2026-12-21)
 
@@ -33,7 +33,7 @@ merge; the claim table measures that no Dev part carries records in both.
 
 The census walks every storage block of every Dev part, counts admitted
 `e5 0d` records per container, and rebuilds the E5 index and the planar mesh
-before (`CATPrtCont` only) and after (fallback). The L2 A/B over all Dev parts is `docs/evidence/data/dyn-857-l2-ab.csv` (R-EXPORT seam, L2 gate; the sample and the command are finalized on the merge commit).
+before (`CATPrtCont` only) and after (fallback). The L2 A/B over all Dev parts is `docs/evidence/data/ab-e9625c2-6aa09b1-all-dev.csv` (R-EXPORT seam, L2 gate), written by `scripts/agents/ab_run.py --base origin/main --head <sha> --sample all-dev --level l2 --runner vm`.
 
 ```sh
 .venv/bin/python scripts/triage/build_dyn857_e5_catttrscont_index.py --list > /tmp/parts.txt
@@ -107,7 +107,7 @@ A/B reopens the rule.
 - `docs/evidence/data/dyn-857-e5-catttrscont-containers.csv` (one row per container)
 - `docs/evidence/data/dyn-857-e5-catttrscont-claims.csv` (claim rows, ADR-0009 labels)
 - `docs/evidence/data/dyn-857-e5-catttrscont-refusals.csv` (record classes of the parts that gain an index from `CATTTRSCont` and do not mesh)
-- `docs/evidence/data/dyn-857-l2-ab.csv` (all-dev L2 A/B)
+- `docs/evidence/data/ab-e9625c2-6aa09b1-all-dev.csv` (all-dev L2 A/B)
 - `scripts/triage/build_dyn857_e5_catttrscont_index.py`
 - `scripts/agents/ab_run.py`
 - `manifests/corpus-manifest.csv`

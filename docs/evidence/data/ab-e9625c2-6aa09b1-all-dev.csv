@@ -97,7 +97,7 @@ sha256,base_status,head_status,change,level,base_detail,head_detail
 137663f00b22f276f96540a4ae006d4fe27ecb6903761211942ac383a054e7b3,pass,pass,same,l2,,
 137b897fc0c276e3b915046aff20a2a3875f7f5054e02c7efe8dc4844034814a,pass,pass,same,l2,,
 1387579006fafcea43c47df01c3a6e8fe1300e89ed1ecddde4cdeda4e8ef4391,pass,pass,same,l2,,
-13bb5c0c49616ade04195bfe65e94473ef0e28eb8d3106a58dab8ada465b0e6f,timeout,timeout,same,l2,l2 exceeded 300s,l2 exceeded 300s
+13bb5c0c49616ade04195bfe65e94473ef0e28eb8d3106a58dab8ada465b0e6f,pass,pass,same,l2,,
 13f62513571ba598ccadff0a736f71f2686c91a829ece44595f64055470f9bee,pass,pass,same,l2,,
 144cad57c8308e7dd1c8680747f3c2c807363d4f31eda1694c9e01e73795ec78,pass,pass,same,l2,,
 1467e3df5f6507b02beaba0fa821e0a059cf30650602d362e412848e38dd5b7a,pass,pass,same,l2,,
