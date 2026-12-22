@@ -2,12 +2,10 @@
 
 Entry point for agents: `docs/agents/START.md`.
 
-## Agent & Subagent Rules
+## Subagents
 
-### Subagent Spawning Constraint (CRITICAL)
-- **Do NOT spawn headless background subagents (`invoke_subagent`)**: Headless subagents do not provide UI cards in T3 Code, cannot be monitored or supervised in real time by the user, and do not provide wake notifications.
-- **Execute directly in the active thread**: All orchestration, implementation, debugging, verification, and documentation work must be carried out directly in the main thread so the user has full transparency, oversight, and control.
-- **Delegation only upon explicit user instruction**: If the user explicitly asks for delegated child tasks, use visible T3 Code tasks (`delegate_task` / `t3_thread_launch`) with dedicated cards, never unmonitored background subagents.
+- Work in the active thread, where the user can follow it, unless they ask for delegation or a swarm.
+- When they do, start each child with T3 Code's `delegate_task` and `isolation: "worktree"`, one issue per child, and follow `docs/agents/swarm-brief.md`. That gives the child a card the user can open and a checkout of its own. Your harness's native subagent tool gives neither, so leave it unused here.
 
 ## Build VM
 
