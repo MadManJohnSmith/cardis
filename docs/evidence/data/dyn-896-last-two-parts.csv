@@ -18,6 +18,7 @@ cachete_soporte_mirror,ddce38267168,faces with one surface and its loops,614
 cachete_soporte_mirror,ddce38267168,loops,691
 cachete_soporte_mirror,ddce38267168,edges,1802
 cachete_soporte_mirror,ddce38267168,vertices,1186
+cachete_soporte_mirror,ddce38267168,reference lists of these four classes that do not parse,0
 cachete_soporte_mirror,ddce38267168,references of these four classes,19364
 cachete_soporte_mirror,ddce38267168,references that name a record,19358
 cachete_soporte_mirror,ddce38267168,faces on a plane,379

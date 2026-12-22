@@ -46,6 +46,36 @@ def _paths() -> None:
         sys.path.insert(0, str(path))
 
 
+def _framed_references(payload: bytes) -> list[int] | None:
+    """The reference list of a framed record, or None when it does not parse.
+
+    A tag of 0x80 or more is the id itself.  Else its bits 0x08, 0x10 and 0x20
+    say which of the three low bytes of the id follow; the others are zero.
+    ``e5_planar._reference_token`` reads five of the seven forms, and not
+    0x20 and 0x28.
+    """
+    if not payload or payload[0] < 0x80:
+        return None
+    refs = []
+    offset = 1
+    for _ in range(payload[0] - 0x80):
+        if offset >= len(payload):
+            return None
+        tag = payload[offset]
+        offset += 1
+        if tag >= 0x80:
+            refs.append(tag - 0x80)
+            continue
+        shifts = [shift for bit, shift in ((8, 0), (16, 8), (32, 16)) if tag & bit]
+        if tag & ~0x38 or not shifts or offset + len(shifts) > len(payload):
+            return None
+        refs.append(
+            sum(payload[offset + i] << shift for i, shift in enumerate(shifts))
+        )
+        offset += len(shifts)
+    return refs
+
+
 def _display_points(points: list[float], body) -> set[tuple[float, float, float]]:
     """The file's own display points that are inside the box of the body.
 
@@ -136,18 +166,20 @@ def measure_mirror(data: bytes) -> dict[str, str]:
                             bytes(data[frame.payload : frame.end]),
                         )
     classes = collections.Counter(record_class for record_class, _ in records.values())
-    references = resolved = whole = 0
+    references = resolved = whole = unread = 0
     surfaces = collections.Counter()
     for record_class, payload in records.values():
         if record_class not in (FACE, LOOP, EDGE, VERTEX):
             continue
-        parsed = e5_planar._references(payload)
-        assert parsed is not None
-        known = [ref in records for ref in parsed[0]]
+        refs = _framed_references(payload)
+        if refs is None:
+            unread += 1
+            continue
+        known = [ref in records for ref in refs]
         references += len(known)
         resolved += sum(known)
         if record_class == FACE and all(known):
-            kinds = [records[ref][0] for ref in parsed[0]]
+            kinds = [records[ref][0] for ref in refs]
             whole += kinds[1:] != [] and set(kinds[1:]) == {LOOP}
             surfaces[kinds[0]] += 1
     planes = [
@@ -168,6 +200,7 @@ def measure_mirror(data: bytes) -> dict[str, str]:
         "loops": str(classes[LOOP]),
         "edges": str(classes[EDGE]),
         "vertices": str(classes[VERTEX]),
+        "reference lists of these four classes that do not parse": str(unread),
         "references of these four classes": str(references),
         "references that name a record": str(resolved),
         "faces on a plane": str(surfaces[FRAME_PLANE]),

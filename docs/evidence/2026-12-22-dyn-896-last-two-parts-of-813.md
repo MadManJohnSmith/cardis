@@ -41,6 +41,7 @@ Where is the shape of each part, and can the exporter read it?
 | cachete_soporte_mirror | ddce38267168 | loops | 691 |
 | cachete_soporte_mirror | ddce38267168 | edges | 1802 |
 | cachete_soporte_mirror | ddce38267168 | vertices | 1186 |
+| cachete_soporte_mirror | ddce38267168 | reference lists of these four classes that do not parse | 0 |
 | cachete_soporte_mirror | ddce38267168 | references of these four classes | 19364 |
 | cachete_soporte_mirror | ddce38267168 | references that name a record | 19358 |
 | cachete_soporte_mirror | ddce38267168 | faces on a plane | 379 |
@@ -81,9 +82,10 @@ The [bulk-stream note](2026-11-19-bulk-stream.md) framed these records and gave 
 to their classes. This part shows more:
 
 - The token after the length is the id of the record, and no id repeats.
-- The reference lists are the ones of the E5 dialect. A face (`0x5f`) names a surface and
-  its loops, a loop (`0x62`) names p-curves and edges, an edge (`0x5e`) names a curve, two
-  vertices and two parameter records.
+- The reference lists are the ones of the E5 dialect, where three bits of a tag say which
+  bytes of the id follow. The builder reads all seven forms, and `e5_planar` five of them.
+- A face (`0x5f`) names a surface and its loops, a loop (`0x62`) names p-curves and edges,
+  an edge (`0x5e`) names a curve, two vertices and two parameter records.
 - Plane (`0x27`) and cylinder (`0x28`) records have the bytes of the E5 `0xc8` and `0xc9`
   records, and the E5 laws read every one of them.
 
