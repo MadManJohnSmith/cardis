@@ -207,6 +207,10 @@ VALID_VARIANTS = (
     "geometry-u16be-facets",
     "geometry-degenerate-cross",
     "geometry-second-store-exports",
+    # The writer lists a facet of a clean store twice (#1196): the
+    # stage-15 dedup solves the first, and declines the second.
+    "geometry-relisted-facet",
+    "geometry-relisted-facet-fin",
     # Exact B-spline surface fallback (2026-11-19): a CATPrtCont block
     # with one a5 03 34 degree-5 C2 surface record and no facet store —
     # the export path tessellates it (surface-head/tessellation notes).
@@ -448,6 +452,10 @@ GEOMETRY_VARIANTS = (
     "geometry-u16be-facets",
     "geometry-degenerate-cross",
     "geometry-second-store-exports",
+    # The writer lists a facet of a clean store twice (#1196): the
+    # stage-15 dedup solves the first, and declines the second.
+    "geometry-relisted-facet",
+    "geometry-relisted-facet-fin",
     "geometry-surface-bspline",
     "geometry-surface-patch",
     "geometry-surface-patch-rational",
@@ -2770,6 +2778,14 @@ def _geometry_store(variant: str) -> bytes:
             body_parts.append(rec)
         else:
             body_parts.append(_facet_record(marker, normal, refs, width=facet_width))
+    if variant in ("geometry-relisted-facet", "geometry-relisted-facet-fin"):
+        # The z=0 strip (4, 0, 6, 2) emits (4,0,6); this second record
+        # emits (6,0,4), so the edges of that facet have three uses.
+        body_parts.append(_facet_record(0x42, None, (6, 0, 4)))
+    if variant == "geometry-relisted-facet-fin":
+        # A fin on the edge {4, 0}, across the box: without the copy that
+        # edge still has three uses.
+        body_parts.append(_facet_record(0x42, None, (0, 4, 7)))
     if variant == "geometry-open-shell":
         # A well-formed 0x41 triangle-list record (F9 byte law n == 3*ty)
         # whose single loop repeats one rank: the strip reading is

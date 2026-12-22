@@ -743,6 +743,7 @@ id,family,note,issue,date,collision
 851,dyn-851-n462-ledstrips-export-profile,docs/evidence/2026-12-17-dyn-851-n462-ledstrips-export-profile.md,873,2026-12-17,
 852,dyn-852-n305-srf07-extrusion-store,docs/evidence/2026-12-17-dyn-852-n305-srf07-extrusion-store.md,831,2026-12-17,
 853,dyn-853-n301-srf08-nurbs-surface,docs/evidence/2026-12-17-dyn-853-n301-srf08-nurbs-surface.md,827,2026-12-17,
+854,dyn-854-n308-top02-lump-grouping,docs/evidence/2026-12-17-dyn-854-n308-top02-lump-grouping.md,,2026-12-17,
 855,dyn-855-n231-dyn168-waiver-palmdown5motors2,docs/evidence/2026-12-18-dyn-855-n231-dyn168-waiver-palmdown5motors2.md,814,2026-12-18,
 857,dyn-857-e5-catttrscont-index,docs/evidence/2026-12-21-dyn-857-e5-catttrscont-index.md,1144,2026-12-21,
 858,dyn-858-face-gp-law,docs/evidence/2026-12-21-dyn-858-face-gp-law.md,1119,2026-12-21,
@@ -755,3 +756,4 @@ id,family,note,issue,date,collision
 881,dyn-881-n480-export-failed-l2-exact-side,docs/evidence/2026-12-19-dyn-881-n480-export-failed-l2-exact-side.md,881,2026-12-19,
 882,dyn-882-n429-generic-bspline-fit,docs/evidence/2026-12-22-dyn-882-n429-generic-bspline-fit.md,855,2026-12-22,
 883,dyn-883-seebody-face-chain,docs/evidence/2026-12-22-dyn-883-seebody-face-chain.md,1141,2026-12-22,
+895,dyn-895-clean-store-dedup,docs/evidence/2026-12-22-dyn-895-clean-store-dedup.md,1196,2026-12-22,

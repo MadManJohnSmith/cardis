@@ -1,0 +1,14 @@
+variant,exports,not_manifold_before,solved,declined,no_repeated_facet,not_manifold_after
+geometry,135,55,44,2,9,11
+geometry-degenerate-cross,129,56,43,3,10,13
+geometry-open-shell,143,50,45,2,3,5
+geometry-othercontainer-behind-empty-stdcont,130,52,44,3,5,8
+geometry-othercontainer-store,144,60,48,4,8,12
+geometry-padded-tail,123,47,39,4,4,8
+geometry-relisted-facet,132,132,122,10,0,10
+geometry-relisted-facet-fin,116,116,0,116,0,116
+geometry-second-store-exports,130,62,49,3,10,13
+geometry-seebody-store,121,44,38,1,5,6
+geometry-stdcont-precedence,123,22,15,1,6,7
+geometry-u16be-facets,148,74,60,4,10,14
+geometry-xdoclink-store,146,57,49,3,5,8

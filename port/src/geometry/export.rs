@@ -84,7 +84,7 @@ use serde::Serialize;
 
 use std::collections::BTreeMap;
 
-use super::composite::{CompositeDecode, CompositeInfo};
+use super::composite::{CompositeDecode, CompositeInfo, UnorderedDedup};
 use super::errors::{
     ExportError, IO_ERROR, MISSING_GEOMETRY_STORE, NO_EVALUABLE_SURFACE, UNDECODED_VARIANT,
     UNREADABLE_FILE,
@@ -1866,9 +1866,25 @@ fn export_store(
             ),
         );
     }
-    let soup = facets::decode_soup(&flat, &lex, &scan);
+    let mut soup = facets::decode_soup(&flat, &lex, &scan);
 
-    let mut warnings: Vec<Warning> = Vec::new();
+    // No guard looks at the short records of a clean store, so a facet that
+    // the file lists twice reaches the mesh twice.  The composite route's
+    // stage-15 law applies here too: it acts only on a mesh that is not
+    // manifold, and only when the result is manifold (#1196).
+    let mut stats = mesh::mesh_stats(&soup.triangles);
+    let mut dedup = UnorderedDedup::Untouched;
+    if !stats.manifold {
+        (soup.triangles, dedup) = composite::dedup_unordered(soup.triangles, &flat, &[]);
+        if let UnorderedDedup::Dropped(_) = dedup {
+            stats = mesh::mesh_stats(&soup.triangles);
+        }
+    }
+    let mut warnings = match dedup {
+        UnorderedDedup::Untouched => Vec::new(),
+        UnorderedDedup::Dropped(dropped) => dedup_warnings(Some(dropped), None),
+        UnorderedDedup::Declined(found) => dedup_warnings(None, Some(found)),
+    };
     if soup.degenerate_skipped > 0 {
         warnings.push(Warning {
             class: WARN_DEGENERATE.to_string(),
@@ -1905,7 +1921,6 @@ fn export_store(
         }
     }
 
-    let stats = mesh::mesh_stats(&soup.triangles);
     if !soup.triangles.is_empty() && stats.boundary_edges > 0 {
         warnings.push(Warning {
             class: WARN_OPEN_SHELL.to_string(),
@@ -2055,6 +2070,45 @@ fn unrouted_element_space(
         Ok(outcome) => Ok(outcome),
         Err(_) => Err(original),
     }
+}
+
+/// The outcome of the stage-15 dedup, as warnings of the export summary.
+fn dedup_warnings(dropped: Option<u32>, declined: Option<u32>) -> Vec<Warning> {
+    let mut warnings = Vec::new();
+    if let Some(dropped) = dropped {
+        warnings.push(Warning {
+            class: WARN_DEDUP.to_string(),
+            detail: format!(
+                "{dropped} duplicate \
+                 triangles dropped under the unordered-triangle dedup \
+                 law (#34, stage-15 2026-11-13, review F1 family; \
+                 COORDINATE identity 2026-11-18): the same three vertex \
+                 POSITIONS re-written from a second record/loop or by a \
+                 later rep re-listing an earlier rep's facet (opposite \
+                 winding or a disjoint index space — the writer \
+                 re-listed the facet; territory overlap 0); the emitted \
+                 mesh was not-manifold and the deduplicated mesh is \
+                 manifold, so the later copies dropped (the earliest \
+                 emission unit's copy kept; the drop is area-preserving \
+                 by construction — identical coordinates, identical \
+                 area; degenerate skips untouched)"
+            ),
+        });
+    }
+    if let Some(declined) = declined {
+        warnings.push(Warning {
+            class: WARN_DEDUP_DECLINED.to_string(),
+            detail: format!(
+                "{declined} duplicate \
+                 triangles found (the review F1 mechanism) but their \
+                 removal leaves the mesh not-manifold — the dedup \
+                 declined fail-closed and the emitted triangles are \
+                 kept verbatim (the over-use joins distinct triangles; \
+                 the L2 gate records not-manifold)"
+            ),
+        });
+    }
+    warnings
 }
 
 /// The twin's
@@ -2263,39 +2317,10 @@ fn export_composite_store(
             ),
         });
     }
-    if let Some(dropped) = info.unordered_dedup_dropped {
-        warnings.push(Warning {
-            class: WARN_DEDUP.to_string(),
-            detail: format!(
-                "{dropped} duplicate \
-                 triangles dropped under the unordered-triangle dedup \
-                 law (#34, stage-15 2026-11-13, review F1 family; \
-                 COORDINATE identity 2026-11-18): the same three vertex \
-                 POSITIONS re-written from a second record/loop or by a \
-                 later rep re-listing an earlier rep's facet (opposite \
-                 winding or a disjoint index space — the writer \
-                 re-listed the facet; territory overlap 0); the emitted \
-                 mesh was not-manifold and the deduplicated mesh is \
-                 manifold, so the later copies dropped (the earliest \
-                 emission unit's copy kept; the drop is area-preserving \
-                 by construction — identical coordinates, identical \
-                 area; degenerate skips untouched)"
-            ),
-        });
-    }
-    if let Some(declined) = info.unordered_dedup_declined {
-        warnings.push(Warning {
-            class: WARN_DEDUP_DECLINED.to_string(),
-            detail: format!(
-                "{declined} duplicate \
-                 triangles found (the review F1 mechanism) but their \
-                 removal leaves the mesh not-manifold — the dedup \
-                 declined fail-closed and the emitted triangles are \
-                 kept verbatim (the over-use joins distinct triangles; \
-                 the L2 gate records not-manifold)"
-            ),
-        });
-    }
+    warnings.extend(dedup_warnings(
+        info.unordered_dedup_dropped,
+        info.unordered_dedup_declined,
+    ));
     if info.stage == "identity-multiregion" {
         warnings.push(Warning {
             class: WARN_MULTIREGION.to_string(),
