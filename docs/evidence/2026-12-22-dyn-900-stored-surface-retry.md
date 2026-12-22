@@ -52,7 +52,7 @@ machine does not have them. Neither are a few of the largest files, whose run ha
 | before: unfitted-faces, after: unfitted-faces | 172 |
 | parts that the second try emits | 71 |
 | of them, with surfaces in the E5 records | 48 |
-| of them, with surfaces in the framed records | 23 |
+| of them, with surfaces in the framed records | 23 [derived: rows with framed_surfaces over 0] |
 | faces of those parts on a stored surface | 4135 |
 | faces where another stored surface also fits | 0 |
 | largest distance from one of them to its surface (mm) | 4.3e-04 |

@@ -188,7 +188,11 @@ def build() -> list[tuple[str, str]]:
     lines += [
         ("parts that the second try emits", len(second)),
         ("of them, with surfaces in the E5 records", sum(r["e5_surfaces"] != "0" for r in second)),
-        ("of them, with surfaces in the framed records", sum(r["framed_surfaces"] != "0" for r in second)),
+        (
+            "of them, with surfaces in the framed records",
+            f"{sum(r['framed_surfaces'] != '0' for r in second)}"
+            " [derived: rows with framed_surfaces over 0]",
+        ),
         ("faces of those parts on a stored surface", sum(int(r["stored_faces"]) for r in second)),
         (
             "faces where another stored surface also fits",
