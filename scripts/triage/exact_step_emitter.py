@@ -634,7 +634,7 @@ def emit_exact_step(
     needs ``use_store_circles`` and the A/B arm
     ``emit_exact_step_no_store_faces`` turns it off.
     ``use_stored_surfaces`` (default on, #1202) runs a part again with the
-    exact surfaces of its E5 records when the first run ends in one of
+    exact surfaces that the file stores when the first run ends in one of
     :data:`STORED_SURFACE_RETRY`.  The second result counts only when it is
     not a refusal, and the metadata says how it ended; the A/B arm ``emit_exact_step_no_stored_surfaces`` turns
     it off.

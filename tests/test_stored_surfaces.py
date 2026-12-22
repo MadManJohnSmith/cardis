@@ -8,6 +8,7 @@ import struct
 import sys
 from pathlib import Path
 
+import fixtures_gen as gen
 import pytest
 
 from catpart.brep import stored_surfaces as stored
@@ -117,6 +118,80 @@ def test_a_sphere_record_has_axes_as_long_as_its_radius(monkeypatch) -> None:
     assert sphere.params == {"center": (1.0, 0.0, 0.0), "radius": 3.0}
     assert sphere.distance((1.0, 0.0, 3.5)) == pytest.approx(0.5)
     assert sphere.normal((1.0, 2.0, 0.0)) == pytest.approx((0.0, 1.0, 0.0))
+
+
+def _framed(record_class: int, payload: bytes, width: int = 1) -> bytes:
+    head = bytes((0xB1 + width, 0x03, record_class, len(payload)))
+    return head + b"\x05" * width + payload
+
+
+def _compact_cylinder(absent: int, axes: tuple[float, ...], tail: bytes) -> bytes:
+    limits = (2.0, 0.0, 4.0 * math.pi, -9.0, 9.0)
+    return (
+        struct.pack("<3d", 1.0, 2.0, 3.0)
+        + bytes((absent,))
+        + struct.pack(f"<{len(axes) + 5}d", *axes, *limits)
+        + tail
+    )
+
+
+@pytest.mark.parametrize(
+    ("absent", "axes", "axis"),
+    [
+        (0b101110, (1.0, 1.0), (0.0, 0.0, 1.0)),
+        (0b011101, (1.0, 1.0), (1.0, 0.0, 0.0)),
+        (0b001001, (0.6, 0.8, 0.8, -0.6), (-1.0, 0.0, 0.0)),
+        (0b000000, (1.0, 0.0, 0.0, 0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
+    ],
+)
+@pytest.mark.parametrize("tail", [b"\x07", b"\x03" + struct.pack("<d", 5.0)])
+def test_a_compact_cylinder_leaves_out_the_zeros_of_its_axes(
+    absent: int, axes: tuple[float, ...], axis: tuple[float, ...], tail: bytes
+) -> None:
+    payload = stored._compact_cylinder(_compact_cylinder(absent, axes, tail))
+    assert payload is not None
+    surface = stored._stored_surface(e5_planar.CYLINDER, payload)
+    assert surface is not None
+    assert surface.axis == pytest.approx(axis)
+    assert surface.origin == (1.0, 2.0, 3.0)
+    assert surface.params["radius"] == 2.0
+
+
+def test_a_compact_cylinder_of_another_length_is_refused() -> None:
+    whole = _compact_cylinder(0b101110, (1.0, 1.0), b"\x07")
+    for payload in (whole[:-1], whole + b"\x07", whole[:20], b"\xff" * len(whole)):
+        assert stored._compact_cylinder(payload) is None
+
+
+def test_the_framed_records_of_the_part_stream_are_read() -> None:
+    angle = math.atan2(1.0, 0.5)
+    frames = [
+        _framed(0x28, _compact_cylinder(0b101110, (1.0, 1.0), b"\x07")),
+        _framed(0x28, _cylinder(3.0) + bytes(8), width=4),
+        _framed(0x29, _cone(angle, 2.0)[1:]),
+        _framed(0x2A, _sphere(4.0)[1:], width=3),
+        _framed(0x2B, _torus(5.0, 1.0)),
+        # Not a torus: the header is there, and the law of the class says no.
+        _framed(0x2B, bytes(200)),
+    ]
+    noise = b"\x00" * 40
+    data = gen.build_catpart(
+        header_dword=0x0000_0100,
+        payload=gen.storage_property_block(b"CATPrtCont", b"CATContainer")
+        + noise
+        + noise.join(frames)
+        + noise,
+        pad_before_table=0x600,
+    )
+    found = stored.read_stored_surfaces(data)
+    assert [surface.entity for surface in found] == [
+        "CYLINDRICAL_SURFACE",
+        "CYLINDRICAL_SURFACE",
+        "CONICAL_SURFACE",
+        "SPHERICAL_SURFACE",
+        "TOROIDAL_SURFACE",
+    ]
+    assert [surface.params.get("radius") for surface in found] == [2.0, 3.0, 2.0, 4.0, None]
 
 
 @pytest.mark.parametrize("start", [0.0, -1.5])

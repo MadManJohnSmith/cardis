@@ -8,44 +8,51 @@ Issue #1202, child of #846.
 
 ## Question
 
-Many Dev parts hold the exact cylinders, cones, spheres and tori of the model in their E5 records.
-`catpart.geometry.e5_planar` reads them for the mesh. The exact STEP route does not look at
-them: the ladder of `surface_fit` finds each surface again from the vertices. When that ends
-in a refusal, do the stored surfaces close the part?
+Many Dev parts hold the exact cylinders, cones, spheres and tori of the model. The exact STEP
+route does not look at them: the ladder of `surface_fit` finds each surface again from the
+vertices. When that ends in a refusal, do the stored surfaces close the part?
 
 ## Method
 
-- `src/catpart/brep/stored_surfaces.py` reads the cylinder (`0xc9`), cone (`0xca`),
-  sphere (`0xcb`) and ring torus (`0xcc`) records. The sphere law is the one of dyn-888 (#822).
+`src/catpart/brep/stored_surfaces.py` reads them in two places:
+
+- **The E5 records:** cylinder (`0xc9`), cone (`0xca`), sphere (`0xcb`, with the law of dyn-888
+  in #822) and ring torus (`0xcc`). The mesh reader already uses three of them.
+- **The length-framed records of `CATPrtCont`:** the classes `0x28`, `0x29`, `0x2a` and `0x2b`,
+  which no route read. The laws are the E5 ones.
+
+Then, only after `unfitted-faces` or `edge-spline-exceeded`:
+
 - A face takes the stored surface that is closest to all its vertices, if each one is within
   the `tol_mm` of today, 1e-3 mm. A flat face stays a plane. The other faces go to the ladder.
-- `emit_exact_step` does this only after `unfitted-faces` or `edge-spline-exceeded`, and keeps
-  the second result only if it is not a refusal. So a part that is good today never takes
-  this path.
+- The second result counts only if it is not a refusal. So a part that is good today never
+  takes this path.
 - No tolerance, rule or limit changes, and `surface_fit.py` does not change.
 
-**The parts.** The Dev parts of the N-421 census of `unfitted-faces`, and the ones that
-ended in `edge-spline-exceeded` in dyn-882 and dyn-883. Parts whose public file changed are
-not in the table, because this machine does not have them.
+**The parts.** The Dev parts of the N-421 census of `unfitted-faces`, the ones with E5 records
+that dyn-888 found in the same refusal, and the ones that ended in `edge-spline-exceeded` in
+dyn-882 and dyn-883. Parts whose public file changed are not in the table, because this
+machine does not have them.
 
 ## Result
 
 <!-- dyn-900:result-table:begin (written by the builder from the CSV; do not edit) -->
 | key | value |
 |---|---:|
-| parts | 224 |
-| before: edge-spline-exceeded | 87 |
-| before: edge-spline-exceeded, after: edge-spline-exceeded | 67 |
-| before: edge-spline-exceeded, after: emitted | 20 |
-| before: emitted | 2 |
-| before: emitted, after: emitted | 2 |
-| before: timeout | 2 |
-| before: timeout, after: timeout | 2 |
-| before: unfitted-faces | 133 |
-| before: unfitted-faces, after: emitted | 15 |
-| before: unfitted-faces, after: unfitted-faces | 118 |
-| parts that the second try emits | 35 |
-| faces of those parts on a stored surface | 1277 |
+| parts | 34 |
+| before: edge-spline-exceeded | 5 |
+| before: edge-spline-exceeded, after: edge-spline-exceeded | 1 |
+| before: edge-spline-exceeded, after: emitted | 4 |
+| before: emitted | 1 |
+| before: emitted, after: emitted | 1 |
+| before: unfitted-faces | 28 |
+| before: unfitted-faces, after: emitted | 13 |
+| before: unfitted-faces, after: unfitted-faces | 15 |
+| parts that the second try emits | 17 |
+| of them, with surfaces in the E5 records | 12 |
+| of them, with surfaces in the framed records | 5 |
+| faces of those parts on a stored surface | 239 |
+| faces where another stored surface also fits | 0 |
 | largest distance from one of them to its surface (mm) | 4.3e-04 |
 | parts of the second try with planar caps | 1 |
 <!-- dyn-900:result-table:end -->
@@ -53,7 +60,24 @@ not in the table, because this machine does not have them.
 **`emitted` is not `exact_ok`.** It means that the writer reached its end. Rules 1 to 3 need
 OCCT, which this machine does not have.
 
+## The framed records
+
+The [bulk-stream note](2026-11-19-bulk-stream.md) framed these records and gave no meaning to
+the classes. The payload of a surface comes in one of these forms:
+
+- **Whole:** the E5 payload, byte for byte.
+- **Without its first byte:** the same numbers. Cones, spheres and tori use it.
+- **Compact cylinder:** the origin, then one byte whose bits 0 to 5 say which of the six
+  numbers of the U and V axes are zero and left out, then the other ones, the radius and the
+  four limits. One byte ends the record, or one byte and a number that is not read.
+
+Each reading has to give three axes of length one at right angles, within 1e-9, so bytes that
+only look like a header do not pass.
+
 ## What the stored surfaces show
+
+- **The vertices agree on one surface.** The table counts the faces where a second stored
+  surface also passes every vertex and is somewhere else at the centre of a facet.
 
 - **The ladder is close, but not on the model.** In `19b939afa509` the file says a radius of
   1.5 mm, and the ladder fits 1.49995 mm [derived: `refine_face_groups` on faces 16 and 17],
@@ -81,12 +105,12 @@ first refusal stays.
   no stored surface here.
 - That a part with planar caps has the right shape. The table counts those parts. #1204 has
   the case where a cap turns a hole into a solid.
-- Faces of the framed stream of `CATPrtCont` (#1203), which no route reads.
+- The faces, loops and edges of the framed records (#1203). Only their surfaces are read here.
 
 ## Reopen criterion (ADR-0008)
 
 - A part that the second try makes exact, with a face that is not on its stored surface.
-- A reader for the extrusion or NURBS records of E5.
+- A reader for the extrusion or NURBS records of either place.
 
 ## Sources
 

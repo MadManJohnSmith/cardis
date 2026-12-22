@@ -1,7 +1,9 @@
 """The exact surfaces that the file stores, as a second try for exact STEP (#1202).
 
-The E5 records of a part hold the planes, cylinders, cones, spheres and tori
-of the model (:mod:`catpart.geometry.e5_planar`).  The fit ladder of
+A part holds the cylinders, cones, spheres and tori of the model in one of two
+places: the E5 records (:mod:`catpart.geometry.e5_planar`) or the length-framed
+records of ``CATPrtCont`` (``docs/evidence/2026-11-19-bulk-stream.md``), whose
+payloads follow the same laws.  The fit ladder of
 :mod:`catpart.brep.surface_fit` never sees them: it finds each surface again
 from the vertices of the mesh, and a face with few vertices can fit a surface
 that is not the one of the model.
@@ -17,18 +19,31 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import re
 import struct
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 from catpart.brep import surface_fit as sf
 from catpart.brep.exact_types import FaceGroup, FaceSurface
-from catpart.geometry import e5_planar
+from catpart.geometry import e5_planar, grid
 
 Point3 = tuple[float, float, float]
 
 #: The class of a sphere record, which the mesh reader does not use.
 SPHERE = 0xCB
+
+#: Class of a length-framed record -> its E5 twin and the lengths of the
+#: twin's payload.
+FRAMED_CLASSES = {
+    0x28: (e5_planar.CYLINDER, (129, 137)),
+    0x29: (e5_planar.CONE, (185,)),
+    0x2A: (SPHERE, (145, 153)),
+    0x2B: (e5_planar.TORUS, (201,)),
+}
+#: Header of a short framed record: the width of its token, a flag, the class
+#: and the length.  A match is only a candidate: the law of the class decides.
+_FRAMED_HEADER = re.compile(rb"[\xb2-\xb5][\x03\x13\x83][\x28-\x2b]", re.DOTALL)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -151,49 +166,99 @@ def _sphere(payload: bytes) -> tuple[Point3, float] | None:
     return values[:3], radius
 
 
+def _compact_cylinder(payload: bytes) -> bytes | None:
+    """The E5 payload of a compact framed cylinder, or None.
+
+    Origin, one byte whose bits 0 to 5 say which of the six numbers of the U
+    and V axes are zero and left out, the other ones, then the radius and the
+    four limits.  One byte ends the record, or one byte and a number.
+    """
+    if len(payload) < 25 or payload[24] > 0x3F:
+        return None
+    absent = payload[24]
+    count = 6 - absent.bit_count() + 5
+    if len(payload) - 25 - 8 * count not in (1, 9):
+        return None
+    values = iter(struct.unpack_from(f"<{count}d", payload, 25))
+    axes = [0.0 if absent >> bit & 1 else next(values) for bit in range(6)]
+    origin = struct.unpack_from("<3d", payload)
+    return b"\x80" + struct.pack("<16d", *origin, *axes, *values, 1.0, 1.0)
+
+
+def _framed_records(data) -> Iterator[tuple[int, bytes]]:
+    """The framed surface records of ``CATPrtCont``, as E5 class and payload.
+
+    A record has the E5 payload whole, or without its first byte, or it is a
+    compact cylinder.
+    """
+    for start, end in grid.regions(data):
+        for match in _FRAMED_HEADER.finditer(data, start, end):
+            head = match.start()
+            if head + 4 > end:
+                break
+            begin = head + 4 + data[head] - 0xB1
+            payload = bytes(data[begin : begin + data[head + 3]])
+            if begin + data[head + 3] > end:
+                continue
+            record_class, lengths = FRAMED_CLASSES[data[head + 2]]
+            if len(payload) in lengths:
+                yield record_class, payload
+            elif len(payload) + 1 in lengths:
+                yield record_class, b"\x80" + payload
+            elif record_class == e5_planar.CYLINDER:
+                if (cylinder := _compact_cylinder(payload)) is not None:
+                    yield record_class, cylinder
+
+
+def _stored_surface(record_class: int, payload: bytes) -> StoredSurface | None:
+    if record_class == e5_planar.CYLINDER:
+        cylinder = e5_planar._cylinder_basis(payload)
+        if cylinder is None:
+            return None
+        entity = "CYLINDRICAL_SURFACE"
+        origin, axis = cylinder[0], _cross(cylinder[1], cylinder[2])
+        params = {"origin": origin, "axis": axis, "radius": cylinder[3]}
+    elif record_class == e5_planar.CONE:
+        cone = _cone_frame(payload)
+        if cone is None:
+            return None
+        entity = "CONICAL_SURFACE"
+        origin, axis, radius, angle = cone
+        params = {"origin": origin, "axis": axis, "radius": radius, "semi_angle": angle}
+    elif record_class == SPHERE:
+        sphere = _sphere(payload)
+        if sphere is None:
+            return None
+        entity = "SPHERICAL_SURFACE"
+        origin, axis = sphere[0], (0.0, 0.0, 1.0)
+        params = {"center": origin, "radius": sphere[1]}
+    elif record_class == e5_planar.TORUS:
+        torus = e5_planar._torus_basis(payload)
+        # The writer takes ring tori only (``torus-spindle-degenerate``).
+        if torus is None or torus[4] <= torus[5]:
+            return None
+        entity = "TOROIDAL_SURFACE"
+        origin, axis = torus[0], torus[3]
+        params = {
+            "origin": origin,
+            "axis": axis,
+            "major_radius": torus[4],
+            "minor_radius": torus[5],
+        }
+    else:
+        return None
+    return StoredSurface(entity, origin, axis, params)
+
+
 def read_stored_surfaces(data) -> tuple[StoredSurface, ...]:
-    """The cylinders, cones, spheres and ring tori of the part's E5 records."""
-    found: list[StoredSurface] = []
-    for record_class, payload in (e5_planar._record_index(data) or {}).values():
-        if record_class == e5_planar.CYLINDER:
-            cylinder = e5_planar._cylinder_basis(payload)
-            if cylinder is None:
-                continue
-            entity = "CYLINDRICAL_SURFACE"
-            origin, axis = cylinder[0], _cross(cylinder[1], cylinder[2])
-            params = {"radius": cylinder[3]}
-        elif record_class == e5_planar.CONE:
-            cone = _cone_frame(payload)
-            if cone is None:
-                continue
-            entity = "CONICAL_SURFACE"
-            origin, axis, radius, semi_angle = cone
-            params = {"radius": radius, "semi_angle": semi_angle}
-        elif record_class == SPHERE:
-            sphere = _sphere(payload)
-            if sphere is None:
-                continue
-            entity = "SPHERICAL_SURFACE"
-            origin, axis = sphere[0], (0.0, 0.0, 1.0)
-            params = {"radius": sphere[1]}
-        elif record_class == e5_planar.TORUS:
-            torus = e5_planar._torus_basis(payload)
-            # The writer takes ring tori only (``torus-spindle-degenerate``).
-            if torus is None or torus[4] <= torus[5]:
-                continue
-            entity = "TOROIDAL_SURFACE"
-            origin, axis = torus[0], torus[3]
-            params = {"major_radius": torus[4], "minor_radius": torus[5]}
-        else:
-            continue
-        if entity == "SPHERICAL_SURFACE":
-            params["center"] = origin
-        else:
-            params |= {"origin": origin, "axis": axis}
-        surface = StoredSurface(entity, origin, axis, params)
-        if surface not in found:
-            found.append(surface)
-    return tuple(found)
+    """The cylinders, cones, spheres and ring tori that the part stores."""
+    records = [*(e5_planar._record_index(data) or {}).values(), *_framed_records(data)]
+    found = {
+        (surface.entity, *surface.params.values()): surface
+        for record in records
+        if (surface := _stored_surface(*record)) is not None
+    }
+    return tuple(found.values())
 
 
 def match_stored_surface(

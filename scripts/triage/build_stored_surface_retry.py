@@ -36,7 +36,10 @@ FIELDS = (
     "sha12",
     "before",
     "after",
+    "e5_surfaces",
+    "framed_surfaces",
     "stored_faces",
+    "rival_faces",
     "worst_mm",
     "planar_caps",
     "exact_before",
@@ -52,16 +55,52 @@ def _cause(refusal: str | None) -> str:
     return "emitted" if refusal is None else refusal.split(":", 1)[0]
 
 
-def _residuals(path: Path) -> list[float]:
-    """The largest distance to its stored surface, for each face that has one."""
+def _sources(path: Path) -> tuple[str, str]:
+    """How many different surfaces each of the two places has."""
+    from catpart.brep import stored_surfaces
+    from catpart.geometry import e5_planar
+
+    data = path.read_bytes()
+    places = (e5_planar._record_index(data) or {}).values(), stored_surfaces._framed_records(data)
+    return tuple(  # type: ignore[return-value]
+        str(len({str(s) for r in place if (s := stored_surfaces._stored_surface(*r))}))
+        for place in places
+    )
+
+
+def _faces_on_a_stored_surface(path: Path) -> list[tuple[float, bool]]:
+    """For each face with a stored surface: the distance to it, and a rival.
+
+    A rival is another stored surface that also passes all the vertices of the
+    face, and is somewhere else at the centre of one of its facets.  Then the
+    vertices alone do not say which one is right.
+    """
+    from catpart.brep import surface_fit
     from catpart.brep.stored_surfaces import match_stored_surface, read_stored_surfaces
     from catpart.geometry.export import export_mesh_with_faces
 
     data = path.read_bytes()
     _summary, vertices, _triangles, groups = export_mesh_with_faces(data)
     stored = read_stored_surfaces(data)
-    found = (match_stored_surface(vertices, g, stored, tol_mm=TOL_MM) for g in groups)
-    return [surface.max_mm for surface in found if surface is not None]
+    faces = []
+    for group in groups:
+        found = match_stored_surface(vertices, group, stored, tol_mm=TOL_MM)
+        if found is None:
+            continue
+        triangles, _refs = surface_fit._group_triangles(vertices, group)
+        points = surface_fit._unique_points(triangles)
+        centres = [tuple(sum(p[i] for p in t) / 3.0 for i in range(3)) for t in triangles]
+        (taken,) = [s for s in stored if s.params == found.params]
+        rival = any(
+            all(other.distance(point) <= TOL_MM for point in points)
+            and any(
+                abs(other.distance(centre) - taken.distance(centre)) > TOL_MM
+                for centre in centres
+            )
+            for other in stored
+        )
+        faces.append((found.max_mm, rival))
+    return faces
 
 
 def _measure_part(job: tuple[str, Path]) -> dict[str, str]:
@@ -85,10 +124,12 @@ def _measure_part(job: tuple[str, Path]) -> dict[str, str]:
     meta = export.metadata
     row["before"] = _cause(meta.get("first_refusal", export.refusal))
     row["after"] = _cause(export.refusal)
+    row["e5_surfaces"], row["framed_surfaces"] = _sources(path)
     if "first_refusal" in meta:
-        residuals = _residuals(path)
-        row["stored_faces"] = str(len(residuals))
-        row["worst_mm"] = f"{max(residuals):.1e}"
+        faces = _faces_on_a_stored_surface(path)
+        row["stored_faces"] = str(len(faces))
+        row["rival_faces"] = str(sum(rival for _distance, rival in faces))
+        row["worst_mm"] = f"{max(distance for distance, _rival in faces):.1e}"
         row["planar_caps"] = str(meta.get("shell_closure_planar_caps", 0))
     return row
 
@@ -146,7 +187,13 @@ def build() -> list[tuple[str, str]]:
     second = [row for row in rows if row["stored_faces"]]
     lines += [
         ("parts that the second try emits", len(second)),
+        ("of them, with surfaces in the E5 records", sum(r["e5_surfaces"] != "0" for r in second)),
+        ("of them, with surfaces in the framed records", sum(r["framed_surfaces"] != "0" for r in second)),
         ("faces of those parts on a stored surface", sum(int(r["stored_faces"]) for r in second)),
+        (
+            "faces where another stored surface also fits",
+            sum(int(r["rival_faces"]) for r in second),
+        ),
         (
             "largest distance from one of them to its surface (mm)",
             max((r["worst_mm"] for r in second), key=float, default="-"),
