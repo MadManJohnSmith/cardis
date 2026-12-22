@@ -507,6 +507,10 @@ def _emit_from_groups(
                 pieces, flat, owner = stored_pieces(
                     vertices, refined, fitted, *e5_surfaces, tol_mm=tol_mm
                 )
+                if pieces and repair_facets:
+                    refined, fitted = join_facets(
+                        vertices, refined, fitted, pieces, flat, owner
+                    )
             except TimeoutError:
                 raise
             except Exception as exc:  # noqa: BLE001 - facets stay as they are
@@ -514,10 +518,6 @@ def _emit_from_groups(
                 base["facet_error"] = f"{type(exc).__name__}: {exc}"
             if pieces:
                 base["facet_pieces"] = len(pieces)
-                if repair_facets:
-                    refined, fitted = join_facets(
-                        vertices, refined, fitted, pieces, flat, owner
-                    )
 
         rewritten, surfaces, stats = _reindex_face_keys(refined, fitted)
         base.update(stats)
@@ -757,11 +757,12 @@ def emit_exact_step(
             export = _with_metadata(export, {"stored_surface_retry": again.refusal})
     if export.refusal is None and (export.metadata or {}).get("facet_pieces"):
         again, again_triangles = emit(repair_facets=True, **retry)
-        if again.refusal is None:
+        error = (again.metadata or {}).get("facet_error")
+        if again.refusal is None and not error:
             export = _with_metadata(again, {"facet_repair": "taken"})
             triangle_list = again_triangles
         else:
-            export = _with_metadata(export, {"facet_repair": again.refusal})
+            export = _with_metadata(export, {"facet_repair": again.refusal or error})
     vertex_list = [tuple(float(component) for component in vertex) for vertex in vertices]
     return export, vertex_list, triangle_list
 

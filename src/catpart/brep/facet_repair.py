@@ -7,7 +7,8 @@ is not the surface of the model (dyn-901 counted 49 such parts).
 
 The E5 records of the file have the true surfaces, the planes too.  A triangle
 is *false* when its corners are on a stored curved surface that it follows,
-its face is somewhere else between the corners, and it is on no stored plane.
+its face is somewhere else between the corners, and that face is not a stored
+plane.
 :func:`stored_pieces` collects the false triangles of each stored surface with
 their neighbours on the same one, and :func:`join_facets` makes one face of
 each piece.  The emitter keeps the result only when the writer takes it.
@@ -179,6 +180,29 @@ class _Mesh:
         normal = self.stored[number].normal(_middles(corners)[0])
         return bool(facet and normal) and abs(sf._dot(facet, normal)) >= FOLLOWS
 
+    def is_flat(self, index: int, number: int, planes: Sequence[Plane]) -> bool:
+        """Whether a triangle between others of the surface is a stored flat.
+
+        A triangle that closes a gap can be on a stored plane by chance, as one
+        across a ball is on a plane through its centre. Then its third corner is
+        on the short arc over its longest side.
+        """
+        corners = self.corners(index)
+        if not any(
+            all(
+                abs(sf._dot(sf._sub(corner, origin), normal)) <= self.tol_mm
+                for corner in corners
+            )
+            for origin, normal in planes
+        ):
+            return False
+        if self.follows(index, number):
+            return True
+        side = max(math.dist(corners[i], corners[i - 1]) for i in range(3))
+        height = math.hypot(*sf._triangle_cross(tuple(corners))) / side if side else 0.0
+        rise = max(map(self.stored[number].distance, _middles(corners)[1:]))
+        return height > rise + self.tol_mm
+
 
 def stored_pieces(
     vertices: Sequence[Point3],
@@ -249,6 +273,10 @@ def stored_pieces(
                 right[position] |= same
             else:
                 false[index] = numbers
+        # One triangle of a cylinder can be on a torus that is tangent to it.
+        if len(right.get(position, ())) > 1:
+            on = {n: sum(mesh.corners_on(i, n) for i in members) for n in right[position]}
+            right[position] = {n for n, count in on.items() if count == max(on.values())}
     if not false:
         return [], triangles, owner
     loose -= right.keys()
@@ -294,6 +322,7 @@ def stored_pieces(
                     and len(around) == 3
                     and piece.issuperset(around)
                     and mesh.corners_on(other, number)
+                    and not mesh.is_flat(other, number, planes)
                 ):
                     piece.add(other)
             taken |= piece

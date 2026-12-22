@@ -26,9 +26,14 @@ the corners. These stay as they are:
 
 The false triangles that touch each other on one stored surface become one face.
 Their neighbours on the same surface join them, and a face beside them takes the
-exact numbers of its own stored surface. The writer runs again with the new
+exact numbers of its own stored surface. A triangle with all its three neighbours
+in the face closes a gap of the mesh, so it joins too. If it is on a stored plane,
+it joins only as a sliver, with its third corner on the short arc over its longest
+side. Without that, the flat end of a wall with three facets was lost, which no
+Dev part has but the second review of #1228 built. The writer runs again with the new
 faces, and the result counts only if it is not a refusal. A part with no false
-face does not run twice, and its STEP file does not change. Only the E5 records
+face does not run twice, and its STEP file does not change. The second run counts
+in the time limit of the part, so a slow part can end in a timeout there. Only the E5 records
 are used, because no plane is read in the framed ones.
 
 The planes matter as much as the curved surfaces, because a real flat with four
