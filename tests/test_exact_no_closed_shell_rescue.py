@@ -121,6 +121,43 @@ def _closed_box() -> _Mesh:
     return mesh
 
 
+def _add_open_box(mesh: _Mesh, origin: Point) -> None:
+    """Add a 10 mm box missing its top face at ``origin``."""
+    x0, y0, z0 = origin
+    x1, y1, z1 = x0 + 10.0, y0 + 10.0, z0 + 10.0
+    mesh.add_quad([(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0)])
+    mesh.add_quad([(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)])
+    mesh.add_quad([(x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1)])
+    mesh.add_quad([(x0, y0, z0), (x0, y1, z0), (x0, y1, z1), (x0, y0, z1)])
+    mesh.add_quad([(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)])
+
+
+def _closed_plus_open() -> _Mesh:
+    """One closed box plus a separate open box (the dropped-component case)."""
+    mesh = _closed_box()
+    _add_open_box(mesh, (20.0, 0.0, 0.0))
+    return mesh
+
+
+def _closed_plus_sheet() -> _Mesh:
+    """One closed box plus a separate flat sheet that cannot be capped."""
+    mesh = _closed_box()
+    x, y, z = 30.0, 0.0, 0.0
+    a = mesh.vertex((x, y, z))
+    b = mesh.vertex((x + 10.0, y, z))
+    c = mesh.vertex((x + 10.0, y + 10.0, z))
+    d = mesh.vertex((x, y + 10.0, z))
+    mesh.groups.append(
+        FaceGroup(
+            face_id=len(mesh.groups),
+            component_id=0,
+            triangles=((a, b, c), (a, c, d)),
+            provenance="record",
+        )
+    )
+    return mesh
+
+
 def _flat_sheet() -> _Mesh:
     mesh = _Mesh()
     a = mesh.vertex((0.0, 0.0, 0.0))
@@ -182,6 +219,41 @@ def test_rescue_closes_planar_shells_and_validates(
     assert result.n_solids >= 1
     assert result.max_vertex_dist_mm <= 1e-3
     assert result.rel_volume_err <= result.volume_tol_rel
+
+
+@requires_occt
+def test_dropped_component_is_capped_and_validates(tmp_path: Path) -> None:
+    """A closed component must not silence the cap rescue for the others."""
+    mesh = _closed_plus_open()
+    export, triangles = _emit(mesh)
+    assert export.refusal is None
+    assert export.metadata["rescue_dropped_components"] is True
+    assert export.metadata["shell_closure_planar_caps"] == 1
+    assert export.shell_count == 2
+
+    result = _validate(export, mesh.vertices, triangles, tmp_path)
+    assert result.ok, result.refusal
+    assert result.n_solids == 2
+
+
+def test_dropped_component_rescue_is_off_switchable() -> None:
+    mesh = _closed_plus_open()
+    export, _ = _emit(mesh, rescue_no_closed_shell=False)
+    assert export.refusal is None
+    assert "rescue_dropped_components" not in export.metadata
+    assert export.metadata["shell_closure_planar_caps"] == 0
+    assert export.shell_count == 1
+
+
+def test_unclosable_dropped_component_keeps_the_first_export() -> None:
+    """The rescue may not replace a good export with a failed attempt."""
+    mesh = _closed_plus_sheet()
+    before, before_triangles = _emit(mesh, rescue_no_closed_shell=False)
+    after, after_triangles = _emit(mesh)
+    assert before.refusal is None and after.refusal is None
+    assert after.step_text == before.step_text
+    assert after_triangles == before_triangles
+    assert "rescue_dropped_components" not in after.metadata
 
 
 def test_rescue_is_off_switchable() -> None:
