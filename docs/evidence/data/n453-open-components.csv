@@ -1,0 +1,14 @@
+sha12,solids,kept_volume_mm3,left_out,caps,boundary_edges_after_caps,retry
+2ae2751fc4ed,1,4977.599964,880 triangles open;762 triangles open,2,0,refused after the caps
+400b074226b8,4,14.059222,1788 triangles open,0,4,no cap closes it
+45ee97344137,2,1.318663,803 triangles open,0,25,no cap closes it
+48fb5a24b5a7,2,7.029666,2024 triangles open,0,4,no cap closes it
+62aa3a4f2d11,1,81085.55991,2 triangles open,0,4,no cap closes it
+65329ee154d0,1,5494.817126,94 triangles open,1,0,kept
+8c61ae2c42ac,2,131999.532265,104 triangles open,0,38,no cap closes it
+a2028ca99091,3,10.544433,1612 triangles open,0,4,no cap closes it
+c2245d3ad7e7,1,4977.599964,762 triangles open;830 triangles open,2,0,refused after the caps
+ceee84085a19,1,124233.142471,2 triangles open;2 triangles open,0,8,no cap closes it
+da0802ee47c7,2,51875.00006,8 triangles open,2,0,kept
+2da277016f76,1,299714.052732,100 triangles open,0,14,no cap closes it
+75756ce67e47,2,0.094437,1272 triangles open,0,4,no cap closes it
