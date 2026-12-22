@@ -5,6 +5,9 @@ Every fixture is built in the test from the record law: no CATIA binaries.
 
 from __future__ import annotations
 
+import importlib.util
+from pathlib import Path
+
 import catpart.stream_pieces as sp
 
 V5 = sp.V5_MAGIC
@@ -375,3 +378,17 @@ def test_not_a_catia_file():
     result = sp.rebuild_streams(data)
     assert not result.moved and result.data is data
     assert result.reason == "not-a-catia-container"
+
+
+# ---------------------------------------------------------------------------
+# the Rust twin's shared fixtures
+
+
+def test_parity_fixtures_are_fresh():
+    """``port/tests/stream_pieces_parity.rs`` compares against this file."""
+    root = Path(__file__).resolve().parents[1]
+    script = root / "scripts" / "triage" / "gen_n265_stream_pieces_fixtures.py"
+    spec = importlib.util.spec_from_file_location("gen_n265", script)
+    generator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(generator)
+    assert generator.DEFAULT_OUT.read_text(encoding="utf-8") == generator.render()
