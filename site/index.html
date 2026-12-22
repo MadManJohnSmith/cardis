@@ -136,7 +136,7 @@
       <div class="panel">
         <h2>Versions</h2>
         <ul class="ver">
-          <li><b>2.0.0.dev0</b><span>In development on the main branch. Licensed AGPL-3.0 or commercial.</span></li>
+          <li><b>2.0.0a1</b><span>2026-12-21. An alpha of 2.0, on <a href="https://pypi.org/project/cardis/">PyPI</a>. Licensed AGPL-3.0 or commercial.</span></li>
           <li><b>1.0</b><span>2026-11-18. The planned phases closed, with the browser viewer and assemblies. Licensed Apache-2.0. <a href="docs.html#release-1.0">Release notes</a></span></li>
         </ul>
       </div>
@@ -168,8 +168,8 @@
     <h2 class="section" id="try">Try it.</h2>
     <div class="split">
       <div>
-        <p class="section-sub">The <a href="viewer/viewer.html">viewer</a> needs no install. The tools need Python 3.11 or newer and a clone of the <a href="https://github.com/MadManJohnSmith/cardis">CARDIS repository</a>.</p>
-        <div class="codebox"><button class="copy" type="button">Copy</button><pre class="code"><span class="p">$ </span><span class="cmd">pip install .</span>
+        <p class="section-sub">The <a href="viewer/viewer.html">viewer</a> needs no install. The tools need Python 3.11 or newer. The <a href="https://github.com/MadManJohnSmith/cardis">source code</a> is on GitHub.</p>
+        <div class="codebox"><button class="copy" type="button">Copy</button><pre class="code"><span class="p">$ </span><span class="cmd">pip install cardis</span>
 <span class="p">$ </span><span class="cmd">cardis-inspect model.CATPart</span>              <span class="c"># file details</span>
 <span class="p">$ </span><span class="cmd">cardis-export model.CATPart -o mesh.ply</span>   <span class="c"># 3D mesh + report</span>
 <span class="p">$ </span><span class="cmd">cardis-diff A.CATPart B.CATPart --json</span>    <span class="c"># what changed</span></pre></div>
