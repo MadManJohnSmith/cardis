@@ -269,10 +269,12 @@ fn _decode_record(data: &[u8], start: usize, end: usize) -> SubRecord {
             }
         }
     }
+    // The record ends with a zero byte and its own graphic attribute.
     let closed = ok
-        && p == rel_len.saturating_sub(9)
-        && rel_len >= 9
-        && data.get(start + p).copied() == Some(0);
+        && p + 9 == rel_len
+        && data[start + p] == 0
+        && matches!(data[start + p + 1], 0x20 | 0x30)
+        && data[start + p + 4..start + p + 6] == [0xff, 0xff];
     SubRecord {
         kind,
         n_tris,

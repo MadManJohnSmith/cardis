@@ -235,7 +235,14 @@ def _decode_record(data, start: int, end: int) -> SubRecord:
         cursor += count
         for w in range(1, len(values) - 1):
             triangles.append((values[0] // 3, values[w] // 3, values[w + 1] // 3))
-    closed = ok and p == rel_len - 9 and rel_len >= 9 and data[start + p] == 0
+    # The record ends with a zero byte and its own graphic attribute.
+    closed = (
+        ok
+        and p == rel_len - 9
+        and data[start + p] == 0
+        and data[start + p + 1] in (0x20, 0x30)
+        and bytes(data[start + p + 4 : start + p + 6]) == b"\xff\xff"
+    )
     return SubRecord(
         kind=kind,
         n_tris=n_tris,

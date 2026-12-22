@@ -332,12 +332,12 @@ def test_a_flag_52_sibling_is_not_a_sub_record():
 
 
 def test_a_native_color_header_is_a_valid_sub_record():
-    record = bytearray(sub_record(tris=[(0, 1, 2)]))
-    # change attr bytes color
-    body = face_gp_span(TWELVE_POINTS, bytes(record))
-    scan = face_gp.scan_part(body)
+    gray = sub_record(tris=[(0, 1, 2)])
+    assert gray.endswith(b"\xd2\xd2\xd2")
+    scan = face_gp.scan_part(face_gp_span(TWELVE_POINTS, gray[:-3] + b"\x10\x20\x30"))
     assert scan is not None
-    assert scan.triangles
+    assert scan.triangles == ((0, 1, 2),)
+    assert [meta["rgb"] for meta in scan.face_meta.values()] == [(0x30, 0x20, 0x10)]
 
 
 def test_shifted_coordinates_fail_on_old_code():
@@ -349,7 +349,74 @@ def test_shifted_coordinates_fail_on_old_code():
     assert scan.vertices[0] == TWELVE_POINTS[0]
 
 
-def test_non_unit_normal_refuses_the_record() -> None:
-    built = sub_record(normal=(0, 1, 0))
-    sub = face_gp.decode_sub_record(built, 0, len(built))
-    assert not face_gp._gate_sub_record(sub, len(TWELVE_POINTS))
+def test_non_unit_normal_refuses_the_record():
+    unit = sub_record(tris=[(0, 1, 2)], normal=(0, 32767, 0))
+    assert face_gp._gate_sub_record(face_gp.decode_sub_record(unit, 0, len(unit)), 12)
+    short = sub_record(tris=[(0, 1, 2)], normal=(0, 10240, 0))
+    assert not face_gp._gate_sub_record(face_gp.decode_sub_record(short, 0, len(short)), 12)
+
+
+# The records are chained from the end of the points: nothing in the span is
+# searched for, so none of the byte runs below may open, split or close one.
+GRAPHIC = b"\x30\x04\x04\xff\xff\xff\xd2\xd2"
+
+
+def test_a_flag_01_chain_terminator_is_not_a_sub_record():
+    stray = b"\x01" + sub_record(tris=[(0, 1, 2)])[1:]
+    assert face_gp.scan_part(face_gp_span(TWELVE_POINTS, stray)) is None
+
+
+def test_a_prefix_sibling_30_04_05_is_not_the_family_signature():
+    record = sub_record(tris=[(0, 1, 2)])
+    sibling = b"\x30\x04\x05\xff\xff\xff\xd2\xd2\x51"
+    inside = record[:1] + sibling + record[1 + len(sibling):]
+    scan = face_gp.scan_part(face_gp_span(TWELVE_POINTS, inside))
+    assert scan is not None
+    assert (scan.sub_records, scan.triangles) == (1, ((0, 1, 2),))
+
+
+def test_the_chain_filler_never_gates_or_splits_a_record():
+    record = sub_record(tris=[(0, 1, 2)])
+    filler = (GRAPHIC + b"\x51") * 4
+    inside = record[:1] + filler + record[1 + len(filler):]
+    scan = face_gp.scan_part(face_gp_span(TWELVE_POINTS, inside))
+    assert scan is not None
+    assert (scan.sub_records, scan.triangles) == (1, ((0, 1, 2),))
+    assert face_gp.scan_part(face_gp_span(TWELVE_POINTS, filler * 4)) is None
+
+
+def test_a_strip_count_that_overruns_the_span_refuses_the_record():
+    record = bytearray(sub_record(strips=[(0, 3, 6)]))
+    count_at = face_gp.STREAM_AT_FACEGP
+    assert record[count_at : count_at + 2] == struct.pack(">H", 3)
+    record[count_at : count_at + 2] = struct.pack(">H", 999)
+    sub = face_gp.decode_sub_record(bytes(record), 0, len(record))
+    assert sub.n_strips == 1
+    assert not sub.closed_exact
+    assert not face_gp._gate_sub_record(sub, 12)
+    assert face_gp.scan_part(face_gp_span(TWELVE_POINTS, bytes(record))) is None
+
+
+def test_a_trailing_bytes_record_never_closes():
+    record = sub_record(tris=[(0, 1, 2)])
+    trailing = record[:-9] + b"\x00\x27\x00\x33" + record[-9:]
+    sub = face_gp.decode_sub_record(trailing, 0, len(trailing))
+    assert sub.triangles == ((0, 1, 2),)
+    assert not sub.closed_exact
+    assert not face_gp._gate_sub_record(sub, 12)
+    assert face_gp.scan_part(face_gp_span(TWELVE_POINTS, trailing)) is None
+
+
+def test_an_edge_record_with_inline_points_never_gates():
+    # An edge record has float triples where a face record has its counts.
+    edge = (
+        bytes([face_gp.FLAG_FACE_GP])
+        + struct.pack("<I", 0x6AB)
+        + struct.pack("<H", 2)
+        + b"32"
+        + struct.pack("<9f", -50.0, -50.0, 10.0, 60.0, 0.0, 10.0, -50.0, -50.0, 10.0)
+        + b"\x00\x03\x00\x01\x00\xff\x04\x00\x00\x01\x80\x00\x00\x04DE@A\x00"
+    )
+    sub = face_gp.decode_sub_record(edge, 0, len(edge))
+    assert not sub.closed_exact
+    assert face_gp.scan_part(face_gp_span(TWELVE_POINTS, edge)) is None
