@@ -224,7 +224,8 @@ def report(total: int, failed: dict[str, str]) -> str:
         return f"All {total} registry checks passed.\n"
     lines = [f"{len(failed)} registry failure(s) in {total} checks:", ""]
     for label, detail in sorted(failed.items()):
-        detail = detail.replace("`", "'")
+        # GitHub refuses a comment over 65,536 characters: keep each line short.
+        detail = detail.replace("`", "'")[:200]
         lines.append(f"- `{label}`: `{detail}`")
     return "\n".join(lines) + "\n"
 
