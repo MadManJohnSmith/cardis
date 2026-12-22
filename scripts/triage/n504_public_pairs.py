@@ -19,8 +19,11 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import os
+import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -48,21 +51,22 @@ CHANGE_COLUMNS = (
     "copies_a", "copies_b", "extents_a", "extents_b",
 )
 
+LFS = b"version https://git-lfs"
+
 Row = dict[str, object]
 
 
 def pairs(listing: list[Row], held_out: set[str], reserved: set[str]) -> list[Row]:
-    """Each change of one part once, without reserved repositories or held-out copies."""
+    """Each change of one part once, without owners of the reserve or held-out copies."""
+    owners = {n806.owner(repo) for repo in reserved}
     out, seen = [], set()
     for repo in listing:
-        history = repo.get("rev") or []
-        blobs = {blob for _, blob in repo.get("parts") or []}
-        if (blobs | {blob for pair in history for blob in pair[4:6]}) & held_out:
+        if not repo.get("rev") or n806.owner(repo["repo"]) in owners:
             continue
-        if repo["repo"] in reserved:
+        if n806.blobs(repo) & held_out:
             continue
-        for commit, parent, date, path, blob_a, blob_b in history:
-            if (blob_a, blob_b) in seen or (blob_b, blob_a) in seen:
+        for commit, parent, date, path, blob_a, blob_b in repo["rev"]:
+            if blob_a == blob_b or (blob_a, blob_b) in seen or (blob_b, blob_a) in seen:
                 continue
             seen.add((blob_a, blob_b))
             values = (repo["repo"], path, parent, commit, date, blob_a, blob_b)
@@ -70,23 +74,40 @@ def pairs(listing: list[Row], held_out: set[str], reserved: set[str]) -> list[Ro
     return out
 
 
-def _get(repo: object, commit: object, path: object) -> bytes | str:
-    """The part at one commit, or the reason why there is none."""
-    limit = n504.MAX_BYTES
-    quoted = urllib.parse.quote(str(path))
-    for base in ("https://raw.githubusercontent.com", "https://media.githubusercontent.com/media"):
+def _open(url: str) -> bytes | None:
+    """The first bytes at ``url``, or ``None`` if the site does not have it."""
+    for wait in (1, 5, 20, 0):
         try:
-            with urllib.request.urlopen(f"{base}/{repo}/{commit}/{quoted}", timeout=60) as reply:
-                data = reply.read(limit + 1)
-        except (urllib.error.URLError, OSError):
-            continue
-        if len(data) > limit:
-            return "too-large"
-        if is_catia(data):
-            return data
-        if not data.startswith(b"version https://git-lfs"):
-            return "not-catia"
-    return "not-public"
+            with urllib.request.urlopen(url, timeout=60) as reply:
+                return reply.read(n504.MAX_BYTES + 1)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None
+        except OSError:
+            pass
+        time.sleep(wait)
+    return None
+
+
+def fetch(repo: object, commit: object, path: object, held_out: set[str]) -> bytes | str:
+    """The part at one commit, or the reason why there is none.
+
+    A Git LFS pointer names the sha256 of its file: a held-out one is not downloaded.
+    """
+    place = f"{repo}/{commit}/{urllib.parse.quote(str(path))}"
+    data = _open(f"https://raw.githubusercontent.com/{place}")
+    if data is not None and data.startswith(LFS):
+        oid = re.search(rb"^oid sha256:([0-9a-f]{64})$", data, re.M)
+        if oid is None or oid[1].decode() in held_out:
+            return "held-out" if oid else "not-catia"
+        data = _open(f"https://media.githubusercontent.com/media/{place}")
+    if data is None:
+        return "not-public"
+    if len(data) > n504.MAX_BYTES:
+        return "too-large"
+    if hashlib.sha256(data).hexdigest() in held_out:
+        return "held-out"
+    return data if is_catia(data) else "not-catia"
 
 
 def extents(data: bytes) -> str:
@@ -107,10 +128,11 @@ def locate(data: bytes, name: str) -> tuple[float, int, int] | None:
     return items[0].value, offset, data.count(data[offset : offset + 8])
 
 
-def measure(pair: Row) -> tuple[Row, list[Row]]:
+def measure(job: tuple[Row, set[str]]) -> tuple[Row, list[Row]]:
+    pair, held_out = job
     files = []
     for side in ("commit_b", "commit_a"):
-        data = _get(pair["repo"], pair[side], pair["path"])
+        data = fetch(pair["repo"], pair[side], pair["path"], held_out)
         if isinstance(data, str):
             return {**pair, "status": data}, []
         files.insert(0, data)
@@ -158,6 +180,8 @@ def check() -> int:
     held_out = n806.column(n806.HELD_OUT, "blob_sha")
     if any(row[blob] in held_out for row in rows for blob in ("blob_a", "blob_b")):
         problems.append("a held-out blob is in the pairs")
+    if any(row["status"] == "held-out" for row in rows):
+        problems.append("a pair has a held-out file in Git LFS")
     reported = {tuple(row[k] for k in KEY[:4]): row["parameters_changed"] for row in rows}
     for row in changes:
         if reported.get(tuple(row[k] for k in KEY[:4]), "") in ("", "0"):
@@ -178,8 +202,9 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("give --check, or measure and --work")
     held_out = n806.column(n806.HELD_OUT, "blob_sha")
     jobs = pairs(n806.read_listing(args.work), held_out, n806.column(n806.RESERVE, "repo"))
-    with ProcessPoolExecutor(2 * (os.cpu_count() or 1)) as pool:
-        results = list(pool.map(measure, jobs))
+    held_files = n806.column(n806.HELD_OUT, "sha256")
+    with ProcessPoolExecutor(os.cpu_count()) as pool:
+        results = list(pool.map(measure, [(job, held_files) for job in jobs]))
     _write(PAIRS, PAIR_COLUMNS, [row for row, _ in results])
     _write(CHANGES, CHANGE_COLUMNS, [change for _, changes in results for change in changes])
     return 0

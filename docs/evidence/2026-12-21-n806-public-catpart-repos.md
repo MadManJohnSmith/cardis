@@ -23,9 +23,10 @@ Which public GitHub repositories have `.CATPart` files and are not in
 3. **The owner admitted the parts of the first list on 2026-12-22**, with or without a
    licence, up to 22, on the corpus machine only and never published. This follows the
    rule of 2026-11-29 for held-out v2 (`docs/design/heldout-v2.md`, section 4).
-4. **20 of those 22 are real parts**, and `n806-public-parts.csv` pins them to a commit
-   and a blob: 19 of `vishnubalu1757-spec/CATIA-Models` and 1 of `RiyanJamy/PyCatia`.
-   The other two are of `MLYengineering/catre`, and its Python generator writes them.
+4. **20 of them are real parts**, and `n806-public-parts.csv` pins them to a commit and a blob:
+   19 of `vishnubalu1757-spec/CATIA-Models` and 1 of `RiyanJamy/PyCatia`. The files of
+   `MLYengineering/catre` stay out, because its Python generator writes them. There were two in
+   the first list, and there are three at the pinned commit.
 5. **The owner set the unopened repositories aside on 2026-12-22**, for a future held-out set.
    The reserve is `n806-reserved-repos.csv`: 385 repositories with 7,411 files. **Do not open,
    decode or inspect a file of them.**
@@ -68,10 +69,12 @@ python scripts/triage/n806_public_search.py reserve --work DIR
 2. `list` leaves out the 136 repositories of owners in the corpus, in held-out v2 or in
    its candidate pool, before it clones anything. It reads the tree of the other 3,893
    from a clone without blobs. Two of them were not readable.
-3. The blob ids of each tree and history are compared with the held-out v2 manifest. This
-   compares ids and opens no file.
+3. The blob ids of each tree and of every change in its history, also of deleted files, are
+   compared with the held-out v2 manifest. This compares ids and opens no file.
 4. `reserve` keeps the repositories that share no owner and no blob with one that was read or
-   that has a held-out copy. `--check` fails if a reserved owner appears among the read ones.
+   that has a held-out copy. The reserve is frozen: the script does not write over it, and
+   `list` and `n504_public_pairs.py` skip its owners. `--check` fails if one of them appears
+   among the read ones.
 
 `kaiolafketelhut/oeneye-suite`, of the first list, came from a code search. Its only
 `.catpart` has 55 bytes of text.

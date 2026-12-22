@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import struct
 import sys
 from pathlib import Path
@@ -27,7 +28,8 @@ LOG = (
 
 
 def _repo(name: str, blob: str, log: str = LOG) -> dict[str, object]:
-    return {"repo": name, "parts": [("x.CATPart", blob)], "rev": search.parse_log(log)}
+    rev = search.parse_log(log)
+    return {"repo": name, "parts": [("x.CATPart", blob)], "rev": rev, "seen": [], "commit": "0" * 40}
 
 
 def test_the_tree_and_the_log_keep_names_with_spaces() -> None:
@@ -43,10 +45,13 @@ def test_a_pair_counts_once_in_both_directions_and_across_repositories() -> None
     assert (pair["repo"], pair["commit_a"], pair["commit_b"]) == ("x/one", "1" * 40, "2" * 40)
 
 
-@pytest.mark.parametrize("where", ["tree", "history"])
+@pytest.mark.parametrize("where", ["tree", "history", "deleted"])
 def test_a_repository_with_a_held_out_blob_is_left_out_whole(where: str) -> None:
     if where == "tree":
         repo = _repo("x/one", HELD)
+    elif where == "deleted":
+        log = f":100644 000000 {HELD} {'0' * 40} D\told.CATPart\n"
+        repo = _repo("x/one", A) | {"seen": search.parse_seen(log)}
     else:
         repo = _repo("x/one", A, LOG + f":100644 100644 {HELD} {C} M\told.CATPart\n")
     assert public.pairs([repo], {HELD}, set()) == []
@@ -57,11 +62,42 @@ def test_the_reserve_has_no_owner_or_blob_that_was_read_and_is_not_measured() ->
         _repo("x/read", A), _repo("x/other", C, ""), _repo("y/copy", B, ""),
         _repo("z/held", HELD, ""), _repo("z/more", "e" * 40, ""), _repo("w/free", "f" * 40, ""),
     ]
-    for repo in listing:
-        repo["commit"] = "0" * 40
     rows = search.reserve(listing, {"x/read"}, {HELD})
     assert [row["repo"] for row in rows] == ["w/free"]
-    assert public.pairs([_repo("w/free", A)], {HELD}, {"w/free"}) == []
+    assert public.pairs([_repo("W/Other", A)], {HELD}, {"w/free"}) == []
+
+
+def test_a_held_out_file_in_git_lfs_is_not_downloaded(monkeypatch: pytest.MonkeyPatch) -> None:
+    urls = []
+
+    def pointer(url: str) -> bytes:
+        urls.append(url)
+        return public.LFS + b"/spec/v1\noid sha256:" + b"7" * 64 + b"\nsize 9\n"
+
+    monkeypatch.setattr(public, "_open", pointer)
+    assert public.fetch("x/one", "c", "a b.CATPart", {"7" * 64}) == "held-out"
+    assert urls == ["https://raw.githubusercontent.com/x/one/c/a%20b.CATPart"]
+
+
+def test_list_does_not_clone_the_owners_of_the_reserve(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reserve, out = tmp_path / "reserve.csv", tmp_path / "out.csv"
+    reserve.write_text("repo,commit,catpart_files\nFree/one,0,1\n", encoding="utf-8")
+    values = ["Free/one", "1", "1", "0", "0", "none", "no", "main", "0", "2020"]
+    out.write_text(",".join(search.COLUMNS) + "\n" + ",".join(values) + "\n", encoding="utf-8")
+    repo = {"license": "none", "fork": False, "pushed": "2020"}
+    names = ("free/ONE", "free/two", "new/three")
+    repos = {name: {"repo": name, **repo} for name in names}
+    (tmp_path / "repos.json").write_text(json.dumps(repos), encoding="utf-8")
+    listed = []
+    monkeypatch.setattr(search, "listing", lambda row: listed.append(row["repo"]) or row)
+    monkeypatch.setattr(search, "RESERVE", reserve)
+    monkeypatch.setattr(search, "OUT", out)
+    monkeypatch.setattr(search, "ROOT", tmp_path)
+    search.list_repos(tmp_path)
+    assert listed == ["new/three"]
+    assert out.read_text(encoding="utf-8").splitlines()[1] == ",".join(values)
 
 
 def test_locate_gives_the_offset_of_the_value() -> None:

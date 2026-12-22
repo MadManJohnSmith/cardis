@@ -38,6 +38,7 @@ PINS = ROOT / "docs" / "evidence" / "data" / "n806-public-parts.csv"
 CORPUS = ROOT / "manifests" / "corpus-manifest.csv"
 HELD_OUT = ROOT / "manifests" / "heldout-v2-manifest.csv"
 MANIFEST = ROOT / "manifests" / "corpus-v2-manifest.csv"
+SOURCE = "https://raw.githubusercontent.com/"
 
 
 def download(url: str) -> bytes:
@@ -57,6 +58,8 @@ def fetch(
         if pin["decision"] != "admit":
             continue
         name = f"{pin['repo']}/{pin['path']}"
+        if ".." in name.split("/") or not pin["source_url"].startswith(SOURCE):
+            raise SystemExit(f"{name}: not a path and URL of a public GitHub file")
         local = f"corpus/{name}"
         target = corpus_root / local
         data = target.read_bytes() if target.is_file() else get(pin["source_url"])

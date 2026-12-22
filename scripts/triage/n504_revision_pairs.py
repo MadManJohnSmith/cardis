@@ -3,7 +3,7 @@
 
 The pairs are the consecutive ``.CATPart`` revisions of one path in the Dev
 rows of ``manifests/revision-manifest.csv``.  For each pair the script writes the
-bytes of each side that the other side does not have, and the design parameters
+size of the smallest edit between the two files, and the design parameters
 with a value that ``scan_spec_tree`` reads on both::
 
     python scripts/triage/n504_revision_pairs.py fetch --cache DIR    # public GitHub, no login
@@ -41,11 +41,12 @@ MANIFEST = ROOT / "manifests" / "revision-manifest.csv"
 OUT = ROOT / "docs" / "evidence" / "data" / "n504-revision-pairs.csv"
 MAX_BYTES = 3_000_000
 LOCAL_BYTES = 1024
-SEED = 16  # a shorter common run does not count as shared bytes
+EXACT_BYTES = 2048  # a change that is surely larger is not measured exactly
+WINDOW = 8
 VIEW = {"viewAngle", "focus", "zoom"}  # the camera of the saved view, not the design
 KEY = ("repo", "path", "commit_a", "commit_b", "sha256_a", "sha256_b", "size_a", "size_b")
 COLUMNS = (
-    *KEY, "status", "only_in_a", "only_in_b", "runs_b", "localised_1kb",
+    *KEY, "status", "at_least", "only_in_a", "only_in_b", "localised_1kb",
     "parameters_a", "parameters_b", "parameters_changed",
 )
 
@@ -76,32 +77,64 @@ def _common_prefix(x: bytes, i: int, y: bytes, j: int) -> int:
     return length
 
 
-def only_in(b: bytes, a: bytes) -> tuple[int, int]:
-    """``(bytes, runs)`` of ``b`` outside every common run with ``a``.
+def common_bytes(a: bytes, b: bytes, band: int) -> int:
+    """Length of the longest common subsequence that matches no bytes over ``band`` apart.
 
-    A common run starts at a ``SEED``-byte block of ``a`` (at any offset of ``b``)
-    and grows both ways, so inserted bytes do not shift the rest of the file.
-    Moved and repeated bytes count as shared: the result is a lower bound.
+    Bit-parallel: a zero bit of ``row`` is a matched byte of ``a``.  An edit with
+    fewer than ``band`` bytes on each side never leaves the band.
     """
-    index: dict[bytes, int] = {}
-    for i in range(0, len(a) - SEED + 1, SEED):
-        index.setdefault(a[i : i + SEED], i)
-    total = runs = at = 0
-    gap = 0  # start of the bytes not matched yet
-    while at + SEED <= len(b):
-        hit = index.get(b[at : at + SEED])
-        if hit is None:
+    row = (1 << len(a)) - 1
+    for start in range(0, len(b), band):
+        block = b[start : start + band]
+        low, high = max(0, start - band), min(len(a), start + 2 * band)
+        if low >= high:
+            break
+        near = a[low:high][::-1]
+        where = {
+            value: int(near.translate(bytes(49 if x == value else 48 for x in range(256))), 2)
+            for value in set(block)
+        }
+        full = (1 << (high - low)) - 1
+        before = part = (row >> low) & full
+        for value in block:
+            hits = part & where[value]
+            part = ((part + hits) | (part - hits)) & full
+        row ^= (before ^ part) << low
+    return len(a) - row.bit_count()
+
+
+def missing_windows(b: bytes, a: bytes) -> int:
+    """Disjoint windows of ``b`` that ``a`` has nowhere: each one needs an edit of its own."""
+    known = {a[i : i + WINDOW] for i in range(len(a) - WINDOW + 1)}
+    count = at = 0
+    while at + WINDOW <= len(b):
+        if b[at : at + WINDOW] in known:
             at += 1
-            continue
-        start, back = at, hit
-        while start > gap and back > 0 and a[back - 1] == b[start - 1]:
-            start, back = start - 1, back - 1
-        if start > gap:
-            total, runs = total + start - gap, runs + 1
-        at = gap = at + _common_prefix(b, at, a, hit)
-    if len(b) > gap:
-        total, runs = total + len(b) - gap, runs + 1
-    return total, runs
+        else:
+            count, at = count + 1, at + WINDOW
+    return count
+
+
+def change(a: bytes, b: bytes) -> tuple[int, tuple[int, int] | None]:
+    """``(at_least, (only_in_a, only_in_b))`` of the smallest edit from ``a`` to ``b``.
+
+    The edit deletes and inserts bytes at any place, and a moved block counts as
+    both.  ``at_least`` is a bound that the larger side cannot go under.  From
+    ``EXACT_BYTES`` on it is all there is; below, the two counts are exact.
+    """
+    start = _common_prefix(a, 0, b, 0)
+    a, b = a[start:], b[start:]
+    end = _common_prefix(a[::-1], 0, b[::-1], 0)
+    a, b = a[: len(a) - end], b[: len(b) - end]
+    shift = abs(len(a) - len(b))
+    if shift < EXACT_BYTES:
+        edits = max(missing_windows(a, b), missing_windows(b, a))
+        shift = max(shift, (edits + shift + 1) // 2)
+    if shift >= EXACT_BYTES:
+        return shift, None
+    common = common_bytes(a, b, EXACT_BYTES)
+    exact = len(a) - common, len(b) - common
+    return (max(exact), exact) if max(exact) < EXACT_BYTES else (EXACT_BYTES, None)
 
 
 def parameters(data: bytes) -> list[tuple[str, float]]:
@@ -119,15 +152,15 @@ def changed(a: list[tuple[str, float]], b: list[tuple[str, float]]) -> set[str]:
 
 
 def compare(a: bytes, b: bytes) -> dict[str, object]:
-    only_a, _ = only_in(a, b)
-    only_b, runs = only_in(b, a)
+    at_least, exact = change(a, b)
+    only_a, only_b = exact or ("", "")
     values_a, values_b = parameters(a), parameters(b)
     return {
         "status": "measured",
+        "at_least": at_least,
         "only_in_a": only_a,
         "only_in_b": only_b,
-        "runs_b": runs,
-        "localised_1kb": "yes" if max(only_a, only_b) < LOCAL_BYTES else "no",
+        "localised_1kb": "yes" if at_least < LOCAL_BYTES else "no",
         "parameters_a": len(values_a),
         "parameters_b": len(values_b),
         "parameters_changed": len(changed(values_a, values_b)),
@@ -169,14 +202,13 @@ def _get(repo: str, commit: str, path: str, sha256: str) -> bytes | None:
 
 
 def _older_paths(clones: Path, row: Row) -> list[str]:
-    """Paths of the commit with the same file name: the manifest has the newest path."""
-    clone = clones / row["repo"].replace("/", "__")
-    tree = subprocess.run(
-        ["git", "-C", str(clone), "ls-tree", "-r", "-z", "--name-only", row["commit"]],
+    """Other names of the file, newest first: the manifest has only the last one."""
+    log = subprocess.run(
+        ["git", "-c", "core.quotepath=off", "-C", str(clones / row["repo"].replace("/", "__")),
+         "log", "--follow", "--format=", "--name-only", "HEAD", "--", row["path"]],
         capture_output=True, text=True, errors="replace",
     )
-    name = row["path"].rsplit("/", 1)[-1]
-    return [path for path in tree.stdout.split("\0") if path.rsplit("/", 1)[-1] == name]
+    return [path for path in dict.fromkeys(log.stdout.splitlines()) if path and path != row["path"]]
 
 
 def fetch(cache: Path) -> None:
@@ -216,8 +248,7 @@ def wrong_flags(rows: list[Row]) -> list[str]:
         f"{row['path']} {row['commit_b'][:12]}: wrong localised_1kb"
         for row in rows
         if row["status"] == "measured"
-        and (row["localised_1kb"] == "yes")
-        != (max(int(row["only_in_a"]), int(row["only_in_b"])) < LOCAL_BYTES)
+        and (row["localised_1kb"] == "yes") != (int(row["at_least"]) < LOCAL_BYTES)
     ]
 
 

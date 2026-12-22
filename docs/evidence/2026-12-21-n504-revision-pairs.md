@@ -17,24 +17,23 @@ Issue #885 asks for two things among the revisions of one public `.CATPart`:
 
 ## Result
 
-1. **No real pair has a local change.** The smallest one has 3,139 bytes that the
-   other save lacks, in 123 separate runs, on a file of 48,759 bytes. So
-   the byte size of a change does not show how small the edit was.
+1. **No measured pair of CATIA saves has a local change.** The smallest one needs 1,466
+   deleted and 1,466 inserted bytes, on a file of 36,695 bytes. This is the exact minimum. It
+   covers the 3,069 [derived: 427 + 2,644 - 2 synthetic] measured pairs, not the
+   275 [derived: 84 + 191] that are too large.
 2. **18 changed values are located**, in 18 pairs of one repository,
    `tgenovese/hailfire-catia`. In three of them the old and the new value are also
    the end of the exported solid, before and after.
 
 | | Dev | Public, outside the corpus |
 | :--- | ---: | ---: |
-| Pairs | 511 | 2,891 |
-| Measured | 414 | 2,644 |
-| Over 3 MB, not fetched | 84 | 191 |
-| Commit or file no longer public | 13 | 0 |
-| Same content (moved to Git LFS) | 0 | 55 |
+| Pairs | 511 | 2,855 |
+| Measured | 427 | 2,644 |
+| Over 3 MB, not measured | 84 | 191 |
+| Same content (moved to Git LFS) | 0 | 19 |
 | Not a CATIA file | 0 | 1 |
 | Under 1 KB | 0 | 2, both synthetic |
-| Smallest change of a CATIA save (bytes) | 4,159 | 3,139 |
-| Fewest runs of a CATIA save | 142 | 123 |
+| Smallest change of a CATIA save (bytes) | 2,048 or more | 1,466 |
 | Pairs with a readable design parameter | 0 | 108 [derived: rows with parameters_a > 0] |
 | Pairs with a changed design parameter | 0 | 18 |
 
@@ -64,9 +63,10 @@ another pad.
   N-806 (#929), each pair of blobs once. A repository is left out whole if any of its
   blobs, in the tree or in the history, is in `manifests/heldout-v2-manifest.csv`. That
   leaves out six repositories; none of their files was opened.
-- **Size of a change:** the bytes of one file outside every run of 16 or more bytes that
-  the other file also has. Inserted bytes do not shift the rest. Moved and
-  repeated bytes count as shared, so the figure is a lower bound.
+- **Size of a change:** the smallest edit that turns one file into the other by deleting and
+  inserting bytes at any place, from their longest common subsequence. The size is the larger of
+  the two counts. A moved block counts as deleted and inserted. Counts under 2,048 bytes are
+  exact. For the rest the CSV has only a lower bound, `at_least`.
 - **Parameters:** `scan_spec_tree`. `viewAngle`, `focus` and `zoom` are left out: they are
   the camera of the saved view, and most pairs with a readable value change them. Values
   are compared to 9 digits, because a save also moves the last bits.
@@ -83,8 +83,13 @@ python scripts/triage/n504_public_pairs.py measure --work DIR
 The Dev files went to a cache outside the repository. The public files were read in memory
 and not stored. The registry runs `--check` of both `n504` scripts.
 
-This replaces the partial run of 2026-12-21, which compared bytes at equal offsets. There
-one inserted byte makes the rest of the file look different.
+This replaces two earlier measures. The run of 2026-12-21 compared bytes at equal offsets, where
+one inserted byte makes the rest of the file look different. The first version of this note
+counted scattered edits several times: it gave 3,139 bytes for a pair that needs 1,550. The
+review of `claude` on #1183 found that.
+
+A Git LFS pointer is compared with the held-out v2 list before its file is downloaded. No pair
+had a held-out file.
 
 ## What this does NOT show
 
@@ -93,7 +98,8 @@ one inserted byte makes the rest of the file look different.
 - That the located offset is the copy that CATIA reads. The same eight bytes appear up to
   120 times in one file, and `scan_spec_tree` gives its names as candidates.
 - Why only `hailfire-catia` has readable changes. The Dev revisions have none.
-- Pairs over 3 MB, other branches than the default one, and renamed files.
+- The pairs with a file over 3 MB, other branches than the default one, and public files
+  that were renamed.
 
 ## Reopen criterion (ADR-0008)
 

@@ -26,7 +26,7 @@ def _pin(data: bytes, path: str = "A part.CATPart", decision: str = "admit") -> 
         "path": path,
         "blob_sha": n806.git_blob_sha(data),
         "decision": decision,
-        "source_url": f"https://example.invalid/{path}",
+        "source_url": f"https://raw.githubusercontent.com/someone/parts/main/{path}",
     }
 
 
@@ -74,3 +74,12 @@ def test_fetch_refuses_other_bytes_and_files_that_are_not_catia(tmp_path: Path) 
         n806.fetch([_pin(part)], tmp_path, set(), get=lambda url: part + b"x")
     with pytest.raises(SystemExit, match="no CATIA magic"):
         n806.fetch([_pin(b"text")], tmp_path, set(), get=lambda url: b"text")
+
+
+@pytest.mark.parametrize(
+    "bad", [{"path": "../../x.CATPart"}, {"source_url": "https://example.invalid/x.CATPart"}]
+)
+def test_a_pin_outside_github_or_the_corpus_folder_stops(tmp_path: Path, bad: dict) -> None:
+    data = build_catpart()
+    with pytest.raises(SystemExit, match="not a path and URL"):
+        n806.fetch([_pin(data) | bad], tmp_path, set(), lambda url: data)

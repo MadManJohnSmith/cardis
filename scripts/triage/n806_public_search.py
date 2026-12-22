@@ -6,7 +6,7 @@ CATIA file is downloaded::
 
     python scripts/triage/n806_public_search.py search --work DIR   # GitHub API, needs `gh`
     python scripts/triage/n806_public_search.py list --work DIR     # writes the CSV
-    python scripts/triage/n806_public_search.py reserve --work DIR  # writes the reserve
+    python scripts/triage/n806_public_search.py reserve --work DIR  # once: writes the reserve
     python scripts/triage/n806_public_search.py --check             # CSV against the manifests
 
 ``list`` leaves out every owner of the corpus, of held-out v2 and of the held-out
@@ -15,7 +15,9 @@ in ``DIR/listing.jsonl``, the input of ``n504_public_pairs.py``.  Both steps
 continue from what ``DIR`` already has.
 
 ``n806-reserved-repos.csv`` is the reserve that the owner set aside on 2026-12-22
-for a future held-out set.  Do not open a file of those repositories.
+for a future held-out set.  Do not open a file of those repositories.  The list is
+frozen: ``reserve`` does not write over it, and ``list`` keeps the committed rows
+of its owners and does not clone them again.
 """
 
 from __future__ import annotations
@@ -65,13 +67,21 @@ SUFFIX = ".catpart"
 Row = dict[str, object]
 
 
-def column(path: Path, name: str) -> set[str]:
+def _read(path: Path) -> list[dict[str, str]]:
     with path.open(newline="", encoding="utf-8") as fh:
-        return {row[name] for row in csv.DictReader(fh)}
+        return list(csv.DictReader(fh))
+
+
+def column(path: Path, name: str) -> set[str]:
+    return {row[name] for row in _read(path)}
+
+
+def owner(repo: object) -> str:
+    return str(repo).split("/")[0].lower()
 
 
 def known_owners() -> set[str]:
-    return {_owner(repo) for path in KNOWN for repo in column(path, "repo")}
+    return {owner(repo) for path in KNOWN for repo in column(path, "repo")}
 
 
 def search(work: Path) -> None:
@@ -135,8 +145,21 @@ def parse_log(log: str) -> list[list[str]]:
     return out
 
 
+def parse_seen(log: str) -> list[str]:
+    """The blob ids on both sides of each change of a part, also added and deleted ones."""
+    seen = set()
+    for line in log.splitlines():
+        if line.startswith(":"):
+            _, _, blob_a, blob_b, _ = line.split("\t", 1)[0].split()
+            seen |= {blob_a, blob_b}
+    return sorted(seen - {"0" * 40})
+
+
 def listing(repo: Row) -> Row:
-    """The parts of the default branch and, if there are any, their history."""
+    """The parts of the default branch and, if there are any, their history.
+
+    ``seen`` has every blob that the branch ever had, also of deleted files.
+    """
     row = dict(repo)
     with tempfile.TemporaryDirectory() as tmp:
         try:
@@ -154,6 +177,10 @@ def listing(repo: Row) -> Row:
                     clone, "log", "--no-renames", "--raw", "--no-abbrev", "--diff-filter=M",
                     "--format=@%H %P|%cI", "HEAD", "--", f":(icase)*{SUFFIX}",
                 ))
+                row["seen"] = parse_seen(_git(
+                    clone, "log", "-m", "--no-renames", "--raw", "--no-abbrev", "--format=",
+                    "HEAD", "--", f":(icase)*{SUFFIX}",
+                ))
         except (subprocess.SubprocessError, ValueError) as exc:
             row = {**repo, "error": type(exc).__name__}
     return row
@@ -166,15 +193,19 @@ def read_listing(work: Path) -> list[Row]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
+def blobs(row: Row) -> set[str]:
+    history = {blob for pair in row["rev"] for blob in pair[4:6]}
+    return {blob for _, blob in row["parts"]} | history | set(row["seen"])
+
+
 def summary(row: Row, held_out: set[str]) -> Row:
-    blobs = {blob for _, blob in row["parts"]}
-    history = {tuple(sorted(pair[4:6])) for pair in row["rev"]}
+    changes = {tuple(sorted(pair[4:6])) for pair in row["rev"] if pair[4] != pair[5]}
     return {
         "repo": row["repo"],
         "catpart_files": len(row["parts"]),
-        "distinct_blobs": len(blobs),
-        "heldout_blobs": len((blobs | {b for pair in history for b in pair}) & held_out),
-        "revision_pairs": len(history),
+        "distinct_blobs": len({blob for _, blob in row["parts"]}),
+        "heldout_blobs": len(blobs(row) & held_out),
+        "revision_pairs": len(changes),
         "license": row["license"],
         "fork": "yes" if row["fork"] else "no",
         "branch": row["branch"],
@@ -187,15 +218,22 @@ def list_repos(work: Path) -> None:
     repos = json.loads((work / "repos.json").read_text(encoding="utf-8")).values()
     done = {row["repo"] for row in read_listing(work)}
     owners = known_owners()
-    new = [repo for repo in repos if _owner(repo["repo"]) not in owners]
+    reserved = {owner(repo) for repo in column(RESERVE, "repo")} if RESERVE.is_file() else set()
+    kept = [row for row in _read(OUT) if owner(row["repo"]) in reserved] if reserved else []
+    new = [repo for repo in repos if owner(repo["repo"]) not in owners | reserved]
     todo = [repo for repo in new if repo["repo"] not in done]
-    print(f"{len(repos)} repositories, {len(repos) - len(new)} of known owners, {len(todo)} to list")
+    print(f"{len(repos)} repositories, {len(repos) - len(new)} left out, {len(todo)} to list")
     with (work / "listing.jsonl").open("a", encoding="utf-8") as fh, ThreadPoolExecutor(12) as pool:
         for row in pool.map(listing, todo):
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
     rows = read_listing(work)
     held_out = column(HELD_OUT, "blob_sha")
-    found = [summary(row, held_out) for row in rows if row.get("parts")]
+    found = [
+        summary(row, held_out)
+        for row in rows
+        if row.get("parts") and owner(row["repo"]) not in reserved
+    ]
+    found += kept
     found.sort(key=lambda row: (-int(row["catpart_files"]), str(row["repo"]).lower()))
     with OUT.open("w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(fh, COLUMNS, lineterminator="\n")
@@ -204,29 +242,24 @@ def list_repos(work: Path) -> None:
     print(f"{len(found)} with parts, {sum('error' in row for row in rows)} not readable")
 
 
-def _owner(repo: object) -> str:
-    return str(repo).split("/")[0].lower()
-
-
 def reserve(listing: list[Row], opened: set[str], held_out: set[str]) -> list[Row]:
     """The repositories with no file read: not by owner, and not as a copy elsewhere."""
     found = [row for row in listing if row.get("parts")]
-    blobs = {
-        row["repo"]: {blob for _, blob in row["parts"]} | {b for p in row["rev"] for b in p[4:6]}
-        for row in found
-    }
-    owners = {_owner(repo) for repo in opened}
-    out = {repo for repo in blobs if _owner(repo) in owners or blobs[repo] & held_out}
-    owners |= {_owner(repo) for repo in out}
-    read = held_out.union(*(blobs[repo] for repo in out))
+    every = {row["repo"]: blobs(row) for row in found}
+    owners = {owner(repo) for repo in opened}
+    out = {repo for repo in every if owner(repo) in owners or every[repo] & held_out}
+    owners |= {owner(repo) for repo in out}
+    read = held_out.union(*(every[repo] for repo in out))
     return [
         {"repo": row["repo"], "commit": row["commit"], "catpart_files": len(row["parts"])}
         for row in sorted(found, key=lambda row: str(row["repo"]).lower())
-        if _owner(row["repo"]) not in owners and not blobs[row["repo"]] & read
+        if owner(row["repo"]) not in owners and not every[row["repo"]] & read
     ]
 
 
 def write_reserve(work: Path) -> None:
+    if RESERVE.is_file():
+        raise SystemExit(f"{RESERVE.name} is frozen: it is not written again")
     opened = {repo for path in OPENED for repo in column(path, "repo")}
     rows = reserve(read_listing(work), opened, column(HELD_OUT, "blob_sha"))
     with RESERVE.open("w", newline="", encoding="utf-8") as fh:
@@ -238,22 +271,21 @@ def write_reserve(work: Path) -> None:
 
 def check() -> int:
     """No row is of a known owner, and the reserve has no owner with a file already read."""
-    with OUT.open(newline="", encoding="utf-8") as fh:
-        rows = list(csv.DictReader(fh))
+    rows = _read(OUT)
     owners = known_owners()
     problems = [
         f"{row['repo']}: owner of the corpus or of the held-out pool"
         for row in rows
-        if _owner(row["repo"]) in owners
+        if owner(row["repo"]) in owners
     ]
     problems += [f"{row['repo']}: no parts" for row in rows if int(row["catpart_files"]) < 1]
     if len({row["repo"] for row in rows}) != len(rows):
         problems.append("a repository has two rows")
     clean = {row["repo"] for row in rows if row["heldout_blobs"] == "0"}
-    opened = {_owner(repo) for path in OPENED for repo in column(path, "repo")}
+    opened = {owner(repo) for path in OPENED for repo in column(path, "repo")}
     reserved = column(RESERVE, "repo")
     problems += [f"{repo}: cannot be in the reserve" for repo in sorted(reserved - clean)]
-    problems += [f"{r}: reserved, but read" for r in sorted(reserved) if _owner(r) in opened]
+    problems += [f"{r}: reserved, but read" for r in sorted(reserved) if owner(r) in opened]
     files = sum(int(row["catpart_files"]) for row in rows)
     print("\n".join(problems) or f"ok: {len(rows)} repositories, {files} files, {len(reserved)} reserved")
     return 1 if problems else 0
