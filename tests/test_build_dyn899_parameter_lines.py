@@ -36,7 +36,16 @@ def _rows(tmp_path: Path, parts: list[tuple]) -> list[dict]:
             "volume_tol_rel": 3.0,
         }
         (tmp_path / f"{name}.jsonl").write_text(json.dumps(part) + "\n")
-    return dyn899.build(before, tmp_path)
+    shape = tmp_path / "shape"
+    shape.mkdir()
+    measured = {
+        "mesh_to_solid_mm": 0.26,
+        "solid_to_mesh_mm": 0.27,
+        "control_mm": 20.0,
+        "faces_without_mesh": 0,
+    }
+    (shape / f"{'a' * 12}.json").write_text(json.dumps(measured))
+    return dyn899.build(before, tmp_path, shape)
 
 
 def test_gains_losses_and_refusals_are_told_apart(tmp_path: Path) -> None:
@@ -58,5 +67,6 @@ def test_gains_losses_and_refusals_are_told_apart(tmp_path: Path) -> None:
     assert dyn899.lost(rows) == ["b" * 12]
     text = dyn899.table(rows)
     assert "| gained | 1 |" in text and "| lost | 1 |" in text
-    assert "volume tolerance of 1 or more | 1 |" in text
+    assert "(tolerance of 1 or more) | 1 [" in text
+    assert f"| `{'a' * 12}` | 0.26 | 0.27 | 20 |" in text
     assert "| `no-closed-shell` | 1 |" in text

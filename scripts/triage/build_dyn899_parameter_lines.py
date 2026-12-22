@@ -7,8 +7,11 @@ on this change, one ``--batch-size 1`` run per part::
     python scripts/triage/exact_step_corpus_run.py --manifest one.csv --corpus-root DIR \\
         --batch-size 1 --part-timeout-s 300 --emitter exact_step_emitter:emit_exact_step \\
         --out-jsonl after/<sha12>.jsonl
-    python scripts/triage/build_dyn899_parameter_lines.py --before dyn890-dev-parts.csv --after after/
+    python scripts/triage/build_dyn899_parameter_lines.py --before dyn890-dev-parts.csv \\
+        --after after/ --shape shape/
     python scripts/triage/build_dyn899_parameter_lines.py --check    # no corpus
+
+``shape/`` has one file of ``n1206_shape_distance.py`` per gained part.
 """
 
 from __future__ import annotations
@@ -37,6 +40,7 @@ FIELDS = (
     "rel_volume_err",
     "volume_tol_rel",
 )
+SHAPE = ("mesh_to_solid_mm", "solid_to_mesh_mm", "control_mm")
 
 
 def _result(status: str, refusal: str | None) -> str:
@@ -48,7 +52,17 @@ def _result(status: str, refusal: str | None) -> str:
     return status
 
 
-def build(before: Path, after: Path) -> list[dict]:
+def _shape(folder: Path, sha12: str) -> dict:
+    path = folder / f"{sha12}.json"
+    if not path.is_file():
+        return dict.fromkeys(SHAPE, "")
+    measured = json.loads(path.read_text(encoding="utf-8"))
+    if measured["faces_without_mesh"]:
+        raise SystemExit(f"{sha12}: OCCT left a face of the solid without a mesh")
+    return {field: f"{measured[field]:.3g}" for field in SHAPE}
+
+
+def build(before: Path, after: Path, shape: Path) -> list[dict]:
     with before.open(newline="", encoding="utf-8") as handle:
         official = {row["sha256"]: row for row in csv.DictReader(handle)}
     rows = []
@@ -68,6 +82,7 @@ def build(before: Path, after: Path) -> list[dict]:
                     field: f"{part[field]:.3g}" if passed else ""
                     for field in FIELDS[-3:]
                 },
+                **_shape(shape, part["part_id"][:12]),
             }
         )
     return rows
@@ -82,8 +97,9 @@ def table(rows: list[dict]) -> str:
         f"| `exact_ok` after | {sum(row['after'] == OK for row in rows)} |",
         f"| gained | {len(gained)} |",
         f"| lost | {len(lost(rows))} |",
-        "| gained, with a volume tolerance of 1 or more | "
-        f"{sum(float(row['volume_tol_rel']) >= 1.0 for row in gained)} |",
+        "| gained, and the volume check of Rule 3 cannot refuse it (tolerance of 1 or more) | "
+        f"{sum(float(row['volume_tol_rel']) >= 1.0 for row in gained)}"
+        " [derived: gained rows with volume_tol_rel >= 1] |",
         "",
         "| Gained part | Before | Seconds | Faces | Largest vertex distance, mm"
         " | Volume against the mesh | Volume tolerance |",
@@ -92,6 +108,15 @@ def table(rows: list[dict]) -> str:
     lines += [
         f"| `{row['sha12']}` | `{row['before']}` | {row['emit_s']} | {row['n_faces']}"
         f" | {row['max_vertex_dist_mm']} | {row['rel_volume_err']} | {row['volume_tol_rel']} |"
+        for row in gained
+    ]
+    lines += [
+        "",
+        "| Gained part | Mesh to solid, mm | Solid to mesh, mm | Control, mm |",
+        "|---|---:|---:|---:|",
+    ]
+    lines += [
+        f"| `{row['sha12']}` | " + " | ".join(row[field] or "not measured" for field in SHAPE) + " |"
         for row in gained
     ]
     lines += ["", "| Still not exact, after | Parts |", "|---|---:|"]
@@ -113,14 +138,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--before", type=Path)
     parser.add_argument("--after", type=Path)
+    parser.add_argument("--shape", type=Path)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     if not args.check:
-        if not (args.before and args.after):
-            parser.error("--before and --after, or --check")
-        rows = build(args.before, args.after)
+        if not (args.before and args.after and args.shape):
+            parser.error("--before, --after and --shape, or --check")
+        rows = build(args.before, args.after, args.shape)
         with OUT.open("w", newline="", encoding="utf-8") as handle:
-            writer = csv.DictWriter(handle, FIELDS, lineterminator="\n")
+            writer = csv.DictWriter(handle, FIELDS + SHAPE, lineterminator="\n")
             writer.writeheader()
             writer.writerows(rows)
         NOTE.write_text(_splice(NOTE.read_text(encoding="utf-8"), table(rows)), encoding="utf-8")
@@ -128,6 +154,11 @@ def main() -> int:
         rows = list(csv.DictReader(handle))
     note = NOTE.read_text(encoding="utf-8")
     problems = [f"{sha12} was exact and is not any more" for sha12 in lost(rows)]
+    problems += [
+        f"{row['sha12']} is gained and its shape was not measured"
+        for row in rows
+        if row["before"] != OK and row["after"] == OK and not row["control_mm"]
+    ]
     if _splice(note, table(rows)) != note:
         problems.append("the table of the note is not the one of the CSV")
     for problem in problems:
