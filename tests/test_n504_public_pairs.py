@@ -39,7 +39,7 @@ def test_the_tree_and_the_log_keep_names_with_spaces() -> None:
 
 
 def test_a_pair_counts_once_in_both_directions_and_across_repositories() -> None:
-    (pair,) = public.pairs([_repo("x/one", A), _repo("y/copy", A)], {HELD})
+    (pair,) = public.pairs([_repo("x/one", A), _repo("y/copy", A)], {HELD}, set())
     assert (pair["repo"], pair["commit_a"], pair["commit_b"]) == ("x/one", "1" * 40, "2" * 40)
 
 
@@ -49,7 +49,19 @@ def test_a_repository_with_a_held_out_blob_is_left_out_whole(where: str) -> None
         repo = _repo("x/one", HELD)
     else:
         repo = _repo("x/one", A, LOG + f":100644 100644 {HELD} {C} M\told.CATPart\n")
-    assert public.pairs([repo], {HELD}) == []
+    assert public.pairs([repo], {HELD}, set()) == []
+
+
+def test_the_reserve_has_no_owner_or_blob_that_was_read_and_is_not_measured() -> None:
+    listing = [
+        _repo("x/read", A), _repo("x/other", C, ""), _repo("y/copy", B, ""),
+        _repo("z/held", HELD, ""), _repo("z/more", "e" * 40, ""), _repo("w/free", "f" * 40, ""),
+    ]
+    for repo in listing:
+        repo["commit"] = "0" * 40
+    rows = search.reserve(listing, {"x/read"}, {HELD})
+    assert [row["repo"] for row in rows] == ["w/free"]
+    assert public.pairs([_repo("w/free", A)], {HELD}, {"w/free"}) == []
 
 
 def test_locate_gives_the_offset_of_the_value() -> None:

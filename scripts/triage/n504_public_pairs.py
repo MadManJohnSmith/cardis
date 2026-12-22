@@ -3,7 +3,7 @@
 
 The pairs are the changes of one ``.CATPart`` path in the repositories that
 ``n806_public_search.py list`` found.  A repository with a held-out v2 blob is
-left out whole::
+left out whole, and so is one in the reserve of N-806::
 
     python scripts/triage/n504_public_pairs.py measure --work DIR   # writes both CSVs
     python scripts/triage/n504_public_pairs.py --check              # the CSVs against each other
@@ -51,13 +51,15 @@ CHANGE_COLUMNS = (
 Row = dict[str, object]
 
 
-def pairs(listing: list[Row], held_out: set[str]) -> list[Row]:
-    """Each change of one part once, without the repositories that hold a held-out blob."""
+def pairs(listing: list[Row], held_out: set[str], reserved: set[str]) -> list[Row]:
+    """Each change of one part once, without reserved repositories or held-out copies."""
     out, seen = [], set()
     for repo in listing:
         history = repo.get("rev") or []
         blobs = {blob for _, blob in repo.get("parts") or []}
         if (blobs | {blob for pair in history for blob in pair[4:6]}) & held_out:
+            continue
+        if repo["repo"] in reserved:
             continue
         for commit, parent, date, path, blob_a, blob_b in history:
             if (blob_a, blob_b) in seen or (blob_b, blob_a) in seen:
@@ -174,7 +176,8 @@ def main(argv: list[str] | None = None) -> int:
         return check()
     if args.command is None or args.work is None:
         parser.error("give --check, or measure and --work")
-    jobs = pairs(n806.read_listing(args.work), n806.column(n806.HELD_OUT, "blob_sha"))
+    held_out = n806.column(n806.HELD_OUT, "blob_sha")
+    jobs = pairs(n806.read_listing(args.work), held_out, n806.column(n806.RESERVE, "repo"))
     with ProcessPoolExecutor(2 * (os.cpu_count() or 1)) as pool:
         results = list(pool.map(measure, jobs))
     _write(PAIRS, PAIR_COLUMNS, [row for row, _ in results])

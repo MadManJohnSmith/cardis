@@ -2,6 +2,7 @@
 sources:
   - docs/evidence/data/n806-public-catpart-repos.csv
   - docs/evidence/data/n806-public-parts.csv
+  - docs/evidence/data/n806-reserved-repos.csv
 ---
 # N-806: public CATPart repositories outside the corpus (#929)
 
@@ -25,9 +26,19 @@ Which public GitHub repositories have `.CATPart` files and are not in
 4. **20 of those 22 are real parts**, and `n806-public-parts.csv` pins them to a commit
    and a blob: 19 of `vishnubalu1757-spec/CATIA-Models` and 1 of `RiyanJamy/PyCatia`.
    The other two are of `MLYengineering/catre`, and its Python generator writes them.
+5. **The owner set the unopened repositories aside on 2026-12-22**, for a future held-out set.
+   The reserve is `n806-reserved-repos.csv`: 385 repositories with 7,411 files. **Do not open,
+   decode or inspect a file of them.**
 
-The decision covers only those parts. The rest of the 451 repositories are candidates, and
-nothing of them enters the corpus without a new decision.
+The other 66 repositories of the list are not in the reserve:
+
+- the six with held-out v2 copies;
+- 52 with files that were read, here or for N-504 (#885);
+- six whose owner also has a repository that was read, because held-out sets are split by
+  owner (`docs/design/heldout-v2.md`, section 4);
+- two with copies of files that were read.
+
+Nothing outside the 20 pinned parts enters the corpus without a new decision.
 
 ## Next step, on the corpus machine
 
@@ -49,6 +60,7 @@ the 440 registry checks fail, because the committed evidence counts its rows.
 ```
 python scripts/triage/n806_public_search.py search --work DIR
 python scripts/triage/n806_public_search.py list --work DIR
+python scripts/triage/n806_public_search.py reserve --work DIR
 ```
 
 1. `search` runs 26 repository searches (the script has the list) and keeps up to 1,000
@@ -58,6 +70,8 @@ python scripts/triage/n806_public_search.py list --work DIR
    from a clone without blobs. Two of them were not readable.
 3. The blob ids of each tree and history are compared with the held-out v2 manifest. This
    compares ids and opens no file.
+4. `reserve` keeps the repositories that share no owner and no blob with one that was read or
+   that has a held-out copy. `--check` fails if a reserved owner appears among the read ones.
 
 `kaiolafketelhut/oeneye-suite`, of the first list, came from a code search. Its only
 `.catpart` has 55 bytes of text.
@@ -72,8 +86,11 @@ python scripts/triage/n806_public_search.py list --work DIR
 - The licence of each file. The column has the licence that GitHub reports for the
   repository.
 
-N-504 (#885) read files of 49 of these repositories to measure their revisions. They are the
-ones in `n504-public-pairs.csv`, and they can no longer be a held-out set.
+- That the reserved files are good test parts. Nobody has looked at them, so their versions and
+  sizes are unknown.
+
+N-504 read files of 49 repositories, the ones in `n504-public-pairs.csv`. Its script now skips
+the reserve.
 
 ## Reopen criterion (ADR-0008)
 
