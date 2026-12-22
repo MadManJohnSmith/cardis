@@ -1,6 +1,8 @@
 ---
 sources:
   - docs/evidence/data/n452-wire-causes.csv
+  - docs/evidence/data/ab-f3a4617-d654561-list-675.csv
+  - docs/evidence/data/ab-f3a4617-d654561-dyn126-regression-200.csv
 ---
 
 # N-452: kernel-invalid wires of the rule-3-valid family (#867)
@@ -27,19 +29,26 @@ crossing pair. A/B of the regression sample:
 
     .venv/bin/python scripts/agents/ab_run.py --base origin/main --head <sha> --sample dyn126-regression-200 --level exact --runner vm
 
-The fix is `_reanchor_conic` in `src/catpart/brep/exact_solid.py`.
-`_build_edge_curve_ladder` used to keep a `CIRCLE`/`ELLIPSE` that missed a
-`VERTEX_POINT` by up to `ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM`, so the two pcurve
-ends meeting at the corner disagreed. The new step translates the conic (a
+The fix is in `src/catpart/brep/exact_solid.py`. `_build_edge_curve_ladder`
+used to keep a `CIRCLE`/`ELLIPSE` that missed a `VERTEX_POINT` by up to
+`ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM`, so the two pcurve ends meeting at the
+corner disagreed. `_reanchor_conic` translates the conic of an open edge (a
 circle onto the in-plane perpendicular bisector of the vertices, an ellipse by
-damped Gauss-Newton) so both vertices lie on it, and keeps it only when the
-arc between them stays on both surfaces within the analytic edge tolerance.
-No tolerance changed.
+damped Gauss-Newton) so both vertices lie on it. The moved conic is used only
+when it reaches both vertices and the arc between them stays on both surfaces,
+within the tolerances that already existed; otherwise the edge takes the spline
+as before. A miss under 1e-7 mm [derived: `Precision::Confusion` of OCCT, the
+distance below which it takes two points as one] is left alone when closing it
+would move the conic by more than that: such a move took a circle of
+`99ea903ca869` off the axis of its cylinder.
 
 ## Result
 
-Four of the nine parts become `exact_ok` and none is lost; the dyn126
-regression sample stays all exact. Three were already `exact_ok` on the base
+Four of the nine parts become `exact_ok` and none is lost. With the seam and
+the caps of #868 and #869 (N-453, N-454) the change gains 10 parts and loses
+none: `ab-f3a4617-d654561-list-675.csv` has the 675 parts that were
+`exact_ok` or `validation_failed`, and the dyn126 regression sample stays all
+exact (`ab-f3a4617-d654561-dyn126-regression-200.csv`). Three were already `exact_ok` on the base
 (stale issue rows); 2 keep a named cause below.
 
 ## The two that stay invalid
