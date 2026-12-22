@@ -1299,9 +1299,8 @@ def parse_extended_facet_records(
     elements: at least one reference and no loop under three, every
     reference in bounds, no repeat inside a triangle or a loop, every loop
     on the plane of the stored normal. It is the last resort: a reading that
-    ends on a header, or before the next one with the same proof, stays. With
-    no loop beside a stored normal nothing is measured on the elements, and
-    the reading must not cover a header that starts a record of its own.
+    ends on a header, or before the next one with the same proof, stays, and
+    it must not cover a header that starts a record of its own.
     """
     records = []
     candidates = 0
@@ -1323,19 +1322,31 @@ def parse_extended_facet_records(
         fields = iter(data[h + 2 : h + hlen])
         ty, b3, b4 = (next(fields) if mk & bit else 0 for bit in (1, 2, 4))
         base = h + hlen + 4 + (12 if mk in EXTENDED_NORMAL_MARKERS else 0)
-        counts = tuple(data[base : base + b3 + b4])
+        k = b3 + b4
         n = int.from_bytes(data[h + hlen : h + hlen + 4], "little")
-        if n == 0 or n != 3 * ty + sum(counts) or min(counts, default=3) < 3:
+        if n == 0 or base + k > hi:
             return False
-        for width in widths:
-            if base + b3 + b4 + width * n > hi:
-                break
-            proof_refs_left -= n
-            if proof_refs_left < 0:
-                return True  # no budget to tell: do not cover it
-            refs = read_refs(data, base + b3 + b4, n, width, False)
-            if not refs_oob(refs, element_count) and not groups_repeat(refs, ty, counts):
-                return True
+        # The three forms of the counts table that the reader below accepts.
+        tables = [(tuple(data[base : base + k]), base + k)]
+        escaped = read_counts(data, base, k, hi)
+        if escaped is not None:
+            tables.append((tuple(escaped[0]), base + escaped[1]))
+        if base + 2 * k <= hi:
+            tables.append((struct.unpack_from(f">{k}H", data, base), base + 2 * k))
+        for counts, start in tables:
+            if n != 3 * ty + sum(counts) or min(counts, default=3) < 3:
+                continue
+            for width in widths:
+                if start + width * n > hi:
+                    break
+                proof_refs_left -= n
+                if proof_refs_left < 0:
+                    return True  # no budget to tell: do not cover it
+                refs = read_refs(data, start, n, width, False)
+                if not refs_oob(refs, element_count) and not groups_repeat(
+                    refs, ty, counts
+                ):
+                    return True
         return False
 
     shipped_reach = _span_reach(shipped_spans)
@@ -1419,12 +1430,11 @@ def parse_extended_facet_records(
                 or loop_plane_penalty(refs, ty, counts, normal, elements)
             )
 
-        def _covers_a_record(counts, end):
-            # Only a loop beside a stored normal is measured on the elements.
-            # Without one, any small enough bytes pass as references, so the
-            # reading must not run over a header that starts a record.
-            if normal is not None and counts:
-                return False
+        def _covers_a_record(end):
+            # The proof can hold by chance: in a large element space any small
+            # enough bytes pass as references, and a loop of three is on some
+            # plane. So the reading must not run over a header that starts a
+            # record.
             covered = hdrs[i + 1 : bisect.bisect_left(hdrs, end)]
             return any(_reads_alone(h) for h in covered)
 
@@ -1488,7 +1498,7 @@ def parse_extended_facet_records(
                     _candidate(width, end)
                     for width, end in headless
                     if _proves_itself(counts, refs_start, width)
-                    and not _covers_a_record(counts, end)
+                    and not _covers_a_record(end)
                 ]
                 won = _choose(proved) or won
             if won is None:

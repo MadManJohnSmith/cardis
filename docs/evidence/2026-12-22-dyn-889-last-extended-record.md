@@ -45,12 +45,12 @@ The rule is the last resort. A reading that ends on a header stays, and so does
 one that stops before the next header and passes the same proof. A reading
 never covers a record that is already accepted.
 
-Only a loop beside a stored normal is measured on the elements. Without one,
-almost any bytes pass as references in a large element space. Such a reading
+The proof can also hold by chance: in a large element space almost any bytes
+pass as references, and a loop of three is always on some plane. So the reading
 must also not run over a header that starts a record of its own: its counts add
-up, and its references are in bounds without a repeat. Two made-up stores in
+up, and its references are in bounds without a repeat. The made-up stores in
 `tests/test_last_extended_record.py` lost a real record without these two
-limits; the review of #1190 found them.
+limits; the reviews of #1190 found them.
 
 Without decoded elements nothing changes. The Rust port has the same rule.
 

@@ -125,6 +125,30 @@ def test_a_clean_narrow_reading_wins_over_one_that_ends_on_no_header() -> None:
     assert (second.marker, tuple(second.refs[6:])) == (0x4F, POLYGON)
 
 
+def test_a_flat_loop_beside_a_normal_does_not_save_a_false_header() -> None:
+    """The store of the third review: a false ``0x4f`` before a real ``0x43``."""
+    body = bytes.fromhex(
+        "014f020001ff0900000000000000000000000000803f03cd4a01430100ff03000000c66524"
+    )
+    grid = [(0, (float(i % 200), float(i // 200), 0.0)) for i in range(20_000)]
+    (got,) = _read(body, elements=grid, element_count=len(grid))
+    assert (got.offset, got.marker, tuple(got.refs)) == (25, 0x43, (0xC6, 0x65, 0x24))
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        pytest.param(b"\xff" + struct.pack("<I", 300), id="an escaped count"),
+        pytest.param(struct.pack(">H", 300), id="a two-byte count"),
+    ],
+)
+def test_the_record_behind_can_have_a_long_count(table) -> None:
+    real = bytes((0x01, 0x47, 0, 0, 1, 0xFF)) + struct.pack("<I", 300) + table
+    real += struct.pack(">300H", *range(100, 400))
+    (got,) = _read(SMALL + bytes((0x10, 0x11, 0x12)) + real)
+    assert (got.offset, got.counts) == (len(SMALL) + 3, (300,))
+
+
 def test_a_record_without_a_normal_covers_a_false_header_of_its_own() -> None:
     refs = (0x0141, 0x01FF, 7, 40, 41, 71)
     record = SMALL + struct.pack(">6H", *refs)

@@ -1810,27 +1810,49 @@ pub(crate) fn parse_extended_facet_records(
         if base + k > hi {
             return false;
         }
-        let counts: Vec<u32> = data[base..base + k].iter().map(|&c| u32::from(c)).collect();
         let n = u32::from_le_bytes([
             data[h + hlen],
             data[h + hlen + 1],
             data[h + hlen + 2],
             data[h + hlen + 3],
         ]);
-        if n == 0 || n != 3 * ty + counts.iter().sum::<u32>() || counts.iter().any(|&c| c < 3) {
+        if n == 0 {
             return false;
         }
-        for &width in widths {
-            if base + k + width as usize * n as usize > hi {
-                break;
+        // The three forms of the counts table that the reader below accepts.
+        let mut tables: Vec<(Vec<u32>, usize)> = vec![(
+            data[base..base + k].iter().map(|&c| u32::from(c)).collect(),
+            base + k,
+        )];
+        if let Some((counts, len)) = facets::read_counts(data, base, k, hi) {
+            tables.push((counts, base + len));
+        }
+        if base + 2 * k <= hi {
+            let counts = data[base..base + 2 * k]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|&c| u32::from(u16::from_be_bytes(c)))
+                .collect();
+            tables.push((counts, base + 2 * k));
+        }
+        for (counts, start) in tables {
+            let sum: u64 = counts.iter().map(|&c| u64::from(c)).sum();
+            if u64::from(n) != 3 * u64::from(ty) + sum || counts.iter().any(|&c| c < 3) {
+                continue;
             }
-            proof_refs_left.set(proof_refs_left.get() - i64::from(n));
-            if proof_refs_left.get() < 0 {
-                return true; // no budget to tell: do not cover it
-            }
-            let refs = read_refs(data, base + k, n as usize, width, false);
-            if !refs_oob(&refs, element_count) && !groups_repeat(&refs, ty, &counts) {
-                return true;
+            for &width in widths {
+                if start + width as usize * n as usize > hi {
+                    break;
+                }
+                proof_refs_left.set(proof_refs_left.get() - i64::from(n));
+                if proof_refs_left.get() < 0 {
+                    return true; // no budget to tell: do not cover it
+                }
+                let refs = read_refs(data, start, n as usize, width, false);
+                if !refs_oob(&refs, element_count) && !groups_repeat(&refs, ty, &counts) {
+                    return true;
+                }
             }
         }
         false
@@ -1929,13 +1951,11 @@ pub(crate) fn parse_extended_facet_records(
                 || groups_repeat(&refs, ty, counts)
                 || loop_plane_penalty(&refs, ty, counts, normal, elements) > 0)
         };
-        // Only a loop beside a stored normal is measured on the elements.
-        // Without one, any small enough bytes pass as references, so the
-        // reading must not run over a header that starts a record.
-        let covers_a_record = |counts: &[u32], end: usize| -> bool {
-            if normal.is_some() && !counts.is_empty() {
-                return false;
-            }
+        // The proof can hold by chance: in a large element space any small
+        // enough bytes pass as references, and a loop of three is on some
+        // plane. So the reading must not run over a header that starts a
+        // record.
+        let covers_a_record = |end: usize| -> bool {
             let covered = hdrs.partition_point(|&h| h < end);
             hdrs[i + 1..covered].iter().any(|&h| reads_alone(h))
         };
@@ -2011,7 +2031,7 @@ pub(crate) fn parse_extended_facet_records(
                 let proved = headless
                     .into_iter()
                     .filter(|&(width, end)| {
-                        proves_itself(counts, refs_start, width) && !covers_a_record(counts, end)
+                        proves_itself(counts, refs_start, width) && !covers_a_record(end)
                     })
                     .map(|(width, end)| candidate(width, end))
                     .collect();
@@ -6307,7 +6327,7 @@ mod tests {
         let header = f32::from_le_bytes([0x01, 0x41, 0x01, 0xFF]);
         for mut body in [
             extended_record(0x4F, 2, 0, 1, &[2], Some(up), &good[..8]),
-            extended_record(0x4F, 0, 0, 1, &[0], Some((header, 0.0, 0.0)), &[]),
+            extended_record(0x4F, 0, 0, 0, &[], Some((header, 0.0, 0.0)), &[]),
         ] {
             body.extend_from_slice(b"\x30\x04\x04\xff\xff\xff\xd2\xd2");
             let (records, _) =
@@ -6355,6 +6375,22 @@ mod tests {
             (&[1, 2, 3, 4, 5, 6][..], 1)
         );
         assert_eq!(records[1].refs, good.map(u32::from));
+
+        // A flat loop beside a normal does not save a false header either.
+        let store = [
+            &b"\x01\x4f\x02\x00\x01\xff\x09\x00\x00\x00"[..],
+            &[0; 8],
+            b"\x00\x00\x80\x3f\x03\xcd\x4a",
+            b"\x01\x43\x01\x00\xff\x03\x00\x00\x00\xc6\x65\x24",
+        ]
+        .concat();
+        let wide: Vec<Element> = (0..20_000)
+            .map(|i| (0, Some((f64::from(i % 200), f64::from(i / 200), 0.0))))
+            .collect();
+        let (records, _) =
+            parse_extended_facet_records(&store, 0, store.len(), 20_000, Some(&wide), &[]);
+        assert_eq!(records.len(), 1);
+        assert_eq!((records[0].offset, records[0].marker), (25, 0x43));
 
         // Its own reference bytes can still hold a false header.
         let mut body = small.to_vec();
