@@ -41,9 +41,12 @@ def clone(tmp_path: Path) -> Path:
     return root
 
 
+def lines_of(out: str) -> dict[str, str]:
+    return {line.split()[1]: line for line in out.splitlines() if line.startswith(("LIVE", "QUIET"))}
+
+
 def lines(capsys: pytest.CaptureFixture[str]) -> dict[str, str]:
-    out = capsys.readouterr().out.splitlines()
-    return {line.split()[1]: line for line in out if line.startswith(("LIVE", "QUIET"))}
+    return lines_of(capsys.readouterr().out)
 
 
 def test_a_dead_swarm_is_quiet(clone: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -77,16 +80,29 @@ def test_a_recent_write_makes_a_worktree_live(clone: Path, name: str, capsys: py
 
 
 @pytest.mark.parametrize(
-    ("output", "alive"),
+    ("output", "rc", "alive", "code"),
     [
-        ("gate RUNNING | última salida hace 3s | ok", True),
-        ("gate DEAD (sin proceso y sin rc) | última salida hace 90s | RUNNING", False),
-        ("VM buildvm: TERMINATED. No corre ningún trabajo.", False),
+        ("gate RUNNING | última salida hace 3s | ok", 0, True, 0),
+        ("gate DEAD (sin proceso y sin rc) | última salida hace 90s | RUNNING", 0, False, 1),
+        ("VM buildvm: TERMINATED. No corre ningún trabajo.", 3, False, 1),
+        ("ssh: connect to host 192.0.2.1 port 22: Connection timed out", 255, None, 2),
     ],
 )
-def test_vm_jobs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, output: str, alive: bool) -> None:
+def test_vm_jobs(
+    clone: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, output: str, rc: int, alive: bool | None, code: int
+) -> None:
     stub = tmp_path / "cloud-build"
-    stub.write_text(f"#!/bin/sh\necho '{output}'\n", encoding="utf-8")
+    stub.write_text(f"#!/bin/sh\necho '{output}'\nexit {rc}\n", encoding="utf-8")
     stub.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
-    assert ss.vm_jobs() == (alive, output)
+    assert ss.vm_jobs() == (alive, output if alive is not None else f"UNKNOWN: {output}")
+    assert ss.main(["--root", str(clone)]) == code
+
+
+def test_a_worktree_with_no_commit_does_not_hide_the_others(clone: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    subprocess.run(
+        ["git", "-C", str(clone), "worktree", "add", "-q", "--orphan", "-b", "new", str(clone.parent / "new")], check=True
+    )
+    assert ss.main(["--root", str(clone), "--no-vm"]) == 2
+    out = capsys.readouterr().out
+    assert "UNKNOWN new " in out and set(lines_of(out)) == {"main", "agent/a", "agent/b"}

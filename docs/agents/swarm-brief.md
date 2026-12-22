@@ -15,7 +15,7 @@ its task for each child opens with "First read `docs/agents/swarm-brief.md`".
 
    ```bash
    cloud-build run --name base -- 'uv venv -q -p 3.14 .venv && uv pip install -q -p .venv -e ".[test,lint]"'
-   cloud-build job start --name base --job base -- 'TOTAL=1381 bash scripts/triage/exact_step_vm_swarm.sh \
+   cloud-build job start --name base -- 'TOTAL=1381 bash scripts/triage/exact_step_vm_swarm.sh \
      && mkdir -p ~/swarm/base && cp .runtime/vm-run/dev-parts.jsonl ~/swarm/base/'
    ```
 

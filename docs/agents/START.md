@@ -37,7 +37,7 @@ Run them from the repo root with the venv active (`python` is `.venv/bin/python`
 
 ## 5. PR contents
 
-A PR must contain: the change, tests, the evidence note + CSV for any metric claim, and a body that fills every section of `.github/pull_request_template.md`, among them `## Commands run and where` and `## Evidence files`. Check it with `python scripts/agents/check_pr_body.py --body-file <file>`.
+A PR must contain: the change, tests, the evidence note + CSV for any metric claim, and a body that fills every section of `.github/pull_request_template.md`, among them `## Commands run and where` and `## Evidence files`. Check it with `python scripts/agents/check_pr_body.py --body-file <file>`. Reviewers read `CODING_STANDARDS.md`.
 
 ## 6. `agent:small` lane
 

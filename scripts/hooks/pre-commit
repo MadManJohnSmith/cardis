@@ -5,24 +5,30 @@
 #
 #   git config core.hooksPath scripts/hooks
 #
-# scripts/check.sh and CI stay the authority. The checks read the working
-# tree, so stage what you mean to commit.
+# scripts/check.sh and CI stay the authority. ruff reads the staged text; the
+# other checks read the working tree, so stage the whole of a note.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
 mapfile -d '' -t files < <(git diff --cached --name-only --diff-filter=ACMR -z)
+# With deletions and both ends of a move: removing a listed note or a registered
+# check breaks its list.
+mapfile -d '' -t touched < <(git diff --cached --name-only --no-renames -z)
 common=$(git rev-parse --path-format=absolute --git-common-dir)
-# git exports these to hooks; a check that runs git itself must not inherit them.
-unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX
 
 py=() notes=() evidence=0 triage=0
 for f in "${files[@]}"; do
   case "$f" in *.py) py+=("$f") ;; esac
   case "$f" in
     docs/evidence/*/*) ;;
-    docs/evidence/*.md) notes+=("$f"); evidence=1 ;;
-    docs/evidence/dyn-ids.csv) evidence=1 ;;
+    docs/evidence/*.md) notes+=("$f") ;;
   esac
-  case "$f" in scripts/triage/*) triage=1 ;; esac
+done
+for f in "${touched[@]}"; do
+  case "$f" in
+    docs/evidence/*/*) ;;
+    docs/evidence/*.md | docs/evidence/dyn-ids.csv | docs/agents/recount-baseline.txt) evidence=1 ;;
+    scripts/triage/*) triage=1 ;;
+  esac
 done
 [ $((${#py[@]} + evidence + triage)) -gt 0 ] || exit 0
 
@@ -42,7 +48,16 @@ run() {
   local name=$1 out; shift
   out=$("$@" 2>&1) || { failed+=("$name"); printf '%s\n' "--- $name" "$out" >&2; }
 }
-[ ${#py[@]} -eq 0 ] || run "ruff" "$bin/ruff" check --force-exclude -- "${py[@]}"
+lint_staged() {
+  local f bad=0
+  for f in "${py[@]}"; do
+    git show ":$f" | "$bin/ruff" check --force-exclude --stdin-filename "$f" - || bad=1
+  done
+  return $bad
+}
+[ ${#py[@]} -eq 0 ] || run "ruff" lint_staged
+# git exports these to hooks; a check that runs git itself must not inherit them.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX
 [ ${#notes[@]} -eq 0 ] || run "note figures" "$bin/python" scripts/agents/check_note_figures.py --in-scope "${notes[@]}"
 if [ $evidence -eq 1 ]; then
   run "dyn ids" "$bin/python" scripts/agents/dyn_ids.py --check

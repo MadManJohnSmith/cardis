@@ -51,7 +51,7 @@ def repo(tmp_path: Path) -> Repo:
     bin_dir = tmp_path / ".venv" / "bin"
     bin_dir.mkdir(parents=True)
     (bin_dir / "python").symlink_to(sys.executable)
-    (bin_dir / "ruff").write_text('#!/bin/sh\necho "ruff $*"\n! grep -l BAD "$4"\n', encoding="utf-8")
+    (bin_dir / "ruff").write_text('#!/bin/sh\necho "ruff $*"\n! grep BAD\n', encoding="utf-8")
     (bin_dir / "ruff").chmod(0o755)
     (tmp_path / ".gitignore").write_text(".venv/\n__pycache__/\n", encoding="utf-8")
     made.git("init", "-q")
@@ -86,7 +86,30 @@ def test_a_note_from_before_the_rule_may_be_amended(repo: Repo) -> None:
 def test_ruff_sees_only_the_staged_python_files(repo: Repo) -> None:
     done = repo.commit({"src/a.py": "BAD\n"})
     assert done.returncode != 0
-    assert "ruff check --force-exclude -- src/a.py" in done.stderr and "[ruff]" in done.stderr
+    assert "--stdin-filename src/a.py" in done.stderr and "[ruff]" in done.stderr
+
+
+@pytest.mark.parametrize(("staged", "on_disk", "commits"), [("BAD\n", "x = 1\n", False), ("x = 1\n", "BAD\n", True)])
+def test_ruff_reads_what_is_staged(repo: Repo, staged: str, on_disk: str, commits: bool) -> None:
+    (repo.path / "a.py").write_text(staged, encoding="utf-8")
+    repo.git("add", "a.py")
+    (repo.path / "a.py").write_text(on_disk, encoding="utf-8")
+    assert (repo.git("commit", "-q", "-m", "x").returncode == 0) == commits
+
+
+@pytest.mark.parametrize("move", [("rm", "-q"), ("mv",)])
+def test_a_listed_recount_note_cannot_leave_docs_evidence(repo: Repo, move: tuple[str, ...]) -> None:
+    note, listed = "docs/evidence/2026-12-01-dyn-9002-recount.md", "docs/agents/recount-baseline.txt"
+    text = "# old\n\n## Result\n\n185 parts.\n"
+    assert repo.commit({note: text, listed: Path(note).name + "\n"}).returncode == 0
+    assert repo.git(*move, note, *(["docs/old.md"] if move == ("mv",) else [])).returncode == 0
+    done = repo.git("commit", "-q", "-m", "x")
+    assert done.returncode != 0 and "[recount policy]" in done.stderr
+
+
+def test_a_name_added_to_the_recount_baseline_is_checked(repo: Repo) -> None:
+    done = repo.commit({"docs/agents/recount-baseline.txt": "2026-12-01-dyn-9002-recount.md\n"})
+    assert done.returncode != 0 and "[recount policy]" in done.stderr
 
 
 def test_a_missing_environment_fails_instead_of_skipping(repo: Repo) -> None:

@@ -11,8 +11,9 @@ Dev part (ADR-0005: a held-out file is never opened).  ``compare`` writes one
 row per id with ``delta``:
 
 * ``gained`` / ``lost`` -- ``exact_ok`` on one side only;
-* ``timeout`` -- the verdict differs and a side hit the wall-clock cap.  That
-  can be VM load: rerun the part alone before calling it gained or lost;
+* ``timeout`` -- the verdict differs and a side hit the emitter's cap or lost
+  the OCCT worker (its cap, or a crash).  That can be VM load: rerun the part
+  alone before calling it gained or lost;
 * ``changed`` -- not exact on either side, with another status or refusal;
 * ``same``;
 * ``no-base`` / ``missing`` -- no row in the base / in the arm.
@@ -35,7 +36,7 @@ def select(ids: list[str], manifest: Path, out_dir: Path) -> None:
     with manifest.open(newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         fields = list(reader.fieldnames or [])
-        rows = {row["sha256"][:12]: row for row in reader if row["split"] == "dev"}
+        rows = {row["sha256"][:12]: row for row in reader if (row["split"], row["kind"]) == ("dev", "part")}
     refused = [i for i in ids if i not in rows]
     if refused:
         raise SystemExit(f"cohort: not Dev parts of {manifest.name}: {' '.join(refused)}")
@@ -58,7 +59,8 @@ def load(paths: list[Path]) -> dict[str, dict]:
 
 
 def timed_out(row: dict) -> bool:
-    return str(row.get("refusal") or "").startswith("timeout")
+    # Written by exact_step_corpus_run.py and PersistentOCCTValidator.validate.
+    return str(row.get("refusal") or "").startswith(("timeout:", "worker: worker restart after timeout"))
 
 
 def delta(base: dict | None, arm: dict | None) -> str:

@@ -17,7 +17,8 @@ A ``sleep`` or an ``ssh`` that hangs also counts as a process: look at its age.
 
 Then the detached VM jobs, from ``cloud-build job status``, which never
 starts the VM: a VM that is off runs nothing.  Exit 0 when something is
-alive, 1 when nothing is.
+alive, 1 when nothing is, 2 when nothing seems alive but the VM or a worktree
+(``UNKNOWN``) could not be read.
 
 A thread that says "completed" may have ended its turn while a measurement
 was still running, and one that says "running" may be dead (both happened in
@@ -68,7 +69,10 @@ def processes(proc: Path = Path("/proc")) -> list[Process]:
     mine, pid = set(), os.getpid()
     while pid > 1:
         mine.add(pid)
-        pid = int((proc / str(pid) / "stat").read_text().rpartition(")")[2].split()[1])
+        try:
+            pid = int((proc / str(pid) / "stat").read_text().rpartition(")")[2].split()[1])
+        except OSError:
+            break  # /proc hides other users' processes
     uptime = float((proc / "uptime").read_text().split()[0])
     tick = os.sysconf("SC_CLK_TCK")
     found = []
@@ -112,18 +116,21 @@ def age(seconds: float) -> str:
     return f"{minutes // 60}h" if minutes < 48 * 60 else f"{minutes // 1440}d"
 
 
-def vm_jobs() -> tuple[bool, str]:
-    """(something runs, text) of the build VM's detached jobs."""
+def vm_jobs() -> tuple[bool | None, str]:
+    """(something runs, or None if unknown; text) of the build VM's detached jobs."""
     if not shutil.which("cloud-build"):
-        return False, "cloud-build is not installed here"
+        return None, "UNKNOWN: cloud-build is not installed here"
     try:
         done = subprocess.run(
             ["cloud-build", "job", "status"], capture_output=True, text=True, timeout=90
         )
     except subprocess.TimeoutExpired:
-        return False, "UNKNOWN: the VM did not answer in 90 s"
+        return None, "UNKNOWN: the VM did not answer in 90 s"
     text = (done.stdout.strip() or done.stderr.strip()) or f"no output (rc={done.returncode})"
-    return any(line.split()[1:2] == ["RUNNING"] for line in done.stdout.splitlines()), text
+    if any(line.split()[1:2] == ["RUNNING"] for line in done.stdout.splitlines()):
+        return True, text
+    # 3: the VM is off.
+    return (False, text) if done.returncode in (0, 3) else (None, f"UNKNOWN: {text}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -142,16 +149,21 @@ def main(argv: list[str] | None = None) -> int:
         if tree:
             running.setdefault(tree, []).append(process)
 
-    now, alive, hidden = time.time(), False, 0
+    now, alive, unknown, hidden = time.time(), False, False, 0
     for path, branch in trees:
         busy = sorted(running.get(path, []), key=lambda p: -p.age_s)
-        written = now - last_write(path)
+        try:
+            written = now - last_write(path)
+            unpushed = git(path, "rev-list", "--count", "HEAD", "--not", "--remotes").strip()
+        except (OSError, subprocess.CalledProcessError):
+            print(f"UNKNOWN {branch}  no commit yet, or removed just now  {path}")
+            unknown = True
+            continue
         live = bool(busy) or written < args.quiet_min * 60
         if not live and written > args.days * 86400:
             hidden += 1
             continue
         alive |= live
-        unpushed = git(path, "rev-list", "--count", "HEAD", "--not", "--remotes").strip()
         print(f"{'LIVE ' if live else 'QUIET'} {branch}  written {age(written)} ago  "
               f"unpushed {unpushed}  processes {len(busy)}  {path}")
         if busy:
@@ -160,9 +172,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"({hidden} worktrees untouched for more than {args.days:g} days not shown)")
     if not args.no_vm:
         vm_alive, text = vm_jobs()
-        alive |= vm_alive
+        alive |= bool(vm_alive)
+        unknown |= vm_alive is None
         print("VM jobs:", *text.splitlines(), sep="\n  ")
-    return 0 if alive else 1
+    return 0 if alive else 2 if unknown else 1
 
 
 if __name__ == "__main__":
