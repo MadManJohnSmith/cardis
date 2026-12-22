@@ -3,7 +3,7 @@
 
 use crate::geometry::e5_planar::{self, PlanarBodyMesh, Records};
 use crate::geometry::store;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 const CHAIN_MARK: [u8; 6] = [0xb3, 0x00, 0x00, 0x00, 0x00, 0x00];
 /// Records that one file may walk over all its chain starts.
@@ -34,11 +34,12 @@ struct RawRecord {
     end: usize,
 }
 
-/// Records from ``start``, and if they are valid. A refused chain keeps the
-/// offsets it walked, so that the scan does not try each of its suffixes.
+/// Records from ``start``, and if they are valid. A refused chain is still
+/// walked to its end, so that the scan does not take a suffix for a chain.
 fn walk(data: &[u8], start: usize) -> (Vec<RawRecord>, bool) {
     let mut out = Vec::new();
     let mut ids = HashSet::new();
+    let mut valid = true;
     let mut pos = start;
     while data.len() - pos >= 16 && data[pos + 6..pos + 12] == CHAIN_MARK {
         let id = u32_at(data, pos);
@@ -52,12 +53,15 @@ fn walk(data: &[u8], start: usize) -> (Vec<RawRecord>, bool) {
             class: u16::from_le_bytes([data[pos + 4], data[pos + 5]]),
             end,
         });
-        if !ids.insert(id) || id >= MAX_ID || length > MAX_PAYLOAD || end > data.len() {
+        if length > MAX_PAYLOAD || end > data.len() {
             return (out, false);
+        }
+        if !ids.insert(id) || id >= MAX_ID {
+            valid = false;
         }
         pos = end;
     }
-    (out, true)
+    (out, valid)
 }
 
 /// The longest valid chain; empty when the file walks too many records.
@@ -117,35 +121,21 @@ fn frame_records(data: &[u8]) -> Option<Vec<(u32, u8, Vec<u8>)>> {
         return None;
     }
     let mut parsed = Vec::with_capacity(chain.len());
-    let mut owner: HashMap<u32, u32> = HashMap::new();
     for record in &chain {
         let (refs, tail) = split(&data[record.offset + 16..record.end])?;
-        if record.class == 0x200 && !refs.is_empty() {
-            for &loop_id in &refs[1..] {
-                owner.insert(loop_id, refs[0]);
-            }
-        }
         parsed.push((record.id, record.class, refs, tail));
     }
 
     let ids: HashSet<u32> = parsed.iter().map(|record| record.0).collect();
     let mut records = Vec::with_capacity(parsed.len());
-    for (id, class, mut refs, tail) in parsed {
+    for (id, class, refs, tail) in parsed {
         let tail = match class {
-            0x209 => {
-                if tail.len() < 4 {
-                    return None;
-                }
-                refs.extend(owner.get(&id));
-                [&compact_count(tail, 0)?, &tail[4..], &[0, 0]].concat()
-            }
-            0x208 => {
+            0x208 | 0x209 => {
                 if tail.len() < 4 {
                     return None;
                 }
                 [&compact_count(tail, 0)?, &tail[4..]].concat()
             }
-            0x0D | 0x1FE if tail.len() == 4 => compact_count(tail, 0)?,
             0x1FF => {
                 let (pairs, rest) = tail.as_chunks::<6>();
                 let mut out = Vec::new();
@@ -157,7 +147,7 @@ fn frame_records(data: &[u8]) -> Option<Vec<(u32, u8, Vec<u8>)>> {
                 out
             }
             0x200 => {
-                if tail.len() < 3 || !matches!(tail[2], 0x00 | 0x01) {
+                if tail.len() != 3 || !matches!(tail[2], 0x00 | 0x01) {
                     return None;
                 }
                 tail[..2].to_vec()
@@ -222,9 +212,8 @@ mod tests {
             [
                 (300, 0x08, vec![0x81, 0x83, 0x81, 9]),
                 (3, 0x00, vec![0x82, 0x81, 0x84, 0x82, 1]),
-                // The loop gets the surface id of its face.
-                (4, 0x09, vec![0x82, 0x18, 44, 1, 0x81, 0x82, 7, 0, 0]),
-                (1, 0x0D, vec![0x80, 0x85]),
+                (4, 0x09, vec![0x81, 0x18, 44, 1, 0x82, 7]),
+                (1, 0x0D, vec![0x80, 5, 0, 0, 0]),
                 (5, 0xFF, vec![0x80, 1, 0, 0x08, 200, 8]),
             ]
         );
@@ -242,9 +231,15 @@ mod tests {
         let mut count = body.clone();
         count[21..25].copy_from_slice(&0x4000_0001_u32.to_le_bytes());
         assert!(frame_records(&count).is_none());
-        // An id over 24 bits, a repeated id, a reference outside the chain.
-        assert!(frame_records(&record(1 << 24, 0x208, &[], &[0; 4])).is_none());
-        assert!(frame_records(&[body.clone(), body].concat()).is_none());
+        // An id over 24 bits or a repeated id refuses the good suffix too.
+        let wide = record(1 << 24, 0x0D, &[], &[]);
+        let twice = record(1, 0x0D, &[], &[]).repeat(2);
+        assert!(frame_records(&[wide, body.clone()].concat()).is_none());
+        assert!(frame_records(&[twice, body].concat()).is_none());
+        // A reference outside the chain, a face tail that is not 3 bytes.
         assert!(frame_records(&record(2, 0x208, &[9], &[0; 4])).is_none());
+        let face = |tail| [record(1, 0x200, &[], tail), record(2, 0x208, &[], &[0; 4])].concat();
+        assert!(frame_records(&face(&[1, 0, 0])).is_some());
+        assert!(frame_records(&face(&[1, 0, 0, 0])).is_none());
     }
 }

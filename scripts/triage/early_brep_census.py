@@ -21,7 +21,8 @@ whether the chain closes on its own end, and what breaks it otherwise.
     python scripts/triage/early_brep_census.py --corpus-root <corpus> --jobs 12
     python scripts/triage/early_brep_census.py --check
 
-The corpus run writes ``docs/evidence/data/early-brep-census.csv``;
+The corpus run writes ``docs/evidence/data/early-brep-census.csv``, one row
+per part and byte order that has a chain;
 ``--check`` validates the CSV's schema and internal sums without the
 corpus.  Dev split only.
 """
@@ -101,7 +102,8 @@ def walk(buf, start, order, seen):
 def best_chain(buf, order):
     seen = set()
     best = ([], 0, 0, "none")
-    occ = buf.find(b"\xb3\x00")
+    tag = b"\xb3\x00" if order == "little" else b"\x00\xb3"
+    occ = buf.find(tag)
     while occ >= 0:
         start = occ - 6
         if start not in seen and start >= 0 and record_at(buf, start, order, strict=True):
@@ -112,7 +114,7 @@ def best_chain(buf, order):
                 and len(records) > len(best[0])
             ):
                 best = (records, start, brk, reason)
-        occ = buf.find(b"\xb3\x00", occ + 1)
+        occ = buf.find(tag, occ + 1)
     return best
 
 
@@ -132,15 +134,15 @@ def process(spec):
     for order in ("little", "big"):
         records, start, brk, reason = best_chain(data, order)
         if not records:
-            reason = "none"
+            continue
         classes = Counter(c for _, _, c, _ in records)
         rows.append(
             {
                 "sha12": spec["sha12"],
                 "path": spec["path"],
                 "byte_order": order,
-                "chain_start": start if records else "",
-                "container": container_of(blocks, start) if records else "",
+                "chain_start": start,
+                "container": container_of(blocks, start),
                 "records": len(records),
                 "classes": ";".join(f"0x{k:03x}:{v}" for k, v in sorted(classes.items())),
                 "distinct_classes": len(classes),
@@ -150,11 +152,9 @@ def process(spec):
                 "planes": classes.get(0xC8, 0),
                 "cylinders": classes.get(0xC9, 0),
                 "fillets": classes.get(0xF1, 0),
-                "chain_end": records[-1][0] + 21 + records[-1][3] if records else "",
+                "chain_end": records[-1][0] + 21 + records[-1][3],
                 "break_reason": reason,
-                "break_hex": data[brk : brk + 16].hex(" ")
-                if records and reason not in ("eof", "none")
-                else "",
+                "break_hex": "" if reason == "eof" else data[brk : brk + 16].hex(" "),
                 "file_bytes": len(data),
             }
         )
@@ -214,7 +214,7 @@ def main(argv=None):
         nested = [process(spec) for spec in todo]
     rows = [row for part in nested for row in part]
     with open(args.out, "w", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        writer = csv.DictWriter(fh, fieldnames=list(rows[0]), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
     print(f"wrote {len(rows)} rows to {args.out}")

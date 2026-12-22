@@ -30,7 +30,7 @@ def minimal_chain():
         [
             record(1, 0xC8, marker=0x80, tail=struct.pack("<3d", 0.0, 0.0, 0.0)),
             record(2, 0x208, refs=(3,), tail=struct.pack("<I", 1) + b"\x03\x00\x01\x00\xff\xff"),
-            record(3, 0x200, refs=(1, 4), tail=b"\x82\x01\x00\x00"),
+            record(3, 0x200, refs=(1, 4), tail=b"\x82\x01\x00"),
             record(4, 0x209, refs=(5, 6), tail=struct.pack("<I", 1) + b"\x01\x00"),
             record(5, 0x1FF, refs=(7,), tail=b"\x01\x00" + struct.pack("<I", 7)),
             record(6, 0x0D, refs=(7,), tail=struct.pack("<I", 2)),
@@ -44,36 +44,29 @@ def test_minimal_chain_frames():
     assert records is not None
     assert records[2][0] == 0x08
     assert records[3][0] == 0x00
-    # The face's surface id is appended to its loop.
-    refs = records[4][1]
-    assert refs[0] == 0x83
+    # The u32 counts are compact; the loop does not name its surface.
+    assert records[4][1] == b"\x82\x85\x86" + b"\x81\x01\x00"
 
 
-def test_no_body_record_is_rejected():
-    chain = record(1, 0xC8, marker=0x80, tail=struct.pack("<3d", 0.0, 0.0, 0.0))
-    chain += record(3, 0x200, refs=(1, 4), tail=b"\x82\x01\x00\x00")
-    assert early_brep.frame_records(chain) is None
+def test_malformed_chains_fail_closed():
+    body = record(2, 0x208, refs=(3,), tail=struct.pack("<I", 1))
+    face = record(3, 0x200, refs=(2,), tail=b"\x01\x00\x00")
+    assert set(early_brep.frame_records(body + face)) == {2, 3}
 
-
-def test_duplicate_id_fails_closed():
-    chain = record(2, 0x208, refs=(3,), tail=struct.pack("<I", 1) + b"\x00" * 6)
-    chain += record(3, 0x200, refs=(2,), tail=b"\x01\x00")
-    chain += record(2, 0xC8, marker=0x80, tail=struct.pack("<3d", 0.0, 0.0, 0.0))
-    assert early_brep.frame_records(chain) is None
-
-
-def test_length_past_file_fails_closed():
-    good = record(2, 0x208, refs=(3,), tail=struct.pack("<I", 1) + b"\x00" * 6)
-    good += record(3, 0x200, refs=(2,), tail=b"\x01\x00")
-    bad = bytearray(good)
-    struct.pack_into("<I", bad, 12, 10**6)
-    assert early_brep.frame_records(bytes(bad)) is None
-
-
-def test_dangling_reference_fails_closed():
-    chain = record(2, 0x208, refs=(99,), tail=struct.pack("<I", 1) + b"\x00" * 6)
-    chain += record(3, 0x200, refs=(2,), tail=b"\x01\x00")
-    assert early_brep.frame_records(chain) is None
+    past_the_file = bytearray(body + face)
+    struct.pack_into("<I", past_the_file, 12, 10**6)
+    faults = {
+        "no body record": record(3, 0x200, tail=b"\x01\x00\x00"),
+        "length past the file": bytes(past_the_file),
+        "reference outside the chain": record(1, 0x0D, refs=(99,)) + body + face,
+        "count over 24 bits": record(2, 0x208, tail=struct.pack("<I", 1 << 24)),
+        "face tail of 4 bytes": body + record(3, 0x200, tail=b"\x01\x00\x00\x00"),
+        # The records after the bad one are a good chain on their own.
+        "repeated id": record(1, 0x0D) * 2 + body + face,
+        "id over 24 bits": record(1 << 24, 0x0D) + body + face,
+    }
+    framed = {name: early_brep.frame_records(chain) for name, chain in faults.items()}
+    assert framed == dict.fromkeys(faults)
 
 
 def test_a_refused_chain_is_walked_once(monkeypatch):
@@ -84,13 +77,6 @@ def test_a_refused_chain_is_walked_once(monkeypatch):
     monkeypatch.setattr(early_brep, "MAX_RECORDS", 401)
     good = record(500, 0x208, tail=struct.pack("<I", 0))
     assert set(early_brep.frame_records(chain + bytes(broken) + good)) == {500}
-
-
-def test_ids_and_counts_over_24_bits_fail_closed():
-    good = record(2, 0x208, tail=struct.pack("<I", 1))
-    assert early_brep.frame_records(good) is not None
-    assert early_brep.frame_records(record(1 << 24, 0x208, tail=struct.pack("<I", 1))) is None
-    assert early_brep.frame_records(record(2, 0x208, tail=struct.pack("<I", 1 << 24))) is None
 
 
 def early_cube() -> bytes:

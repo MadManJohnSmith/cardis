@@ -13,14 +13,16 @@ is the E5 payload with a different integer encoding::
 
 ``compact`` is the E5 reference token (``0x80+v`` below 0x80, ``08 v``,
 ``18 v16``, ``38 v24``).  ``tail'`` is ``tail`` except that the counts of
-classes 0x208, 0x209, 0x0d, 0x1fe and 0x1ff are u32 in the early form and
-compact in E5; class 0x200 keeps 2 tail bytes; class 0x209 also gets its
-face's surface id appended to the refs and two zero bytes.
+classes 0x208, 0x209 and 0x1ff are u32 in the early form and compact in
+E5, and that class 0x200 drops its third and last byte.  A loop does not
+name its surface, which is the older of the two loop forms that
+``e5_planar`` reads.
 
 :func:`frame_records` returns ``{id: (class & 0xff, E5 payload)}`` for
 the longest chain of a file, or ``None``.  It fails closed on a body that
 is too short, a repeated id, a record that runs past the file, an id or
-count over 24 bits or a reference to an id the chain does not carry.  The
+count over 24 bits or a reference to an id the chain does not carry.  A
+chain with one bad record is refused whole: no part of it is used.  The
 chain must contain a 0x208 body record.
 
 Evidence: docs/evidence/2026-12-21-c810-early-brep.md.
@@ -38,9 +40,6 @@ MAX_RECORDS = 200_000
 MAX_PAYLOAD = 1_000_000
 #: The widest E5 reference token has 3 bytes.
 MAX_ID = 1 << 24
-
-#: Classes whose early tail starts with a u32 count that E5 stores compact.
-_COMPACT_COUNT = frozenset({0x0D, 0x1FE})
 
 
 def _u32(buf: bytes, off: int) -> int:
@@ -61,22 +60,25 @@ def _compact(value: int) -> bytes:
 def _walk(data, start: int) -> tuple[list[tuple[int, int, int, int]], bool]:
     """Records from ``start`` as ``(offset, id, class, end)``, and if they are valid.
 
-    A refused chain keeps the offsets it walked, so that the scan does not
-    try each of its suffixes again.
+    A refused chain is still walked to its end, so that the scan does not
+    take one of its suffixes for a chain.
     """
     out: list[tuple[int, int, int, int]] = []
     ids: set[int] = set()
+    valid = True
     pos = start
     while pos + 16 <= len(data) and data[pos + 6 : pos + 12] == CHAIN_MARK:
         rid = _u32(data, pos)
         length = _u32(data, pos + 12)
         end = pos + 21 + length
         out.append((pos, rid, struct.unpack_from("<H", data, pos + 4)[0], end))
-        if rid in ids or rid >= MAX_ID or length > MAX_PAYLOAD or end > len(data):
+        if length > MAX_PAYLOAD or end > len(data):
             return out, False
+        if rid in ids or rid >= MAX_ID:
+            valid = False
         ids.add(rid)
         pos = end
-    return out, True
+    return out, valid
 
 
 def _longest_chain(data) -> list[tuple[int, int, int, int]]:
@@ -114,40 +116,22 @@ def _split(body: bytes) -> tuple[list[int], bytes] | None:
 
 def _translate(data, chain) -> dict[int, tuple[int, bytes]] | None:
     parsed: dict[int, tuple[int, list[int], bytes]] = {}
-    owner: dict[int, int] = {}
     for offset, rid, cls, end in chain:
         split = _split(data[offset + 16 : end])
         if split is None:
             return None
         refs, tail = split
         parsed[rid] = (cls, refs, tail)
-        if cls == 0x200 and refs:
-            for loop_id in refs[1:]:
-                owner[loop_id] = refs[0]
 
     records = {}
     for rid, (cls, refs, tail) in parsed.items():
-        if cls == 0x209:
-            if len(tail) < 4:
-                return None
-            if rid in owner:
-                refs = refs + [owner[rid]]
-            value = _u32(tail, 0)
-            if value >= MAX_ID:
-                return None
-            tail = _compact(value) + tail[4:] + b"\x00\x00"
-        elif cls == 0x208:
+        if cls in (0x208, 0x209):
             if len(tail) < 4:
                 return None
             value = _u32(tail, 0)
             if value >= MAX_ID:
                 return None
             tail = _compact(value) + tail[4:]
-        elif cls in _COMPACT_COUNT and len(tail) == 4:
-            value = _u32(tail, 0)
-            if value >= MAX_ID:
-                return None
-            tail = _compact(value)
         elif cls == 0x1FF:
             out = b""
             while len(tail) >= 6:
@@ -158,7 +142,7 @@ def _translate(data, chain) -> dict[int, tuple[int, bytes]] | None:
                 tail = tail[6:]
             tail = out + tail
         elif cls == 0x200:
-            if len(tail) < 3 or tail[2] not in (0x00, 0x01):
+            if len(tail) != 3 or tail[2] not in (0x00, 0x01):
                 return None
             tail = tail[:2]
         if any(ref not in parsed for ref in refs):
