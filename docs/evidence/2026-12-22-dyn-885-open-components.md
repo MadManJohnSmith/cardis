@@ -19,9 +19,14 @@ large opening? How many parts can a cap or a weld recover?
 refused with `no-closed-shell`; the list of the issue is part of them. It
 decodes each part with `main` at `4b950a4f`, runs the closure of the emitter
 (`close_shells` with planar caps) and splits the open edges that remain into
-connected loops. The limits are the ones in force: 8 edges for a small hole (the
-issue), 2e-3 mm for a crack (ADR-0007), and the planarity limit of
-`shell_closure.py`. No tolerance changes.
+loops. The limits are the ones in force: 8 edges for a small hole (the issue),
+2e-3 mm for a crack (ADR-0007), and the planarity limit of `shell_closure.py`.
+No tolerance changes. The class of a part is the one of its worst loop, and the
+loops of flat components do not count.
+
+As the shadow run, the script closes each part a second time with the boundary
+snap of `shell_closure.py` at its limit of 1e-3 mm, which the emitter leaves
+off.
 
 ```sh
 python scripts/triage/n417_open_component.py --build --corpus-root <corpus>
@@ -29,38 +34,45 @@ python scripts/triage/n417_open_component.py --check
 python scripts/triage/n417_open_component.py --summary
 ```
 
-The classes were first tried on synthetic boxes: a missing face, a face moved
-by 1.5e-3 mm and by 5e-2 mm, and a sheet. Each one got its class.
-
 ## Result
 
 | Class | Parts |
 |---|---:|
 | `closed-now`: the mesh closes with the code of today | 98 |
-| `large-opening` | 73 |
 | `no-mesh`: the export holds no triangle | 65 |
+| `large-opening` | 64 |
 | `flat-sheet`: every open component lies in one plane | 16 |
-| `small-hole` | 0 |
-| `crack` | 0 |
+| `small-warped`: at most 8 edges, not planar | 6 |
+| `small-hole`: at most 8 edges, planar | 2 |
+| `crack` | 1 |
 
-**No part is open only because of small holes or cracks**, so the shadow run of
-a cap and a weld has no part to recover: the gain is 0 and nothing can be lost.
-The closure that the emitter already has does that work. This is a negative
-result (ADR-0008), and no code of the emitter changes.
+**The cap and the weld that exist recover none of the open parts.** With the
+snap at its limit, no part has fewer open edges. This is a negative result
+(ADR-0008), and no code of the emitter changes, so there is no A/B on the
+200-part sample.
 
-What the classes say about the rest:
+The three parts of the two classes that the issue wanted to close:
 
-- The 65 parts of `no-mesh` carry the warning `no-surface-display`: the file
-  stores no surface to show. The 16 of `flat-sheet` are surfaces with no
-  thickness, for example the copper and silkscreen layers of a board. Neither
-  group can become a solid from its mesh.
-- In the 73 of `large-opening`, whole faces are missing or the part is an open
-  curved surface. This classification does not separate the two cases. When a
-  face is missing, the fix is to read it, not to cap the hole: a cap adds a
-  surface that the file does not hold.
+- `c7697f19d643` is the crack. Its sides are within 2e-3 mm, and the snap stops
+  at 1e-3 mm. This note does not move that limit.
+- `5abff0b101e4` has four planar holes, and two flat sheets beside its solid
+  components. The caps ask that every component of the part closes.
+- `dbde88d5770d` has 20 planar holes, and some of them touch in one vertex. The
+  caps refuse a boundary like that.
+
+In the 65 parts of `no-mesh` the exporter gives the warning
+`no-surface-display`: it found no surface to show. A part of `flat-sheet` has no
+thickness, so its mesh cannot become a solid.
 
 ## What this does not show
 
 - `closed-now` says that the mesh closes, not that the part is exact.
-- Loop classes of a part with many loops can mix. The class of a part is the
-  one of its worst loop.
+- `large-opening` is every loop that no other class takes. It can be a missing
+  face or an open surface, and this classification does not separate them. When
+  a face is missing, the fix is to read it: a cap adds a surface that the file
+  does not hold.
+- It does not measure a cap with other gates for `5abff0b101e4` and
+  `dbde88d5770d`.
+
+Reopen this if a reader change moves parts from `large-opening` to
+`small-hole` or `crack`.

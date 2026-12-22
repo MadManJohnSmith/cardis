@@ -2,17 +2,20 @@
 """Classify what keeps the `no-closed-shell` Dev parts open (N-417, #845).
 
 For each part, the mesh goes through the closure that the exact-STEP emitter
-uses (`close_shells` with planar caps) and the boundary edges that remain are
-split into connected loops:
+uses (`close_shells` with planar caps). The boundary edges that remain in the
+components that are not flat are split into loops:
 
-* ``small-hole``: a simple loop of at most 8 edges, planar to the closure's
-  own float32 limit;
-* ``crack``: every boundary vertex of the loop lies within the ADR-0007
-  displacement budget (2e-3 mm) of a boundary edge it does not touch;
+* ``crack``: the two sides of the loop are within the ADR-0007 displacement
+  budget (2e-3 mm); at an end of the crack the sides meet;
+* ``small-hole``: at most 8 edges, planar to the limit of `shell_closure.py`;
+* ``small-warped``: at most 8 edges, not planar;
 * ``large-opening``: any other loop.
 
-A part is ``no-mesh`` when the export holds no triangle, and ``flat-sheet`` when each of its open components lies in one plane:
-it is a surface with no thickness, so no closure makes it a solid.
+A part is ``no-mesh`` when the export holds no triangle, ``flat-sheet`` when
+each of its open components lies in one plane, and ``not-a-shell`` when no edge
+is open but no closed outward shell comes out. The class of an open part is the
+one of its worst loop: a part is ``small-hole`` or ``crack`` only when all its
+loops are.
 
     python scripts/triage/n417_open_component.py --build --corpus-root DIR
     python scripts/triage/n417_open_component.py --check      # no corpus
@@ -24,6 +27,7 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import re
 import sys
 from collections import Counter, defaultdict
 from multiprocessing import Pool
@@ -38,22 +42,31 @@ OUT = DATA / "dyn885-open-components.csv"
 
 SMALL_HOLE_EDGES = 8
 CRACK_TOL_MM = 2e-3
-LOOP_CLASSES = ("small-hole", "crack", "large-opening")
+PLANE_FLOOR_MM = 1e-4  # the default tol_mm of close_shells
+NOTE = ROOT / "docs" / "evidence" / "2026-12-22-dyn-885-open-components.md"
+LOOP_CLASSES = ("crack", "small-hole", "small-warped", "large-opening")  # best to worst
+LOOP_COLUMNS = ("n_crack", "n_small_hole", "n_small_warped", "n_large_opening")
 HEADER = (
     "sha256",
     "part_class",
     "triangles",
     "boundary_edges_decoded",
     "boundary_edges_left",
+    "boundary_edges_left_snap",
     "closure_steps",
     "open_components",
     "flat_components",
-    "n_small_hole",
+    "flat_boundary_edges",
+    "closed_shells",
+    "non_manifold_edges",
     "n_crack",
+    "n_small_hole",
+    "n_small_warped",
     "n_large_opening",
     "loop_edges",
     "largest_loop_mm",
     "part_size_mm",
+    "warnings",
     "error",
     "local_path",
 )
@@ -66,12 +79,13 @@ def part_class(row: dict[str, str]) -> str:
     if row["triangles"] == "0":
         return "no-mesh"
     if row["boundary_edges_left"] == "0":
-        return "closed-now"
+        shell = row["closed_shells"] != "0" and row["non_manifold_edges"] == "0"
+        return "closed-now" if shell else "not-a-shell"
     if row["open_components"] == row["flat_components"]:
         return "flat-sheet"
-    if row["n_large_opening"] != "0":
-        return "large-opening"
-    return "crack" if row["n_crack"] != "0" else "small-hole"
+    return next(
+        (n for n, c in reversed(list(zip(LOOP_CLASSES, LOOP_COLUMNS))) if row[c] != "0"), "error"
+    )
 
 
 def _segment_distance(p, a, b) -> float:
@@ -83,10 +97,18 @@ def _segment_distance(p, a, b) -> float:
     return math.dist(p, [a[i] + t * d[i] for i in range(3)])
 
 
-def _is_crack(loop: set[int], edges, points) -> bool:
-    for vertex in loop:
+def _is_crack(loop: list[int], edges, points) -> bool:
+    count = len(loop)
+    for index, vertex in enumerate(loop):
         p = points[vertex]
-        near = False
+        before, after = points[loop[index - 1]], points[loop[(index + 1) % count]]
+        u = [before[i] - p[i] for i in range(3)]
+        v = [after[i] - p[i] for i in range(3)]
+        if sum(a * b for a, b in zip(u, v)) > 0.0 and (
+            _segment_distance(before, p, after) <= CRACK_TOL_MM
+            or _segment_distance(after, p, before) <= CRACK_TOL_MM
+        ):
+            continue  # an end of the crack: both sides leave it together
         for a, b in edges:
             if vertex in (a, b):
                 continue
@@ -97,11 +119,41 @@ def _is_crack(loop: set[int], edges, points) -> bool:
             ):
                 continue
             if _segment_distance(p, pa, pb) <= CRACK_TOL_MM:
-                near = True
                 break
-        if not near:
+        else:
             return False
     return True
+
+
+def _loops(triangles) -> list[list[int]]:
+    """Simple cycles of the directed boundary edges; they split at a pinch vertex."""
+    directed = {(t[i], t[(i + 1) % 3]) for t in triangles for i in range(3)}
+    uses: Counter[tuple[int, int]] = Counter(
+        (min(a, b), max(a, b)) for t in triangles for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0]))
+    )
+    neighbours: dict[int, list[int]] = defaultdict(list)
+    for a, b in sorted(directed):
+        if uses[(min(a, b), max(a, b))] == 1:
+            neighbours[a].append(b)
+            neighbours[b].append(a)
+    loops = []
+    for start in list(neighbours):
+        while neighbours[start]:
+            path, position = [start], {start: 0}
+            while neighbours[path[-1]]:
+                here = path[-1]
+                step = neighbours[here].pop()
+                neighbours[step].remove(here)
+                if step in position:
+                    cut = position[step]
+                    loops.append(path[cut:])
+                    for vertex in path[cut + 1 :]:
+                        del position[vertex]
+                    del path[cut + 1 :]
+                else:
+                    position[step] = len(path)
+                    path.append(step)
+    return loops
 
 
 def _extent(points) -> float:
@@ -138,64 +190,47 @@ def measure(vertices, groups) -> dict[str, str]:
 
     before = sc._stats(vertices, sc._flat_triangles(groups))[0]
     result = sc.close_shells(vertices, groups, allow_planar_caps=True)
+    snapped = sc.close_shells(
+        vertices, groups, allow_planar_caps=True, snap_tol_mm=sc.SNAP_MAX_TOL_MM
+    )
     points = result.vertices
     flat = sc._flat_triangles(result.face_groups)
     reports = [r for r in sc._component_reports(points, flat) if r.boundary_edges]
     all_edges = [e for e, uses in sc._edge_uses(flat).items() if len(uses) == 1]
     counts: Counter[str] = Counter()
     loops: list[tuple[int, float]] = []
-    flat_components = 0
+    flat_components = flat_edges = 0
     for report in reports:
         triangles = [flat[position][1] for position in report.positions]
         component_points = [points[q] for q in {q for t in triangles for q in t}]
-        tol = max(sc._PLANARITY_REL_TOL * _diagonal(component_points), 1e-6)
+        tol = max(sc._PLANARITY_REL_TOL * _diagonal(component_points), PLANE_FLOOR_MM)
         if _is_flat(points, triangles, tol):
             flat_components += 1
-        neighbours: dict[int, set[int]] = defaultdict(set)
-        for (a, b), uses in sc._edge_uses([(0, t) for t in triangles]).items():
-            if len(uses) == 1:
-                neighbours[a].add(b)
-                neighbours[b].add(a)
-        seen: set[int] = set()
-        for start in neighbours:
-            if start in seen:
-                continue
-            stack, loop = [start], set()
-            while stack:
-                q = stack.pop()
-                if q not in loop:
-                    loop.add(q)
-                    stack.extend(neighbours[q] - loop)
-            seen |= loop
-            n_edges = sum(len(neighbours[q]) for q in loop) // 2
-            loops.append((n_edges, _extent([points[q] for q in loop])))
-            simple = all(len(neighbours[q]) == 2 for q in loop)
-            planar = False
-            if simple and n_edges <= SMALL_HOLE_EDGES:
-                order, previous = [start], None
-                while len(order) < len(loop):
-                    step = next(q for q in neighbours[order[-1]] if q != previous and q not in order)
-                    previous = order[-1]
-                    order.append(step)
-                fit = sc._plane_fit([points[q] for q in order])
-                planar = fit is not None and fit[2] <= tol
+            flat_edges += report.boundary_edges
+            continue
+        for loop in _loops(triangles):
+            loop_points = [points[q] for q in loop]
+            loops.append((len(loop), _extent(loop_points)))
             if _is_crack(loop, all_edges, points):
                 counts["crack"] += 1
-            elif planar:
-                counts["small-hole"] += 1
-            else:
+            elif len(loop) > SMALL_HOLE_EDGES:
                 counts["large-opening"] += 1
+            else:
+                fit = sc._plane_fit(loop_points)
+                counts["small-hole" if fit is not None and fit[2] <= tol else "small-warped"] += 1
     loops.sort(reverse=True)
     return {
         "triangles": str(len(flat)),
         "boundary_edges_decoded": str(before),
         "boundary_edges_left": str(len(all_edges)),
+        "boundary_edges_left_snap": str(snapped.boundary_edges_after),
         "closure_steps": " ".join(result.steps),
         "open_components": str(len(reports)),
         "flat_components": str(flat_components),
-        "n_small_hole": str(counts["small-hole"]),
-        "n_crack": str(counts["crack"]),
-        "n_large_opening": str(counts["large-opening"]),
+        "flat_boundary_edges": str(flat_edges),
+        "closed_shells": str(result.closed_components_after),
+        "non_manifold_edges": str(sc._stats(points, flat)[1]),
+        **{column: str(counts[name]) for name, column in zip(LOOP_CLASSES, LOOP_COLUMNS)},
         "loop_edges": " ".join(str(n) for n, _size in loops),
         "largest_loop_mm": f"{max((size for _n, size in loops), default=0.0):.6g}",
         "part_size_mm": f"{_extent(points):.6g}",
@@ -209,9 +244,10 @@ def _one(job: tuple[str, str, str]) -> dict[str, str]:
     sha, local_path, root = job
     row = dict.fromkeys(HEADER, "")
     try:
-        _summary, vertices, triangles, groups = export_mesh_with_faces(
+        summary, vertices, triangles, groups = export_mesh_with_faces(
             (Path(root) / local_path).read_bytes()
         )
+        row["warnings"] = " ".join(sorted({w["class"] for w in summary.get("warnings", [])}))
         if triangles:
             row.update(measure(vertices, groups))
         else:
@@ -244,14 +280,27 @@ def check(path: Path = OUT) -> list[str]:
     if [(r["sha256"], r["local_path"]) for r in rows] != population():
         failures.append("rows are not the N-401 no-closed-shell parts in Dev order")
     for row in rows:
-        if row["part_class"] != part_class(row):
-            failures.append(f"{row['sha256'][:12]}: part_class does not follow from the counts")
-        if row["part_class"] in ("error", "no-mesh"):
+        name = row["sha256"][:12]
+        if row["error"]:
+            failures.append(f"{name}: {row['error']}")
             continue
-        n_loops = sum(int(row[k]) for k in ("n_small_hole", "n_crack", "n_large_opening"))
+        if row["part_class"] != part_class(row):
+            failures.append(f"{name}: part_class does not follow from the counts")
+        if row["part_class"] == "no-mesh":
+            continue
+        n_loops = sum(int(row[k]) for k in LOOP_COLUMNS)
         edges = [int(n) for n in row["loop_edges"].split()]
-        if len(edges) != n_loops or sum(edges) != int(row["boundary_edges_left"]):
-            failures.append(f"{row['sha256'][:12]}: loops do not add up to the open edges")
+        left = int(row["boundary_edges_left"])
+        if len(edges) != n_loops or sum(edges) + int(row["flat_boundary_edges"]) != left:
+            failures.append(f"{name}: loops do not add up to the open edges")
+        n_open, n_flat = int(row["open_components"]), int(row["flat_components"])
+        if not 0 <= n_flat <= n_open or (n_open > 0) != (left > 0):
+            failures.append(f"{name}: component counts are not consistent")
+    counts = Counter(row["part_class"] for row in rows)
+    table = dict(re.findall(r"^\| `([a-z-]+)`[^|]*\| (\d+) \|$", NOTE.read_text(encoding="utf-8"), re.M))
+    for name in sorted(set(counts) | set(table)):
+        if int(table.get(name, 0)) != counts[name]:
+            failures.append(f"note: {name} is {table.get(name)}, the CSV has {counts[name]}")
     return failures
 
 
