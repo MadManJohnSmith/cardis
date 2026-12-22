@@ -107,9 +107,6 @@ holds the new starts, so a second rebuild finds nothing to move.
   still read the file as it is, because they report its offsets.
 - The exact STEP writer is not part of this change.
 - `catpart.tail_catalog` keeps its own walk of the catalog, with the old law.
-- `5eeee020fcb8` gives another mesh in Rust than in Python, before and after
-  this change (174 and 198 triangles). The cause is in the `seebody_gp`
-  reader, which #1141 changes.
 
 ## Reopen criterion
 
