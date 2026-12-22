@@ -69,10 +69,6 @@ NORMAL_AT = 66
 STREAM_AT_FACEGP = 72
 STREAM_AT_COUNTER = 66
 
-#: Graphic-attribute middle bytes (kept for compat; no longer used to find records).
-SUBREC_MID = b"\x04\x04\xff\xff"
-SUBREC = b"\x30\x04\x04\xff\xff\xff\xd2\xd2"
-
 _U32 = struct.Struct("<I")
 _HEADER = struct.Struct("<4I")
 _U16BE = struct.Struct(">H")
@@ -259,15 +255,9 @@ def _decode_face_gp(data, start: int, end: int) -> SubRecord:
         )
     kind, n_tris, n_strips, n_fans = _HEADER.unpack_from(data, start + HEADER_AT)
     stream_start = STREAM_AT_FACEGP
-    # normal at NORMAL_AT
     normal = None
-    p = NORMAL_AT
-    if start + p + 6 <= end and start + p + 6 <= len(data):
-        normal = struct.unpack_from("<3h", data, start + p)
-        p = stream_start
-    else:
-        p = stream_start
-    # Actually ensure p starts at stream_start
+    if start + NORMAL_AT + 6 <= end and start + NORMAL_AT + 6 <= len(data):
+        normal = struct.unpack_from("<3h", data, start + NORMAL_AT)
     p = stream_start
     indices: list[int] = []
     counts: list[int] = []
