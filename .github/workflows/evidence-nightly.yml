@@ -16,7 +16,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -26,8 +25,12 @@ jobs:
     name: evidence builders (--check, no corpus)
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      report: ${{ steps.report.outputs.report }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
@@ -35,18 +38,33 @@ jobs:
         run: python -m pip install -e '.[test]'
       - name: Run the registry
         run: python scripts/triage/checks_registry.py run --report "$RUNNER_TEMP/report.md"
-      - name: Summary
+      - name: Publish the report
+        id: report
         if: always()
-        run: cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
-      - name: Report the failure on the issue
-        if: failure() && github.event_name != 'pull_request'
+        run: |
+          report="$RUNNER_TEMP/report.md"
+          # No report means that the job failed before the checks ended.
+          [ -s "$report" ] || echo 'No report: see the log of the run.' > "$report"
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          end="end-$(openssl rand -hex 16)"
+          { echo "report<<$end"; head -n 200 "$report"; echo "$end"; } >> "$GITHUB_OUTPUT"
+
+  # The only job with a token that can write: it runs no code of the repository.
+  comment:
+    name: report a failure on the issue
+    needs: checks
+    if: failure() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Comment
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE: "915"
+          REPORT: ${{ needs.checks.outputs.report }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          body="$RUNNER_TEMP/body.md"
-          printf 'The nightly evidence checks failed at `%s`: %s\n\n' "${GITHUB_SHA:0:12}" "$RUN_URL" > "$body"
-          # No report means that the job failed before the checks ended.
-          head -c 60000 "$RUNNER_TEMP/report.md" >> "$body" || echo 'No report: see the log of the run.' >> "$body"
-          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" -F "body=@$body" --jq .html_url
+          printf 'The nightly evidence checks failed at `%s`: %s\n\n%s\n' \
+            "${GITHUB_SHA:0:12}" "$RUN_URL" "$REPORT" > body.md
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$ISSUE/comments" -F body=@body.md --jq .html_url
