@@ -1235,6 +1235,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+[[check]]
+script = "scripts/triage/n441_conditioning_cause.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
 script = "scripts/triage/n501_tr1700_product_failure.py"
 args = ["--check"]
 corpus_free = true
