@@ -52,6 +52,11 @@ MAX_PAYLOAD = 1_000_000
 #: shorter matches are byte-pattern coincidences, not a B-rep.
 MIN_CHAIN = 3
 DEFAULT_OUT = "docs/evidence/data/early-brep-census.csv"
+FIELDS = (
+    "sha12", "path", "byte_order", "chain_start", "container", "records", "classes",
+    "distinct_classes", "faces", "bodies", "loops", "planes", "cylinders", "fillets",
+    "chain_end", "break_reason", "break_hex", "file_bytes",
+)
 
 
 def u16(buf, off, order):
@@ -214,7 +219,7 @@ def main(argv=None):
         nested = [process(spec) for spec in todo]
     rows = [row for part in nested for row in part]
     with open(args.out, "w", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=list(rows[0]), lineterminator="\n")
+        writer = csv.DictWriter(fh, fieldnames=FIELDS, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
     print(f"wrote {len(rows)} rows to {args.out}")
