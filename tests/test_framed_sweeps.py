@@ -428,3 +428,29 @@ def test_a_ruled_record_can_give_the_ends_of_its_lines() -> None:
     # With other limits the parameter has to be the length, and it is not.
     struct.pack_into("<d", payload, len(payload) - 32, -0.5)
     assert sweeps._read(0x39, bytes(payload)) is None
+
+
+def test_the_normal_of_a_ball_larger_than_the_bend_of_its_path() -> None:
+    # The centre goes around a circle of 0.2 mm and the arc, at 0.5 mm, is on
+    # the other side of the axis, so it goes back while the centre goes forward.
+    def path(t: float) -> tuple[Point, Point]:
+        out = (math.cos(t), math.sin(t), 0.0)
+        return (0.2 * out[0], 0.2 * out[1], 0.0), (-out[0], -out[1], 0.0)
+
+    fillet = sweeps._read(0x32, _payload(path, count=25))
+    for u, t in ((0.5, -1.1), (0.75, 0.05), (1.0, 1.3)):
+        along_u, along_v = _spline_surface_derivatives(fillet.params, u, t)
+        normal = fillet.normal(_spline_surface_evaluate(fillet.params, u, t))
+        assert sum(a * b for a, b in zip(sweeps._cross(along_u, along_v), normal)) > 0.0
+
+
+def test_a_ruled_surface_can_start_at_a_point() -> None:
+    payload = bytearray(_ruled(low=0.0, high=1.0))
+    at = 17 + 72 + 1 + 36
+    payload[at + 24 : at + 48] = payload[at : at + 24]
+    sweep = sweeps._read(0x39, bytes(payload))
+    tip = struct.unpack_from("<3d", payload, at)
+    assert sweep.distance(tip) < 1e-9
+    assert sweep.normal(tip) is None
+    away = (tip[0], tip[1], tip[2] - 1.0)
+    assert 0.5 < sweep.distance(away) <= 1.0 + 1e-9

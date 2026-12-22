@@ -46,6 +46,8 @@ _E5_TWINS = {0xD8: _FILLET, 0xF3: _RULED}
 _DEGREE = 5
 #: The law of the record: both contact points at the radius, the angle right.
 _LAW_TOL = 1e-6
+#: Under this angle, in radians, the arc is too short to give its plane.
+_SHORT_ARC = 0.02
 #: From here on, the middle weight of the arc is too close to zero.
 _MAX_ANGLE = math.radians(175.0)
 
@@ -217,8 +219,9 @@ class Fillet(_Sweep):
         )
         across = _cross(_sub(first, centre), _sub(second, centre))
         size = math.hypot(*across)
-        if size <= _LAW_TOL * self.radius**2:
-            # The arc is one point: the path of the centre has the same direction.
+        if size <= _SHORT_ARC * self.radius**2:
+            # The arc is almost one point.  The path of the centre has the same
+            # direction.
             across = _scaled([jet[1] for jet in jets[6:]], self._sense)
             size = math.hypot(*across) or 1.0
         return first, second, centre, _scaled(across, 1.0 / size)
@@ -253,10 +256,17 @@ class Fillet(_Sweep):
         """The normal of :attr:`params` near a point."""
         point = (point[0], point[1], point[2])
         foot = self._nearest(point)
-        _first, _second, centre, across = self._section(foot)
-        turn = _dot(across, [jet[1] for jet in self.at(foot, range(6, 9))])
+        first, _second, centre, across = self._section(foot)
         offset = _sub(point, centre)
         length = math.hypot(*offset)
+        jets = self.at(foot, range(10))
+        # The speed of the surface at the point.  The one of the centre can have
+        # the other direction, when the ball is larger than the bend of its path.
+        start = _sub(first, centre)
+        turned = math.atan2(_dot(_cross(start, offset), across), _dot(start, offset))
+        share = min(max(turned / (jets[9][0] or 1.0), 0.0), 1.0)
+        speed = [(1.0 - share) * jets[k][1] + share * jets[3 + k][1] for k in range(3)]
+        turn = _dot(_cross(_cross(across, offset), speed), offset)
         if length <= 0.0 or turn == 0.0:
             return None
         return _scaled(offset, math.copysign(1.0 / length, turn))
@@ -384,13 +394,15 @@ class Ruled(_Sweep):
     def _plane(self, parameter: float) -> tuple[Point3, Point3]:
         start, end, along = self._line(parameter)
         line = _sub(end, start)
-        across = _sub(along, _scaled(line, _dot(along, line) / _dot(line, line)))
+        across = _sub(
+            along, _scaled(line, _dot(along, line) / (_dot(line, line) or 1.0))
+        )
         return start, _scaled(across, 1.0 / (math.hypot(*across) or 1.0))
 
     def _reach(self, point: Point3, parameter: float) -> float:
         start, end, _along = self._line(parameter)
         line, offset = _sub(end, start), _sub(point, start)
-        share = min(max(_dot(offset, line) / _dot(line, line), 0.0), 1.0)
+        share = min(max(_dot(offset, line) / (_dot(line, line) or 1.0), 0.0), 1.0)
         return math.dist(offset, _scaled(line, share))
 
     def normal(self, point: Sequence[float]) -> Point3 | None:
