@@ -1,0 +1,16 @@
+claim,statement,scope,observations,passes,rate,label,note
+DYN856_files_read,Dev CATParts read with a matching manifest sha256,dev parts,1381,1381,1.000000,fact,held-out parts never opened (ADR-0005)
+DYN856_l2_pass_dev,Dev parts whose L2 status is pass (brep-census-files.csv),dev parts,1381,1033,0.748009,fact,"the L2 denominator is the census, not this sweep"
+DYN856_e5_index_dev,Dev parts whose admitted E5 record index builds,dev parts,1381,875,0.633599,fact,a part without an index cannot show a 0xcc record
+DYN856_cc_records,class-0xcc surface records in the Dev parts,dev parts,3355,3355,1.000000,fact,
+DYN856_cc_decoded,0xcc records accepted by e5_planar._torus_basis,dev parts,3355,3354,0.999702,confirmed,"a refusal is a degenerate writer form, never guessed"
+DYN856_cc_presence_dev,Dev parts carrying >= 1 class-0xcc record,dev parts,1381,106,0.076756,fact,"raw presence, decoded or not"
+DYN856_torus_presence_dev,Dev parts carrying >= 1 0xcc record accepted by e5_planar._torus_basis,dev parts,1381,106,0.076756,fact,the Done-when presence row; the registry cites this one
+DYN856_torus_presence_l2pass_dev,L2-pass Dev parts carrying >= 1 decoded 0xcc torus,dev L2-pass parts,1033,83,0.080348,fact,"presence fraction, never gating"
+DYN856_record_measured,0xcc records with >= 1 edge point located independently of every torus,0xcc records,3355,3309,0.986289,confirmed,truth is a sibling plane/cylinder/kind-1 form or a vertex parameter record
+DYN856_record_exact,measured 0xcc records whose every independent point is within the ADR-0007 residual law of the decoded torus surface,measured 0xcc records,3309,3308,0.999698,confirmed,worst 0.000945362 mm over all points
+DYN856_points_exact,independent edge points within the ADR-0007 residual law of the torus surface,0xcc records,15662,15660,0.999872,confirmed,"distance is |hypot(q - R, w) - r|, exact for a torus"
+DYN856_map_points_exact,"edge points where the torus form's own parameter is mapped through theta = u/R, phi = v/r and compared with the independent point",0xcc records,12890,12872,0.998604,confirmed,"the parameter map, tested only where the edge-use carries both parameters"
+DYN856_control_class,surface records of another class referenced by a p-curve form that the torus layout accepts,non-0xcc surfaces,92979,0,0.000000,negative,"15 classes; 0 points measured, 0 exact"
+DYN856_control_mismatch,"wrong-record control: a torus basis evaluated at another torus record's parameters against its truth points, within the law",0xcc records,15174,20,0.001318,negative,permutation within one file; the correct pairing is DYN856_map_points_exact
+SRF-05_torus_store_dev,Dev parts carrying >= 1 decoded 0xcc torus whose independent edge points are all within the ADR-0007 residual law,dev parts,1381,101,0.073135,fact,"the registry row candidate: decoded + independently validated, not presence alone"
