@@ -165,6 +165,7 @@ each is the fixture twin of a stage-1 census recovery family):
 
 from __future__ import annotations
 
+import math
 import random
 import struct
 
@@ -3416,5 +3417,192 @@ def build_bagrep_cube_fixture() -> bytes:
     return build_catpart(
         header_dword=0x0000_0100,
         payload=block + b"\x00" * 64 + record,
+        pad_before_table=0x600,
+    )
+
+
+# --- E5 body with fillets (issue #820) ----------------------------------
+
+E5_BOX_CENTRES = (10.0, 6.0, 4.0)
+E5_BOX_RADIUS = 2.0
+
+
+def e5_refs(*values: int) -> bytes:
+    """An E5 reference list: one byte below 0x80, else 0x18 and a u16le."""
+    return bytes((0x80 + len(values),)) + b"".join(
+        bytes((0x80 + value,)) if value < 0x80 else b"\x18" + struct.pack("<H", value)
+        for value in values
+    )
+
+
+def _e5_filleted_box_records() -> bytes:
+    """A box with all twelve edges rounded, as E5 records.
+
+    Six planes, twelve kind-1 fillets (cylinders) and eight kind-3 fillets
+    (sphere corners, each with one vertex on a pole). The edges take turns
+    over the measured keying forms: upward, downward inside a longer native
+    range, and one end that carries the curve's value alone at a native end.
+    """
+    records: list[bytes] = []
+    next_id = 200
+
+    def add(record_class: int, payload: bytes) -> int:
+        nonlocal next_id
+        next_id += 1
+        head = b"\xe5\x0d\x03" + struct.pack(
+            "<HII", record_class, len(payload), next_id
+        )
+        records.append(head + payload)
+        return next_id
+
+    radius, quarter = E5_BOX_RADIUS, E5_BOX_RADIUS * math.pi / 2.0
+    signs = (-1.0, 1.0)
+    corners = [(x, y, z) for x in signs for y in signs for z in signs]
+
+    def unit(axis: int, sign: float) -> tuple[float, ...]:
+        return tuple(sign if i == axis else 0.0 for i in range(3))
+
+    fillets = set()
+
+    def fillet(kind: int, surface_id: int) -> int:
+        payload = e5_refs(surface_id) + struct.pack("<H", kind) + bytes(26)
+        fillets.add(add(0xF1, payload))
+        return next_id
+
+    # A vertex is the point of a corner sphere on one axis.
+    vertices = {
+        (corner, axis): add(0x05, b"") for corner in corners for axis in range(3)
+    }
+    #: (surface, the sides as (vertex, vertex, uv, uv)) of each face.
+    faces: list[tuple[int, list]] = []
+    for corner in corners:
+        x, y, z = corner
+        centre = [s * c for s, c in zip(corner, E5_BOX_CENTRES, strict=True)]
+        axes = [
+            radius * value
+            for axis in (unit(0, x), unit(1, y), unit(2, x * y))
+            for value in axis
+        ]
+        limits = (0.0, quarter, -quarter, quarter, 1.0)
+        words = (*centre, *axes, radius, *limits)
+        surface = fillet(3, add(0xCB, b"\x80" + struct.pack("<18d", *words)))
+        on_x, on_y, pole = ((corner, axis) for axis in range(3))
+        top = x * y * z * quarter
+        faces.append(
+            (
+                surface,
+                [
+                    (on_x, on_y, (0.0, 0.0), (quarter, 0.0)),
+                    (on_y, pole, (quarter, 0.0), (quarter, top)),
+                    (pole, on_x, (0.0, top), (0.0, 0.0)),
+                ],
+            )
+        )
+    for axis in range(3):
+        i, j = (axis + 1) % 3, (axis + 2) % 3
+        half = E5_BOX_CENTRES[axis]
+        for first in signs:
+            for second in signs:
+                centre = [0.0, 0.0, 0.0]
+                centre[i], centre[j] = (
+                    first * E5_BOX_CENTRES[i],
+                    second * E5_BOX_CENTRES[j],
+                )
+                frame = (*centre, *unit(i, first), *unit(j, second))
+                limits = (0.0, quarter, -half - 1.0, half + 1.0, 1.0, 1.0)
+                words = (*frame, radius, *limits)
+                surface = fillet(1, add(0xC9, b"\x80" + struct.pack("<16d", *words)))
+
+                def at(along: float, side: int) -> tuple:
+                    corner = [0.0, 0.0, 0.0]
+                    corner[axis], corner[i], corner[j] = along, first, second
+                    v = first * second * along * half
+                    return (tuple(corner), side), (0.0 if side == i else quarter, v)
+
+                ring = [at(-1.0, i), at(-1.0, j), at(1.0, j), at(1.0, i)]
+                faces.append((surface, _e5_ring(ring)))
+        for sign in signs:
+            origin = [0.0, 0.0, 0.0]
+            origin[axis] = sign * (half + radius)
+            limits = (1.0, 1.0, -1e6, 1e6, -1e6, 1e6)
+            words = (*origin, *unit(i, 1.0), *unit(j, 1.0), *limits)
+            surface = add(0xC8, b"\x80" + struct.pack("<15d", *words))
+            ring = []
+            for first, second in ((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)):
+                corner = [0.0, 0.0, 0.0]
+                corner[axis], corner[i], corner[j] = sign, first, second
+                uv = (first * E5_BOX_CENTRES[i], second * E5_BOX_CENTRES[j])
+                ring.append(((tuple(corner), axis), uv))
+            faces.append((surface, _e5_ring(ring)))
+
+    shared: dict[frozenset, list] = {}
+    for index, (_surface, sides) in enumerate(faces):
+        for side in sides:
+            shared.setdefault(frozenset(side[:2]), []).append((index, side))
+    loops: list[list[int]] = [[] for _ in faces]
+    for turn, pair in enumerate(shared.values()):
+        first, second = pair[0][1][:2]
+        length = math.dist(*pair[0][1][2:])
+        # 0: upward. 1: downward. 2: the end has only the curve's value.
+        mode = turn % 3
+        forms = []
+        for index, (start, _end, uv0, uv1) in pair:
+            if (start != first) != (mode == 1):
+                uv0, uv1 = uv1, uv0
+            delta = [(b - a) / length for a, b in zip(uv0, uv1, strict=True)]
+            native = (-1.0 if mode else 0.0, length + (mode == 1))
+            words = (*uv0, *delta, *native)
+            forms.append(
+                add(0x96, e5_refs(faces[index][0]) + struct.pack("<6d", *words))
+            )
+        curve = add(0xC0, e5_refs(*forms) + bytes(8))
+        ends = (length, 0.0) if mode == 1 else (0.0, length)
+        keys = [
+            (curve, curve) if mode == 2 and number else (curve, *forms)
+            for number in range(2)
+        ]
+        parameters = [
+            add(
+                0x0E,
+                e5_refs(*key)
+                + bytes((0x80 + len(key),))
+                + struct.pack("<dI", value, 1) * len(key),
+            )
+            for key, value in zip(keys, ends, strict=True)
+        ]
+        uses = (curve, vertices[first], vertices[second], *parameters)
+        edge = add(0xFF, e5_refs(*uses) + b"\x21")
+        for form, (index, _side) in zip(forms, pair, strict=True):
+            loops[index] += [form, edge]
+    face_ids = []
+    for (surface, sides), refs in zip(faces, loops, strict=True):
+        count = len(sides)
+        tail = bytes(9 + 6 * count)
+        if surface in fillets:
+            # The long loop form: (u, v) bounds and a trailer.
+            tail += struct.pack("<4d", -1.0, -quarter, quarter, quarter) + bytes(41)
+        loop = add(0x0209, e5_refs(*refs, surface) + tail)
+        face_ids.append(add(0x00, e5_refs(surface, loop) + b"\x01\x00"))
+    count = len(face_ids)
+    tail = bytes((0x80 + count,)) + b"\x01\x00" + b"\xff\xff" * (count + 1)
+    body = add(0x08, e5_refs(*face_ids) + tail)
+    add(0x01, e5_refs(body))
+    return b"".join(records)
+
+
+def _e5_ring(ring: list) -> list:
+    return [
+        (ring[k][0], ring[(k + 1) % 4][0], ring[k][1], ring[(k + 1) % 4][1])
+        for k in range(4)
+    ]
+
+
+def build_e5_filleted_box() -> bytes:
+    """A CATPart whose only geometry is the filleted E5 box."""
+    return build_catpart(
+        header_dword=0x0000_0100,
+        payload=storage_property_block(b"CATPrtCont", b"CATContainer")
+        + bytes(64)
+        + _e5_filleted_box_records(),
         pad_before_table=0x600,
     )

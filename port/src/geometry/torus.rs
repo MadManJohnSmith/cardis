@@ -13,8 +13,8 @@
 //! ``phi = v / r`` around the tube from the outward radial direction
 //! toward W. A degenerate record fails closed.
 //!
-//! Like its Python twin this is not wired into a decode route yet, so
-//! mesh and export output are unchanged.
+//! Used through the ref0 of a kind-2 ``0xf1`` fillet (issue #820); no
+//! face lies directly on a ``0xcc`` record.
 //!
 //! Numeric contract (spec §2.2): decode module — all arithmetic in f64,
 //! verbatim expression shape and order with the Python twin (the

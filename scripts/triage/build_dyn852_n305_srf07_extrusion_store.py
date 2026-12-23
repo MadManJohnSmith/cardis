@@ -443,7 +443,10 @@ def profile_eval(records, curve_id, E, SG, d820, d826) -> dict:
             plane = _plane_map(records, refs[0][0], E)
             if plane is None:
                 return None, "plane-basis-refused"
-            parsed = E._spline_a0(payload)
+            stage = d820.a0_stage(payload[refs[1] :], len(refs[0]))
+            # The decoder reads sub-range trailers since #820; they keep
+            # their own variant here.
+            parsed = None if stage == "trailer-subrange" else E._spline_a0(payload)
             if parsed is not None:
                 knots, us, vs, dus, dvs, acc_u, acc_v = parsed
                 lanes = [(us, dus, acc_u), (vs, dvs, acc_v)]
@@ -458,7 +461,6 @@ def profile_eval(records, curve_id, E, SG, d820, d826) -> dict:
                     },
                     "",
                 )
-            stage = d820.a0_stage(payload[refs[1] :], len(refs[0]))
             if stage != "trailer-subrange":
                 return None, "a0-shape"
             extended = _parse_a0_remainder(payload[refs[1] :])

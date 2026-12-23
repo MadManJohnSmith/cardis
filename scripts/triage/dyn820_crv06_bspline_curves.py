@@ -276,7 +276,7 @@ def a0_stage(remainder: bytes, ref_count: int) -> str:
 
     The stages replay the decoder's checks in its order; ``trailer-subrange``
     is a record whose closing ``(t0, t1)`` pair is not ``(0.0, T)`` but an
-    increasing pair inside ``[0, T]``, the reading the decoder does not take.
+    increasing pair inside ``[0, T]``, which the decoder reads since #820.
     --selftest pins the ``parsed`` stage to the decoder itself.
     """
     if ref_count != 1:
@@ -1162,14 +1162,16 @@ def selftest() -> int:
         args = (1.0, 3.0, 0.5, -0.25, 0.1, 0.2, 1.5)
         if quintic_coeffs(*args) != E._quintic_coeffs(*args):
             failures.append(("quintic", "local copy", "differs from e5_planar._quintic_coeffs"))
-        # The stage replay must agree with the decoder on both sides of the
-        # trailer law: a decoder that starts reading sub-range trailers
-        # makes this fail, and DYN820_a0_layout gets re-measured then.
+        # The committed stages are from the decoder that read only the whole
+        # range. Since #820 it reads the sub-range too (re-measured in the
+        # evidence note), and still no trailer outside [0, T].
         prefix = bytes((0x81, 0x08, 0x05))
         if E._spline_a0(prefix + a0_ok) is None:
             failures.append(("a0", "parsed stage", "decoder refuses it"))
-        if E._spline_a0(prefix + a0_remainder((0.5, 2.0))) is not None:
-            failures.append(("a0", "trailer-subrange", "decoder now reads it: re-measure DYN820_a0_layout"))
+        if E._spline_a0(prefix + a0_remainder((0.5, 2.0))) is None:
+            failures.append(("a0", "trailer-subrange", "decoder refuses it"))
+        if E._spline_a0(prefix + a0_remainder((0.0, 3.0))) is not None:
+            failures.append(("a0", "trailer-other", "decoder reads it"))
         lane82 = parse_bspline_3d(body82)
         params = {"degree": lane82[0], "knots": lane82[1], "multiplicities": lane82[2], "control_points": lane82[3]}
         if SG.curve_evaluate(params, 2.0) != (4.0, 8.0, -1.0):
