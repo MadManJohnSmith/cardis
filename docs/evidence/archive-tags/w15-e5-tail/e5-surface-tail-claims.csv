@@ -1,0 +1,31 @@
+claim,scope,observations,passes,rate,label,detail
+ST-01.tail_148,corpus,11520,11375,0.9874131944444444,law,records whose tail is exactly 148 bytes
+ST-01.tail_142,corpus,11520,12,0.0010416666666666667,law,records whose tail is exactly 142 bytes
+ST-01.tail_150,corpus,11520,118,0.010243055555555556,law,records whose tail is exactly 150 bytes
+ST-01.tail_152,corpus,11520,15,0.0013020833333333333,law,records whose tail is exactly 152 bytes
+ST-02.spans_v.plain,corpus,10723,10437,0.973328359600858,law,"u16@+2 == n_v - 1 (the v span count, v-first like the head)"
+ST-02.spans_u.plain,corpus,10723,10443,0.9738879045043365,law,u16@+6 == n_u - 1 (the u span count)
+ST-03.size_v_eq.plain,corpus,10723,8037,0.7495103982094563,law,f64@+16 equals the v knot span exactly
+ST-03.size_v_inside.plain,corpus,10723,3675,0.3427212533805838,candidate,f64@+16 sits inside the v knot span
+ST-03.size_u_eq.plain,corpus,10723,9953,0.9281917373869253,law,f64@+32 equals the u knot span exactly
+ST-03.size_u_inside.plain,corpus,10723,9613,0.8964841928564767,candidate,f64@+32 sits inside the u knot span
+ST-04.constants.plain,corpus,10723,10677,0.9957101557399981,law,f64@+8 == 0.0 (the size pair's shared offset slot)
+ST-04.constants_u.plain,corpus,10723,10676,0.995616898256085,law,f64@+24 == 0.0
+ST-04.c40.plain,corpus,10723,10673,0.9953371258043457,law,f64@+40 == 1.0
+ST-04.c48.plain,corpus,10723,10690,0.9969225030308683,law,f64@+48 == 0.0
+ST-04.c56.plain,corpus,10723,10676,0.995616898256085,law,f64@+56 == 1.0
+ST-05.reserved.plain,corpus,10723,10431,0.9727688146973794,law,the +64..147 region is all zeros
+ST-02.spans_v.rational,corpus,797,786,0.986198243412798,law,"u16@+2 == n_v - 1 (the v span count, v-first like the head)"
+ST-02.spans_u.rational,corpus,797,786,0.986198243412798,law,u16@+6 == n_u - 1 (the u span count)
+ST-03.size_v_eq.rational,corpus,797,628,0.7879548306148055,law,f64@+16 equals the v knot span exactly
+ST-03.size_v_inside.rational,corpus,797,689,0.8644918444165621,candidate,f64@+16 sits inside the v knot span
+ST-03.size_u_eq.rational,corpus,797,612,0.767879548306148,law,f64@+32 equals the u knot span exactly
+ST-03.size_u_inside.rational,corpus,797,387,0.48557089084065247,candidate,f64@+32 sits inside the u knot span
+ST-04.constants.rational,corpus,797,792,0.9937264742785445,law,f64@+8 == 0.0 (the size pair's shared offset slot)
+ST-04.constants_u.rational,corpus,797,792,0.9937264742785445,law,f64@+24 == 0.0
+ST-04.c40.rational,corpus,797,781,0.9799247176913425,law,f64@+40 == 1.0
+ST-04.c48.rational,corpus,797,793,0.9949811794228356,law,f64@+48 == 0.0
+ST-04.c56.rational,corpus,797,780,0.9786700125470514,law,f64@+56 == 1.0
+ST-05.reserved.rational,corpus,797,786,0.986198243412798,law,the +64..147 region is all zeros
+ST-06.arc_u,corpus,11520,10322,0.8960069444444444,law,the u knot span matches the u pole-polyline length in a 1% band (the stored knots are the face's own parameterization)
+ST-06.arc_v,corpus,11520,10453,0.9073784722222222,law,the v knot span matches the v pole-polyline length in a 1% band
