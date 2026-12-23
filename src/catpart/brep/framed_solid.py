@@ -30,6 +30,7 @@ from __future__ import annotations
 import struct
 from collections.abc import Callable, Sequence
 
+from catpart.brep import framed_sweeps
 from catpart.brep.stored_extrusions import _counted_lane, _framed_plane, _runs
 from catpart.brep.stored_solid import MADE_SURFACES, Store, Unread, _lump_edges, _shown_bodies, _Writer
 from catpart.brep.stored_surfaces import _compact_cylinder
@@ -80,13 +81,15 @@ E5_CLASS = {
     0x2D: 0xD3,
     0x2E: 0xD4,
     0x30: 0xD6,
+    0x32: 0xE7,
     0x34: 0xE7,
     0x37: 0xF1,
+    0x39: 0xE7,
     0x3B: 0xD4,
 }
 #: The classes with no count before their references, in the form with positions.
 _FIXED = {0x18: 1, 0x19: 1, 0x1A: 1, 0x20: 1, 0x21: 1, 0x2C: 1, 0x2D: 1, 0x2E: 1, 0x30: 2}
-_NONE = frozenset({0x15, 0x16, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x34})
+_NONE = frozenset({0x15, 0x16, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x32, 0x34, 0x39})
 _WIDEST = 4
 
 
@@ -356,11 +359,11 @@ def _short_conic(tail: bytes, count: int) -> bytes | None:
     return None
 
 
-_Lane = tuple[int, tuple[float, ...], tuple[int, ...], int]
+_Lane = tuple[int, tuple[float, ...], tuple[int, ...], int, int]
 
 
 def _lane(tail: bytes, at: int, by_id: bool) -> _Lane | None:
-    """Degree, knots, multiplicities and end of a lane of knots.
+    """Degree, knots, multiplicities, the first segment and the end of a lane.
 
     With ids it is the E5 lane with packed integers.  With positions there are
     two forms, one of them with packed integers, and both leave out the
@@ -368,7 +371,8 @@ def _lane(tail: bytes, at: int, by_id: bool) -> _Lane | None:
     """
     if not by_id and (found := _counted_lane(tail, at)) is not None:
         degree, knots, counts, end = found
-        return degree, knots, counts or _usual(degree, len(knots)), end
+        base = 0 if tail[at + 8] else struct.unpack_from("<i", tail, at + 9)[0]
+        return degree, knots, counts or _usual(degree, len(knots)), base, end
     fields = []
     for _ in range(5 if by_id else 2):
         number = _signed(tail, at)
@@ -376,12 +380,17 @@ def _lane(tail: bytes, at: int, by_id: bool) -> _Lane | None:
             return None
         fields.append(number[0])
         at = number[1]
-    degree, count = (fields[0], fields[3]) if by_id else fields
+    degree, count, base = (fields[0], fields[3], fields[4]) if by_id else (*fields, 0)
     if not by_id:
-        if tail[at : at + 1] not in (b"\x04", b"\x0c"):
-            return None
-        listed = tail[at] == 4
+        how = tail[at : at + 1]
         at += 1
+        if how == b"\0":
+            number = _signed(tail, at)
+            if number is None:
+                return None
+            base, at = number
+        elif how not in (b"\x04", b"\x0c"):
+            return None
     if not 1 <= degree <= 15 or count < 2 or at + 8 * count > len(tail):
         return None
     knots = struct.unpack_from(f"<{count}d", tail, at)
@@ -389,11 +398,11 @@ def _lane(tail: bytes, at: int, by_id: bool) -> _Lane | None:
     if any(not a < b for a, b in zip(knots, knots[1:])):
         return None
     if not by_id:
-        if listed:
+        if how != b"\x0c":
             if tail[at : at + 1] != b"\x01":
                 return None
             at += 1
-        return degree, knots, _usual(degree, count), at
+        return degree, knots, _usual(degree, count), base, at
     counts = []
     for _ in range(count):
         number = _signed(tail, at)
@@ -401,7 +410,7 @@ def _lane(tail: bytes, at: int, by_id: bool) -> _Lane | None:
             return None
         counts.append(number[0])
         at = number[1]
-    return degree, knots, tuple(counts), at
+    return degree, knots, tuple(counts), base, at
 
 
 def _usual(degree: int, count: int) -> tuple[int, ...]:
@@ -416,7 +425,7 @@ def _spline_form(_count: int, tail: bytes, by_id: bool) -> bytes | None:
     lane = _lane(tail, 0, by_id)
     if lane is None:
         return None
-    degree, knots, counts, end = lane
+    degree, knots, counts, base, end = lane
     n = len(knots)
     if degree != 5 or counts != _usual(5, n):
         return None
@@ -430,8 +439,8 @@ def _spline_form(_count: int, tail: bytes, by_id: bool) -> bytes | None:
         bends = begin + 32 * n + gap
         if len(tail) == begin + size + gap + last:
             return (
-                struct.pack(f"<5I{n}d{n}I", 5, 0, 0, n, 0, *knots, *counts)
-                + struct.pack("<I", n)
+                struct.pack(f"<4Ii{n}d{n}I", 5, 0, 0, n, base, *knots, *counts)
+                + struct.pack("<Hh", n, base)
                 + tail[begin : begin + 32 * n]
                 + b"\x01\0"
                 + tail[bends : bends + 16 * n + 16]
@@ -445,7 +454,7 @@ def _pole_form(_count: int, tail: bytes, by_id: bool) -> bytes | None:
     lane = head and (_lane(tail, len(head), len(head) == 1) or _lane(tail, len(head), False))
     if not lane:
         return tail if by_id else None
-    degree, knots, counts, end = lane
+    degree, knots, counts, _base, end = lane
     n, poles = len(knots), 16 * (sum(counts) - degree - 1)
     if len(tail) < end + poles:
         return None
@@ -463,7 +472,7 @@ def _spline_surface(_count: int, tail: bytes, by_id: bool) -> bytes | None:
         lane = _lane(tail, at, by_id)
         if lane is None:
             return tail if by_id else None
-        degree, knots, counts, at = lane
+        degree, knots, counts, _base, at = lane
         n = len(knots)
         out += struct.pack(f"<5I{n}d{n}I", degree, 0, 0, n, 0, *knots, *counts)
     for marker, rational in ((b"\0\0", 0), (b"\1\0", 1), (b"\x01", 0), (b"\x05", 1)):
@@ -528,6 +537,35 @@ def _cylinder(_count: int, tail: bytes, _by_id: bool) -> bytes | None:
     return payload and payload[1:]
 
 
+def _sweep(record_class: int) -> Callable[[int, bytes, bool], bytes | None]:
+    """A fillet or a ruled surface, as the B-spline that it is.
+
+    The first parameter of its forms is the one of the sweep, and the
+    second one goes from 0 to the radius across a fillet.
+    """
+
+    def read(_count: int, tail: bytes, by_id: bool) -> bytes | None:
+        sweep = framed_sweeps._read(record_class, b"\x80" + tail if by_id else tail)
+        if sweep is None:
+            return None
+        surface = sweep.params
+        along = surface["v_knots"]
+        across = (0.0, sweep.radius) if record_class == 0x32 else surface["u_knots"]
+        out = b""
+        for axis, knots in (("v", along), ("u", across)):
+            n = len(knots)
+            counts = surface[f"{axis}_multiplicities"]
+            out += struct.pack(
+                f"<5I{n}d{n}I", surface[f"{axis}_degree"], 0, 0, n, 0, *knots, *counts
+            )
+        weights = [w for row in zip(*(surface["weights"] or ())) for w in row]
+        numbers = [x for row in zip(*surface["control_points"]) for pole in row for x in pole]
+        out += struct.pack("<H", bool(weights))
+        return out + struct.pack(f"<{len(numbers) + len(weights)}d", *numbers, *weights)
+
+    return read
+
+
 def _whole(_count: int, tail: bytes, _by_id: bool) -> bytes | None:
     return tail
 
@@ -568,8 +606,10 @@ _TAILS: dict[int, Callable[[int, bytes, bool], bytes | None]] = {
     0x2D: _whole,
     0x2E: _empty,
     0x30: _whole,
+    0x32: _sweep(0x32),
     0x34: _spline_surface,
     0x37: _fillet,
+    0x39: _sweep(0x39),
     0x3B: _whole,
 }
 #: A surface that is the first one that it names.
@@ -650,7 +690,8 @@ def _limit(record: tuple[int, bytes], high: bool) -> float | None:
         return None
     value = struct.unpack_from("<2d", payload, begin)[high]
     if record_class == 0xA0:
-        value -= struct.unpack_from("<d", payload, named[1] + 20)[0]
+        base = struct.unpack_from("<i", payload, named[1] + 16)[0]
+        value -= struct.unpack_from("<d", payload, named[1] + 20 + 8 * base)[0]
     return value
 
 
@@ -708,6 +749,25 @@ def _short_parameter(records: Records, ids: Sequence[int], tail: bytes) -> bytes
     return struct.pack("<I", len(ids)) + b"".join(struct.pack("<dI", *value) for value in values)
 
 
+def _drop_forms(records: Records, swept: set[int]) -> None:
+    """Take out the forms on a swept surface: its B-spline has other parameters.
+
+    An edge there has a form on the face beside it too.
+    """
+    for place, (record_class, payload) in list(records.items()):
+        if record_class not in (0x96, 0x97, 0x98, 0xA0, 0xAA):
+            continue
+        surface = references(payload)[0][0]
+        for _ in range(4):
+            if surface in swept:
+                del records[place]
+                break
+            above = records.get(surface, (0, b""))
+            if above[0] not in MADE_SURFACES:
+                break
+            surface = references(above[1])[0][0]
+
+
 def _place_on_curve(records: Records, record_id: int) -> tuple[int, tuple[int, float]] | None:
     """The first curve of a parameter record, and the segment and offset on it."""
     record_class, payload = records.get(record_id, (0, b""))
@@ -749,6 +809,7 @@ def read_framed_records(data) -> Records:
     records: Records = {}
     short: dict[int, tuple[list[int], bytes]] = {}
     lines: list[int] = []
+    swept: set[int] = set()
     base = 1
     for run in _runs(data):
         tokens = [token for token, *_rest in run]
@@ -771,6 +832,8 @@ def read_framed_records(data) -> Records:
             found = _translated(record_class, ids, payload[named[1] :], by_id)
             if found is not None:
                 records[place + shift] = E5_CLASS[record_class], found
+                if record_class == 0x39:
+                    swept.add(place + shift)
             elif record_class in (_LINE, _PARAMETER) and named[1] < len(payload):
                 short[place + shift] = ids, payload[named[1] :]
                 if record_class == _LINE:
@@ -780,6 +843,7 @@ def read_framed_records(data) -> Records:
         line = _short_line(tail, _extent(records, surface))
         if line is not None:
             records[place] = E5_CLASS[_LINE], _named((surface,)) + line
+    _drop_forms(records, swept)
     for place, (ids, tail) in short.items():
         parameter = _short_parameter(records, ids, tail)
         if parameter is not None:
