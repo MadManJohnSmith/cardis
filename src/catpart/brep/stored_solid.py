@@ -29,6 +29,7 @@ import bisect
 import collections
 import dataclasses
 import functools
+import itertools
 import math
 import struct
 from collections.abc import Callable, Iterator, Sequence
@@ -62,15 +63,24 @@ Point2 = tuple[float, float]
 PARAMETER = 0x0E
 CURVES = (0xBF, 0xC0, 0xC1)
 LINE_FORM, ARC_FORM, ELLIPSE_FORM, SPLINE_FORM = 0x96, 0x97, 0x98, 0xA0
+BSPLINE_FORM = 0xAA
 PLANE, CYLINDER, CONE, SPHERE, TORUS = 0xC8, 0xC9, 0xCA, 0xCB, 0xCC
 EXTRUSION, REVOLUTION, NURBS = 0xD2, 0xD3, 0xE7
-#: A surface that is another one under its own id, and a rolling-ball fillet.
-SAME_SURFACE, FILLET = 0xD4, 0xF1
+#: A surface that says how it was made: the first record it names is the surface
+#: itself, and the others are where it came from.  A copy (0xd4), an offset
+#: (0xd6), a rolling-ball fillet (0xf1), and two kinds of chamfer.
+MADE_SURFACES = (0xD4, 0xD6, 0xF1, 0xF2, 0xF4)
 
 #: How far a written edge may be from the stored one, in mm.
 CURVE_TOL_MM = 1e-5
 #: How far the ends of the edges of one vertex may be from each other, in mm.
 VERTEX_TOL_MM = 5e-2
+#: How far a corner of a shown body may be from a vertex of the mesh, in mm.
+CORNER_TOL_MM = 2e-2
+#: Two points closer than this are one, in mm.
+SAME_POINT_MM = 1e-4
+#: How many vertices of the mesh have to be on one of the bodies.
+MESH_SAMPLES = 1000
 MAX_SEGMENTS = 512
 
 
@@ -118,9 +128,16 @@ class Form:
     kind: int
     surface_id: int
     uv: Callable[[float], Point2] = dataclasses.field(repr=False)
-    #: Where each segment of its parameter starts.
+    #: The knots, and the index of the one that starts segment 1.
     knots: tuple[float, ...]
     numbers: tuple = dataclasses.field(repr=False, default=())
+    base: int = 0
+
+    def parameter(self, offset: float, segment: int) -> float:
+        """The parameter that is this far into a segment, counted from 1."""
+        index = self.base + segment - 1
+        _need(0 <= index < len(self.knots), "parameter-segment")
+        return self.knots[index] + offset
 
 
 @dataclasses.dataclass(frozen=True)
@@ -179,33 +196,69 @@ def _plane(payload: bytes) -> Surface | None:
     )
 
 
+def _orthonormal(*axes: Point3) -> bool:
+    return all(abs(_dot(a, a) - 1.0) <= 1e-9 for a in axes) and all(
+        abs(_dot(a, b)) <= 1e-9 for a, b in itertools.combinations(axes, 2)
+    )
+
+
 def _cylinder(payload: bytes) -> Surface | None:
-    basis = e5_planar._cylinder_basis(payload)
-    if basis is None:
+    """A cylinder: origin, U, V, radius, four limits, and what u is in arc length."""
+    if len(payload) not in (129, 137) or payload[0] != 0x80:
         return None
-    origin, u_axis, v_axis, radius = basis[:4]
+    values = struct.unpack_from("<16d", payload, 1)
+    origin, u_axis, v_axis = values[:3], values[3:6], values[6:9]
+    radius, turn = values[9], values[14]
+    if (
+        not all(map(math.isfinite, values))
+        or not _orthonormal(u_axis, v_axis)
+        or min(radius, turn) <= 0.0
+        or values[15] != 1.0
+    ):
+        return None
+    w_axis = _cross(u_axis, v_axis)
+    scale = radius / turn
+
+    def point(u: float, v: float) -> Point3:
+        x, y = radius * math.cos(u / scale), radius * math.sin(u / scale)
+        return _along(origin, (x, u_axis), (y, v_axis), (v, w_axis))
+
     return Surface(
-        CYLINDER,
-        lambda u, v: e5_planar._cylinder_point(basis, u, v),
-        (origin, u_axis, v_axis, _cross(u_axis, v_axis), radius),
-        (radius, None),
+        CYLINDER, point, (origin, u_axis, v_axis, w_axis, radius), (scale, None)
     )
 
 
 def _cone(payload: bytes) -> Surface | None:
-    if len(payload) != 185:
+    """A cone: origin, U, V, W, wall angle, radius at the origin, limits, scale.
+
+    The radius is 0 when the origin is the tip.
+    """
+    if len(payload) != 185 or payload[0] != 0x80:
         return None
-    # The two last numbers can be other limits, and nothing here needs them.
-    basis = e5_planar._cone_basis(payload[:-16] + payload[113:129])
-    if basis is None:
+    values = struct.unpack_from("<23d", payload, 1)
+    origin, u_axis, v_axis, w_axis = (values[i : i + 3] for i in (0, 3, 6, 9))
+    wall, radius, _low, _high, _v_low, v_high, scale = values[12:19]
+    if (
+        not all(map(math.isfinite, values))
+        or not _orthonormal(u_axis, v_axis, w_axis)
+        or math.dist(_cross(u_axis, v_axis), w_axis) > 1e-9
+        or not 0.0 < wall < math.pi / 2.0
+        or radius < -1e-9
+        or scale <= 0.0
+        or values[19:21] != (1.0, 0.0)
+    ):
         return None
-    origin, u_axis, v_axis, w_axis, wall, radius, scale = basis[:7]
-    return Surface(
-        CONE,
-        lambda u, v: e5_planar._cone_point(basis, u, v),
-        (origin, u_axis, v_axis, w_axis, wall, radius),
-        (scale, None),
-    )
+    out, up = math.cos(wall), math.sin(wall)
+
+    def point(u: float, v: float) -> Point3:
+        ring = radius + v * out
+        x, y = ring * math.cos(u / scale), ring * math.sin(u / scale)
+        return _along(origin, (x, u_axis), (y, v_axis), (v * up, w_axis))
+
+    # A written cone needs a radius, so its origin leaves the tip.
+    away = v_high if 0.0 < v_high < 1e5 and radius < 1e-3 else 0.0
+    frame = (_along(origin, (away * up, w_axis)), u_axis, v_axis, w_axis)
+    return Surface(CONE, point, (*frame, wall, radius + away * out), (scale, None))
 
 
 def _sphere(payload: bytes) -> Surface | None:
@@ -302,11 +355,43 @@ def _nurbs(payload: bytes) -> Surface | None:
     return _spline_surface(params)
 
 
-def _spline_form(payload: bytes, surface_id: int) -> Form | None:
-    parsed = e5_planar._spline_a0(payload)
-    if parsed is None:
+def _line_form(rest: bytes, surface_id: int) -> Form | None:
+    if len(rest) == 64:
+        u, v, unset, du, dv, _start, _end, one = struct.unpack("<8d", rest)
+        if unset > -1e250 or one != 1.0:
+            return None
+    elif len(rest) == 48:
+        u, v, du, dv, _start, _end = struct.unpack("<6d", rest)
+    else:
         return None
-    knots, us, vs, dus, dvs, ddus, ddvs = parsed
+    if not all(map(math.isfinite, (u, v, du, dv))):
+        return None
+    return Form(
+        LINE_FORM, surface_id, lambda t: (u + du * t, v + dv * t), (0.0,), (u, v, du, dv)
+    )
+
+
+def _spline_form(rest: bytes, surface_id: int) -> Form | None:
+    """A quintic with its values and two derivatives at each knot."""
+    if len(rest) < 42:
+        return None
+    degree, zero, other, count, base = struct.unpack_from("<4Ii", rest, 0)
+    if (degree, zero, other) != (5, 0, 0) or count < 2 or len(rest) != 42 + 60 * count:
+        return None
+    knots = struct.unpack_from(f"<{count}d", rest, 20)
+    marks = struct.unpack_from(f"<{count}IHh", rest, 20 + 8 * count)
+    if marks != (6, *[3] * (count - 2), 6, count, base):
+        return None
+    values = struct.unpack_from(f"<{4 * count}d", rest, 24 + 12 * count)
+    if rest[24 + 44 * count : 26 + 44 * count] != b"\x01\0":
+        return None
+    seconds = struct.unpack_from(f"<{2 * count}d", rest, 26 + 44 * count)
+    if not all(map(math.isfinite, (*knots, *values, *seconds))) or any(
+        not a < b for a, b in zip(knots, knots[1:])
+    ):
+        return None
+    us, vs, dus, dvs = (values[i * count : (i + 1) * count] for i in range(4))
+    ddus, ddvs = seconds[:count], seconds[count:]
     lanes = [
         [
             e5_planar._quintic_coeffs(
@@ -334,16 +419,52 @@ def _spline_form(payload: bytes, surface_id: int) -> Form | None:
         uv,
         knots,
         (list(zip(dus, dvs)), list(zip(ddus, ddvs))),
+        base,
     )
 
 
-def _arc_form(payload: bytes, offset: int, surface_id: int) -> Form | None:
-    if len(payload) - offset not in (56, 64):
+def _bspline_form(rest: bytes, surface_id: int) -> Form | None:
+    """A B-spline with its poles in the (u, v) plane."""
+    if len(rest) < 22 or rest[:2] != b"\0\0":
         return None
-    u, v = struct.unpack_from("<2d", payload, offset)
-    radius, start, end, one = struct.unpack_from("<4d", payload, offset + 24)
+    degree, _a, _b, count, _q = struct.unpack_from("<5I", rest, 2)
+    offset = 22
+    if not 1 <= degree <= 15 or count < 2 or offset + 12 * count > len(rest):
+        return None
+    knots = struct.unpack_from(f"<{count}d", rest, offset)
+    multiplicities = struct.unpack_from(f"<{count}I", rest, offset + 8 * count)
+    offset += 12 * count
+    size = sum(multiplicities) - degree - 1
+    if any(not a < b for a, b in zip(knots, knots[1:])) or 0 in multiplicities:
+        return None
+    if size <= degree or len(rest) != offset + 16 * size + 37:
+        return None
+    numbers = struct.unpack_from(f"<{2 * size}d", rest, offset)
+    if not all(map(math.isfinite, numbers)):
+        return None
+    curve = {
+        "degree": degree,
+        "control_points": tuple(zip(numbers[::2], numbers[1::2])),
+        "knots": knots,
+        "multiplicities": multiplicities,
+    }
+    low, high = knots[0], knots[-1]
+    return Form(
+        BSPLINE_FORM,
+        surface_id,
+        lambda t: spline_geometry.curve_evaluate_2d(curve, min(max(t, low), high)),
+        knots,
+        (curve,),
+    )
+
+
+def _arc_form(rest: bytes, surface_id: int) -> Form | None:
+    if len(rest) not in (56, 64):
+        return None
+    u, v = struct.unpack_from("<2d", rest, 0)
+    radius, start, end, one = struct.unpack_from("<4d", rest, 24)
     if (
-        struct.unpack_from("<2I", payload, offset + 16) != (1, 1)
+        struct.unpack_from("<2I", rest, 16) != (1, 1)
         or not all(map(math.isfinite, (u, v, radius, start, end)))
         or radius <= 0.0
         or abs(one - 1.0) > 1e-9
@@ -356,6 +477,38 @@ def _arc_form(payload: bytes, offset: int, surface_id: int) -> Form | None:
         (0.0,),
         (u, v, radius, start, end),
     )
+
+
+def _ellipse_form(rest: bytes, surface_id: int) -> Form | None:
+    if len(rest) not in (72, 80) or struct.unpack_from("<2I", rest, 16) != (1, 1):
+        return None
+    u, v = struct.unpack_from("<2d", rest, 0)
+    first, second, tilt, start, end, one = struct.unpack_from("<6d", rest, 24)
+    if (
+        not all(map(math.isfinite, (u, v, first, second, tilt, start, end)))
+        or min(first, second) <= 0.0
+        or abs(one - 1.0) > 1e-9
+    ):
+        return None
+    scale = math.hypot(first, second)
+    ellipse = (u, v, first, second, tilt, scale, start, end)
+    return Form(
+        ELLIPSE_FORM,
+        surface_id,
+        lambda t: e5_planar._ellipse98_uv(ellipse, t),
+        (0.0,),
+        ellipse,
+    )
+
+
+#: Each class of form, the simplest first.
+_FORMS = {
+    LINE_FORM: _line_form,
+    ARC_FORM: _arc_form,
+    ELLIPSE_FORM: _ellipse_form,
+    SPLINE_FORM: _spline_form,
+    BSPLINE_FORM: _bspline_form,
+}
 
 
 class Store:
@@ -386,16 +539,10 @@ class Store:
         found = None
         if read is not None:
             found = read(payload)
-        elif kind in (SAME_SURFACE, FILLET) and depth < 4:
+        elif kind in MADE_SURFACES and depth < 4:
             named = references(payload)
             if named is not None and named[0]:
-                rest = payload[named[1] :]
-                if kind == SAME_SURFACE:
-                    good = len(named[0]) == 1 and not rest
-                else:
-                    good = rest[:2] in (b"\x01\x00", b"\x02\x00", b"\x03\x00")
-                if good:
-                    found = self._surface(named[0][0], depth + 1)
+                found = self._surface(named[0][0], depth + 1)
         elif kind in (EXTRUSION, REVOLUTION):
             found = self._sweep(kind, payload)
         _need(found is not None, f"surface-0x{kind & 0xFF:02x}")
@@ -409,8 +556,10 @@ class Store:
             _need(curve is not None, "profile")
             return curve.evaluate, curve.knots, _curve_params(curve)
         forms = self.forms(record_id)
-        _need(kind in CURVES and bool(forms), "profile")
-        form = self.form(forms[0])
+        _need(bool(forms), "profile")
+        if forms[0] != record_id:
+            return self._profile(forms[0])
+        form = self.form(record_id)
         surface = self.surface(form.surface_id)
         _need(surface.kind == PLANE, "profile")
         return (lambda t: surface.point(*form.uv(t))), form.knots, _plane_curve(form, surface)
@@ -431,42 +580,17 @@ class Store:
             )
         return Surface(
             REVOLUTION,
-            lambda u, v: sweep.point(profile(v), u),
+            lambda u, v: sweep.point(profile(u), v),
             _revolved(curve, sweep),
-            (sweep.scale, None),
+            (None, sweep.scale),
         )
 
     def _form(self, record_id: int) -> Form:
         kind, payload = self._record(record_id)
         named = references(payload) if payload else None
         found = None
-        if named is not None and len(named[0]) == 1:
-            surface_id, offset = named[0][0], named[1]
-            if kind == LINE_FORM:
-                line = e5_planar._pcurve96_coeffs(payload)
-                if line is not None and all(map(math.isfinite, line[:4])):
-                    u, v, du, dv = line[:4]
-                    found = Form(
-                        kind,
-                        surface_id,
-                        lambda t: (u + du * t, v + dv * t),
-                        (0.0,),
-                        (u, v, du, dv),
-                    )
-            elif kind == ARC_FORM:
-                found = _arc_form(payload, offset, surface_id)
-            elif kind == SPLINE_FORM:
-                found = _spline_form(payload, surface_id)
-            elif kind == ELLIPSE_FORM:
-                ellipse = e5_planar._ellipse98(payload)
-                if ellipse is not None:
-                    found = Form(
-                        kind,
-                        surface_id,
-                        lambda t: e5_planar._ellipse98_uv(ellipse, t),
-                        (0.0,),
-                        ellipse,
-                    )
+        if named is not None and len(named[0]) == 1 and kind in _FORMS:
+            found = _FORMS[kind](payload[named[1] :], named[0][0])
         _need(found is not None, f"form-0x{kind & 0xFF:02x}")
         return found
 
@@ -528,10 +652,7 @@ class Store:
             try:
                 form = self.form(form_id)
                 surface = self.surface(form.surface_id)
-                values = []
-                for offset, segment in (low, high):
-                    _need(1 <= segment <= len(form.knots), "parameter-segment")
-                    values.append(form.knots[segment - 1] + offset)
+                values = [form.parameter(*low), form.parameter(*high)]
             except Unread as reason:
                 first_reason = first_reason or reason
                 continue
@@ -539,10 +660,14 @@ class Store:
             choices.append(Edge(edge_id, start, end, form, surface, *values))
         if not choices:
             raise first_reason or Unread("edge-without-form")
-        order = (LINE_FORM, ARC_FORM, ELLIPSE_FORM, SPLINE_FORM)
-        return min(
+        order = list(_FORMS)
+        best = min(
             choices, key=lambda e: (e.surface.kind == NURBS, order.index(e.form.kind))
         )
+        for other in choices:
+            for mine, its in zip(best.ends, other.ends):
+                _need(math.dist(mine, its) <= VERTEX_TOL_MM, "edge-forms-apart")
+        return best
 
 
 # -- sweeps as B-splines ------------------------------------------------------
@@ -593,6 +718,10 @@ def _plane_curve(form: Form, plane: Surface) -> dict:
             "multiplicities": (6, *[3] * (count - 2), 6),
             "weights": [1.0] * len(poles),
         }
+    if form.kind == BSPLINE_FORM:
+        (curve,) = form.numbers
+        poles = [plane.point(*uv) for uv in curve["control_points"]]
+        return {**curve, "control_points": poles, "weights": [1.0] * len(poles)}
     if form.kind == ARC_FORM:
         u, v, radius, start, end = form.numbers
         first = second = scale = radius
@@ -643,27 +772,27 @@ def _extruded(curve: dict, direction: Point3, low: float, high: float) -> dict:
 
 
 def _revolved(curve: dict, sweep: StoredRevolution) -> dict:
-    """The angle along u, and the profile along v."""
+    """The profile along u, and the angle along v."""
     knots, turns = _turns(*sweep.angles)
     rows, weights = [], []
-    for cos, sin, weight in turns:
-        row = []
-        for pole in curve["control_points"]:
-            offset = tuple(p - o for p, o in zip(pole, sweep.origin))
-            x, y, height = (_dot(offset, a) for a in (sweep.u_axis, sweep.v_axis, sweep.axis))
-            row.append(
+    for pole, pole_weight in zip(curve["control_points"], curve["weights"], strict=True):
+        offset = tuple(p - o for p, o in zip(pole, sweep.origin))
+        x, y, height = (_dot(offset, a) for a in (sweep.u_axis, sweep.v_axis, sweep.axis))
+        rows.append(
+            [
                 _along(
                     sweep.origin,
                     (x * cos - y * sin, sweep.u_axis),
                     (x * sin + y * cos, sweep.v_axis),
                     (height, sweep.axis),
                 )
-            )
-        rows.append(row)
-        weights.append([weight * w for w in curve["weights"]])
+                for cos, sin, _weight in turns
+            ]
+        )
+        weights.append([pole_weight * weight for _cos, _sin, weight in turns])
     return _grid(
-        (2, [3, *[2] * (len(knots) - 2), 3], knots),
         (curve["degree"], curve["multiplicities"], curve["knots"]),
+        (2, [3, *[2] * (len(knots) - 2), 3], knots),
         rows,
         weights,
     )
@@ -906,6 +1035,9 @@ class _Near:
     def __init__(self, points: Sequence[Sequence[float]], size: float) -> None:
         self.size = size
         self.cells: dict[tuple[int, ...], list] = collections.defaultdict(list)
+        self.add(points)
+
+    def add(self, points: Sequence[Sequence[float]]) -> None:
         for point in points:
             self.cells[self._cell(point)].append(point)
 
@@ -931,43 +1063,103 @@ def _lump_edges(lump: Lump) -> set[int]:
     return {edge for cell in lump.cells for shell in cell.shells for edge in shell.edges}
 
 
-def _shown_bodies(store: Store, vertices: Sequence[Sequence[float]]) -> list[tuple[Lump, ...]]:
-    """The bodies whose every corner is a vertex of the mesh, the largest first.
+class _FaceBox:
+    """A face with the box where its points can be."""
 
-    The store keeps the versions of a model too, and a version has faces of the
-    last one, so a body that shares a face or a corner with one that is already
-    in is left out.
+    def __init__(self, store: Store, face_id: int) -> None:
+        ids = store.topology.parts(face_id, FACE)[0]
+        self.surface = store.surface(ids[0])
+        points = []
+        for loop_id in ids[1:]:
+            for edge_id, _sense in store.topology.loop(loop_id):
+                edge = store.edge(edge_id)
+                span = edge.t_end - edge.t_start
+                points += [edge.point(edge.t_start + span * step / 4) for step in range(5)]
+        low = [min(p[i] for p in points) for i in range(3)]
+        high = [max(p[i] for p in points) for i in range(3)]
+        # A curved face can go past its edges, but not past its poles.
+        room = 0.0 if self.surface.kind == PLANE else 0.5 * math.dist(low, high)
+        if isinstance(self.surface.frame, dict):
+            poles = [p for row in self.surface.frame["control_points"] for p in row]
+            low = [max(low[i] - room, min(p[i] for p in poles)) for i in range(3)]
+            high = [min(high[i] + room, max(p[i] for p in poles)) for i in range(3)]
+            room = 0.0
+        self.low = [x - room - CORNER_TOL_MM for x in low]
+        self.high = [x + room + CORNER_TOL_MM for x in high]
+
+    def distance(self, point: Sequence[float]) -> float:
+        if all(a <= x <= b for a, x, b in zip(self.low, point, self.high)):
+            return _distance(self.surface, point)
+        return math.inf
+
+
+def _distance(surface: Surface, point: Sequence[float]) -> float:
+    """From a point to the whole surface."""
+    frame = surface.frame
+    if isinstance(frame, dict):
+        # The search is slow, and its box is enough to miss a body.
+        return 0.0
+    offset = tuple(p - o for p, o in zip(point, frame[0]))
+    height = _dot(offset, frame[3])
+    if surface.kind == PLANE:
+        return abs(height)
+    across = math.sqrt(max(0.0, _dot(offset, offset) - height * height))
+    if surface.kind == CYLINDER:
+        return abs(across - frame[4])
+    if surface.kind == SPHERE:
+        return abs(math.hypot(across, height) - frame[4])
+    if surface.kind == TORUS:
+        return abs(math.hypot(across - frame[4], height) - frame[5])
+    wall, radius = frame[4:]
+    return abs((across - radius) * math.sin(wall) - height * math.cos(wall))
+
+
+def _shown_bodies(store: Store, vertices: Sequence[Sequence[float]]) -> list[tuple[Lump, ...]]:
+    """The bodies that make the mesh, the largest first.
+
+    The store keeps the versions of a model too.  A body is in the mesh when
+    each of its corners is a vertex there.  It is taken when it has no face of
+    a larger one, and it brings a corner or explains a vertex that they do not.
+    When some vertex has no body, the mesh shows something that is not read
+    here, and the solids would not be the whole part.
     """
-    mesh = _Near(vertices, 2e-3)
+    mesh = _Near(vertices, CORNER_TOL_MM)
+    step = max(1, len(vertices) // MESH_SAMPLES)
+    left = {tuple(map(float, vertex)): math.inf for vertex in vertices[::step]}
     bodies = sorted(
-        store.topology.bodies(),
+        (b for b in store.topology.bodies() if b.lumps and len(b.lumps) == len(b.lump_ids)),
         key=lambda b: (-sum(len(_lump_faces(lump)) for lump in b.lumps), -b.record_id),
     )
     shown: list[tuple[Lump, ...]] = []
-    faces: set[int] = set()
-    corners: list[Point3] = []
+    taken: set[int] = set()
+    known = _Near((), SAME_POINT_MM)
     reason: Unread | None = None
     for body in bodies:
-        if not body.lumps or len(body.lumps) != len(body.lump_ids):
-            continue
-        own_faces = set().union(*map(_lump_faces, body.lumps))
-        if own_faces & faces:
+        faces = set().union(*map(_lump_faces, body.lumps))
+        if faces & taken:
             continue
         try:
-            own = _corners(store, set().union(*map(_lump_edges, body.lumps)))
+            corners = _corners(store, set().union(*map(_lump_edges, body.lumps)))
+            if not all(map(mesh.has, corners)):
+                continue
+            boxes = [_FaceBox(store, face) for face in sorted(faces)]
         except Unread as unread:
             reason = reason or unread
             continue
-        if not all(map(mesh.has, own)):
-            continue
-        taken = _Near(corners, 2e-3)
-        if all(map(taken.has, own)):
+        found = {
+            point: distance
+            for point, before in left.items()
+            if before > SAME_POINT_MM
+            and (distance := min(box.distance(point) for box in boxes)) < before
+        }
+        if all(map(known.has, corners)) and min(found.values(), default=1.0) > SAME_POINT_MM:
             continue
         shown.append(body.lumps)
-        faces |= own_faces
-        corners += own
-    if not shown:
-        raise reason or Unread("no-body-with-the-corners-of-the-mesh")
+        taken |= faces
+        left.update(found)
+        known.add(corners)
+    if not shown or any(distance > CORNER_TOL_MM for distance in left.values()):
+        raise reason or Unread("mesh-with-no-body")
     return shown
 
 
