@@ -535,6 +535,7 @@ class StepEntityArena:
         knots: Sequence[float],
         curve_form: str | None = None,
         closed: bool = False,
+        weights: Sequence[float] | None = None,
     ) -> int:
         if isinstance(degree, bool) or not isinstance(degree, int) or degree < 1:
             raise StepEntityError(f"degree must be an int >= 1, got {degree!r}")
@@ -568,6 +569,20 @@ class StepEntityArena:
         mult_text = "(" + ",".join(str(mult) for mult in mults) + ")"
         knot_text = "(" + ",".join(_real(value) for value in knot_values) + ")"
         form = _enum(_CURVE_FORMS, curve_form, ".UNSPECIFIED.")
+        if weights is not None:
+            if len(weights) != len(points) or not all(
+                math.isfinite(w) and w > 0.0 for w in weights
+            ):
+                raise StepEntityError("weights must be positive, one for each control point")
+            weight_text = "(" + ",".join(_real(float(w)) for w in weights) + ")"
+            # AP214 complex entity; member order mirrors OCCT's own writer.
+            return self._add(
+                f"( BOUNDED_CURVE() B_SPLINE_CURVE({degree},({point_refs}),{form},"
+                f"{'.T.' if closed else '.F.'},.F.) "
+                f"B_SPLINE_CURVE_WITH_KNOTS({mult_text},{knot_text},.UNSPECIFIED.) "
+                "CURVE() GEOMETRIC_REPRESENTATION_ITEM() "
+                f"RATIONAL_B_SPLINE_CURVE({weight_text}) REPRESENTATION_ITEM('') )",
+            )
         return self._add(
             f"B_SPLINE_CURVE_WITH_KNOTS('',{degree},({point_refs}),{form},"
             f"{'.T.' if closed else '.F.'},.F.,{mult_text},{knot_text},.UNSPECIFIED.)",

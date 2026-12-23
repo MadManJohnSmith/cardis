@@ -32,9 +32,11 @@ import functools
 import itertools
 import math
 import struct
+import types
 from collections.abc import Callable, Iterator, Sequence
 
-from catpart.brep import spline_geometry
+from catpart.brep import exact_solid, spline_geometry
+from catpart.brep.exact_types import ExactStepExport, FaceGroup, FaceSurface
 from catpart.brep.step_entities import StepEntityArena
 from catpart.brep.stored_profiles import (
     StoredCurve,
@@ -77,6 +79,8 @@ CURVE_TOL_MM = 1e-5
 VERTEX_TOL_MM = 5e-2
 #: How far a corner of a shown body may be from a vertex of the mesh, in mm.
 CORNER_TOL_MM = 2e-2
+#: How far a vertex of the mesh may be from its face in the metric (Rule 3).
+RULE_3_MM = 1e-3
 #: Two points closer than this are one, in mm.
 SAME_POINT_MM = 1e-4
 #: How many vertices of the mesh have to be on one of the bodies.
@@ -123,6 +127,8 @@ class Surface:
     scales: tuple[float | None, float | None] = (None, None)
     #: The written surface has its normal on the other side.
     flipped: bool = False
+    #: The B-spline to write in place of the frame.
+    patch: dict | None = dataclasses.field(repr=False, default=None)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -287,11 +293,35 @@ def _torus(payload: bytes) -> Surface | None:
     basis = e5_planar._torus_basis(payload)
     if basis is None:
         return None
+    origin, u_axis, v_axis, w_axis, major, minor = basis
+    patch = None
+    if minor >= major:
+        # The tube crosses its axis, and STEP has no entity for one side of
+        # it.  The limits of the record keep to that side.
+        turn, tube = (struct.unpack_from("<2d", payload, 1 + 8 * i) for i in (14, 18))
+        if not (0.0 < turn[1] - turn[0] <= 2.0 * math.pi * (1.0 + 1e-7)) or not (
+            0.0 < tube[1] - tube[0] < 2.0 * math.pi
+        ):
+            return None
+        knots, arc = _turns(*tube)
+        profile = {
+            "degree": 2,
+            "control_points": [
+                _along(origin, (major + minor * x, u_axis), (minor * y, w_axis))
+                for x, y, _w in arc
+            ],
+            "knots": knots,
+            "multiplicities": [3, *[2] * (len(knots) - 2), 3],
+            "weights": [w for _x, _y, w in arc],
+        }
+        patch = _revolved(profile, origin, u_axis, v_axis, w_axis, turn)
     return Surface(
         TORUS,
         lambda u, v: e5_planar._torus_point(basis, u, v),
         basis,
-        (basis[4], basis[5]),
+        (major, minor),
+        patch is not None,
+        patch,
     )
 
 
@@ -591,7 +621,9 @@ class Store:
         return Surface(
             REVOLUTION,
             lambda u, v: sweep.point(profile(u), v),
-            _revolved(curve, sweep),
+            _revolved(
+                curve, sweep.origin, sweep.u_axis, sweep.v_axis, sweep.axis, sweep.angles
+            ),
             (None, sweep.scale),
         )
 
@@ -672,7 +704,7 @@ class Store:
             raise first_reason or Unread("edge-without-form")
         order = list(_FORMS)
         best = min(
-            choices, key=lambda e: (e.surface.kind == NURBS, order.index(e.form.kind))
+            choices, key=lambda e: (order.index(e.form.kind), e.surface.kind == NURBS)
         )
         for other in choices:
             for mine, its in zip(best.ends, other.ends):
@@ -781,20 +813,27 @@ def _extruded(curve: dict, direction: Point3, low: float, high: float) -> dict:
     )
 
 
-def _revolved(curve: dict, sweep: StoredRevolution) -> dict:
+def _revolved(
+    curve: dict,
+    origin: Point3,
+    u_axis: Point3,
+    v_axis: Point3,
+    axis: Point3,
+    angles: tuple[float, float],
+) -> dict:
     """The profile along u, and the angle along v."""
-    knots, turns = _turns(*sweep.angles)
+    knots, turns = _turns(*angles)
     rows, weights = [], []
     for pole, pole_weight in zip(curve["control_points"], curve["weights"], strict=True):
-        offset = tuple(p - o for p, o in zip(pole, sweep.origin))
-        x, y, height = (_dot(offset, a) for a in (sweep.u_axis, sweep.v_axis, sweep.axis))
+        offset = tuple(p - o for p, o in zip(pole, origin))
+        x, y, height = (_dot(offset, a) for a in (u_axis, v_axis, axis))
         rows.append(
             [
                 _along(
-                    sweep.origin,
-                    (x * cos - y * sin, sweep.u_axis),
-                    (x * sin + y * cos, sweep.v_axis),
-                    (height, sweep.axis),
+                    origin,
+                    (x * cos - y * sin, u_axis),
+                    (x * sin + y * cos, v_axis),
+                    (height, axis),
                 )
                 for cos, sin, _weight in turns
             ]
@@ -936,6 +975,75 @@ def _fitted_curve(edge: Edge, start: Point3, end: Point3) -> dict:
     }
 
 
+def _patch_line(edge: Edge) -> tuple[dict, bool] | None:
+    """An edge that is a parameter line of its patch: the exact curve, and its way.
+
+    The curve is the row of poles that the patch has at that parameter, cut to
+    the edge.
+    """
+    if edge.form.kind != LINE_FORM or edge.surface.kind != NURBS:
+        return None
+    patch = edge.surface.frame
+    u, v, du, dv = edge.form.numbers
+    grid = patch["control_points"]
+    weights = patch.get("weights") or [[1.0] * len(row) for row in grid]
+    if dv == 0.0 and du != 0.0:
+        fixed, free, value, start, speed = "v", "u", v, u, du
+        grid, weights = tuple(zip(*grid)), tuple(zip(*weights))
+    elif du == 0.0 and dv != 0.0:
+        fixed, free, value, start, speed = "u", "v", u, v, dv
+    else:
+        return None
+    order = patch[f"{free}_degree"] + 1
+    ends = patch[f"{free}_multiplicities"]
+    if ends[0] != order or ends[-1] != order:
+        return None
+    first, last = patch[f"{fixed}_knots"][0], patch[f"{fixed}_knots"][-1]
+    row, basis, _value = spline_geometry.basis_row(
+        patch[f"{fixed}_knots"],
+        patch[f"{fixed}_multiplicities"],
+        patch[f"{fixed}_degree"],
+        min(max(value, first), last),
+    )
+    homogeneous = [
+        [
+            sum(
+                part * weights[row + i][j] * (grid[row + i][j][axis] if axis < 3 else 1.0)
+                for i, part in enumerate(basis)
+            )
+            for axis in range(4)
+        ]
+        for j in range(len(grid[0]))
+    ]
+    knots = patch[f"{free}_knots"]
+    room = 1e-9 * (knots[-1] - knots[0])
+    low, high = sorted(start + speed * t for t in (edge.t_start, edge.t_end))
+    low, high = (
+        min(knots, key=lambda k: abs(k - x)) if min(abs(k - x) for k in knots) <= room else x
+        for x in (low, high)
+    )
+    if not knots[0] <= low < high <= knots[-1]:
+        return None
+    line = {"degree": order - 1, "knots": spline_geometry.expand_knots(knots, ends)}
+    scaled, clamped = exact_solid._trimmed_line(
+        {**line, "control_points": [tuple(p[:3]) for p in homogeneous]}, low, high
+    )
+    heavy, _ = exact_solid._trimmed_line(
+        {**line, "control_points": [(p[3], 0.0, 0.0) for p in homogeneous]}, low, high
+    )
+    heavy = [w for w, _y, _z in heavy]
+    inner = sorted(set(clamped))
+    curve = {
+        "degree": order - 1,
+        "control_points": [tuple(x / w for x in p) for p, w in zip(scaled, heavy, strict=True)],
+        "knots": inner,
+        "multiplicities": [clamped.count(knot) for knot in inner],
+    }
+    if max(heavy) - min(heavy) > 1e-12 * max(heavy):
+        curve["weights"] = heavy
+    return curve, speed * (edge.t_end - edge.t_start) > 0.0
+
+
 # -- the text ----------------------------------------------------------------
 
 
@@ -946,7 +1054,8 @@ class _Writer:
         self.points: dict[int, Point3] = {}
         self._edges: dict[int, int] = {}
         self._surfaces: dict[int, int] = {}
-        self.count = 0
+        self.faces: list[FaceSurface] = []
+        self.shells = 0
 
     def place_vertices(self, edge_ids: Iterator[int]) -> None:
         """Each vertex goes to the middle of the ends of its edges."""
@@ -976,6 +1085,11 @@ class _Writer:
             curve = arena.line(start, tuple(b - a for a, b in zip(start, end)))
         elif (circle := _circle(edge)) is not None:
             curve = arena.circle(circle.centre, circle.axis, circle.radius, circle.towards)
+        elif (line := _patch_line(edge)) is not None:
+            curve, forward = line
+            return arena.edge_curve(
+                start, end, arena.b_spline_curve_with_knots(**curve), forward
+            )
         else:
             curve = arena.b_spline_curve_with_knots(**_fitted_curve(edge, start, end))
         return arena.edge_curve(start, end, curve)
@@ -986,8 +1100,8 @@ class _Writer:
         return self._surfaces[record_id]
 
     def _write_surface(self, surface: Surface) -> int:
-        arena, frame = self.arena, surface.frame
-        if surface.kind in (NURBS, EXTRUSION, REVOLUTION):
+        arena, frame = self.arena, surface.patch or surface.frame
+        if isinstance(frame, dict):
             return arena.b_spline_surface_with_knots(frame)
         origin, u_axis, _v_axis, w_axis, *numbers = frame
         if surface.kind == PLANE:
@@ -1026,23 +1140,21 @@ class _Writer:
             bounds.append(
                 self.arena.face_bound(loop) if bounds else self.arena.face_outer_bound(loop)
             )
-        self.count += 1
-        return self.arena.advanced_face(
-            self.count,
-            "decoded",
-            bounds,
-            surface,
-            (own * sense == 1) != self.store.surface(ids[0]).flipped,
-        )
+        read = self.store.surface(ids[0])
+        same = (own * sense == 1) != read.flipped
+        self.faces.append(_face_surface(read, same))
+        return self.arena.advanced_face(len(self.faces), "decoded", bounds, surface, same)
 
-    def lump(self, lump: Lump, outward: int) -> None:
+    def lump(self, lump: Lump) -> None:
+        """A solid for each cell.  The wall of a cavity is written from inside it."""
         for cell in lump.cells:
             shells = [
                 self.arena.closed_shell(
-                    self.face(face, sense * outward) for face, sense in shell.faces
+                    self.face(face, sense * shell.side) for face, sense in shell.faces
                 )
                 for shell in cell.shells
             ]
+            self.shells += len(shells)
             if len(shells) == 1:
                 self.arena.manifold_solid_brep(shells[0])
             else:
@@ -1100,10 +1212,15 @@ class _FaceBox:
                 points += [edge.point(edge.t_start + span * step / 4) for step in range(5)]
         low = [min(p[i] for p in points) for i in range(3)]
         high = [max(p[i] for p in points) for i in range(3)]
-        # A curved face can go past its edges, but not past its poles.
-        room = 0.0 if self.surface.kind == PLANE else 0.5 * math.dist(low, high)
-        if isinstance(self.surface.frame, dict):
-            poles = [p for row in self.surface.frame["control_points"] for p in row]
+        # A face can go past these points: an arc between them, a tube, a ball.
+        room = math.dist(low, high)
+        frame = self.surface.frame
+        if self.surface.kind in (SPHERE, TORUS):
+            reach = sum(frame[4:])
+            low, high = ([o + side * reach for o in frame[0]] for side in (-1, 1))
+            room = 0.0
+        elif isinstance(frame, dict):
+            poles = [p for row in frame["control_points"] for p in row]
             low = [max(low[i] - room, min(p[i] for p in poles)) for i in range(3)]
             high = [min(high[i] + room, max(p[i] for p in poles)) for i in range(3)]
             room = 0.0
@@ -1195,20 +1312,117 @@ def _corners(store: Store, edge_ids: set[int]) -> list[Point3]:
     return list(found.values())
 
 
+def _face_surface(surface: Surface, same_sense: bool) -> FaceSurface:
+    frame = surface.patch or surface.frame
+    if isinstance(frame, dict):
+        entity, params = "B_SPLINE_SURFACE_WITH_KNOTS", frame
+    else:
+        origin, _u_axis, _v_axis, axis, *numbers = frame
+        entity, params = {
+            PLANE: ("PLANE", {"origin": origin, "normal": axis}),
+            CYLINDER: ("CYLINDRICAL_SURFACE", {"origin": origin, "axis": axis}),
+            CONE: ("CONICAL_SURFACE", {"origin": origin, "axis": axis}),
+            SPHERE: ("SPHERICAL_SURFACE", {"center": origin}),
+            TORUS: ("TOROIDAL_SURFACE", {"origin": origin, "axis": axis}),
+        }[surface.kind]
+        if surface.kind in (CYLINDER, SPHERE):
+            params["radius"] = numbers[0]
+        elif surface.kind == TORUS:
+            params["major_radius"], params["minor_radius"] = numbers
+        elif surface.kind == CONE:
+            params["semi_angle"], params["radius"] = math.pi / 2.0 - numbers[0], numbers[1]
+    return FaceSurface(entity, params, same_sense, "decoded", 0.0, 0.0)
+
+
+def _volume_tolerance(
+    store: Store,
+    bodies: Sequence[Sequence[Lump]],
+    vertices: Sequence[Sequence[float]],
+    groups: Sequence[FaceGroup],
+) -> float:
+    """The volume that the triangles can miss, by the rule of the other writer.
+
+    Each face of the mesh goes to the stored face that all its vertices are on,
+    and :func:`exact_solid._chord_volume_tolerance` does the rest.  A patch
+    takes the same formula here, without the distance of its vertices to it:
+    nobody fitted that patch, and the search for the distance is slow.
+    """
+    boxes = [
+        _FaceBox(store, face) for lumps in bodies for lump in lumps for face in _lump_faces(lump)
+    ]
+    # Inside its box a patch says 0, so it only takes what no other face does.
+    boxes.sort(key=lambda box: isinstance(box.surface.frame, dict))
+    points = [tuple(map(float, vertex)) for vertex in vertices]
+    faces, surfaces = [], {}
+    patches = 0.0
+    for index, group in enumerate(groups):
+        used = sorted({vertex for triangle in group.triangles for vertex in triangle})
+        sample = [points[vertex] for vertex in used[:: max(1, len(used) // 24)]]
+        found, best = None, CORNER_TOL_MM
+        for box in boxes:
+            if found is not None and best <= RULE_3_MM and isinstance(box.surface.frame, dict):
+                break
+            worst = 0.0
+            for point in sample:
+                worst = max(worst, box.distance(point))
+                if worst > best:
+                    break
+            if worst < best or (found is None and worst <= best):
+                found, best = box, worst
+        _need(found is not None, "mesh-face-on-no-stored-face")
+        surface = _face_surface(found.surface, True)
+        if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+            bend = exact_solid._surface_curvature_bound(surface, points)
+            for a, b, c in group.triangles:
+                sides = math.dist(points[a], points[b]), math.dist(points[b], points[c])
+                longest = max(*sides, math.dist(points[c], points[a]))
+                area = exact_solid._norm(
+                    _cross(
+                        exact_solid._sub(points[b], points[a]),
+                        exact_solid._sub(points[c], points[a]),
+                    )
+                )
+                patches += 0.5 * area * bend * (0.5 * longest) ** 2
+            continue
+        surfaces[index] = surface
+        faces.append(types.SimpleNamespace(face_id=index, triangles=group.triangles))
+    volume = exact_solid._signed_volume(
+        points, [triangle for group in groups for triangle in group.triangles]
+    )
+    shell = types.SimpleNamespace(faces=faces, signed_volume=volume)
+    solid = types.SimpleNamespace(outer=shell, voids=())
+    known = exact_solid._chord_volume_tolerance([solid], points, surfaces)
+    if patches == 0.0 or volume <= 0.0:
+        return known
+    # At its floor, the first number says nothing about the other faces.
+    return max(1e-4, (known if known > 1e-4 else 0.0) + 2.0 * patches / volume)
+
+
 def stored_solid_step(
-    data, vertices: Sequence[Sequence[float]], name: str = "catpart_exact_solid"
-) -> tuple[str, str | None]:
-    """The STEP text of the solids of the store, or "" and the reason."""
-    records = read_records(data)
-    if not records:
-        return "", "no-store"
-    store = Store(records)
+    data,
+    vertices: Sequence[Sequence[float]],
+    groups: Sequence[FaceGroup],
+    name: str = "catpart_exact_solid",
+) -> ExactStepExport:
+    """The solids of the store that make this mesh, or a refusal that says why."""
     try:
+        records = read_records(data)
+        _need(bool(records), "no-store")
+        store = Store(records)
+        bodies = _shown_bodies(store, vertices)
+        tolerance = _volume_tolerance(store, bodies, vertices, groups)
         writer = _Writer(store, name)
-        for lumps in _shown_bodies(store, vertices):
+        for lumps in bodies:
             writer.place_vertices(set().union(*map(_lump_edges, lumps)))
             for lump in lumps:
-                writer.lump(lump, 1)
-        return writer.arena.render(), None
-    except (Unread, ValueError, ArithmeticError) as reason:
-        return "", f"{type(reason).__name__}: {reason}"
+                writer.lump(lump)
+        return ExactStepExport(
+            step_text=writer.arena.render(),
+            faces=tuple(writer.faces),
+            shell_count=writer.shells,
+            chord_vol_tol_rel=tolerance,
+            metadata={"stored_solids": len(writer.arena._solid_refs)},
+        )
+    except (ValueError, ArithmeticError, exact_solid.ExactSolidError) as reason:
+        text = str(reason) if isinstance(reason, Unread) else f"{type(reason).__name__}: {reason}"
+        return ExactStepExport(step_text="", refusal=f"stored-solid: {text}")
