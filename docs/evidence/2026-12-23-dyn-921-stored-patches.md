@@ -55,29 +55,32 @@ is not in the table.
 <!-- dyn-921:result-table:begin (written by the script from the CSV; do not edit) -->
 | before | after | parts |
 |---|---|---:|
-| `unfitted-faces` | `unfitted-faces` | 89 |
-| `edge-spline-exceeded` | `emitted` | 40 |
-| `edge-spline-exceeded` | `edge-spline-exceeded` | 4 |
-| `unfitted-faces` | `emitted` | 4 |
-| `unfitted-faces` | `edge-spline-exceeded` | 3 |
-| `unfitted-faces` | `timeout` | 3 |
-| `edge-spline-exceeded` | `timeout` | 1 |
+| `unfitted-faces` | `unfitted-faces` | 83 |
+| `emitted` | `emitted` | 32 |
+| `edge-spline-exceeded` | `emitted` | 18 |
+| `edge-spline-exceeded` | `edge-spline-exceeded` | 5 |
+| `edge-spline-exceeded` | `timeout` | 4 |
+| `timeout` | `edge-spline-exceeded` | 1 |
+| `unfitted-faces` | `timeout` | 1 |
 
-Parts that write a STEP file only with the change: 44.
+Parts that write a STEP file only without it: 0.
 
-`05091b5d7fa8` `29a1c8deb1b5` `2aa2971373a4` `2d59ff1957b9` `2ec1f479a35e` `2eddd5c7f8cc`
-`2fb5b092857f` `36dbade3649e` `3cd14556c4b9` `41cde56ae85a` `4a3255399d4e` `4a32f59c1e63`
-`4abf3eeaf892` `4bb4646cb31a` `57d4b85846f5` `5f63b708f124` `612c5e7cc729` `688f51d2935d`
-`6a693e273e42` `76bba22760d3` `7b8d01281074` `88cd5a9a33b8` `8b0243864de4` `93a61b77005f`
-`93ee5c7633eb` `99a412ff91d4` `9a2f57fa7f66` `a20ea428e8f3` `b6a5ecc5f1a0` `ba0900267e20`
-`bc21020dffe9` `bc235805f71f` `bfcf8a949ea9` `c0b2614649da` `d1dae6aa80a0` `d31ea2c17d63`
-`d4a6712936b0` `d4eace9b7427` `d748c70cb995` `e0fb41e62ef4` `e3d0bbc7e51b` `eb536f05f702`
-`ec57ac235e68` `ffdbc4f7a256`
+Parts that write a STEP file only with the change: 18.
+
+`05091b5d7fa8` `2ec1f479a35e` `2eddd5c7f8cc` `3cd14556c4b9` `41cde56ae85a` `4bb4646cb31a`
+`5f63b708f124` `76bba22760d3` `8b0243864de4` `93ee5c7633eb` `9a2f57fa7f66` `ba0900267e20`
+`d4a6712936b0` `d748c70cb995` `e0fb41e62ef4` `e3d0bbc7e51b` `eb536f05f702` `f5b90eec19df`
 <!-- dyn-921:result-table:end -->
+
+The parts that write a file on both sides owe it to #1271 or to the readers before it, not to this
+change. `40d765c7896d` (`M2.5_Nut`), one of the nuts of the issue, is still refused, with
+`edge-spline-exceeded`.
 
 ## What this does not show
 
+- The denser chain costs time. Some parts that were refused quickly now reach the limit here,
+  `88cd5a9a33b8` among them. The official limit is 300 s.
 - OCCT did not run here, so a part that writes a STEP file is not an exact part yet. The official
   runner is the one that says so.
-- `timeout` is this machine and its limit, not a fault of the part.
+- `timeout` is this machine with other runs beside, and its limit.
 - The CSV has no exact part of today. The comparison on all Dev is the one of the pull request.

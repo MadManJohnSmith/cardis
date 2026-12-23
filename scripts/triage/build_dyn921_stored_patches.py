@@ -38,19 +38,23 @@ FIELDS = ("sha12", "path", "before", "after", "stored_faces")
 RETRY = ("unfitted-faces", "edge-spline-exceeded")
 
 
+class Late(BaseException):
+    """The part is over its time.  No ``except Exception`` can hide it."""
+
+
 def emit(job: tuple[str, str, str], timeout: int) -> dict[str, object]:
     """How the emitter ends on one part."""
     from exact_step_emitter import emit_exact_step
 
     def late(*_args: object) -> None:
-        raise TimeoutError
+        raise Late
 
     signal.signal(signal.SIGALRM, late)
     signal.alarm(timeout)
     row: dict[str, object] = {"sha12": job[0], "path": job[1]}
     try:
         export = emit_exact_step(Path(job[2]))[0]
-    except TimeoutError:
+    except Late:
         return row | {"result": "timeout", "stored_faces": ""}
     finally:
         signal.signal(signal.SIGALRM, signal.SIG_IGN)
@@ -80,7 +84,7 @@ def run(out: Path, args: argparse.Namespace) -> None:
             jobs.append((sha12, row["local_path"].removeprefix("corpus/"), str(path)))
     one = functools.partial(emit, timeout=args.timeout)
     with Pool(args.jobs, maxtasksperchild=1) as pool, out.open("w") as fh:
-        for result in pool.imap(one, jobs, 1):
+        for result in pool.imap_unordered(one, jobs):
             fh.write(json.dumps(result, ensure_ascii=False) + "\n")
             fh.flush()
     print(f"dyn-921: {len(jobs)} part(s) emitted")
