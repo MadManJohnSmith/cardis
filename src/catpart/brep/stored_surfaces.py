@@ -1,0 +1,335 @@
+"""The exact surfaces that the file stores, as a second try for exact STEP (#1202).
+
+A part holds the cylinders, cones, spheres and tori of the model in one of two
+places: the E5 records (:mod:`catpart.geometry.e5_planar`) or the length-framed
+records of ``CATPrtCont`` (``docs/evidence/2026-11-19-bulk-stream.md``), whose
+payloads follow the same laws.  The fit ladder of
+:mod:`catpart.brep.surface_fit` never sees them: it finds each surface again
+from the vertices of the mesh, and a face with few vertices can fit a surface
+that is not the one of the model.
+
+:func:`refine_with_stored_surfaces` puts a stored surface on each curved face
+that lies on one, and gives the rest to the ladder.  The emitter calls it only
+after the ladder's own result was refused, so a part that is good today never
+takes this path.  A stored surface has to pass every vertex of the face within
+the caller's unchanged ``tol_mm``; the OCCT validator stays the final gate.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import math
+import re
+import struct
+from collections.abc import Callable, Iterator, Sequence
+from typing import Any
+
+from catpart.brep import surface_fit as sf
+from catpart.brep.exact_types import FaceGroup, FaceSurface
+from catpart.geometry import e5_planar, grid
+
+Point3 = tuple[float, float, float]
+
+#: The class of a sphere record, which the mesh reader does not use.
+SPHERE = 0xCB
+
+#: Class of a length-framed record -> its E5 twin and the lengths of the
+#: twin's payload.
+FRAMED_CLASSES = {
+    0x28: (e5_planar.CYLINDER, (129, 137)),
+    0x29: (e5_planar.CONE, (185,)),
+    0x2A: (SPHERE, (145, 153)),
+    0x2B: (e5_planar.TORUS, (201,)),
+}
+#: Header of a short framed record: the width of its token, a flag, the class
+#: and the length.  A match is only a candidate: the law of the class decides.
+_FRAMED_HEADER = re.compile(rb"[\xb2-\xb5][\x03\x13\x83][\x28-\x2b]", re.DOTALL)
+
+
+@dataclasses.dataclass(frozen=True)
+class StoredSurface:
+    """One curved surface record, in the parameters of its STEP entity."""
+
+    entity: str
+    origin: Point3
+    axis: Point3
+    params: dict[str, Any]
+
+    def _place(self, point: Sequence[float]) -> tuple[float, float, list[float]]:
+        """Height along the axis, distance to it, and the vector from it."""
+        offset = [point[i] - self.origin[i] for i in range(3)]
+        height = sum(offset[i] * self.axis[i] for i in range(3))
+        across = [offset[i] - height * self.axis[i] for i in range(3)]
+        return height, math.sqrt(sum(value * value for value in across)), across
+
+    def distance(self, point: Sequence[float]) -> float:
+        """Distance from a point to the unbounded surface."""
+        height, radial, _across = self._place(point)
+        if self.entity == "CYLINDRICAL_SURFACE":
+            return abs(radial - self.params["radius"])
+        if self.entity == "SPHERICAL_SURFACE":
+            return abs(math.hypot(radial, height) - self.params["radius"])
+        if self.entity == "CONICAL_SURFACE":
+            angle = self.params["semi_angle"]
+            wall = self.params["radius"] + height * math.tan(angle)
+            return abs(radial - wall) * math.cos(angle)
+        tube = math.hypot(radial - self.params["major_radius"], height)
+        return abs(tube - self.params["minor_radius"])
+
+    def normal(self, point: Sequence[float]) -> Point3 | None:
+        """The outward unit normal at a point, or None on the axis."""
+        height, radial, across = self._place(point)
+        if self.entity == "SPHERICAL_SURFACE":
+            length = math.hypot(radial, height)
+            if length <= 0.0:
+                return None
+            return tuple(  # type: ignore[return-value]
+                (point[i] - self.origin[i]) / length for i in range(3)
+            )
+        if radial <= 0.0:
+            return None
+        if self.entity == "CYLINDRICAL_SURFACE":
+            out, along = 1.0, 0.0
+        elif self.entity == "CONICAL_SURFACE":
+            angle = self.params["semi_angle"]
+            out, along = math.cos(angle), -math.sin(angle)
+        else:
+            out, along = radial - self.params["major_radius"], height
+            length = math.hypot(out, along)
+            if length <= 0.0:
+                return None
+            out, along = out / length, along / length
+        return tuple(  # type: ignore[return-value]
+            out * across[i] / radial + along * self.axis[i] for i in range(3)
+        )
+
+
+def _cross(a: Point3, b: Point3) -> Point3:
+    return (
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    )
+
+
+def _cone_frame(payload: bytes) -> tuple[Point3, Point3, float, float] | None:
+    """Origin, axis, radius there and semi-angle of a class-0xca cone.
+
+    ``e5_planar._cone_basis`` is for the mesh, so it also asks for limits that
+    repeat and for a radius over zero.  The limits say where the face ends,
+    not where the cone is: a trimmed cone has two pairs of them that differ
+    by the start of the angle, and a cone from its apex has radius zero.
+
+    The stored angle is the one between the wall and the plane across the
+    axis, so STEP's semi-angle is the rest of the right angle.  At 45 degrees
+    both are the same.
+    """
+    if len(payload) != 185 or payload[0] != 0x80:
+        return None
+    values = struct.unpack_from("<23d", payload, 1)
+    origin, u_axis, v_axis, axis = (values[i : i + 3] for i in (0, 3, 6, 9))
+    semi_angle, radius = values[12:14]
+    if (
+        not all(math.isfinite(value) for value in values)
+        or not 0.0 < semi_angle < math.pi / 2.0
+        or radius < 0.0
+        or abs(sum(value * value for value in u_axis) - 1.0) > 1e-9
+        or abs(sum(value * value for value in v_axis) - 1.0) > 1e-9
+        or any(abs(a - b) > 1e-9 for a, b in zip(_cross(u_axis, v_axis), axis))
+    ):
+        return None
+    semi_angle = math.pi / 2.0 - semi_angle
+    if radius < 1e-9:
+        # STEP wants a radius: 1 mm along the axis, the cone is the same.
+        origin = tuple(origin[i] + axis[i] for i in range(3))
+        radius += math.tan(semi_angle)
+    return origin, axis, radius, semi_angle
+
+
+def _sphere(payload: bytes) -> tuple[Point3, float] | None:
+    """Centre and radius of a class-0xcb sphere (law of dyn-888, #822).
+
+    145 or 153 bytes: the centre, three axes scaled by the radius, and the
+    radius. The other words are limits and are not used.
+    """
+    if len(payload) not in (145, 153) or payload[0] != 0x80:
+        return None
+    values = struct.unpack_from(f"<{(len(payload) - 1) // 8}d", payload, 1)
+    radius = values[12]
+    if not all(math.isfinite(value) for value in values) or radius <= 0.0:
+        return None
+    if any(
+        abs(math.hypot(*values[start : start + 3]) / radius - 1.0) > 1e-9
+        for start in (3, 6, 9)
+    ):
+        return None
+    return values[:3], radius
+
+
+def _compact_cylinder(payload: bytes) -> bytes | None:
+    """The E5 payload of a compact framed cylinder, or None.
+
+    Origin, one byte whose bits 0 to 5 say which of the six numbers of the U
+    and V axes are zero and left out, the other ones, then the radius and the
+    four limits.  One byte ends the record, or one byte and a number.
+    """
+    if len(payload) < 25 or payload[24] > 0x3F:
+        return None
+    absent = payload[24]
+    count = 6 - absent.bit_count() + 5
+    if len(payload) - 25 - 8 * count not in (1, 9):
+        return None
+    values = iter(struct.unpack_from(f"<{count}d", payload, 25))
+    axes = [0.0 if absent >> bit & 1 else next(values) for bit in range(6)]
+    origin = struct.unpack_from("<3d", payload)
+    return b"\x80" + struct.pack("<16d", *origin, *axes, *values, 1.0, 1.0)
+
+
+def _framed_records(data) -> Iterator[tuple[int, bytes]]:
+    """The framed surface records of ``CATPrtCont``, as E5 class and payload.
+
+    A record has the E5 payload whole, or without its first byte, or it is a
+    compact cylinder.
+    """
+    for start, end in grid.regions(data):
+        for match in _FRAMED_HEADER.finditer(data, start, end):
+            head = match.start()
+            if head + 4 > end:
+                break
+            begin = head + 4 + data[head] - 0xB1
+            payload = bytes(data[begin : begin + data[head + 3]])
+            if begin + data[head + 3] > end:
+                continue
+            record_class, lengths = FRAMED_CLASSES[data[head + 2]]
+            if len(payload) in lengths:
+                yield record_class, payload
+            elif len(payload) + 1 in lengths:
+                yield record_class, b"\x80" + payload
+            elif record_class == e5_planar.CYLINDER:
+                if (cylinder := _compact_cylinder(payload)) is not None:
+                    yield record_class, cylinder
+
+
+def _stored_surface(record_class: int, payload: bytes) -> StoredSurface | None:
+    if record_class == e5_planar.CYLINDER:
+        cylinder = e5_planar._cylinder_basis(payload)
+        if cylinder is None:
+            return None
+        entity = "CYLINDRICAL_SURFACE"
+        origin, axis = cylinder[0], _cross(cylinder[1], cylinder[2])
+        params = {"origin": origin, "axis": axis, "radius": cylinder[3]}
+    elif record_class == e5_planar.CONE:
+        cone = _cone_frame(payload)
+        if cone is None:
+            return None
+        entity = "CONICAL_SURFACE"
+        origin, axis, radius, angle = cone
+        params = {"origin": origin, "axis": axis, "radius": radius, "semi_angle": angle}
+    elif record_class == SPHERE:
+        sphere = _sphere(payload)
+        if sphere is None:
+            return None
+        entity = "SPHERICAL_SURFACE"
+        origin, axis = sphere[0], (0.0, 0.0, 1.0)
+        params = {"center": origin, "radius": sphere[1]}
+    elif record_class == e5_planar.TORUS:
+        torus = e5_planar._torus_basis(payload)
+        # The writer takes ring tori only (``torus-spindle-degenerate``).
+        if torus is None or torus[4] <= torus[5]:
+            return None
+        entity = "TOROIDAL_SURFACE"
+        origin, axis = torus[0], torus[3]
+        params = {
+            "origin": origin,
+            "axis": axis,
+            "major_radius": torus[4],
+            "minor_radius": torus[5],
+        }
+    else:
+        return None
+    return StoredSurface(entity, origin, axis, params)
+
+
+def read_stored_surfaces(data) -> tuple[StoredSurface, ...]:
+    """The cylinders, cones, spheres and ring tori that the part stores."""
+    records = [*(e5_planar._record_index(data) or {}).values(), *_framed_records(data)]
+    found = {
+        (surface.entity, *surface.params.values()): surface
+        for record in records
+        if (surface := _stored_surface(*record)) is not None
+    }
+    return tuple(found.values())
+
+
+def match_stored_surface(
+    vertices: Sequence[Sequence[float]],
+    group: FaceGroup,
+    stored: Sequence[StoredSurface],
+    *,
+    tol_mm: float,
+) -> FaceSurface | None:
+    """The stored surface closest to every vertex of the group, within ``tol_mm``."""
+    triangles, _refs = sf._group_triangles(vertices, group)
+    points = sf._unique_points(triangles)
+    if not points or sf.fit_plane_group(vertices, group, tol_mm=tol_mm) is not None:
+        return None
+    best: tuple[float, FaceSurface] | None = None
+    for surface in stored:
+        limit = tol_mm if best is None else best[0]
+        distances = []
+        for point in points:
+            distance = surface.distance(point)
+            if not distance <= limit:
+                break
+            distances.append(distance)
+        if len(distances) < len(points):
+            continue
+        if best is not None and max(distances) >= best[0]:
+            continue
+        found = FaceSurface(
+            entity=surface.entity,
+            params=dict(surface.params),
+            same_sense=sf._joint_axis_score(triangles, surface.normal),
+            provenance="decoded",
+            rms_mm=math.sqrt(sum(d * d for d in distances) / len(distances)),
+            max_mm=max(distances),
+            curve_confirmed=True,
+        )
+        best = (max(distances), found)
+    return None if best is None else best[1]
+
+
+def refine_with_stored_surfaces(
+    vertices: Sequence[Sequence[float]],
+    groups: Sequence[FaceGroup],
+    stored: Sequence[StoredSurface],
+    refine: Callable[..., tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None]]],
+    *,
+    tol_mm: float,
+    **options: Any,
+) -> tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None], int]:
+    """``refine`` on the groups with no stored surface, plus those that have one.
+
+    The third value is how many groups took a stored surface; with none the
+    first two are the ones of ``refine``.
+    """
+    if not stored:
+        return *refine(vertices, groups, tol_mm=tol_mm, **options), 0
+    exact = {
+        (group.face_id, group.component_id): surface
+        for group in groups
+        if (surface := match_stored_surface(vertices, group, stored, tol_mm=tol_mm))
+        is not None
+    }
+    rest = tuple(
+        group for group in groups if (group.face_id, group.component_id) not in exact
+    )
+    refined, fitted = refine(vertices, rest, tol_mm=tol_mm, **options)
+    if exact.keys() & fitted.keys():
+        # A split of the ladder took the id of a kept group: leave it all to it.
+        refined, fitted = refine(vertices, tuple(groups), tol_mm=tol_mm, **options)
+        return refined, fitted, 0
+    kept = tuple(
+        group for group in groups if (group.face_id, group.component_id) in exact
+    )
+    return (*refined, *kept), {**fitted, **exact}, len(exact)
