@@ -125,7 +125,7 @@ def check() -> int:
         print(f"FAIL {failure}")
     nested_rows = sum(int(row["nested_pairs"]) > 0 for row in rows)
     walls = sum(row["wall_as_solid"] == "1" for row in rows)
-    print(f"dyn-890 nested solids: {len(rows)} parts, {nested_rows} nested, {walls} with a wall as a solid")
+    print(f"{OUT.name}: {len(rows)} parts, {nested_rows} nested, {walls} with a wall as a solid")
     return 1 if failures else 0
 
 

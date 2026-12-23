@@ -29,9 +29,11 @@
   if (base && base["exact-dev"]) {
     var ex = base["exact-dev"];
     F["exact.count"] = ex.count; F["exact.total"] = ex.total; F["exact.pct"] = Number(ex.pct); F["exact.date"] = ex.measured;
+    var prev = null;
     for (var id in base) {
-      if (base[id].superseded_by === "exact-dev") F["exact.prev"] = base[id].count;
+      if (base[id].superseded_by === "exact-dev" && (!prev || base[id].measured > prev.measured)) prev = base[id];
     }
+    if (prev) F["exact.prev"] = prev.count;
   }
   if (v2) {
     F["v2.pass"] = v2.l2.pass; F["v2.total"] = v2.l2.total; F["v2.pct"] = v2.l2.pct; F["v2.owners"] = v2.owners; F["v2.date"] = v2.timestamp.slice(0, 10);
