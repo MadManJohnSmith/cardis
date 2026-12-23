@@ -24,9 +24,9 @@ meet at a face that both of them have, so a lump is one connected solid, and a
 body with two lumps is two separate solids.
 
 :func:`read_bodies` fails closed on each lump.  When one of its cells, shells,
-faces, loops or edges is missing, does not parse or is named twice by the same
-record, that lump is not given.  The surfaces and the curves are only named
-here: their records are not looked up.
+faces or loops is missing, does not parse or is named twice by the same record,
+or when one of its edges is missing, that lump is not given.  The surfaces and
+the curves are only named here: their records are not looked up.
 
 Evidence: docs/evidence/2026-12-22-dyn-914-stored-lumps.md.
 """
@@ -34,6 +34,7 @@ Evidence: docs/evidence/2026-12-22-dyn-914-stored-lumps.md.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import struct
 
 from catpart.geometry import grid
@@ -72,7 +73,7 @@ class Shell:
     #: For each edge, its sense in every face of the shell that has it.
     edges: dict[int, tuple[int, ...]] = dataclasses.field(repr=False)
 
-    @property
+    @functools.cached_property
     def closed(self) -> bool:
         """Whether every edge has as many faces on one hand as on the other."""
         return bool(self.edges) and all(sum(uses) == 0 for uses in self.edges.values())
@@ -171,8 +172,8 @@ def _senses(tail: bytes, count: int, extra: int) -> tuple[int, ...] | None:
 class Topology:
     """Reads the solid model in the records of one store.
 
-    Each record is read once, and the uses of its edges are counted: over the
-    limit, no more shells are read.  Every method gives None for a record that
+    Each record is read once, however many others name it, and the uses of its
+    edges are counted: over the limit, no more shells are read.  Every method gives None for a record that
     is missing or does not keep its law.
     """
 
@@ -182,6 +183,7 @@ class Topology:
         self._parts: dict[tuple[int, int], tuple[tuple[int, ...], bytes] | None] = {}
         self._loops: dict[int, list[tuple[int, int]] | None] = {}
         self._shells: dict[int, Shell | None] = {}
+        self._cells: dict[int, Cell | None] = {}
 
     def parts(self, record_id: int, record_class: int) -> tuple[tuple[int, ...], bytes] | None:
         """The ids that a record of this class opens with, and the rest of it.
@@ -264,6 +266,24 @@ class Topology:
             {edge: tuple(found) for edge, found in uses.items()},
         )
 
+    def cell(self, record_id: int) -> Cell | None:
+        """A cell whose shells are all closed."""
+        if record_id not in self._cells:
+            self._cells[record_id] = self._read_cell(record_id)
+        return self._cells[record_id]
+
+    def _read_cell(self, record_id: int) -> Cell | None:
+        cell = self.parts(record_id, CELL)
+        if cell is None or not cell[0] or cell[1]:
+            return None
+        shells = []
+        for shell_id in cell[0]:
+            shell = self.shell(shell_id)
+            if shell is None or shell.side == BOTH_SIDES or not shell.closed:
+                return None
+            shells.append(shell)
+        return Cell(record_id, tuple(shells))
+
     def lump(self, record_id: int) -> Lump | None:
         """A lump whose cells are all closed."""
         lump = self.parts(record_id, LUMP)
@@ -274,16 +294,10 @@ class Topology:
             return None
         cells = []
         for cell_id in ids:
-            cell = self.parts(cell_id, CELL)
-            if cell is None or not cell[0] or cell[1]:
+            cell = self.cell(cell_id)
+            if cell is None:
                 return None
-            shells = []
-            for shell_id in cell[0]:
-                shell = self.shell(shell_id)
-                if shell is None or shell.side == BOTH_SIDES or not shell.closed:
-                    return None
-                shells.append(shell)
-            cells.append(Cell(cell_id, tuple(shells)))
+            cells.append(cell)
         return Lump(record_id, tuple(cells))
 
     def bodies(self) -> tuple[Body, ...]:

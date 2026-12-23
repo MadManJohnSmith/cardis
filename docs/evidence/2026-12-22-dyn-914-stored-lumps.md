@@ -49,9 +49,10 @@ the parts, is not met, and the last point says why it is not a good test.
 - **The sense of an edge in a loop** is the third of its three numbers.
 - The pieces of the stream are joined first
   ([dyn-884](2026-12-22-dyn-884-stream-pieces.md)), because a record can go on in the next one.
-- A lump is not read when one of its cells, shells, faces, loops or edges is missing, does not
-  parse or is named twice by the same record, or when a shell is not closed. The surfaces and the
-  curves are only named: their records are not looked up here.
+- A lump is not read when one of its cells, shells, faces or loops is missing, does not parse or is
+  named twice by the same record, when an edge is missing, or when a shell is not closed. A loop can
+  go twice along an edge. The surfaces and the curves are only named: their records are not looked up
+  here.
 - Versions of one model share their faces, so an edge is used up to 3 times for each record of the
   store. Over 30 the reader gives no more shells, because a damaged file can name the same records
   again and again.

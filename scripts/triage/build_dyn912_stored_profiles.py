@@ -768,11 +768,11 @@ def check_mesh(store: Store, tally: Tally, data) -> None:
                 wanted.append((*law, profile[1], profile[4]))
     if not wanted:
         return
-    from catpart.geometry.export import export_mesh_with_faces
+    from catpart.geometry.export import ExportError, export_mesh_with_faces
 
     try:
         vertices = set(map(tuple, export_mesh_with_faces(data)[1]))
-    except Exception:  # noqa: BLE001 - a part with no mesh says nothing here
+    except ExportError:  # a part with no mesh says nothing here
         vertices = set()
     for item, profile_id, (low, high), curve_kind in wanted:
         if not vertices:
@@ -987,7 +987,8 @@ def label(passes: int, observations: int, distinct: tuple[int, int, int] | None 
     ``distinct`` has the distinct cases, the ones that hold, and the ones that
     hold where the control does not.  Copies are not more evidence, so the rate
     is for the distinct cases too.  A case where a wrong reading holds as well
-    is no evidence, so 30 distinct ones have to tell the two apart.
+    is no evidence, so 30 distinct ones have to tell the two apart.  A claim
+    with no control has the ones that hold in that place.
     """
     if observations == 0:
         return "unknown"
@@ -1183,6 +1184,8 @@ def claims(files, checks, dev: int, read: int, distinct) -> list[dict[str, str]]
         if different:
             names = ("distinct", "distinct_passes", "distinct_control_fails")
             row |= dict(zip(names, map(str, different)))
+            if not more.get("control"):
+                row["distinct_control_fails"] = ""
         out.append(row | {key: str(value) for key, value in more.items()})
 
     claim(

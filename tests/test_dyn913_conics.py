@@ -125,6 +125,24 @@ def test_a_section_is_followed_in_a_run_without_ids(on_plane: int, passes: str) 
     assert claims["DYN913_hyperbola_position"]["passes"] == passes
 
 
+def test_a_repeated_id_is_left_out_of_a_run_without_ids() -> None:
+    records = [(0x27, bytes(8)), (0x29, bytes(8)), (0x18, bytes(8)), (0x18, bytes(8))]
+    stream = _short_stream(records)
+    # The last token is a step of zero.
+    again = stream[: stream.rindex(b"\x05")] + b"\x01" + bytes(8)
+    for data, ids in ((stream, {1, 2, 3, 4}), (again, {1, 2})):
+        ((found, store),) = dyn913.short_runs(dyn913.as_part(data))
+        assert set(found) == set(store.records) == ids
+
+
+def test_a_spline_is_measured_over_the_range_in_use(monkeypatch) -> None:
+    curve = 7, lambda t: (t, 0.0), (1.0, 3.0), (0.0, 1.0, 2.0, 5.0), 0
+    monkeypatch.setattr(dyn913.dyn912, "flat_curve", lambda _store, _form: curve)
+    store = dyn913.dyn912.Store(dyn913.SHORT, {1: (0xA0, b"\x05")}, (), ())
+    flat = dyn913.flat_short(store, 1)
+    assert (flat.breaks, flat.knots) == ((1.0, 2.0, 3.0), 4)
+
+
 def _quotient(above: tuple, below: tuple) -> bytes:
     """A function curve on a cone: the angle, and one cosine over another."""
     limits = struct.pack("<4d", -0.5, 0.7, 0, 1)

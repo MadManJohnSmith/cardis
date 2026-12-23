@@ -247,6 +247,13 @@ WRONG = {
     "a sense in a shell": (st.SHELL, _short(-14, 2)),
     "a shell with more after its senses": (st.SHELL, lambda p: p + b"\0\0"),
     "the own sense of a face": (st.FACE, _short(-2, 3)),
+    "a face that is cut": (st.FACE, lambda p: p[:-1]),
+    "a face with no loop": (st.FACE, lambda p: refs(2) + p[-2:]),
+    "a loop that is cut": (st.LOOP, lambda p: p[:-8]),
+    "a loop with no edge": (st.LOOP, lambda p: refs(2) + number(0) + bytes(8)),
+    "a shell with no face": (st.SHELL, lambda p: refs() + number(0) + shorts(1, -1)),
+    "a cell with no shell": (st.CELL, lambda p: refs()),
+    "a lump with no cell": (st.LUMP, lambda p: refs() + struct.pack("<Ih", 0, 3)),
     "the count of a loop": (st.LOOP, lambda p: p[:-33] + b"\x85" + p[-32:]),
     "a sense in a loop": (st.LOOP, _short(-8, 3)),
     "a list of ids longer than its record": (st.CELL, lambda p: number(0xFFFFFF) + p[1:]),
@@ -316,7 +323,8 @@ def test_shared_records_are_read_once(monkeypatch) -> None:
     assert [body.record_id for body in found] == bodies
     assert all(len(body.lumps) == 5 for body in found)
     assert found[0].lumps[2] is found[4].lumps[2]
-    assert len({id(lump.cells[0].shells[0]) for lump in found[0].lumps}) == 1
+    assert len({id(lump.cells[0]) for lump in found[0].lumps}) == 1
+    assert "closed" in vars(found[0].lumps[0].cells[0].shells[0])  # it is kept
     # Bodies, lumps, one cell, one shell, and six faces with a loop each.
     assert len(seen) == 5 + 5 + 1 + 1 + 6 + 6
 
@@ -368,6 +376,8 @@ def test_a_compact_number_comes_back(value: int) -> None:
     assert st.compact(raw, 0) == (value, len(raw))
     if len(raw) > 1:
         assert st.compact(raw[:-1], 0) is None
+    for tag in (0x00, 0x09, 0x0C):  # no byte of the number, and marks of something else
+        assert st.compact(bytes((tag, 1, 1, 1, 1)), 0) is None
 
 
 def test_a_class_is_the_whole_number_and_not_its_low_byte() -> None:

@@ -234,6 +234,9 @@ def test_an_id_has_up_to_four_bytes(token: str, value: int) -> None:
     assert named == (value, len(payload))
     cut = sp.FramedRecord(0, FRAMED[sp.EXTRUSION], memoryview(payload[:-1]), True)
     assert cut.reference() is None
+    # A tag with another bit is no id.
+    other = memoryview(b"\x81\x09\x05")
+    assert sp.FramedRecord(0, FRAMED[sp.EXTRUSION], other, True).reference() is None
 
 
 @pytest.mark.parametrize("form", FORMS)
@@ -298,6 +301,99 @@ def test_a_broken_law_is_refused(form: str) -> None:
 )
 def test_one_wrong_number_is_refused(form: str, kind: int, change: dict) -> None:
     assert READERS[kind](LAWS[kind](form, **change)) is None
+
+
+def _wide(form: str, *lane: int, inner: int, knots=KNOTS) -> bytes:
+    """The head of a curve record: its lane, its knots and the multiplicities."""
+    ends = lane[0] + 1
+    return _numbers(form, *lane) + _floats(*knots) + _numbers(form, ends, inner, ends)
+
+
+@pytest.mark.parametrize("form", [E5, IDS])
+@pytest.mark.parametrize(
+    ("kind", "lane", "inner"),
+    [
+        (sp.BSPLINE, (2, 1, 0, 3, 0), 1),  # the second number is always 0
+        (sp.BSPLINE, (2, 0, 2, 3, 0), 1),  # the flag is 0 or 1
+        (sp.HERMITE, (5, 0, 1, 3, 0), 3),  # no flag in a Hermite curve
+        (sp.HERMITE, (5, 0, 0, 3, 0), 2),  # and its inner knots are triple
+    ],
+)
+def test_another_lane_is_refused(form: str, kind: int, lane: tuple, inner: int) -> None:
+    body = LAWS[kind](form)
+    right = (2, 0, 0, 3, 0) if kind == sp.BSPLINE else (5, 0, 0, 3, 0)
+    head = _wide(form, *right, inner=1 if kind == sp.BSPLINE else 3)
+    assert body.startswith(head)
+    assert READERS[kind](_wide(form, *lane, inner=inner) + body[len(head) :]) is None
+
+
+@pytest.mark.parametrize("form", [E5, IDS])
+def test_an_inner_knot_has_no_full_multiplicity(form: str) -> None:
+    """With one pole more the length is right, and the curve would have a gap."""
+    head = _wide(form, 2, 0, 0, 3, 0, inner=1)
+    rest = _bspline(form)[len(head) :]
+    mark = 2 if form == E5 else 1
+    poles = rest[:mark] + _flat(POLES[:1]) * 2 + rest[mark:]
+    assert sp.read_bspline(_wide(form, 2, 0, 0, 3, 0, inner=2) + poles[:mark] + poles[mark + 24 :])
+    assert sp.read_bspline(_wide(form, 2, 0, 0, 3, 0, inner=3) + poles) is None
+
+
+def test_a_short_bspline_record_has_two_knots_and_a_short_hermite_one_degree_five() -> None:
+    three = _numbers(STEPS, 1, 3) + b"\x0c" + _floats(*KNOTS) + b"\x01" + _flat(POLES[:2])
+    three += _numbers(STEPS, 1, 1) + _floats(0.0, 1.0, 1.0, 0.0) + b"\x00\x07"
+    assert sp.read_bspline(three) is None
+    body = _hermite(STEPS)
+    assert sp.read_hermite(_step(4) + body[1:]) is None
+
+
+@pytest.mark.parametrize("kind", CURVES)
+@pytest.mark.parametrize("form", FORMS)
+def test_a_curve_uses_a_range_inside_its_knots(kind: int, form: str) -> None:
+    body = LAWS[kind](form)
+    end = body.rindex(_floats(3.0 if kind == sp.BSPLINE and form != STEPS else 5.0))
+    assert READERS[kind](body[:end] + _floats(5.5) + body[end + 8 :]) is None
+
+
+@pytest.mark.parametrize("form", FORMS)
+@pytest.mark.parametrize("kind", SURFACES)
+@pytest.mark.parametrize("segments", [(0, 1), (2, 1)])
+def test_a_segment_counts_from_one_and_goes_forward(form: str, kind: int, segments: tuple) -> None:
+    assert READERS[kind](LAWS[kind](form, segments=segments)) is None
+
+
+@pytest.mark.parametrize("form", FORMS)
+@pytest.mark.parametrize("which", [0, 1])
+def test_a_hermite_curve_counts_its_knots_again(form: str, which: int) -> None:
+    """The count before the points, and the 1 before the second derivatives."""
+    values = _flat(zip(*(_quintic(t, 0) for t in KNOTS)))
+    count = _hermite(form).index(values) - len(_numbers(form, 3, wide="H"))
+    at = (count, count + len(_numbers(form, 3, wide="H")) + 2 * len(values))[which]
+    body = _hermite(form)
+    size = len(_numbers(form, 1, wide="H"))
+    assert body[at : at + size] == _numbers(form, (3, 1)[which], wide="H")
+    assert sp.read_hermite(body[:at] + _numbers(form, 2, wide="H") + body[at + size :]) is None
+
+
+def test_the_last_number_of_a_bspline_curve_is_zero() -> None:
+    body = _bspline(E5)
+    assert sp.read_bspline(body[:-9] + _floats(1.0) + body[-1:]) is None
+
+
+@pytest.mark.usefixtures("whole_file")
+def test_a_run_has_ids_only_when_all_its_tokens_have_four_bytes() -> None:
+    frames = [(7, 0x5D, b"\x03\x00", None), (9, 0x5D, b"\x03\x00", None)]
+    # The third token has one byte, so the two of four bytes are steps too, and
+    # 7 as a step of four bytes is not one.
+    mixed = _stream(IDS, frames) + _record(STEPS, 11, 9, 0x5D, b"\x03\x00", None)
+    assert all(not frame.has_ids for run in sp.framed_runs(mixed) for frame in run)
+    # A step that ends before its token is refused.
+    wrong = b"\xb3\x03\x5d\x02" + _step(5) + b"\x05" + b"\x03\x00"
+    assert [frame for run in sp.framed_runs(wrong) for frame in run] == []
+
+
+def test_a_base_of_zero_in_the_record_wins() -> None:
+    turned = sp.read_revolution(_revolution(E5, base=0))
+    assert turned.range.on_knots(KNOTS, 1) == (0.0, 5.0)
 
 
 @pytest.mark.parametrize("form", [E5, IDS])
@@ -547,3 +643,37 @@ def test_a_reference_has_to_name_a_curve(profile: int, want: list, lost: list) -
 )
 def test_a_label_needs_distinct_cases_that_the_control_breaks(passes, cases, distinct, want):
     assert census.label(passes, cases, distinct) == want
+
+
+def test_a_distinct_case_holds_when_all_its_copies_do() -> None:
+    tally = census.Tally()
+    for what, hold, control in ((1, True, False), (1, False, False), (2, True, False)):
+        tally.see("edge", "extrusion", what, hold, control)
+    for what, hold, control in ((3, True, True), (3, True, False), (4, False, False)):
+        tally.see("edge", "extrusion", what, hold, control)
+    # 1 and 4 fail in a copy, 3 holds with a copy where the control does too.
+    assert sorted(tally.seen.values()) == [(False, False)] * 2 + [(True, False), (True, True)]
+
+
+def test_a_refused_record_is_a_distinct_case_that_fails() -> None:
+    broken = _bspline(STEPS)[:-1] + b"\x08"
+    others = [(number, 0x5D, b"\x03\x00", None) for number in (20, 21)]
+    tally = _tally([(1, FRAMED[sp.BSPLINE], broken, None), *others], census.see_refused)
+    assert list(tally.seen.values()) == [(False, False)]
+
+
+@pytest.mark.parametrize("turn", [0.0, 0.5])
+def test_the_start_angle_of_an_ellipse_turns_its_axes(turn: float) -> None:
+    body = _floats(1.0, 2.0) + struct.pack("<2I", 1, 1) + _floats(3.0, 4.0, turn, 0.0, 5.0, 1.0)
+    at, used, _knots, _base = census.read_ellipse(None, body, False)
+    assert used == (0.0, 5.0)
+    # The first axis, 3 long, at the angle of the turn.
+    assert at(0.0) == pytest.approx((1.0 + 3.0 * math.cos(turn), 2.0 + 3.0 * math.sin(turn)))
+
+
+def test_a_point_of_a_curve_counts_from_the_knot_of_its_segment() -> None:
+    records = [(300, sp.BSPLINE, _bspline(E5), None)]
+    records += [(number, sp.HERMITE, _hermite(E5), None) for number in (301, 302)]
+    (store,) = census.stores(_part(E5, records))
+    want = sp.read_bspline(_bspline(E5)).evaluate(KNOTS[1] + 0.5)
+    assert census.vertex_point(store, (300, 0.5, 2)) == pytest.approx(want)

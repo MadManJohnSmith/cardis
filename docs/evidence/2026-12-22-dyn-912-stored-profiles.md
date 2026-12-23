@@ -71,6 +71,8 @@ frames and ranges, and 0.98 on 30 cases for `confirmed` (ADR-0009). Many Dev par
 versions of others, and copies are not more evidence. So the 0.98 is for the distinct cases too, and
 a distinct case holds when all its copies do. A case where the control holds as well says nothing,
 so 30 distinct ones have to hold where the control does not. The column `control fails` counts them.
+The laws of the two curve records have no control, and there the 30 are the distinct ones that hold.
+What tests a curve is the other claims.
 
 ## Result
 
@@ -95,8 +97,8 @@ so 30 distinct ones have to hold where the control does not. The column `control
 | claim | parts | cases | hold | rate | distinct | distinct hold | control fails | label | control | control cases | control holds |
 |---|---:|---:|---:|---:|---:|---:|---:|---|---|---:|---:|
 | DYN912_files_read | 1319 | 1381 | 1319 | 0.955105 |  |  |  | fact |  |  |  |
-| DYN912_crv06_layout_bspline | 67 | 249 | 249 | 1.000000 | 210 | 210 | 210 | confirmed |  |  |  |
-| DYN912_crv06_layout_hermite | 78 | 199 | 198 | 0.994975 | 178 | 177 | 177 | confirmed |  |  |  |
+| DYN912_crv06_layout_bspline | 67 | 249 | 249 | 1.000000 | 210 | 210 |  | confirmed |  |  |  |
+| DYN912_crv06_layout_hermite | 78 | 199 | 198 | 0.994975 | 178 | 177 |  | confirmed |  |  |  |
 | DYN912_srf06_layout | 32 | 209 | 209 | 1.000000 | 135 | 135 | 135 | confirmed | records of other classes, of 73 to 190 bytes | 878123 | 0 |
 | DYN912_srf07_layout | 97 | 2187 | 2187 | 1.000000 | 408 | 408 | 408 | confirmed | records of other classes, of 73 to 190 bytes | 878123 | 0 |
 | DYN912_crv06_range_bspline | 59 | 237 | 237 | 1.000000 | 160 | 160 | 64 | confirmed | the offset without its segment | 237 | 130 |
@@ -118,7 +120,7 @@ so 30 distinct ones have to hold where the control does not. The column `control
 | DYN912_srf06_zero | 7 | 16 | 16 | 1.000000 | 6 | 6 | 6 | candidate | the angle measured from the U axis, as in dyn-826 | 16 | 0 |
 | DYN912_srf06_zero_same_class | 0 | 0 | 0 |  | 0 | 0 | 0 | unknown | the angle measured from the U axis, as in dyn-826 | 0 | 0 |
 | DYN912_srf07_range | 91 | 1551 | 1521 | 0.980658 | 511 | 486 | 459 | candidate | the offset without its segment | 1551 | 124 |
-| DYN912_srf07_range_longer | 9 | 30 | 22 | 0.733333 | 25 | 22 | 22 | candidate |  |  |  |
+| DYN912_srf07_range_longer | 9 | 30 | 22 | 0.733333 | 25 | 22 |  | candidate |  |  |  |
 | DYN912_srf07_edge | 43 | 1187 | 1187 | 1.000000 | 814 | 814 | 814 | confirmed | the direction x, y, z read as y, z, x | 1187 | 0 |
 | DYN912_srf07_edge_same_class | 35 | 773 | 773 | 1.000000 | 575 | 575 | 0 | candidate | the direction x, y, z read as y, z, x | 773 | 773 |
 | DYN912_ellipse_turn | 2 | 14 | 14 | 1.000000 | 14 | 14 | 14 | candidate | the start angle added to the angle, as in e5_planar._ellipse98_points | 14 | 0 |
@@ -184,7 +186,9 @@ the cases and not to the distinct ones, so only the counts are used here.
 - **Every law of a surface holds:** 2705 of 2705 extrusions and 355 of 355 revolutions. So do 214 of
   215 Hermite curves. The one that is refused is the one named above.
 - **The range of SRF-07 is a `candidate` there too:** 1805 of 1848.
-- **Four edges break SRF-07.** On 1268 of 1272 edges with a surface of another class both surfaces
+- **Four edges break SRF-07.** They are in the
+  [review of `claude`](https://github.com/MadManJohnSmith/cardis/pull/1248#issuecomment-7978478384),
+  and they were not measured again here, because this machine does not have the part. On 1268 of 1272 edges with a surface of another class both surfaces
   agree. The other four are the edges 3558546, 3558563, 3558571 and 3558585 of `4558990e1366`. Both
   surfaces agree at the start of the edge, and they are 142.84 mm apart at its end, which is twice
   its length. Each one joins the p-curve that an earlier edge has on the plane to a later extrusion,
@@ -218,14 +222,17 @@ label is `candidate`, and `src/catpart/geometry/` is not changed here.
 - The last number of a revolution, and the number after the range of a B-spline curve whose flag
   is 1.
 - Rational curves. No record with weights was seen.
+- A B-spline curve whose segment 1 does not start at the first knot. The record has a place for that
+  number, it was always 0, and any other is refused.
 
 ## Reopen criterion (ADR-0008)
 
 - **A law:** a record of one of the eight classes that the reader refuses, other than the one named
   above. `valid` is then below `records` in the files CSV.
 - **CRV-06:** a surface swept by a Hermite curve, with the mesh of its own body, that is not on it.
-- **SRF-06, SRF-07:** an edge whose two surfaces do not agree within 1e-3 mm, other than the four of
-  `4558990e1366`. If the model does use those extrusions, the direction of SRF-07 is not the whole
+- **SRF-06, SRF-07:** an edge whose two surfaces do not agree within 1e-3 mm. The four of
+  `4558990e1366` already meet this. They are left as an open point, because they are 4 of 1272 and it
+  is not known if the model uses them, so only a fifth one opens the note by itself. If the model does use those extrusions, the direction of SRF-07 is not the whole
   law.
 - **The angle of SRF-06:** 30 distinct edges with a surface of another class where the other sense, or
   the other zero, gives other points. That would confirm it or refuse it.
