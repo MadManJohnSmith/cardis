@@ -2,7 +2,10 @@
 
 import importlib.util
 from pathlib import Path
-from types import SimpleNamespace
+
+import pytest
+
+from catpart.brep.exact_types import FaceGroup
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "triage" / "n417_open_component.py"
 spec = importlib.util.spec_from_file_location("n417_open_component", SCRIPT)
@@ -23,16 +26,20 @@ def _box(skip=()):
 
 def _classify(points, groups):
     row = dict.fromkeys(n417.HEADER, "")
-    faces = [SimpleNamespace(triangles=triangles) for triangles in groups]
+    faces = [
+        FaceGroup(face_id=i, component_id=0, triangles=tuple(triangles), provenance="segmented")
+        for i, triangles in enumerate(groups)
+    ]
     row.update(n417.measure(points, faces))
     return n417.part_class(row), row
 
 
 def _slit(gap):
-    # The top edge 4-5 has a middle point on each of its two faces, `gap` apart.
-    points = [*CORNERS, (SIDE / 2, 0.0, SIDE), (SIDE / 2, gap, SIDE)]
+    # The front face leaves the box along the top edge 4-5 and the edge 5-1, by
+    # up to `gap`.  The opening is not planar, so no cap fits it.
+    points = [*CORNERS, (SIDE / 2, 0.0, SIDE), (SIDE / 2, gap, SIDE), (SIDE, -gap, SIDE)]
     groups = _box(skip=(1, 2))
-    groups.append([(0, 1, 8), (1, 5, 8), (0, 8, 4)])
+    groups.append([(0, 1, 8), (1, 10, 8), (0, 8, 4)])
     groups.append([(4, 9, 6), (9, 7, 6), (9, 5, 7)])
     return points, groups
 
@@ -76,3 +83,21 @@ def test_closed_box_beside_a_sheet_shows_its_closed_shell():
 
 def test_inner_wall_is_not_closed_now():
     assert _classify(CORNERS, [*_box(), [(0, 1, 7), (0, 7, 6)]])[0] != "closed-now"
+
+
+def test_a_wide_hole_with_short_edges_is_not_a_crack():
+    # Corners cut by 1e-3 mm: each vertex has the next edge of its own side near.
+    c = 1e-3
+    loop = [(c, 0, 0), (9, 0, 0), (9 + c, c, 0), (9 + c, 9, 0), (9, 9 + c, 0), (c, 9 + c, 0), (0, 9, 0), (0, c, 0)]
+    order = list(range(len(loop)))
+    edges = [tuple(sorted((i, (i + 1) % len(loop)))) for i in order]
+    assert not n417._is_crack(order, edges, loop)
+
+
+def test_a_planar_hole_with_no_loose_sheet_closes():
+    assert _classify(CORNERS, _box(skip=(1,)))[0] == "closed-now"
+
+
+def test_a_closure_that_does_not_run_is_an_error():
+    with pytest.raises(RuntimeError, match="non-finite-vertex"):
+        _classify([(float("nan"), 0.0, 0.0), *CORNERS[1:]], _box())

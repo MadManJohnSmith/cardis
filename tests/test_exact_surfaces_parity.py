@@ -66,7 +66,7 @@ def test_fixture_covers_every_stratum_and_keeps_the_pole_law():
         assert 0 < part["surface_count"] <= gen.MAX_SURFACES
         assert len(part["surfaces"]) == part["surface_count"]
         for item in part["surfaces"]:
-            assert item["source_family"] in ("a5-03-34", "e5-0xe7")
+            assert item["source_family"] in ("a5-03-34", "e5-0xe7", "wide-34")
             assert sum(item["u_multiplicities"]) == item["rows"] + item["u_degree"] + 1
             assert (
                 sum(item["v_multiplicities"]) == item["columns"] + item["v_degree"] + 1
