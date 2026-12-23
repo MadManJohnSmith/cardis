@@ -2107,7 +2107,216 @@ pub(crate) fn parse_extended_facet_records(
         records.extend(escaped);
         records.sort_by_key(|r| r.offset);
     }
+    let mut spans = shipped.to_vec();
+    spans.extend(records.iter().map(|r| (r.offset, r.end)));
+    let declared = records_declared(data, lo, hi, spans, element_count);
+    if !declared.is_empty() {
+        records.extend(declared);
+        records.sort_by_key(|r| r.offset);
+    }
     (records, candidates + escaped_candidates)
+}
+
+/// Every record that the bytes at ``o`` can be, ending at or before ``stop``
+/// (twin: ``_readings_at``). The four low bits of the marker say what the
+/// record has: independent triangles (1), strips (2), polygons (4) and a
+/// normal (8). Each count of the header, and of the table, is a u8 or ``ff``
+/// and a u32le.
+fn readings_at(data: &[u8], o: usize, stop: usize, element_count: u32) -> Vec<ExtendedFacetRecord> {
+    let mk = data[o + 1];
+    let mut p = o + 2;
+    let mut head = [0u32; 3];
+    for (value, bit) in head.iter_mut().zip([1u8, 2, 4]) {
+        if mk & bit != 0 {
+            if p + 5 > stop {
+                return Vec::new();
+            }
+            (*value, p) = read_count(data, p);
+        }
+    }
+    let [ty, b3, b4] = head;
+    let base = p + 5 + if mk & 8 != 0 { 12 } else { 0 };
+    if base > stop || data[p] != 0xFF {
+        return Vec::new();
+    }
+    let n = u32::from_le_bytes([data[p + 1], data[p + 2], data[p + 3], data[p + 4]]) as usize;
+    let normal = (mk & 8 != 0).then(|| {
+        let f = |at: usize| {
+            f64::from(f32::from_le_bytes([
+                data[at],
+                data[at + 1],
+                data[at + 2],
+                data[at + 3],
+            ]))
+        };
+        (f(p + 5), f(p + 9), f(p + 13))
+    });
+    let room = (stop - base) as u64;
+    let k = u64::from(b3) + u64::from(b4);
+    if k > room || n as u64 > room || 3 * u64::from(ty) > n as u64 {
+        return Vec::new();
+    }
+    let k = k as usize;
+    let mut tables = Vec::new();
+    if let Some((counts, len)) = facets::read_counts(data, base, k, stop) {
+        tables.push((counts, base + len));
+    }
+    if k > 0 && base + 2 * k <= stop {
+        tables.push((read_refs(data, base, k, 2, false), base + 2 * k));
+    }
+    let widths: &[u8] = match (n, element_count > 65_535) {
+        (0, _) => &[1],
+        (_, true) => &[1, 2, 3],
+        (_, false) => &[1, 2],
+    };
+    let mut readings = Vec::new();
+    for (counts, start) in tables {
+        if n as u64 != 3 * u64::from(ty) + counts.iter().map(|&c| u64::from(c)).sum::<u64>() {
+            continue;
+        }
+        for &width in widths {
+            let end = start + width as usize * n;
+            if end > stop {
+                break;
+            }
+            let refs = read_refs(data, start, n, width, false);
+            if refs_oob(&refs, element_count) {
+                continue;
+            }
+            readings.push(ExtendedFacetRecord {
+                offset: o,
+                marker: mk,
+                triangles: ty,
+                strips: b3,
+                polygons: b4,
+                counts: counts.clone(),
+                refs,
+                end,
+                normal,
+                width,
+            });
+        }
+    }
+    readings
+}
+
+/// The one way to read ``data[start..stop]`` as records, or ``None`` (twin:
+/// ``_tile_records``). With ``exact`` as ``None`` the records fill the bytes
+/// to the last one. A number there says how many records there are, and the
+/// bytes after them have to be the ones that close the list (``X0 04``).
+fn tile_records(
+    data: &[u8],
+    start: usize,
+    stop: usize,
+    exact: Option<usize>,
+    element_count: u32,
+) -> Option<Vec<ExtendedFacetRecord>> {
+    let mut budget = 4 * (stop - start) as i64;
+    // Each way to a point is its last record and the way before it.
+    let mut read: Vec<(Option<usize>, ExtendedFacetRecord)> = Vec::new();
+    let mut pending: BTreeMap<(usize, usize), Vec<Option<usize>>> = BTreeMap::new();
+    pending.insert((start, 0), vec![None]);
+    let mut found = Vec::new();
+    while let Some(((o, used), ways)) = pending.pop_first() {
+        if exact.map_or(o == stop, |count| used == count) {
+            if exact.is_none() || (o + 1 < stop && data[o] & 0x0F == 0 && data[o + 1] == 4) {
+                found.extend(ways);
+            }
+            continue;
+        }
+        if o + 7 > stop || data[o] != 1 || data[o + 1] & 0xF0 != 0x40 {
+            continue;
+        }
+        for record in readings_at(data, o, stop, element_count) {
+            budget -= record.refs.len() as i64;
+            if budget < 0 {
+                return None;
+            }
+            let next = pending.entry((record.end, used + 1)).or_default();
+            for &way in ways.iter().take(2) {
+                next.push(Some(read.len()));
+                read.push((way, record.clone()));
+            }
+        }
+    }
+    let [way] = found[..] else {
+        return None;
+    };
+    let mut records = Vec::new();
+    let mut way = way;
+    while let Some(i) = way {
+        records.push(read[i].1.clone());
+        way = read[i].0;
+    }
+    records.reverse();
+    Some(records)
+}
+
+/// The places in ``[lo, hi)`` where a list of facet records can start, each
+/// with the number of records that the file declares: ``02 0a``, a u8 or
+/// ``ff`` and a u32le, and the first header (twin: ``FACET_COUNT_RE``).
+fn facet_counts(data: &[u8], lo: usize, hi: usize) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut i = lo;
+    while i + 5 <= hi {
+        if data[i] == 0x02 && data[i + 1] == 0x0A && data[i + 2] != 0 {
+            let len = if data[i + 2] == 0xFF { 5 } else { 1 };
+            let at = i + 2 + len;
+            if at + 2 <= hi && data[at] == 1 && data[at + 1] & 0xF0 == 0x40 {
+                out.push((facets::read_count(data, i + 2).0 as usize, at));
+                i = at;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The records that the count of the file asks for and no reader took (#1241,
+/// twin: ``_records_declared``). The records of a store stand one after the
+/// other, and their number stands before the first one. When the readers
+/// leave bytes between two records, before the first or after the last, those
+/// bytes have to be the missing records, all of them, and in one way only. If
+/// not, nothing changes.
+fn records_declared(
+    data: &[u8],
+    lo: usize,
+    hi: usize,
+    mut spans: Vec<(usize, usize)>,
+    element_count: u32,
+) -> Vec<ExtendedFacetRecord> {
+    spans.sort_unstable();
+    let Some(&(first, _)) = spans.first() else {
+        return Vec::new();
+    };
+    'counts: for (declared, mut at) in facet_counts(data, lo, hi.min(first + 2)) {
+        if at > first || declared < spans.len() {
+            continue;
+        }
+        let mut missing = Vec::new();
+        for &(start, end) in &spans {
+            if start > at {
+                match tile_records(data, at, start, None, element_count) {
+                    Some(records) => missing.extend(records),
+                    None => continue 'counts,
+                }
+            }
+            at = at.max(end);
+        }
+        let known = spans.len() + missing.len();
+        if declared > known {
+            match tile_records(data, at, hi, Some(declared - known), element_count) {
+                Some(records) => missing.extend(records),
+                None => continue,
+            }
+        }
+        if declared >= known {
+            missing.retain(|r| !r.refs.is_empty());
+            return missing;
+        }
+    }
+    Vec::new()
 }
 
 /// Triangles under the identity mapping (strip/polygon semantics) —
@@ -2372,6 +2581,19 @@ fn triangulate(
             extended_members_filtered += rec_st.degenerate;
             !rec_st.triangles.is_empty() && lineage.admit(&rec_st.triangles)
         };
+        let accepted = accepted
+            || rec.normal.is_none()
+                && match without_shared_folds(
+                    &mut lineage,
+                    &mut [&mut st.triangles],
+                    &rec_st.triangles,
+                ) {
+                    Some(rest) => {
+                        rec_st.triangles = rest;
+                        true
+                    }
+                    None => false,
+                };
         if accepted {
             extended_triangles += rec_st.triangles.len() as u32;
             st.triangles.extend(rec_st.triangles);
@@ -2450,7 +2672,7 @@ fn triangulate(
             &points,
             &written_rank,
             &st.dropped_loops,
-            &st.triangles,
+            &mut st.triangles,
         ))
     } else {
         None
@@ -3037,6 +3259,103 @@ fn decode_per_rep(
 // `super::vote`; they are imported above under their historical
 // semantics (twin: the composite.py guard/vote split).
 
+/// Whether the pins of a loop hold when a stored point is off its plane (#1241,
+/// twin: ``_pins_on_plane``). The plane of the record is there to prove the
+/// pins. A point that the file stores needs no proof, and it can be a little
+/// off the plane. So the pins have to be on one plane with three stored points
+/// of the loop or more.
+fn pins_on_plane(
+    loop_refs: &[u32],
+    pin: &HashMap<u32, u32>,
+    normal: (f64, f64, f64),
+    elements: &[Element],
+) -> bool {
+    let flat = |refs: &[u32]| loop_plane_status(refs, normal, elements).0 == "coplanar";
+    let pins: Vec<u32> = loop_refs
+        .iter()
+        .filter_map(|r| pin.get(r).copied())
+        .collect();
+    let stored: HashSet<u32> = loop_refs
+        .iter()
+        .copied()
+        .filter(|r| !pin.contains_key(r))
+        .collect();
+    !pins.is_empty()
+        && flat(&pins)
+        && stored.into_iter().filter(|&r| flat(&[pins[0], r])).count() >= 3
+}
+
+/// What is left of ``candidate`` when the folds in its way go (#1241, twin:
+/// ``_without_shared_folds``). Two curved faces can both have the flat sliver
+/// between three points of the edge that they share, one seen from each side.
+/// A triangle and its turned copy are a fold with nothing inside, and they fill
+/// the edges that the next face needs. Without them the faces meet along the
+/// chord. The folds that touch an edge with too many uses go, in ``candidate``
+/// and in ``meshes``, the triangles placed so far. That happens only when the
+/// rest of ``candidate`` then fits, and it comes back admitted by ``guard``.
+fn without_shared_folds(
+    guard: &mut EdgeGuard,
+    meshes: &mut [&mut Vec<(u32, u32, u32)>],
+    candidate: &[(u32, u32, u32)],
+) -> Option<Vec<(u32, u32, u32)>> {
+    type Unit = (Option<usize>, usize, (u32, u32, u32));
+    let used = |edge: &(u32, u32)| guard.uses.get(edge).copied().unwrap_or(0);
+    let full: HashSet<(u32, u32)> = mesh::edge_uses(candidate)
+        .into_iter()
+        .filter(|(edge, n)| used(edge) + n > 2)
+        .map(|(edge, _)| edge)
+        .collect();
+    let touches = |&(a, b, c): &(u32, u32, u32)| {
+        [(a, b), (b, c), (c, a)]
+            .into_iter()
+            .any(|(a, b)| full.contains(&mesh::edge_key(a, b)))
+    };
+    let mut units: Vec<Unit> = Vec::new();
+    units.extend(candidate.iter().enumerate().map(|(i, &t)| (None, i, t)));
+    for (m, triangles) in meshes.iter().enumerate() {
+        let near = triangles.iter().enumerate().filter(|(_, t)| touches(t));
+        units.extend(near.map(|(i, &t)| (Some(m), i, t)));
+    }
+    // The triangle from its least vertex on, with the same winding.
+    let from_least = |(a, b, c)| (a, b, c).min((b, c, a)).min((c, a, b));
+    let mut waiting: HashMap<(u32, u32, u32), Vec<Unit>> = HashMap::new();
+    let mut folds: Vec<Unit> = Vec::new();
+    for unit in units {
+        let (a, b, c) = unit.2;
+        match waiting.get_mut(&from_least((c, b, a))).and_then(Vec::pop) {
+            Some(turned) => folds.extend([turned, unit]),
+            None => waiting.entry(from_least((a, b, c))).or_default().push(unit),
+        }
+    }
+    let own: HashSet<usize> = folds
+        .iter()
+        .filter(|(m, ..)| m.is_none())
+        .map(|&(_, i, _)| i)
+        .collect();
+    let rest: Vec<_> = (0..candidate.len())
+        .filter(|i| !own.contains(i))
+        .map(|i| candidate[i])
+        .collect();
+    if folds.is_empty() || rest.is_empty() {
+        return None;
+    }
+    let mut places: Vec<(usize, usize)> = folds
+        .iter()
+        .filter_map(|&(m, i, _)| m.map(|m| (m, i)))
+        .collect();
+    let gone: Vec<_> = places.iter().map(|&(m, i)| meshes[m][i]).collect();
+    guard.unfold(&gone);
+    if !guard.admit(&rest) {
+        guard.fold(&gone);
+        return None;
+    }
+    places.sort_unstable_by(|a, b| b.cmp(a));
+    for (m, i) in places {
+        meshes[m].remove(i);
+    }
+    Some(rest)
+}
+
 /// The per-loop dup-pin weld behind the battery and mesh guard — the
 /// twin's ``_e0b_dup_pin`` (2026-11-18; the curve-entry coordinate
 /// law). Ported from the stage-4a decoder's ``dup_prev``, not
@@ -3059,7 +3378,7 @@ fn e0b_dup_pin(
     points: &[(f64, f64, f64)],
     written_rank: &HashMap<usize, usize>,
     dropped: &[DroppedLoop],
-    base_triangles: &[(u32, u32, u32)],
+    base_triangles: &mut Vec<(u32, u32, u32)>,
 ) -> DupPin {
     let mut welds: Vec<(u32, u32, u32)> = Vec::new();
     let mut degenerate = 0u32;
@@ -3078,7 +3397,7 @@ fn e0b_dup_pin(
             .collect();
         if let Some(nm) = normal {
             let (status, _dev) = loop_plane_status(&resolved, *nm, elements);
-            if status != "coplanar" {
+            if status != "coplanar" && !pins_on_plane(loop_refs, &pin, *nm, elements) {
                 refused += 1;
                 continue;
             }
@@ -3123,8 +3442,16 @@ fn e0b_dup_pin(
             split_skips += deg2;
         }
         if !guard.admit(&tris) {
-            refused += 1;
-            continue;
+            let rest = if normal.is_none() {
+                without_shared_folds(&mut guard, &mut [&mut *base_triangles, &mut welds], &tris)
+            } else {
+                None
+            };
+            let Some(rest) = rest else {
+                refused += 1;
+                continue;
+            };
+            tris = rest;
         }
         welds.extend(tris);
         degenerate += deg;
@@ -5912,7 +6239,7 @@ mod tests {
         let points: Vec<(f64, f64, f64)> = elements.iter().filter_map(|e| e.1).collect();
         // One dropped loop referencing the skip slot 1.
         let dropped = vec![(0x4Au8, None, vec![1u32, 2, 3])];
-        let pin = e0b_dup_pin(&elements, &points, &written_rank, &dropped, &[]);
+        let pin = e0b_dup_pin(&elements, &points, &written_rank, &dropped, &mut Vec::new());
         assert_eq!(pin.loops, 1);
         assert_eq!(pin.refused, 0);
         // The skip slot resolved to element 0 (its predecessor): the
@@ -5928,7 +6255,7 @@ mod tests {
         }
         let points0: Vec<(f64, f64, f64)> = elements0.iter().filter_map(|e| e.1).collect();
         let dropped0 = vec![(0x4Au8, None, vec![0u32, 1])];
-        let pin0 = e0b_dup_pin(&elements0, &points0, &rank0, &dropped0, &[]);
+        let pin0 = e0b_dup_pin(&elements0, &points0, &rank0, &dropped0, &mut Vec::new());
         assert_eq!(pin0.loops, 0);
         assert_eq!(pin0.refused, 1);
     }
@@ -5960,31 +6287,125 @@ mod tests {
         // A 0x4c fan over [skip(->3), 0, 1] -> triangle (3,0,1).
         let coplanar = (0x4Cu8, Some((0.0, 0.0, 1.0)), vec![4u32, 0, 1]);
         // Base mesh uses {0,1} twice (two triangles over 0-1).
-        let base = vec![(0u32, 1u32, 2u32), (1u32, 0u32, 3u32)];
+        let mut base = vec![(0u32, 1u32, 2u32), (1u32, 0u32, 3u32)];
         let pin = e0b_dup_pin(
             &elements,
             &points,
             &written_rank,
             &[coplanar.clone()],
-            &base,
+            &mut base,
         );
         assert_eq!(pin.loops, 0);
         assert_eq!(pin.refused, 1);
         // With no base over-use the same loop welds.
-        let pin = e0b_dup_pin(&elements, &points, &written_rank, &[coplanar], &[]);
+        let pin = e0b_dup_pin(
+            &elements,
+            &points,
+            &written_rank,
+            &[coplanar],
+            &mut Vec::new(),
+        );
         assert_eq!(pin.loops, 1);
         assert_eq!(pin.triangles, vec![(3u32, 0u32, 1u32)]);
         // Nonplanar under the stored normal is refused by the battery:
         // the loop (3,0,1) is not coplanar against the x normal.
         let tilted = (0x4Cu8, Some((1.0, 0.0, 0.0)), vec![4u32, 0, 1]);
-        let pin = e0b_dup_pin(&elements, &points, &written_rank, &[tilted], &[]);
+        let pin = e0b_dup_pin(
+            &elements,
+            &points,
+            &written_rank,
+            &[tilted],
+            &mut Vec::new(),
+        );
         assert_eq!(pin.loops, 0);
         assert_eq!(pin.refused, 1);
         // A degenerate emission (repeated coordinates) refuses.
         let degenerate = (0x42u8, None, vec![4u32, 3, 3]);
-        let pin = e0b_dup_pin(&elements, &points, &written_rank, &[degenerate], &[]);
+        let pin = e0b_dup_pin(
+            &elements,
+            &points,
+            &written_rank,
+            &[degenerate],
+            &mut Vec::new(),
+        );
         assert_eq!(pin.loops, 0);
         assert_eq!(pin.refused, 1);
+    }
+
+    /// #1241: the plane of the record proves the pins of a loop. A point that
+    /// the file stores can be a little off it.
+    #[test]
+    fn a_stored_point_off_the_plane_does_not_refuse_the_loop() {
+        let weld = |third: (f64, f64, f64), fifth: (f64, f64, f64)| {
+            let elements: Vec<Element> = vec![
+                (0, Some((0.0, 0.0, 0.0))),
+                (0, Some((2.0, 0.0, 0.0))),
+                (0, Some(third)),
+                (1, None),
+                (0, Some(fifth)),
+                (0, Some((0.0, 2.0, 0.035))),
+            ];
+            let points: Vec<_> = elements.iter().filter_map(|e| e.1).collect();
+            let rank: HashMap<usize, usize> = (0..6)
+                .filter(|&i| i != 3)
+                .enumerate()
+                .map(|(n, i)| (i, n))
+                .collect();
+            let dropped = vec![(0x4Cu8, Some((0.0, 0.0, 1.0)), vec![0u32, 1, 3, 4, 5])];
+            let pin = e0b_dup_pin(&elements, &points, &rank, &dropped, &mut Vec::new());
+            (pin.loops, pin.triangles.len())
+        };
+        assert_eq!(weld((3.0, 1.0, 0.0), (2.0, 2.0, 0.0)), (1, 3));
+        assert_eq!(weld((3.0, 1.0, 0.5), (2.0, 2.0, 0.0)), (0, 0));
+        assert_eq!(weld((3.0, 1.0, 0.0), (2.0, 2.0, 0.5)), (0, 0));
+    }
+
+    /// #1241: two curved faces both have the flat sliver between three
+    /// points of the edge that they share, one seen from each side.
+    #[test]
+    fn two_curved_faces_meet_without_the_sliver_that_both_have() {
+        // The face placed first: the sliver (0, 1, 2) and two more triangles.
+        let first = vec![(0u32, 1u32, 2u32), (0, 2, 3), (2, 1, 4), (1, 0, 5)];
+        let second = [(2u32, 1u32, 0u32), (0, 6, 2), (1, 7, 0), (2, 8, 1)];
+        let mut mesh = first.clone();
+        let mut guard = EdgeGuard::from_triangles(&mesh);
+        assert!(!guard.admit(&[second[0], second[1]]));
+        assert!(!guard.admit(&second));
+        let rest = without_shared_folds(&mut guard, &mut [&mut mesh], &second);
+        assert_eq!(rest.as_deref(), Some(&second[1..]));
+        assert_eq!(mesh, first[1..]);
+        let mut all = mesh.clone();
+        all.extend_from_slice(&second[1..]);
+        assert_eq!(guard.uses.get(&(0, 2)), Some(&2));
+        assert!(mesh::edge_uses(&all).values().all(|&n| n <= 2));
+
+        // The same side twice is no fold, and a whole sheet stays as it is.
+        for other in [vec![(0u32, 1u32, 2u32), (0, 6, 2)], vec![(2, 1, 0)]] {
+            let mut mesh = first.clone();
+            let mut guard = EdgeGuard::from_triangles(&mesh);
+            assert!(without_shared_folds(&mut guard, &mut [&mut mesh], &other).is_none());
+            assert_eq!(mesh, first);
+        }
+        // A loop can fold on itself, and a fold placed before gives its
+        // edges to the next face.
+        let fan = [(0u32, 1u32, 2u32), (0, 2, 3), (0, 3, 2), (0, 2, 4)];
+        let mut guard = EdgeGuard::default();
+        assert!(!guard.admit(&fan));
+        let rest = without_shared_folds(&mut guard, &mut [&mut Vec::new()], &fan);
+        assert_eq!(rest, Some(vec![fan[0], fan[3]]));
+        let mut mesh = vec![(7u32, 8u32, 9u32), (0, 1, 2), (2, 1, 0)];
+        let mut guard = EdgeGuard::from_triangles(&mesh);
+        let face = [(0u32, 1u32, 3u32), (1, 2, 3)];
+        let rest = without_shared_folds(&mut guard, &mut [&mut mesh], &face);
+        assert_eq!(rest.as_deref(), Some(&face[..]));
+        assert_eq!(mesh, [(7, 8, 9)]);
+        // Nothing changes when the rest does not fit either.
+        let mut mesh = [first.clone(), vec![(3, 2, 9)]].concat();
+        let before = (mesh.clone(), EdgeGuard::from_triangles(&mesh));
+        let mut guard = before.1.clone();
+        let other = [(2u32, 1u32, 0u32), (3, 10, 2)];
+        assert!(without_shared_folds(&mut guard, &mut [&mut mesh], &other).is_none());
+        assert_eq!((mesh, guard.uses), (before.0, before.1.uses));
     }
 
     /// The W16 A4 emission law (2026-11-22, the twin of
@@ -6013,7 +6434,7 @@ mod tests {
         // ranks [1, 0, 1, 3] — triangle (1,0,1) collapses (repeated
         // coordinate), triangle (0,1,3) flipped (3,1,0) is real.
         let dropped = vec![(0x42u8, None, vec![2u32, 0, 1, 4])];
-        let pin = e0b_dup_pin(&elements, &points, &written_rank, &dropped, &[]);
+        let pin = e0b_dup_pin(&elements, &points, &written_rank, &dropped, &mut Vec::new());
         assert_eq!(pin.loops, 1);
         assert_eq!(pin.refused, 0);
         // the collapsed half is NOT an L2 degenerate emission — it
@@ -6024,7 +6445,13 @@ mod tests {
         // A loop whose EVERY triangle collapses has nothing real to
         // weld and stays dropped (the fail-closed arm).
         let all_degen = vec![(0x42u8, None, vec![2u32, 0, 1, 3])];
-        let pin = e0b_dup_pin(&elements, &points, &written_rank, &all_degen, &[]);
+        let pin = e0b_dup_pin(
+            &elements,
+            &points,
+            &written_rank,
+            &all_degen,
+            &mut Vec::new(),
+        );
         assert_eq!(pin.loops, 0);
         assert_eq!(pin.refused, 1);
         // ...and its collapsed halves are not counted as split skips (the
@@ -6377,6 +6804,106 @@ mod tests {
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].refs, refs.map(u32::from));
         assert_eq!((records[0].width, records[0].end), (2, end));
+    }
+
+    /// #1241: the file says how many records a store has, and the bytes in
+    /// the place of a missing one have to be that record, in one way only
+    /// (twin: ``tests/test_declared_records.py``).
+    #[test]
+    fn a_record_that_the_count_asks_for_is_read_in_any_place() {
+        fn record(marker: u8, head: &[u8], counts: &[u8], refs: &[u16], width: u8) -> Vec<u8> {
+            let mut out = vec![0x01, marker];
+            out.extend_from_slice(head);
+            out.push(0xFF);
+            out.extend_from_slice(&(refs.len() as u32).to_le_bytes());
+            if marker & 8 != 0 {
+                for x in [0.0f32, 0.0, 1.0] {
+                    out.extend_from_slice(&x.to_le_bytes());
+                }
+            }
+            out.extend_from_slice(counts);
+            for r in refs {
+                out.extend_from_slice(&r.to_be_bytes()[2 - width as usize..]);
+            }
+            out
+        }
+        fn store(records: &[&Vec<u8>], declared: u8, end: &[u8]) -> Vec<u8> {
+            let mut out = vec![0x3E, 0x00, 0x04, 0x02, 0x0A, declared];
+            for r in records {
+                out.extend_from_slice(r);
+            }
+            out.extend_from_slice(end);
+            out
+        }
+        let end = b"\x30\x04\x04\xff\xff\xff\xd2\xd2".repeat(4);
+        let flat: Vec<Element> = (0..900)
+            .map(|i| (0, Some((f64::from(i % 30), f64::from(i / 30), 0.0))))
+            .collect();
+        let read = |body: &[u8]| -> Vec<Vec<u32>> {
+            let (short, _) = parse_strip_records(body, 0, body.len(), 900, Some(&flat));
+            let spans = short_record_spans(body, body.len(), &short);
+            let (extended, _) =
+                parse_extended_facet_records(body, 0, body.len(), 900, Some(&flat), &spans);
+            let mut all: Vec<(usize, Vec<u32>)> =
+                short.into_iter().map(|r| (r.offset, r.refs)).collect();
+            all.extend(extended.into_iter().map(|r| (r.offset, r.refs)));
+            all.sort();
+            all.into_iter().map(|(_, refs)| refs).collect()
+        };
+        let wide = |refs: &[u16]| refs.iter().copied().map(u32::from).collect::<Vec<_>>();
+
+        let plain_refs = [300u16, 301, 302, 303];
+        let plain = record(0x42, &[1], &[4], &plain_refs, 2);
+        let narrow_refs = [7u16, 40, 41, 71, 90, 95];
+        let narrow = record(0x49, &[2], &[], &narrow_refs, 1);
+        let many: Vec<u16> = (0..900).chain([5, 6, 7]).collect();
+        let escaped = record(0x47, &[0xFF, 44, 1, 0, 0, 1, 0], &[3], &many, 2);
+        let false_refs = [0x014Au16, 0x00FF, 7, 8, 9];
+        let false_header = record(0x42, &[2], &[2, 3], &false_refs, 2);
+        for (missing, refs) in [
+            (&narrow, &narrow_refs[..]),
+            (&escaped, &many[..]),
+            (&false_header, &false_refs[..]),
+        ] {
+            for place in 0..3 {
+                let mut records = vec![&plain, &plain];
+                records.insert(place, missing);
+                let mut want = vec![wide(&plain_refs); 2];
+                want.insert(place, wide(refs));
+                assert_eq!(read(&store(&records, 3, &end)), want, "place {place}");
+            }
+        }
+
+        // A record with no references counts, and draws nothing.
+        let empty = record(0x40, &[], &[], &[], 1);
+        let body = store(&[&plain, &empty, &narrow, &empty, &plain], 5, &end);
+        assert_eq!(read(&body).len(), 3);
+
+        // The count, the bytes and the end of the list have to agree.
+        let three = [&plain, &narrow, &plain];
+        let mut dirty = narrow.clone();
+        dirty.push(0);
+        let outside = record(0x49, &[2], &[], &[7, 40, 41, 71, 90, 901], 2);
+        for body in [
+            store(&three, 4, &end),
+            store(&three, 2, &end),
+            store(&[&plain, &dirty, &plain], 3, &end),
+            store(&[&plain, &outside, &plain], 3, &end),
+            store(&[&plain, &plain, &narrow], 3, &[0; 32]),
+        ] {
+            assert_eq!(read(&body), vec![wide(&plain_refs); 2]);
+        }
+
+        // Two readings of the same bytes are none; the count tells them apart.
+        let triangles = record(0x41, &[4], &[], &[0, 9, 1, 7, 2, 5, 0, 8, 1, 3, 2, 4], 1);
+        let strip = record(0x42, &[1], &[3], &[10, 1, 30], 1);
+        let body = [triangles, strip].concat();
+        assert!(tile_records(&body, 0, body.len(), None, 900).is_none());
+        let body = [body, end].concat();
+        for count in [1, 2] {
+            let records = tile_records(&body, 0, body.len(), Some(count), 900);
+            assert_eq!(records.map(|r| r.len()), Some(count));
+        }
     }
 
     /// #1186: a record with no normal has little to prove, so it does not

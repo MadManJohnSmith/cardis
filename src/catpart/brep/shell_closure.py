@@ -68,7 +68,7 @@ import dataclasses
 import itertools
 import math
 from collections import defaultdict
-from typing import Iterable, Sequence
+from typing import Callable, Iterable, Sequence
 
 from catpart.brep.boundary_weld import (
     SNAP_MAX_TOL_MM,
@@ -1090,8 +1090,12 @@ def _polygon_is_simple(points: Sequence[tuple[float, float]]) -> bool:
 
 def _triangulate_polygon(
     points: Sequence[tuple[float, float]],
+    taken: Callable[[int, int], bool] = lambda _a, _b: False,
 ) -> list[tuple[int, int, int]] | None:
-    """Ear-clipping triangulation of a simple polygon (CCW input)."""
+    """Ear-clipping triangulation of a simple polygon (CCW input).
+
+    A diagonal that is ``taken`` is not used: the mesh has that edge already.
+    """
     count = len(points)
     if count < 3 or not _polygon_is_simple(points):
         return None
@@ -1111,7 +1115,7 @@ def _triangulate_polygon(
             current = indices[position]
             following = indices[(position + 1) % len(indices)]
             a, b, c = points[previous], points[current], points[following]
-            if _cross2(a, b, c) <= 1e-12:
+            if _cross2(a, b, c) <= 1e-12 or taken(previous, following):
                 continue
             if any(
                 _point_in_triangle(points[other], a, b, c)
@@ -1482,7 +1486,10 @@ def _cap_open_components(
             projected = _project_polygon(
                 [vertices[index] for index in polygon], normal
             )
-            triangulation = _triangulate_polygon(projected)
+            triangulation = _triangulate_polygon(
+                projected,
+                lambda i, j: _edge(polygon[i], polygon[j]) in uses,
+            )
             if triangulation is None:
                 valid = False
                 break

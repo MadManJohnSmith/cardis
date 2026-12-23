@@ -112,6 +112,19 @@ def _cross(a: Point3, b: Point3) -> Point3:
     )
 
 
+def _is_normal(axis: Point3, u_axis: Point3, v_axis: Point3) -> bool:
+    """True when ``axis`` is ``U x V`` or its opposite.
+
+    A left-handed frame only turns the angle the other way round: the cone
+    still opens along the stored axis, and the torus is the same (#1235).
+    """
+    cross = _cross(u_axis, v_axis)
+    return any(
+        all(abs(sign * cross[i] - axis[i]) <= 1e-9 for i in range(3))
+        for sign in (1.0, -1.0)
+    )
+
+
 def _cone_frame(payload: bytes) -> tuple[Point3, Point3, float, float] | None:
     """Origin, axis, radius there and semi-angle of a class-0xca cone.
 
@@ -135,7 +148,7 @@ def _cone_frame(payload: bytes) -> tuple[Point3, Point3, float, float] | None:
         or radius < 0.0
         or abs(sum(value * value for value in u_axis) - 1.0) > 1e-9
         or abs(sum(value * value for value in v_axis) - 1.0) > 1e-9
-        or any(abs(a - b) > 1e-9 for a, b in zip(_cross(u_axis, v_axis), axis))
+        or not _is_normal(axis, u_axis, v_axis)
     ):
         return None
     semi_angle = math.pi / 2.0 - semi_angle
@@ -164,6 +177,52 @@ def _sphere(payload: bytes) -> tuple[Point3, float] | None:
     ):
         return None
     return values[:3], radius
+
+
+def _cylinder(payload: bytes) -> tuple[Point3, Point3, float] | None:
+    """A point of the axis, the axis and the radius of a class-0xc9 cylinder.
+
+    ``e5_planar._cylinder_basis`` is for the mesh, so it also asks for limits
+    of one turn at most and for the scale 1.0 of the arc length.  Neither
+    moves the cylinder, and some records of 137 bytes end in other numbers.
+    """
+    if len(payload) not in (129, 137) or payload[0] != 0x80:
+        return None
+    values = struct.unpack_from("<10d", payload, 1)
+    origin, u_axis, v_axis = values[:3], values[3:6], values[6:9]
+    radius = values[9]
+    if (
+        not all(math.isfinite(value) for value in values)
+        or radius <= 0.0
+        or abs(sum(value * value for value in u_axis) - 1.0) > 1e-9
+        or abs(sum(value * value for value in v_axis) - 1.0) > 1e-9
+        or abs(sum(u_axis[i] * v_axis[i] for i in range(3))) > 1e-9
+    ):
+        return None
+    return origin, _cross(u_axis, v_axis), radius
+
+
+def _torus(payload: bytes) -> tuple[Point3, Point3, float, float] | None:
+    """Centre, axis and both radii of a class-0xcc torus.
+
+    ``e5_planar._torus_basis`` is for the mesh, where the sense of the frame
+    counts.  The torus is the same on both sides of its plane.
+    """
+    if len(payload) != 201 or payload[0] != 0x80:
+        return None
+    values = struct.unpack_from("<25d", payload, 1)
+    origin, u_axis, v_axis, axis = (values[i : i + 3] for i in (0, 3, 6, 9))
+    major, minor = values[12:14]
+    if (
+        not all(math.isfinite(value) for value in values)
+        or major <= 0.0
+        or minor <= 0.0
+        or abs(sum(value * value for value in u_axis) - 1.0) > 1e-9
+        or abs(sum(value * value for value in v_axis) - 1.0) > 1e-9
+        or not _is_normal(axis, u_axis, v_axis)
+    ):
+        return None
+    return origin, axis, major, minor
 
 
 def _compact_cylinder(payload: bytes) -> bytes | None:
@@ -212,12 +271,12 @@ def _framed_records(data) -> Iterator[tuple[int, bytes]]:
 
 def _stored_surface(record_class: int, payload: bytes) -> StoredSurface | None:
     if record_class == e5_planar.CYLINDER:
-        cylinder = e5_planar._cylinder_basis(payload)
+        cylinder = _cylinder(payload)
         if cylinder is None:
             return None
         entity = "CYLINDRICAL_SURFACE"
-        origin, axis = cylinder[0], _cross(cylinder[1], cylinder[2])
-        params = {"origin": origin, "axis": axis, "radius": cylinder[3]}
+        origin, axis, radius = cylinder
+        params = {"origin": origin, "axis": axis, "radius": radius}
     elif record_class == e5_planar.CONE:
         cone = _cone_frame(payload)
         if cone is None:
@@ -233,17 +292,17 @@ def _stored_surface(record_class: int, payload: bytes) -> StoredSurface | None:
         origin, axis = sphere[0], (0.0, 0.0, 1.0)
         params = {"center": origin, "radius": sphere[1]}
     elif record_class == e5_planar.TORUS:
-        torus = e5_planar._torus_basis(payload)
+        torus = _torus(payload)
         # The writer takes ring tori only (``torus-spindle-degenerate``).
-        if torus is None or torus[4] <= torus[5]:
+        if torus is None or torus[2] <= torus[3]:
             return None
         entity = "TOROIDAL_SURFACE"
-        origin, axis = torus[0], torus[3]
+        origin, axis = torus[0], torus[1]
         params = {
             "origin": origin,
             "axis": axis,
-            "major_radius": torus[4],
-            "minor_radius": torus[5],
+            "major_radius": torus[2],
+            "minor_radius": torus[3],
         }
     else:
         return None
@@ -274,7 +333,15 @@ def match_stored_surface(
     if not points or sf.fit_plane_group(vertices, group, tol_mm=tol_mm) is not None:
         return None
     best: tuple[float, FaceSurface] | None = None
+    low = [min(point[k] for point in points) + tol_mm for k in range(3)]
+    high = [max(point[k] for point in points) - tol_mm for k in range(3)]
     for surface in stored:
+        if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":  # a sweep (#1216)
+            if best is not None:
+                break
+            start, end = surface.box
+            if any(start[k] > low[k] or end[k] < high[k] for k in range(3)):
+                continue
         limit = tol_mm if best is None else best[0]
         distances = []
         for point in points:
@@ -297,6 +364,71 @@ def match_stored_surface(
         )
         best = (max(distances), found)
     return None if best is None else best[1]
+
+
+def _tip(
+    vertices: Sequence[Sequence[float]],
+    group: FaceGroup,
+    surface: FaceSurface,
+    tol_mm: float,
+) -> int | None:
+    """The vertex of the group at the apex of its cone, if it has one."""
+    if surface.entity != "CONICAL_SURFACE":
+        return None
+    origin, axis = surface.params["origin"], surface.params["axis"]
+    back = -surface.params["radius"] / math.tan(surface.params["semi_angle"])
+    apex = [origin[k] + back * axis[k] for k in range(3)]
+    corners = {vertex for triangle in group.triangles for vertex in triangle}
+    nearest = min(corners, key=lambda vertex: math.dist(vertices[vertex], apex))
+    return nearest if math.dist(vertices[nearest], apex) <= tol_mm else None
+
+
+def _rim(group: FaceGroup, tip: int) -> set[int]:
+    """The vertices that a mesh edge of the group joins to ``tip``."""
+    return {v for triangle in group.triangles if tip in triangle for v in triangle} - {
+        tip
+    }
+
+
+def _join_tips(
+    vertices: Sequence[Sequence[float]],
+    groups: Sequence[FaceGroup],
+    exact: dict[Any, FaceSurface],
+    tol_mm: float,
+) -> tuple[FaceGroup, ...]:
+    """The groups, with the halves of one cone that share an edge to its apex as one.
+
+    The edge between two such halves goes up to the apex and down the other
+    side, so it is no smooth curve and the writer refuses it (#1259).  The
+    surfaces of the joined halves leave ``exact``.
+    """
+    joined: list[FaceGroup] = []
+    tips: list[tuple[int, FaceGroup, FaceSurface]] = []
+    for group in groups:
+        key = (group.face_id, group.component_id)
+        surface = exact[key]
+        tip = _tip(vertices, group, surface, tol_mm)
+        for place, (other_tip, other, cone) in enumerate(tips):
+            if (
+                tip == other_tip
+                and group.component_id == other.component_id
+                and surface.params == cone.params
+                and surface.same_sense == cone.same_sense
+                # Two sectors that only touch at the apex are two faces.
+                and _rim(group, tip) & _rim(other, tip)
+            ):
+                whole = dataclasses.replace(
+                    other, triangles=(*other.triangles, *group.triangles)
+                )
+                joined[joined.index(other)] = whole
+                tips[place] = (other_tip, whole, cone)
+                del exact[key]
+                break
+        else:
+            joined.append(group)
+            if tip is not None:
+                tips.append((tip, group, surface))
+    return tuple(joined)
 
 
 def refine_with_stored_surfaces(
@@ -329,7 +461,9 @@ def refine_with_stored_surfaces(
         # A split of the ladder took the id of a kept group: leave it all to it.
         refined, fitted = refine(vertices, tuple(groups), tol_mm=tol_mm, **options)
         return refined, fitted, 0
-    kept = tuple(
+    matched = [
         group for group in groups if (group.face_id, group.component_id) in exact
-    )
-    return (*refined, *kept), {**fitted, **exact}, len(exact)
+    ]
+    count = len(exact)
+    kept = _join_tips(vertices, matched, exact, tol_mm)
+    return (*refined, *kept), {**fitted, **exact}, count

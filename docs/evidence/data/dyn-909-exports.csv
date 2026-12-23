@@ -1,0 +1,5 @@
+sha12,path,before,after,triangles,closed,volume_mm3
+03212512bd13,CATIA/CATIA_vol/SP02_BETA/SP02_BETA_Support-Servo-Para.CATPart,empty-mesh,mesh,1356,true,20373.96
+3d9e3fe61afd,sample/CAAManufacturingItf.edu/CNext/resources/graphic/CAAMaiUdfFor2DProfileContouringInstance.CATPart,mesh,mesh,688,true,90673.69
+5983e0b638d3,sample/CAAMechanicalModeler.edu/CAAMechanicalModelerEduRscCNext.m/src/CNext/resources/graphic/PadFillet.CATPart,missing-geometry-store,mesh,684,true,116155.68
+7defbc3a9392,sample/CAAAssemblyUI.edu/CNext/resources/graphic/Jack_Frame.CATPart,mesh,mesh,988,true,68418.54
