@@ -68,6 +68,8 @@ from catpart.brep.exact_types import (
     FaceGroup,
     FaceSurface,
 )
+from catpart.brep.facet_repair import join_facets, read_e5_surfaces, stored_pieces
+from catpart.brep.framed_sweeps import stored_sweep_surfaces
 from catpart.brep.shell_closure import close_shells
 from catpart.brep.sliver_absorb import absorb_slivers, sliver_reasons
 from catpart.brep.store_face_fallback import fit_unfitted_from_store
@@ -336,6 +338,8 @@ def _emit_from_groups(
     store_circles: Sequence[tuple[Sequence[float], float]] = (),
     store_circle_index: Sequence[object] = (),
     stored_surfaces: Sequence[StoredSurface] = (),
+    e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ()),
+    repair_facets: bool = False,
 ) -> tuple[ExactStepExport, list[Triangle]]:
     """Fit, re-index and render already-exported mesh geometry.
 
@@ -372,6 +376,10 @@ def _emit_from_groups(
     ``stored_surfaces`` (#1202) are the exact cylinders, cones and tori of
     the file.  When given, a curved face that lies on one takes it, and only
     the other faces go to the ladder.
+
+    ``e5_surfaces`` (#1217) are the curved surfaces and the planes of the E5
+    records.  The metadata says how many regions of the part are facets on one
+    of them (``facet_pieces``), and ``repair_facets`` makes one face of each.
     """
     decoded = tuple(decoded_surfaces)
     budget = (
@@ -495,6 +503,23 @@ def _emit_from_groups(
                 store_stats = {"error": f"{type(exc).__name__}: {exc}"}
             base["store_face_fallback"] = store_stats
 
+        if e5_surfaces[0]:
+            try:
+                pieces, flat, owner = stored_pieces(
+                    vertices, refined, fitted, *e5_surfaces, tol_mm=tol_mm
+                )
+                if pieces and repair_facets:
+                    refined, fitted = join_facets(
+                        vertices, refined, fitted, pieces, flat, owner
+                    )
+            except TimeoutError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - facets stay as they are
+                pieces = []
+                base["facet_error"] = f"{type(exc).__name__}: {exc}"
+            if pieces:
+                base["facet_pieces"] = len(pieces)
+
         rewritten, surfaces, stats = _reindex_face_keys(refined, fitted)
         base.update(stats)
         if require_identity_face_ids and stats["reindexed_faces"]:
@@ -581,6 +606,8 @@ def _emit_from_groups(
                     store_circles=store_circles,
                     store_circle_index=store_circle_index,
                     stored_surfaces=stored_surfaces,
+                    e5_surfaces=e5_surfaces,
+                    repair_facets=repair_facets,
                 )
                 if capped.refusal is None:
                     return (
@@ -608,6 +635,7 @@ def emit_exact_step(
     use_store_circles: bool = True,
     use_store_faces: bool = True,
     use_stored_surfaces: bool = True,
+    use_facet_repair: bool = True,
 ) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
     """Emit one CATPart as an exact STEP solid (corpus-runner contract).
 
@@ -638,6 +666,10 @@ def emit_exact_step(
     :data:`STORED_SURFACE_RETRY`.  The second result counts only when it is
     not a refusal, and the metadata says how it ended; the A/B arm ``emit_exact_step_no_stored_surfaces`` turns
     it off.
+    ``use_facet_repair`` (default on, #1217) runs a part that has facets on a
+    stored curved surface once more, with one face for each region of them.
+    The first result stays when the writer refuses the second; the A/B arm
+    ``emit_exact_step_no_facet_repair`` turns it off.
     """
     if absorb_slivers is None:
         absorb_slivers = _env_absorb_slivers()
@@ -647,6 +679,7 @@ def emit_exact_step(
     store_circles: tuple[tuple[tuple[float, float, float], float], ...] = ()
     store_circle_index: tuple[object, ...] = ()
     stored_surfaces: tuple[StoredSurface, ...] = ()
+    e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ())
     try:
         with open(path, "rb") as handle:
             data = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
@@ -673,11 +706,18 @@ def emit_exact_step(
                 store_circles = ()
         if use_stored_surfaces:
             try:
-                stored_surfaces = read_stored_surfaces(data)
+                stored_surfaces = (*read_stored_surfaces(data), *stored_sweep_surfaces(data))
             except TimeoutError:
                 raise
             except Exception:  # noqa: BLE001 - only the second try needs them
                 stored_surfaces = ()
+        if use_facet_repair:
+            try:
+                e5_surfaces = read_e5_surfaces(data)
+            except TimeoutError:
+                raise
+            except Exception:  # noqa: BLE001 - the first result does not need them
+                e5_surfaces = ((), ())
     except TimeoutError:
         # SIGALRM raised by the runner's per-part cap: let it through.
         raise
@@ -704,15 +744,26 @@ def emit_exact_step(
         decoded_error=decoded_error,
         store_circles=store_circles,
         store_circle_index=store_circle_index,
+        e5_surfaces=e5_surfaces,
     )
+    retry: dict[str, Any] = {}
     export, triangle_list = emit()
     if stored_surfaces and export.refusal in STORED_SURFACE_RETRY:
         again, again_triangles = emit(stored_surfaces=stored_surfaces)
         if again.refusal is None:
+            retry["stored_surfaces"] = stored_surfaces
             export = _with_metadata(again, {"first_refusal": export.refusal})
             triangle_list = again_triangles
         else:
             export = _with_metadata(export, {"stored_surface_retry": again.refusal})
+    if export.refusal is None and (export.metadata or {}).get("facet_pieces"):
+        again, again_triangles = emit(repair_facets=True, **retry)
+        error = (again.metadata or {}).get("facet_error")
+        if again.refusal is None and not error:
+            export = _with_metadata(again, {"facet_repair": "taken"})
+            triangle_list = again_triangles
+        else:
+            export = _with_metadata(export, {"facet_repair": again.refusal or error})
     vertex_list = [tuple(float(component) for component in vertex) for vertex in vertices]
     return export, vertex_list, triangle_list
 
@@ -741,6 +792,15 @@ def emit_exact_step_no_stored_surfaces(
 ) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
     """A/B 'before' arm for #1202: no second try with the stored surfaces."""
     kwargs["use_stored_surfaces"] = False
+    return emit_exact_step(path, **kwargs)
+
+
+def emit_exact_step_no_facet_repair(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm for #1217: facets stay facets."""
+    kwargs["use_facet_repair"] = False
     return emit_exact_step(path, **kwargs)
 
 
