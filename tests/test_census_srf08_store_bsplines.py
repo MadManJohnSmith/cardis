@@ -125,8 +125,8 @@ def test_issue_reading_and_union_claims_are_distinct():
     assert int(a5["passes"]) < int(union["passes"])
 
 
-def test_registry_row_cites_the_presence_of_this_census():
-    # The row that dyn-853 proposed is in the registry since #1232.
+def test_proposed_registry_row_validates_without_changing_history():
+    # The row that dyn-853 proposed: the registry has it since #1232.
     score = l3.score_l3(ROOT)
     assert score.resolved == 23
     row = next(row for row in score.constructs if row.construct_id == "SRF-08")
