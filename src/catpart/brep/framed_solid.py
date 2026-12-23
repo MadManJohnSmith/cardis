@@ -93,6 +93,7 @@ E5_CLASS = {
     0x37: 0xF1,
     0x39: 0xF3,
     0x3B: 0xD4,
+    0x40: 0xF4,
 }
 #: The classes with no count before their references, in the form with positions.
 _FIXED = {0x18: 1, 0x19: 1, 0x1A: 1, 0x20: 1, 0x21: 1, 0x2C: 1, 0x2D: 1, 0x2E: 1, 0x30: 2}
@@ -488,10 +489,18 @@ def _spline_surface(_count: int, tail: bytes, by_id: bool) -> bytes | None:
     size = 1
     for degree, counts in shape:
         size *= sum(counts) - degree - 1
-    for marker, rational in ((b"\0\0", 0), (b"\1\0", 1), (b"\x01", 0), (b"\x05", 1)):
-        rest = len(tail) - at - len(marker) - (32 if rational else 24) * size
-        if tail.startswith(marker, at) and 0 <= rest < 8 * size:
-            return out + struct.pack("<H", rational) + tail[at + len(marker) :]
+    # What comes after the poles has a fixed length, and it tells the markers apart.
+    for marker, rational, ends in (
+        (b"\0\0", 0, (152, 154)),
+        (b"\1\0", 1, (152, 154)),
+        (b"\x01", 0, (141,)),
+        (b"\x05", 1, (141,)),
+    ):
+        begin = at + len(marker)
+        if tail.startswith(marker, at) and (
+            len(tail) - begin - (32 if rational else 24) * size in ends
+        ):
+            return out + struct.pack("<H", rational) + tail[begin:]
     return None
 
 
@@ -616,9 +625,10 @@ _TAILS: dict[int, Callable[[int, bytes, bool], bytes | None]] = {
     0x37: _fillet,
     0x39: _whole,
     0x3B: _whole,
+    0x40: _whole,
 }
 #: A surface that is the first one that it names.
-_FIRST = frozenset({0x30, 0x3B})
+_FIRST = frozenset({0x30, 0x3B, 0x40})
 
 
 def _references(record_class: int, payload: bytes, place: int) -> tuple[list[int], int] | None:
