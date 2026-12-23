@@ -2899,6 +2899,16 @@ def _build_edge_curve(
         return curve
 
 
+def _is_extrusion(surface: FaceSurface) -> bool:
+    """Whether a patch is one curve moved along a straight line."""
+    params = surface.params
+    if params.get("u_degree") != 1 or len(params["control_points"]) != 2:
+        return False
+    low, high = params["control_points"]
+    move = _sub(high[0], low[0])
+    return all(_norm(_sub(_sub(b, a), move)) <= 1e-9 for a, b in zip(low, high))
+
+
 def _parameter_lines(params: dict, point: Point) -> Iterator[dict]:
     """The two parameter lines of a B-spline patch through ``point``.
 
@@ -3988,18 +3998,20 @@ def _build_edge_curve_analytic(
             )
     if "B_SPLINE_SURFACE_WITH_KNOTS" in entities:
         # The arc of a rational patch is exact, and on a fillet the patch is
-        # tangent to its neighbour, where the projected spline can drift.
-        circle = _parameter_line_edge(
+        # tangent to its neighbour, where the projected spline can drift.  The
+        # wall of an extrusion ends on its own lines: the profile at each
+        # limit, and the straight lines at both ends of the profile (#861).
+        line = _parameter_line_edge(
             surface_a,
             surface_b,
             points,
             v_start,
             v_end,
             _spline_surface_tolerance(surface_a, surface_b, (v_start, v_end)),
-            circles_only=True,
+            circles_only=not (_is_extrusion(surface_a) or _is_extrusion(surface_b)),
         )
-        if circle is not None:
-            return circle
+        if line is not None:
+            return line
     return _interpolating_curve(
         surface_a, surface_b, points, v_start, v_end
     )

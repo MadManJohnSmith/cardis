@@ -98,11 +98,7 @@ def measure(corpus: Path, parts: list[str]) -> None:
 
 def add_ab(path: Path) -> None:
     with path.open(newline="", encoding="utf-8") as fh:
-        verdicts = {
-            row["sha256"][:12]: row["head_status"]
-            for row in csv.DictReader(fh)
-            if row["level"] == "exact"
-        }
+        verdicts = {row["sha12"]: row["head_status"] for row in csv.DictReader(fh)}
     rows = _read()
     for row in rows:
         row["exact"] = verdicts.get(row["sha12"], row["exact"])

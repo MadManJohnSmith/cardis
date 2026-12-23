@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import math
 import struct
@@ -305,7 +306,80 @@ def test_only_the_other_faces_go_to_the_ladder(monkeypatch) -> None:
     assert fitted[(1, 0)].entity == "PLANE"
 
 
-def _emit(tmp_path: Path, monkeypatch, *records, fails: bool = True):
+def _cone_tip():
+    """A closed cone from the origin to a base of radius 2, its wall in two halves."""
+    vertices = [
+        (2.0 * math.cos(angle), 2.0 * math.sin(angle), 1.0)
+        for angle in (2.0 * math.pi * step / SEGMENTS for step in range(SEGMENTS))
+    ]
+    vertices.append(ORIGIN)
+    wall = [((step + 1) % SEGMENTS, step, SEGMENTS) for step in range(SEGMENTS)]
+    base = [(0, step, step + 1) for step in range(1, SEGMENTS - 1)]
+    half = SEGMENTS // 2
+    return vertices, [
+        FaceGroup(
+            face_id=number, component_id=0, triangles=tuple(face), provenance="record"
+        )
+        for number, face in enumerate((wall[:half], base, wall[half:]))
+    ]
+
+
+TIP = (e5_planar.CONE, _cone(math.atan2(1.0, 2.0), 0.0))
+
+
+def test_the_two_halves_of_the_tip_of_a_cone_are_one_face(monkeypatch) -> None:
+    vertices, groups = _cone_tip()
+    surfaces = _read(monkeypatch, TIP)
+    refined, fitted, count = stored.refine_with_stored_surfaces(
+        vertices, groups, surfaces, refine_face_groups, tol_mm=1e-3
+    )
+    assert count == 2
+    assert sorted((g.face_id, len(g.triangles)) for g in refined) == [
+        (0, SEGMENTS),
+        (1, SEGMENTS - 2),
+    ]
+    assert set(fitted) == {(0, 0), (1, 0)}
+    export = _emitter()._emit_from_groups(
+        vertices,
+        [triangle for group in groups for triangle in group.triangles],
+        groups,
+        stored_surfaces=surfaces,
+    )[0]
+    assert export.refusal is None, export.metadata
+    assert export.step_text.count("=CONICAL_SURFACE(") == 1
+
+
+def test_two_sectors_that_only_touch_at_the_tip_stay_two_faces(monkeypatch) -> None:
+    vertices, (first, base, second) = _cone_tip()
+    quarter = SEGMENTS // 4
+    sectors = [
+        dataclasses.replace(half, triangles=half.triangles[:quarter])
+        for half in (first, second)
+    ]
+    refined, _fitted, count = stored.refine_with_stored_surfaces(
+        vertices, [*sectors, base], _read(monkeypatch, TIP), refine_face_groups, tol_mm=1e-3
+    )
+    assert count == 2
+    assert {group.face_id for group in refined} == {0, 1, 2}
+
+
+def test_two_halves_of_a_cone_with_no_tip_stay_two_faces(monkeypatch) -> None:
+    vertices, (wall, *ends) = _frustum(2.0, 2.5)
+    halves = [
+        dataclasses.replace(wall, face_id=face_id, triangles=triangles)
+        for face_id, triangles in (
+            (0, wall.triangles[:SEGMENTS]),
+            (7, wall.triangles[SEGMENTS:]),
+        )
+    ]
+    refined, _fitted, count = stored.refine_with_stored_surfaces(
+        vertices, [*halves, *ends], _read(monkeypatch, WALL), refine_face_groups, tol_mm=1e-3
+    )
+    assert count == 2
+    assert {group.face_id for group in refined} == {0, 1, 2, 7}
+
+
+def _emit(tmp_path: Path, monkeypatch, *records, fails: bool = True, **options):
     """Emit a frustum whose wall the ladder leaves without a surface."""
     emitter = _emitter()
     vertices, groups = _frustum(2.0, 2.5)
@@ -329,7 +403,7 @@ def _emit(tmp_path: Path, monkeypatch, *records, fails: bool = True):
     )
     part = tmp_path / "part.CATPart"
     part.write_bytes(b"\0" * 16)
-    return emitter.emit_exact_step(part)[0], calls
+    return emitter.emit_exact_step(part, **options)[0], calls
 
 
 WALL = (e5_planar.CONE, _cone(math.atan2(1.0, 0.5), 2.0))
@@ -358,7 +432,10 @@ def test_a_stored_surface_that_does_not_fit_leaves_the_refusal(
 def test_a_part_that_is_good_today_has_no_second_try(
     tmp_path: Path, monkeypatch
 ) -> None:
-    export, calls = _emit(tmp_path, monkeypatch, WALL, fails=False)
+    # The ladder fits this wall as twelve planes, which #1217 repairs.
+    export, calls = _emit(
+        tmp_path, monkeypatch, WALL, fails=False, use_facet_repair=False
+    )
     assert export.refusal is None
     assert calls == [3]
     assert "first_refusal" not in export.metadata
@@ -371,6 +448,43 @@ def test_records_that_cannot_be_read_do_not_touch_the_first_try(
         raise ValueError("a record that nobody expected")
 
     monkeypatch.setattr(_emitter(), "read_stored_surfaces", broken)
-    export, calls = _emit(tmp_path, monkeypatch, WALL, fails=False)
+    export, calls = _emit(
+        tmp_path, monkeypatch, WALL, fails=False, use_facet_repair=False
+    )
     assert export.refusal is None
     assert calls == [3]
+
+
+@pytest.mark.parametrize(
+    ("record", "kept"),
+    [(_cylinder(2.0), "decoded"), (_cylinder(2.5), "fitted")],
+    ids=["stored", "another-size"],
+)
+def test_a_stored_surface_goes_before_a_fitted_arc(
+    tmp_path: Path, monkeypatch, record: bytes, kept: str
+) -> None:
+    """A wall with an arc is exact today, and the file can have its surface (#1191)."""
+    emitter = _emitter()
+    vertices, groups = _frustum(2.0, 2.0)
+    triangles = [triangle for group in groups for triangle in group.triangles]
+    walls = []
+
+    def refit(vertices, groups, fitted, **_options):
+        walls.append({surface.provenance for surface in fitted.values()})
+        return groups, fitted, {"walls": 1, "groups_replaced": 1, "pieces": 1}
+
+    monkeypatch.setattr(
+        emitter, "export_mesh_with_faces", lambda _data: ({}, vertices, triangles, groups)
+    )
+    monkeypatch.setattr(emitter, "refit_walls", refit)
+    monkeypatch.setattr(
+        e5_planar, "_record_index", lambda _data: {1: (e5_planar.CYLINDER, record)}
+    )
+    part = tmp_path / "part.CATPart"
+    part.write_bytes(b"\0" * 16)
+    export = emitter.emit_exact_step(part)[0]
+    assert export.refusal is None, export.metadata
+    assert len(walls) == 2  # the second try has the surfaces of the file
+    assert ("decoded" in walls[1]) is (kept == "decoded")
+    assert ("stored_surface_groups" in export.metadata) is (kept == "decoded")
+    assert "first_refusal" not in export.metadata

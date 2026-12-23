@@ -710,6 +710,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn894_n1191_walls.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn895_clean_store_dedup.py"
 args = ["--check"]
 corpus_free = true
@@ -728,6 +735,34 @@ script = "scripts/triage/build_dyn903_wide_surfaces.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn905_facet_repair.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn907_n445_extrusions.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn909_e5_laws.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn910_l2_parts_left.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
 status = "green"
 
 [[check]]
@@ -773,6 +808,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn927_fit_proof.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn923_stored_spindles.py"
 args = ["--check"]
 corpus_free = true
@@ -783,6 +825,10 @@ status = "green"
 script = "scripts/triage/build_framed_brep_census.py"
 args = ["--check"]
 corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 seconds = 0.0
 status = "green"
 
@@ -970,6 +1016,13 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/check_exact_step_dyn890_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_exact_step_dyn930_csvs.py"
 args = []
 corpus_free = true
 seconds = 0.2
@@ -1355,6 +1408,20 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/dyn890_nested_solids.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn922_open_shells.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn930_nested_solids.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
