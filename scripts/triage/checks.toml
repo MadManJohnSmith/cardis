@@ -1417,6 +1417,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/dyn932_counted_records.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
 script = "scripts/triage/dyn_867_cavity_census.py"
 args = ["--check"]
 corpus_free = false
