@@ -64,8 +64,36 @@ ARTIFACTS = (
     BR4_CLAIMS,
     BR5_CLAIMS,
     SHELL_CLAIMS,
+    "docs/evidence/data/br7-srf08-claims.csv",
+    "docs/evidence/data/dyn-832-crv08-claims.csv",
+    "docs/evidence/data/dyn-912-stored-profiles-claims.csv",
+    "docs/evidence/data/dyn-913-conics-claims.csv",
+    "docs/evidence/data/dyn-914-lumps-claims.csv",
 )
 REGISTRY_BY_ID = {row.construct_id: row for row in RESOLUTION_REGISTRY}
+
+#: Two citations that need a declaration: a ceiling labelled ``fact`` behind a
+#: negative, and a bound inherited from another construct. The registry had
+#: them until #1232, and the guards below still read the same committed rows.
+CEILING_ROW = Resolution(
+    construct_id="TOP-02",
+    outcome=DOCUMENTED_NEGATIVE,
+    evidence=BR5_CLAIMS,
+    claim_id="BR5-06b_top02_lump_ceiling",
+    claim_scope="all",
+    claim_label="fact",
+    owner="BR5",
+)
+INHERITED_ROW = Resolution(
+    construct_id="SRF-06",
+    outcome=DOCUMENTED_OPEN,
+    evidence=BR4_CLAIMS,
+    claim_id="SRF-05_upper_bound_allscopes_presence",
+    claim_scope="full corpus",
+    claim_label="fact",
+    claim_construct="SRF-05",
+    owner="BR4",
+)
 
 
 def fixture_root(tmp_path: Path) -> Path:
@@ -125,9 +153,9 @@ def test_real_repo_headline_is_the_frozen_denominator_coverage() -> None:
         "exact": "23/23",
     }
     assert document["by_outcome"] == {
-        "decoded": 14,
-        "documented-negative": 3,
-        "documented-open": 6,
+        "decoded": 20,
+        "documented-negative": 2,
+        "documented-open": 1,
         "candidate": 0,
         "pending-merge": 0,
     }
@@ -149,7 +177,8 @@ def test_real_repo_every_row_cites_a_claim_in_a_committed_csv() -> None:
             "fact",
             "established",
             "candidate",
-            "open (ceiling)",
+            "confirmed",
+            "negative",
         }, row.construct_id
 
 
@@ -157,20 +186,20 @@ def test_real_repo_construct_verdicts_are_the_committed_ones() -> None:
     score = score_l3(REPO_ROOT)
     outcomes = {row.construct_id: row.outcome for row in score.constructs}
     assert outcomes["TOP-01"] == DECODED
-    assert outcomes["TOP-02"] == DOCUMENTED_NEGATIVE
+    assert outcomes["TOP-02"] == DECODED
     assert outcomes["TOP-03"] == DECODED
     assert outcomes["TOP-04"] == DECODED
-    assert outcomes["CRV-04"] == DOCUMENTED_OPEN
-    assert outcomes["CRV-05"] == DOCUMENTED_OPEN
-    assert outcomes["CRV-06"] == DOCUMENTED_NEGATIVE
-    assert outcomes["CRV-08"] == DOCUMENTED_OPEN
+    assert outcomes["CRV-04"] == DOCUMENTED_NEGATIVE
+    assert outcomes["CRV-05"] == DOCUMENTED_NEGATIVE
+    assert outcomes["CRV-06"] == DECODED
+    assert outcomes["CRV-08"] == DECODED
     assert outcomes["SRF-02"] == DECODED
     assert outcomes["SRF-03"] == DECODED
     assert outcomes["SRF-04"] == DECODED
     assert outcomes["SRF-05"] == DOCUMENTED_OPEN
-    assert outcomes["SRF-06"] == DOCUMENTED_OPEN
-    assert outcomes["SRF-07"] == DOCUMENTED_OPEN
-    assert outcomes["SRF-08"] == DOCUMENTED_NEGATIVE
+    assert outcomes["SRF-06"] == DECODED
+    assert outcomes["SRF-07"] == DECODED
+    assert outcomes["SRF-08"] == DECODED
 
 
 def test_candidate_row_is_not_counted_as_resolved(tmp_path: Path) -> None:
@@ -257,10 +286,10 @@ def test_scoring_is_deterministic() -> None:
 def test_summary_reports_headline_outcomes_and_corpus_rate() -> None:
     summary = render_summary(score_l3(REPO_ROOT))
     assert "23/23 resolved" in summary
-    assert "decoded 14" in summary
-    assert "documented-open 6" in summary
+    assert "decoded 20" in summary
+    assert "documented-open 1" in summary
     assert "candidate 0" in summary
-    assert "documented-negative 3" in summary
+    assert "documented-negative 2" in summary
     assert "pending-merge 0" in summary
     assert "never gating" in summary
     assert "no-regret context" in summary
@@ -311,7 +340,7 @@ def test_declared_claim_label_mismatch_is_rejected(tmp_path: Path) -> None:
     # must fail closed and name both values.
     registry = with_row(
         "TOP-02",
-        dataclasses.replace(REGISTRY_BY_ID["TOP-02"], claim_label="candidate"),
+        dataclasses.replace(CEILING_ROW, claim_label="candidate"),
     )
     with pytest.raises(
         L3Error, match="labelled 'fact', not the declared claim_label 'candidate'"
@@ -320,10 +349,7 @@ def test_declared_claim_label_mismatch_is_rejected(tmp_path: Path) -> None:
 
 
 def test_declared_claim_label_exact_match_is_accepted(tmp_path: Path) -> None:
-    registry = with_row(
-        "TOP-02",
-        dataclasses.replace(REGISTRY_BY_ID["TOP-02"], claim_label="fact"),
-    )
+    registry = with_row("TOP-02", CEILING_ROW)
     score = score_l3(fixture_root(tmp_path), registry=registry)
     row = next(row for row in score.constructs if row.construct_id == "TOP-02")
     assert row.outcome == DOCUMENTED_NEGATIVE
@@ -336,18 +362,18 @@ def test_documented_negative_still_needs_the_declared_label(tmp_path: Path) -> N
     # ceiling row cannot justify documented-negative on its own.
     registry = with_row(
         "TOP-02",
-        dataclasses.replace(REGISTRY_BY_ID["TOP-02"], claim_label=""),
+        dataclasses.replace(CEILING_ROW, claim_label=""),
     )
     with pytest.raises(L3Error, match="does not justify outcome"):
         score_l3(fixture_root(tmp_path), registry=registry)
 
 
 def test_inherited_bound_needs_the_declared_claim_construct(tmp_path: Path) -> None:
-    # SRF-06 inherits SRF-05's upper-bound row; without the declaration the
+    # This row for SRF-06 inherits SRF-05's upper bound; without the declaration the
     # construct-attribution guard rejects the citation.
     registry = with_row(
         "SRF-06",
-        dataclasses.replace(REGISTRY_BY_ID["SRF-06"], claim_construct=""),
+        dataclasses.replace(INHERITED_ROW, claim_construct=""),
     )
     with pytest.raises(L3Error, match="attributed to 'SRF-05'"):
         score_l3(fixture_root(tmp_path), registry=registry)
@@ -356,7 +382,7 @@ def test_inherited_bound_needs_the_declared_claim_construct(tmp_path: Path) -> N
 def test_declared_claim_construct_mismatch_is_rejected(tmp_path: Path) -> None:
     registry = with_row(
         "SRF-06",
-        dataclasses.replace(REGISTRY_BY_ID["SRF-06"], claim_construct="SRF-06"),
+        dataclasses.replace(INHERITED_ROW, claim_construct="SRF-06"),
     )
     with pytest.raises(
         L3Error, match="not the declared claim_construct 'SRF-06'"

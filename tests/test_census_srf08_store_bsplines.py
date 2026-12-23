@@ -125,22 +125,12 @@ def test_issue_reading_and_union_claims_are_distinct():
     assert int(a5["passes"]) < int(union["passes"])
 
 
-def test_proposed_registry_row_validates_without_changing_history():
-    rows = list(l3.RESOLUTION_REGISTRY)
-    index = next(i for i, row in enumerate(rows) if row.construct_id == "SRF-08")
-    rows[index] = l3.Resolution(
-        construct_id="SRF-08",
-        outcome=l3.DECODED,
-        evidence="docs/evidence/data/br7-srf08-claims.csv",
-        claim_id="BR7_srf08_any_evaluable_dev",
-        claim_label="confirmed",
-        owner="N-301",
-        note="a5 03 34 and E5 0x00e7 B-spline surface heads: Dev presence census",
-    )
-    score = l3.score_l3(ROOT, tuple(rows))
+def test_registry_row_cites_the_presence_of_this_census():
+    # The row that dyn-853 proposed is in the registry since #1232.
+    score = l3.score_l3(ROOT)
     assert score.resolved == 23
-    assert score.by_outcome[l3.DECODED] == 15
     row = next(row for row in score.constructs if row.construct_id == "SRF-08")
     assert row.outcome == l3.DECODED
+    assert row.claim_id == "BR7_srf08_any_evaluable_dev"
     assert row.citation["label"] == "confirmed"
     assert row.citation["observations"] == "1381"
