@@ -201,6 +201,20 @@ def test_a_refused_corner_on_a_long_tube_is_measured_again(monkeypatch):
     assert not es._seed_on_surfaces((tube,), (x, y, z + 0.01), limit)
 
 
+def test_a_corner_on_a_long_tube_does_not_widen_its_edges():
+    """A coarse reading of an end, 5 mm on this tube, would become the limit."""
+    tube = _wavy_tube()
+    border = next(es._parameter_lines(tube.params, (0.0, 0.0, RADIUS)))
+    for step in range(161):
+        point = es._evaluate_spline(
+            border["control_points"], 3, border["knots"], 0.25 * step
+        )
+        assert (
+            es._spline_surface_tolerance(tube, tube, (point, point))
+            == es.SPLINE_SURFACE_TOLERANCE_MM
+        )
+
+
 def _round_tube(side):
     """A whole tube of radius 5 whose border at x = 0 closes on its seam."""
     k = 4.0 / 3.0 * math.tan(math.pi / 8.0)

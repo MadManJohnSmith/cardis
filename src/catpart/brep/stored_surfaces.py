@@ -103,6 +103,23 @@ class StoredSurface:
             out * across[i] / radial + along * self.axis[i] for i in range(3)
         )
 
+    def foot(self, point: Sequence[float]) -> Point3 | None:
+        """The nearest point of the surface, or None on the axis."""
+        normal, distance = self.normal(point), self.distance(point)
+        if normal is None:
+            return None
+        return min(
+            (
+                tuple(point[i] + step * normal[i] for i in range(3))
+                for step in (distance, -distance)
+            ),
+            key=self.distance,
+        )  # type: ignore[return-value]
+
+
+def _dot(a: Sequence[float], b: Sequence[float]) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
 
 def _cross(a: Point3, b: Point3) -> Point3:
     return (
@@ -113,11 +130,14 @@ def _cross(a: Point3, b: Point3) -> Point3:
 
 
 def _is_normal(axis: Point3, u_axis: Point3, v_axis: Point3) -> bool:
-    """True when ``axis`` is ``U x V`` or its opposite.
+    """True when U and V are across and ``axis`` is ``U x V`` or its opposite.
 
     A left-handed frame only turns the angle the other way round: the cone
     still opens along the stored axis, and the torus is the same (#1235).
+    With U along V the cross is zero, and so could be the axis (#1273).
     """
+    if abs(_dot(u_axis, v_axis)) > 1e-9:
+        return False
     cross = _cross(u_axis, v_axis)
     return any(
         all(abs(sign * cross[i] - axis[i]) <= 1e-9 for i in range(3))
@@ -171,9 +191,9 @@ def _sphere(payload: bytes) -> tuple[Point3, float] | None:
     radius = values[12]
     if not all(math.isfinite(value) for value in values) or radius <= 0.0:
         return None
-    if any(
-        abs(math.hypot(*values[start : start + 3]) / radius - 1.0) > 1e-9
-        for start in (3, 6, 9)
+    axes = [[value / radius for value in values[i : i + 3]] for i in (3, 6, 9)]
+    if any(abs(math.hypot(*axis) - 1.0) > 1e-9 for axis in axes) or any(
+        abs(_dot(axes[i], axes[i - 1])) > 1e-9 for i in range(3)
     ):
         return None
     return values[:3], radius
@@ -320,6 +340,49 @@ def read_stored_surfaces(data) -> tuple[StoredSurface, ...]:
     return tuple(found.values())
 
 
+def _edges_follow(surface: Any, triangles: Sequence[Any], tol_mm: float) -> bool:
+    """Whether no mesh edge turns more than :data:`sf.CYL_MAX_EDGE_TURN_DEG`.
+
+    The angles between an edge and the surface at its two ends add up to the
+    turn of the surface along the edge.  A facet normal says less: in a sliver
+    of a good face it can point anywhere.  Each end can be ``tol_mm`` off the
+    surface, and that much of the edge does not count.  At the apex of a cone
+    the normal is noise, and one end alone never reaches the limit.
+    """
+    for triangle in triangles:
+        for start, end in ((0, 1), (1, 2), (2, 0)):
+            edge = sf._sub(triangle[end], triangle[start])
+            length = math.hypot(*edge)
+            turn = 0.0
+            for corner in (start, end):
+                normal = surface.normal(triangle[corner])
+                if normal is not None and length > 0.0:
+                    rise = abs(_dot(edge, normal)) - 2.0 * tol_mm
+                    turn += math.asin(min(max(rise / length, 0.0), 1.0))
+            if math.degrees(turn) > sf.CYL_MAX_EDGE_TURN_DEG:
+                return False
+    return True
+
+
+def _same_between(
+    first: StoredSurface,
+    second: StoredSurface,
+    triangles: Sequence[Any],
+    tol_mm: float,
+) -> bool:
+    """Whether two surfaces through the vertices agree at the middle of the edges.
+
+    Each one can be ``tol_mm`` from a vertex, so they can be twice that apart.
+    """
+    for triangle in triangles:
+        for i in range(3):
+            middle = sf._scale(sf._add(triangle[i], triangle[i - 1]), 0.5)
+            foot = first.foot(middle)
+            if foot is not None and second.distance(foot) > 2.0 * tol_mm:
+                return False
+    return True
+
+
 def match_stored_surface(
     vertices: Sequence[Sequence[float]],
     group: FaceGroup,
@@ -327,12 +390,19 @@ def match_stored_surface(
     *,
     tol_mm: float,
 ) -> FaceSurface | None:
-    """The stored surface closest to every vertex of the group, within ``tol_mm``."""
+    """The stored surface closest to every vertex of the group, within ``tol_mm``.
+
+    The vertices alone do not give the surface: a wall with one row of triangles
+    has both its rings on a torus too (#1273).  So the edges have to follow the
+    surface, and there is no match when two stored quadrics or tori that pass
+    the vertices are apart between them.
+    """
     triangles, _refs = sf._group_triangles(vertices, group)
     points = sf._unique_points(triangles)
     if not points or sf.fit_plane_group(vertices, group, tol_mm=tol_mm) is not None:
         return None
     best: tuple[float, FaceSurface] | None = None
+    rival: StoredSurface | None = None
     low = [min(point[k] for point in points) + tol_mm for k in range(3)]
     high = [max(point[k] for point in points) - tol_mm for k in range(3)]
     for surface in stored:
@@ -342,15 +412,20 @@ def match_stored_surface(
             start, end = surface.box
             if any(start[k] > low[k] or end[k] < high[k] for k in range(3)):
                 continue
-        limit = tol_mm if best is None else best[0]
         distances = []
         for point in points:
             distance = surface.distance(point)
-            if not distance <= limit:
+            if not distance <= tol_mm:
                 break
             distances.append(distance)
         if len(distances) < len(points):
             continue
+        if not _edges_follow(surface, triangles, tol_mm):
+            continue
+        if isinstance(surface, StoredSurface):
+            if rival is not None and not _same_between(rival, surface, triangles, tol_mm):
+                return None
+            rival = surface
         if best is not None and max(distances) >= best[0]:
             continue
         if (cut := getattr(surface, "for_face", None)) is not None:  # #1253

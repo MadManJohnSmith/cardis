@@ -275,3 +275,14 @@ def test_capture_names_the_bucket_of_each_parsed_record() -> None:
         0: "0x47-u8-w2",
         len(plain): "0x47-esc-w2",
     }
+
+
+def test_the_vulcan_rows_add_up_and_stay_under_the_reopen_criterion() -> None:
+    parts = dyn828.read_csv(dyn828.VULCAN_PARTS_CSV)
+    buckets = dyn828.read_csv(dyn828.VULCAN_BUCKETS_CSV)
+    assert len(parts) == 1 and len(buckets) == 22
+    assert dyn828.vulcan_errors(parts, buckets) == []
+    # Positive controls: a repeated bucket and a lost record are both seen.
+    repeated = [dict(buckets[0], dup_area=buckets[0]["area"]), *buckets[1:]]
+    assert any("reopen" in e for e in dyn828.vulcan_errors(parts, repeated))
+    assert dyn828.vulcan_errors(parts, buckets[1:])
