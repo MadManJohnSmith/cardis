@@ -81,7 +81,9 @@ CORNER_TOL_MM = 2e-2
 SAME_POINT_MM = 1e-4
 #: How many vertices of the mesh have to be on one of the bodies.
 MESH_SAMPLES = 1000
-MAX_SEGMENTS = 512
+#: A parameter that moves less than this does not move, in mm of arc.
+STILL_MM = 1e-7
+MAX_SEGMENTS = 2048
 
 
 class Unread(ValueError):
@@ -119,6 +121,8 @@ class Surface:
     frame: tuple | dict = dataclasses.field(repr=False)
     #: How many units of the first and the second parameter are one radian.
     scales: tuple[float | None, float | None] = (None, None)
+    #: The written surface has its normal on the other side.
+    flipped: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -231,7 +235,8 @@ def _cylinder(payload: bytes) -> Surface | None:
 def _cone(payload: bytes) -> Surface | None:
     """A cone: origin, U, V, W, wall angle, radius at the origin, limits, scale.
 
-    The radius is 0 when the origin is the tip.
+    The radius is 0 when the origin is the tip.  The cone of a chamfer can have
+    a left-handed frame, and then its normal looks to the axis.
     """
     if len(payload) != 185 or payload[0] != 0x80:
         return None
@@ -241,7 +246,6 @@ def _cone(payload: bytes) -> Surface | None:
     if (
         not all(map(math.isfinite, values))
         or not _orthonormal(u_axis, v_axis, w_axis)
-        or math.dist(_cross(u_axis, v_axis), w_axis) > 1e-9
         or not 0.0 < wall < math.pi / 2.0
         or radius < -1e-9
         or scale <= 0.0
@@ -258,7 +262,13 @@ def _cone(payload: bytes) -> Surface | None:
     # A written cone needs a radius, so its origin leaves the tip.
     away = v_high if 0.0 < v_high < 1e5 and radius < 1e-3 else 0.0
     frame = (_along(origin, (away * up, w_axis)), u_axis, v_axis, w_axis)
-    return Surface(CONE, point, (*frame, wall, radius + away * out), (scale, None))
+    return Surface(
+        CONE,
+        point,
+        (*frame, wall, radius + away * out),
+        (scale, None),
+        _dot(_cross(u_axis, v_axis), w_axis) < 0.0,
+    )
 
 
 def _sphere(payload: bytes) -> Surface | None:
@@ -818,15 +828,16 @@ def _circle(edge: Edge) -> Circle | None:
         u, v, radius = form.numbers[:3]
         centre, axis = surface.point(u, v), surface.frame[3]
     elif form.kind == LINE_FORM and surface.kind in (CYLINDER, CONE, SPHERE, TORUS):
-        u, v, du, dv = form.numbers
+        u, _v, du, dv = form.numbers
         origin, u_axis, v_axis, w_axis = surface.frame[:4]
-        if dv == 0.0 and du != 0.0:
-            ahead = ahead == (du > 0.0)
+        span = abs(edge.t_end - edge.t_start)
+        if abs(dv) * span <= STILL_MM < abs(du) * span:
+            ahead = ahead == ((du > 0.0) != surface.flipped)
             start = edge.point(edge.t_start)
             height = _dot(tuple(p - o for p, o in zip(start, origin)), w_axis)
             centre, axis = _along(origin, (height, w_axis)), w_axis
             radius = math.dist(start, centre)
-        elif du == 0.0 and dv != 0.0 and surface.kind in (SPHERE, TORUS):
+        elif abs(du) * span <= STILL_MM < abs(dv) * span and surface.kind in (SPHERE, TORUS):
             ahead = ahead == (dv > 0.0)
             angle = u / surface.scales[0]
             outward = _along((0.0, 0.0, 0.0), (math.cos(angle), u_axis), (math.sin(angle), v_axis))
@@ -876,7 +887,15 @@ def _derivative(edge: Edge, t: float) -> Point3:
 def _fitted_curve(edge: Edge, start: Point3, end: Point3) -> dict:
     """A cubic B-spline along the edge, as close as ``CURVE_TOL_MM``."""
     low, high = sorted((edge.t_start, edge.t_end))
-    cuts = [low, *(k for k in edge.form.knots if low < k < high), high]
+    inside = {*edge.form.knots}
+    if edge.form.kind == LINE_FORM and edge.surface.kind == NURBS:
+        # The curve can bend where it goes over a knot of its patch.
+        u, v, du, dv = edge.form.numbers
+        for start_at, speed, name in ((u, du, "u_knots"), (v, dv, "v_knots")):
+            if speed != 0.0:
+                inside |= {(knot - start_at) / speed for knot in edge.surface.frame[name]}
+    room = (high - low) * 1e-6
+    cuts = [low, *sorted(k for k in inside if low + room < k < high - room), high]
     if edge.t_end < edge.t_start:
         cuts.reverse()
     nodes = [(cuts[0], edge.point(cuts[0]), _derivative(edge, cuts[0]))]
@@ -891,7 +910,7 @@ def _fitted_curve(edge: Edge, start: Point3, end: Point3) -> dict:
             c, d = x * x * (3.0 - 2.0 * x), x * x * (x - 1.0)
             cubic = tuple(a * p0[i] + b * h * d0[i] + c * p1[i] + d * h * d1[i] for i in range(3))
             worst = max(worst, math.dist(cubic, edge.point(t0 + x * h)))
-        if worst <= CURVE_TOL_MM or abs(h) <= (high - low) * 1e-6:
+        if worst <= CURVE_TOL_MM or abs(h) <= room:
             nodes.append(waiting.pop())
         else:
             middle = t0 + h / 2.0
@@ -1009,7 +1028,11 @@ class _Writer:
             )
         self.count += 1
         return self.arena.advanced_face(
-            self.count, "decoded", bounds, surface, own * sense == 1
+            self.count,
+            "decoded",
+            bounds,
+            surface,
+            (own * sense == 1) != self.store.surface(ids[0]).flipped,
         )
 
     def lump(self, lump: Lump, outward: int) -> None:
