@@ -230,7 +230,9 @@ def _decode_body(
                 return None
         elif surface_class == FILLET:
             fillet = _fillet_surface(records, surface_id)
-            if fillet is None:
+            if fillet is None or not _edges_on_fillet(
+                fillet, loops[0], coordinates, tolerance
+            ):
                 return None
             patch = _triangulate_fillet_patch(face_id, fillet, loops[0], coordinates)
             if patch is not None:
@@ -850,6 +852,8 @@ def _cone_point(
 ) -> Vec3 | None:
     origin, u_axis, v_axis, w_axis, wall_angle, radius, scale, *_limits = basis
     theta = u / scale
+    if not math.isfinite(theta):
+        return None
     ring_radius = radius + v * math.cos(wall_angle)
     axial = v * math.sin(wall_angle)
     cos_theta, sin_theta = math.cos(theta), math.sin(theta)
@@ -978,6 +982,8 @@ def _sphere_point(
     """
     origin, u_axis, v_axis, w_axis, radius = basis
     theta, phi = u / radius, v / radius
+    if not math.isfinite(theta) or not math.isfinite(phi):
+        return None
     ring, axial = radius * math.cos(phi), radius * math.sin(phi)
     cos_theta, sin_theta = math.cos(theta), math.sin(theta)
     point = tuple(
@@ -1234,6 +1240,8 @@ def _pcurve96_points(
             return None
         scale = basis[6]
         delta_theta = abs(du * (end_parameter - start_parameter)) / scale
+        if not math.isfinite(delta_theta):
+            return None
         segments = (
             max(1, math.ceil(delta_theta / _ARC_STEP_RAD - 1e-9)) if delta_theta else 1
         )
@@ -1290,6 +1298,8 @@ def _pcurve96_points(
             return None
         scale = basis[4][5]
         delta_theta = abs(du * (end_parameter - start_parameter)) / scale
+        if not math.isfinite(delta_theta):
+            return None
         segments = (
             max(1, math.ceil(delta_theta / _ARC_STEP_RAD - 1e-9)) if delta_theta else 1
         )
@@ -3519,6 +3529,28 @@ def _ball_centre(
     return tuple(
         origin[i] + across[i] * (major / radial) for i in range(3)
     ), minor  # type: ignore[return-value]
+
+
+def _edges_on_fillet(
+    surface: tuple[int, bytes],
+    loop: _Face,
+    coordinates: dict[int, Vec3],
+    tolerance: float,
+) -> bool:
+    """True when the edges of a fillet lie on its torus or sphere.
+
+    They can take the points of the other face (``_support_form``), and the
+    inner points come from this surface. If the two do not agree, the shell
+    still closes, so nothing else would refuse it.
+    """
+    if surface[0] not in (TORUS, SPHERE):
+        return True
+    for edge in loop.edges:
+        for _key, point, _uv in _edge_entries(edge, coordinates):
+            ball = _ball_centre(surface, point)
+            if ball is None or abs(math.dist(point, ball[0]) - ball[1]) > tolerance:
+                return False
+    return True
 
 
 def _fillet_uv(surface: tuple[int, bytes], point: Vec3) -> Vec2 | None:

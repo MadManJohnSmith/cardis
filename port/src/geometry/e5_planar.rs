@@ -610,6 +610,9 @@ fn decode_body(body_id: u32, face_ids: &[u32], records: &Records<'_>) -> Option<
             }
             FILLET => {
                 wall = fillet_surface(records, face.surface_id)?;
+                if !edges_on_fillet(wall, &face.loops[0], &coordinates, tolerance)? {
+                    return None;
+                }
                 let patch =
                     triangulate_fillet_patch(face.face_id, wall, &face.loops[0], &coordinates);
                 if let Some((triangles, inner_points)) = patch {
@@ -3904,6 +3907,30 @@ impl Ball {
         }
         [major * y.atan2(x), v]
     }
+}
+
+/// True when the edges of a fillet lie on its torus or sphere — the twin's
+/// ``_edges_on_fillet``.
+fn edges_on_fillet(
+    surface: (u8, &[u8]),
+    lp: &Loop,
+    coordinates: &Coordinates,
+    tolerance: f64,
+) -> Option<bool> {
+    if !matches!(surface.0, TORUS | SPHERE) {
+        return Some(true);
+    }
+    let ball = Ball::new(surface)?;
+    let minor = ball.frame().5;
+    for edge in &lp.edges {
+        for (_, point, _) in edge_entries(edge, coordinates)? {
+            let centre = ball.centre(&point)?;
+            if (py_dist(&point, &centre) - minor).abs() > tolerance {
+                return Some(false);
+            }
+        }
+    }
+    Some(true)
 }
 
 /// A point of a (u, v) polyline, by the index of its points.

@@ -96,6 +96,74 @@ def test_filleted_box_is_byte_identical_in_the_rust_port(tmp_path: Path) -> None
     ).read_bytes()
 
 
+def _box_with_one_other_corner(scale: float, word: int, value: float) -> bytes:
+    """The filleted box with another corner sphere and other forms on it."""
+    part = bytearray(fixtures_gen.build_e5_filleted_box())
+    records: dict[int, tuple[int, int, int]] = {}
+    at = part.find(b"\xe5\x0d\x03")
+    while at >= 0:
+        record_class, length, record_id = struct.unpack_from("<HII", part, at + 3)
+        records[record_id] = (record_class, at + 13, length)
+        at = part.find(b"\xe5\x0d\x03", at + 13 + length)
+
+    def on(record_class: int, surface_id: int) -> list[tuple[int, int]]:
+        refs = e5_refs(surface_id)
+        return [
+            (start, length)
+            for kind, start, length in records.values()
+            if kind == record_class and part[start : start + len(refs)] == refs
+        ]
+
+    sphere, start = next(
+        (record_id, start)
+        for record_id, (kind, start, _length) in records.items()
+        if kind == e5_planar.SPHERE
+    )
+    frame = struct.unpack_from("<10d", part, start + 25)
+    struct.pack_into("<10d", part, start + 25, *(scale * axis for axis in frame))
+    fillet = next(
+        record_id
+        for record_id, (_kind, start, length) in records.items()
+        if (start, length) in on(e5_planar.FILLET, sphere)
+    )
+    forms = on(e5_planar.PCURVE, fillet)
+    assert len(forms) == 3
+    for start, length in forms:
+        struct.pack_into("<d", part, start + length - 48 + 8 * word, value)
+    return bytes(part)
+
+
+@pytest.mark.parametrize(
+    ("scale", "word", "value"),
+    [
+        # The forms on the sphere fail, so every edge has the points of the
+        # cylinders, which are not on the other sphere.
+        (1.1, 2, 1e6),
+        (0.9, 2, 1e6),
+        # The angle of a form on the sphere overflows.
+        (1e-3, 0, 1.7e308),
+        (0.3, 1, 1.7e308),
+    ],
+)
+def test_fillet_whose_edges_are_not_on_its_sphere_is_refused(
+    scale: float, word: int, value: float, tmp_path: Path
+) -> None:
+    data = _box_with_one_other_corner(scale, word, value)
+    assert e5_planar.decode(data) is None
+    # The port writes the same empty mesh.
+    part = tmp_path / "other-corner.CATPart"
+    part.write_bytes(data)
+    build_export(part, tmp_path / "python.ply")
+    subprocess.run(
+        [fidelity.build_port_bin(), "export", part, tmp_path / "port.ply"],
+        check=True,
+        capture_output=True,
+    )
+    mesh = (tmp_path / "port.ply").read_bytes()
+    assert b"element face 0\n" in mesh
+    assert mesh == (tmp_path / "python.ply").read_bytes()
+
+
 def test_sphere_parameters_are_arc_lengths() -> None:
     basis = e5_planar._sphere_basis(_sphere_payload())
     assert basis is not None

@@ -125,7 +125,12 @@ facets are three closed bodies, and the outer one has the volume of the E5 body.
 - dyn-820 and n254 counted cones with the old angle, and dyn-826 and dyn-852 ellipses with
   the old reading. Their CSVs stay as they were measured. The two scripts for ellipses keep
   the old reading under its own name, so that they give the same rows.
-- A strip between two torus fillets is still one flat step across the tube.
+- A strip between two torus fillets is still one flat step across the tube, so its middle
+  is off the torus: up to 15.99 mm in `161c93cab0ca` and `b4011ed92ecc` (tube of 50 mm),
+  1.31 mm in `51ec64afaa8f` and `933fbef3bc22`, 0.32 mm in `3ddf27f7b9f0` and 0.15 mm in
+  `ea2c21b75376`. Those meshes are not the ones that are exported: the display facets are.
+  The strip can not just be refused, because `b90b748115f4` passes L2 with one.
+  [derived: independent review of the pull request, distance of the triangles to the torus]
 - 62 Dev parts are not in this scan. The L2 comparison on all Dev is the one of the pull request.
 
 ## Reopen criterion (ADR-0008)
