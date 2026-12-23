@@ -696,6 +696,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn895_clean_store_dedup.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn909_e5_laws.py"
 args = ["--check"]
 corpus_free = true
@@ -711,6 +718,20 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/build_issue813_last_two_parts.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_n470_small_families.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_stored_surface_retry.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
@@ -1319,6 +1340,13 @@ seconds = 0.3
 status = "green"
 
 [[check]]
+script = "scripts/triage/n1204_capped_holes.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/n221_display_stream_census.py"
 args = ["--check"]
 corpus_free = true
@@ -1410,6 +1438,13 @@ seconds = 0.2
 status = "green"
 
 [[check]]
+script = "scripts/triage/n451_corner_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/n453_open_components.py"
 args = ["--check"]
 corpus_free = false
@@ -1439,6 +1474,13 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/n806_public_search.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n901_false_surface_census.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
