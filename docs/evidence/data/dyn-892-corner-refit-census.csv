@@ -1,0 +1,19 @@
+sha12,path,n401,now,refits_code,refits,refused_n401,worst_excess_mm,refused,kept_seed,worst_kept_shift_mm
+28a7585a1d91,Apoloo13/ASE_III/diseño_3d/teeth/upper_teeth/UPPER_teeth_blend_lqstl001_2.CATPart,corner-refit-shift-exceeded,unfitted-faces,26402b64,11566,1,3.17e-16,0,4,0.036
+2d59ff1957b9,povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/CONN-TH_3P-P2.50_B3B-XH-AM-LF-SN~CONN-TH_XH2.50-LI-3P~U5Q5.CATPart,corner-refit-shift-exceeded,edge-spline-exceeded,0420bcc2,419,4,1.11e-16,0,14,0.0194
+346091a9dfba,Dictor/HaneulMyo/model/BracketMidVer3.CATPart,corner-refit-shift-exceeded,step,0420bcc2,451,4,5.28e-15,0,16,1.71
+5e5e9258eeb6,dolganin/SO_SPIDAR300/spidar300/robot/cad/Electronica/Raspberry pi - model B/SD Card.CATPart,corner-refit-shift-exceeded,edge-spline-exceeded,0420bcc2,209,1,1.39e-17,0,2,0.00759
+688f51d2935d,povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/HDR-M-2.54_1X2~HDR-M-2.54_1x2~iaXJ.CATPart,corner-refit-shift-exceeded,edge-spline-exceeded,0420bcc2,150,2,1.39e-17,0,18,0.0114
+7b8d01281074,povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/CONN-TH_B4B-XH-AM-LF-SN~CONN-TH_XH2.50-LI-4P~7Q6T.CATPart,corner-refit-shift-exceeded,edge-spline-exceeded,0420bcc2,491,2,2.78e-17,0,14,0.0194
+82acf24bf9ed,dolganin/SO_SPIDAR300/spidar300/robot/cad/Tornilleria/Tornillo cabeza hexagonal M3 x30.CATPart,exact_ok,step,0420bcc2,51,0,,0,0,
+86205bfb91f1,Apoloo13/ASE_III/diseño_3d/teeth/lower_teeth/LOWER_teeth_blend_lqstl001.CATPart,corner-refit-shift-exceeded,unfitted-faces,26402b64,13196,1,1.69e-15,0,10,0.0141
+89f6f5ec67dd,povdoigt/SP-02/CATIA/old_catia/CATIA4/ALPHA/ALPHA_SEPA/ALPHA_SEPA_SG90_and_arm.CATPart,corner-refit-shift-exceeded,unfitted-faces,26402b64,265,3,8.94e-16,0,15,0.0104
+93ee5c7633eb,povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/CONN-TH_S2B-XH-A-1-LF-SN~CONN-TH_S2B-XH-A-1-LF-SN~iaXJ.CATPart,corner-refit-shift-exceeded,edge-spline-exceeded,0420bcc2,262,1,1.11e-16,0,2,0.0138
+a10ce6d497d4,povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/KEY-SMD_B3U-1000PM~KEY-SMD_2P-L3.0-W2.5-H1.6-LS4.0~U5Q5.CATPart,corner-refit-shift-exceeded,edge-spline-exceeded,0420bcc2,583,2,1.54e-16,0,22,0.015
+a20ea428e8f3,povdoigt/SP-02/CATIA/CATIA_vol/Cartes Electroniques/BUZ-SMD_L12.8-W12.8_KTG1205CL~BUZ-SMD_L12.8-W12.8_KTG1205CL~eucq.CATPart,corner-refit-shift-exceeded,edge-spline-exceeded,0420bcc2,496,1,3.29e-16,0,8,0.0083
+a7aef50eedd7,Apoloo13/ASE_III/diseño_3d/lengua/lengua_v2/servo_disco.CATPart,corner-refit-shift-exceeded,unfitted-faces,26402b64,269,1,7.37e-18,0,18,0.0143
+b6a5ecc5f1a0,povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/HDR-M-2.54_1X3~HDR-M-2.54_1x3~iaXJ.CATPart,corner-refit-shift-exceeded,edge-spline-exceeded,0420bcc2,150,1,1.39e-17,0,18,0.0114
+c0b2614649da,povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/CONN-TH_3P-P2.50_B3B-XH-AM-LF-SN~CONN-TH_XH2.50-LI-3P~U5Q5_1.CATPart,corner-refit-shift-exceeded,edge-spline-exceeded,0420bcc2,419,3,8.33e-17,0,14,0.0194
+d1dae6aa80a0,povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/CONN-TH_B4B-XH-AM-LF-SN~CONN-TH_XH2.50-LI-4P~U5Q5.CATPart,corner-refit-shift-exceeded,edge-spline-exceeded,0420bcc2,491,2,8.33e-17,0,14,0.0194
+e1e7f5f056ee,Apoloo13/ASE_III/diseño_3d/lengua/tensor/husillo.CATPart,corner-refit-shift-exceeded,unfitted-faces,26402b64,111,2,8.67e-16,0,6,0.0129
+e7fe38a146ee,Apoloo13/ASE_III/diseño_3d/cachete/mandibula_palanca_derecha.CATPart,corner-refit-shift-exceeded,unfitted-faces,26402b64,155,1,9.99e-16,0,5,0.0139

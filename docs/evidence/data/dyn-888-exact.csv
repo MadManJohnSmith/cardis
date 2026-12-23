@@ -1,0 +1,15 @@
+sha12,path,accepted_now,refused_now,before,after
+0032f87d64e1,corpus/povdoigt/SP-02/CATIA/old_catia/CATIA_VITE/SP02_MAQUETTE_VITE.CATPart,3,0,unfitted-faces,exact_ok
+20cfea078136,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_BETA/SP02_BETA_POINTE.CATPart,3,0,unfitted-faces,exact_ok
+2e6108a2cf51,corpus/hssnadr/HTBX_01Ressources/02_MakingRessources/_CAO/STRUCTURE/MainFoam.CATPart,0,1,unfitted-faces,unfitted-faces
+396a9d79370f,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SEPARATION/SP02_ALPHA5_SEPA2_PRINCIPALE_1.CATPart,0,4,unfitted-faces,unfitted-faces
+4f9f3bc5e418,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_BETA/Bague_Para_2_etage-2.CATPart,0,4,edge-spline-exceeded,edge-spline-exceeded
+69b2946e403b,corpus/povdoigt/SP-02/CATIA/old_catia/CATIA5/ALPHA/SP02_ALPHA_SEPA/SP02_ALPHA_SEPA_PRINCIPALE.CATPart,3,0,unfitted-faces,exact_ok
+842b5557792c,corpus/povdoigt/SP-02/CATIA/old_catia/CATIA3/SP02_Beta_Haut.CATPart,3,0,unfitted-faces,exact_ok
+90ac1c72d725,corpus/povdoigt/SP-02/CATIA/old_catia/CATIA_VITE/SP02_BETA_VITE.CATPart,3,0,unfitted-faces,exact_ok
+a8b505b47280,corpus/povdoigt/SP-02/CATIA/old_catia/CATIA6/ALPHA/SP02_ALPHA_SEPA/SP02_ALPHA_SEPA_PRINCIPALE.CATPart,3,0,unfitted-faces,exact_ok
+aa6b7f2ef3eb,corpus/povdoigt/SP-02/CATIA/old_catia/SP02_Beta_test.CATPart,3,0,unfitted-faces,exact_ok
+b1aa1e3349d2,corpus/povdoigt/SP-02/CATIA/CATIA_vol/SP02_BETA/SP02_BETA_Capuchon-Moule-Cage-Para.CATPart,0,2,exact_ok,exact_ok
+bfcf8a949ea9,corpus/povdoigt/SP-02/CATIA/CATIA_vol/Carte_elec_finales/Bloc_ELEC_Etage1.CATPart,0,1,unfitted-faces,unfitted-faces
+dcf614b94334,corpus/dolganin/SO_SPIDAR300/spidar300/robot/cad/Pata/Tibia.CATPart,2,0,unfitted-faces,unfitted-faces
+e3e2c140c9f0,corpus/dolganin/SO_SPIDAR300/spidar300/robot/cad/cuerpo/Base superior.CATPart,8,0,unfitted-faces,unfitted-faces
