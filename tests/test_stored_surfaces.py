@@ -349,6 +349,20 @@ def test_the_two_halves_of_the_tip_of_a_cone_are_one_face(monkeypatch) -> None:
     assert export.step_text.count("=CONICAL_SURFACE(") == 1
 
 
+def test_two_sectors_that_only_touch_at_the_tip_stay_two_faces(monkeypatch) -> None:
+    vertices, (first, base, second) = _cone_tip()
+    quarter = SEGMENTS // 4
+    sectors = [
+        dataclasses.replace(half, triangles=half.triangles[:quarter])
+        for half in (first, second)
+    ]
+    refined, _fitted, count = stored.refine_with_stored_surfaces(
+        vertices, [*sectors, base], _read(monkeypatch, TIP), refine_face_groups, tol_mm=1e-3
+    )
+    assert count == 2
+    assert {group.face_id for group in refined} == {0, 1, 2}
+
+
 def test_two_halves_of_a_cone_with_no_tip_stay_two_faces(monkeypatch) -> None:
     vertices, (wall, *ends) = _frustum(2.0, 2.5)
     halves = [
