@@ -101,6 +101,11 @@ class EdgeGuard:
         for edge, n in edge_uses(tris).items():
             self.uses[edge] = self.uses.get(edge, 0) + n
 
+    def unfold(self, tris) -> None:
+        """Take one unit's edge uses out again."""
+        for edge, n in edge_uses(tris).items():
+            self.uses[edge] -= n
+
 
 def edge_key(a: int, b: int) -> tuple[int, int]:
     """The undirected edge key (the mesh-stat edge histogram's key)."""
