@@ -213,6 +213,16 @@ CONE_APEX_TOLERANCE_MM = 1.0e-6  # metric-constant: ADR-0006
 # so the face is now emitted.  True restores the refusal (A/B switch only).
 CONE_APEX_REFUSE_INTERIOR = False
 
+# N-443 (#860): a sphere is placed on the first of these axes, unless a loop is
+# nearer to one of its poles than this share of the radius.
+SPHERE_AXES = (
+    (0.0, 0.0, 1.0),
+    (1.0, 0.0, 0.0),
+    (0.0, 1.0, 0.0),
+    (0.6, 0.48, 0.64),
+)
+SPHERE_POLE_CLEARANCE = 0.1
+
 # N-473 (#877): a closed sphere (one SPHERICAL_SURFACE face with no mesh
 # boundary, a ball) is emitted the way OpenCASCADE writes one: a single
 # EDGE_LOOP of the meridian seam (a half CIRCLE from the south pole to the
@@ -5771,8 +5781,48 @@ def _seam_reference(face: FaceTopology, topology: ShellTopology) -> Point | None
     return None
 
 
+def _segment_distance(point: Point, start: Point, end: Point) -> float:
+    span = _sub(end, start)
+    length = _dot(span, span)
+    share = _dot(_sub(point, start), span) / length if length > 0.0 else 0.0
+    return _norm(_sub(point, _add(start, _scale(span, min(1.0, max(0.0, share))))))
+
+
+def _sphere_axis(face: FaceTopology, topology: ShellTopology) -> Point:
+    """The placement axis of a sphere: +Z, unless a loop runs near its poles.
+
+    Any axis gives the same sphere, but OCCT can fill the wrong side of a loop
+    that crosses a pole.  Then the axis with its poles farthest from the loops
+    is used.
+    """
+
+    if face.surface.entity != "SPHERICAL_SURFACE" or not face.loops:
+        return SPHERE_AXES[0]
+    center, radius = _sphere_equation(face.surface)
+    chains = [
+        [topology.positions[vertex] for vertex in (*loop.vertices, loop.vertices[0])]
+        for loop in face.loops
+    ]
+
+    def clearance(axis: Point) -> float:
+        poles = (_add(center, _scale(axis, sign * radius)) for sign in (1.0, -1.0))
+        return min(
+            _segment_distance(pole, start, end)
+            for pole in poles
+            for chain in chains
+            for start, end in zip(chain, chain[1:])
+        )
+
+    if clearance(SPHERE_AXES[0]) > SPHERE_POLE_CLEARANCE * radius:
+        return SPHERE_AXES[0]
+    return max(SPHERE_AXES, key=clearance)
+
+
 def _emit_surface(
-    writer: _Writer, surface: FaceSurface, seam: Point | None = None
+    writer: _Writer,
+    surface: FaceSurface,
+    seam: Point | None = None,
+    sphere_axis: Point = SPHERE_AXES[0],
 ) -> str:
     """Emit the surface of one ``ADVANCED_FACE``.
 
@@ -5811,9 +5861,8 @@ def _emit_surface(
         )
     if surface.entity == "SPHERICAL_SURFACE":
         center, radius = _sphere_equation(surface)
-        # Any placement axis is a valid sphere parameterization; +Z keeps
-        # the emitted file deterministic and matches the loop classifier.
-        placement = _emit_placement(writer, center, (0.0, 0.0, 1.0))
+        # Any placement axis is a valid sphere parameterization.
+        placement = _emit_placement(writer, center, sphere_axis)
         return writer.add(
             "SPHERICAL_SURFACE",
             f"SPHERICAL_SURFACE('',{placement},{_real(radius)})",
@@ -6104,7 +6153,10 @@ def _emit_shell(
     face_refs: list[str] = []
     for face in topology.faces:
         surface_ref = _emit_surface(
-            writer, face.surface, _seam_reference(face, topology)
+            writer,
+            face.surface,
+            _seam_reference(face, topology),
+            _sphere_axis(face, topology),
         )
         bounds: list[str] = []
         if not face.loops and face.surface.entity == "SPHERICAL_SURFACE":
