@@ -165,6 +165,7 @@ each is the fixture twin of a stage-1 census recovery family):
 
 from __future__ import annotations
 
+import math
 import random
 import struct
 
@@ -246,6 +247,8 @@ VALID_VARIANTS = (
     # draws their segments, and the out-of-pool and coincident records
     # contribute nothing.
     "geometry-no-surface-polyline",
+    # An E5 body with two faces on a class-0xcc torus (#1197).
+    "geometry-e5-torus-cap",
     # Composite-law variants (G6 stage 2c/3d, #34): the identity law
     # decodes both forms; slanted quads, curve-entry loops and the
     # u16be no-repeat rule are the law's shapes.
@@ -469,6 +472,7 @@ GEOMETRY_VARIANTS = (
     "geometry-no-surface-points",
     "geometry-no-surface-curves",
     "geometry-no-surface-polyline",
+    "geometry-e5-torus-cap",
     "geometry-seebody-store",
     "geometry-xdoclink-store",
     "geometry-overshoot-tail",
@@ -3032,6 +3036,163 @@ def _no_surface_points_payload() -> bytes:
     return block + b"\x00" * 64 + b"".join(records)
 
 
+def _e5_ref(value: int) -> bytes:
+    return bytes((0x80 + value,)) if value < 0x80 else b"\x18" + struct.pack("<H", value)
+
+
+def _e5_refs(*values: int) -> bytes:
+    return bytes((0x80 + len(values),)) + b"".join(_e5_ref(value) for value in values)
+
+
+#: The bolt of ``_e5_torus_cap_payload``: shaft radius and length, major and
+#: minor radius of the head's torus, tube angle of the rim, phase of the seam.
+E5_CAP_SHAFT, E5_CAP_LENGTH = 4.0, 20.0
+E5_CAP_MAJOR, E5_CAP_MINOR = 0.5, 12.0
+E5_CAP_RIM_PHI, E5_CAP_PHASE = 2.0 * math.pi - 0.6, 0.4
+E5_CAP_POLE_PHI = math.pi + math.acos(E5_CAP_MAJOR / E5_CAP_MINOR)
+
+
+def _e5_torus_cap_payload(rim_shift: float = 0.0, pole_turns: int = 0) -> bytes:
+    """A bolt whose domed head is two faces on a class-0xcc torus (#1197).
+
+    The layout is the one measured on NewScrew: a shaft of two cylinder
+    faces, a disc below, a ring plane, and a head of two caps.  Each cap
+    names the torus itself and has three edges: a rim arc, keyed by the
+    0x97 arc of the ring plane, and two meridians that run down to the
+    pole, keyed by their own torus form.  The halves of one circle share
+    their p-curves, and the seam meridian has two forms one turn apart.
+    ``rim_shift`` moves the rim circle off the torus, and ``pole_turns``
+    makes the meridians reach the same pole by another way round the tube.
+    """
+    records: list[bytes] = []
+    ids = iter(range(200, 1000))
+
+    def add(record_class: int, payload: bytes) -> int:
+        record_id = next(ids)
+        records.append(
+            b"\xe5\x0d\x03"
+            + struct.pack("<HII", record_class, len(payload), record_id)
+            + payload
+        )
+        return record_id
+
+    def surface(record_class: int, *values: float) -> int:
+        return add(record_class, b"\x80" + struct.pack(f"<{len(values)}d", *values))
+
+    def pcurve(surface_id: int, *values: float) -> int:
+        return add(0x0096, _e5_refs(surface_id) + struct.pack("<6d", *values))
+
+    major, minor = E5_CAP_MAJOR, E5_CAP_MINOR
+    rim_radius = major + minor * math.cos(E5_CAP_RIM_PHI)
+    v_rim = minor * E5_CAP_RIM_PHI
+    v_pole = minor * (E5_CAP_POLE_PHI + 2.0 * math.pi * pole_turns)
+    frame = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+    unbounded = (1.0, 1.0, -1e6, 1e6, -1e6, 1e6)
+    bottom = surface(0x00C8, 0.0, 0.0, 0.0, *frame, *unbounded)
+    ring = surface(0x00C8, 0.0, 0.0, E5_CAP_LENGTH, *frame, *unbounded)
+    shaft = surface(
+        0x00C9, 0.0, 0.0, 0.0, *frame, E5_CAP_SHAFT,
+        0.0, 2.0 * math.pi * E5_CAP_SHAFT, 0.0, E5_CAP_LENGTH, 1.0, 1.0,
+    )  # fmt: skip
+    limits = (0.0, 2.0 * math.pi, E5_CAP_POLE_PHI, E5_CAP_RIM_PHI)
+    torus = surface(
+        0x00CC,
+        0.0, 0.0, E5_CAP_LENGTH + minor * math.sin(E5_CAP_RIM_PHI),
+        1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, -1.0,
+        major, minor, *limits, *limits, major, minor, 0.0,
+    )  # fmt: skip
+    vertices = [next(ids) for _ in range(7)]
+    foot_a, foot_b, neck_a, neck_b, rim_a, rim_b, pole = vertices
+    phase = E5_CAP_PHASE
+
+    def edge(curve: int, form: int, ends: tuple, values: tuple) -> int:
+        """One edge-use: both parameter records key the curve and one form."""
+        parameters = [
+            add(
+                0x000E,
+                _e5_refs(curve, form)
+                + struct.pack("<I", 2)
+                + struct.pack("<dI", value, 1) * 2,
+            )
+            for value in values
+        ]
+        return add(0x00FF, _e5_refs(curve, *ends, *parameters) + b"\x21")
+
+    def circle(plane: int, form: int, radius: float, first: int, second: int, x=0.0):
+        """The plane's 0x97 arc and the two halves of its circle."""
+        arc = add(
+            0x0097,
+            _e5_refs(plane)
+            + struct.pack(
+                "<7d", x, 0.0, 0.0, radius,
+                radius * phase, radius * (phase + 2.0 * math.pi), 1.0,
+            ),
+        )  # fmt: skip
+        curve = add(0x00C0, _e5_refs(arc, form) + b"\x00" * 8)
+        turns = [radius * (phase + step * math.pi) for step in range(3)]
+        return arc, (
+            edge(curve, arc, (first, second), (turns[0], turns[1])),
+            edge(curve, arc, (second, first), (turns[1], turns[2])),
+        )
+
+    def line(ends: tuple, values: tuple, *forms: int) -> int:
+        curve = add(0x00C0, _e5_refs(*forms) + b"\x00" * 8)
+        return edge(curve, forms[0], ends, values)
+
+    along = (E5_CAP_SHAFT * phase, E5_CAP_SHAFT * (phase + math.pi))
+    foot_form = pcurve(shaft, 0.0, 0.0, 1.0, 0.0, *along)
+    neck_form = pcurve(shaft, 0.0, E5_CAP_LENGTH, 1.0, 0.0, *along)
+    foot_arc, foot = circle(bottom, foot_form, E5_CAP_SHAFT, foot_a, foot_b)
+    neck_arc, neck = circle(ring, neck_form, E5_CAP_SHAFT, neck_a, neck_b)
+    rim_form = pcurve(
+        torus, 0.0, v_rim, 1.0, 0.0, -major * (phase + math.pi), -major * phase
+    )
+    rim_arc, rim = circle(ring, rim_form, rim_radius, rim_a, rim_b, rim_shift)
+
+    walls = [
+        pcurve(shaft, E5_CAP_SHAFT * angle, 0.0, 0.0, 1.0, 0.0, E5_CAP_LENGTH)
+        for angle in (phase, phase + 2.0 * math.pi, phase + math.pi)
+    ]
+    wall_a = line((foot_a, neck_a), (0.0, E5_CAP_LENGTH), walls[0], walls[1])
+    wall_b = line((foot_b, neck_b), (0.0, E5_CAP_LENGTH), walls[2])
+    # The torus axis points down, so its angle runs against the plane's.
+    domes = [
+        pcurve(torus, -major * angle, 0.0, 0.0, 1.0, v_pole, v_rim)
+        for angle in (phase, phase + 2.0 * math.pi, phase + math.pi)
+    ]
+    dome_a = line((rim_a, pole), (v_rim, v_pole), domes[0], domes[1])
+    dome_b = line((rim_b, pole), (v_rim, v_pole), domes[2])
+
+    def face(surface_id: int, *loops: tuple) -> int:
+        loop_ids = [
+            add(0x0209, _e5_refs(*loop) + b"\x00" * (7 + 3 * len(loop)))
+            for loop in loops
+        ]
+        return add(0x0000, _e5_refs(surface_id, *loop_ids) + b"\x01\x00")
+
+    faces = (
+        face(shaft, (foot_form, foot[0], walls[2], wall_b,
+                     neck_form, neck[0], walls[0], wall_a)),
+        face(shaft, (foot_form, foot[1], walls[2], wall_b,
+                     neck_form, neck[1], walls[1], wall_a)),
+        face(torus, (domes[0], dome_a, domes[2], dome_b, rim_form, rim[0])),
+        face(torus, (domes[2], dome_b, domes[1], dome_a, rim_form, rim[1])),
+        face(bottom, (foot_arc, foot[0], foot_arc, foot[1])),
+        face(ring, (rim_arc, rim[0], rim_arc, rim[1]),
+             (neck_arc, neck[0], neck_arc, neck[1])),
+    )  # fmt: skip
+    body = add(
+        0x0008,
+        _e5_refs(*faces)
+        + bytes((0x80 + len(faces),))
+        + b"\x01\x00"
+        + b"\xff\xff" * (len(faces) + 1),
+    )
+    add(0x0001, _e5_refs(body))
+    block = storage_property_block(b"CATPrtCont", b"CATContainer")
+    return block + b"\x00" * 64 + b"".join(records)
+
+
 def _curve_record(family: int, payload: bytes, length: int | None = None) -> bytes:
     """One ``33 3X`` record behind its 7-B header (BR3 C1 layout)."""
     declared = len(payload) if length is None else length
@@ -3131,6 +3292,8 @@ def _geometry_payload(variant: str) -> bytes:
         return _no_surface_points_payload()
     if variant == "geometry-no-surface-curves":
         return _no_surface_curves_payload()
+    if variant == "geometry-e5-torus-cap":
+        return _e5_torus_cap_payload()
     if variant == "geometry-no-surface-polyline":
         return _no_surface_polyline_payload()
     if variant in ("geometry-seebody-store", "geometry-seebody-composite"):

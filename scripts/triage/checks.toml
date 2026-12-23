@@ -703,6 +703,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_issue813_last_two_parts.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_n470_small_families.py"
 args = ["--check"]
 corpus_free = true
