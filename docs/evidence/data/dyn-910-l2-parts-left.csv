@@ -1,0 +1,99 @@
+sha12,name,group,form,faces,reference_planes,axis_system_planes,other_faces,verdict,note
+03212512bd13,SP02_BETA_Support-Servo-Para.CATPart,fillets (#1237),,,,,,has a fix,read by the fillet laws of dyn-909
+8497f19a04c4,cachete_soporte_mirror.CATPart,framed B-rep (#1203),,,,,,open,its faces are in framed records that no route reads (dyn-896)
+01bd888df54c,CAASddCreatePlate.CATPart,looked at again here,"framed, no ids",252,252,0,0,negative,the planes of a grid; the plate is not made yet
+05fe6c233d50,CAAV5V6ExtCombinedCurve.CATPart,looked at again here,"framed, no ids",3,3,0,0,negative,"two extrusion records that no face names, for a combined curve"
+17aee4b024b1,BENDABLE-PIPE-BW-4in.CATPart,looked at again here,E5,13,7,6,0,negative,"axis systems, planes and lines of a catalog pipe, with no body"
+1cb43c32e512,Sample_Part.CATPart,looked at again here,E5,9,3,6,0,negative,axis systems and points
+258b2f1b47a8,piston_wireframe.CATPart,looked at again here,E5,4,4,0,0,negative,points and lines of a wireframe
+3590d6f9f029,WELD-W1.CATPart,looked at again here,"framed, no ids",17,11,6,0,negative,"axis systems, planes and lines of a catalog weld, with no body"
+3b9452edecb4,CAASfdCreatePlate.CATPart,looked at again here,"framed, no ids",252,252,0,0,negative,the planes of a grid; the plate is not made yet
+4e8feabe34c9,WT15x54.CATPart,looked at again here,"framed, with ids",4,4,0,0,negative,"the sketch of a steel section, with no face on it"
+540d2d33d9e9,gsd_analytic_elements.CATPart,looked at again here,"framed, no ids",7,7,0,0,negative,"two points, a line, an offset plane and an axis system"
+550e4e2673be,511.000_NOTE A.CATPart,looked at again here,"framed, no ids",3,3,0,0,negative,"points, short lines and more planes that no face names"
+61765d51d3d7,BENDABLE-PIPE-BW-4in.CATPart,looked at again here,E5,13,7,6,0,negative,"axis systems, planes and lines of a catalog pipe, with no body"
+65564a9bbcaf,WT18x179.5.CATPart,looked at again here,"framed, with ids",4,4,0,0,negative,"the sketch of a steel section, with no face on it"
+67b37d06c40d,negative_empty_surface_imported.CATPart,looked at again here,"framed, no ids",3,3,0,0,negative,an empty set with one line
+7bd0eeed0006,grid.CATPart,looked at again here,early chain,6,6,0,0,negative,three offset planes and their intersection lines
+853788c3cb1f,WT15x54.CATPart,looked at again here,"framed, with ids",4,4,0,0,negative,"the sketch of a steel section, with no face on it"
+8b4ff4016014,rod_wireframe.CATPart,looked at again here,E5,5,5,0,0,negative,points and lines of a wireframe
+94c525cd7c08,CAAAxisSystemBRep.CATPart,looked at again here,E5,8,5,3,0,negative,"an axis system, a plane and the lines of a sketch"
+989d1329852d,WELD-W1.CATPart,looked at again here,E5,17,11,6,0,negative,"axis systems, planes and lines of a catalog weld, with no body"
+9fa8cb5a11b7,WT18x179.5.CATPart,looked at again here,"framed, with ids",4,4,0,0,negative,"the sketch of a steel section, with no face on it"
+b1f88de57714,WELD-W1.CATPart,looked at again here,E5,17,11,6,0,negative,"axis systems, planes and lines of a catalog weld, with no body"
+b859a61d1ab6,550.000_NOTE A.CATPart,looked at again here,"framed, no ids",3,3,0,0,negative,nothing else
+be3ff6914600,WT15x54.CATPart,looked at again here,"framed, with ids",4,4,0,0,negative,"the sketch of a steel section, with no face on it"
+d6aa6e71a25e,curva_ejemplo.CATPart,looked at again here,"framed, with ids",10,10,0,0,negative,one spline with its points and planes
+e1cef8ab71c5,C10x15.3.CATPart,looked at again here,"framed, with ids",4,4,0,0,negative,"the sketch of a steel section, with no face on it"
+e7bc62593f30,BENDABLE-PIPE-BW-2in.CATPart,looked at again here,E5,13,7,6,0,negative,"axis systems, planes and lines of a catalog pipe, with no body"
+e87d1693be70,BENDABLE-PIPE-BW-4in.CATPart,looked at again here,"framed, no ids",13,7,6,0,negative,"axis systems, planes and lines of a catalog pipe, with no body"
+ed72c188c83a,CAAInfReadDocument.CATPart,looked at again here,E5,3,3,0,0,negative,nothing else
+5983e0b638d3,PadFillet.CATPart,no geometry found (#810),,,,,,waits for the owner,"gets a mesh from the laws of dyn-909, which were written for another part"
+6f71ac5eba3f,CAA-Rod-Part.CATPart,no geometry found (#810),,,,,,waits for the owner,
+740a5d6654eb,fou.CATPart,no geometry found (#810),,,,,,waits for the owner,
+ca047ae9ad9e,CAAPriPocket.CATPart,no geometry found (#810),,,,,,waits for the owner,
+cab3b6f2e49a,CAAMaiUdfForMfgHoleInstance.CATPart,no geometry found (#810),,,,,,waits for the owner,
+d796a8d724e5,HEA120.CATPart,no geometry found (#810),,,,,,waits for the owner,
+e0bacb7ff69e,CAAMaiToolPathCustomization.CATPart,no geometry found (#810),,,,,,waits for the owner,
+e2e24efd2331,CAAMaiUdfForMfgHoleTemplate.CATPart,no geometry found (#810),,,,,,waits for the owner,
+230b0591fc55,dummy.CATPart,not a CATIA file,none,,,,,negative,a short text file
+521f08e35ad8,fpb_assy_v3.CATPart,not a CATIA file,none,,,,,negative,a short text file
+6cab134d4405,MyTextDocCheck.CATPart,not a CATIA file,none,,,,,negative,a short text file
+bafb33e5c3b0,test_tolerence.CATPart,not a CATIA file,none,,,,,negative,a web page saved under this name
+bad44bdf52f5,PalmDown5motors2.CATPart,one degenerate facet (PalmDown5motors2),composite store,,,,,waits for the owner,triangles 187180; of zero area 0; manifold true; open edges 28; counted as degenerate 1: loop 47132 47132 47117 of the record 0x49 of 2 triangles at byte 217075157; other triangles on its edge 2
+00198dd9de8c,attribut.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+0689ff98ac25,test_tolerence.CATPart,only reference planes (dyn-825),E5,4,4,,0,negative,
+0cc0a1d76bd7,CAACombinedCurveWithBackup.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+15930c8204f1,skeleton.CATPart,only reference planes (dyn-825),E5,6,6,,0,negative,
+1d97a49d80ed,CAAExtendedCombinedCurve.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+208612794397,Line_FixCst.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+20eb19887c72,CAAMmrBRepScanServices_P1.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+2d2548d77191,PIPE-BW-2in.CATPart,only reference planes (dyn-825),E5,7,7,,0,negative,
+2fb90153f6db,CAAMmrApplMecImport_RepFeatOrg.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+2ffd6590fa1d,driver_wireframe.CATPart,only reference planes (dyn-825),E5,5,5,,0,negative,
+390a16fc93a8,AutoAccessAPI_SubBranch1Part.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+396483c4a9f7,CAAMmrFreezeInternalCopy.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+3a6238219bc6,TypedPartforBKTAutomation.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+3ad183e920ca,CAAMmrApplMecImport_RepFeatCopied.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+3ae4e86ff118,fix_wireframe.CATPart,only reference planes (dyn-825),E5,4,4,,0,negative,
+3c6ea0125d02,Part3.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+3e1d955acc86,Part4.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+40120449192b,CAAPstBrowsePstPart.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+4302e0c5b1bc,Part1.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+471bd72ce5bf,Part3.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+498edddda534,BEAM.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+51ea9ac1fe6b,CAAUdfModel.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+53565372e0c5,CAAMmrImportWithClientId_Org.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+54b043d4e188,Multi-branchable3.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+57681043979c,CAACombinedCurve.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+599fff1393e6,PartKIN_1.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+62285a3cb849,PartForCylindrical.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+68e0d8f65fba,Skeletton.CATPart,only reference planes (dyn-825),E5,4,4,,0,negative,
+6bede1b93aed,AutoAccessAPI_Branch2Part.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+731c6b5f3f20,CAAPstPrdProperties_Part.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+8769068a0d45,CAAGsiStart.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+a15e5740918d,W10x30.CATPart,only reference planes (dyn-825),E5,4,4,,0,negative,
+ad63afb7217c,L8x6x1.CATPart,only reference planes (dyn-825),E5,4,4,,0,negative,
+b9fb2b8b3cd2,AutoAccessAPI_Branch1Part.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+be1be7cc8c68,Part5.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+bea9f4f6bfe7,PartKIN_2.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+bfe200216bef,CAAUdfModelWithInstances.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+c207374d6def,CAACombinedCurveWithBackup2.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+c5156549c72b,PartLathe_ToolMotion.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+d3f026591b43,Part1.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+d4115ad2bdeb,CAAMmrPartCopy_Comp1.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+ea83b6478b65,SP02_BETA_Support-Module-Elec.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+f3862d22fd90,Multi-branchable2.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+fab1f40d1070,CAAMmrImportWithClientId_Copies.CATPart,only reference planes (dyn-825),E5,3,3,,0,negative,
+89fad3db7102,NewScrew.CATPart,torus caps (#1201),,,,,,has a fix,"NewScrew, read by the torus cap of dyn-896"
+002e03ea0325,CAACafSearch.CATPart,"control, passes L2",E5,25,8,0,17,has bounded faces,
+026d67260073,_NPart#308450.CATPart,"control, passes L2","framed, no ids",11,3,0,8,has bounded faces,
+06df2565c259,version_fta_v1_scaffold.CATPart,"control, passes L2","framed, no ids",23,8,0,15,has bounded faces,
+084841b3a206,CAAPstPad1_1.CATPart,"control, passes L2",early chain,7,3,0,4,has bounded faces,
+0dbe12085caa,Deck_014.1.CATPart,"control, passes L2","framed, with ids",10,3,0,7,has bounded faces,
+118170412e86,pd_multibody_booleans.CATPart,"control, passes L2","framed, no ids",67,11,0,56,has bounded faces,
+221df959a653,SP02_ALPHA_RETREINT.CATPart,"control, passes L2",E5,15,4,0,11,has bounded faces,
+2e1684b0e046,CAAGsiCreateJoinSurface.CATPart,"control, passes L2",early chain,7,5,0,2,has bounded faces,
+2f59686f3623,BranchableBundleSegment41.CATPart,"control, passes L2","framed, with ids",12,7,0,5,has bounded faces,
+7defbc3a9392,Jack_Frame.CATPart,"control, passes L2",E5,216,3,0,213,has bounded faces,
+c807a7adb074,CAAPriPad.CATPart,"control, passes L2",early chain,13,3,0,10,has bounded faces,

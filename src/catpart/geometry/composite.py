@@ -233,9 +233,11 @@ from __future__ import annotations
 
 import bisect
 import dataclasses
+import heapq
 import itertools
 import math
 import os
+import re
 import struct
 
 from catpart.geometry.errors import ExportError
@@ -252,7 +254,7 @@ from catpart.geometry.facets import (
     read_counts,
 )
 from catpart.geometry import mesh
-from catpart.geometry.mesh import EdgeGuard, loop_area, mesh_area
+from catpart.geometry.mesh import EdgeGuard, edge_key, edge_uses, loop_area, mesh_area
 from catpart.geometry.vote import (
     WidthCandidate,
     dup_pin_map as _dup_pin_map,
@@ -1123,6 +1125,132 @@ def _parse_escaped_extended_records(data, lo, hi, hdrs, element_count, elements,
     return records, tried
 
 
+def _readings_at(data, o: int, stop: int, element_count: int):
+    """Every record that the bytes at ``o`` can be, ending at or before ``stop``.
+
+    The four low bits of the marker say what the record has: independent
+    triangles (1), strips (2), polygons (4) and a normal (8). Each count of the
+    header, and of the table, is a u8 or ``ff`` and a u32le.
+    """
+    mk = data[o + 1]
+    p = o + 2
+    head = []
+    for bit in (1, 2, 4):
+        value = 0
+        if mk & bit:
+            if p + 5 > stop:
+                return
+            value, p = read_count(data, p)
+        head.append(value)
+    ty, b3, b4 = head
+    base = p + 5 + (12 if mk & 8 else 0)
+    if base > stop or data[p] != 0xFF:
+        return
+    n = int.from_bytes(data[p + 1 : p + 5], "little")
+    normal = struct.unpack("<fff", data[p + 5 : p + 17]) if mk & 8 else None
+    k = b3 + b4
+    if k > stop - base or 3 * ty > n or n > stop - base:
+        return
+    tables = []
+    read = read_counts(data, base, k, stop)
+    if read is not None:
+        tables.append((tuple(read[0]), base + read[1]))
+    if k and base + 2 * k <= stop:
+        tables.append((struct.unpack_from(f">{k}H", data, base), base + 2 * k))
+    widths = (1, 2, 3) if element_count > 65_535 else (1, 2)
+    for counts, start in tables:
+        if n != 3 * ty + sum(counts):
+            continue
+        for width in widths[: 1 if n == 0 else None]:
+            end = start + width * n
+            if end > stop:
+                break
+            refs = tuple(read_refs(data, start, n, width, False))
+            if refs_oob(refs, element_count):
+                continue
+            yield ExtendedFacetRecord(o, mk, ty, b3, b4, counts, refs, end, normal, width)
+
+
+#: What stands before the first facet record of a store: ``02 0a`` and the
+#: number of records, a u8 or ``ff`` and a u32le.
+FACET_COUNT_RE = re.compile(rb"\x02\x0a(?:([\x01-\xfe])|\xff(.{4}))(?=\x01[\x40-\x4f])", re.S)
+
+
+def _tile_records(data, start: int, stop: int, exact, element_count: int):
+    """The one way to read ``data[start:stop]`` as records, or ``None``.
+
+    With ``exact`` as ``None`` the records fill the bytes to the last one. A
+    number there says how many records there are, and the bytes after them have
+    to be the ones that close the list (``X0 04``).
+    """
+    budget = 4 * (stop - start)
+    chains = {(start, 0): [()]}
+    pending = [(start, 0)]
+    found = []
+    while pending:
+        o, used = state = heapq.heappop(pending)
+        ways = chains.pop(state)
+        if o == stop if exact is None else used == exact:
+            if exact is None or (o + 1 < stop and data[o] & 0x0F == 0 and data[o + 1] == 4):
+                found += ways
+            continue
+        if o + 7 > stop or data[o] != 1 or data[o + 1] & 0xF0 != 0x40:
+            continue
+        for record in _readings_at(data, o, stop, element_count):
+            budget -= len(record.refs)
+            if budget < 0:
+                return None
+            key = (record.end, used + 1)
+            if key not in chains:
+                chains[key] = []
+                heapq.heappush(pending, key)
+            chains[key] += [(way, record) for way in ways[:2]]
+    if len(found) != 1:
+        return None
+    records = []
+    way = found[0]
+    while way:
+        way, record = way
+        records.append(record)
+    return records[::-1]
+
+
+def _records_declared(data, lo: int, hi: int, spans, element_count: int):
+    """The records that the count of the file asks for and no reader took (#1241).
+
+    The records of a store stand one after the other, and their number stands
+    before the first one. When the readers above leave bytes between two
+    records, before the first or after the last, those bytes have to be the
+    missing records, all of them, and in one way only. If not, nothing changes.
+    """
+    spans = sorted(spans)
+    if not spans:
+        return []
+    for m in FACET_COUNT_RE.finditer(data, lo, min(spans[0][0] + 2, hi)):
+        declared = m[1][0] if m[1] else int.from_bytes(m[2], "little")
+        at = m.end()
+        if at > spans[0][0] or declared < len(spans):
+            continue
+        missing = []
+        for start, end in spans:
+            if start > at:
+                tiled = _tile_records(data, at, start, None, element_count)
+                if tiled is None:
+                    break
+                missing += tiled
+            at = max(at, end)
+        else:
+            left = declared - len(spans) - len(missing)
+            if left > 0:
+                tiled = _tile_records(data, at, hi, left, element_count)
+                if tiled is None:
+                    continue
+                missing += tiled
+            if left >= 0:
+                return [record for record in missing if record.refs]
+    return []
+
+
 def _span_reach(spans):
     """The spans' starts in order, and the furthest end up to each."""
     ordered = sorted(spans)
@@ -1301,6 +1429,10 @@ def parse_extended_facet_records(
     on the plane of the stored normal. It is the last resort: a reading that
     ends on a header, or before the next one with the same proof, stays, and
     it must not cover a header that starts a record of its own.
+
+    #1241 (docs/evidence/2026-12-23-dyn-922-open-shells.md): the file
+    says how many records the store has. The records that this function and
+    ``shipped_spans`` do not hold are read last, by :func:`_records_declared`.
     """
     records = []
     candidates = 0
@@ -1571,6 +1703,11 @@ def parse_extended_facet_records(
     )
     if escaped:
         records = sorted(records + escaped, key=lambda r: r.offset)
+    if element_count is not None:
+        spans = [*shipped_spans, *((r.offset, r.end) for r in records)]
+        declared = _records_declared(data, lo, hi, spans, element_count)
+        if declared:
+            records = sorted(records + declared, key=lambda r: r.offset)
     return records, candidates + escaped_candidates
 
 
@@ -1787,7 +1924,9 @@ class _FaceTracker:
         return face_id
 
 
-def _e0b_dup_pin(elements, points, written_rank, dropped, triangles, *, track_faces=False):
+def _e0b_dup_pin(
+    elements, points, written_rank, dropped, triangles, *, track_faces=False, face_ids=None
+):
     """The dup-pin weld, evaluated PER LOOP behind a mesh guard
     (2026-11-18, #34).
 
@@ -1865,7 +2004,7 @@ def _e0b_dup_pin(elements, points, written_rank, dropped, triangles, *, track_fa
         resolved = [pin.get(r, r) for r in loop]
         if normal is not None:
             status, _dev = _loop_plane_status(resolved, normal, elements)
-            if status != "coplanar":
+            if status != "coplanar" and not _pins_on_plane(loop, pin, normal, elements):
                 refused += 1
                 continue
         tris, deg = _loop_triangles(
@@ -1901,8 +2040,14 @@ def _e0b_dup_pin(elements, points, written_rank, dropped, triangles, *, track_fa
         # edge the candidate loop would push past two uses rejects the
         # whole loop (no partial weld).
         if not guard.admit(tris):
-            refused += 1
-            continue
+            rest = None
+            if normal is None:
+                welds = (welded_triangles, welded_faces if track_faces else None)
+                rest = _without_shared_folds(guard, [(triangles, face_ids), welds], tris)
+            if rest is None:
+                refused += 1
+                continue
+            tris = rest
         welded_triangles += tris
         if track_faces:
             welded_faces += [rec_id] * len(tris)
@@ -1918,6 +2063,80 @@ def _e0b_dup_pin(elements, points, written_rank, dropped, triangles, *, track_fa
     if track_faces:
         result["tri_face_ids"] = welded_faces
     return result
+
+
+def _pins_on_plane(loop, pin, normal, elements) -> bool:
+    """Whether the pins of a loop hold when a stored point is off its plane.
+
+    The plane of the record is there to prove the pins. A point that the file
+    stores needs no proof, and it can be a little off the plane (#1241). So the
+    pins have to be on one plane with three stored points of the loop or more.
+    """
+    pins = [pin[r] for r in loop if r in pin]
+    if _loop_plane_status(pins, normal, elements)[0] != "coplanar":
+        return False
+    stored = {r for r in loop if r not in pin}
+    on_plane = [
+        r
+        for r in stored
+        if _loop_plane_status([pins[0], r], normal, elements)[0] == "coplanar"
+    ]
+    return len(on_plane) >= 3
+
+
+def _without_shared_folds(guard, meshes, candidate):
+    """What is left of ``candidate`` when the folds in its way go (#1241).
+
+    Two curved faces can both have the flat sliver between three points of the
+    edge that they share, one seen from each side. A triangle and its turned
+    copy are a fold with nothing inside, and they fill the edges that the next
+    face needs. Without them the faces meet along the chord. The folds that
+    touch an edge with too many uses go, in ``candidate`` and in ``meshes``, the
+    lists of triangles placed so far, each with its list of faces or ``None``.
+    That happens only when the rest of ``candidate`` then fits, and it comes
+    back admitted by ``guard``.
+    """
+    full = {
+        edge for edge, n in edge_uses(candidate).items() if guard.uses.get(edge, 0) + n > 2
+    }
+
+    def touches(a, b, c):
+        return edge_key(a, b) in full or edge_key(b, c) in full or edge_key(c, a) in full
+
+    placed = [
+        (m, i, t)
+        for m, (triangles, _faces) in enumerate(meshes)
+        for i, t in enumerate(triangles)
+        if touches(*t)
+    ]
+    waiting: dict[tuple[int, int, int], list] = {}
+    folds = []
+    for unit in [(-1, i, t) for i, t in enumerate(candidate)] + placed:
+        a, b, c = unit[2]
+        turned = waiting.get(_from_least(c, b, a))
+        if turned:
+            folds += [turned.pop(), unit]
+        else:
+            waiting.setdefault(_from_least(a, b, c), []).append(unit)
+    own = {i for m, i, _t in folds if m < 0}
+    rest = [t for i, t in enumerate(candidate) if i not in own]
+    if not folds or not rest:
+        return None
+    gone = [t for m, _i, t in folds if m >= 0]
+    guard.unfold(gone)
+    if not guard.admit(rest):
+        guard.fold(gone)
+        return None
+    for m, i in sorted(((m, i) for m, i, _t in folds if m >= 0), reverse=True):
+        for column in meshes[m]:
+            if column is not None:
+                del column[i]
+    return rest
+
+
+def _from_least(a: int, b: int, c: int) -> tuple[int, int, int]:
+    """The triangle from its least vertex on, with the same winding."""
+    return min((a, b, c), (b, c, a), (c, a, b))
 
 
 def _triangulate(
@@ -2137,6 +2356,12 @@ def _triangulate(
             # is declined as a whole exactly as before.
             extended_filtered += rec_degenerate
             accepted = bool(rec_triangles) and guard.admit(rec_triangles)
+        if not accepted and rec.normal is None:
+            rest = _without_shared_folds(
+                guard, [(triangles, tri_face_ids if track_faces else None)], rec_triangles
+            )
+            if rest is not None:
+                rec_triangles, accepted = rest, True
         if accepted:
             triangles += rec_triangles
             if track_faces:
@@ -2234,6 +2459,7 @@ def _triangulate(
                 dropped,
                 triangles,
                 track_faces=True,
+                face_ids=tri_face_ids,
             )
         else:
             # The default call stays exactly the historical one (its

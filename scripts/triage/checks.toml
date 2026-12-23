@@ -710,6 +710,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn894_n1191_walls.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn895_clean_store_dedup.py"
 args = ["--check"]
 corpus_free = true
@@ -732,6 +739,41 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/build_dyn905_facet_repair.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn907_n445_extrusions.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn909_e5_laws.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn910_l2_parts_left.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn911_left_handed_frames.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn915_e5_sweeps.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
@@ -770,6 +812,13 @@ script = "scripts/triage/build_dyn921_stored_patches.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn927_fit_proof.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
 status = "green"
 
 [[check]]
@@ -1358,6 +1407,13 @@ script = "scripts/triage/dyn890_nested_solids.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn922_open_shells.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
 status = "green"
 
 [[check]]

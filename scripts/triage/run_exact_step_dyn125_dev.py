@@ -42,7 +42,7 @@ DEFAULT_LOCK = Path("/tmp/catpart-corpus-run.lock")
 EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88cf6b91d11b164"
 EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "dd6fb833d88156aa78bf0ed8be243ec8ffdd940ebec577d103a76abbfa683990",
-    "scripts/triage/exact_step_emitter.py": "533340dc34766c0f5681aa77495249db190272e33a27b6da391fbd049dbb4c6f",
+    "scripts/triage/exact_step_emitter.py": "350dbe5b3aa9a9731ff1f7d3688d16f6827e5b74b1f9ea48fbafd1ebc24f6480",
     "scripts/triage/exact_step_validate.py": "829bd4b8a156fdeb2e594afcc1b0138598f6567c129f159fe68021a7eefee118",
     "src/catpart/brep/exact_types.py": "31095fa0e90218577beaa2a3b2e33291a9e7b27b242181dcbc740b487c7a97bc",
 }
