@@ -16,8 +16,18 @@ below the cut of its shortlist. Should the search try every axis?
 ## Method and reproduce
 
 `n427_torus_deep_seed.py` takes the two faces from the census of dyn-127. It
-starts the fit from every axis, as a deeper search would, and keeps the best torus.
-Then it compares this torus with the facets, and not only with the vertices.
+starts the fit from every axis and every seed that `fit_torus_group` has, as a
+deeper search would. Of the tori that pass the vertices, it keeps the one nearest to
+the facets, so a real torus cannot hide behind another one. Then it compares this
+torus with the facets, and not only with the vertices.
+
+**Positive control** (added on 2026-12-23, after the review of #1219 by Neon). The
+first version of the script did not find a real torus patch away from the origin, so
+its negative result had no support. `tests/test_n427_torus_deep_seed.py` gives it a
+patch of 60° by 60° with radii of 10 and 2 mm, at the origin and at (300, -120, 75),
+with the right axis, a wrong one and none. The search finds it in all of them, and its
+facets turn less than 15°. The two faces were measured again with this search, and
+the conclusion is the same.
 
 ```sh
 python scripts/triage/n427_torus_deep_seed.py --measure --corpus-root CORPUS
@@ -30,12 +40,12 @@ python scripts/triage/n427_torus_deep_seed.py --check
 
 | part | face | vertices | best torus, major and minor radius | farthest vertex | farthest facet middle | least turn of a facet |
 |---|---:|---:|---|---:|---:|---:|
-| `96a08dd2f098` | 14 | 13 | 3.5 and 0.5 mm | 2.685e-05 mm | 0.3988 mm | 89.22° |
-| `9b8fc438a6cc` | 12 | 13 | 3.5 and 0.5 mm | 2.685e-05 mm | 0.3988 mm | 89.22° |
+| `96a08dd2f098` | 14 | 13 | 3.499 and 0.5001 mm | 3.963e-05 mm | 0.3984 mm | 88.82° |
+| `9b8fc438a6cc` | 12 | 13 | 3.499 and 0.5001 mm | 3.963e-05 mm | 0.3984 mm | 88.82° |
 
 The face is almost flat: a plane is 0.01217 mm from its farthest vertex. Its
 vertices are on two arcs, and the best torus has one arc on each side of its tube.
-So every facet crosses the tube through the middle, at a right angle to the
+So every facet crosses the tube through the middle, almost at a right angle to the
 surface. Both files are samples of bent sheet metal, and the face looks like the
 edge of a sheet at a bend. That last point is a reading of the shape, not a
 measurement.

@@ -48,37 +48,58 @@ def census() -> list[tuple[str, int, int]]:
 
 
 def compare(vertices, group, axes) -> tuple[float, ...]:
-    """The best torus from any axis, against the vertices and the facets."""
+    """The best torus from any start, against the vertices and the facets.
+
+    The starts are every axis with every seed that ``fit_torus_group`` has: the
+    centroid, the rows of the mesh and the scan for the circle of the tube.  Of the
+    tori that pass the vertices, the one nearest to the facets counts, so a real
+    torus cannot hide behind another one.  A triangle with no area has no side.
+    """
     from catpart.brep import surface_fit as fit
+    from catpart.brep.stored_surfaces import StoredSurface
 
     triangles, _refs = fit._group_triangles(vertices, group)
+    triangles = [t for t in triangles if fit._unit(fit._triangle_cross(t)) is not None]
     points = fit._unique_points(triangles)
     middle = fit._centroid(points)
     centered = [fit._sub(point, middle) for point in points]
+    starts = []
+    own = fit._torus_axis_seeds(centered, triangles, ())
+    for axis in dict.fromkeys((*fit._expand_axis_pool(axes, True), *own)):
+        starts.append((axis, None))
+        starts += [(axis, seed) for seed in fit._torus_ring_seeds(centered, axis)]
+    for axis, origin, _major, _minor in fit._torus_tube_circle_seeds(centered, triangles, middle):
+        recovered = fit._torus_variable_projection(centered, axis, origin)
+        if recovered is not None:
+            starts.append(recovered)
+
+    def against_facets(torus) -> tuple[float, float]:
+        """The least turn of a facet, and the farthest middle of one."""
+        center = fit._add(torus.center, middle)
+        sizes = {"major_radius": torus.major_radius, "minor_radius": torus.minor_radius}
+        surface = StoredSurface("TOROIDAL_SURFACE", center, torus.axis, sizes)
+        turns, gaps = [], []
+        for triangle in triangles:
+            facet = fit._unit(fit._triangle_cross(triangle))
+            normals = [normal for point in triangle if (normal := surface.normal(point))]
+            turns += [
+                math.degrees(math.acos(min(1.0, abs(fit._dot(facet, normal)))))
+                for normal in normals
+            ]
+            gaps.append(surface.distance(fit._centroid(list(triangle))))
+        return min(turns), max(gaps)
+
     found = []
-    for axis in fit._expand_axis_pool(axes, True):
-        torus = fit._torus_candidate(centered, triangles, axis, middle, lm_points=centered)
+    for axis, seed in starts:
+        torus = fit._torus_candidate(
+            centered, triangles, axis, middle, lm_points=centered, circle_seed=seed
+        )
         if torus is not None:
-            found.append(torus)
-    torus = min(found, key=lambda candidate: candidate.max_mm)
-
-    def spoke(point) -> tuple[float, ...]:
-        """From the centre circle of the tube to the point."""
-        delta = fit._sub(fit._sub(point, middle), torus.center)
-        height = fit._dot(delta, torus.axis)
-        flat = fit._sub(delta, fit._scale(torus.axis, height))
-        return fit._sub(delta, fit._scale(fit._unit(flat), torus.major_radius))
-
-    turns, gaps = [], []
-    for triangle in triangles:
-        facet = fit._unit(fit._triangle_cross(triangle))
-        cosines = (abs(fit._dot(facet, fit._unit(spoke(point)))) for point in triangle)
-        turns += [math.degrees(math.acos(min(1.0, cosine))) for cosine in cosines]
-        center = tuple(sum(point[i] for point in triangle) / 3.0 for i in range(3))
-        gaps.append(abs(fit._norm(spoke(center)) - torus.minor_radius))
+            found.append((torus, *against_facets(torus)))
+    torus, turn, gap = min(found, key=lambda item: (max(item[0].max_mm, GATE_MM), item[2]))
     plane = fit._plane_geometry(points, triangles)[3]
     sizes = (torus.major_radius, torus.minor_radius, torus.max_mm)
-    return len(points), len(triangles), plane, *sizes, min(turns), max(gaps)
+    return len(points), len(triangles), plane, *sizes, turn, gap
 
 
 def measure(corpus_root: Path) -> list[dict[str, str]]:
