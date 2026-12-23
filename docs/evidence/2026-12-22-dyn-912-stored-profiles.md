@@ -161,12 +161,13 @@ so 30 distinct ones have to hold where the control does not. The column `control
 - **The reference law holds** on 8886516 of 8894207 references of edges. One part has 3411576 of
   them. Another 396849 name an id that is not in the run. A stream has gaps between runs, and that
   can explain the ids before the first one of the run or after its last one. It does not explain the
-  28747 that are between them. If those count as failures the rate is
-  still 0.996.
+  28747 [derived: the note of `DYN912_step_reference_edge`] that are between them. If those count as
+  failures the rate is still 0.996.
 - **Ids can repeat.** In `da0802ee47c7` 166 E5 records have the id of one before them. The reader
   gives the two records of that part that have one of the eight classes. The checks follow no
-  reference there. In 10 parts ids repeat inside a framed run without ids, in 805 records. There the
-  checks use the last record with that id.
+  reference there. In 10 parts ids repeat inside a framed run without ids, in 805
+  [derived: the note of `DYN912_repeated_ids`] records. There the checks use the last record with
+  that id.
 - **One record is refused:** a Hermite curve of `4c6f26c2d87e`. It writes its number of knots a
   second time in a code that was not seen anywhere else.
 - **The meridian law of dyn-826 is not a law.** The nine profiles that break it are all in
