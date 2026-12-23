@@ -84,6 +84,7 @@ E5_CLASS = {
     0x32: 0xD8,
     0x34: 0xE7,
     0x37: 0xF1,
+    0x38: 0xF2,
     0x39: 0xF3,
     0x3B: 0xD4,
     0x40: 0xF4,
@@ -224,7 +225,7 @@ def _parameter(count: int, tail: bytes, by_id: bool) -> bytes | None:
     else:
         for _ in range(count):
             mark = _signed(tail, at + 8)
-            if mark is None:
+            if mark is None or mark[0] < -_MOST_BEFORE:
                 return None
             out.append(tail[at : at + 8] + struct.pack("<i", mark[0]))
             at = mark[1]
@@ -254,6 +255,15 @@ def _line(kind: int, fixed: float, low: float, high: float) -> bytes:
     return struct.pack("<6d", 0.0, fixed, 1.0, 0.0, low, high)
 
 
+#: Cone, sphere and torus: the length, where the four limits are, and the
+#: length of a radian for the ones that are angles.
+_ROUND = {
+    0xCA: (185, (14, 15, 16, 17), (18, 18, None, None)),
+    0xCB: (153, (13, 14, 15, 16), (17, 17, 17, 17)),
+    0xCC: (201, (14, 15, 18, 19), (22, 22, 23, 23)),
+}
+
+
 def _extent(records: Records, place: int) -> tuple[float, ...] | None:
     """The limits of u and v of a surface, as its record has them."""
     record_class, payload = records.get(place, (0, b""))
@@ -265,6 +275,15 @@ def _extent(records: Records, place: int) -> tuple[float, ...] | None:
         return struct.unpack_from("<4d", payload, 73)
     if record_class == 0xC9 and len(payload) >= 113:
         return struct.unpack_from("<4d", payload, 81)
+    if record_class in _ROUND:
+        length, angles, scales = _ROUND[record_class]
+        if len(payload) != length:
+            return None
+        values = struct.unpack_from(f"<{length // 8}d", payload, 1)
+        return tuple(
+            values[at] * (1.0 if scale is None else values[scale])
+            for at, scale in zip(angles, scales)
+        )
     if record_class in (0xD8, 0xF3):
         return swept_limits(record_class, payload)
     if record_class == 0xE7:
@@ -616,12 +635,13 @@ _TAILS: dict[int, Callable[[int, bytes, bool], bytes | None]] = {
     0x32: _whole,
     0x34: _spline_surface,
     0x37: _fillet,
+    0x38: _whole,
     0x39: _whole,
     0x3B: _whole,
     0x40: _whole,
 }
 #: A surface that is the first one that it names.
-_FIRST = frozenset({0x30, 0x3B, 0x40})
+_FIRST = frozenset({0x30, 0x38, 0x3B, 0x40})
 
 
 def _references(record_class: int, payload: bytes, place: int) -> tuple[list[int], int] | None:
@@ -682,6 +702,8 @@ def _places(data, run: Sequence[tuple[int, int, int, int]]) -> list[int] | None:
     return places if len(set(places)) == len(places) else None
 
 
+#: No curve has this many segments before the first one, so it is another form.
+_MOST_BEFORE = 8
 #: Where the two limits of a form are, from the end of its E5 payload or its start.
 _LIMITS = {0xA0: -16, 0x96: -16, 0x97: 32, 0x98: 48}
 
@@ -778,6 +800,20 @@ def _place_on_curve(records: Records, record_id: int) -> tuple[int, tuple[int, f
     return named[0][0], (segment, offset)
 
 
+def _close(records: Records, place: int, ids: Sequence[int]) -> None:
+    """Give the end of a curve its number, when only its side was known."""
+    record_class, payload = records.get(place, (0, b""))
+    if record_class != PARAMETER:
+        return
+    at = references(payload)[1] + 4
+    mark = struct.unpack_from("<i", payload, at + 8)[0]
+    if mark in (_BEFORE[1], _AFTER[1]):
+        limit = _limit(records, ids[0], mark == _AFTER[1])
+        if limit is not None:
+            end = struct.pack("<di", limit, 1)
+            records[place] = PARAMETER, payload[:at] + end + payload[at + 12 :]
+
+
 def _edges(records: Records) -> None:
     """Give each edge the curve that it leaves out, and the direction of the curve.
 
@@ -845,6 +881,8 @@ def read_framed_records(data) -> Records:
         if parameter is not None:
             records[place] = PARAMETER, _named(ids) + parameter
     _edges(records)
+    for place, (ids, _tail) in short.items():
+        _close(records, place, ids)
     return records
 
 
