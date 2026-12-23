@@ -308,12 +308,6 @@ Before the owner flips the row, these points need a decision:
 - **0xa0 trailer**: if `_spline_a0` takes the `(t0, t1)` sub-range, the
   7,679 trailer-subrange records join `DYN820_a0_layout`. The script's
   `--selftest` fails when that happens.
-  **Update 2026-12-22 (#820):** the decoder takes the sub-range as the native
-  range of the form. Counted again on the 1,319 of the 1,381 Dev parts that
-  were on disk: 77,073 whole and 7,707 sub-range records parse, 84,780 of
-  84,989 (0.997541), and the sub-range records are in 153 files. The tables
-  and CSV files above stay as measured on 2026-12-14. The selftest now pins
-  that a sub-range is read and that a trailer outside `[0, T]` is not.
 - **Other dialects**: a B-spline curve written in another grammar, for
   example in the `a5`-family frames or with f32 knots, is not looked for
   here. A curve found there would need its own detector.
@@ -353,3 +347,12 @@ f0961d92604f87518a6a0bbd8dd1231aab2f789934b1d6395f16b421789d4bf3  dyn-820-crv06-
 015be77f00b87aca79ed3e0fb483c6fe5ccf4d4ca3d0eb0d8e312f946cd82606  dyn-820-crv06-shapes.csv
 4dc51b797d0333ab77655f3228b7bf8e089bbb7df895e20b4c38e55887692cc0  dyn-820-crv06-vertex.csv
 ```
+
+## Update 2026-12-23: the decoder reads trimmed 0xa0 trailers (#1237)
+
+`_spline_a0` takes the `(t0, t1)` sub-range as the native range of the form now, so the
+point about the **0xa0 trailer** above is settled. Counted again on the 1,319 of the 1,381
+Dev parts that were on disk: 77,073 whole and 7,707 sub-range records parse, 84,780 of
+84,989 (0.997541), and the sub-range records are in 153 files. The tables and CSV files
+above stay as measured on 2026-12-14. The selftest now pins that a sub-range is read and
+that a trailer outside `[0, T]` is not.
