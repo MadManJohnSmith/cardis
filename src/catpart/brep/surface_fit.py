@@ -365,6 +365,8 @@ MAX_SEEDS = 16
 LARGE_GROUP_POINTS = 128
 #: Size of the deterministic LM subset used for large groups.
 LM_SUBSET_POINTS = 96
+#: Vertices that the proof of _excludes_implicit reads at the most.
+IMPLICIT_SAMPLE_POINTS = 400
 #: Kasa 2D prefilter: LM-refine only the best few seeds, plus any seed whose
 #: fast 2D residual is already within this factor of the tolerance.
 KASA_PREFILTER_TOP = 4
@@ -644,17 +646,23 @@ def _excludes_implicit(
 
     It is a proof: ``True`` means that the fit cannot pass, ``False`` says
     nothing.  Most of the time of the fits goes to freeform faces, where each
-    seed runs to its end only to fail (#872).
+    seed runs to its end only to fail (#1263).
 
     The points move to a ball of radius one, where ``tol_mm`` is ``delta``.
-    There a cylinder, a cone and a sphere are zeros of the ten monomials up to
-    degree two; a torus needs ``r2 x``, ``r2 y``, ``r2 z`` and ``r2 r2`` too.
-    With coefficients of length one, a form changes between a point and its
-    foot on the surface by at most ``delta`` times the length of the gradients
-    of all its monomials.  Each row is divided by that length.  So points
-    inside ``tol_mm`` give a mean square of at most ``delta ** 2``, and their
-    matrix of moments has an eigenvalue that is not above it.  The matrix
-    minus that bound has a Cholesky factor only when no eigenvalue is.
+    There a cylinder, a cone and a sphere are zeros of a form ``Q = c . m`` in
+    the ten monomials up to degree two; a torus needs ``r2 x``, ``r2 y``,
+    ``r2 z`` and ``r2 r2`` too.  From a point ``p`` to its foot on the surface,
+    where ``Q`` is zero, Taylor gives
+
+        |Q(p)| <= delta |grad Q(p)| + K delta**2 |c|
+
+    with ``K`` half the largest second derivative of a form with ``|c| = 1``
+    in the ball.  Square it, with ``(a + b)**2 <= 1.1 a**2 + 11 b**2``, and add
+    all the points: ``c' M c <= 1.1 delta**2 c' G c + 11 K**2 delta**4 c' c``,
+    where ``M`` has the products of the monomials and ``G`` the ones of their
+    gradients.  When ``M`` minus the right side has a Cholesky factor, no ``c``
+    does that.  What holds for all the points holds for some of them, so a
+    large group gives a sample.
     """
 
     global _IMPLICIT_CACHE
@@ -663,55 +671,60 @@ def _excludes_implicit(
     known = _IMPLICIT_CACHE[1]
     key = (tol_mm, torus)
     if key not in known:
-        known[key] = _implicit_proof(points, tol_mm, torus)
+        sample = points[:: 1 + (len(points) - 1) // IMPLICIT_SAMPLE_POINTS]
+        known[key] = _implicit_proof(sample, tol_mm, torus)
     return known[key]
 
 
 def _implicit_proof(points: list[Point3], tol_mm: float, torus: bool) -> bool:
     if len(points) < (14 if torus else 10):
         return False
-    center = tuple(
-        (min(values) + max(values)) / 2.0 for values in zip(*points)
-    )
-    size = max(math.dist(point, center) for point in points)
+    cx, cy, cz = ((min(values) + max(values)) / 2.0 for values in zip(*points))
+    size = max(math.dist(point, (cx, cy, cz)) for point in points)
     if tol_mm <= 0.0 or size <= 100.0 * tol_mm:
         return False
     delta = tol_mm / size
-    cx, cy, cz = center
-    rows = []
+    # Half the root of the sum of squares of the second derivatives, rounded
+    # up: 12 + 3 for the quadric, and 3 * 36 + 144 more for the torus.
+    curvature = 9.0 if torus else 2.0
+    forms = []
+    slopes = []
     for px, py, pz in points:
         x, y, z = (px - cx) / size, (py - cy) / size, (pz - cz) / size
-        square = x * x + y * y + z * z
-        reach = (math.sqrt(square) + delta) ** 2
-        slope = 6.0 * reach + 3.0
+        form = (x * x, y * y, z * z, x * y, y * z, z * x, x, y, z, 1.0)
+        along_x = (2.0 * x, 0.0, 0.0, y, 0.0, z, 1.0, 0.0, 0.0, 0.0)
+        along_y = (0.0, 2.0 * y, 0.0, x, z, 0.0, 0.0, 1.0, 0.0, 0.0)
+        along_z = (0.0, 0.0, 2.0 * z, 0.0, y, x, 0.0, 0.0, 1.0, 0.0)
         if torus:
-            slope += reach * reach * (11.0 + 16.0 * reach)
-        w = 1.0 / math.sqrt(slope)
-        row = (
-            w, w * x, w * y, w * z,
-            w * x * x, w * y * y, w * z * z, w * x * y, w * y * z, w * z * x,
-        )
-        if torus:
-            t = w * square
-            row += (t * x, t * y, t * z, t * square)
-        rows.append(row)
-    columns = list(zip(*rows))
-    # The margin is far above the rounding of moments that are about one.
-    bound = 1.01 * delta * delta + 1e-13
+            r2 = x * x + y * y + z * z
+            xy, yz, zx = 2.0 * x * y, 2.0 * y * z, 2.0 * z * x
+            form += (r2 * x, r2 * y, r2 * z, r2 * r2)
+            along_x += (r2 + 2.0 * x * x, xy, zx, 4.0 * r2 * x)
+            along_y += (xy, r2 + 2.0 * y * y, yz, 4.0 * r2 * y)
+            along_z += (zx, yz, r2 + 2.0 * z * z, 4.0 * r2 * z)
+        forms.append(form)
+        slopes += (along_x, along_y, along_z)
+    forms = list(zip(*forms))
+    slopes = list(zip(*slopes))
+    slack = 1.1 * delta * delta
+    # The last term is far above the rounding of moments that are about one.
+    floor = 11.0 * (curvature * delta * delta) ** 2 + 1e-13
     lower: list[list[float]] = []
-    for i, left in enumerate(columns):
-        row = []
+    for i, (form, slope) in enumerate(zip(forms, slopes)):
+        row: list[float] = []
         for j in range(i + 1):
-            value = sum(map(mul, left, columns[j])) / len(points)
-            if i == j:
-                value -= bound
-            value -= sum(map(mul, row, lower[j] if j < i else row))
-            if i == j:
-                if value <= 1e-15:
-                    return False
-                row.append(math.sqrt(value))
-            else:
+            value = sum(map(mul, form, forms[j])) - slack * sum(
+                map(mul, slope, slopes[j])
+            )
+            value /= len(points)
+            if j < i:
+                value -= sum(map(mul, row, lower[j]))
                 row.append(value / lower[j][j])
+                continue
+            value -= floor + sum(map(mul, row, row))
+            if value <= 1e-15:
+                return False
+            row.append(math.sqrt(value))
         lower.append(row)
     return True
 
