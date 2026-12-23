@@ -408,26 +408,38 @@ def _join_tips(
         key = (group.face_id, group.component_id)
         surface = exact[key]
         tip = _tip(vertices, group, surface, tol_mm)
-        for place, (other_tip, other, cone) in enumerate(tips):
-            if (
-                tip == other_tip
-                and group.component_id == other.component_id
-                and surface.params == cone.params
-                and surface.same_sense == cone.same_sense
-                # Two sectors that only touch at the apex are two faces.
-                and _rim(group, tip) & _rim(other, tip)
-            ):
-                whole = dataclasses.replace(
-                    other, triangles=(*other.triangles, *group.triangles)
-                )
-                joined[joined.index(other)] = whole
-                tips[place] = (other_tip, whole, cone)
-                del exact[key]
-                break
-        else:
+        beside = [
+            entry
+            for entry in tips
+            if tip == entry[0]
+            and group.component_id == entry[1].component_id
+            and surface.params == entry[2].params
+            and surface.same_sense == entry[2].same_sense
+            # Two sectors that only touch at the apex are two faces.
+            and _rim(group, tip) & _rim(entry[1], tip)
+        ]
+        if not beside:
             joined.append(group)
             if tip is not None:
                 tips.append((tip, group, surface))
+            continue
+        # A sector can close the gap between two others.
+        first, *others = beside
+        whole = dataclasses.replace(
+            first[1],
+            triangles=(
+                *first[1].triangles,
+                *group.triangles,
+                *(t for _tip_, other, _cone in others for t in other.triangles),
+            ),
+        )
+        joined[joined.index(first[1])] = whole
+        tips[tips.index(first)] = (tip, whole, surface)
+        del exact[key]
+        for entry in others:
+            joined.remove(entry[1])
+            tips.remove(entry)
+            del exact[(entry[1].face_id, entry[1].component_id)]
     return tuple(joined)
 
 

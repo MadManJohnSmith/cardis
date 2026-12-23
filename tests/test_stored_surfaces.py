@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import importlib.util
+import itertools
 import math
 import struct
 import sys
@@ -361,6 +362,28 @@ def test_two_sectors_that_only_touch_at_the_tip_stay_two_faces(monkeypatch) -> N
     )
     assert count == 2
     assert {group.face_id for group in refined} == {0, 1, 2}
+
+
+@pytest.mark.parametrize("order", list(itertools.permutations(range(4))))
+def test_four_sectors_of_a_tip_are_one_face_in_any_order(monkeypatch, order) -> None:
+    """The third sector can close the gap between the first two."""
+    vertices, (first, base, second) = _cone_tip()
+    wall, quarter = first.triangles + second.triangles, SEGMENTS // 4
+    sectors = [
+        dataclasses.replace(
+            first,
+            face_id=10 + place,
+            triangles=wall[place * quarter : (place + 1) * quarter],
+        )
+        for place in order
+    ]
+    refined, fitted, count = stored.refine_with_stored_surfaces(
+        vertices, [*sectors, base], _read(monkeypatch, TIP), refine_face_groups, tol_mm=1e-3
+    )
+    assert count == 4
+    cone = next(group for group in refined if group.face_id != base.face_id)
+    assert len(refined) == len(fitted) == 2
+    assert sorted(cone.triangles) == sorted(wall)
 
 
 def test_two_halves_of_a_cone_with_no_tip_stay_two_faces(monkeypatch) -> None:
