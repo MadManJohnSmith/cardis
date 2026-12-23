@@ -1566,6 +1566,66 @@ def _interpolating_curve(
     v_start: Point,
     v_end: Point,
 ) -> EdgeCurveGeometry:
+    """:func:`_chain_curve`, and once more with a dense chain when that fails."""
+    try:
+        return _chain_curve(surface_a, surface_b, chain_points, v_start, v_end)
+    except ExactSolidError as error:
+        if error.refusal != "edge-spline-exceeded":
+            raise
+        chain = _dense_chain(
+            surface_a, surface_b, [v_start, *chain_points[1:-1], v_end]
+        )
+        if chain is None:
+            raise
+        return _chain_curve(surface_a, surface_b, chain, v_start, v_end)
+
+
+#: Rounds of new points in a dense chain, and the sag that needs one more point.
+_DENSE_ROUNDS = 5
+_DENSE_SAG = 0.02
+
+
+def _dense_chain(
+    surface_a: FaceSurface, surface_b: FaceSurface, points: Sequence[Point]
+) -> list[Point] | None:
+    """The chain with more points of ``S1 cap S2`` where it bends (#1238).
+
+    Where two surfaces are almost tangent, the edge turns back close to itself,
+    and a cubic through few vertices swings to the other branch.  A chord does
+    not, so each new point comes from the middle of a chord.  ``None`` when one
+    leaves its segment, or when the chain needs no point.
+    """
+    chain = [_point(point) for point in points]
+    for _round in range(_DENSE_ROUNDS):
+        dense = [chain[0]]
+        for left, right in zip(chain, chain[1:]):
+            length = _norm(_sub(right, left))
+            middle = _scale(_add(left, right), 0.5)
+            try:
+                found = _project_to_intersection(
+                    middle, surface_a, surface_b, trust_radius_mm=0.25 * length
+                )
+            except ExactSolidError:
+                return None
+            sag = _norm(_sub(found, middle))
+            if sag > 0.5 * length:
+                return None
+            if sag > _DENSE_SAG * length:
+                dense.append(found)
+            dense.append(right)
+        if len(dense) == len(chain) or len(dense) > _SPLINE_MAX_DATA_POINTS // 2:
+            break
+        chain = dense
+    return chain if len(chain) > len(points) else None
+
+
+def _chain_curve(
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    chain_points: Sequence[Point],
+    v_start: Point,
+    v_end: Point,
+) -> EdgeCurveGeometry:
     """Cubic interpolating B-spline projected onto ``S1 cap S2``.
 
     The tight, fit-aware bound is attempted first so an edge that already
@@ -2768,7 +2828,7 @@ def _parameter_lines(params: dict, point: Point) -> Iterator[dict]:
         degree = params[f"{fixed}_degree"]
         knots = expand_knots(params[f"{fixed}_knots"], params[f"{fixed}_multiplicities"])
         for end in (knots[degree], knots[-degree - 1]):
-            if abs(value - end) <= 1e-9 * (knots[-degree - 1] - knots[degree]):
+            if abs(value - end) <= 1e-5 * (knots[-degree - 1] - knots[degree]):
                 value = end
         span = _find_span(len(rows), degree, value, knots)
         basis = _basis_functions(span, value, degree, knots)

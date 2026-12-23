@@ -336,7 +336,7 @@ def _emit_from_groups(
     decoded_error: str | None = None,
     store_circles: Sequence[tuple[Sequence[float], float]] = (),
     store_circle_index: Sequence[object] = (),
-    stored_surfaces: Sequence[StoredSurface] = (),
+    stored_surfaces: Sequence[StoredSurface] | None = None,
 ) -> tuple[ExactStepExport, list[Triangle]]:
     """Fit, re-index and render already-exported mesh geometry.
 
@@ -468,7 +468,7 @@ def _emit_from_groups(
         except Exception as exc:  # noqa: BLE001 - a fit defect is a refusal, not a crash
             return _refusal(f"fit-failed:{type(exc).__name__}: {exc}", base), final_triangles
         base["refined_group_count"] = len(refined)
-        if stored_surfaces:
+        if stored_surfaces is not None:
             base["stored_surface_groups"] = stored_count
 
         if absorb_slivers_enabled:
@@ -707,7 +707,8 @@ def emit_exact_step(
         store_circle_index=store_circle_index,
     )
     export, triangle_list = emit()
-    if stored_surfaces and export.refusal in STORED_SURFACE_RETRY:
+    exact = use_stored_surfaces and (stored_surfaces or decoded)
+    if exact and export.refusal in STORED_SURFACE_RETRY:
         again, again_triangles = emit(stored_surfaces=stored_surfaces)
         if again.refusal is None:
             export = _with_metadata(again, {"first_refusal": export.refusal})

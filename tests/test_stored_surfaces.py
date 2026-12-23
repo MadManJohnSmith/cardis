@@ -15,6 +15,7 @@ from catpart.brep import stored_surfaces as stored
 from catpart.brep.exact_types import FaceGroup
 from catpart.brep.surface_fit import refine_face_groups
 from catpart.geometry import e5_planar
+from catpart.geometry.surface import DecodedBSplineSurface
 
 ROOT = Path(__file__).resolve().parents[1]
 SEGMENTS = 12
@@ -114,7 +115,9 @@ def test_records_become_step_surfaces(monkeypatch) -> None:
 
 def test_a_sphere_record_has_axes_as_long_as_its_radius(monkeypatch) -> None:
     broken = _payload(*ORIGIN, *FRAME, *UP, 3.0, *[0.0] * 6)
-    (sphere,) = _read(monkeypatch, (stored.SPHERE, broken), (stored.SPHERE, _sphere(3.0)))
+    (sphere,) = _read(
+        monkeypatch, (stored.SPHERE, broken), (stored.SPHERE, _sphere(3.0))
+    )
     assert sphere.params == {"center": (1.0, 0.0, 0.0), "radius": 3.0}
     assert sphere.distance((1.0, 0.0, 3.5)) == pytest.approx(0.5)
     assert sphere.normal((1.0, 2.0, 0.0)) == pytest.approx((0.0, 1.0, 0.0))
@@ -191,7 +194,13 @@ def test_the_framed_records_of_the_part_stream_are_read() -> None:
         "SPHERICAL_SURFACE",
         "TOROIDAL_SURFACE",
     ]
-    assert [surface.params.get("radius") for surface in found] == [2.0, 3.0, 2.0, 4.0, None]
+    assert [surface.params.get("radius") for surface in found] == [
+        2.0,
+        3.0,
+        2.0,
+        4.0,
+        None,
+    ]
 
 
 @pytest.mark.parametrize("start", [0.0, -1.5])
@@ -199,7 +208,9 @@ def test_the_stored_cone_angle_is_from_the_plane_across_the_axis(
     monkeypatch, start: float
 ) -> None:
     """A wall that rises 1 mm while the radius grows 0.5 mm, from 2 mm."""
-    (cone,) = _read(monkeypatch, (e5_planar.CONE, _cone(math.atan2(1.0, 0.5), 2.0, start)))
+    (cone,) = _read(
+        monkeypatch, (e5_planar.CONE, _cone(math.atan2(1.0, 0.5), 2.0, start))
+    )
     assert cone.distance((2.5, 0.0, 1.0)) == pytest.approx(0.0, abs=1e-12)
     assert cone.params["semi_angle"] == pytest.approx(math.atan(0.5))
 
@@ -208,7 +219,9 @@ def test_a_cone_from_its_apex_gets_a_radius(monkeypatch) -> None:
     (cone,) = _read(monkeypatch, (e5_planar.CONE, _cone(math.atan2(1.0, 0.5), 0.0)))
     assert cone.params["radius"] == pytest.approx(0.5)
     for height in (0.0, 1.0, 4.0):
-        assert cone.distance((0.5 * height, 0.0, height)) == pytest.approx(0.0, abs=1e-12)
+        assert cone.distance((0.5 * height, 0.0, height)) == pytest.approx(
+            0.0, abs=1e-12
+        )
 
 
 @pytest.mark.parametrize("hole", [False, True])
@@ -268,7 +281,9 @@ def _emit(tmp_path: Path, monkeypatch, *records, fails: bool = True):
         return (*refined, *left), fitted
 
     monkeypatch.setattr(
-        emitter, "export_mesh_with_faces", lambda _data: ({}, vertices, triangles, groups)
+        emitter,
+        "export_mesh_with_faces",
+        lambda _data: ({}, vertices, triangles, groups),
     )
     monkeypatch.setattr(emitter, "refine_face_groups", refine)
     monkeypatch.setattr(
@@ -321,3 +336,52 @@ def test_records_that_cannot_be_read_do_not_touch_the_first_try(
     export, calls = _emit(tmp_path, monkeypatch, WALL, fails=False)
     assert export.refusal is None
     assert calls == [3]
+
+
+def _thread_patch() -> tuple[
+    tuple[tuple[float, ...], ...], FaceGroup, DecodedBSplineSurface
+]:
+    """A twisted patch, z = x y / 10, and a face with its four corners."""
+    corners = ((0.0, 0.0), (2.0, 0.0), (2.0, 1.0), (0.0, 1.0))
+    vertices = tuple((x, y, 0.1 * x * y) for x, y in corners)
+    net = tuple(
+        tuple((2.0 * i / 3, j / 3, 0.1 * 2.0 * i * j / 9) for j in range(4))
+        for i in range(4)
+    )
+    patch = DecodedBSplineSurface(
+        u_degree=3,
+        v_degree=3,
+        control_points=net,
+        u_knots=(0.0, 1.0),
+        v_knots=(0.0, 1.0),
+        u_multiplicities=(4, 4),
+        v_multiplicities=(4, 4),
+        weights=None,
+        bbox=(0.0, 2.0, 0.0, 1.0, 0.0, 0.2),
+        source_family="patch",
+        source_offset=0,
+    )
+    return vertices, FaceGroup(0, 0, ((0, 1, 2), (0, 2, 3)), "record"), patch
+
+
+def test_a_stored_patch_goes_before_a_cylinder_through_four_points() -> None:
+    vertices, group, patch = _thread_patch()
+
+    def ladder(vertices, groups, **options):
+        return refine_face_groups(vertices, groups, **options)
+
+    def entity(stored_surfaces, decoded):
+        _groups, fitted, count = stored.refine_with_stored_surfaces(
+            vertices,
+            (group,),
+            stored_surfaces,
+            ladder,
+            tol_mm=1e-3,
+            decoded_surfaces=decoded,
+        )
+        return fitted[(0, 0)].entity, count
+
+    # The first try does not change: four points are on some cylinder.
+    assert entity(None, (patch,)) == ("CYLINDRICAL_SURFACE", 0)
+    assert entity((), (patch,)) == ("B_SPLINE_SURFACE_WITH_KNOTS", 1)
+    assert entity((), ()) == ("CYLINDRICAL_SURFACE", 0)

@@ -307,10 +307,26 @@ def match_stored_surface(
     return None if best is None else best[1]
 
 
+def _stored_patch(
+    vertices: Sequence[Sequence[float]],
+    group: FaceGroup,
+    decoded: Sequence[Any],
+    tol_mm: float,
+) -> FaceSurface | None:
+    """The stored B-spline patch of a face that is not flat, before any fit (#1238).
+
+    A small face of a thread has four vertices.  A cylinder goes through any four
+    points, so the ladder would take a cylinder that is not in the file.
+    """
+    if not decoded or sf.fit_plane_group(vertices, group, tol_mm=tol_mm) is not None:
+        return None
+    return sf.match_decoded_bspline_group(vertices, group, decoded, tol_mm=tol_mm)
+
+
 def refine_with_stored_surfaces(
     vertices: Sequence[Sequence[float]],
     groups: Sequence[FaceGroup],
-    stored: Sequence[StoredSurface],
+    stored: Sequence[StoredSurface] | None,
     refine: Callable[..., tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None]]],
     *,
     tol_mm: float,
@@ -318,15 +334,21 @@ def refine_with_stored_surfaces(
 ) -> tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None], int]:
     """``refine`` on the groups with no stored surface, plus those that have one.
 
+    The stored B-spline patches come in the ``decoded_surfaces`` of ``options``.
+
     The third value is how many groups took a stored surface; with none the
     first two are the ones of ``refine``.
     """
-    if not stored:
+    if stored is None:
         return *refine(vertices, groups, tol_mm=tol_mm, **options), 0
+    decoded = options.get("decoded_surfaces") or ()
     exact = {
         (group.face_id, group.component_id): surface
         for group in groups
-        if (surface := match_stored_surface(vertices, group, stored, tol_mm=tol_mm))
+        if (
+            surface := match_stored_surface(vertices, group, stored, tol_mm=tol_mm)
+            or _stored_patch(vertices, group, decoded, tol_mm)
+        )
         is not None
     }
     rest = tuple(
