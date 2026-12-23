@@ -73,11 +73,13 @@ of entities of Rule 1 and `TORUS_MIN_RING_MARGIN` do not change (ADR-0006), and 
 
 ## Method and reproduce
 
-The list is the refused Dev parts that are on this machine and have such a record. `--measure` emits
-each one twice in the same tree, without and with these tori. The tree is
-the one of #1271, because most of these parts also have fillets, extrusions or patches of other
-issues. Only the second try of the writer reads these records, so a part that is written at the
-first try cannot change. The table has the parts that the second try wrote before.
+The list is the refused Dev parts that are on this machine and have such a record. `--measure`
+emits each one twice in the same tree, without and with these tori. The tree is the one of #1271,
+because most of these parts also have fillets, extrusions or patches of other issues. Only the
+second try of the writer reads these records. A part that the first try writes can still get there,
+since #1226 (walls of thin raised shapes), so the exact parts are counted. Of the 854 exact parts
+of dyn-930 on this machine, only `0c2902c77f4a`, `abc92ce8f30b`, `d523721f99b2` and `e4e7ee25ad6d`
+have such a record, and their STEP files are the same byte for byte with and without these tori.
 
 ```sh
 python scripts/triage/build_dyn923_stored_spindles.py --measure CORPUS_ROOT SHA12 ...
