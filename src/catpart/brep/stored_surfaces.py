@@ -353,6 +353,8 @@ def match_stored_surface(
             continue
         if best is not None and max(distances) >= best[0]:
             continue
+        if (cut := getattr(surface, "for_face", None)) is not None:  # #1253
+            surface = cut(points)
         found = FaceSurface(
             entity=surface.entity,
             params=dict(surface.params),
