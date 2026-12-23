@@ -18,12 +18,13 @@ the face lies on, and do more parts get an exact STEP with it?
 <!-- dyn-923:result-table:begin (written by the builder from the CSV; do not edit) -->
 | without them | with them | parts |
 |---|---|---:|
-| unfitted-faces | unfitted-faces | 12 |
 | unfitted-faces | emitted | 11 |
-| emitted | emitted | 3 |
+| unfitted-faces | unfitted-faces | 11 |
+| emitted | emitted | 2 |
+| timeout | timeout | 2 |
 | edge-spline-exceeded | edge-spline-exceeded | 1 |
-| no-closed-shell | no-closed-shell | 1 |
-| timeout | timeout | 1 |
+| edge-spline-exceeded | emitted | 1 |
+| timeout | unfitted-faces | 1 |
 | unfitted-faces | timeout | 1 |
 | **all** | | 30 |
 
@@ -35,12 +36,13 @@ the face lies on, and do more parts get an exact STEP with it?
 | `554ef6339fcf` | 26 | 5.9e-05 | not run |
 | `65eb023d5fbe` | 2 | 1.3e-06 | exact_ok |
 | `6e1546981265` | 4 | 2.3e-07 | exact_ok |
+| `738295758598` | 20 | 2.6e-07 | not run |
 | `7bfee99f85f2` | 14 | 2.3e-04 | validation_failed |
 | `89fad3db7102` | 2 | 3.2e-14 | exact_ok |
 | `d6848e7bf18e` | 48 | 3.7e-05 | not run |
 | `f5f7741ebcaa` | 14 | 2.3e-04 | validation_failed |
 | `f9dd9ba1cabe` | 8 | 1.8e-06 | exact_ok |
-| **11 parts** | 158 | | |
+| **12 parts** | 178 | | |
 <!-- dyn-923:result-table:end -->
 
 **The faces of this note are tori, and the STEP file has them as B-splines.** The table gives the
