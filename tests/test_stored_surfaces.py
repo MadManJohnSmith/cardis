@@ -265,7 +265,7 @@ def test_only_the_other_faces_go_to_the_ladder(monkeypatch) -> None:
     assert fitted[(1, 0)].entity == "PLANE"
 
 
-def _emit(tmp_path: Path, monkeypatch, *records, fails: bool = True):
+def _emit(tmp_path: Path, monkeypatch, *records, fails: bool = True, **options):
     """Emit a frustum whose wall the ladder leaves without a surface."""
     emitter = _emitter()
     vertices, groups = _frustum(2.0, 2.5)
@@ -291,7 +291,7 @@ def _emit(tmp_path: Path, monkeypatch, *records, fails: bool = True):
     )
     part = tmp_path / "part.CATPart"
     part.write_bytes(b"\0" * 16)
-    return emitter.emit_exact_step(part)[0], calls
+    return emitter.emit_exact_step(part, **options)[0], calls
 
 
 WALL = (e5_planar.CONE, _cone(math.atan2(1.0, 0.5), 2.0))
@@ -320,7 +320,10 @@ def test_a_stored_surface_that_does_not_fit_leaves_the_refusal(
 def test_a_part_that_is_good_today_has_no_second_try(
     tmp_path: Path, monkeypatch
 ) -> None:
-    export, calls = _emit(tmp_path, monkeypatch, WALL, fails=False)
+    # The ladder fits this wall as twelve planes, which #1217 repairs.
+    export, calls = _emit(
+        tmp_path, monkeypatch, WALL, fails=False, use_facet_repair=False
+    )
     assert export.refusal is None
     assert calls == [3]
     assert "first_refusal" not in export.metadata
@@ -333,7 +336,9 @@ def test_records_that_cannot_be_read_do_not_touch_the_first_try(
         raise ValueError("a record that nobody expected")
 
     monkeypatch.setattr(_emitter(), "read_stored_surfaces", broken)
-    export, calls = _emit(tmp_path, monkeypatch, WALL, fails=False)
+    export, calls = _emit(
+        tmp_path, monkeypatch, WALL, fails=False, use_facet_repair=False
+    )
     assert export.refusal is None
     assert calls == [3]
 
