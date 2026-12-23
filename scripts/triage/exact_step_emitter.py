@@ -77,6 +77,7 @@ from catpart.brep.stored_extrusions import read_stored_extrusions
 from catpart.brep.stored_spindles import read_stored_spindles
 from catpart.brep.stored_surfaces import (
     StoredSurface,
+    TwoPatches,
     read_stored_surfaces,
     refine_with_stored_surfaces,
 )
@@ -533,6 +534,9 @@ def _emit_from_groups(
             # The runner's per-part cap (cp-07c) must stay a timeout row, not
             # be folded into the structured refusal taxonomy by this catch.
             raise
+        except TwoPatches as exc:
+            # Before the steps below, which give a face without a surface a fitted one.
+            return _refusal("unfitted-faces", {**base, "detail": str(exc)}), final_triangles
         except Exception as exc:  # noqa: BLE001 - a fit defect is a refusal, not a crash
             return _refusal(f"fit-failed:{type(exc).__name__}: {exc}", base), final_triangles
         base["refined_group_count"] = len(refined)

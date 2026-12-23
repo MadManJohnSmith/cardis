@@ -14,6 +14,8 @@ import fixtures_gen as gen
 import pytest
 
 from catpart.brep import stored_surfaces as stored
+from catpart.brep.curve_index import IndexedCircle
+from catpart.brep.curves import FAMILY_CIRCLE
 from catpart.brep.exact_types import FaceGroup
 from catpart.brep.surface_fit import refine_face_groups
 from catpart.geometry import e5_planar
@@ -628,13 +630,24 @@ def test_two_stored_patches_through_the_same_vertices(raised, found: bool) -> No
         bbox=(0.0, 2.0, 0.0, 1.0, 0.0, 0.5),
         source_offset=1,
     )
-    for decoded in ((patch, other), (other, patch)):
-        _groups, fitted, count = stored.refine_with_stored_surfaces(
-            vertices, (group,), (), refine_face_groups, tol_mm=1e-3, decoded_surfaces=decoded
-        )
-        # No fitted surface in its place either: that one is not in the file.
-        assert (fitted[(0, 0)] is not None) is found
-        assert count == found
+    # A third one passes the vertices too, but the edges do not follow it.
+    steep = dataclasses.replace(
+        patch,
+        control_points=tuple(
+            tuple((x, y, z + 20.0 * (i in (1, 2))) for x, y, z in row)
+            for i, row in enumerate(patch.control_points)
+        ),
+        bbox=(0.0, 2.0, 0.0, 1.0, 0.0, 20.2),
+        source_offset=2,
+    )
+    for decoded in itertools.permutations((patch, other, steep)):
+        if found:
+            assert stored._stored_patch(vertices, group, decoded, 1e-3).params == (
+                stored.sf._bspline_params(patch)
+            )
+            continue
+        with pytest.raises(stored.TwoPatches):
+            stored._stored_patch(vertices, group, decoded, 1e-3)
 
 
 def test_a_second_patch_that_only_the_dense_scan_finds() -> None:
@@ -678,12 +691,13 @@ def test_a_second_patch_that_only_the_dense_scan_finds() -> None:
     assert coarse((one,)) is None and coarse((other,)) is None
     assert stored._stored_patch(vertices, group, (one,), 1e-3) is not None
     for decoded in ((one, other), (other, one)):
-        with pytest.raises(stored._TwoPatches):
+        with pytest.raises(stored.TwoPatches):
             stored._stored_patch(vertices, group, decoded, 1e-3)
 
 
-def test_a_face_without_a_surface_when_the_ladder_takes_its_id() -> None:
-    vertices, group, patch = _thread_patch()
+def test_no_later_step_fills_a_face_with_two_stored_patches() -> None:
+    """The circles of the file would give it a cylinder (#1238)."""
+    top, group, patch = _thread_patch()
     other = dataclasses.replace(
         patch,
         control_points=tuple(
@@ -692,15 +706,33 @@ def test_a_face_without_a_surface_when_the_ladder_takes_its_id() -> None:
         ),
         bbox=(0.0, 2.0, 0.0, 1.0, 0.0, 0.5),
     )
-
-    def ladder(_vertices, groups, **_options):
-        assert group not in groups
-        return groups, {(0, 0): object()}
-
-    refined, fitted, count = stored.refine_with_stored_surfaces(
-        vertices, (group,), (), ladder, tol_mm=1e-3, decoded_surfaces=(patch, other)
+    vertices = [*top, *((x, y, -1.0) for x, y, _z in top)]
+    groups = [group, FaceGroup(1, 0, ((4, 6, 5), (4, 7, 6)), "record")]
+    for i in range(4):
+        j = (i + 1) % 4
+        groups.append(FaceGroup(2 + i, 0, ((i, 4 + i, 4 + j), (i, 4 + j, j)), "record"))
+    triangles = [triangle for one in groups for triangle in one.triangles]
+    circles = tuple(
+        IndexedCircle((50.0, 50.0, z), 3.0, FAMILY_CIRCLE, 0, 0) for z in (0.0, 9.0)
     )
-    assert (refined, fitted, count) == ((group,), {(0, 0): None}, 0)
+
+    def emit(decoded):
+        return _emitter()._emit_from_groups(
+            vertices,
+            triangles,
+            groups,
+            merge_cosurface=True,
+            tol_mm=1e-3,
+            header_name=None,
+            shell_closure=True,
+            decoded_surfaces=decoded,
+            stored_surfaces=(),
+            store_circle_index=circles,
+        )[0]
+
+    assert "B_SPLINE_SURFACE" in emit((patch,)).step_text
+    for decoded in ((patch, other), (other, patch)):
+        assert emit(decoded).refusal == "unfitted-faces"
 
 
 def test_the_normal_of_a_patch_on_a_side_that_is_one_point() -> None:

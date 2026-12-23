@@ -21,9 +21,10 @@ which other refused parts stop for the same reasons?
    not change. The vertices alone are not enough: the four corners of a flat lid over a trough are
    on the trough too. So no edge of the face can turn more than 90° on the patch, the limit that
    cylinders already have. And when two stored patches pass the vertices and are apart by more
-   than twice the tolerance in the middle of an edge or of a facet, the face gets no surface in
-   this try, stored or fitted: the review found that the order of the file chose one. The search
-   for the second patch uses the dense scan too. No Dev part is known with this case.
+   than twice the tolerance in the middle of an edge or of a facet, this try refuses the part:
+   the review found that the order of the file chose one, and that a later step can fill a face
+   left without a surface. The search for the second patch uses the dense scan too. No Dev part
+   is known with this case.
 2. **An edge that turns back.** Where two surfaces are almost tangent, the edge comes to the
    other wall, turns and goes back next to itself. A cubic through few vertices swings to the
    other branch, and the refinement never comes back. When the projected spline fails, the
