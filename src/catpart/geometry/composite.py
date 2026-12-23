@@ -905,7 +905,8 @@ def parse_strip_records(data, lo: int, hi: int, element_count: int, elements=Non
     if element_count is not None:
         # #1275: a record of the list ends where the next one starts, and no list
         # closes between two of them. If not, one can be of another store, or
-        # read at the wrong width, and the list of the file tells.
+        # read at the wrong width, and the list of the file tells. It tells too
+        # when a wider reading of a record ends where another one can start.
         spans = _short_record_spans(data, lo, hi, out)
         counted = None
         if any(
@@ -916,6 +917,11 @@ def parse_strip_records(data, lo: int, hi: int, element_count: int, elements=Non
             pattern.match(data, end, hi)
             for _start, end in spans[-1:]
             for pattern in (RECORD_START_RE, LIST_END_RE)
+        ) or any(
+            RECORD_START_RE.match(data, end + more * len(record[4]), hi)
+            or LIST_END_RE.match(data, end + more * len(record[4]), hi)
+            for record, (_, end) in zip(out, spans, strict=True)
+            for more in range(1, (3 if element_count > 65_535 else 2) - record[5] + 1)
         ):
             counted = _records_counted(data, lo, hi, spans, element_count)
         if counted is not None:
@@ -1204,12 +1210,13 @@ RECORD_START_RE = re.compile(rb"\x01[\x40-\x4f]")
 LIST_END_RE = re.compile(rb"[\x10\x20\x30\x40\x50\x60\x70\x80\x90\xa0\xb0\xc0\xd0\xe0\xf0]\x04\x04\xff")
 
 
-def _tile_records(data, start: int, stop: int, exact, element_count: int):
+def _tile_records(data, start: int, stop: int, exact, element_count: int, budget=None):
     """The one way to read ``data[start:stop]`` as records, or ``None``.
 
     With ``exact`` as ``None`` the records fill the bytes to the last one. A
     number there says how many records there are, and the bytes after them have
-    to be the ones that close the list (:data:`LIST_END_RE`).
+    to be the ones that close the list (:data:`LIST_END_RE`). ``budget`` is a list
+    with the references that may still be read, for calls that share them.
     """
 
     def ends(at):
@@ -1218,7 +1225,7 @@ def _tile_records(data, start: int, stop: int, exact, element_count: int):
             or (at == stop if exact is None else LIST_END_RE.match(data, at, stop))
         )
 
-    budget = 4 * (stop - start)
+    budget = [4 * (stop - start)] if budget is None else budget
     chains = {(start, 0): [()]}
     pending = [(start, 0)]
     found = []
@@ -1232,8 +1239,8 @@ def _tile_records(data, start: int, stop: int, exact, element_count: int):
         if o + 7 > stop or data[o] != 1 or data[o + 1] & 0xF0 != 0x40:
             continue
         for record in _readings_at(data, o, stop, element_count, ends):
-            budget -= len(record.refs)
-            if budget < 0:
+            budget[0] -= len(record.refs)
+            if budget[0] < 0:
                 return None
             key = (record.end, used + 1)
             if key not in chains:
@@ -1267,14 +1274,18 @@ def _records_counted(data, lo: int, hi: int, spans, element_count: int):
     whole = LIST_END_RE.match(data, spans[-1][1], hi) and all(
         end == start for (_, end), (start, _) in itertools.pairwise(spans)
     )
+    # A damaged store can have many false counts, and they share one budget.
+    budget = [4 * (hi - lo)]
     for m in FACET_COUNT_RE.finditer(data, lo, min(first + 2, hi)):
         declared = m[1][0] if m[1] else int.from_bytes(m[2], "little")
         if whole and m.end() == first and declared == len(spans):
             return None
         if 7 * declared <= hi - m.end():
-            tiled = _tile_records(data, m.end(), hi, declared, element_count)
+            tiled = _tile_records(data, m.end(), hi, declared, element_count, budget)
             if tiled is not None:
                 return tiled
+            if budget[0] < 0:
+                return None
     return None
 
 
@@ -1747,8 +1758,8 @@ def parse_extended_facet_records(
     if element_count is not None:
         spans = [*shipped_spans, *((r.offset, r.end) for r in records)]
         counted = _records_counted(data, lo, hi, spans, element_count)
-        if counted is not None:
-            shipped = set(shipped_spans)
+        shipped = set(shipped_spans)
+        if counted is not None and shipped <= {(r.offset, r.end) for r in counted}:
             records = [r for r in counted if r.refs and (r.offset, r.end) not in shipped]
             return records, candidates + escaped_candidates
         declared = _records_declared(data, lo, hi, spans, element_count)

@@ -1420,13 +1420,21 @@ fn parse_strip_records(
     }
     // #1275: a record of the list ends where the next one starts, and no list
     // closes between two of them. If not, one can be of another store, or read
-    // at the wrong width, and the list of the file tells.
+    // at the wrong width, and the list of the file tells. It tells too when a
+    // wider reading of a record ends where another one can start.
     let spans = short_record_spans(data, hi, &out);
     let broken = spans.windows(2).any(|w| {
         !record_starts(data, w[0].1, hi) || (w[0].1..w[1].0).any(|at| list_ends(data, at, w[1].0))
     }) || spans
         .last()
-        .is_some_and(|&(_, end)| !record_starts(data, end, hi) && !list_ends(data, end, hi));
+        .is_some_and(|&(_, end)| !record_starts(data, end, hi) && !list_ends(data, end, hi))
+        || out.iter().zip(&spans).any(|(r, &(_, end))| {
+            let widest = if element_count > 65_535 { 3 } else { 2 };
+            (1..=widest - usize::from(r.width).min(widest)).any(|more| {
+                let at = end + more * r.refs.len();
+                record_starts(data, at, hi) || list_ends(data, at, hi)
+            })
+        });
     if broken && let Some(counted) = records_counted(data, lo, hi, &spans, element_count) {
         let listed: HashSet<(usize, usize)> = counted.iter().map(|r| (r.offset, r.end)).collect();
         let mut spans = spans.into_iter();
@@ -2061,9 +2069,12 @@ pub(crate) fn parse_extended_facet_records(
     let mut spans = shipped.to_vec();
     spans.extend(records.iter().map(|r| (r.offset, r.end)));
     if let Some(mut counted) = records_counted(data, lo, hi, &spans, element_count) {
-        let shipped: HashSet<(usize, usize)> = shipped.iter().copied().collect();
-        counted.retain(|r| !r.refs.is_empty() && !shipped.contains(&(r.offset, r.end)));
-        return (counted, candidates + escaped_candidates);
+        let listed: HashSet<(usize, usize)> = counted.iter().map(|r| (r.offset, r.end)).collect();
+        if shipped.iter().all(|span| listed.contains(span)) {
+            let shipped: HashSet<(usize, usize)> = shipped.iter().copied().collect();
+            counted.retain(|r| !r.refs.is_empty() && !shipped.contains(&(r.offset, r.end)));
+            return (counted, candidates + escaped_candidates);
+        }
     }
     let declared = records_declared(data, lo, hi, spans, element_count);
     if !declared.is_empty() {
@@ -2170,12 +2181,14 @@ fn readings_at(
 /// ``_tile_records``). With ``exact`` as ``None`` the records fill the bytes
 /// to the last one. A number there says how many records there are, and the
 /// bytes after them have to be the ones that close the list ([`list_ends`]).
+/// ``budget`` holds the references that may still be read; calls can share it.
 fn tile_records(
     data: &[u8],
     start: usize,
     stop: usize,
     exact: Option<usize>,
     element_count: u32,
+    budget: &mut i64,
 ) -> Option<Vec<ExtendedFacetRecord>> {
     let ends = |at: usize| {
         record_starts(data, at, stop)
@@ -2184,7 +2197,6 @@ fn tile_records(
                 Some(_) => list_ends(data, at, stop),
             }
     };
-    let mut budget = 4 * (stop - start) as i64;
     // Each way to a point is its last record and the way before it.
     let mut read: Vec<(Option<usize>, ExtendedFacetRecord)> = Vec::new();
     let mut pending: BTreeMap<(usize, usize), Vec<Option<usize>>> = BTreeMap::new();
@@ -2201,8 +2213,8 @@ fn tile_records(
             continue;
         }
         for record in readings_at(data, o, stop, element_count, Some(&ends)) {
-            budget -= record.refs.len() as i64;
-            if budget < 0 {
+            *budget -= record.refs.len() as i64;
+            if *budget < 0 {
                 return None;
             }
             let next = pending.entry((record.end, used + 1)).or_default();
@@ -2287,12 +2299,18 @@ fn records_counted(
     spans.sort_unstable();
     let (&(first, _), &(_, last)) = (spans.first()?, spans.last()?);
     let whole = list_ends(data, last, hi) && spans.windows(2).all(|w| w[0].1 == w[1].0);
+    // A damaged store can have many false counts, and they share one budget.
+    let mut budget = 4 * (hi - lo) as i64;
     for (declared, at) in facet_counts(data, lo, hi.min(first + 2)) {
+        if budget < 0 {
+            return None;
+        }
         if whole && at == first && declared == spans.len() {
             return None;
         }
         if declared <= (hi - at) / 7
-            && let Some(records) = tile_records(data, at, hi, Some(declared), element_count)
+            && let Some(records) =
+                tile_records(data, at, hi, Some(declared), element_count, &mut budget)
         {
             return Some(records);
         }
@@ -2324,7 +2342,8 @@ fn records_declared(
         let mut missing = Vec::new();
         for &(start, end) in &spans {
             if start > at {
-                match tile_records(data, at, start, None, element_count) {
+                let budget = &mut (4 * (start - at) as i64);
+                match tile_records(data, at, start, None, element_count, budget) {
                     Some(records) => missing.extend(records),
                     None => continue 'counts,
                 }
@@ -2333,7 +2352,8 @@ fn records_declared(
         }
         let known = spans.len() + missing.len();
         if declared > known {
-            match tile_records(data, at, hi, Some(declared - known), element_count) {
+            let budget = &mut (4 * (hi - at) as i64);
+            match tile_records(data, at, hi, Some(declared - known), element_count, budget) {
                 Some(records) => missing.extend(records),
                 None => continue,
             }
@@ -7011,14 +7031,35 @@ mod tests {
             vec![wide(&plain_refs), wide(&narrow_refs), wide(&plain_refs)]
         );
 
+        // A strip read at half its width can end on a reference that looks like
+        // the start of a record. It is not drawn twice.
+        let one = record(
+            0x42,
+            &[1],
+            &[5],
+            &[0x013B, 0x0327, 0x02E4, 0x0204, 0x011B],
+            2,
+        );
+        let two_refs = [
+            0x02E2u16, 0x0300, 0x0140, 0x0055, 0x0114, 0x0141, 0x0204, 0x0300, 0x0140, 0x0140,
+        ];
+        let two = record(0x44, &[2], &[5, 5], &two_refs, 2);
+        assert_eq!(
+            read(&store(&[&one, &two], 2, &end)),
+            vec![
+                wide(&[0x013B, 0x0327, 0x02E4, 0x0204, 0x011B]),
+                wide(&two_refs)
+            ]
+        );
+
         // Two readings of the same bytes are none; the count tells them apart.
         let triangles = record(0x41, &[4], &[], &[0, 9, 1, 7, 2, 5, 0, 8, 1, 3, 2, 4], 1);
         let strip = record(0x42, &[1], &[3], &[10, 1, 30], 1);
         let body = [triangles, strip].concat();
-        assert!(tile_records(&body, 0, body.len(), None, 900).is_none());
+        assert!(tile_records(&body, 0, body.len(), None, 900, &mut 1000).is_none());
         let body = [body, end].concat();
         for count in [1, 2] {
-            let records = tile_records(&body, 0, body.len(), Some(count), 900);
+            let records = tile_records(&body, 0, body.len(), Some(count), 900, &mut 1000);
             assert_eq!(records.map(|r| r.len()), Some(count));
         }
     }
