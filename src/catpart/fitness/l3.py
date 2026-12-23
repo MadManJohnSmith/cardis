@@ -39,8 +39,8 @@ Outcome enum (ticket #58):
 Extension point (requirement of ticket #58 / BR6)
 -------------------------------------------------
 Every per-construct verdict is one row of :data:`RESOLUTION_REGISTRY`. All 23
-frozen rows are resolved at this commit (BR2, BR3, BR4, BR5 and the BR6 shell
-slice); re-running after a new BR still means editing that table only — never
+frozen rows are resolved at this commit (BR2 to BR5, the BR6 shell slice and
+the dyn notes that each row cites); re-running after a new BR still means editing that table only — never
 the scoring logic:
 
 1. record the construct's outcome, the committed claims CSV path in
@@ -253,7 +253,7 @@ RESOLUTION_REGISTRY: tuple[Resolution, ...] = (
         owner="dyn-914",
         note=(
             "E5 0x20d lump over 0x201 cells and their closed shells, read by "
-            "catpart.brep.stored_topology; dyn-854 read the class by its low byte"
+            "catpart.brep.stored_topology; it opens dyn-854 again"
         ),
     ),
     Resolution(
@@ -474,12 +474,13 @@ RESOLUTION_REGISTRY: tuple[Resolution, ...] = (
         construct_id="CRV-08",
         outcome=DECODED,
         evidence="docs/evidence/data/dyn-832-crv08-claims.csv",
-        claim_id="DYN832_crv08_presence_dev",
+        claim_id="DYN832_crv08_presence_plane_plane_dev",
         claim_label="confirmed",
         owner="N-307",
         note=(
-            "an edge p-curve form between the edge-use's own trim parameters; two "
-            "independent forms agree at 1e-6 mm, null control negative (dyn-832)"
+            "an edge p-curve form between the edge-use's own trim parameters, read by "
+            "catpart.geometry.e5_planar; on two planes the two independent forms agree "
+            "at 1e-6 mm (0.9965), and over all surfaces the law is a candidate (dyn-832)"
         ),
     ),
 )

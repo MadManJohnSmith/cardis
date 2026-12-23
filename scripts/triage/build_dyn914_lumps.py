@@ -3,20 +3,24 @@
 
 ``--measure CORPUS_ROOT`` runs :mod:`catpart.brep.stored_topology` on every Dev
 part of the manifest that is there with its own sha256 and writes
-``docs/evidence/data/dyn-914-lumps-parts.csv``, one row for each part with a
-body, a lump or a shell.  From it come ``dyn-914-lumps-claims.csv``, for
+``docs/evidence/data/dyn-914-lumps-parts.csv``, one row for each part.  A part
+that is not there keeps the row that it has.  From it come ``dyn-914-lumps-claims.csv``, for
 ``fitness/l3.py``, and the tables of the note.  ``--check`` needs no corpus: it
 makes both again and compares.
 
 Every law has a control that reads one thing wrong on purpose:
 
 * **closed**: a shell with side 1 or -1 is closed.  Control: the sheets.
+* **even**: each edge of a shell with side 1 or -1 has an even number of uses.
+  It reads no sense.  Control: the sheets.
 * **sense**: the two faces of an edge see it in opposite senses.  Control: the
   same product without the face's own sense.
 * **wall**: a face of two cells of a lump has one sense in each.  Control: the
   senses taken one place later in the record.
 * **connected**: the cells of a lump hang together by common faces.  Control:
   the lumps of one body.
+
+The number of solids of the mesh comes from ``dyn-125-dev-parts.csv``.
 """
 
 from __future__ import annotations
@@ -39,6 +43,7 @@ DATA = ROOT / "docs/evidence/data"
 PARTS = DATA / "dyn-914-lumps-parts.csv"
 CLAIMS = DATA / "dyn-914-lumps-claims.csv"
 NOTE = ROOT / "docs/evidence/2026-12-22-dyn-914-stored-lumps.md"
+MESH = DATA / "dyn-125-dev-parts.csv"
 MANIFEST = ROOT / "manifests/corpus-manifest.csv"
 
 COUNTS = (
@@ -49,8 +54,10 @@ COUNTS = (
     "cells_with_cavity",
     "shells",
     "shells_closed",
+    "shells_even",
     "sheets",
     "sheets_closed",
+    "sheets_even",
     "shells_unread",
     "edges",
     "edges_opposite",
@@ -126,12 +133,15 @@ def census(records: st.Records) -> dict[str, int]:
             out["shells_unread"] += 1
             continue
         shells[record_id] = shell
+        even = all(len(uses) % 2 == 0 for uses in shell.edges.values())
         if shell.side == st.BOTH_SIDES:
             out["sheets"] += 1
             out["sheets_closed"] += shell.closed
+            out["sheets_even"] += even
             continue
         out["shells"] += 1
         out["shells_closed"] += shell.closed
+        out["shells_even"] += even
         plain = _edges_without_own_sense(records, shell)
         for edge_id, uses in shell.edges.items():
             if len(uses) == 2:
@@ -255,6 +265,11 @@ def make_claims(rows: list[dict[str, str]]) -> list[dict[str, str]]:
             "parts": sum(holds(row) for row in total),
         }
 
+    lumps = {row["sha12"]: int(row["lumps_read"]) for row in read}
+    solids = {row["sha256"][:12]: int(row["closed_shells"]) for row in read_csv(MESH)}
+    both = [(solids.get(part, 0), count) for part, count in lumps.items() if count]
+    both = [(mesh, count) for mesh, count in both if mesh]
+
     claims = [
         presence(
             "files_read",
@@ -279,6 +294,16 @@ def make_claims(rows: list[dict[str, str]]) -> list[dict[str, str]]:
             "shells",
             "shells_closed",
             control=("shells with side 3", "sheets", "sheets_closed"),
+        ),
+        _claim(
+            read,
+            "shell_even",
+            "TOP-02",
+            "shells with side 1 or -1 where each edge has an even number of uses, "
+            "without any sense",
+            "shells",
+            "shells_even",
+            control=("shells with side 3", "sheets", "sheets_even"),
         ),
         _claim(
             read,
@@ -307,6 +332,17 @@ def make_claims(rows: list[dict[str, str]]) -> list[dict[str, str]]:
             "lumps_connected",
             control=("the lumps of one body", "bodies_of_more_lumps", "bodies_connected"),
         ),
+        {
+            **presence(
+                "mesh_solids",
+                "parts with solids in the mesh and lumps, with no more solids than lumps",
+                both,
+                lambda pair: pair[0] <= pair[1],
+            ),
+            "control": "as many solids as lumps",
+            "control_cases": len(both),
+            "control_passes": sum(mesh == count for mesh, count in both),
+        },
         presence(
             "top02_presence",
             "Dev parts read with a lump that reads whole",
@@ -390,6 +426,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.measure:
         with Pool(args.jobs) as pool:
             rows = pool.map(measure_part, dev_parts(args.measure), chunksize=8)
+        before = {row["sha12"]: row for row in read_csv(PARTS)} if PARTS.exists() else {}
+        rows = [
+            before.get(row["sha12"], row) if row["status"] == "missing" else row for row in rows
+        ]
         PARTS.write_text(render(PART_FIELDS, rows), encoding="utf-8")
     rows = read_csv(PARTS)
     claims = make_claims(rows)

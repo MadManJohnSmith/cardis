@@ -1,8 +1,10 @@
 claim,construct,statement,scope,observations,passes,rate,label,parts,control,control_cases,control_passes
-DYN914_files_read,,Dev parts of the manifest that are there with their own sha256,dev parts,1381,1319,0.955105,fact,1319,,,
+DYN914_files_read,,Dev parts of the manifest that are there with their own sha256,dev parts,1381,1381,1.000000,fact,1381,,,
 DYN914_lump_read,TOP-02,"lump records (E5 0x20d) whose cells, shells, faces, loops and edges all read, with every shell closed",dev parts read,4951,4948,0.999394,confirmed,817,,,
 DYN914_shell_closed,TOP-02,shells with side 1 or -1 that are closed,dev parts read,5143,5143,1.000000,confirmed,817,shells with side 3,7910,5
+DYN914_shell_even,TOP-02,"shells with side 1 or -1 where each edge has an even number of uses, without any sense",dev parts read,5143,5143,1.000000,confirmed,817,shells with side 3,7910,5
 DYN914_edge_sense,TOP-02,edges of two faces of a shell with side 1 or -1 that have opposite senses,dev parts read,549544,549544,1.000000,confirmed,817,without the own sense of the face,549544,338417
 DYN914_wall_sense,TOP-02,faces of two cells of one lump with opposite senses,dev parts read,2403,2403,1.000000,confirmed,76,the sense one place later,2403,2147
 DYN914_lump_connected,TOP-02,lumps of more than one cell whose cells hang together by common faces,dev parts read,231,231,1.000000,confirmed,76,the lumps of one body,302,0
-DYN914_top02_presence,TOP-02,Dev parts read with a lump that reads whole,dev parts read,1319,817,0.619409,fact,817,,,
+DYN914_mesh_solids,TOP-02,"parts with solids in the mesh and lumps, with no more solids than lumps",dev parts read,628,627,0.998408,fact,627,as many solids as lumps,628,391
+DYN914_top02_presence,TOP-02,Dev parts read with a lump that reads whole,dev parts read,1381,817,0.591600,fact,817,,,

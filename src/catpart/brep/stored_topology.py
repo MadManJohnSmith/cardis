@@ -11,8 +11,9 @@ low byte, which is enough for the mesh of one shell and hides the levels above.
 * ``0x201``, a cell: the ids of the shells that close it.  A second shell is
   the wall of a cavity.
 * ``0x208``, a shell: the ids of its faces, how many they are, its side, then
-  one sense for each face, and one number that is not used.  The side is 1 or -1 when the shell closes a
-  cell, and 3 when it is a sheet, which has both sides open.
+  one sense for each face, and one number that is not used.  The side is 1 or
+  -1 when the shell closes a cell, and 3 when it is a sheet, which has both
+  sides open.
 * ``0x200``, a face: its surface, its loops, and its own sense.
 * ``0x209``, a loop: a curve and an edge for each step, and in most files the
   surface.  Then how many edges there are, one number, and three senses for
@@ -22,8 +23,10 @@ A cell is a region of space with walls all around it.  Two cells of one lump
 meet at a face that both of them have, so a lump is one connected solid, and a
 body with two lumps is two separate solids.
 
-:func:`read_bodies` fails closed on each lump: with one record that is missing
-or does not parse, that lump is not given.
+:func:`read_bodies` fails closed on each lump.  When one of its cells, shells,
+faces, loops or edges is missing, does not parse or is named twice by the same
+record, that lump is not given.  The surfaces and the curves are only named
+here: their records are not looked up.
 
 Evidence: docs/evidence/2026-12-22-dyn-914-stored-lumps.md.
 """
@@ -116,7 +119,7 @@ def compact(payload: bytes, offset: int) -> tuple[int, int] | None:
 def references(payload: bytes) -> tuple[tuple[int, ...], int] | None:
     """The list of ids that opens a record, and the offset after it."""
     head = compact(payload, 0)
-    if head is None or head[0] > len(payload):
+    if head is None:
         return None
     count, offset = head
     ids = []
@@ -152,18 +155,24 @@ def read_records(data) -> Records | None:
 
 
 def _parts(records: Records, record_id: int, record_class: int):
-    """The ids that a record of this class opens with, and the rest of it."""
+    """The ids that a record of this class opens with, and the rest of it.
+
+    A solid has each of its parts once.  Only a loop can name an id again: it
+    has one surface and can go twice along an edge.
+    """
     record = records.get(record_id)
     if record is None or record[0] != record_class:
         return None
     parsed = references(record[1])
-    return None if parsed is None else (parsed[0], record[1][parsed[1] :])
+    if parsed is None or record_class != LOOP and len(set(parsed[0])) != len(parsed[0]):
+        return None
+    return parsed[0], record[1][parsed[1] :]
 
 
 def _senses(tail: bytes, count: int, extra: int) -> tuple[int, ...] | None:
-    """``count + extra`` i16 numbers after a compact number equal to ``count``."""
+    """A compact number equal to ``count``, ``count + extra`` i16 numbers and no more."""
     head = compact(tail, 0)
-    if head is None or head[0] != count or len(tail) < head[1] + 2 * (count + extra):
+    if head is None or head[0] != count or len(tail) != head[1] + 2 * (count + extra):
         return None
     return struct.unpack_from(f"<{count + extra}h", tail, head[1])
 

@@ -193,6 +193,8 @@ def test_real_repo_construct_verdicts_are_the_committed_ones() -> None:
     assert outcomes["CRV-05"] == DOCUMENTED_NEGATIVE
     assert outcomes["CRV-06"] == DECODED
     assert outcomes["CRV-08"] == DECODED
+    # Its CSV names no construct, so the scorer cannot see a wrong citation.
+    assert REGISTRY_BY_ID["CRV-08"].claim_id == "DYN832_crv08_presence_plane_plane_dev"
     assert outcomes["SRF-02"] == DECODED
     assert outcomes["SRF-03"] == DECODED
     assert outcomes["SRF-04"] == DECODED
