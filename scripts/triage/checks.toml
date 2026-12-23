@@ -812,6 +812,9 @@ script = "scripts/triage/build_dyn927_fit_proof.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn928_tangent_points.py"
 args = ["--check"]
 corpus_free = true
