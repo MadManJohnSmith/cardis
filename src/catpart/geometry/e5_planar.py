@@ -214,6 +214,8 @@ def _decode_body(
 
     planar_faces_convex = True
     per_face_triangles: list[list[tuple[tuple[str, int, int], ...]]] = []
+    # A torus cap is the only face with points inside it; they join the arc
+    # points under keys of their own.
     for face_id, surface_id, surface_class, loops in decoded_faces:
         if surface_class == CYLINDER:
             basis = _cylinder_basis(records[surface_id][1])
@@ -238,6 +240,18 @@ def _decode_body(
                     return None
                 per_face_triangles.append(triangles)
                 continue
+        elif surface_class == TORUS:
+            cap = _triangulate_torus_cap(
+                face_id, records[surface_id][1], loops[0], coordinates
+            )
+            if cap is None:
+                return None
+            triangles, inner_points = cap
+            mid_points.update(inner_points)
+            if len(mid_points) > MAX_MID_POINTS:
+                return None
+            per_face_triangles.append(triangles)
+            continue
         else:
             plane_basis = _plane_basis(records[surface_id][1])
             if plane_basis is None:
@@ -859,8 +873,8 @@ def _torus_basis(
     R/r pair and a last word) are not consumed. A degenerate record
     (non-orthonormal frame, a radius that is not positive) fails closed.
 
-    Used through the ref0 of a kind-2 0xf1 fillet; no face lies directly
-    on a 0xcc record.
+    A face reads it through a kind-2 fillet (N-250) or names it itself
+    (a cap around the pole, #1197).
     """
     if len(payload) != 201 or payload[0] != 0x80:
         return None
@@ -905,6 +919,8 @@ def _torus_point(
     origin, u_axis, v_axis, w_axis, major, minor = basis
     theta = u / major
     phi = v / minor
+    if not math.isfinite(theta) or not math.isfinite(phi):
+        return None
     ring = major + minor * math.cos(phi)
     axial = minor * math.sin(phi)
     cos_theta, sin_theta = math.cos(theta), math.sin(theta)
@@ -1248,11 +1264,10 @@ def _pcurve96_points(
         delta_phi = abs(dv * (end_parameter - start_parameter)) / minor
         if not math.isfinite(delta_theta) or not math.isfinite(delta_phi):
             return None
-        segments = max(
-            1, math.ceil(max(delta_theta, delta_phi) / _ARC_STEP_RAD - 1e-9)
-        )
-        if segments > MAX_FACE_VERTICES:
+        steps = max(delta_theta, delta_phi) / _ARC_STEP_RAD
+        if steps > MAX_FACE_VERTICES:
             return None
+        segments = max(1, math.ceil(steps - 1e-9))
         points = []
         uv_points = []
         for index in range(segments + 1):
@@ -1867,9 +1882,10 @@ def _decode_face(
         CYLINDER,
         CONE,
         EXTRUSION,
+        TORUS,
     ):
         return None
-    if surface_record[0] in (CYLINDER, CONE, EXTRUSION, FILLET) and len(loop_ids) != 1:
+    if surface_record[0] != PLANE and len(loop_ids) != 1:
         return None
 
     loops: list[_Face] = []
@@ -2710,6 +2726,10 @@ def _decode_edge(
         if points_and_uv is not None:
             break
     if points_and_uv is None:
+        points_and_uv = _torus_edge_points(
+            records, flattened_refs, start_values or {}, end_values or {}
+        )
+    if points_and_uv is None:
         return None
     points, uv_points = points_and_uv
     return _Edge(
@@ -2721,6 +2741,269 @@ def _decode_edge(
         edge_id=edge_id,
         uv_points=uv_points,
     )
+
+
+def _arc97_points(
+    records: dict[int, tuple[int, bytes]], arc_id: int, start_s: float, end_s: float
+) -> tuple[Vec3, ...] | None:
+    """Points of a 0x97 arc between two arc lengths, on its own plane.
+
+    The law is the one ``_arc97_cylinder_parameters`` uses: the point at arc
+    length s is at angle ``s / R`` from the plane U axis, toward V.
+    """
+    arc_record = records.get(arc_id)
+    if arc_record is None or arc_record[0] != ARC_PCURVE:
+        return None
+    arc_refs = _references(arc_record[1])
+    if arc_refs is None or len(arc_refs[0]) != 1:
+        return None
+    plane_record = records.get(arc_refs[0][0])
+    if plane_record is None or plane_record[0] != PLANE:
+        return None
+    basis = _plane_basis(plane_record[1])
+    if basis is None or len(arc_record[1]) - arc_refs[1] not in (56, 64):
+        return None
+    centre_u, centre_v, _unused, radius = struct.unpack_from(
+        "<4d", arc_record[1], arc_refs[1]
+    )
+    if (
+        not all(math.isfinite(value) for value in (centre_u, centre_v, radius))
+        or radius <= 0.0
+        or not abs(start_s) < UNBOUNDED_PARAMETER
+        or not abs(end_s) < UNBOUNDED_PARAMETER
+        or start_s == end_s
+    ):
+        return None
+    origin, u_axis, v_axis = basis
+    steps = abs(end_s - start_s) / radius / _ARC_STEP_RAD
+    if steps > MAX_FACE_VERTICES:
+        return None
+    segments = max(1, math.ceil(steps - 1e-9))
+    points = []
+    for index in range(segments + 1):
+        angle = (start_s + (end_s - start_s) * (index / segments)) / radius
+        u = centre_u + radius * math.cos(angle)
+        v = centre_v + radius * math.sin(angle)
+        points.append(
+            tuple(origin[i] + u * u_axis[i] + v * v_axis[i] for i in range(3))
+        )
+    return tuple(points)  # type: ignore[return-value]
+
+
+def _torus_profile(
+    basis: tuple[Vec3, Vec3, Vec3, Vec3, float, float], point: Vec3
+) -> tuple[float, float]:
+    """(distance to the torus axis, height along it) of a point."""
+    origin, _u_axis, _v_axis, w_axis, _major, _minor = basis
+    relative = [point[i] - origin[i] for i in range(3)]
+    height = sum(relative[i] * w_axis[i] for i in range(3))
+    across = [relative[i] - height * w_axis[i] for i in range(3)]
+    return math.sqrt(sum(across[i] * across[i] for i in range(3))), height
+
+
+def _torus_edge_points(
+    records: dict[int, tuple[int, bytes]],
+    form_ids: list[int],
+    start_values: dict[int, float],
+    end_values: dict[int, float],
+) -> tuple[tuple[Vec3, ...], tuple[Vec2, ...]] | None:
+    """Points of an edge that is an axis line of a 0xcc torus.
+
+    Measured on the domed head of NewScrew (#1197). A meridian is keyed by
+    its own torus form, and its values can run downward. A parallel is keyed
+    by the 0x97 arc of the plane at its other side: the arc gives the points,
+    and each one must be on the parallel. The native range of the torus form
+    is never used: the two halves of one rim share it.
+    """
+    for form_id in form_ids:
+        form = records.get(form_id)
+        if form is None or form[0] != PCURVE:
+            continue
+        coeffs = _pcurve96_coeffs(form[1])
+        refs = _references(form[1])
+        if coeffs is None or refs is None or len(refs[0]) != 1:
+            continue
+        torus = records.get(refs[0][0])
+        if torus is None or torus[0] != TORUS:
+            continue
+        basis = _torus_basis(torus[1])
+        if basis is None:
+            return None
+        _u0, v0, du, dv = coeffs[:4]
+        if du == 0.0 and dv != 0.0:
+            start = start_values.get(form_id)
+            end = end_values.get(form_id)
+            if start is None or end is None:
+                continue
+            return _pcurve96_points(
+                form[1], refs[0][0], torus, min(start, end), max(start, end)
+            )
+        if dv != 0.0 or du == 0.0:
+            continue
+        major, minor = basis[4], basis[5]
+        if not math.isfinite(v0 / minor):
+            return None
+        ring = major + minor * math.cos(v0 / minor)
+        height = minor * math.sin(v0 / minor)
+        for arc_id in form_ids:
+            start = start_values.get(arc_id)
+            end = end_values.get(arc_id)
+            if start is None or end is None:
+                continue
+            points = _arc97_points(records, arc_id, start, end)
+            if points is None:
+                continue
+            limit = 1e-6 * max(1.0, minor)
+            for point in points:
+                radial, axial = _torus_profile(basis, point)
+                if (
+                    not abs(radial - abs(ring)) <= limit
+                    or not abs(axial - height) <= limit
+                ):
+                    return None
+            return points, ()
+    return None
+
+
+def _dot(a: Vec3, b: Vec3) -> float:
+    return sum(a[i] * b[i] for i in range(3))
+
+
+def _cross(a: Vec3, b: Vec3) -> Vec3:
+    return (
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    )
+
+
+def _tube_angle(
+    basis: tuple[Vec3, Vec3, Vec3, Vec3, float, float], point: Vec3, limit: float
+) -> float | None:
+    """Angle around the tube of a point on the outer side of the torus.
+
+    The outer side is the part of a spindle torus that faces away from the
+    axis. A point off the torus, or on the part inside, gives None.
+    """
+    radial, height = _torus_profile(basis, point)
+    major, minor = basis[4], basis[5]
+    if not abs(math.hypot(radial - major, height) - minor) <= limit:
+        return None
+    return math.atan2(height, radial - major)
+
+
+def _triangulate_torus_cap(
+    face_id: int,
+    payload: bytes,
+    loop: _Face,
+    coordinates: dict[int, Vec3],
+) -> (
+    tuple[
+        list[tuple[tuple[str, int, int], ...]],
+        dict[tuple[str, int, int], Vec3],
+    ]
+    | None
+):
+    """Triangulate the part of a torus between a parallel and its pole.
+
+    Measured on NewScrew (#1197): the torus is a spindle one, so its tube
+    crosses the axis, and the face is bounded by one rim arc and by the two
+    meridians from the ends of the rim to that pole. The rows of the
+    meridians and the columns of the rim give the grid, whose inner points
+    are on the torus. Every row stays on the outer side, moves one way along
+    the tube, and ends on the two meridians; the rim turns one way and not
+    more than one turn. Any other loop fails closed.
+    """
+    basis = _torus_basis(payload)
+    order = _cycle_edge_order(loop.edges)
+    if basis is None or order is None or len(order) != 3:
+        return None
+    origin, _u_axis, _v_axis, w_axis, major, minor = basis
+    if minor <= major:
+        return None
+    limit = 1e-6 * max(1.0, minor)
+    poles = [
+        vertex
+        for vertex in sorted({end for edge in loop.edges for end in (edge.v0, edge.v1)})
+        if _torus_profile(basis, coordinates[vertex])[0] <= limit
+    ]
+    if len(poles) != 1:
+        return None
+    # Start the walk at the pole: meridian, rim, meridian.
+    walk = []
+    for edge, forward in order:
+        entries = _edge_entries(edge, coordinates)
+        walk.append(entries if forward else entries[::-1])
+    while walk[0][0][0] != ("v", poles[0], 0):
+        walk = walk[1:] + walk[:1]
+    first, rim, last = walk[0], walk[1], walk[2][::-1]
+    if len(first) != len(last) or len(first) < 2 or len(rim) < 3:
+        return None
+
+    tube = [_tube_angle(basis, point, limit) for _key, point, _uv in first]
+    if None in tube:
+        return None
+    moves = [after - before for before, after in zip(tube, tube[1:], strict=False)]
+    if not (all(move > 0.0 for move in moves) or all(move < 0.0 for move in moves)):
+        return None
+
+    rim_radius, rim_height = _torus_profile(basis, rim[0][1])
+    across = []
+    for _key, point, _uv in rim:
+        radial, height = _torus_profile(basis, point)
+        if (
+            not abs(radial - rim_radius) <= limit
+            or not abs(height - rim_height) <= limit
+        ):
+            return None
+        across.append(
+            tuple(point[i] - origin[i] - rim_height * w_axis[i] for i in range(3))
+        )
+    turns = [
+        math.atan2(_dot(w_axis, _cross(before, after)), _dot(before, after))
+        for before, after in zip(across, across[1:], strict=False)
+    ]
+    if not (all(turn > 0.0 for turn in turns) or all(turn < 0.0 for turn in turns)):
+        return None
+    if abs(math.fsum(turns)) > 2.0 * math.pi * (1.0 + 1e-7):
+        return None
+
+    inner: dict[tuple[str, int, int], Vec3] = {}
+    previous = [first[0][0]] * len(rim)
+    triangles: list[tuple[tuple[str, int, int], ...]] = []
+    for row in range(1, len(first)):
+        radial, height = _torus_profile(basis, first[row][1])
+        if not radial > limit:
+            return None
+        points = [
+            tuple(
+                origin[i] + height * w_axis[i] + side[i] * (radial / rim_radius)
+                for i in range(3)
+            )
+            for side in across
+        ]
+        if (
+            not math.dist(points[0], first[row][1]) <= limit
+            or not math.dist(points[-1], last[row][1]) <= limit
+        ):
+            return None
+        if row == len(first) - 1:
+            current = [key for key, _point, _uv in rim]
+        else:
+            current = [first[row][0]]
+            for point in points[1:-1]:
+                key = ("f", face_id, len(inner))
+                inner[key] = point  # type: ignore[assignment]
+                current.append(key)
+            current.append(last[row][0])
+        for column in range(len(rim) - 1):
+            if row > 1:
+                triangles.append(
+                    (previous[column], current[column + 1], previous[column + 1])
+                )
+            triangles.append((previous[column], current[column], current[column + 1]))
+        previous = current
+    return triangles, inner
 
 
 def _cycle_edge_order(

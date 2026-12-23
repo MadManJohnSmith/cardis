@@ -13,8 +13,8 @@
 //! ``phi = v / r`` around the tube from the outward radial direction
 //! toward W. A degenerate record fails closed.
 //!
-//! Used through the ref0 of a kind-2 ``0xf1`` fillet (issue #820); no
-//! face lies directly on a ``0xcc`` record.
+//! ``e5_planar`` reads a face on it through a kind-2 fillet (N-250), or
+//! when the face names the torus itself (a cap around the pole, #1197).
 //!
 //! Numeric contract (spec §2.2): decode module — all arithmetic in f64,
 //! verbatim expression shape and order with the Python twin (the
