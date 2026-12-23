@@ -350,7 +350,7 @@ RESOLUTION_REGISTRY: tuple[Resolution, ...] = (
         owner="dyn-912",
         note=(
             "E5 0xd3 and framed 0x2d, read by catpart.brep.stored_profiles; "
-            "16 different edges join it to a surface of another class"
+            "11 different edges join it to a surface of another class and test the angle"
         ),
     ),
     Resolution(
@@ -443,11 +443,11 @@ RESOLUTION_REGISTRY: tuple[Resolution, ...] = (
         construct_id="CRV-04",
         outcome=DOCUMENTED_NEGATIVE,
         evidence="docs/evidence/data/dyn-913-conics-claims.csv",
-        claim_id="DYN913_parabola_position",
+        claim_id="DYN913_parabola_record",
         owner="dyn-913",
         note=(
-            "no parabola record in E5 or framed; the plane-cone cuts in parabola "
-            "position are splines (42, only 3 different shapes)"
+            "no parabola record in E5 or framed; the 42 plane-cone cuts in parabola "
+            "position are splines of 3 shapes, which support it and are too few alone"
         ),
     ),
     Resolution(
@@ -457,8 +457,8 @@ RESOLUTION_REGISTRY: tuple[Resolution, ...] = (
         claim_id="DYN913_hyperbola_position",
         owner="dyn-913",
         note=(
-            "no hyperbola record in E5 or framed; of 985 plane-cone cuts in hyperbola "
-            "position, 881 are splines and 104 are lines"
+            "no hyperbola record in E5 or framed; of 1415 plane-cone cuts in hyperbola "
+            "position, 1311 are splines and 104 are lines"
         ),
     ),
     Resolution(

@@ -11,7 +11,7 @@ import fixtures_gen as gen
 import pytest
 
 from catpart.brep import stored_profiles as sp
-from catpart.geometry import grid
+from catpart.geometry import export, grid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "triage"))
 
@@ -51,16 +51,16 @@ def _numbers(form: str, *values: int, wide: str = "I") -> bytes:
     return b"".join(map(_step, values))
 
 
-def _bspline(form: str) -> bytes:
+def _bspline(form: str, flag: int = 0, number: float = 1.0, base: int = 0) -> bytes:
     if form == STEPS:
         # Without ids the file leaves the multiplicities out: two knots only.
         head = _numbers(form, 3, 2) + b"\x0c" + _floats(0.0, 5.0) + b"\x01"
         segments, end = (1, 1), 5.0
     else:
-        head = _numbers(form, 2, 0, 0, 3, 0) + _floats(*KNOTS) + _numbers(form, 3, 1, 3)
+        head = _numbers(form, 2, 0, flag, 3, base) + _floats(*KNOTS) + _numbers(form, 3, 1, 3)
         head += b"\x00\x00" if form == E5 else b"\x01"
         segments, end = (1, 2), 3.0
-    tail = _numbers(form, *segments, wide="H") + _floats(0.0, end, 1.0, 0.0)
+    tail = _numbers(form, *segments, wide="H") + _floats(0.0, end, number, 0.0)
     return head + _flat(POLES) + tail + (b"\x00" if form == E5 else b"\x00\x07")
 
 
@@ -73,11 +73,11 @@ def _quintic(t: float, order: int) -> tuple[float, float, float]:
     )
 
 
-def _hermite(form: str) -> bytes:
+def _hermite(form: str, base: int = 0) -> bytes:
     if form == STEPS:
         head = _numbers(form, 5, 3) + b"\x0c" + _floats(*KNOTS)
     else:
-        head = _numbers(form, 5, 0, 0, 3, 0) + _floats(*KNOTS) + _numbers(form, 6, 3, 6)
+        head = _numbers(form, 5, 0, 0, 3, base) + _floats(*KNOTS) + _numbers(form, 6, 3, 6)
     columns = [zip(*(_quintic(t, order) for t in KNOTS)) for order in range(3)]
     point, first, second = (_flat(rows) for rows in columns)
     one = _numbers(form, 1, wide="H")
@@ -86,16 +86,19 @@ def _hermite(form: str) -> bytes:
 
 
 def _extrusion(form: str, **change) -> bytes:
-    law = {"direction": (0.0, 0.6, 0.8), "v": (-1.0, 9.0), "one": 1.0} | change
-    numbers = _floats(*law["direction"], *law["v"], law["one"], 0.0, 0.0, 3.0)
-    return numbers + _numbers(form, 1, 2)
+    law = {"direction": (0.0, 0.6, 0.8), "v": (-1.0, 9.0), "one": 1.0, "zero": 0.0}
+    law |= {"range": (0.0, 3.0), "segments": (1, 2)} | change
+    numbers = _floats(*law["direction"], *law["v"], law["one"], law["zero"], *law["range"])
+    return numbers + _numbers(form, *law["segments"])
 
 
 def _revolution(form: str, **change) -> bytes:
-    law = {"axes": (*U, *V, *W), "u": (0.0, 4.0), "scale": 2.0} | change
-    numbers = _floats(*ORIGIN, *law["axes"], *law["u"], 0.0, 3.0)
-    marks = _floats(law["scale"], 1.0, 1.0, 0.0)
-    return numbers + _numbers(form, 1, 2) + marks + _numbers(form, 0) + _floats(2.0)
+    law = {"axes": (*U, *V, *W), "u": (0.0, 4.0), "scale": 2.0, "marks": (1.0, 1.0, 0.0)}
+    law |= {"range": (0.0, 3.0), "segments": (1, 2), "base": 0, "last": 2.0} | change
+    numbers = _floats(*ORIGIN, *law["axes"], *law["u"], *law["range"])
+    marks = _floats(law["scale"], *law["marks"])
+    tail = _numbers(form, law["base"]) + _floats(law["last"])
+    return numbers + _numbers(form, *law["segments"]) + marks + tail
 
 
 CURVES = {sp.BSPLINE: _bspline, sp.HERMITE: _hermite}
@@ -213,6 +216,26 @@ def test_a_wide_hermite_curve_can_say_where_segment_one_starts(base: int) -> Non
     assert curve.evaluate(3.1) == pytest.approx(_quintic(3.1, 0), abs=1e-9)
 
 
+@pytest.mark.parametrize("form", [E5, IDS])
+def test_the_lane_of_a_hermite_curve_can_say_where_segment_one_starts(form: str) -> None:
+    curve = sp.read_hermite(_hermite(form, base=1))
+    assert (curve.base, curve.used) == (1, (0.0, 5.0))
+    assert sp.read_hermite(_hermite(form, base=2)) is None  # no segment starts at the last knot
+    assert sp.read_bspline(_bspline(form, base=1)) is None  # never seen in a B-spline curve
+
+
+@pytest.mark.parametrize(
+    ("token", "value"),
+    [("83", 3), ("1807a1", 0xA107), ("48a101", 0x10000A1), ("7004050c", 0xC050400)],
+)
+def test_an_id_has_up_to_four_bytes(token: str, value: int) -> None:
+    payload = b"\x81" + bytes.fromhex(token)
+    named = sp.FramedRecord(0, FRAMED[sp.EXTRUSION], memoryview(payload), True).reference()
+    assert named == (value, len(payload))
+    cut = sp.FramedRecord(0, FRAMED[sp.EXTRUSION], memoryview(payload[:-1]), True)
+    assert cut.reference() is None
+
+
 @pytest.mark.parametrize("form", FORMS)
 def test_a_bspline_curve_has_its_knots_poles_and_range(form: str) -> None:
     curve = sp.read_bspline(_bspline(form))
@@ -258,6 +281,118 @@ def test_a_broken_law_is_refused(form: str) -> None:
         assert read(body[:start] + _floats(0.0) + body[start + 8 :]) is None
 
 
+@pytest.mark.parametrize("form", FORMS)
+@pytest.mark.parametrize(
+    ("kind", "change"),
+    [
+        (sp.EXTRUSION, {"zero": 1.0}),
+        (sp.EXTRUSION, {"range": (3.0, 3.0), "segments": (1, 1)}),
+        (sp.EXTRUSION, {"range": (0.0, math.nan)}),
+        (sp.REVOLUTION, {"marks": (2.0, 1.0, 0.0)}),
+        (sp.REVOLUTION, {"marks": (1.0, 2.0, 0.0)}),
+        (sp.REVOLUTION, {"marks": (1.0, 1.0, 1.0)}),
+        (sp.REVOLUTION, {"range": (3.0, 3.0), "segments": (1, 1)}),
+        (sp.REVOLUTION, {"last": math.nan}),
+        (sp.BSPLINE, {"number": 2.0}),
+    ],
+)
+def test_one_wrong_number_is_refused(form: str, kind: int, change: dict) -> None:
+    assert READERS[kind](LAWS[kind](form, **change)) is None
+
+
+@pytest.mark.parametrize("form", [E5, IDS])
+def test_the_flag_of_a_bspline_curve_lets_the_number_after_the_range_change(form: str) -> None:
+    assert sp.read_bspline(_bspline(form, flag=1, number=2.0)).poles == POLES
+
+
+@pytest.mark.parametrize("form", FORMS)
+@pytest.mark.parametrize(("base", "segment"), [(0, 1), (0, 2), (1, 1)])
+def test_a_range_starts_at_the_knot_of_its_segment(form: str, base: int, segment: int) -> None:
+    """The base is in the revolution, and an extrusion takes the one of its profile."""
+    change = {"range": (0.5, 1.5), "segments": (segment, segment)}
+    knot = KNOTS[base + segment - 1]
+    turned = sp.read_revolution(_revolution(form, base=base, **change))
+    moved = sp.read_extrusion(_extrusion(form, **change))
+
+    assert turned.range.on_knots(KNOTS) == (knot + 0.5, knot + 1.5)
+    assert moved.range.on_knots(KNOTS, base) == (knot + 0.5, knot + 1.5)
+    assert turned.range.on_knots(KNOTS[: base + segment]) is None
+
+
+def test_a_hermite_curve_with_a_pole_out_of_range_is_refused() -> None:
+    """Every number is finite, and a knot step times a derivative is not."""
+    knots, values = _floats(0.0, 1e200, 2e200), _floats(*[1e200] * 9)
+    head = _numbers(E5, 5, 0, 0, 3, 0) + knots + _numbers(E5, 6, 3, 6)
+    head += _numbers(E5, 3, wide="H")
+    body = head + values + values + b"\x01\x00" + values + _floats(0.0, 2e200)
+    small = body.replace(_floats(1e200), _floats(1.0)).replace(_floats(2e200), _floats(2.0))
+
+    assert sp.read_hermite(small) is not None
+    assert sp.read_hermite(body) is None
+
+
+@pytest.fixture
+def whole_file(monkeypatch) -> None:
+    """One region that is the whole data."""
+    monkeypatch.setattr(grid, "regions", lambda data, _container="": [(0, len(data))])
+
+
+@pytest.mark.usefixtures("whole_file")
+@pytest.mark.parametrize(("count", "want"), [(1, [[40]]), (2, [[40], [2]]), (3, [[40, 42, 44]])])
+def test_only_three_frames_in_a_row_are_a_run(count: int, want: list) -> None:
+    """A shorter row gives each frame alone, and its step counts from zero."""
+    records = [(40 + 2 * index, 0x5D, b"\x03\x00", None) for index in range(count)]
+    runs = sp.framed_runs(NOISE + _stream(STEPS, records) + NOISE)
+    assert [[frame.record_id for frame in run] for run in runs] == want
+
+
+@pytest.mark.usefixtures("whole_file")
+@pytest.mark.parametrize(("more", "found"), [(0, 1), (1, 0)])
+def test_the_longest_frame_is_the_limit(more: int, found: int) -> None:
+    stream = _record(IDS, 7, 0, 0x5D, bytes((1 << 20) - 1 + more), None)
+    assert len(list(sp.framed_runs(stream))) == found
+
+
+@pytest.mark.usefixtures("whole_file")
+@pytest.mark.parametrize("start", [b"", struct.pack("<5I", 5, 0, 0, sp.MAX_KNOTS, 0)])
+def test_long_frames_that_overlap_are_read_once(monkeypatch, start: bytes) -> None:
+    """Each header says that its payload is most of the file."""
+    size = 1 << 18
+    unit = b"\xa5\x03\x15" + struct.pack("<I", size) + b"\x05" + start
+    data = unit * (size // len(unit)) + bytes(size)
+    read = []
+
+    class Counted(sp._Reader):
+        def raw(self, layout: str) -> tuple:
+            read.append(struct.calcsize("<" + layout))
+            return super().raw(layout)
+
+    monkeypatch.setattr(sp, "_Reader", Counted)
+
+    assert list(sp.stored_profiles(data)) == []
+    assert 0 < sum(read) <= 16 * len(data)
+    # A payload that is a view of the file costs nothing until it is read.
+    frames = [frame for run in sp.framed_runs(data) for frame in run]
+    assert len(frames) == size // len(unit)
+    assert all(frame.payload.obj is data for frame in frames)
+
+
+def test_an_id_that_repeats_hides_no_e5_record() -> None:
+    records = [
+        (300, sp.BSPLINE, _bspline(E5), None),
+        (300, sp.HERMITE, _hermite(E5), None),
+        (400, sp.EXTRUSION, _extrusion(E5), 300),
+    ]
+    data = _part(E5, records)
+    found = [(item.record_id, item.record_class) for item in sp.stored_profiles(data)]
+    assert found == [(300, sp.BSPLINE), (300, sp.HERMITE), (400, sp.EXTRUSION)]
+
+    # The census counts them and follows no reference.
+    (store,) = census.stores(data)
+    assert (store.repeated, store.records) == (1, {})
+    assert store.classes == (sp.BSPLINE, sp.HERMITE, sp.EXTRUSION)
+
+
 @pytest.mark.parametrize("form", [IDS, STEPS])
 @pytest.mark.parametrize("kind", LAWS)
 @pytest.mark.parametrize("place", ["alone", "first", "last"])
@@ -278,28 +413,137 @@ def test_the_scan_finds_a_record_at_the_edges(monkeypatch, place, kind, form) ->
         assert list(sp.stored_profiles(stream[1:])) == []
 
 
-def test_the_census_compares_an_edge_with_its_other_surface() -> None:
-    """An extrusion of a B-spline curve and a plane share one straight edge."""
-    plane = _floats(4.0, 0.0, 1.0) + b"\xc0" + _floats(0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+PLANE = _floats(4.0, 0.0, 1.0) + b"\xc0" + _floats(0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+
+
+def _tally(records, check, *more) -> census.Tally:
+    """One check of the census on one run without ids."""
+    (store,) = census.stores(_part(STEPS, records))
+    out = census.Tally()
+    check(store, out, *more)
+    return out
+
+
+def _counts(tally: census.Tally, check: str, kind: str) -> list[int]:
+    return [tally[(STEPS, check, kind), name] for name in ("cases", "hold", "control_hold")]
+
+
+def _edge(direction, other=(0x27, PLANE, None), along: int = 1, there: float = 0.0):
+    """An extrusion of a B-spline curve and another surface, with one line on each."""
 
     def line(surface: int, kind: int, fixed: float, own: int) -> bytes:
         return _step(own - surface) + struct.pack("<H3d", kind, fixed, 0.0, 4.0)
 
-    def tally(direction) -> census.Tally:
-        records = [
-            (1, FRAMED[sp.BSPLINE], _bspline(STEPS), None),
-            (2, FRAMED[sp.EXTRUSION], _extrusion(STEPS, direction=direction, v=(0.0, 4.0)), 1),
-            (3, 0x27, plane, None),
-            (4, 0x18, line(2, 1, 5.0, 4), None),
-            (5, 0x18, line(3, 1, 0.0, 5), None),
-            (6, 0x24, b"\x82" + _step(2) + _step(1) + b"\x0b", None),
-        ]
-        (store,) = census.stores(_part(STEPS, records))
-        out = census.Tally()
-        census.check_edges(store, out)
-        return out
+    return [
+        (1, FRAMED[sp.BSPLINE], _bspline(STEPS), None),
+        (2, FRAMED[sp.EXTRUSION], _extrusion(STEPS, direction=direction, v=(0.0, 4.0)), 1),
+        (3, *other),
+        (4, 0x18, line(2, along, 5.0, 4), None),
+        (5, 0x18, line(3, 1, there, 5), None),
+        (6, 0x24, b"\x82" + _step(2) + _step(1) + b"\x0b", None),
+    ]
 
-    key = (STEPS, "edge", "extrusion")
-    good, bad = tally((0.0, 0.0, 1.0)), tally((0.0, 1.0, 0.0))
-    assert [good[key, name] for name in ("cases", "hold", "control_hold")] == [1, 1, 0]
-    assert [bad[key, name] for name in ("cases", "hold", "control_hold")] == [1, 0, 0]
+
+def test_the_census_compares_an_edge_with_its_other_surface() -> None:
+    """An extrusion of a B-spline curve and a plane share one straight edge."""
+    good = _tally(_edge((0.0, 0.0, 1.0)), census.check_edges)
+    bad = _tally(_edge((0.0, 1.0, 0.0)), census.check_edges)
+    assert _counts(good, "edge", "extrusion") == [1, 1, 0]
+    assert _counts(bad, "edge", "extrusion") == [1, 0, 0]
+
+
+def test_the_census_leaves_out_an_edge_along_the_profile() -> None:
+    tally = _tally(_edge((0.0, 0.0, 1.0), along=2), census.check_edges)
+    assert _counts(tally, "edge", "extrusion") == [0, 0, 0]
+
+
+def test_a_wrong_direction_holds_between_two_extrusions() -> None:
+    """The control is wrong on both, so such an edge says nothing of the direction."""
+    twin = FRAMED[sp.EXTRUSION], _extrusion(STEPS, direction=(0.0, 0.0, 1.0), v=(0.0, 4.0)), 1
+    tally = _tally(_edge((0.0, 0.0, 1.0), twin, there=5.0), census.check_edges)
+    assert _counts(tally, "edge, same class", "extrusion") == [1, 1, 1]
+
+
+def test_the_wrong_readings_of_a_revolution() -> None:
+    curve = 1, FRAMED[sp.BSPLINE], _bspline(STEPS), None
+    others = [(3, 0x5D, b"\x03\x00", None)]
+    turned = 2, FRAMED[sp.REVOLUTION], _revolution(STEPS), 1
+    (store,) = census.stores(_part(STEPS, [curve, turned, *others]))
+    right, back, from_u = (census.surface(store, 2, wrong) for wrong in ("", "back", "from U"))
+
+    assert back(0.0, 1.0) == pytest.approx(right(0.0, -1.0))
+    assert math.dist(back(0.0, 1.0), right(0.0, 1.0)) > 1.0
+    # The profile starts at (0, 0, 0): 6 and 7 mm from the axis along U and V.
+    assert right(0.0, 0.0) == pytest.approx(POLES[0], abs=1e-12)
+    assert from_u(0.0, 0.0) == pytest.approx((0.0, 6.0 + math.hypot(6.0, 7.0), 7.0))
+
+
+@pytest.mark.parametrize(
+    ("other", "want"),
+    [
+        (_bspline(STEPS), [0, 0, 0]),
+        (_bspline(STEPS).replace(_floats(4.0), _floats(9.0)), [2, 2, 0]),
+    ],
+)
+def test_a_copy_of_a_curve_is_no_evidence_at_a_vertex(other: bytes, want: list) -> None:
+    """Two curves that start at one vertex, the same or with another last pole."""
+    start = b"\x81" + _step(2) + _floats(0.0) + _step(1)
+    records = [
+        (1, FRAMED[sp.BSPLINE], _bspline(STEPS), None),
+        (2, FRAMED[sp.BSPLINE], other, None),
+        (3, 0x06, start, None),
+        (4, 0x06, start, None),
+        (5, 0x05, b"\x82" + _step(2) + _step(1), None),
+    ]
+    tally = _tally(records, census.check_curves)
+    assert _counts(tally, "curve point, vertex", "B-spline curve")[:2] == want[:2]
+    assert _counts(tally, "curve point, other law", "B-spline curve") == [0, 0, 0]
+
+
+@pytest.mark.parametrize(
+    ("off", "count", "check", "want"),
+    [(0.0, 12, "mesh", [1, 1]), (0.0, 9, "mesh", [1, 0]), (0.1, 12, "mesh", [1, 0])]
+    + [(0.0, 0, "mesh, empty", [1, 0]), (0.0, 0, "mesh", [0, 0])],
+)
+def test_the_mesh_has_to_be_on_the_surface(monkeypatch, off, count, check, want) -> None:
+    """The mesh is on the extrusion at its first pole, or ``off`` mm away."""
+    x, y, z = POLES[0]
+    vertices = [(x - off, y, z + step) for step in range(count)]
+    monkeypatch.setattr(export, "export_mesh_with_faces", lambda _data: (None, vertices))
+    tally = _tally(_edge((0.0, 0.0, 1.0)), census.check_mesh, b"")
+    assert _counts(tally, check, "B-spline curve")[:2] == want
+
+
+@pytest.mark.parametrize(
+    ("profile", "want", "lost"),
+    [(1, [1, 1], [0, 0]), (3, [1, 0], [0, 0]), (4, [0, 0], [1, 1]), (90, [0, 0], [1, 0])],
+)
+def test_a_reference_has_to_name_a_curve(profile: int, want: list, lost: list) -> None:
+    """A curve record, a plane, an id between two others and one after the last."""
+    records = [
+        (1, 0x24, b"\x80", None),
+        (3, 0x27, PLANE, None),
+        (5, FRAMED[sp.EXTRUSION], _extrusion(STEPS), profile),
+    ]
+    tally = _tally(records, census.check_references)
+    checks = "reference, not in the run", "reference, lost inside its ids"
+    assert _counts(tally, "reference", "profile")[:2] == want
+    assert [_counts(tally, check, "profile")[0] for check in checks] == lost
+
+
+@pytest.mark.parametrize(
+    ("passes", "cases", "distinct", "want"),
+    [
+        (30, 30, None, "confirmed"),
+        (29, 29, None, "candidate"),
+        (300, 300, (30, 30, 30), "confirmed"),
+        (300, 300, (29, 29, 29), "candidate"),
+        (300, 300, (40, 40, 29), "candidate"),
+        (299, 300, (40, 39, 39), "candidate"),
+        (97, 100, (50, 50, 50), "candidate"),
+        (0, 300, (40, 0, 0), "negative"),
+        (0, 0, (0, 0, 0), "unknown"),
+    ],
+)
+def test_a_label_needs_distinct_cases_that_the_control_breaks(passes, cases, distinct, want):
+    assert census.label(passes, cases, distinct) == want

@@ -2,12 +2,12 @@ class,store,parts,records,valid
 B-spline curve,E5,54,149,149
 B-spline curve,"framed, ids",7,10,10
 B-spline curve,"framed, no ids",6,90,90
-Hermite curve,E5,55,68,68
+Hermite curve,E5,56,69,69
 Hermite curve,"framed, ids",2,2,1
 Hermite curve,"framed, no ids",21,128,128
 revolution,E5,8,26,26
 revolution,"framed, ids",0,0,0
 revolution,"framed, no ids",24,183,183
-extrusion,E5,40,163,163
+extrusion,E5,41,164,164
 extrusion,"framed, ids",21,161,161
 extrusion,"framed, no ids",35,1862,1862

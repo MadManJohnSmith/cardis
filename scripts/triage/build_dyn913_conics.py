@@ -27,16 +27,20 @@ import math
 import re
 import struct
 import sys
+from collections.abc import Callable
 from fractions import Fraction
 from functools import partial
 from multiprocessing import Pool
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts/triage")]
 
+import build_dyn912_stored_profiles as dyn912  # noqa: E402
 import probe_bulk_stream as bulk  # noqa: E402
 
+from catpart.brep import stored_profiles as sp  # noqa: E402
 from catpart.geometry import e5_planar, grid  # noqa: E402
 
 MANIFEST = ROOT / "manifests/corpus-manifest.csv"
@@ -63,6 +67,8 @@ FIELDS = {
         "cone_class",
         "pairs",
         "parts",
+        "measured",
+        "on_cone",
         "max_to_cone_mm",
     ),
     "splines": (
@@ -88,6 +94,7 @@ FIELDS = {
         "ellipse",
         "parabola",
         "hyperbola",
+        "point",
         "not_read",
     ),
     "conics-claims": (
@@ -105,6 +112,8 @@ FIELDS = {
 PATHS = {name: DATA / f"dyn-913-{name}.csv" for name in FIELDS}
 
 E5, FRAMED = "E5", "framed"
+#: The framed runs without ids, whose references are steps (dyn-912).
+SHORT = "framed, no ids"
 #: The numbers of the curve classes: the 3D curves, then the ones on a surface.
 RANGES = {E5: range(0x64, 0xAB), FRAMED: range(0x0E, 0x22)}
 #: E5 class, framed class, place, reading, and whether it is a conic.
@@ -143,7 +152,7 @@ TWINS = (
 )
 ON_SURFACE = range(0x96, 0xAB)
 SPLINE, FUNCTIONS, LINE = 0xA0, 0x9B, 0x96
-SECTIONS = ("line", "circle", "ellipse", "parabola", "hyperbola")
+SECTIONS = ("line", "circle", "ellipse", "parabola", "hyperbola", "point", "not_read")
 
 #: Two angles, or a plane and an apex, nearer than this are the same.
 ANGLE_TOL = 1e-9
@@ -542,13 +551,18 @@ def _count(payload: bytes, offset: int) -> tuple[int, int]:
     return -1, offset
 
 
-def spline_law(payload: bytes, on_surface: bool, hermite: bool) -> bool:
-    """The degree, then the number of knots, and room for the numbers of each knot."""
-    if on_surface:
-        parts = split_form(payload)
-        payload = parts[1] if parts else b""
-    elif payload[:1] == b"\x80":
-        payload = payload[1:]
+def stored_law(payload: bytes, read) -> bool:
+    """The whole law of a 3D spline, by the reader of dyn-912."""
+    return read(payload[payload[:1] == b"\x80" :]) is not None
+
+
+def flat_spline_law(payload: bytes, hermite: bool) -> bool:
+    """The degree, then the number of knots, and room for the numbers of each knot.
+
+    This is a test of the size.  It does not read the numbers.
+    """
+    parts = split_form(payload)
+    payload = parts[1] if parts else b""
     if payload[:2] == bytes(2):
         payload = payload[2:]
     elif payload[:1] == b"\x01" and payload[1:4] != bytes(3):
@@ -559,8 +573,7 @@ def spline_law(payload: bytes, on_surface: bool, hermite: bool) -> bool:
         if knots >= 2:
             break
         knots, offset = _count(payload, offset)
-    axes = 2 if on_surface else 3
-    room = knots * 8 * (1 + 3 * axes) if hermite else (knots + 2 * axes) * 8
+    room = knots * 8 * 7 if hermite else (knots + 4) * 8
     return (degree == 5 if hermite else 1 <= degree <= 15) and knots >= 2 and len(payload) >= room
 
 
@@ -614,14 +627,14 @@ LAWS = {
     0x65: circle_law,
     0x69: helix_law,
     0x6E: moved_law,
-    0x78: partial(spline_law, on_surface=False, hermite=True),
-    0x82: partial(spline_law, on_surface=False, hermite=False),
+    0x78: partial(stored_law, read=sp.read_hermite),
+    0x82: partial(stored_law, read=sp.read_bspline),
     0x96: flat_line_law,
     0x97: flat_circle_law,
     0x98: ellipse_law,
     0x9B: function_law,
-    0xA0: partial(spline_law, on_surface=True, hermite=True),
-    0xAA: partial(spline_law, on_surface=True, hermite=False),
+    0xA0: partial(flat_spline_law, hermite=True),
+    0xAA: partial(flat_spline_law, hermite=False),
 }
 NOT_TESTED = (0x18, 0x19)
 
@@ -660,63 +673,88 @@ def framed_records(data) -> list[tuple[int, int, bytes]]:
     ]
 
 
+def listed_ids(records: Records, number: int) -> list[int]:
+    return (references(records[number][1]) or ([], b""))[0]
+
+
+def surface_id(records: Records, form: int) -> int | None:
+    parts = split_form(records[form][1])
+    return parts and parts[0][0]
+
+
 def leaves(records: Records, curve: int) -> list[int]:
     """The curves that a curve record lists, through the records inside it."""
     out, seen, left = [], {curve}, [curve]
     while left:
-        for ref in (references(records[left.pop()][1]) or ([], b""))[0]:
+        for ref in listed_ids(records, left.pop()):
             if ref in records and ref not in seen:
                 seen.add(ref)
                 (left if records[ref][0] in CURVE_RECORDS else out).append(ref)
     return out
 
 
-def plane_cone_pairs(records: Records) -> set[tuple[int, int]]:
-    """The two forms of each curve that is on a plane and on a cone."""
+def plane_cone_pairs(records: Records, listed=listed_ids, under=surface_id) -> set[tuple[int, int]]:
+    """The two forms of each curve that is on a plane and on a cone.
+
+    ``listed`` gives the ids that a curve record names, and ``under`` the id of
+    the surface of a form.  Only the forms that one record names itself are two
+    forms of the same curve: a composite curve has the ones of its pieces too.
+    """
     pairs = set()
     for number, (record_class, _payload) in records.items():
         if record_class not in CURVE_RECORDS:
             continue
         sides = collections.defaultdict(list)
-        for form in leaves(records, number):
-            if records[form][0] in ON_SURFACE:
-                refs = split_form(records[form][1])
-                if refs and refs[0][0] in records:
-                    sides[records[refs[0][0]][0]].append(form)
+        for form in listed(records, number):
+            if (
+                records.get(form, (0,))[0] in ON_SURFACE
+                and (surface := under(records, form)) in records
+            ):
+                sides[records[surface][0]].append(form)
         pairs |= {(a, b) for a in sides[PLANE] for b in sides[CONE]}
     return pairs
 
 
-def measure_section(records: Records, plane_form: int, cone_form: int, cones: list) -> dict | None:
-    """The section of one pair, and how far its plane form is from the cone."""
-    (surface,), tail = split_form(records[plane_form][1])
-    frame = plane_frame(records[surface][1])
-    own = cone_frame(records[split_form(records[cone_form][1])[0][0]][1])
-    if frame is None or own is None:
+class Flat(NamedTuple):
+    """A line or a spline on a plane: ``t -> (u, v)`` between the breaks."""
+
+    at: Callable[[float], Vec]
+    breaks: Vec
+    knots: int = 0  # none in a line
+    tail: bytes = b""
+
+
+def flat_e5(record_class: int, tail: bytes) -> Flat | None:
+    """The line or the spline of an E5 record, or None for any other curve."""
+    if record_class == SPLINE and (curve := spline(tail)) is not None:
+        return Flat(partial(spline_uv, curve), curve[0], curve[3], tail)
+    line = e5_planar._pcurve96_coeffs(b"\x80" + tail) if record_class == LINE else None
+    if line is None or max(map(abs, line[4:6])) >= e5_planar.UNBOUNDED_PARAMETER:
         return None
+    return Flat(lambda t: (line[0] + t * line[2], line[1] + t * line[3]), tuple(line[4:6]))
+
+
+def flat_short(store: dyn912.Store, form: int) -> Flat | None:
+    """The same for a record of a run without ids, over the range in use."""
+    curve = dyn912.flat_curve(store, form)
+    if curve is None or not curve[2][0] < curve[2][1]:
+        return None
+    _surface, at, (low, high), knots, _base = curve
+    if knots is None:
+        return Flat(at, (low, high))
+    breaks = low, *(knot for knot in knots if low < knot < high), high
+    return Flat(at, breaks, len(knots), store.references(form)[1])
+
+
+def measure_section(frame, own, cones: list, curve: Flat | None) -> dict:
+    """The section of a cone by a plane, and how far the curve on the plane is from it."""
     origin, u_axis, v_axis = frame
     normal = cross(u_axis, v_axis)
     row = {"section": classify(origin, normal, own), "to_cone": None, "spline": None}
-    uv: list[Vec] = []
-    chord: list[Vec] = []
-    if records[plane_form][0] == SPLINE and (curve := spline(tail)) is not None:
-        knots = curve[0]
-        places = [a + part * (b - a) for a, b in zip(knots, knots[1:]) for part in INSIDE]
-        uv = [spline_uv(curve, place) for place in places]
-        ends = [spline_uv(curve, knots[0]), spline_uv(curve, knots[-1])]
-        parts = [math.dist(p, ends[0]) / (math.dist(*ends) or 1.0) for p in uv]
-        chord = [
-            tuple(ends[0][k] + part * (ends[1][k] - ends[0][k]) for k in (0, 1)) for part in parts
-        ]
-    elif records[plane_form][0] == LINE:
-        line = e5_planar._pcurve96_coeffs(b"\x80" + tail)
-        if line is not None and max(map(abs, line[4:6])) < e5_planar.UNBOUNDED_PARAMETER:
-            uv = [
-                tuple(
-                    line[k] + (line[4] + part * (line[5] - line[4])) * line[2 + k] for k in (0, 1)
-                )
-                for part in INSIDE
-            ]
+    if curve is None:
+        return row
+    breaks = curve.breaks
+    uv = [curve.at(a + part * (b - a)) for a, b in zip(breaks, breaks[1:]) for part in INSIDE]
 
     def furthest(cone, points: list[Vec]) -> float:
         return max(
@@ -724,18 +762,20 @@ def measure_section(records: Records, plane_form: int, cone_form: int, cones: li
             for u, v in points
         )
 
-    if uv:
-        row["to_cone"] = furthest(own, uv)
-    if not chord:
+    row["to_cone"] = furthest(own, uv)
+    if not curve.knots:
         return row
+    ends = [curve.at(breaks[0]), curve.at(breaks[-1])]
+    parts = [math.dist(p, ends[0]) / (math.dist(*ends) or 1.0) for p in uv]
+    chord = [tuple(ends[0][k] + part * (ends[1][k] - ends[0][k]) for k in (0, 1)) for part in parts]
     others = [cone for cone in cones if not same_cone(cone, own)]
-    span = curve[0][-1]
-    five = [spline_uv(curve, part * span) for part in (0.03, 0.27, 0.49, 0.74, 0.96)]
+    span = breaks[-1] - breaks[0]
+    five = [curve.at(breaks[0] + part * span) for part in (0.03, 0.27, 0.49, 0.74, 0.96)]
     row["spline"] = {
-        "tail": tail,
+        "tail": curve.tail,
         "semi_angle_deg": math.degrees(own[2]),
         "above_limit_deg": math.degrees(above_limit(normal, own)),
-        "knots": curve[3],
+        "knots": curve.knots,
         "own_cone_mm": row["to_cone"],
         "chord_mm": furthest(own, chord),
         "other_cone_mm": min((furthest(cone, uv) for cone in others), default=None),
@@ -745,12 +785,78 @@ def measure_section(records: Records, plane_form: int, cone_form: int, cones: li
     return row
 
 
+def plane_cone_sections(form: str, records: Records, store: dyn912.Store | None = None):
+    """Form, class on the plane, class on the cone and section of each plane-cone curve.
+
+    ``store`` is there for a run without ids, where dyn-912 follows the
+    references and reads the short forms.
+    """
+    if store is None:
+        listed, under = listed_ids, surface_id
+    else:
+
+        def listed(_records, number):
+            return (store.references(number, many=True) or ([], b""))[0]
+
+        def under(_records, number):
+            return (store.references(number) or ([None], b""))[0][0]
+
+    pairs = plane_cone_pairs(records, listed, under)
+    cones = [
+        cone
+        for record_class, payload in records.values()
+        if record_class == CONE and pairs and (cone := cone_frame(payload)) is not None
+    ]
+    for plane_form, cone_form in sorted(pairs):
+        plane, cone = (under(records, number) for number in (plane_form, cone_form))
+        own = cone_frame(records[cone][1])
+        if store is None:
+            frame = plane_frame(records[plane][1])
+            curve = flat_e5(records[plane_form][0], split_form(records[plane_form][1])[1])
+        else:
+            frame = dyn912.frame(store, plane)
+            frame, curve = frame and frame[:3], flat_short(store, plane_form)
+        if frame is None or own is None:
+            section = {"section": "not_read", "to_cone": None, "spline": None}
+        else:
+            section = measure_section(frame, own, cones, curve)
+        yield form, records[plane_form][0], records[cone_form][0], section
+
+
+def short_runs(data) -> list[tuple[Records, dyn912.Store]]:
+    """The framed runs without ids that have a plane and a cone.
+
+    A record whose id repeats in its run is left out: no reference says which
+    one it names.
+    """
+    out = []
+    for run in sp.framed_runs(data):
+        classes = {frame.record_class for frame in run}
+        if run[0].has_ids or len(run) < sp.MIN_RUN or not {0x27, 0x29} <= classes:
+            continue
+        times = collections.Counter(frame.record_id for frame in run)
+        records, twins = {}, {}
+        for frame in run:
+            if times[frame.record_id] == 1:
+                number, kind, payload = frame.record_id, frame.record_class, bytes(frame.payload)
+                records[number] = TWINS.get(kind, -1 - kind), payload
+                twins[number] = dyn912.TWINS.get(kind, -kind), payload
+        out.append((records, dyn912.Store(SHORT, twins, (), ())))
+    return out
+
+
 def same_cone(one, other) -> bool:
     return (
         math.dist(one[0], other[0]) <= 1e-3
         and abs(abs(dot(one[1], other[1])) - 1) <= 1e-9
         and abs(one[2] - other[2]) <= 1e-6
     )
+
+
+def reaches_zero(cosine: Vec) -> bool:
+    """Is a quotient over this cosine without a limit, as an open conic needs?"""
+    amplitude, _phase, _rate, constant = cosine
+    return abs(amplitude) >= abs(constant)
 
 
 def polar_section(records: Records, tail: bytes, surface: int) -> tuple[bool, bool, str] | None:
@@ -796,8 +902,7 @@ def polar_section(records: Records, tail: bytes, surface: int) -> tuple[bool, bo
             <= 1e-9
         )
 
-    # The wall runs to infinity where the lower cosine is zero.
-    kind = "ellipse" if abs(below[0]) < abs(below[3]) else "parabola or hyperbola"
+    kind = "parabola or hyperbola" if reaches_zero(below) else "ellipse"
     return flat(False), flat(True), kind
 
 
@@ -824,6 +929,7 @@ def measure_data(sha12: str, data: bytes) -> dict:
         "functions": collections.Counter(),
         "polar": [],
         "ball": [0, 0],
+        "quotient": [0, 0],
         "pairs": [],
         "repeated": 0,
         "loose": loose(data, FREE[E5]),
@@ -859,6 +965,9 @@ def measure_data(sha12: str, data: bytes) -> dict:
                 if one[0] == "ball":
                     out["ball"][0] += 1
                     out["ball"][1] += abs(abs(one[1] * one[3]) - 1) <= 1e-6 and one[5] == 0
+                if one[0] == "quotient":
+                    out["quotient"][0] += 1
+                    out["quotient"][1] += reaches_zero(one[2])
             if form == E5 and whole and both:
                 polar = polar_section(records, parts[1], parts[0][0])
                 if polar:
@@ -869,17 +978,9 @@ def measure_data(sha12: str, data: bytes) -> dict:
             if record_class in CURVE_RECORDS:
                 for leaf in leaves(records, number):
                     out["listed"][form, records[leaf][0]] += 1
-        pairs = plane_cone_pairs(records)
-        cones = [
-            cone
-            for record_class, payload in records.values()
-            if record_class == CONE and pairs and (cone := cone_frame(payload)) is not None
-        ]
-        for plane_form, cone_form in sorted(pairs):
-            section = measure_section(records, plane_form, cone_form, cones)
-            section = section or {"section": "not_read", "to_cone": None, "spline": None}
-            classes = [records[plane_form][0], records[cone_form][0]]
-            out["pairs"].append((form, *classes, section))
+        out["pairs"] += plane_cone_sections(form, records)
+    for records, store in short_runs(data):
+        out["pairs"] += plane_cone_sections(SHORT, records, store)
     return out
 
 
@@ -953,7 +1054,7 @@ def build(results: list[dict], jobs: int) -> dict[str, list[dict]]:
         if len(key) == 3
     ]
 
-    sections = collections.defaultdict(list)
+    cuts = collections.defaultdict(list)
     splines = collections.defaultdict(list)
     tables["parts"] = []
     for result in results:
@@ -961,7 +1062,7 @@ def build(results: list[dict], jobs: int) -> dict[str, list[dict]]:
         for form, plane_class, cone_class, section in result["pairs"]:
             kinds[form][section["section"]] += 1
             key = form, section["section"], plane_class, cone_class
-            sections[key].append((result["sha12"], section["to_cone"]))
+            cuts[key].append((result["sha12"], section["to_cone"]))
             if section["spline"]:
                 one = section["spline"]
                 shape = (
@@ -986,15 +1087,17 @@ def build(results: list[dict], jobs: int) -> dict[str, list[dict]]:
             "cone_class": hexa(cone_class),
             "pairs": len(found),
             "parts": len({sha12 for sha12, _far in found}),
+            "measured": sum(far is not None for _s, far in found),
+            "on_cone": sum(far is not None and far <= ON_CONE_MM for _s, far in found),
             "max_to_cone_mm": small(
                 max((far for _s, far in found if far is not None), default=None)
             ),
         }
         for (form, section, plane_class, cone_class), found in sorted(
-            sections.items(),
+            cuts.items(),
             key=lambda item: (
                 item[0][0],
-                (*SECTIONS, "point", "not_read").index(item[0][1]),
+                SECTIONS.index(item[0][1]),
                 item[0][2:],
             ),
         )
@@ -1046,6 +1149,7 @@ def build(results: list[dict], jobs: int) -> dict[str, list[dict]]:
             for among in (bool, is_curve)
         ],
         "ball": [sum(r["ball"][i] for r in results) for i in (0, 1)],
+        "quotient": [sum(r["quotient"][i] for r in results) for i in (0, 1)],
         "polar": len(polar),
         "polar_flat": sum(item[0] for item in polar),
         "polar_control": sum(item[1] for item in polar),
@@ -1129,7 +1233,7 @@ def scan_claims(scan: dict) -> list[dict]:
             "DYN913_listed_curves",
             "scan",
             "curves that an edge curve lists, whose class has a reading",
-            "dev, references followed",
+            "dev, E5 and framed with ids",
             *scan["listed"],
             "fact",
             "the rest are not curves",
@@ -1162,6 +1266,15 @@ def scan_claims(scan: dict) -> list[dict]:
             scan["polar_ellipse"],
             "fact",
             "the form can hold a parabola or a hyperbola, and no Dev record does",
+        ),
+        claim(
+            "DYN913_quotient_zero",
+            "function 3",
+            "quotients of cosines on any surface whose lower cosine reaches zero",
+            "dev",
+            *scan["quotient"],
+            "fact",
+            "an open conic needs that",
         ),
     ]
 
@@ -1204,6 +1317,8 @@ def derived_claims(tables: dict[str, list[dict]]) -> list[dict]:
             )
         )
         pairs = total(sections, "pairs", section=name)
+        # Copies are not more evidence (dyn-912).
+        different = total(splines, "splines", section=name)
         own = sum(
             int(row["pairs"])
             for row in sections
@@ -1217,10 +1332,11 @@ def derived_claims(tables: dict[str, list[dict]]) -> list[dict]:
                 "dev, references followed",
                 pairs,
                 own,
-                "negative" if pairs >= 30 else "candidate",
+                "negative" if different >= 30 else "candidate",
                 f"spline {total(sections, 'pairs', section=name, plane_class='0xa0')}, "
                 f"line {total(sections, 'pairs', section=name, plane_class='0x96')}, "
-                f"different shapes of spline {sum(row['section'] == name for row in splines)}",
+                f"different splines {different} of "
+                f"{sum(row['section'] == name for row in splines)} shapes",
             )
         )
         some = [row for row in splines if row["section"] == name]
@@ -1262,20 +1378,24 @@ def derived_claims(tables: dict[str, list[dict]]) -> list[dict]:
                 "",
             )
         )
-        if name == "hyperbola":
-            fits = [row for row in some if row["fitted_eccentricity"]]
-            out.append(
-                claim(
-                    "DYN913_hyperbola_fit",
-                    construct,
-                    "of the shapes in hyperbola position, the ones where the conic through five points is a hyperbola",
-                    "dev, different shapes",
-                    len(some),
-                    sum(float(row["fitted_eccentricity"]) > 1 for row in fits),
-                    "fact",
-                    "",
-                )
+        # A parabola has eccentricity 1, so an ellipse is what it must not be.
+        fits = [float(row["fitted_eccentricity"] or 0) for row in some]
+        fit, held = {
+            "parabola": ("is not an ellipse", sum(value >= 1 for value in fits)),
+            "hyperbola": ("is a hyperbola", sum(value > 1 for value in fits)),
+        }[name]
+        out.append(
+            claim(
+                f"DYN913_{name}_fit",
+                construct,
+                f"of the shapes in {name} position, the ones where the conic through five points {fit}",
+                "dev, different shapes",
+                len(some),
+                held,
+                "fact",
+                "",
             )
+        )
     rounds = [row for row in splines if row["section"] == "circle"]
     out.append(
         claim(
@@ -1368,6 +1488,8 @@ def note_tables(tables: dict[str, list[dict]]) -> dict[str, str]:
             f"`{row['cone_class']}`",
             row["pairs"],
             row["parts"],
+            row["measured"],
+            row["on_cone"],
             row["max_to_cone_mm"],
         )
         for row in sections
@@ -1380,6 +1502,8 @@ def note_tables(tables: dict[str, list[dict]]) -> dict[str, str]:
             "class on the cone",
             "curves",
             "parts",
+            "measured",
+            "within 1e-5 mm",
             "furthest from the cone, mm",
         ),
         rows,
@@ -1420,11 +1544,11 @@ def problems(tables: dict[str, list[dict]]) -> list[str]:
     derived = derived_claims(tables)
     if tables["conics-claims"][-len(derived) :] != derived:
         bad.append("the claims do not follow from the other CSVs")
-    for section in (*SECTIONS, "not_read"):
+    for section in SECTIONS:
         pairs = total(tables["sections"], "pairs", section=section)
         if pairs != sum(int(row[section]) for row in tables["parts"]):
             bad.append(f"{section}: the sections and the parts have other counts")
-        if section in SECTIONS and section != "line":
+        if section not in ("line", "not_read"):
             splined = total(tables["splines"], "pairs", section=section)
             if splined > total(tables["sections"], "pairs", section=section, plane_class="0xa0"):
                 bad.append(f"{section}: more splines than curves")

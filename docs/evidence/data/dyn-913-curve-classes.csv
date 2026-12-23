@@ -23,7 +23,7 @@ framed,0x11,3D,not used,,0,0,0,,
 framed,0x12,3D,not used,,0,0,0,,
 framed,0x13,3D,helix,,42,18,0,42,42
 framed,0x14,3D,another curve moved by a distance,,8,3,0,8,8
-framed,0x15,3D,spline of degree 5,,130,23,2,130,130
+framed,0x15,3D,spline of degree 5,,130,23,2,130,129
 framed,0x16,3D,B-spline,,100,13,10,100,100
 framed,0x18,surface,line,,5212812,374,1592392,,
 framed,0x19,surface,circle,circle,111752,296,2368,,

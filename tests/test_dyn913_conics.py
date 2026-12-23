@@ -32,7 +32,9 @@ def _normal(tilt: float) -> tuple[float, float, float]:
         (math.pi / 2, "circle"),
         (math.radians(60), "ellipse"),
         (ANGLE + 1e-7, "ellipse"),
+        (ANGLE + 1e-10, "parabola"),
         (ANGLE, "parabola"),
+        (ANGLE - 1e-10, "parabola"),
         (ANGLE - 1e-7, "hyperbola"),
         (0.0, "hyperbola"),
     ],
@@ -49,6 +51,12 @@ def test_the_section_follows_the_angle_to_the_axis(tilt: float, want: str) -> No
 @pytest.mark.parametrize(("degrees", "want"), [(0, "line"), (30, "line"), (60, "point")])
 def test_a_plane_through_the_apex_gives_no_conic(degrees: float, want: str) -> None:
     assert dyn913.classify((0.0, 0.0, 0.0), _normal(math.radians(degrees)), CONE) == want
+
+
+@pytest.mark.parametrize(("away", "want"), [(1e-7, "line"), (1e-5, "hyperbola")])
+def test_a_plane_near_the_apex_is_a_section(away: float, want: str) -> None:
+    normal = _normal(0.0)
+    assert dyn913.classify(tuple(away * value for value in normal), normal, CONE) == want
 
 
 def test_the_stored_angle_is_measured_from_the_plane_across_the_axis() -> None:
@@ -83,6 +91,79 @@ def test_a_planted_section_is_found_and_measured(degrees: float, want: str) -> N
     spline = section["spline"]
     assert spline["own_cone_mm"] < 1e-4 < spline["chord_mm"]
     assert spline["fitted_eccentricity"] == pytest.approx(spline["eccentricity"], abs=2e-2)
+
+
+def _short_stream(records: list[tuple[int, bytes]]) -> bytes:
+    """Framed records without ids: each token is a step of one."""
+    return b"".join(
+        bytes((0xA5, 0x03, number)) + struct.pack("<I", len(payload)) + b"\x05" + payload
+        for number, payload in records
+    )
+
+
+@pytest.mark.parametrize(("on_plane", "passes"), [(0x20, "0"), (0x1C, "1")])
+def test_a_section_is_followed_in_a_run_without_ids(on_plane: int, passes: str) -> None:
+    """The same edge as ``planted``, where 0x05, 0x09 and 0x0d are steps of 1, 2 and 3."""
+    plane, cone, curve, line, _edge = (body for _number, body in dyn913.planted(ANGLE, 0.0))
+    records = [
+        (0x27, plane[1:]),
+        (0x29, cone[1:]),
+        (on_plane, b"\x09" + curve[4:]),
+        (0x18, b"\x09" + line[4:]),
+        (0x24, b"\x82\x09\x05\x82"),
+    ]
+
+    result = _classes(records, _short_stream)
+
+    ((form, plane_class, cone_class, section),) = result["pairs"]
+    twin = dyn913.TWINS[on_plane]
+    assert (form, plane_class, cone_class) == ("framed, no ids", twin, 0x96)
+    assert section["section"] == "hyperbola"
+    if on_plane == 0x20:
+        assert section["spline"]["own_cone_mm"] < 1e-4 < section["spline"]["chord_mm"]
+    claims = {row["claim"]: row for row in dyn913.build([result], 1)["conics-claims"]}
+    assert claims["DYN913_hyperbola_position"]["passes"] == passes
+
+
+def _quotient(above: tuple, below: tuple) -> bytes:
+    """A function curve on a cone: the angle, and one cosine over another."""
+    limits = struct.pack("<4d", -0.5, 0.7, 0, 1)
+    angle = b"\x01\x00\x81" + struct.pack("<3d", 0, 1, 0)
+    cosines = (b"\x02\x00" + struct.pack("<4d", *cosine) for cosine in (above, below))
+    return limits + angle + b"\x03\x00" + b"".join(cosines)
+
+
+@pytest.mark.parametrize(
+    ("degrees", "bend", "want"),
+    [
+        (60, 0.0, (True, False, "ellipse")),
+        (20, 0.0, (True, False, "parabola or hyperbola")),
+        (60, 1.0, (False, False, "ellipse")),
+    ],
+)
+def test_a_quotient_of_cosines_is_a_flat_cut_of_the_cone(degrees, bend, want) -> None:
+    """The wall is at 5 / (A cos(angle) + C) mm of the apex, for the plane 5 mm away."""
+    across, _zero, up = _normal(math.radians(degrees))
+    below = (math.sin(ANGLE) * across, 0.0, 1.0, math.cos(ANGLE) * up)
+    tail = _quotient((bend, 0.0, 1.0, 5.0), below)
+    records = {1: (dyn913.CONE, dyn913.cone_payload(ANGLE))}
+
+    assert dyn913.polar_section(records, tail, 1) == want
+
+    curve = 0x9B, b"\x81\x18\x01\x00" + tail
+    line = 0x96, b"\x81\x18\x01\x00" + bytes(48)
+    result = _classes([(dyn913.CONE, records[1][1]), curve, line], dyn913.e5_stream)
+    assert (result["polar"], result["quotient"]) == ([want], [1, int(want[2] != "ellipse")])
+
+
+def test_copies_of_one_parabola_are_one_case() -> None:
+    result = _classes(dyn913.planted(ANGLE, ANGLE), dyn913.e5_stream)
+
+    claims = {row["claim"]: row for row in dyn913.build([result] * 40, 40)["conics-claims"]}
+
+    position, record = (claims[f"DYN913_parabola_{name}"] for name in ("position", "record"))
+    assert (position["observations"], position["label"]) == ("40", "candidate")
+    assert (record["construct"], record["label"]) == ("CRV-04", "negative")
 
 
 def _classes(records: list[tuple[int, bytes]], stream) -> dict:
@@ -141,13 +222,13 @@ def test_the_committed_tables_add_up(capsys: pytest.CaptureFixture[str]) -> None
 
 
 def test_the_l3_scorer_takes_the_two_claims_as_a_documented_negative() -> None:
-    names = {"CRV-04": "parabola", "CRV-05": "hyperbola"}
+    names = {"CRV-04": "parabola_record", "CRV-05": "hyperbola_position"}
     registry = tuple(
         dataclasses.replace(
             row,
             outcome=l3.DOCUMENTED_NEGATIVE,
             evidence="docs/evidence/data/dyn-913-conics-claims.csv",
-            claim_id=f"DYN913_{names[row.construct_id]}_position",
+            claim_id=f"DYN913_{names[row.construct_id]}",
             claim_scope="",
         )
         if row.construct_id in names

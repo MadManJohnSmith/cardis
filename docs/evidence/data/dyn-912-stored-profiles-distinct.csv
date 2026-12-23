@@ -1,20 +1,24 @@
-check,kind,distinct
-"curve point, edge",B-spline curve,4
-"curve point, vertex",B-spline curve,24
-"curve point, vertex",Hermite curve,8
-curve range,B-spline curve,160
-curve range,Hermite curve,280
-edge,extrusion,814
-edge,revolution,16
-"edge, same class",extrusion,575
-"edge, same class",revolution,60
-ellipse,extrusion,14
-layout,B-spline curve,210
-layout,Hermite curve,176
-layout,extrusion,407
-layout,revolution,135
-meridian,revolution,88
-mesh,B-spline curve,47
-mesh,Hermite curve,8
-range,extrusion,511
-range,revolution,88
+check,kind,distinct,hold,control_fails
+"curve point, edge",B-spline curve,4,4,4
+"curve point, other law",Hermite curve,6,6,6
+"curve point, vertex",B-spline curve,24,24,19
+"curve point, vertex",Hermite curve,8,8,8
+curve range,B-spline curve,160,160,64
+curve range,Hermite curve,280,280,58
+edge,extrusion,814,814,814
+edge,revolution,16,16,11
+"edge, same class",extrusion,575,575,0
+"edge, same class",revolution,60,60,0
+ellipse,extrusion,14,14,14
+layout,B-spline curve,210,210,210
+layout,Hermite curve,178,177,177
+layout,extrusion,408,408,408
+layout,revolution,135,135,135
+meridian,revolution,88,79,79
+mesh,B-spline curve,47,47,47
+mesh,Hermite curve,6,5,5
+range,extrusion,511,486,459
+range,revolution,88,88,63
+"range, other",extrusion,25,22,22
+sense,revolution,11,11,11
+zero,revolution,6,6,6

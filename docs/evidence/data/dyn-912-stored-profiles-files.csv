@@ -227,6 +227,8 @@ d9ad440e027b,E5,B-spline curve,1,1
 d9e4d9dd6622,E5,B-spline curve,31,31
 d9e4d9dd6622,E5,extrusion,31,31
 da05603f7cc7,E5,Hermite curve,1,1
+da0802ee47c7,E5,Hermite curve,1,1
+da0802ee47c7,E5,extrusion,1,1
 da95d672ff59,"framed, no ids",Hermite curve,11,11
 dab6cb1d275f,E5,Hermite curve,1,1
 db46c0e7ca6a,"framed, no ids",B-spline curve,15,15

@@ -40,6 +40,8 @@ The laws, after the reference to the profile curve:
   multiplicity three it is a B-spline of degree 5, and it is given as one.
 
 Every reader wants the exact length and gives None for any other payload.
+An id can repeat in a store: then it does not say which record it names, and
+the user of a ``profile`` has to look for that.
 A second reader of the extrusion is in work for the STEP writer (#861);
 :func:`read_extrusion` stands alone so that one of the two can go.
 
@@ -55,7 +57,7 @@ import struct
 from collections.abc import Iterator
 
 from catpart.brep import spline_geometry
-from catpart.geometry import e5_planar, grid
+from catpart.geometry import grid
 
 Point3 = tuple[float, float, float]
 
@@ -63,7 +65,7 @@ BSPLINE, HERMITE, EXTRUSION, REVOLUTION = 0x82, 0x78, 0xD2, 0xD3
 #: Class of a length-framed record -> its E5 twin.
 FRAMED_CLASSES = {0x16: BSPLINE, 0x15: HERMITE, 0x2C: EXTRUSION, 0x2D: REVOLUTION}
 
-UNIT_TOL = 1e-9  # the frame tolerance of e5_planar
+UNIT_TOL = 1e-9  # the frame tolerance of catpart.geometry.e5_planar
 MAX_DEGREE = 15
 MAX_KNOTS = 4096
 #: A longer frame is a wrong read (the limit of the bulk-stream probe).
@@ -190,11 +192,15 @@ class StoredProfile:
 
 @dataclasses.dataclass(frozen=True)
 class FramedRecord:
-    """One length-framed record, with the id that its run gives it."""
+    """One length-framed record, with the id that its run gives it.
+
+    ``payload`` is a view of the file.  In a hostile file many frames can say
+    that they are long and lie one over the other, so none of them is copied.
+    """
 
     record_id: int
     record_class: int
-    payload: bytes
+    payload: memoryview
     has_ids: bool
 
     def reference(self) -> tuple[int, int] | None:
@@ -207,7 +213,7 @@ class FramedRecord:
         return step and (self.record_id - step[0], step[1])
 
 
-def read_step(data: bytes, offset: int) -> tuple[int, int] | None:
+def read_step(data: bytes | memoryview, offset: int) -> tuple[int, int] | None:
     """A signed number of the framed records, and the offset after it."""
     if offset >= len(data):
         return None
@@ -222,16 +228,16 @@ def read_step(data: bytes, offset: int) -> tuple[int, int] | None:
     return (value if kind < 2 else -value - 1), offset
 
 
-def _id_token(data: bytes, offset: int) -> tuple[int, int] | None:
-    """An id: one byte from 0x80 on, or a mask of the three bytes present."""
+def _id_token(data: bytes | memoryview, offset: int) -> tuple[int, int] | None:
+    """An id: one byte from 0x80 on, or a mask of the four bytes present."""
     if offset >= len(data):
         return None
     tag = data[offset]
     offset += 1
     if tag >= 0x80:
         return tag - 0x80, offset
-    shifts = [shift for bit, shift in ((8, 0), (16, 8), (32, 16)) if tag & bit]
-    if tag & ~0x38 or not shifts or offset + len(shifts) > len(data):
+    shifts = [shift for bit, shift in ((8, 0), (16, 8), (32, 16), (64, 24)) if tag & bit]
+    if tag & ~0x78 or not shifts or offset + len(shifts) > len(data):
         return None
     value = sum(data[offset + i] << shift for i, shift in enumerate(shifts))
     return value, offset + len(shifts)
@@ -240,7 +246,7 @@ def _id_token(data: bytes, offset: int) -> tuple[int, int] | None:
 class _Reader:
     """Reads a payload from left to right.  A bad read raises ``ValueError``."""
 
-    def __init__(self, data: bytes, compact: bool):
+    def __init__(self, data: bytes | memoryview, compact: bool):
         self.data = data
         self.compact = compact
         self.offset = 0
@@ -278,7 +284,7 @@ class _Reader:
 
     def want(self, *choices: bytes) -> None:
         for choice in choices:
-            if self.data.startswith(choice, self.offset):
+            if self.data[self.offset : self.offset + len(choice)] == choice:
                 self.offset += len(choice)
                 return
         raise ValueError("other mark")
@@ -316,7 +322,7 @@ def _profile_range(
     return ProfileRange(start, end, first, last, base)
 
 
-def read_extrusion(body: bytes) -> StoredExtrusion | None:
+def read_extrusion(body: bytes | memoryview) -> StoredExtrusion | None:
     """The payload of an extrusion after its reference (``0xd2``, ``0x2c``)."""
 
     def read(compact: bool) -> StoredExtrusion:
@@ -332,7 +338,7 @@ def read_extrusion(body: bytes) -> StoredExtrusion | None:
     return _first((lambda: read(False), lambda: read(True)))
 
 
-def read_revolution(body: bytes) -> StoredRevolution | None:
+def read_revolution(body: bytes | memoryview) -> StoredRevolution | None:
     """The payload of a revolution after its reference (``0xd3``, ``0x2d``)."""
 
     def read(compact: bool) -> StoredRevolution:
@@ -364,24 +370,28 @@ def read_revolution(body: bytes) -> StoredRevolution | None:
 
 
 def _knots(reader: _Reader, count: int) -> tuple[float, ...]:
+    """Knots that grow.  A wrong record stops at the first one that does not."""
     _need(2 <= count <= MAX_KNOTS)
-    knots = reader.floats(count)
-    _need(all(a < b for a, b in zip(knots, knots[1:])))
-    return knots
+    knots = [*reader.floats(1)]
+    for _ in range(count - 1):
+        knots += reader.floats(1)
+        _need(knots[-2] < knots[-1])
+    return tuple(knots)
 
 
-def _lane(reader: _Reader) -> tuple[int, int, tuple[float, ...], tuple[int, ...]]:
-    """Degree, a flag, knots and multiplicities."""
-    degree, zero, flag, count, last = reader.integers(5)
-    _need(1 <= degree <= MAX_DEGREE and zero == last == 0 and flag in (0, 1))
+def _lane(reader: _Reader) -> tuple[int, int, tuple[float, ...], tuple[int, ...], int]:
+    """Degree, a flag, knots, multiplicities and the knot that starts segment 1."""
+    degree, zero, flag, count, base = reader.integers(5)
+    _need(1 <= degree <= MAX_DEGREE and zero == 0 and flag in (0, 1))
     knots = _knots(reader, count)
+    _need(base < count - 1)
     multiplicities = reader.integers(count)
     _need(multiplicities[0] == multiplicities[-1] == degree + 1)
     _need(all(1 <= m <= degree for m in multiplicities[1:-1]))
-    return degree, flag, knots, multiplicities
+    return degree, flag, knots, multiplicities, base
 
 
-def read_bspline(body: bytes) -> StoredCurve | None:
+def read_bspline(body: bytes | memoryview) -> StoredCurve | None:
     """A B-spline curve record (``0x82``, ``0x16``), after its empty reference list.
 
     The framed form without ids leaves the multiplicities out.  It was only
@@ -400,7 +410,8 @@ def read_bspline(body: bytes) -> StoredCurve | None:
             multiplicities = (degree + 1, degree + 1)
             flag = 0
         else:
-            degree, flag, knots, multiplicities = _lane(reader)
+            degree, flag, knots, multiplicities, base = _lane(reader)
+            _need(base == 0)
         reader.want(b"\x01" if compact else b"\x00\x00")
         poles = reader.points(sum(multiplicities) - degree - 1)
         segments = reader.integers(2, "H")
@@ -416,12 +427,14 @@ def read_bspline(body: bytes) -> StoredCurve | None:
 
 def _curve(degree, knots, multiplicities, poles, used, base=0) -> StoredCurve:
     _need(used is not None)
+    # Finite derivatives can still give a pole that is too large.
+    _need(all(math.isfinite(value) for pole in poles for value in pole))
     slack = 1e-9 * max(1.0, abs(knots[0]), abs(knots[-1]))
     _need(knots[0] - slack <= used[0] < used[1] <= knots[-1] + slack)
     return StoredCurve(degree, knots, multiplicities, poles, used, base)
 
 
-def read_hermite(body: bytes) -> StoredCurve | None:
+def read_hermite(body: bytes | memoryview) -> StoredCurve | None:
     """A Hermite curve record (``0x78``, ``0x15``), after its empty reference list."""
 
     def read(compact: bool, short: bool) -> StoredCurve:
@@ -442,7 +455,7 @@ def read_hermite(body: bytes) -> StoredCurve | None:
             if not compact:
                 reader.want(b"\x01")
         else:
-            degree, flag, knots, multiplicities = _lane(reader)
+            degree, flag, knots, multiplicities, base = _lane(reader)
             count = len(knots)
             _need(degree == 5 and flag == 0 and all(m == 3 for m in multiplicities[1:-1]))
         _need(reader.integers(1, "H") == (count,))
@@ -512,6 +525,7 @@ def framed_runs(data) -> Iterator[list[FramedRecord]]:
     Fewer than :data:`MIN_RUN` frames in a row can be an accident.  Then the
     first one is given alone, and the search goes on one byte later.
     """
+    view = memoryview(data)
     for region_start, region_end in grid.regions(data):
         position = region_start
         while (match := _FRAME_START.search(data, position, region_end)) is not None:
@@ -523,16 +537,16 @@ def framed_runs(data) -> Iterator[list[FramedRecord]]:
             if len(frames) < MIN_RUN:
                 frames = frames[:1]
                 position = match.start() + 1
-            if run := _with_ids(data, frames):
+            if run := _with_ids(view, frames):
                 yield run
 
 
-def _with_ids(data, frames) -> list[FramedRecord]:
+def _with_ids(view: memoryview, frames) -> list[FramedRecord]:
     has_ids = all(width == 4 for _class, width, _start, _end in frames)
     run = []
     current = 0
     for record_class, width, start, end in frames:
-        token = bytes(data[start - width : start])
+        token = view[start - width : start]
         if has_ids:
             current = int.from_bytes(token, "little")
         else:
@@ -540,8 +554,26 @@ def _with_ids(data, frames) -> list[FramedRecord]:
             if step is None or step[1] != width:
                 return run
             current += step[0]
-        run.append(FramedRecord(current, record_class, bytes(data[start:end]), has_ids))
+        run.append(FramedRecord(current, record_class, view[start:end], has_ids))
     return run
+
+
+def e5_records(data) -> list[tuple[int, int, bytes]]:
+    """Id, class and payload of every E5 record.
+
+    ``CATTTRSCont`` is only read when ``CATPrtCont`` has none, as in
+    ``e5_planar._record_index``.  That index gives nothing for a part where an
+    id repeats.  Here all the records are given.
+    """
+    for container in ("CATPrtCont", "CATTTRSCont"):
+        found = [
+            (int.from_bytes(data[payload - 4 : payload], "little"), kind, bytes(data[payload:end]))
+            for low, high in grid.regions(data, container)
+            for _run, payload, end, kind in grid._records(data, low, high)
+        ]
+        if found:
+            return found
+    return []
 
 
 def _stored(run: int, has_ids: bool, record_id: int, record_class: int, payload, reference):
@@ -557,7 +589,7 @@ def _stored(run: int, has_ids: bool, record_id: int, record_class: int, payload,
 
 def stored_profiles(data) -> Iterator[StoredProfile]:
     """Every stored curve, revolution and extrusion of the part whose law holds."""
-    for record_id, (record_class, payload) in (e5_planar._record_index(data) or {}).items():
+    for record_id, record_class, payload in e5_records(data):
         if record_class in _CURVES and payload[:1] == b"\x80":
             record = _stored(0, True, record_id, record_class, payload[1:], None)
         elif record_class in _SURFACES and payload[:1] == b"\x81":
