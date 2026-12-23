@@ -85,7 +85,7 @@ sheets. That is a decision about the metric, and this note does not touch it.
 
 1. `exact_step_corpus_run.py --split dev`, emitter
    `exact_step_emitter:emit_exact_step`, 300 s per part, on the seven parts
-   above, on the parts that end in `edge-spline-exceeded` in dyn-887, and on the
+   above, on the parts that end in `edge-spline-exceeded` in #860, and on the
    exact parts of dyn-890.
 2. `scripts/triage/build_dyn920_wire_direction.py --from-run` writes the CSVs
    and the table. `--check` compares them.
