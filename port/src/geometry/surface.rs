@@ -39,6 +39,8 @@
 //! crate docs in ``../lib.rs`` for the full policy.
 #![allow(clippy::suboptimal_flops)]
 
+use std::collections::HashSet;
+
 use super::mesh;
 use super::store;
 
@@ -89,6 +91,10 @@ pub const E5_SURFACE_TAG: u8 = 0x80;
 /// weights (rational; the marker law is ``tail - 8 * poles == 148`` on the
 /// rational population and ``tail == 148`` on the plain one).
 pub const E5_POLE_MARKER_PLAIN: [u8; 2] = [0x00, 0x00];
+/// The packed pole markers, plain and rational: 0 and 1 as packed integers.
+pub const PACKED_POLE_MARKERS: [u8; 2] = [0x01, 0x05];
+/// What the packed payload leaves after its net (dyn-903).
+pub const PACKED_TAILS: [usize; 3] = [141, 142, 143];
 pub const E5_POLE_MARKER_RATIONAL: [u8; 2] = [0x01, 0x00];
 /// Measured E5 lane limits (degrees 1..15, knot counts 2..256).
 pub const E5_MAX_DEGREE: usize = 15;
@@ -1564,6 +1570,8 @@ pub fn scan_part(data: &[u8], tolerance_factor: f64) -> SurfaceScan {
 pub const SOURCE_FAMILY_A5: &str = "a5-03-34";
 /// ``source_family`` of a surface read from an E5 ``0x00e7`` record.
 pub const SOURCE_FAMILY_E5: &str = "e5-0xe7";
+/// Provenance of a class-``0x34`` frame outside the ``a5 03 34`` marker.
+pub const SOURCE_FAMILY_WIDE: &str = "wide-34";
 
 /// A read-only view of one decoded tensor-product B-spline surface.
 ///
@@ -1740,12 +1748,136 @@ fn decoded_surface(
     })
 }
 
+/// ``(value, next)`` of a packed integer: ``(value << 2) | 1`` in one byte,
+/// or a tag and one, two or three little-endian bytes.
+fn packed_integer(data: &[u8], pos: usize, end: usize) -> Option<(usize, usize)> {
+    if pos >= end {
+        return None;
+    }
+    let tag = data[pos];
+    if tag & 3 == 1 {
+        return Some(((tag >> 2) as usize, pos + 1));
+    }
+    let width = match tag {
+        0x08 => 1,
+        0x18 => 2,
+        0x38 => 3,
+        _ => return None,
+    };
+    let next = pos + 1 + width;
+    if next > end {
+        return None;
+    }
+    let value = data[pos + 1..next]
+        .iter()
+        .rev()
+        .fold(0usize, |value, &byte| (value << 8) | byte as usize);
+    Some((value, next))
+}
+
+/// ``(degree, knots, multiplicities, next)`` of one packed E5 lane.
+type PackedLane = (usize, Vec<f64>, Vec<usize>, usize);
+
+fn packed_lane(data: &[u8], start: usize, end: usize) -> Option<PackedLane> {
+    let mut pos = start;
+    let mut fields = [0usize; 5];
+    for field in &mut fields {
+        (*field, pos) = packed_integer(data, pos, end)?;
+    }
+    let [degree, _, _, count, _] = fields;
+    if !(1..=E5_MAX_DEGREE).contains(&degree)
+        || !(MIN_LANE as usize..=E5_MAX_KNOTS).contains(&count)
+        || pos + 8 * count > end
+    {
+        return None;
+    }
+    let knots = (0..count)
+        .map(|i| f64_le(data, pos + 8 * i))
+        .collect::<Option<Vec<f64>>>()?;
+    if !strictly_increasing(&knots) {
+        return None;
+    }
+    pos += 8 * count;
+    let mut mults = Vec::with_capacity(count);
+    for _ in 0..count {
+        let (value, next) = packed_integer(data, pos, end)?;
+        if value < 1 {
+            return None;
+        }
+        mults.push(value);
+        pos = next;
+    }
+    if mults.iter().sum::<usize>() < degree + 3 {
+        return None;
+    }
+    Some((degree, knots, mults, pos))
+}
+
+/// Decode a framed class-``0x34`` record with the E5 surface payload.
+///
+/// The port of ``catpart.geometry.surface.parse_packed_surface``: the fields
+/// of [`parse_e5_surface`] with packed integers and a one-byte pole marker.
+/// The record has to close on [`PACKED_TAILS`].
+pub fn parse_packed_surface(data: &[u8], payload: usize, end: usize) -> Option<SurfaceHead> {
+    if payload >= end || end > data.len() || data[payload] != E5_SURFACE_TAG {
+        return None;
+    }
+    let (degree_v, knots_v, mult_v, pos) = packed_lane(data, payload + 1, end)?;
+    let (degree_u, knots_u, mult_u, pos) = packed_lane(data, pos, end)?;
+    if pos >= end || !PACKED_POLE_MARKERS.contains(&data[pos]) {
+        return None;
+    }
+    let head = SurfaceHead {
+        start: payload,
+        end,
+        n_u: knots_u.len(),
+        n_v: knots_v.len(),
+        knots_u,
+        knots_v,
+        mode_u: 0,
+        mode_v: 0,
+        grid: pos + 1,
+        subtype: SUBTYPE_COMPACT,
+        degree_u,
+        degree_v,
+        rational: data[pos] == PACKED_POLE_MARKERS[1],
+        mult_u,
+        mult_v,
+    };
+    let tail = end.checked_sub(head.grid.checked_add(head.net_bytes())?)?;
+    PACKED_TAILS.contains(&tail).then_some(head)
+}
+
+/// Every framed class-``0x34`` record [`candidate_frames`] leaves out, as
+/// ``(start, payload, end)``, one per distinct payload.
+pub fn wide_surface_frames(data: &[u8]) -> Vec<(usize, usize, usize)> {
+    let known: HashSet<usize> = candidate_frames(data).iter().map(|f| f.0).collect();
+    let mut seen: HashSet<&[u8]> = HashSet::new();
+    let mut out = Vec::new();
+    for (low, high) in super::grid::regions(data) {
+        let high = high.min(data.len());
+        for start in low..high {
+            if start + 2 >= high || data[start + 2] != SURFACE_CLASS {
+                continue;
+            }
+            let Some((payload, end, _)) = parse_frame(data, start, high) else {
+                continue;
+            };
+            if !known.contains(&start) && seen.insert(&data[payload..end]) {
+                out.push((start, payload, end));
+            }
+        }
+    }
+    out
+}
+
 /// Every decodable exact B-spline surface of a part, fail-closed.
 ///
-/// The port of ``catpart.geometry.surface.decode_exact_surfaces``.  Both
+/// The port of ``catpart.geometry.surface.decode_exact_surfaces``.  The
 /// surface families are walked in their shipped order: the ``a5 03 34``
-/// marker frames (two-lane, patch and compact grammars) and then the E5
-/// ``0x00e7`` records.  A record whose head does not close, whose pole net
+/// marker frames (two-lane, patch and compact grammars), the E5 ``0x00e7``
+/// records and then the class-``0x34`` frames of the other widths, which
+/// hold any of those grammars or the packed E5 one.  A record whose head does not close, whose pole net
 /// is implausible, whose weights are not positive, or whose multiplicities
 /// disagree with the pole law is discarded; the list never carries a
 /// partially decoded surface.  Where the Python twin's ``struct`` read
@@ -1769,6 +1901,23 @@ pub fn decode_exact_surfaces(data: &[u8]) -> Vec<DecodedBSplineSurface> {
         };
         let (poles, weights) = e5_pole_data(data, &head);
         if let Some(surface) = decoded_surface(&head, poles, weights, SOURCE_FAMILY_E5, payload) {
+            decoded.push(surface);
+        }
+    }
+    for (start, payload, end) in wide_surface_frames(data) {
+        let read = if let Some(head) = parse_packed_surface(data, payload, end) {
+            let net = e5_pole_data(data, &head);
+            Some((head, net))
+        } else {
+            parse_surface_head(data, payload, end).map(|head| {
+                let net = pole_data(data, &head);
+                (head, net)
+            })
+        };
+        let Some((head, (poles, weights))) = read else {
+            continue;
+        };
+        if let Some(surface) = decoded_surface(&head, poles, weights, SOURCE_FAMILY_WIDE, start) {
             decoded.push(surface);
         }
     }
@@ -2647,6 +2796,60 @@ mod tests {
         assert_eq!(weights[1][2], 1.0 + 0.25 + 1.0);
         assert_eq!(weights[0][1], 1.5);
         assert_eq!(surface.control_points[1][2], (5.0, 14.0, 3.0));
+    }
+
+    /// A packed payload: a cubic v lane of 4 poles by a quadratic u lane of 3.
+    fn packed_payload(tail: usize) -> Vec<u8> {
+        let mut blob = vec![E5_SURFACE_TAG];
+        for (degree, mult) in [(3u8, 4u8), (2, 3)] {
+            blob.extend_from_slice(&[degree << 2 | 1, 1, 1, 2 << 2 | 1, 1]);
+            push_f64(&mut blob, 0.0);
+            push_f64(&mut blob, 1.0);
+            // The second multiplicity uses the long form.
+            blob.extend_from_slice(&[mult << 2 | 1, 0x08, mult]);
+        }
+        blob.push(PACKED_POLE_MARKERS[1]);
+        for j in 0..4 {
+            for i in 0..3 {
+                for value in [10.0 * i as f64, 5.0 * j as f64, (i * j) as f64] {
+                    push_f64(&mut blob, value);
+                }
+            }
+        }
+        for j in 0..4 {
+            for i in 0..3 {
+                push_f64(&mut blob, 1.0 + 0.25 * i as f64 + 0.5 * j as f64);
+            }
+        }
+        blob.extend(std::iter::repeat_n(0u8, tail));
+        blob
+    }
+
+    fn wide_part(blob: &[u8]) -> Vec<u8> {
+        let mut data = a5_part(&[]);
+        data.truncate(data.len() - 8);
+        for _copy in 0..2 {
+            data.extend_from_slice(&[0xa8, 0x03, 0x34]);
+            data.extend_from_slice(&(blob.len() as u32).to_le_bytes());
+            data.extend_from_slice(&[0x18, 0x02, 0, 0]);
+            data.extend_from_slice(blob);
+        }
+        data
+    }
+
+    #[test]
+    fn a_wide_record_gives_its_packed_surface_once() {
+        let decoded = decode_exact_surfaces(&wide_part(&packed_payload(141)));
+        assert_eq!(decoded.len(), 1);
+        let surface = &decoded[0];
+        assert_contract(surface);
+        assert_eq!(surface.source_family, SOURCE_FAMILY_WIDE);
+        assert_eq!((surface.u_degree, surface.v_degree), (2, 3));
+        assert_eq!(surface.control_points[2][3], (20.0, 15.0, 6.0));
+        assert_eq!(surface.weights.as_ref().unwrap()[2][3], 1.0 + 0.5 + 1.5);
+        // The mesh route does not see it, and a wrong tail closes nothing.
+        assert!(candidate_frames(&wide_part(&packed_payload(141))).is_empty());
+        assert!(decode_exact_surfaces(&wide_part(&packed_payload(140))).is_empty());
     }
 
     #[test]

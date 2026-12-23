@@ -55,6 +55,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import re
 import struct
 
 from catpart.geometry import grid, mesh, store
@@ -113,6 +114,15 @@ E5_POLE_MARKERS = (E5_POLE_MARKER_PLAIN, E5_POLE_MARKER_RATIONAL)
 #: Measured E5 lane limits (degrees 1..15, knot counts 2..256).
 E5_MAX_DEGREE = 15
 E5_MAX_KNOTS = 256
+
+#: Header of a framed class-``0x34`` record at any token width.  ``a5 03 34``
+#: is ``SURFACE_MARKER``; the others are read for exact surfaces only.
+_WIDE_SURFACE_HEADER = re.compile(rb"[\xa5-\xa8][\x03\x13\x83]\x34", re.DOTALL)
+#: What the packed payload leaves after its net: 141 bytes on 99.8 % of the
+#: Dev records and 142 or 143 on the rest (dyn-903).
+PACKED_TAILS = (141, 142, 143)
+#: The packed pole markers, plain and rational: 0 and 1 as packed integers.
+PACKED_POLE_MARKERS = (0x01, 0x05)
 
 #: Plausible model coordinate magnitude (mm): the bulk probe's upper band.
 #: There is no lower floor — a pole may legitimately sit at 0 or 1e-16.
@@ -889,6 +899,114 @@ def pole_net(data, head: SurfaceHead) -> list[list[tuple[float, float, float]]]:
     return pole_data(data, head)[0]
 
 
+def _packed_integer(data, pos: int, end: int) -> tuple[int, int] | None:
+    """``(value, next)`` of a packed integer: ``(value << 2) | 1`` in one byte,
+    or a tag and one, two or three little-endian bytes."""
+    if pos >= end:
+        return None
+    tag = _u8(data, pos)
+    if tag & 3 == 1:
+        return tag >> 2, pos + 1
+    width = {0x08: 1, 0x18: 2, 0x38: 3}.get(tag)
+    if width is None or pos + 1 + width > end:
+        return None
+    return int.from_bytes(data[pos + 1 : pos + 1 + width], "little"), pos + 1 + width
+
+
+def _packed_lane(data, pos: int, end: int):
+    """``(degree, knots, multiplicities, next)`` of one packed E5 lane."""
+    fields = []
+    for _ in range(5):
+        parsed = _packed_integer(data, pos, end)
+        if parsed is None:
+            return None
+        value, pos = parsed
+        fields.append(value)
+    degree, _a, _b, count, _q = fields
+    if not 1 <= degree <= E5_MAX_DEGREE or not MIN_LANE <= count <= E5_MAX_KNOTS:
+        return None
+    if pos + 8 * count > end:
+        return None
+    knots = struct.unpack_from(f"<{count}d", data, pos)
+    if not _strictly_increasing(knots):
+        return None
+    pos += 8 * count
+    mults = []
+    for _ in range(count):
+        parsed = _packed_integer(data, pos, end)
+        if parsed is None or parsed[0] < 1:
+            return None
+        mults.append(parsed[0])
+        pos = parsed[1]
+    if sum(mults) - degree - 1 < 2:
+        return None
+    return degree, knots, tuple(mults), pos
+
+
+def parse_packed_surface(data, payload: int, end: int) -> SurfaceHead | None:
+    """Decode a framed class-``0x34`` record with the E5 surface payload.
+
+    The fields and their order are the ones of :func:`parse_e5_surface`, v
+    lane first and a v-major net.  Every ``u32`` is a packed integer and the
+    pole marker is one byte.  The record has to close on ``PACKED_TAILS``
+    (``docs/evidence/2026-12-22-dyn-903-wide-surface-records.md``).
+    """
+    if payload >= end or _u8(data, payload) != E5_SURFACE_TAG:
+        return None
+    lane_v = _packed_lane(data, payload + 1, end)
+    if lane_v is None:
+        return None
+    lane_u = _packed_lane(data, lane_v[3], end)
+    if lane_u is None or lane_u[3] >= end:
+        return None
+    marker = _u8(data, lane_u[3])
+    if marker not in PACKED_POLE_MARKERS:
+        return None
+    head = SurfaceHead(
+        start=payload,
+        end=end,
+        n_u=len(lane_u[1]),
+        n_v=len(lane_v[1]),
+        knots_u=lane_u[1],
+        knots_v=lane_v[1],
+        mode_u=0,
+        mode_v=0,
+        grid=lane_u[3] + 1,
+        subtype=SUBTYPE_COMPACT,
+        degree_u=lane_u[0],
+        degree_v=lane_v[0],
+        rational=marker == PACKED_POLE_MARKERS[1],
+        mult_u=lane_u[2],
+        mult_v=lane_v[2],
+    )
+    if head.tail not in PACKED_TAILS:
+        return None
+    return head
+
+
+def wide_surface_frames(data) -> list[tuple[int, int, int]]:
+    """Every framed class-``0x34`` record ``candidate_frames`` leaves out.
+
+    ``(start, payload, end)``, one per distinct payload: a file can store the
+    same surface in more than one copy of its stream.
+    """
+    known = {start for start, _payload, _end in candidate_frames(data)}
+    seen: set[bytes] = set()
+    out = []
+    for low, high in grid.regions(data):
+        for match in _WIDE_SURFACE_HEADER.finditer(data, low, high):
+            start = match.start()
+            record = _parse_frame(data, start, high)
+            if start in known or record is None:
+                continue
+            payload, end, _class = record
+            content = bytes(data[payload:end])
+            if content not in seen:
+                seen.add(content)
+                out.append((start, payload, end))
+    return out
+
+
 def e5_pole_data(data, head: SurfaceHead):
     """The E5 pole matrix and (rational) its parallel weight matrix.
 
@@ -1532,9 +1650,10 @@ def _decoded_surface(
 def decode_exact_surfaces(data) -> tuple[DecodedBSplineSurface, ...]:
     """Every decodable exact B-spline surface of a part, fail-closed.
 
-    Both surface families are walked in their shipped order: the
-    ``a5 03 34`` marker frames (two-lane, patch and compact grammars) and
-    then the E5 ``0x00e7`` records.  A record whose head does not close,
+    The surface families are walked in their shipped order: the
+    ``a5 03 34`` marker frames (two-lane, patch and compact grammars), the
+    E5 ``0x00e7`` records and then the class-``0x34`` frames of the other
+    widths, which hold any of those grammars or the packed E5 one.  A record whose head does not close,
     whose pole net is implausible, whose weights are not positive, or
     whose multiplicities disagree with the pole law is discarded; the
     tuple never carries a partially decoded surface.
@@ -1555,6 +1674,17 @@ def decode_exact_surfaces(data) -> tuple[DecodedBSplineSurface, ...]:
             continue
         poles, weights = e5_pole_data(data, head)
         surface = _decoded_surface(head, poles, weights, "e5-0xe7", payload)
+        if surface is not None:
+            decoded.append(surface)
+    for start, payload, end in wide_surface_frames(data):
+        head = parse_packed_surface(data, payload, end)
+        read = e5_pole_data
+        if head is None:
+            head = parse_surface_head(data, payload, end)
+            read = pole_data
+        if head is None:
+            continue
+        surface = _decoded_surface(head, *read(data, head), "wide-34", start)
         if surface is not None:
             decoded.append(surface)
     return tuple(decoded)
