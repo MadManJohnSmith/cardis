@@ -1188,7 +1188,8 @@ struct ConeBasis {
     u_axis: V3,
     v_axis: V3,
     w_axis: V3,
-    half_angle: f64,
+    /// Between the wall and the plane across the axis.
+    wall_angle: f64,
     radius: f64,
     scale: f64,
 }
@@ -1204,7 +1205,7 @@ fn cone_basis(payload: &[u8]) -> Option<ConeBasis> {
     }
     let triple = |at: usize| [values[at], values[at + 1], values[at + 2]];
     let (origin, u_axis, v_axis, w_axis) = (triple(0), triple(3), triple(6), triple(9));
-    let (half_angle, radius, theta_min, theta_max, v_min, v_max, scale) = (
+    let (wall_angle, radius, theta_min, theta_max, v_min, v_max, scale) = (
         values[12], values[13], values[14], values[15], values[16], values[17], values[18],
     );
     if values[19] != 1.0 || values[20] != 0.0 {
@@ -1230,7 +1231,7 @@ fn cone_basis(payload: &[u8]) -> Option<ConeBasis> {
     if (0..3).any(|i| (axis_cross[i] - w_axis[i]).abs() > 1e-9) {
         return None;
     }
-    if !(0.0 < half_angle && half_angle < PI / 2.0) {
+    if !(0.0 < wall_angle && wall_angle < PI / 2.0) {
         return None;
     }
     if radius <= 0.0 || scale <= 0.0 || theta_min >= theta_max || v_min >= v_max {
@@ -1244,7 +1245,7 @@ fn cone_basis(payload: &[u8]) -> Option<ConeBasis> {
         u_axis,
         v_axis,
         w_axis,
-        half_angle,
+        wall_angle,
         radius,
         scale,
     })
@@ -1252,8 +1253,8 @@ fn cone_basis(payload: &[u8]) -> Option<ConeBasis> {
 
 fn cone_point(basis: &ConeBasis, u: f64, v: f64) -> Option<V3> {
     let theta = u / basis.scale;
-    let ring_radius = basis.radius + v * basis.half_angle.sin();
-    let axial = v * basis.half_angle.cos();
+    let ring_radius = basis.radius + v * basis.wall_angle.cos();
+    let axial = v * basis.wall_angle.sin();
     let (cos_theta, sin_theta) = (theta.cos(), theta.sin());
     let point: V3 = std::array::from_fn(|i| {
         basis.origin[i]
@@ -1616,8 +1617,20 @@ struct Ellipse {
     centre_v: f64,
     semi_a: f64,
     semi_b: f64,
-    theta0: f64,
+    /// Of the first axis, from u.
+    tilt: f64,
     scale: f64,
+}
+
+/// The (u, v) point of a decoded class-0x98 ellipse.
+fn ellipse98_uv(ellipse: &Ellipse, parameter: f64) -> V2 {
+    let angle = parameter / ellipse.scale;
+    let (along, across) = (ellipse.semi_a * angle.cos(), ellipse.semi_b * angle.sin());
+    let (cos_tilt, sin_tilt) = (ellipse.tilt.cos(), ellipse.tilt.sin());
+    [
+        ellipse.centre_u + along * cos_tilt - across * sin_tilt,
+        ellipse.centre_v + along * sin_tilt + across * cos_tilt,
+    ]
 }
 
 /// A class-0x98 ellipse p-curve.
@@ -1635,19 +1648,17 @@ fn ellipse98(payload: &[u8]) -> Option<Ellipse> {
         return None;
     }
     let [semi_a, semi_b] = f64s_at::<2>(remainder, 24);
-    let theta0 = f64_at(remainder, 40);
-    let total = f64_at(remainder, 56);
-    let marker = f64_at(remainder, 64);
-    if !finite(&[centre_u, centre_v, semi_a, semi_b, theta0, total])
+    let [tilt, start, end, marker] = f64s_at::<4>(remainder, 40);
+    if !finite(&[centre_u, centre_v, semi_a, semi_b, tilt, start, end])
         || semi_a <= 0.0
         || semi_b <= 0.0
-        || total <= 0.0
+        || !(0.0 <= start && start < end)
         || marker != 1.0
     {
         return None;
     }
-    let scale = total / (2.0 * PI);
-    if (scale - py_hypot(semi_a, semi_b)).abs() > 1e-6 * scale {
+    let scale = py_hypot(semi_a, semi_b);
+    if end > 2.0 * PI * scale * (1.0 + 1e-6) {
         return None;
     }
     Some(Ellipse {
@@ -1655,7 +1666,7 @@ fn ellipse98(payload: &[u8]) -> Option<Ellipse> {
         centre_v,
         semi_a,
         semi_b,
-        theta0,
+        tilt,
         scale,
     })
 }
@@ -1690,9 +1701,7 @@ fn ellipse98_points(
     let mut points = Vec::new();
     for index in 0..=segments {
         let parameter = sample_parameter(start_parameter, end_parameter, index, segments);
-        let theta = ellipse.theta0 + parameter / ellipse.scale;
-        let u = ellipse.centre_u + ellipse.semi_a * theta.cos();
-        let v = ellipse.centre_v + ellipse.semi_b * theta.sin();
+        let [u, v] = ellipse98_uv(&ellipse, parameter);
         let point: V3 = std::array::from_fn(|i| origin[i] + u * u_axis[i] + v * v_axis[i]);
         if !finite(&point) {
             return None;
@@ -1782,11 +1791,8 @@ fn d2_basis(records: &Records<'_>, surface_id: u32) -> Option<D2Basis> {
 }
 
 fn d2_point(basis: &D2Basis, u: f64, v: f64) -> Option<V3> {
-    let ellipse = &basis.ellipse;
     let (origin, u_axis, v_axis) = basis.plane;
-    let theta = ellipse.theta0 + u / ellipse.scale;
-    let profile_u = ellipse.centre_u + ellipse.semi_a * theta.cos();
-    let profile_v = ellipse.centre_v + ellipse.semi_b * theta.sin();
+    let [profile_u, profile_v] = ellipse98_uv(&basis.ellipse, u);
     let point: V3 = std::array::from_fn(|i| {
         origin[i] + profile_u * u_axis[i] + profile_v * v_axis[i] + v * basis.direction[i]
     });

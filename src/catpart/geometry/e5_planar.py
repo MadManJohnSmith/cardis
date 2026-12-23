@@ -786,10 +786,11 @@ def _cone_basis(
 
     Layout measured on the frustum of the passing control
     `Patin.CATPart` and the drill cones of `HolesWithChecksRules`:
-    origin, orthonormal U/V/W axes (W the cone axis), half-angle,
-    base radius, angle limits closing on a full turn, slant-distance
-    limits, the arc-length scale (surface u is angle times this
-    scale), then the 1.0/0.0 markers and the repeated angle limits.
+    origin, orthonormal U/V/W axes (W the cone axis), the angle between
+    the wall and the plane across the axis, base radius, angle limits
+    closing on a full turn, slant-distance limits, the arc-length scale
+    (surface u is angle times this scale), then the 1.0/0.0 markers and
+    the repeated angle limits.
     """
     if len(payload) != 185 or payload[0] != 0x80:
         return None
@@ -797,7 +798,7 @@ def _cone_basis(
     if not all(math.isfinite(value) for value in values):
         return None
     origin, u_axis, v_axis, w_axis = (values[i : i + 3] for i in (0, 3, 6, 9))
-    half_angle, radius, theta_min, theta_max, v_min, v_max, scale = values[12:19]
+    wall_angle, radius, theta_min, theta_max, v_min, v_max, scale = values[12:19]
     if values[19] != 1.0 or values[20] != 0.0:
         return None
     if values[21] != theta_min or values[22] != theta_max:
@@ -819,7 +820,7 @@ def _cone_basis(
     )
     if any(abs(cross[i] - w_axis[i]) > 1e-9 for i in range(3)):
         return None
-    if not 0.0 < half_angle < math.pi / 2.0:
+    if not 0.0 < wall_angle < math.pi / 2.0:
         return None
     if radius <= 0.0 or scale <= 0.0 or not theta_min < theta_max or not v_min < v_max:
         return None
@@ -830,7 +831,7 @@ def _cone_basis(
         u_axis,
         v_axis,
         w_axis,
-        half_angle,
+        wall_angle,
         radius,
         scale,
         theta_min,
@@ -847,10 +848,10 @@ def _cone_point(
     u: float,
     v: float,
 ) -> Vec3 | None:
-    origin, u_axis, v_axis, w_axis, half_angle, radius, scale, *_limits = basis
+    origin, u_axis, v_axis, w_axis, wall_angle, radius, scale, *_limits = basis
     theta = u / scale
-    ring_radius = radius + v * math.sin(half_angle)
-    axial = v * math.cos(half_angle)
+    ring_radius = radius + v * math.cos(wall_angle)
+    axial = v * math.sin(wall_angle)
     cos_theta, sin_theta = math.cos(theta), math.sin(theta)
     point = tuple(
         origin[i]
@@ -1310,17 +1311,20 @@ def _pcurve96_points(
     return None
 
 
-def _ellipse98(
-    payload: bytes,
-) -> tuple[float, float, float, float, float, float, float] | None:
+#: Centre (u, v), semi-axes, tilt, parameter scale and native range.
+_Ellipse = tuple[float, float, float, float, float, float, float, float]
+
+
+def _ellipse98(payload: bytes) -> _Ellipse | None:
     """Parse a class-0x98 ellipse p-curve.
 
     Measured layout (ContouringInstance and RAIL records): centre
     (cx, cy) in surface parameters, the (1, 1) u32 pair, semi-axes
-    a/b, start angle theta0, an unused slot, the total parameter
-    (2*pi*scale with scale == hypot(a, b) to writer rounding), and
-    the 1.0 marker; an 8-byte writer trailer may follow the marker.
-    A point at parameter t sits at angle theta0 + t/scale.
+    a/b, the tilt of the first axis from u, the native range
+    (start, end), and the 1.0 marker; an 8-byte writer trailer may
+    follow the marker. The angle at parameter t is t/scale from the
+    first axis, and scale is hypot(a, b): a whole ellipse ends at
+    2*pi*scale to writer rounding.
     """
     refs = _references(payload)
     if refs is None or len(refs[0]) != 1:
@@ -1332,24 +1336,34 @@ def _ellipse98(
     if struct.unpack_from("<2I", remainder, 16) != (1, 1):
         return None
     semi_a, semi_b = struct.unpack_from("<2d", remainder, 24)
-    theta0 = struct.unpack_from("<d", remainder, 40)[0]
-    total = struct.unpack_from("<d", remainder, 56)[0]
-    marker = struct.unpack_from("<d", remainder, 64)[0]
+    tilt, start, end, marker = struct.unpack_from("<4d", remainder, 40)
     if (
         not all(
             math.isfinite(value)
-            for value in (centre_u, centre_v, semi_a, semi_b, theta0, total)
+            for value in (centre_u, centre_v, semi_a, semi_b, tilt, start, end)
         )
         or semi_a <= 0.0
         or semi_b <= 0.0
-        or total <= 0.0
+        or not 0.0 <= start < end
         or marker != 1.0
     ):
         return None
-    scale = total / (2.0 * math.pi)
-    if abs(scale - math.hypot(semi_a, semi_b)) > 1e-6 * scale:
+    scale = math.hypot(semi_a, semi_b)
+    if end > 2.0 * math.pi * scale * (1.0 + 1e-6):
         return None
-    return centre_u, centre_v, semi_a, semi_b, theta0, scale, total
+    return centre_u, centre_v, semi_a, semi_b, tilt, scale, start, end
+
+
+def _ellipse98_uv(ellipse: _Ellipse, parameter: float) -> Vec2:
+    """The (u, v) point of a decoded class-0x98 ellipse."""
+    centre_u, centre_v, semi_a, semi_b, tilt, scale, _start, _end = ellipse
+    angle = parameter / scale
+    along, across = semi_a * math.cos(angle), semi_b * math.sin(angle)
+    cos_tilt, sin_tilt = math.cos(tilt), math.sin(tilt)
+    return (
+        centre_u + along * cos_tilt - across * sin_tilt,
+        centre_v + along * sin_tilt + across * cos_tilt,
+    )
 
 
 def _ellipse98_points(
@@ -1376,7 +1390,7 @@ def _ellipse98_points(
         or start_parameter >= end_parameter
     ):
         return None
-    centre_u, centre_v, semi_a, semi_b, theta0, scale, _total = ellipse
+    scale = ellipse[5]
     segments = max(
         1,
         math.ceil((end_parameter - start_parameter) / scale / _ARC_STEP_RAD - 1e-9),
@@ -1389,9 +1403,7 @@ def _ellipse98_points(
         parameter = start_parameter + (end_parameter - start_parameter) * (
             index / segments
         )
-        theta = theta0 + parameter / scale
-        u = centre_u + semi_a * math.cos(theta)
-        v = centre_v + semi_b * math.sin(theta)
+        u, v = _ellipse98_uv(ellipse, parameter)
         point = tuple(origin[i] + u * u_axis[i] + v * v_axis[i] for i in range(3))
         if not all(math.isfinite(value) for value in point):
             return None
@@ -1407,7 +1419,7 @@ def _d2_basis(
         float,
         float,
         float,
-        tuple[float, float, float, float, float, float, float],
+        _Ellipse,
         tuple[Vec3, Vec3, Vec3],
     ]
     | None
@@ -1472,18 +1484,15 @@ def _d2_point(
         float,
         float,
         float,
-        tuple[float, float, float, float, float, float, float],
+        _Ellipse,
         tuple[Vec3, Vec3, Vec3],
     ],
     u: float,
     v: float,
 ) -> Vec3 | None:
     direction, _v_min, _v_max, _u_max, ellipse, plane_basis = basis
-    centre_u, centre_v, semi_a, semi_b, theta0, scale, _total = ellipse
     origin, u_axis, v_axis = plane_basis
-    theta = theta0 + u / scale
-    profile_u = centre_u + semi_a * math.cos(theta)
-    profile_v = centre_v + semi_b * math.sin(theta)
+    profile_u, profile_v = _ellipse98_uv(ellipse, u)
     point = tuple(
         origin[i] + profile_u * u_axis[i] + profile_v * v_axis[i] + v * direction[i]
         for i in range(3)

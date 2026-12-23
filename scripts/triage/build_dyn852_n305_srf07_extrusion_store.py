@@ -485,7 +485,7 @@ def profile_eval(records, curve_id, E, SG, d820, d826) -> dict:
             plane = _plane_map(records, refs[0][0], E)
             if plane is None:
                 return None, "plane-basis-refused"
-            ellipse = E._ellipse98(payload)
+            ellipse = d826.ellipse_full(E, payload)
             variant = ""
             if ellipse is None:
                 ellipse = d826.ellipse_partial(payload[refs[1] :])
