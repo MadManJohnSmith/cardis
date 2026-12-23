@@ -689,6 +689,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn888_sphere_spread.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn891_trimmed_mesh_first.py"
 args = ["--check"]
 corpus_free = true
@@ -710,6 +717,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn903_wide_surfaces.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn909_e5_laws.py"
 args = ["--check"]
 corpus_free = true
@@ -721,6 +735,13 @@ script = "scripts/triage/build_dyn910_l2_parts_left.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_framed_brep_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
 status = "green"
 
 [[check]]
@@ -1484,6 +1505,13 @@ script = "scripts/triage/n806_public_search.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n886_unfitted_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
 status = "green"
 
 [[check]]

@@ -853,7 +853,15 @@ def _face_orientation(
                 (a[2] + b[2] + c[2]) / 3.0,
             )
             _value, outward = _signed_distance_gradient(surface, centroid)
-            total += area * _dot(normal, outward)
+            if surface.entity == "TOROIDAL_SURFACE":
+                # The chords of a long arc can sag by more than a thin tube
+                # is wide, and then the centroid is past the tube centre
+                # (#1222).  The corners are on the surface.
+                for corner in (a, b, c):
+                    _value, side = _signed_distance_gradient(surface, corner)
+                    total += area * _dot(normal, side) / 3.0
+            else:
+                total += area * _dot(normal, outward)
             if hint is None:
                 hint = outward
         if hint is None or total == 0.0:
@@ -2750,7 +2758,8 @@ def _parameter_lines(params: dict, point: Point) -> Iterator[dict]:
     A line of constant ``u`` is the B-spline of the control rows weighted
     by the basis values at that ``u``; a border is the case where only one
     row counts.  A rational patch, such as half a tube, has lines whose
-    weights are all equal; those are plain B-splines.  Others are left out.
+    weights are all equal; those are plain B-splines.  The others keep their
+    ``weights``: across a tube or a fillet they are arcs.
     """
     grid = params["control_points"]
     weights = params.get("weights") or [[1.0] * len(row) for row in grid]
@@ -2776,9 +2785,9 @@ def _parameter_lines(params: dict, point: Point) -> Iterator[dict]:
             sum(part * row_weights[row][column] for part, row in zip(basis, used))
             for column in range(len(rows[0]))
         ]
-        if max(line_weights) - min(line_weights) > 1e-12 * max(line_weights):
-            continue
+        plain = max(line_weights) - min(line_weights) <= 1e-12 * max(line_weights)
         yield {
+            "weights": None if plain else line_weights,
             "degree": order - 1,
             "knots": expand_knots(params[f"{free}_knots"], ends),
             "control_points": [
@@ -2793,6 +2802,45 @@ def _parameter_lines(params: dict, point: Point) -> Iterator[dict]:
                 for column in range(len(rows[0]))
             ],
         }
+
+
+def _line_circle(line: dict) -> tuple[Point, Point] | None:
+    """Centre and axis of a rational parameter line that is an arc, or ``None``."""
+    degree, knots = line["degree"], line["knots"]
+    weights = line["weights"]
+    scaled = [_scale(p, w) for p, w in zip(line["control_points"], weights)]
+    denominator = [(w, 0.0, 0.0) for w in weights]
+    points = []
+    for step in range(9):
+        value = knots[0] + (knots[-1] - knots[0]) * step / 9.0
+        weight = _evaluate_spline(denominator, degree, knots, value)[0]
+        points.append(
+            _scale(_evaluate_spline(scaled, degree, knots, value), 1.0 / weight)
+        )
+    first = _sub(points[3], points[0])
+    second = _sub(points[6], points[0])
+    normal = _cross(first, second)
+    squared = _dot(normal, normal)
+    axis = _unit(normal)
+    if axis is None or squared <= 0.0:
+        return None
+    center = _add(
+        points[0],
+        _scale(
+            _add(
+                _scale(_cross(second, normal), _dot(first, first)),
+                _scale(_cross(normal, first), _dot(second, second)),
+            ),
+            0.5 / squared,
+        ),
+    )
+    radius = _norm(_sub(points[0], center))
+    if any(
+        _conic_endpoint_gap_circle(center, axis, radius, point) > 1e-9 * max(1.0, radius)
+        for point in points
+    ):
+        return None
+    return center, axis
 
 
 def _insert_knot(
@@ -2877,6 +2925,7 @@ def _parameter_line_edge(
     v_start: Point,
     v_end: Point,
     tolerance: float | None = None,
+    circles_only: bool = False,
 ) -> EdgeCurveGeometry | None:
     """The edge read from a parameter line of a B-spline patch, or ``None``.
 
@@ -2891,8 +2940,7 @@ def _parameter_line_edge(
     ``tolerance``: by default the relaxed bound that the projected spline
     already has for this pair.
     """
-    if _norm(_sub(v_start, v_end)) <= 1e-9:
-        return None
+    closed = _norm(_sub(v_start, v_end)) <= 1e-9
     if tolerance is None:
         tolerance = _relaxed_spline_tolerance(
             surface_a,
@@ -2904,7 +2952,16 @@ def _parameter_line_edge(
         if surface.entity != "B_SPLINE_SURFACE_WITH_KNOTS":
             continue
         for line in _parameter_lines(surface.params, points[len(points) // 2]):
-            curve = _line_curve(line, surface_a, surface_b, points, tolerance)
+            if line["weights"] is not None:
+                circle = _line_circle(line)
+                curve = circle and _anchored_store_circle(
+                    surface_a, surface_b, points, v_start, v_end, closed,
+                    *circle, tolerance,
+                )
+            elif closed or circles_only:
+                continue
+            else:
+                curve = _line_curve(line, surface_a, surface_b, points, tolerance)
             if curve is not None:
                 return curve
     return None
@@ -3782,6 +3839,20 @@ def _build_edge_curve_analytic(
                 closed=False,
                 direction=direction,
             )
+    if "B_SPLINE_SURFACE_WITH_KNOTS" in entities:
+        # The arc of a rational patch is exact, and on a fillet the patch is
+        # tangent to its neighbour, where the projected spline can drift.
+        circle = _parameter_line_edge(
+            surface_a,
+            surface_b,
+            points,
+            v_start,
+            v_end,
+            _spline_surface_tolerance(surface_a, surface_b, (v_start, v_end)),
+            circles_only=True,
+        )
+        if circle is not None:
+            return circle
     return _interpolating_curve(
         surface_a, surface_b, points, v_start, v_end
     )

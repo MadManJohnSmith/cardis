@@ -128,9 +128,37 @@ def test_two_faces_cut_from_one_patch_meet_on_an_inner_line():
     assert curve is not None and curve.max_deviation_mm <= 1e-6
 
 
-def test_a_rational_line_is_not_used():
-    lines = list(es._parameter_lines(_half_tube(1.0).params, (0.0, 0.0, RADIUS)))
-    assert [line["degree"] for line in lines] == [3]
+def _section(angles):
+    """Points of the half circle that ends the tube, in the plane x = 0."""
+    return [(0.0, RADIUS * math.sin(a), RADIUS * math.cos(a)) for a in angles]
+
+
+def _end_plane():
+    return FaceSurface(
+        entity="PLANE",
+        params={"origin": (0.0, 0.0, 0.0), "normal": (-1.0, 0.0, 0.0)},
+        same_sense=True,
+        rms_mm=0.0,
+        max_mm=0.0,
+        provenance="fitted",
+    )
+
+
+def test_a_rational_line_across_the_tube_is_its_circle():
+    points = _section((0.3, 1.0, 1.7, 2.4))
+    curve = es._build_edge_curve(_half_tube(1.0), _end_plane(), points, points[0], points[-1])
+    assert curve.kind == "CIRCLE"
+    assert curve.semi_axis_1 == pytest.approx(RADIUS, abs=1e-9)
+    assert curve.center == pytest.approx((0.0, 0.0, 0.0), abs=1e-9)
+
+
+def test_a_rational_line_that_is_no_arc_is_not_used():
+    tube = _half_tube(1.0)
+    # Heavier middle weights: the line across is an ellipse arc now.
+    flat = tuple((w,) * len(STATIONS) for w in (1.0, 0.9, 1.0, 0.9, 1.0))
+    params = {**tube.params, "weights": flat}
+    lines = [line for line in es._parameter_lines(params, _section((1.0,))[0]) if line["weights"]]
+    assert lines and all(es._line_circle(line) is None for line in lines)
 
 
 def _wavy_tube():

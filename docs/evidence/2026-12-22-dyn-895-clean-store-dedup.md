@@ -78,6 +78,8 @@ each of the two differences. `scripts/fidelity_run.py --fixtures` compares them 
 - Why a file would list a facet twice in a clean store. The composite stores do it.
 - A repeat in an open patch whose edges still have two uses or fewer: that mesh is manifold, so
   the copy stays.
+- A sheet that the store lists once from each side, when another facet of the store is a real
+  repeat. The law drops the second side too. The composite route does the same.
 - Which triangles are wrong when the law declines. L2 still fails those parts.
 - Anything about the opt-in pilot `decode_record_sets` (row 20 of N-611). It is not on
   the route to L2, and N-611 leaves it to the owner.
