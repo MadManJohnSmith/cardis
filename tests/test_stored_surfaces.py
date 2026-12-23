@@ -605,6 +605,53 @@ def test_a_lid_over_a_trough_does_not_take_its_patch(
 
 
 @pytest.mark.parametrize(
+    ("raised", "found"),
+    [
+        # The inner points of the net: same border, another middle of the face.
+        (lambda i, j: 0.3 if i in (1, 2) and j in (1, 2) else 0.0, False),
+        # Two rows of the border: the shared edges differ too.
+        (lambda i, j: 0.3 if i in (1, 2) else 0.0, False),
+        # The same surface, stored twice.
+        (lambda i, j: 0.0, True),
+    ],
+    ids=["inside", "edges", "same"],
+)
+def test_two_stored_patches_through_the_same_vertices(raised, found: bool) -> None:
+    """Their order in the file must not say which one a face takes (#1238)."""
+    vertices, group, patch = _thread_patch()
+    other = dataclasses.replace(
+        patch,
+        control_points=tuple(
+            tuple((x, y, z + raised(i, j)) for j, (x, y, z) in enumerate(row))
+            for i, row in enumerate(patch.control_points)
+        ),
+        bbox=(0.0, 2.0, 0.0, 1.0, 0.0, 0.5),
+        source_offset=1,
+    )
+    for decoded in ((patch, other), (other, patch)):
+        match = stored._stored_patch(vertices, group, decoded, 1e-3)
+        assert (match is not None) is found
+
+
+def test_the_normal_of_a_patch_on_a_side_that_is_one_point() -> None:
+    _vertices, _group, patch = _thread_patch()
+    # A flat fan: its side u = 0 is one point, with rounding noise.
+    net = tuple(
+        tuple((i / 3, i / 3 * j / 3 + 1e-16 * j, 0.1 * i / 3) for j in range(4))
+        for i in range(4)
+    )
+    fan = dataclasses.replace(patch, control_points=net, bbox=(0.0, 1.0, 0.0, 1.0, 0.0, 0.1))
+    corners = ((0.0, 0.0, 0.0), (1.0, 0.0, 0.1), (1.0, 1.0, 0.1))
+    more = (*corners, (0.5, 0.25, 0.05))  # the matcher asks for four points
+    face = FaceGroup(0, 0, ((0, 1, 3), (1, 2, 3), (2, 0, 3)), "record")
+    surface = stored.sf.match_decoded_bspline_group(more, face, (fan,), tol_mm=1e-3)
+    normal = stored._Patch(surface).normal(corners[0])
+    length = math.hypot(0.1, 1.0)
+    assert abs(abs(normal[0]) - 0.1 / length) < 1e-6
+    assert abs(abs(normal[2]) - 1.0 / length) < 1e-6
+
+
+@pytest.mark.parametrize(
     ("record", "kept"),
     [(_cylinder(2.0), "decoded"), (_cylinder(2.5), "fitted")],
     ids=["stored", "another-size"],

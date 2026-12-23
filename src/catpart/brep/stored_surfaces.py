@@ -18,6 +18,8 @@ the caller's unchanged ``tol_mm``; the OCCT validator stays the final gate.
 from __future__ import annotations
 
 import dataclasses
+import functools
+import itertools
 import math
 import re
 import struct
@@ -26,7 +28,7 @@ from typing import Any
 
 from catpart.brep import surface_fit as sf
 from catpart.brep.exact_types import FaceGroup, FaceSurface
-from catpart.brep.spline_geometry import surface_derivatives, surface_nearest
+from catpart.brep.spline_geometry import surface_nearest, surface_normal
 from catpart.geometry import e5_planar, grid
 
 Point3 = tuple[float, float, float]
@@ -447,7 +449,7 @@ def match_stored_surface(
 
 
 class _Patch:
-    """The normals of a B-spline patch at the points beside it."""
+    """The normals and the nearest points of a B-spline patch beside it."""
 
     def __init__(self, patch: FaceSurface) -> None:
         self._params = patch.params
@@ -455,13 +457,12 @@ class _Patch:
 
     def normal(self, point: Any) -> Point3 | None:
         if point not in self._normals:
-            u, v, _on_patch, _distance = surface_nearest(
-                self._params, point, span_seeds=True
-            )
-            self._normals[point] = sf._unit(
-                sf._cross(*surface_derivatives(self._params, u, v))
-            )
+            u, v, _on_patch, _distance = self.nearest(point)
+            self._normals[point] = surface_normal(self._params, u, v)
         return self._normals[point]
+
+    def nearest(self, point: Any) -> tuple[float, float, Point3, float]:
+        return surface_nearest(self._params, point, span_seeds=True)
 
 
 def _stored_patch(
@@ -475,15 +476,38 @@ def _stored_patch(
     A small face of a thread has four vertices.  A cylinder goes through any four
     points, so the ladder would take a cylinder that is not in the file.  The
     vertices of a flat lid over a trough are on the trough too, so the edges of
-    the face have to follow the patch.
+    the face have to follow the patch.  And two stored patches can pass the same
+    vertices: when they are apart between them, nothing says which one is right.
     """
     if not decoded or sf.fit_plane_group(vertices, group, tol_mm=tol_mm) is not None:
         return None
-    patch = sf.match_decoded_bspline_group(vertices, group, decoded, tol_mm=tol_mm)
-    if patch is None:
+    first = sf.match_decoded_bspline_group(vertices, group, decoded, tol_mm=tol_mm)
+    if first is None:
         return None
     triangles, _refs = sf._group_triangles(vertices, group)
-    return patch if _edges_follow(_Patch(patch), triangles, tol_mm) else None
+    best = _Patch(first)
+    if not _edges_follow(best, triangles, tol_mm):
+        return None
+    inside: list[Point3] = []
+    for one in decoded:
+        # Only the coarse scan: the dense one is for a face with no match at all.
+        other = sf.match_decoded_bspline_group(
+            vertices, group, (one,), tol_mm=tol_mm, dense_budget=[0]
+        )
+        if other is None or other.params == first.params:
+            continue
+        # The middle of each facet and of its edges, on the first patch.
+        inside = inside or [
+            best.nearest(sf._scale(functools.reduce(sf._add, corners), 1.0 / len(corners)))[2]
+            for triangle in triangles
+            for corners in (triangle, *itertools.combinations(triangle, 2))
+        ]
+        rival = _Patch(other)
+        if any(rival.nearest(point)[3] > 2.0 * tol_mm for point in inside) and (
+            _edges_follow(rival, triangles, tol_mm)
+        ):
+            return None
+    return first
 
 
 def _tip(

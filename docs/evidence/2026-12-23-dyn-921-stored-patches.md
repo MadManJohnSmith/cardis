@@ -20,7 +20,9 @@ which other refused parts stop for the same reasons?
    #1202 now asks the stored patches first, for every face that is not flat. The first try does
    not change. The vertices alone are not enough: the four corners of a flat lid over a trough are
    on the trough too. So no edge of the face can turn more than 90° on the patch, the limit that
-   cylinders already have.
+   cylinders already have. And when two stored patches pass the vertices and are apart by more
+   than twice the tolerance in the middle of an edge or of a facet, the face takes none of them:
+   the review found that the order of the file chose one. No Dev part is known with this case.
 2. **An edge that turns back.** Where two surfaces are almost tangent, the edge comes to the
    other wall, turns and goes back next to itself. A cubic through few vertices swings to the
    other branch, and the refinement never comes back. When the projected spline fails, the
@@ -37,7 +39,9 @@ which other refused parts stop for the same reasons?
    measured only on the other face.
 
 No tolerance changes. Step 1 runs in the second try, so after a refusal, or where the first try
-has a fitted arc (#1191). Step 2 runs only after a refusal. **Steps 3 and 4 can change an edge of
+has a fitted arc (#1191). Step 2 runs after the first spline of an edge
+fails, which can happen in a part that is exact today, because an edge has other ways after
+that one. **Steps 2, 3 and 4 can change an edge of
 a part that is exact today,** and only to a curve that holds the same bound on both faces and
 passes closer to the vertices.
 
@@ -77,6 +81,11 @@ change. `40d765c7896d` (`M2.5_Nut`), one of the nuts of the issue, is still refu
 `edge-spline-exceeded`.
 
 ## What this does not show
+
+- `614bd5f7e31e` (`M4_Nut`) has no row in the CSV: dyn-930 has it as `validation_failed`, and the
+  table takes the refused parts. That its small faces lie on a stored patch, the 0.0123 mm of
+  `f5b90eec19df` and the 0.001 mm of the border are readings made while the cause was looked for,
+  and they are not in the CSV.
 
 - The denser chain costs time. Some parts that were refused quickly now reach the limit here,
   `88cd5a9a33b8` among them. The official limit is 300 s.

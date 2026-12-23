@@ -45,7 +45,8 @@ Two limits of this rule come from parts that a first version lost:
   corner of three faces that is up to 0.001 mm, so a point stopped 0.18 mm from
   the crossing that the full search finds, and a wire crossed itself.
 
-Both have a test.
+Both have a test. The numbers of those first versions, and the 928 distances above, were read
+while the cause was looked for. They are not in the CSVs.
 
 ## Result
 
