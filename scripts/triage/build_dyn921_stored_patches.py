@@ -53,6 +53,7 @@ def emit(job: tuple[str, str, str], timeout: int) -> dict[str, object]:
     except TimeoutError:
         return row | {"result": "timeout", "stored_faces": ""}
     finally:
+        signal.signal(signal.SIGALRM, signal.SIG_IGN)
         signal.alarm(0)
     # The second try gives its own reason, and it is the one that counts here.
     retry = export.metadata.get("stored_surface_retry")
@@ -109,12 +110,12 @@ def table(rows: list[dict[str, str]]) -> str:
     ):
         lines.append(f"| `{before}` | `{after}` | {count} |")
     new = [
-        f"`{row['sha12']}` ({Path(row['path']).stem})"
+        f"`{row['sha12']}`"
         for row in rows
         if row["after"] == "emitted" != row["before"]
     ]
     lines += ["", f"Parts that write a STEP file only with the change: {len(new)}."]
-    lines += ["", ", ".join(new) + "."] if new else []
+    lines += ["", "\n".join(" ".join(new[i : i + 6]) for i in range(0, len(new), 6))]
     return "\n".join(lines)
 
 

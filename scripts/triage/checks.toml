@@ -766,6 +766,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn921_stored_patches.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_framed_brep_census.py"
 args = ["--check"]
 corpus_free = true
