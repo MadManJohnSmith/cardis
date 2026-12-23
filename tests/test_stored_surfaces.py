@@ -239,6 +239,19 @@ def test_an_axis_that_is_not_across_the_frame_is_refused(
     assert _read(monkeypatch, *records) == ()
 
 
+def test_a_frame_whose_axes_are_not_across_each_other_is_refused(monkeypatch) -> None:
+    """U along V has the cross zero, and a zero axis agrees with it (#1273)."""
+    flat = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    limits = [0.0] * 11
+    records = (
+        (e5_planar.CONE, _payload(*ORIGIN, *flat, *ORIGIN, 1.0, 2.0, *limits[2:])),
+        (e5_planar.TORUS, _payload(*ORIGIN, *flat, *ORIGIN, 5.0, 1.0, *limits)),
+        (e5_planar.CYLINDER, _payload(*ORIGIN, *flat, 2.0, *limits[:6])),
+        (stored.SPHERE, _payload(*ORIGIN, *flat, *UP, 1.0, *limits[:6])),
+    )
+    assert _read(monkeypatch, *records) == ()
+
+
 @pytest.mark.parametrize(
     "tail",
     [
@@ -285,6 +298,42 @@ def test_a_face_takes_the_stored_surface_that_passes_its_vertices(
     assert stored.match_stored_surface(vertices, end, surfaces, tol_mm=1e-3) is None
     far, (wall, *_ends) = _frustum(2.002, 2.002)
     assert stored.match_stored_surface(far, wall, surfaces, tol_mm=1e-3) is None
+
+
+def _ring_torus(half_turn: float) -> stored.StoredSurface:
+    """A torus through both rims of ``_frustum(2.0, 2.0)``, the wall inside it."""
+    minor = 0.5 / math.sin(half_turn)
+    middle = (0.0, 0.0, 0.5)
+    major = 2.0 - minor * math.cos(half_turn)
+    params = {"origin": middle, "axis": UP, "major_radius": major, "minor_radius": minor}
+    return stored.StoredSurface("TOROIDAL_SURFACE", middle, UP, params)
+
+
+def test_a_torus_through_the_rims_of_a_wall_is_not_its_surface(monkeypatch) -> None:
+    """The edges between the rims would turn 113 degrees, 0.27 mm off (#1273)."""
+    vertices, (wall, *_ends) = _frustum(2.0, 2.0)
+    torus = _ring_torus(math.radians(56.4))
+    assert torus.distance((2.0, 0.0, 0.5)) == pytest.approx(0.27, abs=0.005)
+    assert torus.distance(vertices[0]) < 1e-9
+    assert stored.match_stored_surface(vertices, wall, [torus], tol_mm=1e-3) is None
+    (cylinder,) = _read(monkeypatch, (e5_planar.CYLINDER, _cylinder(2.0)))
+    for surfaces in ([torus, cylinder], [cylinder, torus]):
+        found = stored.match_stored_surface(vertices, wall, surfaces, tol_mm=1e-3)
+        assert found is not None and found.entity == "CYLINDRICAL_SURFACE"
+
+
+def test_two_stored_surfaces_apart_between_the_vertices_are_no_match(monkeypatch) -> None:
+    vertices, (wall, *_ends) = _frustum(2.0, 2.0)
+    torus = _ring_torus(math.radians(30.0))
+    (cylinder,) = _read(monkeypatch, (e5_planar.CYLINDER, _cylinder(2.0)))
+    for surfaces in ([torus, cylinder], [cylinder, torus]):
+        assert stored.match_stored_surface(vertices, wall, surfaces, tol_mm=1e-3) is None
+    # One row of a coarse fillet is a real face when the file has only its torus.
+    alone = stored.match_stored_surface(vertices, wall, [torus], tol_mm=1e-3)
+    assert alone is not None and alone.entity == "TOROIDAL_SURFACE"
+    # The same cylinder twice is one surface.
+    twin = dataclasses.replace(cylinder, origin=(0.0, 0.0, 7.0))
+    assert stored.match_stored_surface(vertices, wall, [cylinder, twin], tol_mm=1e-3)
 
 
 def test_only_the_other_faces_go_to_the_ladder(monkeypatch) -> None:
