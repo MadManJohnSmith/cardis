@@ -1,0 +1,602 @@
+"""The solid that the length-framed records of ``CATPrtCont`` store.
+
+A part of an older version has no E5 store, and keeps the same solid in
+records of one byte of class (:mod:`catpart.brep.stored_extrusions` reads their
+frames).  They say what the E5 ones say, in another writing, so this module
+gives each one its E5 class and payload, and
+:mod:`catpart.brep.stored_solid` writes the solid with no change.
+
+The records have two forms:
+
+* **With ids.** The token of a record is its id, and a reference is an id, as
+  in E5.
+* **With positions.** The token says how far the record goes on from the
+  position of the one before it, and a reference says how far the named record
+  is.  Both are one number with a sign.  The low two bits of its first byte say
+  how it is written: ``01`` and ``11`` are the two signs, with the size in the
+  other six bits, and ``00`` and ``10`` are the same two signs with the size in
+  the next bytes, one for each 4 in the first byte.  A size with the second
+  sign is one more.  Records can come out of order, and two of them never have
+  one position.
+
+The senses of a loop or a shell are one bit each in the form with positions,
+and an integer can be packed in one byte in the form with ids.
+
+Evidence: docs/evidence/2026-12-23-dyn-935-framed-solids.md.
+"""
+
+from __future__ import annotations
+
+import struct
+from collections.abc import Callable, Sequence
+
+from catpart.brep.stored_extrusions import _counted_lane, _framed_plane, _runs
+from catpart.brep.stored_solid import Store, Unread, _lump_edges, _shown_bodies, _Writer
+from catpart.brep.stored_surfaces import _compact_cylinder
+from catpart.brep.stored_topology import (
+    BODY,
+    CELL,
+    EDGE,
+    FACE,
+    LOOP,
+    LUMP,
+    SHELL,
+    Records,
+    compact,
+    references,
+)
+from catpart.geometry import e5_planar
+from catpart.geometry.surface import _packed_lane
+from catpart.stream_pieces import in_one_piece
+
+CURVE = 0x1BF
+PARAMETER = 0x0E
+_EDGE, _LOOP, _SHELL = 0x5E, 0x62, 0x61
+#: Framed class -> E5 class, for the records that a solid is made of.
+E5_CLASS = {
+    0x5B: BODY,
+    0x65: LUMP,
+    0x60: CELL,
+    0x61: SHELL,
+    0x5F: FACE,
+    0x62: LOOP,
+    0x5E: EDGE,
+    0x23: CURVE,
+    0x24: CURVE,
+    0x25: CURVE,
+    0x06: PARAMETER,
+    0x18: 0x96,
+    0x19: 0x97,
+    0x1D: 0x98,
+    0x20: 0xA0,
+    0x21: 0xAA,
+    0x15: 0x78,
+    0x16: 0x82,
+    0x27: 0xC8,
+    0x28: 0xC9,
+    0x29: 0xCA,
+    0x2A: 0xCB,
+    0x2B: 0xCC,
+    0x2C: 0xD2,
+    0x2D: 0xD3,
+    0x2E: 0xD4,
+    0x30: 0xD6,
+    0x34: 0xE7,
+    0x37: 0xF1,
+    0x3B: 0xD4,
+}
+#: The classes with no count before their references, in the form with positions.
+_FIXED = {0x18: 1, 0x19: 1, 0x1D: 1, 0x20: 1, 0x21: 1, 0x2C: 1, 0x2D: 1, 0x2E: 1, 0x30: 2}
+_NONE = frozenset({0x15, 0x16, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x34})
+_WIDEST = 4
+
+
+def _signed(data: Sequence[int], at: int) -> tuple[int, int] | None:
+    """A number with its sign, and where it ends."""
+    if at >= len(data):
+        return None
+    first = data[at]
+    at += 1
+    if first & 1:
+        size = first >> 2
+    else:
+        width = first >> 2
+        if not 1 <= width <= _WIDEST or at + width > len(data):
+            return None
+        size = int.from_bytes(bytes(data[at : at + width]), "little")
+        at += width
+    return (-size - 1 if first & 2 else size), at
+
+
+def _packed(payload: bytes, at: int) -> tuple[int, int] | None:
+    """An integer of the form with ids: a small one in a byte, or a tag and bytes."""
+    if at >= len(payload):
+        return None
+    first = payload[at]
+    if first & 1:
+        return (-(first >> 2) - 1 if first & 2 else first >> 2), at + 1
+    width = {0x08: 1, 0x18: 2, 0x38: 3, 0x78: 4}.get(first)
+    if width is None or at + 1 + width > len(payload):
+        return None
+    return int.from_bytes(payload[at + 1 : at + 1 + width], "little"), at + 1 + width
+
+
+def _named(ids: Sequence[int]) -> bytes:
+    """A list of ids as an E5 record writes it."""
+    count = bytes([0x80 + len(ids)]) if len(ids) < 0x80 else b"\x78" + struct.pack("<I", len(ids))
+    return count + b"".join(b"\x78" + struct.pack("<I", i) for i in ids)
+
+
+# -- the payload of each class, after its references --------------------------
+
+
+def _bits(rest: bytes, count: int, first: int) -> tuple[int, ...] | None:
+    """``count`` senses of one bit each from bit ``first``; a two-byte end follows."""
+    size = (first + count + 7) // 8
+    if len(rest) - size < 1:
+        return None
+    flags = int.from_bytes(rest[:size], "little") >> first
+    return tuple(1 if flags >> index & 1 else -1 for index in range(count))
+
+
+def _shell(count: int, tail: bytes, by_id: bool) -> bytes | None:
+    if by_id:
+        head = compact(tail, 0)
+        if head is None or head[0] != count:
+            return None
+        rest = tail[head[1] :]
+        if len(rest) == 2 * (count + 2):
+            return tail
+        side = _packed(rest, 0)
+        if side is None or len(rest) != side[1] + 2 * count + 1:
+            return None
+        senses = struct.unpack_from(f"<{count}h", rest, side[1])
+        number = side[0]
+    else:
+        senses = _bits(tail, count, 4)
+        number = {1: 1, 3: 3, 15: -1}.get(tail[0] & 15) if tail else None
+        if senses is None or number is None:
+            return None
+    return _named_count(count) + struct.pack(f"<{count + 2}h", number, *senses, 0)
+
+
+def _loop(count: int, tail: bytes, by_id: bool) -> bytes | None:
+    """A loop has a sense, and each edge has three.
+
+    The edge goes on the hand of the loop times its second and third senses,
+    about the normal of the surface.  The early form with ids has no second one.
+    """
+    head = compact(tail, 0)
+    if head is None or 2 * head[0] not in (count, count - 1):
+        return None
+    edges, rest = head[0], tail[head[1] :]
+    whole = 1
+    if by_id:
+        # One number of two bytes, or three of one byte, come before the senses.
+        if len(rest) >= 2 + 6 * edges and rest[:2] in (b"\x01\0", b"\xff\xff"):
+            whole = struct.unpack_from("<h", rest)[0]
+            senses = struct.unpack_from(f"<{3 * edges}h", rest, 2)
+            return _uses(edges, [whole * sense for sense in senses[2::3]])
+        at = 0
+        for _ in range(3):
+            number = _packed(rest, at)
+            if number is None:
+                return None
+            if not at:
+                whole = number[0]
+            at = number[1]
+        if len(rest) < at + 6 * edges:
+            return None
+        senses = struct.unpack_from(f"<{3 * edges}h", rest, at)
+    else:
+        senses = _bits(rest, 3 * edges, 8)
+        if senses is None:
+            return None
+        whole = -1 if rest[0] & 0x80 else 1
+    if whole not in (1, -1):
+        return None
+    return _uses(edges, [whole * a * b for a, b in zip(senses[1::3], senses[2::3])])
+
+
+def _uses(edges: int, uses: Sequence[int]) -> bytes:
+    """The end of an E5 loop: its number, and three senses for each edge."""
+    senses = [value for use in uses for value in (1, 1, use)]
+    return _named_count(edges) + struct.pack(f"<{3 * edges + 1}h", 1, *senses)
+
+
+def _named_count(count: int) -> bytes:
+    return bytes([0x80 + count]) if count < 0x80 else b"\x78" + struct.pack("<I", count)
+
+
+def _face(_count: int, _tail: bytes, _by_id: bool) -> bytes | None:
+    """The own sense of a face is already in the senses of these loops."""
+    return struct.pack("<h", 1)
+
+
+def _lump(count: int, tail: bytes, _by_id: bool) -> bytes | None:
+    first = _packed(tail, 0)
+    if first and first[0] == count and _packed(tail, first[1]) == (3, len(tail)):
+        return struct.pack("<Ih", count, 3)
+    return tail
+
+
+def _parameter(count: int, tail: bytes, _by_id: bool) -> bytes | None:
+    """One number and one mark for each curve.  The mark is a segment of its knots."""
+    at = 0
+    if tail[:1] == bytes([0x80 + count]) and count < 0x80:
+        at = 1
+    out = []
+    if len(tail) - at == 12 * count:
+        out = [tail[at + 12 * i : at + 12 * i + 12] for i in range(count)]
+    else:
+        for _ in range(count):
+            mark = _packed(tail, at + 8)
+            if mark is None:
+                return None
+            out.append(tail[at : at + 8] + struct.pack("<i", mark[0]))
+            at = mark[1]
+        if at != len(tail):
+            return None
+    return struct.pack("<I", count) + b"".join(out)
+
+
+def _line_form(_count: int, tail: bytes, _by_id: bool) -> bytes | None:
+    if len(tail) % 8 == 1 and tail[0] & 3 == 1:
+        kind, body = tail[0] >> 2, tail[1:]
+    elif len(tail) % 8 == 2:
+        kind, body = int.from_bytes(tail[:2], "little"), tail[2:]
+    else:
+        return None
+    if kind == 0 and len(body) == 48:
+        return body
+    if kind not in (1, 2) or len(body) != 24:
+        return None
+    fixed, *limits = struct.unpack("<3d", body)
+    if kind == 1:
+        return struct.pack("<6d", fixed, 0.0, 0.0, 1.0, *limits)
+    return struct.pack("<6d", 0.0, fixed, 1.0, 0.0, *limits)
+
+
+def _arc_form(_count: int, tail: bytes, _by_id: bool) -> bytes | None:
+    """Centre, a pair of ones, radius, limits and a 1.0, with some of them short."""
+    if len(tail) in (56, 64):
+        return tail
+    if len(tail) == 58 and tail[16:18] == b"\x05\x05":
+        return tail[:16] + struct.pack("<2I", 1, 1) + tail[18:]
+    if len(tail) == 57 and tail[16:24] == struct.pack("<2I", 1, 1) and tail[48] == 1:
+        return tail[:48] + struct.pack("<d", 1.0) + tail[49:]
+    if len(tail) == 49 and tail[40] == 1:
+        return tail[:16] + struct.pack("<2I", 1, 1) + tail[16:40] + struct.pack("<d", 1.0) + tail[41:]
+    return None
+
+
+def _spline_form(_count: int, tail: bytes, by_id: bool) -> bytes | None:
+    """A curve of degree 5 with its values and derivatives at the knots."""
+    if by_id and e5_planar._spline_a0(_named((0,)) + tail) is not None:
+        return tail
+    lane = _packed_lane(tail, 0, len(tail)) if by_id else _counted_lane(tail, 0)
+    if lane is None:
+        return None
+    degree, knots, counts, end = lane
+    begin, gap, last = (end + 2, 1, 17) if by_id else (end + 4, 2, 18)
+    n = len(knots)
+    full = (6, *([3] * (n - 2)), 6)
+    if degree != 5 or counts not in (None, full) or len(tail) != begin + 48 * n + gap + last:
+        return None
+    if knots[0] != 0.0:
+        return None
+    bends = begin + 32 * n + gap
+    return (
+        struct.pack(f"<7I{n - 1}d{n + 1}I", 5, 0, 0, n, 0, 0, 0, *knots[1:], *full, n)
+        + tail[begin : begin + 32 * n]
+        + b"\x01\0"
+        + tail[bends : bends + 16 * n + 16]
+    )
+
+
+def _pole_form(_count: int, tail: bytes, by_id: bool) -> bytes | None:
+    """A B-spline with its poles in the (u, v) plane."""
+    if by_id and tail[:1] == b"\x01":
+        lane = _packed_lane(tail, 1, len(tail))
+    elif tail[:2] == b"\0\0":
+        lane = None if by_id else _counted_lane(tail, 2)
+    else:
+        return None
+    if lane is None:
+        return tail if by_id else None
+    degree, knots, counts, end = lane
+    if counts is None:
+        counts = (degree + 1, *([max(degree - 2, 1)] * (len(knots) - 2)), degree + 1)
+    n, poles = len(knots), 16 * (sum(counts) - degree - 1)
+    if len(tail) < end + poles:
+        return None
+    return (
+        struct.pack(f"<H5I{n}d{n}I", 0, degree, 0, 0, n, 0, *knots, *counts)
+        + tail[end : end + poles]
+        + bytes(37)
+    )
+
+
+def _spline_surface(_count: int, tail: bytes, by_id: bool) -> bytes | None:
+    """Two lanes of knots, a marker and the poles."""
+    out, at = b"", 0
+    for _ in range(2):
+        lane = _packed_lane(tail, at, len(tail)) if by_id else _counted_lane(tail, at)
+        if lane is None:
+            return tail if by_id else None
+        degree, knots, counts, at = lane
+        if counts is None:
+            inner = max(degree - 2, 1)
+            counts = (degree + 1, *([inner] * (len(knots) - 2)), degree + 1)
+        n = len(knots)
+        out += struct.pack(f"<5I{n}d{n}I", degree, 0, 0, n, 0, *knots, *counts)
+    marker = {5: 1, 1: 0}.get(tail[at]) if by_id else {b"\0\0": 0, b"\1\0": 1}.get(tail[at : at + 2])
+    if marker is None:
+        return None
+    return out + struct.pack("<H", marker) + tail[at + (1 if by_id else 2) :]
+
+
+def _plane(_count: int, tail: bytes, by_id: bool) -> bytes | None:
+    frame = _framed_plane(b"\x80" + tail if by_id else tail)
+    if frame is None:
+        return None
+    return struct.pack("<15d", *frame[0], *frame[1], *frame[2], *[1.0] * 6)
+
+
+def _cylinder(_count: int, tail: bytes, _by_id: bool) -> bytes | None:
+    if len(tail) == 136:
+        return tail
+    payload = _compact_cylinder(tail)
+    return payload and payload[1:]
+
+
+def _whole(_count: int, tail: bytes, _by_id: bool) -> bytes | None:
+    return tail
+
+
+def _empty(_count: int, tail: bytes, _by_id: bool) -> bytes | None:
+    return None if tail else tail
+
+
+def _fillet(_count: int, _tail: bytes, _by_id: bool) -> bytes | None:
+    return b"\x01\0"
+
+
+_TAILS: dict[int, Callable[[int, bytes, bool], bytes | None]] = {
+    0x5B: _whole,
+    0x65: _lump,
+    0x60: _empty,
+    0x61: _shell,
+    0x5F: _face,
+    0x62: _loop,
+    0x5E: _whole,
+    0x23: _whole,
+    0x24: _whole,
+    0x25: _whole,
+    0x06: _parameter,
+    0x18: _line_form,
+    0x19: _arc_form,
+    0x1D: _whole,
+    0x20: _spline_form,
+    0x21: _pole_form,
+    0x15: _whole,
+    0x16: _whole,
+    0x27: _plane,
+    0x28: _cylinder,
+    0x29: _whole,
+    0x2A: _whole,
+    0x2B: _whole,
+    0x2C: _whole,
+    0x2D: _whole,
+    0x2E: _empty,
+    0x30: _whole,
+    0x34: _spline_surface,
+    0x37: _fillet,
+    0x3B: _whole,
+}
+#: A surface that is the first one that it names.
+_FIRST = frozenset({0x30, 0x3B})
+
+
+def _references(record_class: int, payload: bytes, place: int) -> tuple[list[int], int] | None:
+    """The positions that a record names, and where they end."""
+    if record_class in _NONE:
+        return [], 0
+    at = 0
+    if record_class == _EDGE:
+        # One byte ends it, and most edges leave the curve out (:func:`_edges`).
+        ids: list[int] = []
+        while at < len(payload) - 1:
+            step = _signed(payload, at)
+            if step is None:
+                return None
+            ids.append(place - step[0])
+            at = step[1]
+        return (ids, at) if len(ids) in (4, 5) else None
+    count = _FIXED.get(record_class)
+    if count is None:
+        head = compact(payload, 0)
+        if head is None or head[0] > len(payload):
+            return None
+        count, at = head
+    ids = []
+    for _ in range(count):
+        step = _signed(payload, at)
+        if step is None:
+            return None
+        ids.append(place - step[0])
+        at = step[1]
+    return ids, at
+
+
+def _translated(record_class: int, ids: Sequence[int], tail: bytes, by_id: bool) -> bytes | None:
+    rest = _TAILS[record_class](len(ids), tail, by_id)
+    if rest is None:
+        return None
+    if record_class in _FIRST:
+        return _named(ids[:1])
+    return _named(ids) + rest
+
+
+def _places(data, run: Sequence[tuple[int, int, int, int]]) -> list[int] | None:
+    """The position of each record of a run, from the steps in its tokens."""
+    place, places = 0, []
+    for _token, record_class, start, _end in run:
+        for width in range(1, 5):
+            head = start - width
+            short = data[head - 4] == 0xB1 + width and data[head - 2] == record_class
+            if short or data[head - 7] == 0xA4 + width and data[head - 5] == record_class:
+                step = _signed(bytes(data[head:start]), 0)
+                if step is not None and step[1] == width:
+                    break
+        else:
+            return None
+        place += step[0]
+        places.append(place)
+    return places if len(set(places)) == len(places) else None
+
+
+#: Where the two limits of a form are, from the end of its E5 payload or its start.
+_LIMITS = {0x96: -16, 0xA0: -16, 0x97: 32, 0x98: 48}
+
+
+def _limit(record: tuple[int, bytes], high: bool) -> float | None:
+    """The low or the high end of the parameter that a form has in its record."""
+    record_class, payload = record
+    if record_class not in _LIMITS:
+        return None
+    at = _LIMITS[record_class]
+    named = references(payload)
+    begin = at + (len(payload) if at < 0 else named[1])
+    if begin + 16 > len(payload):
+        return None
+    return struct.unpack_from("<2d", payload, begin)[high]
+
+
+def _short_parameter(records: Records, ids: Sequence[int], tail: bytes) -> bytes | None:
+    """A parameter record that writes each different number once.
+
+    The first number is the one of the curve and of its first form.  Two bits
+    for each form say whether it is there (0), or is the high (1) or the low (2)
+    limit of the form.
+    """
+    if not 2 <= len(ids) <= 3 or not tail or tail[0] >> 4 != 8:
+        return None
+    at, values = 1, []
+    for index, form in enumerate(ids[1:]):
+        how = tail[0] >> (2 - 2 * index) & 3
+        value: float | None = None
+        mark = 1
+        if how == 0:
+            if at + 8 > len(tail):
+                return None
+            value = struct.unpack_from("<d", tail, at)[0]
+            at += 8
+            if at < len(tail) and tail[at] & 3 == 1 and (len(tail) - at) % 8:
+                mark, at = tail[at] >> 2, at + 1
+        elif how < 3:
+            value = _limit(records.get(form, (0, b"")), how == 1)
+        if value is None:
+            return None
+        values.append((value, mark))
+    if at != len(tail):
+        return None
+    values.insert(0, values[0])
+    return struct.pack("<I", len(ids)) + b"".join(struct.pack("<dI", *value) for value in values)
+
+
+def _place_on_curve(records: Records, record_id: int) -> tuple[int, tuple[int, float]] | None:
+    """The first curve of a parameter record, and the segment and offset on it."""
+    record_class, payload = records.get(record_id, (0, b""))
+    named = references(payload) if record_class == PARAMETER else None
+    if named is None or not named[0]:
+        return None
+    offset, segment = struct.unpack_from("<dI", payload, named[1] + 4)
+    return named[0][0], (segment, offset)
+
+
+def _edges(records: Records) -> None:
+    """Give each edge the curve that it leaves out, and the direction of the curve.
+
+    Both ends of an edge name its curve first.  The sense of an edge in a loop
+    is about the curve, so an edge whose parameter goes down is turned round.
+    """
+    for place, (record_class, payload) in list(records.items()):
+        if record_class != EDGE:
+            continue
+        *curve, start, stop, low, high = references(payload)[0]
+        ends = _place_on_curve(records, low), _place_on_curve(records, high)
+        if None in ends or ends[0][0] != ends[1][0]:
+            if not curve:
+                del records[place]
+            continue
+        curve = curve or [ends[0][0]]
+        if ends[0][1] > ends[1][1]:
+            start, stop, low, high = stop, start, high, low
+        records[place] = EDGE, _named((*curve, start, stop, low, high))
+
+
+def read_framed_records(data) -> Records:
+    """The records of the solids of ``CATPrtCont``, by id, as E5 class and payload.
+
+    ``data`` has to be in one piece (:func:`catpart.stream_pieces.in_one_piece`).
+    A record that does not read is not there, and the reader of the solid
+    refuses what names it.
+    """
+    records: Records = {}
+    short: dict[int, tuple[list[int], bytes]] = {}
+    base = 1
+    for run in _runs(data):
+        tokens = [token for token, *_rest in run]
+        by_id = len(set(tokens)) == len(tokens)
+        places = tokens if by_id else _places(data, run)
+        if places is None:
+            continue
+        shift = 0 if by_id else base - min(places)
+        base += 0 if by_id else max(places) - min(places) + 1
+        for place, (_token, record_class, start, end) in zip(places, run, strict=True):
+            if record_class not in E5_CLASS:
+                continue
+            payload = bytes(data[start:end])
+            named = references(payload) if by_id else _references(record_class, payload, place)
+            if named is None:
+                continue
+            ids = [i + shift for i in named[0]]
+            if ids and min(ids) < 0:
+                continue
+            found = _translated(record_class, ids, payload[named[1] :], by_id)
+            if found is not None:
+                records[place + shift] = E5_CLASS[record_class], found
+            elif E5_CLASS[record_class] == PARAMETER:
+                short[place + shift] = ids, payload[named[1] :]
+    for place, (ids, tail) in short.items():
+        parameter = _short_parameter(records, ids, tail)
+        if parameter is not None:
+            records[place] = PARAMETER, _named(ids) + parameter
+    _edges(records)
+    return records
+
+
+def framed_solid_step(
+    data, vertices: Sequence[Sequence[float]], name: str = "catpart_exact_solid"
+) -> tuple[str, str | None]:
+    """The STEP text of the solids of the framed records, or "" and the reason."""
+    records = read_framed_records(in_one_piece(data))
+    if not records:
+        return "", "no-framed-records"
+    return solid_step(records, vertices, name)
+
+
+def solid_step(
+    records: Records, vertices: Sequence[Sequence[float]], name: str
+) -> tuple[str, str | None]:
+    store = Store(records)
+    try:
+        writer = _Writer(store, name)
+        for lumps in _shown_bodies(store, vertices):
+            writer.place_vertices(set().union(*map(_lump_edges, lumps)))
+            for lump in lumps:
+                writer.lump(lump, 1)
+        return writer.arena.render(), None
+    except (Unread, ValueError, ArithmeticError) as reason:
+        return "", f"{type(reason).__name__}: {reason}"
