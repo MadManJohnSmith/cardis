@@ -165,8 +165,8 @@ so 30 distinct ones have to hold where the control does not. The column `control
   failures the rate is still 0.996.
 - **Ids can repeat.** In `da0802ee47c7` 166 E5 records have the id of one before them. The reader
   gives the two records of that part that have one of the eight classes. The checks follow no
-  reference there. In 10 parts ids repeat inside a framed run without ids, in 805
-  [derived: the note of `DYN912_repeated_ids`] records. There the checks use the last record with
+  reference there. In 10 parts ids repeat inside a framed run without ids, in
+  805 [derived: the note of `DYN912_repeated_ids`] records. There the checks use the last record with
   that id.
 - **One record is refused:** a Hermite curve of `4c6f26c2d87e`. It writes its number of knots a
   second time in a code that was not seen anywhere else.

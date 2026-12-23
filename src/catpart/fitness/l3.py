@@ -447,7 +447,8 @@ RESOLUTION_REGISTRY: tuple[Resolution, ...] = (
         owner="dyn-913",
         note=(
             "no parabola record in E5 or framed; the 42 plane-cone cuts in parabola "
-            "position are splines of 3 shapes, which support it and are too few alone"
+            "position are splines of 3 shapes, which support it and are too few alone; "
+            "ceiling: 357 of 1442 files with a 33 38 record, which has no type field (N-306)"
         ),
     ),
     Resolution(
@@ -458,7 +459,8 @@ RESOLUTION_REGISTRY: tuple[Resolution, ...] = (
         owner="dyn-913",
         note=(
             "no hyperbola record in E5 or framed; of 1415 plane-cone cuts in hyperbola "
-            "position, 1311 are splines and 104 are lines"
+            "position, 1311 are splines and 104 are lines; ceiling: 357 of 1442 files "
+            "with a 33 38 record, which has no type field (N-306)"
         ),
     ),
     Resolution(

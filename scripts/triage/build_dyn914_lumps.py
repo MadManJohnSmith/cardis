@@ -89,22 +89,18 @@ CLAIM_FIELDS = (
 SCOPE = "dev parts read"
 
 
-def _shifted(records: st.Records, shell: st.Shell) -> dict[int, int]:
+def _shifted(model: st.Topology, shell: st.Shell) -> dict[int, int]:
     """The senses of the faces of a shell, read one place too late."""
-    ids, tail = st._parts(records, shell.record_id, st.SHELL)
+    ids, tail = model.parts(shell.record_id, st.SHELL)
     start = st.compact(tail, 0)[1] + 4
     return dict(zip(ids, struct.unpack_from(f"<{len(ids)}h", tail, start), strict=True))
 
 
-def _own_sense(records: st.Records, face_id: int) -> int:
-    return struct.unpack_from("<h", st._parts(records, face_id, st.FACE)[1])[0]
-
-
-def _edges_without_own_sense(records: st.Records, shell: st.Shell) -> dict[int, list[int]]:
+def _edges_without_own_sense(model: st.Topology, shell: st.Shell) -> dict[int, list[int]]:
     uses: dict[int, list[int]] = {}
     for face_id, sense in shell.faces:
-        for loop_id in st._parts(records, face_id, st.FACE)[0][1:]:
-            for edge_id, edge_sense in st._loop_edges(records, loop_id):
+        for loop_id in model.parts(face_id, st.FACE)[0][1:]:
+            for edge_id, edge_sense in model.loop(loop_id):
                 uses.setdefault(edge_id, []).append(edge_sense * sense)
     return uses
 
@@ -123,12 +119,13 @@ def _connected(groups: list[set[int]]) -> bool:
 
 def census(records: st.Records) -> dict[str, int]:
     """The counts of one part."""
+    model = st.Topology(records)
     out = dict.fromkeys(COUNTS, 0)
     shells = {}
     for record_id, (record_class, _payload) in records.items():
         if record_class != st.SHELL:
             continue
-        shell = st.read_shell(records, record_id)
+        shell = model.shell(record_id)
         if shell is None:
             out["shells_unread"] += 1
             continue
@@ -142,7 +139,7 @@ def census(records: st.Records) -> dict[str, int]:
         out["shells"] += 1
         out["shells_closed"] += shell.closed
         out["shells_even"] += even
-        plain = _edges_without_own_sense(records, shell)
+        plain = _edges_without_own_sense(model, shell)
         for edge_id, uses in shell.edges.items():
             if len(uses) == 2:
                 out["edges"] += 1
@@ -156,7 +153,7 @@ def census(records: st.Records) -> dict[str, int]:
         if record_class != st.LUMP:
             continue
         out["lumps"] += 1
-        lump = st.read_lump(records, record_id)
+        lump = model.lump(record_id)
         if lump is None:
             continue
         out["lumps_read"] += 1
@@ -175,7 +172,7 @@ def census(records: st.Records) -> dict[str, int]:
         late: dict[int, list[int]] = {}
         for cell in lump.cells:
             for shell in cell.shells:
-                shifted = _shifted(records, shell)
+                shifted = _shifted(model, shell)
                 for face, sense in shell.faces:
                     seen.setdefault(face, []).append(sense)
                     late.setdefault(face, []).append(shifted[face])
@@ -188,7 +185,7 @@ def census(records: st.Records) -> dict[str, int]:
     for record_id, (record_class, _payload) in records.items():
         if record_class != st.BODY:
             continue
-        body = st._parts(records, record_id, st.BODY)
+        body = model.parts(record_id, st.BODY)
         if body is None:
             continue
         out["bodies"] += 1

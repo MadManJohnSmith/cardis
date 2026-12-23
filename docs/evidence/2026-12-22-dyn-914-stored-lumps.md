@@ -52,6 +52,9 @@ the parts, is not met, and the last point says why it is not a good test.
 - A lump is not read when one of its cells, shells, faces, loops or edges is missing, does not
   parse or is named twice by the same record, or when a shell is not closed. The surfaces and the
   curves are only named: their records are not looked up here.
+- Versions of one model share their faces, so an edge is used up to 3 times for each record of the
+  store. Over 30 the reader gives no more shells, because a damaged file can name the same records
+  again and again.
 
 `build_dyn914_lumps.py --measure` runs this on the Dev parts that are here with their own sha256.
 The public file of 62 parts changed or went away. The agent `claude` has them and ran the same

@@ -52,6 +52,12 @@ LUMP = 0x20D
 #: The side of a shell that closes no cell.
 BOTH_SIDES = 3
 
+#: How many times the edges of the store can be used, for each of its records.
+#: The versions of a model share faces, and a Dev part has 3 at most.  In a
+#: damaged file every level can name the same records again, and without a limit
+#: a small file is minutes of work.
+MAX_USES_PER_RECORD = 30
+
 #: Record id -> class and payload.
 Records = dict[int, tuple[int, bytes]]
 
@@ -154,21 +160,6 @@ def read_records(data) -> Records | None:
     return {}
 
 
-def _parts(records: Records, record_id: int, record_class: int):
-    """The ids that a record of this class opens with, and the rest of it.
-
-    A solid has each of its parts once.  Only a loop can name an id again: it
-    has one surface and can go twice along an edge.
-    """
-    record = records.get(record_id)
-    if record is None or record[0] != record_class:
-        return None
-    parsed = references(record[1])
-    if parsed is None or record_class != LOOP and len(set(parsed[0])) != len(parsed[0]):
-        return None
-    return parsed[0], record[1][parsed[1] :]
-
-
 def _senses(tail: bytes, count: int, extra: int) -> tuple[int, ...] | None:
     """A compact number equal to ``count``, ``count + extra`` i16 numbers and no more."""
     head = compact(tail, 0)
@@ -177,96 +168,152 @@ def _senses(tail: bytes, count: int, extra: int) -> tuple[int, ...] | None:
     return struct.unpack_from(f"<{count + extra}h", tail, head[1])
 
 
-def _loop_edges(records: Records, loop_id: int) -> list[tuple[int, int]] | None:
-    """The edges of a loop, each with its sense in it."""
-    loop = _parts(records, loop_id, LOOP)
-    if loop is None:
-        return None
-    ids, tail = loop
-    count = len(ids) // 2
-    head = compact(tail, 0)
-    if not count or head is None or head[0] != count:
-        return None
-    if len(tail) < head[1] + 2 + 6 * count:
-        return None
-    numbers = struct.unpack_from(f"<{3 * count}h", tail, head[1] + 2)
-    edges = []
-    for index, edge_id in enumerate(ids[1 : 2 * count : 2]):
-        sense = numbers[3 * index + 2]
-        if sense not in (1, -1) or records.get(edge_id, (None,))[0] != EDGE:
+class Topology:
+    """Reads the solid model in the records of one store.
+
+    Each record is read once, and the uses of its edges are counted: over the
+    limit, no more shells are read.  Every method gives None for a record that
+    is missing or does not keep its law.
+    """
+
+    def __init__(self, records: Records) -> None:
+        self.records = records
+        self._uses_left = MAX_USES_PER_RECORD * len(records)
+        self._parts: dict[tuple[int, int], tuple[tuple[int, ...], bytes] | None] = {}
+        self._loops: dict[int, list[tuple[int, int]] | None] = {}
+        self._shells: dict[int, Shell | None] = {}
+
+    def parts(self, record_id: int, record_class: int) -> tuple[tuple[int, ...], bytes] | None:
+        """The ids that a record of this class opens with, and the rest of it.
+
+        A solid has each of its parts once.  Only a loop can name an id again:
+        it has one surface and can go twice along an edge.
+        """
+        key = record_id, record_class
+        if key not in self._parts:
+            found = None
+            kind, payload = self.records.get(record_id, (None, b""))
+            if kind == record_class and (parsed := references(payload)) is not None:
+                ids, end = parsed
+                if record_class == LOOP or len(set(ids)) == len(ids):
+                    found = ids, payload[end:]
+            self._parts[key] = found
+        return self._parts[key]
+
+    def loop(self, record_id: int) -> list[tuple[int, int]] | None:
+        """The edges of a loop, each with its sense in it."""
+        if record_id not in self._loops:
+            self._loops[record_id] = self._read_loop(record_id)
+        return self._loops[record_id]
+
+    def _read_loop(self, record_id: int) -> list[tuple[int, int]] | None:
+        loop = self.parts(record_id, LOOP)
+        if loop is None:
             return None
-        edges.append((edge_id, sense))
-    return edges
+        ids, tail = loop
+        count = len(ids) // 2
+        head = compact(tail, 0)
+        if not count or head is None or head[0] != count:
+            return None
+        if len(tail) < head[1] + 2 + 6 * count:
+            return None
+        numbers = struct.unpack_from(f"<{3 * count}h", tail, head[1] + 2)
+        edges = []
+        for edge_id, sense in zip(ids[1 : 2 * count : 2], numbers[2::3], strict=True):
+            if sense not in (1, -1) or self.records.get(edge_id, (None,))[0] != EDGE:
+                return None
+            edges.append((edge_id, sense))
+        return edges
+
+    def shell(self, record_id: int) -> Shell | None:
+        """A shell with its faces and edges."""
+        if record_id not in self._shells:
+            self._shells[record_id] = self._read_shell(record_id)
+        return self._shells[record_id]
+
+    def _read_shell(self, record_id: int) -> Shell | None:
+        shell = self.parts(record_id, SHELL)
+        if shell is None or not shell[0]:
+            return None
+        ids, tail = shell
+        numbers = _senses(tail, len(ids), 2)
+        if numbers is None:
+            return None
+        side, *senses, _end = numbers
+        if side not in (1, -1, BOTH_SIDES) or any(sense not in (1, -1) for sense in senses):
+            return None
+        uses: dict[int, list[int]] = {}
+        for face_id, sense in zip(ids, senses, strict=True):
+            face = self.parts(face_id, FACE)
+            if face is None or len(face[1]) < 2 or len(face[0]) < 2:
+                return None
+            own = struct.unpack_from("<h", face[1])[0]
+            if own not in (1, -1):
+                return None
+            for loop_id in face[0][1:]:
+                edges = self.loop(loop_id)
+                if edges is None or self._uses_left < len(edges):
+                    return None
+                self._uses_left -= len(edges)
+                for edge_id, edge_sense in edges:
+                    uses.setdefault(edge_id, []).append(edge_sense * own * sense)
+        return Shell(
+            record_id,
+            side,
+            tuple(zip(ids, senses, strict=True)),
+            {edge: tuple(found) for edge, found in uses.items()},
+        )
+
+    def lump(self, record_id: int) -> Lump | None:
+        """A lump whose cells are all closed."""
+        lump = self.parts(record_id, LUMP)
+        if lump is None or not lump[0]:
+            return None
+        ids, tail = lump
+        if tail != struct.pack("<Ih", len(ids), 3):
+            return None
+        cells = []
+        for cell_id in ids:
+            cell = self.parts(cell_id, CELL)
+            if cell is None or not cell[0] or cell[1]:
+                return None
+            shells = []
+            for shell_id in cell[0]:
+                shell = self.shell(shell_id)
+                if shell is None or shell.side == BOTH_SIDES or not shell.closed:
+                    return None
+                shells.append(shell)
+            cells.append(Cell(cell_id, tuple(shells)))
+        return Lump(record_id, tuple(cells))
+
+    def bodies(self) -> tuple[Body, ...]:
+        """Every body that has a lump, in the order of the ids."""
+        lumps: dict[int, Lump | None] = {}
+        bodies = []
+        for record_id in sorted(self.records):
+            body = self.parts(record_id, BODY)
+            if body is None:
+                continue
+            ids = tuple(i for i in body[0] if self.records.get(i, (None,))[0] == LUMP)
+            for lump_id in ids:
+                if lump_id not in lumps:
+                    lumps[lump_id] = self.lump(lump_id)
+            if ids:
+                read = tuple(lumps[i] for i in ids if lumps[i] is not None)
+                bodies.append(Body(record_id, ids, read))
+        return tuple(bodies)
 
 
 def read_shell(records: Records, record_id: int) -> Shell | None:
-    """A shell with its faces and edges, or None."""
-    shell = _parts(records, record_id, SHELL)
-    if shell is None or not shell[0]:
-        return None
-    ids, tail = shell
-    numbers = _senses(tail, len(ids), 2)
-    if numbers is None:
-        return None
-    side, *senses, _end = numbers
-    if side not in (1, -1, BOTH_SIDES) or any(sense not in (1, -1) for sense in senses):
-        return None
-    uses: dict[int, list[int]] = {}
-    for face_id, sense in zip(ids, senses, strict=True):
-        face = _parts(records, face_id, FACE)
-        if face is None or len(face[1]) < 2:
-            return None
-        own = struct.unpack_from("<h", face[1])[0]
-        if own not in (1, -1) or len(face[0]) < 2:
-            return None
-        for loop_id in face[0][1:]:
-            edges = _loop_edges(records, loop_id)
-            if edges is None:
-                return None
-            for edge_id, edge_sense in edges:
-                uses.setdefault(edge_id, []).append(edge_sense * own * sense)
-    return Shell(
-        record_id,
-        side,
-        tuple(zip(ids, senses, strict=True)),
-        {edge: tuple(found) for edge, found in uses.items()},
-    )
+    """One shell of a store, or None."""
+    return Topology(records).shell(record_id)
 
 
 def read_lump(records: Records, record_id: int) -> Lump | None:
-    """A lump whose cells are all closed, or None."""
-    lump = _parts(records, record_id, LUMP)
-    if lump is None or not lump[0]:
-        return None
-    ids, tail = lump
-    if tail != struct.pack("<Ih", len(ids), 3):
-        return None
-    cells = []
-    for cell_id in ids:
-        cell = _parts(records, cell_id, CELL)
-        if cell is None or not cell[0] or cell[1]:
-            return None
-        shells = tuple(read_shell(records, shell_id) for shell_id in cell[0])
-        if any(s is None or s.side == BOTH_SIDES or not s.closed for s in shells):
-            return None
-        cells.append(Cell(cell_id, shells))
-    return Lump(record_id, tuple(cells))
+    """One lump of a store, or None."""
+    return Topology(records).lump(record_id)
 
 
 def read_bodies(data) -> tuple[Body, ...]:
     """Every body of a part that has a lump, in the order of the ids."""
-    records = read_records(data)
-    if not records:
-        return ()
-    bodies = []
-    for record_id in sorted(records):
-        body = _parts(records, record_id, BODY)
-        if body is None:
-            continue
-        lump_ids = tuple(i for i in body[0] if records.get(i, (None,))[0] == LUMP)
-        if lump_ids:
-            lumps = (read_lump(records, lump_id) for lump_id in lump_ids)
-            bodies.append(
-                Body(record_id, lump_ids, tuple(x for x in lumps if x is not None))
-            )
-    return tuple(bodies)
+    return Topology(read_records(data) or {}).bodies()

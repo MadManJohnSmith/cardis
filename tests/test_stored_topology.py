@@ -289,6 +289,38 @@ def test_a_record_that_names_a_part_twice_is_refused() -> None:
     assert st.read_bodies(store.part()) == ()
 
 
+def test_the_work_on_a_store_has_a_limit(monkeypatch) -> None:
+    """Many shells that name one large face: a legal list each, and no end of uses."""
+    store = Store()
+    ring = tuple((float(k), 0.0, 0.0) for k in range(200))
+    face = store.face(ring)[0]
+    shells = [store.shell_of([(face, 1)]) for _ in range(30)]
+    model = st.Topology(store.records)
+    assert all(model.shell(shell) for shell in shells)
+
+    monkeypatch.setattr(st, "MAX_USES_PER_RECORD", 10)
+    model = st.Topology(store.records)
+    read = [shell for shell in shells if model.shell(shell)]
+    assert len(read) == 10 * len(store.records) // len(ring)
+
+
+def test_shared_records_are_read_once(monkeypatch) -> None:
+    store = Store()
+    cell = store.cell(store.shell(cube(0.0)))
+    lumps = [store.lump(cell) for _ in range(5)]
+    bodies = [store.body(*lumps) for _ in range(5)]
+    seen = []
+    whole = st.references
+    monkeypatch.setattr(st, "references", lambda payload: seen.append(1) or whole(payload))
+    found = st.Topology(store.records).bodies()
+    assert [body.record_id for body in found] == bodies
+    assert all(len(body.lumps) == 5 for body in found)
+    assert found[0].lumps[2] is found[4].lumps[2]
+    assert len({id(lump.cells[0].shells[0]) for lump in found[0].lumps}) == 1
+    # Bodies, lumps, one cell, one shell, and six faces with a loop each.
+    assert len(seen) == 5 + 5 + 1 + 1 + 6 + 6
+
+
 def _broken(kind: str) -> tuple[Store, int]:
     store = Store()
     cycles = cube(0.0)
