@@ -697,6 +697,7 @@ status = "green"
 
 [[check]]
 <<<<<<< HEAD
+<<<<<<< HEAD
 script = "scripts/triage/build_dyn912_stored_profiles.py"
 args = ["--check"]
 corpus_free = true
@@ -707,6 +708,12 @@ args = ["--check"]
 corpus_free = true
 seconds = 0.1
 >>>>>>> ab8b4102 (docs(evidence): dyn-913, conics of a cone are stored as splines, with no conic record (#1232))
+=======
+script = "scripts/triage/build_dyn914_lumps.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+>>>>>>> 81677a21 (feat(brep): read the bodies, lumps and shells of the E5 store (#1232))
 status = "green"
 
 [[check]]
