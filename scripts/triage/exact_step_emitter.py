@@ -73,6 +73,7 @@ from catpart.brep.framed_sweeps import stored_sweep_surfaces
 from catpart.brep.shell_closure import close_shells
 from catpart.brep.sliver_absorb import absorb_slivers, sliver_reasons
 from catpart.brep.store_face_fallback import fit_unfitted_from_store
+from catpart.brep.stored_extrusions import read_stored_extrusions
 from catpart.brep.stored_surfaces import (
     StoredSurface,
     read_stored_surfaces,
@@ -787,7 +788,11 @@ def emit_exact_step(
                 store_circles = ()
         if use_stored_surfaces:
             try:
-                stored_surfaces = (*read_stored_surfaces(whole), *stored_sweep_surfaces(whole))
+                stored_surfaces = (
+                    *read_stored_surfaces(whole),
+                    *stored_sweep_surfaces(whole),
+                    *read_stored_extrusions(whole),
+                )
             except TimeoutError:
                 raise
             except Exception:  # noqa: BLE001 - only the second try needs them
