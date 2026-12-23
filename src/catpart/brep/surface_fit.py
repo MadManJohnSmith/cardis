@@ -2474,7 +2474,10 @@ def _sphere_residuals(
 
 
 def _sphere_spread(points: list[Point3], center: Point3) -> tuple[int, float]:
-    """Angular eigenvalue count and second principal point spread."""
+    """Angular eigenvalue count and second principal point spread.
+
+    ``points`` and ``center`` must be in the same frame.
+    """
 
     covariance = [[0.0, 0.0, 0.0] for _ in range(3)]
     for point in points:
@@ -2488,8 +2491,9 @@ def _sphere_spread(points: list[Point3], center: Point3) -> tuple[int, float]:
                 covariance[i][j] += unit[i] * unit[j]
     scale = float(len(points))
     for i in range(3):
-        for j in range(3):
+        for j in range(i, 3):
             covariance[i][j] /= scale
+            covariance[j][i] = covariance[i][j]
     angular = [
         math.sqrt(max(0.0, value))
         for value, _vector in _jacobi_eigen(covariance)
@@ -2576,7 +2580,8 @@ def fit_sphere_group(
     if max_mm > tol_mm:
         return None
     rms_mm = _rms(exact_residuals)
-    angular_axes, second_spread = _sphere_spread(points, center)
+    # ``center`` is relative to the centroid, so the points must be too.
+    angular_axes, second_spread = _sphere_spread(centered, center)
     if angular_axes < SPHERE_MIN_SPREAD_AXES:
         return None
     if second_spread < 0.05 * diagonal:
