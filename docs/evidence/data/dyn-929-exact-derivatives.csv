@@ -910,6 +910,16 @@ timeout,ee8b7579e49f,timeout,exact_ok,,
 timeout,f2096cf22029,timeout,no-closed-shell,,
 timeout,f4a5df2adceb,timeout,unfitted-faces,,
 timeout,f97b4c869a70,timeout,timeout,,
+control,02ff71f5b7a3,exact_ok,exact_ok,,
+control,0f0ff88b4bab,exact_ok,exact_ok,,
+control,12b5e050903e,exact_ok,exact_ok,,
+control,530674d3eb8b,exact_ok,exact_ok,,
+control,8269ca4e5257,timeout,exact_ok,,
+control,97a0a420923c,timeout,exact_ok,,
+control,b00df314a597,exact_ok,exact_ok,,
+control,b5e5546d27e6,exact_ok,exact_ok,,
+control,eb8df968f4e0,exact_ok,exact_ok,,
+control,ee8b7579e49f,timeout,exact_ok,,
 time,013c38dbba81,step,step,0.1,0.1
 time,06038b0a8d0f,step,step,0.0,0.0
 time,06de1bdb8a78,step,step,0.1,0.1

@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """Build the dyn-929 CSV and the Result table of its note (issue #1264).
 
-``dyn-929-exact-derivatives.csv`` has one row per Dev part of three sets:
+``dyn-929-exact-derivatives.csv`` has one row per Dev part of four sets:
 
 - ``exact``: exact in dyn-930. ``after`` is the official per-part runner now.
 - ``timeout``: past 300 s, or without a worker, in dyn-930. The same runner.
+- ``control``: the parts of ``timeout`` that are exact now. ``before`` is the same
+  runner on the same tree without the change.
 - ``time``: the random sample of dyn-927. ``before`` and ``after`` are how the
   writer ends, with its processor seconds, before and after the change.
 
 Run::
 
-    build_dyn929_exact_derivatives.py --build EXACT.jsonl TIMEOUT.jsonl BEFORE.csv AFTER.csv
+    build_dyn929_exact_derivatives.py --build EXACT.jsonl TIMEOUT.jsonl CONTROL.jsonl BEFORE.csv AFTER.csv
     build_dyn929_exact_derivatives.py --check     # the table is the CSV; no corpus
 
 ``BEFORE.csv`` and ``AFTER.csv`` are ``build_dyn927_fit_proof.py --emit``.
@@ -79,8 +81,17 @@ def time_rows(before: Path, after: Path) -> list[dict[str, str]]:
     ]
 
 
+def control_rows(timeout: list[dict[str, str]], run: Path) -> list[dict[str, str]]:
+    without = {row["sha12"]: row["after"] for row in runner_rows("control", run)}
+    with_it = {row["sha12"]: row for row in timeout if row["after"] == "exact_ok"}
+    if without.keys() != with_it.keys():
+        raise SystemExit("dyn-929: the control is not the exact parts of the timeout set")
+    return [{**row, "set": "control", "before": without[key]} for key, row in with_it.items()]
+
+
 def summary(rows: list[dict[str, str]]) -> str:
-    sets = {name: [row for row in rows if row["set"] == name] for name in ("exact", "timeout", "time")}
+    names = ("exact", "timeout", "control", "time")
+    sets = {name: [row for row in rows if row["set"] == name] for name in names}
     exact = sum(row["after"] == "exact_ok" for row in sets["exact"])
     seconds = [sum(float(row[key]) for row in sets["time"]) for key in ("before_s", "after_s")]
     lines = [
@@ -92,7 +103,9 @@ def summary(rows: list[dict[str, str]]) -> str:
     ]
     ends = Counter(row["after"] for row in sets["timeout"])
     lines += [f"| of them, `{name}` now | {count} |" for name, count in sorted(ends.items())]
+    already = sum(row["before"] == "exact_ok" for row in sets["control"])
     lines += [
+        f"| of the {len(sets['control'])} that are exact now, exact without this change too | {already} |",
         f"| sample of dyn-927 | {len(sets['time'])} |",
         f"| of them, the same end | {sum(row['before'] == row['after'] for row in sets['time'])} |",
         f"| processor seconds before | {seconds[0]:.0f} [derived: sum of before_s] |",
@@ -121,12 +134,13 @@ def splice(note: str, table: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--build", type=Path, nargs=4, help="write the CSV and the table")
+    mode.add_argument("--build", type=Path, nargs=5, help="write the CSV and the table")
     mode.add_argument("--check", action="store_true", help="compare, write nothing")
     args = parser.parse_args(argv)
     if args.build:
-        exact, timeout, before, after = args.build
-        rows = runner_rows("exact", exact) + runner_rows("timeout", timeout)
+        exact, timeout, control, before, after = args.build
+        ends = runner_rows("timeout", timeout)
+        rows = runner_rows("exact", exact) + ends + control_rows(ends, control)
         DATA.write_text(render_csv(rows + time_rows(before, after)), encoding="utf-8")
     with DATA.open(newline="", encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))

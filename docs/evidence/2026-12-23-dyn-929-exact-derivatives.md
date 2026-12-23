@@ -45,7 +45,7 @@ PYTHONPATH=src:scripts/triage python scripts/triage/exact_step_corpus_run.py \
   --split dev --corpus-root DIR --part-timeout-s 300 --out-jsonl exact.jsonl \
   --emitter exact_step_emitter:emit_exact_step
 PYTHONPATH=src:scripts/triage python scripts/triage/build_dyn927_fit_proof.py --emit PART... > after.csv
-python scripts/triage/build_dyn929_exact_derivatives.py --build exact.jsonl timeout.jsonl before.csv after.csv
+python scripts/triage/build_dyn929_exact_derivatives.py --build exact.jsonl timeout.jsonl control.jsonl before.csv after.csv
 python scripts/triage/build_dyn929_exact_derivatives.py --check
 ```
 
@@ -66,15 +66,21 @@ python scripts/triage/build_dyn929_exact_derivatives.py --check
 | of them, `unfitted-faces` now | 18 |
 | of them, `unsupported-surface` now | 4 |
 | of them, `worker` now | 2 |
+| of the 10 that are exact now, exact without this change too | 7 |
 | sample of dyn-927 | 60 |
 | of them, the same end | 60 |
 | processor seconds before | 718 [derived: sum of before_s] |
 | processor seconds after | 575 [derived: sum of after_s] |
 <!-- dyn-929:result-table:end -->
 
+Three parts are exact only with this change: `8269ca4e5257`, `97a0a420923c` and
+`ee8b7579e49f`. Without it they pass 300 s on the same tree and the same machine.
+The other parts that are exact now come from #1271.
+
 ## What this does NOT show
 
-- Which change ends a part of the timeout set. That tree also has the pull
-  requests of #1271 and #1272, and dyn-930 ran 40 processes on 32 cores.
+- Which change ends the parts of the timeout set that are not exact. That tree also
+  has the pull requests of #1271 and #1272, and dyn-930 ran on another machine.
+- That the three parts end in time everywhere. They take 197 to 252 s [derived: emit_ms of the run] here.
 - That a part that ends is exact: many of them have a face with no surface.
 - The Dev parts that are not on this machine.
