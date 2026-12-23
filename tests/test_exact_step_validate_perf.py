@@ -144,7 +144,13 @@ _OCCT_CASES = textwrap.dedent(
     )
     from OCP.collections import Array2_gp_Pnt
     from OCP.GeomAPI import GeomAPI_PointsToBSplineSurface
-    from OCP.gp import gp_Ax1, gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf
+    from OCP.Geom import (
+        Geom_ConicalSurface,
+        Geom_CylindricalSurface,
+        Geom_SphericalSurface,
+        Geom_ToroidalSurface,
+    )
+    from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Dir, gp_Pnt, gp_Trsf
     from OCP.TopAbs import TopAbs_FACE
     from OCP.TopExp import TopExp_Explorer
     from OCP.TopoDS import TopoDS, TopoDS_Compound
@@ -314,6 +320,31 @@ _OCCT_CASES = textwrap.dedent(
     spline = bspline_face()
     cases.append(check("bspline_face", bbox_grid(spline, n=5), [spline]))
 
+    # Faces of more than half a turn that start late in the turn (#1242): the
+    # points inside them were measured to the edge of the face.  The fast way
+    # is for faces with many edges, and here it also runs with four.
+    fewest_edges, module._MIN_ACCEL_EDGES = module._MIN_ACCEL_EDGES, 1
+    frame = gp_Ax3(gp_Pnt(0.0, 0.0, 0.0), gp_Dir(0.0, 0.0, 1.0))
+    for name, surface, bounds in (
+        ("wide_cylinder", Geom_CylindricalSurface(frame, 49.9), (4.03, 7.48, -1.7, 5.3)),
+        ("wide_cone", Geom_ConicalSurface(frame, 0.4, 20.0), (4.03, 8.9, 0.0, 9.0)),
+        ("wide_sphere", Geom_SphericalSurface(frame, 9.0), (3.5, 9.5, -1.0, 1.0)),
+        ("wide_torus", Geom_ToroidalSurface(frame, 12.0, 3.0), (4.5, 8.5, 4.03, 7.9)),
+    ):
+        maker = BRepBuilderAPI_MakeFace(surface, *bounds, 1e-7)
+        u0, u1, v0, v1 = bounds
+        inside = []
+        for a in range(1, 12):
+            for b in range(1, 12):
+                point = surface.Value(u0 + (u1 - u0) * a / 12, v0 + (v1 - v0) * b / 12)
+                inside.append([point.X(), point.Y(), point.Z()])
+        for point in inside:
+            case = check(name, [point], [maker.Face()])
+            if case["diff"] > 1e-9:
+                break
+        cases.append(case)
+    module._MIN_ACCEL_EDGES = fewest_edges
+
     duplicated = [list(point) for point in cube_vertices for _ in range(3)]
     cases.append(check("duplicate_vertices", duplicated, faces_of(cube)))
 
@@ -355,6 +386,10 @@ def test_fast_distance_matches_naive_reference() -> None:
         "sphere",
         "torus",
         "bspline_face",
+        "wide_cylinder",
+        "wide_cone",
+        "wide_sphere",
+        "wide_torus",
         "duplicate_vertices",
         "displaced_0_01",
         "displaced_0_002",
