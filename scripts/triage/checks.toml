@@ -815,10 +815,10 @@ seconds = 0.0
 status = "green"
 
 [[check]]
-script = "scripts/triage/build_dyn928_tangent_points.py"
+script = "scripts/triage/build_dyn929_exact_derivatives.py"
 args = ["--check"]
 corpus_free = true
-seconds = 0.1
+seconds = 0.0
 status = "green"
 
 [[check]]
