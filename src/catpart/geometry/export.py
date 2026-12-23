@@ -1516,7 +1516,25 @@ def _export_store(
     else:
         soup = facets.decode_soup(flat, lex, scan)
 
-    warnings = []
+    # No guard looks at the short records of a clean store, so a facet that
+    # the file lists twice reaches the mesh twice.  The composite route's
+    # stage-15 law applies here too: it acts only on a mesh that is not
+    # manifold, and only when the result is manifold (#1196).  A clean store
+    # has one index space, so the key is the index and not the position: the
+    # wall that two boxes share is two facets, and both stay.  When a repeat
+    # made the guard refuse an extended record, the mesh without the repeat
+    # still has that hole, so the store keeps its triangles and fails L2.
+    stats = mesh.mesh_stats(list(soup.triangles))
+    dedup: dict = {"_tri_face_ids": tri_face_ids} if track_faces else {}
+    if not stats.manifold and not soup.extended_refused:
+        kept = composite._apply_unordered_dedup(soup.triangles, dedup)
+        if len(kept) < len(soup.triangles):
+            soup = dataclasses.replace(soup, triangles=tuple(kept))
+            stats = mesh.mesh_stats(kept)
+            if track_faces:
+                tri_face_ids = dedup["_tri_face_ids"]
+
+    warnings = _dedup_warnings(dedup)
     if soup.degenerate_skipped:
         warnings.append(
             {
@@ -1548,7 +1566,6 @@ def _export_store(
                 "produced a triangle (G3 open questions 3-5)",
             )
 
-    stats = mesh.mesh_stats(list(soup.triangles))
     if soup.triangles and stats.boundary_edges:
         warnings.append(
             {
@@ -1661,6 +1678,43 @@ def _unrouted_element_space(
         )
     except ExportError:
         raise original from None
+
+
+def _dedup_warnings(info: dict) -> list[dict]:
+    """The outcome of the stage-15 dedup, as warnings of the export summary."""
+    warnings = []
+    if info.get("unordered_dedup_dropped"):
+        warnings.append(
+            {
+                "class": WARN_DEDUP,
+                "detail": f"{info['unordered_dedup_dropped']} duplicate "
+                "triangles dropped under the unordered-triangle dedup "
+                "law (#34, stage-15 2026-11-13, review F1 family; "
+                "COORDINATE identity 2026-11-18): the same three vertex "
+                "POSITIONS re-written from a second record/loop or by a "
+                "later rep re-listing an earlier rep's facet (opposite "
+                "winding or a disjoint index space — the writer "
+                "re-listed the facet; territory overlap 0); the emitted "
+                "mesh was not-manifold and the deduplicated mesh is "
+                "manifold, so the later copies dropped (the earliest "
+                "emission unit's copy kept; the drop is area-preserving "
+                "by construction — identical coordinates, identical "
+                "area; degenerate skips untouched)",
+            }
+        )
+    if info.get("unordered_dedup_declined"):
+        warnings.append(
+            {
+                "class": WARN_DEDUP_DECLINED,
+                "detail": f"{info['unordered_dedup_declined']} duplicate "
+                "triangles found (the review F1 mechanism) but their "
+                "removal leaves the mesh not-manifold — the dedup "
+                "declined fail-closed and the emitted triangles are "
+                "kept verbatim (the over-use joins distinct triangles; "
+                "the L2 gate records not-manifold)",
+            }
+        )
+    return warnings
 
 
 def _export_composite_store(
@@ -1853,37 +1907,7 @@ def _export_composite_store(
                 "whenever any condition fails",
             }
         )
-    if info.get("unordered_dedup_dropped"):
-        warnings.append(
-            {
-                "class": WARN_DEDUP,
-                "detail": f"{info['unordered_dedup_dropped']} duplicate "
-                "triangles dropped under the unordered-triangle dedup "
-                "law (#34, stage-15 2026-11-13, review F1 family; "
-                "COORDINATE identity 2026-11-18): the same three vertex "
-                "POSITIONS re-written from a second record/loop or by a "
-                "later rep re-listing an earlier rep's facet (opposite "
-                "winding or a disjoint index space — the writer "
-                "re-listed the facet; territory overlap 0); the emitted "
-                "mesh was not-manifold and the deduplicated mesh is "
-                "manifold, so the later copies dropped (the earliest "
-                "emission unit's copy kept; the drop is area-preserving "
-                "by construction — identical coordinates, identical "
-                "area; degenerate skips untouched)",
-            }
-        )
-    if info.get("unordered_dedup_declined"):
-        warnings.append(
-            {
-                "class": WARN_DEDUP_DECLINED,
-                "detail": f"{info['unordered_dedup_declined']} duplicate "
-                "triangles found (the review F1 mechanism) but their "
-                "removal leaves the mesh not-manifold — the dedup "
-                "declined fail-closed and the emitted triangles are "
-                "kept verbatim (the over-use joins distinct triangles; "
-                "the L2 gate records not-manifold)",
-            }
-        )
+    warnings.extend(_dedup_warnings(info))
     if info.get("stage") == "identity-multiregion":
         warnings.append(
             {
