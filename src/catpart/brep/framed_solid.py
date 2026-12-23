@@ -30,16 +30,9 @@ from __future__ import annotations
 import struct
 from collections.abc import Callable, Sequence
 
+from catpart.brep.exact_types import ExactStepExport, FaceGroup
 from catpart.brep.stored_extrusions import _counted_lane, _framed_plane, _runs
-from catpart.brep.stored_solid import (
-    MADE_SURFACES,
-    Store,
-    Unread,
-    _lump_edges,
-    _shown_bodies,
-    _Writer,
-    swept_limits,
-)
+from catpart.brep.stored_solid import MADE_SURFACES, solid_step, swept_limits
 from catpart.brep.stored_topology import (
     BODY,
     CELL,
@@ -856,25 +849,10 @@ def read_framed_records(data) -> Records:
 
 
 def framed_solid_step(
-    data, vertices: Sequence[Sequence[float]], name: str = "catpart_exact_solid"
-) -> tuple[str, str | None]:
-    """The STEP text of the solids of the framed records, or "" and the reason."""
-    records = read_framed_records(in_one_piece(data))
-    if not records:
-        return "", "no-framed-records"
-    return solid_step(records, vertices, name)
-
-
-def solid_step(
-    records: Records, vertices: Sequence[Sequence[float]], name: str
-) -> tuple[str, str | None]:
-    store = Store(records)
-    try:
-        writer = _Writer(store, name)
-        for lumps in _shown_bodies(store, vertices):
-            writer.place_vertices(set().union(*map(_lump_edges, lumps)))
-            for lump in lumps:
-                writer.lump(lump, 1)
-        return writer.arena.render(), None
-    except (Unread, ValueError, ArithmeticError) as reason:
-        return "", f"{type(reason).__name__}: {reason}"
+    data,
+    vertices: Sequence[Sequence[float]],
+    groups: Sequence[FaceGroup],
+    name: str = "catpart_exact_solid",
+) -> ExactStepExport:
+    """The solids of the framed records that make this mesh, or a refusal."""
+    return solid_step(read_framed_records, in_one_piece(data), vertices, groups, name)
