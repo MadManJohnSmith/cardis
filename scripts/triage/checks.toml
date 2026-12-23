@@ -1319,6 +1319,13 @@ seconds = 0.2
 status = "green"
 
 [[check]]
+script = "scripts/triage/n1186_last_extended_record_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
 script = "scripts/triage/n221_display_stream_census.py"
 args = ["--check"]
 corpus_free = true
@@ -1393,6 +1400,13 @@ script = "scripts/triage/n426_h3_close_band.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n427_torus_deep_seed.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
 status = "green"
 
 [[check]]
