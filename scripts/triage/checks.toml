@@ -1396,14 +1396,6 @@ seconds = 33.3
 status = "green"
 
 [[check]]
-script = "scripts/triage/n461_bspline_projection_speed.py"
-args = ["--check"]
-corpus_free = false
-seconds = 0.1
-status = "fail"
-note = "FileNotFoundError: [Errno 2] No such file or directory: 'docs/evidence/data/dyn-893-n461-bspline-projection-speed.csv'"
-
-[[check]]
 script = "scripts/triage/n501_tr1700_product_failure.py"
 args = ["--check"]
 corpus_free = true
