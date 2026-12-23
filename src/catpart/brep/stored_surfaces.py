@@ -355,6 +355,8 @@ def match_stored_surface(
             continue
         if (cut := getattr(surface, "for_face", None)) is not None:  # #1253
             surface = cut(points)
+            if surface is None:
+                continue
         found = FaceSurface(
             entity=surface.entity,
             params=dict(surface.params),

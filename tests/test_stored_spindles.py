@@ -155,3 +155,17 @@ def test_half_of_a_whole_turn_gets_its_own_limits(monkeypatch, start: float) -> 
     low, high = surface.params["v_knots"]
     assert high - low == pytest.approx(math.pi)
     assert math.remainder(low - start, 2.0 * math.pi) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_a_face_of_a_whole_turn_gets_no_patch(monkeypatch) -> None:
+    """The widest gap is only the step of the mesh, so it is not an end of the face."""
+    turn = (0.7, 0.7 + 2.0 * math.pi)
+    spindles = _read(monkeypatch, _payload(around=turn))
+    vertices, group = _face((0.1, 0.1 + 1.9 * math.pi), (-0.9, 1.1))
+    assert stored_surfaces.match_stored_surface(vertices, group, spindles, tol_mm=1e-3) is None
+
+
+def test_a_whole_tube_is_refused(monkeypatch) -> None:
+    """With equal radii the tube only touches the axis, and its lobe is a whole turn."""
+    along = (-math.pi, math.pi)
+    assert _read(monkeypatch, _payload(along=along, major=1.5, minor=1.5)) == ()

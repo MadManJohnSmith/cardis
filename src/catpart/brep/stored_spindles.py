@@ -26,7 +26,8 @@ from catpart.geometry import e5_planar
 
 Point3 = tuple[float, float, float]
 _TURN = 2.0 * math.pi
-#: A range around the axis over this is cut down to the one of the face.
+#: The widest range of one patch: at a whole turn a weight of it is zero.  A range
+#: around the axis over this is cut down to the one of the face.
 _MAX_RANGE = 1.5 * math.pi
 
 
@@ -135,10 +136,11 @@ class StoredSpindle:
             for k in range(3)
         )
 
-    def for_face(self, points: Sequence[Sequence[float]]) -> StoredSpindle:
+    def for_face(self, points: Sequence[Sequence[float]]) -> StoredSpindle | None:
         """The same torus with the angles of a face, when the limits are too wide.
 
-        A record of one whole turn can have two faces of half a turn each.
+        A record of one whole turn can have two faces of half a turn each.  None
+        when the face itself goes too far around.
         """
         if self.around[1] - self.around[0] <= _MAX_RANGE:
             return self
@@ -147,9 +149,11 @@ class StoredSpindle:
             math.atan2(y, x) % _TURN for x, y, _z in places if math.hypot(x, y) > 1e-3
         )
         if not angles:
-            return self
+            return None
         gaps = [b - a for a, b in zip(angles, [*angles[1:], angles[0] + _TURN])]
         widest = max(range(len(gaps)), key=gaps.__getitem__)
+        if gaps[widest] < _TURN - _MAX_RANGE:
+            return None
         low = angles[(widest + 1) % len(angles)]
         high = low + _TURN - gaps[widest]
         return dataclasses.replace(self, around=(low, high))
@@ -209,7 +213,7 @@ def _spindle(payload: bytes) -> StoredSpindle | None:
     lobe = math.acos(-major / minor)
     if (
         not 0.0 < around[1] - around[0] <= _TURN * (1.0 + 1e-9)
-        or not along[0] < along[1]
+        or not 0.0 < along[1] - along[0] <= _MAX_RANGE
         or not -lobe - 1e-9 <= along[0]
         or not along[1] <= lobe + 1e-9
     ):
