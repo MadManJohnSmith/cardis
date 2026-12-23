@@ -696,7 +696,35 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn895_clean_store_dedup.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn911_left_handed_frames.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_issue813_last_two_parts.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_n470_small_families.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_stored_surface_retry.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
@@ -861,6 +889,13 @@ script = "scripts/triage/check_exact_step_dyn125_csvs.py"
 args = []
 corpus_free = true
 seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_exact_step_dyn890_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.2
 status = "green"
 
 [[check]]
@@ -1242,6 +1277,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/dyn890_nested_solids.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/dyn_867_cavity_census.py"
 args = ["--check"]
 corpus_free = false
@@ -1288,6 +1330,20 @@ script = "scripts/triage/n1142_clean_facets_census.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/n1186_last_extended_record_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/n1204_capped_holes.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
 status = "green"
 
 [[check]]
@@ -1368,10 +1424,24 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/n427_torus_deep_seed.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/n441_conditioning_cause.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/n451_corner_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
 status = "green"
 
 [[check]]
@@ -1404,6 +1474,13 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/n806_public_search.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n901_false_surface_census.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
