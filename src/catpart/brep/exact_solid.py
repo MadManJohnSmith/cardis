@@ -692,6 +692,12 @@ def _radial_vector(
     return _sub(direction, _scale(axis, axial))
 
 
+#: A side of a patch is one point when it is this much shorter than the other
+#: lane, and its normal is taken this share of the way to the middle.
+SINGULAR_RATIO = 1e-6
+SINGULAR_STEP = 1e-3
+
+
 def _bspline_signed_distance_gradient(
     params: Mapping[str, Any], point: Point, *, span_seeds: bool = False
 ) -> tuple[float, Point]:
@@ -729,16 +735,35 @@ def _bspline_signed_distance_gradient(
     _u, _v, sample, _distance = _spline_surface_nearest(
         params, point, span_seeds=span_seeds
     )
-    derivative_u, derivative_v = _spline_surface_derivatives(
-        params, _u, _v
-    )
-    gradient = _unit(_cross(derivative_u, derivative_v))
+    gradient = _bspline_normal(params, _u, _v)
     if gradient is None:
         raise ExactSolidError(
             "bspline-degenerate",
             "B-spline patch has a singular parameterization",
         )
     return _dot(_sub(point, sample), gradient), gradient
+
+
+def _bspline_normal(params: Mapping[str, Any], u: float, v: float) -> Point | None:
+    """The unit normal of a patch, also on a side that is one point.
+
+    A fillet between two walls that meet ends in a corner: its last section has
+    no length.  There one of the two derivatives is rounding noise, and the
+    normal is the one just inside the patch.
+    """
+    lanes = [params[f"{lane}_knots"] for lane in "uv"]
+    derivatives = _spline_surface_derivatives(params, u, v)
+    lengths = sorted(
+        math.sqrt(_dot(derivative, derivative)) * (float(lane[-1]) - float(lane[0]))
+        for derivative, lane in zip(derivatives, lanes)
+    )
+    if lengths[0] <= SINGULAR_RATIO * lengths[1]:
+        u, v = (
+            at + SINGULAR_STEP * (0.5 * (float(lane[0]) + float(lane[-1])) - at)
+            for at, lane in zip((u, v), lanes)
+        )
+        derivatives = _spline_surface_derivatives(params, u, v)
+    return _unit(_cross(*derivatives))
 
 
 def _signed_distance_gradient(
