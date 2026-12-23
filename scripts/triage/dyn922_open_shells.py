@@ -116,18 +116,18 @@ def _whole(store, spans, element_count) -> bool | None:
     return count == declared
 
 
-def measure(data, *, rule: bool) -> dict:
+def measure(data, *, rule: bool, shape: bool = False) -> dict:
     """The mesh of one part, and what its stores declare."""
     stores: dict = {}
     added: dict = {}
-    joined = 0
+    joined = ""
     read, declared = composite.parse_extended_facet_records, composite._records_declared
     without_folds = composite._without_shared_folds
 
     def spy_folds(*args):
         nonlocal joined
         rest = without_folds(*args) if rule else None
-        joined += rest is not None
+        joined = "yes" if rest is not None else joined
         return rest
 
     def spy_declared(store, lo, hi, spans, element_count):
@@ -155,7 +155,7 @@ def measure(data, *, rule: bool) -> dict:
     for a, b, c in triangles:
         edges.update((min(e), max(e)) for e in ((a, b), (b, c), (c, a)))
     records = [r for found in added.values() for r in found]
-    shape = n417.measure(vertices, groups) if triangles else {}
+    parts = n417.measure(vertices, groups) if shape and triangles else {}
     return {
         "l2": "over-used-edges" if any(n > 2 for n in edges.values()) else "manifold",
         "triangles": len(triangles),
@@ -170,9 +170,9 @@ def measure(data, *, rule: bool) -> dict:
         ),
         "faces_joined": joined,
         "warnings": " ".join(sorted({w["class"] for w in summary.get("warnings", [])})),
-        "open_components": shape.get("open_components", ""),
-        "flat_components": shape.get("flat_components", ""),
-        "edges_left": shape.get("boundary_edges_left", ""),
+        "open_components": parts.get("open_components", ""),
+        "flat_components": parts.get("flat_components", ""),
+        "edges_left": parts.get("boundary_edges_left", ""),
     }
 
 
@@ -185,9 +185,9 @@ def census_row(job: tuple[str, dict, bool]) -> tuple[dict, dict]:
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != part["sha256"]:
         return {**row, "status": "other-bytes"}, row
-    after = measure(data, rule=True)
+    after = measure(data, rule=True, shape=is_open)
     changed = after.get("records_added") or after.get("faces_joined")
-    before = measure(data, rule=False) if changed else after
+    before = measure(data, rule=False, shape=is_open) if changed else after
     out = {
         **row,
         "status": "changed" if changed else "same",
