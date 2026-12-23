@@ -234,6 +234,7 @@ from __future__ import annotations
 import bisect
 import dataclasses
 import itertools
+import math
 import os
 import struct
 
@@ -255,7 +256,11 @@ from catpart.geometry.mesh import EdgeGuard, loop_area, mesh_area
 from catpart.geometry.vote import (
     WidthCandidate,
     dup_pin_map as _dup_pin_map,
+    groups_repeat,
+    loop_plane_penalty,
     loop_plane_status as _loop_plane_status,
+    read_refs,
+    refs_oob,
     vote_ref_width,
 )
 
@@ -1285,6 +1290,17 @@ def parse_extended_facet_records(
     path's semantics are provably unchanged: with ``end <= nxt`` the
     ``_nxt_eff`` boundary degenerates to ``nxt`` and no candidate can
     sit inside the span.
+
+    #1186 (docs/evidence/2026-12-22-dyn-889-last-extended-record.md):
+    the last record of a store has no header after it, and discovery does
+    not list a header whose ``ty`` escapes. With a false header pattern
+    inside its refs such a record was dropped, or read at half its width.
+    Its end is viable when the reading proves itself on the decoded
+    elements: more than one triangle and no loop under three, every
+    reference in bounds, no repeat inside a triangle or a loop, every loop
+    on the plane of the stored normal. It is the last resort: a reading that
+    ends on a header, or before the next one with the same proof, stays, and
+    it must not cover a header that starts a record of its own.
     """
     records = []
     candidates = 0
@@ -1293,7 +1309,48 @@ def parse_extended_facet_records(
         + facet_headers(data, lo, hi)
     )
     widths = (1, 2, 3) if element_count is not None and element_count > 65_535 else (1, 2)
+
+    def _reads_alone(h):
+        # #1186: whether the header at ``h`` starts a record of its own. It
+        # asks for no more than the reader below does: the counts law, and one
+        # width with every reference inside the element space. A loop can
+        # repeat a reference, or be short.
+        nonlocal proof_refs_left
+        mk = data[h + 1]
+        hlen = MULTI_PRIM_HEADER_LEN.get(mk)
+        if mk not in EXTENDED_HEADER_MARKERS or header_len(data, h) != hlen:
+            return False
+        fields = iter(data[h + 2 : h + hlen])
+        ty, b3, b4 = (next(fields) if mk & bit else 0 for bit in (1, 2, 4))
+        base = h + hlen + 4 + (12 if mk in EXTENDED_NORMAL_MARKERS else 0)
+        k = b3 + b4
+        n = int.from_bytes(data[h + hlen : h + hlen + 4], "little")
+        if base + k > hi:
+            return False
+        # The three forms of the counts table that the reader below accepts.
+        tables = [(tuple(data[base : base + k]), base + k)]
+        escaped = read_counts(data, base, k, hi)
+        if escaped is not None:
+            tables.append((tuple(escaped[0]), base + escaped[1]))
+        if base + 2 * k <= hi:
+            tables.append((struct.unpack_from(f">{k}H", data, base), base + 2 * k))
+        for counts, start in tables:
+            if n != 3 * ty + sum(counts):
+                continue
+            for width in widths:
+                if start + width * n > hi:
+                    break
+                proof_refs_left -= n
+                if proof_refs_left < 0:
+                    return True  # no budget to tell: do not cover it
+                if not refs_oob(read_refs(data, start, n, width, False), element_count):
+                    return True
+        return False
+
     shipped_reach = _span_reach(shipped_spans)
+    # #1186: false headers of a damaged store could each ask for a proof of
+    # the same bytes. No Dev store needs more than 0.3 refs per byte.
+    proof_refs_left = 4 * (hi - lo)
     accepted_end = lo
     for i, o in enumerate(hdrs):
         mk = data[o + 1]
@@ -1345,7 +1402,40 @@ def parse_extended_facet_records(
             j = bisect.bisect_left(hdrs, end)
             return hdrs[j] if j < len(hdrs) else hi
 
-        def _vote(counts, refs_start, repeats_ranked):
+        def _proves_itself(counts, refs_start, width):
+            nonlocal proof_refs_left
+            # #1186: the end of a record can be on no known header. The last
+            # record of a store has none after it, and the list leaves out a
+            # header whose first count escapes (``01 47 ff``). The content has to
+            # prove the reading then: every reference inside the element space,
+            # none repeated inside a triangle or a loop, and every loop on the
+            # plane of the stored normal. A single triangle, a loop of fewer
+            # than three or a normal without a direction proves nothing.
+            if elements is None or element_count is None:
+                return False
+            if n <= 3 or min(counts, default=3) < 3:
+                return False
+            if normal is not None and not 0 < sum(x * x for x in normal) < math.inf:
+                return False
+            proof_refs_left -= n
+            if proof_refs_left < 0:
+                return False
+            refs = read_refs(data, refs_start, n, width, False)
+            return not (
+                refs_oob(refs, element_count)
+                or groups_repeat(refs, ty, counts)
+                or loop_plane_penalty(refs, ty, counts, normal, elements)
+            )
+
+        def _covers_a_record(end):
+            # The proof can hold by chance: in a large element space any small
+            # enough bytes pass as references, and a loop of three is on some
+            # plane. So the reading must not run over a header that starts a
+            # record.
+            covered = hdrs[i + 1 : bisect.bisect_left(hdrs, end)]
+            return any(_reads_alone(h) for h in covered)
+
+        def _vote(counts, refs_start, repeats_ranked, last_resort):
             # The #62 width vote (exact tiling, in-bounds, repeats,
             # loop plane law, narrower width) — the ONE rank in
             # :mod:`catpart.geometry.vote`. ``repeats_ranked`` is the
@@ -1354,37 +1444,50 @@ def parse_extended_facet_records(
             # u8 reading keeps the misread disqualification while the
             # #65 fallback readings rank them; the emission keeps the
             # per-record ``_mesh_safe`` guard either way.
-            def _candidates():
-                for width in widths:
-                    end = refs_start + width * n
-                    if end > hi:
-                        continue
-                    if end > min(nxt, hi):
-                        # #65: past the next candidate header only the
-                        # exact-tiling exception is viable — the record
-                        # ends exactly on a later candidate header, and
-                        # swallows no shipped short record.
-                        if end != _nxt_eff(end) or _overlaps_span(shipped_reach, o, end):
-                            continue
-                    yield WidthCandidate(
-                        width=width,
-                        little=False,
-                        counts=tuple(counts),
-                        counts_end=refs_start,
-                        end=end,
-                        exact=(end == _nxt_eff(end)),
-                        tri_count=ty,
-                    )
+            def _candidate(width, end):
+                return WidthCandidate(
+                    width=width,
+                    little=False,
+                    counts=tuple(counts),
+                    counts_end=refs_start,
+                    end=end,
+                    exact=(end == _nxt_eff(end)),
+                    tri_count=ty,
+                )
 
-            won = vote_ref_width(
-                data,
-                n,
-                _candidates(),
-                element_count=element_count,
-                normal=normal,
-                elements=elements,
-                repeats_ranked=repeats_ranked,
-            )
+            def _choose(candidates):
+                return vote_ref_width(
+                    data,
+                    n,
+                    candidates,
+                    element_count=element_count,
+                    normal=normal,
+                    elements=elements,
+                    repeats_ranked=repeats_ranked,
+                )
+
+            # #65: past the next candidate header a record ends exactly on a
+            # later candidate header and swallows no shipped short record.
+            viable, headless = [], []
+            for width in widths:
+                end = refs_start + width * n
+                if end > hi:
+                    continue
+                if end > min(nxt, hi):
+                    if _overlaps_span(shipped_reach, o, end):
+                        continue
+                    if end != _nxt_eff(end):
+                        headless.append((width, end))
+                        continue
+                viable.append(_candidate(width, end))
+            if last_resort:
+                viable = [
+                    _candidate(width, end)
+                    for width, end in headless
+                    if _proves_itself(counts, refs_start, width)
+                    and not _covers_a_record(end)
+                ]
+            won = _choose(viable)
             if won is None:
                 return None
             refs, _counts, width, end = won
@@ -1402,24 +1505,36 @@ def parse_extended_facet_records(
         # big-endian there — n-law exact at 767 = 3*18 + 713). The
         # fallback variants join with repeats RANKED and the same
         # gates (in-bounds refs, emission ``_mesh_safe``).
-        counts_u8 = tuple(data[base:refs_start])
-        best = None
-        if n == 3 * ty + sum(counts_u8):
-            best = _vote(counts_u8, refs_start, repeats_ranked=False)
-        if best is None:
-            read = read_counts(data, base, k, hi)
-            if read is not None:
-                counts_p1g, clen = read
-                counts_p1g = tuple(counts_p1g)
-                if n == 3 * ty + sum(counts_p1g):
-                    best = _vote(counts_p1g, base + clen, repeats_ranked=True)
-        if best is None and base + 2 * k <= hi:
-            counts16 = tuple(
-                int.from_bytes(data[base + 2 * j : base + 2 * j + 2], "big")
-                for j in range(k)
-            )
-            if n == 3 * ty + sum(counts16):
-                best = _vote(counts16, base + 2 * k, repeats_ranked=True)
+        def _read(last_resort):
+            counts_u8 = tuple(data[base:refs_start])
+            best = None
+            if n == 3 * ty + sum(counts_u8):
+                best = _vote(counts_u8, refs_start, False, last_resort)
+            if best is None:
+                read = read_counts(data, base, k, hi)
+                if read is not None:
+                    counts_p1g, clen = read
+                    counts_p1g = tuple(counts_p1g)
+                    if n == 3 * ty + sum(counts_p1g):
+                        best = _vote(counts_p1g, base + clen, True, last_resort)
+            if best is None and base + 2 * k <= hi:
+                counts16 = tuple(
+                    int.from_bytes(data[base + 2 * j : base + 2 * j + 2], "big")
+                    for j in range(k)
+                )
+                if n == 3 * ty + sum(counts16):
+                    best = _vote(counts16, base + 2 * k, True, last_resort)
+            return best
+
+        best = _read(last_resort=False)
+        # #1186: a reading that runs past a header and ends on none is the
+        # last resort. It needs its own proof, and it never replaces a reading
+        # that ends on a header or that proves itself too.
+        if best is None or (
+            best[2] != _nxt_eff(best[2])
+            and not _proves_itself(best[3], best[2] - best[1] * n, best[1])
+        ):
+            best = _read(last_resort=True) or best
         if best is None:
             continue
         refs, width, end, counts = best
@@ -4140,7 +4255,12 @@ def _decode_raw_array(
         data, lo, hi, elem_decl, elements=elements
     )
     extended, ext_candidates = parse_extended_facet_records(
-        data, lo, hi, elem_decl, shipped_spans=_short_record_spans(data, lo, hi, records)
+        data,
+        lo,
+        hi,
+        elem_decl,
+        elements=elements,
+        shipped_spans=_short_record_spans(data, lo, hi, records),
     )
     all_refs = [
         r for _o, mk, _n, _c, refs, _w in records if mk in GATED for r in refs

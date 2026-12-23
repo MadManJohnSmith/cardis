@@ -850,6 +850,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/check_exact_step_dyn890_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
 script = "scripts/triage/check_exact_step_n401_csvs.py"
 args = []
 corpus_free = true
@@ -1228,6 +1235,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/dyn890_nested_solids.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/dyn_867_cavity_census.py"
 args = ["--check"]
 corpus_free = false
@@ -1274,6 +1288,13 @@ script = "scripts/triage/n1142_clean_facets_census.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/n1186_last_extended_record_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
 status = "green"
 
 [[check]]
@@ -1358,6 +1379,13 @@ script = "scripts/triage/n426_h3_close_band.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n427_torus_deep_seed.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
 status = "green"
 
 [[check]]
