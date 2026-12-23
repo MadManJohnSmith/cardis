@@ -769,4 +769,5 @@ id,family,note,issue,date,collision
 899,dyn-899-parameter-lines,docs/evidence/2026-12-22-dyn-899-parameter-lines.md,1206,2026-12-22,
 900,dyn-900-stored-surface-retry,docs/evidence/2026-12-22-dyn-900-stored-surface-retry.md,1202,2026-12-22,
 901,dyn-901-false-surfaces,docs/evidence/2026-12-22-dyn-901-false-surfaces.md,1210,2026-12-22,
+902,dyn-902-framed-brep-census,docs/evidence/2026-12-22-dyn-902-framed-brep-census.md,1203,2026-12-22,
 906,dyn-906-torus-deep-seed,docs/evidence/2026-12-22-dyn-906-torus-deep-seed.md,853,2026-12-22,
