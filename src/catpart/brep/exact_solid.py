@@ -55,6 +55,7 @@ topology.
 from __future__ import annotations
 
 import bisect
+import contextlib
 import dataclasses
 import hashlib
 import math
@@ -1605,6 +1606,8 @@ def _interpolating_curve(
         return _chain_curve(surface_a, surface_b, chain, v_start, v_end)
 
 
+#: Two faces are tangent when the sine of the angle between them is under this.
+_TANGENT_SINE = 1e-3
 #: Rounds of new points in a dense chain, and the sag that needs one more point.
 _DENSE_ROUNDS = 5
 _DENSE_SAG = 0.02
@@ -1659,28 +1662,57 @@ def _chain_curve(
     """
     tight = _spline_surface_tolerance(surface_a, surface_b, (v_start, v_end))
     relaxed = _relaxed_spline_tolerance(surface_a, surface_b, tight)
+    edge = (surface_a, surface_b, chain_points, v_start, v_end)
+    curve = None
     try:
-        return _interpolating_curve_impl(
-            surface_a, surface_b, chain_points, v_start, v_end, tolerance=tight
-        )
+        curve = _interpolating_curve_impl(*edge, tolerance=tight)
+        if not _slides_off(curve, surface_a, surface_b, chain_points, tight):
+            return curve
     except ExactSolidError as error:
         if error.refusal != "edge-spline-exceeded" or relaxed <= tight:
             raise
-        # A line of a patch that holds the tight bound is a better edge than
-        # any curve that needs the relaxed one, and it costs far less.
-        line = _parameter_line_edge(
-            surface_a, surface_b, chain_points, v_start, v_end, tight
-        )
-        if line is not None:
-            return line
-        return _interpolating_curve_impl(
-            surface_a,
-            surface_b,
-            chain_points,
-            v_start,
-            v_end,
-            tolerance=relaxed,
-        )
+    # A line of a patch that holds the tight bound is a better edge than
+    # any curve that needs the relaxed one, and it costs far less.
+    line = _parameter_line_edge(*edge, tight)
+    if line is not None:
+        return line
+    if _are_tangent(surface_a, surface_b, chain_points[len(chain_points) // 2]):
+        with contextlib.suppress(ExactSolidError):
+            return _interpolating_curve_impl(*edge, tolerance=tight, hold=True)
+    return curve or _interpolating_curve_impl(*edge, tolerance=relaxed)
+
+
+def _are_tangent(
+    surface_a: FaceSurface, surface_b: FaceSurface, point: Sequence[float]
+) -> bool:
+    normals = [
+        _signed_distance_gradient(surface, _point(point))[1]
+        for surface in (surface_a, surface_b)
+    ]
+    return _norm(_cross(*normals)) <= _TANGENT_SINE
+
+
+def _slides_off(
+    curve: EdgeCurveGeometry,
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    chain_points: Sequence[Point],
+    tolerance: float,
+) -> bool:
+    """Whether a curve between two tangent faces misses a vertex of its chain.
+
+    Across the edge the two faces are the same surface there, so a projected
+    point can slide to the side and the curve still is on both of them (#1238).
+    """
+    inner = chain_points[1:-1]
+    if not inner or not _are_tangent(surface_a, surface_b, inner[len(inner) // 2]):
+        return False
+    line = {
+        "degree": curve.degree,
+        "knots": expand_knots(curve.knots, curve.multiplicities),
+        "control_points": curve.control_points,
+    }
+    return any(_line_parameter(line, point)[1] > tolerance for point in inner)
 
 
 def _spline_knots_for_controls(
@@ -1935,8 +1967,12 @@ def _interpolating_curve_impl(
     v_end: Point,
     *,
     tolerance: float,
+    hold: bool = False,
 ) -> EdgeCurveGeometry:
-    """One projected-spline attempt at a fixed surface-distance bound."""
+    """One projected-spline attempt at a fixed surface-distance bound.
+
+    With ``hold``, a vertex that is on both surfaces stays where it is.
+    """
     closed = _norm(_sub(v_start, v_end)) <= 1e-9
     projected: list[Point] = []
     previous_raw: Point | None = None
@@ -1947,6 +1983,10 @@ def _interpolating_curve_impl(
             projected.append(v_start)
         elif position == len(chain_points) - 1:
             projected.append(v_end)
+        elif hold and max(
+            _surface_distance(raw, surface) for surface in (surface_a, surface_b)
+        ) <= min(tolerance, SPLINE_SURFACE_TOLERANCE_MM):
+            projected.append(raw)
         else:
             try:
                 projected.append(

@@ -79,3 +79,44 @@ def test_a_straight_edge_needs_no_point():
     )
     chain = [(1.0, 0.0, 0.0), (1.0, 0.0, 1.0), (1.0, 0.0, 3.0)]
     assert es._dense_chain(WALL, plane, chain) is None
+
+
+def _sheet(tilt):
+    """The patch z = 0.1 x^2 + tilt y over 3 x 1 mm."""
+    height = {0.0: 0.0, 1.5: 0.0, 3.0: 0.9}  # Bezier heights of 0.1 x^2
+    return FaceSurface(
+        entity="B_SPLINE_SURFACE_WITH_KNOTS",
+        params={
+            "u_degree": 2,
+            "v_degree": 1,
+            "control_points": tuple(
+                tuple((x, y, z + tilt * y) for y in (0.0, 1.0))
+                for x, z in height.items()
+            ),
+            "u_knots": (0.0, 1.0),
+            "u_multiplicities": (3, 3),
+            "v_knots": (0.0, 1.0),
+            "v_multiplicities": (2, 2),
+        },
+        same_sense=True,
+        rms_mm=0.0,
+        max_mm=0.0,
+        provenance="decoded",
+    )
+
+
+@pytest.mark.parametrize("slope", [0.0, 0.1], ids=["a-line-of-the-patch", "across"])
+def test_the_edge_of_two_tangent_faces_keeps_its_vertices(slope):
+    # The two sheets only cross at y = 0, but they are 1e-6 mm apart at most.
+    left, right = _sheet(0.0), _sheet(1e-6)
+    chain = [
+        (x, 0.2 + slope * x, 0.1 * x * x) for x in (0.1, 0.6, 1.1, 1.7, 2.2, 2.9)
+    ]
+    curve = es._interpolating_curve(left, right, chain, chain[0], chain[-1])
+    line = {
+        "degree": curve.degree,
+        "knots": es.expand_knots(curve.knots, curve.multiplicities),
+        "control_points": curve.control_points,
+    }
+    for point in chain:
+        assert es._line_parameter(line, point)[1] < 5e-5
