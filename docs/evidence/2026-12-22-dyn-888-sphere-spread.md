@@ -83,8 +83,8 @@ them (`b1aa1e3349d2`, `4f9f3bc5e418`, `396a9d79370f` and `bfcf8a949ea9`) the fac
 is a chamfer: its points are on two circles, and a sphere goes through any two
 circles with one axis. Only the half-empty matrix said that they spread enough.
 None of the five changes between exact and refused. `b1aa1e3349d2` stays exact,
-and its STEP file gets better: two wrong spheres become the cones of 45 degrees
-that they are. The review of #1208 found this.
+and its STEP file gets better: two wrong spheres become the cones that they are.
+The review of #1208 found this.
 
 ### The records of the store
 
