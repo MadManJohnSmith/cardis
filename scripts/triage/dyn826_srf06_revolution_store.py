@@ -334,12 +334,26 @@ def parse_bspline_82(body: bytes):
     return degree, knots, mults, points
 
 
+def ellipse_full(E, payload: bytes):
+    """A whole 0x98 ellipse, ``(cu, cv, a, b, theta0, scale, total)``, in the
+    reading that this note was measured with: ``theta0`` is a start angle.
+    It agrees with ``e5_planar._ellipse98`` only for an angle of 0 or pi;
+    dyn-909 found that the word is the tilt of the first axis.
+    """
+    ellipse = E._ellipse98(payload)
+    if ellipse is None:
+        return None
+    cu, cv, a, b, theta0, scale, _start, end = ellipse
+    if abs(end - 2.0 * math.pi * scale) > 1e-6 * end:
+        return None
+    return cu, cv, a, b, theta0, scale, end
+
+
 def ellipse_partial(remainder: bytes):
-    """A 0x98 remainder that ``e5_planar._ellipse98`` refuses only because
-    its end parameter (the word ``_ellipse98`` reads as the total) is less
-    than a full turn ``2*pi*hypot(a, b)``: the dyn-826 reading of a partial
-    ellipse, ``(cu, cv, a, b, theta0, scale, end, "partial")``.  The shipped
-    parser is not changed; every other field keeps its law.
+    """A 0x98 remainder that ``ellipse_full`` refuses only because its end
+    parameter is less than a full turn ``2*pi*hypot(a, b)``: the dyn-826
+    reading of a partial ellipse, ``(cu, cv, a, b, theta0, scale, end,
+    "partial")``.  Every other field keeps its law.
     """
     if len(remainder) not in (72, 80) or struct.unpack_from("<2I", remainder, 16) != (1, 1):
         return None
@@ -430,7 +444,7 @@ def profile_function(E, SG, records, curve_id):
             return (label,)
         plane_payload = plane[1]
         if cls == ELLIPSE_PCURVE:
-            ellipse = E._ellipse98(payload) or ellipse_partial(payload[refs[1] :])
+            ellipse = ellipse_full(E, payload) or ellipse_partial(payload[refs[1] :])
             if ellipse is None:
                 return (label,)
             if len(ellipse) == 8:
