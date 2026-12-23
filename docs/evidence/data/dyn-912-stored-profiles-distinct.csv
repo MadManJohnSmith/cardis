@@ -1,0 +1,20 @@
+check,kind,distinct
+"curve point, edge",B-spline curve,4
+"curve point, vertex",B-spline curve,24
+"curve point, vertex",Hermite curve,8
+curve range,B-spline curve,160
+curve range,Hermite curve,280
+edge,extrusion,814
+edge,revolution,16
+"edge, same class",extrusion,575
+"edge, same class",revolution,60
+ellipse,extrusion,14
+layout,B-spline curve,210
+layout,Hermite curve,176
+layout,extrusion,407
+layout,revolution,135
+meridian,revolution,88
+mesh,B-spline curve,47
+mesh,Hermite curve,8
+range,extrusion,511
+range,revolution,88
