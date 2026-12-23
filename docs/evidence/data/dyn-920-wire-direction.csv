@@ -1,0 +1,10 @@
+key,value
+"parts, STEP written, last check failed",7
+"exact_ok before, STEP written, last check failed",0
+"exact_ok after, STEP written, last check failed",2
+"parts, edge-spline-exceeded",93
+"exact_ok before, edge-spline-exceeded",0
+"exact_ok after, edge-spline-exceeded",0
+"parts, exact in dyn-890",718
+"exact_ok before, exact in dyn-890",718
+"exact_ok after, exact in dyn-890",716
