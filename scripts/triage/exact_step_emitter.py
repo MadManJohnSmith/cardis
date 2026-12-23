@@ -398,7 +398,7 @@ def _emit_from_groups(
     decoded_error: str | None = None,
     store_circles: Sequence[tuple[Sequence[float], float]] = (),
     store_circle_index: Sequence[object] = (),
-    stored_surfaces: Sequence[StoredSurface] = (),
+    stored_surfaces: Sequence[StoredSurface] | None = None,
     e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ()),
     repair_facets: bool = False,
 ) -> tuple[ExactStepExport, list[Triangle]]:
@@ -536,7 +536,7 @@ def _emit_from_groups(
         except Exception as exc:  # noqa: BLE001 - a fit defect is a refusal, not a crash
             return _refusal(f"fit-failed:{type(exc).__name__}: {exc}", base), final_triangles
         base["refined_group_count"] = len(refined)
-        if stored_surfaces:
+        if stored_surfaces is not None:
             base["stored_surface_groups"] = stored_count
 
         if absorb_slivers_enabled:
@@ -840,7 +840,8 @@ def emit_exact_step(
     arcs = export.refusal is None and any(
         export.metadata.get(key, {}).get("groups_replaced") for key in ("wall_fit", "wall_refit")
     )
-    if stored_surfaces and (arcs or export.refusal in STORED_SURFACE_RETRY):
+    exact = use_stored_surfaces and (stored_surfaces or decoded)
+    if (arcs and stored_surfaces) or (exact and export.refusal in STORED_SURFACE_RETRY):
         again, again_triangles = emit(stored_surfaces=stored_surfaces)
         if again.refusal is None and (not arcs or again.metadata.get("stored_surface_groups")):
             retry["stored_surfaces"] = stored_surfaces

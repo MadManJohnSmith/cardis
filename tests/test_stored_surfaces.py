@@ -17,6 +17,7 @@ from catpart.brep import stored_surfaces as stored
 from catpart.brep.exact_types import FaceGroup
 from catpart.brep.surface_fit import refine_face_groups
 from catpart.geometry import e5_planar
+from catpart.geometry.surface import DecodedBSplineSurface
 
 ROOT = Path(__file__).resolve().parents[1]
 SEGMENTS = 12
@@ -525,6 +526,82 @@ def test_records_that_cannot_be_read_do_not_touch_the_first_try(
     )
     assert export.refusal is None
     assert calls == [3]
+
+
+def _thread_patch() -> tuple[
+    tuple[tuple[float, ...], ...], FaceGroup, DecodedBSplineSurface
+]:
+    """A twisted patch, z = x y / 10, and a face with its four corners."""
+    corners = ((0.0, 0.0), (2.0, 0.0), (2.0, 1.0), (0.0, 1.0))
+    vertices = tuple((x, y, 0.1 * x * y) for x, y in corners)
+    net = tuple(
+        tuple((2.0 * i / 3, j / 3, 0.1 * 2.0 * i * j / 9) for j in range(4))
+        for i in range(4)
+    )
+    patch = DecodedBSplineSurface(
+        u_degree=3,
+        v_degree=3,
+        control_points=net,
+        u_knots=(0.0, 1.0),
+        v_knots=(0.0, 1.0),
+        u_multiplicities=(4, 4),
+        v_multiplicities=(4, 4),
+        weights=None,
+        bbox=(0.0, 2.0, 0.0, 1.0, 0.0, 0.2),
+        source_family="patch",
+        source_offset=0,
+    )
+    return vertices, FaceGroup(0, 0, ((0, 1, 2), (0, 2, 3)), "record"), patch
+
+
+def test_a_stored_patch_goes_before_a_cylinder_through_four_points() -> None:
+    vertices, group, patch = _thread_patch()
+
+    def ladder(vertices, groups, **options):
+        return refine_face_groups(vertices, groups, **options)
+
+    def entity(stored_surfaces, decoded):
+        _groups, fitted, count = stored.refine_with_stored_surfaces(
+            vertices,
+            (group,),
+            stored_surfaces,
+            ladder,
+            tol_mm=1e-3,
+            decoded_surfaces=decoded,
+        )
+        return fitted[(0, 0)].entity, count
+
+    # The first try does not change: four points are on some cylinder.
+    assert entity(None, (patch,)) == ("CYLINDRICAL_SURFACE", 0)
+    assert entity((), (patch,)) == ("B_SPLINE_SURFACE_WITH_KNOTS", 1)
+    assert entity((), ()) == ("CYLINDRICAL_SURFACE", 0)
+
+
+@pytest.mark.parametrize(
+    ("corners", "found"),
+    [
+        # The corners of a lid are on the trough, and its middle is 1.2 away.
+        (((-1.9, 0.0), (1.7, 0.0), (1.9, 1.0), (-1.6, 1.0)), False),
+        (((0.1, 0.0), (0.7, 0.0), (0.8, 1.0), (0.2, 1.0)), True),
+    ],
+)
+def test_a_lid_over_a_trough_does_not_take_its_patch(
+    corners: tuple[tuple[float, float], ...], found: bool
+) -> None:
+    _vertices, group, patch = _thread_patch()
+    # z = x x, for x from -2 to 2.
+    heights = (4.0, -4.0 / 3, -4.0 / 3, 4.0)
+    trough = dataclasses.replace(
+        patch,
+        control_points=tuple(
+            tuple((4.0 * i / 3 - 2.0, j / 3, height) for j in range(4))
+            for i, height in enumerate(heights)
+        ),
+        bbox=(-2.0, 2.0, 0.0, 1.0, -4.0 / 3, 4.0),
+    )
+    vertices = tuple((x, y, x * x) for x, y in corners)
+    match = stored._stored_patch(vertices, group, (trough,), 1e-3)
+    assert (match is not None) is found
 
 
 @pytest.mark.parametrize(

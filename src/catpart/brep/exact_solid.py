@@ -55,6 +55,7 @@ topology.
 from __future__ import annotations
 
 import bisect
+import contextlib
 import dataclasses
 import hashlib
 import math
@@ -1695,6 +1696,68 @@ def _interpolating_curve(
     v_start: Point,
     v_end: Point,
 ) -> EdgeCurveGeometry:
+    """:func:`_chain_curve`, and once more with a dense chain when that fails."""
+    try:
+        return _chain_curve(surface_a, surface_b, chain_points, v_start, v_end)
+    except ExactSolidError as error:
+        if error.refusal != "edge-spline-exceeded":
+            raise
+        chain = _dense_chain(
+            surface_a, surface_b, [v_start, *chain_points[1:-1], v_end]
+        )
+        if chain is None:
+            raise
+        return _chain_curve(surface_a, surface_b, chain, v_start, v_end)
+
+
+#: Two faces are tangent when the sine of the angle between them is under this.
+_TANGENT_SINE = 1e-3
+#: Rounds of new points in a dense chain, and the sag that needs one more point.
+_DENSE_ROUNDS = 5
+_DENSE_SAG = 0.02
+
+
+def _dense_chain(
+    surface_a: FaceSurface, surface_b: FaceSurface, points: Sequence[Point]
+) -> list[Point] | None:
+    """The chain with more points of ``S1 cap S2`` where it bends (#1238).
+
+    Where two surfaces are almost tangent, the edge turns back close to itself,
+    and a cubic through few vertices swings to the other branch.  A chord does
+    not, so each new point comes from the middle of a chord.  ``None`` when one
+    leaves its segment, or when the chain needs no point.
+    """
+    chain = [_point(point) for point in points]
+    for _round in range(_DENSE_ROUNDS):
+        dense = [chain[0]]
+        for left, right in zip(chain, chain[1:]):
+            length = _norm(_sub(right, left))
+            middle = _scale(_add(left, right), 0.5)
+            try:
+                found = _project_to_intersection(
+                    middle, surface_a, surface_b, trust_radius_mm=0.25 * length
+                )
+            except ExactSolidError:
+                return None
+            sag = _norm(_sub(found, middle))
+            if sag > 0.5 * length:
+                return None
+            if sag > _DENSE_SAG * length:
+                dense.append(found)
+            dense.append(right)
+        if len(dense) == len(chain) or len(dense) > _SPLINE_MAX_DATA_POINTS // 2:
+            break
+        chain = dense
+    return chain if len(chain) > len(points) else None
+
+
+def _chain_curve(
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    chain_points: Sequence[Point],
+    v_start: Point,
+    v_end: Point,
+) -> EdgeCurveGeometry:
     """Cubic interpolating B-spline projected onto ``S1 cap S2``.
 
     The tight, fit-aware bound is attempted first so an edge that already
@@ -1703,28 +1766,74 @@ def _interpolating_curve(
     """
     tight = _spline_surface_tolerance(surface_a, surface_b, (v_start, v_end))
     relaxed = _relaxed_spline_tolerance(surface_a, surface_b, tight)
+    edge = (surface_a, surface_b, chain_points, v_start, v_end)
+    curve = None
     try:
-        return _interpolating_curve_impl(
-            surface_a, surface_b, chain_points, v_start, v_end, tolerance=tight
-        )
+        curve = _interpolating_curve_impl(*edge, tolerance=tight)
+        if not _slides_off(curve, surface_a, surface_b, chain_points, tight):
+            return curve
     except ExactSolidError as error:
         if error.refusal != "edge-spline-exceeded" or relaxed <= tight:
             raise
-        # A line of a patch that holds the tight bound is a better edge than
-        # any curve that needs the relaxed one, and it costs far less.
-        line = _parameter_line_edge(
-            surface_a, surface_b, chain_points, v_start, v_end, tight
-        )
-        if line is not None:
-            return line
-        return _interpolating_curve_impl(
-            surface_a,
-            surface_b,
-            chain_points,
-            v_start,
-            v_end,
-            tolerance=relaxed,
-        )
+    # A line of a patch that holds the tight bound is a better edge than
+    # any curve that needs the relaxed one, and it costs far less.
+    line = _parameter_line_edge(*edge, tight)
+    if line is not None:
+        return line
+    if _are_tangent(surface_a, surface_b, chain_points[len(chain_points) // 2]):
+        with contextlib.suppress(ExactSolidError):
+            return _interpolating_curve_impl(*edge, tolerance=tight, hold=True)
+    return curve or _interpolating_curve_impl(*edge, tolerance=relaxed)
+
+
+def _are_tangent(
+    surface_a: FaceSurface, surface_b: FaceSurface, point: Sequence[float]
+) -> bool:
+    normals = [
+        _signed_distance_gradient(surface, _point(point))[1]
+        for surface in (surface_a, surface_b)
+    ]
+    return _norm(_cross(*normals)) <= _TANGENT_SINE
+
+
+def _slides_off(
+    curve: EdgeCurveGeometry,
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    chain_points: Sequence[Point],
+    tolerance: float,
+) -> bool:
+    """Whether a curve between two tangent faces misses a vertex of its chain.
+
+    Across the edge the two faces are the same surface there, so a projected
+    point can slide to the side and the curve still is on both of them (#1238).
+    """
+    inner = chain_points[1:-1] or [_middle(chain_points[0], chain_points[-1])]
+    if not _are_tangent(surface_a, surface_b, inner[len(inner) // 2]):
+        return False
+    line = {
+        "degree": curve.degree,
+        "knots": expand_knots(curve.knots, curve.multiplicities),
+        "control_points": curve.control_points,
+    }
+    return any(
+        _line_parameter(line, point)[1] > tolerance
+        for point in inner
+        if _is_on_both(point, surface_a, surface_b, tolerance)
+    )
+
+
+def _middle(left: Sequence[float], right: Sequence[float]) -> Point:
+    return _scale(_add(_point(left), _point(right)), 0.5)
+
+
+def _is_on_both(
+    point: Point, surface_a: FaceSurface, surface_b: FaceSurface, tolerance: float
+) -> bool:
+    limit = min(tolerance, SPLINE_SURFACE_TOLERANCE_MM)
+    return all(
+        _surface_distance(point, surface) <= limit for surface in (surface_a, surface_b)
+    )
 
 
 def _spline_knots_for_controls(
@@ -1979,8 +2088,13 @@ def _interpolating_curve_impl(
     v_end: Point,
     *,
     tolerance: float,
+    hold: bool = False,
 ) -> EdgeCurveGeometry:
-    """One projected-spline attempt at a fixed surface-distance bound."""
+    """One projected-spline attempt at a fixed surface-distance bound.
+
+    With ``hold``, a vertex, or the middle of a chain of two, stays where it is
+    when it is on both surfaces.
+    """
     closed = _norm(_sub(v_start, v_end)) <= 1e-9
     projected: list[Point] = []
     previous_raw: Point | None = None
@@ -1991,6 +2105,8 @@ def _interpolating_curve_impl(
             projected.append(v_start)
         elif position == len(chain_points) - 1:
             projected.append(v_end)
+        elif hold and _is_on_both(raw, surface_a, surface_b, tolerance):
+            projected.append(raw)
         else:
             try:
                 projected.append(
@@ -2034,6 +2150,9 @@ def _interpolating_curve_impl(
         left, right = cleaned[0], cleaned[1]
         segment_length = _norm(_sub(right, left))
         raw = _scale(_add(left, right), 0.5)
+        if hold and _is_on_both(raw, surface_a, surface_b, tolerance):
+            cleaned.insert(1, raw)
+            continue
         trust = max(segment_length, surface_a.max_mm, surface_b.max_mm)
         try:
             middle = _project_to_intersection(
@@ -2925,7 +3044,8 @@ def _parameter_lines(params: dict, point: Point) -> Iterator[dict]:
 
     A line of constant ``u`` is the B-spline of the control rows weighted
     by the basis values at that ``u``; a border is the case where only one
-    row counts.  A rational patch, such as half a tube, has lines whose
+    row counts, and a point within 1e-5 of the range of it is on it, because the
+    search stops that near.  A rational patch, such as half a tube, has lines whose
     weights are all equal; those are plain B-splines.  The others keep their
     ``weights``: across a tube or a fillet they are arcs.
     """
@@ -2944,7 +3064,7 @@ def _parameter_lines(params: dict, point: Point) -> Iterator[dict]:
         degree = params[f"{fixed}_degree"]
         knots = expand_knots(params[f"{fixed}_knots"], params[f"{fixed}_multiplicities"])
         for end in (knots[degree], knots[-degree - 1]):
-            if abs(value - end) <= 1e-9 * (knots[-degree - 1] - knots[degree]):
+            if abs(value - end) <= 1e-5 * (knots[-degree - 1] - knots[degree]):
                 value = end
         span = _find_span(len(rows), degree, value, knots)
         basis = _basis_functions(span, value, degree, knots)
@@ -3116,7 +3236,7 @@ def _parameter_line_edge(
             _spline_surface_tolerance(surface_a, surface_b, (v_start, v_end)),
         )
     points = [v_start, *(_point(point) for point in chain_points[1:-1]), v_end]
-    for surface in (surface_a, surface_b):
+    for surface, other in ((surface_a, surface_b), (surface_b, surface_a)):
         if surface.entity != "B_SPLINE_SURFACE_WITH_KNOTS":
             continue
         for line in _parameter_lines(surface.params, points[len(points) // 2]):
@@ -3129,7 +3249,7 @@ def _parameter_line_edge(
             elif closed or circles_only:
                 continue
             else:
-                curve = _line_curve(line, surface_a, surface_b, points, tolerance)
+                curve = _line_curve(line, other, points, tolerance)
             if curve is not None:
                 return curve
     return None
@@ -3217,11 +3337,16 @@ RING_LENGTH_STEPS = 16
 
 def _line_curve(
     line: dict,
-    surface_a: FaceSurface,
-    surface_b: FaceSurface,
+    other: FaceSurface,
     points: Sequence[Point],
     tolerance: float,
 ) -> EdgeCurveGeometry | None:
+    """The part of a parameter line between two vertices, on the ``other`` face.
+
+    The line is on its own patch by construction.  To measure that again is
+    slow, and it is wrong beside a border that is one point: there the search
+    for the nearest parameters stops early.
+    """
     parameters: list[float] = []
     for point in points:
         value, distance = _line_parameter(line, point)
@@ -3254,11 +3379,10 @@ def _line_curve(
             sample = _evaluate_spline(
                 control, degree, knots, low + fraction * (high - low)
             )
-            for surface in (surface_a, surface_b):
-                distance = _surface_distance(sample, surface)
-                if distance > tolerance:
-                    distance = _reseeded_distance(sample, surface)
-                worst = max(worst, distance)
+            distance = _surface_distance(sample, other)
+            if distance > tolerance:
+                distance = _reseeded_distance(sample, other)
+            worst = max(worst, distance)
             if not worst <= tolerance:
                 return None
     distinct = sorted(set(knots))

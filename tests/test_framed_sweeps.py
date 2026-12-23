@@ -16,10 +16,11 @@ import pytest
 from catpart.brep import framed_sweeps as sweeps
 from catpart.brep import stored_surfaces as stored
 from catpart.brep.exact_solid import (
+    _parameter_line_edge,
     _spline_surface_derivatives,
     _spline_surface_evaluate,
 )
-from catpart.brep.exact_types import FaceGroup
+from catpart.brep.exact_types import FaceGroup, FaceSurface
 from catpart.geometry import e5_planar
 
 Point = tuple[float, float, float]
@@ -454,3 +455,38 @@ def test_a_ruled_surface_can_start_at_a_point() -> None:
     assert sweep.normal(tip) is None
     away = (tip[0], tip[1], tip[2] - 1.0)
     assert 0.5 < sweep.distance(away) <= 1.0 + 1e-9
+
+
+def test_the_border_of_a_fillet_that_closes_is_an_edge_up_to_its_end() -> None:
+    # Beside the end, where the arc is one point, the search for the nearest
+    # parameters of the patch can stop early.  The border is on it anyway (#1238).
+    radius, turn = 0.5, 0.8
+    (fillet,) = sweeps.read_framed_sweeps(
+        _part(_frame(_payload(_circle, radius=radius, turn=turn, count=13)))
+    )
+
+    def face(entity: str, params: dict) -> FaceSurface:
+        return FaceSurface(
+            entity=entity,
+            params=params,
+            same_sense=True,
+            rms_mm=0.0,
+            max_mm=0.0,
+            provenance="decoded",
+        )
+
+    patch = face("B_SPLINE_SURFACE_WITH_KNOTS", fillet.params)
+    wall = face(
+        "CYLINDRICAL_SURFACE",
+        {"origin": (0.0, 0.0, 0.0), "axis": UP, "radius": 5.0},
+    )
+    chain = [
+        _on_arc(_circle, 0.0, t, radius=radius, turn=turn)
+        for t in (1.4, 0.3, -0.7, -1.5)
+    ]
+    for walls in ((patch, wall), (wall, patch)):
+        curve = _parameter_line_edge(*walls, chain, chain[0], chain[-1], 5e-5)
+        assert curve is not None
+        assert curve.degree == 5
+        for x, y, z in curve.control_points[:1] + curve.control_points[-1:]:
+            assert math.hypot(x, y) == pytest.approx(5.0) and z == radius
