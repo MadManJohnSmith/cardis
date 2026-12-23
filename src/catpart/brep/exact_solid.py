@@ -3000,7 +3000,7 @@ def _parameter_line_edge(
             _spline_surface_tolerance(surface_a, surface_b, (v_start, v_end)),
         )
     points = [v_start, *(_point(point) for point in chain_points[1:-1]), v_end]
-    for surface in (surface_a, surface_b):
+    for surface, other in ((surface_a, surface_b), (surface_b, surface_a)):
         if surface.entity != "B_SPLINE_SURFACE_WITH_KNOTS":
             continue
         for line in _parameter_lines(surface.params, points[len(points) // 2]):
@@ -3013,7 +3013,7 @@ def _parameter_line_edge(
             elif closed or circles_only:
                 continue
             else:
-                curve = _line_curve(line, surface_a, surface_b, points, tolerance)
+                curve = _line_curve(line, other, points, tolerance)
             if curve is not None:
                 return curve
     return None
@@ -3101,11 +3101,16 @@ RING_LENGTH_STEPS = 16
 
 def _line_curve(
     line: dict,
-    surface_a: FaceSurface,
-    surface_b: FaceSurface,
+    other: FaceSurface,
     points: Sequence[Point],
     tolerance: float,
 ) -> EdgeCurveGeometry | None:
+    """The part of a parameter line between two vertices, on the ``other`` face.
+
+    The line is on its own patch by construction.  To measure that again is
+    slow, and it is wrong beside a border that is one point: there the search
+    for the nearest parameters stops early.
+    """
     parameters: list[float] = []
     for point in points:
         value, distance = _line_parameter(line, point)
@@ -3138,11 +3143,10 @@ def _line_curve(
             sample = _evaluate_spline(
                 control, degree, knots, low + fraction * (high - low)
             )
-            for surface in (surface_a, surface_b):
-                distance = _surface_distance(sample, surface)
-                if distance > tolerance:
-                    distance = _reseeded_distance(sample, surface)
-                worst = max(worst, distance)
+            distance = _surface_distance(sample, other)
+            if distance > tolerance:
+                distance = _reseeded_distance(sample, other)
+            worst = max(worst, distance)
             if not worst <= tolerance:
                 return None
     distinct = sorted(set(knots))
