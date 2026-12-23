@@ -710,6 +710,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn911_left_handed_frames.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn899_parameter_lines.py"
 args = ["--check"]
 corpus_free = true
