@@ -18,7 +18,9 @@ which other refused parts stop for the same reasons?
    ladder finds a cylinder through any four points. In `614bd5f7e31e` (`M4_Nut`) and
    `2ec1f479a35e` (`M4_Locknut`) all those faces lie on a stored B-spline patch. The second try of
    #1202 now asks the stored patches first, for every face that is not flat. The first try does
-   not change.
+   not change. The vertices alone are not enough: the four corners of a flat lid over a trough are
+   on the trough too. So no edge of the face can turn more than 90° on the patch, the limit that
+   cylinders already have.
 2. **An edge that turns back.** Where two surfaces are almost tangent, the edge comes to the
    other wall, turns and goes back next to itself. A cubic through few vertices swings to the
    other branch, and the refinement never comes back. When the projected spline fails, the
@@ -34,17 +36,19 @@ which other refused parts stop for the same reasons?
    search stops early and gave up to 0.001 mm for points that are on the patch. The line is now
    measured only on the other face.
 
-No tolerance changes. Steps 1 and 2 run only after a refusal. **Steps 3 and 4 can change an edge of
+No tolerance changes. Step 1 runs in the second try, so after a refusal, or where the first try
+has a fitted arc (#1191). Step 2 runs only after a refusal. **Steps 3 and 4 can change an edge of
 a part that is exact today,** and only to a curve that holds the same bound on both faces and
 passes closer to the vertices.
 
 ## Method
 
-`scripts/triage/build_dyn921_stored_patches.py --emit` ran the emitter with this change on the
-Dev parts that the official run of [dyn-930](2026-12-23-dyn-930-dev-rerun.md) refused
-with `unfitted-faces` or `edge-spline-exceeded` and that store a B-spline surface. The column
-"before" is the answer of that run. The limit here is 240 s per part. A part that is not on this
-machine is not in the table.
+`scripts/triage/build_dyn921_stored_patches.py --emit` ran the emitter twice: "before" is `main` at
+`99b6f9d6`, which already has the nine pull requests of #1271, and "after" is the same `main` with
+this change. The parts are the ones that the official run of
+[dyn-930](2026-12-23-dyn-930-dev-rerun.md) refused with `unfitted-faces` or `edge-spline-exceeded`
+and that store a B-spline surface. The limit is 400 s per part. A part that is not on this machine
+is not in the table.
 
 ## Result
 

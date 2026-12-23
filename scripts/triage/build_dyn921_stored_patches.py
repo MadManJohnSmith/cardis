@@ -3,7 +3,7 @@
 
     python scripts/triage/build_dyn921_stored_patches.py --emit out.jsonl \\
         --corpus-root DIR [--tree CHECKOUT] [--timeout SECONDS] [PART ...]
-    python scripts/triage/build_dyn921_stored_patches.py --build out.jsonl
+    python scripts/triage/build_dyn921_stored_patches.py --build before.jsonl after.jsonl
     python scripts/triage/build_dyn921_stored_patches.py --check
 
 ``--emit`` runs the emitter of a checkout, this one by default, on some Dev
@@ -11,8 +11,8 @@ parts.  With no PART it takes the ones that the official run of dyn-930 refused
 with ``unfitted-faces`` or ``edge-spline-exceeded`` and that store a B-spline
 surface.  OCCT does not run, so ``emitted`` is not ``exact_ok``.
 
-``--build`` puts the answer of dyn-930 next to the one of the run, and writes
-the CSV and the table of the note.  ``--check`` reads only the repository.
+``--build`` puts the run on the checkout without the change next to the one with
+it, and writes the CSV and the table of the note.  ``--check`` reads only the repository.
 """
 
 from __future__ import annotations
@@ -86,20 +86,20 @@ def run(out: Path, args: argparse.Namespace) -> None:
     print(f"dyn-921: {len(jobs)} part(s) emitted")
 
 
-def official() -> dict[str, str]:
-    """Part -> why dyn-930 refused it."""
-    csv.field_size_limit(1 << 30)
-    with OFFICIAL.open(newline="", encoding="utf-8") as fh:
-        return {row["sha256"][:12]: row["refusal"] for row in csv.DictReader(fh)}
+def read_run(path: Path) -> dict[str, dict[str, object]]:
+    rows = map(json.loads, path.read_text(encoding="utf-8").splitlines())
+    return {row["sha12"]: row for row in rows}
 
 
-def build(run_path: Path) -> list[dict[str, str]]:
-    old = official()
+def build(before: Path, after: Path) -> list[dict[str, str]]:
+    old, new = read_run(before), read_run(after)
+    if old.keys() != new.keys():
+        raise SystemExit("dyn-921: the two runs do not have the same parts")
     rows = []
-    for row in map(json.loads, run_path.read_text(encoding="utf-8").splitlines()):
-        row |= {"before": old[row["sha12"]], "after": row["result"]}
+    for sha12, row in sorted(new.items()):
+        row |= {"before": old[sha12]["result"], "after": row["result"]}
         rows.append({name: str(row[name]) for name in FIELDS})
-    return sorted(rows, key=lambda row: row["sha12"])
+    return rows
 
 
 def table(rows: list[dict[str, str]]) -> str:
@@ -109,11 +109,11 @@ def table(rows: list[dict[str, str]]) -> str:
         pairs.items(), key=lambda item: (-item[1], item[0])
     ):
         lines.append(f"| `{before}` | `{after}` | {count} |")
-    new = [
-        f"`{row['sha12']}`"
-        for row in rows
-        if row["after"] == "emitted" != row["before"]
-    ]
+    new, lost = (
+        [f"`{row['sha12']}`" for row in rows if row[last] == "emitted" != row[first]]
+        for first, last in (("before", "after"), ("after", "before"))
+    )
+    lines += ["", f"Parts that write a STEP file only without it: {len(lost)}."]
     lines += ["", f"Parts that write a STEP file only with the change: {len(new)}."]
     lines += ["", "\n".join(" ".join(new[i : i + 6]) for i in range(0, len(new), 6))]
     return "\n".join(lines)
@@ -131,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--emit", type=Path, metavar="OUT")
-    mode.add_argument("--build", type=Path, metavar="JSONL")
+    mode.add_argument("--build", type=Path, nargs=2, metavar=("BEFORE", "AFTER"))
     mode.add_argument("--check", action="store_true")
     parser.add_argument("--corpus-root", type=Path, default=ROOT)
     parser.add_argument("--tree", type=Path, default=ROOT)
@@ -143,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
         run(args.emit, args)
         return 0
     if args.build:
-        rows = build(args.build)
+        rows = build(*args.build)
         with CSV.open("w", newline="", encoding="utf-8") as fh:
             writer = csv.DictWriter(fh, fieldnames=FIELDS, lineterminator="\n")
             writer.writeheader()

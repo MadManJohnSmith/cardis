@@ -3033,7 +3033,8 @@ def _parameter_lines(params: dict, point: Point) -> Iterator[dict]:
 
     A line of constant ``u`` is the B-spline of the control rows weighted
     by the basis values at that ``u``; a border is the case where only one
-    row counts.  A rational patch, such as half a tube, has lines whose
+    row counts, and a point within 1e-5 of the range of it is on it, because the
+    search stops that near.  A rational patch, such as half a tube, has lines whose
     weights are all equal; those are plain B-splines.  The others keep their
     ``weights``: across a tube or a fillet they are arcs.
     """

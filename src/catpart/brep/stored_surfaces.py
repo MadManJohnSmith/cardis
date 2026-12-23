@@ -26,6 +26,7 @@ from typing import Any
 
 from catpart.brep import surface_fit as sf
 from catpart.brep.exact_types import FaceGroup, FaceSurface
+from catpart.brep.spline_geometry import surface_derivatives, surface_nearest
 from catpart.geometry import e5_planar, grid
 
 Point3 = tuple[float, float, float]
@@ -102,6 +103,10 @@ class StoredSurface:
         return tuple(  # type: ignore[return-value]
             out * across[i] / radial + along * self.axis[i] for i in range(3)
         )
+
+
+def _dot(a: Sequence[float], b: Sequence[float]) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
 
 def _cross(a: Point3, b: Point3) -> Point3:
@@ -320,6 +325,30 @@ def read_stored_surfaces(data) -> tuple[StoredSurface, ...]:
     return tuple(found.values())
 
 
+def _edges_follow(surface: Any, triangles: Sequence[Any], tol_mm: float) -> bool:
+    """Whether no mesh edge turns more than :data:`sf.CYL_MAX_EDGE_TURN_DEG`.
+
+    The angles between an edge and the surface at its two ends add up to the
+    turn of the surface along the edge.  A facet normal says less: in a sliver
+    of a good face it can point anywhere.  Each end can be ``tol_mm`` off the
+    surface, and that much of the edge does not count.  At the apex of a cone
+    the normal is noise, and one end alone never reaches the limit.
+    """
+    for triangle in triangles:
+        for start, end in ((0, 1), (1, 2), (2, 0)):
+            edge = sf._sub(triangle[end], triangle[start])
+            length = math.hypot(*edge)
+            turn = 0.0
+            for corner in (start, end):
+                normal = surface.normal(triangle[corner])
+                if normal is not None and length > 0.0:
+                    rise = abs(_dot(edge, normal)) - 2.0 * tol_mm
+                    turn += math.asin(min(max(rise / length, 0.0), 1.0))
+            if math.degrees(turn) > sf.CYL_MAX_EDGE_TURN_DEG:
+                return False
+    return True
+
+
 def match_stored_surface(
     vertices: Sequence[Sequence[float]],
     group: FaceGroup,
@@ -366,6 +395,24 @@ def match_stored_surface(
     return None if best is None else best[1]
 
 
+class _Patch:
+    """The normals of a B-spline patch at the points beside it."""
+
+    def __init__(self, patch: FaceSurface) -> None:
+        self._params = patch.params
+        self._normals: dict[Any, Point3 | None] = {}
+
+    def normal(self, point: Any) -> Point3 | None:
+        if point not in self._normals:
+            u, v, _on_patch, _distance = surface_nearest(
+                self._params, point, span_seeds=True
+            )
+            self._normals[point] = sf._unit(
+                sf._cross(*surface_derivatives(self._params, u, v))
+            )
+        return self._normals[point]
+
+
 def _stored_patch(
     vertices: Sequence[Sequence[float]],
     group: FaceGroup,
@@ -375,11 +422,17 @@ def _stored_patch(
     """The stored B-spline patch of a face that is not flat, before any fit (#1238).
 
     A small face of a thread has four vertices.  A cylinder goes through any four
-    points, so the ladder would take a cylinder that is not in the file.
+    points, so the ladder would take a cylinder that is not in the file.  The
+    vertices of a flat lid over a trough are on the trough too, so the edges of
+    the face have to follow the patch.
     """
     if not decoded or sf.fit_plane_group(vertices, group, tol_mm=tol_mm) is not None:
         return None
-    return sf.match_decoded_bspline_group(vertices, group, decoded, tol_mm=tol_mm)
+    patch = sf.match_decoded_bspline_group(vertices, group, decoded, tol_mm=tol_mm)
+    if patch is None:
+        return None
+    triangles, _refs = sf._group_triangles(vertices, group)
+    return patch if _edges_follow(_Patch(patch), triangles, tol_mm) else None
 
 
 def _tip(

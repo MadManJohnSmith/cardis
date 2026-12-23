@@ -506,6 +506,33 @@ def test_a_stored_patch_goes_before_a_cylinder_through_four_points() -> None:
 
 
 @pytest.mark.parametrize(
+    ("corners", "found"),
+    [
+        # The corners of a lid are on the trough, and its middle is 1.2 away.
+        (((-1.9, 0.0), (1.7, 0.0), (1.9, 1.0), (-1.6, 1.0)), False),
+        (((0.1, 0.0), (0.7, 0.0), (0.8, 1.0), (0.2, 1.0)), True),
+    ],
+)
+def test_a_lid_over_a_trough_does_not_take_its_patch(
+    corners: tuple[tuple[float, float], ...], found: bool
+) -> None:
+    _vertices, group, patch = _thread_patch()
+    # z = x x, for x from -2 to 2.
+    heights = (4.0, -4.0 / 3, -4.0 / 3, 4.0)
+    trough = dataclasses.replace(
+        patch,
+        control_points=tuple(
+            tuple((4.0 * i / 3 - 2.0, j / 3, height) for j in range(4))
+            for i, height in enumerate(heights)
+        ),
+        bbox=(-2.0, 2.0, 0.0, 1.0, -4.0 / 3, 4.0),
+    )
+    vertices = tuple((x, y, x * x) for x, y in corners)
+    match = stored._stored_patch(vertices, group, (trough,), 1e-3)
+    assert (match is not None) is found
+
+
+@pytest.mark.parametrize(
     ("record", "kept"),
     [(_cylinder(2.0), "decoded"), (_cylinder(2.5), "fitted")],
     ids=["stored", "another-size"],
