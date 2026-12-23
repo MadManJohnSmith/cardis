@@ -1,0 +1,7 @@
+benchmark,parts,refused,dedup_called,dedup_adopted,relist_called,relist_adopted,multiregion_called,multiregion_adopted,grid_called,grid_adopted
+Aston Martin Vulcan,1,0,1,0,0,0,0,0,,0
+Audi R8,1,0,1,0,0,0,0,0,,0
+Dodge Challenger,1,0,1,0,0,0,0,0,,0
+McLaren Senna,1,1,0,0,0,0,0,0,1,0
+Submarine TR-1700,757,0,748,101,357,122,263,263,,0
+Ducati Superquadro,1,0,1,0,0,0,0,0,,0

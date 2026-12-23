@@ -21,9 +21,9 @@ in ``scripts/triage/checks.toml``).
 Selection (deterministic, Dev only): every ``kind=part, split=dev``
 manifest row is decoded; a part with 1..:data:`MAX_SURFACES` decoded
 surfaces is eligible and is tagged with the grammar strata its surfaces
-carry -- ``two-lane``, ``patch``, ``compact`` (the ``a5 03 34`` subtypes)
-and ``e5``, with a ``-rational`` twin when a surface keeps non-unit
-weights (measured on Dev for ``patch`` and ``e5`` only).  Parts are then drawn round-robin over :data:`STRATA`, each turn
+carry -- ``two-lane``, ``patch``, ``compact`` (the ``a5 03 34`` subtypes),
+``e5`` and ``wide`` (class ``0x34`` at the other widths), with a ``-rational`` twin when a surface keeps non-unit
+weights (measured on Dev for ``patch``, ``e5`` and ``wide`` only).  Parts are then drawn round-robin over :data:`STRATA`, each turn
 taking the lowest-``sha256`` part that carries that stratum and is not
 already chosen, until :data:`PARTS` are chosen.  Held-out rows are
 dropped before any path is built; a held-out file is never opened.
@@ -71,6 +71,8 @@ STRATA = (
     "compact",
     "e5",
     "e5-rational",
+    "wide",
+    "wide-rational",
 )
 _SUBTYPE_NAMES = {
     surface.SUBTYPE_TWO_LANE: "two-lane",
@@ -131,7 +133,7 @@ def strata(data: bytes, decoded) -> list[str]:
         if item.source_family == "a5-03-34":
             grammar = _SUBTYPE_NAMES[subtypes[item.source_offset]]
         else:
-            grammar = "e5"
+            grammar = item.source_family.partition("-")[0]
         tags.add(grammar + ("-rational" if item.weights is not None else ""))
     return [name for name in STRATA if name in tags]
 
