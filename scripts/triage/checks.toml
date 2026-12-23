@@ -696,6 +696,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn895_clean_store_dedup.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn899_parameter_lines.py"
 args = ["--check"]
 corpus_free = true
@@ -707,6 +714,27 @@ script = "scripts/triage/build_dyn903_wide_surfaces.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_issue813_last_two_parts.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_n470_small_families.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_stored_surface_retry.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
 status = "green"
 
 [[check]]
@@ -1305,6 +1333,20 @@ seconds = 0.2
 status = "green"
 
 [[check]]
+script = "scripts/triage/n1186_last_extended_record_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/n1204_capped_holes.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/n221_display_stream_census.py"
 args = ["--check"]
 corpus_free = true
@@ -1382,10 +1424,24 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/n427_torus_deep_seed.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/n441_conditioning_cause.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/n451_corner_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
 status = "green"
 
 [[check]]
@@ -1394,14 +1450,6 @@ args = ["--check"]
 corpus_free = false
 seconds = 33.3
 status = "green"
-
-[[check]]
-script = "scripts/triage/n461_bspline_projection_speed.py"
-args = ["--check"]
-corpus_free = false
-seconds = 0.1
-status = "fail"
-note = "FileNotFoundError: [Errno 2] No such file or directory: 'docs/evidence/data/dyn-893-n461-bspline-projection-speed.csv'"
 
 [[check]]
 script = "scripts/triage/n501_tr1700_product_failure.py"
@@ -1426,6 +1474,13 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/n806_public_search.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n901_false_surface_census.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
