@@ -1,0 +1,19 @@
+key,value
+parts,313
+before: edge-spline-exceeded,94
+"before: edge-spline-exceeded, after: edge-spline-exceeded",58
+"before: edge-spline-exceeded, after: emitted",36
+before: emitted,2
+"before: emitted, after: emitted",2
+before: timeout,4
+"before: timeout, after: timeout",4
+before: unfitted-faces,213
+"before: unfitted-faces, after: emitted",35
+"before: unfitted-faces, after: unfitted-faces",178
+parts that the second try emits,71
+"of them, with surfaces in the E5 records",48
+"of them, with surfaces in the framed records",23
+faces of those parts on a stored surface,4135
+faces where another stored surface also fits,0
+largest distance from one of them to its surface (mm),4.3e-04
+parts of the second try with planar caps,1
