@@ -1347,9 +1347,12 @@ def _project_to_intersection(
 
     Where the two surfaces touch along the edge, their residual stops far
     above zero.  More steps only move the point along the contact, so the
-    search ends when three steps in a row do not halve a residual that is
-    already ten times under ``tolerance_mm``.
+    search ends when three steps in a row each take off less than a tenth of a
+    residual that is already ten times under :data:`SPLINE_SURFACE_TOLERANCE_MM`.
+    A wider ``tolerance_mm`` does not end it sooner: a slow search can still be
+    on its way to a real crossing.
     """
+    settled = 0.1 * min(tolerance_mm, SPLINE_SURFACE_TOLERANCE_MM)
     current = _point(seed if seed is not None else point)
     slow, last = 0, math.inf
     for _ in range(80):
@@ -1367,8 +1370,8 @@ def _project_to_intersection(
             and all(math.isfinite(component) for component in gradient_b)
         ):
             break
-        slow = slow + 1 if residual > 0.5 * last else 0
-        if residual <= 1e-13 or (slow >= 3 and residual <= 0.1 * tolerance_mm):
+        slow = slow + 1 if residual > 0.9 * last else 0
+        if residual <= 1e-13 or (slow >= 3 and residual <= settled):
             return current
         last = residual
         values = [value_a, value_b]
