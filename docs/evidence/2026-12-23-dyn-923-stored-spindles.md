@@ -47,12 +47,21 @@ the face lies on, and do more parts get an exact STEP with it?
 number of parts and faces. A reader of the STEP file sees `B_SPLINE_SURFACE_WITH_KNOTS`, with
 weights, and not a torus.
 
+**Three parts reach the end and fail the validator, and the torus is not the cause:**
+
+- `7bfee99f85f2` and `f5f7741ebcaa`: an edge between a flat face and a tangent fillet leaves the
+  face. Issue #1274 has the cause and the fix.
+- `234b04f89276`: the mesh has a triangle with three corners on one line, and the writer gives it
+  a face of its own. That face has no area, so OCCT refuses the solid.
+
 ## Why a B-spline is exact here
 
 - The record has the limits of the face, around the axis and along the tube. The piece between
   them is always the outer side of the tube, where the surface does not cross itself.
 - An arc is a rational curve with no error. The piece is one arc turned around an axis, so it is
   a rational B-spline of degree 4 by 4 with no error too. **Nothing is fitted.**
+- **At a whole turn a weight of the patch is zero.** So a face that goes all the way around gets
+  no patch, and a tube with a whole turn is refused.
 - `tests/test_stored_spindles.py` compares the B-spline with the law of the torus. They agree
   within 1e-9 of the radius, and the normals agree too.
 
@@ -63,13 +72,14 @@ of entities of Rule 1 and `TORUS_MIN_RING_MARGIN` do not change (ADR-0006), and 
 ## Method and reproduce
 
 The list is the refused Dev parts that are on this machine and have such a record. `--measure` emits
-each one twice in the same tree, without and with these tori. The tree has #1227, #1233, #1246 and
-#1251 too, because most of these parts also have fillets or patches of those. Only the second try
-of the writer reads these records, so a part that is exact without them cannot change.
+each one twice in the same tree, without and with these tori. The tree is
+the one of #1271, because most of these parts also have fillets, extrusions or patches of other
+issues. Only the second try of the writer reads these records, so a part that is written at the
+first try cannot change. The table has the parts that the second try wrote before.
 
 ```sh
 python scripts/triage/build_dyn923_stored_spindles.py --measure CORPUS_ROOT SHA12 ...
-python scripts/triage/build_dyn923_stored_spindles.py --ab AB_CSV
+python scripts/triage/build_dyn923_stored_spindles.py --ab AB_PARTS_CSV
 python scripts/triage/build_dyn923_stored_spindles.py --check
 ```
 
@@ -88,5 +98,7 @@ axis.
 
 - `docs/evidence/data/dyn-923-stored-spindles.csv`, written by
   `scripts/triage/build_dyn923_stored_spindles.py --measure`
+- `docs/evidence/data/ab-parts-f41bf71-dyn923-nine.csv`: the official runner with OCCT, by
+  `claude`, on nine of the parts at `f41bf714`
 - `docs/evidence/2026-12-22-dyn-900-stored-surface-retry.md`
-- Issues #1253, #1235, #846
+- Issues #1253, #1274, #1235, #846
