@@ -356,10 +356,12 @@ def _spline_surface(params: dict) -> Surface:
     u_low, u_high = params["u_knots"][0], params["u_knots"][-1]
     v_low, v_high = params["v_knots"][0], params["v_knots"][-1]
 
+    # The module keeps four patches between calls, and a solid has hundreds.
+    kept = spline_geometry._Patch(params)
+
     def point(u: float, v: float) -> Point3:
-        return spline_geometry.surface_evaluate(
-            params, min(max(u, u_low), u_high), min(max(v, v_low), v_high)
-        )
+        row, column = min(max(u, u_low), u_high), min(max(v, v_low), v_high)
+        return kept.combine(kept.u_row(row), kept.v_row(column))
 
     return Surface(NURBS, point, params)
 
@@ -1498,6 +1500,8 @@ def _volume_tolerance(
     # Inside its box a patch says 0, so it only takes what no other face does.
     boxes.sort(key=lambda box: isinstance(box.surface.frame, dict))
     points = [tuple(map(float, vertex)) for vertex in vertices]
+    # The bound of a patch takes the size of the part from these.
+    size = [tuple(side(p[i] for p in points) for i in range(3)) for side in (min, max)]
     faces, surfaces = [], {}
     patches = 0.0
     for index, group in enumerate(groups):
@@ -1517,7 +1521,7 @@ def _volume_tolerance(
         _need(found is not None, "mesh-face-on-no-stored-face")
         surface = _face_surface(found.surface, True)
         if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
-            bend = exact_solid._surface_curvature_bound(surface, points)
+            bend = exact_solid._surface_curvature_bound(surface, size)
             for a, b, c in group.triangles:
                 sides = math.dist(points[a], points[b]), math.dist(points[b], points[c])
                 longest = max(*sides, math.dist(points[c], points[a]))
