@@ -90,3 +90,20 @@ def test_the_mesh_route_does_not_change() -> None:
     data = _part(_frame(_payload()))
     assert surface.candidate_frames(data) == []
     assert surface.scan_part(data).candidates == 0
+
+
+@pytest.mark.parametrize(
+    "lanes",
+    [
+        pytest.param(((1, (65_537,) * 2), (1, (513,) * 2)), id="2**32 bytes of poles"),
+        pytest.param(((5, (1, 1)), (1, (2, 2))), id="the sum is below the degree"),
+    ],
+)
+def test_multiplicities_that_fit_no_record_are_refused(lanes) -> None:
+    """The twin of the overflow test of the port (#1265)."""
+    out = b"\x80"
+    for degree, mults in lanes:
+        out += _packed(degree) + b"\x01\x01" + _packed(2) + b"\x01"
+        out += struct.pack("<2d", 0.0, 1.0) + b"".join(_packed(m, 3) for m in mults)
+    out += bytes([5]) + bytes(141)
+    assert surface.parse_packed_surface(out, 0, len(out)) is None
