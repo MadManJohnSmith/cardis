@@ -1082,19 +1082,23 @@ def _tangent_line_plane(first: FaceSurface, second: FaceSurface) -> FaceSurface 
 
 
 def _solve_tangent_corner(
+    usual: _CornerSolve,
     surfaces: Sequence[FaceSurface],
     seed: Point,
     corner: int,
     shift_limit: float,
     residual_limit: float,
-) -> _CornerSolve | None:
+) -> _CornerSolve:
     """Put a corner on the line where a plane touches a cylinder.
 
     Left where the mesh has it, the corner is some 1e-5 mm past that line.
     An arc that ends there folds back over the straight edge, and OCCT
-    reads a wire that crosses itself.  ``None`` keeps the usual solve: no
-    such line, or a point that breaks a budget on the real surfaces.
+    reads a wire that crosses itself.  The ``usual`` solve stays when its
+    surfaces fix the corner already, when there is no such line, and when
+    the new point breaks a budget on the real surfaces.
     """
+    if usual.rank >= 3:
+        return usual
     for index, first in enumerate(surfaces):
         for second in surfaces[index + 1 :]:
             plane = _tangent_line_plane(first, second)
@@ -1109,7 +1113,7 @@ def _solve_tangent_corner(
             )
             if residual <= residual_limit and on_line <= residual_limit:
                 return dataclasses.replace(solved, residual_mm=residual)
-    return None
+    return usual
 
 
 def _accept_corner_refit(
@@ -2788,9 +2792,11 @@ def _with_closed_conic_sense(
         for point in points
     ]
     unwrapped = _unwrapped_angles(angles)
-    if len(unwrapped) < 4 or unwrapped[-1] == unwrapped[0]:
+    turn = unwrapped[-1] - unwrapped[0] if len(unwrapped) >= 4 else 0.0
+    if abs(abs(turn) - 2.0 * math.pi) > 1e-3:
+        # The points do not go once around: they do not say the direction.
         return curve
-    return dataclasses.replace(curve, same_sense=unwrapped[-1] > unwrapped[0])
+    return dataclasses.replace(curve, same_sense=turn > 0.0)
 
 
 def _build_edge_curve(
@@ -5006,8 +5012,13 @@ def build_shell_topology(
             )
         else:
             solved = _solve_tangent_corner(
-                surfaces, seed, corner, shift_limit, residual_limit
-            ) or _solve_corner(surfaces, seed, corner)
+                _solve_corner(surfaces, seed, corner),
+                surfaces,
+                seed,
+                corner,
+                shift_limit,
+                residual_limit,
+            )
         solution, refusal, action = _accept_corner_refit(
             solved, seed, shift_limit, residual_limit
         )

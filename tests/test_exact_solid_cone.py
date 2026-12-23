@@ -368,6 +368,18 @@ def test_a_closed_circle_runs_the_way_its_chain_runs() -> None:
     assert senses[0] is not senses[1]
 
 
+def test_a_chain_that_does_not_go_once_around_keeps_the_direction_of_the_axis() -> None:
+    # With more than half a turn between two points, the points do not say the
+    # direction.  Rounding must not choose it.
+    ring = [
+        (5.0 * math.cos(angle), 5.0 * math.sin(angle), 0.0)
+        for angle in (math.radians(degrees) for degrees in (0.0, 30.0, 60.0, 0.0))
+    ]
+    for chain in (ring, ring[::-1]):
+        edge = _build_edge_curve(_plane(), _cone(), chain, ring[0], ring[-1])
+        assert edge.closed and edge.same_sense is True
+
+
 def test_plane_cone_ellipse_edge() -> None:
     semi_angle = math.radians(30.0)
     tangent = math.tan(semi_angle)

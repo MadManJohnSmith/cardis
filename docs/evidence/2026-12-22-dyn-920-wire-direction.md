@@ -52,7 +52,8 @@ reports a wire that crosses itself.
 
 `_solve_tangent_corner` adds the plane through the axis of the cylinder, along
 the common normal. The three real surfaces and this one fix the corner. It is
-used only when the result meets the budgets of ADR-0007 on the real surfaces.
+used only where the usual solve leaves the corner free in some direction, and
+only when the result meets the budgets of ADR-0007 on the real surfaces.
 Otherwise the solve is the one of before.
 
 **2. A closed circle always ran the same way.** `_curve_to_edge_geometry` wrote
@@ -61,7 +62,7 @@ a whole wire, OCCT turns the wire itself. In `0a769a61cfbc` (a connecting rod)
 the rod touches both ends of a ring, so two circles share a wire with two arcs.
 OCCT cannot turn the circles alone, so it turned the arcs, and the volume of
 the solid was negative. `_with_closed_conic_sense` takes the direction from the
-mesh vertices of the edge.
+mesh vertices of the edge, when they go once around.
 
 With both, the volume of that part is right, and it still fails: near the point
 of contact the spline of the arc goes a little past the circle, so its wire
@@ -76,6 +77,10 @@ crosses itself. That needs a spline with the exact tangent at its ends.
 | `6523a7144def` | a hole touches the outer edge of its face in one point |
 | `94c6d66e729f` | a stored B-spline patch is not where its mesh face is |
 | `346091a9dfba` | 240 planes, and the volume misses the limit by less than one percent |
+
+The seven parts are a choice, not all of that kind. 26 parts of the official run
+end in `validation_failed`, and two of them are stopped workers. The seven are
+the ones that this work took. The rest did not run here.
 
 Two more parts of the official run fail there because they have loose sheets
 beside the solid (`ceee84085a19`, `62aa3a4f2d11`). The volume check counts the
