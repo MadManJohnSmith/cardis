@@ -1344,8 +1344,14 @@ def _project_to_intersection(
     intersection branch.  ``seed`` allows continuation along a chain: the
     caller passes the previous projected point plus the raw displacement,
     and the corrector stays in that branch.
+
+    Where the two surfaces touch along the edge, their residual stops far
+    above zero.  More steps only move the point along the contact, so the
+    search ends when three steps in a row do not halve a residual that is
+    already ten times under ``tolerance_mm``.
     """
     current = _point(seed if seed is not None else point)
+    slow, last = 0, math.inf
     for _ in range(80):
         try:
             residual, gradient_a, gradient_b, value_a, value_b = (
@@ -1361,8 +1367,10 @@ def _project_to_intersection(
             and all(math.isfinite(component) for component in gradient_b)
         ):
             break
-        if residual <= 1e-13:
+        slow = slow + 1 if residual > 0.5 * last else 0
+        if residual <= 1e-13 or (slow >= 3 and residual <= 0.1 * tolerance_mm):
             return current
+        last = residual
         values = [value_a, value_b]
         rows = [gradient_a, gradient_b]
         damping = 1e-15
