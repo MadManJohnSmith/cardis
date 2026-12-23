@@ -943,6 +943,12 @@ _CORNER_ARITHMETIC_ULPS = 32.0  # metric-constant: ADR-0007
 CORNER_REFIT_RESIDUAL_ULPS = 1.0  # metric-constant: ADR-0007
 
 
+#: Sine of the largest angle between a cylinder's axis and a plane that is
+#: read as touching it.  A gate on which solve runs, not a tolerance: the
+#: corner still has to meet the ADR-0007 budgets.
+TANGENT_CORNER_ANGLE_TOL = 1e-6
+
+
 def _float32_ulp(magnitude: float) -> float:
     """The float32 spacing at ``|magnitude|`` (subnormal-safe)."""
     magnitude = abs(magnitude)
@@ -1062,6 +1068,72 @@ def _solve_corner(
     return _CornerSolve(
         candidate.point, residual, seed_residual, shift, candidate.rank
     )
+
+
+def _tangent_line_plane(first: FaceSurface, second: FaceSurface) -> FaceSurface | None:
+    """The plane that cuts ``first`` and ``second`` in their line of contact.
+
+    A plane and a cylinder that touch along a line have the same normal
+    there, so the two of them do not say where the corner is across that
+    line.  The plane through the axis, along the common normal, does.
+    """
+    if first.entity == "CYLINDRICAL_SURFACE":
+        first, second = second, first
+    if first.entity != "PLANE" or second.entity != "CYLINDRICAL_SURFACE":
+        return None
+    normal, _offset = _plane_equation(first)
+    axis = _unit(second.params["axis"])
+    center = _point(second.params["origin"])
+    across = _cross(axis, normal)
+    if abs(_dot(axis, normal)) > TANGENT_CORNER_ANGLE_TOL:
+        return None
+    height = abs(_signed_distance_gradient(first, center)[0])
+    slack = _corner_residual_limit((first, second), center)
+    if abs(height - float(second.params["radius"])) > slack:
+        return None
+    return FaceSurface(
+        entity="PLANE",
+        params={"origin": center, "normal": _unit(across)},
+        same_sense=True,
+        provenance="fitted",
+        rms_mm=0.0,
+        max_mm=0.0,
+    )
+
+
+def _solve_tangent_corner(
+    usual: _CornerSolve,
+    surfaces: Sequence[FaceSurface],
+    seed: Point,
+    corner: int,
+    shift_limit: float,
+    residual_limit: float,
+) -> _CornerSolve:
+    """Put a corner on the line where a plane touches a cylinder.
+
+    Left where the mesh has it, the corner is some 1e-5 mm past that line.
+    An arc that ends there folds back over the straight edge, and OCCT
+    reads a wire that crosses itself.  The ``usual`` solve stays when its
+    surfaces fix the corner already, when there is no such line, and when
+    the new point breaks a budget on the real surfaces.
+    """
+    if usual.rank >= 3:
+        return usual
+    for index, first in enumerate(surfaces):
+        for second in surfaces[index + 1 :]:
+            plane = _tangent_line_plane(first, second)
+            if plane is None:
+                continue
+            solved = _solve_corner((*surfaces, plane), seed, corner)
+            if solved.failure is not None or solved.shift_mm > shift_limit:
+                continue
+            on_line = abs(_signed_distance_gradient(plane, solved.point)[0])
+            residual = max(
+                abs(value) for value in _surface_residuals(surfaces, solved.point)
+            )
+            if residual <= residual_limit and on_line <= residual_limit:
+                return dataclasses.replace(solved, residual_mm=residual)
+    return usual
 
 
 def _accept_corner_refit(
@@ -2725,6 +2797,40 @@ def _periodic_analytic_edge(
     )
 
 
+def _with_closed_conic_sense(
+    curve: EdgeCurveGeometry, points: Sequence[Point]
+) -> EdgeCurveGeometry:
+    """Give a full circle or ellipse the direction in which its chain runs.
+
+    The start and the end of a closed edge are one vertex, so the vertices
+    do not say which way round it goes.  Where such an edge is a whole wire,
+    OCCT turns the wire itself.  In a wire with other edges it cannot, and it
+    turns the arcs instead: the face then covers the wrong side of them.
+    """
+    if not curve.closed or curve.kind not in {"CIRCLE", "ELLIPSE"}:
+        return curve
+    if curve.center is None or curve.axis is None or curve.reference is None:
+        return curve
+    ellipse = curve.kind == "ELLIPSE"
+    angles = [
+        _angular_parameter(
+            point,
+            curve.center,
+            curve.axis,
+            curve.reference,
+            curve.semi_axis_1 if ellipse else None,
+            curve.semi_axis_2 if ellipse else None,
+        )
+        for point in points
+    ]
+    unwrapped = _unwrapped_angles(angles)
+    turn = unwrapped[-1] - unwrapped[0] if len(unwrapped) >= 4 else 0.0
+    if abs(abs(turn) - 2.0 * math.pi) > 1e-3:
+        # The points do not go once around: they do not say the direction.
+        return curve
+    return dataclasses.replace(curve, same_sense=turn > 0.0)
+
+
 def _build_edge_curve(
     surface_a: FaceSurface,
     surface_b: FaceSurface,
@@ -2744,8 +2850,11 @@ def _build_edge_curve(
     ladder already builds therefore keeps its exact geometry.
     """
     try:
-        return _build_edge_curve_ladder(
-            surface_a, surface_b, chain_points, v_start, v_end
+        return _with_closed_conic_sense(
+            _build_edge_curve_ladder(
+                surface_a, surface_b, chain_points, v_start, v_end
+            ),
+            chain_points,
         )
     except ExactSolidError as error:
         if error.refusal != "edge-spline-exceeded":
@@ -5308,7 +5417,14 @@ def build_shell_topology(
                 rank=len(rows),
             )
         else:
-            solved = _solve_corner(surfaces, seed, corner)
+            solved = _solve_tangent_corner(
+                _solve_corner(surfaces, seed, corner),
+                surfaces,
+                seed,
+                corner,
+                shift_limit,
+                residual_limit,
+            )
         solution, refusal, action = _accept_corner_refit(
             solved, seed, shift_limit, residual_limit
         )
