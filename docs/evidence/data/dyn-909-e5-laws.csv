@@ -1,0 +1,13 @@
+law,points,within_limit,within_1e-3_mm,farther,parts
+"cone, angle from the axis (before)",288,0,0,288,34
+"cone, angle from the plane across",288,288,0,0,34
+"cone, scale word is the middle radius",127,103,0,24,64
+"cone, the same with the old angle",127,0,0,127,64
+"ellipse, angle is the start (before)",41,0,0,41,3
+"ellipse, angle is the tilt",41,41,0,0,3
+end that only the curve keys,428,424,4,0,75
+fillet on a cylinder,1705,1689,16,0,50
+fillet on a sphere,176,172,4,0,27
+fillet on a torus,369,361,8,0,43
+form that runs down along its edge,65089,64126,830,133,569
+spline with a trimmed range,7707,0,0,0,153

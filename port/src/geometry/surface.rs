@@ -195,6 +195,22 @@ impl SurfaceHead {
     pub fn tail(&self) -> usize {
         self.end - (self.grid + self.net_bytes())
     }
+    /// The bytes after the net, or ``None`` when the stored multiplicities do
+    /// not give a net that fits in the record.
+    ///
+    /// The E5 multiplicities are numbers of up to 32 bits, so the sizes above
+    /// can overflow for a damaged record.  Here they cannot: 256 of them add
+    /// up to 40 bits, and the net has 85 bits at most.
+    fn stored_tail(&self) -> Option<usize> {
+        let poles = |mult: &[usize], degree: usize| {
+            let sum: u128 = mult.iter().map(|&m| m as u128).sum();
+            sum.checked_sub(degree as u128 + 1).filter(|&n| n >= 2)
+        };
+        let points = poles(&self.mult_u, self.degree_u)? * poles(&self.mult_v, self.degree_v)?;
+        let room = self.end.checked_sub(self.grid)? as u128;
+        let tail = room.checked_sub(points * self.bytes_per_pole() as u128)?;
+        usize::try_from(tail).ok()
+    }
     pub fn scale_limit(&self) -> f64 {
         if self.subtype == SUBTYPE_TWO_LANE {
             MODEL_SCALE_TWO_LANE
@@ -623,12 +639,7 @@ pub fn parse_e5_surface(data: &[u8], payload: usize, end: usize) -> Option<Surfa
         mult_u,
         mult_v,
     };
-    if head.poles_u() < 2 || head.poles_v() < 2 {
-        return None;
-    }
-    if grid + head.net_bytes() > end {
-        return None;
-    }
+    head.stored_tail()?;
     Some(head)
 }
 
@@ -1807,9 +1818,6 @@ fn packed_lane(data: &[u8], start: usize, end: usize) -> Option<PackedLane> {
         mults.push(value);
         pos = next;
     }
-    if mults.iter().sum::<usize>() < degree + 3 {
-        return None;
-    }
     Some((degree, knots, mults, pos))
 }
 
@@ -1844,8 +1852,7 @@ pub fn parse_packed_surface(data: &[u8], payload: usize, end: usize) -> Option<S
         mult_u,
         mult_v,
     };
-    let tail = end.checked_sub(head.grid.checked_add(head.net_bytes())?)?;
-    PACKED_TAILS.contains(&tail).then_some(head)
+    PACKED_TAILS.contains(&head.stored_tail()?).then_some(head)
 }
 
 /// Every framed class-``0x34`` record [`candidate_frames`] leaves out, as
@@ -2850,6 +2857,56 @@ mod tests {
         // The mesh route does not see it, and a wrong tail closes nothing.
         assert!(candidate_frames(&wide_part(&packed_payload(141))).is_empty());
         assert!(decode_exact_surfaces(&wide_part(&packed_payload(140))).is_empty());
+    }
+
+    /// ``(packed, E5)`` records whose lanes have these degrees and
+    /// multiplicities, with no pole at all and a tail of 141 bytes.
+    fn records_without_poles(lanes: [(u8, &[u32]); 2]) -> (Vec<u8>, Vec<u8>) {
+        let (mut packed, mut e5) = (vec![E5_SURFACE_TAG], vec![E5_SURFACE_TAG]);
+        for (degree, mults) in lanes {
+            let count = mults.len() as u32;
+            packed.extend([degree << 2 | 1, 1, 1, 0x08, count as u8, 1]);
+            for value in [degree as u32, 0, 0, count, 0] {
+                e5.extend(value.to_le_bytes());
+            }
+            for blob in [&mut packed, &mut e5] {
+                (0..count).for_each(|i| push_f64(blob, i as f64));
+            }
+            for mult in mults {
+                packed.push(0x38);
+                packed.extend(&mult.to_le_bytes()[..3]);
+                e5.extend(mult.to_le_bytes());
+            }
+        }
+        packed.push(PACKED_POLE_MARKERS[1]);
+        e5.extend(E5_POLE_MARKER_RATIONAL);
+        for blob in [&mut packed, &mut e5] {
+            blob.extend([0u8; 141]);
+        }
+        (packed, e5)
+    }
+
+    #[test]
+    fn multiplicities_that_overflow_the_net_are_refused() {
+        // 2^30 by 2^29 rational poles: 2^64 bytes, which is 0 in 64 bits.
+        let mut v = vec![0xff_ffff; 64];
+        v.push(66);
+        let mut u = vec![0xff_ffff; 32];
+        u.push(34);
+        // 2^17 by 2^10 poles: 2^32 bytes, which is 0 in 32 bits.
+        let (small_v, small_u) = ([65_537; 2], [513; 2]);
+        for (packed, e5) in [
+            records_without_poles([(1, &v), (1, &u)]),
+            records_without_poles([(1, &small_v), (1, &small_u)]),
+            // The sum is below the degree.
+            records_without_poles([(5, &[1, 1]), (1, &[2, 2])]),
+            records_without_poles([(1, &[2, 2]), (5, &[1, 1])]),
+        ] {
+            assert!(parse_packed_surface(&packed, 0, packed.len()).is_none());
+            assert!(parse_e5_surface(&e5, 0, e5.len()).is_none());
+        }
+        let (_packed, e5) = records_without_poles([(1, &[u32::MAX; 2]), (1, &[u32::MAX; 2])]);
+        assert!(parse_e5_surface(&e5, 0, e5.len()).is_none());
     }
 
     #[test]

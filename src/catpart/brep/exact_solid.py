@@ -705,6 +705,12 @@ def _radial_vector(
     return _sub(direction, _scale(axis, axial))
 
 
+#: A side of a patch is one point when it is this much shorter than the other
+#: lane, and its normal is taken this share of the way to the middle.
+SINGULAR_RATIO = 1e-6
+SINGULAR_STEP = 1e-3
+
+
 def _bspline_signed_distance_gradient(
     params: Mapping[str, Any], point: Point, *, span_seeds: bool = False
 ) -> tuple[float, Point]:
@@ -742,16 +748,35 @@ def _bspline_signed_distance_gradient(
     _u, _v, sample, _distance = _spline_surface_nearest(
         params, point, span_seeds=span_seeds
     )
-    derivative_u, derivative_v = _spline_surface_derivatives(
-        params, _u, _v
-    )
-    gradient = _unit(_cross(derivative_u, derivative_v))
+    gradient = _bspline_normal(params, _u, _v)
     if gradient is None:
         raise ExactSolidError(
             "bspline-degenerate",
             "B-spline patch has a singular parameterization",
         )
     return _dot(_sub(point, sample), gradient), gradient
+
+
+def _bspline_normal(params: Mapping[str, Any], u: float, v: float) -> Point | None:
+    """The unit normal of a patch, also on a side that is one point.
+
+    A fillet between two walls that meet ends in a corner: its last section has
+    no length.  There one of the two derivatives is rounding noise, and the
+    normal is the one just inside the patch.
+    """
+    lanes = [params[f"{lane}_knots"] for lane in "uv"]
+    derivatives = _spline_surface_derivatives(params, u, v)
+    lengths = sorted(
+        math.sqrt(_dot(derivative, derivative)) * (float(lane[-1]) - float(lane[0]))
+        for derivative, lane in zip(derivatives, lanes)
+    )
+    if lengths[0] <= SINGULAR_RATIO * lengths[1]:
+        u, v = (
+            at + SINGULAR_STEP * (0.5 * (float(lane[0]) + float(lane[-1])) - at)
+            for at, lane in zip((u, v), lanes)
+        )
+        derivatives = _spline_surface_derivatives(params, u, v)
+    return _unit(_cross(*derivatives))
 
 
 def _signed_distance_gradient(
@@ -2882,6 +2907,16 @@ def _build_edge_curve(
         return curve
 
 
+def _is_extrusion(surface: FaceSurface) -> bool:
+    """Whether a patch is one curve moved along a straight line."""
+    params = surface.params
+    if params.get("u_degree") != 1 or len(params["control_points"]) != 2:
+        return False
+    low, high = params["control_points"]
+    move = _sub(high[0], low[0])
+    return all(_norm(_sub(_sub(b, a), move)) <= 1e-9 for a, b in zip(low, high))
+
+
 def _parameter_lines(params: dict, point: Point) -> Iterator[dict]:
     """The two parameter lines of a B-spline patch through ``point``.
 
@@ -3971,18 +4006,20 @@ def _build_edge_curve_analytic(
             )
     if "B_SPLINE_SURFACE_WITH_KNOTS" in entities:
         # The arc of a rational patch is exact, and on a fillet the patch is
-        # tangent to its neighbour, where the projected spline can drift.
-        circle = _parameter_line_edge(
+        # tangent to its neighbour, where the projected spline can drift.  The
+        # wall of an extrusion ends on its own lines: the profile at each
+        # limit, and the straight lines at both ends of the profile (#861).
+        line = _parameter_line_edge(
             surface_a,
             surface_b,
             points,
             v_start,
             v_end,
             _spline_surface_tolerance(surface_a, surface_b, (v_start, v_end)),
-            circles_only=True,
+            circles_only=not (_is_extrusion(surface_a) or _is_extrusion(surface_b)),
         )
-        if circle is not None:
-            return circle
+        if line is not None:
+            return line
     return _interpolating_curve(
         surface_a, surface_b, points, v_start, v_end
     )

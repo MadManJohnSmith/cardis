@@ -1,0 +1,27 @@
+key,value
+"parts, dyn126-regression-200",193
+"measured, dyn126-regression-200",193
+"exact_ok before, dyn126-regression-200",193
+"exact_ok after, dyn126-regression-200",193
+"lost, dyn126-regression-200",0
+"parts, edge-spline-exceeded",94
+"measured, edge-spline-exceeded",94
+"exact_ok before, edge-spline-exceeded",0
+"exact_ok after, edge-spline-exceeded",14
+"lost, edge-spline-exceeded",0
+"parts, three-faces-or-fewer",66
+"measured, three-faces-or-fewer",60
+"exact_ok before, three-faces-or-fewer",0
+"exact_ok after, three-faces-or-fewer",0
+"lost, three-faces-or-fewer",0
+"parts, other-unfitted-faces",155
+"measured, other-unfitted-faces",155
+"exact_ok before, other-unfitted-faces",0
+"exact_ok after, other-unfitted-faces",1
+"lost, other-unfitted-faces",0
+"parts, touched-exact-parts",14
+"measured, touched-exact-parts",14
+"exact_ok before, touched-exact-parts",14
+"exact_ok after, touched-exact-parts",14
+"lost, touched-exact-parts",0
+"every edge closes now, and rule 3 refuses",8
