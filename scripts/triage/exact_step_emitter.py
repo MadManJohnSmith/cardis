@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import functools
 import importlib.util
 import json
 import mmap
@@ -70,6 +71,11 @@ from catpart.brep.exact_types import (
 from catpart.brep.shell_closure import close_shells
 from catpart.brep.sliver_absorb import absorb_slivers, sliver_reasons
 from catpart.brep.store_face_fallback import fit_unfitted_from_store
+from catpart.brep.stored_surfaces import (
+    StoredSurface,
+    read_stored_surfaces,
+    refine_with_stored_surfaces,
+)
 from catpart.brep.wall_fit import refit_walls
 from catpart.brep.surface_fit import refine_face_groups
 from catpart.geometry.export import export_mesh_with_faces
@@ -100,6 +106,9 @@ ABSORB_SLIVERS_ENV = "CATPART_ABSORB_SLIVERS"
 #: and 658,972 triangles.  475,000 sits between the completed population
 #: and the new timeouts.  ``<= 0`` disables the cap.
 FIT_BUDGET_TRIANGLES = 475_000  # metric-constant: ADR-0006
+
+#: Refusals that a face with the wrong surface, or with none, can cause.
+STORED_SURFACE_RETRY = frozenset({"unfitted-faces", "edge-spline-exceeded"})
 
 
 # ---------------------------------------------------------------------------
@@ -384,6 +393,7 @@ def _emit_from_groups(
     decoded_error: str | None = None,
     store_circles: Sequence[tuple[Sequence[float], float]] = (),
     store_circle_index: Sequence[object] = (),
+    stored_surfaces: Sequence[StoredSurface] = (),
 ) -> tuple[ExactStepExport, list[Triangle]]:
     """Fit, re-index and render already-exported mesh geometry.
 
@@ -416,6 +426,10 @@ def _emit_from_groups(
     the records only on groups the historical ladder left unfitted; when
     it is empty the call is the historical one, so a part without
     decodable bytes behaves exactly as before.
+
+    ``stored_surfaces`` (#1202) are the exact cylinders, cones and tori of
+    the file.  When given, a curved face that lies on one takes it, and only
+    the other faces go to the ladder.
     """
     decoded = tuple(decoded_surfaces)
     budget = (
@@ -494,9 +508,11 @@ def _emit_from_groups(
             tuple(int(index) for index in triangle) for triangle in triangles
         ]
         try:
-            refined, fitted = refine_face_groups(
+            refined, fitted, stored_count = refine_with_stored_surfaces(
                 vertices,
                 groups,
+                stored_surfaces,
+                refine_face_groups,
                 decoded_surfaces=decoded,
                 tol_mm=tol_mm,
                 merge_cosurface=merge_cosurface,
@@ -509,6 +525,8 @@ def _emit_from_groups(
         except Exception as exc:  # noqa: BLE001 - a fit defect is a refusal, not a crash
             return _refusal(f"fit-failed:{type(exc).__name__}: {exc}", base), final_triangles
         base["refined_group_count"] = len(refined)
+        if stored_surfaces:
+            base["stored_surface_groups"] = stored_count
 
         if absorb_slivers_enabled:
             try:
@@ -640,6 +658,7 @@ def _emit_from_groups(
                     decoded_error=decoded_error,
                     store_circles=store_circles,
                     store_circle_index=store_circle_index,
+                    stored_surfaces=stored_surfaces,
                 )
                 if capped.refusal is None:
                     return (
@@ -666,6 +685,7 @@ def emit_exact_step(
     use_decoded_surfaces: bool = True,
     use_store_circles: bool = True,
     use_store_faces: bool = True,
+    use_stored_surfaces: bool = True,
 ) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
     """Emit one CATPart as an exact STEP solid (corpus-runner contract).
 
@@ -691,6 +711,11 @@ def emit_exact_step(
     exact cylinders/cones or as extra fit seeds, gate unchanged); it
     needs ``use_store_circles`` and the A/B arm
     ``emit_exact_step_no_store_faces`` turns it off.
+    ``use_stored_surfaces`` (default on, #1202) runs a part again with the
+    exact surfaces that the file stores when the first run ends in one of
+    :data:`STORED_SURFACE_RETRY`.  The second result counts only when it is
+    not a refusal, and the metadata says how it ended; the A/B arm ``emit_exact_step_no_stored_surfaces`` turns
+    it off.
     """
     if absorb_slivers is None:
         absorb_slivers = _env_absorb_slivers()
@@ -699,6 +724,7 @@ def emit_exact_step(
     decoded_error: str | None = None
     store_circles: tuple[tuple[tuple[float, float, float], float], ...] = ()
     store_circle_index: tuple[object, ...] = ()
+    stored_surfaces: tuple[StoredSurface, ...] = ()
     try:
         with open(path, "rb") as handle:
             data = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
@@ -723,6 +749,13 @@ def emit_exact_step(
                 raise
             except Exception:  # noqa: BLE001 - the index is an optional seed
                 store_circles = ()
+        if use_stored_surfaces:
+            try:
+                stored_surfaces = read_stored_surfaces(data)
+            except TimeoutError:
+                raise
+            except Exception:  # noqa: BLE001 - only the second try needs them
+                stored_surfaces = ()
     except TimeoutError:
         # SIGALRM raised by the runner's per-part cap: let it through.
         raise
@@ -732,7 +765,8 @@ def emit_exact_step(
         if data is not None:
             data.close()
 
-    export, triangle_list = _emit_from_groups(
+    emit = functools.partial(
+        _emit_from_groups,
         vertices,
         triangles,
         groups,
@@ -749,6 +783,18 @@ def emit_exact_step(
         store_circles=store_circles,
         store_circle_index=store_circle_index,
     )
+    export, triangle_list = emit()
+    # A fitted arc is a surface that nobody stored, so the file goes first (#1191).
+    arcs = export.refusal is None and any(
+        export.metadata.get(key, {}).get("groups_replaced") for key in ("wall_fit", "wall_refit")
+    )
+    if stored_surfaces and (arcs or export.refusal in STORED_SURFACE_RETRY):
+        again, again_triangles = emit(stored_surfaces=stored_surfaces)
+        if again.refusal is None and (not arcs or again.metadata.get("stored_surface_groups")):
+            export = _with_metadata(again, {"first_refusal": export.refusal})
+            triangle_list = again_triangles
+        else:
+            export = _with_metadata(export, {"stored_surface_retry": again.refusal})
     vertex_list = [tuple(float(component) for component in vertex) for vertex in vertices]
     return export, vertex_list, triangle_list
 
@@ -768,6 +814,15 @@ def emit_exact_step_no_store_faces(
 ) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
     """A/B 'before' arm for N-428: no store-circle face fallback."""
     kwargs["use_store_faces"] = False
+    return emit_exact_step(path, **kwargs)
+
+
+def emit_exact_step_no_stored_surfaces(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm for #1202: no second try with the stored surfaces."""
+    kwargs["use_stored_surfaces"] = False
     return emit_exact_step(path, **kwargs)
 
 
