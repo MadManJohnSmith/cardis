@@ -703,6 +703,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn899_parameter_lines.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn895_clean_store_dedup.py"
 args = ["--check"]
 corpus_free = true
@@ -738,14 +745,14 @@ seconds = 0.0
 status = "green"
 
 [[check]]
-script = "scripts/triage/build_dyn899_parameter_lines.py"
+script = "scripts/triage/build_dyn903_wide_surfaces.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
 status = "green"
 
 [[check]]
-script = "scripts/triage/build_dyn903_wide_surfaces.py"
+script = "scripts/triage/build_dyn919_whole_streams.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1

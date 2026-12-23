@@ -226,8 +226,9 @@ SPHERE_CLOSED_SEAM = True
 # seeds a long patch (a 40-span harness tube) in the wrong basin, so the
 # projection lands on the far side of the tube and a face whose vertices
 # lie on the patch to 1e-5 mm reads as 16 mm off and is refused as
-# ``unsupported-surface``.  Only that check changes; every other
-# projection keeps the fixed scan.  Off restores it.  A/B switch only.
+# ``unsupported-surface``.  The distance of an edge or corner point has the
+# same defect (#1233), so it uses the seeds too.  Off restores the fixed
+# scan.  A/B switch only.
 BSPLINE_NEAREST_SPAN_SEEDS = True
 
 # The corner residual limit's fit envelope (ADR-0007) also carries the
@@ -789,7 +790,9 @@ def _signed_distance_gradient(
     if surface.entity == "SURFACE_OF_REVOLUTION":
         return _revolution_distance_gradient(surface.params, point)
     if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
-        return _bspline_signed_distance_gradient(surface.params, point)
+        return _bspline_signed_distance_gradient(
+            surface.params, point, span_seeds=BSPLINE_NEAREST_SPAN_SEEDS
+        )
     if surface.entity in {
         "CONICAL_SURFACE",
         "SPHERICAL_SURFACE",

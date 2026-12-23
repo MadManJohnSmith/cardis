@@ -5055,8 +5055,11 @@ def _project_decoded_points(
     max_iterations: int,
     evaluate,
     reject=None,
+    second_look=None,
 ) -> tuple[list[float], dict[Point3, tuple[float, float]]] | None:
     """Project every point on one decoded surface; ``None`` on non-finite.
+
+    ``second_look(point, distance)`` may give a better ``(u, v, distance)``.
 
     ``reject(point, distance, u, v)`` ends the walk with ``None`` at the first
     vertex for which it is true: one vertex off the surface already refuses it.
@@ -5080,6 +5083,8 @@ def _project_decoded_points(
         )
         if not math.isfinite(distance):
             return None
+        if second_look is not None:
+            u, v, distance = second_look(point, distance) or (u, v, distance)
         if reject is not None and reject(point, distance, u, v):
             return None
         distances.append(distance)
@@ -5104,6 +5109,16 @@ def _dense_decoded_match(
     def too_far(_point: Point3, distance: float, _u: float, _v: float) -> bool:
         return distance > tol_mm
 
+    params = _bspline_params(decoded)
+
+    def from_each_span(point: Point3, distance: float):
+        # On a tube that turns by more than half, the scan can end on the
+        # wrong side.  One seed per knot span does not (N-476).
+        if distance <= tol_mm:
+            return None
+        u, v, _on_surface, found = surface_nearest(params, point, span_seeds=True)
+        return (u, v, found) if found < distance else None
+
     subset = (
         points
         if len(points) <= BSPLINE_DENSE_SUBSET_POINTS
@@ -5116,6 +5131,7 @@ def _dense_decoded_match(
         max_iterations=BSPLINE_DENSE_MAX_ITERATIONS,
         evaluate=_dense_evaluate,
         reject=too_far,
+        second_look=from_each_span,
     )
     if probe is None:
         return None
@@ -5129,6 +5145,7 @@ def _dense_decoded_match(
             max_iterations=BSPLINE_DENSE_MAX_ITERATIONS,
             evaluate=_dense_evaluate,
             reject=too_far,
+            second_look=from_each_span,
         )
         if search is None:
             return None
