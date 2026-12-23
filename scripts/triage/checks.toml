@@ -707,6 +707,17 @@ script = "scripts/triage/build_stored_surface_retry.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
+script = "scripts/triage/build_dyn899_parameter_lines.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn903_wide_surfaces.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
 status = "green"
 
 [[check]]
@@ -861,6 +872,13 @@ script = "scripts/triage/check_exact_step_dyn125_csvs.py"
 args = []
 corpus_free = true
 seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/check_exact_step_dyn890_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.2
 status = "green"
 
 [[check]]
@@ -1242,6 +1260,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/dyn890_nested_solids.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/dyn_867_cavity_census.py"
 args = ["--check"]
 corpus_free = false
@@ -1380,6 +1405,14 @@ args = ["--check"]
 corpus_free = false
 seconds = 33.3
 status = "green"
+
+[[check]]
+script = "scripts/triage/n461_bspline_projection_speed.py"
+args = ["--check"]
+corpus_free = false
+seconds = 0.1
+status = "fail"
+note = "FileNotFoundError: [Errno 2] No such file or directory: 'docs/evidence/data/dyn-893-n461-bspline-projection-speed.csv'"
 
 [[check]]
 script = "scripts/triage/n501_tr1700_product_failure.py"
