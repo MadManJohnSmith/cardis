@@ -61,9 +61,9 @@ machine does not have them.
 <!-- dyn-900:result-table:end -->
 
 **`emitted` is not `exact_ok`.** It means that the writer reached its end. Rules 1 to 3 need
-OCCT, which this machine does not have. Two other machines ran the official runner on the first
-54 parts, and the counts are in the pull request. The rows of the official verdict come from
-the comparison with `main`.
+OCCT, which this machine does not have. Three other machines ran the official runner on the
+parts, and the counts are in the pull request. `claude` compared this change with `main`: L2 on
+all Dev and exact STEP on the regression sample are the same.
 
 ## The framed records
 
@@ -108,6 +108,8 @@ first refusal stays.
 - An official rate. It moves only with the owner's run on all Dev.
 - Why each part that stays refused does so. A face on an extrusion or on a NURBS surface has
   no stored surface here.
+- That each facet follows its surface. In `df2ef82709e3` the mesh of some very small round edges is
+  coarse, and a few facets stand across the stored surface. Their vertices are on it.
 - That a part with planar caps has the right shape. The table counts those parts. #1204 has
   the case where a cap turns a hole into a solid.
 - The faces, loops and edges of the framed records (#1203). Only their surfaces are read here.
@@ -124,4 +126,6 @@ first refusal stays.
 - `docs/evidence/data/dyn-900-stored-surface-retry-summary.csv`, the counts of the table
 - `docs/evidence/data/n421-unfitted-parts-shard-*.csv` and
   `docs/evidence/2026-12-22-dyn-882-n429-generic-bspline-fit.md`, the lists of parts
+- `docs/evidence/data/ab-e4ced5a-2c0fdf1-all-dev.csv` and
+  `docs/evidence/data/ab-e4ced5a-2c0fdf1-dyn126-regression-200.csv`, the comparison with `main`
 - Issues #1202, #846
