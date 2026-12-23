@@ -881,33 +881,56 @@ def _numeric_jacobian_generic(
     return jacobian, base
 
 
+def _normal_equations(
+    columns: list[list[float]], residuals: list[float]
+) -> tuple[list[list[float]], list[float]]:
+    """``(J^T J, J^T r)`` from the columns of ``J``."""
+
+    n = len(columns)
+    normal = [[0.0] * n for _ in range(n)]
+    for i, left in enumerate(columns):
+        for j in range(i, n):
+            normal[i][j] = normal[j][i] = sum(map(mul, left, columns[j]))
+    return normal, [sum(map(mul, column, residuals)) for column in columns]
+
+
 def _levenberg_marquardt_generic(
     residual_fn,
     initial: list[float],
     steps: list[float],
     *,
     max_iterations: int = LM_MAX_ITERATIONS,
+    columns_fn=None,
 ) -> tuple[list[float], list[float]] | None:
     """Damped Gauss-Newton / LM on an arbitrary residual vector.
 
     ``residual_fn`` returns ``None`` for a parameter vector outside the
     entity's domain; such a trial is treated as non-improving and the
     damping escalates exactly as a worse cost would.
+
+    ``columns_fn`` gives the exact derivatives, one column for each
+    parameter.  It walks the points once; the central differences used
+    without it walk them twice for each parameter (#872).
     """
 
-    block = _numeric_jacobian_generic(residual_fn, initial, steps)
-    if block is None:
-        return None
-    jacobian, residuals = block
-    cost = sum(value * value for value in residuals)
-    params = list(initial)
-    damping = LM_INITIAL_DAMPING
-    n = len(params)
-    for _ in range(max_iterations):
+    def linearize(params, residuals):
+        """``(J^T J, J^T r, r)`` at ``params``."""
+        if columns_fn is not None:
+            if residuals is None:
+                residuals = residual_fn(params)
+            columns = None if residuals is None else columns_fn(params)
+            if columns is None:
+                return None
+            return *_normal_equations(columns, residuals), residuals
+        block = _numeric_jacobian_generic(residual_fn, params, steps)
+        if block is None:
+            return None
+        rows, residuals = block
+        n = len(params)
         normal = [[0.0] * n for _ in range(n)]
         gradient = [0.0] * n
         for row, residual in enumerate(residuals):
-            values = jacobian[row]
+            values = rows[row]
             for i in range(n):
                 gradient[i] += values[i] * residual
                 for j in range(i, n):
@@ -915,6 +938,17 @@ def _levenberg_marquardt_generic(
         for i in range(n):
             for j in range(i):
                 normal[i][j] = normal[j][i]
+        return normal, gradient, residuals
+
+    block = linearize(initial, None)
+    if block is None:
+        return None
+    normal, gradient, residuals = block
+    cost = sum(value * value for value in residuals)
+    params = list(initial)
+    damping = LM_INITIAL_DAMPING
+    n = len(params)
+    for _ in range(max_iterations):
         if max((abs(value) for value in gradient), default=0.0) <= 1e-15 * max(
             cost, 1.0
         ):
@@ -952,10 +986,10 @@ def _levenberg_marquardt_generic(
             # A stalled cost can only be polished further at full Jacobian
             # price; the fit is already at its numerical floor.
             break
-        next_block = _numeric_jacobian_generic(residual_fn, params, steps)
+        next_block = linearize(params, residuals)
         if next_block is None:
             break
-        jacobian, residuals = next_block
+        normal, gradient, residuals = next_block
     return params, residuals
 
 
@@ -1227,32 +1261,96 @@ def _cylinder_cost(residuals: list[float]) -> float:
     return sum(value * value for value in residuals)
 
 
-def _numeric_jacobian(
+def _axis_frame_products(
+    base_axis: Point3, e1: Point3, e2: Point3, params: list[float]
+) -> tuple[Point3, float, float, float] | None:
+    """``(axis, axis . e1, axis . e2, 1 / length)`` of a tilted axis.
+
+    The first two parameters tilt the axis, ``base + t1 e1 + t2 e2`` before
+    it gets length one.
+    """
+
+    ax = base_axis[0] + params[0] * e1[0] + params[1] * e2[0]
+    ay = base_axis[1] + params[0] * e1[1] + params[1] * e2[1]
+    az = base_axis[2] + params[0] * e1[2] + params[1] * e2[2]
+    length = math.sqrt(ax * ax + ay * ay + az * az)
+    if length <= 0.0:
+        return None
+    inverse = 1.0 / length
+    axis = (ax * inverse, ay * inverse, az * inverse)
+    return axis, _dot(axis, e1), _dot(axis, e2), inverse
+
+
+def _axial_derivatives(
     centered: list[Point3],
     base_axis: Point3,
     e1: Point3,
     e2: Point3,
     params: list[float],
-    steps: list[float],
+):
+    """``(h, rho, w1, w2)`` of each point about the tilted axis.
+
+    ``h`` is the height along the axis, ``rho`` the distance to it and ``w1``,
+    ``w2`` the parts along ``e1`` and ``e2`` of the unit vector from the axis
+    to the point.  With them ``dh/dt1 = rho w1 / L``, ``drho/dt1 = -h w1 / L``,
+    ``dh/du1 = -(a . e1)`` and ``drho/du1 = -w1``.  On the axis ``rho`` has a
+    corner, and ``w`` is zero there, as in a central difference.
+    """
+
+    frame = _axis_frame_products(base_axis, e1, e2, params)
+    if frame is None:
+        return None
+    (ax, ay, az), a1, a2, inverse = frame
+    u1, u2 = params[2], params[3]
+    cx = u1 * e1[0] + u2 * e2[0]
+    cy = u1 * e1[1] + u2 * e2[1]
+    cz = u1 * e1[2] + u2 * e2[2]
+    e1x, e1y, e1z = e1
+    e2x, e2y, e2z = e2
+    sqrt = math.sqrt
+    rows = []
+    append = rows.append
+    for px, py, pz in centered:
+        dx = px - cx
+        dy = py - cy
+        dz = pz - cz
+        h = dx * ax + dy * ay + dz * az
+        rx = dx - h * ax
+        ry = dy - h * ay
+        rz = dz - h * az
+        rho = sqrt(rx * rx + ry * ry + rz * rz)
+        scale = 1.0 / rho if rho > 0.0 else 0.0
+        append(
+            (
+                h,
+                rho,
+                (rx * e1x + ry * e1y + rz * e1z) * scale,
+                (rx * e2x + ry * e2y + rz * e2z) * scale,
+            )
+        )
+    return rows, a1, a2, inverse
+
+
+def _cylinder_columns(
+    centered: list[Point3],
+    base_axis: Point3,
+    e1: Point3,
+    e2: Point3,
+    params: list[float],
 ) -> list[list[float]] | None:
-    n = len(centered)
-    jacobian = [[0.0] * 5 for _ in range(n)]
-    for column in range(5):
-        step = steps[column]
-        high = list(params)
-        low = list(params)
-        high[column] += step
-        low[column] -= step
-        high_block = _cylinder_residuals(centered, base_axis, e1, e2, high)
-        low_block = _cylinder_residuals(centered, base_axis, e1, e2, low)
-        if high_block is None or low_block is None:
-            return None
-        high_residuals = high_block[0]
-        low_residuals = low_block[0]
-        inverse = 1.0 / (2.0 * step)
-        for row in range(n):
-            jacobian[row][column] = (high_residuals[row] - low_residuals[row]) * inverse
-    return jacobian
+    """Derivatives of :func:`_cylinder_residuals`, a column per parameter."""
+
+    block = _axial_derivatives(centered, base_axis, e1, e2, params)
+    if block is None:
+        return None
+    rows, _a1, _a2, inverse = block
+    return [
+        [-h * w1 * inverse for h, _rho, w1, _w2 in rows],
+        [-h * w2 * inverse for h, _rho, _w1, w2 in rows],
+        [-w1 for _h, _rho, w1, _w2 in rows],
+        [-w2 for _h, _rho, _w1, w2 in rows],
+        [-1.0] * len(rows),
+    ]
 
 
 def _levenberg_marquardt(
@@ -1271,27 +1369,12 @@ def _levenberg_marquardt(
     residuals, axis, center = block
     cost = _cylinder_cost(residuals)
     params = list(initial)
-    steps = [1e-7, 1e-7, length_step, length_step, length_step]
     damping = LM_INITIAL_DAMPING
-    n = len(centered)
     for _ in range(LM_MAX_ITERATIONS):
-        jacobian = _numeric_jacobian(
-            centered, base_axis, e1, e2, params, steps
-        )
-        if jacobian is None:
+        columns = _cylinder_columns(centered, base_axis, e1, e2, params)
+        if columns is None:
             break
-        normal = [[0.0] * 5 for _ in range(5)]
-        gradient = [0.0] * 5
-        for row in range(n):
-            residual = residuals[row]
-            row_values = jacobian[row]
-            for i in range(5):
-                gradient[i] += row_values[i] * residual
-                for j in range(i, 5):
-                    normal[i][j] += row_values[i] * row_values[j]
-        for i in range(5):
-            for j in range(i):
-                normal[i][j] = normal[j][i]
+        normal, gradient = _normal_equations(columns, residuals)
         if max((abs(value) for value in gradient), default=0.0) <= 1e-15 * max(
             cost, 1.0
         ):
@@ -2045,6 +2128,32 @@ def _cone_residuals(
     return residuals
 
 
+def _cone_columns(
+    centered: list[Point3],
+    base_axis: Point3,
+    e1: Point3,
+    e2: Point3,
+    params: list[float],
+) -> list[list[float]] | None:
+    """Derivatives of :func:`_cone_residuals`, a column per parameter."""
+
+    block = _axial_derivatives(centered, base_axis, e1, e2, params)
+    if block is None:
+        return None
+    rows, a1, a2, inverse = block
+    radius, semi_angle = params[4], params[5]
+    cosine = math.cos(semi_angle)
+    sine = math.sin(semi_angle)
+    return [
+        [-w1 * inverse * (h * cosine + rho * sine) for h, rho, w1, _w2 in rows],
+        [-w2 * inverse * (h * cosine + rho * sine) for h, rho, _w1, w2 in rows],
+        [a1 * sine - w1 * cosine for _h, _rho, w1, _w2 in rows],
+        [a2 * sine - w2 * cosine for _h, _rho, _w1, w2 in rows],
+        [-cosine] * len(rows),
+        [-(rho - radius) * sine - h * cosine for h, rho, _w1, _w2 in rows],
+    ]
+
+
 def _cone_seed_parameters(
     seed_axis: Point3, points: list[Point3]
 ) -> tuple[Point3, float, float, float] | None:
@@ -2283,6 +2392,9 @@ def _cone_candidate(
             lambda params: _cone_residuals(lm_points, axis_frame, e1, e2, params),
             initial,
             steps,
+            columns_fn=lambda params: _cone_columns(
+                lm_points, axis_frame, e1, e2, params
+            ),
         )
         if refined is None:
             continue
@@ -2885,6 +2997,58 @@ def _torus_residuals(
     return residuals
 
 
+def _torus_columns(
+    centered: list[Point3],
+    base_axis: Point3,
+    e1: Point3,
+    e2: Point3,
+    params: list[float],
+) -> list[list[float]] | None:
+    """Derivatives of :func:`_torus_residuals`, a column per parameter."""
+
+    block = _axial_derivatives(centered, base_axis, e1, e2, params)
+    if block is None:
+        return None
+    rows, a1, a2, inverse = block
+    _t1, _t2, _u1, _u2, h0, major, _minor = params
+    hypot = math.hypot
+    tilt1: list[float] = []
+    tilt2: list[float] = []
+    shift1: list[float] = []
+    shift2: list[float] = []
+    height: list[float] = []
+    ring: list[float] = []
+    for h, rho, w1, w2 in rows:
+        radial = rho - major
+        axial = h - h0
+        tube = hypot(radial, axial) or 1.0
+        radial /= tube
+        axial /= tube
+        turn = (axial * rho - radial * h) * inverse
+        tilt1.append(turn * w1)
+        tilt2.append(turn * w2)
+        shift1.append(-radial * w1 - axial * a1)
+        shift2.append(-radial * w2 - axial * a2)
+        height.append(-axial)
+        ring.append(-radial)
+    return [tilt1, tilt2, shift1, shift2, height, ring, [-1.0] * len(rows)]
+
+
+def _tube_circle_columns(
+    points: list[tuple[float, float]], x0: float, y0: float
+) -> list[list[float]]:
+    """Derivatives of ``hypot(x - x0, y - y0) - r`` by ``x0``, ``y0`` and ``r``."""
+
+    hypot = math.hypot
+    across: list[float] = []
+    along: list[float] = []
+    for x, y in points:
+        distance = hypot(x - x0, y - y0) or 1.0
+        across.append((x0 - x) / distance)
+        along.append((y0 - y) / distance)
+    return [across, along, [-1.0] * len(points)]
+
+
 def _torus_circle_score(
     seed_axis: Point3, points: list[Point3], *, refine: bool = True
 ) -> float | None:
@@ -2932,6 +3096,9 @@ def _torus_circle_score(
         [h0, major, minor],
         [1e-7, 1e-7 * length_scale, 1e-7 * length_scale],
         max_iterations=20,
+        columns_fn=lambda params: _tube_circle_columns(
+            projected, params[0], params[1]
+        ),
     )
     if refined is None:
         return None
@@ -3026,6 +3193,9 @@ def _torus_candidate(
         lambda params: _torus_residuals(lm_points, base_axis, e1, e2, params),
         start,
         steps,
+        columns_fn=lambda params: _torus_columns(
+            lm_points, base_axis, e1, e2, params
+        ),
     )
     if refined is None:
         return None
@@ -3187,6 +3357,9 @@ def _torus_tube_circle_seeds(
             circle,
             [1e-7, 1e-7, 1e-7 * diagonal],
             max_iterations=10,
+            columns_fn=lambda params, uv=uv: _tube_circle_columns(
+                uv, params[0], params[1]
+            ),
         )
         if refined is None:
             continue
