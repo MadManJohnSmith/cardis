@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SEGMENTS = 12
 ORIGIN = (0.0, 0.0, 0.0)
 FRAME = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+#: The same directions, and ``U x V`` points down.
+LEFT = (0.0, 1.0, 0.0, 1.0, 0.0, 0.0)
 UP = (0.0, 0.0, 1.0)
 
 
@@ -44,13 +46,15 @@ def _cylinder(radius: float) -> bytes:
     return _payload(*ORIGIN, *FRAME, radius, 0.0, turn, -9.0, 9.0, 1.0, 1.0)
 
 
-def _cone(angle: float, radius: float, start: float = 0.0) -> bytes:
+def _cone(
+    angle: float, radius: float, start: float = 0.0, frame: tuple[float, ...] = FRAME
+) -> bytes:
     limits = (0.0, 3.0, 0.0, 9.0, 100.0, 1.0, 0.0, start, start + 3.0)
-    return _payload(*ORIGIN, *FRAME, *UP, angle, radius, *limits)
+    return _payload(*ORIGIN, *frame, *UP, angle, radius, *limits)
 
 
-def _torus(major: float, minor: float) -> bytes:
-    return _payload(*ORIGIN, *FRAME, *UP, major, minor, *[0.0] * 11)
+def _torus(major: float, minor: float, frame: tuple[float, ...] = FRAME) -> bytes:
+    return _payload(*ORIGIN, *frame, *UP, major, minor, *[0.0] * 11)
 
 
 def _sphere(radius: float) -> bytes:
@@ -209,6 +213,55 @@ def test_a_cone_from_its_apex_gets_a_radius(monkeypatch) -> None:
     assert cone.params["radius"] == pytest.approx(0.5)
     for height in (0.0, 1.0, 4.0):
         assert cone.distance((0.5 * height, 0.0, height)) == pytest.approx(0.0, abs=1e-12)
+
+
+def test_a_left_handed_frame_opens_along_the_stored_axis(monkeypatch) -> None:
+    cone, torus = _read(
+        monkeypatch,
+        (e5_planar.CONE, _cone(math.atan2(1.0, 0.5), 2.0, frame=LEFT)),
+        (e5_planar.TORUS, _torus(5.0, 1.0, frame=LEFT)),
+    )
+    assert cone.axis == torus.axis == UP
+    assert cone.distance((2.5, 0.0, 1.0)) == pytest.approx(0.0, abs=1e-12)
+    assert cone.distance((2.5, 0.0, -1.0)) > 0.5
+    assert torus.distance((5.0, 0.0, 1.0)) == pytest.approx(0.0, abs=1e-12)
+
+
+@pytest.mark.parametrize("frame", [(1.0, 0.0, 0.0, 0.0, 0.0, 1.0), (1.0, 0.0, 0.0, 0.0, 2.0, 0.0)])
+def test_an_axis_that_is_not_across_the_frame_is_refused(
+    monkeypatch, frame: tuple[float, ...]
+) -> None:
+    records = (
+        (e5_planar.CONE, _cone(1.0, 2.0, frame=frame)),
+        (e5_planar.TORUS, _torus(5.0, 1.0, frame=frame)),
+    )
+    assert _read(monkeypatch, *records) == ()
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        # More than one turn, a scale that is not 1.0, and other numbers.
+        (0.0, 20.0, -9.0, 9.0, 1.0, 1.0),
+        (0.0, 12.0, -9.0, 9.0, 0.75, 1.0),
+        (0.0, 1.0, -9.0, 9.0, 1.0, 3.5e-241, math.nan),
+    ],
+)
+def test_the_end_of_a_cylinder_record_does_not_move_the_cylinder(
+    monkeypatch, tail: tuple[float, ...]
+) -> None:
+    payload = _payload(*ORIGIN, *FRAME, 2.0, *tail)
+    assert e5_planar._cylinder_basis(payload) is None
+    (cylinder,) = _read(monkeypatch, (e5_planar.CYLINDER, payload))
+    assert (cylinder.axis, cylinder.params["radius"]) == (UP, 2.0)
+
+
+@pytest.mark.parametrize("change", [{3: 0.5}, {7: 0.5}, {9: 0.0}, {9: math.nan}])
+def test_a_cylinder_with_another_frame_or_radius_is_refused(monkeypatch, change: dict) -> None:
+    values = [*ORIGIN, *FRAME, 2.0, 0.0, 1.0, -9.0, 9.0, 1.0, 1.0]
+    for index, value in change.items():
+        values[index] = value
+    assert _read(monkeypatch, (e5_planar.CYLINDER, _payload(*values))) == ()
 
 
 @pytest.mark.parametrize("hole", [False, True])
