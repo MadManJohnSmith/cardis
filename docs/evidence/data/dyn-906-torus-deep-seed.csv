@@ -1,3 +1,3 @@
 sha12,face_id,component_id,vertices,facets,plane_max_mm,major_mm,minor_mm,vertices_max_mm,least_turn_deg,facet_middle_max_mm
-96a08dd2f098,14,0,13,11,0.01217,3.499,0.5001,3.963e-05,88.82,0.3984
-9b8fc438a6cc,12,0,13,11,0.01217,3.499,0.5001,3.963e-05,88.82,0.3984
+96a08dd2f098,14,0,13,11,0.01217,3.5,0.5,2.685e-05,89.22,0.3988
+9b8fc438a6cc,12,0,13,11,0.01217,3.5,0.5,2.685e-05,89.22,0.3988
