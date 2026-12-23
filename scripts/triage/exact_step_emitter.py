@@ -74,6 +74,7 @@ from catpart.brep.shell_closure import close_shells
 from catpart.brep.sliver_absorb import absorb_slivers, sliver_reasons
 from catpart.brep.store_face_fallback import fit_unfitted_from_store
 from catpart.brep.stored_extrusions import read_stored_extrusions
+from catpart.brep.stored_revolutions import read_stored_revolutions
 from catpart.brep.stored_surfaces import (
     StoredSurface,
     read_stored_surfaces,
@@ -792,6 +793,7 @@ def emit_exact_step(
                     *read_stored_surfaces(whole),
                     *stored_sweep_surfaces(whole),
                     *read_stored_extrusions(whole),
+                    *read_stored_revolutions(whole),
                 )
             except TimeoutError:
                 raise

@@ -690,8 +690,59 @@ def _span_seed_nearest(
         u, v, distance = _surface_nearest_once(patch, point, seed_u, seed_v)
         if distance < found[0]:
             found = (distance, u, v)
+    if found[0] > SPAN_SEED_RETRY_MM:
+        starts = (found, *seeds[:SPAN_SEED_REFINES])
+        nearer = min(_descend(patch, point, start) for start in starts)
+        # The last digits stay as they were: only another place counts.
+        if nearer[0] < found[0] - SPAN_SEED_RETRY_MM:
+            found = nearer
     distance, u, v = found
     return u, v, distance
+
+
+def _descend(
+    patch: _Patch, point: Point3, found: tuple[float, float, float]
+) -> tuple[float, float, float]:
+    """Damped Gauss-Newton from ``found``: each step ends closer, or there is none.
+
+    ``_surface_nearest_once`` takes at most eight steps and limits both
+    parameters by the longer side of the domain.  On a patch 0.08 by 1500 that
+    can go from border to border and stop off the surface (dyn-918).
+    """
+    evaluate = patch.evaluator()
+    distance, u, v = found
+    damping = 1e-3
+    for _ in range(60):
+        delta = _sub(evaluate(u, v), point)
+        su, sv = patch.derivatives(evaluate, u, v)
+        a, b, c = _dot(su, su), _dot(su, sv), _dot(sv, sv)
+        f1, f2 = _dot(delta, su), _dot(delta, sv)
+        # At a border, a parameter that would go out stays.
+        if (u <= patch.u_low and f1 > 0.0) or (u >= patch.u_high and f1 < 0.0):
+            b = f1 = 0.0
+        if (v <= patch.v_low and f2 > 0.0) or (v >= patch.v_high and f2 < 0.0):
+            b = f2 = 0.0
+        a, c = a * (1.0 + damping), c * (1.0 + damping)
+        determinant = a * c - b * b
+        if determinant <= 0.0:
+            break
+        u_next = u - (f1 * c - f2 * b) / determinant
+        v_next = v - (f2 * a - f1 * b) / determinant
+        u_next = min(patch.u_high, max(patch.u_low, u_next))
+        v_next = min(patch.v_high, max(patch.v_low, v_next))
+        delta = _sub(evaluate(u_next, v_next), point)
+        closer = math.sqrt(_dot(delta, delta))
+        if closer < distance:
+            done = distance - closer <= 1e-12
+            distance, u, v = closer, u_next, v_next
+            damping = max(damping * 0.1, 1e-12)
+            if done:
+                break
+        else:
+            damping *= 10.0
+            if damping > 1e6:
+                break
+    return distance, u, v
 
 
 def surface_nearest(

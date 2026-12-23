@@ -5497,6 +5497,7 @@ def match_decoded_bspline_group(
         return None
     best: tuple[float, float, object, dict[Point3, tuple[float, float]]] | None = None
     rejected: list[tuple[float, _DecodedView]] = []
+    dropped: list[_DecodedView] = []
     # Only the dense retry reads how far a rejected surface is.  Without it, a
     # surface is dropped at its first vertex out of tolerance.
     dense_retry = len(points) <= BSPLINE_DENSE_RETRY_MAX_POINTS and (
@@ -5528,6 +5529,7 @@ def match_decoded_bspline_group(
             reject=None if dense_retry and best is None else off_surface,
         )
         if projected is None:
+            dropped.append(view)
             continue
         distances, positions = projected
         max_mm = _max_abs(distances)
@@ -5540,6 +5542,15 @@ def match_decoded_bspline_group(
             best = (max_mm, rms_mm, view, positions)
     if best is None and rejected:
         best = _dense_decoded_retry(rejected, points, tol_mm, dense_budget)
+    if best is None and len(points) > BSPLINE_DENSE_RETRY_MAX_POINTS:
+        # The coarse scan can end on the wrong turn of a spring.  A surface
+        # that is not the one of the face goes out at the first points of the
+        # subset, so the whole face is projected about once.
+        for view in dropped:
+            match = _dense_decoded_match(view, points, tol_mm)
+            if match is not None:
+                best = (match[0], match[1], view, match[2])
+                break
     if best is None:
         return None
     max_mm, rms_mm, decoded, positions = best
