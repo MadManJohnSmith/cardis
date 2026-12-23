@@ -62,6 +62,12 @@ that does not contain the covered triangle's centroid; records that the
 parser returns in a pass the export later discards count as parsed, not
 emitted; Vulcan is outside Dev and is not read here.
 
+Memory.  Everything after the export works on arrays in blocks: the cover test
+streams its (centroid, triangle) pairs and keeps four flags per triangle.  On
+a part of millions of triangles (#71) that fits in what the export has already
+taken and given back; the export's own peak, about 1 to 1.3 KB per triangle,
+is the limit.
+
 Usage::
 
     PYTHONPATH=src python3 scripts/triage/dyn828_extended_area_census.py \\
@@ -88,6 +94,9 @@ PARTS_CSV = DATA / "dyn-828-extended-parts.csv"
 NOTE = ROOT / "docs/evidence/2026-12-15-dyn-828-extended-area-census.md"
 
 COVER_TOL_MM = 2e-3  # SNAP_MM of scripts/triage/fidelity_level_f.py, unchanged
+BIG_SPAN_CELLS = 4096  # a triangle over more grid cells is matched by its grown AABB
+TRIANGLE_BLOCK = 1 << 18  # triangles handled at once (memory only, never the result)
+PAIR_BLOCK = 1 << 20  # candidate pairs handled at once (memory only)
 EXTENDED_MARKERS = (0x43, 0x45, 0x46, 0x47, 0x4B, 0x4D, 0x4E, 0x4F)
 NORMAL_MARKERS = (0x4B, 0x4D, 0x4E, 0x4F)
 HEADER_LEN = {0x43: 5, 0x45: 5, 0x46: 5, 0x4B: 5, 0x4D: 5, 0x4E: 5, 0x47: 6, 0x4F: 6}
@@ -183,11 +192,15 @@ def counts_form(data, rec) -> str:
 
 
 class _Capture:
-    """Wraps the two extended parsers; records every returned record by offset."""
+    """Wraps the two extended parsers; keeps every returned record's bucket by offset.
+
+    Only the bucket's three terms are kept, not the record: its refs tuple
+    would stay alive through the whole export.
+    """
 
     def __init__(self, composite):
         self.composite = composite
-        self.records: dict[int, object] = {}
+        self.records: dict[int, tuple[int, str, int]] = {}
         self.escaped: set[int] = set()
         self.data = None
         self._orig_parse = composite.parse_extended_facet_records
@@ -196,7 +209,10 @@ class _Capture:
         def parse(*args, **kwargs):
             records, candidates = self._orig_parse(*args, **kwargs)
             for rec in records:
-                self.records.setdefault(rec.offset, rec)
+                if rec.offset not in self.records:
+                    escaped_form = rec.offset in self.escaped
+                    form = "esc" if escaped_form else counts_form(self.data, rec)
+                    self.records[rec.offset] = (rec.marker, form, rec.width)
             return records, candidates
 
         def escaped(*args, **kwargs):
@@ -213,103 +229,190 @@ class _Capture:
         self.data = data
 
     def bucket(self, offset: int) -> str:
-        rec = self.records[offset]
-        form = "esc" if offset in self.escaped else counts_form(self.data, rec)
-        return bucket_name(rec.marker, form, rec.width)
+        marker, form, width = self.records[offset]
+        return bucket_name(marker, "esc" if offset in self.escaped else form, width)
+
+
+def blocks(total: int, size: int):
+    """``slice`` objects of at most ``size`` positions covering ``range(total)``."""
+    for start in range(0, total, size):
+        yield slice(start, min(start + size, total))
 
 
 def tri_geometry(np, V, T):
-    a, b, c = V[T[:, 0]], V[T[:, 1]], V[T[:, 2]]
-    cross = np.cross(b - a, c - a)
-    norm = np.linalg.norm(cross, axis=1)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        unit = cross / norm[:, None]
-    return a, b, c, unit, 0.5 * norm, (a + b + c) / 3.0
+    """Unit normal, area and centroid of every triangle."""
+    m = len(T)
+    unit, area, cen = np.empty((m, 3)), np.empty(m), np.empty((m, 3))
+    for s in blocks(m, TRIANGLE_BLOCK):
+        a, b, c = V[T[s, 0]], V[T[s, 1]], V[T[s, 2]]
+        cross = np.cross(b - a, c - a)
+        norm = np.linalg.norm(cross, axis=1)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            unit[s] = cross / norm[:, None]
+        area[s] = 0.5 * norm
+        cen[s] = (a + b + c) / 3.0
+    return unit, area, cen
 
 
-def cover_pairs(np, a, b, c, unit, area, cen, query, tol, max_span=4096):
-    """Candidate (query triangle, other triangle) pairs sharing a grid cell.
+def coordinate_duplicates(np, V, T):
+    """Per triangle: an earlier one has the same unordered coordinate triple."""
+    order = np.lexsort(V.T)  # compares values, so -0.0 and 0.0 stay together
+    ranked = V[order]
+    fresh = np.ones(len(V), bool)
+    fresh[1:] = (ranked[1:] != ranked[:-1]).any(axis=1)
+    vertex = np.empty(len(V), np.int64)
+    vertex[order] = np.cumsum(fresh)
+    # A NaN coordinate equals nothing, itself included.
+    never = np.isnan(V).any(axis=1)[T].any(axis=1)
+    key = np.sort(vertex[T], axis=1)
+    order = np.lexsort(key.T)  # stable: the earliest position leads its group
+    ranked = key[order]
+    dup = np.zeros(len(T), bool)
+    dup[order[1:]] = (ranked[1:] == ranked[:-1]).all(axis=1)
+    return dup & ~never
 
-    Triangles are registered in every cell their AABB (grown by ``tol``)
-    covers; a query's centroid is looked up in its own cell.  A triangle
-    spanning more than ``max_span`` cells is tested against every query
-    centroid inside its grown AABB instead.  Exact by construction: a
-    centroid within ``tol`` of a triangle lies inside that grown AABB, so in
-    a cell the triangle registered.
+
+def expand_ranges(np, first, count, limit):
+    """Every ``(owner, value)`` with ``value`` in ``first[owner] + range(count[owner])``.
+
+    Yields index arrays of at most ``limit`` entries, splitting an owner when
+    its own range is longer than that.
     """
-    lo = np.minimum(np.minimum(a, b), c) - tol
-    hi = np.maximum(np.maximum(a, b), c) + tol
-    cell = max(float(np.median((hi - lo).max(axis=1))), tol)
-    i0 = np.floor(lo / cell).astype(np.int64)
-    i1 = np.floor(hi / cell).astype(np.int64)
-    dims = i1 - i0 + 1
-    span = dims.prod(axis=1)
-    base = i0.min(axis=0) - 1
-    extent = i1.max(axis=0) - base + 2
-
-    def key(ix, iy, iz):
-        return ((ix - base[0]) * extent[1] + (iy - base[1])) * extent[2] + (iz - base[2])
-
-    small = np.nonzero(span <= max_span)[0]
-    big = np.nonzero((span > max_span) & (area > 0))[0]
-    keys, ids = [], []
-    shape = dims[small]
-    code = (shape[:, 0] * 4097 + shape[:, 1]) * 4097 + shape[:, 2]
-    for u in np.unique(code):
-        sel = small[code == u]
-        dx, dy, dz = dims[sel[0]]
-        ox, oy, oz = (g.ravel() for g in np.meshgrid(
-            np.arange(dx), np.arange(dy), np.arange(dz), indexing="ij"))
-        kx = i0[sel, 0][:, None] + ox[None, :]
-        ky = i0[sel, 1][:, None] + oy[None, :]
-        kz = i0[sel, 2][:, None] + oz[None, :]
-        keys.append(key(kx, ky, kz).ravel())
-        ids.append(np.repeat(sel, len(ox)))
-    pa, pb = [], []
-    qc = np.floor(cen[query] / cell).astype(np.int64)
-    qk = key(qc[:, 0], qc[:, 1], qc[:, 2])
-    if keys:
-        K = np.concatenate(keys)
-        I = np.concatenate(ids)
-        order = np.argsort(K, kind="stable")
-        K, I = K[order], I[order]
-        left = np.searchsorted(K, qk, "left")
-        cnt = np.searchsorted(K, qk, "right") - left
-        total = int(cnt.sum())
-        if total:
-            start = np.repeat(left, cnt)
-            offs = np.arange(total) - np.repeat(np.cumsum(cnt) - cnt, cnt)
-            pa.append(np.repeat(query, cnt))
-            pb.append(I[start + offs])
-    for t in big:
-        inside = np.all((cen[query] >= lo[t]) & (cen[query] <= hi[t]), axis=1)
-        sel = query[inside]
-        if len(sel):
-            pa.append(sel)
-            pb.append(np.full(len(sel), t))
-    if not pa:
-        empty = np.zeros(0, np.int64)
-        return empty, empty
-    return np.concatenate(pa), np.concatenate(pb)
+    ends = np.cumsum(count)
+    total = int(ends[-1]) if len(ends) else 0
+    for s in blocks(total, limit):
+        lo = int(np.searchsorted(ends, s.start, "right"))
+        hi = int(np.searchsorted(ends, s.stop - 1, "right")) + 1
+        start = ends[lo:hi] - count[lo:hi]
+        taken = np.minimum(ends[lo:hi], s.stop) - np.maximum(start, s.start)
+        owner = np.repeat(np.arange(lo, hi), taken)
+        yield owner, first[owner] + np.arange(s.start, s.stop) - np.repeat(start, taken)
 
 
-def covers(np, a, b, c, unit, cen, pa, pb, tol):
+def cover_pairs(np, V, T, area, cen, query, tol, block=TRIANGLE_BLOCK, limit=PAIR_BLOCK):
+    """Blocks of candidate (query triangle, other triangle) pairs of a uniform grid.
+
+    A query's centroid lies in one grid cell; a triangle of positive area is a
+    candidate for every query in a cell its AABB (grown by ``tol``) covers.  A
+    triangle over more than ``BIG_SPAN_CELLS`` cells is a candidate only for
+    the centroids inside that grown AABB.  The cell is the median AABB side.
+
+    Only cells that hold a query are ever listed: the queries are sorted by
+    cell, and a triangle's cells reach them as contiguous ranges, first of x
+    planes, then of (x, y) columns, then of queries along z.  Cells are
+    compared by their rank among the queries' cells, so no key overflows.
+    """
+
+    def bounds(ids):
+        p, q, r = V[T[ids, 0]], V[T[ids, 1]], V[T[ids, 2]]
+        lo = np.minimum(np.minimum(p, q), r) - tol
+        return lo, np.maximum(np.maximum(p, q), r) + tol
+
+    m = len(T)
+    side = np.empty(m)
+    for s in blocks(m, block):
+        lo, hi = bounds(s)
+        side[s] = (hi - lo).max(axis=1)
+    cell = max(float(np.median(side)), tol)
+    del side
+
+    def ranked(values):
+        """The distinct values and each value's rank among them."""
+        return np.unique(values, return_inverse=True)
+
+    planes = np.floor(cen[query] / cell).astype(np.int64)
+    ux, qx = ranked(planes[:, 0])
+    uy, qy = ranked(planes[:, 1])
+    uz, qz = ranked(planes[:, 2])
+    columns, qcol = ranked(qx * len(uy) + qy)
+    cells = qcol * len(uz) + qz
+    order = np.argsort(cells, kind="stable")
+    cells = cells[order]
+    by_cell = query[order]
+    del planes, qx, qy, qz, qcol, order
+
+    solid = np.nonzero(area > 0)[0]
+    for s in blocks(len(solid), block):
+        ids = solid[s]
+        lo, hi = bounds(ids)
+        i0 = np.floor(lo / cell).astype(np.int64)
+        i1 = np.floor(hi / cell).astype(np.int64)
+        big = (i1 - i0 + 1).astype(float).prod(axis=1) > BIG_SPAN_CELLS
+        x0, y0, z0 = (np.searchsorted(u, i0[:, k], "left") for k, u in enumerate((ux, uy, uz)))
+        x1, y1, z1 = (np.searchsorted(u, i1[:, k], "right") for k, u in enumerate((ux, uy, uz)))
+        for tri, x in expand_ranges(np, x0, x1 - x0, limit):
+            left = np.searchsorted(columns, x * len(uy) + y0[tri], "left")
+            right = np.searchsorted(columns, x * len(uy) + y1[tri], "left")
+            for row, column in expand_ranges(np, left, right - left, limit):
+                owner = tri[row]
+                left_z = np.searchsorted(cells, column * len(uz) + z0[owner], "left")
+                right_z = np.searchsorted(cells, column * len(uz) + z1[owner], "left")
+                for hit, position in expand_ranges(np, left_z, right_z - left_z, limit):
+                    local = owner[hit]
+                    pa, pb = by_cell[position], ids[local]
+                    keep = pa != pb
+                    wide = np.nonzero(big[local])[0]
+                    if len(wide):
+                        p, t = cen[pa[wide]], local[wide]
+                        keep[wide] &= np.all((p >= lo[t]) & (p <= hi[t]), axis=1)
+                    if keep.any():
+                        yield pa[keep], pb[keep]
+
+
+def covers(np, V, T, unit, cen, pa, pb, tol):
     """Boolean per pair: the centroid of ``pa`` lies within ``tol`` of ``pb``."""
-    out = np.zeros(len(pa), bool)
-    chunk = 2_000_000
-    for s in range(0, len(pa), chunk):
-        A, B = pa[s : s + chunk], pb[s : s + chunk]
-        nb = unit[B]
-        p = cen[A]
-        d = np.einsum("ij,ij->i", p - a[B], nb)
-        proj = p - d[:, None] * nb
-        ok = np.abs(d) <= tol
-        for u, v in ((a[B], b[B]), (b[B], c[B]), (c[B], a[B])):
-            edge = v - u
-            side = np.einsum("ij,ij->i", np.cross(edge, proj - u), nb)
-            ok &= side >= -tol * np.linalg.norm(edge, axis=1)
-        out[s : s + chunk] = ok
+    corner = V[T[pb, 0]]
+    nb = unit[pb]
+    p = cen[pa]
+    d = np.einsum("ij,ij->i", p - corner, nb)
+    out = np.abs(d) <= tol
+    near = np.nonzero(out)[0]  # few pairs share a plane: test the sides on those
+    nb, a, b, c = nb[near], corner[near], V[T[pb[near], 1]], V[T[pb[near], 2]]
+    proj = p[near] - d[near, None] * nb
+    ok = np.ones(len(near), bool)
+    for u, v in ((a, b), (b, c), (c, a)):
+        edge = v - u
+        side = np.einsum("ij,ij->i", np.cross(edge, proj - u), nb)
+        ok &= side >= -tol * np.linalg.norm(edge, axis=1)
+    out[near] = ok
     return out
+
+
+def cover_flags(np, V, T, fid, unit, area, cen, query, tol, block=TRIANGLE_BLOCK, limit=PAIR_BLOCK):
+    """Per triangle, whether a query centroid is covered by another triangle.
+
+    Four boolean arrays: by another face with the same facing, by another face
+    with the opposite facing, by the same face, and by another face with the
+    same facing at an earlier position.
+    """
+    same, opposite, own, earlier = (np.zeros(len(T), bool) for _ in range(4))
+    if not len(query):
+        return same, opposite, own, earlier
+    for pa, pb in cover_pairs(np, V, T, area, cen, query, tol, block, limit):
+        hit = covers(np, V, T, unit, cen, pa, pb, tol)
+        pa, pb = pa[hit], pb[hit]
+        same_face = fid[pa] == fid[pb]
+        facing = np.einsum("ij,ij->i", unit[pa], unit[pb]) > 0
+        same[pa[~same_face & facing]] = True
+        opposite[pa[~same_face & ~facing]] = True
+        own[pa[same_face]] = True
+        earlier[pa[~same_face & facing & (pb < pa)]] = True
+    return same, opposite, own, earlier
+
+
+def edge_invariants(np, T):
+    """``(manifold, closed)`` of ``catpart.geometry.mesh.mesh_stats``, on an array."""
+    if not len(T):
+        return True, True
+    n = int(T.max()) + 1
+    edges = np.empty(3 * len(T), np.int64)
+    for k, (i, j) in enumerate(((0, 1), (1, 2), (2, 0))):
+        low, high = np.minimum(T[:, i], T[:, j]), np.maximum(T[:, i], T[:, j])
+        edges[k * len(T) : (k + 1) * len(T)] = low * n + high
+    edges.sort()
+    starts = np.nonzero(np.concatenate(([True], edges[1:] != edges[:-1])))[0]
+    uses = np.diff(starts, append=len(edges))
+    return bool((uses <= 2).all()), bool((uses == 2).all())
 
 
 def l2_status(summary_mesh_ok: bool, triangles: int, degenerate: int, bbox_ok: bool) -> str:
@@ -329,7 +432,6 @@ def measure_part(path: Path, capture, np):
     import math
     import mmap
 
-    from catpart.geometry import mesh as meshmod
     from catpart.geometry.export import ExportError, _export_data
     from catpart.fitness.runner import MAX_DEGENERATE_TRIANGLES
 
@@ -372,28 +474,30 @@ def measure_part(path: Path, capture, np):
     }
     if summary is None:
         return part, buckets
+    # The export's lists take several times the arrays: free each once copied.
     V = np.asarray(vertices, dtype=float).reshape(-1, 3)
+    del vertices
     T = np.asarray(triangles, dtype=np.int64).reshape(-1, 3)
+    del triangles
     m = len(T)
     fid = np.asarray(track.tri_face_ids, dtype=np.int64) if m else np.zeros(0, np.int64)
     meta = track.face_meta
-    tri_bucket = [None] * m
+    del track
     face_offset = {}
     for f, info in meta.items():
         mk = info.get("source_marker")
         off = info.get("source_offset")
         if mk is not None and int(mk, 16) in EXTENDED_MARKERS and off in rec_bucket:
             face_offset[f] = off
-    ext = np.zeros(m, bool)
-    for i in range(m):
-        off = face_offset.get(int(fid[i]))
-        if off is not None:
-            ext[i] = True
-            tri_bucket[i] = rec_bucket[off]
-    if m:
-        a, b, c, unit, area, cen = tri_geometry(np, V, T)
-    else:
-        area = np.zeros(0)
+    # Extended triangles in mesh order, and the bucket each belongs to.
+    names = sorted(set(rec_bucket.values()))
+    ext_faces = np.asarray(sorted(face_offset), dtype=np.int64)
+    ext = np.isin(fid, ext_faces)
+    ext_ids = np.nonzero(ext)[0]
+    face_code = np.asarray(
+        [names.index(rec_bucket[face_offset[f]]) for f in ext_faces.tolist()], dtype=np.int64
+    )
+    unit, area, cen = tri_geometry(np, V, T)
     part["triangles"] = m
     part["area"] = float(area.sum())
     bbox = summary["bounding_box"]
@@ -408,34 +512,28 @@ def measure_part(path: Path, capture, np):
         part["closed_after"] = part["closed_before"]
         return part, buckets
 
-    # Coordinate duplicates (the stage-15 identity), earlier position wins.
-    seen = set()
-    dup = np.zeros(m, bool)
-    for i, tri in enumerate(T.tolist()):
-        keyed = tuple(sorted(tuple(V[j].tolist()) for j in tri))
-        if keyed in seen:
-            dup[i] = True
-        else:
-            seen.add(keyed)
+    code = face_code[np.searchsorted(ext_faces, fid[ext_ids])]
 
+    def add(count_key, area_key, flag=None):
+        """Add the flagged extended triangles to their buckets, in mesh order."""
+        ids, codes = ext_ids, code
+        if flag is not None:
+            chosen = flag[ext_ids]
+            ids, codes = ext_ids[chosen], code[chosen]
+        number = np.bincount(codes, minlength=len(names)).tolist()
+        total = np.bincount(codes, weights=area[ids], minlength=len(names)).tolist()
+        for name, n, value in zip(names, number, total):
+            if count_key:
+                buckets[name][count_key] += n
+            buckets[name][area_key] += value
+
+    # Coordinate duplicates (the stage-15 identity), earlier position wins.
+    dup = coordinate_duplicates(np, V, T)
     query = np.nonzero(ext & (area > 0))[0]
-    cov_same = np.zeros(m, bool)
-    cov_opp = np.zeros(m, bool)
-    cov_self = np.zeros(m, bool)
-    cov_earlier = np.zeros(m, bool)
-    if len(query):
-        pa, pb = cover_pairs(np, a, b, c, unit, area, cen, query, COVER_TOL_MM)
-        keep = (pa != pb) & (area[pb] > 0)
-        pa, pb = pa[keep], pb[keep]
-        hit = covers(np, a, b, c, unit, cen, pa, pb, COVER_TOL_MM)
-        pa, pb = pa[hit], pb[hit]
-        same_face = fid[pa] == fid[pb]
-        facing = np.einsum("ij,ij->i", unit[pa], unit[pb]) > 0
-        other = ~same_face
-        cov_same[pa[other & facing]] = True
-        cov_opp[pa[other & ~facing]] = True
-        cov_self[pa[same_face]] = True
-        cov_earlier[pa[other & facing & (pb < pa)]] = True
+    cov_same, cov_opp, cov_self, cov_earlier = cover_flags(
+        np, V, T, fid, unit, area, cen, query, COVER_TOL_MM
+    )
+    del cen, query
 
     # Minority facing against the stored normal (normal-bearing records).
     minority = np.zeros(m, bool)
@@ -462,28 +560,16 @@ def measure_part(path: Path, capture, np):
         minority[idx] = np.where(positive_wins, side < 0, side > 0)
 
     candidate = ext & (cov_earlier | dup)
-    emitted_faces = {}
-    for i in np.nonzero(ext)[0]:
-        name = tri_bucket[i]
-        s = slot(name)
-        ar = float(area[i])
-        s["triangles"] += 1
-        s["area"] += ar
-        if dup[i]:
-            s["dup_triangles"] += 1
-            s["dup_area"] += ar
-        if cov_same[i]:
-            s["cover_other_same_area"] += ar
-        if cov_opp[i] and not cov_same[i]:
-            s["cover_other_opp_area"] += ar
-        if cov_self[i]:
-            s["cover_self_area"] += ar
-        if minority[i]:
-            s["minority_area"] += ar
-        if candidate[i]:
-            s["covered_triangles"] += 1
-            s["covered_area"] += ar
-        emitted_faces.setdefault(name, set()).add(int(fid[i]))
+    add("triangles", "area")
+    add("dup_triangles", "dup_area", dup)
+    add(None, "cover_other_same_area", cov_same)
+    add(None, "cover_other_opp_area", cov_opp & ~cov_same)
+    add(None, "cover_self_area", cov_self)
+    add(None, "minority_area", minority)
+    add("covered_triangles", "covered_area", candidate)
+    emitted_faces: dict[str, set[int]] = {}
+    for f in np.unique(fid[ext_ids]).tolist():
+        emitted_faces.setdefault(rec_bucket[face_offset[f]], set()).add(f)
     for name, faces in emitted_faces.items():
         offsets = {face_offset[f] for f in faces}
         buckets[name]["emitted_records"] += len(offsets)
@@ -497,10 +583,9 @@ def measure_part(path: Path, capture, np):
     part["l2_after"] = part["l2_before"]
     part["closed_after"] = part["closed_before"]
     if candidate.any():
-        before = meshmod.mesh_stats([tuple(t) for t in T.tolist()])
-        kept = [tuple(t) for t in T[~candidate].tolist()]
-        after = meshmod.mesh_stats(kept)
-        if before.closed and not after.closed:
+        manifold_before, closed_before = edge_invariants(np, T)
+        manifold_after, closed_after = edge_invariants(np, T[~candidate])
+        if closed_before and not closed_after:
             # The closure guard: a drop that opens a closed mesh is
             # reverted whole for the part (the stage-15 fail-closed
             # discipline).
@@ -508,16 +593,13 @@ def measure_part(path: Path, capture, np):
             candidate[:] = False
         else:
             part["guard"] = "applied"
-            if before.manifold != summary["mesh"]["manifold"] or before.closed != bool(summary["mesh"]["closed"]):
+            if manifold_before != summary["mesh"]["manifold"] or closed_before != bool(summary["mesh"]["closed"]):
                 part["guard"] = "applied-frame-differs"
-            part["l2_after"] = l2_status(after.manifold, len(kept), 1 if deg_bad else 0, bbox_ok)
-            part["closed_after"] = str(bool(after.closed)).lower()
+            part["l2_after"] = l2_status(manifold_after, m - int(candidate.sum()), 1 if deg_bad else 0, bbox_ok)
+            part["closed_after"] = str(closed_after).lower()
     part["candidate_triangles"] = int(candidate.sum())
     part["candidate_area"] = float(area[candidate].sum())
-    for i in np.nonzero(candidate)[0]:
-        s = buckets[tri_bucket[i]]
-        s["candidate_triangles"] += 1
-        s["candidate_area"] += float(area[i])
+    add("candidate_triangles", "candidate_area", candidate)
     return part, buckets
 
 
@@ -553,6 +635,8 @@ def run(items, jobs: int):
     import multiprocessing
 
     present = [(s, lp, str(p)) for s, lp, p in items]
+    # One part runs here: a pool worker killed for its memory would hang the map.
+    jobs = min(jobs, len(present))
     if jobs > 1:
         with multiprocessing.get_context("fork").Pool(jobs, maxtasksperchild=50) as pool:
             results = pool.map(_work, present, chunksize=4)
@@ -780,13 +864,11 @@ def selftest() -> int:
          [2, 0, 0], [2, 1, 0], [0, 0, 1], [1, 0, 1], [1, 1, 1]], dtype=float
     )
     T = np.array([[0, 1, 2], [0, 2, 3], [0, 2, 1], [1, 4, 5], [6, 7, 8]], dtype=np.int64)
-    a, b, c, unit, area, cen = tri_geometry(np, V, T)
-    query = np.arange(len(T))
-    pa, pb = cover_pairs(np, a, b, c, unit, area, cen, query, COVER_TOL_MM)
-    keep = pa != pb
-    pa, pb = pa[keep], pb[keep]
-    hit = covers(np, a, b, c, unit, cen, pa, pb, COVER_TOL_MM)
-    pairs = set(zip(pa[hit].tolist(), pb[hit].tolist()))
+    unit, area, cen = tri_geometry(np, V, T)
+    pairs = set()
+    for pa, pb in cover_pairs(np, V, T, area, cen, np.arange(len(T)), COVER_TOL_MM):
+        hit = covers(np, V, T, unit, cen, pa, pb, COVER_TOL_MM)
+        pairs.update(zip(pa[hit].tolist(), pb[hit].tolist()))
     if (2, 0) not in pairs or (0, 2) not in pairs:
         failures.append(f"coincident re-listing must cover both ways: {sorted(pairs)}")
     if any(3 in p for p in pairs):
@@ -829,9 +911,10 @@ def main(argv=None) -> int:
             parser.error("--part needs an --out-dir outside docs/evidence/data")
         import hashlib
 
-        items = [
-            (hashlib.sha256(p.read_bytes()).hexdigest()[:12], str(p), p) for p in args.part
-        ]
+        items = []
+        for p in args.part:
+            with p.open("rb") as fh:
+                items.append((hashlib.file_digest(fh, "sha256").hexdigest()[:12], str(p), p))
         part_rows, bucket_rows = run(items, args.jobs)
         args.out_dir.mkdir(parents=True, exist_ok=True)
         (args.out_dir / PARTS_CSV.name).write_text(render_csv(PART_COLUMNS, part_rows), encoding="utf-8")
