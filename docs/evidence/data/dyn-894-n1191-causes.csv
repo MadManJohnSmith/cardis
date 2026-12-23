@@ -1,0 +1,67 @@
+sha12,file,faces,best_max_mm,stored_bspline_max_mm,after_status,after_cause,cause
+0032f87d64e1,SP02_MAQUETTE_VITE.CATPart,,,,emitter_refused,unfitted-faces,not in the face census
+07150c16d32e,SP02_ALPHA5_SEPA2_CAPUCHON.CATPart,,,,emitter_refused,unfitted-faces,not in the face census
+0eff8ecfb84e,_NPart#194287.CATPart,2,0.304163,,emitter_refused,unfitted-faces,large swept or freeform face
+12b5e050903e,SP02_BETA_Moule-Negatif-Coupleur.CATPart,2,0.0504229,0.0138537,emitter_refused,unfitted-faces,freeform face
+152159176ca8,command-backshell-el.CATPart,1,0.010998,,emitter_refused,unfitted-faces,few vertices
+1734e1ea9cfb,SP02_ALPHA_SEPA_PRINCIPALE-3.CATPart,2,0.00115773,,emitter_refused,unfitted-faces,near miss
+18d5ae4f7385,SOD-123_L2.7-W1.6-LS3.7-RD-1~SOD-123_L2.7-W1.6-LS3.7-RD-1~U5Q5.CATPart,2,0.00214238,,emitter_refused,unfitted-faces,near miss
+1adb93005d94,CAATestModifyWeb.CATPart,1,0.5,,emitter_refused,unfitted-faces,freeform face
+1dd645971ef7,SP02_BETA5_SEPA2_PRINCIPALE v10002.CATPart,,,,emitter_refused,unfitted-faces,not in the face census
+2039ff97e18d,SP02_ALPHA5_SEPA2_MINI_RESSORTS.CATPart,2,0.316049,,emitter_refused,unfitted-faces,large swept or freeform face
+20cfea078136,SP02_BETA_POINTE.CATPart,2,0.0639821,0.00147945,emitter_refused,unfitted-faces,a stored B-spline is close
+2513d488f7e3,ALPHA_SEPA_MAIN.CATPart,1,0.0456205,0.00292233,emitter_refused,unfitted-faces,a stored B-spline is close
+2781081834d8,CAATestCreateFlangeSurf.CATPart,1,0.5,,emitter_refused,unfitted-faces,freeform face
+2aa2971373a4,VSSOP-10_L3.0-W3.0-P0.50-LS4.9-BL~VSSOP-10_L3.0-W3.0-H1.1-LS4.9-P0.50~7Q6T.CATPart,2,0.00188526,,emitter_refused,unfitted-faces,near miss
+2f1ab97dcc86,SP02_ALPHA5_SEPA2_CAPUCHON.CATPart,1,0.00101712,0.00298253,emitter_refused,unfitted-faces,near miss
+396a9d79370f,SP02_ALPHA5_SEPA2_PRINCIPALE_1.CATPart,2,0.00117929,0.00224014,emitter_refused,unfitted-faces,near miss
+3ede5b2dcb71,CAASddCreateConnection.CATPart,1,0.00240872,,emitter_refused,unfitted-faces,near miss
+4558990e1366,cachete_soporte.CATPart,,,,not-here,,not measured
+4902c6507a31,CAAGsiStartVolumeForBoolean.CATPart,2,,10.651,emitter_refused,unfitted-faces,large swept or freeform face
+4a32f59c1e63,SOT-23-3_L2.9-W1.6-P1.90-LS2.8-BR~SOT-23-3L_L2.9-W1.6-H1.1-LS2.8-P0.95~U5Q5.CATPart,2,0.00193316,,emitter_refused,unfitted-faces,near miss
+4ae0392d45b1,_NPart#194287.CATPart,3,0.320103,,emitter_refused,unfitted-faces,large swept or freeform face
+52001b6d9409,SP02_BETA5_SEPA2_BAGUE-RETENUE.CATPart,2,0.560205,0.458975,emitter_refused,unfitted-faces,freeform face
+530674d3eb8b,backshell_F.CATPart,,,,emitter_refused,unfitted-faces,not in the face census
+5422569b17b9,SP02_ALPHA_Bague-Vissage-Propu.CATPart,2,0.0216746,,emitter_refused,unfitted-faces,few vertices
+545707b9871a,Test_trappe.CATPart,2,0.0119568,,emitter_refused,unfitted-faces,freeform face
+612c5e7cc729,SOIC-8_L4.9-W3.9-P1.27-LS6.0-BL~SOIC-8_L4.9-W3.9-H1.7-LS6.0-P1.27~U5Q5.CATPart,1,0.00122607,,emitter_refused,unfitted-faces,near miss
+618357053e10,Connector_M.CATPart,2,0.0372644,,emitter_refused,unfitted-faces,few vertices
+626a954f522f,ALPHA_SEPA_RONDELLE_SERVO.CATPart,2,0.0582181,0.151824,emitter_refused,unfitted-faces,freeform face
+65eb023d5fbe,Pointe-Coiffe.CATPart,2,0.11687,0.00522964,emitter_refused,unfitted-faces,a stored B-spline is close
+6e1546981265,Teensy32.CATPart,2,0.0126839,,emitter_refused,unfitted-faces,few vertices
+7e3a4e216954,CAAPriEditSketch.CATPart,1,0.0117864,,emitter_refused,unfitted-faces,few vertices
+7e4cccc888d7,Bloc_ELEC_Etage2.CATPart,3,0.0569897,,emitter_refused,unfitted-faces,freeform face
+802a6207a709,dientes_inferiores_molde.CATPart,2,0.486748,0.0248558,emitter_refused,unfitted-faces,freeform face
+87e4951f7644,SP02_ALPHA5_SEPA2_CAPUCHON.CATPart,1,0.00101712,0.00298253,emitter_refused,unfitted-faces,near miss
+8ecd197d427c,PN-06122000-0836.CATPart,1,0.00688324,,emitter_refused,unfitted-faces,few vertices
+909d3080c8b3,Moule1.CATPart,2,0.187854,0.0624345,emitter_refused,unfitted-faces,large swept or freeform face
+90ac1c72d725,SP02_BETA_VITE.CATPart,,,,emitter_refused,unfitted-faces,not in the face census
+91be66553263,_NPart#194323.CATPart,3,0.328123,1.43802,emitter_refused,unfitted-faces,large swept or freeform face
+9a2f57fa7f66,TSSOP-8_L3.0-W3.0-P0.65-LS4.9-BL~TSSOP-8_L3.0-W3.0-H1.1-LS4.9-P0.65~7Q6T.CATPart,3,0.00211027,,emitter_refused,unfitted-faces,near miss
+a4353b9baacd,UPPER_teeth_&_theethless.CATPart,,,,not-here,,not measured
+a9a564cd2803,SP02_ALPHA5_SEPA2_RESSORT.CATPart,2,0.812072,4.59417,emitter_refused,unfitted-faces,large swept or freeform face
+aa6621da4881,connector_M.CATPart,2,0.0372644,,emitter_refused,unfitted-faces,few vertices
+ac9483aa1f30,dientes_inferiores_paleta.CATPart,2,0.481158,0.00127164,emitter_refused,unfitted-faces,a stored B-spline is close
+adc0b404f024,DB25_Male.CATPart,2,0.0137703,,emitter_refused,unfitted-faces,few vertices
+af30e2dd7605,TUBE_BENDABLE_TVII_d43e6887_12bc_555176dd_4a73.CATPart,2,0.0228555,,emitter_refused,unfitted-faces,few vertices
+b1699b0938d0,LOWER_theethless.CATPart,1,0.301608,0.0478031,emitter_refused,unfitted-faces,large swept or freeform face
+b2456416ab4c,SP02_BETA5_SEPA2_BAGUE-RETENUE.CATPart,3,0.598127,0.753201,emitter_refused,unfitted-faces,freeform face
+b4367e2d05b1,palanca_labios_upper.CATPart,,,,not-here,,not measured
+b5363479da46,KEY-SMD_KMR2XXGXXX~KEY-SMD_5P-L4.2-W2.8-H1.9-LS4.6-P1.6~iaXJ.CATPart,3,0.00240263,,emitter_refused,unfitted-faces,near miss
+b85bbe94d41d,lengua_1.CATPart,,,,not-here,,not measured
+bc21020dffe9,SOT-23-6_L2.9-W1.6-P0.95-LS2.8-BR~SOT-23-6_L2.9-W1.6-H1.5-LS2.8-P0.95~iaXJ.CATPart,3,0.00188527,,emitter_refused,unfitted-faces,near miss
+bdc6c8855f29,SP02_ALPHA5_SEPA2_VIS-SANS-FIN2.CATPart,2,0.547291,,emitter_refused,unfitted-faces,large swept or freeform face
+c3973a6f2407,_NPart#194318.CATPart,2,0.810351,4.66719,emitter_refused,unfitted-faces,large swept or freeform face
+c83d970d5066,LOWER_teeth_&_theethless.CATPart,,,,not-here,,not measured
+c9fdd85256ae,lengua_original.CATPart,,,,not-here,,not measured
+cde4e9407e5f,SP02_ALPHA5_SEPA2_RESSORT.CATPart,2,0.973092,,emitter_refused,unfitted-faces,large swept or freeform face
+d31ea2c17d63,SOT-23-3_L2.9-W1.3-P1.90-LS2.4-BR~SOT-23-3P_L2.9-W1.3-H1.0-LS2.4-P0.95~U5Q5.CATPart,2,0.00193511,,emitter_refused,unfitted-faces,near miss
+d34ca0d8b315,_NPart#194318.CATPart,2,0.979029,4.7908,emitter_refused,unfitted-faces,large swept or freeform face
+dd213a2eb240,Design_Unit_004.CATPart,1,0.00385023,,emitter_refused,unfitted-faces,near miss
+ddb5df3a75c6,Plate_0053.CATPart,2,0.129658,0.00120435,emitter_refused,unfitted-faces,a stored B-spline is close
+ddf10d7f2ccb,UPPER_theethless.CATPart,3,0.176018,0.00113403,emitter_refused,unfitted-faces,a stored B-spline is close
+e39639609006,Tornillo Arduino MEGA M2.5x3.CATPart,2,0.00191614,,emitter_refused,unfitted-faces,near miss
+e8e299f86eea,_NPart#194324.CATPart,3,0.32812,1.43792,emitter_refused,unfitted-faces,large swept or freeform face
+ee8b7579e49f,lengua_7.CATPart,1,0.0254322,0.00106131,emitter_refused,unfitted-faces,a stored B-spline is close
+ef433b07c612,Connector_M.CATPart,2,0.0372644,,emitter_refused,unfitted-faces,few vertices
+ffdbc4f7a256,SOT-23_L2.9-W1.3-P1.90-LS2.4-BR~SOT-23-3P_L2.9-W1.3-H1.0-LS2.4-P0.95~U5Q5.CATPart,3,0.00193941,,emitter_refused,unfitted-faces,near miss

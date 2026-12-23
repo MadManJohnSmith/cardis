@@ -959,11 +959,11 @@ def _barrel_part() -> bytes:
     )
 
 
-def _cone_frustum_part() -> bytes:
+def _cone_frustum_part(height: float = 2.0) -> bytes:
     """Build a cone frustum: two half-cone faces, two disc faces.
 
     Record forms follow the measured class-0xca law: a 185-byte cone
-    surface (origin, axes, half-angle, base radius, angle limits,
+    surface (origin, axes, wall angle, base radius, angle limits,
     slant limits, arc-length scale), 48-byte 0x96 forms on the cone
     (u = angle * scale, v = slant distance), 0x97 arc p-curves on
     the discs, and 0xbf circle curves pairing them.
@@ -983,9 +983,9 @@ def _cone_frustum_part() -> bytes:
             payload += struct.pack("<dI", value, 1)
         return payload
 
-    radius_bottom, radius_top, height = 1.0, 3.0, 2.0
-    half_angle = math.pi / 4.0
-    slant_top = height / math.cos(half_angle)
+    radius_bottom, radius_top = 1.0, 3.0
+    wall_angle = math.atan2(height, radius_top - radius_bottom)
+    slant_top = height / math.sin(wall_angle)
     scale = 1.75
     vertex_a, vertex_b, vertex_c, vertex_d = alloc(), alloc(), alloc(), alloc()
     cone_id = alloc()
@@ -1002,7 +1002,7 @@ def _cone_frustum_part() -> bytes:
         0.0,
         0.0,
         1.0,
-        half_angle,
+        wall_angle,
         radius_bottom,
         0.0,
         2.0 * math.pi,
@@ -1728,14 +1728,14 @@ def _ellipse98_payload(
     centre: tuple[float, float],
     semi_a: float,
     semi_b: float,
-    theta0: float,
+    tilt: float,
 ) -> bytes:
     total = 2.0 * math.pi * math.hypot(semi_a, semi_b)
     return (
         _refs((surface_id,))
         + struct.pack("<2d", *centre)
         + struct.pack("<2I", 1, 1)
-        + struct.pack("<3d", semi_a, semi_b, theta0)
+        + struct.pack("<3d", semi_a, semi_b, tilt)
         + struct.pack("<d", 0.0)
         + struct.pack("<2d", total, 1.0)
     )
@@ -1743,7 +1743,7 @@ def _ellipse98_payload(
 
 def test_ellipse98_and_extruded_d2_surface_evaluate_the_measured_law() -> None:
     # Mirrors the ContouringInstance rim: ellipse centre (50, -40),
-    # semi-axes 30/20, theta0 = pi, extruded along +z by v in [0, 20].
+    # semi-axes 30/20, tilt = pi, extruded along +z by v in [0, 20].
     plane_id, ellipse_id, curve_id, d2_id = 10, 11, 12, 13
     total = 2.0 * math.pi * math.hypot(30.0, 20.0)
     plane_record = (e5_planar.PLANE, _plane121_payload())

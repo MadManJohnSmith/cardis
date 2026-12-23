@@ -64,6 +64,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from operator import mul
 
 from catpart.geometry.surface import evaluate as _evaluate_surface
 from catpart.brep.revolution import (
@@ -423,6 +424,8 @@ _UNSET = object()
 _GROUP_TRIANGLES_CACHE: tuple[object, object, list, list] | None = None
 #: One-entry (triangles, points) cache for _unique_points.
 _UNIQUE_POINTS_CACHE: tuple[object, list] | None = None
+#: One-entry (points, {(tol, torus): proof}) cache for _excludes_implicit.
+_IMPLICIT_CACHE: tuple[object, dict] | None = None
 #: One-entry (points, triangles, geometry) cache for _plane_geometry.
 _PLANE_GEOMETRY_CACHE: tuple[object, object, object] | None = None
 
@@ -632,6 +635,85 @@ def _rms(values: list[float]) -> float:
     if not values:
         return 0.0
     return math.sqrt(sum(value * value for value in values) / len(values))
+
+
+def _excludes_implicit(
+    points: list[Point3], tol_mm: float, *, torus: bool = False
+) -> bool:
+    """Whether no quadric, or no torus, is within ``tol_mm`` of every point.
+
+    It is a proof: ``True`` means that the fit cannot pass, ``False`` says
+    nothing.  Most of the time of the fits goes to freeform faces, where each
+    seed runs to its end only to fail (#872).
+
+    The points move to a ball of radius one, where ``tol_mm`` is ``delta``.
+    There a cylinder, a cone and a sphere are zeros of the ten monomials up to
+    degree two; a torus needs ``r2 x``, ``r2 y``, ``r2 z`` and ``r2 r2`` too.
+    With coefficients of length one, a form changes between a point and its
+    foot on the surface by at most ``delta`` times the length of the gradients
+    of all its monomials.  Each row is divided by that length.  So points
+    inside ``tol_mm`` give a mean square of at most ``delta ** 2``, and their
+    matrix of moments has an eigenvalue that is not above it.  The matrix
+    minus that bound has a Cholesky factor only when no eigenvalue is.
+    """
+
+    global _IMPLICIT_CACHE
+    if _IMPLICIT_CACHE is None or _IMPLICIT_CACHE[0] is not points:
+        _IMPLICIT_CACHE = (points, {})
+    known = _IMPLICIT_CACHE[1]
+    key = (tol_mm, torus)
+    if key not in known:
+        known[key] = _implicit_proof(points, tol_mm, torus)
+    return known[key]
+
+
+def _implicit_proof(points: list[Point3], tol_mm: float, torus: bool) -> bool:
+    if len(points) < (14 if torus else 10):
+        return False
+    center = tuple(
+        (min(values) + max(values)) / 2.0 for values in zip(*points)
+    )
+    size = max(math.dist(point, center) for point in points)
+    if tol_mm <= 0.0 or size <= 100.0 * tol_mm:
+        return False
+    delta = tol_mm / size
+    cx, cy, cz = center
+    rows = []
+    for px, py, pz in points:
+        x, y, z = (px - cx) / size, (py - cy) / size, (pz - cz) / size
+        square = x * x + y * y + z * z
+        reach = (math.sqrt(square) + delta) ** 2
+        slope = 6.0 * reach + 3.0
+        if torus:
+            slope += reach * reach * (11.0 + 16.0 * reach)
+        w = 1.0 / math.sqrt(slope)
+        row = (
+            w, w * x, w * y, w * z,
+            w * x * x, w * y * y, w * z * z, w * x * y, w * y * z, w * z * x,
+        )
+        if torus:
+            t = w * square
+            row += (t * x, t * y, t * z, t * square)
+        rows.append(row)
+    columns = list(zip(*rows))
+    # The margin is far above the rounding of moments that are about one.
+    bound = 1.01 * delta * delta + 1e-13
+    lower: list[list[float]] = []
+    for i, left in enumerate(columns):
+        row = []
+        for j in range(i + 1):
+            value = sum(map(mul, left, columns[j])) / len(points)
+            if i == j:
+                value -= bound
+            value -= sum(map(mul, row, lower[j] if j < i else row))
+            if i == j:
+                if value <= 1e-15:
+                    return False
+                row.append(math.sqrt(value))
+            else:
+                row.append(value / lower[j][j])
+        lower.append(row)
+    return True
 
 
 def _representative_subset(
@@ -1689,6 +1771,8 @@ def fit_cylinder_group(
     points = _unique_points(triangles)
     if len(points) < 3:
         return None
+    if _excludes_implicit(points, tol_mm):
+        return None
     centroid = _centroid(points)
     centered = [_sub(point, centroid) for point in points]
     lm_points = (
@@ -2361,6 +2445,8 @@ def fit_cone_group(
     points = _unique_points(triangles)
     if len(points) < CONE_MIN_POINTS:
         return None
+    if _excludes_implicit(points, tol_mm):
+        return None
     centroid = _centroid(points)
     centered = [_sub(point, centroid) for point in points]
     lm_points = (
@@ -2609,6 +2695,8 @@ def fit_sphere_group(
     triangles, _refs = _group_triangles(vertices, group)
     points = _unique_points(triangles)
     if len(points) < SPHERE_MIN_POINTS:
+        return None
+    if _excludes_implicit(points, tol_mm):
         return None
     centroid = _centroid(points)
     centered = [_sub(point, centroid) for point in points]
@@ -3375,6 +3463,8 @@ def fit_torus_group(
     triangles, _refs = _group_triangles(vertices, group)
     points = _unique_points(triangles)
     if len(points) < TORUS_MIN_POINTS:
+        return None
+    if _excludes_implicit(points, tol_mm, torus=True):
         return None
     centroid = _centroid(points)
     centered = [_sub(point, centroid) for point in points]
