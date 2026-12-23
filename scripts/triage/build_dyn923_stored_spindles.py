@@ -30,6 +30,8 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts/triage")]
 
 import exact_step_emitter as emitter  # noqa: E402
 
+from catpart.stream_pieces import in_one_piece  # noqa: E402
+
 MANIFEST = ROOT / "manifests/corpus-manifest.csv"
 NOTE = ROOT / "docs/evidence/2026-12-23-dyn-923-stored-spindles.md"
 CSV = ROOT / "docs/evidence/data/dyn-923-stored-spindles.csv"
@@ -43,7 +45,7 @@ PART_LIMIT_S = 300
 def _measure_part(job: tuple[str, Path]) -> dict[str, str]:
     sha12, path = job
     row = dict.fromkeys(FIELDS, "") | {"sha12": sha12}
-    row["records"] = str(len(emitter.read_stored_spindles(path.read_bytes())))
+    row["records"] = str(len(emitter.read_stored_spindles(in_one_piece(path.read_bytes()))))
     row["before"] = _emit(path, spindles=False)[0]
     row["after"], faces = _emit(path, spindles=True)
     if row["after"] == "emitted":

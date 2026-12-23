@@ -340,6 +340,46 @@ def test_plane_cone_circle_edge() -> None:
     assert edge.semi_axis_2 == pytest.approx(5.0, abs=1e-9)
 
 
+def test_a_closed_circle_runs_the_way_its_chain_runs() -> None:
+    # In rod_3d.CATPart two such circles share a wire with two arcs.  With
+    # one fixed direction OCCT turned the arcs, and the volume was negative.
+    ring = _ring(5.0, 0.0)
+    ends = (ring[0], ring[-1])
+    senses = []
+    for chain in (ring, ring[::-1]):
+        edge = _build_edge_curve(_plane(), _cone(), chain, *ends)
+        assert edge.kind == "CIRCLE" and edge.closed
+        assert edge.axis is not None
+        first = tuple(b - a for a, b in zip(edge.center, chain[0]))
+        second = tuple(b - a for a, b in zip(edge.center, chain[1]))
+        turn = sum(
+            component * axis
+            for component, axis in zip(
+                (
+                    first[1] * second[2] - first[2] * second[1],
+                    first[2] * second[0] - first[0] * second[2],
+                    first[0] * second[1] - first[1] * second[0],
+                ),
+                edge.axis,
+            )
+        )
+        assert edge.same_sense is (turn > 0.0)
+        senses.append(edge.same_sense)
+    assert senses[0] is not senses[1]
+
+
+def test_a_chain_that_does_not_go_once_around_keeps_the_direction_of_the_axis() -> None:
+    # With more than half a turn between two points, the points do not say the
+    # direction.  Rounding must not choose it.
+    ring = [
+        (5.0 * math.cos(angle), 5.0 * math.sin(angle), 0.0)
+        for angle in (math.radians(degrees) for degrees in (0.0, 30.0, 60.0, 0.0))
+    ]
+    for chain in (ring, ring[::-1]):
+        edge = _build_edge_curve(_plane(), _cone(), chain, ring[0], ring[-1])
+        assert edge.closed and edge.same_sense is True
+
+
 def test_plane_cone_ellipse_edge() -> None:
     semi_angle = math.radians(30.0)
     tangent = math.tan(semi_angle)
