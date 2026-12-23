@@ -383,13 +383,20 @@ def _tip(
     return nearest if math.dist(vertices[nearest], apex) <= tol_mm else None
 
 
+def _rim(group: FaceGroup, tip: int) -> set[int]:
+    """The vertices that a mesh edge of the group joins to ``tip``."""
+    return {v for triangle in group.triangles if tip in triangle for v in triangle} - {
+        tip
+    }
+
+
 def _join_tips(
     vertices: Sequence[Sequence[float]],
     groups: Sequence[FaceGroup],
     exact: dict[Any, FaceSurface],
     tol_mm: float,
 ) -> tuple[FaceGroup, ...]:
-    """The groups, with the halves of one cone that meet at its apex as one.
+    """The groups, with the halves of one cone that share an edge to its apex as one.
 
     The edge between two such halves goes up to the apex and down the other
     side, so it is no smooth curve and the writer refuses it (#1259).  The
@@ -407,6 +414,8 @@ def _join_tips(
                 and group.component_id == other.component_id
                 and surface.params == cone.params
                 and surface.same_sense == cone.same_sense
+                # Two sectors that only touch at the apex are two faces.
+                and _rim(group, tip) & _rim(other, tip)
             ):
                 whole = dataclasses.replace(
                     other, triangles=(*other.triangles, *group.triangles)
