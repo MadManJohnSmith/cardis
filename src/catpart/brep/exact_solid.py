@@ -213,6 +213,16 @@ CONE_APEX_TOLERANCE_MM = 1.0e-6  # metric-constant: ADR-0006
 # so the face is now emitted.  True restores the refusal (A/B switch only).
 CONE_APEX_REFUSE_INTERIOR = False
 
+# N-443 (#860): a sphere is placed on the first of these axes, unless a loop is
+# nearer to one of its poles than this share of the radius.
+SPHERE_AXES = (
+    (0.0, 0.0, 1.0),
+    (1.0, 0.0, 0.0),
+    (0.0, 1.0, 0.0),
+    (0.6, 0.48, 0.64),
+)
+SPHERE_POLE_CLEARANCE = 0.1
+
 # N-473 (#877): a closed sphere (one SPHERICAL_SURFACE face with no mesh
 # boundary, a ball) is emitted the way OpenCASCADE writes one: a single
 # EDGE_LOOP of the meridian seam (a half CIRCLE from the south pole to the
@@ -933,6 +943,12 @@ _CORNER_ARITHMETIC_ULPS = 32.0  # metric-constant: ADR-0007
 CORNER_REFIT_RESIDUAL_ULPS = 1.0  # metric-constant: ADR-0007
 
 
+#: Sine of the largest angle between a cylinder's axis and a plane that is
+#: read as touching it.  A gate on which solve runs, not a tolerance: the
+#: corner still has to meet the ADR-0007 budgets.
+TANGENT_CORNER_ANGLE_TOL = 1e-6
+
+
 def _float32_ulp(magnitude: float) -> float:
     """The float32 spacing at ``|magnitude|`` (subnormal-safe)."""
     magnitude = abs(magnitude)
@@ -1052,6 +1068,72 @@ def _solve_corner(
     return _CornerSolve(
         candidate.point, residual, seed_residual, shift, candidate.rank
     )
+
+
+def _tangent_line_plane(first: FaceSurface, second: FaceSurface) -> FaceSurface | None:
+    """The plane that cuts ``first`` and ``second`` in their line of contact.
+
+    A plane and a cylinder that touch along a line have the same normal
+    there, so the two of them do not say where the corner is across that
+    line.  The plane through the axis, along the common normal, does.
+    """
+    if first.entity == "CYLINDRICAL_SURFACE":
+        first, second = second, first
+    if first.entity != "PLANE" or second.entity != "CYLINDRICAL_SURFACE":
+        return None
+    normal, _offset = _plane_equation(first)
+    axis = _unit(second.params["axis"])
+    center = _point(second.params["origin"])
+    across = _cross(axis, normal)
+    if abs(_dot(axis, normal)) > TANGENT_CORNER_ANGLE_TOL:
+        return None
+    height = abs(_signed_distance_gradient(first, center)[0])
+    slack = _corner_residual_limit((first, second), center)
+    if abs(height - float(second.params["radius"])) > slack:
+        return None
+    return FaceSurface(
+        entity="PLANE",
+        params={"origin": center, "normal": _unit(across)},
+        same_sense=True,
+        provenance="fitted",
+        rms_mm=0.0,
+        max_mm=0.0,
+    )
+
+
+def _solve_tangent_corner(
+    usual: _CornerSolve,
+    surfaces: Sequence[FaceSurface],
+    seed: Point,
+    corner: int,
+    shift_limit: float,
+    residual_limit: float,
+) -> _CornerSolve:
+    """Put a corner on the line where a plane touches a cylinder.
+
+    Left where the mesh has it, the corner is some 1e-5 mm past that line.
+    An arc that ends there folds back over the straight edge, and OCCT
+    reads a wire that crosses itself.  The ``usual`` solve stays when its
+    surfaces fix the corner already, when there is no such line, and when
+    the new point breaks a budget on the real surfaces.
+    """
+    if usual.rank >= 3:
+        return usual
+    for index, first in enumerate(surfaces):
+        for second in surfaces[index + 1 :]:
+            plane = _tangent_line_plane(first, second)
+            if plane is None:
+                continue
+            solved = _solve_corner((*surfaces, plane), seed, corner)
+            if solved.failure is not None or solved.shift_mm > shift_limit:
+                continue
+            on_line = abs(_signed_distance_gradient(plane, solved.point)[0])
+            residual = max(
+                abs(value) for value in _surface_residuals(surfaces, solved.point)
+            )
+            if residual <= residual_limit and on_line <= residual_limit:
+                return dataclasses.replace(solved, residual_mm=residual)
+    return usual
 
 
 def _accept_corner_refit(
@@ -2723,6 +2805,40 @@ def _periodic_analytic_edge(
     )
 
 
+def _with_closed_conic_sense(
+    curve: EdgeCurveGeometry, points: Sequence[Point]
+) -> EdgeCurveGeometry:
+    """Give a full circle or ellipse the direction in which its chain runs.
+
+    The start and the end of a closed edge are one vertex, so the vertices
+    do not say which way round it goes.  Where such an edge is a whole wire,
+    OCCT turns the wire itself.  In a wire with other edges it cannot, and it
+    turns the arcs instead: the face then covers the wrong side of them.
+    """
+    if not curve.closed or curve.kind not in {"CIRCLE", "ELLIPSE"}:
+        return curve
+    if curve.center is None or curve.axis is None or curve.reference is None:
+        return curve
+    ellipse = curve.kind == "ELLIPSE"
+    angles = [
+        _angular_parameter(
+            point,
+            curve.center,
+            curve.axis,
+            curve.reference,
+            curve.semi_axis_1 if ellipse else None,
+            curve.semi_axis_2 if ellipse else None,
+        )
+        for point in points
+    ]
+    unwrapped = _unwrapped_angles(angles)
+    turn = unwrapped[-1] - unwrapped[0] if len(unwrapped) >= 4 else 0.0
+    if abs(abs(turn) - 2.0 * math.pi) > 1e-3:
+        # The points do not go once around: they do not say the direction.
+        return curve
+    return dataclasses.replace(curve, same_sense=turn > 0.0)
+
+
 def _build_edge_curve(
     surface_a: FaceSurface,
     surface_b: FaceSurface,
@@ -2742,8 +2858,11 @@ def _build_edge_curve(
     ladder already builds therefore keeps its exact geometry.
     """
     try:
-        return _build_edge_curve_ladder(
-            surface_a, surface_b, chain_points, v_start, v_end
+        return _with_closed_conic_sense(
+            _build_edge_curve_ladder(
+                surface_a, surface_b, chain_points, v_start, v_end
+            ),
+            chain_points,
         )
     except ExactSolidError as error:
         if error.refusal != "edge-spline-exceeded":
@@ -5306,7 +5425,14 @@ def build_shell_topology(
                 rank=len(rows),
             )
         else:
-            solved = _solve_corner(surfaces, seed, corner)
+            solved = _solve_tangent_corner(
+                _solve_corner(surfaces, seed, corner),
+                surfaces,
+                seed,
+                corner,
+                shift_limit,
+                residual_limit,
+            )
         solution, refusal, action = _accept_corner_refit(
             solved, seed, shift_limit, residual_limit
         )
@@ -5779,8 +5905,48 @@ def _seam_reference(face: FaceTopology, topology: ShellTopology) -> Point | None
     return None
 
 
+def _segment_distance(point: Point, start: Point, end: Point) -> float:
+    span = _sub(end, start)
+    length = _dot(span, span)
+    share = _dot(_sub(point, start), span) / length if length > 0.0 else 0.0
+    return _norm(_sub(point, _add(start, _scale(span, min(1.0, max(0.0, share))))))
+
+
+def _sphere_axis(face: FaceTopology, topology: ShellTopology) -> Point:
+    """The placement axis of a sphere: +Z, unless a loop runs near its poles.
+
+    Any axis gives the same sphere, but OCCT can fill the wrong side of a loop
+    that crosses a pole.  Then the axis with its poles farthest from the loops
+    is used.
+    """
+
+    if face.surface.entity != "SPHERICAL_SURFACE" or not face.loops:
+        return SPHERE_AXES[0]
+    center, radius = _sphere_equation(face.surface)
+    chains = [
+        [topology.positions[vertex] for vertex in (*loop.vertices, loop.vertices[0])]
+        for loop in face.loops
+    ]
+
+    def clearance(axis: Point) -> float:
+        poles = (_add(center, _scale(axis, sign * radius)) for sign in (1.0, -1.0))
+        return min(
+            _segment_distance(pole, start, end)
+            for pole in poles
+            for chain in chains
+            for start, end in zip(chain, chain[1:])
+        )
+
+    if clearance(SPHERE_AXES[0]) > SPHERE_POLE_CLEARANCE * radius:
+        return SPHERE_AXES[0]
+    return max(SPHERE_AXES, key=clearance)
+
+
 def _emit_surface(
-    writer: _Writer, surface: FaceSurface, seam: Point | None = None
+    writer: _Writer,
+    surface: FaceSurface,
+    seam: Point | None = None,
+    sphere_axis: Point = SPHERE_AXES[0],
 ) -> str:
     """Emit the surface of one ``ADVANCED_FACE``.
 
@@ -5819,9 +5985,8 @@ def _emit_surface(
         )
     if surface.entity == "SPHERICAL_SURFACE":
         center, radius = _sphere_equation(surface)
-        # Any placement axis is a valid sphere parameterization; +Z keeps
-        # the emitted file deterministic and matches the loop classifier.
-        placement = _emit_placement(writer, center, (0.0, 0.0, 1.0))
+        # Any placement axis is a valid sphere parameterization.
+        placement = _emit_placement(writer, center, sphere_axis)
         return writer.add(
             "SPHERICAL_SURFACE",
             f"SPHERICAL_SURFACE('',{placement},{_real(radius)})",
@@ -6112,7 +6277,10 @@ def _emit_shell(
     face_refs: list[str] = []
     for face in topology.faces:
         surface_ref = _emit_surface(
-            writer, face.surface, _seam_reference(face, topology)
+            writer,
+            face.surface,
+            _seam_reference(face, topology),
+            _sphere_axis(face, topology),
         )
         bounds: list[str] = []
         if not face.loops and face.surface.entity == "SPHERICAL_SURFACE":
