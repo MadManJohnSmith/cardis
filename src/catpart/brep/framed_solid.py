@@ -30,10 +30,16 @@ from __future__ import annotations
 import struct
 from collections.abc import Callable, Sequence
 
-from catpart.brep import framed_sweeps
 from catpart.brep.stored_extrusions import _counted_lane, _framed_plane, _runs
-from catpart.brep.stored_solid import MADE_SURFACES, Store, Unread, _lump_edges, _shown_bodies, _Writer
-from catpart.brep.stored_surfaces import _compact_cylinder
+from catpart.brep.stored_solid import (
+    MADE_SURFACES,
+    Store,
+    Unread,
+    _lump_edges,
+    _shown_bodies,
+    _Writer,
+    swept_limits,
+)
 from catpart.brep.stored_topology import (
     BODY,
     CELL,
@@ -46,12 +52,13 @@ from catpart.brep.stored_topology import (
     compact,
     references,
 )
-from catpart.geometry import e5_planar
 from catpart.stream_pieces import in_one_piece
 
 CURVE = 0x1BF
 PARAMETER = 0x0E
 _EDGE, _LINE, _PARAMETER = 0x5E, 0x18, 0x06
+#: The E5 class of a curve that is the forms it has on its faces.
+_CURVE = 0x1BF
 #: Framed class -> E5 class, for the records that a solid is made of.
 E5_CLASS = {
     0x5B: BODY,
@@ -81,10 +88,10 @@ E5_CLASS = {
     0x2D: 0xD3,
     0x2E: 0xD4,
     0x30: 0xD6,
-    0x32: 0xE7,
+    0x32: 0xD8,
     0x34: 0xE7,
     0x37: 0xF1,
-    0x39: 0xE7,
+    0x39: 0xF3,
     0x3B: 0xD4,
 }
 #: The classes with no count before their references, in the form with positions.
@@ -264,6 +271,8 @@ def _extent(records: Records, place: int) -> tuple[float, ...] | None:
         return struct.unpack_from("<4d", payload, 73)
     if record_class == 0xC9 and len(payload) >= 113:
         return struct.unpack_from("<4d", payload, 81)
+    if record_class in (0xD8, 0xF3):
+        return swept_limits(record_class, payload)
     if record_class == 0xE7:
         found, at = [], 1
         for _ in range(2):
@@ -354,7 +363,7 @@ def _short_conic(tail: bytes, count: int) -> bytes | None:
             return head + struct.pack("<d", 1.0) + tail[-8:]
         if one == 0 and rest == 17:
             return head + tail[end + 1 :]
-        if rest == 16 and tail[end : end + 8] == struct.pack("<d", 1.0):
+        if rest == 16 and abs(struct.unpack_from("<d", tail, end)[0] - 1.0) <= 1e-9:
             return head + tail[end:]
     return None
 
@@ -420,8 +429,8 @@ def _usual(degree: int, count: int) -> tuple[int, ...]:
 
 def _spline_form(_count: int, tail: bytes, by_id: bool) -> bytes | None:
     """A curve of degree 5 with its values and derivatives at the knots."""
-    if by_id and e5_planar._spline_a0(_named((0,)) + tail) is not None:
-        return tail
+    if by_id and tail[:12] == struct.pack("<3I", 5, 0, 0) and len(tail) % 60 in (42, 44):
+        return tail[: len(tail) // 60 * 60 + 42]
     lane = _lane(tail, 0, by_id)
     if lane is None:
         return None
@@ -454,12 +463,12 @@ def _pole_form(_count: int, tail: bytes, by_id: bool) -> bytes | None:
     lane = head and (_lane(tail, len(head), len(head) == 1) or _lane(tail, len(head), False))
     if not lane:
         return tail if by_id else None
-    degree, knots, counts, _base, end = lane
+    degree, knots, counts, base, end = lane
     n, poles = len(knots), 16 * (sum(counts) - degree - 1)
     if len(tail) < end + poles:
         return None
     return (
-        struct.pack(f"<H5I{n}d{n}I", 0, degree, 0, 0, n, 0, *knots, *counts)
+        struct.pack(f"<H4Ii{n}d{n}I", 0, degree, 0, 0, n, base, *knots, *counts)
         + tail[end : end + poles]
         + bytes(37)
     )
@@ -467,16 +476,21 @@ def _pole_form(_count: int, tail: bytes, by_id: bool) -> bytes | None:
 
 def _spline_surface(_count: int, tail: bytes, by_id: bool) -> bytes | None:
     """Two lanes of knots, a marker and the poles."""
-    out, at = b"", 0
+    out, at, shape = b"", 0, []
     for _ in range(2):
         lane = _lane(tail, at, by_id)
         if lane is None:
             return tail if by_id else None
         degree, knots, counts, _base, at = lane
         n = len(knots)
+        shape.append((degree, counts))
         out += struct.pack(f"<5I{n}d{n}I", degree, 0, 0, n, 0, *knots, *counts)
+    size = 1
+    for degree, counts in shape:
+        size *= sum(counts) - degree - 1
     for marker, rational in ((b"\0\0", 0), (b"\1\0", 1), (b"\x01", 0), (b"\x05", 1)):
-        if tail.startswith(marker, at):
+        rest = len(tail) - at - len(marker) - (32 if rational else 24) * size
+        if tail.startswith(marker, at) and 0 <= rest < 8 * size:
             return out + struct.pack("<H", rational) + tail[at + len(marker) :]
     return None
 
@@ -531,39 +545,30 @@ def _masked_plane(tail: bytes) -> bytes | None:
 
 
 def _cylinder(_count: int, tail: bytes, _by_id: bool) -> bytes | None:
+    """Origin, a mask for the zeros of the two axes, radius, four limits, a byte.
+
+    The last byte says which of three numbers are left out: bit 0 a turn of 1,
+    bit 1 a second scale of 1 and bit 2 a start of 0.  An offset of a cylinder
+    keeps the arc length of the first one, and the turn is the ratio of the two
+    radii.  The start does not move the angle.
+    """
     if len(tail) == 136:
         return tail
-    payload = _compact_cylinder(tail)
-    return payload and payload[1:]
-
-
-def _sweep(record_class: int) -> Callable[[int, bytes, bool], bytes | None]:
-    """A fillet or a ruled surface, as the B-spline that it is.
-
-    The first parameter of its forms is the one of the sweep, and the
-    second one goes from 0 to the radius across a fillet.
-    """
-
-    def read(_count: int, tail: bytes, by_id: bool) -> bytes | None:
-        sweep = framed_sweeps._read(record_class, b"\x80" + tail if by_id else tail)
-        if sweep is None:
-            return None
-        surface = sweep.params
-        along = surface["v_knots"]
-        across = (0.0, sweep.radius) if record_class == 0x32 else surface["u_knots"]
-        out = b""
-        for axis, knots in (("v", along), ("u", across)):
-            n = len(knots)
-            counts = surface[f"{axis}_multiplicities"]
-            out += struct.pack(
-                f"<5I{n}d{n}I", surface[f"{axis}_degree"], 0, 0, n, 0, *knots, *counts
-            )
-        weights = [w for row in zip(*(surface["weights"] or ())) for w in row]
-        numbers = [x for row in zip(*surface["control_points"]) for pole in row for x in pole]
-        out += struct.pack("<H", bool(weights))
-        return out + struct.pack(f"<{len(numbers) + len(weights)}d", *numbers, *weights)
-
-    return read
+    if len(tail) < 25 or tail[24] > 0x3F:
+        return None
+    absent = tail[24]
+    count = 6 - absent.bit_count() + 5
+    end = 25 + 8 * count
+    if len(tail) <= end or tail[end] > 7 or len(tail) != end + 1 + 8 * (3 - tail[end].bit_count()):
+        return None
+    values = iter(struct.unpack_from(f"<{count}d", tail, 25))
+    axes = [0.0 if absent >> bit & 1 else next(values) for bit in range(6)]
+    radius, *limits = values
+    more = iter(struct.unpack_from(f"<{3 - tail[end].bit_count()}d", tail, end + 1))
+    turn, second, _start = (
+        usual if tail[end] >> bit & 1 else next(more) for bit, usual in enumerate((1.0, 1.0, 0.0))
+    )
+    return tail[:24] + struct.pack("<13d", *axes, radius, *limits, turn, second)
 
 
 def _whole(_count: int, tail: bytes, _by_id: bool) -> bytes | None:
@@ -606,10 +611,10 @@ _TAILS: dict[int, Callable[[int, bytes, bool], bytes | None]] = {
     0x2D: _whole,
     0x2E: _empty,
     0x30: _whole,
-    0x32: _sweep(0x32),
+    0x32: _whole,
     0x34: _spline_surface,
     0x37: _fillet,
-    0x39: _sweep(0x39),
+    0x39: _whole,
     0x3B: _whole,
 }
 #: A surface that is the first one that it names.
@@ -678,9 +683,20 @@ def _places(data, run: Sequence[tuple[int, int, int, int]]) -> list[int] | None:
 _LIMITS = {0xA0: -16, 0x96: -16, 0x97: 32, 0x98: 48}
 
 
-def _limit(record: tuple[int, bytes], high: bool) -> float | None:
-    """The low or the high end of the parameter that a form has in its record."""
-    record_class, payload = record
+def _limit(records: Records, place: int, high: bool) -> float | None:
+    """The low or the high end of the parameter that a form has in its record.
+
+    A curve that has only one form ends where the form does, and one with two
+    has its own limits.
+    """
+    record_class, payload = records.get(place, (0, b""))
+    if record_class == _CURVE:
+        forms, end = references(payload)
+        if len(forms) == 1:
+            return _limit(records, forms[0], high)
+        if len(payload) < end + 19:
+            return None
+        return struct.unpack_from("<2d", payload, end + 3)[high]
     if record_class not in _LIMITS:
         return None
     at = _LIMITS[record_class]
@@ -696,7 +712,7 @@ def _limit(record: tuple[int, bytes], high: bool) -> float | None:
 
 
 #: Where a parameter record puts the ends of a curve that it does not give.
-_BEFORE, _AFTER = (0.0, 0), (0.0, 0xFFFFFFFF)
+_BEFORE, _AFTER = (0.0, -(1 << 31)), (0.0, (1 << 31) - 1)
 
 
 def _short_parameter(records: Records, ids: Sequence[int], tail: bytes) -> bytes | None:
@@ -740,32 +756,13 @@ def _short_parameter(records: Records, ids: Sequence[int], tail: bytes) -> bytes
         elif index == 0:
             values.append(_AFTER if how == 1 else _BEFORE)
         else:
-            limit = _limit(records.get(ids[index], (0, b"")), how == 1)
+            limit = _limit(records, ids[index], how == 1)
             if limit is None:
                 return None
             values.append((limit, 1))
     if same:
         values[0] = values[1]
-    return struct.pack("<I", len(ids)) + b"".join(struct.pack("<dI", *value) for value in values)
-
-
-def _drop_forms(records: Records, swept: set[int]) -> None:
-    """Take out the forms on a swept surface: its B-spline has other parameters.
-
-    An edge there has a form on the face beside it too.
-    """
-    for place, (record_class, payload) in list(records.items()):
-        if record_class not in (0x96, 0x97, 0x98, 0xA0, 0xAA):
-            continue
-        surface = references(payload)[0][0]
-        for _ in range(4):
-            if surface in swept:
-                del records[place]
-                break
-            above = records.get(surface, (0, b""))
-            if above[0] not in MADE_SURFACES:
-                break
-            surface = references(above[1])[0][0]
+    return struct.pack("<I", len(ids)) + b"".join(struct.pack("<di", *value) for value in values)
 
 
 def _place_on_curve(records: Records, record_id: int) -> tuple[int, tuple[int, float]] | None:
@@ -774,7 +771,7 @@ def _place_on_curve(records: Records, record_id: int) -> tuple[int, tuple[int, f
     named = references(payload) if record_class == PARAMETER else None
     if named is None or not named[0]:
         return None
-    offset, segment = struct.unpack_from("<dI", payload, named[1] + 4)
+    offset, segment = struct.unpack_from("<di", payload, named[1] + 4)
     return named[0][0], (segment, offset)
 
 
@@ -809,7 +806,6 @@ def read_framed_records(data) -> Records:
     records: Records = {}
     short: dict[int, tuple[list[int], bytes]] = {}
     lines: list[int] = []
-    swept: set[int] = set()
     base = 1
     for run in _runs(data):
         tokens = [token for token, *_rest in run]
@@ -832,8 +828,6 @@ def read_framed_records(data) -> Records:
             found = _translated(record_class, ids, payload[named[1] :], by_id)
             if found is not None:
                 records[place + shift] = E5_CLASS[record_class], found
-                if record_class == 0x39:
-                    swept.add(place + shift)
             elif record_class in (_LINE, _PARAMETER) and named[1] < len(payload):
                 short[place + shift] = ids, payload[named[1] :]
                 if record_class == _LINE:
@@ -843,7 +837,6 @@ def read_framed_records(data) -> Records:
         line = _short_line(tail, _extent(records, surface))
         if line is not None:
             records[place] = E5_CLASS[_LINE], _named((surface,)) + line
-    _drop_forms(records, swept)
     for place, (ids, tail) in short.items():
         parameter = _short_parameter(records, ids, tail)
         if parameter is not None:

@@ -34,7 +34,7 @@ import math
 import struct
 from collections.abc import Callable, Iterator, Sequence
 
-from catpart.brep import spline_geometry
+from catpart.brep import framed_sweeps, spline_geometry
 from catpart.brep.step_entities import StepEntityArena
 from catpart.brep.stored_profiles import (
     StoredCurve,
@@ -66,6 +66,7 @@ LINE_FORM, ARC_FORM, ELLIPSE_FORM, SPLINE_FORM = 0x96, 0x97, 0x98, 0xA0
 BSPLINE_FORM = 0xAA
 PLANE, CYLINDER, CONE, SPHERE, TORUS = 0xC8, 0xC9, 0xCA, 0xCB, 0xCC
 EXTRUSION, REVOLUTION, NURBS = 0xD2, 0xD3, 0xE7
+FILLET, RULED = 0xD8, 0xF3
 #: A surface that says how it was made: the first record it names is the surface
 #: itself, and the others are where it came from.  A copy (0xd4), an offset
 #: (0xd6), a rolling-ball fillet (0xf1), and two kinds of chamfer.
@@ -138,7 +139,10 @@ class Form:
     base: int = 0
 
     def parameter(self, offset: float, segment: int) -> float:
-        """The parameter that is this far into a segment, counted from 1."""
+        """The parameter that is this far into a segment, counted from 1.
+
+        A segment before the first one counts down from 0.
+        """
         index = self.base + segment - 1
         _need(0 <= index < len(self.knots), "parameter-segment")
         return self.knots[index] + offset
@@ -284,14 +288,36 @@ def _sphere(payload: bytes) -> Surface | None:
 
 
 def _torus(payload: bytes) -> Surface | None:
-    basis = e5_planar._torus_basis(payload)
-    if basis is None:
+    """A torus: origin, U, V, W, two radii, limits, and what u and v are in arc length.
+
+    The torus of a chamfer can have a left-handed frame, as its cone can.
+    """
+    if len(payload) != 201 or payload[0] != 0x80:
         return None
+    values = struct.unpack_from("<25d", payload, 1)
+    origin, u_axis, v_axis, w_axis = (values[i : i + 3] for i in (0, 3, 6, 9))
+    major, minor = values[12:14]
+    # An offset of a torus keeps the arc lengths of the first one.
+    scales = values[22:24]
+    if (
+        not all(map(math.isfinite, values))
+        or not _orthonormal(u_axis, v_axis, w_axis)
+        or min(major, minor, *scales) <= 0.0
+    ):
+        return None
+
+    def point(u: float, v: float) -> Point3:
+        angle, around = u / scales[0], v / scales[1]
+        ring = major + minor * math.cos(around)
+        x, y = ring * math.cos(angle), ring * math.sin(angle)
+        return _along(origin, (x, u_axis), (y, v_axis), (minor * math.sin(around), w_axis))
+
     return Surface(
         TORUS,
-        lambda u, v: e5_planar._torus_point(basis, u, v),
-        basis,
-        (basis[4], basis[5]),
+        point,
+        (origin, u_axis, v_axis, w_axis, major, minor),
+        scales,
+        _dot(_cross(u_axis, v_axis), w_axis) < 0.0,
     )
 
 
@@ -305,6 +331,69 @@ def _spline_surface(params: dict) -> Surface:
         )
 
     return Surface(NURBS, point, params)
+
+
+def _stored_sweep(
+    kind: int, payload: bytes
+) -> tuple[framed_sweeps.Fillet | framed_sweeps.Ruled, tuple[float, float]] | None:
+    """A sweep, and its second parameter at the two ends of its section."""
+    for body in (payload, payload[1:]):
+        found = framed_sweeps._read(framed_sweeps._E5_TWINS[kind], body)
+        if found is None and kind == FILLET:
+            found = framed_sweeps.open_fillet(body)
+        if found is not None:
+            knots, start = framed_sweeps._head(body)
+            columns = 10 if kind == FILLET else 6
+            end = struct.unpack_from("<5d", body, start + 24 * columns * len(knots))
+            return found, (0.0, end[4]) if kind == FILLET else end[2:4]
+    return None
+
+
+def swept_limits(kind: int, payload: bytes) -> tuple[float, ...] | None:
+    """The limits of both parameters of a fillet or a ruled surface."""
+    found = _stored_sweep(kind, payload)
+    return found and (found[0].knots[0], found[0].knots[-1], *found[1])
+
+
+def _swept(kind: int, payload: bytes) -> Surface | None:
+    """A fillet or a ruled surface, as the B-spline that it is.
+
+    The first parameter is the one of the sweep.  The second one goes across the
+    section, and on a fillet it is a share of the angle.  The written arc has
+    another speed, so a point of the surface needs that share.
+    """
+    found = _stored_sweep(kind, payload)
+    if found is None:
+        return None
+    sweep, (first, last) = found
+    if not first < last:
+        return None
+    given = sweep.params
+    params = {
+        "u_degree": given["v_degree"],
+        "v_degree": given["u_degree"],
+        "control_points": tuple(zip(*given["control_points"])),
+        "u_knots": given["v_knots"],
+        "u_multiplicities": given["v_multiplicities"],
+        "v_knots": (first, last),
+        "v_multiplicities": given["u_multiplicities"],
+    }
+    if given["weights"]:
+        params["weights"] = tuple(zip(*given["weights"]))
+    written = _spline_surface(params)
+    if kind == RULED:
+        return written
+
+    def point(u: float, v: float) -> Point3:
+        share = min(max((v - first) / (last - first), 0.0), 1.0)
+        if 0.0 < share < 1.0:
+            half = 0.5 * sweep.at(u, range(9, 10))[0][0]
+            if half > 0.0:
+                before, after = math.sin(share * half), math.sin((1.0 - share) * half)
+                share = before / (before + after)
+        return written.point(u, first + share * (last - first))
+
+    return dataclasses.replace(written, point=point)
 
 
 def _nurbs(payload: bytes) -> Surface | None:
@@ -437,7 +526,7 @@ def _bspline_form(rest: bytes, surface_id: int) -> Form | None:
     """A B-spline with its poles in the (u, v) plane."""
     if len(rest) < 22 or rest[:2] != b"\0\0":
         return None
-    degree, _a, _b, count, _q = struct.unpack_from("<5I", rest, 2)
+    degree, _a, _b, count, base = struct.unpack_from("<4Ii", rest, 2)
     offset = 22
     if not 1 <= degree <= 15 or count < 2 or offset + 12 * count > len(rest):
         return None
@@ -465,6 +554,7 @@ def _bspline_form(rest: bytes, surface_id: int) -> Form | None:
         lambda t: spline_geometry.curve_evaluate_2d(curve, min(max(t, low), high)),
         knots,
         (curve,),
+        base,
     )
 
 
@@ -545,6 +635,8 @@ class Store:
             SPHERE: _sphere,
             TORUS: _torus,
             NURBS: _nurbs,
+            FILLET: functools.partial(_swept, FILLET),
+            RULED: functools.partial(_swept, RULED),
         }.get(kind)
         found = None
         if read is not None:
@@ -571,6 +663,14 @@ class Store:
             return self._profile(forms[0])
         form = self.form(record_id)
         surface = self.surface(form.surface_id)
+        if form.kind == LINE_FORM and surface.kind == NURBS:
+            curve = _line_of_poles(form, surface)
+            low, high = curve["knots"][0], curve["knots"][-1]
+            for step in range(1, 8):
+                t = low + (high - low) * step / 8.0
+                there = _rational_point(curve, curve["control_points"], curve["weights"], t)
+                _need(math.dist(surface.point(*form.uv(t)), there) <= CURVE_TOL_MM, "profile")
+            return (lambda t: surface.point(*form.uv(t))), tuple(curve["knots"]), curve
         _need(surface.kind == PLANE, "profile")
         return (lambda t: surface.point(*form.uv(t))), form.knots, _plane_curve(form, surface)
 
@@ -636,7 +736,7 @@ class Store:
             start = 1
         found: dict[int, tuple[float, int]] = {}
         for index, record in enumerate(ids):
-            value = struct.unpack_from("<dI", rest, start + 12 * index)
+            value = struct.unpack_from("<di", rest, start + 12 * index)
             _need(math.isfinite(value[0]), "parameter")
             found.setdefault(record, value)
         return found
@@ -707,6 +807,43 @@ def _turns(start: float, end: float) -> tuple[list[float], list[tuple[float, flo
         weight = math.cos(half) if index % 2 else 1.0
         poles.append((math.cos(angle) / weight, math.sin(angle) / weight, weight))
     return [start + 2.0 * half * index for index in range(count + 1)], poles
+
+
+def _weight(curve: dict, weights: Sequence[float], t: float) -> float:
+    flat = [(w, 0.0, 0.0) for w in weights]
+    return spline_geometry.curve_evaluate({**curve, "control_points": flat}, t)[0]
+
+
+def _rational_point(curve: dict, poles: Sequence, weights: Sequence[float], t: float) -> Point3:
+    heavy = [tuple(w * x for x in pole) for pole, w in zip(poles, weights)]
+    size = _weight(curve, weights, t)
+    point = spline_geometry.curve_evaluate({**curve, "control_points": heavy}, t)
+    return tuple(x / size for x in point)
+
+
+def _line_of_poles(form: Form, surface: Surface) -> dict:
+    """The curve of a B-spline surface where one parameter stays, as a B-spline."""
+    start, stop, du, dv = form.numbers
+    _need((du, dv) in ((0.0, 1.0), (1.0, 0.0)), "profile")
+    params = surface.frame
+    still, moves = ("u", "v") if du == 0.0 else ("v", "u")
+    at, shift = (start, stop) if du == 0.0 else (stop, start)
+    low, high = params[f"{still}_knots"][0], params[f"{still}_knots"][-1]
+    _need(low <= at <= high, "profile")
+    poles, weights = params["control_points"], params.get("weights")
+    weights = weights or [[1.0] * len(row) for row in poles]
+    if still == "u":
+        poles, weights = list(zip(*poles)), list(zip(*weights))
+    across = {name: params[f"{still}_{name}"] for name in ("degree", "knots", "multiplicities")}
+    points = [_rational_point(across, row, sizes, at) for row, sizes in zip(poles, weights)]
+    sizes = [_weight(across, row, at) for row in weights]
+    return {
+        "degree": params[f"{moves}_degree"],
+        "control_points": points,
+        "knots": [knot - shift for knot in params[f"{moves}_knots"]],
+        "multiplicities": list(params[f"{moves}_multiplicities"]),
+        "weights": sizes,
+    }
 
 
 def _plane_curve(form: Form, plane: Surface) -> dict:
