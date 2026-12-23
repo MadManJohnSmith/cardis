@@ -78,6 +78,7 @@ from catpart.brep.spline_geometry import (
     greville_abscissae,
     open_uniform_knots,
     surface_derivatives,
+    surface_nearest,
     surface_evaluate,
 )
 
@@ -4913,6 +4914,28 @@ def _bspline_bbox_hit(points: list[Point3], bbox, tol_mm: float) -> bool:
     return True
 
 
+def _grid_samples(
+    decoded, coarse_grid: int, evaluate
+) -> list[tuple[float, float, Point3]]:
+    """``(u, v, point)`` of the domain scan, in scan order.
+
+    The scan does not depend on the vertex, so one list serves every vertex
+    that is projected on the surface.
+    """
+
+    u0, u1 = decoded.u_domain
+    v0, v1 = decoded.v_domain
+    span_u = max(u1 - u0, 1e-30)
+    span_v = max(v1 - v0, 1e-30)
+    samples: list[tuple[float, float, Point3]] = []
+    for i in range(coarse_grid):
+        u = u0 + span_u * i / (coarse_grid - 1)
+        for j in range(coarse_grid):
+            v = v0 + span_v * j / (coarse_grid - 1)
+            samples.append((u, v, evaluate(decoded, u, v)))
+    return samples
+
+
 def _bspline_project(
     decoded,
     point: Point3,
@@ -4922,6 +4945,7 @@ def _bspline_project(
     coarse_grid: int = BSPLINE_COARSE_GRID,
     max_iterations: int = BSPLINE_MAX_ITERATIONS,
     evaluate=_decoded_evaluate,
+    samples: list[tuple[float, float, Point3]] | None = None,
 ) -> tuple[float, float, float]:
     """Nearest ``(u, v)`` on one decoded surface for one vertex.
 
@@ -4930,7 +4954,8 @@ def _bspline_project(
     distance; partials are central finite differences in parameter space
     and every update is clamped to the knot domain.  The dense retry
     passes 24/48 with the local-support evaluator; every other caller
-    keeps the shipped defaults.
+    keeps the shipped defaults.  ``samples`` is the scan of the same grid
+    from :func:`_grid_samples`, when the caller already has it.
     """
 
     u0, u1 = u_domain
@@ -4941,15 +4966,19 @@ def _bspline_project(
     best_u = u0
     best_v = v0
     best = math.inf
-    for i in range(coarse_grid):
-        u = u0 + span_u * i / (coarse_grid - 1)
-        for j in range(coarse_grid):
-            v = v0 + span_v * j / (coarse_grid - 1)
-            distance = _norm(_sub(evaluate(decoded, u, v), point))
-            if distance < best:
-                best = distance
-                best_u = u
-                best_v = v
+    if samples is None:
+        samples = _grid_samples(decoded, coarse_grid, evaluate)
+    px, py, pz = point
+    sqrt = math.sqrt
+    for u, v, (x, y, z) in samples:
+        dx = x - px
+        dy = y - py
+        dz = z - pz
+        distance = sqrt(dx * dx + dy * dy + dz * dz)
+        if distance < best:
+            best = distance
+            best_u = u
+            best_v = v
 
     step_u = BSPLINE_GRADIENT_STEP * span_u
     step_v = BSPLINE_GRADIENT_STEP * span_v
@@ -5020,11 +5049,17 @@ def _project_decoded_points(
     coarse_grid: int,
     max_iterations: int,
     evaluate,
+    reject=None,
 ) -> tuple[list[float], dict[Point3, tuple[float, float]]] | None:
-    """Project every point on one decoded surface; ``None`` on non-finite."""
+    """Project every point on one decoded surface; ``None`` on non-finite.
+
+    ``reject(point, distance, u, v)`` ends the walk with ``None`` at the first
+    vertex for which it is true: one vertex off the surface already refuses it.
+    """
 
     u_domain = decoded.u_domain
     v_domain = decoded.v_domain
+    samples = _grid_samples(decoded, coarse_grid, evaluate)
     distances: list[float] = []
     positions: dict[Point3, tuple[float, float]] = {}
     for point in points:
@@ -5036,8 +5071,11 @@ def _project_decoded_points(
             coarse_grid=coarse_grid,
             max_iterations=max_iterations,
             evaluate=evaluate,
+            samples=samples,
         )
         if not math.isfinite(distance):
+            return None
+        if reject is not None and reject(point, distance, u, v):
             return None
         distances.append(distance)
         positions[point] = (u, v)
@@ -5058,6 +5096,9 @@ def _dense_decoded_match(
     local-support evaluator is only a search backend.
     """
 
+    def too_far(_point: Point3, distance: float, _u: float, _v: float) -> bool:
+        return distance > tol_mm
+
     subset = (
         points
         if len(points) <= BSPLINE_DENSE_SUBSET_POINTS
@@ -5069,11 +5110,9 @@ def _dense_decoded_match(
         coarse_grid=BSPLINE_DENSE_GRID,
         max_iterations=BSPLINE_DENSE_MAX_ITERATIONS,
         evaluate=_dense_evaluate,
+        reject=too_far,
     )
     if probe is None:
-        return None
-    subset_distances, _ = probe
-    if _max_abs(subset_distances) > tol_mm:
         return None
     if len(subset) == len(points):
         search = probe
@@ -5084,11 +5123,9 @@ def _dense_decoded_match(
             coarse_grid=BSPLINE_DENSE_GRID,
             max_iterations=BSPLINE_DENSE_MAX_ITERATIONS,
             evaluate=_dense_evaluate,
+            reject=too_far,
         )
         if search is None:
-            return None
-        distances, _ = search
-        if _max_abs(distances) > tol_mm:
             return None
     _, positions = search
     verified = _verify_decoded_positions(decoded, points, positions, tol_mm)
@@ -5214,6 +5251,11 @@ def match_decoded_bspline_group(
         return None
     best: tuple[float, float, object, dict[Point3, tuple[float, float]]] | None = None
     rejected: list[tuple[float, _DecodedView]] = []
+    # Only the dense retry reads how far a rejected surface is.  Without it, a
+    # surface is dropped at its first vertex out of tolerance.
+    dense_retry = len(points) <= BSPLINE_DENSE_RETRY_MAX_POINTS and (
+        dense_budget is None or dense_budget[0] > 0
+    )
     for decoded in decoded_surfaces:  # type: ignore[union-attr]
         bbox = getattr(decoded, "bbox", None)
         if bbox is None or not _bspline_bbox_hit(points, bbox, tol_mm):
@@ -5222,12 +5264,22 @@ def match_decoded_bspline_group(
             view = _DecodedView(decoded)
         except (AttributeError, IndexError):
             continue
+
+        def off_surface(
+            point: Point3, distance: float, u: float, v: float, view=view
+        ) -> bool:
+            # Same test as _verify_decoded_positions, on one vertex.
+            return distance > tol_mm and (
+                _norm(_sub(_decoded_evaluate(view, u, v), point)) > tol_mm
+            )
+
         projected = _project_decoded_points(
             view,
             points,
             coarse_grid=BSPLINE_COARSE_GRID,
             max_iterations=BSPLINE_MAX_ITERATIONS,
             evaluate=_dense_evaluate,
+            reject=None if dense_retry and best is None else off_surface,
         )
         if projected is None:
             continue
@@ -5500,6 +5552,13 @@ def _merge_compatible(left: FaceSurface, right: FaceSurface) -> bool:
             if abs(left_radius - right_radius) > MERGE_OFFSET_MM:
                 return False
         return True
+    if left.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+        # Only strips of one patch of the file: a fitted patch is made for
+        # its own group, so two of them are never the same surface.
+        return (
+            left.provenance == right.provenance == "decoded"
+            and left.params == right.params
+        )
     return False
 
 
@@ -5602,6 +5661,149 @@ def _merged_stored_normal(left: FaceGroup, right: FaceGroup) -> Point3 | None:
     return left_normal
 
 
+#: A strip of a patch leaves it between the vertices by at most this many times
+#: what the strips beside it do.  In the parts that need it (dyn-899) the
+#: largest ratio is 1.9; a flat 0.5 mm under the top of a dome has 26.
+STRIP_SAG_RATIO = 4.0
+
+
+def _patch_sag(
+    patch: FaceSurface, triangles: list[tuple[Point3, Point3, Point3]]
+) -> float:
+    """How far triangles leave a patch at their centre and at their edges."""
+    middles = {
+        _scale(_add(*sorted(pair)), 0.5)
+        for a, b, c in triangles
+        for pair in ((a, b), (b, c), (c, a))
+    }
+    middles.update(_scale(_add(_add(a, b), c), 1.0 / 3.0) for a, b, c in triangles)
+    return max(
+        (
+            surface_nearest(patch.params, point, span_seeds=True)[3]
+            for point in middles
+        ),
+        default=0.0,
+    )
+
+
+def _strip_on_patch(
+    vertices: object,
+    strip: FaceGroup,
+    neighbor: FaceGroup,
+    patch: FaceSurface,
+    tol_mm: float,
+) -> FaceSurface | None:
+    """``patch`` for a fitted strip that is a piece of it, or ``None``.
+
+    Three points are always on a plane, and the few points of a short strip
+    are often on a cylinder, so such a strip of a stored patch gets a surface
+    of its own.  It is a piece of the patch beside it when all its vertices
+    are on that patch, every triangle faces the same way, and a chord that
+    both share leaves the patch: a planar face, or a cylinder along its
+    ruling, would meet the patch along that straight chord.  A flat cut into
+    a domed patch also has its rim on it, but between the vertices it is much
+    farther away than the strips around it (:data:`STRIP_SAG_RATIO`).
+    """
+    triangles, _refs = _group_triangles(vertices, strip)
+    near: dict[Point3, tuple[float, float]] = {}
+    worst = 0.0
+    for point in _unique_points(triangles):
+        u, v, _on_patch, distance = surface_nearest(
+            patch.params, point, span_seeds=True
+        )
+        if distance > tol_mm:
+            return None
+        near[point] = (u, v)
+        worst = max(worst, distance)
+    shared = {
+        edge
+        for triangle in neighbor.triangles
+        for edge in _triangle_edges(tuple(_ref_key(ref) for ref in triangle))
+    }
+    leaves = False
+    for refs, corners in zip(strip.triangles, triangles):
+        keys = tuple(_ref_key(ref) for ref in refs)
+        position = dict(zip(keys, corners))
+        for start, end in _triangle_edges(keys):
+            middle = _scale(_add(position[start], position[end]), 0.5)
+            leaves = leaves or (
+                (start, end) in shared
+                and surface_nearest(patch.params, middle, span_seeds=True)[3] > tol_mm
+            )
+        cross = _triangle_cross(corners)
+        for corner in corners:
+            along_u, along_v = surface_derivatives(patch.params, *near[corner])
+            facing = _dot(cross, _cross(along_u, along_v))
+            if (facing > 0.0) != patch.same_sense:
+                return None
+    if not leaves:
+        return None
+    used = {_ref_key(ref) for refs in strip.triangles for ref in refs}
+    beside, _refs = _group_triangles(vertices, neighbor)
+    limit = STRIP_SAG_RATIO * max(
+        tol_mm,
+        _patch_sag(
+            patch,
+            [
+                corners
+                for refs, corners in zip(neighbor.triangles, beside)
+                if not used.isdisjoint(map(_ref_key, refs))
+            ],
+        ),
+    )
+    if _patch_sag(patch, triangles) > limit:
+        return None
+    return dataclasses.replace(
+        patch, rms_mm=max(patch.rms_mm, worst), max_mm=max(patch.max_mm, worst)
+    )
+
+
+def _claim_strips(
+    vertices: object,
+    groups: list[FaceGroup],
+    surfaces: list[FaceSurface | None],
+    tol_mm: float,
+) -> None:
+    """Give each fitted strip of a decoded patch the patch, in place (#1206)."""
+
+    def decoded(surface: FaceSurface | None) -> bool:
+        return (
+            surface is not None
+            and surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
+            and surface.provenance == "decoded"
+        )
+
+    if not any(decoded(surface) for surface in surfaces):
+        return
+    adjacency = _group_adjacency(groups)
+    fitted = [
+        index
+        for index, surface in enumerate(surfaces)
+        if surface is not None
+        and surface.provenance == "fitted"
+        and all(len(triangle) == 3 for triangle in groups[index].triangles)
+    ]
+    progress = True
+    while progress:
+        progress = False
+        for index in list(fitted):
+            for neighbor in sorted(adjacency[index]):
+                if not decoded(surfaces[neighbor]):
+                    continue
+                claimed = _strip_on_patch(
+                    vertices,
+                    groups[index],
+                    groups[neighbor],
+                    surfaces[neighbor],
+                    tol_mm,
+                )
+                if claimed is not None:
+                    surfaces[index] = claimed
+                    fitted.remove(index)
+                    progress = True
+                    break
+
+
 def _merge_groups(
     vertices: object,
     groups: list[FaceGroup],
@@ -5661,17 +5863,25 @@ def _merge_groups(
                     {neighbor for neighbor in neighbors if active[neighbor]},
                     surfaces,
                 )
-                merged_surface = _refit_entity(
-                    vertices,
-                    merged_group,
-                    left_surface.entity,
-                    neighbor_axes=union_axes,
-                    circles=circles,
-                    decoded_surfaces=decoded_surfaces,
-                    tol_mm=tol_mm,
-                    expand_neighbor_crosses=False,
-                    dense_budget=dense_budget,
-                )
+                if left_surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+                    # Both strips were measured against this very patch.
+                    merged_surface = dataclasses.replace(
+                        left_surface,
+                        rms_mm=max(left_surface.rms_mm, right_surface.rms_mm),
+                        max_mm=max(left_surface.max_mm, right_surface.max_mm),
+                    )
+                else:
+                    merged_surface = _refit_entity(
+                        vertices,
+                        merged_group,
+                        left_surface.entity,
+                        neighbor_axes=union_axes,
+                        circles=circles,
+                        decoded_surfaces=decoded_surfaces,
+                        tol_mm=tol_mm,
+                        expand_neighbor_crosses=False,
+                        dense_budget=dense_budget,
+                    )
                 if merged_surface is None or merged_surface.max_mm > tol_mm:
                     continue
                 groups[left] = merged_group
@@ -5868,6 +6078,7 @@ def refine_face_groups(
             )
 
     if merge_cosurface:
+        _claim_strips(vertices, current, surfaces, tol_mm)
         progress = True
         while progress and len(current) > 1:
             adjacency = _group_adjacency(current)
