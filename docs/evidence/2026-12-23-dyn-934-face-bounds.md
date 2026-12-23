@@ -16,10 +16,22 @@ ADR-0007). `src/catpart/brep/` has no Rust twin.
 ## Result
 
 <!-- dyn-934:result-table:begin (written by the builder from the CSV; do not edit) -->
+| Rule | Parts where it acts | Exact before | Exact after | Lost |
+|---|---|---|---|---|
+| a sphere with only holes | 1 | 0 | 1 | 0 |
+| a tube with a ring at each end | 6 | 4 | 6 | 0 |
+| a circle that touches a border | 4 | 3 | 4 | 0 |
+| a cylinder with a rim in two halves | 35 | 32 | 33 | 0 |
+| a corner of one flat side in pieces | 1 | 0 | 1 | 0 |
+| **all** | 47 | 39 | 45 | 0 |
 <!-- dyn-934:result-table:end -->
 
 "Before" is the official run (dyn-930, `main` at `06db4053`). "After" is `main`
 at `99b6f9d6` with this change, with the same runner and its Rules 1 to 3.
+
+The table has six gains, and one is not from this change: `b1984dff1fe4` is
+exact on `main` since #1271 (nine joined PRs). The two parts that are not exact,
+`7e4cccc888d7` and `84cbee894d09`, fail Rule 3 before and after.
 
 ## The five rules
 
