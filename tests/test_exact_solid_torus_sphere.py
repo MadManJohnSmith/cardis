@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib.util
 import math
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -367,6 +368,25 @@ def test_spherical_cap_and_disk_emit_one_circle_rim() -> None:
     # OCCT as a zero-length edge).
     assert counts["CIRCLE"] == 2
     assert counts["ADVANCED_FACE"] == 2
+
+
+def test_a_sphere_puts_its_poles_away_from_the_rim() -> None:
+    vertices, groups, surfaces = _sphere_cap_disk()
+
+    def sphere_axis(export) -> tuple[float, ...]:
+        lines = dict(re.findall(r"(#\d+)=(.*);", export.step_text))
+        (sphere,) = [line for line in lines.values() if line.startswith("SPHERICAL_SURFACE")]
+        placement = lines[re.findall(r"#\d+", sphere)[0]]
+        axis = lines[re.findall(r"#\d+", placement)[1]]
+        return tuple(float(c) for c in axis[axis.rindex("(") + 1 : axis.index(")")].split(","))
+
+    assert sphere_axis(_render(vertices, groups, surfaces, "rim_far")) == (0.0, 0.0, 1.0)
+    # The same solid with its rim in the plane x = 0, through both poles of +Z.
+    turned = [(z, x, y) for x, y, z in vertices]
+    surfaces = {**surfaces, 1: _plane_surface(normal=(-1.0, 0.0, 0.0))}
+    export = _render(turned, groups, surfaces, "rim_through_poles")
+    assert export.refusal is None
+    assert sphere_axis(export) == (1.0, 0.0, 0.0)
 
 
 def test_torus_half_emits_periodic_bounds_and_two_circle_caps() -> None:

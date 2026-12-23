@@ -42,6 +42,8 @@ OUT = DATA / "dyn885-open-components.csv"
 
 SMALL_HOLE_EDGES = 8
 CRACK_TOL_MM = 2e-3
+#: Cosine from which two edges of one loop run the same way (not back along it).
+SAME_SIDE_DOT = -0.5
 PLANE_FLOOR_MM = 1e-4  # the default tol_mm of close_shells
 NOTE = ROOT / "docs" / "evidence" / "2026-12-22-dyn-885-open-components.md"
 LOOP_CLASSES = ("crack", "small-hole", "small-warped", "large-opening")  # best to worst
@@ -98,19 +100,23 @@ def _segment_distance(p, a, b) -> float:
 
 
 def _is_crack(loop: list[int], edges, points) -> bool:
+    """True when every vertex and every edge middle of the loop has another side.
+
+    The other side is an open edge within the crack tolerance.  An edge of the
+    loop itself counts only when the loop comes back along it: the next edge
+    on the same side can be as near, when the edges are short.
+    """
     count = len(loop)
+    steps = {}
     for index, vertex in enumerate(loop):
-        p = points[vertex]
-        before, after = points[loop[index - 1]], points[loop[(index + 1) % count]]
-        u = [before[i] - p[i] for i in range(3)]
-        v = [after[i] - p[i] for i in range(3)]
-        if sum(a * b for a, b in zip(u, v)) > 0.0 and (
-            _segment_distance(before, p, after) <= CRACK_TOL_MM
-            or _segment_distance(after, p, before) <= CRACK_TOL_MM
-        ):
-            continue  # an end of the crack: both sides leave it together
+        after = loop[(index + 1) % count]
+        d = [points[after][i] - points[vertex][i] for i in range(3)]
+        size = math.sqrt(sum(x * x for x in d)) or 1.0
+        steps[vertex, after] = [x / size for x in d]
+
+    def has_other_side(p, ways, own) -> bool:
         for a, b in edges:
-            if vertex in (a, b):
+            if own <= {a, b}:
                 continue
             pa, pb = points[a], points[b]
             if any(
@@ -118,15 +124,36 @@ def _is_crack(loop: list[int], edges, points) -> bool:
                 for i in range(3)
             ):
                 continue
+            way = steps.get((a, b)) or steps.get((b, a))
+            if way is not None and all(
+                sum(x * y for x, y in zip(way, here)) > SAME_SIDE_DOT for here in ways
+            ):
+                continue
             if _segment_distance(p, pa, pb) <= CRACK_TOL_MM:
-                break
-        else:
+                return True
+        return False
+
+    for index, vertex in enumerate(loop):
+        previous, following = loop[index - 1], loop[(index + 1) % count]
+        p, before, after = points[vertex], points[previous], points[following]
+        arrives, leaves = steps[previous, vertex], steps[vertex, following]
+        if math.dist(p, after) > CRACK_TOL_MM:
+            middle = [(p[i] + after[i]) / 2.0 for i in range(3)]
+            if not has_other_side(middle, [leaves], {vertex, following}):
+                return False
+        turns_back = sum(x * y for x, y in zip(arrives, leaves)) < 0.0
+        if turns_back and (
+            _segment_distance(before, p, after) <= CRACK_TOL_MM
+            or _segment_distance(after, p, before) <= CRACK_TOL_MM
+        ):
+            continue  # an end of the crack: both sides leave it together
+        if not has_other_side(p, [arrives, leaves], {vertex}):
             return False
     return True
 
 
 def _loops(triangles) -> list[list[int]]:
-    """Simple cycles of the directed boundary edges; they split at a pinch vertex."""
+    """Simple cycles of the open edges; they split at a pinch vertex."""
     directed = {(t[i], t[(i + 1) % 3]) for t in triangles for i in range(3)}
     uses: Counter[tuple[int, int]] = Counter(
         (min(a, b), max(a, b)) for t in triangles for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0]))
@@ -193,6 +220,9 @@ def measure(vertices, groups) -> dict[str, str]:
     snapped = sc.close_shells(
         vertices, groups, allow_planar_caps=True, snap_tol_mm=sc.SNAP_MAX_TOL_MM
     )
+    refused = result.refused or snapped.refused
+    if refused:
+        raise RuntimeError(f"the closure did not run: {refused}")
     points = result.vertices
     flat = sc._flat_triangles(result.face_groups)
     reports = [r for r in sc._component_reports(points, flat) if r.boundary_edges]
@@ -233,7 +263,7 @@ def measure(vertices, groups) -> dict[str, str]:
         **{column: str(counts[name]) for name, column in zip(LOOP_CLASSES, LOOP_COLUMNS)},
         "loop_edges": " ".join(str(n) for n, _size in loops),
         "largest_loop_mm": f"{max((size for _n, size in loops), default=0.0):.6g}",
-        "part_size_mm": f"{_extent(points):.6g}",
+        "part_size_mm": f"{_extent([points[q] for q in {q for _g, t in flat for q in t}]):.6g}",
         "error": "",
     }
 

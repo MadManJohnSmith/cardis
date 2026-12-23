@@ -18,6 +18,7 @@ import pytest
 from catpart.brep.surface_fit import (
     TOL_MM,
     FaceGroup,
+    _sphere_spread,
     fit_cylinder_group,
     fit_plane_group,
     fit_sphere_group,
@@ -224,6 +225,50 @@ def test_fit_hemisphere_patch() -> None:
     vertices, triangles = _sphere_mesh(latitude=(0.0, math.pi / 2.0))
     fitted = fit_sphere_group(vertices, _group(triangles))
     _assert_sphere(fitted, center=SHIFT, radius=25.0)
+
+
+@pytest.mark.parametrize(
+    "shift",
+    [(0.0, 0.0, 0.0), (400.0, 0.0, 0.0), (0.0, -400.0, 0.0), (0.0, 0.0, 9000.0)],
+)
+def test_sphere_fit_does_not_depend_on_the_position_of_the_part(shift: Point) -> None:
+    """dyn-888: far along one axis, a whole sphere was refused as one direction."""
+    vertices, triangles = _sphere_mesh(radius=2.5, shift=shift)
+    fitted = fit_sphere_group(vertices, _group(triangles))
+    _assert_sphere(fitted, center=shift, radius=2.5)
+
+
+def _cap_points(axis: Point, half_angle: float) -> list[Point]:
+    """Points of a unit-sphere cap of ``half_angle`` about ``axis``."""
+    norm = math.sqrt(_dot(axis, axis))
+    w = tuple(value / norm for value in axis)
+    helper = (1.0, 0.0, 0.0) if abs(w[0]) < 0.9 else (0.0, 1.0, 0.0)
+    u = _cross(w, helper)
+    length = math.sqrt(_dot(u, u))
+    u = tuple(value / length for value in u)
+    v = _cross(w, u)
+    points = [w]
+    for step in (0.5, 1.0):
+        polar = half_angle * step
+        for k in range(12):
+            turn = 2.0 * math.pi * k / 12
+            points.append(
+                tuple(
+                    math.cos(polar) * w[i]
+                    + math.sin(polar)
+                    * (math.cos(turn) * u[i] + math.sin(turn) * v[i])
+                    for i in range(3)
+                )
+            )
+    return points
+
+
+@pytest.mark.parametrize("axis", [(0.0, 0.0, 1.0), (1.0, 1.0, 1.0), (3.0, -2.0, 0.5)])
+def test_angular_spread_does_not_depend_on_the_direction_of_a_cap(axis: Point) -> None:
+    """dyn-888: the spread needs the whole covariance matrix, not half of it."""
+    origin = (0.0, 0.0, 0.0)
+    assert _sphere_spread(_cap_points(axis, 0.05), origin)[0] == 1
+    assert _sphere_spread(_cap_points(axis, 1.2), origin)[0] == 3
 
 
 def test_fit_sphere_with_decode_noise() -> None:
