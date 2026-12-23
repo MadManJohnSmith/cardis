@@ -22,7 +22,7 @@ ADR-0007). `src/catpart/brep/` has no Rust twin.
 | parts, STEP written, last check failed | 7 |
 | exact_ok before, STEP written, last check failed | 0 |
 | exact_ok after, STEP written, last check failed | 2 |
-| parts, edge-spline-exceeded | 93 |
+| parts, edge-spline-exceeded | 94 |
 | exact_ok before, edge-spline-exceeded | 0 |
 | exact_ok after, edge-spline-exceeded | 0 |
 | parts, exact in dyn-890 | 718 |
