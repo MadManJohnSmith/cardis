@@ -762,4 +762,9 @@ def surface_normal(params: dict, u: float, v: float) -> Point3 | None:
         )
         derivatives = surface_derivatives(params, u, v)
     (ax, ay, az), (bx, by, bz) = derivatives
-    return _unit((ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx))
+    cross = (ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx)
+    length = math.sqrt(_dot(cross, cross))
+    # No lower limit: with a wide knot range a good normal starts very short.
+    if length == 0.0 or not math.isfinite(length):
+        return None
+    return (cross[0] / length, cross[1] / length, cross[2] / length)

@@ -451,8 +451,8 @@ def match_stored_surface(
 class _Patch:
     """The normals and the nearest points of a B-spline patch beside it."""
 
-    def __init__(self, patch: FaceSurface) -> None:
-        self._params = patch.params
+    def __init__(self, params: dict[str, Any]) -> None:
+        self._params = params
         self._normals: dict[Any, Point3 | None] = {}
 
     def normal(self, point: Any) -> Point3 | None:
@@ -463,6 +463,34 @@ class _Patch:
 
     def nearest(self, point: Any) -> tuple[float, float, Point3, float]:
         return surface_nearest(self._params, point, span_seeds=True)
+
+
+class _TwoPatches(Exception):
+    """Two stored patches pass the vertices of a face, apart between them."""
+
+
+def _passes(
+    vertices: Sequence[Sequence[float]],
+    group: FaceGroup,
+    points: list[Point3],
+    decoded: Any,
+    tol_mm: float,
+) -> bool:
+    """Whether one stored patch passes every vertex, with the dense scan too.
+
+    The matcher keeps that scan for a face with no match at all, so a patch that
+    needs it stays unseen beside one that does not.  Both scans end at the first
+    vertex off the patch.
+    """
+    if not sf._bspline_bbox_hit(points, decoded.bbox, tol_mm):
+        return False
+    return (
+        sf.match_decoded_bspline_group(
+            vertices, group, (decoded,), tol_mm=tol_mm, dense_budget=[0]
+        )
+        is not None
+        or sf._dense_decoded_match(sf._DecodedView(decoded), points, tol_mm) is not None
+    )
 
 
 def _stored_patch(
@@ -477,7 +505,8 @@ def _stored_patch(
     points, so the ladder would take a cylinder that is not in the file.  The
     vertices of a flat lid over a trough are on the trough too, so the edges of
     the face have to follow the patch.  And two stored patches can pass the same
-    vertices: when they are apart between them, nothing says which one is right.
+    vertices: when they are apart between them, nothing says which one is right,
+    and it raises :class:`_TwoPatches`.
     """
     if not decoded or sf.fit_plane_group(vertices, group, tol_mm=tol_mm) is not None:
         return None
@@ -485,28 +514,32 @@ def _stored_patch(
     if first is None:
         return None
     triangles, _refs = sf._group_triangles(vertices, group)
-    best = _Patch(first)
+    best = _Patch(first.params)
     if not _edges_follow(best, triangles, tol_mm):
         return None
+    points = sf._unique_points(triangles)
     inside: list[Point3] = []
     for one in decoded:
-        # Only the coarse scan: the dense one is for a face with no match at all.
-        other = sf.match_decoded_bspline_group(
-            vertices, group, (one,), tol_mm=tol_mm, dense_budget=[0]
-        )
-        if other is None or other.params == first.params:
+        try:
+            params = sf._bspline_params(one)
+            if params == first.params or not _passes(vertices, group, points, one, tol_mm):
+                continue
+        except (AttributeError, IndexError):  # the matcher skips such a record too
             continue
-        # The middle of each facet and of its edges, on the first patch.
+        # The middle of each facet and of each edge, on the first patch.
         inside = inside or [
             best.nearest(sf._scale(functools.reduce(sf._add, corners), 1.0 / len(corners)))[2]
-            for triangle in triangles
-            for corners in (triangle, *itertools.combinations(triangle, 2))
+            for corners in dict.fromkeys(
+                tuple(sorted(corners))
+                for triangle in triangles
+                for corners in (triangle, *itertools.combinations(triangle, 2))
+            )
         ]
-        rival = _Patch(other)
+        rival = _Patch(params)
         if any(rival.nearest(point)[3] > 2.0 * tol_mm for point in inside) and (
             _edges_follow(rival, triangles, tol_mm)
         ):
-            return None
+            raise _TwoPatches
     return first
 
 
@@ -599,6 +632,8 @@ def refine_with_stored_surfaces(
     """``refine`` on the groups with no stored surface, plus those that have one.
 
     The stored B-spline patches come in the ``decoded_surfaces`` of ``options``.
+    A face that two of them pass (:class:`_TwoPatches`) stays without a surface:
+    ``refine`` would take one of the two, or a surface that is not in the file.
 
     The third value is how many groups took a stored surface; with none the
     first two are the ones of ``refine``.
@@ -606,21 +641,28 @@ def refine_with_stored_surfaces(
     if stored is None:
         return *refine(vertices, groups, tol_mm=tol_mm, **options), 0
     decoded = options.get("decoded_surfaces") or ()
-    exact = {
-        (group.face_id, group.component_id): surface
-        for group in groups
-        if (
-            surface := match_stored_surface(vertices, group, stored, tol_mm=tol_mm)
-            or _stored_patch(vertices, group, decoded, tol_mm)
-        )
-        is not None
-    }
+    exact: dict[Any, FaceSurface] = {}
+    unknown: dict[Any, None] = {}
+    for group in groups:
+        key = (group.face_id, group.component_id)
+        surface = match_stored_surface(vertices, group, stored, tol_mm=tol_mm)
+        try:
+            surface = surface or _stored_patch(vertices, group, decoded, tol_mm)
+        except _TwoPatches:
+            unknown[key] = None
+        if surface is not None:
+            exact[key] = surface
     rest = tuple(
-        group for group in groups if (group.face_id, group.component_id) not in exact
+        group
+        for group in groups
+        if (group.face_id, group.component_id) not in exact.keys() | unknown.keys()
     )
     refined, fitted = refine(vertices, rest, tol_mm=tol_mm, **options)
-    if exact.keys() & fitted.keys():
+    if (exact.keys() | unknown.keys()) & fitted.keys():
         # A split of the ladder took the id of a kept group: leave it all to it.
+        # With a face that it must not see, no group gets a surface.
+        if unknown:
+            return tuple(groups), {(g.face_id, g.component_id): None for g in groups}, 0
         refined, fitted = refine(vertices, tuple(groups), tol_mm=tol_mm, **options)
         return refined, fitted, 0
     matched = [
@@ -628,4 +670,5 @@ def refine_with_stored_surfaces(
     ]
     count = len(exact)
     kept = _join_tips(vertices, matched, exact, tol_mm)
-    return (*refined, *kept), {**fitted, **exact}, count
+    left = [group for group in groups if (group.face_id, group.component_id) in unknown]
+    return (*refined, *kept, *left), {**fitted, **exact, **unknown}, count

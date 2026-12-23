@@ -629,15 +629,85 @@ def test_two_stored_patches_through_the_same_vertices(raised, found: bool) -> No
         source_offset=1,
     )
     for decoded in ((patch, other), (other, patch)):
-        match = stored._stored_patch(vertices, group, decoded, 1e-3)
-        assert (match is not None) is found
+        _groups, fitted, count = stored.refine_with_stored_surfaces(
+            vertices, (group,), (), refine_face_groups, tol_mm=1e-3, decoded_surfaces=decoded
+        )
+        # No fitted surface in its place either: that one is not in the file.
+        assert (fitted[(0, 0)] is not None) is found
+        assert count == found
+
+
+def test_a_second_patch_that_only_the_dense_scan_finds() -> None:
+    """The first scan can miss a strip that winds around an axis (#1238)."""
+    _vertices, _group, patch = _thread_patch()
+    turns, spans = 4, 48
+
+    def strip(bulge: float) -> DecodedBSplineSurface:
+        net = []
+        for i in range(spans + 3):
+            angle = 2.0 * math.pi * turns * (i - 1) / spans
+            net.append(
+                tuple(
+                    (radius * math.cos(angle), radius * math.sin(angle), 0.3 * angle + rise)
+                    for radius, rise in ((4.0, 0.0), (4.5 + bulge, 0.4), (5.0, 0.0))
+                )
+            )
+        return dataclasses.replace(
+            patch,
+            u_degree=3,
+            v_degree=2,
+            control_points=tuple(net),
+            u_knots=tuple(float(k) for k in range(spans + 1)),
+            u_multiplicities=(4, *[1] * (spans - 1), 4),
+            v_multiplicities=(3, 3),
+            bbox=(-6.0, 6.0, -6.0, 6.0, -1.0, 10.0),
+            source_offset=int(bulge > 0.0),
+        )
+
+    one, other = strip(0.0), strip(0.1)
+    vertices = tuple(
+        stored.sf._decoded_evaluate(one, u, v) for u in (21.3, 23.1) for v in (0.0, 1.0)
+    )
+    group = FaceGroup(0, 0, ((0, 1, 3), (0, 3, 2)), "record")
+
+    def coarse(patches):
+        return stored.sf.match_decoded_bspline_group(
+            vertices, group, patches, tol_mm=1e-3, dense_budget=[0]
+        )
+
+    assert coarse((one,)) is None and coarse((other,)) is None
+    assert stored._stored_patch(vertices, group, (one,), 1e-3) is not None
+    for decoded in ((one, other), (other, one)):
+        with pytest.raises(stored._TwoPatches):
+            stored._stored_patch(vertices, group, decoded, 1e-3)
+
+
+def test_a_face_without_a_surface_when_the_ladder_takes_its_id() -> None:
+    vertices, group, patch = _thread_patch()
+    other = dataclasses.replace(
+        patch,
+        control_points=tuple(
+            tuple((x, y, z + 0.3 * (i in (1, 2))) for x, y, z in row)
+            for i, row in enumerate(patch.control_points)
+        ),
+        bbox=(0.0, 2.0, 0.0, 1.0, 0.0, 0.5),
+    )
+
+    def ladder(_vertices, groups, **_options):
+        assert group not in groups
+        return groups, {(0, 0): object()}
+
+    refined, fitted, count = stored.refine_with_stored_surfaces(
+        vertices, (group,), (), ladder, tol_mm=1e-3, decoded_surfaces=(patch, other)
+    )
+    assert (refined, fitted, count) == ((group,), {(0, 0): None}, 0)
 
 
 def test_the_normal_of_a_patch_on_a_side_that_is_one_point() -> None:
     _vertices, _group, patch = _thread_patch()
-    # A flat fan: its side u = 0 is one point, with rounding noise.
+    # A flat fan: its side u = 0 is one point, with noise across the fan.
     net = tuple(
-        tuple((i / 3, i / 3 * j / 3 + 1e-16 * j, 0.1 * i / 3) for j in range(4))
+        tuple((i / 3, i / 3 * j / 3, 0.1 * i / 3 + 1e-16 * j * (i == 0)) for j in range(4))
         for i in range(4)
     )
     fan = dataclasses.replace(patch, control_points=net, bbox=(0.0, 1.0, 0.0, 1.0, 0.0, 0.1))
@@ -645,10 +715,13 @@ def test_the_normal_of_a_patch_on_a_side_that_is_one_point() -> None:
     more = (*corners, (0.5, 0.25, 0.05))  # the matcher asks for four points
     face = FaceGroup(0, 0, ((0, 1, 3), (1, 2, 3), (2, 0, 3)), "record")
     surface = stored.sf.match_decoded_bspline_group(more, face, (fan,), tol_mm=1e-3)
-    normal = stored._Patch(surface).normal(corners[0])
+    normal = stored._Patch(surface.params).normal(corners[0])
     length = math.hypot(0.1, 1.0)
     assert abs(abs(normal[0]) - 0.1 / length) < 1e-6
     assert abs(abs(normal[2]) - 1.0 / length) < 1e-6
+    # A wide knot range only makes the derivatives short.
+    wide = {**surface.params, "u_knots": (0.0, 1e9), "v_knots": (0.0, 1e9)}
+    assert stored.surface_normal(wide, 5e8, 5e8) is not None
 
 
 @pytest.mark.parametrize(
