@@ -67,6 +67,11 @@ hundreds of planes in the STEP file. #1228 joins the facets of a stored surface.
 **Three parts of dyn-930 still have one:** `04adbcb7d69e`, `5e5e9258eeb6` and
 `76a2bb524e3a`. Almost all their false faces are planes on a stored torus.
 
+**49 before and 3 now does not mean that 46 are proved.** Of the 49 parts of dyn-890
+with a false surface, 38 have every face equal to the file now, 2 still have a false
+one, and in the other 9 some faces are partly covered or not measured. Four of the
+eight spheres of `26ff109400d0` are like that.
+
 ## What this does NOT show
 
 - The exact parts that were not read: those with no E5 surface record, one that
