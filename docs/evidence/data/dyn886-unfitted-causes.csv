@@ -1,0 +1,11 @@
+cause,faces,parts_with_cause,parts_blocked_alone
+no-record-no-family,777,105,28
+too-few-vertices,1388,61,21
+wrong-split,351,48,20
+near-miss-1e-2,332,74,11
+stored-analytic-unused,47,12,7
+mixed-faces-in-one-group,182,41,6
+unknown,525,22,5
+stored-extrusion-or-revolution,12,7,3
+fitter-refused-gate,7,4,1
+stored-bspline-refused,0,0,0

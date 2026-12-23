@@ -13,8 +13,8 @@
 //! ``phi = v / r`` around the tube from the outward radial direction
 //! toward W. A degenerate record fails closed.
 //!
-//! Like its Python twin this is not wired into a decode route yet, so
-//! mesh and export output are unchanged.
+//! ``e5_planar`` reads a face on it through a kind-2 fillet (N-250), or
+//! when the face names the torus itself (a cap around the pole, #1197).
 //!
 //! Numeric contract (spec §2.2): decode module — all arithmetic in f64,
 //! verbatim expression shape and order with the Python twin (the

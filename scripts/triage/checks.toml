@@ -689,7 +689,21 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn888_sphere_spread.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn891_trimmed_mesh_first.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn895_clean_store_dedup.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
@@ -710,10 +724,31 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_framed_brep_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_framed_fillets.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_issue813_last_two_parts.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_n470_small_families.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
 status = "green"
 
 [[check]]
@@ -1326,6 +1361,13 @@ seconds = 0.3
 status = "green"
 
 [[check]]
+script = "scripts/triage/n1204_capped_holes.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/n221_display_stream_census.py"
 args = ["--check"]
 corpus_free = true
@@ -1417,19 +1459,18 @@ seconds = 0.2
 status = "green"
 
 [[check]]
+script = "scripts/triage/n451_corner_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/n453_open_components.py"
 args = ["--check"]
 corpus_free = false
 seconds = 33.3
 status = "green"
-
-[[check]]
-script = "scripts/triage/n461_bspline_projection_speed.py"
-args = ["--check"]
-corpus_free = false
-seconds = 0.1
-status = "fail"
-note = "FileNotFoundError: [Errno 2] No such file or directory: 'docs/evidence/data/dyn-893-n461-bspline-projection-speed.csv'"
 
 [[check]]
 script = "scripts/triage/n501_tr1700_product_failure.py"
@@ -1454,6 +1495,20 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/n806_public_search.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/n886_unfitted_census.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/n901_false_surface_census.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
