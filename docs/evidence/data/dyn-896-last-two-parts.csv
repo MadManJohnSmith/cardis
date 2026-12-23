@@ -1,0 +1,28 @@
+part,sha12,measure,value
+NewScrew,89fad3db7102,faces of the body,6
+NewScrew,89fad3db7102,faces on the torus,2
+NewScrew,89fad3db7102,vertices,169
+NewScrew,89fad3db7102,triangles,334
+NewScrew,89fad3db7102,closed and manifold,true
+NewScrew,89fad3db7102,L2,pass
+NewScrew,89fad3db7102,display points on the head,8
+NewScrew,89fad3db7102,farthest of them from the torus (mm),5.3e-06
+cachete_soporte_mirror,8497f19a04c4,bytes,1039244
+cachete_soporte_mirror,8497f19a04c4,bytes of CGMGeom,74527
+cachete_soporte_mirror,8497f19a04c4,framed records in CGMGeom,0
+cachete_soporte_mirror,8497f19a04c4,bytes of CATPrtCont,919856
+cachete_soporte_mirror,8497f19a04c4,framed records in CATPrtCont,14698
+cachete_soporte_mirror,8497f19a04c4,different record ids,14698
+cachete_soporte_mirror,8497f19a04c4,faces,615
+cachete_soporte_mirror,8497f19a04c4,faces with one surface and its loops,615
+cachete_soporte_mirror,8497f19a04c4,loops,692
+cachete_soporte_mirror,8497f19a04c4,edges,1804
+cachete_soporte_mirror,8497f19a04c4,vertices,1187
+cachete_soporte_mirror,8497f19a04c4,reference lists of these four classes that do not parse,0
+cachete_soporte_mirror,8497f19a04c4,references of these four classes,19386
+cachete_soporte_mirror,8497f19a04c4,references that name a record,19386
+cachete_soporte_mirror,8497f19a04c4,faces on a plane,380
+cachete_soporte_mirror,8497f19a04c4,faces on a cylinder,98
+cachete_soporte_mirror,8497f19a04c4,faces on another surface,137
+cachete_soporte_mirror,8497f19a04c4,plane records that the E5 plane law reads,304/304
+cachete_soporte_mirror,8497f19a04c4,cylinder records that the E5 cylinder law reads,111/111

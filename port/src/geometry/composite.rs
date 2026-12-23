@@ -3478,15 +3478,48 @@ fn apply_unordered_dedup(
     points: &[(f64, f64, f64)],
     space_offsets: &[usize],
 ) -> Vec<(u32, u32, u32)> {
+    let (kept, outcome) = dedup_unordered(triangles, Some(points), space_offsets);
+    match outcome {
+        UnorderedDedup::Untouched => {}
+        UnorderedDedup::Dropped(dropped) => info.unordered_dedup_dropped = Some(dropped),
+        UnorderedDedup::Declined(found) => info.unordered_dedup_declined = Some(found),
+    }
+    kept
+}
+
+/// What the unordered-triangle dedup did to one mesh.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UnorderedDedup {
+    /// The mesh is manifold, or no triangle repeats.
+    Untouched,
+    /// This many later copies were dropped and the mesh is manifold.
+    Dropped(u32),
+    /// This many copies were found, but dropping them does not solve the
+    /// over-use: the list is kept.
+    Declined(u32),
+}
+
+/// The law of [`apply_unordered_dedup`] on a plain triangle list: the
+/// clean-store route applies it too (#1196).  Without ``points`` the index
+/// triple is the key, for a list with one index space.
+pub(crate) fn dedup_unordered(
+    triangles: Vec<(u32, u32, u32)>,
+    points: Option<&[(f64, f64, f64)]>,
+    space_offsets: &[usize],
+) -> (Vec<(u32, u32, u32)>, UnorderedDedup) {
     /// One triangle's canonical coordinate key: its three vertex keys,
     /// sorted (the twin's ``tuple(sorted(points[i] for i in tri))``).
     type CoordKey = [(u64, u64, u64); 3];
     if triangles.len() < 2 || mesh::mesh_stats(&triangles).manifold {
-        return triangles;
+        return (triangles, UnorderedDedup::Untouched);
     }
     // Coordinate keys (``vkey``: exact f64 bits, -0.0 collapsed to
     // 0.0, the twin's float equality), canonicalized by sorting the
     // three vertex keys.
+    let corner = |i: u32| match points {
+        Some(points) => vkey(points[i as usize]),
+        None => (u64::from(i), 0, 0),
+    };
     let mut keyed: Vec<Option<CoordKey>> = Vec::with_capacity(triangles.len());
     // Best (space rank, position) per coordinate key.
     let mut best: HashMap<CoordKey, (usize, usize)> = HashMap::new();
@@ -3502,11 +3535,7 @@ fn apply_unordered_dedup(
                 offsets.partition_point(|&start| start <= first) - 1
             }
         };
-        let mut key = [
-            vkey(points[tri.0 as usize]),
-            vkey(points[tri.1 as usize]),
-            vkey(points[tri.2 as usize]),
-        ];
+        let mut key = [corner(tri.0), corner(tri.1), corner(tri.2)];
         key.sort_unstable();
         keyed.push(Some(key));
         match best.get(&key) {
@@ -3525,17 +3554,15 @@ fn apply_unordered_dedup(
         .collect();
     let dropped = (triangles.len() - kept.len()) as u32;
     if dropped == 0 {
-        return triangles;
+        return (triangles, UnorderedDedup::Untouched);
     }
     if mesh::mesh_stats(&kept).manifold {
-        info.unordered_dedup_dropped = Some(dropped);
-        return kept;
+        return (kept, UnorderedDedup::Dropped(dropped));
     }
     // The duplicates do not explain the over-use (fins/coplanar
     // residue alongside): fail-closed — keep the emitted list, name
     // the gap.
-    info.unordered_dedup_declined = Some(dropped);
-    triangles
+    (triangles, UnorderedDedup::Declined(dropped))
 }
 
 // --- stage 3: the §2.3 curve exposure for the viewer's overlay ----------
