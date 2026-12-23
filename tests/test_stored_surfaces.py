@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
 import math
 import struct
@@ -250,6 +251,65 @@ def test_only_the_other_faces_go_to_the_ladder(monkeypatch) -> None:
     assert {group.face_id for group in refined} == {0, 1, 2}
     assert fitted[(0, 0)].provenance == "decoded"
     assert fitted[(1, 0)].entity == "PLANE"
+
+
+def _cone_tip():
+    """A closed cone from the origin to a base of radius 2, its wall in two halves."""
+    vertices = [
+        (2.0 * math.cos(angle), 2.0 * math.sin(angle), 1.0)
+        for angle in (2.0 * math.pi * step / SEGMENTS for step in range(SEGMENTS))
+    ]
+    vertices.append(ORIGIN)
+    wall = [((step + 1) % SEGMENTS, step, SEGMENTS) for step in range(SEGMENTS)]
+    base = [(0, step, step + 1) for step in range(1, SEGMENTS - 1)]
+    half = SEGMENTS // 2
+    return vertices, [
+        FaceGroup(
+            face_id=number, component_id=0, triangles=tuple(face), provenance="record"
+        )
+        for number, face in enumerate((wall[:half], base, wall[half:]))
+    ]
+
+
+TIP = (e5_planar.CONE, _cone(math.atan2(1.0, 2.0), 0.0))
+
+
+def test_the_two_halves_of_the_tip_of_a_cone_are_one_face(monkeypatch) -> None:
+    vertices, groups = _cone_tip()
+    surfaces = _read(monkeypatch, TIP)
+    refined, fitted, count = stored.refine_with_stored_surfaces(
+        vertices, groups, surfaces, refine_face_groups, tol_mm=1e-3
+    )
+    assert count == 2
+    assert sorted((g.face_id, len(g.triangles)) for g in refined) == [
+        (0, SEGMENTS),
+        (1, SEGMENTS - 2),
+    ]
+    assert set(fitted) == {(0, 0), (1, 0)}
+    export = _emitter()._emit_from_groups(
+        vertices,
+        [triangle for group in groups for triangle in group.triangles],
+        groups,
+        stored_surfaces=surfaces,
+    )[0]
+    assert export.refusal is None, export.metadata
+    assert export.step_text.count("=CONICAL_SURFACE(") == 1
+
+
+def test_two_halves_of_a_cone_with_no_tip_stay_two_faces(monkeypatch) -> None:
+    vertices, (wall, *ends) = _frustum(2.0, 2.5)
+    halves = [
+        dataclasses.replace(wall, face_id=face_id, triangles=triangles)
+        for face_id, triangles in (
+            (0, wall.triangles[:SEGMENTS]),
+            (7, wall.triangles[SEGMENTS:]),
+        )
+    ]
+    refined, _fitted, count = stored.refine_with_stored_surfaces(
+        vertices, [*halves, *ends], _read(monkeypatch, WALL), refine_face_groups, tol_mm=1e-3
+    )
+    assert count == 2
+    assert {group.face_id for group in refined} == {0, 1, 2, 7}
 
 
 def _emit(tmp_path: Path, monkeypatch, *records, fails: bool = True):
