@@ -183,7 +183,9 @@ def _wavy_tube():
     )
 
 
-def test_a_refused_corner_on_a_long_tube_is_measured_again():
+def test_a_refused_corner_on_a_long_tube_is_measured_again(monkeypatch):
+    # The coarse scan is the case under test; the seeds hide it (#1233).
+    monkeypatch.setattr(es, "BSPLINE_NEAREST_SPAN_SEEDS", False)
     tube = _wavy_tube()
     border = next(es._parameter_lines(tube.params, (0.0, 0.0, RADIUS)))
     points = [

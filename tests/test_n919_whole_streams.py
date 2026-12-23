@@ -29,7 +29,7 @@ def _wide_tube() -> tuple[list, FaceGroup, DecodedBSplineSurface]:
         tuple(
             (
                 400.0 * t,
-                40.0 * math.sin(8.0 * math.pi * t) + 8.0 * math.cos(angle),
+                25.0 * math.sin(6.0 * math.pi * t) + 8.0 * math.cos(angle),
                 8.0 * math.sin(angle),
             )
             for t in (j / (along - 1) for j in range(along))
