@@ -74,7 +74,7 @@ python scripts/triage/build_dyn929_exact_derivatives.py --check
 <!-- dyn-929:result-table:end -->
 
 Three parts are exact only with this change: `8269ca4e5257`, `97a0a420923c` and
-`ee8b7579e49f`. Without it they pass 300 s on the same tree and the same machine.
+`ee8b7579e49f`. Without it they end in `timeout` on the same tree and the same machine.
 The other parts that are exact now come from #1271.
 
 ## What this does NOT show
