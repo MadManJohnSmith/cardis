@@ -808,14 +808,14 @@ seconds = 0.1
 status = "green"
 
 [[check]]
-script = "scripts/triage/build_dyn927_fit_proof.py"
+script = "scripts/triage/build_dyn923_stored_spindles.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
 status = "green"
 
 [[check]]
-script = "scripts/triage/build_dyn923_stored_spindles.py"
+script = "scripts/triage/build_dyn927_fit_proof.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.0
@@ -826,10 +826,6 @@ script = "scripts/triage/build_framed_brep_census.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
-status = "green"
-
-[[check]]
-seconds = 0.0
 status = "green"
 
 [[check]]

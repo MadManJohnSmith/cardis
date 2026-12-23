@@ -16,6 +16,31 @@ the face lies on, and do more parts get an exact STEP with it?
 ## Result
 
 <!-- dyn-923:result-table:begin (written by the builder from the CSV; do not edit) -->
+| without them | with them | parts |
+|---|---|---:|
+| unfitted-faces | unfitted-faces | 12 |
+| unfitted-faces | emitted | 11 |
+| emitted | emitted | 3 |
+| edge-spline-exceeded | edge-spline-exceeded | 1 |
+| no-closed-shell | no-closed-shell | 1 |
+| timeout | timeout | 1 |
+| unfitted-faces | timeout | 1 |
+| **all** | | 30 |
+
+| part that reaches the end now | faces that are such a torus | worst mm | official |
+|---|---:|---:|---|
+| `234b04f89276` | 12 | 1.6e-06 | validation_failed |
+| `2d92b6996a45` | 12 | 5.7e-07 | exact_ok |
+| `3e802cad6b8d` | 16 | 1.4e-05 | exact_ok |
+| `554ef6339fcf` | 26 | 5.9e-05 | not run |
+| `65eb023d5fbe` | 2 | 1.3e-06 | exact_ok |
+| `6e1546981265` | 4 | 2.3e-07 | exact_ok |
+| `7bfee99f85f2` | 14 | 2.3e-04 | validation_failed |
+| `89fad3db7102` | 2 | 3.2e-14 | exact_ok |
+| `d6848e7bf18e` | 48 | 3.7e-05 | not run |
+| `f5f7741ebcaa` | 14 | 2.3e-04 | validation_failed |
+| `f9dd9ba1cabe` | 8 | 1.8e-06 | exact_ok |
+| **11 parts** | 158 | | |
 <!-- dyn-923:result-table:end -->
 
 **The faces of this note are tori, and the STEP file has them as B-splines.** The table gives the
