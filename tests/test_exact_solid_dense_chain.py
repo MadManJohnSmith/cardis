@@ -112,11 +112,27 @@ def test_the_edge_of_two_tangent_faces_keeps_its_vertices(slope):
     chain = [
         (x, 0.2 + slope * x, 0.1 * x * x) for x in (0.1, 0.6, 1.1, 1.7, 2.2, 2.9)
     ]
+    _assert_keeps(left, right, chain, chain)
+
+
+def test_a_short_edge_of_two_tangent_faces_stays_on_its_chord():
+    # Two vertices only: 0.01 mm, where the sheet is flat within 1e-5 mm.
+    chain = [(1.0, 0.3, 0.1), (1.01, 0.302, 0.1 * 1.01**2)]
+    middle = tuple(0.5 * (a + b) for a, b in zip(*chain))
+    _assert_keeps(_sheet(0.0), _sheet(1e-6), chain, [*chain, middle])
+
+
+def _assert_keeps(left, right, chain, points):
     curve = es._interpolating_curve(left, right, chain, chain[0], chain[-1])
     line = {
         "degree": curve.degree,
         "knots": es.expand_knots(curve.knots, curve.multiplicities),
         "control_points": curve.control_points,
     }
-    for point in chain:
+    for point in points:
         assert es._line_parameter(line, point)[1] < 5e-5
+    start, *_, end = curve.control_points
+    for control in curve.control_points:
+        assert math.dist(control, start) + math.dist(control, end) < 2.0 * math.dist(
+            start, end
+        )

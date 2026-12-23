@@ -1704,15 +1704,32 @@ def _slides_off(
     Across the edge the two faces are the same surface there, so a projected
     point can slide to the side and the curve still is on both of them (#1238).
     """
-    inner = chain_points[1:-1]
-    if not inner or not _are_tangent(surface_a, surface_b, inner[len(inner) // 2]):
+    inner = chain_points[1:-1] or [_middle(chain_points[0], chain_points[-1])]
+    if not _are_tangent(surface_a, surface_b, inner[len(inner) // 2]):
         return False
     line = {
         "degree": curve.degree,
         "knots": expand_knots(curve.knots, curve.multiplicities),
         "control_points": curve.control_points,
     }
-    return any(_line_parameter(line, point)[1] > tolerance for point in inner)
+    return any(
+        _line_parameter(line, point)[1] > tolerance
+        for point in inner
+        if _is_on_both(point, surface_a, surface_b, tolerance)
+    )
+
+
+def _middle(left: Sequence[float], right: Sequence[float]) -> Point:
+    return _scale(_add(_point(left), _point(right)), 0.5)
+
+
+def _is_on_both(
+    point: Point, surface_a: FaceSurface, surface_b: FaceSurface, tolerance: float
+) -> bool:
+    limit = min(tolerance, SPLINE_SURFACE_TOLERANCE_MM)
+    return all(
+        _surface_distance(point, surface) <= limit for surface in (surface_a, surface_b)
+    )
 
 
 def _spline_knots_for_controls(
@@ -1971,7 +1988,8 @@ def _interpolating_curve_impl(
 ) -> EdgeCurveGeometry:
     """One projected-spline attempt at a fixed surface-distance bound.
 
-    With ``hold``, a vertex that is on both surfaces stays where it is.
+    With ``hold``, a vertex, or the middle of a chain of two, stays where it is
+    when it is on both surfaces.
     """
     closed = _norm(_sub(v_start, v_end)) <= 1e-9
     projected: list[Point] = []
@@ -1983,9 +2001,7 @@ def _interpolating_curve_impl(
             projected.append(v_start)
         elif position == len(chain_points) - 1:
             projected.append(v_end)
-        elif hold and max(
-            _surface_distance(raw, surface) for surface in (surface_a, surface_b)
-        ) <= min(tolerance, SPLINE_SURFACE_TOLERANCE_MM):
+        elif hold and _is_on_both(raw, surface_a, surface_b, tolerance):
             projected.append(raw)
         else:
             try:
@@ -2030,6 +2046,9 @@ def _interpolating_curve_impl(
         left, right = cleaned[0], cleaned[1]
         segment_length = _norm(_sub(right, left))
         raw = _scale(_add(left, right), 0.5)
+        if hold and _is_on_both(raw, surface_a, surface_b, tolerance):
+            cleaned.insert(1, raw)
+            continue
         trust = max(segment_length, surface_a.max_mm, surface_b.max_mm)
         try:
             middle = _project_to_intersection(
