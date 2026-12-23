@@ -214,8 +214,8 @@ def _decode_body(
 
     planar_faces_convex = True
     per_face_triangles: list[list[tuple[tuple[str, int, int], ...]]] = []
-    # A torus cap is the only face with points inside it; they join the arc
-    # points under keys of their own.
+    # Torus caps and fillet patches have points inside them; those join the
+    # arc points under keys of their own.
     for face_id, surface_id, surface_class, loops in decoded_faces:
         if surface_class == CYLINDER:
             basis = _cylinder_basis(records[surface_id][1])
@@ -1162,6 +1162,14 @@ def _arc97_cylinder_parameters(
     return (t_start, t_end) if t_start < t_end else (t_end, t_start)
 
 
+def _arc_segments(angle: float) -> int | None:
+    """Steps for an arc of ``angle`` radians, ``None`` past ``MAX_FACE_VERTICES``."""
+    steps = angle / _ARC_STEP_RAD - 1e-9
+    if not steps <= MAX_FACE_VERTICES:
+        return None
+    return max(1, math.ceil(steps))
+
+
 def _pcurve96_points(
     payload: bytes,
     surface_id: int,
@@ -1216,10 +1224,8 @@ def _pcurve96_points(
             return None
         radius = basis[3]
         delta_phi = abs(du * (end_parameter - start_parameter)) / radius
-        segments = (
-            max(1, math.ceil(delta_phi / _ARC_STEP_RAD - 1e-9)) if delta_phi else 1
-        )
-        if segments > MAX_FACE_VERTICES:
+        segments = _arc_segments(delta_phi)
+        if segments is None:
             return None
         points: list[Vec3] = []
         uv_points: list[Vec2] = []
@@ -1240,12 +1246,8 @@ def _pcurve96_points(
             return None
         scale = basis[6]
         delta_theta = abs(du * (end_parameter - start_parameter)) / scale
-        if not math.isfinite(delta_theta):
-            return None
-        segments = (
-            max(1, math.ceil(delta_theta / _ARC_STEP_RAD - 1e-9)) if delta_theta else 1
-        )
-        if segments > MAX_FACE_VERTICES:
+        segments = _arc_segments(delta_theta)
+        if segments is None:
             return None
         points: list[Vec3] = []
         uv_points: list[Vec2] = []
@@ -1271,12 +1273,9 @@ def _pcurve96_points(
         major, minor = basis[4], basis[-1]
         delta_theta = abs(du * (end_parameter - start_parameter)) / major
         delta_phi = abs(dv * (end_parameter - start_parameter)) / minor
-        if not math.isfinite(delta_theta) or not math.isfinite(delta_phi):
+        segments = _arc_segments(max(delta_theta, delta_phi))
+        if segments is None:
             return None
-        steps = max(delta_theta, delta_phi) / _ARC_STEP_RAD
-        if steps > MAX_FACE_VERTICES:
-            return None
-        segments = max(1, math.ceil(steps - 1e-9))
         points = []
         uv_points = []
         for index in range(segments + 1):
@@ -1298,12 +1297,8 @@ def _pcurve96_points(
             return None
         scale = basis[4][5]
         delta_theta = abs(du * (end_parameter - start_parameter)) / scale
-        if not math.isfinite(delta_theta):
-            return None
-        segments = (
-            max(1, math.ceil(delta_theta / _ARC_STEP_RAD - 1e-9)) if delta_theta else 1
-        )
-        if segments > MAX_FACE_VERTICES:
+        segments = _arc_segments(delta_theta)
+        if segments is None:
             return None
         points: list[Vec3] = []
         uv_points: list[Vec2] = []
@@ -1401,11 +1396,8 @@ def _ellipse98_points(
     ):
         return None
     scale = ellipse[5]
-    segments = max(
-        1,
-        math.ceil((end_parameter - start_parameter) / scale / _ARC_STEP_RAD - 1e-9),
-    )
-    if segments > MAX_FACE_VERTICES:
+    segments = _arc_segments((end_parameter - start_parameter) / scale)
+    if segments is None:
         return None
     origin, u_axis, v_axis = basis
     points: list[Vec3] = []
@@ -1849,13 +1841,8 @@ def _cosine_9b_points(
 
     else:
         return None
-    segments = max(
-        1,
-        math.ceil(
-            wave_number * (end_parameter - start_parameter) / _ARC_STEP_RAD - 1e-9
-        ),
-    )
-    if segments > MAX_FACE_VERTICES:
+    segments = _arc_segments(wave_number * (end_parameter - start_parameter))
+    if segments is None:
         return None
     points: list[Vec3] = []
     uv_points: list[Vec2] = []
@@ -2794,10 +2781,9 @@ def _arc97_points(
     ):
         return None
     origin, u_axis, v_axis = basis
-    steps = abs(end_s - start_s) / radius / _ARC_STEP_RAD
-    if steps > MAX_FACE_VERTICES:
+    segments = _arc_segments(abs(end_s - start_s) / radius)
+    if segments is None:
         return None
-    segments = max(1, math.ceil(steps - 1e-9))
     points = []
     for index in range(segments + 1):
         angle = (start_s + (end_s - start_s) * (index / segments)) / radius

@@ -773,6 +773,27 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn912_stored_profiles.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn913_conics.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn914_lumps.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn915_e5_sweeps.py"
 args = ["--check"]
 corpus_free = true
@@ -805,6 +826,13 @@ script = "scripts/triage/build_dyn920_wire_direction.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn923_stored_spindles.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
 status = "green"
 
 [[check]]
@@ -1414,6 +1442,13 @@ script = "scripts/triage/dyn930_nested_solids.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn932_counted_records.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.3
 status = "green"
 
 [[check]]

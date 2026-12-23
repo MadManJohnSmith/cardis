@@ -1,0 +1,10 @@
+sha12,base_status,base_refusal,base_solids,base_volume,head_status,head_refusal,head_solids,head_volume,change
+234b04f89276,emitter_refused,unfitted-faces,,,validation_failed,rule2: solids=1 valid=False free_edges=0 volume=3248.6447353669732 statuses=['BRepCheck_Se,1,3248.6447353669732,same
+2d92b6996a45,emitter_refused,unfitted-faces,,,exact_ok,,1,857.843680180838,gained
+3e802cad6b8d,emitter_refused,unfitted-faces,,,exact_ok,,2,361299.83224906353,gained
+65eb023d5fbe,emitter_refused,unfitted-faces,,,exact_ok,,1,7021.958103548155,gained
+6e1546981265,emitter_refused,unfitted-faces,,,exact_ok,,1,1070.4277180145461,gained
+7bfee99f85f2,emitter_refused,unfitted-faces,,,validation_failed,rule3: max_vertex_dist_mm=1.5528757902412553 rel_volume_err=0.0014439226121029883 (tol vol,1,432639.47377026425,same
+f5f7741ebcaa,emitter_refused,unfitted-faces,,,validation_failed,rule3: max_vertex_dist_mm=1.5528757902412553 rel_volume_err=0.001395817937034467 (tol volu,1,432646.9775153125,same
+f9dd9ba1cabe,emitter_refused,unfitted-faces,,,exact_ok,,1,30101.576484074518,gained
+89fad3db7102,emitter_refused,no-closed-shell,,,exact_ok,,1,15878.645692903694,gained

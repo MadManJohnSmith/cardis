@@ -212,6 +212,37 @@ reference area is the expected `area_ratio` drop; if every column stays near
 shells farther apart than 2e-3 mm or a partial reference (#912 lets the
 harness take a STEP reference).
 
+## The Vulcan run (2026-12-23)
+
+`claude-tardis` ran the command above on the Vulcan itself (sha256
+`1bd599ace686…`, an `F_ext` benchmark that is in no manifest), with the
+census of `main` after #1252 (commit `e1700500`). One process took 334 s and
+5.52 GiB. The two CSVs are `docs/evidence/data/dyn-828-vulcan-parts.csv` and
+`docs/evidence/data/dyn-828-vulcan-part-buckets.csv`; the local folder is
+left out of the path.
+
+**No sub-family doubles the area, so the 2.97 is not repeated triangles.**
+
+| Measure, over the extended area | Vulcan | Highest sub-family |
+|---|---:|---|
+| Same coordinates twice | 0.00 % | none |
+| Covered with the same facing | 0.21 % | `0x45-p1g-w2`, 0.67 % |
+| Covered with the opposite facing | 0.45 % | `0x46-p1g-w3`, 27.10 % |
+| Self-overlap | 0.05 % | `0x45-p1g-w3`, 0.65 % |
+
+* The extended records give 102,499,708.748 of the 125,024,441.862 mm² of the
+  mesh, 81.98 %, in 4,452,245 of its 5,121,830 triangles.
+* `0x46-p1g-w3` is 0.10 % of the extended area, so its opposite coverage
+  cannot explain the ratio either. Opposite facings are what two bodies that
+  touch give.
+* The candidate would drop 94,928.675 mm², 0.08 % of the mesh, and L2 stays
+  `pass`. It is not worth a change in the reader, and it stays out.
+
+With 2.97 as the ratio, the reference has about a third of this area. Of the
+two suspects that the section above names, this run rules out neither: sheets
+more than 2e-3 mm apart, and a reference that does not have every part of the
+car. Nothing here measures the reference.
+
 ## What this does not show
 
 * No reference mesh exists on Dev, so the census cannot tell a legitimate thin
@@ -223,7 +254,8 @@ harness take a STEP reference).
   under 2 mm²).
 * Records returned in a parser pass the export later discards count in
   **Records**, not **Emitted**.
-* Vulcan was not read. The run used the local Dev corpus (1,744 of 1,751
+* The Dev tables do not have the Vulcan; its run is the section above. The
+  Dev run used the local Dev corpus (1,744 of 1,751
   files present; all 1,381 CATParts present, 7 .CATProduct missing); it is
   not the owner's fitness run (ADR-0003). No metric moves (ADR-0001).
 
@@ -234,3 +266,7 @@ reopens on new measured evidence with its own ticket: a re-run of this census
 at a later `main` that shows a bucket with a duplicate or same-facing covered
 share of 25 % or more of the bucket's area over all Dev parts, or the owner's
 `--part` run on an `F_ext` benchmark that shows one.
+
+The Vulcan run does not reach it: its highest duplicate or same-facing share
+is 0.67 %. For #71, the question also reopens if a reference of the whole car
+gives an `area_ratio` far from 1.

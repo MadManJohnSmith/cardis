@@ -11,6 +11,9 @@ Issue #834 (N-308, parent #826, map #798). Status: Dev census complete;
 evidence delivered; **documented negative** for a lump/body grouping record
 kind above shells. No `src/` change, no tolerance move.
 
+**Opened again on 2026-12-22** by [dyn-914](2026-12-22-dyn-914-stored-lumps.md): the E5 class `0x20d`
+is a lump and `0x201` is a cell that names its shells. The registry row of TOP-02 cites dyn-914.
+
 ## Question
 
 TOP-02 closed as no lump record class isolated; shell (TOP-01/TOP-03) is

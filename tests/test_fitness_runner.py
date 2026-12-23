@@ -896,9 +896,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 #: The BR6 outcome breakdown the scorer reports over the frozen denominator.
 L3_BY_OUTCOME = {
-    "decoded": 14,
-    "documented-negative": 3,
-    "documented-open": 6,
+    "decoded": 20,
+    "documented-negative": 2,
+    "documented-open": 1,
     "candidate": 0,
     "pending-merge": 0,
 }
