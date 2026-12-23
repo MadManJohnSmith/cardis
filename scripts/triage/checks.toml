@@ -696,10 +696,17 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+<<<<<<< HEAD
 script = "scripts/triage/build_dyn912_stored_profiles.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.2
+=======
+script = "scripts/triage/build_dyn913_conics.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+>>>>>>> ab8b4102 (docs(evidence): dyn-913, conics of a cone are stored as splines, with no conic record (#1232))
 status = "green"
 
 [[check]]

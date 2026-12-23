@@ -1,0 +1,35 @@
+form,class,place,reading,conic,records,parts,in_edge_curves,law_cases,law_hold
+E5,0x64,3D,line,,5936,628,5956,5936,5936
+E5,0x65,3D,circle,circle,0,0,0,,
+E5,0x66,3D,not used,,0,0,0,,
+E5,0x67,3D,not used,,0,0,0,,
+E5,0x68,3D,not used,,0,0,0,,
+E5,0x69,3D,helix,,1,1,1,1,1
+E5,0x6e,3D,another curve moved by a distance,,8,2,0,8,8
+E5,0x78,3D,spline of degree 5,,69,56,68,69,69
+E5,0x82,3D,B-spline,,149,54,114,149,149
+E5,0x96,surface,line,,409510,902,498248,409510,409481
+E5,0x97,surface,circle,circle,25377,755,27924,25377,25376
+E5,0x98,surface,ellipse,ellipse,47,15,54,47,47
+E5,0x99,surface,not used,,0,0,0,,
+E5,0x9a,surface,not used,,0,0,0,,
+E5,0x9b,surface,one function for each coordinate,,81,7,81,81,81
+E5,0xa0,surface,spline of degree 5,,84993,453,93917,84993,84988
+E5,0xaa,surface,B-spline,,604,13,879,604,604
+framed,0x0e,3D,line,,6586,307,954,6586,6586
+framed,0x0f,3D,circle,circle,18,1,0,18,18
+framed,0x10,3D,not used,,0,0,0,,
+framed,0x11,3D,not used,,0,0,0,,
+framed,0x12,3D,not used,,0,0,0,,
+framed,0x13,3D,helix,,42,18,0,42,42
+framed,0x14,3D,another curve moved by a distance,,8,3,0,8,8
+framed,0x15,3D,spline of degree 5,,130,23,2,130,130
+framed,0x16,3D,B-spline,,100,13,10,100,100
+framed,0x18,surface,line,,5212812,374,1592392,,
+framed,0x19,surface,circle,circle,111752,296,2368,,
+framed,0x1a,surface,ellipse,ellipse,16,3,0,16,16
+framed,0x1b,surface,not used,,0,0,0,,
+framed,0x1c,surface,not used,,0,0,0,,
+framed,0x1d,surface,one function for each coordinate,,1920,50,24,1920,1920
+framed,0x20,surface,spline of degree 5,,258073,189,21087,258073,257718
+framed,0x21,surface,B-spline,,4594,22,15,4594,4594

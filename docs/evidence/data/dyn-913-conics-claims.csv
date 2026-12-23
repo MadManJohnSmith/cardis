@@ -1,0 +1,24 @@
+claim,construct,statement,scope,observations,passes,rate,label,note
+DYN913_files_read,scan,Dev parts of the manifest that this machine has,dev,1381,1319,0.955105,fact,the others changed at their source
+DYN913_parts_with_curves,scan,parts read that have a curve record of E5 or framed,dev,1319,1275,0.966641,fact,the rest have neither form and are not measured here
+DYN913_parts_e5,scan,parts read with E5 curve records,dev,1319,902,0.683851,fact,
+DYN913_parts_framed,scan,parts read with framed curve records,dev,1319,374,0.283548,fact,
+DYN913_repeated_ids,scan,"E5 parts where an id repeats, so no reference is followed",dev,902,1,0.001109,fact,their classes are counted
+DYN913_loose_markers,scan,parts with an E5 header of an unused conic number in any place of the file,dev,1319,0,0.000000,negative,the same search for the ellipse finds 15 parts
+DYN913_listed_curves,scan,"curves that an edge curve lists, whose class has a reading","dev, references followed",2244099,2244094,0.999998,fact,the rest are not curves
+DYN913_ball_function,function 7,functions of tag 7 where r times the rate is 1 or -1,dev,1932,1932,1.000000,fact,"inference: r * atan(b * cos(s / r + d)), a great circle of a ball of radius r"
+DYN913_polar_section,function 3,quotients of cosines on a cone that lie in one plane within 1e-9 mm,dev,16,16,1.000000,candidate,"control: read as a product, 0 do"
+DYN913_polar_ellipse,function 3,"of those, the ones whose lower cosine never reaches zero (ellipse)",dev,16,16,1.000000,fact,"the form can hold a parabola or a hyperbola, and no Dev record does"
+DYN913_named_classes,scan,curve records whose class has a reading,dev,6122826,6122826,1.000000,fact,E5 numbers 0x64 to 0xaa and framed numbers 0x0e to 0x21
+DYN913_parabola_record,CRV-04,curve records whose class is a parabola,dev,6122826,0,0.000000,negative,same walk finds the rare conic classes: 63 ellipses
+DYN913_parabola_position,CRV-04,plane-cone curves in parabola position that are not a spline or a line on the plane,"dev, references followed",42,0,0.000000,negative,"spline 42, line 0, different shapes of spline 3"
+DYN913_parabola_spline_on_cone,CRV-04,different spline shapes in parabola position that stay within 1e-5 mm of the cone between knots,"dev, different shapes",3,3,1.000000,fact,
+DYN913_parabola_control_other_cone,CRV-04,control: the same shapes against the nearest other cone of the part,"dev, different shapes",3,0,0.000000,fact,
+DYN913_parabola_control_chord,CRV-04,control: the straight line between the two ends of the same shapes,"dev, different shapes",3,0,0.000000,fact,
+DYN913_hyperbola_record,CRV-05,curve records whose class is a hyperbola,dev,6122826,0,0.000000,negative,same walk finds the rare conic classes: 63 ellipses
+DYN913_hyperbola_position,CRV-05,plane-cone curves in hyperbola position that are not a spline or a line on the plane,"dev, references followed",985,0,0.000000,negative,"spline 881, line 104, different shapes of spline 60"
+DYN913_hyperbola_spline_on_cone,CRV-05,different spline shapes in hyperbola position that stay within 1e-5 mm of the cone between knots,"dev, different shapes",60,58,0.966667,fact,
+DYN913_hyperbola_control_other_cone,CRV-05,control: the same shapes against the nearest other cone of the part,"dev, different shapes",44,0,0.000000,fact,
+DYN913_hyperbola_control_chord,CRV-05,control: the straight line between the two ends of the same shapes,"dev, different shapes",60,4,0.066667,fact,
+DYN913_hyperbola_fit,CRV-05,"of the shapes in hyperbola position, the ones where the conic through five points is a hyperbola","dev, different shapes",60,57,0.950000,fact,
+DYN913_circle_fit_control,control,spline shapes in circle position where the conic through five points is a hyperbola,"dev, different shapes",69,0,0.000000,fact,

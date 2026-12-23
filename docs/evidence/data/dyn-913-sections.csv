@@ -1,0 +1,12 @@
+form,section,plane_class,cone_class,pairs,parts,max_to_cone_mm
+E5,line,0x96,0x96,447,22,9.99e-13
+E5,line,0x96,0xa0,2,2,2.02e-13
+E5,circle,0x97,0x96,1119,118,
+E5,circle,0x97,0xa0,55,6,
+E5,circle,0xa0,0x96,1277,60,8.17e-05
+E5,circle,0xa0,0xa0,15,3,2.47e-05
+E5,ellipse,0xa0,0xa0,7,2,2.6e-06
+E5,parabola,0xa0,0xa0,42,9,1.41e-07
+E5,hyperbola,0x96,0xa0,104,14,2.86e-06
+E5,hyperbola,0xa0,0xa0,881,33,0.000158
+framed,circle,0x97,0x96,3,2,
