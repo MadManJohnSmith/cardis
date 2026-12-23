@@ -713,7 +713,8 @@ def emit_exact_step(
     ``emit_exact_step_no_store_faces`` turns it off.
     ``use_stored_surfaces`` (default on, #1202) runs a part again with the
     exact surfaces that the file stores when the first run ends in one of
-    :data:`STORED_SURFACE_RETRY`.  The second result counts only when it is
+    :data:`STORED_SURFACE_RETRY`, or when a wall got a fitted arc
+    (:func:`refit_walls`, #1191).  The second result counts only when it is
     not a refusal, and the metadata says how it ended; the A/B arm ``emit_exact_step_no_stored_surfaces`` turns
     it off.
     """
@@ -791,9 +792,9 @@ def emit_exact_step(
     if stored_surfaces and (arcs or export.refusal in STORED_SURFACE_RETRY):
         again, again_triangles = emit(stored_surfaces=stored_surfaces)
         if again.refusal is None and (not arcs or again.metadata.get("stored_surface_groups")):
-            export = _with_metadata(again, {"first_refusal": export.refusal})
+            export = again if arcs else _with_metadata(again, {"first_refusal": export.refusal})
             triangle_list = again_triangles
-        else:
+        elif not arcs:
             export = _with_metadata(export, {"stored_surface_retry": again.refusal})
     vertex_list = [tuple(float(component) for component in vertex) for vertex in vertices]
     return export, vertex_list, triangle_list

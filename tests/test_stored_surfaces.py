@@ -321,3 +321,38 @@ def test_records_that_cannot_be_read_do_not_touch_the_first_try(
     export, calls = _emit(tmp_path, monkeypatch, WALL, fails=False)
     assert export.refusal is None
     assert calls == [3]
+
+
+@pytest.mark.parametrize(
+    ("record", "kept"),
+    [(_cylinder(2.0), "decoded"), (_cylinder(2.5), "fitted")],
+    ids=["stored", "another-size"],
+)
+def test_a_stored_surface_goes_before_a_fitted_arc(
+    tmp_path: Path, monkeypatch, record: bytes, kept: str
+) -> None:
+    """A wall with an arc is exact today, and the file can have its surface (#1191)."""
+    emitter = _emitter()
+    vertices, groups = _frustum(2.0, 2.0)
+    triangles = [triangle for group in groups for triangle in group.triangles]
+    walls = []
+
+    def refit(vertices, groups, fitted, **_options):
+        walls.append({surface.provenance for surface in fitted.values()})
+        return groups, fitted, {"walls": 1, "groups_replaced": 1, "pieces": 1}
+
+    monkeypatch.setattr(
+        emitter, "export_mesh_with_faces", lambda _data: ({}, vertices, triangles, groups)
+    )
+    monkeypatch.setattr(emitter, "refit_walls", refit)
+    monkeypatch.setattr(
+        e5_planar, "_record_index", lambda _data: {1: (e5_planar.CYLINDER, record)}
+    )
+    part = tmp_path / "part.CATPart"
+    part.write_bytes(b"\0" * 16)
+    export = emitter.emit_exact_step(part)[0]
+    assert export.refusal is None, export.metadata
+    assert len(walls) == 2  # the second try has the surfaces of the file
+    assert ("decoded" in walls[1]) is (kept == "decoded")
+    assert ("stored_surface_groups" in export.metadata) is (kept == "decoded")
+    assert "first_refusal" not in export.metadata
