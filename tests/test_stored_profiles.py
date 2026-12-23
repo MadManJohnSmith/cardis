@@ -352,6 +352,8 @@ def test_a_curve_uses_a_range_inside_its_knots(kind: int, form: str) -> None:
     body = LAWS[kind](form)
     end = body.rindex(_floats(3.0 if kind == sp.BSPLINE and form != STEPS else 5.0))
     assert READERS[kind](body[:end] + _floats(5.5) + body[end + 8 :]) is None
+    start = body.rindex(_floats(0.0), 0, end + 1)
+    assert READERS[kind](body[:start] + _floats(-0.5) + body[start + 8 :]) is None
 
 
 @pytest.mark.parametrize("form", FORMS)
@@ -655,10 +657,12 @@ def test_a_distinct_case_holds_when_all_its_copies_do() -> None:
     assert sorted(tally.seen.values()) == [(False, False)] * 2 + [(True, False), (True, True)]
 
 
-def test_a_refused_record_is_a_distinct_case_that_fails() -> None:
-    broken = _bspline(STEPS)[:-1] + b"\x08"
+@pytest.mark.parametrize("kind", [sp.BSPLINE, sp.EXTRUSION])
+def test_a_refused_record_is_a_distinct_case_that_fails(kind: int) -> None:
+    broken = LAWS[kind](STEPS) + b"\x08"
     others = [(number, 0x5D, b"\x03\x00", None) for number in (20, 21)]
-    tally = _tally([(1, FRAMED[sp.BSPLINE], broken, None), *others], census.see_refused)
+    planted = 1, FRAMED[kind], broken, 1 if kind in SURFACES else None
+    tally = _tally([planted, *others], census.see_refused)
     assert list(tally.seen.values()) == [(False, False)]
 
 

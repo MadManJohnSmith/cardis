@@ -71,8 +71,8 @@ frames and ranges, and 0.98 on 30 cases for `confirmed` (ADR-0009). Many Dev par
 versions of others, and copies are not more evidence. So the 0.98 is for the distinct cases too, and
 a distinct case holds when all its copies do. A case where the control holds as well says nothing,
 so 30 distinct ones have to hold where the control does not. The column `control fails` counts them.
-The laws of the two curve records have no control, and there the 30 are the distinct ones that hold.
-What tests a curve is the other claims.
+The laws of the two curve records and the last claim of the range of SRF-07 have no control. For the
+first two the 30 are the distinct ones that hold, and what tests a curve is the other claims.
 
 ## Result
 
@@ -188,12 +188,13 @@ the cases and not to the distinct ones, so only the counts are used here.
 - **The range of SRF-07 is a `candidate` there too:** 1805 of 1848.
 - **Four edges break SRF-07.** They are in the
   [review of `claude`](https://github.com/MadManJohnSmith/cardis/pull/1248#issuecomment-7978478384),
-  and they were not measured again here, because this machine does not have the part. On 1268 of 1272 edges with a surface of another class both surfaces
-  agree. The other four are the edges 3558546, 3558563, 3558571 and 3558585 of `4558990e1366`. Both
-  surfaces agree at the start of the edge, and they are 142.84 mm apart at its end, which is twice
-  its length. Each one joins the p-curve that an earlier edge has on the plane to a later extrusion,
-  whose direction is the opposite one. The earlier edges agree. It is not known which of the two the
-  model uses. The rate is over 0.98, so the law stays `confirmed`, and this is an open point.
+  and they were not measured again here, because this machine does not have the part. On 1268 of
+  1272 edges with a surface of another class both surfaces agree. The other four are the edges
+  3558546, 3558563, 3558571 and 3558585 of `4558990e1366`. Both surfaces agree at the start of the
+  edge, and they are 142.84 mm apart at its end, which is twice its length. Each one joins the
+  p-curve that an earlier edge has on the plane to a later extrusion, whose direction is the
+  opposite one. The earlier edges agree. It is not known which of the two the model uses. The rate
+  is over 0.98, so the law stays `confirmed`, and this is an open point.
 
 That run found two errors in the reader, and both are corrected here:
 
@@ -232,8 +233,8 @@ label is `candidate`, and `src/catpart/geometry/` is not changed here.
 - **CRV-06:** a surface swept by a Hermite curve, with the mesh of its own body, that is not on it.
 - **SRF-06, SRF-07:** an edge whose two surfaces do not agree within 1e-3 mm. The four of
   `4558990e1366` already meet this. They are left as an open point, because they are 4 of 1272 and it
-  is not known if the model uses them, so only a fifth one opens the note by itself. If the model does use those extrusions, the direction of SRF-07 is not the whole
-  law.
+  is not known if the model uses them, so only a fifth one opens the note by itself. If the model
+  does use those extrusions, the direction of SRF-07 is not the whole law.
 - **The angle of SRF-06:** 30 distinct edges with a surface of another class where the other sense, or
   the other zero, gives other points. That would confirm it or refuse it.
 

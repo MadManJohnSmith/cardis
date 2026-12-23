@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import itertools
 import struct
 
 from catpart.geometry import grid
@@ -185,7 +186,9 @@ class Topology:
         self._shells: dict[int, Shell | None] = {}
         self._cells: dict[int, Cell | None] = {}
 
-    def parts(self, record_id: int, record_class: int) -> tuple[tuple[int, ...], bytes] | None:
+    def parts(
+        self, record_id: int, record_class: int
+    ) -> tuple[tuple[int, ...], bytes] | None:
         """The ids that a record of this class opens with, and the rest of it.
 
         A solid has each of its parts once.  Only a loop can name an id again:
@@ -252,7 +255,8 @@ class Topology:
             own = struct.unpack_from("<h", face[1])[0]
             if own not in (1, -1):
                 return None
-            for loop_id in face[0][1:]:
+            # A copy of a long list for each shell is work that nobody counts.
+            for loop_id in itertools.islice(face[0], 1, None):
                 edges = self.loop(loop_id)
                 if edges is None or self._uses_left < len(edges):
                     return None
