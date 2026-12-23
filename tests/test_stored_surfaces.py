@@ -1,0 +1,323 @@
+"""The second try of exact STEP with the surfaces that the file stores (#1202)."""
+
+from __future__ import annotations
+
+import importlib.util
+import math
+import struct
+import sys
+from pathlib import Path
+
+import fixtures_gen as gen
+import pytest
+
+from catpart.brep import stored_surfaces as stored
+from catpart.brep.exact_types import FaceGroup
+from catpart.brep.surface_fit import refine_face_groups
+from catpart.geometry import e5_planar
+
+ROOT = Path(__file__).resolve().parents[1]
+SEGMENTS = 12
+ORIGIN = (0.0, 0.0, 0.0)
+FRAME = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+UP = (0.0, 0.0, 1.0)
+
+
+def _emitter():
+    name = "exact_step_emitter"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(
+            name, ROOT / "scripts" / "triage" / f"{name}.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
+def _payload(*values: float) -> bytes:
+    return b"\x80" + struct.pack(f"<{len(values)}d", *values)
+
+
+def _cylinder(radius: float) -> bytes:
+    turn = 2.0 * math.pi * radius
+    return _payload(*ORIGIN, *FRAME, radius, 0.0, turn, -9.0, 9.0, 1.0, 1.0)
+
+
+def _cone(angle: float, radius: float, start: float = 0.0) -> bytes:
+    limits = (0.0, 3.0, 0.0, 9.0, 100.0, 1.0, 0.0, start, start + 3.0)
+    return _payload(*ORIGIN, *FRAME, *UP, angle, radius, *limits)
+
+
+def _torus(major: float, minor: float) -> bytes:
+    return _payload(*ORIGIN, *FRAME, *UP, major, minor, *[0.0] * 11)
+
+
+def _sphere(radius: float) -> bytes:
+    axes = [radius * value for value in (*FRAME, *UP)]
+    return _payload(1.0, 0.0, 0.0, *axes, radius, *[0.0] * 6)
+
+
+def _read(monkeypatch, *records: tuple[int, bytes]) -> tuple[stored.StoredSurface, ...]:
+    monkeypatch.setattr(
+        e5_planar, "_record_index", lambda _data: dict(enumerate(records))
+    )
+    return stored.read_stored_surfaces(b"")
+
+
+def _frustum(low: float, high: float, *, hole: bool = False):
+    """A closed frustum of height 1: one wall and two flat ends."""
+    vertices = [
+        (
+            radius * math.cos(2.0 * math.pi * step / SEGMENTS),
+            radius * math.sin(2.0 * math.pi * step / SEGMENTS),
+            height,
+        )
+        for height, radius in ((0.0, low), (1.0, high))
+        for step in range(SEGMENTS)
+    ]
+    ring = [(step, (step + 1) % SEGMENTS) for step in range(SEGMENTS)]
+    wall = []
+    for a, b in ring:
+        wall += [(a, b, b + SEGMENTS), (a, b + SEGMENTS, a + SEGMENTS)]
+    fan = [(0, step + 1, step) for step in range(1, SEGMENTS - 1)]
+    lid = [tuple(SEGMENTS + i for i in (a, c, b)) for a, b, c in fan]
+    faces = [wall, fan, lid]
+    if hole:
+        faces = [[(a, c, b) for a, b, c in face] for face in faces]
+    return vertices, [
+        FaceGroup(
+            face_id=number, component_id=0, triangles=tuple(face), provenance="record"
+        )
+        for number, face in enumerate(faces)
+    ]
+
+
+def test_records_become_step_surfaces(monkeypatch) -> None:
+    found = _read(
+        monkeypatch,
+        (e5_planar.CYLINDER, _cylinder(2.0)),
+        (e5_planar.CYLINDER, _cylinder(2.0)),
+        (e5_planar.TORUS, _torus(5.0, 1.0)),
+        # The writer has no torus that crosses its own axis.
+        (e5_planar.TORUS, _torus(1.0, 5.0)),
+        (e5_planar.CONE, _cone(math.nan, 1.0)),
+        (e5_planar.PLANE, b""),
+    )
+    assert [surface.entity for surface in found] == [
+        "CYLINDRICAL_SURFACE",
+        "TOROIDAL_SURFACE",
+    ]
+    assert found[1].distance((5.0, 0.0, 1.0)) == pytest.approx(0.0, abs=1e-12)
+    assert found[1].normal((5.0, 0.0, 1.0)) == pytest.approx(UP)
+
+
+def test_a_sphere_record_has_axes_as_long_as_its_radius(monkeypatch) -> None:
+    broken = _payload(*ORIGIN, *FRAME, *UP, 3.0, *[0.0] * 6)
+    (sphere,) = _read(monkeypatch, (stored.SPHERE, broken), (stored.SPHERE, _sphere(3.0)))
+    assert sphere.params == {"center": (1.0, 0.0, 0.0), "radius": 3.0}
+    assert sphere.distance((1.0, 0.0, 3.5)) == pytest.approx(0.5)
+    assert sphere.normal((1.0, 2.0, 0.0)) == pytest.approx((0.0, 1.0, 0.0))
+
+
+def _framed(record_class: int, payload: bytes, width: int = 1) -> bytes:
+    head = bytes((0xB1 + width, 0x03, record_class, len(payload)))
+    return head + b"\x05" * width + payload
+
+
+def _compact_cylinder(absent: int, axes: tuple[float, ...], tail: bytes) -> bytes:
+    limits = (2.0, 0.0, 4.0 * math.pi, -9.0, 9.0)
+    return (
+        struct.pack("<3d", 1.0, 2.0, 3.0)
+        + bytes((absent,))
+        + struct.pack(f"<{len(axes) + 5}d", *axes, *limits)
+        + tail
+    )
+
+
+@pytest.mark.parametrize(
+    ("absent", "axes", "axis"),
+    [
+        (0b101110, (1.0, 1.0), (0.0, 0.0, 1.0)),
+        (0b011101, (1.0, 1.0), (1.0, 0.0, 0.0)),
+        (0b001001, (0.6, 0.8, 0.8, -0.6), (-1.0, 0.0, 0.0)),
+        (0b000000, (1.0, 0.0, 0.0, 0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
+    ],
+)
+@pytest.mark.parametrize("tail", [b"\x07", b"\x03" + struct.pack("<d", 5.0)])
+def test_a_compact_cylinder_leaves_out_the_zeros_of_its_axes(
+    absent: int, axes: tuple[float, ...], axis: tuple[float, ...], tail: bytes
+) -> None:
+    payload = stored._compact_cylinder(_compact_cylinder(absent, axes, tail))
+    assert payload is not None
+    surface = stored._stored_surface(e5_planar.CYLINDER, payload)
+    assert surface is not None
+    assert surface.axis == pytest.approx(axis)
+    assert surface.origin == (1.0, 2.0, 3.0)
+    assert surface.params["radius"] == 2.0
+
+
+def test_a_compact_cylinder_of_another_length_is_refused() -> None:
+    whole = _compact_cylinder(0b101110, (1.0, 1.0), b"\x07")
+    for payload in (whole[:-1], whole + b"\x07", whole[:20], b"\xff" * len(whole)):
+        assert stored._compact_cylinder(payload) is None
+
+
+def test_the_framed_records_of_the_part_stream_are_read() -> None:
+    angle = math.atan2(1.0, 0.5)
+    frames = [
+        _framed(0x28, _compact_cylinder(0b101110, (1.0, 1.0), b"\x07")),
+        _framed(0x28, _cylinder(3.0) + bytes(8), width=4),
+        _framed(0x29, _cone(angle, 2.0)[1:]),
+        _framed(0x2A, _sphere(4.0)[1:], width=3),
+        _framed(0x2B, _torus(5.0, 1.0)),
+        # Not a torus: the header is there, and the law of the class says no.
+        _framed(0x2B, bytes(200)),
+    ]
+    noise = b"\x00" * 40
+    data = gen.build_catpart(
+        header_dword=0x0000_0100,
+        payload=gen.storage_property_block(b"CATPrtCont", b"CATContainer")
+        + noise
+        + noise.join(frames)
+        + noise,
+        pad_before_table=0x600,
+    )
+    found = stored.read_stored_surfaces(data)
+    assert [surface.entity for surface in found] == [
+        "CYLINDRICAL_SURFACE",
+        "CYLINDRICAL_SURFACE",
+        "CONICAL_SURFACE",
+        "SPHERICAL_SURFACE",
+        "TOROIDAL_SURFACE",
+    ]
+    assert [surface.params.get("radius") for surface in found] == [2.0, 3.0, 2.0, 4.0, None]
+
+
+@pytest.mark.parametrize("start", [0.0, -1.5])
+def test_the_stored_cone_angle_is_from_the_plane_across_the_axis(
+    monkeypatch, start: float
+) -> None:
+    """A wall that rises 1 mm while the radius grows 0.5 mm, from 2 mm."""
+    (cone,) = _read(monkeypatch, (e5_planar.CONE, _cone(math.atan2(1.0, 0.5), 2.0, start)))
+    assert cone.distance((2.5, 0.0, 1.0)) == pytest.approx(0.0, abs=1e-12)
+    assert cone.params["semi_angle"] == pytest.approx(math.atan(0.5))
+
+
+def test_a_cone_from_its_apex_gets_a_radius(monkeypatch) -> None:
+    (cone,) = _read(monkeypatch, (e5_planar.CONE, _cone(math.atan2(1.0, 0.5), 0.0)))
+    assert cone.params["radius"] == pytest.approx(0.5)
+    for height in (0.0, 1.0, 4.0):
+        assert cone.distance((0.5 * height, 0.0, height)) == pytest.approx(0.0, abs=1e-12)
+
+
+@pytest.mark.parametrize("hole", [False, True])
+def test_a_face_takes_the_stored_surface_that_passes_its_vertices(
+    monkeypatch, hole: bool
+) -> None:
+    surfaces = _read(
+        monkeypatch,
+        (e5_planar.CYLINDER, _cylinder(2.0005)),
+        (e5_planar.CYLINDER, _cylinder(2.0)),
+    )
+    vertices, (wall, end, _lid) = _frustum(2.0, 2.0, hole=hole)
+
+    surface = stored.match_stored_surface(vertices, wall, surfaces, tol_mm=1e-3)
+    assert surface is not None
+    assert surface.params["radius"] == 2.0
+    assert surface.provenance == "decoded"
+    assert surface.same_sense is not hole
+    # The rim of a flat end is on the cylinder too, and the end is a plane.
+    assert stored.match_stored_surface(vertices, end, surfaces, tol_mm=1e-3) is None
+    far, (wall, *_ends) = _frustum(2.002, 2.002)
+    assert stored.match_stored_surface(far, wall, surfaces, tol_mm=1e-3) is None
+
+
+def test_only_the_other_faces_go_to_the_ladder(monkeypatch) -> None:
+    surfaces = _read(monkeypatch, (e5_planar.CYLINDER, _cylinder(2.0)))
+    vertices, groups = _frustum(2.0, 2.0)
+    asked = []
+
+    def refine(vertices, groups, **options):
+        asked.append([group.face_id for group in groups])
+        return refine_face_groups(vertices, groups, **options)
+
+    refined, fitted, count = stored.refine_with_stored_surfaces(
+        vertices, groups, surfaces, refine, tol_mm=1e-3
+    )
+    assert asked == [[1, 2]]
+    assert count == 1
+    assert {group.face_id for group in refined} == {0, 1, 2}
+    assert fitted[(0, 0)].provenance == "decoded"
+    assert fitted[(1, 0)].entity == "PLANE"
+
+
+def _emit(tmp_path: Path, monkeypatch, *records, fails: bool = True):
+    """Emit a frustum whose wall the ladder leaves without a surface."""
+    emitter = _emitter()
+    vertices, groups = _frustum(2.0, 2.5)
+    triangles = [triangle for group in groups for triangle in group.triangles]
+    calls = []
+
+    def refine(vertices, groups, **options):
+        calls.append(len(groups))
+        flat = [group for group in groups if group.face_id != 0 or not fails]
+        refined, fitted = refine_face_groups(vertices, flat, **options)
+        left = [group for group in groups if group not in flat]
+        fitted.update({(group.face_id, group.component_id): None for group in left})
+        return (*refined, *left), fitted
+
+    monkeypatch.setattr(
+        emitter, "export_mesh_with_faces", lambda _data: ({}, vertices, triangles, groups)
+    )
+    monkeypatch.setattr(emitter, "refine_face_groups", refine)
+    monkeypatch.setattr(
+        e5_planar, "_record_index", lambda _data: dict(enumerate(records))
+    )
+    part = tmp_path / "part.CATPart"
+    part.write_bytes(b"\0" * 16)
+    return emitter.emit_exact_step(part)[0], calls
+
+
+WALL = (e5_planar.CONE, _cone(math.atan2(1.0, 0.5), 2.0))
+
+
+def test_a_refused_part_is_tried_again_with_its_stored_surface(
+    tmp_path: Path, monkeypatch
+) -> None:
+    export, calls = _emit(tmp_path, monkeypatch, WALL)
+    assert export.refusal is None, export.metadata
+    assert export.metadata["first_refusal"] == "unfitted-faces"
+    assert export.metadata["stored_surface_groups"] == 1
+    assert calls == [3, 2]
+    assert "CONICAL_SURFACE" in export.step_text
+
+
+def test_a_stored_surface_that_does_not_fit_leaves_the_refusal(
+    tmp_path: Path, monkeypatch
+) -> None:
+    export, _calls = _emit(tmp_path, monkeypatch, (e5_planar.CYLINDER, _cylinder(2.0)))
+    assert export.refusal == "unfitted-faces"
+    assert export.metadata["stored_surface_retry"] == "unfitted-faces"
+    assert "first_refusal" not in export.metadata
+
+
+def test_a_part_that_is_good_today_has_no_second_try(
+    tmp_path: Path, monkeypatch
+) -> None:
+    export, calls = _emit(tmp_path, monkeypatch, WALL, fails=False)
+    assert export.refusal is None
+    assert calls == [3]
+    assert "first_refusal" not in export.metadata
+
+
+def test_records_that_cannot_be_read_do_not_touch_the_first_try(
+    tmp_path: Path, monkeypatch
+) -> None:
+    def broken(_data):
+        raise ValueError("a record that nobody expected")
+
+    monkeypatch.setattr(_emitter(), "read_stored_surfaces", broken)
+    export, calls = _emit(tmp_path, monkeypatch, WALL, fails=False)
+    assert export.refusal is None
+    assert calls == [3]
