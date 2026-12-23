@@ -1011,6 +1011,13 @@ seconds = 0.2
 status = "green"
 
 [[check]]
+script = "scripts/triage/check_exact_step_dyn930_csvs.py"
+args = []
+corpus_free = true
+seconds = 0.2
+status = "green"
+
+[[check]]
 script = "scripts/triage/check_exact_step_n401_csvs.py"
 args = []
 corpus_free = true
@@ -1400,6 +1407,13 @@ script = "scripts/triage/dyn922_open_shells.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.3
+status = "green"
+
+[[check]]
+script = "scripts/triage/dyn930_nested_solids.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
 status = "green"
 
 [[check]]
