@@ -208,6 +208,13 @@ VALID_VARIANTS = (
     "geometry-u16be-facets",
     "geometry-degenerate-cross",
     "geometry-second-store-exports",
+    # The writer lists a facet of a clean store twice (#1196): the
+    # stage-15 dedup solves the first and the third, declines the second,
+    # and does not run on the last.
+    "geometry-relisted-facet",
+    "geometry-relisted-facet-fin",
+    "geometry-relisted-facet-two-boxes",
+    "geometry-relisted-facet-extended",
     # Exact B-spline surface fallback (2026-11-19): a CATPrtCont block
     # with one a5 03 34 degree-5 C2 surface record and no facet store —
     # the export path tessellates it (surface-head/tessellation notes).
@@ -451,6 +458,13 @@ GEOMETRY_VARIANTS = (
     "geometry-u16be-facets",
     "geometry-degenerate-cross",
     "geometry-second-store-exports",
+    # The writer lists a facet of a clean store twice (#1196): the
+    # stage-15 dedup solves the first and the third, declines the second,
+    # and does not run on the last.
+    "geometry-relisted-facet",
+    "geometry-relisted-facet-fin",
+    "geometry-relisted-facet-two-boxes",
+    "geometry-relisted-facet-extended",
     "geometry-surface-bspline",
     "geometry-surface-patch",
     "geometry-surface-patch-rational",
@@ -2659,6 +2673,7 @@ def _geometry_store(variant: str) -> bytes:
     ``geometry-overshoot-bad-tail`` breaks C == D on top of the
     overshoot, so neither tail family recovers (fail-closed)."""
     faces = list(GEOMETRY_FACES)
+    relisted = (6, 0, 4)
     if variant == "geometry-out-of-range-refs":
         marker, normal, refs = faces[0]
         faces[0] = (marker, normal, (4, 0, 6, 200))  # 200 >= pool size 8
@@ -2726,6 +2741,38 @@ def _geometry_store(variant: str) -> bytes:
             (0.0, 0.0, -1.0),
             tuple(walk_rank[w] for w in new_walks),
         )
+    if variant == "geometry-relisted-facet-two-boxes":
+        # A second closed box on the x=20 wall of the first, with its own
+        # eight points: the wall is there twice, at the same positions and
+        # with other indices.  It is the mirror image, so each reference
+        # list runs the other way.
+        mirror = [(40.0 - x, y, z) for x, y, z in GEOMETRY_POOL_WALK]
+        pool_walk = list(GEOMETRY_POOL_WALK) + mirror
+        ranks = sorted(range(16), key=lambda i: pool_walk[i])
+        first, second = (
+            [ranks.index(shift + walk) for walk in GEOMETRY_LEX] for shift in (0, 8)
+        )
+        faces = [
+            (marker, normal, tuple(first[r] for r in refs))
+            for marker, normal, refs in GEOMETRY_FACES
+        ] + [
+            # Both orders turn the face over and keep its diagonal.
+            (
+                marker,
+                (-normal[0], normal[1], normal[2]),
+                tuple(
+                    second[refs[i]]
+                    for i in ((0, 2, 1, 3) if marker == 0x4A else (0, 3, 2, 1))
+                ),
+            )
+            for marker, normal, refs in GEOMETRY_FACES
+        ]
+        relisted = tuple(first[r] for r in relisted)
+    if variant == "geometry-relisted-facet-extended":
+        # One triangle of the x=20 wall is in an extended record, and the
+        # facet that the file lists twice has its edge {4, 6}.
+        marker, normal, (a, _b, c, d) = faces[5]
+        faces[5] = (marker, normal, (a, c, d))
     if variant == "geometry-nan-coords":
         # G2 P3 violation: NaN f32le coordinate in the 4th walked vertex.
         x, y, z = pool_walk[3]
@@ -2746,7 +2793,8 @@ def _geometry_store(variant: str) -> bytes:
     # before reaching the (0.0, 0.0, 0.0) cross arm the fixture exists
     # to exercise at the seam.
     pool_count_field = 300 if variant == "geometry-u16be-facets" else (
-        9 if variant == "geometry-degenerate-cross" else 8
+        9 if variant == "geometry-degenerate-cross"
+        else 16 if variant == "geometry-relisted-facet-two-boxes" else 8
     )
     body_parts = [
         NESTED_FULL_WRAP
@@ -2774,6 +2822,16 @@ def _geometry_store(variant: str) -> bytes:
             body_parts.append(rec)
         else:
             body_parts.append(_facet_record(marker, normal, refs, width=facet_width))
+    if variant.startswith("geometry-relisted-facet"):
+        # The z=0 strip (4, 0, 6, 2) emits (4,0,6); this second record
+        # emits (6,0,4), so the edges of that facet have three uses.
+        body_parts.append(_facet_record(0x42, None, relisted))
+    if variant == "geometry-relisted-facet-extended":
+        body_parts.append(_extended_record_047((4, 6, 7)))
+    if variant == "geometry-relisted-facet-fin":
+        # A fin on the edge {4, 0}, across the box: without the copy that
+        # edge still has three uses.
+        body_parts.append(_facet_record(0x42, None, (0, 4, 7)))
     if variant == "geometry-open-shell":
         # A well-formed 0x41 triangle-list record (F9 byte law n == 3*ty)
         # whose single loop repeats one rank: the strip reading is

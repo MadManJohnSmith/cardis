@@ -1,0 +1,14 @@
+claim,scope,observations,passes,rate,label,detail
+IG-01.ref1,corpus,130,96,0.7384615384615385,law,the owning region's ids (the CT-02 cross-check)
+IG-02.ref1,corpus,130,96,0.7384615384615385,law,the file-level id index over every admitted record of the file — measured: it resolves none of the region-level misses (the CT-02 reopening criterion executes negative)
+IG-03.ref1,corpus,96,0,0.0,candidate,"of the file-level hits, the share resolving to a 0x00e7 surface record"
+IG-05.ref1,corpus,34,0,0.0,law,"region-level misses the file-level index resolves (the class-table note's reopening criterion, executed: 0)"
+IG-01.ref2,corpus,1792,1246,0.6953125,law,the owning region's ids (the CT-02 cross-check)
+IG-02.ref2,corpus,1792,1246,0.6953125,law,the file-level id index over every admitted record of the file — measured: it resolves none of the region-level misses (the CT-02 reopening criterion executes negative)
+IG-03.ref2,corpus,1246,0,0.0,candidate,"of the file-level hits, the share resolving to a 0x00e7 surface record"
+IG-05.ref2,corpus,546,0,0.0,law,"region-level misses the file-level index resolves (the class-table note's reopening criterion, executed: 0)"
+IG-01.ref3,corpus,222,219,0.9864864864864865,law,the owning region's ids (the CT-02 cross-check)
+IG-02.ref3,corpus,222,219,0.9864864864864865,law,the file-level id index over every admitted record of the file — measured: it resolves none of the region-level misses (the CT-02 reopening criterion executes negative)
+IG-03.ref3,corpus,219,0,0.0,candidate,"of the file-level hits, the share resolving to a 0x00e7 surface record"
+IG-05.ref3,corpus,3,0,0.0,law,"region-level misses the file-level index resolves (the class-table note's reopening criterion, executed: 0)"
+IG-04,corpus,876,1,0.001141552511415525,candidate,files where some record id appears in more than one region

@@ -134,13 +134,18 @@ def _cap(
     scale: float = 1.0,
     rim_turn: float = math.pi,
     radii: tuple[float, float] | None = None,
+    path: tuple[float, ...] = (0.5,),
+    rim_steps: tuple[int, ...] = tuple(range(1, 24)),
+    dip: float = 0.0,
 ) -> object:
     """The triangles of a cap whose parts can be moved.
 
     ``pole`` is the tube angle where both meridians end. ``tilt`` moves the
     middle point of the second one along the tube, ``turn`` moves it around
     the axis and ``scale`` multiplies it. ``rim_turn`` is the length of the
-    rim, and ``radii`` the ones that the record gives.
+    rim, and ``radii`` the ones that the record gives. ``path`` says how far
+    to the pole each inner point of the meridians is, ``rim_steps`` where the
+    inner points of the rim are, of 24, and ``dip`` moves them along the tube.
     """
     frame = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
     major, minor = gen.E5_CAP_MAJOR, gen.E5_CAP_MINOR
@@ -152,15 +157,18 @@ def _cap(
         ring = major + minor * math.cos(phi)
         return ring * math.cos(theta), ring * math.sin(theta), minor * math.sin(phi)
 
-    rim, middle = gen.E5_CAP_RIM_PHI, (gen.E5_CAP_RIM_PHI + pole) / 2.0
+    rim = gen.E5_CAP_RIM_PHI
+    along = [rim + (pole - rim) * share for share in path]
     corners = {0: at(0.0, rim), 1: at(rim_turn, rim), 2: at(0.0, pole)}
-    columns = 24
-    arc = tuple(at(rim_turn * step / columns, rim) for step in range(1, columns))
-    moved = tuple(value * scale for value in at(rim_turn + turn, middle + tilt))
+    arc = tuple(at(rim_turn * step / 24, rim + dip) for step in rim_steps)
+    moved = tuple(
+        tuple(value * scale for value in at(rim_turn + turn, phi + tilt)) for phi in along
+    )
+    back = tuple(at(0.0, phi) for phi in reversed(along))
     edges = (
         e5_planar._Edge(0, 1, corners[0], corners[1], arc, 10),
-        e5_planar._Edge(1, 2, corners[1], corners[2], (moved,), 11),
-        e5_planar._Edge(2, 0, corners[2], corners[0], (at(0.0, middle),), 12),
+        e5_planar._Edge(1, 2, corners[1], corners[2], moved, 11),
+        e5_planar._Edge(2, 0, corners[2], corners[0], back, 12),
     )
     loop = e5_planar._Face(face_id=1, edges=edges)
     return e5_planar._triangulate_torus_cap(1, payload, loop, corners)
@@ -169,6 +177,13 @@ def _cap(
 @pytest.mark.parametrize("rim_turn", [math.pi, -math.pi, 1.5 * math.pi])
 def test_a_cap_of_up_to_one_turn_is_read(rim_turn: float) -> None:
     assert _cap(rim_turn=rim_turn) is not None
+
+
+@pytest.mark.parametrize(
+    "change", [{"path": (0.3, 0.6)}, {"rim_steps": (6, 12, 18)}], ids=lambda c: "-".join(c)
+)
+def test_a_cap_with_other_steps_is_read(change: dict) -> None:
+    assert _cap(**change) is not None
 
 
 @pytest.mark.parametrize(
@@ -182,6 +197,12 @@ def test_a_cap_of_up_to_one_turn_is_read(rim_turn: float) -> None:
         # Another tube, and a ring torus, which has no pole.
         {"radii": (gen.E5_CAP_MAJOR, gen.E5_CAP_MINOR + 0.1)},
         {"radii": (gen.E5_CAP_MINOR, gen.E5_CAP_MAJOR)},
+        # Both meridians come back before they reach the pole.
+        {"path": (0.6, 0.3)},
+        # The rim comes back, leaves its parallel, or has no inner point.
+        {"rim_steps": (1, 2, 3, 4, 5, 4, 3, *range(4, 24))},
+        {"dip": 0.05},
+        {"rim_steps": ()},
     ],
     ids=lambda change: "-".join(change),
 )
