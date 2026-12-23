@@ -74,11 +74,13 @@ from catpart.brep.shell_closure import close_shells
 from catpart.brep.sliver_absorb import absorb_slivers, sliver_reasons
 from catpart.brep.store_face_fallback import fit_unfitted_from_store
 from catpart.brep.stored_extrusions import read_stored_extrusions
+from catpart.brep.stored_solid import stored_solid_step
 from catpart.brep.stored_surfaces import (
     StoredSurface,
     read_stored_surfaces,
     refine_with_stored_surfaces,
 )
+from catpart.brep.stored_topology import read_records
 from catpart.brep.wall_fit import refit_walls
 from catpart.brep.surface_fit import refine_face_groups
 from catpart.geometry.export import export_mesh_with_faces
@@ -716,6 +718,7 @@ def emit_exact_step(
     use_store_faces: bool = True,
     use_stored_surfaces: bool = True,
     use_facet_repair: bool = True,
+    use_stored_solids: bool = True,
 ) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
     """Emit one CATPart as an exact STEP solid (corpus-runner contract).
 
@@ -751,6 +754,10 @@ def emit_exact_step(
     stored curved surface once more, with one face for each region of them.
     The first result stays when the writer refuses the second; the A/B arm
     ``emit_exact_step_no_facet_repair`` turns it off.
+    ``use_stored_solids`` (default on, #1281) writes the solids that the file
+    stores when every road from the mesh ends in a refusal.  The mesh stays as
+    the file has it, so Rule 3 compares two readings.  The A/B arm
+    ``emit_exact_step_no_stored_solids`` turns it off.
     """
     if absorb_slivers is None:
         absorb_slivers = _env_absorb_slivers()
@@ -761,6 +768,7 @@ def emit_exact_step(
     store_circle_index: tuple[object, ...] = ()
     stored_surfaces: tuple[StoredSurface, ...] = ()
     e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ())
+    store_records = None
     try:
         with open(path, "rb") as handle:
             data = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
@@ -797,6 +805,8 @@ def emit_exact_step(
                 raise
             except Exception:  # noqa: BLE001 - only the second try needs them
                 stored_surfaces = ()
+        if use_stored_solids:
+            store_records = read_records(whole)
         if use_facet_repair:
             try:
                 e5_surfaces = read_e5_surfaces(whole)
@@ -854,6 +864,14 @@ def emit_exact_step(
             triangle_list = again_triangles
         else:
             export = _with_metadata(export, {"facet_repair": again.refusal or error})
+    if store_records and export.refusal is not None:
+        name = header_name or "catpart_exact_solid"
+        solid = stored_solid_step(None, vertices, groups, name, store_records)
+        if solid.refusal is None:
+            export = _with_metadata(solid, {"first_refusal": export.refusal})
+            triangle_list = [tuple(map(int, triangle[:3])) for triangle in triangles]
+        else:
+            export = _with_metadata(export, {"stored_solids": solid.refusal})
     vertex_list = [tuple(float(component) for component in vertex) for vertex in vertices]
     return export, vertex_list, triangle_list
 
@@ -891,6 +909,15 @@ def emit_exact_step_no_facet_repair(
 ) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
     """A/B 'before' arm for #1217: facets stay facets."""
     kwargs["use_facet_repair"] = False
+    return emit_exact_step(path, **kwargs)
+
+
+def emit_exact_step_no_stored_solids(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm for #1281: only the roads that start from the mesh."""
+    kwargs["use_stored_solids"] = False
     return emit_exact_step(path, **kwargs)
 
 

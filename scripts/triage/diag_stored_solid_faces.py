@@ -43,7 +43,7 @@ def _face(face, number: int) -> dict:
     row = {
         "face": number,
         "surface": _name(BRepAdaptor_Surface(face).GetType()),
-        "box": [round(x, 4) for x in box.Get()],
+        "box": [round(getattr(c, a)(), 4) for c in (box.CornerMin(), box.CornerMax()) for a in "XYZ"],
         "tolerance": BRep_Tool.Tolerance_s(face),
         "wires": [],
     }

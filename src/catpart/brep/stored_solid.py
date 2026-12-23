@@ -83,6 +83,10 @@ CORNER_TOL_MM = 2e-2
 RULE_3_MM = 1e-3
 #: Two points closer than this are one, in mm.
 SAME_POINT_MM = 1e-4
+#: How many triangles of a patch are measured.
+PATCH_SAMPLES = 16
+#: A gap of this part of its triangle is searched for again from the start.
+PATCH_DOUBT = 0.02
 #: How many vertices of the mesh have to be on one of the bodies.
 MESH_SAMPLES = 1000
 #: A parameter that moves less than this does not move, in mm of arc.
@@ -1232,6 +1236,13 @@ class _FaceBox:
             return _distance(self.surface, point)
         return math.inf
 
+    def gap(self, point: Sequence[float]) -> float:
+        """The distance, also for a patch, where it is a search."""
+        found = self.distance(point)
+        if found < math.inf and isinstance(self.surface.frame, dict):
+            return spline_geometry.surface_nearest(self.surface.frame, point, span_seeds=True)[3]
+        return found
+
 
 def _distance(surface: Surface, point: Sequence[float]) -> float:
     """From a point to the whole surface."""
@@ -1334,6 +1345,112 @@ def _face_surface(surface: Surface, same_sense: bool) -> FaceSurface:
     return FaceSurface(entity, params, same_sense, "decoded", 0.0, 0.0)
 
 
+def _box_of(boxes: Sequence[_FaceBox], used: Sequence[Point3]) -> _FaceBox | None:
+    """The first box that all these points are on, unless another is closer."""
+    # Every n-th vertex can be on the same rim, so these only go first.
+    sample = used[:: max(1, len(used) // 24)]
+    found, best = None, CORNER_TOL_MM
+    for box in boxes:
+        patch = isinstance(box.surface.frame, dict)
+        if patch and found is not None and best <= RULE_3_MM:
+            break
+        worst = 0.0
+        for point in itertools.chain(sample, used):
+            worst = max(worst, box.distance(point))
+            if worst > best:
+                break
+        if patch and worst <= best:
+            worst = max(map(box.gap, sample[:: max(1, len(sample) // 4)]))
+        if worst <= best and (found is None or worst < best - SAME_POINT_MM):
+            found, best = box, worst
+    return found
+
+
+def _on_faces(
+    boxes: Sequence[_FaceBox],
+    points: Sequence[Point3],
+    triangles: Sequence[tuple[int, int, int]],
+) -> Iterator[tuple[_FaceBox | None, Sequence[tuple[int, int, int]]]]:
+    """The triangles of a face of the mesh, with the stored face that has them.
+
+    A few faces of a mesh take some triangles of their neighbour.  There each
+    triangle finds its own face, and one that is on two of them gets None.
+    """
+    box = _box_of(boxes, [points[i] for i in sorted({i for t in triangles for i in t})])
+    if box is not None:
+        yield box, triangles
+        return
+    apart: dict[int, tuple[_FaceBox | None, list[tuple[int, int, int]]]] = {}
+    for triangle in triangles:
+        box = _box_of(boxes, [points[i] for i in triangle])
+        if box is None:
+            near = all(min(box.gap(points[i]) for box in boxes) <= CORNER_TOL_MM for i in triangle)
+            _need(near, "mesh-face-on-no-stored-face")
+        apart.setdefault(id(box), (box, []))[1].append(triangle)
+    yield from apart.values()
+
+
+def _middles(corners: Sequence[Point3]) -> list[Point3]:
+    """The middle of a triangle and of its sides."""
+    a, b, c = corners
+    groups = ((a, b, c), (a, b), (b, c), (c, a))
+    return [tuple(sum(p[i] for p in group) / len(group) for i in range(3)) for group in groups]
+
+
+def _area(corners: Sequence[Point3]) -> float:
+    a, b, c = corners
+    return 0.5 * exact_solid._norm(_cross(exact_solid._sub(b, a), exact_solid._sub(c, a)))
+
+
+def _loose_gap(
+    boxes: Sequence[_FaceBox],
+    points: Sequence[Point3],
+    triangles: Sequence[tuple[int, int, int]],
+) -> float:
+    """Area times gap, for triangles that go from one stored face to another."""
+    total = 0.0
+    for triangle in triangles:
+        corners = [points[i] for i in triangle]
+        gaps = [min(box.gap(middle) for box in boxes) for middle in _middles(corners)]
+        total += _area(corners) * max(gaps)
+    return total
+
+
+def _patch_gap(
+    params: dict, points: Sequence[Point3], triangles: Sequence[tuple[int, int, int]]
+) -> float:
+    """Area times gap, for triangles with their corners on a patch.
+
+    The gap of a triangle is the distance to the patch from its middle or from
+    the middle of a side, the largest one.  A long list is sampled.
+    """
+    patch = spline_geometry._patch(params)
+    step = max(1, len(triangles) // PATCH_SAMPLES)
+    total = measured = sampled = 0.0
+    place = None
+    for index, corners in enumerate(triangles):
+        a, b, c = triangle = [points[i] for i in corners]
+        area = _area(triangle)
+        total += area
+        if index % step or area == 0.0:
+            continue
+        size = max(math.dist(a, b), math.dist(b, c), math.dist(c, a))
+        worst = 0.0
+        for middle in _middles(triangle):
+            found = None
+            if place is not None:
+                # The place of the last triangle is a good start for the next.
+                found = spline_geometry._surface_nearest_once(patch, middle, *place)
+            if found is None or found[2] > PATCH_DOUBT * size:
+                u, v, _point, gap = spline_geometry.surface_nearest(params, middle, span_seeds=True)
+                found = (u, v, gap) if found is None or gap < found[2] else found
+            place = found[:2]
+            worst = max(worst, found[2])
+        sampled += area
+        measured += area * worst
+    return total * measured / sampled if sampled else 0.0
+
+
 def _volume_tolerance(
     store: Store,
     bodies: Sequence[Sequence[Lump]],
@@ -1342,60 +1459,42 @@ def _volume_tolerance(
 ) -> float:
     """The volume that the triangles can miss, by the rule of the other writer.
 
-    Each face of the mesh goes to the stored face that all its vertices are on,
-    and :func:`exact_solid._chord_volume_tolerance` does the rest.  A patch
-    takes the same formula here, without the distance of its vertices to it:
-    nobody fitted that patch, and the search for the distance is slow.
+    Each face of the mesh goes to the stored face that its vertices are on,
+    and :func:`exact_solid._chord_volume_tolerance` does the rest.  A patch has
+    no radius to say how far a chord is from it, so there the gap is measured.
     """
     boxes = [
         _FaceBox(store, face) for lumps in bodies for lump in lumps for face in _lump_faces(lump)
     ]
-    # Inside its box a patch says 0, so it only takes what no other face does.
-    boxes.sort(key=lambda box: isinstance(box.surface.frame, dict))
+    # The rim of a cap is on the tube beside it too, so a plane goes first, and
+    # another face has to be better.  The patches go last, because the distance
+    # to them is a search.
+    boxes.sort(key=lambda box: (isinstance(box.surface.frame, dict), box.surface.kind != PLANE))
     points = [tuple(map(float, vertex)) for vertex in vertices]
     faces, surfaces = [], {}
-    patches = 0.0
-    for index, group in enumerate(groups):
-        used = sorted({vertex for triangle in group.triangles for vertex in triangle})
-        sample = [points[vertex] for vertex in used[:: max(1, len(used) // 24)]]
-        found, best = None, CORNER_TOL_MM
-        for box in boxes:
-            if found is not None and best <= RULE_3_MM and isinstance(box.surface.frame, dict):
-                break
-            worst = 0.0
-            for point in sample:
-                worst = max(worst, box.distance(point))
-                if worst > best:
-                    break
-            if worst < best or (found is None and worst <= best):
-                found, best = box, worst
-        _need(found is not None, "mesh-face-on-no-stored-face")
-        surface = _face_surface(found.surface, True)
-        if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
-            bend = exact_solid._surface_curvature_bound(surface, points)
-            for a, b, c in group.triangles:
-                sides = math.dist(points[a], points[b]), math.dist(points[b], points[c])
-                longest = max(*sides, math.dist(points[c], points[a]))
-                area = exact_solid._norm(
-                    _cross(
-                        exact_solid._sub(points[b], points[a]),
-                        exact_solid._sub(points[c], points[a]),
-                    )
-                )
-                patches += 0.5 * area * bend * (0.5 * longest) ** 2
-            continue
-        surfaces[index] = surface
-        faces.append(types.SimpleNamespace(face_id=index, triangles=group.triangles))
+    missed = 0.0
+    for group in groups:
+        for box, triangles in _on_faces(boxes, points, group.triangles):
+            if box is None:
+                missed += _loose_gap(boxes, points, triangles)
+                continue
+            surface = _face_surface(box.surface, True)
+            if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+                missed += _patch_gap(surface.params, points, triangles)
+                continue
+            index = len(faces)
+            surfaces[index] = surface
+            faces.append(types.SimpleNamespace(face_id=index, triangles=triangles))
     volume = exact_solid._signed_volume(
         points, [triangle for group in groups for triangle in group.triangles]
     )
     shell = types.SimpleNamespace(faces=faces, signed_volume=volume)
     solid = types.SimpleNamespace(outer=shell, voids=())
     known = exact_solid._chord_volume_tolerance([solid], points, surfaces)
-    if patches == 0.0 or volume <= 0.0:
+    if missed == 0.0 or volume <= 0.0:
         return known
     # At its floor, the first number says nothing about the other faces.
-    return max(1e-4, (known if known > 1e-4 else 0.0) + 2.0 * patches / volume)
+    return max(1e-4, (known if known > 1e-4 else 0.0) + 2.0 * missed / volume)
 
 
 def stored_solid_step(
@@ -1403,10 +1502,15 @@ def stored_solid_step(
     vertices: Sequence[Sequence[float]],
     groups: Sequence[FaceGroup],
     name: str = "catpart_exact_solid",
+    records: Records | None = None,
 ) -> ExactStepExport:
-    """The solids of the store that make this mesh, or a refusal that says why."""
+    """The solids of the store that make this mesh, or a refusal that says why.
+
+    ``records`` takes the place of the E5 store of ``data``, which can then be None.
+    """
     try:
-        records = read_records(data)
+        if records is None:
+            records = read_records(data)
         _need(bool(records), "no-store")
         store = Store(records)
         bodies = _shown_bodies(store, vertices)
