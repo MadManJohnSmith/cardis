@@ -85,8 +85,8 @@ def summary(rows: list[dict[str, str]]) -> str:
             f"| parts | {len(rows)} |",
             f"| same result, and the same STEP text byte by byte | "
             f"{sum(row['same_step'] == '1' for row in rows)} |",
-            f"| processor time on `main`, [derived: sum of before_s] | {base:.0f} s |",
-            f"| processor time with the proof, [derived: sum of after_s] | {head:.0f} s |",
+            f"| processor time on `main`, s | {base:.0f} [derived: sum of before_s] |",
+            f"| processor time with the proof, s | {head:.0f} [derived: sum of after_s] |",
         ]
     )
 

@@ -33,6 +33,8 @@ from catpart.brep.exact_solid import (
     _corner_shift_limit,
     _refit_corner,
     _solve_corner,
+    _solve_tangent_corner,
+    build_shell_topology,
 )
 
 Point = tuple[float, float, float]
@@ -327,3 +329,112 @@ def test_a_seed_on_its_own_fit_envelope_survives_re_evaluation_rounding(
 
     monkeypatch.setattr(exact_solid, "CORNER_FIT_ENVELOPE_ROUNDING", False)
     assert _corner_residual_limit(surfaces, seed) == envelope < distance
+
+
+def test_a_corner_goes_on_the_line_where_a_plane_touches_a_cylinder() -> None:
+    # E_MotorE.CATPart: float32 puts the corner 1.4e-5 mm past the line
+    # where the side y = 254 touches the cylinder.  The plain solve has
+    # nothing to say about that direction and keeps it there.
+    center = (1155.7, 0.0, 393.699998565)
+    surfaces = [
+        _plane((0.0, 1.0, 0.0), (0.0, 254.0, 0.0)),
+        _plane((1.0, 0.0, 0.0), (1155.7, 0.0, 0.0)),
+        _cylinder(center, (1.0, 0.0, 0.0), 254.0),
+    ]
+    seed = (1155.7, 254.0, 393.700012207)
+    limits = (_corner_shift_limit(seed), _corner_residual_limit(surfaces, seed))
+
+    usual = _solve_corner(surfaces, seed, 0)
+    assert usual.point[2] == pytest.approx(seed[2], abs=1e-9)
+    solved = _solve_tangent_corner(usual, surfaces, seed, 0, *limits)
+    assert _distance(solved.point, (1155.7, 254.0, center[2])) < 1e-9
+    assert _accept_corner_refit(solved, seed, *limits)[2] == "candidate"
+
+
+@pytest.mark.parametrize(
+    ("height", "axis"),
+    [
+        (253.9, (1.0, 0.0, 0.0)),  # the plane cuts the cylinder
+        (254.0, (0.999, 0.0447101778, 0.0)),  # the axis leans over the plane
+    ],
+)
+def test_a_plane_that_does_not_touch_the_cylinder_keeps_the_usual_solve(
+    height: float, axis: Point
+) -> None:
+    surfaces = [
+        _plane((0.0, 1.0, 0.0), (0.0, height, 0.0)),
+        _plane((1.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
+        _cylinder((0.0, 0.0, 0.0), axis, 254.0),
+    ]
+    seed = (0.0, height, 0.0)
+    usual = _solve_corner(surfaces, seed, 0)
+    assert _solve_tangent_corner(usual, surfaces, seed, 0, 2e-3, 1e-3) is usual
+
+
+def test_a_tangent_corner_that_would_move_too_far_keeps_the_usual_solve() -> None:
+    surfaces = [
+        _plane((0.0, 1.0, 0.0), (0.0, 254.0, 0.0)),
+        _plane((1.0, 0.0, 0.0), (0.0, 0.0, 0.0)),
+        _cylinder((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), 254.0),
+    ]
+    seed = (0.0, 254.0, 2.0 * CORNER_REFIT_TOLERANCE_MM)
+    usual = _solve_corner(surfaces, seed, 0)
+    limit = _corner_shift_limit(seed)
+    assert _solve_tangent_corner(usual, surfaces, seed, 0, limit, 1e-3) is usual
+
+
+def test_the_shell_puts_its_tangent_corners_on_the_line_of_contact() -> None:
+    # A bar with one round side.  The mesh has two corners 1.4e-5 mm past the
+    # line where the flat side y = 5 touches the round one.
+    past, turns = 1.4e-5, 12
+    arc = [
+        (5.0 * math.cos(angle), 5.0 * math.sin(angle))
+        for angle in (math.pi * (0.5 - k / turns) for k in range(turns + 1))
+    ]
+    section = [(past, 5.0), *arc[1:-1], (0.0, -5.0), (-8.0, -5.0), (-8.0, 5.0)]
+    size = len(section)
+    points = [(x, y, z) for z in (0.0, 3.0) for x, y in section]
+
+    def side(k: int) -> list[tuple[int, int, int]]:
+        after = (k + 1) % size
+        return [(k, k + size, after), (after, k + size, after + size)]
+
+    groups = [
+        (0, [triangle for k in range(turns) for triangle in side(k)]),
+        *((k - turns + 1, side(k)) for k in range(turns, size)),
+        (4, [(0, k, k + 1) for k in range(1, size - 1)]),
+        (5, [(size, size + k + 1, size + k) for k in range(1, size - 1)]),
+    ]
+    surfaces = [
+        _cylinder((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 5.0),
+        _plane((0.0, -1.0, 0.0), (0.0, -5.0, 0.0)),
+        _plane((-1.0, 0.0, 0.0), (-8.0, 0.0, 0.0)),
+        _plane((0.0, 1.0, 0.0), (0.0, 5.0, 0.0)),
+        _plane((0.0, 0.0, -1.0), (0.0, 0.0, 0.0)),
+        _plane((0.0, 0.0, 1.0), (0.0, 0.0, 3.0)),
+    ]
+    topology = build_shell_topology(points, groups, surfaces)
+    assert len(topology.corners) == 8
+    for corner in topology.corners:
+        x = topology.positions[corner][0]
+        assert min(abs(x), abs(x + 8.0)) < 1e-9
+
+
+def test_a_corner_that_three_surfaces_fix_keeps_the_usual_solve() -> None:
+    # The side plane fixes the corner across the line of contact already, so
+    # the plane through the axis must not pull it away.
+    lean = 1e-2
+    surfaces = [
+        _plane((0.0, 1.0, 0.0), (0.0, 5.0, 0.0), max_mm=8.9e-4),
+        _cylinder((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), 5.0, max_mm=8.9e-4),
+        _plane((1.0, 0.0, 0.0), (0.0, 0.0, 0.0), max_mm=8.9e-4),
+        _plane(
+            (0.0, math.sin(lean), math.cos(lean)),
+            (0.0, 5.0, 1.5e-3),
+            max_mm=8.9e-4,
+        ),
+    ]
+    seed = (0.0, 5.0, 1.5e-3)
+    usual = _solve_corner(surfaces, seed, 0)
+    limits = (_corner_shift_limit(seed), _corner_residual_limit(surfaces, seed))
+    assert _solve_tangent_corner(usual, surfaces, seed, 0, *limits) is usual
