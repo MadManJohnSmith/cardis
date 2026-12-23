@@ -689,6 +689,13 @@ seconds = 0.0
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn887_n443_wrong_surface.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.0
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn888_sphere_spread.py"
 args = ["--check"]
 corpus_free = true
@@ -718,6 +725,27 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/build_dyn903_wide_surfaces.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn916_route_decisions.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn917_open_rate_by_family.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn920_wire_direction.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1

@@ -492,6 +492,41 @@ class StepEntityArena:
             f"{_real(float(semi_axis_2))})",
         )
 
+    def parabola(
+        self,
+        vertex: Sequence[float],
+        axis: Sequence[float],
+        focal_dist: float,
+        ref_dir: Sequence[float] | None = None,
+    ) -> int:
+        """``C + f (u^2 x + 2 u y)``: ``ref_dir`` (x) points to the focus."""
+        if not math.isfinite(focal_dist) or focal_dist <= 0.0:
+            raise StepEntityError(f"focal_dist must be > 0, got {focal_dist!r}")
+        placement = self.axis2_placement_3d(vertex, axis, ref_dir)
+        return self._add(f"PARABOLA('',#{placement},{_real(float(focal_dist))})")
+
+    def hyperbola(
+        self,
+        center: Sequence[float],
+        axis: Sequence[float],
+        semi_axis: float,
+        semi_imag_axis: float,
+        ref_dir: Sequence[float] | None = None,
+    ) -> int:
+        """``C + a cosh(u) x + b sinh(u) y``: the branch on the ``ref_dir`` side.
+
+        Unlike an ellipse, ``semi_axis`` can be the smaller one.
+        """
+        if not math.isfinite(semi_axis) or semi_axis <= 0.0:
+            raise StepEntityError(f"semi_axis must be > 0, got {semi_axis!r}")
+        if not math.isfinite(semi_imag_axis) or semi_imag_axis <= 0.0:
+            raise StepEntityError(f"semi_imag_axis must be > 0, got {semi_imag_axis!r}")
+        placement = self.axis2_placement_3d(center, axis, ref_dir)
+        return self._add(
+            f"HYPERBOLA('',#{placement},{_real(float(semi_axis))},"
+            f"{_real(float(semi_imag_axis))})",
+        )
+
     def b_spline_curve_with_knots(
         self,
         degree: int,
