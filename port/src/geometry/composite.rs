@@ -1418,6 +1418,20 @@ fn parse_strip_records(
         // in-span walk positions must skip.
         accepted_end = end;
     }
+    // #1275: a record of the list ends where the next one starts, and no list
+    // closes between two of them. If not, one can be of another store, or read
+    // at the wrong width, and the list of the file tells.
+    let spans = short_record_spans(data, hi, &out);
+    let broken = spans.windows(2).any(|w| {
+        !record_starts(data, w[0].1, hi) || (w[0].1..w[1].0).any(|at| list_ends(data, at, w[1].0))
+    }) || spans
+        .last()
+        .is_some_and(|&(_, end)| !record_starts(data, end, hi) && !list_ends(data, end, hi));
+    if broken && let Some(counted) = records_counted(data, lo, hi, &spans, element_count) {
+        let listed: HashSet<(usize, usize)> = counted.iter().map(|r| (r.offset, r.end)).collect();
+        let mut spans = spans.into_iter();
+        out.retain(|_| spans.next().is_some_and(|span| listed.contains(&span)));
+    }
     (out, hdrs.len())
 }
 
@@ -1777,80 +1791,14 @@ pub(crate) fn parse_extended_facet_records(
     // #1186: false headers of a damaged store could each ask for a proof of
     // the same bytes. No Dev store needs more than 0.3 refs per byte.
     let proof_refs_left = Cell::new(4 * (hi - lo) as i64);
-    // #1186: whether the header at ``h`` starts a record of its own. It asks
-    // for no more than the reader below does: the counts law, and one width
-    // with every reference inside the element space. A loop can repeat a
-    // reference, or be short.
+    // #1186: whether a record with references of its own starts at ``h``, in any
+    // form of its header and of its counts. A loop can repeat a reference, or
+    // be short.
     let reads_alone = |h: usize| -> bool {
-        let mk = data[h + 1];
-        let hlen = match facets::multi_prim_header_len(mk) {
-            Some(hlen)
-                if EXTENDED_HEADER_MARKERS.contains(&mk)
-                    && facets::header_len(data, h) == Some(hlen) =>
-            {
-                hlen
-            }
-            _ => return false,
-        };
-        let mut fields = data[h + 2..h + hlen].iter().map(|&b| u32::from(b));
-        let mut field = |bit: u8| {
-            if mk & bit != 0 {
-                fields.next().unwrap_or(0)
-            } else {
-                0
-            }
-        };
-        let ty = field(1);
-        let k = (field(2) + field(4)) as usize;
-        let normal_len = if EXTENDED_NORMAL_MARKERS.contains(&mk) {
-            12
-        } else {
-            0
-        };
-        let base = h + hlen + 4 + normal_len;
-        if base + k > hi {
-            return false;
-        }
-        let n = u32::from_le_bytes([
-            data[h + hlen],
-            data[h + hlen + 1],
-            data[h + hlen + 2],
-            data[h + hlen + 3],
-        ]);
-        // The three forms of the counts table that the reader below accepts.
-        let mut tables: Vec<(Vec<u32>, usize)> = vec![(
-            data[base..base + k].iter().map(|&c| u32::from(c)).collect(),
-            base + k,
-        )];
-        if let Some((counts, len)) = facets::read_counts(data, base, k, hi) {
-            tables.push((counts, base + len));
-        }
-        if base + 2 * k <= hi {
-            let counts = data[base..base + 2 * k]
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|&c| u32::from(u16::from_be_bytes(c)))
-                .collect();
-            tables.push((counts, base + 2 * k));
-        }
-        for (counts, start) in tables {
-            let sum: u64 = counts.iter().map(|&c| u64::from(c)).sum();
-            if u64::from(n) != 3 * u64::from(ty) + sum {
-                continue;
-            }
-            for &width in widths {
-                if start + width as usize * n as usize > hi {
-                    break;
-                }
-                proof_refs_left.set(proof_refs_left.get() - i64::from(n));
-                if proof_refs_left.get() < 0 {
-                    return true; // no budget to tell: do not cover it
-                }
-                let refs = read_refs(data, start, n as usize, width, false);
-                if !refs_oob(&refs, element_count) {
-                    return true;
-                }
+        for record in readings_at(data, h, hi, element_count, None) {
+            proof_refs_left.set(proof_refs_left.get() - record.refs.len() as i64);
+            if !record.refs.is_empty() || proof_refs_left.get() < 0 {
+                return true; // with no budget left to tell: do not cover it
             }
         }
         false
@@ -1926,8 +1874,8 @@ pub(crate) fn parse_extended_facet_records(
         // #1186: the end of a record can be on no known header. The last
         // record of a store has none after it, and the list leaves out a
         // header whose first count escapes (``01 47 ff``). The content has to
-        // prove the reading then: every reference inside the element space,
-        // none repeated inside a triangle or a loop, and every loop on the
+        // prove the reading then: every reference inside the element space, with
+        // a place, none repeated inside a triangle or a loop, and every loop on the
         // plane of the stored normal. A single triangle, a loop of fewer
         // than three or a normal without a direction proves nothing.
         let proves_itself = |counts: &[u32], refs_start: usize, width: u8| -> bool {
@@ -1946,6 +1894,7 @@ pub(crate) fn parse_extended_facet_records(
             }
             let refs = read_refs(data, refs_start, n as usize, width, false);
             !(refs_oob(&refs, element_count)
+                || !all_placed(elements, &refs)
                 || groups_repeat(&refs, ty, counts)
                 || loop_plane_penalty(&refs, ty, counts, normal, elements) > 0)
         };
@@ -1954,8 +1903,8 @@ pub(crate) fn parse_extended_facet_records(
         // plane. So the reading must not run over a header that starts a
         // record.
         let covers_a_record = |end: usize| -> bool {
-            let covered = hdrs.partition_point(|&h| h < end);
-            hdrs[i + 1..covered].iter().any(|&h| reads_alone(h))
+            let last = end.min(hi.saturating_sub(1));
+            (o + 2..last).any(|at| record_starts(data, at, hi) && reads_alone(at))
         };
         // The #62 width vote (exact tiling, in-bounds, repeats, loop
         // plane law, narrower width). ``repeats_ranked`` is the #64
@@ -2072,9 +2021,11 @@ pub(crate) fn parse_extended_facet_records(
         let mut best = read(false);
         // #1186: a reading that runs past a header and ends on none is the
         // last resort. It needs its own proof, and it never replaces a reading
-        // that ends on a header or that proves itself too.
+        // that ends on a header, or where the list closes, or that proves itself
+        // too.
         if best.as_ref().is_none_or(|(_, width, end, counts)| {
             *end != nxt_eff(*end)
+                && !list_ends(data, *end, hi)
                 && !proves_itself(counts, end - usize::from(*width) * n as usize, *width)
         }) {
             best = read(true).or(best);
@@ -2109,6 +2060,11 @@ pub(crate) fn parse_extended_facet_records(
     }
     let mut spans = shipped.to_vec();
     spans.extend(records.iter().map(|r| (r.offset, r.end)));
+    if let Some(mut counted) = records_counted(data, lo, hi, &spans, element_count) {
+        let shipped: HashSet<(usize, usize)> = shipped.iter().copied().collect();
+        counted.retain(|r| !r.refs.is_empty() && !shipped.contains(&(r.offset, r.end)));
+        return (counted, candidates + escaped_candidates);
+    }
     let declared = records_declared(data, lo, hi, spans, element_count);
     if !declared.is_empty() {
         records.extend(declared);
@@ -2121,8 +2077,15 @@ pub(crate) fn parse_extended_facet_records(
 /// (twin: ``_readings_at``). The four low bits of the marker say what the
 /// record has: independent triangles (1), strips (2), polygons (4) and a
 /// normal (8). Each count of the header, and of the table, is a u8 or ``ff``
-/// and a u32le.
-fn readings_at(data: &[u8], o: usize, stop: usize, element_count: u32) -> Vec<ExtendedFacetRecord> {
+/// and a u32le. ``ends``, when given, says whether a record can end at a place,
+/// so that its references are not read in vain.
+fn readings_at(
+    data: &[u8],
+    o: usize,
+    stop: usize,
+    element_count: u32,
+    ends: Option<&dyn Fn(usize) -> bool>,
+) -> Vec<ExtendedFacetRecord> {
     let mk = data[o + 1];
     let mut p = o + 2;
     let mut head = [0u32; 3];
@@ -2179,6 +2142,9 @@ fn readings_at(data: &[u8], o: usize, stop: usize, element_count: u32) -> Vec<Ex
             if end > stop {
                 break;
             }
+            if ends.is_some_and(|ends| !ends(end)) {
+                continue;
+            }
             let refs = read_refs(data, start, n, width, false);
             if refs_oob(&refs, element_count) {
                 continue;
@@ -2203,7 +2169,7 @@ fn readings_at(data: &[u8], o: usize, stop: usize, element_count: u32) -> Vec<Ex
 /// The one way to read ``data[start..stop]`` as records, or ``None`` (twin:
 /// ``_tile_records``). With ``exact`` as ``None`` the records fill the bytes
 /// to the last one. A number there says how many records there are, and the
-/// bytes after them have to be the ones that close the list (``X0 04``).
+/// bytes after them have to be the ones that close the list ([`list_ends`]).
 fn tile_records(
     data: &[u8],
     start: usize,
@@ -2211,6 +2177,13 @@ fn tile_records(
     exact: Option<usize>,
     element_count: u32,
 ) -> Option<Vec<ExtendedFacetRecord>> {
+    let ends = |at: usize| {
+        record_starts(data, at, stop)
+            || match exact {
+                None => at == stop,
+                Some(_) => list_ends(data, at, stop),
+            }
+    };
     let mut budget = 4 * (stop - start) as i64;
     // Each way to a point is its last record and the way before it.
     let mut read: Vec<(Option<usize>, ExtendedFacetRecord)> = Vec::new();
@@ -2219,7 +2192,7 @@ fn tile_records(
     let mut found = Vec::new();
     while let Some(((o, used), ways)) = pending.pop_first() {
         if exact.map_or(o == stop, |count| used == count) {
-            if exact.is_none() || (o + 1 < stop && data[o] & 0x0F == 0 && data[o + 1] == 4) {
+            if exact.is_none() || list_ends(data, o, stop) {
                 found.extend(ways);
             }
             continue;
@@ -2227,7 +2200,7 @@ fn tile_records(
         if o + 7 > stop || data[o] != 1 || data[o + 1] & 0xF0 != 0x40 {
             continue;
         }
-        for record in readings_at(data, o, stop, element_count) {
+        for record in readings_at(data, o, stop, element_count, Some(&ends)) {
             budget -= record.refs.len() as i64;
             if budget < 0 {
                 return None;
@@ -2271,6 +2244,60 @@ fn facet_counts(data: &[u8], lo: usize, hi: usize) -> Vec<(usize, usize)> {
         i += 1;
     }
     out
+}
+
+/// Whether the first two bytes of a facet record are at ``at`` (twin:
+/// ``RECORD_START_RE``).
+fn record_starts(data: &[u8], at: usize, stop: usize) -> bool {
+    at + 2 <= stop && data[at] == 1 && data[at + 1] & 0xF0 == 0x40
+}
+
+/// Whether a list of facet records closes at ``at``: ``X0 04 04 ff`` (twin:
+/// ``LIST_END_RE``).
+fn list_ends(data: &[u8], at: usize, stop: usize) -> bool {
+    at + 4 <= stop
+        && data[at] & 0x0F == 0
+        && data[at] != 0
+        && data[at + 1..at + 4] == [0x04, 0x04, 0xFF]
+}
+
+/// Whether every reference has a point: its own, or the one of the element
+/// that it copies.
+fn all_placed(elements: Option<&[Element]>, refs: &[u32]) -> bool {
+    elements.is_some_and(|els| {
+        refs.iter().all(|&r| (r as usize) < els.len()) && dup_pin_map(els, refs).is_some()
+    })
+}
+
+/// The records of the store by the count of the file alone, or ``None`` (#1275,
+/// twin: ``_records_counted``). The count stands before the first record, the
+/// records follow one another, and the list closes after the last. When the
+/// bytes are that many records in one way only, they are the list, and no
+/// header has to be told from a reference. ``spans`` are the records that the
+/// readers by header took: the count is looked for before the first of them, and
+/// when they are the whole list already there is nothing to read again.
+fn records_counted(
+    data: &[u8],
+    lo: usize,
+    hi: usize,
+    spans: &[(usize, usize)],
+    element_count: u32,
+) -> Option<Vec<ExtendedFacetRecord>> {
+    let mut spans = spans.to_vec();
+    spans.sort_unstable();
+    let (&(first, _), &(_, last)) = (spans.first()?, spans.last()?);
+    let whole = list_ends(data, last, hi) && spans.windows(2).all(|w| w[0].1 == w[1].0);
+    for (declared, at) in facet_counts(data, lo, hi.min(first + 2)) {
+        if whole && at == first && declared == spans.len() {
+            return None;
+        }
+        if declared <= (hi - at) / 7
+            && let Some(records) = tile_records(data, at, hi, Some(declared), element_count)
+        {
+            return Some(records);
+        }
+    }
+    None
 }
 
 /// The records that the count of the file asks for and no reader took (#1241,
@@ -6806,6 +6833,72 @@ mod tests {
         assert_eq!((records[0].width, records[0].end), (2, end));
     }
 
+    /// #1275, twin of the last tests of `tests/test_last_extended_record.py`: a
+    /// store with no count of its records.
+    #[test]
+    fn a_reading_with_no_count_gives_way_to_the_end_of_the_list_and_to_a_hidden_header() {
+        let many: Vec<Element> = (0..65_400)
+            .map(|i| (0, Some((f64::from(i % 256), f64::from(i / 256), 0.0))))
+            .collect();
+        let words = |body: &[u8]| -> Vec<u16> {
+            let pairs = body.as_chunks::<2>().0;
+            pairs.iter().map(|&c| u16::from_be_bytes(c)).collect()
+        };
+        let colours = b"\x30\x04\x04\xff\xff\xff\xd2\xd2".repeat(6);
+        let up = Some((0.0f32, 0.0f32, 1.0f32));
+        let read = |body: &[u8], elements: &[Element]| {
+            let count = elements.len() as u32;
+            parse_extended_facet_records(body, 0, body.len(), count, Some(elements), &[]).0
+        };
+        let ahead = [0x0141u16, 0x01FF, 7, 40, 41, 71];
+        let polygon = [90u16, 95, 245, 240];
+
+        // The header `01 47 ff` is in no list of headers.
+        let mut inner = b"\x01\x47\xff\x02\0\0\0\x01\0\xff\x09\0\0\0\x03".to_vec();
+        inner.extend(11u8..20);
+        let refs = [&ahead[..], &words(&inner), &polygon].concat();
+        let mut body = extended_record(0x4F, 6, 0, 1, &[4], up, &refs);
+        body.extend(&colours);
+        let got = read(&body, &many);
+        let at = body.windows(3).position(|w| w == b"\x01\x47\xff");
+        assert_eq!(got.len(), 1);
+        assert_eq!((Some(got[0].offset), got[0].triangles), (at, 2));
+
+        // A strip with a repeat, where the list closes.
+        let mut body = b"\x01\x43\0\x02\xff\x08\0\0\0\x04\x04".to_vec();
+        body.extend([5, 6, 5, 7, 8, 9, 10, 11]);
+        body.extend(b"\x30\x04\x04\xff\x01\x42\x02\xff".repeat(4));
+        let got = read(&body, &many);
+        assert_eq!(got.len(), 1);
+        assert_eq!(
+            (got[0].width, &got[0].refs[..]),
+            (1, &[5, 6, 5, 7, 8, 9, 10, 11][..])
+        );
+
+        // A header with no references is not a record that anyone loses.
+        let refs = [&[7], &words(b"\x01\x43\0\0\xff\0\0\0")[..], &[40], &polygon].concat();
+        let mut body = extended_record(0x4F, 2, 0, 1, &[4], up, &refs);
+        body.extend(&colours);
+        let got = read(&body, &many);
+        assert_eq!(got.len(), 1);
+        assert_eq!(
+            got[0].refs,
+            refs.iter().copied().map(u32::from).collect::<Vec<_>>()
+        );
+
+        // The first element has no point, and none before it to copy.
+        let refs = [&ahead[..], &[0, 95, 245, 240]].concat();
+        let mut body = extended_record(0x4F, 2, 0, 1, &[4], up, &refs);
+        body.extend(&colours);
+        let mut flat = many[..900].to_vec();
+        for i in 0..900 {
+            flat[i].1 = Some(((i % 30) as f64, (i / 30) as f64, 0.0));
+        }
+        assert_eq!(read(&body, &flat).len(), 1);
+        flat[0].1 = None;
+        assert!(read(&body, &flat).is_empty());
+    }
+
     /// #1241: the file says how many records a store has, and the bytes in
     /// the place of a missing one have to be that record, in one way only
     /// (twin: ``tests/test_declared_records.py``).
@@ -6893,6 +6986,30 @@ mod tests {
         ] {
             assert_eq!(read(&body), vec![wide(&plain_refs); 2]);
         }
+
+        // #1275: the list corrects a record read at half its width, and a record
+        // of the next list is of another store.
+        let half_refs = [
+            0x0304u16, 0x015C, 0x0303, 0x0151, 0x0301, 0x0148, 0x02FF, 0x0151, 0x0301,
+        ];
+        let half = record(0x42, &[2], &[5, 4], &half_refs, 2);
+        let after_refs = [20u16, 21, 22, 30, 31, 32];
+        let after = record(0x43, &[1, 1], &[3], &after_refs, 2);
+        assert_eq!(
+            read(&store(&[&plain, &half, &after], 3, &end)),
+            vec![wide(&plain_refs), wide(&half_refs), wide(&after_refs)]
+        );
+        let other = record(0x42, &[1], &[4], &[0, 1, 2, 3], 1);
+        let body = [
+            store(&three, 3, &end),
+            vec![0; 48],
+            store(&[&other], 1, &end),
+        ]
+        .concat();
+        assert_eq!(
+            read(&body),
+            vec![wide(&plain_refs), wide(&narrow_refs), wide(&plain_refs)]
+        );
 
         // Two readings of the same bytes are none; the count tells them apart.
         let triangles = record(0x41, &[4], &[], &[0, 9, 1, 7, 2, 5, 0, 8, 1, 3, 2, 4], 1);

@@ -120,3 +120,32 @@ def test_bytes_with_two_readings_are_not_read() -> None:
     store = body + END
     for number in (1, 2):
         assert len(composite._tile_records(store, 0, len(store), number, COUNT)) == number
+
+
+#: Two strips of two-byte references that also read as one-byte references. The
+#: end of that reading is in the middle of the record (Dev part c101493e2327).
+HALF = _record(
+    0x42,
+    (0x0304, 0x015C, 0x0303, 0x0151, 0x0301, 0x0148, 0x02FF, 0x0151, 0x0301),
+    b3=2,
+    counts=(5, 4),
+)
+
+
+def test_the_list_corrects_a_record_read_at_half_its_width() -> None:
+    """#1275: the count of the file goes before the reader by header."""
+    after = _record(0x43, (20, 21, 22, 30, 31, 32), ty=1, b3=1, counts=(3,))
+    refs = struct.unpack(">9H", HALF[-18:])
+    assert _markers(_store(PLAIN, HALF, after)) == [
+        REFS[PLAIN],
+        refs,
+        (20, 21, 22, 30, 31, 32),
+    ]
+
+
+def test_a_record_of_another_list_is_not_of_this_store() -> None:
+    """#1275: the record after the points of the next store counts on those points
+    (Dev part aed33a663178)."""
+    other = _store(_record(0x42, (0, 1, 2, 3), b3=1, counts=(4,), width=1))
+    store = _store(PLAIN, NARROW, PLAIN) + bytes(48) + other
+    assert _markers(store) == [REFS[PLAIN], REFS[NARROW], REFS[PLAIN]]
