@@ -3,16 +3,16 @@
 
     python scripts/triage/build_dyn921_stored_patches.py --emit out.jsonl \\
         --corpus-root DIR [--tree CHECKOUT] [--timeout SECONDS] [PART ...]
-    python scripts/triage/build_dyn921_stored_patches.py --build before.jsonl after.jsonl
+    python scripts/triage/build_dyn921_stored_patches.py --build out.jsonl
     python scripts/triage/build_dyn921_stored_patches.py --check
 
 ``--emit`` runs the emitter of a checkout, this one by default, on some Dev
-parts.  With no PART it takes the ones that the official run of dyn-890 refused
+parts.  With no PART it takes the ones that the official run of dyn-930 refused
 with ``unfitted-faces`` or ``edge-spline-exceeded`` and that store a B-spline
 surface.  OCCT does not run, so ``emitted`` is not ``exact_ok``.
 
-``--build`` joins a run without the change and a run with it, and writes the CSV
-and the table of the note.  ``--check`` reads only the repository.
+``--build`` puts the answer of dyn-930 next to the one of the run, and writes
+the CSV and the table of the note.  ``--check`` reads only the repository.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "docs/evidence/data"
-OFFICIAL = DATA / "dyn890-dev-parts.csv"
+OFFICIAL = DATA / "dyn930-dev-parts.csv"
 CSV = DATA / "dyn-921-stored-patches.csv"
 NOTE = ROOT / "docs/evidence/2026-12-23-dyn-921-stored-patches.md"
 BEGIN = "<!-- dyn-921:result-table:begin (written by the script from the CSV; do not edit) -->"
@@ -85,14 +85,18 @@ def run(out: Path, args: argparse.Namespace) -> None:
     print(f"dyn-921: {len(jobs)} part(s) emitted")
 
 
-def build(before: Path, after: Path) -> list[dict[str, str]]:
-    old = {
-        row["sha12"]: row["result"]
-        for row in map(json.loads, before.read_text(encoding="utf-8").splitlines())
-    }
+def official() -> dict[str, str]:
+    """Part -> why dyn-930 refused it."""
+    csv.field_size_limit(1 << 30)
+    with OFFICIAL.open(newline="", encoding="utf-8") as fh:
+        return {row["sha256"][:12]: row["refusal"] for row in csv.DictReader(fh)}
+
+
+def build(run_path: Path) -> list[dict[str, str]]:
+    old = official()
     rows = []
-    for row in map(json.loads, after.read_text(encoding="utf-8").splitlines()):
-        row |= {"before": old.get(row["sha12"], "not run"), "after": row["result"]}
+    for row in map(json.loads, run_path.read_text(encoding="utf-8").splitlines()):
+        row |= {"before": old[row["sha12"]], "after": row["result"]}
         rows.append({name: str(row[name]) for name in FIELDS})
     return sorted(rows, key=lambda row: row["sha12"])
 
@@ -126,7 +130,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--emit", type=Path, metavar="OUT")
-    mode.add_argument("--build", type=Path, nargs=2, metavar="JSONL")
+    mode.add_argument("--build", type=Path, metavar="JSONL")
     mode.add_argument("--check", action="store_true")
     parser.add_argument("--corpus-root", type=Path, default=ROOT)
     parser.add_argument("--tree", type=Path, default=ROOT)
@@ -138,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
         run(args.emit, args)
         return 0
     if args.build:
-        rows = build(*args.build)
+        rows = build(args.build)
         with CSV.open("w", newline="", encoding="utf-8") as fh:
             writer = csv.DictWriter(fh, fieldnames=FIELDS, lineterminator="\n")
             writer.writeheader()

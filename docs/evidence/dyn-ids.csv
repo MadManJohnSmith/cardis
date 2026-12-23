@@ -778,4 +778,6 @@ id,family,note,issue,date,collision
 906,dyn-906-torus-deep-seed,docs/evidence/2026-12-22-dyn-906-torus-deep-seed.md,853,2026-12-22,
 916,dyn-916-route-decisions,docs/evidence/2026-12-23-dyn-916-route-decisions.md,80,2026-12-23,
 917,dyn-917-open-rate-by-family,docs/evidence/2026-12-23-dyn-917-open-rate-by-family.md,50,2026-12-23,
+919,dyn-919-whole-streams,docs/evidence/2026-12-22-dyn-919-whole-streams.md,1233,2026-12-22,
 920,dyn-920-wire-direction,docs/evidence/2026-12-22-dyn-920-wire-direction.md,1236,2026-12-22,
+930,dyn-930-dev-rerun,docs/evidence/2026-12-23-dyn-930-dev-rerun.md,1267,2026-12-23,
