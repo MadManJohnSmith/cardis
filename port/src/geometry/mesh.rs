@@ -166,13 +166,6 @@ impl EdgeGuard {
             *self.uses.entry(edge).or_insert(count) -= count;
         }
     }
-
-    /// Whether every edge of the triangle is in the mesh.
-    pub fn holds(&self, (a, b, c): (u32, u32, u32)) -> bool {
-        [(a, b), (b, c), (c, a)]
-            .into_iter()
-            .all(|(a, b)| self.uses.contains_key(&edge_key(a, b)))
-    }
 }
 
 /// One triangle's area from the written points (mm²) — twin:

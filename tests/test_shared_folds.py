@@ -56,6 +56,23 @@ def test_nothing_changes_when_it_is_no_fold(mesh, candidate) -> None:
     assert (placed, guard.uses) == (mesh, before)
 
 
+def test_a_loop_can_fold_on_itself() -> None:
+    """A fan that comes back to a point has one of its triangles twice."""
+    fan = [(0, 1, 2), (0, 2, 3), (0, 3, 2), (0, 2, 4)]
+    guard = EdgeGuard()
+    assert not guard.admit(fan)
+    assert composite._without_shared_folds(guard, [([], None)], fan) == [fan[0], fan[3]]
+
+
+def test_a_fold_placed_before_leaves_its_edges_to_the_next_face() -> None:
+    fold = [(0, 1, 2), (2, 1, 0)]
+    mesh = [(7, 8, 9), *fold]
+    guard = EdgeGuard.from_triangles(mesh)
+    face = [(0, 1, 3), (1, 2, 3)]
+    assert composite._without_shared_folds(guard, [(mesh, None)], face) == face
+    assert mesh == [(7, 8, 9)]
+
+
 def _store(normal):
     """Two faces of four triangles over nine points, in two long records."""
     points = [(0, (float(i % 3), float(i // 3), 0.3 * (i % 2))) for i in range(9)]
@@ -66,6 +83,27 @@ def _store(normal):
         for offset, face in enumerate((FIRST, SECOND))
     ]
     return points, records
+
+
+#: Five points on z = 0, the last one 0.035 off, and a copy of the point 2.
+LOOP = [(0, p) for p in [(0.0, 0.0, 0.0), (2.0, 0.0, 0.0), (3.0, 1.0, 0.0)]]
+LOOP += [(1, None), (0, (2.0, 2.0, 0.0)), (0, (0.0, 2.0, 0.035))]
+
+
+@pytest.mark.parametrize(
+    ("elements", "loops"),
+    [
+        pytest.param(LOOP, 1, id="a stored point is off the plane"),
+        pytest.param([*LOOP[:2], (0, (3.0, 1.0, 0.5)), *LOOP[3:]], 0, id="the pin is off"),
+        pytest.param([*LOOP[:4], (0, (2.0, 2.0, 0.5)), LOOP[5]], 0, id="two points on it"),
+    ],
+)
+def test_the_plane_proves_the_pins_and_not_the_stored_points(elements, loops) -> None:
+    points = [p for _v, p in elements if p is not None]
+    rank = {i: n for n, i in enumerate(i for i, (_v, p) in enumerate(elements) if p)}
+    dropped = [(0x4C, (0.0, 0.0, 1.0), (0, 1, 3, 4, 5))]
+    pin = composite._e0b_dup_pin(elements, points, rank, dropped, [])
+    assert (pin["loops"], len(pin["triangles"])) == (loops, 3 * loops)
 
 
 def test_a_curved_record_joins_and_a_flat_one_stays_out() -> None:

@@ -3,9 +3,10 @@
 
 The file says how many facet records a store has. For every ``split=dev``,
 ``kind=part`` row of the manifest, this script exports the mesh with and
-without the two rules of #1241: ``composite._records_declared`` reads the
-missing records, and ``composite._without_shared_folds`` joins two curved faces
-that share a sliver. It also counts, in each store, whether the records that
+without the three rules of #1241: ``composite._records_declared`` reads the
+missing records, ``composite._without_shared_folds`` joins curved faces that
+share a sliver, and ``composite._pins_on_plane`` takes a loop with a stored
+point off its plane. It also counts, in each store, whether the records that
 were read are as many as the file declares.
 
 Writes ``dyn-922-declared-records.csv``, one row per Dev part, and fills the
@@ -122,7 +123,7 @@ def measure(data, *, rule: bool, shape: bool = False) -> dict:
     added: dict = {}
     joined = ""
     read, declared = composite.parse_extended_facet_records, composite._records_declared
-    without_folds = composite._without_shared_folds
+    without_folds, on_plane = composite._without_shared_folds, composite._pins_on_plane
 
     def spy_folds(*args):
         nonlocal joined
@@ -135,6 +136,12 @@ def measure(data, *, rule: bool, shape: bool = False) -> dict:
         added[lo, hi] = records
         return records
 
+    def spy_pins(*args):
+        nonlocal joined
+        holds = rule and on_plane(*args)
+        joined = "yes" if holds else joined
+        return holds
+
     def spy(store, lo, hi, element_count=None, elements=None, shipped_spans=()):
         records, n = read(store, lo, hi, element_count, elements, shipped_spans)
         spans = [*shipped_spans, *((r.offset, r.end) for r in records)]
@@ -146,6 +153,7 @@ def measure(data, *, rule: bool, shape: bool = False) -> dict:
         mock.patch.object(composite, "parse_extended_facet_records", spy),
         mock.patch.object(composite, "_records_declared", spy_declared),
         mock.patch.object(composite, "_without_shared_folds", spy_folds),
+        mock.patch.object(composite, "_pins_on_plane", spy_pins),
     ):
         try:
             summary, vertices, triangles, groups = export.export_mesh_with_faces(data)

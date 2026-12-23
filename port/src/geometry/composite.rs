@@ -3259,51 +3259,94 @@ fn decode_per_rep(
 // `super::vote`; they are imported above under their historical
 // semantics (twin: the composite.py guard/vote split).
 
-/// What is left of ``candidate`` when the slivers it shares go (#1241, twin:
+/// Whether the pins of a loop hold when a stored point is off its plane (#1241,
+/// twin: ``_pins_on_plane``). The plane of the record is there to prove the
+/// pins. A point that the file stores needs no proof, and it can be a little
+/// off the plane. So the pins have to be on one plane with three stored points
+/// of the loop or more.
+fn pins_on_plane(
+    loop_refs: &[u32],
+    pin: &HashMap<u32, u32>,
+    normal: (f64, f64, f64),
+    elements: &[Element],
+) -> bool {
+    let flat = |refs: &[u32]| loop_plane_status(refs, normal, elements).0 == "coplanar";
+    let pins: Vec<u32> = loop_refs
+        .iter()
+        .filter_map(|r| pin.get(r).copied())
+        .collect();
+    let stored: HashSet<u32> = loop_refs
+        .iter()
+        .copied()
+        .filter(|r| !pin.contains_key(r))
+        .collect();
+    !pins.is_empty()
+        && flat(&pins)
+        && stored.into_iter().filter(|&r| flat(&[pins[0], r])).count() >= 3
+}
+
+/// What is left of ``candidate`` when the folds in its way go (#1241, twin:
 /// ``_without_shared_folds``). Two curved faces can both have the flat sliver
 /// between three points of the edge that they share, one seen from each side.
-/// The two slivers are a fold with nothing inside. Without them the faces meet
-/// along the chord. The slivers go out of ``meshes``, the triangles placed so
-/// far, only when the rest of ``candidate`` then fits, and it comes back
-/// admitted by ``guard``.
+/// A triangle and its turned copy are a fold with nothing inside, and they fill
+/// the edges that the next face needs. Without them the faces meet along the
+/// chord. The folds that touch an edge with too many uses go, in ``candidate``
+/// and in ``meshes``, the triangles placed so far. That happens only when the
+/// rest of ``candidate`` then fits, and it comes back admitted by ``guard``.
 fn without_shared_folds(
     guard: &mut EdgeGuard,
     meshes: &mut [&mut Vec<(u32, u32, u32)>],
     candidate: &[(u32, u32, u32)],
 ) -> Option<Vec<(u32, u32, u32)>> {
+    type Unit = (Option<usize>, usize, (u32, u32, u32));
+    let used = |edge: &(u32, u32)| guard.uses.get(edge).copied().unwrap_or(0);
+    let full: HashSet<(u32, u32)> = mesh::edge_uses(candidate)
+        .into_iter()
+        .filter(|(edge, n)| used(edge) + n > 2)
+        .map(|(edge, _)| edge)
+        .collect();
+    let touches = |&(a, b, c): &(u32, u32, u32)| {
+        [(a, b), (b, c), (c, a)]
+            .into_iter()
+            .any(|(a, b)| full.contains(&mesh::edge_key(a, b)))
+    };
+    let mut units: Vec<Unit> = Vec::new();
+    units.extend(candidate.iter().enumerate().map(|(i, &t)| (None, i, t)));
+    for (m, triangles) in meshes.iter().enumerate() {
+        let near = triangles.iter().enumerate().filter(|(_, t)| touches(t));
+        units.extend(near.map(|(i, &t)| (Some(m), i, t)));
+    }
     // The triangle from its least vertex on, with the same winding.
     let from_least = |(a, b, c)| (a, b, c).min((b, c, a)).min((c, a, b));
-    let turn = |(a, b, c): (u32, u32, u32)| from_least((c, b, a));
-    let turned: HashSet<_> = candidate
-        .iter()
-        .filter(|&&t| guard.holds(t))
-        .map(|&t| turn(t))
-        .collect();
-    if turned.is_empty() {
-        return None;
-    }
-    let mut gone = HashMap::new();
-    for (m, triangles) in meshes.iter().enumerate() {
-        for (i, &t) in triangles.iter().enumerate() {
-            let key = from_least(t);
-            if turned.contains(&key) {
-                gone.insert(key, (m, i));
-            }
+    let mut waiting: HashMap<(u32, u32, u32), Vec<Unit>> = HashMap::new();
+    let mut folds: Vec<Unit> = Vec::new();
+    for unit in units {
+        let (a, b, c) = unit.2;
+        match waiting.get_mut(&from_least((c, b, a))).and_then(Vec::pop) {
+            Some(turned) => folds.extend([turned, unit]),
+            None => waiting.entry(from_least((a, b, c))).or_default().push(unit),
         }
     }
-    let rest: Vec<_> = candidate
+    let own: HashSet<usize> = folds
         .iter()
-        .copied()
-        .filter(|&t| !gone.contains_key(&turn(t)))
+        .filter(|(m, ..)| m.is_none())
+        .map(|&(_, i, _)| i)
         .collect();
-    if gone.is_empty() || rest.is_empty() {
+    let rest: Vec<_> = (0..candidate.len())
+        .filter(|i| !own.contains(i))
+        .map(|i| candidate[i])
+        .collect();
+    if folds.is_empty() || rest.is_empty() {
         return None;
     }
-    let mut places: Vec<(usize, usize)> = gone.into_values().collect();
-    let folded: Vec<_> = places.iter().map(|&(m, i)| meshes[m][i]).collect();
-    guard.unfold(&folded);
+    let mut places: Vec<(usize, usize)> = folds
+        .iter()
+        .filter_map(|&(m, i, _)| m.map(|m| (m, i)))
+        .collect();
+    let gone: Vec<_> = places.iter().map(|&(m, i)| meshes[m][i]).collect();
+    guard.unfold(&gone);
     if !guard.admit(&rest) {
-        guard.fold(&folded);
+        guard.fold(&gone);
         return None;
     }
     places.sort_unstable_by(|a, b| b.cmp(a));
@@ -3354,7 +3397,7 @@ fn e0b_dup_pin(
             .collect();
         if let Some(nm) = normal {
             let (status, _dev) = loop_plane_status(&resolved, *nm, elements);
-            if status != "coplanar" {
+            if status != "coplanar" && !pins_on_plane(loop_refs, &pin, *nm, elements) {
                 refused += 1;
                 continue;
             }
@@ -6289,6 +6332,34 @@ mod tests {
         assert_eq!(pin.refused, 1);
     }
 
+    /// #1241: the plane of the record proves the pins of a loop. A point that
+    /// the file stores can be a little off it.
+    #[test]
+    fn a_stored_point_off_the_plane_does_not_refuse_the_loop() {
+        let weld = |third: (f64, f64, f64), fifth: (f64, f64, f64)| {
+            let elements: Vec<Element> = vec![
+                (0, Some((0.0, 0.0, 0.0))),
+                (0, Some((2.0, 0.0, 0.0))),
+                (0, Some(third)),
+                (1, None),
+                (0, Some(fifth)),
+                (0, Some((0.0, 2.0, 0.035))),
+            ];
+            let points: Vec<_> = elements.iter().filter_map(|e| e.1).collect();
+            let rank: HashMap<usize, usize> = (0..6)
+                .filter(|&i| i != 3)
+                .enumerate()
+                .map(|(n, i)| (i, n))
+                .collect();
+            let dropped = vec![(0x4Cu8, Some((0.0, 0.0, 1.0)), vec![0u32, 1, 3, 4, 5])];
+            let pin = e0b_dup_pin(&elements, &points, &rank, &dropped, &mut Vec::new());
+            (pin.loops, pin.triangles.len())
+        };
+        assert_eq!(weld((3.0, 1.0, 0.0), (2.0, 2.0, 0.0)), (1, 3));
+        assert_eq!(weld((3.0, 1.0, 0.5), (2.0, 2.0, 0.0)), (0, 0));
+        assert_eq!(weld((3.0, 1.0, 0.0), (2.0, 2.0, 0.5)), (0, 0));
+    }
+
     /// #1241: two curved faces both have the flat sliver between three
     /// points of the edge that they share, one seen from each side.
     #[test]
@@ -6315,6 +6386,19 @@ mod tests {
             assert!(without_shared_folds(&mut guard, &mut [&mut mesh], &other).is_none());
             assert_eq!(mesh, first);
         }
+        // A loop can fold on itself, and a fold placed before gives its
+        // edges to the next face.
+        let fan = [(0u32, 1u32, 2u32), (0, 2, 3), (0, 3, 2), (0, 2, 4)];
+        let mut guard = EdgeGuard::default();
+        assert!(!guard.admit(&fan));
+        let rest = without_shared_folds(&mut guard, &mut [&mut Vec::new()], &fan);
+        assert_eq!(rest, Some(vec![fan[0], fan[3]]));
+        let mut mesh = vec![(7u32, 8u32, 9u32), (0, 1, 2), (2, 1, 0)];
+        let mut guard = EdgeGuard::from_triangles(&mesh);
+        let face = [(0u32, 1u32, 3u32), (1, 2, 3)];
+        let rest = without_shared_folds(&mut guard, &mut [&mut mesh], &face);
+        assert_eq!(rest.as_deref(), Some(&face[..]));
+        assert_eq!(mesh, [(7, 8, 9)]);
         // Nothing changes when the rest does not fit either.
         let mut mesh = [first.clone(), vec![(3, 2, 9)]].concat();
         let before = (mesh.clone(), EdgeGuard::from_triangles(&mesh));

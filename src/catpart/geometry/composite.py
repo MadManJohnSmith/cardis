@@ -254,7 +254,7 @@ from catpart.geometry.facets import (
     read_counts,
 )
 from catpart.geometry import mesh
-from catpart.geometry.mesh import EdgeGuard, edge_key, loop_area, mesh_area
+from catpart.geometry.mesh import EdgeGuard, edge_key, edge_uses, loop_area, mesh_area
 from catpart.geometry.vote import (
     WidthCandidate,
     dup_pin_map as _dup_pin_map,
@@ -2004,7 +2004,7 @@ def _e0b_dup_pin(
         resolved = [pin.get(r, r) for r in loop]
         if normal is not None:
             status, _dev = _loop_plane_status(resolved, normal, elements)
-            if status != "coplanar":
+            if status != "coplanar" and not _pins_on_plane(loop, pin, normal, elements):
                 refused += 1
                 continue
         tris, deg = _loop_triangles(
@@ -2065,39 +2065,69 @@ def _e0b_dup_pin(
     return result
 
 
+def _pins_on_plane(loop, pin, normal, elements) -> bool:
+    """Whether the pins of a loop hold when a stored point is off its plane.
+
+    The plane of the record is there to prove the pins. A point that the file
+    stores needs no proof, and it can be a little off the plane (#1241). So the
+    pins have to be on one plane with three stored points of the loop or more.
+    """
+    pins = [pin[r] for r in loop if r in pin]
+    if _loop_plane_status(pins, normal, elements)[0] != "coplanar":
+        return False
+    stored = {r for r in loop if r not in pin}
+    on_plane = [
+        r
+        for r in stored
+        if _loop_plane_status([pins[0], r], normal, elements)[0] == "coplanar"
+    ]
+    return len(on_plane) >= 3
+
+
 def _without_shared_folds(guard, meshes, candidate):
-    """What is left of ``candidate`` when the slivers it shares go (#1241).
+    """What is left of ``candidate`` when the folds in its way go (#1241).
 
     Two curved faces can both have the flat sliver between three points of the
-    edge that they share, one seen from each side. The two slivers are a fold
-    with nothing inside. Without them the faces meet along the chord. ``meshes``
-    are the lists of triangles placed so far, each with its list of faces or
-    ``None``. The slivers go out of them only when the rest of ``candidate``
-    then fits, and it comes back admitted by ``guard``.
+    edge that they share, one seen from each side. A triangle and its turned
+    copy are a fold with nothing inside, and they fill the edges that the next
+    face needs. Without them the faces meet along the chord. The folds that
+    touch an edge with too many uses go, in ``candidate`` and in ``meshes``, the
+    lists of triangles placed so far, each with its list of faces or ``None``.
+    That happens only when the rest of ``candidate`` then fits, and it comes
+    back admitted by ``guard``.
     """
-    uses = guard.uses
-    turned = {
-        _from_least(c, b, a)
-        for a, b, c in candidate
-        if edge_key(a, b) in uses and edge_key(b, c) in uses and edge_key(c, a) in uses
+    full = {
+        edge for edge, n in edge_uses(candidate).items() if guard.uses.get(edge, 0) + n > 2
     }
-    if not turned:
+
+    def touches(a, b, c):
+        return edge_key(a, b) in full or edge_key(b, c) in full or edge_key(c, a) in full
+
+    placed = [
+        (m, i, t)
+        for m, (triangles, _faces) in enumerate(meshes)
+        for i, t in enumerate(triangles)
+        if touches(*t)
+    ]
+    waiting: dict[tuple[int, int, int], list] = {}
+    folds = []
+    for unit in [(-1, i, t) for i, t in enumerate(candidate)] + placed:
+        a, b, c = unit[2]
+        turned = waiting.get(_from_least(c, b, a))
+        if turned:
+            folds += [turned.pop(), unit]
+        else:
+            waiting.setdefault(_from_least(a, b, c), []).append(unit)
+    own = {i for m, i, _t in folds if m < 0}
+    rest = [t for i, t in enumerate(candidate) if i not in own]
+    if not folds or not rest:
         return None
-    gone = {}
-    for m, (triangles, _faces) in enumerate(meshes):
-        for i, t in enumerate(triangles):
-            key = _from_least(*t)
-            if key in turned:
-                gone[key] = (m, i)
-    rest = [t for t in candidate if _from_least(*t[::-1]) not in gone]
-    if not gone or not rest:
-        return None
-    folded = [meshes[m][0][i] for m, i in gone.values()]
-    guard.unfold(folded)
+    gone = [t for m, _i, t in folds if m >= 0]
+    guard.unfold(gone)
     if not guard.admit(rest):
-        guard.fold(folded)
+        guard.fold(gone)
         return None
-    for m, i in sorted(gone.values(), reverse=True):
+    for m, i in sorted(((m, i) for m, i, _t in folds if m >= 0), reverse=True):
         for column in meshes[m]:
             if column is not None:
                 del column[i]
