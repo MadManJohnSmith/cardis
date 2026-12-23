@@ -366,6 +366,62 @@ def match_stored_surface(
     return None if best is None else best[1]
 
 
+def _tip(
+    vertices: Sequence[Sequence[float]],
+    group: FaceGroup,
+    surface: FaceSurface,
+    tol_mm: float,
+) -> int | None:
+    """The vertex of the group at the apex of its cone, if it has one."""
+    if surface.entity != "CONICAL_SURFACE":
+        return None
+    origin, axis = surface.params["origin"], surface.params["axis"]
+    back = -surface.params["radius"] / math.tan(surface.params["semi_angle"])
+    apex = [origin[k] + back * axis[k] for k in range(3)]
+    corners = {vertex for triangle in group.triangles for vertex in triangle}
+    nearest = min(corners, key=lambda vertex: math.dist(vertices[vertex], apex))
+    return nearest if math.dist(vertices[nearest], apex) <= tol_mm else None
+
+
+def _join_tips(
+    vertices: Sequence[Sequence[float]],
+    groups: Sequence[FaceGroup],
+    exact: dict[Any, FaceSurface],
+    tol_mm: float,
+) -> tuple[FaceGroup, ...]:
+    """The groups, with the halves of one cone that meet at its apex as one.
+
+    The edge between two such halves goes up to the apex and down the other
+    side, so it is no smooth curve and the writer refuses it (#1259).  The
+    surfaces of the joined halves leave ``exact``.
+    """
+    joined: list[FaceGroup] = []
+    tips: list[tuple[int, FaceGroup, FaceSurface]] = []
+    for group in groups:
+        key = (group.face_id, group.component_id)
+        surface = exact[key]
+        tip = _tip(vertices, group, surface, tol_mm)
+        for place, (other_tip, other, cone) in enumerate(tips):
+            if (
+                tip == other_tip
+                and group.component_id == other.component_id
+                and surface.params == cone.params
+                and surface.same_sense == cone.same_sense
+            ):
+                whole = dataclasses.replace(
+                    other, triangles=(*other.triangles, *group.triangles)
+                )
+                joined[joined.index(other)] = whole
+                tips[place] = (other_tip, whole, cone)
+                del exact[key]
+                break
+        else:
+            joined.append(group)
+            if tip is not None:
+                tips.append((tip, group, surface))
+    return tuple(joined)
+
+
 def refine_with_stored_surfaces(
     vertices: Sequence[Sequence[float]],
     groups: Sequence[FaceGroup],
@@ -396,7 +452,9 @@ def refine_with_stored_surfaces(
         # A split of the ladder took the id of a kept group: leave it all to it.
         refined, fitted = refine(vertices, tuple(groups), tol_mm=tol_mm, **options)
         return refined, fitted, 0
-    kept = tuple(
+    matched = [
         group for group in groups if (group.face_id, group.component_id) in exact
-    )
-    return (*refined, *kept), {**fitted, **exact}, len(exact)
+    ]
+    count = len(exact)
+    kept = _join_tips(vertices, matched, exact, tol_mm)
+    return (*refined, *kept), {**fitted, **exact}, count
