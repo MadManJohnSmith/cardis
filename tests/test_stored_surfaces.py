@@ -13,6 +13,7 @@ from pathlib import Path
 import fixtures_gen as gen
 import pytest
 
+from catpart.brep import exact_solid
 from catpart.brep import stored_surfaces as stored
 from catpart.brep.curve_index import IndexedCircle
 from catpart.brep.curves import FAMILY_CIRCLE
@@ -570,6 +571,7 @@ def test_a_stored_patch_goes_before_a_cylinder_through_four_points() -> None:
             ladder,
             tol_mm=1e-3,
             decoded_surfaces=decoded,
+            patches_first=True,
         )
         return fitted[(0, 0)].entity, count
 
@@ -728,11 +730,46 @@ def test_no_later_step_fills_a_face_with_two_stored_patches() -> None:
             decoded_surfaces=decoded,
             stored_surfaces=(),
             store_circle_index=circles,
+            patches_first=True,
         )[0]
 
     assert "B_SPLINE_SURFACE" in emit((patch,)).step_text
     for decoded in ((patch, other), (other, patch)):
         assert emit(decoded).refusal == "unfitted-faces"
+
+
+@pytest.mark.parametrize(
+    ("refusals", "runs"),
+    [
+        ((None,), [(None, False)]),
+        # What the second run writes stays: the rules of the last one can spoil it.
+        (("unfitted-faces", None), [(None, False), ((), False)]),
+        (("unfitted-faces", "edge-spline-exceeded", None), [(None, False), ((), False), ((), True)]),
+        (("unfitted-faces", "other", "other"), [(None, False), ((), False), ((), True)]),
+        (("other",), [(None, False)]),
+    ],
+)
+def test_the_patches_go_first_only_after_the_second_run(
+    tmp_path: Path, monkeypatch, refusals, runs
+) -> None:
+    emitter = _emitter()
+    seen = []
+
+    def emit(*_args, stored_surfaces=None, patches_first=False, **_options):
+        assert exact_solid._KEEP_TANGENT_EDGES.get() is patches_first
+        seen.append((stored_surfaces, patches_first))
+        refusal = refusals[len(seen) - 1]
+        export = emitter._refusal(refusal or "none", {})
+        return (export if refusal else dataclasses.replace(export, refusal=None)), []
+
+    monkeypatch.setattr(emitter, "export_mesh_with_faces", lambda _data: ({}, [], [], []))
+    monkeypatch.setattr(emitter, "decode_exact_surfaces", lambda *_a, **_k: (object(),))
+    monkeypatch.setattr(emitter, "_emit_from_groups", emit)
+    part = tmp_path / "part.CATPart"
+    part.write_bytes(b"\0" * 16)
+    export = emitter.emit_exact_step(part)[0]
+    assert seen == runs
+    assert export.refusal == (refusals[0] if refusals[-1] else None)
 
 
 def test_the_normal_of_a_patch_on_a_side_that_is_one_point() -> None:

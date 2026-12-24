@@ -56,6 +56,7 @@ from __future__ import annotations
 
 import bisect
 import contextlib
+import contextvars
 import dataclasses
 import hashlib
 import math
@@ -1683,6 +1684,24 @@ def _interpolating_curve(
         return _chain_curve(surface_a, surface_b, chain, v_start, v_end)
 
 
+#: Whether an edge between two tangent faces has to pass its vertices.
+_KEEP_TANGENT_EDGES = contextvars.ContextVar("keep_tangent_edges", default=False)
+
+
+@contextlib.contextmanager
+def keep_tangent_edges(keep: bool = True) -> Iterator[None]:
+    """Edges between two tangent faces pass their vertices inside this block.
+
+    Off by default: such an edge can cross its neighbour, and two exact Dev
+    parts were lost with it (#1291).  It is for a part that nothing else writes.
+    """
+    token = _KEEP_TANGENT_EDGES.set(keep)
+    try:
+        yield
+    finally:
+        _KEEP_TANGENT_EDGES.reset(token)
+
+
 #: Two faces are tangent when the sine of the angle between them is under this.
 _TANGENT_SINE = 1e-3
 #: Rounds of new points in a dense chain, and the sag that needs one more point.
@@ -1743,7 +1762,9 @@ def _chain_curve(
     curve = None
     try:
         curve = _interpolating_curve_impl(*edge, tolerance=tight)
-        if not _slides_off(curve, surface_a, surface_b, chain_points, tight):
+        if not _KEEP_TANGENT_EDGES.get() or not _slides_off(
+            curve, surface_a, surface_b, chain_points, tight
+        ):
             return curve
     except ExactSolidError as error:
         if error.refusal != "edge-spline-exceeded" or relaxed <= tight:
@@ -1753,7 +1774,9 @@ def _chain_curve(
     line = _parameter_line_edge(*edge, tight)
     if line is not None:
         return line
-    if _are_tangent(surface_a, surface_b, chain_points[len(chain_points) // 2]):
+    if _KEEP_TANGENT_EDGES.get() and _are_tangent(
+        surface_a, surface_b, chain_points[len(chain_points) // 2]
+    ):
         with contextlib.suppress(ExactSolidError):
             return _interpolating_curve_impl(*edge, tolerance=tight, hold=True)
     return curve or _interpolating_curve_impl(*edge, tolerance=relaxed)

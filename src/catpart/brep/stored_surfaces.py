@@ -625,12 +625,13 @@ def refine_with_stored_surfaces(
     refine: Callable[..., tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None]]],
     *,
     tol_mm: float,
+    patches_first: bool = False,
     **options: Any,
 ) -> tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None], int]:
     """``refine`` on the groups with no stored surface, plus those that have one.
 
     The stored B-spline patches come in the ``decoded_surfaces`` of ``options``.
-    It raises :class:`TwoPatches` for a face that two of them pass.  A face left
+    With ``patches_first`` they go before ``refine`` too (#1238), and it raises :class:`TwoPatches` for a face that two of them pass.  A face left
     empty would not be enough: the ladder and the later steps fill such a face.
 
     The third value is how many groups took a stored surface; with none the
@@ -644,7 +645,7 @@ def refine_with_stored_surfaces(
         for group in groups
         if (
             surface := match_stored_surface(vertices, group, stored, tol_mm=tol_mm)
-            or _stored_patch(vertices, group, decoded, tol_mm)
+            or (_stored_patch(vertices, group, decoded, tol_mm) if patches_first else None)
         )
         is not None
     }
