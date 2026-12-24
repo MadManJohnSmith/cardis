@@ -32,7 +32,7 @@ from collections.abc import Callable, Sequence
 
 from catpart.brep.exact_types import ExactStepExport, FaceGroup
 from catpart.brep.stored_extrusions import _counted_lane, _framed_plane, _runs
-from catpart.brep.stored_solid import MADE_SURFACES, solid_step, swept_limits
+from catpart.brep.stored_solid import MADE_SURFACES, stored_solid_step, swept_limits
 from catpart.brep.stored_topology import (
     BODY,
     CELL,
@@ -893,4 +893,5 @@ def framed_solid_step(
     name: str = "catpart_exact_solid",
 ) -> ExactStepExport:
     """The solids of the framed records that make this mesh, or a refusal."""
-    return solid_step(read_framed_records, in_one_piece(data), vertices, groups, name)
+    records = read_framed_records(in_one_piece(data))
+    return stored_solid_step(None, vertices, groups, name, records)

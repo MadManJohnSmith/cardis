@@ -1,6 +1,6 @@
 # Exact STEP progress
 
-**Status snapshot: 2026-12-23 (dyn-930 Dev run) · 2026-12-21 (TR-1700, dyn-859)**
+**Status snapshot: 2026-12-23 (dyn-936 Dev run) · 2026-12-21 (TR-1700, dyn-859)**
 
 This page is the current guide to the post-v1 exact STEP work. It separates
 whole-corpus results from opt-in experiments and from the CATIA fidelity
@@ -25,7 +25,7 @@ There are two related measures:
 
 | Track | Latest committed measurement | Current interpretation |
 |---|---|---|
-| Whole Dev exact STEP | dyn-930: **886/1,381 (64.16%)**, measured 2026-12-23 on `main` 06db4053 under the current Rule 1 contract. [Parts CSV](evidence/data/dyn930-dev-parts.csv) · [summary CSV](evidence/data/dyn930-dev-summary.csv) · [vs dyn-890](evidence/data/dyn930-vs-dyn890.csv) · [dyn-930 evidence](evidence/2026-12-23-dyn-930-dev-rerun.md). Earlier dyn-890: 739/1,381 (53.51%), 2026-12-22 · [Parts CSV](evidence/data/dyn890-dev-parts.csv) · [summary CSV](evidence/data/dyn890-dev-summary.csv) · [vs N-401](evidence/data/dyn890-vs-n401.csv) · [dyn-890 evidence](evidence/2026-12-22-dyn-890-dev-rerun.md). Earlier N-401: 609/1,381 (44.10%), 2026-12-13 · [parts CSV](evidence/data/n401-dev-parts.csv) · [N-401 evidence](evidence/2026-12-13-n401-dev-rerun.md). dyn-125: 530/1,381 (38.38%), 2026-12-09 · [parts CSV](evidence/data/dyn-125-dev-parts.csv) · [dyn-125 evidence](evidence/2026-12-09-dyn-125-current-rule1-dev.md) | Current whole-Dev exact-solid score from the dyn-930 run: 149 parts gained and 2 lost against dyn-890. The six parts of dyn-890 with a hole written as a solid ([#1204](https://github.com/MadManJohnSmith/cardis/issues/1204)) are right now. The [scan](evidence/data/dyn930-nested-solids.csv) marks three other parts, and they do not have that error ([note](evidence/2026-12-23-dyn-930-dev-rerun.md#holes-written-as-solids)). At least 49 parts of dyn-890 pass with a face whose surface is not the one of the file ([dyn-901](evidence/2026-12-22-dyn-901-false-surfaces.md)); dyn-930 did not count them again. The applied Rule 3 volume tolerance is persisted per row; it is per-part (max 8.617412), so 604 exact rows exceed 1e-4 relative volume error and 122 exact rows carry an applied tolerance above 0.1: a pass is not tight volume agreement. Historical wave 5 was 502/1,381 (36.35%) under the earlier Rule 1 contract; the comparison is observational, not causal. Separate from CATIA face fidelity. |
+| Whole Dev exact STEP | dyn-936: **938/1,381 (67.92%)**, measured 2026-12-23 on `main` 8fbe223d under the current Rule 1 contract. [Parts CSV](evidence/data/dyn936-dev-parts.csv) · [summary CSV](evidence/data/dyn936-dev-summary.csv) · [vs dyn-930](evidence/data/dyn936-vs-dyn930.csv) · [dyn-936 evidence](evidence/2026-12-23-dyn-936-dev-rerun.md). Earlier dyn-930: 886/1,381 (64.16%), 2026-12-23 · [Parts CSV](evidence/data/dyn930-dev-parts.csv) · [summary CSV](evidence/data/dyn930-dev-summary.csv) · [vs dyn-890](evidence/data/dyn930-vs-dyn890.csv) · [dyn-930 evidence](evidence/2026-12-23-dyn-930-dev-rerun.md). Earlier dyn-890: 739/1,381 (53.51%), 2026-12-22 · [Parts CSV](evidence/data/dyn890-dev-parts.csv) · [summary CSV](evidence/data/dyn890-dev-summary.csv) · [vs N-401](evidence/data/dyn890-vs-n401.csv) · [dyn-890 evidence](evidence/2026-12-22-dyn-890-dev-rerun.md). Earlier N-401: 609/1,381 (44.10%), 2026-12-13 · [parts CSV](evidence/data/n401-dev-parts.csv) · [N-401 evidence](evidence/2026-12-13-n401-dev-rerun.md). dyn-125: 530/1,381 (38.38%), 2026-12-09 · [parts CSV](evidence/data/dyn-125-dev-parts.csv) · [dyn-125 evidence](evidence/2026-12-09-dyn-125-current-rule1-dev.md) | Current whole-Dev exact-solid score from the dyn-936 run: 52 parts gained and none lost against dyn-930. The six parts of dyn-890 with a hole written as a solid ([#1204](https://github.com/MadManJohnSmith/cardis/issues/1204)) are still exact with one solid each, and a scan of the 95 exact parts with more than one solid finds no new one. The [scan](evidence/data/dyn936-nested-solids.csv) marks three parts, and they do not have that error ([note](evidence/2026-12-23-dyn-936-dev-rerun.md#holes-written-as-solids)). A census read 604 of the exact parts of dyn-930 with the writer of `99b6f9d6`, and at least 3 have a face whose surface is not the one of the file; it was 49 of 519 in dyn-890 ([dyn-901](evidence/2026-12-22-dyn-901-false-surfaces.md)). It did not read the 52 new parts. The applied Rule 3 volume tolerance is persisted per row; it is per-part (max 8.617412), so 641 exact rows exceed 1e-4 relative volume error and 128 exact rows carry an applied tolerance above 0.1: a pass is not tight volume agreement. Historical wave 5 was 502/1,381 (36.35%) under the earlier Rule 1 contract; the comparison is observational, not causal. Separate from CATIA face fidelity. |
 | Record-set exact STEP probe | Historical bounded probe: the dyn-81 run recorded **92/92 candidates** and **2/2 controls** passing Rules 1–3; 94 rows and **984 emitted faces**. [Detail CSV](evidence/data/dyn81-record-set-exact.csv) · [summary CSV](evidence/data/dyn81-record-set-exact-summary.csv) · [dyn-81 note](evidence/2026-12-08-dyn-81-record-set-exact.md) | A fixed, opt-in run from before the later Rule 1 and signed-volume fixes. The rows use eligible surfaces/names and positive mesh volumes, but the probe has not been rerun. These are decoded record-set territories, not 92 proven CATIA bodies or 92 new corpus parts, and this is not a corpus figure. |
 | TR-1700 Issue #83 | Latest committed verdict (dyn-859, 2026-12-21): **0/9** exceeded 50% matched faces under both strict and half-cylinder metrics; half-cylinder matched **16,921/442,668 faces (3.82%)**. [Per-STEP CSV](evidence/data/n502-issue83-rerun-per-step.csv) · [summary CSV](evidence/data/n502-issue83-rerun-summary.csv) · [dyn-859 note](evidence/2026-12-21-dyn-859-n502-issue83-rerun.md). Earlier wave-6 run, 2026-12-07: 14,098 faces (3.18%) · [note](evidence/2026-12-07-issue83-wave6-reeval.md) | Measured under the current contract, and still a negative. 376 of the 710 STEP-part assignments export. In `MD-Medio-Stern`, 26 products that now export still miss 70,892 faces, most of them not in the CATParts ([dyn-868](evidence/2026-12-21-dyn-868-n503-exported-unmatched.md)). The owner keeps the matcher as it is. Target: at least 5/9. |
 
@@ -48,6 +48,9 @@ The following changes are merged and present in the snapshot above:
 - **dyn-123 / PR #188:** preserve the sign of a computed mesh volume. An
   inward-wound mesh can no longer pass Rule 3 because its absolute volume was
   substituted for the preregistered signed value.
+
+Merged after dyn-930 and counted by the 938 of dyn-936: the two joined PRs in
+[Full results](results.md).
 
 Merged after dyn-890 and counted by the 886 of dyn-930: the changes of 2026-12-22
 in [Full results](results.md).
@@ -87,9 +90,9 @@ Faceted STEP output is a separate workflow; it is not produced by
 
 ## Next steps
 
-1. Work on what stops the other 495 parts. The largest causes are
-   `unfitted-faces` (184), `no-closed-shell` (120), `timeout` (63) and
-   `edge-spline-exceeded` (51).
+1. Work on what stops the other 443 parts. The largest causes are
+   `unfitted-faces` (150), `no-closed-shell` (108), `timeout` (65) and
+   Rule 3 (29).
 2. Use the record-set probe as evidence for the opt-in component path, while
    continuing to label the sets as candidates until CATIA body identity is
    established. Any default-path adoption needs its own measured before/after
@@ -98,11 +101,11 @@ Faceted STEP output is a separate workflow; it is not produced by
 ## Branch and merge status at this snapshot
 
 The decoder, record-set probe, Rule 1 correction, and signed-volume fix listed
-above have all been merged to `main`. The dyn-930 whole-Dev run (2026-12-23,
-886/1,381) is the current committed measurement; its wrapper is
-`scripts/triage/run_exact_step_dyn930_dev.py`, pinned to the runner, emitter,
-validator and `exact_types.py` at `main` `06db4053`, and its checker is
-`scripts/triage/check_exact_step_dyn930_csvs.py`. It uses the N-401 wrapper and
+above have all been merged to `main`. The dyn-936 whole-Dev run (2026-12-23,
+938/1,381) is the current committed measurement; its wrapper is
+`scripts/triage/run_exact_step_dyn936_dev.py`, pinned to the runner, emitter,
+validator and `exact_types.py` at `main` `8fbe223d`, and its checker is
+`scripts/triage/check_exact_step_dyn936_csvs.py`. It uses the N-401 wrapper and
 checker with new hashes and paths. The instrumented dyn-125 whole-Dev run
 was measured with the evidence above; the applied Rule 3 volume
 tolerance is persisted per row and the strict artifact checker passes. After the active
@@ -110,7 +113,7 @@ runner exited, the preflight wrapper validated all 1,381 payload hashes, the
 complete manifest-ordered JSONL, source hashes, validator/emitter selection,
 OCP version, and selftests. It then resumed the complete JSONL as a no-op and
 reconfirmed 530/1,381. A new run must use
-`scripts/triage/run_exact_step_dyn930_dev.py --mode fresh` with a new run
+`scripts/triage/run_exact_step_dyn936_dev.py --mode fresh` with a new run
 directory (or a wrapper re-pinned to the sources of the day: the dyn-125
 wrapper refuses the current sources). The wrapper verifies payload hashes,
 manifest-ordered resume coverage, Rule 3 tolerance coverage, the authoritative
@@ -127,6 +130,7 @@ python scripts/triage/check_exact_step_dyn125_csvs.py
 python scripts/triage/check_exact_step_n401_csvs.py
 python scripts/triage/check_exact_step_dyn890_csvs.py
 python scripts/triage/check_exact_step_dyn930_csvs.py
+python scripts/triage/check_exact_step_dyn936_csvs.py
 python -m pytest -q tests/test_dyn125_preflight.py tests/test_n401_preflight.py
 python scripts/triage/check_dyn81_csvs.py
 python scripts/triage/check_issue83_verdict_csvs.py \
