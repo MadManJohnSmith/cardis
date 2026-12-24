@@ -91,6 +91,10 @@ MANIFEST = ROOT / "manifests/corpus-manifest.csv"
 DATA = ROOT / "docs/evidence/data"
 PART_BUCKETS_CSV = DATA / "dyn-828-extended-part-buckets.csv"
 PARTS_CSV = DATA / "dyn-828-extended-parts.csv"
+# The --part run on the Aston Martin Vulcan (#71); a benchmark, never Dev.
+VULCAN_PARTS_CSV = DATA / "dyn-828-vulcan-parts.csv"
+VULCAN_BUCKETS_CSV = DATA / "dyn-828-vulcan-part-buckets.csv"
+REOPEN_SHARE = 0.25
 NOTE = ROOT / "docs/evidence/2026-12-15-dyn-828-extended-area-census.md"
 
 COVER_TOL_MM = 2e-3  # SNAP_MM of scripts/triage/fidelity_level_f.py, unchanged
@@ -823,10 +827,21 @@ def consistency(part_rows, bucket_rows) -> list[str]:
     return errors
 
 
+def vulcan_errors(part_rows, bucket_rows) -> list[str]:
+    """The Vulcan rows add up, and no bucket reaches the reopen criterion."""
+    errors = consistency(part_rows, bucket_rows)
+    for row in bucket_rows:
+        for k in ("dup_area", "cover_other_same_area"):
+            if float(row[k]) >= REOPEN_SHARE * float(row["area"]):
+                errors.append(f"{row['sha12']} {row['bucket']}: {k} reaches the reopen criterion")
+    return errors
+
+
 def check() -> int:
     part_rows = read_csv(PARTS_CSV)
     bucket_rows = read_csv(PART_BUCKETS_CSV)
     errors = consistency(part_rows, bucket_rows)
+    errors += vulcan_errors(read_csv(VULCAN_PARTS_CSV), read_csv(VULCAN_BUCKETS_CSV))
     note = NOTE.read_text(encoding="utf-8")
     if note != splice(note, render_tables(part_rows, bucket_rows)):
         errors.append(f"{NOTE.relative_to(ROOT)}: tables drift from the CSVs (re-run --write-note)")

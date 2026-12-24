@@ -1805,3 +1805,15 @@ def test_existing_mesh_routes_keep_priority_over_the_e5_fallback(
     assert all(
         warning["class"] != "e5-planar-body-meshed" for warning in summary["warnings"]
     )
+
+
+def test_arc_steps_round_before_the_limit_like_the_port() -> None:
+    """The port has the same cases in ``arc_steps_round_before_the_limit``."""
+    step = math.pi / 12.0
+    limit = e5_planar.MAX_FACE_VERTICES
+    assert e5_planar._arc_segments(0.0) == 1
+    assert e5_planar._arc_segments(2.5 * step) == 3
+    assert e5_planar._arc_segments((limit + 5e-10) * step) == limit
+    assert e5_planar._arc_segments((limit + 1e-6) * step) is None
+    # Finite, but the number of steps is not.
+    assert e5_planar._arc_segments(1.7e308) is None

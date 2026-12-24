@@ -5938,18 +5938,22 @@ def _strip_on_patch(
     neighbor: FaceGroup,
     patch: FaceSurface,
     tol_mm: float,
-) -> FaceSurface | None:
+    allowed_sag: float,
+) -> tuple[FaceSurface, float] | None:
     """``patch`` for a fitted strip that is a piece of it, or ``None``.
 
     Three points are always on a plane, and the few points of a short strip
     are often on a cylinder, so such a strip of a stored patch gets a surface
     of its own.  It is a piece of the patch beside it when all its vertices
-    are on that patch, every triangle faces the same way, and a chord that
-    both share leaves the patch: a planar face, or a cylinder along its
-    ruling, would meet the patch along that straight chord.  A flat cut into
-    a domed patch also has its rim on it, but between the vertices it is much
-    farther away than the strips around it (:data:`STRIP_SAG_RATIO`).
+    are on that patch, every triangle faces the same way within
+    :data:`WHOLE_FACE_MAX_TURN_DEG`, and a chord that both share leaves the
+    patch: a planar face, or a cylinder along its ruling, would meet the patch
+    along that straight chord.  A flat cut into a domed patch also has its rim
+    on it, but between the vertices it is much farther away than the strips
+    around it (:data:`STRIP_SAG_RATIO`).  The sag of those strips counts up to
+    ``allowed_sag``, and the sag that was used comes back with the patch.
     """
+    least_cosine = math.cos(math.radians(WHOLE_FACE_MAX_TURN_DEG))
     triangles, _refs = _group_triangles(vertices, strip)
     near: dict[Point3, tuple[float, float]] = {}
     worst = 0.0
@@ -5979,29 +5983,29 @@ def _strip_on_patch(
         cross = _triangle_cross(corners)
         for corner in corners:
             along_u, along_v = surface_derivatives(patch.params, *near[corner])
-            facing = _dot(cross, _cross(along_u, along_v))
-            if (facing > 0.0) != patch.same_sense:
+            normal = _cross(along_u, along_v)
+            facing = _dot(cross, normal) * (1.0 if patch.same_sense else -1.0)
+            if not facing > least_cosine * _norm(cross) * _norm(normal):
                 return None
     if not leaves:
         return None
     used = {_ref_key(ref) for refs in strip.triangles for ref in refs}
     beside, _refs = _group_triangles(vertices, neighbor)
-    limit = STRIP_SAG_RATIO * max(
-        tol_mm,
-        _patch_sag(
-            patch,
-            [
-                corners
-                for refs, corners in zip(neighbor.triangles, beside)
-                if not used.isdisjoint(map(_ref_key, refs))
-            ],
-        ),
+    beside_sag = _patch_sag(
+        patch,
+        [
+            corners
+            for refs, corners in zip(neighbor.triangles, beside)
+            if not used.isdisjoint(map(_ref_key, refs))
+        ],
     )
-    if _patch_sag(patch, triangles) > limit:
+    allowed_sag = min(allowed_sag, max(tol_mm, beside_sag))
+    if _patch_sag(patch, triangles) > STRIP_SAG_RATIO * allowed_sag:
         return None
-    return dataclasses.replace(
+    claimed = dataclasses.replace(
         patch, rms_mm=max(patch.rms_mm, worst), max_mm=max(patch.max_mm, worst)
     )
+    return claimed, allowed_sag
 
 
 def _claim_strips(
@@ -6029,6 +6033,9 @@ def _claim_strips(
         and surface.provenance == "fitted"
         and all(len(triangle) == 3 for triangle in groups[index].triangles)
     ]
+    # A claimed strip passes on the sag it was held to, not its own, or a chain
+    # of strips could multiply STRIP_SAG_RATIO at each step (#1273).
+    allowed_sags: dict[int, float] = {}
     progress = True
     while progress:
         progress = False
@@ -6042,9 +6049,10 @@ def _claim_strips(
                     groups[neighbor],
                     surfaces[neighbor],
                     tol_mm,
+                    allowed_sags.get(neighbor, math.inf),
                 )
                 if claimed is not None:
-                    surfaces[index] = claimed
+                    surfaces[index], allowed_sags[index] = claimed
                     fitted.remove(index)
                     progress = True
                     break
