@@ -1,0 +1,2 @@
+sha12,local_path,outcome,triangles,area,extended_records,extended_triangles,extended_area,covered_triangles,covered_area,guard,candidate_triangles,candidate_area,l2_before,l2_after,closed_before,closed_after
+1bd599ace686,CP92 Aston Martin VULCAN.CATPart,ok,5121830,125024441.862,23228,4452245,102499708.748,13791,94928.675,applied,13791,94928.675,pass,pass,false,false

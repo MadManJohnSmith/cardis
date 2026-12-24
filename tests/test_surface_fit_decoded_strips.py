@@ -210,3 +210,35 @@ def test_a_flat_cut_into_a_dome_stays_a_plane() -> None:
     vertices, groups, surfaces = _dome_with_flat(0.5)
     sf._claim_strips(vertices, groups, surfaces, 1e-3)
     assert surfaces[1].entity == "PLANE"
+
+
+def test_a_flat_end_of_a_tube_is_no_piece_of_it() -> None:
+    """The cap is square to the tube, so the sign of its cosine is rounding."""
+    strips = tuple(tuple(reversed(refs)) for step in range(4) for refs in _strip(step))
+    assert not _sense(strips)
+    for cap in ((0, 2, 4), (4, 2, 0)):
+        end = dataclasses.replace(
+            _plane(), params={"origin": (0.0, 0.0, 0.0), "normal": (1.0, 0.0, 0.0)}
+        )
+        groups = [_group(0, strips), _group(1, (cap,))]
+        surfaces = [_surface(PARAMS, same_sense=False), end]
+        sf._claim_strips(VERTICES, groups, surfaces, 1e-3)
+        assert surfaces[1].entity == "PLANE"
+
+
+def test_a_chain_of_strips_keeps_the_limit_of_the_first() -> None:
+    """Each strip has under four times the sag of the last, but over four in all."""
+    stops = (0.0, 0.1, 0.28, 0.61)
+    vertices = [surface_evaluate(PARAMS, u, v) for u in stops for v in (0.0, 1.0)]
+    # The diagonal is the shared side: a ruling is on the tube and proves nothing.
+    groups = [
+        _group(0, ((0, 2, 1),)),
+        _group(1, ((1, 2, 3), (2, 4, 3))),
+        _group(2, ((3, 4, 5), (4, 6, 5))),
+    ]
+    surfaces = [_surface(PARAMS, same_sense=_sense(_strip(0))), _plane(), _plane()]
+    sf._claim_strips(vertices, groups, surfaces, 1e-3)
+    assert [surface.entity for surface in surfaces[1:]] == [
+        "B_SPLINE_SURFACE_WITH_KNOTS",
+        "PLANE",
+    ]
