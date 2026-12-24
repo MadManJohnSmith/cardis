@@ -695,6 +695,7 @@ def _emit_from_groups(
                     stored_surfaces=stored_surfaces,
                     e5_surfaces=e5_surfaces,
                     repair_facets=repair_facets,
+                    patches_first=patches_first,
                 )
                 if capped.refusal is None:
                     return (
@@ -855,17 +856,21 @@ def emit_exact_step(
     exact = use_stored_surfaces and (stored_surfaces or decoded)
     if (arcs and stored_surfaces) or (exact and export.refusal in STORED_SURFACE_RETRY):
         options: dict[str, Any] = {"stored_surfaces": stored_surfaces}
-        again, again_triangles = emit(**options)
+        # With no stored surface it is the first try again.
+        again, again_triangles = emit(**options) if stored_surfaces else (export, triangle_list)
         if decoded and not arcs and again.refusal is not None:
             # Only now: these rules can spoil a part that the second try writes (#1291).
             options["patches_first"] = True
+            second = {"second_refusal": again.refusal} if stored_surfaces else {}
             again, again_triangles = emit(**options)
+            again = _with_metadata(again, {"patches_first": True, **second})
         if again.refusal is None and (not arcs or again.metadata.get("stored_surface_groups")):
             retry = options
             export = again if arcs else _with_metadata(again, {"first_refusal": export.refusal})
             triangle_list = again_triangles
         elif not arcs:
-            export = _with_metadata(export, {"stored_surface_retry": again.refusal})
+            kept = {k: v for k, v in again.metadata.items() if k in ("patches_first", "second_refusal")}
+            export = _with_metadata(export, {"stored_surface_retry": again.refusal, **kept})
     if export.refusal is None and (export.metadata or {}).get("facet_pieces"):
         again, again_triangles = emit(repair_facets=True, **retry)
         error = (again.metadata or {}).get("facet_error")

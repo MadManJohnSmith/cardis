@@ -42,10 +42,10 @@ which other refused parts stop for the same reasons?
    search stops early and gave up to 0.001 mm for points that are on the patch. The line is now
    measured only on the other face.
 
-No tolerance changes. Step 1 runs in the second try, so after a refusal, or where the first try
-has a fitted arc (#1191). Step 2 runs after the first spline of an edge
+No tolerance changes. Steps 1 and 3 run only in the third try, so never in a part that another try
+writes, and never in one with a fitted arc (#1191). Step 2 runs after the first spline of an edge
 fails, which can happen in a part that is exact today, because an edge has other ways after
-that one. **Steps 2, 3 and 4 can change an edge of
+that one. **Steps 2 and 4 can change an edge of
 a part that is exact today,** and only to a curve that holds the same bound on both faces and
 passes closer to the vertices.
 
