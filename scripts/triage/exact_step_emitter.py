@@ -69,6 +69,7 @@ from catpart.brep.exact_types import (
     FaceSurface,
 )
 from catpart.brep.facet_repair import join_facets, read_e5_surfaces, stored_pieces
+from catpart.brep.framed_solid import framed_solid_step
 from catpart.brep.framed_sweeps import stored_sweep_surfaces
 from catpart.brep.shell_closure import close_shells
 from catpart.brep.sliver_absorb import absorb_slivers, sliver_reasons
@@ -757,8 +758,9 @@ def emit_exact_step(
     ``emit_exact_step_no_facet_repair`` turns it off.
     ``use_stored_solids`` (default on, #1281) writes the solids that the file
     stores when every road from the mesh ends in a refusal.  The mesh stays as
-    the file has it, so Rule 3 compares two readings.  The A/B arm
-    ``emit_exact_step_no_stored_solids`` turns it off.
+    the file has it, so Rule 3 compares two readings.  A part of an older
+    version has them in framed records (#1283), which are read only then.  The
+    A/B arm ``emit_exact_step_no_stored_solids`` turns both off.
     """
     if absorb_slivers is None:
         absorb_slivers = _env_absorb_slivers()
@@ -770,6 +772,7 @@ def emit_exact_step(
     stored_surfaces: tuple[StoredSurface, ...] = ()
     e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ())
     store_records = None
+    framed = b""
     try:
         with open(path, "rb") as handle:
             data = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
@@ -809,6 +812,7 @@ def emit_exact_step(
                 stored_surfaces = ()
         if use_stored_solids:
             store_records = read_records(whole)
+            framed = bytes(whole)
         if use_facet_repair:
             try:
                 e5_surfaces = read_e5_surfaces(whole)
@@ -866,14 +870,20 @@ def emit_exact_step(
             triangle_list = again_triangles
         else:
             export = _with_metadata(export, {"facet_repair": again.refusal or error})
-    if store_records and export.refusal is not None:
+    if framed and export.refusal is not None:
         name = header_name or "catpart_exact_solid"
-        solid = stored_solid_step(None, vertices, groups, name, store_records)
-        if solid.refusal is None:
-            export = _with_metadata(solid, {"first_refusal": export.refusal})
-            triangle_list = [tuple(map(int, triangle[:3])) for triangle in triangles]
-        else:
-            export = _with_metadata(export, {"stored_solids": solid.refusal})
+        roads = {"framed_solids": lambda: framed_solid_step(framed, vertices, groups, name)}
+        if store_records:
+            read = functools.partial(stored_solid_step, None, vertices, groups, name, store_records)
+            roads = {"stored_solids": read, **roads}
+        first_refusal = export.refusal
+        for road, write in roads.items():
+            solid = write()
+            if solid.refusal is None:
+                export = _with_metadata(solid, {"first_refusal": first_refusal, "road": road})
+                triangle_list = [tuple(map(int, triangle[:3])) for triangle in triangles]
+                break
+            export = _with_metadata(export, {road: solid.refusal})
     vertex_list = [tuple(float(component) for component in vertex) for vertex in vertices]
     return export, vertex_list, triangle_list
 
