@@ -288,3 +288,29 @@ def test_a_segment_before_the_first_one_has_a_number_below_zero() -> None:
     assert form.parameter(0.5, -1) == 0.5
     with pytest.raises(ss.Unread):
         form.parameter(0.0, -5)
+
+
+def test_the_emitter_asks_the_framed_records_after_a_refusal(tmp_path, monkeypatch) -> None:
+    from tests.test_exact_step_emitter import ese as emitter
+
+    records, points, groups = solid_cube()
+    triangles = [t for g in groups for t in g.triangles]
+    monkeypatch.setattr(
+        emitter, "export_mesh_with_faces", lambda data: (None, points, triangles, groups)
+    )
+    part = tmp_path / "cube.CATPart"
+    part.write_bytes(records.part(by_id=False))
+    refused = emitter._refusal("unfitted-faces")
+    monkeypatch.setattr(emitter, "_emit_from_groups", lambda *a, **k: (refused, []))
+
+    export, _vertices, found = emitter.emit_exact_step(part)
+    assert export.refusal is None and found == triangles
+    assert export.metadata["first_refusal"] == "unfitted-faces"
+    assert export.metadata["road"] == "framed_solids"
+
+    # A shell with no senses.
+    records.rows[-4] = (*records.rows[-4][:2], b"", b"")
+    part.write_bytes(records.part(by_id=False))
+    still, *_rest = emitter.emit_exact_step(part)
+    assert still.refusal == "unfitted-faces"
+    assert still.metadata["framed_solids"].startswith("stored-solid: ")
