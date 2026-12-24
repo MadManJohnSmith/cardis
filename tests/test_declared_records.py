@@ -120,3 +120,65 @@ def test_bytes_with_two_readings_are_not_read() -> None:
     store = body + END
     for number in (1, 2):
         assert len(composite._tile_records(store, 0, len(store), number, COUNT)) == number
+
+
+#: Two strips of two-byte references that also read as one-byte references. The
+#: end of that reading is in the middle of the record (Dev part c101493e2327).
+HALF = _record(
+    0x42,
+    (0x0304, 0x015C, 0x0303, 0x0151, 0x0301, 0x0148, 0x02FF, 0x0151, 0x0301),
+    b3=2,
+    counts=(5, 4),
+)
+
+
+def test_the_list_corrects_a_record_read_at_half_its_width() -> None:
+    """#1275: the count of the file goes before the reader by header."""
+    after = _record(0x43, (20, 21, 22, 30, 31, 32), ty=1, b3=1, counts=(3,))
+    refs = struct.unpack(">9H", HALF[-18:])
+    assert _markers(_store(PLAIN, HALF, after)) == [
+        REFS[PLAIN],
+        refs,
+        (20, 21, 22, 30, 31, 32),
+    ]
+
+
+def test_a_record_of_another_list_is_not_of_this_store() -> None:
+    """#1275: the record after the points of the next store counts on those points
+    (Dev part aed33a663178)."""
+    other = _store(_record(0x42, (0, 1, 2, 3), b3=1, counts=(4,), width=1))
+    store = _store(PLAIN, NARROW, PLAIN) + bytes(48) + other
+    assert _markers(store) == [REFS[PLAIN], REFS[NARROW], REFS[PLAIN]]
+
+
+def test_a_record_read_at_half_its_width_is_not_drawn_twice() -> None:
+    """#1275: the half reading ends on a reference ``01 4x``, which looks like
+    the start of the next record."""
+    body = bytes.fromhex(
+        "3e0004020a02014201ff0500000005013b032702e40204011b"
+        "014402ff0a000000050502e2030001400055011401410204030001400140"
+    )
+    one, two = struct.unpack(">5H", body[15:25]), struct.unpack(">10H", body[35:55])
+    assert _markers(body + END) == [one, two]
+
+
+def test_false_counts_share_one_budget(monkeypatch) -> None:
+    read = []
+    real = composite.refs_oob
+    monkeypatch.setattr(
+        composite,
+        "refs_oob",
+        lambda refs, count: read.append(len(refs)) or real(refs, count),
+    )
+    # Each count stands before a record that ends where the list closes.
+    unit, times, last = 21, 600, _record(0x42, (300, 301, 302, 303), b3=1, counts=(4,))
+    body = b""
+    for i in range(times):
+        n = unit * (times - i) - 16
+        size = struct.pack("<I", n)
+        body += b"\x02\x0a\x02\x01\x44\x01\xff" + size + b"\xff" + size + bytes(5)
+    body += b"\x30\x04\x04\xff" + last
+    assert len(body) == unit * times + 4 + len(last)
+    composite._records_counted(body, 0, len(body), [(len(body) - len(last), len(body))], COUNT)
+    assert sum(read) <= 5 * len(body)
+

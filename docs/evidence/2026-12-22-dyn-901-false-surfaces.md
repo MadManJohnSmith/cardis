@@ -27,48 +27,50 @@ The count is a lower bound. A triangle takes the nearest of the stored surfaces
 that go through it, and a face with a triangle that no record explains is not
 judged. `e5_planar` does not read every form of the plane record, so the script
 reads the others with their law: byte 25 is a mask of the numbers of the two axes
-that are zero and left out. Without that, only 347 parts of `main` had every face
+that are zero and left out. Without that, only 347 parts of dyn-890 had every face
 read as the one of the file, and 49 had a false surface, as now.
 
 ```sh
 python scripts/triage/n901_false_surface_census.py --selftest
-python scripts/triage/n901_false_surface_census.py --census main.jsonl \
-  --parts docs/evidence/data/dyn890-dev-parts.csv --source-root CHECKOUT --corpus-root DIR
-python scripts/triage/n901_false_surface_census.py --build main=main.jsonl
+python scripts/triage/n901_false_surface_census.py --census RUN.jsonl \
+  --parts docs/evidence/data/dyn930-dev-parts.csv --source-root CHECKOUT --corpus-root DIR
+python scripts/triage/n901_false_surface_census.py --build dyn-890=OLD.jsonl dyn-930=RUN.jsonl
 python scripts/triage/n901_false_surface_census.py --check
 ```
 
-The column `main` is the official list of #1184 at `4b950a4f`. The other columns
-are the gains of four open pull requests, each with its own code: #1199 at
-`9d037ff7` (fit the whole face first), #1202 at `26bf5eef` (the surfaces of the
-file), #1205 at `a225d257` (small faces) and #1208 at `71ffd6ac` (sphere fit).
-Their parts overlap, so the columns do not add up.
+Each column is an official list of exact parts and the `main` that wrote them:
+`dyn-890` is the list of #1184 with `4b950a4f`, and `dyn-930` is the list of #1267
+with `99b6f9d6`, after #1271.
 
 ## Result
 
 <!-- dyn-901:result-table:begin (written by the script from the CSVs; do not edit) -->
-| | main | #1199 | #1202 | #1205 | #1208 |
-|---|---:|---:|---:|---:|---:|
-| exact parts read | 519 | 17 | 35 | 7 | 7 |
-| parts with a false surface | 49 | 7 | 6 | 3 | 1 |
-| of those, over 0.01 mm | 43 | 2 | 6 | 3 | 0 |
-| of those, over 0.1 mm | 32 | 1 | 1 | 0 | 0 |
-| parts where every face is the one of the file | 365 | 7 | 18 | 2 | 5 |
-| faces | 19518 | 3250 | 2581 | 636 | 364 |
-| faces, the surface of the file | 14816 | 2350 | 2061 | 414 | 357 |
-| faces, false surface | 2093 | 169 | 117 | 36 | 1 |
-| faces, partly covered | 342 | 78 | 22 | 2 | 0 |
-| faces, not measured | 2267 | 653 | 381 | 184 | 6 |
+| | dyn-890 | dyn-930 |
+|---|---:|---:|
+| exact parts read | 519 | 604 |
+| parts with a false surface | 49 | 3 |
+| of those, over 0.01 mm | 43 | 2 |
+| of those, over 0.1 mm | 32 | 1 |
+| parts where every face is the one of the file | 365 | 436 |
+| faces | 19518 | 24657 |
+| faces, the surface of the file | 14816 | 21426 |
+| faces, false surface | 2093 | 31 |
+| faces, partly covered | 342 | 658 |
+| faces, not measured | 2267 | 2542 |
 <!-- dyn-901:result-table:end -->
 
-**The false surfaces are facets.** A stored sphere, torus, cylinder or cone comes
-out as many flat faces or narrow strips, one per facet of the mesh.
-`26ff109400d0` (`Billes.CATPart`) is the clearest case: one stored sphere is
-hundreds of planes in the STEP file.
+**The false surfaces of dyn-890 are facets.** A stored sphere, torus, cylinder or
+cone came out as many flat faces or narrow strips, one per facet of the mesh.
+`26ff109400d0` (`Billes.CATPart`) was the clearest case: one stored sphere was
+hundreds of planes in the STEP file. #1228 joins the facets of a stored surface.
 
-**No false torus and no false sphere was found**, in `main` or in the gains. In
-the gains of #1199, every torus and every sphere that could be judged is the one
-of the file, and its false faces are planes and cylinders.
+**Three parts of dyn-930 still have one:** `04adbcb7d69e`, `5e5e9258eeb6` and
+`76a2bb524e3a`. Almost all their false faces are planes on a stored torus.
+
+**49 before and 3 now does not mean that 46 are proved.** Of the 49 parts of dyn-890
+with a false surface, 38 have every face equal to the file now, 2 still have a false
+one, and in the other 9 some faces are partly covered or not measured. Four of the
+eight spheres of `26ff109400d0` are like that.
 
 ## What this does NOT show
 
@@ -79,7 +81,7 @@ of the file, and its false faces are planes and cylinders.
   record, so they count as not measured.
 - That the parts should lose their `exact_ok`. Rules 1 to 3 hold for them as
   they are written. A change of the rules is a decision of the owner (ADR-0006).
-- An OCCT run of the gains. #1202 and #1208 have theirs.
+- The parts that are exact only since #1271. They are not in the list of dyn-930.
 
 ## Reopen criterion (ADR-0008)
 

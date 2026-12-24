@@ -9,7 +9,7 @@ sources:
 Issue #827 (N-301, parent #826, map #798). Status: Dev census complete;
 evidence delivered; the proposed registry row is **not applied** (L3 moves
 only through an accepted no-regret fitness row, ADR-0001). `src/` is
-untouched.
+untouched. On 2026-12-22 the registry took the row (#1232).
 
 ## Question
 
