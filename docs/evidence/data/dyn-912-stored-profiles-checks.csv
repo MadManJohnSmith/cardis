@@ -1,0 +1,1419 @@
+sha12,store,check,kind,cases,hold,hold_1e6,control_hold
+002e03ea0325,E5,curve range,Hermite curve,2,2,2,1
+002e03ea0325,E5,mesh,Hermite curve,1,1,1,0
+002e03ea0325,E5,other class,extrusion,44,0,0,0
+002e03ea0325,E5,other class,revolution,44,0,0,0
+002e03ea0325,E5,range,extrusion,1,1,1,0
+009cc6056fb0,E5,curve range,B-spline curve,2,2,2,2
+009cc6056fb0,E5,other class,extrusion,16,0,0,0
+009cc6056fb0,E5,other class,revolution,16,0,0,0
+01bd888df54c,"framed, no ids",reference,edge,5055,5055,5055,5055
+01d289f45992,"framed, no ids",reference,edge,96,96,96,80
+01f2a48c9151,E5,curve range,Hermite curve,2,2,2,2
+01f2a48c9151,E5,other class,extrusion,70,0,0,0
+01f2a48c9151,E5,other class,revolution,70,0,0,0
+026d67260073,"framed, no ids",reference,edge,112,112,112,90
+0313b53db2bb,"framed, no ids",reference,edge,410,410,410,108
+03b5adb6c020,"framed, ids",edge,extrusion,4,4,4,0
+03b5adb6c020,"framed, ids","edge, same class",extrusion,2,2,2,2
+03b5adb6c020,"framed, ids",other class,extrusion,308,0,0,0
+03b5adb6c020,"framed, ids",other class,revolution,308,0,0,0
+03b5adb6c020,"framed, ids",range,extrusion,6,6,6,0
+03c6788852ef,E5,other class,extrusion,35,0,0,0
+03c6788852ef,E5,other class,revolution,35,0,0,0
+03c6788852ef,E5,range,extrusion,1,1,1,0
+0520840350b4,E5,curve range,Hermite curve,2,2,2,1
+0520840350b4,E5,other class,extrusion,76,0,0,0
+0520840350b4,E5,other class,revolution,76,0,0,0
+05fe6c233d50,"framed, no ids","mesh, empty",Hermite curve,2,0,0,0
+05fe6c233d50,"framed, no ids",range,extrusion,2,2,2,0
+05fe6c233d50,"framed, no ids",reference,edge,90,90,90,88
+05fe6c233d50,"framed, no ids",reference,profile,2,2,2,0
+06df2565c259,"framed, no ids",reference,edge,244,244,244,214
+0710a58b06e7,E5,curve range,Hermite curve,2,2,2,2
+0710a58b06e7,E5,other class,extrusion,70,0,0,0
+0710a58b06e7,E5,other class,revolution,70,0,0,0
+07a577674de1,"framed, no ids",reference,edge,96,96,96,80
+08588c5c87c1,E5,curve range,Hermite curve,2,2,2,2
+08588c5c87c1,E5,other class,extrusion,70,0,0,0
+08588c5c87c1,E5,other class,revolution,70,0,0,0
+086b9dd927f8,E5,curve range,Hermite curve,4,4,4,2
+086b9dd927f8,E5,mesh,Hermite curve,2,2,2,0
+086b9dd927f8,E5,other class,extrusion,8,0,0,0
+086b9dd927f8,E5,other class,revolution,8,0,0,0
+086b9dd927f8,E5,range,extrusion,2,2,2,0
+087f12bdaf05,"framed, no ids",other class,extrusion,46,0,0,0
+087f12bdaf05,"framed, no ids",other class,revolution,46,0,0,0
+087f12bdaf05,"framed, no ids",reference,edge,1045,1045,1045,813
+08ab03c16e7c,"framed, no ids",other class,extrusion,59,0,0,0
+08ab03c16e7c,"framed, no ids",other class,revolution,59,0,0,0
+08ab03c16e7c,"framed, no ids",range,extrusion,4,0,0,0
+08ab03c16e7c,"framed, no ids","range, other",extrusion,4,0,0,0
+08ab03c16e7c,"framed, no ids",reference,edge,9012,8962,8962,6971
+08ab03c16e7c,"framed, no ids",reference,profile,4,4,4,0
+08ab03c16e7c,"framed, no ids","reference, not in the run",edge,453,0,0,0
+09184fd7e95e,"framed, no ids",reference,edge,23388,23381,23381,13194
+09184fd7e95e,"framed, no ids","reference, lost inside its ids",edge,4,0,0,0
+09184fd7e95e,"framed, no ids","reference, not in the run",edge,28,0,0,0
+0957ff29ee21,"framed, no ids",reference,edge,244,244,244,214
+0ae8c3e7dd3e,"framed, no ids",reference,edge,724,724,724,440
+0b539549db61,"framed, no ids",reference,edge,244,244,244,214
+0c2902c77f4a,"framed, no ids",reference,edge,2268,2268,2268,1246
+0c71749b7c40,"framed, no ids",reference,edge,136,136,136,130
+0c889913405d,"framed, ids",other class,extrusion,188,0,0,0
+0c889913405d,"framed, ids",other class,revolution,188,0,0,0
+0c889913405d,"framed, ids",range,extrusion,1,1,1,0
+0cbcc8eddfb8,"framed, no ids",reference,edge,168,168,168,140
+0cc0a1d76bd7,E5,curve range,Hermite curve,4,4,4,2
+0cc0a1d76bd7,E5,"mesh, empty",Hermite curve,2,0,0,0
+0cc0a1d76bd7,E5,other class,extrusion,6,0,0,0
+0cc0a1d76bd7,E5,other class,revolution,6,0,0,0
+0cc0a1d76bd7,E5,range,extrusion,2,2,2,0
+0d68dc7f536f,E5,curve range,Hermite curve,2,2,2,2
+0d68dc7f536f,E5,other class,extrusion,70,0,0,0
+0d68dc7f536f,E5,other class,revolution,70,0,0,0
+0e29aeff30cb,"framed, no ids",reference,edge,3361,3316,3316,1150
+0e29aeff30cb,"framed, no ids","reference, lost inside its ids",edge,154,0,0,0
+0e29aeff30cb,"framed, no ids","reference, not in the run",edge,167,0,0,0
+0e4bc645f64c,E5,curve range,B-spline curve,2,2,2,1
+0e4bc645f64c,E5,other class,extrusion,10,0,0,0
+0e4bc645f64c,E5,other class,revolution,10,0,0,0
+0eaa4a6d73ec,"framed, ids",edge,extrusion,4,4,4,0
+0eaa4a6d73ec,"framed, ids","edge, same class",extrusion,2,2,2,2
+0eaa4a6d73ec,"framed, ids",other class,extrusion,384,0,0,0
+0eaa4a6d73ec,"framed, ids",other class,revolution,384,0,0,0
+0eaa4a6d73ec,"framed, ids",range,extrusion,6,6,6,0
+0eecaa5ee99f,"framed, no ids",reference,edge,96,96,96,80
+0ef3692dadcb,"framed, no ids",reference,edge,136,136,136,130
+0f18f7721733,E5,"curve point, vertex",B-spline curve,6,6,6,0
+0f18f7721733,E5,curve range,B-spline curve,14,14,14,4
+0f18f7721733,E5,other class,extrusion,310,0,0,0
+0f18f7721733,E5,other class,revolution,310,0,0,0
+10b9ae4a3cd5,"framed, no ids",reference,edge,170,170,170,164
+118170412e86,"framed, no ids",reference,edge,704,704,704,615
+124ca5f20730,"framed, no ids",other class,extrusion,46,0,0,0
+124ca5f20730,"framed, no ids",other class,revolution,46,0,0,0
+124ca5f20730,"framed, no ids",reference,edge,1045,1045,1045,813
+1297b9098971,"framed, no ids",mesh,Hermite curve,2,2,2,0
+1297b9098971,"framed, no ids",other class,extrusion,1,0,0,0
+1297b9098971,"framed, no ids",other class,revolution,1,0,0,0
+1297b9098971,"framed, no ids",range,extrusion,2,2,2,0
+1297b9098971,"framed, no ids",reference,edge,115,115,115,111
+1297b9098971,"framed, no ids",reference,profile,3,3,3,0
+12dc542ec3f8,"framed, no ids",reference,edge,7234,7221,7221,4845
+12dc542ec3f8,"framed, no ids","reference, lost inside its ids",edge,73,0,0,0
+12dc542ec3f8,"framed, no ids","reference, not in the run",edge,122,0,0,0
+1387579006fa,"framed, no ids",reference,edge,140,140,140,109
+13bb5c0c4961,"framed, no ids",reference,edge,766670,766623,766623,344832
+13bb5c0c4961,"framed, no ids","reference, lost inside its ids",edge,699,0,0,0
+13bb5c0c4961,"framed, no ids","reference, not in the run",edge,55110,0,0,0
+13bb5c0c4961,"framed, no ids",repeated id,record,29,0,0,0
+149f191ecf64,"framed, no ids",reference,edge,5414,5348,5348,5202
+149f191ecf64,"framed, no ids","reference, not in the run",edge,243,0,0,0
+153a33fb45e2,E5,curve range,B-spline curve,2,2,2,1
+153a33fb45e2,E5,other class,extrusion,18,0,0,0
+153a33fb45e2,E5,other class,revolution,18,0,0,0
+17064b832dfa,"framed, no ids",reference,edge,12166,12135,12135,11388
+17064b832dfa,"framed, no ids","reference, lost inside its ids",edge,5,0,0,0
+17064b832dfa,"framed, no ids","reference, not in the run",edge,62,0,0,0
+1764fd115273,E5,curve range,Hermite curve,2,2,2,2
+1764fd115273,E5,other class,extrusion,70,0,0,0
+1764fd115273,E5,other class,revolution,70,0,0,0
+17930babf0fd,"framed, ids",edge,extrusion,2,2,2,0
+17930babf0fd,"framed, ids","edge, same class",extrusion,1,1,1,1
+17930babf0fd,"framed, ids",other class,extrusion,271530,0,0,0
+17930babf0fd,"framed, ids",other class,revolution,271530,0,0,0
+17930babf0fd,"framed, ids",range,extrusion,2,2,2,0
+17dca565dc36,"framed, no ids",other class,extrusion,38,0,0,0
+17dca565dc36,"framed, no ids",other class,revolution,38,0,0,0
+17dca565dc36,"framed, no ids",range,extrusion,2,2,2,0
+17dca565dc36,"framed, no ids",reference,edge,1860,1860,1860,1188
+17dca565dc36,"framed, no ids",reference,profile,2,2,2,0
+1806b46f94cc,E5,edge,extrusion,4,4,4,0
+1806b46f94cc,E5,"edge, same class",extrusion,2,2,2,2
+1806b46f94cc,E5,other class,extrusion,268,0,0,0
+1806b46f94cc,E5,other class,revolution,268,0,0,0
+1806b46f94cc,E5,range,extrusion,4,4,4,0
+18a5e736be72,E5,curve range,B-spline curve,2,2,2,1
+18a5e736be72,E5,other class,extrusion,17,0,0,0
+18a5e736be72,E5,other class,revolution,17,0,0,0
+18bb4ca6a3e1,E5,curve range,B-spline curve,2,2,2,1
+18bb4ca6a3e1,E5,other class,extrusion,10,0,0,0
+18bb4ca6a3e1,E5,other class,revolution,10,0,0,0
+19a3c1ccac91,"framed, ids",edge,extrusion,17,17,13,0
+19a3c1ccac91,"framed, ids","edge, same class",extrusion,39,39,20,39
+19a3c1ccac91,"framed, ids",other class,extrusion,2377,0,0,0
+19a3c1ccac91,"framed, ids",other class,revolution,2377,0,0,0
+19a3c1ccac91,"framed, ids",range,extrusion,62,62,62,1
+19be2c11ec1b,E5,meridian,revolution,8,8,8,0
+19be2c11ec1b,E5,mesh,B-spline curve,8,8,8,0
+19be2c11ec1b,E5,other class,extrusion,1460,0,0,0
+19be2c11ec1b,E5,other class,revolution,1460,0,0,0
+19be2c11ec1b,E5,range,revolution,8,8,8,8
+1a81ce1bc194,E5,"curve point, vertex",B-spline curve,4,4,4,0
+1a81ce1bc194,E5,curve range,B-spline curve,6,6,6,1
+1a81ce1bc194,E5,other class,extrusion,22,0,0,0
+1a81ce1bc194,E5,other class,revolution,22,0,0,0
+1a86d3bb78ed,"framed, no ids",reference,edge,955,955,955,598
+1adb93005d94,E5,other class,extrusion,94,0,0,0
+1adb93005d94,E5,other class,revolution,94,0,0,0
+1adb93005d94,E5,range,extrusion,3,3,3,0
+1b0eef98e01e,"framed, no ids",reference,edge,1136,1136,1136,877
+1be84e2e76de,E5,curve range,B-spline curve,2,2,2,2
+1be84e2e76de,E5,other class,extrusion,14,0,0,0
+1be84e2e76de,E5,other class,revolution,14,0,0,0
+1d256d123c7c,"framed, no ids",reference,edge,5731,5718,5718,5437
+1d256d123c7c,"framed, no ids","reference, not in the run",edge,179,0,0,0
+1d467b803be0,E5,curve range,B-spline curve,2,2,2,2
+1d467b803be0,E5,other class,extrusion,38,0,0,0
+1d467b803be0,E5,other class,revolution,38,0,0,0
+1d97a49d80ed,E5,curve range,Hermite curve,4,4,4,2
+1d97a49d80ed,E5,"mesh, empty",Hermite curve,2,0,0,0
+1d97a49d80ed,E5,other class,extrusion,6,0,0,0
+1d97a49d80ed,E5,other class,revolution,6,0,0,0
+1d97a49d80ed,E5,range,extrusion,2,2,2,0
+1da3bf30ec07,E5,curve range,Hermite curve,2,2,2,2
+1da3bf30ec07,E5,other class,extrusion,70,0,0,0
+1da3bf30ec07,E5,other class,revolution,70,0,0,0
+1f03e69c3d7e,"framed, no ids",reference,edge,190,190,190,137
+1f9685813701,"framed, no ids",other class,extrusion,19,0,0,0
+1f9685813701,"framed, no ids",other class,revolution,19,0,0,0
+1f9685813701,"framed, no ids",range,extrusion,2,0,0,0
+1f9685813701,"framed, no ids","range, other",extrusion,2,0,0,0
+1f9685813701,"framed, no ids",reference,edge,5753,5698,5698,5377
+1f9685813701,"framed, no ids",reference,profile,2,2,2,0
+1f9685813701,"framed, no ids","reference, not in the run",edge,314,0,0,0
+1fe91dee7622,"framed, no ids",reference,edge,244,244,244,214
+1ffad5964894,"framed, no ids",reference,edge,552,552,552,352
+2127fcd4ca2d,"framed, no ids",reference,edge,300,300,300,252
+223c9965ae17,"framed, no ids",edge,extrusion,31,31,31,0
+223c9965ae17,"framed, no ids","edge, same class",extrusion,24,24,24,24
+223c9965ae17,"framed, no ids",other class,extrusion,185,0,0,0
+223c9965ae17,"framed, no ids",other class,revolution,185,0,0,0
+223c9965ae17,"framed, no ids",range,extrusion,40,40,40,1
+223c9965ae17,"framed, no ids",reference,edge,3969,3969,3969,2278
+223c9965ae17,"framed, no ids",reference,profile,42,42,42,42
+223c9965ae17,"framed, no ids","reference, not in the run",edge,403,0,0,0
+2251fd41fedc,"framed, no ids",other class,extrusion,207,0,0,0
+2251fd41fedc,"framed, no ids",other class,revolution,207,0,0,0
+2251fd41fedc,"framed, no ids",range,extrusion,4,4,4,0
+2251fd41fedc,"framed, no ids",reference,edge,3168,2872,2872,201
+2251fd41fedc,"framed, no ids",reference,profile,4,4,4,2
+2251fd41fedc,"framed, no ids","reference, lost inside its ids",edge,272,0,0,0
+2251fd41fedc,"framed, no ids","reference, not in the run",edge,272,0,0,0
+2251fd41fedc,"framed, no ids",repeated id,record,194,0,0,0
+234b04f89276,"framed, no ids",reference,edge,7027,7027,7027,5177
+234b04f89276,"framed, no ids","reference, not in the run",edge,593,0,0,0
+248e6403568d,"framed, no ids",reference,edge,264,264,264,186
+24ba193a6394,E5,curve range,Hermite curve,2,2,2,2
+24ba193a6394,E5,other class,extrusion,70,0,0,0
+24ba193a6394,E5,other class,revolution,70,0,0,0
+25122b070f39,E5,curve range,B-spline curve,2,2,2,1
+25122b070f39,E5,other class,extrusion,10,0,0,0
+25122b070f39,E5,other class,revolution,10,0,0,0
+25d9018226e2,E5,curve range,Hermite curve,2,2,2,2
+25d9018226e2,E5,other class,extrusion,70,0,0,0
+25d9018226e2,E5,other class,revolution,70,0,0,0
+26075374acf9,"framed, no ids",reference,edge,76822,76812,76812,69872
+26075374acf9,"framed, no ids","reference, lost inside its ids",edge,1,0,0,0
+26075374acf9,"framed, no ids","reference, not in the run",edge,2,0,0,0
+26504a08b641,"framed, no ids",other class,extrusion,1384,0,0,0
+26504a08b641,"framed, no ids",other class,revolution,1384,0,0,0
+26504a08b641,"framed, no ids",reference,edge,22435,22435,22435,15068
+26504a08b641,"framed, no ids",reference,profile,1,1,1,0
+26504a08b641,"framed, no ids","reference, not in the run",edge,310,0,0,0
+278015fe3d3d,"framed, ids",curve range,B-spline curve,2,2,2,2
+278015fe3d3d,"framed, ids",other class,extrusion,15,0,0,0
+278015fe3d3d,"framed, ids",other class,revolution,15,0,0,0
+2781081834d8,E5,other class,extrusion,99,0,0,0
+2781081834d8,E5,other class,revolution,99,0,0,0
+2781081834d8,E5,range,extrusion,3,3,3,0
+27f6137926b6,"framed, no ids",reference,edge,244,244,244,214
+2934e5a9d2b1,"framed, ids",edge,extrusion,4,4,4,0
+2934e5a9d2b1,"framed, ids","edge, same class",extrusion,2,2,2,2
+2934e5a9d2b1,"framed, ids",other class,extrusion,314,0,0,0
+2934e5a9d2b1,"framed, ids",other class,revolution,314,0,0,0
+2934e5a9d2b1,"framed, ids",range,extrusion,6,6,6,0
+2a6fe9290a39,"framed, no ids",reference,edge,410,410,410,108
+2be6b9450a1b,"framed, no ids",reference,edge,1272,1272,1272,709
+2bfc85fd0179,E5,edge,extrusion,8,8,8,0
+2bfc85fd0179,E5,"edge, same class",extrusion,4,4,4,4
+2bfc85fd0179,E5,other class,extrusion,1598,0,0,0
+2bfc85fd0179,E5,other class,revolution,1598,0,0,0
+2bfc85fd0179,E5,range,extrusion,8,8,8,0
+2d92b6996a45,"framed, no ids",reference,edge,2817,2817,2817,1732
+2d92b6996a45,"framed, no ids","reference, not in the run",edge,151,0,0,0
+2e6108a2cf51,"framed, no ids",reference,edge,916,916,916,186
+2ec1f479a35e,"framed, no ids",other class,extrusion,117,0,0,0
+2ec1f479a35e,"framed, no ids",other class,revolution,117,0,0,0
+2ec1f479a35e,"framed, no ids",reference,edge,61550,61550,61550,40204
+2ec1f479a35e,"framed, no ids",reference,profile,1,1,1,0
+2ec1f479a35e,"framed, no ids","reference, not in the run",edge,14542,0,0,0
+2f0d59cde383,E5,curve range,B-spline curve,2,2,2,2
+2f0d59cde383,E5,other class,extrusion,38,0,0,0
+2f0d59cde383,E5,other class,revolution,38,0,0,0
+2f59686f3623,"framed, ids",curve range,B-spline curve,4,4,4,3
+2f59686f3623,"framed, ids",other class,extrusion,16,0,0,0
+2f59686f3623,"framed, ids",other class,revolution,16,0,0,0
+2f6156b02f97,"framed, no ids",reference,edge,528,528,528,365
+2f7bf15c397c,"framed, no ids",reference,edge,3208,2790,2790,1747
+2f7bf15c397c,"framed, no ids","reference, lost inside its ids",edge,836,0,0,0
+2f7bf15c397c,"framed, no ids","reference, not in the run",edge,836,0,0,0
+301d9dce5fc0,"framed, no ids",reference,edge,390,390,390,335
+3286769f3b22,"framed, no ids",reference,edge,136,136,136,130
+343b75614cc4,E5,curve range,B-spline curve,2,2,2,2
+343b75614cc4,E5,other class,extrusion,18,0,0,0
+343b75614cc4,E5,other class,revolution,18,0,0,0
+346091a9dfba,"framed, no ids",reference,edge,15962,15925,15925,10201
+346091a9dfba,"framed, no ids","reference, lost inside its ids",edge,126,0,0,0
+346091a9dfba,"framed, no ids","reference, not in the run",edge,903,0,0,0
+3475b42b8851,"framed, no ids",reference,edge,248,248,248,178
+34896b10169b,"framed, no ids",reference,edge,544,544,544,353
+34aebc45ad63,"framed, no ids","edge, same class",extrusion,6,6,6,6
+34aebc45ad63,"framed, no ids","edge, same class",revolution,23,23,22,23
+34aebc45ad63,"framed, no ids",meridian,revolution,25,25,25,0
+34aebc45ad63,"framed, no ids",other class,extrusion,469,0,0,0
+34aebc45ad63,"framed, no ids",other class,revolution,469,0,0,0
+34aebc45ad63,"framed, no ids",range,extrusion,10,4,4,0
+34aebc45ad63,"framed, no ids",range,revolution,25,25,25,2
+34aebc45ad63,"framed, no ids","range, other",extrusion,6,6,6,0
+34aebc45ad63,"framed, no ids",reference,edge,7386,7386,7386,6510
+34aebc45ad63,"framed, no ids",reference,profile,74,74,74,74
+34aebc45ad63,"framed, no ids","reference, not in the run",edge,442,0,0,0
+34aebc45ad63,"framed, no ids","reference, not in the run",profile,1,0,0,0
+34ea70d9268d,"framed, no ids",reference,edge,208,208,208,177
+351426c06514,"framed, no ids",reference,edge,8952,8647,8647,6349
+351426c06514,"framed, no ids","reference, lost inside its ids",edge,592,0,0,0
+351426c06514,"framed, no ids","reference, not in the run",edge,4352,0,0,0
+352f26aa2855,E5,curve range,B-spline curve,2,2,2,2
+352f26aa2855,E5,other class,extrusion,18,0,0,0
+352f26aa2855,E5,other class,revolution,18,0,0,0
+358626639832,"framed, no ids",reference,edge,1192,1192,1192,758
+3590d6f9f029,"framed, no ids",reference,edge,264,264,264,264
+37bda1163424,E5,curve range,Hermite curve,2,2,2,2
+37bda1163424,E5,other class,extrusion,70,0,0,0
+37bda1163424,E5,other class,revolution,70,0,0,0
+38af32267ff7,"framed, no ids",other class,extrusion,233,0,0,0
+38af32267ff7,"framed, no ids",other class,revolution,233,0,0,0
+38af32267ff7,"framed, no ids",reference,edge,6920,6852,6852,3424
+38af32267ff7,"framed, no ids",reference,profile,1,1,1,0
+38af32267ff7,"framed, no ids","reference, lost inside its ids",edge,277,0,0,0
+38af32267ff7,"framed, no ids","reference, not in the run",edge,320,0,0,0
+38e7359df7a8,"framed, no ids",reference,edge,544,544,544,544
+3a0f71e84397,"framed, no ids",reference,edge,676,676,676,192
+3a6444312fed,E5,curve range,Hermite curve,2,2,2,2
+3a6444312fed,E5,other class,extrusion,70,0,0,0
+3a6444312fed,E5,other class,revolution,70,0,0,0
+3aa1c5cf3821,"framed, no ids",reference,edge,31818,31784,31784,14828
+3aa1c5cf3821,"framed, no ids","reference, lost inside its ids",edge,1,0,0,0
+3aa1c5cf3821,"framed, no ids","reference, not in the run",edge,6,0,0,0
+3abd8c5b2738,"framed, no ids",reference,edge,292,292,292,214
+3b9452edecb4,"framed, no ids",reference,edge,5055,5055,5055,5055
+3c8e8dd92ead,"framed, no ids",reference,edge,4551,4510,4510,2365
+3c8e8dd92ead,"framed, no ids","reference, lost inside its ids",edge,37,0,0,0
+3c8e8dd92ead,"framed, no ids","reference, not in the run",edge,37,0,0,0
+3cfe7042a94d,"framed, no ids",reference,edge,244,244,244,214
+3d9e3fe61afd,E5,other class,extrusion,38,0,0,0
+3d9e3fe61afd,E5,other class,revolution,38,0,0,0
+3d9e3fe61afd,E5,range,extrusion,1,1,1,1
+3db97da6e602,E5,curve range,B-spline curve,2,2,2,1
+3db97da6e602,E5,other class,extrusion,10,0,0,0
+3db97da6e602,E5,other class,revolution,10,0,0,0
+3e802cad6b8d,"framed, no ids",reference,edge,1424,1424,1424,770
+3ede5b2dcb71,"framed, no ids",reference,edge,6875,6872,6872,6130
+3ede5b2dcb71,"framed, no ids","reference, not in the run",edge,125,0,0,0
+3f10e1687b02,"framed, no ids",other class,extrusion,11,0,0,0
+3f10e1687b02,"framed, no ids",other class,revolution,11,0,0,0
+3f10e1687b02,"framed, no ids",reference,edge,8488,8488,8488,4822
+3f10e1687b02,"framed, no ids",reference,profile,1,1,1,1
+3f10e1687b02,"framed, no ids","reference, not in the run",edge,1996,0,0,0
+3f72f37af40d,"framed, ids",other class,extrusion,23,0,0,0
+3f72f37af40d,"framed, ids",other class,revolution,23,0,0,0
+3f72f37af40d,"framed, ids",range,extrusion,1,1,1,0
+40d452d9b868,"framed, no ids",reference,edge,5095,5095,5095,5060
+40d765c7896d,"framed, no ids",curve range,Hermite curve,2,2,2,2
+40d765c7896d,"framed, no ids",other class,extrusion,85,0,0,0
+40d765c7896d,"framed, no ids",other class,revolution,85,0,0,0
+40d765c7896d,"framed, no ids",reference,edge,73326,73285,73285,38357
+40d765c7896d,"framed, no ids","reference, lost inside its ids",edge,24,0,0,0
+40d765c7896d,"framed, no ids","reference, not in the run",edge,21370,0,0,0
+4184a863298c,"framed, ids",edge,extrusion,4,4,4,0
+4184a863298c,"framed, ids","edge, same class",extrusion,2,2,2,2
+4184a863298c,"framed, ids",other class,extrusion,308,0,0,0
+4184a863298c,"framed, ids",other class,revolution,308,0,0,0
+4184a863298c,"framed, ids",range,extrusion,6,6,6,0
+42f48ec172b3,E5,curve range,B-spline curve,2,2,2,2
+42f48ec172b3,E5,other class,extrusion,16,0,0,0
+42f48ec172b3,E5,other class,revolution,16,0,0,0
+4436caff13c9,"framed, no ids",reference,edge,4713,4684,4684,2413
+4436caff13c9,"framed, no ids","reference, lost inside its ids",edge,79,0,0,0
+4436caff13c9,"framed, no ids","reference, not in the run",edge,79,0,0,0
+44e63faa2d9a,"framed, no ids",curve range,Hermite curve,2,2,2,2
+44e63faa2d9a,"framed, no ids",other class,extrusion,85,0,0,0
+44e63faa2d9a,"framed, no ids",other class,revolution,85,0,0,0
+44e63faa2d9a,"framed, no ids",reference,edge,73342,73301,73301,38373
+44e63faa2d9a,"framed, no ids","reference, lost inside its ids",edge,24,0,0,0
+44e63faa2d9a,"framed, no ids","reference, not in the run",edge,21370,0,0,0
+4540eacc85b9,E5,curve range,Hermite curve,2,2,2,2
+4540eacc85b9,E5,other class,extrusion,70,0,0,0
+4540eacc85b9,E5,other class,revolution,70,0,0,0
+45bda541e4ef,E5,edge,extrusion,16,16,16,0
+45bda541e4ef,E5,"edge, same class",extrusion,8,8,8,8
+45bda541e4ef,E5,other class,extrusion,554,0,0,0
+45bda541e4ef,E5,other class,revolution,554,0,0,0
+45bda541e4ef,E5,range,extrusion,16,16,16,0
+46ac577d20a5,E5,curve range,Hermite curve,2,2,2,2
+46ac577d20a5,E5,other class,extrusion,70,0,0,0
+46ac577d20a5,E5,other class,revolution,70,0,0,0
+46ed078d7c77,E5,curve range,Hermite curve,2,2,2,2
+46ed078d7c77,E5,other class,extrusion,70,0,0,0
+46ed078d7c77,E5,other class,revolution,70,0,0,0
+477abcad32be,"framed, no ids",reference,edge,384,384,384,384
+482a129f7ee3,E5,edge,extrusion,2,2,2,0
+482a129f7ee3,E5,other class,extrusion,17,0,0,0
+482a129f7ee3,E5,other class,revolution,17,0,0,0
+482a129f7ee3,E5,range,extrusion,1,1,1,0
+488d7c998436,E5,other class,extrusion,27,0,0,0
+488d7c998436,E5,other class,revolution,27,0,0,0
+488d7c998436,E5,range,extrusion,1,1,1,0
+489c97a5ea5f,E5,curve range,Hermite curve,2,2,2,2
+489c97a5ea5f,E5,other class,extrusion,70,0,0,0
+489c97a5ea5f,E5,other class,revolution,70,0,0,0
+4902c6507a31,E5,meridian,revolution,1,1,1,0
+4902c6507a31,E5,other class,extrusion,185,0,0,0
+4902c6507a31,E5,other class,revolution,185,0,0,0
+4902c6507a31,E5,range,revolution,1,1,1,0
+49634184566d,E5,edge,extrusion,8,8,8,0
+49634184566d,E5,ellipse,extrusion,8,8,8,0
+49634184566d,E5,other class,extrusion,107,0,0,0
+49634184566d,E5,other class,revolution,107,0,0,0
+49634184566d,E5,range,extrusion,4,4,4,4
+4c2b107bdc1b,"framed, no ids",reference,edge,464,464,464,317
+4c6f26c2d87e,"framed, ids",other class,extrusion,32,0,0,0
+4c6f26c2d87e,"framed, ids",other class,revolution,32,0,0,0
+4ce005026d4b,"framed, ids",other class,extrusion,188,0,0,0
+4ce005026d4b,"framed, ids",other class,revolution,188,0,0,0
+4ce005026d4b,"framed, ids",range,extrusion,1,1,1,0
+4d1b6c35efc8,"framed, no ids",curve range,Hermite curve,98,98,98,76
+4d1b6c35efc8,"framed, no ids",edge,extrusion,56,56,56,0
+4d1b6c35efc8,"framed, no ids","edge, same class",extrusion,56,56,56,56
+4d1b6c35efc8,"framed, no ids",other class,extrusion,2354,0,0,0
+4d1b6c35efc8,"framed, no ids",other class,revolution,2354,0,0,0
+4d1b6c35efc8,"framed, no ids",range,extrusion,84,84,84,14
+4d1b6c35efc8,"framed, no ids",reference,edge,444190,444132,444132,437616
+4d1b6c35efc8,"framed, no ids",reference,profile,207,207,207,184
+4d1b6c35efc8,"framed, no ids","reference, lost inside its ids",edge,47,0,0,0
+4d1b6c35efc8,"framed, no ids","reference, not in the run",edge,3570,0,0,0
+4d28b245678f,E5,"curve point, edge",B-spline curve,4,4,4,0
+4d28b245678f,E5,"curve point, vertex",B-spline curve,16,16,16,0
+4d28b245678f,E5,curve range,B-spline curve,30,30,30,22
+4d28b245678f,E5,"edge, same class",revolution,4,4,4,4
+4d28b245678f,E5,meridian,revolution,8,8,8,0
+4d28b245678f,E5,mesh,B-spline curve,8,8,8,0
+4d28b245678f,E5,other class,extrusion,73,0,0,0
+4d28b245678f,E5,other class,revolution,73,0,0,0
+4d28b245678f,E5,range,revolution,8,8,8,6
+4dfef8f2d50b,"framed, ids",curve range,B-spline curve,4,4,4,3
+4dfef8f2d50b,"framed, ids",other class,extrusion,22,0,0,0
+4dfef8f2d50b,"framed, ids",other class,revolution,22,0,0,0
+4f0dcd4a52d2,E5,curve range,Hermite curve,6,6,6,3
+4f0dcd4a52d2,E5,mesh,Hermite curve,3,2,2,0
+4f0dcd4a52d2,E5,other class,extrusion,7,0,0,0
+4f0dcd4a52d2,E5,other class,revolution,7,0,0,0
+4f0dcd4a52d2,E5,range,extrusion,3,3,3,0
+4f54a696644d,"framed, no ids",reference,edge,256,256,256,199
+507fdc4b9286,E5,edge,extrusion,16,16,16,0
+507fdc4b9286,E5,other class,extrusion,8007,0,0,0
+507fdc4b9286,E5,other class,revolution,8007,0,0,0
+507fdc4b9286,E5,range,extrusion,8,8,8,0
+508ae884d67b,"framed, no ids",reference,edge,96,96,96,80
+50977b860fe4,E5,curve range,Hermite curve,2,2,2,2
+50977b860fe4,E5,other class,extrusion,70,0,0,0
+50977b860fe4,E5,other class,revolution,70,0,0,0
+50c37f72816f,"framed, no ids",other class,extrusion,52,0,0,0
+50c37f72816f,"framed, no ids",other class,revolution,52,0,0,0
+50c37f72816f,"framed, no ids",range,extrusion,2,0,0,0
+50c37f72816f,"framed, no ids","range, other",extrusion,2,0,0,0
+50c37f72816f,"framed, no ids",reference,edge,6082,5959,5959,5477
+50c37f72816f,"framed, no ids",reference,profile,2,2,2,0
+50c37f72816f,"framed, no ids","reference, not in the run",edge,453,0,0,0
+50cd280f35dc,"framed, no ids","curve point, other law",Hermite curve,6,6,6,0
+50cd280f35dc,"framed, no ids","curve point, vertex",Hermite curve,10,10,10,0
+50cd280f35dc,"framed, no ids",curve range,Hermite curve,62,62,62,50
+50cd280f35dc,"framed, no ids",edge,extrusion,528,528,528,0
+50cd280f35dc,"framed, no ids",edge,revolution,6,6,6,2
+50cd280f35dc,"framed, no ids","edge, same class",extrusion,290,290,290,290
+50cd280f35dc,"framed, no ids","edge, same class",revolution,4,4,4,4
+50cd280f35dc,"framed, no ids",meridian,revolution,4,4,4,0
+50cd280f35dc,"framed, no ids",other class,extrusion,58503,0,0,0
+50cd280f35dc,"framed, no ids",other class,revolution,58503,0,0,0
+50cd280f35dc,"framed, no ids",range,extrusion,554,554,554,32
+50cd280f35dc,"framed, no ids",range,revolution,4,4,4,0
+50cd280f35dc,"framed, no ids",reference,edge,970363,970363,970363,174025
+50cd280f35dc,"framed, no ids",reference,profile,662,662,662,190
+50cd280f35dc,"framed, no ids","reference, lost inside its ids",edge,4358,0,0,0
+50cd280f35dc,"framed, no ids","reference, not in the run",edge,40201,0,0,0
+50cd280f35dc,"framed, no ids",sense,revolution,4,4,4,0
+5122a961966c,E5,"curve point, vertex",B-spline curve,12,12,12,10
+5122a961966c,E5,curve range,B-spline curve,14,14,14,2
+5122a961966c,E5,other class,extrusion,44,0,0,0
+5122a961966c,E5,other class,revolution,44,0,0,0
+512987185a24,"framed, no ids",reference,edge,620,620,620,516
+531350af90bc,E5,edge,revolution,2,2,2,0
+531350af90bc,E5,meridian,revolution,2,2,2,0
+531350af90bc,E5,other class,extrusion,62,0,0,0
+531350af90bc,E5,other class,revolution,62,0,0,0
+531350af90bc,E5,range,revolution,2,2,2,2
+531350af90bc,E5,sense,revolution,2,2,2,0
+531350af90bc,E5,zero,revolution,2,2,2,0
+53565372e0c5,E5,curve range,Hermite curve,4,4,4,2
+53565372e0c5,E5,"mesh, empty",Hermite curve,2,0,0,0
+53565372e0c5,E5,other class,extrusion,13,0,0,0
+53565372e0c5,E5,other class,revolution,13,0,0,0
+53565372e0c5,E5,range,extrusion,2,2,2,0
+540d2d33d9e9,"framed, no ids",reference,edge,104,104,104,104
+550e4e2673be,"framed, no ids",reference,edge,864,864,864,78
+554ef6339fcf,"framed, no ids",edge,revolution,4,4,4,2
+554ef6339fcf,"framed, no ids","edge, same class",extrusion,4,4,4,4
+554ef6339fcf,"framed, no ids","edge, same class",revolution,4,4,4,4
+554ef6339fcf,"framed, no ids",meridian,revolution,4,4,4,0
+554ef6339fcf,"framed, no ids",other class,extrusion,43,0,0,0
+554ef6339fcf,"framed, no ids",other class,revolution,43,0,0,0
+554ef6339fcf,"framed, no ids",range,extrusion,4,4,4,0
+554ef6339fcf,"framed, no ids",range,revolution,4,4,4,0
+554ef6339fcf,"framed, no ids",reference,edge,4688,4688,4688,4681
+554ef6339fcf,"framed, no ids",reference,profile,8,8,8,8
+554ef6339fcf,"framed, no ids","reference, not in the run",edge,260,0,0,0
+554ef6339fcf,"framed, no ids",sense,revolution,2,2,2,0
+55773f8d3866,"framed, no ids",reference,edge,5925,5913,5913,5442
+55773f8d3866,"framed, no ids","reference, not in the run",edge,145,0,0,0
+55ed161f12d7,"framed, no ids",reference,edge,220,220,220,195
+56168d069dc0,E5,curve range,Hermite curve,2,2,2,2
+56168d069dc0,E5,other class,extrusion,70,0,0,0
+56168d069dc0,E5,other class,revolution,70,0,0,0
+5689954c867a,"framed, no ids",curve range,Hermite curve,2,2,2,2
+5689954c867a,"framed, no ids",other class,extrusion,88,0,0,0
+5689954c867a,"framed, no ids",other class,revolution,88,0,0,0
+5689954c867a,"framed, no ids",reference,edge,58192,58192,58192,30513
+5689954c867a,"framed, no ids","reference, not in the run",edge,18696,0,0,0
+56aee4064a0b,E5,curve range,Hermite curve,2,2,2,2
+56aee4064a0b,E5,other class,extrusion,70,0,0,0
+56aee4064a0b,E5,other class,revolution,70,0,0,0
+57681043979c,E5,curve range,Hermite curve,4,4,4,2
+57681043979c,E5,"mesh, empty",Hermite curve,2,0,0,0
+57681043979c,E5,other class,extrusion,6,0,0,0
+57681043979c,E5,other class,revolution,6,0,0,0
+57681043979c,E5,range,extrusion,2,2,2,0
+57dbf1272213,"framed, no ids",reference,edge,5393,5363,5363,5192
+57dbf1272213,"framed, no ids","reference, not in the run",edge,92,0,0,0
+58ae1e30be60,E5,curve range,Hermite curve,2,2,2,2
+58ae1e30be60,E5,other class,extrusion,70,0,0,0
+58ae1e30be60,E5,other class,revolution,70,0,0,0
+58ed8b2875b2,"framed, no ids",other class,extrusion,215,0,0,0
+58ed8b2875b2,"framed, no ids",other class,revolution,215,0,0,0
+58ed8b2875b2,"framed, no ids",reference,edge,11189,11159,11159,7033
+58ed8b2875b2,"framed, no ids",reference,profile,1,1,1,0
+58ed8b2875b2,"framed, no ids","reference, lost inside its ids",edge,120,0,0,0
+58ed8b2875b2,"framed, no ids","reference, not in the run",edge,459,0,0,0
+5a4dcd70ac92,E5,edge,revolution,2,2,2,0
+5a4dcd70ac92,E5,meridian,revolution,2,2,2,0
+5a4dcd70ac92,E5,other class,extrusion,59,0,0,0
+5a4dcd70ac92,E5,other class,revolution,59,0,0,0
+5a4dcd70ac92,E5,range,revolution,2,2,2,2
+5a4dcd70ac92,E5,sense,revolution,2,2,2,0
+5a4dcd70ac92,E5,zero,revolution,2,2,2,0
+5a5396cd8f61,"framed, no ids",other class,extrusion,46,0,0,0
+5a5396cd8f61,"framed, no ids",other class,revolution,46,0,0,0
+5a5396cd8f61,"framed, no ids",reference,edge,1045,1045,1045,812
+5a982112b4f5,"framed, no ids",other class,extrusion,267,0,0,0
+5a982112b4f5,"framed, no ids",other class,revolution,267,0,0,0
+5a982112b4f5,"framed, no ids",reference,edge,67127,67127,67127,8604
+5a982112b4f5,"framed, no ids",reference,profile,1,1,1,0
+5a982112b4f5,"framed, no ids","reference, lost inside its ids",edge,3399,0,0,0
+5a982112b4f5,"framed, no ids","reference, not in the run",edge,9953,0,0,0
+5abb042b3a19,"framed, no ids",reference,edge,3044,3044,3044,1551
+5abff0b101e4,E5,curve range,B-spline curve,2,2,2,1
+5abff0b101e4,E5,other class,extrusion,60,0,0,0
+5abff0b101e4,E5,other class,revolution,60,0,0,0
+5b5b23caa17c,"framed, no ids",reference,edge,11977,11977,11977,8759
+5b5b23caa17c,"framed, no ids","reference, not in the run",edge,1331,0,0,0
+5c50133f5480,"framed, no ids",reference,edge,410,410,410,108
+5ce9a0b407ca,"framed, no ids",reference,edge,232,232,232,185
+5e75b5fbdf9e,E5,curve range,B-spline curve,2,2,2,2
+5e75b5fbdf9e,E5,other class,extrusion,18,0,0,0
+5e75b5fbdf9e,E5,other class,revolution,18,0,0,0
+60c4f882106a,"framed, no ids",reference,edge,780,780,780,737
+60f41ba74e62,"framed, no ids",reference,edge,390,390,390,335
+614bd5f7e31e,"framed, no ids",other class,extrusion,300,0,0,0
+614bd5f7e31e,"framed, no ids",other class,revolution,300,0,0,0
+614bd5f7e31e,"framed, no ids",reference,edge,45495,45495,45495,5784
+614bd5f7e31e,"framed, no ids",reference,profile,1,1,1,0
+614bd5f7e31e,"framed, no ids","reference, lost inside its ids",edge,4049,0,0,0
+614bd5f7e31e,"framed, no ids","reference, not in the run",edge,7325,0,0,0
+626a954f522f,E5,other class,extrusion,146,0,0,0
+626a954f522f,E5,other class,revolution,146,0,0,0
+626a954f522f,E5,range,extrusion,1,1,1,1
+636b13f6c12e,E5,curve range,Hermite curve,8,8,8,4
+636b13f6c12e,E5,meridian,revolution,1,1,1,0
+636b13f6c12e,E5,other class,extrusion,73,0,0,0
+636b13f6c12e,E5,other class,revolution,73,0,0,0
+636b13f6c12e,E5,range,extrusion,1,1,1,0
+636b13f6c12e,E5,range,revolution,1,1,1,0
+6489ed166ecf,"framed, no ids",other class,extrusion,349,0,0,0
+6489ed166ecf,"framed, no ids",other class,revolution,349,0,0,0
+6489ed166ecf,"framed, no ids",reference,edge,4514,4514,4514,3905
+6489ed166ecf,"framed, no ids",reference,profile,61,61,61,61
+6489ed166ecf,"framed, no ids","reference, not in the run",edge,142,0,0,0
+6489ed166ecf,"framed, no ids","reference, not in the run",profile,1,0,0,0
+6523a7144def,E5,curve range,Hermite curve,2,2,2,2
+6523a7144def,E5,other class,extrusion,116,0,0,0
+6523a7144def,E5,other class,revolution,116,0,0,0
+65329ee154d0,"framed, no ids",reference,edge,1200,1200,1200,819
+6693616002e1,"framed, no ids",reference,edge,96,96,96,80
+677a7c22b889,"framed, no ids",reference,edge,4640,4640,4640,2373
+67b37d06c40d,"framed, no ids",reference,edge,52,52,52,52
+6895b2eee44d,E5,curve range,Hermite curve,2,2,2,2
+6895b2eee44d,E5,other class,extrusion,31,0,0,0
+6895b2eee44d,E5,other class,revolution,31,0,0,0
+691bc4c0a537,"framed, no ids",reference,edge,1985,1985,1985,1232
+691bc4c0a537,"framed, no ids","reference, not in the run",edge,279,0,0,0
+696a9594e7dc,E5,curve range,Hermite curve,2,2,2,2
+696a9594e7dc,E5,other class,extrusion,70,0,0,0
+696a9594e7dc,E5,other class,revolution,70,0,0,0
+6a53ddc2d2ca,"framed, ids",edge,extrusion,2,2,2,0
+6a53ddc2d2ca,"framed, ids","edge, same class",extrusion,3,3,3,3
+6a53ddc2d2ca,"framed, ids",other class,extrusion,204,0,0,0
+6a53ddc2d2ca,"framed, ids",other class,revolution,204,0,0,0
+6a53ddc2d2ca,"framed, ids",range,extrusion,4,4,4,1
+6a92634b42b9,"framed, no ids",other class,extrusion,69199,0,0,0
+6a92634b42b9,"framed, no ids",other class,revolution,69199,0,0,0
+6a92634b42b9,"framed, no ids",reference,edge,1331352,1331332,1331332,981726
+6a92634b42b9,"framed, no ids",reference,profile,1,1,1,0
+6a92634b42b9,"framed, no ids","reference, not in the run",edge,7476,0,0,0
+6b05e15dfe31,"framed, no ids",reference,edge,5746,5726,5726,2852
+6b05e15dfe31,"framed, no ids","reference, lost inside its ids",edge,30,0,0,0
+6b05e15dfe31,"framed, no ids","reference, not in the run",edge,62,0,0,0
+6b1a31d6927b,"framed, no ids",reference,edge,2424,2424,2424,2050
+6b39cfe11f29,"framed, no ids",reference,edge,660,660,660,414
+6c6a2e9f3d5f,"framed, no ids",reference,edge,15584,15580,15580,11375
+6c6a2e9f3d5f,"framed, no ids","reference, lost inside its ids",edge,78,0,0,0
+6c6a2e9f3d5f,"framed, no ids","reference, not in the run",edge,1360,0,0,0
+6c83fa29242c,"framed, no ids",reference,edge,410,410,410,108
+6dc601c83817,"framed, no ids",curve range,Hermite curve,2,2,2,2
+6dc601c83817,"framed, no ids",other class,extrusion,88,0,0,0
+6dc601c83817,"framed, no ids",other class,revolution,88,0,0,0
+6dc601c83817,"framed, no ids",reference,edge,58224,58224,58224,30545
+6dc601c83817,"framed, no ids","reference, not in the run",edge,18696,0,0,0
+6dfa89862f30,"framed, no ids",other class,extrusion,46,0,0,0
+6dfa89862f30,"framed, no ids",other class,revolution,46,0,0,0
+6dfa89862f30,"framed, no ids",reference,edge,1045,1045,1045,813
+6e1546981265,"framed, no ids",reference,edge,3008,3008,3008,1984
+70b59f2a0eb6,"framed, no ids",reference,edge,30778,30738,30738,3534
+70b59f2a0eb6,"framed, no ids","reference, lost inside its ids",edge,1606,0,0,0
+70b59f2a0eb6,"framed, no ids","reference, not in the run",edge,1606,0,0,0
+70b59f2a0eb6,"framed, no ids",repeated id,record,77,0,0,0
+70f0c9818097,"framed, no ids",curve range,Hermite curve,2,2,2,2
+70f0c9818097,"framed, no ids",other class,extrusion,88,0,0,0
+70f0c9818097,"framed, no ids",other class,revolution,88,0,0,0
+70f0c9818097,"framed, no ids",reference,edge,58192,58192,58192,30513
+70f0c9818097,"framed, no ids","reference, not in the run",edge,18696,0,0,0
+72e19c621908,"framed, no ids",reference,edge,535,535,535,358
+738295758598,"framed, no ids",edge,extrusion,6,6,6,0
+738295758598,"framed, no ids",other class,extrusion,211,0,0,0
+738295758598,"framed, no ids",other class,revolution,211,0,0,0
+738295758598,"framed, no ids",range,extrusion,3,3,3,0
+738295758598,"framed, no ids",reference,edge,2924,2924,2924,1698
+738295758598,"framed, no ids",reference,profile,3,3,3,1
+745b831d78fa,"framed, no ids",reference,edge,400,400,400,400
+76a2bb524e3a,E5,other class,extrusion,352,0,0,0
+76a2bb524e3a,E5,other class,revolution,352,0,0,0
+76a2bb524e3a,E5,range,extrusion,5,4,4,4
+76a2bb524e3a,E5,"range, other",extrusion,1,1,1,0
+76bba22760d3,"framed, ids",edge,extrusion,4,4,4,0
+76bba22760d3,"framed, ids","edge, same class",extrusion,2,2,2,2
+76bba22760d3,"framed, ids",other class,extrusion,311,0,0,0
+76bba22760d3,"framed, ids",other class,revolution,311,0,0,0
+76bba22760d3,"framed, ids",range,extrusion,4,4,4,0
+77645787e3e5,E5,other class,extrusion,11,0,0,0
+77645787e3e5,E5,other class,revolution,11,0,0,0
+77645787e3e5,E5,range,extrusion,1,1,1,1
+797f43db0688,"framed, no ids",reference,edge,4236,4236,4236,1914
+7b67c5e6b383,"framed, no ids",reference,edge,312,312,312,212
+7bf8fe13cc97,"framed, no ids",reference,edge,970,970,970,956
+7bfee99f85f2,"framed, no ids",reference,edge,6883,6877,6877,928
+7bfee99f85f2,"framed, no ids","reference, lost inside its ids",edge,728,0,0,0
+7bfee99f85f2,"framed, no ids","reference, not in the run",edge,753,0,0,0
+7bfee99f85f2,"framed, no ids",repeated id,record,32,0,0,0
+7c00cf6d50fe,"framed, no ids",reference,edge,96,96,96,80
+7ded692876be,"framed, no ids",reference,edge,360,360,360,46
+7e3a4e216954,E5,curve range,Hermite curve,2,2,2,1
+7e3a4e216954,E5,edge,extrusion,2,2,2,0
+7e3a4e216954,E5,other class,extrusion,71,0,0,0
+7e3a4e216954,E5,other class,revolution,71,0,0,0
+7e3a4e216954,E5,range,extrusion,1,1,1,0
+7e4cccc888d7,E5,edge,extrusion,4,4,4,0
+7e4cccc888d7,E5,other class,extrusion,2965,0,0,0
+7e4cccc888d7,E5,other class,revolution,2965,0,0,0
+7e4cccc888d7,E5,range,extrusion,2,2,2,0
+802a6207a709,"framed, ids",edge,extrusion,4,4,4,0
+802a6207a709,"framed, ids","edge, same class",extrusion,2,2,2,2
+802a6207a709,"framed, ids",other class,extrusion,133277,0,0,0
+802a6207a709,"framed, ids",other class,revolution,133277,0,0,0
+802a6207a709,"framed, ids",range,extrusion,4,4,4,0
+803c9860f69c,"framed, no ids",reference,edge,1128,1128,1128,784
+80aad8d83204,"framed, no ids",other class,extrusion,190,0,0,0
+80aad8d83204,"framed, no ids",other class,revolution,190,0,0,0
+80aad8d83204,"framed, no ids",range,extrusion,4,4,4,0
+80aad8d83204,"framed, no ids",reference,edge,7705,7705,7705,820
+80aad8d83204,"framed, no ids",reference,profile,6,6,6,4
+80aad8d83204,"framed, no ids","reference, lost inside its ids",edge,158,0,0,0
+80aad8d83204,"framed, no ids","reference, not in the run",edge,191,0,0,0
+80aad8d83204,"framed, no ids",repeated id,record,2,0,0,0
+80e3a7c17de2,E5,curve range,Hermite curve,2,2,2,2
+80e3a7c17de2,E5,other class,extrusion,70,0,0,0
+80e3a7c17de2,E5,other class,revolution,70,0,0,0
+80ee427d7905,"framed, no ids",reference,edge,13744,13716,13716,8474
+80ee427d7905,"framed, no ids","reference, lost inside its ids",edge,28,0,0,0
+80ee427d7905,"framed, no ids","reference, not in the run",edge,280,0,0,0
+81271c9a6420,"framed, no ids",reference,edge,380,380,380,333
+8174f11c15a5,"framed, no ids",reference,edge,136,136,136,130
+81d20b311608,"framed, no ids",reference,edge,244,244,244,214
+8269ca4e5257,"framed, no ids",other class,extrusion,45,0,0,0
+8269ca4e5257,"framed, no ids",other class,revolution,45,0,0,0
+8269ca4e5257,"framed, no ids",reference,edge,20774,20774,20774,7509
+8269ca4e5257,"framed, no ids",reference,profile,2,2,2,0
+8269ca4e5257,"framed, no ids","reference, lost inside its ids",edge,1469,0,0,0
+8269ca4e5257,"framed, no ids","reference, not in the run",edge,2106,0,0,0
+826d7713208e,E5,curve range,B-spline curve,2,2,2,2
+826d7713208e,E5,other class,extrusion,19,0,0,0
+826d7713208e,E5,other class,revolution,19,0,0,0
+827c5b7ab5cf,E5,"curve point, vertex",B-spline curve,4,4,4,0
+827c5b7ab5cf,E5,curve range,B-spline curve,4,4,4,2
+827c5b7ab5cf,E5,other class,extrusion,18,0,0,0
+827c5b7ab5cf,E5,other class,revolution,18,0,0,0
+8325da4668c6,E5,curve range,Hermite curve,2,2,2,2
+8325da4668c6,E5,other class,extrusion,70,0,0,0
+8325da4668c6,E5,other class,revolution,70,0,0,0
+83ed224a1c56,"framed, no ids",reference,edge,120,120,120,95
+83fd95c52237,"framed, no ids",reference,edge,13264,13246,13246,2903
+83fd95c52237,"framed, no ids","reference, lost inside its ids",edge,156,0,0,0
+83fd95c52237,"framed, no ids","reference, not in the run",edge,188,0,0,0
+83fd95c52237,"framed, no ids",repeated id,record,91,0,0,0
+84037f7a16cc,E5,curve range,B-spline curve,2,2,2,2
+84037f7a16cc,E5,other class,extrusion,16,0,0,0
+84037f7a16cc,E5,other class,revolution,16,0,0,0
+842294f4694f,E5,edge,extrusion,2,2,2,0
+842294f4694f,E5,other class,extrusion,49,0,0,0
+842294f4694f,E5,other class,revolution,49,0,0,0
+842294f4694f,E5,range,extrusion,1,1,1,0
+852f2516b6af,"framed, no ids",reference,edge,32684,32632,32632,15192
+86205bfb91f1,"framed, ids",edge,extrusion,4,4,4,0
+86205bfb91f1,"framed, ids","edge, same class",extrusion,2,2,2,2
+86205bfb91f1,"framed, ids",other class,extrusion,133175,0,0,0
+86205bfb91f1,"framed, ids",other class,revolution,133175,0,0,0
+86205bfb91f1,"framed, ids",range,extrusion,4,4,4,0
+86cb6a3e0a57,"framed, no ids",reference,edge,1192,1192,1192,752
+87bb4e818bcb,"framed, no ids",reference,edge,244,244,244,214
+88ad0be6e043,"framed, no ids",reference,edge,6060,6060,6060,5594
+88d1772495e5,"framed, no ids",reference,edge,424,424,424,347
+89d0279a1f27,E5,curve range,B-spline curve,2,2,2,1
+89d0279a1f27,E5,other class,extrusion,10,0,0,0
+89d0279a1f27,E5,other class,revolution,10,0,0,0
+8a80a0126b32,"framed, no ids",reference,edge,136,136,136,130
+8aa66b9e3445,"framed, no ids",reference,edge,532,532,532,158
+8c4f570454f5,"framed, no ids",curve range,Hermite curve,6,6,6,5
+8c4f570454f5,"framed, no ids",edge,revolution,4,4,4,2
+8c4f570454f5,"framed, no ids","edge, same class",extrusion,4,4,4,4
+8c4f570454f5,"framed, no ids","edge, same class",revolution,4,4,4,4
+8c4f570454f5,"framed, no ids",meridian,revolution,4,4,4,0
+8c4f570454f5,"framed, no ids",other class,extrusion,1163,0,0,0
+8c4f570454f5,"framed, no ids",other class,revolution,1163,0,0,0
+8c4f570454f5,"framed, no ids",range,extrusion,4,4,4,0
+8c4f570454f5,"framed, no ids",range,revolution,4,4,4,0
+8c4f570454f5,"framed, no ids",reference,edge,15626,15528,15528,2226
+8c4f570454f5,"framed, no ids",reference,profile,8,8,8,5
+8c4f570454f5,"framed, no ids","reference, lost inside its ids",edge,956,0,0,0
+8c4f570454f5,"framed, no ids","reference, not in the run",edge,1078,0,0,0
+8c4f570454f5,"framed, no ids",repeated id,record,183,0,0,0
+8c4f570454f5,"framed, no ids",sense,revolution,2,2,2,0
+8c61ae2c42ac,"framed, no ids",reference,edge,444,444,444,342
+8d34ab85bd9a,"framed, no ids",reference,edge,96,96,96,80
+8e488c31a198,"framed, no ids",reference,edge,96,96,96,80
+8e8500b1c062,"framed, no ids",curve range,Hermite curve,6,6,6,3
+8e8500b1c062,"framed, no ids",other class,extrusion,55,0,0,0
+8e8500b1c062,"framed, no ids",other class,revolution,55,0,0,0
+8e8500b1c062,"framed, no ids",reference,edge,6701,6571,6571,4683
+8e8500b1c062,"framed, no ids","reference, lost inside its ids",edge,80,0,0,0
+8e8500b1c062,"framed, no ids","reference, not in the run",edge,163,0,0,0
+8eb6ba9a993a,"framed, no ids",reference,edge,2304,2304,2304,2257
+8fbbd5f3bdb5,"framed, no ids",reference,edge,430,430,430,416
+8fc1376910ee,"framed, no ids",reference,edge,96,96,96,80
+909d3080c8b3,E5,other class,extrusion,670,0,0,0
+909d3080c8b3,E5,other class,revolution,670,0,0,0
+909d3080c8b3,E5,range,extrusion,5,3,3,1
+909d3080c8b3,E5,"range, other",extrusion,2,2,2,0
+91084cfa4cea,E5,other class,extrusion,11,0,0,0
+91084cfa4cea,E5,other class,revolution,11,0,0,0
+91084cfa4cea,E5,range,extrusion,1,1,1,1
+9179fcf5362e,"framed, no ids",reference,edge,104,104,104,90
+9242fae8d199,"framed, no ids",reference,edge,464,464,464,317
+9253a265661b,E5,edge,extrusion,8,8,8,0
+9253a265661b,E5,other class,extrusion,500,0,0,0
+9253a265661b,E5,other class,revolution,500,0,0,0
+9253a265661b,E5,range,extrusion,4,4,4,2
+92b9ef170a57,E5,curve range,B-spline curve,2,2,2,1
+92b9ef170a57,E5,other class,extrusion,10,0,0,0
+92b9ef170a57,E5,other class,revolution,10,0,0,0
+93b980c5bf30,"framed, no ids",reference,edge,244,244,244,214
+93f92d25aa9d,E5,curve range,Hermite curve,2,2,2,2
+93f92d25aa9d,E5,other class,extrusion,70,0,0,0
+93f92d25aa9d,E5,other class,revolution,70,0,0,0
+948aa8517b43,"framed, ids",curve range,B-spline curve,2,2,2,1
+948aa8517b43,"framed, ids",other class,extrusion,47,0,0,0
+948aa8517b43,"framed, ids",other class,revolution,47,0,0,0
+94bb1206ac29,"framed, no ids",reference,edge,96,96,96,80
+95a9d8ce05b0,"framed, no ids",reference,edge,5585,5585,5585,5288
+96a08dd2f098,E5,other class,extrusion,197,0,0,0
+96a08dd2f098,E5,other class,revolution,197,0,0,0
+96a08dd2f098,E5,range,extrusion,8,5,5,2
+96a08dd2f098,E5,"range, other",extrusion,3,3,3,0
+97a0a420923c,"framed, no ids",reference,edge,22593,22593,22593,13584
+97a0a420923c,"framed, no ids","reference, lost inside its ids",edge,9,0,0,0
+97a0a420923c,"framed, no ids","reference, not in the run",edge,255,0,0,0
+98d6d925b497,"framed, no ids",reference,edge,920,920,920,496
+995383c2e6aa,"framed, no ids",reference,edge,18728,18721,18721,10610
+995383c2e6aa,"framed, no ids","reference, lost inside its ids",edge,33,0,0,0
+995383c2e6aa,"framed, no ids","reference, not in the run",edge,520,0,0,0
+996fc82b2592,"framed, no ids",edge,revolution,2,2,2,0
+996fc82b2592,"framed, no ids",meridian,revolution,2,2,2,0
+996fc82b2592,"framed, no ids",other class,extrusion,8,0,0,0
+996fc82b2592,"framed, no ids",other class,revolution,8,0,0,0
+996fc82b2592,"framed, no ids",range,revolution,2,2,2,2
+996fc82b2592,"framed, no ids",reference,edge,648,648,648,515
+996fc82b2592,"framed, no ids",reference,profile,2,2,2,0
+996fc82b2592,"framed, no ids",sense,revolution,2,2,2,0
+996fc82b2592,"framed, no ids",zero,revolution,2,2,2,0
+99cbee2764da,"framed, no ids",other class,extrusion,161,0,0,0
+99cbee2764da,"framed, no ids",other class,revolution,161,0,0,0
+99cbee2764da,"framed, no ids",reference,edge,6709,6696,6696,4262
+99cbee2764da,"framed, no ids",reference,profile,2,2,2,0
+99cbee2764da,"framed, no ids","reference, lost inside its ids",edge,62,0,0,0
+99cbee2764da,"framed, no ids","reference, not in the run",edge,67,0,0,0
+99d71f79e7c1,"framed, no ids",reference,edge,620,620,620,516
+99f5e756eed6,E5,other class,extrusion,38,0,0,0
+99f5e756eed6,E5,other class,revolution,38,0,0,0
+99f5e756eed6,E5,range,extrusion,1,1,1,0
+9b4be36595f2,"framed, no ids",reference,edge,532,532,532,510
+9b8fc438a6cc,E5,other class,extrusion,198,0,0,0
+9b8fc438a6cc,E5,other class,revolution,198,0,0,0
+9b8fc438a6cc,E5,range,extrusion,7,5,5,2
+9b8fc438a6cc,E5,"range, other",extrusion,2,2,2,0
+9c313c5fc016,"framed, no ids",reference,edge,3233,3228,3228,1656
+9c313c5fc016,"framed, no ids","reference, lost inside its ids",edge,3,0,0,0
+9c313c5fc016,"framed, no ids","reference, not in the run",edge,79,0,0,0
+9c943905c699,E5,curve range,B-spline curve,10,10,10,10
+9c943905c699,E5,other class,extrusion,109,0,0,0
+9c943905c699,E5,other class,revolution,109,0,0,0
+9d5344e98ba2,E5,"curve point, vertex",B-spline curve,6,6,6,0
+9d5344e98ba2,E5,curve range,B-spline curve,12,12,12,3
+9d5344e98ba2,E5,other class,extrusion,22,0,0,0
+9d5344e98ba2,E5,other class,revolution,22,0,0,0
+9da604ebd474,"framed, no ids",reference,edge,1532,1532,1532,893
+9dad0ddc14fe,"framed, no ids",reference,edge,776,776,776,496
+9e3ef68db7c0,"framed, no ids",reference,edge,1468,1468,1468,1312
+a0cf19213599,"framed, no ids",reference,edge,390,390,390,335
+a221b33871d6,"framed, no ids",reference,edge,244,244,244,214
+a24fad697156,"framed, no ids",edge,extrusion,128,128,128,0
+a24fad697156,"framed, no ids","edge, same class",extrusion,138,138,138,138
+a24fad697156,"framed, no ids",other class,extrusion,2035,0,0,0
+a24fad697156,"framed, no ids",other class,revolution,2035,0,0,0
+a24fad697156,"framed, no ids",range,extrusion,202,202,202,30
+a24fad697156,"framed, no ids",reference,edge,13748,13748,13748,7533
+a24fad697156,"framed, no ids",reference,profile,228,228,228,110
+a24fad697156,"framed, no ids","reference, not in the run",edge,1204,0,0,0
+a2914f8ba5df,"framed, no ids",reference,edge,8501,8496,8496,4458
+a2914f8ba5df,"framed, no ids","reference, lost inside its ids",edge,7,0,0,0
+a2914f8ba5df,"framed, no ids","reference, not in the run",edge,15,0,0,0
+a2de4a9566fd,"framed, no ids",reference,edge,584,584,584,318
+a380a2c5ed10,"framed, no ids",curve range,Hermite curve,8,8,8,8
+a380a2c5ed10,"framed, no ids",other class,extrusion,91,0,0,0
+a380a2c5ed10,"framed, no ids",other class,revolution,91,0,0,0
+a380a2c5ed10,"framed, no ids",reference,edge,1450,1443,1443,778
+a380a2c5ed10,"framed, no ids","reference, lost inside its ids",edge,18,0,0,0
+a380a2c5ed10,"framed, no ids","reference, not in the run",edge,38,0,0,0
+a385c4f6f415,E5,curve range,Hermite curve,2,2,2,2
+a385c4f6f415,E5,other class,extrusion,70,0,0,0
+a385c4f6f415,E5,other class,revolution,70,0,0,0
+a3cdbd45c5a6,E5,curve range,B-spline curve,2,2,2,2
+a3cdbd45c5a6,E5,other class,extrusion,18,0,0,0
+a3cdbd45c5a6,E5,other class,revolution,18,0,0,0
+a47dff9239df,"framed, no ids",reference,edge,304,304,304,198
+a5417dea14a2,E5,curve range,Hermite curve,2,2,2,2
+a5417dea14a2,E5,other class,extrusion,70,0,0,0
+a5417dea14a2,E5,other class,revolution,70,0,0,0
+a5cb309679a9,"framed, no ids",reference,edge,356,356,356,202
+a60156f7d34e,E5,curve range,Hermite curve,2,2,2,1
+a60156f7d34e,E5,other class,extrusion,18,0,0,0
+a60156f7d34e,E5,other class,revolution,18,0,0,0
+a61588e5fe2c,"framed, no ids",curve range,Hermite curve,2,2,2,2
+a61588e5fe2c,"framed, no ids",other class,extrusion,107,0,0,0
+a61588e5fe2c,"framed, no ids",other class,revolution,107,0,0,0
+a61588e5fe2c,"framed, no ids",reference,edge,57709,57677,57677,29963
+a61588e5fe2c,"framed, no ids","reference, lost inside its ids",edge,37,0,0,0
+a61588e5fe2c,"framed, no ids","reference, not in the run",edge,17687,0,0,0
+a62c60574c04,"framed, no ids",reference,edge,410,410,410,108
+a64d1a225b55,E5,curve range,Hermite curve,2,2,2,2
+a64d1a225b55,E5,other class,extrusion,70,0,0,0
+a64d1a225b55,E5,other class,revolution,70,0,0,0
+a65c44a0f494,E5,curve range,B-spline curve,8,8,8,0
+a65c44a0f494,E5,other class,extrusion,1550,0,0,0
+a65c44a0f494,E5,other class,revolution,1550,0,0,0
+a6d450edd4a8,"framed, no ids",reference,edge,688,688,688,228
+a7237029f4ac,E5,edge,extrusion,4,4,4,0
+a7237029f4ac,E5,"edge, same class",extrusion,2,2,2,2
+a7237029f4ac,E5,other class,extrusion,2562,0,0,0
+a7237029f4ac,E5,other class,revolution,2562,0,0,0
+a7237029f4ac,E5,range,extrusion,4,4,4,2
+a9afb0ace71a,"framed, no ids",reference,edge,170,170,170,164
+a9dc37110191,E5,edge,extrusion,6,6,6,0
+a9dc37110191,E5,ellipse,extrusion,6,6,6,0
+a9dc37110191,E5,other class,extrusion,271,0,0,0
+a9dc37110191,E5,other class,revolution,271,0,0,0
+a9dc37110191,E5,range,extrusion,3,3,3,3
+aa84a202df09,"framed, no ids",reference,edge,1916,1916,1916,376
+ab3fe519db36,"framed, no ids",reference,edge,5555,5555,5555,5172
+abb6483761f9,E5,curve range,B-spline curve,2,2,2,2
+abb6483761f9,E5,other class,extrusion,14,0,0,0
+abb6483761f9,E5,other class,revolution,14,0,0,0
+abc92ce8f30b,"framed, no ids",edge,revolution,4,4,4,2
+abc92ce8f30b,"framed, no ids","edge, same class",extrusion,4,4,4,4
+abc92ce8f30b,"framed, no ids","edge, same class",revolution,4,4,4,4
+abc92ce8f30b,"framed, no ids",meridian,revolution,4,4,4,0
+abc92ce8f30b,"framed, no ids",other class,extrusion,212,0,0,0
+abc92ce8f30b,"framed, no ids",other class,revolution,212,0,0,0
+abc92ce8f30b,"framed, no ids",range,extrusion,4,4,4,0
+abc92ce8f30b,"framed, no ids",range,revolution,4,4,4,0
+abc92ce8f30b,"framed, no ids",reference,edge,11464,11464,11464,1279
+abc92ce8f30b,"framed, no ids",reference,profile,8,8,8,4
+abc92ce8f30b,"framed, no ids","reference, lost inside its ids",edge,76,0,0,0
+abc92ce8f30b,"framed, no ids","reference, not in the run",edge,616,0,0,0
+abc92ce8f30b,"framed, no ids",sense,revolution,2,2,2,0
+ac4684a268ac,E5,other class,extrusion,4933,0,0,0
+ac4684a268ac,E5,other class,revolution,4933,0,0,0
+ac4684a268ac,E5,range,extrusion,2,2,2,0
+ac9483aa1f30,"framed, ids",edge,extrusion,4,4,4,0
+ac9483aa1f30,"framed, ids","edge, same class",extrusion,2,2,2,2
+ac9483aa1f30,"framed, ids",other class,extrusion,130014,0,0,0
+ac9483aa1f30,"framed, ids",other class,revolution,130014,0,0,0
+ac9483aa1f30,"framed, ids",range,extrusion,4,4,4,0
+acdbeae229a3,"framed, no ids",edge,extrusion,32,32,32,0
+acdbeae229a3,"framed, no ids","edge, same class",extrusion,26,26,26,26
+acdbeae229a3,"framed, no ids",other class,extrusion,351,0,0,0
+acdbeae229a3,"framed, no ids",other class,revolution,351,0,0,0
+acdbeae229a3,"framed, no ids",range,extrusion,43,43,43,4
+acdbeae229a3,"framed, no ids",reference,edge,2144,2133,2133,2133
+acdbeae229a3,"framed, no ids",reference,profile,106,106,106,106
+acdbeae229a3,"framed, no ids","reference, not in the run",edge,160,0,0,0
+ad6d20872425,E5,curve range,Hermite curve,2,2,2,2
+ad6d20872425,E5,other class,extrusion,70,0,0,0
+ad6d20872425,E5,other class,revolution,70,0,0,0
+ad895d409c73,E5,"curve point, vertex",B-spline curve,2,2,2,0
+ad895d409c73,E5,curve range,B-spline curve,4,4,4,1
+ad895d409c73,E5,other class,extrusion,28,0,0,0
+ad895d409c73,E5,other class,revolution,28,0,0,0
+adc0b404f024,"framed, no ids",reference,edge,5114,5112,5112,2713
+adc0b404f024,"framed, no ids","reference, lost inside its ids",edge,32,0,0,0
+adc0b404f024,"framed, no ids","reference, not in the run",edge,110,0,0,0
+ae646da50ddd,"framed, no ids",reference,edge,410,410,410,108
+ae9aaff9740a,E5,curve range,Hermite curve,2,2,2,2
+ae9aaff9740a,E5,other class,extrusion,70,0,0,0
+ae9aaff9740a,E5,other class,revolution,70,0,0,0
+aed33a663178,"framed, no ids",reference,edge,3343,2905,2905,2563
+aed33a663178,"framed, no ids","reference, lost inside its ids",edge,537,0,0,0
+aed33a663178,"framed, no ids","reference, not in the run",edge,1901,0,0,0
+af30e2dd7605,"framed, no ids",reference,edge,1130,1130,1130,1061
+af75eacb9908,"framed, no ids",reference,edge,13947,13926,13926,7200
+af75eacb9908,"framed, no ids","reference, lost inside its ids",edge,37,0,0,0
+af75eacb9908,"framed, no ids","reference, not in the run",edge,37,0,0,0
+afaa78c3dd41,"framed, no ids",reference,edge,216,216,216,194
+b03ad04a6ec3,E5,"curve point, vertex",B-spline curve,4,4,4,0
+b03ad04a6ec3,E5,curve range,B-spline curve,6,6,6,1
+b03ad04a6ec3,E5,other class,extrusion,22,0,0,0
+b03ad04a6ec3,E5,other class,revolution,22,0,0,0
+b0de68d8508d,"framed, no ids",reference,edge,445,445,445,242
+b1699b0938d0,"framed, ids",edge,extrusion,2,2,2,0
+b1699b0938d0,"framed, ids","edge, same class",extrusion,1,1,1,1
+b1699b0938d0,"framed, ids",other class,extrusion,444,0,0,0
+b1699b0938d0,"framed, ids",other class,revolution,444,0,0,0
+b1699b0938d0,"framed, ids",range,extrusion,2,2,2,0
+b18a665dd9fa,"framed, no ids",reference,edge,240,240,240,192
+b1984dff1fe4,"framed, ids",edge,extrusion,4,4,4,0
+b1984dff1fe4,"framed, ids","edge, same class",extrusion,2,2,2,2
+b1984dff1fe4,"framed, ids",other class,extrusion,310,0,0,0
+b1984dff1fe4,"framed, ids",other class,revolution,310,0,0,0
+b1984dff1fe4,"framed, ids",range,extrusion,6,6,6,0
+b4e58796023f,E5,"curve point, vertex",B-spline curve,4,4,4,0
+b4e58796023f,E5,curve range,B-spline curve,6,6,6,1
+b4e58796023f,E5,other class,extrusion,34,0,0,0
+b4e58796023f,E5,other class,revolution,34,0,0,0
+b4fd22e357f8,"framed, no ids",reference,edge,5266,5219,5219,5185
+b4fd22e357f8,"framed, no ids","reference, not in the run",edge,144,0,0,0
+b6713632931d,"framed, ids",curve range,B-spline curve,2,2,2,1
+b6713632931d,"framed, ids",other class,extrusion,16,0,0,0
+b6713632931d,"framed, ids",other class,revolution,16,0,0,0
+b694e9134b27,"framed, no ids",other class,extrusion,50,0,0,0
+b694e9134b27,"framed, no ids",other class,revolution,50,0,0,0
+b694e9134b27,"framed, no ids",range,extrusion,16,16,16,0
+b694e9134b27,"framed, no ids",reference,edge,9184,9170,9170,4413
+b694e9134b27,"framed, no ids",reference,profile,16,16,16,0
+b694e9134b27,"framed, no ids","reference, lost inside its ids",edge,118,0,0,0
+b694e9134b27,"framed, no ids","reference, not in the run",edge,908,0,0,0
+b84047eea80a,"framed, no ids",reference,edge,168,168,168,140
+b859a61d1ab6,"framed, no ids",reference,edge,48,48,48,48
+b9f617391933,"framed, no ids",reference,edge,672,672,672,327
+ba5505989006,"framed, no ids",curve range,Hermite curve,2,2,2,2
+ba5505989006,"framed, no ids",other class,extrusion,168,0,0,0
+ba5505989006,"framed, no ids",other class,revolution,168,0,0,0
+ba5505989006,"framed, no ids",reference,edge,65565,65515,65515,42825
+ba5505989006,"framed, no ids",reference,profile,1,1,1,0
+ba5505989006,"framed, no ids","reference, lost inside its ids",edge,674,0,0,0
+ba5505989006,"framed, no ids","reference, not in the run",edge,16019,0,0,0
+bad44bdf52f5,"framed, no ids",reference,edge,3411576,3410327,3410327,2857561
+bad44bdf52f5,"framed, no ids","reference, not in the run",edge,19553,0,0,0
+bb335cffa6a3,"framed, no ids",reference,edge,428,428,428,257
+bccd81302f1e,"framed, no ids",reference,edge,136,136,136,130
+bd3b6ca1bf37,"framed, no ids",reference,edge,1280,1280,1280,913
+bdc4d328cd13,"framed, no ids",edge,extrusion,30,30,30,0
+bdc4d328cd13,"framed, no ids","edge, same class",extrusion,29,29,29,29
+bdc4d328cd13,"framed, no ids",other class,extrusion,250,0,0,0
+bdc4d328cd13,"framed, no ids",other class,revolution,250,0,0,0
+bdc4d328cd13,"framed, no ids",range,extrusion,45,45,45,3
+bdc4d328cd13,"framed, no ids",reference,edge,1732,1732,1732,1732
+bdc4d328cd13,"framed, no ids",reference,profile,88,88,88,88
+bdc4d328cd13,"framed, no ids","reference, not in the run",edge,272,0,0,0
+bf9d3db99050,"framed, no ids",reference,edge,390,390,390,335
+bfcf8a949ea9,E5,edge,extrusion,8,8,8,0
+bfcf8a949ea9,E5,other class,extrusion,3374,0,0,0
+bfcf8a949ea9,E5,other class,revolution,3374,0,0,0
+bfcf8a949ea9,E5,range,extrusion,4,4,4,0
+c0315f35c8a1,"framed, no ids",reference,edge,3236,3236,3236,2213
+c101493e2327,"framed, no ids",edge,extrusion,37,37,37,0
+c101493e2327,"framed, no ids","edge, same class",extrusion,27,27,27,27
+c101493e2327,"framed, no ids",other class,extrusion,409,0,0,0
+c101493e2327,"framed, no ids",other class,revolution,409,0,0,0
+c101493e2327,"framed, no ids",range,extrusion,47,47,47,6
+c101493e2327,"framed, no ids",reference,edge,3766,3743,3743,2523
+c101493e2327,"framed, no ids",reference,profile,91,91,91,91
+c101493e2327,"framed, no ids","reference, not in the run",edge,202,0,0,0
+c12ee8070d22,"framed, no ids",reference,edge,464,464,464,317
+c141b413e55b,"framed, no ids",reference,edge,132,132,132,126
+c207374d6def,E5,curve range,Hermite curve,4,4,4,2
+c207374d6def,E5,"mesh, empty",Hermite curve,2,0,0,0
+c207374d6def,E5,other class,extrusion,6,0,0,0
+c207374d6def,E5,other class,revolution,6,0,0,0
+c207374d6def,E5,range,extrusion,2,2,2,0
+c2ac26a1cbcf,"framed, no ids",reference,edge,1596,1596,1596,1201
+c377cd208546,E5,"curve point, vertex",B-spline curve,2,2,2,0
+c377cd208546,E5,curve range,B-spline curve,5,5,5,1
+c377cd208546,E5,other class,extrusion,122,0,0,0
+c377cd208546,E5,other class,revolution,122,0,0,0
+c3d7913303cc,E5,edge,revolution,2,2,2,0
+c3d7913303cc,E5,meridian,revolution,2,2,2,0
+c3d7913303cc,E5,other class,extrusion,62,0,0,0
+c3d7913303cc,E5,other class,revolution,62,0,0,0
+c3d7913303cc,E5,range,revolution,2,2,2,2
+c3d7913303cc,E5,sense,revolution,2,2,2,0
+c3d7913303cc,E5,zero,revolution,2,2,2,0
+c40505a37527,"framed, no ids",reference,edge,9452,9450,9450,5270
+c40505a37527,"framed, no ids","reference, lost inside its ids",edge,2,0,0,0
+c40505a37527,"framed, no ids","reference, not in the run",edge,68,0,0,0
+c49381c2f038,"framed, no ids",reference,edge,4602,4585,4585,2629
+c49381c2f038,"framed, no ids","reference, lost inside its ids",edge,110,0,0,0
+c49381c2f038,"framed, no ids","reference, not in the run",edge,262,0,0,0
+c4b7e908b409,"framed, no ids",reference,edge,9540,9540,9540,7538
+c4b7e908b409,"framed, no ids","reference, not in the run",edge,368,0,0,0
+c502ce3c1384,"framed, no ids",reference,edge,10662,10660,10660,4868
+c502ce3c1384,"framed, no ids","reference, lost inside its ids",edge,2,0,0,0
+c502ce3c1384,"framed, no ids","reference, not in the run",edge,90,0,0,0
+c551643a192b,E5,curve range,B-spline curve,2,2,2,2
+c551643a192b,E5,other class,extrusion,10,0,0,0
+c551643a192b,E5,other class,revolution,10,0,0,0
+c56ec82ab9b4,"framed, no ids",edge,extrusion,4,4,4,0
+c56ec82ab9b4,"framed, no ids",other class,extrusion,64,0,0,0
+c56ec82ab9b4,"framed, no ids",other class,revolution,64,0,0,0
+c56ec82ab9b4,"framed, no ids",range,extrusion,2,2,2,0
+c56ec82ab9b4,"framed, no ids",reference,edge,3056,3056,3056,1621
+c56ec82ab9b4,"framed, no ids",reference,profile,2,2,2,0
+c5b31a94fb54,E5,other class,extrusion,40,0,0,0
+c5b31a94fb54,E5,other class,revolution,40,0,0,0
+c5b31a94fb54,E5,range,extrusion,2,2,2,0
+c5d0712bd1f2,"framed, no ids",reference,edge,33373,33357,33357,19616
+c5d0712bd1f2,"framed, no ids","reference, lost inside its ids",edge,4,0,0,0
+c5d0712bd1f2,"framed, no ids","reference, not in the run",edge,283,0,0,0
+c631705964eb,E5,"curve point, vertex",B-spline curve,4,4,4,0
+c631705964eb,E5,curve range,B-spline curve,4,4,4,1
+c631705964eb,E5,other class,extrusion,12,0,0,0
+c631705964eb,E5,other class,revolution,12,0,0,0
+c6cd95b34c9b,"framed, no ids",reference,edge,496,496,496,372
+c6ea532ed7fe,"framed, no ids",reference,edge,6306,5588,5588,2860
+c6ea532ed7fe,"framed, no ids","reference, lost inside its ids",edge,468,0,0,0
+c6ea532ed7fe,"framed, no ids","reference, not in the run",edge,2126,0,0,0
+c73c54b1b6a7,"framed, ids",edge,extrusion,4,4,4,0
+c73c54b1b6a7,"framed, ids","edge, same class",extrusion,2,2,2,2
+c73c54b1b6a7,"framed, ids",other class,extrusion,312,0,0,0
+c73c54b1b6a7,"framed, ids",other class,revolution,312,0,0,0
+c73c54b1b6a7,"framed, ids",range,extrusion,6,6,6,0
+c74e9eaf2157,"framed, no ids",reference,edge,424,424,424,347
+c874ea53cc98,"framed, no ids",reference,edge,72803,72765,72765,68247
+c874ea53cc98,"framed, no ids","reference, lost inside its ids",edge,5,0,0,0
+c874ea53cc98,"framed, no ids","reference, not in the run",edge,49,0,0,0
+c8de3cb0eb02,E5,other class,extrusion,11,0,0,0
+c8de3cb0eb02,E5,other class,revolution,11,0,0,0
+c8de3cb0eb02,E5,range,extrusion,1,1,1,1
+c8ef9ac25826,"framed, no ids",reference,edge,3570,3570,3570,1799
+ca090500a25b,"framed, no ids",reference,edge,7393,7360,7360,6364
+ca090500a25b,"framed, no ids","reference, not in the run",edge,406,0,0,0
+cb49f9f46b36,E5,curve range,B-spline curve,4,4,4,4
+cb49f9f46b36,E5,other class,extrusion,63,0,0,0
+cb49f9f46b36,E5,other class,revolution,63,0,0,0
+cb4f484ec65c,E5,curve range,B-spline curve,2,2,2,2
+cb4f484ec65c,E5,other class,extrusion,38,0,0,0
+cb4f484ec65c,E5,other class,revolution,38,0,0,0
+cb6454b50f3a,E5,"curve point, vertex",B-spline curve,2,2,2,0
+cb6454b50f3a,E5,curve range,B-spline curve,4,4,4,2
+cb6454b50f3a,E5,other class,extrusion,58,0,0,0
+cb6454b50f3a,E5,other class,revolution,58,0,0,0
+cc4498ef8cbf,"framed, no ids",reference,edge,380,380,380,333
+cc8288bcdba7,E5,curve range,B-spline curve,2,2,2,1
+cc8288bcdba7,E5,other class,extrusion,17,0,0,0
+cc8288bcdba7,E5,other class,revolution,17,0,0,0
+cd88ae9d4d51,"framed, no ids",curve range,Hermite curve,8,8,8,7
+cd88ae9d4d51,"framed, no ids",other class,extrusion,1572,0,0,0
+cd88ae9d4d51,"framed, no ids",other class,revolution,1572,0,0,0
+cd88ae9d4d51,"framed, no ids",reference,edge,19958,19913,19913,9418
+cd88ae9d4d51,"framed, no ids",reference,profile,2,2,2,0
+cd88ae9d4d51,"framed, no ids","reference, lost inside its ids",edge,162,0,0,0
+cd88ae9d4d51,"framed, no ids","reference, not in the run",edge,162,0,0,0
+cd88ae9d4d51,"framed, no ids",repeated id,record,106,0,0,0
+cec8b1f29a0b,"framed, no ids",reference,edge,2848,2848,2848,914
+cf45374a7bf4,"framed, ids",edge,extrusion,4,4,4,0
+cf45374a7bf4,"framed, ids","edge, same class",extrusion,2,2,2,2
+cf45374a7bf4,"framed, ids",other class,extrusion,179,0,0,0
+cf45374a7bf4,"framed, ids",other class,revolution,179,0,0,0
+cf45374a7bf4,"framed, ids",range,extrusion,4,4,4,0
+cf70d417b128,"framed, no ids",reference,edge,5222,5222,5222,2050
+cf70d417b128,"framed, no ids","reference, lost inside its ids",edge,1,0,0,0
+cf70d417b128,"framed, no ids","reference, not in the run",edge,554,0,0,0
+cf7394eee6d4,"framed, no ids",reference,edge,3506,2915,2915,1504
+cf7394eee6d4,"framed, no ids","reference, lost inside its ids",edge,652,0,0,0
+cf7394eee6d4,"framed, no ids","reference, not in the run",edge,1390,0,0,0
+cfdcbf57c00a,E5,curve range,Hermite curve,2,2,2,2
+cfdcbf57c00a,E5,other class,extrusion,70,0,0,0
+cfdcbf57c00a,E5,other class,revolution,70,0,0,0
+d015fa2229ff,E5,curve range,B-spline curve,2,2,2,2
+d015fa2229ff,E5,other class,extrusion,17,0,0,0
+d015fa2229ff,E5,other class,revolution,17,0,0,0
+d059804034bd,"framed, no ids",reference,edge,10524,10520,10520,8864
+d059804034bd,"framed, no ids","reference, not in the run",edge,106,0,0,0
+d2ee8506d9ed,"framed, no ids",reference,edge,700,700,700,536
+d3027997ef2f,E5,"curve point, vertex",B-spline curve,8,8,8,0
+d3027997ef2f,E5,curve range,B-spline curve,6,6,6,1
+d3027997ef2f,E5,other class,extrusion,12,0,0,0
+d3027997ef2f,E5,other class,revolution,12,0,0,0
+d39500a72c0c,"framed, no ids",reference,edge,844,844,844,511
+d442f14632b8,E5,curve range,Hermite curve,2,2,2,2
+d442f14632b8,E5,other class,extrusion,70,0,0,0
+d442f14632b8,E5,other class,revolution,70,0,0,0
+d4a6712936b0,E5,curve range,Hermite curve,2,2,2,1
+d4a6712936b0,E5,other class,extrusion,75,0,0,0
+d4a6712936b0,E5,other class,revolution,75,0,0,0
+d4b8d9919215,"framed, no ids",reference,edge,2480,2480,2480,2411
+d523721f99b2,"framed, no ids",curve range,Hermite curve,2,2,2,2
+d523721f99b2,"framed, no ids",other class,extrusion,165,0,0,0
+d523721f99b2,"framed, no ids",other class,revolution,165,0,0,0
+d523721f99b2,"framed, no ids",reference,edge,1764,1764,1764,1750
+d6651b9b7257,"framed, no ids",reference,edge,4982,4954,4954,2560
+d6651b9b7257,"framed, no ids","reference, lost inside its ids",edge,66,0,0,0
+d6651b9b7257,"framed, no ids","reference, not in the run",edge,134,0,0,0
+d6848e7bf18e,"framed, no ids",other class,extrusion,35,0,0,0
+d6848e7bf18e,"framed, no ids",other class,revolution,35,0,0,0
+d6848e7bf18e,"framed, no ids",reference,edge,4057,4057,4057,4004
+d6848e7bf18e,"framed, no ids",reference,profile,2,2,2,2
+d6848e7bf18e,"framed, no ids","reference, not in the run",edge,727,0,0,0
+d696356b0f57,E5,curve range,B-spline curve,4,4,4,4
+d696356b0f57,E5,other class,extrusion,29,0,0,0
+d696356b0f57,E5,other class,revolution,29,0,0,0
+d6aa6e71a25e,"framed, ids",curve range,Hermite curve,2,2,2,1
+d6aa6e71a25e,"framed, ids",other class,extrusion,20,0,0,0
+d6aa6e71a25e,"framed, ids",other class,revolution,20,0,0,0
+d6d2a920f505,"framed, no ids",reference,edge,430,430,430,416
+d7050095fb35,"framed, no ids",reference,edge,1723,1697,1697,1164
+d7050095fb35,"framed, no ids","reference, lost inside its ids",edge,416,0,0,0
+d7050095fb35,"framed, no ids","reference, not in the run",edge,609,0,0,0
+d7ed0772bd39,"framed, no ids",reference,edge,719,719,719,146
+d7ed0772bd39,"framed, no ids","reference, lost inside its ids",edge,65,0,0,0
+d7ed0772bd39,"framed, no ids","reference, not in the run",edge,65,0,0,0
+d92ec3d2355c,"framed, no ids",reference,edge,7530,6737,6737,4764
+d92ec3d2355c,"framed, no ids","reference, lost inside its ids",edge,1100,0,0,0
+d92ec3d2355c,"framed, no ids","reference, not in the run",edge,1634,0,0,0
+d9ad440e027b,E5,curve range,B-spline curve,2,2,2,1
+d9ad440e027b,E5,other class,extrusion,85,0,0,0
+d9ad440e027b,E5,other class,revolution,85,0,0,0
+d9e4d9dd6622,E5,mesh,B-spline curve,31,31,31,0
+d9e4d9dd6622,E5,other class,extrusion,970,0,0,0
+d9e4d9dd6622,E5,other class,revolution,970,0,0,0
+d9e4d9dd6622,E5,range,extrusion,31,31,31,0
+da05603f7cc7,E5,curve range,Hermite curve,2,2,2,2
+da05603f7cc7,E5,other class,extrusion,70,0,0,0
+da05603f7cc7,E5,other class,revolution,70,0,0,0
+da0802ee47c7,E5,repeated id,record,166,0,0,0
+da95d672ff59,"framed, no ids",curve range,Hermite curve,22,22,22,17
+da95d672ff59,"framed, no ids",other class,extrusion,162,0,0,0
+da95d672ff59,"framed, no ids",other class,revolution,162,0,0,0
+da95d672ff59,"framed, no ids",reference,edge,8146,8146,8146,5912
+da95d672ff59,"framed, no ids","reference, not in the run",edge,290,0,0,0
+dab6cb1d275f,E5,curve range,Hermite curve,2,2,2,2
+dab6cb1d275f,E5,other class,extrusion,70,0,0,0
+dab6cb1d275f,E5,other class,revolution,70,0,0,0
+db46c0e7ca6a,"framed, no ids",other class,extrusion,46,0,0,0
+db46c0e7ca6a,"framed, no ids",other class,revolution,46,0,0,0
+db46c0e7ca6a,"framed, no ids",reference,edge,1045,1045,1045,813
+dba15b64e85a,"framed, no ids",reference,edge,424,424,424,347
+dbde88d5770d,"framed, no ids",edge,extrusion,32,32,32,0
+dbde88d5770d,"framed, no ids","edge, same class",extrusion,21,21,21,21
+dbde88d5770d,"framed, no ids",other class,extrusion,560,0,0,0
+dbde88d5770d,"framed, no ids",other class,revolution,560,0,0,0
+dbde88d5770d,"framed, no ids",range,extrusion,38,38,38,4
+dbde88d5770d,"framed, no ids",reference,edge,4967,4967,4967,3513
+dbde88d5770d,"framed, no ids",reference,profile,133,133,133,133
+dbde88d5770d,"framed, no ids","reference, not in the run",edge,237,0,0,0
+dca7c697f666,E5,curve range,Hermite curve,2,2,2,2
+dca7c697f666,E5,other class,extrusion,70,0,0,0
+dca7c697f666,E5,other class,revolution,70,0,0,0
+dcf614b94334,"framed, no ids",edge,revolution,4,4,4,1
+dcf614b94334,"framed, no ids","edge, same class",revolution,1,1,1,1
+dcf614b94334,"framed, no ids",meridian,revolution,9,0,0,0
+dcf614b94334,"framed, no ids",other class,extrusion,180,0,0,0
+dcf614b94334,"framed, no ids",other class,revolution,180,0,0,0
+dcf614b94334,"framed, no ids",range,extrusion,1,1,1,0
+dcf614b94334,"framed, no ids",range,revolution,9,9,9,0
+dcf614b94334,"framed, no ids",reference,edge,5065,5055,5055,2854
+dcf614b94334,"framed, no ids",reference,profile,12,12,12,5
+dcf614b94334,"framed, no ids","reference, lost inside its ids",edge,95,0,0,0
+dcf614b94334,"framed, no ids","reference, not in the run",edge,455,0,0,0
+dcf614b94334,"framed, no ids",sense,revolution,3,3,3,0
+dcf614b94334,"framed, no ids",zero,revolution,4,4,4,0
+ddb5df3a75c6,"framed, ids",other class,extrusion,45,0,0,0
+ddb5df3a75c6,"framed, ids",other class,revolution,45,0,0,0
+ddb5df3a75c6,"framed, ids",range,extrusion,2,2,2,0
+ddf10d7f2ccb,"framed, ids",other class,extrusion,21038,0,0,0
+ddf10d7f2ccb,"framed, ids",other class,revolution,21038,0,0,0
+ddf10d7f2ccb,"framed, ids",range,extrusion,1,1,1,0
+df07295a0743,E5,curve range,Hermite curve,2,2,2,2
+df07295a0743,E5,other class,extrusion,70,0,0,0
+df07295a0743,E5,other class,revolution,70,0,0,0
+e066a5ff79e2,"framed, no ids",reference,edge,336,336,336,240
+e0be842e051f,"framed, no ids",reference,edge,1424,1424,1424,509
+e0ed4cddaba7,E5,"curve point, vertex",B-spline curve,8,8,8,0
+e0ed4cddaba7,E5,curve range,B-spline curve,6,6,6,1
+e0ed4cddaba7,E5,other class,extrusion,10,0,0,0
+e0ed4cddaba7,E5,other class,revolution,10,0,0,0
+e13c862a1162,"framed, no ids",reference,edge,244,244,244,214
+e2378a63b87b,"framed, no ids",reference,edge,10276,10262,10262,4854
+e2378a63b87b,"framed, no ids","reference, lost inside its ids",edge,12,0,0,0
+e2378a63b87b,"framed, no ids","reference, not in the run",edge,20,0,0,0
+e254a37e2ba6,"framed, no ids",reference,edge,112,112,112,88
+e398a3604d28,"framed, ids",curve range,B-spline curve,4,4,4,2
+e398a3604d28,"framed, ids",other class,extrusion,18,0,0,0
+e398a3604d28,"framed, ids",other class,revolution,18,0,0,0
+e39fa1e63c80,"framed, no ids",other class,extrusion,46,0,0,0
+e39fa1e63c80,"framed, no ids",other class,revolution,46,0,0,0
+e39fa1e63c80,"framed, no ids",reference,edge,1045,1045,1045,813
+e3d4c2d11fdf,E5,edge,revolution,2,2,2,0
+e3d4c2d11fdf,E5,meridian,revolution,2,2,2,0
+e3d4c2d11fdf,E5,other class,extrusion,58,0,0,0
+e3d4c2d11fdf,E5,other class,revolution,58,0,0,0
+e3d4c2d11fdf,E5,range,revolution,2,2,2,2
+e3d4c2d11fdf,E5,sense,revolution,2,2,2,0
+e3d4c2d11fdf,E5,zero,revolution,2,2,2,0
+e3dce566d3a2,E5,curve range,Hermite curve,2,2,2,2
+e3dce566d3a2,E5,other class,extrusion,70,0,0,0
+e3dce566d3a2,E5,other class,revolution,70,0,0,0
+e3e2c140c9f0,"framed, no ids",edge,extrusion,40,40,40,0
+e3e2c140c9f0,"framed, no ids",other class,extrusion,249,0,0,0
+e3e2c140c9f0,"framed, no ids",other class,revolution,249,0,0,0
+e3e2c140c9f0,"framed, no ids",range,extrusion,20,20,20,0
+e3e2c140c9f0,"framed, no ids",reference,edge,9237,9228,9228,4995
+e3e2c140c9f0,"framed, no ids",reference,profile,20,20,20,2
+e3e2c140c9f0,"framed, no ids","reference, lost inside its ids",edge,47,0,0,0
+e3e2c140c9f0,"framed, no ids","reference, not in the run",edge,135,0,0,0
+e3eb3b576991,"framed, no ids",reference,edge,390,390,390,335
+e42e380569bd,"framed, no ids",reference,edge,5388,5372,5372,3101
+e42e380569bd,"framed, no ids","reference, lost inside its ids",edge,30,0,0,0
+e42e380569bd,"framed, no ids","reference, not in the run",edge,428,0,0,0
+e46a65465124,"framed, no ids",reference,edge,920,920,920,494
+e48e2ee05ca5,"framed, no ids",curve range,Hermite curve,2,2,2,2
+e48e2ee05ca5,"framed, no ids",other class,extrusion,88,0,0,0
+e48e2ee05ca5,"framed, no ids",other class,revolution,88,0,0,0
+e48e2ee05ca5,"framed, no ids",reference,edge,58224,58224,58224,30545
+e48e2ee05ca5,"framed, no ids","reference, not in the run",edge,18696,0,0,0
+e4e7ee25ad6d,"framed, no ids",reference,edge,648,648,648,393
+e4e8b5ab0834,"framed, no ids",reference,edge,396,396,396,277
+e6338c4024b4,"framed, no ids",reference,edge,2274,2274,2274,1223
+e6338c4024b4,"framed, no ids","reference, not in the run",edge,278,0,0,0
+e64d07139808,"framed, no ids",edge,extrusion,40,40,40,0
+e64d07139808,"framed, no ids",other class,extrusion,101,0,0,0
+e64d07139808,"framed, no ids",other class,revolution,101,0,0,0
+e64d07139808,"framed, no ids",range,extrusion,20,20,20,0
+e64d07139808,"framed, no ids",reference,edge,8082,8082,8082,4589
+e64d07139808,"framed, no ids",reference,profile,20,20,20,2
+e64d07139808,"framed, no ids","reference, lost inside its ids",edge,60,0,0,0
+e64d07139808,"framed, no ids","reference, not in the run",edge,194,0,0,0
+e73641149775,"framed, no ids",reference,edge,96,96,96,80
+e7c3f3f5a8c1,"framed, no ids",reference,edge,11776,11734,11734,7016
+e7c3f3f5a8c1,"framed, no ids","reference, lost inside its ids",edge,80,0,0,0
+e7c3f3f5a8c1,"framed, no ids","reference, not in the run",edge,208,0,0,0
+e87d1693be70,"framed, no ids",reference,edge,192,192,192,192
+e8c4fe200220,"framed, no ids",reference,edge,2592,2592,2592,2270
+e8d9a35806f5,"framed, no ids","edge, same class",extrusion,8,8,8,8
+e8d9a35806f5,"framed, no ids","edge, same class",revolution,24,24,21,24
+e8d9a35806f5,"framed, no ids",meridian,revolution,24,24,24,0
+e8d9a35806f5,"framed, no ids",other class,extrusion,412,0,0,0
+e8d9a35806f5,"framed, no ids",other class,revolution,412,0,0,0
+e8d9a35806f5,"framed, no ids",range,extrusion,10,2,2,0
+e8d9a35806f5,"framed, no ids",range,revolution,24,24,24,7
+e8d9a35806f5,"framed, no ids","range, other",extrusion,8,8,8,0
+e8d9a35806f5,"framed, no ids",reference,edge,8257,8206,8206,6996
+e8d9a35806f5,"framed, no ids",reference,profile,52,52,52,52
+e8d9a35806f5,"framed, no ids","reference, lost inside its ids",edge,5,0,0,0
+e8d9a35806f5,"framed, no ids","reference, not in the run",edge,767,0,0,0
+e8dbf4605f8f,E5,curve range,B-spline curve,2,2,2,2
+e8dbf4605f8f,E5,other class,extrusion,12,0,0,0
+e8dbf4605f8f,E5,other class,revolution,12,0,0,0
+e9e06a925d79,"framed, no ids",reference,edge,13995,13875,13875,7007
+e9e06a925d79,"framed, no ids","reference, lost inside its ids",edge,41,0,0,0
+e9e06a925d79,"framed, no ids","reference, not in the run",edge,89,0,0,0
+ec2c96d08d34,"framed, no ids",reference,edge,552,552,552,422
+ed2637160af5,"framed, no ids",other class,extrusion,1707,0,0,0
+ed2637160af5,"framed, no ids",other class,revolution,1707,0,0,0
+ed2637160af5,"framed, no ids",range,extrusion,6,6,6,0
+ed2637160af5,"framed, no ids",reference,edge,25301,25291,25291,3966
+ed2637160af5,"framed, no ids",reference,profile,22,18,18,8
+ed2637160af5,"framed, no ids","reference, lost inside its ids",edge,2159,0,0,0
+ed2637160af5,"framed, no ids","reference, lost inside its ids",profile,1,0,0,0
+ed2637160af5,"framed, no ids","reference, not in the run",edge,2159,0,0,0
+ed2637160af5,"framed, no ids","reference, not in the run",profile,1,0,0,0
+ed2637160af5,"framed, no ids",repeated id,record,32,0,0,0
+ee8b7579e49f,"framed, ids",edge,extrusion,4,4,4,0
+ee8b7579e49f,"framed, ids","edge, same class",extrusion,2,2,2,2
+ee8b7579e49f,"framed, ids",other class,extrusion,424,0,0,0
+ee8b7579e49f,"framed, ids",other class,revolution,424,0,0,0
+ee8b7579e49f,"framed, ids",range,extrusion,6,6,6,0
+eebd42698d05,E5,curve range,B-spline curve,2,2,2,2
+eebd42698d05,E5,other class,extrusion,12,0,0,0
+eebd42698d05,E5,other class,revolution,12,0,0,0
+ef33633660e6,"framed, no ids",reference,edge,816,816,816,558
+ef61cfc2c32c,"framed, no ids",other class,extrusion,10,0,0,0
+ef61cfc2c32c,"framed, no ids",other class,revolution,10,0,0,0
+ef61cfc2c32c,"framed, no ids",reference,edge,2786,2786,2786,2347
+ef61cfc2c32c,"framed, no ids",reference,profile,1,1,1,1
+ef61cfc2c32c,"framed, no ids","reference, not in the run",edge,14,0,0,0
+f0429ec74fc1,E5,curve range,Hermite curve,2,2,2,2
+f0429ec74fc1,E5,other class,extrusion,70,0,0,0
+f0429ec74fc1,E5,other class,revolution,70,0,0,0
+f0479c1606df,"framed, no ids",reference,edge,188,188,188,182
+f0bc0143be70,"framed, no ids",reference,edge,424,424,424,338
+f1a66e05422f,"framed, no ids",reference,edge,390,390,390,335
+f2096cf22029,"framed, no ids",curve range,Hermite curve,2,2,2,2
+f2096cf22029,"framed, no ids",other class,extrusion,85,0,0,0
+f2096cf22029,"framed, no ids",other class,revolution,85,0,0,0
+f2096cf22029,"framed, no ids",reference,edge,73326,73285,73285,38357
+f2096cf22029,"framed, no ids","reference, lost inside its ids",edge,24,0,0,0
+f2096cf22029,"framed, no ids","reference, not in the run",edge,21370,0,0,0
+f21255ac24b9,"framed, no ids",reference,edge,4264,3570,3570,2186
+f21255ac24b9,"framed, no ids","reference, lost inside its ids",edge,620,0,0,0
+f21255ac24b9,"framed, no ids","reference, not in the run",edge,2876,0,0,0
+f23efa7773a9,E5,curve range,B-spline curve,2,2,2,2
+f23efa7773a9,E5,other class,extrusion,12,0,0,0
+f23efa7773a9,E5,other class,revolution,12,0,0,0
+f2e8855f7a95,"framed, no ids",reference,edge,596,596,596,419
+f32351260640,E5,"curve point, vertex",B-spline curve,4,4,4,0
+f32351260640,E5,curve range,B-spline curve,4,4,4,1
+f32351260640,E5,other class,extrusion,10,0,0,0
+f32351260640,E5,other class,revolution,10,0,0,0
+f365e18d0556,E5,curve range,B-spline curve,2,2,2,2
+f365e18d0556,E5,other class,extrusion,10,0,0,0
+f365e18d0556,E5,other class,revolution,10,0,0,0
+f393cea8abdf,"framed, no ids",reference,edge,3600,3600,3600,2826
+f3bf7fb88aa3,"framed, no ids",reference,edge,5950,5950,5950,5599
+f3fc4bcbe2d2,"framed, no ids",reference,edge,96,96,96,80
+f431251c133d,E5,curve range,Hermite curve,2,2,2,2
+f431251c133d,E5,other class,extrusion,70,0,0,0
+f431251c133d,E5,other class,revolution,70,0,0,0
+f52c6f5ee69a,"framed, no ids",reference,edge,132,132,132,103
+f52eca6b4856,"framed, no ids",reference,edge,5560,5560,5560,5287
+f5b90eec19df,"framed, no ids",curve range,Hermite curve,2,2,2,2
+f5b90eec19df,"framed, no ids",other class,extrusion,88,0,0,0
+f5b90eec19df,"framed, no ids",other class,revolution,88,0,0,0
+f5b90eec19df,"framed, no ids",reference,edge,58192,58192,58192,30513
+f5b90eec19df,"framed, no ids","reference, not in the run",edge,18696,0,0,0
+f5f7741ebcaa,"framed, no ids",reference,edge,5501,5475,5475,821
+f5f7741ebcaa,"framed, no ids","reference, lost inside its ids",edge,175,0,0,0
+f5f7741ebcaa,"framed, no ids","reference, not in the run",edge,367,0,0,0
+f5f7741ebcaa,"framed, no ids",repeated id,record,59,0,0,0
+f9009fbd08a5,"framed, no ids",reference,edge,3048,3048,3048,1564
+f92a08b7d6e5,"framed, no ids",edge,extrusion,30,30,30,0
+f92a08b7d6e5,"framed, no ids","edge, same class",extrusion,27,27,27,27
+f92a08b7d6e5,"framed, no ids",other class,extrusion,190,0,0,0
+f92a08b7d6e5,"framed, no ids",other class,revolution,190,0,0,0
+f92a08b7d6e5,"framed, no ids",range,extrusion,43,43,43,2
+f92a08b7d6e5,"framed, no ids",reference,edge,1699,1669,1669,1669
+f92a08b7d6e5,"framed, no ids",reference,profile,90,90,90,90
+f92a08b7d6e5,"framed, no ids","reference, not in the run",edge,113,0,0,0
+f97b4c869a70,E5,curve range,Hermite curve,2,2,2,2
+f97b4c869a70,E5,other class,extrusion,70,0,0,0
+f97b4c869a70,E5,other class,revolution,70,0,0,0
+f9afcdf70d58,"framed, no ids",edge,extrusion,34,34,34,0
+f9afcdf70d58,"framed, no ids","edge, same class",extrusion,25,25,25,25
+f9afcdf70d58,"framed, no ids",other class,extrusion,153,0,0,0
+f9afcdf70d58,"framed, no ids",other class,revolution,153,0,0,0
+f9afcdf70d58,"framed, no ids",range,extrusion,42,42,42,1
+f9afcdf70d58,"framed, no ids",reference,edge,1916,1916,1916,1536
+f9afcdf70d58,"framed, no ids",reference,profile,42,42,42,42
+f9c58cbb7c99,E5,curve range,B-spline curve,2,2,2,2
+f9c58cbb7c99,E5,other class,extrusion,12,0,0,0
+f9c58cbb7c99,E5,other class,revolution,12,0,0,0
+f9fb32b75e67,"framed, no ids",reference,edge,6111,6039,6039,5180
+f9fb32b75e67,"framed, no ids","reference, lost inside its ids",edge,237,0,0,0
+f9fb32b75e67,"framed, no ids","reference, not in the run",edge,289,0,0,0
+fa779a78b5a2,E5,curve range,Hermite curve,2,2,2,2
+fa779a78b5a2,E5,other class,extrusion,70,0,0,0
+fa779a78b5a2,E5,other class,revolution,70,0,0,0
+faa1ed869a80,"framed, ids",curve range,B-spline curve,2,2,2,2
+faa1ed869a80,"framed, ids",other class,extrusion,18,0,0,0
+faa1ed869a80,"framed, ids",other class,revolution,18,0,0,0
+fab1f40d1070,E5,"mesh, empty",Hermite curve,2,0,0,0
+fab1f40d1070,E5,other class,extrusion,4,0,0,0
+fab1f40d1070,E5,other class,revolution,4,0,0,0
+fab1f40d1070,E5,range,extrusion,2,2,2,0
+fcc76b636e75,"framed, no ids",edge,revolution,2,2,2,0
+fcc76b636e75,"framed, no ids",meridian,revolution,2,2,2,0
+fcc76b636e75,"framed, no ids",other class,extrusion,8,0,0,0
+fcc76b636e75,"framed, no ids",other class,revolution,8,0,0,0
+fcc76b636e75,"framed, no ids",range,revolution,2,2,2,2
+fcc76b636e75,"framed, no ids",reference,edge,648,648,648,515
+fcc76b636e75,"framed, no ids",reference,profile,2,2,2,0
+fcc76b636e75,"framed, no ids",sense,revolution,2,2,2,0
+fcc76b636e75,"framed, no ids",zero,revolution,2,2,2,0
+fd4201aa361d,"framed, no ids",reference,edge,6040,6040,6040,5558
+fd51a95968a8,"framed, no ids",reference,edge,208,208,208,189
+ff51cf21bc52,E5,curve range,B-spline curve,2,2,2,2
+ff51cf21bc52,E5,other class,extrusion,17,0,0,0
+ff51cf21bc52,E5,other class,revolution,17,0,0,0
+ff60483c070b,"framed, no ids",reference,edge,304,304,304,254
+ff716a8865e0,E5,curve range,B-spline curve,2,2,2,1
+ff716a8865e0,E5,other class,extrusion,10,0,0,0
+ff716a8865e0,E5,other class,revolution,10,0,0,0
+ff842b8ab286,E5,curve range,Hermite curve,2,2,2,2
+ff842b8ab286,E5,other class,extrusion,70,0,0,0
+ff842b8ab286,E5,other class,revolution,70,0,0,0

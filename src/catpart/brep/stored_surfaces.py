@@ -18,6 +18,8 @@ the caller's unchanged ``tol_mm``; the OCCT validator stays the final gate.
 from __future__ import annotations
 
 import dataclasses
+import functools
+import itertools
 import math
 import re
 import struct
@@ -26,6 +28,7 @@ from typing import Any
 
 from catpart.brep import surface_fit as sf
 from catpart.brep.exact_types import FaceGroup, FaceSurface
+from catpart.brep.spline_geometry import surface_nearest, surface_normal
 from catpart.geometry import e5_planar, grid
 
 Point3 = tuple[float, float, float]
@@ -103,6 +106,23 @@ class StoredSurface:
             out * across[i] / radial + along * self.axis[i] for i in range(3)
         )
 
+    def foot(self, point: Sequence[float]) -> Point3 | None:
+        """The nearest point of the surface, or None on the axis."""
+        normal, distance = self.normal(point), self.distance(point)
+        if normal is None:
+            return None
+        return min(
+            (
+                tuple(point[i] + step * normal[i] for i in range(3))
+                for step in (distance, -distance)
+            ),
+            key=self.distance,
+        )  # type: ignore[return-value]
+
+
+def _dot(a: Sequence[float], b: Sequence[float]) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
 
 def _cross(a: Point3, b: Point3) -> Point3:
     return (
@@ -113,11 +133,14 @@ def _cross(a: Point3, b: Point3) -> Point3:
 
 
 def _is_normal(axis: Point3, u_axis: Point3, v_axis: Point3) -> bool:
-    """True when ``axis`` is ``U x V`` or its opposite.
+    """True when U and V are across and ``axis`` is ``U x V`` or its opposite.
 
     A left-handed frame only turns the angle the other way round: the cone
     still opens along the stored axis, and the torus is the same (#1235).
+    With U along V the cross is zero, and so could be the axis (#1273).
     """
+    if abs(_dot(u_axis, v_axis)) > 1e-9:
+        return False
     cross = _cross(u_axis, v_axis)
     return any(
         all(abs(sign * cross[i] - axis[i]) <= 1e-9 for i in range(3))
@@ -171,9 +194,9 @@ def _sphere(payload: bytes) -> tuple[Point3, float] | None:
     radius = values[12]
     if not all(math.isfinite(value) for value in values) or radius <= 0.0:
         return None
-    if any(
-        abs(math.hypot(*values[start : start + 3]) / radius - 1.0) > 1e-9
-        for start in (3, 6, 9)
+    axes = [[value / radius for value in values[i : i + 3]] for i in (3, 6, 9)]
+    if any(abs(math.hypot(*axis) - 1.0) > 1e-9 for axis in axes) or any(
+        abs(_dot(axes[i], axes[i - 1])) > 1e-9 for i in range(3)
     ):
         return None
     return values[:3], radius
@@ -320,6 +343,49 @@ def read_stored_surfaces(data) -> tuple[StoredSurface, ...]:
     return tuple(found.values())
 
 
+def _edges_follow(surface: Any, triangles: Sequence[Any], tol_mm: float) -> bool:
+    """Whether no mesh edge turns more than :data:`sf.CYL_MAX_EDGE_TURN_DEG`.
+
+    The angles between an edge and the surface at its two ends add up to the
+    turn of the surface along the edge.  A facet normal says less: in a sliver
+    of a good face it can point anywhere.  Each end can be ``tol_mm`` off the
+    surface, and that much of the edge does not count.  At the apex of a cone
+    the normal is noise, and one end alone never reaches the limit.
+    """
+    for triangle in triangles:
+        for start, end in ((0, 1), (1, 2), (2, 0)):
+            edge = sf._sub(triangle[end], triangle[start])
+            length = math.hypot(*edge)
+            turn = 0.0
+            for corner in (start, end):
+                normal = surface.normal(triangle[corner])
+                if normal is not None and length > 0.0:
+                    rise = abs(_dot(edge, normal)) - 2.0 * tol_mm
+                    turn += math.asin(min(max(rise / length, 0.0), 1.0))
+            if math.degrees(turn) > sf.CYL_MAX_EDGE_TURN_DEG:
+                return False
+    return True
+
+
+def _same_between(
+    first: StoredSurface,
+    second: StoredSurface,
+    triangles: Sequence[Any],
+    tol_mm: float,
+) -> bool:
+    """Whether two surfaces through the vertices agree at the middle of the edges.
+
+    Each one can be ``tol_mm`` from a vertex, so they can be twice that apart.
+    """
+    for triangle in triangles:
+        for i in range(3):
+            middle = sf._scale(sf._add(triangle[i], triangle[i - 1]), 0.5)
+            foot = first.foot(middle)
+            if foot is not None and second.distance(foot) > 2.0 * tol_mm:
+                return False
+    return True
+
+
 def match_stored_surface(
     vertices: Sequence[Sequence[float]],
     group: FaceGroup,
@@ -327,12 +393,19 @@ def match_stored_surface(
     *,
     tol_mm: float,
 ) -> FaceSurface | None:
-    """The stored surface closest to every vertex of the group, within ``tol_mm``."""
+    """The stored surface closest to every vertex of the group, within ``tol_mm``.
+
+    The vertices alone do not give the surface: a wall with one row of triangles
+    has both its rings on a torus too (#1273).  So the edges have to follow the
+    surface, and there is no match when two stored quadrics or tori that pass
+    the vertices are apart between them.
+    """
     triangles, _refs = sf._group_triangles(vertices, group)
     points = sf._unique_points(triangles)
     if not points or sf.fit_plane_group(vertices, group, tol_mm=tol_mm) is not None:
         return None
     best: tuple[float, FaceSurface] | None = None
+    rival: StoredSurface | None = None
     low = [min(point[k] for point in points) + tol_mm for k in range(3)]
     high = [max(point[k] for point in points) - tol_mm for k in range(3)]
     for surface in stored:
@@ -342,17 +415,26 @@ def match_stored_surface(
             start, end = surface.box
             if any(start[k] > low[k] or end[k] < high[k] for k in range(3)):
                 continue
-        limit = tol_mm if best is None else best[0]
         distances = []
         for point in points:
             distance = surface.distance(point)
-            if not distance <= limit:
+            if not distance <= tol_mm:
                 break
             distances.append(distance)
         if len(distances) < len(points):
             continue
+        if not _edges_follow(surface, triangles, tol_mm):
+            continue
+        if isinstance(surface, StoredSurface):
+            if rival is not None and not _same_between(rival, surface, triangles, tol_mm):
+                return None
+            rival = surface
         if best is not None and max(distances) >= best[0]:
             continue
+        if (cut := getattr(surface, "for_face", None)) is not None:  # #1253
+            surface = cut(points)
+            if surface is None:
+                continue
         found = FaceSurface(
             entity=surface.entity,
             params=dict(surface.params),
@@ -364,6 +446,99 @@ def match_stored_surface(
         )
         best = (max(distances), found)
     return None if best is None else best[1]
+
+
+class _Patch:
+    """The normals and the nearest points of a B-spline patch beside it."""
+
+    def __init__(self, params: dict[str, Any]) -> None:
+        self._params = params
+        self._normals: dict[Any, Point3 | None] = {}
+
+    def normal(self, point: Any) -> Point3 | None:
+        if point not in self._normals:
+            u, v, _on_patch, _distance = self.nearest(point)
+            self._normals[point] = surface_normal(self._params, u, v)
+        return self._normals[point]
+
+    def nearest(self, point: Any) -> tuple[float, float, Point3, float]:
+        return surface_nearest(self._params, point, span_seeds=True)
+
+
+class TwoPatches(Exception):
+    """Two stored patches pass the vertices of a face, apart between them."""
+
+
+def _stored_patch(
+    vertices: Sequence[Sequence[float]],
+    group: FaceGroup,
+    decoded: Sequence[Any],
+    tol_mm: float,
+) -> FaceSurface | None:
+    """The stored B-spline patch of a face that is not flat, before any fit (#1238).
+
+    A small face of a thread has four vertices.  A cylinder goes through any four
+    points, so the ladder would take a cylinder that is not in the file.  The
+    vertices of a flat lid over a trough are on the trough too, so the edges of
+    the face have to follow the patch.  And two stored patches can pass the same
+    vertices: when they are apart between them, nothing says which one is right,
+    and it raises :class:`TwoPatches`.
+    """
+    if not decoded or sf.fit_plane_group(vertices, group, tol_mm=tol_mm) is not None:
+        return None
+    first = sf.match_decoded_bspline_group(vertices, group, decoded, tol_mm=tol_mm)
+    if first is None:
+        return None
+    triangles, _refs = sf._group_triangles(vertices, group)
+    points = sf._unique_points(triangles)
+    found = [first]
+    for one in decoded:
+        if one.bbox is None or not sf._bspline_bbox_hit(points, one.bbox, tol_mm):
+            continue
+        try:
+            view = sf._DecodedView(one)
+        except (AttributeError, IndexError):  # the matcher skips such a record too
+            continue
+        params = sf._bspline_params(one)
+        if any(params == other.params for other in found):
+            continue
+        # The matcher keeps the dense scan for a face with no match at all, so a
+        # patch that needs it stays unseen beside one that does not.  Both scans
+        # end at the first vertex off the patch.
+        match = sf.match_decoded_bspline_group(
+            vertices, group, (one,), tol_mm=tol_mm, dense_budget=[0]
+        )
+        if match is None and (
+            dense := sf._dense_decoded_match(view, points, tol_mm)
+        ) is not None:
+            match = dataclasses.replace(
+                first,
+                params=params,
+                same_sense=sf._joint_axis_score(triangles, _Patch(params).normal),
+                max_mm=dense[0],
+                rms_mm=dense[1],
+            )
+        if match is not None:
+            found.append(match)
+    found = [one for one in found if _edges_follow(_Patch(one.params), triangles, tol_mm)]
+    if len(found) < 2:
+        return found[0] if found else None
+    best, *others = sorted(found, key=lambda one: one.max_mm)
+    # The middle of each facet and of each edge, on the best patch.
+    patch = _Patch(best.params)
+    inside = [
+        patch.nearest(sf._scale(functools.reduce(sf._add, corners), 1.0 / len(corners)))[2]
+        for corners in dict.fromkeys(
+            tuple(sorted(corners))
+            for triangle in triangles
+            for corners in (triangle, *itertools.combinations(triangle, 2))
+        )
+    ]
+    for other in others:
+        rival = _Patch(other.params)
+        if any(rival.nearest(point)[3] > 2.0 * tol_mm for point in inside):
+            raise TwoPatches("two stored patches pass the vertices of a face")
+    return best
 
 
 def _tip(
@@ -408,49 +583,70 @@ def _join_tips(
         key = (group.face_id, group.component_id)
         surface = exact[key]
         tip = _tip(vertices, group, surface, tol_mm)
-        for place, (other_tip, other, cone) in enumerate(tips):
-            if (
-                tip == other_tip
-                and group.component_id == other.component_id
-                and surface.params == cone.params
-                and surface.same_sense == cone.same_sense
-                # Two sectors that only touch at the apex are two faces.
-                and _rim(group, tip) & _rim(other, tip)
-            ):
-                whole = dataclasses.replace(
-                    other, triangles=(*other.triangles, *group.triangles)
-                )
-                joined[joined.index(other)] = whole
-                tips[place] = (other_tip, whole, cone)
-                del exact[key]
-                break
-        else:
+        beside = [
+            entry
+            for entry in tips
+            if tip == entry[0]
+            and group.component_id == entry[1].component_id
+            and surface.params == entry[2].params
+            and surface.same_sense == entry[2].same_sense
+            # Two sectors that only touch at the apex are two faces.
+            and _rim(group, tip) & _rim(entry[1], tip)
+        ]
+        if not beside:
             joined.append(group)
             if tip is not None:
                 tips.append((tip, group, surface))
+            continue
+        # A sector can close the gap between two others.
+        first, *others = beside
+        whole = dataclasses.replace(
+            first[1],
+            triangles=(
+                *first[1].triangles,
+                *group.triangles,
+                *(t for _tip_, other, _cone in others for t in other.triangles),
+            ),
+        )
+        joined[joined.index(first[1])] = whole
+        tips[tips.index(first)] = (tip, whole, surface)
+        del exact[key]
+        for entry in others:
+            joined.remove(entry[1])
+            tips.remove(entry)
+            del exact[(entry[1].face_id, entry[1].component_id)]
     return tuple(joined)
 
 
 def refine_with_stored_surfaces(
     vertices: Sequence[Sequence[float]],
     groups: Sequence[FaceGroup],
-    stored: Sequence[StoredSurface],
+    stored: Sequence[StoredSurface] | None,
     refine: Callable[..., tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None]]],
     *,
     tol_mm: float,
+    patches_first: bool = False,
     **options: Any,
 ) -> tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None], int]:
     """``refine`` on the groups with no stored surface, plus those that have one.
 
+    The stored B-spline patches come in the ``decoded_surfaces`` of ``options``.
+    With ``patches_first`` they go before ``refine`` too (#1238), and it raises :class:`TwoPatches` for a face that two of them pass.  A face left
+    empty would not be enough: the ladder and the later steps fill such a face.
+
     The third value is how many groups took a stored surface; with none the
     first two are the ones of ``refine``.
     """
-    if not stored:
+    if stored is None:
         return *refine(vertices, groups, tol_mm=tol_mm, **options), 0
+    decoded = options.get("decoded_surfaces") or ()
     exact = {
         (group.face_id, group.component_id): surface
         for group in groups
-        if (surface := match_stored_surface(vertices, group, stored, tol_mm=tol_mm))
+        if (
+            surface := match_stored_surface(vertices, group, stored, tol_mm=tol_mm)
+            or (_stored_patch(vertices, group, decoded, tol_mm) if patches_first else None)
+        )
         is not None
     }
     rest = tuple(

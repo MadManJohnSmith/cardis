@@ -152,6 +152,8 @@ def measure(data, *, rule: bool, shape: bool = False) -> dict:
     with (
         mock.patch.object(composite, "parse_extended_facet_records", spy),
         mock.patch.object(composite, "_records_declared", spy_declared),
+        # The reading by the count alone came later (#1275).
+        mock.patch.object(composite, "_records_counted", return_value=None),
         mock.patch.object(composite, "_without_shared_folds", spy_folds),
         mock.patch.object(composite, "_pins_on_plane", spy_pins),
     ):

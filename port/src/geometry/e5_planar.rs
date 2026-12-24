@@ -3660,7 +3660,6 @@ fn fractions(points: &[V3]) -> Option<Vec<f64>> {
     Some(cumulative.iter().map(|value| value / total).collect())
 }
 
-/// The unique endpoint assignment consistent across shared vertex IDs.
 /// ``value`` moved by whole periods to within half a period of ``near``.
 fn unwrap(mut value: f64, near: f64, period: f64) -> f64 {
     while value - near > period / 2.0 {
@@ -4103,6 +4102,7 @@ fn triangulate_fillet_patch(
     Some((triangles, inner))
 }
 
+/// The unique endpoint assignment consistent across shared vertex IDs.
 fn solve_vertex_coordinates(loops: &[&Loop]) -> Option<(Coordinates, f64)> {
     let edges: Vec<&Edge> = loops.iter().flat_map(|lp| lp.edges.iter()).collect();
     let scale = max_with_one(
@@ -5095,6 +5095,21 @@ mod tests {
             data.extend_from_slice(payload);
         }
         data
+    }
+
+    #[test]
+    fn arc_steps_round_before_the_limit() {
+        let step = PI / 12.0;
+        let limit = MAX_FACE_VERTICES as f64;
+        assert_eq!(arc_segments(0.0), Some(1));
+        assert_eq!(arc_segments(2.5 * step), Some(3));
+        assert_eq!(
+            arc_segments((limit + 5e-10) * step),
+            Some(MAX_FACE_VERTICES)
+        );
+        assert_eq!(arc_segments((limit + 1e-6) * step), None);
+        // Finite, but the number of steps is not.
+        assert_eq!(arc_segments(1.7e308), None);
     }
 
     #[test]

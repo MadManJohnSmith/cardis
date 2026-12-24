@@ -39,8 +39,8 @@ Outcome enum (ticket #58):
 Extension point (requirement of ticket #58 / BR6)
 -------------------------------------------------
 Every per-construct verdict is one row of :data:`RESOLUTION_REGISTRY`. All 23
-frozen rows are resolved at this commit (BR2, BR3, BR4, BR5 and the BR6 shell
-slice); re-running after a new BR still means editing that table only — never
+frozen rows are resolved at this commit (BR2 to BR5, the BR6 shell slice and
+the dyn notes that each row cites); re-running after a new BR still means editing that table only — never
 the scoring logic:
 
 1. record the construct's outcome, the committed claims CSV path in
@@ -57,7 +57,7 @@ the scoring logic:
 value must equal the cited row's ``label`` verbatim, so a vocabulary change in
 the cited CSV fails the row again. ``claim_construct`` applies the same rule
 to a row whose ``construct`` column deliberately names a sibling construct
-(SRF-06 inherits SRF-05's upper-bound row); an undeclared foreign attribution
+(as SRF-06 did with SRF-05's upper bound until #1232); an undeclared foreign attribution
 is still a miscitation.
 
 A ``pending-merge`` row whose ``evidence`` file does appear while the row is
@@ -174,7 +174,7 @@ class Resolution:
     declaration for a cited row whose label comes from another BR's
     vocabulary; when empty, :data:`LABELS_BY_OUTCOME` decides. ``claim_construct``
     is the declared ``construct`` attribution of a deliberately inherited row
-    (SRF-06 cites SRF-05's upper bound); when empty, the row must name
+    (SRF-06 cited SRF-05's upper bound until #1232); when empty, the row must name
     ``construct_id``. ``owner`` is the BR ticket tag that owns the verdict.
     """
 
@@ -224,13 +224,11 @@ class Resolution:
 
 #: The declarative per-construct resolution table — THE extension point.
 #:
-#: All 23 frozen rows are resolved: BR2/BR3 at the L3-scorer base commit, BR4
-#: (SRF-02..SRF-07), BR5 (TOP-01, TOP-02, CRV-06, SRF-08) and the BR6 shell
-#: slice (TOP-03) on their merged claims CSVs. ``claim_label`` pins labels from
-#: those BRs' own vocabularies (all ``fact`` here, which is why the
-#: documented-negative/documented-open rows need it: the outcome table admits
-#: only ``negative``/``open`` tokens); ``claim_construct`` records the one
-#: deliberate cross-construct citation (SRF-06 inherits SRF-05's upper bound).
+#: All 23 frozen rows are resolved. ``claim_label`` pins labels from the
+#: vocabularies of BR4, BR5, the shell slice and ADR-0009 (``fact``,
+#: ``confirmed``), which the outcome table does not admit for every outcome.
+#: The rows of dyn-912, dyn-913 and dyn-914 (#1232), dyn-832 and dyn-853 cite
+#: presence or position over the Dev parts, not over the 1,442 of the census.
 RESOLUTION_REGISTRY: tuple[Resolution, ...] = (
     # --- BR5: CGM/NURBS structural decode + numeric ceilings ---------------
     Resolution(
@@ -248,33 +246,39 @@ RESOLUTION_REGISTRY: tuple[Resolution, ...] = (
     ),
     Resolution(
         construct_id="TOP-02",
-        outcome=DOCUMENTED_NEGATIVE,
-        evidence="docs/evidence/data/br5-cgm-nurbs-claims.csv",
-        claim_id="BR5-06b_top02_lump_ceiling",
-        claim_scope="all",
-        claim_label="fact",
-        owner="BR5",
-        note="no lump record class isolated; numeric ceiling over the CGM region",
+        outcome=DECODED,
+        evidence="docs/evidence/data/dyn-914-lumps-claims.csv",
+        claim_id="DYN914_top02_presence",
+        claim_scope="dev parts read",
+        owner="dyn-914",
+        note=(
+            "E5 0x20d lump over 0x201 cells and their closed shells, read by "
+            "catpart.brep.stored_topology; it opens dyn-854 again"
+        ),
     ),
     Resolution(
         construct_id="CRV-06",
-        outcome=DOCUMENTED_NEGATIVE,
-        evidence="docs/evidence/data/br5-cgm-nurbs-claims.csv",
-        claim_id="BR5-06d_crv06_srf08_ceiling",
-        claim_scope="all",
-        claim_label="fact",
-        owner="BR5",
-        note="zero knot/weight payload signatures; numeric ceiling, not absence",
+        outcome=DECODED,
+        evidence="docs/evidence/data/dyn-912-stored-profiles-claims.csv",
+        claim_id="DYN912_crv06_presence",
+        claim_scope="dev parts read",
+        owner="dyn-912",
+        note=(
+            "E5 0x82/0x78 and framed 0x16/0x15, read by "
+            "catpart.brep.stored_profiles; the Hermite half has few independent points"
+        ),
     ),
     Resolution(
         construct_id="SRF-08",
-        outcome=DOCUMENTED_NEGATIVE,
-        evidence="docs/evidence/data/br5-cgm-nurbs-claims.csv",
-        claim_id="BR5-06d_crv06_srf08_ceiling",
-        claim_scope="all",
-        claim_label="fact",
-        owner="BR5",
-        note="zero knot/weight payload signatures; numeric ceiling, not absence",
+        outcome=DECODED,
+        evidence="docs/evidence/data/br7-srf08-claims.csv",
+        claim_id="BR7_srf08_any_evaluable_dev",
+        claim_label="confirmed",
+        owner="N-301",
+        note=(
+            "a5 03 34 and E5 0xe7 B-spline surface heads, read by "
+            "catpart.geometry.surface (dyn-853)"
+        ),
     ),
     # --- BR6 shell slice: the derived shell partition -----------------------
     Resolution(
@@ -339,30 +343,26 @@ RESOLUTION_REGISTRY: tuple[Resolution, ...] = (
     ),
     Resolution(
         construct_id="SRF-06",
-        outcome=DOCUMENTED_OPEN,
-        evidence="docs/evidence/data/br4-quadrics-claims.csv",
-        claim_id="SRF-05_upper_bound_allscopes_presence",
-        claim_scope="full corpus",
-        claim_label="fact",
-        claim_construct="SRF-05",
-        owner="BR4",
+        outcome=DECODED,
+        evidence="docs/evidence/data/dyn-912-stored-profiles-claims.csv",
+        claim_id="DYN912_srf06_presence",
+        claim_scope="dev parts read",
+        owner="dyn-912",
         note=(
-            "no separable bound of its own (cylinders/cones/spheres are "
-            "revolutions); inherits SRF-05's classified upper bound"
+            "E5 0xd3 and framed 0x2d, read by catpart.brep.stored_profiles; "
+            "11 different edges join it to a surface of another class and test the angle"
         ),
     ),
     Resolution(
         construct_id="SRF-07",
-        outcome=DOCUMENTED_OPEN,
-        evidence="docs/evidence/data/br4-quadrics-claims.csv",
-        claim_id="SRF-07_extrusion_ceiling",
-        claim_scope="located stores",
-        owner="BR4",
+        outcome=DECODED,
+        evidence="docs/evidence/data/dyn-912-stored-profiles-claims.csv",
+        claim_id="DYN912_srf07_presence",
+        claim_scope="dev parts read",
+        owner="dyn-912",
         note=(
-            "superset bound, not the pencil-noncyl signature: a circular-profile "
-            "extrusion IS a cylinder, so the bound is the classified total "
-            "(67,919 loops; 975/952 files) inherited from SRF-05 (BR4 §8, "
-            "2026-11-18)"
+            "E5 0xd2 and framed 0x2c, read by catpart.brep.stored_profiles; the "
+            "older bound by the classified patches stays in BR4"
         ),
     ),
     # --- BR2: planar faces, loops and the record-local plane --------------
@@ -441,21 +441,27 @@ RESOLUTION_REGISTRY: tuple[Resolution, ...] = (
     ),
     Resolution(
         construct_id="CRV-04",
-        outcome=DOCUMENTED_OPEN,
-        evidence="docs/evidence/data/br3-curves-claims.csv",
-        claim_id="C04_parabola_ceiling",
-        claim_scope="corpus",
-        owner="BR3",
-        note="no eccentricity field decoded; carrier ceiling published",
+        outcome=DOCUMENTED_NEGATIVE,
+        evidence="docs/evidence/data/dyn-913-conics-claims.csv",
+        claim_id="DYN913_parabola_record",
+        owner="dyn-913",
+        note=(
+            "no parabola record in E5 or framed; the 42 plane-cone cuts in parabola "
+            "position are splines of 3 shapes, which support it and are too few alone; "
+            "ceiling: 357 of 1442 files with a 33 38 record, which has no type field (N-306)"
+        ),
     ),
     Resolution(
         construct_id="CRV-05",
-        outcome=DOCUMENTED_OPEN,
-        evidence="docs/evidence/data/br3-curves-claims.csv",
-        claim_id="C05_hyperbola_ceiling",
-        claim_scope="corpus",
-        owner="BR3",
-        note="no eccentricity field decoded; carrier ceiling published",
+        outcome=DOCUMENTED_NEGATIVE,
+        evidence="docs/evidence/data/dyn-913-conics-claims.csv",
+        claim_id="DYN913_hyperbola_position",
+        owner="dyn-913",
+        note=(
+            "no hyperbola record in E5 or framed; of 1415 plane-cone cuts in hyperbola "
+            "position, 1311 are splines and 104 are lines; ceiling: 357 of 1442 files "
+            "with a 33 38 record, which has no type field (N-306)"
+        ),
     ),
     Resolution(
         construct_id="CRV-07",
@@ -468,16 +474,15 @@ RESOLUTION_REGISTRY: tuple[Resolution, ...] = (
     ),
     Resolution(
         construct_id="CRV-08",
-        outcome=DOCUMENTED_OPEN,
-        evidence="docs/evidence/data/br3-curves-claims.csv",
-        claim_id="C08_trim_curve_ceiling",
-        claim_scope="corpus",
-        owner="BR3",
+        outcome=DECODED,
+        evidence="docs/evidence/data/dyn-832-crv08-claims.csv",
+        claim_id="DYN832_crv08_presence_plane_plane_dev",
+        claim_label="confirmed",
+        owner="N-307",
         note=(
-            "ceiling = the files carrying any walked 33 3X curve record "
-            "(1,277/1,442; 1,086/1,089 L2; 1,573,239/938,132 records): no "
-            "family can be subtracted (2-B trailers and 33 36 undecoded) and no "
-            "field separates a trimmed instance (BR3 §7, 2026-11-18)"
+            "an edge p-curve form between the edge-use's own trim parameters, read by "
+            "catpart.geometry.e5_planar; on two planes the two independent forms agree "
+            "at 1e-6 mm (0.9965), and over all surfaces the law is a candidate (dyn-832)"
         ),
     ),
 )
