@@ -652,49 +652,88 @@ def test_two_stored_patches_through_the_same_vertices(raised, found: bool) -> No
             stored._stored_patch(vertices, group, decoded, 1e-3)
 
 
+def _winding_strip(bulge: float) -> DecodedBSplineSurface:
+    """Four turns around an axis, where the first scan ends on the wrong turn."""
+    turns, spans = 4, 48
+    net = []
+    for i in range(spans + 3):
+        angle = 2.0 * math.pi * turns * (i - 1) / spans
+        net.append(
+            tuple(
+                (radius * math.cos(angle), radius * math.sin(angle), 0.3 * angle + rise)
+                for radius, rise in ((4.0, 0.0), (4.5 + bulge, 0.4), (5.0, 0.0))
+            )
+        )
+    return dataclasses.replace(
+        _thread_patch()[2],
+        u_degree=3,
+        v_degree=2,
+        control_points=tuple(net),
+        u_knots=tuple(float(k) for k in range(spans + 1)),
+        u_multiplicities=(4, *[1] * (spans - 1), 4),
+        v_multiplicities=(3, 3),
+        bbox=(-6.0, 6.0, -6.0, 6.0, -1.0, 10.0),
+        source_offset=int(bulge > 0.0),
+    )
+
+
+def _strip_face(strip: DecodedBSplineSurface) -> tuple[tuple, FaceGroup]:
+    vertices = tuple(
+        stored.sf._decoded_evaluate(strip, u, v) for u in (21.3, 23.1) for v in (0.0, 1.0)
+    )
+    return vertices, FaceGroup(0, 0, ((0, 1, 3), (0, 3, 2)), "record")
+
+
+def _first_scan(vertices, group, patches):
+    return stored.sf.match_decoded_bspline_group(
+        vertices, group, patches, tol_mm=1e-3, dense_budget=[0]
+    )
+
+
 def test_a_second_patch_that_only_the_dense_scan_finds() -> None:
     """The first scan can miss a strip that winds around an axis (#1238)."""
-    _vertices, _group, patch = _thread_patch()
-    turns, spans = 4, 48
-
-    def strip(bulge: float) -> DecodedBSplineSurface:
-        net = []
-        for i in range(spans + 3):
-            angle = 2.0 * math.pi * turns * (i - 1) / spans
-            net.append(
-                tuple(
-                    (radius * math.cos(angle), radius * math.sin(angle), 0.3 * angle + rise)
-                    for radius, rise in ((4.0, 0.0), (4.5 + bulge, 0.4), (5.0, 0.0))
-                )
-            )
-        return dataclasses.replace(
-            patch,
-            u_degree=3,
-            v_degree=2,
-            control_points=tuple(net),
-            u_knots=tuple(float(k) for k in range(spans + 1)),
-            u_multiplicities=(4, *[1] * (spans - 1), 4),
-            v_multiplicities=(3, 3),
-            bbox=(-6.0, 6.0, -6.0, 6.0, -1.0, 10.0),
-            source_offset=int(bulge > 0.0),
-        )
-
-    one, other = strip(0.0), strip(0.1)
-    vertices = tuple(
-        stored.sf._decoded_evaluate(one, u, v) for u in (21.3, 23.1) for v in (0.0, 1.0)
-    )
-    group = FaceGroup(0, 0, ((0, 1, 3), (0, 3, 2)), "record")
-
-    def coarse(patches):
-        return stored.sf.match_decoded_bspline_group(
-            vertices, group, patches, tol_mm=1e-3, dense_budget=[0]
-        )
-
-    assert coarse((one,)) is None and coarse((other,)) is None
+    one, other = _winding_strip(0.0), _winding_strip(0.1)
+    vertices, group = _strip_face(one)
+    assert _first_scan(vertices, group, (one,)) is None
+    assert _first_scan(vertices, group, (other,)) is None
     assert stored._stored_patch(vertices, group, (one,), 1e-3) is not None
     for decoded in ((one, other), (other, one)):
         with pytest.raises(stored.TwoPatches):
             stored._stored_patch(vertices, group, decoded, 1e-3)
+
+
+@pytest.mark.parametrize("order", list(itertools.permutations(range(3))))
+def test_two_nearer_patches_do_not_hide_the_one_of_the_face(order) -> None:
+    """The matcher gives its dense scan to the two nearest patches only (#1292)."""
+    strip = _winding_strip(0.0)
+    vertices, group = _strip_face(strip)
+
+    def near(lift: float) -> DecodedBSplineSurface:
+        """A patch with the four corners of the face, ``lift`` above them."""
+        corners = [(x, y, z + lift) for x, y, z in vertices]
+        return dataclasses.replace(
+            _thread_patch()[2],
+            u_degree=1,
+            v_degree=1,
+            control_points=((corners[0], corners[1]), (corners[2], corners[3])),
+            u_multiplicities=(2, 2),
+            v_multiplicities=(2, 2),
+            bbox=strip.bbox,
+        )
+
+    patches = [strip, near(0.05), near(0.06)]
+    decoded = tuple(patches[k] for k in order)
+    assert stored.sf.match_decoded_bspline_group(vertices, group, decoded) is None
+    found = stored._stored_patch(vertices, group, decoded, 1e-3)
+    assert found is not None
+    assert found.params == stored.sf._bspline_params(strip)
+
+
+def test_three_vertices_take_no_stored_patch() -> None:
+    vertices, _group, patch = _thread_patch()
+    lifted = (*vertices[:2], (1.0, 0.5, 0.05))
+    group = FaceGroup(0, 0, ((0, 1, 2),), "record")
+    assert stored._stored_patch(lifted, group, (patch,), 1e-3) is None
 
 
 def test_no_later_step_fills_a_face_with_two_stored_patches() -> None:

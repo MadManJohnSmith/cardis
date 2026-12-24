@@ -486,12 +486,11 @@ def _stored_patch(
     """
     if not decoded or sf.fit_plane_group(vertices, group, tol_mm=tol_mm) is not None:
         return None
-    first = sf.match_decoded_bspline_group(vertices, group, decoded, tol_mm=tol_mm)
-    if first is None:
-        return None
     triangles, _refs = sf._group_triangles(vertices, group)
     points = sf._unique_points(triangles)
-    found = [first]
+    if len(points) < 4:  # three points say nothing, as in the matcher
+        return None
+    found: list[FaceSurface] = []
     for one in decoded:
         if one.bbox is None or not sf._bspline_bbox_hit(points, one.bbox, tol_mm):
             continue
@@ -502,21 +501,22 @@ def _stored_patch(
         params = sf._bspline_params(one)
         if any(params == other.params for other in found):
             continue
-        # The matcher keeps the dense scan for a face with no match at all, so a
-        # patch that needs it stays unseen beside one that does not.  Both scans
-        # end at the first vertex off the patch.
+        # The matcher gives its dense scan to the two nearest patches only, so
+        # each patch is asked alone here (#1292).  Both scans end at the first
+        # vertex off the patch.
         match = sf.match_decoded_bspline_group(
             vertices, group, (one,), tol_mm=tol_mm, dense_budget=[0]
         )
         if match is None and (
             dense := sf._dense_decoded_match(view, points, tol_mm)
         ) is not None:
-            match = dataclasses.replace(
-                first,
-                params=params,
+            match = sf._validated_surface(
+                "B_SPLINE_SURFACE_WITH_KNOTS",
+                params,
                 same_sense=sf._joint_axis_score(triangles, _Patch(params).normal),
-                max_mm=dense[0],
+                provenance="decoded",
                 rms_mm=dense[1],
+                max_mm=dense[0],
             )
         if match is not None:
             found.append(match)
