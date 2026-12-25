@@ -5340,7 +5340,9 @@ def _dense_decoded_match(
         # wrong side.  One seed per knot span does not (N-476).
         if distance <= tol_mm:
             return None
-        u, v, _on_surface, found = surface_nearest(params, point, span_seeds=True)
+        u, v, _on_surface, found = surface_nearest(
+            params, point, span_seeds=True, descend=True
+        )
         return (u, v, found) if found < distance else None
 
     subset = (

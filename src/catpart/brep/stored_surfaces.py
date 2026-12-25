@@ -462,7 +462,7 @@ class _Patch:
         return self._normals[point]
 
     def nearest(self, point: Any) -> tuple[float, float, Point3, float]:
-        return surface_nearest(self._params, point, span_seeds=True)
+        return surface_nearest(self._params, point, span_seeds=True, descend=True)
 
 
 class TwoPatches(Exception):
