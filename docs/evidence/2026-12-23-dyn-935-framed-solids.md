@@ -18,12 +18,12 @@ parts get an exact STEP from them?
 <!-- dyn-935:result-table:begin (written by the builder from the CSV; do not edit) -->
 | in dyn-938 | records | parts | STEP written | not run |
 |---|---|---:|---:|---:|
-| emitter_refused | ids | 24 | 7 | 7 |
-| emitter_refused | positions | 56 | 21 | 21 |
+| emitter_refused | ids | 24 [derived: rows] | 7 | 7 |
+| emitter_refused | positions | 56 [derived: rows] | 21 [derived: rows] | 21 [derived: rows] |
 | error | ids | 6 | 2 | 2 |
-| error | positions | 26 | 10 | 10 |
-| exact_ok | ids | 48 | 48 | 48 |
-| exact_ok | positions | 189 | 185 | 185 |
+| error | positions | 26 [derived: rows] | 10 [derived: rows] | 10 [derived: rows] |
+| exact_ok | ids | 48 [derived: rows] | 48 [derived: rows] | 48 [derived: rows] |
+| exact_ok | positions | 189 [derived: rows] | 185 [derived: rows] | 185 [derived: rows] |
 | validation_failed | ids | 3 | 2 | 2 |
 | validation_failed | positions | 8 | 6 | 6 |
 
@@ -33,10 +33,10 @@ parts get an exact STEP from them?
 | `edge-with-too-many-segments` | 0 | 1 |
 | `form-0xff` | 0 | 3 |
 | `mesh-face-on-no-stored-face` | 0 | 5 |
-| `mesh-with-no-body` | 3 | 32 |
-| `no-mesh` | 0 | 10 |
+| `mesh-with-no-body` | 3 | 32 [derived: rows] |
+| `no-mesh` | 0 | 10 [derived: rows] |
 | `profile` | 0 | 2 |
-| `surface-0xff` | 0 | 19 |
+| `surface-0xff` | 0 | 19 [derived: rows] |
 | `timeout` | 0 | 2 |
 <!-- dyn-935:result-table:end -->
 

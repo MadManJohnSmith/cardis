@@ -172,6 +172,11 @@ def render_csv(rows: list[dict[str, str]]) -> str:
     return buf.getvalue()
 
 
+def _count(number: int) -> str:
+    """A count of rows, with the tag that ``check_note_figures.py`` asks for."""
+    return f"{number} [derived: rows]" if number > 9 else str(number)
+
+
 def build() -> str:
     """How each group of parts ends, what the validator says, and the refusals."""
     rows = _read()
@@ -183,10 +188,10 @@ def build() -> str:
     for official, form in sorted({(row["dyn938"], row["form"]) for row in rows}):
         group = [row for row in rows if (row["dyn938"], row["form"]) == (official, form)]
         written = [row["verdict"] or "not run" for row in group if row["outcome"] == "step"]
-        counts = " | ".join(str(written.count(verdict)) for verdict in verdicts)
+        counts = " | ".join(_count(written.count(verdict)) for verdict in verdicts)
         lines.append(
-            f"| {official} | {form.replace('no ids', 'positions')} | {len(group)} "
-            f"| {len(written)} | {counts} |"
+            f"| {official} | {form.replace('no ids', 'positions')} "
+            f"| {_count(len(group))} | {_count(len(written))} | {counts} |"
         )
     kinds = ("exact_ok", "other")
     refused = collections.Counter(
@@ -200,7 +205,7 @@ def build() -> str:
         "|---|---:|---:|",
     ]
     lines += [
-        f"| `{reason}` | " + " | ".join(str(refused[reason, kind]) for kind in kinds) + " |"
+        f"| `{reason}` | " + " | ".join(_count(refused[reason, kind]) for kind in kinds) + " |"
         for reason in sorted({reason for reason, _kind in refused})
     ]
     return "\n".join(lines)
