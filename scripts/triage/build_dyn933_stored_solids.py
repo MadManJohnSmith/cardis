@@ -15,7 +15,7 @@ numbers of each row again.
 
 Usage::
 
-    python scripts/triage/dyn933_stored_solids.py --check
+    python scripts/triage/build_dyn933_stored_solids.py --check
 """
 
 from __future__ import annotations
