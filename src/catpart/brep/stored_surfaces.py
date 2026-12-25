@@ -18,6 +18,8 @@ the caller's unchanged ``tol_mm``; the OCCT validator stays the final gate.
 from __future__ import annotations
 
 import dataclasses
+import functools
+import itertools
 import math
 import re
 import struct
@@ -26,6 +28,7 @@ from typing import Any
 
 from catpart.brep import surface_fit as sf
 from catpart.brep.exact_types import FaceGroup, FaceSurface
+from catpart.brep.spline_geometry import surface_nearest, surface_normal
 from catpart.geometry import e5_planar, grid
 
 Point3 = tuple[float, float, float]
@@ -445,6 +448,99 @@ def match_stored_surface(
     return None if best is None else best[1]
 
 
+class _Patch:
+    """The normals and the nearest points of a B-spline patch beside it."""
+
+    def __init__(self, params: dict[str, Any]) -> None:
+        self._params = params
+        self._normals: dict[Any, Point3 | None] = {}
+
+    def normal(self, point: Any) -> Point3 | None:
+        if point not in self._normals:
+            u, v, _on_patch, _distance = self.nearest(point)
+            self._normals[point] = surface_normal(self._params, u, v)
+        return self._normals[point]
+
+    def nearest(self, point: Any) -> tuple[float, float, Point3, float]:
+        return surface_nearest(self._params, point, span_seeds=True)
+
+
+class TwoPatches(Exception):
+    """Two stored patches pass the vertices of a face, apart between them."""
+
+
+def _stored_patch(
+    vertices: Sequence[Sequence[float]],
+    group: FaceGroup,
+    decoded: Sequence[Any],
+    tol_mm: float,
+) -> FaceSurface | None:
+    """The stored B-spline patch of a face that is not flat, before any fit (#1238).
+
+    A small face of a thread has four vertices.  A cylinder goes through any four
+    points, so the ladder would take a cylinder that is not in the file.  The
+    vertices of a flat lid over a trough are on the trough too, so the edges of
+    the face have to follow the patch.  And two stored patches can pass the same
+    vertices: when they are apart between them, nothing says which one is right,
+    and it raises :class:`TwoPatches`.
+    """
+    if not decoded or sf.fit_plane_group(vertices, group, tol_mm=tol_mm) is not None:
+        return None
+    first = sf.match_decoded_bspline_group(vertices, group, decoded, tol_mm=tol_mm)
+    if first is None:
+        return None
+    triangles, _refs = sf._group_triangles(vertices, group)
+    points = sf._unique_points(triangles)
+    found = [first]
+    for one in decoded:
+        if one.bbox is None or not sf._bspline_bbox_hit(points, one.bbox, tol_mm):
+            continue
+        try:
+            view = sf._DecodedView(one)
+        except (AttributeError, IndexError):  # the matcher skips such a record too
+            continue
+        params = sf._bspline_params(one)
+        if any(params == other.params for other in found):
+            continue
+        # The matcher keeps the dense scan for a face with no match at all, so a
+        # patch that needs it stays unseen beside one that does not.  Both scans
+        # end at the first vertex off the patch.
+        match = sf.match_decoded_bspline_group(
+            vertices, group, (one,), tol_mm=tol_mm, dense_budget=[0]
+        )
+        if match is None and (
+            dense := sf._dense_decoded_match(view, points, tol_mm)
+        ) is not None:
+            match = dataclasses.replace(
+                first,
+                params=params,
+                same_sense=sf._joint_axis_score(triangles, _Patch(params).normal),
+                max_mm=dense[0],
+                rms_mm=dense[1],
+            )
+        if match is not None:
+            found.append(match)
+    found = [one for one in found if _edges_follow(_Patch(one.params), triangles, tol_mm)]
+    if len(found) < 2:
+        return found[0] if found else None
+    best, *others = sorted(found, key=lambda one: one.max_mm)
+    # The middle of each facet and of each edge, on the best patch.
+    patch = _Patch(best.params)
+    inside = [
+        patch.nearest(sf._scale(functools.reduce(sf._add, corners), 1.0 / len(corners)))[2]
+        for corners in dict.fromkeys(
+            tuple(sorted(corners))
+            for triangle in triangles
+            for corners in (triangle, *itertools.combinations(triangle, 2))
+        )
+    ]
+    for other in others:
+        rival = _Patch(other.params)
+        if any(rival.nearest(point)[3] > 2.0 * tol_mm for point in inside):
+            raise TwoPatches("two stored patches pass the vertices of a face")
+    return best
+
+
 def _tip(
     vertices: Sequence[Sequence[float]],
     group: FaceGroup,
@@ -525,23 +621,32 @@ def _join_tips(
 def refine_with_stored_surfaces(
     vertices: Sequence[Sequence[float]],
     groups: Sequence[FaceGroup],
-    stored: Sequence[StoredSurface],
+    stored: Sequence[StoredSurface] | None,
     refine: Callable[..., tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None]]],
     *,
     tol_mm: float,
+    patches_first: bool = False,
     **options: Any,
 ) -> tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None], int]:
     """``refine`` on the groups with no stored surface, plus those that have one.
 
+    The stored B-spline patches come in the ``decoded_surfaces`` of ``options``.
+    With ``patches_first`` they go before ``refine`` too (#1238), and it raises :class:`TwoPatches` for a face that two of them pass.  A face left
+    empty would not be enough: the ladder and the later steps fill such a face.
+
     The third value is how many groups took a stored surface; with none the
     first two are the ones of ``refine``.
     """
-    if not stored:
+    if stored is None:
         return *refine(vertices, groups, tol_mm=tol_mm, **options), 0
+    decoded = options.get("decoded_surfaces") or ()
     exact = {
         (group.face_id, group.component_id): surface
         for group in groups
-        if (surface := match_stored_surface(vertices, group, stored, tol_mm=tol_mm))
+        if (
+            surface := match_stored_surface(vertices, group, stored, tol_mm=tol_mm)
+            or (_stored_patch(vertices, group, decoded, tol_mm) if patches_first else None)
+        )
         is not None
     }
     rest = tuple(
