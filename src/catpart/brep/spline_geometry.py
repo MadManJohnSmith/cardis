@@ -551,9 +551,9 @@ _PATCH_FIELDS = (
 _patches: list[tuple[tuple, _Patch]] = []
 
 
-def _is_frozen(value) -> bool:
+def is_frozen(value) -> bool:
     if isinstance(value, tuple):
-        return all(_is_frozen(item) for item in value)
+        return all(is_frozen(item) for item in value)
     return value is None or isinstance(value, (int, float))
 
 
@@ -571,7 +571,7 @@ def _patch(params: dict) -> _Patch:
                 _patches.insert(0, _patches.pop(index))
             return patch
     patch = _Patch(params)
-    if _is_frozen(fields):
+    if is_frozen(fields):
         _patches.insert(0, (fields, patch))
         del _patches[_PATCH_CACHE_SIZE:]
     return patch
