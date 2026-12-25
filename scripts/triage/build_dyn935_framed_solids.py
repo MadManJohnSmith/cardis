@@ -36,13 +36,13 @@ from catpart.brep.framed_solid import framed_solid_step  # noqa: E402
 from catpart.geometry.export import ExportError, export_mesh_with_faces  # noqa: E402
 
 MANIFEST = ROOT / "manifests/corpus-manifest.csv"
-OFFICIAL = ROOT / "docs/evidence/data/dyn936-dev-parts.csv"
+OFFICIAL = ROOT / "docs/evidence/data/dyn938-dev-parts.csv"
 FORMS = ROOT / "docs/evidence/data/dyn-902-framed-brep-parts.csv"
 NOTE = ROOT / "docs/evidence/2026-12-23-dyn-935-framed-solids.md"
 CSV = ROOT / "docs/evidence/data/dyn-935-framed-solids.csv"
 BEGIN = "<!-- dyn-935:result-table:begin (written by the builder from the CSV; do not edit) -->"
 END = "<!-- dyn-935:result-table:end -->"
-FIELDS = ("sha12", "form", "dyn936", "outcome", "faces", "verdict")
+FIELDS = ("sha12", "form", "dyn938", "outcome", "faces", "verdict")
 #: The limit of the official runner (``--part-timeout-s``).
 PART_LIMIT_S = 300
 LISTS = 4
@@ -50,7 +50,7 @@ LISTS = 4
 
 def _measure_part(batch: Path | None, job: tuple[str, str, str, Path]) -> dict[str, str]:
     sha12, form, official, path = job
-    row = dict.fromkeys(FIELDS, "") | {"sha12": sha12, "form": form, "dyn936": official}
+    row = dict.fromkeys(FIELDS, "") | {"sha12": sha12, "form": form, "dyn938": official}
 
     def stop(*_args: object) -> None:
         raise TimeoutError
@@ -177,11 +177,11 @@ def build() -> str:
     rows = _read()
     verdicts = sorted({row["verdict"] or "not run" for row in rows if row["outcome"] == "step"})
     lines = [
-        "| in dyn-936 | records | parts | STEP written | " + " | ".join(verdicts) + " |",
+        "| in dyn-938 | records | parts | STEP written | " + " | ".join(verdicts) + " |",
         "|---|---|---:|---:|" + "---:|" * len(verdicts),
     ]
-    for official, form in sorted({(row["dyn936"], row["form"]) for row in rows}):
-        group = [row for row in rows if (row["dyn936"], row["form"]) == (official, form)]
+    for official, form in sorted({(row["dyn938"], row["form"]) for row in rows}):
+        group = [row for row in rows if (row["dyn938"], row["form"]) == (official, form)]
         written = [row["verdict"] or "not run" for row in group if row["outcome"] == "step"]
         counts = " | ".join(str(written.count(verdict)) for verdict in verdicts)
         lines.append(
@@ -190,13 +190,13 @@ def build() -> str:
         )
     kinds = ("exact_ok", "other")
     refused = collections.Counter(
-        (row["outcome"], kinds[row["dyn936"] != "exact_ok"])
+        (row["outcome"], kinds[row["dyn938"] != "exact_ok"])
         for row in rows
         if row["outcome"] != "step"
     )
     lines += [
         "",
-        "| why no STEP | exact in dyn-936 | not exact |",
+        "| why no STEP | exact in dyn-938 | not exact |",
         "|---|---:|---:|",
     ]
     lines += [

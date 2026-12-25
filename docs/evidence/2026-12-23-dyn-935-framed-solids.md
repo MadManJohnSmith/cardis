@@ -16,10 +16,32 @@ parts get an exact STEP from them?
 ## Result
 
 <!-- dyn-935:result-table:begin (written by the builder from the CSV; do not edit) -->
+| in dyn-938 | records | parts | STEP written | not run |
+|---|---|---:|---:|---:|
+| emitter_refused | ids | 24 | 7 | 7 |
+| emitter_refused | positions | 56 | 21 | 21 |
+| error | ids | 6 | 2 | 2 |
+| error | positions | 26 | 10 | 10 |
+| exact_ok | ids | 48 | 48 | 48 |
+| exact_ok | positions | 189 | 185 | 185 |
+| validation_failed | ids | 3 | 2 | 2 |
+| validation_failed | positions | 8 | 6 | 6 |
+
+| why no STEP | exact in dyn-938 | not exact |
+|---|---:|---:|
+| `edge-forms-apart` | 1 | 1 |
+| `edge-with-too-many-segments` | 0 | 1 |
+| `form-0xff` | 0 | 3 |
+| `mesh-face-on-no-stored-face` | 0 | 5 |
+| `mesh-with-no-body` | 3 | 32 |
+| `no-mesh` | 0 | 10 |
+| `profile` | 0 | 2 |
+| `surface-0xff` | 0 | 19 |
+| `timeout` | 0 | 2 |
 <!-- dyn-935:result-table:end -->
 
 The verdicts are of `scripts/triage/exact_step_validate.py`, with its own tolerances. **They are not
-the official rate**, which changes only with an official run. The parts that are exact in dyn-936 are
+the official rate**, which changes only with an official run. The parts that are exact in dyn-938 are
 the control: the emitter asks this road only after a refusal, so none of them changes.
 
 ## The laws
