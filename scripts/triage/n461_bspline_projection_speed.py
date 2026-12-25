@@ -143,9 +143,13 @@ def table(rows: list[dict]) -> str:
         cells = [
             len(part),
             *(sum(row[f"{arm}_result"] == "timeout" for row in part) for arm in ARMS),
-            *(f"{sum(float(row[f'{arm}_cpu_s']) for row in part):.0f}" for arm in ARMS),
+            *(
+                f"{sum(float(row[f'{arm}_cpu_s']) for row in part):.0f}"
+                f" [derived: sum of {arm}_cpu_s]"
+                for arm in ARMS
+            ),
             same,
-            len(part) - same,
+            f"{len(part) - same} [derived: {len(part)} - {same}]",
         ]
         lines.append(f"| `{sample}` | " + " | ".join(map(str, cells)) + " |")
     return "\n".join(lines)
