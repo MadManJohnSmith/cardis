@@ -893,5 +893,12 @@ def framed_solid_step(
     name: str = "catpart_exact_solid",
 ) -> ExactStepExport:
     """The solids of the framed records that make this mesh, or a refusal."""
-    records = read_framed_records(in_one_piece(data))
+    try:
+        records = read_framed_records(in_one_piece(data))
+    except TimeoutError:
+        raise
+    except Exception as reason:  # noqa: BLE001 - a bad record is a refusal
+        return ExactStepExport(
+            step_text="", refusal=f"framed-solid: {type(reason).__name__}: {reason}"
+        )
     return stored_solid_step(None, vertices, groups, name, records)

@@ -314,3 +314,15 @@ def test_the_emitter_asks_the_framed_records_after_a_refusal(tmp_path, monkeypat
     still, *_rest = emitter.emit_exact_step(part)
     assert still.refusal == "unfitted-faces"
     assert still.metadata["framed_solids"].startswith("stored-solid: ")
+
+
+def test_a_record_that_cannot_be_read_is_a_refusal(monkeypatch) -> None:
+    """The first result of the part must stay (#1283)."""
+
+    def broken(_data):
+        raise IndexError("short record")
+
+    monkeypatch.setattr(framed_solid, "read_framed_records", broken)
+    export = framed_solid.framed_solid_step(b"", (), ())
+    assert export.refusal == "framed-solid: IndexError: short record"
+    assert export.step_text == ""

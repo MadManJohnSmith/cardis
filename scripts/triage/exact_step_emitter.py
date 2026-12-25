@@ -822,8 +822,13 @@ def emit_exact_step(
             except Exception:  # noqa: BLE001 - only the second try needs them
                 stored_surfaces = ()
         if use_stored_solids:
-            store_records = read_records(whole)
             framed = bytes(whole)
+            try:
+                store_records = read_records(whole)
+            except TimeoutError:
+                raise
+            except Exception:  # noqa: BLE001 - only a refused part needs them
+                store_records = None
         if use_facet_repair:
             try:
                 e5_surfaces = read_e5_surfaces(whole)

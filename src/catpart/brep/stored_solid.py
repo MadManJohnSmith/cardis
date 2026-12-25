@@ -40,7 +40,6 @@ from catpart.brep.exact_types import ExactStepExport, FaceGroup, FaceSurface
 from catpart.brep.step_entities import StepEntityArena
 from catpart.brep.stored_profiles import (
     StoredCurve,
-    StoredRevolution,
     _hermite_poles,
     read_bspline,
     read_extrusion,
@@ -50,7 +49,6 @@ from catpart.brep.stored_profiles import (
 from catpart.brep.stored_topology import (
     EDGE,
     FACE,
-    LOOP,
     Lump,
     Records,
     Topology,
@@ -1202,26 +1200,54 @@ class _Writer:
     def __init__(self, store: Store, name: str) -> None:
         self.store = store
         self.arena = StepEntityArena(name)
-        self.points: dict[int, Point3] = {}
+        #: A corner is a vertex of the store and a number, see ``place_vertices``.
+        self.points: dict[tuple[int, int], Point3] = {}
+        #: The corner at the start and at the end of an edge.
+        self.ends: dict[int, tuple[tuple[int, int], tuple[int, int]]] = {}
+        self._steps: collections.Counter = collections.Counter()
         self._edges: dict[int, int] = {}
         self._surfaces: dict[int, int] = {}
         self.faces: list[FaceSurface] = []
         self.shells = 0
 
-    def place_vertices(self, edge_ids: Iterator[int]) -> None:
-        """Each vertex goes to the middle of the ends of its edges."""
-        found: dict[int, list[Point3]] = collections.defaultdict(list)
+    def place_vertices(self, edge_ids: set[int], loops: Sequence[Sequence[int]]) -> None:
+        """Each vertex goes to the middle of the ends of its edges.
+
+        The store joins two corners that are a micrometre apart, and leaves
+        out the edge between them.  A side of a letter one micrometre high then
+        has two edges only, from the same vertex to the same vertex.  There the
+        corners go apart again.
+        """
+        found: dict[int, list[tuple[int, int, Point3]]] = collections.defaultdict(list)
         for edge_id in edge_ids:
             edge = self.store.edge(edge_id)
-            for vertex, point in zip((edge.start, edge.end), edge.ends):
+            for side, (vertex, point) in enumerate(zip((edge.start, edge.end), edge.ends)):
                 _need(all(map(math.isfinite, point)), "edge-not-finite")
-                found[vertex].append(point)
-        for vertex, points in found.items():
-            middle = tuple(sum(p[i] for p in points) / len(points) for i in range(3))
-            _need(
-                all(math.dist(middle, p) <= VERTEX_TOL_MM for p in points), "vertex-apart"
-            )
-            self.points[vertex] = middle
+                found[vertex].append((edge_id, side, point))
+        apart: dict[int, list[tuple[Point3, Point3]]] = collections.defaultdict(list)
+        for loop in loops:
+            for vertex, *pair in _thin(*map(self.store.edge, loop)) if len(loop) == 2 else ():
+                apart[vertex].append(tuple(pair))
+        placed: dict[tuple[int, int], tuple[int, int]] = {}
+        for vertex, ends in found.items():
+            for number, group in enumerate(
+                _groups([point for _e, _s, point in ends], apart.get(vertex, ()))
+            ):
+                points = [ends[i][2] for i in group]
+                middle = tuple(sum(p[i] for p in points) / len(points) for i in range(3))
+                _need(all(math.dist(middle, p) <= VERTEX_TOL_MM for p in points), "vertex-apart")
+                self.points[vertex, number] = middle
+                placed.update({ends[i][:2]: (vertex, number) for i in group})
+        for edge_id in edge_ids:
+            self.ends[edge_id] = placed[edge_id, 0], placed[edge_id, 1]
+
+    def step(self, start: tuple[int, int], end: tuple[int, int]) -> int:
+        """The edge between two corners that are one vertex in the store."""
+        _need(start[0] == end[0], "loop-not-in-order")
+        self._steps[start, end] += 1
+        a, b = self.points[min(start, end)], self.points[max(start, end)]
+        line = self.arena.line(a, tuple(y - x for x, y in zip(a, b)))
+        return self.arena.oriented_edge(self.arena.edge_curve(a, b, line), start < end)
 
     def edge(self, edge_id: int) -> int:
         if edge_id not in self._edges:
@@ -1230,7 +1256,7 @@ class _Writer:
 
     def _write_edge(self, edge: Edge) -> int:
         arena = self.arena
-        start, end = self.points[edge.start], self.points[edge.end]
+        start, end = (self.points[corner] for corner in self.ends[edge.record_id])
         if _straight(edge):
             _need(math.dist(start, end) > 1e-7, "edge-of-no-length")
             curve = arena.line(start, tuple(b - a for a, b in zip(start, end)))
@@ -1274,7 +1300,7 @@ class _Writer:
         bounds = []
         for loop_id in ids[1:]:
             uses = [
-                (edge, use * sense, self.store.ends(edge)[1:])
+                (edge, use * own * sense, self.store.ends(edge)[1:])
                 for edge, use in self.store.topology.loop(loop_id)
             ]
             chain = [ends if use == 1 else ends[::-1] for _edge, use, ends in uses]
@@ -1285,9 +1311,13 @@ class _Writer:
                 all(a[1] == b[0] for a, b in zip(chain, chain[1:] + chain[:1])),
                 "loop-not-in-order",
             )
-            loop = self.arena.edge_loop(
-                self.arena.oriented_edge(self.edge(edge), use == 1) for edge, use, _ends in uses
-            )
+            steps = []
+            for (edge, use, _ends), (after, after_use, _) in zip(uses, uses[1:] + uses[:1]):
+                steps.append(self.arena.oriented_edge(self.edge(edge), use == 1))
+                corners = self.ends[edge][use == 1], self.ends[after][after_use != 1]
+                if corners[0] != corners[1]:
+                    steps.append(self.step(*corners))
+            loop = self.arena.edge_loop(steps)
             bounds.append(
                 self.arena.face_bound(loop) if bounds else self.arena.face_outer_bound(loop)
             )
@@ -1306,10 +1336,39 @@ class _Writer:
                 for shell in cell.shells
             ]
             self.shells += len(shells)
+            _need(
+                all(n == 1 == self._steps[b, a] for (a, b), n in list(self._steps.items())),
+                "step-of-one-face",
+            )
             if len(shells) == 1:
                 self.arena.manifold_solid_brep(shells[0])
             else:
                 self.arena.brep_with_voids(shells[0], shells[1:])
+
+
+def _thin(first: Edge, second: Edge) -> list[tuple[int, Point3, Point3]]:
+    """The two vertices of edges side by side, and where each edge ends there."""
+    if {first.start, first.end} != {second.start, second.end} or first.start == first.end:
+        return []
+    ends = second.ends if first.start == second.start else second.ends[::-1]
+    pairs = list(zip((first.start, first.end), first.ends, ends))
+    if not all(SAME_POINT_MM < math.dist(a, b) <= VERTEX_TOL_MM for _vertex, a, b in pairs):
+        return []
+    return pairs
+
+
+def _groups(
+    points: Sequence[Point3], pairs: Sequence[tuple[Point3, Point3]]
+) -> list[list[int]]:
+    """The points of a vertex, or those around each corner of its widest pair."""
+    # A short edge of the outline can be left out at the same vertex.  Its two
+    # corners stay one, because no face has the edge between them.
+    corners = max(pairs, key=lambda pair: math.dist(*pair)) if pairs else points[:1]
+    groups: list[list[int]] = [[] for _corner in corners]
+    for index, point in enumerate(points):
+        closest = min(range(len(corners)), key=lambda i: math.dist(point, corners[i]))
+        groups[closest].append(index)
+    return [group for group in groups if group]
 
 
 # -- which bodies the file shows ----------------------------------------------
@@ -1347,6 +1406,16 @@ def _lump_faces(lump: Lump) -> set[int]:
 
 def _lump_edges(lump: Lump) -> set[int]:
     return {edge for cell in lump.cells for shell in cell.shells for edge in shell.edges}
+
+
+def _loops(store: Store, lumps: Sequence[Lump]) -> list[list[int]]:
+    """The edges of each loop of these lumps."""
+    return [
+        [edge for edge, _sense in store.topology.loop(loop)]
+        for lump in lumps
+        for face in sorted(_lump_faces(lump))
+        for loop in store.topology.parts(face, FACE)[0][1:]
+    ]
 
 
 class _FaceBox:
@@ -1664,7 +1733,7 @@ def stored_solid_step(
         tolerance = _volume_tolerance(store, bodies, vertices, groups)
         writer = _Writer(store, name)
         for lumps in bodies:
-            writer.place_vertices(set().union(*map(_lump_edges, lumps)))
+            writer.place_vertices(set().union(*map(_lump_edges, lumps)), _loops(store, lumps))
             for lump in lumps:
                 writer.lump(lump)
         return ExactStepExport(
@@ -1674,6 +1743,9 @@ def stored_solid_step(
             chord_vol_tol_rel=tolerance,
             metadata={"stored_solids": len(writer.arena._solid_refs)},
         )
-    except (ValueError, ArithmeticError, exact_solid.ExactSolidError) as reason:
+    except TimeoutError:
+        # The limit of the runner for one part.
+        raise
+    except Exception as reason:  # noqa: BLE001 - a bad record is a refusal
         text = str(reason) if isinstance(reason, Unread) else f"{type(reason).__name__}: {reason}"
         return ExactStepExport(step_text="", refusal=f"stored-solid: {text}")
