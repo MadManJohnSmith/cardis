@@ -15,6 +15,7 @@ import math
 
 import pytest
 
+from catpart.brep import exact_solid
 from catpart.brep.exact_solid import (
     FaceSurface,
     ExactSolidError,
@@ -146,3 +147,47 @@ def test_real_branch_bridge_fails_closed() -> None:
             tolerance=1e-3,
         )
     assert caught.value.refusal == "edge-spline-exceeded"
+
+
+@pytest.mark.parametrize("gap", [0.0, 2e-6])
+def test_a_tangent_pair_ends_when_more_steps_do_not_help(monkeypatch, gap: float) -> None:
+    """#1256: a wall and a fillet that touch, each within a few nanometres."""
+    wall = _plane((0.0, 0.0, 1.0), (0.0, 0.0, 5.0 + gap))
+    fillet = _cylinder((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), 5.0)
+    calls = []
+    measure = exact_solid._projection_residual
+
+    def counted(*args):
+        calls.append(args)
+        return measure(*args)
+
+    monkeypatch.setattr(exact_solid, "_projection_residual", counted)
+    raw = (3.0, 1e-3, 5.0 + 1e-3)
+    point = _project_to_intersection(raw, wall, fillet, tolerance_mm=5e-5)
+    assert _residual(point, wall) <= 5e-6
+    assert _residual(point, fillet) <= 5e-6
+    assert math.dist(point, raw) <= 2e-3
+    assert len(calls) <= 60
+
+
+@pytest.mark.parametrize(
+    ("offset", "step", "tolerance"), [(4.9e-6, 1.2e-6, 5e-5), (9.5e-5, 5e-6, 1e-3)]
+)
+def test_a_slow_search_that_still_gets_nearer_goes_on(
+    offset: float, step: float, tolerance: float
+) -> None:
+    """#1256: two exact parts were lost when this search ended early."""
+    wall = _plane((0.0, 0.0, 1.0), (0.0, 0.0, 3.0))
+    fillet = _cylinder((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), 5.0)
+    point = _project_to_intersection(
+        (3.0, 4.0, 3.0 + offset), wall, fillet, tolerance_mm=tolerance, trust_radius_mm=step
+    )
+    assert _residual(point, wall) <= 1e-12
+    assert _residual(point, fillet) <= 1e-12
+
+
+def test_a_pair_that_does_not_meet_is_still_refused() -> None:
+    wall = _plane((0.0, 0.0, 1.0), (0.0, 0.0, 5.0 + 1e-3))
+    fillet = _cylinder((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), 5.0)
+    with pytest.raises(ExactSolidError):
+        _project_to_intersection((3.0, 0.0, 5.0), wall, fillet, tolerance_mm=5e-5)

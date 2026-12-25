@@ -829,6 +829,13 @@ seconds = 0.1
 status = "green"
 
 [[check]]
+script = "scripts/triage/build_dyn921_stored_patches.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/build_dyn923_stored_spindles.py"
 args = ["--check"]
 corpus_free = true
@@ -844,6 +851,13 @@ status = "green"
 
 [[check]]
 script = "scripts/triage/build_dyn934_face_bounds.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
+script = "scripts/triage/build_dyn928_tangent_points.py"
 args = ["--check"]
 corpus_free = true
 seconds = 0.1
