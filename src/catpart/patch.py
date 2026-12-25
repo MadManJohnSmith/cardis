@@ -280,7 +280,7 @@ def _parameter_slots(raw: bytes) -> list[EditableSlot]:
                 merged = sorted(starts + extended)
             position = bisect.bisect_right(merged, item.offset)
             limit = merged[position] if position < len(merged) else len(raw)
-        start = item.offset + len(item.name)
+        start = item.offset + len(item.name.encode("utf-8"))
         end = min(len(raw), start + spec_tree.VALUE_WINDOW, limit)
         candidates: list[tuple[int, float]] = []
         position = raw.find(bytes((spec_tree.VALUE_TAG,)), start, end)

@@ -34,6 +34,7 @@ from catpart.diff.byte_attribution import (
     attribute_diff_regions,
 )
 from catpart.fixtures_assembly import fixture_assembly_canonical
+from catpart.patch import list_editable_slots
 from fixtures_gen import build_catpart, build_fixture
 
 
@@ -341,3 +342,29 @@ def test_summary_and_to_dict() -> None:
     assert document["changed_bytes"] == result.changed_bytes
     assert document["attributed_bytes"] == result.attributed_bytes
     assert document["unexplained_bytes"] == result.unexplained_bytes
+
+
+# #1301.1: a widened name's byte length is not its character count.
+_WIDE_NAME = "abcd\u6f22\u6f22"  # 6 characters, 10 bytes; U+6F22 starts with 0xE6
+
+
+def _wide_parameter(pad: int) -> bytes:
+    raw = _WIDE_NAME.encode("utf-8")
+    return (b"\x00" * 8 + b"\xfe" + bytes((len(raw) + 1,)) + raw + b"\x00" * pad
+            + b"\xe6" + struct.pack("<d", 12.5) + b"\x00" * 40)
+
+
+@pytest.mark.parametrize("pad", [0, 23])
+def test_widened_parameter_name_is_measured_in_bytes(pad: int) -> None:
+    data = build_catpart(payload=_wide_parameter(pad))
+    document = map_document_bytes(data)
+    by_kind = {
+        span.kind: span for span in document.spans
+        if span.semantic_layer == LAYER_SPEC_TREE
+    }
+    name_start = data.index(_WIDE_NAME.encode("utf-8"))
+    value_start = data.index(b"\xe6" + struct.pack("<d", 12.5))
+    assert by_kind["spec_name"].end == name_start + len(_WIDE_NAME.encode("utf-8"))
+    assert by_kind["parameter_value"].start == value_start
+    slots = [s for s in list_editable_slots(data) if s.name == _WIDE_NAME]
+    assert [(s.offset, s.current_value) for s in slots] == [(value_start + 1, 12.5)]

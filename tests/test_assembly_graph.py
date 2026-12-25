@@ -408,3 +408,29 @@ def test_summarize_shape(tmp_path):
     assert summary["leaves"] == 3
     assert summary["unresolved"] == {}
     assert summary["root"] == "product:CanonicalAssembly.CATProduct"
+
+
+def test_names_without_the_constraint_shape_are_not_constraints(tmp_path):
+    # #1301.3: constraint vocabulary is matched by prefix, so only X.N names count.
+    items = ["ASMPRODUCT", "Cst", "FixationPlate", "AngleBracket", "OffsetSupport",
+             "Angle", "Offset.2", "IsRoot"]
+    root = _write(tmp_path, "Cst.CATProduct", _product("Cst", items))
+    graph = build_assembly_graph(root)
+    assert [c["name"] for c in graph.constraints] == ["Offset.2"]
+
+
+@pytest.mark.parametrize(
+    "error", [IndexError, KeyError, struct.error, ZeroDivisionError, RecursionError]
+)
+def test_one_crashing_part_does_not_abort_the_assembly(tmp_path, monkeypatch, error):
+    # #1301.7
+    _write(tmp_path, "Root.CATProduct", _nested_product("Root", "Broken", (0.0, 0.0, 0.0)))
+    _write(tmp_path, "Broken.CATPart", fa.generate_synthetic_part("Broken"))
+
+    def boom(data):
+        raise error("boom")
+
+    monkeypatch.setattr("catpart.assembly.graph.export_mesh_with_faces", boom)
+    graph = build_assembly_graph(tmp_path / "Root.CATProduct")
+    record = next(r for r in graph.unresolved if r["kind"] == "unreadable-file")
+    assert error.__name__ in record["detail"]

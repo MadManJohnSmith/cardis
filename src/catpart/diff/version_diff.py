@@ -413,12 +413,12 @@ def _feature_token(name: str) -> str:
 
 
 def _name_span(item) -> tuple[int, int]:
-    return item.offset - 1, item.offset + len(item.name)
+    return item.offset - 1, item.offset + len(item.name.encode("utf-8"))
 
 
 def _value_span(data: bytes, item) -> tuple[int, int]:
     """The ``e6``+f64 span of a parameter item (name span when not found)."""
-    start = item.offset + len(item.name)
+    start = item.offset + len(item.name.encode("utf-8"))
     needle = b"\xe6" + struct.pack("<d", item.value)
     pos = data.find(needle, start, start + 32 + len(needle))
     if pos >= 0:
