@@ -607,6 +607,61 @@ test("Full Integration: VirtualFileCatalog resolution and AssemblyScene coordina
 });
 
 /* -------------------------------------------------------------------------- */
+/* #1300: browser DOM events and isolation                                    */
+/* -------------------------------------------------------------------------- */
+function twoPartProduct() {
+  return {
+    product_name: "Two.CATProduct",
+    instances: ["A.1", "B.1"].map((name) => ({
+      instance_name: name,
+      part_number: name.slice(0, 1),
+      placement_status: STATUS_PLACED,
+      transform: [0, 0, 0, 1, 0, 0, 0],
+    })),
+  };
+}
+
+test("#1300: UI events are real Events where the document has a window", () => {
+  const doc = createMinimalDocument();
+  doc.defaultView = { CustomEvent };
+  const treeContainer = doc.createElement("div");
+  const seen = [];
+  // A browser element refuses a plain object; Node's EventTarget does the same.
+  const real = new EventTarget();
+  treeContainer.dispatchEvent = (ev) => real.dispatchEvent(ev);
+  doc.body.dispatchEvent = (ev) => new EventTarget().dispatchEvent(ev);
+  real.addEventListener("instance-selected", (ev) => seen.push(ev.detail.instanceId));
+  const ui = new AssemblyUI({ document: doc, treeContainer });
+  ui.setAssembly(twoPartProduct(), null);
+  ui.selectInstance("A.1");
+  assert.deepEqual(seen, ["A.1"]);
+});
+
+test("#1300: isolate stays applied when the viewer callback repeats it on the scene", () => {
+  const doc = createMinimalDocument();
+  const scene = new AssemblyScene(null, { applyRootBasis: false });
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer: doc.createElement("div"),
+    scene,
+    // The wiring of site/viewer/viewer.js
+    onIsolateInstance: (id, iso) => scene.isolateInstance(id, iso),
+  });
+  const product = twoPartProduct();
+  for (const rec of product.instances) scene.addInstance(rec);
+  ui.setAssembly(product, null);
+
+  ui.isolateInstance("A.1");
+  assert.equal(scene.getInstance("A.1").visible, true);
+  assert.equal(scene.getInstance("B.1").visible, false);
+
+  ui.isolateInstance("A.1");
+  assert.equal(scene.getInstance("A.1").visible, true);
+  assert.equal(scene.getInstance("B.1").visible, true);
+  assert.equal(scene.isolatedInstanceId, null);
+});
+
+/* -------------------------------------------------------------------------- */
 /* Execute All Tests                                                          */
 /* -------------------------------------------------------------------------- */
 async function run() {

@@ -134,7 +134,8 @@ pub fn walk_chain<'a>(data: &'a [u8], start: usize, end: usize) -> (Vec<PoolItem
                 return (items, false);
             }
             let n = u32::from_le_bytes(data[i + 1..i + 5].try_into().unwrap()) as usize;
-            if n == 0 || i + 5 + n > end {
+            // `i + 5 <= end` holds, so this form cannot overflow on wasm32.
+            if n == 0 || n > end - i - 5 {
                 return (items, false);
             }
             items.push(PoolItem {
