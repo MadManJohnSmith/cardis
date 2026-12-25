@@ -1,7 +1,7 @@
 """Bounds that a face may have and the exact writer refused or wrote wrong.
 
 Each rule comes from one Dev part that wrote no STEP, or a STEP that OCCT
-called invalid (docs/evidence/2026-12-23-dyn-934-last-check.md):
+called invalid (docs/evidence/2026-12-23-dyn-934-face-bounds.md):
 
 * a ball cut by two planes has two holes and no outer bound;
 * a pipe swept along a curve has a ring at each end and no outer bound;

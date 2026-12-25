@@ -61,3 +61,15 @@ def test_build_refuses_two_answers_of_one_arm(tmp_path: Path) -> None:
     raw.write_text(f"base,{sha12},1.0,step,aa\nbase,{sha12},1.0,step,bb\n")
     with pytest.raises(SystemExit, match="2 different results"):
         speed.build(raw)
+
+
+def test_a_named_refusal_may_become_a_step_file_and_nothing_else() -> None:
+    sha12, refusal = next(iter(speed.REFUSED_BEFORE.items()))
+    rows = _csv_rows()
+    (row,) = (row for row in rows if row["sha12"] == sha12)
+    row.update(base_result=refusal, base_step_sha12="")
+    assert speed.check(rows) == []
+    row.update(base_result="unfitted-faces")
+    assert len(speed.check(rows)) == 1
+    row.update(base_result=refusal, head_result="no-closed-shell", head_step_sha12="")
+    assert len(speed.check(rows)) == 1

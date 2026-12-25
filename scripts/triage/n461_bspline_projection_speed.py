@@ -44,7 +44,11 @@ ARMS = ("base", "head")
 CAP_S = 300
 #: Refused parts that write a STEP file at head.  The commits between the two
 #: trees also hold rules that give new answers, not only faster code.
-REFUSED_BEFORE = frozenset({"1a81ce1bc194", "42f48ec172b3", "b03ad04a6ec3"})
+REFUSED_BEFORE = {
+    "1a81ce1bc194": "edge-spline-exceeded",
+    "42f48ec172b3": "corner-refit-shift-exceeded",
+    "b03ad04a6ec3": "edge-spline-exceeded",
+}
 FIELDS = (
     "sample",
     "sha12",
@@ -163,7 +167,7 @@ def check(rows: list[dict]) -> list[str]:
     for row in rows:
         before = (row["base_result"], row["base_step_sha12"])
         after = (row["head_result"], row["head_step_sha12"])
-        gained = row["sha12"] in REFUSED_BEFORE and before[0] != "step" and after[0] == "step"
+        gained = before[0] == REFUSED_BEFORE.get(row["sha12"]) and after[0] == "step"
         if before != after and row["base_result"] != "timeout" and not gained:
             problems.append(f"{row['sha12']}: {before} became {after}")
     return problems

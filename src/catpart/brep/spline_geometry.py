@@ -676,7 +676,7 @@ def _span_seed_nearest(
     point: Point3,
     found: tuple[float, float, float],
     count: int,
-    descend: bool,
+    descend: bool = False,
 ) -> tuple[float, float, float]:
     """Retry a projection from the nearest samples of a per-span scan."""
     u_spans = _domain_spans(patch.u_knots, patch.u_low, patch.u_high)
@@ -768,11 +768,10 @@ def surface_nearest(
     ``span_seeds``, a result farther than ``SPAN_SEED_RETRY_MM`` is
     retried from the ``SPAN_SEED_REFINES`` nearest samples of a scan
     with at least ``SEEDS_PER_SPAN`` steps per knot span, and the closest
-    answer is kept (N-476).
-
-    With ``descend`` too, a result that is still farther goes on with
-    :func:`_descend`.  It is for the question "is this point on the patch?".
-    An edge keeps the shorter search, because its points were chosen with it.
+    answer is kept (N-476).  ``descend`` lets that retry go on with
+    :func:`_descend`.  Only the check of a face against a stored patch asks
+    for it: an edge that lands on another place of the patch can move, and
+    two exact parts were lost that way (#1254).
     """
     patch = _patch(params)
     count = max(3, int(grid))
@@ -789,9 +788,7 @@ def surface_nearest(
     _distance, u, v = best
     u, v, distance = _surface_nearest_once(patch, point, u, v)
     if span_seeds and distance > SPAN_SEED_RETRY_MM:
-        u, v, distance = _span_seed_nearest(
-            patch, point, (distance, u, v), count, descend
-        )
+        u, v, distance = _span_seed_nearest(patch, point, (distance, u, v), count, descend)
     result = (u, v, patch.combine(patch.u_row(u), patch.v_row(v)), distance)
     if len(patch.nearest) >= _NEAREST_CACHE_SIZE:
         patch.nearest.clear()

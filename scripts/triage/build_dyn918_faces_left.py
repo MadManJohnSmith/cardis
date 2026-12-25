@@ -85,7 +85,7 @@ def _distances(data: bytes, points: list) -> Iterator[Callable]:
         if surface_fit._bspline_bbox_hit(points, decoded.bbox, NEAR_MM):
             params = surface_fit._bspline_params(decoded)
             yield lambda point, params=params: surface_nearest(
-                params, point, span_seeds=True
+                params, point, span_seeds=True, descend=True
             )[3]
 
 

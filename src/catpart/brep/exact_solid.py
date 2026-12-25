@@ -5860,7 +5860,10 @@ def build_shell_topology(
             )
         elif face.surface.entity == "SPHERICAL_SURFACE":
             classified = _classify_sphere_loops(
-                loop_topologies, points, face.surface, face.face_id
+                loop_topologies,
+                points,
+                dataclasses.replace(face.surface, same_sense=same_sense),
+                face.face_id,
             )
         elif face.surface.entity == "TOROIDAL_SURFACE":
             classified = _classify_torus_loops(
@@ -6767,12 +6770,6 @@ def _validate_curved_fit(
             distance, _gradient = _bspline_signed_distance_gradient(
                 surface.params, points[vertex], span_seeds=True
             )
-            if abs(distance) > tolerance and "frame" not in surface.params:
-                # Before a refusal, the longer search (dyn-918).
-                nearest = _spline_surface_nearest(
-                    surface.params, points[vertex], span_seeds=True, descend=True
-                )
-                distance = min(abs(distance), nearest[3])
         else:
             distance = _surface_distance(points[vertex], surface)
         worst = max(worst, abs(distance))

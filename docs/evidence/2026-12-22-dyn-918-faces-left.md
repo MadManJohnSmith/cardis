@@ -23,10 +23,9 @@ on a surface of the file always get it?
    both parameters by the longer side of the domain. On a patch 0.08 by 1500, a step across the
    short side can go from border to border and stop there. One or two vertices of a face were then
    0.004 mm to 4 mm "off" a surface that they are on, and the writer said `unsupported-surface`.
-   Now, before the writer refuses a face for that, a damped descent goes on from the starts of the
-   search. Each of its steps ends closer or is not taken, so **a distance can only get smaller**.
-   **Only this check uses it.** A first version used it for the edges too, and lost two exact parts,
-   `7bfee99f85f2` and `f5f7741ebcaa`: a point beside a patch got another nearest border.
+   Now, before a face is refused for that, a damped descent goes on from the starts of the search.
+   Each of its steps ends closer or is not taken. The new point counts only when it is more than
+   1e-4 mm nearer, so **a distance can only get smaller**. An edge does not use it.
 3. **Revolutions.** The file stores a surface of revolution in class `0xd3` of the E5 store
    ([dyn-826](2026-12-15-dyn-826-srf06-revolution-store.md)) and in the framed class `0x2d`. The second
    try reads them now, as a rational B-spline, because Rule 1 does not have
@@ -84,12 +83,18 @@ Lost, 0: none.
 same STEP file byte for byte. `49b5981a0a13` and `505a36f64a44` write another one, and both are
 still `exact_ok`.
 
-**On the `main` of dyn-938, six parts are gained, with the version of this commit.** It is
-`515494d1`, with #1284 and #1291. Six of the twelve are exact there already, by another way:
-`adc0b404f024`, `4436caff13c9`, `6b05e15dfe31`, `9c313c5fc016`, `b0b76dc355b2` and `d4a6712936b0`.
-This change adds `0520840350b4`, `25122b070f39`, `4902c6507a31`, `c631705964eb`, `d696356b0f57` and
-`d9ad440e027b`. The two parts that the first version lost are exact. The table and the comparison of
-the exact parts are the ones of the first version, on `99b6f9d6`.
+**On the `main` of dyn-938, six parts are gained.** It is `515494d1`, with #1284 and #1291. Six
+of the twelve are exact there already, by another way: `adc0b404f024`, `4436caff13c9`,
+`6b05e15dfe31`, `9c313c5fc016`, `b0b76dc355b2` and `d4a6712936b0`. This change adds `0520840350b4`,
+`25122b070f39`, `4902c6507a31`, `c631705964eb`, `d696356b0f57` and `d9ad440e027b`, with the official
+runner and the change of the next paragraph. The table is the one of `99b6f9d6`, and the parts it
+counts are the ones left there.
+
+**Changed after these runs.** On the `main` of dyn-938 two exact parts were lost, `7bfee99f85f2` and
+`f5f7741ebcaa`, with a vertex 0.124 mm away: the descent also moved a point of an edge. They were not
+exact in dyn-930, so the control above does not have them. Now only the check of a face asks for the
+descent (`descend=True`), and both are `exact_ok` again with the official runner. The rows of the
+CSV files are from before that change.
 
 ## What this does not show
 
