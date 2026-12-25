@@ -130,9 +130,9 @@ class HalfBar:
         # A loop of a face with sense -1 is stored from its end to its start.
         for name, sense in steps if own == 1 else reversed(steps):
             ids += [1, self.edges[name]]
-            senses += [1, -1, sense * own]
+            senses += [1, -1, sense]
         loop = self.add(st.LOOP, refs(*ids, surface) + number(len(steps)) + shorts(1, *senses))
-        return self.add(st.FACE, refs(surface, loop) + shorts(own)), outward
+        return self.add(st.FACE, refs(surface, loop) + shorts(own)), outward * own
 
     def shell_of(self, faces, side: int = 1) -> int:
         tail = number(len(faces)) + shorts(side, *(sense for _face, sense in faces), -1)
