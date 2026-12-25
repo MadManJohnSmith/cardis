@@ -133,7 +133,10 @@ pub fn scan_framing_candidates<'a>(data: &'a [u8]) -> Vec<PoolCandidate<'a>> {
             if ln < 8 {
                 continue;
             }
-            let rec_end = h + 1 + ln as usize;
+            // Checked: `usize` has 32 bits on wasm32 and `ln` comes from the file.
+            let Some(rec_end) = (h + 1).checked_add(ln as usize) else {
+                continue;
+            };
             if rec_end > data.len() {
                 continue;
             }
