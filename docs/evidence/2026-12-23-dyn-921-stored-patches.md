@@ -16,9 +16,10 @@ which other refused parts stop for the same reasons?
 
 1. **A false cylinder in the small faces.** A face of two facets has four vertices, and the
    ladder finds a cylinder through any four points. In `614bd5f7e31e` (`M4_Nut`) and
-   `2ec1f479a35e` (`M4_Locknut`) all those faces lie on a stored B-spline patch. The second try of
-   #1202 now asks the stored patches first, for every face that is not flat. The first try does
-   not change. The vertices alone are not enough: the four corners of a flat lid over a trough are
+   `2ec1f479a35e` (`M4_Locknut`) all those faces lie on a stored B-spline patch. When the
+   second try of #1202 is refused, a third one asks the stored patches first, for every face that
+   is not flat. The first two tries do not change: on all Dev, this rule in the second try lost
+   two exact parts (`bfcf8a949ea9`, `df2ef82709e3`). The vertices alone are not enough: the four corners of a flat lid over a trough are
    on the trough too. So no edge of the face can turn more than 90° on the patch, the limit that
    cylinders already have. And when two stored patches pass the vertices and are apart by more
    than twice the tolerance in the middle of an edge or of a facet, this try refuses the part:
@@ -32,18 +33,19 @@ which other refused parts stop for the same reasons?
    and never leaves its segment.
 3. **An edge that slides to the side.** Along a seam between two tangent faces, a projected
    point can move across the edge and still be on both faces. In `f5b90eec19df` (`M3_Nut`) a seam
-   was 0.0123 mm away from its own vertex, and Rule 3 refused the part. Such an edge now takes the
-   line of the patch, or keeps the vertices that are already on both faces. In an edge of two
+   was 0.0123 mm away from its own vertex, and Rule 3 refused the part. In the third try, such an
+   edge takes the line of the patch, or keeps the vertices that are already on both faces. In the
+   other tries it lost two exact parts (`7bfee99f85f2`, `f5f7741ebcaa`). In an edge of two
    vertices, the middle of the chord counts as a vertex when it is on both faces.
 4. **A border that is right and was not accepted.** The border of a stored patch is an exact edge
    of the part, and it was measured again on its own patch. Beside a side that is one point, that
    search stops early and gave up to 0.001 mm for points that are on the patch. The line is now
    measured only on the other face.
 
-No tolerance changes. Step 1 runs in the second try, so after a refusal, or where the first try
-has a fitted arc (#1191). Step 2 runs after the first spline of an edge
+No tolerance changes. Steps 1 and 3 run only in the third try, so never in a part that another try
+writes, and never in one with a fitted arc (#1191). Step 2 runs after the first spline of an edge
 fails, which can happen in a part that is exact today, because an edge has other ways after
-that one. **Steps 2, 3 and 4 can change an edge of
+that one. **Steps 2 and 4 can change an edge of
 a part that is exact today,** and only to a curve that holds the same bound on both faces and
 passes closer to the vertices.
 

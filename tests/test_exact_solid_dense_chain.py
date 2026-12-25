@@ -123,7 +123,9 @@ def test_a_short_edge_of_two_tangent_faces_stays_on_its_chord():
 
 
 def _assert_keeps(left, right, chain, points):
-    curve = es._interpolating_curve(left, right, chain, chain[0], chain[-1])
+    edge = (left, right, chain, chain[0], chain[-1])
+    with es.keep_tangent_edges():
+        curve = es._interpolating_curve(*edge)
     line = {
         "degree": curve.degree,
         "knots": es.expand_knots(curve.knots, curve.multiplicities),

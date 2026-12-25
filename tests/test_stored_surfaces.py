@@ -13,6 +13,7 @@ from pathlib import Path
 import fixtures_gen as gen
 import pytest
 
+from catpart.brep import exact_solid
 from catpart.brep import stored_surfaces as stored
 from catpart.brep.curve_index import IndexedCircle
 from catpart.brep.curves import FAMILY_CIRCLE
@@ -570,6 +571,7 @@ def test_a_stored_patch_goes_before_a_cylinder_through_four_points() -> None:
             ladder,
             tol_mm=1e-3,
             decoded_surfaces=decoded,
+            patches_first=True,
         )
         return fitted[(0, 0)].entity, count
 
@@ -728,11 +730,74 @@ def test_no_later_step_fills_a_face_with_two_stored_patches() -> None:
             decoded_surfaces=decoded,
             stored_surfaces=(),
             store_circle_index=circles,
+            patches_first=True,
         )[0]
 
     assert "B_SPLINE_SURFACE" in emit((patch,)).step_text
+    # A second component that a cap closes: that run keeps the patch too.
+    n = len(vertices)
+    square = ((20.0, 0.0), (22.0, 0.0), (22.0, 2.0), (20.0, 2.0))
+    vertices += [(x, y, z) for z in (1.0, 0.0) for x, y in square]
+    groups.append(FaceGroup(10, 1, ((n + 4, n + 6, n + 5), (n + 4, n + 7, n + 6)), "record"))
+    for i in range(4):
+        a, b = n + i, n + (i + 1) % 4
+        groups.append(FaceGroup(11 + i, 1, ((a, a + 4, b + 4), (a, b + 4, b)), "record"))
+    triangles = [triangle for one in groups for triangle in one.triangles]
+    capped = emit((patch,))
+    assert capped.metadata["rescue_dropped_components"]
+    assert "B_SPLINE_SURFACE" in capped.step_text
     for decoded in ((patch, other), (other, patch)):
         assert emit(decoded).refusal == "unfitted-faces"
+
+
+FIRST, SECOND, THIRD = (None, False, False), (("one",), False, False), (("one",), True, False)
+
+
+@pytest.mark.parametrize(
+    ("records", "refusals", "runs"),
+    [
+        (("one",), (None,), [FIRST]),
+        # What the second run writes stays: the rules of the last one can spoil it.
+        (("one",), ("unfitted-faces", None), [FIRST, SECOND]),
+        (("one",), ("unfitted-faces", "edge-spline-exceeded", None), [FIRST, SECOND, THIRD]),
+        (("one",), ("unfitted-faces", "other", "other"), [FIRST, SECOND, THIRD]),
+        (("one",), ("other",), [FIRST]),
+        # With no stored surface the second run would be the first one again.
+        ((), ("unfitted-faces", None), [FIRST, ((), True, False)]),
+    ],
+)
+@pytest.mark.parametrize("pieces", [0, 1])
+def test_the_patches_go_first_only_after_the_second_run(
+    tmp_path: Path, monkeypatch, records, refusals, runs, pieces: int
+) -> None:
+    emitter = _emitter()
+    seen = []
+
+    def emit(*_args, stored_surfaces=None, patches_first=False, repair_facets=False, **_options):
+        assert exact_solid._KEEP_TANGENT_EDGES.get() is patches_first
+        seen.append((stored_surfaces, patches_first, repair_facets))
+        refusal = None if repair_facets else refusals[len(seen) - 1]
+        export = emitter._refusal(refusal or "none", {"facet_pieces": pieces})
+        return (export if refusal else dataclasses.replace(export, refusal=None)), []
+
+    monkeypatch.setattr(emitter, "export_mesh_with_faces", lambda _data: ({}, [], [], []))
+    monkeypatch.setattr(emitter, "decode_exact_surfaces", lambda *_a, **_k: (object(),))
+    monkeypatch.setattr(emitter, "read_stored_surfaces", lambda *_a, **_k: records)
+    monkeypatch.setattr(emitter, "_emit_from_groups", emit)
+    part = tmp_path / "part.CATPart"
+    part.write_bytes(b"\0" * 16)
+    export = emitter.emit_exact_step(part)[0]
+    if refusals[-1] is None and pieces:  # the facet repair repeats the run that wrote it
+        runs = [*runs, (*runs[-1][:2], True)]
+    assert seen == runs
+    assert export.refusal == (refusals[0] if refusals[-1] else None)
+    assert ("patches_first" in export.metadata) is (runs[-1][1] and not (pieces and not export.refusal))
+
+
+def test_the_rule_of_the_tangent_edges_ends_with_its_block() -> None:
+    with pytest.raises(TimeoutError), exact_solid.keep_tangent_edges():
+        raise TimeoutError
+    assert exact_solid._KEEP_TANGENT_EDGES.get() is False
 
 
 def test_the_normal_of_a_patch_on_a_side_that_is_one_point() -> None:
