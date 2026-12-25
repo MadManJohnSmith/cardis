@@ -322,7 +322,7 @@ def test_a_record_that_cannot_be_read_is_a_refusal(monkeypatch) -> None:
     def broken(_data):
         raise IndexError("short record")
 
-    monkeypatch.setattr(framed_solid, "read_framed_records", broken)
-    export = framed_solid.framed_solid_step(b"", (), ())
+    monkeypatch.setattr(fs, "read_framed_records", broken)
+    export = fs.framed_solid_step(b"", (), ())
     assert export.refusal == "framed-solid: IndexError: short record"
     assert export.step_text == ""
