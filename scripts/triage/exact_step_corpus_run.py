@@ -147,8 +147,13 @@ class UsageError(RuntimeError):
     """Bad CLI/config usage (exit code 2)."""
 
 
-class PartTimeout(TimeoutError):
-    """The emitter exceeded the per-part wall-clock cap."""
+class PartTimeout(BaseException):
+    """The emitter exceeded the per-part wall-clock cap.
+
+    Not an ``Exception``: a step that is allowed to fail, such as the closing
+    of the shells, catches those.  The alarm comes once, so a part whose alarm
+    ended there went on with no cap (#1288).
+    """
 
 
 def _ensure_no_heldout_v2(*values: object) -> None:

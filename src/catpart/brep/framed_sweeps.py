@@ -579,6 +579,48 @@ def _fillet(knots, jets, end: Sequence[float]) -> Fillet | None:
     return Fillet(knots, jets, radius)
 
 
+def open_fillet(payload: bytes) -> Fillet | None:
+    """A fillet whose radius changes, or whose last number is not set.
+
+    Both contact points are as far from the centre at each knot, and the angle
+    between them is the stored one.  So each section is an arc here too.
+    """
+    head = _head(payload)
+    if head is None:
+        return None
+    knots, start = head
+    count = len(knots)
+    if count < 2 or start + 240 * count + 40 > len(payload):
+        return None
+    values = struct.unpack_from(f"<{30 * count}d", payload, start)
+    _low, _high, first, last, _middle = struct.unpack_from("<5d", payload, start + 240 * count)
+    if (
+        not all(map(math.isfinite, (*knots, *values, last)))
+        or any(b <= a for a, b in zip(knots, knots[1:]))
+        or first != 0.0
+        or last <= 0.0
+    ):
+        return None
+    jets = tuple(
+        tuple(
+            tuple(values[10 * (order * count + index) + column] for order in range(3))
+            for column in range(10)
+        )
+        for index in range(count)
+    )
+    for knot in jets:
+        place = [knot[k][0] for k in range(9)]
+        ones = [a - c for a, c in zip(place[:3], place[6:])]
+        others = [b - c for b, c in zip(place[3:6], place[6:])]
+        size, angle = math.hypot(*ones), knot[9][0]
+        if abs(math.hypot(*others) - size) > _LAW_TOL or not 0.0 <= angle < _MAX_ANGLE:
+            return None
+        chord = math.dist(place[:3], place[3:6])
+        if abs(chord - 2.0 * size * math.sin(0.5 * angle)) > _LAW_TOL:
+            return None
+    return Fillet(knots, jets, last)
+
+
 def _payloads(data) -> Iterator[tuple[int, bytes]]:
     """Class and payload of each candidate record of ``CATPrtCont``."""
     for start, end in grid.regions(data):
