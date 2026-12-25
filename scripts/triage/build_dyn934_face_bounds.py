@@ -6,7 +6,7 @@ at one of the refusals of #1282, and writes the parts where a rule acts, as a
 manifest for ``exact_step_corpus_run.py``, with the rules in ``rules``.
 
 ``--from-run TOUCHED.csv RUN.jsonl`` joins that list and the official runner's
-output with the official run before (dyn-930) into ``PARTS``.
+output with the official run before (dyn-936) into ``PARTS``.
 
 Run::
 
@@ -32,7 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "docs/evidence/data"
 NOTE = ROOT / "docs/evidence/2026-12-23-dyn-934-face-bounds.md"
 PARTS = DATA / "dyn-934-parts.csv"
-OFFICIAL = DATA / "dyn930-dev-parts.csv"
+OFFICIAL = DATA / "dyn936-dev-parts.csv"
 MANIFEST = ROOT / "manifests/corpus-manifest.csv"
 BEGIN = "<!-- dyn-934:result-table:begin (written by the builder from the CSV; do not edit) -->"
 END = "<!-- dyn-934:result-table:end -->"
