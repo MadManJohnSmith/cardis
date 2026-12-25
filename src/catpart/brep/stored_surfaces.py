@@ -536,7 +536,16 @@ def _stored_patch(
     ]
     for other in others:
         rival = _Patch(other.params)
-        if any(rival.nearest(point)[3] > 2.0 * tol_mm for point in inside):
+        same = 0
+        for point in inside:
+            _u, _v, foot, distance = rival.nearest(point)
+            if distance <= 2.0 * tol_mm:
+                same += 1
+            # A file stores one surface trimmed and extended.  Past the side of
+            # the trimmed one, its nearest point is that side, on both of them.
+            elif patch.nearest(foot)[3] > 2.0 * tol_mm:
+                raise TwoPatches("two stored patches pass the vertices of a face")
+        if not same:
             raise TwoPatches("two stored patches pass the vertices of a face")
     return best
 

@@ -893,3 +893,46 @@ def test_a_stored_surface_goes_before_a_fitted_arc(
     assert ("decoded" in walls[1]) is (kept == "decoded")
     assert ("stored_surface_groups" in export.metadata) is (kept == "decoded")
     assert "first_refusal" not in export.metadata
+
+
+def _bent_patch(low: float, high: float, lift: float = 0.0) -> DecodedBSplineSurface:
+    """x = s, y = t + s (2 - s) / 10, z = s t / 10, for s and t between two limits."""
+    _vertices, _group, patch = _thread_patch()
+    side = [((3 - i) * low + i * high) / 3 for i in range(4)]
+    # The control values of s * s, from the products of the three ends of each.
+    ends = [[low] * (3 - i) + [high] * i for i in range(4)]
+    square = [(a * b + a * c + b * c) / 3 for a, b, c in ends]
+    return dataclasses.replace(
+        patch,
+        control_points=tuple(
+            tuple(
+                (s, t + 0.2 * s - 0.1 * ss, 0.1 * s * t + lift * (i in (1, 2) and j in (1, 2)))
+                for j, t in enumerate(side)
+            )
+            for i, (s, ss) in enumerate(zip(side, square))
+        ),
+        bbox=(-9.0, 9.0, -9.0, 9.0, -9.0, 9.0),
+    )
+
+
+@pytest.mark.parametrize("turned", [False, True])
+def test_a_patch_that_is_stored_trimmed_and_extended_is_one(turned: bool) -> None:
+    """The middle of a chord can be past the side of the trimmed copy (#1238)."""
+    vertices = tuple((s, t + 0.2 * s - 0.1 * s * s, 0.1 * s * t) for s, t in (
+        (0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)
+    ))
+    group = FaceGroup(0, 0, ((0, 1, 2), (0, 2, 3)), "record")
+    # The extended copy is the best one by a hair, so its points are the ones to
+    # look for on the trimmed copy.
+    trimmed = _bent_patch(0.0, 2.0)
+    trimmed = dataclasses.replace(
+        trimmed,
+        control_points=tuple(
+            tuple((x, y, z + 1e-5) for x, y, z in row) for row in trimmed.control_points
+        ),
+    )
+    copies = (trimmed, _bent_patch(-1.0, 3.0))
+    assert stored._stored_patch(vertices, group, copies[:: -1 if turned else 1], 1e-3)
+    other = (trimmed, _bent_patch(0.0, 2.0, lift=0.3))
+    with pytest.raises(stored.TwoPatches):
+        stored._stored_patch(vertices, group, other[:: -1 if turned else 1], 1e-3)
