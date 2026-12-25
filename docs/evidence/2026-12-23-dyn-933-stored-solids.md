@@ -91,9 +91,9 @@ can count in a run on all Dev**.
 
 The other 85 files:
 
-- **32 have a vertex of the mesh too far away.** In 27 [derived: rows `rule3` with a
-  distance from 0.001 to 0.02] it is 0.0011 to 0.0103 mm, in the ones that I looked at
-  on the edge of a fillet. In 5 it is more than 3 mm.
+- **32 have a vertex of the mesh too far away.** In 5 it is more than 3 mm.
+  In the others it is 0.0011 to 0.0103 mm, in the ones that I looked at on the edge
+  of a fillet.
 - **11 differ in the volume only.**
 - **21 end the worker of the validator**, by its time limit or a crash.
 - **21 are not valid for OCCT.** 20 of them have the letters that are 0.001 mm
