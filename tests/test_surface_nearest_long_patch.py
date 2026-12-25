@@ -57,7 +57,10 @@ def test_a_point_of_the_patch_is_on_the_patch(
     u_middle: float, v_middle: tuple[float, float], wave: float
 ) -> None:
     params = _sheet(u_middle, v_middle, wave)
-    far = [sg.surface_nearest(params, p, span_seeds=True)[3] for p in _points(params)]
+    far = [
+        sg.surface_nearest(params, p, span_seeds=True, descend=True)[3]
+        for p in _points(params)
+    ]
     assert max(far) <= sg.SPAN_SEED_RETRY_MM
 
 
@@ -65,10 +68,14 @@ def test_the_descent_never_ends_farther(monkeypatch: pytest.MonkeyPatch) -> None
     params = _sheet(0.04, (700.0, 710.0), 100.0)
     # Half of the points are on the sheet and half are 3 mm from one that is.
     points = [(x + 3.0 * (k % 2), y, z) for k, (x, y, z) in enumerate(_points(params))]
-    after = [sg.surface_nearest(params, p, span_seeds=True)[3] for p in points]
+    after = [
+        sg.surface_nearest(params, p, span_seeds=True, descend=True)[3] for p in points
+    ]
     monkeypatch.setattr(sg, "_descend", lambda patch, point, found: found)
     sg._patches.clear()
-    before = [sg.surface_nearest(params, p, span_seeds=True)[3] for p in points]
+    before = [
+        sg.surface_nearest(params, p, span_seeds=True, descend=True)[3] for p in points
+    ]
     sg._patches.clear()
     assert all(a <= b for a, b in zip(after, before))
     assert sum(b - a > 1.0 for a, b in zip(after, before)) >= 5
@@ -78,7 +85,9 @@ def test_the_result_is_the_distance_to_the_point_it_gives() -> None:
     params = _sheet(0.01, (700.0, 710.0), 100.0)
     for point in _points(params)[::7]:
         moved = (point[0], point[1] + 1.0, point[2] - 2.0)
-        u, v, on, distance = sg.surface_nearest(params, moved, span_seeds=True)
+        u, v, on, distance = sg.surface_nearest(
+            params, moved, span_seeds=True, descend=True
+        )
         assert 0.0 <= u <= WIDTH and 0.0 <= v <= LENGTH
         assert on == sg.surface_evaluate(params, u, v)
         assert distance == pytest.approx(math.dist(on, moved), abs=1e-12)
