@@ -119,7 +119,7 @@ runner exited, the preflight wrapper validated all 1,381 payload hashes, the
 complete manifest-ordered JSONL, source hashes, validator/emitter selection,
 OCP version, and selftests. It then resumed the complete JSONL as a no-op and
 reconfirmed 530/1,381. A new run must use
-`scripts/triage/run_exact_step_dyn938_dev.py --mode fresh` with a new run
+`scripts/triage/run_exact_step_dyn939_dev.py --mode fresh` with a new run
 directory (or a wrapper re-pinned to the sources of the day: the dyn-125
 wrapper refuses the current sources). The wrapper verifies payload hashes,
 manifest-ordered resume coverage, Rule 3 tolerance coverage, the authoritative

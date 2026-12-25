@@ -90,6 +90,8 @@ def check() -> int:
             failures.append(f"{row['sha256'][:12]}: columns disagree")
         if row["sha256"] in parts and row["n_solids"] != parts[row["sha256"]]["n_solids"]:
             failures.append(f"{row['sha256'][:12]}: n_solids differs from the run")
+        if row["road"] not in {"mesh", "stored_solids", "framed_solids"}:
+            failures.append(f"{row['sha256'][:12]}: unexpected road {row['road']!r}")
         if row["road"] == "mesh" and row["mesh_components"] != row["n_solids"]:
             failures.append(f"{row['sha256'][:12]}: mesh_components differs from n_solids")
         if row["road"] != "mesh" and caps:
