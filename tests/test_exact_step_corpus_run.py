@@ -342,6 +342,37 @@ def test_part_timeout_is_a_taxonomy_cause(tmp_path):
     assert ("error", "timeout", "1") in [tuple(row[:3]) for row in taxonomy[1:]]
 
 
+def test_a_step_that_may_fail_does_not_end_the_part_timeout(tmp_path, monkeypatch):
+    """#1288: the closing of the shells catches every ``Exception``."""
+    from catpart.brep import shell_closure
+    from catpart.brep.exact_types import FaceGroup
+
+    vertices = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
+    group = FaceGroup(face_id=0, component_id=0, triangles=((0, 1, 2),), provenance="record")
+    module = _load_runner()
+    cfg, _ = _write_mini_corpus(tmp_path, ["slow"])
+    ok_emitter = _scripted_emitter()
+    monkeypatch.setattr(
+        shell_closure, "_close_shells_inner", lambda *_args, **_options: time.sleep(5.0)
+    )
+
+    def emit(path):
+        shell_closure.close_shells(vertices, [group])
+        return ok_emitter(path)
+
+    module.run_corpus(
+        module.replace(
+            cfg,
+            emitter=emit,
+            part_timeout_s=0.1,
+            validator_factory=_make_validator(_respond_ok)[0],
+        )
+    )
+    (row,) = _read_rows(cfg.out_jsonl)
+    assert row["refusal"] == "timeout: emitter exceeded 0.1s"
+    assert row["emit_ms"] < 2000.0
+
+
 def test_rule3_failure_row_and_taxonomy_cause(tmp_path):
     module = _load_runner()
     cfg, _ = _write_mini_corpus(tmp_path, ["p1"])
