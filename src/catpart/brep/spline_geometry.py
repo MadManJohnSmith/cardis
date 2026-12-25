@@ -39,6 +39,7 @@ __all__ = [
     "surface_derivatives",
     "surface_evaluate",
     "surface_nearest",
+    "surface_normal",
 ]
 
 Point2 = tuple[float, float]
@@ -784,3 +785,37 @@ def surface_nearest(
         patch.nearest.clear()
     patch.nearest[key] = result
     return result
+
+
+#: A side of a patch is one point when it is this much shorter than the other
+#: lane, and its normal is taken this share of the way to the middle.
+SINGULAR_RATIO = 1e-6
+SINGULAR_STEP = 1e-3
+
+
+def surface_normal(params: dict, u: float, v: float) -> Point3 | None:
+    """The unit normal of a patch, also on a side that is one point.
+
+    A fillet between two walls that meet ends in a corner: its last section has
+    no length.  There one of the two derivatives is rounding noise, and the
+    normal is the one just inside the patch.
+    """
+    lanes = [params[f"{lane}_knots"] for lane in "uv"]
+    derivatives = surface_derivatives(params, u, v)
+    lengths = sorted(
+        math.sqrt(_dot(derivative, derivative)) * (float(lane[-1]) - float(lane[0]))
+        for derivative, lane in zip(derivatives, lanes)
+    )
+    if lengths[0] <= SINGULAR_RATIO * lengths[1]:
+        u, v = (
+            at + SINGULAR_STEP * (0.5 * (float(lane[0]) + float(lane[-1])) - at)
+            for at, lane in zip((u, v), lanes)
+        )
+        derivatives = surface_derivatives(params, u, v)
+    (ax, ay, az), (bx, by, bz) = derivatives
+    cross = (ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx)
+    length = math.sqrt(_dot(cross, cross))
+    # No lower limit: with a wide knot range a good normal starts very short.
+    if length == 0.0 or not math.isfinite(length):
+        return None
+    return (cross[0] / length, cross[1] / length, cross[2] / length)

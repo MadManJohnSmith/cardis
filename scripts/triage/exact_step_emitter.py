@@ -61,7 +61,7 @@ from typing import Any, Iterable, Sequence
 
 from catpart.brep import exact_solid
 from catpart.brep.curve_index import extract_store_curves
-from catpart.brep.exact_solid import ExactSolidError
+from catpart.brep.exact_solid import ExactSolidError, keep_tangent_edges
 from catpart.brep.exact_types import (
     ALLOWED_ENTITIES,
     ExactStepExport,
@@ -78,6 +78,7 @@ from catpart.brep.stored_revolutions import read_stored_revolutions
 from catpart.brep.stored_spindles import read_stored_spindles
 from catpart.brep.stored_surfaces import (
     StoredSurface,
+    TwoPatches,
     read_stored_surfaces,
     refine_with_stored_surfaces,
 )
@@ -399,9 +400,10 @@ def _emit_from_groups(
     decoded_error: str | None = None,
     store_circles: Sequence[tuple[Sequence[float], float]] = (),
     store_circle_index: Sequence[object] = (),
-    stored_surfaces: Sequence[StoredSurface] = (),
+    stored_surfaces: Sequence[StoredSurface] | None = None,
     e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ()),
     repair_facets: bool = False,
+    patches_first: bool = False,
 ) -> tuple[ExactStepExport, list[Triangle]]:
     """Fit, re-index and render already-exported mesh geometry.
 
@@ -527,6 +529,7 @@ def _emit_from_groups(
                 refine_face_groups,
                 decoded_surfaces=decoded,
                 tol_mm=tol_mm,
+                patches_first=patches_first,
                 merge_cosurface=merge_cosurface,
                 rule1_only=True,
             )
@@ -534,10 +537,13 @@ def _emit_from_groups(
             # The runner's per-part cap (cp-07c) must stay a timeout row, not
             # be folded into the structured refusal taxonomy by this catch.
             raise
+        except TwoPatches as exc:
+            # Before the steps below, which give a face without a surface a fitted one.
+            return _refusal("unfitted-faces", {**base, "detail": str(exc)}), final_triangles
         except Exception as exc:  # noqa: BLE001 - a fit defect is a refusal, not a crash
             return _refusal(f"fit-failed:{type(exc).__name__}: {exc}", base), final_triangles
         base["refined_group_count"] = len(refined)
-        if stored_surfaces:
+        if stored_surfaces is not None:
             base["stored_surface_groups"] = stored_count
 
         if absorb_slivers_enabled:
@@ -690,6 +696,7 @@ def _emit_from_groups(
                     stored_surfaces=stored_surfaces,
                     e5_surfaces=e5_surfaces,
                     repair_facets=repair_facets,
+                    patches_first=patches_first,
                 )
                 if capped.refusal is None:
                     return (
@@ -748,7 +755,9 @@ def emit_exact_step(
     :data:`STORED_SURFACE_RETRY`, or when a wall got a fitted arc
     (:func:`refit_walls`, #1191).  The second result counts only when it is
     not a refusal, and the metadata says how it ended; the A/B arm ``emit_exact_step_no_stored_surfaces`` turns
-    it off.
+    it off.  When it is refused, a last run takes the
+    stored B-spline patches before any fit, and keeps the edges between tangent
+    faces on their vertices (#1238).
     ``use_facet_repair`` (default on, #1217) runs a part that has facets on a
     stored curved surface once more, with one face for each region of them.
     The first result stays when the writer refuses the second; the A/B arm
@@ -817,11 +826,15 @@ def emit_exact_step(
         if data is not None:
             data.close()
 
+    def emit_once(**options: Any) -> tuple[ExactStepExport, list[Triangle]]:
+        with keep_tangent_edges(options.get("patches_first", False)):
+            return _emit_from_groups(**options)
+
     emit = functools.partial(
-        _emit_from_groups,
-        vertices,
-        triangles,
-        groups,
+        emit_once,
+        vertices=vertices,
+        triangles=triangles,
+        groups=groups,
         merge_cosurface=merge_cosurface,
         tol_mm=tol_mm,
         header_name=header_name,
@@ -842,14 +855,24 @@ def emit_exact_step(
     arcs = export.refusal is None and any(
         export.metadata.get(key, {}).get("groups_replaced") for key in ("wall_fit", "wall_refit")
     )
-    if stored_surfaces and (arcs or export.refusal in STORED_SURFACE_RETRY):
-        again, again_triangles = emit(stored_surfaces=stored_surfaces)
+    exact = use_stored_surfaces and (stored_surfaces or decoded)
+    if (arcs and stored_surfaces) or (exact and export.refusal in STORED_SURFACE_RETRY):
+        options: dict[str, Any] = {"stored_surfaces": stored_surfaces}
+        # With no stored surface it is the first try again.
+        again, again_triangles = emit(**options) if stored_surfaces else (export, triangle_list)
+        if decoded and not arcs and again.refusal is not None:
+            # Only now: these rules can spoil a part that the second try writes (#1291).
+            options["patches_first"] = True
+            second = {"second_refusal": again.refusal} if stored_surfaces else {}
+            again, again_triangles = emit(**options)
+            again = _with_metadata(again, {"patches_first": True, **second})
         if again.refusal is None and (not arcs or again.metadata.get("stored_surface_groups")):
-            retry["stored_surfaces"] = stored_surfaces
+            retry = options
             export = again if arcs else _with_metadata(again, {"first_refusal": export.refusal})
             triangle_list = again_triangles
         elif not arcs:
-            export = _with_metadata(export, {"stored_surface_retry": again.refusal})
+            kept = {k: v for k, v in again.metadata.items() if k in ("patches_first", "second_refusal")}
+            export = _with_metadata(export, {"stored_surface_retry": again.refusal, **kept})
     if export.refusal is None and (export.metadata or {}).get("facet_pieces"):
         again, again_triangles = emit(repair_facets=True, **retry)
         error = (again.metadata or {}).get("facet_error")
