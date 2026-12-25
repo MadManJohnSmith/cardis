@@ -32,9 +32,9 @@ python scripts/triage/n461_bspline_projection_speed.py --check
 <!-- dyn-893:result-table:begin (written by the builder from the CSV; do not edit) -->
 | Sample | Parts | Timeouts before | Timeouts after | CPU s before | CPU s after | Same result | Other result |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `dyn-143` | 5 | 5 | 5 | 1492 | 1493 | 5 | 0 |
-| `timeouts` | 30 | 24 | 14 | 8400 | 5789 | 17 | 13 |
-| `speed-timing-50` | 49 | 0 | 0 | 851 | 852 | 49 | 0 |
+| `dyn-143` | 5 | 5 | 5 | 1492 [derived: sum of base_cpu_s] | 1493 [derived: sum of head_cpu_s] | 5 | 0 [derived: 5 - 5] |
+| `timeouts` | 30 | 24 | 14 | 8400 [derived: sum of base_cpu_s] | 5789 [derived: sum of head_cpu_s] | 17 | 13 [derived: 30 - 17] |
+| `speed-timing-50` | 49 | 0 | 0 | 851 [derived: sum of base_cpu_s] | 852 [derived: sum of head_cpu_s] | 49 | 0 [derived: 49 - 49] |
 <!-- dyn-893:result-table:end -->
 
 - **The common part does not get faster.** The time of `speed-timing-50` is the
