@@ -19,19 +19,19 @@ ADR-0007). `src/catpart/brep/` has no Rust twin.
 | Rule | Parts where it acts | Exact before | Exact after | Lost |
 |---|---|---|---|---|
 | a sphere with only holes | 1 | 0 | 1 | 0 |
-| a tube with a ring at each end | 6 | 4 | 6 | 0 |
+| a tube with a ring at each end | 6 | 5 | 6 | 0 |
 | a circle that touches a border | 4 | 3 | 4 | 0 |
-| a cylinder with a rim in two halves | 35 | 32 | 33 | 0 |
+| a cylinder with a rim in two halves | 40 | 36 | 39 | 0 |
 | a corner of one flat side in pieces | 1 | 0 | 1 | 0 |
-| **all** | 47 | 39 | 45 | 0 |
+| **all** | 52 | 44 | 51 | 0 |
 <!-- dyn-934:result-table:end -->
 
-"Before" is the official run (dyn-930, `main` at `06db4053`). "After" is `main`
-at `99b6f9d6` with this change, with the same runner and its Rules 1 to 3.
+"Before" is the official run (dyn-936, `main` at `8fbe223d`). "After" is `main`
+at `515494d1` with this change, with the same runner and its Rules 1 to 3.
 
-The table has six gains, and one is not from this change: `b1984dff1fe4` is
-exact on `main` since #1271 (nine joined PRs). The two parts that are not exact,
-`7e4cccc888d7` and `84cbee894d09`, fail Rule 3 before and after.
+Two of the gains in the table are not from this change: `7e4cccc888d7` and
+`e3d0bbc7e51b` are exact on `main` since #1291 (nut threads and tangent fillets).
+The one part that is not exact, `84cbee894d09`, fails Rule 3 before and after.
 
 ## The five rules
 
@@ -74,27 +74,29 @@ budget, so it stays.
 
 ## The other parts of the list
 
-These were in the same list, and nothing here fixes them.
+These were in the same list, and nothing here changes them.
 
-| Part | Why it still fails |
+| Part | State |
 |---|---|
 | `62aa3a4f2d11`, `ceee84085a19` | one or two loose flat sheets beside the solid, and the volume check counts them |
 | `545707b9871a` | two closed bodies, and three open sheets that are not written |
 | `346091a9dfba` | 240 planes, and the volume misses the limit by less than one percent |
 | `c56ec82ab9b4` | two vertices of a rim are on the chord of the mesh and not on the arc, 0.011 mm inside |
-| `e3e2c140c9f0` | a vertex is 1.53 mm off the solid; not studied |
+| `e3e2c140c9f0` | it does not fail any more: #1291 (tangent fillets) made it exact |
 | `0a769a61cfbc` | an opening that is tangent to both rims of its cylinder. A more exact curve does not help: OCCT refuses the wire also with a curve that is 1e-6 mm off |
 
 ## Method
 
 `scripts/triage/build_dyn934_face_bounds.py --touched` renders each Dev part that
-was exact in dyn-930, or that stopped at one of these checks, and writes the
+was exact in dyn-936, or that stopped at one of these checks, and writes the
 parts where a rule acts. The official runner reads that list. The parts with
 other refusals stop before these rules.
 
-This machine has 885 of the 919 Dev parts of that kind. The other 34 are in a
+This machine has 950 of the 988 Dev parts of that kind. The other 38 are in a
 public repository that is not there any more, so they did not run here. The next
-official run covers them.
+official run covers them. The list was made on `main` at `0ad7143f`. The parts
+that #1291 changed were rendered again after it, and one of them came in,
+`e3d0bbc7e51b`.
 
 ```sh
 python scripts/triage/build_dyn934_face_bounds.py --corpus-root DIR --touched OUT.csv
