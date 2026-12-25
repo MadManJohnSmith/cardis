@@ -10,7 +10,8 @@ share a module or a cache::
     python scripts/triage/n461_bspline_projection_speed.py --jobs 2 > jobs.txt
     xargs -P 8 -L 1 python scripts/triage/n461_bspline_projection_speed.py \\
         --corpus-root DIR --base BASE_TREE --head HEAD_TREE --measure < jobs.txt > rows.csv
-    python scripts/triage/n461_bspline_projection_speed.py --build rows.csv
+    python scripts/triage/n461_bspline_projection_speed.py \\
+        --build docs/evidence/data/dyn-893-n461-timing-rows.csv
     python scripts/triage/n461_bspline_projection_speed.py --check    # no corpus
 
 ``--build`` keeps the median CPU time of the repeats and writes the CSV and the
@@ -41,6 +42,9 @@ DYN143 = ("086a4effaab7", "13bb5c0c4961", "34aebc45ad63", "41e4f9c9cd83", "4d1b6
 SAMPLES = ("dyn-143", "timeouts", "speed-timing-50")
 ARMS = ("base", "head")
 CAP_S = 300
+#: Refused parts that write a STEP file at head.  The commits between the two
+#: trees also hold rules that give new answers, not only faster code.
+REFUSED_BEFORE = frozenset({"1a81ce1bc194", "42f48ec172b3", "b03ad04a6ec3"})
 FIELDS = (
     "sample",
     "sha12",
@@ -148,14 +152,15 @@ def table(rows: list[dict]) -> str:
 
 
 def check(rows: list[dict]) -> list[str]:
-    """What the change promises: only a timeout may turn into something else."""
+    """Only a timeout, or a named refusal that became a STEP file, may change."""
     problems = []
     if {row["sha12"]: row["sample"] for row in rows} != sample_parts():
         problems.append("the CSV does not hold the parts of the three samples")
     for row in rows:
         before = (row["base_result"], row["base_step_sha12"])
         after = (row["head_result"], row["head_step_sha12"])
-        if before != after and row["base_result"] != "timeout":
+        gained = row["sha12"] in REFUSED_BEFORE and before[0] != "step" and after[0] == "step"
+        if before != after and row["base_result"] != "timeout" and not gained:
             problems.append(f"{row['sha12']}: {before} became {after}")
     return problems
 
