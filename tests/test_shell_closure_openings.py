@@ -7,10 +7,12 @@ got its own caps, and the hole became a second solid inside the first one.
 
 from __future__ import annotations
 
+import math
 import random
 
 import pytest
 
+from catpart.brep import shell_closure
 from catpart.brep.exact_solid import extract_closed_components
 from catpart.brep.exact_types import FaceGroup
 from catpart.brep.shell_closure import close_shells
@@ -281,3 +283,105 @@ def test_a_pin_through_another_body_gets_its_cap() -> None:
     pin = _walls(vertices, _square(4, 4, 1), -5.0, 9.0, floor=True)
     _groups, _result, volumes = _close(vertices, [block, pin])
     assert sorted(volumes) == pytest.approx([14.0, 400.0])
+
+
+def _cups(seed: int) -> tuple[list[Point], list[tuple[int, Triangle]]]:
+    """Four cones of 1e-4 mm with their open ends at one point, tilted apart."""
+    rnd = random.Random(seed)
+    vertices: list[Point] = []
+    flat: list[tuple[int, Triangle]] = []
+    turns = [0.5 * math.pi * k + rnd.uniform(-0.2, 0.2) for k in range(4)]
+    for k, turn in enumerate(turns):
+        tilt = rnd.uniform(0.9, 1.45)
+        normal = (
+            math.sin(tilt) * math.cos(turn),
+            math.sin(tilt) * math.sin(turn),
+            math.cos(tilt) * (1 if k % 2 else -1),
+        )
+        u, v = shell_closure._plane_basis(normal)
+        half = 1e-4 * rnd.uniform(0.5, 1.0), 1e-4 * rnd.uniform(0.5, 1.0)
+        base = len(vertices)
+        for i in range(8):
+            x, y = half[0] * math.cos(i * math.pi / 4), half[1] * math.sin(i * math.pi / 4)
+            vertices.append(tuple(x * p + y * q for p, q in zip(u, v)))
+        vertices.append(tuple(-3e-3 * n for n in normal))
+        ahead = rnd.random() < 0.5
+        for i in range(8):
+            a, b = base + i, base + (i + 1) % 8
+            flat.append((k, (a, b, base + 8) if ahead else (b, a, base + 8)))
+    return vertices, flat
+
+
+def test_small_loops_that_hold_one_another_end() -> None:
+    # Each loop is within 1e-3 mm of the plane of the others, and with seed 88
+    # each one was inside another one: the walk to the outermost had no end.
+    vertices, flat = _cups(88)
+    assert shell_closure._caps_with_openings(vertices, flat, 1e-3) == []
+
+
+def test_a_small_loop_that_crosses_the_plane_is_no_opening() -> None:
+    vertices: list[Point] = []
+    plate = _walls(vertices, _square(0, 0, 10), 0.0, 4.0)
+    base, size, tilt = len(vertices), 4e-4, math.radians(80.0)
+    for x, y in [(0, 0), (1, 0), (1, 1), (0, 1)]:
+        vertices.append(
+            (5 + size * x, 5 + size * y * math.cos(tilt), 4 + size * y * math.sin(tilt))
+        )
+    vertices.append((5.0, 5.0, 2.0))
+    cup = [(base + (i + 1) % 4, base + i, base + 4) for i in range(4)]
+    for part in (cup, [(b, a, c) for a, b, c in cup]):
+        flat = [*((0, triangle) for triangle in plate), *((1, triangle) for triangle in part)]
+        assert shell_closure._caps_with_openings(vertices, flat, 1e-3) == []
+
+
+def test_a_hole_wall_one_float32_step_out_is_still_inside() -> None:
+    """The outline is concave, so no cap joins them, and the wall is no solid."""
+    vertices: list[Point] = []
+    outline = [(0.0, 0.0), (1000.0, 0.0), (1000.0, 1000.0), (500.0, 200.0), (0.0, 1000.0)]
+    hole = [(100.0, 100.0), (900.0, 100.0), (900.0, 600.0), (100.0, 600.0)]
+    step = 1000.0 * 2.0**-23
+    parts = [
+        _walls(vertices, outline, 0.0, 1000.0),
+        _walls(vertices, hole, -step, 1000.0 + step, inward=True),
+    ]
+    groups = tuple(
+        FaceGroup(face_id=k, component_id=k, triangles=tuple(part), provenance="record")
+        for k, part in enumerate(parts)
+    )
+    result = close_shells(vertices, groups, allow_planar_caps=True, tol_mm=1e-6)
+    assert result.face_groups == groups
+
+
+@pytest.mark.parametrize("wall_first", [False, True])
+@pytest.mark.parametrize("low", [1000.0, 2000.0, -2000.0])
+def test_far_from_the_origin_a_hole_wall_is_no_second_solid(low: float, wall_first: bool) -> None:
+    """The float32 step grows with the coordinate, and not with the part (#1293)."""
+    vertices: list[Point] = []
+    step = 2.0 ** (math.floor(math.log2(abs(low))) - 23)
+    parts = [
+        _walls(vertices, _square(0, 0, 10), low, low + 4.0),
+        _walls(vertices, _square(1, 1, 2), low - 2 * step, low + 4.0 + 2 * step, inward=True),
+    ]
+    groups, result, _volumes = _close(vertices, parts[::-1] if wall_first else parts)
+    assert result.face_groups == groups
+
+
+def test_the_solid_is_outward_without_the_orientation_step() -> None:
+    vertices: list[Point] = []
+    parts = [
+        _walls(vertices, _square(0, 0, 10), 0.0, 4.0),
+        _walls(vertices, _square(1, 1, 2), 0.0, 4.0, inward=True),
+    ]
+    groups = tuple(
+        FaceGroup(
+            face_id=k,
+            component_id=k,
+            triangles=tuple((a, c, b) for a, b, c in part),
+            provenance="record",
+        )
+        for k, part in enumerate(parts)
+    )
+    result = close_shells(vertices, groups, allow_planar_caps=True, enable_orientation=False)
+    (solid,) = extract_closed_components(result.vertices, result.face_groups).solids
+    assert solid.outer.signed_volume == pytest.approx(384.0)
+    assert len(result.planar_caps) == 2

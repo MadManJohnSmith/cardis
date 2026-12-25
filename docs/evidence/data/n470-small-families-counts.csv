@@ -1,0 +1,28 @@
+count,name,parts
+parts,cone-apex-degenerate,6
+exact_ok,cone-apex-degenerate,6
+same cause,cone-apex-degenerate,0
+parts,shell-non-manifold,7
+exact_ok,shell-non-manifold,5
+same cause,shell-non-manifold,0
+parts,sphere-pole-degenerate,2
+exact_ok,sphere-pole-degenerate,2
+same cause,sphere-pole-degenerate,0
+parts,face-degenerate-triangle,1
+exact_ok,face-degenerate-triangle,0
+same cause,face-degenerate-triangle,0
+parts,loop-role-undecided,11
+exact_ok,loop-role-undecided,5
+same cause,loop-role-undecided,1
+parts,unsupported-surface,26
+exact_ok,unsupported-surface,1
+same cause,unsupported-surface,13
+parts,all,53
+exact_ok,all,19
+same cause,all,14
+cause now,unsupported-surface,13
+cause now,edge-spline-exceeded,9
+cause now,timeout,6
+cause now,unfitted-faces,3
+cause now,corner-refit-shift-exceeded,2
+cause now,loop-role-undecided,1

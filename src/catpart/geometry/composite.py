@@ -233,9 +233,11 @@ from __future__ import annotations
 
 import bisect
 import dataclasses
+import heapq
 import itertools
 import math
 import os
+import re
 import struct
 
 from catpart.geometry.errors import ExportError
@@ -252,7 +254,7 @@ from catpart.geometry.facets import (
     read_counts,
 )
 from catpart.geometry import mesh
-from catpart.geometry.mesh import EdgeGuard, loop_area, mesh_area
+from catpart.geometry.mesh import EdgeGuard, edge_key, edge_uses, loop_area, mesh_area
 from catpart.geometry.vote import (
     WidthCandidate,
     dup_pin_map as _dup_pin_map,
@@ -900,6 +902,31 @@ def parse_strip_records(data, lo: int, hi: int, element_count: int, elements=Non
         # exception-admitted record ends past ``nxt``, so later in-span
         # walk positions must skip.
         accepted_end = end
+    if element_count is not None:
+        # #1275: a record of the list ends where the next one starts, and no list
+        # closes between two of them. If not, one can be of another store, or
+        # read at the wrong width, and the list of the file tells. It tells too
+        # when a wider reading of a record ends where another one can start.
+        spans = _short_record_spans(data, lo, hi, out)
+        counted = None
+        if any(
+            RECORD_START_RE.match(data, end, hi) is None
+            or LIST_END_RE.search(data, end, start) is not None
+            for (_, end), (start, _) in itertools.pairwise(spans)
+        ) or not any(
+            pattern.match(data, end, hi)
+            for _start, end in spans[-1:]
+            for pattern in (RECORD_START_RE, LIST_END_RE)
+        ) or any(
+            RECORD_START_RE.match(data, end + more * len(record[4]), hi)
+            or LIST_END_RE.match(data, end + more * len(record[4]), hi)
+            for record, (_, end) in zip(out, spans, strict=True)
+            for more in range(1, (3 if element_count > 65_535 else 2) - record[5] + 1)
+        ):
+            counted = _records_counted(data, lo, hi, spans, element_count)
+        if counted is not None:
+            listed = {(record.offset, record.end) for record in counted}
+            out = [record for record, span in zip(out, spans, strict=True) if span in listed]
     return out, len(hdrs)
 
 
@@ -1123,6 +1150,181 @@ def _parse_escaped_extended_records(data, lo, hi, hdrs, element_count, elements,
     return records, tried
 
 
+def _readings_at(data, o: int, stop: int, element_count: int, ends=None):
+    """Every record that the bytes at ``o`` can be, ending at or before ``stop``.
+
+    ``ends``, when given, says whether a record can end at a place, so that its
+    references are not read in vain.
+
+    The four low bits of the marker say what the record has: independent
+    triangles (1), strips (2), polygons (4) and a normal (8). Each count of the
+    header, and of the table, is a u8 or ``ff`` and a u32le.
+    """
+    mk = data[o + 1]
+    p = o + 2
+    head = []
+    for bit in (1, 2, 4):
+        value = 0
+        if mk & bit:
+            if p + 5 > stop:
+                return
+            value, p = read_count(data, p)
+        head.append(value)
+    ty, b3, b4 = head
+    base = p + 5 + (12 if mk & 8 else 0)
+    if base > stop or data[p] != 0xFF:
+        return
+    n = int.from_bytes(data[p + 1 : p + 5], "little")
+    normal = struct.unpack("<fff", data[p + 5 : p + 17]) if mk & 8 else None
+    k = b3 + b4
+    if k > stop - base or 3 * ty > n or n > stop - base:
+        return
+    tables = []
+    read = read_counts(data, base, k, stop)
+    if read is not None:
+        tables.append((tuple(read[0]), base + read[1]))
+    if k and base + 2 * k <= stop:
+        tables.append((struct.unpack_from(f">{k}H", data, base), base + 2 * k))
+    widths = (1, 2, 3) if element_count > 65_535 else (1, 2)
+    for counts, start in tables:
+        if n != 3 * ty + sum(counts):
+            continue
+        for width in widths[: 1 if n == 0 else None]:
+            end = start + width * n
+            if end > stop:
+                break
+            if ends is not None and not ends(end):
+                continue
+            refs = tuple(read_refs(data, start, n, width, False))
+            if refs_oob(refs, element_count):
+                continue
+            yield ExtendedFacetRecord(o, mk, ty, b3, b4, counts, refs, end, normal, width)
+
+
+#: What stands before the first facet record of a store: ``02 0a`` and the
+#: number of records, a u8 or ``ff`` and a u32le.
+FACET_COUNT_RE = re.compile(rb"\x02\x0a(?:([\x01-\xfe])|\xff(.{4}))(?=\x01[\x40-\x4f])", re.S)
+
+#: The first two bytes of a facet record, and the ones that close their list.
+RECORD_START_RE = re.compile(rb"\x01[\x40-\x4f]")
+LIST_END_RE = re.compile(rb"[\x10\x20\x30\x40\x50\x60\x70\x80\x90\xa0\xb0\xc0\xd0\xe0\xf0]\x04\x04\xff")
+
+
+def _tile_records(data, start: int, stop: int, exact, element_count: int, budget=None):
+    """The one way to read ``data[start:stop]`` as records, or ``None``.
+
+    With ``exact`` as ``None`` the records fill the bytes to the last one. A
+    number there says how many records there are, and the bytes after them have
+    to be the ones that close the list (:data:`LIST_END_RE`). ``budget`` is a list
+    with the references that may still be read, for calls that share them.
+    """
+
+    def ends(at):
+        return (
+            RECORD_START_RE.match(data, at, stop)
+            or (at == stop if exact is None else LIST_END_RE.match(data, at, stop))
+        )
+
+    budget = [4 * (stop - start)] if budget is None else budget
+    chains = {(start, 0): [()]}
+    pending = [(start, 0)]
+    found = []
+    while pending:
+        o, used = state = heapq.heappop(pending)
+        ways = chains.pop(state)
+        if o == stop if exact is None else used == exact:
+            if exact is None or LIST_END_RE.match(data, o, stop):
+                found += ways
+            continue
+        if o + 7 > stop or data[o] != 1 or data[o + 1] & 0xF0 != 0x40:
+            continue
+        for record in _readings_at(data, o, stop, element_count, ends):
+            budget[0] -= len(record.refs)
+            if budget[0] < 0:
+                return None
+            key = (record.end, used + 1)
+            if key not in chains:
+                chains[key] = []
+                heapq.heappush(pending, key)
+            chains[key] += [(way, record) for way in ways[:2]]
+    if len(found) != 1:
+        return None
+    records = []
+    way = found[0]
+    while way:
+        way, record = way
+        records.append(record)
+    return records[::-1]
+
+
+def _records_counted(data, lo: int, hi: int, spans, element_count: int):
+    """The records of the store by the count of the file alone, or ``None`` (#1275).
+
+    The count stands before the first record, the records follow one another,
+    and the list closes after the last. When the bytes are that many records in
+    one way only, they are the list, and no header has to be told from a
+    reference. ``spans`` are the records that the readers by header took: the
+    count is looked for before the first of them, and when they are the whole
+    list already there is nothing to read again.
+    """
+    if not spans:
+        return None
+    spans = sorted(spans)
+    first = spans[0][0]
+    whole = LIST_END_RE.match(data, spans[-1][1], hi) and all(
+        end == start for (_, end), (start, _) in itertools.pairwise(spans)
+    )
+    # A damaged store can have many false counts, and they share one budget.
+    budget = [4 * (hi - lo)]
+    for m in FACET_COUNT_RE.finditer(data, lo, min(first + 2, hi)):
+        declared = m[1][0] if m[1] else int.from_bytes(m[2], "little")
+        if whole and m.end() == first and declared == len(spans):
+            return None
+        if 7 * declared <= hi - m.end():
+            tiled = _tile_records(data, m.end(), hi, declared, element_count, budget)
+            if tiled is not None:
+                return tiled
+            if budget[0] < 0:
+                return None
+    return None
+
+
+def _records_declared(data, lo: int, hi: int, spans, element_count: int):
+    """The records that the count of the file asks for and no reader took (#1241).
+
+    The records of a store stand one after the other, and their number stands
+    before the first one. When the readers above leave bytes between two
+    records, before the first or after the last, those bytes have to be the
+    missing records, all of them, and in one way only. If not, nothing changes.
+    """
+    spans = sorted(spans)
+    if not spans:
+        return []
+    for m in FACET_COUNT_RE.finditer(data, lo, min(spans[0][0] + 2, hi)):
+        declared = m[1][0] if m[1] else int.from_bytes(m[2], "little")
+        at = m.end()
+        if at > spans[0][0] or declared < len(spans):
+            continue
+        missing = []
+        for start, end in spans:
+            if start > at:
+                tiled = _tile_records(data, at, start, None, element_count)
+                if tiled is None:
+                    break
+                missing += tiled
+            at = max(at, end)
+        else:
+            left = declared - len(spans) - len(missing)
+            if left > 0:
+                tiled = _tile_records(data, at, hi, left, element_count)
+                if tiled is None:
+                    continue
+                missing += tiled
+            if left >= 0:
+                return [record for record in missing if record.refs]
+    return []
+
+
 def _span_reach(spans):
     """The spans' starts in order, and the furthest end up to each."""
     ordered = sorted(spans)
@@ -1301,6 +1503,10 @@ def parse_extended_facet_records(
     on the plane of the stored normal. It is the last resort: a reading that
     ends on a header, or before the next one with the same proof, stays, and
     it must not cover a header that starts a record of its own.
+
+    #1241 (docs/evidence/2026-12-23-dyn-922-open-shells.md): the file
+    says how many records the store has. The records that this function and
+    ``shipped_spans`` do not hold are read last, by :func:`_records_declared`.
     """
     records = []
     candidates = 0
@@ -1311,40 +1517,14 @@ def parse_extended_facet_records(
     widths = (1, 2, 3) if element_count is not None and element_count > 65_535 else (1, 2)
 
     def _reads_alone(h):
-        # #1186: whether the header at ``h`` starts a record of its own. It
-        # asks for no more than the reader below does: the counts law, and one
-        # width with every reference inside the element space. A loop can
-        # repeat a reference, or be short.
+        # #1186: whether a record with references of its own starts at ``h``,
+        # in any form of its header and of its counts. A loop can repeat a
+        # reference, or be short.
         nonlocal proof_refs_left
-        mk = data[h + 1]
-        hlen = MULTI_PRIM_HEADER_LEN.get(mk)
-        if mk not in EXTENDED_HEADER_MARKERS or header_len(data, h) != hlen:
-            return False
-        fields = iter(data[h + 2 : h + hlen])
-        ty, b3, b4 = (next(fields) if mk & bit else 0 for bit in (1, 2, 4))
-        base = h + hlen + 4 + (12 if mk in EXTENDED_NORMAL_MARKERS else 0)
-        k = b3 + b4
-        n = int.from_bytes(data[h + hlen : h + hlen + 4], "little")
-        if base + k > hi:
-            return False
-        # The three forms of the counts table that the reader below accepts.
-        tables = [(tuple(data[base : base + k]), base + k)]
-        escaped = read_counts(data, base, k, hi)
-        if escaped is not None:
-            tables.append((tuple(escaped[0]), base + escaped[1]))
-        if base + 2 * k <= hi:
-            tables.append((struct.unpack_from(f">{k}H", data, base), base + 2 * k))
-        for counts, start in tables:
-            if n != 3 * ty + sum(counts):
-                continue
-            for width in widths:
-                if start + width * n > hi:
-                    break
-                proof_refs_left -= n
-                if proof_refs_left < 0:
-                    return True  # no budget to tell: do not cover it
-                if not refs_oob(read_refs(data, start, n, width, False), element_count):
-                    return True
+        for record in _readings_at(data, h, hi, element_count):
+            proof_refs_left -= len(record.refs)
+            if record.refs or proof_refs_left < 0:
+                return True  # with no budget left to tell: do not cover it
         return False
 
     shipped_reach = _span_reach(shipped_spans)
@@ -1408,8 +1588,8 @@ def parse_extended_facet_records(
             # record of a store has none after it, and the list leaves out a
             # header whose first count escapes (``01 47 ff``). The content has to
             # prove the reading then: every reference inside the element space,
-            # none repeated inside a triangle or a loop, and every loop on the
-            # plane of the stored normal. A single triangle, a loop of fewer
+            # with a place, none repeated inside a triangle or a loop, and every
+            # loop on the plane of the stored normal. A single triangle, a loop of fewer
             # than three or a normal without a direction proves nothing.
             if elements is None or element_count is None:
                 return False
@@ -1423,6 +1603,8 @@ def parse_extended_facet_records(
             refs = read_refs(data, refs_start, n, width, False)
             return not (
                 refs_oob(refs, element_count)
+                or max(refs) >= len(elements)
+                or _dup_pin_map(elements, refs) is None
                 or groups_repeat(refs, ty, counts)
                 or loop_plane_penalty(refs, ty, counts, normal, elements)
             )
@@ -1432,8 +1614,8 @@ def parse_extended_facet_records(
             # enough bytes pass as references, and a loop of three is on some
             # plane. So the reading must not run over a header that starts a
             # record.
-            covered = hdrs[i + 1 : bisect.bisect_left(hdrs, end)]
-            return any(_reads_alone(h) for h in covered)
+            covered = RECORD_START_RE.finditer(data, o + 2, min(end + 1, hi))
+            return any(_reads_alone(m.start()) for m in covered)
 
         def _vote(counts, refs_start, repeats_ranked, last_resort):
             # The #62 width vote (exact tiling, in-bounds, repeats,
@@ -1529,9 +1711,11 @@ def parse_extended_facet_records(
         best = _read(last_resort=False)
         # #1186: a reading that runs past a header and ends on none is the
         # last resort. It needs its own proof, and it never replaces a reading
-        # that ends on a header or that proves itself too.
+        # that ends on a header, or where the list closes, or that proves itself
+        # too.
         if best is None or (
             best[2] != _nxt_eff(best[2])
+            and LIST_END_RE.match(data, best[2], hi) is None
             and not _proves_itself(best[3], best[2] - best[1] * n, best[1])
         ):
             best = _read(last_resort=True) or best
@@ -1571,6 +1755,16 @@ def parse_extended_facet_records(
     )
     if escaped:
         records = sorted(records + escaped, key=lambda r: r.offset)
+    if element_count is not None:
+        spans = [*shipped_spans, *((r.offset, r.end) for r in records)]
+        counted = _records_counted(data, lo, hi, spans, element_count)
+        shipped = set(shipped_spans)
+        if counted is not None and shipped <= {(r.offset, r.end) for r in counted}:
+            records = [r for r in counted if r.refs and (r.offset, r.end) not in shipped]
+            return records, candidates + escaped_candidates
+        declared = _records_declared(data, lo, hi, spans, element_count)
+        if declared:
+            records = sorted(records + declared, key=lambda r: r.offset)
     return records, candidates + escaped_candidates
 
 
@@ -1787,7 +1981,9 @@ class _FaceTracker:
         return face_id
 
 
-def _e0b_dup_pin(elements, points, written_rank, dropped, triangles, *, track_faces=False):
+def _e0b_dup_pin(
+    elements, points, written_rank, dropped, triangles, *, track_faces=False, face_ids=None
+):
     """The dup-pin weld, evaluated PER LOOP behind a mesh guard
     (2026-11-18, #34).
 
@@ -1865,7 +2061,7 @@ def _e0b_dup_pin(elements, points, written_rank, dropped, triangles, *, track_fa
         resolved = [pin.get(r, r) for r in loop]
         if normal is not None:
             status, _dev = _loop_plane_status(resolved, normal, elements)
-            if status != "coplanar":
+            if status != "coplanar" and not _pins_on_plane(loop, pin, normal, elements):
                 refused += 1
                 continue
         tris, deg = _loop_triangles(
@@ -1901,8 +2097,14 @@ def _e0b_dup_pin(elements, points, written_rank, dropped, triangles, *, track_fa
         # edge the candidate loop would push past two uses rejects the
         # whole loop (no partial weld).
         if not guard.admit(tris):
-            refused += 1
-            continue
+            rest = None
+            if normal is None:
+                welds = (welded_triangles, welded_faces if track_faces else None)
+                rest = _without_shared_folds(guard, [(triangles, face_ids), welds], tris)
+            if rest is None:
+                refused += 1
+                continue
+            tris = rest
         welded_triangles += tris
         if track_faces:
             welded_faces += [rec_id] * len(tris)
@@ -1918,6 +2120,80 @@ def _e0b_dup_pin(elements, points, written_rank, dropped, triangles, *, track_fa
     if track_faces:
         result["tri_face_ids"] = welded_faces
     return result
+
+
+def _pins_on_plane(loop, pin, normal, elements) -> bool:
+    """Whether the pins of a loop hold when a stored point is off its plane.
+
+    The plane of the record is there to prove the pins. A point that the file
+    stores needs no proof, and it can be a little off the plane (#1241). So the
+    pins have to be on one plane with three stored points of the loop or more.
+    """
+    pins = [pin[r] for r in loop if r in pin]
+    if _loop_plane_status(pins, normal, elements)[0] != "coplanar":
+        return False
+    stored = {r for r in loop if r not in pin}
+    on_plane = [
+        r
+        for r in stored
+        if _loop_plane_status([pins[0], r], normal, elements)[0] == "coplanar"
+    ]
+    return len(on_plane) >= 3
+
+
+def _without_shared_folds(guard, meshes, candidate):
+    """What is left of ``candidate`` when the folds in its way go (#1241).
+
+    Two curved faces can both have the flat sliver between three points of the
+    edge that they share, one seen from each side. A triangle and its turned
+    copy are a fold with nothing inside, and they fill the edges that the next
+    face needs. Without them the faces meet along the chord. The folds that
+    touch an edge with too many uses go, in ``candidate`` and in ``meshes``, the
+    lists of triangles placed so far, each with its list of faces or ``None``.
+    That happens only when the rest of ``candidate`` then fits, and it comes
+    back admitted by ``guard``.
+    """
+    full = {
+        edge for edge, n in edge_uses(candidate).items() if guard.uses.get(edge, 0) + n > 2
+    }
+
+    def touches(a, b, c):
+        return edge_key(a, b) in full or edge_key(b, c) in full or edge_key(c, a) in full
+
+    placed = [
+        (m, i, t)
+        for m, (triangles, _faces) in enumerate(meshes)
+        for i, t in enumerate(triangles)
+        if touches(*t)
+    ]
+    waiting: dict[tuple[int, int, int], list] = {}
+    folds = []
+    for unit in [(-1, i, t) for i, t in enumerate(candidate)] + placed:
+        a, b, c = unit[2]
+        turned = waiting.get(_from_least(c, b, a))
+        if turned:
+            folds += [turned.pop(), unit]
+        else:
+            waiting.setdefault(_from_least(a, b, c), []).append(unit)
+    own = {i for m, i, _t in folds if m < 0}
+    rest = [t for i, t in enumerate(candidate) if i not in own]
+    if not folds or not rest:
+        return None
+    gone = [t for m, _i, t in folds if m >= 0]
+    guard.unfold(gone)
+    if not guard.admit(rest):
+        guard.fold(gone)
+        return None
+    for m, i in sorted(((m, i) for m, i, _t in folds if m >= 0), reverse=True):
+        for column in meshes[m]:
+            if column is not None:
+                del column[i]
+    return rest
+
+
+def _from_least(a: int, b: int, c: int) -> tuple[int, int, int]:
+    """The triangle from its least vertex on, with the same winding."""
+    return min((a, b, c), (b, c, a), (c, a, b))
 
 
 def _triangulate(
@@ -2137,6 +2413,12 @@ def _triangulate(
             # is declined as a whole exactly as before.
             extended_filtered += rec_degenerate
             accepted = bool(rec_triangles) and guard.admit(rec_triangles)
+        if not accepted and rec.normal is None:
+            rest = _without_shared_folds(
+                guard, [(triangles, tri_face_ids if track_faces else None)], rec_triangles
+            )
+            if rest is not None:
+                rec_triangles, accepted = rest, True
         if accepted:
             triangles += rec_triangles
             if track_faces:
@@ -2234,6 +2516,7 @@ def _triangulate(
                 dropped,
                 triangles,
                 track_faces=True,
+                face_ids=tri_face_ids,
             )
         else:
             # The default call stays exactly the historical one (its

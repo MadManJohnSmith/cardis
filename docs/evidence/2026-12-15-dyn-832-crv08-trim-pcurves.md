@@ -275,6 +275,9 @@ here). The surfaces without a map are the ones N-254 lists (0xe7, 0xcc,
 
 ## Proposed registry row (not applied)
 
+**On 2026-12-22 the registry took this row**, with the plane-plane presence claim of open point 2
+(#1232).
+
 The proposed change to `RESOLUTION_REGISTRY` in `src/catpart/fitness/l3.py`
 is one row:
 

@@ -54,11 +54,14 @@ topology.
 
 from __future__ import annotations
 
+import bisect
+import contextlib
+import contextvars
 import dataclasses
 import hashlib
 import math
 from collections import defaultdict
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterator, Mapping, Sequence
 
 try:  # pragma: no cover - exercised by the merged tree, not in isolation
     from catpart.brep.exact_types import (  # type: ignore[import-not-found]
@@ -137,9 +140,11 @@ from catpart.brep.revolution import (
     surface_signed_distance_gradient as _revolution_distance_gradient,
 )
 from catpart.brep.spline_geometry import (
+    expand_knots,
     surface_derivatives as _spline_surface_derivatives,
     surface_evaluate as _spline_surface_evaluate,
     surface_nearest as _spline_surface_nearest,
+    surface_normal as _bspline_normal,
 )
 
 
@@ -211,6 +216,19 @@ CONE_APEX_TOLERANCE_MM = 1.0e-6  # metric-constant: ADR-0006
 # so the face is now emitted.  True restores the refusal (A/B switch only).
 CONE_APEX_REFUSE_INTERIOR = False
 
+# N-443 (#860): a sphere is placed on the first of these axes, unless a loop is
+# nearer to one of its poles than this share of the radius.
+SPHERE_AXES = (
+    (0.0, 0.0, 1.0),
+    (1.0, 0.0, 0.0),
+    (0.0, 1.0, 0.0),
+    (0.6, 0.48, 0.64),
+)
+SPHERE_POLE_CLEARANCE = 0.1
+
+# How far a fitted rim may be from the vertex that it touches a border at.
+RIM_TOUCH_MM = 1e-6
+
 # N-473 (#877): a closed sphere (one SPHERICAL_SURFACE face with no mesh
 # boundary, a ball) is emitted the way OpenCASCADE writes one: a single
 # EDGE_LOOP of the meridian seam (a half CIRCLE from the south pole to the
@@ -224,8 +242,9 @@ SPHERE_CLOSED_SEAM = True
 # seeds a long patch (a 40-span harness tube) in the wrong basin, so the
 # projection lands on the far side of the tube and a face whose vertices
 # lie on the patch to 1e-5 mm reads as 16 mm off and is refused as
-# ``unsupported-surface``.  Only that check changes; every other
-# projection keeps the fixed scan.  Off restores it.  A/B switch only.
+# ``unsupported-surface``.  The distance of an edge or corner point has the
+# same defect (#1233), so it uses the seeds too.  Off restores the fixed
+# scan.  A/B switch only.
 BSPLINE_NEAREST_SPAN_SEEDS = True
 
 # The corner residual limit's fit envelope (ADR-0007) also carries the
@@ -729,10 +748,7 @@ def _bspline_signed_distance_gradient(
     _u, _v, sample, _distance = _spline_surface_nearest(
         params, point, span_seeds=span_seeds
     )
-    derivative_u, derivative_v = _spline_surface_derivatives(
-        params, _u, _v
-    )
-    gradient = _unit(_cross(derivative_u, derivative_v))
+    gradient = _bspline_normal(params, _u, _v)
     if gradient is None:
         raise ExactSolidError(
             "bspline-degenerate",
@@ -762,7 +778,9 @@ def _signed_distance_gradient(
     if surface.entity == "SURFACE_OF_REVOLUTION":
         return _revolution_distance_gradient(surface.params, point)
     if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
-        return _bspline_signed_distance_gradient(surface.params, point)
+        return _bspline_signed_distance_gradient(
+            surface.params, point, span_seeds=BSPLINE_NEAREST_SPAN_SEEDS
+        )
     if surface.entity in {
         "CONICAL_SURFACE",
         "SPHERICAL_SURFACE",
@@ -851,7 +869,15 @@ def _face_orientation(
                 (a[2] + b[2] + c[2]) / 3.0,
             )
             _value, outward = _signed_distance_gradient(surface, centroid)
-            total += area * _dot(normal, outward)
+            if surface.entity == "TOROIDAL_SURFACE":
+                # The chords of a long arc can sag by more than a thin tube
+                # is wide, and then the centroid is past the tube centre
+                # (#1222).  The corners are on the surface.
+                for corner in (a, b, c):
+                    _value, side = _signed_distance_gradient(surface, corner)
+                    total += area * _dot(normal, side) / 3.0
+            else:
+                total += area * _dot(normal, outward)
             if hint is None:
                 hint = outward
         if hint is None or total == 0.0:
@@ -921,6 +947,12 @@ _CORNER_ARITHMETIC_ULPS = 32.0  # metric-constant: ADR-0007
 #: independently of this branch's 163/22 split.  k=1 is the measured,
 #: minimal rescue.
 CORNER_REFIT_RESIDUAL_ULPS = 1.0  # metric-constant: ADR-0007
+
+
+#: Sine of the largest angle between a cylinder's axis and a plane that is
+#: read as touching it.  A gate on which solve runs, not a tolerance: the
+#: corner still has to meet the ADR-0007 budgets.
+TANGENT_CORNER_ANGLE_TOL = 1e-6
 
 
 def _float32_ulp(magnitude: float) -> float:
@@ -1042,6 +1074,72 @@ def _solve_corner(
     return _CornerSolve(
         candidate.point, residual, seed_residual, shift, candidate.rank
     )
+
+
+def _tangent_line_plane(first: FaceSurface, second: FaceSurface) -> FaceSurface | None:
+    """The plane that cuts ``first`` and ``second`` in their line of contact.
+
+    A plane and a cylinder that touch along a line have the same normal
+    there, so the two of them do not say where the corner is across that
+    line.  The plane through the axis, along the common normal, does.
+    """
+    if first.entity == "CYLINDRICAL_SURFACE":
+        first, second = second, first
+    if first.entity != "PLANE" or second.entity != "CYLINDRICAL_SURFACE":
+        return None
+    normal, _offset = _plane_equation(first)
+    axis = _unit(second.params["axis"])
+    center = _point(second.params["origin"])
+    across = _cross(axis, normal)
+    if abs(_dot(axis, normal)) > TANGENT_CORNER_ANGLE_TOL:
+        return None
+    height = abs(_signed_distance_gradient(first, center)[0])
+    slack = _corner_residual_limit((first, second), center)
+    if abs(height - float(second.params["radius"])) > slack:
+        return None
+    return FaceSurface(
+        entity="PLANE",
+        params={"origin": center, "normal": _unit(across)},
+        same_sense=True,
+        provenance="fitted",
+        rms_mm=0.0,
+        max_mm=0.0,
+    )
+
+
+def _solve_tangent_corner(
+    usual: _CornerSolve,
+    surfaces: Sequence[FaceSurface],
+    seed: Point,
+    corner: int,
+    shift_limit: float,
+    residual_limit: float,
+) -> _CornerSolve:
+    """Put a corner on the line where a plane touches a cylinder.
+
+    Left where the mesh has it, the corner is some 1e-5 mm past that line.
+    An arc that ends there folds back over the straight edge, and OCCT
+    reads a wire that crosses itself.  The ``usual`` solve stays when its
+    surfaces fix the corner already, when there is no such line, and when
+    the new point breaks a budget on the real surfaces.
+    """
+    if usual.rank >= 3:
+        return usual
+    for index, first in enumerate(surfaces):
+        for second in surfaces[index + 1 :]:
+            plane = _tangent_line_plane(first, second)
+            if plane is None:
+                continue
+            solved = _solve_corner((*surfaces, plane), seed, corner)
+            if solved.failure is not None or solved.shift_mm > shift_limit:
+                continue
+            on_line = abs(_signed_distance_gradient(plane, solved.point)[0])
+            residual = max(
+                abs(value) for value in _surface_residuals(surfaces, solved.point)
+            )
+            if residual <= residual_limit and on_line <= residual_limit:
+                return dataclasses.replace(solved, residual_mm=residual)
+    return usual
 
 
 def _accept_corner_refit(
@@ -1224,8 +1322,17 @@ def _project_to_intersection(
     intersection branch.  ``seed`` allows continuation along a chain: the
     caller passes the previous projected point plus the raw displacement,
     and the corrector stays in that branch.
+
+    Where the two surfaces touch along the edge, their residual stops far
+    above zero.  More steps only move the point along the contact, so the
+    search ends when three steps in a row each take off less than a tenth of a
+    residual that is already ten times under :data:`SPLINE_SURFACE_TOLERANCE_MM`.
+    A wider ``tolerance_mm`` does not end it sooner: a slow search can still be
+    on its way to a real crossing.
     """
+    settled = 0.1 * min(tolerance_mm, SPLINE_SURFACE_TOLERANCE_MM)
     current = _point(seed if seed is not None else point)
+    slow, last = 0, math.inf
     for _ in range(80):
         try:
             residual, gradient_a, gradient_b, value_a, value_b = (
@@ -1241,8 +1348,10 @@ def _project_to_intersection(
             and all(math.isfinite(component) for component in gradient_b)
         ):
             break
-        if residual <= 1e-13:
+        slow = slow + 1 if residual > 0.9 * last else 0
+        if residual <= 1e-13 or (slow >= 3 and residual <= settled):
             return current
+        last = residual
         values = [value_a, value_b]
         rows = [gradient_a, gradient_b]
         damping = 1e-15
@@ -1564,6 +1673,86 @@ def _interpolating_curve(
     v_start: Point,
     v_end: Point,
 ) -> EdgeCurveGeometry:
+    """:func:`_chain_curve`, and once more with a dense chain when that fails."""
+    try:
+        return _chain_curve(surface_a, surface_b, chain_points, v_start, v_end)
+    except ExactSolidError as error:
+        if error.refusal != "edge-spline-exceeded":
+            raise
+        chain = _dense_chain(
+            surface_a, surface_b, [v_start, *chain_points[1:-1], v_end]
+        )
+        if chain is None:
+            raise
+        return _chain_curve(surface_a, surface_b, chain, v_start, v_end)
+
+
+#: Whether an edge between two tangent faces has to pass its vertices.
+_KEEP_TANGENT_EDGES = contextvars.ContextVar("keep_tangent_edges", default=False)
+
+
+@contextlib.contextmanager
+def keep_tangent_edges(keep: bool = True) -> Iterator[None]:
+    """Edges between two tangent faces pass their vertices inside this block.
+
+    Off by default: such an edge can cross its neighbour, and two exact Dev
+    parts were lost with it (#1291).  It is for a part that nothing else writes.
+    """
+    token = _KEEP_TANGENT_EDGES.set(keep)
+    try:
+        yield
+    finally:
+        _KEEP_TANGENT_EDGES.reset(token)
+
+
+#: Two faces are tangent when the sine of the angle between them is under this.
+_TANGENT_SINE = 1e-3
+#: Rounds of new points in a dense chain, and the sag that needs one more point.
+_DENSE_ROUNDS = 5
+_DENSE_SAG = 0.02
+
+
+def _dense_chain(
+    surface_a: FaceSurface, surface_b: FaceSurface, points: Sequence[Point]
+) -> list[Point] | None:
+    """The chain with more points of ``S1 cap S2`` where it bends (#1238).
+
+    Where two surfaces are almost tangent, the edge turns back close to itself,
+    and a cubic through few vertices swings to the other branch.  A chord does
+    not, so each new point comes from the middle of a chord.  ``None`` when one
+    leaves its segment, or when the chain needs no point.
+    """
+    chain = [_point(point) for point in points]
+    for _round in range(_DENSE_ROUNDS):
+        dense = [chain[0]]
+        for left, right in zip(chain, chain[1:]):
+            length = _norm(_sub(right, left))
+            middle = _scale(_add(left, right), 0.5)
+            try:
+                found = _project_to_intersection(
+                    middle, surface_a, surface_b, trust_radius_mm=0.25 * length
+                )
+            except ExactSolidError:
+                return None
+            sag = _norm(_sub(found, middle))
+            if sag > 0.5 * length:
+                return None
+            if sag > _DENSE_SAG * length:
+                dense.append(found)
+            dense.append(right)
+        if len(dense) == len(chain) or len(dense) > _SPLINE_MAX_DATA_POINTS // 2:
+            break
+        chain = dense
+    return chain if len(chain) > len(points) else None
+
+
+def _chain_curve(
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    chain_points: Sequence[Point],
+    v_start: Point,
+    v_end: Point,
+) -> EdgeCurveGeometry:
     """Cubic interpolating B-spline projected onto ``S1 cap S2``.
 
     The tight, fit-aware bound is attempted first so an edge that already
@@ -1572,21 +1761,78 @@ def _interpolating_curve(
     """
     tight = _spline_surface_tolerance(surface_a, surface_b, (v_start, v_end))
     relaxed = _relaxed_spline_tolerance(surface_a, surface_b, tight)
+    edge = (surface_a, surface_b, chain_points, v_start, v_end)
+    curve = None
     try:
-        return _interpolating_curve_impl(
-            surface_a, surface_b, chain_points, v_start, v_end, tolerance=tight
-        )
+        curve = _interpolating_curve_impl(*edge, tolerance=tight)
+        if not _KEEP_TANGENT_EDGES.get() or not _slides_off(
+            curve, surface_a, surface_b, chain_points, tight
+        ):
+            return curve
     except ExactSolidError as error:
         if error.refusal != "edge-spline-exceeded" or relaxed <= tight:
             raise
-        return _interpolating_curve_impl(
-            surface_a,
-            surface_b,
-            chain_points,
-            v_start,
-            v_end,
-            tolerance=relaxed,
-        )
+    # A line of a patch that holds the tight bound is a better edge than
+    # any curve that needs the relaxed one, and it costs far less.
+    line = _parameter_line_edge(*edge, tight)
+    if line is not None:
+        return line
+    if _KEEP_TANGENT_EDGES.get() and _are_tangent(
+        surface_a, surface_b, chain_points[len(chain_points) // 2]
+    ):
+        with contextlib.suppress(ExactSolidError):
+            return _interpolating_curve_impl(*edge, tolerance=tight, hold=True)
+    return curve or _interpolating_curve_impl(*edge, tolerance=relaxed)
+
+
+def _are_tangent(
+    surface_a: FaceSurface, surface_b: FaceSurface, point: Sequence[float]
+) -> bool:
+    normals = [
+        _signed_distance_gradient(surface, _point(point))[1]
+        for surface in (surface_a, surface_b)
+    ]
+    return _norm(_cross(*normals)) <= _TANGENT_SINE
+
+
+def _slides_off(
+    curve: EdgeCurveGeometry,
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    chain_points: Sequence[Point],
+    tolerance: float,
+) -> bool:
+    """Whether a curve between two tangent faces misses a vertex of its chain.
+
+    Across the edge the two faces are the same surface there, so a projected
+    point can slide to the side and the curve still is on both of them (#1238).
+    """
+    inner = chain_points[1:-1] or [_middle(chain_points[0], chain_points[-1])]
+    if not _are_tangent(surface_a, surface_b, inner[len(inner) // 2]):
+        return False
+    line = {
+        "degree": curve.degree,
+        "knots": expand_knots(curve.knots, curve.multiplicities),
+        "control_points": curve.control_points,
+    }
+    return any(
+        _line_parameter(line, point)[1] > tolerance
+        for point in inner
+        if _is_on_both(point, surface_a, surface_b, tolerance)
+    )
+
+
+def _middle(left: Sequence[float], right: Sequence[float]) -> Point:
+    return _scale(_add(_point(left), _point(right)), 0.5)
+
+
+def _is_on_both(
+    point: Point, surface_a: FaceSurface, surface_b: FaceSurface, tolerance: float
+) -> bool:
+    limit = min(tolerance, SPLINE_SURFACE_TOLERANCE_MM)
+    return all(
+        _surface_distance(point, surface) <= limit for surface in (surface_a, surface_b)
+    )
 
 
 def _spline_knots_for_controls(
@@ -1841,8 +2087,13 @@ def _interpolating_curve_impl(
     v_end: Point,
     *,
     tolerance: float,
+    hold: bool = False,
 ) -> EdgeCurveGeometry:
-    """One projected-spline attempt at a fixed surface-distance bound."""
+    """One projected-spline attempt at a fixed surface-distance bound.
+
+    With ``hold``, a vertex, or the middle of a chain of two, stays where it is
+    when it is on both surfaces.
+    """
     closed = _norm(_sub(v_start, v_end)) <= 1e-9
     projected: list[Point] = []
     previous_raw: Point | None = None
@@ -1853,6 +2104,8 @@ def _interpolating_curve_impl(
             projected.append(v_start)
         elif position == len(chain_points) - 1:
             projected.append(v_end)
+        elif hold and _is_on_both(raw, surface_a, surface_b, tolerance):
+            projected.append(raw)
         else:
             try:
                 projected.append(
@@ -1896,6 +2149,9 @@ def _interpolating_curve_impl(
         left, right = cleaned[0], cleaned[1]
         segment_length = _norm(_sub(right, left))
         raw = _scale(_add(left, right), 0.5)
+        if hold and _is_on_both(raw, surface_a, surface_b, tolerance):
+            cleaned.insert(1, raw)
+            continue
         trust = max(segment_length, surface_a.max_mm, surface_b.max_mm)
         try:
             middle = _project_to_intersection(
@@ -1922,17 +2178,22 @@ def _interpolating_curve_impl(
             worst = 0.0
             flagged: list[int] = []
             for segment in range(len(cleaned) - 1):
+                # One reading over the bound is enough to split the segment,
+                # so ``worst`` is the largest reading only when all pass.
                 segment_worst = 0.0
                 for fraction in (0.25, 0.5, 0.75):
                     parameter = parameters[segment] + fraction * (
                         parameters[segment + 1] - parameters[segment]
                     )
                     sample = _evaluate_spline(control, 3, knots, parameter)
-                    deviation = max(
-                        _surface_distance(sample, surface_a),
-                        _surface_distance(sample, surface_b),
-                    )
-                    segment_worst = max(segment_worst, deviation)
+                    for surface in (surface_a, surface_b):
+                        segment_worst = max(
+                            segment_worst, _surface_distance(sample, surface)
+                        )
+                        if segment_worst > tolerance:
+                            break
+                    if segment_worst > tolerance:
+                        break
                 worst = max(worst, segment_worst)
                 if segment_worst > tolerance:
                     flagged.append(segment)
@@ -1945,7 +2206,7 @@ def _interpolating_curve_impl(
                 raise ExactSolidError(
                     "edge-spline-exceeded",
                     f"projected B-spline cannot reach {tolerance:g} mm "
-                    f"(worst {worst:.6g} mm)",
+                    f"(at least {worst:.6g} mm)",
                 )
             insertions: list[tuple[int, Point]] = []
             for segment in flagged:
@@ -1988,7 +2249,7 @@ def _interpolating_curve_impl(
             raise ExactSolidError(
                 "edge-spline-exceeded",
                 "projected B-spline refinement did not converge "
-                f"(worst {worst:.6g} mm after 10 passes)",
+                f"(at least {worst:.6g} mm after 10 passes)",
             )
         if not control:
             raise ExactSolidError(
@@ -2693,6 +2954,40 @@ def _periodic_analytic_edge(
     )
 
 
+def _with_closed_conic_sense(
+    curve: EdgeCurveGeometry, points: Sequence[Point]
+) -> EdgeCurveGeometry:
+    """Give a full circle or ellipse the direction in which its chain runs.
+
+    The start and the end of a closed edge are one vertex, so the vertices
+    do not say which way round it goes.  Where such an edge is a whole wire,
+    OCCT turns the wire itself.  In a wire with other edges it cannot, and it
+    turns the arcs instead: the face then covers the wrong side of them.
+    """
+    if not curve.closed or curve.kind not in {"CIRCLE", "ELLIPSE"}:
+        return curve
+    if curve.center is None or curve.axis is None or curve.reference is None:
+        return curve
+    ellipse = curve.kind == "ELLIPSE"
+    angles = [
+        _angular_parameter(
+            point,
+            curve.center,
+            curve.axis,
+            curve.reference,
+            curve.semi_axis_1 if ellipse else None,
+            curve.semi_axis_2 if ellipse else None,
+        )
+        for point in points
+    ]
+    unwrapped = _unwrapped_angles(angles)
+    turn = unwrapped[-1] - unwrapped[0] if len(unwrapped) >= 4 else 0.0
+    if abs(abs(turn) - 2.0 * math.pi) > 1e-3:
+        # The points do not go once around: they do not say the direction.
+        return curve
+    return dataclasses.replace(curve, same_sense=turn > 0.0)
+
+
 def _build_edge_curve(
     surface_a: FaceSurface,
     surface_b: FaceSurface,
@@ -2712,18 +3007,396 @@ def _build_edge_curve(
     ladder already builds therefore keeps its exact geometry.
     """
     try:
-        return _build_edge_curve_ladder(
-            surface_a, surface_b, chain_points, v_start, v_end
+        return _with_closed_conic_sense(
+            _build_edge_curve_ladder(
+                surface_a, surface_b, chain_points, v_start, v_end
+            ),
+            chain_points,
         )
     except ExactSolidError as error:
-        if error.refusal != "edge-spline-exceeded" or not store_circles:
+        if error.refusal != "edge-spline-exceeded":
             raise
-        curve = _store_circle_edge(
-            surface_a, surface_b, chain_points, v_start, v_end, store_circles
+        curve = _parameter_line_edge(
+            surface_a, surface_b, chain_points, v_start, v_end
         )
+        if curve is None and store_circles:
+            curve = _store_circle_edge(
+                surface_a, surface_b, chain_points, v_start, v_end, store_circles
+            )
         if curve is None:
             raise
         return curve
+
+
+def _is_extrusion(surface: FaceSurface) -> bool:
+    """Whether a patch is one curve moved along a straight line."""
+    params = surface.params
+    if params.get("u_degree") != 1 or len(params["control_points"]) != 2:
+        return False
+    low, high = params["control_points"]
+    move = _sub(high[0], low[0])
+    return all(_norm(_sub(_sub(b, a), move)) <= 1e-9 for a, b in zip(low, high))
+
+
+def _parameter_lines(params: dict, point: Point) -> Iterator[dict]:
+    """The two parameter lines of a B-spline patch through ``point``.
+
+    A line of constant ``u`` is the B-spline of the control rows weighted
+    by the basis values at that ``u``; a border is the case where only one
+    row counts, and a point within 1e-5 of the range of it is on it, because the
+    search stops that near.  A rational patch, such as half a tube, has lines whose
+    weights are all equal; those are plain B-splines.  The others keep their
+    ``weights``: across a tube or a fillet they are arcs.
+    """
+    grid = params["control_points"]
+    weights = params.get("weights") or [[1.0] * len(row) for row in grid]
+    u, v = _spline_surface_nearest(params, point, span_seeds=True)[:2]
+    lanes = (
+        ("u", u, "v", grid, weights),
+        ("v", v, "u", tuple(zip(*grid)), tuple(zip(*weights))),
+    )
+    for fixed, value, free, rows, row_weights in lanes:
+        order = params[f"{free}_degree"] + 1
+        ends = params[f"{free}_multiplicities"]
+        if ends[0] != order or ends[-1] != order:
+            continue
+        degree = params[f"{fixed}_degree"]
+        knots = expand_knots(params[f"{fixed}_knots"], params[f"{fixed}_multiplicities"])
+        for end in (knots[degree], knots[-degree - 1]):
+            if abs(value - end) <= 1e-5 * (knots[-degree - 1] - knots[degree]):
+                value = end
+        span = _find_span(len(rows), degree, value, knots)
+        basis = _basis_functions(span, value, degree, knots)
+        used = range(span - degree, span + 1)
+        line_weights = [
+            sum(part * row_weights[row][column] for part, row in zip(basis, used))
+            for column in range(len(rows[0]))
+        ]
+        plain = max(line_weights) - min(line_weights) <= 1e-12 * max(line_weights)
+        yield {
+            "weights": None if plain else line_weights,
+            "degree": order - 1,
+            "knots": expand_knots(params[f"{free}_knots"], ends),
+            "control_points": [
+                tuple(
+                    sum(
+                        part * row_weights[row][column] * rows[row][column][axis]
+                        for part, row in zip(basis, used)
+                    )
+                    / line_weights[column]
+                    for axis in range(3)
+                )
+                for column in range(len(rows[0]))
+            ],
+        }
+
+
+def _line_circle(line: dict) -> tuple[Point, Point] | None:
+    """Centre and axis of a rational parameter line that is an arc, or ``None``."""
+    degree, knots = line["degree"], line["knots"]
+    weights = line["weights"]
+    scaled = [_scale(p, w) for p, w in zip(line["control_points"], weights)]
+    denominator = [(w, 0.0, 0.0) for w in weights]
+    points = []
+    for step in range(9):
+        value = knots[0] + (knots[-1] - knots[0]) * step / 9.0
+        weight = _evaluate_spline(denominator, degree, knots, value)[0]
+        points.append(
+            _scale(_evaluate_spline(scaled, degree, knots, value), 1.0 / weight)
+        )
+    first = _sub(points[3], points[0])
+    second = _sub(points[6], points[0])
+    normal = _cross(first, second)
+    squared = _dot(normal, normal)
+    axis = _unit(normal)
+    if axis is None or squared <= 0.0:
+        return None
+    center = _add(
+        points[0],
+        _scale(
+            _add(
+                _scale(_cross(second, normal), _dot(first, first)),
+                _scale(_cross(normal, first), _dot(second, second)),
+            ),
+            0.5 / squared,
+        ),
+    )
+    radius = _norm(_sub(points[0], center))
+    if any(
+        _conic_endpoint_gap_circle(center, axis, radius, point) > 1e-9 * max(1.0, radius)
+        for point in points
+    ):
+        return None
+    return center, axis
+
+
+def _insert_knot(
+    control: list[Point], degree: int, knots: list[float], value: float
+) -> tuple[list[Point], list[float]]:
+    """Boehm knot insertion: one more knot, the same curve."""
+    span = _find_span(len(control), degree, value, knots)
+    points = control[: span - degree + 1]
+    for index in range(span - degree + 1, span + 1):
+        width = knots[index + degree] - knots[index]
+        ratio = (value - knots[index]) / width if width > 0.0 else 0.0
+        points.append(
+            _add(_scale(control[index - 1], 1.0 - ratio), _scale(control[index], ratio))
+        )
+    points.extend(control[span:])
+    return points, [*knots[: span + 1], value, *knots[span + 1 :]]
+
+
+def _trimmed_line(
+    line: dict, low: float, high: float
+) -> tuple[list[Point], list[float]]:
+    """The part of a clamped curve between two parameters, clamped again."""
+    degree = line["degree"]
+    control, knots = list(line["control_points"]), list(line["knots"])
+    for value in (low, high):
+        if value in (knots[0], knots[-1]):
+            continue
+        while knots.count(value) < degree:
+            control, knots = _insert_knot(control, degree, knots, value)
+    first = 0 if low == knots[0] else knots.index(low) - 1
+    last = (
+        len(control)
+        if high == knots[-1]
+        else len(knots) - 1 - knots[::-1].index(high) - degree + 1
+    )
+    control = control[first:last]
+    inner = [value for value in knots if low < value < high]
+    return control, [low] * (degree + 1) + inner + [high] * (degree + 1)
+
+
+def _line_parameter(line: dict, point: Point) -> tuple[float, float]:
+    """The nearest parameter of a parameter line and its distance."""
+    degree, knots = line["degree"], line["knots"]
+    control = line["control_points"]
+
+    def distance(value: float) -> float:
+        return _norm(_sub(_evaluate_spline(control, degree, knots, value), point))
+
+    spans = sorted(set(knots))
+    grid = [
+        low + (high - low) * step / LINE_SCAN_STEPS
+        for low, high in zip(spans, spans[1:])
+        for step in range(LINE_SCAN_STEPS)
+    ] + [spans[-1]]
+    best = min(range(len(grid)), key=lambda index: distance(grid[index]))
+    low, high = grid[max(best - 1, 0)], grid[min(best + 1, len(grid) - 1)]
+    ratio = 0.5 * (math.sqrt(5.0) - 1.0)
+    for _ in range(80):
+        if high - low <= 1e-12 * max(1.0, abs(low), abs(high)):
+            break
+        left, right = high - ratio * (high - low), low + ratio * (high - low)
+        if distance(left) <= distance(right):
+            high = right
+        else:
+            low = left
+    value = min((grid[best], low, high, 0.5 * (low + high)), key=distance)
+    # A vertex on a knot takes the knot itself, not a value beside it.
+    knot = min(spans, key=lambda item: abs(item - value))
+    if abs(knot - value) <= 1e-9 * (spans[-1] - spans[0]):
+        value = knot
+    return value, distance(value)
+
+
+#: Scan steps per knot span when a chain vertex is placed on a parameter line.
+LINE_SCAN_STEPS = 4
+
+
+def _parameter_line_edge(
+    surface_a: FaceSurface,
+    surface_b: FaceSurface,
+    chain_points: Sequence[Point],
+    v_start: Point,
+    v_end: Point,
+    tolerance: float | None = None,
+    circles_only: bool = False,
+) -> EdgeCurveGeometry | None:
+    """The edge read from a parameter line of a B-spline patch, or ``None``.
+
+    Two patches that continue each other smoothly, or two faces cut from
+    one patch, are tangent along the edge, so ``S1 cap S2`` has no stable
+    solution there and the projected spline drifts away.  Such an edge is
+    a line of constant ``u`` or ``v``, often the border, and its B-spline
+    comes from the control points: no intersection is needed.
+
+    A line is accepted only when every chain vertex is on it, in order,
+    and samples between the vertices are on both surfaces, all within
+    ``tolerance``: by default the relaxed bound that the projected spline
+    already has for this pair.
+    """
+    closed = _norm(_sub(v_start, v_end)) <= 1e-9
+    if tolerance is None:
+        tolerance = _relaxed_spline_tolerance(
+            surface_a,
+            surface_b,
+            _spline_surface_tolerance(surface_a, surface_b, (v_start, v_end)),
+        )
+    points = [v_start, *(_point(point) for point in chain_points[1:-1]), v_end]
+    for surface, other in ((surface_a, surface_b), (surface_b, surface_a)):
+        if surface.entity != "B_SPLINE_SURFACE_WITH_KNOTS":
+            continue
+        for line in _parameter_lines(surface.params, points[len(points) // 2]):
+            if line["weights"] is not None:
+                circle = _line_circle(line)
+                curve = circle and _anchored_store_circle(
+                    surface_a, surface_b, points, v_start, v_end, closed,
+                    *circle, tolerance,
+                )
+            elif closed or circles_only:
+                continue
+            else:
+                curve = _line_curve(line, other, points, tolerance)
+            if curve is not None:
+                return curve
+    return None
+
+
+def _seed_on_surfaces(
+    surfaces: Sequence[FaceSurface], seed: Point, residual_limit: float
+) -> bool:
+    """Whether a refused corner is on its surfaces after all (#1206).
+
+    The refit measures with the coarse scan.  When that scan ends on the
+    far side of a tube, the residual of a corner of the file is the
+    diameter and the refit moves the corner across.  A refused corner is
+    therefore measured again with :func:`_reseeded_distance`, against the
+    same limit, and stays where the file has it when it passes.
+    """
+    return all(
+        min(
+            abs(_signed_distance_gradient(surface, seed)[0]),
+            _reseeded_distance(seed, surface),
+        )
+        <= residual_limit
+        for surface in surfaces
+    )
+
+
+def _reseeded_distance(point: Point, surface: FaceSurface) -> float:
+    """Distance to a patch from one seed per knot span (N-476).
+
+    On a long tube the coarse scan can end on the far side and report the
+    diameter.  Any point of the patch bounds the distance from above, so
+    the smaller of the two readings is the better one.
+    """
+    if surface.entity != "B_SPLINE_SURFACE_WITH_KNOTS":
+        return math.inf
+    return _spline_surface_nearest(surface.params, point, span_seeds=True)[3]
+
+
+def _ring_parameters(
+    line: dict, points: Sequence[Point], parameters: list[float], tolerance: float
+) -> list[float] | None:
+    """The parameters of a chain on a line that closes, or ``None``.
+
+    The seam has two parameters, and the nearest one is a matter of rounding.
+    An end on the seam takes the one that leaves every step of the chain at
+    no more than half of the ring: a step the long way round is not the edge.
+    """
+    knots, control = line["knots"], line["control_points"]
+    spans = sorted(set(knots))
+    stops = [
+        low + (high - low) * step / RING_LENGTH_STEPS
+        for low, high in zip(spans, spans[1:])
+        for step in range(RING_LENGTH_STEPS)
+    ] + [spans[-1]]
+    samples = [_evaluate_spline(control, line["degree"], knots, stop) for stop in stops]
+    lengths = [0.0]
+    for before, after in zip(samples, samples[1:]):
+        lengths.append(lengths[-1] + _norm(_sub(after, before)))
+
+    def length(value: float) -> float:
+        index = min(max(bisect.bisect_right(stops, value), 1), len(stops) - 1)
+        low, high = stops[index - 1], stops[index]
+        share = (value - low) / (high - low)
+        return lengths[index - 1] + share * (lengths[index] - lengths[index - 1])
+
+    def choices(point: Point, value: float) -> tuple[float, ...]:
+        on_seam = _norm(_sub(point, control[0])) <= tolerance
+        return (knots[0], knots[-1]) if on_seam else (value,)
+
+    for first in choices(points[0], parameters[0]):
+        for last in choices(points[-1], parameters[-1]):
+            chain = [first, *parameters[1:-1], last]
+            along = [length(value) for value in chain]
+            steps = [after - before for before, after in zip(along, along[1:])]
+            if (min(steps) > 0.0 or max(steps) < 0.0) and (
+                max(map(abs, steps)) <= 0.5 * lengths[-1]
+            ):
+                return chain
+    return None
+
+
+#: Chords per knot span when the length along a closed line is measured.
+RING_LENGTH_STEPS = 16
+
+
+def _line_curve(
+    line: dict,
+    other: FaceSurface,
+    points: Sequence[Point],
+    tolerance: float,
+) -> EdgeCurveGeometry | None:
+    """The part of a parameter line between two vertices, on the ``other`` face.
+
+    The line is on its own patch by construction.  To measure that again is
+    slow, and it is wrong beside a border that is one point: there the search
+    for the nearest parameters stops early.
+    """
+    parameters: list[float] = []
+    for point in points:
+        value, distance = _line_parameter(line, point)
+        if distance > tolerance:
+            return None
+        parameters.append(value)
+    if _norm(_sub(line["control_points"][0], line["control_points"][-1])) <= tolerance:
+        parameters = _ring_parameters(line, points, parameters, tolerance)
+        if parameters is None:
+            return None
+    if parameters[0] > parameters[-1]:
+        # The curve runs from start to end, so the line turns around.
+        total = line["knots"][0] + line["knots"][-1]
+        line = {
+            "degree": line["degree"],
+            "knots": [total - value for value in reversed(line["knots"])],
+            "control_points": line["control_points"][::-1],
+        }
+        parameters = [total - value for value in parameters]
+    if any(after <= before for before, after in zip(parameters, parameters[1:])):
+        return None
+    degree = line["degree"]
+    control, knots = _trimmed_line(line, parameters[0], parameters[-1])
+    # The edge must end on its two vertices, which are within the bound.
+    control[0], control[-1] = points[0], points[-1]
+    worst = 0.0
+    stops = sorted({*parameters, *knots})
+    for low, high in zip(stops, stops[1:]):
+        for fraction in (0.25, 0.5, 0.75, 1.0):
+            sample = _evaluate_spline(
+                control, degree, knots, low + fraction * (high - low)
+            )
+            distance = _surface_distance(sample, other)
+            if distance > tolerance:
+                distance = _reseeded_distance(sample, other)
+            worst = max(worst, distance)
+            if not worst <= tolerance:
+                return None
+    distinct = sorted(set(knots))
+    return EdgeCurveGeometry(
+        kind="B_SPLINE",
+        start=points[0],
+        end=points[-1],
+        closed=False,
+        same_sense=True,
+        control_points=tuple(control),
+        degree=degree,
+        knots=tuple(distinct),
+        multiplicities=tuple(knots.count(value) for value in distinct),
+        max_deviation_mm=worst,
+    )
 
 
 #: Samples per edge used to check that a store-circle arc stays on both
@@ -3457,6 +4130,22 @@ def _build_edge_curve_analytic(
                 closed=False,
                 direction=direction,
             )
+    if "B_SPLINE_SURFACE_WITH_KNOTS" in entities:
+        # The arc of a rational patch is exact, and on a fillet the patch is
+        # tangent to its neighbour, where the projected spline can drift.  The
+        # wall of an extrusion ends on its own lines: the profile at each
+        # limit, and the straight lines at both ends of the profile (#861).
+        line = _parameter_line_edge(
+            surface_a,
+            surface_b,
+            points,
+            v_start,
+            v_end,
+            _spline_surface_tolerance(surface_a, surface_b, (v_start, v_end)),
+            circles_only=not (_is_extrusion(surface_a) or _is_extrusion(surface_b)),
+        )
+        if line is not None:
+            return line
     return _interpolating_curve(
         surface_a, surface_b, points, v_start, v_end
     )
@@ -4402,6 +5091,7 @@ def _classify_periodic_uv_loops(
     uv: Any,
     face_id: int,
     label: str,
+    hole_sign: int = 0,
 ) -> list[LoopTopology]:
     """Classify the bounds of a doubly-periodic spherical/toroidal face.
 
@@ -4413,6 +5103,10 @@ def _classify_periodic_uv_loops(
     unwrapped ``(u, v)`` frame.  A full sphere/torus face has no boundary
     wire at all; that is refused earlier with a named seam class because
     the writer cannot synthesize the closing seam.
+
+    ``hole_sign`` is the area sign of a loop that runs around a hole.  When
+    every loop has it, the face is the closed surface less those holes and
+    no wire is the outer one (a ball cut by two planes).
     """
     if len(loops) == 1:
         return [dataclasses.replace(loops[0], is_outer=True)]
@@ -4449,6 +5143,8 @@ def _classify_periodic_uv_loops(
         position: (1 if areas[position] > 0.0 else -1 if areas[position] < 0.0 else 0)
         for position in range(len(areas))
     }
+    if hole_sign and all(sign == hole_sign for sign in signs.values()):
+        return [dataclasses.replace(loop, is_outer=False) for loop in loops]
     outer_sign = signs[outer_position]
     for position, sign in signs.items():
         if position != outer_position and sign == outer_sign:
@@ -4487,6 +5183,7 @@ def _classify_sphere_loops(
         lambda point: _sphere_uv(center, axis, reference, point),
         face_id,
         "sphere",
+        hole_sign=-1 if surface.same_sense else 1,
     )
 
 
@@ -4505,6 +5202,42 @@ def _classify_torus_loops(
         face_id,
         "torus",
     )
+
+
+def _rings_of_a_tube(
+    loops: Sequence[LoopTopology],
+    points: Mapping[int, Point],
+    surface: FaceSurface,
+) -> bool:
+    """Whether a loop runs right round a B-spline patch that closes on itself.
+
+    A pipe swept along a curve is such a patch.  Like a 360-degree cylinder
+    face, it has a ring at each end and no outer bound.
+    """
+    if surface.entity != "B_SPLINE_SURFACE_WITH_KNOTS":
+        return False
+    params = surface.params
+    grid = params["control_points"]
+    borders = (
+        zip(grid[0], grid[-1]),
+        ((row[0], row[-1]) for row in grid),
+    )
+    for position, (lane, pairs) in enumerate(zip("uv", borders)):
+        if any(_norm(_sub(first, last)) > 1e-6 for first, last in pairs):
+            continue
+        low, high = (float(params[f"{lane}_knots"][end]) for end in (0, -1))
+        turn = 2.0 * math.pi / (high - low)
+        for loop in loops:
+            angles = [
+                turn
+                * _spline_surface_nearest(params, points[vertex], span_seeds=True)[
+                    position
+                ]
+                for vertex in loop.vertices
+            ]
+            if abs(_unwrap_loop_angles(angles)[1]) > math.pi:
+                return True
+    return False
 
 
 def _check_cone_apex(points: Sequence[Point], face: _FaceInput) -> None:
@@ -4877,6 +5610,13 @@ def build_shell_topology(
             if len(rows) < 3:
                 continue
             solution = _least_squares_planes(rows, rhs)
+            if solution is None and _seed_on_surfaces(
+                surfaces, seed, residual_limit
+            ):
+                # The planes are the same up to noise (one flat side cut in
+                # pieces): nothing fixes a point on them better than the
+                # decoded vertex, which lies on all of them.
+                continue
             if solution is None:
                 raise ExactSolidError(
                     "corner-refit-degenerate",
@@ -4902,11 +5642,20 @@ def build_shell_topology(
                 rank=len(rows),
             )
         else:
-            solved = _solve_corner(surfaces, seed, corner)
+            solved = _solve_tangent_corner(
+                _solve_corner(surfaces, seed, corner),
+                surfaces,
+                seed,
+                corner,
+                shift_limit,
+                residual_limit,
+            )
         solution, refusal, action = _accept_corner_refit(
             solved, seed, shift_limit, residual_limit
         )
-        if refusal is not None:
+        if refusal is not None and not _seed_on_surfaces(
+            surfaces, seed, residual_limit
+        ):
             raise ExactSolidError(
                 refusal,
                 f"vertex {corner}: refit {action} "
@@ -4964,7 +5713,9 @@ def build_shell_topology(
                 _corner_shift_limit(seed),
                 _corner_residual_limit(pair, seed),
             )
-            if refusal is not None:
+            if refusal is not None and not _seed_on_surfaces(
+                pair, seed, _corner_residual_limit(pair, seed)
+            ):
                 raise ExactSolidError(
                     refusal,
                     f"edge anchor {endpoint}: projection {action} "
@@ -5109,7 +5860,10 @@ def build_shell_topology(
             )
         elif face.surface.entity == "SPHERICAL_SURFACE":
             classified = _classify_sphere_loops(
-                loop_topologies, points, face.surface, face.face_id
+                loop_topologies,
+                points,
+                dataclasses.replace(face.surface, same_sense=same_sense),
+                face.face_id,
             )
         elif face.surface.entity == "TOROIDAL_SURFACE":
             classified = _classify_torus_loops(
@@ -5128,6 +5882,10 @@ def build_shell_topology(
                 "revolution",
             )
 
+        elif len(loop_topologies) > 1 and _rings_of_a_tube(
+            loop_topologies, points, face.surface
+        ):
+            classified = loop_topologies
         else:
             positive = [loop for loop in loop_topologies if loop.signed_area > 0.0]
             if not positive:
@@ -5352,9 +6110,12 @@ def _seam_reference(face: FaceTopology, topology: ShellTopology) -> Point | None
 
     A closed edge already breaks at its vertex; a seam anywhere else makes
     OCCT cut the full circle again, together with whatever arcs of the other
-    loops the seam crosses (N-454, #869).  ``None`` keeps the default axis,
-    also when the largest loop has two edges: a rim in two halves reads well
-    as it is, and moving it lost ``466dd6e51017`` on the vertex distance.
+    loops the seam crosses (N-454, #869).  With no closed edge the seam goes
+    to a vertex of a rim in two halves, the one farther from the vertices of
+    the other loops: a seam on a vertex of each loop made OCCT drop the rim
+    (#1282).  ``None`` keeps the default axis, also when the largest loop has
+    two edges: rims in halves read well as they are, and moving the seam lost
+    ``466dd6e51017`` on the vertex distance.
     """
     if (
         face.surface.entity != "CYLINDRICAL_SURFACE"
@@ -5362,17 +6123,74 @@ def _seam_reference(face: FaceTopology, topology: ShellTopology) -> Point | None
     ):
         return None
     origin, axis, _radius = _cylinder_equation(face.surface)
+
+    def radial(vertex: int) -> Point | None:
+        offset = _sub(topology.positions[vertex], origin)
+        return _unit(_sub(offset, _scale(axis, _dot(offset, axis))))
+
     for loop in face.loops:
         if len(loop.edge_uses) == 1:
-            vertex = topology.edges[loop.edge_uses[0][0]].vertices[0]
-            offset = _sub(topology.positions[vertex], origin)
-            radial = _sub(offset, _scale(axis, _dot(offset, axis)))
-            return _unit(radial)
-    return None
+            return radial(topology.edges[loop.edge_uses[0][0]].vertices[0])
+    ring = next((loop for loop in face.loops if len(loop.edge_uses) == 2), None)
+    if ring is None or len(face.loops) == 1:
+        return None
+    ends = [topology.edges[index].start for index, _forward in ring.edge_uses]
+    ends += [topology.edges[index].end for index, _forward in ring.edge_uses]
+    others = [
+        radial(corner)
+        for loop in face.loops
+        if loop is not ring
+        for index, _forward in loop.edge_uses
+        for corner in (topology.edges[index].start, topology.edges[index].end)
+    ]
+    return max(
+        (radial(vertex) for vertex in dict.fromkeys(ends)),
+        key=lambda seam: min(_norm(_sub(seam, other)) for other in others),
+    )
+
+
+def _segment_distance(point: Point, start: Point, end: Point) -> float:
+    span = _sub(end, start)
+    length = _dot(span, span)
+    share = _dot(_sub(point, start), span) / length if length > 0.0 else 0.0
+    return _norm(_sub(point, _add(start, _scale(span, min(1.0, max(0.0, share))))))
+
+
+def _sphere_axis(face: FaceTopology, topology: ShellTopology) -> Point:
+    """The placement axis of a sphere: +Z, unless a loop runs near its poles.
+
+    Any axis gives the same sphere, but OCCT can fill the wrong side of a loop
+    that crosses a pole.  Then the axis with its poles farthest from the loops
+    is used.
+    """
+
+    if face.surface.entity != "SPHERICAL_SURFACE" or not face.loops:
+        return SPHERE_AXES[0]
+    center, radius = _sphere_equation(face.surface)
+    chains = [
+        [topology.positions[vertex] for vertex in (*loop.vertices, loop.vertices[0])]
+        for loop in face.loops
+    ]
+
+    def clearance(axis: Point) -> float:
+        poles = (_add(center, _scale(axis, sign * radius)) for sign in (1.0, -1.0))
+        return min(
+            _segment_distance(pole, start, end)
+            for pole in poles
+            for chain in chains
+            for start, end in zip(chain, chain[1:])
+        )
+
+    if clearance(SPHERE_AXES[0]) > SPHERE_POLE_CLEARANCE * radius:
+        return SPHERE_AXES[0]
+    return max(SPHERE_AXES, key=clearance)
 
 
 def _emit_surface(
-    writer: _Writer, surface: FaceSurface, seam: Point | None = None
+    writer: _Writer,
+    surface: FaceSurface,
+    seam: Point | None = None,
+    sphere_axis: Point = SPHERE_AXES[0],
 ) -> str:
     """Emit the surface of one ``ADVANCED_FACE``.
 
@@ -5411,9 +6229,8 @@ def _emit_surface(
         )
     if surface.entity == "SPHERICAL_SURFACE":
         center, radius = _sphere_equation(surface)
-        # Any placement axis is a valid sphere parameterization; +Z keeps
-        # the emitted file deterministic and matches the loop classifier.
-        placement = _emit_placement(writer, center, (0.0, 0.0, 1.0))
+        # Any placement axis is a valid sphere parameterization.
+        placement = _emit_placement(writer, center, sphere_axis)
         return writer.add(
             "SPHERICAL_SURFACE",
             f"SPHERICAL_SURFACE('',{placement},{_real(radius)})",
@@ -5663,6 +6480,38 @@ def _emit_sphere_seam_bound(writer: _Writer, surface: FaceSurface) -> str:
     return writer.add("FACE_OUTER_BOUND", f"FACE_OUTER_BOUND('',{loop},.T.)")
 
 
+def _rims_through_touching_vertices(
+    topology: ShellTopology, curves: Sequence[EdgeCurveGeometry]
+) -> list[EdgeCurveGeometry]:
+    """Give a full circle that touches a straight edge its exact radius.
+
+    A hole can touch the straight border of its flat face at one point, the
+    vertex of the circle.  The fitted radius is off by some 1e-8 mm; when that
+    is too long, the circle crosses the border twice and the face is invalid.
+    The radius is then the distance from the center to the vertex.
+    """
+    lines: dict[int, list[Point]] = {}
+    for edge, curve in zip(topology.edges, curves):
+        if curve.kind == "LINE":
+            for corner in (edge.start, edge.end):
+                lines.setdefault(corner, []).append(curve.direction)
+    result = list(curves)
+    for position, (edge, curve) in enumerate(zip(topology.edges, curves)):
+        if curve.kind != "CIRCLE" or not curve.closed or edge.start not in lines:
+            continue
+        spoke = _sub(topology.positions[edge.start], curve.center)
+        reach = _norm(spoke)
+        if 0.0 < abs(curve.semi_axis_1 - reach) <= RIM_TOUCH_MM and any(
+            abs(_dot(direction, spoke)) <= RIM_TOUCH_MM
+            and abs(_dot(direction, curve.axis)) <= RIM_TOUCH_MM
+            for direction in lines[edge.start]
+        ):
+            result[position] = dataclasses.replace(
+                curve, semi_axis_1=reach, semi_axis_2=reach
+            )
+    return result
+
+
 def _emit_shell(
     writer: _Writer,
     topology: ShellTopology,
@@ -5685,6 +6534,8 @@ def _emit_shell(
             )
         )
 
+    curves = _rims_through_touching_vertices(topology, curves)
+
     vertex_refs: dict[int, str] = {}
     point_refs: dict[int, str] = {}
     for corner in sorted(topology.positions):
@@ -5704,7 +6555,10 @@ def _emit_shell(
     face_refs: list[str] = []
     for face in topology.faces:
         surface_ref = _emit_surface(
-            writer, face.surface, _seam_reference(face, topology)
+            writer,
+            face.surface,
+            _seam_reference(face, topology),
+            _sphere_axis(face, topology),
         )
         bounds: list[str] = []
         if not face.loops and face.surface.entity == "SPHERICAL_SURFACE":
@@ -5910,15 +6764,15 @@ def _validate_curved_fit(
         and surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
     )
     worst = 0.0
-    for triangle in face.triangles:
-        for vertex in triangle:
-            if span_seeded:
-                distance, _gradient = _bspline_signed_distance_gradient(
-                    surface.params, points[vertex], span_seeds=True
-                )
-            else:
-                distance = _surface_distance(points[vertex], surface)
-            worst = max(worst, abs(distance))
+    # Triangles share their vertices: measure each one once, in mesh order.
+    for vertex in dict.fromkeys(v for triangle in face.triangles for v in triangle):
+        if span_seeded:
+            distance, _gradient = _bspline_signed_distance_gradient(
+                surface.params, points[vertex], span_seeds=True
+            )
+        else:
+            distance = _surface_distance(points[vertex], surface)
+        worst = max(worst, abs(distance))
     if worst > tolerance:
         raise ExactSolidError(
             "unsupported-surface",

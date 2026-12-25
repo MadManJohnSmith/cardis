@@ -196,3 +196,42 @@ def test_false_headers_cannot_ask_for_the_same_proof_without_end(monkeypatch) ->
     body = (header + b"\xff" + struct.pack("<I", n)) * 1000
     assert _read(body) == []
     assert sum(read) <= 4 * len(body)
+
+
+# The four points of a later review of #1186 (#1275), in stores with no count of
+# their records. In a large element space almost any two bytes are a reference.
+MANY = [(0, (float(i % 256), float(i // 256), 0.0)) for i in range(65_400)]
+
+
+def _words(body):
+    return struct.unpack(">%dH" % (len(body) // 2), body)
+
+
+def test_a_reading_does_not_cover_a_record_whose_count_escapes() -> None:
+    """The header 01 47 ff is in no list of headers."""
+    inner = bytes.fromhex("0147ff020000000100ff0900000003") + bytes(range(11, 20))
+    refs = TRIANGLES + _words(inner) + POLYGON
+    body = _record(refs, ty=2 + len(inner) // 6) + COLOURS
+    (got,) = _read(body, MANY, element_count=len(MANY))
+    assert (got.offset, got.triangles) == (body.index(inner[:3]), 2)
+
+
+def test_a_repeat_between_strips_stays_where_the_list_closes() -> None:
+    refs = (5, 6, 5, 7, 8, 9, 10, 11)
+    record = bytes.fromhex("01430002ff080000000404") + bytes(refs)
+    body = record + bytes.fromhex("300404ff014202ff") * 4
+    (got,) = _read(body, MANY, element_count=len(MANY))
+    assert (got.width, tuple(got.refs)) == (1, refs)
+
+
+def test_a_header_with_no_references_inside_does_not_stop_the_record() -> None:
+    refs = (7, *_words(bytes.fromhex("01430000ff000000")), 40) + POLYGON
+    (got,) = _read(_record(refs) + COLOURS, MANY, element_count=len(MANY))
+    assert tuple(got.refs) == refs
+
+
+def test_a_loop_that_nobody_can_measure_proves_nothing() -> None:
+    """The first element has no point, and none before it to copy."""
+    record = _record(TRIANGLES + (0, 95, 245, 240)) + COLOURS
+    assert len(_read(record)) == 1
+    assert _read(record, [(1, None), *FLAT[1:]]) == []

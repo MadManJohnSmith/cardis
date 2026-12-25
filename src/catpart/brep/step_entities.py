@@ -492,6 +492,41 @@ class StepEntityArena:
             f"{_real(float(semi_axis_2))})",
         )
 
+    def parabola(
+        self,
+        vertex: Sequence[float],
+        axis: Sequence[float],
+        focal_dist: float,
+        ref_dir: Sequence[float] | None = None,
+    ) -> int:
+        """``C + f (u^2 x + 2 u y)``: ``ref_dir`` (x) points to the focus."""
+        if not math.isfinite(focal_dist) or focal_dist <= 0.0:
+            raise StepEntityError(f"focal_dist must be > 0, got {focal_dist!r}")
+        placement = self.axis2_placement_3d(vertex, axis, ref_dir)
+        return self._add(f"PARABOLA('',#{placement},{_real(float(focal_dist))})")
+
+    def hyperbola(
+        self,
+        center: Sequence[float],
+        axis: Sequence[float],
+        semi_axis: float,
+        semi_imag_axis: float,
+        ref_dir: Sequence[float] | None = None,
+    ) -> int:
+        """``C + a cosh(u) x + b sinh(u) y``: the branch on the ``ref_dir`` side.
+
+        Unlike an ellipse, ``semi_axis`` can be the smaller one.
+        """
+        if not math.isfinite(semi_axis) or semi_axis <= 0.0:
+            raise StepEntityError(f"semi_axis must be > 0, got {semi_axis!r}")
+        if not math.isfinite(semi_imag_axis) or semi_imag_axis <= 0.0:
+            raise StepEntityError(f"semi_imag_axis must be > 0, got {semi_imag_axis!r}")
+        placement = self.axis2_placement_3d(center, axis, ref_dir)
+        return self._add(
+            f"HYPERBOLA('',#{placement},{_real(float(semi_axis))},"
+            f"{_real(float(semi_imag_axis))})",
+        )
+
     def b_spline_curve_with_knots(
         self,
         degree: int,
@@ -500,6 +535,7 @@ class StepEntityArena:
         knots: Sequence[float],
         curve_form: str | None = None,
         closed: bool = False,
+        weights: Sequence[float] | None = None,
     ) -> int:
         if isinstance(degree, bool) or not isinstance(degree, int) or degree < 1:
             raise StepEntityError(f"degree must be an int >= 1, got {degree!r}")
@@ -533,6 +569,20 @@ class StepEntityArena:
         mult_text = "(" + ",".join(str(mult) for mult in mults) + ")"
         knot_text = "(" + ",".join(_real(value) for value in knot_values) + ")"
         form = _enum(_CURVE_FORMS, curve_form, ".UNSPECIFIED.")
+        if weights is not None:
+            if len(weights) != len(points) or not all(
+                math.isfinite(w) and w > 0.0 for w in weights
+            ):
+                raise StepEntityError("weights must be positive, one for each control point")
+            weight_text = "(" + ",".join(_real(float(w)) for w in weights) + ")"
+            # AP214 complex entity; member order mirrors OCCT's own writer.
+            return self._add(
+                f"( BOUNDED_CURVE() B_SPLINE_CURVE({degree},({point_refs}),{form},"
+                f"{'.T.' if closed else '.F.'},.F.) "
+                f"B_SPLINE_CURVE_WITH_KNOTS({mult_text},{knot_text},.UNSPECIFIED.) "
+                "CURVE() GEOMETRIC_REPRESENTATION_ITEM() "
+                f"RATIONAL_B_SPLINE_CURVE({weight_text}) REPRESENTATION_ITEM('') )",
+            )
         return self._add(
             f"B_SPLINE_CURVE_WITH_KNOTS('',{degree},({point_refs}),{form},"
             f"{'.T.' if closed else '.F.'},.F.,{mult_text},{knot_text},.UNSPECIFIED.)",

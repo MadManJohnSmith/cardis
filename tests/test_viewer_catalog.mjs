@@ -721,6 +721,24 @@ test("setupDropZone, setupFileInput, and preventWindowDropDefaults attach listen
 /* -------------------------------------------------------------------------- */
 /* Execute All Tests                                                          */
 /* -------------------------------------------------------------------------- */
+test("#1300: drag and drop keeps every item although the browser empties the list", async () => {
+  const items = [];
+  const fileEntry = (name) => ({
+    isFile: true,
+    fullPath: `/${name}`,
+    file: (ok) => queueMicrotask(() => ok({ name, size: 1 })),
+  });
+  for (const name of ["a.CATPart", "b.CATPart"]) {
+    items.push({ kind: "file", webkitGetAsEntry: () => fileEntry(name) });
+  }
+  items.push({ kind: "file", webkitGetAsEntry: () => null, getAsFile: () => ({ name: "c.CATPart", size: 1 }) });
+
+  const pending = scanDataTransfer({ items, files: [] });
+  items.length = 0; // what a browser does when the drop handler returns
+  const got = await pending;
+  assert.deepEqual(got.map((e) => e.name), ["a.CATPart", "b.CATPart", "c.CATPart"]);
+});
+
 async function run() {
   console.log("Running VirtualFileCatalog & Ingestion Coordinator test suite...\n");
   let passed = 0;

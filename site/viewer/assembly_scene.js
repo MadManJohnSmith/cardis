@@ -1224,10 +1224,15 @@ export class AssemblyScene {
    * If instanceId is null or matches current isolation, restores all instances.
    *
    * @param {string|null} instanceId
+   * @param {boolean} [isolate] - Wanted state; without it the call toggles.
    * @returns {string|null} The currently isolated instance ID, or null
    */
-  isolateInstance(instanceId) {
-    if (!instanceId || this.isolatedInstanceId === instanceId) {
+  isolateInstance(instanceId, isolate) {
+    // Without `isolate` the call toggles. With it the caller states the wanted
+    // state, so repeating a call does not undo it.
+    const restore =
+      isolate === undefined ? this.isolatedInstanceId === instanceId : !isolate;
+    if (!instanceId || restore) {
       return this.clearIsolation();
     }
 

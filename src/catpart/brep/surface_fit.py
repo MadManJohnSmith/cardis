@@ -64,6 +64,7 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from operator import mul
 
 from catpart.geometry.surface import evaluate as _evaluate_surface
 from catpart.brep.revolution import (
@@ -76,8 +77,10 @@ from catpart.brep.spline_geometry import (
     curve_derivative_2d,
     curve_evaluate_2d,
     greville_abscissae,
+    is_frozen,
     open_uniform_knots,
     surface_derivatives,
+    surface_nearest,
     surface_evaluate,
 )
 
@@ -384,6 +387,36 @@ AZIMUTH_DEDUPE_RAD = 1e-3
 CYL_MIN_SENSE_AGREEMENT = 1e-9
 #: A/B switch for N-474 (the "before" arm sets it false).
 CYL_REJECT_UNDECIDED_SENSE = True
+#: N-443: a face with this few vertices can lie on several cylinders inside
+#: the tolerance (two rows of four points admit a second one about a
+#: transverse axis).  An exact seed does not stop the search, and a cylinder
+#: whose facet edges turn further than :data:`CYL_MAX_EDGE_TURN_DEG` about its
+#: axis gives way to one whose edges do not: no tessellator draws such a chord.
+CYL_AMBIGUOUS_POINTS = 16
+CYL_MAX_EDGE_TURN_DEG = 90.0
+#: N-443: the vertices of a file are f32, so a residual under this many f32
+#: steps, or under the floor, does not tell two surfaces apart.
+FILE_NOISE_STEPS = 6.0
+FILE_NOISE_FLOOR_MM = 5.0e-6
+#: A/B switches for N-443 (the "before" arm sets both false).
+CYL_RESOLVE_AMBIGUOUS = True
+WHOLE_FACE_BEFORE_SPLIT = True
+#: N-443: a facet of a mesh of one curved face turns at most this far from
+#: the surface normal at its own vertices.  The flats of a step can share
+#: their few vertices with a cone, but they turn 90 degrees from it.  Tori that
+#: the file stores reach 33 degrees here (dyn-887).
+WHOLE_FACE_MAX_TURN_DEG = 45.0
+#: One flat cell of a cone or a sphere has four vertices, and a few more where a
+#: neighbour adds them.  A flat region with more vertices is a plane of the
+#: model.  A torus is not judged by this: the strip at the top of its tube is
+#: flat.
+WHOLE_FACE_MAX_FLAT_POINTS = 8
+#: Three rows of vertices always lie on some torus.  They count as one only
+#: when both steps between them turn the same angle, within this ratio, as the
+#: steps of a tessellated tube do.
+WHOLE_FACE_MAX_STEP_RATIO = 1.1
+#: The whole-face attempt is for coarse meshes: a larger face is only split.
+WHOLE_FACE_MAX_POINTS = 512
 
 #: Sentinel distinguishing "not precomputed" from a precomputed ``None``.
 _UNSET = object()
@@ -392,6 +425,8 @@ _UNSET = object()
 _GROUP_TRIANGLES_CACHE: tuple[object, object, list, list] | None = None
 #: One-entry (triangles, points) cache for _unique_points.
 _UNIQUE_POINTS_CACHE: tuple[object, list] | None = None
+#: One-entry (points, {(tol, torus): proof}) cache for _excludes_implicit.
+_IMPLICIT_CACHE: tuple[object, dict] | None = None
 #: One-entry (points, triangles, geometry) cache for _plane_geometry.
 _PLANE_GEOMETRY_CACHE: tuple[object, object, object] | None = None
 
@@ -429,6 +464,12 @@ TORUS_MIN_POINTS = 12
 #: by the fitter and labelled ``torus-spindle-degenerate`` by the
 #: emitter.  The relative margin keeps a numerically near-horn patch out.
 TORUS_MIN_RING_MARGIN = 1e-3
+#: N-443: vertices closer than this along an axis are one parallel circle.
+TORUS_RING_HEIGHT_MM = 1e-4
+#: Parallel circles that may seed the axis position, those with most vertices.
+TORUS_RING_SEEDS = 3
+#: A/B switch for N-443 (the "before" arm sets it false).
+TORUS_SEED_FROM_RINGS = True
 
 BSPLINE_BBOX_SLACK = 5.0
 BSPLINE_COARSE_GRID = 8
@@ -595,6 +636,85 @@ def _rms(values: list[float]) -> float:
     if not values:
         return 0.0
     return math.sqrt(sum(value * value for value in values) / len(values))
+
+
+def _excludes_implicit(
+    points: list[Point3], tol_mm: float, *, torus: bool = False
+) -> bool:
+    """Whether no quadric, or no torus, is within ``tol_mm`` of every point.
+
+    It is a proof: ``True`` means that the fit cannot pass, ``False`` says
+    nothing.  Most of the time of the fits goes to freeform faces, where each
+    seed runs to its end only to fail (#872).
+
+    The points move to a ball of radius one, where ``tol_mm`` is ``delta``.
+    There a cylinder, a cone and a sphere are zeros of the ten monomials up to
+    degree two; a torus needs ``r2 x``, ``r2 y``, ``r2 z`` and ``r2 r2`` too.
+    With coefficients of length one, a form changes between a point and its
+    foot on the surface by at most ``delta`` times the length of the gradients
+    of all its monomials.  Each row is divided by that length.  So points
+    inside ``tol_mm`` give a mean square of at most ``delta ** 2``, and their
+    matrix of moments has an eigenvalue that is not above it.  The matrix
+    minus that bound has a Cholesky factor only when no eigenvalue is.
+    """
+
+    global _IMPLICIT_CACHE
+    if _IMPLICIT_CACHE is None or _IMPLICIT_CACHE[0] is not points:
+        _IMPLICIT_CACHE = (points, {})
+    known = _IMPLICIT_CACHE[1]
+    key = (tol_mm, torus)
+    if key not in known:
+        known[key] = _implicit_proof(points, tol_mm, torus)
+    return known[key]
+
+
+def _implicit_proof(points: list[Point3], tol_mm: float, torus: bool) -> bool:
+    if len(points) < (14 if torus else 10):
+        return False
+    center = tuple(
+        (min(values) + max(values)) / 2.0 for values in zip(*points)
+    )
+    size = max(math.dist(point, center) for point in points)
+    if tol_mm <= 0.0 or size <= 100.0 * tol_mm:
+        return False
+    delta = tol_mm / size
+    cx, cy, cz = center
+    rows = []
+    for px, py, pz in points:
+        x, y, z = (px - cx) / size, (py - cy) / size, (pz - cz) / size
+        square = x * x + y * y + z * z
+        reach = (math.sqrt(square) + delta) ** 2
+        slope = 6.0 * reach + 3.0
+        if torus:
+            slope += reach * reach * (11.0 + 16.0 * reach)
+        w = 1.0 / math.sqrt(slope)
+        row = (
+            w, w * x, w * y, w * z,
+            w * x * x, w * y * y, w * z * z, w * x * y, w * y * z, w * z * x,
+        )
+        if torus:
+            t = w * square
+            row += (t * x, t * y, t * z, t * square)
+        rows.append(row)
+    columns = list(zip(*rows))
+    # The margin is far above the rounding of moments that are about one.
+    bound = 1.01 * delta * delta + 1e-13
+    lower: list[list[float]] = []
+    for i, left in enumerate(columns):
+        row = []
+        for j in range(i + 1):
+            value = sum(map(mul, left, columns[j])) / len(points)
+            if i == j:
+                value -= bound
+            value -= sum(map(mul, row, lower[j] if j < i else row))
+            if i == j:
+                if value <= 1e-15:
+                    return False
+                row.append(math.sqrt(value))
+            else:
+                row.append(value / lower[j][j])
+        lower.append(row)
+    return True
 
 
 def _representative_subset(
@@ -1593,6 +1713,36 @@ def _circle_confirmation(
     return confirmed, decoded, exact
 
 
+def _file_noise_mm(points: list[Point3], tol_mm: float) -> float:
+    """The largest residual that the f32 vertices of a file can explain."""
+
+    step = math.ldexp(1.0, math.frexp(max(_coord_magnitude(points), 1e-30))[1] - 24)
+    return min(tol_mm, max(FILE_NOISE_FLOOR_MM, FILE_NOISE_STEPS * step))
+
+
+def _facet_sag(
+    triangles: list[tuple[Point3, Point3, Point3]],
+    axis: Point3,
+    center: Point3,
+    radius: float,
+    centroid: Point3,
+) -> float:
+    """Largest distance from a facet edge's midpoint to the cylinder.
+
+    A chord that turns by ``t`` about the axis has a sag of
+    ``radius * (1 - cos(t / 2))``.
+    """
+
+    worst = 0.0
+    for a, b, c in triangles:
+        for left, right in ((a, b), (b, c), (c, a)):
+            middle = _sub(_scale(_add(left, right), 0.5), centroid)
+            delta = _sub(middle, center)
+            radial = _sub(delta, _scale(axis, _dot(delta, axis)))
+            worst = max(worst, abs(_norm(radial) - radius))
+    return worst
+
+
 def fit_cylinder_group(
     vertices: object,
     group: FaceGroup,
@@ -1613,12 +1763,16 @@ def fit_cylinder_group(
     only the best few reach the five-parameter LM.  Groups above
     :data:`LARGE_GROUP_POINTS` run the LM on a representative subset and
     are verified exactly on every vertex.  A decoded circle match can
-    promote the winner to ``decoded``.
+    promote the winner to ``decoded``.  A face of at most
+    :data:`CYL_AMBIGUOUS_POINTS` vertices first leaves out the cylinders whose
+    facet edges turn too far (:func:`_facet_sag`), unless all of them do.
     """
 
     triangles, _refs = _group_triangles(vertices, group)
     points = _unique_points(triangles)
     if len(points) < 3:
+        return None
+    if _excludes_implicit(points, tol_mm):
         return None
     centroid = _centroid(points)
     centered = [_sub(point, centroid) for point in points]
@@ -1673,6 +1827,7 @@ def fit_cylinder_group(
         if kasa_max <= KASA_PREFILTER_TOL_FACTOR * tol_mm:
             selected.append(seed)
 
+    ambiguous = CYL_RESOLVE_AMBIGUOUS and len(points) <= CYL_AMBIGUOUS_POINTS
     candidates: list[_CylinderFit] = []
     attempts = _seed_search_attempts(selected, scored)
     for seeds_attempt in attempts:
@@ -1733,7 +1888,7 @@ def fit_cylinder_group(
                 candidate, confirmed=confirmed, decoded=decoded
             )
             candidates.append(candidate)
-            if candidate.max_mm <= EARLY_EXIT_MM or decoded:
+            if decoded or (candidate.max_mm <= EARLY_EXIT_MM and not ambiguous):
                 break
         if candidates:
             break
@@ -1750,6 +1905,14 @@ def fit_cylinder_group(
         reverse=True,
     )
     winner = candidates[0]
+    if ambiguous and not (winner.decoded or winner.confirmed):
+        # The sag of a chord is r (1 - cos(turn / 2)).
+        limit = 1.0 - math.cos(math.radians(CYL_MAX_EDGE_TURN_DEG / 2.0))
+        for fit in candidates:
+            sag = _facet_sag(triangles, fit.axis, fit.origin, fit.radius, centroid)
+            if sag <= limit * fit.radius:
+                winner = fit
+                break
     return FaceSurface(
         entity="CYLINDRICAL_SURFACE",
         params={
@@ -2283,6 +2446,8 @@ def fit_cone_group(
     points = _unique_points(triangles)
     if len(points) < CONE_MIN_POINTS:
         return None
+    if _excludes_implicit(points, tol_mm):
+        return None
     centroid = _centroid(points)
     centered = [_sub(point, centroid) for point in points]
     lm_points = (
@@ -2473,7 +2638,10 @@ def _sphere_residuals(
 
 
 def _sphere_spread(points: list[Point3], center: Point3) -> tuple[int, float]:
-    """Angular eigenvalue count and second principal point spread."""
+    """Angular eigenvalue count and second principal point spread.
+
+    ``points`` and ``center`` must be in the same frame.
+    """
 
     covariance = [[0.0, 0.0, 0.0] for _ in range(3)]
     for point in points:
@@ -2487,8 +2655,9 @@ def _sphere_spread(points: list[Point3], center: Point3) -> tuple[int, float]:
                 covariance[i][j] += unit[i] * unit[j]
     scale = float(len(points))
     for i in range(3):
-        for j in range(3):
+        for j in range(i, 3):
             covariance[i][j] /= scale
+            covariance[j][i] = covariance[i][j]
     angular = [
         math.sqrt(max(0.0, value))
         for value, _vector in _jacobi_eigen(covariance)
@@ -2527,6 +2696,8 @@ def fit_sphere_group(
     triangles, _refs = _group_triangles(vertices, group)
     points = _unique_points(triangles)
     if len(points) < SPHERE_MIN_POINTS:
+        return None
+    if _excludes_implicit(points, tol_mm):
         return None
     centroid = _centroid(points)
     centered = [_sub(point, centroid) for point in points]
@@ -2575,7 +2746,8 @@ def fit_sphere_group(
     if max_mm > tol_mm:
         return None
     rms_mm = _rms(exact_residuals)
-    angular_axes, second_spread = _sphere_spread(points, center)
+    # ``center`` is relative to the centroid, so the points must be too.
+    angular_axes, second_spread = _sphere_spread(centered, center)
     if angular_axes < SPHERE_MIN_SPREAD_AXES:
         return None
     if second_spread < 0.05 * diagonal:
@@ -3104,6 +3276,44 @@ def _torus_tube_circle_seeds(
     return seeds
 
 
+def _torus_ring_seeds(
+    centered: list[Point3], axis: Point3
+) -> list[tuple[float, float, float, float, float]]:
+    """``circle_seed`` tuples whose axis goes through a parallel circle's centre.
+
+    A mesh of a torus has rows of vertices at one height along the axis.  Each
+    row is an arc about the axis, so three of its vertices place the axis even
+    on a narrow bend, where the axis is far from the centroid.
+    """
+
+    frame = _perp_basis(axis)
+    if frame is None:
+        return []
+    e1, e2 = frame
+    local = sorted((_dot(p, axis), _dot(p, e1), _dot(p, e2)) for p in centered)
+    rings: list[list[tuple[float, float]]] = []
+    first = -math.inf
+    for height, u, v in local:
+        if height - first > TORUS_RING_HEIGHT_MM:
+            rings.append([])
+            first = height
+        rings[-1].append((u, v))
+    rings.sort(key=len, reverse=True)
+    seeds: list[tuple[float, float, float, float, float]] = []
+    for ring in rings[:TORUS_RING_SEEDS]:
+        centre = _kasa_circle_2d(ring)
+        if centre is None:
+            continue
+        u0, v0, _radius = centre
+        tube = _kasa_circle_2d(
+            [(height, math.hypot(u - u0, v - v0)) for height, u, v in local]
+        )
+        if tube is not None:
+            h0, major, minor = tube
+            seeds.append((h0, major, minor, u0, v0))
+    return seeds
+
+
 def _torus_variable_projection(
     centered: list[Point3],
     seed_axis: Point3,
@@ -3254,6 +3464,8 @@ def fit_torus_group(
     triangles, _refs = _group_triangles(vertices, group)
     points = _unique_points(triangles)
     if len(points) < TORUS_MIN_POINTS:
+        return None
+    if _excludes_implicit(points, tol_mm, torus=True):
         return None
     centroid = _centroid(points)
     centered = [_sub(point, centroid) for point in points]
@@ -3410,6 +3622,25 @@ def fit_torus_group(
                 continue
             candidates.append(candidate)
             if candidate.max_mm <= EARLY_EXIT_MM:
+                break
+    if not candidates and TORUS_SEED_FROM_RINGS:
+        # Both paths can miss a coarse bend, whose axis is far from the
+        # centroid and whose facets are far from the tube: start again from
+        # the mesh rows.
+        for seed in seeds:
+            for circle_seed in _torus_ring_seeds(centered, seed):
+                candidate = _torus_candidate(
+                    centered,
+                    triangles,
+                    seed,
+                    centroid,
+                    lm_points=lm_points,
+                    circle_seed=circle_seed,
+                )
+                if candidate is not None and allowed(candidate):
+                    candidates.append(candidate)
+                    break
+            if candidates and candidates[-1].max_mm <= EARLY_EXIT_MM:
                 break
     if not candidates:
         return None
@@ -4913,6 +5144,28 @@ def _bspline_bbox_hit(points: list[Point3], bbox, tol_mm: float) -> bool:
     return True
 
 
+def _grid_samples(
+    decoded, coarse_grid: int, evaluate
+) -> list[tuple[float, float, Point3]]:
+    """``(u, v, point)`` of the domain scan, in scan order.
+
+    The scan does not depend on the vertex, so one list serves every vertex
+    that is projected on the surface.
+    """
+
+    u0, u1 = decoded.u_domain
+    v0, v1 = decoded.v_domain
+    span_u = max(u1 - u0, 1e-30)
+    span_v = max(v1 - v0, 1e-30)
+    samples: list[tuple[float, float, Point3]] = []
+    for i in range(coarse_grid):
+        u = u0 + span_u * i / (coarse_grid - 1)
+        for j in range(coarse_grid):
+            v = v0 + span_v * j / (coarse_grid - 1)
+            samples.append((u, v, evaluate(decoded, u, v)))
+    return samples
+
+
 def _bspline_project(
     decoded,
     point: Point3,
@@ -4922,6 +5175,7 @@ def _bspline_project(
     coarse_grid: int = BSPLINE_COARSE_GRID,
     max_iterations: int = BSPLINE_MAX_ITERATIONS,
     evaluate=_decoded_evaluate,
+    samples: list[tuple[float, float, Point3]] | None = None,
 ) -> tuple[float, float, float]:
     """Nearest ``(u, v)`` on one decoded surface for one vertex.
 
@@ -4930,7 +5184,8 @@ def _bspline_project(
     distance; partials are central finite differences in parameter space
     and every update is clamped to the knot domain.  The dense retry
     passes 24/48 with the local-support evaluator; every other caller
-    keeps the shipped defaults.
+    keeps the shipped defaults.  ``samples`` is the scan of the same grid
+    from :func:`_grid_samples`, when the caller already has it.
     """
 
     u0, u1 = u_domain
@@ -4941,15 +5196,19 @@ def _bspline_project(
     best_u = u0
     best_v = v0
     best = math.inf
-    for i in range(coarse_grid):
-        u = u0 + span_u * i / (coarse_grid - 1)
-        for j in range(coarse_grid):
-            v = v0 + span_v * j / (coarse_grid - 1)
-            distance = _norm(_sub(evaluate(decoded, u, v), point))
-            if distance < best:
-                best = distance
-                best_u = u
-                best_v = v
+    if samples is None:
+        samples = _grid_samples(decoded, coarse_grid, evaluate)
+    px, py, pz = point
+    sqrt = math.sqrt
+    for u, v, (x, y, z) in samples:
+        dx = x - px
+        dy = y - py
+        dz = z - pz
+        distance = sqrt(dx * dx + dy * dy + dz * dz)
+        if distance < best:
+            best = distance
+            best_u = u
+            best_v = v
 
     step_u = BSPLINE_GRADIENT_STEP * span_u
     step_v = BSPLINE_GRADIENT_STEP * span_v
@@ -5020,11 +5279,20 @@ def _project_decoded_points(
     coarse_grid: int,
     max_iterations: int,
     evaluate,
+    reject=None,
+    second_look=None,
 ) -> tuple[list[float], dict[Point3, tuple[float, float]]] | None:
-    """Project every point on one decoded surface; ``None`` on non-finite."""
+    """Project every point on one decoded surface; ``None`` on non-finite.
+
+    ``second_look(point, distance)`` may give a better ``(u, v, distance)``.
+
+    ``reject(point, distance, u, v)`` ends the walk with ``None`` at the first
+    vertex for which it is true: one vertex off the surface already refuses it.
+    """
 
     u_domain = decoded.u_domain
     v_domain = decoded.v_domain
+    samples = _grid_samples(decoded, coarse_grid, evaluate)
     distances: list[float] = []
     positions: dict[Point3, tuple[float, float]] = {}
     for point in points:
@@ -5036,8 +5304,13 @@ def _project_decoded_points(
             coarse_grid=coarse_grid,
             max_iterations=max_iterations,
             evaluate=evaluate,
+            samples=samples,
         )
         if not math.isfinite(distance):
+            return None
+        if second_look is not None:
+            u, v, distance = second_look(point, distance) or (u, v, distance)
+        if reject is not None and reject(point, distance, u, v):
             return None
         distances.append(distance)
         positions[point] = (u, v)
@@ -5058,6 +5331,21 @@ def _dense_decoded_match(
     local-support evaluator is only a search backend.
     """
 
+    def too_far(_point: Point3, distance: float, _u: float, _v: float) -> bool:
+        return distance > tol_mm
+
+    params = _bspline_params(decoded)
+
+    def from_each_span(point: Point3, distance: float):
+        # On a tube that turns by more than half, the scan can end on the
+        # wrong side.  One seed per knot span does not (N-476).
+        if distance <= tol_mm:
+            return None
+        u, v, _on_surface, found = surface_nearest(
+            params, point, span_seeds=True, descend=True
+        )
+        return (u, v, found) if found < distance else None
+
     subset = (
         points
         if len(points) <= BSPLINE_DENSE_SUBSET_POINTS
@@ -5069,11 +5357,10 @@ def _dense_decoded_match(
         coarse_grid=BSPLINE_DENSE_GRID,
         max_iterations=BSPLINE_DENSE_MAX_ITERATIONS,
         evaluate=_dense_evaluate,
+        reject=too_far,
+        second_look=from_each_span,
     )
     if probe is None:
-        return None
-    subset_distances, _ = probe
-    if _max_abs(subset_distances) > tol_mm:
         return None
     if len(subset) == len(points):
         search = probe
@@ -5084,11 +5371,10 @@ def _dense_decoded_match(
             coarse_grid=BSPLINE_DENSE_GRID,
             max_iterations=BSPLINE_DENSE_MAX_ITERATIONS,
             evaluate=_dense_evaluate,
+            reject=too_far,
+            second_look=from_each_span,
         )
         if search is None:
-            return None
-        distances, _ = search
-        if _max_abs(distances) > tol_mm:
             return None
     _, positions = search
     verified = _verify_decoded_positions(decoded, points, positions, tol_mm)
@@ -5135,7 +5421,35 @@ def _dense_decoded_retry(
     return best
 
 
+#: Params of the last stored patches, by the identity of their fields. The fields
+#: are kept, so that no other object gets their ids.
+_bspline_params_cache: dict[tuple[int, ...], tuple[tuple, dict[str, object]]] = {}
+_BSPLINE_PARAMS_CACHE_SIZE = 256
+_BSPLINE_FIELDS = (
+    "u_degree", "v_degree", "control_points", "weights",
+    "u_multiplicities", "v_multiplicities", "u_knots", "v_knots",
+)
+
+
 def _bspline_params(decoded) -> dict[str, object]:
+    """STEP params of a stored patch: a new dict, with the same fields each time.
+
+    A patch can match thousands of faces, and what comes after knows a net that
+    it has seen by its identity.
+    """
+    fields = tuple(getattr(decoded, name) for name in _BSPLINE_FIELDS)
+    key = tuple(map(id, fields))
+    known = _bspline_params_cache.get(key)
+    if known is None:
+        known = fields, _new_bspline_params(decoded)
+        if is_frozen(fields):
+            if len(_bspline_params_cache) >= _BSPLINE_PARAMS_CACHE_SIZE:
+                _bspline_params_cache.clear()
+            _bspline_params_cache[key] = known
+    return dict(known[1])
+
+
+def _new_bspline_params(decoded) -> dict[str, object]:
     control_points = tuple(
         tuple((float(p[0]), float(p[1]), float(p[2])) for p in row)
         for row in decoded.control_points
@@ -5214,6 +5528,12 @@ def match_decoded_bspline_group(
         return None
     best: tuple[float, float, object, dict[Point3, tuple[float, float]]] | None = None
     rejected: list[tuple[float, _DecodedView]] = []
+    dropped: list[_DecodedView] = []
+    # Only the dense retry reads how far a rejected surface is.  Without it, a
+    # surface is dropped at its first vertex out of tolerance.
+    dense_retry = len(points) <= BSPLINE_DENSE_RETRY_MAX_POINTS and (
+        dense_budget is None or dense_budget[0] > 0
+    )
     for decoded in decoded_surfaces:  # type: ignore[union-attr]
         bbox = getattr(decoded, "bbox", None)
         if bbox is None or not _bspline_bbox_hit(points, bbox, tol_mm):
@@ -5222,14 +5542,25 @@ def match_decoded_bspline_group(
             view = _DecodedView(decoded)
         except (AttributeError, IndexError):
             continue
+
+        def off_surface(
+            point: Point3, distance: float, u: float, v: float, view=view
+        ) -> bool:
+            # Same test as _verify_decoded_positions, on one vertex.
+            return distance > tol_mm and (
+                _norm(_sub(_decoded_evaluate(view, u, v), point)) > tol_mm
+            )
+
         projected = _project_decoded_points(
             view,
             points,
             coarse_grid=BSPLINE_COARSE_GRID,
             max_iterations=BSPLINE_MAX_ITERATIONS,
             evaluate=_dense_evaluate,
+            reject=None if dense_retry and best is None else off_surface,
         )
         if projected is None:
+            dropped.append(view)
             continue
         distances, positions = projected
         max_mm = _max_abs(distances)
@@ -5242,6 +5573,15 @@ def match_decoded_bspline_group(
             best = (max_mm, rms_mm, view, positions)
     if best is None and rejected:
         best = _dense_decoded_retry(rejected, points, tol_mm, dense_budget)
+    if best is None and len(points) > BSPLINE_DENSE_RETRY_MAX_POINTS:
+        # The coarse scan can end on the wrong turn of a spring.  A surface
+        # that is not the one of the face goes out at the first points of the
+        # subset, so the whole face is projected about once.
+        for view in dropped:
+            match = _dense_decoded_match(view, points, tol_mm)
+            if match is not None:
+                best = (match[0], match[1], view, match[2])
+                break
     if best is None:
         return None
     max_mm, rms_mm, decoded, positions = best
@@ -5288,11 +5628,21 @@ def match_decoded_bspline_group(
 
 
 def _triangle_edges(refs: tuple[object, ...]) -> tuple[tuple[object, object], ...]:
+    a, b, c = refs[0], refs[1], refs[2]
+    first, second, third = repr(a), repr(b), repr(c)
     return (
-        tuple(sorted((refs[0], refs[1]), key=repr)),
-        tuple(sorted((refs[1], refs[2]), key=repr)),
-        tuple(sorted((refs[2], refs[0]), key=repr)),
+        (a, b) if first <= second else (b, a),
+        (b, c) if second <= third else (c, b),
+        (c, a) if third <= first else (a, c),
     )
+
+
+def _group_edges(group: FaceGroup) -> set[tuple[object, object]]:
+    return {
+        edge
+        for triangle in group.triangles
+        for edge in _triangle_edges(tuple(_ref_key(ref) for ref in triangle))
+    }
 
 
 def _group_adjacency(groups: list[FaceGroup]) -> dict[int, set[int]]:
@@ -5500,6 +5850,13 @@ def _merge_compatible(left: FaceSurface, right: FaceSurface) -> bool:
             if abs(left_radius - right_radius) > MERGE_OFFSET_MM:
                 return False
         return True
+    if left.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+        # Only strips of one patch of the file: a fitted patch is made for
+        # its own group, so two of them are never the same surface.
+        return (
+            left.provenance == right.provenance == "decoded"
+            and left.params == right.params
+        )
     return False
 
 
@@ -5602,6 +5959,164 @@ def _merged_stored_normal(left: FaceGroup, right: FaceGroup) -> Point3 | None:
     return left_normal
 
 
+#: A strip of a patch leaves it between the vertices by at most this many times
+#: what the strips beside it do.  In the parts that need it (dyn-899) the
+#: largest ratio is 1.9; a flat 0.5 mm under the top of a dome has 26.
+STRIP_SAG_RATIO = 4.0
+
+
+def _patch_sag(
+    patch: FaceSurface, triangles: list[tuple[Point3, Point3, Point3]]
+) -> float:
+    """How far triangles leave a patch at their centre and at their edges."""
+    middles = {
+        _scale(_add(*sorted(pair)), 0.5)
+        for a, b, c in triangles
+        for pair in ((a, b), (b, c), (c, a))
+    }
+    middles.update(_scale(_add(_add(a, b), c), 1.0 / 3.0) for a, b, c in triangles)
+    return max(
+        (
+            surface_nearest(patch.params, point, span_seeds=True)[3]
+            for point in middles
+        ),
+        default=0.0,
+    )
+
+
+def _strip_on_patch(
+    vertices: object,
+    strip: FaceGroup,
+    neighbor: FaceGroup,
+    patch: FaceSurface,
+    tol_mm: float,
+    allowed_sag: float,
+    neighbor_edges: set[tuple[object, object]] | None = None,
+) -> tuple[FaceSurface, float] | None:
+    """``patch`` for a fitted strip that is a piece of it, or ``None``.
+
+    Three points are always on a plane, and the few points of a short strip
+    are often on a cylinder, so such a strip of a stored patch gets a surface
+    of its own.  It is a piece of the patch beside it when all its vertices
+    are on that patch, every triangle faces the same way within
+    :data:`WHOLE_FACE_MAX_TURN_DEG`, and a chord that both share leaves the
+    patch: a planar face, or a cylinder along its ruling, would meet the patch
+    along that straight chord.  A flat cut into a domed patch also has its rim
+    on it, but between the vertices it is much farther away than the strips
+    around it (:data:`STRIP_SAG_RATIO`).  The sag of those strips counts up to
+    ``allowed_sag``, and the sag that was used comes back with the patch.
+    ``neighbor_edges`` is ``_group_edges(neighbor)``, for a caller that has it.
+    """
+    least_cosine = math.cos(math.radians(WHOLE_FACE_MAX_TURN_DEG))
+    triangles, _refs = _group_triangles(vertices, strip)
+    near: dict[Point3, tuple[float, float]] = {}
+    worst = 0.0
+    for point in _unique_points(triangles):
+        u, v, _on_patch, distance = surface_nearest(
+            patch.params, point, span_seeds=True
+        )
+        if distance > tol_mm:
+            return None
+        near[point] = (u, v)
+        worst = max(worst, distance)
+    shared = _group_edges(neighbor) if neighbor_edges is None else neighbor_edges
+    leaves = False
+    for refs, corners in zip(strip.triangles, triangles):
+        keys = tuple(_ref_key(ref) for ref in refs)
+        position = dict(zip(keys, corners))
+        for start, end in _triangle_edges(keys):
+            middle = _scale(_add(position[start], position[end]), 0.5)
+            leaves = leaves or (
+                (start, end) in shared
+                and surface_nearest(patch.params, middle, span_seeds=True)[3] > tol_mm
+            )
+        cross = _triangle_cross(corners)
+        for corner in corners:
+            along_u, along_v = surface_derivatives(patch.params, *near[corner])
+            normal = _cross(along_u, along_v)
+            facing = _dot(cross, normal) * (1.0 if patch.same_sense else -1.0)
+            if not facing > least_cosine * _norm(cross) * _norm(normal):
+                return None
+    if not leaves:
+        return None
+    used = {_ref_key(ref) for refs in strip.triangles for ref in refs}
+    beside, _refs = _group_triangles(vertices, neighbor)
+    beside_sag = _patch_sag(
+        patch,
+        [
+            corners
+            for refs, corners in zip(neighbor.triangles, beside)
+            if not used.isdisjoint(map(_ref_key, refs))
+        ],
+    )
+    allowed_sag = min(allowed_sag, max(tol_mm, beside_sag))
+    if _patch_sag(patch, triangles) > STRIP_SAG_RATIO * allowed_sag:
+        return None
+    claimed = dataclasses.replace(
+        patch, rms_mm=max(patch.rms_mm, worst), max_mm=max(patch.max_mm, worst)
+    )
+    return claimed, allowed_sag
+
+
+def _claim_strips(
+    vertices: object,
+    groups: list[FaceGroup],
+    surfaces: list[FaceSurface | None],
+    tol_mm: float,
+) -> None:
+    """Give each fitted strip of a decoded patch the patch, in place (#1206)."""
+
+    def decoded(surface: FaceSurface | None) -> bool:
+        return (
+            surface is not None
+            and surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
+            and surface.provenance == "decoded"
+        )
+
+    if not any(decoded(surface) for surface in surfaces):
+        return
+    adjacency = _group_adjacency(groups)
+    fitted = [
+        index
+        for index, surface in enumerate(surfaces)
+        if surface is not None
+        and surface.provenance == "fitted"
+        and all(len(triangle) == 3 for triangle in groups[index].triangles)
+    ]
+    # A claimed strip passes on the sag it was held to, not its own, or a chain
+    # of strips could multiply STRIP_SAG_RATIO at each step (#1273).
+    allowed_sags: dict[int, float] = {}
+    # A patch and its allowed sag never change once they are known, so a strip
+    # asks each of them once.
+    refused: set[tuple[int, int]] = set()
+    edges: dict[int, set[tuple[object, object]]] = {}
+    progress = True
+    while progress:
+        progress = False
+        for index in list(fitted):
+            for neighbor in sorted(adjacency[index]):
+                if (index, neighbor) in refused or not decoded(surfaces[neighbor]):
+                    continue
+                if neighbor not in edges:
+                    edges[neighbor] = _group_edges(groups[neighbor])
+                claimed = _strip_on_patch(
+                    vertices,
+                    groups[index],
+                    groups[neighbor],
+                    surfaces[neighbor],
+                    tol_mm,
+                    allowed_sags.get(neighbor, math.inf),
+                    edges[neighbor],
+                )
+                if claimed is None:
+                    refused.add((index, neighbor))
+                    continue
+                surfaces[index], allowed_sags[index] = claimed
+                fitted.remove(index)
+                progress = True
+                break
+
+
 def _merge_groups(
     vertices: object,
     groups: list[FaceGroup],
@@ -5661,17 +6176,25 @@ def _merge_groups(
                     {neighbor for neighbor in neighbors if active[neighbor]},
                     surfaces,
                 )
-                merged_surface = _refit_entity(
-                    vertices,
-                    merged_group,
-                    left_surface.entity,
-                    neighbor_axes=union_axes,
-                    circles=circles,
-                    decoded_surfaces=decoded_surfaces,
-                    tol_mm=tol_mm,
-                    expand_neighbor_crosses=False,
-                    dense_budget=dense_budget,
-                )
+                if left_surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+                    # Both strips were measured against this very patch.
+                    merged_surface = dataclasses.replace(
+                        left_surface,
+                        rms_mm=max(left_surface.rms_mm, right_surface.rms_mm),
+                        max_mm=max(left_surface.max_mm, right_surface.max_mm),
+                    )
+                else:
+                    merged_surface = _refit_entity(
+                        vertices,
+                        merged_group,
+                        left_surface.entity,
+                        neighbor_axes=union_axes,
+                        circles=circles,
+                        decoded_surfaces=decoded_surfaces,
+                        tol_mm=tol_mm,
+                        expand_neighbor_crosses=False,
+                        dense_budget=dense_budget,
+                    )
                 if merged_surface is None or merged_surface.max_mm > tol_mm:
                     continue
                 groups[left] = merged_group
@@ -5699,6 +6222,136 @@ def _merge_groups(
     )
 
 
+def _curved_normal(surface: FaceSurface, point: Point3) -> Point3 | None:
+    """The outward normal of a cone, sphere or torus at ``point``."""
+
+    params = surface.params
+    if surface.entity == "SPHERICAL_SURFACE":
+        return _unit(_sub(point, _point(params["center"])))
+    axis = _point(params["axis"])
+    delta = _sub(point, _point(params["origin"]))
+    height = _dot(delta, axis)
+    radial = _unit(_sub(delta, _scale(axis, height)))
+    if radial is None:
+        return None
+    if surface.entity == "CONICAL_SURFACE":
+        angle = float(params["semi_angle"])  # type: ignore[arg-type]
+        return _sub(_scale(radial, math.cos(angle)), _scale(axis, math.sin(angle)))
+    major = float(params["major_radius"])  # type: ignore[arg-type]
+    return _unit(_sub(delta, _scale(radial, major)))
+
+
+def _facets_follow(
+    surface: FaceSurface, triangles: list[tuple[Point3, Point3, Point3]]
+) -> bool:
+    """Whether every facet is within :data:`WHOLE_FACE_MAX_TURN_DEG`.
+
+    The sign does not count, because the sense of the face is not known yet.
+    """
+
+    limit = math.cos(math.radians(WHOLE_FACE_MAX_TURN_DEG))
+    for triangle in triangles:
+        facet = _unit(_triangle_cross(triangle))
+        if facet is None:
+            continue
+        for point in triangle:
+            normal = _curved_normal(surface, point)
+            # The apex of a cone and the axis of a torus have no normal.
+            if normal is not None and abs(_dot(facet, normal)) < limit:
+                return False
+    return True
+
+
+def _even_tube_steps(surface: FaceSurface, points: list[Point3]) -> bool:
+    """Whether a torus with three rows of vertices has two equal steps.
+
+    With more rows the residual already checks the torus.
+    """
+
+    axis = _point(surface.params["axis"])
+    origin = _point(surface.params["origin"])
+    major = float(surface.params["major_radius"])  # type: ignore[arg-type]
+    angles: list[float] = []
+    for point in points:
+        delta = _sub(point, origin)
+        height = _dot(delta, axis)
+        radius = _norm(_sub(delta, _scale(axis, height)))
+        angles.append(math.atan2(height, radius - major))
+    angles.sort()
+    rows = [angles[0]]
+    for angle in angles:
+        if angle - rows[-1] > math.radians(1.0):
+            rows.append(angle)
+    if len(rows) > 1 and rows[0] + math.tau - rows[-1] <= math.radians(1.0):
+        rows.pop()
+    if len(rows) != 3:
+        return len(rows) > 3
+    steps = [rows[1] - rows[0], rows[2] - rows[1], rows[0] + math.tau - rows[2]]
+    steps.sort()
+    return steps[1] <= WHOLE_FACE_MAX_STEP_RATIO * steps[0]
+
+
+def _is_one_curved_face(
+    surface: FaceSurface,
+    points: list[Point3],
+    triangles: list[tuple[Point3, Point3, Point3]],
+    components: list[list[int]],
+    noise_mm: float,
+) -> bool:
+    """Whether the mesh, and not only its vertices, looks like ``surface``.
+
+    ``components`` are the parts of the split at the sharp dihedrals.  A flat
+    ring and its chamfer have all their vertices on a torus, so the vertices
+    are not enough to join them.
+    """
+
+    if not _facets_follow(surface, triangles):
+        return False
+    if surface.entity == "TOROIDAL_SURFACE":
+        return _even_tube_steps(surface, points)
+    for component in components:
+        part = [triangles[index] for index in component]
+        corners = _unique_points(part)
+        if len(corners) > WHOLE_FACE_MAX_FLAT_POINTS:
+            plane = _plane_geometry(corners, part)
+            if plane is not None and plane[3] <= noise_mm:
+                return False
+    return True
+
+
+def _fit_curved_ladder(
+    vertices: object,
+    group: FaceGroup,
+    axes: object,
+    tol_mm: float,
+) -> FaceSurface | None:
+    """The first of cone, sphere and ring torus that reproduces the group."""
+
+    surface = fit_cone_group(
+        vertices,
+        group,
+        neighbor_axes=axes,
+        tol_mm=tol_mm,
+        expand_neighbor_crosses=False,
+    )
+    if surface is None:
+        surface = fit_sphere_group(
+            vertices, group, tol_mm=tol_mm, _cylinder=None, _cone=None
+        )
+    if surface is None:
+        surface = fit_torus_group(
+            vertices,
+            group,
+            neighbor_axes=axes,
+            tol_mm=tol_mm,
+            expand_neighbor_crosses=False,
+            _cylinder=None,
+            _cone=None,
+            _sphere=None,
+        )
+    return surface
+
+
 def refine_face_groups(
     vertices: object,
     groups: object,
@@ -5715,13 +6368,14 @@ def refine_face_groups(
 
     Pass 1 fits planes; pass 2 fits cylinders to the non-planar groups with
     neighbour-plane seeds.  A group that fits neither and contains an
-    internal dihedral above ``split_angle_deg`` is partitioned along the
-    sharp edges into ``record-subsplit`` components and re-fitted.  After
-    that split pass, a still-unfitted group walks the cp-08a/cp-08b
-    ladder: cone, then sphere, then ring torus.  Doing it after the split
-    keeps every plane/cylinder decision and every record-subsplit
-    boundary of the cp-04 contract byte-identical, and a group that fits
-    a simpler entity is never re-examined as a more complex one.  With
+    internal dihedral above ``split_angle_deg`` walks the cp-08a/cp-08b
+    ladder as a whole: cone, then sphere, then ring torus (N-443).  A coarse
+    mesh of one curved face has such dihedrals too, and each strip of a
+    split torus fits a cone that is not in the model.  Only a group that the
+    ladder leaves unfitted is partitioned along the sharp edges into
+    ``record-subsplit`` components and re-fitted; what is still unfitted
+    after that walks the same ladder.  A group that fits a simpler entity is
+    never re-examined as a more complex one.  With
     ``merge_cosurface`` adjacent groups of the same entity that remain
     aligned after a union refit are folded into ``record-merged`` groups.
 
@@ -5744,6 +6398,24 @@ def refine_face_groups(
     surfaces, adjacency = _fit_all_groups(vertices, current, circles, tol_mm)
 
     split_radians = math.radians(split_angle_deg)
+    if WHOLE_FACE_BEFORE_SPLIT:
+        for index, group in enumerate(current):
+            if surfaces[index] is not None:
+                continue
+            triangles, refs = _group_triangles(vertices, group)
+            points = _unique_points(triangles)
+            if len(points) > WHOLE_FACE_MAX_POINTS:
+                continue
+            components = _split_components(triangles, refs, split_radians)
+            if components is None:
+                continue
+            whole = _fit_curved_ladder(
+                vertices, group, _neighbor_axes(adjacency[index], surfaces), tol_mm
+            )
+            if whole is not None and _is_one_curved_face(
+                whole, points, triangles, components, _file_noise_mm(points, tol_mm)
+            ):
+                surfaces[index] = whole
     integer_ids = [
         group.component_id
         for group in current
@@ -5799,37 +6471,7 @@ def refine_face_groups(
         if surfaces[index] is not None:
             continue
         axes = _neighbor_axes(adjacency[index], surfaces)
-        cone = fit_cone_group(
-            vertices,
-            group,
-            neighbor_axes=axes,
-            tol_mm=tol_mm,
-            expand_neighbor_crosses=False,
-        )
-        surfaces[index] = cone
-        if surfaces[index] is not None:
-            continue
-        sphere = fit_sphere_group(
-            vertices,
-            group,
-            tol_mm=tol_mm,
-            _cylinder=None,
-            _cone=None,
-        )
-        surfaces[index] = sphere
-        if surfaces[index] is not None:
-            continue
-        torus = fit_torus_group(
-            vertices,
-            group,
-            neighbor_axes=axes,
-            tol_mm=tol_mm,
-            expand_neighbor_crosses=False,
-            _cylinder=None,
-            _cone=cone,
-            _sphere=sphere,
-        )
-        surfaces[index] = torus
+        surfaces[index] = _fit_curved_ladder(vertices, group, axes, tol_mm)
         if surfaces[index] is not None or rule1_only:
             continue
         surfaces[index] = fit_revolution_group(
@@ -5839,8 +6481,8 @@ def refine_face_groups(
             tol_mm=tol_mm,
             _plane=None,
             _cylinder=None,
-            _cone=cone,
-            _sphere=sphere,
+            _cone=None,
+            _sphere=None,
             _torus=None,
         )
         if surfaces[index] is not None:
@@ -5868,6 +6510,7 @@ def refine_face_groups(
             )
 
     if merge_cosurface:
+        _claim_strips(vertices, current, surfaces, tol_mm)
         progress = True
         while progress and len(current) > 1:
             adjacency = _group_adjacency(current)

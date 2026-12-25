@@ -65,13 +65,14 @@ building the parser; the third row uses files it had never seen.
 | Read the file's structure and details | **1,745/1,751** files (99.66%) |
 | Turn a part into a 3D mesh | **1,280/1,381** parts (92.69%) |
 | The same, on parts it had never seen | **292/319 (91.54%)** |
-| Same result in Python, Rust and the browser | **3,266/3,266** (Rust) · **1,442/1,442** (browser) on 2026-11-29; a check of `main` on 2026-12-21 found 1,376/1,381 Dev parts equal ([rows](docs/evidence/data/wasm-parity-2026-12-21-dev.csv)). The viewer on the site is that build |
-| Build exact CAD solids (STEP, research) | **739/1,381** parts (53.51%) |
+| Same result in Python, Rust and the browser | **3,266/3,266** (Rust) · **1,442/1,442** (browser) on 2026-11-29; a check of `main` on 2026-12-25 found 1,381/1,381 Dev parts equal ([rows](docs/evidence/data/wasm-parity-b22f1561-dev.csv)). The viewer on the site is that build |
+| Build exact CAD solids (STEP, research) | **1,028/1,381** parts (74.44%) |
 | Recognize the kinds of shapes CATIA stores | **14 decoded** of 23 kinds; 3 ruled out, 6 still open |
 
-Exact solids rose from 530/1,381 (38.38%) on 2026-12-09 and 609/1,381 (44.10%)
-on 2026-12-13 to 739/1,381 (53.51%) in the last full run, on 2026-12-22. Six of them pass with a wrong shape, a hole
-written as a solid. Historical wave 5 measured 502 under an earlier rule.
+Exact solids rose from 530/1,381 (38.38%) on 2026-12-09, 609/1,381 (44.10%) on
+2026-12-13, 739/1,381 (53.51%) on 2026-12-22, 886/1,381 (64.16%) and 938/1,381
+(67.92%) in the two full runs of 2026-12-23, and 962/1,381 (69.66%) on
+2026-12-24 to 1,028/1,381 (74.44%) on 2026-12-25. Historical wave 5 measured 502 under an earlier rule.
 Every figure, how it is measured and its evidence: [Full results](docs/results.md).
 
 ## What it does
@@ -110,7 +111,7 @@ To work on the code: [Contributing](CONTRIBUTING.md).
 ## Known gaps
 
 - **Meshes, not exact CAD geometry.** The output is made of triangles.
-  Exact solids (STEP) are still research: 739/1,381 parts today.
+  Exact solids (STEP) are still research: 1,028/1,381 parts today.
 - **Not for measuring.** A mesh counts as a pass when it is clean, even if
   parts are missing: 85 passing Dev parts declined geometry the parser could
   not read safely, and 740 depend on the `dup-pin` inference (joins the parser
