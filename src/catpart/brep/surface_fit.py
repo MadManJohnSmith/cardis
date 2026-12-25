@@ -77,6 +77,7 @@ from catpart.brep.spline_geometry import (
     curve_derivative_2d,
     curve_evaluate_2d,
     greville_abscissae,
+    is_frozen,
     open_uniform_knots,
     surface_derivatives,
     surface_nearest,
@@ -5606,7 +5607,35 @@ def _dense_decoded_retry(
     return best
 
 
+#: Params of the last stored patches, by the identity of their fields. The fields
+#: are kept, so that no other object gets their ids.
+_bspline_params_cache: dict[tuple[int, ...], tuple[tuple, dict[str, object]]] = {}
+_BSPLINE_PARAMS_CACHE_SIZE = 256
+_BSPLINE_FIELDS = (
+    "u_degree", "v_degree", "control_points", "weights",
+    "u_multiplicities", "v_multiplicities", "u_knots", "v_knots",
+)
+
+
 def _bspline_params(decoded) -> dict[str, object]:
+    """STEP params of a stored patch: a new dict, with the same fields each time.
+
+    A patch can match thousands of faces, and what comes after knows a net that
+    it has seen by its identity.
+    """
+    fields = tuple(getattr(decoded, name) for name in _BSPLINE_FIELDS)
+    key = tuple(map(id, fields))
+    known = _bspline_params_cache.get(key)
+    if known is None:
+        known = fields, _new_bspline_params(decoded)
+        if is_frozen(fields):
+            if len(_bspline_params_cache) >= _BSPLINE_PARAMS_CACHE_SIZE:
+                _bspline_params_cache.clear()
+            _bspline_params_cache[key] = known
+    return dict(known[1])
+
+
+def _new_bspline_params(decoded) -> dict[str, object]:
     control_points = tuple(
         tuple((float(p[0]), float(p[1]), float(p[2])) for p in row)
         for row in decoded.control_points
@@ -5785,11 +5814,21 @@ def match_decoded_bspline_group(
 
 
 def _triangle_edges(refs: tuple[object, ...]) -> tuple[tuple[object, object], ...]:
+    a, b, c = refs[0], refs[1], refs[2]
+    first, second, third = repr(a), repr(b), repr(c)
     return (
-        tuple(sorted((refs[0], refs[1]), key=repr)),
-        tuple(sorted((refs[1], refs[2]), key=repr)),
-        tuple(sorted((refs[2], refs[0]), key=repr)),
+        (a, b) if first <= second else (b, a),
+        (b, c) if second <= third else (c, b),
+        (c, a) if third <= first else (a, c),
     )
+
+
+def _group_edges(group: FaceGroup) -> set[tuple[object, object]]:
+    return {
+        edge
+        for triangle in group.triangles
+        for edge in _triangle_edges(tuple(_ref_key(ref) for ref in triangle))
+    }
 
 
 def _group_adjacency(groups: list[FaceGroup]) -> dict[int, set[int]]:
@@ -6138,6 +6177,7 @@ def _strip_on_patch(
     patch: FaceSurface,
     tol_mm: float,
     allowed_sag: float,
+    neighbor_edges: set[tuple[object, object]] | None = None,
 ) -> tuple[FaceSurface, float] | None:
     """``patch`` for a fitted strip that is a piece of it, or ``None``.
 
@@ -6151,6 +6191,7 @@ def _strip_on_patch(
     on it, but between the vertices it is much farther away than the strips
     around it (:data:`STRIP_SAG_RATIO`).  The sag of those strips counts up to
     ``allowed_sag``, and the sag that was used comes back with the patch.
+    ``neighbor_edges`` is ``_group_edges(neighbor)``, for a caller that has it.
     """
     least_cosine = math.cos(math.radians(WHOLE_FACE_MAX_TURN_DEG))
     triangles, _refs = _group_triangles(vertices, strip)
@@ -6164,11 +6205,7 @@ def _strip_on_patch(
             return None
         near[point] = (u, v)
         worst = max(worst, distance)
-    shared = {
-        edge
-        for triangle in neighbor.triangles
-        for edge in _triangle_edges(tuple(_ref_key(ref) for ref in triangle))
-    }
+    shared = _group_edges(neighbor) if neighbor_edges is None else neighbor_edges
     leaves = False
     for refs, corners in zip(strip.triangles, triangles):
         keys = tuple(_ref_key(ref) for ref in refs)
@@ -6235,13 +6272,19 @@ def _claim_strips(
     # A claimed strip passes on the sag it was held to, not its own, or a chain
     # of strips could multiply STRIP_SAG_RATIO at each step (#1273).
     allowed_sags: dict[int, float] = {}
+    # A patch and its allowed sag never change once they are known, so a strip
+    # asks each of them once.
+    refused: set[tuple[int, int]] = set()
+    edges: dict[int, set[tuple[object, object]]] = {}
     progress = True
     while progress:
         progress = False
         for index in list(fitted):
             for neighbor in sorted(adjacency[index]):
-                if not decoded(surfaces[neighbor]):
+                if (index, neighbor) in refused or not decoded(surfaces[neighbor]):
                     continue
+                if neighbor not in edges:
+                    edges[neighbor] = _group_edges(groups[neighbor])
                 claimed = _strip_on_patch(
                     vertices,
                     groups[index],
@@ -6249,12 +6292,15 @@ def _claim_strips(
                     surfaces[neighbor],
                     tol_mm,
                     allowed_sags.get(neighbor, math.inf),
+                    edges[neighbor],
                 )
-                if claimed is not None:
-                    surfaces[index], allowed_sags[index] = claimed
-                    fitted.remove(index)
-                    progress = True
-                    break
+                if claimed is None:
+                    refused.add((index, neighbor))
+                    continue
+                surfaces[index], allowed_sags[index] = claimed
+                fitted.remove(index)
+                progress = True
+                break
 
 
 def _merge_groups(
