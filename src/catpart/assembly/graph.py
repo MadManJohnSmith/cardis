@@ -455,7 +455,9 @@ class _Builder:
                 "status": "empty",
                 "detail": f"{exc.error_class}: {exc.detail}"[:300],
             }
-        except (OSError, ValueError) as exc:
+        except MemoryError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - one broken part never aborts the assembly
             result = {
                 "status": "unreadable",
                 "detail": f"{type(exc).__name__}: {exc}"[:300],
@@ -519,7 +521,7 @@ class _Builder:
         names = list(framed_names(data))
         for index, (offset, length, run) in enumerate(names):
             name = run.decode("ascii", "replace")
-            kind = constraint_kind(name)
+            kind = constraint_kind(name) if fa.DOT_SHAPE.match(name) else ""
             if not kind:
                 continue
             end = offset + length - 1

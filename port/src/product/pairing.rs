@@ -248,7 +248,7 @@ pub type InstanceRecord = ProductInstanceRecord;
 ///
 /// Applies the three pairing rules in order of precedence:
 /// 1. Description blocks: `<PN> _DescriptionInst <PN:1> _InstanceName <PN_1> _Position`
-/// 2. Identity triples: `<PartNumber> _InstanceName <InstanceName>` (or empty marker)
+/// 2. Identity triples: `<PartNumber> _InstanceName <InstanceName>`
 /// 3. Bare pairs: `<PartNumber> <InstanceName>` matching `<stem>` and `<stem>.<N>`
 ///
 /// Filters out all assembly constraints (`Offset`, `Coincidence`, `Fix`, etc.).
@@ -259,10 +259,7 @@ pub fn extract_instances(texts: &[String], pool_has_position: bool) -> Vec<Insta
 
     // Pass 1: Explicit markers (_InstanceName and Description Blocks)
     for i in 0..n {
-        let is_marker = texts[i] == "_InstanceName"
-            || (texts[i].is_empty() && i > 0 && i + 1 < n && is_dot_shape(&texts[i + 1]));
-
-        if is_marker {
+        if texts[i] == "_InstanceName" {
             // Check for Description Block: <PN> _DescriptionInst <PN:1> _InstanceName <PN_1> _Position
             if i >= 2 && texts[i - 2] == "_DescriptionInst" {
                 let pn = if i >= 3
@@ -583,6 +580,20 @@ mod tests {
         assert_eq!(rec.pairing_rule, PairingRule::Triple);
         assert!(rec.has_position_attr);
         assert_eq!(rec.placement_status, "placed");
+    }
+
+    #[test]
+    fn empty_item_is_not_an_instance_marker() {
+        // #1302.3: Python pairs only on `_InstanceName`.
+        let texts: Vec<String> = ["Alpha", "", "Beta.1"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let records = extract_instances(&texts, false);
+        assert!(
+            records.iter().all(|r| r.part_number != "Alpha"),
+            "{records:?}"
+        );
     }
 
     #[test]

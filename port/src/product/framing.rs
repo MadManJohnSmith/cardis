@@ -223,6 +223,10 @@ pub fn r15_reference_count(data: &[u8]) -> usize {
                         && (name_str.starts_with('_') || POOL_TOKENS.contains(&name_str))
                     {
                         count += 1;
+                        // Consume the entry, as Python's finditer does: the second
+                        // `fe` of `fe fe` would otherwise match the same name again.
+                        i = off + 1 + str_len + 1;
+                        continue;
                     }
                 }
             }
@@ -260,6 +264,8 @@ pub fn extract_r15_instance_names(data: &[u8]) -> Vec<String> {
                         && !crate::product::pairing::is_constraint_name(name_str)
                     {
                         names.push(name_str.to_string());
+                        i = off + 1 + str_len + 1;
+                        continue;
                     }
                 }
             }
@@ -294,6 +300,22 @@ mod tests {
         rec.extend_from_slice(&vec![0xbf; tb]); // tail bytes
         rec.extend_from_slice(items_payload);
         rec
+    }
+
+    #[test]
+    fn r15_double_fe_entry_counts_once() {
+        // #1302.2: `fe fe <len> name 80` is one entry, as in Python.
+        let mut data = vec![0xfe, 0xfe, 7];
+        data.extend_from_slice(b"Part.1");
+        data.extend_from_slice(&[0x80, 0xfe, 0xfe, 10]);
+        data.extend_from_slice(b"_Position");
+        data.push(0x80);
+        data.extend_from_slice(&[0u8; 8]);
+        assert_eq!(
+            extract_r15_instance_names(&data),
+            vec!["Part.1".to_string()]
+        );
+        assert_eq!(r15_reference_count(&data), 1);
     }
 
     #[test]

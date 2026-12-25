@@ -460,7 +460,7 @@ def _value_span(data: bytes, item) -> tuple[int, int] | None:
     if item.value is None:
         return None
     needle = bytes((spec_tree.VALUE_TAG,)) + struct.pack("<d", item.value)
-    start = item.offset + len(item.name)
+    start = item.offset + len(item.name.encode("utf-8"))
     pos = data.find(needle, start, start + spec_tree.VALUE_WINDOW + len(needle))
     if pos < 0:
         return None
@@ -477,7 +477,7 @@ def _spec_tree_claims(data: bytes, builder: _ClaimBuilder) -> None:
     name_spans: list[tuple[int, int]] = []
     for item in tree.items:
         start = item.offset - 1
-        end = item.offset + len(item.name)
+        end = item.offset + len(item.name.encode("utf-8"))
         dictionary = (
             _DICT_FEATURE if item.kind == spec_tree.KIND_FEATURE else _DICT_STRING
         )

@@ -29,6 +29,7 @@ import {
 } from "./submarine.js";
 import {
   AssemblyScene,
+  firstVisibleHit,
   STATUS_PLACED,
   STATUS_IDENTITY,
   STATUS_UNRESOLVED,
@@ -81,8 +82,6 @@ const els = {
   assemblySwitcherContainer: document.getElementById("assembly-switcher-container"),
   instanceInspector: document.getElementById("instance-inspector"),
   explodedToolbar: document.getElementById("exploded-view-toolbar"),
-  explodeSlider: document.getElementById("explode-slider"),
-  explodeValue: document.getElementById("explode-value"),
 };
 
 /* ---- three.js scaffolding (created once) ---- */
@@ -169,8 +168,22 @@ const assemblyUI = new AssemblyUI({
     assemblyScene.isolateInstance(id, iso);
   },
   onSwitchProduct: async (cand) => {
-    if (activeCatalog && cand) {
-      await loadAssemblyFromCatalog(activeCatalog, cand.name);
+    if (!activeCatalog || !cand) return;
+    const catalog = activeCatalog;
+    try {
+      await loadAssemblyFromCatalog(catalog, cand.name);
+    } catch (err) {
+      clearScene();
+      viewerState.status = "failed";
+      viewerState.error = {
+        error_class: (err && err.error_class) || "assembly-load-error",
+        detail: (err && err.detail) || String(err),
+      };
+      showError(viewerState.error.error_class, viewerState.error.detail);
+      setStatus(`Failed to load product ${cand.name}`);
+      // clearScene() removed the switcher: put it back so another can be chosen.
+      assemblyUI.setProductList(catalog.getProducts(), cand.name);
+      publishState();
     }
   },
 });
@@ -2076,9 +2089,13 @@ if (searchInput) {
       -((ev.clientY - rect.top) / rect.height) * 2 + 1,
     );
     raycaster.setFromCamera(ndc, camera);
-    const hit = raycaster
-      .intersectObject(assemblyScene.root, true)
-      .find((h) => h.object.visible && /__mesh$/.test(h.object.name || ""));
+    const cut = renderer.clippingPlanes.length ? renderer.clippingPlanes[0] : null;
+    const hit = firstVisibleHit(
+      raycaster
+        .intersectObject(assemblyScene.root, true)
+        .filter((h) => /__mesh$/.test(h.object.name || "")),
+      cut,
+    );
     if (!hit) return;
     const name = hit.object.name.replace(/__mesh$/, "");
     assemblyUI.selectInstance(name);
@@ -2217,8 +2234,7 @@ function measureAt(ev) {
   const ray = new THREE.Raycaster();
   ray.setFromCamera(ndc, camera);
   const cut = renderer.clippingPlanes.length ? renderer.clippingPlanes[0] : null;
-  const hit = ray.intersectObject(target, true).find((h) =>
-    h.object.isMesh && h.object.visible && (!cut || cut.distanceToPoint(h.point) >= 0));
+  const hit = firstVisibleHit(ray.intersectObject(target, true), cut);
   if (!hit) {
     measureReadout.textContent = "Measure: that tap missed the model, try again";
     return;
@@ -2234,7 +2250,7 @@ function measureAt(ev) {
   const d = a.distanceTo(b);
   const parts = [Math.abs(b.x - a.x), Math.abs(b.y - a.y), Math.abs(b.z - a.z)].map(fmtLen).join(" × ");
   let text = `distance ${fmtLen(d)} (dx × dy × dz ${parts}) (file units, most likely mm)`;
-  if (viewerState.mode === "assembly" && Number(els.explodeSlider && els.explodeSlider.value) > 0) {
+  if (viewerState.mode === "assembly" && assemblyScene.explodedScale > 0) {
     text += "; the exploded view moves parts apart, so set it to 0 to measure between parts";
   }
   measureReadout.textContent = text;
