@@ -639,6 +639,14 @@ def _closest_point_on_shape(dist: Any) -> Any:
     return dist.PointOnShape2(best_index)
 
 
+def _into_range(value: float, first: float, last: float, period: float) -> float:
+    """The turn of a periodic parameter that is in ``[first, last]``, or nearest to it."""
+    value = first + (value - first) % period
+    if value - last > first - (value - period):
+        value -= period
+    return value
+
+
 class _FaceProbe:
     """Per-face bounds plus optional exact untrimmed-face accelerator."""
 
@@ -688,12 +696,11 @@ class _FaceProbe:
         uv = self.surface_analysis.ValueOfUV(point, self.tolerance)
         u, v = uv.X(), uv.Y()
         surface = self.surface_analysis.Surface()
+        u0, u1, v0, v1 = self.uv_bounds
         if surface.IsUPeriodic() and surface.UPeriod() > 0.0:
-            period = surface.UPeriod()
-            while u < self.uv_bounds[0] - period * 0.5:
-                u += period
-            while u > self.uv_bounds[1] + period * 0.5:
-                u -= period
+            u = _into_range(u, u0, u1, surface.UPeriod())
+        if surface.IsVPeriodic() and surface.VPeriod() > 0.0:
+            v = _into_range(v, v0, v1, surface.VPeriod())
         classifier = BRepClass_FaceClassifier(
             self.face, gp_Pnt2d(u, v), self.tolerance, True
         )
