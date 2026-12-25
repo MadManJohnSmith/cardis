@@ -159,6 +159,13 @@ impl EdgeGuard {
             *self.uses.entry(edge).or_insert(0) += count;
         }
     }
+
+    /// Take one unit's edge uses out again — twin: ``unfold``.
+    pub fn unfold(&mut self, tris: &[(u32, u32, u32)]) {
+        for (edge, count) in edge_uses(tris) {
+            *self.uses.entry(edge).or_insert(count) -= count;
+        }
+    }
 }
 
 /// One triangle's area from the written points (mm²) — twin:

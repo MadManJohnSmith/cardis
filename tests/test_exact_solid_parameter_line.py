@@ -128,9 +128,37 @@ def test_two_faces_cut_from_one_patch_meet_on_an_inner_line():
     assert curve is not None and curve.max_deviation_mm <= 1e-6
 
 
-def test_a_rational_line_is_not_used():
-    lines = list(es._parameter_lines(_half_tube(1.0).params, (0.0, 0.0, RADIUS)))
-    assert [line["degree"] for line in lines] == [3]
+def _section(angles):
+    """Points of the half circle that ends the tube, in the plane x = 0."""
+    return [(0.0, RADIUS * math.sin(a), RADIUS * math.cos(a)) for a in angles]
+
+
+def _end_plane():
+    return FaceSurface(
+        entity="PLANE",
+        params={"origin": (0.0, 0.0, 0.0), "normal": (-1.0, 0.0, 0.0)},
+        same_sense=True,
+        rms_mm=0.0,
+        max_mm=0.0,
+        provenance="fitted",
+    )
+
+
+def test_a_rational_line_across_the_tube_is_its_circle():
+    points = _section((0.3, 1.0, 1.7, 2.4))
+    curve = es._build_edge_curve(_half_tube(1.0), _end_plane(), points, points[0], points[-1])
+    assert curve.kind == "CIRCLE"
+    assert curve.semi_axis_1 == pytest.approx(RADIUS, abs=1e-9)
+    assert curve.center == pytest.approx((0.0, 0.0, 0.0), abs=1e-9)
+
+
+def test_a_rational_line_that_is_no_arc_is_not_used():
+    tube = _half_tube(1.0)
+    # Heavier middle weights: the line across is an ellipse arc now.
+    flat = tuple((w,) * len(STATIONS) for w in (1.0, 0.9, 1.0, 0.9, 1.0))
+    params = {**tube.params, "weights": flat}
+    lines = [line for line in es._parameter_lines(params, _section((1.0,))[0]) if line["weights"]]
+    assert lines and all(es._line_circle(line) is None for line in lines)
 
 
 def _wavy_tube():
@@ -156,7 +184,9 @@ def _wavy_tube():
     )
 
 
-def test_a_refused_corner_on_a_long_tube_is_measured_again():
+def test_a_refused_corner_on_a_long_tube_is_measured_again(monkeypatch):
+    # The coarse scan is the case under test; the seeds hide it (#1233).
+    monkeypatch.setattr(es, "BSPLINE_NEAREST_SPAN_SEEDS", False)
     tube = _wavy_tube()
     border = next(es._parameter_lines(tube.params, (0.0, 0.0, RADIUS)))
     points = [
@@ -169,6 +199,20 @@ def test_a_refused_corner_on_a_long_tube_is_measured_again():
     assert all(es._seed_on_surfaces((tube,), point, limit) for point in missed)
     x, y, z = missed[0]
     assert not es._seed_on_surfaces((tube,), (x, y, z + 0.01), limit)
+
+
+def test_a_corner_on_a_long_tube_does_not_widen_its_edges():
+    """A coarse reading of an end, 5 mm on this tube, would become the limit."""
+    tube = _wavy_tube()
+    border = next(es._parameter_lines(tube.params, (0.0, 0.0, RADIUS)))
+    for step in range(161):
+        point = es._evaluate_spline(
+            border["control_points"], 3, border["knots"], 0.25 * step
+        )
+        assert (
+            es._spline_surface_tolerance(tube, tube, (point, point))
+            == es.SPLINE_SURFACE_TOLERANCE_MM
+        )
 
 
 def _round_tube(side):

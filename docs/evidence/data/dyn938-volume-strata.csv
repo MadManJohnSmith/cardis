@@ -1,0 +1,7 @@
+stratum,count,pct_of_exact,max_rel_volume_err,definition
+le_1e-6,180,18.7110,7.15993e-07,"exact_ok with rel_volume_err in [0, 1e-06]; Rule 3 honors the emitter's per-part chord_vol_tol_rel"
+le_1e-4,122,12.6819,9.98721e-05,"exact_ok with rel_volume_err in (1e-06, 0.0001]; Rule 3 honors the emitter's per-part chord_vol_tol_rel"
+le_1e-3,274,28.4823,0.000997215,"exact_ok with rel_volume_err in (0.0001, 0.001]; Rule 3 honors the emitter's per-part chord_vol_tol_rel"
+le_1e-2,243,25.2599,0.00980006,"exact_ok with rel_volume_err in (0.001, 0.01]; Rule 3 honors the emitter's per-part chord_vol_tol_rel"
+le_1e-1,134,13.9293,0.0800893,"exact_ok with rel_volume_err in (0.01, 0.1]; Rule 3 honors the emitter's per-part chord_vol_tol_rel"
+gt_1e-1,9,0.9356,0.222086,"exact_ok with rel_volume_err in (0.1, inf]; Rule 3 honors the emitter's per-part chord_vol_tol_rel"

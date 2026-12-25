@@ -68,7 +68,7 @@ import dataclasses
 import itertools
 import math
 from collections import defaultdict
-from typing import Iterable, Sequence
+from typing import Callable, Iterable, Sequence
 
 from catpart.brep.boundary_weld import (
     SNAP_MAX_TOL_MM,
@@ -100,6 +100,8 @@ _EPS = 1e-12
 #: ``1e-5 * diagonal`` admitted loops deviating by 45% of their size
 #: (measured on the 78 rule-3 cap shells, dyn-39).
 _PLANARITY_REL_TOL = 4.0 * 2.0**-23
+#: The planes of a face and of an opening in it are parallel, within 8 degrees.
+_PARALLEL_COSINE = 0.99
 
 #: A cap must enclose more than a sheet: ``|V| / A**1.5`` (dimensionless)
 #: at least this.  The measured exact caps are >= 0.195; a zero-thickness
@@ -1090,8 +1092,12 @@ def _polygon_is_simple(points: Sequence[tuple[float, float]]) -> bool:
 
 def _triangulate_polygon(
     points: Sequence[tuple[float, float]],
+    taken: Callable[[int, int], bool] = lambda _a, _b: False,
 ) -> list[tuple[int, int, int]] | None:
-    """Ear-clipping triangulation of a simple polygon (CCW input)."""
+    """Ear-clipping triangulation of a simple polygon (CCW input).
+
+    A diagonal that is ``taken`` is not used: the mesh has that edge already.
+    """
     count = len(points)
     if count < 3 or not _polygon_is_simple(points):
         return None
@@ -1111,7 +1117,7 @@ def _triangulate_polygon(
             current = indices[position]
             following = indices[(position + 1) % len(indices)]
             a, b, c = points[previous], points[current], points[following]
-            if _cross2(a, b, c) <= 1e-12:
+            if _cross2(a, b, c) <= 1e-12 or taken(previous, following):
                 continue
             if any(
                 _point_in_triangle(points[other], a, b, c)
@@ -1233,6 +1239,7 @@ def _caps_with_openings(
     Returns ``(triangles, loop size, area, normal, offset)`` of each cap.
     """
     loops: list[tuple[list[int], Point, float, float]] = []
+    sizes: list[float] = []
     for report in _component_reports(vertices, flat):
         if report.closed:
             continue
@@ -1244,15 +1251,20 @@ def _caps_with_openings(
             fit = _plane_fit([vertices[index] for index in loop])
             if fit is not None and fit[2] <= planar_tol:
                 loops.append((loop, fit[0], fit[1], planar_tol))
+                polygon = _project_polygon([vertices[index] for index in loop], fit[0])
+                sizes.append(abs(_polygon_area2(polygon)))
 
     boxes = [_bbox(vertices, loop) for loop, *_rest in loops]
     caps: list[tuple[list[Triangle], int, float, Point, float]] = []
     parents: dict[int, int] = {}
     for slot, (loop, normal, offset, planar_tol) in enumerate(loops):
-        parent, parent_area = None, math.inf
+        parent = None
         for other, (around, axis, distance, other_tol) in enumerate(loops):
             limit = max(planar_tol, other_tol)
-            if other == slot or not _box_within(boxes[slot], boxes[other], limit):
+            # Each outline is larger than its openings, so the walk below ends.
+            if sizes[other] <= sizes[slot] or not _box_within(
+                boxes[slot], boxes[other], limit
+            ):
                 continue
             if set(around) & set(loop):
                 continue
@@ -1263,10 +1275,15 @@ def _caps_with_openings(
                 continue
             polygon = _project_polygon([vertices[i] for i in around], axis)
             inside = _project_polygon([vertices[i] for i in loop], axis)
-            area = abs(_polygon_area2(polygon))
-            if area < parent_area and all(_point_in_polygon(q, polygon) for q in inside):
-                parent, parent_area = other, area
-        if parent is not None and sum(a * b for a, b in zip(normal, loops[parent][1])) < 0.0:
+            if (parent is None or sizes[other] < sizes[parent]) and all(
+                _point_in_polygon(q, polygon) for q in inside
+            ):
+                parent = other
+        # A small loop can be within the tolerance of a plane that it crosses.
+        if (
+            parent is not None
+            and sum(a * b for a, b in zip(normal, loops[parent][1])) < -_PARALLEL_COSINE
+        ):
             parents[slot] = parent
     # Outline, opening, island in the opening, opening in the island, ...
     openings: dict[int, list[int]] = defaultdict(list)
@@ -1482,7 +1499,10 @@ def _cap_open_components(
             projected = _project_polygon(
                 [vertices[index] for index in polygon], normal
             )
-            triangulation = _triangulate_polygon(projected)
+            triangulation = _triangulate_polygon(
+                projected,
+                lambda i, j: _edge(polygon[i], polygon[j]) in uses,
+            )
             if triangulation is None:
                 valid = False
                 break
@@ -1635,7 +1655,12 @@ def _cap_open_components(
         around = [
             outer
             for other, (outer, _volume, _faces) in enumerate(shells)
-            if other != slot and _box_within(boxes[slot], boxes[other], tol_mm)
+            if other != slot
+            and _box_within(
+                boxes[slot],
+                boxes[other],
+                max(tol_mm, _PLANARITY_REL_TOL * math.dist(*boxes[other])),
+            )
         ]
         if not around:
             continue
@@ -1653,6 +1678,16 @@ def _cap_open_components(
         ):
             return original, ()
         caps[slot] = dataclasses.replace(caps[slot], volume_mm3=volume)
+    # The shells of the other caps are outward already, see ``final`` above.
+    opened_ids = {group.face_id for group in opened}
+    inside_out = {
+        position
+        for report, (_shell, volume, faces) in zip(final_reports, shells)
+        if volume < 0.0 and faces & opened_ids
+        for position in report.positions
+    }
+    if inside_out:
+        output = list(_groups_from_flat(output, _flip(output_flat, inside_out)))
     return tuple(output), tuple(caps)
 
 

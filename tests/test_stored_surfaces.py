@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import dataclasses
 import importlib.util
+import itertools
 import math
 import struct
 import sys
@@ -11,15 +13,21 @@ from pathlib import Path
 import fixtures_gen as gen
 import pytest
 
+from catpart.brep import exact_solid
 from catpart.brep import stored_surfaces as stored
+from catpart.brep.curve_index import IndexedCircle
+from catpart.brep.curves import FAMILY_CIRCLE
 from catpart.brep.exact_types import FaceGroup
 from catpart.brep.surface_fit import refine_face_groups
 from catpart.geometry import e5_planar
+from catpart.geometry.surface import DecodedBSplineSurface
 
 ROOT = Path(__file__).resolve().parents[1]
 SEGMENTS = 12
 ORIGIN = (0.0, 0.0, 0.0)
 FRAME = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+#: The same directions, and ``U x V`` points down.
+LEFT = (0.0, 1.0, 0.0, 1.0, 0.0, 0.0)
 UP = (0.0, 0.0, 1.0)
 
 
@@ -44,13 +52,15 @@ def _cylinder(radius: float) -> bytes:
     return _payload(*ORIGIN, *FRAME, radius, 0.0, turn, -9.0, 9.0, 1.0, 1.0)
 
 
-def _cone(angle: float, radius: float, start: float = 0.0) -> bytes:
+def _cone(
+    angle: float, radius: float, start: float = 0.0, frame: tuple[float, ...] = FRAME
+) -> bytes:
     limits = (0.0, 3.0, 0.0, 9.0, 100.0, 1.0, 0.0, start, start + 3.0)
-    return _payload(*ORIGIN, *FRAME, *UP, angle, radius, *limits)
+    return _payload(*ORIGIN, *frame, *UP, angle, radius, *limits)
 
 
-def _torus(major: float, minor: float) -> bytes:
-    return _payload(*ORIGIN, *FRAME, *UP, major, minor, *[0.0] * 11)
+def _torus(major: float, minor: float, frame: tuple[float, ...] = FRAME) -> bytes:
+    return _payload(*ORIGIN, *frame, *UP, major, minor, *[0.0] * 11)
 
 
 def _sphere(radius: float) -> bytes:
@@ -211,6 +221,68 @@ def test_a_cone_from_its_apex_gets_a_radius(monkeypatch) -> None:
         assert cone.distance((0.5 * height, 0.0, height)) == pytest.approx(0.0, abs=1e-12)
 
 
+def test_a_left_handed_frame_opens_along_the_stored_axis(monkeypatch) -> None:
+    cone, torus = _read(
+        monkeypatch,
+        (e5_planar.CONE, _cone(math.atan2(1.0, 0.5), 2.0, frame=LEFT)),
+        (e5_planar.TORUS, _torus(5.0, 1.0, frame=LEFT)),
+    )
+    assert cone.axis == torus.axis == UP
+    assert cone.distance((2.5, 0.0, 1.0)) == pytest.approx(0.0, abs=1e-12)
+    assert cone.distance((2.5, 0.0, -1.0)) > 0.5
+    assert torus.distance((5.0, 0.0, 1.0)) == pytest.approx(0.0, abs=1e-12)
+
+
+@pytest.mark.parametrize("frame", [(1.0, 0.0, 0.0, 0.0, 0.0, 1.0), (1.0, 0.0, 0.0, 0.0, 2.0, 0.0)])
+def test_an_axis_that_is_not_across_the_frame_is_refused(
+    monkeypatch, frame: tuple[float, ...]
+) -> None:
+    records = (
+        (e5_planar.CONE, _cone(1.0, 2.0, frame=frame)),
+        (e5_planar.TORUS, _torus(5.0, 1.0, frame=frame)),
+    )
+    assert _read(monkeypatch, *records) == ()
+
+
+def test_a_frame_whose_axes_are_not_across_each_other_is_refused(monkeypatch) -> None:
+    """U along V has the cross zero, and a zero axis agrees with it (#1273)."""
+    flat = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    limits = [0.0] * 11
+    records = (
+        (e5_planar.CONE, _payload(*ORIGIN, *flat, *ORIGIN, 1.0, 2.0, *limits[2:])),
+        (e5_planar.TORUS, _payload(*ORIGIN, *flat, *ORIGIN, 5.0, 1.0, *limits)),
+        (e5_planar.CYLINDER, _payload(*ORIGIN, *flat, 2.0, *limits[:6])),
+        (stored.SPHERE, _payload(*ORIGIN, *flat, *UP, 1.0, *limits[:6])),
+    )
+    assert _read(monkeypatch, *records) == ()
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        # More than one turn, a scale that is not 1.0, and other numbers.
+        (0.0, 20.0, -9.0, 9.0, 1.0, 1.0),
+        (0.0, 12.0, -9.0, 9.0, 0.75, 1.0),
+        (0.0, 1.0, -9.0, 9.0, 1.0, 3.5e-241, math.nan),
+    ],
+)
+def test_the_end_of_a_cylinder_record_does_not_move_the_cylinder(
+    monkeypatch, tail: tuple[float, ...]
+) -> None:
+    payload = _payload(*ORIGIN, *FRAME, 2.0, *tail)
+    assert e5_planar._cylinder_basis(payload) is None
+    (cylinder,) = _read(monkeypatch, (e5_planar.CYLINDER, payload))
+    assert (cylinder.axis, cylinder.params["radius"]) == (UP, 2.0)
+
+
+@pytest.mark.parametrize("change", [{3: 0.5}, {7: 0.5}, {9: 0.0}, {9: math.nan}])
+def test_a_cylinder_with_another_frame_or_radius_is_refused(monkeypatch, change: dict) -> None:
+    values = [*ORIGIN, *FRAME, 2.0, 0.0, 1.0, -9.0, 9.0, 1.0, 1.0]
+    for index, value in change.items():
+        values[index] = value
+    assert _read(monkeypatch, (e5_planar.CYLINDER, _payload(*values))) == ()
+
+
 @pytest.mark.parametrize("hole", [False, True])
 def test_a_face_takes_the_stored_surface_that_passes_its_vertices(
     monkeypatch, hole: bool
@@ -233,6 +305,42 @@ def test_a_face_takes_the_stored_surface_that_passes_its_vertices(
     assert stored.match_stored_surface(far, wall, surfaces, tol_mm=1e-3) is None
 
 
+def _ring_torus(half_turn: float) -> stored.StoredSurface:
+    """A torus through both rims of ``_frustum(2.0, 2.0)``, the wall inside it."""
+    minor = 0.5 / math.sin(half_turn)
+    middle = (0.0, 0.0, 0.5)
+    major = 2.0 - minor * math.cos(half_turn)
+    params = {"origin": middle, "axis": UP, "major_radius": major, "minor_radius": minor}
+    return stored.StoredSurface("TOROIDAL_SURFACE", middle, UP, params)
+
+
+def test_a_torus_through_the_rims_of_a_wall_is_not_its_surface(monkeypatch) -> None:
+    """The edges between the rims would turn 113 degrees, 0.27 mm off (#1273)."""
+    vertices, (wall, *_ends) = _frustum(2.0, 2.0)
+    torus = _ring_torus(math.radians(56.4))
+    assert torus.distance((2.0, 0.0, 0.5)) == pytest.approx(0.27, abs=0.005)
+    assert torus.distance(vertices[0]) < 1e-9
+    assert stored.match_stored_surface(vertices, wall, [torus], tol_mm=1e-3) is None
+    (cylinder,) = _read(monkeypatch, (e5_planar.CYLINDER, _cylinder(2.0)))
+    for surfaces in ([torus, cylinder], [cylinder, torus]):
+        found = stored.match_stored_surface(vertices, wall, surfaces, tol_mm=1e-3)
+        assert found is not None and found.entity == "CYLINDRICAL_SURFACE"
+
+
+def test_two_stored_surfaces_apart_between_the_vertices_are_no_match(monkeypatch) -> None:
+    vertices, (wall, *_ends) = _frustum(2.0, 2.0)
+    torus = _ring_torus(math.radians(30.0))
+    (cylinder,) = _read(monkeypatch, (e5_planar.CYLINDER, _cylinder(2.0)))
+    for surfaces in ([torus, cylinder], [cylinder, torus]):
+        assert stored.match_stored_surface(vertices, wall, surfaces, tol_mm=1e-3) is None
+    # One row of a coarse fillet is a real face when the file has only its torus.
+    alone = stored.match_stored_surface(vertices, wall, [torus], tol_mm=1e-3)
+    assert alone is not None and alone.entity == "TOROIDAL_SURFACE"
+    # The same cylinder twice is one surface.
+    twin = dataclasses.replace(cylinder, origin=(0.0, 0.0, 7.0))
+    assert stored.match_stored_surface(vertices, wall, [cylinder, twin], tol_mm=1e-3)
+
+
 def test_only_the_other_faces_go_to_the_ladder(monkeypatch) -> None:
     surfaces = _read(monkeypatch, (e5_planar.CYLINDER, _cylinder(2.0)))
     vertices, groups = _frustum(2.0, 2.0)
@@ -252,7 +360,102 @@ def test_only_the_other_faces_go_to_the_ladder(monkeypatch) -> None:
     assert fitted[(1, 0)].entity == "PLANE"
 
 
-def _emit(tmp_path: Path, monkeypatch, *records, fails: bool = True):
+def _cone_tip():
+    """A closed cone from the origin to a base of radius 2, its wall in two halves."""
+    vertices = [
+        (2.0 * math.cos(angle), 2.0 * math.sin(angle), 1.0)
+        for angle in (2.0 * math.pi * step / SEGMENTS for step in range(SEGMENTS))
+    ]
+    vertices.append(ORIGIN)
+    wall = [((step + 1) % SEGMENTS, step, SEGMENTS) for step in range(SEGMENTS)]
+    base = [(0, step, step + 1) for step in range(1, SEGMENTS - 1)]
+    half = SEGMENTS // 2
+    return vertices, [
+        FaceGroup(
+            face_id=number, component_id=0, triangles=tuple(face), provenance="record"
+        )
+        for number, face in enumerate((wall[:half], base, wall[half:]))
+    ]
+
+
+TIP = (e5_planar.CONE, _cone(math.atan2(1.0, 2.0), 0.0))
+
+
+def test_the_two_halves_of_the_tip_of_a_cone_are_one_face(monkeypatch) -> None:
+    vertices, groups = _cone_tip()
+    surfaces = _read(monkeypatch, TIP)
+    refined, fitted, count = stored.refine_with_stored_surfaces(
+        vertices, groups, surfaces, refine_face_groups, tol_mm=1e-3
+    )
+    assert count == 2
+    assert sorted((g.face_id, len(g.triangles)) for g in refined) == [
+        (0, SEGMENTS),
+        (1, SEGMENTS - 2),
+    ]
+    assert set(fitted) == {(0, 0), (1, 0)}
+    export = _emitter()._emit_from_groups(
+        vertices,
+        [triangle for group in groups for triangle in group.triangles],
+        groups,
+        stored_surfaces=surfaces,
+    )[0]
+    assert export.refusal is None, export.metadata
+    assert export.step_text.count("=CONICAL_SURFACE(") == 1
+
+
+def test_two_sectors_that_only_touch_at_the_tip_stay_two_faces(monkeypatch) -> None:
+    vertices, (first, base, second) = _cone_tip()
+    quarter = SEGMENTS // 4
+    sectors = [
+        dataclasses.replace(half, triangles=half.triangles[:quarter])
+        for half in (first, second)
+    ]
+    refined, _fitted, count = stored.refine_with_stored_surfaces(
+        vertices, [*sectors, base], _read(monkeypatch, TIP), refine_face_groups, tol_mm=1e-3
+    )
+    assert count == 2
+    assert {group.face_id for group in refined} == {0, 1, 2}
+
+
+@pytest.mark.parametrize("order", list(itertools.permutations(range(4))))
+def test_four_sectors_of_a_tip_are_one_face_in_any_order(monkeypatch, order) -> None:
+    """The third sector can close the gap between the first two."""
+    vertices, (first, base, second) = _cone_tip()
+    wall, quarter = first.triangles + second.triangles, SEGMENTS // 4
+    sectors = [
+        dataclasses.replace(
+            first,
+            face_id=10 + place,
+            triangles=wall[place * quarter : (place + 1) * quarter],
+        )
+        for place in order
+    ]
+    refined, fitted, count = stored.refine_with_stored_surfaces(
+        vertices, [*sectors, base], _read(monkeypatch, TIP), refine_face_groups, tol_mm=1e-3
+    )
+    assert count == 4
+    cone = next(group for group in refined if group.face_id != base.face_id)
+    assert len(refined) == len(fitted) == 2
+    assert sorted(cone.triangles) == sorted(wall)
+
+
+def test_two_halves_of_a_cone_with_no_tip_stay_two_faces(monkeypatch) -> None:
+    vertices, (wall, *ends) = _frustum(2.0, 2.5)
+    halves = [
+        dataclasses.replace(wall, face_id=face_id, triangles=triangles)
+        for face_id, triangles in (
+            (0, wall.triangles[:SEGMENTS]),
+            (7, wall.triangles[SEGMENTS:]),
+        )
+    ]
+    refined, _fitted, count = stored.refine_with_stored_surfaces(
+        vertices, [*halves, *ends], _read(monkeypatch, WALL), refine_face_groups, tol_mm=1e-3
+    )
+    assert count == 2
+    assert {group.face_id for group in refined} == {0, 1, 2, 7}
+
+
+def _emit(tmp_path: Path, monkeypatch, *records, fails: bool = True, **options):
     """Emit a frustum whose wall the ladder leaves without a surface."""
     emitter = _emitter()
     vertices, groups = _frustum(2.0, 2.5)
@@ -276,7 +479,7 @@ def _emit(tmp_path: Path, monkeypatch, *records, fails: bool = True):
     )
     part = tmp_path / "part.CATPart"
     part.write_bytes(b"\0" * 16)
-    return emitter.emit_exact_step(part)[0], calls
+    return emitter.emit_exact_step(part, **options)[0], calls
 
 
 WALL = (e5_planar.CONE, _cone(math.atan2(1.0, 0.5), 2.0))
@@ -305,7 +508,10 @@ def test_a_stored_surface_that_does_not_fit_leaves_the_refusal(
 def test_a_part_that_is_good_today_has_no_second_try(
     tmp_path: Path, monkeypatch
 ) -> None:
-    export, calls = _emit(tmp_path, monkeypatch, WALL, fails=False)
+    # The ladder fits this wall as twelve planes, which #1217 repairs.
+    export, calls = _emit(
+        tmp_path, monkeypatch, WALL, fails=False, use_facet_repair=False
+    )
     assert export.refusal is None
     assert calls == [3]
     assert "first_refusal" not in export.metadata
@@ -318,6 +524,333 @@ def test_records_that_cannot_be_read_do_not_touch_the_first_try(
         raise ValueError("a record that nobody expected")
 
     monkeypatch.setattr(_emitter(), "read_stored_surfaces", broken)
-    export, calls = _emit(tmp_path, monkeypatch, WALL, fails=False)
+    export, calls = _emit(
+        tmp_path, monkeypatch, WALL, fails=False, use_facet_repair=False
+    )
     assert export.refusal is None
     assert calls == [3]
+
+
+def _thread_patch() -> tuple[
+    tuple[tuple[float, ...], ...], FaceGroup, DecodedBSplineSurface
+]:
+    """A twisted patch, z = x y / 10, and a face with its four corners."""
+    corners = ((0.0, 0.0), (2.0, 0.0), (2.0, 1.0), (0.0, 1.0))
+    vertices = tuple((x, y, 0.1 * x * y) for x, y in corners)
+    net = tuple(
+        tuple((2.0 * i / 3, j / 3, 0.1 * 2.0 * i * j / 9) for j in range(4))
+        for i in range(4)
+    )
+    patch = DecodedBSplineSurface(
+        u_degree=3,
+        v_degree=3,
+        control_points=net,
+        u_knots=(0.0, 1.0),
+        v_knots=(0.0, 1.0),
+        u_multiplicities=(4, 4),
+        v_multiplicities=(4, 4),
+        weights=None,
+        bbox=(0.0, 2.0, 0.0, 1.0, 0.0, 0.2),
+        source_family="patch",
+        source_offset=0,
+    )
+    return vertices, FaceGroup(0, 0, ((0, 1, 2), (0, 2, 3)), "record"), patch
+
+
+def test_a_stored_patch_goes_before_a_cylinder_through_four_points() -> None:
+    vertices, group, patch = _thread_patch()
+
+    def ladder(vertices, groups, **options):
+        return refine_face_groups(vertices, groups, **options)
+
+    def entity(stored_surfaces, decoded):
+        _groups, fitted, count = stored.refine_with_stored_surfaces(
+            vertices,
+            (group,),
+            stored_surfaces,
+            ladder,
+            tol_mm=1e-3,
+            decoded_surfaces=decoded,
+            patches_first=True,
+        )
+        return fitted[(0, 0)].entity, count
+
+    # The first try does not change: four points are on some cylinder.
+    assert entity(None, (patch,)) == ("CYLINDRICAL_SURFACE", 0)
+    assert entity((), (patch,)) == ("B_SPLINE_SURFACE_WITH_KNOTS", 1)
+    assert entity((), ()) == ("CYLINDRICAL_SURFACE", 0)
+
+
+@pytest.mark.parametrize(
+    ("corners", "found"),
+    [
+        # The corners of a lid are on the trough, and its middle is 1.2 away.
+        (((-1.9, 0.0), (1.7, 0.0), (1.9, 1.0), (-1.6, 1.0)), False),
+        (((0.1, 0.0), (0.7, 0.0), (0.8, 1.0), (0.2, 1.0)), True),
+    ],
+)
+def test_a_lid_over_a_trough_does_not_take_its_patch(
+    corners: tuple[tuple[float, float], ...], found: bool
+) -> None:
+    _vertices, group, patch = _thread_patch()
+    # z = x x, for x from -2 to 2.
+    heights = (4.0, -4.0 / 3, -4.0 / 3, 4.0)
+    trough = dataclasses.replace(
+        patch,
+        control_points=tuple(
+            tuple((4.0 * i / 3 - 2.0, j / 3, height) for j in range(4))
+            for i, height in enumerate(heights)
+        ),
+        bbox=(-2.0, 2.0, 0.0, 1.0, -4.0 / 3, 4.0),
+    )
+    vertices = tuple((x, y, x * x) for x, y in corners)
+    match = stored._stored_patch(vertices, group, (trough,), 1e-3)
+    assert (match is not None) is found
+
+
+@pytest.mark.parametrize(
+    ("raised", "found"),
+    [
+        # The inner points of the net: same border, another middle of the face.
+        (lambda i, j: 0.3 if i in (1, 2) and j in (1, 2) else 0.0, False),
+        # Two rows of the border: the shared edges differ too.
+        (lambda i, j: 0.3 if i in (1, 2) else 0.0, False),
+        # The same surface, stored twice.
+        (lambda i, j: 0.0, True),
+    ],
+    ids=["inside", "edges", "same"],
+)
+def test_two_stored_patches_through_the_same_vertices(raised, found: bool) -> None:
+    """Their order in the file must not say which one a face takes (#1238)."""
+    vertices, group, patch = _thread_patch()
+    other = dataclasses.replace(
+        patch,
+        control_points=tuple(
+            tuple((x, y, z + raised(i, j)) for j, (x, y, z) in enumerate(row))
+            for i, row in enumerate(patch.control_points)
+        ),
+        bbox=(0.0, 2.0, 0.0, 1.0, 0.0, 0.5),
+        source_offset=1,
+    )
+    # A third one passes the vertices too, but the edges do not follow it.
+    steep = dataclasses.replace(
+        patch,
+        control_points=tuple(
+            tuple((x, y, z + 20.0 * (i in (1, 2))) for x, y, z in row)
+            for i, row in enumerate(patch.control_points)
+        ),
+        bbox=(0.0, 2.0, 0.0, 1.0, 0.0, 20.2),
+        source_offset=2,
+    )
+    for decoded in itertools.permutations((patch, other, steep)):
+        if found:
+            assert stored._stored_patch(vertices, group, decoded, 1e-3).params == (
+                stored.sf._bspline_params(patch)
+            )
+            continue
+        with pytest.raises(stored.TwoPatches):
+            stored._stored_patch(vertices, group, decoded, 1e-3)
+
+
+def test_a_second_patch_that_only_the_dense_scan_finds() -> None:
+    """The first scan can miss a strip that winds around an axis (#1238)."""
+    _vertices, _group, patch = _thread_patch()
+    turns, spans = 4, 48
+
+    def strip(bulge: float) -> DecodedBSplineSurface:
+        net = []
+        for i in range(spans + 3):
+            angle = 2.0 * math.pi * turns * (i - 1) / spans
+            net.append(
+                tuple(
+                    (radius * math.cos(angle), radius * math.sin(angle), 0.3 * angle + rise)
+                    for radius, rise in ((4.0, 0.0), (4.5 + bulge, 0.4), (5.0, 0.0))
+                )
+            )
+        return dataclasses.replace(
+            patch,
+            u_degree=3,
+            v_degree=2,
+            control_points=tuple(net),
+            u_knots=tuple(float(k) for k in range(spans + 1)),
+            u_multiplicities=(4, *[1] * (spans - 1), 4),
+            v_multiplicities=(3, 3),
+            bbox=(-6.0, 6.0, -6.0, 6.0, -1.0, 10.0),
+            source_offset=int(bulge > 0.0),
+        )
+
+    one, other = strip(0.0), strip(0.1)
+    vertices = tuple(
+        stored.sf._decoded_evaluate(one, u, v) for u in (21.3, 23.1) for v in (0.0, 1.0)
+    )
+    group = FaceGroup(0, 0, ((0, 1, 3), (0, 3, 2)), "record")
+
+    def coarse(patches):
+        return stored.sf.match_decoded_bspline_group(
+            vertices, group, patches, tol_mm=1e-3, dense_budget=[0]
+        )
+
+    assert coarse((one,)) is None and coarse((other,)) is None
+    assert stored._stored_patch(vertices, group, (one,), 1e-3) is not None
+    for decoded in ((one, other), (other, one)):
+        with pytest.raises(stored.TwoPatches):
+            stored._stored_patch(vertices, group, decoded, 1e-3)
+
+
+def test_no_later_step_fills_a_face_with_two_stored_patches() -> None:
+    """The circles of the file would give it a cylinder (#1238)."""
+    top, group, patch = _thread_patch()
+    other = dataclasses.replace(
+        patch,
+        control_points=tuple(
+            tuple((x, y, z + 0.3 * (i in (1, 2))) for x, y, z in row)
+            for i, row in enumerate(patch.control_points)
+        ),
+        bbox=(0.0, 2.0, 0.0, 1.0, 0.0, 0.5),
+    )
+    vertices = [*top, *((x, y, -1.0) for x, y, _z in top)]
+    groups = [group, FaceGroup(1, 0, ((4, 6, 5), (4, 7, 6)), "record")]
+    for i in range(4):
+        j = (i + 1) % 4
+        groups.append(FaceGroup(2 + i, 0, ((i, 4 + i, 4 + j), (i, 4 + j, j)), "record"))
+    triangles = [triangle for one in groups for triangle in one.triangles]
+    circles = tuple(
+        IndexedCircle((50.0, 50.0, z), 3.0, FAMILY_CIRCLE, 0, 0) for z in (0.0, 9.0)
+    )
+
+    def emit(decoded):
+        return _emitter()._emit_from_groups(
+            vertices,
+            triangles,
+            groups,
+            merge_cosurface=True,
+            tol_mm=1e-3,
+            header_name=None,
+            shell_closure=True,
+            decoded_surfaces=decoded,
+            stored_surfaces=(),
+            store_circle_index=circles,
+            patches_first=True,
+        )[0]
+
+    assert "B_SPLINE_SURFACE" in emit((patch,)).step_text
+    # A second component that a cap closes: that run keeps the patch too.
+    n = len(vertices)
+    square = ((20.0, 0.0), (22.0, 0.0), (22.0, 2.0), (20.0, 2.0))
+    vertices += [(x, y, z) for z in (1.0, 0.0) for x, y in square]
+    groups.append(FaceGroup(10, 1, ((n + 4, n + 6, n + 5), (n + 4, n + 7, n + 6)), "record"))
+    for i in range(4):
+        a, b = n + i, n + (i + 1) % 4
+        groups.append(FaceGroup(11 + i, 1, ((a, a + 4, b + 4), (a, b + 4, b)), "record"))
+    triangles = [triangle for one in groups for triangle in one.triangles]
+    capped = emit((patch,))
+    assert capped.metadata["rescue_dropped_components"]
+    assert "B_SPLINE_SURFACE" in capped.step_text
+    for decoded in ((patch, other), (other, patch)):
+        assert emit(decoded).refusal == "unfitted-faces"
+
+
+FIRST, SECOND, THIRD = (None, False, False), (("one",), False, False), (("one",), True, False)
+
+
+@pytest.mark.parametrize(
+    ("records", "refusals", "runs"),
+    [
+        (("one",), (None,), [FIRST]),
+        # What the second run writes stays: the rules of the last one can spoil it.
+        (("one",), ("unfitted-faces", None), [FIRST, SECOND]),
+        (("one",), ("unfitted-faces", "edge-spline-exceeded", None), [FIRST, SECOND, THIRD]),
+        (("one",), ("unfitted-faces", "other", "other"), [FIRST, SECOND, THIRD]),
+        (("one",), ("other",), [FIRST]),
+        # With no stored surface the second run would be the first one again.
+        ((), ("unfitted-faces", None), [FIRST, ((), True, False)]),
+    ],
+)
+@pytest.mark.parametrize("pieces", [0, 1])
+def test_the_patches_go_first_only_after_the_second_run(
+    tmp_path: Path, monkeypatch, records, refusals, runs, pieces: int
+) -> None:
+    emitter = _emitter()
+    seen = []
+
+    def emit(*_args, stored_surfaces=None, patches_first=False, repair_facets=False, **_options):
+        assert exact_solid._KEEP_TANGENT_EDGES.get() is patches_first
+        seen.append((stored_surfaces, patches_first, repair_facets))
+        refusal = None if repair_facets else refusals[len(seen) - 1]
+        export = emitter._refusal(refusal or "none", {"facet_pieces": pieces})
+        return (export if refusal else dataclasses.replace(export, refusal=None)), []
+
+    monkeypatch.setattr(emitter, "export_mesh_with_faces", lambda _data: ({}, [], [], []))
+    monkeypatch.setattr(emitter, "decode_exact_surfaces", lambda *_a, **_k: (object(),))
+    monkeypatch.setattr(emitter, "read_stored_surfaces", lambda *_a, **_k: records)
+    monkeypatch.setattr(emitter, "_emit_from_groups", emit)
+    part = tmp_path / "part.CATPart"
+    part.write_bytes(b"\0" * 16)
+    export = emitter.emit_exact_step(part)[0]
+    if refusals[-1] is None and pieces:  # the facet repair repeats the run that wrote it
+        runs = [*runs, (*runs[-1][:2], True)]
+    assert seen == runs
+    assert export.refusal == (refusals[0] if refusals[-1] else None)
+    assert ("patches_first" in export.metadata) is (runs[-1][1] and not (pieces and not export.refusal))
+
+
+def test_the_rule_of_the_tangent_edges_ends_with_its_block() -> None:
+    with pytest.raises(TimeoutError), exact_solid.keep_tangent_edges():
+        raise TimeoutError
+    assert exact_solid._KEEP_TANGENT_EDGES.get() is False
+
+
+def test_the_normal_of_a_patch_on_a_side_that_is_one_point() -> None:
+    _vertices, _group, patch = _thread_patch()
+    # A flat fan: its side u = 0 is one point, with noise across the fan.
+    net = tuple(
+        tuple((i / 3, i / 3 * j / 3, 0.1 * i / 3 + 1e-16 * j * (i == 0)) for j in range(4))
+        for i in range(4)
+    )
+    fan = dataclasses.replace(patch, control_points=net, bbox=(0.0, 1.0, 0.0, 1.0, 0.0, 0.1))
+    corners = ((0.0, 0.0, 0.0), (1.0, 0.0, 0.1), (1.0, 1.0, 0.1))
+    more = (*corners, (0.5, 0.25, 0.05))  # the matcher asks for four points
+    face = FaceGroup(0, 0, ((0, 1, 3), (1, 2, 3), (2, 0, 3)), "record")
+    surface = stored.sf.match_decoded_bspline_group(more, face, (fan,), tol_mm=1e-3)
+    normal = stored._Patch(surface.params).normal(corners[0])
+    length = math.hypot(0.1, 1.0)
+    assert abs(abs(normal[0]) - 0.1 / length) < 1e-6
+    assert abs(abs(normal[2]) - 1.0 / length) < 1e-6
+    # A wide knot range only makes the derivatives short.
+    wide = {**surface.params, "u_knots": (0.0, 1e9), "v_knots": (0.0, 1e9)}
+    assert stored.surface_normal(wide, 5e8, 5e8) is not None
+
+
+@pytest.mark.parametrize(
+    ("record", "kept"),
+    [(_cylinder(2.0), "decoded"), (_cylinder(2.5), "fitted")],
+    ids=["stored", "another-size"],
+)
+def test_a_stored_surface_goes_before_a_fitted_arc(
+    tmp_path: Path, monkeypatch, record: bytes, kept: str
+) -> None:
+    """A wall with an arc is exact today, and the file can have its surface (#1191)."""
+    emitter = _emitter()
+    vertices, groups = _frustum(2.0, 2.0)
+    triangles = [triangle for group in groups for triangle in group.triangles]
+    walls = []
+
+    def refit(vertices, groups, fitted, **_options):
+        walls.append({surface.provenance for surface in fitted.values()})
+        return groups, fitted, {"walls": 1, "groups_replaced": 1, "pieces": 1}
+
+    monkeypatch.setattr(
+        emitter, "export_mesh_with_faces", lambda _data: ({}, vertices, triangles, groups)
+    )
+    monkeypatch.setattr(emitter, "refit_walls", refit)
+    monkeypatch.setattr(
+        e5_planar, "_record_index", lambda _data: {1: (e5_planar.CYLINDER, record)}
+    )
+    part = tmp_path / "part.CATPart"
+    part.write_bytes(b"\0" * 16)
+    export = emitter.emit_exact_step(part)[0]
+    assert export.refusal is None, export.metadata
+    assert len(walls) == 2  # the second try has the surfaces of the file
+    assert ("decoded" in walls[1]) is (kept == "decoded")
+    assert ("stored_surface_groups" in export.metadata) is (kept == "decoded")
+    assert "first_refusal" not in export.metadata
