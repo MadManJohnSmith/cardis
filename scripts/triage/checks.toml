@@ -1480,6 +1480,13 @@ seconds = 0.3
 status = "green"
 
 [[check]]
+script = "scripts/triage/dyn933_stored_solids.py"
+args = ["--check"]
+corpus_free = true
+seconds = 0.1
+status = "green"
+
+[[check]]
 script = "scripts/triage/dyn936_nested_solids.py"
 args = ["--check"]
 corpus_free = true
