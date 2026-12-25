@@ -19,7 +19,7 @@ edge. All or nothing for each part: one record that does not read, and there is 
 only says which body of the store is the part, and the validator of the metric compares the two
 afterwards. No tolerance, rule or limit of the metric changes.
 
-The data are of the commit of this pull request, on the build VM. The validator ran one part after
+The data are of commit `81772258`, on the build VM. The validator ran one part after
 another, with the tolerances of `exact_step_validate.py`.
 
 ```sh
@@ -39,6 +39,7 @@ The 419 parts that dyn-938 does not have as exact:
 | the part has no E5 store | 152 |
 | the mesh shows something that no stored solid has | 84 |
 | the part has no mesh | 29 |
+| a record does not read or does not fit | 9 [derived: 3 + 3 + 2 + 1] |
 
 The validator on the files that are written:
 
