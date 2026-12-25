@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """Build the dyn-929 CSV and the Result table of its note (issue #1264).
 
-``dyn-929-exact-derivatives.csv`` has one row per Dev part of four sets:
+``dyn-929-exact-derivatives.csv`` has one row per Dev part of three sets:
 
-- ``exact``: exact in dyn-930. ``after`` is the official per-part runner now.
-- ``timeout``: past 300 s, or without a worker, in dyn-930. The same runner.
-- ``control``: the parts of ``timeout`` that are exact now. ``before`` is the same
-  runner on the same tree without the change.
+- ``exact``: exact in dyn-938. ``after`` is the official per-part runner now.
+- ``slow``: three parts that pass or nearly pass 300 s. ``before`` and ``after``
+  are the same runner without and with the change.
 - ``time``: the random sample of dyn-927. ``before`` and ``after`` are how the
-  writer ends, with its processor seconds, before and after the change.
+  writer ends, with its processor seconds, without and with the change.
 
 Run::
 
-    build_dyn929_exact_derivatives.py --build EXACT.jsonl TIMEOUT.jsonl CONTROL.jsonl BEFORE.csv AFTER.csv
+    build_dyn929_exact_derivatives.py --build \\
+        EXACT.jsonl SLOW_BEFORE.jsonl SLOW_AFTER.jsonl BEFORE.csv AFTER.csv
     build_dyn929_exact_derivatives.py --check     # the table is the CSV; no corpus
 
 ``BEFORE.csv`` and ``AFTER.csv`` are ``build_dyn927_fit_proof.py --emit``.
@@ -25,13 +25,12 @@ import csv
 import io
 import json
 import sys
-from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 NOTE = ROOT / "docs/evidence/2026-12-23-dyn-929-exact-derivatives.md"
 DATA = ROOT / "docs/evidence/data/dyn-929-exact-derivatives.csv"
-OFFICIAL = ROOT / "docs/evidence/data/dyn930-dev-parts.csv"
+OFFICIAL = ROOT / "docs/evidence/data/dyn938-dev-parts.csv"
 BEGIN = "<!-- dyn-929:result-table:begin (written by the builder from the CSV; do not edit) -->"
 END = "<!-- dyn-929:result-table:end -->"
 FIELDS = ("set", "sha12", "before", "after", "before_s", "after_s")
@@ -81,31 +80,28 @@ def time_rows(before: Path, after: Path) -> list[dict[str, str]]:
     ]
 
 
-def control_rows(timeout: list[dict[str, str]], run: Path) -> list[dict[str, str]]:
-    without = {row["sha12"]: row["after"] for row in runner_rows("control", run)}
-    with_it = {row["sha12"]: row for row in timeout if row["after"] == "exact_ok"}
-    if without.keys() != with_it.keys():
-        raise SystemExit("dyn-929: the control is not the exact parts of the timeout set")
-    return [{**row, "set": "control", "before": without[key]} for key, row in with_it.items()]
+def slow_rows(before: Path, after: Path) -> list[dict[str, str]]:
+    without = {row["sha12"]: row["after"] for row in runner_rows("slow", before)}
+    rows = runner_rows("slow", after)
+    if without.keys() != {row["sha12"] for row in rows}:
+        raise SystemExit("dyn-929: the two slow runs do not have the same parts")
+    return [{**row, "before": without[row["sha12"]]} for row in rows]
 
 
 def summary(rows: list[dict[str, str]]) -> str:
-    names = ("exact", "timeout", "control", "time")
+    names = ("exact", "slow", "time")
     sets = {name: [row for row in rows if row["set"] == name] for name in names}
     exact = sum(row["after"] == "exact_ok" for row in sets["exact"])
     seconds = [sum(float(row[key]) for row in sets["time"]) for key in ("before_s", "after_s")]
+    slow = [sum(row[key] == "exact_ok" for row in sets["slow"]) for key in ("before", "after")]
     lines = [
         "| | parts |",
         "|---|---:|",
-        f"| exact in dyn-930, on this machine | {len(sets['exact'])} |",
-        f"| of them, exact now | {exact} |",
-        f"| past the limit in dyn-930, on this machine | {len(sets['timeout'])} |",
-    ]
-    ends = Counter(row["after"] for row in sets["timeout"])
-    lines += [f"| of them, `{name}` now | {count} |" for name, count in sorted(ends.items())]
-    already = sum(row["before"] == "exact_ok" for row in sets["control"])
-    lines += [
-        f"| of the {len(sets['control'])} that are exact now, exact without this change too | {already} |",
+        f"| exact in dyn-938, on this machine | {len(sets['exact'])} |",
+        f"| of them, exact with this change | {exact} |",
+        f"| slow parts | {len(sets['slow'])} |",
+        f"| of them, exact without this change | {slow[0]} |",
+        f"| of them, exact with this change | {slow[1]} |",
         f"| sample of dyn-927 | {len(sets['time'])} |",
         f"| of them, the same end | {sum(row['before'] == row['after'] for row in sets['time'])} |",
         f"| processor seconds before | {seconds[0]:.0f} [derived: sum of before_s] |",
@@ -138,9 +134,8 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--check", action="store_true", help="compare, write nothing")
     args = parser.parse_args(argv)
     if args.build:
-        exact, timeout, control, before, after = args.build
-        ends = runner_rows("timeout", timeout)
-        rows = runner_rows("exact", exact) + ends + control_rows(ends, control)
+        exact, slow_before, slow_after, before, after = args.build
+        rows = runner_rows("exact", exact) + slow_rows(slow_before, slow_after)
         DATA.write_text(render_csv(rows + time_rows(before, after)), encoding="utf-8")
     with DATA.open(newline="", encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))

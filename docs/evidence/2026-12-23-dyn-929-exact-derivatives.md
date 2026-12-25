@@ -31,21 +31,22 @@ Two changes, and no tolerance, rule or limit moves:
 The derivatives change the last digits of a surface. The axis of a cylinder can
 come out with the other sign, and the origin of a cone can move along its axis.
 Both are the same surface, but the writer starts its edges from them. In
-`9b1c847216a3` a cone is tangent to a cylinder, and one point of that edge did not
-converge with the new origin. #1272 (points of an edge between two tangent faces)
-corrects that, so this change goes after it.
+`9b1c847216a3` a cone almost touches a cylinder, with a gap of about 0.0001 mm
+[derived: the residual where the search stops], and the search of one edge point went
+far away with the new digits. With the rules of #1291 (nut threads and tangent
+fillets) it is exact, so this change goes after it.
 
-The tree is `main` with #1271 (nine joined pull requests) and #1272, and this
-change. Parts of dyn-930 that this machine has, the official per-part runner, OCP
-8.0.1.1, 300 s per part. The time is the sample of dyn-927, on the same tree
-without and with this change:
+The tree is `main` at `515494d1`, after #1291, and this change. The exact parts of
+dyn-938 that this machine has, the official per-part runner, OCP 8.0.1.1, 300 s per
+part. The slow parts and the time run on the same `main` too, without the change:
 
 ```sh
 PYTHONPATH=src:scripts/triage python scripts/triage/exact_step_corpus_run.py \
   --split dev --corpus-root DIR --part-timeout-s 300 --out-jsonl exact.jsonl \
   --emitter exact_step_emitter:emit_exact_step
 PYTHONPATH=src:scripts/triage python scripts/triage/build_dyn927_fit_proof.py --emit PART... > after.csv
-python scripts/triage/build_dyn929_exact_derivatives.py --build exact.jsonl timeout.jsonl control.jsonl before.csv after.csv
+python scripts/triage/build_dyn929_exact_derivatives.py --build \
+  exact.jsonl slow-before.jsonl slow-after.jsonl before.csv after.csv
 python scripts/triage/build_dyn929_exact_derivatives.py --check
 ```
 
@@ -54,33 +55,30 @@ python scripts/triage/build_dyn929_exact_derivatives.py --check
 <!-- dyn-929:result-table:begin (written by the builder from the CSV; do not edit) -->
 | | parts |
 |---|---:|
-| exact in dyn-930, on this machine | 854 |
-| of them, exact now | 853 |
-| past the limit in dyn-930, on this machine | 57 |
-| of them, `edge-spline-exceeded` now | 1 |
-| of them, `exact_ok` now | 10 |
-| of them, `fit-budget-exceeded` now | 2 |
-| of them, `no-closed-shell` now | 1 |
-| of them, `rule3` now | 2 |
-| of them, `timeout` now | 17 |
-| of them, `unfitted-faces` now | 18 |
-| of them, `unsupported-surface` now | 4 |
-| of them, `worker` now | 2 |
-| of the 10 that are exact now, exact without this change too | 7 |
+| exact in dyn-938, on this machine | 924 |
+| of them, exact with this change | 923 |
+| slow parts | 3 |
+| of them, exact without this change | 0 |
+| of them, exact with this change | 0 |
 | sample of dyn-927 | 60 |
 | of them, the same end | 60 |
-| processor seconds before | 718 [derived: sum of before_s] |
-| processor seconds after | 575 [derived: sum of after_s] |
+| processor seconds before | 1204 [derived: sum of before_s] |
+| processor seconds after | 1044 [derived: sum of after_s] |
 <!-- dyn-929:result-table:end -->
 
-Three parts are exact only with this change: `8269ca4e5257`, `97a0a420923c` and
-`ee8b7579e49f`. Without it they end in `timeout` on the same tree and the same machine.
-The other parts that are exact now come from #1271.
+**No exact part is lost, and the gain is time.** The writer gives a STEP file for all
+the exact parts. `eb536f05f702` is the one that is not `exact_ok` here: the validator
+passed its own time limit, by 2.7 s [derived: validate_ms here], on this machine. In
+the official run it ended 0.4 s [derived: validate_ms of dyn-938] before the limit.
+
+The slow parts are `8269ca4e5257`, `97a0a420923c` and `ee8b7579e49f`. Before #1291
+this change brought them under the limit. The third try of #1291 takes more time, and
+now they pass it with this change and without it.
+
+One part of the sample, `ee8b7579e49f`, reaches the limit in both columns. So the
+real gain in time is a little larger than the table says.
 
 ## What this does NOT show
 
-- Which change ends the parts of the timeout set that are not exact. That tree also
-  has the pull requests of #1271 and #1272, and dyn-930 ran on another machine.
-- That the three parts end in time everywhere. They take 197 to 252 s [derived: emit_ms of the run] here.
-- That a part that ends is exact: many of them have a face with no surface.
+- The parts that pass the limit in dyn-938, apart from those three.
 - The Dev parts that are not on this machine.
