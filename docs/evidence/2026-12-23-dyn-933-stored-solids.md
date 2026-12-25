@@ -85,8 +85,8 @@ official validator accepts them with every rule. By what stopped each one before
 | `shell-wire-unclosed` | 1 |
 
 The emitter asks the store only after a refusal. The 8 of `timeout` and the 7 that
-the validator stopped do not get there yet, so **46 of the 61 can count in a run on
-all Dev** [derived: 61 - 8 - 7].
+the validator stopped do not get there yet, so
+46 [derived: 61 - 8 - 7] of the 61 can count in a run on all Dev.
 
 The other 84 files:
 
