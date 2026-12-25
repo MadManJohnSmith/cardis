@@ -34,6 +34,24 @@ export const BASIS_ROTATION_X = -Math.PI / 2;
 // --- 1. Coordinate Basis Transformation (B = R_X(-pi/2)) ----------------------
 
 /**
+ * The first raycast hit that is really on screen. three.js intersects hidden
+ * objects too, and the scene hides an instance through its parent group, so
+ * every ancestor is checked. `cut` is the section plane, when one is active.
+ *
+ * @param {Array<{object: any, point: any}>} hits - nearest first
+ * @param {{distanceToPoint: Function}|null} [cut]
+ */
+export function firstVisibleHit(hits, cut = null) {
+  return hits.find((h) => {
+    if (!h.object.isMesh || (cut && cut.distanceToPoint(h.point) < 0)) return false;
+    for (let node = h.object; node; node = node.parent) {
+      if (node.visible === false) return false;
+    }
+    return true;
+  });
+}
+
+/**
  * Creates the 4x4 change-of-basis matrix B = R_X(-pi/2) mapping CATIA right-handed Z-up
  * coordinates (+X right, +Y forward/in-depth, +Z up) to Three.js right-handed Y-up
  * coordinates (+X right, +Y up, +Z out of screen/south).

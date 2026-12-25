@@ -1300,6 +1300,10 @@ export class AssemblyUI {
     this.inspectorContainer = options.inspectorContainer || null;
     this.summaryContainer = options.summaryContainer || null;
     this.toolbarContainer = options.toolbarContainer || null;
+    // The page's own wording ("Separar" on the Spanish page), read before
+    // setupToolbar() replaces the static controls.
+    this.explodeLabel =
+      this.toolbarContainer?.querySelector?.("label")?.textContent?.trim() || "Explode";
     this.switcherContainer = options.switcherContainer || null;
 
     this.scene = options.scene || null;
@@ -1778,7 +1782,7 @@ export class AssemblyUI {
     const label = this.doc.createElement("label");
     label.className = "dim";
     label.setAttribute("for", "explode-slider");
-    label.textContent = "Explode:";
+    label.textContent = this.explodeLabel;
     group.appendChild(label);
 
     const input = this.doc.createElement("input");

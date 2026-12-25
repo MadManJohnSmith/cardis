@@ -37,6 +37,7 @@ import {
   computeExplodedPosition,
   computeEulerDegrees,
   computeAxisAngle,
+  firstVisibleHit,
 } from "../site/viewer/assembly_scene.js";
 
 const EPSILON = 1e-6;
@@ -644,6 +645,33 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   assert(framedInstRadius > 0, "framedInstRadius > 0");
 
   console.log("  ✓ Transform Inspector Details & Single-Instance Framing verified");
+}
+
+{
+  // #1303.5: the scene hides the instance's group, the child mesh stays visible.
+  const root = new THREE.Group();
+  const meshAt = (z) => {
+    const group = new THREE.Group();
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(2, 2),
+      new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }),
+    );
+    mesh.position.z = z;
+    group.add(mesh);
+    root.add(group);
+    return { group, mesh };
+  };
+  const front = meshAt(1);
+  const back = meshAt(0);
+  front.group.visible = false;
+  root.updateMatrixWorld(true);
+  const ray = new THREE.Raycaster(new THREE.Vector3(0, 0, 5), new THREE.Vector3(0, 0, -1));
+  const hits = ray.intersectObject(root, true);
+  assert.equal(hits[0].object, front.mesh, "three.js still reports the hidden part");
+  assert.equal(firstVisibleHit(hits).object, back.mesh);
+  const cutAway = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.5);
+  assert.equal(firstVisibleHit(hits, cutAway), undefined, "the cut side is skipped");
+  console.log("  ✓ Picking skips hidden and cut-away parts");
 }
 
 console.log("\nAll 10/10 Assembly Scene Graph & Placement tests passed successfully!");

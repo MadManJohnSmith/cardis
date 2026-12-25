@@ -661,6 +661,24 @@ test("#1300: isolate stays applied when the viewer callback repeats it on the sc
   assert.equal(scene.isolatedInstanceId, null);
 });
 
+test("#1303.4: the explode slider keeps the page's label across reloads", () => {
+  const doc = createMinimalDocument();
+  const toolbar = doc.createElement("div");
+  const label = doc.createElement("label");
+  label.textContent = "Separar";
+  toolbar.appendChild(label);
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer: doc.createElement("div"),
+    toolbarContainer: toolbar,
+  });
+  ui.setAssembly(twoPartProduct(), null);
+  assert.equal(toolbar.querySelector("label").textContent, "Separar");
+  ui.clear();
+  ui.setAssembly(twoPartProduct(), null);
+  assert.equal(toolbar.querySelector("label").textContent, "Separar");
+});
+
 /* -------------------------------------------------------------------------- */
 /* Execute All Tests                                                          */
 /* -------------------------------------------------------------------------- */
