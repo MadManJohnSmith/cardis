@@ -1,0 +1,41 @@
+key,value
+source_sha,f0e952cffb4b3ee05a8d1d3ea0e4b0ccaa18fd23
+source_base_sha,515494d1328e101cce8ac27163a30e8df45054fa
+source_dirty,no
+source_segments,"one source tree for every segment: f0e952cf is the last commit of PR #1291 and its tree is identical to main 515494d1, the merge of that PR; runner, emitter, validator and exact_types match the hashes the wrapper pins, and the VM printed the same hashes before the run"
+argv,CHUNK=1 TOTAL=1381 bash scripts/triage/exact_step_vm_swarm.sh on the build VM: PYTHONPATH=scripts/triage python scripts/triage/exact_step_corpus_run.py --split dev --manifest manifests/corpus-manifest.csv --corpus-root <dev corpus> --batch-size 25 --part-timeout-s 300 --emitter exact_step_emitter:emit_exact_step --occ-python ~/.local/share/catpart-occ/bin/python --offset <index> --limit 1 --out-jsonl <run>/chunks/<index>.jsonl; then the merge pass with --limit 1381 --resume
+shard_segments,0-1381@vm-queue
+shard_note,"a work queue with one part per process, each with its own --offset and --limit 1 and its own output file, under ulimit -Sv 8388608; no row was dropped; the rows were joined in Dev order"
+concurrency,"40 runner processes at once on the build VM with 32 vCPU; per-part timeouts are wall-clock, so load can turn a slow part into a timeout (see dyn938-solo-rerun.csv: 81 parts on the same VM, 70 of them 28 at once and then 11 at once)"
+emitter,exact_step_emitter:emit_exact_step
+emitter_mode,"tuple emitter: returns (ExactStepExport, vertices, triangles), so Rule 3 is measured on every exact_ok"
+validator,scripts/triage/exact_step_validate.py:PersistentOCCTValidator -> validate_exact_step
+validator_mode,delegated:exact_step_validate.validate_exact_step
+fallback_used,no
+ocp_version,OCP 8.0.1.1 (cadquery-ocp 8.0.1.1.0)
+occ_python,~/.local/share/catpart-occ/bin/python
+manifest_sha256,dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88cf6b91d11b164
+jsonl_sha256,19db0f53e0baf4c14b9d89f7b77d21edb26c59573c9262aaa04fbae8e2ddf789
+jsonl_rows,1381
+resumed_rows,0
+batch_size,25
+part_timeout_s,300
+resume,no
+memory_cap,8 GiB virtual memory per runner process (prlimit --as=8589934592)
+lock,none: every process has its own output file and the VM queue holds the slots
+started_at,2026-12-24T13:10:15+00:00
+ended_at,2026-12-24T13:33:40+00:00
+wall_seconds,1405
+wall_source,"span from the start of the queue to the end of its merge pass, printed by the VM"
+rss_max_mb,441.9
+surface_counts_source,"emitter by_surface declaration, not a re-analysis of the emitted STEP"
+provenance_counts_source,"emitter by_provenance declaration, not a re-analysis of the emitted STEP"
+rule3_tolerance_source,"validator-applied: PLANE_VOLUME_TOL_REL (1e-6) for all-PLANE solids, otherwise the chord tolerance passed by the runner; persisted per row as volume_tol_rel"
+rule3_tolerance_reconstructable,yes: volume_tol_rel is persisted for every row where Rule 3 operands exist
+step_retained_per_part,no
+step_retained_note,emitted STEP and annotation live in the runner temporary directory
+magic_ok_no_rows,4
+exact_ok_rows,962
+solo_rerun_rows,81
+continue_noop,"2026-12-24T19:24Z: the wrapper --mode continue preflight on the local machine accepted the complete 1,381-row JSONL and its progress log (payload hashes, pinned sources, delegated validator, tuple emitter, OCP version, selftests); the runner resumed it as a no-op and reconfirmed 962 exact_ok; the JSONL hash did not change"
+prior_segment_provenance,"none: fresh run; the payload sizes and hashes, the pinned sources, the validator, the emitter, the OCP version and both selftests were verified by the wrapper after the run, on the local copy of the corpus"
