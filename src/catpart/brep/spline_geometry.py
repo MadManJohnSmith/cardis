@@ -676,6 +676,7 @@ def _span_seed_nearest(
     point: Point3,
     found: tuple[float, float, float],
     count: int,
+    descend: bool = False,
 ) -> tuple[float, float, float]:
     """Retry a projection from the nearest samples of a per-span scan."""
     u_spans = _domain_spans(patch.u_knots, patch.u_low, patch.u_high)
@@ -691,12 +692,68 @@ def _span_seed_nearest(
         u, v, distance = _surface_nearest_once(patch, point, seed_u, seed_v)
         if distance < found[0]:
             found = (distance, u, v)
+    if descend and found[0] > SPAN_SEED_RETRY_MM:
+        starts = (found, *seeds[:SPAN_SEED_REFINES])
+        nearer = min(_descend(patch, point, start) for start in starts)
+        # The last digits stay as they were: only another place counts.
+        if nearer[0] < found[0] - SPAN_SEED_RETRY_MM:
+            found = nearer
     distance, u, v = found
     return u, v, distance
 
 
+def _descend(
+    patch: _Patch, point: Point3, found: tuple[float, float, float]
+) -> tuple[float, float, float]:
+    """Damped Gauss-Newton from ``found``: each step ends closer, or there is none.
+
+    ``_surface_nearest_once`` takes at most eight steps and limits both
+    parameters by the longer side of the domain.  On a patch 0.08 by 1500 that
+    can go from border to border and stop off the surface (dyn-918).
+    """
+    evaluate = patch.evaluator()
+    distance, u, v = found
+    damping = 1e-3
+    for _ in range(60):
+        delta = _sub(evaluate(u, v), point)
+        su, sv = patch.derivatives(evaluate, u, v)
+        a, b, c = _dot(su, su), _dot(su, sv), _dot(sv, sv)
+        f1, f2 = _dot(delta, su), _dot(delta, sv)
+        # At a border, a parameter that would go out stays.
+        if (u <= patch.u_low and f1 > 0.0) or (u >= patch.u_high and f1 < 0.0):
+            b = f1 = 0.0
+        if (v <= patch.v_low and f2 > 0.0) or (v >= patch.v_high and f2 < 0.0):
+            b = f2 = 0.0
+        a, c = a * (1.0 + damping), c * (1.0 + damping)
+        determinant = a * c - b * b
+        if determinant <= 0.0:
+            break
+        u_next = u - (f1 * c - f2 * b) / determinant
+        v_next = v - (f2 * a - f1 * b) / determinant
+        u_next = min(patch.u_high, max(patch.u_low, u_next))
+        v_next = min(patch.v_high, max(patch.v_low, v_next))
+        delta = _sub(evaluate(u_next, v_next), point)
+        closer = math.sqrt(_dot(delta, delta))
+        if closer < distance:
+            done = distance - closer <= 1e-12
+            distance, u, v = closer, u_next, v_next
+            damping = max(damping * 0.1, 1e-12)
+            if done:
+                break
+        else:
+            damping *= 10.0
+            if damping > 1e6:
+                break
+    return distance, u, v
+
+
 def surface_nearest(
-    params: dict, point: Point3, *, grid: int = 6, span_seeds: bool = False
+    params: dict,
+    point: Point3,
+    *,
+    grid: int = 6,
+    span_seeds: bool = False,
+    descend: bool = False,
 ) -> tuple[float, float, Point3, float]:
     """Project ``point`` onto a patch.
 
@@ -711,11 +768,14 @@ def surface_nearest(
     ``span_seeds``, a result farther than ``SPAN_SEED_RETRY_MM`` is
     retried from the ``SPAN_SEED_REFINES`` nearest samples of a scan
     with at least ``SEEDS_PER_SPAN`` steps per knot span, and the closest
-    answer is kept (N-476).
+    answer is kept (N-476).  ``descend`` lets that retry go on with
+    :func:`_descend`.  Only the check of a face against a stored patch asks
+    for it: an edge that lands on another place of the patch can move, and
+    two exact parts were lost that way (#1254).
     """
     patch = _patch(params)
     count = max(3, int(grid))
-    key = (tuple(point), count, bool(span_seeds))
+    key = (tuple(point), count, bool(span_seeds), bool(descend))
     known = patch.nearest.get(key)
     if known is not None:
         return known
@@ -728,7 +788,7 @@ def surface_nearest(
     _distance, u, v = best
     u, v, distance = _surface_nearest_once(patch, point, u, v)
     if span_seeds and distance > SPAN_SEED_RETRY_MM:
-        u, v, distance = _span_seed_nearest(patch, point, (distance, u, v), count)
+        u, v, distance = _span_seed_nearest(patch, point, (distance, u, v), count, descend)
     result = (u, v, patch.combine(patch.u_row(u), patch.v_row(v)), distance)
     if len(patch.nearest) >= _NEAREST_CACHE_SIZE:
         patch.nearest.clear()

@@ -352,6 +352,20 @@ def test_a_hole_wall_one_float32_step_out_is_still_inside() -> None:
     assert result.face_groups == groups
 
 
+@pytest.mark.parametrize("wall_first", [False, True])
+@pytest.mark.parametrize("low", [1000.0, 2000.0, -2000.0])
+def test_far_from_the_origin_a_hole_wall_is_no_second_solid(low: float, wall_first: bool) -> None:
+    """The float32 step grows with the coordinate, and not with the part (#1293)."""
+    vertices: list[Point] = []
+    step = 2.0 ** (math.floor(math.log2(abs(low))) - 23)
+    parts = [
+        _walls(vertices, _square(0, 0, 10), low, low + 4.0),
+        _walls(vertices, _square(1, 1, 2), low - 2 * step, low + 4.0 + 2 * step, inward=True),
+    ]
+    groups, result, _volumes = _close(vertices, parts[::-1] if wall_first else parts)
+    assert result.face_groups == groups
+
+
 def test_the_solid_is_outward_without_the_orientation_step() -> None:
     vertices: list[Point] = []
     parts = [
