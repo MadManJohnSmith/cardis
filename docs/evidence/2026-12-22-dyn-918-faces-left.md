@@ -83,6 +83,11 @@ Lost, 0: none.
 same STEP file byte for byte. `49b5981a0a13` and `505a36f64a44` write another one, and both are
 still `exact_ok`.
 
+**With the `main` of 2026-12-24, ten of the twelve are gained.** It is `28bcaf3e`, with the PRs of
+#1284. `0520840350b4` and `d4a6712936b0` get their surfaces there too, and stop at one
+edge: a vertex at 0.057 mm, and `edge-spline-exceeded`. Neither is exact in that `main`, so
+nothing is lost. The table is the one of `99b6f9d6`.
+
 ## What this does not show
 
 - **In the second group the file disagrees with itself.** The mesh of the thread of a `SP02` nut is
