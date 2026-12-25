@@ -38,9 +38,9 @@ python $B --check
 <!-- dyn-924:result-table:begin (written by the builder from the CSV; do not edit) -->
 | end in dyn-938 | parts | STEP file without the change | STEP file with it | same file, byte by byte | seconds without | seconds with |
 |---|---:|---:|---:|---:|---:|---:|
-| `exact_ok` | 106 | 106 | 106 | 106 | 2,952 | 2,958 |
-| `shell-wire-unclosed` | 1 | 1 | 1 | 1 | 15 | 14 |
-| `unsupported-surface` | 17 | 17 | 17 | 17 | 651 | 387 |
+| `exact_ok` | 106 | 106 | 106 | 106 | 2,952 [derived: sum of before_s] | 2,958 [derived: sum of after_s] |
+| `shell-wire-unclosed` | 1 | 1 | 1 | 1 | 15 [derived: sum of before_s] | 14 [derived: sum of after_s] |
+| `unsupported-surface` | 17 | 17 | 17 | 17 | 651 [derived: sum of before_s] | 387 [derived: sum of after_s] |
 <!-- dyn-924:result-table:end -->
 
 The STEP files are the same, byte by byte. The gain is processor time, not parts,

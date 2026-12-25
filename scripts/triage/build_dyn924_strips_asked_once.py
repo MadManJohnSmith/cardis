@@ -142,7 +142,7 @@ def summary(rows: list[dict[str, str]]) -> str:
         after = sum(row["after"] == "step" for row in group)
         same = sum(row["same_file"] == "yes" for row in group)
         times = [
-            f"{sum(float(row[name]) for row in group):,.0f}"
+            f"{sum(float(row[name]) for row in group):,.0f} [derived: sum of {name}]"
             for name in ("before_s", "after_s")
         ]
         lines.append(
