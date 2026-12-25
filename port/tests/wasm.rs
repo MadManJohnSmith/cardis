@@ -599,3 +599,26 @@ fn product_structure_synthetic_identity_decode() {
         Some(false)
     );
 }
+
+/// #1300: a LONG item whose u32 length is near `u32::MAX` must stop the walk.
+/// On wasm32 `usize` has 32 bits, so `i + 5 + n` used to wrap and panic.
+#[wasm_bindgen_test]
+fn a_huge_long_item_length_stops_the_walk() {
+    for n in [u32::MAX, u32::MAX - 4] {
+        let mut data = vec![0x00];
+        data.extend_from_slice(&n.to_le_bytes());
+        let (items, tiled) = port::product::walk_chain(&data, 0, data.len());
+        assert!(items.is_empty());
+        assert!(!tiled);
+    }
+}
+
+/// #1300: the frame length has the same sum. It panicked only with overflow
+/// checks on; a release build wrapped and skipped the record.
+#[wasm_bindgen_test]
+fn a_huge_frame_length_is_not_a_candidate() {
+    let mut data = vec![0xFE, 0x7C, 0x02];
+    data.extend_from_slice(&u32::MAX.to_le_bytes());
+    data.push(0x00);
+    assert!(port::product::scan_framing_candidates(&data).is_empty());
+}
