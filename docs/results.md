@@ -14,9 +14,9 @@ to the committed evidence behind it.
 | **L1** metadata and containers (`catpart-inspect`) | **1,745/1,751** Dev files (99.66%) · held-out **73/73** | run `20261212T020324Z-9a461f`, 2026-12-12 | [format docs](format/README.md) |
 | **L2** mesh export (`catpart-export`, binary PLY) | **1,280/1,381** Dev parts (92.69%) · held-out **61/61** | run `20261212T020324Z-9a461f`, 2026-12-12 | [run note](evidence/2026-12-11-l2-full-xyz-run.md) |
 | **L2** on never-seen parts (held-out v2, 26 owners) | **292/319 (91.54%)** | run `20261129T180334Z-7897bb`, 2026-11-29 | [held-out v2](design/heldout-v2.md) |
-| **Python ≡ Rust ≡ WASM** parity | native Rust **3,266/3,266**, browser WASM **1,442/1,442** parts. A WASM build of `main` matches Python on **1,381/1,381** Dev parts on 2026-12-23. On 2026-12-21 it was 1,376, and the other 5 had a different `triangle_count` ([#1141](https://github.com/MadManJohnSmith/cardis/issues/1141)). The viewer on the site is that build ([#1286](https://github.com/MadManJohnSmith/cardis/issues/1286)) | `93760ce`, 2026-11-29; `8fbe223d`, 2026-12-23 | [parity](evidence/2026-11-29-phase3-dup-pin-ablation.md#3-parity-on-the-full-corpus-agentvm2) · [rows of 2026-12-23](evidence/data/wasm-parity-8fbe223d-dev.csv), [rows of 2026-12-21](evidence/data/wasm-parity-2026-12-21-dev.csv) (they compare the triangle arrays; [dyn-829](evidence/2026-12-15-dyn-829-n603-polyline-display.md#parity) found that the count differs) |
+| **Python ≡ Rust ≡ WASM** parity | native Rust **3,266/3,266**, browser WASM **1,442/1,442** parts. A WASM build of `main` matches Python on **1,381/1,381** Dev parts on 2026-12-25. On 2026-12-21 it was 1,376, and the other 5 had a different `triangle_count` ([#1141](https://github.com/MadManJohnSmith/cardis/issues/1141)). The viewer on the site is that build ([#1309](https://github.com/MadManJohnSmith/cardis/issues/1309)) | `93760ce`, 2026-11-29; `b22f1561`, 2026-12-25 | [parity](evidence/2026-11-29-phase3-dup-pin-ablation.md#3-parity-on-the-full-corpus-agentvm2) · [rows of 2026-12-25](evidence/data/wasm-parity-b22f1561-dev.csv), [rows of 2026-12-23](evidence/data/wasm-parity-8fbe223d-dev.csv), [rows of 2026-12-21](evidence/data/wasm-parity-2026-12-21-dev.csv) (they compare the triangle arrays; [dyn-829](evidence/2026-12-15-dyn-829-n603-polyline-display.md#parity) found that the count differs) |
 | **L3** B-rep construct coverage | **23/23** classes resolved: 14 decoded · 3 negative · 6 open | Phase 7 close, 2026-11-18 | [close-out](evidence/2026-11-18-phase7-close.md) |
-| **Exact STEP solids** (research, opt-in) | **962/1,381** Dev parts (69.66%) | dyn-938, 2026-12-24 | [progress](exact-step-progress.md) |
+| **Exact STEP solids** (research, opt-in) | **1,028/1,381** Dev parts (74.44%) | dyn-939, 2026-12-25 | [progress](exact-step-progress.md) |
 | **CATIA face fidelity** on TR-1700 (Issue #83) | **0/9** STEP files above 50% matched faces (target 5/9) | dyn-859, 2026-12-21 | [note](evidence/2026-12-21-dyn-859-n502-issue83-rerun.md) |
 
 **How to read these numbers**
@@ -43,7 +43,7 @@ public site carry file metadata (sha256, source URL, license), not file bytes.
 
 ## Exact STEP: three scoreboards, never combined
 
-*Dev 2026-12-23 · TR-1700 2026-12-21*
+*Dev 2026-12-25 · TR-1700 2026-12-21*
 
 The project measures whether decoded CATIA geometry can produce exact,
 OCCT-valid STEP solids. This work is separate from the shipped faceted mesh
@@ -51,7 +51,7 @@ export.
 
 | Measure | Latest measured result | What it means |
 |---|---|---|
-| Whole Dev corpus (1,381 parts) | **962 exact of 1,381 (69.66%)**, measured 2026-12-24 (dyn-938, `main` 515494d1) under the current Rule 1 contract: 24 parts gained and none lost against dyn-936, which measured 938/1,381 (67.92%) on 2026-12-23. dyn-930 measured 886/1,381 (64.16%) earlier that day. dyn-890 measured 739/1,381 (53.51%) on 2026-12-22. N-401 measured 609/1,381 (44.10%) on 2026-12-13. dyn-125 measured 530/1,381 (38.38%) on 2026-12-09. Historical wave 5 was 502 (36.35%) under the earlier contract. | The six parts of dyn-890 with a hole written as a solid ([#1204](https://github.com/MadManJohnSmith/cardis/issues/1204)) are still exact with one solid each, and a scan of the 102 exact parts with more than one solid finds no new one. The [scan](evidence/data/dyn938-nested-solids.csv) marks three parts, and they do not have that error ([note](evidence/2026-12-24-dyn-938-dev-rerun.md#holes-written-as-solids)). A census read 604 of the exact parts of dyn-930 with the writer of `99b6f9d6`, and at least 3 have a face whose surface is not the one of the file; it was 49 of 519 in dyn-890 ([dyn-901](evidence/2026-12-22-dyn-901-false-surfaces.md)). It did not read the 76 parts that are exact since then. Current exact-solid score with the applied Rule 3 volume tolerance persisted per row. That tolerance is per-part (max 8.617412), so 660 exact rows have a relative volume error above 1e-4 and 130 exact rows carry an applied tolerance above 0.1: a pass is not tight volume agreement ([dyn-938 note](evidence/2026-12-24-dyn-938-dev-rerun.md), [parts CSV](evidence/data/dyn938-dev-parts.csv); earlier [dyn-936 note](evidence/2026-12-23-dyn-936-dev-rerun.md), [parts CSV](evidence/data/dyn936-dev-parts.csv); [dyn-930 note](evidence/2026-12-23-dyn-930-dev-rerun.md), [parts CSV](evidence/data/dyn930-dev-parts.csv); [dyn-890 note](evidence/2026-12-22-dyn-890-dev-rerun.md), [parts CSV](evidence/data/dyn890-dev-parts.csv); [N-401 note](evidence/2026-12-13-n401-dev-rerun.md), [parts CSV](evidence/data/n401-dev-parts.csv); [dyn-125 note](evidence/2026-12-09-dyn-125-current-rule1-dev.md), [parts CSV](evidence/data/dyn-125-dev-parts.csv)). The wave-5 comparison is observational, not causal. |
+| Whole Dev corpus (1,381 parts) | **1,028 exact of 1,381 (74.44%)**, measured 2026-12-25 (dyn-939, `main` b22f1561) under the current Rule 1 contract: 67 parts gained and 1 lost (timeout under load, exact alone) against dyn-938, which measured 962/1,381 (69.66%) on 2026-12-24. dyn-936 measured 938/1,381 (67.92%) on 2026-12-23. dyn-930 measured 886/1,381 (64.16%) earlier that day. dyn-890 measured 739/1,381 (53.51%) on 2026-12-22. N-401 measured 609/1,381 (44.10%) on 2026-12-13. dyn-125 measured 530/1,381 (38.38%) on 2026-12-09. Historical wave 5 was 502 (36.35%) under the earlier contract. | Of the 116 exact parts with more than one solid, 13 come from the stored-solid or framed-solid road (`stored_solids`: 8, `framed_solids`: 5, `planar_caps = 0`; `3ddf27f7b9f0` has 2 stored solids and 1 mesh component). Among the 103 mesh-built ones, the [scan](evidence/data/dyn939-nested-solids.csv) marks the same three pin headers as dyn-936 and dyn-938 (`wall_as_solid` = 1), which do not have that error ([note](evidence/2026-12-25-dyn-939-dev-rerun.md#holes-written-as-solids)). The applied Rule 3 volume tolerance is per-part (max 8.617412), so 711 exact rows have a relative volume error above 1e-4 and 146 exact rows carry an applied tolerance above 0.1 (19 have 1.0 or more): a pass is not tight volume agreement ([dyn-939 note](evidence/2026-12-25-dyn-939-dev-rerun.md), [parts CSV](evidence/data/dyn939-dev-parts.csv); earlier [dyn-938 note](evidence/2026-12-24-dyn-938-dev-rerun.md), [parts CSV](evidence/data/dyn938-dev-parts.csv); [dyn-936 note](evidence/2026-12-23-dyn-936-dev-rerun.md), [parts CSV](evidence/data/dyn936-dev-parts.csv); [dyn-930 note](evidence/2026-12-23-dyn-930-dev-rerun.md), [parts CSV](evidence/data/dyn930-dev-parts.csv); [dyn-890 note](evidence/2026-12-22-dyn-890-dev-rerun.md), [parts CSV](evidence/data/dyn890-dev-parts.csv); [N-401 note](evidence/2026-12-13-n401-dev-rerun.md), [parts CSV](evidence/data/n401-dev-parts.csv); [dyn-125 note](evidence/2026-12-09-dyn-125-current-rule1-dev.md), [parts CSV](evidence/data/dyn-125-dev-parts.csv)). The wave-5 comparison is observational, not causal. |
 | Opt-in record-set probe | Historical bounded probe: the dyn-81 run recorded **92/92 candidates + 2 controls** passing Rules 1–3; 984 emitted faces across 94 rows ([note](evidence/2026-12-08-dyn-81-record-set-exact.md), [summary CSV](evidence/data/dyn81-record-set-exact-summary.csv)). | Not a corpus figure: these are 94 record-set rows, not 94 corpus parts or proof that record sets are CATIA bodies. It predates the corrected Rule 1 and has not been rerun. |
 | TR-1700 / Issue #83 | **Latest committed verdict (dyn-859, 2026-12-21): 0/9 STEP files** exceeded 50% matched oracle faces (strict and half-cylinder metrics). Half-cylinder matched **16,921/442,668 faces (3.82%)**, from 14,098 (3.18%) in the wave-6 run of 2026-12-07. Target: at least 5/9 ([dyn-859 note](evidence/2026-12-21-dyn-859-n502-issue83-rerun.md), [summary CSV](evidence/data/n502-issue83-rerun-summary.csv); [wave-6 note](evidence/2026-12-07-issue83-wave6-reeval.md)). | Measured under the current Rule 1 contract. 376 of the 710 STEP-part assignments export. In `MD-Medio-Stern`, most of the faces that exported products miss are not in the CATParts ([dyn-868](evidence/2026-12-21-dyn-868-n503-exported-unmatched.md)). The owner keeps the matcher as it is, so #883 and #884 are closed as a negative. Exact-solid validity does not imply oracle-face matching. |
 
@@ -61,7 +61,17 @@ Phase 7 close-out baseline of 0/1,442 exact STEP solids (2026-11-18) is
 historical. Definitions, the changes merged to `main` and next steps are on
 the [exact STEP progress page](exact-step-progress.md).
 
-**What the 962 counts.** The run measured `main` at `515494d1`. Against dyn-936, it adds
+**What the 1,028 counts.** The run measured `main` at `b22f1561` (**before** PR #1243).
+Against dyn-938, it adds three PRs:
+[#1306](https://github.com/MadManJohnSmith/cardis/pull/1306) (stored and framed
+solids, large faces, face bounds, 300 s limit and dyn-893; subsuming #1299,
+#1297 and #1298, with #1264 reverted),
+[#1307](https://github.com/MadManJohnSmith/cardis/pull/1307) (viewer and WASM
+overflow fixes; subsuming #1304) and
+[#1308](https://github.com/MadManJohnSmith/cardis/pull/1308) (strips asked once,
+#1294).
+
+**What the 962 of dyn-938 counted.** The run measured `main` at `515494d1`. Against dyn-936, it adds
 two PRs. [#1290](https://github.com/MadManJohnSmith/cardis/pull/1290) corrects the walk
 over planar caps with openings.
 [#1291](https://github.com/MadManJohnSmith/cardis/pull/1291) joins two changes: the search
@@ -296,7 +306,7 @@ terminal-scope statement is [ADR-0004](adr/0004-terminal-state-web-viewer.md).
   default output is triangles. Exact STEP is opt-in research: the Phase 7
   close measured 0/1,442 exact solids, dyn-125 later 530/1,381 (38.38%),
   N-401 609/1,381 (44.10%), dyn-890 739/1,381 (53.51%), dyn-930 886/1,381 (64.16%), dyn-936 938/1,381
-  (67.92%) and dyn-938 962/1,381 (69.66%) under the current Rule 1 contract. The shipped STEP
+  (67.92%), dyn-938 962/1,381 (69.66%) and dyn-939 1,028/1,381 (74.44%) under the current Rule 1 contract. The shipped STEP
   surface is faceted (53/1,442) and carries no product structure
   ([progress](exact-step-progress.md), [ROADMAP](ROADMAP.md),
   [v1.0 release notes](releases/v1.0.md)).

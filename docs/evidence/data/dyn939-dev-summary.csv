@@ -1,0 +1,14 @@
+row,denominator,attempted,exact_ok,pct,wave5_exact_ok,wave5_pct,delta,comparability,definition
+all_dev_parts,1381,1381,1028,74.4388,502,36.3505,526,observational only: wave 5 predates the dyn-121 Rule 1 boundary; no causal attribution,all manifest rows with split=dev and kind=part
+census_closed_shell_population,992,992,820,82.6613,499,50.3024,321,observational only: wave 5 predates the dyn-121 Rule 1 boundary; no causal attribution,dev parts with >=1 closed manifold shell (cp-03 dev_total)
+pilot_planar_ceiling_slice,477,477,470,98.5325,425,89.0985,45,observational only: wave 5 predates the dyn-121 Rule 1 boundary; no causal attribution,cp-07c 477-part pilot slice (planar_only + planar_cyl)
+band_planar_only,92,92,90,97.8261,87,94.5652,3,observational only: wave 5 predates the dyn-121 Rule 1 boundary; no causal attribution,cp-03 ceiling band planar_only
+band_planar_cyl,385,385,380,98.7013,338,87.7922,42,observational only: wave 5 predates the dyn-121 Rule 1 boundary; no causal attribution,cp-03 ceiling band planar_cyl
+band_unfit_with_bspline_bytes,206,206,81,39.3204,3,1.4563,78,observational only: wave 5 predates the dyn-121 Rule 1 boundary; no causal attribution,cp-03 ceiling band unfit_with_bspline_bytes
+band_unfit_other,309,309,269,87.0550,71,22.9773,198,observational only: wave 5 predates the dyn-121 Rule 1 boundary; no causal attribution,cp-03 ceiling band unfit_other
+band_no_closed_shell,389,389,208,53.4704,3,0.7712,205,observational only: wave 5 predates the dyn-121 Rule 1 boundary; no causal attribution,"dev parts outside the cp-03 fidelity bands: decoded ok with no closed manifold shell, plus census export errors"
+band_no_closed_shell_decoded_ok,360,360,199,55.2778,3,0.8333,196,observational only: wave 5 predates the dyn-121 Rule 1 boundary; no causal attribution,decoded ok but no closed manifold shell: not classified by the cp-03 fidelity bands
+band_no_closed_shell_export_error,29,29,9,31.0345,0,0.0000,9,observational only: wave 5 predates the dyn-121 Rule 1 boundary; no causal attribution,cp-03 census export failed: no closed-shell classification exists
+manifest_magic_ok_no,4,4,0,0.0000,0,0.0000,0,observational only: wave 5 predates the dyn-121 Rule 1 boundary; no causal attribution,manifest rows whose container magic failed; kept in the denominator
+open_shell_rescue_candidates,68,68,16,23.5294,2,2.9412,14,observational only: wave 5 predates the dyn-121 Rule 1 boundary; no causal attribution,open-mesh dev parts contributing >=1 closed component (cp-03 rescued)
+census_export_errors,29,29,9,31.0345,0,0.0000,9,observational only: wave 5 predates the dyn-121 Rule 1 boundary; no causal attribution,dev parts whose cp-03 census export failed
