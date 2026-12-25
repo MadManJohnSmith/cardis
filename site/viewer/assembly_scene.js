@@ -1224,6 +1224,7 @@ export class AssemblyScene {
    * If instanceId is null or matches current isolation, restores all instances.
    *
    * @param {string|null} instanceId
+   * @param {boolean} [isolate] - Wanted state; without it the call toggles.
    * @returns {string|null} The currently isolated instance ID, or null
    */
   isolateInstance(instanceId, isolate) {

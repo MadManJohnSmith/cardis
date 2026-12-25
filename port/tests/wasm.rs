@@ -613,7 +613,8 @@ fn a_huge_long_item_length_stops_the_walk() {
     }
 }
 
-/// #1300: the same overflow in the length of the frame record.
+/// #1300: the frame length has the same sum. It panicked only with overflow
+/// checks on; a release build wrapped and skipped the record.
 #[wasm_bindgen_test]
 fn a_huge_frame_length_is_not_a_candidate() {
     let mut data = vec![0xFE, 0x7C, 0x02];
