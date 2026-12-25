@@ -53,7 +53,7 @@ Of the 61 that are `ok`, the cause before was `unfitted-faces` in 26, `unsupport
 `timeout` in 8.
 
 **These verdicts are not the official rate.** The writer asks the store only after every road from the
-mesh ends in a refusal, so a part whose other roads pass the 300 s of the runner does not get here.
+mesh ends in a refusal, so a part whose other roads pass the time limit of the runner does not get here.
 
 ## What this does NOT show
 
