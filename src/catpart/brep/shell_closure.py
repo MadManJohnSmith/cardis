@@ -882,6 +882,16 @@ def _diagonal(vertices: Sequence[Point], triangles: Sequence[Triangle]) -> float
     )
 
 
+def _reach(*boxes: tuple[Point, Point]) -> float:
+    """What the float32 step of the boxes grows with.
+
+    The step grows with the coordinate, so a small part far from the origin has
+    a larger one than its size says (#1293).
+    """
+    far = max(abs(value) for box in boxes for corner in box for value in corner)
+    return max(far, *(math.dist(*box) for box in boxes))
+
+
 def _box_within(
     inner: tuple[Point, Point], outer: tuple[Point, Point], tol_mm: float
 ) -> bool:
@@ -1659,7 +1669,7 @@ def _cap_open_components(
             and _box_within(
                 boxes[slot],
                 boxes[other],
-                max(tol_mm, _PLANARITY_REL_TOL * math.dist(*boxes[other])),
+                max(tol_mm, _PLANARITY_REL_TOL * _reach(boxes[slot], boxes[other])),
             )
         ]
         if not around:
