@@ -89,6 +89,12 @@ of the twelve are exact there already, by another way: `adc0b404f024`, `4436caff
 `4902c6507a31`, `c631705964eb`, `d696356b0f57` and `d9ad440e027b`. `0520840350b4` gets its surface, and stops at
 a vertex 0.057 mm from an edge. The table is the one of `99b6f9d6`, and the parts it counts are the ones left there.
 
+**Changed after these runs.** On the `main` of dyn-938 two exact parts were lost, `7bfee99f85f2` and
+`f5f7741ebcaa`, with a vertex 0.124 mm away: the descent also moved a point of an edge. They were not
+exact in dyn-930, so the control above does not have them. Now only the check of a face asks for the
+descent (`descend=True`), and both are `exact_ok` again with the official runner. The rows of the
+CSV files are from before that change.
+
 ## What this does not show
 
 - **In the second group the file disagrees with itself.** The mesh of the thread of a `SP02` nut is

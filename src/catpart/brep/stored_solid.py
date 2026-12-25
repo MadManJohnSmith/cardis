@@ -1456,7 +1456,9 @@ class _FaceBox:
         """The distance, also for a patch, where it is a search."""
         found = self.distance(point)
         if found < math.inf and isinstance(self.surface.frame, dict):
-            return spline_geometry.surface_nearest(self.surface.frame, point, span_seeds=True)[3]
+            return spline_geometry.surface_nearest(
+                self.surface.frame, point, span_seeds=True, descend=True
+            )[3]
         return found
 
 
@@ -1658,7 +1660,11 @@ def _patch_gap(
                 # The place of the last triangle is a good start for the next.
                 found = spline_geometry._surface_nearest_once(patch, middle, *place)
             if found is None or found[2] > PATCH_DOUBT * size:
-                u, v, _point, gap = spline_geometry.surface_nearest(params, middle, span_seeds=True)
+                # A search that stops short makes the gap, and with it the volume
+                # tolerance of Rule 3, too large.
+                u, v, _point, gap = spline_geometry.surface_nearest(
+                    params, middle, span_seeds=True, descend=True
+                )
                 found = (u, v, gap) if found is None or gap < found[2] else found
             place = found[:2]
             worst = max(worst, found[2])

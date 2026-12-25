@@ -7,6 +7,7 @@ import math
 import pytest
 
 from catpart.brep import spline_geometry as sg
+from catpart.brep import stored_solid
 
 WIDTH, LENGTH = 0.08, 1500.0
 
@@ -94,3 +95,22 @@ def test_an_edge_does_not_get_the_descent(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(sg, "_descend", None)
     sg._patches.clear()
     assert edge == [sg.surface_nearest(params, p, span_seeds=True)[3] for p in points]
+
+
+@pytest.mark.parametrize("v_middle", [(30.0, 1470.0), (700.0, 710.0)])
+def test_the_gap_of_small_triangles_on_the_patch_is_small(v_middle: tuple) -> None:
+    # The gap goes into the volume tolerance of Rule 3, so a search that stops
+    # short would let a wrong solid pass.
+    params = _sheet(0.04, v_middle, 100.0)
+    points, triangles, area = [], [], 0.0
+    for a in range(8):
+        for b in range(2):
+            u, v = WIDTH * (a + 0.5) / 8, LENGTH * (b + 0.5) / 2
+            corner = [
+                sg.surface_evaluate(params, u + du, v + dv)
+                for du, dv in ((0.0, 0.0), (0.001, 0.0), (0.0, 1.0))
+            ]
+            triangles.append(tuple(range(len(points), len(points) + 3)))
+            points += corner
+            area += stored_solid._area(corner)
+    assert stored_solid._patch_gap(params, points, triangles) / area < 0.01

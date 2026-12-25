@@ -41,7 +41,8 @@ python scripts/triage/n461_bspline_projection_speed.py --check
   same, and so is each output, byte by byte
 - **The five parts of dyn-143 still pass the limit**, so this sample cannot say
   if they got faster
-- **The gain is in the parts that ended by time:** ten of them end inside the limit now
+- **The gain is in the parts that ended by time:** ten of them end inside the limit now.
+  Six of the ten write a STEP file and four end in a refusal
 
 ## Limits
 
@@ -52,5 +53,6 @@ python scripts/triage/n461_bspline_projection_speed.py --check
   other change still fails. The commits between the two trees also hold new
   rules for edges and corners, so the table is the time of all of them together
   and not of one design
+- A part that ends by time stops near 298 s of CPU, so the two sums of `timeouts` are lower bounds
 - A STEP file that is written is not yet an exact part: OCCT did not run here
 - The table does not hold the later changes of #872 (dyn-927)
