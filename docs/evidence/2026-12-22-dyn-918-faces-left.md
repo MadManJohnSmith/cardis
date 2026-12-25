@@ -83,10 +83,11 @@ Lost, 0: none.
 same STEP file byte for byte. `49b5981a0a13` and `505a36f64a44` write another one, and both are
 still `exact_ok`.
 
-**With the `main` of 2026-12-24, ten of the twelve are gained.** It is `28bcaf3e`, with the PRs of
-#1284. `0520840350b4` and `d4a6712936b0` get their surfaces there too, and stop at one
-edge: a vertex at 0.057 mm, and `edge-spline-exceeded`. Neither is exact in that `main`, so
-nothing is lost. The table is the one of `99b6f9d6`.
+**On the `main` of dyn-938, five parts are gained.** It is `515494d1`, with #1284 and #1291. Six
+of the twelve are exact there already, by another way: `adc0b404f024`, `4436caff13c9`,
+`6b05e15dfe31`, `9c313c5fc016`, `b0b76dc355b2` and `d4a6712936b0`. This change adds `25122b070f39`,
+`4902c6507a31`, `c631705964eb`, `d696356b0f57` and `d9ad440e027b`. `0520840350b4` gets its surface, and stops at
+a vertex 0.057 mm from an edge. The table is the one of `99b6f9d6`, and the parts it counts are the ones left there.
 
 ## What this does not show
 
