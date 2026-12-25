@@ -67,7 +67,7 @@ over planar caps with openings.
 [#1291](https://github.com/MadManJohnSmith/cardis/pull/1291) joins two changes: the search
 for a point on an edge between two tangent faces always ends, and a free-form face can
 take the surface patch that the file stores for it. The new rules for stored patches run
-only in a third try, after the second one is refused, so a part that is exact before it
+only in the last try, after the earlier ones are refused, so a part that is exact before it
 does not take them. #1291 had L2 on all Dev ([rows](evidence/data/ab-0ad7143-f0e952c-all-dev.csv)) and
 the exact sample of 200 parts
 ([rows](evidence/data/ab-0ad7143-f0e952c-dyn126-regression-200.csv)), with no part lost.
