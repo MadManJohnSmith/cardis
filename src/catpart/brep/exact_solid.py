@@ -226,6 +226,9 @@ SPHERE_AXES = (
 )
 SPHERE_POLE_CLEARANCE = 0.1
 
+# How far a fitted rim may be from the vertex that it touches a border at.
+RIM_TOUCH_MM = 1e-6
+
 # N-473 (#877): a closed sphere (one SPHERICAL_SURFACE face with no mesh
 # boundary, a ball) is emitted the way OpenCASCADE writes one: a single
 # EDGE_LOOP of the meridian seam (a half CIRCLE from the south pole to the
@@ -5088,6 +5091,7 @@ def _classify_periodic_uv_loops(
     uv: Any,
     face_id: int,
     label: str,
+    hole_sign: int = 0,
 ) -> list[LoopTopology]:
     """Classify the bounds of a doubly-periodic spherical/toroidal face.
 
@@ -5099,6 +5103,10 @@ def _classify_periodic_uv_loops(
     unwrapped ``(u, v)`` frame.  A full sphere/torus face has no boundary
     wire at all; that is refused earlier with a named seam class because
     the writer cannot synthesize the closing seam.
+
+    ``hole_sign`` is the area sign of a loop that runs around a hole.  When
+    every loop has it, the face is the closed surface less those holes and
+    no wire is the outer one (a ball cut by two planes).
     """
     if len(loops) == 1:
         return [dataclasses.replace(loops[0], is_outer=True)]
@@ -5135,6 +5143,8 @@ def _classify_periodic_uv_loops(
         position: (1 if areas[position] > 0.0 else -1 if areas[position] < 0.0 else 0)
         for position in range(len(areas))
     }
+    if hole_sign and all(sign == hole_sign for sign in signs.values()):
+        return [dataclasses.replace(loop, is_outer=False) for loop in loops]
     outer_sign = signs[outer_position]
     for position, sign in signs.items():
         if position != outer_position and sign == outer_sign:
@@ -5173,6 +5183,7 @@ def _classify_sphere_loops(
         lambda point: _sphere_uv(center, axis, reference, point),
         face_id,
         "sphere",
+        hole_sign=-1 if surface.same_sense else 1,
     )
 
 
@@ -5191,6 +5202,42 @@ def _classify_torus_loops(
         face_id,
         "torus",
     )
+
+
+def _rings_of_a_tube(
+    loops: Sequence[LoopTopology],
+    points: Mapping[int, Point],
+    surface: FaceSurface,
+) -> bool:
+    """Whether a loop runs right round a B-spline patch that closes on itself.
+
+    A pipe swept along a curve is such a patch.  Like a 360-degree cylinder
+    face, it has a ring at each end and no outer bound.
+    """
+    if surface.entity != "B_SPLINE_SURFACE_WITH_KNOTS":
+        return False
+    params = surface.params
+    grid = params["control_points"]
+    borders = (
+        zip(grid[0], grid[-1]),
+        ((row[0], row[-1]) for row in grid),
+    )
+    for position, (lane, pairs) in enumerate(zip("uv", borders)):
+        if any(_norm(_sub(first, last)) > 1e-6 for first, last in pairs):
+            continue
+        low, high = (float(params[f"{lane}_knots"][end]) for end in (0, -1))
+        turn = 2.0 * math.pi / (high - low)
+        for loop in loops:
+            angles = [
+                turn
+                * _spline_surface_nearest(params, points[vertex], span_seeds=True)[
+                    position
+                ]
+                for vertex in loop.vertices
+            ]
+            if abs(_unwrap_loop_angles(angles)[1]) > math.pi:
+                return True
+    return False
 
 
 def _check_cone_apex(points: Sequence[Point], face: _FaceInput) -> None:
@@ -5563,6 +5610,13 @@ def build_shell_topology(
             if len(rows) < 3:
                 continue
             solution = _least_squares_planes(rows, rhs)
+            if solution is None and _seed_on_surfaces(
+                surfaces, seed, residual_limit
+            ):
+                # The planes are the same up to noise (one flat side cut in
+                # pieces): nothing fixes a point on them better than the
+                # decoded vertex, which lies on all of them.
+                continue
             if solution is None:
                 raise ExactSolidError(
                     "corner-refit-degenerate",
@@ -5825,6 +5879,10 @@ def build_shell_topology(
                 "revolution",
             )
 
+        elif len(loop_topologies) > 1 and _rings_of_a_tube(
+            loop_topologies, points, face.surface
+        ):
+            classified = loop_topologies
         else:
             positive = [loop for loop in loop_topologies if loop.signed_area > 0.0]
             if not positive:
@@ -6049,9 +6107,12 @@ def _seam_reference(face: FaceTopology, topology: ShellTopology) -> Point | None
 
     A closed edge already breaks at its vertex; a seam anywhere else makes
     OCCT cut the full circle again, together with whatever arcs of the other
-    loops the seam crosses (N-454, #869).  ``None`` keeps the default axis,
-    also when the largest loop has two edges: a rim in two halves reads well
-    as it is, and moving it lost ``466dd6e51017`` on the vertex distance.
+    loops the seam crosses (N-454, #869).  With no closed edge the seam goes
+    to a vertex of a rim in two halves, the one farther from the vertices of
+    the other loops: a seam on a vertex of each loop made OCCT drop the rim
+    (#1282).  ``None`` keeps the default axis, also when the largest loop has
+    two edges: rims in halves read well as they are, and moving the seam lost
+    ``466dd6e51017`` on the vertex distance.
     """
     if (
         face.surface.entity != "CYLINDRICAL_SURFACE"
@@ -6059,13 +6120,30 @@ def _seam_reference(face: FaceTopology, topology: ShellTopology) -> Point | None
     ):
         return None
     origin, axis, _radius = _cylinder_equation(face.surface)
+
+    def radial(vertex: int) -> Point | None:
+        offset = _sub(topology.positions[vertex], origin)
+        return _unit(_sub(offset, _scale(axis, _dot(offset, axis))))
+
     for loop in face.loops:
         if len(loop.edge_uses) == 1:
-            vertex = topology.edges[loop.edge_uses[0][0]].vertices[0]
-            offset = _sub(topology.positions[vertex], origin)
-            radial = _sub(offset, _scale(axis, _dot(offset, axis)))
-            return _unit(radial)
-    return None
+            return radial(topology.edges[loop.edge_uses[0][0]].vertices[0])
+    ring = next((loop for loop in face.loops if len(loop.edge_uses) == 2), None)
+    if ring is None or len(face.loops) == 1:
+        return None
+    ends = [topology.edges[index].start for index, _forward in ring.edge_uses]
+    ends += [topology.edges[index].end for index, _forward in ring.edge_uses]
+    others = [
+        radial(corner)
+        for loop in face.loops
+        if loop is not ring
+        for index, _forward in loop.edge_uses
+        for corner in (topology.edges[index].start, topology.edges[index].end)
+    ]
+    return max(
+        (radial(vertex) for vertex in dict.fromkeys(ends)),
+        key=lambda seam: min(_norm(_sub(seam, other)) for other in others),
+    )
 
 
 def _segment_distance(point: Point, start: Point, end: Point) -> float:
@@ -6399,6 +6477,38 @@ def _emit_sphere_seam_bound(writer: _Writer, surface: FaceSurface) -> str:
     return writer.add("FACE_OUTER_BOUND", f"FACE_OUTER_BOUND('',{loop},.T.)")
 
 
+def _rims_through_touching_vertices(
+    topology: ShellTopology, curves: Sequence[EdgeCurveGeometry]
+) -> list[EdgeCurveGeometry]:
+    """Give a full circle that touches a straight edge its exact radius.
+
+    A hole can touch the straight border of its flat face at one point, the
+    vertex of the circle.  The fitted radius is off by some 1e-8 mm; when that
+    is too long, the circle crosses the border twice and the face is invalid.
+    The radius is then the distance from the center to the vertex.
+    """
+    lines: dict[int, list[Point]] = {}
+    for edge, curve in zip(topology.edges, curves):
+        if curve.kind == "LINE":
+            for corner in (edge.start, edge.end):
+                lines.setdefault(corner, []).append(curve.direction)
+    result = list(curves)
+    for position, (edge, curve) in enumerate(zip(topology.edges, curves)):
+        if curve.kind != "CIRCLE" or not curve.closed or edge.start not in lines:
+            continue
+        spoke = _sub(topology.positions[edge.start], curve.center)
+        reach = _norm(spoke)
+        if 0.0 < abs(curve.semi_axis_1 - reach) <= RIM_TOUCH_MM and any(
+            abs(_dot(direction, spoke)) <= RIM_TOUCH_MM
+            and abs(_dot(direction, curve.axis)) <= RIM_TOUCH_MM
+            for direction in lines[edge.start]
+        ):
+            result[position] = dataclasses.replace(
+                curve, semi_axis_1=reach, semi_axis_2=reach
+            )
+    return result
+
+
 def _emit_shell(
     writer: _Writer,
     topology: ShellTopology,
@@ -6420,6 +6530,8 @@ def _emit_shell(
                 store_circles,
             )
         )
+
+    curves = _rims_through_touching_vertices(topology, curves)
 
     vertex_refs: dict[int, str] = {}
     point_refs: dict[int, str] = {}
