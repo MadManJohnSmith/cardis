@@ -40,7 +40,6 @@ from catpart.brep.exact_types import ExactStepExport, FaceGroup, FaceSurface
 from catpart.brep.step_entities import StepEntityArena
 from catpart.brep.stored_profiles import (
     StoredCurve,
-    StoredRevolution,
     _hermite_poles,
     read_bspline,
     read_extrusion,
@@ -50,7 +49,6 @@ from catpart.brep.stored_profiles import (
 from catpart.brep.stored_topology import (
     EDGE,
     FACE,
-    LOOP,
     Lump,
     Records,
     Topology,
@@ -1598,6 +1596,9 @@ def stored_solid_step(
             chord_vol_tol_rel=tolerance,
             metadata={"stored_solids": len(writer.arena._solid_refs)},
         )
-    except (ValueError, ArithmeticError, exact_solid.ExactSolidError) as reason:
+    except TimeoutError:
+        # The limit of the runner for one part.
+        raise
+    except Exception as reason:  # noqa: BLE001 - a bad record is a refusal
         text = str(reason) if isinstance(reason, Unread) else f"{type(reason).__name__}: {reason}"
         return ExactStepExport(step_text="", refusal=f"stored-solid: {text}")

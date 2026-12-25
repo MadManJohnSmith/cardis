@@ -105,10 +105,13 @@ class HalfBar:
                 self.round, [("arc b", 1), ("up -", 1), ("arc t", -1), ("up +", -1)], 1
             ),
         ]
+        self.close()
+
+    def close(self) -> None:
         self.shell = self.shell_of(self.faces)
-        cell = add(st.CELL, refs(self.shell))
-        self.lump = add(st.LUMP, refs(cell) + struct.pack("<Ih", 1, 3))
-        self.body = add(st.BODY, refs(self.lump))
+        cell = self.add(st.CELL, refs(self.shell))
+        self.lump = self.add(st.LUMP, refs(cell) + struct.pack("<Ih", 1, 3))
+        self.body = self.add(st.BODY, refs(self.lump))
 
     def add(self, record_class: int, payload: bytes) -> int:
         self.next_id += 1
@@ -141,6 +144,55 @@ class HalfBar:
     def data(self) -> bytes:
         return e5_part(
             b"".join(e5_record(p, c, i) for i, (c, p) in self.records.items())
+        )
+
+
+class ThinPlate(HalfBar):
+    """A plate one micrometre high.  Its two outlines have the same vertices.
+
+    A side has two edges, and nothing between them.  The store has no face at
+    all for the sides in ``left_out``, and there both outlines have one edge.
+    """
+
+    CORNERS = ((0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0))
+    HIGH = 0.001
+
+    def __init__(self, left_out: tuple[int, ...] = ()) -> None:
+        self.records = {}
+        self.next_id = 0x1F0
+        low, high = (
+            self.add(0xC8, plane((0, 0, z), (1, 0, 0), (0, 1, 0))) for z in (0, self.HIGH)
+        )
+        vertex = [self.add(0xFE, refs()) for _corner in self.CORNERS]
+        self.edges = {}
+        self.faces = []
+        for i, (x, y) in enumerate(self.CORNERS):
+            a, b = self.CORNERS[(i + 1) % 4]
+            length = math.dist((x, y), (a, b))
+            u, v = (a - x) / length, (b - y) / length
+            side = self.add(0xC8, plane((x, y, 0), (u, v, 0), (0, 0, 1)))
+            ends = vertex[i], vertex[(i + 1) % 4], 0.0, length
+            for name, flat, z in (("low", low, 0), ("high", high, self.HIGH)):
+                self.edges[name, i] = self.edge(
+                    *ends,
+                    (0x96, line(flat, x, y, u, v, 0, length)),
+                    (0x96, line(side, 0, z, 1, 0, 0, length)),
+                )
+            if i in left_out:
+                self.edges["high", i] = self.edges["low", i]
+            else:
+                self.faces.append(self.face(side, [(("low", i), 1), (("high", i), -1)], 1))
+        self.faces.append(self.face(low, [(("low", i), 1) for i in range(4)], -1))
+        self.faces.append(self.face(high, [(("high", i), 1) for i in range(4)], 1))
+        self.close()
+
+    def mesh(self):
+        vertices = [(x, y, z) for z in (0.0, self.HIGH) for x, y in self.CORNERS]
+        flat = [[(0, 2, 1), (0, 3, 2)], [(4, 5, 6), (4, 6, 7)]]
+        sides = [[(i, j, j + 4), (i, j + 4, i + 4)] for i in range(4) for j in [(i + 1) % 4]]
+        return vertices, tuple(
+            FaceGroup(face_id=i, component_id=0, triangles=tuple(fan), provenance="record")
+            for i, fan in enumerate(flat + sides)
         )
 
 
@@ -230,6 +282,53 @@ def test_every_loop_is_a_chain_and_the_flat_side_looks_out() -> None:
     a, b, c, _d = side[2][0]
     turn = ss._cross(ss._along(b, (-1.0, a)), ss._along(c, (-1.0, b)))
     assert turn[1] < 0.0 and abs(turn[0]) + abs(turn[2]) < 1e-9
+
+
+def test_a_loop_turns_to_the_left_about_the_way_out() -> None:
+    """The own sense of a face counts for its edges, and here every other one is -1."""
+    middle = (0.0, 1.0, HEIGHT / 2)
+    seen = 0
+    for name, _sense, loops in faces_of(write(HalfBar()).step_text):
+        if name != "PLANE" or len(loops[0]) != 4:
+            continue
+        seen += 1
+        a, b, c, _d = loops[0]
+        turn = ss._cross(ss._along(b, (-1.0, a)), ss._along(c, (-1.0, b)))
+        assert ss._dot(turn, ss._along(a, (-1.0, middle))) > 0.0
+    assert seen == 1
+    for record_id, (kind, _payload) in HalfBar().records.items():
+        if kind == st.SHELL:
+            shell = st.Topology(HalfBar().records).shell(record_id)
+            assert all(sorted(uses) == [-1, 1] for uses in shell.edges.values())
+
+
+def uses_of_edges(text: str) -> dict[str, list[str]]:
+    table = entities(text)
+    uses: dict[str, list[str]] = {}
+    for name, rest in table.values():
+        if name == "EDGE_LOOP":
+            for oriented in re.findall(r"#(\d+)", rest):
+                edge = table[int(oriented)][1]
+                uses.setdefault(re.findall(r"#(\d+)", edge)[0], []).append(edge[-3:])
+    return uses
+
+
+@pytest.mark.parametrize("left_out", [(), (1,), (1, 2)])
+def test_the_corners_of_a_plate_one_micrometre_high_go_apart(left_out) -> None:
+    plate = ThinPlate(left_out)
+    export = write(plate, plate.mesh())
+
+    assert export.refusal is None
+    names = [name for name, _rest in entities(export.step_text).values()]
+    # A vertex that a side names has two corners and an edge between them.
+    named = len({corner for i in range(4) if i not in left_out for corner in (i, (i + 1) % 4)})
+    assert names.count("VERTEX_POINT") == 4 + named
+    assert names.count("EDGE_CURVE") == 8 - len(left_out) + named
+    uses = uses_of_edges(export.step_text)
+    assert all(sorted(found) == [".F.", ".T."] for found in uses.values())
+    for _surface, _sense, loops in faces_of(export.step_text):
+        for loop in loops:
+            assert all(math.dist(a, b) > 5e-4 for a, b in zip(loop, loop[1:] + loop[:1]))
 
 
 @requires_occt
@@ -469,3 +568,25 @@ def test_the_emitter_only_asks_the_store_after_a_refusal(tmp_path, monkeypatch) 
     assert json.dumps(export.metadata)
     before, *_rest = emitter.emit_exact_step_no_stored_solids(part)
     assert before.refusal == "unfitted-faces"
+
+    def broken_reader(_data):
+        raise struct.error("a record that ends too soon")
+
+    # A bad store takes nothing away from a part that the mesh writes.
+    monkeypatch.setattr(emitter, "read_records", broken_reader)
+    export, *_rest = emitter.emit_exact_step(part)
+    assert export.refusal == "unfitted-faces"
+
+
+def test_any_error_in_the_store_is_a_refusal_but_not_the_time_limit(monkeypatch) -> None:
+    def fails(error):
+        def reader(*_args):
+            raise error
+
+        return reader
+
+    monkeypatch.setattr(ss, "_shown_bodies", fails(IndexError("far")))
+    assert write(HalfBar()).refusal == "stored-solid: IndexError: far"
+    monkeypatch.setattr(ss, "_shown_bodies", fails(TimeoutError()))
+    with pytest.raises(TimeoutError):
+        write(HalfBar())
