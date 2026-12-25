@@ -330,23 +330,27 @@ export async function scanDataTransfer(dataTransfer) {
 
   const items = dataTransfer.items;
   if (items && items.length > 0) {
+    // The browser empties `items` when the drop handler returns, so take every
+    // entry and file out of it before the first await.
+    const dropped = [];
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       if (item.kind && item.kind !== "file") continue;
       const entry = item.webkitGetAsEntry ? item.webkitGetAsEntry() : null;
+      const file = !entry && item.getAsFile ? item.getAsFile() : null;
+      dropped.push({ entry, file });
+    }
+    for (const { entry, file } of dropped) {
       if (entry) {
         const walked = await traverseFileSystemEntry(entry);
         entries.push(...walked);
-      } else {
-        const file = item.getAsFile ? item.getAsFile() : null;
-        if (file) {
-          entries.push({
-            file,
-            path: normalizePath(file.webkitRelativePath || file.name),
-            name: file.name,
-            size: file.size,
-          });
-        }
+      } else if (file) {
+        entries.push({
+          file,
+          path: normalizePath(file.webkitRelativePath || file.name),
+          name: file.name,
+          size: file.size,
+        });
       }
     }
   } else if (dataTransfer.files && dataTransfer.files.length > 0) {

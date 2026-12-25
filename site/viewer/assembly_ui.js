@@ -1936,13 +1936,18 @@ export class AssemblyUI {
     const target = this.treeContainer || (this.doc && this.doc.body) || null;
     if (!target || typeof target.dispatchEvent !== "function") return;
 
-    const event = {
-      type: eventName,
-      detail,
-      bubbles: true,
-      preventDefault() {},
-      stopPropagation() {},
-    };
+    // A browser only dispatches real Events; the headless mock DOM has no
+    // window and takes a plain object.
+    const BrowserEvent = this.doc && this.doc.defaultView && this.doc.defaultView.CustomEvent;
+    const event = BrowserEvent
+      ? new BrowserEvent(eventName, { detail, bubbles: true })
+      : {
+          type: eventName,
+          detail,
+          bubbles: true,
+          preventDefault() {},
+          stopPropagation() {},
+        };
     target.dispatchEvent(event);
     if (!target.parentNode && this.doc && this.doc.body && target !== this.doc.body) {
       this.doc.body.dispatchEvent(event);
