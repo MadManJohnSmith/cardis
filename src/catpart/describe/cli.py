@@ -21,7 +21,7 @@ from pathlib import Path
 
 from catpart.byte_map import LAYER_STORAGE, DocumentByteMap, map_document_bytes
 from catpart.describe.describe import DescribeError, describe, to_prompt
-from catpart._prog import prog_name
+from catpart._prog import add_version_argument, emit_deprecation_if_legacy, prog_name
 
 _TOP_ENTRIES = 5
 _TOP_BLOCKS = 5
@@ -82,20 +82,8 @@ def _byte_map_text(byte_map: DocumentByteMap, *, max_tokens: int) -> str:
     return text
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Entry point of the describer.  Returns the process exit code."""
-    parser = argparse.ArgumentParser(
-        prog=prog_name("catpart-describe"),
-        description=(
-            "Describe a CATIA V5 .CATPart/.CATProduct as one structured, "
-            "honest document: file facts, units, bbox/area/volume, feature "
-            "and parameter inventory, constraints, assembly instances with "
-            "poses, face-group surface families with fit residuals, exact "
-            "STEP status (with --exact) and the known unknowns of the format "
-            "with byte fractions. Default output is compact prompt text; "
-            "--json emits the full schema-validated description."
-        ),
-    )
+def add_arguments(parser: argparse.ArgumentParser) -> None:
+    """Register describe arguments on ``parser``."""
     parser.add_argument("file", type=Path, help="path to a .CATPart/.CATProduct file")
     parser.add_argument(
         "--json",
@@ -125,7 +113,10 @@ def main(argv: list[str] | None = None) -> int:
         help="emit the semantic byte map of the file instead of the description "
         "(with --json: the full spans document; otherwise a compact summary)",
     )
-    args = parser.parse_args(argv)
+
+
+def run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """Execute the describe CLI given parsed ``args``."""
     if args.max_tokens < 1:
         parser.error("--max-tokens must be a positive integer")
     if args.byte_map:
@@ -157,3 +148,26 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write("\n")
         return 1
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Entry point of the describer.  Returns the process exit code."""
+    parser = argparse.ArgumentParser(
+        prog=prog_name("catpart-describe"),
+        description=(
+            "Describe a CATIA V5 .CATPart/.CATProduct as one structured, "
+            "honest document: file facts, units, bbox/area/volume, feature "
+            "and parameter inventory, constraints, assembly instances with "
+            "poses, face-group surface families with fit residuals, exact "
+            "STEP status (with --exact) and the known unknowns of the format "
+            "with byte fractions. Default output is compact prompt text; "
+            "--json emits the full schema-validated description."
+        ),
+    )
+    add_version_argument(parser)
+    add_arguments(parser)
+    args = parser.parse_args(argv)
+    code = run(args, parser)
+    if code == 0:
+        emit_deprecation_if_legacy("describe")
+    return code

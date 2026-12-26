@@ -31,7 +31,7 @@ from pathlib import Path
 from catpart.diff.byte_attribution import ByteDiffAttribution, attribute_diff_regions
 from catpart.diff.sections import diff_sections, sections_text
 from catpart.diff.version_diff import diff_versions, summarize
-from catpart._prog import prog_name
+from catpart._prog import add_version_argument, emit_deprecation_if_legacy, prog_name
 
 _TOP_ENTRIES = 5
 
@@ -72,17 +72,8 @@ def _attribution_text(attribution: ByteDiffAttribution) -> str:
     return "\n".join(lines)
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        prog=prog_name("catpart-diff"),
-        description=(
-            "Compare two CATIA V5 .CATPart/.CATProduct documents and emit a "
-            "schema-versioned structured diff (version-diff-v1): features, "
-            "parameters, constraints, product instances and mesh-derived "
-            "geometric deltas, each with a confidence label, plus the "
-            "bounded unexplained-bytes regions."
-        ),
-    )
+def add_arguments(parser: argparse.ArgumentParser) -> None:
+    """Register diff arguments on ``parser``."""
     parser.add_argument("a", type=Path, help="path to the first document")
     parser.add_argument("b", type=Path, help="path to the second document")
     parser.add_argument(
@@ -103,12 +94,15 @@ def main(argv: list[str] | None = None) -> int:
         "mesh area, closure and approximate A<->B distance "
         "(adds sections to --json output and lines to the summary)",
     )
-    args = parser.parse_args(argv)
+
+
+def run(args: argparse.Namespace, *, prog: str = "catpart-diff") -> int:
+    """Execute the diff CLI given parsed ``args``."""
     try:
         a_bytes = args.a.read_bytes()
         b_bytes = args.b.read_bytes()
     except OSError as exc:
-        print(f"catpart-diff: error: {exc}", file=sys.stderr)
+        print(f"{prog}: error: {exc}", file=sys.stderr)
         return 1
     diff = diff_versions(a_bytes, b_bytes)
     attribution = (
@@ -133,6 +127,26 @@ def main(argv: list[str] | None = None) -> int:
         if sections is not None:
             print(sections_text(sections))
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog=prog_name("catpart-diff"),
+        description=(
+            "Compare two CATIA V5 .CATPart/.CATProduct documents and emit a "
+            "schema-versioned structured diff (version-diff-v1): features, "
+            "parameters, constraints, product instances and mesh-derived "
+            "geometric deltas, each with a confidence label, plus the "
+            "bounded unexplained-bytes regions."
+        ),
+    )
+    add_version_argument(parser)
+    add_arguments(parser)
+    args = parser.parse_args(argv)
+    code = run(args, prog="catpart-diff")
+    if code == 0:
+        emit_deprecation_if_legacy("diff")
+    return code
 
 
 if __name__ == "__main__":

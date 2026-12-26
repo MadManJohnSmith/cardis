@@ -33,7 +33,8 @@ Results = "https://madmanjohnsmith.github.io/cardis/results.html"
 Issues = "https://github.com/MadManJohnSmith/cardis/issues"
 
 [project.scripts]
-# CARDIS names; the catpart-* names below keep working for existing scripts.
+# Unified CARDIS CLI; the cardis-* and catpart-* names below stay as shims.
+cardis = "catpart.cli:main"
 cardis-inspect = "catpart.cli:main_inspect"
 cardis-fitness = "catpart.cli:main_fitness"
 cardis-export = "catpart.cli:main_export"

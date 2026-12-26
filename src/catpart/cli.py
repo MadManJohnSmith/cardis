@@ -67,7 +67,7 @@ from catpart.header import HEADER_SIZE, NotACatiaContainerError, parse_header
 from catpart.identity import parse_document_name
 from catpart.trailer import parse_trailer
 from catpart.version import detect_version
-from catpart._prog import prog_name
+from catpart._prog import add_version_argument, emit_deprecation_if_legacy, prog_name
 
 SCHEMA_VERSION = 1
 
@@ -114,6 +114,131 @@ def build_inspect_report(path: Path) -> dict:
     }
 
 
+def _format_inspect_text(path: Path, report: dict) -> str:
+    """Render a compact, readable text summary of an inspect report."""
+    doc_name = report["document_name"] or "(none)"
+    containers = [c["name"] for c in report["containers"]]
+    container_text = ", ".join(containers) if containers else "(none)"
+    trailer = report["trailer"]
+    trailer_text = (
+        "none"
+        if trailer is None
+        else f"present (tail_region_length={trailer['tail_region_length']})"
+    )
+    lines = [
+        f"file: {path} ({report['file_size']} bytes)",
+        (
+            f"magic: {report['magic']}  kind: {report['kind']}  "
+            f"version: {report['detected_version']}"
+        ),
+        f"document_name: {doc_name}",
+        f"containers ({len(containers)}): {container_text}",
+        f"trailer: {trailer_text}",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _format_export_text(out_path: Path, summary: dict) -> str:
+    """Render a compact, readable text summary of an export-summary-v1 dict."""
+    bbox = summary["bounding_box"]
+    bmin = ", ".join(f"{v:.3g}" for v in bbox["min"])
+    bmax = ", ".join(f"{v:.3g}" for v in bbox["max"])
+    mesh = summary["mesh"]
+    lines = [
+        f"exported: {out_path}",
+        (
+            f"  vertices: {summary['vertex_count']}  "
+            f"triangles: {summary['triangle_count']}"
+        ),
+        f"  bbox: min=({bmin}) max=({bmax})",
+        (
+            f"  mesh: manifold={'yes' if mesh['manifold'] else 'no'}  "
+            f"closed={'yes' if mesh['closed'] else 'no'}  "
+            f"oriented={'yes' if mesh['oriented'] else 'no'}"
+        ),
+    ]
+    quality = summary.get("quality")
+    if isinstance(quality, dict) and "status" in quality:
+        lines.append(f"  quality: {quality['status']}")
+    warnings = summary.get("warnings") or []
+    if warnings:
+        classes = ", ".join(w["class"] for w in warnings)
+        lines.append(f"  warnings ({len(warnings)}): {classes}")
+    else:
+        lines.append("  warnings: none")
+    return "\n".join(lines) + "\n"
+
+
+def _run_inspect(
+    path: Path, *, as_json: bool, prog: str = "catpart-inspect"
+) -> int:
+    try:
+        report = build_inspect_report(path)
+    except (OSError, ValueError) as exc:
+        print(f"{prog}: error: {exc}", file=sys.stderr)
+        return 1
+    if as_json:
+        json.dump(report, sys.stdout, indent=2)
+        sys.stdout.write("\n")
+    else:
+        sys.stdout.write(_format_inspect_text(path, report))
+    return 0
+
+
+def _run_export(path: Path, output: Path | None, *, as_json: bool) -> int:
+    out_path = output if output is not None else path.with_suffix(".ply")
+    try:
+        summary = build_export(path, out_path)
+    except ExportError as exc:
+        json.dump(
+            {"error_class": exc.error_class, "detail": exc.detail},
+            sys.stderr,
+        )
+        sys.stderr.write("\n")
+        return 1
+    if as_json:
+        json.dump(summary, sys.stdout, indent=2)
+        sys.stdout.write("\n")
+    else:
+        sys.stdout.write(_format_export_text(out_path, summary))
+    return 0
+
+
+def _run_fitness(
+    manifest: Path,
+    corpus_root: Path | None,
+    fitness_dir: Path | None,
+    *,
+    prog: str = "catpart-fitness",
+) -> int:
+    try:
+        from catpart.fitness.runner import FitnessError, run_fitness
+
+        row = run_fitness(
+            manifest, corpus_root=corpus_root, fitness_dir=fitness_dir
+        )
+    except FitnessError as exc:
+        print(f"{prog}: error: {exc}", file=sys.stderr)
+        return 1
+    json.dump(row, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 0
+
+
+def _run_rewrite(path: Path, output: Path) -> int:
+    from catpart.rewrite import RewriteError, rewrite_file
+
+    try:
+        summary = rewrite_file(path, output)
+    except RewriteError as exc:
+        json.dump(exc.to_json(), sys.stderr)
+        sys.stderr.write("\n")
+        return 1
+    json.dump(summary, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 0
+
+
 def main_inspect(argv: list[str] | None = None) -> int:
     """Entry point of the ``catpart-inspect`` console script.
 
@@ -131,16 +256,13 @@ def main_inspect(argv: list[str] | None = None) -> int:
             "parsed container-name table records and the trailer)."
         ),
     )
+    add_version_argument(parser)
     parser.add_argument("file", type=Path, help="path to a .CATPart/.CATProduct file")
     args = parser.parse_args(argv)
-    try:
-        report = build_inspect_report(args.file)
-    except (OSError, ValueError) as exc:
-        print(f"catpart-inspect: error: {exc}", file=sys.stderr)
-        return 1
-    json.dump(report, sys.stdout, indent=2)
-    sys.stdout.write("\n")
-    return 0
+    code = _run_inspect(args.file, as_json=True, prog="catpart-inspect")
+    if code == 0:
+        emit_deprecation_if_legacy("inspect")
+    return code
 
 
 def main_fitness(argv: list[str] | None = None) -> int:
@@ -169,6 +291,7 @@ def main_fitness(argv: list[str] | None = None) -> int:
             "repository layout; run from the repository root."
         ),
     )
+    add_version_argument(parser)
     parser.add_argument(
         "--manifest",
         type=Path,
@@ -191,18 +314,15 @@ def main_fitness(argv: list[str] | None = None) -> int:
         "(default: <repository root>/fitness)",
     )
     args = parser.parse_args(argv)
-    try:
-        from catpart.fitness.runner import FitnessError, run_fitness
-
-        row = run_fitness(
-            args.manifest, corpus_root=args.corpus_root, fitness_dir=args.fitness_dir
-        )
-    except FitnessError as exc:
-        print(f"catpart-fitness: error: {exc}", file=sys.stderr)
-        return 1
-    json.dump(row, sys.stdout, indent=2)
-    sys.stdout.write("\n")
-    return 0
+    code = _run_fitness(
+        args.manifest,
+        args.corpus_root,
+        args.fitness_dir,
+        prog="catpart-fitness",
+    )
+    if code == 0:
+        emit_deprecation_if_legacy("dev fitness")
+    return code
 
 
 def main_export(argv: list[str] | None = None) -> int:
@@ -227,6 +347,7 @@ def main_export(argv: list[str] | None = None) -> int:
             "readable error_class JSON line on stderr."
         ),
     )
+    add_version_argument(parser)
     parser.add_argument(
         "file", type=Path, help="path to a .CATPart/.CATProduct file"
     )
@@ -238,19 +359,10 @@ def main_export(argv: list[str] | None = None) -> int:
         help="output PLY path (default: the input file with the .ply suffix)",
     )
     args = parser.parse_args(argv)
-    out_path = args.output if args.output is not None else args.file.with_suffix(".ply")
-    try:
-        summary = build_export(args.file, out_path)
-    except ExportError as exc:
-        json.dump(
-            {"error_class": exc.error_class, "detail": exc.detail},
-            sys.stderr,
-        )
-        sys.stderr.write("\n")
-        return 1
-    json.dump(summary, sys.stdout, indent=2)
-    sys.stdout.write("\n")
-    return 0
+    code = _run_export(args.file, args.output, as_json=True)
+    if code == 0:
+        emit_deprecation_if_legacy("export")
+    return code
 
 
 def main_rewrite(argv: list[str] | None = None) -> int:
@@ -261,8 +373,6 @@ def main_rewrite(argv: list[str] | None = None) -> int:
     usage errors (argparse). The output path is required, so the writer
     never writes next to the input by default.
     """
-    from catpart.rewrite import RewriteError, rewrite_file
-
     parser = argparse.ArgumentParser(
         prog=prog_name("catpart-rewrite"),
         description=(
@@ -274,17 +384,202 @@ def main_rewrite(argv: list[str] | None = None) -> int:
             "span. Prints a rewrite-summary JSON to stdout."
         ),
     )
+    add_version_argument(parser)
     parser.add_argument("file", type=Path, help="path to a .CATPart/.CATProduct file")
     parser.add_argument(
         "-o", "--output", type=Path, required=True, help="path of the rewritten file"
     )
     args = parser.parse_args(argv)
-    try:
-        summary = rewrite_file(args.file, args.output)
-    except RewriteError as exc:
-        json.dump(exc.to_json(), sys.stderr)
-        sys.stderr.write("\n")
-        return 1
-    json.dump(summary, sys.stdout, indent=2)
-    sys.stdout.write("\n")
-    return 0
+    code = _run_rewrite(args.file, args.output)
+    if code == 0:
+        emit_deprecation_if_legacy("dev rewrite")
+    return code
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Entry point of the unified ``cardis`` CLI (and ``python -m catpart``).
+
+    Provides five user subcommands (``inspect``, ``export``, ``describe``,
+    ``diff``, ``assembly``) that print compact text by default and emit
+    schema-versioned JSON with ``--json``, plus a ``dev`` subcommand group
+    for internal research tools (``fitness``, ``rewrite``).
+    """
+    from catpart.assembly import cli as assembly_cli
+    from catpart.describe.cli import (
+        add_arguments as describe_add_arguments,
+        run as describe_run,
+    )
+    from catpart.diff import __main__ as diff_cli
+
+    parser = argparse.ArgumentParser(
+        prog="cardis",
+        description=(
+            "CARDIS: inspect, export, describe, diff, and analyze CATIA V5 "
+            ".CATPart and .CATProduct files without CATIA."
+        ),
+    )
+    add_version_argument(parser)
+    subparsers = parser.add_subparsers(
+        dest="command",
+        metavar="COMMAND",
+        required=True,
+    )
+
+    # 1. inspect
+    p_inspect = subparsers.add_parser(
+        "inspect",
+        help="inspect file header, version, containers, and trailer",
+        description=(
+            "Inspect a CATIA V5 .CATPart/.CATProduct file. Prints a compact "
+            "text summary by default, or schema-v1 JSON with --json."
+        ),
+    )
+    p_inspect.add_argument(
+        "file", type=Path, help="path to a .CATPart/.CATProduct file"
+    )
+    p_inspect.add_argument(
+        "--json",
+        action="store_true",
+        help="emit the schema-v1 JSON report instead of compact text",
+    )
+
+    # 2. export
+    p_export = subparsers.add_parser(
+        "export",
+        help="export decoded 3D geometry to a binary PLY mesh",
+        description=(
+            "Export decoded geometry of a CATIA V5 .CATPart/.CATProduct file "
+            "as a binary little-endian PLY mesh. Prints a compact summary by "
+            "default, or export-summary-v1 JSON with --json."
+        ),
+    )
+    p_export.add_argument(
+        "file", type=Path, help="path to a .CATPart/.CATProduct file"
+    )
+    p_export.add_argument(
+        "-o",
+        "--output",
+        type=Path,
+        default=None,
+        help="output PLY path (default: the input file with the .ply suffix)",
+    )
+    p_export.add_argument(
+        "--json",
+        action="store_true",
+        help="emit the export-summary-v1 JSON document instead of compact text",
+    )
+
+    # 3. describe
+    p_describe = subparsers.add_parser(
+        "describe",
+        help="describe units, size, features, parameters, and assemblies",
+        description=(
+            "Describe a CATIA V5 .CATPart/.CATProduct file. Prints compact "
+            "prompt text by default, or describe-v1 JSON with --json."
+        ),
+    )
+    describe_add_arguments(p_describe)
+
+    # 4. diff
+    p_diff = subparsers.add_parser(
+        "diff",
+        help="compare two versions of a .CATPart/.CATProduct file",
+        description=(
+            "Compare two CATIA V5 .CATPart/.CATProduct files. Prints a "
+            "compact summary by default, or version-diff-v1 JSON with --json."
+        ),
+    )
+    diff_cli.add_arguments(p_diff)
+
+    # 5. assembly
+    p_assembly = subparsers.add_parser(
+        "assembly",
+        help="build and summarize the assembly graph of a .CATProduct",
+        description=(
+            "Build the assembly graph of a .CATProduct file. Prints a "
+            "compact summary by default, or assembly-graph-v1 JSON with --json."
+        ),
+    )
+    assembly_cli.add_arguments(p_assembly)
+
+    # 6. dev (internal research tools)
+    p_dev = subparsers.add_parser(
+        "dev",
+        help="internal research and developer tools (fitness, rewrite)",
+        description="Internal research and developer commands.",
+    )
+    dev_subparsers = p_dev.add_subparsers(
+        dest="dev_command",
+        metavar="DEV_COMMAND",
+        required=True,
+    )
+
+    p_fitness = dev_subparsers.add_parser(
+        "fitness",
+        help="run the ADR-0001 fitness protocol over the corpus manifest",
+        description=(
+            "Run the fitness protocol (ADR-0001) over the corpus manifest. "
+            "Defaults assume the repository layout."
+        ),
+    )
+    p_fitness.add_argument(
+        "--manifest",
+        type=Path,
+        default=Path("manifests/corpus-manifest.csv"),
+        help="corpus manifest CSV (default: manifests/corpus-manifest.csv "
+        "relative to the working directory)",
+    )
+    p_fitness.add_argument(
+        "--corpus-root",
+        type=Path,
+        default=None,
+        help="root the manifest's local_path entries resolve against "
+        "(default: the repository root derived from the manifest location)",
+    )
+    p_fitness.add_argument(
+        "--fitness-dir",
+        type=Path,
+        default=None,
+        help="directory holding history.jsonl and reports/ "
+        "(default: <repository root>/fitness)",
+    )
+
+    p_rewrite = dev_subparsers.add_parser(
+        "rewrite",
+        help="round-trip writer v0 for .CATPart/.CATProduct files",
+        description=(
+            "Round-trip writer v0: re-serialise parsed structures and emit "
+            "a rewrite-summary JSON document."
+        ),
+    )
+    p_rewrite.add_argument(
+        "file", type=Path, help="path to a .CATPart/.CATProduct file"
+    )
+    p_rewrite.add_argument(
+        "-o", "--output", type=Path, required=True, help="path of the rewritten file"
+    )
+
+    args = parser.parse_args(argv)
+
+    if args.command == "inspect":
+        return _run_inspect(args.file, as_json=args.json, prog="cardis inspect")
+    if args.command == "export":
+        return _run_export(args.file, args.output, as_json=args.json)
+    if args.command == "describe":
+        return describe_run(args, p_describe)
+    if args.command == "diff":
+        return diff_cli.run(args, prog="cardis diff")
+    if args.command == "assembly":
+        return assembly_cli.run(args, prog="cardis assembly")
+    if args.command == "dev":
+        if args.dev_command == "fitness":
+            return _run_fitness(
+                args.manifest,
+                args.corpus_root,
+                args.fitness_dir,
+                prog="cardis dev fitness",
+            )
+        if args.dev_command == "rewrite":
+            return _run_rewrite(args.file, args.output)
+    parser.error("unknown command")
+    return 2
