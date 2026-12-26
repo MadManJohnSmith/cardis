@@ -81,16 +81,36 @@ export function qualityBadges(quality) {
   const n = (v) => Number(v || 0).toLocaleString("en-US");
   if (quality.declined_total > 0) {
     const classes = Object.keys(quality.declined || {}).join(", ");
-    out.push({ kind: "partial", text: `Partial mesh · ${n(quality.declined_total)} records declined`, title: classes });
+    out.push({
+      kind: "partial",
+      text: `Partial mesh · ${n(quality.declined_total)} records skipped`,
+      title: "Some geometry records in this file could not be exported",
+      code: classes,
+    });
   }
   if (quality.dup_pin_loops > 0) {
-    out.push({ kind: "inferred", text: `Inferred welds (dup-pin) · ${n(quality.dup_pin_loops)} loops`, title: "curve-entry-loops-exported-dup-pin" });
+    out.push({
+      kind: "inferred",
+      text: `Inferred welds · ${n(quality.dup_pin_loops)} loops`,
+      title: "Boundary loop welds were inferred from duplicate points",
+      code: "curve-entry-loops-exported-dup-pin",
+    });
   }
   if (quality.inferred_grid_meshes > 0) {
-    out.push({ kind: "inferred", text: `Inferred grid connectivity · ${n(quality.inferred_grid_meshes)} grids`, title: "point-grid-meshed" });
+    out.push({
+      kind: "inferred",
+      text: `Inferred grid mesh · ${n(quality.inferred_grid_meshes)} grids`,
+      title: "Surface connectivity was inferred from a point grid",
+      code: "point-grid-meshed",
+    });
   }
   if (quality.untrimmed_bspline_surfaces > 0) {
-    out.push({ kind: "inferred", text: `Untrimmed B-spline surfaces · ${n(quality.untrimmed_bspline_surfaces)}`, title: "bspline-surface-tessellated" });
+    out.push({
+      kind: "inferred",
+      text: `Untrimmed B-spline surfaces · ${n(quality.untrimmed_bspline_surfaces)}`,
+      title: "B-spline surfaces were tessellated without trim boundaries",
+      code: "bspline-surface-tessellated",
+    });
   }
   return out;
 }

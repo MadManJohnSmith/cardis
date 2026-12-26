@@ -439,8 +439,22 @@ ol.milestones li::before { content: ""; position: absolute; left: -29px; top: 17
 ol.milestones b { font-family: var(--mono); font-weight: 500; font-size: 14px; color: var(--ink-faint); padding-top: 2px; }
 ol.milestones span { color: var(--ink-dim); }
 .mesh-meta p { color: var(--ink); margin-bottom: 10px; font-size: 14px; }
-.mesh-meta details { margin-top: 8px; }
-.mesh-meta summary { cursor: pointer; color: var(--ink-dim); }
+.mesh-facts { margin-top: 12px; display: grid; gap: 6px; font-size: 14px; }
+.mesh-facts > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.mesh-facts dt { color: var(--ink-dim); }
+.mesh-facts dd { color: var(--ink); font-weight: 500; text-align: right; }
+.tech-details { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--card-edge); font-size: 13.5px; color: var(--ink-dim); }
+.tech-details > summary { cursor: pointer; color: var(--ink); font-weight: 500; user-select: none; list-style: none; }
+.tech-details > summary::-webkit-details-marker { display: none; }
+.tech-details > summary::before { content: "\25B8"; display: inline-block; margin-right: 6px; font-size: 11px; color: var(--ink-faint); transition: transform .15s; }
+.tech-details[open] > summary::before { transform: rotate(90deg); }
+.tech-details > summary:hover { color: var(--accent-ink); }
+.tech-details .tech-sub { display: block; padding-left: 16px; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--ink-faint); }
+.tech-details > :not(summary) { margin-top: 8px; }
+.mesh-meta .tech-note { font-size: 12.5px; color: var(--ink-dim); line-height: 1.5; }
+.mesh-inspect .tech-details { margin-top: 0; padding-top: 0; border-top: none; }
+.cls-card .tech-details { margin: 6px 0 12px; padding-top: 6px; font-size: 12.5px; }
+table.road .tech-details { margin-top: 8px; padding-top: 6px; font-size: 13px; }
 @media (max-width: 560px) { ol.milestones li { grid-template-columns: 1fr; gap: 2px; } }
 /* --- proof on real files --- */
 .proof { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; margin-top: 28px; }

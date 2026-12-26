@@ -178,9 +178,12 @@ export function renderTransformTableHtml(transform, status, options = {}) {
     return `
       <div class="inspector-notice bad">
         <div class="notice-title"><strong>Undecodable Placement</strong></div>
-        <p>Transform unresolvable from binary records. Anti-masking invariant strictly enforced:
-        this instance is <strong>never defaulted to origin identity</strong>.</p>
-        ${detail ? `<p class="notice-detail dim">${escapeHtml(detail)}</p>` : ""}
+        <p>Position could not be read from this file. This part is <strong>never defaulted to origin identity</strong>.</p>
+        <details class="tech-details">
+          <summary>Technical details</summary>
+          <p class="dim">Transform unresolvable from binary records. Anti-masking invariant strictly enforced.</p>
+          ${detail ? `<p class="notice-detail dim">${escapeHtml(detail)}</p>` : ""}
+        </details>
       </div>
     `;
   }
@@ -189,9 +192,8 @@ export function renderTransformTableHtml(transform, status, options = {}) {
     return `
       <div class="inspector-notice warn">
         <div class="notice-title"><strong>Unresolved Part</strong></div>
-        <p>Component <code>.CATPart</code> file missing from uploaded catalog. The instance is
-        classified and visible in the tree, but 3D geometry is not available.</p>
-        ${detail ? `<p class="notice-detail dim">${escapeHtml(detail)}</p>` : ""}
+        <p>Component <code>.CATPart</code> file is missing from uploaded catalog. It stays listed in the tree, but its 3D shape is not available.</p>
+        ${detail ? `<details class="tech-details"><summary>Technical details</summary><p class="notice-detail dim">${escapeHtml(detail)}</p></details>` : ""}
       </div>
     `;
   }
@@ -200,7 +202,11 @@ export function renderTransformTableHtml(transform, status, options = {}) {
     return `
       <div class="inspector-notice info">
         <div class="notice-title"><strong>Origin Identity Default</strong></div>
-        <p>No <code>_Position</code> transform declared in CATProduct pool. Placed at canonical identity origin.</p>
+        <p>No explicit position was saved for this part, so it is placed at the assembly origin.</p>
+        <details class="tech-details">
+          <summary>Technical details</summary>
+          <p class="dim">No <code>_Position</code> transform declared in CATProduct pool. Placed at canonical identity origin.</p>
+        </details>
       </div>
       <table class="transform-table" aria-label="Identity coordinates table">
         <thead>
@@ -1113,7 +1119,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   const kv = d.createElement("div");
   kv.className = "inspector-kv";
 
-  function addKvRow(k, v, isCode = false) {
+  function makeKvRow(k, v, isCode = false) {
     const row = d.createElement("div");
     row.className = "kv-row";
     const keyEl = d.createElement("span");
@@ -1130,14 +1136,24 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     }
     row.appendChild(keyEl);
     row.appendChild(valEl);
-    kv.appendChild(row);
+    return row;
   }
 
-  addKvRow("Part Number", pn, true);
-  addKvRow("Pairing Rule", rule, true);
-  addKvRow("Classification", normStatus, false);
-  if (tag) addKvRow("Object Tag", tag, true);
+  kv.appendChild(makeKvRow("Part Number", pn, true));
+  kv.appendChild(makeKvRow("Classification", normStatus, false));
   content.appendChild(kv);
+
+  const parserDetails = d.createElement("details");
+  parserDetails.className = "tech-details";
+  const parserSummary = d.createElement("summary");
+  parserSummary.textContent = "Technical details";
+  parserDetails.appendChild(parserSummary);
+  const parserKv = d.createElement("div");
+  parserKv.className = "inspector-kv";
+  parserKv.appendChild(makeKvRow("Pairing Rule", rule, true));
+  if (tag) parserKv.appendChild(makeKvRow("Object Tag", tag, true));
+  parserDetails.appendChild(parserKv);
+  content.appendChild(parserDetails);
 
   // Section
   const section = d.createElement("div");
@@ -1159,15 +1175,25 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     notice.appendChild(nt);
 
     const desc = d.createElement("p");
-    desc.textContent = "Transform unresolvable from binary records. Anti-masking invariant strictly enforced: this instance is never defaulted to origin identity.";
+    desc.textContent = "Position could not be read from this file. This part is never defaulted to origin identity.";
     notice.appendChild(desc);
 
+    const td = d.createElement("details");
+    td.className = "tech-details";
+    const ts = d.createElement("summary");
+    ts.textContent = "Technical details";
+    td.appendChild(ts);
+    const inv = d.createElement("p");
+    inv.className = "dim";
+    inv.textContent = "Transform unresolvable from binary records. Anti-masking invariant strictly enforced.";
+    td.appendChild(inv);
     if (detail) {
       const dt = d.createElement("p");
       dt.className = "notice-detail dim";
       dt.textContent = detail;
-      notice.appendChild(dt);
+      td.appendChild(dt);
     }
+    notice.appendChild(td);
     section.appendChild(notice);
   } else if (normStatus === STATUS_UNRESOLVED) {
     const notice = d.createElement("div");
@@ -1180,14 +1206,20 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     notice.appendChild(nt);
 
     const desc = d.createElement("p");
-    desc.textContent = "Component .CATPart file missing from uploaded catalog. The instance is classified and visible in the tree, but 3D geometry is not available.";
+    desc.textContent = "Component .CATPart file is missing from uploaded catalog. It stays listed in the tree, but its 3D shape is not available.";
     notice.appendChild(desc);
 
     if (detail) {
+      const td = d.createElement("details");
+      td.className = "tech-details";
+      const ts = d.createElement("summary");
+      ts.textContent = "Technical details";
+      td.appendChild(ts);
       const dt = d.createElement("p");
       dt.className = "notice-detail dim";
       dt.textContent = detail;
-      notice.appendChild(dt);
+      td.appendChild(dt);
+      notice.appendChild(td);
     }
     section.appendChild(notice);
   } else if (normStatus === STATUS_IDENTITY) {
@@ -1201,8 +1233,19 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     notice.appendChild(nt);
 
     const desc = d.createElement("p");
-    desc.textContent = "No _Position transform declared in CATProduct pool. Placed at canonical identity origin.";
+    desc.textContent = "No explicit position was saved for this part, so it is placed at the assembly origin.";
     notice.appendChild(desc);
+
+    const td = d.createElement("details");
+    td.className = "tech-details";
+    const ts = d.createElement("summary");
+    ts.textContent = "Technical details";
+    td.appendChild(ts);
+    const raw = d.createElement("p");
+    raw.className = "dim";
+    raw.textContent = "No _Position transform declared in CATProduct pool. Placed at canonical identity origin.";
+    td.appendChild(raw);
+    notice.appendChild(td);
     section.appendChild(notice);
 
     section.appendChild(createTransformTableElement([0, 0, 0, 1, 0, 0, 0], d, true));
@@ -1256,7 +1299,7 @@ export function createSummaryBarElement(counts = {}, doc = null) {
   bar.appendChild(makeChip("Placed", placed, "summary-placed pill good badge-placed", "Instances placed with 3D transform"));
   bar.appendChild(makeChip("Identity", identity, "summary-identity pill neutral badge-identity", "Instances with identity origin placement"));
   bar.appendChild(makeChip("Unresolved", unresolved, "summary-unresolved pill warn badge-unresolved", "Component parts missing from catalog (never omitted)"));
-  bar.appendChild(makeChip("Undecodable", undecodable, "summary-undecodable pill bad badge-undecodable", "Undecodable placements (anti-masking enforced)"));
+  bar.appendChild(makeChip("Undecodable", undecodable, "summary-undecodable pill bad badge-undecodable", "Parts whose position could not be read"));
 
   return bar;
 }

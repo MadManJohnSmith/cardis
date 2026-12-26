@@ -55,10 +55,13 @@
   <div class="panel">
     <h2>What the file details look like</h2>
     <p class="lede">Before any 3D, <code>cardis-inspect</code> reads what a file says about itself: its header,
-    the list of what it contains, and when and with which CATIA version it was saved. Below is its full output,
-    unedited, for the "Large point list" test file.</p>
+    the list of what it contains, and when and with which CATIA version it was saved. Expand below for its full
+    unedited output on the "Large point list" test file.</p>
     <div class="mesh-inspect">
-      <pre id="inspect-json">…</pre>
+      <details class="tech-details">
+        <summary>Technical details<span class="tech-sub">Full unedited <code>cardis-inspect</code> JSON output</span></summary>
+        <pre id="inspect-json">…</pre>
+      </details>
     </div>
   </div>
 
@@ -99,6 +102,41 @@ window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256
   }).join("");
 
   function fmt(n) { return n.toLocaleString("en-US"); }
+  function fmtDim(v) {
+    var r = Math.round(v * 100) / 100;
+    return Number.isFinite(r) ? r.toLocaleString("en-US") : "—";
+  }
+  function formatDimensions(bbox, vertices) {
+    var lo, hi;
+    if (bbox && Array.isArray(bbox.min) && Array.isArray(bbox.max) && bbox.min.length >= 3 && bbox.max.length >= 3) {
+      lo = bbox.min; hi = bbox.max;
+    } else if (vertices && vertices.length) {
+      lo = [Infinity, Infinity, Infinity];
+      hi = [-Infinity, -Infinity, -Infinity];
+      vertices.forEach(function (v) {
+        for (var k = 0; k < 3; k++) {
+          if (v[k] < lo[k]) lo[k] = v[k];
+          if (v[k] > hi[k]) hi[k] = v[k];
+        }
+      });
+    } else {
+      return "—";
+    }
+    return fmtDim(hi[0] - lo[0]) + " × " + fmtDim(hi[1] - lo[1]) + " × " + fmtDim(hi[2] - lo[2]);
+  }
+  function formatWarnings(warnings) {
+    if (!warnings || !warnings.length) return "None";
+    return warnings.map(function (w) {
+      if (w.class === "unused-pool-vertices" && w.detail) {
+        var m = String(w.detail).match(/^(\d+)\s+of\s+(\d+)/);
+        if (m) return fmt(+m[1]) + " of " + fmt(+m[2]) + " points unused";
+      }
+      return w.detail || w.class || "Warning";
+    }).join("; ");
+  }
+  function escHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
 
   function select(i) {
     state.mesh = DATA.meshes[i];
@@ -107,17 +145,23 @@ window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256
       b.classList.toggle("active", k === i);
     });
     var s = state.mesh.summary || {};
-    var warn = (s.warnings || []).map(function (w) { return w.class; }).join(", ") || "none";
+    var dims = formatDimensions(s.bounding_box, state.mesh.vertices);
+    var warn = formatWarnings(s.warnings);
     var plain = (window.GALLERY_PLAIN || {})[state.mesh.label];
     meta.innerHTML =
       (plain ? "<p>" + plain[1] + "</p>" : "") +
       (plain && plain[2] ? '<p><a class="btn" href="viewer/viewer.html?sample=' + plain[2] + '">Open this file in the viewer</a></p>' : "") +
       '<div class="big">' + fmt(s.vertex_count || state.mesh.vertices.length) +
       " points · " + fmt(s.triangle_count || state.mesh.triangles.length) + " triangles</div>" +
-      "<div>size (bounding box) " + JSON.stringify(s.bounding_box || "-") + "</div>" +
-      "<div>warnings: " + warn + "</div>" +
-      "<details><summary>Technical note</summary><div>" + state.mesh.source + ". " + state.mesh.note + "</div></details>" +
-      "<pre>" + JSON.stringify(s).replace(/</g, "&lt;") + "</pre>";
+      '<dl class="mesh-facts">' +
+        '<div><dt>Dimensions</dt><dd>' + escHtml(dims) + "</dd></div>" +
+        '<div><dt>Warnings</dt><dd>' + escHtml(warn) + "</dd></div>" +
+      "</dl>" +
+      '<details class="tech-details">' +
+        '<summary>Technical details<span class="tech-sub">Raw summary JSON and source notes</span></summary>' +
+        '<div class="tech-note">' + escHtml(state.mesh.source + ". " + state.mesh.note) + "</div>" +
+        "<pre>" + escHtml(JSON.stringify(s, null, 2)) + "</pre>" +
+      "</details>";
     var ins = document.getElementById("inspect-json");
     if (window.INSPECT_SAMPLE) ins.textContent = JSON.stringify(window.INSPECT_SAMPLE, null, 2);
   }

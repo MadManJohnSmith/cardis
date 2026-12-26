@@ -21,20 +21,22 @@ test("declined records and dup-pin welds are both named", () => {
   });
   assert.equal(badges.length, 2);
   assert.equal(badges[0].kind, "partial");
-  assert.equal(badges[0].text, "Partial mesh · 73 records declined");
-  assert.match(badges[0].title, /primary-loop-manifold-skip/);
-  assert.equal(badges[1].text, "Inferred welds (dup-pin) · 58,205 loops");
+  assert.equal(badges[0].text, "Partial mesh · 73 records skipped");
+  assert.match(badges[0].code, /primary-loop-manifold-skip/);
+  assert.equal(badges[0].title, "Some geometry records in this file could not be exported");
+  assert.equal(badges[1].text, "Inferred welds · 58,205 loops");
+  assert.equal(badges[1].code, "curve-entry-loops-exported-dup-pin");
 });
 
 test("inferred grids and untrimmed surfaces are labelled", () => {
   const badges = qualityBadges({ status: "inferred", declined: {}, declined_total: 0, dup_pin_loops: 0, inferred_grid_meshes: 2, untrimmed_bspline_surfaces: 4 });
   assert.deepEqual(badges.map((b) => b.text), [
-    "Inferred grid connectivity · 2 grids",
+    "Inferred grid mesh · 2 grids",
     "Untrimmed B-spline surfaces · 4",
   ]);
 });
 
 test("dup-pin welds alone (nothing declined) still show a badge", () => {
   const badges = qualityBadges({ status: "inferred", declined: {}, declined_total: 0, dup_pin_loops: 2, inferred_grid_meshes: 0, untrimmed_bspline_surfaces: 0 });
-  assert.deepEqual(badges.map((b) => [b.kind, b.text]), [["inferred", "Inferred welds (dup-pin) · 2 loops"]]);
+  assert.deepEqual(badges.map((b) => [b.kind, b.text]), [["inferred", "Inferred welds · 2 loops"]]);
 });

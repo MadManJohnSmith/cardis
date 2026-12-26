@@ -135,7 +135,8 @@
           <h2>Assembly Structure</h2>
           <div id="assembly-switcher-container"></div>
         </div>
-        <p class="lede">Hierarchical instance tree &amp; classification (spec §3.2, §6.2).</p>
+        <p class="lede">Parts and sub-assemblies in this product, with placement status for each instance.</p>
+        <details class="tech-details"><summary>Technical details</summary><p class="dim">Hierarchical instance tree &amp; classification (spec §3.2, §6.2).</p></details>
         <div id="assembly-summary-bar" class="assembly-summary-bar"></div>
         <div class="assembly-search">
           <input type="search" id="assembly-search" placeholder="Find a part by name" aria-label="Find a part by name" autocomplete="off">
@@ -148,9 +149,10 @@
 
       <section id="inspector-panel" class="panel" hidden>
         <details class="fold" open><summary><h2>Instance Inspector</h2></summary>
-        <p class="lede">Spatial coordinates &amp; binding parameters (spec §6.3).</p>
+        <p class="lede">Position, orientation, and placement status for the selected part.</p>
+        <details class="tech-details"><summary>Technical details</summary><p class="dim">Spatial coordinates &amp; binding parameters (spec §6.3).</p></details>
         <div id="instance-inspector" class="inspector-card">
-          <p class="dim">Select an instance to view transform and pairing details.</p>
+          <p class="dim">Select a part in the tree to inspect its position and placement status.</p>
         </div>
       </details>
       </section>
@@ -158,32 +160,30 @@
       <!-- Part Mode Panels (Phase 5 Preserved) -->
       <section id="gate-panel" class="panel">
         <details class="fold" open><summary><h2>Sanity gate</h2></summary>
-        <p class="lede">The in-browser gate mirrors <code>_score_export</code> exactly —
-        same check order, same constants (spec §3.4).</p>
+        <p class="lede">Checks that the exported mesh is non-empty, watertight, has valid dimensions, and contains no zero-area triangles.</p>
+        <details class="tech-details"><summary>Technical details</summary><p class="dim">The in-browser gate mirrors <code>_score_export</code> exactly — same check order, same constants (spec §3.4).</p></details>
         <div id="gate" class="gate"><p class="dim">no file loaded</p></div>
       </details>
       </section>
       <section id="feature-panel" class="panel" hidden>
         <details class="fold" open><summary><h2>Feature / Spec Tree</h2></summary>
-        <p class="lede">The part's parametric records — named from the
-        writer's length-framed feature-type names. A name census, never
-        geometry. Click a feature row to highlight it and see where its
-        records live in the file.</p>
+        <p class="lede">Feature names found in the part file, listed in file order. This is a list of operation names only, not 3D geometry. Click a row to highlight it and see how many times it appears.</p>
+        <details class="tech-details"><summary>Technical details</summary><p class="dim">Named from the writer's length-framed feature-type records. Clicking a row shows its first byte offset in the file.</p></details>
         <div id="feature-tree" class="feature-tree"></div>
         <div id="feature-detail" class="feature-detail" hidden></div>
       </details>
       </section>
       <section id="bodies-panel" class="panel" hidden>
         <details class="fold" open><summary><h2>Bodies</h2></summary>
-        <p class="lede">Visual components of the decoded mesh — computed
-        client-side from shared vertices, not decoded CATIA body
-        boundaries. Toggle one to show or hide it.</p>
+        <p class="lede">Separate connected pieces of the displayed mesh. Toggle any piece to show or hide it.</p>
+        <details class="tech-details"><summary>Technical details</summary><p class="dim">Computed client-side from shared vertices, not decoded CATIA body boundaries.</p></details>
         <div id="bodies-list" class="bodies-list"></div>
       </details>
       </section>
       <section id="meta-panel" class="panel">
         <details class="fold" open><summary><h2>Metadata</h2></summary>
-        <p class="lede">The schema-v1 inspect document (spec §2.3).</p>
+        <p class="lede">File format, CATIA version, and size details read from the file header.</p>
+        <details class="tech-details"><summary>Technical details</summary><p class="dim">The schema-v1 inspect document (spec §2.3).</p></details>
         <div id="meta" class="meta"><p class="dim">no file loaded</p></div>
       </details>
       </section>

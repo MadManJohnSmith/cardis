@@ -69,12 +69,12 @@
   </div>
 
   <h2 class="section">The working log</h2>
-  <p class="section-sub">Each entry is a merged change or a measurement; work still waiting is marked as queued. Ideas that failed stay in, marked as ruled out, with their date. The summary in the project's own words:</p>
-  <p class="lede">The historical #34 grind reached 90.44% (1,249/1,381) on the 2026-11-29 accepted run, after W28 added
-    the face-GP extra-variant records (+2 parts, 13 parts changed, 0 pass&rarr;fail) to the W26 compact see-body route (+80 parts) on top of the 2026-11-23/24 close-out (unified 4-bit facet law and the W3/W15 exact-surface
-    route; Submarino 98.02% = 742/757). The 2026-11-22 marathon added multi-region composite reads (Submarino 58.92% &rarr; 92.87%), and Phase 4 closed at 74.80%
-    on 2026-11-13, three days after the 2026-11-10 baseline. The latest accepted run, <code>20261226T015858Z-7b6820</code>, is now at 93.92% (1,297/1,381 Dev) and 61/61 held-out, with 17 Dev gains and no losses vs <code>20261212T020324Z-9a461f</code> (and 20 decoded of 23 L3 shape kinds); beside the raw rate, adjusted (documented negatives credited) is 97.39% (1,345/1,381 Dev) for L2 and 100.00% (1,751/1,751) for L1. Every entry below is a merged commit or a measured fitness pass — analyses that failed are recorded as refutations, not
-    smoothed away. Corrections are dated, never massaged.</p>
+  <p class="section-sub">Each entry is a merged change or a measurement; work still waiting is marked as queued. Ideas that failed stay in, marked as ruled out, with their date.</p>
+  <p class="lede">The latest accepted run is now at 93.92% (1,297/1,381 Dev) and 61/61 held-out parts (+17 Dev parts gained, 0 lost), with 20 of 23 shape kinds decoded. Beside the raw rate, adjusted (documented negatives credited) is 97.39% (1,345/1,381 Dev) for mesh export (L2) and 100.00% (1,751/1,751) for container reading (L1). Mesh export reached 74.80% on 2026-11-13, three days after the 2026-11-10 baseline, and climbed to 90.44% by 2026-11-29. Every entry below is a merged commit or a measured run — ideas that failed are recorded as ruled out, never smoothed away.</p>
+  <details class="tech-details">
+    <summary>Technical details<span class="tech-sub">Internal milestone shorthand and run IDs</span></summary>
+    <p class="lede">The historical #34 grind reached 90.44% (1,249/1,381) on the 2026-11-29 accepted run, after W28 added the face-GP extra-variant records (+2 parts, 13 parts changed, 0 pass&rarr;fail) to the W26 compact see-body route (+80 parts) on top of the 2026-11-23/24 close-out (unified 4-bit facet law and the W3/W15 exact-surface route; Submarino 98.02% = 742/757). The 2026-11-22 marathon added multi-region composite reads (Submarino 58.92% &rarr; 92.87%), and Phase 4 closed at 74.80% on 2026-11-13. Latest run ID: <code>20261226T015858Z-7b6820</code> vs <code>20261212T020324Z-9a461f</code>.</p>
+  </details>
   <div class="tl" id="tl"></div>
 
   <h2 class="section">Where the remaining failures are</h2>
@@ -95,10 +95,10 @@
 (function () {
   var D = window.GRIND_DATA || { timeline: [], classes: {} };
   var KIND_LABEL = {
-    law: { t: "law landed", c: "var(--accent)" },
-    row: { t: "fitness row accepted", c: "var(--good)" },
-    census: { t: "census / refutation", c: "var(--warn)" },
-    work: { t: "tooling merged", c: "var(--ink)" },
+    law: { t: "decoder rule added", c: "var(--accent)" },
+    row: { t: "accepted run", c: "var(--good)" },
+    census: { t: "analysis / ruled out", c: "var(--warn)" },
+    work: { t: "tooling update", c: "var(--ink)" },
     todo: { t: "queued", c: "var(--ink-faint)" },
   };
   document.getElementById("tl").innerHTML = D.timeline.map(function (e) {
@@ -137,35 +137,35 @@
   var w26Card = "";
   if (D.w26) {
     var W = D.w26;
-    w26Card = '<div class="cls-card"><h3>W26 close-out — ' + W.date + '</h3>' +
+    w26Card = '<div class="cls-card"><h3>Compact body reader milestone (W26) — ' + W.date + '</h3>' +
       '<div class="src">' + W.label + '</div>' +
       table([
-        { m: "L2 dev", v: W.dev.pass + "/" + W.dev.total + " (" + W.dev.pct + "%)", n: W.note },
-        { m: "L2 held-out", v: W.held_out.pass + "/" + W.held_out.total + " (" + W.held_out.pct + "%)", n: "" },
-        { m: "L2 Submarino", v: W.submarino.pass + "/" + W.submarino.total + " (" + W.submarino.pct + "%)", n: "external snapshot, not re-run in this checkout" },
-        { m: "not-manifold", v: String(W.not_manifold), n: "W26 adds no manifold failures" },
-        { m: "Open Rate", v: W.open_rate, n: "honest: feature-tree-only parts excluded" },
+        { m: "Dev mesh pass rate (L2)", v: W.dev.pass + "/" + W.dev.total + " (" + W.dev.pct + "%)", n: W.note },
+        { m: "Held-out mesh pass rate (L2)", v: W.held_out.pass + "/" + W.held_out.total + " (" + W.held_out.pct + "%)", n: "" },
+        { m: "Submarine assembly sample (L2)", v: W.submarino.pass + "/" + W.submarino.total + " (" + W.submarino.pct + "%)", n: "external snapshot, not re-run in this checkout" },
+        { m: "Non-manifold failures", v: String(W.not_manifold), n: "no new manifold failures added" },
+        { m: "Open rate", v: W.open_rate, n: "parts with no stored geometry excluded" },
       ], ["m", "v", "n"]) + "</div>";
   }
   var marathonCard = "";
   if (D.marathon) {
     var M = D.marathon;
-    marathonCard = '<div class="cls-card"><h3>Marathon v3 — ' + M.date + '</h3>' +
+    marathonCard = '<div class="cls-card"><h3>Multi-region reader milestone (Marathon v3) — ' + M.date + '</h3>' +
       '<div class="src">' + M.label + '</div>' +
       table([
-        { m: "L2 dev", v: M.dev.pass + "/" + M.dev.total + " (" + M.dev.pct + "%)", n: M.note },
-        { m: "L2 held-out", v: M.held_out.pass + "/" + M.held_out.total + " (" + M.held_out.pct + "%)", n: "" },
-        { m: "L2 Submarino", v: M.submarino.pass + "/" + M.submarino.total + " (" + M.submarino.pct + "%)", n: "external snapshot, 757 parts" },
-        { m: "not-manifold", v: String(M.not_manifold), n: "down from 277 at the baseline" },
-        { m: "Open Rate", v: M.open_rate, n: "honest: feature-tree-only parts excluded" },
+        { m: "Dev mesh pass rate (L2)", v: M.dev.pass + "/" + M.dev.total + " (" + M.dev.pct + "%)", n: M.note },
+        { m: "Held-out mesh pass rate (L2)", v: M.held_out.pass + "/" + M.held_out.total + " (" + M.held_out.pct + "%)", n: "" },
+        { m: "Submarine assembly sample (L2)", v: M.submarino.pass + "/" + M.submarino.total + " (" + M.submarino.pct + "%)", n: "external snapshot, 757 parts" },
+        { m: "Non-manifold failures", v: String(M.not_manifold), n: "down from 277 at the baseline" },
+        { m: "Open rate", v: M.open_rate, n: "parts with no stored geometry excluded" },
       ], ["m", "v", "n"]) + "</div>";
   }
   document.getElementById("cls-grid").innerHTML = w26Card + marathonCard +
     '<div class="cls-card"><h3>Failure classes at the 2026-11-10 baseline</h3>' +
     '<div class="src">committed census · population ' + c.baseline_census.population + " parts (dev + held-out)</div>" +
     table(c.baseline_census.rows, ["class", "n", "note"]) + "</div>" +
-    '<div class="cls-card"><h3>The 386 stores that fail closed or export but fail, partitioned</h3>' +
-    '<div class="src">' + c.fail_closed_stores.source + "</div>" +
+    '<div class="cls-card"><h3>386 files that could not produce a valid mesh, by cause</h3>' +
+    '<details class="tech-details"><summary>Technical details</summary><div class="src">The 386 stores that fail closed or export but fail, partitioned · ' + c.fail_closed_stores.source + "</div></details>" +
     table(c.fail_closed_stores.rows, ["family", "n", "stage8"]) + "</div>";
 })();
 </script>
