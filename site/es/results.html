@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Resultados — CARDIS</title>
-<meta name="cardis:translation-of" content="results.html 5f62c9af3983fc12">
+<meta name="cardis:translation-of" content="results.html 364c88de5c66ff6e">
 <meta name="description" content="Lo que CARDIS puede hacer hoy, en palabras claras: cuántos archivos CATIA lee, cuántas piezas muestra en 3D y qué significa cada cifra.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -51,15 +51,15 @@
         <p>Abre el archivo y lee su nombre, versión de CATIA, unidades y lo que contiene: <b><span data-fig="l1.clean">1,745</span> de <span data-fig="l1.total">1,751</span></b> archivos de prueba.</p>
         <p class="not">Leer los detalles no significa que se pueda mostrar la forma en 3D.</p>
         <div class="meter"><b data-bar="l1.pct" style="width:99.66%"></b></div>
-        <p class="when">Medido <span data-fig="l1.date">2026-12-12</span></p>
+        <p class="when">Medido <span data-fig="l1.date">2026-12-26</span></p>
       </article>
       <article class="r">
-        <div class="big"><span data-fig="l2.pct">92.69</span><small>%</small></div>
+        <div class="big"><span data-fig="l2.pct">93.92</span><small>%</small></div>
         <h3>Muestra la pieza en 3D</h3>
-        <p>Convierte la pieza en una malla de triángulos limpia que puedes ver o exportar: <b><span data-fig="l2.pass">1,280</span> de <span data-fig="l2.total">1,381</span></b> piezas.</p>
-        <p class="not">No revisa qué tan parecida es la malla a la forma real. 85 piezas aprobadas omitieron parte de su geometría, y 740 dependen de uniones que el lector deduce en vez de leerlas (medición del 2026-12-12).</p>
-        <div class="meter"><b data-bar="l2.pct" style="width:92.69%"></b></div>
-        <p class="when">Medido <span data-fig="l2.date">2026-12-12</span></p>
+        <p>Convierte la pieza en una malla de triángulos limpia que puedes ver o exportar: <b><span data-fig="l2.pass">1,297</span> de <span data-fig="l2.total">1,381</span></b> piezas.</p>
+        <p class="not">No revisa qué tan parecida es la malla a la forma real. 48 piezas aprobadas omitieron parte de su geometría, y 740 dependen de uniones que el lector deduce en vez de leerlas (medición del 2026-12-26).</p>
+        <div class="meter"><b data-bar="l2.pct" style="width:93.92%"></b></div>
+        <p class="when">Medido <span data-fig="l2.date">2026-12-26</span></p>
       </article>
       <article class="r">
         <div class="big"><span data-fig="v2.pct">91.54</span><small>%</small></div>
@@ -86,16 +86,16 @@
         <p class="when">Medido <span data-fig="exact.date">2026-12-25</span></p>
       </article>
       <article class="r research">
-        <div class="big"><span data-fig="l3.decoded">14</span><small> de <span data-fig="l3.total">23</span></small></div>
+        <div class="big"><span data-fig="l3.decoded">20</span><small> de <span data-fig="l3.total">23</span></small></div>
         <h3>Tipos de formas entendidos</h3>
-        <p>CATIA guarda la geometría en 23 tipos de registros. <span data-fig="l3.decoded">14</span> están decodificados, <span data-fig="l3.negative">3</span> se descartaron con evidencia y <span data-fig="l3.open">6</span> siguen abiertos.</p>
+        <p>CATIA guarda la geometría en 23 tipos de registros. <span data-fig="l3.decoded">20</span> están decodificados, <span data-fig="l3.negative">2</span> se descartaron con evidencia y <span data-fig="l3.open">1</span> sigue abierto.</p>
         <p class="not">Los cilindros, conos y esferas se reconocen a partir de los triángulos que guarda CATIA, no se leen como registros exactos.</p>
-        <p class="when">Cerrado el 2026-11-18</p>
+        <p class="when">Medido el 2026-12-26</p>
       </article>
     </div>
     <div class="panel honest">
       <h2>Dónde se queda corto</h2>
-      <p class="lede"><b><span data-fig="l2.fail">101</span> piezas no dan malla.</b> En la medición del 2026-12-12, 48 de ellas no tienen ninguna superficie, así que lo máximo que esta prueba puede alcanzar hoy es 1,333 de 1,381 (96.52%).
+      <p class="lede"><b><span data-fig="l2.fail">84</span> piezas fallan (83 sin malla y 1 por triángulo degenerado).</b> En la medición del 2026-12-26, 48 de ellas no tienen ninguna superficie, así que lo máximo que esta prueba puede alcanzar hoy es 1,333 de 1,381 (96.52%).
       Lograr las mismas superficies que CATIA en el modelo de referencia TR-1700 todavía está lejos: 0 de 9 archivos cumplen el objetivo, y la meta es 5 de 9 (2026-12-21).
       Los archivos R18 aprueban 48.3%, y todavía no hay archivos de prueba de R33 a R35.</p>
     </div>
@@ -108,14 +108,14 @@
   </section>
 
   <h2 class="section" id="by-version">Por versión de CATIA</h2>
-  <p class="section-sub">Cómo sale la prueba de 3D en cada versión de CATIA, según la medición aceptada <code>20261212T020324Z-9a461f</code> (2026-12-12). "Geometría omitida" significa que la pieza dio malla pero dejó fuera formas que el lector no pudo leer; "Uniones deducidas" significa que depende de aristas que el lector deduce en vez de leerlas. La columna "Se ven en 3D" suma 1,280.</p>
+  <p class="section-sub">Cómo sale la prueba de 3D en cada versión de CATIA, según la medición aceptada <code>20261226T015858Z-7b6820</code> (2026-12-26). "Geometría omitida" significa que la pieza dio malla pero dejó fuera formas que el lector no pudo leer; "Uniones deducidas" significa que depende de aristas que el lector deduce en vez de leerlas. La columna "Se ven en 3D" suma 1,297.</p>
   <div class="table-wrap">
     <table class="plain" id="l2-versions">
       <thead><tr><th scope="col">Versión de CATIA</th><th scope="col">Piezas</th><th scope="col">Se ven en 3D</th><th scope="col">Limpias</th><th scope="col">Geometría omitida</th><th scope="col">Uniones deducidas</th><th scope="col">Ambas</th><th scope="col">Sin malla</th></tr></thead>
       <tbody>
-        <tr><td>R19–R21</td><td>948</td><td>932 (98.3%)</td><td>238</td><td>3</td><td>631</td><td>60</td><td>16</td></tr>
+        <tr><td>R19–R21</td><td>948</td><td>934 (98.5%)</td><td>243</td><td>0</td><td>644</td><td>47</td><td>14</td></tr>
         <tr><td>R15–R18</td><td>158</td><td>127 (80.4%)</td><td>101</td><td>0</td><td>26</td><td>0</td><td>31</td></tr>
-        <tr><td>No CNEXTINFOS marker (sin versión registrada; 154 traen marcas antiguas V5R8–R14)</td><td>240</td><td>188 (78.3%)</td><td>151</td><td>22</td><td>15</td><td>0</td><td>52</td></tr>
+        <tr><td>No CNEXTINFOS marker (sin versión registrada; 154 traen marcas antiguas V5R8–R14)</td><td>240</td><td>203 (84.6%)</td><td>187</td><td>1</td><td>15</td><td>0</td><td>37</td></tr>
         <tr><td>R23–R24</td><td>30</td><td>28 (93.3%)</td><td>22</td><td>0</td><td>6</td><td>0</td><td>2</td></tr>
         <tr><td>R25+ (R25, R26, R28, R32)</td><td>5</td><td>5 (100%)</td><td>3</td><td>0</td><td>2</td><td>0</td><td>0</td></tr>
       </tbody>

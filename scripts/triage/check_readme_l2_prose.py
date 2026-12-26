@@ -29,7 +29,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-RUN_ID = "20261212T020324Z-9a461f"
+RUN_ID = "20261226T015858Z-7b6820"
 REPORT = ROOT / "fitness" / "reports" / f"{RUN_ID}.json"
 
 RESULTS = "docs/results.md"

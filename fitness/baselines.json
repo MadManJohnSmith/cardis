@@ -9,42 +9,42 @@
       "count": 1745,
       "total": 1751,
       "pct": "99.66",
-      "measured": "2026-12-12",
+      "measured": "2026-12-26",
       "status": "current",
       "source": {
         "kind": "fitness-row",
-        "run_id": "20261212T020324Z-9a461f",
-        "path": "fitness/reports/20261212T020324Z-9a461f.json"
+        "run_id": "20261226T015858Z-7b6820",
+        "path": "fitness/reports/20261226T015858Z-7b6820.json"
       }
     },
     {
       "id": "L2-dev",
       "metric": "L2",
       "label": "L2 geometry-sanity, Dev",
-      "count": 1280,
+      "count": 1297,
       "total": 1381,
-      "pct": "92.69",
-      "measured": "2026-12-12",
+      "pct": "93.92",
+      "measured": "2026-12-26",
       "status": "current",
       "source": {
         "kind": "fitness-row",
-        "run_id": "20261212T020324Z-9a461f",
-        "path": "fitness/reports/20261212T020324Z-9a461f.json"
+        "run_id": "20261226T015858Z-7b6820",
+        "path": "fitness/reports/20261226T015858Z-7b6820.json"
       }
     },
     {
       "id": "L3-decoded",
       "metric": "L3",
       "label": "L3 construct coverage, decoded of frozen constructs",
-      "count": 14,
+      "count": 20,
       "total": 23,
       "pct": null,
-      "measured": "2026-12-12",
+      "measured": "2026-12-26",
       "status": "current",
       "source": {
         "kind": "fitness-row",
-        "run_id": "20261212T020324Z-9a461f",
-        "path": "fitness/reports/20261212T020324Z-9a461f.json"
+        "run_id": "20261226T015858Z-7b6820",
+        "path": "fitness/reports/20261226T015858Z-7b6820.json"
       }
     },
     {

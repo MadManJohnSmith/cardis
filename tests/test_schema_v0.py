@@ -43,7 +43,7 @@ def test_valid_report_accepts() -> None:
 def test_committed_fitness_reports_validate_additively() -> None:
     root = Path(__file__).resolve().parents[1]
     reports = sorted((root / "fitness" / "reports").glob("*.json"))
-    assert len(reports) == 45
+    assert len(reports) == 46
     schema = load_schema("fitness-report-v0")
     for report_path in reports:
         validate(json.loads(report_path.read_text(encoding="utf-8")), schema)
