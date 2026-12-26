@@ -50,15 +50,15 @@
         <p>Opens the file and reads its name, CATIA version, units and what it contains: <b><span data-fig="l1.clean">1,745</span> of <span data-fig="l1.total">1,751</span></b> test files.</p>
         <p class="not">Reading the details does not mean the 3D shape can be shown.</p>
         <div class="meter"><b data-bar="l1.pct" style="width:99.66%"></b></div>
-        <p class="when">Measured <span data-fig="l1.date">2026-12-12</span></p>
+        <p class="when">Measured <span data-fig="l1.date">2026-12-26</span></p>
       </article>
       <article class="r">
-        <div class="big"><span data-fig="l2.pct">92.69</span><small>%</small></div>
+        <div class="big"><span data-fig="l2.pct">93.92</span><small>%</small></div>
         <h3>Shows the part in 3D</h3>
-        <p>Turns the part into a clean triangle mesh you can view or export: <b><span data-fig="l2.pass">1,280</span> of <span data-fig="l2.total">1,381</span></b> parts.</p>
-        <p class="not">It does not check how close the mesh is to the real shape. 85 passing parts skipped some geometry, and 740 rely on joins the parser works out instead of reading them (run of 2026-12-12).</p>
-        <div class="meter"><b data-bar="l2.pct" style="width:92.69%"></b></div>
-        <p class="when">Measured <span data-fig="l2.date">2026-12-12</span></p>
+        <p>Turns the part into a clean triangle mesh you can view or export: <b><span data-fig="l2.pass">1,297</span> of <span data-fig="l2.total">1,381</span></b> parts.</p>
+        <p class="not">It does not check how close the mesh is to the real shape. 48 passing parts skipped some geometry, and 740 rely on joins the parser works out instead of reading them (run of 2026-12-26).</p>
+        <div class="meter"><b data-bar="l2.pct" style="width:93.92%"></b></div>
+        <p class="when">Measured <span data-fig="l2.date">2026-12-26</span></p>
       </article>
       <article class="r">
         <div class="big"><span data-fig="v2.pct">91.54</span><small>%</small></div>
@@ -85,16 +85,16 @@
         <p class="when">Measured <span data-fig="exact.date">2026-12-25</span></p>
       </article>
       <article class="r research">
-        <div class="big"><span data-fig="l3.decoded">14</span><small> of <span data-fig="l3.total">23</span></small></div>
+        <div class="big"><span data-fig="l3.decoded">20</span><small> of <span data-fig="l3.total">23</span></small></div>
         <h3>Kinds of shapes understood</h3>
-        <p>CATIA stores geometry as 23 kinds of records. <span data-fig="l3.decoded">14</span> are decoded, <span data-fig="l3.negative">3</span> are ruled out with evidence, and <span data-fig="l3.open">6</span> are still open.</p>
+        <p>CATIA stores geometry as 23 kinds of records. <span data-fig="l3.decoded">20</span> are decoded, <span data-fig="l3.negative">2</span> are ruled out with evidence, and <span data-fig="l3.open">1</span> is still open.</p>
         <p class="not">Cylinders, cones and spheres are recognized from CATIA's stored triangles, not read as exact records.</p>
-        <p class="when">Closed out 2026-11-18</p>
+        <p class="when">Measured 2026-12-26</p>
       </article>
     </div>
     <div class="panel honest">
       <h2>Where it falls short</h2>
-      <p class="lede"><b><span data-fig="l2.fail">101</span> parts give no mesh.</b> In the 2026-12-12 run, 48 of them hold no surface at all, so the most this test can reach today is 1,333 of 1,381 (96.52%).
+      <p class="lede"><b><span data-fig="l2.fail">84</span> parts fail (83 give no mesh, 1 has a degenerate triangle).</b> In the 2026-12-26 run, 48 of them hold no surface at all, so the most this test can reach today is 1,333 of 1,381 (96.52%).
       Matching CATIA's own surfaces on the TR-1700 reference model is still far off: 0 of 9 files pass the target, where the goal is 5 of 9 (2026-12-21).
       R18 files pass 48.3%, and there are no test files yet from R33 to R35.</p>
     </div>
@@ -107,14 +107,14 @@
   </section>
 
   <h2 class="section" id="by-version">By CATIA version</h2>
-  <p class="section-sub">How the 3D test goes for each CATIA release, from the accepted run <code>20261212T020324Z-9a461f</code> (2026-12-12). "Some geometry skipped" means the part gave a mesh but left out shapes the parser could not read; "Joins worked out" means it relies on edges the parser infers instead of reading them. The "Shown in 3D" column sums to 1,280.</p>
+  <p class="section-sub">How the 3D test goes for each CATIA release, from the accepted run <code>20261226T015858Z-7b6820</code> (2026-12-26). "Some geometry skipped" means the part gave a mesh but left out shapes the parser could not read; "Joins worked out" means it relies on edges the parser infers instead of reading them. The "Shown in 3D" column sums to 1,297.</p>
   <div class="table-wrap">
     <table class="plain" id="l2-versions">
       <thead><tr><th scope="col">CATIA version</th><th scope="col">Parts</th><th scope="col">Shown in 3D</th><th scope="col">Clean</th><th scope="col">Some geometry skipped</th><th scope="col">Joins worked out</th><th scope="col">Both</th><th scope="col">No mesh</th></tr></thead>
       <tbody>
-        <tr><td>R19–R21</td><td>948</td><td>932 (98.3%)</td><td>238</td><td>3</td><td>631</td><td>60</td><td>16</td></tr>
+        <tr><td>R19–R21</td><td>948</td><td>934 (98.5%)</td><td>243</td><td>0</td><td>644</td><td>47</td><td>14</td></tr>
         <tr><td>R15–R18</td><td>158</td><td>127 (80.4%)</td><td>101</td><td>0</td><td>26</td><td>0</td><td>31</td></tr>
-        <tr><td>No CNEXTINFOS marker (no release recorded; 154 carry older V5R8–R14 tokens)</td><td>240</td><td>188 (78.3%)</td><td>151</td><td>22</td><td>15</td><td>0</td><td>52</td></tr>
+        <tr><td>No CNEXTINFOS marker (no release recorded; 154 carry older V5R8–R14 tokens)</td><td>240</td><td>203 (84.6%)</td><td>187</td><td>1</td><td>15</td><td>0</td><td>37</td></tr>
         <tr><td>R23–R24</td><td>30</td><td>28 (93.3%)</td><td>22</td><td>0</td><td>6</td><td>0</td><td>2</td></tr>
         <tr><td>R25+ (R25, R26, R28, R32)</td><td>5</td><td>5 (100%)</td><td>3</td><td>0</td><td>2</td><td>0</td><td>0</td></tr>
       </tbody>

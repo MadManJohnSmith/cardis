@@ -11,18 +11,18 @@ to the committed evidence behind it.
 
 | Capability | Result | Measured | Evidence |
 |---|---|---|---|
-| **L1** metadata and containers (`catpart-inspect`) | **1,745/1,751** Dev files (99.66%) · held-out **73/73** | run `20261212T020324Z-9a461f`, 2026-12-12 | [format docs](format/README.md) |
-| **L2** mesh export (`catpart-export`, binary PLY) | **1,280/1,381** Dev parts (92.69%) · held-out **61/61** | run `20261212T020324Z-9a461f`, 2026-12-12 | [run note](evidence/2026-12-11-l2-full-xyz-run.md) |
+| **L1** metadata and containers (`catpart-inspect`) | **1,745/1,751** Dev files (99.66%) · held-out **73/73** | run `20261226T015858Z-7b6820`, 2026-12-26 | [format docs](format/README.md) |
+| **L2** mesh export (`catpart-export`, binary PLY) | **1,297/1,381** Dev parts (93.92%) · held-out **61/61** | run `20261226T015858Z-7b6820`, 2026-12-26 | [run note](evidence/2026-12-11-l2-full-xyz-run.md) |
 | **L2** on never-seen parts (held-out v2, 26 owners) | **292/319 (91.54%)** | run `20261129T180334Z-7897bb`, 2026-11-29 | [held-out v2](design/heldout-v2.md) |
 | **Python ≡ Rust ≡ WASM** parity | native Rust **3,266/3,266**, browser WASM **1,442/1,442** parts. A WASM build of `main` matches Python on **1,381/1,381** Dev parts on 2026-12-25. On 2026-12-21 it was 1,376, and the other 5 had a different `triangle_count` ([#1141](https://github.com/MadManJohnSmith/cardis/issues/1141)). The viewer on the site is that build ([#1309](https://github.com/MadManJohnSmith/cardis/issues/1309)) | `93760ce`, 2026-11-29; `b22f1561`, 2026-12-25 | [parity](evidence/2026-11-29-phase3-dup-pin-ablation.md#3-parity-on-the-full-corpus-agentvm2) · [rows of 2026-12-25](evidence/data/wasm-parity-b22f1561-dev.csv), [rows of 2026-12-23](evidence/data/wasm-parity-8fbe223d-dev.csv), [rows of 2026-12-21](evidence/data/wasm-parity-2026-12-21-dev.csv) (they compare the triangle arrays; [dyn-829](evidence/2026-12-15-dyn-829-n603-polyline-display.md#parity) found that the count differs) |
-| **L3** B-rep construct coverage | **23/23** classes resolved: 14 decoded · 3 negative · 6 open | Phase 7 close, 2026-11-18 | [close-out](evidence/2026-11-18-phase7-close.md) |
+| **L3** B-rep construct coverage | **23/23** classes resolved: 20 decoded · 2 negative · 1 open | run `20261226T015858Z-7b6820`, 2026-12-26 | [close-out](evidence/2026-11-18-phase7-close.md) |
 | **Exact STEP solids** (research, opt-in) | **1,028/1,381** Dev parts (74.44%) | dyn-939, 2026-12-25 | [progress](exact-step-progress.md) |
 | **CATIA face fidelity** on TR-1700 (Issue #83) | **0/9** STEP files above 50% matched faces (target 5/9) | dyn-859, 2026-12-21 | [note](evidence/2026-12-21-dyn-859-n502-issue83-rerun.md) |
 
 **How to read these numbers**
 
 - **L2 is a sanity gate, not geometric fidelity.** A pass means the part
-  produced a non-empty manifold mesh. 85 passing Dev parts declined geometry
+  produced a non-empty manifold mesh. 48 passing Dev parts declined geometry
   and 740 depend on the `dup-pin` inference;
   see [What an L2 pass means](#what-an-l2-pass-means-quality-breakdown).
 - **Exact STEP is a separate research track.** The per-part Rule 3 volume
@@ -124,8 +124,11 @@ The other parts gained were not
 traced to one change. The part lost has a sheet apart from the solid, which the
 older mesh did not have ([#1204](https://github.com/MadManJohnSmith/cardis/issues/1204)).
 
-**L2 after run `20261212T020324Z-9a461f`.** Four changes merged on 2026-12-21,
-each compared over the 1,381 Dev parts with no part lost:
+**Accepted run `20261226T015858Z-7b6820` (2026-12-26).** Measured on `main` at
+`17a83881` (Dev + held-out v1; held-out v2 untouched). Compared with
+`20261212T020324Z-9a461f`, L2 Dev rose from 1,280 to **1,297/1,381 (93.92%)**
+(+17 gained, 0 lost; held-out **61/61**), including the four 2026-12-21 changes
+below and later merges:
 
 | Change | L2 | Comparison |
 |---|---:|---|
@@ -134,35 +137,43 @@ each compared over the 1,381 Dev parts with no part lost:
 | Early-V5 record chain ([N-220](evidence/2026-12-21-c810-early-brep.md)) | +8 | [rows](evidence/data/ab-ca60870-54bda46-all-dev.csv) |
 | `0xf1` fillets of kind 2 ([dyn-862](evidence/2026-12-21-dyn-862-n250-f1-kind2-route.md)) | +1 | [rows](evidence/data/ab-609dbd3-f68b228-all-dev.csv) |
 
-1,293 parts pass in the last of them. The published rate stays 1,280/1,381
-until the owner's fitness run accepts a new row.
+The run also records two reported, non-gating fields for the first time in an
+accepted row:
+
+- **L2 coverage proxy (#78):** Dev `parts=1,297`, `unmeasured=0`,
+  `area_mm2_sum=188,166,791,896.29865`, **`area_density_sum=1366.237042`**,
+  `area_density_median=1.013143`, `used_vertex_fraction_median=1.0`
+  (held-out `parts=61`, `area_density_sum=75.729489`).
+- **Round-trip byte identity (#891):** Dev **1,496/1,751 (85.44%)**,
+  `differs=0`, `refused=255` (`geometry-stream` 149, `tail-catalog` 100,
+  `header` 6); held-out **73/73 (100.00%)**.
 
 
 ## What an L2 pass means: quality breakdown
 
 *Dev, 1,381 parts*
 
-In the current tree every L2 failure is a part with **no mesh at all**: the
-exporter refuses any record that would break the manifold check and filters
-degenerate members, so the manifold and degenerate checks never fail. An L2
+In the current tree 83 of the 84 L2 failures are parts with **no mesh at all**
+and 1 (`bad44bdf52f5`, `PalmDown5motors2.CATPart`) fails `degenerate-triangles`
+(1 skipped degenerate facet). An L2
 pass therefore means "the part produced a non-empty mesh"; it does not
 measure completeness or distance to the real geometry. Classes are exclusive
 (each part counted once). L2 status and quality categories come from accepted
-run `20261212T020324Z-9a461f`; loss and inference come from the export
+run `20261226T015858Z-7b6820`; loss and inference come from the export
 summary's `quality` block on the same `src/`, the same definition the
 viewer's badge uses.
 
 | Class | Parts | Share |
 |---|---:|---:|
-| Pass, `quality` complete: nothing declined, nothing inferred | 515 | 37.3% |
-| Pass, declined geometry only | 25 | 1.8% |
-| Pass, `dup-pin` inferred welds only | 680 | 49.2% |
-| Pass, declined geometry **and** `dup-pin` welds | 60 | 4.3% |
-| Fail, no mesh (`empty-mesh` 72, `missing-geometry-store` 19, `empty-geometry-store` 10) | 101 | 7.3% |
+| Pass, `quality` complete: nothing declined, nothing inferred | 556 | 40.3% |
+| Pass, declined geometry only | 1 | 0.1% |
+| Pass, `dup-pin` inferred welds only | 693 | 50.2% |
+| Pass, declined geometry **and** `dup-pin` welds | 47 | 3.4% |
+| Fail (`empty-mesh` 54, `empty-geometry-store` 16, `missing-geometry-store` 13, `degenerate-triangles` 1) | 84 | 6.1% |
 | **Total** | **1,381** | 100% |
 
-Overlapping views of the same rows: 85 passing parts declined geometry
-(25 + 60) and 740 rely on `dup-pin` welds (680 + 60).
+Overlapping views of the same rows: 48 passing parts declined geometry
+(1 + 47) and 740 rely on `dup-pin` welds (693 + 47).
 
 **Two counts, two definitions.** The 85 are parts whose `quality` block names
 any declined unit, including curve-entry loops with no coordinates and refused
@@ -210,12 +221,12 @@ measured adopters. Dodge Challenger is an `invalid-oracle` and is not scored
 
 | Version | Parts | Pass | Pass % | Clean | Declined only | `dup-pin` only | Declined + `dup-pin` | No mesh |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| R19–R21 | 948 | 932 | 98.3% | 238 | 3 | 631 | 60 | 16 |
+| R19–R21 | 948 | 934 | 98.5% | 243 | 0 | 644 | 47 | 14 |
 | R15–R18 | 158 | 127 | 80.4% | 101 | 0 | 26 | 0 | 31 |
-| No CNEXTINFOS marker (154 carry pre-R15 V5R8–R14 tokens) | 240 | 188 | 78.3% | 151 | 22 | 15 | 0 | 52 |
+| No CNEXTINFOS marker (154 carry pre-R15 V5R8–R14 tokens) | 240 | 203 | 84.6% | 187 | 1 | 15 | 0 | 37 |
 | R23–R24 | 30 | 28 | 93.3% | 22 | 0 | 6 | 0 | 2 |
 | R25+ (R25, R26, R28, R32) | 5 | 5 | 100% | 3 | 0 | 2 | 0 | 0 |
-| **All** | **1,381** | **1,280** | **92.69%** | **515** | **25** | **680** | **60** | **101** |
+| **All** | **1,381** | **1,297** | **93.92%** | **556** | **1** | **693** | **47** | **84** |
 
 **Version blind spot:** modern releases are barely represented. R25–R32 total
 **5 parts (6 files) in Dev and none in held-out**, and there is **no coverage
@@ -263,7 +274,7 @@ their bytes.
 - The L2 population is parts-only: sampled products carry no geometry stores
   (0/37, documented negative,
   [geometry payloads](evidence/2026-11-08-geometry-payloads.md)).
-- Of the 101 failing Dev parts, 48 are documented negatives: 44 hold only
+- Of the 84 failing Dev parts, 48 are documented negatives: 44 hold only
   unbounded reference planes (no surface to mesh) and 4 are non-CATPart stubs.
   The honest Dev ceiling under the current definition is therefore
   1,333/1,381 = 96.52%, a measured ceiling, not a result, and the denominator
@@ -312,7 +323,7 @@ terminal-scope statement is [ADR-0004](adr/0004-terminal-state-web-viewer.md).
   [v1.0 release notes](releases/v1.0.md)).
 - **Metrology and tolerances.** An L2 pass certifies a non-empty manifold
   mesh, never surface completeness or distance to the real geometry.
-  85 passing Dev parts declined geometry and 740 depend on the `dup-pin`
+  48 passing Dev parts declined geometry and 740 depend on the `dup-pin`
   inference; only two parts have a valid external reference. Always read the
   export summary's `quality` block and warnings.
 - **Files whose payload holds no meshable content.** Phase 4 byte-closed the
@@ -322,14 +333,14 @@ terminal-scope statement is [ADR-0004](adr/0004-terminal-state-web-viewer.md).
   geometry the payload does not hold ([ROADMAP](ROADMAP.md),
   [v1.0 release notes](releases/v1.0.md)).
 - **Reading the L3 headline as decoded geometry.** 23/23 is construct
-  coverage (14 decoded, 3 documented-negative, 6 documented-open), not "all
+  coverage (20 decoded, 2 documented-negative, 1 documented-open), not "all
   decoded". No aggregate corpus rate exists for L3, the six opens' ceilings
   are bounds, and the L3 quadrics are fitted to CATIA's stored triangles
   rather than read as exact B-rep records
   ([L3 claims](evidence/data/br6-l3-claims.csv),
   [vocabulary provenance](agents/br6-vocabulary-provenance.md)).
 - **CATIA V5 R18, pre-R15 or R25+ files.** R18 passes 48.3%; files with no
-  version marker (154 of 240 carry only V5R8–R14 tokens) pass 78.3%; R25–R32
+  version marker (154 of 240 carry only V5R8–R14 tokens) pass 84.6%; R25–R32
   have 5 parts in Dev and the no-marker band is 0/7 in held-out v2; R33–R35
   are untested because no candidate source was found
   ([held-out v2](design/heldout-v2.md)).

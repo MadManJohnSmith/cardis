@@ -1124,6 +1124,39 @@
           "pending-merge": 0
         }
       }
+    },
+    {
+      "run_id": "20261226T015858Z-7b6820",
+      "timestamp": "2026-12-26T01:58:58Z",
+      "dev": {
+        "clean": 1745,
+        "total": 1751,
+        "pct": 99.66
+      },
+      "l2": {
+        "dev": {
+          "pass": 1297,
+          "total": 1381,
+          "pct": 93.92
+        },
+        "held-out": {
+          "pass": 61,
+          "total": 61,
+          "pct": 100.0
+        }
+      },
+      "l3": {
+        "resolved": 23,
+        "total": 23,
+        "pct": 100.0,
+        "by_outcome": {
+          "decoded": 20,
+          "documented-negative": 2,
+          "documented-open": 1,
+          "candidate": 0,
+          "pending-merge": 0
+        }
+      }
     }
   ]
 }

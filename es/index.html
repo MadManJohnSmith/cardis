@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CARDIS: abre archivos CATIA V5 sin CATIA</title>
-<meta name="cardis:translation-of" content="index.html 339f94c830f76018">
+<meta name="cardis:translation-of" content="index.html cd8dbaae4a87e143">
 <meta name="description" content="CARDIS lee archivos CATIA V5 .CATPart y .CATProduct sin CATIA. Ve piezas y ensambles en 3D en tu navegador, revisa sus detalles o exporta mallas. Libre y de código abierto.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -78,8 +78,8 @@
       </div>
       <div class="stage">
         <svg class="art" viewBox="0 0 240 128" aria-hidden="true"><g fill="none" stroke="var(--cool)" stroke-width="1.5" stroke-linejoin="round"><path d="M120 10 205 58 120 118 35 58Z"/><path d="M120 10 120 118M35 58 205 58M77.5 34 162.5 88M162.5 34 77.5 88"/></g></svg>
-        <div class="n"><span data-fig="l2.pct">92.69</span><small>%</small></div><h3>Malla construida</h3>
-        <p><span data-fig="l2.pass">1,280</span> de <span data-fig="l2.total">1,381</span> piezas se convierten en una malla de triángulos limpia. En piezas que nunca había visto: <span data-fig="v2.pass">292</span> de <span data-fig="v2.total">319</span>.</p>
+        <div class="n"><span data-fig="l2.pct">93.92</span><small>%</small></div><h3>Malla construida</h3>
+        <p><span data-fig="l2.pass">1,297</span> de <span data-fig="l2.total">1,381</span> piezas se convierten en una malla de triángulos limpia. En piezas que nunca había visto: <span data-fig="v2.pass">292</span> de <span data-fig="v2.total">319</span>.</p>
         <a href="../gallery.html">Ver exportaciones reales &rarr;</a>
       </div>
       <div class="stage">
@@ -89,7 +89,7 @@
         <a href="../exact-step.html">Seguir la investigación &rarr;</a>
       </div>
     </div>
-    <p class="note">Medido en archivos CATIA públicos. Últimas mediciones: archivos y mallas <span data-fig="l2.date">2026-12-12</span>, piezas nunca vistas <span data-fig="v2.date">2026-11-29</span>, sólidos exactos <span data-fig="exact.date">2026-12-25</span>. <a href="results.html">Todos los resultados y cómo se miden &rarr;</a></p>
+    <p class="note">Medido en archivos CATIA públicos. Últimas mediciones: archivos y mallas <span data-fig="l2.date">2026-12-26</span>, piezas nunca vistas <span data-fig="v2.date">2026-11-29</span>, sólidos exactos <span data-fig="exact.date">2026-12-25</span>. <a href="results.html">Todos los resultados y cómo se miden &rarr;</a></p>
   </section>
 
   <section aria-labelledby="see">
@@ -105,7 +105,7 @@
         <div class="mini">
           <div><b>756</b><span>archivos de pieza únicos en este ensamble</span></div>
           <div><b>0</b><span>archivos subidos: el visor funciona en tu navegador</span></div>
-          <div><b><span data-fig="l3.decoded">14</span> decodificados</b> <span>de <span data-fig="l3.total">23</span> tipos de formas guardadas; <span data-fig="l3.negative">3</span> descartados</span></div>
+          <div><b><span data-fig="l3.decoded">20</span> decodificados</b> <span>de <span data-fig="l3.total">23</span> tipos de formas guardadas; <span data-fig="l3.negative">2</span> descartados</span></div>
         </div>
         <div class="cta"><a class="btn primary" href="viewer.html?flatAssembly=../viewer/assets/s42/assembly.json">Abrir el submarino</a></div>
       </div>
@@ -196,8 +196,8 @@
     <ul class="gaps">
       <li><strong>Mallas, no geometría CAD exacta</strong>El resultado está hecho de triángulos. Los sólidos exactos son investigación: <span data-fig="exact.count">1,028</span> de <span data-fig="exact.total">1,381</span> piezas hoy.</li>
       <li><strong>No sirve para medir</strong>Una malla cuenta como aprobada cuando está limpia, aunque le falten partes. Revisa el reporte que acompaña cada exportación.</li>
-      <li><strong>Algunos archivos no tienen nada que mostrar</strong><span data-fig="l2.fail">101</span> piezas no dan malla; en la medición del 2026-12-12, 48 de ellas no contenían ninguna superficie.</li>
-      <li><strong>Algunas versiones de CATIA funcionan peor</strong>R18 aprueba 48.3%, los archivos sin marca de versión aprueban 78.3%, hay pocos archivos de R25 en adelante y ninguno de R33 a R35.</li>
+      <li><strong>Algunos archivos no tienen nada que mostrar</strong><span data-fig="l2.fail">84</span> piezas fallan (83 sin malla y 1 por triángulo degenerado); en la medición del 2026-12-26, 48 de ellas no contenían ninguna superficie.</li>
+      <li><strong>Algunas versiones de CATIA funcionan peor</strong>R18 aprueba 48.3%, los archivos sin marca de versión aprueban 84.6%, hay pocos archivos de R25 en adelante y ninguno de R33 a R35.</li>
       <li><strong>Los ensambles muestran dónde va cada pieza</strong>Cuando un archivo no dice dónde va una pieza, el visor lo indica en vez de adivinar.</li>
       <li><strong>Sin historial de diseño ni edición</strong>No se reconstruyen operaciones ni parámetros, y los archivos son de solo lectura.</li>
     </ul>

@@ -77,8 +77,8 @@
       </div>
       <div class="stage">
         <svg class="art" viewBox="0 0 240 128" aria-hidden="true"><g fill="none" stroke="var(--cool)" stroke-width="1.5" stroke-linejoin="round"><path d="M120 10 205 58 120 118 35 58Z"/><path d="M120 10 120 118M35 58 205 58M77.5 34 162.5 88M162.5 34 77.5 88"/></g></svg>
-        <div class="n"><span data-fig="l2.pct">92.69</span><small>%</small></div><h3>Mesh built</h3>
-        <p><span data-fig="l2.pass">1,280</span> of <span data-fig="l2.total">1,381</span> parts become a clean triangle mesh. On parts it had never seen: <span data-fig="v2.pass">292</span> of <span data-fig="v2.total">319</span>.</p>
+        <div class="n"><span data-fig="l2.pct">93.92</span><small>%</small></div><h3>Mesh built</h3>
+        <p><span data-fig="l2.pass">1,297</span> of <span data-fig="l2.total">1,381</span> parts become a clean triangle mesh. On parts it had never seen: <span data-fig="v2.pass">292</span> of <span data-fig="v2.total">319</span>.</p>
         <a href="gallery.html">See real exports &rarr;</a>
       </div>
       <div class="stage">
@@ -88,7 +88,7 @@
         <a href="exact-step.html">Follow the research &rarr;</a>
       </div>
     </div>
-    <p class="note">Measured on public CATIA files. Latest runs: files and meshes <span data-fig="l2.date">2026-12-12</span>, never-seen parts <span data-fig="v2.date">2026-11-29</span>, exact solids <span data-fig="exact.date">2026-12-25</span>. <a href="results.html">Every result and how it is measured &rarr;</a></p>
+    <p class="note">Measured on public CATIA files. Latest runs: files and meshes <span data-fig="l2.date">2026-12-26</span>, never-seen parts <span data-fig="v2.date">2026-11-29</span>, exact solids <span data-fig="exact.date">2026-12-25</span>. <a href="results.html">Every result and how it is measured &rarr;</a></p>
   </section>
 
   <section aria-labelledby="see">
@@ -104,7 +104,7 @@
         <div class="mini">
           <div><b>756</b><span>unique part files in this assembly</span></div>
           <div><b>0</b><span>files uploaded: the viewer runs in your browser</span></div>
-          <div><b><span data-fig="l3.decoded">14</span> decoded</b> <span>of <span data-fig="l3.total">23</span> kinds of stored shapes; <span data-fig="l3.negative">3</span> ruled out</span></div>
+          <div><b><span data-fig="l3.decoded">20</span> decoded</b> <span>of <span data-fig="l3.total">23</span> kinds of stored shapes; <span data-fig="l3.negative">2</span> ruled out</span></div>
         </div>
         <div class="cta"><a class="btn primary" href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Open the submarine</a></div>
       </div>
@@ -195,8 +195,8 @@
     <ul class="gaps">
       <li><strong>Meshes, not exact CAD geometry</strong>The output is made of triangles. Exact solids are research: <span data-fig="exact.count">1,028</span> of <span data-fig="exact.total">1,381</span> parts today.</li>
       <li><strong>Not for measuring</strong>A mesh counts as a pass when it is clean, even if parts are missing. Check the report that comes with each export.</li>
-      <li><strong>Some files have nothing to show</strong><span data-fig="l2.fail">101</span> parts give no mesh; in the 2026-12-12 run, 48 of them contained no surface at all.</li>
-      <li><strong>Some CATIA versions work less well</strong>R18 passes 48.3%, files with no version marker pass 78.3%, there are few files from R25 on, and none from R33–R35.</li>
+      <li><strong>Some files have nothing to show</strong><span data-fig="l2.fail">84</span> parts fail (83 give no mesh, 1 has a degenerate triangle); in the 2026-12-26 run, 48 of them contained no surface at all.</li>
+      <li><strong>Some CATIA versions work less well</strong>R18 passes 48.3%, files with no version marker pass 84.6%, there are few files from R25 on, and none from R33–R35.</li>
       <li><strong>Assemblies show where parts go</strong>When a file does not say where a part goes, the viewer says so instead of guessing.</li>
       <li><strong>No design history or editing</strong>Features and parameters are not rebuilt, and files are read-only.</li>
     </ul>

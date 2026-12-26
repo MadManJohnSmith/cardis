@@ -43,7 +43,7 @@
     <li><b>2026-11-13</b><span>Mesh work closed its first phase at the 74.80% target, the most that was measurable then.</span></li>
     <li><b>2026-11-18</b><span>The planned phases closed at version 1.0, with the browser viewer and assemblies working.</span></li>
     <li><b>2026-11-29</b><span>Tested once on 319 parts it had never seen: 292 passed.</span></li>
-    <li><b>2026-12-12</b><span>Latest accepted run: <span data-fig="l2.pass">1,280</span> of <span data-fig="l2.total">1,381</span> parts become a mesh, with no part lost.</span></li>
+    <li><b>2026-12-12</b><span>Accepted run: 1,280 of 1,381 parts become a mesh, with no part lost.</span></li>
     <li><b>2026-12-13</b><span>Exact solids, a research track, reach 609 of 1,381 parts.</span></li>
     <li><b>2026-12-21</b><span>The part that took longest, almost six minutes, now exports in 15 seconds with the same mesh.</span></li>
     <li><b>2026-12-22</b><span>Exact solids reach 739 of 1,381 parts, more than half for the first time.</span></li>
@@ -51,11 +51,12 @@
     <li><b>2026-12-23</b><span>Exact solids reach 886 of 1,381 parts, and 938 the same day.</span></li>
     <li><b>2026-12-24</b><span>Exact solids reach 962 of 1,381 parts.</span></li>
     <li><b>2026-12-25</b><span>Exact solids reach 1,028 of 1,381 parts.</span></li>
+    <li><b>2026-12-26</b><span>Latest accepted run: <span data-fig="l2.pass">1,297</span> of <span data-fig="l2.total">1,381</span> parts become a mesh (+17, 0 lost), and 20 of 23 shape kinds are decoded.</span></li>
   </ol>
 
   <div class="panel">
     <h2>Parts turned into a mesh, run by run</h2>
-    <p class="lede">Covers the accepted L2 runs, 2026-11-10 to 2026-12-12.</p>
+    <p class="lede">Covers the accepted L2 runs, 2026-11-10 to 2026-12-26.</p>
     <p class="lede">Only accepted runs count: a run is accepted when it loses no part. A pass means the part gave a clean,
     non-empty mesh; it does not measure how close the mesh is to the real geometry. Held-out parts are never used to tune the decoder.</p>
     <div class="legend">
@@ -72,7 +73,7 @@
   <p class="lede">The historical #34 grind reached 90.44% (1,249/1,381) on the 2026-11-29 accepted run, after W28 added
     the face-GP extra-variant records (+2 parts, 13 parts changed, 0 pass&rarr;fail) to the W26 compact see-body route (+80 parts) on top of the 2026-11-23/24 close-out (unified 4-bit facet law and the W3/W15 exact-surface
     route; Submarino 98.02% = 742/757). The 2026-11-22 marathon added multi-region composite reads (Submarino 58.92% &rarr; 92.87%), and Phase 4 closed at 74.80%
-    on 2026-11-13, three days after the 2026-11-10 baseline. The latest accepted run, <code>20261212T020324Z-9a461f</code>, is now at 92.69% (1,280/1,381 Dev) and 61/61 held-out, with 31 Dev gains, 4 held-out gains and no losses; beside the raw rate, adjusted (documented negatives credited) is 96.16% (1,328/1,381 Dev) for L2 and 100.00% (1,751/1,751) for L1. Every entry below is a merged commit or a measured fitness pass — analyses that failed are recorded as refutations, not
+    on 2026-11-13, three days after the 2026-11-10 baseline. The latest accepted run, <code>20261226T015858Z-7b6820</code>, is now at 93.92% (1,297/1,381 Dev) and 61/61 held-out, with 17 Dev gains and no losses vs <code>20261212T020324Z-9a461f</code> (and 20 decoded of 23 L3 shape kinds); beside the raw rate, adjusted (documented negatives credited) is 97.39% (1,345/1,381 Dev) for L2 and 100.00% (1,751/1,751) for L1. Every entry below is a merged commit or a measured fitness pass — analyses that failed are recorded as refutations, not
     smoothed away. Corrections are dated, never massaged.</p>
   <div class="tl" id="tl"></div>
 
