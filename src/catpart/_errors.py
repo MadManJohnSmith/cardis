@@ -47,6 +47,12 @@ ERROR_INTERNAL = "internal-error"
 #: Expected outer container magic of CATIA V5 .CATPart/.CATProduct files.
 CATIA_V5_MAGIC = "V5_CFV2"
 
+#: Plain-language default detail for ``missing-geometry-store`` CLI errors.
+MISSING_GEOMETRY_STORE_DETAIL = (
+    "no supported geometry store was found in this file; "
+    "check the file with cardis-inspect or cardis-describe"
+)
+
 
 class CatiaHeaderValidationError(NotACatiaContainerError):
     """Raised by shared ``V5_CFV2`` header validation on non-CATIA inputs.

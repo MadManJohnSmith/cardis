@@ -134,6 +134,7 @@ def test_port_fidelity_fixture_mode(tmp_path: Path) -> None:
     assert l2_refusals, "the fixture run never exercised the L2 fail-closed path"
     known_classes = {
         "missing-geometry-store",
+        "not-a-catia-container",
         "undecoded-variant",
         # The W8 signature law (unclassified.py/unclassified.rs): the
         # geometry-empty-body fixture's named class, both engines.

@@ -64,9 +64,11 @@ from pathlib import Path
 from catpart._errors import (
     CATIA_V5_MAGIC,
     ERROR_FITNESS,
+    ERROR_MISSING_GEOMETRY_STORE,
     ERROR_NOT_CATIA,
     ERROR_UNREADABLE_FILE,
     EXIT_OK,
+    MISSING_GEOMETRY_STORE_DETAIL,
     emit_error,
     validate_catia_file,
 )
@@ -304,13 +306,22 @@ def main_export(argv: list[str] | None = None) -> int:
     try:
         summary = build_export(args.file, out_path)
     except ExportError as exc:
+        if exc.error_class == ERROR_MISSING_GEOMETRY_STORE:
+            return emit_error(
+                prog,
+                exc.error_class,
+                MISSING_GEOMETRY_STORE_DETAIL,
+                json_output=True,
+                debug=args.debug,
+                debug_detail=exc.detail,
+            )
         return emit_error(
             prog,
             exc.error_class,
             exc.detail,
             json_output=True,
             debug=args.debug,
-            debug_detail=exc.debug_detail,
+            debug_detail=getattr(exc, "debug_detail", None),
         )
     json.dump(summary, sys.stdout, indent=2)
     sys.stdout.write("\n")

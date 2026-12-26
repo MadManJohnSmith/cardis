@@ -691,7 +691,7 @@ def run_fixture_mode(csv_path: Path, note_path: Path, timeout: float, port_bin: 
     """Generate the A2 fixtures in-process, run both seams, diff (§4)."""
     gen = load_fixtures_gen()
     bin_path = port_bin or build_port_bin()
-    python_inspect = [resolve_python_inspect()]
+    python_inspect = [resolve_python_inspect(), "--allow-non-catia"]
     port_inspect = [str(bin_path), "inspect"]
     python_export, port_export = _export_commands(bin_path)
     fixtures_dir = csv_path.parent / "fidelity-fixtures"
@@ -1121,7 +1121,7 @@ def run_corpus_mode(csv_path: Path, note_path: Path, split: str, slice_name: str
     manifest = read_manifest()
     report = load_accepted_report()
     bin_path = port_bin or build_port_bin()
-    python_inspect = [resolve_python_inspect()]
+    python_inspect = [resolve_python_inspect(), "--allow-non-catia"]
     port_inspect = [str(bin_path), "inspect"]
     python_export, port_export = _export_commands(bin_path)
     rows = manifest

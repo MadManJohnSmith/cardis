@@ -62,7 +62,7 @@
 //! no ``suboptimal_flops`` allow (the V0 lint policy, ``lib.rs``).
 
 use std::collections::BTreeMap;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::process::ExitCode;
 
 use port::geometry::errors::ExportError;
@@ -119,11 +119,41 @@ fn run_inspect(path: &str) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// The twin of ``catpart.cli.main_export`` + ``build_export``: the
-/// classified decode (the PLY is written only after the whole store
-/// decodes — failures leave no partial output), then the summary JSON
-/// on stdout.
+/// The twin of ``catpart.cli.main_export`` + ``build_export``: validate the
+/// outer 32-byte ``V5_CFV2`` header first (emitting ``not-a-catia-container``
+/// on non-CATIA inputs), then run the classified decode (the PLY is written
+/// only after the whole store decodes — failures leave no partial output),
+/// then print the summary JSON on stdout.
 fn run_export(path: &str, out_path: &str) -> ExitCode {
+    let mut file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(err) => {
+            return emit_classified("unreadable-file", &format!("cannot read {path}: {err}"));
+        }
+    };
+    let mut head = [0u8; 32];
+    let mut read_len = 0usize;
+    while read_len < head.len() {
+        match file.read(&mut head[read_len..]) {
+            Ok(0) => break,
+            Ok(n) => read_len += n,
+            Err(err) => {
+                return emit_classified("unreadable-file", &format!("cannot read {path}: {err}"));
+            }
+        }
+    }
+    if read_len < 32 {
+        return emit_classified(
+            "not-a-catia-container",
+            &format!("not a CATIA V5 container: header needs 32 bytes, got {read_len}"),
+        );
+    }
+    if &head[..8] != b"V5_CFV2\0" {
+        return emit_classified(
+            "not-a-catia-container",
+            "not a CATIA V5 container: file does not start with a valid CATIA V5 header",
+        );
+    }
     match build_export(path, out_path) {
         Ok(summary) => {
             let stdout = std::io::stdout().lock();
