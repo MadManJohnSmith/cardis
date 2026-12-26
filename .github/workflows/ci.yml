@@ -47,6 +47,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
+          cache: pip
       - name: Install pinned ruff
         # Version lives in pyproject.toml ([lint] extra): single source
         # of truth so dev machines and CI flag the same things.
@@ -62,10 +63,11 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
+          cache: pip
       - name: Install package
         run: python -m pip install -e '.[test]'
       - name: Pytest
-        run: python -m pytest -q
+        run: python -m pytest -n auto -q
 
   evidence:
     name: evidence (committed checks, no corpus)
@@ -75,6 +77,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
+          cache: pip
       - name: Install package
         run: python -m pip install -e '.[test]'
       - name: Run the registry (scripts/triage/checks.toml)
@@ -88,6 +91,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
+          cache: pip
       - name: Install package
         run: python -m pip install -e '.[test]'
       - name: Guard test (A2, #12)

@@ -30,8 +30,8 @@ fi
 echo "check: PY=$PY RUFF=$RUFF"
 echo "check: ruff check ."
 "$RUFF" check .
-echo "check: pytest -q"
-"$PY" -m pytest -q
+echo "check: pytest -n auto -q"
+"$PY" -m pytest -n auto -q
 # Evidence checks (N-934, #950): scripts/triage/checks.toml lists every
 # committed CSV checker and every scripts/triage builder that takes --check,
 # with its probe result; this runs the corpus-free green entries in parallel.
