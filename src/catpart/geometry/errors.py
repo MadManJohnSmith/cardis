@@ -63,7 +63,14 @@ class ExportError(Exception):
     the human explanation citing the evidence claim that was violated.
     """
 
-    def __init__(self, error_class: str, detail: str) -> None:
+    def __init__(
+        self,
+        error_class: str,
+        detail: str,
+        *,
+        debug_detail: str | None = None,
+    ) -> None:
         super().__init__(f"{error_class}: {detail}")
         self.error_class = error_class
         self.detail = detail
+        self.debug_detail = debug_detail

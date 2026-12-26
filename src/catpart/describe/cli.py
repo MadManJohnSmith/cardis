@@ -19,9 +19,10 @@ import json
 import sys
 from pathlib import Path
 
+from catpart._errors import ERROR_UNREADABLE_FILE, EXIT_OK, emit_error
+from catpart._prog import prog_name
 from catpart.byte_map import LAYER_STORAGE, DocumentByteMap, map_document_bytes
 from catpart.describe.describe import DescribeError, describe, to_prompt
-from catpart._prog import prog_name
 
 _TOP_ENTRIES = 5
 _TOP_BLOCKS = 5
@@ -84,46 +85,49 @@ def _byte_map_text(byte_map: DocumentByteMap, *, max_tokens: int) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     """Entry point of the describer.  Returns the process exit code."""
+    prog = prog_name("catpart-describe")
     parser = argparse.ArgumentParser(
-        prog=prog_name("catpart-describe"),
+        prog=prog,
         description=(
-            "Describe a CATIA V5 .CATPart/.CATProduct as one structured, "
-            "honest document: file facts, units, bbox/area/volume, feature "
-            "and parameter inventory, constraints, assembly instances with "
-            "poses, face-group surface families with fit residuals, exact "
-            "STEP status (with --exact) and the known unknowns of the format "
-            "with byte fractions. Default output is compact prompt text; "
-            "--json emits the full schema-validated description."
+            "Summarize a CATIA V5 .CATPart or .CATProduct file, including "
+            "file metadata, units, bounding box, surface area, volume, "
+            "features, parameters, constraints, assembly instances, and "
+            "optional exact STEP status. Prints a compact text summary by "
+            "default, or full JSON with --json."
         ),
     )
     parser.add_argument("file", type=Path, help="path to a .CATPart/.CATProduct file")
     parser.add_argument(
         "--json",
         action="store_true",
-        help="emit the full describe-v1 JSON document instead of the prompt text",
+        help="emit the full JSON description instead of the text summary",
     )
     parser.add_argument(
         "--no-mesh",
         action="store_true",
-        help="skip the tessellation/geometry sections (fast; bbox, area, volume "
-        "and face groups stay null with a reason)",
+        help="skip mesh and geometry extraction for faster output",
     )
     parser.add_argument(
         "--exact",
         action="store_true",
-        help="also attempt the exact STEP export and record valid/refusal (slow)",
+        help="also attempt exact STEP export and record the result (slower)",
     )
     parser.add_argument(
         "--max-tokens",
         type=int,
         default=1024,
-        help="token budget of the default prompt text (default: 1024)",
+        help="token budget for the default text summary (default: 1024)",
     )
     parser.add_argument(
         "--byte-map",
         action="store_true",
-        help="emit the semantic byte map of the file instead of the description "
-        "(with --json: the full spans document; otherwise a compact summary)",
+        help="emit a byte-level layout map of the file instead of the "
+        "document description",
+    )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="include internal diagnostic details in error messages",
     )
     args = parser.parse_args(argv)
     if args.max_tokens < 1:
@@ -132,19 +136,20 @@ def main(argv: list[str] | None = None) -> int:
         try:
             data = args.file.read_bytes()
         except OSError as exc:
-            error = DescribeError("unreadable-file", f"{args.file}: {exc}")
-            json.dump(
-                {"error_class": error.error_class, "detail": error.detail}, sys.stderr
+            return emit_error(
+                prog,
+                ERROR_UNREADABLE_FILE,
+                f"{args.file}: {exc}",
+                json_output=True,
+                debug=args.debug,
             )
-            sys.stderr.write("\n")
-            return 1
         byte_map = map_document_bytes(data)
         if args.json:
             json.dump(_byte_map_document(byte_map), sys.stdout, indent=2)
             sys.stdout.write("\n")
         else:
             sys.stdout.write(_byte_map_text(byte_map, max_tokens=args.max_tokens))
-        return 0
+        return EXIT_OK
     try:
         description = describe(args.file, mesh=not args.no_mesh, exact=args.exact)
         if args.json:
@@ -153,7 +158,12 @@ def main(argv: list[str] | None = None) -> int:
         else:
             sys.stdout.write(to_prompt(description, max_tokens=args.max_tokens))
     except DescribeError as exc:
-        json.dump({"error_class": exc.error_class, "detail": exc.detail}, sys.stderr)
-        sys.stderr.write("\n")
-        return 1
-    return 0
+        return emit_error(
+            prog,
+            exc.error_class,
+            exc.detail,
+            json_output=True,
+            debug=args.debug,
+            debug_detail=getattr(exc, "debug_detail", None),
+        )
+    return EXIT_OK

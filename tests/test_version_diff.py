@@ -228,10 +228,11 @@ def test_summarize_is_deterministic_and_field_only():
 
 
 def test_cli_summary_and_json(tmp_path, capsys):
+    header = b"V5_CFV2\x00" + b"\x00" * 24
     a = tmp_path / "a.CATPart"
     b = tmp_path / "b.CATPart"
-    a.write_bytes(parameter("Hole_Depth", 10.0))
-    b.write_bytes(parameter("Hole_Depth", 11.0))
+    a.write_bytes(header + parameter("Hole_Depth", 10.0))
+    b.write_bytes(header + parameter("Hole_Depth", 11.0))
     assert diff_main([str(a), str(b)]) == 0
     out = capsys.readouterr().out
     assert "Version diff of" in out

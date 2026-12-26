@@ -28,10 +28,18 @@ import json
 import sys
 from pathlib import Path
 
+from catpart._errors import (
+    ERROR_NOT_CATIA,
+    ERROR_UNREADABLE_FILE,
+    EXIT_OK,
+    emit_error,
+    validate_catia_bytes,
+)
+from catpart._prog import prog_name
 from catpart.diff.byte_attribution import ByteDiffAttribution, attribute_diff_regions
 from catpart.diff.sections import diff_sections, sections_text
 from catpart.diff.version_diff import diff_versions, summarize
-from catpart._prog import prog_name
+from catpart.header import NotACatiaContainerError
 
 _TOP_ENTRIES = 5
 
@@ -73,14 +81,13 @@ def _attribution_text(attribution: ByteDiffAttribution) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    prog = prog_name("catpart-diff")
     parser = argparse.ArgumentParser(
-        prog=prog_name("catpart-diff"),
+        prog=prog,
         description=(
-            "Compare two CATIA V5 .CATPart/.CATProduct documents and emit a "
-            "schema-versioned structured diff (version-diff-v1): features, "
-            "parameters, constraints, product instances and mesh-derived "
-            "geometric deltas, each with a confidence label, plus the "
-            "bounded unexplained-bytes regions."
+            "Compare two CATIA V5 .CATPart or .CATProduct files and report "
+            "differences in features, parameters, constraints, assembly "
+            "instances, and mesh geometry."
         ),
     )
     parser.add_argument("a", type=Path, help="path to the first document")
@@ -88,28 +95,43 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--json",
         action="store_true",
-        help="emit the full version-diff-v1 JSON document instead of the summary",
+        help="emit the full JSON diff document instead of the text summary",
     )
     parser.add_argument(
         "--byte-attribution",
         action="store_true",
-        help="also attribute the changed bytes to semantic layers "
+        help="also attribute changed bytes to file sections "
         "(adds byte_attribution to --json output and a breakdown to the summary)",
     )
     parser.add_argument(
         "--sections",
         action="store_true",
-        help="also report the document name, container table changes and the "
-        "mesh area, closure and approximate A<->B distance "
+        help="also report document name, container changes, and mesh area, "
+        "closure, and approximate distance "
         "(adds sections to --json output and lines to the summary)",
+    )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="include internal diagnostic details in error messages",
     )
     args = parser.parse_args(argv)
     try:
         a_bytes = args.a.read_bytes()
         b_bytes = args.b.read_bytes()
     except OSError as exc:
-        print(f"catpart-diff: error: {exc}", file=sys.stderr)
-        return 1
+        return emit_error(prog, ERROR_UNREADABLE_FILE, str(exc), debug=args.debug)
+    try:
+        validate_catia_bytes(a_bytes, path=args.a)
+        validate_catia_bytes(b_bytes, path=args.b)
+    except NotACatiaContainerError as exc:
+        return emit_error(
+            prog,
+            ERROR_NOT_CATIA,
+            str(exc),
+            debug=args.debug,
+            debug_detail=getattr(exc, "debug_detail", None),
+        )
     diff = diff_versions(a_bytes, b_bytes)
     attribution = (
         attribute_diff_regions(a_bytes, b_bytes) if args.byte_attribution else None
@@ -132,7 +154,7 @@ def main(argv: list[str] | None = None) -> int:
             print(_attribution_text(attribution))
         if sections is not None:
             print(sections_text(sections))
-    return 0
+    return EXIT_OK
 
 
 if __name__ == "__main__":

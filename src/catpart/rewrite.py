@@ -57,6 +57,7 @@ import os
 from pathlib import Path
 
 from catpart import containers, header, trailer
+from catpart._errors import ERROR_UNREADABLE_FILE
 from catpart.geometry import store as store_lib
 
 #: Version of the summary document :func:`rewrite_file` returns.
@@ -776,11 +777,15 @@ def rewrite_file(source: Path, output: Path) -> dict:
             raise RewriteError(ERROR_SAME_PATH, None, f"{output} is the input file")
         size = source.stat().st_size
     except OSError as exc:
-        raise RewriteError(ERROR_IO, None, str(exc)) from exc
+        raise RewriteError(ERROR_UNREADABLE_FILE, None, str(exc)) from exc
     if size == 0:
         raise RewriteError(ERROR_NOT_CATIA, STRUCT_HEADER, "empty file")
     try:
-        with open(source, "rb") as fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        fh = open(source, "rb")
+    except OSError as exc:
+        raise RewriteError(ERROR_UNREADABLE_FILE, None, str(exc)) from exc
+    try:
+        with fh, mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as data:
             plan = plan_rewrite(data)
             if plan.gaps:
                 first = plan.gaps[0]
@@ -792,11 +797,14 @@ def rewrite_file(source: Path, output: Path) -> dict:
                     summary=plan.summary(),
                 )
             input_digest = hashlib.sha256(data).hexdigest()
-            with open(output, "wb") as out:
-                output_digest = _write(plan, data, out).hexdigest()
+            try:
+                with open(output, "wb") as out:
+                    output_digest = _write(plan, data, out).hexdigest()
+            except OSError as exc:
+                raise RewriteError(ERROR_IO, None, str(exc)) from exc
             differing = first_difference(plan, data)
     except OSError as exc:
-        raise RewriteError(ERROR_IO, None, str(exc)) from exc
+        raise RewriteError(ERROR_UNREADABLE_FILE, None, str(exc)) from exc
     summary = {
         "schema_version": REWRITE_SCHEMA_VERSION,
         "input": str(source),

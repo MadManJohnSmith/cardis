@@ -95,7 +95,7 @@ def test_other_bytes_are_differs_with_the_structure(tmp_path: Path, monkeypatch)
 
 def test_failures_outside_the_contract_are_classed(tmp_path: Path, monkeypatch) -> None:
     missing = measure_file(tmp_path / "missing.CATPart")
-    assert (missing["status"], missing["error_class"]) == ("refused", "io-error")
+    assert (missing["status"], missing["error_class"]) == ("refused", "unreadable-file")
 
     def broken(_data):
         raise IndexError("boom")

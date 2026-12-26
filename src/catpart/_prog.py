@@ -14,6 +14,8 @@ import sys
 def prog_name(default: str) -> str:
     """``default`` (a ``catpart-<tool>`` name), or its ``cardis-<tool>``
     twin when the process was started under that name."""
+    if not default.startswith("catpart-"):
+        return default
     started = os.path.basename(sys.argv[0] if sys.argv else "")
     if started.endswith((".exe", ".py")):
         started = started.rsplit(".", 1)[0]

@@ -14,22 +14,32 @@ import json
 import sys
 from pathlib import Path
 
+from catpart._errors import (
+    ERROR_ASSEMBLY,
+    ERROR_NOT_CATIA,
+    ERROR_UNREADABLE_FILE,
+    EXIT_OK,
+    emit_error,
+    validate_catia_file,
+)
+from catpart._prog import prog_name
 from catpart.assembly.graph import (
     DEFAULT_MAX_DEPTH,
     AssemblyGraphError,
     build_assembly_graph,
     summarize,
 )
+from catpart.header import NotACatiaContainerError
 
 
 def main(argv: list[str] | None = None) -> int:
+    prog = prog_name("python -m catpart.assembly")
     parser = argparse.ArgumentParser(
-        prog="python -m catpart.assembly",
+        prog=prog,
         description=(
-            "Build the assembly graph of one .CATProduct: product/part "
-            "nodes, instance edges with 4x4 transforms in mm, typed "
-            "constraints, cycles, unresolved references and instance "
-            "counts (schema assembly-graph-v1)."
+            "Build the assembly graph of a CATIA V5 .CATProduct file, "
+            "including product and part nodes, instance transforms, "
+            "constraints, cycles, and unresolved references."
         ),
     )
     parser.add_argument("file", type=Path, help="path to a .CATProduct file")
@@ -45,17 +55,35 @@ def main(argv: list[str] | None = None) -> int:
         "--max-depth", type=int, default=DEFAULT_MAX_DEPTH,
         help=f"product-tree depth bound (default: {DEFAULT_MAX_DEPTH})",
     )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="include internal diagnostic details in error messages",
+    )
     args = parser.parse_args(argv)
+    try:
+        validate_catia_file(args.file)
+    except OSError as exc:
+        return emit_error(prog, ERROR_UNREADABLE_FILE, str(exc), debug=args.debug)
+    except NotACatiaContainerError as exc:
+        return emit_error(
+            prog,
+            ERROR_NOT_CATIA,
+            str(exc),
+            debug=args.debug,
+            debug_detail=getattr(exc, "debug_detail", None),
+        )
     try:
         graph = build_assembly_graph(
             args.file, resolve_parts=not args.no_parts, max_depth=args.max_depth
         )
-    except (OSError, AssemblyGraphError, ValueError) as exc:
-        print(f"python -m catpart.assembly: error: {exc}", file=sys.stderr)
-        return 1
+    except OSError as exc:
+        return emit_error(prog, ERROR_UNREADABLE_FILE, str(exc), debug=args.debug)
+    except (AssemblyGraphError, ValueError) as exc:
+        return emit_error(prog, ERROR_ASSEMBLY, str(exc), debug=args.debug)
     if args.json:
         sys.stdout.write(graph.to_json())
-        return 0
+        return EXIT_OK
     summary = summarize(graph)
     print(f"root {summary['root']}")
     print(
@@ -70,7 +98,7 @@ def main(argv: list[str] | None = None) -> int:
         print("  unresolved " + json.dumps(summary["unresolved"], sort_keys=True))
     else:
         print("  unresolved none")
-    return 0
+    return EXIT_OK
 
 
 if __name__ == "__main__":  # pragma: no cover - exercised through __main__

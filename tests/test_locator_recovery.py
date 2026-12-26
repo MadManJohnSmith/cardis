@@ -150,7 +150,17 @@ def test_seebody_block_without_store_stays_missing(tmp_path: Path, capsys) -> No
     assert code == 1
     error = json.loads(captured.err)
     assert error["error_class"] == "missing-geometry-store"
-    assert "CATXDocLinkCont/CATSeeBodyCont" in error["detail"]
+    assert "CATXDocLinkCont/CATSeeBodyCont" not in error["detail"]
+
+    # Internal probe details appear when --debug is passed.
+    from catpart.cli import main_export
+
+    path = tmp_path / "geometry-seebody-empty.CATPart"
+    code = main_export([str(path), "-o", str(tmp_path / "out.ply"), "--debug"])
+    assert code == 1
+    debug_error = json.loads(capsys.readouterr().err)
+    assert debug_error["error_class"] == "missing-geometry-store"
+    assert "CATXDocLinkCont/CATSeeBodyCont" in debug_error["detail"]
 
 
 def test_unrecoverable_tail_stays_malformed(tmp_path: Path, capsys) -> None:

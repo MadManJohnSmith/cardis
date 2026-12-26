@@ -93,7 +93,7 @@ def test_inspect_reports_magic_as_observed(
     # (the clean-parse invariant, not the parser, enforces the magic).
     odd = tmp_path / "odd.CATPart"
     odd.write_bytes(build_catpart(magic=b"XX_CFV2\x00"))
-    code, out, _ = run_inspect([str(odd)], capsys)
+    code, out, _ = run_inspect([str(odd), "--allow-non-catia"], capsys)
     assert code == 0
     report = json.loads(out)
     assert_schema_valid(report)
@@ -148,7 +148,7 @@ def test_inspect_classifies_non_catia_bytes_as_not_a_catpart(
     # container-table kind law K1 untouched.
     odd = tmp_path / "odd.CATPart"
     odd.write_bytes(build_catpart(magic=b"XX_CFV2\x00"))
-    code, out, _ = run_inspect([str(odd)], capsys)
+    code, out, _ = run_inspect([str(odd), "--allow-non-catia"], capsys)
     assert code == 0
     report = json.loads(out)
     assert_schema_valid(report)

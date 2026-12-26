@@ -587,21 +587,31 @@ def _export_store_data(
                     continue
                 return result
         if not located and first_error is None:
+            plain_detail = (
+                "no supported geometry store was found in this file; "
+                "check the file with cardis-inspect or cardis-describe"
+            )
             if not stdcont:
                 raise ExportError(
                     "missing-geometry-store",
-                    "no CATStdCont storage block in the file and no "
-                    "validated nested stream store in any "
-                    "CATXDocLinkCont/CATSeeBodyCont region (G1 N1: "
-                    "204/1,377 dev parts carry no CATStdCont; stage-3a "
-                    "probes exhausted)",
+                    plain_detail,
+                    debug_detail=(
+                        "no CATStdCont storage block in the file and no "
+                        "validated nested stream store in any "
+                        "CATXDocLinkCont/CATSeeBodyCont region (G1 N1: "
+                        "204/1,377 dev parts carry no CATStdCont; stage-3a "
+                        "probes exhausted)"
+                    ),
                 )
             raise ExportError(
                 "missing-geometry-store",
-                "no validated nested stream store in any CATStdCont/"
-                "CATXDocLinkCont/CATSeeBodyCont region (G1 N10 miss "
-                "taxonomy: none_in_region / embedded_doc families; "
-                "stage-3a probes exhausted)",
+                plain_detail,
+                debug_detail=(
+                    "no validated nested stream store in any CATStdCont/"
+                    "CATXDocLinkCont/CATSeeBodyCont region (G1 N10 miss "
+                    "taxonomy: none_in_region / embedded_doc families; "
+                    "stage-3a probes exhausted)"
+                ),
             )
     raise first_error  # all located stores failed classification
 
