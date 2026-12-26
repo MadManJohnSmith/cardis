@@ -416,3 +416,213 @@ def test_store_less_part_keeps_missing_geometry_store(tmp_path: Path) -> None:
     with pytest.raises(ExportError) as excinfo:
         build_export(path, tmp_path / "plain.ply")
     assert excinfo.value.error_class == "missing-geometry-store"
+
+
+# -------------------------------------------- local-support & separable
+
+
+def _reference_basis_values(t: float, knots, degree: int, count: int) -> list[float]:
+    """Reference full-table Cox-de Boor evaluator for parity checks."""
+    width = count + degree
+    current = [0.0] * width
+    for i in range(min(len(knots) - 1, width)):
+        if knots[i] <= t < knots[i + 1]:
+            current[i] = 1.0
+            break
+    else:
+        for i in range(min(len(knots) - 1, width) - 1, -1, -1):
+            if knots[i] < knots[i + 1]:
+                current[i] = 1.0
+                break
+    for p in range(1, degree + 1):
+        nxt = [0.0] * width
+        for i in range(width - p):
+            left = 0.0
+            den = knots[i + p] - knots[i]
+            if den > 0:
+                left = (t - knots[i]) / den * current[i]
+            right = 0.0
+            den = knots[i + p + 1] - knots[i + 1]
+            if den > 0:
+                right = (knots[i + p + 1] - t) / den * current[i + 1]
+            nxt[i] = left + right
+        current = nxt
+    return current[:count]
+
+
+def _build_dome_patch(rational: bool = False):
+    n_poles = 8
+    degree = 3
+    n_distinct = n_poles - degree + 1  # 6 distinct knots -> 5 spans
+    distinct = tuple(float(i) / (n_distinct - 1) for i in range(n_distinct))
+    mult = (degree + 1,) + (1,) * (n_distinct - 2) + (degree + 1,)
+    head = surface.SurfaceHead(
+        start=0,
+        end=0,
+        n_u=n_distinct,
+        n_v=n_distinct,
+        knots_u=distinct,
+        knots_v=distinct,
+        mode_u=0,
+        mode_v=0,
+        grid=0,
+        subtype=surface.SUBTYPE_COMPACT,
+        degree_u=degree,
+        degree_v=degree,
+        rational=rational,
+        mult_u=mult,
+        mult_v=mult,
+    )
+    poles = [
+        [
+            (
+                (i / (n_poles - 1) - 0.5) * 100.0,
+                (j / (n_poles - 1) - 0.5) * 100.0,
+                25.0
+                * math.sin(math.pi * i / (n_poles - 1))
+                * math.sin(math.pi * j / (n_poles - 1)),
+            )
+            for j in range(n_poles)
+        ]
+        for i in range(n_poles)
+    ]
+    if not rational:
+        return head, poles, None
+    weights = [
+        [1.0 + 0.3 * math.sin(i + 0.5 * j) for j in range(n_poles)]
+        for i in range(n_poles)
+    ]
+    return head, poles, weights
+
+
+def test_local_basis_matches_reference_across_edge_cases() -> None:
+    cases = [
+        # Clamped degree-5 with multiplicity-3 interior knots
+        (surface.knot_vector((0.0, 30.0, 60.0, 110.0), 5), 5, 12,
+         (-5.0, 0.0, 15.0, 30.0, 45.0, 60.0, 110.0, 120.0)),
+        # Clamped cubic with simple interior knots
+        ((0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 3.0, 3.0, 3.0), 3, 6,
+         (0.0, 0.25, 1.0, 1.5, 2.0, 3.0)),
+        # Non-clamped uniform knots (exercises fallback path)
+        ((0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0), 3, 3,
+         (0.5, 1.5, 2.5, 3.5, 5.5, 6.0)),
+        # Completely degenerate zero-width knot vector
+        ((1.0, 1.0, 1.0, 1.0), 1, 2, (1.0,)),
+        # Degree 0
+        ((0.0, 1.0, 2.0, 3.0), 0, 3, (0.0, 0.5, 1.0, 2.5, 3.0)),
+    ]
+    for knots, degree, count, samples in cases:
+        for t in samples:
+            got = surface.basis_values(t, knots, degree, count)
+            expected = _reference_basis_values(t, knots, degree, count)
+            assert len(got) == count
+            assert got == pytest.approx(expected, rel=1e-13, abs=1e-14)
+
+
+@pytest.mark.parametrize("rational", [False, True])
+def test_tessellate_vertices_match_evaluate_within_tolerance(
+    rational: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    head, poles, weights = _build_dome_patch(rational=rational)
+    knots_u, knots_v = head.knots
+
+    # Record the final round's (us, vs) parameter grid by observing _sample_axis.
+    sampled_axes: list[list[float]] = []
+    orig_sample = surface._sample_axis
+
+    def _recording_sample(distinct, counts):
+        values, spans = orig_sample(distinct, counts)
+        sampled_axes.append(values)
+        return values, spans
+
+    monkeypatch.setattr(surface, "_sample_axis", _recording_sample)
+    patch = surface.tessellate(head, poles, weights, tolerance_factor=1e-3)
+    assert patch is not None
+    assert len(sampled_axes) >= 2
+    final_us, final_vs = sampled_axes[-2], sampled_axes[-1]
+    assert len(patch.vertices) == len(final_us) * len(final_vs)
+
+    idx = 0
+    for u in final_us:
+        for v in final_vs:
+            expected = surface.evaluate(
+                poles,
+                knots_u,
+                knots_v,
+                u,
+                v,
+                head.degree_u,
+                head.degree_v,
+                weights,
+            )
+            got = patch.vertices[idx]
+            assert got == pytest.approx(expected, abs=1e-12)
+            idx += 1
+
+
+def test_rational_zero_weight_sum_raises_zero_division_error() -> None:
+    head, poles, weights = _build_dome_patch(rational=True)
+    zero_weights = [[0.0 for _ in row] for row in weights]
+    knots_u, knots_v = head.knots
+    with pytest.raises(ZeroDivisionError):
+        surface.evaluate(
+            poles,
+            knots_u,
+            knots_v,
+            0.5,
+            0.5,
+            head.degree_u,
+            head.degree_v,
+            zero_weights,
+        )
+    with pytest.raises(ZeroDivisionError):
+        surface.tessellate(head, poles, zero_weights)
+
+
+def test_tessellate_basis_calls_scale_with_unique_axis_coordinates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    head, poles, _ = _build_dome_patch(rational=False)
+    head = surface.SurfaceHead(
+        start=head.start,
+        end=head.end,
+        n_u=head.n_u,
+        n_v=head.n_v,
+        knots_u=head.knots_u,
+        knots_v=tuple(2.0 * v for v in head.knots_v),
+        mode_u=head.mode_u,
+        mode_v=head.mode_v,
+        grid=head.grid,
+        subtype=head.subtype,
+        degree_u=head.degree_u,
+        degree_v=head.degree_v,
+        rational=head.rational,
+        mult_u=head.mult_u,
+        mult_v=head.mult_v,
+    )
+    knots_u, knots_v = head.knots
+    seen_u: set[float] = set()
+    seen_v: set[float] = set()
+    calls = 0
+    orig_local_basis = surface._local_basis
+
+    def _counting_local_basis(t: float, knots, degree: int, count: int):
+        nonlocal calls
+        calls += 1
+        if knots == knots_u:
+            seen_u.add(t)
+        elif knots == knots_v:
+            seen_v.add(t)
+        else:
+            raise AssertionError("unexpected knot vector")
+        return orig_local_basis(t, knots, degree, count)
+
+    monkeypatch.setattr(surface, "_local_basis", _counting_local_basis)
+    patch = surface.tessellate(head, poles, tolerance_factor=1e-4)
+    assert patch is not None
+    # Each unique u and v parameter across all refinement rounds is evaluated
+    # at most once, so total basis calls equal len(seen_u) + len(seen_v) and
+    # remain far below the total grid vertex count.
+    assert calls == len(seen_u) + len(seen_v)
+    assert calls < patch.grid_points
+

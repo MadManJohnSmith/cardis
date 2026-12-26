@@ -53,6 +53,7 @@ surface that fails is not tessellated and is counted, never exported.
 
 from __future__ import annotations
 
+import bisect
 import dataclasses
 import math
 import re
@@ -784,33 +785,77 @@ def knot_vector(distinct, degree: int = DEGREE) -> tuple[float, ...]:
     return tuple(out)
 
 
+def _local_basis(t: float, knots, degree: int, count: int) -> tuple[int, list[float]]:
+    """Active knot-span start index and ``degree + 1`` Cox-de Boor weights at ``t``."""
+    if count <= 0 or degree < 0:
+        return 0, []
+    width = count + degree
+    limit = min(len(knots) - 1, width)
+    if limit <= 0:
+        return 0, []
+    if knots[0] <= t < knots[limit]:
+        span = bisect.bisect_right(knots, t, 0, limit) - 1
+    else:
+        span = -1
+        for i in range(limit - 1, -1, -1):
+            if knots[i] < knots[i + 1]:
+                span = i
+                break
+        if span < 0:
+            return 0, []
+    if degree <= span < count and span + degree < len(knots):
+        basis = [0.0] * (degree + 1)
+        basis[0] = 1.0
+        left = [0.0] * (degree + 1)
+        right = [0.0] * (degree + 1)
+        for j in range(1, degree + 1):
+            left[j] = t - knots[span + 1 - j]
+            right[j] = knots[span + j] - t
+            saved = 0.0
+            for r in range(j):
+                den = right[r + 1] + left[j - r]
+                temp = basis[r] / den if den > 0.0 else 0.0
+                basis[r] = saved + right[r + 1] * temp
+                saved = left[j - r] * temp
+            basis[j] = saved
+        return span - degree, basis
+    # Non-clamped or truncated knot vector fallback: local window matching
+    # the full-table Cox-de Boor recurrence.
+    lo = span
+    hi = span
+    current = [1.0]
+    for p in range(1, degree + 1):
+        new_lo = max(0, lo - 1)
+        new_hi = min(width - p - 1, hi)
+        if new_lo > new_hi:
+            return 0, []
+        nxt = [0.0] * (new_hi - new_lo + 1)
+        for i in range(new_lo, new_hi + 1):
+            val = 0.0
+            if lo <= i <= hi:
+                den = knots[i + p] - knots[i]
+                if den > 0.0:
+                    val += (t - knots[i]) / den * current[i - lo]
+            if lo <= i + 1 <= hi:
+                den = knots[i + p + 1] - knots[i + 1]
+                if den > 0.0:
+                    val += (knots[i + p + 1] - t) / den * current[i + 1 - lo]
+            nxt[i - new_lo] = val
+        lo, hi, current = new_lo, new_hi, nxt
+    if lo >= count:
+        return 0, []
+    if hi >= count:
+        current = current[: count - lo]
+    return lo, current
+
+
 def basis_values(t: float, knots, degree: int, count: int) -> list[float]:
     """All ``count`` degree-``degree`` basis values at ``t`` (Cox-de Boor)."""
-    width = count + degree
-    current = [0.0] * width
-    for i in range(min(len(knots) - 1, width)):
-        if knots[i] <= t < knots[i + 1]:
-            current[i] = 1.0
-            break
-    else:
-        for i in range(min(len(knots) - 1, width) - 1, -1, -1):
-            if knots[i] < knots[i + 1]:
-                current[i] = 1.0
-                break
-    for p in range(1, degree + 1):
-        nxt = [0.0] * width
-        for i in range(width - p):
-            left = 0.0
-            den = knots[i + p] - knots[i]
-            if den > 0:
-                left = (t - knots[i]) / den * current[i]
-            right = 0.0
-            den = knots[i + p + 1] - knots[i + 1]
-            if den > 0:
-                right = (knots[i + p + 1] - t) / den * current[i + 1]
-            nxt[i] = left + right
-        current = nxt
-    return current[:count]
+    out = [0.0] * count
+    start, weights = _local_basis(t, knots, degree, count)
+    if weights:
+        out[start : start + len(weights)] = weights
+    return out
 
 
 def evaluate(
@@ -831,43 +876,44 @@ def evaluate(
     """
     nu = len(poles)
     nv = len(poles[0])
-    bu = basis_values(u, knots_u, degree_u, nu)
-    bv = basis_values(v, knots_v, degree_v, nv)
+    start_u, bu = _local_basis(u, knots_u, degree_u, nu)
+    start_v, bv = _local_basis(v, knots_v, degree_v, nv)
     if weights is None:
-        out = [0.0, 0.0, 0.0]
-        for i, wi in enumerate(bu):
+        ox = oy = oz = 0.0
+        for du, wi in enumerate(bu):
             if wi == 0.0:
                 continue
-            row = poles[i]
-            for j, wj in enumerate(bv):
+            row = poles[start_u + du]
+            for dv, wj in enumerate(bv):
                 weight = wi * wj
                 if weight == 0.0:
                     continue
-                point = row[j]
-                out[0] += weight * point[0]
-                out[1] += weight * point[1]
-                out[2] += weight * point[2]
-        return (out[0], out[1], out[2])
-    out = [0.0, 0.0, 0.0]
+                px, py, pz = row[start_v + dv]
+                ox += weight * px
+                oy += weight * py
+                oz += weight * pz
+        return (ox, oy, oz)
+    ox = oy = oz = 0.0
     total = 0.0
-    for i, wi in enumerate(bu):
+    for du, wi in enumerate(bu):
         if wi == 0.0:
             continue
-        row = poles[i]
-        wrow = weights[i]
-        for j, wj in enumerate(bv):
+        row = poles[start_u + du]
+        wrow = weights[start_u + du]
+        for dv, wj in enumerate(bv):
             weight = wi * wj
             if weight == 0.0:
                 continue
+            j = start_v + dv
             value = weight * wrow[j]
-            point = row[j]
-            out[0] += value * point[0]
-            out[1] += value * point[1]
-            out[2] += value * point[2]
+            px, py, pz = row[j]
+            ox += value * px
+            oy += value * py
+            oz += value * pz
             total += value
     if total == 0.0:
         raise ZeroDivisionError("rational surface weight sum vanished")
-    return (out[0] / total, out[1] / total, out[2] / total)
+    return (ox / total, oy / total, oz / total)
 
 
 def pole_data(data, head: SurfaceHead):
@@ -1231,58 +1277,144 @@ def tessellate(
     """
     knots_u, knots_v = head.knots
     distinct_u, distinct_v = head.knots_u, head.knots_v
+    degree_u, degree_v = head.degree_u, head.degree_v
+    nu = len(poles)
+    nv_poles = len(poles[0])
+    rational = weights is not None
     box = _bbox([p for row in poles for p in row])
     diagonal = _diagonal(box) or 1.0
     tolerance = tolerance_factor * diagonal
     counts_u = [INITIAL_STEPS] * (len(distinct_u) - 1)
     counts_v = [INITIAL_STEPS] * (len(distinct_v) - 1)
+
+    u_curves: dict[float, tuple[list[float], ...]] = {}
+    v_bases_cache: dict[float, tuple[int, list[float]]] = {}
+    point_cache: dict[tuple[float, float], tuple[float, float, float]] = {}
+
+    def _u_curve(u: float) -> tuple[list[float], ...]:
+        curve = u_curves.get(u)
+        if curve is not None:
+            return curve
+        start_u, bu = _local_basis(u, knots_u, degree_u, nu)
+        cx = [0.0] * nv_poles
+        cy = [0.0] * nv_poles
+        cz = [0.0] * nv_poles
+        if not rational:
+            for du, wi in enumerate(bu):
+                if wi == 0.0:
+                    continue
+                row = poles[start_u + du]
+                for j in range(nv_poles):
+                    px, py, pz = row[j]
+                    cx[j] += wi * px
+                    cy[j] += wi * py
+                    cz[j] += wi * pz
+            curve = (cx, cy, cz)
+        else:
+            cw = [0.0] * nv_poles
+            for du, wi in enumerate(bu):
+                if wi == 0.0:
+                    continue
+                row = poles[start_u + du]
+                wrow = weights[start_u + du]
+                for j in range(nv_poles):
+                    w = wi * wrow[j]
+                    px, py, pz = row[j]
+                    cx[j] += w * px
+                    cy[j] += w * py
+                    cz[j] += w * pz
+                    cw[j] += w
+            curve = (cx, cy, cz, cw)
+        u_curves[u] = curve
+        return curve
+
+    def _v_basis(v: float) -> tuple[int, list[float]]:
+        entry = v_bases_cache.get(v)
+        if entry is None:
+            entry = _local_basis(v, knots_v, degree_v, nv_poles)
+            v_bases_cache[v] = entry
+        return entry
+
+    def _eval_from_curve(
+        curve: tuple[list[float], ...],
+        start_v: int,
+        bv: list[float],
+    ) -> tuple[float, float, float]:
+        if not rational:
+            cx, cy, cz = curve
+            ox = oy = oz = 0.0
+            for dv, wj in enumerate(bv):
+                if wj == 0.0:
+                    continue
+                idx = start_v + dv
+                ox += wj * cx[idx]
+                oy += wj * cy[idx]
+                oz += wj * cz[idx]
+            return (ox, oy, oz)
+        cx, cy, cz, cw = curve
+        ox = oy = oz = ow = 0.0
+        for dv, wj in enumerate(bv):
+            if wj == 0.0:
+                continue
+            idx = start_v + dv
+            ox += wj * cx[idx]
+            oy += wj * cy[idx]
+            oz += wj * cz[idx]
+            ow += wj * cw[idx]
+        if ow == 0.0:
+            raise ZeroDivisionError("rational surface weight sum vanished")
+        return (ox / ow, oy / ow, oz / ow)
+
     best = None
     for _ in range(MAX_ROUNDS):
         us, span_u = _sample_axis(distinct_u, counts_u)
         vs, span_v = _sample_axis(distinct_v, counts_v)
         if len(us) * len(vs) > MAX_GRID_POINTS:
             break
-        grid = [
-            [
-                evaluate(
-                    poles,
-                    knots_u,
-                    knots_v,
-                    u,
-                    v,
-                    head.degree_u,
-                    head.degree_v,
-                    weights,
-                )
-                for v in vs
-            ]
-            for u in us
-        ]
+        v_bases = [_v_basis(v) for v in vs]
+        grid = []
+        for u in us:
+            curve = None
+            row = []
+            for v, (start_v, bv) in zip(vs, v_bases):
+                key = (u, v)
+                pt = point_cache.get(key)
+                if pt is None:
+                    if curve is None:
+                        curve = _u_curve(u)
+                    pt = _eval_from_curve(curve, start_v, bv)
+                    point_cache[key] = pt
+                row.append(pt)
+            grid.append(row)
         best = (us, vs, grid)
         errors_u = [0.0] * len(counts_u)
         errors_v = [0.0] * len(counts_v)
-        for i in range(len(us) - 1):
-            for j in range(len(vs) - 1):
-                p00, p10 = grid[i][j], grid[i + 1][j]
-                p01, p11 = grid[i][j + 1], grid[i + 1][j + 1]
+        mid_us = [(us[i] + us[i + 1]) / 2.0 for i in range(len(us) - 1)]
+        mid_vs = [(vs[j] + vs[j + 1]) / 2.0 for j in range(len(vs) - 1)]
+        mid_v_bases = [_v_basis(mv) for mv in mid_vs]
+        for i, mu in enumerate(mid_us):
+            curve = None
+            row0 = grid[i]
+            row1 = grid[i + 1]
+            su = span_u[i]
+            for j, (mv, (start_v, bv)) in enumerate(zip(mid_vs, mid_v_bases)):
+                p00, p10 = row0[j], row1[j]
+                p01, p11 = row0[j + 1], row1[j + 1]
                 middle = (
                     (p00[0] + p10[0] + p01[0] + p11[0]) / 4.0,
                     (p00[1] + p10[1] + p01[1] + p11[1]) / 4.0,
                     (p00[2] + p10[2] + p01[2] + p11[2]) / 4.0,
                 )
-                centre = evaluate(
-                    poles,
-                    knots_u,
-                    knots_v,
-                    (us[i] + us[i + 1]) / 2.0,
-                    (vs[j] + vs[j + 1]) / 2.0,
-                    head.degree_u,
-                    head.degree_v,
-                    weights,
-                )
+                key = (mu, mv)
+                centre = point_cache.get(key)
+                if centre is None:
+                    if curve is None:
+                        curve = _u_curve(mu)
+                    centre = _eval_from_curve(curve, start_v, bv)
+                    point_cache[key] = centre
                 deviation = _distance(centre, middle)
-                if deviation > errors_u[span_u[i]]:
-                    errors_u[span_u[i]] = deviation
+                if deviation > errors_u[su]:
+                    errors_u[su] = deviation
                 if deviation > errors_v[span_v[j]]:
                     errors_v[span_v[j]] = deviation
         changed = _refined(counts_u, errors_u, tolerance)
