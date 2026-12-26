@@ -112,8 +112,8 @@ const key = new THREE.DirectionalLight(0xffffff, 1.8);
 key.position.set(1, 2, 1.5);
 camera.add(key);
 camera.add(key.target);
-// The W22 pose-based controller (site/viewer/cadviews.js): same drag/
-// wheel grammar as orbit.js plus the standard CAD-view presets.
+// The pose-based orbit controller (site/viewer/cadviews.js): drag orbit,
+// wheel/pinch dolly, and standard CAD-view presets.
 const orbit = createCadOrbit(camera, els.canvas);
 
 let meshObject = null;
@@ -258,10 +258,6 @@ function clearScene() {
   if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
   if (typeof clearMeasure === "function") clearMeasure();
   shareSource = null;
-}
-
-function disposeMesh() {
-  clearScene();
 }
 
 /* ---- rendering the decoded result (Part Mode) ---- */
