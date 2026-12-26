@@ -622,3 +622,15 @@ fn a_huge_frame_length_is_not_a_candidate() {
     data.push(0x00);
     assert!(port::product::scan_framing_candidates(&data).is_empty());
 }
+
+#[wasm_bindgen_test]
+fn export_truncated_block_name_header_returns_classified_error() {
+    let payload40 = b"CATStoragePropertyCATUnicodeString\xa0\x02\x00\x00\x00\x00";
+    let mut payload41 = payload40.to_vec();
+    payload41.push(0x34);
+    for payload in [payload40.as_slice(), payload41.as_slice()] {
+        let err = decode_export(payload).unwrap_err();
+        assert_eq!(error_class(&err), "missing-geometry-store");
+        assert!(!error_detail(&err).is_empty());
+    }
+}

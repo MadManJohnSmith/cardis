@@ -290,6 +290,29 @@ def test_missing_file_is_unreadable(tmp_path: Path, capsys) -> None:
     assert json.loads(captured.err)["error_class"] == "unreadable-file"
 
 
+def test_truncated_block_name_header_classified_without_index_error(
+    tmp_path: Path, capsys
+) -> None:
+    from catpart.geometry.store import block_name, valid_blocks
+
+    payload40 = b"CATStoragePropertyCATUnicodeString\xa0\x02\x00\x00\x00\x00"
+    payload41 = payload40 + b"\x34"
+    assert len(payload40) == 40
+    assert len(payload41) == 41
+
+    for payload in (payload40, payload41):
+        assert block_name(payload, 0) == ("", False)
+        assert valid_blocks(payload) == []
+        code, captured, _, ply_path = run_export(tmp_path, capsys, payload)
+        assert code == 1
+        assert json.loads(captured.err)["error_class"] == "missing-geometry-store"
+        assert not ply_path.exists()
+
+    # Exact 24-byte header with ln == 0 succeeds with empty name; ln > 0 fails cleanly.
+    assert block_name(payload41 + b"\x00", 0) == ("", True)
+    assert block_name(payload41 + b"\x04", 0) == ("", False)
+
+
 # --- schema is the authority --------------------------------------------
 
 def test_summary_schema_rejects_mutations(tmp_path: Path, capsys) -> None:

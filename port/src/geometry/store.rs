@@ -212,9 +212,13 @@ pub(crate) fn ascii_replace(bytes: &[u8]) -> String {
 /// the twin's :func:`catpart.geometry.store.block_name`. Returns
 /// ``("", false)`` where the twin returns ``("", False)``.
 pub fn block_name(data: &[u8], blk: usize) -> (String, bool) {
-    let bi = match find(data, b"CATUnicodeString", blk, blk + 64) {
+    let bi = match find(data, b"CATUnicodeString", blk, blk.saturating_add(64)) {
         Some(bi) => bi,
         None => return (String::new(), false),
+    };
+    let name_start = match bi.checked_add(24) {
+        Some(end) if end <= data.len() => end,
+        _ => return (String::new(), false),
     };
     if slice_clamped(data, bi + 16, bi + 22) != [0xa0, 0x02, 0x00, 0x00, 0x00, 0x00]
         || data[bi + 22] != 0x34
@@ -222,7 +226,7 @@ pub fn block_name(data: &[u8], blk: usize) -> (String, bool) {
         return (String::new(), false);
     }
     let ln = data[bi + 23] as usize;
-    let name = slice_clamped(data, bi + 24, bi + 24 + ln);
+    let name = slice_clamped(data, name_start, name_start.saturating_add(ln));
     if name.len() != ln {
         return (String::new(), false);
     }
@@ -735,6 +739,38 @@ mod tests {
         data[32] = 0xa1;
         let (_, ok) = block_name(&data, 0);
         assert!(!ok);
+    }
+
+    #[test]
+    fn block_name_rejects_truncated_headers_without_panicking() {
+        // 40-byte payload: ends at bi + 22 (missing 0x34 marker and length byte).
+        let payload40 = b"CATStoragePropertyCATUnicodeString\xa0\x02\x00\x00\x00\x00";
+        assert_eq!(payload40.len(), 40);
+        assert_eq!(block_name(payload40, 0), (String::new(), false));
+        assert!(valid_blocks(payload40).is_empty());
+
+        // 41-byte payload: ends at bi + 23 (has 0x34 marker, missing length byte).
+        let mut payload41 = payload40.to_vec();
+        payload41.push(0x34);
+        assert_eq!(payload41.len(), 41);
+        assert_eq!(block_name(&payload41, 0), (String::new(), false));
+        assert!(valid_blocks(&payload41).is_empty());
+
+        // 42-byte payload with ln == 0: valid empty name.
+        let mut payload42_empty = payload41.clone();
+        payload42_empty.push(0);
+        assert_eq!(block_name(&payload42_empty, 0), (String::new(), true));
+
+        // 42-byte payload with ln > 0: truncated name payload.
+        let mut payload42_short = payload41.clone();
+        payload42_short.push(4);
+        assert_eq!(block_name(&payload42_short, 0), (String::new(), false));
+
+        // Export entry point returns classified missing-geometry-store instead of panicking.
+        for payload in [payload40.as_slice(), payload41.as_slice()] {
+            let err = crate::geometry::export::export_data(payload).unwrap_err();
+            assert_eq!(err.error_class, "missing-geometry-store");
+        }
     }
 
     #[test]
