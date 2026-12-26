@@ -86,6 +86,14 @@ if ! command -v wasm-pack >/dev/null 2>&1; then
 fi
 echo "check: wasm-pack build --target web --release (check dir)"
 wasm-pack build --target web --release --out-dir target/wasm-pack-check
+WASM_MAX_BYTES=1050000
+WASM_BYTES=$(wc -c < target/wasm-pack-check/port_bg.wasm)
+echo "check: port_bg.wasm size (${WASM_BYTES} bytes <= ${WASM_MAX_BYTES} ceiling)"
+if [ "$WASM_BYTES" -gt "$WASM_MAX_BYTES" ]; then
+  echo "check: FAIL — port_bg.wasm is ${WASM_BYTES} bytes (ceiling ${WASM_MAX_BYTES})." >&2
+  echo "        Verify [profile.release] in port/Cargo.toml (opt-level, lto, strip)." >&2
+  exit 1
+fi
 echo "check: wasm-pack test --node (the shipped artifact runs)"
 wasm-pack test --node
 # V4 review F1 (ticket #43, 2026-11-14): the two committed pkg copies

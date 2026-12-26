@@ -36,3 +36,15 @@ wasm-bindgen-test = "0.3.80"
 # bit-exact decode (and a second binary download CI does not need).
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = false
+
+# Size-optimized release profile for the shipped WASM artifact while
+# keeping wasm-opt = false above (bit-exact IEEE-754 decode).
+# Benchmarked opt-level "s" vs "z": "s" cuts raw/gzip-9 size by 32%/23%
+# and strips all Rust symbols while avoiding the ~2x decode slowdown of "z".
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
