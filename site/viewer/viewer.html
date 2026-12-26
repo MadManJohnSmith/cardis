@@ -42,13 +42,14 @@
 
   <div class="viewer-grid">
     <section class="stage panel">
-      <div id="drop" class="drop" role="button" tabindex="0" aria-label="Choose or drop CATIA V5 files">
+      <div id="drop" class="drop" role="button" tabindex="0" aria-disabled="true" aria-label="Choose or drop CATIA V5 files">
         <input type="file" id="file-input" accept=".CATPart,.catpart,.CATProduct,.catproduct,.zip" multiple hidden>
         <div class="drop-inner">
           <svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M24 6v24m0 0 8-8m-8 8-8-8" style="stroke:var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 34v6h32v-6" style="stroke:var(--ink-faint)" stroke-width="3" stroke-linecap="round"/></svg>
-          <p><strong>Drop a .CATPart, .CATProduct, or .zip here</strong> — or click to choose files.</p>
+          <p><strong>Drop a .CATPart, .CATProduct, or .zip here</strong> — click or press Enter to choose files.</p>
           <p class="dim">Decoded locally by the WebAssembly port. Failures show their
           classified error, never a blank screen.</p>
+          <p id="drop-loading-hint" class="drop-loading-hint dim">Loading WebAssembly decoder…</p>
         </div>
       </div>
       <div class="samples">
@@ -73,18 +74,22 @@
       </div>
       <div id="quality-badge" class="quality-badge" role="status" hidden></div>
       <div id="status" class="statusline dim" role="status" aria-live="polite">loading the decoder…</div>
+      <div id="ingest-warning" class="ingest-warning" role="alert" hidden>
+        <p id="ingest-warning-text" class="ingest-warning-text"></p>
+        <button id="ingest-warning-dismiss" type="button" class="ingest-warning-dismiss">Dismiss</button>
+      </div>
       <div class="controls">
-        <button id="edges-toggle" type="button" aria-pressed="true">Edges</button>
-        <button id="wire-toggle" type="button" aria-pressed="false">Wireframe</button>
+        <button id="edges-toggle" type="button" aria-pressed="true" disabled>Edges</button>
+        <button id="wire-toggle" type="button" aria-pressed="false" disabled>Wireframe</button>
         <button id="curve-toggle" type="button" aria-pressed="false" disabled>Curve overlay</button>
-        <button id="shading-toggle" type="button" aria-pressed="false">Even shading</button>
-        <button id="material-toggle" type="button" aria-pressed="true">Native colors</button>
+        <button id="shading-toggle" type="button" aria-pressed="false" disabled>Even shading</button>
+        <button id="material-toggle" type="button" aria-pressed="true" disabled>Native colors</button>
         <span id="curve-state" class="dim">0 loops</span>
         <div id="views-toolbar" class="views-toolbar" role="group" aria-label="Standard CAD views">
-          <button id="view-iso" type="button">Iso</button>
-          <button id="view-front" type="button">Front</button>
-          <button id="view-top" type="button">Top</button>
-          <button id="view-right" type="button">Right</button>
+          <button id="view-iso" type="button" disabled>Iso</button>
+          <button id="view-front" type="button" disabled>Front</button>
+          <button id="view-top" type="button" disabled>Top</button>
+          <button id="view-right" type="button" disabled>Right</button>
         </div>
         <div id="exploded-view-toolbar" class="exploded-control" hidden>
           <label for="explode-slider" class="dim">Explode</label>
@@ -92,14 +97,14 @@
           <span id="explode-value" class="explode-value">0.00</span>
         </div>
         <button id="download-stl" type="button" disabled>Download mesh (.stl)</button>
-          <button id="save-png" type="button">Save image</button>
-          <button id="section-toggle" type="button" aria-pressed="false">Section cut</button>
+          <button id="save-png" type="button" disabled>Save image</button>
+          <button id="section-toggle" type="button" aria-pressed="false" disabled>Section cut</button>
           <span id="section-tools" class="section-tools" hidden>
             <select id="section-axis" aria-label="Section axis"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select>
             <input type="range" id="section-slider" min="0" max="1000" value="500" aria-label="Section position">
           </span>
-          <button id="measure-toggle" type="button" aria-pressed="false">Measure</button>
-          <button id="share-view" type="button">Copy link to this view</button>
+          <button id="measure-toggle" type="button" aria-pressed="false" disabled>Measure</button>
+          <button id="share-view" type="button" disabled>Copy link to this view</button>
           <button id="fullscreen-toggle" type="button" hidden>Full screen</button>
           <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Keys</button>
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>

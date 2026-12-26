@@ -21,7 +21,7 @@ import {
   reorderByComponents,
 } from "./cadviews.js";
 import { VirtualFileCatalog } from "./catalog.js";
-import { ingestFiles, isZipFile } from "./ingest.js";
+import { ingestFiles, isZipFile, scanDataTransfer } from "./ingest.js";
 import {
   buildS42FlatManifest,
   isS42Catalog,
@@ -40,11 +40,15 @@ import { AssemblyUI } from "./assembly_ui.js";
 
 const els = {
   drop: document.getElementById("drop"),
+  dropLoadingHint: document.getElementById("drop-loading-hint"),
   input: document.getElementById("file-input"),
   s42FolderInput: document.getElementById("s42-folder-input"),
   s42FolderButton: document.getElementById("s42-folder-button"),
   assemblyViewNote: document.getElementById("assembly-view-note"),
   status: document.getElementById("status"),
+  ingestWarning: document.getElementById("ingest-warning"),
+  ingestWarningText: document.getElementById("ingest-warning-text"),
+  ingestWarningDismiss: document.getElementById("ingest-warning-dismiss"),
   canvas: document.getElementById("scene"),
   errorPanel: document.getElementById("error-panel"),
   errorClass: document.getElementById("error-class"),
@@ -67,6 +71,14 @@ const els = {
   shadingBtn: document.getElementById("shading-toggle"),
   materialBtn: document.getElementById("material-toggle"),
   downloadBtn: document.getElementById("download-stl"),
+  savePngBtn: document.getElementById("save-png"),
+  sectionBtn: document.getElementById("section-toggle"),
+  sectionTools: document.getElementById("section-tools"),
+  measureBtn: document.getElementById("measure-toggle"),
+  shareBtn: document.getElementById("share-view"),
+  shareMsg: document.getElementById("share-msg"),
+  searchInput: document.getElementById("assembly-search"),
+  searchCount: document.getElementById("assembly-search-count"),
   sizeReadout: document.getElementById("size-readout"),
   viewButtons: {
     iso: document.getElementById("view-iso"),
@@ -228,8 +240,52 @@ function setUIMode(mode) {
   }
 }
 
+let decoderReady = false;
+let pendingInputs = null;
+
+function setModelControlsEnabled(enabled) {
+  const controls = [
+    els.edgesBtn,
+    els.wireBtn,
+    els.shadingBtn,
+    els.materialBtn,
+    els.viewButtons.iso,
+    els.viewButtons.front,
+    els.viewButtons.top,
+    els.viewButtons.right,
+    els.savePngBtn,
+    els.sectionBtn,
+    els.measureBtn,
+    els.shareBtn,
+  ];
+  for (const btn of controls) {
+    if (btn) btn.disabled = !enabled;
+  }
+}
+
+function showIngestWarning(message) {
+  if (!els.ingestWarning || !els.ingestWarningText) return;
+  if (!message) {
+    clearIngestWarning();
+    return;
+  }
+  els.ingestWarningText.textContent = message;
+  els.ingestWarning.hidden = false;
+}
+
+function clearIngestWarning() {
+  if (!els.ingestWarning || !els.ingestWarningText) return;
+  els.ingestWarningText.textContent = "";
+  els.ingestWarning.hidden = true;
+}
+
+if (els.ingestWarningDismiss) {
+  els.ingestWarningDismiss.addEventListener("click", clearIngestWarning);
+}
+
 function clearScene() {
   setExport(null);
+  setModelControlsEnabled(false);
   for (const obj of [meshObject, edgesObject, curveGroup, displayGroup]) {
     if (!obj) continue;
     scene.remove(obj);
@@ -256,6 +312,18 @@ function clearScene() {
     els.featureDetail.textContent = "";
   }
   if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
+  renderer.clippingPlanes = [];
+  if (els.sectionBtn) els.sectionBtn.setAttribute("aria-pressed", "false");
+  if (els.sectionTools) els.sectionTools.hidden = true;
+  if (els.searchInput) els.searchInput.value = "";
+  if (els.searchCount) els.searchCount.textContent = "";
+  if (els.shareMsg) {
+    els.shareMsg.textContent = "";
+    els.shareMsg.hidden = true;
+  }
+  measuring = false;
+  if (els.measureBtn) els.measureBtn.setAttribute("aria-pressed", "false");
+  if (els.canvas) els.canvas.classList.remove("measuring");
   if (typeof clearMeasure === "function") clearMeasure();
   shareSource = null;
 }
@@ -1329,6 +1397,7 @@ async function loadFlatAssemblyFromQuery() {
     label.textContent = `${manifest.title || "flat assembly"} · ${counts.uniqueGeometries}/${manifest.instances.length} meshes`;
     document.body.append(label);
   }
+  setModelControlsEnabled(true);
   viewerState.status = "loaded";
   publishState();
   resize();
@@ -1565,12 +1634,14 @@ async function loadFile(file) {
       `${file.name} — ${displayBlock.label} ` +
         "(decoded carriers, not a surface render)",
     );
+    setModelControlsEnabled(true);
     viewerState.status = "loaded";
   } else {
     setStatus(
       `${file.name} — ${summary.vertex_count} vertices, ` +
         `${summary.triangle_count} triangles`,
     );
+    setModelControlsEnabled(true);
     viewerState.status = "loaded";
   }
   publishState();
@@ -1625,6 +1696,10 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
     decodeExport: decode_export,
     orbit,
     autoFrame: true,
+    onProgress: ({ completed, total }) => {
+      const percent = total > 0 ? Math.floor((completed / total) * 100) : 100;
+      setStatus(`Decoding assembly ${rootProduct.name}: ${completed}/${total} parts (${percent}%)…`);
+    },
   });
 
   // Load into AssemblyUI (instance tree, badges, inspector, summary bar)
@@ -1696,6 +1771,7 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
           `(${counts.placedInstances} placed, ${counts.identityInstances} identity, ` +
           `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable)`,
   );
+  setModelControlsEnabled(true);
   viewerState.status = "loaded";
   publishState();
   resize();
@@ -1795,21 +1871,44 @@ async function loadS42MeshCollection(catalog) {
   };
   els.assemblyViewNote.hidden = false;
   setStatus(`TR-1700 S42 — ${counts.uniqueGeometries}/${S42_RENDERED_PART_COUNT} unique part meshes decoded`);
+  setModelControlsEnabled(true);
   viewerState.status = "loaded";
   publishState();
   resize();
 }
 
+function formatZipWarnings(warnings) {
+  if (!Array.isArray(warnings) || warnings.length === 0) return "";
+  const byArchive = new Map();
+  for (const w of warnings) {
+    const archive = w.archive || "archive.zip";
+    if (!byArchive.has(archive)) byArchive.set(archive, []);
+    byArchive.get(archive).push(w.entry || w.path || "unknown");
+  }
+  const parts = [];
+  for (const [archive, entries] of byArchive.entries()) {
+    const shown = entries.length <= 5
+      ? entries.join(", ")
+      : `${entries.slice(0, 5).join(", ")} (+${entries.length - 5} more)`;
+    parts.push(
+      `Skipped ${entries.length} ${entries.length === 1 ? "entry" : "entries"} in ${archive} (unsupported compression): ${shown}.`,
+    );
+  }
+  return parts.join(" ");
+}
+
 async function handleUploadedInputs(inputs) {
+  clearIngestWarning();
+
   let isSinglePart = false;
   if (inputs instanceof FileList || Array.isArray(inputs)) {
     if (inputs.length === 1) {
-      const name = inputs[0].name.toLowerCase();
-      if (name.endsWith(".catpart") && !name.endsWith(".zip")) {
+      const name = (inputs[0].name || "").toLowerCase();
+      if (name.endsWith(".catpart") && !name.endsWith(".zip") && inputs[0] instanceof Blob) {
         isSinglePart = true;
       }
     }
-  } else if (inputs && inputs.name) {
+  } else if (inputs && inputs.name && inputs instanceof Blob) {
     const name = inputs.name.toLowerCase();
     if (name.endsWith(".catpart") && !name.endsWith(".zip")) {
       isSinglePart = true;
@@ -1822,14 +1921,37 @@ async function handleUploadedInputs(inputs) {
     return;
   }
 
+  const noticeParts = [];
   try {
-    const result = await ingestFiles(inputs);
+    setStatus("Reading uploaded files…");
+    const result = await ingestFiles(inputs, {
+      onProgress: ({ archive, completed, total }) => {
+        if (archive) {
+          setStatus(`Unpacking ${archive}: ${completed}/${total} entries…`);
+        } else {
+          setStatus(`Unpacking: ${completed}/${total} entries…`);
+        }
+      },
+    });
+    const zipWarning = formatZipWarnings(result.warnings);
+    if (zipWarning) noticeParts.push(zipWarning);
+
     if (isS42Catalog(result.catalog)) {
       await loadS42MeshCollection(result.catalog);
     } else if (result.hasRootProduct && result.rootProduct) {
       await loadAssemblyFromCatalog(result.catalog, result.rootProduct.name);
     } else if (result.partsCount > 0 && result.productsCount === 0) {
-      const firstPart = result.catalog.getParts()[0];
+      const parts = result.catalog.getParts();
+      const firstPart = parts[0];
+      if (parts.length > 1) {
+        const extra = parts.slice(1).map((p) => p.name);
+        const extraShown = extra.length <= 5
+          ? extra.join(", ")
+          : `${extra.slice(0, 5).join(", ")} (+${extra.length - 5} more)`;
+        noticeParts.push(
+          `Opened ${firstPart.name}; skipped ${extra.length} extra .CATPart ${extra.length === 1 ? "file" : "files"} without a .CATProduct: ${extraShown}. Drop a .CATProduct with its parts or choose a single .CATPart.`,
+        );
+      }
       const bytes = await firstPart.getBytes();
       const fakeFile = new File([bytes], firstPart.name);
       await loadFile(fakeFile);
@@ -1838,6 +1960,9 @@ async function handleUploadedInputs(inputs) {
         error_class: "missing-product-file",
         detail: "No .CATProduct file found in uploaded files or archive",
       };
+    }
+    if (noticeParts.length > 0) {
+      showIngestWarning(noticeParts.join(" "));
     }
   } catch (err) {
     clearScene();
@@ -1852,28 +1977,54 @@ async function handleUploadedInputs(inputs) {
     };
     showError(viewerState.error.error_class, viewerState.error.detail);
     setStatus("Failed to load assembly");
+    if (noticeParts.length > 0) {
+      showIngestWarning(noticeParts.join(" "));
+    }
     publishState();
   }
 }
 
 /* ---- inputs listeners ---- */
 
+function submitOrQueueInputs(inputs, isDataTransfer = false) {
+  if (!decoderReady) {
+    // Capture DataTransfer entries synchronously before the browser clears them.
+    pendingInputs = isDataTransfer ? scanDataTransfer(inputs) : Promise.resolve(inputs);
+    setStatus("Decoder is still loading — your files are queued…");
+    return;
+  }
+  handleUploadedInputs(inputs);
+}
+
 els.input.addEventListener("change", () => {
   if (els.input.files && els.input.files.length > 0) {
-    handleUploadedInputs(els.input.files);
+    submitOrQueueInputs(Array.from(els.input.files), false);
   }
   els.input.value = "";
 });
 
-els.s42FolderButton.addEventListener("click", () => els.s42FolderInput.click());
+els.s42FolderButton.addEventListener("click", () => {
+  if (!decoderReady) return;
+  els.s42FolderInput.click();
+});
 els.s42FolderInput.addEventListener("change", () => {
   if (els.s42FolderInput.files && els.s42FolderInput.files.length > 0) {
-    handleUploadedInputs(els.s42FolderInput.files);
+    submitOrQueueInputs(Array.from(els.s42FolderInput.files), false);
   }
   els.s42FolderInput.value = "";
 });
 
-els.drop.addEventListener("click", () => els.input.click());
+els.drop.addEventListener("click", () => {
+  if (!decoderReady) return;
+  els.input.click();
+});
+els.drop.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" || ev.key === " ") {
+    ev.preventDefault();
+    if (!decoderReady) return;
+    els.input.click();
+  }
+});
 els.drop.addEventListener("dragover", (ev) => {
   ev.preventDefault();
   els.drop.classList.add("over");
@@ -1883,7 +2034,7 @@ els.drop.addEventListener("drop", (ev) => {
   ev.preventDefault();
   els.drop.classList.remove("over");
   if (ev.dataTransfer) {
-    handleUploadedInputs(ev.dataTransfer);
+    submitOrQueueInputs(ev.dataTransfer, true);
   }
 });
 
@@ -1979,9 +2130,20 @@ els.bodiesList.addEventListener("click", (ev) => {
 
 init()
   .then(async () => {
+    decoderReady = true;
+    els.drop.removeAttribute("aria-disabled");
+    if (els.dropLoadingHint) els.dropLoadingHint.hidden = true;
     els.s42FolderButton.disabled = false;
     setStatus("Drop a .CATPart, .CATProduct, or .zip — runs fully in your browser.");
     resize();
+    if (pendingInputs) {
+      const queued = pendingInputs;
+      pendingInputs = null;
+      const resolved = await queued;
+      if (resolved && (!Array.isArray(resolved) || resolved.length > 0)) {
+        await handleUploadedInputs(resolved);
+      }
+    }
     try {
       if (await loadFlatAssemblyFromQuery()) {
         shareSource = { flatAssembly: new URLSearchParams(location.search).get("flatAssembly") };
@@ -2026,7 +2188,13 @@ init()
     // (../handoff.js): nothing is uploaded, and they are deleted as they are read.
     if (new URLSearchParams(location.search).has("from-home") && window.CardisHandoff) {
       const handed = await window.CardisHandoff.take();
-      if (handed.length > 0) await handleUploadedInputs(handed);
+      if (handed.length > 0) {
+        await handleUploadedInputs(handed);
+      } else {
+        showIngestWarning(
+          "No pending files from the home page were found (they expire on refresh or after 10 minutes). Drop your files here to open them.",
+        );
+      }
     }
     applySharedView();
   })

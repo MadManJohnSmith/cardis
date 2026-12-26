@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html 8a3e7bda38d5470b">
+<meta name="cardis:translation-of" content="viewer/viewer.html d45ba70c55df6d7b">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -44,13 +44,14 @@
 
   <div class="viewer-grid">
     <section class="stage panel">
-      <div id="drop" class="drop" role="button" tabindex="0" aria-label="Elige o suelta archivos CATIA V5">
+      <div id="drop" class="drop" role="button" tabindex="0" aria-disabled="true" aria-label="Elige o suelta archivos CATIA V5">
         <input type="file" id="file-input" accept=".CATPart,.catpart,.CATProduct,.catproduct,.zip" multiple hidden>
         <div class="drop-inner">
           <svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M24 6v24m0 0 8-8m-8 8-8-8" style="stroke:var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 34v6h32v-6" style="stroke:var(--ink-faint)" stroke-width="3" stroke-linecap="round"/></svg>
-          <p><strong>Suelta aquí un .CATPart, .CATProduct o .zip</strong>, o haz clic para elegir archivos.</p>
+          <p><strong>Suelta aquí un .CATPart, .CATProduct o .zip</strong> — haz clic o pulsa Enter para elegir archivos.</p>
           <p class="dim">Se decodifica en tu equipo con el port a WebAssembly. Si algo falla, verás el error
           clasificado, nunca una pantalla en blanco.</p>
+          <p id="drop-loading-hint" class="drop-loading-hint dim">Cargando el decodificador WebAssembly…</p>
         </div>
       </div>
       <div class="samples">
@@ -75,18 +76,22 @@
       </div>
       <div id="quality-badge" class="quality-badge" role="status" hidden></div>
       <div id="status" class="statusline dim" role="status" aria-live="polite">cargando el decodificador…</div>
+      <div id="ingest-warning" class="ingest-warning" role="alert" hidden>
+        <p id="ingest-warning-text" class="ingest-warning-text"></p>
+        <button id="ingest-warning-dismiss" type="button" class="ingest-warning-dismiss">Descartar</button>
+      </div>
       <div class="controls">
-        <button id="edges-toggle" type="button" aria-pressed="true">Aristas</button>
-        <button id="wire-toggle" type="button" aria-pressed="false">Alambre</button>
+        <button id="edges-toggle" type="button" aria-pressed="true" disabled>Aristas</button>
+        <button id="wire-toggle" type="button" aria-pressed="false" disabled>Alambre</button>
         <button id="curve-toggle" type="button" aria-pressed="false" disabled>Curvas encima</button>
-        <button id="shading-toggle" type="button" aria-pressed="false">Sombreado uniforme</button>
-        <button id="material-toggle" type="button" aria-pressed="true">Colores originales</button>
+        <button id="shading-toggle" type="button" aria-pressed="false" disabled>Sombreado uniforme</button>
+        <button id="material-toggle" type="button" aria-pressed="true" disabled>Colores originales</button>
         <span id="curve-state" class="dim">0 loops</span>
         <div id="views-toolbar" class="views-toolbar" role="group" aria-label="Vistas CAD estándar">
-          <button id="view-iso" type="button">Iso</button>
-          <button id="view-front" type="button">Frente</button>
-          <button id="view-top" type="button">Arriba</button>
-          <button id="view-right" type="button">Derecha</button>
+          <button id="view-iso" type="button" disabled>Iso</button>
+          <button id="view-front" type="button" disabled>Frente</button>
+          <button id="view-top" type="button" disabled>Arriba</button>
+          <button id="view-right" type="button" disabled>Derecha</button>
         </div>
         <div id="exploded-view-toolbar" class="exploded-control" hidden>
           <label for="explode-slider" class="dim">Separar</label>
@@ -94,14 +99,14 @@
           <span id="explode-value" class="explode-value">0.00</span>
         </div>
         <button id="download-stl" type="button" disabled>Descargar malla (.stl)</button>
-          <button id="save-png" type="button">Guardar imagen</button>
-          <button id="section-toggle" type="button" aria-pressed="false">Corte de sección</button>
+          <button id="save-png" type="button" disabled>Guardar imagen</button>
+          <button id="section-toggle" type="button" aria-pressed="false" disabled>Corte de sección</button>
           <span id="section-tools" class="section-tools" hidden>
             <select id="section-axis" aria-label="Eje del corte"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select>
             <input type="range" id="section-slider" min="0" max="1000" value="500" aria-label="Posición del corte">
           </span>
-          <button id="measure-toggle" type="button" aria-pressed="false">Medir</button>
-          <button id="share-view" type="button">Copiar enlace a esta vista</button>
+          <button id="measure-toggle" type="button" aria-pressed="false" disabled>Medir</button>
+          <button id="share-view" type="button" disabled>Copiar enlace a esta vista</button>
           <button id="fullscreen-toggle" type="button" hidden>Pantalla completa</button>
           <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Teclas</button>
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>

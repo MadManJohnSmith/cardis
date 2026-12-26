@@ -269,7 +269,7 @@
   input.addEventListener("change", () => send(input.files));
   ["dragenter", "dragover"].forEach(t => document.addEventListener(t, e => { e.preventDefault(); zone.classList.add("over"); }));
   ["dragleave", "dragend"].forEach(t => document.addEventListener(t, e => { if (!e.relatedTarget) zone.classList.remove("over"); }));
-  document.addEventListener("drop", e => { e.preventDefault(); zone.classList.remove("over"); if (e.dataTransfer) send(e.dataTransfer.files); });
+  document.addEventListener("drop", e => { e.preventDefault(); zone.classList.remove("over"); if (e.dataTransfer) window.CardisHandoff.fromDataTransfer(e.dataTransfer).then(send); });
   // On phones a button to open the viewer stays at the bottom once the hero's own buttons scroll away.
   const cta = document.getElementById("float-cta"), hero = document.querySelector(".portal-hero");
   if (cta && hero && "IntersectionObserver" in window) {
