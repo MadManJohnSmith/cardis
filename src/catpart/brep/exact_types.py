@@ -20,6 +20,7 @@ Two standing constraints:
 
 from __future__ import annotations
 
+import itertools
 import math
 from dataclasses import dataclass, field
 from typing import Any
@@ -192,7 +193,7 @@ def _validate_b_spline_params(params: dict[str, Any]) -> None:
                 f"{axis}: {len(knots)} knots vs {len(mults)} multiplicities must match"
             )
         values = [_num(k, f"{knots_key}[{i}]") for i, k in enumerate(knots)]
-        if any(b <= a for a, b in zip(values, values[1:])):
+        if any(b <= a for a, b in itertools.pairwise(values)):
             raise ValueError(f"{knots_key}: knots must be strictly increasing, got {values}")
         total = 0
         for i, mult in enumerate(mults):
@@ -309,7 +310,7 @@ def _validate_profile(profile: Any) -> None:
             _num(value, f"profile.knots[{index}]")
             for index, value in enumerate(knots)
         ]
-        if any(b <= a for a, b in zip(values, values[1:])):
+        if any(b <= a for a, b in itertools.pairwise(values)):
             raise ValueError("profile.knots: must be strictly increasing")
         total = sum(
             _integer(mult, f"profile.multiplicities[{index}]", minimum=1)

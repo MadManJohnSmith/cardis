@@ -27,6 +27,7 @@ Evidence: docs/evidence/2026-12-23-dyn-935-framed-solids.md.
 
 from __future__ import annotations
 
+import itertools
 import struct
 from collections.abc import Callable, Sequence
 
@@ -417,7 +418,7 @@ def _lane(tail: bytes, at: int, by_id: bool) -> _Lane | None:
         return None
     knots = struct.unpack_from(f"<{count}d", tail, at)
     at += 8 * count
-    if any(not a < b for a, b in zip(knots, knots[1:])):
+    if any(not a < b for a, b in itertools.pairwise(knots)):
         return None
     if not by_id:
         if how != b"\x0c":

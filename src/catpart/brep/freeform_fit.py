@@ -60,6 +60,7 @@ patches.
 
 from __future__ import annotations
 
+import itertools
 import math
 import time
 from dataclasses import dataclass, field
@@ -845,11 +846,11 @@ def spine_chart(
     centre_p = [item[1] for item in centres]
     if any(
         right - left <= REL_EPS * max(diagonal, 1.0)
-        for left, right in zip(centre_t, centre_t[1:])
+        for left, right in itertools.pairwise(centre_t)
     ):
         return None
     cumulative = [0.0]
-    for left, right in zip(centre_p, centre_p[1:]):
+    for left, right in itertools.pairwise(centre_p):
         cumulative.append(cumulative[-1] + _norm(_sub(right, left)))
     total_length = cumulative[-1]
     if not math.isfinite(total_length) or total_length <= REL_EPS * max(
@@ -2504,7 +2505,7 @@ def _build_surface(
         if any(not math.isfinite(float(knot)) for knot in knots):
             return None
         if any(
-            right <= left for left, right in zip(knots, knots[1:])
+            right <= left for left, right in itertools.pairwise(knots)
         ):
             return None
     world: list[list[Point3]] = []

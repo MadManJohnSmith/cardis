@@ -63,6 +63,7 @@ helpers below (stdlib only, see ``tests/test_import_hygiene.py``).
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import math
 from operator import mul
 
@@ -206,7 +207,7 @@ except ImportError:  # pragma: no cover - exercised until cp-00 lands.
                     f"{axis}: {len(knots)} knots vs {len(mults)} multiplicities"
                 )
             values = [_num(knot, f"{knots_key}[{i}]") for i, knot in enumerate(knots)]
-            if any(b <= a for a, b in zip(values, values[1:])):
+            if any(b <= a for a, b in itertools.pairwise(values)):
                 raise ValueError(f"{knots_key}: knots must be strictly increasing")
             total = sum(
                 _integer(mult, f"{mults_key}[{i}]", minimum=1)
@@ -1417,7 +1418,7 @@ def _azimuth_direction_count(
         return 0
     angles.sort()
     clusters = 1
-    for previous, current in zip(angles, angles[1:]):
+    for previous, current in itertools.pairwise(angles):
         if current - previous > AZIMUTH_DEDUPE_RAD:
             clusters += 1
     if len(angles) > 1 and angles[0] + 2.0 * math.pi - angles[-1] <= AZIMUTH_DEDUPE_RAD:

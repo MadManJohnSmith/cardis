@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import itertools
 import math
 from collections import defaultdict
 from typing import Any, Sequence
@@ -427,7 +428,7 @@ def _fit_strip(
         return corner(*(place(columns[step]) for step in (at, middle, to)))
 
     def holds(cuts: Sequence[int]) -> bool:
-        spans = list(zip(cuts, cuts[1:]))
+        spans = list(itertools.pairwise(cuts))
         if not all(stands(at, to) for at, to in spans):
             return False
         corners = list(zip(cuts, cuts[1:], cuts[2:]))
@@ -472,7 +473,7 @@ def _fit_strip(
         if not ways:
             return None
         cuts = min(ways, key=len)
-    spans = list(zip(cuts, cuts[1:]))
+    spans = list(itertools.pairwise(cuts))
 
     pieces = []
     for at, to in spans:

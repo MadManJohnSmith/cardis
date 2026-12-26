@@ -52,6 +52,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import heapq
+import itertools
 import mmap
 import os
 from pathlib import Path
@@ -539,7 +540,7 @@ def _reserialised_claims(data, size: int, info: header.HeaderInfo) -> list[Span]
                      payload=serialise_registration(info_trailer.registration))
             )
     ordered = sorted(spans, key=lambda span: (span.start, span.end))
-    for left, right in zip(ordered, ordered[1:]):
+    for left, right in itertools.pairwise(ordered):
         if right.start < left.end:
             raise RewriteError(
                 ERROR_OVERLAP,
@@ -589,7 +590,7 @@ def _partition(size: int, claims: list[_Claim]) -> tuple[list[Span], list[tuple[
     spans: list[Span] = []
     holes: list[tuple[int, int]] = []
     last_claim = None
-    for lo, hi in zip(ordered_points, ordered_points[1:]):
+    for lo, hi in itertools.pairwise(ordered_points):
         while index < len(ordered) and ordered[index].span.start <= lo:
             claim = ordered[index]
             heapq.heappush(heap, (-claim.priority, claim.sequence, claim.span.end))
@@ -713,7 +714,7 @@ def _classify(lo: int, hi: int, d8: int, territories: list[tuple[int, int]]) -> 
             cuts.update(x for x in (start, end) if lo < x < hi)
     points = sorted(cuts)
     out: list[Gap] = []
-    for a, b in zip(points, points[1:]):
+    for a, b in itertools.pairwise(points):
         inside = any(start <= a < end for start, end in territories)
         structure = STRUCT_GEOMETRY if inside else STRUCT_TAIL
         if out and out[-1].structure == structure and out[-1].end == a:

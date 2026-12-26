@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import bisect
 import dataclasses
+import itertools
 import math
 import struct
 from collections.abc import Mapping, Sequence
@@ -895,7 +896,7 @@ def apply_patches(data: bytes, edits: Sequence[PatchEdit]) -> PatchResult:
         (slot.offset, slot.offset + slot.length, slot.slot_id)
         for slot, _writes, _value in prepared
     )
-    for previous, current in zip(spans, spans[1:]):
+    for previous, current in itertools.pairwise(spans):
         if current[0] < previous[1]:
             raise PatchError(
                 f"overlapping edits: {previous[2]!r} {previous[:2]} and "
