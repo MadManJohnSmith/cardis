@@ -80,13 +80,16 @@ struct ClassifiedError {
     detail: String,
 }
 
-const USAGE: &str = "usage: fidelity-cli inspect <file>\n       fidelity-cli export <file> <ply-output>\n       fidelity-cli tree <root-stem> <snapshot-dir>\n       (usage errors exit 2)";
+const USAGE: &str = "usage: fidelity-cli inspect <file>\n       fidelity-cli export [--check-header] <file> <ply-output>\n       fidelity-cli tree <root-stem> <snapshot-dir>\n       (usage errors exit 2)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("inspect") if args.len() == 2 => run_inspect(&args[1]),
-        Some("export") if args.len() == 3 => run_export(&args[1], &args[2]),
+        Some("export") if args.len() == 3 => run_export(&args[1], &args[2], false),
+        Some("export") if args.len() == 4 && args[1] == "--check-header" => {
+            run_export(&args[2], &args[3], true)
+        }
         Some("tree") if args.len() == 3 => run_tree(&args[1], &args[2]),
         _ => {
             eprint!("{USAGE}");
@@ -119,40 +122,47 @@ fn run_inspect(path: &str) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// The twin of ``catpart.cli.main_export`` + ``build_export``: validate the
-/// outer 32-byte ``V5_CFV2`` header first (emitting ``not-a-catia-container``
-/// on non-CATIA inputs), then run the classified decode (the PLY is written
-/// only after the whole store decodes — failures leave no partial output),
-/// then print the summary JSON on stdout.
-fn run_export(path: &str, out_path: &str) -> ExitCode {
-    let mut file = match std::fs::File::open(path) {
-        Ok(file) => file,
-        Err(err) => {
-            return emit_classified("unreadable-file", &format!("cannot read {path}: {err}"));
-        }
-    };
-    let mut head = [0u8; 32];
-    let mut read_len = 0usize;
-    while read_len < head.len() {
-        match file.read(&mut head[read_len..]) {
-            Ok(0) => break,
-            Ok(n) => read_len += n,
+/// The twin of ``catpart.geometry.build_export`` (and, with
+/// ``check_header == true``, ``catpart.cli.main_export``): optionally
+/// validate the outer 32-byte ``V5_CFV2`` header first (emitting
+/// ``not-a-catia-container`` on non-CATIA inputs), then run the
+/// classified decode (the PLY is written only after the whole store
+/// decodes — failures leave no partial output), then print the summary
+/// JSON on stdout.
+fn run_export(path: &str, out_path: &str, check_header: bool) -> ExitCode {
+    if check_header {
+        let mut file = match std::fs::File::open(path) {
+            Ok(file) => file,
             Err(err) => {
                 return emit_classified("unreadable-file", &format!("cannot read {path}: {err}"));
             }
+        };
+        let mut head = [0u8; 32];
+        let mut read_len = 0usize;
+        while read_len < head.len() {
+            match file.read(&mut head[read_len..]) {
+                Ok(0) => break,
+                Ok(n) => read_len += n,
+                Err(err) => {
+                    return emit_classified(
+                        "unreadable-file",
+                        &format!("cannot read {path}: {err}"),
+                    );
+                }
+            }
         }
-    }
-    if read_len < 32 {
-        return emit_classified(
-            "not-a-catia-container",
-            &format!("not a CATIA V5 container: header needs 32 bytes, got {read_len}"),
-        );
-    }
-    if &head[..8] != b"V5_CFV2\0" {
-        return emit_classified(
-            "not-a-catia-container",
-            "not a CATIA V5 container: file does not start with a valid CATIA V5 header",
-        );
+        if read_len < 32 {
+            return emit_classified(
+                "not-a-catia-container",
+                &format!("not a CATIA V5 container: header needs 32 bytes, got {read_len}"),
+            );
+        }
+        if &head[..8] != b"V5_CFV2\0" {
+            return emit_classified(
+                "not-a-catia-container",
+                "not a CATIA V5 container: file does not start with a valid CATIA V5 header",
+            );
+        }
     }
     match build_export(path, out_path) {
         Ok(summary) => {

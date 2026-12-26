@@ -678,12 +678,13 @@ def _export_commands(port_bin: Path) -> tuple[list[str], list[str]]:
     """The export subprocess shapes (one shape per implementation).
 
     Python: ``catpart-export <file> -o <ply>`` (the console script's
-    contract); port: ``fidelity-cli export <file> <ply>`` (spec §2.4's
-    "PLY to a second path argument").
+    contract); port: ``fidelity-cli export --check-header <file> <ply>``
+    (spec §2.4's "PLY to a second path argument", with outer ``V5_CFV2``
+    header validation matching ``catpart-export``).
     """
     return (
         [resolve_python_export()],
-        [str(port_bin), "export"],
+        [str(port_bin), "export", "--check-header"],
     )
 
 
