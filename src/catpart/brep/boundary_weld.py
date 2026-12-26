@@ -100,14 +100,6 @@ def _boundary_count(corners: Sequence[Triangle]) -> int:
     return sum(1 for value in _edge_uses(corners).values() if value == 1)
 
 
-def _directed_uses(corners: Sequence[Triangle]) -> dict[tuple[int, int], int]:
-    directed: dict[tuple[int, int], int] = {}
-    for a, b, c in corners:
-        for start, end in ((a, b), (b, c), (c, a)):
-            directed[(start, end)] = directed.get((start, end), 0) + 1
-    return directed
-
-
 def _signed_volume(vertices: Sequence[Point], corners: Sequence[Triangle]) -> float:
     total = 0.0
     for a, b, c in corners:

@@ -78,7 +78,6 @@ _CURVE_ENTITIES = frozenset(
 _PARALLEL_DOT = 1.0 - 1e-6
 _COLLINEAR_DOT = 1.0 - 1e-10
 _COAXIAL_DISTANCE_MM = 1e-3
-_UNIT_SNAP = 1e-6
 
 __all__ = [
     "CornerRefitResult",
