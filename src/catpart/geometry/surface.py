@@ -803,24 +803,9 @@ def _local_basis(t: float, knots, degree: int, count: int) -> tuple[int, list[fl
                 break
         if span < 0:
             return 0, []
-    if degree <= span < count and span + degree < len(knots):
-        basis = [0.0] * (degree + 1)
-        basis[0] = 1.0
-        left = [0.0] * (degree + 1)
-        right = [0.0] * (degree + 1)
-        for j in range(1, degree + 1):
-            left[j] = t - knots[span + 1 - j]
-            right[j] = knots[span + j] - t
-            saved = 0.0
-            for r in range(j):
-                den = right[r + 1] + left[j - r]
-                temp = basis[r] / den if den > 0.0 else 0.0
-                basis[r] = saved + right[r + 1] * temp
-                saved = left[j - r] * temp
-            basis[j] = saved
-        return span - degree, basis
-    # Non-clamped or truncated knot vector fallback: local window matching
-    # the full-table Cox-de Boor recurrence.
+    # Local-window Cox-de Boor recurrence: O(degree^2) work over only the
+    # active support window, performing the exact same IEEE-754 operations
+    # as the full-table recurrence (and the Rust port).
     lo = span
     hi = span
     current = [1.0]
