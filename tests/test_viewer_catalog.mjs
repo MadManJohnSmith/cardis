@@ -18,6 +18,9 @@ import {
 import {
   isZipSignature,
   isZipFile,
+  DEFAULT_ZIP_LIMITS,
+  ZipLimitError,
+  createZipExtractionBudget,
   decompressDeflateRaw,
   unpackZip,
   selectRootProduct,
@@ -70,8 +73,10 @@ function createSyntheticZip(entries) {
     locHdr.writeUInt16LE(0, 10); // mod time
     locHdr.writeUInt16LE(0, 12); // mod date
     locHdr.writeUInt32LE(crc, 14); // crc32
+    const declaredUncompSize =
+      entry.declaredUncompressedSize !== undefined ? entry.declaredUncompressedSize : raw.length;
     locHdr.writeUInt32LE(compressed.length, 18); // comp size
-    locHdr.writeUInt32LE(raw.length, 22); // uncomp size
+    locHdr.writeUInt32LE(declaredUncompSize, 22); // uncomp size
     locHdr.writeUInt16LE(nameBuf.length, 26); // name length
     locHdr.writeUInt16LE(0, 28); // extra length
     nameBuf.copy(locHdr, 30);
@@ -91,7 +96,7 @@ function createSyntheticZip(entries) {
     cdHdr.writeUInt16LE(0, 14); // mod date
     cdHdr.writeUInt32LE(crc, 16); // crc32
     cdHdr.writeUInt32LE(compressed.length, 20); // comp size
-    cdHdr.writeUInt32LE(raw.length, 24); // uncomp size
+    cdHdr.writeUInt32LE(declaredUncompSize, 24); // uncomp size
     cdHdr.writeUInt16LE(nameBuf.length, 28); // name len
     cdHdr.writeUInt16LE(0, 30); // extra len
     cdHdr.writeUInt16LE(0, 32); // comment len
@@ -737,6 +742,181 @@ test("#1300: drag and drop keeps every item although the browser empties the lis
   items.length = 0; // what a browser does when the drop handler returns
   const got = await pending;
   assert.deepEqual(got.map((e) => e.name), ["a.CATPart", "b.CATPart", "c.CATPart"]);
+});
+
+/* -------------------------------------------------------------------------- */
+/* Test 16: ZIP Decompression & Extraction Limits (CWE-409)                   */
+/* -------------------------------------------------------------------------- */
+test("decompressDeflateRaw enforces streaming maxBytes limit", async () => {
+  const payload = Buffer.alloc(64 * 1024, 0x41);
+  const compressed = zlib.deflateRawSync(payload);
+
+  // Within limit succeeds
+  const ok = await decompressDeflateRaw(new Uint8Array(compressed), { maxBytes: 64 * 1024 });
+  assert.equal(ok.byteLength, 64 * 1024);
+
+  // Exceeding limit rejects with ZipLimitError
+  await assert.rejects(
+    async () => decompressDeflateRaw(new Uint8Array(compressed), { maxBytes: 1024 }),
+    (err) => err instanceof ZipLimitError && err.error_class === "ingest-error"
+  );
+});
+
+test("unpackZip rejects single-entry deflate bomb including forged header size", async () => {
+  const bigPayload = Buffer.alloc(512 * 1024, 0x00);
+
+  // Truthful header exceeding maxEntryBytes
+  const truthfulBomb = createSyntheticZip([
+    { path: "bomb.CATPart", content: bigPayload, method: 8 },
+  ]);
+  await assert.rejects(
+    async () => unpackZip(new Uint8Array(truthfulBomb), { maxEntryBytes: 64 * 1024 }),
+    (err) => err instanceof ZipLimitError && err.error_class === "ingest-error"
+  );
+
+  // Forged header claiming uncompressedSize = 0 (must still be caught during streaming)
+  const forgedBomb = createSyntheticZip([
+    { path: "forged.CATPart", content: bigPayload, method: 8, declaredUncompressedSize: 0 },
+  ]);
+  await assert.rejects(
+    async () => unpackZip(new Uint8Array(forgedBomb), { maxEntryBytes: 64 * 1024 }),
+    (err) => err instanceof ZipLimitError && err.error_class === "ingest-error"
+  );
+});
+
+test("unpackZip enforces compression ratio limit above minimum threshold", async () => {
+  // 2 MiB of zeros compresses to ~2 KiB (> 1000x ratio)
+  const twoMiB = Buffer.alloc(2 * 1024 * 1024, 0x00);
+  const ratioBomb = createSyntheticZip([
+    { path: "ratio.CATPart", content: twoMiB, method: 8, declaredUncompressedSize: 0 },
+  ]);
+
+  await assert.rejects(
+    async () => unpackZip(new Uint8Array(ratioBomb)),
+    (err) =>
+      err instanceof ZipLimitError &&
+      err.error_class === "ingest-error" &&
+      /compression ratio/i.test(err.message)
+  );
+
+  // Small highly-compressible file below compressionRatioMinBytes (1 MiB) is allowed
+  const smallZeros = Buffer.alloc(64 * 1024, 0x00);
+  const smallZip = createSyntheticZip([
+    { path: "small.CATPart", content: smallZeros, method: 8 },
+  ]);
+  const extracted = await unpackZip(new Uint8Array(smallZip));
+  assert.equal(extracted.length, 1);
+  assert.equal(extracted[0].size, 64 * 1024);
+});
+
+test("unpackZip rejects multi-entry archive exceeding cumulative byte budget", async () => {
+  // 4 entries x 32 KiB = 128 KiB total, each under maxEntryBytes (64 KiB)
+  const chunk = Buffer.alloc(32 * 1024, 0x42);
+  const multiZip = createSyntheticZip([
+    { path: "p1.CATPart", content: chunk, method: 8 },
+    { path: "p2.CATPart", content: chunk, method: 8 },
+    { path: "p3.CATPart", content: chunk, method: 8 },
+    { path: "p4.CATPart", content: chunk, method: 0 },
+  ]);
+
+  await assert.rejects(
+    async () =>
+      unpackZip(new Uint8Array(multiZip), {
+        maxEntryBytes: 64 * 1024,
+        maxTotalBytes: 96 * 1024,
+      }),
+    (err) => err instanceof ZipLimitError && err.error_class === "ingest-error"
+  );
+});
+
+test("ingestFiles shares cumulative budget across nested ZIPs and propagates limit errors", async () => {
+  // Inner ZIP has 3 x 40 KiB = 120 KiB
+  const partData = Buffer.alloc(40 * 1024, 0x55);
+  const innerZip = createSyntheticZip([
+    { path: "inner/p1.CATPart", content: partData, method: 8 },
+    { path: "inner/p2.CATPart", content: partData, method: 8 },
+    { path: "inner/p3.CATPart", content: partData, method: 8 },
+  ]);
+  const outerZip = createSyntheticZip([
+    { path: "outer/Root.CATProduct", content: "root_product", method: 8 },
+    { path: "outer/nested.zip", content: innerZip, method: 8 },
+  ]);
+
+  // Cumulative budget of 100 KiB must reject nested expansion instead of swallowing error
+  await assert.rejects(
+    async () =>
+      ingestFiles(
+        { name: "outer.zip", bytes: new Uint8Array(outerZip) },
+        { maxEntryBytes: 64 * 1024, maxTotalBytes: 100 * 1024 }
+      ),
+    (err) => err instanceof ZipLimitError && err.error_class === "ingest-error"
+  );
+});
+
+test("ingestFiles rejects ZIP archives exceeding maximum nesting depth", async () => {
+  const level3 = createSyntheticZip([
+    { path: "deep.CATPart", content: "deep_part", method: 8 },
+  ]);
+  const level2 = createSyntheticZip([
+    { path: "level3.zip", content: level3, method: 8 },
+  ]);
+  const level1 = createSyntheticZip([
+    { path: "level2.zip", content: level2, method: 8 },
+  ]);
+
+  // Default maxDepth is 2 (outer + 1 nested level), so 3-level nesting must fail
+  await assert.rejects(
+    async () => ingestFiles({ name: "level1.zip", bytes: new Uint8Array(level1) }),
+    (err) =>
+      err instanceof ZipLimitError &&
+      err.error_class === "ingest-error" &&
+      /nesting depth/i.test(err.message)
+  );
+});
+
+test("unpackZip rejects archives exceeding entry count limit", async () => {
+  const entries = [];
+  for (let i = 0; i < 15; i++) {
+    entries.push({ path: `parts/p${i}.CATPart`, content: `p${i}`, method: 0 });
+  }
+  const manyZip = createSyntheticZip(entries);
+
+  await assert.rejects(
+    async () => unpackZip(new Uint8Array(manyZip), { maxEntries: 10 }),
+    (err) =>
+      err instanceof ZipLimitError &&
+      err.error_class === "ingest-error" &&
+      /entry count/i.test(err.message)
+  );
+});
+
+test("valid multi-part CAD archive within limits ingests and resolves normally", async () => {
+  const partBytes = Buffer.alloc(16 * 1024, 0x33);
+  const innerPartsZip = createSyntheticZip([
+    { path: "sub/bracket.CATPart", content: partBytes, method: 8 },
+    { path: "sub/bolt.CATPart", content: partBytes, method: 0 },
+  ]);
+  const assemblyZip = createSyntheticZip([
+    { path: "Assembly_IsRoot.CATProduct", content: "root_catproduct_bytes", method: 8 },
+    { path: "frame.CATPart", content: partBytes, method: 8 },
+    { path: "hardware.zip", content: innerPartsZip, method: 8 },
+  ]);
+
+  const budget = createZipExtractionBudget();
+  assert.equal(budget.maxEntries, DEFAULT_ZIP_LIMITS.maxEntries);
+
+  const result = await ingestFiles({
+    name: "valid_assembly.zip",
+    bytes: new Uint8Array(assemblyZip),
+  });
+
+  assert.equal(result.hasRootProduct, true);
+  assert.equal(result.rootProduct?.name, "Assembly_IsRoot.CATProduct");
+  assert.equal(result.partsCount, 3);
+  assert.equal(result.productsCount, 1);
+  assert.ok(result.catalog.resolvePart("frame"));
+  assert.ok(result.catalog.resolvePart("bracket"));
+  assert.ok(result.catalog.resolvePart("bolt"));
 });
 
 async function run() {
