@@ -96,8 +96,10 @@ nav.top .links a.active { color: var(--ink); font-weight: 600; box-shadow: inset
 nav.top .links a.gh { border: 1px solid var(--card-edge); margin-left: 6px; }
 nav.top .links a.lang { color: var(--cool); }
 @media (max-width: 720px) {
-  nav.top .in { height: auto; flex-wrap: wrap; gap: 0; padding-top: 10px; }
-  nav.top .links { width: 100%; margin: 4px -10px 0; padding-bottom: 6px; }
+  nav.top .in { height: 56px; flex-wrap: nowrap; gap: 10px; padding: 0 12px; }
+  nav.top .logo { flex: none; min-height: 44px; font-size: 15px; gap: 7px; }
+  nav.top .logo svg { width: 26px; height: 26px; }
+  nav.top .links { flex: 1 1 auto; min-width: 0; width: auto; margin: 0; padding: 0; align-items: center; }
 }
 
 /* --- buttons --- */
@@ -465,8 +467,8 @@ ul.ver span { color: var(--ink-dim); font-size: 15px; }
 .mini b span { color: inherit; font-size: inherit; }
 @media (max-width: 720px) {
   nav.top { position: static; }
-  nav.top .links { flex-wrap: wrap; overflow: visible; }
-  nav.top .links a { padding: 12px 10px; }
+  nav.top .links { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  nav.top .links a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; }
   .motion button, .dropzone button { min-height: 44px; }
   table.plain th, table.plain td { padding: 10px 12px; }
 }

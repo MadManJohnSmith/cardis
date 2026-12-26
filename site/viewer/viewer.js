@@ -39,7 +39,15 @@ import {
 import { AssemblyUI } from "./assembly_ui.js";
 
 const els = {
+  viewerRoot: document.getElementById("main"),
+  stage: document.querySelector(".stage"),
   drop: document.getElementById("drop"),
+  compactBar: document.getElementById("compact-bar"),
+  compactTitle: document.getElementById("compact-model-title"),
+  compactOpenBtn: document.getElementById("compact-open-btn"),
+  compactS42Btn: document.getElementById("compact-s42-btn"),
+  compactSamplesBtn: document.getElementById("compact-samples-btn"),
+  compactSamplesMenu: document.getElementById("compact-samples-menu"),
   input: document.getElementById("file-input"),
   s42FolderInput: document.getElementById("s42-folder-input"),
   s42FolderButton: document.getElementById("s42-folder-button"),
@@ -206,6 +214,36 @@ function tick() {
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
+
+function closeCompactSamplesMenu({ restoreFocus = false } = {}) {
+  if (!els.compactSamplesMenu || !els.compactSamplesBtn) return;
+  if (!els.compactSamplesMenu.hidden) {
+    els.compactSamplesMenu.hidden = true;
+    els.compactSamplesBtn.setAttribute("aria-expanded", "false");
+    if (restoreFocus) els.compactSamplesBtn.focus();
+  }
+}
+
+function setLoadedState(loaded, { title = "", isS42 = false } = {}) {
+  closeCompactSamplesMenu();
+  if (els.viewerRoot) {
+    els.viewerRoot.classList.toggle("viewer-loaded", !!loaded);
+    els.viewerRoot.classList.toggle("viewer-s42-open", !!loaded && !!isS42);
+  }
+  if (els.drop) {
+    els.drop.classList.toggle("compact", !!loaded);
+  }
+  if (els.compactBar) {
+    els.compactBar.hidden = !loaded;
+  }
+  if (els.compactTitle && loaded && title) {
+    els.compactTitle.textContent = title;
+  }
+  if (els.compactS42Btn) {
+    els.compactS42Btn.hidden = !!isS42;
+  }
+  resize();
+}
 
 function setUIMode(mode) {
   orbit.setMode(mode);
@@ -1240,8 +1278,9 @@ async function loadFlatAssemblyFromQuery() {
   }
   const catalog = { resolvePart: (name) => entries.get(name) || null };
 
+  const isS42Preview = manifest.kind === "s42-hosted-mesh-preview" || /s42/i.test(manifest.title || "");
   setUIMode("assembly");
-  els.drop.classList.add("compact");
+  setLoadedState(true, { title: manifest.title || "flat assembly", isS42: isS42Preview });
   clearGate();
   clearError();
   clearFeatureTree();
@@ -1398,7 +1437,7 @@ function applyEvenShading(on) {
 
 async function loadFile(file) {
   setUIMode("part");
-  els.drop.classList.add("compact");
+  setLoadedState(true, { title: file.name, isS42: false });
   clearGate();
   clearError();
   clearScene();
@@ -1582,7 +1621,7 @@ async function loadFile(file) {
 async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
   activeCatalog = catalog;
   setUIMode("assembly");
-  els.drop.classList.add("compact");
+  setLoadedState(true, { title: preferredRoot || "", isS42: false });
   clearGate();
   clearError();
   clearFeatureTree();
@@ -1615,6 +1654,7 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
   }
 
   viewerState.fileName = rootProduct.name;
+  if (els.compactTitle) els.compactTitle.textContent = rootProduct.name;
   setStatus(`decoding product ${rootProduct.name}…`);
 
   const bytes = await rootProduct.getBytes();
@@ -1710,7 +1750,7 @@ async function loadS42MeshCollection(catalog) {
   els.assemblyPanel.hidden = true;
   els.inspectorPanel.hidden = true;
   els.explodedToolbar.hidden = true;
-  els.drop.classList.add("compact");
+  setLoadedState(true, { title: manifest.title, isS42: true });
   clearGate();
   clearError();
   clearFeatureTree();
@@ -1843,7 +1883,7 @@ async function handleUploadedInputs(inputs) {
     clearScene();
     els.canvas.hidden = true;
     setUIMode("part");
-    els.drop.classList.remove("compact");
+    setLoadedState(false);
     viewerState.status = "failed";
     viewerState.fileName = null;
     viewerState.error = {
@@ -1866,6 +1906,12 @@ els.input.addEventListener("change", () => {
 });
 
 els.s42FolderButton.addEventListener("click", () => els.s42FolderInput.click());
+document.querySelectorAll("button[data-s42-folder]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    closeCompactSamplesMenu();
+    els.s42FolderInput.click();
+  });
+});
 els.s42FolderInput.addEventListener("change", () => {
   if (els.s42FolderInput.files && els.s42FolderInput.files.length > 0) {
     handleUploadedInputs(els.s42FolderInput.files);
@@ -1874,18 +1920,97 @@ els.s42FolderInput.addEventListener("change", () => {
 });
 
 els.drop.addEventListener("click", () => els.input.click());
-els.drop.addEventListener("dragover", (ev) => {
-  ev.preventDefault();
-  els.drop.classList.add("over");
-});
-els.drop.addEventListener("dragleave", () => els.drop.classList.remove("over"));
-els.drop.addEventListener("drop", (ev) => {
-  ev.preventDefault();
-  els.drop.classList.remove("over");
-  if (ev.dataTransfer) {
-    handleUploadedInputs(ev.dataTransfer);
+els.drop.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" || ev.key === " ") {
+    ev.preventDefault();
+    els.input.click();
   }
 });
+
+if (els.compactOpenBtn) {
+  els.compactOpenBtn.addEventListener("click", () => els.input.click());
+}
+if (els.compactSamplesBtn && els.compactSamplesMenu) {
+  const getMenuItems = () => Array.from(els.compactSamplesMenu.querySelectorAll("button[role='menuitem']:not(:disabled)"));
+  els.compactSamplesBtn.addEventListener("click", () => {
+    const opening = els.compactSamplesMenu.hidden;
+    els.compactSamplesMenu.hidden = !opening;
+    els.compactSamplesBtn.setAttribute("aria-expanded", String(opening));
+    if (opening) {
+      const items = getMenuItems();
+      if (items.length > 0) items[0].focus();
+    }
+  });
+  els.compactSamplesBtn.addEventListener("keydown", (ev) => {
+    if (ev.key === "ArrowDown") {
+      ev.preventDefault();
+      if (els.compactSamplesMenu.hidden) {
+        els.compactSamplesMenu.hidden = false;
+        els.compactSamplesBtn.setAttribute("aria-expanded", "true");
+      }
+      const items = getMenuItems();
+      if (items.length > 0) items[0].focus();
+    }
+  });
+  els.compactSamplesMenu.addEventListener("keydown", (ev) => {
+    const items = getMenuItems();
+    const idx = items.indexOf(document.activeElement);
+    if (ev.key === "Escape") {
+      ev.preventDefault();
+      closeCompactSamplesMenu({ restoreFocus: true });
+    } else if (ev.key === "ArrowDown" && items.length > 0) {
+      ev.preventDefault();
+      items[(idx + 1) % items.length].focus();
+    } else if (ev.key === "ArrowUp" && items.length > 0) {
+      ev.preventDefault();
+      items[(idx - 1 + items.length) % items.length].focus();
+    } else if (ev.key === "Home" && items.length > 0) {
+      ev.preventDefault();
+      items[0].focus();
+    } else if (ev.key === "End" && items.length > 0) {
+      ev.preventDefault();
+      items[items.length - 1].focus();
+    }
+  });
+  document.addEventListener("click", (ev) => {
+    if (!els.compactSamplesMenu.hidden &&
+        !els.compactSamplesMenu.contains(ev.target) &&
+        !els.compactSamplesBtn.contains(ev.target)) {
+      closeCompactSamplesMenu();
+    }
+  });
+}
+
+// Keep drag-and-drop active across the entire stage (dropzone, compact bar, and canvas).
+{
+  const dropTarget = els.stage || els.drop;
+  let dragDepth = 0;
+  const setOver = (on) => {
+    if (els.stage) els.stage.classList.toggle("over", on);
+    if (els.drop) els.drop.classList.toggle("over", on);
+  };
+  dropTarget.addEventListener("dragenter", (ev) => {
+    ev.preventDefault();
+    dragDepth += 1;
+    setOver(true);
+  });
+  dropTarget.addEventListener("dragover", (ev) => {
+    ev.preventDefault();
+    setOver(true);
+  });
+  dropTarget.addEventListener("dragleave", () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) setOver(false);
+  });
+  dropTarget.addEventListener("drop", (ev) => {
+    ev.preventDefault();
+    dragDepth = 0;
+    setOver(false);
+    if (ev.dataTransfer) {
+      handleUploadedInputs(ev.dataTransfer);
+    }
+  });
+}
 
 els.curvesBtn.addEventListener("click", () => {
   showCurves = !showCurves;
@@ -1980,6 +2105,7 @@ els.bodiesList.addEventListener("click", (ev) => {
 init()
   .then(async () => {
     els.s42FolderButton.disabled = false;
+    document.querySelectorAll("button[data-s42-folder]").forEach((btn) => { btn.disabled = false; });
     setStatus("Drop a .CATPart, .CATProduct, or .zip — runs fully in your browser.");
     resize();
     try {
@@ -1992,7 +2118,7 @@ init()
       document.getElementById("flat-capture-style")?.remove();
       document.getElementById("capture-title")?.remove();
       setUIMode("part");
-      els.drop.classList.remove("compact");
+      setLoadedState(false);
       viewerState.status = "failed";
       viewerState.fileName = null;
       viewerState.error = { error_class: "flat-assembly-error", detail: String(err) };
@@ -2017,7 +2143,10 @@ init()
     };
     document.querySelectorAll("button[data-sample]").forEach((btn) => {
       btn.disabled = false;
-      btn.addEventListener("click", () => loadSample(btn.dataset.sample.replace(/^samples\//, "")));
+      btn.addEventListener("click", () => {
+        closeCompactSamplesMenu();
+        loadSample(btn.dataset.sample.replace(/^samples\//, ""));
+      });
     });
     // ?sample=box.sample (the gallery's "Open this file in the viewer").
     const askedSample = new URLSearchParams(location.search).get("sample");

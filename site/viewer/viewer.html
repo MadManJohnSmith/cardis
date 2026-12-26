@@ -63,6 +63,31 @@
         <button id="s42-folder-button" type="button" disabled>Open a local S42 folder</button>
         <p class="dim">The hosted preview opens without a local download. It shows the 756 reachable unique part meshes; repeated CATProduct occurrences and placement fidelity are not reconstructed. Or choose your own <code>Submarine-Tr-1700-S42-Catia</code> folder; those files stay on your device.</p>
       </div>
+      <div id="compact-bar" class="compact-bar" role="region" aria-label="Loaded model actions" hidden>
+        <div class="compact-title-wrap">
+          <span class="compact-dot" aria-hidden="true"></span>
+          <span id="compact-model-title" class="compact-title"></span>
+        </div>
+        <div class="compact-actions">
+          <button id="compact-open-btn" class="compact-btn" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Open file</span>
+            <span class="compact-hint">· drop .CATPart</span>
+          </button>
+          <a id="compact-s42-btn" class="compact-btn compact-s42" href="?flatAssembly=assets/s42/assembly.json">S42 preview</a>
+          <div class="compact-menu-wrap">
+            <button id="compact-samples-btn" class="compact-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="compact-samples-menu">
+              <span>Samples</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="compact-samples-menu" class="compact-menu" role="menu" aria-labelledby="compact-samples-btn" hidden>
+              <button type="button" role="menuitem" data-sample="samples/box.sample" disabled>Try a box</button>
+              <button type="button" role="menuitem" data-sample="samples/curved-surface.sample" disabled>Try a curved surface</button>
+              <button type="button" role="menuitem" data-s42-folder disabled>Open a local S42 folder</button>
+            </div>
+          </div>
+        </div>
+      </div>
       <p id="assembly-view-note" class="assembly-view-note" hidden>
         Showing the 756 reachable unique S42 part meshes. This view does not reconstruct repeated CATProduct occurrences or certify their placement fidelity.
       </p>
