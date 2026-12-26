@@ -1752,6 +1752,6 @@ def stored_solid_step(
     except TimeoutError:
         # The limit of the runner for one part.
         raise
-    except Exception as reason:  # a bad record is a refusal
+    except Exception as reason:  # noqa: BLE001 - a bad record is a refusal
         text = str(reason) if isinstance(reason, Unread) else f"{type(reason).__name__}: {reason}"
         return ExactStepExport(step_text="", refusal=f"stored-solid: {text}")

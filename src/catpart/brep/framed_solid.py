@@ -897,7 +897,7 @@ def framed_solid_step(
         records = read_framed_records(in_one_piece(data))
     except TimeoutError:
         raise
-    except Exception as reason:  # a bad record is a refusal
+    except Exception as reason:  # noqa: BLE001 - a bad record is a refusal
         return ExactStepExport(
             step_text="", refusal=f"framed-solid: {type(reason).__name__}: {reason}"
         )

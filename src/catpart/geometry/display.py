@@ -402,7 +402,7 @@ def _located_store_regions(data) -> set[tuple[int, int]]:
                 continue
             try:
                 span = store.locate_store(data, blk, blocks, d8, container=container)
-            except Exception:  # a failed probe contributes nothing
+            except Exception:  # noqa: BLE001 - a failed probe contributes nothing
                 continue
             if span is not None:
                 out.add((int(span.body_lo), int(span.body_hi)))
