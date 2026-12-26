@@ -174,7 +174,7 @@ def code_digest(port_bin: Path) -> str:
     make one.
     """
     digest = hashlib.sha256()
-    digest.update(f"cache-v{_CACHE_VERSION}".encode("utf-8"))
+    digest.update(f"cache-v{_CACHE_VERSION}".encode())
     package_dir = Path(__file__).resolve().parent
     for name in _CODE_SOURCES:
         digest.update(name.encode("utf-8"))

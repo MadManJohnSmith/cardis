@@ -2620,7 +2620,7 @@ def _apply_unordered_dedup(triangles, info, points=None, space_offsets=()):
         if points is None:
             key = tuple(sorted(tri))
         else:
-            key = tuple(sorted((points[i] for i in tri)))
+            key = tuple(sorted(points[i] for i in tri))
         rank = bisect.bisect_right(starts, min(tri)) - 1 if starts else 0
         keyed.append(key)
         incumbent = best.get(key)

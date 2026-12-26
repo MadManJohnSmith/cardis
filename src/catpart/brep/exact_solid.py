@@ -61,7 +61,8 @@ import dataclasses
 import hashlib
 import math
 from collections import defaultdict
-from typing import Any, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from typing import Any
 
 try:  # pragma: no cover - exercised by the merged tree, not in isolation
     from catpart.brep.exact_types import (  # type: ignore[import-not-found]
