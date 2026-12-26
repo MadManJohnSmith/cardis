@@ -705,6 +705,7 @@ export class AssemblyScene {
    * @param {THREE.BufferGeometry} [options.geometry] - Explicit geometry override
    * @param {THREE.Material} [options.material] - Explicit material override
    * @param {THREE.Group} [options.curves] - Explicit curves override
+   * @param {boolean} [options.recomputeBounds=true] - Whether to recompute aggregate bounds and centroid immediately
    * @returns {THREE.Group} - The created instance scene-graph node
    */
   addInstance(record, options = {}) {
@@ -819,8 +820,10 @@ export class AssemblyScene {
     this.root.add(instanceGroup);
     this.instances.set(instanceName, instanceGroup);
 
-    // Refresh bounds and centroid
-    this._recomputeBoundsAndCentroid();
+    // Refresh bounds and centroid unless deferred by a batch caller
+    if (options.recomputeBounds !== false) {
+      this._recomputeBoundsAndCentroid();
+    }
 
     return instanceGroup;
   }
@@ -893,22 +896,27 @@ export class AssemblyScene {
       options.onProgress?.({ completed: index + 1, total: productDoc.instances.length, partNumber });
     }
 
-    // 2. Instantiate all declared instances
-    for (const record of productDoc.instances) {
-      let status = record.placement_status || STATUS_PLACED;
-      // If part is not in geometry pool, mark as unresolved
-      if (!this.geometryPool.has(record.part_number)) {
-        status = STATUS_UNRESOLVED;
+    // 2. Instantiate all declared instances, deferring bounds/centroid recomputation until complete
+    try {
+      for (const record of productDoc.instances) {
+        let status = record.placement_status || STATUS_PLACED;
+        // If part is not in geometry pool, mark as unresolved
+        if (!this.geometryPool.has(record.part_number)) {
+          status = STATUS_UNRESOLVED;
+        }
+
+        this.addInstance(
+          {
+            ...record,
+            placement_status: status,
+          },
+          { recomputeBounds: false },
+        );
       }
-
-      this.addInstance({
-        ...record,
-        placement_status: status,
-      });
+    } finally {
+      // 3. Compute final bounds and centroid
+      this._recomputeBoundsAndCentroid();
     }
-
-    // 3. Compute final bounds and centroid
-    this._recomputeBoundsAndCentroid();
 
     // 4. Auto-frame camera if requested
     if (options.autoFrame !== false && options.orbit) {

@@ -15,6 +15,9 @@
 */
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import * as THREE from "../site/viewer/three.module.min.js";
 import {
   AssemblyScene,
@@ -674,4 +677,191 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   console.log("  ✓ Picking skips hidden and cut-away parts");
 }
 
-console.log("\nAll 10/10 Assembly Scene Graph & Placement tests passed successfully!");
+// --- Test 11: Deferred Bounds Recomputation During Batch loadAssembly ---------
+
+{
+  console.log("  Testing Deferred Bounds Recomputation During Batch loadAssembly...");
+
+  const geomA = buildBufferGeometry([0, 0, 0, 10, 0, 0, 0, 5, 4], [0, 1, 2]);
+  const geomB = buildBufferGeometry([-2, -3, -1, 4, 0, 0, 0, 6, 8], [0, 1, 2]);
+  const geomMap = new Map([
+    ["PartA", geomA],
+    ["PartB", geomB],
+  ]);
+
+  const mockCatalog = {
+    resolvePart(partNumber) {
+      const geometry = geomMap.get(partNumber);
+      if (!geometry) return null;
+      return {
+        async getGeometry() {
+          return { geometry };
+        },
+      };
+    },
+  };
+
+  const s2 = Math.SQRT1_2;
+  const productDoc = {
+    instances: [
+      {
+        instance_name: "PartA.1",
+        part_number: "PartA",
+        placement_status: STATUS_PLACED,
+        transform: [10, 20, 30, 1, 0, 0, 0],
+      },
+      {
+        instance_name: "PartA.2",
+        part_number: "PartA",
+        placement_status: STATUS_PLACED,
+        transform: [-15, 5, 12, s2, 0, 0, s2],
+      },
+      {
+        instance_name: "PartB.1",
+        part_number: "PartB",
+        placement_status: STATUS_IDENTITY,
+        transform: [0, 0, 0, 1, 0, 0, 0],
+      },
+      {
+        instance_name: "Missing.1",
+        part_number: "MissingPart",
+        placement_status: STATUS_PLACED,
+        transform: [500, 500, 500, 1, 0, 0, 0],
+      },
+      {
+        instance_name: "Undecodable.1",
+        part_number: "PartB",
+        placement_status: STATUS_UNDECODABLE,
+        has_position_attr: true,
+      },
+    ],
+  };
+
+  // 1. Batch load via loadAssembly should call _recomputeBoundsAndCentroid exactly once
+  const batchScene = new AssemblyScene(null);
+  let batchRecomputeCalls = 0;
+  const origBatchRecompute = batchScene._recomputeBoundsAndCentroid.bind(batchScene);
+  batchScene._recomputeBoundsAndCentroid = () => {
+    batchRecomputeCalls += 1;
+    return origBatchRecompute();
+  };
+
+  const summary = await batchScene.loadAssembly(productDoc, mockCatalog, { autoFrame: false });
+  assert.equal(batchRecomputeCalls, 1, "loadAssembly must recompute bounds/centroid exactly once");
+  assert.equal(summary.totalInstances, 5);
+  assert.equal(summary.placedInstances, 2);
+  assert.equal(summary.identityInstances, 1);
+  assert.equal(summary.unresolvedInstances, 1);
+  assert.equal(summary.undecodableInstances, 1);
+
+  // 2. Compare against individual addInstance calls (default immediate recomputation)
+  const individualScene = new AssemblyScene(null);
+  individualScene.registerGeometry("PartA", geomA);
+  individualScene.registerGeometry("PartB", geomB);
+  let individualRecomputeCalls = 0;
+  const origIndividualRecompute = individualScene._recomputeBoundsAndCentroid.bind(individualScene);
+  individualScene._recomputeBoundsAndCentroid = () => {
+    individualRecomputeCalls += 1;
+    return origIndividualRecompute();
+  };
+
+  for (const record of productDoc.instances) {
+    const status = individualScene.geometryPool.has(record.part_number)
+      ? record.placement_status
+      : STATUS_UNRESOLVED;
+    individualScene.addInstance({ ...record, placement_status: status });
+  }
+  assert.equal(
+    individualRecomputeCalls,
+    productDoc.instances.length,
+    "Direct addInstance calls keep immediate recomputation by default",
+  );
+
+  assertVector3Close(batchScene.catiaBoundingBox.min, individualScene.catiaBoundingBox.min, "catiaBoundingBox.min");
+  assertVector3Close(batchScene.catiaBoundingBox.max, individualScene.catiaBoundingBox.max, "catiaBoundingBox.max");
+  assertVector3Close(batchScene.worldBoundingBox.min, individualScene.worldBoundingBox.min, "worldBoundingBox.min");
+  assertVector3Close(batchScene.worldBoundingBox.max, individualScene.worldBoundingBox.max, "worldBoundingBox.max");
+  assertVector3Close(batchScene.worldBoundingSphere.center, individualScene.worldBoundingSphere.center, "worldBoundingSphere.center");
+  assertClose(batchScene.worldBoundingSphere.radius, individualScene.worldBoundingSphere.radius, "worldBoundingSphere.radius");
+  assertVector3Close(batchScene.assemblyCentroid, individualScene.assemblyCentroid, "assemblyCentroid");
+
+  // 3. Empty instances array still runs _recomputeBoundsAndCentroid once and resets bounds/centroid
+  batchRecomputeCalls = 0;
+  const emptySummary = await batchScene.loadAssembly({ instances: [] }, mockCatalog, { autoFrame: false });
+  assert.equal(batchRecomputeCalls, 1, "Empty loadAssembly still recomputes bounds once");
+  assert.equal(emptySummary.totalInstances, 0);
+  assert.equal(batchScene.catiaBoundingBox.isEmpty(), true, "Empty assembly has empty catiaBoundingBox");
+  assert.equal(batchScene.worldBoundingBox.isEmpty(), true, "Empty assembly has empty worldBoundingBox");
+  assertClose(batchScene.worldBoundingSphere.radius, 0, "Empty assembly has zero sphere radius");
+  assertVector3Close(batchScene.assemblyCentroid, new THREE.Vector3(0, 0, 0), "Empty assembly centroid reset to zero");
+
+  // 4. Malformed record throwing mid-loop still recomputes bounds in finally for already-inserted instances
+  const partialScene = new AssemblyScene(null);
+  let partialRecomputeCalls = 0;
+  const origPartialRecompute = partialScene._recomputeBoundsAndCentroid.bind(partialScene);
+  partialScene._recomputeBoundsAndCentroid = () => {
+    partialRecomputeCalls += 1;
+    return origPartialRecompute();
+  };
+
+  await assert.rejects(
+    () =>
+      partialScene.loadAssembly(
+        {
+          instances: [
+            {
+              instance_name: "PartA.valid",
+              part_number: "PartA",
+              placement_status: STATUS_PLACED,
+              transform: [10, 0, 0, 1, 0, 0, 0],
+            },
+            {
+              // Missing instance_name -> throws inside addInstance
+              part_number: "PartA",
+              placement_status: STATUS_PLACED,
+              transform: [20, 0, 0, 1, 0, 0, 0],
+            },
+          ],
+        },
+        mockCatalog,
+        { autoFrame: false },
+      ),
+    /instance_name/,
+  );
+  assert.equal(partialRecomputeCalls, 1, "finally block still recomputes bounds after mid-loop throw");
+  assert.equal(partialScene.totalInstances, 1, "Already-inserted instance remains registered");
+  assertVector3Close(partialScene.assemblyCentroid, new THREE.Vector3(10, 0, 0), "Partial assembly centroid recomputed");
+  assertClose(partialScene.catiaBoundingBox.min.x, 10, "Partial catiaBoundingBox.min.x");
+  assertClose(partialScene.catiaBoundingBox.max.x, 20, "Partial catiaBoundingBox.max.x");
+
+  // 5. S42 756-instance manifest regression check: exactly 1 recomputation pass
+  const testDir = path.dirname(fileURLToPath(import.meta.url));
+  const s42ManifestPath = path.resolve(testDir, "../site/viewer/assets/s42/assembly.json");
+  if (fs.existsSync(s42ManifestPath)) {
+    const s42Doc = JSON.parse(fs.readFileSync(s42ManifestPath, "utf8"));
+    const s42Scene = new AssemblyScene(null);
+    const sharedGeom = buildBufferGeometry([0, 0, 0, 1, 0, 0, 0, 1, 1], [0, 1, 2]);
+    const s42Catalog = {
+      resolvePart() {
+        return {
+          async getGeometry() {
+            return { geometry: sharedGeom };
+          },
+        };
+      },
+    };
+    let s42RecomputeCalls = 0;
+    const origS42Recompute = s42Scene._recomputeBoundsAndCentroid.bind(s42Scene);
+    s42Scene._recomputeBoundsAndCentroid = () => {
+      s42RecomputeCalls += 1;
+      return origS42Recompute();
+    };
+    const s42Summary = await s42Scene.loadAssembly(s42Doc, s42Catalog, { autoFrame: false });
+    assert.equal(s42Summary.totalInstances, s42Doc.instances.length);
+    assert.equal(s42RecomputeCalls, 1, "S42 batch loadAssembly must recompute bounds/centroid once");
+  }
+
+  console.log("  ✓ Deferred Bounds Recomputation during batch loadAssembly verified");
+}
+
+console.log("\nAll 11/11 Assembly Scene Graph & Placement tests passed successfully!");
