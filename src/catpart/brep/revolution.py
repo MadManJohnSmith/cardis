@@ -29,6 +29,15 @@ from __future__ import annotations
 
 import math
 
+from catpart._math3d import (
+    add as _add,
+    cross as _cross,
+    dot as _dot,
+    norm as _norm,
+    scale as _scale,
+    sub as _sub,
+    unit as _unit,
+)
 from catpart.brep.spline_geometry import (
     curve_derivative_2d,
     curve_evaluate_2d,
@@ -51,41 +60,6 @@ Point2 = tuple[float, float]
 Point3 = tuple[float, float, float]
 
 
-def _dot(a: Point3, b: Point3) -> float:
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _sub(a: Point3, b: Point3) -> Point3:
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def _cross(a: Point3, b: Point3) -> Point3:
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
-
-
-def _scale(a: Point3, factor: float) -> Point3:
-    return (a[0] * factor, a[1] * factor, a[2] * factor)
-
-
-def _add(a: Point3, b: Point3) -> Point3:
-    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
-
-
-def _norm(a: Point3) -> float:
-    return math.sqrt(_dot(a, a))
-
-
-def _unit(a: Point3) -> Point3 | None:
-    length = _norm(a)
-    if length <= 1e-15:
-        return None
-    return _scale(a, 1.0 / length)
-
-
 def meridian_reference(axis: Point3) -> Point3:
     """A deterministic unit radial direction perpendicular to ``axis``."""
     axes: tuple[Point3, ...] = (
@@ -94,7 +68,7 @@ def meridian_reference(axis: Point3) -> Point3:
         (0.0, 0.0, 1.0),
     )
     candidate = min(axes, key=lambda item: (abs(_dot(axis, item)), item))
-    reference = _unit(_cross(candidate, axis))
+    reference = _unit(_cross(candidate, axis), eps=1e-15)
     return reference if reference is not None else (1.0, 0.0, 0.0)
 
 
@@ -333,7 +307,7 @@ def surface_signed_distance_gradient(
     if radial_unit is None:
         radial_unit = meridian_reference(axis)
     gradient = _add(_scale(axis, normal_h), _scale(radial_unit, normal_r))
-    unit_gradient = _unit(gradient)
+    unit_gradient = _unit(gradient, eps=1e-15)
     if unit_gradient is None:
         unit_gradient = axis
     return value, unit_gradient
@@ -387,7 +361,7 @@ def _clamped_bspline_distance(
     gradient = _add(
         _scale(axis, direction_h), _scale(radial_unit, direction_r)
     )
-    unit_gradient = _unit(gradient)
+    unit_gradient = _unit(gradient, eps=1e-15)
     if unit_gradient is None:
         unit_gradient = axis
     return value, unit_gradient

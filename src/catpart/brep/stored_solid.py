@@ -35,6 +35,7 @@ import struct
 import types
 from collections.abc import Callable, Iterator, Sequence
 
+from catpart._math3d import cross as _cross, dot as _dot
 from catpart.brep import exact_solid, framed_sweeps, spline_geometry
 from catpart.brep.exact_types import ExactStepExport, FaceGroup, FaceSurface
 from catpart.brep.step_entities import StepEntityArena
@@ -100,18 +101,6 @@ class Unread(ValueError):
 def _need(condition: bool, reason: str) -> None:
     if not condition:
         raise Unread(reason)
-
-
-def _cross(a: Point3, b: Point3) -> Point3:
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
-
-
-def _dot(a: Sequence[float], b: Sequence[float]) -> float:
-    return sum(x * y for x, y in zip(a, b, strict=True))
 
 
 def _along(origin: Point3, *steps: tuple[float, Point3]) -> Point3:

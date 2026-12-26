@@ -49,6 +49,7 @@ import struct
 from collections.abc import Mapping, Sequence
 
 from catpart import byte_map, containers, fixtures_assembly, header, trailer
+from catpart._math3d import cross as _cross, dot as _dot, norm as _norm
 from catpart.diff import byte_attribution
 from catpart.diff.version_diff import _changed_spans
 from catpart.parametric import spec_tree
@@ -379,20 +380,6 @@ def _transform_8d81_slots(raw: bytes) -> list[EditableSlot]:
 
 # ---------------------------------------------------------------------------
 # 129-byte transform records
-
-
-def _norm(vector: Sequence[float]) -> float:
-    return math.sqrt(sum(value * value for value in vector))
-
-def _dot(left: Sequence[float], right: Sequence[float]) -> float:
-    return sum(a * b for a, b in zip(left, right))
-
-def _cross(left: Sequence[float], right: Sequence[float]) -> tuple[float, float, float]:
-    return (
-        left[1] * right[2] - left[2] * right[1],
-        left[2] * right[0] - left[0] * right[2],
-        left[0] * right[1] - left[1] * right[0],
-    )
 
 
 def _determinant(rows: Sequence[Sequence[float]]) -> float:

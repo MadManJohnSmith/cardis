@@ -31,6 +31,12 @@ import struct
 from collections.abc import Iterator, Sequence
 from typing import Any
 
+from catpart._math3d import (
+    cross as _cross,
+    dot as _dot,
+    scale as _scaled,
+    sub as _sub,
+)
 from catpart.brep.stored_surfaces import StoredSurface
 from catpart.geometry import e5_planar, grid
 
@@ -50,26 +56,6 @@ _LAW_TOL = 1e-6
 _SHORT_ARC = 0.02
 #: From here on, the middle weight of the arc is too close to zero.
 _MAX_ANGLE = math.radians(175.0)
-
-
-def _sub(a: Sequence[float], b: Sequence[float]) -> Point3:
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def _dot(a: Sequence[float], b: Sequence[float]) -> float:
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _cross(a: Sequence[float], b: Sequence[float]) -> Point3:
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
-
-
-def _scaled(a: Sequence[float], factor: float) -> Point3:
-    return (a[0] * factor, a[1] * factor, a[2] * factor)
 
 
 @dataclasses.dataclass(frozen=True)

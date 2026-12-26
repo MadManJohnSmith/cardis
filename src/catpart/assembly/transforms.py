@@ -34,6 +34,8 @@ import struct
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from catpart._math3d import cross as _cross3, dot as _dot3, norm as _norm3
+
 #: The identity placement.
 IDENTITY = (
     1.0, 0.0, 0.0, 0.0,
@@ -233,24 +235,6 @@ class Transform129B:
     quaternion: tuple[float, float, float, float]
     scale: tuple[float, float]
     bounding_box: tuple[float, float, float, float]
-
-
-def _dot3(a: Sequence[float], b: Sequence[float]) -> float:
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _cross3(
-    a: Sequence[float], b: Sequence[float]
-) -> tuple[float, float, float]:
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
-
-
-def _norm3(a: Sequence[float]) -> float:
-    return math.sqrt(_dot3(a, a))
 
 
 def frame_rotation(

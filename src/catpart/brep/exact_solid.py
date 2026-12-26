@@ -63,6 +63,17 @@ import math
 from collections import defaultdict
 from typing import Any, Iterator, Mapping, Sequence
 
+from catpart._math3d import (
+    add as _add,
+    cross as _cross,
+    dot as _dot,
+    norm as _norm,
+    scale as _scale,
+    sub as _sub,
+    unit as _unit,
+)
+from catpart.brep._math import find_span as _find_span
+
 try:  # pragma: no cover - exercised by the merged tree, not in isolation
     from catpart.brep.exact_types import (  # type: ignore[import-not-found]
         ALLOWED_ENTITIES,
@@ -316,37 +327,6 @@ class ExactSolidError(Exception):
 # ---------------------------------------------------------------------------
 
 
-def _dot(a: Sequence[float], b: Sequence[float]) -> float:
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _cross(a: Sequence[float], b: Sequence[float]) -> Point:
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
-
-
-def _sub(a: Sequence[float], b: Sequence[float]) -> Point:
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def _scale(vector: Sequence[float], factor: float) -> Point:
-    return (vector[0] * factor, vector[1] * factor, vector[2] * factor)
-
-
-def _norm(vector: Sequence[float]) -> float:
-    return math.sqrt(_dot(vector, vector))
-
-
-def _unit(vector: Sequence[float]) -> Point | None:
-    length = _norm(vector)
-    if length == 0.0 or not math.isfinite(length):
-        return None
-    return (vector[0] / length, vector[1] / length, vector[2] / length)
-
-
 def _point(vertex: Sequence[float]) -> Point:
     return (float(vertex[0]), float(vertex[1]), float(vertex[2]))
 
@@ -427,10 +407,6 @@ def _least_squares_planes(
             for j in range(3):
                 normal[i][j] += row[i] * row[j]
     return _solve_3x3(normal, target)
-
-
-def _add(a: Sequence[float], b: Sequence[float]) -> Point:
-    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
 
 
 def _solve_square(
@@ -1462,26 +1438,6 @@ def _chord_parameters(points: Sequence[Point]) -> list[float]:
             "edge chain has zero or non-finite chord length",
         )
     return [value / total for value in parameters]
-
-
-def _find_span(
-    control_count: int, degree: int, parameter: float, knots: Sequence[float]
-) -> int:
-    last = control_count - 1
-    if parameter >= knots[last + 1]:
-        return last
-    if parameter <= knots[degree]:
-        return degree
-    low = degree
-    high = last + 1
-    middle = (low + high) // 2
-    while parameter < knots[middle] or parameter >= knots[middle + 1]:
-        if parameter < knots[middle]:
-            high = middle
-        else:
-            low = middle
-        middle = (low + high) // 2
-    return middle
 
 
 def _basis_functions(

@@ -35,6 +35,7 @@ import dataclasses
 import math
 import struct
 
+from catpart._math3d import cross as _cross, dot as _dot
 from catpart.geometry import grid, mesh
 
 
@@ -2868,18 +2869,6 @@ def _torus_edge_points(
                     return None
             return points, ()
     return None
-
-
-def _dot(a: Vec3, b: Vec3) -> float:
-    return sum(a[i] * b[i] for i in range(3))
-
-
-def _cross(a: Vec3, b: Vec3) -> Vec3:
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
 
 
 def _tube_angle(

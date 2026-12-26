@@ -25,6 +25,7 @@ import struct
 from collections.abc import Iterator, Sequence
 from typing import Any
 
+from catpart._math3d import cross as _cross, dot as _dot, sub as _sub
 from catpart.geometry import e5_planar, grid
 from catpart.geometry.surface import _packed_lane
 
@@ -38,22 +39,6 @@ _MAX_WRAPPERS = 4
 #: A span that turns more gets a knot in its middle; the curve is the same.
 _MAX_TURN = math.radians(30.0)
 _LEAST_SPAN = 2.0**-16
-
-
-def _dot(a: Sequence[float], b: Sequence[float]) -> float:
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _sub(a: Sequence[float], b: Sequence[float]) -> Point3:
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def _cross(a: Sequence[float], b: Sequence[float]) -> Point3:
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
 
 
 def _along(a: Sequence[float], b: Sequence[float], step: float) -> Point3:

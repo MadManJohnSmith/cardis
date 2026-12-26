@@ -26,6 +26,9 @@ from __future__ import annotations
 import functools
 import math
 
+from catpart._math3d import dot as _dot, sub as _sub
+from catpart.brep._math import find_span as _find_span
+
 __all__ = [
     "basis_row",
     "curve_derivative",
@@ -44,21 +47,6 @@ __all__ = [
 
 Point2 = tuple[float, float]
 Point3 = tuple[float, float, float]
-
-
-def _dot(a: Point3, b: Point3) -> float:
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _sub(a: Point3, b: Point3) -> Point3:
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def _unit(value: Point3) -> Point3 | None:
-    length = math.sqrt(_dot(value, value))
-    if length <= 1e-15:
-        return None
-    return (value[0] / length, value[1] / length, value[2] / length)
 
 
 def expand_knots(knots, multiplicities) -> tuple[float, ...]:
@@ -114,26 +102,6 @@ def greville_abscissae(
             sum(expanded[index + 1 : index + degree + 1]) / float(degree)
         )
     return tuple(values)
-
-
-def _find_span(
-    control_count: int, degree: int, parameter: float, knots
-) -> int:
-    last = control_count - 1
-    if parameter >= knots[last + 1]:
-        return last
-    if parameter <= knots[degree]:
-        return degree
-    low = degree
-    high = last + 1
-    middle = (low + high) // 2
-    while parameter < knots[middle] or parameter >= knots[middle + 1]:
-        if parameter < knots[middle]:
-            high = middle
-        else:
-            low = middle
-        middle = (low + high) // 2
-    return middle
 
 
 def _basis(

@@ -51,6 +51,7 @@ import math
 from collections import Counter
 from pathlib import Path
 
+from catpart._math3d import cross as _cross, sub as _sub, unit as _normalize
 from catpart.brep.graph import (
     ARC_BODY_LUMP,
     ARC_FACE_LOOP,
@@ -236,25 +237,6 @@ def _real(value: float, digits: int) -> str:
     if separator:
         return f"{mantissa}E{int(exponent)}"
     return mantissa
-
-
-def _normalize(vector: tuple[float, float, float]) -> tuple[float, float, float] | None:
-    norm = math.sqrt(sum(component * component for component in vector))
-    if norm == 0.0:
-        return None
-    return tuple(component / norm for component in vector)  # type: ignore[return-value]
-
-
-def _sub(a, b):
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def _cross(a, b):
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
 
 
 def _ref_direction(normal: tuple[float, float, float]) -> tuple[float, float, float]:

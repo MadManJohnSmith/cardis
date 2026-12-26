@@ -69,6 +69,8 @@ import dataclasses
 import re
 import struct
 
+from catpart._math3d import cross as _cross, sub as _sub
+
 STRIP_RE = re.compile(rb"\x01[\x41-\x4f].\xff", re.DOTALL)
 
 #: Candidate discovery for the two observed header forms: the 4-byte form
@@ -443,18 +445,6 @@ def record_loops(rec: FacetRecord) -> list[tuple[int, ...]]:
         loops.append(rec.refs[o : o + c])
         o += c
     return loops
-
-
-def _cross(a, b):
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
-
-
-def _sub(a, b):
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
 
 
 @dataclasses.dataclass(frozen=True)

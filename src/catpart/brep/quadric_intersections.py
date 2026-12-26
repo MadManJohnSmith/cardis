@@ -32,8 +32,18 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
+from catpart._math3d import (
+    add as _add,
+    cross as _cross,
+    dot as _dot,
+    norm as _norm,
+    scale as _scale,
+    sub as _sub,
+    unit as _unit,
+)
+from catpart.brep._math import find_span as _find_span, max_abs as _max_abs
 from catpart.brep.exact_types import FaceSurface
 from catpart.brep.revolution import (
     surface_signed_distance_gradient as _revolution_signed_distance_gradient,
@@ -96,41 +106,6 @@ __all__ = [
 # ---------------------------------------------------------------------------
 # Vector helpers
 # ---------------------------------------------------------------------------
-
-
-def _dot(a: Sequence[float], b: Sequence[float]) -> float:
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _cross(a: Sequence[float], b: Sequence[float]) -> Point3:
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
-
-
-def _sub(a: Sequence[float], b: Sequence[float]) -> Point3:
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def _add(a: Sequence[float], b: Sequence[float]) -> Point3:
-    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
-
-
-def _scale(vector: Sequence[float], factor: float) -> Point3:
-    return (vector[0] * factor, vector[1] * factor, vector[2] * factor)
-
-
-def _norm(vector: Sequence[float]) -> float:
-    return math.sqrt(_dot(vector, vector))
-
-
-def _unit(vector: Sequence[float]) -> Point3 | None:
-    length = _norm(vector)
-    if length == 0.0 or not math.isfinite(length):
-        return None
-    return (vector[0] / length, vector[1] / length, vector[2] / length)
 
 
 def _as_point(value: Sequence[float]) -> Point3:
@@ -583,10 +558,6 @@ def _evaluate_surfaces(
         values.append(value)
         gradients.append(gradient)
     return values, gradients
-
-
-def _max_abs(values: Iterable[float]) -> float:
-    return max((abs(value) for value in values), default=0.0)
 
 
 def _svd_correction(
@@ -1658,22 +1629,6 @@ def _expand_knots(knots: Sequence[float], multiplicities: Sequence[int]) -> list
     return expanded
 
 
-def _find_span(knots: Sequence[float], degree: int, parameter: float) -> int:
-    count = len(knots)
-    if parameter >= knots[count - degree - 1]:
-        return count - degree - 2
-    low = degree
-    high = count - degree - 1
-    middle = (low + high) // 2
-    while parameter < knots[middle] or parameter >= knots[middle + 1]:
-        if parameter < knots[middle]:
-            high = middle
-        else:
-            low = middle
-        middle = (low + high) // 2
-    return middle
-
-
 def _de_boor(
     control_points: Sequence[Point3],
     knots: Sequence[float],
@@ -1685,7 +1640,7 @@ def _de_boor(
         return control_points[0]
     if parameter >= knots[count + 1]:
         return control_points[count]
-    span = _find_span(knots, degree, parameter)
+    span = _find_span(len(control_points), degree, parameter, knots)
     scratch = [control_points[span - degree + index] for index in range(degree + 1)]
     for level in range(1, degree + 1):
         for index in range(degree, level - 1, -1):

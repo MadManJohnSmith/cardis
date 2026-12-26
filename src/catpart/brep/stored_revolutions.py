@@ -15,8 +15,9 @@ import struct
 from collections.abc import Iterator, Sequence
 from typing import Any
 
+from catpart._math3d import cross as _cross, dot as _dot, sub as _sub
 from catpart.brep import stored_extrusions as ext
-from catpart.brep.stored_extrusions import Point3, Profile, _along, _cross, _dot, _sub
+from catpart.brep.stored_extrusions import Point3, Profile, _along
 from catpart.geometry import e5_planar
 
 REVOLUTION_E5, _REVOLUTION = 0xD3, 0x2D

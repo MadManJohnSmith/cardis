@@ -65,6 +65,23 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Sequence
 
+from catpart._math3d import (
+    add as _add,
+    cross as _cross,
+    dot as _dot,
+    norm as _norm,
+    scale as _scale,
+    sub as _sub,
+    unit as _unit,
+)
+from catpart.brep._math import (
+    centroid as _centroid,
+    jacobi_eigen as _jacobi_eigen,
+    max_abs as _max_abs,
+    perp_basis as _perp_basis,
+    rms as _rms,
+    triangle_cross as _triangle_cross,
+)
 from catpart.brep.exact_types import FaceGroup, FaceSurface, validate_surface_params
 from catpart.brep.spline_geometry import (
     basis_row,
@@ -214,60 +231,6 @@ class FreeformAttempt:
 # ---------------------------------------------------------------------------
 
 
-def _dot(a: Point3, b: Point3) -> float:
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _sub(a: Point3, b: Point3) -> Point3:
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def _add(a: Point3, b: Point3) -> Point3:
-    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
-
-
-def _scale(a: Point3, factor: float) -> Point3:
-    return (a[0] * factor, a[1] * factor, a[2] * factor)
-
-
-def _cross(a: Point3, b: Point3) -> Point3:
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
-
-
-def _norm(a: Point3) -> float:
-    return math.sqrt(_dot(a, a))
-
-
-def _unit(a: Point3, *, eps: float = 0.0) -> Point3 | None:
-    length = _norm(a)
-    if length <= eps:
-        return None
-    return (a[0] / length, a[1] / length, a[2] / length)
-
-
-def _centroid(points: Sequence[Point3]) -> Point3:
-    count = float(len(points))
-    return (
-        sum(point[0] for point in points) / count,
-        sum(point[1] for point in points) / count,
-        sum(point[2] for point in points) / count,
-    )
-
-
-def _max_abs(values: Sequence[float]) -> float:
-    return max((abs(value) for value in values), default=0.0)
-
-
-def _rms(values: Sequence[float]) -> float:
-    if not values:
-        return 0.0
-    return math.sqrt(sum(value * value for value in values) / len(values))
-
-
 def _clamp01(value: float) -> float:
     return min(1.0, max(0.0, value))
 
@@ -275,42 +238,6 @@ def _clamp01(value: float) -> float:
 # ---------------------------------------------------------------------------
 # Compact dense linear algebra (stdlib only)
 # ---------------------------------------------------------------------------
-
-
-def _jacobi_eigen(matrix: list[list[float]]) -> list[tuple[float, Point3]]:
-    """Eigenpairs of a symmetric 3x3 matrix, ascending by eigenvalue."""
-
-    a = [list(row) for row in matrix]
-    v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
-    scale = abs(a[0][0]) + abs(a[1][1]) + abs(a[2][2])
-    threshold = 1e-15 * max(scale, 1e-300)
-    for _ in range(64):
-        if abs(a[0][1]) + abs(a[0][2]) + abs(a[1][2]) <= threshold:
-            break
-        for p, q in ((0, 1), (0, 2), (1, 2)):
-            apq = a[p][q]
-            if abs(apq) <= threshold:
-                continue
-            theta = (a[q][q] - a[p][p]) / (2.0 * apq)
-            sign = 1.0 if theta >= 0.0 else -1.0
-            t = sign / (abs(theta) + math.sqrt(theta * theta + 1.0))
-            c = 1.0 / math.sqrt(t * t + 1.0)
-            s = t * c
-            for k in range(3):
-                akp, akq = a[k][p], a[k][q]
-                a[k][p] = c * akp - s * akq
-                a[k][q] = s * akp + c * akq
-            for k in range(3):
-                apk, aqk = a[p][k], a[q][k]
-                a[p][k] = c * apk - s * aqk
-                a[q][k] = s * apk + c * aqk
-            for k in range(3):
-                vkp, vkq = v[k][p], v[k][q]
-                v[k][p] = c * vkp - s * vkq
-                v[k][q] = s * vkp + c * vkq
-    pairs = [(a[i][i], (v[0][i], v[1][i], v[2][i])) for i in range(3)]
-    pairs.sort(key=lambda pair: pair[0])
-    return pairs
 
 
 def _solve_cholesky(
@@ -411,29 +338,6 @@ def _solve_spd(
 # ---------------------------------------------------------------------------
 # Geometry helpers
 # ---------------------------------------------------------------------------
-
-
-def _perp_basis(axis: Point3) -> tuple[Point3, Point3] | None:
-    """A right-handed orthonormal pair ``(e1, e2)`` with ``e1 x e2 == axis``."""
-
-    a = _unit(axis)
-    if a is None:
-        return None
-    if abs(a[0]) < 0.9:
-        reference: Point3 = (1.0, 0.0, 0.0)
-    elif abs(a[1]) < 0.9:
-        reference = (0.0, 1.0, 0.0)
-    else:
-        reference = (0.0, 0.0, 1.0)
-    e1 = _unit(_cross(a, reference))
-    if e1 is None:
-        return None
-    return e1, _cross(a, e1)
-
-
-def _triangle_cross(triangle: Triangle3) -> Point3:
-    a, b, c = triangle
-    return _cross(_sub(b, a), _sub(c, a))
 
 
 def _triangle_area(triangle: Triangle3) -> float:

@@ -39,6 +39,7 @@ import math
 from collections import defaultdict
 from typing import Any, Sequence
 
+from catpart._math3d import cross as _cross, dot as _dot, sub as _sub, unit as _unit
 from catpart.brep.exact_types import FaceGroup, FaceSurface
 
 #: Vertices of one rim of a wall, and the two ends of a vertical edge, agree
@@ -86,29 +87,6 @@ Point2 = tuple[float, float]
 Point3 = tuple[float, float, float]
 Edge = tuple[int, int]
 FaceKey = tuple[Any, Any]
-
-
-def _sub(a, b) -> Point3:
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def _dot(a, b) -> float:
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _cross(a, b) -> Point3:
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
-
-
-def _unit(a) -> Point3 | None:
-    length = math.sqrt(_dot(a, a))
-    if not length > 0.0 or not math.isfinite(length):
-        return None
-    return (a[0] / length, a[1] / length, a[2] / length)
 
 
 def _edge(a: int, b: int) -> Edge:

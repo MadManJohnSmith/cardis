@@ -66,6 +66,7 @@ from __future__ import annotations
 import dataclasses
 from collections import Counter
 
+from catpart._math3d import cross as _cross, dot as _dot
 from catpart.geometry.facets import (
     SOUP_MARKERS,
     FacetScan,
@@ -188,18 +189,6 @@ def _record_triangles(pool: list[Point3], lex: list[int], rec) -> tuple[tuple[in
 
 def _edge_key(a: int, b: int) -> tuple[int, int]:
     return (a, b) if a < b else (b, a)
-
-
-def _dot(a: Point3, b: Point3) -> float:
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _cross(a: Point3, b: Point3) -> Point3:
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
 
 
 def _signed_volume(pool: list[Point3], triangles: list[tuple[int, int, int]]) -> float:
