@@ -74,38 +74,66 @@
       <div id="quality-badge" class="quality-badge" role="status" hidden></div>
       <div id="status" class="statusline dim" role="status" aria-live="polite">loading the decoder…</div>
       <div class="controls">
-        <button id="edges-toggle" type="button" aria-pressed="true">Edges</button>
-        <button id="wire-toggle" type="button" aria-pressed="false">Wireframe</button>
-        <button id="curve-toggle" type="button" aria-pressed="false" disabled>Curve overlay</button>
-        <button id="shading-toggle" type="button" aria-pressed="false">Even shading</button>
-        <button id="material-toggle" type="button" aria-pressed="true">Native colors</button>
-        <span id="curve-state" class="dim">0 loops</span>
-        <div id="views-toolbar" class="views-toolbar" role="group" aria-label="Standard CAD views">
-          <button id="view-iso" type="button">Iso</button>
-          <button id="view-front" type="button">Front</button>
-          <button id="view-top" type="button">Top</button>
-          <button id="view-right" type="button">Right</button>
+        <div class="controls-row controls-primary">
+          <div class="control-group" role="group" aria-labelledby="ctrl-group-display">
+            <span id="ctrl-group-display" class="control-group-label">Display</span>
+            <div class="control-group-items">
+              <button id="edges-toggle" type="button" aria-pressed="true">Edges</button>
+              <button id="wire-toggle" type="button" aria-pressed="false">Wireframe</button>
+              <button id="curve-toggle" type="button" aria-pressed="false" disabled title="No curve loops in this file">Curve overlay <span id="curve-state" class="control-badge">0 loops</span></button>
+              <button id="shading-toggle" type="button" aria-pressed="false">Even shading</button>
+              <button id="material-toggle" type="button" aria-pressed="true">Native colors</button>
+            </div>
+          </div>
+          <div class="control-group" role="group" aria-labelledby="ctrl-group-camera">
+            <span id="ctrl-group-camera" class="control-group-label">Camera</span>
+            <div class="control-group-items">
+              <div id="views-toolbar" class="views-toolbar" role="group" aria-label="Standard CAD views">
+                <button id="view-iso" type="button">Iso</button>
+                <button id="view-front" type="button">Front</button>
+                <button id="view-top" type="button">Top</button>
+                <button id="view-right" type="button">Right</button>
+              </div>
+              <div id="exploded-view-toolbar" class="exploded-control" hidden>
+                <label for="explode-slider" class="dim">Explode</label>
+                <input type="range" id="explode-slider" class="exploded-slider" min="0.0" max="3.0" step="0.05" value="0.0">
+                <span id="explode-value" class="explode-value">0.00</span>
+              </div>
+            </div>
+          </div>
         </div>
-        <div id="exploded-view-toolbar" class="exploded-control" hidden>
-          <label for="explode-slider" class="dim">Explode</label>
-          <input type="range" id="explode-slider" class="exploded-slider" min="0.0" max="3.0" step="0.05" value="0.0">
-          <span id="explode-value" class="explode-value">0.00</span>
-        </div>
-        <button id="download-stl" type="button" disabled>Download mesh (.stl)</button>
-          <button id="save-png" type="button">Save image</button>
-          <button id="section-toggle" type="button" aria-pressed="false">Section cut</button>
-          <span id="section-tools" class="section-tools" hidden>
-            <select id="section-axis" aria-label="Section axis"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select>
-            <input type="range" id="section-slider" min="0" max="1000" value="500" aria-label="Section position">
-          </span>
-          <button id="measure-toggle" type="button" aria-pressed="false">Measure</button>
-          <button id="share-view" type="button">Copy link to this view</button>
-          <button id="fullscreen-toggle" type="button" hidden>Full screen</button>
-          <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Keys</button>
+        <details id="more-tools" class="controls-more">
+          <summary class="controls-more-toggle">More tools</summary>
+          <div class="controls-row controls-secondary">
+            <div class="control-group" role="group" aria-labelledby="ctrl-group-inspect">
+              <span id="ctrl-group-inspect" class="control-group-label">Inspect</span>
+              <div class="control-group-items">
+                <button id="section-toggle" type="button" aria-pressed="false">Section cut</button>
+                <span id="section-tools" class="section-tools" hidden>
+                  <select id="section-axis" aria-label="Section axis"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select>
+                  <input type="range" id="section-slider" min="0" max="1000" value="500" aria-label="Section position">
+                </span>
+                <button id="measure-toggle" type="button" aria-pressed="false">Measure</button>
+              </div>
+            </div>
+            <div class="control-group" role="group" aria-labelledby="ctrl-group-export">
+              <span id="ctrl-group-export" class="control-group-label">Export</span>
+              <div class="control-group-items">
+                <button id="download-stl" type="button" disabled title="Load a valid mesh to export STL">Download mesh (.stl)</button>
+                <button id="save-png" type="button">Save image</button>
+                <button id="share-view" type="button">Copy link to this view</button>
+                <button id="fullscreen-toggle" type="button" hidden>Full screen</button>
+                <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Keys</button>
+              </div>
+            </div>
+          </div>
+        </details>
+        <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
+        <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
+        <div class="controls-footer">
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
-          <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
-          <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
           <span class="dim hint">drag to orbit · wheel or pinch to zoom</span>
+        </div>
       </div>
       <div id="keys-help" class="keys-help" hidden>
         <h3>Keyboard</h3>

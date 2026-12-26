@@ -692,9 +692,16 @@ function stlBytes(vertices, triangles) {
   return new Uint8Array(buf);
 }
 
+const DISABLED_EXPORT_TITLE = "Load a valid mesh to export STL";
+const DISABLED_CURVES_TITLE = "No curve loops in this file";
+
 function setExport(next) {
   lastExport = next;
-  if (els.downloadBtn) els.downloadBtn.disabled = !next;
+  if (els.downloadBtn) {
+    els.downloadBtn.disabled = !next;
+    if (next) els.downloadBtn.removeAttribute("title");
+    else els.downloadBtn.setAttribute("title", DISABLED_EXPORT_TITLE);
+  }
   if (els.sizeReadout) {
     const b = next && next.bbox;
     els.sizeReadout.textContent = b
@@ -1023,6 +1030,8 @@ function clearError() {
 function refreshToggles(curveCount) {
   els.curveState.textContent = `${curveCount} loop${curveCount === 1 ? "" : "s"}`;
   els.curvesBtn.disabled = curveCount === 0;
+  if (curveCount === 0) els.curvesBtn.setAttribute("title", DISABLED_CURVES_TITLE);
+  else els.curvesBtn.removeAttribute("title");
   els.curvesBtn.setAttribute("aria-pressed", showCurves ? "true" : "false");
   els.wireBtn.setAttribute("aria-pressed", showWireframe ? "true" : "false");
   els.edgesBtn.setAttribute("aria-pressed", showEdges ? "true" : "false");
@@ -2323,6 +2332,17 @@ if (shareBtn) {
       sayShare(link);
     }
   });
+}
+
+// Keep secondary control clusters open on desktop and collapsed under More tools on mobile.
+const moreTools = document.getElementById("more-tools");
+if (moreTools && typeof window.matchMedia === "function") {
+  const mobileControlsMq = window.matchMedia("(max-width: 720px)");
+  const syncMoreTools = () => {
+    moreTools.open = !mobileControlsMq.matches;
+  };
+  syncMoreTools();
+  mobileControlsMq.addEventListener("change", syncMoreTools);
 }
 
 // Keyboard: F fit, 1-4 views, W wireframe, E edges, S section, M measure, ? the list.

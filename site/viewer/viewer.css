@@ -127,48 +127,156 @@ body { --accent: var(--link); }
 
 .controls {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 10px;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
   font-size: 13px;
+}
+.controls-row {
+  display: flex;
   flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 24px;
+}
+.control-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.control-group-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-faint);
+  line-height: 1.2;
+}
+.control-group-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+@media (min-width: 721px) {
+  .controls-row {
+    overflow-x: clip;
+    padding: 3px 3px 3px 4px;
+    margin: -3px -3px -3px -4px;
+  }
+  .controls-row > .control-group {
+    padding-left: 12px;
+    margin-left: -13px;
+    border-left: 1px solid var(--card-edge);
+  }
+  .controls-more > summary {
+    display: none;
+  }
 }
 .controls button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   background: var(--bg-soft);
   border: 1px solid var(--card-edge);
   color: var(--ink);
   border-radius: 8px;
-  padding: 7px 14px;
-  font-size: 13.5px;
+  padding: 5px 8px;
+  font-size: 12px;
+  line-height: 1.25;
   cursor: pointer;
+  transition: border-color .15s, background .15s, color .15s;
 }
+.controls button[hidden] { display: none; }
 .controls button:hover:not(:disabled) { border-color: var(--accent); }
 .controls button[aria-pressed="true"] {
+  background: var(--tint-soft);
   border-color: var(--accent);
   color: var(--accent);
+  font-weight: 600;
 }
-.controls button:disabled { opacity: .45; cursor: not-allowed; }
-.controls .hint { margin-left: auto; }
+.controls button:disabled { opacity: .52; cursor: not-allowed; }
+.control-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  line-height: 1.3;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  background: var(--card-edge);
+  color: var(--ink-dim);
+}
+.controls button[aria-pressed="true"] .control-badge {
+  background: var(--tint);
+  color: var(--accent);
+}
+
+/* Secondary tools disclosure (always expanded on desktop, collapsible on mobile). */
+.controls-more-toggle {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--card-edge);
+  border-radius: 8px;
+  background: var(--bg-soft);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.controls-more-toggle::-webkit-details-marker { display: none; }
+.controls-more-toggle::after {
+  content: "+";
+  font: 600 18px/1 var(--sans);
+  color: var(--ink-faint);
+}
+.controls-more[open] > .controls-more-toggle::after { content: "\2212"; }
+.controls-more[open] > .controls-secondary { margin-top: 8px; }
+@media (min-width: 721px) {
+  .controls-more[open] > .controls-secondary { margin-top: 0; }
+}
+
+.controls-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding-top: 4px;
+  border-top: 1px solid var(--card-edge);
+  font-size: 12px;
+}
+.controls-footer .hint { margin-left: auto; }
 
 /* ---- Standard CAD views toolbar (w22, 2026-11-22) ----
    Iso / Front / Top / Right: the CATIA-space presets
    (site/viewer/cadviews.js), each an eased camera transition — never a
    geometry pass, whatever the mesh size. */
 .views-toolbar {
-  display: flex;
-  gap: 6px;
+  display: inline-flex;
+  gap: 0;
   align-items: center;
 }
 .views-toolbar button {
   background: var(--bg-soft);
   border: 1px solid var(--card-edge);
   color: var(--ink);
-  border-radius: 8px;
-  padding: 7px 12px;
-  font-size: 13px;
+  border-radius: 0;
+  padding: 5px 8px;
+  font-size: 12px;
   cursor: pointer;
+  position: relative;
 }
-.views-toolbar button:hover { border-color: var(--accent); }
+.views-toolbar button + button { margin-left: -1px; }
+.views-toolbar button:first-child { border-radius: 8px 0 0 8px; }
+.views-toolbar button:last-child { border-radius: 0 8px 8px 0; }
+.views-toolbar button:hover,
+.views-toolbar button:focus-visible { border-color: var(--accent); z-index: 1; }
 
 /* ---- Bodies panel (w22): the visual components ------------------- */
 .bodies-list {
@@ -631,6 +739,7 @@ body { --accent: var(--link); }
   gap: 8px;
   font-size: 13px;
 }
+.exploded-control[hidden] { display: none; }
 
 .exploded-slider {
   -webkit-appearance: none;
@@ -725,10 +834,15 @@ body { --accent: var(--link); }
   line-height: 1.45;
 }
 
-/* Small screens: the canvas controls stay big enough to tap. */
+/* Small screens: keep 44px touch targets and collapse secondary clusters under More tools. */
 @media (max-width: 720px) {
-  .controls button, .views-toolbar button { min-height: 44px; }
-  .controls .hint { margin-left: 0; width: 100%; }
+  .controls { gap: 6px; }
+  .controls-row { flex-direction: column; align-items: stretch; gap: 6px; }
+  .control-group { gap: 3px; }
+  .control-group-items { gap: 5px; }
+  .controls button, .views-toolbar button { min-height: 44px; padding: 6px 8px; font-size: 12px; }
+  .controls-footer { padding-top: 3px; }
+  .controls-footer .hint { margin-left: 0; width: 100%; }
 }
 
 /* Foldable side panels (details.fold): the heading is the toggle. */

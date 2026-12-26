@@ -25,7 +25,10 @@
     [/ vertices decoded, /, " vértices decodificados, "],
     [/(\d[\d,]*) vertices/, "$1 vértices"],
     [/(\d[\d,]*) triangles/, "$1 triángulos"],
+    [/^1 loop$/, "1 lazo"],
     [/^(\d+) loops?$/, "$1 lazos"],
+    [/^No curve loops in this file$/, "Este archivo no tiene lazos de curva"],
+    [/^Load a valid mesh to export STL$/, "Carga una malla válida para exportar STL"],
     [/^Partial mesh · (.+) records declined$/, "Malla parcial · $1 registros omitidos"],
     [/^Inferred welds \(dup-pin\) · (.+) loops$/, "Uniones deducidas (dup-pin) · $1 lazos"],
     [/^Inferred grid connectivity · (.+) grids$/, "Conectividad de rejilla deducida · $1 rejillas"],
@@ -79,6 +82,13 @@
     for (var i = 0; i < RULES.length; i++) out = out.replace(RULES[i][0], RULES[i][1]);
     return out;
   }
+  function translateTitle(el) {
+    if (!el || el.nodeType !== 1 || !el.hasAttribute("title")) return;
+    var raw = el.getAttribute("title"), trimmed = raw.trim();
+    if (!trimmed) return;
+    var done = tr(trimmed);
+    if (done !== trimmed) el.setAttribute("title", done);
+  }
   function walk(node) {
     if (node.nodeType === 3) {
       var raw = node.nodeValue, trimmed = raw.trim();
@@ -88,6 +98,7 @@
       return;
     }
     if (node.nodeType !== 1 || node.tagName === "SCRIPT" || node.tagName === "CODE") return;
+    translateTitle(node);
     for (var c = node.firstChild; c; c = c.nextSibling) walk(c);
   }
   var root = document.querySelector(".viewer-grid") || document.body;
@@ -95,7 +106,8 @@
   new MutationObserver(function (list) {
     list.forEach(function (m) {
       if (m.type === "characterData") walk(m.target);
+      else if (m.type === "attributes") translateTitle(m.target);
       else m.addedNodes.forEach(walk);
     });
-  }).observe(root, { subtree: true, childList: true, characterData: true });
+  }).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["title"] });
 })();
