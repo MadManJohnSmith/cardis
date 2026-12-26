@@ -29,6 +29,8 @@
 
 // --- 1. Classification Status & Pairing Constants (Spec §3.2) -----------------
 
+import { getLang, t } from "./i18n.js";
+
 export const STATUS_PLACED = "placed";
 export const STATUS_IDENTITY = "identity";
 export const STATUS_UNRESOLVED = "unresolved";
@@ -44,35 +46,43 @@ export const PAIRING_RULE_BARE_PAIR = "bare_pair";
 export const BADGE_CONFIG = {
   [STATUS_PLACED]: {
     label: "Placed",
+    labelKey: "assembly.badge.placed.label",
     badgeClass: "badge-placed",
     pillClass: "pill good",
     colorHex: "#22c55e",
     cssVar: "var(--color-success)",
     tooltip: "Instance placed at spatial 3D transform",
+    tooltipKey: "assembly.badge.placed.tooltip",
   },
   [STATUS_IDENTITY]: {
     label: "Identity",
+    labelKey: "assembly.badge.identity.label",
     badgeClass: "badge-identity",
     pillClass: "pill neutral",
     colorHex: "#06b6d4",
     cssVar: "var(--color-info)",
     tooltip: "Default identity placement at origin",
+    tooltipKey: "assembly.badge.identity.tooltip",
   },
   [STATUS_UNRESOLVED]: {
     label: "Unresolved Part",
+    labelKey: "assembly.badge.unresolved.label",
     badgeClass: "badge-unresolved",
     pillClass: "pill warn",
     colorHex: "#f59e0b",
     cssVar: "var(--color-warning)",
     tooltip: "Part missing from catalog — not rendered in 3D scene (never omitted from tree)",
+    tooltipKey: "assembly.badge.unresolved.tooltip",
   },
   [STATUS_UNDECODABLE]: {
     label: "Undecodable Placement",
+    labelKey: "assembly.badge.undecodable.label",
     badgeClass: "badge-undecodable",
     pillClass: "pill bad",
     colorHex: "#ef4444",
     cssVar: "var(--color-danger)",
     tooltip: "Transform unresolvable — anti-masking: never falls back to identity origin",
+    tooltipKey: "assembly.badge.undecodable.tooltip",
   },
 };
 
@@ -151,11 +161,13 @@ export function normalizeStatus(status) {
 export function renderBadgeHtml(status, options = {}) {
   const norm = normalizeStatus(status);
   const cfg = BADGE_CONFIG[norm] || BADGE_CONFIG[STATUS_PLACED];
-  const tooltip = options.customTooltip || cfg.tooltip;
+  const lang = options.lang || getLang();
+  const label = t(cfg.labelKey, null, lang);
+  const tooltip = options.customTooltip || t(cfg.tooltipKey, null, lang);
   const extraClass = options.extraClass ? ` ${options.extraClass}` : "";
   const classes = `status-badge ${cfg.badgeClass} ${cfg.pillClass}${extraClass}`;
 
-  return `<span class="${classes}" title="${escapeHtml(tooltip)}" data-status="${norm}">${escapeHtml(cfg.label)}</span>`;
+  return `<span class="${classes}" title="${escapeHtml(tooltip)}" data-status="${norm}">${escapeHtml(label)}</span>`;
 }
 
 /**
@@ -173,13 +185,13 @@ export function renderBadgeHtml(status, options = {}) {
 export function renderTransformTableHtml(transform, status, options = {}) {
   const norm = normalizeStatus(status);
   const detail = options.detail || "";
+  const lang = options.lang || getLang();
 
   if (norm === STATUS_UNDECODABLE) {
     return `
       <div class="inspector-notice bad">
-        <div class="notice-title"><strong>Undecodable Placement</strong></div>
-        <p>Transform unresolvable from binary records. Anti-masking invariant strictly enforced:
-        this instance is <strong>never defaulted to origin identity</strong>.</p>
+        <div class="notice-title"><strong>${escapeHtml(t("assembly.notice.undecodable.title", null, lang))}</strong></div>
+        <p>${escapeHtml(t("assembly.notice.undecodable.body", null, lang))}</p>
         ${detail ? `<p class="notice-detail dim">${escapeHtml(detail)}</p>` : ""}
       </div>
     `;
@@ -188,9 +200,8 @@ export function renderTransformTableHtml(transform, status, options = {}) {
   if (norm === STATUS_UNRESOLVED) {
     return `
       <div class="inspector-notice warn">
-        <div class="notice-title"><strong>Unresolved Part</strong></div>
-        <p>Component <code>.CATPart</code> file missing from uploaded catalog. The instance is
-        classified and visible in the tree, but 3D geometry is not available.</p>
+        <div class="notice-title"><strong>${escapeHtml(t("assembly.notice.unresolved.title", null, lang))}</strong></div>
+        <p>${escapeHtml(t("assembly.notice.unresolved.body", null, lang))}</p>
         ${detail ? `<p class="notice-detail dim">${escapeHtml(detail)}</p>` : ""}
       </div>
     `;
@@ -199,14 +210,14 @@ export function renderTransformTableHtml(transform, status, options = {}) {
   if (norm === STATUS_IDENTITY) {
     return `
       <div class="inspector-notice info">
-        <div class="notice-title"><strong>Origin Identity Default</strong></div>
-        <p>No <code>_Position</code> transform declared in CATProduct pool. Placed at canonical identity origin.</p>
+        <div class="notice-title"><strong>${escapeHtml(t("assembly.notice.identity.title", null, lang))}</strong></div>
+        <p>${escapeHtml(t("assembly.notice.identity.body", null, lang))}</p>
       </div>
-      <table class="transform-table" aria-label="Identity coordinates table">
+      <table class="transform-table" aria-label="${escapeHtml(t("assembly.transform.aria_identity", null, lang))}">
         <thead>
           <tr>
-            <th colspan="2">Translation (mm)</th>
-            <th colspan="2">Quaternion (w-first)</th>
+            <th colspan="2">${escapeHtml(t("assembly.transform.translation", null, lang))}</th>
+            <th colspan="2">${escapeHtml(t("assembly.transform.quaternion", null, lang))}</th>
           </tr>
         </thead>
         <tbody>
@@ -232,24 +243,24 @@ export function renderTransformTableHtml(transform, status, options = {}) {
   }
 
   // STATUS_PLACED
-  const t = Array.isArray(transform) && transform.length >= 7
+  const tVec = Array.isArray(transform) && transform.length >= 7
     ? transform
     : [0, 0, 0, 1, 0, 0, 0];
 
-  const tx = t[0];
-  const ty = t[1];
-  const tz = t[2];
-  const qw = t[3];
-  const qx = t[4];
-  const qy = t[5];
-  const qz = t[6];
+  const tx = tVec[0];
+  const ty = tVec[1];
+  const tz = tVec[2];
+  const qw = tVec[3];
+  const qx = tVec[4];
+  const qy = tVec[5];
+  const qz = tVec[6];
 
   return `
-    <table class="transform-table" aria-label="Spatial coordinates table">
+    <table class="transform-table" aria-label="${escapeHtml(t("assembly.transform.aria_spatial", null, lang))}">
       <thead>
         <tr>
-          <th colspan="2">Translation (mm)</th>
-          <th colspan="2">Quaternion (w-first)</th>
+          <th colspan="2">${escapeHtml(t("assembly.transform.translation", null, lang))}</th>
+          <th colspan="2">${escapeHtml(t("assembly.transform.quaternion", null, lang))}</th>
         </tr>
       </thead>
       <tbody>
@@ -278,9 +289,11 @@ export function renderTransformTableHtml(transform, status, options = {}) {
  * Generates HTML string for the Summary Bar counters.
  *
  * @param {Object} counts
+ * @param {Object} [options={}]
  * @returns {string}
  */
-export function renderSummaryBarHtml(counts = {}) {
+export function renderSummaryBarHtml(counts = {}, options = {}) {
+  const lang = options.lang || getLang();
   const total = Number(counts.total || 0);
   const placed = Number(counts.placed || 0);
   const identity = Number(counts.identity || 0);
@@ -288,24 +301,24 @@ export function renderSummaryBarHtml(counts = {}) {
   const undecodable = Number(counts.undecodable || 0);
 
   return `
-    <div class="summary-chip summary-total" title="Total declared instances">
-      <span class="chip-label">Total</span>
+    <div class="summary-chip summary-total" title="${escapeHtml(t("assembly.summary.total.tooltip", null, lang))}">
+      <span class="chip-label">${escapeHtml(t("assembly.summary.total.label", null, lang))}</span>
       <span class="chip-val">${total}</span>
     </div>
-    <div class="summary-chip summary-placed pill good badge-placed" title="Instances placed with 3D transform">
-      <span class="chip-label">Placed</span>
+    <div class="summary-chip summary-placed pill good badge-placed" title="${escapeHtml(t("assembly.summary.placed.tooltip", null, lang))}">
+      <span class="chip-label">${escapeHtml(t("assembly.summary.placed.label", null, lang))}</span>
       <span class="chip-val">${placed}</span>
     </div>
-    <div class="summary-chip summary-identity pill neutral badge-identity" title="Instances with identity origin placement">
-      <span class="chip-label">Identity</span>
+    <div class="summary-chip summary-identity pill neutral badge-identity" title="${escapeHtml(t("assembly.summary.identity.tooltip", null, lang))}">
+      <span class="chip-label">${escapeHtml(t("assembly.summary.identity.label", null, lang))}</span>
       <span class="chip-val">${identity}</span>
     </div>
-    <div class="summary-chip summary-unresolved pill warn badge-unresolved" title="Component parts missing from catalog (never omitted)">
-      <span class="chip-label">Unresolved</span>
+    <div class="summary-chip summary-unresolved pill warn badge-unresolved" title="${escapeHtml(t("assembly.summary.unresolved.tooltip", null, lang))}">
+      <span class="chip-label">${escapeHtml(t("assembly.summary.unresolved.label", null, lang))}</span>
       <span class="chip-val">${unresolved}</span>
     </div>
-    <div class="summary-chip summary-undecodable pill bad badge-undecodable" title="Undecodable placements (anti-masking enforced)">
-      <span class="chip-label">Undecodable</span>
+    <div class="summary-chip summary-undecodable pill bad badge-undecodable" title="${escapeHtml(t("assembly.summary.undecodable.tooltip", null, lang))}">
+      <span class="chip-label">${escapeHtml(t("assembly.summary.undecodable.label", null, lang))}</span>
       <span class="chip-val">${undecodable}</span>
     </div>
   `;
@@ -316,16 +329,20 @@ export function renderSummaryBarHtml(counts = {}) {
  *
  * @param {Object} rootInfo
  * @param {Object} [counts={}]
+ * @param {Object} [options={}]
  * @returns {string}
  */
-export function renderRootRowHtml(rootInfo = {}, counts = {}) {
-  const name = rootInfo.name || "Assembly Root";
+export function renderRootRowHtml(rootInfo = {}, counts = {}, options = {}) {
+  const lang = options.lang || getLang();
+  const name = rootInfo.name || t("assembly.root_default", null, lang);
   const ver = rootInfo.detectedVersion ? ` (${escapeHtml(rootInfo.detectedVersion)})` : "";
   const total = Number(counts.total || 0);
   const placed = Number(counts.placed || 0);
   const identity = Number(counts.identity || 0);
   const unresolved = Number(counts.unresolved || 0);
   const undecodable = Number(counts.undecodable || 0);
+  const instWord = t(total === 1 ? "word.instance_one" : "word.instance_other", null, lang);
+  const breakdown = t("assembly.breakdown", { placed, identity, unresolved, undecodable }, lang);
 
   return `
     <div class="tree-root-row" data-root-name="${escapeHtml(name)}">
@@ -336,8 +353,8 @@ export function renderRootRowHtml(rootInfo = {}, counts = {}) {
           <span class="root-ver dim">${ver}</span>
         </div>
         <div class="root-counts dim">
-          <span>${total} instance${total === 1 ? "" : "s"}</span>
-          <span class="count-breakdown">(${placed} placed, ${identity} identity, ${unresolved} unresolved, ${undecodable} undecodable)</span>
+          <span>${total} ${escapeHtml(instWord)}</span>
+          <span class="count-breakdown">${escapeHtml(breakdown)}</span>
         </div>
       </div>
     </div>
@@ -354,6 +371,7 @@ export function renderRootRowHtml(rootInfo = {}, counts = {}) {
 export function renderTreeNodeHtml(instance, options = {}) {
   if (!instance || !instance.instance_name) return "";
 
+  const lang = options.lang || getLang();
   const name = String(instance.instance_name);
   const pn = String(instance.part_number || "");
   const normStatus = normalizeStatus(instance.placement_status);
@@ -366,16 +384,16 @@ export function renderTreeNodeHtml(instance, options = {}) {
   const disabledAttr = isUnresolved ? " disabled" : "";
   const visIcon = isVisible ? SVG_ICONS.eyeOpen : SVG_ICONS.eyeClosed;
   const visTitle = isUnresolved
-    ? "Part missing from catalog"
+    ? t("assembly.node.missing", null, lang)
     : isVisible
-    ? "Hide instance"
-    : "Show instance";
+    ? t("assembly.node.hide", null, lang)
+    : t("assembly.node.show", null, lang);
 
   const isolateTitle = isUnresolved
-    ? "Part missing from catalog"
+    ? t("assembly.node.missing", null, lang)
     : isIsolated
-    ? "Restore all instances"
-    : "Isolate instance";
+    ? t("assembly.node.restore_all", null, lang)
+    : t("assembly.node.isolate", null, lang);
 
   const selectedClass = isSelected ? " selected" : "";
   const isolatedClass = isIsolated ? " is-isolated" : "";
@@ -384,17 +402,17 @@ export function renderTreeNodeHtml(instance, options = {}) {
   return `
     <li class="tree-node status-${normStatus}${selectedClass}" data-instance-id="${escapeHtml(name)}" data-part-number="${escapeHtml(pn)}" data-status="${normStatus}">
       <div class="node-row">
-        <button class="inst-vis-toggle icon-btn${hiddenClass}" type="button"${disabledAttr} title="${visTitle}" aria-label="Toggle visibility for ${escapeHtml(name)}" data-instance-id="${escapeHtml(name)}">
+        <button class="inst-vis-toggle icon-btn${hiddenClass}" type="button"${disabledAttr} title="${escapeHtml(visTitle)}" aria-label="${escapeHtml(t("assembly.node.aria_toggle_vis", { name }, lang))}" data-instance-id="${escapeHtml(name)}">
           ${visIcon}
         </button>
-        <button class="inst-isolate-btn icon-btn${isolatedClass}" type="button"${disabledAttr} title="${isolateTitle}" aria-label="Isolate ${escapeHtml(name)}" data-instance-id="${escapeHtml(name)}">
+        <button class="inst-isolate-btn icon-btn${isolatedClass}" type="button"${disabledAttr} title="${escapeHtml(isolateTitle)}" aria-label="${escapeHtml(t("assembly.node.aria_isolate", { name }, lang))}" data-instance-id="${escapeHtml(name)}">
           ${SVG_ICONS.crosshair}
         </button>
         <button class="node-select-btn" type="button" data-instance-id="${escapeHtml(name)}">
           <span class="inst-name">${escapeHtml(name)}</span>
           <span class="part-number dim">(${escapeHtml(pn)})</span>
         </button>
-        ${renderBadgeHtml(normStatus)}
+        ${renderBadgeHtml(normStatus, { lang })}
       </div>
     </li>
   `;
@@ -408,15 +426,16 @@ export function renderTreeNodeHtml(instance, options = {}) {
  * @returns {string}
  */
 export function renderInspectorHtml(instance, options = {}) {
+  const lang = options.lang || getLang();
   if (!instance) {
     return `
       <div class="inspector-empty">
-        <p class="dim">Select an instance to view transform and pairing details.</p>
+        <p class="dim">${escapeHtml(t("assembly.inspector.empty", null, lang))}</p>
       </div>
     `;
   }
 
-  const name = instance.instance_name || "Unknown Instance";
+  const name = instance.instance_name || t("assembly.inspector.unknown", null, lang);
   const pn = instance.part_number || "—";
   const normStatus = normalizeStatus(instance.placement_status);
   const rule = instance.pairing_rule || "triple";
@@ -429,30 +448,30 @@ export function renderInspectorHtml(instance, options = {}) {
     <div class="inspector-content" data-instance-id="${escapeHtml(name)}">
       <div class="inspector-header">
         <h3 class="inspector-title">${escapeHtml(name)}</h3>
-        ${renderBadgeHtml(normStatus)}
+        ${renderBadgeHtml(normStatus, { lang })}
       </div>
       <div class="inspector-kv">
         <div class="kv-row">
-          <span class="kv-key">Part Number</span>
+          <span class="kv-key">${escapeHtml(t("assembly.inspector.part_number", null, lang))}</span>
           <span class="kv-val"><code>${escapeHtml(pn)}</code></span>
         </div>
         <div class="kv-row">
-          <span class="kv-key">Pairing Rule</span>
+          <span class="kv-key">${escapeHtml(t("assembly.inspector.pairing_rule", null, lang))}</span>
           <span class="kv-val"><code>${escapeHtml(rule)}</code></span>
         </div>
         <div class="kv-row">
-          <span class="kv-key">Classification</span>
+          <span class="kv-key">${escapeHtml(t("assembly.inspector.classification", null, lang))}</span>
           <span class="kv-val"><code>${escapeHtml(normStatus)}</code></span>
         </div>
         ${tag ? `
         <div class="kv-row">
-          <span class="kv-key">Object Tag</span>
+          <span class="kv-key">${escapeHtml(t("assembly.inspector.object_tag", null, lang))}</span>
           <span class="kv-val"><code>${escapeHtml(tag)}</code></span>
         </div>` : ""}
       </div>
       <div class="inspector-section">
-        <div class="section-title">Coordinate Transform</div>
-        ${renderTransformTableHtml(instance.transform, normStatus, { detail })}
+        <div class="section-title">${escapeHtml(t("assembly.inspector.coordinate_transform", null, lang))}</div>
+        ${renderTransformTableHtml(instance.transform, normStatus, { detail, lang })}
       </div>
     </div>
   `;
@@ -811,15 +830,16 @@ export function createMinimalDocument() {
  */
 export function createBadgeElement(status, options = {}, doc = null) {
   const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const lang = options.lang || getLang(d);
   const norm = normalizeStatus(status);
   const cfg = BADGE_CONFIG[norm] || BADGE_CONFIG[STATUS_PLACED];
-  const tooltip = options.customTooltip || cfg.tooltip;
+  const tooltip = options.customTooltip || t(cfg.tooltipKey, null, lang);
 
   const span = d.createElement("span");
   span.className = `status-badge ${cfg.badgeClass} ${cfg.pillClass}${options.extraClass ? ` ${options.extraClass}` : ""}`;
   span.title = tooltip;
   span.setAttribute("data-status", norm);
-  span.textContent = cfg.label;
+  span.textContent = t(cfg.labelKey, null, lang);
   return span;
 }
 
@@ -833,7 +853,8 @@ export function createBadgeElement(status, options = {}, doc = null) {
  */
 export function createRootRowElement(rootInfo = {}, counts = {}, doc = null) {
   const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
-  const name = rootInfo.name || "Assembly Root";
+  const lang = getLang(d);
+  const name = rootInfo.name || t("assembly.root_default", null, lang);
   const ver = rootInfo.detectedVersion ? ` (${rootInfo.detectedVersion})` : "";
   const total = Number(counts.total || 0);
   const placed = Number(counts.placed || 0);
@@ -876,12 +897,13 @@ export function createRootRowElement(rootInfo = {}, counts = {}, doc = null) {
   countsEl.className = "root-counts dim";
 
   const totalSpan = d.createElement("span");
-  totalSpan.textContent = `${total} instance${total === 1 ? "" : "s"} `;
+  const instWord = t(total === 1 ? "word.instance_one" : "word.instance_other", null, lang);
+  totalSpan.textContent = `${total} ${instWord} `;
   countsEl.appendChild(totalSpan);
 
   const breakdownSpan = d.createElement("span");
   breakdownSpan.className = "count-breakdown";
-  breakdownSpan.textContent = `(${placed} placed, ${identity} identity, ${unresolved} unresolved, ${undecodable} undecodable)`;
+  breakdownSpan.textContent = t("assembly.breakdown", { placed, identity, unresolved, undecodable }, lang);
   countsEl.appendChild(breakdownSpan);
 
   info.appendChild(countsEl);
@@ -901,6 +923,7 @@ export function createRootRowElement(rootInfo = {}, counts = {}, doc = null) {
  */
 export function createTreeNodeElement(instance, options = {}, doc = null) {
   const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const lang = options.lang || getLang(d);
   const name = String(instance.instance_name);
   const pn = String(instance.part_number || "");
   const normStatus = normalizeStatus(instance.placement_status);
@@ -924,12 +947,12 @@ export function createTreeNodeElement(instance, options = {}, doc = null) {
   visBtn.type = "button";
   visBtn.className = `inst-vis-toggle icon-btn${!isVisible && !isUnresolved ? " is-hidden" : ""}`;
   visBtn.setAttribute("data-instance-id", name);
-  visBtn.setAttribute("aria-label", `Toggle visibility for ${name}`);
+  visBtn.setAttribute("aria-label", t("assembly.node.aria_toggle_vis", { name }, lang));
   if (isUnresolved) {
     visBtn.disabled = true;
-    visBtn.title = "Part missing from catalog";
+    visBtn.title = t("assembly.node.missing", null, lang);
   } else {
-    visBtn.title = isVisible ? "Hide instance" : "Show instance";
+    visBtn.title = isVisible ? t("assembly.node.hide", null, lang) : t("assembly.node.show", null, lang);
   }
   visBtn.innerHTML = isVisible ? SVG_ICONS.eyeOpen : SVG_ICONS.eyeClosed;
   row.appendChild(visBtn);
@@ -939,12 +962,12 @@ export function createTreeNodeElement(instance, options = {}, doc = null) {
   isoBtn.type = "button";
   isoBtn.className = `inst-isolate-btn icon-btn${isIsolated ? " is-isolated" : ""}`;
   isoBtn.setAttribute("data-instance-id", name);
-  isoBtn.setAttribute("aria-label", `Isolate ${name}`);
+  isoBtn.setAttribute("aria-label", t("assembly.node.aria_isolate", { name }, lang));
   if (isUnresolved) {
     isoBtn.disabled = true;
-    isoBtn.title = "Part missing from catalog";
+    isoBtn.title = t("assembly.node.missing", null, lang);
   } else {
-    isoBtn.title = isIsolated ? "Restore all instances" : "Isolate instance";
+    isoBtn.title = isIsolated ? t("assembly.node.restore_all", null, lang) : t("assembly.node.isolate", null, lang);
   }
   isoBtn.innerHTML = SVG_ICONS.crosshair;
   row.appendChild(isoBtn);
@@ -968,7 +991,7 @@ export function createTreeNodeElement(instance, options = {}, doc = null) {
   row.appendChild(selBtn);
 
   // Status Badge element
-  const badgeEl = createBadgeElement(normStatus, options, d);
+  const badgeEl = createBadgeElement(normStatus, { ...options, lang }, d);
   row.appendChild(badgeEl);
 
   li.appendChild(row);
@@ -985,21 +1008,22 @@ export function createTreeNodeElement(instance, options = {}, doc = null) {
  */
 export function createTransformTableElement(transform, doc = null, isIdentity = false) {
   const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const lang = getLang(d);
   const table = d.createElement("table");
   table.className = "transform-table";
-  table.setAttribute("aria-label", isIdentity ? "Identity coordinates table" : "Spatial coordinates table");
+  table.setAttribute("aria-label", isIdentity ? t("assembly.transform.aria_identity", null, lang) : t("assembly.transform.aria_spatial", null, lang));
 
   const thead = d.createElement("thead");
   const hrow = d.createElement("tr");
 
   const th1 = d.createElement("th");
   th1.setAttribute("colspan", "2");
-  th1.textContent = "Translation (mm)";
+  th1.textContent = t("assembly.transform.translation", null, lang);
   hrow.appendChild(th1);
 
   const th2 = d.createElement("th");
   th2.setAttribute("colspan", "2");
-  th2.textContent = "Quaternion (w-first)";
+  th2.textContent = t("assembly.transform.quaternion", null, lang);
   hrow.appendChild(th2);
 
   thead.appendChild(hrow);
@@ -1072,6 +1096,7 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
  */
 export function createInspectorElement(instance, options = {}, doc = null) {
   const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const lang = options.lang || getLang(d);
   const container = d.createElement("div");
   container.className = "inspector-card";
 
@@ -1080,13 +1105,13 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     empty.className = "inspector-empty";
     const p = d.createElement("p");
     p.className = "dim";
-    p.textContent = "Select an instance to view transform and pairing details.";
+    p.textContent = t("assembly.inspector.empty", null, lang);
     empty.appendChild(p);
     container.appendChild(empty);
     return container;
   }
 
-  const name = instance.instance_name || "Unknown Instance";
+  const name = instance.instance_name || t("assembly.inspector.unknown", null, lang);
   const pn = instance.part_number || "—";
   const normStatus = normalizeStatus(instance.placement_status);
   const rule = instance.pairing_rule || "triple";
@@ -1106,7 +1131,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   title.className = "inspector-title";
   title.textContent = name;
   header.appendChild(title);
-  header.appendChild(createBadgeElement(normStatus, {}, d));
+  header.appendChild(createBadgeElement(normStatus, { lang }, d));
   content.appendChild(header);
 
   // Key-value grid
@@ -1133,10 +1158,10 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     kv.appendChild(row);
   }
 
-  addKvRow("Part Number", pn, true);
-  addKvRow("Pairing Rule", rule, true);
-  addKvRow("Classification", normStatus, false);
-  if (tag) addKvRow("Object Tag", tag, true);
+  addKvRow(t("assembly.inspector.part_number", null, lang), pn, true);
+  addKvRow(t("assembly.inspector.pairing_rule", null, lang), rule, true);
+  addKvRow(t("assembly.inspector.classification", null, lang), normStatus, false);
+  if (tag) addKvRow(t("assembly.inspector.object_tag", null, lang), tag, true);
   content.appendChild(kv);
 
   // Section
@@ -1144,7 +1169,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   section.className = "inspector-section";
   const secTitle = d.createElement("div");
   secTitle.className = "section-title";
-  secTitle.textContent = "Coordinate Transform";
+  secTitle.textContent = t("assembly.inspector.coordinate_transform", null, lang);
   section.appendChild(secTitle);
 
   // Notice / Transform Table
@@ -1154,12 +1179,12 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     const nt = d.createElement("div");
     nt.className = "notice-title";
     const str = d.createElement("strong");
-    str.textContent = "Undecodable Placement";
+    str.textContent = t("assembly.notice.undecodable.title", null, lang);
     nt.appendChild(str);
     notice.appendChild(nt);
 
     const desc = d.createElement("p");
-    desc.textContent = "Transform unresolvable from binary records. Anti-masking invariant strictly enforced: this instance is never defaulted to origin identity.";
+    desc.textContent = t("assembly.notice.undecodable.body", null, lang);
     notice.appendChild(desc);
 
     if (detail) {
@@ -1175,12 +1200,12 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     const nt = d.createElement("div");
     nt.className = "notice-title";
     const str = d.createElement("strong");
-    str.textContent = "Unresolved Part";
+    str.textContent = t("assembly.notice.unresolved.title", null, lang);
     nt.appendChild(str);
     notice.appendChild(nt);
 
     const desc = d.createElement("p");
-    desc.textContent = "Component .CATPart file missing from uploaded catalog. The instance is classified and visible in the tree, but 3D geometry is not available.";
+    desc.textContent = t("assembly.notice.unresolved.body", null, lang);
     notice.appendChild(desc);
 
     if (detail) {
@@ -1196,22 +1221,22 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     const nt = d.createElement("div");
     nt.className = "notice-title";
     const str = d.createElement("strong");
-    str.textContent = "Origin Identity Default";
+    str.textContent = t("assembly.notice.identity.title", null, lang);
     nt.appendChild(str);
     notice.appendChild(nt);
 
     const desc = d.createElement("p");
-    desc.textContent = "No _Position transform declared in CATProduct pool. Placed at canonical identity origin.";
+    desc.textContent = t("assembly.notice.identity.body", null, lang);
     notice.appendChild(desc);
     section.appendChild(notice);
 
     section.appendChild(createTransformTableElement([0, 0, 0, 1, 0, 0, 0], d, true));
   } else {
     // STATUS_PLACED
-    const t = Array.isArray(instance.transform) && instance.transform.length >= 7
+    const tVec = Array.isArray(instance.transform) && instance.transform.length >= 7
       ? instance.transform
       : [0, 0, 0, 1, 0, 0, 0];
-    section.appendChild(createTransformTableElement(t, d, false));
+    section.appendChild(createTransformTableElement(tVec, d, false));
   }
 
   content.appendChild(section);
@@ -1228,6 +1253,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
  */
 export function createSummaryBarElement(counts = {}, doc = null) {
   const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const lang = getLang(d);
   const bar = d.createElement("div");
   bar.className = "assembly-summary-bar";
 
@@ -1252,11 +1278,11 @@ export function createSummaryBarElement(counts = {}, doc = null) {
     return chip;
   }
 
-  bar.appendChild(makeChip("Total", total, "summary-total", "Total declared instances"));
-  bar.appendChild(makeChip("Placed", placed, "summary-placed pill good badge-placed", "Instances placed with 3D transform"));
-  bar.appendChild(makeChip("Identity", identity, "summary-identity pill neutral badge-identity", "Instances with identity origin placement"));
-  bar.appendChild(makeChip("Unresolved", unresolved, "summary-unresolved pill warn badge-unresolved", "Component parts missing from catalog (never omitted)"));
-  bar.appendChild(makeChip("Undecodable", undecodable, "summary-undecodable pill bad badge-undecodable", "Undecodable placements (anti-masking enforced)"));
+  bar.appendChild(makeChip(t("assembly.summary.total.label", null, lang), total, "summary-total", t("assembly.summary.total.tooltip", null, lang)));
+  bar.appendChild(makeChip(t("assembly.summary.placed.label", null, lang), placed, "summary-placed pill good badge-placed", t("assembly.summary.placed.tooltip", null, lang)));
+  bar.appendChild(makeChip(t("assembly.summary.identity.label", null, lang), identity, "summary-identity pill neutral badge-identity", t("assembly.summary.identity.tooltip", null, lang)));
+  bar.appendChild(makeChip(t("assembly.summary.unresolved.label", null, lang), unresolved, "summary-unresolved pill warn badge-unresolved", t("assembly.summary.unresolved.tooltip", null, lang)));
+  bar.appendChild(makeChip(t("assembly.summary.undecodable.label", null, lang), undecodable, "summary-undecodable pill bad badge-undecodable", t("assembly.summary.undecodable.tooltip", null, lang)));
 
   return bar;
 }
@@ -1303,7 +1329,8 @@ export class AssemblyUI {
     // The page's own wording ("Separar" on the Spanish page), read before
     // setupToolbar() replaces the static controls.
     this.explodeLabel =
-      this.toolbarContainer?.querySelector?.("label")?.textContent?.trim() || "Explode";
+      this.toolbarContainer?.querySelector?.("label")?.textContent?.trim() ||
+      t("assembly.explode", null, getLang(this.doc));
     this.switcherContainer = options.switcherContainer || null;
 
     this.scene = options.scene || null;
@@ -1429,7 +1456,7 @@ export class AssemblyUI {
 
     // 2. Render Tree View
     const rootInfo = {
-      name: productDoc.product_name || "Assembly Root",
+      name: productDoc.product_name || t("assembly.root_default", null, getLang(this.doc)),
       detectedVersion: productDoc.detected_version || null,
     };
     this.renderTree(Array.from(this.instanceMap.values()), rootInfo, counts);
@@ -1654,8 +1681,9 @@ export class AssemblyUI {
       if (node) {
         const btn = node.querySelector(".inst-vis-toggle");
         if (btn) {
+          const lang = getLang(this.doc);
           btn.innerHTML = isVis ? SVG_ICONS.eyeOpen : SVG_ICONS.eyeClosed;
-          btn.title = isVis ? "Hide instance" : "Show instance";
+          btn.title = isVis ? t("assembly.node.hide", null, lang) : t("assembly.node.show", null, lang);
           if (isVis) {
             btn.classList.remove("is-hidden");
           } else {
@@ -1733,15 +1761,16 @@ export class AssemblyUI {
 
     // Update tree node isolate button UI
     if (this.treeListEl) {
+      const lang = getLang(this.doc);
       const allBtns = this.treeListEl.querySelectorAll(".inst-isolate-btn");
       for (const btn of allBtns) {
         const id = btn.getAttribute("data-instance-id");
         if (id === this.isolatedInstanceId) {
           btn.classList.add("is-isolated");
-          btn.title = "Restore all instances";
+          btn.title = t("assembly.node.restore_all", null, lang);
         } else {
           btn.classList.remove("is-isolated");
-          btn.title = "Isolate instance";
+          btn.title = t("assembly.node.isolate", null, lang);
         }
       }
     }
@@ -1878,7 +1907,7 @@ export class AssemblyUI {
     const select = this.doc.createElement("select");
     select.id = "root-product-select";
     select.className = "product-select";
-    select.setAttribute("aria-label", "Select root assembly product");
+    select.setAttribute("aria-label", t("assembly.switcher.aria", null, getLang(this.doc)));
 
     for (const p of this.productsList) {
       const name = typeof p === "string" ? p : p.name || p.stem || "Product";

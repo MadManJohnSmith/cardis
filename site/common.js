@@ -16,6 +16,17 @@
     else done(false);
   });
 
+  // Remember the last Spanish page visited in this session so English-only
+  // pages opened from Spanish can offer a one-click return banner.
+  var LAST_ES_KEY = "cardis-last-es-url";
+  var ES_RETURN_DISMISSED_KEY = "cardis-es-return-dismissed";
+  if (es) {
+    try {
+      sessionStorage.setItem(LAST_ES_KEY, location.pathname + location.search + location.hash);
+      sessionStorage.removeItem(ES_RETURN_DISMISSED_KEY);
+    } catch (e) {}
+  }
+
   // Language offer: on an English page that has a Spanish version, a reader
   // whose browser prefers Spanish is offered it once. Nothing switches by itself.
   var alt = document.querySelector('link[rel="alternate"][hreflang="es"]');
@@ -38,6 +49,34 @@
       box.remove();
     });
     main.insertBefore(box, main.firstChild);
+  } else if (!es && !alt && main) {
+    // Return-to-Spanish banner: on an English-only page opened after visiting
+    // a Spanish page, offer a one-click return to that previous Spanish page.
+    var lastEsUrl = null;
+    var dismissed = false;
+    try {
+      lastEsUrl = sessionStorage.getItem(LAST_ES_KEY);
+      dismissed = sessionStorage.getItem(ES_RETURN_DISMISSED_KEY) === "1";
+    } catch (e) {}
+    if (lastEsUrl && /^\/(?!\/)/.test(lastEsUrl) && !dismissed) {
+      var retBox = document.createElement("p");
+      retBox.className = "lang-offer lang-return";
+      retBox.setAttribute("lang", "es");
+      retBox.appendChild(document.createTextNode("Esta página solo está disponible en inglés. "));
+      var backLink = document.createElement("a");
+      backLink.setAttribute("href", lastEsUrl);
+      backLink.textContent = "Volver a la página anterior en español";
+      retBox.appendChild(backLink);
+      var dismissBtn = document.createElement("button");
+      dismissBtn.type = "button";
+      dismissBtn.textContent = "Cerrar";
+      dismissBtn.addEventListener("click", function () {
+        try { sessionStorage.setItem(ES_RETURN_DISMISSED_KEY, "1"); } catch (e) {}
+        retBox.remove();
+      });
+      retBox.appendChild(dismissBtn);
+      main.insertBefore(retBox, main.firstChild);
+    }
   }
 
   // Theme button in the top bar: switches light/dark and remembers the

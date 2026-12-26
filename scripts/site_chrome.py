@@ -217,13 +217,24 @@ def software_ld(lang: str, url: str, desc: str) -> str:
 
 
 
+def _is_english_only_page(target: str) -> bool:
+    """True if target is an internal site page that only exists in English."""
+    if target.startswith("http"):
+        return False
+    clean = target.split("#", 1)[0].split("?", 1)[0]
+    return clean in PAGES and PAGES[clean][0] == "en" and clean not in TRANSLATED
+
+
 def nav_block(path: str) -> str:
     lang, key, _, _ = PAGES[path]
     t = TEXT[lang]
     links = []
     for k, label, target in NAV[lang]:
         cur = ' class="active" aria-current="page"' if k == key else ""
-        links.append(f'<a{cur} href="{_href(path, target)}">{label}</a>')
+        if lang == "es" and _is_english_only_page(target):
+            links.append(f'<a{cur} hreflang="en" href="{_href(path, target)}">{label} <span class="lang-badge">(EN)</span></a>')
+        else:
+            links.append(f'<a{cur} href="{_href(path, target)}">{label}</a>')
     links.append(f'<a class="gh" href="{REPO}">GitHub</a>')
     other, other_lang = _pair(path)
     links.append(f'<a class="lang" hreflang="{other_lang}" lang="{other_lang}" href="{_href(path, other)}">{t["other"]}</a>')
@@ -239,10 +250,18 @@ def nav_block(path: str) -> str:
 
 
 def footer_block(path: str) -> str:
-    t = TEXT[PAGES[path][0]]
+    lang = PAGES[path][0]
+    t = TEXT[lang]
+
+    def _footer_item(label: str, target: str) -> str:
+        href = html.escape(_href(path, target))
+        if lang == "es" and _is_english_only_page(target):
+            return f'<li><a hreflang="en" href="{href}">{label} <span class="lang-badge">(EN)</span></a></li>'
+        return f'<li><a href="{href}">{label}</a></li>'
+
     cols = "".join(
         f"<div><h4>{title}</h4><ul>"
-        + "".join(f'<li><a href="{html.escape(_href(path, target))}">{label}</a></li>' for label, target in items)
+        + "".join(_footer_item(label, target) for label, target in items)
         + "</ul></div>"
         for title, items in t["cols"]
     )

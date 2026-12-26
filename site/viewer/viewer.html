@@ -42,13 +42,14 @@
 
   <div class="viewer-grid">
     <section class="stage panel">
-      <div id="drop" class="drop" role="button" tabindex="0" aria-label="Choose or drop CATIA V5 files">
+      <div id="drop" class="drop" role="button" tabindex="0" aria-label="Choose or drop CATIA V5 files" data-i18n-aria-label="drop.aria">
         <input type="file" id="file-input" accept=".CATPart,.catpart,.CATProduct,.catproduct,.zip" multiple hidden>
         <div class="drop-inner">
           <svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M24 6v24m0 0 8-8m-8 8-8-8" style="stroke:var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 34v6h32v-6" style="stroke:var(--ink-faint)" stroke-width="3" stroke-linecap="round"/></svg>
           <p><strong>Drop a .CATPart, .CATProduct, or .zip here</strong> — or click to choose files.</p>
           <p class="dim">Decoded locally by the WebAssembly port. Failures show their
           classified error, never a blank screen.</p>
+          <p class="drop-compact-label" data-i18n-html="drop.compact">Load another <strong>.CATPart</strong>, <strong>.CATProduct</strong>, or <strong>.zip</strong> — click or drop here.</p>
         </div>
       </div>
       <div class="samples">
@@ -138,7 +139,7 @@
         <p class="lede">Hierarchical instance tree &amp; classification (spec §3.2, §6.2).</p>
         <div id="assembly-summary-bar" class="assembly-summary-bar"></div>
         <div class="assembly-search">
-          <input type="search" id="assembly-search" placeholder="Find a part by name" aria-label="Find a part by name" autocomplete="off">
+          <input type="search" id="assembly-search" placeholder="Find a part by name" aria-label="Find a part by name" data-i18n-placeholder="assembly.search.placeholder" data-i18n-aria-label="assembly.search.placeholder" autocomplete="off">
           <span id="assembly-search-count" class="dim" aria-live="polite"></span>
         </div>
         <div id="assembly-tree-container" class="tree-container">
@@ -195,7 +196,6 @@
 <!-- /chrome:footer -->
 </div></div>
 <script src="../handoff.js"></script>
-<script src="i18n.js"></script>
 <script type="module" src="viewer.js"></script>
 <script src="../common.js"></script>
 </body>

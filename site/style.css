@@ -95,6 +95,7 @@ nav.top .links a:hover { color: var(--ink); background: var(--card); text-decora
 nav.top .links a.active { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); border-radius: 0; }
 nav.top .links a.gh { border: 1px solid var(--card-edge); margin-left: 6px; }
 nav.top .links a.lang { color: var(--cool); }
+.lang-badge { display: inline-block; margin-left: 4px; padding: 1px 5px; border-radius: 5px; font-size: 10.5px; font-weight: 600; letter-spacing: .03em; line-height: 1.35; vertical-align: 1px; background: var(--bg-soft); border: 1px solid var(--card-edge); color: var(--ink-faint); }
 @media (max-width: 720px) {
   nav.top .in { height: auto; flex-wrap: wrap; gap: 0; padding-top: 10px; }
   nav.top .links { width: 100%; margin: 4px -10px 0; padding-bottom: 6px; }

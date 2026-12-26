@@ -51,3 +51,40 @@ def test_viewer_pages_load_nothing_from_another_server() -> None:
         text = (chrome.SITE / path).read_text(encoding="utf-8")
         assert not loads.search(text), path
     assert loads.search((chrome.SITE / "index.html").read_text(encoding="utf-8"))
+
+
+def test_spanish_links_to_english_only_pages_carry_en_badge_and_hreflang() -> None:
+    chrome = _module()
+    for es_path in chrome.TRANSLATED.values():
+        text = (chrome.SITE / es_path).read_text(encoding="utf-8")
+        nav_m = re.search(r"<!-- chrome:nav -->.*?<!-- /chrome:nav -->", text, re.S)
+        foot_m = re.search(r"<!-- chrome:footer -->.*?<!-- /chrome:footer -->", text, re.S)
+        assert nav_m, f"{es_path} missing chrome:nav"
+        chrome_html = nav_m.group(0) + ("\n" + foot_m.group(0) if foot_m else "")
+        expected_targets = ["docs.html", "gallery.html", "evidence.html", "grind.html"]
+        if foot_m:
+            expected_targets.append("exact-step.html")
+        for target in expected_targets:
+            matches = re.findall(rf'<a\b[^>]*href="[^"]*{re.escape(target)}[^"]*"[^>]*>.*?</a>', chrome_html)
+            assert matches, f"{es_path} chrome missing link to {target}"
+            for link in matches:
+                assert 'hreflang="en"' in link, (es_path, link)
+                assert "(EN)" in link, (es_path, link)
+        for target in ("index.html", "viewer.html", "results.html"):
+            for link in re.findall(rf'<a\b[^>]*href="[^"]*/es/{re.escape(target)}[^"]*"[^>]*>.*?</a>', chrome_html):
+                assert "(EN)" not in link, (es_path, link)
+
+
+def test_viewer_css_has_no_hardcoded_english_in_pseudo_elements() -> None:
+    css = (REPO_ROOT / "site" / "viewer" / "viewer.css").read_text(encoding="utf-8")
+    for m in re.finditer(r"::(?:before|after)[^{]*\{[^}]*content:\s*\"([^\"]*)\"", css, re.S):
+        assert not re.search(r"[A-Za-z]{3,}", m.group(1)), m.group(0)
+
+
+def test_static_spanish_pages_have_no_known_english_leaks() -> None:
+    es_viewer = (REPO_ROOT / "site" / "es" / "viewer.html").read_text(encoding="utf-8")
+    assert "0 lazos" in es_viewer
+    assert "0 loops" not in es_viewer
+    es_results = (REPO_ROOT / "site" / "es" / "results.html").read_text(encoding="utf-8")
+    assert "Sin marcador CNEXTINFOS" in es_results
+    assert "No CNEXTINFOS marker" not in es_results
