@@ -112,9 +112,21 @@ const key = new THREE.DirectionalLight(0xffffff, 1.8);
 key.position.set(1, 2, 1.5);
 camera.add(key);
 camera.add(key.target);
+/* Coalesced on-demand render scheduler: at most one rAF pending at a time. */
+let renderRafId = 0;
+function requestRender() {
+  if (renderRafId) return;
+  renderRafId = requestAnimationFrame(() => {
+    renderRafId = 0;
+    if (els.canvas.hidden) return;
+    renderer.render(scene, camera);
+  });
+}
+els.canvas.addEventListener("webglcontextrestored", requestRender);
+
 // The W22 pose-based controller (site/viewer/cadviews.js): same drag/
 // wheel grammar as orbit.js plus the standard CAD-view presets.
-const orbit = createCadOrbit(camera, els.canvas);
+const orbit = createCadOrbit(camera, els.canvas, { onChange: requestRender });
 
 let meshObject = null;
 let curveGroup = null;
@@ -155,6 +167,7 @@ const assemblyUI = new AssemblyUI({
   scene: assemblyScene,
   onExplodeChange: (scale) => {
     assemblyScene.setExplodedScale(scale);
+    requestRender();
   },
   onSelectInstance: (rec) => {
     if (rec && rec.instance_name) {
@@ -163,9 +176,11 @@ const assemblyUI = new AssemblyUI({
   },
   onToggleVisibility: (id, vis) => {
     assemblyScene.setInstanceVisibility(id, vis);
+    requestRender();
   },
   onIsolateInstance: (id, iso) => {
     assemblyScene.isolateInstance(id, iso);
+    requestRender();
   },
   onSwitchProduct: async (cand) => {
     if (!activeCatalog || !cand) return;
@@ -197,15 +212,9 @@ function resize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   orbit.update();
+  requestRender();
 }
 window.addEventListener("resize", resize);
-
-/* The render loop (orbit + toggles re-render on the next frame). */
-function tick() {
-  renderer.render(scene, camera);
-  requestAnimationFrame(tick);
-}
-requestAnimationFrame(tick);
 
 function setUIMode(mode) {
   orbit.setMode(mode);
@@ -258,6 +267,7 @@ function clearScene() {
   if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
   if (typeof clearMeasure === "function") clearMeasure();
   shareSource = null;
+  requestRender();
 }
 
 function disposeMesh() {
@@ -485,6 +495,7 @@ function buildMesh(vertices, triangles, triColors = null) {
     radius: sceneBounds.radius,
   });
   labelBodies(geometry, (vertices.length / 3) | 0, triangles);
+  requestRender();
 }
 
 /* ---- Bodies (w22, 2026-11-22) ----
@@ -532,6 +543,7 @@ async function labelBodies(geometry, weldedVertCount, weldedIndices) {
       return { mesh, triangles: range.triangles, visible: true };
     });
     refreshEdgesVisibility();
+    requestRender();
   }
   viewerState.bodies = {
     count: result.count,
@@ -631,6 +643,7 @@ function buildDisplayCarriers(points, curveSegments) {
     center: sceneBounds.center,
     radius: sceneBounds.radius,
   });
+  requestRender();
 }
 
 function setDisplayLabel(label) {
@@ -649,6 +662,7 @@ function buildCurves(curves) {
   }
   curveGroup.visible = showCurves;
   scene.add(curveGroup);
+  requestRender();
 }
 
 /* ---- panels ---- */
@@ -1264,6 +1278,7 @@ async function loadFlatAssemblyFromQuery() {
     onProgress: ({ completed, total }) => {
       const percent = Math.floor((completed / total) * 100);
       setStatus(`Loading S42 mesh preview: ${completed}/${total} parts (${percent}%)…`);
+      requestRender();
     },
   });
   if (
@@ -1375,6 +1390,7 @@ function applyMaterialPreset(name) {
       }
     });
   }
+  requestRender();
   publishState();
 }
 
@@ -1392,6 +1408,7 @@ function applyEvenShading(on) {
       }
     });
   }
+  requestRender();
 }
 
 /* ---- loading (Part Mode) ---- */
@@ -1751,6 +1768,7 @@ async function loadS42MeshCollection(catalog) {
     onProgress: ({ completed, total }) => {
       const percent = Math.floor((completed / total) * 100);
       setStatus(`Decoding S42 mesh view: ${completed}/${total} parts (${percent}%)…`);
+      requestRender();
     },
   });
 
@@ -1892,6 +1910,7 @@ els.curvesBtn.addEventListener("click", () => {
   if (curveGroup) curveGroup.visible = showCurves;
   assemblyScene.setCurvesVisible(showCurves);
   refreshToggles(viewerState.curveCount);
+  requestRender();
   publishState();
 });
 
@@ -1900,6 +1919,7 @@ els.wireBtn.addEventListener("click", () => {
   if (solidMaterial) solidMaterial.wireframe = showWireframe;
   assemblyScene.setWireframe(showWireframe);
   refreshToggles(viewerState.curveCount);
+  requestRender();
   publishState();
 });
 
@@ -1908,6 +1928,7 @@ els.edgesBtn.addEventListener("click", () => {
   refreshEdgesVisibility();
   assemblyScene.setEdges(showEdges);
   refreshToggles(viewerState.curveCount);
+  requestRender();
   publishState();
 });
 
@@ -1954,6 +1975,7 @@ els.bodiesList.addEventListener("click", (ev) => {
       measuring: false,
     };
     renderBodiesPanel();
+    requestRender();
     publishState();
     return;
   }
@@ -1971,6 +1993,7 @@ els.bodiesList.addEventListener("click", (ev) => {
       measuring: false,
     };
     renderBodiesPanel();
+    requestRender();
     publishState();
   }
 });
@@ -2115,6 +2138,7 @@ function applySection() {
   sectionTools.hidden = !on;
   if (!on) {
     renderer.clippingPlanes = [];
+    requestRender();
     return;
   }
   const fit = currentFit();
@@ -2126,6 +2150,7 @@ function applySection() {
   sectionPlane.normal.copy(normal).negate();
   sectionPlane.constant = at;
   renderer.clippingPlanes = [sectionPlane];
+  requestRender();
 }
 if (sectionBtn) {
   sectionBtn.addEventListener("click", () => {
@@ -2196,6 +2221,7 @@ function clearMeasure() {
     measureReadout.textContent = measuring ? "Measure: tap a first point on the model" : "";
     measureReadout.hidden = !measuring;
   }
+  requestRender();
 }
 function drawMeasure() {
   if (measureGroup) {
@@ -2222,6 +2248,7 @@ function drawMeasure() {
     measureGroup.add(line);
   }
   scene.add(measureGroup);
+  requestRender();
 }
 function measureAt(ev) {
   const target = viewerState.mode === "assembly" ? assemblyScene.root : meshObject;
