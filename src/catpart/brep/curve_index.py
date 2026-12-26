@@ -319,7 +319,7 @@ def _store_spans(data) -> list[tuple[int, int]]:
     """
     try:
         regions = display._located_store_regions(data)
-    except Exception:  # noqa: BLE001 - a failed probe contributes nothing
+    except Exception:  # a failed probe contributes nothing
         return []
     return sorted((int(lo), int(hi)) for lo, hi in regions)
 

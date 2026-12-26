@@ -1838,7 +1838,7 @@ def close_shells(
             snap_tol_mm=snap_tol_mm,
             max_passes=max_passes,
         )
-    except Exception as exc:  # noqa: BLE001 - closure is advisory, never a crash
+    except Exception as exc:  # closure is advisory, never a crash
         boundary, _non_manifold, closed = _initial_stats(points, groups)
         return ShellClosureResult(
             vertices=points,
