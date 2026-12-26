@@ -29,8 +29,8 @@ mod fixtures;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_test::wasm_bindgen_test;
 
-use js_sys::{Array, Float32Array, Object, Reflect, Uint32Array};
-use port::wasm_boundary::{decode_export, decode_inspect, decode_product_structure};
+use js_sys::{Array, Float32Array, Object, Reflect, Uint8Array, Uint32Array};
+use port::wasm_boundary::{decode_export, decode_inspect, decode_part, decode_product_structure};
 use wasm_bindgen::JsCast;
 
 /// The classified error's ``error_class`` field off a thrown value.
@@ -326,6 +326,243 @@ fn export_empty_buffer_classifies_crash() {
     let err = decode_export(&[]).unwrap_err();
     assert_eq!(error_class(&err), "crash");
     assert!(!error_detail(&err).is_empty());
+}
+
+#[wasm_bindgen_test]
+fn decode_part_matches_separate_export_and_inspect() {
+    let cases: [(&str, &[u8]); 10] = [
+        ("geometry", fixtures::GEOMETRY),
+        ("composite_curves", fixtures::COMPOSITE_CURVE_ENTRIES),
+        ("no_surface_points", fixtures::NO_SURFACE_POINTS),
+        ("no_surface_curves", fixtures::NO_SURFACE_CURVES),
+        ("no_surface_polyline", fixtures::NO_SURFACE_POLYLINE),
+        ("bad_nested_magic", fixtures::BAD_NESTED_MAGIC),
+        ("truncated_pool", fixtures::TRUNCATED_POOL),
+        ("nan_coords", fixtures::NAN_COORDS),
+        ("out_of_range_refs", fixtures::OUT_OF_RANGE_REFS),
+        ("short_file", fixtures::SHORT_FILE),
+    ];
+
+    for (name, bytes) in cases.into_iter().chain([("empty", &[][..])]) {
+        let part = decode_part(bytes);
+        let part_export = Reflect::get(&part, &JsValue::from_str("export")).unwrap();
+        let part_export_err = Reflect::get(&part, &JsValue::from_str("exportError")).unwrap();
+        let part_inspect = Reflect::get(&part, &JsValue::from_str("inspect")).unwrap();
+        let part_inspect_err = Reflect::get(&part, &JsValue::from_str("inspectError")).unwrap();
+
+        match decode_export(bytes) {
+            Ok(sep_export) => {
+                assert!(
+                    part_export_err.is_null(),
+                    "{name}: expected null exportError"
+                );
+                assert!(!part_export.is_null(), "{name}: expected non-null export");
+
+                let p_v = Reflect::get(&part_export, &JsValue::from_str("vertices"))
+                    .unwrap()
+                    .dyn_into::<Float32Array>()
+                    .unwrap()
+                    .to_vec();
+                let s_v = Reflect::get(&sep_export, &JsValue::from_str("vertices"))
+                    .unwrap()
+                    .dyn_into::<Float32Array>()
+                    .unwrap()
+                    .to_vec();
+                assert_eq!(p_v, s_v, "{name}: vertices mismatch");
+
+                let p_t = Reflect::get(&part_export, &JsValue::from_str("triangles"))
+                    .unwrap()
+                    .dyn_into::<Uint32Array>()
+                    .unwrap()
+                    .to_vec();
+                let s_t = Reflect::get(&sep_export, &JsValue::from_str("triangles"))
+                    .unwrap()
+                    .dyn_into::<Uint32Array>()
+                    .unwrap()
+                    .to_vec();
+                assert_eq!(p_t, s_t, "{name}: triangles mismatch");
+
+                let p_c = Reflect::get(&part_export, &JsValue::from_str("triColors"))
+                    .unwrap()
+                    .dyn_into::<Uint8Array>()
+                    .unwrap()
+                    .to_vec();
+                let s_c = Reflect::get(&sep_export, &JsValue::from_str("triColors"))
+                    .unwrap()
+                    .dyn_into::<Uint8Array>()
+                    .unwrap()
+                    .to_vec();
+                assert_eq!(p_c, s_c, "{name}: triColors mismatch");
+
+                let p_curves = Reflect::get(&part_export, &JsValue::from_str("curves"))
+                    .unwrap()
+                    .dyn_into::<Array>()
+                    .unwrap();
+                let s_curves = Reflect::get(&sep_export, &JsValue::from_str("curves"))
+                    .unwrap()
+                    .dyn_into::<Array>()
+                    .unwrap();
+                assert_eq!(p_curves.length(), s_curves.length(), "{name}: curves count");
+                for i in 0..p_curves.length() {
+                    let pc = p_curves.get(i).dyn_into::<Float32Array>().unwrap().to_vec();
+                    let sc = s_curves.get(i).dyn_into::<Float32Array>().unwrap().to_vec();
+                    assert_eq!(pc, sc, "{name}: curve[{i}] mismatch");
+                }
+
+                let p_pts = Reflect::get(&part_export, &JsValue::from_str("points"))
+                    .unwrap()
+                    .dyn_into::<Float32Array>()
+                    .unwrap()
+                    .to_vec();
+                let s_pts = Reflect::get(&sep_export, &JsValue::from_str("points"))
+                    .unwrap()
+                    .dyn_into::<Float32Array>()
+                    .unwrap()
+                    .to_vec();
+                assert_eq!(p_pts, s_pts, "{name}: points mismatch");
+
+                let p_segs = Reflect::get(&part_export, &JsValue::from_str("curveSegments"))
+                    .unwrap()
+                    .dyn_into::<Uint32Array>()
+                    .unwrap()
+                    .to_vec();
+                let s_segs = Reflect::get(&sep_export, &JsValue::from_str("curveSegments"))
+                    .unwrap()
+                    .dyn_into::<Uint32Array>()
+                    .unwrap()
+                    .to_vec();
+                assert_eq!(p_segs, s_segs, "{name}: curveSegments mismatch");
+            }
+            Err(sep_err) => {
+                assert!(
+                    part_export.is_null(),
+                    "{name}: expected null export on error"
+                );
+                assert!(!part_export_err.is_null(), "{name}: expected exportError");
+                assert_eq!(
+                    error_class(&part_export_err),
+                    error_class(&sep_err),
+                    "{name}: export error_class mismatch"
+                );
+                assert_eq!(
+                    error_detail(&part_export_err),
+                    error_detail(&sep_err),
+                    "{name}: export detail mismatch"
+                );
+            }
+        }
+
+        match decode_inspect(bytes) {
+            Ok(sep_doc) => {
+                assert!(
+                    part_inspect_err.is_null(),
+                    "{name}: expected null inspectError"
+                );
+                assert!(!part_inspect.is_null(), "{name}: expected non-null inspect");
+                let p_json = js_sys::JSON::stringify(&part_inspect).unwrap().as_string();
+                let s_json = js_sys::JSON::stringify(&sep_doc).unwrap().as_string();
+                assert_eq!(p_json, s_json, "{name}: inspect document mismatch");
+            }
+            Err(sep_err) => {
+                assert!(
+                    part_inspect.is_null(),
+                    "{name}: expected null inspect on error"
+                );
+                assert!(!part_inspect_err.is_null(), "{name}: expected inspectError");
+                assert_eq!(
+                    error_class(&part_inspect_err),
+                    error_class(&sep_err),
+                    "{name}: inspect error_class mismatch"
+                );
+                assert_eq!(
+                    error_detail(&part_inspect_err),
+                    error_detail(&sep_err),
+                    "{name}: inspect detail mismatch"
+                );
+            }
+        }
+    }
+}
+
+#[wasm_bindgen_test]
+fn decode_part_omits_boxed_no_surface_display_arrays() {
+    for (name, bytes, expected_pts_len, expected_segs_len) in [
+        (
+            "no_surface_points",
+            fixtures::NO_SURFACE_POINTS,
+            18u32,
+            0u32,
+        ),
+        ("no_surface_curves", fixtures::NO_SURFACE_CURVES, 9u32, 2u32),
+        (
+            "no_surface_polyline",
+            fixtures::NO_SURFACE_POLYLINE,
+            15u32,
+            6u32,
+        ),
+    ] {
+        let part = decode_part(bytes);
+        let export = Reflect::get(&part, &JsValue::from_str("export")).unwrap();
+        let summary = Reflect::get(&export, &JsValue::from_str("summary")).unwrap();
+        let block = Reflect::get(&summary, &JsValue::from_str("no_surface_display")).unwrap();
+        assert!(
+            !block.is_null() && !block.is_undefined(),
+            "{name}: no_surface_display present"
+        );
+
+        // Boxed points and curve_segments arrays are omitted from the viewer summary.
+        assert!(
+            !Reflect::has(&block, &JsValue::from_str("points")).unwrap(),
+            "{name}: summary.no_surface_display must omit boxed points"
+        );
+        assert!(
+            !Reflect::has(&block, &JsValue::from_str("curve_segments")).unwrap(),
+            "{name}: summary.no_surface_display must omit boxed curve_segments"
+        );
+
+        // Metadata fields remain intact.
+        assert!(
+            Reflect::get(&block, &JsValue::from_str("label"))
+                .unwrap()
+                .as_string()
+                .is_some(),
+            "{name}: label intact"
+        );
+        assert_eq!(
+            Reflect::get(&block, &JsValue::from_str("point_count"))
+                .unwrap()
+                .as_f64(),
+            Some(f64::from(expected_pts_len / 3)),
+            "{name}: point_count intact"
+        );
+        assert_eq!(
+            Reflect::get(&block, &JsValue::from_str("curve_segment_count"))
+                .unwrap()
+                .as_f64(),
+            Some(f64::from(expected_segs_len / 2)),
+            "{name}: curve_segment_count intact"
+        );
+
+        // Typed arrays are returned directly on the export object.
+        let points = Reflect::get(&export, &JsValue::from_str("points"))
+            .unwrap()
+            .dyn_into::<Float32Array>()
+            .expect("points is a Float32Array");
+        assert_eq!(
+            points.length(),
+            expected_pts_len,
+            "{name}: points typed array length"
+        );
+        let segments = Reflect::get(&export, &JsValue::from_str("curveSegments"))
+            .unwrap()
+            .dyn_into::<Uint32Array>()
+            .expect("curveSegments is a Uint32Array");
+        assert_eq!(
+            segments.length(),
+            expected_segs_len,
+            "{name}: curveSegments typed array length"
+        );
+    }
 }
 
 fn build_synthetic_product_fixture(product_name: &str, part_num: &str, inst_name: &str) -> Vec<u8> {

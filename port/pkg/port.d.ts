@@ -17,6 +17,16 @@ export function decode_export(bytes: Uint8Array | number[]): any;
 export function decode_inspect(bytes: Uint8Array | number[]): any;
 
 /**
+ * Combined single-copy viewer entry for opening a ``.CATPart``: copies
+ * ``bytes`` into WASM linear memory once, runs both geometry export
+ * (omitting duplicate boxed ``no_surface_display`` arrays from the
+ * serialized summary) and inspect document decoding on that slice, and
+ * returns ``{ export, exportError, inspect, inspectError }`` with
+ * independent classified errors for each phase.
+ */
+export function decode_part(bytes: Uint8Array | number[]): any;
+
+/**
  * The Phase 6 product structure entry point (spec §7.2 of
  * ``docs/specs/phase6-assembly-viewer-spec.md``).
  * Accepts raw bytes of a .CATProduct file and returns the parsed
@@ -30,6 +40,7 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly decode_export: (a: number, b: number) => [number, number, number];
     readonly decode_inspect: (a: number, b: number) => [number, number, number];
+    readonly decode_part: (a: number, b: number) => any;
     readonly decode_product_structure: (a: number, b: number) => [number, number, number];
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

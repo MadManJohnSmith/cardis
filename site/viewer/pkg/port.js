@@ -36,6 +36,23 @@ export function decode_inspect(bytes) {
 }
 
 /**
+ * Combined single-copy viewer entry for opening a ``.CATPart``: copies
+ * ``bytes`` into WASM linear memory once, runs both geometry export
+ * (omitting duplicate boxed ``no_surface_display`` arrays from the
+ * serialized summary) and inspect document decoding on that slice, and
+ * returns ``{ export, exportError, inspect, inspectError }`` with
+ * independent classified errors for each phase.
+ * @param {Uint8Array | number[]} bytes
+ * @returns {any}
+ */
+export function decode_part(bytes) {
+    const ptr0 = passArray8ToWasm0(bytes, wasm.__wbindgen_malloc);
+    const len0 = WASM_VECTOR_LEN;
+    const ret = wasm.decode_part(ptr0, len0);
+    return ret;
+}
+
+/**
  * The Phase 6 product structure entry point (spec §7.2 of
  * ``docs/specs/phase6-assembly-viewer-spec.md``).
  * Accepts raw bytes of a .CATProduct file and returns the parsed
@@ -79,6 +96,24 @@ function __wbg_get_imports() {
         },
         __wbg___wbindgen_throw_4c88d8bf264fd984: function(arg0, arg1) {
             throw new Error(getStringFromWasm0(arg0, arg1));
+        },
+        __wbg_deleteProperty_3ad7a085da623822: function() { return handleError(function (arg0, arg1) {
+            const ret = Reflect.deleteProperty(arg0, arg1);
+            return ret;
+        }, arguments); },
+        __wbg_get_2080c49015e35254: function() { return handleError(function (arg0, arg1) {
+            const ret = Reflect.get(arg0, arg1);
+            return ret;
+        }, arguments); },
+        __wbg_instanceof_Object_97e16a01fd368661: function(arg0) {
+            let result;
+            try {
+                result = arg0 instanceof Object;
+            } catch (_) {
+                result = false;
+            }
+            const ret = result;
+            return ret;
         },
         __wbg_new_37eb45aaf5eeb820: function() {
             const ret = new Array();
