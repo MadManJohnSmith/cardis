@@ -4,8 +4,9 @@
 # is stored anywhere. The owner registers it once on pypi.org (project
 # "cardis", owner MadManJohnSmith, repository cardis, workflow release.yml,
 # environment pypi). Runs only when started by hand or by a published
-# GitHub release. A version already on PyPI can never be replaced, so
-# check the version in pyproject.toml before starting it.
+# GitHub release with a v-prefixed tag matching pyproject.toml. A version
+# already on PyPI can never be replaced, so check the version in
+# pyproject.toml before starting it.
 
 name: Release to PyPI
 
@@ -20,6 +21,7 @@ permissions:
 jobs:
   release:
     name: build, check and publish to PyPI
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -32,6 +34,31 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
+      - name: Verify release tag matches pyproject.toml version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python - <<'PY'
+          import os, pathlib, sys, tomllib
+
+          version = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+          event_name = os.environ.get("EVENT_NAME", "")
+          if event_name == "workflow_dispatch":
+              print(f"workflow_dispatch run: pyproject.toml version is {version}")
+              sys.exit(0)
+
+          tag = os.environ.get("RELEASE_TAG", "")
+          if not tag.startswith("v"):
+              sys.exit(f"Release tag {tag!r} does not start with 'v' (pyproject.toml version: {version!r})")
+          tag_version = tag.removeprefix("v")
+          if tag_version != version:
+              sys.exit(
+                  f"Release tag {tag!r} (version {tag_version!r}) does not match "
+                  f"pyproject.toml version {version!r}"
+              )
+          print(f"Verified release tag {tag!r} matches pyproject.toml version {version!r}")
+          PY
       - name: README links for PyPI (absolute; the committed README keeps relative ones)
         run: python scripts/pypi_readme.py README.md
       - name: Build
