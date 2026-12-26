@@ -140,6 +140,44 @@ export function normalizeStatus(status) {
 }
 
 /**
+ * Returns true when a document represents a flat mesh preview (e.g. S42 hosted preview)
+ * rather than a reconstructed CATProduct assembly.
+ *
+ * @param {Object|null|undefined} productDoc
+ * @returns {boolean}
+ */
+export function isFlatPreviewDocument(productDoc) {
+  if (!productDoc || typeof productDoc !== "object") return false;
+  return (
+    productDoc.is_flat_preview === true ||
+    productDoc.schema === "catpart-viewer-flat-assembly-v1" ||
+    productDoc.kind === "s42-hosted-mesh-preview"
+  );
+}
+
+/**
+ * Returns true when every instance in a non-empty list shares origin identity placement
+ * (making radial explode offsets produce no separation).
+ *
+ * @param {Object[]} instances
+ * @returns {boolean}
+ */
+export function allInstancesShareOriginIdentity(instances) {
+  if (!Array.isArray(instances) || instances.length === 0) return false;
+  return instances.every((inst) => {
+    if (!inst) return false;
+    if (normalizeStatus(inst.placement_status) !== STATUS_IDENTITY) return false;
+    const t = inst.transform;
+    if (Array.isArray(t) && t.length >= 3) {
+      return Math.abs(Number(t[0]) || 0) < 1e-9 &&
+        Math.abs(Number(t[1]) || 0) < 1e-9 &&
+        Math.abs(Number(t[2]) || 0) < 1e-9;
+    }
+    return true;
+  });
+}
+
+/**
  * Renders an HTML string for one of the 4 canonical classification badges.
  *
  * @param {string} status - "placed" | "identity" | "unresolved" | "undecodable"
@@ -280,12 +318,28 @@ export function renderTransformTableHtml(transform, status, options = {}) {
  * @param {Object} counts
  * @returns {string}
  */
-export function renderSummaryBarHtml(counts = {}) {
+export function renderSummaryBarHtml(counts = {}, options = {}) {
   const total = Number(counts.total || 0);
   const placed = Number(counts.placed || 0);
   const identity = Number(counts.identity || 0);
   const unresolved = Number(counts.unresolved || 0);
   const undecodable = Number(counts.undecodable || 0);
+
+  if (options.flatPreview) {
+    return `
+    <div class="summary-chip summary-total" title="Total declared instances">
+      <span class="chip-label">Total</span>
+      <span class="chip-val">${total}</span>
+    </div>
+    <div class="summary-chip summary-identity pill neutral badge-identity" title="Flat preview: parts rendered at canonical identity coordinates without CATProduct transforms">
+      <span class="chip-label">Identity</span>
+      <span class="chip-val">${identity}</span>
+    </div>
+    <div class="summary-chip summary-flat-preview pill neutral" title="Flat mesh preview without reconstructed CATProduct occurrence transforms">
+      <span class="chip-label">Flat preview</span>
+    </div>
+  `;
+  }
 
   return `
     <div class="summary-chip summary-total" title="Total declared instances">
@@ -316,9 +370,10 @@ export function renderSummaryBarHtml(counts = {}) {
  *
  * @param {Object} rootInfo
  * @param {Object} [counts={}]
+ * @param {Object} [options={}]
  * @returns {string}
  */
-export function renderRootRowHtml(rootInfo = {}, counts = {}) {
+export function renderRootRowHtml(rootInfo = {}, counts = {}, options = {}) {
   const name = rootInfo.name || "Assembly Root";
   const ver = rootInfo.detectedVersion ? ` (${escapeHtml(rootInfo.detectedVersion)})` : "";
   const total = Number(counts.total || 0);
@@ -326,6 +381,9 @@ export function renderRootRowHtml(rootInfo = {}, counts = {}) {
   const identity = Number(counts.identity || 0);
   const unresolved = Number(counts.unresolved || 0);
   const undecodable = Number(counts.undecodable || 0);
+  const breakdown = options.flatPreview
+    ? `(${identity} identity)`
+    : `(${placed} placed, ${identity} identity, ${unresolved} unresolved, ${undecodable} undecodable)`;
 
   return `
     <div class="tree-root-row" data-root-name="${escapeHtml(name)}">
@@ -337,7 +395,7 @@ export function renderRootRowHtml(rootInfo = {}, counts = {}) {
         </div>
         <div class="root-counts dim">
           <span>${total} instance${total === 1 ? "" : "s"}</span>
-          <span class="count-breakdown">(${placed} placed, ${identity} identity, ${unresolved} unresolved, ${undecodable} undecodable)</span>
+          <span class="count-breakdown">${breakdown}</span>
         </div>
       </div>
     </div>
@@ -392,7 +450,7 @@ export function renderTreeNodeHtml(instance, options = {}) {
         </button>
         <button class="node-select-btn" type="button" data-instance-id="${escapeHtml(name)}">
           <span class="inst-name">${escapeHtml(name)}</span>
-          <span class="part-number dim">(${escapeHtml(pn)})</span>
+          ${options.flatPreview && pn === name ? "" : `<span class="part-number dim">(${escapeHtml(pn)})</span>`}
         </button>
         ${renderBadgeHtml(normStatus)}
       </div>
@@ -419,11 +477,48 @@ export function renderInspectorHtml(instance, options = {}) {
   const name = instance.instance_name || "Unknown Instance";
   const pn = instance.part_number || "—";
   const normStatus = normalizeStatus(instance.placement_status);
+  const isFlatPreview = Boolean(options.flatPreview || instance.is_flat_preview);
+  const hasVertices = Number.isFinite(instance.vertex_count);
+  const hasTriangles = Number.isFinite(instance.triangle_count);
   const rule = instance.pairing_rule || "triple";
   const tag = instance.object_tag !== undefined && instance.object_tag !== null
     ? `0x${instance.object_tag.toString(16)} (${instance.object_tag})`
     : null;
   const detail = instance.classification_detail || options.classificationDetail || "";
+
+  if (isFlatPreview && normStatus === STATUS_IDENTITY) {
+    return `
+    <div class="inspector-content" data-instance-id="${escapeHtml(name)}">
+      <div class="inspector-header">
+        <h3 class="inspector-title">${escapeHtml(name)}</h3>
+        ${renderBadgeHtml(normStatus)}
+      </div>
+      <div class="inspector-kv">
+        <div class="kv-row">
+          <span class="kv-key">Part Number</span>
+          <span class="kv-val"><code>${escapeHtml(pn)}</code></span>
+        </div>
+        ${hasVertices ? `
+        <div class="kv-row">
+          <span class="kv-key">Mesh Vertices</span>
+          <span class="kv-val"><code>${escapeHtml(instance.vertex_count.toLocaleString("en-US"))}</code></span>
+        </div>` : ""}
+        ${hasTriangles ? `
+        <div class="kv-row">
+          <span class="kv-key">Mesh Triangles</span>
+          <span class="kv-val"><code>${escapeHtml(instance.triangle_count.toLocaleString("en-US"))}</code></span>
+        </div>` : ""}
+        <div class="kv-row">
+          <span class="kv-key">Placement</span>
+          <span class="kv-val">Flat preview (identity)</span>
+        </div>
+      </div>
+      <div class="inspector-notice info">
+        Flat mesh preview: rendered at canonical identity coordinates without CATProduct occurrence transforms.
+      </div>
+    </div>
+  `;
+  }
 
   return `
     <div class="inspector-content" data-instance-id="${escapeHtml(name)}">
@@ -436,6 +531,16 @@ export function renderInspectorHtml(instance, options = {}) {
           <span class="kv-key">Part Number</span>
           <span class="kv-val"><code>${escapeHtml(pn)}</code></span>
         </div>
+        ${hasVertices ? `
+        <div class="kv-row">
+          <span class="kv-key">Mesh Vertices</span>
+          <span class="kv-val"><code>${escapeHtml(instance.vertex_count.toLocaleString("en-US"))}</code></span>
+        </div>` : ""}
+        ${hasTriangles ? `
+        <div class="kv-row">
+          <span class="kv-key">Mesh Triangles</span>
+          <span class="kv-val"><code>${escapeHtml(instance.triangle_count.toLocaleString("en-US"))}</code></span>
+        </div>` : ""}
         <div class="kv-row">
           <span class="kv-key">Pairing Rule</span>
           <span class="kv-val"><code>${escapeHtml(rule)}</code></span>
@@ -831,7 +936,7 @@ export function createBadgeElement(status, options = {}, doc = null) {
  * @param {any} [doc=null]
  * @returns {any}
  */
-export function createRootRowElement(rootInfo = {}, counts = {}, doc = null) {
+export function createRootRowElement(rootInfo = {}, counts = {}, doc = null, options = {}) {
   const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
   const name = rootInfo.name || "Assembly Root";
   const ver = rootInfo.detectedVersion ? ` (${rootInfo.detectedVersion})` : "";
@@ -881,7 +986,9 @@ export function createRootRowElement(rootInfo = {}, counts = {}, doc = null) {
 
   const breakdownSpan = d.createElement("span");
   breakdownSpan.className = "count-breakdown";
-  breakdownSpan.textContent = `(${placed} placed, ${identity} identity, ${unresolved} unresolved, ${undecodable} undecodable)`;
+  breakdownSpan.textContent = options.flatPreview
+    ? `(${identity} identity)`
+    : `(${placed} placed, ${identity} identity, ${unresolved} unresolved, ${undecodable} undecodable)`;
   countsEl.appendChild(breakdownSpan);
 
   info.appendChild(countsEl);
@@ -960,10 +1067,12 @@ export function createTreeNodeElement(instance, options = {}, doc = null) {
   nameSpan.textContent = name;
   selBtn.appendChild(nameSpan);
 
-  const pnSpan = d.createElement("span");
-  pnSpan.className = "part-number dim";
-  pnSpan.textContent = `(${pn})`;
-  selBtn.appendChild(pnSpan);
+  if (!(options.flatPreview && pn === name)) {
+    const pnSpan = d.createElement("span");
+    pnSpan.className = "part-number dim";
+    pnSpan.textContent = `(${pn})`;
+    selBtn.appendChild(pnSpan);
+  }
 
   row.appendChild(selBtn);
 
@@ -1089,6 +1198,9 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   const name = instance.instance_name || "Unknown Instance";
   const pn = instance.part_number || "—";
   const normStatus = normalizeStatus(instance.placement_status);
+  const isFlatPreview = Boolean(options.flatPreview || instance.is_flat_preview);
+  const hasVertices = Number.isFinite(instance.vertex_count);
+  const hasTriangles = Number.isFinite(instance.triangle_count);
   const rule = instance.pairing_rule || "triple";
   const tag = instance.object_tag !== undefined && instance.object_tag !== null
     ? `0x${instance.object_tag.toString(16)} (${instance.object_tag})`
@@ -1134,6 +1246,21 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   }
 
   addKvRow("Part Number", pn, true);
+  if (hasVertices) addKvRow("Mesh Vertices", instance.vertex_count.toLocaleString("en-US"), true);
+  if (hasTriangles) addKvRow("Mesh Triangles", instance.triangle_count.toLocaleString("en-US"), true);
+
+  if (isFlatPreview && normStatus === STATUS_IDENTITY) {
+    addKvRow("Placement", "Flat preview (identity)", false);
+    content.appendChild(kv);
+
+    const notice = d.createElement("div");
+    notice.className = "inspector-notice info";
+    notice.textContent = "Flat mesh preview: rendered at canonical identity coordinates without CATProduct occurrence transforms.";
+    content.appendChild(notice);
+    container.appendChild(content);
+    return container;
+  }
+
   addKvRow("Pairing Rule", rule, true);
   addKvRow("Classification", normStatus, false);
   if (tag) addKvRow("Object Tag", tag, true);
@@ -1226,7 +1353,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
  * @param {any} [doc=null]
  * @returns {any}
  */
-export function createSummaryBarElement(counts = {}, doc = null) {
+export function createSummaryBarElement(counts = {}, doc = null, options = {}) {
   const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
   const bar = d.createElement("div");
   bar.className = "assembly-summary-bar";
@@ -1244,12 +1371,21 @@ export function createSummaryBarElement(counts = {}, doc = null) {
     const l = d.createElement("span");
     l.className = "chip-label";
     l.textContent = label;
-    const v = d.createElement("span");
-    v.className = "chip-val";
-    v.textContent = String(val);
     chip.appendChild(l);
-    chip.appendChild(v);
+    if (val !== null && val !== undefined) {
+      const v = d.createElement("span");
+      v.className = "chip-val";
+      v.textContent = String(val);
+      chip.appendChild(v);
+    }
     return chip;
+  }
+
+  if (options.flatPreview) {
+    bar.appendChild(makeChip("Total", total, "summary-total", "Total declared instances"));
+    bar.appendChild(makeChip("Identity", identity, "summary-identity pill neutral badge-identity", "Flat preview: parts rendered at canonical identity coordinates without CATProduct transforms"));
+    bar.appendChild(makeChip("Flat preview", null, "summary-flat-preview pill neutral", "Flat mesh preview without reconstructed CATProduct occurrence transforms"));
+    return bar;
   }
 
   bar.appendChild(makeChip("Total", total, "summary-total", "Total declared instances"));
@@ -1311,6 +1447,9 @@ export class AssemblyUI {
 
     /** @type {Object|null} Active ProductStructureDocument */
     this.currentDocument = null;
+
+    /** @type {boolean} Whether the active document is a flat mesh preview */
+    this.isFlatPreview = false;
 
     /** @type {Map<string, Object>} instanceName -> ProductInstanceRecord */
     this.instanceMap = new Map();
@@ -1374,6 +1513,7 @@ export class AssemblyUI {
     }
 
     this.currentDocument = productDoc;
+    this.isFlatPreview = Boolean(options.flatPreview) || isFlatPreviewDocument(productDoc);
     if (catalog) this.catalog = catalog;
 
     this.instanceMap.clear();
@@ -1425,17 +1565,23 @@ export class AssemblyUI {
     };
 
     // 1. Render Summary Bar
-    this.renderSummary(counts);
+    this.renderSummary(counts, { flatPreview: this.isFlatPreview });
 
     // 2. Render Tree View
     const rootInfo = {
       name: productDoc.product_name || "Assembly Root",
       detectedVersion: productDoc.detected_version || null,
     };
-    this.renderTree(Array.from(this.instanceMap.values()), rootInfo, counts);
+    const resolvedInstances = Array.from(this.instanceMap.values());
+    this.renderTree(resolvedInstances, rootInfo, counts, { flatPreview: this.isFlatPreview });
 
     // 3. Setup Toolbar Controls (Exploded View slider)
+    // Hide exploded-view toolbar when all instances share origin identity placement,
+    // since radial explode offsets produce no separation for coincident origins.
     this.setupToolbar();
+    if (this.toolbarContainer) {
+      this.toolbarContainer.hidden = allInstancesShareOriginIdentity(resolvedInstances);
+    }
 
     // 4. Clear or reset Inspector to idle state
     this.clearInspector();
@@ -1447,10 +1593,11 @@ export class AssemblyUI {
    * Renders the summary bar with the 4-status tallies.
    *
    * @param {Object} counts
+   * @param {Object} [options={}]
    */
-  renderSummary(counts) {
+  renderSummary(counts, options = {}) {
     if (!this.summaryContainer) return;
-    this.summaryContainer.replaceChildren(createSummaryBarElement(counts, this.doc));
+    this.summaryContainer.replaceChildren(createSummaryBarElement(counts, this.doc, options));
   }
 
   /**
@@ -1463,14 +1610,15 @@ export class AssemblyUI {
    * @param {Object[]} instances - Array of ProductInstanceRecord objects
    * @param {Object} [rootInfo={}]
    * @param {Object} [counts={}]
+   * @param {Object} [options={}]
    */
-  renderTree(instances, rootInfo = {}, counts = {}) {
+  renderTree(instances, rootInfo = {}, counts = {}, options = {}) {
     if (!this.treeContainer) return;
 
     this.treeContainer.replaceChildren();
 
     // 1. Create root product container row
-    const rootEl = createRootRowElement(rootInfo, counts, this.doc);
+    const rootEl = createRootRowElement(rootInfo, counts, this.doc, options);
     this.treeContainer.appendChild(rootEl);
 
     // 2. Create instance <ul> list
@@ -1489,6 +1637,7 @@ export class AssemblyUI {
         visible: isVis,
         isolated: isIso,
         selected: isSel,
+        flatPreview: Boolean(options.flatPreview),
       }, this.doc);
 
       // Bind node interactions
@@ -1612,7 +1761,9 @@ export class AssemblyUI {
    */
   renderInspector(record) {
     if (!this.inspectorContainer) return;
-    this.inspectorContainer.replaceChildren(createInspectorElement(record, {}, this.doc));
+    this.inspectorContainer.replaceChildren(
+      createInspectorElement(record, { flatPreview: this.isFlatPreview }, this.doc),
+    );
   }
 
   /**
@@ -1911,6 +2062,7 @@ export class AssemblyUI {
    */
   clear() {
     this.currentDocument = null;
+    this.isFlatPreview = false;
     this.instanceMap.clear();
     this.visibilityMap.clear();
     this.isolatedInstanceId = null;

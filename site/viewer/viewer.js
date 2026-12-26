@@ -36,7 +36,7 @@ import {
   STATUS_UNDECODABLE,
   buildBufferGeometry,
 } from "./assembly_scene.js";
-import { AssemblyUI } from "./assembly_ui.js";
+import { AssemblyUI, allInstancesShareOriginIdentity } from "./assembly_ui.js";
 
 const els = {
   drop: document.getElementById("drop"),
@@ -46,6 +46,12 @@ const els = {
   assemblyViewNote: document.getElementById("assembly-view-note"),
   status: document.getElementById("status"),
   canvas: document.getElementById("scene"),
+  sceneLoader: document.getElementById("scene-loader"),
+  sceneLoaderTitle: document.getElementById("scene-loader-title"),
+  sceneLoaderBar: document.getElementById("scene-loader-bar"),
+  sceneLoaderFill: document.getElementById("scene-loader-fill"),
+  sceneLoaderCount: document.getElementById("scene-loader-count"),
+  sceneLoaderPct: document.getElementById("scene-loader-pct"),
   errorPanel: document.getElementById("error-panel"),
   errorClass: document.getElementById("error-class"),
   errorDetail: document.getElementById("error-detail"),
@@ -228,7 +234,31 @@ function setUIMode(mode) {
   }
 }
 
+function showSceneLoader(completed, total, title) {
+  if (!els.sceneLoader) return;
+  const safeTotal = Math.max(Number(total) || 0, 0);
+  const safeDone = Math.max(0, Math.min(Number(completed) || 0, safeTotal || 0));
+  const pct = safeTotal > 0 ? Math.floor((safeDone / safeTotal) * 100) : 0;
+  if (els.sceneLoaderTitle && title) els.sceneLoaderTitle.textContent = title;
+  if (els.sceneLoaderFill) els.sceneLoaderFill.style.width = `${pct}%`;
+  if (els.sceneLoaderBar) els.sceneLoaderBar.setAttribute("aria-valuenow", String(pct));
+  if (els.sceneLoaderCount) {
+    const isEs = document.documentElement.lang === "es";
+    els.sceneLoaderCount.textContent = isEs
+      ? `${safeDone} / ${safeTotal} piezas`
+      : `${safeDone} / ${safeTotal} parts`;
+  }
+  if (els.sceneLoaderPct) els.sceneLoaderPct.textContent = `${pct}%`;
+  els.sceneLoader.hidden = false;
+}
+
+function hideSceneLoader() {
+  if (!els.sceneLoader) return;
+  els.sceneLoader.hidden = true;
+}
+
 function clearScene() {
+  hideSceneLoader();
   setExport(null);
   for (const obj of [meshObject, edgesObject, curveGroup, displayGroup]) {
     if (!obj) continue;
@@ -1081,6 +1111,11 @@ async function loadFlatAssemblyFromQuery() {
   if (!manifestPath) return false;
   const captureMode = query.get("flatCapture") === "1";
 
+  if (!captureMode) {
+    els.drop.classList.add("compact");
+    showSceneLoader(0, S42_RENDERED_PART_COUNT);
+  }
+  try {
   const manifestUrl = new URL(manifestPath, window.location.href);
   if (manifestUrl.origin !== window.location.origin) {
     throw new Error("flat assembly manifest must be served from the viewer's origin");
@@ -1241,11 +1276,17 @@ async function loadFlatAssemblyFromQuery() {
   const catalog = { resolvePart: (name) => entries.get(name) || null };
 
   setUIMode("assembly");
+  if (els.explodedToolbar && allInstancesShareOriginIdentity(manifest.instances)) {
+    els.explodedToolbar.hidden = true;
+  }
   els.drop.classList.add("compact");
   clearGate();
   clearError();
   clearFeatureTree();
   clearScene();
+  if (!captureMode) {
+    showSceneLoader(0, manifest.instances.length);
+  }
   viewerState.status = "decoding";
   viewerState.fileName = manifest.title || "flat assembly";
   viewerState.error = null;
@@ -1263,6 +1304,7 @@ async function loadFlatAssemblyFromQuery() {
     autoFrame: true,
     onProgress: ({ completed, total }) => {
       const percent = Math.floor((completed / total) * 100);
+      if (!captureMode) showSceneLoader(completed, total);
       setStatus(`Loading S42 mesh preview: ${completed}/${total} parts (${percent}%)…`);
     },
   });
@@ -1277,6 +1319,13 @@ async function loadFlatAssemblyFromQuery() {
       `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable`,
     );
   }
+  const uiDoc = {
+    ...manifest,
+    product_name: manifest.product_name || manifest.title || "flat assembly",
+    is_flat_preview: true,
+  };
+  assemblyUI.setAssembly(uiDoc, catalog);
+  assemblyUI.setProductList([]);
   if (captureMode) {
     assemblyScene.setEdges(false);
     showEdges = false;
@@ -1333,6 +1382,9 @@ async function loadFlatAssemblyFromQuery() {
   publishState();
   resize();
   return true;
+  } finally {
+    hideSceneLoader();
+  }
 }
 
 /* The current fit bounds for the standard-view buttons: the mesh's

@@ -55,3 +55,18 @@ test("viewer links directly to the hosted S42 mesh preview without requiring a l
   assert.match(html, /Open S42 submarine mesh preview/);
   assert.match(html, /Open a local S42 folder/);
 });
+
+test("English and Spanish viewers wrap #scene with a localized in-canvas loading overlay", () => {
+  const enHtml = readFileSync(new URL("../site/viewer/viewer.html", import.meta.url), "utf8");
+  const esHtml = readFileSync(new URL("../site/es/viewer.html", import.meta.url), "utf8");
+
+  for (const [label, html] of [["en", enHtml], ["es", esHtml]]) {
+    assert.match(html, /<div class="scene-wrap">/, `${label} viewer must wrap #scene in .scene-wrap`);
+    assert.match(html, /id="scene-loader"[^>]*role="status"[^>]*aria-live="polite"/, `${label} viewer must include #scene-loader live region`);
+    assert.match(html, /id="scene-loader-bar"[^>]*role="progressbar"/, `${label} viewer must include progressbar`);
+    assert.match(html, /id="scene-loader-count"/, `${label} viewer must include part count`);
+    assert.match(html, /id="scene-loader-pct"/, `${label} viewer must include percentage`);
+  }
+  assert.match(enHtml, /Loading S42 submarine mesh preview/);
+  assert.match(esHtml, /Cargando la vista previa del submarino S42/);
+});

@@ -679,6 +679,75 @@ test("#1303.4: the explode slider keeps the page's label across reloads", () => 
   assert.equal(toolbar.querySelector("label").textContent, "Separar");
 });
 
+test("Flat preview manifest populates summary chips, hides explode toolbar, and shows mesh counts in inspector", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const summaryContainer = doc.createElement("div");
+  const inspectorContainer = doc.createElement("div");
+  const toolbarContainer = doc.createElement("div");
+
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    summaryContainer,
+    inspectorContainer,
+    toolbarContainer,
+  });
+
+  const flatDoc = {
+    schema: "catpart-viewer-flat-assembly-v1",
+    product_name: "TR-1700 S42 — 756 unique mesh preview",
+    is_flat_preview: true,
+    instances: [
+      {
+        instance_name: "BW-Hull-Bow-YL",
+        part_number: "BW-Hull-Bow-YL",
+        placement_status: STATUS_IDENTITY,
+        transform: [0, 0, 0, 1, 0, 0, 0],
+        vertex_count: 3877,
+        triangle_count: 4981,
+      },
+      {
+        instance_name: "BW-Hull-Bow-YR",
+        part_number: "BW-Hull-Bow-YR",
+        placement_status: STATUS_IDENTITY,
+        transform: [0, 0, 0, 1, 0, 0, 0],
+        vertex_count: 3851,
+        triangle_count: 5617,
+      },
+    ],
+  };
+
+  ui.setAssembly(flatDoc, null);
+
+  // Exploded view toolbar is hidden when all instances share origin identity placement
+  assert.equal(toolbarContainer.hidden, true, "Explode toolbar must be hidden for all-identity flat preview");
+
+  // Summary chips show Total, Identity, and Flat preview label
+  const summaryHtml = summaryContainer.innerHTML;
+  assert.ok(summaryHtml.includes("Total") && summaryHtml.includes("2"), "Summary must show Total 2");
+  assert.ok(summaryHtml.includes("Identity") && summaryHtml.includes("2"), "Summary must show Identity 2");
+  assert.ok(summaryHtml.includes("Flat preview"), "Summary must show Flat preview label");
+
+  // Tree renders all instances without duplicating identical part_number in parens
+  const nodes = treeContainer.querySelectorAll(".tree-node");
+  assert.equal(nodes.length, 2, "Tree must render all flat preview instances");
+  assert.equal(nodes[0].querySelector(".part-number"), null, "Redundant part_number span omitted when identical in flat preview");
+
+  // Selecting an instance shows vertex/triangle counts and flat-preview placement notice
+  ui.selectInstance("BW-Hull-Bow-YL");
+  const inspectorHtml = inspectorContainer.innerHTML;
+  assert.ok(inspectorHtml.includes("BW-Hull-Bow-YL"), "Inspector must show instance name");
+  assert.ok(inspectorHtml.includes("Mesh Vertices") && inspectorHtml.includes("3,877"), "Inspector must show formatted vertex_count");
+  assert.ok(inspectorHtml.includes("Mesh Triangles") && inspectorHtml.includes("4,981"), "Inspector must show formatted triangle_count");
+  assert.ok(inspectorHtml.includes("Flat preview (identity)"), "Inspector must label placement as Flat preview (identity)");
+  assert.ok(inspectorHtml.includes("without CATProduct occurrence transforms"), "Inspector must show flat preview callout");
+
+  // Loading a normal placed assembly unhides the explode toolbar again
+  ui.setAssembly(twoPartProduct(), null);
+  assert.equal(toolbarContainer.hidden, false, "Explode toolbar must unhide for placed assemblies");
+});
+
 /* -------------------------------------------------------------------------- */
 /* Execute All Tests                                                          */
 /* -------------------------------------------------------------------------- */
