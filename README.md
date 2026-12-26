@@ -7,7 +7,7 @@
 **Open CATIA V5 `.CATPart` and `.CATProduct` files without CATIA.**
 
 Free and open source. It reads the structure of 99.66% of our test files and
-turns 92.69% of parts into a 3D model you can view, right in your browser.
+turns 93.92% of parts into a 3D model you can view, right in your browser.
 
 [![CI](https://github.com/MadManJohnSmith/cardis/actions/workflows/ci.yml/badge.svg)](https://github.com/MadManJohnSmith/cardis/actions/workflows/ci.yml)
 [![License: AGPL-3.0 / Commercial](https://img.shields.io/badge/license-AGPL--3.0%20%2F%20Commercial-blue.svg)](LICENSE)
@@ -63,11 +63,11 @@ building the parser; the third row uses files it had never seen.
 | What we measure | Result |
 |---|---|
 | Read the file's structure and details | **1,745/1,751** files (99.66%) |
-| Turn a part into a 3D mesh | **1,280/1,381** parts (92.69%) |
+| Turn a part into a 3D mesh | **1,297/1,381** parts (93.92%) |
 | The same, on parts it had never seen | **292/319 (91.54%)** |
 | Same result in Python, Rust and the browser | **3,266/3,266** (Rust) · **1,442/1,442** (browser) on 2026-11-29; a check of `main` on 2026-12-25 found 1,381/1,381 Dev parts equal ([rows](docs/evidence/data/wasm-parity-b22f1561-dev.csv)). The viewer on the site is that build |
 | Build exact CAD solids (STEP, research) | **1,028/1,381** parts (74.44%) |
-| Recognize the kinds of shapes CATIA stores | **14 decoded** of 23 kinds; 3 ruled out, 6 still open |
+| Recognize the kinds of shapes CATIA stores | **20 decoded** of 23 kinds; 2 ruled out, 1 still open |
 
 Exact solids rose from 530/1,381 (38.38%) on 2026-12-09, 609/1,381 (44.10%) on
 2026-12-13, 739/1,381 (53.51%) on 2026-12-22, 886/1,381 (64.16%) and 938/1,381
@@ -113,14 +113,15 @@ To work on the code: [Contributing](CONTRIBUTING.md).
 - **Meshes, not exact CAD geometry.** The output is made of triangles.
   Exact solids (STEP) are still research: 1,028/1,381 parts today.
 - **Not for measuring.** A mesh counts as a pass when it is clean, even if
-  parts are missing: 85 passing Dev parts declined geometry the parser could
+  parts are missing: 48 passing Dev parts declined geometry the parser could
   not read safely, and 740 depend on the `dup-pin` inference (joins the parser
   works out instead of reading them). Check the report that comes with each
   export.
-- **Some files have nothing to show.** 101 parts give no mesh; 48 of them
+- **Some files have nothing to show.** 84 parts fail (83 give no mesh and 1
+  fails the degenerate-triangles check); 48 of them
   contain no surface at all.
 - **Some CATIA versions work less well.** R18 passes 48.3%; files with no
-  version marker (154 of 240 carry only V5R8–R14 tokens) pass 78.3%; there
+  version marker (154 of 240 carry only V5R8–R14 tokens) pass 84.6%; there
   are few files from R25 on, and none from R33–R35.
 - **Assemblies show where parts go, not extra geometry.** When a file does
   not say where a part goes, the viewer says so instead of guessing.

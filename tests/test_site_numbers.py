@@ -295,13 +295,13 @@ def test_grind_shows_adjusted_scalar_beside_the_raw_rate() -> None:
     # committed documented negatives and is labelled as such (#801).
     lead = " ".join(GRIND_PATH.read_text(encoding="utf-8").split())
     assert "adjusted (documented negatives credited)" in lead
-    assert "96.16% (1,328/1,381 Dev)" in lead
+    assert "97.39% (1,345/1,381 Dev)" in lead
     assert "100.00% (1,751/1,751)" in lead
     data = _grind_data()["classes"]["latest_row"]
     assert data["adjusted"]["L2"]["dev"] == {
-        "pass": 1328,
+        "pass": 1345,
         "total": 1381,
-        "pct": 96.16,
+        "pct": 97.39,
     }
     assert data["adjusted"]["L1"]["dev"] == {
         "clean": 1751,
@@ -470,7 +470,7 @@ def test_by_version_table_reproduces_the_last_accepted_report() -> None:
         seen += 1
         pass_total += w["pass"]
     assert seen == len(want) == 5
-    assert pass_total == last_row()["scalars"]["L2"]["dev"]["pass"] == 1280
+    assert pass_total == last_row()["scalars"]["L2"]["dev"]["pass"] == 1297
 
 
 def test_no_marker_rate_in_the_when_not_list_matches_the_table_row() -> None:
@@ -480,7 +480,7 @@ def test_no_marker_rate_in_the_when_not_list_matches_the_table_row() -> None:
     nm = [f for f in _dev_l2_population(_last_report()) if _version_bucket(f["detected_version"]) == "No CNEXTINFOS marker"]
     passed = sum(1 for f in nm if f["l2"]["status"] == "pass")
     rate = f"{passed / len(nm) * 100:.1f}%"
-    assert (passed, len(nm), rate) == (188, 240, "78.3%")
+    assert (passed, len(nm), rate) == (203, 240, "84.6%")
     assert f"{passed} ({rate})" in results
     assert f"files with no version marker pass {rate}" in index
     for page in (results, index):
@@ -496,7 +496,7 @@ def test_declined_geometry_count_agrees_across_the_site() -> None:
         for f in _dev_l2_population(_last_report())
         if f["l2"]["status"] == "pass" and f["l2"]["quality"]["declined_total"] > 0
     )
-    assert declined == 85
+    assert declined == 48
     assert f"{declined} passing parts skipped some geometry" in page
     assert f"{declined} piezas aprobadas omitieron parte de su geometría" in page_es
 
@@ -507,7 +507,7 @@ def test_chart_and_phase4_window_make_no_unsupported_day_count() -> None:
     rows = [json.loads(line) for line in HISTORY_PATH.read_text(encoding="utf-8").splitlines()]
     l2_accepted = [r for r in rows if r["accepted"] and r["scalars"]["L2"]]
     first, last = l2_accepted[0]["timestamp"][:10], l2_accepted[-1]["timestamp"][:10]
-    assert (first, last) == ("2026-11-10", "2026-12-12")
+    assert (first, last) == ("2026-11-10", "2026-12-26")
     grind = " ".join(GRIND_PATH.read_text(encoding="utf-8").split())
     assert f"accepted L2 runs, {first} to {last}" in grind
     assert "3 days of the #34 grind" not in grind
