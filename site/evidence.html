@@ -64,21 +64,23 @@
 
 </div></div>
 
-<script src="evidence-data.js"></script>
 <script src="common.js"></script>
 <script>
 (function () {
-  var DATA = window.EVIDENCE_DATA || { tables: [] };
+  var tables = [];
+  var cache = new Map();
   var tabs = document.getElementById("ev-tabs");
   var search = document.getElementById("ev-search");
   var countEl = document.getElementById("ev-count");
   var noteEl = document.getElementById("ev-note");
   var table = document.getElementById("ev-table");
   var current = 0, sortCol = -1, sortDir = 1, query = "";
+  var requestSeq = 0;
+  var activeController = null;
 
-  tabs.innerHTML = DATA.tables.map(function (t, i) {
-    return '<button data-i="' + i + '">' + t.title + "</button>";
-  }).join("");
+  function escHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
 
   tabs.addEventListener("click", function (e) {
     var b = e.target.closest("button[data-i]");
@@ -86,34 +88,83 @@
     select(+b.getAttribute("data-i"));
   });
 
+  countEl.addEventListener("click", function (e) {
+    var btn = e.target.closest("button[data-retry]");
+    if (!btn) return;
+    if (btn.getAttribute("data-retry") === "manifest") {
+      loadManifest();
+    } else {
+      select(current);
+    }
+  });
+
   search.addEventListener("input", function () {
     query = search.value.toLowerCase();
-    render();
+    if (cache.has(current)) render();
   });
 
   function select(i) {
+    if (!tables[i]) return;
     current = i; sortCol = -1; sortDir = 1;
     search.value = ""; query = "";
     tabs.querySelectorAll("button").forEach(function (b, k) {
       b.classList.toggle("active", k === i);
     });
-    var t = DATA.tables[i];
+    var t = tables[i];
     noteEl.innerHTML = t.note + ' · source: <a href="https://github.com/MadManJohnSmith/cardis/blob/main/' +
       t.source + '"><code>' + t.source + "</code></a>";
-    render();
+
+    if (activeController) {
+      activeController.abort();
+      activeController = null;
+    }
+    var reqId = ++requestSeq;
+
+    if (cache.has(i)) {
+      render();
+      return;
+    }
+
+    table.innerHTML = "";
+    countEl.textContent = "Loading…";
+    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    activeController = ctrl;
+    var opts = ctrl ? { cache: "no-cache", signal: ctrl.signal } : { cache: "no-cache" };
+
+    fetch(t.data, opts)
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (payload) {
+        if (reqId !== requestSeq) return;
+        activeController = null;
+        cache.set(i, payload);
+        render();
+      })
+      .catch(function (err) {
+        if (reqId !== requestSeq || (err && err.name === "AbortError")) return;
+        activeController = null;
+        table.innerHTML = "";
+        var msg = err && err.message ? err.message : "network error";
+        countEl.innerHTML = '<span class="status err">Could not load table (' + escHtml(msg) +
+          ')</span> <button type="button" data-retry="tab">Retry</button>';
+      });
   }
 
   function rows() {
-    var t = DATA.tables[current];
-    var out = t.rows.filter(function (r) {
+    var data = cache.get(current);
+    if (!data) return [];
+    var out = data.rows.filter(function (r) {
       if (!query) return true;
-      for (var k in r) if (String(r[k]).toLowerCase().indexOf(query) !== -1) return true;
+      for (var k = 0; k < r.length; k++) {
+        if (String(r[k]).toLowerCase().indexOf(query) !== -1) return true;
+      }
       return false;
     });
     if (sortCol >= 0) {
-      var col = t.columns[sortCol];
       out = out.slice().sort(function (a, b) {
-        var va = a[col], vb = b[col];
+        var va = a[sortCol], vb = b[sortCol];
         var na = parseFloat(va), nb = parseFloat(vb);
         if (!isNaN(na) && !isNaN(nb) && String(va).trim() !== "" && String(vb).trim() !== "") {
           return (na - nb) * sortDir;
@@ -125,16 +176,18 @@
   }
 
   function render() {
-    var t = DATA.tables[current];
+    var data = cache.get(current);
+    if (!data) return;
     var out = rows();
-    countEl.textContent = out.length + " / " + t.rows.length + " rows";
-    var head = t.columns.map(function (c, k) {
+    countEl.textContent = out.length + " / " + data.rows.length + " rows";
+    var head = data.columns.map(function (c, k) {
       var arr = k === sortCol ? '<span class="arr">' + (sortDir > 0 ? "▲" : "▼") + "</span>" : "";
       return "<th data-c='" + k + "'>" + c + arr + "</th>";
     }).join("");
     var body = out.slice(0, 400).map(function (r) {
-      return "<tr>" + t.columns.map(function (c) {
-        return "<td title='" + String(r[c]).replace(/'/g, "&#39;") + "'>" + String(r[c]).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</td>";
+      return "<tr>" + data.columns.map(function (_, k) {
+        var v = String(r[k]);
+        return "<td title='" + v.replace(/'/g, "&#39;") + "'>" + v.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</td>";
       }).join("") + "</tr>";
     }).join("");
     table.innerHTML = "<thead><tr>" + head + "</tr></thead><tbody>" + body + "</tbody>";
@@ -144,6 +197,7 @@
   }
 
   table.addEventListener("click", function (e) {
+    if (!cache.has(current)) return;
     var th = e.target.closest("th[data-c]");
     if (!th) return;
     var c = +th.getAttribute("data-c");
@@ -151,7 +205,32 @@
     render();
   });
 
-  select(0);
+  function loadManifest() {
+    countEl.textContent = "Loading…";
+    fetch("evidence-data/manifest.json", { cache: "no-cache" })
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (manifest) {
+        tables = manifest.tables || [];
+        tabs.innerHTML = tables.map(function (t, i) {
+          return '<button data-i="' + i + '">' + t.title + "</button>";
+        }).join("");
+        if (tables.length > 0) {
+          select(0);
+        } else {
+          countEl.textContent = "0 / 0 rows";
+        }
+      })
+      .catch(function (err) {
+        var msg = err && err.message ? err.message : "network error";
+        countEl.innerHTML = '<span class="status err">Could not load evidence tables (' + escHtml(msg) +
+          ')</span> <button type="button" data-retry="manifest">Retry</button>';
+      });
+  }
+
+  loadManifest();
 })();
 </script>
 </body>
