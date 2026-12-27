@@ -40,6 +40,9 @@ from __future__ import annotations
 
 import dataclasses
 import mmap
+import os
+from pathlib import Path
+import tempfile
 
 try:  # the shared B-Rep contract (cp-00); the local twin keeps this
     # module self-contained until the contract lands.
@@ -65,11 +68,14 @@ from catpart.geometry import (
     e5_planar,
     face_gp,
     facets,
+    glb,
     grid,
     mesh,
+    obj,
     pool,
     ply,
     seebody_gp,
+    stl,
     store,
     surface,
 )
@@ -286,17 +292,87 @@ def build_export_with_faces(path, out_path):
     return summary, groups
 
 
-def build_export(path, out_path) -> dict:
-    """Export ``path``'s nested-store geometry to the PLY ``out_path``.
+SUPPORTED_FORMATS: tuple[str, ...] = ("ply", "stl", "obj", "glb")
+
+_FORMAT_WRITERS = {
+    "ply": ply.write_binary_little_endian_ply,
+    "stl": stl.write_binary_stl,
+    "obj": obj.write_ascii_obj,
+    "glb": glb.write_binary_glb,
+}
+
+
+def resolve_export_format(
+    fmt: str | None = None,
+    out_path: Path | str | None = None,
+) -> str:
+    """Resolve the target mesh format from an explicit flag or output suffix.
+
+    When ``fmt`` is provided it takes precedence and must be one of
+    :data:`SUPPORTED_FORMATS`. Otherwise, if ``out_path`` carries a
+    supported suffix (``.ply``, ``.stl``, ``.obj``, ``.glb``, case-
+    insensitive), that format is selected. Defaults to ``"ply"``.
+    """
+    if fmt is not None:
+        normalized = fmt.lower()
+        if normalized not in _FORMAT_WRITERS:
+            supported = ", ".join(SUPPORTED_FORMATS)
+            raise ValueError(
+                f"unsupported export format {fmt!r}; expected one of: {supported}"
+            )
+        return normalized
+    if out_path is not None:
+        suffix = Path(out_path).suffix.lower().lstrip(".")
+        if suffix in _FORMAT_WRITERS:
+            return suffix
+    return "ply"
+
+
+def _write_mesh_atomically(out_path, writer, vertices, triangles) -> None:
+    """Write mesh bytes atomically to ``out_path`` via a same-dir temp file."""
+    target = Path(out_path)
+    if target.exists() and not target.is_file():
+        with open(target, "wb") as fh:
+            writer(fh, vertices, triangles)
+        return
+    tmp_name: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=target.parent,
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as fh:
+            tmp_name = fh.name
+            writer(fh, vertices, triangles)
+        os.replace(tmp_name, target)
+        tmp_name = None
+    finally:
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+
+
+def build_export(path, out_path, *, fmt: str | None = None) -> dict:
+    """Export ``path``'s nested-store geometry to ``out_path``.
+
+    Supports binary PLY (default), binary STL, ASCII OBJ, and binary glTF
+    2.0 (GLB). The target format is selected via ``fmt`` or inferred from
+    ``out_path``'s suffix (defaulting to ``"ply"``).
 
     Returns the summary dict (schema ``export-summary-v1``). Raises
-    :class:`ExportError` on every classified failure; the PLY is written
-    only after the whole store decodes, so failures leave no partial
-    output.
+    :class:`ExportError` on every classified failure; the output file is
+    written atomically only after the whole store decodes, so failures
+    leave no partial output.
 
     ``path``/``out_path`` are anything :func:`open` accepts (usually
     :class:`pathlib.Path`).
     """
+    resolved_fmt = resolve_export_format(fmt, out_path)
+    writer = _FORMAT_WRITERS[resolved_fmt]
     try:
         with open(path, "rb") as fh:
             data = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
@@ -307,8 +383,7 @@ def build_export(path, out_path) -> dict:
     finally:
         data.close()
     try:
-        with open(out_path, "wb") as fh:
-            ply.write_binary_little_endian_ply(fh, vertices, triangles)
+        _write_mesh_atomically(out_path, writer, vertices, triangles)
     except OSError as exc:
         raise ExportError("io-error", f"cannot write {out_path}: {exc}") from exc
     return summary

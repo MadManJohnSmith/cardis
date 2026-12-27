@@ -35,17 +35,27 @@ The core is stdlib-only (ADR-0002).
 from catpart.geometry.errors import ExportError
 from catpart.geometry.export import (
     EXPORT_SCHEMA_VERSION,
+    SUPPORTED_FORMATS,
     RecordSetExport,
     build_export,
     export_record_set_components,
+    resolve_export_format,
 )
+from catpart.geometry.glb import write_binary_glb
+from catpart.geometry.obj import write_ascii_obj
 from catpart.geometry.ply import write_binary_little_endian_ply
+from catpart.geometry.stl import write_binary_stl
 
 __all__ = [
     "EXPORT_SCHEMA_VERSION",
     "ExportError",
     "RecordSetExport",
+    "SUPPORTED_FORMATS",
     "build_export",
     "export_record_set_components",
+    "resolve_export_format",
+    "write_ascii_obj",
+    "write_binary_glb",
     "write_binary_little_endian_ply",
+    "write_binary_stl",
 ]
