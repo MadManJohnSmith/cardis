@@ -188,11 +188,9 @@ def test_anchor_keeps_the_conic_when_the_projected_spline_refuses(
 
     monkeypatch.setattr(exact_solid, "_interpolating_curve", refuse)
     monkeypatch.setattr(exact_solid, "_reanchor_conic", lambda *_args: None)
-    curve = _build_edge_curve(plane, cylinder, [start, middle, end], start, end)
-    assert curve.kind == "CIRCLE"
-    assert exact_solid._conic_endpoint_gap(curve, start) > (
-        ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM
-    )
+    with pytest.raises(ExactSolidError) as info:
+        _build_edge_curve(plane, cylinder, [start, middle, end], start, end)
+    assert info.value.refusal == "conic-anchor-exceeded"
 
 
 def test_reanchor_refuses_when_the_arc_leaves_the_surfaces() -> None:

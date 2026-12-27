@@ -531,3 +531,49 @@ def test_occt_bspline_block(tmp_path, rational: bool) -> None:
     assert result.is_valid and result.free_edges == 0 and result.n_solids == 1
     assert result.by_surface == {"B_SPLINE_SURFACE_WITH_KNOTS": 1, "PLANE": 5}
     assert result.max_vertex_dist_mm <= 1e-3
+
+
+def test_pcurve_and_surface_curve_emitters() -> None:
+    arena = StepEntityArena("pcurve_test")
+    surf_a = arena.plane((0, 0, 0), (0, 0, 1))
+    surf_b = arena.plane((0, 0, 0), (0, -1, 0))
+    curve_3d = arena.line((0, 0, 0), (1, 0, 0))
+    line_2d = arena.line_2d((0, 0), (1, 0))
+    circle_2d = arena.circle_2d((0, 0), 2.5, (1, 0))
+    ellipse_2d = arena.ellipse_2d((1, 2), 3.0, 1.5, (0, 1))
+    bspline_2d = arena.b_spline_curve_with_knots_2d(
+        degree=2,
+        control_points=[(0.0, 0.0), (1.0, 1.0), (2.0, 0.0)],
+        multiplicities=[3, 3],
+        knots=[0.0, 1.0],
+        weights=[1.0, 0.7071067811865476, 1.0],
+    )
+    assert "LINE(" in arena.body(line_2d)
+    assert "CIRCLE(" in arena.body(circle_2d)
+    assert "ELLIPSE(" in arena.body(ellipse_2d)
+    assert "RATIONAL_B_SPLINE_CURVE(" in arena.body(bspline_2d)
+
+    rep_a = arena.definitional_representation([line_2d])
+    rep_b = arena.definitional_representation([line_2d])
+    assert rep_a == rep_b  # interned
+    pc_a = arena.pcurve(surf_a, rep_a)
+    pc_b = arena.pcurve(surf_b, rep_a)
+    sc = arena.surface_curve(curve_3d, [pc_a, pc_b])
+    assert arena.body(sc) == f"SURFACE_CURVE('',#{curve_3d},(#{pc_a},#{pc_b}),.CURVE_3D.)"
+    assert "PARAMETRIC_REPRESENTATION_CONTEXT()" in "\n".join(arena.entity_bodies)
+
+    edge = arena.edge_curve((0, 0, 0), (1, 0, 0), sc)
+    loop = arena.edge_loop([arena.oriented_edge(edge)])
+    face = arena.advanced_face(0, "decoded", [arena.face_outer_bound(loop)], surf_a)
+    text = _solid_text(arena, [face])
+    assert esv.analyze_rule1(text).ok
+
+    with pytest.raises(StepEntityError):
+        arena.surface_curve(curve_3d, [])
+    with pytest.raises(StepEntityError):
+        arena.surface_curve(curve_3d, [pc_a, pc_b, pc_a])
+    with pytest.raises(StepEntityError):
+        arena.definitional_representation([])
+    with pytest.raises(StepEntityError):
+        arena.ellipse_2d((0, 0), 1.0, 2.0)
+

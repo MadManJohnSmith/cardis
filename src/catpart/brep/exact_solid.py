@@ -3615,10 +3615,10 @@ def _build_edge_curve_ladder(
     same chain: the STEP reader trims a conic by projecting the vertices
     onto it, so an off-conic vertex leaves the adjacent pcurve ends
     apart and the kernel reads the wire as open even when the
-    ``EDGE_LOOP`` is closed.  The projected spline cannot close every
-    edge (a two-point near-tangent chain is underdetermined); when it
-    refuses, the analytic curve is kept so this change can only add
-    anchored edges, never turn an emitted part into a refusal.
+    ``EDGE_LOOP`` is closed.  When the projected spline also refuses and
+    a vertex still misses the conic beyond
+    :data:`ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM`, this function fails closed
+    with ``conic-anchor-exceeded`` instead of keeping an unanchored conic.
     """
     curve = _build_edge_curve_analytic(
         surface_a, surface_b, chain_points, v_start, v_end
@@ -3656,8 +3656,14 @@ def _build_edge_curve_ladder(
         return _interpolating_curve(
             surface_a, surface_b, points, v_start, v_end
         )
-    except ExactSolidError:
-        return curve
+    except ExactSolidError as exc:
+        raise ExactSolidError(
+            "conic-anchor-exceeded",
+            f"{curve.kind} misses its vertices by "
+            f"{max(start_gap, end_gap):.3e} mm "
+            f"(limit {ANALYTIC_EDGE_ANCHOR_TOLERANCE_MM:.1e} mm) "
+            f"and interpolating fallback failed: {exc.detail}",
+        ) from exc
 
 
 def _conic_endpoint_gap(curve: EdgeCurveGeometry, point: Point) -> float:
@@ -6402,18 +6408,288 @@ def _emit_edge_curve(
     )
 
 
+def _segment_distance_3d_sq(
+    a0: Point, a1: Point, b0: Point, b1: Point
+) -> float:
+    """Squared minimum distance between 3D line segments ``[a0, a1]`` and ``[b0, b1]``."""
+    ux, uy, uz = a1[0] - a0[0], a1[1] - a0[1], a1[2] - a0[2]
+    vx, vy, vz = b1[0] - b0[0], b1[1] - b0[1], b1[2] - b0[2]
+    wx, wy, wz = a0[0] - b0[0], a0[1] - b0[1], a0[2] - b0[2]
+    a = ux * ux + uy * uy + uz * uz
+    b = ux * vx + uy * vy + uz * vz
+    c = vx * vx + vy * vy + vz * vz
+    d = ux * wx + uy * wy + uz * wz
+    e = vx * wx + vy * wy + vz * wz
+    denom = a * c - b * b
+    eps = 1.0e-18
+
+    if denom <= eps:
+        s_num = 0.0
+        s_den = 1.0
+        t_num = e
+        t_den = c
+    else:
+        s_num = b * e - c * d
+        t_num = a * e - b * d
+        s_den = denom
+        t_den = denom
+        if s_num < 0.0:
+            s_num = 0.0
+            t_num = e
+            t_den = c
+        elif s_num > s_den:
+            s_num = s_den
+            t_num = e + b
+            t_den = c
+
+    if t_num < 0.0:
+        t_num = 0.0
+        if -d < 0.0:
+            s_num = 0.0
+        elif -d > a:
+            s_num = s_den
+        else:
+            s_num = -d
+            s_den = a
+    elif t_num > t_den:
+        t_num = t_den
+        if (-d + b) < 0.0:
+            s_num = 0.0
+        elif (-d + b) > a:
+            s_num = s_den
+        else:
+            s_num = -d + b
+            s_den = a
+
+    sc = 0.0 if abs(s_num) <= eps or s_den <= eps else s_num / s_den
+    tc = 0.0 if abs(t_num) <= eps or t_den <= eps else t_num / t_den
+    dx = wx + sc * ux - tc * vx
+    dy = wy + sc * uy - tc * vy
+    dz = wz + sc * uz - tc * vz
+    return dx * dx + dy * dy + dz * dz
+
+
+def _segments_intersect_2d(
+    a0: tuple[float, float],
+    a1: tuple[float, float],
+    b0: tuple[float, float],
+    b1: tuple[float, float],
+    eps: float = 1.0e-9,
+) -> bool:
+    """True when two 2D segments cross, overlap, or touch within ``eps``."""
+    if (
+        max(a0[0], a1[0]) < min(b0[0], b1[0]) - eps
+        or max(b0[0], b1[0]) < min(a0[0], a1[0]) - eps
+        or max(a0[1], a1[1]) < min(b0[1], b1[1]) - eps
+        or max(b0[1], b1[1]) < min(a0[1], a1[1]) - eps
+    ):
+        return False
+
+    def cross2(
+        o: tuple[float, float],
+        p: tuple[float, float],
+        q: tuple[float, float],
+    ) -> float:
+        return (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0])
+
+    def on_seg(
+        p: tuple[float, float],
+        q: tuple[float, float],
+        r: tuple[float, float],
+    ) -> bool:
+        return (
+            min(p[0], r[0]) - eps <= q[0] <= max(p[0], r[0]) + eps
+            and min(p[1], r[1]) - eps <= q[1] <= max(p[1], r[1]) + eps
+        )
+
+    d1 = cross2(a0, a1, b0)
+    d2 = cross2(a0, a1, b1)
+    d3 = cross2(b0, b1, a0)
+    d4 = cross2(b0, b1, a1)
+    if ((d1 > eps and d2 < -eps) or (d1 < -eps and d2 > eps)) and (
+        (d3 > eps and d4 < -eps) or (d3 < -eps and d4 > eps)
+    ):
+        return True
+    if abs(d1) <= eps and on_seg(a0, b0, a1):
+        return True
+    if abs(d2) <= eps and on_seg(a0, b1, a1):
+        return True
+    if abs(d3) <= eps and on_seg(b0, a0, b1):
+        return True
+    if abs(d4) <= eps and on_seg(b0, a1, b1):
+        return True
+    return False
+
+
+def _loop_uv_segments(
+    surface: FaceSurface, points: Sequence[Point]
+) -> list[tuple[tuple[float, float], tuple[float, float]]] | None:
+    """Continuous 2D UV polyline segments for one loop on an analytic surface."""
+    entity = surface.entity
+    params = surface.params
+    if entity == "PLANE":
+        origin = _point(params["origin"])
+        normal = _unit(_point(params["normal"]))
+        if normal is None:
+            return None
+        ref = params.get("ref_dir")
+        x_axis = _unit(_sub(_point(ref), _scale(normal, _dot(_point(ref), normal)))) if ref is not None else None
+        if x_axis is None:
+            x_axis = _ref_direction(normal)
+        y_axis = _cross(normal, x_axis)
+        uvs = [(_dot(_sub(p, origin), x_axis), _dot(_sub(p, origin), y_axis)) for p in points]
+        return [(uvs[i], uvs[(i + 1) % len(uvs)]) for i in range(len(uvs))]
+
+    if entity in ("CYLINDRICAL_SURFACE", "CONICAL_SURFACE"):
+        origin = _point(params["origin"])
+        axis = _unit(_point(params["axis"]))
+        if axis is None:
+            return None
+        ref = params.get("ref_dir")
+        x_axis = _unit(_sub(_point(ref), _scale(axis, _dot(_point(ref), axis)))) if ref is not None else None
+        if x_axis is None:
+            x_axis = _ref_direction(axis)
+        y_axis = _cross(axis, x_axis)
+        raw = [
+            (
+                math.atan2(_dot(_sub(p, origin), y_axis), _dot(_sub(p, origin), x_axis)),
+                _dot(_sub(p, origin), axis),
+            )
+            for p in points
+        ]
+        periodic_u, periodic_v = True, False
+    elif entity == "SPHERICAL_SURFACE":
+        center = _point(params["center"])
+        axis = (0.0, 0.0, 1.0)
+        x_axis = (1.0, 0.0, 0.0)
+        raw = [_sphere_uv(center, axis, x_axis, p) for p in points]
+        periodic_u, periodic_v = True, False
+    elif entity == "TOROIDAL_SURFACE":
+        origin = _point(params["origin"])
+        axis = _unit(_point(params["axis"]))
+        if axis is None:
+            return None
+        ref = params.get("ref_dir")
+        x_axis = _unit(_sub(_point(ref), _scale(axis, _dot(_point(ref), axis)))) if ref is not None else None
+        if x_axis is None:
+            x_axis = _ref_direction(axis)
+        major = float(params["major_radius"])
+        raw = [_torus_uv(origin, axis, x_axis, major, p) for p in points]
+        periodic_u, periodic_v = True, True
+    else:
+        return None
+
+    two_pi = 2.0 * math.pi
+    unwrapped: list[tuple[float, float]] = [raw[0]]
+    for u_raw, v_raw in (*raw[1:], raw[0]):
+        u_prev, v_prev = unwrapped[-1]
+        u_next = (
+            u_prev + ((u_raw - u_prev + math.pi) % two_pi - math.pi)
+            if periodic_u
+            else u_raw
+        )
+        v_next = (
+            v_prev + ((v_raw - v_prev + math.pi) % two_pi - math.pi)
+            if periodic_v
+            else v_raw
+        )
+        unwrapped.append((u_next, v_next))
+    return [(unwrapped[i], unwrapped[i + 1]) for i in range(len(raw))]
+
+
+def _check_loop_self_intersection(
+    face: FaceTopology,
+    loop: LoopTopology,
+    positions: Mapping[int, Point],
+) -> None:
+    """Reject a loop with non-adjacent 3D or per-face UV segment intersections."""
+    n = len(loop.vertices)
+    if n < 4:
+        return
+    points = [positions[vertex] for vertex in loop.vertices]
+
+    # 1. 3D non-adjacent segment intersection check (sweep-and-prune on X).
+    tol = KERNEL_CONFUSION_MM
+    tol_sq = tol * tol
+    boxes_3d = sorted(
+        (
+            min(points[i][0], points[(i + 1) % n][0]),
+            max(points[i][0], points[(i + 1) % n][0]),
+            min(points[i][1], points[(i + 1) % n][1]),
+            max(points[i][1], points[(i + 1) % n][1]),
+            min(points[i][2], points[(i + 1) % n][2]),
+            max(points[i][2], points[(i + 1) % n][2]),
+            i,
+        )
+        for i in range(n)
+    )
+    for pos_a, (ax0, ax1, ay0, ay1, az0, az1, i) in enumerate(boxes_3d):
+        a0, a1 = points[i], points[(i + 1) % n]
+        for pos_b in range(pos_a + 1, n):
+            bx0, _bx1, by0, by1, bz0, bz1, j = boxes_3d[pos_b]
+            if bx0 > ax1 + tol:
+                break
+            diff = abs(i - j)
+            if diff <= 1 or diff == n - 1:
+                continue
+            if ay1 + tol < by0 or by1 + tol < ay0 or az1 + tol < bz0 or bz1 + tol < az0:
+                continue
+            b0, b1 = points[j], points[(j + 1) % n]
+            if _segment_distance_3d_sq(a0, a1, b0, b1) <= tol_sq:
+                raise ExactSolidError(
+                    "shell-wire-self-intersecting",
+                    f"face[{face.face_id}] loop has non-adjacent 3D segments "
+                    f"{i} and {j} intersecting within {tol:.1e} mm",
+                )
+
+    # 2. Per-face UV non-adjacent segment intersection check.
+    uv_segments = _loop_uv_segments(face.surface, points)
+    if uv_segments is None:
+        return
+    eps_uv = 1.0e-9
+    boxes_2d = sorted(
+        (
+            min(seg[0][0], seg[1][0]),
+            max(seg[0][0], seg[1][0]),
+            min(seg[0][1], seg[1][1]),
+            max(seg[0][1], seg[1][1]),
+            i,
+        )
+        for i, seg in enumerate(uv_segments)
+    )
+    for pos_a, (ax0, ax1, ay0, ay1, i) in enumerate(boxes_2d):
+        a0, a1 = uv_segments[i]
+        for pos_b in range(pos_a + 1, n):
+            bx0, _bx1, by0, by1, j = boxes_2d[pos_b]
+            if bx0 > ax1 + eps_uv:
+                break
+            diff = abs(i - j)
+            if diff <= 1 or diff == n - 1:
+                continue
+            if ay1 + eps_uv < by0 or by1 + eps_uv < ay0:
+                continue
+            b0, b1 = uv_segments[j]
+            if _segments_intersect_2d(a0, a1, b0, b1, eps_uv):
+                raise ExactSolidError(
+                    "shell-wire-self-intersecting",
+                    f"face[{face.face_id}] loop has non-adjacent UV segments "
+                    f"{i} and {j} intersecting on {face.surface.entity}",
+                )
+
+
 def _audit_shell_wires(topology: ShellTopology) -> None:
-    """Refuse a shell whose loops or edge uses cannot close.
+    """Refuse a shell whose loops or edge uses cannot close or self-intersect.
 
     ``build_shell_topology`` assembles each face loop by concatenating
     mesh chains in traversal order; this audit re-walks the *emitted*
     loop uses before a single entity is written.  It is deterministic
     and reads only the in-memory topology: every canonical edge must be
-    used exactly twice with one forward and one reverse sense, and every
+    used exactly twice with one forward and one reverse sense, every
     loop's oriented edges must chain end-to-start and return to their
-    first vertex.  A failure raises the named, fail-closed
-    ``shell-wire-unclosed`` refusal instead of writing a ``CLOSED_SHELL``
-    the kernel has to reject.
+    first vertex, and no loop may have non-adjacent 3D or per-face UV
+    segment intersections.  A failure raises the named, fail-closed
+    ``shell-wire-unclosed`` or ``shell-wire-self-intersecting`` refusal
+    instead of writing a ``CLOSED_SHELL`` the kernel has to reject.
     """
     uses: dict[int, list[bool]] = defaultdict(list)
     for face in topology.faces:
@@ -6443,6 +6719,7 @@ def _audit_shell_wires(topology: ShellTopology) -> None:
                     f"face[{face.face_id}] loop traversal does not match its "
                     f"{len(loop.vertices)} declared vertices",
                 )
+            _check_loop_self_intersection(face, loop, topology.positions)
     for edge_index, senses in uses.items():
         if len(senses) != 2 or senses.count(True) != 1:
             raise ExactSolidError(

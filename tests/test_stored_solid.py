@@ -260,7 +260,9 @@ def test_the_bar_is_written_with_its_own_surfaces_and_curves() -> None:
     names = [name for name, _rest in entities(export.step_text).values()]
     count = {name: names.count(name) for name in set(names)}
     assert (count["PLANE"], count["CYLINDRICAL_SURFACE"]) == (3, 1)
-    assert (count["LINE"], count["CIRCLE"], count["EDGE_CURVE"]) == (4, 2, 6)
+    assert (count["LINE"], count["CIRCLE"], count["EDGE_CURVE"]) == (7, 3, 6)
+    assert (count["SURFACE_CURVE"], count["PCURVE"]) == (6, 6)
+    assert count["DEFINITIONAL_REPRESENTATION"] >= 1
     assert (count["VERTEX_POINT"], count["MANIFOLD_SOLID_BREP"]) == (4, 1)
     assert not any(name.startswith("B_SPLINE") for name in names)
     assert (len(export.faces), export.shell_count) == (4, 1)
@@ -590,3 +592,143 @@ def test_any_error_in_the_store_is_a_refusal_but_not_the_time_limit(monkeypatch)
     monkeypatch.setattr(ss, "_shown_bodies", fails(TimeoutError()))
     with pytest.raises(TimeoutError):
         write(HalfBar())
+
+
+def test_dual_form_edge_emits_surface_curve_with_two_pcurves() -> None:
+    """When both forms of an edge carry parameters, SURFACE_CURVE pairs both PCURVEs."""
+    bar = HalfBar()
+    edge_id = bar.edges["arc b"]
+    curve = st.references(bar.records[edge_id][1])[0][0]
+    _first, second = st.references(bar.records[curve][1])[0]
+    turn = math.pi * RADIUS
+    for end, value in zip(st.references(bar.records[edge_id][1])[0][3:], (0.0, turn)):
+        keyed = refs(curve, second) + number(2) + struct.pack("<dIdI", value, 1, value, 1)
+        broken(bar, end, keyed)
+
+    store = ss.Store(bar.records)
+    decoded = store.edge(edge_id)
+    assert len(decoded.forms) == 2
+
+    export = write(bar)
+    assert export.refusal is None
+    table = entities(export.step_text)
+    surface_curves = [rest for name, rest in table.values() if name == "SURFACE_CURVE"]
+    assert len(surface_curves) == 6
+    dual = [
+        rest
+        for rest in surface_curves
+        if len(re.findall(r"#(\d+)", rest.split("(", 1)[1].split(")", 1)[0])) == 2
+    ]
+    assert len(dual) == 1
+    pcurve_ids = [
+        int(i) for i in re.findall(r"#(\d+)", dual[0].split("(", 1)[1].split(")", 1)[0])
+    ]
+    pcurve_surfaces = {
+        table[int(re.findall(r"#(\d+)", table[pc][1])[0])][0] for pc in pcurve_ids
+    }
+    assert pcurve_surfaces == {"PLANE", "CYLINDRICAL_SURFACE"}
+    assert esv.analyze_rule1(export.step_text).ok
+
+
+def test_periodic_cylinder_and_shifted_cone_uv_mapping() -> None:
+    """Periodic analytic UV scales by 1/scale, wraps by 2*pi, and honors Surface.written."""
+    cyl = ss._cylinder(
+        b"\x80" + doubles(0, 0, 0, 1, 0, 0, 0, 1, 0, RADIUS, 0, 100, -9, 9, 1.0, 1.0)
+    )
+    assert cyl is not None
+    # u runs from 2*pi*R to 3*pi*R (one full period above [0, pi]): should shift to [0, pi].
+    turn = math.pi * RADIUS
+    form = ss._line_form(doubles(2.0 * turn, 1.0, 1.0, 0.0, 0.0, turn), 7)
+    assert form is not None
+    arena = ss.StepEntityArena("uv")
+    c2d = ss._pcurve_2d(arena, ss.EdgeForm(form, cyl, 0.0, turn))
+    assert c2d is not None
+    pt_id = int(re.findall(r"#(\d+)", arena.body(c2d))[0])
+    u0, v0 = map(float, re.findall(r"[-+]?\d+\.\d*(?:E[-+]?\d+)?", arena.body(pt_id)))
+    assert u0 == pytest.approx(0.0, abs=1e-9)
+    assert v0 == pytest.approx(1.0, abs=1e-9)
+
+    # Cone with origin at tip (away != 0) shifts v by -away via Surface.written.
+    wall = 1.0
+    cone = ss._cone(
+        b"\x80"
+        + doubles(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, wall, 0.0, 0, 6, 2, 9, 100.0, 1.0, 0.0, -1, 5)
+    )
+    assert cone is not None and cone.written is not None
+    assert ss._surface_uv(cone, 100.0, 9.0) == pytest.approx((1.0, 0.0))
+
+
+class ThreeEdgeSidePlate(ThinPlate):
+    """A 0.001 mm plate where every side face has a 3-edge loop (no 2-edge loops)."""
+
+    def __init__(self) -> None:
+        self.records = {}
+        self.next_id = 0x1F0
+        low, high = (
+            self.add(0xC8, plane((0, 0, z), (1, 0, 0), (0, 1, 0))) for z in (0, self.HIGH)
+        )
+        vertex = [self.add(0xFE, refs()) for _corner in self.CORNERS]
+        mids = [self.add(0xFE, refs()) for _corner in self.CORNERS]
+        self.edges = {}
+        self.faces = []
+        low_loop: list[tuple[tuple, int]] = []
+        for i, (x, y) in enumerate(self.CORNERS):
+            a, b = self.CORNERS[(i + 1) % 4]
+            length = math.dist((x, y), (a, b))
+            half = length / 2.0
+            u, v = (a - x) / length, (b - y) / length
+            mx, my = x + half * u, y + half * v
+            side = self.add(0xC8, plane((x, y, 0), (u, v, 0), (0, 0, 1)))
+            self.edges["low", i, 0] = self.edge(
+                vertex[i], mids[i], 0.0, half,
+                (0x96, line(low, x, y, u, v, 0, half)),
+                (0x96, line(side, 0, 0, 1, 0, 0, half)),
+            )
+            self.edges["low", i, 1] = self.edge(
+                mids[i], vertex[(i + 1) % 4], 0.0, half,
+                (0x96, line(low, mx, my, u, v, 0, half)),
+                (0x96, line(side, half, 0, 1, 0, 0, half)),
+            )
+            self.edges["high", i] = self.edge(
+                vertex[i], vertex[(i + 1) % 4], 0.0, length,
+                (0x96, line(high, x, y, u, v, 0, length)),
+                (0x96, line(side, 0, self.HIGH, 1, 0, 0, length)),
+            )
+            self.faces.append(
+                self.face(side, [(("low", i, 0), 1), (("low", i, 1), 1), (("high", i), -1)], 1)
+            )
+            low_loop.extend([( ("low", i, 0), 1 ), ( ("low", i, 1), 1 )])
+        self.faces.append(self.face(low, low_loop, -1))
+        self.faces.append(self.face(high, [(("high", i), 1) for i in range(4)], 1))
+        self.close()
+
+    def mesh(self):
+        vertices, groups = super().mesh()
+        mids = [
+            (
+                0.5 * (self.CORNERS[i][0] + self.CORNERS[(i + 1) % 4][0]),
+                0.5 * (self.CORNERS[i][1] + self.CORNERS[(i + 1) % 4][1]),
+                0.0,
+            )
+            for i in range(4)
+        ]
+        return vertices + mids, groups
+
+
+def test_three_edge_micro_loop_splits_separated_vertices() -> None:
+    plate = ThreeEdgeSidePlate()
+    export = write(plate, plate.mesh())
+
+    assert export.refusal is None
+    names = [name for name, _rest in entities(export.step_text).values()]
+    # 4 corner vertices split into 8 + 4 unsplit midpoint vertices = 12 VERTEX_POINTs.
+    assert names.count("VERTEX_POINT") == 12
+    # 12 real edges (8 low + 4 high) + 4 paired bridge edges = 16 EDGE_CURVEs.
+    assert names.count("EDGE_CURVE") == 16
+    uses = uses_of_edges(export.step_text)
+    assert all(sorted(found) == [".F.", ".T."] for found in uses.values())
+    for _surface, _sense, loops in faces_of(export.step_text):
+        for loop in loops:
+            assert all(math.dist(a, b) > 5e-4 for a, b in zip(loop, loop[1:] + loop[:1]))
+    assert esv.analyze_rule1(export.step_text).ok
+
