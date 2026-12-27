@@ -48,14 +48,16 @@
     in the repository.</p>
   </div>
 
-  <div class="ev-tabs" id="ev-tabs"></div>
-  <div class="ev-controls">
-    <input id="ev-search" type="search" placeholder="Search this table…" aria-label="Search this table" autocomplete="off">
-    <span class="ev-count" id="ev-count"></span>
-  </div>
-  <p class="ev-note" id="ev-note"></p>
-  <div class="ev-table-wrap">
-    <table class="ev" id="ev-table"></table>
+  <div class="ev-tabs" id="ev-tabs" role="tablist" aria-label="Evidence datasets"></div>
+  <div id="ev-panel" role="tabpanel">
+    <div class="ev-controls">
+      <input id="ev-search" type="search" placeholder="Search this table…" aria-label="Search this table" autocomplete="off">
+      <span class="ev-count" id="ev-count" role="status" aria-live="polite" aria-atomic="true"></span>
+    </div>
+    <p class="ev-note" id="ev-note"></p>
+    <div class="ev-table-wrap">
+      <table class="ev" id="ev-table"></table>
+    </div>
   </div>
 
   <!-- chrome:footer -->
@@ -70,14 +72,21 @@
 (function () {
   var DATA = window.EVIDENCE_DATA || { tables: [] };
   var tabs = document.getElementById("ev-tabs");
+  var panel = document.getElementById("ev-panel");
   var search = document.getElementById("ev-search");
   var countEl = document.getElementById("ev-count");
   var noteEl = document.getElementById("ev-note");
   var table = document.getElementById("ev-table");
   var current = 0, sortCol = -1, sortDir = 1, query = "";
 
+  function escHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+
   tabs.innerHTML = DATA.tables.map(function (t, i) {
-    return '<button data-i="' + i + '">' + t.title + "</button>";
+    return '<button type="button" role="tab" id="ev-tab-' + i + '" aria-controls="ev-panel" aria-selected="' +
+      (i === 0 ? "true" : "false") + '" tabindex="' + (i === 0 ? "0" : "-1") + '" data-i="' + i + '">' +
+      escHtml(t.title) + "</button>";
   }).join("");
 
   tabs.addEventListener("click", function (e) {
@@ -86,20 +95,59 @@
     select(+b.getAttribute("data-i"));
   });
 
+  tabs.addEventListener("keydown", function (e) {
+    var btns = tabs.querySelectorAll('button[role="tab"]');
+    if (!btns.length) return;
+    var active = e.target.closest('button[role="tab"]');
+    if (!active) return;
+    var idx = +active.getAttribute("data-i");
+    var next = -1;
+    if (e.key === "ArrowRight") next = (idx + 1) % btns.length;
+    else if (e.key === "ArrowLeft") next = (idx - 1 + btns.length) % btns.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = btns.length - 1;
+    else return;
+    e.preventDefault();
+    select(next);
+    btns[next].focus();
+  });
+
   search.addEventListener("input", function () {
     query = search.value.toLowerCase();
     render();
   });
 
+  function buildTable(t) {
+    var head = t.columns.map(function (c, k) {
+      return '<th scope="col" data-c="' + k + '" aria-sort="none">' +
+        '<button type="button" class="ev-sort">' + escHtml(c) +
+        '<span class="arr" aria-hidden="true"></span></button></th>';
+    }).join("");
+    table.innerHTML = "<thead><tr>" + head + "</tr></thead><tbody></tbody>";
+  }
+
   function select(i) {
+    if (!DATA.tables.length) {
+      panel.removeAttribute("aria-labelledby");
+      countEl.textContent = "0 / 0 rows";
+      noteEl.textContent = "";
+      table.innerHTML = "";
+      return;
+    }
+    if (i < 0 || i >= DATA.tables.length) i = 0;
     current = i; sortCol = -1; sortDir = 1;
     search.value = ""; query = "";
-    tabs.querySelectorAll("button").forEach(function (b, k) {
-      b.classList.toggle("active", k === i);
+    tabs.querySelectorAll('button[role="tab"]').forEach(function (b, k) {
+      var active = k === i;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-selected", active ? "true" : "false");
+      b.setAttribute("tabindex", active ? "0" : "-1");
     });
+    panel.setAttribute("aria-labelledby", "ev-tab-" + i);
     var t = DATA.tables[i];
     noteEl.innerHTML = t.note + ' · source: <a href="https://github.com/MadManJohnSmith/cardis/blob/main/' +
       t.source + '"><code>' + t.source + "</code></a>";
+    buildTable(t);
     render();
   }
 
@@ -126,25 +174,43 @@
 
   function render() {
     var t = DATA.tables[current];
+    if (!t) return;
     var out = rows();
-    countEl.textContent = out.length + " / " + t.rows.length + " rows";
-    var head = t.columns.map(function (c, k) {
-      var arr = k === sortCol ? '<span class="arr">' + (sortDir > 0 ? "▲" : "▼") + "</span>" : "";
-      return "<th data-c='" + k + "'>" + c + arr + "</th>";
-    }).join("");
-    var body = out.slice(0, 400).map(function (r) {
+    var countText = out.length + " / " + t.rows.length + " rows";
+    if (out.length > 400) {
+      countText += " · showing first 400";
+    }
+    countEl.textContent = countText;
+
+    var ths = table.querySelectorAll("thead th[data-c]");
+    ths.forEach(function (th) {
+      var k = +th.getAttribute("data-c");
+      var arr = th.querySelector(".arr");
+      if (k === sortCol) {
+        th.setAttribute("aria-sort", sortDir > 0 ? "ascending" : "descending");
+        if (arr) arr.textContent = sortDir > 0 ? "▲" : "▼";
+      } else {
+        th.setAttribute("aria-sort", "none");
+        if (arr) arr.textContent = "";
+      }
+    });
+
+    var tbody = table.tBodies[0];
+    if (!tbody) {
+      tbody = document.createElement("tbody");
+      table.appendChild(tbody);
+    }
+    tbody.innerHTML = out.slice(0, 400).map(function (r) {
       return "<tr>" + t.columns.map(function (c) {
         return "<td title='" + String(r[c]).replace(/'/g, "&#39;") + "'>" + String(r[c]).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</td>";
       }).join("") + "</tr>";
     }).join("");
-    table.innerHTML = "<thead><tr>" + head + "</tr></thead><tbody>" + body + "</tbody>";
-    if (out.length > 400) {
-      countEl.textContent += " · showing first 400";
-    }
   }
 
   table.addEventListener("click", function (e) {
-    var th = e.target.closest("th[data-c]");
+    var btn = e.target.closest("th[data-c] button");
+    if (!btn) return;
+    var th = btn.closest("th[data-c]");
     if (!th) return;
     var c = +th.getAttribute("data-c");
     if (sortCol === c) { sortDir = -sortDir; } else { sortCol = c; sortDir = 1; }
