@@ -132,6 +132,8 @@ from catpart.geometry.export import (
 from catpart.schema import load_schema
 from catpart.schema.validate import SchemaError, ValidationError, validate
 
+_DEFAULT_BUILD_EXPORT = build_export
+
 #: Manifest split values (ADR-0001 author-grouped split as encoded by
 #: the Phase 0 manifest: held-out is the Motor-V6 repo).
 SPLITS: tuple[str, str] = ("dev", "held-out")
@@ -405,7 +407,12 @@ def _measure_l2(file_path: Path, out_path: Path) -> dict:
     classification.
     """
     try:
-        summary = build_export(file_path, out_path)
+        # L1 classifies outer-header validity separately; keep L2's store-scan
+        # error classes aligned with the Rust port on non-container fixtures.
+        if build_export is _DEFAULT_BUILD_EXPORT:
+            summary = build_export(file_path, out_path, validate_header=False)
+        else:
+            summary = build_export(file_path, out_path)
     except ExportError as exc:
         return _l2_failure(exc.error_class, exc.detail)
     except Exception as exc:  # noqa: BLE001 - classification boundary, see docstring

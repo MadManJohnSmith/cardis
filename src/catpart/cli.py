@@ -55,19 +55,18 @@ the written output for inspection); usage errors exit 2.
 
 from __future__ import annotations
 
-import argparse
 import json
 import mmap
 import sys
 from pathlib import Path
 
+from catpart._cli_contract import build_parser, emit_error
 from catpart.containers import KIND_NOT_A_CATPART, detect_kind, parse_container_table
 from catpart.geometry import ExportError, build_export
 from catpart.header import HEADER_SIZE, NotACatiaContainerError, parse_header
 from catpart.identity import parse_document_name
 from catpart.trailer import parse_trailer
 from catpart.version import detect_version
-from catpart._prog import prog_name
 
 SCHEMA_VERSION = 1
 
@@ -121,8 +120,8 @@ def main_inspect(argv: list[str] | None = None) -> int:
     errors, 2 on usage errors (raised as :class:`SystemExit` by
     argparse).
     """
-    parser = argparse.ArgumentParser(
-        prog=prog_name("catpart-inspect"),
+    parser = build_parser(
+        "catpart-inspect",
         description=(
             "Inspect a CATIA V5 .CATPart/.CATProduct file and emit a "
             "schema-versioned JSON report (schema v1: magic, header dwords, "
@@ -136,7 +135,7 @@ def main_inspect(argv: list[str] | None = None) -> int:
     try:
         report = build_inspect_report(args.file)
     except (OSError, ValueError) as exc:
-        print(f"catpart-inspect: error: {exc}", file=sys.stderr)
+        emit_error(parser.prog, str(exc), json_mode=False)
         return 1
     json.dump(report, sys.stdout, indent=2)
     sys.stdout.write("\n")
@@ -159,8 +158,8 @@ def main_fitness(argv: list[str] | None = None) -> int:
     :func:`build_inspect_report` from this module; a module-level import
     would form an import cycle.
     """
-    parser = argparse.ArgumentParser(
-        prog=prog_name("catpart-fitness"),
+    parser = build_parser(
+        "catpart-fitness",
         description=(
             "Run the fitness protocol (ADR-0001) over the corpus manifest: "
             "classify every file through catpart-inspect, write the full "
@@ -198,7 +197,7 @@ def main_fitness(argv: list[str] | None = None) -> int:
             args.manifest, corpus_root=args.corpus_root, fitness_dir=args.fitness_dir
         )
     except FitnessError as exc:
-        print(f"catpart-fitness: error: {exc}", file=sys.stderr)
+        emit_error(parser.prog, str(exc), json_mode=False)
         return 1
     json.dump(row, sys.stdout, indent=2)
     sys.stdout.write("\n")
@@ -215,8 +214,8 @@ def main_export(argv: list[str] | None = None) -> int:
     1 on classified export failures (one JSON ``{"error_class": ...,
     "detail": ...}`` line on stderr), 2 on usage errors (argparse).
     """
-    parser = argparse.ArgumentParser(
-        prog=prog_name("catpart-export"),
+    parser = build_parser(
+        "catpart-export",
         description=(
             "Export the CATStdCont nested store's decoded geometry of a "
             "CATIA V5 .CATPart/.CATProduct file as a binary little-endian "
@@ -242,11 +241,12 @@ def main_export(argv: list[str] | None = None) -> int:
     try:
         summary = build_export(args.file, out_path)
     except ExportError as exc:
-        json.dump(
-            {"error_class": exc.error_class, "detail": exc.detail},
-            sys.stderr,
+        emit_error(
+            parser.prog,
+            exc.detail,
+            error_class=exc.error_class,
+            json_mode=True,
         )
-        sys.stderr.write("\n")
         return 1
     json.dump(summary, sys.stdout, indent=2)
     sys.stdout.write("\n")
@@ -263,8 +263,8 @@ def main_rewrite(argv: list[str] | None = None) -> int:
     """
     from catpart.rewrite import RewriteError, rewrite_file
 
-    parser = argparse.ArgumentParser(
-        prog=prog_name("catpart-rewrite"),
+    parser = build_parser(
+        "catpart-rewrite",
         description=(
             "Round-trip writer v0: re-serialise the parsed header, "
             "container-name table records and trailer of a CATIA V5 "
@@ -282,8 +282,13 @@ def main_rewrite(argv: list[str] | None = None) -> int:
     try:
         summary = rewrite_file(args.file, args.output)
     except RewriteError as exc:
-        json.dump(exc.to_json(), sys.stderr)
-        sys.stderr.write("\n")
+        emit_error(
+            parser.prog,
+            exc.detail,
+            error_class=exc.error_class,
+            structure=exc.structure,
+            json_mode=True,
+        )
         return 1
     json.dump(summary, sys.stdout, indent=2)
     sys.stdout.write("\n")
