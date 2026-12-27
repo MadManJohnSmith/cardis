@@ -71,9 +71,14 @@ const els = {
   viewButtons: {
     iso: document.getElementById("view-iso"),
     front: document.getElementById("view-front"),
+    back: document.getElementById("view-back"),
     top: document.getElementById("view-top"),
+    bottom: document.getElementById("view-bottom"),
+    left: document.getElementById("view-left"),
     right: document.getElementById("view-right"),
   },
+  projPerspectiveBtn: document.getElementById("proj-perspective"),
+  projOrthoBtn: document.getElementById("proj-ortho"),
   curveState: document.getElementById("curve-state"),
   assemblyPanel: document.getElementById("assembly-panel"),
   inspectorPanel: document.getElementById("inspector-panel"),
@@ -102,19 +107,54 @@ try {
 }
 renderer.setClearColor(0x111214); // Portal near-black, as the site's code panels
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 1e7);
+const perspectiveCamera = new THREE.PerspectiveCamera(50, 1, 0.01, 1e7);
+const orthoCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, -1000, 1000);
+let activeCamera = perspectiveCamera;
 scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x202a3c, 1.5));
-// The key light rides the camera (CATIA's view-relative lamp): the
-// visible side stays lit and orbiting never turns a face black. The
-// camera joins the scene so the light's target updates its matrices.
-scene.add(camera);
+// The key light rides the active camera (CATIA's view-relative lamp): the
+// visible side stays lit and orbiting never turns a face black. Both
+// cameras join the scene so the light's target updates its matrices in
+// either projection mode.
+scene.add(perspectiveCamera);
+scene.add(orthoCamera);
 const key = new THREE.DirectionalLight(0xffffff, 1.8);
 key.position.set(1, 2, 1.5);
-camera.add(key);
-camera.add(key.target);
-// The W22 pose-based controller (site/viewer/cadviews.js): same drag/
-// wheel grammar as orbit.js plus the standard CAD-view presets.
-const orbit = createCadOrbit(camera, els.canvas);
+activeCamera.add(key);
+activeCamera.add(key.target);
+// The W22 pose-based controller (site/viewer/cadviews.js): drag orbit,
+// pan, pinch/wheel zoom, orthographic sync, and standard CAD-view presets.
+const orbit = createCadOrbit(perspectiveCamera, els.canvas, {
+  orthoCamera,
+  onChange: () => {
+    syncViewButtons();
+    if (window.viewer) {
+      window.viewer.view = orbit.readout();
+    }
+  },
+});
+
+function syncViewButtons() {
+  const current = orbit.readout().currentView;
+  for (const name of VIEW_NAMES) {
+    const btn = els.viewButtons[name];
+    if (btn) btn.setAttribute("aria-pressed", current === name ? "true" : "false");
+  }
+}
+
+function setProjectionMode(mode) {
+  orbit.setProjection(mode);
+  const isOrtho = orbit.getProjection() === "orthographic";
+  activeCamera = isOrtho ? orthoCamera : perspectiveCamera;
+  activeCamera.add(key);
+  activeCamera.add(key.target);
+  if (els.projPerspectiveBtn) {
+    els.projPerspectiveBtn.setAttribute("aria-pressed", isOrtho ? "false" : "true");
+  }
+  if (els.projOrthoBtn) {
+    els.projOrthoBtn.setAttribute("aria-pressed", isOrtho ? "true" : "false");
+  }
+  publishState();
+}
 
 let meshObject = null;
 let curveGroup = null;
@@ -194,15 +234,15 @@ function resize() {
   const h = Math.max(rect.height, 1);
   renderer.setSize(w, h, false);
   renderer.setPixelRatio(window.devicePixelRatio);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
+  perspectiveCamera.aspect = w / h;
+  perspectiveCamera.updateProjectionMatrix();
   orbit.update();
 }
 window.addEventListener("resize", resize);
 
 /* The render loop (orbit + toggles re-render on the next frame). */
 function tick() {
-  renderer.render(scene, camera);
+  renderer.render(scene, activeCamera);
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
@@ -1067,6 +1107,7 @@ function publishState() {
   viewerState.materialPreset = materialPreset;
   viewerState.creaseAngleDeg = CREASE_ANGLE_DEG;
   viewerState.view = orbit.readout();
+  syncViewButtons();
   window.viewer = viewerState;
 }
 
@@ -1924,10 +1965,19 @@ els.materialBtn.addEventListener("click", () => {
 });
 
 for (const name of VIEW_NAMES) {
-  els.viewButtons[name].addEventListener("click", () => {
+  const btn = els.viewButtons[name];
+  if (!btn) continue;
+  btn.addEventListener("click", () => {
     orbit.setPreset(name, currentFit(), () => publishState());
     publishState();
   });
+}
+
+if (els.projPerspectiveBtn) {
+  els.projPerspectiveBtn.addEventListener("click", () => setProjectionMode("perspective"));
+}
+if (els.projOrthoBtn) {
+  els.projOrthoBtn.addEventListener("click", () => setProjectionMode("orthographic"));
 }
 
 els.featureTree.addEventListener("click", (ev) => {
@@ -2073,14 +2123,26 @@ if (searchInput) {
 // Tap or click a part of an assembly in 3D to select it in the tree.
 {
   const raycaster = new THREE.Raycaster();
+  const activePointers = new Set();
   let down = null;
   els.canvas.addEventListener("pointerdown", (ev) => {
+    activePointers.add(ev.pointerId);
+    if (activePointers.size > 1 || ev.button !== 0 || ev.shiftKey) {
+      down = null;
+      return;
+    }
     down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
   });
+  els.canvas.addEventListener("pointercancel", (ev) => {
+    activePointers.delete(ev.pointerId);
+    down = null;
+  });
   els.canvas.addEventListener("pointerup", (ev) => {
+    activePointers.delete(ev.pointerId);
     const d = down;
     down = null;
     if (measuring) return;
+    if (ev.button !== 0 || ev.shiftKey) return;
     if (!d || d.id !== ev.pointerId || viewerState.mode !== "assembly" || !assemblyScene.root) return;
     if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
     const rect = els.canvas.getBoundingClientRect();
@@ -2088,7 +2150,7 @@ if (searchInput) {
       ((ev.clientX - rect.left) / rect.width) * 2 - 1,
       -((ev.clientY - rect.top) / rect.height) * 2 + 1,
     );
-    raycaster.setFromCamera(ndc, camera);
+    raycaster.setFromCamera(ndc, activeCamera);
     const cut = renderer.clippingPlanes.length ? renderer.clippingPlanes[0] : null;
     const hit = firstVisibleHit(
       raycaster
@@ -2141,7 +2203,7 @@ if (sectionBtn) {
 const savePng = document.getElementById("save-png");
 if (savePng) {
   savePng.addEventListener("click", () => {
-    renderer.render(scene, camera);
+    renderer.render(scene, activeCamera);
     els.canvas.toBlob((blob) => {
       if (!blob) return;
       const a = document.createElement("a");
@@ -2232,7 +2294,7 @@ function measureAt(ev) {
     -((ev.clientY - rect.top) / rect.height) * 2 + 1,
   );
   const ray = new THREE.Raycaster();
-  ray.setFromCamera(ndc, camera);
+  ray.setFromCamera(ndc, activeCamera);
   const cut = renderer.clippingPlanes.length ? renderer.clippingPlanes[0] : null;
   const hit = firstVisibleHit(ray.intersectObject(target, true), cut);
   if (!hit) {
@@ -2262,11 +2324,25 @@ if (measureBtn) {
     els.canvas.classList.toggle("measuring", measuring);
     clearMeasure();
   });
+  const activePointers = new Set();
   let down = null;
-  els.canvas.addEventListener("pointerdown", (ev) => { down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId }; });
+  els.canvas.addEventListener("pointerdown", (ev) => {
+    activePointers.add(ev.pointerId);
+    if (activePointers.size > 1 || ev.button !== 0 || ev.shiftKey) {
+      down = null;
+      return;
+    }
+    down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
+  });
+  els.canvas.addEventListener("pointercancel", (ev) => {
+    activePointers.delete(ev.pointerId);
+    down = null;
+  });
   els.canvas.addEventListener("pointerup", (ev) => {
+    activePointers.delete(ev.pointerId);
     const d = down;
     down = null;
+    if (ev.button !== 0 || ev.shiftKey) return;
     if (!measuring || !d || d.id !== ev.pointerId) return;
     if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
     measureAt(ev);
@@ -2286,6 +2362,9 @@ function viewLink() {
   if (shareSource.flatAssembly) url.searchParams.set("flatAssembly", shareSource.flatAssembly);
   const p = orbit.pose();
   url.searchParams.set("view", [p.az, p.pol, p.radius, ...p.target, ...p.up].map(num).join(","));
+  if (p.projection === "orthographic") {
+    url.searchParams.set("proj", "ortho");
+  }
   if (sectionBtn && sectionBtn.getAttribute("aria-pressed") === "true") {
     url.searchParams.set("cut", sectionAxis.value + ":" + sectionSlider.value);
   }
@@ -2297,9 +2376,22 @@ function sayShare(text) {
 }
 function applySharedView() {
   const q = new URLSearchParams(location.search);
-  const v = (q.get("view") || "").split(",").map(Number);
-  if (shareSource && v.length === 9 && v.every(Number.isFinite) && Math.hypot(v[6], v[7], v[8]) > 0) {
-    orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
+  const rawView = (q.get("view") || "").split(",").filter((s) => s !== "");
+  const nums = rawView.slice(0, 9).map(Number);
+  const viewProj = rawView.length === 10 ? rawView[9] : null;
+  const queryProj = q.get("proj");
+  const requestedProj = queryProj || viewProj;
+  if (
+    shareSource &&
+    (rawView.length === 9 || rawView.length === 10) &&
+    nums.every(Number.isFinite) &&
+    Math.hypot(nums[6], nums[7], nums[8]) > 0
+  ) {
+    orbit.setPose({ az: nums[0], pol: nums[1], radius: nums[2], target: nums.slice(3, 6), up: nums.slice(6, 9) });
+  }
+  if (shareSource && requestedProj) {
+    const isOrtho = requestedProj === "ortho" || requestedProj === "orthographic" || requestedProj === "1";
+    setProjectionMode(isOrtho ? "orthographic" : "perspective");
   }
   const cut = /^([xyz]):(\d{1,4})$/.exec(q.get("cut") || "");
   if (shareSource && cut && sectionBtn) {
@@ -2325,7 +2417,7 @@ if (shareBtn) {
   });
 }
 
-// Keyboard: F fit, 1-4 views, W wireframe, E edges, S section, M measure, ? the list.
+// Keyboard: F fit, 1-7 views, O projection, W wireframe, E edges, S section, M measure, ? the list.
 const keysBtn = document.getElementById("keys-toggle");
 const keysHelp = document.getElementById("keys-help");
 function toggleKeys() {
@@ -2342,12 +2434,19 @@ document.addEventListener("keydown", (ev) => {
     case "f": case "F": {
       const fit = currentFit();
       orbit.frame(fit.center, Math.max(fit.radius, 1e-6));
+      publishState();
       break;
     }
     case "1": click("view-iso"); break;
     case "2": click("view-front"); break;
-    case "3": click("view-top"); break;
-    case "4": click("view-right"); break;
+    case "3": click("view-back"); break;
+    case "4": click("view-top"); break;
+    case "5": click("view-bottom"); break;
+    case "6": click("view-left"); break;
+    case "7": click("view-right"); break;
+    case "o": case "O":
+      setProjectionMode(orbit.getProjection() === "orthographic" ? "perspective" : "orthographic");
+      break;
     case "w": case "W": click("wire-toggle"); break;
     case "e": case "E": click("edges-toggle"); break;
     case "s": case "S": click("section-toggle"); break;

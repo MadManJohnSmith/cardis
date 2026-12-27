@@ -150,25 +150,43 @@ body { --accent: var(--link); }
 .controls button:disabled { opacity: .45; cursor: not-allowed; }
 .controls .hint { margin-left: auto; }
 
-/* ---- Standard CAD views toolbar (w22, 2026-11-22) ----
-   Iso / Front / Top / Right: the CATIA-space presets
+/* ---- Standard CAD views & projection segmented toolbars ----
+   Iso / Front / Back / Top / Bottom / Left / Right and Perspective / Ortho
    (site/viewer/cadviews.js), each an eased camera transition — never a
    geometry pass, whatever the mesh size. */
-.views-toolbar {
-  display: flex;
-  gap: 6px;
+.views-toolbar,
+.projection-toolbar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
   align-items: center;
-}
-.views-toolbar button {
   background: var(--bg-soft);
   border: 1px solid var(--card-edge);
-  color: var(--ink);
-  border-radius: 8px;
-  padding: 7px 12px;
-  font-size: 13px;
+  border-radius: 999px;
+  padding: 2px;
+}
+.views-toolbar button,
+.projection-toolbar button {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--ink-dim);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 12.5px;
+  font-weight: 500;
   cursor: pointer;
 }
-.views-toolbar button:hover { border-color: var(--accent); }
+.views-toolbar button:hover,
+.projection-toolbar button:hover {
+  color: var(--ink);
+  border-color: var(--card-edge);
+}
+.views-toolbar button[aria-pressed="true"],
+.projection-toolbar button[aria-pressed="true"] {
+  background: var(--card);
+  border-color: var(--accent);
+  color: var(--accent);
+}
 
 /* ---- Bodies panel (w22): the visual components ------------------- */
 .bodies-list {
@@ -727,7 +745,8 @@ body { --accent: var(--link); }
 
 /* Small screens: the canvas controls stay big enough to tap. */
 @media (max-width: 720px) {
-  .controls button, .views-toolbar button { min-height: 44px; }
+  .controls button, .views-toolbar button, .projection-toolbar button { min-height: 44px; }
+  .views-toolbar, .projection-toolbar { border-radius: 14px; }
   .controls .hint { margin-left: 0; width: 100%; }
 }
 

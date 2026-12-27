@@ -83,10 +83,17 @@
         <button id="material-toggle" type="button" aria-pressed="true">Colores originales</button>
         <span id="curve-state" class="dim">0 loops</span>
         <div id="views-toolbar" class="views-toolbar" role="group" aria-label="Vistas CAD estándar">
-          <button id="view-iso" type="button">Iso</button>
-          <button id="view-front" type="button">Frente</button>
-          <button id="view-top" type="button">Arriba</button>
-          <button id="view-right" type="button">Derecha</button>
+          <button id="view-iso" type="button" aria-pressed="false">Iso</button>
+          <button id="view-front" type="button" aria-pressed="false">Frente</button>
+          <button id="view-back" type="button" aria-pressed="false">Atrás</button>
+          <button id="view-top" type="button" aria-pressed="false">Arriba</button>
+          <button id="view-bottom" type="button" aria-pressed="false">Abajo</button>
+          <button id="view-left" type="button" aria-pressed="false">Izquierda</button>
+          <button id="view-right" type="button" aria-pressed="false">Derecha</button>
+        </div>
+        <div id="projection-toolbar" class="projection-toolbar" role="group" aria-label="Modo de proyección">
+          <button id="proj-perspective" type="button" aria-pressed="true">Perspectiva</button>
+          <button id="proj-ortho" type="button" aria-pressed="false">Orto</button>
         </div>
         <div id="exploded-view-toolbar" class="exploded-control" hidden>
           <label for="explode-slider" class="dim">Separar</label>
@@ -107,20 +114,21 @@
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
           <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
           <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
-          <span class="dim hint">arrastra para girar · rueda o pellizca para acercar</span>
+          <span class="dim hint">arrastra para girar · clic derecho o Shift+arrastre para desplazar · rueda o pellizca para acercar</span>
       </div>
       <div id="keys-help" class="keys-help" hidden>
         <h3>Teclado</h3>
         <dl>
           <div><dt>F</dt><dd>Encuadrar el modelo</dd></div>
-          <div><dt>1 2 3 4</dt><dd>Vistas iso, frente, arriba y derecha</dd></div>
+          <div><dt>1–7</dt><dd>Vistas iso, frente, atrás, arriba, abajo, izquierda y derecha</dd></div>
+          <div><dt>O</dt><dd>Proyección perspectiva / ortográfica</dd></div>
           <div><dt>W</dt><dd>Alambre</dd></div>
           <div><dt>E</dt><dd>Aristas</dd></div>
           <div><dt>S</dt><dd>Corte de sección</dd></div>
           <div><dt>M</dt><dd>Medir entre dos puntos</dd></div>
           <div><dt>?</dt><dd>Mostrar u ocultar esta lista</dd></div>
         </dl>
-        <p class="dim">En pantalla táctil: un dedo gira el modelo, dos dedos acercan, y tocar una pieza de un ensamble la selecciona.</p>
+        <p class="dim">Ratón: clic izquierdo gira, clic derecho / central / Shift+arrastre desplaza, rueda acerca. Táctil: un dedo gira, dos dedos desplazan y acercan, y tocar una pieza de un ensamble la selecciona.</p>
       </div>
       <div id="error-panel" class="error-panel" role="alert" hidden>
         <div class="error-title">No se pudo decodificar:  <code id="error-class"></code></div>

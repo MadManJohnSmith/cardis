@@ -28,7 +28,9 @@
 
 import * as THREE from "./three.module.min.js";
 
-export const VIEW_NAMES = ["iso", "front", "top", "right"];
+export const VIEW_NAMES = ["iso", "front", "back", "top", "bottom", "left", "right"];
+
+export const PROJECTION_MODES = ["perspective", "orthographic"];
 
 /* The default transition duration (ms) — short enough to read as a
    camera jump, long enough to see the rotation (CATIA's animation). */
@@ -46,9 +48,66 @@ const PHI_MAX = Math.PI - 0.01;
 export const CATIA_VIEW_PRESETS = {
   iso: { dir: [1, 1, 1], up: [0, 0, 1] },
   front: { dir: [0, 1, 0], up: [0, 0, 1] },
+  back: { dir: [0, -1, 0], up: [0, 0, 1] },
   top: { dir: [0, 0, 1], up: [0, 1, 0] },
+  bottom: { dir: [0, 0, -1], up: [0, -1, 0] },
+  left: { dir: [-1, 0, 0], up: [0, 0, 1] },
   right: { dir: [1, 0, 0], up: [0, 0, 1] },
 };
+
+/* Normalize a projection mode string to "perspective" or "orthographic". */
+export function normalizeProjection(mode) {
+  return mode === "orthographic" || mode === "ortho" ? "orthographic" : "perspective";
+}
+
+/* Synchronize an OrthographicCamera frustum to match the vertical span of
+   a PerspectiveCamera at the given target distance (radius), so toggling
+   between perspective and orthographic projection preserves apparent model
+   size without a scale jump. */
+export function syncOrthoFrustum(orthoCamera, perspCamera, radius, aspect = null) {
+  if (!orthoCamera || !perspCamera) return;
+  const safeRadius = Math.max(radius, 0.01);
+  const fovDeg = Number.isFinite(perspCamera.fov) ? perspCamera.fov : 50;
+  const effAspect = Math.max(
+    Number.isFinite(aspect) && aspect > 0
+      ? aspect
+      : Number.isFinite(perspCamera.aspect) && perspCamera.aspect > 0
+        ? perspCamera.aspect
+        : 1,
+    1e-6,
+  );
+  const halfHeight = safeRadius * Math.tan(THREE.MathUtils.degToRad(fovDeg) / 2);
+  const halfWidth = halfHeight * effAspect;
+  const depthRange = Math.max(safeRadius * 100, 1000);
+  orthoCamera.left = -halfWidth;
+  orthoCamera.right = halfWidth;
+  orthoCamera.top = halfHeight;
+  orthoCamera.bottom = -halfHeight;
+  orthoCamera.near = -depthRange;
+  orthoCamera.far = depthRange;
+  orthoCamera.zoom = 1;
+  orthoCamera.updateProjectionMatrix();
+}
+
+/* Compute the world-space pan delta for a screen-space pixel drag (dx, dy)
+   so that a 1px drag moves the model by 1px at the target plane in both
+   perspective and orthographic modes. */
+export function computePanDelta(camera, radius, dx, dy, viewportHeight) {
+  const safeHeight = Math.max(viewportHeight || 0, 1);
+  let viewHeight;
+  if (camera && camera.isOrthographicCamera) {
+    viewHeight = (camera.top - camera.bottom) / (camera.zoom || 1);
+  } else {
+    const fovDeg = camera && Number.isFinite(camera.fov) ? camera.fov : 50;
+    viewHeight = 2 * Math.max(radius, 0.01) * Math.tan(THREE.MathUtils.degToRad(fovDeg) / 2);
+  }
+  const worldPerPixel = viewHeight / safeHeight;
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion).normalize();
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).normalize();
+  return new THREE.Vector3()
+    .addScaledVector(right, -dx * worldPerPixel)
+    .addScaledVector(up, dy * worldPerPixel);
+}
 
 /* The per-mode world mapping. "part": the raw decoded coordinates ARE
    CATIA axes. "assembly": the root basis B = R_X(-pi/2) stands the
@@ -274,15 +333,19 @@ export function reorderByComponents(triangles, labels, compCount) {
 export function createCadOrbit(camera, canvas, opts = {}) {
   const scheduleFrame = opts.scheduleFrame || defaultScheduleFrame;
   const transitionMs = opts.transitionMs === undefined ? VIEW_TRANSITION_MS : opts.transitionMs;
+  const orthoCamera = opts.orthoCamera || null;
+  const onChange = typeof opts.onChange === "function" ? opts.onChange : null;
 
   const state = {
     mode: "part",
+    projection: normalizeProjection(opts.projection),
     target: new THREE.Vector3(0, 0, 0),
     radius: 10,
     az: Math.PI * 0.25,
     pol: 0.9553166, // atan(sqrt(2)) off the up axis: the CATIA iso elevation
     upAxis: modeUpAxis("part"),
     dragging: false,
+    dragMode: null, // "orbit" | "pan" | null
     lastX: 0,
     lastY: 0,
     // The scripted-check surface for the current view preset.
@@ -295,6 +358,36 @@ export function createCadOrbit(camera, canvas, opts = {}) {
   // mid-flight. Cancelling re-bases the spherical state from the
   // exact mid-flight camera pose, so a user drag never snaps.
   let transition = null;
+
+  function activeCamera() {
+    return state.projection === "orthographic" && orthoCamera ? orthoCamera : camera;
+  }
+
+  function syncCameras(radius = state.radius) {
+    if (!orthoCamera) return;
+    orthoCamera.position.copy(camera.position);
+    orthoCamera.up.copy(camera.up);
+    orthoCamera.quaternion.copy(camera.quaternion);
+    syncOrthoFrustum(orthoCamera, camera, radius, camera.aspect);
+  }
+
+  function viewportHeight() {
+    if (canvas) {
+      if (Number.isFinite(canvas.clientHeight) && canvas.clientHeight > 0) {
+        return canvas.clientHeight;
+      }
+      if (typeof canvas.getBoundingClientRect === "function") {
+        const rect = canvas.getBoundingClientRect();
+        if (rect && Number.isFinite(rect.height) && rect.height > 0) {
+          return rect.height;
+        }
+      }
+      if (Number.isFinite(canvas.height) && canvas.height > 0) {
+        return canvas.height;
+      }
+    }
+    return Number.isFinite(opts.viewportHeight) && opts.viewportHeight > 0 ? opts.viewportHeight : 420;
+  }
 
   function basis() {
     const u = state.upAxis;
@@ -324,6 +417,16 @@ export function createCadOrbit(camera, canvas, opts = {}) {
       .add(state.target);
     camera.up.copy(u);
     camera.lookAt(state.target);
+    syncCameras(state.radius);
+  }
+
+  function panByPixels(dx, dy) {
+    if (!dx && !dy) return;
+    const delta = computePanDelta(activeCamera(), state.radius, dx, dy, viewportHeight());
+    state.target.add(delta);
+    state.currentView = null;
+    apply();
+    if (onChange) onChange();
   }
 
   /* Re-base the spherical state from an exact camera pose (used when a
@@ -363,12 +466,14 @@ export function createCadOrbit(camera, canvas, opts = {}) {
     camera.quaternion.copy(tr.q);
     camera.position.copy(tr.target).addScaledVector(w, -r);
     tr.radius = r;
+    syncCameras(r);
     if (t >= 1) {
       transition = null;
       state.transitioning = false;
       state.currentView = tr.name;
       rebaseFromPose(tr.dir1, tr.u1, tr.target1, tr.r1);
       apply();
+      if (onChange) onChange();
       if (tr.onDone) tr.onDone();
       return;
     }
@@ -427,39 +532,80 @@ export function createCadOrbit(camera, canvas, opts = {}) {
     state.mode = mode === "assembly" ? "assembly" : "part";
   }
 
-  /* --- the user interaction (the orbit.js grammar) ---------------- */
+  function setProjection(mode) {
+    state.projection = normalizeProjection(mode);
+    apply();
+    if (onChange) onChange();
+  }
+
+  function getProjection() {
+    return state.projection;
+  }
+
+  /* --- the user interaction (orbit, pan, pinch/wheel zoom) -------- */
 
   if (canvas) {
-    // One pointer orbits; two (a pinch on a touch screen) dolly like the
-    // wheel, by the ratio of the finger spread between two moves.
+    // One pointer orbits (or pans on right-click, middle-click, or Shift+left);
+    // two pointers simultaneously pan by midpoint movement and dolly by spread.
     const pointers = new Map();
     let pinch = 0;
+    let pinchMid = null;
     const spread = () => {
       const [a, b] = [...pointers.values()];
       return Math.hypot(a.x - b.x, a.y - b.y);
     };
+    const midpoint = () => {
+      const [a, b] = [...pointers.values()];
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    };
+    const isPanPointer = (ev) =>
+      ev.button === 2 || ev.button === 1 || ((ev.button === 0 || ev.button === undefined) && Boolean(ev.shiftKey));
+
+    canvas.addEventListener("contextmenu", (ev) => {
+      ev.preventDefault();
+    });
     canvas.addEventListener("pointerdown", (ev) => {
       cancelTransition();
       pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       canvas.setPointerCapture(ev.pointerId);
       if (pointers.size === 2) {
         state.dragging = false;
+        state.dragMode = null;
         pinch = spread();
+        pinchMid = midpoint();
         return;
       }
       state.dragging = pointers.size === 1;
+      state.dragMode = state.dragging ? (isPanPointer(ev) ? "pan" : "orbit") : null;
       state.lastX = ev.clientX;
       state.lastY = ev.clientY;
     });
     canvas.addEventListener("pointermove", (ev) => {
       if (pointers.has(ev.pointerId)) pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       if (pointers.size === 2) {
-        const now = spread();
-        if (pinch > 0 && now > 0) {
-          state.radius = Math.min(Math.max(state.radius * (pinch / now), 0.01), 1e7);
-          apply();
+        const nowSpread = spread();
+        const nowMid = midpoint();
+        let changed = false;
+        if (pinchMid) {
+          const dx = nowMid.x - pinchMid.x;
+          const dy = nowMid.y - pinchMid.y;
+          if (dx !== 0 || dy !== 0) {
+            const delta = computePanDelta(activeCamera(), state.radius, dx, dy, viewportHeight());
+            state.target.add(delta);
+            state.currentView = null;
+            changed = true;
+          }
         }
-        pinch = now;
+        if (pinch > 0 && nowSpread > 0) {
+          state.radius = Math.min(Math.max(state.radius * (pinch / nowSpread), 0.01), 1e7);
+          changed = true;
+        }
+        if (changed) {
+          apply();
+          if (onChange) onChange();
+        }
+        pinch = nowSpread;
+        pinchMid = nowMid;
         return;
       }
       if (!state.dragging) return;
@@ -467,19 +613,28 @@ export function createCadOrbit(camera, canvas, opts = {}) {
       const dy = ev.clientY - state.lastY;
       state.lastX = ev.clientX;
       state.lastY = ev.clientY;
+      if (state.dragMode === "pan") {
+        panByPixels(dx, dy);
+        return;
+      }
       const TWO_PI = Math.PI * 2;
       state.az = (state.az - dx * 0.008) % TWO_PI;
       state.pol = Math.min(Math.max(state.pol - dy * 0.008, PHI_MIN), PHI_MAX);
+      state.currentView = null;
       apply();
+      if (onChange) onChange();
     });
     const endDrag = (ev) => {
       pointers.delete(ev.pointerId);
       pinch = 0;
+      pinchMid = null;
       state.dragging = false;
+      state.dragMode = null;
       if (pointers.size === 1) {
         // The finger left on the screen carries on orbiting from where it is.
         const [rest] = pointers.values();
         state.dragging = true;
+        state.dragMode = "orbit";
         state.lastX = rest.x;
         state.lastY = rest.y;
       }
@@ -501,6 +656,7 @@ export function createCadOrbit(camera, canvas, opts = {}) {
         const factor = Math.exp(ev.deltaY * 0.0012);
         state.radius = Math.min(Math.max(state.radius * factor, 0.01), 1e7);
         apply();
+        if (onChange) onChange();
       },
       { passive: false },
     );
@@ -511,10 +667,21 @@ export function createCadOrbit(camera, canvas, opts = {}) {
     update: apply,
     setMode,
     setPreset,
+    setProjection,
+    getProjection,
+    getCamera: activeCamera,
+    pan: panByPixels,
     /* The orbit pose as plain numbers, for a link that reopens this view. */
     pose() {
       const u = state.upAxis;
-      return { az: state.az, pol: state.pol, radius: state.radius, target: [state.target.x, state.target.y, state.target.z], up: [u.x, u.y, u.z] };
+      return {
+        az: state.az,
+        pol: state.pol,
+        radius: state.radius,
+        target: [state.target.x, state.target.y, state.target.z],
+        up: [u.x, u.y, u.z],
+        projection: state.projection,
+      };
     },
     setPose(p) {
       cancelTransition();
@@ -523,14 +690,17 @@ export function createCadOrbit(camera, canvas, opts = {}) {
       state.radius = Math.min(Math.max(p.radius, 0.01), 1e7);
       state.target.set(p.target[0], p.target[1], p.target[2]);
       if (p.up) state.upAxis.set(p.up[0], p.up[1], p.up[2]).normalize();
+      if (p.projection) state.projection = normalizeProjection(p.projection);
       state.currentView = null;
       apply();
+      if (onChange) onChange();
     },
     /* The pose readout for the scripted checks (window.viewer.view). */
     readout() {
       const dir = camera.position.clone().sub(state.target).normalize();
       return {
         mode: state.mode,
+        projection: state.projection,
         currentView: state.currentView,
         transitioning: state.transitioning,
         dir: [dir.x, dir.y, dir.z],
