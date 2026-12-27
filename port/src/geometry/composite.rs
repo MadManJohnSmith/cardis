@@ -3403,6 +3403,52 @@ fn without_shared_folds(
     Some(rest)
 }
 
+/// Admit the non-duplicate remainder of ``candidate`` when it closes open edges
+/// (twin: ``_admit_closing_loop``).
+fn admit_closing_loop(
+    guard: &mut EdgeGuard,
+    meshes: &mut [&mut Vec<(u32, u32, u32)>],
+    candidate: &[(u32, u32, u32)],
+    allow_folds: bool,
+) -> Option<Vec<(u32, u32, u32)>> {
+    let used = |edge: &(u32, u32)| guard.uses.get(edge).copied().unwrap_or(0);
+    let full: HashSet<(u32, u32)> = mesh::edge_uses(candidate)
+        .into_iter()
+        .filter(|(edge, n)| used(edge) + n > 2)
+        .map(|(edge, _)| edge)
+        .collect();
+    let touches = |&(a, b, c): &(u32, u32, u32)| {
+        [(a, b), (b, c), (c, a)]
+            .into_iter()
+            .any(|(a, b)| full.contains(&mesh::edge_key(a, b)))
+    };
+    let from_least = |(a, b, c)| (a, b, c).min((b, c, a)).min((c, a, b));
+    let placed_same: HashSet<(u32, u32, u32)> = meshes
+        .iter()
+        .flat_map(|triangles| triangles.iter())
+        .filter(|t| touches(t))
+        .map(|&t| from_least(t))
+        .collect();
+    let rest: Vec<_> = candidate
+        .iter()
+        .copied()
+        .filter(|&t| !placed_same.contains(&from_least(t)))
+        .collect();
+    let rest_closes = mesh::edge_uses(&rest)
+        .keys()
+        .any(|edge| guard.uses.get(edge).copied().unwrap_or(0) == 1);
+    if !rest.is_empty() && rest.len() < candidate.len() && rest_closes && guard.admit(&rest) {
+        return Some(rest);
+    }
+    let cand_closes = mesh::edge_uses(candidate)
+        .keys()
+        .any(|edge| guard.uses.get(edge).copied().unwrap_or(0) == 1);
+    if allow_folds && cand_closes {
+        return without_shared_folds(guard, meshes, candidate);
+    }
+    None
+}
+
 /// The per-loop dup-pin weld behind the battery and mesh guard — the
 /// twin's ``_e0b_dup_pin`` (2026-11-18; the curve-entry coordinate
 /// law). Ported from the stage-4a decoder's ``dup_prev``, not
@@ -3489,11 +3535,15 @@ fn e0b_dup_pin(
             split_skips += deg2;
         }
         if !guard.admit(&tris) {
-            let rest = if normal.is_none() {
-                without_shared_folds(&mut guard, &mut [&mut *base_triangles, &mut welds], &tris)
+            let mut meshes: [&mut Vec<(u32, u32, u32)>; 2] = [&mut *base_triangles, &mut welds];
+            let mut rest = if normal.is_none() {
+                without_shared_folds(&mut guard, &mut meshes, &tris)
             } else {
                 None
             };
+            if rest.is_none() {
+                rest = admit_closing_loop(&mut guard, &mut meshes, &tris, normal.is_some());
+            }
             let Some(rest) = rest else {
                 refused += 1;
                 continue;
@@ -6405,6 +6455,25 @@ mod tests {
         assert_eq!(weld((3.0, 1.0, 0.0), (2.0, 2.0, 0.0)), (1, 3));
         assert_eq!(weld((3.0, 1.0, 0.5), (2.0, 2.0, 0.0)), (0, 0));
         assert_eq!(weld((3.0, 1.0, 0.0), (2.0, 2.0, 0.5)), (0, 0));
+    }
+
+    #[test]
+    fn admit_closing_loop_drops_relisted_duplicate_and_protects_two_sided_flat() {
+        let mut placed = vec![(0u32, 1u32, 2u32), (0, 2, 3)];
+        let mut guard = EdgeGuard::from_triangles(&placed);
+        let candidate = vec![(0u32, 1u32, 2u32), (1, 4, 2)];
+        assert!(!guard.admit(&candidate));
+        let rest = admit_closing_loop(&mut guard, &mut [&mut placed], &candidate, false);
+        assert_eq!(rest, Some(vec![(1u32, 4u32, 2u32)]));
+        assert!(guard.uses.values().all(|&n| n <= 2));
+
+        // Two-sided flat face (empty remainder) is refused fail-closed.
+        let mut flat = vec![(0u32, 1u32, 2u32)];
+        let mut flat_guard = EdgeGuard::from_triangles(&flat);
+        assert!(
+            admit_closing_loop(&mut flat_guard, &mut [&mut flat], &[(2, 1, 0)], true).is_none()
+        );
+        assert_eq!(flat, vec![(0, 1, 2)]);
     }
 
     /// #1241: two curved faces both have the flat sliver between three

@@ -360,7 +360,7 @@ def test_rule3_accepts_a_cavity_only_where_the_file_has_one(tmp_path: Path) -> N
 def test_flat_sheet_is_not_capped_into_a_solid() -> None:
     mesh = _flat_sheet()
     export, _ = _emit(mesh)
-    assert export.refusal == "no-closed-shell"
+    assert export.refusal == "flat-sheet"
     assert export.step_text == ""
     assert export.metadata["rescue_no_closed_shell"] is True
     assert export.metadata["shell_closure_planar_caps"] == 0

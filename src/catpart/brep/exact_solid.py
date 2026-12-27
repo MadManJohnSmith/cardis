@@ -7692,12 +7692,15 @@ def render_exact_solid_step(
     except ExactSolidError as error:
         return _refused(error.refusal, error.detail)
     if not extraction.solids:
+        from catpart.brep.shell_closure import classify_no_closed_shell
+
+        refusal = classify_no_closed_shell(vertices, face_groups)
         details = "; ".join(
             f"component {item.component_id}: {item.reason} ({item.detail})"
             for item in extraction.excluded
         )
         return _refused(
-            "no-closed-shell",
+            refusal,
             "no closed manifold component"
             + (f": {details}" if details else " in the triangle set"),
         )

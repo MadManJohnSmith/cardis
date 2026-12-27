@@ -1483,7 +1483,12 @@ def _distance(surface: Surface, point: Sequence[float]) -> float:
     return abs((across - radius) * math.sin(wall) - height * math.cos(wall))
 
 
-def _shown_bodies(store: Store, vertices: Sequence[Sequence[float]]) -> list[tuple[Lump, ...]]:
+def _shown_bodies(
+    store: Store,
+    vertices: Sequence[Sequence[float]],
+    *,
+    allow_open_mesh: bool = False,
+) -> list[tuple[Lump, ...]]:
     """The bodies that make the mesh, the largest first.
 
     The store keeps the versions of a model too.  A body is in the mesh when
@@ -1491,7 +1496,15 @@ def _shown_bodies(store: Store, vertices: Sequence[Sequence[float]]) -> list[tup
     a larger one, and it brings a corner or explains a vertex that they do not.
     When some vertex has no body, the mesh shows something that is not read
     here, and the solids would not be the whole part.
+
+    When ``allow_open_mesh`` is true (used only when the tessellated mesh
+    stayed open), a second pass admits closed stored bodies whose faces
+    explain the open mesh vertices even if some B-rep corners were absent
+    from the open tessellation, while still requiring every sampled mesh
+    vertex to lie within ``CORNER_TOL_MM`` of a face of ``shown``.
     """
+    if not vertices:
+        raise Unread("mesh-with-no-body")
     mesh = _Near(vertices, CORNER_TOL_MM)
     step = max(1, len(vertices) // MESH_SAMPLES)
     left = {tuple(map(float, vertex)): math.inf for vertex in vertices[::step]}
@@ -1499,35 +1512,58 @@ def _shown_bodies(store: Store, vertices: Sequence[Sequence[float]]) -> list[tup
         (b for b in store.topology.bodies() if b.lumps and len(b.lumps) == len(b.lump_ids)),
         key=lambda b: (-sum(len(_lump_faces(lump)) for lump in b.lumps), -b.record_id),
     )
-    shown: list[tuple[Lump, ...]] = []
-    taken: set[int] = set()
-    known = _Near((), SAME_POINT_MM)
-    reason: Unread | None = None
-    for body in bodies:
-        faces = set().union(*map(_lump_faces, body.lumps))
-        if faces & taken:
-            continue
-        try:
-            corners = _corners(store, set().union(*map(_lump_edges, body.lumps)))
-            if not all(map(mesh.has, corners)):
+
+    def _select(*, require_all_corners: bool) -> tuple[list[tuple[Lump, ...]], dict[Point3, float], Unread | None]:
+        shown: list[tuple[Lump, ...]] = []
+        taken: set[int] = set()
+        known = _Near((), SAME_POINT_MM)
+        remaining = dict(left)
+        reason: Unread | None = None
+        for body in bodies:
+            faces = set().union(*map(_lump_faces, body.lumps))
+            if faces & taken:
                 continue
-            boxes = [_FaceBox(store, face) for face in sorted(faces)]
-        except Unread as unread:
-            reason = reason or unread
-            continue
-        found = {
-            point: distance
-            for point, before in left.items()
-            if before > SAME_POINT_MM
-            and (distance := min(box.distance(point) for box in boxes)) < before
-        }
-        if all(map(known.has, corners)) and min(found.values(), default=1.0) > SAME_POINT_MM:
-            continue
-        shown.append(body.lumps)
-        taken |= faces
-        left.update(found)
-        known.add(corners)
-    if not shown or any(distance > CORNER_TOL_MM for distance in left.values()):
+            try:
+                corners = _corners(store, set().union(*map(_lump_edges, body.lumps)))
+                if require_all_corners:
+                    if not all(map(mesh.has, corners)):
+                        continue
+                elif corners and not any(map(mesh.has, corners)):
+                    continue
+                boxes = [_FaceBox(store, face) for face in sorted(faces)]
+            except Unread as unread:
+                reason = reason or unread
+                continue
+            found = {
+                point: distance
+                for point, before in remaining.items()
+                if before > SAME_POINT_MM
+                and (distance := min(box.distance(point) for box in boxes)) < before
+            }
+            if all(map(known.has, corners)) and min(found.values(), default=1.0) > SAME_POINT_MM:
+                continue
+            if not require_all_corners and not any(
+                distance <= CORNER_TOL_MM for distance in found.values()
+            ):
+                continue
+            shown.append(body.lumps)
+            taken |= faces
+            remaining.update(found)
+            known.add(corners)
+        return shown, remaining, reason
+
+    shown, remaining, reason = _select(require_all_corners=True)
+    if (
+        allow_open_mesh
+        and (not shown or any(distance > CORNER_TOL_MM for distance in remaining.values()))
+    ):
+        open_shown, open_remaining, open_reason = _select(require_all_corners=False)
+        if open_shown and all(
+            distance <= CORNER_TOL_MM for distance in open_remaining.values()
+        ):
+            return open_shown
+        reason = reason or open_reason
+    if not shown or any(distance > CORNER_TOL_MM for distance in remaining.values()):
         raise reason or Unread("mesh-with-no-body")
     return shown
 
@@ -1707,8 +1743,10 @@ def _volume_tolerance(
             index = len(faces)
             surfaces[index] = surface
             faces.append(types.SimpleNamespace(face_id=index, triangles=triangles))
-    volume = exact_solid._signed_volume(
-        points, [triangle for group in groups for triangle in group.triangles]
+    volume = abs(
+        exact_solid._signed_volume(
+            points, [triangle for group in groups for triangle in group.triangles]
+        )
     )
     shell = types.SimpleNamespace(faces=faces, signed_volume=volume)
     solid = types.SimpleNamespace(outer=shell, voids=())
@@ -1725,6 +1763,8 @@ def stored_solid_step(
     groups: Sequence[FaceGroup],
     name: str = "catpart_exact_solid",
     records: Records | None = None,
+    *,
+    allow_open_mesh: bool = False,
 ) -> ExactStepExport:
     """The solids of the store that make this mesh, or a refusal that says why.
 
@@ -1735,7 +1775,11 @@ def stored_solid_step(
             records = read_records(data)
         _need(bool(records), "no-store")
         store = Store(records)
-        bodies = _shown_bodies(store, vertices)
+        bodies = (
+            _shown_bodies(store, vertices, allow_open_mesh=True)
+            if allow_open_mesh
+            else _shown_bodies(store, vertices)
+        )
         tolerance = _volume_tolerance(store, bodies, vertices, groups)
         writer = _Writer(store, name)
         for lumps in bodies:

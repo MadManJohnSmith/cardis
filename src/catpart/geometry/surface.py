@@ -346,6 +346,9 @@ class SurfaceScan:
     untrimmed_domain: int = 0
     #: Sum of the uninterpreted tail bytes over the counted surfaces.
     untrimmed_tail_bytes: int = 0
+    #: Per-triangle patch index (0, 1, ...) so each tessellated surface
+    #: produces its own FaceGroup in export_mesh_with_faces.
+    tri_face_ids: tuple[int, ...] = ()
 
     @property
     def has_mesh(self) -> bool:
@@ -1380,6 +1383,8 @@ def scan_part(data, tolerance_factor: float = TOLERANCE_FRACTION) -> SurfaceScan
     manifold_patches = 0
     vertices: list[tuple[float, float, float]] = []
     triangles: list[tuple[int, int, int]] = []
+    tri_face_ids: list[int] = []
+    next_patch_id = 0
     tolerances: list[float] = []
     degenerate = 0
     degenerate_filtered = 0
@@ -1412,6 +1417,8 @@ def scan_part(data, tolerance_factor: float = TOLERANCE_FRACTION) -> SurfaceScan
         base = len(vertices)
         vertices.extend(patch.vertices)
         triangles.extend((a + base, b + base, c + base) for a, b, c in patch.triangles)
+        tri_face_ids.extend([next_patch_id] * len(patch.triangles))
+        next_patch_id += 1
         tolerances.append(patch.tolerance)
         degenerate_filtered += patch.degenerate
     e5_frames = e5_surface_frames(data)
@@ -1451,6 +1458,8 @@ def scan_part(data, tolerance_factor: float = TOLERANCE_FRACTION) -> SurfaceScan
             triangles.extend(
                 (a + base, b + base, c + base) for a, b, c in patch.triangles
             )
+            tri_face_ids.extend([next_patch_id] * len(patch.triangles))
+            next_patch_id += 1
             tolerances.append(patch.tolerance)
             degenerate_filtered += patch.degenerate
         candidates = len(frames) + e5_candidates
@@ -1486,6 +1495,7 @@ def scan_part(data, tolerance_factor: float = TOLERANCE_FRACTION) -> SurfaceScan
         degenerate_filtered=degenerate_filtered,
         untrimmed_domain=untrimmed_domain,
         untrimmed_tail_bytes=untrimmed_tail_bytes,
+        tri_face_ids=tuple(tri_face_ids),
     )
 
 

@@ -891,6 +891,8 @@ def framed_solid_step(
     vertices: Sequence[Sequence[float]],
     groups: Sequence[FaceGroup],
     name: str = "catpart_exact_solid",
+    *,
+    allow_open_mesh: bool = False,
 ) -> ExactStepExport:
     """The solids of the framed records that make this mesh, or a refusal."""
     try:
@@ -901,4 +903,6 @@ def framed_solid_step(
         return ExactStepExport(
             step_text="", refusal=f"framed-solid: {type(reason).__name__}: {reason}"
         )
-    return stored_solid_step(None, vertices, groups, name, records)
+    return stored_solid_step(
+        None, vertices, groups, name, records, allow_open_mesh=allow_open_mesh
+    )

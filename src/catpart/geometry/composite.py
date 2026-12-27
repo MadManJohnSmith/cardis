@@ -2095,12 +2095,19 @@ def _e0b_dup_pin(
             deg = 0
         # Incremental manifold guard (the shared EdgeGuard lever): any
         # edge the candidate loop would push past two uses rejects the
-        # whole loop (no partial weld).
+        # whole loop (no partial weld), unless removing shared folds or
+        # re-listed duplicate facets leaves a valid remainder that closes
+        # open boundary edges without creating any non-manifold edge.
         if not guard.admit(tris):
+            welds = (welded_triangles, welded_faces if track_faces else None)
+            meshes = [(triangles, face_ids), welds]
             rest = None
             if normal is None:
-                welds = (welded_triangles, welded_faces if track_faces else None)
-                rest = _without_shared_folds(guard, [(triangles, face_ids), welds], tris)
+                rest = _without_shared_folds(guard, meshes, tris)
+            if rest is None:
+                rest = _admit_closing_loop(
+                    guard, meshes, tris, allow_folds=normal is not None
+                )
             if rest is None:
                 refused += 1
                 continue
@@ -2194,6 +2201,54 @@ def _without_shared_folds(guard, meshes, candidate):
 def _from_least(a: int, b: int, c: int) -> tuple[int, int, int]:
     """The triangle from its least vertex on, with the same winding."""
     return min((a, b, c), (b, c, a), (c, a, b))
+
+
+def _closes_open_edge(guard, candidate) -> bool:
+    """True when at least one edge of ``candidate`` currently has 1 use in ``guard``."""
+    return any(guard.uses.get(edge, 0) == 1 for edge in edge_uses(candidate))
+
+
+def _admit_closing_loop(guard, meshes, candidate, *, allow_folds: bool = False):
+    """Admit the non-duplicate remainder of ``candidate`` when it closes open edges.
+
+    Two fail-closed cases where a valid curve-entry loop is otherwise blocked:
+    1. A re-listed same-winding facet already present in ``meshes`` touches an
+       over-used edge: dropping only the duplicate facet(s) from ``candidate``
+       leaves the placed mesh untouched and admits the remainder if it is
+       non-empty, closes at least one open boundary edge, and stays manifold.
+    2. When ``allow_folds`` is true (planar loops), a shared sliver fold can
+       also be removed via :func:`_without_shared_folds`, but only when the
+       surviving remainder is non-empty and closes at least one open boundary
+       edge (a two-sided flat face has an empty remainder and is never touched).
+    """
+    full = {
+        edge for edge, n in edge_uses(candidate).items() if guard.uses.get(edge, 0) + n > 2
+    }
+
+    def touches(a, b, c):
+        return edge_key(a, b) in full or edge_key(b, c) in full or edge_key(c, a) in full
+
+    placed_same = {
+        _from_least(*t)
+        for triangles, _faces in meshes
+        for t in triangles
+        if touches(*t)
+    }
+    rest = [t for t in candidate if _from_least(*t) not in placed_same]
+    if 0 < len(rest) < len(candidate) and _closes_open_edge(guard, rest):
+        if guard.admit(rest):
+            return rest
+    if allow_folds and _closes_open_edge(guard, candidate):
+        # Probe without mutating meshes first: only accept a planar fold removal
+        # when the candidate's surviving triangles actually close an open edge.
+        open_edges = {
+            edge for edge in edge_uses(candidate) if guard.uses.get(edge, 0) == 1
+        }
+        if open_edges:
+            folded = _without_shared_folds(guard, meshes, candidate)
+            if folded is not None:
+                return folded
+    return None
 
 
 def _triangulate(

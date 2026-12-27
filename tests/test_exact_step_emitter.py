@@ -369,7 +369,7 @@ def test_export_failure_is_structured(tmp_path: Path, monkeypatch) -> None:
     assert vertices == [] and triangles == []
 
 
-def test_open_sheet_refuses_no_closed_shell(tmp_path: Path, monkeypatch) -> None:
+def test_open_sheet_refuses_flat_sheet(tmp_path: Path, monkeypatch) -> None:
     vertices: list[Point] = [
         (0.0, 0.0, 0.0),
         (1.0, 0.0, 0.0),
@@ -382,7 +382,7 @@ def test_open_sheet_refuses_no_closed_shell(tmp_path: Path, monkeypatch) -> None
 
     export, _, _ = ese.emit_exact_step(_part_file(tmp_path))
 
-    assert export.refusal == "no-closed-shell"
+    assert export.refusal == "flat-sheet"
     assert export.step_text == ""
 
 

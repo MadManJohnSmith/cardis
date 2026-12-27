@@ -85,6 +85,7 @@ from catpart.brep.exact_types import FaceGroup
 __all__ = [
     "PlanarCap",
     "ShellClosureResult",
+    "classify_no_closed_shell",
     "close_shells",
 ]
 
@@ -751,14 +752,18 @@ def _snap_accepts(
     before_groups: Sequence[FaceGroup],
     closed_before: dict[Triangle, int],
     after_flat: Sequence[tuple[int, Triangle]],
+    *,
+    selective: bool = False,
 ) -> bool:
     """Whether one snap candidate is a clean, complete repair.
 
     Accept only when no new non-manifold edge appeared, the closed-shell
-    count strictly grew, every component of the part is now closed,
-    consistently wound and outward with a non-zero volume, and every
-    triangle of a previously closed component is still present
-    bit-identically (a snap never touches an already-closed component).
+    count strictly grew, every previously closed component is still
+    present bit-identically (a snap never touches an already-closed
+    component), and either every component of the part is now closed,
+    consistently wound and outward with a non-zero volume (default) or,
+    when ``selective`` is true, every newly closed component is
+    consistently wound and outward with a non-zero volume.
     """
     before_flat = _flat_triangles(before_groups)
     before_uses = _edge_uses(before_flat)
@@ -777,18 +782,28 @@ def _snap_accepts(
     }
     if not non_manifold_after <= non_manifold_before:
         return False
-    if closed_after <= closed_before_count or not oriented_after:
+    if closed_after <= closed_before_count or (not selective and not oriented_after):
         return False
     if not _multiset_contains(
         _closed_triangle_multiset(vertices, after_flat), closed_before
     ):
         return False
     for report in _component_reports(vertices, after_flat):
-        if (
-            not report.closed
-            or not report.oriented
-            or report.signed_volume <= 0.0
-        ):
+        if not report.closed:
+            if not selective:
+                return False
+            continue
+        if not report.oriented or report.signed_volume <= 0.0:
+            if selective and closed_before:
+                component_counts: dict[Triangle, int] = {}
+                for position in report.positions:
+                    triangle = after_flat[position][1]
+                    component_counts[triangle] = component_counts.get(triangle, 0) + 1
+                if all(
+                    closed_before.get(triangle, 0) >= count
+                    for triangle, count in component_counts.items()
+                ):
+                    continue
             return False
     return True
 
@@ -799,6 +814,7 @@ def _snap_open_components(
     tol_mm: float,
     *,
     max_splits: int = 64,
+    selective: bool = False,
 ) -> tuple[tuple[FaceGroup, ...], int, int]:
     """One strictly bounded snap pass over open boundary seams (dyn-62).
 
@@ -808,9 +824,12 @@ def _snap_open_components(
     resolves the T-junctions the merge exposes and flips a newly closed
     component outward when needed.  It keeps the result only when the
     whole part becomes closed, manifold, consistently wound and outward
-    with a non-zero volume per component; anything else reverts every
-    change of this pass.  ``tol_mm`` outside ``(0, SNAP_MAX_TOL_MM]``
-    disables it.  Returns ``(groups, merged vertices, T-junction splits)``.
+    with a non-zero volume per component (or, when ``selective`` is true,
+    when at least one open component becomes cleanly closed without
+    disturbing existing closed shells or adding non-manifold edges);
+    anything else reverts every change of this pass.  ``tol_mm`` outside
+    ``(0, SNAP_MAX_TOL_MM]`` disables it.  Returns ``(groups, merged
+    vertices, T-junction splits)``.
     """
     if not math.isfinite(tol_mm) or not (0.0 < tol_mm <= SNAP_MAX_TOL_MM):
         return tuple(groups), 0, 0
@@ -845,7 +864,9 @@ def _snap_open_components(
     candidate_flat = _outward_flat(
         vertices, _flat_triangles(snapped), closed_before
     )
-    if not _snap_accepts(vertices, groups, closed_before, candidate_flat):
+    if not _snap_accepts(
+        vertices, groups, closed_before, candidate_flat, selective=selective
+    ):
         return tuple(groups), 0, 0
     return _groups_from_flat(snapped, candidate_flat), len(remap), splits
 
@@ -1423,6 +1444,7 @@ def _cap_open_components(
     tol_mm: float,
     *,
     next_face_id: int,
+    selective: bool = False,
 ) -> tuple[tuple[FaceGroup, ...], tuple[PlanarCap, ...]]:
     """Cap every planar boundary loop of every open component.
 
@@ -1605,10 +1627,33 @@ def _cap_open_components(
     # vertex-distance checks are global, so a cap on one component while
     # another component stays open can never validate; 77 of the 78
     # rule-3 cap shells measured exactly that.  Fail closed (no cap at
-    # all) instead of emitting a half-closed part.
-    final_reports = _component_reports(vertices, _flat_triangles(output))
-    if any(not report.closed or not report.oriented for report in final_reports):
-        return original, ()
+    # all) instead of emitting a half-closed part.  In opt-in selective
+    # mode, uncappable auxiliary components (e.g. stray flat sheets) do
+    # not veto a component whose own caps closed it cleanly.
+    output_flat = _flat_triangles(output)
+    final_reports = _component_reports(vertices, output_flat)
+    capped_ids = {group.face_id for group in (*opened, *cap_groups)}
+    if not selective:
+        if any(not report.closed or not report.oriented for report in final_reports):
+            return original, ()
+    else:
+        before_nm = sum(1 for signs in uses.values() if len(signs) > 2)
+        after_uses = _edge_uses(output_flat)
+        after_nm = sum(1 for signs in after_uses.values() if len(signs) > 2)
+        if after_nm > before_nm:
+            return original, ()
+        closed_capped = 0
+        for report in final_reports:
+            report_faces = {
+                output[output_flat[position][0]].face_id for position in report.positions
+            }
+            if not (report_faces & capped_ids):
+                continue
+            if not report.closed or not report.oriented:
+                return original, ()
+            closed_capped += 1
+        if closed_capped == 0:
+            return original, ()
 
     # Gate 2: no cap may pass through existing geometry (conservative
     # vertex test: a non-loop vertex of the component lying on the cap
@@ -1632,7 +1677,6 @@ def _cap_open_components(
             if _point_in_polygon(projected_point, projected):
                 return original, ()
 
-    output_flat = _flat_triangles(output)
     shells = [
         (
             [output_flat[position][1] for position in report.positions],
@@ -1654,7 +1698,6 @@ def _cap_open_components(
     # whose face is still missing, and not a solid.  Two solids in the same
     # place pass rule 3, because the mesh gets the same caps.
     # Bodies that only overlap are not that: the wall is inside with both ends.
-    capped_ids = {group.face_id for group in (*opened, *cap_groups)}
     boxes = [
         _bbox(vertices, {corner for use in shell for corner in use})
         for shell, _volume, _faces in shells
@@ -1666,6 +1709,7 @@ def _cap_open_components(
             outer
             for other, (outer, _volume, _faces) in enumerate(shells)
             if other != slot
+            and final_reports[other].closed
             and _box_within(
                 boxes[slot],
                 boxes[other],
@@ -1768,6 +1812,81 @@ def _initial_probe(
     return boundary, non_manifold, closed, clean
 
 
+def _is_flat_component(
+    vertices: Sequence[Point],
+    triangles: Sequence[Triangle],
+    tol_mm: float = 1e-4,
+) -> bool:
+    """True when every vertex of ``triangles`` lies in the plane of its largest triangle."""
+    if not triangles:
+        return True
+    best = 0.0
+    normal: Point | None = None
+    origin: Point | None = None
+    for a, b, c in triangles:
+        pa, pb, pc = vertices[a], vertices[b], vertices[c]
+        ux, uy, uz = pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]
+        vx, vy, vz = pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]
+        nx = uy * vz - uz * vy
+        ny = uz * vx - ux * vz
+        nz = ux * vy - uy * vx
+        size = math.sqrt(nx * nx + ny * ny + nz * nz)
+        if size > best:
+            best = size
+            normal = (nx / size, ny / size, nz / size)
+            origin = pa
+    if normal is None or origin is None:
+        return True
+    diagonal = _diagonal(vertices, triangles)
+    tol = max(_PLANARITY_REL_TOL * diagonal, tol_mm)
+    corners = {index for triangle in triangles for index in triangle}
+    ox, oy, oz = origin
+    nx, ny, nz = normal
+    return all(
+        abs(
+            nx * (vertices[q][0] - ox)
+            + ny * (vertices[q][1] - oy)
+            + nz * (vertices[q][2] - oz)
+        )
+        <= tol
+        for q in corners
+    )
+
+
+def classify_no_closed_shell(
+    vertices: Sequence[Sequence[float]],
+    face_groups: Sequence[FaceGroup],
+    *,
+    tol_mm: float = 1e-4,
+) -> str:
+    """Classify a zero-solid mesh into ``no-surface``, ``flat-sheet`` or ``no-closed-shell``.
+
+    Matches the dyn-922 / N-417 taxonomy:
+    - ``no-surface``: the mesh has zero triangles (empty / wireframe-only part).
+    - ``flat-sheet``: every open component lies in a single plane within
+      ``max(_PLANARITY_REL_TOL * diagonal, tol_mm)``.
+    - ``no-closed-shell``: actionable open shell or non-manifold/unclosed mesh.
+    """
+    flat = _flat_triangles(face_groups)
+    if not flat:
+        return "no-surface"
+    points: tuple[Point, ...] = tuple(
+        (float(v[0]), float(v[1]), float(v[2])) for v in vertices
+    )
+    reports = _component_reports(points, flat)
+    open_reports = [report for report in reports if report.boundary_edges > 0]
+    if open_reports and all(
+        _is_flat_component(
+            points,
+            [flat[position][1] for position in report.positions],
+            tol_mm=tol_mm,
+        )
+        for report in open_reports
+    ):
+        return "flat-sheet"
+    return "no-closed-shell"
+
+
 def close_shells(
     vertices: Sequence[tuple[float, float, float]],
     face_groups: Sequence[FaceGroup],
@@ -1778,6 +1897,7 @@ def close_shells(
     enable_t_junctions: bool = True,
     allow_planar_caps: bool = False,
     snap_tol_mm: float = 0.0,
+    selective_caps: bool = False,
     max_passes: int = 3,
 ) -> ShellClosureResult:
     """Close what can be closed, fail-closed (see module docstring).
@@ -1787,8 +1907,10 @@ def close_shells(
     winding, merges coincident vertices, or splits an edge at an existing
     vertex.  ``snap_tol_mm`` is opt-in as well: it enables the bounded
     boundary snap (dyn-62), hard-capped at ``SNAP_MAX_TOL_MM`` (1e-3 mm)
-    and applied only when the whole part ends closed; the default 0
-    disables it and keeps the pass out of the production path.
+    and applied only when the whole part ends closed (or, with
+    ``selective_caps=True``, when at least one open component closes
+    cleanly); the default 0 disables it and keeps the pass out of the
+    production path.
     """
     points: tuple[Point, ...] = tuple(vertices)  # type: ignore[assignment]
     groups = tuple(face_groups)
@@ -1836,6 +1958,7 @@ def close_shells(
             enable_t_junctions=enable_t_junctions,
             allow_planar_caps=allow_planar_caps,
             snap_tol_mm=snap_tol_mm,
+            selective_caps=selective_caps,
             max_passes=max_passes,
         )
     except Exception as exc:  # noqa: BLE001 - closure is advisory, never a crash
@@ -1866,6 +1989,7 @@ def _close_shells_inner(
     enable_t_junctions: bool,
     allow_planar_caps: bool,
     snap_tol_mm: float,
+    selective_caps: bool,
     max_passes: int,
 ) -> ShellClosureResult:
     boundary_before, non_manifold_before, closed_before, already_closed = (
@@ -1936,6 +2060,7 @@ def _close_shells_inner(
                 current,
                 tol_mm,
                 next_face_id=next_face_id,
+                selective=selective_caps,
             )
             if new_caps:
                 current = capped
@@ -1957,10 +2082,11 @@ def _close_shells_inner(
 
     # One bounded snap pass after the weld/T-junction fixpoint (dyn-62).
     # It is opt-in, runs at most once per call (so a vertex can never be
-    # displaced twice), and reverts itself unless the whole part closes.
+    # displaced twice), and reverts itself unless the whole part closes
+    # (or, with selective_caps, at least one open component closes cleanly).
     if snap_tol_mm > 0.0:
         snapped_groups, new_snapped, new_snap_splits = _snap_open_components(
-            vertices, current, snap_tol_mm
+            vertices, current, snap_tol_mm, selective=selective_caps
         )
         if snapped_groups != current:
             current = snapped_groups
@@ -1968,6 +2094,26 @@ def _close_shells_inner(
             snap_splits = new_snap_splits
             if "snap" not in steps:
                 steps.append("snap")
+            if enable_orientation:
+                current, turned = _turn_shells_outward(vertices, current, unified)
+                if turned:
+                    flips += turned
+                    if "orient" not in steps:
+                        steps.append("orient")
+            if allow_planar_caps and selective_caps:
+                capped, new_caps = _cap_open_components(
+                    vertices,
+                    current,
+                    tol_mm,
+                    next_face_id=next_face_id,
+                    selective=True,
+                )
+                if new_caps:
+                    current = capped
+                    caps.extend(new_caps)
+                    next_face_id += len(new_caps)
+                    if "planar-cap" not in steps:
+                        steps.append("planar-cap")
 
     boundary_after, non_manifold_after, closed_after = _initial_stats(vertices, current)
     improved = (

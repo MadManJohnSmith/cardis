@@ -652,14 +652,19 @@ def _surface_fallback(
     stats = mesh.mesh_stats(triangles)
     if result.untrimmed_domain:
         # C4: an untrimmed B-spline patch mesh can cover far more than the
-        # real face.  A decoded compact see-body mesh that closes (or that
-        # has fewer boundary edges with every record read) is the trimmed
-        # geometry and wins.  Property-based, never a part list.
+        # real face.  A decoded compact see-body or bagrep face-gp mesh that
+        # closes (or that has fewer boundary edges with every record read)
+        # is the trimmed geometry and wins.  Property-based, never a part list.
         compact = seebody_gp.scan_part(data)
         if compact is not None and _seebody_preferred(
             compact, stats.boundary_edges
         ):
             return _seebody_export(compact, previous, track_faces=track_faces)
+        bagrep = face_gp.scan_part(data)
+        if bagrep is not None and _bagrep_preferred(
+            bagrep, stats.boundary_edges
+        ):
+            return _bagrep_export(bagrep, previous, track_faces=track_faces)
     if result.e5_evaluable:
         carrier_detail = (
             f"{result.evaluable - result.e5_evaluable} evaluable a5 03 34 "
@@ -764,9 +769,13 @@ def _surface_fallback(
         },
     }
     _self_check(summary)
-    return _tracked(
-        (summary, vertices, triangles), _segmented_track(triangles), track_faces
+    tri_face_ids = getattr(result, "tri_face_ids", ())
+    track = (
+        _FaceTrack(list(tri_face_ids), {})
+        if len(tri_face_ids) == len(triangles)
+        else _segmented_track(triangles)
     )
+    return _tracked((summary, vertices, triangles), track, track_faces)
 
 
 def _grid_fallback(
@@ -913,7 +922,39 @@ def _face_gp_fallback(
         return _seebody_fallback(
             data, original, previous, spans, grid_scan, track_faces=track_faces
         )
+    return _bagrep_export(
+        scan, previous, track_faces=track_faces, grid_scan=grid_scan
+    )
 
+
+def _bagrep_preferred(scan, surface_boundary_edges: int) -> bool:
+    """Whether a bagrep face-GP mesh should win over an untrimmed surface mesh.
+
+    Measured property, never a part list: a mesh that closes wins; an open
+    one wins only when every declared face was gated with zero guard refusals
+    and it has fewer boundary edges than the mesh it replaces.
+    """
+    if not scan.triangles:
+        return False
+    stats = mesh.mesh_stats(scan.triangles)
+    if stats.boundary_edges == 0:
+        return True
+    return (
+        scan.guard_refused == 0
+        and scan.declared_faces > 0
+        and scan.sub_records_gated == scan.declared_faces
+        and stats.boundary_edges < surface_boundary_edges
+    )
+
+
+def _bagrep_export(
+    scan,
+    previous,
+    *,
+    track_faces: bool = False,
+    grid_scan=None,
+) -> tuple[dict, list, list]:
+    """Build the export of one decoded bagrep face-GP scan."""
     vertices = list(scan.vertices)
     triangles = list(scan.triangles)
     stats = mesh.mesh_stats(triangles)
@@ -935,7 +976,7 @@ def _face_gp_fallback(
                 "stage-15 dedup lever, #63)",
             }
         )
-    if grid_scan.has_candidates and grid_scan.refused:
+    if grid_scan is not None and grid_scan.has_candidates and grid_scan.refused:
         refusals = ", ".join(
             f"{reason}={count}" for reason, count in grid_scan.refusals
         )

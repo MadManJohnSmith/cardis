@@ -1217,7 +1217,7 @@ def _selftest_make_emitter():
     def emit(path: Path) -> Any:
         stem = path.stem
         if stem == "part3":
-            # A single open triangle: render must refuse no-closed-shell.
+            # A single planar open triangle: render must refuse flat-sheet.
             vertices = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]
             group = FaceGroup(
                 face_id=0, component_id=0, triangles=((0, 1, 2),), provenance="record"
@@ -1367,7 +1367,7 @@ def _run_selftest() -> int:
             f"run 1 statuses {[row['status'] for row in rows1]}",
         )
         _selftest_check(
-            rows1[2]["refusal"] == "no-closed-shell",
+            rows1[2]["refusal"] == "flat-sheet",
             f"run 1 refusal {rows1[2]['refusal']!r}",
         )
         _selftest_check(summary1["parts_total"] == 3, "run 1 summary total")
@@ -1412,7 +1412,7 @@ def _run_selftest() -> int:
         )
         expected = [
             ("exact_ok", "exact_ok", 2),
-            ("emitter_refused", "no-closed-shell", 1),
+            ("emitter_refused", "flat-sheet", 1),
             ("validation_failed", "BRepCheck_UnorientableShape", 1),
             ("validation_failed", "rule3", 1),
         ]

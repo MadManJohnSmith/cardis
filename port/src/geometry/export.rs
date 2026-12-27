@@ -695,13 +695,18 @@ fn surface_fallback(
     let stats = mesh::mesh_stats(&triangles);
     if scan.untrimmed_domain > 0 {
         // C4: an untrimmed B-spline patch mesh can cover far more than the
-        // real face. A decoded compact see-body mesh that closes (or that
-        // has fewer boundary edges with every record read) is the trimmed
-        // geometry and wins. Property-based, never a part list.
+        // real face. A decoded compact see-body or bagrep face-gp mesh that
+        // closes (or that has fewer boundary edges with every record read)
+        // is the trimmed geometry and wins. Property-based, never a part list.
         if let Some(compact) = seebody_gp::scan_part(data)
             && seebody_preferred(&compact, stats.boundary_edges)
         {
             return Ok(seebody_export(compact, previous, None));
+        }
+        if let Some(bagrep) = face_gp::scan_part(data)
+            && bagrep_preferred(&bagrep, stats.boundary_edges)
+        {
+            return Ok(bagrep_export(bagrep, previous, None));
         }
     }
     let mut warnings = vec![Warning {
@@ -1014,7 +1019,33 @@ fn face_gp_fallback(
         Some(scan) => scan,
         None => return seebody_fallback(data, original, previous, spans, grid_scan),
     };
+    Ok(bagrep_export(scan, previous, Some(grid_scan)))
+}
 
+/// Whether a bagrep face-GP mesh should win over an untrimmed surface mesh.
+///
+/// Measured property, never a part list: a mesh that closes wins; an open
+/// one wins only when every declared face was gated with zero guard refusals
+/// and it has fewer boundary edges than the mesh it replaces.
+fn bagrep_preferred(scan: &face_gp::FaceGpScan, surface_boundary_edges: usize) -> bool {
+    if scan.triangles.is_empty() {
+        return false;
+    }
+    let stats = mesh::mesh_stats(&scan.triangles);
+    if stats.boundary_edges == 0 {
+        return true;
+    }
+    scan.guard_refused == 0
+        && scan.declared_faces > 0
+        && scan.sub_records_gated == scan.declared_faces
+        && stats.boundary_edges < surface_boundary_edges
+}
+
+fn bagrep_export(
+    scan: face_gp::FaceGpScan,
+    previous: Option<ExportOutcome>,
+    grid_scan: Option<&grid::GridScan>,
+) -> ExportOutcome {
     let vertices = scan.vertices.clone();
     let triangles = scan.triangles.clone();
     let stats = mesh::mesh_stats(&triangles);
@@ -1038,7 +1069,10 @@ fn face_gp_fallback(
             ),
         });
     }
-    if grid_scan.has_candidates() && grid_scan.refused > 0 {
+    if let Some(grid_scan) = grid_scan
+        && grid_scan.has_candidates()
+        && grid_scan.refused > 0
+    {
         let refusals = grid_scan
             .refusals
             .iter()
@@ -1125,13 +1159,13 @@ fn face_gp_fallback(
         e5_planar_body: None,
         quality: None,
     };
-    Ok(ExportOutcome {
+    ExportOutcome {
         summary,
         vertices,
         triangles,
         curves: Vec::new(),
         tri_colors: Vec::new(),
-    })
+    }
 }
 
 /// The compact ``CATSeeBodyCont`` face-GP route (W26, 2026-11-24) —

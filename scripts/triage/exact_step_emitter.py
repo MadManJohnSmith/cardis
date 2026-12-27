@@ -60,6 +60,7 @@ from types import ModuleType, SimpleNamespace
 from typing import Any, Iterable, Sequence
 
 from catpart.brep import exact_solid
+from catpart.brep.boundary_weld import SNAP_MAX_TOL_MM
 from catpart.brep.curve_index import extract_store_curves
 from catpart.brep.exact_solid import ExactSolidError, keep_tangent_edges
 from catpart.brep.exact_types import (
@@ -71,7 +72,7 @@ from catpart.brep.exact_types import (
 from catpart.brep.facet_repair import join_facets, read_e5_surfaces, stored_pieces
 from catpart.brep.framed_solid import framed_solid_step
 from catpart.brep.framed_sweeps import stored_sweep_surfaces
-from catpart.brep.shell_closure import close_shells
+from catpart.brep.shell_closure import classify_no_closed_shell, close_shells
 from catpart.brep.sliver_absorb import absorb_slivers, sliver_reasons
 from catpart.brep.store_face_fallback import fit_unfitted_from_store
 from catpart.brep.stored_extrusions import read_stored_extrusions
@@ -274,6 +275,8 @@ def _apply_shell_closure(
     *,
     enabled: bool,
     planar_caps: bool,
+    snap_tol_mm: float = 0.0,
+    selective_caps: bool = False,
 ) -> tuple[
     list[Point],
     list[Triangle],
@@ -296,6 +299,8 @@ def _apply_shell_closure(
             points,
             groups,
             allow_planar_caps=planar_caps,
+            snap_tol_mm=snap_tol_mm,
+            selective_caps=selective_caps,
         )
     except Exception as exc:  # noqa: BLE001 - closure is advisory
         return (
@@ -315,6 +320,8 @@ def _apply_shell_closure(
         "shell_closure_welded_vertices": result.welded_vertices,
         "shell_closure_t_junction_splits": result.t_junction_splits,
         "shell_closure_planar_caps": len(result.planar_caps),
+        "shell_closure_snapped_vertices": result.snapped_vertices,
+        "shell_closure_snap_splits": result.snap_t_junction_splits,
     }
     if result.refused is not None:
         info["shell_closure_refused"] = result.refused
@@ -470,25 +477,33 @@ def _emit_from_groups(
             ),
             [tuple(int(index) for index in triangle) for triangle in triangles],
         )
-    # Attempt 1 keeps the pre-dyn-126 pipeline (no caps).  Only when it
-    # finds zero closed components do we retry with the opt-in planar-cap
-    # step; that step is accepted by close_shells only when every
-    # component of the part becomes closed, manifold, consistently wound
-    # and non-zero in volume.  The metric validator remains the final
-    # gate, so a rescue that does not validate is not a pass.
-    cap_attempts: list[bool] = [bool(planar_caps)]
+    # Attempt 0 keeps the pre-dyn-126 pipeline (no caps, no snap).  Only
+    # when it finds zero closed components do we retry with the opt-in
+    # planar-cap step (attempt 1); if an actionable ``no-closed-shell``
+    # part still has no closed shell, attempt 2 tries bounded boundary
+    # snapping (<= SNAP_MAX_TOL_MM) plus selective component capping.
+    # Structural non-solids (``no-surface`` and ``flat-sheet``) never
+    # enter the selective snap/cap retry.
+    closure_attempts: list[tuple[bool, float, bool]] = [(bool(planar_caps), 0.0, False)]
     if shell_closure and not planar_caps and rescue_no_closed_shell:
-        cap_attempts.append(True)
+        closure_attempts.append((True, 0.0, False))
+        closure_attempts.append((True, SNAP_MAX_TOL_MM, True))
 
+    input_vertices, input_triangles, input_groups = vertices, triangles, groups
+    first_refusal = "no-closed-shell"
     first_detail = ""
     first_triangles: list[Triangle] | None = None
-    for attempt_index, attempt_planar_caps in enumerate(cap_attempts):
+    for attempt_index, (attempt_planar_caps, attempt_snap_tol, attempt_selective) in enumerate(
+        closure_attempts
+    ):
         vertices, triangles, groups, closure = _apply_shell_closure(
-            vertices,
-            triangles,
-            groups,
+            input_vertices,
+            input_triangles,
+            input_groups,
             enabled=shell_closure,
             planar_caps=attempt_planar_caps,
+            snap_tol_mm=attempt_snap_tol,
+            selective_caps=attempt_selective,
         )
         base: dict[str, Any] = {
             "vertex_count": len(vertices),
@@ -504,19 +519,39 @@ def _emit_from_groups(
         }
         if decoded_error is not None:
             base["decoded_surfaces_error"] = decoded_error
-        if attempt_index:
+        if attempt_index == 1:
             base["rescue_no_closed_shell"] = True
-            base["rescue_initial_refusal"] = "no-closed-shell"
+            base["rescue_initial_refusal"] = first_refusal
             base["rescue_initial_detail"] = first_detail
             base["rescue_initial_triangle_count"] = len(first_triangles or ())
             caps_added = int(closure.get("shell_closure_planar_caps", 0) or 0)
             if caps_added == 0:
+                if (
+                    first_refusal == "no-closed-shell"
+                    and attempt_index + 1 < len(closure_attempts)
+                ):
+                    continue
                 # With no accepted cap the retry pool is bit-identical to
                 # the first attempt (same closure fixpoint); refuse
                 # without paying for a second fit.
                 return (
                     _refusal(
-                        "no-closed-shell",
+                        first_refusal,
+                        {**base, "detail": first_detail or "no closed manifold component"},
+                    ),
+                    first_triangles or [],
+                )
+        elif attempt_index >= 2:
+            base["rescue_no_closed_shell"] = True
+            base["rescue_selective_closure"] = True
+            base["rescue_initial_refusal"] = first_refusal
+            base["rescue_initial_detail"] = first_detail
+            base["rescue_initial_triangle_count"] = len(first_triangles or ())
+            closed_after = int(closure.get("shell_closure_closed_after", 0) or 0)
+            if closed_after == 0:
+                return (
+                    _refusal(
+                        first_refusal,
                         {**base, "detail": first_detail or "no closed manifold component"},
                     ),
                     first_triangles or [],
@@ -620,17 +655,20 @@ def _emit_from_groups(
         except Exception as exc:  # noqa: BLE001 - topology defects are refusals
             return _refusal(f"topology-failed:{type(exc).__name__}: {exc}", base), final_triangles
         if not extraction.solids:
+            refusal = classify_no_closed_shell(vertices, rewritten)
             details = "; ".join(
                 f"component {item.component_id}: {item.reason} ({item.detail})"
                 for item in extraction.excluded
             )
-            if attempt_index + 1 < len(cap_attempts):
-                first_detail = details or "no closed manifold component"
-                first_triangles = final_triangles
+            if refusal != "no-surface" and attempt_index + 1 < len(closure_attempts):
+                if attempt_index == 0:
+                    first_refusal = refusal
+                    first_detail = details or "no closed manifold component"
+                    first_triangles = final_triangles
                 continue
             return (
                 _refusal(
-                    "no-closed-shell",
+                    refusal,
                     {**base, "detail": details or "no closed manifold component"},
                 ),
                 final_triangles,
@@ -676,7 +714,7 @@ def _emit_from_groups(
                 return walls, final_triangles
         if export.refusal is None and not export.step_text:
             return _refusal("render-failed:empty-step-text", base), final_triangles
-        if extraction.excluded and export.refusal is None and attempt_index + 1 < len(cap_attempts):
+        if extraction.excluded and export.refusal is None and attempt_index == 0 and len(closure_attempts) > 1:
             capped_vertices, capped_triangles, capped_groups, closure = _apply_shell_closure(
                 vertices, triangles, groups, enabled=True, planar_caps=True
             )
@@ -900,11 +938,28 @@ def emit_exact_step(
             triangle_list = again_triangles
         else:
             export = _with_metadata(export, {"facet_repair": again.refusal or error})
-    if framed and export.refusal is not None:
+    if (
+        framed
+        and export.refusal is not None
+        and export.refusal not in ("no-surface", "flat-sheet")
+    ):
         name = header_name or "catpart_exact_solid"
-        roads = {"framed_solids": lambda: framed_solid_step(framed, vertices, groups, name)}
+        open_mesh = export.refusal == "no-closed-shell"
+        roads = {
+            "framed_solids": lambda: framed_solid_step(
+                framed, vertices, groups, name, allow_open_mesh=open_mesh
+            )
+        }
         if store_records:
-            read = functools.partial(stored_solid_step, None, vertices, groups, name, store_records)
+            read = functools.partial(
+                stored_solid_step,
+                None,
+                vertices,
+                groups,
+                name,
+                store_records,
+                allow_open_mesh=open_mesh,
+            )
             roads = {"stored_solids": read, **roads}
         first_refusal = export.refusal
         for road, write in roads.items():
