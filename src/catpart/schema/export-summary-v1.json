@@ -62,6 +62,7 @@
               "composite-multiregion-declined",
               "extended-header-geometry-declined",
               "extended-header-members-filtered",
+              "primary-members-filtered",
               "surface-members-filtered",
               "primary-loop-manifold-skip",
               "primary-loop-manifold-declined",
@@ -104,7 +105,7 @@
         },
         "tail_law": {
           "type": "string",
-          "enum": ["shipped", "overshoot", "padded"],
+          "enum": ["shipped", "overshoot", "padded", "self-named"],
           "description": "Catalog-tail law that validated the store (stage 3a #34): shipped = the pre-stage-3a window [cb, origin + dword8 + dword12); overshoot = the G1 C3 dword8-overshoot variant, read from the true catalog magic with length dword12; padded = the G1 padded-tail variant, ended at its CB__END (N4w)."
         },
         "container_name": {

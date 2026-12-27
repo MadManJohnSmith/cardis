@@ -462,6 +462,10 @@ pub struct CompositeInfo {
     /// sets the key when > 0).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extended_members_filtered: Option<usize>,
+    /// Primary repeated-vertex / zero-area member triangles filtered when
+    /// their short-marker record emits valid sibling triangles (absent when 0).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub primary_members_filtered: Option<usize>,
     /// Primary-emit seam (2026-11-18): the sliver loops skipped at the
     /// primary emission (absent when none).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2395,6 +2399,9 @@ struct Triangulation {
     /// from ACCEPTED extended records (named, never counted as
     /// degenerate: the L2 degenerate rate stays 0).
     extended_members_filtered: u32,
+    /// Primary repeated-vertex / zero-area member triangles filtered when
+    /// their short-marker record emits valid sibling triangles.
+    primary_members_filtered: u32,
     /// The T3 relaxed-family loops the strict guard accepted (#61).
     relaxed_loops_accepted: u32,
     /// The T3 relaxed-family loops the strict guard refused (#61).
@@ -2547,10 +2554,13 @@ fn triangulate(
         relist_skip,
     };
     let mut st = EmitState::default();
+    let mut primary_members_filtered = 0u32;
     for rec in records {
         if !EXPORTED_SHORT_MARKERS.contains(&rec.marker) {
             continue;
         }
+        let before_tris = st.triangles.len();
+        let before_deg = st.degenerate;
         let mut o = 0usize;
         for c in &rec.counts {
             ctx.emit(
@@ -2563,6 +2573,16 @@ fn triangulate(
                 seam_area,
             );
             o += *c as usize;
+        }
+        let rec_deg = st.degenerate - before_deg;
+        if rec_deg > 0 && st.triangles.len() > before_tris {
+            // Member-filter parity with extended headers: when a primary
+            // short-marker record emits valid sibling triangles, filter its
+            // repeated-vertex / zero-area member(s) into
+            // primary_members_filtered instead of failing the L2 degenerate
+            // gate. A record with zero valid siblings keeps its degenerate count.
+            st.degenerate = before_deg;
+            primary_members_filtered += rec_deg;
         }
     }
     // The extended family was the one emission outside a structural
@@ -2732,6 +2752,7 @@ fn triangulate(
         extended_triangles,
         extended_declined,
         extended_members_filtered,
+        primary_members_filtered,
         relaxed_loops_accepted: relaxed_accepted,
         relaxed_loops_declined: relaxed_declined,
         primary_loop_skips: st.primary_loop_skips,
@@ -3009,6 +3030,7 @@ fn decode_per_rep(
     let mut ext_triangles = 0usize;
     let mut ext_declined = 0usize;
     let mut ext_filtered = 0usize;
+    let mut primary_members_filtered = 0usize;
     // The primary-emit seam counters (per rep; summed at store level).
     let mut primary_loop_skips = 0u32;
     let mut relaxed_loops_accepted = 0u32;
@@ -3137,6 +3159,7 @@ fn decode_per_rep(
         loops_curve_entry += tri_res.loops_curve_entry;
         primary_loop_skips += tri_res.primary_loop_skips;
         primary_loop_kept += tri_res.primary_loop_kept;
+        primary_members_filtered += tri_res.primary_members_filtered as usize;
         if !tri_res.kept_loop_tris.is_empty() {
             for &(a, b, c) in &tri_res.kept_loop_tris {
                 kept_loop_tris.push((a + base as u32, b + base as u32, c + base as u32));
@@ -3237,6 +3260,7 @@ fn decode_per_rep(
         extended_header_triangles: None,
         extended_header_declined: None,
         extended_members_filtered: None,
+        primary_members_filtered: None,
         curve_entry_law: None,
         loops_curve_entry_exported: None,
         primary_loop_skips: None,
@@ -3262,6 +3286,9 @@ fn decode_per_rep(
         if ext_filtered > 0 {
             info.extended_members_filtered = Some(ext_filtered);
         }
+    }
+    if primary_members_filtered > 0 {
+        info.primary_members_filtered = Some(primary_members_filtered);
     }
     if primary_loop_skips > 0 {
         info.primary_loop_skips = Some(primary_loop_skips);
@@ -3936,6 +3963,7 @@ fn mr_emit_reps(
     let mut loops_curve_entry = 0u32;
     let mut primary_loop_skips = 0u32;
     let mut primary_loop_kept = 0u32;
+    let mut primary_members_filtered = 0usize;
     let mut relaxed_loops_accepted = 0u32;
     let mut relaxed_loops_declined = 0u32;
     let mut skipped_markers: BTreeMap<u8, u32> = BTreeMap::new();
@@ -4022,6 +4050,7 @@ fn mr_emit_reps(
         loops_curve_entry += tri_res.loops_curve_entry;
         primary_loop_skips += tri_res.primary_loop_skips;
         primary_loop_kept += tri_res.primary_loop_kept;
+        primary_members_filtered += tri_res.primary_members_filtered as usize;
         relaxed_loops_accepted += tri_res.relaxed_loops_accepted;
         relaxed_loops_declined += tri_res.relaxed_loops_declined;
         facet_candidates += n_hdrs + ext_cands;
@@ -4103,6 +4132,7 @@ fn mr_emit_reps(
         extended_header_triangles: None,
         extended_header_declined: None,
         extended_members_filtered: None,
+        primary_members_filtered: None,
         curve_entry_law: None,
         loops_curve_entry_exported: None,
         primary_loop_skips: None,
@@ -4124,6 +4154,9 @@ fn mr_emit_reps(
         if ext_filtered > 0 {
             info.extended_members_filtered = Some(ext_filtered);
         }
+    }
+    if primary_members_filtered > 0 {
+        info.primary_members_filtered = Some(primary_members_filtered);
     }
     if primary_loop_skips > 0 {
         info.primary_loop_skips = Some(primary_loop_skips);
@@ -4670,6 +4703,7 @@ fn decode_store_once(
         extended_header_triangles: None,
         extended_header_declined: None,
         extended_members_filtered: None,
+        primary_members_filtered: None,
         curve_entry_law: None,
         loops_curve_entry_exported: None,
         primary_loop_skips: None,
@@ -4695,6 +4729,9 @@ fn decode_store_once(
         if tri_res.extended_members_filtered > 0 {
             info.extended_members_filtered = Some(tri_res.extended_members_filtered as usize);
         }
+    }
+    if tri_res.primary_members_filtered > 0 {
+        info.primary_members_filtered = Some(tri_res.primary_members_filtered as usize);
     }
     if tri_res.primary_loop_skips > 0 {
         info.primary_loop_skips = Some(tri_res.primary_loop_skips);
@@ -5030,6 +5067,7 @@ fn decode_raw_array_path(
     let ext_triangles = tri_res.extended_triangles;
     let ext_declined = tri_res.extended_declined;
     let ext_filtered = tri_res.extended_members_filtered;
+    let primary_filtered = tri_res.primary_members_filtered;
     let mut skipped_markers: BTreeMap<u8, u32> = BTreeMap::new();
     for rec in &records {
         if !EXPORTED_SHORT_MARKERS.contains(&rec.marker)
@@ -5067,6 +5105,7 @@ fn decode_raw_array_path(
         extended_header_triangles: None,
         extended_header_declined: None,
         extended_members_filtered: None,
+        primary_members_filtered: None,
         curve_entry_law: None,
         loops_curve_entry_exported: None,
         primary_loop_skips: None,
@@ -5093,6 +5132,9 @@ fn decode_raw_array_path(
         if ext_filtered > 0 {
             info.extended_members_filtered = Some(ext_filtered as usize);
         }
+    }
+    if primary_filtered > 0 {
+        info.primary_members_filtered = Some(primary_filtered as usize);
     }
     if tri_res.primary_loop_skips > 0 {
         info.primary_loop_skips = Some(tri_res.primary_loop_skips);
@@ -5854,6 +5896,7 @@ fn decode_mixedwrite(
     let mut ext_triangles = 0usize;
     let mut ext_declined = 0usize;
     let mut ext_filtered = 0usize;
+    let mut primary_members_filtered = 0usize;
     // The primary-emit seam counters (per rep; summed at store level).
     let mut primary_loop_skips = 0u32;
     let mut relaxed_loops_accepted = 0u32;
@@ -5946,6 +5989,7 @@ fn decode_mixedwrite(
         loops_curve_entry += tri_res.loops_curve_entry;
         primary_loop_skips += tri_res.primary_loop_skips;
         primary_loop_kept += tri_res.primary_loop_kept;
+        primary_members_filtered += tri_res.primary_members_filtered as usize;
         if !tri_res.kept_loop_tris.is_empty() {
             for &(a, b, c) in &tri_res.kept_loop_tris {
                 kept_loop_tris.push((a + base as u32, b + base as u32, c + base as u32));
@@ -6045,6 +6089,7 @@ fn decode_mixedwrite(
         extended_header_triangles: None,
         extended_header_declined: None,
         extended_members_filtered: None,
+        primary_members_filtered: None,
         curve_entry_law: None,
         loops_curve_entry_exported: None,
         primary_loop_skips: None,
@@ -6070,6 +6115,9 @@ fn decode_mixedwrite(
         if ext_filtered > 0 {
             info.extended_members_filtered = Some(ext_filtered);
         }
+    }
+    if primary_members_filtered > 0 {
+        info.primary_members_filtered = Some(primary_members_filtered);
     }
     if primary_loop_skips > 0 {
         info.primary_loop_skips = Some(primary_loop_skips);
@@ -6543,6 +6591,7 @@ mod tests {
             extended_header_triangles: None,
             extended_header_declined: None,
             extended_members_filtered: None,
+            primary_members_filtered: None,
             primary_loop_skips: None,
             relaxed_loops_accepted: None,
             relaxed_loops_declined: None,
@@ -6636,6 +6685,7 @@ mod tests {
             extended_header_triangles: None,
             extended_header_declined: None,
             extended_members_filtered: None,
+            primary_members_filtered: None,
             primary_loop_skips: None,
             relaxed_loops_accepted: None,
             relaxed_loops_declined: None,

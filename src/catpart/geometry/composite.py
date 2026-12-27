@@ -2293,6 +2293,7 @@ def _triangulate(
     extended_triangles = 0
     primary_skips = 0
     primary_kept = 0
+    primary_filtered = 0
     guard = EdgeGuard()
     dropped = []
     # The re-listed-keep skip (Fase 3 L1, #70): with ``relist_skip`` a
@@ -2304,7 +2305,7 @@ def _triangulate(
     kept_loops = 0
     relist_forced = 0
 
-    def emit(kind, normal, loop, count_loop=True, rec_id=None):
+    def emit(kind, normal, loop, count_loop=True, rec_id=None, record_deg=None):
         nonlocal degenerate, loops_exported, loops_curve_entry
         nonlocal primary_skips, primary_kept, kept_loops, relist_forced
         if not loop:
@@ -2319,7 +2320,10 @@ def _triangulate(
             loops_exported += 1
         idxs = [written_rank[r] for r in loop]
         tris, deg = _loop_triangles(kind, idxs, points)
-        degenerate += deg
+        if record_deg is not None:
+            record_deg[0] += deg
+        else:
+            degenerate += deg
         # The primary-loop seam (2026-11-18, #34): the same incremental
         # manifold guard the weld and the extended family use, made
         # fidelity-neutral by the area rule — a refused loop is dropped
@@ -2350,10 +2354,23 @@ def _triangulate(
         if mk not in EXPORTED_SHORT_MARKERS:
             continue
         rec_id = tracker.new_face(mk, _off, normal) if track_faces else None
+        before_tris = len(triangles)
+        rec_deg = [0]
         o = 0
         for c in counts:
-            emit(mk, normal, refs[o : o + c], rec_id=rec_id)
+            emit(mk, normal, refs[o : o + c], rec_id=rec_id, record_deg=rec_deg)
             o += c
+        if rec_deg[0]:
+            # Member-filter parity with extended headers: when a primary
+            # short-marker record emits valid sibling triangles, filter its
+            # repeated-vertex / zero-area member(s) into
+            # primary_members_filtered instead of failing the L2 degenerate
+            # gate. A record with zero valid siblings still counts as
+            # degenerate (fail-closed).
+            if len(triangles) > before_tris:
+                primary_filtered += rec_deg[0]
+            else:
+                degenerate += rec_deg[0]
 
     extended_declined = 0
     extended_filtered = 0
@@ -2495,6 +2512,8 @@ def _triangulate(
         stats["primary_loop_skips"] = primary_skips
     if primary_kept:
         stats["primary_loop_kept"] = primary_kept
+    if primary_filtered:
+        stats["primary_members_filtered"] = primary_filtered
     if kept_tris:
         stats["kept_loop_tris"] = kept_tris
         stats["kept_loop_count"] = kept_loops
@@ -2956,6 +2975,7 @@ def _decode_multiregion(data, lo: int, hi: int, track_faces=False):
             for _key in (
                 "primary_loop_skips",
                 "primary_loop_kept",
+                "primary_members_filtered",
                 "relist_forced",
                 "relaxed_loops_accepted",
                 "relaxed_loops_declined",
@@ -4023,6 +4043,7 @@ def _decode_per_rep(
         for _key in (
             "primary_loop_skips",
             "primary_loop_kept",
+            "primary_members_filtered",
             "relist_forced",
             "relaxed_loops_accepted",
             "relaxed_loops_declined",
@@ -5226,6 +5247,7 @@ def _decode_mixedwrite(
         for _key in (
             "primary_loop_skips",
             "primary_loop_kept",
+            "primary_members_filtered",
             "relist_forced",
             "relaxed_loops_accepted",
             "relaxed_loops_declined",

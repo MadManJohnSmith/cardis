@@ -90,8 +90,8 @@ use super::errors::{
     UNREADABLE_FILE,
 };
 use super::{
-    composite, display, e5_planar, early_brep, face_gp, facets, grid, mesh, ply, pool, seebody_gp,
-    store, surface, unclassified,
+    composite, display, e5_planar, early_brep, face_gp, facets, framed_brep, grid, mesh, ply, pool,
+    seebody_gp, store, surface, unclassified,
 };
 
 /// The summary's schema version (twin: ``EXPORT_SCHEMA_VERSION``).
@@ -109,6 +109,7 @@ pub const WARN_CURVE_ENTRY_EXPORTED: &str = "curve-entry-loops-exported-dup-pin"
 /// The extended-header manifold-assembly decline (2026-11-18).
 pub const WARN_EXTENDED_DECLINED: &str = "extended-header-geometry-declined";
 pub const WARN_EXTENDED_FILTERED: &str = "extended-header-members-filtered";
+pub const WARN_PRIMARY_FILTERED: &str = "primary-members-filtered";
 /// The surface route's member-filter law (2026-11-22).
 pub const WARN_SURFACE_FILTERED: &str = "surface-members-filtered";
 pub const WARN_PRIMARY_SKIP: &str = "primary-loop-manifold-skip";
@@ -446,8 +447,9 @@ pub const QUALITY_DECLINED_CLASSES: [&str; 5] = [
     WARN_UNRESOLVED_FAMILY,
 ];
 /// Zero-area member filters (reported apart: no surface is lost).
-pub const QUALITY_FILTERED_CLASSES: [&str; 3] = [
+pub const QUALITY_FILTERED_CLASSES: [&str; 4] = [
     WARN_EXTENDED_FILTERED,
+    WARN_PRIMARY_FILTERED,
     WARN_SURFACE_FILTERED,
     WARN_DEGENERATE,
 ];
@@ -1321,8 +1323,12 @@ fn display_fallback(
         .map(|outcome| outcome.vertices.clone())
         .unwrap_or_default();
     let scan = display::scan_part(data, spans, &pool_vertices);
-    // No standard E5 body: early-V5 parts keep the B-rep as a b3 record chain.
-    if let Some(body) = e5_planar::decode(data).or_else(|| early_brep::decode(data)) {
+    // No standard E5 body: early-V5 parts keep the B-rep as a b3 record chain,
+    // and length-framed CATPrtCont B-rep parts (#1203) map onto E5 payloads.
+    if let Some(body) = e5_planar::decode(data)
+        .or_else(|| early_brep::decode(data))
+        .or_else(|| framed_brep::decode(data))
+    {
         return Ok(e5_planar_outcome(data, previous, scan, grid_scan, body));
     }
     if !scan.has_carriers() {
@@ -1701,6 +1707,22 @@ fn export_store_data_collect(
                 spans,
             ) {
                 return Ok(outcome);
+            }
+            if !located && first_error.is_none() {
+                // Secondary fail-closed store-recovery pass (#810): probe
+                // self-named-tail CB0001..CB__END catalogs inside valid block
+                // regions (dual-catalog / unknown-version layouts). Only adopt
+                // a recovered span when it exports cleanly; otherwise preserve
+                // the honest missing-geometry-store refusal unchanged.
+                for (ordinal, span) in store::locate_self_named_stores(data, &blocks, d8_outer)
+                    .into_iter()
+                    .enumerate()
+                {
+                    if let Ok(outcome) = export_store(data, &span, ordinal) {
+                        spans.push((span.body_lo, span.body_hi));
+                        return Ok(outcome);
+                    }
+                }
             }
             if !located && first_error.is_none() {
                 if stdcont.is_empty() {
@@ -2297,6 +2319,20 @@ fn export_composite_store(
                  manifold-assembly gate and the L2 degenerate rate \
                  stays 0 (the skips are named here, not counted as \
                  degenerate-triangles)"
+            ),
+        });
+    }
+    if let Some(filtered) = info.primary_members_filtered {
+        warnings.push(Warning {
+            class: WARN_PRIMARY_FILTERED.to_string(),
+            detail: format!(
+                "{filtered} degenerate \
+                 member triangles of primary short-marker records filtered: \
+                 a repeated-vertex or zero-area member is dropped when its \
+                 record emits valid sibling triangles (member-filter parity \
+                 with extended headers), so valid surface geometry still \
+                 emits and the L2 degenerate rate stays 0 (the skips are \
+                 named here, not counted as degenerate-triangles)"
             ),
         });
     }

@@ -65,6 +65,7 @@ from catpart.geometry import (
     e5_planar,
     face_gp,
     facets,
+    framed_brep,
     grid,
     mesh,
     pool,
@@ -87,6 +88,7 @@ WARN_CURVE_ENTRY = "curve-entry-loops-unexported"
 WARN_CURVE_ENTRY_EXPORTED = "curve-entry-loops-exported-dup-pin"
 WARN_EXTENDED_DECLINED = "extended-header-geometry-declined"
 WARN_EXTENDED_FILTERED = "extended-header-members-filtered"
+WARN_PRIMARY_FILTERED = "primary-members-filtered"
 WARN_SURFACE_FILTERED = "surface-members-filtered"
 WARN_PRIMARY_SKIP = "primary-loop-manifold-skip"
 WARN_PRIMARY_DECLINED = "primary-loop-manifold-declined"
@@ -326,6 +328,7 @@ QUALITY_DECLINED_CLASSES = (
 )
 QUALITY_FILTERED_CLASSES = (
     WARN_EXTENDED_FILTERED,
+    WARN_PRIMARY_FILTERED,
     WARN_SURFACE_FILTERED,
     WARN_DEGENERATE,
 )
@@ -585,6 +588,28 @@ def _export_store_data(
                     if first_error is None:
                         first_error = _recovered_error(exc, span, data)
                     continue
+                return result
+        if not located and first_error is None:
+            # Secondary fail-closed store-recovery pass (#810): probe
+            # self-named-tail CB0001..CB__END catalogs inside valid block
+            # regions (dual-catalog / unknown-version layouts). Only adopt a
+            # recovered span when it exports cleanly; otherwise preserve the
+            # honest missing-geometry-store refusal unchanged.
+            for ordinal, span in enumerate(
+                store.locate_self_named_stores(data, blocks, d8_outer)
+            ):
+                try:
+                    result = _export_store(
+                        data,
+                        span,
+                        ordinal,
+                        track_faces=track_faces,
+                        record_sets=record_sets,
+                    )
+                except ExportError:
+                    continue
+                if spans is not None:
+                    spans.append((span.body_lo, span.body_hi))
                 return result
         if not located and first_error is None:
             if not stdcont:
@@ -1170,6 +1195,9 @@ def _display_fallback(
     if planar_body is None:
         # Early-V5 parts keep the B-rep as a b3 record chain.
         planar_body = early_brep.decode(data)
+    if planar_body is None:
+        # Length-framed CATPrtCont B-rep records (#1203).
+        planar_body = framed_brep.decode(data)
     if planar_body is not None:
         tree = display.scan_feature_tree(data)
         summary, _, _ = _display_summary(previous, scan, tree, grid_scan)
@@ -1840,6 +1868,19 @@ def _export_composite_store(
                 "manifold-assembly gate and the L2 degenerate rate "
                 "stays 0 (the skips are named here, not counted as "
                 "degenerate-triangles)",
+            }
+        )
+    if info.get("primary_members_filtered"):
+        warnings.append(
+            {
+                "class": WARN_PRIMARY_FILTERED,
+                "detail": f"{info['primary_members_filtered']} degenerate "
+                "member triangles of primary short-marker records filtered: "
+                "a repeated-vertex or zero-area member is dropped when its "
+                "record emits valid sibling triangles (member-filter parity "
+                "with extended headers), so valid surface geometry still "
+                "emits and the L2 degenerate rate stays 0 (the skips are "
+                "named here, not counted as degenerate-triangles)",
             }
         )
     if info.get("primary_loop_skips"):
