@@ -5377,7 +5377,7 @@ def _dense_decoded_match(
         if search is None:
             return None
     _, positions = search
-    verified = _verify_decoded_positions(decoded, points, positions, tol_mm)
+    verified = _verify_decoded_positions(decoded, positions, tol_mm)
     if verified is None:
         return None
     max_mm, rms_mm = verified
@@ -5472,7 +5472,6 @@ def _new_bspline_params(decoded) -> dict[str, object]:
 
 def _verify_decoded_positions(
     decoded,
-    points: list[Point3],
     positions: dict[Point3, tuple[float, float]],
     tol_mm: float,
 ) -> tuple[float, float] | None:
@@ -5564,7 +5563,7 @@ def match_decoded_bspline_group(
             continue
         distances, positions = projected
         max_mm = _max_abs(distances)
-        verified = _verify_decoded_positions(view, points, positions, tol_mm)
+        verified = _verify_decoded_positions(view, positions, tol_mm)
         if verified is None:
             rejected.append((max_mm, view))
             continue

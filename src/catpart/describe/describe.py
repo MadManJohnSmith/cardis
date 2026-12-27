@@ -658,7 +658,7 @@ def _surface_family(entity) -> str:
     return str(entity) if entity else "unfitted"
 
 
-def _geometry_block(vertices, triangles, groups, summary) -> dict:
+def _geometry_block(vertices, groups, summary) -> dict:
     fitted_groups, surfaces = fit_all_faces(vertices, groups)
 
     families: dict[str, int] = {}
@@ -1033,7 +1033,7 @@ def _describe(data, *, path, mesh: bool, exact: bool) -> Description:
                 geometry = _guard(
                     errors,
                     "geometry",
-                    lambda: _geometry_block(vertices, triangles, groups, summary),
+                    lambda: _geometry_block(vertices, groups, summary),
                     None,
                 )
                 if geometry is None:

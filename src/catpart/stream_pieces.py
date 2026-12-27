@@ -262,7 +262,7 @@ def read_catalog(data, origin: int = 0) -> Catalog | None:
         declared_length=declared,
         entries=tuple(entries),
     )
-    _check_pieces(catalog, size)
+    _check_pieces(catalog)
     return catalog
 
 
@@ -298,7 +298,7 @@ def _stream(seq, kind, size, name, pieces, origin, limit) -> Stream:
     return Stream(seq, kind, size, name, tuple(pieces))
 
 
-def _check_pieces(catalog: Catalog, limit: int) -> None:
+def _check_pieces(catalog: Catalog) -> None:
     """No two pieces may overlap (the root entry's extent included)."""
     spans = sorted(
         (piece.start, piece.end, entry.seq)
