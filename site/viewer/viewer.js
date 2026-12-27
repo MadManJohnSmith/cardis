@@ -37,6 +37,7 @@ import {
   buildBufferGeometry,
 } from "./assembly_scene.js";
 import { AssemblyUI } from "./assembly_ui.js";
+import { attachViewportControls } from "../viewport_controls.js";
 
 const els = {
   drop: document.getElementById("drop"),
@@ -46,6 +47,8 @@ const els = {
   assemblyViewNote: document.getElementById("assembly-view-note"),
   status: document.getElementById("status"),
   canvas: document.getElementById("scene"),
+  viewportHud: document.getElementById("viewport-hud"),
+  measureReticle: document.getElementById("measure-reticle"),
   errorPanel: document.getElementById("error-panel"),
   errorClass: document.getElementById("error-class"),
   errorDetail: document.getElementById("error-detail"),
@@ -1058,6 +1061,8 @@ const viewerState = {
   assembly: null,
 };
 
+let viewportControls = null;
+let lastCanvasModelName = null;
 function publishState() {
   viewerState.curvesVisible = showCurves;
   viewerState.wireframe = showWireframe;
@@ -1067,6 +1072,10 @@ function publishState() {
   viewerState.materialPreset = materialPreset;
   viewerState.creaseAngleDeg = CREASE_ANGLE_DEG;
   viewerState.view = orbit.readout();
+  if (viewportControls && viewerState.fileName !== lastCanvasModelName) {
+    lastCanvasModelName = viewerState.fileName;
+    viewportControls.setModelName(viewerState.fileName || "");
+  }
   window.viewer = viewerState;
 }
 
@@ -2177,13 +2186,24 @@ if (fullBtn && stage && stage.requestFullscreen) {
 var measuring = false;
 var measurePoints = [];
 var measureGroup = null;
+var measureReticlePos = { x: 0.5, y: 0.5 };
 const measureBtn = document.getElementById("measure-toggle");
 const measureReadout = document.getElementById("measure-readout");
 function fmtLen(v) {
   return Number(v.toPrecision(5)).toLocaleString("en-US", { maximumFractionDigits: 6 });
 }
+function updateMeasureReticle() {
+  if (!els.measureReticle) return;
+  const visible = measuring && !els.canvas.hidden && document.activeElement === els.canvas;
+  els.measureReticle.hidden = !visible;
+  if (visible) {
+    els.measureReticle.style.left = `${(measureReticlePos.x * 100).toFixed(2)}%`;
+    els.measureReticle.style.top = `${(measureReticlePos.y * 100).toFixed(2)}%`;
+  }
+}
 function clearMeasure() {
   measurePoints = [];
+  measureReticlePos = { x: 0.5, y: 0.5 };
   if (measureGroup) {
     scene.remove(measureGroup);
     measureGroup.traverse((c) => {
@@ -2196,6 +2216,7 @@ function clearMeasure() {
     measureReadout.textContent = measuring ? "Measure: tap a first point on the model" : "";
     measureReadout.hidden = !measuring;
   }
+  updateMeasureReticle();
 }
 function drawMeasure() {
   if (measureGroup) {
@@ -2271,7 +2292,68 @@ if (measureBtn) {
     if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
     measureAt(ev);
   });
+  els.canvas.addEventListener("focus", updateMeasureReticle);
+  els.canvas.addEventListener("blur", updateMeasureReticle);
 }
+
+// Shared accessible viewport controller: canvas keyboard orbit/zoom/reset,
+// single-pointer camera HUD toolbar, dynamic aria-label, and keyboard
+// reticle picking when Measure mode is active.
+viewportControls = attachViewportControls({
+  canvas: els.canvas,
+  hudContainer: els.viewportHud,
+  orbitBy(dAz, dEl) {
+    orbit.orbitBy(-dAz, -dEl);
+    publishState();
+  },
+  zoomBy(factor) {
+    orbit.zoomBy(factor);
+    publishState();
+  },
+  resetView() {
+    orbit.setPreset("iso", currentFit(), () => publishState());
+    publishState();
+  },
+  onKeyDown(ev) {
+    if (!measuring) return false;
+    const step = ev.shiftKey ? 0.008 : 0.025;
+    switch (ev.key) {
+      case "ArrowLeft":
+        measureReticlePos.x = Math.max(0.02, measureReticlePos.x - step);
+        updateMeasureReticle();
+        return true;
+      case "ArrowRight":
+        measureReticlePos.x = Math.min(0.98, measureReticlePos.x + step);
+        updateMeasureReticle();
+        return true;
+      case "ArrowUp":
+        measureReticlePos.y = Math.max(0.02, measureReticlePos.y - step);
+        updateMeasureReticle();
+        return true;
+      case "ArrowDown":
+        measureReticlePos.y = Math.min(0.98, measureReticlePos.y + step);
+        updateMeasureReticle();
+        return true;
+      case "Enter":
+      case " ":
+      case "Spacebar": {
+        const rect = els.canvas.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          measureAt({
+            clientX: rect.left + measureReticlePos.x * rect.width,
+            clientY: rect.top + measureReticlePos.y * rect.height,
+          });
+        }
+        return true;
+      }
+      case "Escape":
+        if (measureBtn) measureBtn.click();
+        return true;
+      default:
+        return false;
+    }
+  },
+});
 
 // Copy a link that reopens this view: the same sample part or submarine,
 // the same camera angle and the same section cut. A visitor's own file

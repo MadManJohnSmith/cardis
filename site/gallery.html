@@ -43,8 +43,9 @@
 
   <div class="mesh-layout">
     <div class="mesh-stage">
-      <canvas id="stage"></canvas>
-      <div class="mesh-hint" id="mesh-hint">drag to turn · scroll to zoom</div>
+      <canvas id="stage" tabindex="0" role="img" aria-label="3D view of 3D model. Use arrow keys to rotate, plus or minus to zoom, 0 or Home to reset view, Space to pause or resume rotation."></canvas>
+      <div id="gallery-hud" class="gallery-hud"></div>
+      <div class="mesh-hint" id="mesh-hint">drag or arrows to turn · scroll or +/- to zoom · 0 to reset · Space to pause</div>
     </div>
     <div class="mesh-side">
       <div class="mesh-pick" id="mesh-pick"></div>
@@ -83,32 +84,109 @@ window.GALLERY_PLAIN = {
 <script>
 window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256,"header_dword12":7534,"ff8_at_16_24":true,"header_dword16":null,"header_dword20":null,"file_size":7790,"detected_version":"V5R21SP0HF0","kind":"part","document_name":"big-grid-demo.CATPart","containers":[{"name":"CATPrtCont","parent_name":"CATProdCont","table_id":196609,"index":1,"stream_id":1,"weight":11,"guid":"00000000000000000000000000001ae0"},{"name":"CATFeatCont","parent_name":"CATPrtCont","table_id":196609,"index":2,"stream_id":6,"weight":11,"guid":"00000000000000000000000000001ae1"},{"name":"CGMGeom","parent_name":"CATContainer","table_id":196609,"index":3,"stream_id":11,"weight":11,"guid":"00000000000000000000000000001ae2"}],"trailer":{"a":1,"registration_offset":7713,"c":231,"d":231,"e":0,"f":0,"tail_region_length":7534,"registration":{"tag":"N","company":"DASSAULT-SYSTEMES","product":"CATIA","code":"041803"}}};
 </script>
-<script>
+<script type="module">
+import { attachViewportControls, prefersReducedMotion } from "./viewport_controls.js";
+
 (function () {
   var DATA = window.GALLERY_DATA || { meshes: [] };
   var pick = document.getElementById("mesh-pick");
   var meta = document.getElementById("mesh-meta");
   var canvas = document.getElementById("stage");
+  var hudContainer = document.getElementById("gallery-hud");
   var ctx = canvas.getContext("2d");
 
-  var state = { yaw: 0.7, pitch: 0.45, zoom: 1, mesh: null, dragging: false, lx: 0, ly: 0, auto: true };
+  var reducedMotion = prefersReducedMotion();
+  var userPaused = false;
+  var rafId = null;
+  var state = { yaw: 0.7, pitch: 0.45, zoom: 1, mesh: null, dragging: false, lx: 0, ly: 0, auto: !reducedMotion };
+
+  function requestDraw() {
+    if (rafId !== null) return;
+    rafId = requestAnimationFrame(frame);
+  }
+
+  function cancelPendingDraw() {
+    if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  }
+
+  function frame() {
+    rafId = null;
+    draw();
+    if (state.auto) {
+      requestDraw();
+    }
+  }
+
+  var viewportControls = attachViewportControls({
+    canvas: canvas,
+    hudContainer: hudContainer,
+    supportsAutoRotate: true,
+    isAutoRotating: function () { return state.auto; },
+    orbitBy: function (dAz, dEl) {
+      state.yaw += dAz;
+      state.pitch = Math.max(-1.4, Math.min(1.4, state.pitch + dEl));
+      if (state.auto) {
+        state.auto = false;
+        userPaused = true;
+        viewportControls.setAutoRotateState(false);
+      }
+      requestDraw();
+    },
+    zoomBy: function (factor) {
+      if (!Number.isFinite(factor) || factor <= 0) return;
+      state.zoom = Math.max(0.3, Math.min(6, state.zoom / factor));
+      if (state.auto) {
+        state.auto = false;
+        userPaused = true;
+        viewportControls.setAutoRotateState(false);
+      }
+      requestDraw();
+    },
+    resetView: function () {
+      state.yaw = 0.7;
+      state.pitch = 0.45;
+      state.zoom = 1;
+      requestDraw();
+    },
+    toggleAutoRotate: function () {
+      state.auto = !state.auto;
+      userPaused = !state.auto;
+      if (state.auto) requestDraw();
+      else cancelPendingDraw();
+      return state.auto;
+    },
+    onReducedMotionChange: function (matches) {
+      reducedMotion = matches;
+      if (matches && state.auto) {
+        state.auto = false;
+        cancelPendingDraw();
+        viewportControls.setAutoRotateState(false);
+      }
+    },
+  });
 
   pick.innerHTML = DATA.meshes.map(function (m, i) {
     var plain = (window.GALLERY_PLAIN || {})[m.label];
-    return '<button data-i="' + i + '">' + (plain ? plain[0] : m.source) + "</button>";
+    return '<button type="button" data-i="' + i + '">' + (plain ? plain[0] : m.source) + "</button>";
   }).join("");
 
   function fmt(n) { return n.toLocaleString("en-US"); }
 
   function select(i) {
     state.mesh = DATA.meshes[i];
-    state.yaw = 0.7; state.pitch = 0.45; state.zoom = 1; state.auto = true;
+    state.yaw = 0.7; state.pitch = 0.45; state.zoom = 1;
+    state.auto = !userPaused && !reducedMotion;
+    viewportControls.setAutoRotateState(state.auto);
     pick.querySelectorAll("button").forEach(function (b, k) {
       b.classList.toggle("active", k === i);
     });
     var s = state.mesh.summary || {};
     var warn = (s.warnings || []).map(function (w) { return w.class; }).join(", ") || "none";
     var plain = (window.GALLERY_PLAIN || {})[state.mesh.label];
+    viewportControls.setModelName(plain ? plain[0] : state.mesh.source);
     meta.innerHTML =
       (plain ? "<p>" + plain[1] + "</p>" : "") +
       (plain && plain[2] ? '<p><a class="btn" href="viewer/viewer.html?sample=' + plain[2] + '">Open this file in the viewer</a></p>' : "") +
@@ -120,6 +198,7 @@ window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256
       "<pre>" + JSON.stringify(s).replace(/</g, "&lt;") + "</pre>";
     var ins = document.getElementById("inspect-json");
     if (window.INSPECT_SAMPLE) ins.textContent = JSON.stringify(window.INSPECT_SAMPLE, null, 2);
+    requestDraw();
   }
 
   pick.addEventListener("click", function (e) {
@@ -128,7 +207,12 @@ window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256
   });
 
   canvas.addEventListener("pointerdown", function (e) {
-    state.dragging = true; state.lx = e.clientX; state.ly = e.clientY; state.auto = false;
+    state.dragging = true; state.lx = e.clientX; state.ly = e.clientY;
+    if (state.auto) {
+      state.auto = false;
+      userPaused = true;
+      viewportControls.setAutoRotateState(false);
+    }
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener("pointermove", function (e) {
@@ -137,13 +221,20 @@ window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256
     state.pitch += (e.clientY - state.ly) * 0.008;
     state.pitch = Math.max(-1.4, Math.min(1.4, state.pitch));
     state.lx = e.clientX; state.ly = e.clientY;
+    requestDraw();
   });
   canvas.addEventListener("pointerup", function () { state.dragging = false; });
+  canvas.addEventListener("pointercancel", function () { state.dragging = false; });
   canvas.addEventListener("wheel", function (e) {
     e.preventDefault();
     state.zoom *= e.deltaY > 0 ? 0.92 : 1.08;
     state.zoom = Math.max(0.3, Math.min(6, state.zoom));
-    state.auto = false;
+    if (state.auto) {
+      state.auto = false;
+      userPaused = true;
+      viewportControls.setAutoRotateState(false);
+    }
+    requestDraw();
   }, { passive: false });
 
   function resize() {
@@ -152,6 +243,7 @@ window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    requestDraw();
   }
   window.addEventListener("resize", resize);
 
@@ -243,12 +335,10 @@ window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256
       ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.lineTo(C[0], C[1]);
       ctx.closePath(); ctx.fill(); ctx.stroke();
     }
-    requestAnimationFrame(draw);
   }
 
   resize();
   select(0);
-  draw();
 })();
 </script>
 </body>

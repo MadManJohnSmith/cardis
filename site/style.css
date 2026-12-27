@@ -293,7 +293,23 @@ table.road th, table.road td { padding: 11px 12px; border-bottom: 1px solid var(
 .mesh-stage { background: var(--card); border: 1px solid var(--card-edge); border-radius: 14px; overflow: hidden; }
 .mesh-stage canvas { display: block; width: 100%; height: 460px; cursor: grab; touch-action: none; }
 .mesh-stage canvas:active { cursor: grabbing; }
+.mesh-stage canvas:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: -3px; }
+.gallery-hud { padding: 10px 14px; border-top: 1px solid var(--card-edge); }
 .mesh-hint { color: var(--ink-faint); font-size: 12.5px; padding: 10px 16px; border-top: 1px solid var(--card-edge); }
+
+/* --- shared accessible 3D viewport HUD (viewport_controls.js) --- */
+.vp-hud { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
+.vp-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 34px; min-height: 34px; padding: 4px 10px; border-radius: 8px;
+  border: 1px solid var(--card-edge); background: var(--bg-soft); color: var(--ink);
+  font: 600 13px var(--sans); line-height: 1.2; cursor: pointer;
+}
+.vp-btn:hover { border-color: var(--accent-ink); }
+.vp-btn[aria-pressed="true"] { border-color: var(--accent-ink); color: var(--accent-ink); background: var(--tint-soft); }
+@media (max-width: 720px) {
+  .vp-btn { min-width: 40px; min-height: 40px; }
+}
 .mesh-side { display: flex; flex-direction: column; gap: 14px; }
 .mesh-pick { background: var(--card); border: 1px solid var(--card-edge); border-radius: 14px; padding: 10px; }
 .mesh-pick button {

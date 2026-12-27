@@ -66,7 +66,11 @@
       <p id="assembly-view-note" class="assembly-view-note" hidden>
         Showing the 756 reachable unique S42 part meshes. This view does not reconstruct repeated CATProduct occurrences or certify their placement fidelity.
       </p>
-      <canvas id="scene" class="scene" width="640" height="420" role="img" aria-label="3D view of the opened file"></canvas>
+      <div class="scene-wrap">
+        <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="3D view of the opened file. Use arrow keys to rotate, plus or minus to zoom, 0 or Home to reset view."></canvas>
+        <div id="measure-reticle" class="measure-reticle" hidden aria-hidden="true"></div>
+      </div>
+      <div id="viewport-hud" class="viewport-hud"></div>
       <div id="display-label" class="display-label" hidden>
         <span id="display-label-text" class="display-label-text"></span>
         <span class="display-label-note">decoded carriers — not a surface render</span>
@@ -105,11 +109,15 @@
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
           <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
           <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
-          <span class="dim hint">drag to orbit · wheel or pinch to zoom</span>
+          <span class="dim hint">drag or arrows to orbit · wheel, pinch, or +/- to zoom · 0 to reset</span>
       </div>
       <div id="keys-help" class="keys-help" hidden>
         <h3>Keyboard</h3>
         <dl>
+          <div><dt>Arrows</dt><dd>Orbit the model when the 3D view is focused (or move the Measure reticle)</dd></div>
+          <div><dt>+ / −</dt><dd>Zoom in or out when the 3D view is focused</dd></div>
+          <div><dt>0 / Home</dt><dd>Reset the view when the 3D view is focused</dd></div>
+          <div><dt>Enter / Space</dt><dd>Pick a point in Measure mode when the 3D view is focused</dd></div>
           <div><dt>F</dt><dd>Fit the model in view</dd></div>
           <div><dt>1 2 3 4</dt><dd>Iso, front, top, right views</dd></div>
           <div><dt>W</dt><dd>Wireframe</dd></div>
@@ -118,7 +126,7 @@
           <div><dt>M</dt><dd>Measure between two points</dd></div>
           <div><dt>?</dt><dd>Show or hide this list</dd></div>
         </dl>
-        <p class="dim">On a touch screen: one finger turns the model, two fingers zoom, and a tap on a part of an assembly selects it.</p>
+        <p class="dim">Single-pointer camera buttons sit directly below the 3D view. On a touch screen: one finger turns the model, two fingers zoom, and a tap on a part of an assembly selects it.</p>
       </div>
       <div id="error-panel" class="error-panel" role="alert" hidden>
         <div class="error-title">Decode failed — <code id="error-class"></code></div>

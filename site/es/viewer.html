@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html 8a3e7bda38d5470b">
+<meta name="cardis:translation-of" content="viewer/viewer.html 7cf3c0be3c6b2f3a">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -68,7 +68,11 @@
       <p id="assembly-view-note" class="assembly-view-note" hidden>
         Se muestran las 756 mallas de piezas únicas alcanzables del S42. Esta vista no reconstruye las repeticiones del CATProduct ni garantiza la exactitud de su posición.
       </p>
-      <canvas id="scene" class="scene" width="640" height="420" role="img" aria-label="Vista 3D del archivo abierto"></canvas>
+      <div class="scene-wrap">
+        <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="Vista 3D del archivo abierto. Usa las flechas para girar, más o menos para acercar o alejar, 0 o Inicio para restablecer la vista."></canvas>
+        <div id="measure-reticle" class="measure-reticle" hidden aria-hidden="true"></div>
+      </div>
+      <div id="viewport-hud" class="viewport-hud"></div>
       <div id="display-label" class="display-label" hidden>
         <span id="display-label-text" class="display-label-text"></span>
         <span class="display-label-note">portadores decodificados, no una superficie renderizada</span>
@@ -107,11 +111,15 @@
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
           <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
           <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
-          <span class="dim hint">arrastra para girar · rueda o pellizca para acercar</span>
+          <span class="dim hint">arrastra o usa flechas para girar · rueda, pellizco o +/- para acercar · 0 para restablecer</span>
       </div>
       <div id="keys-help" class="keys-help" hidden>
         <h3>Teclado</h3>
         <dl>
+          <div><dt>Flechas</dt><dd>Girar el modelo con la vista 3D enfocada (o mover la retícula en Medir)</dd></div>
+          <div><dt>+ / −</dt><dd>Acercar o alejar con la vista 3D enfocada</dd></div>
+          <div><dt>0 / Inicio</dt><dd>Restablecer la vista con la vista 3D enfocada</dd></div>
+          <div><dt>Enter / Espacio</dt><dd>Marcar un punto en modo Medir con la vista 3D enfocada</dd></div>
           <div><dt>F</dt><dd>Encuadrar el modelo</dd></div>
           <div><dt>1 2 3 4</dt><dd>Vistas iso, frente, arriba y derecha</dd></div>
           <div><dt>W</dt><dd>Alambre</dd></div>
@@ -120,7 +128,7 @@
           <div><dt>M</dt><dd>Medir entre dos puntos</dd></div>
           <div><dt>?</dt><dd>Mostrar u ocultar esta lista</dd></div>
         </dl>
-        <p class="dim">En pantalla táctil: un dedo gira el modelo, dos dedos acercan, y tocar una pieza de un ensamble la selecciona.</p>
+        <p class="dim">Los botones de cámara de un solo toque están justo debajo de la vista 3D. En pantalla táctil: un dedo gira el modelo, dos dedos acercan, y tocar una pieza de un ensamble la selecciona.</p>
       </div>
       <div id="error-panel" class="error-panel" role="alert" hidden>
         <div class="error-title">No se pudo decodificar:  <code id="error-class"></code></div>

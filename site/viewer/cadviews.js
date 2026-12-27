@@ -34,6 +34,18 @@ export const VIEW_NAMES = ["iso", "front", "top", "right"];
    camera jump, long enough to see the rotation (CATIA's animation). */
 export const VIEW_TRANSITION_MS = 280;
 
+/* DOM-safe check for prefers-reduced-motion: reduce. Returns false in Node. */
+export function prefersReducedMotion() {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  try {
+    return Boolean(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  } catch {
+    return false;
+  }
+}
+
 /* The framing margin — the exact constant orbit.js.frame uses (2.2x),
    so scripted checks see the same fit whichever controller is attached. */
 export const FRAME_MARGIN = 2.2;
@@ -274,6 +286,11 @@ export function reorderByComponents(triangles, labels, compCount) {
 export function createCadOrbit(camera, canvas, opts = {}) {
   const scheduleFrame = opts.scheduleFrame || defaultScheduleFrame;
   const transitionMs = opts.transitionMs === undefined ? VIEW_TRANSITION_MS : opts.transitionMs;
+  const isReducedMotion = () => {
+    if (typeof opts.reducedMotion === "function") return Boolean(opts.reducedMotion());
+    if (typeof opts.reducedMotion === "boolean") return opts.reducedMotion;
+    return prefersReducedMotion();
+  };
 
   const state = {
     mode: "part",
@@ -353,7 +370,8 @@ export function createCadOrbit(camera, canvas, opts = {}) {
     if (!transition) return;
     const tr = transition;
     tr.elapsed += tr.frameDelta();
-    const t = Math.min(tr.elapsed / transitionMs, 1);
+    const duration = tr.durationMs;
+    const t = duration <= 0 ? 1 : Math.min(tr.elapsed / duration, 1);
     const e = easeInOut(t);
     tr.q.copy(tr.q0).slerp(tr.q1, e);
     tr.target.lerpVectors(tr.target0, tr.target1, e);
@@ -383,15 +401,25 @@ export function createCadOrbit(camera, canvas, opts = {}) {
     const { dir: dir1, up: up1 } = resolvePreset(name, state.mode);
     const r1 = Math.max(fit.radius * FRAME_MARGIN, 0.01);
     const target1 = new THREE.Vector3(fit.center.x, fit.center.y, fit.center.z);
+    cancelTransition();
+    const effectiveMs = isReducedMotion() ? 0 : transitionMs;
+    if (effectiveMs <= 0) {
+      state.transitioning = false;
+      state.currentView = name;
+      rebaseFromPose(dir1, up1, target1, r1);
+      apply();
+      if (onDone) onDone();
+      return;
+    }
     const eye1 = target1.clone().addScaledVector(dir1, r1);
     const q1 = new THREE.Quaternion().setFromRotationMatrix(
       new THREE.Matrix4().lookAt(eye1, target1, up1),
     );
-    cancelTransition();
     const q0 = camera.quaternion.clone();
     const u0 = camera.up.clone().normalize();
     transition = {
       name,
+      durationMs: effectiveMs,
       q0,
       q1,
       u0,
@@ -411,6 +439,23 @@ export function createCadOrbit(camera, canvas, opts = {}) {
     state.transitioning = true;
     state.currentView = name;
     step();
+  }
+
+  /* Step-based orbit and zoom helpers for keyboard and HUD buttons. */
+  function orbitBy(dAz, dPol) {
+    cancelTransition();
+    const TWO_PI = Math.PI * 2;
+    state.az = (state.az + dAz) % TWO_PI;
+    state.pol = Math.min(Math.max(state.pol + dPol, PHI_MIN), PHI_MAX);
+    state.currentView = null;
+    apply();
+  }
+
+  function zoomBy(factor) {
+    cancelTransition();
+    if (!Number.isFinite(factor) || factor <= 0) return;
+    state.radius = Math.min(Math.max(state.radius * factor, 0.01), 1e7);
+    apply();
   }
 
   /* orbit.js-compatible surface (AssemblyScene's autoFrame and
@@ -511,6 +556,8 @@ export function createCadOrbit(camera, canvas, opts = {}) {
     update: apply,
     setMode,
     setPreset,
+    orbitBy,
+    zoomBy,
     /* The orbit pose as plain numbers, for a link that reopens this view. */
     pose() {
       const u = state.upAxis;

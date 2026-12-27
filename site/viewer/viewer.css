@@ -72,11 +72,14 @@ body { --accent: var(--link); }
 }
 .assembly-view-note[hidden] { display: none; }
 
+.scene-wrap {
+  position: relative;
+  margin-top: 14px;
+}
 .scene {
   display: block;
   width: 100%;
   height: 420px;
-  margin-top: 14px;
   border-radius: 10px;
   background: var(--bg-soft);
   border: 1px solid var(--card-edge);
@@ -84,8 +87,52 @@ body { --accent: var(--link); }
   cursor: grab;
 }
 .scene:active { cursor: grabbing; }
+.scene:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+}
 /* The hidden attribute must beat the .scene display rule. */
 .scene[hidden] { display: none; }
+
+.viewport-hud {
+  margin-top: 8px;
+}
+.viewport-hud[hidden] { display: none; }
+
+/* Keyboard Measure reticle overlay */
+.measure-reticle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(11, 11, 13, 0.85);
+}
+.measure-reticle::before,
+.measure-reticle::after {
+  content: "";
+  position: absolute;
+  background: var(--accent);
+}
+.measure-reticle::before {
+  left: 50%;
+  top: -5px;
+  bottom: -5px;
+  width: 2px;
+  transform: translateX(-50%);
+}
+.measure-reticle::after {
+  top: 50%;
+  left: -5px;
+  right: -5px;
+  height: 2px;
+  transform: translateY(-50%);
+}
+.measure-reticle[hidden] { display: none; }
 
 .statusline { margin-top: 10px; font-size: 13.5px; }
 
