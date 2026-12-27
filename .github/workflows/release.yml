@@ -18,17 +18,13 @@ permissions:
   contents: read
 
 jobs:
-  release:
-    name: build, check and publish to PyPI
+  build:
+    name: build and check distributions
     runs-on: ubuntu-latest
-    environment:
-      name: pypi
-      url: https://pypi.org/project/cardis/
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
@@ -48,4 +44,27 @@ jobs:
         run: |
           python -m venv /tmp/clean && /tmp/clean/bin/pip install dist/*.whl
           /tmp/clean/bin/cardis-inspect --help && /tmp/clean/bin/catpart-inspect --help
+      - name: Upload distribution artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pypi-dist
+          path: dist/*
+          if-no-files-found: error
+
+  # The only job with id-token: write: it runs no code of the repository.
+  publish:
+    name: publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/cardis/
+    permissions:
+      id-token: write
+    steps:
+      - name: Download distribution artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: pypi-dist
+          path: dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
