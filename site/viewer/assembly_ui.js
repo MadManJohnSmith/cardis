@@ -76,6 +76,66 @@ export const BADGE_CONFIG = {
   },
 };
 
+export const DEFAULT_FLAT_PREVIEW_NOTE =
+  "Repeated CATProduct occurrences and placement transforms are not reconstructed in this preview.";
+
+/**
+ * Returns true when an assembly document represents a flat world-space mesh preview
+ * rather than a decoded CATProduct placement hierarchy.
+ *
+ * @param {Object|null|undefined} doc
+ * @returns {boolean}
+ */
+export function isFlatPreviewDocument(doc) {
+  if (!doc || typeof doc !== "object") return false;
+  return (
+    doc.flat_preview === true ||
+    doc.schema === "catpart-viewer-flat-assembly-v1" ||
+    doc.coordinate_frame === "mesh-assembly-world"
+  );
+}
+
+/**
+ * Normalizes a flat assembly manifest (e.g. assets/s42/assembly.json) into a document
+ * shape consumed by AssemblyUI.setAssembly without implying certified CATProduct
+ * placement transforms.
+ *
+ * @param {Object|null|undefined} manifest
+ * @returns {Object|null}
+ */
+export function normalizeFlatAssemblyDocument(manifest) {
+  if (!manifest || !Array.isArray(manifest.instances)) return null;
+  const title =
+    (typeof manifest.title === "string" && manifest.title.trim()) ||
+    (typeof manifest.product_name === "string" && manifest.product_name.trim()) ||
+    (typeof manifest.source_product === "string" && manifest.source_product.trim()) ||
+    "Flat assembly preview";
+  const previewNote =
+    typeof manifest.preview_note === "string" && manifest.preview_note.trim()
+      ? manifest.preview_note.trim()
+      : DEFAULT_FLAT_PREVIEW_NOTE;
+
+  return {
+    product_name: title,
+    title,
+    schema: manifest.schema || "catpart-viewer-flat-assembly-v1",
+    coordinate_frame: manifest.coordinate_frame || "mesh-assembly-world",
+    source_product: manifest.source_product || null,
+    preview_note: previewNote,
+    flat_preview: true,
+    instances: manifest.instances.map((inst) => ({
+      instance_name: String(inst.instance_name),
+      part_number: String(inst.part_number || inst.instance_name),
+      placement_status: inst.placement_status || STATUS_IDENTITY,
+      transform: Array.isArray(inst.transform) ? [...inst.transform] : null,
+      vertex_count: Number.isFinite(inst.vertex_count) ? inst.vertex_count : null,
+      triangle_count: Number.isFinite(inst.triangle_count) ? inst.triangle_count : null,
+      flat_preview: true,
+      preview_note: previewNote,
+    })),
+  };
+}
+
 // --- 2. SVG Icon Templates ---------------------------------------------------
 
 export const SVG_ICONS = {
@@ -282,6 +342,14 @@ export function renderTransformTableHtml(transform, status, options = {}) {
  */
 export function renderSummaryBarHtml(counts = {}) {
   const total = Number(counts.total || 0);
+  if (counts.flatPreview) {
+    return `
+    <div class="summary-chip summary-flat-preview" title="Flat mesh preview (world-space geometry)">
+      <span class="chip-val">${total}</span>
+      <span class="chip-label">part${total === 1 ? "" : "s"} · Flat mesh preview</span>
+    </div>
+  `;
+  }
   const placed = Number(counts.placed || 0);
   const identity = Number(counts.identity || 0);
   const unresolved = Number(counts.unresolved || 0);
@@ -322,6 +390,22 @@ export function renderRootRowHtml(rootInfo = {}, counts = {}) {
   const name = rootInfo.name || "Assembly Root";
   const ver = rootInfo.detectedVersion ? ` (${escapeHtml(rootInfo.detectedVersion)})` : "";
   const total = Number(counts.total || 0);
+  const flatPreview = Boolean(rootInfo.flatPreview || counts.flatPreview);
+  if (flatPreview) {
+    return `
+    <div class="tree-root-row" data-root-name="${escapeHtml(name)}">
+      <div class="root-info">
+        <div class="root-title">
+          <span class="root-icon">${SVG_ICONS.assembly}</span>
+          <strong class="root-name">${escapeHtml(name)}</strong>
+        </div>
+        <div class="root-counts dim">
+          <span>${total} part${total === 1 ? "" : "s"} · Flat mesh preview</span>
+        </div>
+      </div>
+    </div>
+  `;
+  }
   const placed = Number(counts.placed || 0);
   const identity = Number(counts.identity || 0);
   const unresolved = Number(counts.unresolved || 0);
@@ -380,6 +464,11 @@ export function renderTreeNodeHtml(instance, options = {}) {
   const selectedClass = isSelected ? " selected" : "";
   const isolatedClass = isIsolated ? " is-isolated" : "";
   const hiddenClass = !isVisible && !isUnresolved ? " is-hidden" : "";
+  const flatPreview = Boolean(options.flatPreview || instance.flat_preview);
+  const showPartNumber = !flatPreview || (pn && pn !== name);
+  const badgeHtml = flatPreview && !isUnresolved
+    ? `<span class="status-badge badge-mesh pill" title="Flat world-space mesh preview" data-status="mesh">Mesh</span>`
+    : renderBadgeHtml(normStatus);
 
   return `
     <li class="tree-node status-${normStatus}${selectedClass}" data-instance-id="${escapeHtml(name)}" data-part-number="${escapeHtml(pn)}" data-status="${normStatus}">
@@ -392,9 +481,9 @@ export function renderTreeNodeHtml(instance, options = {}) {
         </button>
         <button class="node-select-btn" type="button" data-instance-id="${escapeHtml(name)}">
           <span class="inst-name">${escapeHtml(name)}</span>
-          <span class="part-number dim">(${escapeHtml(pn)})</span>
+          ${showPartNumber ? `<span class="part-number dim">(${escapeHtml(pn)})</span>` : ""}
         </button>
-        ${renderBadgeHtml(normStatus)}
+        ${badgeHtml}
       </div>
     </li>
   `;
@@ -419,6 +508,43 @@ export function renderInspectorHtml(instance, options = {}) {
   const name = instance.instance_name || "Unknown Instance";
   const pn = instance.part_number || "—";
   const normStatus = normalizeStatus(instance.placement_status);
+  const flatPreview = Boolean(options.flatPreview || instance.flat_preview);
+
+  if (flatPreview) {
+    const hasCounts =
+      Number.isFinite(instance.vertex_count) && Number.isFinite(instance.triangle_count);
+    const geomText = hasCounts
+      ? `${Number(instance.vertex_count).toLocaleString("en-US")} vertices · ${Number(instance.triangle_count).toLocaleString("en-US")} triangles`
+      : null;
+    const note = instance.preview_note || options.previewNote || DEFAULT_FLAT_PREVIEW_NOTE;
+    return `
+    <div class="inspector-content" data-instance-id="${escapeHtml(name)}">
+      <div class="inspector-header">
+        <h3 class="inspector-title">${escapeHtml(name)}</h3>
+        <span class="status-badge badge-mesh pill" title="Flat world-space mesh preview" data-status="mesh">Mesh</span>
+      </div>
+      <div class="inspector-kv">
+        <div class="kv-row">
+          <span class="kv-key">Part Number</span>
+          <span class="kv-val"><code>${escapeHtml(pn)}</code></span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Mode</span>
+          <span class="kv-val">Flat mesh preview (world-space geometry)</span>
+        </div>
+        ${geomText ? `
+        <div class="kv-row">
+          <span class="kv-key">Geometry</span>
+          <span class="kv-val"><code>${escapeHtml(geomText)}</code></span>
+        </div>` : ""}
+      </div>
+      <div class="inspector-notice flat-preview-notice">
+        <p>${escapeHtml(note)}</p>
+      </div>
+    </div>
+  `;
+  }
+
   const rule = instance.pairing_rule || "triple";
   const tag = instance.object_tag !== undefined && instance.object_tag !== null
     ? `0x${instance.object_tag.toString(16)} (${instance.object_tag})`
@@ -875,14 +1001,20 @@ export function createRootRowElement(rootInfo = {}, counts = {}, doc = null) {
   const countsEl = d.createElement("div");
   countsEl.className = "root-counts dim";
 
-  const totalSpan = d.createElement("span");
-  totalSpan.textContent = `${total} instance${total === 1 ? "" : "s"} `;
-  countsEl.appendChild(totalSpan);
+  if (rootInfo.flatPreview || counts.flatPreview) {
+    const summarySpan = d.createElement("span");
+    summarySpan.textContent = `${total} part${total === 1 ? "" : "s"} · Flat mesh preview`;
+    countsEl.appendChild(summarySpan);
+  } else {
+    const totalSpan = d.createElement("span");
+    totalSpan.textContent = `${total} instance${total === 1 ? "" : "s"} `;
+    countsEl.appendChild(totalSpan);
 
-  const breakdownSpan = d.createElement("span");
-  breakdownSpan.className = "count-breakdown";
-  breakdownSpan.textContent = `(${placed} placed, ${identity} identity, ${unresolved} unresolved, ${undecodable} undecodable)`;
-  countsEl.appendChild(breakdownSpan);
+    const breakdownSpan = d.createElement("span");
+    breakdownSpan.className = "count-breakdown";
+    breakdownSpan.textContent = `(${placed} placed, ${identity} identity, ${unresolved} unresolved, ${undecodable} undecodable)`;
+    countsEl.appendChild(breakdownSpan);
+  }
 
   info.appendChild(countsEl);
   rootRow.appendChild(info);
@@ -960,16 +1092,28 @@ export function createTreeNodeElement(instance, options = {}, doc = null) {
   nameSpan.textContent = name;
   selBtn.appendChild(nameSpan);
 
-  const pnSpan = d.createElement("span");
-  pnSpan.className = "part-number dim";
-  pnSpan.textContent = `(${pn})`;
-  selBtn.appendChild(pnSpan);
+  const flatPreview = Boolean(options.flatPreview || instance.flat_preview);
+  if (!flatPreview || (pn && pn !== name)) {
+    const pnSpan = d.createElement("span");
+    pnSpan.className = "part-number dim";
+    pnSpan.textContent = `(${pn})`;
+    selBtn.appendChild(pnSpan);
+  }
 
   row.appendChild(selBtn);
 
   // Status Badge element
-  const badgeEl = createBadgeElement(normStatus, options, d);
-  row.appendChild(badgeEl);
+  if (flatPreview && !isUnresolved) {
+    const meshBadge = d.createElement("span");
+    meshBadge.className = "status-badge badge-mesh pill";
+    meshBadge.title = "Flat world-space mesh preview";
+    meshBadge.setAttribute("data-status", "mesh");
+    meshBadge.textContent = "Mesh";
+    row.appendChild(meshBadge);
+  } else {
+    const badgeEl = createBadgeElement(normStatus, options, d);
+    row.appendChild(badgeEl);
+  }
 
   li.appendChild(row);
   return li;
@@ -1089,6 +1233,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   const name = instance.instance_name || "Unknown Instance";
   const pn = instance.part_number || "—";
   const normStatus = normalizeStatus(instance.placement_status);
+  const flatPreview = Boolean(options.flatPreview || instance.flat_preview);
   const rule = instance.pairing_rule || "triple";
   const tag = instance.object_tag !== undefined && instance.object_tag !== null
     ? `0x${instance.object_tag.toString(16)} (${instance.object_tag})`
@@ -1106,7 +1251,16 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   title.className = "inspector-title";
   title.textContent = name;
   header.appendChild(title);
-  header.appendChild(createBadgeElement(normStatus, {}, d));
+  if (flatPreview) {
+    const meshBadge = d.createElement("span");
+    meshBadge.className = "status-badge badge-mesh pill";
+    meshBadge.title = "Flat world-space mesh preview";
+    meshBadge.setAttribute("data-status", "mesh");
+    meshBadge.textContent = "Mesh";
+    header.appendChild(meshBadge);
+  } else {
+    header.appendChild(createBadgeElement(normStatus, {}, d));
+  }
   content.appendChild(header);
 
   // Key-value grid
@@ -1131,6 +1285,27 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     row.appendChild(keyEl);
     row.appendChild(valEl);
     kv.appendChild(row);
+  }
+
+  if (flatPreview) {
+    addKvRow("Part Number", pn, true);
+    addKvRow("Mode", "Flat mesh preview (world-space geometry)", false);
+    if (Number.isFinite(instance.vertex_count) && Number.isFinite(instance.triangle_count)) {
+      const vStr = Number(instance.vertex_count).toLocaleString("en-US");
+      const tStr = Number(instance.triangle_count).toLocaleString("en-US");
+      addKvRow("Geometry", `${vStr} vertices · ${tStr} triangles`, true);
+    }
+    content.appendChild(kv);
+
+    const notice = d.createElement("div");
+    notice.className = "inspector-notice flat-preview-notice";
+    const p = d.createElement("p");
+    p.textContent = instance.preview_note || options.previewNote || DEFAULT_FLAT_PREVIEW_NOTE;
+    notice.appendChild(p);
+    content.appendChild(notice);
+
+    container.appendChild(content);
+    return container;
   }
 
   addKvRow("Part Number", pn, true);
@@ -1232,6 +1407,22 @@ export function createSummaryBarElement(counts = {}, doc = null) {
   bar.className = "assembly-summary-bar";
 
   const total = Number(counts.total || 0);
+  if (counts.flatPreview) {
+    const chip = d.createElement("div");
+    chip.className = "summary-chip summary-flat-preview";
+    chip.title = "Flat mesh preview (world-space geometry)";
+    const v = d.createElement("span");
+    v.className = "chip-val";
+    v.textContent = String(total);
+    const l = d.createElement("span");
+    l.className = "chip-label";
+    l.textContent = `part${total === 1 ? "" : "s"} · Flat mesh preview`;
+    chip.appendChild(v);
+    chip.appendChild(l);
+    bar.appendChild(chip);
+    return bar;
+  }
+
   const placed = Number(counts.placed || 0);
   const identity = Number(counts.identity || 0);
   const unresolved = Number(counts.unresolved || 0);
@@ -1312,8 +1503,14 @@ export class AssemblyUI {
     /** @type {Object|null} Active ProductStructureDocument */
     this.currentDocument = null;
 
+    /** @type {boolean} Whether the active document is a flat mesh preview */
+    this.isFlatPreview = false;
+
     /** @type {Map<string, Object>} instanceName -> ProductInstanceRecord */
     this.instanceMap = new Map();
+
+    /** @type {Map<string, any>} instanceName -> <li> DOM element for O(1) updates */
+    this.nodeMap = new Map();
 
     /** @type {Map<string, boolean>} instanceName -> isVisible */
     this.visibilityMap = new Map();
@@ -1374,9 +1571,11 @@ export class AssemblyUI {
     }
 
     this.currentDocument = productDoc;
+    this.isFlatPreview = Boolean(options.flatPreview) || isFlatPreviewDocument(productDoc);
     if (catalog) this.catalog = catalog;
 
     this.instanceMap.clear();
+    this.nodeMap.clear();
     this.visibilityMap.clear();
     this.isolatedInstanceId = null;
     this.selectedInstanceId = null;
@@ -1422,6 +1621,7 @@ export class AssemblyUI {
       identity: identityCount,
       unresolved: unresolvedCount,
       undecodable: undecodableCount,
+      flatPreview: this.isFlatPreview,
     };
 
     // 1. Render Summary Bar
@@ -1429,13 +1629,29 @@ export class AssemblyUI {
 
     // 2. Render Tree View
     const rootInfo = {
-      name: productDoc.product_name || "Assembly Root",
+      name: productDoc.product_name || productDoc.title || "Assembly Root",
       detectedVersion: productDoc.detected_version || null,
+      flatPreview: this.isFlatPreview,
     };
     this.renderTree(Array.from(this.instanceMap.values()), rootInfo, counts);
 
     // 3. Setup Toolbar Controls (Exploded View slider)
-    this.setupToolbar();
+    // Flat world-space mesh previews have baked identity transforms: hide the
+    // Explode toolbar rather than showing an empty or non-functional slider.
+    if (this.isFlatPreview) {
+      this.explodedScale = 0.0;
+      if (this.toolbarContainer) {
+        this.toolbarContainer.replaceChildren();
+        this.toolbarContainer.hidden = true;
+      }
+      this.sliderInputEl = null;
+      this.sliderValEl = null;
+    } else {
+      if (this.toolbarContainer) {
+        this.toolbarContainer.hidden = false;
+      }
+      this.setupToolbar();
+    }
 
     // 4. Clear or reset Inspector to idle state
     this.clearInspector();
@@ -1468,6 +1684,7 @@ export class AssemblyUI {
     if (!this.treeContainer) return;
 
     this.treeContainer.replaceChildren();
+    this.nodeMap.clear();
 
     // 1. Create root product container row
     const rootEl = createRootRowElement(rootInfo, counts, this.doc);
@@ -1479,6 +1696,8 @@ export class AssemblyUI {
     ul.setAttribute("role", "tree");
     this.treeListEl = ul;
 
+    const flatPreview = Boolean(rootInfo.flatPreview || counts.flatPreview || this.isFlatPreview);
+
     for (const inst of instances) {
       const name = inst.instance_name;
       const isVis = this.visibilityMap.get(name) !== false;
@@ -1489,10 +1708,12 @@ export class AssemblyUI {
         visible: isVis,
         isolated: isIso,
         selected: isSel,
+        flatPreview,
       }, this.doc);
 
       // Bind node interactions
       this._bindTreeNodeEvents(li, inst);
+      this.nodeMap.set(name, li);
       ul.appendChild(li);
     }
 
@@ -1552,10 +1773,18 @@ export class AssemblyUI {
     const record = this.instanceMap.get(instanceId);
     if (!record) return null;
 
+    const prevId = this.selectedInstanceId;
     this.selectedInstanceId = instanceId;
 
-    // Update tree node visual selection state
-    if (this.treeListEl) {
+    // Update tree node visual selection state in O(1) via nodeMap
+    if (this.nodeMap.size > 0) {
+      if (prevId && prevId !== instanceId) {
+        const prevNode = this.nodeMap.get(prevId);
+        if (prevNode) prevNode.classList.remove("selected");
+      }
+      const nextNode = this.nodeMap.get(instanceId);
+      if (nextNode) nextNode.classList.add("selected");
+    } else if (this.treeListEl) {
       const allNodes = this.treeListEl.querySelectorAll(".tree-node");
       for (const node of allNodes) {
         if (node.getAttribute("data-instance-id") === instanceId) {
@@ -1592,7 +1821,11 @@ export class AssemblyUI {
    * @returns {any}
    */
   getSelectedNodeElement() {
-    if (!this.treeListEl || !this.selectedInstanceId) return null;
+    if (!this.selectedInstanceId) return null;
+    if (this.nodeMap.has(this.selectedInstanceId)) {
+      return this.nodeMap.get(this.selectedInstanceId);
+    }
+    if (!this.treeListEl) return null;
     return this.treeListEl.querySelector(`[data-instance-id="${this.selectedInstanceId}"]`);
   }
 
@@ -1612,7 +1845,13 @@ export class AssemblyUI {
    */
   renderInspector(record) {
     if (!this.inspectorContainer) return;
-    this.inspectorContainer.replaceChildren(createInspectorElement(record, {}, this.doc));
+    const opts = this.isFlatPreview
+      ? {
+          flatPreview: true,
+          previewNote: (this.currentDocument && this.currentDocument.preview_note) || DEFAULT_FLAT_PREVIEW_NOTE,
+        }
+      : {};
+    this.inspectorContainer.replaceChildren(createInspectorElement(record, opts, this.doc));
   }
 
   /**
@@ -1648,19 +1887,18 @@ export class AssemblyUI {
       this.scene.setInstanceVisibility(instanceId, isVis);
     }
 
-    // Update tree node button UI
-    if (this.treeListEl) {
-      const node = this.treeListEl.querySelector(`[data-instance-id="${instanceId}"]`);
-      if (node) {
-        const btn = node.querySelector(".inst-vis-toggle");
-        if (btn) {
-          btn.innerHTML = isVis ? SVG_ICONS.eyeOpen : SVG_ICONS.eyeClosed;
-          btn.title = isVis ? "Hide instance" : "Show instance";
-          if (isVis) {
-            btn.classList.remove("is-hidden");
-          } else {
-            btn.classList.add("is-hidden");
-          }
+    // Update tree node button UI in O(1) via nodeMap
+    const node = this.nodeMap.get(instanceId) ||
+      (this.treeListEl ? this.treeListEl.querySelector(`[data-instance-id="${instanceId}"]`) : null);
+    if (node) {
+      const btn = node.querySelector(".inst-vis-toggle");
+      if (btn) {
+        btn.innerHTML = isVis ? SVG_ICONS.eyeOpen : SVG_ICONS.eyeClosed;
+        btn.title = isVis ? "Hide instance" : "Show instance";
+        if (isVis) {
+          btn.classList.remove("is-hidden");
+        } else {
+          btn.classList.add("is-hidden");
         }
       }
     }
@@ -1706,11 +1944,12 @@ export class AssemblyUI {
    * @returns {string|null} Currently isolated instance ID (or null if restored)
    */
   isolateInstance(instanceId) {
+    const prevIsolatedId = this.isolatedInstanceId;
     if (!instanceId || this.isolatedInstanceId === instanceId) {
       // Restore all instances
       this.isolatedInstanceId = null;
       for (const [id, rec] of this.instanceMap) {
-        if (rec.placement_status !== STATUS_UNRESOLVED) {
+        if (rec.placement_status !== STATUS_UNRESOLVED && this.visibilityMap.get(id) === false) {
           this.setInstanceVisibility(id, true);
         }
       }
@@ -1718,10 +1957,9 @@ export class AssemblyUI {
       // Isolate target
       this.isolatedInstanceId = instanceId;
       for (const [id, rec] of this.instanceMap) {
-        if (id === instanceId) {
-          this.setInstanceVisibility(id, true);
-        } else {
-          this.setInstanceVisibility(id, false);
+        const targetVis = id === instanceId;
+        if (rec.placement_status !== STATUS_UNRESOLVED && (this.visibilityMap.get(id) !== false) !== targetVis) {
+          this.setInstanceVisibility(id, targetVis);
         }
       }
     }
@@ -1731,8 +1969,25 @@ export class AssemblyUI {
       this.scene.isolateInstance(this.isolatedInstanceId);
     }
 
-    // Update tree node isolate button UI
-    if (this.treeListEl) {
+    // Update tree node isolate button UI in O(1) via nodeMap
+    if (this.nodeMap.size > 0) {
+      if (prevIsolatedId && prevIsolatedId !== this.isolatedInstanceId) {
+        const prevNode = this.nodeMap.get(prevIsolatedId);
+        const prevBtn = prevNode && prevNode.querySelector(".inst-isolate-btn");
+        if (prevBtn) {
+          prevBtn.classList.remove("is-isolated");
+          prevBtn.title = "Isolate instance";
+        }
+      }
+      if (this.isolatedInstanceId) {
+        const nextNode = this.nodeMap.get(this.isolatedInstanceId);
+        const nextBtn = nextNode && nextNode.querySelector(".inst-isolate-btn");
+        if (nextBtn) {
+          nextBtn.classList.add("is-isolated");
+          nextBtn.title = "Restore all instances";
+        }
+      }
+    } else if (this.treeListEl) {
       const allBtns = this.treeListEl.querySelectorAll(".inst-isolate-btn");
       for (const btn of allBtns) {
         const id = btn.getAttribute("data-instance-id");
@@ -1911,7 +2166,9 @@ export class AssemblyUI {
    */
   clear() {
     this.currentDocument = null;
+    this.isFlatPreview = false;
     this.instanceMap.clear();
+    this.nodeMap.clear();
     this.visibilityMap.clear();
     this.isolatedInstanceId = null;
     this.selectedInstanceId = null;

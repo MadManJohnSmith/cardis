@@ -72,6 +72,14 @@
     [/^Turn on hardware acceleration in the browser's settings, or open this page in another browser\.$/, "Activa la aceleración por hardware en la configuración del navegador o abre esta página en otro navegador."],
     [/^Full screen$/, "Pantalla completa"], [/^Exit full screen$/, "Salir de pantalla completa"],
     [/^(\d[\d,]*) of (\d[\d,]*)$/, "$1 de $2"],
+    [/^(\d[\d,]*) parts · Flat mesh preview$/, "$1 piezas · Vista previa de malla plana"],
+    [/^part · Flat mesh preview$/, "pieza · Vista previa de malla plana"],
+    [/^parts · Flat mesh preview$/, "piezas · Vista previa de malla plana"],
+    [/^(\d[\d,]*) parts$/, "$1 piezas"],
+    [/^Flat mesh preview \(world-space geometry\)$/, "Vista previa de malla plana (geometría en coordenadas globales)"],
+    [/^Repeated CATProduct occurrences and placement transforms are not reconstructed in this preview\.$/, "Las ocurrencias repetidas de CATProduct y las transformaciones de posición no se reconstruyen en esta vista previa."],
+    [/^Mode$/, "Modo"],
+    [/^Geometry$/, "Geometría"],
     [/^You can report it on GitHub with the error name above; the file itself is not needed\.$/, "Puedes reportarlo en GitHub con el nombre del error de arriba; no hace falta compartir el archivo."],
   ];
   function tr(text) {

@@ -36,7 +36,7 @@ import {
   STATUS_UNDECODABLE,
   buildBufferGeometry,
 } from "./assembly_scene.js";
-import { AssemblyUI } from "./assembly_ui.js";
+import { AssemblyUI, normalizeFlatAssemblyDocument } from "./assembly_ui.js";
 
 const els = {
   drop: document.getElementById("drop"),
@@ -256,6 +256,10 @@ function clearScene() {
     els.featureDetail.textContent = "";
   }
   if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
+  const searchEl = document.getElementById("assembly-search");
+  if (searchEl) searchEl.value = "";
+  const searchCountEl = document.getElementById("assembly-search-count");
+  if (searchCountEl) searchCountEl.textContent = "";
   if (typeof clearMeasure === "function") clearMeasure();
   shareSource = null;
 }
@@ -1241,6 +1245,7 @@ async function loadFlatAssemblyFromQuery() {
   const catalog = { resolvePart: (name) => entries.get(name) || null };
 
   setUIMode("assembly");
+  if (els.explodedToolbar) els.explodedToolbar.hidden = true;
   els.drop.classList.add("compact");
   clearGate();
   clearError();
@@ -1280,6 +1285,11 @@ async function loadFlatAssemblyFromQuery() {
   if (captureMode) {
     assemblyScene.setEdges(false);
     showEdges = false;
+  }
+  const assemblyDoc = normalizeFlatAssemblyDocument(manifest);
+  if (assemblyDoc) {
+    assemblyUI.setAssembly(assemblyDoc, catalog);
+    assemblyUI.setProductList([]);
   }
   const sphereData = assemblyScene.computeBoundingSphere("world");
   orbit.setPreset(captureMode ? "front" : "iso", {
@@ -2061,12 +2071,18 @@ function filterTree() {
     li.hidden = !hit;
     if (hit) shown += 1;
   });
-  searchCount.textContent = q ? `${shown} of ${items.length}` : "";
+  if (searchCount) {
+    searchCount.textContent = q
+      ? `${shown} of ${items.length}`
+      : items.length > 0
+      ? `${items.length} part${items.length === 1 ? "" : "s"}`
+      : "";
+  }
 }
 if (searchInput) {
   searchInput.addEventListener("input", filterTree);
-  // A new tree (another product or file) re-applies the current filter.
-  new MutationObserver(() => { if (searchInput.value) filterTree(); })
+  // A new tree (another product or file) re-applies the current filter and part count.
+  new MutationObserver(() => { filterTree(); })
     .observe(els.assemblyTreeContainer, { childList: true });
 }
 
