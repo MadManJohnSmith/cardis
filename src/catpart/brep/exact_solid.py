@@ -66,11 +66,13 @@ from typing import Any, Iterator, Mapping, Sequence
 try:  # pragma: no cover - exercised by the merged tree, not in isolation
     from catpart.brep.exact_types import (  # type: ignore[import-not-found]
         ALLOWED_ENTITIES,
+        MAX_CHORD_VOLUME_TOL_REL,
         ExactStepExport,
         FaceGroup,
         FaceSurface,
     )
 except ImportError:  # pragma: no cover - the fallback is the isolated path
+    MAX_CHORD_VOLUME_TOL_REL = 0.25
     ALLOWED_ENTITIES = frozenset(
         {
             "PLANE",
@@ -7303,8 +7305,8 @@ def _chord_volume_tolerance(
     if not has_curved:
         return 1e-6
     if mesh_volume <= 0.0:
-        return max(1e-4, bound)
-    return max(1e-4, 2.0 * bound / mesh_volume)
+        return min(MAX_CHORD_VOLUME_TOL_REL, max(1e-4, bound))
+    return min(MAX_CHORD_VOLUME_TOL_REL, max(1e-4, 2.0 * bound / mesh_volume))
 
 
 #: A planar face group whose triangle normals leave this half-angle from

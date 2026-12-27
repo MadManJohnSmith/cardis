@@ -84,6 +84,10 @@ MAX_VERTEX_DIST_MM = 1e-3  # metric-constant: ADR-0006
 #: Rule 3: relative volume tolerance for all-planar solids.
 PLANE_VOLUME_TOL_REL = 1e-6  # metric-constant: ADR-0006
 
+#: Rule 3: upper ceiling on the declared chord-height relative volume tolerance.
+#: A tolerance >= 1.0 is vacuous; calibrated on Dev where max valid error is 0.222.
+MAX_CHORD_VOLUME_TOL_REL = 0.25  # metric-constant: ADR-0006
+
 #: ``ADVANCED_FACE`` provenance name.  The id and the numeric tokens are
 #: ASCII-only and the pattern is anchored with ``\Z`` (not ``$``, which
 #: also matches before a trailing newline).  The tokens themselves are
@@ -1831,12 +1835,27 @@ def validate_exact_step(
         and volume_mm3 is not None
         and volume_mm3 > 0
         and all(v > 0 for v in per_solid)
+        and "BRepCheck_UnorientableShape" not in statuses
     )
 
     # Rule 3 thresholds: exact planar tolerance for all-planar solids,
-    # declared chord tolerance when any curved surface is present.
+    # declared chord tolerance (capped at MAX_CHORD_VOLUME_TOL_REL) when
+    # any curved surface is present.  Non-finite, non-positive, or >= 1.0
+    # declared tolerances fail closed.
     all_planar = set(rule1.by_surface) <= {"PLANE"}
-    volume_tol = PLANE_VOLUME_TOL_REL if all_planar else chord_tol
+    volume_tol: float | None
+    if all_planar:
+        volume_tol = PLANE_VOLUME_TOL_REL
+    elif (
+        isinstance(chord_tol, bool)
+        or not isinstance(chord_tol, (int, float))
+        or not math.isfinite(chord_tol)
+        or chord_tol <= 0.0
+        or chord_tol >= 1.0
+    ):
+        volume_tol = None
+    else:
+        volume_tol = min(float(chord_tol), MAX_CHORD_VOLUME_TOL_REL)
     mesh_volume = resp.get("mesh_volume_mm3")
     max_dist = resp.get("max_vertex_dist_mm")
 
@@ -1853,7 +1872,8 @@ def validate_exact_step(
     rel_volume_err = None
     if require_volume:
         if (
-            mesh_volume is None
+            volume_tol is None
+            or mesh_volume is None
             or not math.isfinite(mesh_volume)
             or mesh_volume <= 0.0
             or volume_mm3 is None

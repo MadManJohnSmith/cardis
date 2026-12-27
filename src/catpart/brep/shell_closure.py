@@ -871,6 +871,8 @@ class PlanarCap:
     volume_mm3: float
     plane_normal: Point
     plane_offset: float
+    face_id: int | None = None
+    solid_index: int | None = None
 
 
 def _diagonal(vertices: Sequence[Point], triangles: Sequence[Triangle]) -> float:
@@ -1688,6 +1690,17 @@ def _cap_open_components(
         ):
             return original, ()
         caps[slot] = dataclasses.replace(caps[slot], volume_mm3=volume)
+    slot_of_face = {
+        face_id: comp_slot
+        for comp_slot, (_shell, _volume, faces) in enumerate(shells)
+        for face_id in faces
+    }
+    for cap_slot, group in enumerate((*opened, *cap_groups)):
+        caps[cap_slot] = dataclasses.replace(
+            caps[cap_slot],
+            face_id=group.face_id if isinstance(group.face_id, int) else None,
+            solid_index=slot_of_face.get(group.face_id),
+        )
     # The shells of the other caps are outward already, see ``final`` above.
     opened_ids = {group.face_id for group in opened}
     inside_out = {
@@ -1729,6 +1742,7 @@ class ShellClosureResult:
     planar_caps: tuple[PlanarCap, ...]
     snapped_vertices: int = 0
     snap_t_junction_splits: int = 0
+    capped_solid_indices: tuple[int, ...] = ()
     refused: str | None = None
 
 
@@ -1988,6 +2002,25 @@ def _close_shells_inner(
             t_junction_splits=0,
             planar_caps=(),
         )
+    if caps:
+        final_flat = _flat_triangles(current)
+        final_components = _components(final_flat)
+        final_slot_of_face: dict[object, int] = {}
+        for comp_slot, members in enumerate(final_components):
+            for position in members:
+                final_slot_of_face[current[final_flat[position][0]].face_id] = comp_slot
+        caps = [
+            dataclasses.replace(
+                cap,
+                solid_index=final_slot_of_face.get(cap.face_id, cap.solid_index),
+            )
+            for cap in caps
+        ]
+        capped_solid_indices = tuple(
+            sorted({cap.solid_index for cap in caps if cap.solid_index is not None})
+        )
+    else:
+        capped_solid_indices = ()
     return ShellClosureResult(
         vertices=vertices,
         face_groups=current,
@@ -2002,4 +2035,5 @@ def _close_shells_inner(
         planar_caps=tuple(caps),
         snapped_vertices=snapped,
         snap_t_junction_splits=snap_splits,
+        capped_solid_indices=capped_solid_indices,
     )
