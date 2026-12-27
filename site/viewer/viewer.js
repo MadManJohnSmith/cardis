@@ -37,6 +37,18 @@ import {
   buildBufferGeometry,
 } from "./assembly_scene.js";
 import { AssemblyUI } from "./assembly_ui.js";
+import {
+  SECTION_AXES,
+  applyDecodedCut,
+  buildClippingPlanes,
+  createSectionState,
+  decodeSectionCut,
+  encodeSectionCut,
+  formatOffset,
+  offsetToSlider,
+  resetSectionState,
+  resolveAxisOffset,
+} from "./section.js";
 
 const els = {
   drop: document.getElementById("drop"),
@@ -257,6 +269,9 @@ function clearScene() {
   }
   if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
   if (typeof clearMeasure === "function") clearMeasure();
+  if (typeof sectionHelperGroup !== "undefined" && sectionHelperGroup) {
+    sectionHelperGroup.visible = false;
+  }
   shareSource = null;
 }
 
@@ -1067,6 +1082,23 @@ function publishState() {
   viewerState.materialPreset = materialPreset;
   viewerState.creaseAngleDeg = CREASE_ANGLE_DEG;
   viewerState.view = orbit.readout();
+  if (typeof sectionState !== "undefined" && sectionState) {
+    viewerState.section = {
+      open: sectionState.open,
+      showPlanes: sectionState.showPlanes,
+      clippingPlanes: renderer.clippingPlanes.length,
+      axes: Object.fromEntries(
+        SECTION_AXES.map((axis) => [
+          axis,
+          {
+            enabled: sectionState.axes[axis].enabled,
+            flipped: sectionState.axes[axis].flipped,
+            slider: sectionState.axes[axis].slider,
+          },
+        ]),
+      ),
+    };
+  }
   window.viewer = viewerState;
 }
 
@@ -1330,6 +1362,7 @@ async function loadFlatAssemblyFromQuery() {
     document.body.append(label);
   }
   viewerState.status = "loaded";
+  if (typeof applySection === "function") applySection();
   publishState();
   resize();
   return true;
@@ -1573,6 +1606,7 @@ async function loadFile(file) {
     );
     viewerState.status = "loaded";
   }
+  if (typeof applySection === "function") applySection();
   publishState();
   resize();
 }
@@ -1697,6 +1731,7 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
           `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable)`,
   );
   viewerState.status = "loaded";
+  if (typeof applySection === "function") applySection();
   publishState();
   resize();
 }
@@ -1796,6 +1831,7 @@ async function loadS42MeshCollection(catalog) {
   els.assemblyViewNote.hidden = false;
   setStatus(`TR-1700 S42 — ${counts.uniqueGeometries}/${S42_RENDERED_PART_COUNT} unique part meshes decoded`);
   viewerState.status = "loaded";
+  if (typeof applySection === "function") applySection();
   publishState();
   resize();
 }
@@ -2089,12 +2125,11 @@ if (searchInput) {
       -((ev.clientY - rect.top) / rect.height) * 2 + 1,
     );
     raycaster.setFromCamera(ndc, camera);
-    const cut = renderer.clippingPlanes.length ? renderer.clippingPlanes[0] : null;
     const hit = firstVisibleHit(
       raycaster
         .intersectObject(assemblyScene.root, true)
         .filter((h) => /__mesh$/.test(h.object.name || "")),
-      cut,
+      renderer.clippingPlanes,
     );
     if (!hit) return;
     const name = hit.object.name.replace(/__mesh$/, "");
@@ -2104,36 +2139,179 @@ if (searchInput) {
   });
 }
 
-// Section cut: one clipping plane across the model, along X, Y or Z.
+// Section cut: independent flippable X, Y, and Z clipping planes with visual plane helpers.
 const sectionBtn = document.getElementById("section-toggle");
-const sectionTools = document.getElementById("section-tools");
-const sectionAxis = document.getElementById("section-axis");
-const sectionSlider = document.getElementById("section-slider");
-const sectionPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
-function applySection() {
-  const on = sectionBtn.getAttribute("aria-pressed") === "true";
-  sectionTools.hidden = !on;
-  if (!on) {
-    renderer.clippingPlanes = [];
-    return;
+const sectionPanel = document.getElementById("section-panel");
+const sectionShowPlanes = document.getElementById("section-show-planes");
+const sectionResetBtn = document.getElementById("section-reset");
+const sectionControls = Object.fromEntries(
+  SECTION_AXES.map((axis) => [
+    axis,
+    {
+      row: sectionPanel ? sectionPanel.querySelector(`.section-row[data-axis="${axis}"]`) : null,
+      enable: document.getElementById(`section-enable-${axis}`),
+      flip: document.getElementById(`section-flip-${axis}`),
+      slider: document.getElementById(`section-slider-${axis}`),
+      offset: document.getElementById(`section-offset-${axis}`),
+    },
+  ]),
+);
+var sectionState = createSectionState();
+const SECTION_PLANE_COLORS = { x: 0xe06c44, y: 0x4ea86d, z: 0x4ca3b8 };
+var sectionHelperGroup = new THREE.Group();
+sectionHelperGroup.name = "SectionPlaneHelpers";
+sectionHelperGroup.visible = false;
+scene.add(sectionHelperGroup);
+
+const sectionHelpers = Object.fromEntries(
+  SECTION_AXES.map((axis) => {
+    const color = SECTION_PLANE_COLORS[axis];
+    const holder = new THREE.Group();
+    const quad = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.09,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    const borderGeom = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-0.5, -0.5, 0),
+      new THREE.Vector3(0.5, -0.5, 0),
+      new THREE.Vector3(0.5, 0.5, 0),
+      new THREE.Vector3(-0.5, 0.5, 0),
+    ]);
+    const border = new THREE.LineLoop(
+      borderGeom,
+      new THREE.LineBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.65,
+        depthWrite: false,
+      }),
+    );
+    holder.add(quad, border);
+    if (axis === "x") holder.rotation.y = Math.PI / 2;
+    else if (axis === "y") holder.rotation.x = Math.PI / 2;
+    holder.visible = false;
+    sectionHelperGroup.add(holder);
+    return [axis, holder];
+  }),
+);
+
+function syncSectionUI(fit, skipOffsetAxis = null) {
+  if (sectionBtn) sectionBtn.setAttribute("aria-pressed", String(sectionState.open));
+  if (sectionPanel) sectionPanel.hidden = !sectionState.open;
+  if (sectionShowPlanes) sectionShowPlanes.checked = sectionState.showPlanes;
+  for (const axis of SECTION_AXES) {
+    const ax = sectionState.axes[axis];
+    const ctrl = sectionControls[axis];
+    if (!ctrl) continue;
+    if (ctrl.row) ctrl.row.classList.toggle("is-disabled", !ax.enabled);
+    if (ctrl.enable) ctrl.enable.checked = ax.enabled;
+    if (ctrl.flip) {
+      ctrl.flip.disabled = !ax.enabled;
+      ctrl.flip.setAttribute("aria-pressed", String(ax.flipped));
+    }
+    if (ctrl.slider) {
+      ctrl.slider.disabled = !ax.enabled;
+      ctrl.slider.value = String(ax.slider);
+    }
+    if (ctrl.offset) {
+      ctrl.offset.disabled = !ax.enabled;
+      if (skipOffsetAxis !== axis) {
+        const val = resolveAxisOffset(ax, axis, fit);
+        ctrl.offset.value = formatOffset(val);
+      }
+    }
   }
-  const fit = currentFit();
-  const axis = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[sectionAxis.value];
-  const normal = new THREE.Vector3(...axis);
-  const c = normal.dot(fit.center);
-  const at = c - fit.radius + (2 * fit.radius * Number(sectionSlider.value)) / 1000;
-  // Keep what lies below the cut: the plane faces back along the axis.
-  sectionPlane.normal.copy(normal).negate();
-  sectionPlane.constant = at;
-  renderer.clippingPlanes = [sectionPlane];
 }
+
+function updateSectionHelpers(fit) {
+  const show = sectionState.open && sectionState.showPlanes && viewerState.status === "loaded";
+  sectionHelperGroup.visible = show;
+  if (!show) return;
+  const r = Math.max(fit.radius || 0, 1e-6);
+  const size = r * 2.15;
+  const eps = r * 1e-3;
+  for (const axis of SECTION_AXES) {
+    const ax = sectionState.axes[axis];
+    const holder = sectionHelpers[axis];
+    holder.visible = ax.enabled;
+    if (!ax.enabled) continue;
+    const at = resolveAxisOffset(ax, axis, fit);
+    const nudge = (ax.flipped ? 1 : -1) * eps;
+    holder.position.copy(fit.center);
+    holder.position[axis] = at + nudge;
+    holder.scale.set(size, size, 1);
+  }
+}
+
+function applySection(skipOffsetAxis = null) {
+  const fit = currentFit();
+  syncSectionUI(fit, skipOffsetAxis);
+  renderer.clippingPlanes = buildClippingPlanes(sectionState, fit, THREE);
+  updateSectionHelpers(fit);
+  publishState();
+}
+
 if (sectionBtn) {
   sectionBtn.addEventListener("click", () => {
-    sectionBtn.setAttribute("aria-pressed", String(sectionBtn.getAttribute("aria-pressed") !== "true"));
+    sectionState.open = !sectionState.open;
     applySection();
   });
-  sectionAxis.addEventListener("change", applySection);
-  sectionSlider.addEventListener("input", applySection);
+}
+if (sectionShowPlanes) {
+  sectionShowPlanes.addEventListener("change", () => {
+    sectionState.showPlanes = sectionShowPlanes.checked;
+    applySection();
+  });
+}
+if (sectionResetBtn) {
+  sectionResetBtn.addEventListener("click", () => {
+    resetSectionState(sectionState);
+    applySection();
+  });
+}
+for (const axis of SECTION_AXES) {
+  const ctrl = sectionControls[axis];
+  if (!ctrl) continue;
+  if (ctrl.enable) {
+    ctrl.enable.addEventListener("change", () => {
+      sectionState.axes[axis].enabled = ctrl.enable.checked;
+      applySection();
+    });
+  }
+  if (ctrl.flip) {
+    ctrl.flip.addEventListener("click", () => {
+      sectionState.axes[axis].flipped = !sectionState.axes[axis].flipped;
+      applySection();
+    });
+  }
+  if (ctrl.slider) {
+    ctrl.slider.addEventListener("input", () => {
+      sectionState.axes[axis].slider = Number(ctrl.slider.value);
+      sectionState.axes[axis].offset = null;
+      applySection();
+    });
+  }
+  if (ctrl.offset) {
+    ctrl.offset.addEventListener("input", () => {
+      const raw = ctrl.offset.value.trim();
+      if (raw === "" || raw === "-" || raw === "." || raw === "-.") return;
+      const val = Number(raw);
+      if (!Number.isFinite(val)) return;
+      const fit = currentFit();
+      sectionState.axes[axis].offset = val;
+      sectionState.axes[axis].slider = offsetToSlider(val, fit.center[axis], fit.radius);
+      applySection(axis);
+    });
+    ctrl.offset.addEventListener("change", () => {
+      applySection();
+    });
+  }
 }
 
 // Save what the canvas shows as a PNG (rendered again first, so the
@@ -2233,8 +2411,7 @@ function measureAt(ev) {
   );
   const ray = new THREE.Raycaster();
   ray.setFromCamera(ndc, camera);
-  const cut = renderer.clippingPlanes.length ? renderer.clippingPlanes[0] : null;
-  const hit = firstVisibleHit(ray.intersectObject(target, true), cut);
+  const hit = firstVisibleHit(ray.intersectObject(target, true), renderer.clippingPlanes);
   if (!hit) {
     measureReadout.textContent = "Measure: that tap missed the model, try again";
     return;
@@ -2286,8 +2463,9 @@ function viewLink() {
   if (shareSource.flatAssembly) url.searchParams.set("flatAssembly", shareSource.flatAssembly);
   const p = orbit.pose();
   url.searchParams.set("view", [p.az, p.pol, p.radius, ...p.target, ...p.up].map(num).join(","));
-  if (sectionBtn && sectionBtn.getAttribute("aria-pressed") === "true") {
-    url.searchParams.set("cut", sectionAxis.value + ":" + sectionSlider.value);
+  const encodedCut = encodeSectionCut(sectionState);
+  if (encodedCut) {
+    url.searchParams.set("cut", encodedCut);
   }
   return url.toString();
 }
@@ -2301,11 +2479,9 @@ function applySharedView() {
   if (shareSource && v.length === 9 && v.every(Number.isFinite) && Math.hypot(v[6], v[7], v[8]) > 0) {
     orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
   }
-  const cut = /^([xyz]):(\d{1,4})$/.exec(q.get("cut") || "");
-  if (shareSource && cut && sectionBtn) {
-    sectionAxis.value = cut[1];
-    sectionSlider.value = String(Math.min(Number(cut[2]), 1000));
-    sectionBtn.setAttribute("aria-pressed", "true");
+  const decodedCut = decodeSectionCut(q.get("cut") || "");
+  if (shareSource && decodedCut && sectionBtn) {
+    applyDecodedCut(sectionState, decodedCut);
     applySection();
   }
 }
@@ -2336,7 +2512,9 @@ if (keysBtn && keysHelp) keysBtn.addEventListener("click", toggleKeys);
 document.addEventListener("keydown", (ev) => {
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const tag = (ev.target && ev.target.tagName) || "";
-  if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (ev.target && ev.target.isContentEditable)) return;
+  const inputType = tag === "INPUT" ? String(ev.target.type || "").toLowerCase() : "";
+  const isTextInput = tag === "INPUT" && !/^(range|checkbox|radio|button)$/.test(inputType);
+  if (isTextInput || /^(TEXTAREA|SELECT)$/.test(tag) || (ev.target && ev.target.isContentEditable)) return;
   const click = (id) => { const b = document.getElementById(id); if (b && !b.disabled && !b.hidden) b.click(); };
   switch (ev.key) {
     case "f": case "F": {
