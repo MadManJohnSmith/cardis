@@ -59,5 +59,7 @@ jobs:
         run: rustup toolchain install
       - name: Compare the PR with its base
         run: |
-          python scripts/agents/check_test_weakening.py --base HEAD^1 --head HEAD \
-            --collect --github-annotations --report-only
+          base="$RUNNER_TEMP/base"
+          git worktree add --quiet --detach "$base" HEAD^1
+          python "$base/scripts/agents/check_test_weakening.py" --repo "$GITHUB_WORKSPACE" \
+            --base HEAD^1 --head HEAD --collect --github-annotations --report-only
