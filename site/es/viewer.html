@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html 8a3e7bda38d5470b">
+<meta name="cardis:translation-of" content="viewer/viewer.html 0869379626ec91f9">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -71,7 +71,7 @@
       <canvas id="scene" class="scene" width="640" height="420" role="img" aria-label="Vista 3D del archivo abierto"></canvas>
       <div id="display-label" class="display-label" hidden>
         <span id="display-label-text" class="display-label-text"></span>
-        <span class="display-label-note">portadores decodificados, no una superficie renderizada</span>
+        <span class="display-label-note">solo puntos y curvas, sin superficie 3D</span>
       </div>
       <div id="quality-badge" class="quality-badge" role="status" hidden></div>
       <div id="status" class="statusline dim" role="status" aria-live="polite">cargando el decodificador…</div>
@@ -137,7 +137,7 @@
           <h2>Estructura del ensamble</h2>
           <div id="assembly-switcher-container"></div>
         </div>
-        <p class="lede">Árbol de instancias y su clasificación (spec §3.2, §6.2).</p>
+        <p class="lede">Piezas y subensambles de este producto.</p>
         <div id="assembly-summary-bar" class="assembly-summary-bar"></div>
         <div class="assembly-search">
           <input type="search" id="assembly-search" placeholder="Buscar una pieza por nombre" aria-label="Buscar una pieza por nombre" autocomplete="off">
@@ -150,9 +150,9 @@
 
       <section id="inspector-panel" class="panel" hidden>
         <details class="fold" open><summary><h2>Detalle de la instancia</h2></summary>
-        <p class="lede">Coordenadas y parámetros de unión (spec §6.3).</p>
+        <p class="lede">Posición, orientación y estado de colocación de la pieza seleccionada.</p>
         <div id="instance-inspector" class="inspector-card">
-          <p class="dim">Elige una instancia para ver su transformación y sus uniones.</p>
+          <p class="dim">Elige una pieza del árbol para ver su posición y orientación.</p>
         </div>
       </details>
       </section>
@@ -160,17 +160,13 @@
       <!-- Part Mode Panels (Phase 5 Preserved) -->
       <section id="gate-panel" class="panel">
         <details class="fold" open><summary><h2>Revisión de la malla</h2></summary>
-        <p class="lede">Esta revisión en el navegador repite exactamente <code>_score_export</code>:
-        mismo orden de pruebas, mismas constantes (spec §3.4).</p>
+        <p class="lede">Verifica que la malla decodificada sea válida y esté lista para inspeccionar.</p>
         <div id="gate" class="gate"><p class="dim">sin archivo cargado</p></div>
       </details>
       </section>
       <section id="feature-panel" class="panel" hidden>
         <details class="fold" open><summary><h2>Árbol de operaciones</h2></summary>
-        <p class="lede">Los registros paramétricos de la pieza, con los nombres de tipo
-        de operación que guarda el archivo. Es un conteo de nombres, nunca
-        geometría. Haz clic en una fila para resaltarla y ver dónde están
-        sus registros en el archivo.</p>
+        <p class="lede">Operaciones paramétricas encontradas en esta pieza (lista de nombres, no geometría 3D). Haz clic en una fila para ver su conteo y detalles.</p>
         <div id="feature-tree" class="feature-tree"></div>
         <div id="feature-detail" class="feature-detail" hidden></div>
       </details>
@@ -184,8 +180,8 @@
       </details>
       </section>
       <section id="meta-panel" class="panel">
-        <details class="fold" open><summary><h2>Metadatos</h2></summary>
-        <p class="lede">El documento de inspección schema-v1 (spec §2.3).</p>
+        <details class="fold" open><summary><h2>Detalles del archivo</h2></summary>
+        <p class="lede">Propiedades básicas leídas del archivo CATIA abierto.</p>
         <div id="meta" class="meta"><p class="dim">sin archivo cargado</p></div>
       </details>
       </section>
