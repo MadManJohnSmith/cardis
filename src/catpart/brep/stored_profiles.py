@@ -56,6 +56,7 @@ import re
 import struct
 from collections.abc import Iterator
 
+from catpart._vec3 import dot as _dot
 from catpart.brep import spline_geometry
 from catpart.geometry import grid
 
@@ -307,10 +308,6 @@ def _first(readers) -> object | None:
 def _need(condition: bool) -> None:
     if not condition:
         raise ValueError("law broken")
-
-
-def _dot(a: Point3, b: Point3) -> float:
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
 
 def _profile_range(

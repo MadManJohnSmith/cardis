@@ -60,11 +60,21 @@ patches.
 
 from __future__ import annotations
 
+import functools
 import math
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Sequence
 
+from catpart._vec3 import (
+    add as _add,
+    cross as _cross,
+    dot as _dot,
+    norm as _norm,
+    scale as _scale,
+    sub as _sub,
+    unit as _vec3_unit,
+)
 from catpart.brep.exact_types import FaceGroup, FaceSurface, validate_surface_params
 from catpart.brep.spline_geometry import (
     basis_row,
@@ -214,39 +224,7 @@ class FreeformAttempt:
 # ---------------------------------------------------------------------------
 
 
-def _dot(a: Point3, b: Point3) -> float:
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _sub(a: Point3, b: Point3) -> Point3:
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def _add(a: Point3, b: Point3) -> Point3:
-    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
-
-
-def _scale(a: Point3, factor: float) -> Point3:
-    return (a[0] * factor, a[1] * factor, a[2] * factor)
-
-
-def _cross(a: Point3, b: Point3) -> Point3:
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
-
-
-def _norm(a: Point3) -> float:
-    return math.sqrt(_dot(a, a))
-
-
-def _unit(a: Point3, *, eps: float = 0.0) -> Point3 | None:
-    length = _norm(a)
-    if length <= eps:
-        return None
-    return (a[0] / length, a[1] / length, a[2] / length)
+_unit = functools.partial(_vec3_unit, check_finite=False)
 
 
 def _centroid(points: Sequence[Point3]) -> Point3:

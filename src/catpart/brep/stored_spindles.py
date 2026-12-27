@@ -21,6 +21,7 @@ import struct
 from collections.abc import Sequence
 from typing import Any
 
+from catpart._vec3 import dot as _dot
 from catpart.brep.stored_surfaces import _framed_records, _torus
 from catpart.geometry import e5_planar
 
@@ -29,10 +30,6 @@ _TURN = 2.0 * math.pi
 #: The widest range of one patch: at a whole turn a weight of it is zero.  A range
 #: around the axis over this is cut down to the one of the face.
 _MAX_RANGE = 1.5 * math.pi
-
-
-def _dot(a: Sequence[float], b: Sequence[float]) -> float:
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
 
 def _arc(low: float, high: float) -> list[tuple[complex, float]]:

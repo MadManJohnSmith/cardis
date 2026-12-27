@@ -63,9 +63,19 @@ helpers below (stdlib only, see ``tests/test_import_hygiene.py``).
 from __future__ import annotations
 
 import dataclasses
+import functools
 import math
 from operator import mul
 
+from catpart._vec3 import (
+    add as _add,
+    cross as _cross,
+    dot as _dot,
+    norm as _norm,
+    scale as _scale,
+    sub as _sub,
+    unit as _vec3_unit,
+)
 from catpart.geometry.surface import evaluate as _evaluate_surface
 from catpart.brep.revolution import (
     meridian_coordinates,
@@ -506,39 +516,7 @@ BSPLINE_DENSE_RETRY_BUDGET = 8
 # --------------------------------------------------------------------------
 
 
-def _dot(a: Point3, b: Point3) -> float:
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _sub(a: Point3, b: Point3) -> Point3:
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def _add(a: Point3, b: Point3) -> Point3:
-    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
-
-
-def _scale(a: Point3, k: float) -> Point3:
-    return (a[0] * k, a[1] * k, a[2] * k)
-
-
-def _cross(a: Point3, b: Point3) -> Point3:
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
-
-
-def _norm(a: Point3) -> float:
-    return math.sqrt(_dot(a, a))
-
-
-def _unit(a: Point3, *, eps: float = 0.0) -> Point3 | None:
-    n = _norm(a)
-    if n <= eps:
-        return None
-    return (a[0] / n, a[1] / n, a[2] / n)
+_unit = functools.partial(_vec3_unit, check_finite=False)
 
 
 def _point(value: object) -> Point3:

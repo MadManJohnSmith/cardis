@@ -109,6 +109,14 @@ from __future__ import annotations
 import dataclasses
 import math
 
+from catpart._vec3 import (
+    cross as _cross,
+    dot as _dot,
+    norm as _norm,
+    sub as _sub,
+    unit_or_zero as _unit,
+)
+
 TOL_PATCH = 2e-3  # cylinder/cone residual tol, relative to bbox diagonal
 TOL_SPHERE = 5e-4  # Kasa sphere tol: vertices lie exactly on the sphere
 K_CYL = 0.05  # max |n.a| for the pencil law (normals perpendicular to a)
@@ -132,31 +140,6 @@ class PatchFit:
     slope: float | None  # cone drho/dh (cone only)
     quad: float | None  # fitted quadratic term over the h span (cone gate)
     center: tuple[float, float, float] | None  # sphere center (sphere only)
-
-
-def _sub(a, b):
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def _dot(a, b):
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _cross(a, b):
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
-
-
-def _norm(a):
-    return math.sqrt(_dot(a, a))
-
-
-def _unit(a):
-    n = _norm(a)
-    return (a[0] / n, a[1] / n, a[2] / n) if n > 0 else (0.0, 0.0, 0.0)
 
 
 def _smallest_evec(m):

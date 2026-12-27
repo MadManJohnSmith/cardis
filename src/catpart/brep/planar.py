@@ -52,6 +52,7 @@ from __future__ import annotations
 import dataclasses
 import math
 
+from catpart._vec3 import cross as _cross, dot as _dot, sub as _sub
 from catpart.geometry.facets import (
     FacetRecord,
     POLY_MARKERS,
@@ -157,22 +158,6 @@ def record_true_loops(rec: FacetRecord) -> list[tuple[int, ...]]:
         loops.append(rec.refs[o : o + length])
         o += length
     return loops
-
-
-def _dot(a: Point3, b: Point3) -> float:
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _cross(a: Point3, b: Point3) -> Point3:
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
-
-
-def _sub(a: Point3, b: Point3) -> Point3:
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
 
 
 def normal_unit_deviation(normal: Point3) -> float:

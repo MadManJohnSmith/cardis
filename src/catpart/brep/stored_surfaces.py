@@ -26,6 +26,7 @@ import struct
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
+from catpart._vec3 import cross as _cross, dot as _dot
 from catpart.brep import surface_fit as sf
 from catpart.brep.exact_types import FaceGroup, FaceSurface
 from catpart.brep.spline_geometry import surface_nearest, surface_normal
@@ -118,18 +119,6 @@ class StoredSurface:
             ),
             key=self.distance,
         )  # type: ignore[return-value]
-
-
-def _dot(a: Sequence[float], b: Sequence[float]) -> float:
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _cross(a: Point3, b: Point3) -> Point3:
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
 
 
 def _is_normal(axis: Point3, u_axis: Point3, v_axis: Point3) -> bool:

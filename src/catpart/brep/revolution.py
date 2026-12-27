@@ -27,8 +27,18 @@ arbitrary normal choice.
 
 from __future__ import annotations
 
+import functools
 import math
 
+from catpart._vec3 import (
+    add as _add,
+    cross as _cross,
+    dot as _dot,
+    norm as _norm,
+    scale as _scale,
+    sub as _sub,
+    unit as _vec3_unit,
+)
 from catpart.brep.spline_geometry import (
     curve_derivative_2d,
     curve_evaluate_2d,
@@ -50,40 +60,7 @@ __all__ = [
 Point2 = tuple[float, float]
 Point3 = tuple[float, float, float]
 
-
-def _dot(a: Point3, b: Point3) -> float:
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _sub(a: Point3, b: Point3) -> Point3:
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def _cross(a: Point3, b: Point3) -> Point3:
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
-
-
-def _scale(a: Point3, factor: float) -> Point3:
-    return (a[0] * factor, a[1] * factor, a[2] * factor)
-
-
-def _add(a: Point3, b: Point3) -> Point3:
-    return (a[0] + b[0], a[1] + b[1], a[2] + b[2])
-
-
-def _norm(a: Point3) -> float:
-    return math.sqrt(_dot(a, a))
-
-
-def _unit(a: Point3) -> Point3 | None:
-    length = _norm(a)
-    if length <= 1e-15:
-        return None
-    return _scale(a, 1.0 / length)
+_unit = functools.partial(_vec3_unit, eps=1e-15, check_finite=False)
 
 
 def meridian_reference(axis: Point3) -> Point3:

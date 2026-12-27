@@ -38,6 +38,12 @@ import math
 from collections.abc import Iterable, Sequence
 from typing import Any
 
+from catpart._vec3 import (
+    cross as _cross,
+    dot as _dot,
+    sub as _sub,
+    unit as _unit,
+)
 from catpart.brep.exact_types import (
     SURFACE_PROVENANCES,
     validate_surface_params,
@@ -80,33 +86,6 @@ class StepEntityError(ValueError):
 # ---------------------------------------------------------------------------
 # Vector / formatting helpers (stdlib only)
 # ---------------------------------------------------------------------------
-
-
-def _dot(a: Sequence[float], b: Sequence[float]) -> float:
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-
-
-def _cross(a: Sequence[float], b: Sequence[float]) -> Point:
-    return (
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    )
-
-
-def _sub(a: Sequence[float], b: Sequence[float]) -> Point:
-    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
-
-
-def _norm(vector: Sequence[float]) -> float:
-    return math.sqrt(_dot(vector, vector))
-
-
-def _unit(vector: Sequence[float]) -> Point | None:
-    length = _norm(vector)
-    if length == 0.0 or not math.isfinite(length):
-        return None
-    return (vector[0] / length, vector[1] / length, vector[2] / length)
 
 
 def _point(value: Sequence[float]) -> Point:
