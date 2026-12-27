@@ -850,28 +850,28 @@ def walk_chain(data: bytes, start: int, end: int) -> list[tuple[str, bytes]]:
 def scan_structure_pool(data: bytes) -> tuple[int, int, list[str]] | None:
     """Scan and decode the framed structure pool if present."""
     candidates = []
-    i = 0
-    while i < len(data) - 7:
-        if data[i : i + 2] == FRAME_MARK and data[i + 2] == FRAME_TAG_POOL:
-            ln = struct.unpack_from("<I", data, i + 3)[0]
-            for tb in (0, 1, 2):
-                payload_start = i + 7 + tb
-                payload_end = i + 1 + ln
-                if (
-                    int(ln) == 6 + tb + (payload_end - payload_start)
-                    and payload_end <= len(data)
-                ):
-                    chain = walk_chain(data, payload_start, payload_end)
-                    if chain:
-                        texts = [
-                            payload.decode("utf-8", "replace")
-                            for _, payload in chain
-                        ]
-                        tok_count = sum(1 for t in texts if t in POOL_TOKENS)
-                        if tok_count >= 2:
-                            candidates.append((tok_count, len(texts), texts))
-            i += 6
-        i += 1
+    marker = FRAME_MARK + bytes((FRAME_TAG_POOL,))
+    limit = len(data) - 7
+    i = data.find(marker, 0)
+    while i != -1 and i < limit:
+        ln = struct.unpack_from("<I", data, i + 3)[0]
+        for tb in (0, 1, 2):
+            payload_start = i + 7 + tb
+            payload_end = i + 1 + ln
+            if (
+                int(ln) == 6 + tb + (payload_end - payload_start)
+                and payload_end <= len(data)
+            ):
+                chain = walk_chain(data, payload_start, payload_end)
+                if chain:
+                    texts = [
+                        payload.decode("utf-8", "replace")
+                        for _, payload in chain
+                    ]
+                    tok_count = sum(1 for t in texts if t in POOL_TOKENS)
+                    if tok_count >= 2:
+                        candidates.append((tok_count, len(texts), texts))
+        i = data.find(marker, i + 7)
 
     if not candidates:
         return None
