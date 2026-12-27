@@ -23,7 +23,6 @@ from catpart.byte_map import LAYER_STORAGE, DocumentByteMap, map_document_bytes
 from catpart.describe.describe import DescribeError, describe, to_prompt
 from catpart._prog import prog_name
 
-_TOP_ENTRIES = 5
 _TOP_BLOCKS = 5
 
 

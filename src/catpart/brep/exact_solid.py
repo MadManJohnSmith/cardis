@@ -4944,14 +4944,6 @@ def _axisymmetric_loops(
     return winding, area / 2.0
 
 
-def _cylinder_loops(
-    points: Mapping[int, Point], loop: Sequence[int], surface: FaceSurface
-) -> tuple[float, float]:
-    """Return ``(winding, unwrapped_theta_h_area)`` for one cylinder loop."""
-    origin, axis, _ = _cylinder_equation(surface)
-    return _axisymmetric_loops(points, loop, origin, axis)
-
-
 def _classify_axisymmetric_loops(
     loops: Sequence[LoopTopology],
     points: Mapping[int, Point],

@@ -3111,47 +3111,6 @@ def _loop_sequence(
     return keys, points3
 
 
-def _loop_uv(
-    loop: _Face,
-    keys: list[tuple[str, int, int]],
-    coordinates: dict[int, Vec3],
-    width: float,
-) -> list[Vec2] | None:
-    """Parameter-space points of a cylinder loop, in cycle order.
-
-    The same seam vertex can arrive with u at either end of the
-    surface range (67.83 vs 5.0 on the measured hole wall); u is
-    unwrapped by continuity along the loop so the face polygon stays
-    on one sheet.
-    """
-    order = _cycle_edge_order(loop.edges)
-    if order is None:
-        return None
-    ordered: list[Vec2] = []
-    for edge_position, (edge, forward) in enumerate(order):
-        entries = _edge_entries(edge, coordinates)
-        if not forward:
-            entries.reverse()
-        segment = entries if edge_position == 0 else entries[1:]
-        for _key, _point, uv in segment:
-            if uv is None:
-                return None
-            ordered.append(uv)
-    if len(ordered) != len(keys) + 1:
-        return None
-    ordered.pop()
-    unwrapped: list[Vec2] = []
-    for uv in ordered:
-        u, v = uv
-        if unwrapped:
-            while u - unwrapped[-1][0] > width / 2.0:
-                u -= width
-            while unwrapped[-1][0] - u > width / 2.0:
-                u += width
-        unwrapped.append((u, v))
-    return unwrapped
-
-
 def _is_convex_polygon2d(points2: list[Vec2]) -> bool:
     """Convexity in parameter space; collinear edge points allowed."""
     if len(points2) < 3:
@@ -3775,39 +3734,6 @@ def _solve_vertex_coordinates(
     if pending or len(solutions) != 1:
         return None
     return solutions[0], tolerance
-
-
-def _face_cycle(edges: tuple[_Edge, ...]) -> list[int] | None:
-    adjacency: dict[int, list[int]] = collections.defaultdict(list)
-    edge_vertices = []
-    for index, edge in enumerate(edges):
-        adjacency[edge.v0].append(index)
-        adjacency[edge.v1].append(index)
-        edge_vertices.append((edge.v0, edge.v1))
-    if any(len(incident) != 2 for incident in adjacency.values()):
-        return None
-    start = min(adjacency)
-    current = start
-    previous_edge = None
-    cycle = [start]
-    used = set()
-    while True:
-        candidates = [index for index in adjacency[current] if index != previous_edge]
-        if not candidates:
-            return None
-        edge_index = min(candidates) if previous_edge is None else candidates[0]
-        if edge_index in used:
-            return None
-        used.add(edge_index)
-        v0, v1 = edge_vertices[edge_index]
-        following = v1 if current == v0 else v0
-        if following == start:
-            break
-        if following in cycle:
-            return None
-        cycle.append(following)
-        current, previous_edge = following, edge_index
-    return cycle if len(used) == len(edges) and len(cycle) == len(adjacency) else None
 
 
 def _newell_normal(points: list[Vec3]) -> Vec3 | None:
