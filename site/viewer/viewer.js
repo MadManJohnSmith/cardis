@@ -79,6 +79,7 @@ const els = {
   inspectorPanel: document.getElementById("inspector-panel"),
   assemblyTreeContainer: document.getElementById("assembly-tree-container"),
   assemblySummaryBar: document.getElementById("assembly-summary-bar"),
+  assemblyActions: document.getElementById("assembly-actions"),
   assemblySwitcherContainer: document.getElementById("assembly-switcher-container"),
   instanceInspector: document.getElementById("instance-inspector"),
   explodedToolbar: document.getElementById("exploded-view-toolbar"),
@@ -149,6 +150,7 @@ const assemblyUI = new AssemblyUI({
   document: window.document,
   treeContainer: els.assemblyTreeContainer,
   summaryContainer: els.assemblySummaryBar,
+  actionsContainer: els.assemblyActions,
   inspectorContainer: els.instanceInspector,
   switcherContainer: els.assemblySwitcherContainer,
   toolbarContainer: els.explodedToolbar,
@@ -1365,13 +1367,18 @@ function applyMaterialPreset(name) {
   for (const inst of assemblyScene.instances.values()) {
     inst.traverse((child) => {
       if (child.isMesh && child.material) {
+        const targetMat =
+          child.material === assemblyScene.ghostMaterial
+            ? assemblyScene._savedMaterials.get(child)
+            : child.material;
+        if (!targetMat) return;
         const instHasCols = !!(child.geometry && child.geometry.getAttribute("color"));
         const useInstCols = instHasCols && materialPreset === "native";
-        child.material.color.setHex(useInstCols ? 0xffffff : p.color);
-        child.material.vertexColors = useInstCols;
-        child.material.metalness = p.metalness;
-        child.material.roughness = p.roughness;
-        child.material.needsUpdate = true;
+        targetMat.color.setHex(useInstCols ? 0xffffff : p.color);
+        targetMat.vertexColors = useInstCols;
+        targetMat.metalness = p.metalness;
+        targetMat.roughness = p.roughness;
+        targetMat.needsUpdate = true;
       }
     });
   }
@@ -1386,9 +1393,15 @@ function applyEvenShading(on) {
   }
   for (const inst of assemblyScene.instances.values()) {
     inst.traverse((child) => {
-      if (child.isMesh && child.material && child.material.flatShading !== showEvenShading) {
-        child.material.flatShading = showEvenShading;
-        child.material.needsUpdate = true;
+      if (child.isMesh && child.material) {
+        const targetMat =
+          child.material === assemblyScene.ghostMaterial
+            ? assemblyScene._savedMaterials.get(child)
+            : child.material;
+        if (targetMat && targetMat.flatShading !== showEvenShading) {
+          targetMat.flatShading = showEvenShading;
+          targetMat.needsUpdate = true;
+        }
       }
     });
   }
