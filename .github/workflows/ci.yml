@@ -23,6 +23,12 @@
 # evidence checks that need no corpus. They read committed files only, but
 # many import src/, so the job runs on every PR. Measured the same day:
 # 440 checks in 19 s, the whole job in 30 s.
+#
+# Amended 2026-12-27: the port job also checks byte identity between
+# port/pkg/ and site/viewer/pkg/ (diff -q -r) and runs the committed
+# corpus-free Node viewer tests (node --test tests/*.mjs) on Node 22,
+# bringing CI into parity with scripts/check.sh without adding corpus
+# files or browsers (ADR-0003).
 
 name: CI
 
@@ -99,7 +105,7 @@ jobs:
         run: python -m pytest -v tests/test_fixturegen.py::test_no_real_catia_binaries_staged
 
   port:
-    name: "port (cargo: build native + wasm32, fmt, clippy, test; wasm-pack web + node tests)"
+    name: "port (pkg sync, viewer tests; cargo: build native + wasm32, fmt, clippy, test; wasm-pack web + node tests)"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -122,10 +128,16 @@ jobs:
         # inside port/ installs exactly what it pins.
         working-directory: port
         run: rustup toolchain install
-      - name: Pin Node for the wasm-bindgen tests
+      - name: Pin Node for viewer and wasm-bindgen tests
         uses: actions/setup-node@v6
         with:
           node-version: "22"
+      - name: Check pkg sync (port/pkg vs site/viewer/pkg)
+        # V4 review F1 (ticket #43): port/pkg/ and site/viewer/pkg/ must stay
+        # byte-identical so the shipped viewer matches the built crate.
+        run: diff -q -r port/pkg site/viewer/pkg
+      - name: Viewer tests (Node, no corpus or browser)
+        run: node --test tests/*.mjs
       - name: Install pinned wasm-pack (0.15.1, sha256-verified)
         # The packaging tool, pinned per spec §2.1 and recorded on
         # ticket #43; the digest is the release tarball's sha256
