@@ -273,8 +273,17 @@
   // On phones a button to open the viewer stays at the bottom once the hero's own buttons scroll away.
   const cta = document.getElementById("float-cta"), hero = document.querySelector(".portal-hero");
   if (cta && hero && "IntersectionObserver" in window) {
-    cta.classList.add("away");
-    new IntersectionObserver(es => cta.classList.toggle("away", es[0].isIntersecting)).observe(hero);
+    const setAway = away => {
+      if (away && document.activeElement === cta) {
+        const fallback = hero.querySelector(".cta .btn.primary") || hero.querySelector("a, button");
+        if (fallback) fallback.focus({ preventScroll: true });
+        else cta.blur();
+      }
+      cta.classList.toggle("away", away);
+      cta.inert = away;
+    };
+    setAway(true);
+    new IntersectionObserver(es => setAway(es[0].isIntersecting)).observe(hero);
   }
 }
 </script>

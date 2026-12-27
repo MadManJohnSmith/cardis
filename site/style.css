@@ -23,6 +23,8 @@
   --tint-soft: rgba(255, 90, 54, .08);
   --band: #ff5a36;
   --band-ink: #0b0b0d;
+  --focus-outer: #ff5a36;
+  --focus-inner: #0b0b0d;
   --display: "Unbounded", "Inter", system-ui, sans-serif;
   --sans: "Inter", -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -47,6 +49,8 @@
     --bad: #b3261e;
     --tint: rgba(255, 90, 54, .14);
     --tint-soft: rgba(255, 90, 54, .07);
+    --focus-outer: #b3351a;
+    --focus-inner: #fffdf8;
   }
 }
 :root[data-theme="light"] {
@@ -65,6 +69,8 @@
     --bad: #b3261e;
     --tint: rgba(255, 90, 54, .14);
     --tint-soft: rgba(255, 90, 54, .07);
+    --focus-outer: #b3351a;
+    --focus-inner: #fffdf8;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; min-width: 0; }
@@ -73,7 +79,19 @@ body { background: var(--bg); color: var(--ink); font: 16px/1.6 var(--sans); ove
 img { max-width: 100%; }
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; text-underline-offset: 3px; }
-a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; border-radius: 4px; }
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+video:focus-visible,
+[tabindex="0"]:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid var(--focus-outer);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-inner);
+}
 code { font-family: var(--mono); font-size: .9em; overflow-wrap: anywhere; }
 strong { font-weight: 600; }
 .skip { position: absolute; left: -999px; top: 8px; background: var(--card); color: var(--ink); padding: 8px 14px; border-radius: 8px; z-index: 20; }
@@ -191,7 +209,7 @@ ul.gaps li strong { display: block; color: var(--ink); margin-bottom: 4px; }
 .explore h3::after { content: " \2192"; color: var(--link); }
 .explore p { color: var(--ink-dim); font-size: 14px; margin-top: 4px; }
 
-.band { margin-top: 88px; background: var(--band); color: var(--band-ink); border-radius: 18px; padding: 40px clamp(22px, 4vw, 48px); display: grid; gap: 24px; align-items: center; }
+.band { margin-top: 88px; background: var(--band); color: var(--band-ink); border-radius: 18px; padding: 40px clamp(22px, 4vw, 48px); display: grid; gap: 24px; align-items: center; --focus-outer: #0b0b0d; --focus-inner: #ffffff; }
 @media (min-width: 900px) { .band { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); } }
 .band h2 { font-size: clamp(24px, 3vw, 32px); letter-spacing: -.5px; line-height: 1.15; }
 .band p { margin-top: 10px; opacity: .82; font-size: 16.5px; }
@@ -319,7 +337,7 @@ table.road th, table.road td { padding: 11px 12px; border-bottom: 1px solid var(
 .ev-controls { display: flex; gap: 12px; margin-top: 14px; align-items: center; flex-wrap: wrap; }
 .ev-controls input {
   flex: 1; min-width: 220px; background: var(--bg-soft); border: 1px solid var(--card-edge); color: var(--ink);
-  border-radius: 10px; padding: 10px 14px; font-size: 14px; font-family: inherit; outline: none;
+  border-radius: 10px; padding: 10px 14px; font-size: 14px; font-family: inherit;
 }
 .ev-controls input:focus { border-color: var(--accent); }
 .ev-count { color: var(--ink-faint); font-size: 13px; }
@@ -474,8 +492,9 @@ ul.ver span { color: var(--ink-dim); font-size: 15px; }
 /* --- phones: a button to the viewer stays in reach; the comparison reads as cards --- */
 .float-cta { display: none; }
 @media (max-width: 720px) {
+  html { scroll-padding-bottom: 96px; }
   .float-cta { display: inline-flex; position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 20; box-shadow: 0 8px 24px rgba(0,0,0,.35); transition: opacity .2s, transform .2s; }
-  .float-cta.away { opacity: 0; pointer-events: none; transform: translate(-50%, 12px); }
+  .float-cta.away { opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%, 12px); }
 }
 @media (max-width: 600px) {
   table.compare thead { display: none; }
