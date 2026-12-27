@@ -116,6 +116,7 @@
           <div><dt>E</dt><dd>Edges</dd></div>
           <div><dt>S</dt><dd>Section cut</dd></div>
           <div><dt>M</dt><dd>Measure between two points</dd></div>
+          <div><dt>↑ ↓ ← →</dt><dd>Move across rows and buttons in the assembly list (Home / End for row ends)</dd></div>
           <div><dt>?</dt><dd>Show or hide this list</dd></div>
         </dl>
         <p class="dim">On a touch screen: one finger turns the model, two fingers zoom, and a tap on a part of an assembly selects it.</p>
@@ -132,7 +133,7 @@
       <!-- Assembly Mode Panels (Phase 6 Spec §6.1 & §6.2) -->
       <section id="assembly-panel" class="panel" hidden>
         <div class="panel-head-row">
-          <h2>Assembly Structure</h2>
+          <h2 id="assembly-structure-heading">Assembly Structure</h2>
           <div id="assembly-switcher-container"></div>
         </div>
         <p class="lede">Hierarchical instance tree &amp; classification (spec §3.2, §6.2).</p>
@@ -142,7 +143,7 @@
           <span id="assembly-search-count" class="dim" aria-live="polite"></span>
         </div>
         <div id="assembly-tree-container" class="tree-container">
-          <ul id="assembly-tree" class="assembly-tree" role="tree"></ul>
+          <ul id="assembly-tree" class="assembly-tree" role="grid" aria-labelledby="assembly-structure-heading"></ul>
         </div>
       </section>
 

@@ -199,6 +199,12 @@ body { --accent: var(--link); }
 }
 .body-toggle:hover,
 .bodies-show-all:hover { border-color: var(--accent); }
+.body-toggle:focus-visible,
+.bodies-show-all:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.bodies-show-all[hidden] { display: none; }
 .body-toggle[aria-pressed="false"] {
   color: var(--ink-faint);
   border-style: dashed;
@@ -421,6 +427,9 @@ body { --accent: var(--link); }
   border: 1px solid transparent;
   transition: background 0.15s, border-color 0.15s;
 }
+.tree-node[hidden] {
+  display: none;
+}
 .tree-node:hover {
   background: rgba(255, 255, 255, 0.03);
   border-color: var(--card-edge);
@@ -437,6 +446,17 @@ body { --accent: var(--link); }
   padding: 5px 8px;
 }
 
+.node-cell {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.node-cell-select {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
 .icon-btn {
   display: inline-flex;
   align-items: center;
@@ -451,6 +471,10 @@ body { --accent: var(--link); }
   cursor: pointer;
   transition: color 0.15s, border-color 0.15s, background 0.15s;
   flex-shrink: 0;
+}
+.icon-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 .icon-btn:hover:not(:disabled) {
   color: var(--ink);

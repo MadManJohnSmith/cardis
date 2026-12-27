@@ -133,6 +133,7 @@ let materialPreset = "native";
 let hasNativeTriColors = false; // the last build carried per-triangle CATIA colors
 let edgesObject = null;
 let bodiesComponents = null; // null while not measured / < 2 components
+let bodiesDom = null; // cached DOM nodes patched in place per decoded part
 let bodiesEpoch = 0; // guards the async body labeling across reloads
 let sceneBounds = null; // { center, radius } — the loaded model's fit bounds
 
@@ -243,6 +244,7 @@ function clearScene() {
   curveGroup = null;
   displayGroup = null;
   bodiesComponents = null;
+  bodiesDom = null;
   sceneBounds = null;
   bodiesEpoch += 1;
   assemblyScene.clear();
@@ -558,6 +560,7 @@ function renderBodiesPanel() {
   if (!state || (!state.measuring && (!state.components || state.count < 2))) {
     els.bodiesPanel.hidden = true;
     els.bodiesList.innerHTML = "";
+    bodiesDom = null;
     return;
   }
   els.bodiesPanel.hidden = false;
@@ -566,23 +569,59 @@ function renderBodiesPanel() {
     // across frames (a Dodge-scale mesh): tiny meshes finish inside
     // the same task, before the next paint.
     els.bodiesList.innerHTML = `<p class="dim">measuring visual components…</p>`;
+    bodiesDom = null;
     return;
   }
-  const rows = bodiesComponents
-    .map(
-      (comp, k) =>
-        `<div class="body-row${comp.visible ? "" : " body-hidden"}">` +
-        `<button type="button" class="body-toggle" data-body="${k}" aria-pressed="${comp.visible ? "true" : "false"}">${comp.visible ? "visible" : "hidden"}</button>` +
-        `<span class="body-name">Component ${k + 1}</span>` +
-        `<span class="dim">${comp.triangles.toLocaleString("en")} tri</span>` +
-        `</div>`,
-    )
-    .join("");
-  els.bodiesList.innerHTML =
-    `${rows}` +
-    (state.allVisible
-      ? ""
-      : `<button type="button" id="bodies-show-all" class="bodies-show-all">Show all</button>`);
+
+  const count = bodiesComponents.length;
+  if (!bodiesDom || bodiesDom.epoch !== bodiesEpoch || bodiesDom.count !== count) {
+    const rows = [];
+    const frag = document.createDocumentFragment();
+    for (let k = 0; k < count; k++) {
+      const comp = bodiesComponents[k];
+      const row = document.createElement("div");
+      row.className = "body-row";
+
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "body-toggle";
+      toggle.dataset.body = String(k);
+      toggle.setAttribute("aria-label", `Show Component ${k + 1}`);
+      toggle.textContent = "Show";
+      row.appendChild(toggle);
+
+      const nameEl = document.createElement("span");
+      nameEl.className = "body-name";
+      nameEl.textContent = `Component ${k + 1}`;
+      row.appendChild(nameEl);
+
+      const triEl = document.createElement("span");
+      triEl.className = "dim";
+      triEl.textContent = `${comp.triangles.toLocaleString("en")} tri`;
+      row.appendChild(triEl);
+
+      frag.appendChild(row);
+      rows.push({ row, toggle });
+    }
+
+    const showAllBtn = document.createElement("button");
+    showAllBtn.type = "button";
+    showAllBtn.id = "bodies-show-all";
+    showAllBtn.className = "bodies-show-all";
+    showAllBtn.textContent = "Show all";
+    frag.appendChild(showAllBtn);
+
+    els.bodiesList.replaceChildren(frag);
+    bodiesDom = { epoch: bodiesEpoch, count, rows, showAllBtn };
+  }
+
+  for (let k = 0; k < count; k++) {
+    const comp = bodiesComponents[k];
+    const entry = bodiesDom.rows[k];
+    entry.row.classList.toggle("body-hidden", !comp.visible);
+    entry.toggle.setAttribute("aria-pressed", comp.visible ? "true" : "false");
+  }
+  bodiesDom.showAllBtn.hidden = !!state.allVisible;
 }
 
 /* The no-surface display fallback (2026-11-19): a part with zero
@@ -1970,6 +2009,10 @@ els.bodiesList.addEventListener("click", (ev) => {
       allVisible: true,
       measuring: false,
     };
+    const firstToggle = bodiesDom && bodiesDom.rows[0]
+      ? bodiesDom.rows[0].toggle
+      : els.bodiesList.querySelector("button.body-toggle");
+    if (firstToggle) firstToggle.focus();
     renderBodiesPanel();
     publishState();
   }
@@ -2062,6 +2105,9 @@ function filterTree() {
     if (hit) shown += 1;
   });
   searchCount.textContent = q ? `${shown} of ${items.length}` : "";
+  if (assemblyUI && typeof assemblyUI.syncRovingTabindex === "function") {
+    assemblyUI.syncRovingTabindex();
+  }
 }
 if (searchInput) {
   searchInput.addEventListener("input", filterTree);

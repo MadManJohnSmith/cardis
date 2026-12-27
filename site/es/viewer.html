@@ -118,6 +118,7 @@
           <div><dt>E</dt><dd>Aristas</dd></div>
           <div><dt>S</dt><dd>Corte de sección</dd></div>
           <div><dt>M</dt><dd>Medir entre dos puntos</dd></div>
+          <div><dt>↑ ↓ ← →</dt><dd>Moverse entre filas y botones en la lista del ensamble (Inicio / Fin para extremos de fila)</dd></div>
           <div><dt>?</dt><dd>Mostrar u ocultar esta lista</dd></div>
         </dl>
         <p class="dim">En pantalla táctil: un dedo gira el modelo, dos dedos acercan, y tocar una pieza de un ensamble la selecciona.</p>
@@ -134,7 +135,7 @@
       <!-- Assembly Mode Panels (Phase 6 Spec §6.1 & §6.2) -->
       <section id="assembly-panel" class="panel" hidden>
         <div class="panel-head-row">
-          <h2>Estructura del ensamble</h2>
+          <h2 id="assembly-structure-heading">Estructura del ensamble</h2>
           <div id="assembly-switcher-container"></div>
         </div>
         <p class="lede">Árbol de instancias y su clasificación (spec §3.2, §6.2).</p>
@@ -144,7 +145,7 @@
           <span id="assembly-search-count" class="dim" aria-live="polite"></span>
         </div>
         <div id="assembly-tree-container" class="tree-container">
-          <ul id="assembly-tree" class="assembly-tree" role="tree"></ul>
+          <ul id="assembly-tree" class="assembly-tree" role="grid" aria-labelledby="assembly-structure-heading"></ul>
         </div>
       </section>
 
