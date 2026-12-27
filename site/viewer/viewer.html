@@ -66,7 +66,7 @@
       <p id="assembly-view-note" class="assembly-view-note" hidden>
         Showing the 756 reachable unique S42 part meshes. This view does not reconstruct repeated CATProduct occurrences or certify their placement fidelity.
       </p>
-      <canvas id="scene" class="scene" width="640" height="420" role="img" aria-label="3D view of the opened file"></canvas>
+      <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="3D view of the opened file" aria-describedby="keys-help-note"></canvas>
       <div id="display-label" class="display-label" hidden>
         <span id="display-label-text" class="display-label-text"></span>
         <span class="display-label-note">decoded carriers — not a surface render</span>
@@ -108,7 +108,17 @@
           <span class="dim hint">drag to orbit · wheel or pinch to zoom</span>
       </div>
       <div id="keys-help" class="keys-help" hidden>
-        <h3>Keyboard</h3>
+        <div class="keys-help-head">
+          <h3>Keyboard</h3>
+          <div class="shortcuts-control">
+            <button id="shortcuts-toggle" type="button" class="shortcuts-toggle" role="switch" aria-checked="true">
+              <span class="shortcuts-toggle-label">Keyboard shortcuts</span>
+              <span class="shortcuts-switch" aria-hidden="true"></span>
+            </button>
+            <span id="shortcuts-status" class="shortcuts-status dim" aria-live="polite">Shortcuts on</span>
+          </div>
+        </div>
+        <p id="keys-help-note" class="dim">Single-key shortcuts work only while the 3D view has focus (click or Tab to the 3D view) and can be turned off above.</p>
         <dl>
           <div><dt>F</dt><dd>Fit the model in view</dd></div>
           <div><dt>1 2 3 4</dt><dd>Iso, front, top, right views</dd></div>

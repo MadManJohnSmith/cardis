@@ -2326,8 +2326,58 @@ if (shareBtn) {
 }
 
 // Keyboard: F fit, 1-4 views, W wireframe, E edges, S section, M measure, ? the list.
+// Single-character shortcuts run only while #scene has focus and the user has
+// not turned them off (WCAG 2.2 SC 2.1.4 + W3C Technique G217).
+const SHORTCUTS_STORAGE_KEY = "cardis-viewer-shortcuts";
+function readShortcutsEnabled() {
+  try {
+    const saved = localStorage.getItem(SHORTCUTS_STORAGE_KEY);
+    if (saved === "false" || saved === "0" || saved === "off") return false;
+  } catch (e) {
+    // Restricted storage mode: keep shortcuts enabled for this session.
+  }
+  return true;
+}
+function writeShortcutsEnabled(enabled) {
+  try {
+    localStorage.setItem(SHORTCUTS_STORAGE_KEY, String(Boolean(enabled)));
+  } catch (e) {
+    // Restricted storage mode: preference stays in memory for this session.
+  }
+}
+
+let shortcutsEnabled = readShortcutsEnabled();
 const keysBtn = document.getElementById("keys-toggle");
 const keysHelp = document.getElementById("keys-help");
+const shortcutsToggle = document.getElementById("shortcuts-toggle");
+const shortcutsStatus = document.getElementById("shortcuts-status");
+
+function syncShortcutsUI() {
+  if (shortcutsToggle) {
+    shortcutsToggle.setAttribute("aria-checked", String(shortcutsEnabled));
+  }
+  if (shortcutsStatus) {
+    shortcutsStatus.textContent = shortcutsEnabled ? "Shortcuts on" : "Shortcuts off";
+  }
+}
+syncShortcutsUI();
+
+if (shortcutsToggle) {
+  shortcutsToggle.addEventListener("click", () => {
+    shortcutsEnabled = !shortcutsEnabled;
+    writeShortcutsEnabled(shortcutsEnabled);
+    syncShortcutsUI();
+  });
+}
+
+if (els.canvas) {
+  els.canvas.addEventListener("pointerdown", () => {
+    if (document.activeElement !== els.canvas && typeof els.canvas.focus === "function") {
+      els.canvas.focus({ preventScroll: true });
+    }
+  });
+}
+
 function toggleKeys() {
   keysHelp.hidden = !keysHelp.hidden;
   keysBtn.setAttribute("aria-expanded", String(!keysHelp.hidden));
@@ -2335,8 +2385,7 @@ function toggleKeys() {
 if (keysBtn && keysHelp) keysBtn.addEventListener("click", toggleKeys);
 document.addEventListener("keydown", (ev) => {
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-  const tag = (ev.target && ev.target.tagName) || "";
-  if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (ev.target && ev.target.isContentEditable)) return;
+  if (!shortcutsEnabled || !els.canvas || document.activeElement !== els.canvas) return;
   const click = (id) => { const b = document.getElementById(id); if (b && !b.disabled && !b.hidden) b.click(); };
   switch (ev.key) {
     case "f": case "F": {
