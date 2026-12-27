@@ -25,17 +25,60 @@ class Repo:
     def __init__(self, path: Path) -> None:
         self.path = path
 
-    def git(self, *args: str) -> subprocess.CompletedProcess[str]:
+    def git(self, *args: str, env_overrides: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        if env_overrides:
+            env.update(env_overrides)
         return subprocess.run(["git", *identity, *args], cwd=self.path, capture_output=True, text=True, env=env)
 
-    def commit(self, files: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    def commit(
+        self,
+        files: dict[str, str],
+        *,
+        env_overrides: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
         for name, text in files.items():
             (self.path / name).parent.mkdir(parents=True, exist_ok=True)
             (self.path / name).write_text(text, encoding="utf-8")
         self.git("add", "-A")
-        return self.git("commit", "-q", "-m", "x")
+        return self.git("commit", "-q", "-m", "x", env_overrides=env_overrides)
+
+
+def _stub_rustfmt_env(bin_root: Path) -> dict[str, str]:
+    fake_bin = bin_root / "fake_rust_bin"
+    fake_bin.mkdir(exist_ok=True)
+    stub = fake_bin / "rustfmt"
+    stub.write_text(
+        '#!/bin/sh\n'
+        'input=$(cat)\n'
+        'case "$input" in\n'
+        '  *SYNTAX_ERR*) echo "error: expected item" >&2; exit 1 ;;\n'
+        '  *BAD*) echo "Diff in <stdin>:1: cwd=$(pwd) args=$*" ;;\n'
+        'esac\n',
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    return {"PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}"}
+
+
+def _path_without_rustfmt(bin_root: Path) -> str:
+    dirs: list[str] = []
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if not entry:
+            continue
+        p = Path(entry)
+        if (p / "rustfmt").exists():
+            if any((p / tool).exists() for tool in ("git", "bash", "sh", "dirname")):
+                clean = bin_root / f"no_rustfmt_bin_{len(dirs)}"
+                clean.mkdir(exist_ok=True)
+                for item in p.iterdir():
+                    if item.name != "rustfmt" and not (clean / item.name).exists():
+                        (clean / item.name).symlink_to(item)
+                dirs.append(str(clean))
+        else:
+            dirs.append(entry)
+    return os.pathsep.join(dirs)
 
 
 @pytest.fixture
@@ -117,3 +160,74 @@ def test_a_missing_environment_fails_instead_of_skipping(repo: Repo) -> None:
     assert repo.commit({"README.md": "x\n"}).returncode == 0
     done = repo.commit({"src/a.py": "x = 1\n"})
     assert done.returncode != 0 and "no .venv with ruff" in done.stderr
+
+
+def test_rustfmt_allows_formatted_staged_rust_file(repo: Repo, tmp_path_factory: pytest.TempPathFactory) -> None:
+    env = _stub_rustfmt_env(tmp_path_factory.mktemp("rust_bin"))
+    done = repo.commit({"port/src/lib.rs": "pub fn ok() {}\n"}, env_overrides=env)
+    assert done.returncode == 0, done.stderr
+
+
+def test_rustfmt_blocks_unformatted_staged_rust_file(repo: Repo, tmp_path_factory: pytest.TempPathFactory) -> None:
+    env = _stub_rustfmt_env(tmp_path_factory.mktemp("rust_bin"))
+    done = repo.commit({"port/src/sub/mod.rs": "BAD\n"}, env_overrides=env)
+    assert done.returncode != 0
+    assert "[rustfmt]" in done.stderr
+    assert "args=--check --edition 2024" in done.stderr
+    assert f"cwd={repo.path / 'port'}" in done.stderr
+    assert "port/src/sub/mod.rs" in done.stderr
+
+
+@pytest.mark.parametrize(
+    ("staged", "on_disk", "commits"),
+    [("BAD\n", "pub fn ok() {}\n", False), ("pub fn ok() {}\n", "BAD\n", True)],
+)
+def test_rustfmt_reads_what_is_staged(
+    repo: Repo,
+    tmp_path_factory: pytest.TempPathFactory,
+    staged: str,
+    on_disk: str,
+    commits: bool,
+) -> None:
+    env = _stub_rustfmt_env(tmp_path_factory.mktemp("rust_bin"))
+    target = repo.path / "port" / "src" / "lib.rs"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(staged, encoding="utf-8")
+    repo.git("add", "port/src/lib.rs")
+    target.write_text(on_disk, encoding="utf-8")
+    done = repo.git("commit", "-q", "-m", "x", env_overrides=env)
+    assert (done.returncode == 0) == commits, done.stderr
+
+
+def test_rustfmt_skips_deleted_rust_files(repo: Repo, tmp_path_factory: pytest.TempPathFactory) -> None:
+    env = _stub_rustfmt_env(tmp_path_factory.mktemp("rust_bin"))
+    assert repo.commit({"port/src/old.rs": "pub fn ok() {}\n"}, env_overrides=env).returncode == 0
+    assert repo.git("rm", "-q", "port/src/old.rs").returncode == 0
+    done = repo.git("commit", "-q", "-m", "delete old", env_overrides=env)
+    assert done.returncode == 0, done.stderr
+
+
+def test_missing_rustfmt_fails_instead_of_skipping(repo: Repo, tmp_path_factory: pytest.TempPathFactory) -> None:
+    env = {"PATH": _path_without_rustfmt(tmp_path_factory.mktemp("no_rust_bin"))}
+    done = repo.commit({"port/src/lib.rs": "pub fn ok() {}\n"}, env_overrides=env)
+    assert done.returncode != 0
+    assert "rustfmt not found on PATH" in done.stderr
+    assert "port/rust-toolchain.toml" in done.stderr
+
+
+def test_rust_only_commit_succeeds_without_venv(repo: Repo, tmp_path_factory: pytest.TempPathFactory) -> None:
+    shutil.rmtree(repo.path / ".venv")
+    env = _stub_rustfmt_env(tmp_path_factory.mktemp("rust_bin"))
+    done = repo.commit({"port/src/lib.rs": "pub fn ok() {}\n"}, env_overrides=env)
+    assert done.returncode == 0, done.stderr
+
+
+def test_rustfmt_blocks_on_nonzero_exit(repo: Repo, tmp_path_factory: pytest.TempPathFactory) -> None:
+    env = _stub_rustfmt_env(tmp_path_factory.mktemp("rust_bin"))
+    done = repo.commit({"port/src/broken.rs": "SYNTAX_ERR\n"}, env_overrides=env)
+    assert done.returncode != 0
+    assert "[rustfmt]" in done.stderr
+    assert "port/src/broken.rs" in done.stderr
+    assert "error: expected item" in done.stderr
+
+
