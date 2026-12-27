@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html 8a3e7bda38d5470b">
+<meta name="cardis:translation-of" content="viewer/viewer.html 637cb6acad5a8ebe">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -44,15 +44,16 @@
 
   <div class="viewer-grid">
     <section class="stage panel">
-      <div id="drop" class="drop" role="button" tabindex="0" aria-label="Elige o suelta archivos CATIA V5">
-        <input type="file" id="file-input" accept=".CATPart,.catpart,.CATProduct,.catproduct,.zip" multiple hidden>
-        <div class="drop-inner">
+      <input type="file" id="file-input" accept=".CATPart,.catpart,.CATProduct,.catproduct,.zip" multiple hidden>
+      <button type="button" id="drop" class="drop">
+        <span class="drop-inner">
           <svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M24 6v24m0 0 8-8m-8 8-8-8" style="stroke:var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 34v6h32v-6" style="stroke:var(--ink-faint)" stroke-width="3" stroke-linecap="round"/></svg>
-          <p><strong>Suelta aquí un .CATPart, .CATProduct o .zip</strong>, o haz clic para elegir archivos.</p>
-          <p class="dim">Se decodifica en tu equipo con el port a WebAssembly. Si algo falla, verás el error
-          clasificado, nunca una pantalla en blanco.</p>
-        </div>
-      </div>
+          <span class="drop-line"><strong>Suelta aquí un .CATPart, .CATProduct o .zip</strong>, o haz clic para elegir archivos.</span>
+          <span class="drop-line dim">Se decodifica en tu equipo con el port a WebAssembly. Si algo falla, verás el error
+          clasificado, nunca una pantalla en blanco.</span>
+          <span class="drop-compact-label">Cargar otro .CATPart — haz clic o suelta aquí.</span>
+        </span>
+      </button>
       <div class="samples">
         <span class="dim">¿No tienes un archivo CATIA a la mano?</span>
         <button type="button" data-sample="samples/box.sample" disabled>Probar con una caja</button>

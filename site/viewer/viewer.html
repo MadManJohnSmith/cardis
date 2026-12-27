@@ -42,15 +42,16 @@
 
   <div class="viewer-grid">
     <section class="stage panel">
-      <div id="drop" class="drop" role="button" tabindex="0" aria-label="Choose or drop CATIA V5 files">
-        <input type="file" id="file-input" accept=".CATPart,.catpart,.CATProduct,.catproduct,.zip" multiple hidden>
-        <div class="drop-inner">
+      <input type="file" id="file-input" accept=".CATPart,.catpart,.CATProduct,.catproduct,.zip" multiple hidden>
+      <button type="button" id="drop" class="drop">
+        <span class="drop-inner">
           <svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M24 6v24m0 0 8-8m-8 8-8-8" style="stroke:var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 34v6h32v-6" style="stroke:var(--ink-faint)" stroke-width="3" stroke-linecap="round"/></svg>
-          <p><strong>Drop a .CATPart, .CATProduct, or .zip here</strong> — or click to choose files.</p>
-          <p class="dim">Decoded locally by the WebAssembly port. Failures show their
-          classified error, never a blank screen.</p>
-        </div>
-      </div>
+          <span class="drop-line"><strong>Drop a .CATPart, .CATProduct, or .zip here</strong> — or click to choose files.</span>
+          <span class="drop-line dim">Decoded locally by the WebAssembly port. Failures show their
+          classified error, never a blank screen.</span>
+          <span class="drop-compact-label">Load another .CATPart — click or drop here.</span>
+        </span>
+      </button>
       <div class="samples">
         <span class="dim">No CATIA file at hand?</span>
         <button type="button" data-sample="samples/box.sample" disabled>Try a box</button>
