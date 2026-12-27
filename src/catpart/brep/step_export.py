@@ -64,9 +64,11 @@ from catpart.brep.graph import (
     NODE_SHELL,
     NODE_VERTEX,
     INDEX_COMPOSITE,
+    Arc,
     BodyGraph,
     EdgeData,
     FaceData,
+    Node,
     NodeId,
     ShellData,
     SurfaceReading,
@@ -296,9 +298,26 @@ class _ShellTopology:
     vertex_of_rank: dict[int, int]
 
 
-def _topology(graph: BodyGraph, shell: NodeId) -> _ShellTopology:
-    nodes = {node.id: node for node in graph.nodes}
-    faces = [arc.child for arc in graph.arcs if arc.kind == ARC_SHELL_FACE and arc.parent == shell]
+def _arc_index(graph: BodyGraph) -> dict[tuple[str, NodeId], list[Arc]]:
+    """Group ``graph.arcs`` by ``(kind, parent)`` in one O(A) pass."""
+    index: dict[tuple[str, NodeId], list[Arc]] = {}
+    for arc in graph.arcs:
+        index.setdefault((arc.kind, arc.parent), []).append(arc)
+    return index
+
+
+def _topology(
+    graph: BodyGraph,
+    shell: NodeId,
+    *,
+    arc_index: dict[tuple[str, NodeId], list[Arc]] | None = None,
+    nodes: dict[NodeId, Node] | None = None,
+) -> _ShellTopology:
+    if nodes is None:
+        nodes = {node.id: node for node in graph.nodes}
+    if arc_index is None:
+        arc_index = _arc_index(graph)
+    faces = [arc.child for arc in arc_index.get((ARC_SHELL_FACE, shell), ())]
     loops: dict[NodeId, list[NodeId]] = {}
     loop_edges: dict[NodeId, list[tuple[bool | None, NodeId]]] = {}
     edges: dict[NodeId, tuple[int, int]] = {}
@@ -306,14 +325,13 @@ def _topology(graph: BodyGraph, shell: NodeId) -> _ShellTopology:
     vertex_of_rank: dict[int, int] = {}
     for face in faces:
         loops[face] = [
-            arc.child for arc in graph.arcs if arc.kind == ARC_FACE_LOOP and arc.parent == face
+            arc.child for arc in arc_index.get((ARC_FACE_LOOP, face), ())
         ]
     for face_loops in loops.values():
         for loop in face_loops:
             loop_edges[loop] = [
                 (arc.orientation, arc.child)
-                for arc in graph.arcs
-                if arc.kind == ARC_LOOP_EDGE and arc.parent == loop
+                for arc in arc_index.get((ARC_LOOP_EDGE, loop), ())
             ]
     # Sorted, not a set iteration: NodeId hashes over str are salted per
     # process (PYTHONHASHSEED), and this order drives vertex/edge emission and
@@ -341,7 +359,18 @@ def _topology(graph: BodyGraph, shell: NodeId) -> _ShellTopology:
     )
 
 
-def _refusals(graph: BodyGraph, options: StepOptions) -> list[Violation]:
+def _refusals(
+    graph: BodyGraph,
+    options: StepOptions,
+    *,
+    arc_index: dict[tuple[str, NodeId], list[Arc]] | None = None,
+    nodes: dict[NodeId, Node] | None = None,
+    topologies: dict[NodeId, _ShellTopology] | None = None,
+) -> list[Violation]:
+    if arc_index is None:
+        arc_index = _arc_index(graph)
+    if nodes is None:
+        nodes = {node.id: node for node in graph.nodes}
     refused: list[Violation] = []
 
     if graph.index_space == INDEX_COMPOSITE:
@@ -395,12 +424,10 @@ def _refusals(graph: BodyGraph, options: StepOptions) -> list[Violation]:
         )
     for body in bodies:
         lumps = {
-            arc.child
-            for arc in graph.arcs
-            if arc.kind == ARC_BODY_LUMP and arc.parent == body.id
+            arc.child for arc in arc_index.get((ARC_BODY_LUMP, body.id), ())
         }
         has_shell = any(
-            arc.kind == ARC_LUMP_SHELL and arc.parent in lumps for arc in graph.arcs
+            arc_index.get((ARC_LUMP_SHELL, lump)) for lump in lumps
         )
         if not has_shell:
             refused.append(
@@ -477,7 +504,9 @@ def _refusals(graph: BodyGraph, options: StepOptions) -> list[Violation]:
                         "shell is closed but inconsistently wound (BR6S-16)",
                     )
                 )
-        topology = _topology(graph, node.id)
+        topology = _topology(graph, node.id, arc_index=arc_index, nodes=nodes)
+        if topologies is not None:
+            topologies[node.id] = topology
         incident: Counter[int] = Counter()
         for start, end in topology.edges.values():
             incident[start] += 1
@@ -562,7 +591,7 @@ def _refusals(graph: BodyGraph, options: StepOptions) -> list[Violation]:
                     "exact mode needs a winding reading; this face has none",
                 )
             )
-        loops = [arc.child for arc in graph.arcs if arc.kind == ARC_FACE_LOOP and arc.parent == node.id]
+        loops = [arc.child for arc in arc_index.get((ARC_FACE_LOOP, node.id), ())]
         for loop in loops:
             loop_node = loop_nodes.get(loop)
             if loop_node is None:
@@ -723,8 +752,15 @@ def _emit_vertices(w: _Writer, topology: _ShellTopology, vertex_refs: dict[int, 
         vertex_refs[vertex_index] = w.add("VERTEX_POINT", f"VERTEX_POINT('',{point_ref})")
 
 
-def _emit_exact_shell(w: _Writer, graph: BodyGraph, topology: _ShellTopology) -> str:
-    nodes = {node.id: node for node in graph.nodes}
+def _emit_exact_shell(
+    w: _Writer,
+    graph: BodyGraph,
+    topology: _ShellTopology,
+    *,
+    nodes: dict[NodeId, Node] | None = None,
+) -> str:
+    if nodes is None:
+        nodes = {node.id: node for node in graph.nodes}
     vertex_refs: dict[int, str] = {}
     point_refs: dict[int, str] = {}
     _emit_vertices(w, topology, vertex_refs, point_refs)
@@ -759,8 +795,15 @@ def _emit_exact_shell(w: _Writer, graph: BodyGraph, topology: _ShellTopology) ->
     return w.add("CLOSED_SHELL", f"CLOSED_SHELL('',({','.join(face_refs)}))")
 
 
-def _emit_facet_shell(w: _Writer, graph: BodyGraph, topology: _ShellTopology) -> str:
-    nodes = {node.id: node for node in graph.nodes}
+def _emit_facet_shell(
+    w: _Writer,
+    graph: BodyGraph,
+    topology: _ShellTopology,
+    *,
+    nodes: dict[NodeId, Node] | None = None,
+) -> str:
+    if nodes is None:
+        nodes = {node.id: node for node in graph.nodes}
     vertex_refs: dict[int, str] = {}
     point_refs: dict[int, str] = {}
     _emit_vertices(w, topology, vertex_refs, point_refs)
@@ -825,7 +868,17 @@ def _description(options: StepOptions) -> str:
     )
 
 
-def _render(graph: BodyGraph, options: StepOptions, header: StepHeader) -> StepExport:
+def _render(
+    graph: BodyGraph,
+    options: StepOptions,
+    header: StepHeader,
+    *,
+    arc_index: dict[tuple[str, NodeId], list[Arc]] | None = None,
+    nodes: dict[NodeId, Node] | None = None,
+    topologies: dict[NodeId, _ShellTopology] | None = None,
+) -> StepExport:
+    if nodes is None:
+        nodes = {node.id: node for node in graph.nodes}
     w = _Writer()
     annotations = list(graph.annotations)
     unit = options.length_unit.upper()
@@ -884,11 +937,13 @@ def _render(graph: BodyGraph, options: StepOptions, header: StepHeader) -> StepE
     voids = [shell for shell in closed if shell != outer]
     shell_refs: dict[NodeId, str] = {}
     for shell in closed:
-        topology = _topology(graph, shell)
+        topology = topologies.get(shell) if topologies is not None else None
+        if topology is None:
+            topology = _topology(graph, shell, arc_index=arc_index, nodes=nodes)
         if options.face_mode == "exact":
-            shell_refs[shell] = _emit_exact_shell(w, graph, topology)
+            shell_refs[shell] = _emit_exact_shell(w, graph, topology, nodes=nodes)
         else:
-            shell_refs[shell] = _emit_facet_shell(w, graph, topology)
+            shell_refs[shell] = _emit_facet_shell(w, graph, topology, nodes=nodes)
     if voids:
         w.add(
             "BREP_WITH_VOIDS",
@@ -941,7 +996,16 @@ def render_step(
         raise ValueError(f"schema {options.schema!r}: expected 'AP203' or 'AP214'")
     if options.face_mode not in ("exact", "facet"):
         raise ValueError(f"face_mode {options.face_mode!r}: expected 'exact' or 'facet'")
-    refused = _refusals(graph, options)
+    arc_index = _arc_index(graph)
+    nodes = {node.id: node for node in graph.nodes}
+    topologies: dict[NodeId, _ShellTopology] = {}
+    refused = _refusals(
+        graph,
+        options,
+        arc_index=arc_index,
+        nodes=nodes,
+        topologies=topologies,
+    )
     if refused:
         if options.strict:
             raise ExportError(refused[0].code, refused[0].detail)
@@ -952,7 +1016,14 @@ def render_step(
             annotations=tuple(graph.annotations),
             refused=tuple(refused),
         )
-    return _render(graph, options, header or StepHeader())
+    return _render(
+        graph,
+        options,
+        header or StepHeader(),
+        arc_index=arc_index,
+        nodes=nodes,
+        topologies=topologies,
+    )
 
 
 def write_step(
