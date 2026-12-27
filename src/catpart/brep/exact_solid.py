@@ -253,6 +253,13 @@ BSPLINE_NEAREST_SPAN_SEEDS = True
 # envelope is the bare ``max_mm`` again.  A/B switch only.
 CORNER_FIT_ENVELOPE_ROUNDING = True
 
+# Post-build vertex-distance check matching the 1e-3 mm Rule 3 vertex cap
+# (ADR-0006): flags mesh-road outputs whose vertices drift beyond 1e-3 mm
+# against the emitted faces so the emitter can fall back to stored solids.
+# Off disables the post-build check (A/B switch only).
+POST_BUILD_MAX_VERTEX_DIST_MM = 1.0e-3
+POST_BUILD_VERTEX_DIST_CHECK = True
+
 #: Gauss-Newton corner refit convergence on the incident signed
 #: distances (the planar 3x3 refit is the linear special case).
 CORNER_GN_RESIDUAL_MM = 1.0e-11
@@ -6610,18 +6617,22 @@ def _make_export(
     faces: Sequence[FaceSurface] = (),
     shell_count: int = 0,
     chord_vol_tol_rel: float = 1e-6,
+    extra_metadata: Mapping[str, Any] | None = None,
 ) -> ExactStepExport:
+    metadata: dict[str, Any] = {
+        "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        "entity_counts": dict(entity_counts),
+        "annotations": tuple(annotations),
+    }
+    if extra_metadata:
+        metadata.update(extra_metadata)
     return ExactStepExport(
         step_text=text,
         faces=() if refusal is not None else tuple(faces),
         shell_count=0 if refusal is not None else shell_count,
         chord_vol_tol_rel=chord_vol_tol_rel,
         refusal=refusal,
-        metadata={
-            "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest(),
-            "entity_counts": dict(entity_counts),
-            "annotations": tuple(annotations),
-        },
+        metadata=metadata,
     )
 
 
@@ -6629,12 +6640,14 @@ def _refused(
     refusal: str,
     detail: str,
     annotations: Sequence[str] = (),
+    extra_metadata: Mapping[str, Any] | None = None,
 ) -> ExactStepExport:
     return _make_export(
         text="",
         entity_counts={},
         annotations=tuple(annotations) + (detail,),
         refusal=refusal,
+        extra_metadata=extra_metadata,
     )
 
 
@@ -7385,6 +7398,44 @@ def _split_nonplanar_plane_faces(
     return groups, surfaces, next_face_id
 
 
+def _shell_max_vertex_distance(
+    points: Sequence[Point],
+    groups: Sequence[ShellFaceGroup],
+    surfaces: Mapping[int, FaceSurface],
+    topology: ShellTopology,
+) -> tuple[float, int | None, int | None]:
+    """Worst mesh-vertex distance (mm) against a built shell's emitted faces.
+
+    Checks both every face vertex's distance to its emitted face surface and
+    every refitted corner's displacement from its decoded mesh vertex.
+    """
+    max_dist = 0.0
+    worst_vertex: int | None = None
+    worst_face: int | None = None
+    for group in groups:
+        surface = surfaces.get(int(group.face_id))
+        if surface is None:
+            continue
+        seen: set[int] = set()
+        for triangle in group.triangles:
+            for vertex_index in triangle:
+                if vertex_index in seen:
+                    continue
+                seen.add(vertex_index)
+                dist = _surface_distance(points[vertex_index], surface)
+                if dist > max_dist:
+                    max_dist = dist
+                    worst_vertex = vertex_index
+                    worst_face = int(group.face_id)
+    for vertex_index, refitted in topology.positions.items():
+        shift = _norm(_sub(refitted, points[vertex_index]))
+        if shift > max_dist:
+            max_dist = shift
+            worst_vertex = vertex_index
+            worst_face = None
+    return max_dist, worst_vertex, worst_face
+
+
 def _render_data(
     solids: Sequence[SolidComponent],
     vertices: Sequence[Sequence[float]],
@@ -7517,6 +7568,25 @@ def _render_data(
         )
         emitted_faces.extend(face.surface for face in outer_topology.faces)
         shell_refs = [_emit_shell(writer, outer_topology, store_circles)]
+        if POST_BUILD_VERTEX_DIST_CHECK:
+            max_dist, worst_vertex, worst_face = _shell_max_vertex_distance(
+                points, outer_groups, outer_surfaces, outer_topology
+            )
+            if max_dist > POST_BUILD_MAX_VERTEX_DIST_MM:
+                return _refused(
+                    "vertex-distance-exceeded",
+                    f"solid[{solid_index}] outer shell vertex distance "
+                    f"{max_dist:.6g} mm exceeds {POST_BUILD_MAX_VERTEX_DIST_MM:g} mm",
+                    annotations=annotations,
+                    extra_metadata={
+                        "refusal_kind": "mesh-fidelity",
+                        "fallback_reason": "vertex-distance-exceeded",
+                        "max_vertex_dist_mm": max_dist,
+                        "vertex_dist_limit_mm": POST_BUILD_MAX_VERTEX_DIST_MM,
+                        "worst_vertex_id": worst_vertex,
+                        "worst_face_id": worst_face,
+                    },
+                )
         shell_count += 1
         for void in solid.voids:
             void_groups, void_surfaces, next_face_id = (
@@ -7529,6 +7599,25 @@ def _render_data(
             )
             emitted_faces.extend(face.surface for face in void_topology.faces)
             shell_refs.append(_emit_shell(writer, void_topology, store_circles))
+            if POST_BUILD_VERTEX_DIST_CHECK:
+                max_dist, worst_vertex, worst_face = _shell_max_vertex_distance(
+                    points, void_groups, void_surfaces, void_topology
+                )
+                if max_dist > POST_BUILD_MAX_VERTEX_DIST_MM:
+                    return _refused(
+                        "vertex-distance-exceeded",
+                        f"solid[{solid_index}] void shell vertex distance "
+                        f"{max_dist:.6g} mm exceeds {POST_BUILD_MAX_VERTEX_DIST_MM:g} mm",
+                        annotations=annotations,
+                        extra_metadata={
+                            "refusal_kind": "mesh-fidelity",
+                            "fallback_reason": "vertex-distance-exceeded",
+                            "max_vertex_dist_mm": max_dist,
+                            "vertex_dist_limit_mm": POST_BUILD_MAX_VERTEX_DIST_MM,
+                            "worst_vertex_id": worst_vertex,
+                            "worst_face_id": worst_face,
+                        },
+                    )
             shell_count += 1
         if solid.voids:
             oriented = [

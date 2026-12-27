@@ -668,7 +668,7 @@ def _emit_from_groups(
             raise
         except Exception as exc:  # noqa: BLE001 - render defects are refusals
             return _refusal(f"render-failed:{type(exc).__name__}: {exc}", base), final_triangles
-        if export.refusal is not None:
+        if export.refusal is not None and export.refusal != "vertex-distance-exceeded":
             walls = _emit_with_walls(
                 vertices, refined, fitted, export.refusal, base, tol_mm, header_name, store_circles
             )
@@ -907,10 +907,26 @@ def emit_exact_step(
             read = functools.partial(stored_solid_step, None, vertices, groups, name, store_records)
             roads = {"stored_solids": read, **roads}
         first_refusal = export.refusal
+        export_meta = export.metadata or {}
+        is_fidelity = (
+            first_refusal == "vertex-distance-exceeded"
+            or export_meta.get("refusal_kind") == "mesh-fidelity"
+        )
+        fallback_kind = "mesh-fidelity" if is_fidelity else "topology-refusal"
         for road, write in roads.items():
             solid = write()
             if solid.refusal is None:
-                export = _with_metadata(solid, {"first_refusal": first_refusal, "road": road})
+                fallback_meta: dict[str, Any] = {
+                    "first_refusal": first_refusal,
+                    "road": road,
+                    "fallback_kind": fallback_kind,
+                    "fallback_reason": first_refusal,
+                }
+                if "max_vertex_dist_mm" in export_meta:
+                    fallback_meta["mesh_max_vertex_dist_mm"] = export_meta["max_vertex_dist_mm"]
+                if "vertex_dist_limit_mm" in export_meta:
+                    fallback_meta["mesh_vertex_dist_limit_mm"] = export_meta["vertex_dist_limit_mm"]
+                export = _with_metadata(solid, fallback_meta)
                 triangle_list = [tuple(map(int, triangle[:3])) for triangle in triangles]
                 break
             export = _with_metadata(export, {road: solid.refusal})
@@ -961,6 +977,51 @@ def emit_exact_step_no_stored_solids(
     """A/B 'before' arm for #1281: only the roads that start from the mesh."""
     kwargs["use_stored_solids"] = False
     return emit_exact_step(path, **kwargs)
+
+
+def emit_exact_step_unweighted_plane_offset(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm: unweighted vertex-mean plane offsets."""
+    from catpart.brep import surface_fit
+
+    previous = surface_fit.PLANE_AREA_WEIGHTED_OFFSET
+    surface_fit.PLANE_AREA_WEIGHTED_OFFSET = False
+    try:
+        return emit_exact_step(path, **kwargs)
+    finally:
+        surface_fit.PLANE_AREA_WEIGHTED_OFFSET = previous
+
+
+def emit_exact_step_no_plane_merge_guard(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm: planar co-surface merging up to MERGE_OFFSET_MM."""
+    from catpart.brep import surface_fit
+
+    previous = surface_fit.PLANE_MERGE_GUARD
+    surface_fit.PLANE_MERGE_GUARD = False
+    try:
+        return emit_exact_step(path, **kwargs)
+    finally:
+        surface_fit.PLANE_MERGE_GUARD = previous
+
+
+def emit_exact_step_no_vertex_dist_check(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm: skip post-build mesh-road vertex-distance gate."""
+    from catpart.brep import exact_solid
+
+    previous = exact_solid.POST_BUILD_VERTEX_DIST_CHECK
+    exact_solid.POST_BUILD_VERTEX_DIST_CHECK = False
+    try:
+        return emit_exact_step(path, **kwargs)
+    finally:
+        exact_solid.POST_BUILD_VERTEX_DIST_CHECK = previous
 
 
 def emit_exact_step_sense_blind_cylinders(
