@@ -51,3 +51,35 @@ def test_viewer_pages_load_nothing_from_another_server() -> None:
         text = (chrome.SITE / path).read_text(encoding="utf-8")
         assert not loads.search(text), path
     assert loads.search((chrome.SITE / "index.html").read_text(encoding="utf-8"))
+
+
+def test_spanish_chrome_marks_english_only_links_and_localizes_ld() -> None:
+    chrome = _module()
+    nav_es = chrome.nav_block("es/viewer.html")
+    footer_es = chrome.footer_block("es/viewer.html")
+
+    # English-only pages linked from Spanish nav/footer carry hreflang="en" and an EN badge.
+    for target in ("../docs.html", "../gallery.html", "../evidence.html", "../grind.html"):
+        pattern = rf'<a[^>]*\bhreflang="en"[^>]*\bhref="{re.escape(target)}"[^>]*>[^<]*<span class="en-badge"[^>]*>EN</span></a>'
+        assert re.search(pattern, nav_es), target
+    for target in ("../docs.html#architecture", "../exact-step.html", "../gallery.html", "../evidence.html", "../grind.html"):
+        pattern = rf'<a[^>]*\bhreflang="en"[^>]*\bhref="{re.escape(target)}"[^>]*>[^<]*<span class="en-badge"[^>]*>EN</span></a>'
+        assert re.search(pattern, footer_es), target
+
+    # Spanish pages do not get hreflang="en" or EN badges.
+    for target in ("viewer.html", "results.html"):
+        assert f'hreflang="en" href="{target}"' not in nav_es
+        assert f'hreflang="en" href="{target}"' not in footer_es
+
+    # English chrome never renders EN badges.
+    nav_en = chrome.nav_block("viewer/viewer.html")
+    footer_en = chrome.footer_block("viewer/viewer.html")
+    assert "en-badge" not in nav_en
+    assert "en-badge" not in footer_en
+
+    # JSON-LD operatingSystem is localized for Spanish.
+    ld_es = chrome.software_ld("es", "https://example.invalid/es/viewer.html", "Visor")
+    assert '"operatingSystem": "Cualquier sistema con Python 3.11 o posterior; el visor funciona en un navegador web"' in ld_es
+    ld_en = chrome.software_ld("en", "https://example.invalid/viewer/viewer.html", "Viewer")
+    assert '"operatingSystem": "Any system with Python 3.11 or later; the viewer runs in a web browser"' in ld_en
+

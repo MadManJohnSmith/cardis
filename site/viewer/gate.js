@@ -11,6 +11,8 @@
    this function returns is what the reproduction run compares against
    the Python fitness records. */
 
+import { formatNumber, t } from "./i18n.js";
+
 /* The gate's failed-check vocabulary and constants, verbatim from
    runner.py (MAX_DEGENERATE_TRIANGLES pins the G3 F7 rate: 0 on every
    clean-store soup). */
@@ -78,19 +80,19 @@ export function scoreExport(summary) {
 export function qualityBadges(quality) {
   if (!quality) return [];
   const out = [];
-  const n = (v) => Number(v || 0).toLocaleString("en-US");
+  const n = (v) => formatNumber(Number(v || 0));
   if (quality.declined_total > 0) {
     const classes = Object.keys(quality.declined || {}).join(", ");
-    out.push({ kind: "partial", text: `Partial mesh · ${n(quality.declined_total)} records declined`, title: classes });
+    out.push({ kind: "partial", text: t("quality.partial", { count: n(quality.declined_total) }), title: classes });
   }
   if (quality.dup_pin_loops > 0) {
-    out.push({ kind: "inferred", text: `Inferred welds (dup-pin) · ${n(quality.dup_pin_loops)} loops`, title: "curve-entry-loops-exported-dup-pin" });
+    out.push({ kind: "inferred", text: t("quality.dupPin", { count: n(quality.dup_pin_loops) }), title: "curve-entry-loops-exported-dup-pin" });
   }
   if (quality.inferred_grid_meshes > 0) {
-    out.push({ kind: "inferred", text: `Inferred grid connectivity · ${n(quality.inferred_grid_meshes)} grids`, title: "point-grid-meshed" });
+    out.push({ kind: "inferred", text: t("quality.inferredGrid", { count: n(quality.inferred_grid_meshes) }), title: "point-grid-meshed" });
   }
   if (quality.untrimmed_bspline_surfaces > 0) {
-    out.push({ kind: "inferred", text: `Untrimmed B-spline surfaces · ${n(quality.untrimmed_bspline_surfaces)}`, title: "bspline-surface-tessellated" });
+    out.push({ kind: "inferred", text: t("quality.untrimmedBspline", { count: n(quality.untrimmed_bspline_surfaces) }), title: "bspline-surface-tessellated" });
   }
   return out;
 }

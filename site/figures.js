@@ -38,9 +38,10 @@
   if (v2) {
     F["v2.pass"] = v2.l2.pass; F["v2.total"] = v2.l2.total; F["v2.pct"] = v2.l2.pct; F["v2.owners"] = v2.owners; F["v2.date"] = v2.timestamp.slice(0, 10);
   }
+  var locale = (typeof document !== "undefined" && document.documentElement && document.documentElement.lang) || "en-US";
   function fmt(key, v) {
     if (/\.pct$/.test(key)) return Number(v).toFixed(2);
-    if (typeof v === "number") return v.toLocaleString("en-US");
+    if (typeof v === "number") return v.toLocaleString(locale);
     return String(v);
   }
   var nodes = document.querySelectorAll("[data-fig]");

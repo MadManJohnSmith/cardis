@@ -163,15 +163,16 @@ def test_the_current_rate_is_never_called_a_bar_or_target() -> None:
         assert "acceptance bar 80%" not in text, path.name
 
 
-def _render_figures(fitness_js: str, page: str) -> dict[str, str]:
+def _render_figures(fitness_js: str, page: str, lang: str | None = None) -> dict[str, str]:
     """Run the published fitness.js and site/figures.js in node against a
     stub DOM built from the page's cells; return what each cell ends up as."""
     cells = [{"key": m.group("key"), "text": m.group("value")} for m in _FIG.finditer(page)]
+    doc_el = f"documentElement: {{ lang: {json.dumps(lang)} }}, " if lang else ""
     harness = (
         "const window = {};\n"
         f"const cells = {json.dumps(cells)};\n"
         "const nodes = cells.map(c => ({ textContent: c.text, getAttribute: () => c.key }));\n"
-        "const document = { querySelectorAll: sel => sel === '[data-fig]' ? nodes : [] };\n"
+        f"const document = {{ {doc_el}querySelectorAll: sel => sel === '[data-fig]' ? nodes : [] }};\n"
         + fitness_js
         + "\n"
         + FIGURES_PATH.read_text(encoding="utf-8")
@@ -201,6 +202,13 @@ def test_figures_js_fills_the_cells_from_the_live_history() -> None:
     doc["runs"][-1]["l2"]["dev"]["pct"] = 12.345
     fake = "window.FITNESS_HISTORY = " + json.dumps(doc) + ";"
     assert _render_figures(fake, page)["l2.pct"] == "12.35"
+
+    # Locale-aware formatting: Spanish document lang formats counts with
+    # Spanish thousands grouping rather than hardcoded en-US commas.
+    doc["runs"][-1]["l2"]["dev"]["total"] = 12345
+    fake_count = "window.FITNESS_HISTORY = " + json.dumps(doc) + ";"
+    assert _render_figures(fake_count, page, lang="en-US")["l2.total"] == "12,345"
+    assert _render_figures(fake_count, page, lang="es-ES")["l2.total"] == "12.345"
 
     # Unpublished (null history and null baseline B): the static text stays.
     unpublished = (REPO_ROOT / "site" / "fitness.js").read_text(encoding="utf-8")

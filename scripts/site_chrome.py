@@ -146,6 +146,16 @@ def _href(path: str, target: str) -> str:
     return target if target.startswith("http") else _up(path) + target
 
 
+def _is_en_only_target(target: str) -> bool:
+    if target.startswith("http"):
+        return False
+    base = target.split("#", 1)[0].split("?", 1)[0]
+    return base in PAGES and PAGES[base][0] == "en" and base not in TRANSLATED
+
+
+EN_BADGE = ' <span class="en-badge" aria-label="en inglés">EN</span>'
+
+
 def _pair(path: str) -> tuple[str, str]:
     """(language switch target, its language) for a page."""
     if path in TRANSLATED:
@@ -206,7 +216,11 @@ def software_ld(lang: str, url: str, desc: str) -> str:
         "url": url,
         "inLanguage": lang,
         "applicationCategory": "DeveloperApplication",
-        "operatingSystem": "Any system with Python 3.11 or later; the viewer runs in a web browser",
+        "operatingSystem": (
+            "Cualquier sistema con Python 3.11 o posterior; el visor funciona en un navegador web"
+            if lang == "es"
+            else "Any system with Python 3.11 or later; the viewer runs in a web browser"
+        ),
         "license": "https://www.gnu.org/licenses/agpl-3.0.html",
         "sameAs": "https://github.com/MadManJohnSmith/cardis",
         "image": SHARE_IMAGE,
@@ -223,7 +237,10 @@ def nav_block(path: str) -> str:
     links = []
     for k, label, target in NAV[lang]:
         cur = ' class="active" aria-current="page"' if k == key else ""
-        links.append(f'<a{cur} href="{_href(path, target)}">{label}</a>')
+        en_only = lang == "es" and _is_en_only_target(target)
+        hreflang = ' hreflang="en"' if en_only else ""
+        badge = EN_BADGE if en_only else ""
+        links.append(f'<a{cur}{hreflang} href="{_href(path, target)}">{label}{badge}</a>')
     links.append(f'<a class="gh" href="{REPO}">GitHub</a>')
     other, other_lang = _pair(path)
     links.append(f'<a class="lang" hreflang="{other_lang}" lang="{other_lang}" href="{_href(path, other)}">{t["other"]}</a>')
@@ -239,10 +256,18 @@ def nav_block(path: str) -> str:
 
 
 def footer_block(path: str) -> str:
-    t = TEXT[PAGES[path][0]]
+    lang = PAGES[path][0]
+    t = TEXT[lang]
+
+    def _item(label: str, target: str) -> str:
+        en_only = lang == "es" and _is_en_only_target(target)
+        hreflang = ' hreflang="en"' if en_only else ""
+        badge = EN_BADGE if en_only else ""
+        return f'<li><a{hreflang} href="{html.escape(_href(path, target))}">{label}{badge}</a></li>'
+
     cols = "".join(
         f"<div><h4>{title}</h4><ul>"
-        + "".join(f'<li><a href="{html.escape(_href(path, target))}">{label}</a></li>' for label, target in items)
+        + "".join(_item(label, target) for label, target in items)
         + "</ul></div>"
         for title, items in t["cols"]
     )
