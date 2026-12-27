@@ -16,10 +16,12 @@ import {
   createCadOrbit,
   easeInOut,
   modeUpAxis,
+  orthoFrustumForRadius,
   poseFromDirUp,
   reorderByComponents,
   resolvePreset,
   slerpUnit,
+  syncOrthoCamera,
 } from "../site/viewer/cadviews.js";
 
 const EPS = 1e-6;
@@ -82,6 +84,7 @@ function newCamera() {
 /* ---- 2. the standard views, resolved per mode -------------------- */
 
 {
+  assert.deepEqual(VIEW_NAMES, ["iso", "front", "back", "top", "bottom", "left", "right"], "all 7 standard views");
   for (const name of VIEW_NAMES) {
     assert.ok(CATIA_VIEW_PRESETS[name], `preset ${name} exists`);
   }
@@ -89,9 +92,18 @@ function newCamera() {
   let p = resolvePreset("front", "part");
   vecClose(p.dir, [0, 1, 0], EPS, "part front: camera on CATIA +Y");
   vecClose(p.up, [0, 0, 1], EPS, "part front: CATIA Z up on screen");
+  p = resolvePreset("back", "part");
+  vecClose(p.dir, [0, -1, 0], EPS, "part back: camera on CATIA -Y");
+  vecClose(p.up, [0, 0, 1], EPS, "part back: CATIA Z up on screen");
   p = resolvePreset("top", "part");
   vecClose(p.dir, [0, 0, 1], EPS, "part top: camera on CATIA +Z");
   vecClose(p.up, [0, 1, 0], EPS, "part top: CATIA Y up on screen");
+  p = resolvePreset("bottom", "part");
+  vecClose(p.dir, [0, 0, -1], EPS, "part bottom: camera on CATIA -Z");
+  vecClose(p.up, [0, -1, 0], EPS, "part bottom: CATIA -Y up on screen");
+  p = resolvePreset("left", "part");
+  vecClose(p.dir, [-1, 0, 0], EPS, "part left: camera on CATIA -X");
+  vecClose(p.up, [0, 0, 1], EPS, "part left: CATIA Z up on screen");
   p = resolvePreset("right", "part");
   vecClose(p.dir, [1, 0, 0], EPS, "part right: camera on CATIA +X");
   vecClose(p.up, [0, 0, 1], EPS, "part right: CATIA Z up on screen");
@@ -102,9 +114,18 @@ function newCamera() {
   p = resolvePreset("front", "assembly");
   vecClose(p.dir, [0, 0, -1], EPS, "assembly front: CATIA +Y -> world -Z");
   vecClose(p.up, [0, 1, 0], EPS, "assembly front: world Y up on screen");
+  p = resolvePreset("back", "assembly");
+  vecClose(p.dir, [0, 0, 1], EPS, "assembly back: CATIA -Y -> world +Z");
+  vecClose(p.up, [0, 1, 0], EPS, "assembly back: world Y up on screen");
   p = resolvePreset("top", "assembly");
   vecClose(p.dir, [0, 1, 0], EPS, "assembly top: camera on CATIA +Z = world +Y");
   vecClose(p.up, [0, 0, -1], EPS, "assembly top: CATIA +Y up on screen = world -Z");
+  p = resolvePreset("bottom", "assembly");
+  vecClose(p.dir, [0, -1, 0], EPS, "assembly bottom: camera on CATIA -Z = world -Y");
+  vecClose(p.up, [0, 0, 1], EPS, "assembly bottom: CATIA -Y up on screen = world +Z");
+  p = resolvePreset("left", "assembly");
+  vecClose(p.dir, [-1, 0, 0], EPS, "assembly left: CATIA -X = world -X");
+  vecClose(p.up, [0, 1, 0], EPS, "assembly left: world Y up on screen");
   p = resolvePreset("right", "assembly");
   vecClose(p.dir, [1, 0, 0], EPS, "assembly right: CATIA +X = world +X");
   p = resolvePreset("iso", "assembly");
@@ -372,6 +393,149 @@ function newCamera() {
   orbit.setPose(saved);
   camera.position.toArray().forEach((v, i) => assert.ok(Math.abs(v - before[i]) < 1e-9, "setPose restores the camera"));
   assert.equal(orbit.readout().currentView, null, "a restored pose names no preset");
+}
+
+/* ---- 11. camera pan: right/middle/Shift-drag, 2-finger pan, contextmenu ---- */
+
+{
+  const handlers = {};
+  const canvas = {
+    clientHeight: 400,
+    addEventListener: (type, fn) => { handlers[type] = fn; },
+    setPointerCapture() {},
+    releasePointerCapture() {},
+  };
+  const camera = new THREE.PerspectiveCamera(50, 1.5, 0.01, 1e7);
+  const sched = syncScheduler(16);
+  const orbit = createCadOrbit(camera, canvas, {
+    scheduleFrame: sched.scheduleFrame,
+    frameDelta: sched.frameDelta,
+  });
+  orbit.setMode("part");
+  // Set top view: camera at +Z, up = +Y, screen-right = +X.
+  orbit.setPreset("top", { center: new THREE.Vector3(0, 0, 0), radius: 10 });
+  const r = orbit.readout().radius; // 22
+  const expectedWorldPerPx = (2 * r * Math.tan(THREE.MathUtils.degToRad(25))) / 400;
+
+  // Context menu must be suppressed on the canvas.
+  let ctxPrevented = false;
+  handlers.contextmenu({ preventDefault() { ctxPrevented = true; } });
+  assert.equal(ctxPrevented, true, "contextmenu calls preventDefault");
+
+  // Right-drag (+40px right, +20px down): target shifts (-40 * wpp, +20 * wpp, 0).
+  const dirBefore = orbit.readout().dir;
+  handlers.pointerdown({ pointerId: 1, button: 2, clientX: 100, clientY: 100 });
+  handlers.pointermove({ pointerId: 1, button: 2, clientX: 140, clientY: 120 });
+  handlers.pointerup({ pointerId: 1, button: 2 });
+  vecClose(
+    new THREE.Vector3(...orbit.readout().target),
+    [-40 * expectedWorldPerPx, 20 * expectedWorldPerPx, 0],
+    1e-6,
+    "right-drag pans target 1:1 in screen space",
+  );
+  assert.deepEqual(
+    orbit.readout().dir.map((v) => +v.toFixed(9)),
+    dirBefore.map((v) => +v.toFixed(9)),
+    "right-drag pan keeps view direction",
+  );
+
+  // Middle-drag (-40px right, -20px down): returns target to origin and calls preventDefault.
+  let midPrevented = false;
+  handlers.pointerdown({ pointerId: 2, button: 1, clientX: 140, clientY: 120, preventDefault() { midPrevented = true; } });
+  assert.equal(midPrevented, true, "middle-drag pointerdown prevents auto-scroll");
+  handlers.pointermove({ pointerId: 2, button: 1, clientX: 100, clientY: 100 });
+  handlers.pointerup({ pointerId: 2, button: 1 });
+  vecClose(new THREE.Vector3(...orbit.readout().target), [0, 0, 0], 1e-6, "middle-drag pans target back to origin");
+
+  // Shift+left-drag (+25px right, 0 down).
+  handlers.pointerdown({ pointerId: 3, button: 0, shiftKey: true, clientX: 50, clientY: 50 });
+  handlers.pointermove({ pointerId: 3, button: 0, shiftKey: true, clientX: 75, clientY: 50 });
+  handlers.pointerup({ pointerId: 3, button: 0, shiftKey: true });
+  vecClose(
+    new THREE.Vector3(...orbit.readout().target),
+    [-25 * expectedWorldPerPx, 0, 0],
+    1e-6,
+    "Shift+left-drag pans target in screen space",
+  );
+
+  // Two-finger parallel drag: midpoint moves (+25, -10) with constant net spread -> pans without net zoom.
+  const rBeforeTwo = orbit.readout().radius;
+  const targetBeforeTwo = new THREE.Vector3(...orbit.readout().target);
+  handlers.pointerdown({ pointerId: 10, button: 0, clientX: 100, clientY: 100 });
+  handlers.pointerdown({ pointerId: 11, button: 0, clientX: 200, clientY: 100 });
+  handlers.pointermove({ pointerId: 10, clientX: 125, clientY: 90 });
+  const rMidTwo = orbit.readout().radius;
+  handlers.pointermove({ pointerId: 11, clientX: 225, clientY: 90 });
+  handlers.pointerup({ pointerId: 10 });
+  handlers.pointerup({ pointerId: 11 });
+  assert.ok(Math.abs(orbit.readout().radius - rBeforeTwo) < 1e-6, "parallel two-finger pan keeps net radius");
+  const wppMid = (2 * rMidTwo * Math.tan(THREE.MathUtils.degToRad(25))) / 400;
+  const expectedTwoDx = -(12.5 * wppMid + 12.5 * expectedWorldPerPx);
+  const expectedTwoDy = -(5 * wppMid + 5 * expectedWorldPerPx);
+  vecClose(
+    new THREE.Vector3(...orbit.readout().target),
+    [targetBeforeTwo.x + expectedTwoDx, targetBeforeTwo.y + expectedTwoDy, 0],
+    1e-6,
+    "two-finger midpoint delta pans target",
+  );
+}
+
+/* ---- 12. orthographic frustum math & camera projection toggle ---- */
+
+{
+  const f = orthoFrustumForRadius(20, 50, 16 / 9);
+  const expectedHalfH = 20 * Math.tan(THREE.MathUtils.degToRad(25));
+  const expectedHalfW = expectedHalfH * (16 / 9);
+  assert.ok(Math.abs(f.top - expectedHalfH) < 1e-9, "ortho top matches perspective half-height at radius");
+  assert.ok(Math.abs(f.bottom + expectedHalfH) < 1e-9, "ortho bottom is -halfH");
+  assert.ok(Math.abs(f.right - expectedHalfW) < 1e-9, "ortho right matches aspect");
+  assert.ok(Math.abs(f.left + expectedHalfW) < 1e-9, "ortho left is -halfW");
+
+  const persp = new THREE.PerspectiveCamera(50, 1.5, 0.01, 1e7);
+  const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -100, 100);
+  const sched = syncScheduler(16);
+  const orbit = createCadOrbit(persp, null, {
+    scheduleFrame: sched.scheduleFrame,
+    frameDelta: sched.frameDelta,
+  });
+  orbit.setMode("assembly");
+  orbit.setPreset("back", { center: new THREE.Vector3(2, 3, 4), radius: 10 });
+  assert.equal(orbit.readout().projection, "perspective", "starts in perspective");
+  const posPersp = persp.position.clone();
+  const r0 = orbit.readout().radius;
+
+  // Switch to orthographic: frustum height matches perspective view height at r0.
+  orbit.setCamera(ortho, { aspect: 1.5, fov: 50 });
+  assert.equal(orbit.readout().projection, "orthographic", "switches to orthographic");
+  vecClose(ortho.position, [posPersp.x, posPersp.y, posPersp.z], 1e-6, "ortho camera keeps exact eye position");
+  const expectedH = 2 * r0 * Math.tan(THREE.MathUtils.degToRad(25));
+  assert.ok(Math.abs((ortho.top - ortho.bottom) - expectedH) < 1e-6, "ortho frustum height matches perspective at radius");
+  assert.ok(Math.abs((ortho.right - ortho.left) - expectedH * 1.5) < 1e-6, "ortho frustum width matches aspect");
+  assert.ok(ortho.near < 0 && ortho.far > 0, "ortho near/far span symmetrically around camera plane");
+
+  // Aspect change updates ortho frustum width.
+  orbit.setAspect(2.0);
+  assert.ok(Math.abs((ortho.right - ortho.left) - expectedH * 2.0) < 1e-6, "setAspect updates ortho width");
+
+  // Preset transition in ortho updates frustum height for new radius.
+  orbit.setPreset("bottom", { center: new THREE.Vector3(0, 0, 0), radius: 5 });
+  const expectedH2 = 2 * (5 * 2.2) * Math.tan(THREE.MathUtils.degToRad(25));
+  assert.ok(Math.abs((ortho.top - ortho.bottom) - expectedH2) < 1e-6, "setPreset updates ortho frustum height");
+
+  // Panning in orthographic mode scales 1:1 with frustum height / viewportHeight.
+  orbit.pan(100, 0, 400);
+  const expectedShift = (expectedH2 / 400) * 100;
+  // In assembly bottom view: dir = (0,-1,0), up = (0,0,1), screen-right = up x dir = (1,0,0).
+  vecClose(new THREE.Vector3(...orbit.readout().target), [-expectedShift, 0, 0], 1e-6, "ortho pan scales 1:1");
+
+  // Sync helper works standalone.
+  syncOrthoCamera(ortho, 15, 60, 1);
+  assert.ok(Math.abs(ortho.top - 15 * Math.tan(THREE.MathUtils.degToRad(30))) < 1e-9, "syncOrthoCamera standalone");
+
+  // Switch back to perspective.
+  orbit.setCamera(persp, { aspect: 2.0, fov: 50 });
+  assert.equal(orbit.readout().projection, "perspective", "switches back to perspective");
+  assert.ok(Math.abs(persp.aspect - 2.0) < 1e-9, "perspective aspect updated");
 }
 
 console.log("test_viewer_cadviews: all checks passed");

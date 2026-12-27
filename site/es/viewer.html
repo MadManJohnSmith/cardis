@@ -85,8 +85,12 @@
         <div id="views-toolbar" class="views-toolbar" role="group" aria-label="Vistas CAD estándar">
           <button id="view-iso" type="button">Iso</button>
           <button id="view-front" type="button">Frente</button>
+          <button id="view-back" type="button">Atrás</button>
           <button id="view-top" type="button">Arriba</button>
+          <button id="view-bottom" type="button">Abajo</button>
+          <button id="view-left" type="button">Izquierda</button>
           <button id="view-right" type="button">Derecha</button>
+          <button id="projection-toggle" type="button" aria-pressed="false" title="Alternar proyección ortográfica (O)">Orto</button>
         </div>
         <div id="exploded-view-toolbar" class="exploded-control" hidden>
           <label for="explode-slider" class="dim">Separar</label>
@@ -107,20 +111,21 @@
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
           <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
           <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
-          <span class="dim hint">arrastra para girar · rueda o pellizca para acercar</span>
+          <span class="dim hint">arrastra para girar · clic derecho/central/Mayús+arrastre para desplazar · rueda o pellizca para acercar</span>
       </div>
       <div id="keys-help" class="keys-help" hidden>
         <h3>Teclado</h3>
         <dl>
           <div><dt>F</dt><dd>Encuadrar el modelo</dd></div>
-          <div><dt>1 2 3 4</dt><dd>Vistas iso, frente, arriba y derecha</dd></div>
+          <div><dt>1–7</dt><dd>Vistas iso, frente, atrás, arriba, abajo, izquierda y derecha</dd></div>
+          <div><dt>O</dt><dd>Proyección ortográfica / perspectiva</dd></div>
           <div><dt>W</dt><dd>Alambre</dd></div>
           <div><dt>E</dt><dd>Aristas</dd></div>
           <div><dt>S</dt><dd>Corte de sección</dd></div>
           <div><dt>M</dt><dd>Medir entre dos puntos</dd></div>
           <div><dt>?</dt><dd>Mostrar u ocultar esta lista</dd></div>
         </dl>
-        <p class="dim">En pantalla táctil: un dedo gira el modelo, dos dedos acercan, y tocar una pieza de un ensamble la selecciona.</p>
+        <p class="dim">Ratón: arrastra para girar, clic derecho / central / Mayús+arrastre para desplazar, rueda para acercar. Pantalla táctil: un dedo gira el modelo, dos dedos desplazan y pellizcan para acercar, y tocar una pieza de un ensamble la selecciona.</p>
       </div>
       <div id="error-panel" class="error-panel" role="alert" hidden>
         <div class="error-title">No se pudo decodificar:  <code id="error-class"></code></div>

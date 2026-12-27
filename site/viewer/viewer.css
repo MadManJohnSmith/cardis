@@ -156,6 +156,7 @@ body { --accent: var(--link); }
    geometry pass, whatever the mesh size. */
 .views-toolbar {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
 }
