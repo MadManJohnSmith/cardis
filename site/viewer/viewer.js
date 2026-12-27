@@ -82,6 +82,9 @@ const els = {
   assemblySwitcherContainer: document.getElementById("assembly-switcher-container"),
   instanceInspector: document.getElementById("instance-inspector"),
   explodedToolbar: document.getElementById("exploded-view-toolbar"),
+  sectionBtn: document.getElementById("section-toggle"),
+  sectionTools: document.getElementById("section-tools"),
+  shareMsg: document.getElementById("share-msg"),
 };
 
 /* ---- three.js scaffolding (created once) ---- */
@@ -134,7 +137,18 @@ let hasNativeTriColors = false; // the last build carried per-triangle CATIA col
 let edgesObject = null;
 let bodiesComponents = null; // null while not measured / < 2 components
 let bodiesEpoch = 0; // guards the async body labeling across reloads
+let loadEpoch = 0; // monotonic counter guarding overlapping async model loads
+let shareMsgTimer = null; // auto-dismiss timer for transient #share-msg notices
 let sceneBounds = null; // { center, radius } — the loaded model's fit bounds
+
+function nextLoadEpoch() {
+  loadEpoch += 1;
+  return loadEpoch;
+}
+
+function isStaleLoad(epoch) {
+  return epoch !== loadEpoch;
+}
 
 /* ---- Assembly Subsystems (Phase 6) ---- */
 
@@ -170,9 +184,11 @@ const assemblyUI = new AssemblyUI({
   onSwitchProduct: async (cand) => {
     if (!activeCatalog || !cand) return;
     const catalog = activeCatalog;
+    const epoch = nextLoadEpoch();
     try {
-      await loadAssemblyFromCatalog(catalog, cand.name);
+      await loadAssemblyFromCatalog(catalog, cand.name, epoch);
     } catch (err) {
+      if (isStaleLoad(epoch)) return;
       clearScene();
       viewerState.status = "failed";
       viewerState.error = {
@@ -201,11 +217,48 @@ function resize() {
 window.addEventListener("resize", resize);
 
 /* The render loop (orbit + toggles re-render on the next frame). */
+let rafId = null;
+let contextLost = false;
 function tick() {
+  rafId = null;
+  if (contextLost) return;
   renderer.render(scene, camera);
-  requestAnimationFrame(tick);
+  rafId = requestAnimationFrame(tick);
 }
-requestAnimationFrame(tick);
+function startRenderLoop() {
+  if (contextLost || rafId !== null) return;
+  rafId = requestAnimationFrame(tick);
+}
+function stopRenderLoop() {
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+}
+startRenderLoop();
+
+els.canvas.addEventListener("webglcontextlost", (ev) => {
+  ev.preventDefault();
+  contextLost = true;
+  stopRenderLoop();
+  showError(
+    "webgl-context-lost",
+    "The browser's 3D graphics context was lost (GPU reset or memory pressure). Rendering is paused while waiting for recovery.",
+  );
+  setStatus("3D graphics context lost — waiting to recover…");
+});
+
+els.canvas.addEventListener("webglcontextrestored", () => {
+  contextLost = false;
+  clearError();
+  resize();
+  startRenderLoop();
+  setStatus(
+    viewerState.fileName
+      ? `${viewerState.fileName} — 3D graphics context restored.`
+      : "3D graphics context restored.",
+  );
+});
 
 function setUIMode(mode) {
   orbit.setMode(mode);
@@ -256,6 +309,10 @@ function clearScene() {
     els.featureDetail.textContent = "";
   }
   if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
+  if (els.sectionBtn) els.sectionBtn.setAttribute("aria-pressed", "false");
+  if (els.sectionTools) els.sectionTools.hidden = true;
+  renderer.clippingPlanes = [];
+  if (typeof clearShareMsg === "function") clearShareMsg();
   if (typeof clearMeasure === "function") clearMeasure();
   shareSource = null;
 }
@@ -998,6 +1055,8 @@ const NEXT_STEPS = [
   [/^(not-manifold|degenerate)/, "The mesh came out broken. You can report it with the error name above."],
   [/^viewer-init/, "Your browser could not start the decoder. Try an up-to-date Chrome, Firefox, Edge or Safari."],
   [/^flat-assembly-error/, "The submarine preview could not load. Reload the page; if it keeps failing, drop a file of your own instead."],
+  [/^webgl-context-lost/, "Wait a moment for the browser to restore the 3D context, or reload the page if it does not recover."],
+  [/^sample-fetch-error/, "Check your network connection and try again, or drop a local .CATPart file instead."],
 ];
 function nextStep(cls) {
   const hit = NEXT_STEPS.find(([re]) => re.test(cls || ""));
@@ -1079,6 +1138,7 @@ async function loadFlatAssemblyFromQuery() {
   const query = new URLSearchParams(window.location.search);
   const manifestPath = query.get("flatAssembly");
   if (!manifestPath) return false;
+  const epoch = nextLoadEpoch();
   const captureMode = query.get("flatCapture") === "1";
 
   const manifestUrl = new URL(manifestPath, window.location.href);
@@ -1086,8 +1146,10 @@ async function loadFlatAssemblyFromQuery() {
     throw new Error("flat assembly manifest must be served from the viewer's origin");
   }
   const response = await fetch(manifestUrl);
+  if (isStaleLoad(epoch)) return false;
   if (!response.ok) throw new Error(`flat assembly manifest fetch failed: ${response.status}`);
   const manifest = await response.json();
+  if (isStaleLoad(epoch)) return false;
   if (
     manifest.schema !== "catpart-viewer-flat-assembly-v1" ||
     manifest.coordinate_frame !== "mesh-assembly-world" ||
@@ -1261,11 +1323,14 @@ async function loadFlatAssemblyFromQuery() {
     decodeExport: decode_export,
     orbit,
     autoFrame: true,
+    isCancelled: () => isStaleLoad(epoch),
     onProgress: ({ completed, total }) => {
+      if (isStaleLoad(epoch)) return;
       const percent = Math.floor((completed / total) * 100);
       setStatus(`Loading S42 mesh preview: ${completed}/${total} parts (${percent}%)…`);
     },
   });
+  if (isStaleLoad(epoch) || !counts || counts.cancelled) return false;
   if (
     counts.totalInstances !== manifest.instances.length ||
     counts.uniqueGeometries !== manifest.instances.length ||
@@ -1396,7 +1461,7 @@ function applyEvenShading(on) {
 
 /* ---- loading (Part Mode) ---- */
 
-async function loadFile(file) {
+async function loadFile(file, epoch = nextLoadEpoch()) {
   setUIMode("part");
   els.drop.classList.add("compact");
   clearGate();
@@ -1421,6 +1486,7 @@ async function loadFile(file) {
   setExport(null);
   setStatus(`decoding ${file.name} (${file.size.toLocaleString("en")} B)…`);
   const bytes = new Uint8Array(await file.arrayBuffer());
+  if (isStaleLoad(epoch)) return;
   let summary = null;
   let decoded = null;
   let doc = null;
@@ -1579,7 +1645,7 @@ async function loadFile(file) {
 
 /* ---- loading (Assembly Mode) ---- */
 
-async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
+async function loadAssemblyFromCatalog(catalog, preferredRoot = null, epoch = nextLoadEpoch()) {
   activeCatalog = catalog;
   setUIMode("assembly");
   els.drop.classList.add("compact");
@@ -1618,6 +1684,7 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
   setStatus(`decoding product ${rootProduct.name}…`);
 
   const bytes = await rootProduct.getBytes();
+  if (isStaleLoad(epoch)) return;
   const doc = decode_product_structure(bytes);
 
   // Load into AssemblyScene (instancing, GPU buffer pool, bounds)
@@ -1625,10 +1692,25 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
     decodeExport: decode_export,
     orbit,
     autoFrame: true,
+    isCancelled: () => isStaleLoad(epoch),
   });
+  if (isStaleLoad(epoch) || !counts || counts.cancelled) return;
 
-  // Load into AssemblyUI (instance tree, badges, inspector, summary bar)
-  assemblyUI.setAssembly(doc, catalog);
+  // Load into AssemblyUI (instance tree, badges, inspector, summary bar),
+  // reflecting any per-part decode failures classified by AssemblyScene.
+  const uiDoc = {
+    ...doc,
+    instances: doc.instances.map((rec) => {
+      const inst = assemblyScene.instances.get(rec.instance_name);
+      if (!inst) return rec;
+      return {
+        ...rec,
+        placement_status: inst.userData.placementStatus || rec.placement_status,
+        classification_detail: inst.userData.classificationDetail ?? rec.classification_detail,
+      };
+    }),
+  };
+  assemblyUI.setAssembly(uiDoc, catalog);
   if (candidates.length > 1) {
     assemblyUI.setProductList(candidates, rootProduct.name);
   } else {
@@ -1676,6 +1758,7 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
       partNumber: inst.userData.partNumber,
       status: inst.userData.placementStatus,
       placementStatus: inst.userData.placementStatus,
+      classificationDetail: inst.userData.classificationDetail,
       transform: inst.userData.transform,
       isPlacedSpatial: inst.userData.isPlacedSpatial,
       visible: inst.visible,
@@ -1703,7 +1786,7 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
 
 /* ---- Input Handling (Single Part vs Multi-File / Assembly) ---- */
 
-async function loadS42MeshCollection(catalog) {
+async function loadS42MeshCollection(catalog, epoch = nextLoadEpoch()) {
   const manifest = buildS42FlatManifest(catalog);
   activeCatalog = catalog;
   setUIMode("assembly");
@@ -1748,11 +1831,14 @@ async function loadS42MeshCollection(catalog) {
     decodeExport: decode_export,
     orbit,
     autoFrame: false,
+    isCancelled: () => isStaleLoad(epoch),
     onProgress: ({ completed, total }) => {
+      if (isStaleLoad(epoch)) return;
       const percent = Math.floor((completed / total) * 100);
       setStatus(`Decoding S42 mesh view: ${completed}/${total} parts (${percent}%)…`);
     },
   });
+  if (isStaleLoad(epoch) || !counts || counts.cancelled) return;
 
   if (
     counts.totalInstances !== S42_RENDERED_PART_COUNT ||
@@ -1800,7 +1886,7 @@ async function loadS42MeshCollection(catalog) {
   resize();
 }
 
-async function handleUploadedInputs(inputs) {
+async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
   let isSinglePart = false;
   if (inputs instanceof FileList || Array.isArray(inputs)) {
     if (inputs.length === 1) {
@@ -1818,21 +1904,31 @@ async function handleUploadedInputs(inputs) {
 
   if (isSinglePart) {
     const file = inputs[0] || inputs;
-    await loadFile(file);
+    await loadFile(file, epoch);
     return;
   }
 
   try {
     const result = await ingestFiles(inputs);
+    if (isStaleLoad(epoch)) return;
     if (isS42Catalog(result.catalog)) {
-      await loadS42MeshCollection(result.catalog);
+      await loadS42MeshCollection(result.catalog, epoch);
     } else if (result.hasRootProduct && result.rootProduct) {
-      await loadAssemblyFromCatalog(result.catalog, result.rootProduct.name);
+      await loadAssemblyFromCatalog(result.catalog, result.rootProduct.name, epoch);
     } else if (result.partsCount > 0 && result.productsCount === 0) {
-      const firstPart = result.catalog.getParts()[0];
+      const parts = result.catalog.getParts();
+      const firstPart = parts[0];
       const bytes = await firstPart.getBytes();
+      if (isStaleLoad(epoch)) return;
       const fakeFile = new File([bytes], firstPart.name);
-      await loadFile(fakeFile);
+      await loadFile(fakeFile, epoch);
+      if (isStaleLoad(epoch)) return;
+      const extraCount = parts.length - 1;
+      if (extraCount > 0) {
+        const currentStatus = els.status ? els.status.textContent : "";
+        const notice = `${extraCount} extra .CATPart file${extraCount === 1 ? "" : "s"} ignored — a .CATProduct file is required to load an assembly.`;
+        setStatus(currentStatus ? `${currentStatus} (${notice})` : notice);
+      }
     } else {
       throw {
         error_class: "missing-product-file",
@@ -1840,6 +1936,7 @@ async function handleUploadedInputs(inputs) {
       };
     }
   } catch (err) {
+    if (isStaleLoad(epoch)) return;
     clearScene();
     els.canvas.hidden = true;
     setUIMode("part");
@@ -1874,6 +1971,12 @@ els.s42FolderInput.addEventListener("change", () => {
 });
 
 els.drop.addEventListener("click", () => els.input.click());
+els.drop.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" || ev.key === " " || ev.key === "Spacebar") {
+    if (ev.key === " " || ev.key === "Spacebar") ev.preventDefault();
+    els.input.click();
+  }
+});
 els.drop.addEventListener("dragover", (ev) => {
   ev.preventDefault();
   els.drop.classList.add("over");
@@ -2005,15 +2108,39 @@ init()
     // Stored as .sample so no .CATPart file sits in the repository (the
     // corpus rule); the viewer gets it under its CATIA name.
     const loadSample = async (file) => {
+      const epoch = nextLoadEpoch();
       const url = new URL(`samples/${file}`, import.meta.url);
-      const response = await fetch(url);
-      if (!response.ok) {
-        setStatus(`sample fetch failed: ${response.status}`);
-        return;
+      try {
+        const response = await fetch(url);
+        if (isStaleLoad(epoch)) return;
+        if (!response.ok) {
+          const detail = `Could not fetch sample "${file}" (HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""}).`;
+          clearScene();
+          viewerState.status = "failed";
+          viewerState.fileName = file;
+          viewerState.error = { error_class: "sample-fetch-error", detail };
+          showError("sample-fetch-error", detail);
+          setStatus(`sample fetch failed: HTTP ${response.status}`);
+          publishState();
+          return;
+        }
+        const buf = await response.arrayBuffer();
+        if (isStaleLoad(epoch)) return;
+        const name = file.replace(/\.sample$/, ".CATPart");
+        await handleUploadedInputs([new File([buf], name)], epoch);
+        if (isStaleLoad(epoch)) return;
+        if (viewerState.status === "loaded") shareSource = { sample: file };
+      } catch (err) {
+        if (isStaleLoad(epoch)) return;
+        const detail = `Could not fetch sample "${file}": ${err && err.message ? err.message : String(err)}`;
+        clearScene();
+        viewerState.status = "failed";
+        viewerState.fileName = file;
+        viewerState.error = { error_class: "sample-fetch-error", detail };
+        showError("sample-fetch-error", detail);
+        setStatus(`sample fetch failed: ${err && err.message ? err.message : String(err)}`);
+        publishState();
       }
-      const name = file.replace(/\.sample$/, ".CATPart");
-      await handleUploadedInputs([new File([await response.arrayBuffer()], name)]);
-      if (viewerState.status === "loaded") shareSource = { sample: file };
     };
     document.querySelectorAll("button[data-sample]").forEach((btn) => {
       btn.disabled = false;
@@ -2291,9 +2418,34 @@ function viewLink() {
   }
   return url.toString();
 }
-function sayShare(text) {
-  shareMsg.textContent = text;
-  shareMsg.hidden = false;
+const SHARE_MSG_TIMEOUT_MS = 5000;
+function clearShareMsg() {
+  if (shareMsgTimer !== null) {
+    clearTimeout(shareMsgTimer);
+    shareMsgTimer = null;
+  }
+  if (els.shareMsg) {
+    els.shareMsg.textContent = "";
+    els.shareMsg.hidden = true;
+  }
+}
+function sayShare(text, { autoDismiss = true } = {}) {
+  if (!els.shareMsg) return;
+  if (shareMsgTimer !== null) {
+    clearTimeout(shareMsgTimer);
+    shareMsgTimer = null;
+  }
+  els.shareMsg.textContent = text;
+  els.shareMsg.hidden = false;
+  if (autoDismiss) {
+    shareMsgTimer = setTimeout(() => {
+      shareMsgTimer = null;
+      if (els.shareMsg) {
+        els.shareMsg.textContent = "";
+        els.shareMsg.hidden = true;
+      }
+    }, SHARE_MSG_TIMEOUT_MS);
+  }
 }
 function applySharedView() {
   const q = new URLSearchParams(location.search);
@@ -2320,7 +2472,7 @@ if (shareBtn) {
       await navigator.clipboard.writeText(link);
       sayShare("Link copied. It opens this part with this angle and cut.");
     } catch (e) {
-      sayShare(link);
+      sayShare(link, { autoDismiss: false });
     }
   });
 }

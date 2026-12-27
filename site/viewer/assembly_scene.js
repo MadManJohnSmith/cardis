@@ -835,21 +835,48 @@ export class AssemblyScene {
    * @param {(bytes: Uint8Array) => { vertices: Float32Array, triangles: Uint32Array, curves: Float32Array[], summary: any }} [options.decodeExport]
    * @param {any} [options.orbit] - Camera orbit controller to auto-frame
    * @param {boolean} [options.autoFrame=true]
-   * @returns {Promise<{ totalInstances: number, placedInstances: number, identityInstances: number, unresolvedInstances: number, undecodableInstances: number, uniqueGeometries: number }>}
+   * @param {() => boolean} [options.isCancelled] - Cancellation predicate checked across awaits
+   * @returns {Promise<{ totalInstances: number, placedInstances: number, identityInstances: number, unresolvedInstances: number, undecodableInstances: number, uniqueGeometries: number, cancelled?: boolean }>}
    */
   async loadAssembly(productDoc, catalog = null, options = {}) {
     if (!productDoc || !Array.isArray(productDoc.instances)) {
       throw new Error("Invalid product structure: missing instances array");
     }
 
+    const isCancelled = typeof options.isCancelled === "function" ? options.isCancelled : () => false;
+    const cancelledResult = () => ({
+      cancelled: true,
+      totalInstances: 0,
+      placedInstances: 0,
+      identityInstances: 0,
+      unresolvedInstances: 0,
+      undecodableInstances: 0,
+      spatialInstances: 0,
+      uniqueGeometries: 0,
+    });
+    const formatDecodeError = (err) => {
+      if (!err) return "unknown decode error";
+      if (typeof err === "object") {
+        if (err.error_class && err.detail) return `${err.error_class}: ${err.detail}`;
+        if (err.detail) return String(err.detail);
+        if (err.message) return String(err.message);
+      }
+      return String(err);
+    };
+
+    if (isCancelled()) return cancelledResult();
+
     // Reset previous assembly state and GPU geometry pool (§5.3)
     this.clear();
     this.geometryPool.dispose();
 
     const decodeFn = options.decodeExport;
+    const failedParts = new Set();
+    const failedPartDetails = new Map();
 
     // 1. Resolve and decode geometries
     for (let index = 0; index < productDoc.instances.length; index += 1) {
+      if (isCancelled()) return cancelledResult();
       const record = productDoc.instances[index];
       const partNumber = record.part_number;
       if (!partNumber) {
@@ -857,11 +884,23 @@ export class AssemblyScene {
         continue;
       }
 
-      if (!this.geometryPool.has(partNumber) && catalog && typeof catalog.resolvePart === "function") {
+      const partKey = normalizePartNumber(partNumber).toLowerCase();
+      if (
+        !this.geometryPool.has(partNumber) &&
+        !failedParts.has(partKey) &&
+        catalog &&
+        typeof catalog.resolvePart === "function"
+      ) {
         const catEntry = catalog.resolvePart(partNumber);
         if (catEntry && typeof catEntry.getGeometry === "function") {
           try {
             const decoded = await catEntry.getGeometry();
+            if (isCancelled()) {
+              if (decoded && decoded.geometry && typeof decoded.geometry.dispose === "function") {
+                decoded.geometry.dispose();
+              }
+              return cancelledResult();
+            }
             if (decoded && decoded.geometry) {
               this.registerGeometry(
                 partNumber,
@@ -871,11 +910,15 @@ export class AssemblyScene {
               );
             }
           } catch (err) {
+            if (isCancelled()) return cancelledResult();
+            failedParts.add(partKey);
+            failedPartDetails.set(partKey, formatDecodeError(err));
             console.warn(`Failed to load predecoded geometry for part "${partNumber}":`, err);
           }
         } else if (catEntry && typeof catEntry.getBytes === "function" && decodeFn) {
           try {
             const bytes = await catEntry.getBytes();
+            if (isCancelled()) return cancelledResult();
             if (bytes && bytes.length > 0) {
               const decoded = decodeFn(bytes);
               if (decoded && decoded.vertices && decoded.triangles) {
@@ -885,25 +928,42 @@ export class AssemblyScene {
               }
             }
           } catch (err) {
-            // Non-fatal part decode failure; logged and marked unresolved
+            if (isCancelled()) return cancelledResult();
+            // Non-fatal part decode failure; logged and marked undecodable
+            failedParts.add(partKey);
+            failedPartDetails.set(partKey, formatDecodeError(err));
             console.warn(`Failed to decode part "${partNumber}":`, err);
           }
         }
       }
+      if (isCancelled()) return cancelledResult();
       options.onProgress?.({ completed: index + 1, total: productDoc.instances.length, partNumber });
     }
+
+    if (isCancelled()) return cancelledResult();
 
     // 2. Instantiate all declared instances
     for (const record of productDoc.instances) {
       let status = record.placement_status || STATUS_PLACED;
-      // If part is not in geometry pool, mark as unresolved
+      let classificationDetail = record.classification_detail || null;
+      const partKey = normalizePartNumber(record.part_number).toLowerCase();
+      // Distinguish decode failures (present in catalog, decode threw) from missing parts
       if (!this.geometryPool.has(record.part_number)) {
-        status = STATUS_UNRESOLVED;
+        if (failedParts.has(partKey)) {
+          status = STATUS_UNDECODABLE;
+          const decodeErr = failedPartDetails.get(partKey);
+          classificationDetail = classificationDetail
+            ? `${classificationDetail}; part decode failed: ${decodeErr}`
+            : `part decode failed: ${decodeErr}`;
+        } else if (status !== STATUS_UNDECODABLE) {
+          status = STATUS_UNRESOLVED;
+        }
       }
 
       this.addInstance({
         ...record,
         placement_status: status,
+        classification_detail: classificationDetail,
       });
     }
 
