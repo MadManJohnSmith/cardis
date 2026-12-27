@@ -37,6 +37,17 @@ import {
   buildBufferGeometry,
 } from "./assembly_scene.js";
 import { AssemblyUI } from "./assembly_ui.js";
+import {
+  computeFaceMeasurement,
+  formatMeasureReadout,
+  formatSectionCutParam,
+  formatSectionOffset,
+  hitWorldNormal,
+  parseSectionCutParam,
+  sectionCoordFromSlider,
+  sectionSliderFromCoord,
+  updateSectionPlane,
+} from "./inspect_tools.js";
 
 const els = {
   drop: document.getElementById("drop"),
@@ -257,6 +268,7 @@ function clearScene() {
   }
   if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
   if (typeof clearMeasure === "function") clearMeasure();
+  sectionExactCoord = null;
   shareSource = null;
 }
 
@@ -2104,13 +2116,21 @@ if (searchInput) {
   });
 }
 
-// Section cut: one clipping plane across the model, along X, Y or Z.
+// Section cut: one clipping plane across the model, along X, Y or Z,
+// with normal flip and a numeric offset synchronized with the slider.
 const sectionBtn = document.getElementById("section-toggle");
 const sectionTools = document.getElementById("section-tools");
 const sectionAxis = document.getElementById("section-axis");
 const sectionSlider = document.getElementById("section-slider");
+const sectionOffset = document.getElementById("section-offset");
+const sectionFlip = document.getElementById("section-flip");
 const sectionPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
-function applySection() {
+var sectionExactCoord = null;
+function sectionFlipped() {
+  return !!(sectionFlip && sectionFlip.getAttribute("aria-pressed") === "true");
+}
+function applySection({ syncOffset = true } = {}) {
+  if (!sectionBtn || !sectionTools) return;
   const on = sectionBtn.getAttribute("aria-pressed") === "true";
   sectionTools.hidden = !on;
   if (!on) {
@@ -2118,13 +2138,14 @@ function applySection() {
     return;
   }
   const fit = currentFit();
-  const axis = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[sectionAxis.value];
-  const normal = new THREE.Vector3(...axis);
-  const c = normal.dot(fit.center);
-  const at = c - fit.radius + (2 * fit.radius * Number(sectionSlider.value)) / 1000;
-  // Keep what lies below the cut: the plane faces back along the axis.
-  sectionPlane.normal.copy(normal).negate();
-  sectionPlane.constant = at;
+  const at =
+    sectionExactCoord !== null
+      ? sectionExactCoord
+      : sectionCoordFromSlider(fit, sectionAxis.value, sectionSlider.value);
+  if (syncOffset && sectionOffset) {
+    sectionOffset.value = formatSectionOffset(at);
+  }
+  updateSectionPlane(sectionPlane, sectionAxis.value, at, sectionFlipped());
   renderer.clippingPlanes = [sectionPlane];
 }
 if (sectionBtn) {
@@ -2132,8 +2153,31 @@ if (sectionBtn) {
     sectionBtn.setAttribute("aria-pressed", String(sectionBtn.getAttribute("aria-pressed") !== "true"));
     applySection();
   });
-  sectionAxis.addEventListener("change", applySection);
-  sectionSlider.addEventListener("input", applySection);
+  sectionAxis.addEventListener("change", () => {
+    sectionExactCoord = null;
+    applySection();
+  });
+  sectionSlider.addEventListener("input", () => {
+    sectionExactCoord = null;
+    applySection();
+  });
+  if (sectionOffset) {
+    sectionOffset.addEventListener("input", () => {
+      const raw = sectionOffset.value.trim();
+      if (!raw) return;
+      const val = Number(raw);
+      if (!Number.isFinite(val)) return;
+      sectionExactCoord = val;
+      sectionSlider.value = String(sectionSliderFromCoord(currentFit(), sectionAxis.value, val));
+      applySection({ syncOffset: false });
+    });
+  }
+  if (sectionFlip) {
+    sectionFlip.addEventListener("click", () => {
+      sectionFlip.setAttribute("aria-pressed", String(!sectionFlipped()));
+      applySection({ syncOffset: sectionExactCoord === null });
+    });
+  }
 }
 
 // Save what the canvas shows as a PNG (rendered again first, so the
@@ -2171,27 +2215,123 @@ if (fullBtn && stage && stage.requestFullscreen) {
   });
 }
 
-// Measure: two taps or clicks on the model give the straight distance
-// between the two points hit, in the file's own units. The format stores
-// no unit, so the readout says so (payload-blocks §5.3).
+// Measure: two taps or clicks on the model give the straight distance,
+// face-to-face angle, and parallel-face distance in the file's own units.
+// A lightweight hover reticle previews the surface hit before clicking.
 var measuring = false;
 var measurePoints = [];
 var measureGroup = null;
+var measureHoverReticle = null;
+var measureHoverRing = null;
+var measureHoverRaf = 0;
+var measureHoverPos = null;
+const measureRaycaster = new THREE.Raycaster();
+const measureNdc = new THREE.Vector2();
+const MEASURE_Z_AXIS = new THREE.Vector3(0, 0, 1);
 const measureBtn = document.getElementById("measure-toggle");
 const measureReadout = document.getElementById("measure-readout");
 function fmtLen(v) {
   return Number(v.toPrecision(5)).toLocaleString("en-US", { maximumFractionDigits: 6 });
 }
+function disposeGroupResources(group) {
+  const geometries = new Set();
+  const materials = new Set();
+  group.traverse((c) => {
+    if (c.geometry) geometries.add(c.geometry);
+    if (c.material) {
+      if (Array.isArray(c.material)) c.material.forEach((m) => materials.add(m));
+      else materials.add(c.material);
+    }
+  });
+  geometries.forEach((g) => g.dispose());
+  materials.forEach((m) => m.dispose());
+}
+function hideMeasureHover() {
+  if (measureHoverRaf) {
+    cancelAnimationFrame(measureHoverRaf);
+    measureHoverRaf = 0;
+  }
+  measureHoverPos = null;
+  if (measureHoverReticle) measureHoverReticle.visible = false;
+}
+function disposeMeasureHover() {
+  hideMeasureHover();
+  if (measureHoverReticle) {
+    scene.remove(measureHoverReticle);
+    disposeGroupResources(measureHoverReticle);
+    measureHoverReticle = null;
+    measureHoverRing = null;
+  }
+}
+function ensureMeasureHoverReticle() {
+  if (measureHoverReticle) return measureHoverReticle;
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0xff5a36,
+    side: THREE.DoubleSide,
+    depthTest: false,
+    transparent: true,
+    opacity: 0.9,
+  });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.65, 1.0, 24), mat);
+  ring.renderOrder = 11;
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 8), mat);
+  dot.renderOrder = 11;
+  const group = new THREE.Group();
+  group.name = "measure-hover-reticle";
+  group.visible = false;
+  group.add(ring);
+  group.add(dot);
+  scene.add(group);
+  measureHoverReticle = group;
+  measureHoverRing = ring;
+  return group;
+}
+function raycastMeasure(clientX, clientY) {
+  const target = viewerState.mode === "assembly" ? assemblyScene.root : meshObject;
+  if (!target) return null;
+  const rect = els.canvas.getBoundingClientRect();
+  if (!(rect.width > 0) || !(rect.height > 0)) return null;
+  measureNdc.set(
+    ((clientX - rect.left) / rect.width) * 2 - 1,
+    -((clientY - rect.top) / rect.height) * 2 + 1,
+  );
+  measureRaycaster.setFromCamera(measureNdc, camera);
+  const cut = renderer.clippingPlanes.length ? renderer.clippingPlanes[0] : null;
+  return firstVisibleHit(measureRaycaster.intersectObject(target, true), cut) || null;
+}
+function updateMeasureHover() {
+  measureHoverRaf = 0;
+  if (!measuring || !measureHoverPos) {
+    if (measureHoverReticle) measureHoverReticle.visible = false;
+    return;
+  }
+  const hit = raycastMeasure(measureHoverPos.x, measureHoverPos.y);
+  if (!hit) {
+    if (measureHoverReticle) measureHoverReticle.visible = false;
+    return;
+  }
+  const reticle = ensureMeasureHoverReticle();
+  const r = Math.max(currentFit().radius, 1e-6) * 0.018;
+  reticle.position.copy(hit.point);
+  reticle.scale.setScalar(r);
+  const worldNormal = hitWorldNormal(hit);
+  if (worldNormal && measureHoverRing) {
+    measureHoverRing.quaternion.setFromUnitVectors(MEASURE_Z_AXIS, worldNormal);
+    measureHoverRing.visible = true;
+  } else if (measureHoverRing) {
+    measureHoverRing.visible = false;
+  }
+  reticle.visible = true;
+}
 function clearMeasure() {
   measurePoints = [];
   if (measureGroup) {
     scene.remove(measureGroup);
-    measureGroup.traverse((c) => {
-      if (c.geometry) c.geometry.dispose();
-      if (c.material) c.material.dispose();
-    });
+    disposeGroupResources(measureGroup);
     measureGroup = null;
   }
+  if (measuring) hideMeasureHover();
+  else disposeMeasureHover();
   if (measureReadout) {
     measureReadout.textContent = measuring ? "Measure: tap a first point on the model" : "";
     measureReadout.hidden = !measuring;
@@ -2200,22 +2340,22 @@ function clearMeasure() {
 function drawMeasure() {
   if (measureGroup) {
     scene.remove(measureGroup);
-    measureGroup.traverse((c) => { if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); });
+    disposeGroupResources(measureGroup);
   }
   measureGroup = new THREE.Group();
   const r = Math.max(currentFit().radius, 1e-6) * 0.012;
-  for (const p of measurePoints) {
+  for (const entry of measurePoints) {
     const dot = new THREE.Mesh(
       new THREE.SphereGeometry(r, 16, 12),
       new THREE.MeshBasicMaterial({ color: 0xff5a36, depthTest: false }),
     );
-    dot.position.copy(p);
+    dot.position.copy(entry.point);
     dot.renderOrder = 10;
     measureGroup.add(dot);
   }
   if (measurePoints.length === 2) {
     const line = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints(measurePoints),
+      new THREE.BufferGeometry().setFromPoints(measurePoints.map((entry) => entry.point)),
       new THREE.LineBasicMaterial({ color: 0xff5a36, depthTest: false }),
     );
     line.renderOrder = 10;
@@ -2224,36 +2364,28 @@ function drawMeasure() {
   scene.add(measureGroup);
 }
 function measureAt(ev) {
-  const target = viewerState.mode === "assembly" ? assemblyScene.root : meshObject;
-  if (!target) return;
-  const rect = els.canvas.getBoundingClientRect();
-  const ndc = new THREE.Vector2(
-    ((ev.clientX - rect.left) / rect.width) * 2 - 1,
-    -((ev.clientY - rect.top) / rect.height) * 2 + 1,
-  );
-  const ray = new THREE.Raycaster();
-  ray.setFromCamera(ndc, camera);
-  const cut = renderer.clippingPlanes.length ? renderer.clippingPlanes[0] : null;
-  const hit = firstVisibleHit(ray.intersectObject(target, true), cut);
+  const hit = raycastMeasure(ev.clientX, ev.clientY);
   if (!hit) {
     measureReadout.textContent = "Measure: that tap missed the model, try again";
     return;
   }
   if (measurePoints.length === 2) measurePoints = [];
-  measurePoints.push(hit.point.clone());
+  measurePoints.push({ point: hit.point.clone(), normal: hitWorldNormal(hit) });
   drawMeasure();
   if (measurePoints.length === 1) {
     measureReadout.textContent = "Measure: now tap a second point";
     return;
   }
   const [a, b] = measurePoints;
-  const d = a.distanceTo(b);
-  const parts = [Math.abs(b.x - a.x), Math.abs(b.y - a.y), Math.abs(b.z - a.z)].map(fmtLen).join(" × ");
-  let text = `distance ${fmtLen(d)} (dx × dy × dz ${parts}) (file units, most likely mm)`;
-  if (viewerState.mode === "assembly" && assemblyScene.explodedScale > 0) {
-    text += "; the exploded view moves parts apart, so set it to 0 to measure between parts";
-  }
-  measureReadout.textContent = text;
+  const d = a.point.distanceTo(b.point);
+  const delta = [
+    Math.abs(b.point.x - a.point.x),
+    Math.abs(b.point.y - a.point.y),
+    Math.abs(b.point.z - a.point.z),
+  ];
+  const faceInfo = computeFaceMeasurement(a.point, a.normal, b.point, b.normal);
+  const exploded = viewerState.mode === "assembly" && assemblyScene.explodedScale > 0;
+  measureReadout.textContent = formatMeasureReadout({ distance: d, delta, faceInfo, exploded, fmtLen });
 }
 if (measureBtn) {
   measureBtn.addEventListener("click", () => {
@@ -2264,6 +2396,17 @@ if (measureBtn) {
   });
   let down = null;
   els.canvas.addEventListener("pointerdown", (ev) => { down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId }; });
+  els.canvas.addEventListener("pointermove", (ev) => {
+    if (!measuring) return;
+    if (ev.buttons !== 0) {
+      hideMeasureHover();
+      return;
+    }
+    measureHoverPos = { x: ev.clientX, y: ev.clientY };
+    if (!measureHoverRaf) measureHoverRaf = requestAnimationFrame(updateMeasureHover);
+  });
+  els.canvas.addEventListener("pointerleave", hideMeasureHover);
+  els.canvas.addEventListener("pointercancel", hideMeasureHover);
   els.canvas.addEventListener("pointerup", (ev) => {
     const d = down;
     down = null;
@@ -2287,7 +2430,7 @@ function viewLink() {
   const p = orbit.pose();
   url.searchParams.set("view", [p.az, p.pol, p.radius, ...p.target, ...p.up].map(num).join(","));
   if (sectionBtn && sectionBtn.getAttribute("aria-pressed") === "true") {
-    url.searchParams.set("cut", sectionAxis.value + ":" + sectionSlider.value);
+    url.searchParams.set("cut", formatSectionCutParam(sectionAxis.value, sectionSlider.value, sectionFlipped()));
   }
   return url.toString();
 }
@@ -2301,10 +2444,12 @@ function applySharedView() {
   if (shareSource && v.length === 9 && v.every(Number.isFinite) && Math.hypot(v[6], v[7], v[8]) > 0) {
     orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
   }
-  const cut = /^([xyz]):(\d{1,4})$/.exec(q.get("cut") || "");
+  const cut = parseSectionCutParam(q.get("cut"));
   if (shareSource && cut && sectionBtn) {
-    sectionAxis.value = cut[1];
-    sectionSlider.value = String(Math.min(Number(cut[2]), 1000));
+    sectionAxis.value = cut.axis;
+    sectionSlider.value = String(cut.slider);
+    if (sectionFlip) sectionFlip.setAttribute("aria-pressed", String(cut.flipped));
+    sectionExactCoord = null;
     sectionBtn.setAttribute("aria-pressed", "true");
     applySection();
   }

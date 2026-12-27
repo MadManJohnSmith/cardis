@@ -752,10 +752,12 @@ body { --accent: var(--link); }
 /* Viewer tools (find, section, keys, full screen). */
 .assembly-search { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
 .assembly-search input { flex: 1; min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--card-edge); background: var(--bg-soft); color: var(--ink); font: 15px var(--sans); }
-.section-tools { display: inline-flex; align-items: center; gap: 8px; }
+.section-tools { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .section-tools[hidden], .measure-readout[hidden] { display: none; }
 .section-tools select { min-height: 36px; border-radius: 8px; border: 1px solid var(--card-edge); background: var(--bg-soft); color: var(--ink); padding: 0 8px; }
 .section-tools input[type="range"] { width: 140px; accent-color: var(--accent); }
+.section-tools input[type="number"] { width: 88px; min-height: 36px; border-radius: 8px; border: 1px solid var(--card-edge); background: var(--bg-soft); color: var(--ink); padding: 0 8px; font: 13px var(--mono); font-variant-numeric: tabular-nums; }
+.section-tools input[type="number"]:focus { border-color: var(--accent); outline: none; }
 .keys-help { margin-top: 12px; padding: 14px 16px; border: 1px solid var(--card-edge); border-radius: 12px; background: var(--bg-soft); }
 .keys-help h3 { font: 700 15px var(--display); margin-bottom: 8px; }
 .keys-help dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 6px 16px; }
@@ -765,7 +767,7 @@ body { --accent: var(--link); }
 .keys-help p { margin-top: 8px; font-size: 13px; }
 .stage:fullscreen { background: var(--bg); padding: 16px; overflow: auto; }
 .stage:fullscreen .scene { height: calc(100vh - 220px); }
-@media (max-width: 720px) { .section-tools input[type="range"] { width: 100%; } .section-tools { width: 100%; } }
+@media (max-width: 720px) { .section-tools { width: 100%; } .section-tools input[type="range"] { flex: 1 1 120px; width: auto; } .section-tools input[type="number"] { min-height: 44px; } .section-tools select { min-height: 44px; } }
 
 /* Measure tool */
 .scene.measuring { cursor: crosshair; }

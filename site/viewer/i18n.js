@@ -63,8 +63,11 @@
     [/^Measure: tap a first point on the model$/, "Medir: toca un primer punto del modelo"],
     [/^Measure: now tap a second point$/, "Medir: ahora toca un segundo punto"],
     [/^Measure: that tap missed the model, try again$/, "Medir: ese toque no cayó en el modelo, inténtalo otra vez"],
-    [/^distance (\S+) \(dx × dy × dz (.+?)\) \(file units, most likely mm\)(; the exploded view moves parts apart, so set it to 0 to measure between parts)?$/,
-      (m, d, p, x) => "distancia " + d + " (dx × dy × dz " + p + ") (unidades del archivo, probablemente mm)" +
+    [/^distance (\S+) \(dx × dy × dz (.+?)\)(?: · face angle (\S+)°)?(?: · parallel-face distance (\S+))? \(file units, most likely mm\)(; the exploded view moves parts apart, so set it to 0 to measure between parts)?$/,
+      (m, d, p, ang, par, x) => "distancia " + d + " (dx × dy × dz " + p + ")" +
+        (ang !== undefined ? " · ángulo entre caras " + ang + "°" : "") +
+        (par !== undefined ? " · distancia entre caras paralelas " + par : "") +
+        " (unidades del archivo, probablemente mm)" +
         (x ? "; la vista explosionada separa las piezas, ponla en 0 para medir entre piezas" : "")],
     [/^Links work for the sample parts and the submarine\. Your own files stay on your device, so they have no link\.$/, "Los enlaces funcionan con las piezas de ejemplo y el submarino. Tus propios archivos se quedan en tu equipo, así que no tienen enlace."],
     [/^Link copied\. It opens this part with this angle and cut\.$/, "Enlace copiado. Abre esta pieza con este ángulo y este corte."],
