@@ -67,6 +67,18 @@ import math
 from operator import mul
 
 from catpart.geometry.surface import evaluate as _evaluate_surface
+from catpart.brep.fit_linalg import (
+    bbox_diagonal as _bbox_diagonal,
+    centroid as _centroid,
+    jacobi_eigen as _jacobi_eigen,
+    max_abs as _max_abs,
+    perp_basis as _perp_basis,
+    position as _position,
+    rms as _rms,
+    solve_linear as _solve_linear,
+    solve_symmetric as _solve_symmetric,
+    triangle_cross as _triangle_cross,
+)
 from catpart.brep.revolution import (
     meridian_coordinates,
     profile_nearest,
@@ -545,12 +557,6 @@ def _point(value: object) -> Point3:
     return (float(value[0]), float(value[1]), float(value[2]))  # type: ignore[index]
 
 
-def _position(vertices: object, ref: object) -> Point3:
-    if isinstance(ref, int) and not isinstance(ref, bool):
-        return _point(vertices[ref])  # type: ignore[index]
-    return _point(ref)
-
-
 def _ref_key(ref: object) -> object:
     if isinstance(ref, int) and not isinstance(ref, bool):
         return ref
@@ -587,11 +593,6 @@ def _group_triangles(
     return positions, refs
 
 
-def _triangle_cross(triangle: tuple[Point3, Point3, Point3]) -> Point3:
-    a, b, c = triangle
-    return _cross(_sub(b, a), _sub(c, a))
-
-
 def _unique_points(triangles: list[tuple[Point3, Point3, Point3]]) -> list[Point3]:
     global _UNIQUE_POINTS_CACHE
     cached = _UNIQUE_POINTS_CACHE
@@ -609,33 +610,8 @@ def _unique_points(triangles: list[tuple[Point3, Point3, Point3]]) -> list[Point
     return points
 
 
-def _centroid(points: list[Point3]) -> Point3:
-    n = float(len(points))
-    return (
-        sum(p[0] for p in points) / n,
-        sum(p[1] for p in points) / n,
-        sum(p[2] for p in points) / n,
-    )
-
-
-def _bbox_diagonal(points: list[Point3]) -> float:
-    lo = [min(p[i] for p in points) for i in range(3)]
-    hi = [max(p[i] for p in points) for i in range(3)]
-    return _norm(_sub((hi[0], hi[1], hi[2]), (lo[0], lo[1], lo[2])))
-
-
 def _coord_magnitude(points: list[Point3]) -> float:
     return max(abs(coordinate) for p in points for coordinate in p)
-
-
-def _max_abs(values: list[float]) -> float:
-    return max((abs(value) for value in values), default=0.0)
-
-
-def _rms(values: list[float]) -> float:
-    if not values:
-        return 0.0
-    return math.sqrt(sum(value * value for value in values) / len(values))
 
 
 def _excludes_implicit(
@@ -741,154 +717,11 @@ def _representative_subset(
     return [points[index] for index in sorted(indices)]
 
 
-def _perp_basis(axis: Point3) -> tuple[Point3, Point3] | None:
-    """A right-handed orthonormal pair ``(e1, e2)`` with ``e1 x e2 == axis``."""
-
-    a = _unit(axis)
-    if a is None:
-        return None
-    if abs(a[0]) < 0.9:
-        reference: Point3 = (1.0, 0.0, 0.0)
-    elif abs(a[1]) < 0.9:
-        reference = (0.0, 1.0, 0.0)
-    else:
-        reference = (0.0, 0.0, 1.0)
-    e1 = _unit(_cross(a, reference))
-    if e1 is None:
-        return None
-    e2 = _cross(a, e1)
-    return e1, e2
-
-
-# --------------------------------------------------------------------------
-# Compact dense linear algebra (stdlib only, float64)
-# --------------------------------------------------------------------------
-
-
-def _jacobi_eigen(matrix: list[list[float]]) -> list[tuple[float, Point3]]:
-    """Eigenpairs of a symmetric 3x3 matrix, ascending by eigenvalue.
-
-    Cyclic Jacobi rotations on a copy of the matrix and the identity; the
-    returned eigenvectors are the columns of the accumulated rotation.
-    """
-
-    a = [list(row) for row in matrix]
-    v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
-    scale = abs(a[0][0]) + abs(a[1][1]) + abs(a[2][2])
-    threshold = 1e-15 * max(scale, 1e-300)
-    for _ in range(64):
-        off = abs(a[0][1]) + abs(a[0][2]) + abs(a[1][2])
-        if off <= threshold:
-            break
-        for p, q in ((0, 1), (0, 2), (1, 2)):
-            apq = a[p][q]
-            if abs(apq) <= threshold:
-                continue
-            theta = (a[q][q] - a[p][p]) / (2.0 * apq)
-            sign = 1.0 if theta >= 0.0 else -1.0
-            t = sign / (abs(theta) + math.sqrt(theta * theta + 1.0))
-            c = 1.0 / math.sqrt(t * t + 1.0)
-            s = t * c
-            for k in range(3):
-                akp, akq = a[k][p], a[k][q]
-                a[k][p] = c * akp - s * akq
-                a[k][q] = s * akp + c * akq
-            for k in range(3):
-                apk, aqk = a[p][k], a[q][k]
-                a[p][k] = c * apk - s * aqk
-                a[q][k] = s * apk + c * aqk
-            for k in range(3):
-                vkp, vkq = v[k][p], v[k][q]
-                v[k][p] = c * vkp - s * vkq
-                v[k][q] = s * vkp + c * vkq
-    eigenpairs = [
-        (a[i][i], (v[0][i], v[1][i], v[2][i])) for i in range(3)
-    ]
-    eigenpairs.sort(key=lambda pair: pair[0])
-    return eigenpairs
-
-
 def _smallest_eigenvector(matrix: list[list[float]]) -> Point3 | None:
     eigenpairs = _jacobi_eigen(matrix)
     if not eigenpairs:
         return None
     return _unit(eigenpairs[0][1], eps=0.0)
-
-
-def _solve_linear(matrix: list[list[float]], rhs: list[float]) -> list[float] | None:
-    """Gaussian elimination with partial pivoting (small dense systems)."""
-
-    n = len(rhs)
-    if n == 0 or len(matrix) != n:
-        return None
-    augmented = [list(matrix[i]) + [rhs[i]] for i in range(n)]
-    scale = max(
-        (abs(augmented[i][j]) for i in range(n) for j in range(n)),
-        default=0.0,
-    )
-    floor = 1e-14 * max(scale, 1e-300)
-    for column in range(n):
-        pivot_row = max(range(column, n), key=lambda row: abs(augmented[row][column]))
-        pivot = augmented[pivot_row][column]
-        if abs(pivot) <= floor:
-            return None
-        if pivot_row != column:
-            augmented[column], augmented[pivot_row] = (
-                augmented[pivot_row],
-                augmented[column],
-            )
-        inverse = 1.0 / pivot
-        for j in range(column, n + 1):
-            augmented[column][j] *= inverse
-        for row in range(n):
-            if row == column:
-                continue
-            factor = augmented[row][column]
-            if factor == 0.0:
-                continue
-            for j in range(column, n + 1):
-                augmented[row][j] -= factor * augmented[column][j]
-    return [augmented[i][n] for i in range(n)]
-
-
-def _solve_symmetric(matrix: list[list[float]], rhs: list[float]) -> list[float] | None:
-    """Cholesky solve for a small SPD system (LM normal equations).
-
-    Falls back to :func:`_solve_linear` when the matrix is not strictly
-    positive definite, so callers see exactly the elimination semantics.
-    """
-
-    n = len(rhs)
-    if n == 0 or len(matrix) != n:
-        return None
-    lower = [[0.0] * n for _ in range(n)]
-    for i in range(n):
-        row = lower[i]
-        for j in range(i + 1):
-            other = lower[j]
-            acc = matrix[i][j]
-            for k in range(j):
-                acc -= row[k] * other[k]
-            if i == j:
-                if acc <= 0.0:
-                    return _solve_linear(matrix, rhs)
-                row[i] = math.sqrt(acc)
-            else:
-                row[j] = acc / other[j]
-    y = [0.0] * n
-    for i in range(n):
-        row = lower[i]
-        acc = rhs[i]
-        for k in range(i):
-            acc -= row[k] * y[k]
-        y[i] = acc / row[i]
-    x = [0.0] * n
-    for i in range(n - 1, -1, -1):
-        acc = y[i]
-        for k in range(i + 1, n):
-            acc -= lower[k][i] * x[k]
-        x[i] = acc / lower[i][i]
-    return x
 
 
 def _numeric_jacobian_generic(
