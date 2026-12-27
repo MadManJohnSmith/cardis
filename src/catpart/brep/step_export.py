@@ -75,6 +75,12 @@ from catpart.brep.graph import (
     check_invariants,
 )
 from catpart.brep.shell import SHELL_CLOSED, SHELL_NON_MANIFOLD, SHELL_OPEN
+from catpart.brep.step_format import (
+    StepWriter as _Writer,
+    assemble_part21,
+    format_step_real as _real,
+    step_ref_direction as _ref_direction,
+)
 from catpart.geometry.errors import ExportError
 
 SUPPORTED_ENTITIES = frozenset(
@@ -221,23 +227,6 @@ class StepExport:
     refused: tuple[Violation, ...]
 
 
-def _real(value: float, digits: int) -> str:
-    """A deterministic STEP real: no ``-0``, always a decimal point.
-
-    ``1`` -> ``1.``, ``1e-7`` -> ``1.E-7``, ``-0.0`` -> ``0.``. ``digits``
-    is 9 for pool f32 coordinates and 12 for derived doubles.
-    """
-    if value == 0.0:
-        return "0."
-    text = f"{value:.{digits}g}"
-    mantissa, separator, exponent = text.partition("e")
-    if "." not in mantissa:
-        mantissa += "."
-    if separator:
-        return f"{mantissa}E{int(exponent)}"
-    return mantissa
-
-
 def _normalize(vector: tuple[float, float, float]) -> tuple[float, float, float] | None:
     norm = math.sqrt(sum(component * component for component in vector))
     if norm == 0.0:
@@ -255,33 +244,6 @@ def _cross(a, b):
         a[2] * b[0] - a[0] * b[2],
         a[0] * b[1] - a[1] * b[0],
     )
-
-
-def _ref_direction(normal: tuple[float, float, float]) -> tuple[float, float, float]:
-    """A deterministic placement X axis perpendicular to ``normal``."""
-    axes = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
-    candidate = min(axes, key=lambda axis: (abs(normal[0] * axis[0] + normal[1] * axis[1] + normal[2] * axis[2]), axis))
-    reference = _normalize(_cross(candidate, normal))
-    return reference if reference is not None else (1.0, 0.0, 0.0)
-
-
-class _Writer:
-    """Deterministic instance numbering in emission order."""
-
-    def __init__(self) -> None:
-        self.lines: list[str] = []
-        self.counts: Counter[str] = Counter()
-        self._next = 1
-
-    def add(self, entity_type: str, body: str) -> str:
-        reference = f"#{self._next}"
-        self._next += 1
-        self.lines.append(f"{reference}={body};")
-        self.counts[entity_type] += 1
-        return reference
-
-    def comment(self, text: str) -> None:
-        self.lines.append(f"/* {text} */")
 
 
 @dataclasses.dataclass
@@ -902,20 +864,15 @@ def _render(graph: BodyGraph, options: StepOptions, header: StepHeader) -> StepE
         if options.schema == "AP214"
         else "CONFIG_CONTROL_DESIGN"
     )
-    lines = [
-        "ISO-10303-21;",
-        "HEADER;",
-        f"FILE_DESCRIPTION(('{_description(options)}'),'2;1');",
-        f"FILE_NAME('{header.name}','{header.time_stamp}',('catpart'),('catpart'),"
-        "'catpart brep graph','catpart','');",
-        f"FILE_SCHEMA(('{schema}'));",
-        "ENDSEC;",
-        "DATA;",
-        *w.lines,
-        "ENDSEC;",
-        "END-ISO-10303-21;",
-    ]
-    text = "\n".join(lines) + "\n"
+    text = assemble_part21(
+        description=_description(options),
+        file_name=header.name,
+        time_stamp=header.time_stamp,
+        preprocessor_version="catpart brep graph",
+        originating_system="catpart",
+        schema=schema,
+        data_lines=w.lines,
+    )
     return StepExport(
         text=text,
         sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),

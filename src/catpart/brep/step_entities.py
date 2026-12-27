@@ -42,6 +42,12 @@ from catpart.brep.exact_types import (
     SURFACE_PROVENANCES,
     validate_surface_params,
 )
+from catpart.brep.step_format import (
+    assemble_part21,
+    escape_step_string as _step_string,
+    format_step_real as _real,
+    step_ref_direction as _ref_direction,
+)
 
 __all__ = [
     "StepEntityArena",
@@ -118,34 +124,9 @@ def _point(value: Sequence[float]) -> Point:
     return result
 
 
-def _real(value: float, digits: int = 15) -> str:
-    """A deterministic STEP real (no ``-0`` and always a decimal point)."""
-    if value == 0.0:
-        return "0."
-    text = f"{value:.{digits}g}"
-    mantissa, separator, exponent = text.partition("e")
-    if "." not in mantissa:
-        mantissa += "."
-    if separator:
-        return f"{mantissa}E{int(exponent)}"
-    return mantissa
-
-
 def _name_real(value: float) -> str:
     """The ``rms=``/``max=`` number form the Rule-1 regex expects."""
     return f"{float(value):.6g}"
-
-
-def _step_string(value: str) -> str:
-    return value.replace("'", "''")
-
-
-def _ref_direction(axis: Point) -> Point:
-    """A deterministic unit X axis perpendicular to ``axis``."""
-    axes: tuple[Point, ...] = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
-    candidate = min(axes, key=lambda item: (abs(_dot(axis, item)), item))
-    reference = _unit(_cross(candidate, axis))
-    return reference if reference is not None else (1.0, 0.0, 0.0)
 
 
 def _orthonormal_frame(
@@ -755,18 +736,11 @@ class StepEntityArena:
             f"catpart exact solid; AP214 B-Rep emitted by cp-08 "
             f"(part {self.part_name})"
         )
-        lines = [
-            "ISO-10303-21;",
-            "HEADER;",
-            f"FILE_DESCRIPTION(('{_step_string(description)}'),'2;1');",
-            "FILE_NAME("
-            f"'{_step_string(self.part_name)}.stp','',('catpart'),('catpart'),"
-            "'catpart exact solid','CARDIS','');",
-            "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
-            "ENDSEC;",
-            "DATA;",
-            *(f"#{index} = {body};" for index, body in enumerate(self._bodies, start=1)),
-            "ENDSEC;",
-            "END-ISO-10303-21;",
-        ]
-        return "\n".join(lines) + "\n"
+        return assemble_part21(
+            description=_step_string(description),
+            file_name=f"{_step_string(self.part_name)}.stp",
+            data_lines=(
+                f"#{index} = {body};"
+                for index, body in enumerate(self._bodies, start=1)
+            ),
+        )

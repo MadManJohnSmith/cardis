@@ -63,6 +63,14 @@ import math
 from collections import defaultdict
 from typing import Any, Iterator, Mapping, Sequence
 
+from catpart.brep.step_format import (
+    StepWriter as _Writer,
+    assemble_part21,
+    escape_step_string as _step_string,
+    format_step_real as _real,
+    step_ref_direction as _ref_direction,
+)
+
 try:  # pragma: no cover - exercised by the merged tree, not in isolation
     from catpart.brep.exact_types import (  # type: ignore[import-not-found]
         ALLOWED_ENTITIES,
@@ -349,34 +357,6 @@ def _unit(vector: Sequence[float]) -> Point | None:
 
 def _point(vertex: Sequence[float]) -> Point:
     return (float(vertex[0]), float(vertex[1]), float(vertex[2]))
-
-
-def _real(value: float, digits: int = 15) -> str:
-    """A deterministic STEP real (no ``-0`` and always a decimal point)."""
-    if value == 0.0:
-        return "0."
-    text = f"{value:.{digits}g}"
-    mantissa, separator, exponent = text.partition("e")
-    if "." not in mantissa:
-        mantissa += "."
-    if separator:
-        return f"{mantissa}E{int(exponent)}"
-    return mantissa
-
-
-def _step_string(value: str) -> str:
-    return value.replace("'", "''")
-
-
-def _ref_direction(normal: Point) -> Point:
-    """A deterministic placement X axis perpendicular to ``normal``."""
-    axes: tuple[Point, ...] = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
-    candidate = min(
-        axes,
-        key=lambda axis: (abs(_dot(normal, axis)), axis),
-    )
-    reference = _unit(_cross(candidate, normal))
-    return reference if reference is not None else (1.0, 0.0, 0.0)
 
 
 def _solve_3x3(rows: Sequence[Sequence[float]], rhs: Sequence[float]) -> Point | None:
@@ -5947,22 +5927,6 @@ def build_shell_topology(
 # ---------------------------------------------------------------------------
 
 
-class _Writer:
-    """Deterministic instance numbering in emission order."""
-
-    def __init__(self) -> None:
-        self.lines: list[str] = []
-        self.counts: dict[str, int] = defaultdict(int)
-        self._next = 1
-
-    def add(self, entity_type: str, body: str) -> str:
-        reference = f"#{self._next}"
-        self._next += 1
-        self.lines.append(f"{reference}={body};")
-        self.counts[entity_type] += 1
-        return reference
-
-
 def _emit_point(writer: _Writer, position: Point) -> str:
     coordinates = ",".join(_real(component) for component in position)
     return writer.add("CARTESIAN_POINT", f"CARTESIAN_POINT('',({coordinates}))")
@@ -7612,21 +7576,11 @@ def _render_data(
             f"catpart exact solid; length_unit={length_unit} is caller-supplied "
             "(U2 0/108); PLANE-only B-Rep emitted by cp-06"
         )
-    lines = [
-        "ISO-10303-21;",
-        "HEADER;",
-        f"FILE_DESCRIPTION(('{_step_string(description)}'),'2;1');",
-        "FILE_NAME("
-        f"'{_step_string(part_name)}.stp','',('catpart'),('catpart'),"
-        "'catpart exact solid','CARDIS','');",
-        "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
-        "ENDSEC;",
-        "DATA;",
-        *writer.lines,
-        "ENDSEC;",
-        "END-ISO-10303-21;",
-    ]
-    text = "\n".join(lines) + "\n"
+    text = assemble_part21(
+        description=_step_string(description),
+        file_name=f"{_step_string(part_name)}.stp",
+        data_lines=writer.lines,
+    )
     annotations.append(
         f"faces={sum(len(solid.outer.faces) for solid in solids)} "
         f"solids={len(solids)}"
