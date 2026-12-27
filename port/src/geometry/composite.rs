@@ -2758,10 +2758,6 @@ struct TokenNode {
     phi: usize,
     /// The declared element count.
     elem: u32,
-    /// The declared edge-ref bound (unused by the laws, kept for
-    /// fidelity with the twin's tuple).
-    #[allow(dead_code)]
-    edge_bound: u32,
 }
 
 fn scan_token_nodes(data: &[u8], lo: usize, hi: usize) -> Vec<TokenNode> {
@@ -2782,7 +2778,7 @@ fn scan_token_nodes(data: &[u8], lo: usize, hi: usize) -> Vec<TokenNode> {
             // BOTH reads — an unreadable count skips the node.
             let first = read_count_checked(payload, p);
             let second = first.and_then(|(_, p2)| read_count_checked(payload, p2));
-            if let (Some((c1, _)), Some((c2, _))) = (first, second)
+            if let (Some((c1, _)), Some(_)) = (first, second)
                 && 0 < c1
                 && c1 <= MAX_ELEMENT_COUNT
             {
@@ -2791,7 +2787,6 @@ fn scan_token_nodes(data: &[u8], lo: usize, hi: usize) -> Vec<TokenNode> {
                     plo,
                     phi,
                     elem: c1,
-                    edge_bound: c2,
                 });
             }
         }
@@ -5154,7 +5149,7 @@ fn token_counts_end(payload: &[u8]) -> Option<usize> {
 }
 
 /// One walk-exact zero-block extent candidate — the twin's
-/// ``_table_decode_extents`` result tuples ``(e, elements, skips,
+/// ``_table_decode_extents`` result tuples ``(e, elements,
 /// region_end_rel, write_count)``.
 struct TableExtent {
     /// The extent (the number of zero groups the table starts after).
@@ -5162,9 +5157,6 @@ struct TableExtent {
     extent: usize,
     /// The decoded element space.
     elements: Vec<Element>,
-    /// The skip-slot count.
-    #[allow(dead_code)]
-    skips: u32,
     /// The payload-relative region end.
     region_end_rel: usize,
     /// The declared write count.
@@ -5212,7 +5204,7 @@ fn table_decode_extents(
     let mut results: Vec<TableExtent> = Vec::new();
     for e in 1..=ext {
         let table_start = counts_end + 4 * e;
-        let Some((elements, skips, region_end_rel, write_count)) =
+        let Some((elements, region_end_rel, write_count)) =
             walk_table_region(payload, table_start, element_count)
         else {
             continue;
@@ -5220,7 +5212,6 @@ fn table_decode_extents(
         results.push(TableExtent {
             extent: e,
             elements,
-            skips,
             region_end_rel,
             write_count,
         });
@@ -5235,14 +5226,14 @@ fn table_decode_extents(
 /// One exact 2-bit-table walk: the shared gate of the extent law and the
 /// attribute-header recovery (the twin of :fn:`_walk_table_region`).
 ///
-/// Returns ``(elements, skips, region_end_rel, write_count)`` when the
+/// Returns ``(elements, region_end_rel, write_count)`` when the
 /// walk consumes exactly the declared region and every coordinate is
 /// finite and plausible, else ``None``.
 fn walk_table_region(
     payload: &[u8],
     table_start: usize,
     element_count: u32,
-) -> Option<(Vec<Element>, u32, usize, u32)> {
+) -> Option<(Vec<Element>, usize, u32)> {
     let table_len = (element_count as usize).div_ceil(4);
     if table_start + table_len >= payload.len() {
         return None;
@@ -5257,7 +5248,6 @@ fn walk_table_region(
     }
     let mut pos = region_start;
     let mut elements: Vec<Element> = Vec::with_capacity(element_count as usize);
-    let mut skips = 0u32;
     // the initial LCP state is the origin (P1i)
     #[allow(unused_assignments)]
     let (mut x, mut y, mut z) = (0.0f64, 0.0f64, 0.0f64);
@@ -5265,7 +5255,6 @@ fn walk_table_region(
         let v = (payload[table_start + i / 4] >> (2 * (i % 4))) & 3;
         let shape = SHAPES[v as usize];
         if shape == 0 {
-            skips += 1;
             elements.push((v, None));
             continue;
         }
@@ -5302,7 +5291,7 @@ fn walk_table_region(
     if pos != region_end {
         return None;
     }
-    Some((elements, skips, region_end, write_count))
+    Some((elements, region_end, write_count))
 }
 
 /// The dyn-30 single-rep layout recoveries on one payload, in order (the
@@ -5348,7 +5337,7 @@ fn attribute_table_decode(
     if table_start >= payload.len() || payload[table_start - 1] != 0 {
         return None;
     }
-    let (elements, _skips, region_end, write_count) =
+    let (elements, region_end, write_count) =
         walk_table_region(payload, table_start, element_count)?;
     let points: Vec<(f64, f64, f64)> = elements.iter().filter_map(|e| e.1).collect();
     if !poolv.is_empty() && !region_absorbs(&points, poolv) {
