@@ -33,7 +33,7 @@ import itertools
 import math
 import struct
 import types
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 
 from catpart.brep import exact_solid, framed_sweeps, spline_geometry
 from catpart.brep.exact_types import ExactStepExport, FaceGroup, FaceSurface
@@ -75,9 +75,9 @@ MADE_SURFACES = (0xD4, 0xD6, 0xF1, 0xF2, 0xF4)
 #: How far a written edge may be from the stored one, in mm.
 CURVE_TOL_MM = 1e-5
 #: How far the ends of the edges of one vertex may be from each other, in mm.
-VERTEX_TOL_MM = 5e-2
+VERTEX_TOL_MM = 2e-3
 #: How far a corner of a shown body may be from a vertex of the mesh, in mm.
-CORNER_TOL_MM = 2e-2
+CORNER_TOL_MM = 2e-3
 #: How far a vertex of the mesh may be from its face in the metric (Rule 3).
 RULE_3_MM = 1e-3
 #: Two points closer than this are one, in mm.
@@ -1039,6 +1039,14 @@ def _circle(edge: Edge) -> Circle | None:
     return Circle(centre, axis, tuple(p - c for p, c in zip(start, centre)), radius)
 
 
+def _circle_distance(circle: Circle, point: Point3) -> float:
+    """Distance from ``point`` to the analytic circle locus, in mm."""
+    offset = tuple(p - c for p, c in zip(point, circle.centre))
+    height = _dot(offset, circle.axis)
+    across = math.sqrt(max(0.0, _dot(offset, offset) - height * height))
+    return math.hypot(height, across - circle.radius)
+
+
 def _straight(edge: Edge) -> bool:
     if edge.form.kind == LINE_FORM and edge.surface.kind == PLANE:
         return True
@@ -1099,12 +1107,31 @@ def _fitted_curve(edge: Edge, start: Point3, end: Point3) -> dict:
             middle = t0 + h / 2.0
             waiting.append((middle, edge.point(middle), _derivative(edge, middle)))
         _need(len(nodes) + len(waiting) <= MAX_SEGMENTS, "edge-with-too-many-segments")
+    # Smoothly blend any corner-projection endpoint shift along the curve so the
+    # written cubic starts at ``start`` and ends at ``end`` without a tangent hook.
+    t_first, t_last = nodes[0][0], nodes[-1][0]
+    span = t_last - t_first
+    delta_start = tuple(s - p for s, p in zip(start, nodes[0][1]))
+    delta_end = tuple(e - p for e, p in zip(end, nodes[-1][1]))
+    if any(delta_start) or any(delta_end):
+        slope = tuple((b - a) / span for a, b in zip(delta_start, delta_end))
+        nodes = [
+            (
+                t,
+                tuple(
+                    x + (1.0 - (t - t_first) / span) * a + ((t - t_first) / span) * b
+                    for x, a, b in zip(p, delta_start, delta_end)
+                ),
+                tuple(v + s for v, s in zip(d, slope)),
+            )
+            for t, p, d in nodes
+        ]
     # The parameter of the written curve is close to its length.
     length = sum(math.dist(a[1], b[1]) for a, b in zip(nodes, nodes[1:]))
     _need(length > 1e-9, "edge-of-no-length")
     scale = length / (nodes[-1][0] - nodes[0][0])
     poles = [start]
-    for index, ((t0, p0, d0), (t1, p1, d1)) in enumerate(zip(nodes, nodes[1:])):
+    for _index, ((t0, p0, d0), (t1, p1, d1)) in enumerate(zip(nodes, nodes[1:])):
         h = (t1 - t0) / 3.0
         poles.append(_along(p0, (h, d0)))
         poles.append(_along(p1, (-h, d1)))
@@ -1119,11 +1146,18 @@ def _fitted_curve(edge: Edge, start: Point3, end: Point3) -> dict:
     }
 
 
-def _patch_line(edge: Edge) -> tuple[dict, bool] | None:
+def _patch_line(
+    edge: Edge,
+    start_point: Point3 | None = None,
+    end_point: Point3 | None = None,
+) -> tuple[dict, bool] | None:
     """An edge that is a parameter line of its patch: the exact curve, and its way.
 
     The curve is the row of poles that the patch has at that parameter, cut to
-    the edge.
+    the edge.  When projected corner endpoints ``start_point`` and ``end_point``
+    are given, the curve is accepted only if its ends match them within
+    ``CURVE_TOL_MM``, and the clamped end poles are snapped to the projected
+    corners.
     """
     if edge.form.kind != LINE_FORM or edge.surface.kind != NURBS:
         return None
@@ -1190,10 +1224,47 @@ def _patch_line(edge: Edge) -> tuple[dict, bool] | None:
     }
     if max(heavy) - min(heavy) > 1e-12 * max(heavy):
         curve["weights"] = heavy
-    return curve, speed * (edge.t_end - edge.t_start) > 0.0
+    forward = speed * (edge.t_end - edge.t_start) > 0.0
+    if start_point is not None and end_point is not None:
+        c_start, c_end = (start_point, end_point) if forward else (end_point, start_point)
+        poles = curve["control_points"]
+        if max(math.dist(poles[0], c_start), math.dist(poles[-1], c_end)) > CURVE_TOL_MM:
+            return None
+        poles[0] = c_start
+        poles[-1] = c_end
+    return curve, forward
 
 
 # -- the text ----------------------------------------------------------------
+
+
+def _project_corner(
+    surfaces: Sequence[FaceSurface], seed: Point3, vertex: int
+) -> Point3:
+    """Project ``seed`` onto the exact intersection of ``surfaces`` under ADR-0007.
+
+    Enforces the fixed ``2e-3`` mm displacement budget and the fit-aware
+    residual gate from :mod:`catpart.brep.exact_solid`, failing closed with a
+    named ``corner-refit-*`` refusal when a corner cannot be reconciled.
+    """
+    if not surfaces:
+        return seed
+    shift_limit = exact_solid._corner_shift_limit(seed)
+    residual_limit = exact_solid._corner_residual_limit(surfaces, seed)
+    solved = exact_solid._solve_tangent_corner(
+        exact_solid._solve_corner(surfaces, seed, vertex),
+        surfaces,
+        seed,
+        vertex,
+        shift_limit,
+        residual_limit,
+    )
+    point, refusal, _action = exact_solid._accept_corner_refit(
+        solved, seed, shift_limit, residual_limit
+    )
+    _need(refusal is None, refusal or "corner-refit-failed")
+    _need(all(map(math.isfinite, point)), "corner-refit-non-finite")
+    return point
 
 
 class _Writer:
@@ -1210,8 +1281,48 @@ class _Writer:
         self.faces: list[FaceSurface] = []
         self.shells = 0
 
-    def place_vertices(self, edge_ids: set[int], loops: Sequence[Sequence[int]]) -> None:
-        """Each vertex goes to the middle of the ends of its edges.
+    def _group_surfaces(
+        self,
+        group_edges: Sequence[int],
+        edge_surfaces: Mapping[int, Sequence[int]] | None,
+    ) -> tuple[FaceSurface, ...]:
+        """Collect unique incident stored surfaces for one vertex group."""
+        seen: set[int] = set()
+        found: list[FaceSurface] = []
+
+        def add_surface(surface_id: int) -> bool:
+            if surface_id in seen:
+                return True
+            try:
+                surface = self.store.surface(surface_id)
+            except Unread:
+                return False
+            seen.add(surface_id)
+            found.append(_face_surface(surface, True))
+            return True
+
+        for edge_id in group_edges:
+            curve_id = self.store.ends(edge_id)[0]
+            form_surfaces: list[int] = []
+            for form_id in self.store.forms(curve_id):
+                try:
+                    form = self.store.form(form_id)
+                except Unread:
+                    continue
+                if add_surface(form.surface_id) and form.surface_id not in form_surfaces:
+                    form_surfaces.append(form.surface_id)
+            if len(form_surfaces) < 2 and edge_surfaces is not None:
+                for surface_id in edge_surfaces.get(edge_id, ()):
+                    add_surface(surface_id)
+        return tuple(found)
+
+    def place_vertices(
+        self,
+        edge_ids: set[int],
+        loops: Sequence[Sequence[int]],
+        edge_surfaces: Mapping[int, Sequence[int]] | None = None,
+    ) -> None:
+        """Project each vertex group onto the exact intersection of its incident surfaces.
 
         The store joins two corners that are a micrometre apart, and leaves
         out the edge between them.  A side of a letter one micrometre high then
@@ -1234,9 +1345,11 @@ class _Writer:
                 _groups([point for _e, _s, point in ends], apart.get(vertex, ()))
             ):
                 points = [ends[i][2] for i in group]
-                middle = tuple(sum(p[i] for p in points) / len(points) for i in range(3))
-                _need(all(math.dist(middle, p) <= VERTEX_TOL_MM for p in points), "vertex-apart")
-                self.points[vertex, number] = middle
+                seed = tuple(sum(p[i] for p in points) / len(points) for i in range(3))
+                _need(all(math.dist(seed, p) <= VERTEX_TOL_MM for p in points), "vertex-apart")
+                group_edges = [ends[i][0] for i in group]
+                surfaces = self._group_surfaces(group_edges, edge_surfaces)
+                self.points[vertex, number] = _project_corner(surfaces, seed, vertex)
                 placed.update({ends[i][:2]: (vertex, number) for i in group})
         for edge_id in edge_ids:
             self.ends[edge_id] = placed[edge_id, 0], placed[edge_id, 1]
@@ -1260,9 +1373,13 @@ class _Writer:
         if _straight(edge):
             _need(math.dist(start, end) > 1e-7, "edge-of-no-length")
             curve = arena.line(start, tuple(b - a for a, b in zip(start, end)))
-        elif (circle := _circle(edge)) is not None:
+        elif (
+            (circle := _circle(edge)) is not None
+            and max(_circle_distance(circle, start), _circle_distance(circle, end))
+            <= CURVE_TOL_MM
+        ):
             curve = arena.circle(circle.centre, circle.axis, circle.radius, circle.towards)
-        elif (line := _patch_line(edge)) is not None:
+        elif (line := _patch_line(edge, start, end)) is not None:
             curve, forward = line
             return arena.edge_curve(
                 start, end, arena.b_spline_curve_with_knots(**curve), forward
@@ -1418,6 +1535,20 @@ def _loops(store: Store, lumps: Sequence[Lump]) -> list[list[int]]:
     ]
 
 
+def _edge_surfaces(store: Store, lumps: Sequence[Lump]) -> dict[int, tuple[int, ...]]:
+    """Surface record IDs of the faces in ``lumps`` incident to each edge."""
+    incident: dict[int, list[int]] = collections.defaultdict(list)
+    for lump in lumps:
+        for face in sorted(_lump_faces(lump)):
+            ids = store.topology.parts(face, FACE)[0]
+            surface_id = ids[0]
+            for loop in ids[1:]:
+                for edge_id, _sense in store.topology.loop(loop):
+                    if surface_id not in incident[edge_id]:
+                        incident[edge_id].append(surface_id)
+    return {edge_id: tuple(surface_ids) for edge_id, surface_ids in incident.items()}
+
+
 class _FaceBox:
     """A face with the box where its points can be."""
 
@@ -1527,7 +1658,7 @@ def _shown_bodies(store: Store, vertices: Sequence[Sequence[float]]) -> list[tup
         taken |= faces
         left.update(found)
         known.add(corners)
-    if not shown or any(distance > CORNER_TOL_MM for distance in left.values()):
+    if not shown or any(distance > RULE_3_MM for distance in left.values()):
         raise reason or Unread("mesh-with-no-body")
     return shown
 
@@ -1567,7 +1698,7 @@ def _box_of(boxes: Sequence[_FaceBox], used: Sequence[Point3]) -> _FaceBox | Non
     """The first box that all these points are on, unless another is closer."""
     # Every n-th vertex can be on the same rim, so these only go first.
     sample = used[:: max(1, len(used) // 24)]
-    found, best = None, CORNER_TOL_MM
+    found, best = None, RULE_3_MM
     for box in boxes:
         patch = isinstance(box.surface.frame, dict)
         if patch and found is not None and best <= RULE_3_MM:
@@ -1602,7 +1733,7 @@ def _on_faces(
     for triangle in triangles:
         box = _box_of(boxes, [points[i] for i in triangle])
         if box is None:
-            near = all(min(box.gap(points[i]) for box in boxes) <= CORNER_TOL_MM for i in triangle)
+            near = all(min(box.gap(points[i]) for box in boxes) <= RULE_3_MM for i in triangle)
             _need(near, "mesh-face-on-no-stored-face")
         apart.setdefault(id(box), (box, []))[1].append(triangle)
     yield from apart.values()
@@ -1739,7 +1870,11 @@ def stored_solid_step(
         tolerance = _volume_tolerance(store, bodies, vertices, groups)
         writer = _Writer(store, name)
         for lumps in bodies:
-            writer.place_vertices(set().union(*map(_lump_edges, lumps)), _loops(store, lumps))
+            writer.place_vertices(
+                set().union(*map(_lump_edges, lumps)),
+                _loops(store, lumps),
+                _edge_surfaces(store, lumps),
+            )
             for lump in lumps:
                 writer.lump(lump)
         return ExactStepExport(

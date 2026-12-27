@@ -590,3 +590,140 @@ def test_any_error_in_the_store_is_a_refusal_but_not_the_time_limit(monkeypatch)
     monkeypatch.setattr(ss, "_shown_bodies", fails(TimeoutError()))
     with pytest.raises(TimeoutError):
         write(HalfBar())
+
+
+# -- corner projection, ADR-0007 acceptance, and tightened tolerances ----------
+
+
+def test_place_vertices_projects_drifted_edge_endpoints_onto_exact_intersection() -> None:
+    """A sub-2e-3 mm edge endpoint drift is projected back to the exact surface intersection."""
+    bar = HalfBar()
+    # Perturb the start parameter of "up +" by 0.0012 mm along z (within 2e-3 mm).
+    # Arithmetic averaging would leave vertex b+ at z = 0.0004 mm; exact projection
+    # onto {bottom (z=0), side (y=0), round (x^2+y^2=25)} restores (5, 0, 0).
+    edge_id = bar.edges["up +"]
+    curve, _v0, _v1, start_param, _end_param = st.references(bar.records[edge_id][1])[0]
+    broken(bar, start_param, refs(curve) + number(1) + struct.pack("<dI", 0.0012, 1))
+
+    export = write(bar)
+    assert export.refusal is None
+    corners = {
+        point
+        for _surface, _sense, loops in faces_of(export.step_text)
+        for loop in loops
+        for point in loop
+    }
+    assert any(math.dist(c, (RADIUS, 0.0, 0.0)) < 1e-12 for c in corners)
+
+
+def test_project_corner_enforces_adr0007_shift_and_residual_gates() -> None:
+    """_project_corner enforces the fixed 2e-3 mm shift limit and residual gate."""
+    p_x = ss._face_surface(ss._plane(plane((0, 0, 0), (0, 1, 0), (0, 0, 1))), True)
+    p_y = ss._face_surface(ss._plane(plane((0, 0, 0), (1, 0, 0), (0, 0, 1))), True)
+    p_z = ss._face_surface(ss._plane(plane((0, 0, 0), (1, 0, 0), (0, 1, 0))), True)
+
+    # Inside 2e-3 mm shift budget -> projected to exact origin.
+    projected = ss._project_corner((p_x, p_y, p_z), (0.001, 0.001, 0.001), 1)
+    assert projected == pytest.approx((0.0, 0.0, 0.0), abs=1e-12)
+
+    # Exceeding fixed 2e-3 mm shift budget -> refused with corner-refit-shift-exceeded.
+    with pytest.raises(ss.Unread, match="corner-refit-shift-exceeded"):
+        ss._project_corner((p_x, p_y, p_z), (0.003, 0.0, 0.0), 1)
+
+    # Inconsistent parallel planes 0.002 mm apart -> refused with corner-refit-residual-exceeded.
+    p_z_hi = ss._face_surface(ss._plane(plane((0, 0, 0.002), (1, 0, 0), (0, 1, 0))), True)
+    with pytest.raises(ss.Unread, match="corner-refit-residual-exceeded"):
+        ss._project_corner((p_x, p_y, p_z, p_z_hi), (0.0, 0.0, 0.001), 1)
+
+
+def test_degenerate_fillet_edge_corners_tangent_and_singular() -> None:
+    """G1 tangent fillet corners stay on the tangency line; singular corners fail closed."""
+    # Cylindrical fillet of radius 2 along z, centered at (0, 2, 0), tangent to y = 0 at (0, 0, z),
+    # capped by z = 0 plane.
+    cyl = ss._cylinder(
+        b"\x80" + doubles(0, 2, 0, 1, 0, 0, 0, 1, 0, 2.0, 0, 12.6, -9, 9, 1.0, 1.0)
+    )
+    flat = ss._plane(plane((0, 0, 0), (1, 0, 0), (0, 0, 1)))
+    cap = ss._plane(plane((0, 0, 0), (1, 0, 0), (0, 1, 0)))
+    surfaces = tuple(ss._face_surface(s, True) for s in (cyl, flat, cap))
+
+    # Seed slightly off the tangency line (within 2e-3 mm): _solve_tangent_corner snaps it
+    # to the exact tangency point (0, 0, 0) without sliding.
+    snapped = ss._project_corner(surfaces, (0.0005, 0.0002, 0.0003), 7)
+    assert snapped == pytest.approx((0.0, 0.0, 0.0), abs=1e-9)
+
+    # Degenerate corner on the cylinder axis -> fails closed with a corner-refit-* refusal.
+    with pytest.raises(ss.Unread, match="corner-refit-"):
+        ss._project_corner((ss._face_surface(cyl, True), ss._face_surface(cap, True)), (0.0, 2.0, 0.0), 8)
+
+    # Zero-radius fillet tip: exact tip is accepted, while a >2e-3 mm drifted seed fails closed.
+    from tests.test_framed_solid import fillet as make_fillet
+
+    tapered = ss._swept(ss.FILLET, make_fillet((0.0, 4.0), 1.6))
+    tapered_surfaces = (ss._face_surface(tapered, True), ss._face_surface(flat, True))
+    assert ss._project_corner(tapered_surfaces, (0.0, 0.0, 0.0), 9) == pytest.approx(
+        (0.0, 0.0, 0.0), abs=1e-9
+    )
+    with pytest.raises(ss.Unread, match="corner-refit-"):
+        ss._project_corner(tapered_surfaces, (0.0, -0.005, 0.0), 9)
+
+
+def test_tightened_vertex_and_corner_tolerances_reject_drift() -> None:
+    """Tightened VERTEX_TOL_MM (2e-3) and RULE_3_MM (1e-3) refuse drift that 5e-2/2e-2 allowed."""
+    assert ss.VERTEX_TOL_MM == 2e-3
+    assert ss.CORNER_TOL_MM == 2e-3
+
+    # 1. Two forms of an edge 0.005 mm apart (> 2e-3, previously < 5e-2) -> edge-forms-apart.
+    bar = HalfBar()
+    curve = st.references(bar.records[bar.edges["up +"]][1])[0][0]
+    _first, second = st.references(bar.records[curve][1])[0]
+    side = st.references(bar.records[second][1])[0][0]
+    for end, value in zip(st.references(bar.records[bar.edges["up +"]][1])[0][3:], (0.0, HEIGHT)):
+        keyed = refs(curve, second) + number(2) + struct.pack("<dIdI", value, 1, value, 1)
+        broken(bar, end, keyed)
+    broken(bar, second, line(side, RADIUS + 0.005, 0, 0, 1, 0, HEIGHT))
+    assert write(bar).refusal == "stored-solid: edge-forms-apart"
+
+    # 2. Mesh shifted 0.003 mm off stored faces (> 1e-3, previously < 2e-2) -> mesh-with-no-body.
+    vertices, groups = mesh()
+    shifted_vertices = [(x, y, z + 0.003) for x, y, z in vertices]
+    assert write(HalfBar(), (shifted_vertices, groups)).refusal == "stored-solid: mesh-with-no-body"
+
+    # 3. Single mesh vertex 0.003 mm off all stored faces in _on_faces -> mesh-face-on-no-stored-face.
+    store = ss.Store(HalfBar().records)
+    lumps = ss._shown_bodies(store, vertices)[0]
+    boxes = [ss._FaceBox(store, f) for lump in lumps for f in ss._lump_faces(lump)]
+    bad_points = [(RADIUS, 0.0, 0.0), (RADIUS, 0.0, HEIGHT), (RADIUS + 0.003, -0.003, HEIGHT / 2)]
+    with pytest.raises(ss.Unread, match="mesh-face-on-no-stored-face"):
+        list(ss._on_faces(boxes, bad_points, [(0, 1, 2)]))
+
+
+def test_edge_curve_writers_match_projected_endpoints_within_curve_tol() -> None:
+    """_patch_line and _fitted_curve enforce CURVE_TOL_MM endpoint matching on projected corners."""
+    surface = ss._nurbs(patch(False))
+    form = ss._line_form(doubles(0.9, 6.0, -1.0, 0.0, 0.0, 0.7), 7)
+    edge = ss.Edge(1, 2, 3, form, surface, 0.0, 0.7)
+    raw_start, raw_end = edge.ends
+
+    # Within CURVE_TOL_MM (5e-6 mm): _patch_line snaps its end poles to the projected corners.
+    near_start = (raw_start[0] + 5e-6, raw_start[1], raw_start[2])
+    near_end = (raw_end[0], raw_end[1] - 5e-6, raw_end[2])
+    snapped = ss._patch_line(edge, near_start, near_end)
+    assert snapped is not None
+    curve, forward = snapped
+    assert not forward
+    assert math.dist(curve["control_points"][0], near_end) == 0.0
+    assert math.dist(curve["control_points"][-1], near_start) == 0.0
+
+    # Beyond CURVE_TOL_MM (5e-4 mm): _patch_line defers (returns None) so _fitted_curve handles it.
+    proj_start = (raw_start[0] + 5e-4, raw_start[1], raw_start[2])
+    proj_end = (raw_end[0], raw_end[1] - 5e-4, raw_end[2])
+    assert ss._patch_line(edge, proj_start, proj_end) is None
+
+    fitted = ss._fitted_curve(edge, proj_start, proj_end)
+    knots = fitted["knots"]
+    eval_start = ss.spline_geometry.curve_evaluate(fitted, knots[0])
+    eval_end = ss.spline_geometry.curve_evaluate(fitted, knots[-1])
+    assert math.dist(eval_start, proj_start) <= ss.CURVE_TOL_MM
+    assert math.dist(eval_end, proj_end) <= ss.CURVE_TOL_MM
+
