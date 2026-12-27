@@ -141,7 +141,7 @@ pub fn parse_product(data: &[u8]) -> Result<ProductStructureDocument, ProductErr
                 // `n_own` is `None` and the binding stays fail-closed. The
                 // S7 placed refinement fires only in the tree walker
                 // (`ownership::resolve_owned_assembly`).
-                let n_records = bind_name_table(&mut instances, data, None, None);
+                let _ = bind_name_table(&mut instances, data, None, None);
                 warnings.push(ProductWarning {
                     class: "name-table-v5r26".to_string(),
                     detail: format!(
@@ -149,7 +149,10 @@ pub fn parse_product(data: &[u8]) -> Result<ProductStructureDocument, ProductErr
                         instances.len()
                     ),
                 });
-                if n_records > 0 {
+                if instances
+                    .iter()
+                    .any(|i| i.placement_status == PlacementStatus::Undecodable)
+                {
                     warnings.push(ProductWarning {
                         class: "position-binding-open-v5r26".to_string(),
                         detail: "the document carries _Position transform records but the name \
@@ -159,19 +162,9 @@ pub fn parse_product(data: &[u8]) -> Result<ProductStructureDocument, ProductErr
                     });
                 }
             } else {
-                // Scan for transform records:
-                // 1. Modern 129b records (with 81b connector record filtering)
-                let modern_records = scan_modern_transform_records(data);
-                let has_modern = !modern_records.is_empty();
-                let mut transform_records = modern_records;
-                // 2. R15 inline matrix streams fallback
-                if transform_records.is_empty() {
-                    transform_records = scan_r15_matrix_streams(data);
-                }
-                // 3. Raw 56b ctorproxy records fallback
-                if transform_records.is_empty() {
-                    transform_records = scan_raw_56b_records(data);
-                }
+                // Scan for modern 129b transform records (with 81b connector record filtering).
+                let transform_records = scan_modern_transform_records(data);
+                let has_modern = !transform_records.is_empty();
 
                 // Bind instances to transforms. When the modern 129b layer is present, the
                 // 129b records are constraint/connector frames, NOT placement: if the legacy
@@ -901,5 +894,84 @@ mod tests {
         assert_eq!(doc.instances[0].instance_name, "Base.1");
         assert_eq!(doc.instances[0].pairing_rule, PairingRule::Triple);
         assert!(!doc.warnings.iter().any(|w| w.class == "name-table-v5r26"));
+    }
+
+    #[test]
+    fn parse_product_does_not_bind_unclassified_r15_or_raw_56b_fallback() {
+        // #1302.5: without 129b records, parse_product must not fall back to
+        // unclassified scan_r15_matrix_streams or scan_raw_56b_records.
+        let mut payload = Vec::new();
+        push_pool_item(&mut payload, "ASMPRODUCT");
+        push_pool_item(&mut payload, "NoFallbackAssy");
+        push_pool_item(&mut payload, "_PartNumber");
+        push_pool_item(&mut payload, "PartA");
+        push_pool_item(&mut payload, "_InstanceName");
+        push_pool_item(&mut payload, "PartA.1");
+        push_pool_item(&mut payload, "_Position");
+        push_pool_item(&mut payload, "PRDREP");
+
+        let mut file_data = build_synthetic_product_data(&payload);
+        // Append an unclassified 8d 81 matrix stream with translation [99, 88, 77].
+        file_data.extend_from_slice(&[0x00, 0x00, 0x8d, 0x81]);
+        file_data.extend_from_slice(&[0xE7, 0xE8, 0xE8, 0xE8, 0xE7, 0xE8, 0xE8, 0xE8, 0xE7]);
+        for v in [99.0f64, 88.0, 77.0] {
+            file_data.push(0xE6);
+            file_data.extend_from_slice(&v.to_le_bytes());
+        }
+        // Also pad past 0x400 and append a raw 56b record with translation [55, 44, 33].
+        file_data.resize(0x450, 0xff);
+        for v in [55.0f64, 44.0, 33.0, 1.0, 0.0, 0.0, 0.0] {
+            file_data.extend_from_slice(&v.to_le_bytes());
+        }
+
+        let doc = parse_product(&file_data).unwrap();
+        assert_eq!(doc.total_instances, 1);
+        assert_eq!(doc.instances[0].transform, Some(IDENTITY_TRANSFORM));
+    }
+
+    #[test]
+    fn parse_name_table_single_doc_clause3_undecodable_and_empty_no_warning() {
+        // #1302.6a + #1302.6b: single-doc Clause-3 name table stays Undecodable
+        // and emits position-binding-open-v5r26; empty name table with records
+        // has no undecodable instances and does NOT emit the warning.
+        let clause3_entry = {
+            let mut b = Vec::new();
+            b.extend_from_slice(&crate::product::transforms::POSITION_IDENTITY_HEADER);
+            b.extend_from_slice(&crate::product::transforms::R15_MATRIX_MARKER);
+            b.extend_from_slice(&[
+                0xE7, 0xE8, 0xE8, 0xE8, 0xE7, 0xE8, 0xE8, 0xE8, 0xE7, 0xE8, 0xE8, 0xE8,
+            ]);
+            b.push(0xFE);
+            b
+        };
+
+        let payload = name_table_payload("Clause3Table", &["Widget"], &[], true);
+        let mut with_inst = build_synthetic_product_data(&payload);
+        with_inst.extend_from_slice(&clause3_entry);
+        let doc = parse_product(&with_inst).unwrap();
+        assert_eq!(doc.total_instances, 1);
+        assert_eq!(doc.identity_instances, 0);
+        assert_eq!(
+            doc.instances[0].placement_status,
+            PlacementStatus::Undecodable
+        );
+        assert!(doc.instances[0].transform.is_none());
+        assert!(
+            doc.warnings
+                .iter()
+                .any(|w| w.class == "position-binding-open-v5r26")
+        );
+
+        let empty_payload = name_table_payload("EmptyTable", &[], &[], true);
+        let mut empty_doc_bytes = build_synthetic_product_data(&empty_payload);
+        empty_doc_bytes.extend_from_slice(&clause3_entry);
+        let empty_doc = parse_product(&empty_doc_bytes).unwrap();
+        assert_eq!(empty_doc.total_instances, 0);
+        assert!(
+            !empty_doc
+                .warnings
+                .iter()
+                .any(|w| w.class == "position-binding-open-v5r26")
+        );
     }
 }

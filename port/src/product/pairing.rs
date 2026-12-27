@@ -61,9 +61,11 @@ pub const CONSTRAINT_PREFIXES: &[&str] = &[
 /// Check whether a name represents an assembly constraint rather than a part instance.
 pub fn is_constraint_name(name: &str) -> bool {
     let prefix = name.split('.').next().unwrap_or("").trim().to_lowercase();
-    CONSTRAINT_PREFIXES
-        .iter()
-        .any(|&cst| prefix.starts_with(cst))
+    CONSTRAINT_PREFIXES.iter().any(|&cst| {
+        prefix
+            .strip_prefix(cst)
+            .is_some_and(|rest| rest.chars().next().is_none_or(|c| !c.is_alphabetic()))
+    })
 }
 
 /// Separate true component/part instance names from assembly constraints
@@ -539,11 +541,18 @@ mod tests {
         assert!(is_constraint_name("Angle.1"));
         assert!(is_constraint_name("Parallelism.1"));
         assert!(is_constraint_name("Perpendicularity.1"));
+        assert!(is_constraint_name("Fix_1.1"));
+        assert!(is_constraint_name("Fix 2.1"));
 
         assert!(!is_constraint_name("Part11.1"));
         assert!(!is_constraint_name("Bolt_M8.2"));
         assert!(!is_constraint_name("Product1.1"));
         assert!(!is_constraint_name("ac2:1"));
+        // #1302.9: real part names starting with constraint words must not be dropped.
+        assert!(!is_constraint_name("Fixture.1"));
+        assert!(!is_constraint_name("Fixing_plate.2"));
+        assert!(!is_constraint_name("AngleBracket.1"));
+        assert!(!is_constraint_name("OffsetSupport.1"));
     }
 
     #[test]

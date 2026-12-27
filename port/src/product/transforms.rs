@@ -76,6 +76,12 @@ pub const FRAME_TOL: f64 = 1e-4;
 /// `_Position` attribution does not move. [`decode_129b_record`] and
 /// [`scan_129b_frame_records`] accept every valid frame.
 pub const LEGACY_PLACEMENT_TOL: f64 = 1e-9;
+/// Strict spec §2.4 quaternion tolerance for raw 56-byte transform records.
+pub const RAW_56B_QUAT_NORM_TOL: f64 = 1e-9;
+/// Spec §2.4 minimum non-zero translation magnitude for raw 56-byte transform records (mm).
+pub const RAW_56B_TRANSLATION_MIN: f64 = 1e-9;
+/// Spec §2.4 maximum physical translation bound for raw 56-byte transform records (mm).
+pub const RAW_56B_TRANSLATION_MAX: f64 = 1e6;
 /// Maximum physical translation bound (1e7 mm = 10 km).
 pub const TRANSLATION_BOUND_MAX: f64 = 1e7;
 
@@ -387,6 +393,7 @@ pub fn decode_129b_record(buf: &[u8]) -> Option<TransformRecord> {
 /// [`decode_129b_record`] accepts every orthonormal frame. It is retained only
 /// inside [`scan_modern_transform_records`] so the connector/constraint layer
 /// keeps the same placement-candidate count it had before dyn-61.
+#[cfg(test)]
 fn is_legacy_placement_subset(buf: &[u8]) -> bool {
     let mut norm2 = 0.0;
     for k in 3..7 {
@@ -452,14 +459,26 @@ pub fn scan_modern_transform_records(data: &[u8]) -> Vec<TransformRecord> {
     let mut i = 0;
 
     while i + RECORD_81B_LEN <= n {
-        // Check for 129-byte record
-        if let Some(rec) = data
-            .get(i..i + RECORD_129B_LEN)
-            .and_then(decode_129b_record)
+        // Check for 129-byte record: gate on legacy 129b claim first to match Python
+        // `parse_129b_transform_records`, using `decode_129b_record` when the two-row
+        // frame law succeeds and falling back to legacy `d3..d6` otherwise.
+        if let Some(raw) = data.get(i..i + RECORD_129B_LEN)
+            && is_legacy_129b_claim_record(raw)
         {
-            if is_legacy_placement_subset(&data[i..i + RECORD_129B_LEN]) {
-                records.push(rec);
-            }
+            let rec = decode_129b_record(raw).unwrap_or_else(|| {
+                let object_id = u32::from_le_bytes(raw[4..8].try_into().unwrap());
+                let mut doubles = [0.0f64; 7];
+                for (k, slot) in doubles.iter_mut().enumerate() {
+                    let start = 9 + k * 8;
+                    *slot = f64::from_le_bytes(raw[start..start + 8].try_into().unwrap());
+                }
+                TransformRecord::from_placement(
+                    [doubles[0], doubles[1], doubles[2]],
+                    [doubles[3], doubles[4], doubles[5], doubles[6]],
+                    object_id,
+                )
+            });
+            records.push(rec);
             i += RECORD_129B_LEN;
             continue;
         }
@@ -761,16 +780,19 @@ pub fn scan_raw_56b_records(data: &[u8]) -> Vec<TransformRecord> {
             continue;
         }
 
-        // Unit quaternion check
+        // Unit quaternion check (spec §2.4: ||q|^2 - 1| <= 1e-9)
         let q = &vals[3..7];
         let norm2 = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
-        if (norm2 - 1.0).abs() > QUAT_NORM_TOL {
+        if (norm2 - 1.0).abs() > RAW_56B_QUAT_NORM_TOL {
             continue;
         }
 
-        // Translation bounds check
+        // Translation bounds check (spec §2.4: t == 0.0 || 1e-9 <= |t| <= 1e6)
         let t = &vals[0..3];
-        if t.iter().any(|coord| coord.abs() > TRANSLATION_BOUND_MAX) {
+        if t.iter().any(|&coord| {
+            let mag = coord.abs();
+            mag != 0.0 && !(RAW_56B_TRANSLATION_MIN..=RAW_56B_TRANSLATION_MAX).contains(&mag)
+        }) {
             continue;
         }
 
@@ -1407,5 +1429,69 @@ mod tests {
         assert_eq!(r20, 508);
         assert_eq!(alt, 69);
         assert_eq!(legacy_subset, 411);
+    }
+
+    #[test]
+    fn scan_modern_accepts_legacy_only_129b_record() {
+        // #1302.7: a 129-byte record that passes the legacy 3-byte magic + finite +
+        // unit d3..d6 gate but fails the two-row frame law must still be accepted
+        // with its legacy d3..d6 quaternion, matching Python parse_129b_transform_records.
+        let mut rec = Vec::with_capacity(129);
+        rec.extend_from_slice(&[0xb5, 0x13, 0x27, 0x00]); // 4th byte != 0x79
+        rec.extend_from_slice(&77u32.to_le_bytes());
+        rec.push(SEPARATOR_BYTE);
+        let q = [
+            core::f64::consts::FRAC_1_SQRT_2,
+            0.0,
+            0.0,
+            core::f64::consts::FRAC_1_SQRT_2,
+        ];
+        for v in [10.0f64, 20.0, 30.0] {
+            rec.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in q {
+            rec.extend_from_slice(&v.to_le_bytes());
+        }
+        // d7..d14 = 0.0 -> fails decode_129b_record (b = [0,0,0], d9=d10=0)
+        for _ in 0..8 {
+            rec.extend_from_slice(&0.0f64.to_le_bytes());
+        }
+        assert!(decode_129b_record(&rec).is_none());
+        assert!(is_legacy_129b_claim_record(&rec));
+
+        let recs = scan_modern_transform_records(&rec);
+        assert_eq!(recs.len(), 1);
+        assert_eq!(recs[0].tag_id, 77);
+        assert_eq!(recs[0].translation, [10.0, 20.0, 30.0]);
+        assert_eq!(recs[0].quaternion, q);
+    }
+
+    #[test]
+    fn scan_raw_56b_enforces_spec_numeric_contract() {
+        // #1302.5: spec §2.4 requires |q|^2 - 1 <= 1e-9 and t == 0 or 1e-9 <= |t| <= 1e6.
+        let encode_56b = |vals: [f64; 7]| -> Vec<u8> {
+            // Prefix >= 0x400 to stay outside the header constant FP range.
+            let mut buf = vec![0xffu8; HEADER_FP_MAX_OFFSET];
+            for v in vals {
+                buf.extend_from_slice(&v.to_le_bytes());
+            }
+            buf
+        };
+
+        // Valid: exact 0.0 and within [1e-9, 1e6], unit quaternion within 1e-9.
+        let valid = encode_56b([0.0, 1e-9, 1e6, 1.0, 0.0, 0.0, 0.0]);
+        assert_eq!(scan_raw_56b_records(&valid).len(), 1);
+
+        // Rejected: quaternion error 1e-6 > 1e-9 (would have passed old 1e-4 tol).
+        let bad_quat = encode_56b([1.0, 2.0, 3.0, 1.0 + 1e-6, 0.0, 0.0, 0.0]);
+        assert!(scan_raw_56b_records(&bad_quat).is_empty());
+
+        // Rejected: translation 2e6 > 1e6 (would have passed old 1e7 bound).
+        let big_t = encode_56b([2e6, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
+        assert!(scan_raw_56b_records(&big_t).is_empty());
+
+        // Rejected: sub-nanometer non-zero translation 1e-12 < 1e-9.
+        let tiny_t = encode_56b([1e-12, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
+        assert!(scan_raw_56b_records(&tiny_t).is_empty());
     }
 }

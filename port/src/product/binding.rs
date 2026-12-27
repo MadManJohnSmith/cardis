@@ -191,6 +191,11 @@ impl PlacementBinding {
     }
 }
 
+/// Return `true` if `name` has an exact `"main"` stem before `.` or `:` (servo root-ref law).
+fn is_root_ref_name(name: &str) -> bool {
+    name.split(['.', ':']).next() == Some("main")
+}
+
 /// Compute placement bindings for a collection of instances against decoded transform records.
 ///
 /// Implements the 4 canonical binding modes:
@@ -232,7 +237,7 @@ pub fn compute_bindings(
     } else if n_rec == 2
         && n_placed == 3
         && instances.last().is_some_and(|inst| {
-            inst.instance_name.starts_with("main") || inst.part_number.starts_with("main")
+            is_root_ref_name(&inst.instance_name) || is_root_ref_name(&inst.part_number)
         })
     {
         // Special case: 2 child parts + 1 root assembly (e.g. servo_STS3215_03a)
@@ -380,7 +385,7 @@ pub fn bind_position_layer(
 
     let last_is_root_ref = instances.last().is_some_and(|inst| {
         inst.has_position_attr
-            && (inst.instance_name.starts_with("main") || inst.part_number.starts_with("main"))
+            && (is_root_ref_name(&inst.instance_name) || is_root_ref_name(&inst.part_number))
     });
 
     let explicit: Vec<&PositionRecord> = positions
@@ -601,7 +606,7 @@ pub fn bind_name_table(
                  children (own children {}); never shown as identity",
                 n_own.map_or_else(|| "None".to_string(), |n| n.to_string())
             ));
-        } else if refused_only {
+        } else if refused_only && n_own.is_some() {
             inst.placement_status = PlacementStatus::Identity;
             inst.transform = Some(IDENTITY_TRANSFORM);
             inst.has_position_attr = true;
@@ -1300,5 +1305,64 @@ mod tests {
         }
         data.push(0xFE);
         data
+    }
+
+    #[test]
+    fn bind_name_table_single_doc_clause3_stays_undecodable() {
+        // #1302.6a: single-document reads (n_own == None) must fail closed on
+        // Clause-3 identity frames rather than returning Identity.
+        let mut data = Vec::new();
+        data.extend_from_slice(&crate::product::transforms::POSITION_IDENTITY_HEADER);
+        data.extend_from_slice(&crate::product::transforms::R15_MATRIX_MARKER);
+        data.extend_from_slice(&[
+            0xE7, 0xE8, 0xE8, 0xE8, 0xE7, 0xE8, 0xE8, 0xE8, 0xE7, 0xE8, 0xE8, 0xE8,
+        ]);
+        data.push(0xFE);
+
+        let mut single_doc = vec![
+            make_test_instance("Widget", "Widget", false),
+            make_test_instance("Bracket", "Bracket", false),
+        ];
+        let n = bind_name_table(&mut single_doc, &data, None, None);
+        assert_eq!(n, 1);
+        for inst in &single_doc {
+            assert_eq!(inst.placement_status, PlacementStatus::Undecodable);
+            assert!(inst.transform.is_none());
+        }
+
+        // Walker path (n_own == Some) still decodes Clause-3-only as Identity.
+        let mut walker_doc = vec![
+            make_test_instance("Widget", "Widget", false),
+            make_test_instance("Bracket", "Bracket", false),
+        ];
+        let n_walk = bind_name_table(&mut walker_doc, &data, Some(2), None);
+        assert_eq!(n_walk, 1);
+        for inst in &walker_doc {
+            assert_eq!(inst.placement_status, PlacementStatus::Identity);
+            assert_eq!(inst.transform, Some(IDENTITY_TRANSFORM));
+        }
+    }
+
+    #[test]
+    fn bind_position_layer_does_not_drop_main_prefixed_part() {
+        // #1302.8: `main_plate.1` is a regular part, not the exact `main` root ref.
+        let mut instances = vec![
+            make_test_instance("PartA.1", "PartA", true),
+            make_test_instance("PartB.1", "PartB", true),
+            make_test_instance("main_plate.1", "main_plate", true),
+        ];
+        let mut data = Vec::new();
+        data.extend_from_slice(&other_position_bytes(10.0));
+        data.extend_from_slice(&other_position_bytes(20.0));
+        data.extend_from_slice(&other_position_bytes(30.0));
+        let positions = scan_position_matrix_streams(&data);
+
+        let mode = bind_position_layer(&mut instances, &positions);
+        assert_eq!(mode, Some(BindingMode::PositionStream8d81));
+        assert_eq!(instances[2].placement_status, PlacementStatus::Placed);
+        assert_eq!(
+            instances[2].transform,
+            Some([30.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0])
+        );
     }
 }
