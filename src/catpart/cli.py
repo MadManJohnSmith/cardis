@@ -62,6 +62,11 @@ import sys
 from pathlib import Path
 
 from catpart.containers import KIND_NOT_A_CATPART, detect_kind, parse_container_table
+from catpart.export_formats import (
+    SUPPORTED_FORMATS,
+    export_mesh_format,
+    resolve_export_format,
+)
 from catpart.geometry import ExportError, build_export
 from catpart.header import HEADER_SIZE, NotACatiaContainerError, parse_header
 from catpart.identity import parse_document_name
@@ -208,39 +213,50 @@ def main_fitness(argv: list[str] | None = None) -> int:
 def main_export(argv: list[str] | None = None) -> int:
     """Entry point of the ``catpart-export`` console script (ticket #32).
 
-    Exports the CATStdCont nested store's geometry as a binary
-    little-endian PLY (default output path: the input file with the
-    ``.ply`` suffix, overridable with ``-o``) and prints the
-    schema-versioned summary JSON to stdout. Exit codes: 0 on success,
-    1 on classified export failures (one JSON ``{"error_class": ...,
-    "detail": ...}`` line on stderr), 2 on usage errors (argparse).
+    Exports the CATStdCont nested store's geometry as binary little-endian
+    PLY (default), binary STL, Wavefront OBJ, or binary glTF 2.0 (GLB) and
+    prints the schema-versioned summary JSON to stdout. When ``--format`` is
+    omitted, the format is inferred from the ``-o`` file extension and falls
+    back to binary ``.ply``. Exit codes: 0 on success, 1 on classified export
+    failures (one JSON ``{"error_class": ..., "detail": ...}`` line on
+    stderr), 2 on usage errors (argparse).
     """
     parser = argparse.ArgumentParser(
         prog=prog_name("catpart-export"),
         description=(
             "Export the CATStdCont nested store's decoded geometry of a "
-            "CATIA V5 .CATPart/.CATProduct file as a binary little-endian "
-            "PLY (vertex pool + triangles, G1/G2/G3 decode model) and emit "
-            "a schema-versioned JSON summary (export-summary-v1) to "
-            "stdout. Classified failures (missing-geometry-store, "
-            "undecoded-variant, malformed-*) exit 1 with a machine-"
-            "readable error_class JSON line on stderr."
+            "CATIA V5 .CATPart/.CATProduct file as binary little-endian PLY "
+            "(default), binary STL, OBJ, or GLB (vertex pool + triangles, "
+            "G1/G2/G3 decode model) and emit a schema-versioned JSON summary "
+            "(export-summary-v1) to stdout. Classified failures "
+            "(missing-geometry-store, undecoded-variant, malformed-*) exit 1 "
+            "with a machine-readable error_class JSON line on stderr."
         ),
     )
     parser.add_argument(
         "file", type=Path, help="path to a .CATPart/.CATProduct file"
     )
     parser.add_argument(
+        "--format",
+        choices=SUPPORTED_FORMATS,
+        default=None,
+        help="output mesh format (ply, stl, obj, glb); inferred from -o extension when omitted, defaulting to ply",
+    )
+    parser.add_argument(
         "-o",
         "--output",
         type=Path,
         default=None,
-        help="output PLY path (default: the input file with the .ply suffix)",
+        help="output mesh path (default: the input file with the resolved format suffix)",
     )
     args = parser.parse_args(argv)
-    out_path = args.output if args.output is not None else args.file.with_suffix(".ply")
+    fmt = resolve_export_format(args.format, args.output)
+    out_path = args.output if args.output is not None else args.file.with_suffix(f".{fmt}")
     try:
-        summary = build_export(args.file, out_path)
+        if args.format is None and fmt == "ply":
+            summary = build_export(args.file, out_path)
+        else:
+            summary = export_mesh_format(args.file, out_path, fmt)
     except ExportError as exc:
         json.dump(
             {"error_class": exc.error_class, "detail": exc.detail},

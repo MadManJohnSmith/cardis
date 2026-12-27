@@ -91,7 +91,7 @@
           <input type="range" id="explode-slider" class="exploded-slider" min="0.0" max="3.0" step="0.05" value="0.0">
           <span id="explode-value" class="explode-value">0.00</span>
         </div>
-        <button id="download-stl" type="button" disabled>Download mesh (.stl)</button>
+        <button id="export-mesh-btn" class="export-mesh-btn" type="button" disabled>Export mesh</button>
           <button id="save-png" type="button">Save image</button>
           <button id="section-toggle" type="button" aria-pressed="false">Section cut</button>
           <span id="section-tools" class="section-tools" hidden>
@@ -188,6 +188,69 @@
       </details>
       </section>
     </aside>
+  </div>
+
+  <!-- Export Mesh Modal -->
+  <div id="export-modal-backdrop" class="export-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="export-modal-title" hidden>
+    <div class="export-modal" data-purpose="export-mesh-modal">
+      <div class="export-modal-header">
+        <div>
+          <h2 id="export-modal-title" class="export-modal-title">Export mesh</h2>
+          <p id="export-modal-subtitle" class="export-modal-subtitle dim">Local browser export</p>
+        </div>
+        <button id="export-modal-close" class="export-modal-close" type="button" aria-label="Close export dialog">&times;</button>
+      </div>
+      <div class="export-modal-body">
+        <div class="export-section">
+          <h3 class="export-section-label">Format</h3>
+          <div id="export-format-grid" class="export-format-grid" role="group" aria-label="Export format">
+            <button type="button" class="export-format-card is-selected" data-format="glb" aria-pressed="true">
+              <span class="export-format-name">GLB</span>
+              <span class="export-format-desc">Binary glTF with hierarchy and colors</span>
+            </button>
+            <button type="button" class="export-format-card" data-format="stl" aria-pressed="false">
+              <span class="export-format-name">STL (Binary)</span>
+              <span class="export-format-desc">Universal mesh for 3D printing</span>
+            </button>
+            <button type="button" class="export-format-card" data-format="obj" aria-pressed="false">
+              <span class="export-format-name">OBJ</span>
+              <span class="export-format-desc">Plain-text polygons</span>
+            </button>
+            <button type="button" class="export-format-card" data-format="ply" aria-pressed="false">
+              <span class="export-format-name">PLY (Binary)</span>
+              <span class="export-format-desc">Vertex and face colors</span>
+            </button>
+          </div>
+        </div>
+        <div class="export-section">
+          <h3 class="export-section-label">Scope</h3>
+          <div class="export-scope-grid" role="radiogroup" aria-label="Export scope">
+            <label class="export-scope-option">
+              <input type="radio" name="export-scope" value="entire" checked>
+              <span id="export-scope-entire-label">Entire model</span>
+            </label>
+            <label class="export-scope-option">
+              <input type="radio" name="export-scope" value="visible">
+              <span id="export-scope-visible-label">Visible only</span>
+            </label>
+          </div>
+        </div>
+        <div class="export-options">
+          <label class="export-color-option">
+            <input type="checkbox" id="export-preserve-colors" checked>
+            <span>Preserve native colors</span>
+          </label>
+          <p id="export-empty-notice" class="export-empty-notice" role="status" hidden>
+            No visible parts or bodies to export. Show at least one item or switch to “Entire model”.
+          </p>
+          <p id="export-modal-summary" class="export-modal-summary dim" aria-live="polite"></p>
+        </div>
+      </div>
+      <div class="export-modal-footer">
+        <button id="export-modal-cancel" class="export-btn-secondary" type="button">Cancel</button>
+        <button id="export-modal-download" class="export-btn-primary" type="button">Download .glb</button>
+      </div>
+    </div>
   </div>
 
   <!-- chrome:footer -->

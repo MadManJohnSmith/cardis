@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html 8a3e7bda38d5470b">
+<meta name="cardis:translation-of" content="viewer/viewer.html 671083403f3cf4aa">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -93,7 +93,7 @@
           <input type="range" id="explode-slider" class="exploded-slider" min="0.0" max="3.0" step="0.05" value="0.0">
           <span id="explode-value" class="explode-value">0.00</span>
         </div>
-        <button id="download-stl" type="button" disabled>Descargar malla (.stl)</button>
+        <button id="export-mesh-btn" class="export-mesh-btn" type="button" disabled>Exportar malla</button>
           <button id="save-png" type="button">Guardar imagen</button>
           <button id="section-toggle" type="button" aria-pressed="false">Corte de sección</button>
           <span id="section-tools" class="section-tools" hidden>
@@ -190,6 +190,69 @@
       </details>
       </section>
     </aside>
+  </div>
+
+  <!-- Modal de exportación de malla -->
+  <div id="export-modal-backdrop" class="export-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="export-modal-title" hidden>
+    <div class="export-modal" data-purpose="export-mesh-modal">
+      <div class="export-modal-header">
+        <div>
+          <h2 id="export-modal-title" class="export-modal-title">Exportar malla</h2>
+          <p id="export-modal-subtitle" class="export-modal-subtitle dim">Exportación local en el navegador</p>
+        </div>
+        <button id="export-modal-close" class="export-modal-close" type="button" aria-label="Cerrar diálogo de exportación">&times;</button>
+      </div>
+      <div class="export-modal-body">
+        <div class="export-section">
+          <h3 class="export-section-label">Formato</h3>
+          <div id="export-format-grid" class="export-format-grid" role="group" aria-label="Formato de exportación">
+            <button type="button" class="export-format-card is-selected" data-format="glb" aria-pressed="true">
+              <span class="export-format-name">GLB</span>
+              <span class="export-format-desc">glTF binario con jerarquía y colores</span>
+            </button>
+            <button type="button" class="export-format-card" data-format="stl" aria-pressed="false">
+              <span class="export-format-name">STL (Binario)</span>
+              <span class="export-format-desc">Malla universal para impresión 3D</span>
+            </button>
+            <button type="button" class="export-format-card" data-format="obj" aria-pressed="false">
+              <span class="export-format-name">OBJ</span>
+              <span class="export-format-desc">Polígonos en texto plano</span>
+            </button>
+            <button type="button" class="export-format-card" data-format="ply" aria-pressed="false">
+              <span class="export-format-name">PLY (Binario)</span>
+              <span class="export-format-desc">Colores de vértices y caras</span>
+            </button>
+          </div>
+        </div>
+        <div class="export-section">
+          <h3 class="export-section-label">Alcance</h3>
+          <div class="export-scope-grid" role="radiogroup" aria-label="Alcance de exportación">
+            <label class="export-scope-option">
+              <input type="radio" name="export-scope" value="entire" checked>
+              <span id="export-scope-entire-label">Modelo completo</span>
+            </label>
+            <label class="export-scope-option">
+              <input type="radio" name="export-scope" value="visible">
+              <span id="export-scope-visible-label">Solo visibles</span>
+            </label>
+          </div>
+        </div>
+        <div class="export-options">
+          <label class="export-color-option">
+            <input type="checkbox" id="export-preserve-colors" checked>
+            <span>Conservar colores originales</span>
+          </label>
+          <p id="export-empty-notice" class="export-empty-notice" role="status" hidden>
+            No hay piezas o cuerpos visibles para exportar. Muestra al menos un elemento o cambia a «Modelo completo».
+          </p>
+          <p id="export-modal-summary" class="export-modal-summary dim" aria-live="polite"></p>
+        </div>
+      </div>
+      <div class="export-modal-footer">
+        <button id="export-modal-cancel" class="export-btn-secondary" type="button">Cancelar</button>
+        <button id="export-modal-download" class="export-btn-primary" type="button">Descargar .glb</button>
+      </div>
+    </div>
   </div>
 
   <!-- chrome:footer -->

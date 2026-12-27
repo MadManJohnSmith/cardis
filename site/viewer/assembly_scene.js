@@ -324,7 +324,7 @@ export class GeometryPool {
    * @param {THREE.Material} [entry.material]
    * @returns {this}
    */
-  set(partNumber, { geometry, curves = null, summary = null, material = null }) {
+  set(partNumber, { geometry, curves = null, summary = null, material = null, triColors = null }) {
     if (!geometry) {
       throw new Error(`Cannot register null geometry for PartNumber "${partNumber}"`);
     }
@@ -339,6 +339,7 @@ export class GeometryPool {
       curves,
       summary,
       material,
+      triColors,
       canonicalName: norm,
     };
     this.entries.set(norm, item);
@@ -680,12 +681,13 @@ export class AssemblyScene {
    * @param {THREE.Material|null} [material=null]
    * @returns {this}
    */
-  registerGeometry(partNumber, geometry, curves = null, summary = null, material = null) {
+  registerGeometry(partNumber, geometry, curves = null, summary = null, material = null, triColors = null) {
     this.geometryPool.set(partNumber, {
       geometry,
       curves,
       summary,
       material: material || this.defaultMaterial,
+      triColors,
     });
     return this;
   }
@@ -881,7 +883,7 @@ export class AssemblyScene {
               if (decoded && decoded.vertices && decoded.triangles) {
                 const geometry = buildBufferGeometry(decoded.vertices, decoded.triangles);
                 const curves = decoded.curves ? buildCurvesGroup(decoded.curves) : null;
-                this.registerGeometry(partNumber, geometry, curves, decoded.summary);
+                this.registerGeometry(partNumber, geometry, curves, decoded.summary, null, decoded.triColors || null);
               }
             }
           } catch (err) {

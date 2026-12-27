@@ -37,6 +37,11 @@ import {
   buildBufferGeometry,
 } from "./assembly_scene.js";
 import { AssemblyUI } from "./assembly_ui.js";
+import {
+  collectAssemblyExport,
+  collectSinglePartExport,
+  serializeExport,
+} from "./export_mesh.js";
 
 const els = {
   drop: document.getElementById("drop"),
@@ -66,7 +71,18 @@ const els = {
   edgesBtn: document.getElementById("edges-toggle"),
   shadingBtn: document.getElementById("shading-toggle"),
   materialBtn: document.getElementById("material-toggle"),
-  downloadBtn: document.getElementById("download-stl"),
+  exportBtn: document.getElementById("export-mesh-btn"),
+  exportModalBackdrop: document.getElementById("export-modal-backdrop"),
+  exportModalSubtitle: document.getElementById("export-modal-subtitle"),
+  exportModalClose: document.getElementById("export-modal-close"),
+  exportModalCancel: document.getElementById("export-modal-cancel"),
+  exportModalDownload: document.getElementById("export-modal-download"),
+  exportFormatGrid: document.getElementById("export-format-grid"),
+  exportScopeEntireLabel: document.getElementById("export-scope-entire-label"),
+  exportScopeVisibleLabel: document.getElementById("export-scope-visible-label"),
+  exportPreserveColors: document.getElementById("export-preserve-colors"),
+  exportEmptyNotice: document.getElementById("export-empty-notice"),
+  exportModalSummary: document.getElementById("export-modal-summary"),
   sizeReadout: document.getElementById("size-readout"),
   viewButtons: {
     iso: document.getElementById("view-iso"),
@@ -508,6 +524,7 @@ async function labelBodies(geometry, weldedVertCount, weldedIndices) {
   renderBodiesPanel();
   const result = await computeComponents(weldedVertCount || position.count, weldedIndices || indexAttr.array);
   if (epoch !== bodiesEpoch || !meshObject) return; // a newer load took over
+  if (lastExport) lastExport.componentLabels = result.labels;
   if (result.count >= 2) {
     const surface = meshObject.children.find((child) => child.name === "surface");
     const { index, ranges } = reorderByComponents(indexAttr.array, result.labels, result.count);
@@ -657,44 +674,35 @@ function setStatus(text) {
   els.status.textContent = text;
 }
 
-/* ---- Download and size (the part shown, as a mesh) ----
-   The download is the same triangles the canvas draws, written as binary
-   STL in the browser: nothing is uploaded. Coordinates are written as the
-   file stores them; the format records no unit (payload-blocks §5.3), and
-   on the measured corpus they read as millimetres (geometry.md GE-P4). */
+/* ---- Download and size (the loaded part or assembly, as a mesh) ----
+   All export serialization runs locally in browser memory (export_mesh.js):
+   nothing is uploaded. Coordinates are written in the file's own units
+   (payload-blocks §5.3; millimetres on the measured corpus, geometry.md GE-P4). */
 var lastExport = null; // var: clearScene may run before this line
+var exportFormat = "glb";
+var exportScope = "entire";
 
-function stlBytes(vertices, triangles) {
-  const n = (triangles.length / 3) | 0;
-  const buf = new ArrayBuffer(84 + n * 50);
-  const view = new DataView(buf);
-  const head = "CARDIS mesh export";
-  for (let i = 0; i < head.length; i++) view.setUint8(i, head.charCodeAt(i));
-  view.setUint32(80, n, true);
-  let o = 84;
-  for (let t = 0; t < n; t++) {
-    const p = [0, 1, 2].map((k) => {
-      const v = triangles[3 * t + k] * 3;
-      return [vertices[v], vertices[v + 1], vertices[v + 2]];
+function hasExportableModel() {
+  if (viewerState.mode === "assembly") {
+    return assemblyScene.getPlacedInstances().some((inst) => {
+      let hasMesh = false;
+      inst.traverse((child) => {
+        if (child.isMesh && child.geometry) hasMesh = true;
+      });
+      return hasMesh;
     });
-    const ux = p[1][0] - p[0][0], uy = p[1][1] - p[0][1], uz = p[1][2] - p[0][2];
-    const vx = p[2][0] - p[0][0], vy = p[2][1] - p[0][1], vz = p[2][2] - p[0][2];
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const len = Math.hypot(nx, ny, nz) || 1;
-    nx /= len; ny /= len; nz /= len;
-    for (const c of [nx, ny, nz, ...p[0], ...p[1], ...p[2]]) {
-      view.setFloat32(o, c, true);
-      o += 4;
-    }
-    view.setUint16(o, 0, true);
-    o += 2;
   }
-  return new Uint8Array(buf);
+  return Boolean(lastExport && lastExport.triangles && lastExport.triangles.length > 0);
+}
+
+function updateExportAvailability() {
+  if (els.exportBtn) els.exportBtn.disabled = !hasExportableModel();
 }
 
 function setExport(next) {
   lastExport = next;
-  if (els.downloadBtn) els.downloadBtn.disabled = !next;
+  if (!next && typeof closeExportModal === "function") closeExportModal();
+  updateExportAvailability();
   if (els.sizeReadout) {
     const b = next && next.bbox;
     els.sizeReadout.textContent = b
@@ -703,18 +711,153 @@ function setExport(next) {
   }
 }
 
-if (els.downloadBtn) {
-  els.downloadBtn.addEventListener("click", () => {
-    if (!lastExport) return;
-    const blob = new Blob([stlBytes(lastExport.vertices, lastExport.triangles)], { type: "model/stl" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = lastExport.name.replace(/\.[^.]+$/, "") + ".stl";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+function isExportModalOpen() {
+  return Boolean(els.exportModalBackdrop && !els.exportModalBackdrop.hidden);
+}
+
+function pluralizeUnit(count, unitLabel) {
+  if (unitLabel === "body") return count === 1 ? "1 body" : `${count.toLocaleString("en")} bodies`;
+  return count === 1 ? "1 part" : `${count.toLocaleString("en")} parts`;
+}
+
+function collectCurrentExport(scope) {
+  if (viewerState.mode === "assembly") {
+    return collectAssemblyExport(assemblyScene, viewerState.fileName || "assembly", scope);
+  }
+  return collectSinglePartExport(lastExport, bodiesComponents, scope);
+}
+
+function refreshExportModal() {
+  if (!els.exportModalBackdrop) return;
+  const collected = collectCurrentExport(exportScope);
+  const modelName = collected.modelName || viewerState.fileName || "model";
+  const isEs = document.documentElement.lang === "es";
+
+  if (els.exportModalSubtitle) {
+    els.exportModalSubtitle.textContent = isEs
+      ? `${modelName} — exportación local en el navegador`
+      : `${modelName} — local browser export`;
+  }
+  if (els.exportScopeEntireLabel) {
+    els.exportScopeEntireLabel.textContent =
+      `Entire model (${pluralizeUnit(collected.totalCount, collected.unitLabel)})`;
+  }
+  if (els.exportScopeVisibleLabel) {
+    els.exportScopeVisibleLabel.textContent =
+      `Visible only (${pluralizeUnit(collected.visibleCount, collected.unitLabel)})`;
+  }
+
+  const isEmpty = collected.triangleCount === 0 || collected.meshes.length === 0;
+  if (els.exportEmptyNotice) {
+    els.exportEmptyNotice.hidden = !isEmpty;
+  }
+  if (els.exportModalSummary) {
+    const tris = collected.triangleCount.toLocaleString("en");
+    const triLabel = collected.triangleCount === 1 ? "triangle" : "triangles";
+    els.exportModalSummary.textContent =
+      `${pluralizeUnit(collected.selectedCount, collected.unitLabel)} · ${tris} ${triLabel} · local download`;
+  }
+  if (els.exportModalDownload) {
+    els.exportModalDownload.disabled = isEmpty;
+    els.exportModalDownload.textContent = isEs
+      ? `Descargar .${exportFormat}`
+      : `Download .${exportFormat}`;
+  }
+
+  if (els.exportFormatGrid) {
+    els.exportFormatGrid.querySelectorAll(".export-format-card").forEach((card) => {
+      const selected = card.dataset.format === exportFormat;
+      card.classList.toggle("is-selected", selected);
+      card.setAttribute("aria-pressed", selected ? "true" : "false");
+    });
+  }
+  document.querySelectorAll('input[name="export-scope"]').forEach((radio) => {
+    radio.checked = radio.value === exportScope;
   });
+
+  viewerState.exportDialog = {
+    open: isExportModalOpen(),
+    format: exportFormat,
+    scope: exportScope,
+    totalCount: collected.totalCount,
+    visibleCount: collected.visibleCount,
+    selectedCount: collected.selectedCount,
+    triangleCount: collected.triangleCount,
+    canDownload: !isEmpty,
+  };
+}
+
+function openExportModal() {
+  if (!els.exportModalBackdrop || !hasExportableModel()) return;
+  els.exportModalBackdrop.hidden = false;
+  refreshExportModal();
+  if (els.exportModalDownload && !els.exportModalDownload.disabled) {
+    els.exportModalDownload.focus();
+  } else if (els.exportModalClose) {
+    els.exportModalClose.focus();
+  }
+}
+
+function closeExportModal() {
+  if (!els.exportModalBackdrop) return;
+  const wasOpen = !els.exportModalBackdrop.hidden;
+  els.exportModalBackdrop.hidden = true;
+  if (viewerState.exportDialog) viewerState.exportDialog.open = false;
+  if (wasOpen && els.exportBtn) els.exportBtn.focus();
+}
+
+function triggerMeshDownload() {
+  const collected = collectCurrentExport(exportScope);
+  if (collected.triangleCount === 0 || collected.meshes.length === 0) return;
+  const preserveColors = els.exportPreserveColors ? els.exportPreserveColors.checked : true;
+  const { bytes, mime, extension } = serializeExport(exportFormat, collected.meshes, {
+    preserveColors,
+    modelName: collected.modelName,
+  });
+  const blob = new Blob([bytes], { type: mime });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  const stem = (collected.modelName || "cardis-export").replace(/\.[^.]+$/, "");
+  a.download = `${stem}.${extension}`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  closeExportModal();
+}
+
+if (els.exportBtn) {
+  els.exportBtn.addEventListener("click", openExportModal);
+}
+if (els.exportModalClose) {
+  els.exportModalClose.addEventListener("click", closeExportModal);
+}
+if (els.exportModalCancel) {
+  els.exportModalCancel.addEventListener("click", closeExportModal);
+}
+if (els.exportModalBackdrop) {
+  els.exportModalBackdrop.addEventListener("click", (ev) => {
+    if (ev.target === els.exportModalBackdrop) closeExportModal();
+  });
+}
+if (els.exportFormatGrid) {
+  els.exportFormatGrid.addEventListener("click", (ev) => {
+    const card = ev.target.closest(".export-format-card");
+    if (!card || !card.dataset.format) return;
+    exportFormat = card.dataset.format;
+    refreshExportModal();
+  });
+}
+document.querySelectorAll('input[name="export-scope"]').forEach((radio) => {
+  radio.addEventListener("change", () => {
+    if (radio.checked) {
+      exportScope = radio.value;
+      refreshExportModal();
+    }
+  });
+});
+if (els.exportModalDownload) {
+  els.exportModalDownload.addEventListener("click", triggerMeshDownload);
 }
 
 function fmtBbox(bbox) {
@@ -1330,6 +1473,7 @@ async function loadFlatAssemblyFromQuery() {
     document.body.append(label);
   }
   viewerState.status = "loaded";
+  updateExportAvailability();
   publishState();
   resize();
   return true;
@@ -1451,6 +1595,8 @@ async function loadFile(file) {
         name: file.name,
         vertices: decoded.vertices,
         triangles: decoded.triangles,
+        triColors: decoded.triColors || null,
+        componentLabels: null,
         bbox: summary && summary.bounding_box ? summary.bounding_box : null,
       });
     }
@@ -1697,6 +1843,7 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
           `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable)`,
   );
   viewerState.status = "loaded";
+  updateExportAvailability();
   publishState();
   resize();
 }
@@ -1796,6 +1943,7 @@ async function loadS42MeshCollection(catalog) {
   els.assemblyViewNote.hidden = false;
   setStatus(`TR-1700 S42 — ${counts.uniqueGeometries}/${S42_RENDERED_PART_COUNT} unique part meshes decoded`);
   viewerState.status = "loaded";
+  updateExportAvailability();
   publishState();
   resize();
 }
@@ -2334,6 +2482,13 @@ function toggleKeys() {
 }
 if (keysBtn && keysHelp) keysBtn.addEventListener("click", toggleKeys);
 document.addEventListener("keydown", (ev) => {
+  if (isExportModalOpen()) {
+    if (ev.key === "Escape") {
+      closeExportModal();
+      ev.preventDefault();
+    }
+    return;
+  }
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const tag = (ev.target && ev.target.tagName) || "";
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (ev.target && ev.target.isContentEditable)) return;

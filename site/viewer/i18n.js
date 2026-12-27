@@ -72,6 +72,14 @@
     [/^Turn on hardware acceleration in the browser's settings, or open this page in another browser\.$/, "Activa la aceleración por hardware en la configuración del navegador o abre esta página en otro navegador."],
     [/^Full screen$/, "Pantalla completa"], [/^Exit full screen$/, "Salir de pantalla completa"],
     [/^(\d[\d,]*) of (\d[\d,]*)$/, "$1 de $2"],
+    [/^Entire model \((.+)\)$/, "Modelo completo ($1)"],
+    [/^Visible only \((.+)\)$/, "Solo visibles ($1)"],
+    [/(\d[\d,]*) parts\b/, "$1 piezas"],
+    [/(\d[\d,]*) part\b/, "$1 pieza"],
+    [/(\d[\d,]*) bodies\b/, "$1 cuerpos"],
+    [/(\d[\d,]*) body\b/, "$1 cuerpo"],
+    [/(\d[\d,]*) triangle\b/, "$1 triángulo"],
+    [/ · local download$/, " · descarga local"],
     [/^You can report it on GitHub with the error name above; the file itself is not needed\.$/, "Puedes reportarlo en GitHub con el nombre del error de arriba; no hace falta compartir el archivo."],
   ];
   function tr(text) {
