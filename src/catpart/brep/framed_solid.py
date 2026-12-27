@@ -27,6 +27,7 @@ Evidence: docs/evidence/2026-12-23-dyn-935-framed-solids.md.
 
 from __future__ import annotations
 
+import math
 import struct
 from collections.abc import Callable, Sequence
 
@@ -81,6 +82,7 @@ E5_CLASS = {
     0x2D: 0xD3,
     0x2E: 0xD4,
     0x30: 0xD6,
+    0x31: 0xD7,
     0x32: 0xD8,
     0x34: 0xE7,
     0x37: 0xF1,
@@ -90,7 +92,18 @@ E5_CLASS = {
     0x40: 0xF4,
 }
 #: The classes with no count before their references, in the form with positions.
-_FIXED = {0x18: 1, 0x19: 1, 0x1A: 1, 0x20: 1, 0x21: 1, 0x2C: 1, 0x2D: 1, 0x2E: 1, 0x30: 2}
+_FIXED = {
+    0x18: 1,
+    0x19: 1,
+    0x1A: 1,
+    0x20: 1,
+    0x21: 1,
+    0x2C: 1,
+    0x2D: 1,
+    0x2E: 1,
+    0x30: 2,
+    0x31: 1,
+}
 _NONE = frozenset({0x15, 0x16, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x32, 0x34, 0x39})
 _WIDEST = 4
 
@@ -268,9 +281,12 @@ def _extent(records: Records, place: int) -> tuple[float, ...] | None:
     """The limits of u and v of a surface, as its record has them."""
     record_class, payload = records.get(place, (0, b""))
     for _ in range(4):
-        if record_class not in MADE_SURFACES:
+        if record_class not in MADE_SURFACES and record_class != 0xD7:
             break
-        record_class, payload = records.get(references(payload)[0][0], (0, b""))
+        named = references(payload)
+        if named is None or not named[0]:
+            return None
+        record_class, payload = records.get(named[0][0], (0, b""))
     if record_class == 0xC8:
         return struct.unpack_from("<4d", payload, 73)
     if record_class == 0xC9 and len(payload) >= 113:
@@ -604,6 +620,21 @@ def _fillet(_count: int, _tail: bytes, _by_id: bool) -> bytes | None:
     return b"\x01\0"
 
 
+def _offset_surface(count: int, tail: bytes, _by_id: bool) -> bytes | None:
+    """An offset surface (0x31 -> E5 0xD7): one base surface and a finite distance."""
+    if count != 1:
+        return None
+    body = tail
+    if len(body) in (9, 41) and body[0] in (0, 1):
+        body = body[1:]
+    if len(body) not in (8, 40):
+        return None
+    values = struct.unpack(f"<{len(body) // 8}d", body)
+    if not all(map(math.isfinite, values)):
+        return None
+    return body
+
+
 _TAILS: dict[int, Callable[[int, bytes, bool], bytes | None]] = {
     0x5B: _whole,
     0x65: _lump,
@@ -632,6 +663,7 @@ _TAILS: dict[int, Callable[[int, bytes, bool], bytes | None]] = {
     0x2D: _whole,
     0x2E: _empty,
     0x30: _whole,
+    0x31: _offset_surface,
     0x32: _whole,
     0x34: _spline_surface,
     0x37: _fillet,

@@ -75,6 +75,7 @@ from catpart.brep.shell_closure import close_shells
 from catpart.brep.sliver_absorb import absorb_slivers, sliver_reasons
 from catpart.brep.store_face_fallback import fit_unfitted_from_store
 from catpart.brep.stored_extrusions import read_stored_extrusions
+from catpart.brep.stored_profiles import StoredCurve, stored_profiles
 from catpart.brep.stored_revolutions import read_stored_revolutions
 from catpart.brep.stored_solid import stored_solid_step
 from catpart.brep.stored_spindles import read_stored_spindles
@@ -403,6 +404,7 @@ def _emit_from_groups(
     decoded_error: str | None = None,
     store_circles: Sequence[tuple[Sequence[float], float]] = (),
     store_circle_index: Sequence[object] = (),
+    stored_curves: Sequence[object] = (),
     stored_surfaces: Sequence[StoredSurface] | None = None,
     e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ()),
     repair_facets: bool = False,
@@ -535,6 +537,7 @@ def _emit_from_groups(
                 patches_first=patches_first,
                 merge_cosurface=merge_cosurface,
                 rule1_only=True,
+                adaptive_resplit=True,
             )
         except TimeoutError:
             # The runner's per-part cap (cp-07c) must stay a timeout row, not
@@ -663,6 +666,7 @@ def _emit_from_groups(
                 surfaces,
                 part_name=header_name or DEFAULT_HEADER_NAME,
                 store_circles=store_circles,
+                stored_curves=stored_curves,
             )
         except TimeoutError:
             raise
@@ -696,6 +700,7 @@ def _emit_from_groups(
                     decoded_error=decoded_error,
                     store_circles=store_circles,
                     store_circle_index=store_circle_index,
+                    stored_curves=stored_curves,
                     stored_surfaces=stored_surfaces,
                     e5_surfaces=e5_surfaces,
                     repair_facets=repair_facets,
@@ -779,6 +784,7 @@ def emit_exact_step(
     decoded_error: str | None = None
     store_circles: tuple[tuple[tuple[float, float, float], float], ...] = ()
     store_circle_index: tuple[object, ...] = ()
+    stored_curves: tuple[StoredCurve, ...] = ()
     stored_surfaces: tuple[StoredSurface, ...] = ()
     e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ())
     store_records = None
@@ -808,6 +814,16 @@ def emit_exact_step(
                 raise
             except Exception:  # noqa: BLE001 - the index is an optional seed
                 store_circles = ()
+            try:
+                stored_curves = tuple(
+                    item.record
+                    for item in stored_profiles(whole)
+                    if isinstance(item.record, StoredCurve)
+                )
+            except TimeoutError:
+                raise
+            except Exception:  # noqa: BLE001 - stored curves are an optional fallback
+                stored_curves = ()
         if use_stored_surfaces:
             try:
                 stored_surfaces = (
@@ -866,6 +882,7 @@ def emit_exact_step(
         decoded_error=decoded_error,
         store_circles=store_circles,
         store_circle_index=store_circle_index,
+        stored_curves=stored_curves,
         e5_surfaces=e5_surfaces,
     )
     retry: dict[str, Any] = {}
