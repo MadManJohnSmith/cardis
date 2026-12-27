@@ -62,12 +62,12 @@ import sys
 from pathlib import Path
 
 from catpart.containers import KIND_NOT_A_CATPART, detect_kind, parse_container_table
-from catpart.geometry import (
+from catpart.export import (
     SUPPORTED_FORMATS,
-    ExportError,
-    build_export,
+    export_mesh,
     resolve_export_format,
 )
+from catpart.geometry import ExportError
 from catpart.header import HEADER_SIZE, NotACatiaContainerError, parse_header
 from catpart.identity import parse_document_name
 from catpart.trailer import parse_trailer
@@ -346,7 +346,7 @@ def main_export(argv: list[str] | None = None) -> int:
     if len(pairs) == 1:
         src, dst = pairs[0]
         try:
-            summary = build_export(src, dst, fmt=resolved_fmt)
+            summary = export_mesh(src, dst, fmt=resolved_fmt)
         except ExportError as exc:
             json.dump(
                 {"error_class": exc.error_class, "detail": exc.detail},
@@ -362,7 +362,7 @@ def main_export(argv: list[str] | None = None) -> int:
     had_error = False
     for src, dst in pairs:
         try:
-            summary = build_export(src, dst, fmt=resolved_fmt)
+            summary = export_mesh(src, dst, fmt=resolved_fmt)
         except ExportError as exc:
             json.dump(
                 {

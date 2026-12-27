@@ -26,9 +26,9 @@ from pathlib import Path
 import pytest
 
 from catpart.cli import main_export, main_inspect
-from catpart.geometry import (
+from catpart.export import (
     SUPPORTED_FORMATS,
-    build_export,
+    export_mesh,
     resolve_export_format,
     write_ascii_obj,
     write_binary_glb,
@@ -284,12 +284,12 @@ def test_single_file_explicit_format_flag_sets_default_suffix(
     assert gltf["accessors"][0]["count"] == 8
 
 
-def test_build_export_atomic_leaves_no_file_on_decode_error(tmp_path: Path) -> None:
+def test_export_mesh_atomic_leaves_no_file_on_decode_error(tmp_path: Path) -> None:
     bad = tmp_path / "bad.CATPart"
     bad.write_bytes(build_fixture("part", seed=1))
     out = tmp_path / "bad.stl"
     with pytest.raises(Exception) as excinfo:
-        build_export(bad, out, fmt="stl")
+        export_mesh(bad, out, fmt="stl")
     assert excinfo.value.error_class == "missing-geometry-store"
     assert not out.exists()
 
