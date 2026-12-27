@@ -156,6 +156,111 @@ def _basis(
     return span - degree, values
 
 
+def _basis_derivatives(
+    span: int, parameter: float, degree: int, knots, max_order: int = 2
+) -> tuple[int, list[list[float]]]:
+    """Non-zero B-spline basis values and derivatives up to ``max_order``.
+
+    Implements Algorithm A2.3 (``DersBasisFuns``) from Piegl & Tiller,
+    *The NURBS Book*.  Returns ``(first_control_index, ders)`` where
+    ``ders[k][j]`` is the ``k``-th derivative of basis function
+    ``first_control_index + j`` for ``0 <= k <= max_order``.
+    """
+    p = degree
+    if p == 3:
+        l1 = parameter - knots[span]
+        r1 = knots[span + 1] - parameter
+        l2 = parameter - knots[span - 1]
+        r2 = knots[span + 2] - parameter
+        l3 = parameter - knots[span - 2]
+        r3 = knots[span + 3] - parameter
+        d1_0 = r1 + l1
+        inv1 = 1.0 / d1_0 if d1_0 else 0.0
+        n01 = r1 * inv1
+        n11 = l1 * inv1
+        d2_0 = r1 + l2
+        d2_1 = r2 + l1
+        t0 = n01 / d2_0 if d2_0 else 0.0
+        t1 = n11 / d2_1 if d2_1 else 0.0
+        n02 = r1 * t0
+        n12 = l2 * t0 + r2 * t1
+        n22 = l1 * t1
+        d3_0 = r1 + l3
+        d3_1 = r2 + l2
+        d3_2 = r3 + l1
+        q0 = n02 / d3_0 if d3_0 else 0.0
+        q1 = n12 / d3_1 if d3_1 else 0.0
+        q2 = n22 / d3_2 if d3_2 else 0.0
+        b = [r1 * q0, l3 * q0 + r2 * q1, l2 * q1 + r3 * q2, l1 * q2]
+        if max_order == 0:
+            return span - 3, [b]
+        db = [-3.0 * q0, 3.0 * (q0 - q1), 3.0 * (q1 - q2), 3.0 * q2]
+        if max_order == 1:
+            return span - 3, [b, db]
+        s0 = -t0 / d3_0 if d3_0 else 0.0
+        s1 = (t0 - t1) / d3_1 if d3_1 else 0.0
+        s2 = t1 / d3_2 if d3_2 else 0.0
+        d2b = [-6.0 * s0, 6.0 * (s0 - s1), 6.0 * (s1 - s2), 6.0 * s2]
+        if max_order == 2:
+            return span - 3, [b, db, d2b]
+    ndu = [[0.0] * (p + 1) for _ in range(p + 1)]
+    ndu[0][0] = 1.0
+    left = [0.0] * (p + 1)
+    right = [0.0] * (p + 1)
+    for j in range(1, p + 1):
+        left[j] = parameter - knots[span + 1 - j]
+        right[j] = knots[span + j] - parameter
+        saved = 0.0
+        for r in range(j):
+            denom = right[r + 1] + left[j - r]
+            ndu[j][r] = denom
+            temp = ndu[r][j - 1] / denom if denom else 0.0
+            ndu[r][j] = saved + right[r + 1] * temp
+            saved = left[j - r] * temp
+        ndu[j][j] = saved
+
+    ders = [[0.0] * (p + 1) for _ in range(max_order + 1)]
+    for j in range(p + 1):
+        ders[0][j] = ndu[j][p]
+
+    limit = min(max_order, p)
+    if limit > 0:
+        a = [[0.0] * (p + 1), [0.0] * (p + 1)]
+        for r in range(p + 1):
+            s1 = 0
+            s2 = 1
+            a[0][0] = 1.0
+            for k in range(1, limit + 1):
+                d = 0.0
+                rk = r - k
+                pk = p - k
+                if r >= k:
+                    denom = ndu[pk + 1][rk]
+                    a[s2][0] = a[s1][0] / denom if denom else 0.0
+                    d = a[s2][0] * ndu[rk][pk]
+                j1 = 1 if rk >= -1 else -rk
+                j2 = k - 1 if (r - 1) <= pk else p - r
+                for j in range(j1, j2 + 1):
+                    denom = ndu[pk + 1][rk + j]
+                    a[s2][j] = (a[s1][j] - a[s1][j - 1]) / denom if denom else 0.0
+                    d += a[s2][j] * ndu[rk + j][pk]
+                if r <= pk:
+                    denom = ndu[pk + 1][r]
+                    a[s2][k] = -a[s1][k - 1] / denom if denom else 0.0
+                    d += a[s2][k] * ndu[r][pk]
+                ders[k][r] = d
+                s1, s2 = s2, s1
+
+        factor = float(p)
+        for k in range(1, limit + 1):
+            row = ders[k]
+            for j in range(p + 1):
+                row[j] *= factor
+            factor *= float(p - k)
+
+    return span - p, ders
+
+
 def basis_row(
     knots, multiplicities, degree: int, parameter: float
 ) -> tuple[int, tuple[float, ...], float]:
@@ -398,6 +503,16 @@ class _Patch:
         span = _find_span(len(self.control[0]), self.v_degree, v, self.v_knots)
         return _basis(span, v, self.v_degree, self.v_knots)
 
+    def u_ders(self, u: float, max_order: int = 2) -> tuple[int, list[list[float]]]:
+        u = min(self.u_high, max(self.u_low, float(u)))
+        span = _find_span(len(self.control), self.u_degree, u, self.u_knots)
+        return _basis_derivatives(span, u, self.u_degree, self.u_knots, max_order)
+
+    def v_ders(self, v: float, max_order: int = 2) -> tuple[int, list[list[float]]]:
+        v = min(self.v_high, max(self.v_low, float(v)))
+        span = _find_span(len(self.control[0]), self.v_degree, v, self.v_knots)
+        return _basis_derivatives(span, v, self.v_degree, self.v_knots, max_order)
+
     def combine(
         self, u_row: tuple[int, list[float]], v_row: tuple[int, list[float]]
     ) -> Point3:
@@ -504,44 +619,246 @@ class _Patch:
             self._scans[u_count, v_count] = samples
         return samples
 
-    def derivatives(self, evaluate, u: float, v: float) -> tuple[Point3, Point3]:
-        u_low, u_high = self.u_low, self.u_high
-        v_low, v_high = self.v_low, self.v_high
-        u_step = max(1e-9, 1e-6 * (u_high - u_low))
-        v_step = max(1e-9, 1e-6 * (v_high - v_low))
-        u = min(u_high, max(u_low, float(u)))
-        v = min(v_high, max(v_low, float(v)))
-        u_before = max(u_low, u - u_step)
-        u_after = min(u_high, u + u_step)
-        v_before = max(v_low, v - v_step)
-        v_after = min(v_high, v + v_step)
-        if u_after <= u_before:
-            su = (0.0, 0.0, 0.0)
-        else:
-            high = evaluate(u_after, v)
-            low = evaluate(u_before, v)
-            inverse = 1.0 / (u_after - u_before)
-            su = (
-                (high[0] - low[0]) * inverse,
-                (high[1] - low[1]) * inverse,
-                (high[2] - low[2]) * inverse,
+    def jet(
+        self, u: float, v: float, *, second: bool = False
+    ) -> tuple[Point3, ...]:
+        """Single-pass analytic surface point, first partials, and optional second partials.
+
+        Returns ``(S, S_u, S_v)`` when ``second=False`` and
+        ``(S, S_u, S_v, S_uu, S_uv, S_vv)`` when ``second=True``.
+        """
+        max_order = 2 if second else 1
+        u_start, u_d = self.u_ders(u, max_order)
+        v_start, v_d = self.v_ders(v, max_order)
+        u0, u1 = u_d[0], u_d[1]
+        v0, v1 = v_d[0], v_d[1]
+        v_stop = v_start + len(v0)
+        cells = self._cells
+        weights = self.weights
+
+        if weights is None:
+            sx = sy = sz = 0.0
+            ux = uy = uz = 0.0
+            vx = vy = vz = 0.0
+            if second:
+                u2, v2 = u_d[2], v_d[2]
+                uux = uuy = uuz = 0.0
+                uvx = uvy = uvz = 0.0
+                vvx = vvy = vvz = 0.0
+                for idx, (nu, nu1, nu2) in enumerate(zip(u0, u1, u2), u_start):
+                    row = cells.get(idx)
+                    if row is None:
+                        row = cells[idx] = [
+                            (p[0], p[1], p[2]) for p in self.control[idx]
+                        ]
+                    r0x = r0y = r0z = 0.0
+                    r1x = r1y = r1z = 0.0
+                    r2x = r2y = r2z = 0.0
+                    for mv0, mv1, mv2, (px, py, pz) in zip(
+                        v0, v1, v2, row[v_start:v_stop]
+                    ):
+                        r0x += mv0 * px
+                        r0y += mv0 * py
+                        r0z += mv0 * pz
+                        r1x += mv1 * px
+                        r1y += mv1 * py
+                        r1z += mv1 * pz
+                        r2x += mv2 * px
+                        r2y += mv2 * py
+                        r2z += mv2 * pz
+                    sx += nu * r0x
+                    sy += nu * r0y
+                    sz += nu * r0z
+                    ux += nu1 * r0x
+                    uy += nu1 * r0y
+                    uz += nu1 * r0z
+                    vx += nu * r1x
+                    vy += nu * r1y
+                    vz += nu * r1z
+                    uux += nu2 * r0x
+                    uuy += nu2 * r0y
+                    uuz += nu2 * r0z
+                    uvx += nu1 * r1x
+                    uvy += nu1 * r1y
+                    uvz += nu1 * r1z
+                    vvx += nu * r2x
+                    vvy += nu * r2y
+                    vvz += nu * r2z
+                return (
+                    (sx, sy, sz),
+                    (ux, uy, uz),
+                    (vx, vy, vz),
+                    (uux, uuy, uuz),
+                    (uvx, uvy, uvz),
+                    (vvx, vvy, vvz),
+                )
+            for idx, (nu, nu1) in enumerate(zip(u0, u1), u_start):
+                row = cells.get(idx)
+                if row is None:
+                    row = cells[idx] = [
+                        (p[0], p[1], p[2]) for p in self.control[idx]
+                    ]
+                r0x = r0y = r0z = 0.0
+                r1x = r1y = r1z = 0.0
+                for mv0, mv1, (px, py, pz) in zip(v0, v1, row[v_start:v_stop]):
+                    r0x += mv0 * px
+                    r0y += mv0 * py
+                    r0z += mv0 * pz
+                    r1x += mv1 * px
+                    r1y += mv1 * py
+                    r1z += mv1 * pz
+                sx += nu * r0x
+                sy += nu * r0y
+                sz += nu * r0z
+                ux += nu1 * r0x
+                uy += nu1 * r0y
+                uz += nu1 * r0z
+                vx += nu * r1x
+                vy += nu * r1y
+                vz += nu * r1z
+            return (sx, sy, sz), (ux, uy, uz), (vx, vy, vz)
+
+        # Rational (weighted homogeneous) surface: A(u, v) / W(u, v).
+        ax = ay = az = w = 0.0
+        aux = auy = auz = wu = 0.0
+        avx = avy = avz = wv = 0.0
+        if second:
+            u2, v2 = u_d[2], v_d[2]
+            auux = auuy = auuz = wuu = 0.0
+            auvx = auvy = auvz = wuv = 0.0
+            avvx = avvy = avvz = wvv = 0.0
+            for idx, (nu, nu1, nu2) in enumerate(zip(u0, u1, u2), u_start):
+                row = cells.get(idx)
+                if row is None:
+                    row = cells[idx] = [
+                        (p[0], p[1], p[2], pw)
+                        for p, pw in zip(self.control[idx], weights[idx])
+                    ]
+                r0x = r0y = r0z = r0w = 0.0
+                r1x = r1y = r1z = r1w = 0.0
+                r2x = r2y = r2z = r2w = 0.0
+                for mv0, mv1, mv2, (px, py, pz, pw) in zip(
+                    v0, v1, v2, row[v_start:v_stop]
+                ):
+                    m0w = mv0 * pw
+                    m1w = mv1 * pw
+                    m2w = mv2 * pw
+                    r0x += m0w * px
+                    r0y += m0w * py
+                    r0z += m0w * pz
+                    r0w += m0w
+                    r1x += m1w * px
+                    r1y += m1w * py
+                    r1z += m1w * pz
+                    r1w += m1w
+                    r2x += m2w * px
+                    r2y += m2w * py
+                    r2z += m2w * pz
+                    r2w += m2w
+                ax += nu * r0x
+                ay += nu * r0y
+                az += nu * r0z
+                w += nu * r0w
+                aux += nu1 * r0x
+                auy += nu1 * r0y
+                auz += nu1 * r0z
+                wu += nu1 * r0w
+                avx += nu * r1x
+                avy += nu * r1y
+                avz += nu * r1z
+                wv += nu * r1w
+                auux += nu2 * r0x
+                auuy += nu2 * r0y
+                auuz += nu2 * r0z
+                wuu += nu2 * r0w
+                auvx += nu1 * r1x
+                auvy += nu1 * r1y
+                auvz += nu1 * r1z
+                wuv += nu1 * r1w
+                avvx += nu * r2x
+                avvy += nu * r2y
+                avvz += nu * r2z
+                wvv += nu * r2w
+            if w <= 0.0:
+                zero = (0.0, 0.0, 0.0)
+                return (ax, ay, az), zero, zero, zero, zero, zero
+            inv_w = 1.0 / w
+            sx, sy, sz = ax * inv_w, ay * inv_w, az * inv_w
+            sux = (aux - wu * sx) * inv_w
+            suy = (auy - wu * sy) * inv_w
+            suz = (auz - wu * sz) * inv_w
+            svx = (avx - wv * sx) * inv_w
+            svy = (avy - wv * sy) * inv_w
+            svz = (avz - wv * sz) * inv_w
+            suux = (auux - 2.0 * wu * sux - wuu * sx) * inv_w
+            suuy = (auuy - 2.0 * wu * suy - wuu * sy) * inv_w
+            suuz = (auuz - 2.0 * wu * suz - wuu * sz) * inv_w
+            suvx = (auvx - wu * svx - wv * sux - wuv * sx) * inv_w
+            suvy = (auvy - wu * svy - wv * suy - wuv * sy) * inv_w
+            suvz = (auvz - wu * svz - wv * suz - wuv * sz) * inv_w
+            svvx = (avvx - 2.0 * wv * svx - wvv * sx) * inv_w
+            svvy = (avvy - 2.0 * wv * svy - wvv * sy) * inv_w
+            svvz = (avvz - 2.0 * wv * svz - wvv * sz) * inv_w
+            return (
+                (sx, sy, sz),
+                (sux, suy, suz),
+                (svx, svy, svz),
+                (suux, suuy, suuz),
+                (suvx, suvy, suvz),
+                (svvx, svvy, svvz),
             )
-        if v_after <= v_before:
-            sv = (0.0, 0.0, 0.0)
-        else:
-            high = evaluate(u, v_after)
-            low = evaluate(u, v_before)
-            inverse = 1.0 / (v_after - v_before)
-            sv = (
-                (high[0] - low[0]) * inverse,
-                (high[1] - low[1]) * inverse,
-                (high[2] - low[2]) * inverse,
-            )
+
+        for idx, (nu, nu1) in enumerate(zip(u0, u1), u_start):
+            row = cells.get(idx)
+            if row is None:
+                row = cells[idx] = [
+                    (p[0], p[1], p[2], pw)
+                    for p, pw in zip(self.control[idx], weights[idx])
+                ]
+            r0x = r0y = r0z = r0w = 0.0
+            r1x = r1y = r1z = r1w = 0.0
+            for mv0, mv1, (px, py, pz, pw) in zip(v0, v1, row[v_start:v_stop]):
+                m0w = mv0 * pw
+                m1w = mv1 * pw
+                r0x += m0w * px
+                r0y += m0w * py
+                r0z += m0w * pz
+                r0w += m0w
+                r1x += m1w * px
+                r1y += m1w * py
+                r1z += m1w * pz
+                r1w += m1w
+            ax += nu * r0x
+            ay += nu * r0y
+            az += nu * r0z
+            w += nu * r0w
+            aux += nu1 * r0x
+            auy += nu1 * r0y
+            auz += nu1 * r0z
+            wu += nu1 * r0w
+            avx += nu * r1x
+            avy += nu * r1y
+            avz += nu * r1z
+            wv += nu * r1w
+        if w <= 0.0:
+            zero = (0.0, 0.0, 0.0)
+            return (ax, ay, az), zero, zero
+        inv_w = 1.0 / w
+        sx, sy, sz = ax * inv_w, ay * inv_w, az * inv_w
+        return (
+            (sx, sy, sz),
+            ((aux - wu * sx) * inv_w, (auy - wu * sy) * inv_w, (auz - wu * sz) * inv_w),
+            ((avx - wv * sx) * inv_w, (avy - wv * sy) * inv_w, (avz - wv * sz) * inv_w),
+        )
+
+    def derivatives(self, u: float, v: float) -> tuple[Point3, Point3]:
+        _point, su, sv = self.jet(u, v)
         return su, sv
 
 
-#: Patches kept between calls: an edge alternates between two faces.
-_PATCH_CACHE_SIZE = 4
+#: Patches kept between calls: sized for multi-face B-spline parts so face
+#: switches do not evict scan grids and nearest-point caches.
+_PATCH_CACHE_SIZE = 128
 #: Projections kept per patch before the store starts again from empty.
 _NEAREST_CACHE_SIZE = 20_000
 _PATCH_FIELDS = (
@@ -565,8 +882,9 @@ def _patch(params: dict) -> _Patch:
     a stale answer.
     """
     fields = tuple(params.get(name) for name in _PATCH_FIELDS)
+    first = fields[0]
     for index, (kept, patch) in enumerate(_patches):
-        if all(a is b for a, b in zip(kept, fields)):
+        if kept[0] is first and all(a is b for a, b in zip(kept, fields)):
             if index:
                 _patches.insert(0, _patches.pop(index))
             return patch
@@ -592,9 +910,9 @@ def surface_evaluate(params: dict, u: float, v: float) -> Point3:
 def surface_derivatives(
     params: dict, u: float, v: float
 ) -> tuple[Point3, Point3]:
-    """First partials ``(S_u, S_v)`` by central differences."""
+    """Analytic first partials ``(S_u, S_v)``."""
     patch = _patch(params)
-    return patch.derivatives(patch.evaluator(), u, v)
+    return patch.derivatives(u, v)
 
 
 def _surface_nearest_once(
@@ -602,53 +920,63 @@ def _surface_nearest_once(
 ) -> tuple[float, float, float]:
     u_low, u_high = patch.u_low, patch.u_high
     v_low, v_high = patch.v_low, patch.v_high
-    evaluate = patch.evaluator()
-    for _ in range(8):
-        sample = evaluate(u, v)
-        su, sv = patch.derivatives(evaluate, u, v)
-        delta = _sub(sample, point)
-        f1 = _dot(delta, su)
-        f2 = _dot(delta, sv)
-        u_step = max(1e-7, 1e-6 * (u_high - u_low))
-        v_step = max(1e-7, 1e-6 * (v_high - v_low))
-        u1 = min(u_high, u + u_step)
-        u0 = max(u_low, u - u_step)
-        v1 = min(v_high, v + v_step)
-        v0 = max(v_low, v - v_step)
-        if u1 <= u0 or v1 <= v0:
-            break
-
-        def equations(uu: float, vv: float) -> tuple[float, float]:
-            sample_uu = evaluate(uu, vv)
-            su_uu, sv_uu = patch.derivatives(evaluate, uu, vv)
-            delta_uu = _sub(sample_uu, point)
-            return _dot(delta_uu, su_uu), _dot(delta_uu, sv_uu)
-
-        e_uu, e_uv = equations(u1, v)
-        e_lu, e_lv = equations(u0, v)
-        e_vu, e_vv = equations(u, v1)
-        e_du, e_dv = equations(u, v0)
-        j11 = (e_uu - e_lu) / (u1 - u0)
-        j21 = (e_uv - e_lv) / (u1 - u0)
-        j12 = (e_vu - e_du) / (v1 - v0)
-        j22 = (e_vv - e_dv) / (v1 - v0)
-        determinant = j11 * j22 - j12 * j21
-        if abs(determinant) <= 1e-18:
-            break
-        step_u = (-f1 * j22 + f2 * j12) / determinant
-        step_v = (-f2 * j11 + f1 * j21) / determinant
-        max_step = 0.25 * max(u_high - u_low, v_high - v_low)
-        if abs(step_u) > max_step:
-            step_u = math.copysign(max_step, step_u)
-        if abs(step_v) > max_step:
-            step_v = math.copysign(max_step, step_v)
-        u_next = min(u_high, max(u_low, u + step_u))
-        v_next = min(v_high, max(v_low, v + step_v))
-        if u_next == u and v_next == v:
-            break  # a fixed point: every later step repeats this one
-        u, v = u_next, v_next
-    sample = evaluate(u, v)
-    return u, v, math.sqrt(_dot(_sub(sample, point), _sub(sample, point)))
+    u_span = u_high - u_low
+    v_span = v_high - v_low
+    if u_span > 0.0 and v_span > 0.0:
+        max_step = 0.25 * max(u_span, v_span)
+        last_step_u = math.inf
+        last_step_v = math.inf
+        stopped_early = False
+        for _ in range(8):
+            sample, su, sv, suu, suv, svv = patch.jet(u, v, second=True)
+            delta = _sub(sample, point)
+            f1 = _dot(delta, su)
+            f2 = _dot(delta, sv)
+            j11 = _dot(su, su) + _dot(delta, suu)
+            j12 = _dot(su, sv) + _dot(delta, suv)
+            j22 = _dot(sv, sv) + _dot(delta, svv)
+            determinant = j11 * j22 - j12 * j12
+            if abs(determinant) <= 1e-18:
+                stopped_early = True
+                break
+            step_u = (-f1 * j22 + f2 * j12) / determinant
+            step_v = (-f2 * j11 + f1 * j12) / determinant
+            if abs(step_u) > max_step:
+                step_u = math.copysign(max_step, step_u)
+            if abs(step_v) > max_step:
+                step_v = math.copysign(max_step, step_v)
+            u_next = min(u_high, max(u_low, u + step_u))
+            v_next = min(v_high, max(v_low, v + step_v))
+            if u_next == u and v_next == v:
+                stopped_early = True
+                break  # a fixed point: every later step repeats this one
+            last_step_u = abs(u_next - u)
+            last_step_v = abs(v_next - v)
+            u, v = u_next, v_next
+        if (
+            not stopped_early
+            and last_step_u < 1e-2 * u_span
+            and last_step_v < 1e-2 * v_span
+        ):
+            # Already inside the local quadratic basin: one polish step finishes
+            # the last digits without moving to a different basin.
+            sample, su, sv, suu, suv, svv = patch.jet(u, v, second=True)
+            delta = _sub(sample, point)
+            f1 = _dot(delta, su)
+            f2 = _dot(delta, sv)
+            j11 = _dot(su, su) + _dot(delta, suu)
+            j12 = _dot(su, sv) + _dot(delta, suv)
+            j22 = _dot(sv, sv) + _dot(delta, svv)
+            determinant = j11 * j22 - j12 * j12
+            if abs(determinant) > 1e-18:
+                step_u = (-f1 * j22 + f2 * j12) / determinant
+                step_v = (-f2 * j11 + f1 * j12) / determinant
+                if abs(step_u) <= last_step_u and abs(step_v) <= last_step_v:
+                    u = min(u_high, max(u_low, u + step_u))
+                    v = min(v_high, max(v_low, v + step_v))
+    sample = patch.combine(patch.u_row(u), patch.v_row(v))
+    delta = _sub(sample, point)
+    return u, v, math.sqrt(_dot(delta, delta))
 
 
 #: Coarse-scan samples per knot span when ``surface_nearest`` is asked
@@ -711,33 +1039,38 @@ def _descend(
     parameters by the longer side of the domain.  On a patch 0.08 by 1500 that
     can go from border to border and stop off the surface (dyn-918).
     """
-    evaluate = patch.evaluator()
     distance, u, v = found
     damping = 1e-3
+    need_jet = True
+    a0 = b0 = c0 = f1_0 = f2_0 = 0.0
     for _ in range(60):
-        delta = _sub(evaluate(u, v), point)
-        su, sv = patch.derivatives(evaluate, u, v)
-        a, b, c = _dot(su, su), _dot(su, sv), _dot(sv, sv)
-        f1, f2 = _dot(delta, su), _dot(delta, sv)
-        # At a border, a parameter that would go out stays.
-        if (u <= patch.u_low and f1 > 0.0) or (u >= patch.u_high and f1 < 0.0):
-            b = f1 = 0.0
-        if (v <= patch.v_low and f2 > 0.0) or (v >= patch.v_high and f2 < 0.0):
-            b = f2 = 0.0
-        a, c = a * (1.0 + damping), c * (1.0 + damping)
+        if need_jet:
+            sample, su, sv = patch.jet(u, v)
+            delta = _sub(sample, point)
+            a0, b0, c0 = _dot(su, su), _dot(su, sv), _dot(sv, sv)
+            f1_0, f2_0 = _dot(delta, su), _dot(delta, sv)
+            # At a border, a parameter that would go out stays.
+            if (u <= patch.u_low and f1_0 > 0.0) or (u >= patch.u_high and f1_0 < 0.0):
+                b0 = f1_0 = 0.0
+            if (v <= patch.v_low and f2_0 > 0.0) or (v >= patch.v_high and f2_0 < 0.0):
+                b0 = f2_0 = 0.0
+            need_jet = False
+        a, b, c = a0 * (1.0 + damping), b0, c0 * (1.0 + damping)
         determinant = a * c - b * b
         if determinant <= 0.0:
             break
-        u_next = u - (f1 * c - f2 * b) / determinant
-        v_next = v - (f2 * a - f1 * b) / determinant
+        u_next = u - (f1_0 * c - f2_0 * b) / determinant
+        v_next = v - (f2_0 * a - f1_0 * b) / determinant
         u_next = min(patch.u_high, max(patch.u_low, u_next))
         v_next = min(patch.v_high, max(patch.v_low, v_next))
-        delta = _sub(evaluate(u_next, v_next), point)
+        next_sample = patch.combine(patch.u_row(u_next), patch.v_row(v_next))
+        delta = _sub(next_sample, point)
         closer = math.sqrt(_dot(delta, delta))
         if closer < distance:
             done = distance - closer <= 1e-12
             distance, u, v = closer, u_next, v_next
             damping = max(damping * 0.1, 1e-12)
+            need_jet = True
             if done:
                 break
         else:
