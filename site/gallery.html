@@ -95,7 +95,7 @@ window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256
 
   pick.innerHTML = DATA.meshes.map(function (m, i) {
     var plain = (window.GALLERY_PLAIN || {})[m.label];
-    return '<button data-i="' + i + '">' + (plain ? plain[0] : m.source) + "</button>";
+    return '<button type="button" aria-pressed="false" data-i="' + i + '">' + (plain ? plain[0] : m.source) + "</button>";
   }).join("");
 
   function fmt(n) { return n.toLocaleString("en-US"); }
@@ -104,7 +104,9 @@ window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256
     state.mesh = DATA.meshes[i];
     state.yaw = 0.7; state.pitch = 0.45; state.zoom = 1; state.auto = true;
     pick.querySelectorAll("button").forEach(function (b, k) {
-      b.classList.toggle("active", k === i);
+      var active = k === i;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-pressed", active ? "true" : "false");
     });
     var s = state.mesh.summary || {};
     var warn = (s.warnings || []).map(function (w) { return w.class; }).join(", ") || "none";

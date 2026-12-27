@@ -48,14 +48,16 @@
     in the repository.</p>
   </div>
 
-  <div class="ev-tabs" id="ev-tabs"></div>
-  <div class="ev-controls">
-    <input id="ev-search" type="search" placeholder="Search this table…" aria-label="Search this table" autocomplete="off">
-    <span class="ev-count" id="ev-count"></span>
-  </div>
-  <p class="ev-note" id="ev-note"></p>
-  <div class="ev-table-wrap">
-    <table class="ev" id="ev-table"></table>
+  <div class="ev-tabs" id="ev-tabs" role="tablist" aria-label="Evidence datasets"></div>
+  <div id="ev-panel" role="tabpanel" aria-labelledby="ev-tab-0">
+    <div class="ev-controls">
+      <input id="ev-search" type="search" placeholder="Search this table…" aria-label="Search this table" autocomplete="off">
+      <span class="ev-count" id="ev-count"></span>
+    </div>
+    <p class="ev-note" id="ev-note"></p>
+    <div class="ev-table-wrap">
+      <table class="ev" id="ev-table"></table>
+    </div>
   </div>
 
   <!-- chrome:footer -->
@@ -70,6 +72,7 @@
 (function () {
   var DATA = window.EVIDENCE_DATA || { tables: [] };
   var tabs = document.getElementById("ev-tabs");
+  var panel = document.getElementById("ev-panel");
   var search = document.getElementById("ev-search");
   var countEl = document.getElementById("ev-count");
   var noteEl = document.getElementById("ev-note");
@@ -77,13 +80,29 @@
   var current = 0, sortCol = -1, sortDir = 1, query = "";
 
   tabs.innerHTML = DATA.tables.map(function (t, i) {
-    return '<button data-i="' + i + '">' + t.title + "</button>";
+    return '<button type="button" role="tab" id="ev-tab-' + i + '" aria-controls="ev-panel" aria-selected="false" tabindex="-1" data-i="' + i + '">' + t.title + "</button>";
   }).join("");
 
   tabs.addEventListener("click", function (e) {
-    var b = e.target.closest("button[data-i]");
+    var b = e.target.closest('button[role="tab"][data-i]');
     if (!b) return;
     select(+b.getAttribute("data-i"));
+  });
+
+  tabs.addEventListener("keydown", function (e) {
+    var btns = Array.prototype.slice.call(tabs.querySelectorAll('button[role="tab"]'));
+    if (!btns.length) return;
+    var idx = btns.indexOf(document.activeElement);
+    if (idx === -1) return;
+    var next = -1;
+    if (e.key === "ArrowRight") next = (idx + 1) % btns.length;
+    else if (e.key === "ArrowLeft") next = (idx - 1 + btns.length) % btns.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = btns.length - 1;
+    if (next === -1) return;
+    e.preventDefault();
+    select(next);
+    btns[next].focus();
   });
 
   search.addEventListener("input", function () {
@@ -94,9 +113,13 @@
   function select(i) {
     current = i; sortCol = -1; sortDir = 1;
     search.value = ""; query = "";
-    tabs.querySelectorAll("button").forEach(function (b, k) {
-      b.classList.toggle("active", k === i);
+    tabs.querySelectorAll('button[role="tab"]').forEach(function (b, k) {
+      var active = k === i;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-selected", active ? "true" : "false");
+      b.setAttribute("tabindex", active ? "0" : "-1");
     });
+    panel.setAttribute("aria-labelledby", "ev-tab-" + i);
     var t = DATA.tables[i];
     noteEl.innerHTML = t.note + ' · source: <a href="https://github.com/MadManJohnSmith/cardis/blob/main/' +
       t.source + '"><code>' + t.source + "</code></a>";
@@ -129,8 +152,10 @@
     var out = rows();
     countEl.textContent = out.length + " / " + t.rows.length + " rows";
     var head = t.columns.map(function (c, k) {
-      var arr = k === sortCol ? '<span class="arr">' + (sortDir > 0 ? "▲" : "▼") + "</span>" : "";
-      return "<th data-c='" + k + "'>" + c + arr + "</th>";
+      var sortState = k === sortCol ? (sortDir > 0 ? "ascending" : "descending") : "none";
+      var arr = k === sortCol ? '<span class="arr" aria-hidden="true">' + (sortDir > 0 ? "▲" : "▼") + "</span>" : "";
+      var label = String(c).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      return '<th scope="col" aria-sort="' + sortState + '"><button type="button" data-c="' + k + '">' + label + arr + "</button></th>";
     }).join("");
     var body = out.slice(0, 400).map(function (r) {
       return "<tr>" + t.columns.map(function (c) {
@@ -144,14 +169,16 @@
   }
 
   table.addEventListener("click", function (e) {
-    var th = e.target.closest("th[data-c]");
-    if (!th) return;
-    var c = +th.getAttribute("data-c");
+    var btn = e.target.closest("button[data-c]");
+    if (!btn) return;
+    var c = +btn.getAttribute("data-c");
     if (sortCol === c) { sortDir = -sortDir; } else { sortCol = c; sortDir = 1; }
     render();
+    var next = table.querySelector('thead button[data-c="' + c + '"]');
+    if (next) next.focus({ preventScroll: true });
   });
 
-  select(0);
+  if (DATA.tables.length) select(0);
 })();
 </script>
 </body>
