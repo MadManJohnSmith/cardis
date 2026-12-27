@@ -60,7 +60,14 @@ import mmap
 import sys
 from pathlib import Path
 
-from catpart._cli_contract import build_parser, emit_error
+from catpart._cli_contract import (
+    ERROR_SAME_PATH,
+    InputValidationError,
+    build_parser,
+    emit_error,
+    is_same_path,
+    validate_catia_file,
+)
 from catpart.containers import KIND_NOT_A_CATPART, detect_kind, parse_container_table
 from catpart.geometry import ExportError, build_export
 from catpart.header import HEADER_SIZE, NotACatiaContainerError, parse_header
@@ -238,9 +245,18 @@ def main_export(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     out_path = args.output if args.output is not None else args.file.with_suffix(".ply")
+    if is_same_path(args.file, out_path):
+        emit_error(
+            parser.prog,
+            f"{out_path} is the input file",
+            error_class=ERROR_SAME_PATH,
+            json_mode=True,
+        )
+        return 1
     try:
+        validate_catia_file(args.file)
         summary = build_export(args.file, out_path)
-    except ExportError as exc:
+    except (InputValidationError, ExportError) as exc:
         emit_error(
             parser.prog,
             exc.detail,

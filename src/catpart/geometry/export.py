@@ -58,13 +58,6 @@ except ImportError:
         rgb: tuple[int, int, int] | None = None
 
 
-from catpart._cli_contract import (
-    ERROR_SAME_PATH,
-    ERROR_TRUNCATED_HEADER,
-    InputValidationError,
-    is_same_path,
-    validate_catia_file,
-)
 from catpart.geometry.errors import ExportError
 from catpart.geometry import (
     display,
@@ -269,38 +262,18 @@ def export_mesh_with_faces(data):
     return summary, vertices, triangles, _build_face_groups(triangles, track)
 
 
-def _open_export_mmap(path, out_path, *, validate_header: bool = True):
-    """Guard same-path overwrites, validate CATIA header, and return read-only mmap."""
-    if is_same_path(path, out_path):
-        raise ExportError(ERROR_SAME_PATH, f"{out_path} is the input file")
-    if validate_header:
-        try:
-            validate_catia_file(path)
-        except InputValidationError as exc:
-            raise ExportError(exc.error_class, exc.detail) from exc
-    try:
-        with open(path, "rb") as fh:
-            if fh.seek(0, 2) == 0:
-                raise ExportError(
-                    ERROR_TRUNCATED_HEADER,
-                    "not a CATIA V5 container: header needs 32 bytes, got 0",
-                )
-            fh.seek(0)
-            return mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
-    except ValueError as exc:
-        raise ExportError(ERROR_TRUNCATED_HEADER, str(exc)) from exc
-    except OSError as exc:
-        raise ExportError("unreadable-file", str(exc)) from exc
-
-
-def build_export_with_faces(path, out_path, *, validate_header: bool = True):
+def build_export_with_faces(path, out_path):
     """Export ``path`` to the PLY ``out_path`` and return the face groups.
 
     The PLY is exactly :func:`build_export`'s; the return is
     ``(summary, groups)`` with the side channel of
     :func:`export_mesh_with_faces`.
     """
-    data = _open_export_mmap(path, out_path, validate_header=validate_header)
+    try:
+        with open(path, "rb") as fh:
+            data = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
+    except OSError as exc:
+        raise ExportError("unreadable-file", str(exc)) from exc
     try:
         summary, vertices, triangles, groups = export_mesh_with_faces(data)
     finally:
@@ -313,7 +286,7 @@ def build_export_with_faces(path, out_path, *, validate_header: bool = True):
     return summary, groups
 
 
-def build_export(path, out_path, *, validate_header: bool = True) -> dict:
+def build_export(path, out_path) -> dict:
     """Export ``path``'s nested-store geometry to the PLY ``out_path``.
 
     Returns the summary dict (schema ``export-summary-v1``). Raises
@@ -324,7 +297,11 @@ def build_export(path, out_path, *, validate_header: bool = True) -> dict:
     ``path``/``out_path`` are anything :func:`open` accepts (usually
     :class:`pathlib.Path`).
     """
-    data = _open_export_mmap(path, out_path, validate_header=validate_header)
+    try:
+        with open(path, "rb") as fh:
+            data = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
+    except OSError as exc:
+        raise ExportError("unreadable-file", str(exc)) from exc
     try:
         summary, vertices, triangles = _export_data(data)
     finally:

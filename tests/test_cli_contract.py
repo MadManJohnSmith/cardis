@@ -32,7 +32,6 @@ from catpart.assembly.cli import main as main_assembly
 from catpart.cli import main_export, main_fitness, main_inspect, main_rewrite
 from catpart.describe.cli import main as main_describe
 from catpart.diff.__main__ import main as main_diff
-from catpart.geometry.export import ExportError, build_export, build_export_with_faces
 
 ALL_CLIS = (
     ("catpart-inspect", "cardis-inspect", main_inspect),
@@ -133,22 +132,16 @@ def test_export_blocks_same_path_overwrite_direct_relative_and_symlink(
     assert json.loads(captured.err)["error_class"] == ERROR_SAME_PATH
     assert src.read_bytes() == original
 
-    # Direct library calls: both build_export and build_export_with_faces
-    with pytest.raises(ExportError) as exc1:
-        build_export(src, link)
-    assert exc1.value.error_class == ERROR_SAME_PATH
-    with pytest.raises(ExportError) as exc2:
-        build_export_with_faces(src, link)
-    assert exc2.value.error_class == ERROR_SAME_PATH
-    assert src.read_bytes() == original
 
-
-def test_export_with_faces_rejects_empty_file(tmp_path: Path) -> None:
-    empty = tmp_path / "empty.CATPart"
-    empty.write_bytes(b"")
-    with pytest.raises(ExportError) as caught:
-        build_export_with_faces(empty, tmp_path / "out.ply")
-    assert caught.value.error_class == ERROR_TRUNCATED_HEADER
+def test_export_rejects_missing_file_with_json_stderr(tmp_path: Path, capsys) -> None:
+    missing = tmp_path / "missing.CATPart"
+    code = main_export([str(missing), "-o", str(tmp_path / "out.ply")])
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    err_json = json.loads(captured.err)
+    assert err_json["error_class"] == ERROR_UNREADABLE
+    assert err_json["detail"]
 
 
 # ---------------------------------------------------------------------------
