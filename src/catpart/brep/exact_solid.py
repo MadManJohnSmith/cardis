@@ -140,7 +140,9 @@ from catpart.brep.revolution import (
     surface_signed_distance_gradient as _revolution_distance_gradient,
 )
 from catpart.brep.spline_geometry import (
+    basis,
     expand_knots,
+    find_span,
     surface_derivatives as _spline_surface_derivatives,
     surface_evaluate as _spline_surface_evaluate,
     surface_nearest as _spline_surface_nearest,
@@ -1464,50 +1466,6 @@ def _chord_parameters(points: Sequence[Point]) -> list[float]:
     return [value / total for value in parameters]
 
 
-def _find_span(
-    control_count: int, degree: int, parameter: float, knots: Sequence[float]
-) -> int:
-    last = control_count - 1
-    if parameter >= knots[last + 1]:
-        return last
-    if parameter <= knots[degree]:
-        return degree
-    low = degree
-    high = last + 1
-    middle = (low + high) // 2
-    while parameter < knots[middle] or parameter >= knots[middle + 1]:
-        if parameter < knots[middle]:
-            high = middle
-        else:
-            low = middle
-        middle = (low + high) // 2
-    return middle
-
-
-def _basis_functions(
-    span: int, parameter: float, degree: int, knots: Sequence[float]
-) -> list[float]:
-    """The ``degree + 1`` nonzero B-spline basis values at ``parameter``."""
-    values = [0.0] * (degree + 1)
-    left = [0.0] * (degree + 1)
-    right = [0.0] * (degree + 1)
-    values[0] = 1.0
-    for order in range(1, degree + 1):
-        left[order] = parameter - knots[span + 1 - order]
-        right[order] = knots[span + order] - parameter
-        saved = 0.0
-        for index in range(order):
-            denominator = right[index + 1] + left[order - index]
-            if denominator == 0.0:
-                temporary = 0.0
-            else:
-                temporary = values[index] / denominator
-            values[index] = saved + right[index + 1] * temporary
-            saved = left[order - index] * temporary
-        values[order] = saved
-    return values
-
-
 def _spline_knots(parameters: Sequence[float], degree: int) -> list[float]:
     """Clamped B-spline knot vector for interpolation at ``parameters``."""
     count = len(parameters)
@@ -1572,12 +1530,12 @@ def _interpolate_spline(
     knots = _spline_knots(parameters, degree)
     rows: list[dict[int, float]] = []
     for index, parameter in enumerate(parameters):
-        span = _find_span(count, degree, parameter, knots)
-        basis = _basis_functions(span, parameter, degree, knots)
+        span = find_span(count, degree, parameter, knots)
+        start, values = basis(span, parameter, degree, knots)
         row: dict[int, float] = {}
-        for offset, value in enumerate(basis):
+        for offset, value in enumerate(values):
             if value != 0.0:
-                row[span - degree + offset] = value
+                row[start + offset] = value
         rows.append(row)
     solution = _solve_banded(
         rows,
@@ -1600,13 +1558,13 @@ def _evaluate_spline(
     knots: Sequence[float],
     parameter: float,
 ) -> Point:
-    span = _find_span(len(control_points), degree, parameter, knots)
-    basis = _basis_functions(span, parameter, degree, knots)
+    span = find_span(len(control_points), degree, parameter, knots)
+    start, values = basis(span, parameter, degree, knots)
     point = (0.0, 0.0, 0.0)
-    for offset, value in enumerate(basis):
+    for offset, value in enumerate(values):
         if value == 0.0:
             continue
-        control = control_points[span - degree + offset]
+        control = control_points[start + offset]
         point = _add(point, _scale(control, value))
     return point
 
@@ -1882,13 +1840,13 @@ def _least_squares_spline(
     rows: list[dict[int, float]] = [{} for _ in range(poles)]
     rhs = [[0.0] * poles for _ in range(3)]
     for point, parameter in zip(points, parameters):
-        span = _find_span(poles, degree, parameter, knots)
-        basis = _basis_functions(span, parameter, degree, knots)
-        indices = [span - degree + offset for offset in range(degree + 1)]
-        for left, value_left in zip(indices, basis):
+        span = find_span(poles, degree, parameter, knots)
+        start, values = basis(span, parameter, degree, knots)
+        indices = [start + offset for offset in range(degree + 1)]
+        for left, value_left in zip(indices, values):
             if value_left == 0.0:
                 continue
-            for right, value_right in zip(indices, basis):
+            for right, value_right in zip(indices, values):
                 if value_right == 0.0:
                     continue
                 rows[left][right] = (
@@ -3065,11 +3023,11 @@ def _parameter_lines(params: dict, point: Point) -> Iterator[dict]:
         for end in (knots[degree], knots[-degree - 1]):
             if abs(value - end) <= 1e-5 * (knots[-degree - 1] - knots[degree]):
                 value = end
-        span = _find_span(len(rows), degree, value, knots)
-        basis = _basis_functions(span, value, degree, knots)
-        used = range(span - degree, span + 1)
+        span = find_span(len(rows), degree, value, knots)
+        start, values = basis(span, value, degree, knots)
+        used = range(start, span + 1)
         line_weights = [
-            sum(part * row_weights[row][column] for part, row in zip(basis, used))
+            sum(part * row_weights[row][column] for part, row in zip(values, used))
             for column in range(len(rows[0]))
         ]
         plain = max(line_weights) - min(line_weights) <= 1e-12 * max(line_weights)
@@ -3081,7 +3039,7 @@ def _parameter_lines(params: dict, point: Point) -> Iterator[dict]:
                 tuple(
                     sum(
                         part * row_weights[row][column] * rows[row][column][axis]
-                        for part, row in zip(basis, used)
+                        for part, row in zip(values, used)
                     )
                     / line_weights[column]
                     for axis in range(3)
@@ -3134,7 +3092,7 @@ def _insert_knot(
     control: list[Point], degree: int, knots: list[float], value: float
 ) -> tuple[list[Point], list[float]]:
     """Boehm knot insertion: one more knot, the same curve."""
-    span = _find_span(len(control), degree, value, knots)
+    span = find_span(len(control), degree, value, knots)
     points = control[: span - degree + 1]
     for index in range(span - degree + 1, span + 1):
         width = knots[index + degree] - knots[index]
