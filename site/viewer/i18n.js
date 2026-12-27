@@ -73,6 +73,13 @@
     [/^Full screen$/, "Pantalla completa"], [/^Exit full screen$/, "Salir de pantalla completa"],
     [/^(\d[\d,]*) of (\d[\d,]*)$/, "$1 de $2"],
     [/^You can report it on GitHub with the error name above; the file itself is not needed\.$/, "Puedes reportarlo en GitHub con el nombre del error de arriba; no hace falta compartir el archivo."],
+    [/^Decode failed$/, "No se pudo decodificar"],
+    [/^Add missing parts$/, "Agregar piezas faltantes"],
+    [/^Try another file$/, "Probar otro archivo"],
+    [/^Load sample$/, "Cargar ejemplo"],
+    [/^Report a problem \(pre-filled diagnostics\)$/, "Reportar un problema (diagnóstico prellenado)"],
+    [/^No local filenames included$/, "Sin nombres de archivo locales"],
+    [/^Supported CATIA V5 versions$/, "Versiones compatibles de CATIA V5"],
   ];
   function tr(text) {
     var out = text;

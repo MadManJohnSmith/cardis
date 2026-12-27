@@ -41,7 +41,9 @@ import importlib.util
 import subprocess
 import sys
 import time
+import urllib.parse
 import urllib.request
+import zipfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -303,11 +305,67 @@ def check(playwright, base: str, fixture_dir: Path, gen) -> list[str]:
     shown_class = page.evaluate("document.getElementById('error-class').innerText")
     shown_detail = page.evaluate("document.getElementById('error-detail').innerText")
     assert shown_class == "malformed-pool-vertex" and shown_detail == error["detail"]
+    # Pre-filled diagnostic report link, privacy redaction, and recovery actions.
+    report_href = page.get_attribute("#error-report-link", "href")
+    assert report_href and report_href.startswith(
+        "https://github.com/MadManJohnSmith/cardis/issues/new?"
+    ), report_href
+    parsed = urllib.parse.urlparse(report_href)
+    qs = urllib.parse.parse_qs(parsed.query)
+    assert "title" in qs and "malformed-pool-vertex" in qs["title"][0], qs
+    assert "body" in qs, qs
+    report_body = qs["body"][0]
+    assert "malformed-pool-vertex" in report_body, report_body
+    assert len(report_body) <= 1500, f"issue body too long: {len(report_body)}"
+    assert "geometry-nan-coords" not in report_body, report_body
+    failed_inspect = page.evaluate("window.viewer.inspect")
+    if failed_inspect:
+        doc_name = failed_inspect.get("document_name")
+        if doc_name:
+            assert doc_name not in report_body, report_body
+        assert str(failed_inspect["detected_version"]) in report_body, report_body
+        assert str(failed_inspect["kind"]) in report_body, report_body
+        assert str(failed_inspect["file_size"]) in report_body, report_body
+        assert str(failed_inspect["schema_version"]) in report_body, report_body
+    assert page.is_visible("#error-try-another"), "Try another file button must be visible"
+    assert page.is_visible("#error-load-sample"), "Load sample button must be visible"
+    assert not page.is_visible("#error-add-missing"), (
+        "Add missing parts must stay hidden on non-missing-* errors"
+    )
+    assert page.is_visible('#error-panel a[href="../docs.html#format/README"]'), (
+        "Supported CATIA V5 versions link must be visible"
+    )
     # The drop zone is still usable — never a blank screen.
     assert page.is_visible("#drop")
     results.append(
         "corrupted fixture: classified error shown "
-        f"(malformed-pool-vertex, {len(error['detail'])}-char detail), page alive"
+        f"(malformed-pool-vertex, {len(error['detail'])}-char detail), "
+        "pre-filled diagnostic link & recovery controls verified"
+    )
+
+    # --- 5b. missing-* error: Add missing parts visible, null inspect clean ---
+    missing_zip = fixture_dir / "secret-incomplete-assembly.zip"
+    with zipfile.ZipFile(missing_zip, "w") as zf:
+        zf.writestr("readme.txt", "no product here")
+    page.set_input_files("#file-input", str(missing_zip))
+    page.wait_for_function(
+        "window.viewer.status === 'failed' && window.viewer.error "
+        "&& window.viewer.error.error_class === 'missing-product-file'",
+        timeout=30000,
+    )
+    assert page.is_visible("#error-add-missing"), (
+        "Add missing parts must be visible on missing-product-file errors"
+    )
+    missing_href = page.get_attribute("#error-report-link", "href")
+    missing_qs = urllib.parse.parse_qs(urllib.parse.urlparse(missing_href).query)
+    assert "missing-product-file" in missing_qs["title"][0], missing_qs
+    missing_body = missing_qs["body"][0]
+    assert "missing-product-file" in missing_body, missing_body
+    assert "secret-incomplete-assembly" not in missing_body, missing_body
+    assert "undefined" not in missing_body, missing_body
+    results.append(
+        "missing-product-file: Add missing parts shown, pre-filled report omits "
+        "local filename and undefined metadata"
     )
 
     # --- 6. no external requests, no uncaught page errors -------------

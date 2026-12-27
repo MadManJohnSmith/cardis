@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html 8a3e7bda38d5470b">
+<meta name="cardis:translation-of" content="viewer/viewer.html fc94f32e6de901de">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -123,10 +123,24 @@
         <p class="dim">En pantalla táctil: un dedo gira el modelo, dos dedos acercan, y tocar una pieza de un ensamble la selecciona.</p>
       </div>
       <div id="error-panel" class="error-panel" role="alert" hidden>
-        <div class="error-title">No se pudo decodificar:  <code id="error-class"></code></div>
+        <div class="error-header">
+          <div class="error-title">
+            <svg class="error-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            <span>No se pudo decodificar</span>
+          </div>
+          <code id="error-class" class="error-badge"></code>
+        </div>
         <p id="error-detail" class="error-detail"></p>
         <p id="error-next" class="error-next"></p>
-        <p class="error-report"><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Reportar un problema</a></p>
+        <div class="error-actions">
+          <button id="error-add-missing" type="button" class="error-btn error-btn-primary" hidden>Agregar piezas faltantes</button>
+          <button id="error-try-another" type="button" class="error-btn">Probar otro archivo</button>
+          <button id="error-load-sample" type="button" class="error-btn" disabled>Cargar ejemplo</button>
+        </div>
+        <div class="error-links">
+          <p class="error-report"><a id="error-report-link" href="https://github.com/MadManJohnSmith/cardis/issues/new" target="_blank" rel="noopener noreferrer">Reportar un problema (diagnóstico prellenado)</a> <span class="error-privacy-note">Sin nombres de archivo locales</span></p>
+          <a class="error-docs-link" href="../docs.html#format/README">Versiones compatibles de CATIA V5</a>
+        </div>
       </div>
     </section>
 
