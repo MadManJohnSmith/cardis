@@ -674,4 +674,154 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   console.log("  ✓ Picking skips hidden and cut-away parts");
 }
 
-console.log("\nAll 10/10 Assembly Scene Graph & Placement tests passed successfully!");
+// --- Test 11: Deferred & Cached Assembly Bounds ------------------------------
+
+{
+  console.log("  Testing Deferred Batch Bounds, Caching & Explode Invalidation...");
+
+  // 1. Empty scene starts with empty boxes, zero-radius sphere at origin, and zero centroid
+  const emptyAssembly = new AssemblyScene(null);
+  assert.equal(emptyAssembly.computeBoundingBox("world").isEmpty(), true, "Empty scene world box is empty");
+  assert.equal(emptyAssembly.computeBoundingBox("catia").isEmpty(), true, "Empty scene catia box is empty");
+  const emptyWorldSphere = emptyAssembly.computeBoundingSphere("world");
+  assertVector3Close(emptyWorldSphere.center, new THREE.Vector3(0, 0, 0), "Empty scene world sphere center at origin");
+  assertClose(emptyWorldSphere.radius, 0, "Empty scene world sphere radius == 0");
+  const emptyCatiaSphere = emptyAssembly.computeBoundingSphere("catia");
+  assertVector3Close(emptyCatiaSphere.center, new THREE.Vector3(0, 0, 0), "Empty scene catia sphere center at origin");
+  assertClose(emptyCatiaSphere.radius, 0, "Empty scene catia sphere radius == 0");
+  assertVector3Close(emptyAssembly.assemblyCentroid, new THREE.Vector3(0, 0, 0), "Empty scene centroid at origin");
+
+  // 2. loadAssembly recomputes bounds exactly once, and repeated getters reuse cached bounds
+  const assembly = new AssemblyScene(null);
+  const geom = buildBufferGeometry([0, 0, 0, 10, 0, 0, 0, 10, 10], [0, 1, 2]);
+  const mockCatalog = {
+    resolvePart(partNumber) {
+      if (partNumber === "PartA") {
+        return {
+          async getGeometry() {
+            return { geometry: geom };
+          },
+        };
+      }
+      return null;
+    },
+  };
+
+  let recomputeCalls = 0;
+  const origRecompute = assembly._recomputeBoundsAndCentroid.bind(assembly);
+  assembly._recomputeBoundsAndCentroid = () => {
+    recomputeCalls += 1;
+    return origRecompute();
+  };
+
+  const productDoc = {
+    instances: Array.from({ length: 25 }, (_, i) => ({
+      instance_name: `PartA.${i + 1}`,
+      part_number: "PartA",
+      placement_status: STATUS_PLACED,
+      transform: [i * 10, 0, 0, 1, 0, 0, 0],
+    })),
+  };
+
+  let framed = false;
+  const mockOrbit = {
+    frame() {
+      framed = true;
+    },
+  };
+
+  await assembly.loadAssembly(productDoc, mockCatalog, { orbit: mockOrbit, autoFrame: true });
+  assert.equal(framed, true, "loadAssembly auto-framed camera");
+  assert.equal(recomputeCalls, 1, "loadAssembly runs _recomputeBoundsAndCentroid() exactly once");
+
+  // Repeated bounds queries must reuse cached bounds without recomputing
+  const sphere1 = assembly.computeBoundingSphere("world");
+  const sphere2 = assembly.computeBoundingSphere("world");
+  const box1 = assembly.computeBoundingBox("world");
+  const catiaBox1 = assembly.computeBoundingBox("catia");
+  const catiaSphere1 = assembly.computeBoundingSphere("catia");
+  assert.equal(recomputeCalls, 1, "Repeated computeBoundingBox/computeBoundingSphere calls reuse cached bounds");
+  assertVector3Close(sphere1.center, sphere2.center, "Cached world sphere center matches");
+  assertClose(sphere1.radius, sphere2.radius, "Cached world sphere radius matches");
+  assertClose(catiaBox1.min.x, 0, "Batch-loaded catiaBox min.x");
+  assertClose(catiaBox1.max.x, 250, "Batch-loaded catiaBox max.x");
+  assert(catiaSphere1.radius > 0, "Batch-loaded catiaSphere radius > 0");
+
+  // Mutating returned objects must not corrupt cached bounds
+  sphere1.center.set(9999, 9999, 9999);
+  sphere1.sphere.radius = 9999;
+  box1.min.set(-9999, -9999, -9999);
+  const sphereAfterMutation = assembly.computeBoundingSphere("world");
+  const boxAfterMutation = assembly.computeBoundingBox("world");
+  assertVector3Close(sphereAfterMutation.center, sphere2.center, "Cached sphere center immune to caller mutation");
+  assertClose(sphereAfterMutation.radius, sphere2.radius, "Cached sphere radius immune to caller mutation");
+  assert(boxAfterMutation.min.x > -9000, "Cached world box immune to caller mutation");
+
+  // 3. setExplodedScale invalidates cached bounds so subsequent queries reflect exploded layout
+  const baseRadius = sphere2.radius;
+  assembly.setExplodedScale(1.0);
+  assert.equal(recomputeCalls, 1, "setExplodedScale does not eagerly recompute when bounds were clean");
+  const explodedSphere = assembly.computeBoundingSphere("world");
+  assert.equal(recomputeCalls, 2, "computeBoundingSphere recomputes once after setExplodedScale invalidation");
+  assert(explodedSphere.radius > baseRadius, "Exploded world sphere radius grows beyond base radius");
+  assembly.computeBoundingSphere("world");
+  assert.equal(recomputeCalls, 2, "Subsequent bounds query after explode is cached again");
+
+  // 4. clear() resets cached bounds and worldBoundingSphere to origin/0 without leaving dirty state
+  assembly.clear();
+  const clearedSphere = assembly.computeBoundingSphere("world");
+  const clearedBox = assembly.computeBoundingBox("world");
+  assert.equal(recomputeCalls, 2, "computeBoundingSphere after clear() does not need recomputation");
+  assert.equal(clearedBox.isEmpty(), true, "clear() resets worldBoundingBox to empty");
+  assertVector3Close(clearedSphere.center, new THREE.Vector3(0, 0, 0), "clear() resets worldBoundingSphere center");
+  assertClose(clearedSphere.radius, 0, "clear() resets worldBoundingSphere radius to 0");
+  assertVector3Close(assembly.assemblyCentroid, new THREE.Vector3(0, 0, 0), "clear() resets assemblyCentroid");
+
+  // 5. Assembly with only undecodable/unresolved instances returns empty boxes, zero sphere, zero centroid
+  await assembly.loadAssembly(
+    {
+      instances: [
+        { instance_name: "Missing.1", part_number: "MissingPart", placement_status: STATUS_PLACED },
+        { instance_name: "Undec.1", part_number: "PartA", placement_status: STATUS_UNDECODABLE },
+      ],
+    },
+    mockCatalog,
+    { autoFrame: false }
+  );
+  assert.equal(assembly.computeBoundingBox("world").isEmpty(), true, "Unresolved/undecodable-only world box is empty");
+  assert.equal(assembly.computeBoundingBox("catia").isEmpty(), true, "Unresolved/undecodable-only catia box is empty");
+  const nonSpatialSphere = assembly.computeBoundingSphere("world");
+  assertVector3Close(nonSpatialSphere.center, new THREE.Vector3(0, 0, 0), "Non-spatial world sphere center at origin");
+  assertClose(nonSpatialSphere.radius, 0, "Non-spatial world sphere radius == 0");
+  assertVector3Close(assembly.assemblyCentroid, new THREE.Vector3(0, 0, 0), "Non-spatial centroid at origin");
+
+  // 6. Direct addInstance keeps assemblyCentroid immediately current, and deferred addInstance flushes before explode
+  const direct = new AssemblyScene(null);
+  direct.registerGeometry("PartA", geom);
+  direct.addInstance({
+    instance_name: "D1",
+    part_number: "PartA",
+    placement_status: STATUS_PLACED,
+    transform: [20, 0, 0, 1, 0, 0, 0],
+  });
+  assertVector3Close(direct.assemblyCentroid, new THREE.Vector3(20, 0, 0), "Direct addInstance updates centroid immediately");
+  direct.addInstance(
+    {
+      instance_name: "D2",
+      part_number: "PartA",
+      placement_status: STATUS_PLACED,
+      transform: [40, 0, 0, 1, 0, 0, 0],
+    },
+    { deferBounds: true }
+  );
+  // Centroid should flush before setExplodedScale reads it: centroid = (30, 0, 0)
+  // For D2 at (40, 0, 0), lambda=1.0 -> (40,0,0) + 1.0*(10,0,0) = (50,0,0)
+  direct.setExplodedScale(1.0);
+  assertVector3Close(direct.assemblyCentroid, new THREE.Vector3(30, 0, 0), "setExplodedScale flushes dirty centroid");
+  const d2Pos = new THREE.Vector3().setFromMatrixPosition(direct.getInstance("D2").matrix);
+  assertVector3Close(d2Pos, new THREE.Vector3(50, 0, 0), "setExplodedScale uses flushed centroid");
+
+  console.log("  ✓ Deferred Batch Bounds, Caching & Explode Invalidation verified");
+}
+
+console.log("\nAll 11/11 Assembly Scene Graph & Placement tests passed successfully!");

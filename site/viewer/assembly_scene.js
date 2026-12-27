@@ -632,6 +632,10 @@ export class AssemblyScene {
 
     /** @type {THREE.Sphere} Aggregate bounding sphere in world coordinates */
     this.worldBoundingSphere = new THREE.Sphere();
+    this.worldBoundingSphere.set(new THREE.Vector3(0, 0, 0), 0);
+
+    /** @type {boolean} Whether cached bounds and centroid need recomputation */
+    this._boundsDirty = false;
 
     /** @type {THREE.Material} */
     this.defaultMaterial = options.defaultMaterial || createDefaultAssemblyMaterial();
@@ -705,6 +709,7 @@ export class AssemblyScene {
    * @param {THREE.BufferGeometry} [options.geometry] - Explicit geometry override
    * @param {THREE.Material} [options.material] - Explicit material override
    * @param {THREE.Group} [options.curves] - Explicit curves override
+   * @param {boolean} [options.deferBounds=false] - Defer aggregate bounds and centroid recomputation
    * @returns {THREE.Group} - The created instance scene-graph node
    */
   addInstance(record, options = {}) {
@@ -819,8 +824,11 @@ export class AssemblyScene {
     this.root.add(instanceGroup);
     this.instances.set(instanceName, instanceGroup);
 
-    // Refresh bounds and centroid
-    this._recomputeBoundsAndCentroid();
+    // Mark bounds dirty and refresh immediately unless deferred for batch loading
+    this._boundsDirty = true;
+    if (!options.deferBounds) {
+      this._recomputeBoundsAndCentroid();
+    }
 
     return instanceGroup;
   }
@@ -901,10 +909,13 @@ export class AssemblyScene {
         status = STATUS_UNRESOLVED;
       }
 
-      this.addInstance({
-        ...record,
-        placement_status: status,
-      });
+      this.addInstance(
+        {
+          ...record,
+          placement_status: status,
+        },
+        { deferBounds: true }
+      );
     }
 
     // 3. Compute final bounds and centroid
@@ -938,6 +949,7 @@ export class AssemblyScene {
     if (placed.length === 0) {
       this.assemblyCentroid.set(0, 0, 0);
       this.worldBoundingSphere.set(new THREE.Vector3(0, 0, 0), 0);
+      this._boundsDirty = false;
       return;
     }
 
@@ -962,10 +974,13 @@ export class AssemblyScene {
     if (!this.catiaBoundingBox.isEmpty()) {
       this.worldBoundingBox.copy(this.catiaBoundingBox).applyMatrix4(this.root.matrix);
       this.worldBoundingBox.getBoundingSphere(this.worldBoundingSphere);
+    } else {
+      this.worldBoundingSphere.set(new THREE.Vector3(0, 0, 0), 0);
     }
 
     // Compute centroid of base positions
     this.assemblyCentroid.copy(computeAssemblyCentroid(this.instances, "positions"));
+    this._boundsDirty = false;
   }
 
   /**
@@ -1031,6 +1046,10 @@ export class AssemblyScene {
     const lambda = Math.max(0.0, Number(scale) || 0.0);
     this.explodedScale = lambda;
 
+    if (this._boundsDirty) {
+      this._recomputeBoundsAndCentroid();
+    }
+
     const centroid = options.centroid || this.assemblyCentroid;
     const placed = this.getPlacedInstances();
 
@@ -1046,6 +1065,7 @@ export class AssemblyScene {
       inst.matrixWorldNeedsUpdate = true;
     }
 
+    this._boundsDirty = true;
     return lambda;
   }
 
@@ -1066,7 +1086,9 @@ export class AssemblyScene {
    * @returns {THREE.Box3}
    */
   computeBoundingBox(space = "world") {
-    this._recomputeBoundsAndCentroid();
+    if (this._boundsDirty) {
+      this._recomputeBoundsAndCentroid();
+    }
     return space === "catia"
       ? this.catiaBoundingBox.clone()
       : this.worldBoundingBox.clone();
@@ -1079,10 +1101,16 @@ export class AssemblyScene {
    * @returns {{ center: THREE.Vector3, radius: number, sphere: THREE.Sphere }}
    */
   computeBoundingSphere(space = "world") {
-    this._recomputeBoundsAndCentroid();
+    if (this._boundsDirty) {
+      this._recomputeBoundsAndCentroid();
+    }
     if (space === "catia") {
       const sphere = new THREE.Sphere();
-      this.catiaBoundingBox.getBoundingSphere(sphere);
+      if (this.catiaBoundingBox.isEmpty()) {
+        sphere.set(new THREE.Vector3(0, 0, 0), 0);
+      } else {
+        this.catiaBoundingBox.getBoundingSphere(sphere);
+      }
       return { center: sphere.center, radius: sphere.radius, sphere };
     }
     return {
@@ -1352,7 +1380,9 @@ export class AssemblyScene {
     this.isolatedInstanceId = null;
     this.catiaBoundingBox.makeEmpty();
     this.worldBoundingBox.makeEmpty();
+    this.worldBoundingSphere.set(new THREE.Vector3(0, 0, 0), 0);
     this.assemblyCentroid.set(0, 0, 0);
+    this._boundsDirty = false;
   }
 
   /**
