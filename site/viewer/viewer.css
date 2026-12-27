@@ -433,7 +433,9 @@ body { --accent: var(--link); }
 .node-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  row-gap: 4px;
+  column-gap: 6px;
   padding: 5px 8px;
 }
 
@@ -477,8 +479,8 @@ body { --accent: var(--link); }
   display: flex;
   align-items: baseline;
   gap: 6px;
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 110px;
+  min-width: 90px;
   background: none;
   border: none;
   color: var(--ink);
@@ -504,6 +506,43 @@ body { --accent: var(--link); }
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.inst-locate-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.14);
+  color: var(--color-warning);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.inst-locate-btn:hover {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: var(--color-warning);
+  color: var(--ink);
+}
+.inst-locate-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.notice-actions {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.inspector-locate-btn {
+  padding: 4px 10px;
+  font-size: 12px;
 }
 
 /* 6. Instance Inspector */

@@ -46,6 +46,7 @@
     [/^Part Number$/, "Número de pieza"], [/^Pairing Rule$/, "Regla de unión"],
     [/^Coordinate Transform$/, "Transformación de coordenadas"],
     [/^Unknown Instance$/, "Instancia desconocida"], [/^Unresolved Part$/, "Pieza sin resolver"],
+    [/^Locate file$/, "Ubicar archivo"],
     [/^Assembly Root$/, "Raíz del ensamble"],
     [/(\d+) unresolved/, "$1 sin resolver"], [/(\d+) undecodable/, "$1 sin decodificar"],
     [/(\d+) instances\b/, "$1 instancias"], [/(\d+) instance\b/, "$1 instancia"],

@@ -739,6 +739,32 @@ test("#1300: drag and drop keeps every item although the browser empties the lis
   assert.deepEqual(got.map((e) => e.name), ["a.CATPart", "b.CATPart", "c.CATPart"]);
 });
 
+test("VirtualFileCatalog registerForPart registers matching stems directly and aliases renamed files", () => {
+  const catalog = new VirtualFileCatalog();
+
+  // 1. Matching stem registers directly without needing an alias
+  const direct = catalog.registerForPart(
+    { name: "Bracket.CATPart", bytes: new Uint8Array([1, 2, 3]) },
+    "Bracket",
+  );
+  assert.equal(catalog.resolvePart("Bracket"), direct);
+  assert.equal(catalog.partAliases.size, 0, "Matching stem should not create an unnecessary alias");
+
+  // 2. Renamed file registers under its own stem AND aliases the target part_number
+  const renamed = catalog.registerForPart(
+    { name: "Housing_Rev3_Final.CATPart", bytes: new Uint8Array([4, 5, 6]) },
+    "Housing",
+  );
+  assert.equal(catalog.resolvePart("Housing"), renamed, "Target part_number must resolve to aliased entry");
+  assert.equal(catalog.resolvePart("housing"), renamed, "Alias lookup must be case-insensitive");
+  assert.equal(catalog.resolvePart("Housing_Rev3_Final"), renamed, "Original stem must still resolve");
+
+  // 3. clear() removes aliases
+  catalog.clear();
+  assert.equal(catalog.resolvePart("Housing"), null);
+  assert.equal(catalog.partAliases.size, 0);
+});
+
 async function run() {
   console.log("Running VirtualFileCatalog & Ingestion Coordinator test suite...\n");
   let passed = 0;

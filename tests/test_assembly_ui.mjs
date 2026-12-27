@@ -679,6 +679,107 @@ test("#1303.4: the explode slider keeps the page's label across reloads", () => 
   assert.equal(toolbar.querySelector("label").textContent, "Separar");
 });
 
+test("Inline Locate file button renders on unresolved rows & inspector and refreshResolution preserves state", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const summaryContainer = doc.createElement("div");
+  const inspectorContainer = doc.createElement("div");
+  const toolbarContainer = doc.createElement("div");
+
+  const located = [];
+  const locateEvents = [];
+  doc.body.addEventListener("instance-locate-requested", (ev) => locateEvents.push(ev.detail));
+
+  const catalog = new VirtualFileCatalog();
+  catalog.register({ name: "Base.CATPart", bytes: new Uint8Array([1]) });
+
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    summaryContainer,
+    inspectorContainer,
+    toolbarContainer,
+    onLocatePart: (rec) => located.push({ id: rec.instance_name, partNumber: rec.part_number }),
+  });
+
+  const productDoc = {
+    product_name: "LocateTest.CATProduct",
+    instances: [
+      {
+        instance_name: "Base.1",
+        part_number: "Base",
+        placement_status: STATUS_PLACED,
+        transform: [0, 0, 0, 1, 0, 0, 0],
+      },
+      {
+        instance_name: "Bracket.1",
+        part_number: "Bracket",
+        placement_status: STATUS_PLACED,
+        transform: [10, 20, 30, 1, 0, 0, 0],
+      },
+      {
+        instance_name: "Bracket.2",
+        part_number: "Bracket",
+        placement_status: STATUS_IDENTITY,
+        transform: null,
+      },
+    ],
+  };
+
+  ui.setAssembly(productDoc, catalog);
+
+  // Placed row must NOT have Locate file button
+  const baseRow = treeContainer.querySelector('[data-instance-id="Base.1"]');
+  assert.equal(baseRow.querySelector(".inst-locate-btn"), null, "Resolved row must not render Locate file button");
+
+  // Unresolved rows MUST have inline Locate file button
+  const bracket1Row = treeContainer.querySelector('[data-instance-id="Bracket.1"]');
+  const rowLocateBtn = bracket1Row.querySelector(".inst-locate-btn");
+  assert.ok(rowLocateBtn, "Unresolved row must render inline Locate file button");
+  assert.equal(rowLocateBtn.textContent, "Locate file");
+
+  // Clicking tree Locate file triggers onLocatePart and dispatches event
+  rowLocateBtn.click();
+  assert.deepEqual(located, [{ id: "Bracket.1", partNumber: "Bracket" }]);
+  assert.equal(locateEvents.length, 1);
+  assert.equal(locateEvents[0].partNumber, "Bracket");
+
+  // Selecting unresolved row renders Locate file button inside inspector notice
+  ui.selectInstance("Bracket.1");
+  const inspLocateBtn = inspectorContainer.querySelector(".inspector-locate-btn");
+  assert.ok(inspLocateBtn, "Unresolved inspector notice must render Locate file button");
+  inspLocateBtn.click();
+  assert.equal(located.length, 2);
+  assert.equal(located[1].id, "Bracket.1");
+
+  // User hides Base.1 and sets exploded scale to 1.5
+  ui.setInstanceVisibility("Base.1", false);
+  ui.setExplodedScale(1.5);
+
+  // Now supply a renamed file aliased to Bracket and refresh UI
+  catalog.registerForPart({ name: "Bracket_renamed.CATPart", bytes: new Uint8Array([2]) }, "Bracket");
+  const counts = ui.refreshResolution(catalog);
+
+  assert.equal(counts.placed, 2);
+  assert.equal(counts.identity, 1);
+  assert.equal(counts.unresolved, 0);
+
+  // Both Bracket instances updated and Locate file buttons removed
+  const updatedB1 = treeContainer.querySelector('[data-instance-id="Bracket.1"]');
+  const updatedB2 = treeContainer.querySelector('[data-instance-id="Bracket.2"]');
+  assert.ok(updatedB1.classList.contains("status-placed"), "Bracket.1 updated to placed");
+  assert.ok(updatedB2.classList.contains("status-identity"), "Bracket.2 updated to identity");
+  assert.equal(updatedB1.querySelector(".inst-locate-btn"), null, "Locate button removed once resolved");
+
+  // Inspector refreshed in place to show spatial coordinates instead of unresolved warning
+  assert.ok(inspectorContainer.innerHTML.includes("Spatial coordinates table"));
+  assert.equal(inspectorContainer.querySelector(".inspector-locate-btn"), null);
+
+  // Visibility override on Base.1 and exploded scale preserved
+  assert.equal(ui.getInstanceVisibility("Base.1"), false, "Visibility override on Base.1 preserved");
+  assert.equal(ui.getExplodedScale(), 1.5, "Exploded scale preserved");
+});
+
 /* -------------------------------------------------------------------------- */
 /* Execute All Tests                                                          */
 /* -------------------------------------------------------------------------- */

@@ -192,6 +192,9 @@ export function renderTransformTableHtml(transform, status, options = {}) {
         <p>Component <code>.CATPart</code> file missing from uploaded catalog. The instance is
         classified and visible in the tree, but 3D geometry is not available.</p>
         ${detail ? `<p class="notice-detail dim">${escapeHtml(detail)}</p>` : ""}
+        <div class="notice-actions">
+          <button type="button" class="inst-locate-btn inspector-locate-btn">Locate file</button>
+        </div>
       </div>
     `;
   }
@@ -971,6 +974,19 @@ export function createTreeNodeElement(instance, options = {}, doc = null) {
   const badgeEl = createBadgeElement(normStatus, options, d);
   row.appendChild(badgeEl);
 
+  // Inline Locate file action for unresolved parts
+  if (isUnresolved) {
+    const locateBtn = d.createElement("button");
+    locateBtn.type = "button";
+    locateBtn.className = "inst-locate-btn";
+    locateBtn.setAttribute("data-instance-id", name);
+    locateBtn.setAttribute("data-part-number", pn);
+    locateBtn.setAttribute("aria-label", `Locate file for ${pn || name}`);
+    locateBtn.title = `Locate .CATPart file for ${pn || name}`;
+    locateBtn.textContent = "Locate file";
+    row.appendChild(locateBtn);
+  }
+
   li.appendChild(row);
   return li;
 }
@@ -1189,6 +1205,20 @@ export function createInspectorElement(instance, options = {}, doc = null) {
       dt.textContent = detail;
       notice.appendChild(dt);
     }
+
+    const actions = d.createElement("div");
+    actions.className = "notice-actions";
+    const locateBtn = d.createElement("button");
+    locateBtn.type = "button";
+    locateBtn.className = "inst-locate-btn inspector-locate-btn";
+    locateBtn.setAttribute("data-instance-id", name);
+    locateBtn.setAttribute("data-part-number", pn === "—" ? "" : pn);
+    locateBtn.setAttribute("aria-label", `Locate file for ${pn === "—" ? name : pn}`);
+    locateBtn.title = `Locate .CATPart file for ${pn === "—" ? name : pn}`;
+    locateBtn.textContent = "Locate file";
+    actions.appendChild(locateBtn);
+    notice.appendChild(actions);
+
     section.appendChild(notice);
   } else if (normStatus === STATUS_IDENTITY) {
     const notice = d.createElement("div");
@@ -1291,6 +1321,7 @@ export class AssemblyUI {
    * @param {(instanceId: string, isIsolated: boolean) => void} [options.onIsolateInstance]
    * @param {(scale: number) => void} [options.onExplodeChange]
    * @param {(product: any) => void} [options.onSwitchProduct]
+   * @param {(record: any) => void} [options.onLocatePart]
    */
   constructor(options = {}) {
     this.options = options;
@@ -1391,7 +1422,8 @@ export class AssemblyUI {
 
     for (const inst of instances) {
       const name = String(inst.instance_name);
-      let status = normalizeStatus(inst.placement_status);
+      const declaredStatus = normalizeStatus(inst.declared_placement_status || inst.placement_status);
+      let status = declaredStatus;
 
       // Cross-check with catalog: if part cannot be resolved, ensure marked unresolved
       if (this.catalog && typeof this.catalog.resolvePart === "function" && inst.part_number) {
@@ -1403,6 +1435,7 @@ export class AssemblyUI {
 
       const rec = {
         ...inst,
+        declared_placement_status: declaredStatus,
         placement_status: status,
       };
 
@@ -1441,6 +1474,87 @@ export class AssemblyUI {
     this.clearInspector();
 
     return this;
+  }
+
+  /**
+   * Incrementally refreshes badges, summary chips, tree rows, and inspector content
+   * after additional .CATPart files are merged into the active catalog/scene.
+   * Preserves existing user visibility overrides, isolation, selection, and exploded scale.
+   *
+   * @param {any} [catalog=null] - Updated VirtualFileCatalog instance
+   * @returns {{ total: number, placed: number, identity: number, unresolved: number, undecodable: number }|null}
+   */
+  refreshResolution(catalog = null) {
+    if (!this.currentDocument) return null;
+    if (catalog) this.catalog = catalog;
+
+    let placedCount = 0;
+    let identityCount = 0;
+    let unresolvedCount = 0;
+    let undecodableCount = 0;
+
+    for (const [name, rec] of this.instanceMap) {
+      const prevStatus = normalizeStatus(rec.placement_status);
+      let nextStatus = prevStatus;
+
+      const sceneInst =
+        this.scene && typeof this.scene.getInstance === "function"
+          ? this.scene.getInstance(name)
+          : null;
+
+      if (sceneInst && sceneInst.userData && sceneInst.userData.placementStatus) {
+        nextStatus = normalizeStatus(sceneInst.userData.placementStatus);
+      } else {
+        const declared = normalizeStatus(rec.declared_placement_status || rec.placement_status);
+        nextStatus = declared;
+        if (this.catalog && typeof this.catalog.resolvePart === "function" && rec.part_number) {
+          if (!this.catalog.resolvePart(rec.part_number)) {
+            nextStatus = STATUS_UNRESOLVED;
+          }
+        }
+      }
+
+      rec.placement_status = nextStatus;
+
+      if (prevStatus === STATUS_UNRESOLVED && nextStatus !== STATUS_UNRESOLVED) {
+        if (nextStatus === STATUS_UNDECODABLE) {
+          this.visibilityMap.set(name, false);
+        } else if (this.scene && typeof this.scene.getInstanceVisibility === "function") {
+          this.visibilityMap.set(name, this.scene.getInstanceVisibility(name));
+        } else {
+          this.visibilityMap.set(name, !this.isolatedInstanceId || this.isolatedInstanceId === name);
+        }
+      } else if (nextStatus === STATUS_UNRESOLVED) {
+        this.visibilityMap.set(name, false);
+      }
+
+      if (nextStatus === STATUS_PLACED) placedCount++;
+      else if (nextStatus === STATUS_IDENTITY) identityCount++;
+      else if (nextStatus === STATUS_UNRESOLVED) unresolvedCount++;
+      else if (nextStatus === STATUS_UNDECODABLE) undecodableCount++;
+    }
+
+    const counts = {
+      total: this.instanceMap.size,
+      placed: placedCount,
+      identity: identityCount,
+      unresolved: unresolvedCount,
+      undecodable: undecodableCount,
+    };
+
+    this.renderSummary(counts);
+
+    const rootInfo = {
+      name: this.currentDocument.product_name || "Assembly Root",
+      detectedVersion: this.currentDocument.detected_version || null,
+    };
+    this.renderTree(Array.from(this.instanceMap.values()), rootInfo, counts);
+
+    if (this.selectedInstanceId && this.instanceMap.has(this.selectedInstanceId)) {
+      this.renderInspector(this.instanceMap.get(this.selectedInstanceId));
+    }
+
+    return counts;
   }
 
   /**
@@ -1527,7 +1641,16 @@ export class AssemblyUI {
       });
     }
 
-    // 3. Node selection
+    // 3. Inline Locate file button (for unresolved parts)
+    const locateBtn = nodeEl.querySelector(".inst-locate-btn");
+    if (locateBtn) {
+      locateBtn.addEventListener("click", (ev) => {
+        if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+        this.requestLocatePart(id);
+      });
+    }
+
+    // 4. Node selection
     const selBtn = nodeEl.querySelector(".node-select-btn");
     const handleSelect = (ev) => {
       if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
@@ -1538,6 +1661,29 @@ export class AssemblyUI {
       selBtn.addEventListener("click", handleSelect);
     }
     nodeEl.addEventListener("click", handleSelect);
+  }
+
+  /**
+   * Triggers the inline locate-file workflow for a specific instance.
+   *
+   * @param {string} instanceId
+   * @returns {boolean}
+   */
+  requestLocatePart(instanceId) {
+    const record = this.instanceMap.get(instanceId);
+    if (!record) return false;
+
+    if (typeof this.options.onLocatePart === "function") {
+      this.options.onLocatePart(record);
+    }
+
+    this._dispatchEvent("instance-locate-requested", {
+      instanceId: record.instance_name,
+      partNumber: record.part_number || "",
+      instance: record,
+    });
+
+    return true;
   }
 
   /**
@@ -1612,7 +1758,18 @@ export class AssemblyUI {
    */
   renderInspector(record) {
     if (!this.inspectorContainer) return;
-    this.inspectorContainer.replaceChildren(createInspectorElement(record, {}, this.doc));
+    const inspectorEl = createInspectorElement(record, {}, this.doc);
+    this.inspectorContainer.replaceChildren(inspectorEl);
+
+    if (record && record.instance_name) {
+      const locateBtn = inspectorEl.querySelector(".inst-locate-btn");
+      if (locateBtn) {
+        locateBtn.addEventListener("click", (ev) => {
+          if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+          this.requestLocatePart(record.instance_name);
+        });
+      }
+    }
   }
 
   /**

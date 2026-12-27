@@ -144,6 +144,19 @@ const assemblyScene = new AssemblyScene(scene, {
 });
 
 let activeCatalog = null;
+let pendingLocateTarget = null;
+
+const locatePartInput = (() => {
+  const existing = document.getElementById("locate-part-input");
+  if (existing) return existing;
+  const input = document.createElement("input");
+  input.type = "file";
+  input.id = "locate-part-input";
+  input.accept = ".CATPart,.catpart";
+  input.hidden = true;
+  document.body.appendChild(input);
+  return input;
+})();
 
 const assemblyUI = new AssemblyUI({
   document: window.document,
@@ -166,6 +179,23 @@ const assemblyUI = new AssemblyUI({
   },
   onIsolateInstance: (id, iso) => {
     assemblyScene.isolateInstance(id, iso);
+  },
+  onLocatePart: (rec) => {
+    if (
+      !rec ||
+      viewerState.mode !== "assembly" ||
+      !activeCatalog ||
+      !viewerState.assembly ||
+      !viewerState.assembly.document
+    ) {
+      return;
+    }
+    pendingLocateTarget = {
+      partNumber: rec.part_number || "",
+      instanceName: rec.instance_name || "",
+    };
+    locatePartInput.value = "";
+    locatePartInput.click();
   },
   onSwitchProduct: async (cand) => {
     if (!activeCatalog || !cand) return;
@@ -1579,6 +1609,134 @@ async function loadFile(file) {
 
 /* ---- loading (Assembly Mode) ---- */
 
+function syncAssemblyViewerState(doc, catalog, counts, sphereData) {
+  viewerState.assembly = {
+    document: doc,
+    catalog: catalog,
+    totalInstances: counts.totalInstances,
+    placedInstances: counts.placedInstances,
+    identityInstances: counts.identityInstances,
+    unresolvedInstances: counts.unresolvedInstances,
+    undecodableInstances: counts.undecodableInstances,
+    uniqueGeometries: counts.uniqueGeometries,
+    uniqueMeshAllocations: counts.uniqueGeometries,
+    counts: {
+      total: counts.totalInstances,
+      placed: counts.placedInstances,
+      identity: counts.identityInstances,
+      unresolved: counts.unresolvedInstances,
+      undecodable: counts.undecodableInstances,
+    },
+    tallies: {
+      total: counts.totalInstances,
+      placed: counts.placedInstances,
+      identity: counts.identityInstances,
+      unresolved: counts.unresolvedInstances,
+      undecodable: counts.undecodableInstances,
+    },
+    boundingSphere: {
+      center: [sphereData.center.x, sphereData.center.y, sphereData.center.z],
+      radius: sphereData.radius,
+    },
+    instances: Array.from(assemblyScene.instances.values()).map((inst) => ({
+      instanceName: inst.userData.instanceName,
+      partNumber: inst.userData.partNumber,
+      status: inst.userData.placementStatus,
+      placementStatus: inst.userData.placementStatus,
+      transform: inst.userData.transform,
+      isPlacedSpatial: inst.userData.isPlacedSpatial,
+      visible: inst.visible,
+    })),
+  };
+}
+
+function formatAssemblyStatus(rootName, counts) {
+  const allUnresolved =
+    counts.totalInstances > 0 &&
+    counts.unresolvedInstances === counts.totalInstances &&
+    counts.placedInstances === 0 &&
+    counts.identityInstances === 0;
+  return allUnresolved
+    ? `${rootName} — ${counts.totalInstances} unresolved instance${counts.totalInstances === 1 ? "" : "s"}: ` +
+        `a .CATProduct contains no 3D mesh; drop the folder, a .zip, or select the .CATProduct together with its .CATPart files.`
+    : `${rootName} — ${counts.totalInstances} instance${counts.totalInstances === 1 ? "" : "s"} ` +
+        `(${counts.placedInstances} placed, ${counts.identityInstances} identity, ` +
+        `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable)`;
+}
+
+function hasActiveUnresolvedAssembly() {
+  return (
+    viewerState.mode === "assembly" &&
+    !!activeCatalog &&
+    !!viewerState.assembly &&
+    viewerState.assembly.kind !== "s42-unique-mesh-view" &&
+    !!viewerState.assembly.document &&
+    Number(viewerState.assembly.unresolvedInstances) > 0
+  );
+}
+
+async function mergePartsIntoActiveAssembly() {
+  if (
+    viewerState.mode !== "assembly" ||
+    !activeCatalog ||
+    !viewerState.assembly ||
+    !viewerState.assembly.document
+  ) {
+    return null;
+  }
+
+  const doc = viewerState.assembly.document;
+  const rootName = viewerState.fileName || doc.product_name || "Assembly";
+  const mergeResult = await assemblyScene.resolveUnresolvedInstances(activeCatalog, {
+    decodeExport: decode_export,
+    productDoc: doc,
+  });
+
+  assemblyUI.refreshResolution(activeCatalog);
+
+  const sphereData = assemblyScene.computeBoundingSphere("world");
+  if (!mergeResult.hadPlacedBefore && mergeResult.spatialInstances > 0) {
+    orbit.setPreset("iso", {
+      center: sphereData.center,
+      radius: Math.max(sphereData.radius, 1e-6),
+    });
+  }
+
+  syncAssemblyViewerState(doc, activeCatalog, mergeResult, sphereData);
+  els.canvas.hidden = false;
+  setStatus(formatAssemblyStatus(rootName, mergeResult));
+  viewerState.status = "loaded";
+  publishState();
+  resize();
+  return mergeResult;
+}
+
+async function handleLocatedPartFiles(files, target = null) {
+  if (
+    !files ||
+    files.length === 0 ||
+    viewerState.mode !== "assembly" ||
+    !activeCatalog ||
+    !viewerState.assembly ||
+    !viewerState.assembly.document
+  ) {
+    return;
+  }
+
+  try {
+    const targetPartNumber = target && target.partNumber ? target.partNumber : "";
+    activeCatalog.registerForPart(files[0], targetPartNumber);
+    for (let i = 1; i < files.length; i += 1) {
+      activeCatalog.register(files[i]);
+    }
+    await mergePartsIntoActiveAssembly();
+  } catch (err) {
+    console.warn("Failed to locate and merge part file:", err);
+    setStatus(`Failed to load located part: ${err && err.detail ? err.detail : String(err)}`);
+    publishState();
+  }
+}
+
 async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
   activeCatalog = catalog;
   setUIMode("assembly");
@@ -1643,59 +1801,10 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
     radius: Math.max(sphereData.radius, 1e-6),
   });
 
-  viewerState.assembly = {
-    document: doc,
-    catalog: catalog,
-    totalInstances: counts.totalInstances,
-    placedInstances: counts.placedInstances,
-    identityInstances: counts.identityInstances,
-    unresolvedInstances: counts.unresolvedInstances,
-    undecodableInstances: counts.undecodableInstances,
-    uniqueGeometries: counts.uniqueGeometries,
-    uniqueMeshAllocations: counts.uniqueGeometries,
-    counts: {
-      total: counts.totalInstances,
-      placed: counts.placedInstances,
-      identity: counts.identityInstances,
-      unresolved: counts.unresolvedInstances,
-      undecodable: counts.undecodableInstances,
-    },
-    tallies: {
-      total: counts.totalInstances,
-      placed: counts.placedInstances,
-      identity: counts.identityInstances,
-      unresolved: counts.unresolvedInstances,
-      undecodable: counts.undecodableInstances,
-    },
-    boundingSphere: {
-      center: [sphereData.center.x, sphereData.center.y, sphereData.center.z],
-      radius: sphereData.radius,
-    },
-    instances: Array.from(assemblyScene.instances.values()).map((inst) => ({
-      instanceName: inst.userData.instanceName,
-      partNumber: inst.userData.partNumber,
-      status: inst.userData.placementStatus,
-      placementStatus: inst.userData.placementStatus,
-      transform: inst.userData.transform,
-      isPlacedSpatial: inst.userData.isPlacedSpatial,
-      visible: inst.visible,
-    })),
-  };
+  syncAssemblyViewerState(doc, catalog, counts, sphereData);
 
   els.canvas.hidden = false;
-  const allUnresolved =
-    counts.totalInstances > 0 &&
-    counts.unresolvedInstances === counts.totalInstances &&
-    counts.placedInstances === 0 &&
-    counts.identityInstances === 0;
-  setStatus(
-    allUnresolved
-      ? `${rootProduct.name} — ${counts.totalInstances} unresolved instance${counts.totalInstances === 1 ? "" : "s"}: ` +
-          `a .CATProduct contains no 3D mesh; drop the folder, a .zip, or select the .CATProduct together with its .CATPart files.`
-      : `${rootProduct.name} — ${counts.totalInstances} instance${counts.totalInstances === 1 ? "" : "s"} ` +
-          `(${counts.placedInstances} placed, ${counts.identityInstances} identity, ` +
-          `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable)`,
-  );
+  setStatus(formatAssemblyStatus(rootProduct.name, counts));
   viewerState.status = "loaded";
   publishState();
   resize();
@@ -1800,7 +1909,38 @@ async function loadS42MeshCollection(catalog) {
   resize();
 }
 
-async function handleUploadedInputs(inputs) {
+async function handleUploadedInputs(inputs, options = {}) {
+  const mergeIntoActive = !options.replace && hasActiveUnresolvedAssembly();
+
+  if (mergeIntoActive) {
+    try {
+      const result = await ingestFiles(inputs);
+      if (isS42Catalog(result.catalog)) {
+        await loadS42MeshCollection(result.catalog);
+        return;
+      }
+      if (result.productsCount > 0 && result.hasRootProduct && result.rootProduct) {
+        await loadAssemblyFromCatalog(result.catalog, result.rootProduct.name);
+        return;
+      }
+      if (result.partsCount > 0) {
+        for (const partEntry of result.catalog.getParts()) {
+          activeCatalog.register(partEntry);
+        }
+        await mergePartsIntoActiveAssembly();
+        return;
+      }
+      setStatus("No .CATPart files found in dropped input — active assembly unchanged.");
+      publishState();
+      return;
+    } catch (err) {
+      console.warn("Failed to merge dropped files into active assembly:", err);
+      setStatus(`Failed to add files to assembly: ${err && err.detail ? err.detail : String(err)}`);
+      publishState();
+      return;
+    }
+  }
+
   let isSinglePart = false;
   if (inputs instanceof FileList || Array.isArray(inputs)) {
     if (inputs.length === 1) {
@@ -1857,6 +1997,15 @@ async function handleUploadedInputs(inputs) {
 }
 
 /* ---- inputs listeners ---- */
+
+locatePartInput.addEventListener("change", async () => {
+  const files = locatePartInput.files ? Array.from(locatePartInput.files) : [];
+  const target = pendingLocateTarget;
+  pendingLocateTarget = null;
+  locatePartInput.value = "";
+  if (files.length === 0) return;
+  await handleLocatedPartFiles(files, target);
+});
 
 els.input.addEventListener("change", () => {
   if (els.input.files && els.input.files.length > 0) {
@@ -2012,7 +2161,7 @@ init()
         return;
       }
       const name = file.replace(/\.sample$/, ".CATPart");
-      await handleUploadedInputs([new File([await response.arrayBuffer()], name)]);
+      await handleUploadedInputs([new File([await response.arrayBuffer()], name)], { replace: true });
       if (viewerState.status === "loaded") shareSource = { sample: file };
     };
     document.querySelectorAll("button[data-sample]").forEach((btn) => {

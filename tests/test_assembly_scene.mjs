@@ -674,4 +674,109 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   console.log("  ✓ Picking skips hidden and cut-away parts");
 }
 
-console.log("\nAll 10/10 Assembly Scene Graph & Placement tests passed successfully!");
+// --- Test 11: Incremental Resolution (resolveUnresolvedInstances) -------------
+
+await (async () => {
+  console.log("  Testing Incremental Part Resolution (resolveUnresolvedInstances)...");
+
+  const assembly = new AssemblyScene(null, { applyRootBasis: true });
+  const productDoc = {
+    product_name: "Incremental.CATProduct",
+    instances: [
+      {
+        instance_name: "PartA.1",
+        part_number: "PartA",
+        placement_status: STATUS_PLACED,
+        transform: [10, 0, 0, 1, 0, 0, 0],
+      },
+      {
+        instance_name: "PartA.2",
+        part_number: "PartA",
+        placement_status: STATUS_PLACED,
+        transform: [30, 0, 0, 1, 0, 0, 0],
+      },
+      {
+        instance_name: "PartB.1",
+        part_number: "PartB",
+        placement_status: STATUS_IDENTITY,
+        transform: null,
+      },
+      {
+        instance_name: "PartC.1",
+        part_number: "PartC",
+        placement_status: STATUS_UNDECODABLE,
+        transform: null,
+      },
+      {
+        instance_name: "PartD.1",
+        part_number: "PartD",
+        placement_status: STATUS_PLACED,
+        transform: [50, 0, 0, 1, 0, 0, 0],
+      },
+    ],
+  };
+
+  // Start with empty catalog: all 5 instances unresolved
+  const partsMap = new Map();
+  const mockCatalog = {
+    resolvePart(pn) {
+      return partsMap.get(pn) || null;
+    },
+  };
+  const decodeExport = () => ({
+    vertices: new Float32Array([0, 0, 0, 2, 0, 0, 0, 2, 2]),
+    triangles: new Uint32Array([0, 1, 2]),
+    curves: null,
+    summary: { vertex_count: 3, triangle_count: 1 },
+  });
+
+  const initial = await assembly.loadAssembly(productDoc, mockCatalog, { decodeExport, autoFrame: false });
+  assert.equal(initial.unresolvedInstances, 5);
+  assert.equal(initial.spatialInstances, 0);
+
+  // Step 1: Supply PartA -> resolves both PartA.1 and PartA.2 with shared geometry
+  partsMap.set("PartA", { getBytes: async () => new Uint8Array([1, 2, 3]) });
+  const merge1 = await assembly.resolveUnresolvedInstances(mockCatalog, { decodeExport, productDoc });
+  assert.equal(merge1.hadPlacedBefore, false, "Transitioned from 0 rendered meshes");
+  assert.equal(merge1.placedInstances, 2);
+  assert.equal(merge1.unresolvedInstances, 3);
+  assert.equal(merge1.uniqueGeometries, 1);
+  assert.deepEqual(merge1.newlyResolvedInstances.sort(), ["PartA.1", "PartA.2"]);
+
+  const meshA1 = assembly.getInstance("PartA.1").children.find((c) => c.isMesh);
+  const meshA2 = assembly.getInstance("PartA.2").children.find((c) => c.isMesh);
+  assert(meshA1 && meshA2, "Meshes attached to both PartA instances");
+  assert.equal(meshA1.geometry, meshA2.geometry, "Both instances share pooled BufferGeometry");
+  assert(assembly.computeBoundingSphere("world").radius > 0, "Bounds recomputed after first merge");
+
+  // User overrides visibility on PartA.1 and sets explodedScale = 1.0
+  assembly.setInstanceVisibility("PartA.1", false);
+  assembly.setExplodedScale(1.0);
+
+  // Step 2: Supply PartB (identity) and PartC (undecodable), leave PartD missing
+  partsMap.set("PartB", { getBytes: async () => new Uint8Array([4, 5, 6]) });
+  partsMap.set("PartC", { getBytes: async () => new Uint8Array([7, 8, 9]) });
+  const merge2 = await assembly.resolveUnresolvedInstances(mockCatalog, { decodeExport, productDoc });
+
+  assert.equal(merge2.hadPlacedBefore, true, "Already had placed meshes before second merge");
+  assert.equal(merge2.placedInstances, 2);
+  assert.equal(merge2.identityInstances, 1);
+  assert.equal(merge2.undecodableInstances, 1);
+  assert.equal(merge2.unresolvedInstances, 1, "PartD remains unresolved (anti-omission)");
+
+  // User visibility override and explodedScale preserved
+  assert.equal(assembly.getInstanceVisibility("PartA.1"), false, "User hidden override preserved");
+  assert.equal(assembly.getInstanceVisibility("PartA.2"), true, "Visible instance stays visible");
+  assert.equal(assembly.getInstanceVisibility("PartB.1"), true, "Newly resolved identity instance is visible");
+  assert.equal(assembly.getExplodedScale(), 1.0, "Exploded scale preserved");
+
+  // Anti-masking invariant for PartC
+  const instC = assembly.getInstance("PartC.1");
+  assert.equal(instC.userData.placementStatus, STATUS_UNDECODABLE);
+  assert.equal(instC.userData.isPlacedSpatial, false);
+  assert.equal(instC.visible, false, "Undecodable placement never rendered spatially");
+
+  console.log("  ✓ Incremental Part Resolution (resolveUnresolvedInstances) verified");
+})();
+
+console.log("\nAll 11/11 Assembly Scene Graph & Placement tests passed successfully!");

@@ -761,33 +761,7 @@ export class AssemblyScene {
 
     // Attach mesh referencing shared BufferGeometry if resolved
     if (geomEntry && geomEntry.geometry) {
-      const mat = options.material || geomEntry.material || this.defaultMaterial;
-      const mesh = new THREE.Mesh(geomEntry.geometry, mat);
-      mesh.name = `${instanceName}__mesh`;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      instanceGroup.add(mesh);
-
-      // The crease-edge overlay: a LineSegments child sharing the
-      // pool's once-built EdgesGeometry (one per unique part, never
-      // per instance); visibility rides this.edgesEnabled.
-      if (geomEntry.edges) {
-        const edgesLine = new THREE.LineSegments(
-          geomEntry.edges,
-          this.edgesMaterial
-        );
-        edgesLine.name = `${instanceName}__edges`;
-        edgesLine.visible = this.edgesEnabled;
-        instanceGroup.add(edgesLine);
-      }
-
-      // Attach curve overlay if present
-      if (geomEntry.curves) {
-        const curvesClone = geomEntry.curves.clone(true);
-        curvesClone.name = `${instanceName}__curves`;
-        curvesClone.visible = this.curvesVisible;
-        instanceGroup.add(curvesClone);
-      }
+      this._attachGeometryToGroup(instanceGroup, instanceName, geomEntry, options);
     }
 
     // Hide undecodable or unresolved instances from spatial rendering
@@ -796,11 +770,15 @@ export class AssemblyScene {
     }
 
     // 4. Tag userData with required contract fields
+    const declaredPlacementStatus = String(
+      record.declared_placement_status || record.placement_status || STATUS_PLACED
+    ).toLowerCase();
     const threeMatrix = catiaToThreeMatrix(localMatrix, this.basisMatrix, this.basisInverseMatrix);
     instanceGroup.userData = {
       instanceName,
       partNumber,
       placementStatus,
+      declaredPlacementStatus,
       originalMatrix: localMatrix.clone(),
       currentMatrix: localMatrix.clone(),
       catiaMatrix: localMatrix.clone(),
@@ -823,6 +801,105 @@ export class AssemblyScene {
     this._recomputeBoundsAndCentroid();
 
     return instanceGroup;
+  }
+
+  /**
+   * Attaches mesh, crease-edge overlay, and curve overlay from a geometryPool entry
+   * onto an instance group node.
+   *
+   * @private
+   * @param {THREE.Group} instanceGroup
+   * @param {string} instanceName
+   * @param {{ geometry: THREE.BufferGeometry, edges?: THREE.EdgesGeometry|null, curves?: THREE.Group|null, material?: THREE.Material|null }} geomEntry
+   * @param {Object} [options={}]
+   */
+  _attachGeometryToGroup(instanceGroup, instanceName, geomEntry, options = {}) {
+    if (!instanceGroup || !geomEntry || !geomEntry.geometry) return;
+    const mat = options.material || geomEntry.material || this.defaultMaterial;
+    if (this.wireframe && mat && "wireframe" in mat) {
+      mat.wireframe = true;
+    }
+    const mesh = new THREE.Mesh(geomEntry.geometry, mat);
+    mesh.name = `${instanceName}__mesh`;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    instanceGroup.add(mesh);
+
+    // The crease-edge overlay: a LineSegments child sharing the
+    // pool's once-built EdgesGeometry (one per unique part, never
+    // per instance); visibility rides this.edgesEnabled.
+    if (geomEntry.edges) {
+      const edgesLine = new THREE.LineSegments(
+        geomEntry.edges,
+        this.edgesMaterial
+      );
+      edgesLine.name = `${instanceName}__edges`;
+      edgesLine.visible = this.edgesEnabled;
+      instanceGroup.add(edgesLine);
+    }
+
+    // Attach curve overlay if present
+    if (geomEntry.curves) {
+      const curvesClone = geomEntry.curves.clone(true);
+      curvesClone.name = `${instanceName}__curves`;
+      curvesClone.visible = this.curvesVisible;
+      instanceGroup.add(curvesClone);
+    }
+  }
+
+  /**
+   * Resolves and decodes a single partNumber from a catalog into this.geometryPool.
+   *
+   * @private
+   * @param {string} partNumber
+   * @param {Object|null} catalog
+   * @param {((bytes: Uint8Array) => any)|null} decodeFn
+   * @returns {Promise<boolean>} Whether geometry was newly decoded and registered
+   */
+  async _decodePartToPool(partNumber, catalog, decodeFn) {
+    if (!partNumber || this.geometryPool.has(partNumber)) return false;
+    if (!catalog || typeof catalog.resolvePart !== "function") return false;
+
+    const catEntry = catalog.resolvePart(partNumber);
+    if (!catEntry) return false;
+
+    if (typeof catEntry.getGeometry === "function") {
+      try {
+        const decoded = await catEntry.getGeometry();
+        if (decoded && decoded.geometry) {
+          this.registerGeometry(
+            partNumber,
+            decoded.geometry,
+            decoded.curves || null,
+            decoded.summary || null,
+          );
+          return true;
+        }
+      } catch (err) {
+        console.warn(`Failed to load predecoded geometry for part "${partNumber}":`, err);
+      }
+      return false;
+    }
+
+    if (typeof catEntry.getBytes === "function" && decodeFn) {
+      try {
+        const bytes = await catEntry.getBytes();
+        if (bytes && bytes.length > 0) {
+          const decoded = decodeFn(bytes);
+          if (decoded && decoded.vertices && decoded.triangles) {
+            const geometry = buildBufferGeometry(decoded.vertices, decoded.triangles);
+            const curves = decoded.curves ? buildCurvesGroup(decoded.curves) : null;
+            this.registerGeometry(partNumber, geometry, curves, decoded.summary);
+            return true;
+          }
+        }
+      } catch (err) {
+        // Non-fatal part decode failure; logged and marked unresolved
+        console.warn(`Failed to decode part "${partNumber}":`, err);
+      }
+    }
+
+    return false;
   }
 
   /**
@@ -857,45 +934,14 @@ export class AssemblyScene {
         continue;
       }
 
-      if (!this.geometryPool.has(partNumber) && catalog && typeof catalog.resolvePart === "function") {
-        const catEntry = catalog.resolvePart(partNumber);
-        if (catEntry && typeof catEntry.getGeometry === "function") {
-          try {
-            const decoded = await catEntry.getGeometry();
-            if (decoded && decoded.geometry) {
-              this.registerGeometry(
-                partNumber,
-                decoded.geometry,
-                decoded.curves || null,
-                decoded.summary || null,
-              );
-            }
-          } catch (err) {
-            console.warn(`Failed to load predecoded geometry for part "${partNumber}":`, err);
-          }
-        } else if (catEntry && typeof catEntry.getBytes === "function" && decodeFn) {
-          try {
-            const bytes = await catEntry.getBytes();
-            if (bytes && bytes.length > 0) {
-              const decoded = decodeFn(bytes);
-              if (decoded && decoded.vertices && decoded.triangles) {
-                const geometry = buildBufferGeometry(decoded.vertices, decoded.triangles);
-                const curves = decoded.curves ? buildCurvesGroup(decoded.curves) : null;
-                this.registerGeometry(partNumber, geometry, curves, decoded.summary);
-              }
-            }
-          } catch (err) {
-            // Non-fatal part decode failure; logged and marked unresolved
-            console.warn(`Failed to decode part "${partNumber}":`, err);
-          }
-        }
-      }
+      await this._decodePartToPool(partNumber, catalog, decodeFn);
       options.onProgress?.({ completed: index + 1, total: productDoc.instances.length, partNumber });
     }
 
     // 2. Instantiate all declared instances
     for (const record of productDoc.instances) {
-      let status = record.placement_status || STATUS_PLACED;
+      const declaredStatus = record.placement_status || STATUS_PLACED;
+      let status = declaredStatus;
       // If part is not in geometry pool, mark as unresolved
       if (!this.geometryPool.has(record.part_number)) {
         status = STATUS_UNRESOLVED;
@@ -904,6 +950,7 @@ export class AssemblyScene {
       this.addInstance({
         ...record,
         placement_status: status,
+        declared_placement_status: declaredStatus,
       });
     }
 
@@ -923,6 +970,167 @@ export class AssemblyScene {
       undecodableInstances: this.getInstancesByStatus(STATUS_UNDECODABLE).length,
       spatialInstances: this.getPlacedInstances().length,
       uniqueGeometries: this.geometryPool.uniqueGeometryCount,
+    };
+  }
+
+  /**
+   * Incrementally resolves previously unresolved instances from newly added catalog files.
+   * Decodes newly available parts into geometryPool, attaches meshes to matching unresolved
+   * instance nodes, recomputes bounds, and preserves existing camera orbit, exploded scale,
+   * and user visibility overrides on already-resolved instances.
+   *
+   * @param {Object} catalog - VirtualFileCatalog instance
+   * @param {Object} [options={}]
+   * @param {(bytes: Uint8Array) => { vertices: Float32Array, triangles: Uint32Array, curves: Float32Array[], summary: any }} [options.decodeExport]
+   * @param {Object|null} [options.productDoc=null] - Optional ProductStructureDocument for declared status lookup
+   * @param {Function} [options.onProgress]
+   * @returns {Promise<{ totalInstances: number, placedInstances: number, identityInstances: number, unresolvedInstances: number, undecodableInstances: number, spatialInstances: number, uniqueGeometries: number, newlyResolvedInstances: string[], newlyDecodedParts: string[], hadPlacedBefore: boolean }>}
+   */
+  async resolveUnresolvedInstances(catalog, options = {}) {
+    const previouslyPlacedCount = this.getPlacedInstances().length;
+    const unresolvedNodes = this.getInstancesByStatus(STATUS_UNRESOLVED);
+    const newlyDecodedParts = [];
+    const newlyResolvedInstances = [];
+
+    if (!catalog || unresolvedNodes.length === 0) {
+      return {
+        totalInstances: this.instances.size,
+        placedInstances: this.getInstancesByStatus(STATUS_PLACED).length,
+        identityInstances: this.getInstancesByStatus(STATUS_IDENTITY).length,
+        unresolvedInstances: this.getInstancesByStatus(STATUS_UNRESOLVED).length,
+        undecodableInstances: this.getInstancesByStatus(STATUS_UNDECODABLE).length,
+        spatialInstances: previouslyPlacedCount,
+        uniqueGeometries: this.geometryPool.uniqueGeometryCount,
+        newlyResolvedInstances,
+        newlyDecodedParts,
+        hadPlacedBefore: previouslyPlacedCount > 0,
+      };
+    }
+
+    const decodeFn = options.decodeExport;
+    const docRecordMap = new Map();
+    if (options.productDoc && Array.isArray(options.productDoc.instances)) {
+      for (const rec of options.productDoc.instances) {
+        if (rec && rec.instance_name) {
+          docRecordMap.set(String(rec.instance_name), rec);
+        }
+      }
+    }
+
+    // 1. Decode newly available unique parts into the geometry pool
+    const candidateParts = [];
+    const seenParts = new Set();
+    for (const inst of unresolvedNodes) {
+      const pn = inst.userData && inst.userData.partNumber;
+      if (pn && !seenParts.has(pn)) {
+        seenParts.add(pn);
+        candidateParts.push(pn);
+      }
+    }
+
+    for (let i = 0; i < candidateParts.length; i += 1) {
+      const partNumber = candidateParts[i];
+      const decoded = await this._decodePartToPool(partNumber, catalog, decodeFn);
+      if (decoded) {
+        newlyDecodedParts.push(partNumber);
+      }
+      options.onProgress?.({ completed: i + 1, total: candidateParts.length, partNumber });
+    }
+
+    // 2. Attach meshes and restore spatial placement on matching unresolved instances
+    for (const inst of unresolvedNodes) {
+      const ud = inst.userData;
+      if (!ud) continue;
+      const partNumber = ud.partNumber;
+      if (!partNumber || !this.geometryPool.has(partNumber)) {
+        continue;
+      }
+
+      const geomEntry = this.geometryPool.get(partNumber);
+      const docRec = docRecordMap.get(ud.instanceName);
+      const declared = String(
+        (docRec && docRec.placement_status) ||
+        ud.declaredPlacementStatus ||
+        (Array.isArray(ud.transform) && ud.transform.length >= 7 ? STATUS_PLACED : STATUS_IDENTITY)
+      ).toLowerCase();
+
+      let newStatus;
+      let isPlacedSpatial = false;
+      let localMatrix = new THREE.Matrix4();
+      const basePos = new THREE.Vector3(0, 0, 0);
+      const baseQuat = new THREE.Quaternion(0, 0, 0, 1);
+      const baseScale = new THREE.Vector3(1, 1, 1);
+
+      if (declared === STATUS_UNDECODABLE) {
+        // Anti-masking invariant: undecodable placements NEVER fall back to origin identity.
+        newStatus = STATUS_UNDECODABLE;
+        localMatrix.identity();
+        isPlacedSpatial = false;
+      } else if (declared === STATUS_IDENTITY) {
+        newStatus = STATUS_IDENTITY;
+        localMatrix.identity();
+        isPlacedSpatial = true;
+      } else if (Array.isArray(ud.transform) && ud.transform.length >= 7) {
+        newStatus = STATUS_PLACED;
+        localMatrix = composeCatiaMatrix(ud.transform);
+        localMatrix.decompose(basePos, baseQuat, baseScale);
+        isPlacedSpatial = true;
+      } else {
+        newStatus = STATUS_IDENTITY;
+        localMatrix.identity();
+        isPlacedSpatial = true;
+      }
+
+      ud.placementStatus = newStatus;
+      ud.isPlacedSpatial = isPlacedSpatial;
+      ud.originalMatrix = localMatrix.clone();
+      ud.currentMatrix = localMatrix.clone();
+      ud.catiaMatrix = localMatrix.clone();
+      ud.threeMatrix = catiaToThreeMatrix(localMatrix, this.basisMatrix, this.basisInverseMatrix);
+      ud.basePosition = basePos.clone();
+      ud.baseQuaternion = baseQuat.clone();
+      ud.baseScale = baseScale.clone();
+
+      inst.matrix.copy(localMatrix);
+      inst.matrixWorldNeedsUpdate = true;
+
+      // Remove any stale children before attaching fresh mesh/edges/curves
+      while (inst.children.length > 0) {
+        inst.remove(inst.children[0]);
+      }
+      this._attachGeometryToGroup(inst, ud.instanceName, geomEntry, options);
+
+      // Respect anti-masking and active isolation without altering existing visibility overrides
+      if (!isPlacedSpatial || newStatus === STATUS_UNDECODABLE) {
+        inst.visible = false;
+      } else if (this.isolatedInstanceId && this.isolatedInstanceId !== ud.instanceName) {
+        inst.visible = false;
+      } else {
+        inst.visible = true;
+      }
+
+      newlyResolvedInstances.push(ud.instanceName);
+    }
+
+    // 3. Recompute aggregate bounds and centroid
+    if (newlyResolvedInstances.length > 0) {
+      this._recomputeBoundsAndCentroid();
+      if (this.explodedScale > 0) {
+        this.setExplodedScale(this.explodedScale);
+      }
+    }
+
+    return {
+      totalInstances: this.instances.size,
+      placedInstances: this.getInstancesByStatus(STATUS_PLACED).length,
+      identityInstances: this.getInstancesByStatus(STATUS_IDENTITY).length,
+      unresolvedInstances: this.getInstancesByStatus(STATUS_UNRESOLVED).length,
+      undecodableInstances: this.getInstancesByStatus(STATUS_UNDECODABLE).length,
+      spatialInstances: this.getPlacedInstances().length,
+      uniqueGeometries: this.geometryPool.uniqueGeometryCount,
+      newlyResolvedInstances,
+      newlyDecodedParts,
+      hadPlacedBefore: previouslyPlacedCount > 0,
     };
   }
 

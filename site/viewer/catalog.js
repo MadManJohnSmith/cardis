@@ -161,6 +161,8 @@ export class VirtualFileCatalog {
     this.parts = [];
     /** @type {Map<string, { status: string, partNumber: string, instanceId: string, resolved: boolean, entry: CatalogEntry|null }>} */
     this.instanceStatus = new Map();
+    /** @type {Map<string, CatalogEntry>} Explicit user-located partNumber -> CatalogEntry aliases */
+    this.partAliases = new Map();
   }
 
   /**
@@ -177,6 +179,7 @@ export class VirtualFileCatalog {
     this.products = [];
     this.parts = [];
     this.instanceStatus.clear();
+    this.partAliases.clear();
   }
 
   /**
@@ -255,6 +258,52 @@ export class VirtualFileCatalog {
   }
 
   /**
+   * Explicitly binds a target part number (and its stem) to a CatalogEntry.
+   * Used when a user locates a renamed .CATPart file for a specific unresolved row.
+   *
+   * @param {string} partNumber
+   * @param {CatalogEntry} entry
+   * @returns {CatalogEntry|null}
+   */
+  aliasPart(partNumber, entry) {
+    if (!partNumber || typeof partNumber !== "string" || !entry) {
+      return null;
+    }
+    const clean = partNumber.trim();
+    if (!clean) return null;
+    const stem = extractStem(clean);
+    this.partAliases.set(clean, entry);
+    this.partAliases.set(clean.toLowerCase(), entry);
+    if (stem) {
+      this.partAliases.set(stem, entry);
+      this.partAliases.set(stem.toLowerCase(), entry);
+    }
+    return entry;
+  }
+
+  /**
+   * Registers a file into the catalog for a targeted part number.
+   * If the selected filename stem matches targetPartNumber, registers it directly;
+   * if the stem differs, also aliases the catalog entry to targetPartNumber so
+   * renamed part files still resolve.
+   *
+   * @param {CatalogEntry|File|{file?: any, path?: string, name?: string, bytes?: Uint8Array, size?: number}} entryOrFile
+   * @param {string} targetPartNumber
+   * @param {string} [relativePath]
+   * @returns {CatalogEntry}
+   */
+  registerForPart(entryOrFile, targetPartNumber, relativePath = null) {
+    const entry = this.register(entryOrFile, relativePath);
+    if (targetPartNumber && typeof targetPartNumber === "string") {
+      const targetStem = extractStem(targetPartNumber.trim());
+      if (targetStem && entry.stem.toLowerCase() !== targetStem.toLowerCase()) {
+        this.aliasPart(targetPartNumber, entry);
+      }
+    }
+    return entry;
+  }
+
+  /**
    * Resolves a part number to a CatalogEntry using the 248/382 same-repo join law.
    *
    * Checks in strict priority order:
@@ -282,6 +331,20 @@ export class VirtualFileCatalog {
     const lowerClean = clean.toLowerCase();
     const lowerFilename = filename.toLowerCase();
     const lowerStem = stem.toLowerCase();
+
+    // 0. Explicit targeted part aliases (from inline "Locate file" bindings)
+    if (this.partAliases.has(clean)) {
+      return this.partAliases.get(clean);
+    }
+    if (this.partAliases.has(lowerClean)) {
+      return this.partAliases.get(lowerClean);
+    }
+    if (this.partAliases.has(stem)) {
+      return this.partAliases.get(stem);
+    }
+    if (this.partAliases.has(lowerStem)) {
+      return this.partAliases.get(lowerStem);
+    }
 
     // 1. Exact path match
     if (this.byPath.has(clean)) {
