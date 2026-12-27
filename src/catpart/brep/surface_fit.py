@@ -72,6 +72,11 @@ from catpart.brep.revolution import (
     profile_nearest,
     surface_signed_distance_gradient,
 )
+from catpart.brep.spatial_index import (
+    DecodedSurfaceCache,
+    FitStageCache,
+    PartStageCache,
+)
 from catpart.brep.spline_geometry import (
     basis_row,
     curve_derivative_2d,
@@ -499,6 +504,9 @@ BSPLINE_DENSE_RETRY_SURFACES = 2
 BSPLINE_DENSE_RETRY_MAX_POINTS = 512
 BSPLINE_DENSE_SUBSET_POINTS = 64
 BSPLINE_DENSE_RETRY_BUDGET = 8
+#: Deterministic vertex sample size for fast-rejecting non-matching patches
+#: before building/scanning a dense 24x24 grid.
+BSPLINE_FAST_REJECT_POINTS = 8
 
 
 # --------------------------------------------------------------------------
@@ -4996,6 +5004,8 @@ class _DecodedView:
         "bbox",
         "source_family",
         "source_offset",
+        "_grid_cache",
+        "_source_id",
     )
 
     def __init__(self, decoded) -> None:
@@ -5014,6 +5024,8 @@ class _DecodedView:
         self.bbox = decoded.bbox
         self.source_family = decoded.source_family
         self.source_offset = int(decoded.source_offset)
+        self._grid_cache: dict[int, list[tuple[float, float, Point3]]] = {}
+        self._source_id = id(decoded)
 
 
 def _decoded_evaluate(decoded, u: float, v: float) -> Point3:
@@ -5153,6 +5165,10 @@ def _grid_samples(
     that is projected on the surface.
     """
 
+    if evaluate is _dense_evaluate and isinstance(decoded, _DecodedView):
+        cached = decoded._grid_cache.get(coarse_grid)
+        if cached is not None:
+            return cached
     u0, u1 = decoded.u_domain
     v0, v1 = decoded.v_domain
     span_u = max(u1 - u0, 1e-30)
@@ -5163,6 +5179,8 @@ def _grid_samples(
         for j in range(coarse_grid):
             v = v0 + span_v * j / (coarse_grid - 1)
             samples.append((u, v, evaluate(decoded, u, v)))
+    if evaluate is _dense_evaluate and isinstance(decoded, _DecodedView):
+        decoded._grid_cache[coarse_grid] = samples
     return samples
 
 
@@ -5384,6 +5402,80 @@ def _dense_decoded_match(
     return max_mm, rms_mm, positions
 
 
+def _fast_reject_decoded_match(
+    decoded,
+    points: list[Point3],
+    tol_mm: float,
+    *,
+    first_bad_point: Point3 | None = None,
+) -> bool:
+    """Deterministic fast-reject check before running dense 24x24 projection.
+
+    Probes a small deterministic vertex sample (starting with any vertex that
+    already failed the coarse pass) via :func:`surface_nearest` with per-span
+    seeds.  Returns ``True`` as soon as one sample vertex is farther than
+    ``tol_mm`` from the surface, skipping the expensive 24x24 dense scan on
+    non-matching patches while preserving multi-turn spring matches.
+    """
+
+    sample = (
+        points
+        if len(points) <= BSPLINE_FAST_REJECT_POINTS
+        else _representative_subset(points, BSPLINE_FAST_REJECT_POINTS)
+    )
+    if first_bad_point is not None:
+        probe_points = [first_bad_point, *(p for p in sample if p != first_bad_point)]
+    else:
+        probe_points = sample
+    params = _bspline_params(decoded)
+    for point in probe_points:
+        _u, _v, _on_surface, distance = surface_nearest(
+            params, point, span_seeds=True, descend=True
+        )
+        if not math.isfinite(distance) or distance > tol_mm:
+            return True
+    return False
+
+
+def _cached_dense_decoded_match(
+    view: _DecodedView,
+    points: list[Point3],
+    tol_mm: float,
+    *,
+    match_cache: DecodedSurfaceCache | None = None,
+    group_key: object | None = None,
+    surface_id: int | None = None,
+    first_bad_point: Point3 | None = None,
+) -> tuple[float, float, dict[Point3, tuple[float, float]]] | None:
+    """Fast-reject and cache :func:`_dense_decoded_match` per ``(group_key, surface_id)``."""
+
+    cache_key = (
+        (group_key, surface_id)
+        if match_cache is not None and group_key is not None and surface_id is not None
+        else None
+    )
+    if cache_key is not None and cache_key in match_cache.dense_cache:
+        return match_cache.dense_cache[cache_key]
+    if cache_key is not None and cache_key in match_cache.fast_reject_cache:
+        if match_cache.fast_reject_cache[cache_key]:
+            match_cache.dense_cache[cache_key] = None
+            return None
+    else:
+        rejected = _fast_reject_decoded_match(
+            view, points, tol_mm, first_bad_point=first_bad_point
+        )
+        if cache_key is not None:
+            match_cache.fast_reject_cache[cache_key] = rejected
+        if rejected:
+            if cache_key is not None:
+                match_cache.dense_cache[cache_key] = None
+            return None
+    result = _dense_decoded_match(view, points, tol_mm)
+    if cache_key is not None:
+        match_cache.dense_cache[cache_key] = result
+    return result
+
+
 def _dense_decoded_retry(
     rejected: list[tuple[float, _DecodedView]],
     points: list[Point3],
@@ -5494,97 +5586,12 @@ def _verify_decoded_positions(
     return max_mm, _rms(distances)
 
 
-def match_decoded_bspline_group(
-    vertices: object,
-    group: FaceGroup,
-    decoded_surfaces: object,
-    *,
-    tol_mm: float = TOL_MM,
-    dense_budget: list[int] | None = None,
-) -> FaceSurface | None:
-    """Match one face group against the decoded exact B-spline surfaces.
-
-    Surfaces whose control-point bbox does not contain every group vertex
-    (expanded by ``5 * tol_mm``) are skipped up front; each survivor is
-    projected vertex by vertex with an 8x8/12 scan over a local-support
-    evaluator, and every candidate is re-measured with the shipped
-    evaluator at the found parameters before it can be accepted.  The best
-    surface that reproduces every unique vertex inside ``tol_mm`` is
-    returned with ``provenance="decoded"`` and ``same_sense`` from
-    ``S_u x S_v`` against the triangle winding.
-
-    When the coarse scan rejects every survivor, a bounded dense retry
-    (:data:`BSPLINE_DENSE_GRID` seeds, :data:`BSPLINE_DENSE_MAX_ITERATIONS`
-    steps) runs over the best rejected candidates; it uses the same gate
-    and the same shipped-evaluator verification.  ``dense_budget`` is a
-    shared one-slot list so one fit entry-point call spends at most
-    :data:`BSPLINE_DENSE_RETRY_BUDGET` retried surfaces across its groups;
-    ``None`` bounds a single call by the per-group constants.
-    """
-
-    triangles, _refs = _group_triangles(vertices, group)
-    points = _unique_points(triangles)
-    if len(points) < 4:
-        return None
-    best: tuple[float, float, object, dict[Point3, tuple[float, float]]] | None = None
-    rejected: list[tuple[float, _DecodedView]] = []
-    dropped: list[_DecodedView] = []
-    # Only the dense retry reads how far a rejected surface is.  Without it, a
-    # surface is dropped at its first vertex out of tolerance.
-    dense_retry = len(points) <= BSPLINE_DENSE_RETRY_MAX_POINTS and (
-        dense_budget is None or dense_budget[0] > 0
-    )
-    for decoded in decoded_surfaces:  # type: ignore[union-attr]
-        bbox = getattr(decoded, "bbox", None)
-        if bbox is None or not _bspline_bbox_hit(points, bbox, tol_mm):
-            continue
-        try:
-            view = _DecodedView(decoded)
-        except (AttributeError, IndexError):
-            continue
-
-        def off_surface(
-            point: Point3, distance: float, u: float, v: float, view=view
-        ) -> bool:
-            # Same test as _verify_decoded_positions, on one vertex.
-            return distance > tol_mm and (
-                _norm(_sub(_decoded_evaluate(view, u, v), point)) > tol_mm
-            )
-
-        projected = _project_decoded_points(
-            view,
-            points,
-            coarse_grid=BSPLINE_COARSE_GRID,
-            max_iterations=BSPLINE_MAX_ITERATIONS,
-            evaluate=_dense_evaluate,
-            reject=None if dense_retry and best is None else off_surface,
-        )
-        if projected is None:
-            dropped.append(view)
-            continue
-        distances, positions = projected
-        max_mm = _max_abs(distances)
-        verified = _verify_decoded_positions(view, points, positions, tol_mm)
-        if verified is None:
-            rejected.append((max_mm, view))
-            continue
-        max_mm, rms_mm = verified
-        if best is None or max_mm < best[0]:
-            best = (max_mm, rms_mm, view, positions)
-    if best is None and rejected:
-        best = _dense_decoded_retry(rejected, points, tol_mm, dense_budget)
-    if best is None and len(points) > BSPLINE_DENSE_RETRY_MAX_POINTS:
-        # The coarse scan can end on the wrong turn of a spring.  A surface
-        # that is not the one of the face goes out at the first points of the
-        # subset, so the whole face is projected about once.
-        for view in dropped:
-            match = _dense_decoded_match(view, points, tol_mm)
-            if match is not None:
-                best = (match[0], match[1], view, match[2])
-                break
-    if best is None:
-        return None
-    max_mm, rms_mm, decoded, positions = best
+def _bspline_same_sense(
+    decoded,
+    triangles: list[tuple[Point3, Point3, Point3]],
+    positions: dict[Point3, tuple[float, float]],
+) -> bool:
+    """Compare ``S_u x S_v`` against triangle winding at projected vertices."""
 
     score = 0.0
     step_u = BSPLINE_GRADIENT_STEP * (decoded.u_domain[1] - decoded.u_domain[0])
@@ -5611,7 +5618,186 @@ def match_decoded_bspline_group(
         if normal is None:
             continue
         score += _dot(cross, normal)
-    same_sense = score >= 0.0
+    return score >= 0.0
+
+
+def _coarse_decoded_eval(
+    view: _DecodedView,
+    points: list[Point3],
+    tol_mm: float,
+    *,
+    early_reject: bool,
+    match_cache: DecodedSurfaceCache | None = None,
+    group_key: object | None = None,
+    surface_id: int | None = None,
+) -> tuple[str, object]:
+    """Run or reuse the coarse 8x8 projection of ``points`` onto ``view``."""
+
+    cache_key = (
+        (group_key, surface_id)
+        if match_cache is not None and group_key is not None and surface_id is not None
+        else None
+    )
+    if cache_key is not None:
+        cached = match_cache.coarse_cache.get(cache_key)
+        if cached is not None:
+            status, payload = cached
+            if status in ("match", "nonfinite"):
+                return cached
+            if status == "rejected":
+                return ("dropped", None) if early_reject else cached
+            if status == "dropped" and early_reject:
+                return cached
+
+    bad_point: list[Point3 | None] = [None]
+
+    def off_surface(
+        point: Point3, distance: float, u: float, v: float, view=view
+    ) -> bool:
+        # Same test as _verify_decoded_positions, on one vertex.
+        if distance > tol_mm and (
+            _norm(_sub(_decoded_evaluate(view, u, v), point)) > tol_mm
+        ):
+            bad_point[0] = point
+            return True
+        return False
+
+    projected = _project_decoded_points(
+        view,
+        points,
+        coarse_grid=BSPLINE_COARSE_GRID,
+        max_iterations=BSPLINE_MAX_ITERATIONS,
+        evaluate=_dense_evaluate,
+        reject=off_surface if early_reject else None,
+    )
+    if projected is None:
+        result: tuple[str, object] = (
+            ("dropped", bad_point[0]) if early_reject else ("nonfinite", None)
+        )
+        if cache_key is not None:
+            if not early_reject or cache_key not in match_cache.coarse_cache:
+                match_cache.coarse_cache[cache_key] = result
+        return result
+    distances, positions = projected
+    max_mm = _max_abs(distances)
+    verified = _verify_decoded_positions(view, points, positions, tol_mm)
+    if verified is None:
+        result = ("rejected", max_mm)
+        if cache_key is not None:
+            match_cache.coarse_cache[cache_key] = result
+        return ("dropped", None) if early_reject else result
+    max_mm, rms_mm = verified
+    result = ("match", (max_mm, rms_mm, positions))
+    if cache_key is not None:
+        match_cache.coarse_cache[cache_key] = result
+    return result
+
+
+def match_decoded_bspline_group(
+    vertices: object,
+    group: FaceGroup,
+    decoded_surfaces: object,
+    *,
+    tol_mm: float = TOL_MM,
+    dense_budget: list[int] | None = None,
+    match_cache: DecodedSurfaceCache | None = None,
+) -> FaceSurface | None:
+    """Match one face group against the decoded exact B-spline surfaces.
+
+    Surfaces whose control-point bbox does not contain every group vertex
+    (expanded by ``5 * tol_mm``) are skipped up front via an AABB spatial
+    index; each survivor is projected vertex by vertex with an 8x8/12 scan
+    over a local-support evaluator, and every candidate is re-measured with
+    the shipped evaluator at the found parameters before it can be accepted.
+    The best surface that reproduces every unique vertex inside ``tol_mm`` is
+    returned with ``provenance="decoded"`` and ``same_sense`` from
+    ``S_u x S_v`` against the triangle winding.
+
+    When the coarse scan rejects every survivor, a bounded dense retry
+    (:data:`BSPLINE_DENSE_GRID` seeds, :data:`BSPLINE_DENSE_MAX_ITERATIONS`
+    steps) runs over the best rejected candidates; it uses the same gate
+    and the same shipped-evaluator verification.  ``dense_budget`` is a
+    shared one-slot list so one fit entry-point call spends at most
+    :data:`BSPLINE_DENSE_RETRY_BUDGET` retried surfaces across its groups;
+    ``None`` bounds a single call by the per-group constants.
+    """
+
+    triangles, _refs = _group_triangles(vertices, group)
+    points = _unique_points(triangles)
+    if len(points) < 4:
+        return None
+    cache = (
+        match_cache
+        if match_cache is not None
+        else DecodedSurfaceCache(tuple(decoded_surfaces), tol_mm)  # type: ignore[arg-type]
+    )
+    cache.keep_group(group)
+    group_key = (id(vertices), id(group))
+    best: tuple[float, float, object, dict[Point3, tuple[float, float]]] | None = None
+    rejected: list[tuple[float, _DecodedView]] = []
+    dropped: list[tuple[_DecodedView, int, Point3 | None]] = []
+    # Only the dense retry reads how far a rejected surface is.  Without it, a
+    # surface is dropped at its first vertex out of tolerance.
+    dense_retry = len(points) <= BSPLINE_DENSE_RETRY_MAX_POINTS and (
+        dense_budget is None or dense_budget[0] > 0
+    )
+    slack = BSPLINE_BBOX_SLACK * tol_mm
+    for decoded in cache.candidates(points, slack):
+        view = cache.get_view(decoded, _DecodedView)
+        if view is None:
+            continue
+        surface_id = id(decoded)
+        early_reject = not (dense_retry and best is None)
+        status, payload = _coarse_decoded_eval(
+            view,
+            points,
+            tol_mm,
+            early_reject=early_reject,
+            match_cache=cache,
+            group_key=group_key,
+            surface_id=surface_id,
+        )
+        if status == "dropped":
+            dropped.append((view, surface_id, payload))  # type: ignore[arg-type]
+            continue
+        if status == "nonfinite":
+            dropped.append((view, surface_id, None))
+            continue
+        if status == "rejected":
+            rejected.append((float(payload), view))  # type: ignore[arg-type]
+            continue
+        max_mm, rms_mm, positions = payload  # type: ignore[misc]
+        if best is None or max_mm < best[0]:
+            best = (max_mm, rms_mm, view, positions)
+    if best is None and rejected:
+        best = _dense_decoded_retry(rejected, points, tol_mm, dense_budget)
+        if best is not None:
+            cache.dense_cache[(group_key, best[2]._source_id)] = (
+                best[0],
+                best[1],
+                best[3],
+            )
+    if best is None and len(points) > BSPLINE_DENSE_RETRY_MAX_POINTS:
+        # The coarse scan can end on the wrong turn of a spring.  A surface
+        # that is not the one of the face goes out at the fast-reject sample
+        # before the 24x24 dense scan runs.
+        for view, surface_id, first_bad_point in dropped:
+            match = _cached_dense_decoded_match(
+                view,
+                points,
+                tol_mm,
+                match_cache=cache,
+                group_key=group_key,
+                surface_id=surface_id,
+                first_bad_point=first_bad_point,
+            )
+            if match is not None:
+                best = (match[0], match[1], view, match[2])
+                break
+    if best is None:
+        return None
+    max_mm, rms_mm, decoded, positions = best
+    same_sense = _bspline_same_sense(decoded, triangles, positions)
     return _validated_surface(
         "B_SPLINE_SURFACE_WITH_KNOTS",
         _bspline_params(decoded),
@@ -5686,6 +5872,7 @@ def _fit_all_groups(
     circles: object,
     tol_mm: float,
     prior: dict[int, FaceSurface | None] | None = None,
+    fit_cache: FitStageCache | None = None,
 ) -> tuple[list[FaceSurface | None], dict[int, set[int]]]:
     surfaces: list[FaceSurface | None] = []
     reused: set[int] = set()
@@ -5694,20 +5881,37 @@ def _fit_all_groups(
         if cached is not _UNSET:
             surfaces.append(cached)  # type: ignore[arg-type]
             reused.add(index)
+        elif fit_cache is not None and id(group) in fit_cache.planes:
+            surfaces.append(fit_cache.planes[id(group)])
         else:
-            surfaces.append(fit_plane_group(vertices, group, tol_mm=tol_mm))
+            plane = fit_plane_group(vertices, group, tol_mm=tol_mm)
+            if fit_cache is not None:
+                fit_cache.keep_group(group)
+                fit_cache.planes[id(group)] = plane
+            surfaces.append(plane)
     adjacency = _group_adjacency(groups)
+    circles_id = id(circles)
     for index, group in enumerate(groups):
         if index in reused or surfaces[index] is not None:
             continue
-        surfaces[index] = fit_cylinder_group(
+        axes = _neighbor_axes(adjacency[index], surfaces)
+        if fit_cache is not None:
+            cyl_key = (id(group), tuple(axes), circles_id)
+            if cyl_key in fit_cache.cylinders:
+                surfaces[index] = fit_cache.cylinders[cyl_key]
+                continue
+        cylinder = fit_cylinder_group(
             vertices,
             group,
-            neighbor_axes=_neighbor_axes(adjacency[index], surfaces),
+            neighbor_axes=axes,
             circles=circles,
             tol_mm=tol_mm,
             expand_neighbor_crosses=False,
         )
+        if fit_cache is not None:
+            fit_cache.keep_group(group)
+            fit_cache.cylinders[(id(group), tuple(axes), circles_id)] = cylinder
+        surfaces[index] = cylinder
     return surfaces, adjacency
 
 
@@ -6363,6 +6567,7 @@ def refine_face_groups(
     merge_cosurface: bool = True,
     rule1_only: bool = False,
     dense_budget: list[int] | None = None,
+    stage_cache: PartStageCache | None = None,
 ) -> tuple[tuple[FaceGroup, ...], dict[tuple[object, object], FaceSurface | None]]:
     """Fit, record-sub-split and co-surface-merge decoded face groups.
 
@@ -6395,7 +6600,12 @@ def refine_face_groups(
     """
 
     current = list(groups)  # type: ignore[arg-type]
-    surfaces, adjacency = _fit_all_groups(vertices, current, circles, tol_mm)
+    fit_cache = (
+        None if stage_cache is None else stage_cache.get_fit_cache(vertices, tol_mm)
+    )
+    surfaces, adjacency = _fit_all_groups(
+        vertices, current, circles, tol_mm, fit_cache=fit_cache
+    )
 
     split_radians = math.radians(split_angle_deg)
     if WHOLE_FACE_BEFORE_SPLIT:
@@ -6409,9 +6619,15 @@ def refine_face_groups(
             components = _split_components(triangles, refs, split_radians)
             if components is None:
                 continue
-            whole = _fit_curved_ladder(
-                vertices, group, _neighbor_axes(adjacency[index], surfaces), tol_mm
-            )
+            axes = _neighbor_axes(adjacency[index], surfaces)
+            whole_key = (id(group), tuple(axes))
+            if fit_cache is not None and whole_key in fit_cache.curved_ladder:
+                whole = fit_cache.curved_ladder[whole_key]
+            else:
+                whole = _fit_curved_ladder(vertices, group, axes, tol_mm)
+                if fit_cache is not None:
+                    fit_cache.keep_group(group)
+                    fit_cache.curved_ladder[whole_key] = whole
             if whole is not None and _is_one_curved_face(
                 whole, points, triangles, components, _file_noise_mm(points, tol_mm)
             ):
@@ -6464,14 +6680,22 @@ def refine_face_groups(
         }
         current = split_groups
         surfaces, adjacency = _fit_all_groups(
-            vertices, current, circles, tol_mm, prior
+            vertices, current, circles, tol_mm, prior, fit_cache=fit_cache
         )
 
     for index, group in enumerate(current):
         if surfaces[index] is not None:
             continue
         axes = _neighbor_axes(adjacency[index], surfaces)
-        surfaces[index] = _fit_curved_ladder(vertices, group, axes, tol_mm)
+        ladder_key = (id(group), tuple(axes))
+        if fit_cache is not None and ladder_key in fit_cache.curved_ladder:
+            surfaces[index] = fit_cache.curved_ladder[ladder_key]
+        else:
+            fitted_curved = _fit_curved_ladder(vertices, group, axes, tol_mm)
+            if fit_cache is not None:
+                fit_cache.keep_group(group)
+                fit_cache.curved_ladder[ladder_key] = fitted_curved
+            surfaces[index] = fitted_curved
         if surfaces[index] is not None or rule1_only:
             continue
         surfaces[index] = fit_revolution_group(
@@ -6498,6 +6722,11 @@ def refine_face_groups(
     if decoded_surfaces:
         if dense_budget is None:
             dense_budget = [BSPLINE_DENSE_RETRY_BUDGET]
+        match_cache = (
+            stage_cache.get_decoded_cache(decoded_surfaces, tol_mm)  # type: ignore[arg-type]
+            if stage_cache is not None
+            else DecodedSurfaceCache(tuple(decoded_surfaces), tol_mm)  # type: ignore[arg-type]
+        )
         for index, group in enumerate(current):
             if surfaces[index] is not None:
                 continue
@@ -6507,6 +6736,7 @@ def refine_face_groups(
                 decoded_surfaces,
                 tol_mm=tol_mm,
                 dense_budget=dense_budget,
+                match_cache=match_cache,
             )
 
     if merge_cosurface:

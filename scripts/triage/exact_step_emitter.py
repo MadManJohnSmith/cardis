@@ -73,6 +73,7 @@ from catpart.brep.framed_solid import framed_solid_step
 from catpart.brep.framed_sweeps import stored_sweep_surfaces
 from catpart.brep.shell_closure import close_shells
 from catpart.brep.sliver_absorb import absorb_slivers, sliver_reasons
+from catpart.brep.spatial_index import PartStageCache
 from catpart.brep.store_face_fallback import fit_unfitted_from_store
 from catpart.brep.stored_extrusions import read_stored_extrusions
 from catpart.brep.stored_revolutions import read_stored_revolutions
@@ -407,6 +408,7 @@ def _emit_from_groups(
     e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ()),
     repair_facets: bool = False,
     patches_first: bool = False,
+    stage_cache: PartStageCache | None = None,
 ) -> tuple[ExactStepExport, list[Triangle]]:
     """Fit, re-index and render already-exported mesh geometry.
 
@@ -448,7 +450,33 @@ def _emit_from_groups(
     records.  The metadata says how many regions of the part are facets on one
     of them (``facet_pieces``), and ``repair_facets`` makes one face of each.
     """
-    decoded = tuple(decoded_surfaces)
+    decoded = (
+        decoded_surfaces
+        if isinstance(decoded_surfaces, tuple)
+        else tuple(decoded_surfaces)
+    )
+    cache = stage_cache if stage_cache is not None else PartStageCache()
+
+    def _cached_shell_closure(
+        verts: Sequence[Sequence[float]],
+        tris: Sequence[Sequence[int]],
+        grps: Sequence[FaceGroup],
+        *,
+        enabled: bool,
+        allow_caps: bool,
+    ) -> tuple[list[Point], list[Triangle], tuple[FaceGroup, ...], dict[str, Any]]:
+        closure_key = (id(verts), id(tris), id(grps), bool(enabled), bool(allow_caps))
+        cached = cache.closures.get(closure_key)
+        if cached is not None:
+            cv, ct, cg, cinfo = cached
+            return cv, ct, cg, dict(cinfo)
+        cv, ct, cg, cinfo = _apply_shell_closure(
+            verts, tris, grps, enabled=enabled, planar_caps=allow_caps
+        )
+        cache._refs.extend((verts, tris, grps))
+        cache.closures[closure_key] = (cv, ct, cg, dict(cinfo))
+        return cv, ct, cg, cinfo
+
     budget = (
         FIT_BUDGET_TRIANGLES
         if fit_budget_triangles is None
@@ -483,12 +511,12 @@ def _emit_from_groups(
     first_detail = ""
     first_triangles: list[Triangle] | None = None
     for attempt_index, attempt_planar_caps in enumerate(cap_attempts):
-        vertices, triangles, groups, closure = _apply_shell_closure(
+        vertices, triangles, groups, closure = _cached_shell_closure(
             vertices,
             triangles,
             groups,
             enabled=shell_closure,
-            planar_caps=attempt_planar_caps,
+            allow_caps=attempt_planar_caps,
         )
         base: dict[str, Any] = {
             "vertex_count": len(vertices),
@@ -524,23 +552,42 @@ def _emit_from_groups(
         final_triangles = [
             tuple(int(index) for index in triangle) for triangle in triangles
         ]
+        refine_key = (
+            id(vertices),
+            id(groups),
+            id(stored_surfaces),
+            bool(patches_first),
+            bool(merge_cosurface),
+            tol_mm,
+            id(decoded),
+        )
         try:
-            refined, fitted, stored_count = refine_with_stored_surfaces(
-                vertices,
-                groups,
-                stored_surfaces,
-                refine_face_groups,
-                decoded_surfaces=decoded,
-                tol_mm=tol_mm,
-                patches_first=patches_first,
-                merge_cosurface=merge_cosurface,
-                rule1_only=True,
-            )
+            cached_refine = cache.refined_caches.get(refine_key)
+            if cached_refine is not None:
+                if isinstance(cached_refine, TwoPatches):
+                    raise cached_refine
+                refined, cached_fitted, stored_count = cached_refine
+                fitted = dict(cached_fitted)
+            else:
+                refined, fitted, stored_count = refine_with_stored_surfaces(
+                    vertices,
+                    groups,
+                    stored_surfaces,
+                    refine_face_groups,
+                    decoded_surfaces=decoded,
+                    tol_mm=tol_mm,
+                    patches_first=patches_first,
+                    merge_cosurface=merge_cosurface,
+                    rule1_only=True,
+                    stage_cache=cache,
+                )
+                cache.refined_caches[refine_key] = (refined, dict(fitted), stored_count)
         except TimeoutError:
             # The runner's per-part cap (cp-07c) must stay a timeout row, not
             # be folded into the structured refusal taxonomy by this catch.
             raise
         except TwoPatches as exc:
+            cache.refined_caches[refine_key] = exc
             # Before the steps below, which give a face without a surface a fitted one.
             return _refusal("unfitted-faces", {**base, "detail": str(exc)}), final_triangles
         except Exception as exc:  # noqa: BLE001 - a fit defect is a refusal, not a crash
@@ -677,8 +724,8 @@ def _emit_from_groups(
         if export.refusal is None and not export.step_text:
             return _refusal("render-failed:empty-step-text", base), final_triangles
         if extraction.excluded and export.refusal is None and attempt_index + 1 < len(cap_attempts):
-            capped_vertices, capped_triangles, capped_groups, closure = _apply_shell_closure(
-                vertices, triangles, groups, enabled=True, planar_caps=True
+            capped_vertices, capped_triangles, capped_groups, closure = _cached_shell_closure(
+                vertices, triangles, groups, enabled=True, allow_caps=True
             )
             if closure.get("shell_closure_planar_caps"):
                 capped, capped_triangles = _emit_from_groups(
@@ -700,6 +747,7 @@ def _emit_from_groups(
                     e5_surfaces=e5_surfaces,
                     repair_facets=repair_facets,
                     patches_first=patches_first,
+                    stage_cache=cache,
                 )
                 if capped.refusal is None:
                     return (
@@ -845,6 +893,8 @@ def emit_exact_step(
         if data is not None:
             data.close()
 
+    stage_cache = PartStageCache()
+
     def emit_once(**options: Any) -> tuple[ExactStepExport, list[Triangle]]:
         with keep_tangent_edges(options.get("patches_first", False)):
             return _emit_from_groups(**options)
@@ -867,6 +917,7 @@ def emit_exact_step(
         store_circles=store_circles,
         store_circle_index=store_circle_index,
         e5_surfaces=e5_surfaces,
+        stage_cache=stage_cache,
     )
     retry: dict[str, Any] = {}
     export, triangle_list = emit()
