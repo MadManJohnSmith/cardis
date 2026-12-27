@@ -246,11 +246,17 @@ def _resolve_validate_mode(validate_module: Any) -> tuple[Any, bool]:
     return module, delegate
 
 
-def _default_validator_factory(occ_python: Path, validate_module: Any) -> Callable[[], Any]:
+def _default_validator_factory(
+    occ_python: Path,
+    validate_module: Any,
+    worker_timeout_s: float = 60.0,
+) -> Callable[[], Any]:
     """Real-run factory: cp-00's PersistentOCCTValidator, or fail fast."""
     if validate_module is not None and hasattr(validate_module, "PersistentOCCTValidator"):
         occ = str(occ_python)
-        return lambda: validate_module.PersistentOCCTValidator(occ_python=occ)
+        return lambda: validate_module.PersistentOCCTValidator(
+            occ_python=occ, timeout_s=worker_timeout_s
+        )
     raise UsageError(
         "no OCCT validator available: scripts/triage/exact_step_validate.py "
         "(cp-00) is not importable in this tree, so a real corpus run would "
@@ -517,11 +523,18 @@ def _fallback_metric(
         return {**base, "ok": False, "validate_ms": validate_ms,
                 "refusal": "validator: worker response is not a dict"}
     if response.get("error"):
+        error_text = str(response["error"])
+        refusal = (
+            error_text
+            if error_text.startswith(("worker_timeout", "worker_crash"))
+            else f"worker: {error_text}"
+        )
         return {
             **base,
             "ok": False,
             "validate_ms": validate_ms,
-            "refusal": f"worker: {response['error']}",
+            "refusal": refusal,
+            "worker_rss_mb": _json_num(response.get("worker_rss_mb")),
         }
 
     n_solids = int(response.get("n_solids") or 0)
@@ -660,6 +673,8 @@ def _delegate_metric(
     validation = validate_module.validate_exact_step(validator, str(step_path), **kwargs)
     metric = _metric_from_solid_validation(validation)
     metric.update(_brepcheck_row_fields(diagnostics))
+    if diagnostics.get("worker_rss_mb") is not None:
+        metric["worker_rss_mb"] = _json_num(diagnostics["worker_rss_mb"])
     return metric
 
 
@@ -838,7 +853,9 @@ def _process_part(
         if metric.get("validate_ms") is not None
         else None
     )
-    rss = _read_worker_rss_mb(validator)
+    rss = _json_num(metric.get("worker_rss_mb"))
+    if rss is None:
+        rss = _read_worker_rss_mb(validator)
     row["rss_mb"] = round(rss, 1) if rss is not None else None
     return row
 
@@ -928,6 +945,7 @@ class CorpusRunConfig:
     batch_size: int = 25
     workers: int = 1
     part_timeout_s: float | None = 300.0
+    worker_timeout_s: float = 60.0
     emitter_spec: str | None = None
     emitter: Callable[[Path], Any] | None = None
     validator_factory: Callable[[], Any] | None = None
@@ -948,6 +966,8 @@ def run_corpus(cfg: CorpusRunConfig) -> dict[str, Any]:
         raise UsageError(f"--batch-size must be >= 1, got {cfg.batch_size}")
     if cfg.part_timeout_s is not None and cfg.part_timeout_s < 0:
         raise UsageError(f"--part-timeout-s must be >= 0, got {cfg.part_timeout_s}")
+    if cfg.worker_timeout_s <= 0:
+        raise UsageError(f"--worker-timeout-s must be > 0, got {cfg.worker_timeout_s}")
     if cfg.out_jsonl is None:
         raise UsageError("--out-jsonl is required (streaming rows need a sink)")
     if not cfg.manifest.is_file():
@@ -970,7 +990,9 @@ def run_corpus(cfg: CorpusRunConfig) -> dict[str, Any]:
     if cfg.validator_factory is not None:
         validator_factory = cfg.validator_factory
     else:
-        validator_factory = _default_validator_factory(cfg.occ_python, validate_module)
+        validator_factory = _default_validator_factory(
+            cfg.occ_python, validate_module, cfg.worker_timeout_s
+        )
 
     wall_started = time.perf_counter()
     processed = 0
@@ -1054,7 +1076,7 @@ def _primary_cause(row: dict[str, Any]) -> str:
         text = str(refusal)
         if text.startswith("read failed"):
             return "read_failed"
-        for prefix in ("rule1", "rule2", "rule3", "worker"):
+        for prefix in ("rule1", "rule2", "rule3", "worker_timeout", "worker_crash", "worker"):
             if text.startswith(prefix):
                 return prefix
         return text
@@ -1119,6 +1141,7 @@ def _aggregate(cfg: CorpusRunConfig, wall_s: float) -> dict[str, Any]:
             "batch_size": cfg.batch_size,
             "resume": cfg.resume,
             "part_timeout_s": cfg.part_timeout_s,
+            "worker_timeout_s": cfg.worker_timeout_s,
         },
     }
 
@@ -1527,6 +1550,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="per-part emitter wall-clock cap in seconds (0 disables; default 300)",
     )
     parser.add_argument(
+        "--worker-timeout-s",
+        type=float,
+        default=60.0,
+        help="per-part OCCT worker timeout in seconds (default 60)",
+    )
+    parser.add_argument(
         "--emitter",
         default=None,
         help="MODULE:FUNC returning ExactStepExport or (export, vertices, triangles)",
@@ -1550,6 +1579,7 @@ def _config_from_args(args: argparse.Namespace) -> CorpusRunConfig:
         batch_size=args.batch_size,
         workers=args.workers,
         part_timeout_s=args.part_timeout_s if args.part_timeout_s != 0 else None,
+        worker_timeout_s=args.worker_timeout_s,
         emitter_spec=args.emitter,
     )
 

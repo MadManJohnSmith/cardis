@@ -24,6 +24,7 @@ import random
 import subprocess
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -114,6 +115,130 @@ def test_dedupe_vertex_coords_empty_and_invalid_length() -> None:
     assert esv._dedupe_vertex_coords([]) == []
     with pytest.raises(IndexError):
         esv._dedupe_vertex_coords([[0.0, 0.0, 0.0], [1.0]])
+
+
+def test_surface_lower_bound_cone_conservative() -> None:
+    """Closed-form cone lower bound is zero on the cone and <= true distance."""
+    theta = math.radians(30.0)
+    cos_t, sin_t = math.cos(theta), math.sin(theta)
+    params = (0.0, 0.0, 0.0, 0.0, 0.0, 1.0, cos_t, sin_t)
+    # Points on both nappes have 0 distance.
+    for z in (-10.0, 0.0, 5.0, 12.0):
+        r = abs(z) * math.tan(theta)
+        assert esv._surface_lower_bound(5, params, (r, 0.0, z)) == pytest.approx(0.0, abs=1e-12)
+        assert esv._surface_lower_bound(5, params, (0.0, -r, z)) == pytest.approx(0.0, abs=1e-12)
+    # Point on the axis at z=10 has perpendicular distance 10 * sin(theta).
+    assert esv._surface_lower_bound(5, params, (0.0, 0.0, 10.0)) == pytest.approx(10.0 * sin_t)
+    # Point in z=0 plane at r=10 has perpendicular distance 10 * cos(theta).
+    assert esv._surface_lower_bound(5, params, (10.0, 0.0, 0.0)) == pytest.approx(10.0 * cos_t)
+
+
+def _make_stub_probe(
+    box: tuple[float, float, float, float, float, float],
+    *,
+    cost: int = 4,
+    kind: int = 0,
+    params: tuple[float, ...] = (),
+) -> object:
+    return esv._FaceProbe(
+        face=None,
+        box=box,
+        kind=kind,
+        params=params,
+        edges=[None] * cost,
+        edge_boxes=[],
+        accel=None,
+        surface_analysis=None,
+        uv_bounds=(0.0, 0.0, 0.0, 0.0),
+        tolerance=1e-7,
+    )
+
+
+def test_bvh_matches_bruteforce_random_and_degenerate_coplanar() -> None:
+    """BVH returns identical nearest-face distances and tie-break order as brute force."""
+    rng = random.Random(939)
+    probes = []
+    # 120 random 3D boxes with varying costs
+    for _ in range(120):
+        x0 = rng.uniform(-50.0, 50.0)
+        y0 = rng.uniform(-50.0, 50.0)
+        z0 = rng.uniform(-50.0, 50.0)
+        box = (x0, y0, z0, x0 + rng.uniform(0.1, 8.0), y0 + rng.uniform(0.1, 8.0), z0 + rng.uniform(0.1, 8.0))
+        probes.append(_make_stub_probe(box, cost=rng.choice([3, 4, 8, 16])))
+    # 30 degenerate coplanar/identical-centroid boxes on z = 0
+    for idx in range(30):
+        half = 1.0 + (idx % 5) * 0.5
+        box = (-half, -half, 0.0, half, half, 0.0)
+        probes.append(_make_stub_probe(box, cost=(idx % 7) + 1))
+
+    bvh = esv._FaceBVH(probes)
+    queries = [
+        (rng.uniform(-60.0, 60.0), rng.uniform(-60.0, 60.0), rng.uniform(-60.0, 60.0))
+        for _ in range(80)
+    ] + [(0.0, 0.0, 0.0), (0.0, 0.0, 1e-4), (0.25, -0.25, 0.0)]
+
+    for point in queries:
+        # Reference brute-force scan with identical (lower_bound, cost) order
+        lbs = [p.lower_bound(point) for p in probes]
+        order = sorted(range(len(probes)), key=lambda i: (lbs[i], probes[i].cost, i))
+        brute_best = math.inf
+        brute_first_eval: list[int] = []
+        for idx in order:
+            if lbs[idx] >= brute_best:
+                break
+            brute_first_eval.append(idx)
+            d = esv._point_to_aabb_lower_bound(point, probes[idx].box)
+            if d < brute_best:
+                brute_best = d
+                if brute_best == 0.0:
+                    break
+
+        bvh_eval: list[int] = []
+        probe_to_idx = {id(p): i for i, p in enumerate(probes)}
+
+        def eval_probe(probe, best, stop_at):
+            bvh_eval.append(probe_to_idx[id(probe)])
+            return esv._point_to_aabb_lower_bound(point, probe.box)
+
+        bvh_best = bvh.query_distance(point, eval_probe, stop_at=0.0)
+        assert bvh_best == pytest.approx(brute_best, abs=1e-12)
+        assert bvh_eval[0] == brute_first_eval[0]
+
+
+def test_bvh_high_face_count_synthetic_benchmark_under_2s() -> None:
+    """25,154-face, 13,599-vertex synthetic benchmark completes in < 2.0s."""
+    n_faces = 25_154
+    n_vertices = 13_599
+    side = int(round(n_faces ** (1.0 / 3.0))) + 1
+    probes = []
+    for idx in range(n_faces):
+        ix = idx % side
+        iy = (idx // side) % side
+        iz = idx // (side * side)
+        x0, y0, z0 = ix * 2.0, iy * 2.0, iz * 2.0
+        box = (x0, y0, z0, x0 + 1.0, y0 + 1.0, z0 + 1e-6)
+        probes.append(
+            _make_stub_probe(box, cost=4, kind=1, params=(x0, y0, z0, 0.0, 0.0, 1.0))
+        )
+    vertices = []
+    for idx in range(n_vertices):
+        b = probes[(idx * 7) % n_faces].box
+        vertices.append((0.5 * (b[0] + b[3]), 0.5 * (b[1] + b[4]), b[2] + 1e-5))
+
+    started = time.perf_counter()
+    bvh = esv._FaceBVH(probes)
+    worst = 0.0
+    for coord in vertices:
+        dist = bvh.query_distance(
+            coord,
+            lambda probe, best, stop_at: esv._point_to_aabb_lower_bound(coord, probe.box),
+            stop_at=worst,
+        )
+        if dist > worst:
+            worst = dist
+    elapsed = time.perf_counter() - started
+    assert worst == pytest.approx(9e-6, abs=1e-9)
+    assert elapsed < 2.0, f"25,154-face x 13,599-vertex BVH benchmark took {elapsed:.3f}s"
 
 
 # ---------------------------------------------------------------------------
@@ -260,6 +385,21 @@ _OCCT_CASES = textwrap.dedent(
         return maker.Face()
 
 
+    def multipatch_bspline_face():
+        poles = Array2_gp_Pnt(1, 8, 1, 8)
+        for row in range(1, 9):
+            for col in range(1, 9):
+                x = float(col - 1) * 10.0
+                y = float(row - 1) * 10.0
+                z = 3.0 * math.sin(col * 0.7) * math.cos(row * 0.6)
+                poles.SetValue(row, col, gp_Pnt(x, y, z))
+        surface = GeomAPI_PointsToBSplineSurface(poles).Surface()
+        maker = BRepBuilderAPI_MakeFace(surface, 1e-7)
+        if not maker.IsDone():
+            raise RuntimeError("multi-patch B-spline face construction failed")
+        return maker.Face(), surface
+
+
     def cylinder_with_holes():
         shape = BRepPrimAPI_MakeCylinder(10.0, 20.0).Shape()
         for index in range(3):
@@ -319,6 +459,33 @@ _OCCT_CASES = textwrap.dedent(
 
     spline = bspline_face()
     cases.append(check("bspline_face", bbox_grid(spline, n=5), [spline]))
+
+    mp_face, mp_surf = multipatch_bspline_face()
+    mp_probes = module._prepare_face_probes([mp_face])
+    if not mp_probes or not mp_probes[0].bspline_patches:
+        raise RuntimeError("multi-patch B-spline acceleration did not activate")
+    u0, u1, v0, v1 = mp_probes[0].uv_bounds
+    mp_vertices = bbox_grid(mp_face, n=4)
+    for iu in range(1, 6):
+        for iv in range(1, 6):
+            p = mp_surf.Value(u0 + (u1 - u0) * iu / 6.0, v0 + (v1 - v0) * iv / 6.0)
+            mp_vertices.append([p.X(), p.Y(), p.Z() + 0.0005])
+    cases.append(check("multipatch_bspline", mp_vertices, [mp_face]))
+
+    # Displaced vertices near the 1e-3 mm Rule 3 threshold on B-spline.
+    p_mid = mp_surf.Value(0.5 * (u0 + u1), 0.5 * (v0 + v1))
+    for label, delta in (
+        ("bspline_near_threshold_below", 0.0009),
+        ("bspline_near_threshold_above", 0.0012),
+    ):
+        verts = [[p_mid.X(), p_mid.Y(), p_mid.Z() + delta]]
+        cases.append(check(label, verts, [mp_face]))
+
+    # Verify cone analytic kind=5 and curved low-edge acceleration activate.
+    cone_faces = faces_of(BRepPrimAPI_MakeCone(8.0, 3.0, 15.0).Shape())
+    cone_probes = module._prepare_face_probes(cone_faces)
+    if not any(p.kind == 5 and p.accel is not None for p in cone_probes):
+        raise RuntimeError("cone analytic + accel did not activate")
 
     # Faces of more than half a turn that start late in the turn (#1242): the
     # points inside them were measured to the edge of the face.  The fast way
@@ -386,6 +553,9 @@ def test_fast_distance_matches_naive_reference() -> None:
         "sphere",
         "torus",
         "bspline_face",
+        "multipatch_bspline",
+        "bspline_near_threshold_below",
+        "bspline_near_threshold_above",
         "wide_cylinder",
         "wide_cone",
         "wide_sphere",

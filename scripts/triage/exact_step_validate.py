@@ -54,6 +54,7 @@ remains the validity authority.
 from __future__ import annotations
 
 import argparse
+import heapq
 import json
 import math
 import os
@@ -484,12 +485,20 @@ _ACCEL_AMBIG_MM = 1e-5
 #: Untrimmed-face coverage self-test tolerance (mm).
 _ACCEL_COVER_TOL_MM = 1e-5
 
-#: Only faces with at least this many trim edges get the fast path.
-_MIN_ACCEL_EDGES = 12
+#: Only analytic curved faces with at least this many trim edges get the
+#: untrimmed-face fast path (gated by :func:`_validate_accel`).
+_MIN_ACCEL_EDGES = 2
 
-#: Upper bound on the (vertices x faces) work spent ordering vertices by
-#: their best lower bound.  Above this budget vertices keep input order.
-_WORST_FIRST_BUDGET = 5_000_000
+#: B-spline UV grid bounds for conservative sub-patch AABB partitioning.
+_BSPLINE_MIN_GRID = 4
+_BSPLINE_MAX_GRID = 8
+
+#: Maximum probes per leaf in the face AABB BVH.
+_BVH_LEAF_SIZE = 4
+
+#: Number of evenly spaced vertices evaluated first so ``worst`` rises
+#: near the global maximum before scanning the remaining vertices.
+_WARMUP_VERTEX_COUNT = 32
 
 
 def _dedupe_vertex_coords(
@@ -537,7 +546,7 @@ def _surface_lower_bound(
 
     The trimmed face is a subset of the primitive surface, so this is a
     conservative lower bound.  ``kind``: ``1`` plane, ``2`` cylinder,
-    ``3`` sphere, ``4`` torus (``0`` means "no closed form").
+    ``3`` sphere, ``4`` torus, ``5`` cone (``0`` means "no closed form").
     """
     x, y, z = point
     if kind == 1:  # plane through (ox, oy, oz) with unit normal (nx, ny, nz)
@@ -562,6 +571,13 @@ def _surface_lower_bound(
         radial = math.sqrt(radial2) if radial2 > 0.0 else 0.0
         dr = radial - major
         return abs(math.sqrt(dr * dr + axial * axial) - minor)
+    if kind == 5:  # cone: apex + unit axis + cos(semi_angle), sin(semi_angle)
+        ax, ay, az, dx, dy, dz, cos_theta, sin_theta = params
+        vx, vy, vz = x - ax, y - ay, z - az
+        axial = vx * dx + vy * dy + vz * dz
+        radial2 = vx * vx + vy * vy + vz * vz - axial * axial
+        radial = math.sqrt(radial2) if radial2 > 0.0 else 0.0
+        return abs(radial * cos_theta - abs(axial) * sin_theta)
     return 0.0
 
 
@@ -569,6 +585,7 @@ def _surface_analytic(face: Any) -> tuple[int, tuple[float, ...]]:
     """Closed-form parameters for the face's underlying primitive."""
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.GeomAbs import (
+        GeomAbs_Cone,
         GeomAbs_Cylinder,
         GeomAbs_Plane,
         GeomAbs_Sphere,
@@ -618,6 +635,19 @@ def _surface_analytic(face: Any) -> tuple[int, tuple[float, ...]]:
                 torus.MajorRadius(), torus.MinorRadius(),
             ),
         )
+    if surface_type == GeomAbs_Cone:
+        cone = adaptor.Cone()
+        semi_angle = abs(cone.SemiAngle())
+        if 0.0 < semi_angle < math.pi * 0.5:
+            apex = cone.Apex()
+            direction = cone.Axis().Direction()
+            cone_params = (
+                apex.X(), apex.Y(), apex.Z(),
+                direction.X(), direction.Y(), direction.Z(),
+                math.cos(semi_angle), math.sin(semi_angle),
+            )
+            if all(math.isfinite(value) for value in cone_params):
+                return (5, cone_params)
     return (0, ())
 
 
@@ -648,11 +678,12 @@ def _into_range(value: float, first: float, last: float, period: float) -> float
 
 
 class _FaceProbe:
-    """Per-face bounds plus optional exact untrimmed-face accelerator."""
+    """Per-face bounds plus optional exact untrimmed/B-spline accelerator."""
 
     __slots__ = (
         "face", "box", "kind", "params", "cost", "edges", "edge_boxes",
         "accel", "surface_analysis", "uv_bounds", "tolerance",
+        "bspline_patches",
     )
 
     def __init__(
@@ -667,6 +698,10 @@ class _FaceProbe:
         surface_analysis: Any | None,
         uv_bounds: tuple[float, float, float, float],
         tolerance: float,
+        bspline_patches: tuple[
+            tuple[float, float, float, float, tuple[float, float, float, float, float, float]],
+            ...,
+        ] = (),
     ) -> None:
         self.face = face
         self.box = box
@@ -679,6 +714,7 @@ class _FaceProbe:
         self.surface_analysis = surface_analysis
         self.uv_bounds = uv_bounds
         self.tolerance = tolerance
+        self.bspline_patches = bspline_patches
 
     def lower_bound(self, point: tuple[float, float, float]) -> float:
         lower = _point_to_aabb_lower_bound(point, self.box) - _BND_BOX_SAFETY_MM
@@ -686,15 +722,24 @@ class _FaceProbe:
             analytic = _surface_lower_bound(self.kind, self.params, point) - 1e-9
             if analytic > lower:
                 lower = analytic
+        elif self.bspline_patches:
+            sub_min = math.inf
+            for _ua, _ub, _va, _vb, sub_box in self.bspline_patches:
+                d = _point_to_aabb_lower_bound(point, sub_box)
+                if d < sub_min:
+                    sub_min = d
+                    if sub_min == 0.0:
+                        break
+            sub_lower = sub_min - _BND_BOX_SAFETY_MM
+            if sub_lower > lower:
+                lower = sub_lower
         return lower if lower > 0.0 else 0.0
 
-    def _classified_inside(self, point: Any) -> bool:
+    def _classified_inside_uv(self, u: float, v: float) -> bool:
         from OCP.BRepClass import BRepClass_FaceClassifier
         from OCP.gp import gp_Pnt2d
         from OCP.TopAbs import TopAbs_IN
 
-        uv = self.surface_analysis.ValueOfUV(point, self.tolerance)
-        u, v = uv.X(), uv.Y()
         surface = self.surface_analysis.Surface()
         u0, u1, v0, v1 = self.uv_bounds
         if surface.IsUPeriodic() and surface.UPeriod() > 0.0:
@@ -705,6 +750,10 @@ class _FaceProbe:
             self.face, gp_Pnt2d(u, v), self.tolerance, True
         )
         return classifier.State() == TopAbs_IN
+
+    def _classified_inside(self, point: Any) -> bool:
+        uv = self.surface_analysis.ValueOfUV(point, self.tolerance)
+        return self._classified_inside_uv(uv.X(), uv.Y())
 
     def _near_boundary(self, point: Any) -> bool:
         """True when ``point`` is on/within the ambiguity band of the trim."""
@@ -752,10 +801,106 @@ class _FaceProbe:
             raise RuntimeError("DistShapeShape not done")
         return distance.Value()
 
-    def face_distance(self, vertex: Any, point, best: float) -> float:
+    def _bspline_project(
+        self,
+        point: tuple[float, float, float],
+        u_init: float,
+        v_init: float,
+    ) -> tuple[float, float, Any, float] | None:
+        """Project ``point`` onto the B-spline surface from a UV seed."""
+        from OCP.gp import gp_Pnt, gp_Pnt2d
+
+        if self.surface_analysis is None:
+            return None
+        surface = self.surface_analysis.Surface()
+        pnt = gp_Pnt(*point)
+        uv = self.surface_analysis.NextValueOfUV(
+            gp_Pnt2d(u_init, v_init), pnt, self.tolerance
+        )
+        u, v = uv.X(), uv.Y()
+        if not (math.isfinite(u) and math.isfinite(v)):
+            return None
+        u0, u1, v0, v1 = self.uv_bounds
+        if surface.IsUPeriodic() and surface.UPeriod() > 0.0:
+            u = _into_range(u, u0, u1, surface.UPeriod())
+        if surface.IsVPeriodic() and surface.VPeriod() > 0.0:
+            v = _into_range(v, v0, v1, surface.VPeriod())
+        tol_uv = max(self.tolerance, 1e-7)
+        if u < u0 - tol_uv or u > u1 + tol_uv or v < v0 - tol_uv or v > v1 + tol_uv:
+            return None
+        u = min(max(u, u0), u1)
+        v = min(max(v, v0), v1)
+        closest = surface.Value(u, v)
+        dist = math.dist(point, (closest.X(), closest.Y(), closest.Z()))
+        if not math.isfinite(dist):
+            return None
+        return (u, v, closest, dist)
+
+    def _near_periodic_seam(self, u: float, v: float) -> bool:
+        surface = self.surface_analysis.Surface()
+        u0, u1, v0, v1 = self.uv_bounds
+        if surface.IsUPeriodic() and min(abs(u - u0), abs(u - u1)) <= _ACCEL_AMBIG_MM:
+            return True
+        if surface.IsVPeriodic() and min(abs(v - v0), abs(v - v1)) <= _ACCEL_AMBIG_MM:
+            return True
+        return False
+
+    def _bspline_face_distance(
+        self,
+        vertex: Any,
+        point: tuple[float, float, float],
+        best: float,
+        stop_at: float,
+    ) -> float:
+        """Exact B-spline face distance using sub-patch AABBs + projection.
+
+        Any verified point on the trimmed face (strictly interior via
+        ``BRepClass_FaceClassifier`` and away from trim/seam, or on a trim
+        edge) gives an exact upper bound ``true_dist <= d``.  When
+        ``d <= stop_at`` or ``d <= 1e-10`` that bound is exact for Rule 3;
+        otherwise we fall back to authoritative ``BRepExtrema_DistShapeShape``
+        so no distance is ever approximated.
+        """
+        candidates: list[tuple[float, float, float, float, float]] = []
+        for ua, ub, va, vb, sub_box in self.bspline_patches:
+            sub_lb = _point_to_aabb_lower_bound(point, sub_box) - _BND_BOX_SAFETY_MM
+            if sub_lb < best:
+                candidates.append((sub_lb if sub_lb > 0.0 else 0.0, ua, ub, va, vb))
+        if not candidates:
+            return best
+        candidates.sort(key=lambda item: item[0])
+        threshold = stop_at if stop_at > 1e-10 else 1e-10
+
+        # Try seeded projection on the nearest candidate sub-patch(es).
+        for sub_lb, ua, ub, va, vb in candidates[:2]:
+            if sub_lb > threshold:
+                break
+            projected = self._bspline_project(point, 0.5 * (ua + ub), 0.5 * (va + vb))
+            if projected is None:
+                continue
+            u, v, closest, dist = projected
+            if dist <= threshold and not self._near_periodic_seam(u, v):
+                if self._classified_inside_uv(u, v) and not self._near_boundary(closest):
+                    return dist
+
+        # Trim edges are subsets of the face: any edge distance <= threshold
+        # proves dist(vertex, face) <= threshold without running global extrema.
+        if self.edges and candidates[0][0] <= threshold:
+            edge_cap = min(best, threshold + 1e-12)
+            boundary = self._boundary_distance(vertex, point, edge_cap)
+            if boundary <= threshold:
+                return boundary
+
+        return self._authoritative(vertex)
+
+    def face_distance(
+        self, vertex: Any, point, best: float, stop_at: float = 0.0
+    ) -> float:
         """Exact distance from ``vertex`` to this face, or ``best`` if pruned."""
         from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 
+        if self.bspline_patches and self.surface_analysis is not None:
+            return self._bspline_face_distance(vertex, point, best, stop_at)
         if self.accel is not None:
             accelerant = BRepExtrema_DistShapeShape(vertex, self.accel)
             if not accelerant.IsDone():
@@ -891,8 +1036,374 @@ def _validate_accel(probe: _FaceProbe) -> bool:
         return False
 
 
+def _build_bspline_patches(
+    face: Any,
+    uv_bounds: tuple[float, float, float, float],
+    tolerance: float,
+) -> tuple[
+    tuple[float, float, float, float, tuple[float, float, float, float, float, float]],
+    ...,
+]:
+    """Partition a B-spline face's UV domain into conservative AABB sub-patches."""
+    from OCP.Bnd import Bnd_Box
+    from OCP.BndLib import BndLib_AddSurface
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_BSplineSurface
+    from OCP.GeomAdaptor import GeomAdaptor_Surface
+
+    try:
+        adaptor = BRepAdaptor_Surface(face, True)
+        if adaptor.GetType() != GeomAbs_BSplineSurface:
+            return ()
+        u0, u1, v0, v1 = uv_bounds
+        if not all(math.isfinite(value) for value in (u0, u1, v0, v1)):
+            return ()
+        if u1 <= u0 or v1 <= v0:
+            return ()
+        surface = BRep_Tool.Surface_s(face)
+        if surface.IsUPeriodic() and surface.UPeriod() > 0.0:
+            if u1 - u0 > surface.UPeriod() + _ACCEL_COVER_TOL_MM:
+                return ()
+        if surface.IsVPeriodic() and surface.VPeriod() > 0.0:
+            if v1 - v0 > surface.VPeriod() + _ACCEL_COVER_TOL_MM:
+                return ()
+
+        bspline = adaptor.BSpline()
+        nu = min(max(bspline.NbUKnots(), _BSPLINE_MIN_GRID), _BSPLINE_MAX_GRID)
+        nv = min(max(bspline.NbVKnots(), _BSPLINE_MIN_GRID), _BSPLINE_MAX_GRID)
+        surf_adaptor = GeomAdaptor_Surface(surface)
+        box_tol = max(tolerance, 1e-6)
+        patches: list[
+            tuple[float, float, float, float, tuple[float, float, float, float, float, float]]
+        ] = []
+        du = (u1 - u0) / nu
+        dv = (v1 - v0) / nv
+        for iu in range(nu):
+            ua = u0 + du * iu
+            ub = u1 if iu == nu - 1 else u0 + du * (iu + 1)
+            for iv in range(nv):
+                va = v0 + dv * iv
+                vb = v1 if iv == nv - 1 else v0 + dv * (iv + 1)
+                sub_box = Bnd_Box()
+                BndLib_AddSurface.Add_s(surf_adaptor, ua, ub, va, vb, box_tol, sub_box)
+                if sub_box.IsVoid():
+                    return ()
+                bounds = (
+                    sub_box.GetXMin(), sub_box.GetYMin(), sub_box.GetZMin(),
+                    sub_box.GetXMax(), sub_box.GetYMax(), sub_box.GetZMax(),
+                )
+                if not all(math.isfinite(value) for value in bounds):
+                    return ()
+                patches.append((ua, ub, va, vb, bounds))
+        return tuple(patches)
+    except Exception:  # noqa: BLE001 - acceleration is optional
+        return ()
+
+
+def _validate_bspline_accel(probe: _FaceProbe) -> bool:
+    """Empirically pin B-spline sub-patch acceleration to the authoritative query."""
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+
+    if not probe.bspline_patches or probe.surface_analysis is None:
+        return False
+    try:
+        # Coverage check: sampled trim-edge points must lie inside the union
+        # of sub-patch AABBs (within _ACCEL_COVER_TOL_MM).
+        samples: list[Any] = []
+        if probe.edges:
+            step = max(len(probe.edges) // 4, 1)
+            for edge in probe.edges[::step]:
+                samples.extend(_sample_edge_points(edge))
+                if len(samples) >= 12:
+                    break
+        for sample in samples:
+            pnt = BRep_Tool.Pnt_s(sample)
+            coord = (pnt.X(), pnt.Y(), pnt.Z())
+            min_sub = min(
+                _point_to_aabb_lower_bound(coord, sub_box)
+                for _ua, _ub, _va, _vb, sub_box in probe.bspline_patches
+            )
+            if min_sub > _ACCEL_COVER_TOL_MM:
+                return False
+
+        # Interior self-test: verify seeded projection + face classification
+        # agrees with authoritative BRepExtrema_DistShapeShape within 1e-9 mm.
+        u0, u1, v0, v1 = probe.uv_bounds
+        surface = probe.surface_analysis.Surface()
+        checked = 0
+        for fu, fv in ((0.5, 0.5), (0.25, 0.75), (0.75, 0.25)):
+            u_s = u0 + (u1 - u0) * fu
+            v_s = v0 + (v1 - v0) * fv
+            point = surface.Value(u_s, v_s)
+            coord = (point.X(), point.Y(), point.Z())
+            projected = probe._bspline_project(coord, u_s, v_s)
+            if projected is None:
+                continue
+            u_p, v_p, closest, dist = projected
+            if probe._near_periodic_seam(u_p, v_p):
+                continue
+            if not probe._classified_inside_uv(u_p, v_p):
+                continue
+            if probe._near_boundary(closest):
+                continue
+            vertex = BRepBuilderAPI_MakeVertex(point).Vertex()
+            authority = BRepExtrema_DistShapeShape(vertex, probe.face)
+            if not authority.IsDone():
+                return False
+            if abs(dist - authority.Value()) > 1e-9:
+                return False
+            checked += 1
+        return checked > 0
+    except Exception:  # noqa: BLE001 - acceleration is optional
+        return False
+
+
+class _FaceBVH:
+    """Stdlib-only binary AABB BVH over ``_FaceProbe`` bounding boxes.
+
+    Uses a compact flat-array layout (leaf size :data:`_BVH_LEAF_SIZE`)
+    and best-first min-heap traversal with conservative AABB pruning
+    (subtracting :data:`_BND_BOX_SAFETY_MM`).
+    """
+
+    __slots__ = (
+        "probes", "root_box",
+        "_x0", "_y0", "_z0", "_x1", "_y1", "_z1",
+        "_left", "_right", "_leaves",
+    )
+
+    def __init__(self, probes: list[_FaceProbe]) -> None:
+        self.probes = probes
+        self._x0: list[float] = []
+        self._y0: list[float] = []
+        self._z0: list[float] = []
+        self._x1: list[float] = []
+        self._y1: list[float] = []
+        self._z1: list[float] = []
+        self._left: list[int] = []
+        self._right: list[int] = []
+        self._leaves: list[tuple[int, ...]] = []
+
+        if not probes:
+            self.root_box = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            return
+
+        boxes = [probe.box for probe in probes]
+        cx = [0.5 * (b[0] + b[3]) for b in boxes]
+        cy = [0.5 * (b[1] + b[4]) for b in boxes]
+        cz = [0.5 * (b[2] + b[5]) for b in boxes]
+        self._build(list(range(len(probes))), boxes, cx, cy, cz)
+        self.root_box = (
+            self._x0[0], self._y0[0], self._z0[0],
+            self._x1[0], self._y1[0], self._z1[0],
+        )
+
+    def _build(
+        self,
+        indices: list[int],
+        boxes: list[tuple[float, float, float, float, float, float]],
+        cx: list[float],
+        cy: list[float],
+        cz: list[float],
+    ) -> int:
+        node_id = len(self._left)
+        first = boxes[indices[0]]
+        x0, y0, z0, x1, y1, z1 = first
+        for idx in indices[1:]:
+            bx0, by0, bz0, bx1, by1, bz1 = boxes[idx]
+            if bx0 < x0:
+                x0 = bx0
+            if by0 < y0:
+                y0 = by0
+            if bz0 < z0:
+                z0 = bz0
+            if bx1 > x1:
+                x1 = bx1
+            if by1 > y1:
+                y1 = by1
+            if bz1 > z1:
+                z1 = bz1
+        self._x0.append(x0)
+        self._y0.append(y0)
+        self._z0.append(z0)
+        self._x1.append(x1)
+        self._y1.append(y1)
+        self._z1.append(z1)
+
+        if len(indices) <= _BVH_LEAF_SIZE:
+            leaf_id = len(self._leaves)
+            self._leaves.append(tuple(indices))
+            self._left.append(-1 - leaf_id)
+            self._right.append(-1)
+            return node_id
+
+        self._left.append(0)
+        self._right.append(0)
+
+        # Centroid extent along each axis; midpoint split on the longest axis,
+        # falling back to an even index split for degenerate/coplanar boxes.
+        cxmin = cxmax = cx[indices[0]]
+        cymin = cymax = cy[indices[0]]
+        czmin = czmax = cz[indices[0]]
+        for idx in indices[1:]:
+            vx = cx[idx]
+            vy = cy[idx]
+            vz = cz[idx]
+            if vx < cxmin:
+                cxmin = vx
+            elif vx > cxmax:
+                cxmax = vx
+            if vy < cymin:
+                cymin = vy
+            elif vy > cymax:
+                cymax = vy
+            if vz < czmin:
+                czmin = vz
+            elif vz > czmax:
+                czmax = vz
+
+        ex = cxmax - cxmin
+        ey = cymax - cymin
+        ez = czmax - czmin
+        if ex >= ey and ex >= ez:
+            extent = ex
+            mid_val = 0.5 * (cxmin + cxmax)
+            centers = cx
+        elif ey >= ez:
+            extent = ey
+            mid_val = 0.5 * (cymin + cymax)
+            centers = cy
+        else:
+            extent = ez
+            mid_val = 0.5 * (czmin + czmax)
+            centers = cz
+
+        if extent > 0.0:
+            left_indices = [idx for idx in indices if centers[idx] <= mid_val]
+            right_indices = [idx for idx in indices if centers[idx] > mid_val]
+            if not left_indices or not right_indices:
+                half = len(indices) // 2
+                left_indices = indices[:half]
+                right_indices = indices[half:]
+        else:
+            half = len(indices) // 2
+            left_indices = indices[:half]
+            right_indices = indices[half:]
+
+        self._left[node_id] = self._build(left_indices, boxes, cx, cy, cz)
+        self._right[node_id] = self._build(right_indices, boxes, cx, cy, cz)
+        return node_id
+
+    def query_distance(
+        self,
+        point: tuple[float, float, float],
+        eval_probe: Any,
+        stop_at: float = 0.0,
+    ) -> float:
+        """Best-first min-heap traversal returning the exact min face distance.
+
+        ``eval_probe(probe, best, stop_at)`` evaluates an exact probe distance.
+        Nodes are pruned whenever their conservative AABB lower bound minus
+        :data:`_BND_BOX_SAFETY_MM` is ``>= best``.  Equal lower bounds break
+        ties by ``(probe.cost, probe_index)``, matching the unindexed sort.
+        """
+        if not self._left:
+            return math.inf
+
+        px, py, pz = point
+        x0s = self._x0
+        y0s = self._y0
+        z0s = self._z0
+        x1s = self._x1
+        y1s = self._y1
+        z1s = self._z1
+        lefts = self._left
+        rights = self._right
+        leaves = self._leaves
+        probes = self.probes
+        safety = _BND_BOX_SAFETY_MM
+        sqrt = math.sqrt
+        heappush = heapq.heappush
+        heappop = heapq.heappop
+
+        # Compute root lower bound.
+        dx = x0s[0] - px if px < x0s[0] else (px - x1s[0] if px > x1s[0] else 0.0)
+        dy = y0s[0] - py if py < y0s[0] else (py - y1s[0] if py > y1s[0] else 0.0)
+        dz = z0s[0] - pz if pz < z0s[0] else (pz - z1s[0] if pz > z1s[0] else 0.0)
+        root_lb = sqrt(dx * dx + dy * dy + dz * dz) - safety
+        if root_lb < 0.0:
+            root_lb = 0.0
+
+        # Heap entries:
+        #   internal/leaf BVH node: (node_lb, -1, node_id)
+        #   face probe:             (probe_lb, probe.cost, probe_index)
+        # Internal nodes use tag -1 (< any probe.cost >= 0) so all nodes at
+        # a given lower bound expand before any probe at that lower bound is
+        # evaluated, preserving exact (lower_bound, cost, index) tie-breaking.
+        heap: list[tuple[float, int, int]] = [(root_lb, -1, 0)]
+        best = math.inf
+        best_plus_safety_sq = math.inf
+
+        while heap:
+            lb, tag, idx = heappop(heap)
+            if lb >= best:
+                break
+            if tag < 0:
+                left = lefts[idx]
+                if left < 0:
+                    for probe_idx in leaves[-1 - left]:
+                        probe = probes[probe_idx]
+                        probe_lb = probe.lower_bound(point)
+                        if probe_lb < best:
+                            heappush(heap, (probe_lb, probe.cost, probe_idx))
+                else:
+                    for child in (left, rights[idx]):
+                        cdx = (
+                            x0s[child] - px
+                            if px < x0s[child]
+                            else (px - x1s[child] if px > x1s[child] else 0.0)
+                        )
+                        cdy = (
+                            y0s[child] - py
+                            if py < y0s[child]
+                            else (py - y1s[child] if py > y1s[child] else 0.0)
+                        )
+                        cdz = (
+                            z0s[child] - pz
+                            if pz < z0s[child]
+                            else (pz - z1s[child] if pz > z1s[child] else 0.0)
+                        )
+                        d2 = cdx * cdx + cdy * cdy + cdz * cdz
+                        if d2 < best_plus_safety_sq:
+                            clb = sqrt(d2) - safety
+                            if clb < 0.0:
+                                clb = 0.0
+                            if clb < best:
+                                heappush(heap, (clb, -1, child))
+            else:
+                value = eval_probe(probes[idx], best, stop_at)
+                if value < best:
+                    best = value
+                    if best <= stop_at or best == 0.0:
+                        break
+                    limit = best + safety
+                    best_plus_safety_sq = limit * limit
+        return best
+
+
+class _FaceProbes(list):
+    """``list[_FaceProbe]`` carrying its prebuilt :class:`_FaceBVH`."""
+
+    def __init__(self, probes: list[_FaceProbe], bvh: _FaceBVH) -> None:
+        super().__init__(probes)
+        self.bvh = bvh
+
+
 def _prepare_face_probes(faces: list[Any]) -> list[_FaceProbe] | None:
-    """Build exact-distance probes; ``None`` means use the safe fallback."""
+    """Build exact-distance probes and their AABB BVH; ``None`` means fallback."""
     from OCP.Bnd import Bnd_Box
     from OCP.BRep import BRep_Tool
     from OCP.BRepBndLib import BRepBndLib
@@ -932,9 +1443,10 @@ def _prepare_face_probes(faces: list[Any]) -> list[_FaceProbe] | None:
                 )
             accel = None
             surface_analysis = None
+            bspline_patches: tuple[Any, ...] = ()
             uv_bounds = BRepTools.UVBounds_s(face)
             tolerance = BRep_Tool.Tolerance_s(face)
-            if len(edges) >= _MIN_ACCEL_EDGES and kind in (2, 3, 4):
+            if len(edges) >= _MIN_ACCEL_EDGES and kind in (2, 3, 4, 5):
                 candidate = _build_accel_face(face)
                 if candidate is not None:
                     surface = BRep_Tool.Surface_s(face)
@@ -945,14 +1457,28 @@ def _prepare_face_probes(faces: list[Any]) -> list[_FaceProbe] | None:
                     )
                     if _validate_accel(probe):
                         accel = candidate
+            elif kind == 0:
+                candidate_patches = _build_bspline_patches(face, uv_bounds, tolerance)
+                if candidate_patches:
+                    surface = BRep_Tool.Surface_s(face)
+                    surface_analysis = ShapeAnalysis_Surface(surface)
+                    probe = _FaceProbe(
+                        face, bounds, kind, params, edges, edge_boxes,
+                        None, surface_analysis, uv_bounds, tolerance,
+                        bspline_patches=candidate_patches,
+                    )
+                    if _validate_bspline_accel(probe):
+                        bspline_patches = candidate_patches
+            use_analysis = accel is not None or bool(bspline_patches)
             probes.append(
                 _FaceProbe(
                     face, bounds, kind, params, edges, edge_boxes,
-                    accel, surface_analysis if accel is not None else None,
+                    accel, surface_analysis if use_analysis else None,
                     uv_bounds, tolerance,
+                    bspline_patches=bspline_patches,
                 )
             )
-        return probes
+        return _FaceProbes(probes, _FaceBVH(probes))
     except Exception:  # noqa: BLE001 - acceleration is optional
         return None
 
@@ -977,6 +1503,38 @@ def _naive_vertex_face_distance(
     return worst
 
 
+def _order_vertices_for_bvh(
+    unique: list[tuple[tuple[float, float, float], int]],
+    root_box: tuple[float, float, float, float, float, float],
+) -> list[tuple[tuple[float, float, float], int]]:
+    """O(V) deterministic ordering: out-of-box vertices + strided warm-up first."""
+    n = len(unique)
+    if n <= 1:
+        return unique
+    outside: list[tuple[float, int, tuple[tuple[float, float, float], int]]] = []
+    inside: list[tuple[tuple[float, float, float], int]] = []
+    for idx, item in enumerate(unique):
+        lb = _point_to_aabb_lower_bound(item[0], root_box)
+        if lb > 0.0:
+            outside.append((-lb, idx, item))
+        else:
+            inside.append(item)
+    ordered: list[tuple[tuple[float, float, float], int]] = []
+    if outside:
+        outside.sort()
+        ordered.extend(entry[2] for entry in outside)
+    if len(inside) > _WARMUP_VERTEX_COUNT:
+        step = max(len(inside) // _WARMUP_VERTEX_COUNT, 1)
+        warmup_indices = set(range(0, len(inside), step))
+        ordered.extend(inside[i] for i in range(0, len(inside), step))
+        ordered.extend(
+            item for i, item in enumerate(inside) if i not in warmup_indices
+        )
+    else:
+        ordered.extend(inside)
+    return ordered
+
+
 def _max_vertex_face_distance(
     vertices: list[list[float]],
     faces: list[Any],
@@ -997,33 +1555,20 @@ def _max_vertex_face_distance(
     if probes is None:
         return _naive_vertex_face_distance(unique, faces_compound)
 
-    worst = 0.0
-    if len(unique) * len(probes) <= _WORST_FIRST_BUDGET:
-        indexed = list(enumerate(unique))
-        indexed.sort(
-            key=lambda item: -min(probe.lower_bound(item[1][0]) for probe in probes)
-        )
-        ordered = [item[1] for item in indexed]
-    else:
-        ordered = unique
+    bvh = probes.bvh if isinstance(probes, _FaceProbes) else _FaceBVH(probes)
+    ordered = _order_vertices_for_bvh(unique, bvh.root_box)
 
+    worst = 0.0
     for coord, first_index in ordered:
         try:
             vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*coord)).Vertex()
-            lower_bounds = [probe.lower_bound(coord) for probe in probes]
-            order = sorted(
-                range(len(probes)),
-                key=lambda index: (lower_bounds[index], probes[index].cost),
+            best = bvh.query_distance(
+                coord,
+                lambda probe, current_best, stop_at: probe.face_distance(
+                    vertex, coord, current_best, stop_at=stop_at
+                ),
+                stop_at=worst,
             )
-            best = math.inf
-            for index in order:
-                if lower_bounds[index] >= best:
-                    break
-                value = probes[index].face_distance(vertex, coord, best)
-                if value < best:
-                    best = value
-                    if best <= worst or best == 0.0:
-                        break
             if best == math.inf:
                 best = _naive_vertex_face_distance(
                     [(coord, first_index)], faces_compound
@@ -1486,6 +2031,7 @@ class PersistentOCCTValidator:
         self._stderr_tail: deque[str] = deque(maxlen=8)
         self._reader: threading.Thread | None = None
         self._drainer: threading.Thread | None = None
+        self._last_failure_kind: str | None = None
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -1588,23 +2134,27 @@ class PersistentOCCTValidator:
         self._proc = None
 
     def _request(self, payload: dict[str, Any], timeout_s: float) -> dict[str, Any] | None:
+        self._last_failure_kind = None
         if self._proc is None:
             self._spawn()
         assert self._proc is not None and self._stdin_fd is not None
         try:
             os.write(self._stdin_fd, (json.dumps(payload) + "\n").encode("utf-8"))
         except (BrokenPipeError, OSError):
-            self._kill_worker()
+            self._last_failure_kind = "worker_crash"
             return None
         try:
             line = self._resp_q.get(timeout=timeout_s)
         except queue.Empty:
+            self._last_failure_kind = "worker_timeout"
             return None
         if line is None:
+            self._last_failure_kind = "worker_crash"
             return None
         try:
             return json.loads(line)
         except json.JSONDecodeError:
+            self._last_failure_kind = "worker_crash"
             return None
 
     def validate(
@@ -1634,14 +2184,28 @@ class PersistentOCCTValidator:
         resp = self._request(request, timeout_s=self.timeout_s)
         if resp is not None:
             return resp
-        # Timeout or crash: kill whatever remains and restart so the
-        # next item gets a clean worker.
+        # Timeout or crash: sample RSS before killing and restarting so
+        # telemetry records the failing worker rather than the idle respawn.
+        failure_kind = self._last_failure_kind or "worker_crash"
+        pre_kill_rss_mb = self._worker_rss_mb()
         detail = "".join(self._stderr_tail).strip()
         self._kill_worker()
         self._spawn()
+        if failure_kind == "worker_timeout":
+            error_msg = (
+                f"worker_timeout: worker restart after {self.timeout_s:g}s timeout; "
+                f"stderr tail: {detail or '<none>'}"
+            )
+        else:
+            error_msg = (
+                f"worker_crash: worker restart after crash/exit; "
+                f"stderr tail: {detail or '<none>'}"
+            )
         return {
             "worker_pid": None,
-            "error": f"worker restart after timeout/crash; stderr tail: {detail or '<none>'}",
+            "error": error_msg,
+            "error_kind": failure_kind,
+            "worker_rss_mb": pre_kill_rss_mb,
         }
 
 
@@ -1804,11 +2368,22 @@ def validate_exact_step(
         mesh_volume_mm3=mesh_volume_mm3,
     )
     if resp.get("error"):
+        if diagnostics is not None:
+            if resp.get("worker_rss_mb") is not None:
+                diagnostics["worker_rss_mb"] = resp["worker_rss_mb"]
+            if resp.get("error_kind"):
+                diagnostics["error_kind"] = resp["error_kind"]
+        error_text = str(resp["error"])
+        refusal = (
+            error_text
+            if error_text.startswith(("worker_timeout", "worker_crash"))
+            else f"worker: {error_text}"
+        )
         return build(
             rule1_ok=True, rule2_ok=False, rule3_ok=False,
             n_faces=rule1.n_faces, by_surface=rule1.by_surface,
             by_provenance=rule1.by_provenance,
-            refusal=f"worker: {resp['error']}",
+            refusal=refusal,
         )
 
     specifics = _brepcheck_diagnostics(resp)

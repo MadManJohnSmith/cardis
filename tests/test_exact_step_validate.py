@@ -1225,3 +1225,89 @@ def test_batch_mode_jsonl(tmp_path) -> None:
     assert by_id["facet"]["ok"] is False and "facet" in by_id["facet"]["refusal"]
     assert by_id["expected"]["ok"] is True
     assert by_id["mismatch"]["ok"] is False and by_id["mismatch"]["n_solids"] == 1
+
+
+# ---------------------------------------------------------------------------
+# Timeout vs crash telemetry and pre-kill RSS capture (CI-safe, no OCCT)
+# ---------------------------------------------------------------------------
+
+
+def _make_fake_validator(tmp_path: Path, *, timeout_s: float = 12.5):
+    """Build a PersistentOCCTValidator without spawning a real OCCT process."""
+    fake_py = tmp_path / "fake-python"
+    fake_py.write_text("", encoding="utf-8")
+    validator = esv.PersistentOCCTValidator(occ_python=fake_py, timeout_s=timeout_s)
+    events: list[str] = []
+    rss_values = [342.7, 20.5]
+
+    def fake_rss() -> float:
+        events.append("rss")
+        return rss_values[0]
+
+    def fake_kill() -> None:
+        events.append("kill")
+        if len(rss_values) > 1:
+            rss_values.pop(0)
+
+    def fake_spawn() -> None:
+        events.append("spawn")
+
+    validator._worker_rss_mb = fake_rss  # type: ignore[method-assign]
+    validator._kill_worker = fake_kill  # type: ignore[method-assign]
+    validator._spawn = fake_spawn  # type: ignore[method-assign]
+    return validator, events
+
+
+def test_validator_timeout_reports_worker_timeout_and_pre_kill_rss(tmp_path: Path) -> None:
+    validator, events = _make_fake_validator(tmp_path, timeout_s=15.0)
+    validator._stderr_tail.append("busy in Extrema\n")
+
+    def fake_request(payload, timeout_s):
+        validator._last_failure_kind = "worker_timeout"
+        return None
+
+    validator._request = fake_request  # type: ignore[method-assign]
+    resp = validator.validate(tmp_path / "part.stp")
+    assert resp["error_kind"] == "worker_timeout"
+    assert resp["error"].startswith("worker_timeout:")
+    assert "restart" in resp["error"]
+    assert "15s timeout" in resp["error"]
+    assert "busy in Extrema" in resp["error"]
+    assert resp["worker_rss_mb"] == pytest.approx(342.7)
+    assert events == ["rss", "kill", "spawn"]
+
+
+def test_validator_crash_reports_worker_crash_and_pre_kill_rss(tmp_path: Path) -> None:
+    validator, events = _make_fake_validator(tmp_path, timeout_s=60.0)
+    validator._stderr_tail.append("Segmentation fault\n")
+
+    def fake_request(payload, timeout_s):
+        validator._last_failure_kind = "worker_crash"
+        return None
+
+    validator._request = fake_request  # type: ignore[method-assign]
+    resp = validator.validate(tmp_path / "part.stp")
+    assert resp["error_kind"] == "worker_crash"
+    assert resp["error"].startswith("worker_crash:")
+    assert "restart" in resp["error"]
+    assert "Segmentation fault" in resp["error"]
+    assert resp["worker_rss_mb"] == pytest.approx(342.7)
+    assert events == ["rss", "kill", "spawn"]
+
+
+def test_validate_exact_step_propagates_timeout_diagnostics(tmp_path: Path) -> None:
+    step = _write(tmp_path, "cube.step", cube_step())
+    validator, _ = _make_fake_validator(tmp_path, timeout_s=25.0)
+
+    def fake_request(payload, timeout_s):
+        validator._last_failure_kind = "worker_timeout"
+        return None
+
+    validator._request = fake_request  # type: ignore[method-assign]
+    diagnostics: dict[str, object] = {}
+    v = esv.validate_exact_step(validator, step, diagnostics=diagnostics)
+    assert not v.ok
+    assert v.refusal is not None and v.refusal.startswith("worker_timeout:")
+    assert diagnostics["error_kind"] == "worker_timeout"
+    assert diagnostics["worker_rss_mb"] == pytest.approx(342.7)
+

@@ -922,3 +922,105 @@ def test_runner_serializes_the_applied_curved_volume_tolerance(tmp_path):
     )
     row = _read_rows(cfg.out_jsonl)[0]
     assert row["volume_tol_rel"] == 1e-3
+
+
+def test_runner_prefers_pre_restart_rss_and_separates_timeout_from_crash(tmp_path):
+    module = _load_runner()
+    cfg, _ = _write_mini_corpus(tmp_path, ["p_timeout", "p_crash"])
+
+    class _RestartingValidator:
+        def __init__(self):
+            self.calls = 0
+
+        def _worker_rss_mb(self):
+            # Simulates freshly spawned idle worker RSS after restart.
+            return 20.5
+
+        def validate(self, step_path, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                return {
+                    "worker_pid": None,
+                    "error": "worker_timeout: worker restart after 60s timeout; stderr tail: <none>",
+                    "error_kind": "worker_timeout",
+                    "worker_rss_mb": 388.4,
+                }
+            return {
+                "worker_pid": None,
+                "error": "worker_crash: worker restart after crash/exit; stderr tail: sigsegv",
+                "error_kind": "worker_crash",
+                "worker_rss_mb": 412.2,
+            }
+
+        def close(self):
+            pass
+
+    taxonomy_csv = tmp_path / "taxonomy.csv"
+    module.run_corpus(
+        module.replace(
+            cfg,
+            taxonomy_csv=taxonomy_csv,
+            emitter=_scripted_emitter(),
+            validator_factory=_RestartingValidator,
+            validate_module=None,
+        )
+    )
+    rows = _read_rows(cfg.out_jsonl)
+    assert [row["status"] for row in rows] == ["validation_failed", "validation_failed"]
+    assert rows[0]["rss_mb"] == 388.4
+    assert rows[1]["rss_mb"] == 412.2
+    assert rows[0]["refusal"].startswith("worker_timeout:")
+    assert rows[1]["refusal"].startswith("worker_crash:")
+
+    with taxonomy_csv.open(newline="", encoding="utf-8") as handle:
+        table = list(csv.reader(handle))
+    causes = {(row[0], row[1]): int(row[2]) for row in table[1:]}
+    assert causes == {
+        ("validation_failed", "worker_timeout"): 1,
+        ("validation_failed", "worker_crash"): 1,
+    }
+
+
+def test_worker_timeout_s_cli_factory_and_summary_config(tmp_path):
+    module = _load_runner()
+    parser = module._build_parser()
+    default_cfg = module._config_from_args(parser.parse_args([]))
+    assert default_cfg.worker_timeout_s == 60.0
+
+    custom_cfg = module._config_from_args(parser.parse_args(["--worker-timeout-s", "180"]))
+    assert custom_cfg.worker_timeout_s == 180.0
+
+    captured = {}
+
+    class _FakeValidator:
+        def __init__(self, occ_python=None, timeout_s=60.0):
+            captured["occ_python"] = occ_python
+            captured["timeout_s"] = timeout_s
+
+    fake_mod = SimpleNamespace(PersistentOCCTValidator=_FakeValidator)
+    factory = module._default_validator_factory(Path("/fake/occ"), fake_mod, 180.0)
+    factory()
+    assert captured == {"occ_python": "/fake/occ", "timeout_s": 180.0}
+
+    cfg, _ = _write_mini_corpus(tmp_path / "run", ["p1"])
+    summary = module.run_corpus(
+        module.replace(
+            cfg,
+            worker_timeout_s=180.0,
+            emitter=_scripted_emitter(),
+            validator_factory=_make_validator(_respond_ok)[0],
+        )
+    )
+    assert summary["config"]["worker_timeout_s"] == 180.0
+
+    with pytest.raises(module.UsageError, match="--worker-timeout-s"):
+        module.run_corpus(
+            module.replace(
+                cfg,
+                out_jsonl=tmp_path / "run" / "bad.jsonl",
+                worker_timeout_s=0.0,
+                emitter=_scripted_emitter(),
+                validator_factory=_make_validator(_respond_ok)[0],
+            )
+        )
+
