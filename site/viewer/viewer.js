@@ -37,6 +37,18 @@ import {
   buildBufferGeometry,
 } from "./assembly_scene.js";
 import { AssemblyUI } from "./assembly_ui.js";
+import {
+  PARALLEL_TOLERANCE_DEG,
+  computeDistance,
+  computeFaceAngle,
+  computeParallelClearance,
+  formatMeasurementRow,
+  formatSizeReadout,
+  measurePrompt,
+  normalizeUnit,
+  unitAssumptionNote,
+  worldFaceNormal,
+} from "./measure.js";
 
 const els = {
   drop: document.getElementById("drop"),
@@ -692,15 +704,18 @@ function stlBytes(vertices, triangles) {
   return new Uint8Array(buf);
 }
 
+var measureUnit = "mm";
+
+function updateSizeReadout() {
+  if (!els.sizeReadout) return;
+  const b = lastExport && lastExport.bbox;
+  els.sizeReadout.textContent = b ? formatSizeReadout(b, measureUnit) : "";
+}
+
 function setExport(next) {
   lastExport = next;
   if (els.downloadBtn) els.downloadBtn.disabled = !next;
-  if (els.sizeReadout) {
-    const b = next && next.bbox;
-    els.sizeReadout.textContent = b
-      ? "size " + b.max.map((v, i) => Number((v - b.min[i]).toPrecision(4))).join(" × ") + " (file units, most likely mm)"
-      : "";
-  }
+  updateSizeReadout();
 }
 
 if (els.downloadBtn) {
@@ -2171,99 +2186,487 @@ if (fullBtn && stage && stage.requestFullscreen) {
   });
 }
 
-// Measure: two taps or clicks on the model give the straight distance
-// between the two points hit, in the file's own units. The format stores
-// no unit, so the readout says so (payload-blocks §5.3).
+// Measure: inline metrology bar with distance, face-angle, and
+// parallel-face clearance modes, unit conversion from assumed mm file
+// units, live hover reticle, and persistent measurement list
+// (payload-blocks §5.3).
 var measuring = false;
-var measurePoints = [];
-var measureGroup = null;
+var measureMode = "distance";
+var measureEntries = [];
+var measureNextId = 1;
+var activeMeasureId = null;
+var pendingPick = null;
+var pendingGroup = null;
+var hoverReticle = null;
+
+const MEASURE_COLOR = 0xff5a36;
+const MEASURE_ACTIVE_COLOR = 0xffc857;
+const RETICLE_Z = new THREE.Vector3(0, 0, 1);
+const RETICLE_X = new THREE.Vector3(1, 0, 0);
+const measureRaycaster = new THREE.Raycaster();
+const measureNdc = new THREE.Vector2();
+
 const measureBtn = document.getElementById("measure-toggle");
+const measureTools = document.getElementById("measure-tools");
+const measureModeSelect = document.getElementById("measure-mode");
+const measureUnitsGroup = document.getElementById("measure-units");
+const measureClearBtn = document.getElementById("measure-clear");
 const measureReadout = document.getElementById("measure-readout");
-function fmtLen(v) {
-  return Number(v.toPrecision(5)).toLocaleString("en-US", { maximumFractionDigits: 6 });
+const measureListBox = document.getElementById("measure-list-box");
+const measureList = document.getElementById("measure-list");
+const measureUnitNote = document.getElementById("measure-unit-note");
+
+function disposeObject3D(obj) {
+  if (!obj) return;
+  obj.traverse((c) => {
+    if (c.geometry) c.geometry.dispose();
+    if (Array.isArray(c.material)) {
+      c.material.forEach((m) => m && m.dispose());
+    } else if (c.material) {
+      c.material.dispose();
+    }
+  });
 }
-function clearMeasure() {
-  measurePoints = [];
-  if (measureGroup) {
-    scene.remove(measureGroup);
-    measureGroup.traverse((c) => {
-      if (c.geometry) c.geometry.dispose();
-      if (c.material) c.material.dispose();
-    });
-    measureGroup = null;
-  }
-  if (measureReadout) {
-    measureReadout.textContent = measuring ? "Measure: tap a first point on the model" : "";
-    measureReadout.hidden = !measuring;
+
+function setMeasureStatus(text, isWarn = false) {
+  if (!measureReadout) return;
+  measureReadout.textContent = text;
+  measureReadout.classList.toggle("warn", Boolean(isWarn));
+  measureReadout.hidden = !text;
+}
+
+function clearPendingPick() {
+  pendingPick = null;
+  if (pendingGroup) {
+    scene.remove(pendingGroup);
+    disposeObject3D(pendingGroup);
+    pendingGroup = null;
   }
 }
-function drawMeasure() {
-  if (measureGroup) {
-    scene.remove(measureGroup);
-    measureGroup.traverse((c) => { if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); });
+
+function ensureHoverReticle() {
+  if (hoverReticle) return hoverReticle;
+  const g = new THREE.Group();
+  const mat = new THREE.LineBasicMaterial({ color: MEASURE_COLOR, depthTest: false });
+  const ringPts = [];
+  const segs = 32;
+  for (let i = 0; i < segs; i++) {
+    const a = (i / segs) * Math.PI * 2;
+    ringPts.push(new THREE.Vector3(Math.cos(a), Math.sin(a), 0));
   }
-  measureGroup = new THREE.Group();
-  const r = Math.max(currentFit().radius, 1e-6) * 0.012;
-  for (const p of measurePoints) {
-    const dot = new THREE.Mesh(
-      new THREE.SphereGeometry(r, 16, 12),
-      new THREE.MeshBasicMaterial({ color: 0xff5a36, depthTest: false }),
-    );
-    dot.position.copy(p);
-    dot.renderOrder = 10;
-    measureGroup.add(dot);
-  }
-  if (measurePoints.length === 2) {
-    const line = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints(measurePoints),
-      new THREE.LineBasicMaterial({ color: 0xff5a36, depthTest: false }),
-    );
-    line.renderOrder = 10;
-    measureGroup.add(line);
-  }
-  scene.add(measureGroup);
+  const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(ringPts), mat);
+  ring.renderOrder = 12;
+  g.add(ring);
+
+  const ticks = new THREE.LineSegments(
+    new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-1.45, 0, 0), new THREE.Vector3(-0.7, 0, 0),
+      new THREE.Vector3(0.7, 0, 0), new THREE.Vector3(1.45, 0, 0),
+      new THREE.Vector3(0, -1.45, 0), new THREE.Vector3(0, -0.7, 0),
+      new THREE.Vector3(0, 0.7, 0), new THREE.Vector3(0, 1.45, 0),
+    ]),
+    mat.clone(),
+  );
+  ticks.renderOrder = 12;
+  g.add(ticks);
+
+  const dot = new THREE.Mesh(
+    new THREE.SphereGeometry(0.18, 12, 10),
+    new THREE.MeshBasicMaterial({ color: MEASURE_COLOR, depthTest: false }),
+  );
+  dot.renderOrder = 12;
+  g.add(dot);
+
+  g.visible = false;
+  scene.add(g);
+  hoverReticle = g;
+  return g;
 }
-function measureAt(ev) {
+
+function hideHoverReticle() {
+  if (hoverReticle) hoverReticle.visible = false;
+}
+
+function raycastMeasureTarget(ev) {
   const target = viewerState.mode === "assembly" ? assemblyScene.root : meshObject;
-  if (!target) return;
+  if (!target) return null;
   const rect = els.canvas.getBoundingClientRect();
-  const ndc = new THREE.Vector2(
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  measureNdc.set(
     ((ev.clientX - rect.left) / rect.width) * 2 - 1,
     -((ev.clientY - rect.top) / rect.height) * 2 + 1,
   );
-  const ray = new THREE.Raycaster();
-  ray.setFromCamera(ndc, camera);
+  measureRaycaster.setFromCamera(measureNdc, camera);
   const cut = renderer.clippingPlanes.length ? renderer.clippingPlanes[0] : null;
-  const hit = firstVisibleHit(ray.intersectObject(target, true), cut);
-  if (!hit) {
-    measureReadout.textContent = "Measure: that tap missed the model, try again";
-    return;
-  }
-  if (measurePoints.length === 2) measurePoints = [];
-  measurePoints.push(hit.point.clone());
-  drawMeasure();
-  if (measurePoints.length === 1) {
-    measureReadout.textContent = "Measure: now tap a second point";
-    return;
-  }
-  const [a, b] = measurePoints;
-  const d = a.distanceTo(b);
-  const parts = [Math.abs(b.x - a.x), Math.abs(b.y - a.y), Math.abs(b.z - a.z)].map(fmtLen).join(" × ");
-  let text = `distance ${fmtLen(d)} (dx × dy × dz ${parts}) (file units, most likely mm)`;
-  if (viewerState.mode === "assembly" && assemblyScene.explodedScale > 0) {
-    text += "; the exploded view moves parts apart, so set it to 0 to measure between parts";
-  }
-  measureReadout.textContent = text;
+  return firstVisibleHit(measureRaycaster.intersectObject(target, true), cut) || null;
 }
+
+function updateHoverReticle(ev) {
+  const hit = raycastMeasureTarget(ev);
+  if (!hit) {
+    hideHoverReticle();
+    return;
+  }
+  const reticle = ensureHoverReticle();
+  const normal = worldFaceNormal(hit);
+  reticle.position.copy(hit.point);
+  if (normal) {
+    if (normal.dot(RETICLE_Z) < -0.9999) {
+      reticle.quaternion.setFromAxisAngle(RETICLE_X, Math.PI);
+    } else {
+      reticle.quaternion.setFromUnitVectors(RETICLE_Z, normal);
+    }
+  } else {
+    reticle.quaternion.identity();
+  }
+  const distToCam = camera.position.distanceTo(hit.point);
+  const scale = Math.max(distToCam * 0.015, Math.max(currentFit().radius, 1e-6) * 0.01);
+  reticle.scale.setScalar(scale);
+  reticle.visible = true;
+}
+
+function addMarkerDot(group, point, radius, color) {
+  const dot = new THREE.Mesh(
+    new THREE.SphereGeometry(radius, 16, 12),
+    new THREE.MeshBasicMaterial({ color, depthTest: false }),
+  );
+  dot.position.copy(point);
+  dot.renderOrder = 11;
+  group.add(dot);
+}
+
+function addOverlayLine(group, points, color, opacity = 1) {
+  const mat = new THREE.LineBasicMaterial({
+    color,
+    depthTest: false,
+    transparent: opacity < 1,
+    opacity,
+  });
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), mat);
+  line.renderOrder = 10;
+  group.add(line);
+}
+
+function drawPendingPick() {
+  if (pendingGroup) {
+    scene.remove(pendingGroup);
+    disposeObject3D(pendingGroup);
+    pendingGroup = null;
+  }
+  if (!pendingPick) return;
+  const g = new THREE.Group();
+  const fitR = Math.max(currentFit().radius, 1e-6);
+  const dotR = fitR * 0.012;
+  addMarkerDot(g, pendingPick.point, dotR, MEASURE_COLOR);
+  if ((measureMode === "angle" || measureMode === "parallel") && pendingPick.normal) {
+    const tip = pendingPick.point.clone().addScaledVector(pendingPick.normal, fitR * 0.08);
+    addOverlayLine(g, [pendingPick.point, tip], MEASURE_COLOR);
+  }
+  scene.add(g);
+  pendingGroup = g;
+}
+
+function buildEntryOverlay(entry, isActive) {
+  const g = new THREE.Group();
+  const fitR = Math.max(currentFit().radius, 1e-6);
+  const color = isActive ? MEASURE_ACTIVE_COLOR : MEASURE_COLOR;
+  const dotR = fitR * (isActive ? 0.016 : 0.012);
+
+  if (entry.type === "distance") {
+    addMarkerDot(g, entry.p1, dotR, color);
+    addMarkerDot(g, entry.p2, dotR, color);
+    addOverlayLine(g, [entry.p1, entry.p2], color);
+  } else if (entry.type === "angle") {
+    const tickLen = fitR * (isActive ? 0.11 : 0.085);
+    addMarkerDot(g, entry.p1, dotR, color);
+    addMarkerDot(g, entry.p2, dotR, color);
+    addOverlayLine(g, [entry.p1, entry.p1.clone().addScaledVector(entry.n1, tickLen)], color);
+    addOverlayLine(g, [entry.p2, entry.p2.clone().addScaledVector(entry.n2, tickLen)], color);
+    addOverlayLine(g, [entry.p1, entry.p2], color, 0.7);
+  } else if (entry.type === "parallel") {
+    addMarkerDot(g, entry.p1, dotR, color);
+    addMarkerDot(g, entry.p2, dotR, color);
+    addOverlayLine(g, [entry.p1, entry.projectedPoint], color);
+    if (entry.projectedPoint.distanceTo(entry.p2) > fitR * 1e-4) {
+      addMarkerDot(g, entry.projectedPoint, dotR * 0.65, color);
+      addOverlayLine(g, [entry.projectedPoint, entry.p2], color, 0.45);
+    }
+  }
+  return g;
+}
+
+function rebuildEntryOverlay(entry) {
+  if (entry.group) {
+    scene.remove(entry.group);
+    disposeObject3D(entry.group);
+  }
+  entry.group = buildEntryOverlay(entry, entry.id === activeMeasureId);
+  scene.add(entry.group);
+}
+
+function setActiveMeasurement(id) {
+  if (activeMeasureId === id) return;
+  const prevId = activeMeasureId;
+  activeMeasureId = id;
+  for (const entry of measureEntries) {
+    if (entry.id === prevId || entry.id === activeMeasureId) {
+      rebuildEntryOverlay(entry);
+    }
+  }
+  renderMeasureList();
+}
+
+function removeMeasurement(id) {
+  const idx = measureEntries.findIndex((e) => e.id === id);
+  if (idx === -1) return;
+  const [removed] = measureEntries.splice(idx, 1);
+  if (removed.group) {
+    scene.remove(removed.group);
+    disposeObject3D(removed.group);
+    removed.group = null;
+  }
+  if (activeMeasureId === id) {
+    activeMeasureId = measureEntries.length ? measureEntries[measureEntries.length - 1].id : null;
+    const nextActive = measureEntries.find((e) => e.id === activeMeasureId);
+    if (nextActive) rebuildEntryOverlay(nextActive);
+  }
+  renderMeasureList();
+}
+
+function renderMeasureList() {
+  if (measureUnitNote) {
+    measureUnitNote.textContent = unitAssumptionNote(measureUnit);
+  }
+  if (!measureList || !measureListBox) return;
+  measureList.innerHTML = "";
+  measureListBox.hidden = measureEntries.length === 0;
+  for (const entry of measureEntries) {
+    const li = document.createElement("li");
+    li.className = "measure-row" + (entry.id === activeMeasureId ? " active" : "");
+    li.dataset.measureId = String(entry.id);
+    li.tabIndex = 0;
+
+    const text = document.createElement("span");
+    text.className = "measure-row-text";
+    text.textContent = formatMeasurementRow(entry, measureUnit);
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "measure-remove";
+    removeBtn.setAttribute("aria-label", "Remove measurement");
+    removeBtn.textContent = "×";
+    removeBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      removeMeasurement(entry.id);
+    });
+
+    li.addEventListener("click", () => setActiveMeasurement(entry.id));
+    li.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        setActiveMeasurement(entry.id);
+      }
+    });
+
+    li.appendChild(text);
+    li.appendChild(removeBtn);
+    measureList.appendChild(li);
+  }
+}
+
+function clearMeasure() {
+  clearPendingPick();
+  hideHoverReticle();
+  for (const entry of measureEntries) {
+    if (entry.group) {
+      scene.remove(entry.group);
+      disposeObject3D(entry.group);
+      entry.group = null;
+    }
+  }
+  measureEntries = [];
+  activeMeasureId = null;
+  renderMeasureList();
+  setMeasureStatus(measuring ? measurePrompt(measureMode, 0) : "", false);
+}
+
+function setMeasureUnit(nextUnit) {
+  measureUnit = normalizeUnit(nextUnit);
+  if (measureUnitsGroup) {
+    measureUnitsGroup.querySelectorAll("button[data-unit]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.unit === measureUnit));
+    });
+  }
+  updateSizeReadout();
+  renderMeasureList();
+  if (measuring && activeMeasureId !== null && !pendingPick) {
+    const active = measureEntries.find((e) => e.id === activeMeasureId);
+    if (active) setMeasureStatus(formatMeasurementRow(active, measureUnit), false);
+  }
+}
+
+function appendMeasurement(entry) {
+  entry.id = measureNextId++;
+  const prevActiveId = activeMeasureId;
+  activeMeasureId = entry.id;
+  const prevActive = measureEntries.find((e) => e.id === prevActiveId);
+  if (prevActive) rebuildEntryOverlay(prevActive);
+  entry.group = buildEntryOverlay(entry, true);
+  scene.add(entry.group);
+  measureEntries.push(entry);
+  renderMeasureList();
+  setMeasureStatus(formatMeasurementRow(entry, measureUnit), false);
+}
+
+function measureAt(ev) {
+  const hit = raycastMeasureTarget(ev);
+  if (!hit) {
+    setMeasureStatus("Measure: that tap missed the model, try again", true);
+    return;
+  }
+  const point = hit.point.clone();
+  const normal = worldFaceNormal(hit);
+  if ((measureMode === "angle" || measureMode === "parallel") && !normal) {
+    setMeasureStatus("Measure: could not read a face normal on that triangle, try another face", true);
+    return;
+  }
+
+  if (!pendingPick) {
+    pendingPick = { point, normal };
+    drawPendingPick();
+    setMeasureStatus(measurePrompt(measureMode, 1), false);
+    return;
+  }
+
+  const first = pendingPick;
+  clearPendingPick();
+  const isExploded = viewerState.mode === "assembly" && assemblyScene.explodedScale > 0;
+
+  if (measureMode === "distance") {
+    const { distance, dx, dy, dz } = computeDistance(first.point, point);
+    appendMeasurement({
+      type: "distance",
+      p1: first.point,
+      p2: point,
+      distanceMm: distance,
+      dxMm: dx,
+      dyMm: dy,
+      dzMm: dz,
+      exploded: isExploded,
+    });
+    return;
+  }
+
+  if (measureMode === "angle") {
+    const angleDeg = computeFaceAngle(first.normal, normal);
+    appendMeasurement({
+      type: "angle",
+      p1: first.point,
+      p2: point,
+      n1: first.normal,
+      n2: normal,
+      angleDeg,
+    });
+    return;
+  }
+
+  if (measureMode === "parallel") {
+    const res = computeParallelClearance(first.point, first.normal, point, normal, PARALLEL_TOLERANCE_DEG);
+    if (!res.parallel) {
+      setMeasureStatus(
+        `Faces are not parallel (${res.deviationDeg.toFixed(1)}° apart; max ${res.toleranceDeg.toFixed(1)}°). Select two parallel faces.`,
+        true,
+      );
+      return;
+    }
+    appendMeasurement({
+      type: "parallel",
+      p1: first.point,
+      p2: point,
+      n1: first.normal,
+      n2: normal,
+      projectedPoint: res.projectedPoint,
+      distanceMm: res.distance,
+      exploded: isExploded,
+    });
+  }
+}
+
 if (measureBtn) {
   measureBtn.addEventListener("click", () => {
     measuring = measureBtn.getAttribute("aria-pressed") !== "true";
     measureBtn.setAttribute("aria-pressed", String(measuring));
     els.canvas.classList.toggle("measuring", measuring);
-    clearMeasure();
+    if (measureTools) measureTools.hidden = !measuring;
+    clearPendingPick();
+    if (!measuring) {
+      hideHoverReticle();
+      setMeasureStatus("", false);
+    } else {
+      setMeasureStatus(measurePrompt(measureMode, 0), false);
+    }
   });
+
+  if (measureModeSelect) {
+    measureModeSelect.addEventListener("change", () => {
+      measureMode = measureModeSelect.value;
+      clearPendingPick();
+      if (measuring) setMeasureStatus(measurePrompt(measureMode, 0), false);
+    });
+  }
+
+  if (measureUnitsGroup) {
+    measureUnitsGroup.addEventListener("click", (ev) => {
+      const btn = ev.target && ev.target.closest("button[data-unit]");
+      if (!btn) return;
+      setMeasureUnit(btn.dataset.unit);
+    });
+  }
+
+  if (measureClearBtn) {
+    measureClearBtn.addEventListener("click", () => clearMeasure());
+  }
+
   let down = null;
-  els.canvas.addEventListener("pointerdown", (ev) => { down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId }; });
+  let hoverQueued = false;
+  let lastHoverEvent = null;
+  let lastHoverTime = 0;
+
+  els.canvas.addEventListener("pointerdown", (ev) => {
+    down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
+    hideHoverReticle();
+  });
+
+  els.canvas.addEventListener("pointermove", (ev) => {
+    if (!measuring) return;
+    // Skip hover raycasting while orbiting/dragging the camera.
+    if (down || ev.buttons !== 0) {
+      hideHoverReticle();
+      return;
+    }
+    lastHoverEvent = ev;
+    if (hoverQueued) return;
+    hoverQueued = true;
+    requestAnimationFrame(() => {
+      hoverQueued = false;
+      if (!measuring || down || !lastHoverEvent) return;
+      const now = performance.now();
+      if (now - lastHoverTime < 32) return;
+      lastHoverTime = now;
+      updateHoverReticle(lastHoverEvent);
+    });
+  });
+
+  els.canvas.addEventListener("pointerleave", () => {
+    lastHoverEvent = null;
+    hideHoverReticle();
+  });
+
+  els.canvas.addEventListener("pointercancel", () => {
+    down = null;
+    hideHoverReticle();
+  });
+
   els.canvas.addEventListener("pointerup", (ev) => {
     const d = down;
     down = null;

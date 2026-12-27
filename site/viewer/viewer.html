@@ -99,6 +99,21 @@
             <input type="range" id="section-slider" min="0" max="1000" value="500" aria-label="Section position">
           </span>
           <button id="measure-toggle" type="button" aria-pressed="false">Measure</button>
+          <span id="measure-tools" class="measure-tools" hidden>
+            <select id="measure-mode" aria-label="Measurement mode">
+              <option value="distance">Distance</option>
+              <option value="angle">Face angle</option>
+              <option value="parallel">Parallel faces</option>
+            </select>
+            <span class="measure-sep" aria-hidden="true"></span>
+            <span id="measure-units" class="measure-units" role="group" aria-label="Measurement units">
+              <button type="button" data-unit="mm" aria-pressed="true">mm</button>
+              <button type="button" data-unit="cm" aria-pressed="false">cm</button>
+              <button type="button" data-unit="in" aria-pressed="false">in</button>
+            </span>
+            <span class="measure-sep" aria-hidden="true"></span>
+            <button id="measure-clear" type="button" class="measure-clear">Clear</button>
+          </span>
           <button id="share-view" type="button">Copy link to this view</button>
           <button id="fullscreen-toggle" type="button" hidden>Full screen</button>
           <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Keys</button>
@@ -106,6 +121,12 @@
           <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
           <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
           <span class="dim hint">drag to orbit · wheel or pinch to zoom</span>
+      </div>
+      <div id="measure-list-box" class="measure-list-box" hidden>
+        <ul id="measure-list" class="measure-list" aria-label="Saved measurements"></ul>
+        <div class="measure-list-foot">
+          <span id="measure-unit-note" class="dim">Assumed file units: mm</span>
+        </div>
       </div>
       <div id="keys-help" class="keys-help" hidden>
         <h3>Keyboard</h3>
@@ -115,7 +136,7 @@
           <div><dt>W</dt><dd>Wireframe</dd></div>
           <div><dt>E</dt><dd>Edges</dd></div>
           <div><dt>S</dt><dd>Section cut</dd></div>
-          <div><dt>M</dt><dd>Measure between two points</dd></div>
+          <div><dt>M</dt><dd>Measure (distance, face angle, parallel faces)</dd></div>
           <div><dt>?</dt><dd>Show or hide this list</dd></div>
         </dl>
         <p class="dim">On a touch screen: one finger turns the model, two fingers zoom, and a tap on a part of an assembly selects it.</p>
