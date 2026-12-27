@@ -1,4 +1,5 @@
-# Publish the cardis package to PyPI (2026-12-21, CARDIS rename).
+# Publish the cardis package to PyPI and attach verified assets to GitHub
+# Releases (2026-12-21, CARDIS rename).
 #
 # PyPI trusted publishing: PyPI trusts this workflow by name, so no token
 # is stored anywhere. The owner registers it once on pypi.org (project
@@ -6,6 +7,14 @@
 # environment pypi). Runs only when started by hand or by a published
 # GitHub release. A version already on PyPI can never be replaced, so
 # check the version in pyproject.toml before starting it.
+#
+# Three isolated jobs keep permissions least-privilege:
+# - build: builds, validates, generates dist/SHA256SUMS, emits SLSA build
+#   provenance attestations, and uploads dist/* as a workflow artifact.
+# - publish-pypi: downloads the verified artifact and publishes only the
+#   .tar.gz and .whl distributions to PyPI via trusted publishing.
+# - publish-github-release: on `release` events only, attaches the sdist,
+#   wheel, and SHA256SUMS to the published GitHub Release.
 
 name: Release to PyPI
 
@@ -18,15 +27,13 @@ permissions:
   contents: read
 
 jobs:
-  release:
-    name: build, check and publish to PyPI
+  build:
+    name: build, check, checksum and attest
     runs-on: ubuntu-latest
-    environment:
-      name: pypi
-      url: https://pypi.org/project/cardis/
     permissions:
       contents: read
       id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -48,4 +55,70 @@ jobs:
         run: |
           python -m venv /tmp/clean && /tmp/clean/bin/pip install dist/*.whl
           /tmp/clean/bin/cardis-inspect --help && /tmp/clean/bin/catpart-inspect --help
+      - name: Generate SHA-256 checksums
+        working-directory: dist
+        run: |
+          sha256sum *.tar.gz *.whl > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.whl
+            dist/SHA256SUMS
+      - name: Upload distribution artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dist
+          path: dist/*
+          if-no-files-found: error
+
+  publish-pypi:
+    name: publish to PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/cardis/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download distribution artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-dist
+          path: dist
+      - name: Verify checksums and stage Python distributions
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          mkdir -p pypi-dist
+          cp dist/*.tar.gz dist/*.whl pypi-dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: pypi-dist/
+
+  publish-github-release:
+    name: attach assets to GitHub Release
+    needs: build
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download distribution artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-dist
+          path: dist
+      - name: Verify SHA-256 checksums
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload --clobber --repo "$GITHUB_REPOSITORY" -- \
+            "$RELEASE_TAG" dist/*.tar.gz dist/*.whl dist/SHA256SUMS
