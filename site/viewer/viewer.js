@@ -2052,8 +2052,26 @@ if (window.matchMedia && window.matchMedia("(max-width: 900px)").matches) {
 // Find a part by name in the assembly tree (the submarine has 756).
 const searchInput = document.getElementById("assembly-search");
 const searchCount = document.getElementById("assembly-search-count");
+const showAllBtn = document.getElementById("assembly-show-all");
+const hideAllBtn = document.getElementById("assembly-hide-all");
+const isolateMatchesBtn = document.getElementById("assembly-isolate-matches");
+const hideMatchesBtn = document.getElementById("assembly-hide-matches");
+
+function getMatchedInstanceIds() {
+  const items = document.querySelectorAll("#assembly-tree-container .assembly-tree > li");
+  const ids = [];
+  items.forEach((li) => {
+    if (!li.hidden) {
+      const id = li.getAttribute("data-instance-id");
+      if (id) ids.push(id);
+    }
+  });
+  return ids;
+}
+
 function filterTree() {
   const q = (searchInput.value || "").trim().toLowerCase();
+  const hasQuery = q.length > 0;
   const items = document.querySelectorAll("#assembly-tree-container .assembly-tree > li");
   let shown = 0;
   items.forEach((li) => {
@@ -2061,13 +2079,49 @@ function filterTree() {
     li.hidden = !hit;
     if (hit) shown += 1;
   });
-  searchCount.textContent = q ? `${shown} of ${items.length}` : "";
+  searchCount.textContent = hasQuery ? `${shown} of ${items.length}` : "";
+  const hasItems = items.length > 0;
+  if (showAllBtn) showAllBtn.disabled = !hasItems;
+  if (hideAllBtn) hideAllBtn.disabled = !hasItems;
+  if (isolateMatchesBtn) {
+    isolateMatchesBtn.hidden = !hasQuery;
+    isolateMatchesBtn.disabled = !hasQuery || shown === 0;
+  }
+  if (hideMatchesBtn) {
+    hideMatchesBtn.hidden = !hasQuery;
+    hideMatchesBtn.disabled = !hasQuery || shown === 0;
+  }
 }
+
+if (showAllBtn) {
+  showAllBtn.addEventListener("click", () => {
+    assemblyUI.setAllVisibility(true);
+  });
+}
+if (hideAllBtn) {
+  hideAllBtn.addEventListener("click", () => {
+    assemblyUI.setAllVisibility(false);
+  });
+}
+if (isolateMatchesBtn) {
+  isolateMatchesBtn.addEventListener("click", () => {
+    const ids = getMatchedInstanceIds();
+    if (ids.length > 0) assemblyUI.isolateInstances(ids);
+  });
+}
+if (hideMatchesBtn) {
+  hideMatchesBtn.addEventListener("click", () => {
+    const ids = getMatchedInstanceIds();
+    if (ids.length > 0) assemblyUI.setInstancesVisibility(ids, false);
+  });
+}
+
 if (searchInput) {
   searchInput.addEventListener("input", filterTree);
-  // A new tree (another product or file) re-applies the current filter.
-  new MutationObserver(() => { if (searchInput.value) filterTree(); })
+  // A new tree (another product or file) re-applies the current filter and button states.
+  new MutationObserver(() => { filterTree(); })
     .observe(els.assemblyTreeContainer, { childList: true });
+  filterTree();
 }
 
 // Tap or click a part of an assembly in 3D to select it in the tree.

@@ -680,6 +680,177 @@ test("#1303.4: the explode slider keeps the page's label across reloads", () => 
 });
 
 /* -------------------------------------------------------------------------- */
+/* Batch visibility controls: setAllVisibility, setInstancesVisibility,       */
+/* isolateInstances                                                           */
+/* -------------------------------------------------------------------------- */
+function mixedStatusProduct() {
+  return {
+    product_name: "Mixed.CATProduct",
+    instances: [
+      {
+        instance_name: "Arm.1",
+        part_number: "Arm",
+        placement_status: STATUS_PLACED,
+        transform: [10, 0, 0, 1, 0, 0, 0],
+      },
+      {
+        instance_name: "Base.1",
+        part_number: "Base",
+        placement_status: STATUS_IDENTITY,
+        transform: null,
+      },
+      {
+        instance_name: "Bolt.1",
+        part_number: "Bolt",
+        placement_status: STATUS_PLACED,
+        transform: [0, 5, 0, 1, 0, 0, 0],
+      },
+      {
+        instance_name: "MissingPin.1",
+        part_number: "MissingPin",
+        placement_status: STATUS_UNRESOLVED,
+        transform: null,
+      },
+    ],
+  };
+}
+
+test("setAllVisibility hides and shows all non-unresolved instances and clears isolation", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const scene = new AssemblyScene(null, { applyRootBasis: false });
+  const product = mixedStatusProduct();
+  for (const rec of product.instances) scene.addInstance(rec);
+
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    scene,
+    onIsolateInstance: (id, iso) => scene.isolateInstance(id, iso),
+  });
+  ui.setAssembly(product, null);
+
+  // Start from an isolated single instance
+  ui.isolateInstance("Arm.1");
+  assert.equal(ui.getIsolatedInstance(), "Arm.1");
+  assert.equal(scene.isolatedInstanceId, "Arm.1");
+  const armNode = treeContainer.querySelector('[data-instance-id="Arm.1"]');
+  const armIsoBtn = armNode.querySelector(".inst-isolate-btn");
+  assert.ok(armIsoBtn.classList.contains("is-isolated"));
+
+  // Hide all
+  const hiddenCount = ui.setAllVisibility(false);
+  assert.equal(hiddenCount, 3, "Only the 3 non-unresolved instances should be updated");
+  assert.equal(ui.getIsolatedInstance(), null, "Batch hide must clear isolatedInstanceId");
+  assert.equal(scene.isolatedInstanceId, null, "Scene isolatedInstanceId must be cleared");
+  assert.equal(armIsoBtn.classList.contains("is-isolated"), false, "Isolate class must be removed");
+
+  for (const id of ["Arm.1", "Base.1", "Bolt.1"]) {
+    assert.equal(ui.getInstanceVisibility(id), false, `${id} should be hidden in UI`);
+    assert.equal(scene.getInstance(id).visible, false, `${id} should be hidden in scene`);
+    const rowNode = treeContainer.querySelector(`[data-instance-id="${id}"]`);
+    const visBtn = rowNode.querySelector(".inst-vis-toggle");
+    assert.ok(visBtn.classList.contains("is-hidden"), `${id} button should have is-hidden`);
+  }
+  assert.equal(ui.getInstanceVisibility("MissingPin.1"), false, "Unresolved part stays hidden");
+
+  // Show all
+  const shownCount = ui.setAllVisibility(true);
+  assert.equal(shownCount, 3);
+  for (const id of ["Arm.1", "Base.1", "Bolt.1"]) {
+    assert.equal(ui.getInstanceVisibility(id), true, `${id} should be visible in UI`);
+    assert.equal(scene.getInstance(id).visible, true, `${id} should be visible in scene`);
+    const rowNode = treeContainer.querySelector(`[data-instance-id="${id}"]`);
+    const visBtn = rowNode.querySelector(".inst-vis-toggle");
+    assert.equal(visBtn.classList.contains("is-hidden"), false, `${id} button should remove is-hidden`);
+  }
+  assert.equal(ui.getInstanceVisibility("MissingPin.1"), false, "Unresolved part MUST stay hidden during Show all");
+  assert.equal(scene.getInstance("MissingPin.1").visible, false, "Unresolved part MUST stay hidden in scene");
+});
+
+test("setInstancesVisibility updates only targeted non-unresolved instances and resets isolation", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const scene = new AssemblyScene(null, { applyRootBasis: false });
+  const product = mixedStatusProduct();
+  for (const rec of product.instances) scene.addInstance(rec);
+
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    scene,
+    onIsolateInstance: (id, iso) => scene.isolateInstance(id, iso),
+  });
+  ui.setAssembly(product, null);
+
+  // Isolate Base.1 first
+  ui.isolateInstance("Base.1");
+  assert.equal(ui.getIsolatedInstance(), "Base.1");
+
+  // Hide targeted subset including an unresolved part and an unknown ID
+  const updated = ui.setInstancesVisibility(["Base.1", "MissingPin.1", "Unknown.99"], false);
+  assert.equal(updated, 1, "Only Base.1 is a valid non-unresolved target");
+  assert.equal(ui.getIsolatedInstance(), null, "Batch visibility must clear isolation");
+  assert.equal(scene.isolatedInstanceId, null);
+  assert.equal(ui.getInstanceVisibility("Base.1"), false);
+  assert.equal(scene.getInstance("Base.1").visible, false);
+  assert.equal(ui.getInstanceVisibility("MissingPin.1"), false);
+
+  // Show a targeted subset including an unresolved part
+  const shown = ui.setInstancesVisibility(["Arm.1", "Bolt.1", "MissingPin.1"], true);
+  assert.equal(shown, 2);
+  assert.equal(ui.getInstanceVisibility("Arm.1"), true);
+  assert.equal(ui.getInstanceVisibility("Bolt.1"), true);
+  assert.equal(ui.getInstanceVisibility("Base.1"), false, "Untargeted Base.1 stays hidden");
+  assert.equal(ui.getInstanceVisibility("MissingPin.1"), false, "Unresolved part stays hidden");
+
+  // Empty array is a no-op
+  assert.equal(ui.setInstancesVisibility([], true), 0);
+});
+
+test("isolateInstances shows only matched non-unresolved instances and clears single isolation", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const scene = new AssemblyScene(null, { applyRootBasis: false });
+  const product = mixedStatusProduct();
+  for (const rec of product.instances) scene.addInstance(rec);
+
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    scene,
+    onIsolateInstance: (id, iso) => scene.isolateInstance(id, iso),
+  });
+  ui.setAssembly(product, null);
+
+  // Isolate single instance first
+  ui.isolateInstance("Bolt.1");
+  const boltNode = treeContainer.querySelector('[data-instance-id="Bolt.1"]');
+  const boltIsoBtn = boltNode.querySelector(".inst-isolate-btn");
+  assert.ok(boltIsoBtn.classList.contains("is-isolated"));
+
+  // Isolate Arm.1 + Base.1 + MissingPin.1
+  const visibleCount = ui.isolateInstances(["Arm.1", "Base.1", "MissingPin.1"]);
+  assert.equal(visibleCount, 2, "Only Arm.1 and Base.1 should be visible");
+  assert.equal(ui.getIsolatedInstance(), null, "Single-instance isolation must be cleared");
+  assert.equal(scene.isolatedInstanceId, null);
+  assert.equal(boltIsoBtn.classList.contains("is-isolated"), false);
+
+  assert.equal(ui.getInstanceVisibility("Arm.1"), true);
+  assert.equal(scene.getInstance("Arm.1").visible, true);
+  assert.equal(ui.getInstanceVisibility("Base.1"), true);
+  assert.equal(scene.getInstance("Base.1").visible, true);
+  assert.equal(ui.getInstanceVisibility("Bolt.1"), false);
+  assert.equal(scene.getInstance("Bolt.1").visible, false);
+  assert.equal(ui.getInstanceVisibility("MissingPin.1"), false, "Unresolved part stays hidden on isolateInstances");
+  assert.equal(scene.getInstance("MissingPin.1").visible, false);
+
+  // Empty list is a no-op and does not hide current visible instances
+  assert.equal(ui.isolateInstances([]), 0);
+  assert.equal(ui.getInstanceVisibility("Arm.1"), true);
+});
+
+/* -------------------------------------------------------------------------- */
 /* Execute All Tests                                                          */
 /* -------------------------------------------------------------------------- */
 async function run() {

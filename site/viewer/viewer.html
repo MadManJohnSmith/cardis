@@ -141,6 +141,12 @@
           <input type="search" id="assembly-search" placeholder="Find a part by name" aria-label="Find a part by name" autocomplete="off">
           <span id="assembly-search-count" class="dim" aria-live="polite"></span>
         </div>
+        <div id="assembly-bulk-actions" class="assembly-bulk-actions" role="toolbar" aria-label="Bulk visibility actions">
+          <button type="button" id="assembly-show-all">Show all</button>
+          <button type="button" id="assembly-hide-all">Hide all</button>
+          <button type="button" id="assembly-isolate-matches" hidden disabled>Isolate matches</button>
+          <button type="button" id="assembly-hide-matches" hidden disabled>Hide matches</button>
+        </div>
         <div id="assembly-tree-container" class="tree-container">
           <ul id="assembly-tree" class="assembly-tree" role="tree"></ul>
         </div>

@@ -1760,6 +1760,110 @@ export class AssemblyUI {
   }
 
   /**
+   * Clears active single-instance isolation state and removes .is-isolated
+   * styling from tree isolate buttons without altering instance visibility.
+   *
+   * @private
+   */
+  _clearIsolationState() {
+    this.isolatedInstanceId = null;
+    if (this.scene && "isolatedInstanceId" in this.scene) {
+      this.scene.isolatedInstanceId = null;
+    }
+    if (this.treeListEl) {
+      const allBtns = this.treeListEl.querySelectorAll(".inst-isolate-btn");
+      for (const btn of allBtns) {
+        btn.classList.remove("is-isolated");
+        if (!btn.disabled) {
+          btn.title = "Isolate instance";
+        }
+      }
+    }
+  }
+
+  /**
+   * Sets visibility for all non-unresolved instances at once.
+   * Clears any active single-instance isolation state.
+   *
+   * @param {boolean} visible
+   * @returns {number} Number of non-unresolved instances updated
+   */
+  setAllVisibility(visible) {
+    const isVis = !!visible;
+    this._clearIsolationState();
+
+    let updated = 0;
+    for (const [id, rec] of this.instanceMap) {
+      if (rec.placement_status === STATUS_UNRESOLVED) {
+        this.visibilityMap.set(id, false);
+        continue;
+      }
+      this.setInstanceVisibility(id, isVis);
+      updated += 1;
+    }
+    return updated;
+  }
+
+  /**
+   * Sets visibility for a specific set of instances.
+   * Keeps unresolved instances hidden and clears any active single-instance isolation.
+   *
+   * @param {Iterable<string>} instanceIds
+   * @param {boolean} visible
+   * @returns {number} Number of non-unresolved instances updated
+   */
+  setInstancesVisibility(instanceIds, visible) {
+    const ids = Array.isArray(instanceIds) ? instanceIds : Array.from(instanceIds || []);
+    if (ids.length === 0) return 0;
+
+    const isVis = !!visible;
+    this._clearIsolationState();
+
+    let updated = 0;
+    const seen = new Set();
+    for (const id of ids) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+
+      const rec = this.instanceMap.get(id);
+      if (!rec) continue;
+      if (rec.placement_status === STATUS_UNRESOLVED) {
+        this.visibilityMap.set(id, false);
+        continue;
+      }
+      this.setInstanceVisibility(id, isVis);
+      updated += 1;
+    }
+    return updated;
+  }
+
+  /**
+   * Isolates a specific set of instances (shows non-unresolved targets, hides all others).
+   * Clears any active single-instance isolation state.
+   *
+   * @param {Iterable<string>} instanceIds
+   * @returns {number} Number of non-unresolved instances left visible
+   */
+  isolateInstances(instanceIds) {
+    const targetSet = new Set(Array.isArray(instanceIds) ? instanceIds : Array.from(instanceIds || []));
+    if (targetSet.size === 0) return 0;
+
+    this._clearIsolationState();
+
+    let visibleCount = 0;
+    for (const [id, rec] of this.instanceMap) {
+      if (rec.placement_status === STATUS_UNRESOLVED) {
+        this.visibilityMap.set(id, false);
+        continue;
+      }
+      const shouldShow = targetSet.has(id);
+      this.setInstanceVisibility(id, shouldShow);
+      if (shouldShow) visibleCount += 1;
+    }
+    return visibleCount;
+  }
+
+  /**
    * Retrieves the currently isolated instance ID.
    *
    * @returns {string|null}

@@ -752,6 +752,19 @@ body { --accent: var(--link); }
 /* Viewer tools (find, section, keys, full screen). */
 .assembly-search { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
 .assembly-search input { flex: 1; min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--card-edge); background: var(--bg-soft); color: var(--ink); font: 15px var(--sans); }
+.assembly-bulk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 10px; }
+.assembly-bulk-actions button {
+  background: var(--bg-soft);
+  border: 1px solid var(--card-edge);
+  color: var(--ink);
+  border-radius: 6px;
+  padding: 4px 10px;
+  font: 500 12px var(--sans);
+  cursor: pointer;
+}
+.assembly-bulk-actions button:hover:not(:disabled) { border-color: var(--accent); }
+.assembly-bulk-actions button:disabled { opacity: .45; cursor: not-allowed; }
+.assembly-bulk-actions button[hidden] { display: none; }
 .section-tools { display: inline-flex; align-items: center; gap: 8px; }
 .section-tools[hidden], .measure-readout[hidden] { display: none; }
 .section-tools select { min-height: 36px; border-radius: 8px; border: 1px solid var(--card-edge); background: var(--bg-soft); color: var(--ink); padding: 0 8px; }
