@@ -2222,6 +2222,32 @@ def _cone_residuals(
     return residuals
 
 
+def _cone_columns(
+    centered: list[Point3],
+    base_axis: Point3,
+    e1: Point3,
+    e2: Point3,
+    params: list[float],
+) -> list[list[float]] | None:
+    """Derivatives of :func:`_cone_residuals`, a column per parameter."""
+
+    block = _axial_derivatives(centered, base_axis, e1, e2, params)
+    if block is None:
+        return None
+    rows, a1, a2, inverse = block
+    radius, semi_angle = params[4], params[5]
+    cosine = math.cos(semi_angle)
+    sine = math.sin(semi_angle)
+    return [
+        [-w1 * inverse * (h * cosine + rho * sine) for h, rho, w1, _w2 in rows],
+        [-w2 * inverse * (h * cosine + rho * sine) for h, rho, _w1, w2 in rows],
+        [a1 * sine - w1 * cosine for _h, _rho, w1, _w2 in rows],
+        [a2 * sine - w2 * cosine for _h, _rho, _w1, w2 in rows],
+        [-cosine] * len(rows),
+        [-(rho - radius) * sine - h * cosine for h, rho, _w1, _w2 in rows],
+    ]
+
+
 def _cone_seed_parameters(
     seed_axis: Point3, points: list[Point3]
 ) -> tuple[Point3, float, float, float] | None:
@@ -2460,6 +2486,9 @@ def _cone_candidate(
             lambda params: _cone_residuals(lm_points, axis_frame, e1, e2, params),
             initial,
             steps,
+            columns_fn=lambda params: _cone_columns(
+                lm_points, axis_frame, e1, e2, params
+            ),
         )
         if refined is None:
             continue
@@ -2488,16 +2517,17 @@ def _cone_candidate(
                 return None
             return _unit(_add(_scale(radial, cosine), _scale(axis, -sine)))
 
-        shift = 0.0
-        radius_out = fitted_radius
+        tangent = math.tan(fitted_angle)
+        if tangent <= 0.0:
+            continue
+        # Normalize the origin along the fitted cone axis to the orthogonal
+        # projection of the centroid (h = 0 in centered coordinates), clamping
+        # to the apex if that point falls behind it so the emitted radius stays
+        # non-negative and invariant to seed-frame tilt.
+        shift = -_dot(center, axis)
+        radius_out = fitted_radius + shift * tangent
         if radius_out < 0.0:
-            # The centroid plane fell behind the apex: move the origin to
-            # the apex so the emitted radius is exactly the non-negative
-            # endpoint.
-            tangent = math.tan(fitted_angle)
-            if tangent <= 0.0:
-                continue
-            shift = -radius_out / tangent
+            shift += -radius_out / tangent
             radius_out = 0.0
         candidate = _ConeFit(
             axis=axis,

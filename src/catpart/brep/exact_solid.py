@@ -1303,6 +1303,11 @@ def _project_to_intersection_legacy(
     return current
 
 
+#: Sine of the angle between surface gradients below which a pair is treated
+#: as near-tangent for step-oscillation guarding in ``_project_to_intersection``.
+_TANGENT_GRADIENT_SIN = 1e-2
+
+
 def _project_to_intersection(
     point: Sequence[float],
     surface_a: FaceSurface,
@@ -1328,11 +1333,19 @@ def _project_to_intersection(
     search ends when three steps in a row each take off less than a tenth of a
     residual that is already ten times under :data:`SPLINE_SURFACE_TOLERANCE_MM`.
     A wider ``tolerance_mm`` does not end it sooner: a slow search can still be
-    on its way to a real crossing.
+    on its way to a real crossing.  When the two surface gradients are nearly
+    parallel (``sin(angle) < _TANGENT_GRADIENT_SIN``), consecutive direction
+    reversals are damped by halving the previous step norm and capped so a
+    tangent edge cannot oscillate for the full 80-iteration budget before
+    returning or falling back to :func:`_project_to_intersection_legacy`.
     """
     settled = 0.1 * min(tolerance_mm, SPLINE_SURFACE_TOLERANCE_MM)
     current = _point(seed if seed is not None else point)
     slow, last = 0, math.inf
+    tangent_stall = 0
+    prev_step: Point | None = None
+    prev_step_norm = 0.0
+    oscillations = 0
     for _ in range(80):
         try:
             residual, gradient_a, gradient_b, value_a, value_b = (
@@ -1351,7 +1364,34 @@ def _project_to_intersection(
         slow = slow + 1 if residual > 0.9 * last else 0
         if residual <= 1e-13 or (slow >= 3 and residual <= settled):
             return current
+        norm_a = _norm(gradient_a)
+        norm_b = _norm(gradient_b)
+        near_parallel = (
+            norm_a > 0.0
+            and norm_b > 0.0
+            and _norm(_cross(gradient_a, gradient_b))
+            < _TANGENT_GRADIENT_SIN * norm_a * norm_b
+        )
+        tangent_stall = (
+            tangent_stall + 1
+            if near_parallel and residual > 0.98 * last
+            else 0
+        )
+        if near_parallel and (
+            oscillations >= 4
+            or (oscillations >= 3 and residual > 0.9 * last)
+            or tangent_stall >= 6
+        ):
+            break
         last = residual
+        step_cap = trust_radius_mm
+        if near_parallel and oscillations > 0 and prev_step_norm > 0.0:
+            oscillation_cap = 0.5 * prev_step_norm
+            step_cap = (
+                oscillation_cap
+                if step_cap is None
+                else min(step_cap, oscillation_cap)
+            )
         values = [value_a, value_b]
         rows = [gradient_a, gradient_b]
         damping = 1e-15
@@ -1375,8 +1415,8 @@ def _project_to_intersection(
                 -(gradient_a[2] * multiplier[0] + gradient_b[2] * multiplier[1]),
             )
             length = _norm(candidate)
-            if trust_radius_mm is not None and length > trust_radius_mm:
-                candidate = _scale(candidate, trust_radius_mm / length)
+            if step_cap is not None and length > step_cap:
+                candidate = _scale(candidate, step_cap / length)
             trial = _add(current, candidate)
             if not all(math.isfinite(component) for component in trial):
                 break
@@ -1402,8 +1442,8 @@ def _project_to_intersection(
                     -(gradient_a[2] * multiplier[0] + gradient_b[2] * multiplier[1]),
                 )
                 length = _norm(candidate)
-                if trust_radius_mm is not None and length > trust_radius_mm:
-                    candidate = _scale(candidate, trust_radius_mm / length)
+                if step_cap is not None and length > step_cap:
+                    candidate = _scale(candidate, step_cap / length)
                 trial = _add(current, candidate)
                 if not all(math.isfinite(component) for component in trial):
                     continue
@@ -1417,8 +1457,20 @@ def _project_to_intersection(
                     break
         if not accepted:
             break
-        if _norm(step) <= 1e-15:
+        step_norm = _norm(step)
+        if step_norm <= 1e-15:
             break
+        if (
+            near_parallel
+            and prev_step is not None
+            and prev_step_norm > 0.0
+            and _dot(step, prev_step) < -0.5 * step_norm * prev_step_norm
+        ):
+            oscillations += 1
+        else:
+            oscillations = 0
+        prev_step = step
+        prev_step_norm = step_norm
     value_a, _ = _signed_distance_gradient(surface_a, current)
     value_b, _ = _signed_distance_gradient(surface_b, current)
     if not (
