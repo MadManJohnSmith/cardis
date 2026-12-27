@@ -44,8 +44,15 @@ jobs:
           bad = [str(p) for p in pathlib.Path("unpacked").rglob("*") if p.is_file() and p.read_bytes()[:8] == b"V5_CFV2\0"]
           sys.exit(f"CATIA bytes in a package: {bad}" if bad else 0)
           PY
-      - name: Installs and runs in a clean environment
+      - name: Installs and runs in a clean environment (Python 3.14)
         run: |
-          python -m venv /tmp/clean && /tmp/clean/bin/pip install dist/*.whl
-          /tmp/clean/bin/cardis-inspect --help && /tmp/clean/bin/catpart-inspect --help
+          python -m venv /tmp/clean-314 && /tmp/clean-314/bin/pip install dist/*.whl
+          /tmp/clean-314/bin/cardis-inspect --help && /tmp/clean-314/bin/catpart-inspect --help
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Installs and runs in a clean environment (Python 3.11)
+        run: |
+          python -m venv /tmp/clean-311 && /tmp/clean-311/bin/pip install dist/*.whl
+          /tmp/clean-311/bin/cardis-inspect --help && /tmp/clean-311/bin/catpart-inspect --help
       - uses: pypa/gh-action-pypi-publish@release/v1
