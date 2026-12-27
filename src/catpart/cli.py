@@ -56,6 +56,7 @@ the written output for inspection); usage errors exit 2.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
 import mmap
 import sys
@@ -70,6 +71,122 @@ from catpart.version import detect_version
 from catpart._prog import prog_name
 
 SCHEMA_VERSION = 1
+_CAD_EXTENSIONS = frozenset({".catpart", ".catproduct"})
+
+
+def _positive_int(value: str) -> int:
+    """Argparse type validator for positive integers (>= 1)."""
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"invalid positive integer value: {value!r}"
+        ) from exc
+    if parsed < 1:
+        raise argparse.ArgumentTypeError(f"must be a positive integer, got {parsed}")
+    return parsed
+
+
+def _discover_export_tasks(
+    paths: list[Path],
+    *,
+    recursive: bool,
+    out_dir: Path | None,
+) -> list[tuple[Path, Path]]:
+    """Expand file/directory inputs into ``(input_path, output_path)`` pairs.
+
+    Directory inputs are expanded case-insensitively for ``.CATPart`` and
+    ``.CATProduct`` files in sorted order (descending into subdirectories
+    only when ``recursive`` is True). Raises :class:`ExportError` if no
+    matching CAD files are discovered or if two inputs resolve to the same
+    output PLY path.
+    """
+    if out_dir is not None and out_dir.exists() and not out_dir.is_dir():
+        raise ExportError(
+            "io-error",
+            f"--out-dir path exists and is not a directory: {out_dir}",
+        )
+
+    tasks: list[tuple[Path, Path]] = []
+    for raw_path in paths:
+        if raw_path.is_dir():
+            candidates = raw_path.rglob("*") if recursive else raw_path.iterdir()
+            discovered = sorted(
+                (
+                    p
+                    for p in candidates
+                    if p.is_file() and p.suffix.lower() in _CAD_EXTENSIONS
+                ),
+                key=lambda p: p.as_posix(),
+            )
+            for item in discovered:
+                if out_dir is None:
+                    target = item.with_suffix(".ply")
+                else:
+                    rel = item.relative_to(raw_path)
+                    target = out_dir / rel.with_suffix(".ply")
+                tasks.append((item, target))
+        else:
+            if out_dir is None:
+                target = raw_path.with_suffix(".ply")
+            else:
+                target = out_dir / raw_path.with_suffix(".ply").name
+            tasks.append((raw_path, target))
+
+    if not tasks:
+        raise ExportError(
+            "no-input-files",
+            "no matching .CATPart or .CATProduct files found in the provided paths",
+        )
+
+    seen_outputs: dict[Path, Path] = {}
+    for inp, out in tasks:
+        key = out.resolve(strict=False)
+        if key in seen_outputs:
+            raise ExportError(
+                "output-collision",
+                f"duplicate output path {out} for inputs {seen_outputs[key]} and {inp}",
+            )
+        seen_outputs[key] = inp
+
+    return tasks
+
+
+def _export_one_worker(
+    input_path_str: str,
+    output_path_str: str,
+    create_parents: bool = False,
+) -> dict:
+    """Top-level worker helper for batch and parallel export."""
+    input_path = Path(input_path_str)
+    output_path = Path(output_path_str)
+    if create_parents:
+        try:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            return {
+                "input": input_path_str,
+                "output": output_path_str,
+                "status": "error",
+                "error_class": "io-error",
+                "detail": f"cannot create directory {output_path.parent}: {exc}",
+            }
+    try:
+        summary = build_export(input_path, output_path)
+    except ExportError as exc:
+        return {
+            "input": input_path_str,
+            "output": output_path_str,
+            "status": "error",
+            "error_class": exc.error_class,
+            "detail": exc.detail,
+        }
+    return {
+        "input": input_path_str,
+        "output": output_path_str,
+        "status": "ok",
+        "summary": summary,
+    }
 
 
 def build_inspect_report(path: Path) -> dict:
@@ -210,37 +327,103 @@ def main_export(argv: list[str] | None = None) -> int:
 
     Exports the CATStdCont nested store's geometry as a binary
     little-endian PLY (default output path: the input file with the
-    ``.ply`` suffix, overridable with ``-o``) and prints the
-    schema-versioned summary JSON to stdout. Exit codes: 0 on success,
-    1 on classified export failures (one JSON ``{"error_class": ...,
-    "detail": ...}`` line on stderr), 2 on usage errors (argparse).
+    ``.ply`` suffix, overridable with ``-o`` for single-file runs or
+    ``--out-dir`` for batch runs).
+
+    Single-file mode (one non-directory path with no ``--out-dir``,
+    ``--recursive``, or ``--jobs``) preserves the ``export-summary-v1``
+    stdout JSON and single-line stderr ``{"error_class": ...,
+    "detail": ...}`` contract. Batch mode (multiple paths, directories,
+    or batch flags) runs sequentially (``--jobs 1``) or in parallel via
+    :class:`concurrent.futures.ProcessPoolExecutor` (``--jobs > 1``) and
+    emits an aggregate JSON report to stdout. Exit codes: 0 on success,
+    1 on export or discovery failures, 2 on usage errors (argparse).
     """
     parser = argparse.ArgumentParser(
         prog=prog_name("catpart-export"),
         description=(
-            "Export the CATStdCont nested store's decoded geometry of a "
-            "CATIA V5 .CATPart/.CATProduct file as a binary little-endian "
-            "PLY (vertex pool + triangles, G1/G2/G3 decode model) and emit "
-            "a schema-versioned JSON summary (export-summary-v1) to "
-            "stdout. Classified failures (missing-geometry-store, "
-            "undecoded-variant, malformed-*) exit 1 with a machine-"
-            "readable error_class JSON line on stderr."
+            "Export the CATStdCont nested store's decoded geometry of one or "
+            "more CATIA V5 .CATPart/.CATProduct files (or directories) as "
+            "binary little-endian PLY meshes (vertex pool + triangles, "
+            "G1/G2/G3 decode model). Single-file runs emit export-summary-v1 "
+            "JSON to stdout and a classified error_class JSON line to stderr "
+            "on failure; batch runs emit an aggregate JSON report to stdout."
         ),
     )
     parser.add_argument(
-        "file", type=Path, help="path to a .CATPart/.CATProduct file"
+        "paths",
+        nargs="+",
+        type=Path,
+        help="one or more .CATPart/.CATProduct files or directories",
     )
     parser.add_argument(
         "-o",
         "--output",
         type=Path,
         default=None,
-        help="output PLY path (default: the input file with the .ply suffix)",
+        help="output PLY path for single-file mode (default: the input file "
+        "with the .ply suffix)",
+    )
+    parser.add_argument(
+        "-r",
+        "--recursive",
+        action="store_true",
+        help="recursively search directories for .CATPart/.CATProduct files",
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=None,
+        help="destination directory for batch PLY outputs (preserves relative "
+        "paths for directory inputs)",
+    )
+    parser.add_argument(
+        "-j",
+        "--jobs",
+        type=_positive_int,
+        default=None,
+        help="number of parallel worker processes for batch export (default: 1)",
     )
     args = parser.parse_args(argv)
-    out_path = args.output if args.output is not None else args.file.with_suffix(".ply")
+
+    is_single_file = (
+        len(args.paths) == 1
+        and not args.paths[0].is_dir()
+        and args.out_dir is None
+        and not args.recursive
+        and args.jobs is None
+    )
+
+    if args.output is not None and not is_single_file:
+        parser.error(
+            "-o/--output cannot be used with multiple paths, directories, "
+            "--out-dir, --recursive, or --jobs"
+        )
+
+    if is_single_file:
+        input_path = args.paths[0]
+        out_path = (
+            args.output if args.output is not None else input_path.with_suffix(".ply")
+        )
+        try:
+            summary = build_export(input_path, out_path)
+        except ExportError as exc:
+            json.dump(
+                {"error_class": exc.error_class, "detail": exc.detail},
+                sys.stderr,
+            )
+            sys.stderr.write("\n")
+            return 1
+        json.dump(summary, sys.stdout, indent=2)
+        sys.stdout.write("\n")
+        return 0
+
     try:
-        summary = build_export(args.file, out_path)
+        tasks = _discover_export_tasks(
+            args.paths,
+            recursive=args.recursive,
+            out_dir=args.out_dir,
+        )
     except ExportError as exc:
         json.dump(
             {"error_class": exc.error_class, "detail": exc.detail},
@@ -248,9 +431,39 @@ def main_export(argv: list[str] | None = None) -> int:
         )
         sys.stderr.write("\n")
         return 1
-    json.dump(summary, sys.stdout, indent=2)
+
+    jobs = 1 if args.jobs is None else args.jobs
+    create_parents = args.out_dir is not None
+    if jobs == 1:
+        results = [
+            _export_one_worker(str(inp), str(out), create_parents)
+            for inp, out in tasks
+        ]
+    else:
+        with concurrent.futures.ProcessPoolExecutor(
+            max_workers=min(jobs, len(tasks))
+        ) as executor:
+            futures = [
+                executor.submit(
+                    _export_one_worker, str(inp), str(out), create_parents
+                )
+                for inp, out in tasks
+            ]
+            results = [future.result() for future in futures]
+
+    results.sort(key=lambda item: item["input"])
+    succeeded = sum(1 for item in results if item["status"] == "ok")
+    failed = len(results) - succeeded
+    report = {
+        "schema_version": SCHEMA_VERSION,
+        "total": len(results),
+        "succeeded": succeeded,
+        "failed": failed,
+        "results": results,
+    }
+    json.dump(report, sys.stdout, indent=2)
     sys.stdout.write("\n")
-    return 0
+    return 1 if failed > 0 else 0
 
 
 def main_rewrite(argv: list[str] | None = None) -> int:
