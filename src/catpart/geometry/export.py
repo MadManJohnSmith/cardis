@@ -41,21 +41,7 @@ from __future__ import annotations
 import dataclasses
 import mmap
 
-try:  # the shared B-Rep contract (cp-00); the local twin keeps this
-    # module self-contained until the contract lands.
-    from catpart.brep.exact_types import FaceGroup
-except ImportError:
-
-    @dataclasses.dataclass(frozen=True)
-    class FaceGroup:
-        face_id: int
-        component_id: int
-        triangles: tuple[tuple[int, int, int], ...]
-        provenance: str
-        stored_normal: tuple[float, float, float] | None = None
-        source_marker: str | None = None
-        source_offset: int | None = None
-        rgb: tuple[int, int, int] | None = None
+from catpart.brep.exact_types import FaceGroup
 
 
 from catpart.geometry.errors import ExportError

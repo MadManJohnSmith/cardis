@@ -63,75 +63,18 @@ import math
 from collections import defaultdict
 from typing import Any, Iterator, Mapping, Sequence
 
-try:  # pragma: no cover - exercised by the merged tree, not in isolation
-    from catpart.brep.exact_types import (  # type: ignore[import-not-found]
-        ALLOWED_ENTITIES,
-        ExactStepExport,
-        FaceGroup,
-        FaceSurface,
-    )
-except ImportError:  # pragma: no cover - the fallback is the isolated path
-    ALLOWED_ENTITIES = frozenset(
-        {
-            "PLANE",
-            "CYLINDRICAL_SURFACE",
-            "CONICAL_SURFACE",
-            "SPHERICAL_SURFACE",
-            "TOROIDAL_SURFACE",
-            "SURFACE_OF_REVOLUTION",
-            "B_SPLINE_SURFACE_WITH_KNOTS",
-        }
-    )
-
-    @dataclasses.dataclass(frozen=True)
-    class FaceGroup:
-        """One decoded CATIA face; contract ``exact_types.FaceGroup``."""
-
-        face_id: int
-        component_id: int
-        triangles: tuple[tuple[int, int, int], ...]
-        provenance: str
-        stored_normal: tuple[float, float, float] | None = None
-        source_marker: int | None = None
-        source_offset: int | None = None
-        rgb: tuple[int, int, int] | None = None
-
-    @dataclasses.dataclass(frozen=True)
-    class FaceSurface:
-        """One analytic surface; contract ``exact_types.FaceSurface``."""
-
-        entity: str
-        params: Mapping[str, Any]
-        same_sense: bool
-        provenance: str
-        rms_mm: float
-        max_mm: float
-        curve_confirmed: bool = False
-
-    @dataclasses.dataclass(frozen=True)
-    class ExactStepExport:
-        """Emitter result; contract ``exact_types.ExactStepExport``."""
-
-        step_text: str
-        faces: tuple[FaceSurface, ...] = ()
-        shell_count: int = 0
-        chord_vol_tol_rel: float = 1e-6
-        refusal: str | None = None
-        metadata: dict[str, Any] = dataclasses.field(default_factory=dict)
-
-
-try:  # pragma: no cover - the merged tree always carries dyn-10
-    from catpart.brep.quadric_intersections import (
-        intersect_analytic_pair as _intersect_analytic_pair,
-        signed_distance as _quadric_signed_distance,
-        solve_corner_svd as _solve_corner_svd,
-        unit_gradient as _quadric_unit_gradient,
-    )
-except ImportError:  # pragma: no cover - isolated exact-types fallback path
-    _intersect_analytic_pair = None
-    _quadric_signed_distance = None
-    _quadric_unit_gradient = None
-    _solve_corner_svd = None
+from catpart.brep.exact_types import (
+    ALLOWED_ENTITIES,
+    ExactStepExport,
+    FaceGroup,
+    FaceSurface,
+)
+from catpart.brep.quadric_intersections import (
+    intersect_analytic_pair as _intersect_analytic_pair,
+    signed_distance as _quadric_signed_distance,
+    solve_corner_svd as _solve_corner_svd,
+    unit_gradient as _quadric_unit_gradient,
+)
 
 from catpart.brep.revolution import (
     meridian_coordinates as _meridian_coordinates,
@@ -663,45 +606,6 @@ def _torus_equation(
     return origin, axis, major, minor
 
 
-def _cone_distance_gradient(
-    origin: Point,
-    axis: Point,
-    radius: float,
-    semi_angle: float,
-    point: Point,
-) -> tuple[float, Point]:
-    """Signed distance and unit gradient of one cone, apex included.
-
-    Mirrors :mod:`catpart.brep.quadric_intersections` exactly: the
-    perpendicular residual is used on the positive nappe and the radial
-    distance from the apex beyond it, so the corner refit sees the same
-    scalar field as its truncated-SVD solver.
-    """
-    cosine = math.cos(semi_angle)
-    sine = math.sin(semi_angle)
-    delta = _sub(point, origin)
-    axial = _dot(delta, axis)
-    radial = _radial_vector(point, origin, axis)
-    rho = _norm(radial)
-    signed_line = (rho - radius) * cosine - axial * sine
-    projection = (rho - radius) * sine + axial * cosine
-    apex_projection = -radius / sine
-    if projection >= apex_projection - 1e-12 and rho > 1.0e-12:
-        gradient = _unit(
-            _sub(_scale(radial, cosine / rho), _scale(axis, sine))
-        )
-        if gradient is not None:
-            return signed_line, gradient
-    apex = _sub(origin, _scale(axis, radius / math.tan(semi_angle)))
-    away = _norm(_sub(point, apex))
-    gradient = _unit(_sub(point, apex))
-    if gradient is None:
-        gradient = axis
-    if signed_line == 0.0:
-        return away, gradient
-    return math.copysign(away, signed_line), gradient
-
-
 def _radial_vector(
     point: Sequence[float], origin: Sequence[float], axis: Sequence[float]
 ) -> Point:
@@ -790,32 +694,16 @@ def _signed_distance_gradient(
     }:
         if surface.entity == "TOROIDAL_SURFACE":
             _torus_equation(surface)
-        if _quadric_signed_distance is not None:
-            try:
-                return (
-                    _quadric_signed_distance(surface, point),
-                    _quadric_unit_gradient(surface, point),
-                )
-            except (TypeError, ValueError, ZeroDivisionError) as exc:
-                raise ExactSolidError(
-                    "unsupported-surface",
-                    f"face surface {surface.entity!r} cannot be evaluated: {exc}",
-                ) from exc
-        if surface.entity == "SPHERICAL_SURFACE":
-            center, radius = _sphere_equation(surface)
-            radial = _sub(point, center)
-            length = _norm(radial)
-            gradient = _unit(radial)
-            if gradient is None:
-                raise ExactSolidError(
-                    "sphere-pole-degenerate",
-                    "sphere signed distance is undefined at its center",
-                )
-            return length - radius, gradient
-        origin, axis, radius, semi_angle = _cone_equation(surface)
-        return _cone_distance_gradient(
-            origin, axis, radius, semi_angle, point
-        )
+        try:
+            return (
+                _quadric_signed_distance(surface, point),
+                _quadric_unit_gradient(surface, point),
+            )
+        except (TypeError, ValueError, ZeroDivisionError) as exc:
+            raise ExactSolidError(
+                "unsupported-surface",
+                f"face surface {surface.entity!r} cannot be evaluated: {exc}",
+            ) from exc
     raise ExactSolidError(
         "unsupported-surface",
         f"{surface.entity!r}: the exact emitter supports PLANE, "
@@ -1042,10 +930,6 @@ def _solve_corner(
     except ExactSolidError:
         return _CornerSolve(seed, math.inf, math.inf, 0.0, 0, "non-finite")
     seed_residual = max((abs(value) for value in seed_values), default=0.0)
-    if _solve_corner_svd is None:  # pragma: no cover - merged tree only
-        return _CornerSolve(
-            seed, seed_residual, seed_residual, 0.0, 0, "degenerate"
-        )
     try:
         candidate = _solve_corner_svd(
             surfaces,
@@ -2847,8 +2731,6 @@ def _periodic_analytic_edge(
     fit-aware projected B-spline fallback, never approximated by an
     unrelated analytic curve.
     """
-    if _intersect_analytic_pair is None:  # pragma: no cover - merged tree
-        return None
     if not (
         {"SPHERICAL_SURFACE", "TOROIDAL_SURFACE"}
         & {surface_a.entity, surface_b.entity}
