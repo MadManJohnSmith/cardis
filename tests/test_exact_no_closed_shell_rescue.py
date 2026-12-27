@@ -240,21 +240,24 @@ def test_dropped_component_is_capped_and_validates(tmp_path: Path) -> None:
 def test_dropped_component_rescue_is_off_switchable() -> None:
     mesh = _closed_plus_open()
     export, _ = _emit(mesh, rescue_no_closed_shell=False)
-    assert export.refusal is None
+    assert export.refusal == "open-component-excluded"
+    assert export.step_text == ""
     assert "rescue_dropped_components" not in export.metadata
     assert export.metadata["shell_closure_planar_caps"] == 0
-    assert export.shell_count == 1
+    assert export.metadata["excluded_component_count"] == 1
 
 
 def test_unclosable_dropped_component_keeps_the_first_export() -> None:
-    """The rescue may not replace a good export with a failed attempt."""
+    """An unclosable excluded component must refuse fail-closed rather than emit a partial solid."""
     mesh = _closed_plus_sheet()
     before, before_triangles = _emit(mesh, rescue_no_closed_shell=False)
     after, after_triangles = _emit(mesh)
-    assert before.refusal is None and after.refusal is None
-    assert after.step_text == before.step_text
+    assert before.refusal == "open-component-excluded"
+    assert after.refusal == "open-component-excluded"
+    assert before.step_text == "" and after.step_text == ""
     assert after_triangles == before_triangles
     assert "rescue_dropped_components" not in after.metadata
+    assert after.metadata["excluded_component_count"] == 1
 
 
 def test_rescue_is_off_switchable() -> None:
@@ -376,3 +379,37 @@ def test_non_planar_boundary_is_refused() -> None:
     assert export.step_text == ""
     assert export.metadata["rescue_no_closed_shell"] is True
     assert export.metadata["shell_closure_planar_caps"] == 0
+
+
+def test_non_positive_mesh_volume_is_refused_before_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A part whose emitted mesh has non-positive signed volume refuses fail-closed."""
+    outer, _, outer_groups = ese._box_geometry()
+    inverted_triangles = [
+        (c, b, a) for group in outer_groups for a, b, c in group.triangles
+    ]
+    monkeypatch.setattr(
+        ese,
+        "export_mesh_with_faces",
+        lambda _data: ({}, outer, inverted_triangles, outer_groups),
+    )
+    monkeypatch.setattr(
+        ese,
+        "_emit_from_groups",
+        lambda *args, **kwargs: (
+            ese.ExactStepExport(
+                step_text="ISO-10303-21;\nEND-ISO-10303-21;\n",
+                faces=(),
+                shell_count=1,
+                chord_vol_tol_rel=1e-6,
+            ),
+            inverted_triangles,
+        ),
+    )
+    part = tmp_path / "inverted.CATPart"
+    part.write_bytes(b"\0" * 16)
+    export, _vertices, _triangles = ese.emit_exact_step(part, use_stored_solids=False)
+    assert export.refusal == "non-positive-mesh-volume"
+    assert export.step_text == ""
+    assert export.metadata["mesh_volume_mm3"] < 0.0

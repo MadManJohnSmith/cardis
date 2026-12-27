@@ -53,9 +53,9 @@ Triangle = tuple[int, int, int]
 
 #: Hard ceiling for one boundary snap pass (dyn-62).  The exact emitter's
 #: rule-3 metric requires every tessellation vertex within ``1e-3 mm`` of
-#: the emitted solid, so a snap may never displace a vertex farther than
-#: that from its original position.
-SNAP_MAX_TOL_MM = 1e-3  # metric-constant: ADR-0006
+#: the emitted solid, so a snap is capped strictly below that cliff
+#: (``5e-4 mm``) to leave headroom for downstream surface fitting.
+SNAP_MAX_TOL_MM = 5e-4  # metric-constant: ADR-0006
 
 
 @dataclasses.dataclass(frozen=True)

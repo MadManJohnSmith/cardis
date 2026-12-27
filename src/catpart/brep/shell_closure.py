@@ -108,6 +108,10 @@ _PARALLEL_COSINE = 0.99
 #: capped sheet measures ~1.8e-8.
 _MIN_CAP_VOLUME_RATIO = 1e-6
 
+#: Maximum relative volume drift allowed for a boundary snap pass.
+#: Keeps snapped seams inside the Rule 3 volume tolerance envelope.
+_SNAP_MAX_REL_VOLUME_DRIFT = 1e-4
+
 
 # ---------------------------------------------------------------------------
 # Small topology helpers (duplicated on purpose: boundary_weld's helpers are
@@ -783,13 +787,23 @@ def _snap_accepts(
         _closed_triangle_multiset(vertices, after_flat), closed_before
     ):
         return False
-    for report in _component_reports(vertices, after_flat):
+    before_reports = _component_reports(vertices, before_flat)
+    after_reports = _component_reports(vertices, after_flat)
+    for report in after_reports:
         if (
             not report.closed
             or not report.oriented
             or report.signed_volume <= 0.0
         ):
             return False
+    closed_before_vol = sum(r.signed_volume for r in before_reports if r.closed)
+    open_before_signed = sum(r.signed_volume for r in before_reports if not r.closed)
+    before_vol_mag = abs(open_before_signed)
+    snapped_after_vol = sum(r.signed_volume for r in after_reports) - closed_before_vol
+    if before_vol_mag <= _EPS:
+        return False
+    if abs(snapped_after_vol - before_vol_mag) / before_vol_mag > _SNAP_MAX_REL_VOLUME_DRIFT:
+        return False
     return True
 
 
@@ -1786,7 +1800,7 @@ def close_shells(
     carry, so the caller must decide.  Every other step only flips
     winding, merges coincident vertices, or splits an edge at an existing
     vertex.  ``snap_tol_mm`` is opt-in as well: it enables the bounded
-    boundary snap (dyn-62), hard-capped at ``SNAP_MAX_TOL_MM`` (1e-3 mm)
+    boundary snap (dyn-62), hard-capped at ``SNAP_MAX_TOL_MM`` (5e-4 mm)
     and applied only when the whole part ends closed; the default 0
     disables it and keeps the pass out of the production path.
     """

@@ -75,9 +75,9 @@ MADE_SURFACES = (0xD4, 0xD6, 0xF1, 0xF2, 0xF4)
 #: How far a written edge may be from the stored one, in mm.
 CURVE_TOL_MM = 1e-5
 #: How far the ends of the edges of one vertex may be from each other, in mm.
-VERTEX_TOL_MM = 5e-2
+VERTEX_TOL_MM = 1e-3
 #: How far a corner of a shown body may be from a vertex of the mesh, in mm.
-CORNER_TOL_MM = 2e-2
+CORNER_TOL_MM = 1e-3
 #: How far a vertex of the mesh may be from its face in the metric (Rule 3).
 RULE_3_MM = 1e-3
 #: Two points closer than this are one, in mm.
@@ -1447,27 +1447,40 @@ class _FaceBox:
         self.low = [x - room - CORNER_TOL_MM for x in low]
         self.high = [x + room + CORNER_TOL_MM for x in high]
 
+    def contains(self, point: Sequence[float]) -> bool:
+        return all(a <= x <= b for a, x, b in zip(self.low, point, self.high))
+
     def distance(self, point: Sequence[float]) -> float:
-        if all(a <= x <= b for a, x, b in zip(self.low, point, self.high)):
+        if self.contains(point):
             return _distance(self.surface, point)
         return math.inf
 
     def gap(self, point: Sequence[float]) -> float:
         """The distance, also for a patch, where it is a search."""
-        found = self.distance(point)
-        if found < math.inf and isinstance(self.surface.frame, dict):
-            return spline_geometry.surface_nearest(
-                self.surface.frame, point, span_seeds=True, descend=True
-            )[3]
-        return found
+        return self.distance(point)
+
+
+def _min_box_distance(
+    boxes: Sequence[_FaceBox], point: Sequence[float], stop_mm: float = SAME_POINT_MM
+) -> float:
+    """Closest distance from ``point`` to any box, exiting early within ``stop_mm``."""
+    best = math.inf
+    for box in boxes:
+        distance = box.distance(point)
+        if distance < best:
+            best = distance
+            if best <= stop_mm:
+                return best
+    return best
 
 
 def _distance(surface: Surface, point: Sequence[float]) -> float:
     """From a point to the whole surface."""
     frame = surface.frame
     if isinstance(frame, dict):
-        # The search is slow, and its box is enough to miss a body.
-        return 0.0
+        return spline_geometry.surface_nearest(
+            frame, point, span_seeds=True, descend=True
+        )[3]
     offset = tuple(p - o for p, o in zip(point, frame[0]))
     height = _dot(offset, frame[3])
     if surface.kind == PLANE:
@@ -1512,6 +1525,9 @@ def _shown_bodies(store: Store, vertices: Sequence[Sequence[float]]) -> list[tup
             if not all(map(mesh.has, corners)):
                 continue
             boxes = [_FaceBox(store, face) for face in sorted(faces)]
+            boxes.sort(
+                key=lambda box: (isinstance(box.surface.frame, dict), box.surface.kind != PLANE)
+            )
         except Unread as unread:
             reason = reason or unread
             continue
@@ -1519,7 +1535,7 @@ def _shown_bodies(store: Store, vertices: Sequence[Sequence[float]]) -> list[tup
             point: distance
             for point, before in left.items()
             if before > SAME_POINT_MM
-            and (distance := min(box.distance(point) for box in boxes)) < before
+            and (distance := _min_box_distance(boxes, point, SAME_POINT_MM)) < before
         }
         if all(map(known.has, corners)) and min(found.values(), default=1.0) > SAME_POINT_MM:
             continue
@@ -1566,19 +1582,21 @@ def _face_surface(surface: Surface, same_sense: bool) -> FaceSurface:
 def _box_of(boxes: Sequence[_FaceBox], used: Sequence[Point3]) -> _FaceBox | None:
     """The first box that all these points are on, unless another is closer."""
     # Every n-th vertex can be on the same rim, so these only go first.
-    sample = used[:: max(1, len(used) // 24)]
+    step = max(1, len(used) // 24)
+    sample = used[::step]
+    rest = [point for index, point in enumerate(used) if index % step != 0]
     found, best = None, CORNER_TOL_MM
     for box in boxes:
         patch = isinstance(box.surface.frame, dict)
         if patch and found is not None and best <= RULE_3_MM:
             break
+        if patch and not all(box.contains(point) for point in used):
+            continue
         worst = 0.0
-        for point in itertools.chain(sample, used):
+        for point in itertools.chain(sample, rest):
             worst = max(worst, box.distance(point))
             if worst > best:
                 break
-        if patch and worst <= best:
-            worst = max(map(box.gap, sample[:: max(1, len(sample) // 4)]))
         if worst <= best and (found is None or worst < best - SAME_POINT_MM):
             found, best = box, worst
     return found
@@ -1602,7 +1620,10 @@ def _on_faces(
     for triangle in triangles:
         box = _box_of(boxes, [points[i] for i in triangle])
         if box is None:
-            near = all(min(box.gap(points[i]) for box in boxes) <= CORNER_TOL_MM for i in triangle)
+            near = all(
+                _min_box_distance(boxes, points[i], CORNER_TOL_MM) <= CORNER_TOL_MM
+                for i in triangle
+            )
             _need(near, "mesh-face-on-no-stored-face")
         apart.setdefault(id(box), (box, []))[1].append(triangle)
     yield from apart.values()

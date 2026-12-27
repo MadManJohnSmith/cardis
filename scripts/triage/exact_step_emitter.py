@@ -51,6 +51,7 @@ import dataclasses
 import functools
 import importlib.util
 import json
+import math
 import mmap
 import os
 import sys
@@ -141,6 +142,16 @@ def _refusal(reason: str, metadata: dict[str, Any] | None = None) -> ExactStepEx
 def _env_absorb_slivers() -> bool:
     """Whether ``CATPART_ABSORB_SLIVERS=1`` opts into sliver absorption."""
     return os.environ.get(ABSORB_SLIVERS_ENV, "") == "1"
+
+
+def _signed_mesh_volume(
+    vertices: Sequence[Sequence[float]],
+    triangles: Sequence[Sequence[int]],
+) -> float:
+    """Signed volume of the triangle soup, matching Rule 3's reference metric."""
+    points = [tuple(float(component) for component in vertex) for vertex in vertices]
+    tris = [tuple(int(index) for index in triangle[:3]) for triangle in triangles]
+    return exact_solid._signed_volume(points, tris)
 
 
 def _with_metadata(export: ExactStepExport, extra: dict[str, Any]) -> ExactStepExport:
@@ -357,6 +368,8 @@ def _emit_with_walls(
             return None
         rewritten, surfaces, renumbered = _reindex_face_keys(groups, surfaces_by_key)
         extraction = exact_solid.extract_closed_components(vertices, rewritten)
+        if extraction.excluded:
+            return None
         faces = [
             face
             for solid in extraction.solids
@@ -676,38 +689,64 @@ def _emit_from_groups(
                 return walls, final_triangles
         if export.refusal is None and not export.step_text:
             return _refusal("render-failed:empty-step-text", base), final_triangles
-        if extraction.excluded and export.refusal is None and attempt_index + 1 < len(cap_attempts):
-            capped_vertices, capped_triangles, capped_groups, closure = _apply_shell_closure(
-                vertices, triangles, groups, enabled=True, planar_caps=True
-            )
-            if closure.get("shell_closure_planar_caps"):
-                capped, capped_triangles = _emit_from_groups(
-                    capped_vertices,
-                    capped_triangles,
-                    capped_groups,
-                    merge_cosurface=merge_cosurface,
-                    tol_mm=tol_mm,
-                    header_name=header_name,
-                    shell_closure=False,
-                    absorb_slivers_enabled=absorb_slivers_enabled,
-                    fit_budget_triangles=fit_budget_triangles,
-                    require_identity_face_ids=require_identity_face_ids,
-                    decoded_surfaces=decoded,
-                    decoded_error=decoded_error,
-                    store_circles=store_circles,
-                    store_circle_index=store_circle_index,
-                    stored_surfaces=stored_surfaces,
-                    e5_surfaces=e5_surfaces,
-                    repair_facets=repair_facets,
-                    patches_first=patches_first,
+        if extraction.excluded and export.refusal is None:
+            if attempt_index + 1 < len(cap_attempts):
+                capped_vertices, capped_triangles, capped_groups, closure = _apply_shell_closure(
+                    vertices, triangles, groups, enabled=True, planar_caps=True
                 )
-                if capped.refusal is None:
-                    return (
-                        _with_metadata(
-                            capped, {**closure, "rescue_dropped_components": True}
-                        ),
+                if closure.get("shell_closure_planar_caps"):
+                    capped, capped_triangles = _emit_from_groups(
+                        capped_vertices,
                         capped_triangles,
+                        capped_groups,
+                        merge_cosurface=merge_cosurface,
+                        tol_mm=tol_mm,
+                        header_name=header_name,
+                        shell_closure=False,
+                        absorb_slivers_enabled=absorb_slivers_enabled,
+                        fit_budget_triangles=fit_budget_triangles,
+                        require_identity_face_ids=require_identity_face_ids,
+                        decoded_surfaces=decoded,
+                        decoded_error=decoded_error,
+                        store_circles=store_circles,
+                        store_circle_index=store_circle_index,
+                        stored_surfaces=stored_surfaces,
+                        e5_surfaces=e5_surfaces,
+                        repair_facets=repair_facets,
+                        patches_first=patches_first,
                     )
+                    if capped.refusal is None:
+                        return (
+                            _with_metadata(
+                                capped, {**closure, "rescue_dropped_components": True}
+                            ),
+                            capped_triangles,
+                        )
+            details = "; ".join(
+                f"component {item.component_id}: {item.reason} ({item.detail})"
+                for item in extraction.excluded
+            )
+            return (
+                _refusal(
+                    "open-component-excluded",
+                    {
+                        **base,
+                        "excluded_component_count": len(extraction.excluded),
+                        "detail": details,
+                    },
+                ),
+                final_triangles,
+            )
+        if export.refusal is None:
+            mesh_volume = _signed_mesh_volume(vertices, final_triangles)
+            if not math.isfinite(mesh_volume) or mesh_volume <= 0.0:
+                return (
+                    _refusal(
+                        "non-positive-mesh-volume",
+                        {**base, "mesh_volume_mm3": mesh_volume},
+                    ),
+                    final_triangles,
+                )
         return _with_metadata(export, base), final_triangles
     raise AssertionError("unreachable: every cap attempt returns")
 
@@ -915,6 +954,13 @@ def emit_exact_step(
                 break
             export = _with_metadata(export, {road: solid.refusal})
     vertex_list = [tuple(float(component) for component in vertex) for vertex in vertices]
+    if export.refusal is None and triangle_list:
+        mesh_volume = _signed_mesh_volume(vertex_list, triangle_list)
+        if not math.isfinite(mesh_volume) or mesh_volume <= 0.0:
+            export = _refusal(
+                "non-positive-mesh-volume",
+                {**export.metadata, "mesh_volume_mm3": mesh_volume},
+            )
     return export, vertex_list, triangle_list
 
 
