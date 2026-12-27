@@ -37,7 +37,7 @@ from __future__ import annotations
 import dataclasses
 import math
 from collections import defaultdict
-from typing import Sequence
+from collections.abc import Sequence
 
 from catpart.brep.exact_types import FaceGroup
 

@@ -127,7 +127,7 @@ class ByteSpan:
     dictionary_id: str | None = None
     confidence: str = CONFIDENCE_UNKNOWN
     label: str | None = None
-    children: tuple["ByteSpan", ...] = ()
+    children: tuple[ByteSpan, ...] = ()
 
     @property
     def length(self) -> int:
