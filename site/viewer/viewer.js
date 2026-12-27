@@ -967,7 +967,7 @@ function renderMeta(doc) {
   const containers = (doc.containers || [])
     .map(
       (c) =>
-        `<tr><td>${esc(c.name)}</td><td>${esc(c.parent_name)}</td><td>${c.index}</td></tr>`,
+        `<tr><th scope="row">${esc(c.name)}</th><td>${esc(c.parent_name)}</td><td>${c.index}</td></tr>`,
     )
     .join("");
   const trailer = doc.trailer
@@ -982,7 +982,7 @@ function renderMeta(doc) {
     <div class="kv"><span>magic</span><code>${esc(doc.magic)}</code></div>
     <div class="kv"><span>trailer</span><code>${esc(trailer)}</code></div>
     <div class="kv"><span>containers (${(doc.containers || []).length})</span></div>
-    ${containers ? `<table class="ctable"><tr><th>name</th><th>parent</th><th>idx</th></tr>${containers}</table>` : "—"}
+    ${containers ? `<table class="ctable"><caption class="sr">Container metadata</caption><thead><tr><th scope="col">name</th><th scope="col">parent</th><th scope="col">idx</th></tr></thead><tbody>${containers}</tbody></table>` : "—"}
   `;
 }
 
@@ -2039,11 +2039,22 @@ init()
 resize();
 publishState();
 
-// On small screens the technical side panels start folded, so the canvas
-// and its controls come first; each opens with a tap.
-if (window.matchMedia && window.matchMedia("(max-width: 900px)").matches) {
-  document.querySelectorAll("details.fold").forEach((d) => d.removeAttribute("open"));
-}
+// Foldable side panels: wire disclosure buttons and start folded on small screens.
+const startFolded = Boolean(window.matchMedia && window.matchMedia("(max-width: 900px)").matches);
+document.querySelectorAll(".fold-toggle").forEach((btn) => {
+  const bodyId = btn.getAttribute("aria-controls");
+  const body = bodyId ? document.getElementById(bodyId) : null;
+  if (!body) return;
+  if (startFolded) {
+    btn.setAttribute("aria-expanded", "false");
+    body.hidden = true;
+  }
+  btn.addEventListener("click", () => {
+    const expanded = btn.getAttribute("aria-expanded") === "true";
+    btn.setAttribute("aria-expanded", String(!expanded));
+    body.hidden = expanded;
+  });
+});
 
 /* ---- Viewer tools (2026-12-21): find a part, tap to pick, section cut,
    save image, full screen, keyboard. Each is camera, clipping or DOM work

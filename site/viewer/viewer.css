@@ -255,7 +255,8 @@ body { --accent: var(--link); }
 .warns { margin: 6px 0 0 16px; color: var(--ink-dim); font-size: 13px; line-height: 1.6; }
 
 .ctable { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12.5px; }
-.ctable th { text-align: left; color: var(--ink-faint); font-weight: 600; text-transform: uppercase; letter-spacing: .6px; font-size: 11px; }
+.ctable thead th { text-align: left; color: var(--ink-faint); font-weight: 600; text-transform: uppercase; letter-spacing: .6px; font-size: 11px; }
+.ctable tbody th { text-align: left; font-weight: 400; color: inherit; }
 .ctable th, .ctable td { padding: 6px 8px; border-bottom: 1px solid var(--card-edge); font-family: var(--mono); }
 
 /* --- Assembly Viewer & Classification Tree Styles (Phase 6, Ticket P3-V5) --- */
@@ -573,7 +574,7 @@ body { --accent: var(--link); }
   font-size: 12px;
   margin-top: 4px;
 }
-.transform-table th {
+.transform-table thead th {
   text-align: left;
   color: var(--ink-faint);
   font-size: 10.5px;
@@ -582,6 +583,14 @@ body { --accent: var(--link); }
   border-bottom: 1px solid var(--card-edge);
   text-transform: uppercase;
   letter-spacing: 0.5px;
+}
+.transform-table tbody th {
+  text-align: left;
+  font-weight: 400;
+  padding: 5px 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  color: var(--ink-faint);
+  width: 24px;
 }
 .transform-table td {
   padding: 5px 6px;
@@ -731,12 +740,27 @@ body { --accent: var(--link); }
   .controls .hint { margin-left: 0; width: 100%; }
 }
 
-/* Foldable side panels (details.fold): the heading is the toggle. */
-.fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
-.fold > summary::-webkit-details-marker { display: none; }
-.fold > summary::after { content: "+"; font: 600 20px var(--sans); color: var(--ink-faint); }
-.fold[open] > summary::after { content: "\2212"; }
-.fold > summary h2 { margin: 0; }
+/* Foldable side panels (.fold): the heading contains the disclosure button. */
+.fold-head { margin: 0; }
+.fold-toggle {
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+}
+.fold-toggle::after { content: "+"; font: 600 20px var(--sans); color: var(--ink-faint); flex: none; }
+.fold-toggle[aria-expanded="true"]::after { content: "\2212"; }
+.fold-body[hidden] { display: none; }
 
 /* Sample parts under the drop zone. */
 .samples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
@@ -757,7 +781,7 @@ body { --accent: var(--link); }
 .section-tools select { min-height: 36px; border-radius: 8px; border: 1px solid var(--card-edge); background: var(--bg-soft); color: var(--ink); padding: 0 8px; }
 .section-tools input[type="range"] { width: 140px; accent-color: var(--accent); }
 .keys-help { margin-top: 12px; padding: 14px 16px; border: 1px solid var(--card-edge); border-radius: 12px; background: var(--bg-soft); }
-.keys-help h3 { font: 700 15px var(--display); margin-bottom: 8px; }
+.keys-help h2 { font: 700 15px var(--display); margin-bottom: 8px; }
 .keys-help dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 6px 16px; }
 .keys-help dl div { display: flex; gap: 10px; }
 .keys-help dt { font: 600 13px var(--mono); min-width: 64px; color: var(--ink); }

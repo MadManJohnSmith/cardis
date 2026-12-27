@@ -203,28 +203,29 @@ export function renderTransformTableHtml(transform, status, options = {}) {
         <p>No <code>_Position</code> transform declared in CATProduct pool. Placed at canonical identity origin.</p>
       </div>
       <table class="transform-table" aria-label="Identity coordinates table">
+        <caption class="sr">Identity coordinates</caption>
         <thead>
           <tr>
-            <th colspan="2">Translation (mm)</th>
-            <th colspan="2">Quaternion (w-first)</th>
+            <th colspan="2" scope="colgroup">Translation (mm)</th>
+            <th colspan="2" scope="colgroup">Quaternion (w-first)</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td>X</td><td><code>0.0000 mm</code></td>
-            <td>Q<sub>w</sub></td><td><code>1.0000</code></td>
+            <th scope="row">X</th><td><code>0.0000 mm</code></td>
+            <th scope="row">Q<sub>w</sub></th><td><code>1.0000</code></td>
           </tr>
           <tr>
-            <td>Y</td><td><code>0.0000 mm</code></td>
-            <td>Q<sub>x</sub></td><td><code>0.0000</code></td>
+            <th scope="row">Y</th><td><code>0.0000 mm</code></td>
+            <th scope="row">Q<sub>x</sub></th><td><code>0.0000</code></td>
           </tr>
           <tr>
-            <td>Z</td><td><code>0.0000 mm</code></td>
-            <td>Q<sub>y</sub></td><td><code>0.0000</code></td>
+            <th scope="row">Z</th><td><code>0.0000 mm</code></td>
+            <th scope="row">Q<sub>y</sub></th><td><code>0.0000</code></td>
           </tr>
           <tr>
             <td>—</td><td>—</td>
-            <td>Q<sub>z</sub></td><td><code>0.0000</code></td>
+            <th scope="row">Q<sub>z</sub></th><td><code>0.0000</code></td>
           </tr>
         </tbody>
       </table>
@@ -246,28 +247,29 @@ export function renderTransformTableHtml(transform, status, options = {}) {
 
   return `
     <table class="transform-table" aria-label="Spatial coordinates table">
+      <caption class="sr">Spatial coordinates</caption>
       <thead>
         <tr>
-          <th colspan="2">Translation (mm)</th>
-          <th colspan="2">Quaternion (w-first)</th>
+          <th colspan="2" scope="colgroup">Translation (mm)</th>
+          <th colspan="2" scope="colgroup">Quaternion (w-first)</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td>X</td><td><code>${formatCoordinate(tx)} mm</code></td>
-          <td>Q<sub>w</sub></td><td><code>${formatCoordinate(qw)}</code></td>
+          <th scope="row">X</th><td><code>${formatCoordinate(tx)} mm</code></td>
+          <th scope="row">Q<sub>w</sub></th><td><code>${formatCoordinate(qw)}</code></td>
         </tr>
         <tr>
-          <td>Y</td><td><code>${formatCoordinate(ty)} mm</code></td>
-          <td>Q<sub>x</sub></td><td><code>${formatCoordinate(qx)}</code></td>
+          <th scope="row">Y</th><td><code>${formatCoordinate(ty)} mm</code></td>
+          <th scope="row">Q<sub>x</sub></th><td><code>${formatCoordinate(qx)}</code></td>
         </tr>
         <tr>
-          <td>Z</td><td><code>${formatCoordinate(tz)} mm</code></td>
-          <td>Q<sub>y</sub></td><td><code>${formatCoordinate(qy)}</code></td>
+          <th scope="row">Z</th><td><code>${formatCoordinate(tz)} mm</code></td>
+          <th scope="row">Q<sub>y</sub></th><td><code>${formatCoordinate(qy)}</code></td>
         </tr>
         <tr>
           <td>—</td><td>—</td>
-          <td>Q<sub>z</sub></td><td><code>${formatCoordinate(qz)}</code></td>
+          <th scope="row">Q<sub>z</sub></th><td><code>${formatCoordinate(qz)}</code></td>
         </tr>
       </tbody>
     </table>
@@ -989,16 +991,23 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
   table.className = "transform-table";
   table.setAttribute("aria-label", isIdentity ? "Identity coordinates table" : "Spatial coordinates table");
 
+  const caption = d.createElement("caption");
+  caption.className = "sr";
+  caption.textContent = isIdentity ? "Identity coordinates" : "Spatial coordinates";
+  table.appendChild(caption);
+
   const thead = d.createElement("thead");
   const hrow = d.createElement("tr");
 
   const th1 = d.createElement("th");
   th1.setAttribute("colspan", "2");
+  th1.setAttribute("scope", "colgroup");
   th1.textContent = "Translation (mm)";
   hrow.appendChild(th1);
 
   const th2 = d.createElement("th");
   th2.setAttribute("colspan", "2");
+  th2.setAttribute("scope", "colgroup");
   th2.textContent = "Quaternion (w-first)";
   hrow.appendChild(th2);
 
@@ -1018,7 +1027,9 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
   function addRow(tKey, tVal, qKey, qVal) {
     const tr = d.createElement("tr");
 
-    const td1 = d.createElement("td");
+    const isTHeader = Boolean(tKey && tKey !== "—");
+    const td1 = d.createElement(isTHeader ? "th" : "td");
+    if (isTHeader) td1.setAttribute("scope", "row");
     td1.textContent = tKey;
     tr.appendChild(td1);
 
@@ -1032,8 +1043,9 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
     }
     tr.appendChild(td2);
 
-    const td3 = d.createElement("td");
+    const td3 = d.createElement(qKey ? "th" : "td");
     if (qKey) {
+      td3.setAttribute("scope", "row");
       td3.innerHTML = qKey;
     } else {
       td3.textContent = "—";

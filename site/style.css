@@ -81,6 +81,7 @@ strong { font-weight: 600; }
 
 .page { min-height: 100vh; }
 .wrap { max-width: 1160px; margin: 0 auto; padding: 0 20px 64px; }
+main.wrap { padding-bottom: 0; }
 
 /* --- top bar (built by common.js) --- */
 nav.top { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--card-edge); }
@@ -200,9 +201,9 @@ ul.gaps li strong { display: block; color: var(--ink); margin-bottom: 4px; }
 .band .btn.primary { background: #0b0b0d; color: #f2efe8; border-color: #0b0b0d; }
 
 /* --- footer (built by common.js) --- */
-footer { margin-top: 88px; padding-top: 36px; border-top: 1px solid var(--card-edge); font-size: 14px; color: var(--ink-faint); }
+footer { max-width: 1160px; margin: 88px auto 0; padding: 36px 20px 64px; border-top: 1px solid var(--card-edge); font-size: 14px; color: var(--ink-faint); }
 footer .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 24px; }
-footer h4 { color: var(--ink); font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+footer h2 { font-family: var(--sans); color: var(--ink); font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 footer ul { list-style: none; display: grid; gap: 6px; }
 footer a { color: var(--ink-dim); }
 footer .legal { margin-top: 32px; line-height: 1.7; max-width: 60em; }
@@ -227,8 +228,9 @@ footer .legal { margin-top: 32px; line-height: 1.7; max-width: 60em; }
 .stat .v .unit { font-size: 18px; color: var(--ink-faint); }
 .stat .d { margin-top: 5px; font-size: 13.5px; color: var(--ink-dim); }
 .v.good { color: var(--good); } .v.accent { color: var(--ink); }
-table.road { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 14.5px; }
-table.road th { text-align: left; color: var(--ink-faint); font-weight: 600; font-size: 13px; }
+table.road { display: table; width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 14.5px; }
+table.road thead th { text-align: left; color: var(--ink-faint); font-weight: 600; font-size: 13px; }
+table.road tbody th { text-align: left; font-weight: 600; color: var(--ink); }
 table.road th, table.road td { padding: 11px 12px; border-bottom: 1px solid var(--card-edge); vertical-align: top; }
 .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600; }
 .pill.done, .pill.good { color: var(--good); background: color-mix(in srgb, var(--good) 14%, transparent); }
@@ -246,7 +248,7 @@ table.road th, table.road td { padding: 11px 12px; border-bottom: 1px solid var(
 .toc-wrap { align-self: start; }
 .toc { font-size: 14px; }
 @media (min-width: 980px) { .toc-wrap { position: sticky; top: 80px; max-height: calc(100vh - 100px); overflow: auto; } }
-.toc h4 { font-size: 13px; color: var(--ink-faint); font-weight: 600; margin-bottom: 8px; }
+.toc h4, .toc .toc-head { font-size: 13px; color: var(--ink-faint); font-weight: 600; margin-bottom: 8px; }
 .toc a { display: block; padding: 6px 10px; border-left: 2px solid var(--card-edge); color: var(--ink-dim); }
 .toc a:hover { color: var(--ink); border-left-color: var(--accent); text-decoration: none; }
 .toc .group + .group { margin-top: 20px; }
@@ -264,9 +266,9 @@ table.road th, table.road td { padding: 11px 12px; border-bottom: 1px solid var(
 .doc-list a.active { color: var(--ink); font-weight: 600; background: var(--tint); }
 .doc-pane { background: var(--card); border: 1px solid var(--card-edge); border-radius: 14px; padding: 28px 30px; min-height: 420px; }
 .doc-status { color: var(--ink-faint); font-size: 13px; margin-bottom: 14px; }
-.md h1, .md h2, .md h3, .md h4 { letter-spacing: -.2px; line-height: 1.3; margin: 26px 0 10px; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { letter-spacing: -.2px; line-height: 1.3; margin: 26px 0 10px; }
 .md > :first-child { margin-top: 0; }
-.md h1 { font-size: 24px; } .md h2 { font-size: 20px; } .md h3 { font-size: 16px; } .md h4 { font-size: 14.5px; color: var(--ink-dim); }
+.md h1 { font-size: 24px; } .md h2 { font-size: 20px; } .md h3 { font-size: 16px; } .md h4 { font-size: 14.5px; color: var(--ink-dim); } .md h5, .md h6 { font-size: 14px; color: var(--ink-dim); }
 .md p, .md li { font-size: 14.5px; line-height: 1.65; color: var(--ink-dim); }
 .md p { margin: 10px 0; }
 .md strong { color: var(--ink); }
@@ -355,8 +357,10 @@ table.ev tr:hover td { background: var(--tint-soft); color: var(--ink); }
 .cls-card h3 { font-size: 14.5px; }
 .cls-card .src { color: var(--ink-faint); font-size: 12px; margin: 4px 0 12px; }
 .cls-card table { border-collapse: collapse; width: 100%; font-size: 13px; }
-.cls-card td { padding: 7px 8px; border-top: 1px solid var(--card-edge); color: var(--ink-dim); vertical-align: top; }
-.cls-card td.n { text-align: right; font-family: var(--mono); color: var(--ink); white-space: nowrap; }
+.cls-card th, .cls-card td { padding: 7px 8px; border-top: 1px solid var(--card-edge); color: var(--ink-dim); vertical-align: top; text-align: left; font-weight: 400; }
+.cls-card thead th { border-top: none; font-size: 11.5px; font-weight: 600; color: var(--ink-faint); text-transform: uppercase; letter-spacing: .4px; }
+.cls-card th.n, .cls-card td.n { text-align: right; font-family: var(--mono); color: var(--ink); white-space: nowrap; }
+.cls-card thead th.n { font-family: var(--sans); color: var(--ink-faint); }
 
 .md table { display: block; overflow-x: auto; }
 .md h1 { font-size: 28px; letter-spacing: -.5px; }
