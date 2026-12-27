@@ -58,7 +58,7 @@
     the list of what it contains, and when and with which CATIA version it was saved. Below is its full output,
     unedited, for the "Large point list" test file.</p>
     <div class="mesh-inspect">
-      <pre id="inspect-json">…</pre>
+      <pre id="inspect-json" tabindex="0" role="region" aria-label="Sample cardis-inspect JSON output">…</pre>
     </div>
   </div>
 
@@ -117,7 +117,7 @@ window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256
       "<div>size (bounding box) " + JSON.stringify(s.bounding_box || "-") + "</div>" +
       "<div>warnings: " + warn + "</div>" +
       "<details><summary>Technical note</summary><div>" + state.mesh.source + ". " + state.mesh.note + "</div></details>" +
-      "<pre>" + JSON.stringify(s).replace(/</g, "&lt;") + "</pre>";
+      '<pre tabindex="0" role="region" aria-label="Mesh summary JSON">' + JSON.stringify(s).replace(/</g, "&lt;") + "</pre>";
     var ins = document.getElementById("inspect-json");
     if (window.INSPECT_SAMPLE) ins.textContent = JSON.stringify(window.INSPECT_SAMPLE, null, 2);
   }
