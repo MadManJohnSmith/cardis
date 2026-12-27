@@ -22,9 +22,10 @@ from catpart.assembly.graph import (
 )
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
+    resolved_prog = prog or "python -m catpart.assembly"
     parser = argparse.ArgumentParser(
-        prog="python -m catpart.assembly",
+        prog=resolved_prog,
         description=(
             "Build the assembly graph of one .CATProduct: product/part "
             "nodes, instance edges with 4x4 transforms in mm, typed "
@@ -51,7 +52,7 @@ def main(argv: list[str] | None = None) -> int:
             args.file, resolve_parts=not args.no_parts, max_depth=args.max_depth
         )
     except (OSError, AssemblyGraphError, ValueError) as exc:
-        print(f"python -m catpart.assembly: error: {exc}", file=sys.stderr)
+        print(f"{resolved_prog}: error: {exc}", file=sys.stderr)
         return 1
     if args.json:
         sys.stdout.write(graph.to_json())

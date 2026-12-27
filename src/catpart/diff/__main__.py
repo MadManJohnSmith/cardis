@@ -72,9 +72,10 @@ def _attribution_text(attribution: ByteDiffAttribution) -> str:
     return "\n".join(lines)
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
+    resolved_prog = prog or prog_name("catpart-diff")
     parser = argparse.ArgumentParser(
-        prog=prog_name("catpart-diff"),
+        prog=resolved_prog,
         description=(
             "Compare two CATIA V5 .CATPart/.CATProduct documents and emit a "
             "schema-versioned structured diff (version-diff-v1): features, "
@@ -108,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
         a_bytes = args.a.read_bytes()
         b_bytes = args.b.read_bytes()
     except OSError as exc:
-        print(f"catpart-diff: error: {exc}", file=sys.stderr)
+        print(f"{resolved_prog}: error: {exc}", file=sys.stderr)
         return 1
     diff = diff_versions(a_bytes, b_bytes)
     attribution = (

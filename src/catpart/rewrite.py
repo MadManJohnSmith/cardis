@@ -815,3 +815,11 @@ def rewrite_file(source: Path, output: Path) -> dict:
             summary=summary,
         )
     return summary
+
+
+if __name__ == "__main__":  # pragma: no cover - exercised via python -m catpart.rewrite
+    import sys
+
+    from catpart.cli import main_rewrite
+
+    sys.exit(main_rewrite())
