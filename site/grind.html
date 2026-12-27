@@ -130,9 +130,9 @@
     lr.held_out.total + " (" + lr.held_out.pct + "%)" + adjusted + " — run " + lr.run_id + ".";
 
   function table(rows, cols) {
-    return "<table>" + rows.map(function (r) {
+    return '<div class="table-wrap"><table>' + rows.map(function (r) {
       return "<tr><td>" + r[cols[0]] + "</td><td class='n'>" + r[cols[1]] + "</td><td>" + (r[cols[2]] || "") + "</td></tr>";
-    }).join("") + "</table>";
+    }).join("") + "</table></div>";
   }
   var w26Card = "";
   if (D.w26) {
