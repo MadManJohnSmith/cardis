@@ -64,6 +64,24 @@ jobs:
           python-version: "3.14"
       - name: Install package
         run: python -m pip install -e '.[test]'
+      - name: Cache cargo (registry, git deps, target dir)
+        # Job-scoped key avoids write contention with the port job while
+        # still seeding from cargo-<os>- when cold.
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            port/target
+          key: cargo-tests-${{ runner.os }}-${{ hashFiles('port/Cargo.lock') }}
+          restore-keys: |
+            cargo-tests-${{ runner.os }}-
+            cargo-${{ runner.os }}-
+      - name: Install pinned toolchain
+        # rust-toolchain.toml is the single source of truth; bare
+        # `rustup toolchain install` inside port/ installs what it pins.
+        working-directory: port
+        run: rustup toolchain install
       - name: Pytest
         run: python -m pytest -q
 
