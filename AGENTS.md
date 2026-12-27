@@ -17,3 +17,8 @@ Entry point for agents: `docs/agents/START.md`.
 - **Do not write recount notes.** A recount of a committed evidence note moves no metric. Owner decision N-701 (#916), option (b): one nightly CI job that runs every corpus-free `--check` script in `scripts/triage/checks.toml` replaces recount tickets. That job is `.github/workflows/evidence-nightly.yml` (N-703, #918); it reports a failure as a comment on #915. `python scripts/triage/checks_registry.py run` runs the same checks by hand.
 - To re-verify a note, run its builder with `--check`. If the note has no `--check` builder, add a `--check` mode to its builder (or a new builder) and register it in `scripts/triage/checks.toml`; do not write a note about it.
 - `scripts/agents/check_recount_policy.py --check` enforces this: any `docs/evidence/*.md` whose name contains `recount` and is not listed in `docs/agents/recount-baseline.txt` (the notes committed before the rule) fails. It runs in `scripts/check.sh` through the registry and in CI through `tests/test_check_recount_policy.py`. Adding a name to the baseline is a policy exception and needs the owner.
+
+## Binary guard
+
+- `python3 scripts/agents/check_catia_binaries.py --staged` checks staged paths and Git index blobs for prohibited CATIA suffixes (`.catpart`, `.catproduct`, `.catshape`, `.catdrawing`, `.cgr`, `.model`) and the `V5_CFV2\x00` header (ADR-0003). `scripts/hooks/pre-commit` runs it automatically on every commit using the Python standard library only (no `.venv` required).
+- `python3 scripts/agents/check_catia_binaries.py --tracked` scans all tracked files, sharing the exact same rules with the CI `binary-guard` job (`tests/test_fixturegen.py::test_no_real_catia_binaries_staged`).

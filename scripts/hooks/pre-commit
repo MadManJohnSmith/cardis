@@ -15,6 +15,27 @@ mapfile -d '' -t files < <(git diff --cached --name-only --diff-filter=ACMR -z)
 mapfile -d '' -t touched < <(git diff --cached --name-only --no-renames -z)
 common=$(git rev-parse --path-format=absolute --git-common-dir)
 
+failed=()
+run() {
+  local name=$1 out; shift
+  out=$("$@" 2>&1) || { failed+=("$name"); printf '%s\n' "--- $name" "$out" >&2; }
+}
+
+# Binary guard (ADR-0003): runs on every commit using stdlib Python only,
+# before the early exit and without requiring .venv/bin/ruff.
+guard_py=""
+for d in .venv/bin "$(dirname "$common")/.venv/bin"; do
+  [ -x "$d/python" ] && { guard_py="$d/python"; break; }
+done
+if [ -z "$guard_py" ]; then
+  guard_py=$(command -v python3 2>/dev/null || true)
+fi
+if [ -z "$guard_py" ]; then
+  echo "pre-commit: FAIL: [binary guard] no python3 interpreter found." >&2
+  exit 1
+fi
+run "binary guard" "$guard_py" scripts/agents/check_catia_binaries.py --staged
+
 py=() notes=() evidence=0 triage=0
 for f in "${files[@]}"; do
   case "$f" in *.py) py+=("$f") ;; esac
@@ -30,7 +51,10 @@ for f in "${touched[@]}"; do
     scripts/triage/*) triage=1 ;;
   esac
 done
-[ $((${#py[@]} + evidence + triage)) -gt 0 ] || exit 0
+if [ $((${#py[@]} + evidence + triage)) -eq 0 ]; then
+  [ ${#failed[@]} -eq 0 ] || { printf 'pre-commit: FAIL:'; printf ' [%s]' "${failed[@]}"; echo; } >&2
+  exit $((${#failed[@]} > 0))
+fi
 
 # This checkout's environment, else the main checkout's (worktrees have none).
 bin=""
@@ -38,16 +62,12 @@ for d in .venv/bin "$(dirname "$common")/.venv/bin"; do
   [ -x "$d/python" ] && [ -x "$d/ruff" ] && { bin=$d; break; }
 done
 [ -n "$bin" ] || {
+  [ ${#failed[@]} -eq 0 ] || { printf 'pre-commit: FAIL:'; printf ' [%s]' "${failed[@]}"; echo; } >&2
   echo "pre-commit: FAIL: no .venv with ruff here or in the main checkout." >&2
   echo "            python -m venv .venv && .venv/bin/pip install -e '.[test,lint]'" >&2
   exit 1
 }
 
-failed=()
-run() {
-  local name=$1 out; shift
-  out=$("$@" 2>&1) || { failed+=("$name"); printf '%s\n' "--- $name" "$out" >&2; }
-}
 lint_staged() {
   local f bad=0
   for f in "${py[@]}"; do
