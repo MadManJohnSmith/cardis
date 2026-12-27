@@ -4200,6 +4200,11 @@ class ExcludedComponent:
     reason: str
     detail: str
     triangle_count: int
+    vertex_count: int = 0
+    vertex_indices: tuple[int, ...] = ()
+    bbox_min: Point | None = None
+    bbox_max: Point | None = None
+    bounding_extent: Point = (0.0, 0.0, 0.0)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -4452,8 +4457,33 @@ def extract_closed_components(
         refusal = _component_manifold_refusal(component_edges)
         if refusal is not None:
             reason, detail = refusal
+            excluded_vertices = tuple(
+                sorted(
+                    {
+                        corner
+                        for triangle_index in indices
+                        for corner in records[triangle_index].corners
+                    }
+                )
+            )
+            ex_min, ex_max = _bbox(points, excluded_vertices)
+            ex_extent = (
+                ex_max[0] - ex_min[0],
+                ex_max[1] - ex_min[1],
+                ex_max[2] - ex_min[2],
+            )
             excluded.append(
-                ExcludedComponent(component_id, reason, detail, len(indices))
+                ExcludedComponent(
+                    component_id,
+                    reason,
+                    detail,
+                    len(indices),
+                    vertex_count=len(excluded_vertices),
+                    vertex_indices=excluded_vertices,
+                    bbox_min=ex_min,
+                    bbox_max=ex_max,
+                    bounding_extent=ex_extent,
+                )
             )
             continue
         group_indices = sorted({records[index].group for index in indices})
@@ -4499,12 +4529,22 @@ def extract_closed_components(
             bbox_max=bbox_max,
         )
         if abs(signed_volume) <= 1e-12:
+            deg_extent = (
+                bbox_max[0] - bbox_min[0],
+                bbox_max[1] - bbox_min[1],
+                bbox_max[2] - bbox_min[2],
+            )
             excluded.append(
                 ExcludedComponent(
                     component_id,
                     "degenerate",
                     "closed component has zero signed volume",
                     len(indices),
+                    vertex_count=len(vertex_indices),
+                    vertex_indices=vertex_indices,
+                    bbox_min=bbox_min,
+                    bbox_max=bbox_max,
+                    bounding_extent=deg_extent,
                 )
             )
             continue
@@ -4512,12 +4552,22 @@ def extract_closed_components(
 
     solids, orphans = _group_solids(closed, points)
     for component in orphans:
+        orphan_extent = (
+            component.bbox_max[0] - component.bbox_min[0],
+            component.bbox_max[1] - component.bbox_min[1],
+            component.bbox_max[2] - component.bbox_min[2],
+        )
         excluded.append(
             ExcludedComponent(
                 component.component_id,
                 "void-without-outer",
                 "negative-volume component is not contained in a positive shell",
                 len(component.triangles),
+                vertex_count=len(component.vertex_indices),
+                vertex_indices=component.vertex_indices,
+                bbox_min=component.bbox_min,
+                bbox_max=component.bbox_max,
+                bounding_extent=orphan_extent,
             )
         )
     return ComponentExtraction(solids=tuple(solids), excluded=tuple(excluded))

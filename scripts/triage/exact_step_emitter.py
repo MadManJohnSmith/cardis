@@ -94,6 +94,7 @@ from catpart.stream_pieces import in_one_piece
 __all__ = [
     "emit_exact_step",
     "emit_exact_step_no_decoded",
+    "emit_exact_step_no_partial_refusal",
     "emit_exact_step_no_rescue",
     "main",
 ]
@@ -119,6 +120,10 @@ FIT_BUDGET_TRIANGLES = 475_000  # metric-constant: ADR-0006
 
 #: Refusals that a face with the wrong surface, or with none, can cause.
 STORED_SURFACE_RETRY = frozenset({"unfitted-faces", "edge-spline-exceeded"})
+
+#: Distance tolerance matching Rule 3's vertex-to-solid bound for ignoring
+#: zero-volume degenerate excluded artifacts that already lie on emitted solids.
+PARTIAL_MESH_DIST_TOL_MM = 1e-3
 
 
 # ---------------------------------------------------------------------------
@@ -147,6 +152,188 @@ def _with_metadata(export: ExactStepExport, extra: dict[str, Any]) -> ExactStepE
     merged = dict(export.metadata)
     merged.update(extra)
     return dataclasses.replace(export, metadata=merged)
+
+
+def _point_triangle_dist_sq(p: Point, a: Point, b: Point, c: Point) -> float:
+    """Exact squared Euclidean distance from point ``p`` to triangle ``(a, b, c)``."""
+    ab = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+    ac = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
+    ap = (p[0] - a[0], p[1] - a[1], p[2] - a[2])
+    d1 = ab[0] * ap[0] + ab[1] * ap[1] + ab[2] * ap[2]
+    d2 = ac[0] * ap[0] + ac[1] * ap[1] + ac[2] * ap[2]
+    if d1 <= 0.0 and d2 <= 0.0:
+        return ap[0] * ap[0] + ap[1] * ap[1] + ap[2] * ap[2]
+
+    bp = (p[0] - b[0], p[1] - b[1], p[2] - b[2])
+    d3 = ab[0] * bp[0] + ab[1] * bp[1] + ab[2] * bp[2]
+    d4 = ac[0] * bp[0] + ac[1] * bp[1] + ac[2] * bp[2]
+    if d3 >= 0.0 and d4 <= d3:
+        return bp[0] * bp[0] + bp[1] * bp[1] + bp[2] * bp[2]
+
+    vc = d1 * d4 - d3 * d2
+    if vc <= 0.0 and d1 >= 0.0 and d3 <= 0.0:
+        v = d1 / (d1 - d3) if d1 != d3 else 0.0
+        qx = a[0] + v * ab[0] - p[0]
+        qy = a[1] + v * ab[1] - p[1]
+        qz = a[2] + v * ab[2] - p[2]
+        return qx * qx + qy * qy + qz * qz
+
+    cp = (p[0] - c[0], p[1] - c[1], p[2] - c[2])
+    d5 = ab[0] * cp[0] + ab[1] * cp[1] + ab[2] * cp[2]
+    d6 = ac[0] * cp[0] + ac[1] * cp[1] + ac[2] * cp[2]
+    if d6 >= 0.0 and d5 <= d6:
+        return cp[0] * cp[0] + cp[1] * cp[1] + cp[2] * cp[2]
+
+    vb = d5 * d2 - d1 * d6
+    if vb <= 0.0 and d2 >= 0.0 and d6 <= 0.0:
+        w = d2 / (d2 - d6) if d2 != d6 else 0.0
+        qx = a[0] + w * ac[0] - p[0]
+        qy = a[1] + w * ac[1] - p[1]
+        qz = a[2] + w * ac[2] - p[2]
+        return qx * qx + qy * qy + qz * qz
+
+    va = d3 * d6 - d5 * d4
+    if va <= 0.0 and (d4 - d3) >= 0.0 and (d5 - d6) >= 0.0:
+        denom = (d4 - d3) + (d5 - d6)
+        w = (d4 - d3) / denom if denom > 0.0 else 0.0
+        qx = b[0] + w * (c[0] - b[0]) - p[0]
+        qy = b[1] + w * (c[1] - b[1]) - p[1]
+        qz = b[2] + w * (c[2] - b[2]) - p[2]
+        return qx * qx + qy * qy + qz * qz
+
+    denom = va + vb + vc
+    if denom <= 0.0:
+        return ap[0] * ap[0] + ap[1] * ap[1] + ap[2] * ap[2]
+    inv = 1.0 / denom
+    v = vb * inv
+    w = vc * inv
+    qx = a[0] + ab[0] * v + ac[0] * w - p[0]
+    qy = a[1] + ab[1] * v + ac[1] * w - p[1]
+    qz = a[2] + ab[2] * v + ac[2] * w - p[2]
+    return qx * qx + qy * qy + qz * qz
+
+
+def _excluded_vertices_within_solids(
+    vertex_indices: Sequence[int],
+    vertices: Sequence[Sequence[float]],
+    solids: Sequence[exact_solid.SolidComponent],
+    tol_mm: float = PARTIAL_MESH_DIST_TOL_MM,
+) -> bool:
+    """Whether every vertex in ``vertex_indices`` lies within ``tol_mm`` of ``solids``."""
+    if not vertex_indices:
+        return True
+    shells = [
+        shell for solid in solids for shell in (solid.outer, *solid.voids)
+    ]
+    if not shells:
+        return False
+    emitted_vertices: set[int] = set()
+    for shell in shells:
+        emitted_vertices.update(shell.vertex_indices)
+    tol_sq = tol_mm * tol_mm
+    points = [
+        (float(v[0]), float(v[1]), float(v[2])) for v in vertices
+    ]
+    for index in vertex_indices:
+        if index in emitted_vertices:
+            continue
+        p = points[index]
+        px, py, pz = p
+        matched = False
+        for shell in shells:
+            bmin, bmax = shell.bbox_min, shell.bbox_max
+            if (
+                px < bmin[0] - tol_mm
+                or px > bmax[0] + tol_mm
+                or py < bmin[1] - tol_mm
+                or py > bmax[1] + tol_mm
+                or pz < bmin[2] - tol_mm
+                or pz > bmax[2] + tol_mm
+            ):
+                continue
+            for use in shell.triangles:
+                a, b, c = points[use.corners[0]], points[use.corners[1]], points[use.corners[2]]
+                if (
+                    px < min(a[0], b[0], c[0]) - tol_mm
+                    or px > max(a[0], b[0], c[0]) + tol_mm
+                    or py < min(a[1], b[1], c[1]) - tol_mm
+                    or py > max(a[1], b[1], c[1]) + tol_mm
+                    or pz < min(a[2], b[2], c[2]) - tol_mm
+                    or pz > max(a[2], b[2], c[2]) + tol_mm
+                ):
+                    continue
+                if _point_triangle_dist_sq(p, a, b, c) <= tol_sq:
+                    matched = True
+                    break
+            if matched:
+                break
+        if not matched:
+            return False
+    return True
+
+
+def _blocking_excluded_components(
+    extraction: exact_solid.ComponentExtraction,
+    vertices: Sequence[Sequence[float]],
+    tol_mm: float = PARTIAL_MESH_DIST_TOL_MM,
+) -> tuple[exact_solid.ExcludedComponent, ...]:
+    """Return excluded components whose dropped geometry exceeds the Rule 3 budget.
+
+    Zero-volume degenerate artifacts (``reason == "degenerate"``) are ignored
+    only when every excluded vertex already lies within ``tol_mm`` (1e-3 mm)
+    of the emitted closed solids.  Open, non-manifold, and unoriented
+    components are ignored only if they are sub-tolerance degenerate dust
+    (bounding extent <= ``tol_mm`` on every axis and all vertices within
+    ``tol_mm`` of the emitted solids).  Orphan voids always block.
+    """
+    blocking: list[exact_solid.ExcludedComponent] = []
+    for item in extraction.excluded:
+        if item.reason == "void-without-outer":
+            blocking.append(item)
+            continue
+        if item.reason != "degenerate" and max(item.bounding_extent, default=0.0) > tol_mm:
+            blocking.append(item)
+            continue
+        if not _excluded_vertices_within_solids(
+            item.vertex_indices, vertices, extraction.solids, tol_mm
+        ):
+            blocking.append(item)
+    return tuple(blocking)
+
+
+def _partial_mesh_refusal(
+    blocking: Sequence[exact_solid.ExcludedComponent],
+    kept_solids: int,
+    base: dict[str, Any],
+) -> ExactStepExport:
+    """Build a fail-closed ``partial-open-components`` refusal with diagnostics."""
+    details = "; ".join(
+        f"component {item.component_id}: {item.reason} "
+        f"({item.triangle_count} triangles, {item.vertex_count} vertices, "
+        f"extent={tuple(round(v, 6) for v in item.bounding_extent)}; {item.detail})"
+        for item in blocking
+    )
+    excluded_records = [
+        {
+            "component_id": item.component_id,
+            "reason": item.reason,
+            "detail": item.detail,
+            "triangle_count": item.triangle_count,
+            "vertex_count": item.vertex_count,
+            "bounding_extent": item.bounding_extent,
+        }
+        for item in blocking
+    ]
+    return _refusal(
+        "partial-open-components",
+        {
+            **base,
+            "detail": details,
+            "excluded_components": excluded_records,
+            "excluded_component_count": len(blocking),
+            "kept_solid_count": kept_solids,
+        },
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -407,6 +594,7 @@ def _emit_from_groups(
     e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ()),
     repair_facets: bool = False,
     patches_first: bool = False,
+    refuse_partial_mesh: bool = True,
 ) -> tuple[ExactStepExport, list[Triangle]]:
     """Fit, re-index and render already-exported mesh geometry.
 
@@ -636,6 +824,8 @@ def _emit_from_groups(
                 final_triangles,
             )
 
+        export: ExactStepExport | None = None
+        export_has_base = False
         for solid in extraction.solids:
             for shell in (solid.outer, *solid.voids):
                 for face in shell.faces:
@@ -651,29 +841,37 @@ def _emit_from_groups(
                             vertices, refined, fitted, reason, base, tol_mm, header_name, store_circles
                         )
                         if walls is not None:
-                            return walls, final_triangles
+                            export = walls
+                            export_has_base = True
+                            break
                         return _refusal(
                             reason, {**base, "face_id": int(face.face_id)}
                         ), final_triangles
+                if export is not None:
+                    break
+            if export is not None:
+                break
 
-        try:
-            export = exact_solid.render_exact_solid_step(
-                vertices,
-                rewritten,
-                surfaces,
-                part_name=header_name or DEFAULT_HEADER_NAME,
-                store_circles=store_circles,
-            )
-        except TimeoutError:
-            raise
-        except Exception as exc:  # noqa: BLE001 - render defects are refusals
-            return _refusal(f"render-failed:{type(exc).__name__}: {exc}", base), final_triangles
-        if export.refusal is not None:
-            walls = _emit_with_walls(
-                vertices, refined, fitted, export.refusal, base, tol_mm, header_name, store_circles
-            )
-            if walls is not None:
-                return walls, final_triangles
+        if export is None:
+            try:
+                export = exact_solid.render_exact_solid_step(
+                    vertices,
+                    rewritten,
+                    surfaces,
+                    part_name=header_name or DEFAULT_HEADER_NAME,
+                    store_circles=store_circles,
+                )
+            except TimeoutError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - render defects are refusals
+                return _refusal(f"render-failed:{type(exc).__name__}: {exc}", base), final_triangles
+            if export.refusal is not None:
+                walls = _emit_with_walls(
+                    vertices, refined, fitted, export.refusal, base, tol_mm, header_name, store_circles
+                )
+                if walls is not None:
+                    export = walls
+                    export_has_base = True
         if export.refusal is None and not export.step_text:
             return _refusal("render-failed:empty-step-text", base), final_triangles
         if extraction.excluded and export.refusal is None and attempt_index + 1 < len(cap_attempts):
@@ -700,6 +898,7 @@ def _emit_from_groups(
                     e5_surfaces=e5_surfaces,
                     repair_facets=repair_facets,
                     patches_first=patches_first,
+                    refuse_partial_mesh=refuse_partial_mesh,
                 )
                 if capped.refusal is None:
                     return (
@@ -708,7 +907,14 @@ def _emit_from_groups(
                         ),
                         capped_triangles,
                     )
-        return _with_metadata(export, base), final_triangles
+        if refuse_partial_mesh and extraction.excluded and export.refusal is None:
+            blocking = _blocking_excluded_components(extraction, vertices)
+            if blocking:
+                return (
+                    _partial_mesh_refusal(blocking, len(extraction.solids), base),
+                    final_triangles,
+                )
+        return (export if export_has_base else _with_metadata(export, base)), final_triangles
     raise AssertionError("unreachable: every cap attempt returns")
 
 
@@ -729,6 +935,7 @@ def emit_exact_step(
     use_stored_surfaces: bool = True,
     use_facet_repair: bool = True,
     use_stored_solids: bool = True,
+    refuse_partial_mesh: bool = True,
 ) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
     """Emit one CATPart as an exact STEP solid (corpus-runner contract).
 
@@ -867,6 +1074,7 @@ def emit_exact_step(
         store_circles=store_circles,
         store_circle_index=store_circle_index,
         e5_surfaces=e5_surfaces,
+        refuse_partial_mesh=refuse_partial_mesh,
     )
     retry: dict[str, Any] = {}
     export, triangle_list = emit()
@@ -960,6 +1168,15 @@ def emit_exact_step_no_stored_solids(
 ) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
     """A/B 'before' arm for #1281: only the roads that start from the mesh."""
     kwargs["use_stored_solids"] = False
+    return emit_exact_step(path, **kwargs)
+
+
+def emit_exact_step_no_partial_refusal(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm: allow partial mesh exports when open components remain."""
+    kwargs["refuse_partial_mesh"] = False
     return emit_exact_step(path, **kwargs)
 
 

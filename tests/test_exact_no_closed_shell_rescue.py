@@ -240,21 +240,40 @@ def test_dropped_component_is_capped_and_validates(tmp_path: Path) -> None:
 def test_dropped_component_rescue_is_off_switchable() -> None:
     mesh = _closed_plus_open()
     export, _ = _emit(mesh, rescue_no_closed_shell=False)
-    assert export.refusal is None
+    assert export.refusal == "partial-open-components"
+    assert export.step_text == ""
     assert "rescue_dropped_components" not in export.metadata
     assert export.metadata["shell_closure_planar_caps"] == 0
-    assert export.shell_count == 1
+    assert export.metadata["kept_solid_count"] == 1
+    assert export.metadata["excluded_component_count"] == 1
+
+    # The A/B 'before' arm (refuse_partial_mesh=False) preserves the partial export.
+    legacy, _ = _emit(mesh, rescue_no_closed_shell=False, refuse_partial_mesh=False)
+    assert legacy.refusal is None
+    assert "rescue_dropped_components" not in legacy.metadata
+    assert legacy.metadata["shell_closure_planar_caps"] == 0
+    assert legacy.shell_count == 1
 
 
 def test_unclosable_dropped_component_keeps_the_first_export() -> None:
-    """The rescue may not replace a good export with a failed attempt."""
+    """An unclosable excluded component refuses fail-closed instead of emitting a partial mesh."""
     mesh = _closed_plus_sheet()
     before, before_triangles = _emit(mesh, rescue_no_closed_shell=False)
     after, after_triangles = _emit(mesh)
-    assert before.refusal is None and after.refusal is None
-    assert after.step_text == before.step_text
+    assert before.refusal == "partial-open-components"
+    assert after.refusal == "partial-open-components"
+    assert after.step_text == ""
     assert after_triangles == before_triangles
     assert "rescue_dropped_components" not in after.metadata
+    assert after.metadata["excluded_component_count"] == 1
+    assert after.metadata["excluded_components"][0]["reason"] == "open"
+
+    # The A/B 'before' arm (refuse_partial_mesh=False) still keeps the first export.
+    legacy_before, _ = _emit(mesh, rescue_no_closed_shell=False, refuse_partial_mesh=False)
+    legacy_after, _ = _emit(mesh, refuse_partial_mesh=False)
+    assert legacy_before.refusal is None and legacy_after.refusal is None
+    assert legacy_after.step_text == legacy_before.step_text
+    assert "rescue_dropped_components" not in legacy_after.metadata
 
 
 def test_rescue_is_off_switchable() -> None:
