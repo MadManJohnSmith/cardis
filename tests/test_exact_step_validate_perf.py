@@ -24,6 +24,7 @@ import random
 import subprocess
 import sys
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -114,6 +115,182 @@ def test_dedupe_vertex_coords_empty_and_invalid_length() -> None:
     assert esv._dedupe_vertex_coords([]) == []
     with pytest.raises(IndexError):
         esv._dedupe_vertex_coords([[0.0, 0.0, 0.0], [1.0]])
+
+
+def test_bvh_pruning_matches_bruteforce_on_randomized_boxes() -> None:
+    """Best-first BVH traversal never exceeds true distance and prunes far boxes."""
+    rng = random.Random(939)
+    boxes: list[tuple[float, float, float, float, float, float]] = []
+    for index in range(250):
+        cx = rng.uniform(-200.0, 200.0)
+        cy = rng.uniform(-200.0, 200.0)
+        cz = rng.uniform(-200.0, 200.0)
+        hx = rng.uniform(0.2, 4.0)
+        hy = rng.uniform(0.2, 4.0)
+        hz = rng.uniform(0.2, 4.0)
+        boxes.append((cx - hx, cy - hy, cz - hz, cx + hx, cy + hy, cz + hz))
+
+    root = esv._build_bvh([(box, i) for i, box in enumerate(boxes)])
+    assert root is not None
+    assert esv._build_bvh([]) is None
+
+    total_evals = 0
+    for _ in range(80):
+        point = (
+            rng.uniform(-220.0, 220.0),
+            rng.uniform(-220.0, 220.0),
+            rng.uniform(-220.0, 220.0),
+        )
+        # True distance to each box is the exact point-to-AABB distance here.
+        expected = min(esv._point_to_aabb_lower_bound(point, b) for b in boxes)
+        evals = 0
+
+        def _eval(idx: int, _best: float, _pt=point) -> float:
+            nonlocal evals
+            evals += 1
+            return esv._point_to_aabb_lower_bound(_pt, boxes[idx])
+
+        got = esv._bvh_best_first_distance(root, point, eval_item=_eval)
+        assert got == pytest.approx(expected, abs=1e-12)
+        total_evals += evals
+
+    # On 250 spread-out boxes, BVH should prune the vast majority of candidates.
+    assert total_evals < 80 * 40
+
+
+def test_cone_lower_bound_never_exceeds_true_distance() -> None:
+    """Closed-form cone lower bound is 0 on the surface and conservative everywhere."""
+    rng = random.Random(5805)
+    for _ in range(120):
+        apex = (
+            rng.uniform(-50.0, 50.0),
+            rng.uniform(-50.0, 50.0),
+            rng.uniform(-50.0, 50.0),
+        )
+        raw_axis = (rng.gauss(0.0, 1.0), rng.gauss(0.0, 1.0), rng.gauss(0.0, 1.0))
+        norm = math.sqrt(sum(c * c for c in raw_axis))
+        if norm < 1e-6:
+            continue
+        axis = tuple(c / norm for c in raw_axis)
+        # Build an orthonormal basis (u, v, axis) for sampling points on the cone.
+        ref = (1.0, 0.0, 0.0) if abs(axis[0]) < 0.9 else (0.0, 1.0, 0.0)
+        ux = axis[1] * ref[2] - axis[2] * ref[1]
+        uy = axis[2] * ref[0] - axis[0] * ref[2]
+        uz = axis[0] * ref[1] - axis[1] * ref[0]
+        un = math.sqrt(ux * ux + uy * uy + uz * uz)
+        u = (ux / un, uy / un, uz / un)
+        v = (
+            axis[1] * u[2] - axis[2] * u[1],
+            axis[2] * u[0] - axis[0] * u[2],
+            axis[0] * u[1] - axis[1] * u[0],
+        )
+
+        alpha = rng.uniform(0.05, 1.45)
+        params = (
+            apex[0], apex[1], apex[2],
+            axis[0], axis[1], axis[2],
+            math.cos(alpha), math.sin(alpha),
+        )
+
+        # Points lying on either nappe of the cone must have ~0 lower bound.
+        for s in (-12.0, -3.5, 0.0, 4.2, 18.0):
+            theta = rng.uniform(0.0, 2.0 * math.pi)
+            rad = abs(s) * math.tan(alpha)
+            on_cone = (
+                apex[0] + s * axis[0] + rad * (math.cos(theta) * u[0] + math.sin(theta) * v[0]),
+                apex[1] + s * axis[1] + rad * (math.cos(theta) * u[1] + math.sin(theta) * v[1]),
+                apex[2] + s * axis[2] + rad * (math.cos(theta) * u[2] + math.sin(theta) * v[2]),
+            )
+            assert esv._surface_lower_bound(5, params, on_cone) <= 1e-11
+
+        # For random query points, the lower bound must never exceed true distance.
+        point = (
+            rng.uniform(-80.0, 80.0),
+            rng.uniform(-80.0, 80.0),
+            rng.uniform(-80.0, 80.0),
+        )
+        lower = esv._surface_lower_bound(5, params, point)
+        assert lower >= 0.0
+        for _ in range(30):
+            s = rng.uniform(-30.0, 30.0)
+            theta = rng.uniform(0.0, 2.0 * math.pi)
+            rad = abs(s) * math.tan(alpha)
+            sample = (
+                apex[0] + s * axis[0] + rad * (math.cos(theta) * u[0] + math.sin(theta) * v[0]),
+                apex[1] + s * axis[1] + rad * (math.cos(theta) * u[1] + math.sin(theta) * v[1]),
+                apex[2] + s * axis[2] + rad * (math.cos(theta) * u[2] + math.sin(theta) * v[2]),
+            )
+            assert lower <= math.dist(point, sample) + 1e-11
+
+
+def test_rule1_parser_preserves_comments_quotes_and_multiline() -> None:
+    """Bulk regex Rule 1 scanner preserves STEP comment, quote, and multi-line rules."""
+    step = (
+        "ISO-10303-21;\n"
+        "HEADER;\n"
+        "/* leading comment with 'quotes' and ; */\n"
+        "FILE_DESCRIPTION(('desc;with''quote''and/*not comment*/'),'2;1');\n"
+        "ENDSEC;\n"
+        "DATA;\n"
+        "#1 = CARTESIAN_POINT('it''s \\'escaped\\' \\\\ /* keep */;', (0.,0.,0.));\n"
+        "/* mid-file comment */\n"
+        "#2 = PLANE(\n"
+        "  'multi;line',\n"
+        "  #10\n"
+        ");\n"
+        "#3 = ( B_SPLINE_SURFACE_WITH_KNOTS('s',2,((#1)),UNSPECIFIED.,.F.,.F.,2)\n"
+        "       RATIONAL_B_SPLINE_SURFACE(((1.))) );\n"
+        "#4 = ADVANCED_FACE('face[0] decoded rms=0 max=0',(#5),#2,.T.);\n"
+        "/* trailing unterminated comment"
+    )
+    stripped = esv._strip_comments(step)
+    assert "leading comment" not in stripped
+    assert "mid-file comment" not in stripped
+    assert "trailing unterminated" not in stripped
+    assert "/*not comment*/" in stripped
+    assert "/* keep */" in stripped
+
+    records = esv.parse_step_records(step)
+    assert set(records) == {1, 2, 3, 4}
+    assert records[1].names == ("CARTESIAN_POINT",)
+    assert "/* keep */;" in records[1].body
+    assert records[2].names == ("PLANE",)
+    assert records[3].names == (
+        "B_SPLINE_SURFACE_WITH_KNOTS",
+        "RATIONAL_B_SPLINE_SURFACE",
+    )
+    assert records[4].names == ("ADVANCED_FACE",)
+    outcome = esv.analyze_rule1(step)
+    assert outcome.ok and outcome.n_faces == 1 and outcome.by_surface == {"PLANE": 1}
+
+
+def test_rule1_parser_25k_faces_performance() -> None:
+    """25,000-face STEP file parses accurately and well under the 15s budget."""
+    lines = [
+        "ISO-10303-21;\nHEADER;\n/* 25k-face benchmark */\nENDSEC;\nDATA;\n",
+        "#1 = CARTESIAN_POINT('',(0.,0.,0.));\n",
+        "#2 = DIRECTION('',(0.,0.,1.));\n",
+        "#3 = DIRECTION('',(1.,0.,0.));\n",
+        "#4 = AXIS2_PLACEMENT_3D('',#1,#2,#3);\n",
+        "#6 = EDGE_LOOP('',());\n",
+        "#7 = FACE_OUTER_BOUND('',#6,.T.);\n",
+    ]
+    for i in range(25_000):
+        rid = 100 + i * 2
+        lines.append(f"#{rid} = PLANE('',#4);\n")
+        lines.append(
+            f"#{rid + 1} = ADVANCED_FACE('face[{i}] fitted rms=0 max=0',(#7),#{rid},.T.);\n"
+        )
+    lines.append("ENDSEC;\nEND-ISO-10303-21;\n")
+    text = "".join(lines)
+
+    started = time.perf_counter()
+    outcome = esv.analyze_rule1(text)
+    elapsed = time.perf_counter() - started
+    assert outcome.ok
+    assert outcome.n_faces == 25_000
+    assert outcome.by_surface == {"PLANE": 25_000}
+    assert elapsed < 5.0, f"25k-face Rule 1 parse took {elapsed:.2f}s"
 
 
 # ---------------------------------------------------------------------------
@@ -318,7 +495,47 @@ _OCCT_CASES = textwrap.dedent(
         cases.append(check(name, bbox_grid(shape), faces_of(shape)))
 
     spline = bspline_face()
+    spline_probes = module._prepare_face_probes([spline])
+    if not spline_probes or spline_probes[0].kind != 6 or not spline_probes[0].sub_boxes:
+        raise RuntimeError("B-spline sub_boxes missing")
     cases.append(check("bspline_face", bbox_grid(spline, n=5), [spline]))
+
+    # Multi-turn helical B-spline face (representative of spring/screw parts).
+    nu, nv = 24, 6
+    hpoles = Array2_gp_Pnt(1, nu, 1, nv)
+    for iu in range(1, nu + 1):
+        theta = 2.0 * math.pi * 3.0 * (iu - 1) / (nu - 1)
+        cx, cy, cz = 15.0 * math.cos(theta), 15.0 * math.sin(theta), 6.0 * theta / (2.0 * math.pi)
+        rx, ry = math.cos(theta), math.sin(theta)
+        for iv in range(1, nv + 1):
+            phi = 2.0 * math.pi * (iv - 1) / (nv - 1)
+            hpoles.SetValue(
+                iu,
+                iv,
+                gp_Pnt(
+                    cx + 1.5 * math.cos(phi) * rx,
+                    cy + 1.5 * math.cos(phi) * ry,
+                    cz + 1.5 * math.sin(phi),
+                ),
+            )
+    helix_surf = GeomAPI_PointsToBSplineSurface(hpoles).Surface()
+    helix_face = BRepBuilderAPI_MakeFace(helix_surf, 1e-7).Face()
+    helix_probes = module._prepare_face_probes([helix_face])
+    if not helix_probes or len(helix_probes[0].sub_boxes) <= 1:
+        raise RuntimeError("helical B-spline sub_boxes missing")
+    cases.append(check("helical_bspline", bbox_grid(helix_face, n=4), [helix_face]))
+
+    # Translated/rotated cone (exercises kind == 5 analytic cone bound with TopLoc_Location).
+    cone_trsf = gp_Trsf()
+    cone_trsf.SetRotation(gp_Ax1(gp_Pnt(3.0, -4.0, 2.0), gp_Dir(1.0, 2.0, 3.0)), 0.85)
+    moved_cone = BRepBuilderAPI_Transform(
+        BRepPrimAPI_MakeCone(8.0, 3.0, 15.0).Shape(), cone_trsf, False
+    ).Shape()
+    moved_cone_faces = faces_of(moved_cone)
+    cone_probes = module._prepare_face_probes(moved_cone_faces)
+    if not cone_probes or not any(p.kind == 5 for p in cone_probes):
+        raise RuntimeError("cone analytic kind == 5 missing")
+    cases.append(check("moved_cone", bbox_grid(moved_cone), moved_cone_faces))
 
     # Faces of more than half a turn that start late in the turn (#1242): the
     # points inside them were measured to the edge of the face.  The fast way
@@ -386,6 +603,8 @@ def test_fast_distance_matches_naive_reference() -> None:
         "sphere",
         "torus",
         "bspline_face",
+        "helical_bspline",
+        "moved_cone",
         "wide_cylinder",
         "wide_cone",
         "wide_sphere",

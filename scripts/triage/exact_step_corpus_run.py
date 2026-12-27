@@ -246,11 +246,17 @@ def _resolve_validate_mode(validate_module: Any) -> tuple[Any, bool]:
     return module, delegate
 
 
-def _default_validator_factory(occ_python: Path, validate_module: Any) -> Callable[[], Any]:
+def _default_validator_factory(
+    occ_python: Path,
+    validate_module: Any,
+    timeout_s: float = 60.0,
+) -> Callable[[], Any]:
     """Real-run factory: cp-00's PersistentOCCTValidator, or fail fast."""
     if validate_module is not None and hasattr(validate_module, "PersistentOCCTValidator"):
         occ = str(occ_python)
-        return lambda: validate_module.PersistentOCCTValidator(occ_python=occ)
+        return lambda: validate_module.PersistentOCCTValidator(
+            occ_python=occ, timeout_s=timeout_s
+        )
     raise UsageError(
         "no OCCT validator available: scripts/triage/exact_step_validate.py "
         "(cp-00) is not importable in this tree, so a real corpus run would "
@@ -928,6 +934,7 @@ class CorpusRunConfig:
     batch_size: int = 25
     workers: int = 1
     part_timeout_s: float | None = 300.0
+    validator_timeout_s: float = 60.0
     emitter_spec: str | None = None
     emitter: Callable[[Path], Any] | None = None
     validator_factory: Callable[[], Any] | None = None
@@ -948,6 +955,10 @@ def run_corpus(cfg: CorpusRunConfig) -> dict[str, Any]:
         raise UsageError(f"--batch-size must be >= 1, got {cfg.batch_size}")
     if cfg.part_timeout_s is not None and cfg.part_timeout_s < 0:
         raise UsageError(f"--part-timeout-s must be >= 0, got {cfg.part_timeout_s}")
+    if not math.isfinite(cfg.validator_timeout_s) or cfg.validator_timeout_s <= 0:
+        raise UsageError(
+            f"--validator-timeout-s must be > 0, got {cfg.validator_timeout_s}"
+        )
     if cfg.out_jsonl is None:
         raise UsageError("--out-jsonl is required (streaming rows need a sink)")
     if not cfg.manifest.is_file():
@@ -970,7 +981,9 @@ def run_corpus(cfg: CorpusRunConfig) -> dict[str, Any]:
     if cfg.validator_factory is not None:
         validator_factory = cfg.validator_factory
     else:
-        validator_factory = _default_validator_factory(cfg.occ_python, validate_module)
+        validator_factory = _default_validator_factory(
+            cfg.occ_python, validate_module, timeout_s=cfg.validator_timeout_s
+        )
 
     wall_started = time.perf_counter()
     processed = 0
@@ -1054,6 +1067,10 @@ def _primary_cause(row: dict[str, Any]) -> str:
         text = str(refusal)
         if text.startswith("read failed"):
             return "read_failed"
+        if text.startswith(("worker_timeout:", "worker: worker_timeout:")):
+            return "worker_timeout"
+        if text.startswith(("worker_crash:", "worker: worker_crash:")):
+            return "worker_crash"
         for prefix in ("rule1", "rule2", "rule3", "worker"):
             if text.startswith(prefix):
                 return prefix
@@ -1119,6 +1136,7 @@ def _aggregate(cfg: CorpusRunConfig, wall_s: float) -> dict[str, Any]:
             "batch_size": cfg.batch_size,
             "resume": cfg.resume,
             "part_timeout_s": cfg.part_timeout_s,
+            "validator_timeout_s": cfg.validator_timeout_s,
         },
     }
 
@@ -1527,6 +1545,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="per-part emitter wall-clock cap in seconds (0 disables; default 300)",
     )
     parser.add_argument(
+        "--validator-timeout-s",
+        type=float,
+        default=60.0,
+        help="per-part OCCT validator worker timeout in seconds (default 60)",
+    )
+    parser.add_argument(
         "--emitter",
         default=None,
         help="MODULE:FUNC returning ExactStepExport or (export, vertices, triangles)",
@@ -1550,6 +1574,7 @@ def _config_from_args(args: argparse.Namespace) -> CorpusRunConfig:
         batch_size=args.batch_size,
         workers=args.workers,
         part_timeout_s=args.part_timeout_s if args.part_timeout_s != 0 else None,
+        validator_timeout_s=args.validator_timeout_s,
         emitter_spec=args.emitter,
     )
 

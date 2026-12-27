@@ -922,3 +922,82 @@ def test_runner_serializes_the_applied_curved_volume_tolerance(tmp_path):
     )
     row = _read_rows(cfg.out_jsonl)[0]
     assert row["volume_tol_rel"] == 1e-3
+
+
+def test_validator_timeout_s_cli_and_default_factory(tmp_path):
+    module = _load_runner()
+    # CLI rejects non-positive validator timeouts.
+    for bad in ("0", "-5"):
+        proc = _run_cli(
+            "--out-jsonl", str(tmp_path / "out.jsonl"), "--validator-timeout-s", bad
+        )
+        assert proc.returncode == 2
+        assert "--validator-timeout-s" in proc.stderr
+
+    # _config_from_args captures --validator-timeout-s.
+    args = module._build_parser().parse_args(
+        ["--out-jsonl", str(tmp_path / "out.jsonl"), "--validator-timeout-s", "120"]
+    )
+    cfg = module._config_from_args(args)
+    assert cfg.validator_timeout_s == 120.0
+
+    # _default_validator_factory passes timeout_s into PersistentOCCTValidator.
+    captured = {}
+
+    class _FakePersistent:
+        def __init__(self, occ_python, timeout_s=60.0):
+            captured["occ_python"] = occ_python
+            captured["timeout_s"] = timeout_s
+
+    factory = module._default_validator_factory(
+        Path("/fake/python"),
+        SimpleNamespace(PersistentOCCTValidator=_FakePersistent),
+        timeout_s=180.0,
+    )
+    factory()
+    assert captured == {"occ_python": "/fake/python", "timeout_s": 180.0}
+
+    # Summary JSON records validator_timeout_s.
+    mini_cfg, _ = _write_mini_corpus(tmp_path / "run", ["p1"])
+    summary = module.run_corpus(
+        module.replace(
+            mini_cfg,
+            validator_timeout_s=90.0,
+            emitter=_scripted_emitter(),
+            validator_factory=_make_validator(_respond_ok)[0],
+        )
+    )
+    assert summary["config"]["validator_timeout_s"] == 90.0
+
+
+def test_primary_cause_separates_worker_timeout_from_worker_crash(tmp_path):
+    module = _load_runner()
+    cfg, _ = _write_mini_corpus(tmp_path, ["slow", "crash"])
+    taxonomy_csv = tmp_path / "taxonomy.csv"
+
+    def respond(text, mesh_volume_mm3):
+        if _marker_for("slow") in text:
+            return {
+                "worker_pid": None,
+                "error_kind": "worker_timeout",
+                "error": "worker_timeout: worker restart after timeout (60s); stderr tail: <none>",
+            }
+        return {
+            "worker_pid": None,
+            "error_kind": "worker_crash",
+            "error": "worker_crash: worker restart after crash (exit -9); stderr tail: <none>",
+        }
+
+    module.run_corpus(
+        module.replace(
+            cfg,
+            emitter=_scripted_emitter(),
+            validator_factory=_make_validator(respond)[0],
+            taxonomy_csv=taxonomy_csv,
+        )
+    )
+    with taxonomy_csv.open(newline="", encoding="utf-8") as handle:
+        table = list(csv.reader(handle))
+    causes = {(row[0], row[1], int(row[2])) for row in table[1:]}
+    assert ("validation_failed", "worker_timeout", 1) in causes
+    assert ("validation_failed", "worker_crash", 1) in causes
