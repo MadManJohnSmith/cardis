@@ -2044,6 +2044,9 @@ def _e0b_dup_pin(
         return result
     welded_triangles = []
     welded_faces: list[int] = []
+    work_points = points if isinstance(points, list) else list(points)
+    extra_points: list = []
+    seam_remap: dict[int, int] = {}
     degenerate = 0
     split_skips = 0
     welded = 0
@@ -2097,10 +2100,15 @@ def _e0b_dup_pin(
         # edge the candidate loop would push past two uses rejects the
         # whole loop (no partial weld).
         if not guard.admit(tris):
+            welds = (welded_triangles, welded_faces if track_faces else None)
+            meshes = [(triangles, face_ids), welds]
             rest = None
             if normal is None:
-                welds = (welded_triangles, welded_faces if track_faces else None)
-                rest = _without_shared_folds(guard, [(triangles, face_ids), welds], tris)
+                rest = _without_shared_folds(guard, meshes, tris)
+            if rest is None:
+                rest = _split_tangent_seam(
+                    guard, work_points, extra_points, meshes, tris, seam_remap
+                )
             if rest is None:
                 refused += 1
                 continue
@@ -2117,6 +2125,8 @@ def _e0b_dup_pin(
         "loops": welded,
         "refused": refused,
     }
+    if extra_points:
+        result["extra_points"] = extra_points
     if track_faces:
         result["tri_face_ids"] = welded_faces
     return result
@@ -2194,6 +2204,135 @@ def _without_shared_folds(guard, meshes, candidate):
 def _from_least(a: int, b: int, c: int) -> tuple[int, int, int]:
     """The triangle from its least vertex on, with the same winding."""
     return min((a, b, c), (b, c, a), (c, a, b))
+
+
+def _split_tangent_seam(guard, points, extra_points, meshes, candidate, seam_remap):
+    """Duplicate shared seam vertices when two distinct shells meet tangentially.
+
+    When ``candidate`` pushes one or more seam edges past two uses because an
+    existing shell already uses those edges twice, give the incoming shell its
+    own copies of the shared seam vertices so both shells remain 2-manifold.
+    Refuses (returns ``None``, no mutation) if ``candidate`` itself has an
+    over-used internal edge, shares a duplicate/folded triangle with the placed
+    mesh, or still fails ``guard.admit`` after duplication.
+    """
+    if not candidate:
+        return None
+    cand_uses = edge_uses(candidate)
+    if any(n > 2 for n in cand_uses.values()):
+        return None
+    over_edges = {
+        edge for edge, n in cand_uses.items() if guard.uses.get(edge, 0) + n > 2
+    }
+    if not over_edges or any(guard.uses.get(edge, 0) < 2 for edge in over_edges):
+        return None
+    placed_tris = {
+        frozenset((points[a], points[b], points[c]))
+        for triangles, _faces in meshes
+        for a, b, c in triangles
+    }
+    for a, b, c in candidate:
+        if frozenset((points[a], points[b], points[c])) in placed_tris:
+            return None
+
+    over_verts = sorted({v for edge in over_edges for v in edge})
+    cand_verts = {v for tri in candidate for v in tri}
+    if cand_verts <= set(over_verts):
+        return None
+    # Find the vertex set of the placed edge-connected component(s) owning
+    # ``over_edges``.  A distinct shell meeting tangentially must have at least
+    # one vertex outside those component(s); a loop whose every vertex already
+    # belongs to the same shell is a duplicate or re-covering face, not a
+    # second shell.
+    all_placed = [tri for triangles, _faces in meshes for tri in triangles]
+    edge_to_tris: dict[tuple[int, int], list[int]] = {}
+    for idx, (a, b, c) in enumerate(all_placed):
+        for edge in (edge_key(a, b), edge_key(b, c), edge_key(c, a)):
+            edge_to_tris.setdefault(edge, []).append(idx)
+    visited: set[int] = set()
+    stack = [idx for edge in over_edges for idx in edge_to_tris.get(edge, ())]
+    seam_shell_verts: set[int] = set()
+    while stack:
+        idx = stack.pop()
+        if idx in visited:
+            continue
+        visited.add(idx)
+        a, b, c = all_placed[idx]
+        seam_shell_verts.update((a, b, c))
+        for edge in (edge_key(a, b), edge_key(b, c), edge_key(c, a)):
+            for nbr in edge_to_tris.get(edge, ()):
+                if nbr not in visited:
+                    stack.append(nbr)
+    if cand_verts <= seam_shell_verts:
+        return None
+    # Reject a candidate triangle that is coplanar with and lies on the SAME
+    # side of a shared over-used edge as an already-placed triangle (an
+    # overlapping/re-covering face, not a second shell meeting tangentially).
+    for ca, cb, cc in candidate:
+        for u, v, p in ((ca, cb, cc), (cb, cc, ca), (cc, ca, cb)):
+            ek = edge_key(u, v)
+            if ek not in over_edges:
+                continue
+            pu, pv, pp = points[u], points[v], points[p]
+            ex, ey, ez = pv[0] - pu[0], pv[1] - pu[1], pv[2] - pu[2]
+            px, py, pz = pp[0] - pu[0], pp[1] - pu[1], pp[2] - pu[2]
+            cn = (ey * pz - ez * py, ez * px - ex * pz, ex * py - ey * px)
+            cn_len = math.hypot(*cn)
+            if cn_len <= 1e-12:
+                continue
+            for tidx in edge_to_tris.get(ek, ()):
+                ta, tb, tc = all_placed[tidx]
+                other = next((q for q in (ta, tb, tc) if q != u and q != v), None)
+                if other is None:
+                    continue
+                pq = points[other]
+                qx, qy, qz = pq[0] - pu[0], pq[1] - pu[1], pq[2] - pu[2]
+                pn = (ey * qz - ez * qy, ez * qx - ex * qz, ex * qy - ey * qx)
+                pn_len = math.hypot(*pn)
+                if pn_len <= 1e-12:
+                    continue
+                # Both normals use the same directed edge (u -> v), so a
+                # positive dot product close to +1 means coplanar AND on the
+                # same side of (u, v).
+                cos_angle = (
+                    cn[0] * pn[0] + cn[1] * pn[1] + cn[2] * pn[2]
+                ) / (cn_len * pn_len)
+                if cos_angle > 0.999:
+                    return None
+
+    def _try_remap(reuse_existing: bool):
+        local_map: dict[int, int] = {}
+        new_pts: list = []
+        base_idx = len(points)
+        if reuse_existing:
+            for v in cand_verts:
+                if v in seam_remap:
+                    local_map[v] = seam_remap[v]
+        for v in over_verts:
+            if v not in local_map:
+                local_map[v] = base_idx + len(new_pts)
+                new_pts.append(points[v])
+        remapped = [
+            (local_map.get(a, a), local_map.get(b, b), local_map.get(c, c))
+            for a, b, c in candidate
+        ]
+        if any(len({a, b, c}) != 3 for a, b, c in remapped):
+            return None
+        if not guard.admit(remapped):
+            return None
+        return remapped, local_map, new_pts
+
+    attempt = _try_remap(reuse_existing=True)
+    if attempt is None:
+        attempt = _try_remap(reuse_existing=False)
+    if attempt is None:
+        return None
+    remapped, local_map, new_pts = attempt
+    points.extend(new_pts)
+    extra_points.extend(new_pts)
+    for v in over_verts:
+        seam_remap[v] = local_map[v]
+    return remapped
 
 
 def _triangulate(
@@ -2282,6 +2421,9 @@ def _triangulate(
         else:
             written_rank[i] = len(points)
             add_point(pt)
+    orig_point_count = len(points)
+    ext_seam_remap: dict[int, int] = {}
+    ext_extra_points: list = []
     if track_faces and tracker is None:
         tracker = _FaceTracker()
     tri_face_ids: list[int] = []
@@ -2419,6 +2561,17 @@ def _triangulate(
             )
             if rest is not None:
                 rec_triangles, accepted = rest, True
+        if not accepted and rec_triangles:
+            rest = _split_tangent_seam(
+                guard,
+                points,
+                ext_extra_points,
+                [(triangles, tri_face_ids if track_faces else None)],
+                rec_triangles,
+                ext_seam_remap,
+            )
+            if rest is not None:
+                rec_triangles, accepted = rest, True
         if accepted:
             triangles += rec_triangles
             if track_faces:
@@ -2525,6 +2678,8 @@ def _triangulate(
         stats["dup_pin"] = dp
         if dp["split_skips"]:
             stats["dup_pin_split_skips"] = dp["split_skips"]
+    if len(points) > orig_point_count:
+        stats["_extra_points"] = points[orig_point_count:]
     if track_faces:
         stats["_tri_face_ids"] = tri_face_ids
         stats["_face_meta"] = tracker.meta
@@ -2941,8 +3096,11 @@ def _decode_multiregion(data, lo: int, hi: int, track_faces=False):
             )
             pts = [pt for _v, pt in elements if pt is not None]
             offset = len(points)
+            extra_pts = stats_k.pop("_extra_points", ())
             dup_pin = stats_k.pop("dup_pin", None)
             points.extend(pts)
+            if extra_pts:
+                points.extend(extra_pts)
             triangles.extend(
                 (a + offset, b + offset, c + offset) for a, b, c in tris
             )
@@ -3598,6 +3756,9 @@ def decode_composite_store(
     )
     tri_face_ids = loop_stats.pop("_tri_face_ids", None)
     face_meta = loop_stats.pop("_face_meta", None)
+    extra_pts = loop_stats.pop("_extra_points", ())
+    if extra_pts:
+        points.extend(extra_pts)
     # The dup-pin weld (2026-11-18, per loop): ``_triangulate`` already
     # evaluated every dropped loop independently (fully pinnable,
     # battery-supported and mesh-safe).  Merge the welded loops; the
@@ -4009,7 +4170,10 @@ def _decode_per_rep(
             # offset, exactly like the dup-pin weld above.
             reps_kept_tris.append((base, stats_k.pop("kept_loop_tris")))
             kept_loop_count += stats_k.pop("kept_loop_count", 0)
+        extra_pts = stats_k.pop("_extra_points", ())
         points += d["pts"]
+        if extra_pts:
+            points.extend(extra_pts)
         triangles += [(a + base, b + base, c + base) for a, b, c in tri_k]
         if track_faces:
             tri_face_ids += stats_k.pop("_tri_face_ids", [])
@@ -4260,6 +4424,9 @@ def decode_record_sets(data, span, groups=(), *, track_faces=False):
         )
         tri_face_ids = tuple(stats.pop("_tri_face_ids", ()))
         face_meta = dict(stats.pop("_face_meta", {}))
+        extra_pts = stats.pop("_extra_points", ())
+        if extra_pts:
+            points = (*points, *extra_pts)
         dup = stats.pop("dup_pin", None)
         if dup is not None and dup["loops"]:
             triangles = triangles + dup["triangles"]
@@ -4568,6 +4735,9 @@ def _decode_raw_array(
     )
     tri_face_ids = loop_stats.pop("_tri_face_ids", None)
     face_meta = loop_stats.pop("_face_meta", None)
+    extra_pts = loop_stats.pop("_extra_points", ())
+    if extra_pts:
+        points.extend(extra_pts)
     # The raw-array path keeps the committed curve-entry rule (it has no
     # weld branch; measured corpus incidence 0) and names the extended
     # family like every other path (N1): consume the weld candidate and
@@ -5212,7 +5382,10 @@ def _decode_mixedwrite(
             # offset, exactly like the dup-pin weld above.
             reps_kept_tris.append((base, stats_k.pop("kept_loop_tris")))
             kept_loop_count += stats_k.pop("kept_loop_count", 0)
+        extra_pts = stats_k.pop("_extra_points", ())
         points += d["pts"]
+        if extra_pts:
+            points.extend(extra_pts)
         triangles += [(a + base, b + base, c + base) for a, b, c in tri_k]
         if track_faces:
             tri_face_ids += stats_k.pop("_tri_face_ids", [])

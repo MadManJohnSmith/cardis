@@ -382,8 +382,10 @@ def test_open_sheet_refuses_no_closed_shell(tmp_path: Path, monkeypatch) -> None
 
     export, _, _ = ese.emit_exact_step(_part_file(tmp_path))
 
-    assert export.refusal == "no-closed-shell"
+    assert export.refusal == "open-sheet-not-solid"
     assert export.step_text == ""
+    assert export.metadata["closure_diagnostics"]["open_components"] == 1
+    assert export.metadata["closure_diagnostics"]["flat_components"] == 1
 
 
 def test_unfitted_face_is_refused(tmp_path: Path, monkeypatch) -> None:

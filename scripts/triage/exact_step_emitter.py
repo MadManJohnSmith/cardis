@@ -60,6 +60,7 @@ from types import ModuleType, SimpleNamespace
 from typing import Any, Iterable, Sequence
 
 from catpart.brep import exact_solid
+from catpart.brep.boundary_weld import SNAP_MAX_TOL_MM
 from catpart.brep.curve_index import extract_store_curves
 from catpart.brep.exact_solid import ExactSolidError, keep_tangent_edges
 from catpart.brep.exact_types import (
@@ -71,7 +72,7 @@ from catpart.brep.exact_types import (
 from catpart.brep.facet_repair import join_facets, read_e5_surfaces, stored_pieces
 from catpart.brep.framed_solid import framed_solid_step
 from catpart.brep.framed_sweeps import stored_sweep_surfaces
-from catpart.brep.shell_closure import close_shells
+from catpart.brep.shell_closure import close_shells, diagnose_open_components
 from catpart.brep.sliver_absorb import absorb_slivers, sliver_reasons
 from catpart.brep.store_face_fallback import fit_unfitted_from_store
 from catpart.brep.stored_extrusions import read_stored_extrusions
@@ -147,6 +148,36 @@ def _with_metadata(export: ExactStepExport, extra: dict[str, Any]) -> ExactStepE
     merged = dict(export.metadata)
     merged.update(extra)
     return dataclasses.replace(export, metadata=merged)
+
+
+def _has_warning(summary: Any, warning_class: str) -> bool:
+    """True when ``summary`` carries a warning entry with ``class == warning_class``."""
+    warnings = summary.get("warnings", ()) if isinstance(summary, dict) else ()
+    return any(
+        isinstance(item, dict) and item.get("class") == warning_class
+        for item in warnings
+    )
+
+
+def _no_closed_shell_outcome(
+    vertices: Sequence[Sequence[float]],
+    groups: Sequence[FaceGroup],
+    final_triangles: Sequence[Triangle],
+    *,
+    no_surface_display: bool,
+    tol_mm: float = 1e-4,
+) -> tuple[str, dict[str, int]]:
+    """Classify a zero-solid refusal and build its structured closure diagnostics."""
+    diag = diagnose_open_components(vertices, groups, tol_mm=tol_mm)
+    if not final_triangles and no_surface_display:
+        return "empty-mesh-no-surface", diag
+    if (
+        diag["open_components"] > 0
+        and diag["open_components"] == diag["flat_components"]
+        and diag["closed_components"] == 0
+    ):
+        return "open-sheet-not-solid", diag
+    return "no-closed-shell", diag
 
 
 # ---------------------------------------------------------------------------
@@ -274,6 +305,7 @@ def _apply_shell_closure(
     *,
     enabled: bool,
     planar_caps: bool,
+    bridge_seam_tol_mm: float = 0.0,
 ) -> tuple[
     list[Point],
     list[Triangle],
@@ -296,6 +328,7 @@ def _apply_shell_closure(
             points,
             groups,
             allow_planar_caps=planar_caps,
+            bridge_seam_tol_mm=bridge_seam_tol_mm,
         )
     except Exception as exc:  # noqa: BLE001 - closure is advisory
         return (
@@ -315,6 +348,7 @@ def _apply_shell_closure(
         "shell_closure_welded_vertices": result.welded_vertices,
         "shell_closure_t_junction_splits": result.t_junction_splits,
         "shell_closure_planar_caps": len(result.planar_caps),
+        "shell_closure_bridged_vertices": result.bridged_vertices,
     }
     if result.refused is not None:
         info["shell_closure_refused"] = result.refused
@@ -407,6 +441,7 @@ def _emit_from_groups(
     e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ()),
     repair_facets: bool = False,
     patches_first: bool = False,
+    no_surface_display: bool = False,
 ) -> tuple[ExactStepExport, list[Triangle]]:
     """Fit, re-index and render already-exported mesh geometry.
 
@@ -476,19 +511,23 @@ def _emit_from_groups(
     # component of the part becomes closed, manifold, consistently wound
     # and non-zero in volume.  The metric validator remains the final
     # gate, so a rescue that does not validate is not a pass.
-    cap_attempts: list[bool] = [bool(planar_caps)]
+    cap_attempts: list[tuple[bool, float]] = [(bool(planar_caps), 0.0)]
     if shell_closure and not planar_caps and rescue_no_closed_shell:
-        cap_attempts.append(True)
+        # Try bridging narrow cracks first (zero invented faces), then fall
+        # back to planar caps if bridging did not close the mesh.
+        cap_attempts.append((False, 2.0 * SNAP_MAX_TOL_MM))
+        cap_attempts.append((True, 0.0))
 
     first_detail = ""
     first_triangles: list[Triangle] | None = None
-    for attempt_index, attempt_planar_caps in enumerate(cap_attempts):
+    for attempt_index, (attempt_planar_caps, attempt_bridge_tol) in enumerate(cap_attempts):
         vertices, triangles, groups, closure = _apply_shell_closure(
             vertices,
             triangles,
             groups,
             enabled=shell_closure,
             planar_caps=attempt_planar_caps,
+            bridge_seam_tol_mm=attempt_bridge_tol,
         )
         base: dict[str, Any] = {
             "vertex_count": len(vertices),
@@ -510,14 +549,27 @@ def _emit_from_groups(
             base["rescue_initial_detail"] = first_detail
             base["rescue_initial_triangle_count"] = len(first_triangles or ())
             caps_added = int(closure.get("shell_closure_planar_caps", 0) or 0)
-            if caps_added == 0:
-                # With no accepted cap the retry pool is bit-identical to
-                # the first attempt (same closure fixpoint); refuse
-                # without paying for a second fit.
+            bridged_added = int(closure.get("shell_closure_bridged_vertices", 0) or 0)
+            if caps_added == 0 and bridged_added == 0:
+                if attempt_index + 1 < len(cap_attempts):
+                    continue
+                # With no accepted cap or bridged seam the retry pool is
+                # bit-identical to the first attempt (same closure fixpoint);
+                # refuse without paying for a second fit.
+                refusal_code, diag = _no_closed_shell_outcome(
+                    vertices,
+                    groups,
+                    first_triangles or [],
+                    no_surface_display=no_surface_display,
+                )
                 return (
                     _refusal(
-                        "no-closed-shell",
-                        {**base, "detail": first_detail or "no closed manifold component"},
+                        refusal_code,
+                        {
+                            **base,
+                            "closure_diagnostics": diag,
+                            "detail": first_detail or "no closed manifold component",
+                        },
                     ),
                     first_triangles or [],
                 )
@@ -628,10 +680,20 @@ def _emit_from_groups(
                 first_detail = details or "no closed manifold component"
                 first_triangles = final_triangles
                 continue
+            refusal_code, diag = _no_closed_shell_outcome(
+                vertices,
+                groups,
+                final_triangles,
+                no_surface_display=no_surface_display,
+            )
             return (
                 _refusal(
-                    "no-closed-shell",
-                    {**base, "detail": details or "no closed manifold component"},
+                    refusal_code,
+                    {
+                        **base,
+                        "closure_diagnostics": diag,
+                        "detail": details or "no closed manifold component",
+                    },
                 ),
                 final_triangles,
             )
@@ -787,7 +849,8 @@ def emit_exact_step(
         with open(path, "rb") as handle:
             data = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
         whole = in_one_piece(data)
-        _summary, vertices, triangles, groups = export_mesh_with_faces(whole)
+        summary, vertices, triangles, groups = export_mesh_with_faces(whole)
+        no_surface_display = _has_warning(summary, "no-surface-display")
         if use_decoded_surfaces:
             try:
                 decoded = decode_exact_surfaces(whole)
@@ -867,6 +930,7 @@ def emit_exact_step(
         store_circles=store_circles,
         store_circle_index=store_circle_index,
         e5_surfaces=e5_surfaces,
+        no_surface_display=no_surface_display,
     )
     retry: dict[str, Any] = {}
     export, triangle_list = emit()

@@ -145,14 +145,16 @@ def test_nonplanar_loop_blocks_all_caps_of_its_component() -> None:
 def test_two_loop_tube_still_needs_every_component_closed() -> None:
     vertices, triangles = _open_tube()
     base = len(vertices)
+    # Non-planar open second component (bent V-shape, not a flat sheet).
     vertices = list(vertices) + [
         (0.0, 0.0, 5.0),
         (1.0, 0.0, 5.0),
         (1.0, 1.0, 5.0),
+        (0.0, 1.0, 6.0),
     ]
     groups = (
         _group(triangles),
-        _group([(base, base + 1, base + 2)], face_id=1),
+        _group([(base, base + 1, base + 2), (base, base + 2, base + 3)], face_id=1),
     )
     result = close_shells(vertices, groups, allow_planar_caps=True)
     assert result.planar_caps == ()
@@ -193,14 +195,16 @@ def test_cap_through_geometry_is_rejected() -> None:
 def test_cap_is_rejected_when_another_component_stays_open() -> None:
     vertices, triangles = _open_top()
     base = len(vertices)
+    # Non-planar open second component (bent V-shape, not a flat sheet).
     vertices = list(vertices) + [
         (0.0, 0.0, 5.0),
         (1.0, 0.0, 5.0),
         (1.0, 1.0, 5.0),
+        (0.0, 1.0, 6.0),
     ]
     groups = (
         _group(triangles),
-        _group([(base, base + 1, base + 2)], face_id=1),
+        _group([(base, base + 1, base + 2), (base, base + 2, base + 3)], face_id=1),
     )
     result = close_shells(vertices, groups, allow_planar_caps=True)
     assert result.planar_caps == ()

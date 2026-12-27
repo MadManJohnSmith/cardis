@@ -70,9 +70,12 @@ def test_warped_hole_is_found():
 
 
 def test_planar_hole_is_found_where_the_cap_refuses():
-    # The loose sheet keeps the caps off: they ask that every component closes.
-    points = [*CORNERS, *SHEET]
-    name, row = _classify(points, [*_box(skip=(1,)), [(8, 9, 10)]])
+    # A dimple vertex on the missing top plane trips Gate 2 so the planar cap
+    # refuses, while the loose flat sheet still counts in flat_components.
+    apex = (SIDE / 2, SIDE / 2, SIDE)
+    points = [*CORNERS, *SHEET, apex]
+    dimple = [(0, 2, 11), (2, 3, 11), (3, 1, 11), (1, 0, 11)]
+    name, row = _classify(points, [*_box(skip=(0, 1)), dimple, [(8, 9, 10)]])
     assert (name, row["n_small_hole"], row["flat_components"]) == ("small-hole", "1", "1")
 
 
