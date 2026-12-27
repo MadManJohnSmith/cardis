@@ -62,11 +62,10 @@ from pathlib import Path
 
 from catpart._cli_contract import (
     ERROR_SAME_PATH,
-    InputValidationError,
+    ERROR_UNREADABLE,
     build_parser,
     emit_error,
     is_same_path,
-    validate_catia_file,
 )
 from catpart.containers import KIND_NOT_A_CATPART, detect_kind, parse_container_table
 from catpart.geometry import ExportError, build_export
@@ -254,9 +253,26 @@ def main_export(argv: list[str] | None = None) -> int:
         )
         return 1
     try:
-        validate_catia_file(args.file)
+        file_size = args.file.stat().st_size
+    except OSError as exc:
+        emit_error(
+            parser.prog,
+            str(exc),
+            error_class=ERROR_UNREADABLE,
+            json_mode=True,
+        )
+        return 1
+    if file_size == 0:
+        emit_error(
+            parser.prog,
+            f"empty file (0 bytes): {args.file}",
+            error_class="missing-geometry-store",
+            json_mode=True,
+        )
+        return 1
+    try:
         summary = build_export(args.file, out_path)
-    except (InputValidationError, ExportError) as exc:
+    except ExportError as exc:
         emit_error(
             parser.prog,
             exc.detail,

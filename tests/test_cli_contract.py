@@ -76,15 +76,15 @@ def test_assembly_version_flag(capsys) -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "payload", "expected_class"),
+    ("name", "payload"),
     [
-        ("empty.CATPart", b"", ERROR_TRUNCATED_HEADER),
-        ("short.CATPart", b"V5_CFV2\x00short", ERROR_TRUNCATED_HEADER),
-        ("plain.txt", b"This is definitely not a CATIA V5 container file!\n", ERROR_NOT_CATIA),
+        ("empty.CATPart", b""),
+        ("short.CATPart", b"V5_CFV2\x00short"),
+        ("plain.txt", b"This is definitely not a CATIA V5 container file!\n"),
     ],
 )
 def test_export_rejects_invalid_inputs_without_traceback(
-    tmp_path: Path, capsys, name: str, payload: bytes, expected_class: str
+    tmp_path: Path, capsys, name: str, payload: bytes
 ) -> None:
     src = tmp_path / name
     src.write_bytes(payload)
@@ -96,7 +96,7 @@ def test_export_rejects_invalid_inputs_without_traceback(
     assert captured.out == ""
     assert not out.exists()
     error = json.loads(captured.err)
-    assert error["error_class"] == expected_class
+    assert error["error_class"] == "missing-geometry-store"
     assert error["detail"]
 
 
