@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html 8a3e7bda38d5470b">
+<meta name="cardis:translation-of" content="viewer/viewer.html 8703fade2802ab61">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -36,78 +36,127 @@
 
   <header class="page-head">
     <h1>Visor 3D</h1>
-    <p class="lead">Suelta un <strong>.CATPart</strong>, un <strong>.CATProduct</strong> con sus piezas o un <strong>.zip</strong> con ellos.
-  Los archivos se decodifican en tu navegador con el port a Rust compilado a WebAssembly: no se sube nada y tus archivos nunca
-  salen de tu computadora. Los ensambles muestran cada pieza donde el archivo la coloca, con vista explosionada y árbol de piezas.
- </p>
+    <p class="lead">Abre archivos <strong>.CATPart</strong>, <strong>.CATProduct</strong> o <strong>.zip</strong> localmente en tu navegador: no se sube nada.</p>
   </header>
 
   <div class="viewer-grid">
     <section class="stage panel">
-      <div id="drop" class="drop" role="button" tabindex="0" aria-label="Elige o suelta archivos CATIA V5">
-        <input type="file" id="file-input" accept=".CATPart,.catpart,.CATProduct,.catproduct,.zip" multiple hidden>
-        <div class="drop-inner">
-          <svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M24 6v24m0 0 8-8m-8 8-8-8" style="stroke:var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 34v6h32v-6" style="stroke:var(--ink-faint)" stroke-width="3" stroke-linecap="round"/></svg>
-          <p><strong>Suelta aquí un .CATPart, .CATProduct o .zip</strong>, o haz clic para elegir archivos.</p>
-          <p class="dim">Se decodifica en tu equipo con el port a WebAssembly. Si algo falla, verás el error
-          clasificado, nunca una pantalla en blanco.</p>
+      <div class="file-bar" role="toolbar" aria-label="Abrir archivos y ejemplos">
+        <div class="file-bar-main">
+          <input type="file" id="file-input" accept=".CATPart,.catpart,.CATProduct,.catproduct,.zip" multiple hidden>
+          <button id="choose-files-btn" type="button" class="file-bar-primary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Elegir archivos</span>
+          </button>
+          <span class="toolbar-sep" aria-hidden="true"></span>
+          <button type="button" class="file-chip" data-sample="samples/box.sample" disabled>Probar caja</button>
+          <button type="button" class="file-chip" data-sample="samples/curved-surface.sample" disabled>Probar superficie curva</button>
+          <a class="file-chip s42-demo-button" href="?flatAssembly=../viewer/assets/s42/assembly.json" aria-label="Abrir la vista previa del submarino S42">Submarino S42</a>
+          <details id="more-files-menu" class="popover-menu">
+            <summary class="file-chip file-more-btn">Más <span class="caret" aria-hidden="true">▾</span></summary>
+            <div class="popover-panel file-more-panel">
+              <input type="file" id="s42-folder-input" accept=".CATPart,.catpart,.CATProduct,.catproduct" webkitdirectory directory multiple hidden>
+              <button id="s42-folder-button" type="button" class="popover-item" disabled aria-label="Abrir una carpeta S42 de tu equipo">Carpeta S42 local…</button>
+              <details class="s42-info">
+                <summary>Acerca de ejemplos y vista S42</summary>
+                <p class="dim">La caja y la superficie curva son archivos de prueba pequeños que generan las pruebas del propio proyecto, no archivos CATIA reales.</p>
+                <p class="dim">La vista previa del S42 abre sin descargar nada y muestra las 756 mallas de piezas únicas alcanzables; no se reconstruyen las repeticiones del CATProduct ni la exactitud de su posición. También puedes elegir tu propia carpeta <code>Submarine-Tr-1700-S42-Catia</code>; esos archivos se quedan en tu equipo.</p>
+              </details>
+            </div>
+          </details>
         </div>
       </div>
-      <div class="samples">
-        <span class="dim">¿No tienes un archivo CATIA a la mano?</span>
-        <button type="button" data-sample="samples/box.sample" disabled>Probar con una caja</button>
-        <button type="button" data-sample="samples/curved-surface.sample" disabled>Probar con una superficie curva</button>
-        <p class="dim">Son archivos de prueba pequeños que generan las pruebas del propio proyecto, no archivos CATIA reales.</p>
-      </div>
-      <div class="s42-loader">
-        <a class="s42-demo-button" href="?flatAssembly=../viewer/assets/s42/assembly.json">Abrir la vista previa del submarino S42</a>
-        <input type="file" id="s42-folder-input" accept=".CATPart,.catpart,.CATProduct,.catproduct" webkitdirectory directory multiple hidden>
-        <button id="s42-folder-button" type="button" disabled>Abrir una carpeta S42 de tu equipo</button>
-        <p class="dim">La vista previa abre sin descargar nada. Muestra las 756 mallas de piezas únicas alcanzables; no se reconstruyen las repeticiones del CATProduct ni la exactitud de su posición. También puedes elegir tu propia carpeta <code>Submarine-Tr-1700-S42-Catia</code>; esos archivos se quedan en tu equipo.</p>
-      </div>
+
       <p id="assembly-view-note" class="assembly-view-note" hidden>
         Se muestran las 756 mallas de piezas únicas alcanzables del S42. Esta vista no reconstruye las repeticiones del CATProduct ni garantiza la exactitud de su posición.
       </p>
-      <canvas id="scene" class="scene" width="640" height="420" role="img" aria-label="Vista 3D del archivo abierto"></canvas>
+
+      <div id="canvas-stage" class="canvas-stage">
+        <canvas id="scene" class="scene" width="640" height="420" role="img" aria-label="Vista 3D del archivo abierto"></canvas>
+        <div id="drop" class="drop" role="button" tabindex="0" aria-label="Elige o suelta archivos CATIA V5">
+          <div class="drop-inner">
+            <svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M24 6v24m0 0 8-8m-8 8-8-8" style="stroke:var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 34v6h32v-6" style="stroke:var(--ink-faint)" stroke-width="3" stroke-linecap="round"/></svg>
+            <p><strong>Suelta aquí un .CATPart, .CATProduct o .zip</strong> — o haz clic para elegir archivos.</p>
+            <p class="dim">Se decodifica localmente en tu navegador con WebAssembly. No se sube nada.</p>
+          </div>
+        </div>
+      </div>
+
       <div id="display-label" class="display-label" hidden>
         <span id="display-label-text" class="display-label-text"></span>
         <span class="display-label-note">portadores decodificados, no una superficie renderizada</span>
       </div>
       <div id="quality-badge" class="quality-badge" role="status" hidden></div>
-      <div id="status" class="statusline dim" role="status" aria-live="polite">cargando el decodificador…</div>
-      <div class="controls">
-        <button id="edges-toggle" type="button" aria-pressed="true">Aristas</button>
-        <button id="wire-toggle" type="button" aria-pressed="false">Alambre</button>
-        <button id="curve-toggle" type="button" aria-pressed="false" disabled>Curvas encima</button>
-        <button id="shading-toggle" type="button" aria-pressed="false">Sombreado uniforme</button>
-        <button id="material-toggle" type="button" aria-pressed="true">Colores originales</button>
-        <span id="curve-state" class="dim">0 loops</span>
-        <div id="views-toolbar" class="views-toolbar" role="group" aria-label="Vistas CAD estándar">
-          <button id="view-iso" type="button">Iso</button>
-          <button id="view-front" type="button">Frente</button>
-          <button id="view-top" type="button">Arriba</button>
-          <button id="view-right" type="button">Derecha</button>
+
+      <div class="status-row">
+        <div id="status" class="statusline dim" role="status" aria-live="polite">cargando el decodificador…</div>
+        <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
+      </div>
+
+      <div class="controls" role="toolbar" aria-label="Controles del visor">
+        <div id="views-toolbar" class="views-toolbar control-group segmented" role="group" aria-label="Vistas CAD estándar">
+          <button id="view-iso" type="button" disabled>Iso</button>
+          <button id="view-front" type="button" disabled>Frente</button>
+          <button id="view-top" type="button" disabled>Arriba</button>
+          <button id="view-right" type="button" disabled>Derecha</button>
         </div>
-        <div id="exploded-view-toolbar" class="exploded-control" hidden>
-          <label for="explode-slider" class="dim">Separar</label>
-          <input type="range" id="explode-slider" class="exploded-slider" min="0.0" max="3.0" step="0.05" value="0.0">
-          <span id="explode-value" class="explode-value">0.00</span>
+
+        <span class="toolbar-sep" aria-hidden="true"></span>
+
+        <div class="control-group" role="group" aria-label="Herramientas de inspección">
+          <button id="section-toggle" type="button" aria-pressed="false" disabled>Corte</button>
+          <button id="measure-toggle" type="button" aria-pressed="false" disabled>Medir</button>
+          <div id="exploded-view-toolbar" class="exploded-control" hidden>
+            <label for="explode-slider" class="dim">Separar</label>
+            <input type="range" id="explode-slider" class="exploded-slider" min="0.0" max="3.0" step="0.05" value="0.0">
+            <span id="explode-value" class="explode-value">0.00</span>
+          </div>
         </div>
-        <button id="download-stl" type="button" disabled>Descargar malla (.stl)</button>
-          <button id="save-png" type="button">Guardar imagen</button>
-          <button id="section-toggle" type="button" aria-pressed="false">Corte de sección</button>
-          <span id="section-tools" class="section-tools" hidden>
-            <select id="section-axis" aria-label="Eje del corte"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select>
-            <input type="range" id="section-slider" min="0" max="1000" value="500" aria-label="Posición del corte">
+
+        <span class="toolbar-sep" aria-hidden="true"></span>
+
+        <details id="display-menu" class="popover-menu">
+          <summary id="display-toggle" class="toolbar-btn">Vista <span class="caret" aria-hidden="true">▾</span></summary>
+          <div class="popover-panel display-panel" role="group" aria-label="Opciones de visualización">
+            <button id="edges-toggle" type="button" aria-pressed="true" disabled>Aristas</button>
+            <button id="wire-toggle" type="button" aria-pressed="false" disabled>Alambre</button>
+            <div class="display-curve-row">
+              <button id="curve-toggle" type="button" aria-pressed="false" disabled>Curvas encima</button>
+              <span id="curve-state" class="dim">0 lazos</span>
+            </div>
+            <button id="shading-toggle" type="button" aria-pressed="false" disabled>Sombreado uniforme</button>
+            <button id="material-toggle" type="button" aria-pressed="true" disabled>Colores originales</button>
+          </div>
+        </details>
+
+        <span class="toolbar-sep" aria-hidden="true"></span>
+
+        <div class="control-group" role="group" aria-label="Opciones de exportación">
+          <span class="tooltip-wrap">
+            <button id="download-stl" type="button" disabled aria-describedby="download-stl-reason">Descargar STL</button>
+            <span id="download-stl-reason" class="tooltip-bubble" role="tooltip">Carga una pieza individual para descargar una malla STL.</span>
           </span>
-          <button id="measure-toggle" type="button" aria-pressed="false">Medir</button>
-          <button id="share-view" type="button">Copiar enlace a esta vista</button>
-          <button id="fullscreen-toggle" type="button" hidden>Pantalla completa</button>
-          <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Teclas</button>
-          <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
-          <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
-          <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
-          <span class="dim hint">arrastra para girar · rueda o pellizca para acercar</span>
+          <button id="save-png" type="button" disabled>Guardar imagen</button>
+          <span class="tooltip-wrap">
+            <button id="share-view" type="button" disabled aria-describedby="share-view-reason">Copiar enlace</button>
+            <span id="share-view-reason" class="tooltip-bubble" role="tooltip">Carga una pieza de ejemplo o el submarino S42 para copiar un enlace.</span>
+          </span>
+        </div>
+
+        <div class="control-group toolbar-trail" role="group" aria-label="Utilidades del visor">
+          <button id="fullscreen-toggle" type="button" class="toolbar-ghost" hidden>Pantalla completa</button>
+          <button id="keys-toggle" type="button" class="toolbar-ghost" aria-expanded="false" aria-controls="keys-help">Teclas</button>
+        </div>
+      </div>
+
+      <div class="controls-meta">
+        <span id="section-tools" class="section-tools" hidden>
+          <select id="section-axis" aria-label="Eje del corte"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select>
+          <input type="range" id="section-slider" min="0" max="1000" value="500" aria-label="Posición del corte">
+        </span>
+        <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
+        <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
+        <span class="dim hint">arrastra para girar · rueda o pellizca para acercar</span>
       </div>
       <div id="keys-help" class="keys-help" hidden>
         <h3>Teclado</h3>

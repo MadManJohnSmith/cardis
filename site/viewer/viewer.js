@@ -39,6 +39,8 @@ import {
 import { AssemblyUI } from "./assembly_ui.js";
 
 const els = {
+  stage: document.querySelector(".stage"),
+  chooseFilesBtn: document.getElementById("choose-files-btn"),
   drop: document.getElementById("drop"),
   input: document.getElementById("file-input"),
   s42FolderInput: document.getElementById("s42-folder-input"),
@@ -67,6 +69,12 @@ const els = {
   shadingBtn: document.getElementById("shading-toggle"),
   materialBtn: document.getElementById("material-toggle"),
   downloadBtn: document.getElementById("download-stl"),
+  downloadReason: document.getElementById("download-stl-reason"),
+  savePngBtn: document.getElementById("save-png"),
+  sectionBtn: document.getElementById("section-toggle"),
+  measureBtn: document.getElementById("measure-toggle"),
+  shareBtn: document.getElementById("share-view"),
+  shareReason: document.getElementById("share-view-reason"),
   sizeReadout: document.getElementById("size-readout"),
   viewButtons: {
     iso: document.getElementById("view-iso"),
@@ -189,6 +197,7 @@ const assemblyUI = new AssemblyUI({
 });
 
 function resize() {
+  if (els.canvas.hidden) return;
   const rect = els.canvas.getBoundingClientRect();
   const w = Math.max(rect.width, 1);
   const h = Math.max(rect.height, 1);
@@ -199,6 +208,9 @@ function resize() {
   orbit.update();
 }
 window.addEventListener("resize", resize);
+if (typeof ResizeObserver === "function" && els.canvas) {
+  new ResizeObserver(() => resize()).observe(els.canvas);
+}
 
 /* The render loop (orbit + toggles re-render on the next frame). */
 function tick() {
@@ -258,6 +270,8 @@ function clearScene() {
   if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
   if (typeof clearMeasure === "function") clearMeasure();
   shareSource = null;
+  if (typeof setActiveViewButton === "function") setActiveViewButton(null);
+  if (typeof syncControlsState === "function") syncControlsState();
 }
 
 function disposeMesh() {
@@ -701,6 +715,7 @@ function setExport(next) {
       ? "size " + b.max.map((v, i) => Number((v - b.min[i]).toPrecision(4))).join(" × ") + " (file units, most likely mm)"
       : "";
   }
+  if (typeof syncControlsState === "function") syncControlsState();
 }
 
 if (els.downloadBtn) {
@@ -1022,12 +1037,76 @@ function clearError() {
 
 function refreshToggles(curveCount) {
   els.curveState.textContent = `${curveCount} loop${curveCount === 1 ? "" : "s"}`;
-  els.curvesBtn.disabled = curveCount === 0;
   els.curvesBtn.setAttribute("aria-pressed", showCurves ? "true" : "false");
   els.wireBtn.setAttribute("aria-pressed", showWireframe ? "true" : "false");
   els.edgesBtn.setAttribute("aria-pressed", showEdges ? "true" : "false");
   els.shadingBtn.setAttribute("aria-pressed", showEvenShading ? "true" : "false");
   els.materialBtn.setAttribute("aria-pressed", materialPreset === "native" ? "true" : "false");
+  if (typeof syncControlsState === "function") syncControlsState();
+}
+
+function hasLoadedModel() {
+  if (viewerState.status === "loaded") return true;
+  if (meshObject || displayGroup) return true;
+  if (viewerState.mode === "assembly" && assemblyScene.instances.size > 0) return true;
+  return false;
+}
+
+function setControlReason(btn, reasonEl, disabled, reason) {
+  if (!btn) return;
+  btn.disabled = disabled;
+  if (disabled && reason) {
+    btn.title = reason;
+    if (reasonEl) {
+      reasonEl.textContent = reason;
+      reasonEl.hidden = false;
+    }
+  } else {
+    btn.removeAttribute("title");
+    if (reasonEl) reasonEl.hidden = true;
+  }
+}
+
+function syncControlsState() {
+  const loaded = hasLoadedModel();
+  const isAssembly = viewerState.mode === "assembly";
+  const emptyReason = "Load a part or assembly first.";
+
+  for (const name of VIEW_NAMES) {
+    setControlReason(els.viewButtons[name], null, !loaded, emptyReason);
+  }
+  setControlReason(els.sectionBtn, null, !loaded, emptyReason);
+  setControlReason(els.measureBtn, null, !loaded, emptyReason);
+  setControlReason(els.savePngBtn, null, !loaded, emptyReason);
+  setControlReason(els.edgesBtn, null, !loaded, emptyReason);
+  setControlReason(els.wireBtn, null, !loaded, emptyReason);
+  setControlReason(els.shadingBtn, null, !loaded, emptyReason);
+  setControlReason(els.materialBtn, null, !loaded, emptyReason);
+
+  const noCurves = !loaded || viewerState.curveCount === 0;
+  setControlReason(
+    els.curvesBtn,
+    null,
+    noCurves,
+    !loaded ? emptyReason : "No curve loops decoded in this file.",
+  );
+
+  const canDownloadStl = loaded && Boolean(lastExport);
+  let stlReason = "";
+  if (!loaded) {
+    stlReason = "Load a single part to download an STL mesh.";
+  } else if (isAssembly) {
+    stlReason = "STL export supports single parts only.";
+  } else if (!lastExport) {
+    stlReason = "This file has no surface mesh to export as STL.";
+  }
+  setControlReason(els.downloadBtn, els.downloadReason, !canDownloadStl, stlReason);
+
+  const canShare = loaded && Boolean(shareSource);
+  const shareReason = !loaded
+    ? "Load a sample part or the submarine preview to copy a link."
+    : "Local files stay on your device and have no shareable link.";
+  setControlReason(els.shareBtn, els.shareReason, !canShare, shareReason);
 }
 
 /* The scripted-check surface (window.viewer): the same state the
@@ -1330,6 +1409,8 @@ async function loadFlatAssemblyFromQuery() {
     document.body.append(label);
   }
   viewerState.status = "loaded";
+  setActiveViewButton(captureMode ? "front" : "iso");
+  syncControlsState();
   publishState();
   resize();
   return true;
@@ -1573,6 +1654,8 @@ async function loadFile(file) {
     );
     viewerState.status = "loaded";
   }
+  if (viewerState.status === "loaded") setActiveViewButton("iso");
+  syncControlsState();
   publishState();
   resize();
 }
@@ -1697,6 +1780,8 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
           `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable)`,
   );
   viewerState.status = "loaded";
+  setActiveViewButton("iso");
+  syncControlsState();
   publishState();
   resize();
 }
@@ -1796,6 +1881,8 @@ async function loadS42MeshCollection(catalog) {
   els.assemblyViewNote.hidden = false;
   setStatus(`TR-1700 S42 — ${counts.uniqueGeometries}/${S42_RENDERED_PART_COUNT} unique part meshes decoded`);
   viewerState.status = "loaded";
+  setActiveViewButton("iso");
+  syncControlsState();
   publishState();
   resize();
 }
@@ -1873,17 +1960,60 @@ els.s42FolderInput.addEventListener("change", () => {
   els.s42FolderInput.value = "";
 });
 
+if (els.chooseFilesBtn) {
+  els.chooseFilesBtn.addEventListener("click", () => els.input.click());
+}
+
 els.drop.addEventListener("click", () => els.input.click());
-els.drop.addEventListener("dragover", (ev) => {
+els.drop.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" || ev.key === " ") {
+    ev.preventDefault();
+    els.input.click();
+  }
+});
+
+// Keep drag-and-drop active across the entire stage even after a file loads.
+const dropSurface = els.stage || els.drop;
+let dragDepth = 0;
+dropSurface.addEventListener("dragenter", (ev) => {
+  ev.preventDefault();
+  dragDepth += 1;
+  els.drop.classList.add("over");
+  if (els.stage) els.stage.classList.add("drag-over");
+});
+dropSurface.addEventListener("dragover", (ev) => {
   ev.preventDefault();
   els.drop.classList.add("over");
+  if (els.stage) els.stage.classList.add("drag-over");
 });
-els.drop.addEventListener("dragleave", () => els.drop.classList.remove("over"));
-els.drop.addEventListener("drop", (ev) => {
+dropSurface.addEventListener("dragleave", () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) {
+    els.drop.classList.remove("over");
+    if (els.stage) els.stage.classList.remove("drag-over");
+  }
+});
+dropSurface.addEventListener("drop", (ev) => {
   ev.preventDefault();
+  dragDepth = 0;
   els.drop.classList.remove("over");
+  if (els.stage) els.stage.classList.remove("drag-over");
   if (ev.dataTransfer) {
     handleUploadedInputs(ev.dataTransfer);
+  }
+});
+
+// Close disclosure popovers on outside click or Escape.
+const popoverMenus = Array.from(document.querySelectorAll("details.popover-menu"));
+document.addEventListener("click", (ev) => {
+  for (const menu of popoverMenus) {
+    if (menu.open && !menu.contains(ev.target)) menu.open = false;
+  }
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Escape") return;
+  for (const menu of popoverMenus) {
+    if (menu.open) menu.open = false;
   }
 });
 
@@ -1923,8 +2053,17 @@ els.materialBtn.addEventListener("click", () => {
   els.materialBtn.setAttribute("aria-pressed", materialPreset === "native" ? "true" : "false");
 });
 
+function setActiveViewButton(activeName) {
+  for (const v of VIEW_NAMES) {
+    if (els.viewButtons[v]) {
+      els.viewButtons[v].setAttribute("aria-pressed", v === activeName ? "true" : "false");
+    }
+  }
+}
+
 for (const name of VIEW_NAMES) {
   els.viewButtons[name].addEventListener("click", () => {
+    setActiveViewButton(name);
     orbit.setPreset(name, currentFit(), () => publishState());
     publishState();
   });
@@ -1985,6 +2124,7 @@ init()
     try {
       if (await loadFlatAssemblyFromQuery()) {
         shareSource = { flatAssembly: new URLSearchParams(location.search).get("flatAssembly") };
+        syncControlsState();
       }
     } catch (err) {
       clearScene();
@@ -2014,6 +2154,7 @@ init()
       const name = file.replace(/\.sample$/, ".CATPart");
       await handleUploadedInputs([new File([await response.arrayBuffer()], name)]);
       if (viewerState.status === "loaded") shareSource = { sample: file };
+      syncControlsState();
     };
     document.querySelectorAll("button[data-sample]").forEach((btn) => {
       btn.disabled = false;
@@ -2037,6 +2178,7 @@ init()
     publishState();
   });
 resize();
+syncControlsState();
 publishState();
 
 // On small screens the technical side panels start folded, so the canvas

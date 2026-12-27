@@ -73,11 +73,26 @@
     [/^Full screen$/, "Pantalla completa"], [/^Exit full screen$/, "Salir de pantalla completa"],
     [/^(\d[\d,]*) of (\d[\d,]*)$/, "$1 de $2"],
     [/^You can report it on GitHub with the error name above; the file itself is not needed\.$/, "Puedes reportarlo en GitHub con el nombre del error de arriba; no hace falta compartir el archivo."],
+    [/^Load a part or assembly first\.$/, "Carga primero una pieza o un ensamble."],
+    [/^Load a single part to download an STL mesh\.$/, "Carga una pieza individual para descargar una malla STL."],
+    [/^STL export supports single parts only\.$/, "La exportación STL solo admite piezas individuales."],
+    [/^This file has no surface mesh to export as STL\.$/, "Este archivo no tiene malla de superficie para exportar a STL."],
+    [/^Load a sample part or the submarine preview to copy a link\.$/, "Carga una pieza de ejemplo o el submarino S42 para copiar un enlace."],
+    [/^Local files stay on your device and have no shareable link\.$/, "Los archivos locales se quedan en tu equipo y no tienen enlace compartible."],
+    [/^No curve loops decoded in this file\.$/, "No se decodificaron lazos de curva en este archivo."],
   ];
   function tr(text) {
     var out = text;
     for (var i = 0; i < RULES.length; i++) out = out.replace(RULES[i][0], RULES[i][1]);
     return out;
+  }
+  function walkTitle(el) {
+    if (!el || el.nodeType !== 1) return;
+    var title = el.getAttribute("title");
+    if (title) {
+      var done = tr(title);
+      if (done !== title) el.setAttribute("title", done);
+    }
   }
   function walk(node) {
     if (node.nodeType === 3) {
@@ -88,6 +103,7 @@
       return;
     }
     if (node.nodeType !== 1 || node.tagName === "SCRIPT" || node.tagName === "CODE") return;
+    walkTitle(node);
     for (var c = node.firstChild; c; c = c.nextSibling) walk(c);
   }
   var root = document.querySelector(".viewer-grid") || document.body;
@@ -95,7 +111,8 @@
   new MutationObserver(function (list) {
     list.forEach(function (m) {
       if (m.type === "characterData") walk(m.target);
+      else if (m.type === "attributes") walkTitle(m.target);
       else m.addedNodes.forEach(walk);
     });
-  }).observe(root, { subtree: true, childList: true, characterData: true });
+  }).observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["title"] });
 })();

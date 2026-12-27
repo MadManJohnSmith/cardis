@@ -35,77 +35,127 @@
 
   <header class="page-head">
     <h1>3D viewer</h1>
-    <p class="lead">Drop a <strong>.CATPart</strong>, a <strong>.CATProduct</strong> with its parts, or a <strong>.zip</strong> of them.
-    The files are decoded in your browser by the Rust port compiled to WebAssembly: nothing is uploaded and your files never
-    leave your computer. Assemblies show each part where the file places it, with an exploded view and a parts tree.</p>
+    <p class="lead">Open <strong>.CATPart</strong>, <strong>.CATProduct</strong>, or <strong>.zip</strong> files locally in your browser — nothing is uploaded.</p>
   </header>
 
   <div class="viewer-grid">
     <section class="stage panel">
-      <div id="drop" class="drop" role="button" tabindex="0" aria-label="Choose or drop CATIA V5 files">
-        <input type="file" id="file-input" accept=".CATPart,.catpart,.CATProduct,.catproduct,.zip" multiple hidden>
-        <div class="drop-inner">
-          <svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M24 6v24m0 0 8-8m-8 8-8-8" style="stroke:var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 34v6h32v-6" style="stroke:var(--ink-faint)" stroke-width="3" stroke-linecap="round"/></svg>
-          <p><strong>Drop a .CATPart, .CATProduct, or .zip here</strong> — or click to choose files.</p>
-          <p class="dim">Decoded locally by the WebAssembly port. Failures show their
-          classified error, never a blank screen.</p>
+      <div class="file-bar" role="toolbar" aria-label="Open files and samples">
+        <div class="file-bar-main">
+          <input type="file" id="file-input" accept=".CATPart,.catpart,.CATProduct,.catproduct,.zip" multiple hidden>
+          <button id="choose-files-btn" type="button" class="file-bar-primary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Choose files</span>
+          </button>
+          <span class="toolbar-sep" aria-hidden="true"></span>
+          <button type="button" class="file-chip" data-sample="samples/box.sample" disabled>Try a box</button>
+          <button type="button" class="file-chip" data-sample="samples/curved-surface.sample" disabled>Try a curved surface</button>
+          <a class="file-chip s42-demo-button" href="?flatAssembly=assets/s42/assembly.json" aria-label="Open S42 submarine mesh preview">S42 submarine preview</a>
+          <details id="more-files-menu" class="popover-menu">
+            <summary class="file-chip file-more-btn">More <span class="caret" aria-hidden="true">▾</span></summary>
+            <div class="popover-panel file-more-panel">
+              <input type="file" id="s42-folder-input" accept=".CATPart,.catpart,.CATProduct,.catproduct" webkitdirectory directory multiple hidden>
+              <button id="s42-folder-button" type="button" class="popover-item" disabled aria-label="Open a local S42 folder">Local S42 folder…</button>
+              <details class="s42-info">
+                <summary>About samples &amp; S42 preview</summary>
+                <p class="dim">The box and curved surface are small synthetic test files built by the project's tests, not real CATIA files.</p>
+                <p class="dim">The hosted S42 preview opens without a local download and shows the 756 reachable unique part meshes; repeated CATProduct occurrences and placement fidelity are not reconstructed. Or choose your own <code>Submarine-Tr-1700-S42-Catia</code> folder; those files stay on your device.</p>
+              </details>
+            </div>
+          </details>
         </div>
       </div>
-      <div class="samples">
-        <span class="dim">No CATIA file at hand?</span>
-        <button type="button" data-sample="samples/box.sample" disabled>Try a box</button>
-        <button type="button" data-sample="samples/curved-surface.sample" disabled>Try a curved surface</button>
-        <p class="dim">Small test files that the project's own tests build, not real CATIA files.</p>
-      </div>
-      <div class="s42-loader">
-        <a class="s42-demo-button" href="?flatAssembly=assets/s42/assembly.json">Open S42 submarine mesh preview</a>
-        <input type="file" id="s42-folder-input" accept=".CATPart,.catpart,.CATProduct,.catproduct" webkitdirectory directory multiple hidden>
-        <button id="s42-folder-button" type="button" disabled>Open a local S42 folder</button>
-        <p class="dim">The hosted preview opens without a local download. It shows the 756 reachable unique part meshes; repeated CATProduct occurrences and placement fidelity are not reconstructed. Or choose your own <code>Submarine-Tr-1700-S42-Catia</code> folder; those files stay on your device.</p>
-      </div>
+
       <p id="assembly-view-note" class="assembly-view-note" hidden>
         Showing the 756 reachable unique S42 part meshes. This view does not reconstruct repeated CATProduct occurrences or certify their placement fidelity.
       </p>
-      <canvas id="scene" class="scene" width="640" height="420" role="img" aria-label="3D view of the opened file"></canvas>
+
+      <div id="canvas-stage" class="canvas-stage">
+        <canvas id="scene" class="scene" width="640" height="420" role="img" aria-label="3D view of the opened file"></canvas>
+        <div id="drop" class="drop" role="button" tabindex="0" aria-label="Choose or drop CATIA V5 files">
+          <div class="drop-inner">
+            <svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M24 6v24m0 0 8-8m-8 8-8-8" style="stroke:var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 34v6h32v-6" style="stroke:var(--ink-faint)" stroke-width="3" stroke-linecap="round"/></svg>
+            <p><strong>Drop a .CATPart, .CATProduct, or .zip here</strong> — or click to choose files.</p>
+            <p class="dim">Decoded locally in your browser by WebAssembly. Nothing is uploaded.</p>
+          </div>
+        </div>
+      </div>
+
       <div id="display-label" class="display-label" hidden>
         <span id="display-label-text" class="display-label-text"></span>
         <span class="display-label-note">decoded carriers — not a surface render</span>
       </div>
       <div id="quality-badge" class="quality-badge" role="status" hidden></div>
-      <div id="status" class="statusline dim" role="status" aria-live="polite">loading the decoder…</div>
-      <div class="controls">
-        <button id="edges-toggle" type="button" aria-pressed="true">Edges</button>
-        <button id="wire-toggle" type="button" aria-pressed="false">Wireframe</button>
-        <button id="curve-toggle" type="button" aria-pressed="false" disabled>Curve overlay</button>
-        <button id="shading-toggle" type="button" aria-pressed="false">Even shading</button>
-        <button id="material-toggle" type="button" aria-pressed="true">Native colors</button>
-        <span id="curve-state" class="dim">0 loops</span>
-        <div id="views-toolbar" class="views-toolbar" role="group" aria-label="Standard CAD views">
-          <button id="view-iso" type="button">Iso</button>
-          <button id="view-front" type="button">Front</button>
-          <button id="view-top" type="button">Top</button>
-          <button id="view-right" type="button">Right</button>
+
+      <div class="status-row">
+        <div id="status" class="statusline dim" role="status" aria-live="polite">loading the decoder…</div>
+        <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
+      </div>
+
+      <div class="controls" role="toolbar" aria-label="Viewer controls">
+        <div id="views-toolbar" class="views-toolbar control-group segmented" role="group" aria-label="Standard CAD views">
+          <button id="view-iso" type="button" disabled>Iso</button>
+          <button id="view-front" type="button" disabled>Front</button>
+          <button id="view-top" type="button" disabled>Top</button>
+          <button id="view-right" type="button" disabled>Right</button>
         </div>
-        <div id="exploded-view-toolbar" class="exploded-control" hidden>
-          <label for="explode-slider" class="dim">Explode</label>
-          <input type="range" id="explode-slider" class="exploded-slider" min="0.0" max="3.0" step="0.05" value="0.0">
-          <span id="explode-value" class="explode-value">0.00</span>
+
+        <span class="toolbar-sep" aria-hidden="true"></span>
+
+        <div class="control-group" role="group" aria-label="Inspect tools">
+          <button id="section-toggle" type="button" aria-pressed="false" disabled>Section cut</button>
+          <button id="measure-toggle" type="button" aria-pressed="false" disabled>Measure</button>
+          <div id="exploded-view-toolbar" class="exploded-control" hidden>
+            <label for="explode-slider" class="dim">Explode</label>
+            <input type="range" id="explode-slider" class="exploded-slider" min="0.0" max="3.0" step="0.05" value="0.0">
+            <span id="explode-value" class="explode-value">0.00</span>
+          </div>
         </div>
-        <button id="download-stl" type="button" disabled>Download mesh (.stl)</button>
-          <button id="save-png" type="button">Save image</button>
-          <button id="section-toggle" type="button" aria-pressed="false">Section cut</button>
-          <span id="section-tools" class="section-tools" hidden>
-            <select id="section-axis" aria-label="Section axis"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select>
-            <input type="range" id="section-slider" min="0" max="1000" value="500" aria-label="Section position">
+
+        <span class="toolbar-sep" aria-hidden="true"></span>
+
+        <details id="display-menu" class="popover-menu">
+          <summary id="display-toggle" class="toolbar-btn">Display <span class="caret" aria-hidden="true">▾</span></summary>
+          <div class="popover-panel display-panel" role="group" aria-label="Display options">
+            <button id="edges-toggle" type="button" aria-pressed="true" disabled>Edges</button>
+            <button id="wire-toggle" type="button" aria-pressed="false" disabled>Wireframe</button>
+            <div class="display-curve-row">
+              <button id="curve-toggle" type="button" aria-pressed="false" disabled>Curve overlay</button>
+              <span id="curve-state" class="dim">0 loops</span>
+            </div>
+            <button id="shading-toggle" type="button" aria-pressed="false" disabled>Even shading</button>
+            <button id="material-toggle" type="button" aria-pressed="true" disabled>Native colors</button>
+          </div>
+        </details>
+
+        <span class="toolbar-sep" aria-hidden="true"></span>
+
+        <div class="control-group" role="group" aria-label="Export options">
+          <span class="tooltip-wrap">
+            <button id="download-stl" type="button" disabled aria-describedby="download-stl-reason">Download STL</button>
+            <span id="download-stl-reason" class="tooltip-bubble" role="tooltip">Load a single part to download an STL mesh.</span>
           </span>
-          <button id="measure-toggle" type="button" aria-pressed="false">Measure</button>
-          <button id="share-view" type="button">Copy link to this view</button>
-          <button id="fullscreen-toggle" type="button" hidden>Full screen</button>
-          <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Keys</button>
-          <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
-          <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
-          <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
-          <span class="dim hint">drag to orbit · wheel or pinch to zoom</span>
+          <button id="save-png" type="button" disabled>Save image</button>
+          <span class="tooltip-wrap">
+            <button id="share-view" type="button" disabled aria-describedby="share-view-reason">Copy link</button>
+            <span id="share-view-reason" class="tooltip-bubble" role="tooltip">Load a sample part or the submarine preview to copy a link.</span>
+          </span>
+        </div>
+
+        <div class="control-group toolbar-trail" role="group" aria-label="Viewport utilities">
+          <button id="fullscreen-toggle" type="button" class="toolbar-ghost" hidden>Full screen</button>
+          <button id="keys-toggle" type="button" class="toolbar-ghost" aria-expanded="false" aria-controls="keys-help">Keys</button>
+        </div>
+      </div>
+
+      <div class="controls-meta">
+        <span id="section-tools" class="section-tools" hidden>
+          <select id="section-axis" aria-label="Section axis"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select>
+          <input type="range" id="section-slider" min="0" max="1000" value="500" aria-label="Section position">
+        </span>
+        <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
+        <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
+        <span class="dim hint">drag to orbit · wheel or pinch to zoom</span>
       </div>
       <div id="keys-help" class="keys-help" hidden>
         <h3>Keyboard</h3>

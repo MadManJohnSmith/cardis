@@ -4,65 +4,136 @@ body { --accent: var(--link); }
 /* Viewer-only styles (the shared sheet is ../style.css). Same design
    tokens; no rules that touch the other pages. */
 
+.page-head { padding: 18px 0 4px; }
+.page-head h1 { font-size: clamp(26px, 3.2vw, 34px); margin-top: 0; }
+.page-head p.lead { margin-top: 6px; font-size: 15px; line-height: 1.45; }
+
 .viewer-grid {
   display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(260px, 3fr);
+  grid-template-columns: minmax(0, 7.4fr) minmax(260px, 2.6fr);
   gap: 16px;
-  margin-top: 18px;
+  margin-top: 12px;
   align-items: start;
 }
+.viewer-grid > .panel,
+.viewer-grid .side > .panel:first-child { margin-top: 0; }
+.viewer-grid .side > .panel { margin-top: 14px; padding: 18px 20px; }
 @media (max-width: 900px) {
   .viewer-grid { grid-template-columns: 1fr; }
 }
 
-.stage { padding: 16px; }
+.stage { padding: 14px 16px 16px; position: relative; }
+.stage.drag-over .canvas-stage { outline: 2px dashed var(--accent); outline-offset: -4px; }
 
-.drop {
-  border: 2px dashed var(--card-edge);
-  border-radius: 12px;
-  padding: 26px 16px;
-  text-align: center;
-  cursor: pointer;
-  transition: border-color .15s, background .15s;
+/* ---- Compact File Bar ---- */
+.file-bar {
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--card-edge);
 }
-.drop:hover, .drop:focus-visible, .drop.over { border-color: var(--accent); background: var(--tint-soft); outline: none; }
-.drop svg { width: 44px; height: 44px; }
-.drop p { margin-top: 8px; }
-.dim { color: var(--ink-dim); }
-.drop .dim { font-size: 13px; }
-/* After a load, the drop zone slims to a one-line "load another" bar. */
-.drop.compact { padding: 10px 16px; }
-.drop.compact .drop-inner > * { display: none; }
-.drop.compact .drop-inner::before {
-  content: "Load another .CATPart — click or drop here.";
-  font-size: 13.5px;
-  color: var(--ink-dim);
-}
-.s42-loader {
+.file-bar-main {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 14px;
-  margin: 12px 2px;
+  gap: 6px 8px;
 }
-.s42-demo-button,
-.s42-loader button {
+.file-bar-primary {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid #b54426;
+  background: #b54426;
+  color: #fff;
+  font: 600 12.5px/1.2 var(--sans);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: filter .15s;
+}
+.file-bar-primary:hover { filter: brightness(1.08); }
+.file-bar-primary svg { width: 14px; height: 14px; flex: none; }
+
+.file-chip,
+.file-chip.s42-demo-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--card-edge);
   background: var(--bg-soft);
-  border: 1px solid var(--accent);
   color: var(--ink);
-  border-radius: 8px;
-  padding: 8px 14px;
-  font-size: 13.5px;
-  font-weight: 600;
+  font: 500 12.5px/1.2 var(--sans);
   cursor: pointer;
   text-decoration: none;
+  white-space: nowrap;
+  transition: border-color .15s, background .15s;
 }
-.s42-demo-button:hover,
-.s42-loader button:hover:not(:disabled) { background: var(--tint-soft); }
-.s42-loader button:disabled { opacity: .5; cursor: wait; }
-.s42-loader p { margin: 0; font-size: 12.5px; }
+.file-chip:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--tint-soft);
+  text-decoration: none;
+}
+.file-chip:disabled { opacity: .5; cursor: wait; }
+.file-more-btn {
+  list-style: none;
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-dim);
+}
+.file-more-btn::-webkit-details-marker { display: none; }
+.file-more-btn:hover { color: var(--ink); border-color: var(--card-edge); background: var(--bg-soft); }
+
+/* ---- Popover Disclosures (More files & Display) ---- */
+.popover-menu { position: relative; display: inline-block; }
+.popover-menu > summary { list-style: none; cursor: pointer; }
+.popover-menu > summary::-webkit-details-marker { display: none; }
+.popover-menu .caret { font-size: 10px; opacity: .75; }
+.popover-panel {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 210px;
+  padding: 8px;
+  border-radius: 12px;
+  border: 1px solid var(--card-edge);
+  background: var(--card);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .28);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.file-more-panel { min-width: 260px; max-width: min(320px, 85vw); }
+.popover-item {
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--card-edge);
+  background: var(--bg-soft);
+  color: var(--ink);
+  font: 500 12.5px var(--sans);
+  cursor: pointer;
+}
+.popover-item:hover:not(:disabled) { border-color: var(--accent); background: var(--tint-soft); }
+.popover-item:disabled { opacity: .5; cursor: wait; }
+.s42-info {
+  border-top: 1px solid var(--card-edge);
+  padding-top: 6px;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.s42-info summary {
+  cursor: pointer;
+  color: var(--ink-dim);
+  font-weight: 600;
+  padding: 2px 4px;
+}
+.s42-info p { margin-top: 6px; padding: 0 4px; }
+
 .assembly-view-note {
   border-left: 3px solid var(--accent);
   padding: 8px 12px;
@@ -72,14 +143,22 @@ body { --accent: var(--link); }
 }
 .assembly-view-note[hidden] { display: none; }
 
+/* ---- Canvas Stage & Centered Empty-Canvas Drop Overlay ---- */
+.canvas-stage {
+  position: relative;
+  margin-top: 12px;
+  border-radius: 10px;
+  overflow: hidden;
+  min-height: 240px;
+  background: #111214;
+  border: 1px solid var(--card-edge);
+}
+
 .scene {
   display: block;
   width: 100%;
-  height: 420px;
-  margin-top: 14px;
-  border-radius: 10px;
-  background: var(--bg-soft);
-  border: 1px solid var(--card-edge);
+  height: clamp(420px, 60vh, 720px);
+  background: #111214;
   touch-action: none;
   cursor: grab;
 }
@@ -87,7 +166,55 @@ body { --accent: var(--link); }
 /* The hidden attribute must beat the .scene display rule. */
 .scene[hidden] { display: none; }
 
-.statusline { margin-top: 10px; font-size: 13.5px; }
+.drop {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  text-align: center;
+  cursor: pointer;
+  background: rgba(17, 18, 20, 0.72);
+  transition: background .15s, opacity .15s;
+}
+.drop-inner {
+  max-width: 420px;
+  padding: 22px 24px;
+  border: 2px dashed rgba(242, 239, 232, 0.28);
+  border-radius: 14px;
+  background: rgba(23, 23, 28, 0.88);
+  color: #f2efe8;
+  transition: border-color .15s, background .15s;
+}
+.drop:hover .drop-inner,
+.drop:focus-visible .drop-inner,
+.drop.over .drop-inner {
+  border-color: var(--accent);
+  background: rgba(23, 23, 28, 0.96);
+}
+.drop:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.drop svg { width: 38px; height: 38px; }
+.drop-inner p,
+.drop-inner strong { margin-top: 8px; font-size: 14px; color: #f2efe8; }
+.drop-inner .dim { font-size: 12.5px; color: #b8b4ab; }
+.dim { color: var(--ink-dim); }
+/* After a load, the overlay hides so the full 3D canvas stays unobstructed. */
+.drop.compact {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.status-row {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.statusline { margin-top: 0; font-family: var(--mono); font-size: 12.5px; }
 
 /* The no-surface display fallback's visible label: the part is drawn from
    its decoded carriers (points / law-pinned segments), never as a surface. */
@@ -125,50 +252,161 @@ body { --accent: var(--link); }
 .display-label-text { font-family: var(--mono); color: var(--warn, #f59e0b); font-weight: 600; }
 .display-label-note { color: var(--ink-dim); font-size: 12.5px; }
 
+/* ---- Grouped Toolbar ---- */
 .controls {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 4px;
   margin-top: 10px;
-  font-size: 13px;
+  padding-top: 10px;
+  border-top: 1px solid var(--card-edge);
+  font-size: 11.5px;
   flex-wrap: wrap;
 }
-.controls button {
+.control-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.toolbar-sep {
+  display: inline-block;
+  width: 1px;
+  height: 16px;
+  background: var(--card-edge);
+  margin: 0 1px;
+  flex: none;
+}
+.toolbar-trail { margin-left: auto; }
+
+.controls button,
+.controls summary.toolbar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   background: var(--bg-soft);
   border: 1px solid var(--card-edge);
   color: var(--ink);
-  border-radius: 8px;
-  padding: 7px 14px;
-  font-size: 13.5px;
+  border-radius: 7px;
+  padding: 5px 6px;
+  font: 500 11.5px/1.2 var(--sans);
   cursor: pointer;
+  white-space: nowrap;
+  transition: border-color .15s, background .15s, color .15s;
 }
-.controls button:hover:not(:disabled) { border-color: var(--accent); }
+.controls button:hover:not(:disabled),
+.controls summary.toolbar-btn:hover { border-color: var(--accent); }
 .controls button[aria-pressed="true"] {
   border-color: var(--accent);
   color: var(--accent);
+  background: var(--tint-soft);
 }
-.controls button:disabled { opacity: .45; cursor: not-allowed; }
-.controls .hint { margin-left: auto; }
+.controls button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+.controls button.toolbar-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-dim);
+}
+.controls button.toolbar-ghost:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: var(--card-edge);
+  background: var(--bg-soft);
+}
 
-/* ---- Standard CAD views toolbar (w22, 2026-11-22) ----
-   Iso / Front / Top / Right: the CATIA-space presets
-   (site/viewer/cadviews.js), each an eased camera transition — never a
-   geometry pass, whatever the mesh size. */
-.views-toolbar {
-  display: flex;
-  gap: 6px;
+/* ---- Standard CAD views segmented group ---- */
+.views-toolbar.segmented {
+  display: inline-flex;
+  gap: 1px;
   align-items: center;
-}
-.views-toolbar button {
+  padding: 2px;
+  border-radius: 8px;
   background: var(--bg-soft);
   border: 1px solid var(--card-edge);
-  color: var(--ink);
-  border-radius: 8px;
-  padding: 7px 12px;
-  font-size: 13px;
-  cursor: pointer;
 }
-.views-toolbar button:hover { border-color: var(--accent); }
+.views-toolbar.segmented button {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--ink-dim);
+  border-radius: 6px;
+  padding: 3px 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.views-toolbar.segmented button:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: transparent;
+  background: var(--card);
+}
+.views-toolbar.segmented button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  border-color: var(--card-edge);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .08);
+}
+
+/* ---- Display Popover Panel ---- */
+.display-panel {
+  min-width: 196px;
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+.display-panel button {
+  width: 100%;
+  justify-content: space-between;
+  padding: 6px 10px;
+}
+.display-curve-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.display-curve-row button { flex: 1; }
+.display-curve-row #curve-state { font-size: 11.5px; white-space: nowrap; }
+
+/* ---- Disabled-State Tooltip ---- */
+.tooltip-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.tooltip-bubble {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  position: absolute;
+  bottom: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--bg);
+  font: 500 11.5px/1.35 var(--sans);
+  white-space: nowrap;
+  z-index: 40;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .25);
+  transition: opacity .14s ease;
+}
+.tooltip-bubble[hidden] { display: none; }
+.tooltip-wrap:hover .tooltip-bubble:not([hidden]),
+.tooltip-wrap:focus-within .tooltip-bubble:not([hidden]) {
+  visibility: visible;
+  opacity: 1;
+}
+
+/* ---- Contextual Controls Sub-row ---- */
+.controls-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+.controls-meta .hint { margin-left: auto; }
 
 /* ---- Bodies panel (w22): the visual components ------------------- */
 .bodies-list {
@@ -629,8 +867,9 @@ body { --accent: var(--link); }
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: 12.5px;
 }
+.exploded-control[hidden] { display: none; }
 
 .exploded-slider {
   -webkit-appearance: none;
@@ -725,10 +964,22 @@ body { --accent: var(--link); }
   line-height: 1.45;
 }
 
-/* Small screens: the canvas controls stay big enough to tap. */
+/* Small screens: responsive canvas height and >= 44px touch targets. */
 @media (max-width: 720px) {
-  .controls button, .views-toolbar button { min-height: 44px; }
-  .controls .hint { margin-left: 0; width: 100%; }
+  .page-head { padding: 12px 0 2px; }
+  .page-head p.lead { font-size: 14px; }
+  .stage { padding: 12px; }
+  .scene { height: clamp(320px, 48vh, 460px); }
+  .file-bar-primary,
+  .file-chip,
+  .popover-item,
+  .controls button,
+  .controls summary.toolbar-btn,
+  .views-toolbar.segmented button { min-height: 44px; padding-left: 12px; padding-right: 12px; }
+  .toolbar-sep { display: none; }
+  .toolbar-trail { margin-left: 0; }
+  .controls-meta .hint { margin-left: 0; width: 100%; }
+  .tooltip-bubble { white-space: normal; max-width: 220px; text-align: center; }
 }
 
 /* Foldable side panels (details.fold): the heading is the toggle. */
@@ -738,16 +989,9 @@ body { --accent: var(--link); }
 .fold[open] > summary::after { content: "\2212"; }
 .fold > summary h2 { margin: 0; }
 
-/* Sample parts under the drop zone. */
-.samples { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
-.samples button { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--card-edge); background: var(--card); color: var(--ink); font: 600 14px var(--sans); cursor: pointer; }
-.samples button:hover:not(:disabled) { border-color: var(--accent); }
-.samples button:disabled { opacity: .5; cursor: wait; }
-.samples p { width: 100%; font-size: 13px; }
-
 .error-next { margin-top: 10px; color: var(--ink); }
 .error-report { margin-top: 6px; font-weight: 600; }
-.size-readout { font-variant-numeric: tabular-nums; }
+.size-readout { font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 /* Viewer tools (find, section, keys, full screen). */
 .assembly-search { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
