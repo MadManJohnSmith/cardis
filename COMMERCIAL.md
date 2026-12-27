@@ -31,8 +31,10 @@ copyleft obligations. It covers cases such as:
   source code;
 - optional support and service-level agreements (SLA).
 
-Terms and pricing are agreed case by case. Contact:
-**alandanielsalas@gmail.com**.
+Terms and pricing are agreed case by case. Compare AGPL-3.0 vs. Commercial
+rights, review SLA tiers, and submit an inquiry on the
+[CARDIS licensing page](https://madmanjohnsmith.github.io/cardis/licensing.html),
+or contact **licensing@cardis.dev**.
 
 ## Version boundary
 

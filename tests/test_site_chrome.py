@@ -51,3 +51,33 @@ def test_viewer_pages_load_nothing_from_another_server() -> None:
         text = (chrome.SITE / path).read_text(encoding="utf-8")
         assert not loads.search(text), path
     assert loads.search((chrome.SITE / "index.html").read_text(encoding="utf-8"))
+
+
+def test_no_site_page_links_to_github_commercial_md() -> None:
+    chrome = _module()
+    for path in chrome.PAGES:
+        text = (chrome.SITE / path).read_text(encoding="utf-8")
+        assert "COMMERCIAL.md" not in text, path
+
+
+def test_licensing_pages_have_required_sections_and_form() -> None:
+    chrome = _module()
+    for path in ("licensing.html", "es/licensing.html"):
+        text = (chrome.SITE / path).read_text(encoding="utf-8")
+        for needle in (
+            'id="licensing-comparison-table"',
+            'id="licensing-inquiry-form"',
+            'name="business_email"',
+            'name="full_name"',
+            'name="company_name"',
+            'name="team_size"',
+            'name="deployment_model"',
+            'name="target_runtime"',
+            'name="_gotcha"',
+            'id="inquiry-confirmation"',
+            'id="inquiry-fallback"',
+            "licensing@cardis.dev",
+        ):
+            assert needle in text, f"{path} missing {needle!r}"
+        assert "alandanielsalas@gmail.com" not in text, path
+
