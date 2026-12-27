@@ -71,6 +71,37 @@ export function attachOrbit(canvas, camera) {
     },
     { passive: false },
   );
+  canvas.addEventListener("keydown", (ev) => {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    const step = ev.shiftKey ? Math.PI / 72 : Math.PI / 18;
+    const zoomFactor = ev.shiftKey ? 1.04 : 1.15;
+    switch (ev.key) {
+      case "ArrowLeft":
+        state.theta = (state.theta + step) % TWO_PI;
+        break;
+      case "ArrowRight":
+        state.theta = (state.theta - step) % TWO_PI;
+        break;
+      case "ArrowUp":
+        state.phi = Math.min(Math.max(state.phi - step, 0.01), Math.PI - 0.01);
+        break;
+      case "ArrowDown":
+        state.phi = Math.min(Math.max(state.phi + step, 0.01), Math.PI - 0.01);
+        break;
+      case "+":
+      case "=":
+        state.radius = Math.min(Math.max(state.radius / zoomFactor, 0.01), 1e7);
+        break;
+      case "-":
+      case "_":
+        state.radius = Math.min(Math.max(state.radius * zoomFactor, 0.01), 1e7);
+        break;
+      default:
+        return;
+    }
+    if (typeof ev.preventDefault === "function") ev.preventDefault();
+    apply();
+  });
 
   return {
     /** Frame a bounding sphere: center the orbit and fit the radius. */

@@ -37,6 +37,11 @@ import {
   buildBufferGeometry,
 } from "./assembly_scene.js";
 import { AssemblyUI } from "./assembly_ui.js";
+import {
+  loadShortcutMode,
+  resolveShortcutAction,
+  saveShortcutMode,
+} from "./shortcuts.js";
 
 const els = {
   drop: document.getElementById("drop"),
@@ -114,7 +119,7 @@ camera.add(key);
 camera.add(key.target);
 // The W22 pose-based controller (site/viewer/cadviews.js): same drag/
 // wheel grammar as orbit.js plus the standard CAD-view presets.
-const orbit = createCadOrbit(camera, els.canvas);
+const orbit = createCadOrbit(camera, els.canvas, { onChange: () => publishState() });
 
 let meshObject = null;
 let curveGroup = null;
@@ -2326,33 +2331,47 @@ if (shareBtn) {
 }
 
 // Keyboard: F fit, 1-4 views, W wireframe, E edges, S section, M measure, ? the list.
+// Configurable via #shortcut-mode (on / focus / off, persisted in localStorage) with
+// Alt+Shift+<key> fallback when single-character shortcuts are disabled.
 const keysBtn = document.getElementById("keys-toggle");
 const keysHelp = document.getElementById("keys-help");
+const shortcutModeSelect = document.getElementById("shortcut-mode");
+const stageEl = els.canvas ? els.canvas.closest(".stage") : null;
+let shortcutMode = loadShortcutMode();
+if (shortcutModeSelect) {
+  shortcutModeSelect.value = shortcutMode;
+  shortcutModeSelect.addEventListener("change", () => {
+    shortcutMode = saveShortcutMode(shortcutModeSelect.value);
+  });
+}
 function toggleKeys() {
   keysHelp.hidden = !keysHelp.hidden;
   keysBtn.setAttribute("aria-expanded", String(!keysHelp.hidden));
 }
 if (keysBtn && keysHelp) keysBtn.addEventListener("click", toggleKeys);
 document.addEventListener("keydown", (ev) => {
-  if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-  const tag = (ev.target && ev.target.tagName) || "";
-  if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (ev.target && ev.target.isContentEditable)) return;
+  const action = resolveShortcutAction(ev, shortcutMode, {
+    canvas: els.canvas,
+    stage: stageEl,
+    activeElement: document.activeElement,
+  });
+  if (!action) return;
   const click = (id) => { const b = document.getElementById(id); if (b && !b.disabled && !b.hidden) b.click(); };
-  switch (ev.key) {
-    case "f": case "F": {
+  switch (action) {
+    case "fit": {
       const fit = currentFit();
       orbit.frame(fit.center, Math.max(fit.radius, 1e-6));
       break;
     }
-    case "1": click("view-iso"); break;
-    case "2": click("view-front"); break;
-    case "3": click("view-top"); break;
-    case "4": click("view-right"); break;
-    case "w": case "W": click("wire-toggle"); break;
-    case "e": case "E": click("edges-toggle"); break;
-    case "s": case "S": click("section-toggle"); break;
-    case "m": case "M": click("measure-toggle"); break;
-    case "?": if (keysHelp) toggleKeys(); break;
+    case "view-iso": click("view-iso"); break;
+    case "view-front": click("view-front"); break;
+    case "view-top": click("view-top"); break;
+    case "view-right": click("view-right"); break;
+    case "wire-toggle": click("wire-toggle"); break;
+    case "edges-toggle": click("edges-toggle"); break;
+    case "section-toggle": click("section-toggle"); break;
+    case "measure-toggle": click("measure-toggle"); break;
+    case "keys-help": if (keysHelp) toggleKeys(); break;
     default: return;
   }
   ev.preventDefault();

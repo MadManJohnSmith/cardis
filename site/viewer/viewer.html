@@ -66,7 +66,7 @@
       <p id="assembly-view-note" class="assembly-view-note" hidden>
         Showing the 756 reachable unique S42 part meshes. This view does not reconstruct repeated CATProduct occurrences or certify their placement fidelity.
       </p>
-      <canvas id="scene" class="scene" width="640" height="420" role="img" aria-label="3D view of the opened file"></canvas>
+      <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="3D view of the opened file" aria-describedby="scene-hint" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + = -"></canvas>
       <div id="display-label" class="display-label" hidden>
         <span id="display-label-text" class="display-label-text"></span>
         <span class="display-label-note">decoded carriers — not a surface render</span>
@@ -105,11 +105,21 @@
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
           <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
           <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
-          <span class="dim hint">drag to orbit · wheel or pinch to zoom</span>
+          <span id="scene-hint" class="dim hint">drag or arrow keys to orbit · wheel, pinch, or +/- to zoom (Shift for finer steps)</span>
       </div>
       <div id="keys-help" class="keys-help" hidden>
         <h3>Keyboard</h3>
+        <div class="keys-mode">
+          <label for="shortcut-mode">Single-key shortcuts</label>
+          <select id="shortcut-mode">
+            <option value="on">Active anywhere on page</option>
+            <option value="focus">Only when viewer has focus</option>
+            <option value="off">Off (use Alt+Shift+key)</option>
+          </select>
+        </div>
         <dl>
+          <div><dt>Arrows</dt><dd>Orbit the model (focus the 3D view; Shift for finer steps)</dd></div>
+          <div><dt>+ / -</dt><dd>Zoom in or out (focus the 3D view; Shift for finer steps)</dd></div>
           <div><dt>F</dt><dd>Fit the model in view</dd></div>
           <div><dt>1 2 3 4</dt><dd>Iso, front, top, right views</dd></div>
           <div><dt>W</dt><dd>Wireframe</dd></div>
@@ -118,6 +128,7 @@
           <div><dt>M</dt><dd>Measure between two points</dd></div>
           <div><dt>?</dt><dd>Show or hide this list</dd></div>
         </dl>
+        <p class="dim">With single-key shortcuts off, press Alt+Shift with any shortcut key (for example Alt+Shift+W for wireframe).</p>
         <p class="dim">On a touch screen: one finger turns the model, two fingers zoom, and a tap on a part of an assembly selects it.</p>
       </div>
       <div id="error-panel" class="error-panel" role="alert" hidden>
