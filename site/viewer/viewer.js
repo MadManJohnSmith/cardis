@@ -1874,6 +1874,14 @@ els.s42FolderInput.addEventListener("change", () => {
 });
 
 els.drop.addEventListener("click", () => els.input.click());
+els.drop.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" || ev.key === " " || ev.code === "Space") {
+    ev.preventDefault();
+    if (!ev.repeat) {
+      els.input.click();
+    }
+  }
+});
 els.drop.addEventListener("dragover", (ev) => {
   ev.preventDefault();
   els.drop.classList.add("over");

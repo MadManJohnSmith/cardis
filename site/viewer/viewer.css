@@ -25,19 +25,17 @@ body { --accent: var(--link); }
   cursor: pointer;
   transition: border-color .15s, background .15s;
 }
-.drop:hover, .drop:focus-visible, .drop.over { border-color: var(--accent); background: var(--tint-soft); outline: none; }
+.drop:hover, .drop:focus-visible, .drop.over { border-color: var(--accent); background: var(--tint-soft); }
+.drop:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
 .drop svg { width: 44px; height: 44px; }
 .drop p { margin-top: 8px; }
 .dim { color: var(--ink-dim); }
 .drop .dim { font-size: 13px; }
 /* After a load, the drop zone slims to a one-line "load another" bar. */
+.drop-compact-label { display: none; font-size: 13.5px; color: var(--ink-dim); }
 .drop.compact { padding: 10px 16px; }
 .drop.compact .drop-inner > * { display: none; }
-.drop.compact .drop-inner::before {
-  content: "Load another .CATPart — click or drop here.";
-  font-size: 13.5px;
-  color: var(--ink-dim);
-}
+.drop.compact .drop-inner > .drop-compact-label { display: block; margin-top: 0; }
 .s42-loader {
   display: flex;
   flex-wrap: wrap;
