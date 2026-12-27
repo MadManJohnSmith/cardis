@@ -115,7 +115,7 @@
       <tbody>
         <tr><td>R19–R21</td><td>948</td><td>934 (98.5%)</td><td>243</td><td>0</td><td>644</td><td>47</td><td>14</td></tr>
         <tr><td>R15–R18</td><td>158</td><td>127 (80.4%)</td><td>101</td><td>0</td><td>26</td><td>0</td><td>31</td></tr>
-        <tr><td>No CNEXTINFOS marker (sin versión registrada; 154 traen marcas antiguas V5R8–R14)</td><td>240</td><td>203 (84.6%)</td><td>187</td><td>1</td><td>15</td><td>0</td><td>37</td></tr>
+        <tr><td><span lang="en">No CNEXTINFOS marker</span> (sin versión registrada; 154 traen marcas antiguas V5R8–R14)</td><td>240</td><td>203 (84.6%)</td><td>187</td><td>1</td><td>15</td><td>0</td><td>37</td></tr>
         <tr><td>R23–R24</td><td>30</td><td>28 (93.3%)</td><td>22</td><td>0</td><td>6</td><td>0</td><td>2</td></tr>
         <tr><td>R25+ (R25, R26, R28, R32)</td><td>5</td><td>5 (100%)</td><td>3</td><td>0</td><td>2</td><td>0</td><td>0</td></tr>
       </tbody>
@@ -154,9 +154,13 @@
       if (h1) h1.remove();
       toc.innerHTML = Array.from(body.querySelectorAll("h2")).map(h =>
         '<a href="#' + h.id + '">' + h.textContent.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])) + "</a>").join("");
+      body.setAttribute("lang", "en");
+      toc.setAttribute("lang", "en");
       if (location.hash) { const t = document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView(); }
     })
     .catch(e => {
+      body.removeAttribute("lang");
+      toc.removeAttribute("lang");
       body.innerHTML = '<p class="status err">No se pudieron cargar los resultados completos (' + e.message +
         '). Léelos en <a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/results.md">GitHub</a>.</p>';
     });

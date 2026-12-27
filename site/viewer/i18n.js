@@ -30,23 +30,46 @@
     [/^Inferred welds \(dup-pin\) · (.+) loops$/, "Uniones deducidas (dup-pin) · $1 lazos"],
     [/^Inferred grid connectivity · (.+) grids$/, "Conectividad de rejilla deducida · $1 rejillas"],
     [/^Untrimmed B-spline surfaces · (.+)$/, "Superficies B-spline sin recortar · $1"],
+    [/^the sanity gate passes on any non-empty manifold mesh — this export is not complete$/, "la revisión de cordura aprueba cualquier malla múltiple no vacía; esta exportación no está completa"],
+    [/^curve-entry-loops-exported-dup-pin$/, "Lazos de entrada de curva exportados con uniones deducidas (curve-entry-loops-exported-dup-pin)"],
+    [/^point-grid-meshed$/, "Rejilla de puntos mallada por conectividad deducida (point-grid-meshed)"],
+    [/^bspline-surface-tessellated$/, "Superficie B-spline teselada sin recorte (bspline-surface-tessellated)"],
     [/^the §3\.4 gate — the _score_export mirror$/, "la revisión §3.4, igual a _score_export"],
     [/^failed check$/, "prueba fallida"], [/^vertices$/, "vértices"], [/^triangles$/, "triángulos"],
     [/^degenerate$/, "degenerados"], [/^bounding box$/, "caja envolvente"], [/^warnings$/, "advertencias"],
     [/^no file loaded$/, "sin archivo cargado"],
     [/^Select an instance to view transform and pairing details\.$/, "Elige una instancia para ver su transformación y sus uniones."],
+    [/^Toggle visibility for (.+)$/, "Alternar visibilidad de $1"],
+    [/^Hide instance$/, "Ocultar instancia"],
+    [/^Show instance$/, "Mostrar instancia"],
     [/^Restore all instances$/, "Mostrar todas las instancias"],
+    [/^Isolate instance$/, "Aislar instancia"],
+    [/^Isolate (.+)$/, "Aislar $1"],
+    [/^Select root assembly product$/, "Seleccionar producto raíz del ensamble"],
+    [/^Identity coordinates table$/, "Tabla de coordenadas de identidad"],
+    [/^Spatial coordinates table$/, "Tabla de coordenadas espaciales"],
     [/^Total declared instances$/, "Instancias declaradas"],
     [/^Instances placed with 3D transform$/, "Instancias colocadas con transformación 3D"],
     [/^Instances with identity origin placement$/, "Instancias en el origen"],
+    [/^Component parts missing from catalog \(never omitted\)$/, "Piezas faltantes en el catálogo (nunca se omiten)"],
     [/^Undecodable placements \(anti-masking enforced\)$/, "Posiciones sin decodificar (nunca se inventan)"],
+    [/^Instance placed at spatial 3D transform$/, "Instancia colocada con transformación espacial 3D"],
+    [/^Default identity placement at origin$/, "Posición de identidad predeterminada en el origen"],
+    [/^Part missing from catalog — not rendered in 3D scene \(never omitted from tree\)$/, "Pieza que falta en el catálogo: no se dibuja en la escena 3D (nunca se omite del árbol)"],
+    [/^Transform unresolvable — anti-masking: never falls back to identity origin$/, "Transformación sin resolver — sin enmascarar: nunca se coloca en el origen por defecto"],
     [/^Part missing from catalog$/, "Pieza que falta en el catálogo"],
     [/^Translation \(mm\)$/, "Traslación (mm)"],
     [/^Quaternion \(w-first\)$/, "Cuaternión (w primero)"],
     [/^Part Number$/, "Número de pieza"], [/^Pairing Rule$/, "Regla de unión"],
+    [/^Classification$/, "Clasificación"],
     [/^Coordinate Transform$/, "Transformación de coordenadas"],
     [/^Unknown Instance$/, "Instancia desconocida"], [/^Unresolved Part$/, "Pieza sin resolver"],
+    [/^Undecodable Placement$/, "Posición sin decodificar"],
+    [/^Origin Identity Default$/, "Identidad en el origen predeterminada"],
+    [/^Placed$/, "Colocada"], [/^Identity$/, "Identidad"],
+    [/^Unresolved$/, "Sin resolver"], [/^Undecodable$/, "Sin decodificar"],
     [/^Assembly Root$/, "Raíz del ensamble"],
+    [/(\d+) placed\b/, "$1 colocadas"], [/(\d+) identity\b/, "$1 identidad"],
     [/(\d+) unresolved/, "$1 sin resolver"], [/(\d+) undecodable/, "$1 sin decodificar"],
     [/(\d+) instances\b/, "$1 instancias"], [/(\d+) instance\b/, "$1 instancia"],
     [/(\d+) meshes\b/, "$1 mallas"],
@@ -74,10 +97,26 @@
     [/^(\d[\d,]*) of (\d[\d,]*)$/, "$1 de $2"],
     [/^You can report it on GitHub with the error name above; the file itself is not needed\.$/, "Puedes reportarlo en GitHub con el nombre del error de arriba; no hace falta compartir el archivo."],
   ];
+  var ATTRS = ["aria-label", "title", "placeholder"];
   function tr(text) {
     var out = text;
     for (var i = 0; i < RULES.length; i++) out = out.replace(RULES[i][0], RULES[i][1]);
     return out;
+  }
+  function translateAttr(el, name) {
+    if (!el || el.nodeType !== 1 || el.tagName === "SCRIPT" || el.tagName === "CODE") return;
+    var val = el.getAttribute(name);
+    if (!val) return;
+    var trimmed = val.trim();
+    if (!trimmed) return;
+    var done = tr(trimmed);
+    if (done !== trimmed) {
+      var next = val.replace(trimmed, done);
+      if (next !== val) el.setAttribute(name, next);
+    }
+  }
+  function translateAttrs(el) {
+    for (var i = 0; i < ATTRS.length; i++) translateAttr(el, ATTRS[i]);
   }
   function walk(node) {
     if (node.nodeType === 3) {
@@ -88,6 +127,7 @@
       return;
     }
     if (node.nodeType !== 1 || node.tagName === "SCRIPT" || node.tagName === "CODE") return;
+    translateAttrs(node);
     for (var c = node.firstChild; c; c = c.nextSibling) walk(c);
   }
   var root = document.querySelector(".viewer-grid") || document.body;
@@ -95,7 +135,14 @@
   new MutationObserver(function (list) {
     list.forEach(function (m) {
       if (m.type === "characterData") walk(m.target);
+      else if (m.type === "attributes") translateAttr(m.target, m.attributeName);
       else m.addedNodes.forEach(walk);
     });
-  }).observe(root, { subtree: true, childList: true, characterData: true });
+  }).observe(root, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ATTRS
+  });
 })();
