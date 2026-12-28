@@ -2596,9 +2596,11 @@ mod tests {
         rec
     }
 
+    type TestFaceSpec = (u8, (f32, f32, f32), Vec<u32>);
+
     /// The box's faces over the GEOMETRY_LEX ranks (the generator's
     /// GEOMETRY_FACES), minus the x=20 face for the open-shell shape.
-    fn faces() -> Vec<(u8, (f32, f32, f32), Vec<u32>)> {
+    fn faces() -> Vec<TestFaceSpec> {
         vec![
             (0x4A, (0.0, 0.0, -1.0), vec![4, 0, 6, 2]),
             (0x4A, (0.0, 1.0, 0.0), vec![6, 2, 7, 3]),
@@ -2609,7 +2611,7 @@ mod tests {
         ]
     }
 
-    fn store_body(pool: &[(f32, f32, f32)], faces: &[(u8, (f32, f32, f32), Vec<u32>)]) -> Vec<u8> {
+    fn store_body(pool: &[(f32, f32, f32)], faces: &[TestFaceSpec]) -> Vec<u8> {
         let mut body = Vec::new();
         body.extend_from_slice(pool::FULL_WRAP);
         body.extend_from_slice(pool::POOL_SUBKIND);
