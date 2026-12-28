@@ -135,4 +135,3 @@ def test_early_brep_accepts_two_byte_face_tails():
         assert framed[3] == (0x00, b"\x81\x82" + tail)
     bad = record(3, 0x200, refs=(2,), tail=b"\x02\x00")
     assert early_brep.frame_records(body + bad) is None
-
