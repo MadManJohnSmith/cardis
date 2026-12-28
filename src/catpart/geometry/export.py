@@ -88,7 +88,7 @@ WARN_CURVE_ENTRY = "curve-entry-loops-unexported"
 WARN_CURVE_ENTRY_EXPORTED = "curve-entry-loops-exported-dup-pin"
 WARN_EXTENDED_DECLINED = "extended-header-geometry-declined"
 WARN_EXTENDED_FILTERED = "extended-header-members-filtered"
-WARN_PRIMARY_FILTERED = "primary-members-filtered"
+WARN_REPEATED_VERTEX_FILTERED = "repeated-vertex-facets-filtered"
 WARN_SURFACE_FILTERED = "surface-members-filtered"
 WARN_PRIMARY_SKIP = "primary-loop-manifold-skip"
 WARN_PRIMARY_DECLINED = "primary-loop-manifold-declined"
@@ -106,6 +106,8 @@ WARN_FACE_GP_MESHED = "bagrep-face-gp-meshed"
 WARN_SEEBODY_GP_MESHED = "seebody-compact-face-gp-meshed"
 WARN_NO_SURFACE_DISPLAY = "no-surface-display"
 WARN_E5_PLANAR_BODY_MESHED = "e5-planar-body-meshed"
+WARN_EARLY_BREP_BODY_MESHED = "early-brep-body-meshed"
+WARN_FRAMED_BREP_BODY_MESHED = "framed-brep-body-meshed"
 
 
 @dataclasses.dataclass
@@ -328,7 +330,7 @@ QUALITY_DECLINED_CLASSES = (
 )
 QUALITY_FILTERED_CLASSES = (
     WARN_EXTENDED_FILTERED,
-    WARN_PRIMARY_FILTERED,
+    WARN_REPEATED_VERTEX_FILTERED,
     WARN_SURFACE_FILTERED,
     WARN_DEGENERATE,
 )
@@ -1192,12 +1194,16 @@ def _display_fallback(
     previous_vertices = list(previous[1]) if previous is not None else []
     scan = display.scan_part(data, spans, previous_vertices)
     planar_body = e5_planar.decode(data)
+    brep_route = WARN_E5_PLANAR_BODY_MESHED
     if planar_body is None:
         # Early-V5 parts keep the B-rep as a b3 record chain.
         planar_body = early_brep.decode(data)
+        brep_route = WARN_EARLY_BREP_BODY_MESHED
     if planar_body is None:
-        # Length-framed CATPrtCont B-rep records (#1203).
+        # Older V5 parts without an E5 store keep the B-rep in length-framed
+        # CATPrtCont records.
         planar_body = framed_brep.decode(data)
+        brep_route = WARN_FRAMED_BREP_BODY_MESHED
     if planar_body is not None:
         tree = display.scan_feature_tree(data)
         summary, _, _ = _display_summary(previous, scan, tree, grid_scan)
@@ -1206,16 +1212,34 @@ def _display_fallback(
             for warning in summary["warnings"]
             if warning["class"] != WARN_NO_SURFACE_DISPLAY
         ]
+        if brep_route == WARN_EARLY_BREP_BODY_MESHED:
+            brep_detail = (
+                f"the largest early-V5 b3-chained B-rep body ({len(planar_body.face_ids)} "
+                "class-0 faces) framed into E5 records and decoded through "
+                "class-0xc8/0xc9/0xca surface records, bounded class-0x96/0xa0/0x9b "
+                "p-curves and class-0xff edge-use vertex IDs; the resulting shell is "
+                "closed, manifold and oriented (docs/evidence/2026-12-21-c810-early-brep.md)"
+            )
+        elif brep_route == WARN_FRAMED_BREP_BODY_MESHED:
+            brep_detail = (
+                f"the largest length-framed CATPrtCont B-rep body ({len(planar_body.face_ids)} "
+                "class-0 faces) translated into E5 records and decoded through "
+                "class-0xc8/0xc9/0xca surface records, bounded class-0x96/0xa0/0x9b "
+                "p-curves and class-0xff edge-use vertex IDs; the resulting shell is "
+                "closed, manifold and oriented (docs/evidence/2026-12-23-dyn-935-framed-solids.md)"
+            )
+        else:
+            brep_detail = (
+                f"the largest directly linked E5 face body ({len(planar_body.face_ids)} "
+                "class-0 faces) decoded through class-0xc8/0xc9/0xca surface "
+                "records, bounded class-0x96/0xa0/0x9b p-curves and class-0xff edge-use vertex IDs; "
+                "the resulting shell is closed, manifold and oriented "
+                "(docs/evidence/2026-12-11-e5-planar-body.md)"
+            )
         summary["warnings"].append(
             {
-                "class": WARN_E5_PLANAR_BODY_MESHED,
-                "detail": (
-                    f"the largest directly linked E5 face body ({len(planar_body.face_ids)} "
-                    "class-0 faces) decoded through class-0xc8/0xc9/0xca surface "
-                    "records, bounded class-0x96/0xa0/0x9b p-curves and class-0xff edge-use vertex IDs; "
-                    "the resulting shell is closed, manifold and oriented "
-                    "(docs/evidence/2026-12-11-e5-planar-body.md)"
-                ),
+                "class": brep_route,
+                "detail": brep_detail,
             }
         )
         vertices = list(planar_body.vertices)
@@ -1870,17 +1894,16 @@ def _export_composite_store(
                 "degenerate-triangles)",
             }
         )
-    if info.get("primary_members_filtered"):
+    if info.get("repeated_vertex_filtered"):
         warnings.append(
             {
-                "class": WARN_PRIMARY_FILTERED,
-                "detail": f"{info['primary_members_filtered']} degenerate "
-                "member triangles of primary short-marker records filtered: "
-                "a repeated-vertex or zero-area member is dropped when its "
-                "record emits valid sibling triangles (member-filter parity "
-                "with extended headers), so valid surface geometry still "
-                "emits and the L2 degenerate rate stays 0 (the skips are "
-                "named here, not counted as degenerate-triangles)",
+                "class": WARN_REPEATED_VERTEX_FILTERED,
+                "detail": f"{info['repeated_vertex_filtered']} repeated-vertex "
+                "triangles of standard facet records (0x42/0x49/0x4a/0x4c) "
+                "filtered: a file-authored triangle that names the same "
+                "vertex index twice is dropped instead of counted as a "
+                "geometric degenerate triangle, keeping zero-area "
+                "distinct-vertex triangles on the L2 degenerate gate",
             }
         )
     if info.get("primary_loop_skips"):

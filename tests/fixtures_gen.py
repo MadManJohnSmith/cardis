@@ -1814,13 +1814,13 @@ def _composite_store(variant: str) -> bytes:
                 )
             else:  # geometry-composite-law-dedup-degenerate
                 # the b912cbef shape: box + dup + one DEGENERATE strip
-                # (a loop repeating element 5 — a==b skips it, counted,
-                # no triangle).  The dedup fires (12 triangles,
-                # manifold) and the pre-existing degenerate skip rides
-                # UNTOUCHED: the L2 gate fails degenerate-triangles (a
-                # separate check, never deduped away).
+                # (three collinear distinct vertices 3, 4, 5 — zero area,
+                # counted in degenerate_triangle_count, no triangle).  The
+                # dedup fires (12 triangles, manifold) and the pre-existing
+                # degenerate skip rides UNTOUCHED: the L2 gate fails
+                # degenerate-triangles (a separate check, never deduped away).
                 extra_record = dup_record + _facet_record(
-                    0x4C, (0.0, 1.0, 0.0), (5, 5, 7)
+                    0x4A, (0.0, 1.0, 0.0), (3, 4, 5)
                 )
         elif variant == "geometry-composite-law-extended-declined":
             # The extended-header decline (2026-11-18 family, the
@@ -1872,7 +1872,7 @@ def _composite_store(variant: str) -> bytes:
                 # carrying one valid triangle (6, 0, 9) AND one
                 # repeated-vertex degenerate (0, 0, 9) in the same
                 # record.  The degenerate member is filtered out cleanly
-                # (primary_members_filtered = 1, degenerate = 0, L2 pass).
+                # (repeated_vertex_filtered = 1, degenerate = 0, L2 pass).
                 faces = COMPOSITE_FACES[1:]
                 extra_record = _facet_record_049(
                     (0.0, 0.0, -1.0), (6, 0, 9, 0, 0, 9)

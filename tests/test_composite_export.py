@@ -2709,9 +2709,9 @@ def test_composite_0x49_primary_member_filter_passes_l2(tmp_path, capsys):
     assert summary["mesh"]["manifold"] is True
     assert summary["mesh"]["closed"] is True
     info = summary["composite"]
-    assert info["primary_members_filtered"] == 1
+    assert info["repeated_vertex_filtered"] == 1
     classes = _warning_classes(summary)
-    assert "primary-members-filtered" in classes
+    assert "repeated-vertex-facets-filtered" in classes
     assert "degenerate-triangles-skipped" not in classes
     assert summary["quality"]["filtered_degenerate"] == 1
     assert _score_export(summary)["status"] == L2_PASS

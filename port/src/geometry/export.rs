@@ -109,7 +109,7 @@ pub const WARN_CURVE_ENTRY_EXPORTED: &str = "curve-entry-loops-exported-dup-pin"
 /// The extended-header manifold-assembly decline (2026-11-18).
 pub const WARN_EXTENDED_DECLINED: &str = "extended-header-geometry-declined";
 pub const WARN_EXTENDED_FILTERED: &str = "extended-header-members-filtered";
-pub const WARN_PRIMARY_FILTERED: &str = "primary-members-filtered";
+pub const WARN_REPEATED_VERTEX_FILTERED: &str = "repeated-vertex-facets-filtered";
 /// The surface route's member-filter law (2026-11-22).
 pub const WARN_SURFACE_FILTERED: &str = "surface-members-filtered";
 pub const WARN_PRIMARY_SKIP: &str = "primary-loop-manifold-skip";
@@ -137,6 +137,10 @@ pub const WARN_NO_SURFACE_DISPLAY: &str = "no-surface-display";
 /// The directly linked E5 face-body rung of the display fallback
 /// (2026-12-11, ``docs/evidence/2026-12-11-e5-planar-body.md``).
 pub const WARN_E5_PLANAR_BODY_MESHED: &str = "e5-planar-body-meshed";
+/// The early-V5 b3-chained B-rep rung of the display fallback.
+pub const WARN_EARLY_BREP_BODY_MESHED: &str = "early-brep-body-meshed";
+/// The length-framed CATPrtCont B-rep rung of the display fallback.
+pub const WARN_FRAMED_BREP_BODY_MESHED: &str = "framed-brep-body-meshed";
 
 /// One ordered warning of the summary (the twin's ``{"class": ...,
 /// "detail": ...}`` dict; field order = the twin's construction).
@@ -449,7 +453,7 @@ pub const QUALITY_DECLINED_CLASSES: [&str; 5] = [
 /// Zero-area member filters (reported apart: no surface is lost).
 pub const QUALITY_FILTERED_CLASSES: [&str; 4] = [
     WARN_EXTENDED_FILTERED,
-    WARN_PRIMARY_FILTERED,
+    WARN_REPEATED_VERTEX_FILTERED,
     WARN_SURFACE_FILTERED,
     WARN_DEGENERATE,
 ];
@@ -1323,13 +1327,14 @@ fn display_fallback(
         .map(|outcome| outcome.vertices.clone())
         .unwrap_or_default();
     let scan = display::scan_part(data, spans, &pool_vertices);
-    // No standard E5 body: early-V5 parts keep the B-rep as a b3 record chain,
-    // and length-framed CATPrtCont B-rep parts (#1203) map onto E5 payloads.
-    if let Some(body) = e5_planar::decode(data)
-        .or_else(|| early_brep::decode(data))
-        .or_else(|| framed_brep::decode(data))
+    if let Some((body, route)) = e5_planar::decode(data)
+        .map(|b| (b, WARN_E5_PLANAR_BODY_MESHED))
+        .or_else(|| early_brep::decode(data).map(|b| (b, WARN_EARLY_BREP_BODY_MESHED)))
+        .or_else(|| framed_brep::decode(data).map(|b| (b, WARN_FRAMED_BREP_BODY_MESHED)))
     {
-        return Ok(e5_planar_outcome(data, previous, scan, grid_scan, body));
+        return Ok(e5_planar_outcome(
+            data, previous, scan, grid_scan, body, route,
+        ));
     }
     if !scan.has_carriers() {
         if let Some(previous) = previous {
@@ -1556,22 +1561,44 @@ fn e5_planar_outcome(
     scan: display::DisplayScan,
     grid_scan: &grid::GridScan,
     body: e5_planar::PlanarBodyMesh,
+    route: &str,
 ) -> ExportOutcome {
     let base = display_summary(data, previous, scan, grid_scan);
     let mut summary = base.summary;
     summary
         .warnings
         .retain(|warning| warning.class != WARN_NO_SURFACE_DISPLAY);
-    summary.warnings.push(Warning {
-        class: WARN_E5_PLANAR_BODY_MESHED.to_string(),
-        detail: format!(
+    let detail = if route == WARN_EARLY_BREP_BODY_MESHED {
+        format!(
+            "the largest early-V5 b3-chained B-rep body ({} class-0 faces) \
+             framed into E5 records and decoded through class-0xc8/0xc9/0xca \
+             surface records, bounded class-0x96/0xa0/0x9b p-curves and \
+             class-0xff edge-use vertex IDs; the resulting shell is closed, \
+             manifold and oriented (docs/evidence/2026-12-21-c810-early-brep.md)",
+            body.face_ids.len(),
+        )
+    } else if route == WARN_FRAMED_BREP_BODY_MESHED {
+        format!(
+            "the largest length-framed CATPrtCont B-rep body ({} class-0 faces) \
+             translated into E5 records and decoded through class-0xc8/0xc9/0xca \
+             surface records, bounded class-0x96/0xa0/0x9b p-curves and \
+             class-0xff edge-use vertex IDs; the resulting shell is closed, \
+             manifold and oriented (docs/evidence/2026-12-23-dyn-935-framed-solids.md)",
+            body.face_ids.len(),
+        )
+    } else {
+        format!(
             "the largest directly linked E5 face body ({} class-0 faces) decoded \
              through class-0xc8/0xc9/0xca surface records, bounded \
              class-0x96/0xa0/0x9b p-curves and class-0xff edge-use vertex IDs; \
              the resulting shell is closed, manifold and oriented \
              (docs/evidence/2026-12-11-e5-planar-body.md)",
             body.face_ids.len(),
-        ),
+        )
+    };
+    summary.warnings.push(Warning {
+        class: route.to_string(),
+        detail,
     });
     let stats = mesh::mesh_stats(&body.triangles);
     let (bbox_min, bbox_max) = mesh::bounding_box(&body.vertices)
@@ -2322,17 +2349,16 @@ fn export_composite_store(
             ),
         });
     }
-    if let Some(filtered) = info.primary_members_filtered {
+    if let Some(filtered) = info.repeated_vertex_filtered {
         warnings.push(Warning {
-            class: WARN_PRIMARY_FILTERED.to_string(),
+            class: WARN_REPEATED_VERTEX_FILTERED.to_string(),
             detail: format!(
-                "{filtered} degenerate \
-                 member triangles of primary short-marker records filtered: \
-                 a repeated-vertex or zero-area member is dropped when its \
-                 record emits valid sibling triangles (member-filter parity \
-                 with extended headers), so valid surface geometry still \
-                 emits and the L2 degenerate rate stays 0 (the skips are \
-                 named here, not counted as degenerate-triangles)"
+                "{filtered} repeated-vertex \
+                 triangles of standard facet records (0x42/0x49/0x4a/0x4c) \
+                 filtered: a file-authored triangle that names the same \
+                 vertex index twice is dropped instead of counted as a \
+                 geometric degenerate triangle, keeping zero-area \
+                 distinct-vertex triangles on the L2 degenerate gate"
             ),
         });
     }
