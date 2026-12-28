@@ -612,9 +612,9 @@ def _unique_points(triangles: list[tuple[Point3, Point3, Point3]]) -> list[Point
 def _centroid(points: list[Point3]) -> Point3:
     n = float(len(points))
     return (
-        sum(p[0] for p in points) / n,
-        sum(p[1] for p in points) / n,
-        sum(p[2] for p in points) / n,
+        math.fsum(p[0] for p in points) / n,
+        math.fsum(p[1] for p in points) / n,
+        math.fsum(p[2] for p in points) / n,
     )
 
 
@@ -936,7 +936,7 @@ def _levenberg_marquardt_generic(
     if block is None:
         return None
     jacobian, residuals = block
-    cost = sum(value * value for value in residuals)
+    cost = math.fsum(value * value for value in residuals)
     params = list(initial)
     damping = LM_INITIAL_DAMPING
     n = len(params)
@@ -971,7 +971,7 @@ def _levenberg_marquardt_generic(
             if trial_residuals is None or len(trial_residuals) != len(residuals):
                 damping = min(LM_MAX_DAMPING, damping * 10.0)
                 continue
-            trial_cost = sum(value * value for value in trial_residuals)
+            trial_cost = math.fsum(value * value for value in trial_residuals)
             if trial_cost < cost:
                 improvement = (cost - trial_cost) / max(cost, 1e-300)
                 params = trial
@@ -3690,7 +3690,7 @@ def _polyfit_1d(
 
     if len(xs) < degree + 1:
         return None
-    shift = sum(xs) / len(xs)
+    shift = math.fsum(xs) / len(xs)
     span = max((abs(x - shift) for x in xs), default=0.0)
     if span <= 0.0:
         return None
@@ -3704,11 +3704,11 @@ def _polyfit_1d(
     for column in range(size):
         values = columns[column]
         for row in range(size):
-            normal[row][column] = sum(
+            normal[row][column] = math.fsum(
                 values[index] * columns[row][index]
                 for index in range(len(xs))
             )
-        rhs[column] = sum(
+        rhs[column] = math.fsum(
             values[index] * ys[index] for index in range(len(xs))
         )
     scale = max(
