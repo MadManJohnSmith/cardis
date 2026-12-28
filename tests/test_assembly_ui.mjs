@@ -680,6 +680,155 @@ test("#1303.4: the explode slider keeps the page's label across reloads", () => 
 });
 
 /* -------------------------------------------------------------------------- */
+/* Performance & Single-Owner Scene Wiring Regression Tests                   */
+/* -------------------------------------------------------------------------- */
+test("isolateInstance calls scene.isolateInstance once and scene.setInstanceVisibility zero times", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const isolateCalls = [];
+  const visCalls = [];
+  const spyScene = {
+    isolateInstance(id) {
+      isolateCalls.push(id);
+      return id;
+    },
+    setInstanceVisibility(id, vis) {
+      visCalls.push({ id, vis });
+      return true;
+    },
+  };
+
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    scene: spyScene,
+  });
+
+  const instances = [];
+  for (let i = 0; i < 20; i++) {
+    instances.push({
+      instance_name: `Part_${i}.1`,
+      part_number: `PN_${i}`,
+      placement_status: i === 19 ? STATUS_UNRESOLVED : STATUS_PLACED,
+      transform: i === 19 ? null : [i * 10, 0, 0, 1, 0, 0, 0],
+    });
+  }
+  ui.setAssembly({ product_name: "Spy.CATProduct", instances }, null);
+
+  // Isolate Part_5.1
+  ui.isolateInstance("Part_5.1");
+  assert.deepEqual(isolateCalls, ["Part_5.1"], "isolate must call scene.isolateInstance once with target id");
+  assert.equal(visCalls.length, 0, "isolate must not call scene.setInstanceVisibility per part");
+  assert.equal(ui.getInstanceVisibility("Part_5.1"), true);
+  assert.equal(ui.getInstanceVisibility("Part_0.1"), false);
+  assert.equal(ui.getInstanceVisibility("Part_19.1"), false);
+
+  // Restore all
+  ui.isolateInstance("Part_5.1");
+  assert.deepEqual(isolateCalls, ["Part_5.1", null], "restore must call scene.isolateInstance once with null");
+  assert.equal(visCalls.length, 0, "restore must not call scene.setInstanceVisibility per part");
+  assert.equal(ui.getInstanceVisibility("Part_0.1"), true);
+  assert.equal(ui.getInstanceVisibility("Part_19.1"), false);
+});
+
+test("setInstanceVisibility, selectInstance, and isolateInstance do zero querySelector scans and zero innerHTML writes after renderTree", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+  });
+
+  ui.setAssembly({
+    product_name: "NoScan.CATProduct",
+    instances: [
+      { instance_name: "A.1", part_number: "A", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] },
+      { instance_name: "B.1", part_number: "B", placement_status: STATUS_PLACED, transform: [10, 0, 0, 1, 0, 0, 0] },
+      { instance_name: "C.1", part_number: "C", placement_status: STATUS_UNRESOLVED, transform: null },
+    ],
+  }, null);
+
+  let qsCalls = 0;
+  let qsaCalls = 0;
+  let innerHtmlWrites = 0;
+
+  const origQS = ui.treeListEl.querySelector.bind(ui.treeListEl);
+  const origQSA = ui.treeListEl.querySelectorAll.bind(ui.treeListEl);
+  ui.treeListEl.querySelector = (...args) => {
+    qsCalls++;
+    return origQS(...args);
+  };
+  ui.treeListEl.querySelectorAll = (...args) => {
+    qsaCalls++;
+    return origQSA(...args);
+  };
+
+  for (const entry of ui.rowCache.values()) {
+    for (const el of [entry.row, entry.visBtn, entry.isoBtn]) {
+      const desc = Object.getOwnPropertyDescriptor(el, "innerHTML");
+      Object.defineProperty(el, "innerHTML", {
+        configurable: true,
+        get: desc.get,
+        set(val) {
+          innerHtmlWrites++;
+          return desc.set.call(this, val);
+        },
+      });
+    }
+  }
+
+  ui.setInstanceVisibility("A.1", false);
+  ui.setInstanceVisibility("A.1", true);
+  ui.selectInstance("A.1");
+  ui.selectInstance("B.1");
+  assert.equal(ui.getSelectedNodeElement(), ui.rowCache.get("B.1").row);
+  ui.isolateInstance("A.1");
+  ui.isolateInstance("B.1");
+  ui.isolateInstance("B.1");
+
+  assert.equal(qsCalls, 0, "must perform zero treeListEl.querySelector calls after renderTree");
+  assert.equal(qsaCalls, 0, "must perform zero treeListEl.querySelectorAll calls after renderTree");
+  assert.equal(innerHtmlWrites, 0, "must perform zero innerHTML writes on cached row elements");
+
+  // Verify aria-pressed and is-hidden updated properly
+  const visBtnA = ui.rowCache.get("A.1").visBtn;
+  assert.equal(visBtnA.getAttribute("aria-pressed"), "true");
+  assert.equal(visBtnA.classList.contains("is-hidden"), false);
+  ui.setInstanceVisibility("A.1", false);
+  assert.equal(visBtnA.getAttribute("aria-pressed"), "false");
+  assert.equal(visBtnA.classList.contains("is-hidden"), true);
+});
+
+test("setExplodedScale calls scene.setExplodedScale once per slider input when wired like viewer.js", () => {
+  const doc = createMinimalDocument();
+  const toolbarContainer = doc.createElement("div");
+  const explodeCalls = [];
+  const spyScene = {
+    setExplodedScale(scale) {
+      explodeCalls.push(scale);
+      return scale;
+    },
+  };
+
+  // Single-owner wiring matching site/viewer/viewer.js
+  const ui = new AssemblyUI({
+    document: doc,
+    toolbarContainer,
+    scene: spyScene,
+  });
+
+  ui.setAssembly(twoPartProduct(), null);
+
+  const slider = ui.sliderInputEl;
+  assert.ok(slider, "explode slider must be created");
+  slider.value = "1.25";
+  slider.dispatchEvent({ type: "input", target: slider });
+
+  assert.deepEqual(explodeCalls, [1.25], "slider input must invoke scene.setExplodedScale exactly once");
+  assert.equal(ui.sliderValEl.textContent, "1.25");
+});
+
+/* -------------------------------------------------------------------------- */
 /* Execute All Tests                                                          */
 /* -------------------------------------------------------------------------- */
 async function run() {

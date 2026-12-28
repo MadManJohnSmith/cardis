@@ -153,19 +153,10 @@ const assemblyUI = new AssemblyUI({
   switcherContainer: els.assemblySwitcherContainer,
   toolbarContainer: els.explodedToolbar,
   scene: assemblyScene,
-  onExplodeChange: (scale) => {
-    assemblyScene.setExplodedScale(scale);
-  },
   onSelectInstance: (rec) => {
     if (rec && rec.instance_name) {
       assemblyScene.frameInstance(rec.instance_name, orbit);
     }
-  },
-  onToggleVisibility: (id, vis) => {
-    assemblyScene.setInstanceVisibility(id, vis);
-  },
-  onIsolateInstance: (id, iso) => {
-    assemblyScene.isolateInstance(id, iso);
   },
   onSwitchProduct: async (cand) => {
     if (!activeCatalog || !cand) return;

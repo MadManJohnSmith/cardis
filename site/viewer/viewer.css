@@ -462,6 +462,22 @@ body { --accent: var(--link); }
   cursor: not-allowed;
 }
 
+.inst-vis-toggle .icon-eye-open,
+.inst-vis-toggle .icon-eye-closed {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.inst-vis-toggle .icon-eye-closed,
+.inst-vis-toggle.is-hidden .icon-eye-open,
+.inst-vis-toggle:disabled .icon-eye-open {
+  display: none;
+}
+.inst-vis-toggle.is-hidden .icon-eye-closed,
+.inst-vis-toggle:disabled .icon-eye-closed {
+  display: inline-flex;
+}
+
 .inst-vis-toggle.is-hidden {
   color: var(--ink-faint);
   opacity: 0.5;
