@@ -41,9 +41,23 @@
 
   <div class="doc-grid">
     <aside class="toc-wrap">
-      <label class="doc-search"><span class="sr">Search the docs</span>
-        <input type="search" id="doc-search" placeholder="Search the docs" autocomplete="off"></label>
-      <nav class="toc" aria-label="Documents" id="toc"></nav>
+      <div class="doc-search">
+        <label class="sr" for="doc-search">Search the docs</label>
+        <input type="search" id="doc-search" placeholder="Search the docs" autocomplete="off">
+        <button type="button" class="doc-search-clear" id="doc-search-clear" aria-label="Clear search" hidden>Clear</button>
+      </div>
+      <details class="toc-drawer" id="toc-drawer">
+        <summary class="toc-summary">
+          <span class="toc-summary-text">
+            <span class="toc-summary-label">Documents</span>
+            <span class="toc-summary-current" id="toc-current">How it's built</span>
+          </span>
+          <svg class="toc-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </summary>
+        <nav class="toc" aria-label="Documents" id="toc"></nav>
+      </details>
     </aside>
     <article class="doc-pane md" aria-live="polite">
       <p class="src" id="src"></p>
@@ -85,8 +99,27 @@
   ];
   const DOCS = GROUPS.flatMap(g => g[1]);
   const toc = document.getElementById("toc");
+  const drawer = document.getElementById("toc-drawer");
+  const tocCurrent = document.getElementById("toc-current");
+  const docPane = document.querySelector(".doc-pane");
   const body = document.getElementById("doc-body");
   const src = document.getElementById("src");
+  const search = document.getElementById("doc-search");
+  const clearBtn = document.getElementById("doc-search-clear");
+  const desktopMQ = window.matchMedia("(min-width: 980px)");
+  const reducedMotionMQ = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const scrollBehavior = () => (reducedMotionMQ.matches ? "auto" : "smooth");
+
+  function syncDrawerForViewport() {
+    drawer.open = desktopMQ.matches;
+  }
+  syncDrawerForViewport();
+  desktopMQ.addEventListener("change", syncDrawerForViewport);
+
+  function closeMobileDrawer() {
+    if (!desktopMQ.matches) drawer.open = false;
+  }
+
   toc.innerHTML = GROUPS.map(g => '<div class="group"><h4>' + g[0] + "</h4>" +
     g[1].map(d => '<a href="#' + d[0] + '" data-id="' + d[0] + '">' + d[1] + "</a>").join("") + "</div>").join("") +
     '<div class="group"><h4>Also</h4><a href="results.html">Full results</a><a href="' + REPO + 'CONTRIBUTING.md">Contributing</a></div>';
@@ -94,48 +127,101 @@
   // In-document anchors scroll without replacing the document route in the hash.
   body.addEventListener("click", e => {
     const a = e.target.closest("a[href^='#']");
-    if (!a) return;
+    if (!a || a.closest(".search-hits")) return;
     const t = document.getElementById(a.getAttribute("href").slice(1));
-    if (t) { e.preventDefault(); t.scrollIntoView(); }
+    if (t) { e.preventDefault(); t.scrollIntoView({ behavior: scrollBehavior() }); }
   });
 
+  let activeDoc = DOCS[0];
+  let inSearch = false;
+  let activeController = null;
+  let requestSeq = 0;
+
+  function scrollToArticle(anchor, allowScroll) {
+    const target = anchor && document.getElementById(anchor);
+    if (target) {
+      target.scrollIntoView({ behavior: scrollBehavior() });
+    } else if (allowScroll) {
+      if (!desktopMQ.matches && docPane) {
+        docPane.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+      } else {
+        window.scrollTo({ top: 0, behavior: scrollBehavior() });
+      }
+    }
+  }
+
   // "#format/geometry~some-heading" opens a document at one of its headings.
-  function show(route) {
-    const [id, anchor] = route.split("~");
+  function show(route, opts = {}) {
+    const [id, anchor] = (route || DOCS[0][0]).split("~");
     const d = DOCS.find(x => x[0] === id) || DOCS[0];
     const repoPath = d[2].indexOf("docs/") === 0 ? d[2] : "docs/" + d[2];
+    const seq = ++requestSeq;
+    if (activeController) activeController.abort();
+    const controller = new AbortController();
+    activeController = controller;
+    activeDoc = d;
+    inSearch = false;
+    tocCurrent.textContent = d[1];
     toc.querySelectorAll("a[data-id]").forEach(a => a.classList.toggle("active", a.dataset.id === d[0]));
     src.innerHTML = 'Rendered from <a href="' + REPO + repoPath + '">' + repoPath + "</a>.";
     body.innerHTML = '<p class="status">Loading…</p>';
-    fetch(d[2], { cache: "no-cache" })
+    fetch(d[2], { cache: "no-cache", signal: controller.signal })
       .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
       .then(text => {
+        if (seq !== requestSeq) return;
         body.innerHTML = window.MD.renderMarkdown(text, { path: repoPath, route: window.MD.siteRoute });
         document.title = d[1] + " — CARDIS";
-        const target = anchor && document.getElementById(anchor);
-        if (target) target.scrollIntoView(); else window.scrollTo(0, 0);
+        scrollToArticle(anchor, opts.scroll !== false);
       })
       .catch(e => {
+        if ((e && e.name === "AbortError") || seq !== requestSeq) return;
         body.innerHTML = '<p class="status err">Could not load ' + repoPath + " (" + e.message +
           '). Read it on <a href="' + REPO + repoPath + '">GitHub</a>.</p>';
       });
   }
   // Search: every document is fetched once, on the first search, and each
   // matching line is listed under its nearest heading.
-  const search = document.getElementById("doc-search");
   const texts = {};
   const esc = t => t.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  let timer = 0;
+
+  function syncClearButton() {
+    clearBtn.hidden = search.value.length === 0;
+  }
+
+  function clearSearchState() {
+    clearTimeout(timer);
+    timer = 0;
+    search.value = "";
+    syncClearButton();
+  }
+
+  function exitSearch() {
+    const wasSearching = inSearch;
+    clearSearchState();
+    if (wasSearching) show(location.hash.slice(1) || activeDoc[0], { scroll: false });
+  }
+
   async function loadAll() {
     await Promise.all(DOCS.filter(d => !(d[0] in texts)).map(d =>
       fetch(d[2]).then(r => r.ok ? r.text() : "").catch(() => "").then(t => { texts[d[0]] = t; })));
   }
   async function runSearch() {
     const q = search.value.trim();
-    if (q.length < 2) { show(location.hash.slice(1) || DOCS[0][0]); return; }
+    if (q.length < 2) {
+      if (inSearch) show(location.hash.slice(1) || activeDoc[0], { scroll: false });
+      return;
+    }
+    ++requestSeq;
+    if (activeController) {
+      activeController.abort();
+      activeController = null;
+    }
+    inSearch = true;
     body.innerHTML = '<p class="status">Searching…</p>';
     src.textContent = "";
     await loadAll();
-    if (search.value.trim() !== q) return;
+    if (search.value.trim() !== q || !inSearch) return;
     const needle = q.toLowerCase(), hits = [];
     for (const d of DOCS) {
       let heading = "";
@@ -149,17 +235,62 @@
     }
     const mark = t => { const i = t.toLowerCase().indexOf(needle); if (i < 0) return esc(t.slice(0, 160));
       const from = Math.max(0, i - 60); return (from ? "…" : "") + esc(t.slice(from, i)) + "<mark>" + esc(t.slice(i, i + q.length)) + "</mark>" + esc(t.slice(i + q.length, i + q.length + 80)) + "…"; };
-    body.innerHTML = '<h2 class="search-head">' + hits.length + (hits.length >= 60 ? "+" : "") + ' matches for “' + esc(q) + '”</h2>' +
+    body.innerHTML = '<div class="search-bar"><h2 class="search-head">' + hits.length + (hits.length >= 60 ? "+" : "") + ' matches for “' + esc(q) + '”</h2>' +
+      '<button type="button" class="search-back">Back to ' + esc(activeDoc[1]) + '</button></div>' +
       (hits.length ? '<ul class="search-hits">' + hits.map(h =>
         '<li><a href="#' + h.d[0] + (h.heading ? "~" + window.MD.slug(h.heading) : "") + '"><b>' + esc(h.d[1]) + "</b>" +
         (h.heading ? " · " + esc(h.heading) : "") + "</a><p>" + mark(h.line) + "</p></li>").join("") + "</ul>"
         : '<p class="status">Nothing matches. Try another word.</p>');
   }
-  let timer = 0;
-  search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(runSearch, 200); });
-  body.addEventListener("click", e => { if (e.target.closest(".search-hits a")) search.value = ""; });
-  addEventListener("hashchange", () => show(location.hash.slice(1)));
-  show(location.hash.slice(1) || DOCS[0][0]);
+
+  search.addEventListener("input", () => {
+    syncClearButton();
+    clearTimeout(timer);
+    timer = setTimeout(runSearch, 200);
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && (search.value.length > 0 || inSearch)) {
+      e.preventDefault();
+      exitSearch();
+    }
+  });
+  clearBtn.addEventListener("click", () => {
+    exitSearch();
+    search.focus();
+  });
+  toc.addEventListener("click", e => {
+    const a = e.target.closest("a[data-id]");
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    const id = a.dataset.id;
+    clearSearchState();
+    closeMobileDrawer();
+    if (location.hash === "#" + id) {
+      e.preventDefault();
+      show(id, { scroll: true });
+    }
+  });
+  body.addEventListener("click", e => {
+    if (e.target.closest(".search-back")) {
+      exitSearch();
+      return;
+    }
+    const hit = e.target.closest(".search-hits a");
+    if (hit) {
+      clearSearchState();
+      closeMobileDrawer();
+      if (hit.getAttribute("href") === location.hash) {
+        e.preventDefault();
+        show(location.hash.slice(1), { scroll: true });
+      }
+    }
+  });
+  addEventListener("hashchange", () => {
+    clearSearchState();
+    closeMobileDrawer();
+    show(location.hash.slice(1) || DOCS[0][0], { scroll: true });
+  });
+  syncClearButton();
+  show(location.hash.slice(1) || DOCS[0][0], { scroll: false });
 }
 </script>
 </body>
