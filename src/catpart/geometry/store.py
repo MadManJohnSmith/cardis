@@ -347,7 +347,9 @@ def locate_self_named_stores(
     and leaves a non-empty body ``[blk + HDRLESS_BODY, cb)``.
     """
     spans: list[StoreSpan] = []
-    for blk, _nm in blocks:
+    for blk, nm in blocks:
+        if nm in NAMED_PROBE_CONTAINERS:
+            continue
         rend = probe_region(data, blk, blocks, d8_outer)
         if blk + HDRLESS_BODY >= rend:
             continue

@@ -510,7 +510,11 @@ pub fn locate_self_named_stores(
 ) -> Vec<StoreSpan> {
     let size = data.len();
     let mut spans = Vec::new();
-    for &(blk, _) in blocks {
+    for (blk, nm) in blocks {
+        let blk = *blk;
+        if NAMED_PROBE_CONTAINERS.contains(&nm.as_str()) {
+            continue;
+        }
         let rend = probe_region(blk, blocks, d8_outer, size);
         if blk + HDRLESS_BODY >= rend {
             continue;

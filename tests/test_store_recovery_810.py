@@ -132,3 +132,17 @@ def test_self_named_catalog_malformed_trailer_fails_closed(tmp_path: Path):
     with pytest.raises(ExportError) as excinfo:
         build_export(part, tmp_path / "self_named_bad.ply")
     assert excinfo.value.error_class == "missing-geometry-store"
+
+
+def test_self_named_skips_named_probe_containers(tmp_path: Path):
+    """Corrupted named-container stores (e.g. geometry-bad-nested-magic in
+    CATStdCont) must not be bypassed by locate_self_named_stores."""
+    part_bytes = fixtures_gen.build_fixture("part", seed=5, variant="geometry-bad-nested-magic")
+    blocks, d8_outer = _blocks_and_d8(part_bytes)
+    assert store.locate_self_named_stores(part_bytes, blocks, d8_outer) == []
+
+    part = tmp_path / "bad_nested.CATPart"
+    part.write_bytes(part_bytes)
+    with pytest.raises(ExportError) as excinfo:
+        build_export(part, tmp_path / "bad_nested.ply")
+    assert excinfo.value.error_class == "missing-geometry-store"
