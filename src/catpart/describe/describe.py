@@ -75,7 +75,7 @@ from catpart.fixtures_assembly import (
 )
 from catpart.geometry.errors import ExportError
 from catpart.geometry.export import export_mesh_with_faces
-from catpart.geometry.mesh import bounding_box, mesh_area
+from catpart.geometry.mesh import bounding_box, mesh_area, signed_volume
 from catpart.header import HEADER_SIZE, parse_header
 from catpart.identity import parse_document_name
 from catpart.parametric.spec_tree import (
@@ -712,21 +712,6 @@ def _geometry_block(vertices, triangles, groups, summary) -> dict:
     }
 
 
-def _mesh_volume(vertices, triangles) -> float:
-    """The signed tetrahedron volume of a triangle soup (absolute, mm^3).
-
-    Exact for a closed oriented mesh; an approximation for an open one
-    (the reason the section is labelled ``candidate``, never confirmed).
-    """
-    total = 0.0
-    for tri in triangles:
-        ax, ay, az = vertices[tri[0]]
-        bx, by, bz = vertices[tri[1]]
-        cx, cy, cz = vertices[tri[2]]
-        total += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)
-    return abs(total) / 6.0
-
-
 # ---------------------------------------------------------------------------
 # exact STEP status
 
@@ -1022,7 +1007,7 @@ def _describe(data, *, path, mesh: bool, exact: bool) -> Description:
                         "confidence": CONFIDENCE_CANDIDATE,
                     }
                     volume = {
-                        "value": _round_float(_mesh_volume(vertices, triangles)),
+                        "value": _round_float(abs(signed_volume(vertices, triangles))),
                         "unit": "mm3",
                         "source": SOURCE_VOLUME,
                         "confidence": CONFIDENCE_CANDIDATE,

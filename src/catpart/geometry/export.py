@@ -173,32 +173,20 @@ def _edge_components(triangles):
     ``(min(a, b), max(a, b))``.  Returns a list of triangle tuples, one
     per component, in order of first appearance (deterministic).
     """
-    parent = list(range(len(triangles)))
-
-    def find(i: int) -> int:
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
-
-    def union(i: int, j: int) -> None:
-        ri, rj = find(i), find(j)
-        if ri != rj:
-            parent[rj] = ri
-
+    disjoint = mesh.DisjointSet(len(triangles))
     edge_owner: dict[tuple[int, int], int] = {}
     for pos, tri in enumerate(triangles):
         for a, b in ((tri[0], tri[1]), (tri[1], tri[2]), (tri[0], tri[2])):
-            key = (a, b) if a <= b else (b, a)
+            key = mesh.edge_key(a, b)
             owner = edge_owner.get(key)
             if owner is None:
                 edge_owner[key] = pos
             else:
-                union(owner, pos)
+                disjoint.union(owner, pos)
     groups: dict[int, list] = {}
     order: list[int] = []
     for pos, tri in enumerate(triangles):
-        root = find(pos)
+        root = disjoint.find(pos)
         if root not in groups:
             groups[root] = []
             order.append(root)
