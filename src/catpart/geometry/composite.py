@@ -1775,39 +1775,44 @@ def parse_extended_facet_records(
 # vote) and are imported above under their historical names.
 
 
-def _loop_triangles(mk, idxs, points):
-    """One exported loop's triangles under the strip/polygon semantics
-    (G3): 0x4c polygon fans triangulate from the first reference,
-    0x42/0x49/0x4a strips use the sliding window with the odd-triangle
-    winding flip (0x49 enters as a triangle list — its reader emits
-    three-ref loops, :func:`parse_049_record`); degenerate triangles
-    (repeated coordinates, or the exactly-zero cross product on strips,
-    G3 F7) are skipped and counted.
+def _loop_triangles_classified(mk, idxs, points):
+    """Like :func:`_loop_triangles`, separating file-authored repeated-vertex
+    triangles (two equal vertex indices) from zero-area triangles with
+    distinct vertex indices.
 
-    Returns ``(triangles, degenerate)``; ``idxs`` are written-point
-    ranks (indices into ``points``, the exported vertex list)."""
+    Returns ``(triangles, degenerate, repeated_vertex)``.
+    """
     lp = [points[i] for i in idxs]
     triangles = []
     append = triangles.append
     degenerate = 0
+    repeated_vertex = 0
     n = len(lp)
     if n < 3:
-        # Fewer than three points emit no triangle under either semantic
-        # (the fan needs lp[0] + two more; the strip needs three); the
-        # pre-optimization loop also never touched idxs[0]/lp[0] here.
-        return triangles, degenerate
+        return triangles, degenerate, repeated_vertex
     if mk == 0x4C:
         i0 = idxs[0]
         a = lp[0]
         for t in range(1, n - 1):
+            i1 = idxs[t]
+            i2 = idxs[t + 1]
+            if i0 == i1 or i1 == i2 or i0 == i2:
+                repeated_vertex += 1
+                continue
             b = lp[t]
             c = lp[t + 1]
             if a == b or b == c or a == c:
                 degenerate += 1
                 continue
-            append((i0, idxs[t], idxs[t + 1]))
+            append((i0, i1, i2))
     else:
         for t in range(n - 2):
+            i0 = idxs[t]
+            i1 = idxs[t + 1]
+            i2 = idxs[t + 2]
+            if i0 == i1 or i1 == i2 or i0 == i2:
+                repeated_vertex += 1
+                continue
             a = lp[t]
             b = lp[t + 1]
             c = lp[t + 2]
@@ -1831,10 +1836,25 @@ def _loop_triangles(mk, idxs, points):
                 degenerate += 1
                 continue
             if t % 2 == 1:
-                append((idxs[t + 2], idxs[t + 1], idxs[t]))
+                append((i2, i1, i0))
             else:
-                append((idxs[t], idxs[t + 1], idxs[t + 2]))
-    return triangles, degenerate
+                append((i0, i1, i2))
+    return triangles, degenerate, repeated_vertex
+
+
+def _loop_triangles(mk, idxs, points):
+    """One exported loop's triangles under the strip/polygon semantics
+    (G3): 0x4c polygon fans triangulate from the first reference,
+    0x42/0x49/0x4a strips use the sliding window with the odd-triangle
+    winding flip (0x49 enters as a triangle list — its reader emits
+    three-ref loops, :func:`parse_049_record`); degenerate triangles
+    (repeated coordinates, or the exactly-zero cross product on strips,
+    G3 F7) are skipped and counted.
+
+    Returns ``(triangles, degenerate)``; ``idxs`` are written-point
+    ranks (indices into ``points``, the exported vertex list)."""
+    triangles, degenerate, repeated_vertex = _loop_triangles_classified(mk, idxs, points)
+    return triangles, degenerate + repeated_vertex
 
 
 # The emission guards moved to :mod:`catpart.geometry.mesh`
@@ -2303,10 +2323,12 @@ def _triangulate(
     kept_tris: list = []
     kept_loops = 0
     relist_forced = 0
+    repeated_vertex_filtered = 0
 
     def emit(kind, normal, loop, count_loop=True, rec_id=None):
         nonlocal degenerate, loops_exported, loops_curve_entry
         nonlocal primary_skips, primary_kept, kept_loops, relist_forced
+        nonlocal repeated_vertex_filtered
         if not loop:
             return
         if not skips.isdisjoint(loop):
@@ -2318,8 +2340,9 @@ def _triangulate(
         if count_loop:
             loops_exported += 1
         idxs = [written_rank[r] for r in loop]
-        tris, deg = _loop_triangles(kind, idxs, points)
+        tris, deg, rep = _loop_triangles_classified(kind, idxs, points)
         degenerate += deg
+        repeated_vertex_filtered += rep
         # The primary-loop seam (2026-11-18, #34): the same incremental
         # manifold guard the weld and the extended family use, made
         # fidelity-neutral by the area rule — a refused loop is dropped
@@ -2491,6 +2514,8 @@ def _triangulate(
         "loops_exported": loops_exported,
         "loops_curve_entry": loops_curve_entry,
     }
+    if repeated_vertex_filtered:
+        stats["repeated_vertex_filtered"] = repeated_vertex_filtered
     if primary_skips:
         stats["primary_loop_skips"] = primary_skips
     if primary_kept:
@@ -2954,6 +2979,7 @@ def _decode_multiregion(data, lo: int, hi: int, track_faces=False):
             loop_stats["loops_exported"] += stats_k.pop("loops_exported", 0)
             loop_stats["loops_curve_entry"] += stats_k.pop("loops_curve_entry", 0)
             for _key in (
+                "repeated_vertex_filtered",
                 "primary_loop_skips",
                 "primary_loop_kept",
                 "relist_forced",
@@ -4021,6 +4047,7 @@ def _decode_per_rep(
         # level; a zero never enters ``info`` (passing rows unchanged).
         # The relaxed-family counters sum the same way (T3, #61).
         for _key in (
+            "repeated_vertex_filtered",
             "primary_loop_skips",
             "primary_loop_kept",
             "relist_forced",
@@ -5224,6 +5251,7 @@ def _decode_mixedwrite(
         # level; a zero never enters ``info`` (passing rows unchanged).
         # The relaxed-family counters sum the same way (T3, #61).
         for _key in (
+            "repeated_vertex_filtered",
             "primary_loop_skips",
             "primary_loop_kept",
             "relist_forced",
