@@ -1070,6 +1070,78 @@ function publishState() {
   window.viewer = viewerState;
 }
 
+function resetBeforeDecode(mode, fileName = null, { resetPartControls = false } = {}) {
+  setUIMode(mode);
+  els.drop.classList.add("compact");
+  renderQualityBadge(null);
+  clearGate();
+  clearError();
+  clearFeatureTree();
+  clearScene();
+  if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
+  if (resetPartControls) {
+    showCurves = false;
+    refreshToggles(0);
+  }
+  viewerState.status = "decoding";
+  viewerState.fileName = fileName;
+  viewerState.error = null;
+  viewerState.gate = null;
+  viewerState.summary = null;
+  viewerState.inspect = null;
+  viewerState.curveCount = 0;
+  viewerState.display = null;
+  viewerState.render = null;
+  viewerState.assembly = null;
+  viewerState.bodies = null;
+  viewerState.featureSelection = null;
+  publishState();
+}
+
+function frameAndSnapshotAssembly({ document: doc, catalog, counts, preset = "iso", kind = null }) {
+  const sphereData = assemblyScene.computeBoundingSphere("world");
+  orbit.setPreset(preset, {
+    center: sphereData.center,
+    radius: Math.max(sphereData.radius, 1e-6),
+  });
+  const summaryCounts = {
+    total: counts.totalInstances,
+    placed: counts.placedInstances,
+    identity: counts.identityInstances,
+    unresolved: counts.unresolvedInstances,
+    undecodable: counts.undecodableInstances,
+  };
+  const snapshot = {
+    document: doc,
+    catalog,
+    ...(kind ? { kind } : {}),
+    totalInstances: counts.totalInstances,
+    placedInstances: counts.placedInstances,
+    identityInstances: counts.identityInstances,
+    unresolvedInstances: counts.unresolvedInstances,
+    undecodableInstances: counts.undecodableInstances,
+    uniqueGeometries: counts.uniqueGeometries,
+    uniqueMeshAllocations: counts.uniqueGeometries,
+    counts: summaryCounts,
+    tallies: { ...summaryCounts },
+    boundingSphere: {
+      center: [sphereData.center.x, sphereData.center.y, sphereData.center.z],
+      radius: sphereData.radius,
+    },
+    instances: Array.from(assemblyScene.instances.values()).map((inst) => ({
+      instanceName: inst.userData.instanceName,
+      partNumber: inst.userData.partNumber,
+      status: inst.userData.placementStatus,
+      placementStatus: inst.userData.placementStatus,
+      transform: inst.userData.transform,
+      isPlacedSpatial: inst.userData.isPlacedSpatial,
+      visible: inst.visible,
+    })),
+  };
+  viewerState.assembly = snapshot;
+  return snapshot;
+}
+
 /* Optional flat-assembly capture input. The ordinary CATProduct path remains
    unchanged; this accepts a generated manifest whose CATPart meshes already
    use assembly-world coordinates (for legacy products with baked placement).
@@ -1240,21 +1312,7 @@ async function loadFlatAssemblyFromQuery() {
   }
   const catalog = { resolvePart: (name) => entries.get(name) || null };
 
-  setUIMode("assembly");
-  els.drop.classList.add("compact");
-  clearGate();
-  clearError();
-  clearFeatureTree();
-  clearScene();
-  viewerState.status = "decoding";
-  viewerState.fileName = manifest.title || "flat assembly";
-  viewerState.error = null;
-  viewerState.gate = null;
-  viewerState.summary = null;
-  viewerState.inspect = null;
-  viewerState.assembly = null;
-  if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
-  publishState();
+  resetBeforeDecode("assembly", manifest.title || "flat assembly");
   setStatus(`decoding ${manifest.instances.length} assembly parts…`);
 
   const counts = await assemblyScene.loadAssembly(manifest, catalog, {
@@ -1281,42 +1339,12 @@ async function loadFlatAssemblyFromQuery() {
     assemblyScene.setEdges(false);
     showEdges = false;
   }
-  const sphereData = assemblyScene.computeBoundingSphere("world");
-  orbit.setPreset(captureMode ? "front" : "iso", {
-    center: sphereData.center,
-    radius: Math.max(sphereData.radius, 1e-6),
-  });
-  viewerState.assembly = {
+  frameAndSnapshotAssembly({
     document: manifest,
     catalog,
-    totalInstances: counts.totalInstances,
-    placedInstances: counts.placedInstances,
-    identityInstances: counts.identityInstances,
-    unresolvedInstances: counts.unresolvedInstances,
-    undecodableInstances: counts.undecodableInstances,
-    uniqueGeometries: counts.uniqueGeometries,
-    uniqueMeshAllocations: counts.uniqueGeometries,
-    counts: {
-      total: counts.totalInstances,
-      placed: counts.placedInstances,
-      identity: counts.identityInstances,
-      unresolved: counts.unresolvedInstances,
-      undecodable: counts.undecodableInstances,
-    },
-    boundingSphere: {
-      center: [sphereData.center.x, sphereData.center.y, sphereData.center.z],
-      radius: sphereData.radius,
-    },
-    instances: Array.from(assemblyScene.instances.values()).map((inst) => ({
-      instanceName: inst.userData.instanceName,
-      partNumber: inst.userData.partNumber,
-      status: inst.userData.placementStatus,
-      placementStatus: inst.userData.placementStatus,
-      transform: inst.userData.transform,
-      isPlacedSpatial: inst.userData.isPlacedSpatial,
-      visible: inst.visible,
-    })),
-  };
+    counts,
+    preset: captureMode ? "front" : "iso",
+  });
   els.canvas.hidden = false;
   if (typeof manifest.preview_note === "string" && els.assemblyViewNote) {
     els.assemblyViewNote.textContent = manifest.preview_note;
@@ -1397,27 +1425,7 @@ function applyEvenShading(on) {
 /* ---- loading (Part Mode) ---- */
 
 async function loadFile(file) {
-  setUIMode("part");
-  els.drop.classList.add("compact");
-  clearGate();
-  clearError();
-  clearScene();
-  showCurves = false;
-  refreshToggles(0);
-  viewerState.status = "decoding";
-  viewerState.fileName = file.name;
-  viewerState.error = null;
-  viewerState.gate = null;
-  renderQualityBadge(null);
-  viewerState.summary = null;
-  viewerState.inspect = null;
-  viewerState.curveCount = 0;
-  viewerState.display = null;
-  viewerState.render = null;
-  viewerState.assembly = null;
-  viewerState.bodies = null;
-  viewerState.featureSelection = null;
-  publishState();
+  resetBeforeDecode("part", file.name, { resetPartControls: true });
   setExport(null);
   setStatus(`decoding ${file.name} (${file.size.toLocaleString("en")} B)…`);
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -1581,22 +1589,7 @@ async function loadFile(file) {
 
 async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
   activeCatalog = catalog;
-  setUIMode("assembly");
-  els.drop.classList.add("compact");
-  clearGate();
-  clearError();
-  clearFeatureTree();
-  clearScene();
-  viewerState.status = "decoding";
-  viewerState.error = null;
-  viewerState.gate = null;
-  renderQualityBadge(null);
-  viewerState.summary = null;
-  viewerState.inspect = null;
-  viewerState.assembly = null;
-  viewerState.bodies = null;
-  viewerState.featureSelection = null;
-  publishState();
+  resetBeforeDecode("assembly");
 
   const candidates = catalog.getProducts();
   if (candidates.length === 0) {
@@ -1635,52 +1628,9 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
     assemblyUI.setProductList([]);
   }
 
-  const sphereData = assemblyScene.computeBoundingSphere("world");
   // Settle into the CATIA isometric view for the loaded product (the
   // autoFrame's plain fit already ran inside loadAssembly).
-  orbit.setPreset("iso", {
-    center: sphereData.center,
-    radius: Math.max(sphereData.radius, 1e-6),
-  });
-
-  viewerState.assembly = {
-    document: doc,
-    catalog: catalog,
-    totalInstances: counts.totalInstances,
-    placedInstances: counts.placedInstances,
-    identityInstances: counts.identityInstances,
-    unresolvedInstances: counts.unresolvedInstances,
-    undecodableInstances: counts.undecodableInstances,
-    uniqueGeometries: counts.uniqueGeometries,
-    uniqueMeshAllocations: counts.uniqueGeometries,
-    counts: {
-      total: counts.totalInstances,
-      placed: counts.placedInstances,
-      identity: counts.identityInstances,
-      unresolved: counts.unresolvedInstances,
-      undecodable: counts.undecodableInstances,
-    },
-    tallies: {
-      total: counts.totalInstances,
-      placed: counts.placedInstances,
-      identity: counts.identityInstances,
-      unresolved: counts.unresolvedInstances,
-      undecodable: counts.undecodableInstances,
-    },
-    boundingSphere: {
-      center: [sphereData.center.x, sphereData.center.y, sphereData.center.z],
-      radius: sphereData.radius,
-    },
-    instances: Array.from(assemblyScene.instances.values()).map((inst) => ({
-      instanceName: inst.userData.instanceName,
-      partNumber: inst.userData.partNumber,
-      status: inst.userData.placementStatus,
-      placementStatus: inst.userData.placementStatus,
-      transform: inst.userData.transform,
-      isPlacedSpatial: inst.userData.isPlacedSpatial,
-      visible: inst.visible,
-    })),
-  };
+  frameAndSnapshotAssembly({ document: doc, catalog, counts, preset: "iso" });
 
   els.canvas.hidden = false;
   const allUnresolved =
@@ -1706,25 +1656,11 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
 async function loadS42MeshCollection(catalog) {
   const manifest = buildS42FlatManifest(catalog);
   activeCatalog = catalog;
-  setUIMode("assembly");
+  resetBeforeDecode("assembly", manifest.title);
   els.assemblyPanel.hidden = true;
   els.inspectorPanel.hidden = true;
   els.explodedToolbar.hidden = true;
-  els.drop.classList.add("compact");
-  clearGate();
-  clearError();
-  clearFeatureTree();
-  clearScene();
   els.canvas.hidden = false;
-
-  viewerState.status = "decoding";
-  viewerState.fileName = manifest.title;
-  viewerState.error = null;
-  viewerState.gate = null;
-  viewerState.summary = null;
-  viewerState.inspect = null;
-  viewerState.assembly = null;
-  publishState();
   setStatus(`Preparing the S42 mesh view: 0/${manifest.instances.length} parts…`);
 
   // Avoid retaining the 785 MiB source folder in JS memory. File.arrayBuffer()
@@ -1765,34 +1701,13 @@ async function loadS42MeshCollection(catalog) {
     );
   }
 
-  const sphereData = assemblyScene.computeBoundingSphere("world");
-  orbit.setPreset("iso", {
-    center: sphereData.center,
-    radius: Math.max(sphereData.radius, 1e-6),
-  });
-  viewerState.assembly = {
+  frameAndSnapshotAssembly({
     document: manifest,
     catalog,
+    counts,
+    preset: "iso",
     kind: "s42-unique-mesh-view",
-    totalInstances: counts.totalInstances,
-    placedInstances: counts.placedInstances,
-    identityInstances: counts.identityInstances,
-    unresolvedInstances: counts.unresolvedInstances,
-    undecodableInstances: counts.undecodableInstances,
-    uniqueGeometries: counts.uniqueGeometries,
-    uniqueMeshAllocations: counts.uniqueGeometries,
-    counts: {
-      total: counts.totalInstances,
-      placed: counts.placedInstances,
-      identity: counts.identityInstances,
-      unresolved: counts.unresolvedInstances,
-      undecodable: counts.undecodableInstances,
-    },
-    boundingSphere: {
-      center: [sphereData.center.x, sphereData.center.y, sphereData.center.z],
-      radius: sphereData.radius,
-    },
-  };
+  });
   els.assemblyViewNote.hidden = false;
   setStatus(`TR-1700 S42 — ${counts.uniqueGeometries}/${S42_RENDERED_PART_COUNT} unique part meshes decoded`);
   viewerState.status = "loaded";
