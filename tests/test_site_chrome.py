@@ -51,3 +51,17 @@ def test_viewer_pages_load_nothing_from_another_server() -> None:
         text = (chrome.SITE / path).read_text(encoding="utf-8")
         assert not loads.search(text), path
     assert loads.search((chrome.SITE / "index.html").read_text(encoding="utf-8"))
+
+
+def test_every_page_has_static_main_landmark_and_top_level_footer() -> None:
+    chrome = _module()
+    for path in chrome.PAGES:
+        text = (chrome.SITE / path).read_text(encoding="utf-8")
+        assert text.count('<main class="wrap" id="main" tabindex="-1">') == 1, path
+        assert text.count("</main>") == 1, path
+        assert text.index("</main>") < text.index("<!-- chrome:footer -->"), path
+        footer = re.search(r"<footer>.*?</footer>", text, re.S)
+        assert footer is not None, path
+        assert '<p class="foot-head">' in footer.group(0), path
+        assert "<h4" not in footer.group(0), path
+
