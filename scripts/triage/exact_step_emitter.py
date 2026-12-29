@@ -409,6 +409,7 @@ def _emit_from_groups(
     e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ()),
     repair_facets: bool = False,
     patches_first: bool = False,
+    adaptive_resplit: bool = False,
 ) -> tuple[ExactStepExport, list[Triangle]]:
     """Fit, re-index and render already-exported mesh geometry.
 
@@ -537,7 +538,7 @@ def _emit_from_groups(
                 patches_first=patches_first,
                 merge_cosurface=merge_cosurface,
                 rule1_only=True,
-                adaptive_resplit=True,
+                adaptive_resplit=adaptive_resplit,
             )
         except TimeoutError:
             # The runner's per-part cap (cp-07c) must stay a timeout row, not
@@ -705,6 +706,7 @@ def _emit_from_groups(
                     e5_surfaces=e5_surfaces,
                     repair_facets=repair_facets,
                     patches_first=patches_first,
+                    adaptive_resplit=adaptive_resplit,
                 )
                 if capped.refusal is None:
                     return (
@@ -931,6 +933,26 @@ def emit_exact_step(
                 triangle_list = [tuple(map(int, triangle[:3])) for triangle in triangles]
                 break
             export = _with_metadata(export, {road: solid.refusal})
+    if export.refusal is not None:
+        # Adaptive re-split runs only after all exact/stored roads refuse, so
+        # no part that already passes on main can be spoiled by sharper splits.
+        resplit_attempts: list[dict[str, Any]] = []
+        if stored_surfaces:
+            resplit_attempts.append(
+                {"adaptive_resplit": True, "stored_surfaces": stored_surfaces}
+            )
+        resplit_attempts.append({"adaptive_resplit": True})
+        first_refusal = export.refusal
+        for attempt_options in resplit_attempts:
+            again, again_triangles = emit(**attempt_options)
+            if again.refusal is None:
+                export = _with_metadata(
+                    again,
+                    {"first_refusal": first_refusal, "adaptive_resplit": True},
+                )
+                triangle_list = again_triangles
+                break
+            export = _with_metadata(export, {"adaptive_resplit_refusal": again.refusal})
     vertex_list = [tuple(float(component) for component in vertex) for vertex in vertices]
     return export, vertex_list, triangle_list
 

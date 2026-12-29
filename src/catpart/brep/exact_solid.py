@@ -1228,8 +1228,6 @@ def _project_to_intersection(
         slow = slow + 1 if residual > 0.9 * last else 0
         if residual <= 1e-13 or (slow >= 3 and residual <= settled):
             return current
-        if slow >= 12 and residual > tolerance_mm:
-            break
         norm_a = _norm(gradient_a)
         norm_b = _norm(gradient_b)
         near_parallel = (
@@ -1969,7 +1967,7 @@ def _adaptive_projected_spline(
 
 
 #: Number of consecutive non-improving refinement passes before declaring a stall.
-_REFINEMENT_STALL_PASSES = 2
+_REFINEMENT_STALL_PASSES = 3
 #: Minimum relative improvement per pass to reset the stall counter.
 _REFINEMENT_STALL_RATIO = 0.95
 
@@ -2091,12 +2089,15 @@ def _stored_curve_edge(
         t_low, t_high = domain
         try:
             if closed:
+                if _norm(_sub(evaluate(t_low), evaluate(t_high))) > endpoint_tol:
+                    continue
                 t_start, d_start = _nearest_param_on_curve(
                     curve, v_start, t_low, t_high
                 )
                 if d_start > endpoint_tol:
                     continue
                 t_a, t_b = t_low, t_high
+                seg_lo, seg_hi = t_low, t_high
             else:
                 t_start, d_start = _nearest_param_on_curve(
                     curve, v_start, t_low, t_high
@@ -2109,7 +2110,7 @@ def _stored_curve_edge(
                 if d_end > endpoint_tol or abs(t_end - t_start) <= 1e-9:
                     continue
                 t_a, t_b = t_start, t_end
-            seg_lo, seg_hi = min(t_a, t_b), max(t_a, t_b)
+                seg_lo, seg_hi = min(t_a, t_b), max(t_a, t_b)
             # Confirm interior chain vertices lie near this curve span.
             interior_ok = True
             for pt in check_points[1:-1]:
@@ -2127,15 +2128,24 @@ def _stored_curve_edge(
                 float(k) for k in knots if seg_lo + 1e-9 < float(k) < seg_hi - 1e-9
             ]
             n_uniform = max(8, len(check_points) * 2)
-            sample_ts = [t_a + (t_b - t_a) * i / n_uniform for i in range(n_uniform + 1)]
-            if interior_knots:
-                if t_a > t_b:
-                    interior_knots.reverse()
-                merged = sorted(
-                    set(sample_ts + interior_knots), reverse=(t_a > t_b)
-                )
-                if len(merged) <= _SPLINE_MAX_DATA_POINTS // 2:
-                    sample_ts = merged
+            if closed:
+                span = t_high - t_low
+                sample_ts = [
+                    t_low + ((t_start - t_low + span * i / n_uniform) % span)
+                    for i in range(n_uniform + 1)
+                ]
+            else:
+                sample_ts = [
+                    t_a + (t_b - t_a) * i / n_uniform for i in range(n_uniform + 1)
+                ]
+                if interior_knots:
+                    if t_a > t_b:
+                        interior_knots.reverse()
+                    merged = sorted(
+                        set(sample_ts + interior_knots), reverse=(t_a > t_b)
+                    )
+                    if len(merged) <= _SPLINE_MAX_DATA_POINTS // 2:
+                        sample_ts = merged
             seeded: list[Point] = [v_start]
             for t in sample_ts[1:-1]:
                 pt = _point(evaluate(t))
@@ -2311,6 +2321,7 @@ def _interpolating_curve_impl(
         initial_cleaned = list(cleaned)
         parameters: list[float] = []
         prev_worst = math.inf
+        prev_flagged = len(cleaned)
         stalled_passes = 0
         for pass_index in range(10):
             parameters = _chord_parameters(cleaned)
@@ -2318,8 +2329,6 @@ def _interpolating_curve_impl(
             worst = 0.0
             flagged: list[int] = []
             for segment in range(len(cleaned) - 1):
-                # One reading over the bound is enough to split the segment,
-                # so ``worst`` is the largest reading only when all pass.
                 segment_worst = 0.0
                 for fraction in (0.25, 0.5, 0.75):
                     parameter = parameters[segment] + fraction * (
@@ -2330,20 +2339,21 @@ def _interpolating_curve_impl(
                         segment_worst = max(
                             segment_worst, _surface_distance(sample, surface)
                         )
-                        if segment_worst > tolerance:
-                            break
-                    if segment_worst > tolerance:
-                        break
                 worst = max(worst, segment_worst)
                 if segment_worst > tolerance:
                     flagged.append(segment)
             if worst <= tolerance:
                 break
-            if prev_worst < math.inf and worst >= _REFINEMENT_STALL_RATIO * prev_worst:
+            if (
+                prev_worst < math.inf
+                and worst >= _REFINEMENT_STALL_RATIO * prev_worst
+                and len(flagged) >= prev_flagged
+            ):
                 stalled_passes += 1
             else:
                 stalled_passes = 0
             prev_worst = min(prev_worst, worst)
+            prev_flagged = min(prev_flagged, len(flagged))
             if stalled_passes >= _REFINEMENT_STALL_PASSES:
                 raise ExactSolidError(
                     "edge-spline-exceeded",
@@ -2410,26 +2420,29 @@ def _interpolating_curve_impl(
     except ExactSolidError as error:
         if error.refusal != "edge-spline-exceeded":
             raise
-        if active_stored:
-            from_store = _stored_curve_edge(
-                surface_a,
-                surface_b,
-                chain_points,
-                v_start,
-                v_end,
-                active_stored,
-                tolerance=tolerance,
+        adaptive = (
+            _adaptive_projected_spline(
+                surface_a, surface_b, initial_cleaned, tolerance
             )
-            if from_store is not None:
-                return from_store
-        if initial_cleaned is None:
-            raise
-        adaptive = _adaptive_projected_spline(
-            surface_a, surface_b, initial_cleaned, tolerance
+            if initial_cleaned is not None
+            else None
         )
-        if adaptive is None:
+        if adaptive is not None:
+            control, knots, worst = adaptive
+        else:
+            if active_stored:
+                from_store = _stored_curve_edge(
+                    surface_a,
+                    surface_b,
+                    chain_points,
+                    v_start,
+                    v_end,
+                    active_stored,
+                    tolerance=tolerance,
+                )
+                if from_store is not None:
+                    return from_store
             raise
-        control, knots, worst = adaptive
     multiplicities: list[int] = []
     distinct: list[float] = []
     for value in knots:

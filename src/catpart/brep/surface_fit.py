@@ -6582,28 +6582,61 @@ def _decoded_guided_partition(
         return None
     new_groups: list[FaceGroup] = []
     new_surfaces: list[FaceSurface] = []
-    for suffix, (surf_idx, tri_indices) in enumerate(buckets.items()):
-        sub_group = FaceGroup(
-            face_id=group.face_id,
-            component_id=_next_component_id(group.component_id, suffix, counter),
-            triangles=tuple(valid_triangles[i] for i in tri_indices),
-            provenance="record-subsplit",
-            stored_normal=group.stored_normal,
-            source_marker=group.source_marker,
-            source_offset=group.source_offset,
-            rgb=group.rgb,
-        )
-        matched = match_decoded_bspline_group(
-            vertices,
-            sub_group,
-            (views[surf_idx][0],),
-            tol_mm=tol_mm,
-            dense_budget=dense_budget,
-        )
-        if matched is None:
-            return None
-        new_groups.append(sub_group)
-        new_surfaces.append(matched)
+    suffix = 0
+    for surf_idx, tri_indices in buckets.items():
+        # Split into edge-connected components so disjoint patches matching the
+        # same decoded surface never merge into a single multi-component face.
+        edge_map: dict[tuple[int, int], list[int]] = {}
+        for local_i, tri_idx in enumerate(tri_indices):
+            a, b, c = valid_triangles[tri_idx]
+            for u, v in ((a, b), (b, c), (c, a)):
+                key = (u, v) if u < v else (v, u)
+                edge_map.setdefault(key, []).append(local_i)
+        neighbors: list[set[int]] = [set() for _ in tri_indices]
+        for shared in edge_map.values():
+            if len(shared) >= 2:
+                for p in shared:
+                    for q in shared:
+                        if p != q:
+                            neighbors[p].add(q)
+        visited: set[int] = set()
+        for start in range(len(tri_indices)):
+            if start in visited:
+                continue
+            stack = [start]
+            visited.add(start)
+            comp: list[int] = []
+            while stack:
+                node = stack.pop()
+                comp.append(tri_indices[node])
+                for nxt in neighbors[node]:
+                    if nxt not in visited:
+                        visited.add(nxt)
+                        stack.append(nxt)
+            if len(comp) < 2:
+                return None
+            sub_group = FaceGroup(
+                face_id=group.face_id,
+                component_id=_next_component_id(group.component_id, suffix, counter),
+                triangles=tuple(valid_triangles[i] for i in comp),
+                provenance="record-subsplit",
+                stored_normal=group.stored_normal,
+                source_marker=group.source_marker,
+                source_offset=group.source_offset,
+                rgb=group.rgb,
+            )
+            suffix += 1
+            matched = match_decoded_bspline_group(
+                vertices,
+                sub_group,
+                (views[surf_idx][0],),
+                tol_mm=tol_mm,
+                dense_budget=dense_budget,
+            )
+            if matched is None:
+                return None
+            new_groups.append(sub_group)
+            new_surfaces.append(matched)
     return new_groups, new_surfaces
 
 

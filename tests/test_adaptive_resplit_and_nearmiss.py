@@ -286,3 +286,14 @@ def test_match_decoded_bspline_distinguishes_nearmiss_and_projection_miss(
     assert diag_recovered[0].classification == "projection_miss_recovered"
     assert diag_recovered[0].coarse_max_mm is not None and diag_recovered[0].coarse_max_mm > 1e-3
     assert diag_recovered[0].dense_max_mm is not None and diag_recovered[0].dense_max_mm <= 1e-3
+
+
+def test_emit_from_groups_defaults_adaptive_resplit_off() -> None:
+    """_emit_from_groups defaults to adaptive_resplit=False so primary roads stay unchanged."""
+    import inspect
+
+    from scripts.triage import exact_step_emitter as emitter
+
+    sig = inspect.signature(emitter._emit_from_groups)
+    assert sig.parameters["adaptive_resplit"].default is False
+

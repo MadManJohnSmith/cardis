@@ -110,28 +110,37 @@ def test_refinement_stall_exits_before_10_passes_and_uses_stored_curve(
     cyl, plane, chain, stored = _cylinder_plane_intersection_fixture()
     v_start, v_end = chain[0], chain[-1]
 
-    interpolate_calls = 0
+    main_loop_calls = 0
+    in_adaptive = False
+    in_fallback = False
+    stored_called = False
     real_interpolate = es._interpolate_spline
     real_surface_distance = es._surface_distance
-
-    def counting_interpolate(points, degree):
-        nonlocal interpolate_calls
-        interpolate_calls += 1
-        return real_interpolate(points, degree)
-
-    # Simulate a stalled residual during the initial refinement loop, then allow
-    # the stored-curve verification to measure true surface distance.
-    in_fallback = False
-
-    def stalling_distance(point, surface):
-        if not in_fallback and interpolate_calls <= 5:
-            return 0.05  # constant > tolerance -> triggers stall after 3 passes
-        return real_surface_distance(point, surface)
-
+    real_adaptive = es._adaptive_projected_spline
     real_stored_edge = es._stored_curve_edge
 
+    def counting_interpolate(points, degree):
+        nonlocal main_loop_calls
+        if not in_adaptive and not in_fallback:
+            main_loop_calls += 1
+        return real_interpolate(points, degree)
+
+    def stalling_distance(point, surface):
+        if not in_fallback:
+            return 0.05  # constant > tolerance -> triggers stall after 4 passes
+        return real_surface_distance(point, surface)
+
+    def wrapped_adaptive(*args, **kwargs):
+        nonlocal in_adaptive
+        in_adaptive = True
+        try:
+            return real_adaptive(*args, **kwargs)
+        finally:
+            in_adaptive = False
+
     def wrapped_stored_edge(*args, **kwargs):
-        nonlocal in_fallback
+        nonlocal in_fallback, stored_called
+        stored_called = True
         in_fallback = True
         try:
             return real_stored_edge(*args, **kwargs)
@@ -140,6 +149,7 @@ def test_refinement_stall_exits_before_10_passes_and_uses_stored_curve(
 
     monkeypatch.setattr(es, "_interpolate_spline", counting_interpolate)
     monkeypatch.setattr(es, "_surface_distance", stalling_distance)
+    monkeypatch.setattr(es, "_adaptive_projected_spline", wrapped_adaptive)
     monkeypatch.setattr(es, "_stored_curve_edge", wrapped_stored_edge)
 
     recovered = es._interpolating_curve_impl(
@@ -153,8 +163,63 @@ def test_refinement_stall_exits_before_10_passes_and_uses_stored_curve(
     )
     assert recovered.kind == "B_SPLINE"
     assert recovered.max_deviation_mm <= 1e-4
-    # Must exit well before 10 refinement passes (3 refinement passes + 1 stored-curve fit = 4).
-    assert interpolate_calls < 6
+    assert stored_called
+    # Must exit well before 10 refinement passes (initial pass + 3 stalled passes = 4).
+    assert main_loop_calls < 6
+
+
+def test_adaptive_projected_spline_runs_before_stored_curve_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When legacy refinement fails, _adaptive_projected_spline is tried before _stored_curve_edge."""
+    cyl, plane, chain, stored = _cylinder_plane_intersection_fixture()
+    v_start, v_end = chain[0], chain[-1]
+    order: list[str] = []
+
+    real_adaptive = es._adaptive_projected_spline
+    real_stored = es._stored_curve_edge
+
+    def spy_adaptive(*args, **kwargs):
+        order.append("adaptive")
+        return real_adaptive(*args, **kwargs)
+
+    def spy_stored(*args, **kwargs):
+        order.append("stored")
+        return real_stored(*args, **kwargs)
+
+    # Force the main loop to hit the stall guard while adaptive still sees true distances.
+    in_adaptive = False
+    real_surface_distance = es._surface_distance
+
+    def main_only_stall(point, surface):
+        if not in_adaptive:
+            return 0.05
+        return real_surface_distance(point, surface)
+
+    def wrapped_adaptive(*args, **kwargs):
+        nonlocal in_adaptive
+        in_adaptive = True
+        try:
+            return spy_adaptive(*args, **kwargs)
+        finally:
+            in_adaptive = False
+
+    monkeypatch.setattr(es, "_surface_distance", main_only_stall)
+    monkeypatch.setattr(es, "_adaptive_projected_spline", wrapped_adaptive)
+    monkeypatch.setattr(es, "_stored_curve_edge", spy_stored)
+
+    recovered = es._interpolating_curve_impl(
+        cyl,
+        plane,
+        chain,
+        v_start,
+        v_end,
+        tolerance=1e-4,
+        stored_curves=(stored,),
+    )
+    assert recovered.kind == "B_SPLINE"
+    assert recovered.max_deviation_mm <= 1e-4
+    assert order == ["adaptive"]
 
 
 def test_stored_curve_fallback_fails_closed_on_off_surface_curve(
