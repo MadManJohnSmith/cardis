@@ -310,8 +310,10 @@ def _short_line(tail: bytes, extent: tuple[float, ...] | None) -> bytes | None:
     line goes from end to end of the surface and starts in the middle; bits 4
     and 5 are for the low and the high end of the other parameter.
     """
+    if not tail or (len(tail) - 1) % 8 != 0:
+        return None
     flags, kind = tail[0], tail[0] & 3
-    left = list(struct.unpack_from(f"<{len(tail) // 8}d", tail, 1))[::-1]
+    left = list(struct.unpack_from(f"<{(len(tail) - 1) // 8}d", tail, 1))[::-1]
     if kind == 3 or flags & (4 if kind == 0 else 0x1C) and extent is None:
         return None
     ends = extent or (0.0,) * 4
@@ -716,7 +718,10 @@ def _limit(records: Records, place: int, high: bool) -> float | None:
     """
     record_class, payload = records.get(place, (0, b""))
     if record_class == _CURVE:
-        forms, end = references(payload)
+        named = references(payload)
+        if named is None:
+            return None
+        forms, end = named
         if len(forms) == 1:
             return _limit(records, forms[0], high)
         if len(payload) < end + 19:
@@ -726,13 +731,20 @@ def _limit(records: Records, place: int, high: bool) -> float | None:
         return None
     at = _LIMITS[record_class]
     named = references(payload)
+    if named is None:
+        return None
     begin = at + (len(payload) if at < 0 else named[1])
-    if begin + 16 > len(payload):
+    if begin < 0 or begin + 16 > len(payload):
         return None
     value = struct.unpack_from("<2d", payload, begin)[high]
     if record_class == 0xA0:
+        if named[1] + 20 > len(payload):
+            return None
         base = struct.unpack_from("<i", payload, named[1] + 16)[0]
-        value -= struct.unpack_from("<d", payload, named[1] + 20 + 8 * base)[0]
+        knot_off = named[1] + 20 + 8 * base
+        if knot_off < 0 or knot_off + 8 > len(payload):
+            return None
+        value -= struct.unpack_from("<d", payload, knot_off)[0]
     return value
 
 
@@ -872,7 +884,13 @@ def read_framed_records(data) -> Records:
                 if record_class == _LINE:
                     lines.append(place + shift)
     for place in lines:
-        (surface, *_rest), tail = short.pop(place)
+        entry = short.pop(place, None)
+        if entry is None:
+            continue
+        ids, tail = entry
+        if not ids:
+            continue
+        surface = ids[0]
         line = _short_line(tail, _extent(records, surface))
         if line is not None:
             records[place] = E5_CLASS[_LINE], _named((surface,)) + line
