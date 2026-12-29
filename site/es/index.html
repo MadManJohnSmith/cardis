@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CARDIS: abre archivos CATIA V5 sin CATIA</title>
-<meta name="cardis:translation-of" content="index.html b6a9c25b3475abaf">
+<meta name="cardis:translation-of" content="index.html 940db4b8261f06c0">
 <meta name="description" content="CARDIS lee archivos CATIA V5 .CATPart y .CATProduct sin CATIA. Ve piezas y ensambles en 3D en tu navegador, revisa sus detalles o exporta mallas. Libre y de código abierto.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -170,7 +170,7 @@
     <div class="split">
       <div>
         <p class="section-sub">El <a href="viewer.html">visor</a> no necesita instalación. Las herramientas necesitan Python 3.11 o más reciente. El <a href="https://github.com/MadManJohnSmith/cardis">código fuente</a> está en GitHub.</p>
-        <div class="codebox"><button class="copy" type="button">Copiar</button><pre class="code"><span class="p">$ </span><span class="cmd">pip install cardis</span>
+        <div class="codebox"><button class="copy" type="button">Copiar</button><pre class="code" tabindex="0" role="region" aria-label="Ejemplo de uso en la línea de comandos"><span class="p">$ </span><span class="cmd">pip install cardis</span>
 <span class="p">$ </span><span class="cmd">cardis-inspect model.CATPart</span>              <span class="c"># detalles del archivo</span>
 <span class="p">$ </span><span class="cmd">cardis-export model.CATPart -o mesh.ply</span>   <span class="c"># malla 3D + reporte</span>
 <span class="p">$ </span><span class="cmd">cardis-diff A.CATPart B.CATPart --json</span>    <span class="c"># qué cambió</span></pre></div>
@@ -204,31 +204,35 @@
     <p class="more"><a href="results.html#known-gaps-in-detail">Cada limitación en detalle, con su evidencia (en inglés) &rarr;</a></p>
   </section>
 
-  <section class="hide-sm" aria-labelledby="next">
-    <h2 class="section" id="next">Hacia dónde va.</h2>
-    <div class="road">
-      <div><h3>Lo siguiente</h3><p>Mallas para más piezas, más sólidos exactos y superficies que coincidan con las de CATIA en el modelo de referencia.</p></div>
-      <div><h3>Después</h3><p>Una herramienta que pueda comparar, editar y crear archivos CATIA. Comparar ya funciona; escribir archivos que CATIA acepte, todavía no.</p></div>
-      <div><h3>Más cobertura</h3><p>Más archivos de prueba públicos y versiones más nuevas de CATIA.</p></div>
-    </div>
-    <p class="more"><a href="../docs.html#roadmap">Plan completo y estado (en inglés) &rarr;</a></p>
+  <section aria-labelledby="next">
+    <details class="sm-disclosure" open>
+      <summary><h2 class="section" id="next">Hacia dónde va.</h2></summary>
+      <div class="road">
+        <div><h3>Lo siguiente</h3><p>Mallas para más piezas, más sólidos exactos y superficies que coincidan con las de CATIA en el modelo de referencia.</p></div>
+        <div><h3>Después</h3><p>Una herramienta que pueda comparar, editar y crear archivos CATIA. Comparar ya funciona; escribir archivos que CATIA acepte, todavía no.</p></div>
+        <div><h3>Más cobertura</h3><p>Más archivos de prueba públicos y versiones más nuevas de CATIA.</p></div>
+      </div>
+      <p class="more"><a href="../docs.html#roadmap">Plan completo y estado (en inglés) &rarr;</a></p>
+    </details>
   </section>
 
-  <section class="hide-sm" aria-labelledby="all">
-    <h2 class="section" id="all">Todo lo que hay en este sitio.</h2>
-    <p class="section-sub">Cada página se arma con lo que guarda el repositorio: la salida real del decodificador, la documentación y la evidencia. Por ahora, solo la portada y los resultados están en español.</p>
-    <div class="explore">
-      <a href="viewer.html"><h3>Visor 3D</h3><p>Piezas y ensambles en tu navegador.</p></a>
-      <a href="viewer.html?flatAssembly=../viewer/assets/s42/assembly.json"><h3>Demo del submarino</h3><p>756 mallas de piezas únicas del TR-1700 S42.</p></a>
-      <a href="results.html"><h3>Resultados</h3><p>Cada cifra, con la medición que la respalda.</p></a>
-      <a href="../exact-step.html"><h3>Avance de STEP exacto</h3><p>La investigación hacia sólidos CAD exactos.</p></a>
-      <a href="../docs.html#architecture"><h3>Cómo está hecho</h3><p>El lector en Python, el port a Rust y las reglas detrás de cada cifra.</p></a>
-      <a href="../docs.html#format/README"><h3>Formato de archivo</h3><p>La estructura de CATIA V5 tal como se ha descifrado hasta ahora.</p></a>
-      <a href="../gallery.html"><h3>Galería de exportaciones</h3><p>Exportaciones reales, en 3D, con su reporte.</p></a>
-      <a href="../evidence.html"><h3>Evidencia</h3><p>Los datos detrás de cada afirmación, con búsqueda.</p></a>
-      <a href="../grind.html"><h3>Registro de progreso</h3><p>Cada paso del trabajo de decodificación y la gráfica de avance.</p></a>
-      <a href="../docs.html#roadmap"><h3>Hoja de ruta</h3><p>Fases, estado y el plan a largo plazo.</p></a>
-    </div>
+  <section aria-labelledby="all">
+    <details class="sm-disclosure" open>
+      <summary><h2 class="section" id="all">Todo lo que hay en este sitio.</h2></summary>
+      <p class="section-sub">Cada página se arma con lo que guarda el repositorio: la salida real del decodificador, la documentación y la evidencia. Por ahora, solo la portada y los resultados están en español.</p>
+      <div class="explore">
+        <a href="viewer.html"><h3>Visor 3D</h3><p>Piezas y ensambles en tu navegador.</p></a>
+        <a href="viewer.html?flatAssembly=../viewer/assets/s42/assembly.json"><h3>Demo del submarino</h3><p>756 mallas de piezas únicas del TR-1700 S42.</p></a>
+        <a href="results.html"><h3>Resultados</h3><p>Cada cifra, con la medición que la respalda.</p></a>
+        <a href="../exact-step.html"><h3>Avance de STEP exacto</h3><p>La investigación hacia sólidos CAD exactos.</p></a>
+        <a href="../docs.html#architecture"><h3>Cómo está hecho</h3><p>El lector en Python, el port a Rust y las reglas detrás de cada cifra.</p></a>
+        <a href="../docs.html#format/README"><h3>Formato de archivo</h3><p>La estructura de CATIA V5 tal como se ha descifrado hasta ahora.</p></a>
+        <a href="../gallery.html"><h3>Galería de exportaciones</h3><p>Exportaciones reales, en 3D, con su reporte.</p></a>
+        <a href="../evidence.html"><h3>Evidencia</h3><p>Los datos detrás de cada afirmación, con búsqueda.</p></a>
+        <a href="../grind.html"><h3>Registro de progreso</h3><p>Cada paso del trabajo de decodificación y la gráfica de avance.</p></a>
+        <a href="../docs.html#roadmap"><h3>Hoja de ruta</h3><p>Fases, estado y el plan a largo plazo.</p></a>
+      </div>
+    </details>
   </section>
 
   <div class="band">
