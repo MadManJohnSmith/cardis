@@ -816,6 +816,66 @@ def basis_values(t: float, knots, degree: int, count: int) -> list[float]:
     return current[:count]
 
 
+def _basis_slice(
+    t: float, knots, degree: int, count: int
+) -> tuple[tuple[int, float], ...]:
+    """Compact non-zero ``(index, value)`` basis entries in ascending order."""
+    return tuple(
+        (i, w)
+        for i, w in enumerate(basis_values(t, knots, degree, count))
+        if w != 0.0
+    )
+
+
+def _evaluate_basis(
+    poles: list[list[tuple[float, float, float]]],
+    bu: tuple[tuple[int, float], ...],
+    bv: tuple[tuple[int, float], ...],
+    weights=None,
+) -> tuple[float, float, float]:
+    """Evaluate the surface from precomputed non-zero 1D basis slices.
+
+    Preserves the exact ``f64`` multiplication and summation order of
+    :func:`evaluate`, including the ``weight == 0.0`` guard and the
+    rational ``total == 0.0`` check.
+    """
+    if weights is None:
+        out0 = 0.0
+        out1 = 0.0
+        out2 = 0.0
+        for i, wi in bu:
+            row = poles[i]
+            for j, wj in bv:
+                weight = wi * wj
+                if weight == 0.0:
+                    continue
+                point = row[j]
+                out0 += weight * point[0]
+                out1 += weight * point[1]
+                out2 += weight * point[2]
+        return (out0, out1, out2)
+    out0 = 0.0
+    out1 = 0.0
+    out2 = 0.0
+    total = 0.0
+    for i, wi in bu:
+        row = poles[i]
+        wrow = weights[i]
+        for j, wj in bv:
+            weight = wi * wj
+            if weight == 0.0:
+                continue
+            value = weight * wrow[j]
+            point = row[j]
+            out0 += value * point[0]
+            out1 += value * point[1]
+            out2 += value * point[2]
+            total += value
+    if total == 0.0:
+        raise ZeroDivisionError("rational surface weight sum vanished")
+    return (out0 / total, out1 / total, out2 / total)
+
+
 def evaluate(
     poles: list[list[tuple[float, float, float]]],
     knots_u,
@@ -834,43 +894,9 @@ def evaluate(
     """
     nu = len(poles)
     nv = len(poles[0])
-    bu = basis_values(u, knots_u, degree_u, nu)
-    bv = basis_values(v, knots_v, degree_v, nv)
-    if weights is None:
-        out = [0.0, 0.0, 0.0]
-        for i, wi in enumerate(bu):
-            if wi == 0.0:
-                continue
-            row = poles[i]
-            for j, wj in enumerate(bv):
-                weight = wi * wj
-                if weight == 0.0:
-                    continue
-                point = row[j]
-                out[0] += weight * point[0]
-                out[1] += weight * point[1]
-                out[2] += weight * point[2]
-        return (out[0], out[1], out[2])
-    out = [0.0, 0.0, 0.0]
-    total = 0.0
-    for i, wi in enumerate(bu):
-        if wi == 0.0:
-            continue
-        row = poles[i]
-        wrow = weights[i]
-        for j, wj in enumerate(bv):
-            weight = wi * wj
-            if weight == 0.0:
-                continue
-            value = weight * wrow[j]
-            point = row[j]
-            out[0] += value * point[0]
-            out[1] += value * point[1]
-            out[2] += value * point[2]
-            total += value
-    if total == 0.0:
-        raise ZeroDivisionError("rational surface weight sum vanished")
-    return (out[0] / total, out[1] / total, out[2] / total)
+    bu = _basis_slice(u, knots_u, degree_u, nu)
+    bv = _basis_slice(v, knots_v, degree_v, nv)
+    return _evaluate_basis(poles, bu, bv, weights)
 
 
 def pole_data(data, head: SurfaceHead):
@@ -1097,21 +1123,13 @@ def assess(head: SurfaceHead, poles, weights=None) -> SurfaceAssessment:
     steps = NORMAL_STEPS
     us = [u0 + (u1 - u0) * a / steps for a in range(steps + 1)]
     vs = [v0 + (v1 - v0) * b / steps for b in range(steps + 1)]
+    nu = len(poles)
+    nv = len(poles[0])
+    bu_list = [_basis_slice(u, knots_u, head.degree_u, nu) for u in us]
+    bv_list = [_basis_slice(v, knots_v, head.degree_v, nv) for v in vs]
     grid = [
-        [
-            evaluate(
-                poles,
-                knots_u,
-                knots_v,
-                u,
-                v,
-                head.degree_u,
-                head.degree_v,
-                weights,
-            )
-            for v in vs
-        ]
-        for u in us
+        [_evaluate_basis(poles, bu, bv, weights) for bv in bv_list]
+        for bu in bu_list
     ]
     box = _bbox([p for row in poles for p in row])
     diagonal = _diagonal(box) or 1.0
@@ -1239,32 +1257,55 @@ def tessellate(
     tolerance = tolerance_factor * diagonal
     counts_u = [INITIAL_STEPS] * (len(distinct_u) - 1)
     counts_v = [INITIAL_STEPS] * (len(distinct_v) - 1)
+    nu = len(poles)
+    nv = len(poles[0])
+    basis_u_cache: dict[float, tuple[tuple[int, float], ...]] = {}
+    basis_v_cache: dict[float, tuple[tuple[int, float], ...]] = {}
+    point_cache: dict[tuple[float, float], tuple[float, float, float]] = {}
+
+    def _basis_u(u: float) -> tuple[tuple[int, float], ...]:
+        cached = basis_u_cache.get(u)
+        if cached is None:
+            cached = _basis_slice(u, knots_u, head.degree_u, nu)
+            basis_u_cache[u] = cached
+        return cached
+
+    def _basis_v(v: float) -> tuple[tuple[int, float], ...]:
+        cached = basis_v_cache.get(v)
+        if cached is None:
+            cached = _basis_slice(v, knots_v, head.degree_v, nv)
+            basis_v_cache[v] = cached
+        return cached
+
     best = None
     for _ in range(MAX_ROUNDS):
         us, span_u = _sample_axis(distinct_u, counts_u)
         vs, span_v = _sample_axis(distinct_v, counts_v)
         if len(us) * len(vs) > MAX_GRID_POINTS:
             break
-        grid = [
-            [
-                evaluate(
-                    poles,
-                    knots_u,
-                    knots_v,
-                    u,
-                    v,
-                    head.degree_u,
-                    head.degree_v,
-                    weights,
-                )
-                for v in vs
-            ]
-            for u in us
-        ]
+        bu_grid = [_basis_u(u) for u in us]
+        bv_grid = [_basis_v(v) for v in vs]
+        grid: list[list[tuple[float, float, float]]] = []
+        for u, bu in zip(us, bu_grid):
+            row: list[tuple[float, float, float]] = []
+            for v, bv in zip(vs, bv_grid):
+                key = (u, v)
+                pt = point_cache.get(key)
+                if pt is None:
+                    pt = _evaluate_basis(poles, bu, bv, weights)
+                    point_cache[key] = pt
+                row.append(pt)
+            grid.append(row)
         best = (us, vs, grid)
         errors_u = [0.0] * len(counts_u)
         errors_v = [0.0] * len(counts_v)
+        mid_u = [(us[i] + us[i + 1]) / 2.0 for i in range(len(us) - 1)]
+        mid_v = [(vs[j] + vs[j + 1]) / 2.0 for j in range(len(vs) - 1)]
+        bu_mid = [_basis_u(u) for u in mid_u]
+        bv_mid = [_basis_v(v) for v in mid_v]
         for i in range(len(us) - 1):
+            mu = mid_u[i]
+            bu = bu_mid[i]
             for j in range(len(vs) - 1):
                 p00, p10 = grid[i][j], grid[i + 1][j]
                 p01, p11 = grid[i][j + 1], grid[i + 1][j + 1]
@@ -1273,16 +1314,12 @@ def tessellate(
                     (p00[1] + p10[1] + p01[1] + p11[1]) / 4.0,
                     (p00[2] + p10[2] + p01[2] + p11[2]) / 4.0,
                 )
-                centre = evaluate(
-                    poles,
-                    knots_u,
-                    knots_v,
-                    (us[i] + us[i + 1]) / 2.0,
-                    (vs[j] + vs[j + 1]) / 2.0,
-                    head.degree_u,
-                    head.degree_v,
-                    weights,
-                )
+                mv = mid_v[j]
+                key = (mu, mv)
+                centre = point_cache.get(key)
+                if centre is None:
+                    centre = _evaluate_basis(poles, bu, bv_mid[j], weights)
+                    point_cache[key] = centre
                 deviation = _distance(centre, middle)
                 if deviation > errors_u[span_u[i]]:
                     errors_u[span_u[i]] = deviation

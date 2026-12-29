@@ -81,6 +81,7 @@ from catpart.brep.exact_solid import (
     _shell_contains,
 )
 from catpart.brep.exact_types import FaceGroup
+from catpart.geometry.mesh import DisjointSet, edge_key, signed_volume
 
 __all__ = [
     "PlanarCap",
@@ -111,27 +112,8 @@ _MIN_CAP_VOLUME_RATIO = 1e-6
 
 
 # ---------------------------------------------------------------------------
-# Small topology helpers (duplicated on purpose: boundary_weld's helpers are
-# private and its contract is the atom this module orchestrates)
+# Small topology helpers
 # ---------------------------------------------------------------------------
-
-
-def _edge(a: int, b: int) -> Edge:
-    return (a, b) if a <= b else (b, a)
-
-
-def _signed_volume(
-    vertices: Sequence[Point], triangles: Sequence[Triangle]
-) -> float:
-    total = 0.0
-    for a, b, c in triangles:
-        pa, pb, pc = vertices[a], vertices[b], vertices[c]
-        total += (
-            pa[0] * (pb[1] * pc[2] - pb[2] * pc[1])
-            + pa[1] * (pb[2] * pc[0] - pb[0] * pc[2])
-            + pa[2] * (pb[0] * pc[1] - pb[1] * pc[0])
-        )
-    return total / 6.0
 
 
 def _area(vertices: Sequence[Point], triangles: Sequence[Triangle]) -> float:
@@ -195,30 +177,18 @@ def _components(
     """Edge-connected triangle components (triangle positions)."""
     if not flat:
         return []
-    parent = list(range(len(flat)))
-
-    def find(item: int) -> int:
-        while parent[item] != item:
-            parent[item] = parent[parent[item]]
-            item = parent[item]
-        return item
-
-    def union(left: int, right: int) -> None:
-        left_root, right_root = find(left), find(right)
-        if left_root != right_root:
-            parent[right_root] = left_root
-
+    disjoint = DisjointSet(len(flat))
     owner: dict[Edge, int] = {}
     for index, (_group, (a, b, c)) in enumerate(flat):
-        for edge in (_edge(a, b), _edge(b, c), _edge(c, a)):
+        for edge in (edge_key(a, b), edge_key(b, c), edge_key(c, a)):
             first = owner.get(edge)
             if first is None:
                 owner[edge] = index
             else:
-                union(first, index)
+                disjoint.union(first, index)
     members: dict[int, list[int]] = defaultdict(list)
     for index in range(len(flat)):
-        members[find(index)].append(index)
+        members[disjoint.find(index)].append(index)
     return sorted(members.values(), key=lambda items: items[0])
 
 
@@ -275,7 +245,7 @@ def _component_reports(
                 non_manifold_edges=non_manifold[slot],
                 oriented=not orientation_conflict[slot],
                 closed=boundary[slot] == 0 and non_manifold[slot] == 0,
-                signed_volume=_signed_volume(vertices, triangles),
+                signed_volume=signed_volume(vertices, triangles),
                 area=_area(vertices, triangles),
             )
         )
@@ -638,8 +608,8 @@ def _resolve_t_junctions(
                     delta[key] = delta.get(key, 0) + change
         after_boundary = boundary_count
         after_non_manifold = non_manifold_count
-        for edge_key, change in delta.items():
-            before_value = counts.get(edge_key, 0)
+        for key, change in delta.items():
+            before_value = counts.get(key, 0)
             after_value = before_value + change
             if before_value == 1:
                 after_boundary -= 1
@@ -659,8 +629,8 @@ def _resolve_t_junctions(
             group_index = flat[position][0]
             flat[position] = (group_index, first)
             flat.insert(position + 1, (group_index, second))
-        for edge_key, change in delta.items():
-            counts[edge_key] = counts.get(edge_key, 0) + change
+        for key, change in delta.items():
+            counts[key] = counts.get(key, 0) + change
         boundary_count = after_boundary
         non_manifold_count = after_non_manifold
         splits += 1
@@ -940,9 +910,9 @@ def _directed_boundary(
         position, _sign = signs[0]
         a, b, c = flat[position][1]
         pairs = {
-            _edge(a, b): (a, b),
-            _edge(b, c): (b, c),
-            _edge(c, a): (c, a),
+            edge_key(a, b): (a, b),
+            edge_key(b, c): (b, c),
+            edge_key(c, a): (c, a),
         }
         start, end = pairs[edge]
         directed.append((start, end))
@@ -1418,7 +1388,7 @@ def _pierced_cap(
 ) -> bool:
     """True when an edge of ``groups`` crosses the inside of one of the caps."""
     edges = {
-        _edge(a, b)
+        edge_key(a, b)
         for _group, triangle in _flat_triangles(groups)
         for a, b in zip(triangle, (*triangle[1:], triangle[0]))
     }
@@ -1533,7 +1503,7 @@ def _cap_open_components(
             )
             triangulation = _triangulate_polygon(
                 projected,
-                lambda i, j: _edge(polygon[i], polygon[j]) in uses,
+                lambda i, j: edge_key(polygon[i], polygon[j]) in uses,
             )
             if triangulation is None:
                 valid = False
@@ -1560,13 +1530,13 @@ def _cap_open_components(
         capped_uses: dict[Edge, list[int]] = defaultdict(list)
         for a, b, c in capped:
             for start, end in ((a, b), (b, c), (c, a)):
-                capped_uses[_edge(start, end)].append(1 if start < end else -1)
+                capped_uses[edge_key(start, end)].append(1 if start < end else -1)
         if any(
             len(signs) != 2 or signs[0] == signs[1]
             for signs in capped_uses.values()
         ):
             continue
-        volume = _signed_volume(vertices, capped)
+        volume = signed_volume(vertices, capped)
         volume_eps = 1e-9 * max(1.0, diagonal) ** 3
         if abs(volume) <= volume_eps:
             continue
