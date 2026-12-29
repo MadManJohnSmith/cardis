@@ -177,7 +177,7 @@
     trAttrs(node);
     for (var c = node.firstChild; c; c = c.nextSibling) walk(c);
   }
-  var root = document.getElementById("main") || document.querySelector(".viewer-grid") || document.body;
+  var root = document.querySelector("#main") || document.querySelector(".viewer-grid") || document.body;
   walk(root);
   new MutationObserver(function (list) {
     list.forEach(function (m) {
