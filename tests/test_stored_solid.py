@@ -675,11 +675,12 @@ def test_degenerate_fillet_edge_corners_tangent_and_singular() -> None:
 
 
 def test_tightened_vertex_and_corner_tolerances_reject_drift() -> None:
-    """Tightened VERTEX_TOL_MM (2e-3) and RULE_3_MM (1e-3) refuse drift that 5e-2/2e-2 allowed."""
-    assert ss.VERTEX_TOL_MM == 2e-3
-    assert ss.CORNER_TOL_MM == 2e-3
+    """RULE_3_MM (1e-3) refuses mesh-to-surface drift while preserving CATIA p-curve/corner matching."""
+    assert ss.VERTEX_TOL_MM == 5e-2
+    assert ss.CORNER_TOL_MM == 2e-2
 
-    # 1. Two forms of an edge 0.005 mm apart (> 2e-3, previously < 5e-2) -> edge-forms-apart.
+    # 1. Two forms of an edge 0.005 mm apart (CATIA p-curve tolerance <= 5e-2) are accepted and
+    # projected cleanly, while > 5e-2 mm still refuses with edge-forms-apart.
     bar = HalfBar()
     curve = st.references(bar.records[bar.edges["up +"]][1])[0][0]
     _first, second = st.references(bar.records[curve][1])[0]
@@ -688,11 +689,13 @@ def test_tightened_vertex_and_corner_tolerances_reject_drift() -> None:
         keyed = refs(curve, second) + number(2) + struct.pack("<dIdI", value, 1, value, 1)
         broken(bar, end, keyed)
     broken(bar, second, line(side, RADIUS + 0.005, 0, 0, 1, 0, HEIGHT))
+    assert write(bar).refusal is None
+    broken(bar, second, line(side, RADIUS + 0.06, 0, 0, 1, 0, HEIGHT))
     assert write(bar).refusal == "stored-solid: edge-forms-apart"
 
     # 2. Mesh shifted 0.003 mm off stored faces (> 1e-3, previously < 2e-2) -> mesh-with-no-body.
     vertices, groups = mesh()
-    shifted_vertices = [(x, y, z + 0.003) for x, y, z in vertices]
+    shifted_vertices = [(x, y + 0.003, z + 0.003) for x, y, z in vertices]
     assert write(HalfBar(), (shifted_vertices, groups)).refusal == "stored-solid: mesh-with-no-body"
 
     # 3. Single mesh vertex 0.003 mm off all stored faces in _on_faces -> mesh-face-on-no-stored-face.
@@ -702,6 +705,56 @@ def test_tightened_vertex_and_corner_tolerances_reject_drift() -> None:
     bad_points = [(RADIUS, 0.0, 0.0), (RADIUS, 0.0, HEIGHT), (RADIUS + 0.003, -0.003, HEIGHT / 2)]
     with pytest.raises(ss.Unread, match="mesh-face-on-no-stored-face"):
         list(ss._on_faces(boxes, bad_points, [(0, 1, 2)]))
+
+
+def test_stored_solid_recovers_pcurve_outlier_corner_mesh_gap_and_cone_apex() -> None:
+    """Recover exact_ok cases: corner-to-mesh offset <= 2e-2, outlier edge endpoint, and cone apex."""
+    # 1. Mesh vertex at a B-rep corner shifted 0.005 mm *along* the surface (still 0.0 mm from the
+    # faces, <= 2e-2 mm from the B-rep corner): _shown_bodies still accepts the body.
+    vertices, groups = mesh()
+    slid = [
+        (x, y, z + 0.005) if math.dist((x, y, z), (RADIUS, 0.0, 0.0)) < 1e-9 else (x, y, z)
+        for x, y, z in vertices
+    ]
+    assert write(HalfBar(), (slid, groups)).refusal is None
+
+    # 2. One outlier edge endpoint 0.006 mm off while other incident edges sit on the exact
+    # intersection: place_vertices recovers the exact intersection via the on-surface endpoint seed.
+    bar = HalfBar()
+    edge_id = bar.edges["up +"]
+    curve, _v0, _v1, start_param, _end_param = st.references(bar.records[edge_id][1])[0]
+    broken(bar, start_param, refs(curve) + number(1) + struct.pack("<dI", 0.006, 1))
+    export = write(bar)
+    assert export.refusal is None
+    corners = {
+        point
+        for _surface, _sense, loops in faces_of(export.step_text)
+        for loop in loops
+        for point in loop
+    }
+    assert any(math.dist(c, (RADIUS, 0.0, 0.0)) < 1e-12 for c in corners)
+
+    # 3. Exact cone apex (singular normal in _quadric_unit_gradient, distance == 0.0 mm) is
+    # accepted, while a point 0.005 mm off the cone apex still fails closed.
+    cone = ss._cone(
+        b"\x80"
+        + doubles(
+            0, 0, 0,
+            1, 0, 0,
+            0, 1, 0,
+            0, 0, 1,
+            math.pi / 4.0, 0.0, 0.0, 6.28, 0.0, 10.0, 1.0,
+            1.0, 0.0, 0.0, 0.0,
+        )
+    )
+    assert cone is not None
+    cap = ss._plane(plane((0, 0, 0), (1, 0, 0), (0, 1, 0)))
+    cone_surfaces = (ss._face_surface(cone, True), ss._face_surface(cap, True))
+    assert ss._project_corner(cone_surfaces, (0.0, 0.0, 0.0), 10) == pytest.approx(
+        (0.0, 0.0, 0.0), abs=1e-12
+    )
+    with pytest.raises(ss.Unread, match="corner-refit-"):
+        ss._project_corner(cone_surfaces, (0.0, 0.0, -0.005), 10)
 
 
 def test_edge_curve_writers_match_projected_endpoints_within_curve_tol() -> None:

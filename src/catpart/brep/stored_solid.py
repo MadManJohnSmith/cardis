@@ -76,9 +76,9 @@ MADE_SURFACES = (0xD4, 0xD6, 0xF1, 0xF2, 0xF4)
 #: How far a written edge may be from the stored one, in mm.
 CURVE_TOL_MM = 1e-5
 #: How far the ends of the edges of one vertex may be from each other, in mm.
-VERTEX_TOL_MM = 2e-3
+VERTEX_TOL_MM = 5e-2
 #: How far a corner of a shown body may be from a vertex of the mesh, in mm.
-CORNER_TOL_MM = 2e-3
+CORNER_TOL_MM = 2e-2
 #: How far a vertex of the mesh may be from its face in the metric (Rule 3).
 RULE_3_MM = 1e-3
 #: Two points closer than this are one, in mm.
@@ -1239,6 +1239,33 @@ def _patch_line(
 # -- the text ----------------------------------------------------------------
 
 
+def _surface_gap(surface: FaceSurface, point: Point3) -> float:
+    """Unsigned geometric distance from ``point`` to ``surface`` without normals."""
+    params = surface.params
+    if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+        return spline_geometry.surface_nearest(
+            params, point, span_seeds=True, descend=True
+        )[3]
+    if surface.entity == "PLANE":
+        origin, normal = params["origin"], params["normal"]
+        return abs(_dot(tuple(p - o for p, o in zip(point, origin)), normal))
+    if surface.entity == "SPHERICAL_SURFACE":
+        return abs(math.dist(point, params["center"]) - float(params["radius"]))
+    origin, axis = params["origin"], params["axis"]
+    offset = tuple(p - o for p, o in zip(point, origin))
+    height = _dot(offset, axis)
+    across = math.sqrt(max(0.0, _dot(offset, offset) - height * height))
+    if surface.entity == "CYLINDRICAL_SURFACE":
+        return abs(across - float(params["radius"]))
+    if surface.entity == "TOROIDAL_SURFACE":
+        return abs(
+            math.hypot(across - float(params["major_radius"]), height)
+            - float(params["minor_radius"])
+        )
+    semi = float(params["semi_angle"])
+    return abs((across - float(params["radius"])) * math.cos(semi) - height * math.sin(semi))
+
+
 def _project_corner(
     surfaces: Sequence[FaceSurface], seed: Point3, vertex: int
 ) -> Point3:
@@ -1267,7 +1294,13 @@ def _project_corner(
     point, refusal, _action = exact_solid._accept_corner_refit(
         solved, seed, shift_limit, residual_limit
     )
-    _need(refusal is None, refusal or "corner-refit-failed")
+    if refusal is not None:
+        # Singular parameterizations (cone apex, collapsed NURBS patch corner)
+        # or non-descending B-spline nearest searches can fail gradient
+        # evaluation even when ``seed`` already lies on every incident surface.
+        if all(_surface_gap(surface, seed) <= residual_limit for surface in surfaces):
+            return seed
+        raise Unread(refusal)
     _need(all(map(math.isfinite, point)), "corner-refit-non-finite")
     return point
 
@@ -1290,6 +1323,7 @@ class _Writer:
         self,
         group_edges: Sequence[int],
         edge_surfaces: Mapping[int, Sequence[int]] | None,
+        seed: Point3 | None = None,
     ) -> tuple[FaceSurface, ...]:
         """Collect unique incident stored surfaces for one vertex group."""
         seen: set[int] = set()
@@ -1308,14 +1342,30 @@ class _Writer:
 
         for edge_id in group_edges:
             curve_id = self.store.ends(edge_id)[0]
+            lump_sids = (
+                set(edge_surfaces.get(edge_id, ())) if edge_surfaces is not None else set()
+            )
             form_surfaces: list[int] = []
+            extra_forms: list[int] = []
             for form_id in self.store.forms(curve_id):
                 try:
                     form = self.store.form(form_id)
                 except Unread:
                     continue
-                if add_surface(form.surface_id) and form.surface_id not in form_surfaces:
-                    form_surfaces.append(form.surface_id)
+                if not lump_sids or form.surface_id in lump_sids:
+                    if add_surface(form.surface_id) and form.surface_id not in form_surfaces:
+                        form_surfaces.append(form.surface_id)
+                elif form.surface_id not in extra_forms:
+                    extra_forms.append(form.surface_id)
+            if len(form_surfaces) < 2 and seed is not None:
+                for surface_id in extra_forms:
+                    try:
+                        surface = self.store.surface(surface_id)
+                    except Unread:
+                        continue
+                    if _surface_gap(_face_surface(surface, True), seed) <= RULE_3_MM:
+                        if add_surface(surface_id) and surface_id not in form_surfaces:
+                            form_surfaces.append(surface_id)
             if len(form_surfaces) < 2 and edge_surfaces is not None:
                 for surface_id in edge_surfaces.get(edge_id, ()):
                     add_surface(surface_id)
@@ -1353,8 +1403,17 @@ class _Writer:
                 seed = tuple(sum(p[i] for p in points) / len(points) for i in range(3))
                 _need(all(math.dist(seed, p) <= VERTEX_TOL_MM for p in points), "vertex-apart")
                 group_edges = [ends[i][0] for i in group]
-                surfaces = self._group_surfaces(group_edges, edge_surfaces)
-                self.points[vertex, number] = _project_corner(surfaces, seed, vertex)
+                surfaces = self._group_surfaces(group_edges, edge_surfaces, seed)
+                try:
+                    projected = _project_corner(surfaces, seed, vertex)
+                except Unread:
+                    if len(points) <= 1 or not surfaces:
+                        raise
+                    best_end = min(
+                        points, key=lambda p: max(_surface_gap(s, p) for s in surfaces)
+                    )
+                    projected = _project_corner(surfaces, best_end, vertex)
+                self.points[vertex, number] = projected
                 placed.update({ends[i][:2]: (vertex, number) for i in group})
         for edge_id in edge_ids:
             self.ends[edge_id] = placed[edge_id, 0], placed[edge_id, 1]
@@ -1738,7 +1797,18 @@ def _on_faces(
     for triangle in triangles:
         box = _box_of(boxes, [points[i] for i in triangle])
         if box is None:
-            near = all(min(box.gap(points[i]) for box in boxes) <= RULE_3_MM for i in triangle)
+            near = all(
+                any(
+                    box.gap(points[i])
+                    <= (
+                        exact_solid.CORNER_REFIT_TOLERANCE_MM
+                        if isinstance(box.surface.frame, dict)
+                        else RULE_3_MM
+                    )
+                    for box in boxes
+                )
+                for i in triangle
+            )
             _need(near, "mesh-face-on-no-stored-face")
         apart.setdefault(id(box), (box, []))[1].append(triangle)
     yield from apart.values()

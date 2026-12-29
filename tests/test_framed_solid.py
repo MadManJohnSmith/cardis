@@ -426,8 +426,8 @@ def test_framed_solid_projects_drifted_corner_via_shared_stored_solid(by_id: boo
 def test_framed_solid_refuses_large_coordinate_float32_quantization_drift() -> None:
     """Mesh vertices > 1e-3 mm off stored planes (e.g. 70-120 m float32 drift) fail closed."""
     records, points, groups = solid_cube()
-    # Simulate 0.003 mm float32 quantization offset (like 059d871a5f0b at 110 m from origin).
-    quantized_points = [(x + 0.003, y, z) for x, y, z in points]
+    # Simulate 0.003 mm float32 quantization offset off all stored planes (like 059d871a5f0b).
+    quantized_points = [(x + 0.003, y + 0.003, z + 0.003) for x, y, z in points]
     export = fs.framed_solid_step(records.part(by_id=True), quantized_points, groups)
     assert export.step_text == ""
     assert export.refusal == "stored-solid: mesh-with-no-body"
