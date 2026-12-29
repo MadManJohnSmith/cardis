@@ -23,15 +23,20 @@ With either option, ``--json`` wraps the outputs as
 
 from __future__ import annotations
 
-import argparse
 import json
 import sys
 from pathlib import Path
 
+from catpart._cli_contract import (
+    ERROR_UNREADABLE,
+    InputValidationError,
+    build_parser,
+    emit_error,
+    validate_catia_file,
+)
 from catpart.diff.byte_attribution import ByteDiffAttribution, attribute_diff_regions
 from catpart.diff.sections import diff_sections, sections_text
 from catpart.diff.version_diff import diff_versions, summarize
-from catpart._prog import prog_name
 
 _TOP_ENTRIES = 5
 
@@ -73,9 +78,9 @@ def _attribution_text(attribution: ByteDiffAttribution) -> str:
 
 
 def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
-    resolved_prog = prog or prog_name("catpart-diff")
-    parser = argparse.ArgumentParser(
-        prog=resolved_prog,
+    parser = build_parser(
+        "catpart-diff",
+        prog=prog,
         description=(
             "Compare two CATIA V5 .CATPart/.CATProduct documents and emit a "
             "schema-versioned structured diff (version-diff-v1): features, "
@@ -106,10 +111,25 @@ def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     )
     args = parser.parse_args(argv)
     try:
+        validate_catia_file(args.a)
+        validate_catia_file(args.b)
         a_bytes = args.a.read_bytes()
         b_bytes = args.b.read_bytes()
+    except InputValidationError as exc:
+        emit_error(
+            parser.prog,
+            exc.detail,
+            error_class=exc.error_class,
+            json_mode=args.json,
+        )
+        return 1
     except OSError as exc:
-        print(f"{resolved_prog}: error: {exc}", file=sys.stderr)
+        emit_error(
+            parser.prog,
+            str(exc),
+            error_class=ERROR_UNREADABLE,
+            json_mode=args.json,
+        )
         return 1
     diff = diff_versions(a_bytes, b_bytes)
     attribution = (

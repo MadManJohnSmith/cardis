@@ -45,7 +45,7 @@ catpart-describe = "catpart.describe.cli:main"
 catpart-diff = "catpart.diff.__main__:main"
 
 [project.optional-dependencies]
-test = ["pytest>=8.0"]
+test = ["pytest>=8.0", "pytest-xdist>=3.5"]
 # Pinned exactly: ruff's rule set shifts between releases and lint
 # results must not drift between a dev machine and CI.
 lint = ["ruff==0.17.4"]
