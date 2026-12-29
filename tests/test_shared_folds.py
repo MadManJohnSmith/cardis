@@ -169,6 +169,7 @@ def test_extended_header_partial_salvage_around_contact_seam(marker, normal) -> 
     )
     assert degenerate == 0
     assert stats["extended_declined"] == 0
+    assert stats["extended_triangles_declined"] == 1
     assert stats["extended_triangles"] == 4
     assert triangles == [(0, 1, 2), (1, 0, 3), (1, 4, 5), (4, 5, 6)]
     assert stats["_tri_face_ids"] == [0, 0, 1, 1]
@@ -194,6 +195,7 @@ def test_extended_header_all_conflicting_record_stays_declined() -> None:
     )
     assert degenerate == 0
     assert stats["extended_declined"] == 1
+    assert "extended_triangles_declined" not in stats
     assert stats["extended_triangles"] == 2
     assert triangles == [(0, 1, 2), (1, 0, 3)]
     assert stats["_tri_face_ids"] == [0, 0]
@@ -232,6 +234,7 @@ def test_e0b_dup_pin_planar_shared_fold_and_partial_salvage() -> None:
     assert pin["loops"] == 1
     assert pin["refused"] == 0
     assert pin["degenerate"] == 0
+    assert pin["triangles_declined"] == 0
     assert placed == [(0, 2, 3), (2, 1, 4), (1, 0, 5)]
     assert placed_faces == [10, 10, 10]
     assert len(pin["triangles"]) == 2
@@ -252,6 +255,7 @@ def test_e0b_dup_pin_planar_shared_fold_and_partial_salvage() -> None:
     assert pin2["loops"] == 1
     assert pin2["refused"] == 0
     assert pin2["degenerate"] == 0
+    assert pin2["triangles_declined"] == 1
     assert pin2["triangles"] == [(0, 2, 7), (0, 7, 8)]
     assert pin2["tri_face_ids"] == [40, 40]
     assert max(edge_uses(base + pin2["triangles"]).values()) <= 2
@@ -264,6 +268,7 @@ def test_e0b_dup_pin_planar_shared_fold_and_partial_salvage() -> None:
     )
     assert pin3["loops"] == 0
     assert pin3["refused"] == 1
+    assert pin3["triangles_declined"] == 0
     assert pin3["triangles"] == []
     assert pin3["tri_face_ids"] == []
 
