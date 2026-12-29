@@ -728,3 +728,226 @@ def test_conic_pcurve_parameter_domain_is_nonnegative_for_seam_crossing_arcs(
     assert math.dist(eval_3d(t_first), p_neg) < 1e-12
     assert math.dist(eval_3d(t_last), p_pos) < 1e-12
 
+
+def test_pcurve_returns_none_when_out_of_tolerance_and_leaves_no_orphans() -> None:
+    """Pcurves still out of tolerance after refinement return None and emit no orphans."""
+    cyl = FaceSurface(
+        entity="CYLINDRICAL_SURFACE",
+        params={"origin": (0.0, 0.0, 0.0), "axis": (0.0, 0.0, 1.0), "radius": 5.0},
+        same_sense=True,
+        provenance="decoded",
+        rms_mm=0.0,
+        max_mm=0.0,
+    )
+    plane = FaceSurface(
+        entity="PLANE",
+        params={"origin": (0.0, 0.0, 0.0), "normal": (0.0, 0.0, 1.0)},
+        same_sense=True,
+        provenance="decoded",
+        rms_mm=0.0,
+        max_mm=0.0,
+    )
+    # 3D curve offset 1.0 mm off the cylinder (radius 6.0 instead of 5.0):
+    # exceeds RELAXED_SPLINE_TOLERANCE_MM on the cylinder, exact on the plane.
+    off_curve = es.EdgeCurveGeometry(
+        kind="CIRCLE",
+        start=(6.0, 0.0, 0.0),
+        end=(0.0, 6.0, 0.0),
+        closed=False,
+        same_sense=True,
+        center=(0.0, 0.0, 0.0),
+        axis=(0.0, 0.0, 1.0),
+        reference=(1.0, 0.0, 0.0),
+        semi_axis_1=6.0,
+        semi_axis_2=6.0,
+    )
+    cyl_frame = es._surface_frame(cyl)
+    plane_frame = es._surface_frame(plane)
+    assert es._fit_pcurve_2d(off_curve, cyl, cyl_frame) is None
+
+    writer = es._Writer()
+    assert es._emit_pcurve_2d_curve(writer, off_curve, cyl, cyl_frame) is None
+    assert writer.lines == []
+
+    # When one face fits (plane) and the other fails (cylinder), _emit_edge_curve
+    # must omit SURFACE_CURVE and leave no orphaned 2D B-spline entities in writer.
+    surf_a = es._emit_surface(writer, plane)
+    surf_b = es._emit_surface(writer, cyl)
+    v0 = writer.add("VERTEX_POINT", f"VERTEX_POINT('',{es._emit_point(writer, (6.0, 0.0, 0.0))})")
+    v1 = writer.add("VERTEX_POINT", f"VERTEX_POINT('',{es._emit_point(writer, (0.0, 6.0, 0.0))})")
+    edge = es.EdgeTopology(
+        index=0,
+        start=0,
+        end=1,
+        vertices=(0, 1),
+        faces=(0, 1),
+        line_start=0,
+        line_end=1,
+    )
+    # Force _needs_pcurves via ELLIPSE on cylinder with off-surface radius.
+    off_ellipse = es.EdgeCurveGeometry(
+        kind="ELLIPSE",
+        start=(6.0, 0.0, 0.0),
+        end=(0.0, 6.0, 0.0),
+        closed=False,
+        same_sense=True,
+        center=(0.0, 0.0, 0.0),
+        axis=(0.0, 0.0, 1.0),
+        reference=(1.0, 0.0, 0.0),
+        semi_axis_1=6.0,
+        semi_axis_2=6.0,
+    )
+    es._emit_edge_curve(
+        writer,
+        edge,
+        off_ellipse,
+        {0: v0, 1: v1},
+        {},
+        surface_pair=(
+            (surf_a, plane, plane_frame, None),
+            (surf_b, cyl, cyl_frame, None),
+        ),
+    )
+    step_body = "\n".join(writer.lines)
+    assert "SURFACE_CURVE" not in step_body
+    assert "PCURVE" not in step_body
+    assert "B_SPLINE_CURVE_WITH_KNOTS" not in step_body
+
+
+@pytest.mark.parametrize("kind", ["CIRCLE", "ELLIPSE"])
+def test_closed_conic_parameter_domain_starts_at_vertex_angle(kind: str) -> None:
+    """Closed CIRCLE/ELLIPSE domain must be [t_v, t_v + 2*pi] matching OCCT trimming."""
+    a, b = (5.0, 3.0) if kind == "ELLIPSE" else (5.0, 5.0)
+    t_v = 1.5
+    p_v = (a * math.cos(t_v), b * math.sin(t_v), 0.0)
+    curve = es.EdgeCurveGeometry(
+        kind=kind,
+        start=p_v,
+        end=p_v,
+        closed=True,
+        same_sense=True,
+        center=(0.0, 0.0, 0.0),
+        axis=(0.0, 0.0, 1.0),
+        reference=(1.0, 0.0, 0.0),
+        semi_axis_1=a,
+        semi_axis_2=b if kind == "ELLIPSE" else None,
+    )
+    t_first, t_last, eval_3d = es._curve_parameter_domain(curve)
+    assert t_first == pytest.approx(t_v, abs=1e-12)
+    assert t_last == pytest.approx(t_v + 2.0 * math.pi, abs=1e-12)
+    assert math.dist(eval_3d(t_first), p_v) < 1e-12
+    assert math.dist(eval_3d(t_last), p_v) < 1e-12
+
+
+def test_revolution_surface_uv_circle_and_line_match_step_parameterization() -> None:
+    """SURFACE_OF_REVOLUTION UV formulas match STEP/OCCT for circle and line profiles."""
+    circle_rev = FaceSurface(
+        entity="SURFACE_OF_REVOLUTION",
+        params={
+            "origin": (0.0, 0.0, 0.0),
+            "axis": (0.0, 0.0, 1.0),
+            "profile": {"kind": "circle", "center": [0.0, 10.0], "radius": 3.0},
+        },
+        same_sense=True,
+        provenance="decoded",
+        rms_mm=0.0,
+        max_mm=0.0,
+    )
+    assert es._surface_periods(circle_rev) == (2.0 * math.pi, 2.0 * math.pi, 0.0, 0.0)
+    c_frame = es._surface_frame(circle_rev)
+    for u in (0.4, 2.1, 5.0):
+        for v in (0.3, 1.4, 4.7):
+            p = es._surface_evaluate_uv(circle_rev, c_frame, u, v)
+            # Emitted CIRCLE has normal = axis x ref, second = -axis -> z = cz - R*sin(v).
+            assert p[2] == pytest.approx(-3.0 * math.sin(v), abs=1e-12)
+            u2, v2 = es._surface_uv(circle_rev, c_frame, p)
+            p2 = es._surface_evaluate_uv(circle_rev, c_frame, u2, v2)
+            assert math.dist(p, p2) < 1e-12
+
+    line_rev = FaceSurface(
+        entity="SURFACE_OF_REVOLUTION",
+        params={
+            "origin": (0.0, 0.0, 0.0),
+            "axis": (0.0, 0.0, 1.0),
+            "profile": {"kind": "line", "origin": [0.0, 5.0], "direction": [3.0, 4.0]},
+        },
+        same_sense=True,
+        provenance="decoded",
+        rms_mm=0.0,
+        max_mm=0.0,
+    )
+    l_frame = es._surface_frame(line_rev)
+    for u in (0.5, 3.2):
+        for v in (0.0, 2.5, 7.0):
+            p = es._surface_evaluate_uv(line_rev, l_frame, u, v)
+            # Arc-length parameterization along unit(3, 4) = (0.6, 0.8).
+            assert p[2] == pytest.approx(0.6 * v, abs=1e-12)
+            assert math.hypot(p[0], p[1]) == pytest.approx(5.0 + 0.8 * v, abs=1e-12)
+            u2, v2 = es._surface_uv(line_rev, l_frame, p)
+            assert v2 == pytest.approx(v, abs=1e-12)
+
+
+def test_single_end_tangent_clamped_spline_no_overshoot_on_short_chord() -> None:
+    """Single-end tangent clamping must scale p1 by the first chord, not (u1+u2)/3."""
+    pts = [
+        (0.0, 0.0, 0.0),
+        (0.02, 0.02, 0.0),
+        (5.0, 0.1, 0.0),
+        (10.0, 0.2, 0.0),
+        (15.0, 0.3, 0.0),
+    ]
+    t_start = (0.0, 1.0, 0.0)
+    controls, knots = es._interpolate_spline(pts, 3, start_tangent=t_start)
+    chord_0 = math.dist(pts[0], pts[1])
+    assert math.dist(controls[0], controls[1]) == pytest.approx(chord_0 / 3.0, rel=1e-9)
+    assert controls[1][1] < pts[1][1]
+    assert math.dist(es._evaluate_spline(controls, 3, knots, 0.0), pts[0]) < 1e-12
+    assert math.dist(es._evaluate_spline(controls, 3, knots, 1.0), pts[-1]) < 1e-12
+
+    pts_rev = list(reversed(pts))
+    t_end = (0.0, -1.0, 0.0)
+    controls_e, knots_e = es._interpolate_spline(pts_rev, 3, end_tangent=t_end)
+    assert math.dist(controls_e[-1], controls_e[-2]) == pytest.approx(
+        chord_0 / 3.0, rel=1e-9
+    )
+    assert math.dist(es._evaluate_spline(controls_e, 3, knots_e, 1.0), pts_rev[-1]) < 1e-12
+
+
+def test_pcurve_omitted_near_sphere_pole_and_outside_bspline_bounds() -> None:
+    """Singular spherical pole curves and out-of-bounds B-spline curves omit pcurves."""
+    sphere = FaceSurface(
+        entity="SPHERICAL_SURFACE",
+        params={"center": (0.0, 0.0, 0.0), "radius": 6.0},
+        same_sense=True,
+        provenance="decoded",
+        rms_mm=0.0,
+        max_mm=0.0,
+    )
+    # Meridian arc reaching the north pole (0, 0, 6).
+    meridian = es.EdgeCurveGeometry(
+        kind="CIRCLE",
+        start=(6.0, 0.0, 0.0),
+        end=(0.0, 0.0, 6.0),
+        closed=False,
+        same_sense=True,
+        center=(0.0, 0.0, 0.0),
+        axis=(0.0, -1.0, 0.0),
+        reference=(1.0, 0.0, 0.0),
+        semi_axis_1=6.0,
+        semi_axis_2=6.0,
+    )
+    assert es._fit_pcurve_2d(meridian, sphere, es._surface_frame(sphere)) is None
+
+    # Curve extending far past the [0, 1] x [0, 1] B-spline patch boundary.
+    bsurf = _bspline_saddle_surface()
+    outside_line = es.EdgeCurveGeometry(
+        kind="LINE",
+        start=(0.0, 0.0, 0.0),
+        end=(15.0, 15.0, 0.0),
+        closed=False,
+        same_sense=True,
+        direction=es._unit((15.0, 15.0, 0.0)),
+    )
+    assert es._fit_pcurve_2d(outside_line, bsurf, es._surface_frame(bsurf)) is None
+
+
