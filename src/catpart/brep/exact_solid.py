@@ -88,6 +88,12 @@ from catpart.brep.spline_geometry import (
     surface_nearest as _spline_surface_nearest,
     surface_normal as _bspline_normal,
 )
+from catpart.brep.step_entities import (
+    _Writer,
+    _real,
+    _ref_direction,
+    _step_string,
+)
 
 
 Point = tuple[float, float, float]
@@ -291,34 +297,6 @@ def _unit(vector: Sequence[float]) -> Point | None:
 
 def _point(vertex: Sequence[float]) -> Point:
     return (float(vertex[0]), float(vertex[1]), float(vertex[2]))
-
-
-def _real(value: float, digits: int = 15) -> str:
-    """A deterministic STEP real (no ``-0`` and always a decimal point)."""
-    if value == 0.0:
-        return "0."
-    text = f"{value:.{digits}g}"
-    mantissa, separator, exponent = text.partition("e")
-    if "." not in mantissa:
-        mantissa += "."
-    if separator:
-        return f"{mantissa}E{int(exponent)}"
-    return mantissa
-
-
-def _step_string(value: str) -> str:
-    return value.replace("'", "''")
-
-
-def _ref_direction(normal: Point) -> Point:
-    """A deterministic placement X axis perpendicular to ``normal``."""
-    axes: tuple[Point, ...] = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
-    candidate = min(
-        axes,
-        key=lambda axis: (abs(_dot(normal, axis)), axis),
-    )
-    reference = _unit(_cross(candidate, normal))
-    return reference if reference is not None else (1.0, 0.0, 0.0)
 
 
 def _solve_3x3(rows: Sequence[Sequence[float]], rhs: Sequence[float]) -> Point | None:
@@ -5818,22 +5796,6 @@ def build_shell_topology(
 # ---------------------------------------------------------------------------
 # STEP writer
 # ---------------------------------------------------------------------------
-
-
-class _Writer:
-    """Deterministic instance numbering in emission order."""
-
-    def __init__(self) -> None:
-        self.lines: list[str] = []
-        self.counts: dict[str, int] = defaultdict(int)
-        self._next = 1
-
-    def add(self, entity_type: str, body: str) -> str:
-        reference = f"#{self._next}"
-        self._next += 1
-        self.lines.append(f"{reference}={body};")
-        self.counts[entity_type] += 1
-        return reference
 
 
 def _emit_point(writer: _Writer, position: Point) -> str:
