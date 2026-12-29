@@ -200,6 +200,12 @@
     [/^The browser's 3D graphics context was lost \(GPU reset or memory pressure\)\. .*$/, "El navegador perdió el contexto gráfico 3D (reinicio de la GPU o falta de memoria). El dibujo está en pausa hasta que se recupere."],
     [/^Wait a moment for the browser to restore the 3D context, .*$/, "Espera un momento a que el navegador restaure el contexto 3D, o recarga la página si no se recupera."],
     [/3D graphics context restored\.$/, "contexto gráfico 3D restaurado."],
+    [/^Mesh$/, "Malla"],
+    [/^Flat world-space mesh preview$/, "Vista previa de malla plana en coordenadas globales"],
+    [/^Container metadata$/, "Metadatos del contenedor"],
+    [/^Spatial coordinates$/, "Coordenadas espaciales"],
+    [/^Identity coordinates$/, "Coordenadas de identidad"],
+    [/^1 part$/, "1 pieza"],
   ];
   var ATTRS = ["aria-label", "title"];
   function tr(text) {

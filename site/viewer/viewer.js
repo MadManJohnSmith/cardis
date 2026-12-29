@@ -285,7 +285,7 @@ function requestRender() {
   if (contextLost || renderRafId || isCapturingSnapshot) return;
   renderRafId = requestAnimationFrame(() => {
     renderRafId = 0;
-    if (contextLost || els.canvas.hidden || isCapturingSnapshot) return;
+    if (contextLost || isCapturingSnapshot) return;
     renderFrame();
   });
 }
