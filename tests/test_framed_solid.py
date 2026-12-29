@@ -179,19 +179,41 @@ def test_a_line_that_needs_an_unknown_surface_is_not_read() -> None:
     assert fs._short_line(b"\x1d" + bytes(8), (0.0, 1.0, 0.0, 1.0)) is None
 
 
-@pytest.mark.parametrize("tail", [b"", bytes(8), bytes(10), bytes(16)])
-def test_short_line_rejects_empty_and_unaligned_tails(tail: bytes) -> None:
+@pytest.mark.parametrize(
+    "tail",
+    [
+        b"",
+        bytes(8),
+        b"\x1d" + bytes(7),
+        bytes(16),
+        b"\x1d\x00",
+        b"\x1d" + bytes(4),
+        b"\x1d" + bytes(6),
+        b"\x1d" + bytes(9),
+        b"\x1d" + bytes(14),
+    ],
+)
+def test_short_line_rejects_malformed_tail_lengths(tail: bytes) -> None:
     assert fs._short_line(tail, (1.0, 3.0, 5.0, 9.0)) is None
 
 
-def test_read_framed_records_skips_short_line_with_empty_ids() -> None:
-    records = Records()
-    records.add(0x18, (), b"\x1d", b"\x1d")
-    records.add(0x60, (), b"", b"")
-    records.add(0x60, (), b"", b"")
-    records.add(0x60, (), b"", b"")
-    decoded = fs.read_framed_records(records.part(by_id=True))
-    assert 1 not in decoded
+def test_read_framed_records_ignores_malformed_line_tails_and_empty_refs() -> None:
+    def part_with_line_payload(payload: bytes) -> bytes:
+        data = bytearray(b"V5_CFV2\x00" + b"\x00" * 24)
+        data += b"\x34\x12CATStorageProperty" + b"\x00" * 10 + b"CATUnicodeString"
+        data += b"\xa0\x02\x00\x00\x00\x00\x34\x0aCATPrtCont" + b"\x00" * 64
+        for token in (1, 2, 3, 4):
+            data += bytes([0xB2, 0x03, 0x18, len(payload), token]) + payload
+        return bytes(data)
+
+    for payload in (
+        b"\x81\x81" + bytes(8),
+        b"\x81\x81" + bytes(16),
+        b"\x81\x81\x1d" + bytes(4),
+        b"\x80\x1d",
+        b"\x80" + bytes(8),
+    ):
+        assert fs.read_framed_records(part_with_line_payload(payload)) == {}
 
 
 def test_an_offset_cylinder_keeps_the_arc_length_of_the_first_one() -> None:

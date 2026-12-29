@@ -302,43 +302,48 @@ def test_framed_brep_malformed_fails_closed():
     assert framed_brep._resolve_surface(cyclic, 1) is None
 
 
-def _synthetic_short_line_part(line_tail: bytes) -> bytes:
-    def short_frame(record_class: int, token: int, payload: bytes) -> bytes:
-        return bytes([0xB2, 0x03, record_class, len(payload), token]) + payload
-
-    return (
-        b"V5_CFV2\x00\x00\x00\x00\x00"
-        + b"\x34\x12CATStoragePropertyCATUnicodeString\xa0\x02\x00\x00\x00\x00\x34\x0aCATPrtCont"
-        + short_frame(0x18, 1, b"\x81\x82" + line_tail)
-        + short_frame(0x60, 2, b"\x80")
-        + short_frame(0x60, 3, b"\x80")
-        + short_frame(0x60, 4, b"\x80")
-    )
+def _minimal_framed_line_part(payload: bytes) -> bytes:
+    data = bytearray(b"V5_CFV2\x00" + b"\x00" * 24)
+    data += b"\x34\x12CATStorageProperty" + b"\x00" * 10 + b"CATUnicodeString"
+    data += b"\xa0\x02\x00\x00\x00\x00\x34\x0aCATPrtCont" + b"\x00" * 64
+    for token in (1, 2, 3, 4):
+        data += bytes([0xB2, 0x03, 0x18, len(payload), token]) + payload
+    return bytes(data)
 
 
-def test_framed_brep_malformed_short_line_tails_fail_closed(tmp_path: Path, capsys):
+def test_framed_brep_malformed_short_line_tails_return_classified_error(
+    tmp_path: Path, capsys
+):
     from catpart.cli import main_export
 
-    for tail_len in (0, 8, 10, 16):
-        data = _synthetic_short_line_part(b"\x00" * tail_len)
-        assert framed_brep.decode(data) is None
+    malformed_payloads = [
+        b"\x81\x81",  # 0-byte tail
+        b"\x81\x81" + b"\x00" * 8,  # 8-byte tail (OOB reproducer)
+        b"\x81\x81" + b"\x00" * 16,  # 16-byte tail
+        b"\x81\x81\x1d" + b"\x00" * 4,  # unaligned 5-byte tail
+        b"\x80\x1d",  # empty reference list with 1-byte tail
+        b"\x80" + b"\x00" * 8,  # empty reference list with 8-byte tail
+    ]
+    for idx, payload in enumerate(malformed_payloads):
+        raw = _minimal_framed_line_part(payload)
+        assert framed_brep.decode(raw) is None
 
-        part = tmp_path / f"short_line_{tail_len}.CATPart"
-        part.write_bytes(data)
-        out_ply = tmp_path / f"short_line_{tail_len}.ply"
-
-        exit_code = main_export([str(part), "-o", str(out_ply)])
+        part = tmp_path / f"malformed_{idx}.CATPart"
+        part.write_bytes(raw)
+        ply_out = tmp_path / f"malformed_{idx}.ply"
+        rc = main_export([str(part), "-o", str(ply_out)])
         captured = capsys.readouterr()
-        assert exit_code == 1
-        assert json.loads(captured.err)["error_class"] == "missing-geometry-store"
+        assert rc == 1
+        py_err = json.loads(captured.err)
+        assert py_err["error_class"] == "missing-geometry-store"
 
         cli = _fidelity_cli()
         if cli is not None:
             proc = subprocess.run(
-                [str(cli), "export", str(part), str(tmp_path / f"rs_{tail_len}.ply")],
+                [str(cli), "export", str(part), str(tmp_path / f"rs_{idx}.ply")],
                 capture_output=True,
                 text=True,
-                check=False,
             )
             assert proc.returncode == 1
-            assert json.loads(proc.stderr)["error_class"] == "missing-geometry-store"
+            rs_err = json.loads(proc.stderr)
+            assert rs_err["error_class"] == py_err["error_class"]

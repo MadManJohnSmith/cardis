@@ -874,10 +874,10 @@ def read_framed_records(data) -> Records:
                 if record_class == _LINE:
                     lines.append(place + shift)
     for place in lines:
-        item = short.pop(place, None)
-        if item is None:
+        entry = short.pop(place, None)
+        if entry is None:
             continue
-        ids, tail = item
+        ids, tail = entry
         if not ids:
             continue
         surface = ids[0]
