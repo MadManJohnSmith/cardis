@@ -20,6 +20,11 @@ import {
   createCadOrbit,
   reorderByComponents,
 } from "./cadviews.js";
+import {
+  createOrientationGizmo,
+  createOriginAxesGroup,
+  getGizmoViewportRect,
+} from "./orientation_gizmo.js";
 import { VirtualFileCatalog } from "./catalog.js";
 import { ingestFiles, isZipFile } from "./ingest.js";
 import {
@@ -46,6 +51,7 @@ const els = {
   assemblyViewNote: document.getElementById("assembly-view-note"),
   status: document.getElementById("status"),
   canvas: document.getElementById("scene"),
+  gizmoOverlay: document.getElementById("gizmo-overlay"),
   errorPanel: document.getElementById("error-panel"),
   errorClass: document.getElementById("error-class"),
   errorDetail: document.getElementById("error-detail"),
@@ -66,6 +72,7 @@ const els = {
   edgesBtn: document.getElementById("edges-toggle"),
   shadingBtn: document.getElementById("shading-toggle"),
   materialBtn: document.getElementById("material-toggle"),
+  axesBtn: document.getElementById("axes-toggle"),
   downloadBtn: document.getElementById("download-stl"),
   sizeReadout: document.getElementById("size-readout"),
   viewButtons: {
@@ -112,14 +119,80 @@ const key = new THREE.DirectionalLight(0xffffff, 1.8);
 key.position.set(1, 2, 1.5);
 camera.add(key);
 camera.add(key.target);
+const orientationGizmo = createOrientationGizmo({ mode: "part" });
+let showOriginAxes = false;
+let originAxesGroup = null;
+const renderSize = new THREE.Vector2();
+
+function disposeObjectTree(obj) {
+  if (!obj) return;
+  obj.traverse((child) => {
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) {
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      for (const m of mats) {
+        if (m.map) m.map.dispose();
+        m.dispose();
+      }
+    }
+  });
+}
+
+function refreshOriginAxes(radiusOverride = null) {
+  const mode = orientationGizmo.getMode();
+  const radius =
+    Number.isFinite(radiusOverride) && radiusOverride > 0
+      ? radiusOverride
+      : (sceneBounds && sceneBounds.radius) || 10;
+  if (originAxesGroup) {
+    scene.remove(originAxesGroup);
+    disposeObjectTree(originAxesGroup);
+  }
+  originAxesGroup = createOriginAxesGroup(radius, mode);
+  originAxesGroup.visible = showOriginAxes;
+  scene.add(originAxesGroup);
+}
+refreshOriginAxes(10);
+
+function renderFrame() {
+  if (els.gizmoOverlay) els.gizmoOverlay.hidden = els.canvas.hidden;
+  if (els.canvas.hidden) return;
+
+  renderer.getSize(renderSize);
+  const w = renderSize.x;
+  const h = renderSize.y;
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, w, h);
+  renderer.render(scene, camera);
+
+  if (orientationGizmo && w > 0 && h > 0) {
+    const savedClipping = renderer.clippingPlanes;
+    const savedAutoClear = renderer.autoClear;
+    const rect = getGizmoViewportRect(w, h);
+    if (rect.width > 0 && rect.height > 0) {
+      renderer.clippingPlanes = [];
+      renderer.autoClear = false;
+      renderer.setScissorTest(true);
+      renderer.setViewport(rect.x, rect.y, rect.width, rect.height);
+      renderer.setScissor(rect.x, rect.y, rect.width, rect.height);
+      renderer.clearDepth();
+      orientationGizmo.syncFromCamera(camera);
+      renderer.render(orientationGizmo.scene, orientationGizmo.camera);
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, w, h);
+      renderer.autoClear = savedAutoClear;
+      renderer.clippingPlanes = savedClipping;
+    }
+  }
+}
+
 /* Coalesced on-demand render scheduler: at most one rAF pending at a time. */
 let renderRafId = 0;
 function requestRender() {
   if (renderRafId) return;
   renderRafId = requestAnimationFrame(() => {
     renderRafId = 0;
-    if (els.canvas.hidden) return;
-    renderer.render(scene, camera);
+    renderFrame();
   });
 }
 els.canvas.addEventListener("webglcontextrestored", requestRender);
@@ -209,6 +282,13 @@ function resize() {
   renderer.setPixelRatio(window.devicePixelRatio);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  if (els.gizmoOverlay) {
+    const gRect = getGizmoViewportRect(w, h);
+    els.gizmoOverlay.style.left = `${gRect.x}px`;
+    els.gizmoOverlay.style.bottom = `${gRect.y}px`;
+    els.gizmoOverlay.style.width = `${gRect.width}px`;
+    els.gizmoOverlay.style.height = `${gRect.height}px`;
+  }
   orbit.update();
   requestRender();
 }
@@ -216,6 +296,7 @@ window.addEventListener("resize", resize);
 
 function setUIMode(mode) {
   orbit.setMode(mode);
+  orientationGizmo.setMode(mode);
   if (mode === "assembly") {
     if (els.assemblyPanel) els.assemblyPanel.hidden = false;
     if (els.inspectorPanel) els.inspectorPanel.hidden = false;
@@ -233,6 +314,8 @@ function setUIMode(mode) {
     if (els.metaPanel) els.metaPanel.hidden = false;
     viewerState.mode = "part";
   }
+  refreshOriginAxes();
+  requestRender();
 }
 
 function clearScene() {
@@ -484,6 +567,7 @@ function buildMesh(vertices, triangles, triColors = null) {
     center: sphere.center.clone(),
     radius: Math.max(sphere.radius, 1e-6),
   };
+  refreshOriginAxes(sceneBounds.radius);
   orbit.setPreset("iso", {
     center: sceneBounds.center,
     radius: sceneBounds.radius,
@@ -633,6 +717,7 @@ function buildDisplayCarriers(points, curveSegments) {
     center: sphere.center.clone(),
     radius: Math.max(sphere.radius, 1e-6),
   };
+  refreshOriginAxes(sceneBounds.radius);
   orbit.setPreset("iso", {
     center: sceneBounds.center,
     radius: sceneBounds.radius,
@@ -1154,6 +1239,7 @@ function resetBeforeDecode(mode, fileName = null, { resetPartControls = false } 
 
 function frameAndSnapshotAssembly({ document: doc, catalog, counts, preset = "iso", kind = null }) {
   const sphereData = assemblyScene.computeBoundingSphere("world");
+  refreshOriginAxes(Math.max(sphereData.radius, 1e-6));
   orbit.setPreset(preset, {
     center: sphereData.center,
     radius: Math.max(sphereData.radius, 1e-6),
@@ -1971,6 +2057,52 @@ for (const name of VIEW_NAMES) {
   });
 }
 
+if (els.axesBtn) {
+  els.axesBtn.addEventListener("click", () => {
+    showOriginAxes = !showOriginAxes;
+    els.axesBtn.setAttribute("aria-pressed", showOriginAxes ? "true" : "false");
+    if (originAxesGroup) originAxesGroup.visible = showOriginAxes;
+    requestRender();
+    publishState();
+  });
+}
+
+if (els.gizmoOverlay) {
+  const gizmoNdc = (ev) => {
+    const rect = els.gizmoOverlay.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      x: ((ev.clientX - rect.left) / rect.width) * 2 - 1,
+      y: -((ev.clientY - rect.top) / rect.height) * 2 + 1,
+    };
+  };
+  els.gizmoOverlay.addEventListener("pointerdown", (ev) => {
+    ev.stopPropagation();
+  });
+  els.gizmoOverlay.addEventListener("pointermove", (ev) => {
+    const ndc = gizmoNdc(ev);
+    if (!ndc) return;
+    orientationGizmo.syncFromCamera(camera);
+    const face = orientationGizmo.hitTestFace(ndc.x, ndc.y);
+    els.gizmoOverlay.style.cursor = face ? "pointer" : "default";
+    if (orientationGizmo.setHoverFace(face)) requestRender();
+  });
+  els.gizmoOverlay.addEventListener("pointerleave", () => {
+    els.gizmoOverlay.style.cursor = "default";
+    if (orientationGizmo.setHoverFace(null)) requestRender();
+  });
+  els.gizmoOverlay.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const ndc = gizmoNdc(ev);
+    if (!ndc) return;
+    orientationGizmo.syncFromCamera(camera);
+    const face = orientationGizmo.hitTestFace(ndc.x, ndc.y);
+    if (!face) return;
+    orbit.setPreset(face, currentFit(), () => publishState());
+    publishState();
+  });
+}
+
 els.featureTree.addEventListener("click", (ev) => {
   const button = ev.target.closest("button.feature-row");
   if (!button) return;
@@ -2186,7 +2318,7 @@ if (sectionBtn) {
 const savePng = document.getElementById("save-png");
 if (savePng) {
   savePng.addEventListener("click", () => {
-    renderer.render(scene, camera);
+    renderFrame();
     els.canvas.toBlob((blob) => {
       if (!blob) return;
       const a = document.createElement("a");
@@ -2397,6 +2529,7 @@ document.addEventListener("keydown", (ev) => {
     case "4": click("view-right"); break;
     case "w": case "W": click("wire-toggle"); break;
     case "e": case "E": click("edges-toggle"); break;
+    case "a": case "A": click("axes-toggle"); break;
     case "s": case "S": click("section-toggle"); break;
     case "m": case "M": click("measure-toggle"); break;
     case "?": if (keysHelp) toggleKeys(); break;

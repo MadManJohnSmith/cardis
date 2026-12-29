@@ -66,7 +66,10 @@
       <p id="assembly-view-note" class="assembly-view-note" hidden>
         Showing the 756 reachable unique S42 part meshes. This view does not reconstruct repeated CATProduct occurrences or certify their placement fidelity.
       </p>
-      <canvas id="scene" class="scene" width="640" height="420" role="img" aria-label="3D view of the opened file"></canvas>
+      <div id="scene-wrap" class="scene-wrap">
+        <canvas id="scene" class="scene" width="640" height="420" role="img" aria-label="3D view of the opened file"></canvas>
+        <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="3D orientation view cube" title="Click a face to snap view"></div>
+      </div>
       <div id="display-label" class="display-label" hidden>
         <span id="display-label-text" class="display-label-text"></span>
         <span class="display-label-note">points and curves only — no 3D surface</span>
@@ -86,6 +89,7 @@
           <button id="view-top" type="button">Top</button>
           <button id="view-right" type="button">Right</button>
         </div>
+        <button id="axes-toggle" type="button" aria-pressed="false">Origin axes</button>
         <div id="exploded-view-toolbar" class="exploded-control" hidden>
           <label for="explode-slider" class="dim">Explode</label>
           <input type="range" id="explode-slider" class="exploded-slider" min="0.0" max="3.0" step="0.05" value="0.0">
@@ -114,6 +118,7 @@
           <div><dt>1 2 3 4</dt><dd>Iso, front, top, right views</dd></div>
           <div><dt>W</dt><dd>Wireframe</dd></div>
           <div><dt>E</dt><dd>Edges</dd></div>
+          <div><dt>A</dt><dd>Origin axes</dd></div>
           <div><dt>S</dt><dd>Section cut</dd></div>
           <div><dt>M</dt><dd>Measure between two points</dd></div>
           <div><dt>?</dt><dd>Show or hide this list</dd></div>

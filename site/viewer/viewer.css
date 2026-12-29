@@ -73,11 +73,14 @@ body { --accent: var(--link); }
 }
 .assembly-view-note[hidden] { display: none; }
 
+.scene-wrap {
+  position: relative;
+  margin-top: 14px;
+}
 .scene {
   display: block;
   width: 100%;
   height: 420px;
-  margin-top: 14px;
   border-radius: 10px;
   background: var(--bg-soft);
   border: 1px solid var(--card-edge);
@@ -87,6 +90,19 @@ body { --accent: var(--link); }
 .scene:active { cursor: grabbing; }
 /* The hidden attribute must beat the .scene display rule. */
 .scene[hidden] { display: none; }
+.gizmo-overlay {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  width: 96px;
+  height: 96px;
+  z-index: 2;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  border-radius: 8px;
+}
+.gizmo-overlay[hidden] { display: none; }
 
 .statusline { margin-top: 10px; font-size: 13.5px; }
 
