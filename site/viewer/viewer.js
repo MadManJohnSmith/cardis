@@ -1301,7 +1301,13 @@ async function loadFlatAssemblyFromQuery() {
     showEdges = false;
   }
 
-<<<<<<< HEAD
+  for (const packHref of meshPackConsumers.keys()) {
+    startMeshPack(new URL(packHref));
+  }
+  if (manifest.instances.some((record) => typeof record?.source_url === "string")) {
+    await ensureWasmReady();
+  }
+
   let counts;
   try {
     counts = await assemblyScene.loadAssembly(manifest, catalog, {
@@ -1316,24 +1322,6 @@ async function loadFlatAssemblyFromQuery() {
   } finally {
     meshPackBuffers.clear();
   }
-=======
-  for (const packHref of meshPackConsumers.keys()) {
-    startMeshPack(new URL(packHref));
-  }
-  if (manifest.instances.some((record) => typeof record?.source_url === "string")) {
-    await ensureWasmReady();
-  }
-
-  const counts = await assemblyScene.loadAssembly(manifest, catalog, {
-    decodeExport: decode_export,
-    orbit,
-    autoFrame: true,
-    onProgress: ({ completed, total }) => {
-      const percent = Math.floor((completed / total) * 100);
-      setStatus(`Loading S42 mesh preview: ${completed}/${total} parts (${percent}%)…`);
-    },
-  });
->>>>>>> origin/stitch/lazy-wasm-prefetch-meshpacks-jm0-6da04354-ccfd-4a71-95d6-b87c33a5925a
   if (
     counts.totalInstances !== manifest.instances.length ||
     counts.uniqueGeometries !== manifest.instances.length ||
