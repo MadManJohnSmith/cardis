@@ -43,8 +43,17 @@
   // On phones a button to open the viewer stays at the bottom once the hero's own buttons scroll away.
   const cta = document.getElementById("float-cta"), hero = document.querySelector(".portal-hero");
   if (cta && hero && "IntersectionObserver" in window) {
-    cta.classList.add("away");
-    new IntersectionObserver((entries) => cta.classList.toggle("away", entries[0].isIntersecting)).observe(hero);
+    const setAway = (away) => {
+      if (away && document.activeElement === cta) {
+        const target = hero.querySelector(".cta .btn.primary") || hero.querySelector("a, button");
+        if (target) target.focus({ preventScroll: true });
+        else cta.blur();
+      }
+      cta.classList.toggle("away", away);
+      cta.inert = away;
+    };
+    setAway(true);
+    new IntersectionObserver((entries) => setAway(entries[0].isIntersecting)).observe(hero);
   }
 
   // Floating bytes from the header every CATIA V5 file starts with (docs/format/header.md:
