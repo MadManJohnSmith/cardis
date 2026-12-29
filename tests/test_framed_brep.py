@@ -300,3 +300,43 @@ def test_framed_brep_malformed_fails_closed():
         2: (0xD4, framed_brep._named([1])),
     }
     assert framed_brep._resolve_surface(cyclic, 1) is None
+
+
+def test_framed_brep_negative_base_fails_closed_in_python_and_rust(tmp_path: Path, capsys):
+    from catpart.cli import main_export
+
+    tail_a0 = bytearray(42)
+    tail_a0[0] = 5
+    struct.pack_into("<i", tail_a0, 16, -4)  # named_end(6) + 20 + 8*(-4) = -6
+    stream = b"".join(
+        [
+            _frame_record(b"\x01", 0x20, bytes([0x81, 0x89]) + bytes(tail_a0)),
+            _frame_record(b"\x02", 0x06, bytes([0x82, 0x83, 0x81, 0x84])),
+            _frame_record(b"\x03", 0x5B, bytes([0x80])),
+            _frame_record(b"\x04", 0x5B, bytes([0x80])),
+        ]
+    )
+    raw = fg.build_catpart(
+        header_dword=0x0000_0100,
+        payload=fg.storage_property_block(b"CATPrtCont", b"CATContainer") + b"\x00" * 64 + stream,
+        pad_before_table=0x600,
+    )
+    part = tmp_path / "neg_base.CATPart"
+    part.write_bytes(raw)
+    py_out = tmp_path / "py.ply"
+
+    rc = main_export([str(part), "-o", str(py_out)])
+    captured = capsys.readouterr()
+    assert rc == 1
+    assert json.loads(captured.err)["error_class"] == "missing-geometry-store"
+
+    cli = _fidelity_cli()
+    if cli is not None:
+        proc = subprocess.run(
+            [str(cli), "export", str(part), str(tmp_path / "rs.ply")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 1
+        assert json.loads(proc.stderr)["error_class"] == "missing-geometry-store"
