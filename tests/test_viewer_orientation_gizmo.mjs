@@ -32,8 +32,8 @@ function vecClose(actual, expected, label) {
   );
 }
 
-test("six-face presets resolve in part and assembly modes while VIEW_NAMES stays 4 toolbar buttons", () => {
-  assert.deepEqual(VIEW_NAMES, ["iso", "front", "top", "right"]);
+test("six-face presets resolve in part and assembly modes alongside all 7 VIEW_NAMES toolbar buttons", () => {
+  assert.deepEqual(VIEW_NAMES, ["iso", "front", "back", "top", "bottom", "left", "right"]);
   for (const face of CUBE_FACES) {
     assert.ok(CATIA_VIEW_PRESETS[face], `preset ${face} exists`);
   }

@@ -94,8 +94,12 @@
         <div id="views-toolbar" class="views-toolbar" role="group" aria-label="Standard CAD views">
           <button id="view-iso" type="button">Iso</button>
           <button id="view-front" type="button">Front</button>
+          <button id="view-back" type="button">Back</button>
           <button id="view-top" type="button">Top</button>
+          <button id="view-bottom" type="button">Bottom</button>
+          <button id="view-left" type="button">Left</button>
           <button id="view-right" type="button">Right</button>
+          <button id="projection-toggle" type="button" aria-pressed="false" title="Toggle orthographic projection (O)">Ortho</button>
         </div>
         <button id="axes-toggle" type="button" aria-pressed="false">Origin axes</button>
         <div id="exploded-view-toolbar" class="exploded-control" hidden>
@@ -117,13 +121,14 @@
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
           <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
           <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
-          <span class="dim hint">drag to orbit · wheel or pinch to zoom</span>
+          <span class="dim hint">drag to orbit · right/middle/Shift-drag to pan · wheel or pinch to zoom</span>
       </div>
       <div id="keys-help" class="keys-help" hidden>
         <h3>Keyboard</h3>
         <dl>
           <div><dt>F</dt><dd>Fit the model in view</dd></div>
-          <div><dt>1 2 3 4</dt><dd>Iso, front, top, right views</dd></div>
+          <div><dt>1–7</dt><dd>Iso, front, back, top, bottom, left, right views</dd></div>
+          <div><dt>O</dt><dd>Orthographic / perspective projection</dd></div>
           <div><dt>W</dt><dd>Wireframe</dd></div>
           <div><dt>E</dt><dd>Edges</dd></div>
           <div><dt>A</dt><dd>Origin axes</dd></div>
@@ -131,7 +136,7 @@
           <div><dt>M</dt><dd>Measure between two points</dd></div>
           <div><dt>?</dt><dd>Show or hide this list</dd></div>
         </dl>
-        <p class="dim">On a touch screen: one finger turns the model, two fingers zoom, and a tap on a part of an assembly selects it.</p>
+        <p class="dim">Mouse: drag to orbit, right-drag / middle-drag / Shift+drag to pan, wheel to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.</p>
       </div>
       <div id="error-panel" class="error-panel" role="alert" hidden>
         <div class="error-title">Decode failed — <code id="error-class"></code></div>
