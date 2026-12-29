@@ -552,42 +552,24 @@ def _emit_from_groups(
         final_triangles = [
             tuple(int(index) for index in triangle) for triangle in triangles
         ]
-        refine_key = (
-            id(vertices),
-            id(groups),
-            id(stored_surfaces),
-            bool(patches_first),
-            bool(merge_cosurface),
-            tol_mm,
-            id(decoded),
-        )
         try:
-            cached_refine = cache.refined_caches.get(refine_key)
-            if cached_refine is not None:
-                if isinstance(cached_refine, TwoPatches):
-                    raise cached_refine
-                refined, cached_fitted, stored_count = cached_refine
-                fitted = dict(cached_fitted)
-            else:
-                refined, fitted, stored_count = refine_with_stored_surfaces(
-                    vertices,
-                    groups,
-                    stored_surfaces,
-                    refine_face_groups,
-                    decoded_surfaces=decoded,
-                    tol_mm=tol_mm,
-                    patches_first=patches_first,
-                    merge_cosurface=merge_cosurface,
-                    rule1_only=True,
-                    stage_cache=cache,
-                )
-                cache.refined_caches[refine_key] = (refined, dict(fitted), stored_count)
+            refined, fitted, stored_count = refine_with_stored_surfaces(
+                vertices,
+                groups,
+                stored_surfaces,
+                refine_face_groups,
+                decoded_surfaces=decoded,
+                tol_mm=tol_mm,
+                patches_first=patches_first,
+                merge_cosurface=merge_cosurface,
+                rule1_only=True,
+                stage_cache=cache,
+            )
         except TimeoutError:
             # The runner's per-part cap (cp-07c) must stay a timeout row, not
             # be folded into the structured refusal taxonomy by this catch.
             raise
         except TwoPatches as exc:
-            cache.refined_caches[refine_key] = exc
             # Before the steps below, which give a face without a surface a fitted one.
             return _refusal("unfitted-faces", {**base, "detail": str(exc)}), final_triangles
         except Exception as exc:  # noqa: BLE001 - a fit defect is a refusal, not a crash

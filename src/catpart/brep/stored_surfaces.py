@@ -603,7 +603,7 @@ def _stored_patch(
             match: FaceSurface | None = sf._validated_surface(
                 "B_SPLINE_SURFACE_WITH_KNOTS",
                 params,
-                same_sense=sf._bspline_same_sense(view, triangles, positions),
+                same_sense=sf._decoded_bspline_same_sense(view, triangles, positions),
                 provenance="decoded",
                 rms_mm=rms_mm,
                 max_mm=max_mm,
