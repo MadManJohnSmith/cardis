@@ -18,3 +18,23 @@ Entry point for agents: `docs/agents/START.md`.
 - **Do not write recount notes.** A recount of a committed evidence note moves no metric. Owner decision N-701 (#916), option (b): one nightly CI job that runs every corpus-free `--check` script in `scripts/triage/checks.toml` replaces recount tickets. That job is `.github/workflows/evidence-nightly.yml` (N-703, #918); it reports a failure as a comment on #915. `python scripts/triage/checks_registry.py run` runs the same checks by hand.
 - To re-verify a note, run its builder with `--check`. If the note has no `--check` builder, add a `--check` mode to its builder (or a new builder) and register it in `scripts/triage/checks.toml`; do not write a note about it.
 - `scripts/agents/check_recount_policy.py --check` enforces this: any `docs/evidence/*.md` whose name contains `recount` and is not listed in `docs/agents/recount-baseline.txt` (the notes committed before the rule) fails. It runs in `scripts/check.sh` through the registry and in CI through `tests/test_check_recount_policy.py`. Adding a name to the baseline is a policy exception and needs the owner.
+
+## Pre-commit hook
+
+Enable the repo's fast local pre-commit hook once per clone (it applies to every worktree of that clone):
+
+```sh
+git config core.hooksPath scripts/hooks
+```
+
+`scripts/hooks/pre-commit` runs path-gated guards at commit time for early parity with CI:
+
+- **Binary guard**: blocks staged CATIA file suffixes (`.CATPart`, `.CATProduct`, `.CATShape`, `.CATDrawing`, `.CGR`, `.model`) and any staged blob starting with the `V5_CFV2\0` magic bytes.
+- **Python lint**: runs `ruff check` on staged `*.py` files.
+- **Rust formatting**: runs `rustfmt --check --edition 2024` on staged `port/*.rs` files.
+- **Evidence notes**: runs `check_note_figures.py`, `dyn_ids.py --check`, and `check_recount_policy.py --check` when touching `docs/evidence/*.md`, `docs/evidence/dyn-ids.csv`, or `docs/agents/recount-baseline.txt`.
+- **Triage checks registry**: runs `tests/test_checks_registry.py` when touching `scripts/triage/*`.
+- **WASM package sync**: runs `diff -q -r port/pkg site/viewer/pkg` when touching `port/pkg/*` or `site/viewer/pkg/*`.
+- **Site chrome**: runs `python3 scripts/site_chrome.py --check` when touching `site/*.html`, `site/*/*.html`, `site/sitemap.xml`, `site/robots.txt`, or `scripts/site_chrome.py`.
+- **Evidence data**: runs `python3 scripts/build_evidence_data.py --check` when touching `docs/evidence/data/*.csv`, `site/evidence-data/*`, or `scripts/build_evidence_data.py`.
+
