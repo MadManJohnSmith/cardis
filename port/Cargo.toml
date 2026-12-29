@@ -30,6 +30,12 @@ js-sys = "0.3"
 [dev-dependencies]
 wasm-bindgen-test = "0.3.80"
 
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "symbols"
+
 # V4 (ticket #43): the shipped artifact is rustc's output verbatim —
 # wasm-pack's release path would otherwise run binaryen's wasm-opt, a
 # re-optimization pass this crate does not want near the §2.2

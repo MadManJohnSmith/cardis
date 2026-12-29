@@ -331,7 +331,100 @@ def test_geometry_variants_classify_clean_through_fitness(
         assert output is not None and output["kind"] == "part"
 
 
-# --- batch and parallel export -------------------------------------------
+def test_summary_and_warning_helpers_preserve_key_order_and_wording() -> None:
+    from types import SimpleNamespace
+
+    from catpart.geometry import export as exp
+    from catpart.geometry import mesh
+
+    triangles = [(0, 1, 2)]
+    stats = mesh.mesh_stats(triangles)
+    warnings: list[dict] = []
+    grid_scan = SimpleNamespace(
+        has_candidates=True,
+        shaped=2,
+        refused=2,
+        relaxed=1,
+        refusals=(("fold", 2),),
+    )
+    exp._append_grid_refused_warning(warnings, grid_scan, carriers_fallback=False)
+    exp._append_grid_refused_warning(warnings, grid_scan, carriers_fallback=True)
+    exp._append_open_shell_warning(warnings, stats.boundary_edges, "open sheet reason")
+    exp._append_open_shell_warning(
+        warnings,
+        stats.boundary_edges,
+        "(record-set suffix)",
+        prefix="record set 1: ",
+        separator=" ",
+    )
+    exp._append_unused_vertices_warning(warnings, [], 5, "pool vertices")
+    exp._append_unused_vertices_warning(warnings, triangles, 5, "pool vertices")
+    exp._append_unused_vertices_warning(
+        warnings, triangles, 5, "local points", prefix="record set 1: "
+    )
+
+    assert warnings == [
+        {
+            "class": exp.WARN_GRID_REFUSED,
+            "detail": (
+                "2 grid candidate(s) refused (fold=2); their bytes were not emitted; "
+                "1 of them recovered by the station-collapse/zero-area-skip relaxation (#59)"
+            ),
+        },
+        {
+            "class": exp.WARN_GRID_REFUSED,
+            "detail": (
+                "2 of 2 structured grid candidate(s) refused (fold=2); no triangle was "
+                "emitted and their points are displayed as carriers "
+                "(docs/evidence/2026-11-19-no-surface-fallback.md)"
+            ),
+        },
+        {
+            "class": exp.WARN_OPEN_SHELL,
+            "detail": "3 boundary edges: open sheet reason",
+        },
+        {
+            "class": exp.WARN_OPEN_SHELL,
+            "detail": "record set 1: 3 boundary edges (record-set suffix)",
+        },
+        {
+            "class": exp.WARN_UNUSED_VERTICES,
+            "detail": "2 of 5 pool vertices are not referenced by any exported triangle",
+        },
+        {
+            "class": exp.WARN_UNUSED_VERTICES,
+            "detail": "record set 1: 2 of 5 local points are not referenced by any exported triangle",
+        },
+    ]
+
+    summary = exp._build_summary(
+        vertex_count=5,
+        triangle_count=1,
+        bounding_box=([0.0, 0.0, 0.0], [1.0, 1.0, 0.0]),
+        warnings=warnings,
+        mesh_stats=stats,
+        composite={"stage": "identity"},
+        store_recovery=None,
+    )
+    assert list(summary.keys()) == [
+        "schema_version",
+        "vertex_count",
+        "triangle_count",
+        "bounding_box",
+        "warnings",
+        "store_ordinal",
+        "origin_kind",
+        "pool_group_count",
+        "facet_candidate_count",
+        "facet_record_count",
+        "degenerate_triangle_count",
+        "mesh",
+        "composite",
+    ]
+    assert summary["mesh"] == exp._mesh_block(stats)
+
+
+# --- batch directory discovery and parallel export -----------------------
 
 def test_batch_multi_file_export_beside_inputs(tmp_path: Path, capsys) -> None:
     from catpart.cli import main_export
@@ -341,25 +434,22 @@ def test_batch_multi_file_export_beside_inputs(tmp_path: Path, capsys) -> None:
     part_b.write_bytes(build_fixture("part", seed=1, variant="geometry"))
     part_a.write_bytes(build_fixture("part", seed=2, variant="geometry"))
 
-    # Pass unsorted order to verify aggregate results are sorted by input path.
     code = main_export([str(part_b), str(part_a)])
     captured = capsys.readouterr()
     assert code == 0, captured.err
     assert captured.err == ""
 
-    report = json.loads(captured.out)
-    assert report["schema_version"] == 1
-    assert report["total"] == 2
-    assert report["succeeded"] == 2
-    assert report["failed"] == 0
-    assert [r["input"] for r in report["results"]] == [str(part_a), str(part_b)]
-    for entry, src in zip(report["results"], (part_a, part_b), strict=True):
+    records = json.loads(captured.out)
+    assert isinstance(records, list)
+    assert [r["path"] for r in records] == [str(part_b), str(part_a)]
+    schema = load_schema(SUMMARY_SCHEMA)
+    for entry, src in zip(records, (part_b, part_a), strict=True):
         expected_ply = src.with_suffix(".ply")
-        assert entry["status"] == "ok"
-        assert entry["output"] == str(expected_ply)
+        assert entry["output_path"] == str(expected_ply)
+        assert entry["format"] == "ply"
         assert expected_ply.is_file()
-        validate(entry["summary"], load_schema(SUMMARY_SCHEMA))
-        assert entry["summary"]["triangle_count"] == 12
+        validate(entry, schema)
+        assert entry["triangle_count"] == 12
 
 
 def test_batch_directory_discovery_non_recursive_and_case_insensitive(
@@ -384,12 +474,11 @@ def test_batch_directory_discovery_non_recursive_and_case_insensitive(
     code = main_export([str(root)])
     captured = capsys.readouterr()
     assert code == 0, captured.err
+    assert captured.err == ""
 
-    report = json.loads(captured.out)
-    assert report["total"] == 2
-    assert report["succeeded"] == 2
-    assert report["failed"] == 0
-    assert [r["input"] for r in report["results"]] == [
+    records = json.loads(captured.out)
+    assert isinstance(records, list)
+    assert [r["path"] for r in records] == [
         str(top_part),
         str(top_product),
     ]
@@ -416,11 +505,11 @@ def test_batch_directory_recursive_and_out_dir_layout(
     code = main_export([str(root), "-r", "--out-dir", str(out_dir)])
     captured = capsys.readouterr()
     assert code == 0, captured.err
+    assert captured.err == ""
 
-    report = json.loads(captured.out)
-    assert report["total"] == 2
-    assert report["succeeded"] == 2
-    assert report["failed"] == 0
+    records = json.loads(captured.out)
+    assert isinstance(records, list)
+    assert len(records) == 2
 
     expected_p1 = out_dir / "root.ply"
     expected_p2 = out_dir / "a" / "b" / "leaf.ply"
@@ -429,9 +518,9 @@ def test_batch_directory_recursive_and_out_dir_layout(
     assert not p1.with_suffix(".ply").exists()
     assert not p2.with_suffix(".ply").exists()
 
-    by_input = {r["input"]: r for r in report["results"]}
-    assert by_input[str(p1)]["output"] == str(expected_p1)
-    assert by_input[str(p2)]["output"] == str(expected_p2)
+    by_input = {r["path"]: r for r in records}
+    assert by_input[str(p1)]["output_path"] == str(expected_p1)
+    assert by_input[str(p2)]["output_path"] == str(expected_p2)
 
 
 def test_batch_parallel_jobs_2(tmp_path: Path, capsys) -> None:
@@ -450,13 +539,12 @@ def test_batch_parallel_jobs_2(tmp_path: Path, capsys) -> None:
     code = main_export([str(root), "--out-dir", str(out_dir), "--jobs", "2"])
     captured = capsys.readouterr()
     assert code == 0, captured.err
+    assert captured.err == ""
 
-    report = json.loads(captured.out)
-    assert report["schema_version"] == 1
-    assert report["total"] == 4
-    assert report["succeeded"] == 4
-    assert report["failed"] == 0
-    assert [r["input"] for r in report["results"]] == [str(p) for p in inputs]
+    records = json.loads(captured.out)
+    assert isinstance(records, list)
+    assert len(records) == 4
+    assert [r["path"] for r in records] == [str(p) for p in inputs]
     for p in inputs:
         ply_path = out_dir / p.with_suffix(".ply").name
         assert ply_path.is_file()
@@ -478,21 +566,17 @@ def test_batch_partial_failure_exits_1_and_reports_all(
     code = main_export([str(good), str(bad), "-j", "2"])
     captured = capsys.readouterr()
     assert code == 1
-    assert captured.err == ""
 
-    report = json.loads(captured.out)
-    assert report["schema_version"] == 1
-    assert report["total"] == 2
-    assert report["succeeded"] == 1
-    assert report["failed"] == 1
-
-    by_input = {r["input"]: r for r in report["results"]}
-    assert by_input[str(good)]["status"] == "ok"
+    records = json.loads(captured.out)
+    assert [r["path"] for r in records] == [str(good)]
     assert good.with_suffix(".ply").is_file()
-    assert by_input[str(bad)]["status"] == "error"
-    assert by_input[str(bad)]["error_class"] == "missing-geometry-store"
-    assert by_input[str(bad)]["detail"]
     assert not bad.with_suffix(".ply").exists()
+
+    err_lines = [json.loads(line) for line in captured.err.strip().splitlines()]
+    assert len(err_lines) == 1
+    assert err_lines[0]["path"] == str(bad)
+    assert err_lines[0]["error_class"] == "missing-geometry-store"
+    assert err_lines[0]["detail"]
 
 
 def test_batch_empty_directory_exits_1_with_error(tmp_path: Path, capsys) -> None:
@@ -526,14 +610,11 @@ def test_batch_duplicate_basenames_under_out_dir_rejected(
     p_b.write_bytes(build_fixture("part", seed=2, variant="geometry"))
     out_dir = tmp_path / "out"
 
-    code = main_export([str(p_a), str(p_b), "--out-dir", str(out_dir)])
-    captured = capsys.readouterr()
-    assert code == 1
-    assert captured.out == ""
-    error = json.loads(captured.err)
-    assert error["error_class"] == "output-collision"
-    assert "duplicate output path" in error["detail"].lower()
-    assert not (out_dir / "same.ply").exists()
+    with pytest.raises(SystemExit) as exc_info:
+        main_export([str(p_a), str(p_b), "--out-dir", str(out_dir)])
+    assert exc_info.value.code == 2
+    assert "collision" in capsys.readouterr().err.lower()
+    assert not out_dir.exists()
 
 
 @pytest.mark.parametrize(
