@@ -15,6 +15,7 @@ moved ``0.01 mm`` and the 3x3 refit precision bound.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import subprocess
@@ -967,6 +968,64 @@ def test_negative_unsupported_surface() -> None:
     export = render_exact_solid_step(mesh.vertices, mesh.groups, mesh.surfaces)
     assert export.refusal == "unsupported-surface"
     assert export.step_text == ""
+
+
+def test_extract_closed_components_face_grouping_deterministic_equivalence() -> None:
+    """Face grouping keeps ShellFaceGroup order and triangles, and renders deterministically."""
+    mesh = _cavity_box()
+    outer_groups = mesh.groups[:6]
+    cavity_groups = mesh.groups[6:]
+    interleaved: list[FaceGroup] = []
+    for idx, (outer_group, cavity_group) in enumerate(zip(outer_groups, cavity_groups)):
+        outer_normal = mesh.surfaces[outer_group.face_id].params["normal"]
+        interleaved.append(
+            FaceGroup(
+                face_id=outer_group.face_id,
+                component_id=outer_group.component_id,
+                triangles=outer_group.triangles,
+                provenance=outer_group.provenance,
+                stored_normal=outer_normal if idx % 2 == 0 else None,
+            )
+        )
+        interleaved.append(
+            FaceGroup(
+                face_id=cavity_group.face_id,
+                component_id=cavity_group.component_id,
+                triangles=cavity_group.triangles,
+                provenance=cavity_group.provenance,
+                stored_normal=(
+                    None
+                    if idx % 2 == 0
+                    else mesh.surfaces[cavity_group.face_id].params["normal"]
+                ),
+            )
+        )
+
+    extraction = extract_closed_components(mesh.vertices, interleaved)
+    assert len(extraction.solids) == 1
+    assert len(extraction.solids[0].voids) == 1
+    assert not extraction.excluded
+
+    for shell in (extraction.solids[0].outer, extraction.solids[0].voids[0]):
+        expected_groups = sorted({use.group for use in shell.triangles})
+        assert [face.group for face in shell.faces] == expected_groups
+        for face in shell.faces:
+            expected_triangles = tuple(
+                use.corners for use in shell.triangles if use.group == face.group
+            )
+            assert face.triangles == expected_triangles
+            src = interleaved[face.group]
+            expected_normal = tuple(src.stored_normal) if src.stored_normal else None
+            assert face.stored_normal == expected_normal
+
+    export_a = render_exact_solid_step(mesh.vertices, interleaved, mesh.surfaces)
+    export_b = render_exact_solid_step(mesh.vertices, interleaved, mesh.surfaces)
+    assert export_a.refusal is None
+    assert export_a.step_text == export_b.step_text
+    assert export_a.metadata["sha256"] == export_b.metadata["sha256"]
+    assert export_a.metadata["sha256"] == hashlib.sha256(
+        export_a.step_text.encode("utf-8")
+    ).hexdigest()
 
 
 if __name__ == "__main__":
