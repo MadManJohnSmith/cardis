@@ -589,11 +589,8 @@ fn f32_widen(data: &[u8], pos: usize) -> f64 {
 /// 2026-11-11); real tessellation coordinates reach ~1e-15 around
 /// zero and junk detection falls to the walk-exact / pool / in-bounds
 /// checks.
-// ``v == v`` is the twin's NaN test verbatim — the "equal operands"
-// are the law, not a slip.
-#[allow(clippy::eq_op)]
-fn nice(v: f64) -> bool {
-    v == v && v.abs() < 1e9
+pub(crate) fn nice(v: f64) -> bool {
+    v.is_finite() && v.abs() < 1e9
 }
 
 /// The twin's ``read_count`` (P1g): one byte, ``ff`` escapes to u32le.
@@ -915,57 +912,103 @@ pub fn decode_node_points(
 /// on strips, G3 F7) are skipped and counted. ``idxs`` are
 /// written-point ranks (indices into ``points``, the exported vertex
 /// list).
-/// Like :fn:`loop_triangles`, separating file-authored repeated-vertex
-/// triangles (two equal vertex indices) from zero-area triangles with
-/// distinct vertex indices. Returns ``(triangles, degenerate, repeated_vertex)``.
-fn loop_triangles_classified(
-    mk: u8,
+///
+/// Shared strip/fan loop walker used by :fn:`triangulate_loop`,
+/// :fn:`loop_triangles_classified`, :fn:`loop_triangles`, and
+/// :fn:`loop_triangles_split`. When ``degenerate_out`` is ``Some``,
+/// every skipped triple (repeated-vertex or zero-area, with the strip
+/// odd-window winding flip applied) is appended to it in loop order.
+fn walk_loop_triangles(
+    is_fan: bool,
     idxs: &[u32],
     points: &[(f64, f64, f64)],
+    mut degenerate_out: Option<&mut Vec<(u32, u32, u32)>>,
 ) -> (Vec<(u32, u32, u32)>, u32, u32) {
-    let lp: Vec<(f64, f64, f64)> = idxs.iter().map(|&i| points[i as usize]).collect();
     let mut triangles = Vec::new();
     let mut degenerate = 0u32;
     let mut repeated_vertex = 0u32;
-    if mk == 0x4C {
-        for t in 1..idxs.len().saturating_sub(1) {
-            let (i0, i1, i2) = (idxs[0], idxs[t], idxs[t + 1]);
+    if idxs.len() < 3 {
+        return (triangles, degenerate, repeated_vertex);
+    }
+    if is_fan {
+        let i0 = idxs[0];
+        let a = points[i0 as usize];
+        for t in 1..idxs.len() - 1 {
+            let (i1, i2) = (idxs[t], idxs[t + 1]);
+            let tri = (i0, i1, i2);
             if i0 == i1 || i1 == i2 || i0 == i2 {
                 repeated_vertex += 1;
+                if let Some(degen) = degenerate_out.as_deref_mut() {
+                    degen.push(tri);
+                }
                 continue;
             }
-            let (a, b, c) = (lp[0], lp[t], lp[t + 1]);
+            let (b, c) = (points[i1 as usize], points[i2 as usize]);
             if a == b || b == c || a == c {
                 degenerate += 1;
+                if let Some(degen) = degenerate_out.as_deref_mut() {
+                    degen.push(tri);
+                }
                 continue;
             }
-            triangles.push((i0, i1, i2));
+            triangles.push(tri);
         }
     } else {
-        for t in 0..idxs.len().saturating_sub(2) {
+        for t in 0..idxs.len() - 2 {
+            // Classify the window in loop order, exactly as the Python
+            // reference does: the exact-zero cross product is not
+            // permutation invariant in floating point, so the odd-window
+            // winding flip must apply to the EMITTED triple only, after
+            // the degeneracy predicate (AUD-01).
             let (i0, i1, i2) = (idxs[t], idxs[t + 1], idxs[t + 2]);
-            if i0 == i1 || i1 == i2 || i0 == i2 {
-                repeated_vertex += 1;
-                continue;
-            }
-            let (a, b, c) = (lp[t], lp[t + 1], lp[t + 2]);
-            if a == b || b == c || a == c {
-                degenerate += 1;
-                continue;
-            }
-            if cross_zero(a, b, c) {
-                degenerate += 1;
-                continue;
-            }
             let tri = if t % 2 == 1 {
                 (i2, i1, i0)
             } else {
                 (i0, i1, i2)
             };
+            if i0 == i1 || i1 == i2 || i0 == i2 {
+                repeated_vertex += 1;
+                if let Some(degen) = degenerate_out.as_deref_mut() {
+                    degen.push(tri);
+                }
+                continue;
+            }
+            let (a, b, c) = (
+                points[i0 as usize],
+                points[i1 as usize],
+                points[i2 as usize],
+            );
+            if a == b || b == c || a == c || cross_zero(a, b, c) {
+                degenerate += 1;
+                if let Some(degen) = degenerate_out.as_deref_mut() {
+                    degen.push(tri);
+                }
+                continue;
+            }
             triangles.push(tri);
         }
     }
     (triangles, degenerate, repeated_vertex)
+}
+
+/// Triangulate one strip (``is_fan == false``) or fan (``is_fan == true``)
+/// loop, separating file-authored repeated-vertex triangles (two equal vertex
+/// indices) from zero-area triangles with distinct vertex indices.
+/// Returns ``(triangles, degenerate, repeated_vertex)``.
+pub(crate) fn triangulate_loop(
+    is_fan: bool,
+    idxs: &[u32],
+    points: &[(f64, f64, f64)],
+) -> (Vec<(u32, u32, u32)>, u32, u32) {
+    walk_loop_triangles(is_fan, idxs, points, None)
+}
+
+fn loop_triangles_classified(
+    mk: u8,
+    idxs: &[u32],
+    points: &[(f64, f64, f64)],
+) -> (Vec<(u32, u32, u32)>, u32, u32) {
+    triangulate_loop(mk == 0x4C, idxs, points)
 }
 
 fn loop_triangles(mk: u8, idxs: &[u32], points: &[(f64, f64, f64)]) -> (Vec<(u32, u32, u32)>, u32) {
@@ -984,40 +1027,15 @@ fn loop_triangles(mk: u8, idxs: &[u32], points: &[(f64, f64, f64)]) -> (Vec<(u32
 type LoopSplit = (Vec<(u32, u32, u32)>, u32, Vec<(u32, u32, u32)>);
 
 fn loop_triangles_split(mk: u8, idxs: &[u32], points: &[(f64, f64, f64)]) -> LoopSplit {
-    let lp: Vec<(f64, f64, f64)> = idxs.iter().map(|&i| points[i as usize]).collect();
-    let mut real = Vec::new();
     let mut degen = Vec::new();
-    if mk == 0x4C {
-        for t in 1..idxs.len().saturating_sub(1) {
-            let tri = (idxs[0], idxs[t], idxs[t + 1]);
-            let (a, b, c) = (lp[0], lp[t], lp[t + 1]);
-            if a == b || b == c || a == c {
-                degen.push(tri);
-                continue;
-            }
-            real.push(tri);
-        }
-    } else {
-        for t in 0..idxs.len().saturating_sub(2) {
-            let mut tri = (idxs[t], idxs[t + 1], idxs[t + 2]);
-            if t % 2 == 1 {
-                tri = (tri.2, tri.1, tri.0);
-            }
-            let (a, b, c) = (lp[t], lp[t + 1], lp[t + 2]);
-            if a == b || b == c || a == c || cross_zero(a, b, c) {
-                degen.push(tri);
-                continue;
-            }
-            real.push(tri);
-        }
-    }
+    let (real, _, _) = walk_loop_triangles(mk == 0x4C, idxs, points, Some(&mut degen));
     (real, degen.len() as u32, degen)
 }
 
 /// The twin's ``_cross_zero``: the cross product is EXACTLY the zero
 /// triple (``-0.0 == 0.0`` is true, as in the twin's tuple equality —
 /// the V2 numeric-contract probe kept that tie order).
-fn cross_zero(a: (f64, f64, f64), b: (f64, f64, f64), c: (f64, f64, f64)) -> bool {
+pub(crate) fn cross_zero(a: (f64, f64, f64), b: (f64, f64, f64), c: (f64, f64, f64)) -> bool {
     let ab = (b.0 - a.0, b.1 - a.1, b.2 - a.2);
     let ac = (c.0 - a.0, c.1 - a.1, c.2 - a.2);
     let cx = ab.1 * ac.2 - ab.2 * ac.1;
