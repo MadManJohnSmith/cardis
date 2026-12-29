@@ -120,10 +120,10 @@ def _eval_step_2d_curve(writer: es._Writer, ref: str, t: float) -> tuple[float, 
         vals = _parse_tuple_floats(records[pr])
         controls.append((vals[0], vals[1]))
     expanded = es.expand_knots(knots, mults)
-    span = es._find_span(len(controls), degree, t, expanded)
-    basis = es._basis_functions(span, t, degree, expanded)
-    u = sum(controls[span - degree + i][0] * w for i, w in enumerate(basis))
-    v = sum(controls[span - degree + i][1] * w for i, w in enumerate(basis))
+    span = es.find_span(len(controls), degree, t, expanded)
+    start, weights = es.basis(span, t, degree, expanded)
+    u = sum(controls[start + i][0] * w for i, w in enumerate(weights))
+    v = sum(controls[start + i][1] * w for i, w in enumerate(weights))
     return u, v
 
 
