@@ -78,7 +78,7 @@ jobs:
       - name: Cache cargo (registry, git deps, target dir)
         # Job-scoped key avoids write contention with the port job while
         # still seeding from cargo-<os>- when cold.
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
