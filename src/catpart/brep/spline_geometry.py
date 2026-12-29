@@ -863,8 +863,9 @@ class _Patch:
         return su, sv
 
 
-#: Patches kept between calls: an edge alternates between two faces.
-_PATCH_CACHE_SIZE = 4
+#: Patches kept between calls: sized for multi-face B-spline parts so face
+#: switches do not evict scan grids and nearest-point caches.
+_PATCH_CACHE_SIZE = 128
 #: Projections kept per patch before the store starts again from empty.
 _NEAREST_CACHE_SIZE = 20_000
 _PATCH_FIELDS = (
