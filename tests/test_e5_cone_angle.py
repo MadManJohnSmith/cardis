@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from catpart.geometry import build_export, e5_planar
+from catpart.geometry.mesh import signed_volume
 from test_e5_planar import _cone_frustum_part, _plane121_payload, _refs
 from test_port_fidelity import fidelity
 
@@ -32,7 +33,7 @@ def test_a_cone_wall_of_any_angle_has_the_volume_of_the_frustum(
     # Two circles of 24 points, of radius 1 and 3, joined by flat quads.
     area = 12.0 * math.sin(math.pi / 12.0)
     expected = height / 3.0 * area * (1.0 + 3.0 + 9.0)
-    volume = e5_planar._signed_volume(body.vertices, list(body.triangles))
+    volume = signed_volume(body.vertices, list(body.triangles), precise=True)
     assert volume == pytest.approx(expected, rel=1e-9)
 
     build_export(part, tmp_path / "python.ply")

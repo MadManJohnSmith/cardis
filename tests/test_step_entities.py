@@ -40,6 +40,10 @@ _spec.loader.exec_module(esv)
 from catpart.brep.step_entities import (  # noqa: E402
     StepEntityArena,
     StepEntityError,
+    _Writer,
+    _real,
+    _ref_direction,
+    _step_string,
 )
 
 
@@ -124,6 +128,65 @@ class _Edges:
 # ---------------------------------------------------------------------------
 # Contract (always runs)
 # ---------------------------------------------------------------------------
+
+
+def test_shared_writer_add_comment_and_counts() -> None:
+    writer = _Writer()
+    first = writer.add("CARTESIAN_POINT", "CARTESIAN_POINT('',(0.,0.,0.))")
+    writer.comment("separator")
+    second = writer.add("DIRECTION", "DIRECTION('',(0.,0.,1.))")
+    third = writer.add("CARTESIAN_POINT", "CARTESIAN_POINT('',(1.,0.,0.))")
+
+    assert first == "#1"
+    assert second == "#2"
+    assert third == "#3"
+    assert writer.lines == [
+        "#1=CARTESIAN_POINT('',(0.,0.,0.));",
+        "/* separator */",
+        "#2=DIRECTION('',(0.,0.,1.));",
+        "#3=CARTESIAN_POINT('',(1.,0.,0.));",
+    ]
+    assert writer.counts["CARTESIAN_POINT"] == 2
+    assert writer.counts["DIRECTION"] == 1
+    assert writer.counts["PLANE"] == 0
+    assert dict(writer.counts) == {"CARTESIAN_POINT": 2, "DIRECTION": 1}
+
+
+def test_shared_real_formatting() -> None:
+    assert _real(0.0) == "0."
+    assert _real(-0.0) == "0."
+    assert _real(1.0) == "1."
+    assert _real(-2.0, 9) == "-2."
+    assert _real(0.1 + 0.2, 12) == "0.3"
+    assert _real(1.5e-7, 12) == "1.5E-7"
+    assert _real(1e-7) == "1.E-7"
+
+
+def test_shared_step_string_escapes_single_quotes() -> None:
+    assert _step_string("plain") == "plain"
+    assert _step_string("O'Brien's part") == "O''Brien''s part"
+
+
+@pytest.mark.parametrize(
+    "axis",
+    [
+        (1.0, 0.0, 0.0),
+        (0.0, 1.0, 0.0),
+        (0.0, 0.0, 1.0),
+        (1.0, 2.0, 3.0),
+        (-3.0, 4.0, -5.0),
+    ],
+)
+def test_shared_ref_direction_is_unit_and_perpendicular(axis: tuple[float, float, float]) -> None:
+    ref = _ref_direction(axis)
+    norm = math.sqrt(sum(c * c for c in ref))
+    dot = sum(a * b for a, b in zip(axis, ref))
+    assert abs(norm - 1.0) < 1e-12
+    assert abs(dot) < 1e-12
+
+
+def test_shared_ref_direction_degenerate_axis_fallback() -> None:
+    assert _ref_direction((0.0, 0.0, 0.0)) == (1.0, 0.0, 0.0)
 
 
 def test_entity_ids_are_interned() -> None:
