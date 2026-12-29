@@ -1231,9 +1231,15 @@ def _surface_uv(surface: Surface, u: float, v: float) -> Point2:
     return (u / su if su is not None else u, v / sv if sv is not None else v)
 
 
-def _eval_step_surface(surface: Surface, u: float, v: float) -> Point3 | None:
+def _eval_step_surface(
+    surface: Surface,
+    u: float,
+    v: float,
+    *,
+    patch_cache: dict[int, spline_geometry._Patch] | None = None,
+) -> Point3 | None:
     """Evaluate the exact written STEP surface at ``(u, v)``, or None if unsupported."""
-    if surface.patch is not None or surface.kind in (EXTRUSION, REVOLUTION):
+    if surface.patch is not None or surface.kind in (EXTRUSION, REVOLUTION, CONE):
         return None
     if isinstance(surface.frame, dict):
         u_knots, v_knots = surface.frame["u_knots"], surface.frame["v_knots"]
@@ -1243,9 +1249,18 @@ def _eval_step_surface(surface: Surface, u: float, v: float) -> Point3 | None:
         eps_v = 1e-12 * max(1.0, abs(v_high - v_low))
         if not (u_low - eps_u <= u <= u_high + eps_u and v_low - eps_v <= v <= v_high + eps_v):
             return None
-        patch = spline_geometry._Patch(surface.frame)
         uc = min(max(u, u_low), u_high)
         vc = min(max(v, v_low), v_high)
+        if surface.written is None:
+            return surface.point(uc, vc)
+        key = id(surface.frame)
+        if patch_cache is not None:
+            patch = patch_cache.get(key)
+            if patch is None:
+                patch = spline_geometry._Patch(surface.frame)
+                patch_cache[key] = patch
+        else:
+            patch = spline_geometry._Patch(surface.frame)
         return patch.combine(patch.u_row(uc), patch.v_row(vc))
     origin, u_axis, _v_axis, w_axis, *numbers = surface.frame
     y_axis = _cross(w_axis, u_axis)
@@ -1255,15 +1270,6 @@ def _eval_step_surface(surface: Surface, u: float, v: float) -> Point3 | None:
         radius = numbers[0]
         return _along(
             origin, (radius * math.cos(u), u_axis), (radius * math.sin(u), y_axis), (v, w_axis)
-        )
-    if surface.kind == CONE:
-        wall, radius = numbers
-        ring = radius + v * math.cos(wall)
-        return _along(
-            origin,
-            (ring * math.cos(u), u_axis),
-            (ring * math.sin(u), y_axis),
-            (v * math.sin(wall), w_axis),
         )
     if surface.kind == SPHERE:
         radius = numbers[0]
@@ -1423,18 +1429,23 @@ def _fitted_curve_2d(
     }
 
 
-def _pcurve_2d(
-    arena: StepEntityArena,
+UV_LOOP_GAP_TOL = 1e-5
+
+
+def _pcurve_spec(
     edge_form: EdgeForm,
     forward: bool = True,
     *,
     curve_domain: tuple[float, float] | None = None,
     curve_eval: Callable[[float], Point3] | None = None,
     curve_kind: str | None = None,
-) -> int | None:
-    """Emit the 2D curve entity for one ``EdgeForm``, verified against the 3D curve."""
+    start_3d: Point3 | None = None,
+    end_3d: Point3 | None = None,
+    patch_cache: dict[int, spline_geometry._Patch] | None = None,
+) -> tuple[tuple[str, object], Point2, Point2] | None:
+    """Build and verify a 2D pcurve specification ``(spec, uv_start, uv_end)``."""
     form, surface = edge_form.form, edge_form.surface
-    if surface.patch is not None or surface.kind in (EXTRUSION, REVOLUTION):
+    if surface.patch is not None or surface.kind in (EXTRUSION, REVOLUTION, CONE):
         return None
     t0, t1 = (edge_form.t_start, edge_form.t_end) if forward else (edge_form.t_end, edge_form.t_start)
 
@@ -1447,7 +1458,10 @@ def _pcurve_2d(
     if not all(map(math.isfinite, (*p0, *pm, *p1))):
         return None
 
-    emit_fn: Callable[[], int] | None = None
+    closed_edge = (
+        start_3d is not None and end_3d is not None and math.dist(start_3d, end_3d) <= SAME_POINT_MM
+    )
+    spec: tuple[str, object] | None = None
     eval_2d: Callable[[float], Point2] | None = None
 
     if form.kind == LINE_FORM:
@@ -1455,7 +1469,7 @@ def _pcurve_2d(
         if mid_err <= 1e-9:
             du, dv = p1[0] - p0[0], p1[1] - p0[1]
             l2d = math.hypot(du, dv)
-            if l2d <= 1e-12:
+            if l2d <= 1e-9:
                 return None
             if curve_domain is not None:
                 s0, s1 = curve_domain
@@ -1463,16 +1477,29 @@ def _pcurve_2d(
                 if span <= 1e-12:
                     return None
                 speed = l2d / span
-                origin_2d = (p0[0] - s0 * du / span, p0[1] - s0 * dv / span)
-                emit_fn = lambda o=origin_2d, d=(du, dv), m=speed: arena.line_2d(o, d, m)  # noqa: E731
-                eval_2d = lambda s, o=origin_2d, dx=du / span, dy=dv / span: (  # noqa: E731
-                    o[0] + s * dx,
-                    o[1] + s * dy,
+                # OCCT's Geom2d_Line is always unit-speed and unbounded, so only
+                # emit LINE_2D when speed == 1, s0 == 0, and the edge is open;
+                # otherwise emit a bounded degree-1 2D B-spline with exact knots.
+                if abs(speed - 1.0) <= 1e-9 and abs(s0) <= 1e-12 and not closed_edge:
+                    spec = ("LINE", (p0, (du, dv), 1.0))
+                else:
+                    spec = (
+                        "BSPLINE",
+                        {
+                            "degree": 1,
+                            "control_points": [p0, p1],
+                            "knots": [s0, s1],
+                            "multiplicities": [2, 2],
+                        },
+                    )
+                eval_2d = lambda s, a=p0, b=p1, t_a=s0, sp=span: (  # noqa: E731
+                    a[0] + ((s - t_a) / sp) * (b[0] - a[0]),
+                    a[1] + ((s - t_a) / sp) * (b[1] - a[1]),
                 )
             else:
-                emit_fn = lambda o=p0, d=(du, dv): arena.line_2d(o, d)  # noqa: E731
+                spec = ("LINE", (p0, (du, dv), 1.0))
 
-    if emit_fn is None:
+    if spec is None:
         su = surface.scales[0] if surface.scales[0] is not None else 1.0
         sv = surface.scales[1] if surface.scales[1] is not None else 1.0
         if (
@@ -1487,20 +1514,20 @@ def _pcurve_2d(
             r_2d = radius / su
             ref_dir = (p0[0] - center[0], p0[1] - center[1])
             ref_len = math.hypot(*ref_dir)
-            if ref_len > 1e-12:
+            if ref_len > 1e-9 and r_2d > 1e-9:
                 ux, uy = ref_dir[0] / ref_len, ref_dir[1] / ref_len
                 vx, vy = -uy, ux
-                emit_fn = lambda c=center, r=r_2d, d=ref_dir: arena.circle_2d(c, r, d)  # noqa: E731
+                spec = ("CIRCLE", (center, r_2d, ref_dir))
                 eval_2d = lambda s, c=center, r=r_2d, ux=ux, uy=uy, vx=vx, vy=vy: (  # noqa: E731
                     c[0] + r * (math.cos(s) * ux + math.sin(s) * vx),
                     c[1] + r * (math.cos(s) * uy + math.sin(s) * vy),
                 )
 
-    if emit_fn is None:
+    if spec is None:
         fitted = _fitted_curve_2d(edge_form, uv_at, t0, t1, curve_domain)
         if fitted is None:
             return None
-        emit_fn = lambda f=fitted: arena.b_spline_curve_with_knots_2d(**f)  # noqa: E731
+        spec = ("BSPLINE", fitted)
         eval_2d = lambda s, f=fitted: _eval_bspline(f, s)  # noqa: E731
 
     if curve_domain is not None and curve_eval is not None and eval_2d is not None:
@@ -1508,13 +1535,65 @@ def _pcurve_2d(
         for frac in (0.0, 0.25, 0.5, 0.75, 1.0):
             s = s0 + frac * (s1 - s0)
             u, v = eval_2d(s)
-            p_step = _eval_step_surface(surface, u, v)
+            p_step = _eval_step_surface(surface, u, v, patch_cache=patch_cache)
             if p_step is None:
                 return None
             if math.dist(p_step, curve_eval(s)) > CURVE_TOL_MM:
                 return None
+        uv_0, uv_1 = eval_2d(s0), eval_2d(s1)
+    else:
+        uv_0, uv_1 = p0, p1
 
-    return emit_fn()
+    uv_start, uv_end = (uv_0, uv_1) if forward else (uv_1, uv_0)
+    if start_3d is not None and end_3d is not None:
+        p_s = _eval_step_surface(surface, *uv_start, patch_cache=patch_cache)
+        p_e = _eval_step_surface(surface, *uv_end, patch_cache=patch_cache)
+        if (
+            p_s is None
+            or p_e is None
+            or math.dist(p_s, start_3d) > CURVE_TOL_MM
+            or math.dist(p_e, end_3d) > CURVE_TOL_MM
+        ):
+            return None
+
+    return spec, uv_start, uv_end
+
+
+def _emit_pcurve_spec(arena: StepEntityArena, spec: tuple[str, object]) -> int:
+    kind, payload = spec
+    if kind == "LINE":
+        origin, direction, magnitude = payload  # type: ignore[misc]
+        return arena.line_2d(origin, direction, magnitude)
+    if kind == "CIRCLE":
+        center, radius, ref_dir = payload  # type: ignore[misc]
+        return arena.circle_2d(center, radius, ref_dir)
+    return arena.b_spline_curve_with_knots_2d(**payload)  # type: ignore[arg-type]
+
+
+def _pcurve_2d(
+    arena: StepEntityArena,
+    edge_form: EdgeForm,
+    forward: bool = True,
+    *,
+    curve_domain: tuple[float, float] | None = None,
+    curve_eval: Callable[[float], Point3] | None = None,
+    curve_kind: str | None = None,
+    start_3d: Point3 | None = None,
+    end_3d: Point3 | None = None,
+) -> int | None:
+    """Emit the 2D curve entity for one ``EdgeForm``, verified against the 3D curve."""
+    built = _pcurve_spec(
+        edge_form,
+        forward,
+        curve_domain=curve_domain,
+        curve_eval=curve_eval,
+        curve_kind=curve_kind,
+        start_3d=start_3d,
+        end_3d=end_3d,
+    )
+    if built is None:
+        return None
+    return _emit_pcurve_spec(arena, built[0])
 
 
 # -- the text ----------------------------------------------------------------
@@ -1531,13 +1610,171 @@ class _Writer:
         self._steps: collections.Counter = collections.Counter()
         self._edges: dict[int, int] = {}
         self._surfaces: dict[int, int] = {}
-        self._face_surfaces: set[int] | None = None
+        self._edge_3d: dict[
+            int,
+            tuple[
+                str,
+                object,
+                bool,
+                tuple[float, float] | None,
+                Callable[[float], Point3] | None,
+            ],
+        ] = {}
+        self._pcurve_specs: dict[tuple[int, int], tuple[str, object]] = {}
+        self._patch_cache: dict[int, spline_geometry._Patch] = {}
         self.faces: list[FaceSurface] = []
         self.shells = 0
 
-    def set_face_surfaces(self, surface_ids: set[int]) -> None:
-        """Record surface IDs actually used by faces so auxiliary forms are skipped."""
-        self._face_surfaces = surface_ids
+    def _edge_3d_info(
+        self, edge: Edge
+    ) -> tuple[
+        str,
+        object,
+        bool,
+        tuple[float, float] | None,
+        Callable[[float], Point3] | None,
+    ]:
+        cached = self._edge_3d.get(edge.record_id)
+        if cached is not None:
+            return cached
+        start, end = (self.points[corner] for corner in self.ends[edge.record_id])
+        forward = True
+        curve_domain: tuple[float, float] | None = None
+        curve_eval: Callable[[float], Point3] | None = None
+        if _straight(edge):
+            length = math.dist(start, end)
+            _need(length > 1e-7, "edge-of-no-length")
+            direction = tuple((b - a) / length for a, b in zip(start, end))
+            curve_domain = (0.0, length)
+            curve_eval = lambda s, o=start, d=direction: _along(o, (s, d))  # noqa: E731
+            info: tuple[
+                str,
+                object,
+                bool,
+                tuple[float, float] | None,
+                Callable[[float], Point3] | None,
+            ] = ("LINE", (start, tuple(b - a for a, b in zip(start, end))), forward, curve_domain, curve_eval)
+        elif (circle := _circle(edge)) is not None:
+            circle_meta = _circle_domain_and_eval(circle, edge)
+            if circle_meta is not None:
+                curve_domain, curve_eval = circle_meta
+            info = ("CIRCLE", circle, forward, curve_domain, curve_eval)
+        elif (line := _patch_line(edge)) is not None:
+            patch_curve, forward = line
+            curve_domain = (patch_curve["knots"][0], patch_curve["knots"][-1])
+            curve_eval = lambda s, c=patch_curve: _eval_bspline(c, s)  # noqa: E731
+            info = ("BSPLINE", patch_curve, forward, curve_domain, curve_eval)
+        else:
+            fitted_3d = _fitted_curve(edge, start, end)
+            curve_domain = (fitted_3d["knots"][0], fitted_3d["knots"][-1])
+            curve_eval = lambda s, c=fitted_3d: _eval_bspline(c, s)  # noqa: E731
+            info = ("BSPLINE", fitted_3d, forward, curve_domain, curve_eval)
+        self._edge_3d[edge.record_id] = info
+        return info
+
+    def prepare_pcurves(self, lumps: Sequence[Lump]) -> None:
+        """Validate complete, 2D-continuous pcurves per face before emitting edges."""
+        faces_by_surface: dict[int, list[tuple[int, int]]] = collections.defaultdict(list)
+        for lump in lumps:
+            for cell in lump.cells:
+                for shell in cell.shells:
+                    for face_id, sense in shell.faces:
+                        sid = self.store.topology.parts(face_id, FACE)[0][0]
+                        faces_by_surface[sid].append((face_id, sense * shell.side))
+
+        for sid, face_uses in faces_by_surface.items():
+            surface = self.store.surface(sid)
+            if surface.patch is not None or surface.kind in (EXTRUSION, REVOLUTION, CONE):
+                continue
+            surface_specs: dict[int, tuple[str, object]] = {}
+            valid_surface = True
+            for face_id, face_sense in face_uses:
+                if not valid_surface:
+                    break
+                ids, tail = self.store.topology.parts(face_id, FACE)
+                own = struct.unpack_from("<h", tail)[0]
+                for loop_id in ids[1:]:
+                    uses = [
+                        (edge_id, use * own * face_sense, self.store.ends(edge_id)[1:])
+                        for edge_id, use in self.store.topology.loop(loop_id)
+                    ]
+                    if not uses:
+                        valid_surface = False
+                        break
+                    chain = [ends if use == 1 else ends[::-1] for _edge, use, ends in uses]
+                    if any(a[1] != b[0] for a, b in zip(chain, chain[1:] + chain[:1])):
+                        uses.reverse()
+                        chain.reverse()
+                    if any(a[1] != b[0] for a, b in zip(chain, chain[1:] + chain[:1])):
+                        valid_surface = False
+                        break
+                    # Reject faces with seam edges (repeated edge in one loop) or step() bridges.
+                    if len({edge_id for edge_id, _u, _e in uses}) != len(uses):
+                        valid_surface = False
+                        break
+                    if any(
+                        self.ends[edge_id][use == 1] != self.ends[after_id][after_use != 1]
+                        for (edge_id, use, _e), (after_id, after_use, _ae) in zip(
+                            uses, uses[1:] + uses[:1]
+                        )
+                    ):
+                        valid_surface = False
+                        break
+                    loop_uvs: list[tuple[Point2, Point2]] = []
+                    for edge_id, _use, _ends in uses:
+                        edge = self.store.edge(edge_id)
+                        edge_forms = edge.forms or (
+                            EdgeForm(edge.form, edge.surface, edge.t_start, edge.t_end),
+                        )
+                        matching = [ef for ef in edge_forms if ef.form.surface_id == sid]
+                        if len(matching) != 1:
+                            valid_surface = False
+                            break
+                        try:
+                            curve_kind, _payload, forward, curve_domain, curve_eval = (
+                                self._edge_3d_info(edge)
+                            )
+                        except Unread:
+                            valid_surface = False
+                            break
+                        if curve_domain is None or curve_eval is None:
+                            valid_surface = False
+                            break
+                        start_3d, end_3d = (
+                            self.points[corner] for corner in self.ends[edge.record_id]
+                        )
+                        built = _pcurve_spec(
+                            matching[0],
+                            forward,
+                            curve_domain=curve_domain,
+                            curve_eval=curve_eval,
+                            curve_kind=curve_kind,
+                            start_3d=start_3d,
+                            end_3d=end_3d,
+                            patch_cache=self._patch_cache,
+                        )
+                        if built is None:
+                            valid_surface = False
+                            break
+                        spec, uv_start, uv_end = built
+                        surface_specs[edge_id] = spec
+                        loop_uvs.append((uv_start, uv_end))
+                    if not valid_surface:
+                        break
+                    # Every consecutive pair of edges in the loop must meet in 2D UV space.
+                    for ((_e1, u1, _), (s1_uv, e1_uv)), ((_e2, u2, _), (s2_uv, e2_uv)) in zip(
+                        zip(uses, loop_uvs), zip(uses[1:] + uses[:1], loop_uvs[1:] + loop_uvs[:1])
+                    ):
+                        exit_uv = e1_uv if u1 == 1 else s1_uv
+                        enter_uv = s2_uv if u2 == 1 else e2_uv
+                        if math.hypot(exit_uv[0] - enter_uv[0], exit_uv[1] - enter_uv[1]) > UV_LOOP_GAP_TOL:
+                            valid_surface = False
+                            break
+                    if not valid_surface:
+                        break
+            if valid_surface:
+                for edge_id, spec in surface_specs.items():
+                    self._pcurve_specs[edge_id, sid] = spec
 
     def _accept_extra_split(
         self,
@@ -1609,7 +1846,7 @@ class _Writer:
             if vertex in apart:
                 groups = _groups(points, apart[vertex])
             elif vertex in extra_apart:
-                candidate = _groups(points, extra_apart[vertex])
+                candidate = _groups_multi(points, extra_apart[vertex])
                 groups = (
                     candidate
                     if self._accept_extra_split(vertex, ends, candidate, loops)
@@ -1642,63 +1879,30 @@ class _Writer:
     def _write_edge(self, edge: Edge) -> int:
         arena = self.arena
         start, end = (self.points[corner] for corner in self.ends[edge.record_id])
-        forward = True
-        curve_domain: tuple[float, float] | None = None
-        curve_eval: Callable[[float], Point3] | None = None
-        curve_kind: str | None = None
-        if _straight(edge):
-            length = math.dist(start, end)
-            _need(length > 1e-7, "edge-of-no-length")
-            direction = tuple((b - a) / length for a, b in zip(start, end))
-            curve = arena.line(start, tuple(b - a for a, b in zip(start, end)))
-            curve_domain = (0.0, length)
-            curve_eval = lambda s, o=start, d=direction: _along(o, (s, d))  # noqa: E731
-            curve_kind = "LINE"
-        elif (circle := _circle(edge)) is not None:
+        curve_kind, payload, forward, _curve_domain, _curve_eval = self._edge_3d_info(edge)
+        if curve_kind == "LINE":
+            origin, direction = payload  # type: ignore[misc]
+            curve = arena.line(origin, direction)
+        elif curve_kind == "CIRCLE":
+            circle = payload  # type: ignore[assignment]
             curve = arena.circle(circle.centre, circle.axis, circle.radius, circle.towards)
-            circle_meta = _circle_domain_and_eval(circle, edge)
-            if circle_meta is not None:
-                curve_domain, curve_eval = circle_meta
-            curve_kind = "CIRCLE"
-        elif (line := _patch_line(edge)) is not None:
-            patch_curve, forward = line
-            curve = arena.b_spline_curve_with_knots(**patch_curve)
-            curve_domain = (patch_curve["knots"][0], patch_curve["knots"][-1])
-            curve_eval = lambda s, c=patch_curve: _eval_bspline(c, s)  # noqa: E731
-            curve_kind = "BSPLINE"
         else:
-            fitted_3d = _fitted_curve(edge, start, end)
-            curve = arena.b_spline_curve_with_knots(**fitted_3d)
-            curve_domain = (fitted_3d["knots"][0], fitted_3d["knots"][-1])
-            curve_eval = lambda s, c=fitted_3d: _eval_bspline(c, s)  # noqa: E731
-            curve_kind = "BSPLINE"
+            curve = arena.b_spline_curve_with_knots(**payload)  # type: ignore[arg-type]
         edge_forms = edge.forms or (EdgeForm(edge.form, edge.surface, edge.t_start, edge.t_end),)
-        surface_counts = collections.Counter(ef.form.surface_id for ef in edge_forms)
         pcurves: list[int] = []
-        if curve_domain is not None and curve_eval is not None:
-            for edge_form in edge_forms:
-                if len(pcurves) == 2:
-                    break
-                sid = edge_form.form.surface_id
-                if surface_counts[sid] > 1:
-                    continue
-                if self._face_surfaces is not None and sid not in self._face_surfaces:
-                    continue
-                curve_2d = _pcurve_2d(
-                    arena,
-                    edge_form,
-                    forward,
-                    curve_domain=curve_domain,
-                    curve_eval=curve_eval,
-                    curve_kind=curve_kind,
-                )
-                if curve_2d is None:
-                    continue
-                surface_ref = self.surface(sid)
-                rep_ref = arena.definitional_representation([curve_2d])
-                pcurve_ref = arena.pcurve(surface_ref, rep_ref)
-                if pcurve_ref not in pcurves:
-                    pcurves.append(pcurve_ref)
+        for edge_form in edge_forms:
+            if len(pcurves) == 2:
+                break
+            sid = edge_form.form.surface_id
+            spec = self._pcurve_specs.get((edge.record_id, sid))
+            if spec is None:
+                continue
+            curve_2d = _emit_pcurve_spec(arena, spec)
+            surface_ref = self.surface(sid)
+            rep_ref = arena.definitional_representation([curve_2d])
+            pcurve_ref = arena.pcurve(surface_ref, rep_ref)
+            if pcurve_ref not in pcurves:
+                pcurves.append(pcurve_ref)
         geometry = arena.surface_curve(curve, pcurves) if pcurves else curve
         return arena.edge_curve(start, end, geometry, forward)
 
@@ -1810,9 +2014,21 @@ def _thin(edges: Sequence[Edge]) -> list[tuple[int, Point3, Point3]]:
 def _groups(
     points: Sequence[Point3], pairs: Sequence[tuple[Point3, Point3]]
 ) -> list[list[int]]:
-    """The points of a vertex, or those around each separated corner."""
+    """The points of a vertex, or those around each corner of its widest pair."""
     # A short edge of the outline can be left out at the same vertex.  Its two
     # corners stay one, because no face has the edge between them.
+    corners = max(pairs, key=lambda pair: math.dist(*pair)) if pairs else points[:1]
+    groups: list[list[int]] = [[] for _corner in corners]
+    for index, point in enumerate(points):
+        closest = min(range(len(corners)), key=lambda i: math.dist(point, corners[i]))
+        groups[closest].append(index)
+    return [group for group in groups if group]
+
+
+def _groups_multi(
+    points: Sequence[Point3], pairs: Sequence[tuple[Point3, Point3]]
+) -> list[list[int]]:
+    """The points of a vertex, or those around each separated corner (3+-edge loops)."""
     if not pairs:
         corners: list[Point3] = list(points[:1])
     else:
@@ -2197,14 +2413,8 @@ def stored_solid_step(
         tolerance = _volume_tolerance(store, bodies, vertices, groups)
         writer = _Writer(store, name)
         for lumps in bodies:
-            writer.set_face_surfaces(
-                {
-                    store.topology.parts(face, FACE)[0][0]
-                    for lump in lumps
-                    for face in _lump_faces(lump)
-                }
-            )
             writer.place_vertices(set().union(*map(_lump_edges, lumps)), _loops(store, lumps))
+            writer.prepare_pcurves(lumps)
             for lump in lumps:
                 writer.lump(lump)
         return ExactStepExport(

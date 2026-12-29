@@ -260,8 +260,8 @@ def test_the_bar_is_written_with_its_own_surfaces_and_curves() -> None:
     names = [name for name, _rest in entities(export.step_text).values()]
     count = {name: names.count(name) for name in set(names)}
     assert (count["PLANE"], count["CYLINDRICAL_SURFACE"]) == (3, 1)
-    assert (count["LINE"], count["CIRCLE"], count["EDGE_CURVE"]) == (7, 3, 6)
-    assert (count["SURFACE_CURVE"], count["PCURVE"]) == (6, 6)
+    assert (count["LINE"], count["CIRCLE"], count["EDGE_CURVE"]) == (5, 3, 6)
+    assert (count["SURFACE_CURVE"], count["PCURVE"]) == (4, 4)
     assert count["DEFINITIONAL_REPRESENTATION"] >= 1
     assert (count["VERTEX_POINT"], count["MANIFOLD_SOLID_BREP"]) == (4, 1)
     assert not any(name.startswith("B_SPLINE") for name in names)
@@ -595,18 +595,19 @@ def test_any_error_in_the_store_is_a_refusal_but_not_the_time_limit(monkeypatch)
 
 
 def test_dual_form_edge_emits_surface_curve_with_two_pcurves() -> None:
-    """When both forms of an edge carry parameters, SURFACE_CURVE pairs both PCURVEs."""
+    """When all edges of both adjacent faces carry continuous forms, SURFACE_CURVE pairs both."""
     bar = HalfBar()
-    edge_id = bar.edges["arc b"]
-    curve = st.references(bar.records[edge_id][1])[0][0]
-    _first, second = st.references(bar.records[curve][1])[0]
     turn = math.pi * RADIUS
-    for end, value in zip(st.references(bar.records[edge_id][1])[0][3:], (0.0, turn)):
-        keyed = refs(curve, second) + number(2) + struct.pack("<dIdI", value, 1, value, 1)
-        broken(bar, end, keyed)
+    for name in ("arc b", "arc t"):
+        edge_id = bar.edges[name]
+        curve = st.references(bar.records[edge_id][1])[0][0]
+        _first, second = st.references(bar.records[curve][1])[0]
+        for end, value in zip(st.references(bar.records[edge_id][1])[0][3:], (0.0, turn)):
+            keyed = refs(curve, second) + number(2) + struct.pack("<dIdI", value, 1, value, 1)
+            broken(bar, end, keyed)
 
     store = ss.Store(bar.records)
-    decoded = store.edge(edge_id)
+    decoded = store.edge(bar.edges["arc b"])
     assert len(decoded.forms) == 2
 
     export = write(bar)
@@ -619,14 +620,15 @@ def test_dual_form_edge_emits_surface_curve_with_two_pcurves() -> None:
         for rest in surface_curves
         if len(re.findall(r"#(\d+)", rest.split("(", 1)[1].split(")", 1)[0])) == 2
     ]
-    assert len(dual) == 1
-    pcurve_ids = [
-        int(i) for i in re.findall(r"#(\d+)", dual[0].split("(", 1)[1].split(")", 1)[0])
-    ]
-    pcurve_surfaces = {
-        table[int(re.findall(r"#(\d+)", table[pc][1])[0])][0] for pc in pcurve_ids
-    }
-    assert pcurve_surfaces == {"PLANE", "CYLINDRICAL_SURFACE"}
+    assert len(dual) == 2
+    for item in dual:
+        pcurve_ids = [
+            int(i) for i in re.findall(r"#(\d+)", item.split("(", 1)[1].split(")", 1)[0])
+        ]
+        pcurve_surfaces = {
+            table[int(re.findall(r"#(\d+)", table[pc][1])[0])][0] for pc in pcurve_ids
+        }
+        assert pcurve_surfaces == {"PLANE", "CYLINDRICAL_SURFACE"}
     assert esv.analyze_rule1(export.step_text).ok
 
 
@@ -768,4 +770,99 @@ def test_three_edge_micro_loop_splits_separated_vertices() -> None:
         for loop in loops:
             assert all(math.dist(a, b) > 5e-4 for a, b in zip(loop, loop[1:] + loop[:1]))
     assert esv.analyze_rule1(export.step_text).ok
+
+
+def test_non_unit_speed_line_pcurve_emits_bounded_degree1_bspline() -> None:
+    """LINE_FORM with speed != 1 or s0 != 0 emits a bounded degree-1 B-spline, not LINE_2D."""
+    surface = ss._nurbs(patch(False))
+    assert surface is not None
+    # On patch(False), u in [0, 1] maps to a curved arc of length ~2.9 mm while v = 6.0.
+    form = ss._line_form(doubles(0.9, 6.0, -1.0, 0.0, 0.0, 0.7), 7)
+    assert form is not None
+    edge = ss.Edge(1, 2, 3, form, surface, 0.0, 0.7)
+    curve_3d, forward = ss._patch_line(edge)
+    assert not forward
+    s0, s1 = curve_3d["knots"][0], curve_3d["knots"][-1]
+    arena = ss.StepEntityArena("nurbs_line")
+    c2d = ss._pcurve_2d(
+        arena,
+        ss.EdgeForm(form, surface, 0.0, 0.7),
+        forward,
+        curve_domain=(s0, s1),
+        curve_eval=lambda s: ss._eval_bspline(curve_3d, s),
+        curve_kind="BSPLINE",
+        start_3d=edge.ends[0],
+        end_3d=edge.ends[1],
+    )
+    assert c2d is not None
+    body = arena.body(c2d)
+    assert body.startswith("B_SPLINE_CURVE_WITH_KNOTS('',1,")
+    assert "(2,2)" in body
+
+
+def test_cone_pcurve_is_skipped() -> None:
+    """CONICAL_SURFACE skips pcurve emission to avoid STEP/OCCT v-scaling mismatches."""
+    wall = 1.0
+    cone = ss._cone(
+        b"\x80"
+        + doubles(0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, wall, 0.0, 0, 6, 2, 9, 100.0, 1.0, 0.0, -1, 5)
+    )
+    assert cone is not None
+    form = ss._line_form(doubles(0.0, 2.0, 0.0, 1.0, 0.0, 5.0), 7)
+    assert form is not None
+    arena = ss.StepEntityArena("cone")
+    assert ss._pcurve_2d(arena, ss.EdgeForm(form, cone, 0.0, 5.0)) is None
+
+
+def test_partial_or_discontinuous_uv_loop_skips_face_pcurves() -> None:
+    """Incomplete or UV-discontinuous face loops do not emit partial/broken PCURVEs."""
+    # Partial coverage: keying only arc b (not arc t) on round leaves round incomplete.
+    bar = HalfBar()
+    turn = math.pi * RADIUS
+    edge_id = bar.edges["arc b"]
+    curve = st.references(bar.records[edge_id][1])[0][0]
+    _first, second = st.references(bar.records[curve][1])[0]
+    for end, value in zip(st.references(bar.records[edge_id][1])[0][3:], (0.0, turn)):
+        keyed = refs(curve, second) + number(2) + struct.pack("<dIdI", value, 1, value, 1)
+        broken(bar, end, keyed)
+    export = write(bar)
+    assert export.refusal is None
+    table = entities(export.step_text)
+    pcurve_surfaces = {
+        table[int(re.findall(r"#(\d+)", rest)[0])][0]
+        for name, rest in table.values()
+        if name == "PCURVE"
+    }
+    assert "CYLINDRICAL_SURFACE" not in pcurve_surfaces
+
+    # 2*pi periodic UV discontinuity: shift up + by 2*pi on round while arc b starts at u=0.
+    bar2 = HalfBar()
+    for name in ("arc b", "arc t"):
+        eid = bar2.edges[name]
+        cid = st.references(bar2.records[eid][1])[0][0]
+        _f1, f2 = st.references(bar2.records[cid][1])[0]
+        for end, value in zip(st.references(bar2.records[eid][1])[0][3:], (0.0, turn)):
+            keyed = refs(cid, f2) + number(2) + struct.pack("<dIdI", value, 1, value, 1)
+            broken(bar2, end, keyed)
+    up_plus = bar2.edges["up +"]
+    up_curve = st.references(bar2.records[up_plus][1])[0][0]
+    up_form = st.references(bar2.records[up_curve][1])[0][0]
+    broken(bar2, up_form, line(bar2.round, 2.0 * turn, 0, 0, 1, 0, HEIGHT))
+    export2 = write(bar2)
+    assert export2.refusal is None
+    table2 = entities(export2.step_text)
+    pcurve_surfaces2 = {
+        table2[int(re.findall(r"#(\d+)", rest)[0])][0]
+        for name, rest in table2.values()
+        if name == "PCURVE"
+    }
+    assert "CYLINDRICAL_SURFACE" not in pcurve_surfaces2
+
+
+def test_groups_keeps_two_corners_for_two_edge_apart() -> None:
+    """_groups preserves exact 2-corner splitting for 2-edge apart vertices."""
+    pts = [(0.0, 0.0, 0.0), (0.01, 0.0, 0.0), (0.005, 0.005, 0.0)]
+    pairs = [(pts[0], pts[1]), (pts[0], pts[2])]
+    assert len(ss._groups(pts, pairs)) == 2
+    assert len(ss._groups_multi(pts, pairs)) == 3
 
