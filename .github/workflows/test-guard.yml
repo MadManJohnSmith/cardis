@@ -35,6 +35,7 @@ jobs:
   test-guard:
     name: test guard (no weakened tests)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       # One target dir for both worktrees: the second cargo build is
       # incremental.
