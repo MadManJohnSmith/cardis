@@ -741,6 +741,105 @@ test("#1300: drag and drop keeps every item although the browser empties the lis
   assert.deepEqual(got.map((e) => e.name), ["a.CATPart", "b.CATPart", "c.CATPart"]);
 });
 
+test("unpackZip collects structured warnings for unsupported compression and reports progress", async () => {
+  const zipBuf = createSyntheticZip([
+    { path: "ok.CATPart", content: "V5_CFV2_OK", method: 0 },
+    { path: "bzip.CATPart", content: "COMPRESSED", method: 12 },
+    { path: "deflated.CATPart", content: "V5_CFV2_DEF", method: 8 },
+  ]);
+
+  const progressEvents = [];
+  const warnings = [];
+  const extracted = await unpackZip(zipBuf, {
+    archiveName: "mixed.zip",
+    warnings,
+    onProgress: (p) => progressEvents.push(p),
+  });
+
+  assert.equal(extracted.length, 2);
+  assert.deepEqual(extracted.map((f) => f.name), ["ok.CATPart", "deflated.CATPart"]);
+  assert.equal(warnings.length, 1);
+  assert.equal(warnings[0].code, "unsupported-zip-compression");
+  assert.equal(warnings[0].entry, "bzip.CATPart");
+  assert.equal(warnings[0].method, 12);
+  assert.equal(warnings[0].archive, "mixed.zip");
+  assert.equal(extracted.warnings.length, 1);
+  assert.equal(progressEvents.length, 3);
+  assert.deepEqual(progressEvents.map((p) => p.completed), [1, 2, 3]);
+  assert.equal(progressEvents[2].total, 3);
+});
+
+test("ingestFiles propagates unsupported ZIP warnings and onProgress", async () => {
+  const zipBuf = createSyntheticZip([
+    { path: "part1.CATPart", content: "V5_CFV2_1", method: 0 },
+    { path: "lzma.CATPart", content: "LZMA_DATA", method: 14 },
+  ]);
+
+  const progress = [];
+  const result = await ingestFiles(
+    [{ name: "bundle.zip", bytes: new Uint8Array(zipBuf) }],
+    { onProgress: (p) => progress.push(p) },
+  );
+
+  assert.equal(result.partsCount, 1);
+  assert.equal(result.warnings.length, 1);
+  assert.equal(result.warnings[0].code, "unsupported-zip-compression");
+  assert.equal(result.warnings[0].entry, "lzma.CATPart");
+  assert.equal(result.warnings[0].archive, "bundle.zip");
+  assert.ok(progress.length >= 2);
+  assert.equal(progress[0].phase, "unzip");
+  assert.equal(progress[0].archive, "bundle.zip");
+});
+
+test("handoff.js fromDataTransfer traverses nested directories before filtering", async () => {
+  await import("../site/handoff.js");
+  assert.ok(globalThis.CardisHandoff && typeof globalThis.CardisHandoff.fromDataTransfer === "function");
+
+  const makeFileEntry = (name) => ({
+    isFile: true,
+    isDirectory: false,
+    fullPath: `/${name}`,
+    file: (ok) => queueMicrotask(() => ok({ name, size: 4 })),
+  });
+  const makeDirEntry = (name, children) => ({
+    isFile: false,
+    isDirectory: true,
+    fullPath: `/${name}`,
+    createReader() {
+      let sent = false;
+      return {
+        readEntries(ok) {
+          queueMicrotask(() => {
+            if (!sent) {
+              sent = true;
+              ok(children);
+            } else {
+              ok([]);
+            }
+          });
+        },
+      };
+    },
+  });
+
+  const nestedDir = makeDirEntry("assembly", [
+    makeFileEntry("root.CATProduct"),
+    makeDirEntry("parts", [
+      makeFileEntry("bracket.CATPart"),
+      makeFileEntry("notes.txt"),
+    ]),
+  ]);
+
+  const items = [{ kind: "file", webkitGetAsEntry: () => nestedDir }];
+  const pending = globalThis.CardisHandoff.fromDataTransfer({ items, files: [] });
+  items.length = 0; // simulate browser clearing DataTransferItemList after drop returns
+  const allFiles = await pending;
+  const accepted = globalThis.CardisHandoff.accept(allFiles);
+
+  assert.deepEqual(allFiles.map((f) => f.name), ["root.CATProduct", "bracket.CATPart", "notes.txt"]);
+  assert.deepEqual(accepted.map((f) => f.name), ["root.CATProduct", "bracket.CATPart"]);
+});
+
 /* -------------------------------------------------------------------------- */
 /* Helpers for ZIP Budget & Security Regression Tests                         */
 /* -------------------------------------------------------------------------- */
