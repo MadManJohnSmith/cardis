@@ -63,8 +63,9 @@ from __future__ import annotations
 import functools
 import math
 import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Callable, Sequence
+from typing import Any
 
 from catpart._vec3 import (
     add as _add,
@@ -2254,7 +2255,6 @@ def _affine_background(
 
 
 def _prior_grid(
-    counts: ControlCounts,
     lanes: tuple[
         tuple[float, ...],
         tuple[int, ...],
@@ -2315,7 +2315,7 @@ def _regularized_net(
     if diagonal <= 0.0 or not math.isfinite(diagonal):
         return None
     background = _affine_background(fit_parameters, fit_points)
-    prior = _prior_grid(counts, lanes, background)
+    prior = _prior_grid(lanes, background)
 
     ridge = RIDGE_REL * diagonal
     for index in range(size):

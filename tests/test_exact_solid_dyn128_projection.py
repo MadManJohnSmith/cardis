@@ -191,3 +191,92 @@ def test_a_pair_that_does_not_meet_is_still_refused() -> None:
     fillet = _cylinder((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), 5.0)
     with pytest.raises(ExactSolidError):
         _project_to_intersection((3.0, 0.0, 5.0), wall, fillet, tolerance_mm=5e-5)
+
+
+def _tangent_cone_cylinder(
+    gap_mm: float = 0.0, *, axis_shift_mm: float = 0.0
+) -> tuple[FaceSurface, FaceSurface]:
+    """Cylinder and cone tangent along the generatrix x=5, y=0 (modeled on 9b1c847216a3)."""
+    semi_angle = 0.2
+    axis_cone = (-math.sin(semi_angle), 0.0, math.cos(semi_angle))
+    radial_hat = (math.cos(semi_angle), 0.0, math.sin(semi_angle))
+    base_radius = 8.0
+    base_origin = (
+        5.0 - base_radius * radial_hat[0] + gap_mm,
+        0.0,
+        -base_radius * radial_hat[2],
+    )
+    shifted_origin = (
+        base_origin[0] + axis_shift_mm * axis_cone[0],
+        base_origin[1] + axis_shift_mm * axis_cone[1],
+        base_origin[2] + axis_shift_mm * axis_cone[2],
+    )
+    shifted_radius = base_radius + axis_shift_mm * math.tan(semi_angle)
+    cylinder = _cylinder((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 5.0, max_mm=1e-6)
+    cone = FaceSurface(
+        entity="CONICAL_SURFACE",
+        params={
+            "origin": shifted_origin,
+            "axis": axis_cone,
+            "radius": shifted_radius,
+            "semi_angle": semi_angle,
+        },
+        same_sense=True,
+        provenance="fitted",
+        rms_mm=0.0,
+        max_mm=1e-6,
+    )
+    return cylinder, cone
+
+
+@pytest.mark.parametrize("gap_mm", [0.0, 1e-6, 2e-5, 4e-5, -1e-6])
+def test_tangent_cone_cylinder_converges_without_oscillation_stall(
+    monkeypatch, gap_mm: float
+) -> None:
+    """Near-parallel cone-cylinder gradients damp oscillation and converge promptly."""
+    cylinder, cone = _tangent_cone_cylinder(gap_mm)
+    calls = []
+    measure = exact_solid._projection_residual
+
+    def counted(*args):
+        calls.append(args)
+        return measure(*args)
+
+    monkeypatch.setattr(exact_solid, "_projection_residual", counted)
+    raw = (5.0 + 1e-4, 1e-3, 5.0)
+    point = _project_to_intersection(raw, cylinder, cone, tolerance_mm=5e-5)
+    assert _residual(point, cylinder) <= 5e-5
+    assert _residual(point, cone) <= 5e-5
+    assert math.dist(point, raw) <= 5e-3
+    assert len(calls) <= 120
+
+
+def test_tangent_cone_cylinder_origin_shift_is_invariant() -> None:
+    """Shifting a cone origin along its axis preserves the tangent edge projection."""
+    raw = (5.0 + 1e-4, 1e-3, 5.0)
+    cyl_a, cone_a = _tangent_cone_cylinder(1e-6, axis_shift_mm=0.0)
+    cyl_b, cone_b = _tangent_cone_cylinder(1e-6, axis_shift_mm=12.5)
+    point_a = _project_to_intersection(raw, cyl_a, cone_a, tolerance_mm=5e-5)
+    point_b = _project_to_intersection(raw, cyl_b, cone_b, tolerance_mm=5e-5)
+    assert point_a == pytest.approx(point_b, abs=1e-9)
+
+
+def test_tangent_cone_cylinder_infeasible_gap_fails_closed_promptly(
+    monkeypatch,
+) -> None:
+    """An infeasible tangent cone-cylinder gap fails closed without burning 80x14 calls."""
+    cylinder, cone = _tangent_cone_cylinder(1e-4)
+    calls = []
+    measure = exact_solid._projection_residual
+
+    def counted(*args):
+        calls.append(args)
+        return measure(*args)
+
+    monkeypatch.setattr(exact_solid, "_projection_residual", counted)
+    with pytest.raises(ExactSolidError) as caught:
+        _project_to_intersection(
+            (5.0 + 1e-4, 1e-3, 5.0), cylinder, cone, tolerance_mm=5e-5
+        )
+    assert caught.value.refusal == "edge-spline-exceeded"
+    assert len(calls) <= 150

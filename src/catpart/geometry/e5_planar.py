@@ -61,10 +61,10 @@ TORUS = 0xCC
 EXTRUSION = 0xD2
 FILLET = 0xF1
 UNBOUNDED_PARAMETER = 1e6
-MAX_FACES = 256
-MAX_EDGES = 2048
+MAX_FACES = 2048
+MAX_EDGES = 16384
 MAX_FACE_VERTICES = 512
-MAX_MID_POINTS = 8192
+MAX_MID_POINTS = 65536
 _ARC_STEP_RAD = math.pi / 12.0
 MAX_ASSIGNMENT_NODES = 20000
 MAX_MODEL_COORDINATE = grid.COORD_CEIL
@@ -384,15 +384,17 @@ def _linked_bodies(
             continue
         face_ids = body_refs[0]
         tail = body_record[1][body_refs[1] :]
-        # Measured body tails are 2*n+5 bytes for an n-face list and open
-        # with the tagged count followed by the 01 00 stamp.
+        # Measured body tails are count_token + 01 00 + 2*n + 2 bytes for an
+        # n-face list.
+        tail_count = _reference_token(tail, 0)
         if (
             len(face_ids) < 4
             or len(face_ids) > MAX_FACES
             or len(set(face_ids)) != len(face_ids)
-            or len(tail) != 2 * len(face_ids) + 5
-            or tail[0] != 0x80 + len(face_ids)
-            or tail[1:3] != b"\x01\x00"
+            or tail_count is None
+            or tail_count[0] != len(face_ids)
+            or len(tail) - tail_count[1] != 2 * len(face_ids) + 4
+            or tail[tail_count[1] : tail_count[1] + 2] != b"\x01\x00"
             or any(
                 records.get(face_id, (None, None))[0] != FACE for face_id in face_ids
             )
@@ -452,14 +454,24 @@ def _reference_token(payload: bytes, offset: int) -> tuple[int, int] | None:
             payload[offset + 1] | payload[offset + 2] << 8 | payload[offset + 3] << 16,
             offset + 4,
         )
+    if tag == 0x78 and offset + 5 <= len(payload):
+        return (
+            payload[offset + 1]
+            | payload[offset + 2] << 8
+            | payload[offset + 3] << 16
+            | payload[offset + 4] << 24,
+            offset + 5,
+        )
     return None
 
 
 def _references(payload: bytes) -> tuple[list[int], int] | None:
-    if not payload or payload[0] < 0x80:
+    parsed_count = _reference_token(payload, 0)
+    if parsed_count is None:
         return None
-    count = payload[0] - 0x80
-    offset = 1
+    count, offset = parsed_count
+    if count > len(payload) - offset:
+        return None
     result = []
     for _ in range(count):
         parsed = _reference_token(payload, offset)
@@ -3100,47 +3112,6 @@ def _loop_sequence(
     return keys, points3
 
 
-def _loop_uv(
-    loop: _Face,
-    keys: list[tuple[str, int, int]],
-    coordinates: dict[int, Vec3],
-    width: float,
-) -> list[Vec2] | None:
-    """Parameter-space points of a cylinder loop, in cycle order.
-
-    The same seam vertex can arrive with u at either end of the
-    surface range (67.83 vs 5.0 on the measured hole wall); u is
-    unwrapped by continuity along the loop so the face polygon stays
-    on one sheet.
-    """
-    order = _cycle_edge_order(loop.edges)
-    if order is None:
-        return None
-    ordered: list[Vec2] = []
-    for edge_position, (edge, forward) in enumerate(order):
-        entries = _edge_entries(edge, coordinates)
-        if not forward:
-            entries.reverse()
-        segment = entries if edge_position == 0 else entries[1:]
-        for _key, _point, uv in segment:
-            if uv is None:
-                return None
-            ordered.append(uv)
-    if len(ordered) != len(keys) + 1:
-        return None
-    ordered.pop()
-    unwrapped: list[Vec2] = []
-    for uv in ordered:
-        u, v = uv
-        if unwrapped:
-            while u - unwrapped[-1][0] > width / 2.0:
-                u -= width
-            while unwrapped[-1][0] - u > width / 2.0:
-                u += width
-        unwrapped.append((u, v))
-    return unwrapped
-
-
 def _is_convex_polygon2d(points2: list[Vec2]) -> bool:
     """Convexity in parameter space; collinear edge points allowed."""
     if len(points2) < 3:
@@ -3764,39 +3735,6 @@ def _solve_vertex_coordinates(
     if pending or len(solutions) != 1:
         return None
     return solutions[0], tolerance
-
-
-def _face_cycle(edges: tuple[_Edge, ...]) -> list[int] | None:
-    adjacency: dict[int, list[int]] = collections.defaultdict(list)
-    edge_vertices = []
-    for index, edge in enumerate(edges):
-        adjacency[edge.v0].append(index)
-        adjacency[edge.v1].append(index)
-        edge_vertices.append((edge.v0, edge.v1))
-    if any(len(incident) != 2 for incident in adjacency.values()):
-        return None
-    start = min(adjacency)
-    current = start
-    previous_edge = None
-    cycle = [start]
-    used = set()
-    while True:
-        candidates = [index for index in adjacency[current] if index != previous_edge]
-        if not candidates:
-            return None
-        edge_index = min(candidates) if previous_edge is None else candidates[0]
-        if edge_index in used:
-            return None
-        used.add(edge_index)
-        v0, v1 = edge_vertices[edge_index]
-        following = v1 if current == v0 else v0
-        if following == start:
-            break
-        if following in cycle:
-            return None
-        cycle.append(following)
-        current, previous_edge = following, edge_index
-    return cycle if len(used) == len(edges) and len(cycle) == len(adjacency) else None
 
 
 def _newell_normal(points: list[Vec3]) -> Vec3 | None:

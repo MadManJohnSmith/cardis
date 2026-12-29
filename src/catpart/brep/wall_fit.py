@@ -37,7 +37,8 @@ import dataclasses
 import functools
 import math
 from collections import defaultdict
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from catpart._vec3 import (
     cross as _cross,
