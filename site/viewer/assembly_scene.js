@@ -462,23 +462,63 @@ export class GeometryPool {
 
 /**
  * Builds a THREE.BufferGeometry from decoded vertex coordinates and triangle indices.
- * Computes vertex normals automatically.
+ * Computes vertex normals automatically. Optionally attaches per-triangle native
+ * CATIA RGB colors (Uint8Array, 3 bytes per triangle).
  *
  * @param {Float32Array|number[]} vertices
  * @param {Uint32Array|number[]} triangles
+ * @param {Uint8Array|number[]|null} [triColors=null]
  * @returns {THREE.BufferGeometry}
  */
-export function buildBufferGeometry(vertices, triangles) {
+export function buildBufferGeometry(vertices, triangles, triColors = null) {
   const geometry = new THREE.BufferGeometry();
-  const vAttr = vertices instanceof Float32Array
-    ? new THREE.BufferAttribute(vertices, 3)
-    : new THREE.BufferAttribute(new Float32Array(vertices), 3);
-  const iAttr = triangles instanceof Uint32Array
-    ? new THREE.BufferAttribute(triangles, 1)
-    : new THREE.BufferAttribute(new Uint32Array(triangles), 1);
+  const triCount = (triangles.length / 3) | 0;
+  const useColors = !!(triColors && triColors.length >= triCount * 3 && triCount > 0);
 
-  geometry.setAttribute("position", vAttr);
-  geometry.setIndex(iAttr);
+  if (!useColors) {
+    const vAttr = vertices instanceof Float32Array
+      ? new THREE.BufferAttribute(vertices, 3)
+      : new THREE.BufferAttribute(new Float32Array(vertices), 3);
+    const iAttr = triangles instanceof Uint32Array
+      ? new THREE.BufferAttribute(triangles, 1)
+      : new THREE.BufferAttribute(new Uint32Array(triangles), 1);
+
+    geometry.setAttribute("position", vAttr);
+    geometry.setIndex(iAttr);
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    return geometry;
+  }
+
+  // Split vertices only when adjacent triangles carry different RGB colors
+  const slotMap = new Map();
+  const outPos = [];
+  const outCol = [];
+  const outIdx = new Uint32Array(triCount * 3);
+
+  for (let t = 0; t < triCount; t++) {
+    const r = triColors[3 * t];
+    const g = triColors[3 * t + 1];
+    const b = triColors[3 * t + 2];
+    const cKey = (r << 16) | (g << 8) | b;
+    for (let k = 0; k < 3; k++) {
+      const vi = triangles[3 * t + k];
+      const skey = `${vi}:${cKey}`;
+      let slot = slotMap.get(skey);
+      if (slot === undefined) {
+        slot = (outPos.length / 3) | 0;
+        slotMap.set(skey, slot);
+        outPos.push(vertices[3 * vi], vertices[3 * vi + 1], vertices[3 * vi + 2]);
+        outCol.push(r / 255, g / 255, b / 255);
+      }
+      outIdx[3 * t + k] = slot;
+    }
+  }
+
+  geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(outPos), 3));
+  geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(outCol), 3));
+  geometry.setIndex(new THREE.BufferAttribute(outIdx, 1));
   geometry.computeVertexNormals();
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
@@ -1038,9 +1078,16 @@ export class AssemblyScene {
             if (bytes && bytes.length > 0) {
               const decoded = decodeFn(bytes);
               if (decoded && decoded.vertices && decoded.triangles) {
-                const geometry = buildBufferGeometry(decoded.vertices, decoded.triangles);
+                const geometry = buildBufferGeometry(
+                  decoded.vertices,
+                  decoded.triangles,
+                  decoded.triColors || null,
+                );
                 const curves = decoded.curves ? buildCurvesGroup(decoded.curves) : null;
-                this.registerGeometry(partNumber, geometry, curves, decoded.summary);
+                const mat = geometry.getAttribute("color")
+                  ? createDefaultAssemblyMaterial({ color: 0xffffff, vertexColors: true })
+                  : null;
+                this.registerGeometry(partNumber, geometry, curves, decoded.summary, mat);
               }
             }
           } catch (err) {

@@ -106,7 +106,7 @@
           <input type="range" id="explode-slider" class="exploded-slider" min="0.0" max="3.0" step="0.05" value="0.0">
           <span id="explode-value" class="explode-value">0.00</span>
         </div>
-        <button id="download-stl" type="button" disabled>Download mesh (.stl)</button>
+        <button id="export-open" type="button" disabled aria-haspopup="dialog" aria-controls="export-modal">Export…</button>
           <button id="save-png" type="button">Save image</button>
           <button id="section-toggle" type="button" aria-pressed="false">Section cut</button>
           <span id="section-tools" class="section-tools" hidden>
@@ -206,6 +206,64 @@
       </details>
       </section>
     </aside>
+
+    <div id="export-modal" class="export-modal" role="dialog" aria-modal="true" aria-labelledby="export-dialog-title" hidden>
+      <div class="export-dialog-card">
+        <div class="export-dialog-head">
+          <h2 id="export-dialog-title">Export 3D model</h2>
+          <button id="export-close" type="button" class="export-close-btn" aria-label="Close export dialog">&times;</button>
+        </div>
+        <p class="dim export-dialog-lede">Serialized locally in your browser — nothing is uploaded. Coordinates stay in native file units (most likely mm).</p>
+        <fieldset class="export-fieldset">
+          <legend>Format</legend>
+          <div class="export-options-grid">
+            <label class="export-option">
+              <input type="radio" name="export-format" value="glb" checked>
+              <span class="export-option-title">Binary glTF 2.0 <code>.glb</code></span>
+              <span class="export-option-desc dim">Hierarchy, transforms, shared meshes, native colors</span>
+            </label>
+            <label class="export-option">
+              <input type="radio" name="export-format" value="gltf">
+              <span class="export-option-title">JSON glTF 2.0 <code>.gltf</code></span>
+              <span class="export-option-desc dim">Self-contained JSON with embedded buffer &amp; colors</span>
+            </label>
+            <label class="export-option">
+              <input type="radio" name="export-format" value="stl">
+              <span class="export-option-title">Binary STL <code>.stl</code></span>
+              <span class="export-option-desc dim">Merged triangles for 3D printing &amp; slicers</span>
+            </label>
+            <label class="export-option">
+              <input type="radio" name="export-format" value="obj">
+              <span class="export-option-title">Wavefront OBJ <code>.obj</code></span>
+              <span class="export-option-desc dim">Merged mesh with named object groups per instance</span>
+            </label>
+          </div>
+        </fieldset>
+        <fieldset class="export-fieldset">
+          <legend>Scope</legend>
+          <div class="export-scope-row">
+            <label class="export-scope-option">
+              <input type="radio" name="export-scope" value="entire" checked>
+              <span>Entire model</span>
+            </label>
+            <label class="export-scope-option">
+              <input type="radio" name="export-scope" value="visible">
+              <span>Visible only</span>
+            </label>
+          </div>
+        </fieldset>
+        <div class="export-summary-box">
+          <span class="export-summary-label dim">Selection summary</span>
+          <span id="export-summary" class="export-summary-val" aria-live="polite">0 triangles</span>
+        </div>
+        <p id="export-error" class="export-error" role="alert" hidden></p>
+        <p id="export-status" class="export-status dim" role="status" aria-live="polite" hidden></p>
+        <div class="export-dialog-actions">
+          <button id="export-cancel" type="button">Cancel</button>
+          <button id="export-confirm" type="button" class="export-primary-btn">Download</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div id="url-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="url-modal-title" hidden>
