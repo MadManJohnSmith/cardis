@@ -37,7 +37,8 @@ def _scan_part(job: tuple[str, dict[str, str]]) -> dict[str, str]:
     sys.path[:0] = [str(base.ROOT / "src"), str(base.ROOT / "scripts/triage")]
     from exact_step_emitter import emit_exact_step
 
-    from catpart.brep.shell_closure import _components, _signed_volume
+    from catpart.brep.shell_closure import _components
+    from catpart.geometry.mesh import signed_volume
 
     export, vertices, triangles = emit_exact_step(Path(corpus_root) / part["local_path"])
     if export.refusal:
@@ -49,7 +50,7 @@ def _scan_part(job: tuple[str, dict[str, str]]) -> dict[str, str]:
     caps = int(meta.get("shell_closure_planar_caps") or 0)
     if road == "mesh":
         n_solids = len(solids)
-        shares = base.nested_shares(vertices, solids, [_signed_volume(vertices, solid) for solid in solids])
+        shares = base.nested_shares(vertices, solids, [signed_volume(vertices, solid) for solid in solids])
     else:
         stored = meta.get("stored_solids")
         n_solids = int(stored if stored is not None else export.shell_count)

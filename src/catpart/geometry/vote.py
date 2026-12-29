@@ -119,7 +119,7 @@ def read_refs(data, start: int, n: int, width: int, little: bool):
                     mv = None
                 if mv is not None and start + width * n <= len(mv):
                     if width == 2:
-                        fmt = "<%dH" % n if little else ">%dH" % n
+                        fmt = f"<{n}H" if little else f">{n}H"
                         return list(struct.unpack_from(fmt, mv, start))
                     if width == 3:
                         out = [0] * n
@@ -136,7 +136,7 @@ def read_refs(data, start: int, n: int, width: int, little: bool):
                 if width == 1:
                     return list(data[start : start + n])
                 if width == 2:
-                    fmt = "<%dH" % n if little else ">%dH" % n
+                    fmt = f"<{n}H" if little else f">{n}H"
                     return list(struct.unpack_from(fmt, data, start))
                 if width == 3:
                     out = [0] * n

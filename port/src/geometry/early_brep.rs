@@ -147,10 +147,13 @@ fn frame_records(data: &[u8]) -> Option<Vec<(u32, u8, Vec<u8>)>> {
                 out
             }
             0x200 => {
-                if tail.len() != 3 || !matches!(tail[2], 0x00 | 0x01) {
+                if tail.len() == 3 && matches!(tail[2], 0x00 | 0x01) {
+                    tail[..2].to_vec()
+                } else if tail == [0x01, 0x00] || tail == [0xFF, 0xFF] {
+                    tail.to_vec()
+                } else {
                     return None;
                 }
-                tail[..2].to_vec()
             }
             _ => tail.to_vec(),
         };

@@ -140,7 +140,7 @@ class AssemblyGraph:
     document: dict[str, Any]
 
     @classmethod
-    def from_dict(cls, document: dict[str, Any], *, check: bool = True) -> "AssemblyGraph":
+    def from_dict(cls, document: dict[str, Any], *, check: bool = True) -> AssemblyGraph:
         """Wrap ``document``, validating it against the committed schema."""
         if check:
             validate_assembly_graph(document)
@@ -328,6 +328,7 @@ class _Builder:
         self._edge_seq = 0
         self._part_cache: dict[str, dict] = {}
         self._product_docs: dict[str, bytes] | None = None
+        self._parse_cache = fa.ProductDocCache()
         self._owned_rows_cache: dict[str, list[dict] | None] = {}
         self._constraint_seq: dict[tuple[str, str], int] = collections.Counter()
         self._cycle_keys: set[tuple[str, ...]] = set()
@@ -421,6 +422,17 @@ class _Builder:
             self._product_docs = docs
         return self._product_docs
 
+    def _product_cache_key(self, node_id: str, path: Path) -> str:
+        """Stem key matching `_docs()` for unambiguous products, else `node_id`."""
+        candidates = self.index.by_stem.get(path.stem.lower(), [])
+        if (
+            len(candidates) == 1
+            and candidates[0].kind == NODE_PRODUCT
+            and candidates[0].path == path
+        ):
+            return path.stem
+        return node_id
+
     def _owned_rows(self, path: Path) -> list[dict] | None:
         """The name-table walk rows of one product, or None if it does not walk."""
         stem = path.stem
@@ -430,8 +442,10 @@ class _Builder:
         rows: list[dict] | None = None
         if stem in docs:
             try:
-                rows = fa.resolve_owned_assembly(stem, docs)["instances"]
-            except Exception as exc:  # noqa: BLE001 - a malformed product must not stop the graph
+                rows = fa.resolve_owned_assembly(
+                    stem, docs, cache=self._parse_cache, direct_only=True
+                )["instances"]
+            except Exception as exc:  # a malformed product must not stop the graph
                 self._add_unresolved(
                     "walk-error", _node_id(NODE_PRODUCT, self.index.rel(path)),
                     stem, f"{type(exc).__name__}: {exc}"[:200],
@@ -457,7 +471,7 @@ class _Builder:
             }
         except MemoryError:
             raise
-        except Exception as exc:  # noqa: BLE001 - one broken part never aborts the assembly
+        except Exception as exc:  # one broken part never aborts the assembly
             result = {
                 "status": "unreadable",
                 "detail": f"{type(exc).__name__}: {exc}"[:300],
@@ -591,19 +605,27 @@ class _Builder:
             return
         self._walked.add(node_id)
         visiting = stack + (node_id,)
+        cache_key = self._product_cache_key(node_id, path)
+        if self._product_docs is not None and cache_key in self._product_docs:
+            data = self._product_docs[cache_key]
+        else:
+            try:
+                data = path.read_bytes()
+            except OSError as exc:
+                self._add_unresolved(
+                    "unreadable-file", node_id, path.stem,
+                    f"{type(exc).__name__}: {exc}"[:200],
+                )
+                return
+        parsed_ok = False
         try:
-            data = path.read_bytes()
-        except OSError as exc:
-            self._add_unresolved(
-                "unreadable-file", node_id, path.stem,
-                f"{type(exc).__name__}: {exc}"[:200],
+            document = fa.read_product_structure(
+                data, cache=self._parse_cache, cache_key=cache_key
             )
-            return
-        try:
-            document = fa.read_product_structure(data)
             instances = document["instances"]
             warnings = document.get("warnings", [])
-        except Exception as exc:  # noqa: BLE001 - a malformed product stays a node
+            parsed_ok = True
+        except Exception as exc:  # a malformed product stays a node
             instances = []
             warnings = [{
                 "class": "walk-error",
@@ -619,14 +641,14 @@ class _Builder:
                  "detail": str(warning.get("detail", ""))[:400]}
             )
 
-        pool = fa.scan_structure_pool(data)
-        name_table = fa.read_product_name_table(pool[2]) if pool is not None else None
-        if name_table is not None:
-            rows = self._owned_rows(path)
-            if rows is not None:
-                # Only this document's own children: own(D) attribution is
-                # applied by the walker; deeper rows belong to child products.
-                instances = [row for row in rows if row.get("parent_index") is None]
+        if parsed_ok:
+            name_table = self._parse_cache.table_for(cache_key, data)
+            if name_table is not None:
+                rows = self._owned_rows(path)
+                if rows is not None:
+                    # Only this document's own children: own(D) attribution is
+                    # applied by the walker; deeper rows belong to child products.
+                    instances = [row for row in rows if row.get("parent_index") is None]
 
         self._collect_constraints(node_id, data)
         for inst in instances:
@@ -877,8 +899,9 @@ def build_assembly_graph(
             f"got {resolution!r}"
         )
     root = Path(product_path)
-    if not root.is_file():
-        raise FileNotFoundError(f"product file not found: {root}")
+    from catpart._cli_contract import validate_catia_file
+
+    validate_catia_file(root)
     index = _FileIndex(
         root.parent,
         max_stage=0 if resolution == "exact" else 4,
@@ -963,10 +986,6 @@ def _constraint_map(graph: AssemblyGraph) -> dict[tuple[str, str, int], dict]:
         (c["product"], c["name"], c["occurrence"]): c
         for c in graph.constraints
     }
-
-
-def _pose_record(transform: list[float]) -> str:
-    return "[" + ", ".join(f"{v:.9g}" for v in transform) + "]"
 
 
 def diff_graphs(a: AssemblyGraph, b: AssemblyGraph) -> dict:

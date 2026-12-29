@@ -41,6 +41,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::grid::{area2, distance};
 use super::mesh;
 use super::store;
 
@@ -930,6 +931,67 @@ pub fn basis_values(t: f64, knots: &[f64], degree: usize, count: usize) -> Vec<f
     out
 }
 
+/// Compact non-zero ``(index, value)`` basis entries in ascending order.
+fn basis_slice(t: f64, knots: &[f64], degree: usize, count: usize) -> Vec<(usize, f64)> {
+    basis_values(t, knots, degree, count)
+        .into_iter()
+        .enumerate()
+        .filter(|&(_, w)| w != 0.0)
+        .collect()
+}
+
+/// Evaluate the surface from precomputed non-zero 1D basis slices.
+///
+/// Preserves the exact ``f64`` multiplication and summation order of
+/// [`evaluate`], including the ``weight == 0.0`` guard and the rational
+/// ``total == 0.0`` check.
+fn evaluate_basis(
+    poles: &[Vec<(f64, f64, f64)>],
+    bu: &[(usize, f64)],
+    bv: &[(usize, f64)],
+    weights: Option<&[Vec<f64>]>,
+) -> (f64, f64, f64) {
+    let Some(weights) = weights else {
+        let mut out = [0.0, 0.0, 0.0];
+        for &(i, wi) in bu {
+            let row = &poles[i];
+            for &(j, wj) in bv {
+                let weight = wi * wj;
+                if weight == 0.0 {
+                    continue;
+                }
+                let point = row[j];
+                out[0] += weight * point.0;
+                out[1] += weight * point.1;
+                out[2] += weight * point.2;
+            }
+        }
+        return (out[0], out[1], out[2]);
+    };
+    let mut out = [0.0, 0.0, 0.0];
+    let mut total = 0.0;
+    for &(i, wi) in bu {
+        let row = &poles[i];
+        let wrow = &weights[i];
+        for &(j, wj) in bv {
+            let weight = wi * wj;
+            if weight == 0.0 {
+                continue;
+            }
+            let value = weight * wrow[j];
+            let point = row[j];
+            out[0] += value * point.0;
+            out[1] += value * point.1;
+            out[2] += value * point.2;
+            total += value;
+        }
+    }
+    if total == 0.0 {
+        return (f64::NAN, f64::NAN, f64::NAN);
+    }
+    (out[0] / total, out[1] / total, out[2] / total)
+}
+
 /// Evaluate the tensor-product surface at ``(u, v)``.
 ///
 /// ``weights`` is ``None`` for a non-rational patch and a parallel matrix for
@@ -1108,13 +1170,6 @@ fn bbox(points: &[(f64, f64, f64)]) -> [f64; 6] {
     box_
 }
 
-fn distance(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 {
-    let dx = a.0 - b.0;
-    let dy = a.1 - b.1;
-    let dz = a.2 - b.2;
-    (dx * dx + dy * dy + dz * dz).sqrt()
-}
-
 fn diagonal(box_: [f64; 6]) -> f64 {
     distance((box_[0], box_[2], box_[4]), (box_[1], box_[3], box_[5]))
 }
@@ -1176,22 +1231,22 @@ pub fn assess(
     let vs: Vec<f64> = (0..=steps)
         .map(|b| v0 + (v1 - v0) * b as f64 / steps as f64)
         .collect();
-    let grid: Vec<Vec<(f64, f64, f64)>> = us
+    let nu = poles.len();
+    let nv = poles[0].len();
+    let bu_list: Vec<Vec<(usize, f64)>> = us
         .iter()
-        .map(|&u| {
-            vs.iter()
-                .map(|&v| {
-                    evaluate(
-                        poles,
-                        &knots_u,
-                        &knots_v,
-                        u,
-                        v,
-                        head.degree_u,
-                        head.degree_v,
-                        weights,
-                    )
-                })
+        .map(|&u| basis_slice(u, &knots_u, head.degree_u, nu))
+        .collect();
+    let bv_list: Vec<Vec<(usize, f64)>> = vs
+        .iter()
+        .map(|&v| basis_slice(v, &knots_v, head.degree_v, nv))
+        .collect();
+    let grid: Vec<Vec<(f64, f64, f64)>> = bu_list
+        .iter()
+        .map(|bu| {
+            bv_list
+                .iter()
+                .map(|bv| evaluate_basis(poles, bu, bv, weights))
                 .collect()
         })
         .collect();
@@ -1299,19 +1354,6 @@ fn refined(counts: &mut [usize], errors: &[f64], tolerance: f64) -> bool {
         }
     }
     changed
-}
-
-fn area2(a: (f64, f64, f64), b: (f64, f64, f64), c: (f64, f64, f64)) -> f64 {
-    let ux = b.0 - a.0;
-    let uy = b.1 - a.1;
-    let uz = b.2 - a.2;
-    let vx = c.0 - a.0;
-    let vy = c.1 - a.1;
-    let vz = c.2 - a.2;
-    let cx = uy * vz - uz * vy;
-    let cy = uz * vx - ux * vz;
-    let cz = ux * vy - uy * vx;
-    (cx * cx + cy * cy + cz * cz).sqrt()
 }
 
 fn f64_key(value: f64) -> u64 {
@@ -1422,7 +1464,6 @@ fn eval_from_curve(curve: &UCurve, start_v: usize, bv: &[f64]) -> (f64, f64, f64
         }
     }
 }
-
 /// Tessellate one evaluable surface; ``None`` when no sane mesh exists.
 pub fn tessellate(
     head: &SurfaceHead,
@@ -2590,6 +2631,249 @@ mod tests {
         assert_eq!(patch.vertices.len(), patch.grid_points);
         let loose = tessellate(&head, &pole_net(&blob, &head), None, 1e-1).unwrap();
         assert!(loose.grid_points < patch.grid_points);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn reference_evaluate_uncached(
+        poles: &[Vec<(f64, f64, f64)>],
+        knots_u: &[f64],
+        knots_v: &[f64],
+        u: f64,
+        v: f64,
+        degree_u: usize,
+        degree_v: usize,
+        weights: Option<&[Vec<f64>]>,
+    ) -> (f64, f64, f64) {
+        let bu = basis_values(u, knots_u, degree_u, poles.len());
+        let bv = basis_values(v, knots_v, degree_v, poles[0].len());
+        let Some(weights) = weights else {
+            let mut out = [0.0, 0.0, 0.0];
+            for (i, &wi) in bu.iter().enumerate() {
+                if wi == 0.0 {
+                    continue;
+                }
+                let row = &poles[i];
+                for (j, &wj) in bv.iter().enumerate() {
+                    let weight = wi * wj;
+                    if weight == 0.0 {
+                        continue;
+                    }
+                    let point = row[j];
+                    out[0] += weight * point.0;
+                    out[1] += weight * point.1;
+                    out[2] += weight * point.2;
+                }
+            }
+            return (out[0], out[1], out[2]);
+        };
+        let mut out = [0.0, 0.0, 0.0];
+        let mut total = 0.0;
+        for (i, &wi) in bu.iter().enumerate() {
+            if wi == 0.0 {
+                continue;
+            }
+            let row = &poles[i];
+            let wrow = &weights[i];
+            for (j, &wj) in bv.iter().enumerate() {
+                let weight = wi * wj;
+                if weight == 0.0 {
+                    continue;
+                }
+                let value = weight * wrow[j];
+                let point = row[j];
+                out[0] += value * point.0;
+                out[1] += value * point.1;
+                out[2] += value * point.2;
+                total += value;
+            }
+        }
+        if total == 0.0 {
+            return (f64::NAN, f64::NAN, f64::NAN);
+        }
+        (out[0] / total, out[1] / total, out[2] / total)
+    }
+
+    fn reference_tessellate_uncached(
+        head: &SurfaceHead,
+        poles: &[Vec<(f64, f64, f64)>],
+        weights: Option<&[Vec<f64>]>,
+        tolerance_factor: f64,
+    ) -> Option<TessellatedPatch> {
+        let (knots_u, knots_v) = head.knots();
+        let distinct_u = &head.knots_u;
+        let distinct_v = &head.knots_v;
+        let flat: Vec<(f64, f64, f64)> = poles.iter().flatten().copied().collect();
+        let box_ = bbox(&flat);
+        let diag = diagonal(box_);
+        let diagonal = if diag == 0.0 { 1.0 } else { diag };
+        let tolerance = tolerance_factor * diagonal;
+        let mut counts_u = vec![INITIAL_STEPS; distinct_u.len() - 1];
+        let mut counts_v = vec![INITIAL_STEPS; distinct_v.len() - 1];
+        let mut best: Option<Grid> = None;
+        for _ in 0..MAX_ROUNDS {
+            let (us, span_u) = sample_axis(distinct_u, &counts_u);
+            let (vs, span_v) = sample_axis(distinct_v, &counts_v);
+            if us.len() * vs.len() > MAX_GRID_POINTS {
+                break;
+            }
+            let grid: Vec<Vec<(f64, f64, f64)>> = us
+                .iter()
+                .map(|&u| {
+                    vs.iter()
+                        .map(|&v| {
+                            reference_evaluate_uncached(
+                                poles,
+                                &knots_u,
+                                &knots_v,
+                                u,
+                                v,
+                                head.degree_u,
+                                head.degree_v,
+                                weights,
+                            )
+                        })
+                        .collect()
+                })
+                .collect();
+            best = Some((us, vs, grid));
+            let (us, vs, grid) = best.as_ref().unwrap();
+            let mut errors_u = vec![0.0; counts_u.len()];
+            let mut errors_v = vec![0.0; counts_v.len()];
+            for i in 0..us.len() - 1 {
+                for j in 0..vs.len() - 1 {
+                    let p00 = grid[i][j];
+                    let p10 = grid[i + 1][j];
+                    let p01 = grid[i][j + 1];
+                    let p11 = grid[i + 1][j + 1];
+                    let middle = (
+                        (p00.0 + p10.0 + p01.0 + p11.0) / 4.0,
+                        (p00.1 + p10.1 + p01.1 + p11.1) / 4.0,
+                        (p00.2 + p10.2 + p01.2 + p11.2) / 4.0,
+                    );
+                    let centre = reference_evaluate_uncached(
+                        poles,
+                        &knots_u,
+                        &knots_v,
+                        (us[i] + us[i + 1]) / 2.0,
+                        (vs[j] + vs[j + 1]) / 2.0,
+                        head.degree_u,
+                        head.degree_v,
+                        weights,
+                    );
+                    let deviation = distance(centre, middle);
+                    if deviation > errors_u[span_u[i]] {
+                        errors_u[span_u[i]] = deviation;
+                    }
+                    if deviation > errors_v[span_v[j]] {
+                        errors_v[span_v[j]] = deviation;
+                    }
+                }
+            }
+            let changed_u = refined(&mut counts_u, &errors_u, tolerance);
+            let changed_v = refined(&mut counts_v, &errors_v, tolerance);
+            if !(changed_u || changed_v) {
+                break;
+            }
+        }
+        let (us, vs, grid) = best?;
+        let nv = vs.len();
+        let vertices: Vec<(f64, f64, f64)> = (0..us.len())
+            .flat_map(|i| (0..nv).map(move |j| (i, j)))
+            .map(|(i, j)| grid[i][j])
+            .collect();
+        let mut triangles: Vec<(u32, u32, u32)> = Vec::new();
+        let mut degenerate = 0;
+        let area_floor = DEGENERATE_AREA_FRACTION * diagonal * diagonal;
+        for i in 0..us.len() - 1 {
+            for j in 0..nv - 1 {
+                let a = i * nv + j;
+                let b = (i + 1) * nv + j;
+                let c = (i + 1) * nv + j + 1;
+                let d = i * nv + j + 1;
+                if area2(vertices[a], vertices[b], vertices[c]) > area_floor {
+                    triangles.push((a as u32, b as u32, c as u32));
+                } else {
+                    degenerate += 1;
+                }
+                if area2(vertices[a], vertices[c], vertices[d]) > area_floor {
+                    triangles.push((a as u32, c as u32, d as u32));
+                } else {
+                    degenerate += 1;
+                }
+            }
+        }
+        if triangles.is_empty() {
+            return None;
+        }
+        let stats = mesh::mesh_stats(&triangles);
+        if !stats.manifold {
+            return None;
+        }
+        Some(TessellatedPatch {
+            grid_points: vertices.len(),
+            vertices,
+            triangles,
+            degenerate,
+            tolerance,
+            manifold: stats.manifold,
+            oriented: stats.oriented,
+        })
+    }
+
+    #[test]
+    fn tessellate_is_bit_identical_for_planar_curved_and_rational_patches() {
+        let blob = payload(false);
+        let head = parse_surface_head(&blob, 0, blob.len()).unwrap();
+        let curved_poles = pole_net(&blob, &head);
+        let planar_poles: Vec<Vec<(f64, f64, f64)>> = (0..12)
+            .map(|i| {
+                (0..9)
+                    .map(|j| (10.0 * i as f64, 8.0 * j as f64, 0.0))
+                    .collect()
+            })
+            .collect();
+        let rational_weights: Vec<Vec<f64>> = (0..12)
+            .map(|i| {
+                (0..9)
+                    .map(|j| 1.0 + 0.25 * i as f64 + 0.1 * j as f64)
+                    .collect()
+            })
+            .collect();
+
+        for (poles, weights) in [
+            (&planar_poles, None),
+            (&curved_poles, None),
+            (&curved_poles, Some(rational_weights.as_slice())),
+        ] {
+            let got = tessellate(&head, poles, weights, TOLERANCE_FRACTION).unwrap();
+            let got_again = tessellate(&head, poles, weights, TOLERANCE_FRACTION).unwrap();
+            let expected =
+                reference_tessellate_uncached(&head, poles, weights, TOLERANCE_FRACTION).unwrap();
+            let got_bits: Vec<(u64, u64, u64)> = got
+                .vertices
+                .iter()
+                .map(|&(x, y, z)| (x.to_bits(), y.to_bits(), z.to_bits()))
+                .collect();
+            let got_again_bits: Vec<(u64, u64, u64)> = got_again
+                .vertices
+                .iter()
+                .map(|&(x, y, z)| (x.to_bits(), y.to_bits(), z.to_bits()))
+                .collect();
+            assert_eq!(got_bits, got_again_bits);
+            assert_eq!(got.vertices.len(), expected.vertices.len());
+            for (&(gx, gy, gz), &(ex, ey, ez)) in got.vertices.iter().zip(expected.vertices.iter())
+            {
+                assert!(
+                    (gx - ex).abs() <= 1e-12
+                        && (gy - ey).abs() <= 1e-12
+                        && (gz - ez).abs() <= 1e-12,
+                    "vertex mismatch: got=({gx}, {gy}, {gz}) expected=({ex}, {ey}, {ez})"
+                );
+            }
+            assert_eq!(got.triangles, expected.triangles);
+            assert_eq!(got.degenerate, expected.degenerate);
+            assert_eq!(got.grid_points, expected.grid_points);
+        }
     }
 
     #[test]

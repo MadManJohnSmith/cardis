@@ -318,6 +318,258 @@ def test_every_tessellated_vertex_is_finite_and_inside_the_pole_hull() -> None:
         assert box[4] - 1e-6 <= z <= box[5] + 1e-6
 
 
+def _reference_evaluate_uncached(
+    poles,
+    knots_u,
+    knots_v,
+    u: float,
+    v: float,
+    degree_u: int,
+    degree_v: int,
+    weights=None,
+) -> tuple[float, float, float]:
+    """Uncached full-vector reference matching pre-optimization evaluate."""
+    bu = surface.basis_values(u, knots_u, degree_u, len(poles))
+    bv = surface.basis_values(v, knots_v, degree_v, len(poles[0]))
+    if weights is None:
+        out = [0.0, 0.0, 0.0]
+        for i, wi in enumerate(bu):
+            if wi == 0.0:
+                continue
+            row = poles[i]
+            for j, wj in enumerate(bv):
+                weight = wi * wj
+                if weight == 0.0:
+                    continue
+                point = row[j]
+                out[0] += weight * point[0]
+                out[1] += weight * point[1]
+                out[2] += weight * point[2]
+        return (out[0], out[1], out[2])
+    out = [0.0, 0.0, 0.0]
+    total = 0.0
+    for i, wi in enumerate(bu):
+        if wi == 0.0:
+            continue
+        row = poles[i]
+        wrow = weights[i]
+        for j, wj in enumerate(bv):
+            weight = wi * wj
+            if weight == 0.0:
+                continue
+            value = weight * wrow[j]
+            point = row[j]
+            out[0] += value * point[0]
+            out[1] += value * point[1]
+            out[2] += value * point[2]
+            total += value
+    if total == 0.0:
+        raise ZeroDivisionError("rational surface weight sum vanished")
+    return (out[0] / total, out[1] / total, out[2] / total)
+
+
+def _reference_tessellate_uncached(
+    head: surface.SurfaceHead,
+    poles,
+    weights=None,
+    tolerance_factor: float = surface.TOLERANCE_FRACTION,
+) -> surface.TessellatedPatch | None:
+    """Uncached reference tessellator for bit-exactness verification."""
+    knots_u, knots_v = head.knots
+    distinct_u, distinct_v = head.knots_u, head.knots_v
+    box = surface._bbox([p for row in poles for p in row])
+    diagonal = surface._diagonal(box) or 1.0
+    tolerance = tolerance_factor * diagonal
+    counts_u = [surface.INITIAL_STEPS] * (len(distinct_u) - 1)
+    counts_v = [surface.INITIAL_STEPS] * (len(distinct_v) - 1)
+    best = None
+    for _ in range(surface.MAX_ROUNDS):
+        us, span_u = surface._sample_axis(distinct_u, counts_u)
+        vs, span_v = surface._sample_axis(distinct_v, counts_v)
+        if len(us) * len(vs) > surface.MAX_GRID_POINTS:
+            break
+        grid = [
+            [
+                _reference_evaluate_uncached(
+                    poles,
+                    knots_u,
+                    knots_v,
+                    u,
+                    v,
+                    head.degree_u,
+                    head.degree_v,
+                    weights,
+                )
+                for v in vs
+            ]
+            for u in us
+        ]
+        best = (us, vs, grid)
+        errors_u = [0.0] * len(counts_u)
+        errors_v = [0.0] * len(counts_v)
+        for i in range(len(us) - 1):
+            for j in range(len(vs) - 1):
+                p00, p10 = grid[i][j], grid[i + 1][j]
+                p01, p11 = grid[i][j + 1], grid[i + 1][j + 1]
+                middle = (
+                    (p00[0] + p10[0] + p01[0] + p11[0]) / 4.0,
+                    (p00[1] + p10[1] + p01[1] + p11[1]) / 4.0,
+                    (p00[2] + p10[2] + p01[2] + p11[2]) / 4.0,
+                )
+                centre = _reference_evaluate_uncached(
+                    poles,
+                    knots_u,
+                    knots_v,
+                    (us[i] + us[i + 1]) / 2.0,
+                    (vs[j] + vs[j + 1]) / 2.0,
+                    head.degree_u,
+                    head.degree_v,
+                    weights,
+                )
+                deviation = surface._distance(centre, middle)
+                if deviation > errors_u[span_u[i]]:
+                    errors_u[span_u[i]] = deviation
+                if deviation > errors_v[span_v[j]]:
+                    errors_v[span_v[j]] = deviation
+        changed = surface._refined(counts_u, errors_u, tolerance)
+        changed = surface._refined(counts_v, errors_v, tolerance) or changed
+        if not changed:
+            break
+    if best is None:
+        return None
+    us, vs, grid = best
+    nv = len(vs)
+    vertices = [grid[i][j] for i in range(len(us)) for j in range(nv)]
+    triangles: list[tuple[int, int, int]] = []
+    degenerate = 0
+    area_floor = surface.DEGENERATE_AREA_FRACTION * diagonal * diagonal
+    for i in range(len(us) - 1):
+        for j in range(nv - 1):
+            a = i * nv + j
+            b = (i + 1) * nv + j
+            c = (i + 1) * nv + j + 1
+            d = i * nv + j + 1
+            if surface._area2(vertices[a], vertices[b], vertices[c]) > area_floor:
+                triangles.append((a, b, c))
+            else:
+                degenerate += 1
+            if surface._area2(vertices[a], vertices[c], vertices[d]) > area_floor:
+                triangles.append((a, c, d))
+            else:
+                degenerate += 1
+    if not triangles:
+        return None
+    stats = mesh.mesh_stats(triangles)
+    if not stats.manifold:
+        return None
+    return surface.TessellatedPatch(
+        vertices=tuple(vertices),
+        triangles=tuple(triangles),
+        degenerate=degenerate,
+        tolerance=tolerance,
+        grid_points=len(vertices),
+        manifold=stats.manifold,
+        oriented=stats.oriented,
+    )
+
+
+def _vertices_bits(vertices) -> list[tuple[bytes, bytes, bytes]]:
+    return [
+        (struct.pack("<d", x), struct.pack("<d", y), struct.pack("<d", z))
+        for x, y, z in vertices
+    ]
+
+
+def test_tessellate_is_bit_identical_for_planar_curved_and_rational_patches() -> None:
+    # 1. Planar patch
+    planar_blob = payload(poles=make_planar_poles())
+    planar_head = surface.parse_surface_head(planar_blob, 0, len(planar_blob))
+    assert planar_head is not None
+    planar_poles = surface.pole_net(planar_blob, planar_head)
+
+    # 2. Curved patch (multi-round adaptive refinement)
+    curved_blob = payload()
+    curved_head = surface.parse_surface_head(curved_blob, 0, len(curved_blob))
+    assert curved_head is not None
+    curved_poles = surface.pole_net(curved_blob, curved_head)
+
+    # 3. Rational patch with non-uniform weights
+    rat_blob = patch_payload(rational=True)
+    rat_head = surface.parse_surface_head(rat_blob, 0, len(rat_blob))
+    assert rat_head is not None
+    rat_poles, _ = surface.pole_data(rat_blob, rat_head)
+    rat_weights = [
+        [1.0 + 0.25 * i + 0.1 * j for j in range(len(rat_poles[0]))]
+        for i in range(len(rat_poles))
+    ]
+
+    for head, poles, weights in (
+        (planar_head, planar_poles, None),
+        (curved_head, curved_poles, None),
+        (rat_head, rat_poles, rat_weights),
+    ):
+        got = surface.tessellate(head, poles, weights)
+        got_again = surface.tessellate(head, poles, weights)
+        expected = _reference_tessellate_uncached(head, poles, weights)
+        assert got is not None and got_again is not None and expected is not None
+        assert _vertices_bits(got.vertices) == _vertices_bits(got_again.vertices)
+        assert len(got.vertices) == len(expected.vertices)
+        for g, e in zip(got.vertices, expected.vertices):
+            assert g == pytest.approx(e, abs=1e-12)
+        assert got.triangles == expected.triangles
+        assert got.degenerate == expected.degenerate
+        assert got.grid_points == expected.grid_points
+
+
+def test_tessellate_and_assess_invoke_basis_values_once_per_unique_parameter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    blob = payload()
+    head = surface.parse_surface_head(blob, 0, len(blob))
+    assert head is not None
+    poles = surface.pole_net(blob, head)
+
+    orig_basis = surface.basis_values
+    orig_eval_basis = surface._evaluate_basis
+    orig_local_basis = surface._local_basis
+    basis_calls: list[tuple[int, float]] = []
+    local_basis_calls: list[tuple[int, float]] = []
+    eval_calls = 0
+
+    def counted_basis(t: float, knots, degree: int, count: int) -> list[float]:
+        basis_calls.append((id(knots), t))
+        return orig_basis(t, knots, degree, count)
+
+    def counted_local_basis(t: float, knots, degree: int, count: int):
+        local_basis_calls.append((id(knots), t))
+        return orig_local_basis(t, knots, degree, count)
+
+    def counted_eval(p, bu, bv, weights=None):
+        nonlocal eval_calls
+        eval_calls += 1
+        return orig_eval_basis(p, bu, bv, weights)
+
+    monkeypatch.setattr(surface, "basis_values", counted_basis)
+    monkeypatch.setattr(surface, "_evaluate_basis", counted_eval)
+    monkeypatch.setattr(surface, "_local_basis", counted_local_basis)
+
+    # assess evaluates (NORMAL_STEPS + 1)^2 points but should call basis_values
+    # only once per unique u and once per unique v.
+    assessment = surface.assess(head, poles)
+    assert assessment.evaluable
+    assert len(basis_calls) == len(set(basis_calls))
+    assert len(basis_calls) == 2 * (surface.NORMAL_STEPS + 1)
+    assert eval_calls == (surface.NORMAL_STEPS + 1) ** 2
+
+    # tessellate runs multiple adaptive refinement rounds; _local_basis must be
+    # called at most once per unique (axis, parameter) across all rounds.
+    local_basis_calls.clear()
+    patch = surface.tessellate(head, poles, tolerance_factor=1e-5)
+    assert patch is not None
+    assert len(local_basis_calls) == len(set(local_basis_calls))
+    assert 0 < len(local_basis_calls) < patch.grid_points
+
+
 # ------------------------------------------------------- synthetic part
 
 

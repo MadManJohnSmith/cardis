@@ -843,6 +843,66 @@ def basis_values(t: float, knots, degree: int, count: int) -> list[float]:
     return out
 
 
+def _basis_slice(
+    t: float, knots, degree: int, count: int
+) -> tuple[tuple[int, float], ...]:
+    """Compact non-zero ``(index, value)`` basis entries in ascending order."""
+    return tuple(
+        (i, w)
+        for i, w in enumerate(basis_values(t, knots, degree, count))
+        if w != 0.0
+    )
+
+
+def _evaluate_basis(
+    poles: list[list[tuple[float, float, float]]],
+    bu: tuple[tuple[int, float], ...],
+    bv: tuple[tuple[int, float], ...],
+    weights=None,
+) -> tuple[float, float, float]:
+    """Evaluate the surface from precomputed non-zero 1D basis slices.
+
+    Preserves the exact ``f64`` multiplication and summation order of
+    :func:`evaluate`, including the ``weight == 0.0`` guard and the
+    rational ``total == 0.0`` check.
+    """
+    if weights is None:
+        out0 = 0.0
+        out1 = 0.0
+        out2 = 0.0
+        for i, wi in bu:
+            row = poles[i]
+            for j, wj in bv:
+                weight = wi * wj
+                if weight == 0.0:
+                    continue
+                point = row[j]
+                out0 += weight * point[0]
+                out1 += weight * point[1]
+                out2 += weight * point[2]
+        return (out0, out1, out2)
+    out0 = 0.0
+    out1 = 0.0
+    out2 = 0.0
+    total = 0.0
+    for i, wi in bu:
+        row = poles[i]
+        wrow = weights[i]
+        for j, wj in bv:
+            weight = wi * wj
+            if weight == 0.0:
+                continue
+            value = weight * wrow[j]
+            point = row[j]
+            out0 += value * point[0]
+            out1 += value * point[1]
+            out2 += value * point[2]
+            total += value
+    if total == 0.0:
+        raise ZeroDivisionError("rational surface weight sum vanished")
+    return (out0 / total, out1 / total, out2 / total)
+
+
 def evaluate(
     poles: list[list[tuple[float, float, float]]],
     knots_u,
@@ -1125,21 +1185,13 @@ def assess(head: SurfaceHead, poles, weights=None) -> SurfaceAssessment:
     steps = NORMAL_STEPS
     us = [u0 + (u1 - u0) * a / steps for a in range(steps + 1)]
     vs = [v0 + (v1 - v0) * b / steps for b in range(steps + 1)]
+    nu = len(poles)
+    nv = len(poles[0])
+    bu_list = [_basis_slice(u, knots_u, head.degree_u, nu) for u in us]
+    bv_list = [_basis_slice(v, knots_v, head.degree_v, nv) for v in vs]
     grid = [
-        [
-            evaluate(
-                poles,
-                knots_u,
-                knots_v,
-                u,
-                v,
-                head.degree_u,
-                head.degree_v,
-                weights,
-            )
-            for v in vs
-        ]
-        for u in us
+        [_evaluate_basis(poles, bu, bv, weights) for bv in bv_list]
+        for bu in bu_list
     ]
     box = _bbox([p for row in poles for p in row])
     diagonal = _diagonal(box) or 1.0
