@@ -644,10 +644,6 @@ export class AssemblyScene {
 
     /** @type {THREE.Sphere} Aggregate bounding sphere in world coordinates */
     this.worldBoundingSphere = new THREE.Sphere();
-    this.worldBoundingSphere.set(new THREE.Vector3(0, 0, 0), 0);
-
-    /** @type {boolean} Whether cached bounds and centroid need recomputation */
-    this._boundsDirty = false;
 
     /** @type {THREE.Material} */
     this.defaultMaterial = options.defaultMaterial || createDefaultAssemblyMaterial();
@@ -851,8 +847,7 @@ export class AssemblyScene {
     this.root.add(instanceGroup);
     this.instances.set(instanceName, instanceGroup);
 
-    // Mark bounds dirty and refresh immediately unless skipped during bulk loadAssembly
-    this._boundsDirty = true;
+    // Refresh bounds and centroid (skipped during bulk loadAssembly, which recomputes once)
     if (!options._skipBoundsRecompute) {
       this._recomputeBoundsAndCentroid();
     }
@@ -1043,7 +1038,6 @@ export class AssemblyScene {
     if (placed.length === 0) {
       this.assemblyCentroid.set(0, 0, 0);
       this.worldBoundingSphere.set(new THREE.Vector3(0, 0, 0), 0);
-      this._boundsDirty = false;
       return;
     }
 
@@ -1074,7 +1068,6 @@ export class AssemblyScene {
 
     // Compute centroid of base positions
     this.assemblyCentroid.copy(computeAssemblyCentroid(this.instances, "positions"));
-    this._boundsDirty = false;
   }
 
   /**
@@ -1140,10 +1133,6 @@ export class AssemblyScene {
     const lambda = Math.max(0.0, Number(scale) || 0.0);
     this.explodedScale = lambda;
 
-    if (this._boundsDirty) {
-      this._recomputeBoundsAndCentroid();
-    }
-
     const centroid = options.centroid || this.assemblyCentroid;
     const placed = this.getPlacedInstances();
 
@@ -1159,7 +1148,6 @@ export class AssemblyScene {
       inst.matrixWorldNeedsUpdate = true;
     }
 
-    this._boundsDirty = true;
     return lambda;
   }
 
@@ -1180,9 +1168,7 @@ export class AssemblyScene {
    * @returns {THREE.Box3}
    */
   computeBoundingBox(space = "world") {
-    if (this._boundsDirty) {
-      this._recomputeBoundsAndCentroid();
-    }
+    this._recomputeBoundsAndCentroid();
     return space === "catia"
       ? this.catiaBoundingBox.clone()
       : this.worldBoundingBox.clone();
@@ -1195,16 +1181,10 @@ export class AssemblyScene {
    * @returns {{ center: THREE.Vector3, radius: number, sphere: THREE.Sphere }}
    */
   computeBoundingSphere(space = "world") {
-    if (this._boundsDirty) {
-      this._recomputeBoundsAndCentroid();
-    }
+    this._recomputeBoundsAndCentroid();
     if (space === "catia") {
       const sphere = new THREE.Sphere();
-      if (this.catiaBoundingBox.isEmpty()) {
-        sphere.set(new THREE.Vector3(0, 0, 0), 0);
-      } else {
-        this.catiaBoundingBox.getBoundingSphere(sphere);
-      }
+      this.catiaBoundingBox.getBoundingSphere(sphere);
       return { center: sphere.center, radius: sphere.radius, sphere };
     }
     return {
@@ -1575,7 +1555,6 @@ export class AssemblyScene {
     this.worldBoundingBox.makeEmpty();
     this.worldBoundingSphere.set(new THREE.Vector3(0, 0, 0), 0);
     this.assemblyCentroid.set(0, 0, 0);
-    this._boundsDirty = false;
   }
 
   /**
