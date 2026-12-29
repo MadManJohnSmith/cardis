@@ -15,6 +15,7 @@ moved ``0.01 mm`` and the 3x3 refit precision bound.
 
 from __future__ import annotations
 
+import gc
 import hashlib
 import json
 import math
@@ -1081,17 +1082,25 @@ def test_extract_closed_components_face_grouping_scales_subquadratically() -> No
     assert len(large_res.solids[0].outer.faces) == 1000
     assert len(large_res.solids[0].outer.triangles) == 50000
 
-    small_times: list[float] = []
-    for _ in range(3):
-        t0 = time.perf_counter()
-        extract_closed_components(small_vertices, small_groups)
-        small_times.append(time.perf_counter() - t0)
+    gc_was_enabled = gc.isenabled()
+    gc.collect()
+    gc.disable()
+    try:
+        small_times: list[float] = []
+        for _ in range(3):
+            t0 = time.perf_counter()
+            extract_closed_components(small_vertices, small_groups)
+            small_times.append(time.perf_counter() - t0)
 
-    large_times: list[float] = []
-    for _ in range(2):
-        t0 = time.perf_counter()
-        extract_closed_components(large_vertices, large_groups)
-        large_times.append(time.perf_counter() - t0)
+        large_times: list[float] = []
+        for _ in range(2):
+            t0 = time.perf_counter()
+            extract_closed_components(large_vertices, large_groups)
+            large_times.append(time.perf_counter() - t0)
+    finally:
+        if gc_was_enabled:
+            gc.enable()
+        gc.collect()
 
     ratio = min(large_times) / min(small_times)
     # 10x larger F and T: O(T + F log F) scales ~10-13x, while O(F * T) exceeds 20x.
