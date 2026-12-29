@@ -6,8 +6,9 @@
 #   git config core.hooksPath scripts/hooks
 #
 # scripts/check.sh and CI stay the authority. ruff, rustfmt and the binary guard
-# read staged blobs; the other checks read the working tree, so stage the whole
-# of a note.
+# read staged blobs; the other checks (notes, triage, pkg sync, site chrome,
+# evidence data) read the working tree, so stage the full change before
+# committing.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
 mapfile -d '' -t files < <(git diff --cached --name-only --diff-filter=ACMR -z)
@@ -36,12 +37,12 @@ if [ -z "$guard_py" ]; then
   guard_py=$(command -v python3 2>/dev/null || true)
 fi
 if [ -z "$guard_py" ]; then
-  echo "pre-commit: FAIL: [binary guard] no python3 interpreter found." >&2
+  echo "pre-commit: FAIL: [binary guard] no python3 interpreter found (python3 not found on PATH)." >&2
   exit 1
 fi
 run "binary guard" "$guard_py" scripts/agents/check_catia_binaries.py --staged
 
-py=() rs=() notes=() evidence=0 triage=0
+py=() rs=() notes=() evidence=0 triage=0 pkg_sync=0 site_chrome=0 evidence_data=0
 for f in "${files[@]}"; do
   case "$f" in
     *.py) py+=("$f") ;;
@@ -54,12 +55,15 @@ for f in "${files[@]}"; do
 done
 for f in "${touched[@]}"; do
   case "$f" in
+    docs/evidence/data/*.csv | site/evidence-data/* | scripts/build_evidence_data.py) evidence_data=1 ;;
     docs/evidence/*/*) ;;
     docs/evidence/*.md | docs/evidence/dyn-ids.csv | docs/agents/recount-baseline.txt) evidence=1 ;;
     scripts/triage/*) triage=1 ;;
+    port/pkg/* | site/viewer/pkg/*) pkg_sync=1 ;;
+    site/*.html | site/*/*.html | site/sitemap.xml | site/robots.txt | scripts/site_chrome.py) site_chrome=1 ;;
   esac
 done
-[ $((${#py[@]} + ${#rs[@]} + evidence + triage)) -gt 0 ] || finish
+[ $((${#py[@]} + ${#rs[@]} + evidence + triage + pkg_sync + site_chrome + evidence_data)) -gt 0 ] || finish
 
 # This checkout's environment, else the main checkout's (worktrees have none).
 bin=""
@@ -79,6 +83,12 @@ if [ ${#rs[@]} -gt 0 ] && ! command -v rustfmt >/dev/null 2>&1; then
   [ ${#failed[@]} -eq 0 ] || { printf 'pre-commit: FAIL:'; printf ' [%s]' "${failed[@]}"; echo; } >&2
   echo "pre-commit: FAIL: rustfmt not found on PATH." >&2
   echo "            Install rustup, then run 'rustup toolchain install' inside port/ (port/rust-toolchain.toml)." >&2
+  exit 1
+fi
+
+if [ $((site_chrome + evidence_data)) -gt 0 ] && ! command -v python3 >/dev/null 2>&1; then
+  [ ${#failed[@]} -eq 0 ] || { printf 'pre-commit: FAIL:'; printf ' [%s]' "${failed[@]}"; echo; } >&2
+  echo "pre-commit: FAIL: python3 not found on PATH." >&2
   exit 1
 fi
 
@@ -115,5 +125,8 @@ if [ $evidence -eq 1 ]; then
   run "recount policy" "$bin/python" scripts/agents/check_recount_policy.py --check
 fi
 [ $triage -eq 0 ] || run "checks registry" "$bin/python" -m pytest -q -p no:cacheprovider tests/test_checks_registry.py
+[ $pkg_sync -eq 0 ] || run "pkg sync" diff -q -r port/pkg site/viewer/pkg
+[ $site_chrome -eq 0 ] || run "site chrome" python3 scripts/site_chrome.py --check
+[ $evidence_data -eq 0 ] || run "evidence data" python3 scripts/build_evidence_data.py --check
 
 finish

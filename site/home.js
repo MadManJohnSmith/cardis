@@ -34,9 +34,10 @@
     };
     pick.addEventListener("click", () => input.click());
     input.addEventListener("change", () => send(input.files));
-    ["dragenter", "dragover"].forEach((t) => document.addEventListener(t, (e) => { e.preventDefault(); zone.classList.add("over"); }));
+    const hasFiles = (e) => !!(e.dataTransfer && e.dataTransfer.types && Array.prototype.includes.call(e.dataTransfer.types, "Files"));
+    ["dragenter", "dragover"].forEach((t) => document.addEventListener(t, (e) => { if (!hasFiles(e)) return; e.preventDefault(); zone.classList.add("over"); }));
     ["dragleave", "dragend"].forEach((t) => document.addEventListener(t, (e) => { if (!e.relatedTarget) zone.classList.remove("over"); }));
-    document.addEventListener("drop", (e) => { e.preventDefault(); zone.classList.remove("over"); if (e.dataTransfer) send(e.dataTransfer.files); });
+    document.addEventListener("drop", (e) => { zone.classList.remove("over"); if (!hasFiles(e)) return; e.preventDefault(); send(e.dataTransfer.files); });
   }
 
   // On phones a button to open the viewer stays at the bottom once the hero's own buttons scroll away.
