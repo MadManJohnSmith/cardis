@@ -141,7 +141,7 @@ pub fn parse_product(data: &[u8]) -> Result<ProductStructureDocument, ProductErr
                 // `n_own` is `None` and the binding stays fail-closed. The
                 // S7 placed refinement fires only in the tree walker
                 // (`ownership::resolve_owned_assembly`).
-                let _ = bind_name_table(&mut instances, data, None, None);
+                let _n_records = bind_name_table(&mut instances, data, None, None);
                 warnings.push(ProductWarning {
                     class: "name-table-v5r26".to_string(),
                     detail: format!(
@@ -151,7 +151,7 @@ pub fn parse_product(data: &[u8]) -> Result<ProductStructureDocument, ProductErr
                 });
                 if instances
                     .iter()
-                    .any(|i| i.placement_status == PlacementStatus::Undecodable)
+                    .any(|inst| inst.placement_status == PlacementStatus::Undecodable)
                 {
                     warnings.push(ProductWarning {
                         class: "position-binding-open-v5r26".to_string(),
@@ -162,7 +162,9 @@ pub fn parse_product(data: &[u8]) -> Result<ProductStructureDocument, ProductErr
                     });
                 }
             } else {
-                // Scan for modern 129b transform records (with 81b connector record filtering).
+                // Scan for modern 129b transform records (mirrors Python _bind_framed_instances:
+                // bind only from the 129b layer or the header-classified _Position 8d81 layer,
+                // never from unclassified R15 matrix streams or raw 56-byte scans).
                 let transform_records = scan_modern_transform_records(data);
                 let has_modern = !transform_records.is_empty();
 
@@ -897,9 +899,10 @@ mod tests {
     }
 
     #[test]
-    fn parse_product_does_not_bind_unclassified_r15_or_raw_56b_fallback() {
-        // #1302.5: without 129b records, parse_product must not fall back to
-        // unclassified scan_r15_matrix_streams or scan_raw_56b_records.
+    fn parse_product_does_not_use_unclassified_r15_or_raw_56b_fallbacks() {
+        // #1302.4: without 129b records, parse_product must NOT bind an
+        // unclassified 8d 81 matrix (e.g. product-root header) or a raw 56-byte
+        // double sequence; it must stay on IdentityDefault like Python.
         let mut payload = Vec::new();
         push_pool_item(&mut payload, "ASMPRODUCT");
         push_pool_item(&mut payload, "NoFallbackAssy");
@@ -911,44 +914,39 @@ mod tests {
         push_pool_item(&mut payload, "PRDREP");
 
         let mut file_data = build_synthetic_product_data(&payload);
-        // Append an unclassified 8d 81 matrix stream with translation [99, 88, 77].
-        file_data.extend_from_slice(&[0x00, 0x00, 0x8d, 0x81]);
+        // Append an unclassified 8d 81 matrix (product-root header) with non-zero translation.
+        file_data.extend_from_slice(&crate::product::transforms::POSITION_ROOT_HEADER);
+        file_data.extend_from_slice(&crate::product::transforms::R15_MATRIX_MARKER);
         file_data.extend_from_slice(&[0xE7, 0xE8, 0xE8, 0xE8, 0xE7, 0xE8, 0xE8, 0xE8, 0xE7]);
         for v in [99.0f64, 88.0, 77.0] {
             file_data.push(0xE6);
             file_data.extend_from_slice(&v.to_le_bytes());
         }
-        // Also pad past 0x400 and append a raw 56b record with translation [55, 44, 33].
-        file_data.resize(0x450, 0xff);
-        for v in [55.0f64, 44.0, 33.0, 1.0, 0.0, 0.0, 0.0] {
+        // Also append a raw 56-byte window after offset 0x400 with loose quaternion.
+        file_data.resize(0x420, 0);
+        for v in [50.0f64, 60.0, 70.0, 1.0, 0.0, 0.0, 0.0] {
             file_data.extend_from_slice(&v.to_le_bytes());
         }
 
         let doc = parse_product(&file_data).unwrap();
         assert_eq!(doc.total_instances, 1);
+        assert_eq!(doc.placed_instances, 1);
         assert_eq!(doc.instances[0].transform, Some(IDENTITY_TRANSFORM));
     }
 
     #[test]
-    fn parse_name_table_single_doc_clause3_undecodable_and_empty_no_warning() {
-        // #1302.6a + #1302.6b: single-doc Clause-3 name table stays Undecodable
-        // and emits position-binding-open-v5r26; empty name table with records
-        // has no undecodable instances and does NOT emit the warning.
-        let clause3_entry = {
-            let mut b = Vec::new();
-            b.extend_from_slice(&crate::product::transforms::POSITION_IDENTITY_HEADER);
-            b.extend_from_slice(&crate::product::transforms::R15_MATRIX_MARKER);
-            b.extend_from_slice(&[
-                0xE7, 0xE8, 0xE8, 0xE8, 0xE7, 0xE8, 0xE8, 0xE8, 0xE7, 0xE8, 0xE8, 0xE8,
-            ]);
-            b.push(0xFE);
-            b
-        };
+    fn parse_name_table_clause3_only_stays_undecodable_and_empty_table_omits_warning() {
+        // #1302.6 (part 1): single-document name table with Clause-3 identity
+        // frame stays fail-closed Undecodable and emits position-binding-open-v5r26.
+        let payload = name_table_payload("Clause3Only", &["Widget"], &[], true);
+        let mut file_data = build_synthetic_product_data(&payload);
+        file_data.extend_from_slice(&crate::product::transforms::POSITION_IDENTITY_HEADER);
+        file_data.extend_from_slice(&crate::product::transforms::R15_MATRIX_MARKER);
+        file_data.extend_from_slice(&[0xE7, 0xE8, 0xE8, 0xE8]);
+        file_data.extend_from_slice(&[0xE7, 0xE8, 0xE8, 0xE8]);
+        file_data.extend_from_slice(&[0xE7, 0xE8, 0xE8, 0xE8]);
 
-        let payload = name_table_payload("Clause3Table", &["Widget"], &[], true);
-        let mut with_inst = build_synthetic_product_data(&payload);
-        with_inst.extend_from_slice(&clause3_entry);
-        let doc = parse_product(&with_inst).unwrap();
+        let doc = parse_product(&file_data).unwrap();
         assert_eq!(doc.total_instances, 1);
         assert_eq!(doc.identity_instances, 0);
         assert_eq!(
@@ -962,10 +960,17 @@ mod tests {
                 .any(|w| w.class == "position-binding-open-v5r26")
         );
 
+        // #1302.6 (part 2): name table with zero instances does NOT emit
+        // position-binding-open-v5r26 even when _Position records are present.
         let empty_payload = name_table_payload("EmptyTable", &[], &[], true);
-        let mut empty_doc_bytes = build_synthetic_product_data(&empty_payload);
-        empty_doc_bytes.extend_from_slice(&clause3_entry);
-        let empty_doc = parse_product(&empty_doc_bytes).unwrap();
+        let mut empty_data = build_synthetic_product_data(&empty_payload);
+        empty_data.extend_from_slice(&crate::product::transforms::POSITION_EXPLICIT_HEADER);
+        empty_data.extend_from_slice(&crate::product::transforms::R15_MATRIX_MARKER);
+        empty_data.extend_from_slice(&[0xE7, 0xE8, 0xE8, 0xE8]);
+        empty_data.extend_from_slice(&[0xE7, 0xE8, 0xE8, 0xE8]);
+        empty_data.extend_from_slice(&[0xE7, 0xE8, 0xE8, 0xE8]);
+
+        let empty_doc = parse_product(&empty_data).unwrap();
         assert_eq!(empty_doc.total_instances, 0);
         assert!(
             !empty_doc

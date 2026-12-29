@@ -166,30 +166,44 @@ def test_constraint_boundary_rule_python() -> None:
 
 def test_bind_position_layer_main_plate_placed_and_main_colon_excluded() -> None:
     """#1302.8: `main_plate.1` places normally while exact `main:1` stays root-excluded."""
-    entries = (
+    three_entries = (
         _explicit_position_entry(10.0, 0.0, 0.0)
         + _explicit_position_entry(20.0, 0.0, 0.0)
         + _explicit_position_entry(30.0, 0.0, 0.0)
     )
-    recs = parse_position_matrix_records(entries)
+    three_recs = parse_position_matrix_records(three_entries)
 
     plate_instances = [
         {"part_number": "PartA", "instance_name": "PartA.1", "has_position_attr": True},
         {"part_number": "PartB", "instance_name": "PartB.1", "has_position_attr": True},
         {"part_number": "main_plate", "instance_name": "main_plate.1", "has_position_attr": True},
     ]
-    assert _bind_position_layer(plate_instances, recs) == "position_stream_8d81"
+    assert _bind_position_layer(plate_instances, three_recs) == "position_stream_8d81"
     assert plate_instances[2]["placement_status"] == "placed"
     assert plate_instances[2]["transform"][:3] == [30.0, 0.0, 0.0]
 
+    # When explicit count != positioned count (servo law: 2 explicit rows for 3 instances),
+    # exact `main:1` is excluded as root ref while `main_plate.1` is not.
+    two_recs = parse_position_matrix_records(
+        _explicit_position_entry(10.0, 0.0, 0.0) + _explicit_position_entry(20.0, 0.0, 0.0)
+    )
     servo_instances = [
         {"part_number": "ac2", "instance_name": "ac2:1", "has_position_attr": True},
         {"part_number": "ac1", "instance_name": "ac1:1", "has_position_attr": True},
         {"part_number": "main", "instance_name": "main:1", "has_position_attr": True},
     ]
-    assert _bind_position_layer(servo_instances, recs) == "position_stream_8d81"
+    assert _bind_position_layer(servo_instances, two_recs) == "position_stream_8d81"
+    assert servo_instances[0]["placement_status"] == "placed"
+    assert servo_instances[1]["placement_status"] == "placed"
     assert servo_instances[2]["placement_status"] == "undecodable"
     assert servo_instances[2]["transform"] is None
+
+    plate_mismatch = [
+        {"part_number": "PartA", "instance_name": "PartA.1", "has_position_attr": True},
+        {"part_number": "PartB", "instance_name": "PartB.1", "has_position_attr": True},
+        {"part_number": "main_plate", "instance_name": "main_plate.1", "has_position_attr": True},
+    ]
+    assert _bind_position_layer(plate_mismatch, two_recs) is None
 
 
 def test_walker_clause3_name_table_still_decodes_identity() -> None:

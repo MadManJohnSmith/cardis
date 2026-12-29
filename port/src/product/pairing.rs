@@ -62,9 +62,14 @@ pub const CONSTRAINT_PREFIXES: &[&str] = &[
 pub fn is_constraint_name(name: &str) -> bool {
     let prefix = name.split('.').next().unwrap_or("").trim().to_lowercase();
     CONSTRAINT_PREFIXES.iter().any(|&cst| {
-        prefix
-            .strip_prefix(cst)
-            .is_some_and(|rest| rest.chars().next().is_none_or(|c| !c.is_alphabetic()))
+        if prefix == cst {
+            return true;
+        }
+        if let Some(rest) = prefix.strip_prefix(cst) {
+            let trimmed = rest.trim_start_matches([' ', '-', '_']);
+            return !trimmed.is_empty() && trimmed.bytes().all(|b| b.is_ascii_digit());
+        }
+        false
     })
 }
 
@@ -548,11 +553,18 @@ mod tests {
         assert!(!is_constraint_name("Bolt_M8.2"));
         assert!(!is_constraint_name("Product1.1"));
         assert!(!is_constraint_name("ac2:1"));
-        // #1302.9: real part names starting with constraint words must not be dropped.
+        // #1302.9: real part names whose prefix starts with a constraint word
+        // must not be misclassified as constraints.
         assert!(!is_constraint_name("Fixture.1"));
         assert!(!is_constraint_name("Fixing_plate.2"));
         assert!(!is_constraint_name("AngleBracket.1"));
         assert!(!is_constraint_name("OffsetSupport.1"));
+        assert!(!is_constraint_name("Offset_arm.1"));
+        assert!(!is_constraint_name("Offset arm.1"));
+        // Numeric suffixes on constraint stems remain constraints.
+        assert!(is_constraint_name("Fix1.1"));
+        assert!(is_constraint_name("Fix 2.1"));
+        assert!(is_constraint_name("Offset_1.1"));
     }
 
     #[test]
