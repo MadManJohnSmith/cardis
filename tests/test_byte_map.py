@@ -26,6 +26,7 @@ from catpart.byte_map import (
     LAYER_UNMAPPED,
     ByteSpan,
     DocumentByteMap,
+    _best_pool_candidate,
     map_document_bytes,
     summary,
 )
@@ -33,7 +34,12 @@ from catpart.diff.byte_attribution import (
     ByteDiffAttribution,
     attribute_diff_regions,
 )
-from catpart.fixtures_assembly import fixture_assembly_canonical
+from catpart.fixtures_assembly import (
+    FRAME_MARK,
+    FRAME_TAG_POOL,
+    fixture_assembly_canonical,
+    scan_structure_pool,
+)
 from catpart.patch import list_editable_slots
 from fixtures_gen import build_catpart, build_fixture
 
@@ -368,3 +374,89 @@ def test_widened_parameter_name_is_measured_in_bytes(pad: int) -> None:
     assert by_kind["parameter_value"].start == value_start
     slots = [s for s in list_editable_slots(data) if s.name == _WIDE_NAME]
     assert [(s.offset, s.current_value) for s in slots] == [(value_start + 1, 12.5)]
+
+
+# ---------------------------------------------------------------------------
+# _best_pool_candidate boundary and equivalence tests
+
+
+def _build_framed_pool(items: list[str], table_bytes: bytes = b"") -> bytes:
+    chain = b"".join(
+        bytes((len(raw) + 1,)) + raw
+        for raw in (item.encode("utf-8") for item in items)
+    )
+    ln = 6 + len(table_bytes) + len(chain)
+    return (
+        FRAME_MARK
+        + bytes((FRAME_TAG_POOL,))
+        + struct.pack("<I", ln)
+        + table_bytes
+        + chain
+    )
+
+
+@pytest.mark.parametrize(
+    "buf",
+    [
+        b"",
+        b"\xfe",
+        b"\xfe\x7c",
+        FRAME_MARK + bytes((FRAME_TAG_POOL,)),
+        FRAME_MARK + bytes((FRAME_TAG_POOL,)) + b"\x00\x00\x00\x00",
+    ],
+)
+def test_best_pool_candidate_short_buffers(buf: bytes) -> None:
+    assert len(buf) < 8
+    assert _best_pool_candidate(buf) is None
+
+
+@pytest.mark.parametrize("trailing_len", [3, 4, 5, 6, 7])
+def test_best_pool_candidate_marker_in_trailing_seven_bytes(trailing_len: int) -> None:
+    marker = FRAME_MARK + bytes((FRAME_TAG_POOL,))
+    buf = b"\x00" * 16 + marker + b"\x00" * (trailing_len - len(marker))
+    assert _best_pool_candidate(buf) is None
+
+
+def test_best_pool_candidate_false_positive_inside_header() -> None:
+    marker = FRAME_MARK + bytes((FRAME_TAG_POOL,))
+    valid_pool = _build_framed_pool(["ASMPRODUCT", "_PartNumber", "Base"])
+
+    # Overlapping valid pool at offset 3 (inside [0, 7) header) is skipped.
+    assert _best_pool_candidate(marker + valid_pool) is None
+
+    # Valid pool immediately after the 7-byte false-positive header is found at offset 7.
+    buf = marker + b"\xff\xff\xff\xff" + valid_pool
+    result = _best_pool_candidate(buf)
+    assert result is not None
+    tokens, count, start, end, spans = result
+    assert (tokens, count, start, end) == (2, 3, 7, 7 + len(valid_pool))
+    assert [payload.decode("utf-8") for _, _, payload in spans] == [
+        "ASMPRODUCT",
+        "_PartNumber",
+        "Base",
+    ]
+
+
+def test_best_pool_candidate_multiple_candidates_and_equivalence() -> None:
+    pool_a = _build_framed_pool(["ASMPRODUCT", "_PartNumber", "Alpha"])
+    pool_b = _build_framed_pool(
+        ["ASMPRODUCT", "_PartNumber", "_Position", "Beta"],
+        table_bytes=b"\xff",
+    )
+    prefix = b"\x00" * 11
+    gap = b"\x00" * 5
+    buf = prefix + pool_a + gap + pool_b
+
+    expected_start = len(prefix) + len(pool_a) + len(gap)
+    expected_end = expected_start + len(pool_b)
+
+    best = _best_pool_candidate(buf)
+    scanned = scan_structure_pool(buf)
+    assert best is not None
+    assert scanned is not None
+
+    tokens, count, start, end, spans = best
+    assert (tokens, count) == (scanned[0], scanned[1])
+    assert (start, end) == (expected_start, expected_end)
+    assert [payload.decode("utf-8") for _, _, payload in spans] == scanned[2]
+

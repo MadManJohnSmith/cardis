@@ -457,7 +457,7 @@ def committed_claims() -> dict[str, tuple[tuple[str, str], ...]]:
     return {claim: tuple(rows) for claim, rows in out.items()}
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def claim_rows(claim: str) -> tuple[tuple[str, str], ...]:
     """Rows whose committed claim id is ``claim`` or ``claim + "_*"``."""
     table = committed_claims()
@@ -876,10 +876,10 @@ class _Builder:
         )
 
         if composite:
-            return self._composite_graph(scan, lump_id)
+            return self._composite_graph(scan)
         return self._pool_graph(scan, flat, lump_id)
 
-    def _composite_graph(self, scan: facets.FacetScan, lump_id: NodeId) -> BodyGraph:
+    def _composite_graph(self, scan: facets.FacetScan) -> BodyGraph:
         faces = sum(1 for rec in scan.records if rec.marker in facets.SOUP_MARKERS)
         unknown = sum(1 for rec in scan.records if rec.marker not in facets.SOUP_MARKERS)
         self.annotations.append(
