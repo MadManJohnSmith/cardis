@@ -41,21 +41,7 @@ from __future__ import annotations
 import dataclasses
 import mmap
 
-try:  # the shared B-Rep contract (cp-00); the local twin keeps this
-    # module self-contained until the contract lands.
-    from catpart.brep.exact_types import FaceGroup
-except ImportError:
-
-    @dataclasses.dataclass(frozen=True)
-    class FaceGroup:
-        face_id: int
-        component_id: int
-        triangles: tuple[tuple[int, int, int], ...]
-        provenance: str
-        stored_normal: tuple[float, float, float] | None = None
-        source_marker: str | None = None
-        source_offset: int | None = None
-        rgb: tuple[int, int, int] | None = None
+from catpart.brep.exact_types import FaceGroup
 
 
 from catpart.geometry.errors import ExportError
@@ -611,6 +597,130 @@ def _export_store_data(
     raise first_error  # all located stores failed classification
 
 
+def _mesh_block(stats: mesh.MeshStats) -> dict:
+    """Map :class:`mesh.MeshStats` onto the summary's ``mesh`` block."""
+    return {
+        "edge_count": stats.edge_count,
+        "manifold": stats.manifold,
+        "closed": stats.closed,
+        "oriented": stats.oriented,
+        "boundary_edge_count": stats.boundary_edges,
+    }
+
+
+def _build_summary(
+    *,
+    vertex_count: int,
+    triangle_count: int,
+    bounding_box: tuple[list[float], list[float]],
+    warnings: list[dict],
+    mesh_stats: mesh.MeshStats,
+    store_ordinal: int = 0,
+    origin_kind: str = store.ORIGIN_KIND_BLOCK,
+    pool_group_count: int = 0,
+    facet_candidate_count: int = 0,
+    facet_record_count: int = 0,
+    degenerate_triangle_count: int = 0,
+    **extra,
+) -> dict:
+    """Build an ``export-summary-v1`` dict with mirrored defaults and key order."""
+    bbox_min, bbox_max = bounding_box
+    summary = {
+        "schema_version": EXPORT_SCHEMA_VERSION,
+        "vertex_count": vertex_count,
+        "triangle_count": triangle_count,
+        "bounding_box": {"min": bbox_min, "max": bbox_max},
+        "warnings": warnings,
+        "store_ordinal": store_ordinal,
+        "origin_kind": origin_kind,
+        "pool_group_count": pool_group_count,
+        "facet_candidate_count": facet_candidate_count,
+        "facet_record_count": facet_record_count,
+        "degenerate_triangle_count": degenerate_triangle_count,
+        "mesh": _mesh_block(mesh_stats),
+    }
+    for key, value in extra.items():
+        if value is not None:
+            summary[key] = value
+    return summary
+
+
+def _append_grid_refused_warning(
+    warnings: list[dict],
+    grid_scan,
+    *,
+    carriers_fallback: bool = True,
+) -> None:
+    """Append a ``grid-candidates-refused`` warning when candidates were refused."""
+    if grid_scan is None or not grid_scan.refused:
+        return
+    if carriers_fallback and not grid_scan.has_candidates:
+        return
+    refusals = ", ".join(
+        f"{reason}={count}" for reason, count in grid_scan.refusals
+    )
+    if carriers_fallback:
+        detail = (
+            f"{grid_scan.refused} of {grid_scan.shaped} "
+            f"structured grid candidate(s) refused ({refusals}); no "
+            "triangle was emitted and their points are displayed as "
+            "carriers (docs/evidence/2026-11-19-no-surface-fallback.md)"
+        )
+    else:
+        detail = (
+            f"{grid_scan.refused} grid candidate(s) refused "
+            f"({refusals}); their bytes were not emitted"
+        )
+        if grid_scan.relaxed:
+            detail += (
+                f"; {grid_scan.relaxed} of them recovered by the "
+                "station-collapse/zero-area-skip relaxation (#59)"
+            )
+    warnings.append({"class": WARN_GRID_REFUSED, "detail": detail})
+
+
+def _append_open_shell_warning(
+    warnings: list[dict],
+    boundary_edges: int,
+    reason: str,
+    *,
+    prefix: str = "",
+    separator: str = ": ",
+) -> None:
+    """Append an ``open-shell`` warning when ``boundary_edges`` is non-zero."""
+    if boundary_edges:
+        warnings.append(
+            {
+                "class": WARN_OPEN_SHELL,
+                "detail": f"{prefix}{boundary_edges} boundary edges{separator}{reason}",
+            }
+        )
+
+
+def _append_unused_vertices_warning(
+    warnings: list[dict],
+    triangles,
+    vertex_count: int,
+    vertex_label: str,
+    *,
+    prefix: str = "",
+) -> None:
+    """Append an ``unused-pool-vertices`` warning when exported triangles leave vertices unused."""
+    if not triangles:
+        return
+    unused = vertex_count - mesh.used_vertex_count(list(triangles), vertex_count)
+    if unused:
+        warnings.append(
+            {
+                "class": WARN_UNUSED_VERTICES,
+                "detail": (
+                    f"{prefix}{unused} of {vertex_count} {vertex_label} are "
+                    "not referenced by any exported triangle"
+                ),
+            }
+        )
+
+
 def _surface_fallback(
     data,
     original: ExportError | None,
@@ -709,46 +819,24 @@ def _surface_fallback(
                 "docs/evidence/2026-11-22-e5-class-table.md)",
             }
         )
-    if stats.boundary_edges:
-        warnings.append(
-            {
-                "class": WARN_OPEN_SHELL,
-                "detail": f"{stats.boundary_edges} boundary edges: every "
-                "B-spline patch is an open sheet by nature, and patches "
-                "are concatenated with disjoint index spaces (no topology "
-                "join is attempted between records)",
-            }
-        )
-    unused = len(vertices) - mesh.used_vertex_count(triangles, len(vertices))
-    if unused:
-        warnings.append(
-            {
-                "class": WARN_UNUSED_VERTICES,
-                "detail": f"{unused} of {len(vertices)} tessellation "
-                "vertices are not referenced by any exported triangle",
-            }
-        )
-    bbox_min, bbox_max = mesh.bounding_box(vertices)
-    summary = {
-        "schema_version": EXPORT_SCHEMA_VERSION,
-        "vertex_count": len(vertices),
-        "triangle_count": len(triangles),
-        "bounding_box": {"min": bbox_min, "max": bbox_max},
-        "warnings": warnings,
-        "store_ordinal": 0,
-        "origin_kind": store.ORIGIN_KIND_BLOCK,
-        "pool_group_count": 0,
-        "facet_candidate_count": 0,
-        "facet_record_count": 0,
-        "degenerate_triangle_count": result.degenerate,
-        "mesh": {
-            "edge_count": stats.edge_count,
-            "manifold": stats.manifold,
-            "closed": stats.closed,
-            "oriented": stats.oriented,
-            "boundary_edge_count": stats.boundary_edges,
-        },
-        "surface_tessellation": {
+    _append_open_shell_warning(
+        warnings,
+        stats.boundary_edges,
+        "every B-spline patch is an open sheet by nature, and patches "
+        "are concatenated with disjoint index spaces (no topology "
+        "join is attempted between records)",
+    )
+    _append_unused_vertices_warning(
+        warnings, triangles, len(vertices), "tessellation vertices"
+    )
+    summary = _build_summary(
+        vertex_count=len(vertices),
+        triangle_count=len(triangles),
+        bounding_box=mesh.bounding_box(vertices),
+        warnings=warnings,
+        mesh_stats=stats,
+        degenerate_triangle_count=result.degenerate,
+        surface_tessellation={
             "block": result.block,
             "frames": result.candidates,
             "decoded": result.decoded,
@@ -767,7 +855,7 @@ def _surface_fallback(
             "tolerance_min": min(result.tolerances),
             "tolerance_max": max(result.tolerances),
         },
-    }
+    )
     _self_check(summary)
     return _tracked(
         (summary, vertices, triangles), _segmented_track(triangles), track_faces
@@ -814,63 +902,24 @@ def _grid_fallback(
             "(docs/evidence/2026-11-19-grid-meshing.md)",
         }
     ]
-    if result.refused:
-        refusals = ", ".join(f"{reason}={count}" for reason, count in result.refusals)
-        detail = (
-            f"{result.refused} grid candidate(s) refused "
-            f"({refusals}); their bytes were not emitted"
-        )
-        if result.relaxed:
-            detail += (
-                f"; {result.relaxed} of them recovered by the "
-                "station-collapse/zero-area-skip relaxation (#59)"
-            )
-        warnings.append(
-            {
-                "class": WARN_GRID_REFUSED,
-                "detail": detail,
-            }
-        )
-    if stats.boundary_edges:
-        warnings.append(
-            {
-                "class": WARN_OPEN_SHELL,
-                "detail": f"{stats.boundary_edges} boundary edges: every "
-                "grid sheet is an open sheet by nature, and grids are "
-                "concatenated with disjoint index spaces (no topology "
-                "join is attempted)",
-            }
-        )
-    unused = len(vertices) - mesh.used_vertex_count(triangles, len(vertices))
-    if unused:
-        warnings.append(
-            {
-                "class": WARN_UNUSED_VERTICES,
-                "detail": f"{unused} of {len(vertices)} grid vertices are "
-                "not referenced by any exported triangle",
-            }
-        )
-    bbox_min, bbox_max = mesh.bounding_box(vertices)
-    summary = {
-        "schema_version": EXPORT_SCHEMA_VERSION,
-        "vertex_count": len(vertices),
-        "triangle_count": len(triangles),
-        "bounding_box": {"min": bbox_min, "max": bbox_max},
-        "warnings": warnings,
-        "store_ordinal": 0,
-        "origin_kind": store.ORIGIN_KIND_BLOCK,
-        "pool_group_count": 0,
-        "facet_candidate_count": 0,
-        "facet_record_count": 0,
-        "degenerate_triangle_count": 0,
-        "mesh": {
-            "edge_count": stats.edge_count,
-            "manifold": stats.manifold,
-            "closed": stats.closed,
-            "oriented": stats.oriented,
-            "boundary_edge_count": stats.boundary_edges,
-        },
-        "grid_meshing": {
+    _append_grid_refused_warning(warnings, result, carriers_fallback=False)
+    _append_open_shell_warning(
+        warnings,
+        stats.boundary_edges,
+        "every grid sheet is an open sheet by nature, and grids are "
+        "concatenated with disjoint index spaces (no topology join is "
+        "attempted)",
+    )
+    _append_unused_vertices_warning(
+        warnings, triangles, len(vertices), "grid vertices"
+    )
+    summary = _build_summary(
+        vertex_count=len(vertices),
+        triangle_count=len(triangles),
+        bounding_box=mesh.bounding_box(vertices),
+        warnings=warnings,
+        mesh_stats=stats,
+        grid_meshing={
             "block": result.block,
             "carriers": result.carriers,
             "shaped": result.shaped,
@@ -885,7 +934,7 @@ def _grid_fallback(
             "points": result.points,
             "connectivity": grid.CONNECTIVITY,
         },
-    }
+    )
     _self_check(summary)
     return _tracked(
         (summary, vertices, triangles), _segmented_track(triangles), track_faces
@@ -940,61 +989,26 @@ def _face_gp_fallback(
                 "stage-15 dedup lever, #63)",
             }
         )
-    if grid_scan.has_candidates and grid_scan.refused:
-        refusals = ", ".join(
-            f"{reason}={count}" for reason, count in grid_scan.refusals
-        )
-        warnings.append(
-            {
-                "class": WARN_GRID_REFUSED,
-                "detail": f"{grid_scan.refused} of {grid_scan.shaped} "
-                f"structured grid candidate(s) refused ({refusals}); no "
-                "triangle was emitted and their points are displayed as "
-                "carriers (docs/evidence/2026-11-19-no-surface-fallback.md)",
-            }
-        )
-    if stats.boundary_edges:
-        warnings.append(
-            {
-                "class": WARN_OPEN_SHELL,
-                "detail": f"{stats.boundary_edges} boundary edges: the "
-                "mesh is a manifold but not closed (G3 F6: sheet-like "
-                "open shells are legitimate geometry, and patch streams "
-                "are concatenated with disjoint index spaces — no "
-                "topology join is attempted between records)",
-            }
-        )
-    unused = len(vertices) - mesh.used_vertex_count(triangles, len(vertices))
-    if unused:
-        warnings.append(
-            {
-                "class": WARN_UNUSED_VERTICES,
-                "detail": f"{unused} of {len(vertices)} bagrep face-gp "
-                "vertices are not referenced by any exported triangle",
-            }
-        )
+    _append_grid_refused_warning(warnings, grid_scan, carriers_fallback=True)
+    _append_open_shell_warning(
+        warnings,
+        stats.boundary_edges,
+        "the mesh is a manifold but not closed (G3 F6: sheet-like "
+        "open shells are legitimate geometry, and patch streams "
+        "are concatenated with disjoint index spaces — no "
+        "topology join is attempted between records)",
+    )
+    _append_unused_vertices_warning(
+        warnings, triangles, len(vertices), "bagrep face-gp vertices"
+    )
 
-    bbox_min, bbox_max = mesh.bounding_box(vertices)
-    summary = {
-        "schema_version": EXPORT_SCHEMA_VERSION,
-        "vertex_count": len(vertices),
-        "triangle_count": len(triangles),
-        "bounding_box": {"min": bbox_min, "max": bbox_max},
-        "warnings": warnings,
-        "store_ordinal": 0,
-        "origin_kind": store.ORIGIN_KIND_BLOCK,
-        "pool_group_count": 0,
-        "facet_candidate_count": 0,
-        "facet_record_count": 0,
-        "degenerate_triangle_count": 0,
-        "mesh": {
-            "edge_count": stats.edge_count,
-            "manifold": stats.manifold,
-            "closed": stats.closed,
-            "oriented": stats.oriented,
-            "boundary_edge_count": stats.boundary_edges,
-        },
-        "bagrep_face_gp": {
+    summary = _build_summary(
+        vertex_count=len(vertices),
+        triangle_count=len(triangles),
+        bounding_box=mesh.bounding_box(vertices),
+        warnings=warnings,
+        mesh_stats=stats,
+        bagrep_face_gp={
             "source": face_gp.SOURCE,
             "records": scan.records,
             "sub_records": scan.sub_records,
@@ -1005,7 +1019,7 @@ def _face_gp_fallback(
             "sub_records_counter_gated": scan.sub_records_counter_gated,
             "declared_faces": scan.declared_faces,
         },
-    }
+    )
     _self_check(summary)
     track = (
         _FaceTrack(list(scan.tri_face_ids), dict(scan.face_meta))
@@ -1033,61 +1047,26 @@ def _seebody_export(
             "detail": seebody_gp.warning_detail(scan),
         }
     )
-    if grid_scan is not None and grid_scan.has_candidates and grid_scan.refused:
-        refusals = ", ".join(
-            f"{reason}={count}" for reason, count in grid_scan.refusals
-        )
-        warnings.append(
-            {
-                "class": WARN_GRID_REFUSED,
-                "detail": f"{grid_scan.refused} of {grid_scan.shaped} "
-                f"structured grid candidate(s) refused ({refusals}); no "
-                "triangle was emitted and their points are displayed as "
-                "carriers (docs/evidence/2026-11-19-no-surface-fallback.md)",
-            }
-        )
-    if stats.boundary_edges:
-        warnings.append(
-            {
-                "class": WARN_OPEN_SHELL,
-                "detail": f"{stats.boundary_edges} boundary edges: the "
-                "mesh is a manifold but not closed (G3 F6: sheet-like "
-                "open shells are legitimate geometry, and compact "
-                "see-body nodes are concatenated with disjoint index "
-                "spaces — no topology join is attempted)",
-            }
-        )
-    unused = len(vertices) - mesh.used_vertex_count(triangles, len(vertices))
-    if unused:
-        warnings.append(
-            {
-                "class": WARN_UNUSED_VERTICES,
-                "detail": f"{unused} of {len(vertices)} compact see-body "
-                "vertices are not referenced by any exported triangle",
-            }
-        )
+    _append_grid_refused_warning(warnings, grid_scan, carriers_fallback=True)
+    _append_open_shell_warning(
+        warnings,
+        stats.boundary_edges,
+        "the mesh is a manifold but not closed (G3 F6: sheet-like "
+        "open shells are legitimate geometry, and compact "
+        "see-body nodes are concatenated with disjoint index "
+        "spaces — no topology join is attempted)",
+    )
+    _append_unused_vertices_warning(
+        warnings, triangles, len(vertices), "compact see-body vertices"
+    )
 
-    bbox_min, bbox_max = mesh.bounding_box(vertices)
-    summary = {
-        "schema_version": EXPORT_SCHEMA_VERSION,
-        "vertex_count": len(vertices),
-        "triangle_count": len(triangles),
-        "bounding_box": {"min": bbox_min, "max": bbox_max},
-        "warnings": warnings,
-        "store_ordinal": 0,
-        "origin_kind": store.ORIGIN_KIND_BLOCK,
-        "pool_group_count": 0,
-        "facet_candidate_count": 0,
-        "facet_record_count": 0,
-        "degenerate_triangle_count": 0,
-        "mesh": {
-            "edge_count": stats.edge_count,
-            "manifold": stats.manifold,
-            "closed": stats.closed,
-            "oriented": stats.oriented,
-            "boundary_edge_count": stats.boundary_edges,
-        },
-        "seebody_gp": {
+    summary = _build_summary(
+        vertex_count=len(vertices),
+        triangle_count=len(triangles),
+        bounding_box=mesh.bounding_box(vertices),
+        warnings=warnings,
+        mesh_stats=stats,
+        seebody_gp={
             "source": seebody_gp.SOURCE,
             "nodes": scan.nodes,
             "full_write_nodes": scan.full_write_nodes,
@@ -1097,7 +1076,7 @@ def _seebody_export(
             "degenerate_filtered": scan.degenerate_filtered,
             "native_color_count": len(set(scan.tri_colors)),
         },
-    }
+    )
     _self_check(summary)
     track = _FaceTrack(list(scan.tri_face_ids), dict(scan.face_meta))
     return _tracked((summary, vertices, triangles), track, track_faces)
@@ -1232,13 +1211,7 @@ def _display_fallback(
                     "max": mesh.bounding_box(vertices)[1],
                 },
                 "degenerate_triangle_count": 0,
-                "mesh": {
-                    "edge_count": stats.edge_count,
-                    "manifold": stats.manifold,
-                    "closed": stats.closed,
-                    "oriented": stats.oriented,
-                    "boundary_edge_count": stats.boundary_edges,
-                },
+                "mesh": _mesh_block(stats),
                 "e5_planar_body": {
                     "body_id": planar_body.body_id,
                     "face_ids": list(planar_body.face_ids),
@@ -1294,19 +1267,7 @@ def _display_summary(previous, scan, tree, grid_scan) -> tuple[dict, list, list]
             "pool's lexicographic ranks (E3 grammar; F2 numbering, a "
             "candidate reading for these lists, dyn-829)"
         )
-    if grid_scan.has_candidates and grid_scan.refused:
-        refusals = ", ".join(
-            f"{reason}={count}" for reason, count in grid_scan.refusals
-        )
-        warnings.append(
-            {
-                "class": WARN_GRID_REFUSED,
-                "detail": f"{grid_scan.refused} of {grid_scan.shaped} "
-                f"structured grid candidate(s) refused ({refusals}); no "
-                "triangle was emitted and their points are displayed as "
-                "carriers (docs/evidence/2026-11-19-no-surface-fallback.md)",
-            }
-        )
+    _append_grid_refused_warning(warnings, grid_scan, carriers_fallback=True)
     display_block = {
         "block": scan.block,
         "kind": display.KIND,
@@ -1358,29 +1319,15 @@ def _display_summary(previous, scan, tree, grid_scan) -> tuple[dict, list, list]
         # (finite, min <= max — the L2 plausibility check passes)
         bbox_min = [0.0, 0.0, 0.0]
         bbox_max = [0.0, 0.0, 0.0]
-    summary = {
-        "schema_version": EXPORT_SCHEMA_VERSION,
-        "vertex_count": 0,
-        "triangle_count": 0,
-        "bounding_box": {"min": bbox_min, "max": bbox_max},
-        "warnings": warnings,
-        "store_ordinal": 0,
-        "origin_kind": store.ORIGIN_KIND_BLOCK,
-        "pool_group_count": 0,
-        "facet_candidate_count": 0,
-        "facet_record_count": 0,
-        "degenerate_triangle_count": 0,
-        "mesh": {
-            "edge_count": 0,
-            "manifold": True,
-            "closed": True,
-            "oriented": True,
-            "boundary_edge_count": 0,
-        },
-        "no_surface_display": display_block,
-    }
-    if tree_block is not None:
-        summary["feature_tree"] = tree_block
+    summary = _build_summary(
+        vertex_count=0,
+        triangle_count=0,
+        bounding_box=(bbox_min, bbox_max),
+        warnings=warnings,
+        mesh_stats=mesh.mesh_stats([]),
+        no_surface_display=display_block,
+        feature_tree=tree_block,
+    )
     _self_check(summary)
     return summary, [], []
 
@@ -1596,26 +1543,16 @@ def _export_store(
                 "produced a triangle (G3 open questions 3-5)",
             )
 
-    if soup.triangles and stats.boundary_edges:
-        warnings.append(
-            {
-                "class": WARN_OPEN_SHELL,
-                "detail": f"{stats.boundary_edges} boundary edges: the "
-                "mesh is a manifold but not closed (G3 F6: sheet-like "
-                "open shells are legitimate geometry, 10/76 clean-store "
-                "soups)",
-            }
-        )
     if soup.triangles:
-        unused = len(flat) - mesh.used_vertex_count(list(soup.triangles), len(flat))
-        if unused:
-            warnings.append(
-                {
-                    "class": WARN_UNUSED_VERTICES,
-                    "detail": f"{unused} of {len(flat)} pool vertices are "
-                    "not referenced by any exported triangle",
-                }
-            )
+        _append_open_shell_warning(
+            warnings,
+            stats.boundary_edges,
+            "the mesh is a manifold but not closed (G3 F6: sheet-like "
+            "open shells are legitimate geometry, 10/76 clean-store soups)",
+        )
+    _append_unused_vertices_warning(
+        warnings, soup.triangles, len(flat), "pool vertices"
+    )
     if scan.skipped_markers or scan.unresolved_candidates:
         warnings.append(
             {
@@ -1638,38 +1575,20 @@ def _export_store(
             }
         )
 
-    bbox_min, bbox_max = mesh.bounding_box(flat)
-    summary = {
-        "schema_version": EXPORT_SCHEMA_VERSION,
-        "vertex_count": len(flat),
-        "triangle_count": len(soup.triangles),
-        "bounding_box": {"min": bbox_min, "max": bbox_max},
-        "warnings": warnings,
-        "store_ordinal": ordinal,
-        "origin_kind": span.origin_kind,
-        "pool_group_count": len(groups),
-        "facet_candidate_count": scan.candidates,
-        "facet_record_count": len(scan.records) + len(scan.extended),
-        "degenerate_triangle_count": soup.degenerate_skipped,
-        "mesh": {
-            "edge_count": stats.edge_count,
-            "manifold": stats.manifold,
-            "closed": stats.closed,
-            "oriented": stats.oriented,
-            "boundary_edge_count": stats.boundary_edges,
-        },
-    }
-    if (
-        span.container != store.CONTAINER_STDCONT
-        or span.tail_law != store.TAIL_LAW_SHIPPED
-    ):
-        # Stage 3a (#34): the store was recovered — name the probe and
-        # the tail law on the summary (additive; absent on stores the
-        # shipped law located). Stage 12 (#34): the other-container
-        # family also names the block's doc-type name; the same record
-        # emits on the composite path (_export_composite_store — the
-        # stage-12 corpus passes are recovered composite stores).
-        summary["store_recovery"] = _store_recovery_record(data, span)
+    summary = _build_summary(
+        vertex_count=len(flat),
+        triangle_count=len(soup.triangles),
+        bounding_box=mesh.bounding_box(flat),
+        warnings=warnings,
+        mesh_stats=stats,
+        store_ordinal=ordinal,
+        origin_kind=span.origin_kind,
+        pool_group_count=len(groups),
+        facet_candidate_count=scan.candidates,
+        facet_record_count=len(scan.records) + len(scan.extended),
+        degenerate_triangle_count=soup.degenerate_skipped,
+        store_recovery=_store_recovery_record(data, span),
+    )
     _self_check(summary)
     result = (summary, flat, list(soup.triangles))
     if track_faces:
@@ -1995,54 +1914,33 @@ def _export_composite_store(
                 "recovered law, the facet loops do not map)",
             }
         )
-    if triangles and stats.boundary_edges:
-        warnings.append(
-            {
-                "class": WARN_OPEN_SHELL,
-                "detail": f"{stats.boundary_edges} boundary edges: the "
-                "mesh is a manifold but not closed (G3 F6: sheet-like "
-                "open shells are legitimate geometry)",
-            }
-        )
     if triangles:
-        unused = len(points) - mesh.used_vertex_count(list(triangles), len(points))
-        if unused:
-            warnings.append(
-                {
-                    "class": WARN_UNUSED_VERTICES,
-                    "detail": f"{unused} of {len(points)} element-space "
-                    "vertices are not referenced by any exported triangle",
-                }
-            )
+        _append_open_shell_warning(
+            warnings,
+            stats.boundary_edges,
+            "the mesh is a manifold but not closed (G3 F6: sheet-like "
+            "open shells are legitimate geometry)",
+        )
+    _append_unused_vertices_warning(
+        warnings, triangles, len(points), "element-space vertices"
+    )
 
-    bbox_min, bbox_max = mesh.bounding_box(points)
-    summary = {
-        "schema_version": EXPORT_SCHEMA_VERSION,
-        "vertex_count": len(points),
-        "triangle_count": len(triangles),
-        "bounding_box": {"min": bbox_min, "max": bbox_max},
-        "warnings": warnings,
-        "store_ordinal": ordinal,
-        "origin_kind": span.origin_kind,
-        "pool_group_count": len(groups),
-        "facet_candidate_count": info["facet_candidates"],
-        "facet_record_count": info["facet_records"],
-        "degenerate_triangle_count": degenerate,
-        "mesh": {
-            "edge_count": stats.edge_count,
-            "manifold": stats.manifold,
-            "closed": stats.closed,
-            "oriented": stats.oriented,
-            "boundary_edge_count": stats.boundary_edges,
-        },
+    summary = _build_summary(
+        vertex_count=len(points),
+        triangle_count=len(triangles),
+        bounding_box=mesh.bounding_box(points),
+        warnings=warnings,
+        mesh_stats=stats,
+        store_ordinal=ordinal,
+        origin_kind=span.origin_kind,
+        pool_group_count=len(groups),
+        facet_candidate_count=info["facet_candidates"],
+        facet_record_count=info["facet_records"],
+        degenerate_triangle_count=degenerate,
         # additive, composite-only (consumers ignore unknown properties):
-        "composite": info,
-    }
-    recovery = _store_recovery_record(data, span)
-    if recovery is not None:
-        # Stage 3a/12 (#34): recovered stores name HOW on every decode
-        # path (the stage-12 corpus passes export through here).
-        summary["store_recovery"] = recovery
+        composite=info,
+        store_recovery=_store_recovery_record(data, span),
+    )
     _self_check(summary)
     result = (summary, points, list(triangles))
     if track_faces:
@@ -2087,28 +1985,21 @@ def _export_record_sets(data, span, ordinal: int, groups):
                     "(G3 F7 export convention, per record set)",
                 }
             )
-        if stats.boundary_edges:
-            warnings.append(
-                {
-                    "class": WARN_OPEN_SHELL,
-                    "detail": f"record set {comp.component_id}: "
-                    f"{stats.boundary_edges} boundary edges (a manifold but "
-                    "not closed candidate; G3 F6 sheet-like shells are "
-                    "legitimate geometry)",
-                }
-            )
-        unused = len(comp.points) - mesh.used_vertex_count(
-            list(comp.triangles), len(comp.points)
+        _append_open_shell_warning(
+            warnings,
+            stats.boundary_edges,
+            "(a manifold but not closed candidate; G3 F6 sheet-like shells are "
+            "legitimate geometry)",
+            prefix=f"record set {comp.component_id}: ",
+            separator=" ",
         )
-        if unused:
-            warnings.append(
-                {
-                    "class": WARN_UNUSED_VERTICES,
-                    "detail": f"record set {comp.component_id}: {unused} of "
-                    f"{len(comp.points)} local points are not referenced by "
-                    "any exported triangle",
-                }
-            )
+        _append_unused_vertices_warning(
+            warnings,
+            comp.triangles,
+            len(comp.points),
+            "local points",
+            prefix=f"record set {comp.component_id}: ",
+        )
         if comp.skipped_markers:
             warnings.append(
                 {
@@ -2131,13 +2022,7 @@ def _export_record_sets(data, span, ordinal: int, groups):
                 bbox_min=comp.bbox_min,
                 bbox_max=comp.bbox_max,
                 degenerate=comp.degenerate,
-                mesh={
-                    "edge_count": stats.edge_count,
-                    "manifold": stats.manifold,
-                    "closed": stats.closed,
-                    "oriented": stats.oriented,
-                    "boundary_edge_count": stats.boundary_edges,
-                },
+                mesh=_mesh_block(stats),
             )
         )
         rows.append(
@@ -2159,34 +2044,30 @@ def _export_record_sets(data, span, ordinal: int, groups):
                 "mesh": exported[-1].mesh,
             }
         )
-    bbox_min, bbox_max = mesh.bounding_box(all_points)
-    summary = {
-        "schema_version": EXPORT_SCHEMA_VERSION,
-        "vertex_count": len(all_points),
-        "triangle_count": sum(len(c.triangles) for c in components),
-        "bounding_box": {"min": bbox_min, "max": bbox_max},
-        "warnings": warnings,
-        "store_ordinal": ordinal,
-        "origin_kind": span.origin_kind,
-        "pool_group_count": len(groups),
-        "facet_candidate_count": info["facet_candidates"],
-        "facet_record_count": info["facet_records"],
-        "degenerate_triangle_count": info["degenerate_triangles"],
-        "mesh": {
-            "edge_count": edge_count,
-            "manifold": manifold,
-            "closed": closed,
-            "oriented": oriented,
-            "boundary_edge_count": boundary_edges,
-        },
-        "composite": info,
+    summary = _build_summary(
+        vertex_count=len(all_points),
+        triangle_count=sum(len(c.triangles) for c in components),
+        bounding_box=mesh.bounding_box(all_points),
+        warnings=warnings,
+        mesh_stats=mesh.MeshStats(
+            edge_count=edge_count,
+            manifold=manifold,
+            closed=closed,
+            oriented=oriented,
+            boundary_edges=boundary_edges,
+        ),
+        store_ordinal=ordinal,
+        origin_kind=span.origin_kind,
+        pool_group_count=len(groups),
+        facet_candidate_count=info["facet_candidates"],
+        facet_record_count=info["facet_records"],
+        degenerate_triangle_count=info["degenerate_triangles"],
+        composite=info,
         # The opt-in side channel: one row per component, each in its OWN
         # point/face id space (never merged or renumbered).
-        "record_sets": rows,
-    }
-    recovery = _store_recovery_record(data, span)
-    if recovery is not None:
-        summary["store_recovery"] = recovery
+        record_sets=rows,
+        store_recovery=_store_recovery_record(data, span),
+    )
     _self_check(summary)
     return RecordSetExport(summary, tuple(exported))
 

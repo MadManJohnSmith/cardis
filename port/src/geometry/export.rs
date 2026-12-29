@@ -589,6 +589,163 @@ pub struct ExportOutcome {
     pub tri_colors: Vec<[u8; 3]>,
 }
 
+/// Map :struct:`mesh::MeshStats` onto the summary's ``mesh`` block —
+/// the twin's :func:`catpart.geometry.export._mesh_block`.
+fn mesh_block(stats: &mesh::MeshStats) -> MeshBlock {
+    MeshBlock {
+        edge_count: stats.edge_count,
+        manifold: stats.manifold,
+        closed: stats.closed,
+        oriented: stats.oriented,
+        boundary_edge_count: stats.boundary_edges,
+    }
+}
+
+/// Build an :struct:`ExportSummary` with schema defaults and ``None``
+/// optional blocks — the twin's
+/// :func:`catpart.geometry.export._build_summary`.
+fn base_summary(
+    vertex_count: usize,
+    triangle_count: usize,
+    bounding_box: ([f64; 3], [f64; 3]),
+    warnings: Vec<Warning>,
+    stats: &mesh::MeshStats,
+) -> ExportSummary {
+    let (min, max) = bounding_box;
+    ExportSummary {
+        schema_version: EXPORT_SCHEMA_VERSION,
+        vertex_count,
+        triangle_count,
+        bounding_box: BoundingBox { min, max },
+        warnings,
+        store_ordinal: 0,
+        origin_kind: store::ORIGIN_KIND_BLOCK.to_string(),
+        pool_group_count: 0,
+        facet_candidate_count: 0,
+        facet_record_count: 0,
+        degenerate_triangle_count: 0,
+        mesh: mesh_block(stats),
+        composite: None,
+        surface_tessellation: None,
+        grid_meshing: None,
+        bagrep_face_gp: None,
+        seebody_gp: None,
+        store_recovery: None,
+        no_surface_display: None,
+        feature_tree: None,
+        e5_planar_body: None,
+        quality: None,
+    }
+}
+
+/// Append a ``grid-candidates-refused`` warning when ``grid_scan``
+/// refused candidates — the twin's
+/// :func:`catpart.geometry.export._append_grid_refused_warning`.
+fn push_grid_refused_warning(
+    warnings: &mut Vec<Warning>,
+    grid_scan: &grid::GridScan,
+    carriers_fallback: bool,
+) {
+    if grid_scan.refused == 0 {
+        return;
+    }
+    if carriers_fallback && !grid_scan.has_candidates() {
+        return;
+    }
+    let refusals = grid_scan
+        .refusals
+        .iter()
+        .map(|(reason, count)| format!("{reason}={count}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let detail = if carriers_fallback {
+        format!(
+            "{} of {} structured grid candidate(s) refused ({}); no \
+             triangle was emitted and their points are displayed as \
+             carriers (docs/evidence/2026-11-19-no-surface-fallback.md)",
+            grid_scan.refused, grid_scan.shaped, refusals,
+        )
+    } else {
+        let mut detail = format!(
+            "{} grid candidate(s) refused ({}); their bytes were not emitted",
+            grid_scan.refused, refusals,
+        );
+        if grid_scan.relaxed > 0 {
+            detail.push_str(&format!(
+                "; {} of them recovered by the station-collapse/zero-area-skip relaxation (#59)",
+                grid_scan.relaxed,
+            ));
+        }
+        detail
+    };
+    warnings.push(Warning {
+        class: WARN_GRID_REFUSED.to_string(),
+        detail,
+    });
+}
+
+/// Append an ``open-shell`` warning when ``boundary_edges > 0`` —
+/// the twin's :func:`catpart.geometry.export._append_open_shell_warning`.
+fn push_open_shell_warning(warnings: &mut Vec<Warning>, boundary_edges: usize, reason: &str) {
+    if boundary_edges > 0 {
+        warnings.push(Warning {
+            class: WARN_OPEN_SHELL.to_string(),
+            detail: format!("{boundary_edges} boundary edges: {reason}"),
+        });
+    }
+}
+
+/// Append an ``unused-pool-vertices`` warning when ``triangles`` is
+/// non-empty and leaves vertices unreferenced — the twin's
+/// :func:`catpart.geometry.export._append_unused_vertices_warning`.
+fn push_unused_vertices_warning(
+    warnings: &mut Vec<Warning>,
+    triangles: &[(u32, u32, u32)],
+    vertex_count: usize,
+    vertex_label: &str,
+) {
+    if triangles.is_empty() {
+        return;
+    }
+    let unused = vertex_count - mesh::used_vertex_count(triangles, vertex_count);
+    if unused > 0 {
+        warnings.push(Warning {
+            class: WARN_UNUSED_VERTICES.to_string(),
+            detail: format!(
+                "{unused} of {vertex_count} {vertex_label} are not referenced by any exported \
+                 triangle"
+            ),
+        });
+    }
+}
+
+/// Build the additive ``feature_tree`` block when the part bytes carry
+/// length-framed ``CATPrtCont`` feature-type names.
+fn feature_tree_block(data: &[u8]) -> Option<FeatureTreeBlock> {
+    let tree = display::scan_feature_tree(data);
+    if !tree.has_tree() {
+        return None;
+    }
+    Some(FeatureTreeBlock {
+        source: display::SOURCE_FEATURE_TREE.to_string(),
+        kind: display::FEATURE_KIND.to_string(),
+        surface: display::SURFACE,
+        containers: FeatureTreeContainers {
+            catprtcont: tree.containers,
+        },
+        features: tree
+            .features
+            .iter()
+            .map(|(typ, count, offset)| FeatureTreeFeature {
+                r#type: typ.clone(),
+                count: *count,
+                first_offset: *offset,
+            })
+            .collect(),
+        feature_names: tree.feature_names,
+    })
+}
+
 /// Export ``path``'s nested-store geometry to the PLY ``out_path`` —
 /// the twin's :func:`catpart.geometry.export.build_export`.
 ///
@@ -762,90 +919,56 @@ fn surface_fallback(
             ),
         });
     }
-    if stats.boundary_edges > 0 {
-        warnings.push(Warning {
-            class: WARN_OPEN_SHELL.to_string(),
-            detail: format!(
-                "{} boundary edges: every B-spline patch is an open sheet by \
-                 nature, and patches are concatenated with disjoint index \
-                 spaces (no topology join is attempted between records)",
-                stats.boundary_edges,
-            ),
-        });
-    }
-    let unused = vertices.len() - mesh::used_vertex_count(&triangles, vertices.len());
-    if unused > 0 {
-        warnings.push(Warning {
-            class: WARN_UNUSED_VERTICES.to_string(),
-            detail: format!(
-                "{} of {} tessellation vertices are not referenced by any \
-                 exported triangle",
-                unused,
-                vertices.len(),
-            ),
-        });
-    }
+    push_open_shell_warning(
+        &mut warnings,
+        stats.boundary_edges,
+        "every B-spline patch is an open sheet by nature, and patches \
+         are concatenated with disjoint index spaces (no topology join \
+         is attempted between records)",
+    );
+    push_unused_vertices_warning(
+        &mut warnings,
+        &triangles,
+        vertices.len(),
+        "tessellation vertices",
+    );
     let (bbox_min, bbox_max) = mesh::bounding_box(&vertices)
         .expect("the surface fallback always carries at least one triangle's vertices");
-    let summary = ExportSummary {
-        schema_version: EXPORT_SCHEMA_VERSION,
-        vertex_count: vertices.len(),
-        triangle_count: triangles.len(),
-        bounding_box: BoundingBox {
-            min: bbox_min,
-            max: bbox_max,
-        },
+    let mut summary = base_summary(
+        vertices.len(),
+        triangles.len(),
+        (bbox_min, bbox_max),
         warnings,
-        store_ordinal: 0,
-        origin_kind: store::ORIGIN_KIND_BLOCK.to_string(),
-        pool_group_count: 0,
-        facet_candidate_count: 0,
-        facet_record_count: 0,
-        degenerate_triangle_count: scan.degenerate,
-        mesh: MeshBlock {
-            edge_count: stats.edge_count,
-            manifold: stats.manifold,
-            closed: stats.closed,
-            oriented: stats.oriented,
-            boundary_edge_count: stats.boundary_edges,
-        },
-        composite: None,
-        surface_tessellation: Some(SurfaceTessellation {
-            block: scan.block,
-            frames: scan.candidates,
-            decoded: scan.decoded,
-            evaluable: scan.evaluable,
-            tessellated: scan.tessellated,
-            refused: scan.refused,
-            e5_records: scan.e5_candidates,
-            e5_decoded: scan.e5_decoded,
-            e5_evaluable: scan.e5_evaluable,
-            e5_tessellated: scan.e5_tessellated,
-            untrimmed_domain: scan.untrimmed_domain,
-            untrimmed_tail_bytes: scan.untrimmed_tail_bytes,
-            pole_points: scan.points,
-            grid_points: vertices.len(),
-            tolerance_fraction: surface::TOLERANCE_FRACTION,
-            tolerance_min: scan
-                .tolerances
-                .iter()
-                .copied()
-                .fold(f64::INFINITY, f64::min),
-            tolerance_max: scan
-                .tolerances
-                .iter()
-                .copied()
-                .fold(f64::NEG_INFINITY, f64::max),
-        }),
-        grid_meshing: None,
-        store_recovery: None,
-        bagrep_face_gp: None,
-        seebody_gp: None,
-        no_surface_display: None,
-        feature_tree: None,
-        e5_planar_body: None,
-        quality: None,
-    };
+        &stats,
+    );
+    summary.degenerate_triangle_count = scan.degenerate;
+    summary.surface_tessellation = Some(SurfaceTessellation {
+        block: scan.block,
+        frames: scan.candidates,
+        decoded: scan.decoded,
+        evaluable: scan.evaluable,
+        tessellated: scan.tessellated,
+        refused: scan.refused,
+        e5_records: scan.e5_candidates,
+        e5_decoded: scan.e5_decoded,
+        e5_evaluable: scan.e5_evaluable,
+        e5_tessellated: scan.e5_tessellated,
+        untrimmed_domain: scan.untrimmed_domain,
+        untrimmed_tail_bytes: scan.untrimmed_tail_bytes,
+        pole_points: scan.points,
+        grid_points: vertices.len(),
+        tolerance_fraction: surface::TOLERANCE_FRACTION,
+        tolerance_min: scan
+            .tolerances
+            .iter()
+            .copied()
+            .fold(f64::INFINITY, f64::min),
+        tolerance_max: scan
+            .tolerances
+            .iter()
+            .copied()
+            .fold(f64::NEG_INFINITY, f64::max),
+    });
     Ok(ExportOutcome {
         summary,
         vertices,
@@ -888,100 +1011,39 @@ fn grid_fallback(
             scan.meshed, scan.shaped, scan.station_rows, scan.columns,
         ),
     }];
-    if scan.refused > 0 {
-        let refusals = scan
-            .refusals
-            .iter()
-            .map(|(reason, count)| format!("{reason}={count}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let mut detail = format!(
-            "{} grid candidate(s) refused ({}); their bytes were not emitted",
-            scan.refused, refusals,
-        );
-        if scan.relaxed > 0 {
-            detail.push_str(&format!(
-                "; {} of them recovered by the station-collapse/zero-area-skip relaxation (#59)",
-                scan.relaxed,
-            ));
-        }
-        warnings.push(Warning {
-            class: WARN_GRID_REFUSED.to_string(),
-            detail,
-        });
-    }
-    if stats.boundary_edges > 0 {
-        warnings.push(Warning {
-            class: WARN_OPEN_SHELL.to_string(),
-            detail: format!(
-                "{} boundary edges: every grid sheet is an open sheet by nature, \
-                 and grids are concatenated with disjoint index spaces (no \
-                 topology join is attempted)",
-                stats.boundary_edges,
-            ),
-        });
-    }
-    let unused = vertices.len() - mesh::used_vertex_count(&triangles, vertices.len());
-    if unused > 0 {
-        warnings.push(Warning {
-            class: WARN_UNUSED_VERTICES.to_string(),
-            detail: format!(
-                "{} of {} grid vertices are not referenced by any exported \
-                 triangle",
-                unused,
-                vertices.len(),
-            ),
-        });
-    }
+    push_grid_refused_warning(&mut warnings, &scan, false);
+    push_open_shell_warning(
+        &mut warnings,
+        stats.boundary_edges,
+        "every grid sheet is an open sheet by nature, and grids are \
+         concatenated with disjoint index spaces (no topology join is \
+         attempted)",
+    );
+    push_unused_vertices_warning(&mut warnings, &triangles, vertices.len(), "grid vertices");
     let (bbox_min, bbox_max) = mesh::bounding_box(&vertices)
         .expect("the grid fallback always carries at least one triangle's vertices");
-    let summary = ExportSummary {
-        schema_version: EXPORT_SCHEMA_VERSION,
-        vertex_count: vertices.len(),
-        triangle_count: triangles.len(),
-        bounding_box: BoundingBox {
-            min: bbox_min,
-            max: bbox_max,
-        },
+    let mut summary = base_summary(
+        vertices.len(),
+        triangles.len(),
+        (bbox_min, bbox_max),
         warnings,
-        store_ordinal: 0,
-        origin_kind: store::ORIGIN_KIND_BLOCK.to_string(),
-        pool_group_count: 0,
-        facet_candidate_count: 0,
-        facet_record_count: 0,
-        degenerate_triangle_count: 0,
-        mesh: MeshBlock {
-            edge_count: stats.edge_count,
-            manifold: stats.manifold,
-            closed: stats.closed,
-            oriented: stats.oriented,
-            boundary_edge_count: stats.boundary_edges,
-        },
-        composite: None,
-        surface_tessellation: None,
-        grid_meshing: Some(GridMeshing {
-            block: scan.block,
-            carriers: scan.carriers,
-            shaped: scan.shaped,
-            meshed: scan.meshed,
-            refused: scan.refused,
-            relaxed: scan.relaxed,
-            refusals: scan.refusals.clone(),
-            duplicate_grids: scan.duplicate_grids,
-            station_rows: scan.station_rows,
-            columns: scan.columns,
-            station_monotone: scan.monotone_grids,
-            points: scan.points,
-            connectivity: grid::CONNECTIVITY.to_string(),
-        }),
-        store_recovery: None,
-        bagrep_face_gp: None,
-        seebody_gp: None,
-        no_surface_display: None,
-        feature_tree: None,
-        e5_planar_body: None,
-        quality: None,
-    };
+        &stats,
+    );
+    summary.grid_meshing = Some(GridMeshing {
+        block: scan.block,
+        carriers: scan.carriers,
+        shaped: scan.shaped,
+        meshed: scan.meshed,
+        refused: scan.refused,
+        relaxed: scan.relaxed,
+        refusals: scan.refusals.clone(),
+        duplicate_grids: scan.duplicate_grids,
+        station_rows: scan.station_rows,
+        columns: scan.columns,
+        station_monotone: scan.monotone_grids,
+        points: scan.points,
+        connectivity: grid::CONNECTIVITY.to_string(),
+    });
     Ok(ExportOutcome {
         summary,
         vertices,
@@ -1044,93 +1106,42 @@ fn face_gp_fallback(
             ),
         });
     }
-    if grid_scan.has_candidates() && grid_scan.refused > 0 {
-        let refusals = grid_scan
-            .refusals
-            .iter()
-            .map(|(reason, count)| format!("{reason}={count}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        warnings.push(Warning {
-            class: WARN_GRID_REFUSED.to_string(),
-            detail: format!(
-                "{} of {} structured grid candidate(s) refused ({}); no \
-                 triangle was emitted and their points are displayed as \
-                 carriers (docs/evidence/2026-11-19-no-surface-fallback.md)",
-                grid_scan.refused, grid_scan.shaped, refusals,
-            ),
-        });
-    }
-    if stats.boundary_edges > 0 {
-        warnings.push(Warning {
-            class: WARN_OPEN_SHELL.to_string(),
-            detail: format!(
-                "{} boundary edges: the mesh is a manifold but not closed \
-                 (G3 F6: sheet-like open shells are legitimate geometry, \
-                 and patch streams are concatenated with disjoint index \
-                 spaces — no topology join is attempted between records)",
-                stats.boundary_edges,
-            ),
-        });
-    }
-    let unused = vertices.len() - mesh::used_vertex_count(&triangles, vertices.len());
-    if unused > 0 {
-        warnings.push(Warning {
-            class: WARN_UNUSED_VERTICES.to_string(),
-            detail: format!(
-                "{} of {} bagrep face-gp vertices are not referenced by any \
-                 exported triangle",
-                unused,
-                vertices.len(),
-            ),
-        });
-    }
+    push_grid_refused_warning(&mut warnings, grid_scan, true);
+    push_open_shell_warning(
+        &mut warnings,
+        stats.boundary_edges,
+        "the mesh is a manifold but not closed (G3 F6: sheet-like open \
+         shells are legitimate geometry, and patch streams are \
+         concatenated with disjoint index spaces — no topology join is \
+         attempted between records)",
+    );
+    push_unused_vertices_warning(
+        &mut warnings,
+        &triangles,
+        vertices.len(),
+        "bagrep face-gp vertices",
+    );
 
     let (bbox_min, bbox_max) = mesh::bounding_box(&vertices)
         .expect("the face-gp fallback always carries at least one triangle's vertices");
-    let summary = ExportSummary {
-        schema_version: EXPORT_SCHEMA_VERSION,
-        vertex_count: vertices.len(),
-        triangle_count: triangles.len(),
-        bounding_box: BoundingBox {
-            min: bbox_min,
-            max: bbox_max,
-        },
+    let mut summary = base_summary(
+        vertices.len(),
+        triangles.len(),
+        (bbox_min, bbox_max),
         warnings,
-        store_ordinal: 0,
-        origin_kind: store::ORIGIN_KIND_BLOCK.to_string(),
-        pool_group_count: 0,
-        facet_candidate_count: 0,
-        facet_record_count: 0,
-        degenerate_triangle_count: 0,
-        mesh: MeshBlock {
-            edge_count: stats.edge_count,
-            manifold: stats.manifold,
-            closed: stats.closed,
-            oriented: stats.oriented,
-            boundary_edge_count: stats.boundary_edges,
-        },
-        composite: None,
-        surface_tessellation: None,
-        grid_meshing: None,
-        bagrep_face_gp: Some(BagrepFaceGp {
-            source: face_gp::SOURCE.to_string(),
-            records: scan.records,
-            sub_records: scan.sub_records,
-            sub_records_gated: scan.sub_records_gated,
-            guard_refused: scan.guard_refused,
-            dedup_dropped: scan.dedup_dropped,
-            sub_records_counter: scan.sub_records_counter,
-            sub_records_counter_gated: scan.sub_records_counter_gated,
-            declared_faces: scan.declared_faces,
-        }),
-        seebody_gp: None,
-        store_recovery: None,
-        no_surface_display: None,
-        feature_tree: None,
-        e5_planar_body: None,
-        quality: None,
-    };
+        &stats,
+    );
+    summary.bagrep_face_gp = Some(BagrepFaceGp {
+        source: face_gp::SOURCE.to_string(),
+        records: scan.records,
+        sub_records: scan.sub_records,
+        sub_records_gated: scan.sub_records_gated,
+        guard_refused: scan.guard_refused,
+        dedup_dropped: scan.dedup_dropped,
+        sub_records_counter: scan.sub_records_counter,
+        sub_records_counter_gated: scan.sub_records_counter_gated,
+        declared_faces: scan.declared_faces,
+    });
     Ok(ExportOutcome {
         summary,
         vertices,
@@ -1200,98 +1211,46 @@ fn seebody_export(
         class: WARN_SEEBODY_GP_MESHED.to_string(),
         detail: seebody_gp::warning_detail(&scan),
     });
-    if let Some(grid_scan) = grid_scan
-        && grid_scan.has_candidates()
-        && grid_scan.refused > 0
-    {
-        let refusals = grid_scan
-            .refusals
-            .iter()
-            .map(|(reason, count)| format!("{reason}={count}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        warnings.push(Warning {
-            class: WARN_GRID_REFUSED.to_string(),
-            detail: format!(
-                "{} of {} structured grid candidate(s) refused ({}); no \
-                 triangle was emitted and their points are displayed as \
-                 carriers (docs/evidence/2026-11-19-no-surface-fallback.md)",
-                grid_scan.refused, grid_scan.shaped, refusals,
-            ),
-        });
+    if let Some(grid_scan) = grid_scan {
+        push_grid_refused_warning(&mut warnings, grid_scan, true);
     }
-    if stats.boundary_edges > 0 {
-        warnings.push(Warning {
-            class: WARN_OPEN_SHELL.to_string(),
-            detail: format!(
-                "{} boundary edges: the mesh is a manifold but not closed \
-                 (G3 F6: sheet-like open shells are legitimate geometry, \
-                 and compact see-body nodes are concatenated with disjoint \
-                 index spaces — no topology join is attempted)",
-                stats.boundary_edges,
-            ),
-        });
-    }
-    let unused = vertices.len() - mesh::used_vertex_count(&triangles, vertices.len());
-    if unused > 0 {
-        warnings.push(Warning {
-            class: WARN_UNUSED_VERTICES.to_string(),
-            detail: format!(
-                "{} of {} compact see-body vertices are not referenced by \
-                 any exported triangle",
-                unused,
-                vertices.len(),
-            ),
-        });
-    }
+    push_open_shell_warning(
+        &mut warnings,
+        stats.boundary_edges,
+        "the mesh is a manifold but not closed (G3 F6: sheet-like open \
+         shells are legitimate geometry, and compact see-body nodes are \
+         concatenated with disjoint index spaces — no topology join is \
+         attempted)",
+    );
+    push_unused_vertices_warning(
+        &mut warnings,
+        &triangles,
+        vertices.len(),
+        "compact see-body vertices",
+    );
 
     let mut distinct_colors = scan.tri_colors.clone();
     distinct_colors.sort_unstable();
     distinct_colors.dedup();
     let (bbox_min, bbox_max) = mesh::bounding_box(&vertices)
         .expect("the see-body fallback always carries at least one triangle's vertices");
-    let summary = ExportSummary {
-        schema_version: EXPORT_SCHEMA_VERSION,
-        vertex_count: vertices.len(),
-        triangle_count: triangles.len(),
-        bounding_box: BoundingBox {
-            min: bbox_min,
-            max: bbox_max,
-        },
+    let mut summary = base_summary(
+        vertices.len(),
+        triangles.len(),
+        (bbox_min, bbox_max),
         warnings,
-        store_ordinal: 0,
-        origin_kind: store::ORIGIN_KIND_BLOCK.to_string(),
-        pool_group_count: 0,
-        facet_candidate_count: 0,
-        facet_record_count: 0,
-        degenerate_triangle_count: 0,
-        mesh: MeshBlock {
-            edge_count: stats.edge_count,
-            manifold: stats.manifold,
-            closed: stats.closed,
-            oriented: stats.oriented,
-            boundary_edge_count: stats.boundary_edges,
-        },
-        composite: None,
-        surface_tessellation: None,
-        grid_meshing: None,
-        bagrep_face_gp: None,
-        seebody_gp: Some(SeeBodyGp {
-            source: seebody_gp::SOURCE.to_string(),
-            nodes: scan.nodes,
-            full_write_nodes: scan.full_write_nodes,
-            records_total: scan.records_total,
-            records_exact_close: scan.records_exact_close,
-            records_accepted: scan.records_accepted,
-            degenerate_filtered: scan.degenerate_filtered,
-            native_color_count: distinct_colors.len(),
-        }),
-        store_recovery: None,
-        no_surface_display: None,
-        feature_tree: None,
-        e5_planar_body: None,
-        quality: None,
-    };
+        &stats,
+    );
+    summary.seebody_gp = Some(SeeBodyGp {
+        source: seebody_gp::SOURCE.to_string(),
+        nodes: scan.nodes,
+        full_write_nodes: scan.full_write_nodes,
+        records_total: scan.records_total,
+        records_exact_close: scan.records_exact_close,
+        records_accepted: scan.records_accepted,
+        degenerate_filtered: scan.degenerate_filtered,
+        native_color_count: distinct_colors.len(),
+    });
     ExportOutcome {
         summary,
         vertices,
@@ -1401,23 +1360,7 @@ fn display_summary(
             scan.polyline_records - scan.polyline_skipped,
         ));
     }
-    if grid_scan.has_candidates() && grid_scan.refused > 0 {
-        let refusals = grid_scan
-            .refusals
-            .iter()
-            .map(|(reason, count)| format!("{reason}={count}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        warnings.push(Warning {
-            class: WARN_GRID_REFUSED.to_string(),
-            detail: format!(
-                "{} of {} structured grid candidate(s) refused ({}); no \
-                 triangle was emitted and their points are displayed as \
-                 carriers (docs/evidence/2026-11-19-no-surface-fallback.md)",
-                grid_scan.refused, grid_scan.shaped, refusals,
-            ),
-        });
-    }
+    push_grid_refused_warning(&mut warnings, grid_scan, true);
     let block = NoSurfaceDisplay {
         block: scan.block,
         kind: display::KIND.to_string(),
@@ -1453,26 +1396,8 @@ fn display_summary(
         let mut summary = previous.summary.clone();
         summary.warnings = warnings;
         summary.no_surface_display = Some(block);
-        let tree = display::scan_feature_tree(data);
-        if tree.has_tree() {
-            summary.feature_tree = Some(FeatureTreeBlock {
-                source: display::SOURCE_FEATURE_TREE.to_string(),
-                kind: display::FEATURE_KIND.to_string(),
-                surface: display::SURFACE,
-                containers: FeatureTreeContainers {
-                    catprtcont: tree.containers,
-                },
-                features: tree
-                    .features
-                    .iter()
-                    .map(|(typ, count, offset)| FeatureTreeFeature {
-                        r#type: typ.clone(),
-                        count: *count,
-                        first_offset: *offset,
-                    })
-                    .collect(),
-                feature_names: tree.feature_names,
-            });
+        if let Some(tree_block) = feature_tree_block(data) {
+            summary.feature_tree = Some(tree_block);
         }
         return ExportOutcome {
             summary,
@@ -1487,68 +1412,17 @@ fn display_summary(
     // twin's zero box (finite, min <= max).
     let (bbox_min, bbox_max) =
         mesh::bounding_box(&scan.points).unwrap_or(([0.0, 0.0, 0.0], [0.0, 0.0, 0.0]));
-    let summary = ExportSummary {
-        schema_version: EXPORT_SCHEMA_VERSION,
-        vertex_count: 0,
-        triangle_count: 0,
-        bounding_box: BoundingBox {
-            min: bbox_min,
-            max: bbox_max,
-        },
-        warnings,
-        store_ordinal: 0,
-        origin_kind: store::ORIGIN_KIND_BLOCK.to_string(),
-        pool_group_count: 0,
-        facet_candidate_count: 0,
-        facet_record_count: 0,
-        degenerate_triangle_count: 0,
-        mesh: MeshBlock {
-            edge_count: 0,
-            manifold: true,
-            closed: true,
-            oriented: true,
-            boundary_edge_count: 0,
-        },
-        composite: None,
-        surface_tessellation: None,
-        grid_meshing: None,
-        store_recovery: None,
-        bagrep_face_gp: None,
-        seebody_gp: None,
-        no_surface_display: Some(block),
-        feature_tree: None,
-        e5_planar_body: None,
-        quality: None,
-    };
-    let mut outcome = ExportOutcome {
+    let empty_stats = mesh::mesh_stats(&[]);
+    let mut summary = base_summary(0, 0, (bbox_min, bbox_max), warnings, &empty_stats);
+    summary.no_surface_display = Some(block);
+    summary.feature_tree = feature_tree_block(data);
+    ExportOutcome {
         summary,
         vertices: Vec::new(),
         triangles: Vec::new(),
         curves: Vec::new(),
         tri_colors: Vec::new(),
-    };
-    let tree = display::scan_feature_tree(data);
-    if tree.has_tree() {
-        outcome.summary.feature_tree = Some(FeatureTreeBlock {
-            source: display::SOURCE_FEATURE_TREE.to_string(),
-            kind: display::FEATURE_KIND.to_string(),
-            surface: display::SURFACE,
-            containers: FeatureTreeContainers {
-                catprtcont: tree.containers,
-            },
-            features: tree
-                .features
-                .iter()
-                .map(|(typ, count, offset)| FeatureTreeFeature {
-                    r#type: typ.clone(),
-                    count: *count,
-                    first_offset: *offset,
-                })
-                .collect(),
-            feature_names: tree.feature_names,
-        });
     }
-    outcome
 }
 
 /// The display fallback's E5 face-body rung — the twin's
@@ -1610,13 +1484,7 @@ fn e5_planar_outcome(
         max: bbox_max,
     };
     summary.degenerate_triangle_count = 0;
-    summary.mesh = MeshBlock {
-        edge_count: stats.edge_count,
-        manifold: stats.manifold,
-        closed: stats.closed,
-        oriented: stats.oriented,
-        boundary_edge_count: stats.boundary_edges,
-    };
+    summary.mesh = mesh_block(&stats);
     summary.e5_planar_body = Some(E5PlanarBody {
         body_id: body.body_id,
         face_ids: body.face_ids,
@@ -2009,30 +1877,15 @@ fn export_store(
         }
     }
 
-    if !soup.triangles.is_empty() && stats.boundary_edges > 0 {
-        warnings.push(Warning {
-            class: WARN_OPEN_SHELL.to_string(),
-            detail: format!(
-                "{} boundary edges: the mesh is a manifold but not closed \
-                 (G3 F6: sheet-like open shells are legitimate geometry, \
-                 10/76 clean-store soups)",
-                stats.boundary_edges
-            ),
-        });
-    }
     if !soup.triangles.is_empty() {
-        let unused = flat.len() - mesh::used_vertex_count(&soup.triangles, flat.len());
-        if unused > 0 {
-            warnings.push(Warning {
-                class: WARN_UNUSED_VERTICES.to_string(),
-                detail: format!(
-                    "{unused} of {} pool vertices are not referenced by any \
-                     exported triangle",
-                    flat.len()
-                ),
-            });
-        }
+        push_open_shell_warning(
+            &mut warnings,
+            stats.boundary_edges,
+            "the mesh is a manifold but not closed (G3 F6: sheet-like open \
+             shells are legitimate geometry, 10/76 clean-store soups)",
+        );
     }
+    push_unused_vertices_warning(&mut warnings, &soup.triangles, flat.len(), "pool vertices");
     if !scan.skipped_markers.is_empty() || scan.unresolved_candidates > 0 {
         warnings.push(Warning {
             class: WARN_UNRESOLVED_FAMILY.to_string(),
@@ -2065,49 +1918,20 @@ fn export_store(
         "the twin's zip(*pool) ValueError arm: unreachable on the clean \
          path (the no-pool store raises undecoded-variant above)",
     );
-    let mut summary = ExportSummary {
-        schema_version: EXPORT_SCHEMA_VERSION,
-        vertex_count: flat.len(),
-        triangle_count: soup.triangles.len(),
-        bounding_box: BoundingBox {
-            min: bbox_min,
-            max: bbox_max,
-        },
+    let mut summary = base_summary(
+        flat.len(),
+        soup.triangles.len(),
+        (bbox_min, bbox_max),
         warnings,
-        store_ordinal: ordinal,
-        origin_kind: span.origin_kind.to_string(),
-        pool_group_count: groups.len(),
-        facet_candidate_count: scan.candidates,
-        facet_record_count: scan.records.len() + scan.extended.len(),
-        degenerate_triangle_count: soup.degenerate_skipped,
-        mesh: MeshBlock {
-            edge_count: stats.edge_count,
-            manifold: stats.manifold,
-            closed: stats.closed,
-            oriented: stats.oriented,
-            boundary_edge_count: stats.boundary_edges,
-        },
-        composite: None,
-        surface_tessellation: None,
-        grid_meshing: None,
-        store_recovery: None,
-        bagrep_face_gp: None,
-        seebody_gp: None,
-        no_surface_display: None,
-        feature_tree: None,
-        e5_planar_body: None,
-        quality: None,
-    };
-    if span.container != store::CONTAINER_STDCONT || span.tail_law != store::TAIL_LAW_SHIPPED {
-        // Stage 3a (#34): the store was recovered — name the probe and
-        // the tail law on the summary (additive; absent on stores the
-        // shipped law located). Stage 12 (#34): the other-container
-        // family also names the block's doc-type name; the same record
-        // emits on the composite path (V3).
-        summary.store_recovery = Some(
-            store_recovery_record(data, span).expect("a recovered span always yields a record"),
-        );
-    }
+        &stats,
+    );
+    summary.store_ordinal = ordinal;
+    summary.origin_kind = span.origin_kind.to_string();
+    summary.pool_group_count = groups.len();
+    summary.facet_candidate_count = scan.candidates;
+    summary.facet_record_count = scan.records.len() + scan.extended.len();
+    summary.degenerate_triangle_count = soup.degenerate_skipped;
+    summary.store_recovery = store_recovery_record(data, span);
     // The twin's _self_check: the typed struct IS the schema shape (no
     // validator dependency; see the module header). The clean path has
     // no curve source — the §2.3 curves ride empty.
@@ -2468,75 +2292,40 @@ fn export_composite_store(
                 .to_string(),
         });
     }
-    if !triangles.is_empty() && stats.boundary_edges > 0 {
-        warnings.push(Warning {
-            class: WARN_OPEN_SHELL.to_string(),
-            detail: format!(
-                "{} boundary edges: the \
-                 mesh is a manifold but not closed (G3 F6: sheet-like \
-                 open shells are legitimate geometry)",
-                stats.boundary_edges
-            ),
-        });
-    }
     if !triangles.is_empty() {
-        let unused = points.len() - mesh::used_vertex_count(&triangles, points.len());
-        if unused > 0 {
-            warnings.push(Warning {
-                class: WARN_UNUSED_VERTICES.to_string(),
-                detail: format!(
-                    "{unused} of {} element-space \
-                     vertices are not referenced by any exported triangle",
-                    points.len()
-                ),
-            });
-        }
+        push_open_shell_warning(
+            &mut warnings,
+            stats.boundary_edges,
+            "the mesh is a manifold but not closed (G3 F6: sheet-like open \
+             shells are legitimate geometry)",
+        );
     }
+    push_unused_vertices_warning(
+        &mut warnings,
+        &triangles,
+        points.len(),
+        "element-space vertices",
+    );
 
     let (bbox_min, bbox_max) = mesh::bounding_box(&points).expect(
         "the twin's zip(*points) ValueError arm: unreachable on the \
          compared population (every composite export path carries points)",
     );
-    let mut summary = ExportSummary {
-        schema_version: EXPORT_SCHEMA_VERSION,
-        vertex_count: points.len(),
-        triangle_count: triangles.len(),
-        bounding_box: BoundingBox {
-            min: bbox_min,
-            max: bbox_max,
-        },
+    let mut summary = base_summary(
+        points.len(),
+        triangles.len(),
+        (bbox_min, bbox_max),
         warnings,
-        store_ordinal: ordinal,
-        origin_kind: span.origin_kind.to_string(),
-        pool_group_count: groups.len(),
-        facet_candidate_count: info.facet_candidates,
-        facet_record_count: info.facet_records,
-        degenerate_triangle_count: degenerate as usize,
-        mesh: MeshBlock {
-            edge_count: stats.edge_count,
-            manifold: stats.manifold,
-            closed: stats.closed,
-            oriented: stats.oriented,
-            boundary_edge_count: stats.boundary_edges,
-        },
-        composite: Some(info),
-        surface_tessellation: None,
-        grid_meshing: None,
-        store_recovery: None,
-        bagrep_face_gp: None,
-        seebody_gp: None,
-        no_surface_display: None,
-        feature_tree: None,
-        e5_planar_body: None,
-        quality: None,
-    };
-    if span.container != store::CONTAINER_STDCONT || span.tail_law != store::TAIL_LAW_SHIPPED {
-        // Stage 3a/12 (#34): recovered stores name HOW on every decode
-        // path (the stage-12 corpus passes export through here).
-        summary.store_recovery = Some(
-            store_recovery_record(data, span).expect("a recovered span always yields a record"),
-        );
-    }
+        &stats,
+    );
+    summary.store_ordinal = ordinal;
+    summary.origin_kind = span.origin_kind.to_string();
+    summary.pool_group_count = groups.len();
+    summary.facet_candidate_count = info.facet_candidates;
+    summary.facet_record_count = info.facet_records;
+    summary.degenerate_triangle_count = degenerate as usize;
+    summary.composite = Some(info);
+    summary.store_recovery = store_recovery_record(data, span);
     // The twin's _self_check: the typed struct IS the schema shape (no
     // validator dependency; see the module header). The §2.3 curves
     // ride for the boundary only (never into the summary or the PLY).
@@ -3046,5 +2835,83 @@ mod tests {
     fn empty_file_panics_like_the_twin_mmap() {
         let result = std::panic::catch_unwind(|| build_export("/dev/null", "/dev/null"));
         assert!(result.is_err(), "the twin's empty-file ValueError arm");
+    }
+
+    #[test]
+    fn summary_and_warning_helpers_match_schema_and_wording() {
+        let triangles = vec![(0u32, 1, 2)];
+        let stats = mesh::mesh_stats(&triangles);
+        let mut warnings = Vec::new();
+        let grid_scan = grid::GridScan {
+            block: Some(0),
+            carriers: 2,
+            shaped: 2,
+            meshed: 0,
+            refused: 2,
+            relaxed: 1,
+            refusals: BTreeMap::from([("fold".to_string(), 2usize)]),
+            duplicate_grids: 0,
+            station_rows: 0,
+            columns: 0,
+            monotone_grids: 0,
+            points: 0,
+            vertices: Vec::new(),
+            triangles: Vec::new(),
+        };
+        push_grid_refused_warning(&mut warnings, &grid_scan, false);
+        push_grid_refused_warning(&mut warnings, &grid_scan, true);
+        push_open_shell_warning(&mut warnings, stats.boundary_edges, "open sheet reason");
+        push_unused_vertices_warning(&mut warnings, &[], 5, "pool vertices");
+        push_unused_vertices_warning(&mut warnings, &triangles, 5, "pool vertices");
+
+        assert_eq!(warnings.len(), 4);
+        assert_eq!(warnings[0].class, WARN_GRID_REFUSED);
+        assert_eq!(
+            warnings[0].detail,
+            "2 grid candidate(s) refused (fold=2); their bytes were not emitted; \
+             1 of them recovered by the station-collapse/zero-area-skip relaxation (#59)"
+        );
+        assert_eq!(warnings[1].class, WARN_GRID_REFUSED);
+        assert_eq!(
+            warnings[1].detail,
+            "2 of 2 structured grid candidate(s) refused (fold=2); no triangle was \
+             emitted and their points are displayed as carriers \
+             (docs/evidence/2026-11-19-no-surface-fallback.md)"
+        );
+        assert_eq!(warnings[2].class, WARN_OPEN_SHELL);
+        assert_eq!(warnings[2].detail, "3 boundary edges: open sheet reason");
+        assert_eq!(warnings[3].class, WARN_UNUSED_VERTICES);
+        assert_eq!(
+            warnings[3].detail,
+            "2 of 5 pool vertices are not referenced by any exported triangle"
+        );
+
+        let summary = base_summary(5, 1, ([0.0, 0.0, 0.0], [1.0, 1.0, 0.0]), warnings, &stats);
+        let json = serde_json::to_string(&summary).unwrap();
+        let expected_keys = [
+            "schema_version",
+            "vertex_count",
+            "triangle_count",
+            "bounding_box",
+            "warnings",
+            "store_ordinal",
+            "origin_kind",
+            "pool_group_count",
+            "facet_candidate_count",
+            "facet_record_count",
+            "degenerate_triangle_count",
+            "mesh",
+        ];
+        let mut last_pos = 0;
+        for key in expected_keys {
+            let needle = format!("\"{key}\":");
+            let pos = json.find(&needle).expect("expected key in summary JSON");
+            assert!(
+                pos >= last_pos,
+                "key {key} out of order in serialized summary JSON"
+            );
+            last_pos = pos;
+        }
+        assert_eq!(summary.mesh, mesh_block(&stats));
     }
 }
