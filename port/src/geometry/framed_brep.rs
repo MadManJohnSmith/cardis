@@ -1,0 +1,1738 @@
+//! Length-framed ``CATPrtCont`` B-rep solid decoder and ``e5_planar`` adapter —
+//! port of ``src/catpart/brep/framed_solid.py`` +
+//! ``src/catpart/geometry/framed_brep.py``.
+//!
+//! Older CATIA V5 parts without an E5 store keep their exact B-rep topology and
+//! geometry in length-framed ``CATPrtCont`` records (``0xB2..=0xB5`` short
+//! headers and ``0xA5..=0xA8`` long headers), in either the ``by_id`` or
+//! ``by_position`` dialect.  This module reads those records into E5-compatible
+//! payloads, adapts them for :mod:`crate::geometry::e5_planar`, and hands them
+//! to :func:`e5_planar::decode_records`.
+//!
+//! Evidence: ``docs/evidence/2026-12-23-dyn-935-framed-solids.md``.
+#![allow(clippy::suboptimal_flops)]
+
+use std::collections::{HashMap, HashSet};
+
+use crate::geometry::e5_planar::{self, PlanarBodyMesh, Records};
+use crate::geometry::grid;
+
+const BODY: u16 = 0x1F4;
+const EDGE: u16 = 0x1FF;
+const FACE: u16 = 0x200;
+const CELL: u16 = 0x201;
+const SHELL: u16 = 0x208;
+const LOOP: u16 = 0x209;
+const LUMP: u16 = 0x20D;
+const CURVE: u16 = 0x1BF;
+const PARAMETER: u16 = 0x0E;
+
+const FRAMED_EDGE: u8 = 0x5E;
+const FRAMED_LINE: u8 = 0x18;
+const FRAMED_PARAMETER: u8 = 0x06;
+
+const MIN_RUN: usize = 4;
+const WIDEST: usize = 4;
+const MAX_DEGREE: usize = 15;
+const FAR: f64 = 1e7;
+const MOST_BEFORE: i64 = 8;
+const BEFORE_MARK: i32 = i32::MIN;
+const AFTER_MARK: i32 = i32::MAX;
+const MAX_WRAPPER_HOPS: usize = 4;
+
+fn e5_class(framed_class: u8) -> Option<u16> {
+    Some(match framed_class {
+        0x5B => BODY,
+        0x65 => LUMP,
+        0x60 => CELL,
+        0x61 => SHELL,
+        0x5F => FACE,
+        0x62 => LOOP,
+        0x5E => EDGE,
+        0x23..=0x25 => CURVE,
+        0x06 => PARAMETER,
+        0x18 => 0x96,
+        0x19 => 0x97,
+        0x1A => 0x98,
+        0x20 => 0xA0,
+        0x21 => 0xAA,
+        0x15 => 0x78,
+        0x16 => 0x82,
+        0x27 => 0xC8,
+        0x28 => 0xC9,
+        0x29 => 0xCA,
+        0x2A => 0xCB,
+        0x2B => 0xCC,
+        0x2C => 0xD2,
+        0x2D => 0xD3,
+        0x2E => 0xD4,
+        0x30 => 0xD6,
+        0x32 => 0xD8,
+        0x34 => 0xE7,
+        0x37 => 0xF1,
+        0x38 => 0xF2,
+        0x39 => 0xF3,
+        0x3B => 0xD4,
+        0x40 => 0xF4,
+        _ => return None,
+    })
+}
+
+fn fixed_ref_count(record_class: u8) -> Option<usize> {
+    Some(match record_class {
+        0x18 | 0x19 | 0x1A | 0x20 | 0x21 | 0x2C | 0x2D | 0x2E => 1,
+        0x30 => 2,
+        _ => return None,
+    })
+}
+
+fn has_no_refs(record_class: u8) -> bool {
+    matches!(
+        record_class,
+        0x15 | 0x16 | 0x27 | 0x28 | 0x29 | 0x2A | 0x2B | 0x32 | 0x34 | 0x39
+    )
+}
+
+fn is_first_only(record_class: u8) -> bool {
+    matches!(record_class, 0x30 | 0x38 | 0x3B | 0x40)
+}
+
+fn is_wrapper_surface(cls_low: u8) -> bool {
+    matches!(cls_low, 0xD4 | 0xD6 | 0xF2 | 0xF4)
+}
+
+fn is_pcurve_class(cls_low: u8) -> bool {
+    matches!(cls_low, 0x96 | 0x97 | 0x98 | 0x9B | 0xA0 | 0xAA)
+}
+
+fn u32_le(buf: &[u8], off: usize) -> u32 {
+    u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
+}
+
+fn i32_le(buf: &[u8], off: usize) -> i32 {
+    i32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
+}
+
+fn i16_le(buf: &[u8], off: usize) -> i16 {
+    i16::from_le_bytes([buf[off], buf[off + 1]])
+}
+
+fn f64_le(buf: &[u8], off: usize) -> f64 {
+    f64::from_le_bytes([
+        buf[off],
+        buf[off + 1],
+        buf[off + 2],
+        buf[off + 3],
+        buf[off + 4],
+        buf[off + 5],
+        buf[off + 6],
+        buf[off + 7],
+    ])
+}
+
+fn read_uint_le(bytes: &[u8]) -> u32 {
+    let mut val = 0u32;
+    for (i, &b) in bytes.iter().enumerate() {
+        val |= u32::from(b) << (8 * i);
+    }
+    val
+}
+
+fn compact(payload: &[u8], mut offset: usize) -> Option<(u32, usize)> {
+    if offset >= payload.len() {
+        return None;
+    }
+    let tag = payload[offset];
+    offset += 1;
+    if tag >= 0x80 {
+        return Some((u32::from(tag - 0x80), offset));
+    }
+    if tag & 0x07 != 0 || tag == 0 {
+        return None;
+    }
+    let mut value = 0u32;
+    for index in 0..4 {
+        if (tag >> (3 + index)) & 1 != 0 {
+            if offset >= payload.len() {
+                return None;
+            }
+            value |= u32::from(payload[offset]) << (8 * index);
+            offset += 1;
+        }
+    }
+    Some((value, offset))
+}
+
+fn e5_references(payload: &[u8]) -> Option<(Vec<u32>, usize)> {
+    let (count_u32, mut offset) = compact(payload, 0)?;
+    let count = count_u32 as usize;
+    if count > payload.len() - offset {
+        return None;
+    }
+    let mut ids = Vec::with_capacity(count);
+    for _ in 0..count {
+        let (value, next) = compact(payload, offset)?;
+        offset = next;
+        ids.push(value);
+    }
+    Some((ids, offset))
+}
+
+fn signed(data: &[u8], mut at: usize) -> Option<(i64, usize)> {
+    if at >= data.len() {
+        return None;
+    }
+    let first = data[at];
+    at += 1;
+    let size: i64 = if first & 1 != 0 {
+        i64::from(first >> 2)
+    } else {
+        let width = usize::from(first >> 2);
+        if !(1..=WIDEST).contains(&width) || at + width > data.len() {
+            return None;
+        }
+        let mut raw = 0u64;
+        for i in 0..width {
+            raw |= u64::from(data[at + i]) << (8 * i);
+        }
+        at += width;
+        raw as i64
+    };
+    let val = if first & 2 != 0 { -size - 1 } else { size };
+    Some((val, at))
+}
+
+fn named_count(count: usize) -> Vec<u8> {
+    if count < 0x80 {
+        vec![0x80 + count as u8]
+    } else {
+        let mut out = Vec::with_capacity(5);
+        out.push(0x78);
+        out.extend_from_slice(&(count as u32).to_le_bytes());
+        out
+    }
+}
+
+fn named(ids: &[u32]) -> Vec<u8> {
+    let mut out = named_count(ids.len());
+    out.reserve(5 * ids.len());
+    for &id in ids {
+        out.push(0x78);
+        out.extend_from_slice(&id.to_le_bytes());
+    }
+    out
+}
+
+/// Token, class, start, end of one length-framed record.
+type Frame = (u32, u8, usize, usize);
+
+fn frame_at(data: &[u8], at: usize, limit: usize) -> Option<Frame> {
+    if at + 5 > limit || !matches!(data[at + 1], 0x03 | 0x13 | 0x83) {
+        return None;
+    }
+    let family = data[at];
+    let (size, width) = if (0xA5..=0xA8).contains(&family) {
+        (4usize, usize::from(family - 0xA4))
+    } else if (0xB2..=0xB5).contains(&family) {
+        (1usize, usize::from(family - 0xB1))
+    } else {
+        return None;
+    };
+    let start = at + 3 + size + width;
+    if start > limit {
+        return None;
+    }
+    let body_len = read_uint_le(&data[at + 3..at + 3 + size]) as usize;
+    let end = start.checked_add(body_len)?;
+    if end > limit {
+        return None;
+    }
+    let token = read_uint_le(&data[at + 3 + size..start]);
+    Some((token, data[at + 2], start, end))
+}
+
+fn runs(data: &[u8]) -> Vec<Vec<Frame>> {
+    let mut out = Vec::new();
+    for (low, high) in grid::regions(data) {
+        let mut at = low;
+        while at < high {
+            let mut run = Vec::new();
+            let mut step = at;
+            while let Some(f) = frame_at(data, step, high) {
+                step = f.3;
+                run.push(f);
+            }
+            if run.len() >= MIN_RUN {
+                out.push(run);
+                at = step;
+            } else {
+                at += 1;
+            }
+        }
+    }
+    out
+}
+
+fn places_for_run(data: &[u8], run: &[Frame]) -> Option<Vec<i64>> {
+    let mut place = 0i64;
+    let mut places = Vec::with_capacity(run.len());
+    let mut unique = HashSet::with_capacity(run.len());
+    for &(_token, record_class, start, _end) in run {
+        let mut found_step: Option<i64> = None;
+        for width in 1..=4usize {
+            let Some(head) = start.checked_sub(width) else {
+                continue;
+            };
+            let short =
+                head >= 4 && data[head - 4] == 0xB1 + width as u8 && data[head - 2] == record_class;
+            let long =
+                head >= 7 && data[head - 7] == 0xA4 + width as u8 && data[head - 5] == record_class;
+            if (short || long)
+                && let Some((step, consumed)) = signed(&data[head..start], 0)
+                && consumed == width
+            {
+                found_step = Some(step);
+                break;
+            }
+        }
+        let step = found_step?;
+        place += step;
+        if !unique.insert(place) {
+            return None;
+        }
+        places.push(place);
+    }
+    Some(places)
+}
+
+fn pos_references(record_class: u8, payload: &[u8], place: i64) -> Option<(Vec<i64>, usize)> {
+    if has_no_refs(record_class) {
+        return Some((Vec::new(), 0));
+    }
+    let mut at = 0usize;
+    if record_class == FRAMED_EDGE {
+        let mut ids = Vec::new();
+        while at + 1 < payload.len() {
+            let (step, next) = signed(payload, at)?;
+            ids.push(place - step);
+            at = next;
+        }
+        return if ids.len() == 4 || ids.len() == 5 {
+            Some((ids, at))
+        } else {
+            None
+        };
+    }
+    let count = match fixed_ref_count(record_class) {
+        Some(c) => c,
+        None => {
+            let (head, next) = compact(payload, 0)?;
+            let c = head as usize;
+            if c > payload.len() {
+                return None;
+            }
+            at = next;
+            c
+        }
+    };
+    let mut ids = Vec::with_capacity(count);
+    for _ in 0..count {
+        let (step, next) = signed(payload, at)?;
+        ids.push(place - step);
+        at = next;
+    }
+    Some((ids, at))
+}
+
+// --- tail translators -------------------------------------------------------
+
+fn bits_senses(rest: &[u8], count: usize, first: usize) -> Option<Vec<i16>> {
+    let size = (first + count).div_ceil(8);
+    if rest.len() < size + 1 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(count);
+    for index in 0..count {
+        let bit_pos = first + index;
+        let byte = rest[bit_pos / 8];
+        let bit = (byte >> (bit_pos % 8)) & 1;
+        out.push(if bit != 0 { 1 } else { -1 });
+    }
+    Some(out)
+}
+
+fn tail_shell(count: usize, tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
+    let (number, senses): (i16, Vec<i16>) = if by_id {
+        let (head, next) = compact(tail, 0)?;
+        if head as usize != count {
+            return None;
+        }
+        let rest = &tail[next..];
+        if rest.len() == 2 * (count + 2) {
+            return Some(tail.to_vec());
+        }
+        let (side, side_end) = signed(rest, 0)?;
+        if rest.len() != side_end + 2 * count + 1 {
+            return None;
+        }
+        let mut s = Vec::with_capacity(count);
+        for i in 0..count {
+            s.push(i16_le(rest, side_end + 2 * i));
+        }
+        (i16::try_from(side).ok()?, s)
+    } else {
+        if tail.is_empty() {
+            return None;
+        }
+        let s = bits_senses(tail, count, 4)?;
+        let num = match tail[0] & 15 {
+            1 => 1i16,
+            3 => 3i16,
+            15 => -1i16,
+            _ => return None,
+        };
+        (num, s)
+    };
+    let mut out = named_count(count);
+    out.extend_from_slice(&number.to_le_bytes());
+    for s in senses {
+        out.extend_from_slice(&s.to_le_bytes());
+    }
+    out.extend_from_slice(&0i16.to_le_bytes());
+    Some(out)
+}
+
+fn loop_uses(edges: usize, uses: &[i16]) -> Vec<u8> {
+    let mut out = named_count(edges);
+    out.extend_from_slice(&1i16.to_le_bytes());
+    for &u in uses {
+        out.extend_from_slice(&1i16.to_le_bytes());
+        out.extend_from_slice(&1i16.to_le_bytes());
+        out.extend_from_slice(&u.to_le_bytes());
+    }
+    out
+}
+
+fn tail_loop(count: usize, tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
+    let (head, next) = compact(tail, 0)?;
+    let edges = head as usize;
+    if 2 * edges != count && 2 * edges + 1 != count {
+        return None;
+    }
+    let rest = &tail[next..];
+    let mut whole: i64 = 1;
+    let senses: Vec<i16>;
+    if by_id {
+        if rest.len() >= 2 + 6 * edges && (rest[..2] == [0x01, 0x00] || rest[..2] == [0xFF, 0xFF]) {
+            let w = i16_le(rest, 0);
+            let mut uses = Vec::with_capacity(edges);
+            for i in 0..edges {
+                let s2 = i16_le(rest, 2 + 2 * (3 * i + 2));
+                uses.push(w.checked_mul(s2)?);
+            }
+            return Some(loop_uses(edges, &uses));
+        }
+        let mut at = 0usize;
+        for step_idx in 0..3 {
+            let (val, next_at) = signed(rest, at)?;
+            if step_idx == 0 {
+                whole = val;
+            }
+            at = next_at;
+        }
+        if rest.len() < at + 6 * edges {
+            return None;
+        }
+        let mut s = Vec::with_capacity(3 * edges);
+        for i in 0..(3 * edges) {
+            s.push(i16_le(rest, at + 2 * i));
+        }
+        senses = s;
+    } else {
+        if rest.is_empty() {
+            return None;
+        }
+        senses = bits_senses(rest, 3 * edges, 8)?;
+        whole = if rest[0] & 0x80 != 0 { -1 } else { 1 };
+    }
+    if whole != 1 && whole != -1 {
+        return None;
+    }
+    let w = whole as i16;
+    let mut uses = Vec::with_capacity(edges);
+    for i in 0..edges {
+        let a = senses[3 * i + 1];
+        let b = senses[3 * i + 2];
+        uses.push(w.checked_mul(a)?.checked_mul(b)?);
+    }
+    Some(loop_uses(edges, &uses))
+}
+
+fn tail_lump(count: usize, tail: &[u8]) -> Vec<u8> {
+    if let Some((first, next)) = signed(tail, 0)
+        && first == count as i64
+        && let Some((second, end)) = signed(tail, next)
+        && second == 3
+        && end == tail.len()
+    {
+        let mut out = Vec::with_capacity(6);
+        out.extend_from_slice(&(count as u32).to_le_bytes());
+        out.extend_from_slice(&3i16.to_le_bytes());
+        return out;
+    }
+    tail.to_vec()
+}
+
+fn tail_parameter(count: usize, tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
+    let mut at = 0usize;
+    if by_id {
+        let (head, next) = compact(tail, 0)?;
+        if head as usize != count {
+            return None;
+        }
+        at = next;
+    }
+    let mut out = Vec::with_capacity(4 + 12 * count);
+    out.extend_from_slice(&(count as u32).to_le_bytes());
+    if tail.len() - at == 12 * count {
+        out.extend_from_slice(&tail[at..]);
+        return Some(out);
+    }
+    for _ in 0..count {
+        if at + 8 > tail.len() {
+            return None;
+        }
+        let (mark, next) = signed(tail, at + 8)?;
+        if mark < -MOST_BEFORE {
+            return None;
+        }
+        out.extend_from_slice(&tail[at..at + 8]);
+        out.extend_from_slice(&i32::try_from(mark).ok()?.to_le_bytes());
+        at = next;
+    }
+    if at != tail.len() {
+        return None;
+    }
+    Some(out)
+}
+
+fn pack_line(kind: u16, fixed: f64, low: f64, high: f64) -> Vec<u8> {
+    let vals = if kind == 1 {
+        [fixed, 0.0, 0.0, 1.0, low, high]
+    } else {
+        [0.0, fixed, 1.0, 0.0, low, high]
+    };
+    let mut out = Vec::with_capacity(48);
+    for v in vals {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out
+}
+
+fn tail_line_form(tail: &[u8]) -> Option<Vec<u8>> {
+    if tail.is_empty() {
+        return None;
+    }
+    let (kind, body) = if tail.len() % 8 == 1 && (tail[0] & 3) == 1 && matches!(tail.len(), 25 | 49)
+    {
+        (u16::from(tail[0] >> 2), &tail[1..])
+    } else if tail.len() % 8 == 2 && tail.len() >= 2 {
+        (u16::from_le_bytes([tail[0], tail[1]]), &tail[2..])
+    } else {
+        return None;
+    };
+    if kind == 0 && body.len() == 48 {
+        return Some(body.to_vec());
+    }
+    if !matches!(kind, 1 | 2) || body.len() != 24 {
+        return None;
+    }
+    Some(pack_line(
+        kind,
+        f64_le(body, 0),
+        f64_le(body, 8),
+        f64_le(body, 16),
+    ))
+}
+
+fn short_conic(tail: &[u8], count: usize) -> Option<Vec<u8>> {
+    const ONES_PATTERNS: [&[u8]; 3] = [&[1, 0, 0, 0, 1, 0, 0, 0], &[0x05, 0x05], &[]];
+    for ones in ONES_PATTERNS {
+        let at = 16 + ones.len();
+        let end = at + 8 * count;
+        if tail.len() < end + 9 || &tail[16..at] != ones {
+            continue;
+        }
+        let mut head = Vec::with_capacity(16 + 8 + 8 * count + 16);
+        head.extend_from_slice(&tail[..16]);
+        head.extend_from_slice(&1u32.to_le_bytes());
+        head.extend_from_slice(&1u32.to_le_bytes());
+        head.extend_from_slice(&tail[at..end]);
+        let one = tail[end];
+        let rest = tail.len() - end;
+        if one == 1 && rest == 9 {
+            head.extend_from_slice(&1.0f64.to_le_bytes());
+            head.extend_from_slice(&tail[tail.len() - 8..]);
+            return Some(head);
+        }
+        if one == 0 && rest == 17 {
+            head.extend_from_slice(&tail[end + 1..]);
+            return Some(head);
+        }
+        if rest == 16 && (f64_le(tail, end) - 1.0).abs() <= 1e-9 {
+            head.extend_from_slice(&tail[end..]);
+            return Some(head);
+        }
+    }
+    None
+}
+
+fn tail_arc_form(tail: &[u8]) -> Option<Vec<u8>> {
+    if matches!(tail.len(), 56 | 64) {
+        return Some(tail.to_vec());
+    }
+    short_conic(tail, 3)
+}
+
+fn tail_ellipse_form(tail: &[u8]) -> Option<Vec<u8>> {
+    if matches!(tail.len(), 72 | 80) {
+        return Some(tail.to_vec());
+    }
+    short_conic(tail, 5)
+}
+
+fn usual_mults(degree: usize, count: usize) -> Vec<u32> {
+    let mut out = Vec::with_capacity(count);
+    out.push((degree + 1) as u32);
+    let inner = degree.saturating_sub(2).max(1) as u32;
+    for _ in 0..count.saturating_sub(2) {
+        out.push(inner);
+    }
+    out.push((degree + 1) as u32);
+    out
+}
+
+type CountedLane = (usize, Vec<f64>, Option<Vec<u32>>, usize);
+type Lane = (usize, Vec<f64>, Vec<u32>, i32, usize);
+
+fn counted_lane(body: &[u8], at: usize) -> Option<CountedLane> {
+    if at + 9 > body.len() {
+        return None;
+    }
+    let degree = u32_le(body, at) as usize;
+    let count = u32_le(body, at + 4) as usize;
+    let begin = match body[at + 8] {
+        4 => at + 9,
+        0 => at + 13,
+        _ => return None,
+    };
+    let after = begin.checked_add(8usize.checked_mul(count)?)?;
+    if !(1..=MAX_DEGREE).contains(&degree) || count < 2 || after >= body.len() {
+        return None;
+    }
+    let mut knots = Vec::with_capacity(count);
+    for i in 0..count {
+        let k = f64_le(body, begin + 8 * i);
+        if !k.is_finite() {
+            return None;
+        }
+        knots.push(k);
+    }
+    if knots.windows(2).any(|w| w[1] <= w[0]) {
+        return None;
+    }
+    let mut end = after + 1;
+    let counts = match body[after] {
+        0 => {
+            if end.checked_add(4usize.checked_mul(count)?)? > body.len() {
+                return None;
+            }
+            let mut c = Vec::with_capacity(count);
+            for i in 0..count {
+                c.push(u32_le(body, end + 4 * i));
+            }
+            end += 4 * count;
+            Some(c)
+        }
+        1 => None,
+        _ => return None,
+    };
+    Some((degree, knots, counts, end))
+}
+
+fn lane(tail: &[u8], mut at: usize, by_id: bool) -> Option<Lane> {
+    if !by_id && let Some((degree, knots, counts, end)) = counted_lane(tail, at) {
+        let base = if tail[at + 8] != 0 {
+            0
+        } else {
+            i32_le(tail, at + 9)
+        };
+        let mults = counts.unwrap_or_else(|| usual_mults(degree, knots.len()));
+        return Some((degree, knots, mults, base, end));
+    }
+    let field_count = if by_id { 5 } else { 2 };
+    let mut fields = Vec::with_capacity(field_count);
+    for _ in 0..field_count {
+        let (val, next) = signed(tail, at)?;
+        fields.push(val);
+        at = next;
+    }
+    let (degree_i, count_i, mut base_i) = if by_id {
+        (fields[0], fields[3], fields[4])
+    } else {
+        (fields[0], fields[1], 0)
+    };
+    let mut how = 0u8;
+    if !by_id {
+        if at >= tail.len() {
+            return None;
+        }
+        how = tail[at];
+        at += 1;
+        if how == 0 {
+            let (val, next) = signed(tail, at)?;
+            base_i = val;
+            at = next;
+        } else if !matches!(how, 0x04 | 0x0C) {
+            return None;
+        }
+    }
+    let degree = usize::try_from(degree_i).ok()?;
+    let count = usize::try_from(count_i).ok()?;
+    let base = i32::try_from(base_i).ok()?;
+    if !(1..=MAX_DEGREE).contains(&degree)
+        || count < 2
+        || at.checked_add(8usize.checked_mul(count)?)? > tail.len()
+    {
+        return None;
+    }
+    let mut knots = Vec::with_capacity(count);
+    for i in 0..count {
+        knots.push(f64_le(tail, at + 8 * i));
+    }
+    at += 8 * count;
+    if knots
+        .windows(2)
+        .any(|w| w[0].partial_cmp(&w[1]) != Some(std::cmp::Ordering::Less))
+    {
+        return None;
+    }
+    if !by_id {
+        if how != 0x0C {
+            if at >= tail.len() || tail[at] != 0x01 {
+                return None;
+            }
+            at += 1;
+        }
+        return Some((degree, knots, usual_mults(degree, count), base, at));
+    }
+    let mut counts = Vec::with_capacity(count);
+    for _ in 0..count {
+        let (val, next) = signed(tail, at)?;
+        if val < 1 {
+            return None;
+        }
+        counts.push(u32::try_from(val).ok()?);
+        at = next;
+    }
+    Some((degree, knots, counts, base, at))
+}
+
+fn tail_spline_form(tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
+    if by_id
+        && tail.len() >= 12
+        && tail[..12] == [5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        && matches!(tail.len() % 60, 42 | 44)
+    {
+        return Some(tail[..(tail.len() / 60) * 60 + 42].to_vec());
+    }
+    let (degree, knots, counts, base, end) = lane(tail, 0, by_id)?;
+    let n = knots.len();
+    if degree != 5 || counts != usual_mults(5, n) {
+        return None;
+    }
+    let size = 48 * n;
+    let attempts = [
+        (signed(tail, end), 1usize, 17usize),
+        (Some((n as i64, end + 3)), 2usize, 18usize),
+    ];
+    for (head_opt, gap, last) in attempts {
+        let Some((h_val, h_end)) = head_opt else {
+            continue;
+        };
+        if h_val != n as i64 {
+            continue;
+        }
+        let begin = h_end + 1;
+        let bends = begin + 32 * n + gap;
+        if tail.len() == begin + size + gap + last {
+            let mut out = Vec::new();
+            out.extend_from_slice(&5u32.to_le_bytes());
+            out.extend_from_slice(&0u32.to_le_bytes());
+            out.extend_from_slice(&0u32.to_le_bytes());
+            out.extend_from_slice(&(n as u32).to_le_bytes());
+            out.extend_from_slice(&base.to_le_bytes());
+            for k in &knots {
+                out.extend_from_slice(&k.to_le_bytes());
+            }
+            for c in &counts {
+                out.extend_from_slice(&c.to_le_bytes());
+            }
+            out.extend_from_slice(&(n as u16).to_le_bytes());
+            out.extend_from_slice(&(base as i16).to_le_bytes());
+            out.extend_from_slice(&tail[begin..begin + 32 * n]);
+            out.extend_from_slice(&[0x01, 0x00]);
+            out.extend_from_slice(&tail[bends..bends + 16 * n + 16]);
+            return Some(out);
+        }
+    }
+    None
+}
+
+fn tail_pole_form(tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
+    let head_len = if tail.starts_with(&[0x01]) {
+        Some(1usize)
+    } else if tail.starts_with(&[0x00, 0x00]) {
+        Some(2usize)
+    } else {
+        None
+    };
+    let parsed = head_len.and_then(|hl| lane(tail, hl, hl == 1).or_else(|| lane(tail, hl, false)));
+    let Some((degree, knots, counts, base, end)) = parsed else {
+        return if by_id { Some(tail.to_vec()) } else { None };
+    };
+    let n = knots.len();
+    let mult_sum: usize = counts.iter().map(|&c| c as usize).sum();
+    let pole_count = mult_sum.checked_sub(degree + 1)?;
+    let poles = 16usize.checked_mul(pole_count)?;
+    if tail.len() < end.checked_add(poles)? {
+        return None;
+    }
+    let mut out = Vec::new();
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&(degree as u32).to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&0u32.to_le_bytes());
+    out.extend_from_slice(&(n as u32).to_le_bytes());
+    out.extend_from_slice(&base.to_le_bytes());
+    for k in &knots {
+        out.extend_from_slice(&k.to_le_bytes());
+    }
+    for c in &counts {
+        out.extend_from_slice(&c.to_le_bytes());
+    }
+    out.extend_from_slice(&tail[end..end + poles]);
+    out.resize(out.len() + 37, 0);
+    Some(out)
+}
+
+fn tail_spline_surface(tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    let mut size = 1usize;
+    for _ in 0..2 {
+        let Some((degree, knots, counts, _base, next_at)) = lane(tail, at, by_id) else {
+            return if by_id { Some(tail.to_vec()) } else { None };
+        };
+        at = next_at;
+        let n = knots.len();
+        let mult_sum: usize = counts.iter().map(|&c| c as usize).sum();
+        size = size.checked_mul(mult_sum.checked_sub(degree + 1)?)?;
+        out.extend_from_slice(&(degree as u32).to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&(n as u32).to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        for k in &knots {
+            out.extend_from_slice(&k.to_le_bytes());
+        }
+        for c in &counts {
+            out.extend_from_slice(&c.to_le_bytes());
+        }
+    }
+    let patterns: [(&[u8], u16, &[usize]); 4] = [
+        (&[0, 0], 0, &[152, 154]),
+        (&[1, 0], 1, &[152, 154]),
+        (&[1], 0, &[141]),
+        (&[5], 1, &[141]),
+    ];
+    for (marker, rational, ends) in patterns {
+        if tail.len() >= at + marker.len() && &tail[at..at + marker.len()] == marker {
+            let begin = at + marker.len();
+            let stride = if rational != 0 { 32usize } else { 24usize };
+            if let Some(pole_bytes) = stride.checked_mul(size)
+                && let Some(rem) = tail.len().checked_sub(begin + pole_bytes)
+                && ends.contains(&rem)
+            {
+                out.extend_from_slice(&rational.to_le_bytes());
+                out.extend_from_slice(&tail[begin..]);
+                return Some(out);
+            }
+        }
+    }
+    None
+}
+
+fn framed_plane(payload: &[u8]) -> Option<[f64; 9]> {
+    let values: [f64; 9] = if payload.len() == 121 && payload[0] == 0x80 {
+        let mut v = [0.0; 9];
+        for (i, slot) in v.iter_mut().enumerate() {
+            *slot = f64_le(payload, 1 + 8 * i);
+        }
+        v
+    } else if payload.len() >= 25 && (payload[24] & 0x40) != 0 {
+        let absent = payload[24];
+        let count = 6 - (absent & 0x3F).count_ones() as usize;
+        let extra = if absent & 0x80 != 0 { 0 } else { 4 };
+        if payload.len() != 25 + 8 * (count + extra) {
+            return None;
+        }
+        let mut v = [0.0; 9];
+        v[0] = f64_le(payload, 0);
+        v[1] = f64_le(payload, 8);
+        v[2] = f64_le(payload, 16);
+        let mut cursor = 25;
+        for bit in 0..6 {
+            if (absent >> bit) & 1 != 0 {
+                v[3 + bit] = 0.0;
+            } else {
+                v[3 + bit] = f64_le(payload, cursor);
+                cursor += 8;
+            }
+        }
+        v
+    } else {
+        return None;
+    };
+    if values.iter().any(|x| !x.is_finite()) {
+        return None;
+    }
+    let u = [values[3], values[4], values[5]];
+    let v = [values[6], values[7], values[8]];
+    let u_norm = (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt();
+    let v_norm = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    let dot = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+    if (u_norm - 1.0).abs() > 1e-9 || (v_norm - 1.0).abs() > 1e-9 || dot.abs() > 1e-9 {
+        return None;
+    }
+    Some(values)
+}
+
+fn masked_plane(tail: &[u8]) -> Option<Vec<u8>> {
+    if tail.len() < 3 {
+        return None;
+    }
+    let (mask, at) = if (tail[0] & 15) == 4 {
+        (u16::from(tail[1]) | (u16::from(tail[0] >> 4) << 8), 2usize)
+    } else if tail[0] == 8 {
+        (u16::from(tail[1]) | (u16::from(tail[2]) << 8), 3usize)
+    } else {
+        return None;
+    };
+    if (mask & 0x800) == 0 || (mask >> 13) != 0 || !(tail.len() - at).is_multiple_of(8) {
+        return None;
+    }
+    let n_doubles = (tail.len() - at) / 8;
+    let mut left: Vec<f64> = (0..n_doubles)
+        .rev()
+        .map(|i| f64_le(tail, at + 8 * i))
+        .collect();
+    let mut numbers = Vec::with_capacity(9);
+    let specs = [
+        (mask, false),
+        (mask >> 4, ((mask >> 3) & 1) != 0),
+        (mask >> 8, ((mask >> 7) & 1) != 0),
+    ];
+    for (zeros, ones) in specs {
+        for bit in 0..3 {
+            let val = if ((zeros >> bit) & 1) != 0 {
+                0.0
+            } else if ones {
+                1.0
+            } else {
+                left.pop()?
+            };
+            numbers.push(val);
+        }
+    }
+    let limits = if (mask & 0x1000) != 0 {
+        [-FAR, FAR, -FAR, FAR]
+    } else {
+        [left.pop()?, left.pop()?, left.pop()?, left.pop()?]
+    };
+    if !left.is_empty() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(120);
+    for v in numbers {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    for v in limits {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(&1.0f64.to_le_bytes());
+    out.extend_from_slice(&1.0f64.to_le_bytes());
+    Some(out)
+}
+
+fn tail_plane(tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
+    let probe: Vec<u8> = if by_id {
+        let mut p = Vec::with_capacity(1 + tail.len());
+        p.push(0x80);
+        p.extend_from_slice(tail);
+        p
+    } else {
+        tail.to_vec()
+    };
+    if let Some(frame) = framed_plane(&probe) {
+        let limits: [f64; 4] = if !by_id && (tail[24] & 0x80) != 0 {
+            [-FAR, FAR, -FAR, FAR]
+        } else {
+            let rest = if by_id {
+                if tail.len() < 48 {
+                    return None;
+                }
+                &tail[tail.len() - 48..tail.len() - 16]
+            } else {
+                if tail.len() < 32 {
+                    return None;
+                }
+                &tail[tail.len() - 32..]
+            };
+            [
+                f64_le(rest, 0),
+                f64_le(rest, 8),
+                f64_le(rest, 16),
+                f64_le(rest, 24),
+            ]
+        };
+        let mut out = Vec::with_capacity(120);
+        for v in frame {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in limits {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend_from_slice(&1.0f64.to_le_bytes());
+        out.extend_from_slice(&1.0f64.to_le_bytes());
+        return Some(out);
+    }
+    if by_id { None } else { masked_plane(tail) }
+}
+
+fn tail_cylinder(tail: &[u8]) -> Option<Vec<u8>> {
+    if tail.len() == 136 {
+        return Some(tail.to_vec());
+    }
+    if tail.len() < 25 || tail[24] > 0x3F {
+        return None;
+    }
+    let absent = tail[24];
+    let count = 6 - absent.count_ones() as usize + 5;
+    let end = 25 + 8 * count;
+    if tail.len() <= end
+        || tail[end] > 7
+        || tail.len() != end + 1 + 8 * (3 - tail[end].count_ones() as usize)
+    {
+        return None;
+    }
+    let mut cursor = 25;
+    let mut axes = [0.0f64; 6];
+    for (bit, slot) in axes.iter_mut().enumerate() {
+        if (absent >> bit) & 1 != 0 {
+            *slot = 0.0;
+        } else {
+            *slot = f64_le(tail, cursor);
+            cursor += 8;
+        }
+    }
+    let radius = f64_le(tail, cursor);
+    cursor += 8;
+    let mut limits = [0.0f64; 4];
+    for slot in &mut limits {
+        *slot = f64_le(tail, cursor);
+        cursor += 8;
+    }
+    let flags = tail[end];
+    let mut m_cursor = end + 1;
+    let defaults = [1.0f64, 1.0f64, 0.0f64];
+    let mut extras = [0.0f64; 3];
+    for bit in 0..3 {
+        if (flags >> bit) & 1 != 0 {
+            extras[bit] = defaults[bit];
+        } else {
+            extras[bit] = f64_le(tail, m_cursor);
+            m_cursor += 8;
+        }
+    }
+    let mut out = Vec::with_capacity(24 + 13 * 8);
+    out.extend_from_slice(&tail[..24]);
+    for v in axes {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(&radius.to_le_bytes());
+    for v in limits {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out.extend_from_slice(&extras[0].to_le_bytes());
+    out.extend_from_slice(&extras[1].to_le_bytes());
+    Some(out)
+}
+
+fn translate_tail(record_class: u8, count: usize, tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
+    match record_class {
+        0x5B | 0x5E | 0x23 | 0x24 | 0x25 | 0x15 | 0x16 | 0x29 | 0x2A | 0x2B | 0x2C | 0x2D
+        | 0x30 | 0x32 | 0x38 | 0x39 | 0x3B | 0x40 => Some(tail.to_vec()),
+        0x65 => Some(tail_lump(count, tail)),
+        0x60 | 0x2E => {
+            if tail.is_empty() {
+                Some(Vec::new())
+            } else {
+                None
+            }
+        }
+        0x61 => tail_shell(count, tail, by_id),
+        0x5F => Some(vec![0x01, 0x00]),
+        0x62 => tail_loop(count, tail, by_id),
+        0x06 => tail_parameter(count, tail, by_id),
+        0x18 => tail_line_form(tail),
+        0x19 => tail_arc_form(tail),
+        0x1A => tail_ellipse_form(tail),
+        0x20 => tail_spline_form(tail, by_id),
+        0x21 => tail_pole_form(tail, by_id),
+        0x27 => tail_plane(tail, by_id),
+        0x28 => tail_cylinder(tail),
+        0x34 => tail_spline_surface(tail, by_id),
+        0x37 => Some(vec![0x01, 0x00]),
+        _ => None,
+    }
+}
+
+fn translated(record_class: u8, ids: &[u32], tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
+    let rest = translate_tail(record_class, ids.len(), tail, by_id)?;
+    if is_first_only(record_class) {
+        return Some(named(&ids[..ids.len().min(1)]));
+    }
+    let mut out = named(ids);
+    out.extend_from_slice(&rest);
+    Some(out)
+}
+
+// --- ordered record table & deferred short forms ----------------------------
+
+struct OrderedRecords {
+    order: Vec<u32>,
+    map: HashMap<u32, (u16, Vec<u8>)>,
+}
+
+impl OrderedRecords {
+    fn new() -> Self {
+        Self {
+            order: Vec::new(),
+            map: HashMap::new(),
+        }
+    }
+
+    fn insert(&mut self, id: u32, cls: u16, payload: Vec<u8>) {
+        if !self.map.contains_key(&id) {
+            self.order.push(id);
+        }
+        self.map.insert(id, (cls, payload));
+    }
+
+    fn remove(&mut self, id: u32) {
+        if self.map.remove(&id).is_some() {
+            self.order.retain(|&k| k != id);
+        }
+    }
+
+    fn get(&self, id: u32) -> Option<(u16, &[u8])> {
+        self.map.get(&id).map(|(c, p)| (*c, p.as_slice()))
+    }
+}
+
+fn surface_extent(records: &OrderedRecords, mut place: u32) -> Option<[f64; 4]> {
+    let mut rec = records.get(place)?;
+    for _ in 0..4 {
+        if !matches!(rec.0, 0xD4 | 0xD6 | 0xF2 | 0xF4) {
+            break;
+        }
+        let (refs, _) = e5_references(rec.1)?;
+        place = *refs.first()?;
+        rec = records.get(place)?;
+    }
+    let (cls, payload) = rec;
+    if cls == 0xC8 && payload.len() >= 105 {
+        return Some([
+            f64_le(payload, 73),
+            f64_le(payload, 81),
+            f64_le(payload, 89),
+            f64_le(payload, 97),
+        ]);
+    }
+    if cls == 0xC9 && payload.len() >= 113 {
+        return Some([
+            f64_le(payload, 81),
+            f64_le(payload, 89),
+            f64_le(payload, 97),
+            f64_le(payload, 105),
+        ]);
+    }
+    let round_spec: Option<(usize, [usize; 4], [Option<usize>; 4])> = match cls {
+        0xCA => Some((185, [14, 15, 16, 17], [Some(18), Some(18), None, None])),
+        0xCB => Some((
+            153,
+            [13, 14, 15, 16],
+            [Some(17), Some(17), Some(17), Some(17)],
+        )),
+        0xCC => Some((
+            201,
+            [14, 15, 18, 19],
+            [Some(22), Some(22), Some(23), Some(23)],
+        )),
+        _ => None,
+    };
+    if let Some((length, angles, scales)) = round_spec {
+        if payload.len() != length {
+            return None;
+        }
+        let mut out = [0.0f64; 4];
+        for i in 0..4 {
+            let val = f64_le(payload, 1 + 8 * angles[i]);
+            let scale = match scales[i] {
+                Some(si) => f64_le(payload, 1 + 8 * si),
+                None => 1.0,
+            };
+            out[i] = val * scale;
+        }
+        return Some(out);
+    }
+    if cls == 0xE7 {
+        let mut found = [0.0f64; 4];
+        let mut at = 1usize;
+        for lane_idx in 0..2 {
+            if at + 20 > payload.len() {
+                return None;
+            }
+            let count = u32_le(payload, at + 12) as usize;
+            let last_off = at + 12 + 8 * count;
+            if count < 2 || last_off + 8 > payload.len() {
+                return None;
+            }
+            found[2 * lane_idx] = f64_le(payload, at + 20);
+            found[2 * lane_idx + 1] = f64_le(payload, last_off);
+            at += 20 + 12 * count;
+        }
+        return Some(found);
+    }
+    None
+}
+
+fn short_line(tail: &[u8], extent: Option<[f64; 4]>) -> Option<Vec<u8>> {
+    if tail.is_empty() {
+        return None;
+    }
+    let flags = tail[0];
+    let kind = flags & 3;
+    let n_doubles = tail.len() / 8;
+    let mut left: Vec<f64> = (0..n_doubles)
+        .rev()
+        .map(|i| f64_le(tail, 1 + 8 * i))
+        .collect();
+    if kind == 3 || ((flags & if kind == 0 { 4 } else { 0x1C }) != 0 && extent.is_none()) {
+        return None;
+    }
+    let ends = extent.unwrap_or([0.0; 4]);
+    if kind != 0 {
+        if (flags >> 5) != 0 {
+            return None;
+        }
+        let (across, along) = if kind == 1 {
+            ([ends[0], ends[1]], [ends[2], ends[3]])
+        } else {
+            ([ends[2], ends[3]], [ends[0], ends[1]])
+        };
+        let fixed = if flags & 16 != 0 {
+            across[0]
+        } else {
+            left.pop()?
+        };
+        let low = if flags & 4 != 0 {
+            along[0]
+        } else {
+            left.pop()?
+        };
+        let high = if flags & 8 != 0 {
+            along[1]
+        } else {
+            left.pop()?
+        };
+        return if left.is_empty() {
+            Some(pack_line(u16::from(kind), fixed, low, high))
+        } else {
+            None
+        };
+    }
+    let mut way: Option<(f64, f64)> = match flags >> 6 {
+        0 => None,
+        1 => Some((0.0, -1.0)),
+        2 => Some((-1.0, 0.0)),
+        _ => return None,
+    };
+    let (start, low, high): ([f64; 2], f64, f64) = if (flags & 4) != 0 {
+        let w = way?;
+        if !matches!(flags & 0x30, 0x10 | 0x20) {
+            return None;
+        }
+        let (along, across) = if w.0 != 0.0 {
+            ([ends[0], ends[1]], [ends[2], ends[3]])
+        } else {
+            ([ends[2], ends[3]], [ends[0], ends[1]])
+        };
+        let h = (along[1] - along[0]) / 2.0;
+        let l = -h;
+        let mut s = [
+            (along[0] + along[1]) / 2.0,
+            across[if flags & 32 != 0 { 1 } else { 0 }],
+        ];
+        if w.1 != 0.0 {
+            s.swap(0, 1);
+        }
+        (s, l, h)
+    } else {
+        if (flags & 0x30) != 0 {
+            return None;
+        }
+        let l = left.pop()?;
+        let h = if flags & 8 != 0 { -l } else { left.pop()? };
+        let s0 = left.pop()?;
+        let s1 = left.pop()?;
+        ([s0, s1], l, h)
+    };
+    let w = match way.take() {
+        Some(w) => w,
+        None => (left.pop()?, left.pop()?),
+    };
+    if !left.is_empty() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(48);
+    for v in [start[0], start[1], w.0, w.1, low, high] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    Some(out)
+}
+
+fn curve_limit(records: &OrderedRecords, place: u32, high: bool) -> Option<f64> {
+    let (cls, payload) = records.get(place)?;
+    if cls == CURVE {
+        let (forms, end) = e5_references(payload)?;
+        if forms.len() == 1 {
+            return curve_limit(records, forms[0], high);
+        }
+        if payload.len() < end + 19 {
+            return None;
+        }
+        return Some(f64_le(payload, end + 3 + if high { 8 } else { 0 }));
+    }
+    let at: isize = match cls {
+        0xA0 | 0x96 => -16,
+        0x97 => 32,
+        0x98 => 48,
+        _ => return None,
+    };
+    let (_, named_end) = e5_references(payload)?;
+    let begin = if at < 0 {
+        payload.len().checked_sub((-at) as usize)?
+    } else {
+        named_end + at as usize
+    };
+    if begin + 16 > payload.len() {
+        return None;
+    }
+    let mut value = f64_le(payload, begin + if high { 8 } else { 0 });
+    if cls == 0xA0 {
+        if named_end + 20 > payload.len() {
+            return None;
+        }
+        let base = i32_le(payload, named_end + 16);
+        let knot_off = (named_end as isize + 20 + 8 * base as isize) as usize;
+        if knot_off + 8 > payload.len() {
+            return None;
+        }
+        value -= f64_le(payload, knot_off);
+    }
+    Some(value)
+}
+
+fn short_parameter(records: &OrderedRecords, ids: &[u32], tail: &[u8]) -> Option<Vec<u8>> {
+    if !(2..=3).contains(&ids.len()) || tail.is_empty() {
+        return None;
+    }
+    let flags = tail[0];
+    let same = (flags >> 7) != 0;
+    let mut hows = Vec::with_capacity(ids.len());
+    hows.push((flags >> 4) & 7);
+    for i in 0..(ids.len() - 1) {
+        hows.push((flags >> (2 * (1 - i))) & 3);
+    }
+    if hows.iter().any(|&h| h > 2) || (same && hows[0] != 0) || (ids.len() == 2 && (flags & 3) != 0)
+    {
+        return None;
+    }
+    let given: Vec<usize> = hows
+        .iter()
+        .enumerate()
+        .filter(|&(i, &h)| h == 0 && !(i == 0 && same))
+        .map(|(i, _)| i)
+        .collect();
+    let expected_base = 1 + 8 * given.len();
+    if tail.len() < expected_base {
+        return None;
+    }
+    let marks = tail.len() - expected_base;
+    if marks > given.len() {
+        return None;
+    }
+    let marked: HashSet<usize> = if marks > 0 && marks < given.len() {
+        let mut order = given.clone();
+        order.sort_by_key(|&i| {
+            let cls = records.get(ids[i]).map(|(c, _)| c).unwrap_or(0);
+            usize::from(matches!(cls, 0x96..=0x98))
+        });
+        order.into_iter().take(marks).collect()
+    } else if marks > 0 {
+        given.iter().copied().collect()
+    } else {
+        HashSet::new()
+    };
+    let mut at = 1usize;
+    let mut values: Vec<(f64, i32)> = Vec::with_capacity(ids.len());
+    for (index, &how) in hows.iter().enumerate() {
+        if index == 0 && same {
+            values.push((0.0, BEFORE_MARK));
+        } else if how == 0 {
+            if at + 8 > tail.len() {
+                return None;
+            }
+            let value = f64_le(tail, at);
+            at += 8;
+            let mut mark = 1i32;
+            if marked.contains(&index) {
+                if at >= tail.len() || (tail[at] & 3) != 1 {
+                    return None;
+                }
+                mark = i32::from(tail[at] >> 2);
+                at += 1;
+            }
+            values.push((value, mark));
+        } else if index == 0 {
+            values.push(if how == 1 {
+                (0.0, AFTER_MARK)
+            } else {
+                (0.0, BEFORE_MARK)
+            });
+        } else {
+            let limit = curve_limit(records, ids[index], how == 1)?;
+            values.push((limit, 1));
+        }
+    }
+    if same {
+        values[0] = values[1];
+    }
+    let mut out = Vec::with_capacity(4 + 12 * ids.len());
+    out.extend_from_slice(&(ids.len() as u32).to_le_bytes());
+    for (v, m) in values {
+        out.extend_from_slice(&v.to_le_bytes());
+        out.extend_from_slice(&m.to_le_bytes());
+    }
+    Some(out)
+}
+
+fn place_on_curve(records: &OrderedRecords, record_id: u32) -> Option<(u32, (i32, f64))> {
+    let (cls, payload) = records.get(record_id)?;
+    if cls != PARAMETER {
+        return None;
+    }
+    let (refs, end) = e5_references(payload)?;
+    if refs.is_empty() || end + 16 > payload.len() {
+        return None;
+    }
+    let offset = f64_le(payload, end + 4);
+    let segment = i32_le(payload, end + 12);
+    Some((refs[0], (segment, offset)))
+}
+
+fn fix_edges(records: &mut OrderedRecords) {
+    let snapshot: Vec<u32> = records.order.clone();
+    for place in snapshot {
+        let Some((cls, payload)) = records.get(place) else {
+            continue;
+        };
+        if cls != EDGE {
+            continue;
+        }
+        let Some((refs, _)) = e5_references(payload) else {
+            continue;
+        };
+        if refs.len() != 4 && refs.len() != 5 {
+            continue;
+        }
+        let (curve_opt, mut start, mut stop, mut low, mut high) = if refs.len() == 5 {
+            (Some(refs[0]), refs[1], refs[2], refs[3], refs[4])
+        } else {
+            (None, refs[0], refs[1], refs[2], refs[3])
+        };
+        let end0 = place_on_curve(records, low);
+        let end1 = place_on_curve(records, high);
+        let (Some((c0, pos0)), Some((c1, pos1))) = (end0, end1) else {
+            if curve_opt.is_none() {
+                records.remove(place);
+            }
+            continue;
+        };
+        if c0 != c1 {
+            if curve_opt.is_none() {
+                records.remove(place);
+            }
+            continue;
+        }
+        let curve = curve_opt.unwrap_or(c0);
+        if pos0.0 > pos1.0 || (pos0.0 == pos1.0 && pos0.1 > pos1.1) {
+            std::mem::swap(&mut start, &mut stop);
+            std::mem::swap(&mut low, &mut high);
+        }
+        records.insert(place, EDGE, named(&[curve, start, stop, low, high]));
+    }
+}
+
+fn close_parameter(records: &mut OrderedRecords, place: u32, ids: &[u32]) {
+    let Some((cls, payload)) = records.get(place) else {
+        return;
+    };
+    if cls != PARAMETER || ids.is_empty() {
+        return;
+    }
+    let Some((_, named_end)) = e5_references(payload) else {
+        return;
+    };
+    let at = named_end + 4;
+    if at + 12 > payload.len() {
+        return;
+    }
+    let mark = i32_le(payload, at + 8);
+    if (mark == BEFORE_MARK || mark == AFTER_MARK)
+        && let Some(limit) = curve_limit(records, ids[0], mark == AFTER_MARK)
+    {
+        let mut updated = payload.to_vec();
+        updated[at..at + 8].copy_from_slice(&limit.to_le_bytes());
+        updated[at + 8..at + 12].copy_from_slice(&1i32.to_le_bytes());
+        records.insert(place, PARAMETER, updated);
+    }
+}
+
+fn read_framed_records(data: &[u8]) -> OrderedRecords {
+    let mut records = OrderedRecords::new();
+    let mut short: HashMap<u32, (Vec<u32>, Vec<u8>)> = HashMap::new();
+    let mut short_order: Vec<u32> = Vec::new();
+    let mut lines: Vec<u32> = Vec::new();
+    let mut base: i64 = 1;
+
+    for run in runs(data) {
+        let tokens: Vec<u32> = run.iter().map(|f| f.0).collect();
+        let unique_tokens: HashSet<u32> = tokens.iter().copied().collect();
+        let by_id = unique_tokens.len() == tokens.len();
+        let places: Vec<i64> = if by_id {
+            tokens.iter().map(|&t| i64::from(t)).collect()
+        } else {
+            let Some(p) = places_for_run(data, &run) else {
+                continue;
+            };
+            p
+        };
+        let min_place = *places.iter().min().unwrap_or(&0);
+        let max_place = *places.iter().max().unwrap_or(&0);
+        let shift = if by_id { 0 } else { base - min_place };
+        if !by_id {
+            base += max_place - min_place + 1;
+        }
+        for (&place, &(_token, record_class, start, end)) in places.iter().zip(run.iter()) {
+            let Some(e5_cls) = e5_class(record_class) else {
+                continue;
+            };
+            let payload = &data[start..end];
+            let (raw_ids, tail_at): (Vec<i64>, usize) = if by_id {
+                let Some((ids, at)) = e5_references(payload) else {
+                    continue;
+                };
+                (ids.into_iter().map(i64::from).collect(), at)
+            } else {
+                let Some((ids, at)) = pos_references(record_class, payload, place) else {
+                    continue;
+                };
+                (ids, at)
+            };
+            let mut ids = Vec::with_capacity(raw_ids.len());
+            let mut valid_ids = true;
+            for raw in raw_ids {
+                let shifted = raw + shift;
+                if shifted < 0 || shifted > i64::from(u32::MAX) {
+                    valid_ids = false;
+                    break;
+                }
+                ids.push(shifted as u32);
+            }
+            if !valid_ids {
+                continue;
+            }
+            let Ok(record_id) = u32::try_from(place + shift) else {
+                continue;
+            };
+            let tail = &payload[tail_at..];
+            if let Some(found) = translated(record_class, &ids, tail, by_id) {
+                records.insert(record_id, e5_cls, found);
+            } else if matches!(record_class, FRAMED_LINE | FRAMED_PARAMETER)
+                && tail_at < payload.len()
+            {
+                if !short.contains_key(&record_id) {
+                    short_order.push(record_id);
+                }
+                short.insert(record_id, (ids, tail.to_vec()));
+                if record_class == FRAMED_LINE {
+                    lines.push(record_id);
+                }
+            }
+        }
+    }
+
+    for place in lines {
+        if let Some((ids, tail)) = short.remove(&place)
+            && let Some(&surface) = ids.first()
+            && let Some(line) = short_line(&tail, surface_extent(&records, surface))
+        {
+            let mut payload = named(&[surface]);
+            payload.extend_from_slice(&line);
+            records.insert(place, 0x96, payload);
+        }
+    }
+    let mut remaining_params: Vec<(u32, Vec<u32>)> = Vec::new();
+    for place in short_order {
+        if let Some((ids, tail)) = short.get(&place) {
+            if let Some(param) = short_parameter(&records, ids, tail) {
+                let mut payload = named(ids);
+                payload.extend_from_slice(&param);
+                records.insert(place, PARAMETER, payload);
+            }
+            remaining_params.push((place, ids.clone()));
+        }
+    }
+    fix_edges(&mut records);
+    for (place, ids) in remaining_params {
+        close_parameter(&mut records, place, &ids);
+    }
+    records
+}
+
+// --- e5_planar adapter ------------------------------------------------------
+
+fn resolve_surface(records: &OrderedRecords, surface_id: u32) -> Option<u32> {
+    let mut current = surface_id;
+    let mut seen = HashSet::new();
+    for _ in 0..MAX_WRAPPER_HOPS {
+        let Some((cls_u16, payload)) = records.get(current) else {
+            return Some(current);
+        };
+        if !is_wrapper_surface((cls_u16 & 0xFF) as u8) {
+            return Some(current);
+        }
+        if !seen.insert(current) {
+            return None;
+        }
+        let (refs, _) = e5_references(payload)?;
+        current = *refs.first()?;
+    }
+    if let Some((cls_u16, _)) = records.get(current)
+        && is_wrapper_surface((cls_u16 & 0xFF) as u8)
+    {
+        return None;
+    }
+    Some(current)
+}
+
+fn adapt_records(records: &OrderedRecords) -> Vec<(u32, u8, Vec<u8>)> {
+    let mut adapted = Vec::with_capacity(records.order.len());
+    for &rid in &records.order {
+        let Some((cls_u16, payload_slice)) = records.get(rid) else {
+            continue;
+        };
+        let cls = (cls_u16 & 0xFF) as u8;
+        let mut payload = payload_slice.to_vec();
+        if cls == e5_planar::FACE || is_pcurve_class(cls) {
+            let Some((mut ids, tail_at)) = e5_references(payload_slice) else {
+                continue;
+            };
+            if ids.is_empty() {
+                continue;
+            }
+            let Some(resolved) = resolve_surface(records, ids[0]) else {
+                continue;
+            };
+            if resolved != ids[0] {
+                ids[0] = resolved;
+                let mut rebuilt = named(&ids);
+                rebuilt.extend_from_slice(&payload_slice[tail_at..]);
+                payload = rebuilt;
+            }
+        } else if cls == e5_planar::LOOP {
+            let Some((mut ids, tail_at)) = e5_references(payload_slice) else {
+                continue;
+            };
+            let mut tail = payload_slice[tail_at..].to_vec();
+            let expected_tail = if ids.len() % 2 == 1 {
+                let last = *ids.last().unwrap();
+                let Some(resolved) = resolve_surface(records, last) else {
+                    continue;
+                };
+                if resolved != last {
+                    *ids.last_mut().unwrap() = resolved;
+                }
+                let edges = (ids.len() - 1) / 2;
+                9 + 6 * edges
+            } else {
+                let edges = ids.len() / 2;
+                7 + 6 * edges
+            };
+            if tail.len() < expected_tail {
+                tail.resize(expected_tail, 0);
+            }
+            let mut rebuilt = named(&ids);
+            rebuilt.extend_from_slice(&tail);
+            payload = rebuilt;
+        } else if cls == e5_planar::EDGE_USE {
+            let Some((_, tail_at)) = e5_references(payload_slice) else {
+                continue;
+            };
+            if tail_at == payload_slice.len() {
+                payload.push(0x21);
+            }
+        }
+        adapted.push((rid, cls, payload));
+    }
+    adapted
+}
+
+/// Return a mesh for one fully resolved length-framed ``CATPrtCont`` solid.
+pub(crate) fn decode(data: &[u8]) -> Option<PlanarBodyMesh> {
+    let records = read_framed_records(data);
+    if records.order.is_empty() {
+        return None;
+    }
+    let adapted = adapt_records(&records);
+    e5_planar::decode_records(&Records {
+        order: adapted.iter().map(|r| r.0).collect(),
+        map: adapted
+            .iter()
+            .map(|(id, cls, payload)| (*id, (*cls, payload.as_slice())))
+            .collect(),
+    })
+}

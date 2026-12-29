@@ -30,10 +30,14 @@ class Repo:
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         return subprocess.run(["git", *identity, *args], cwd=self.path, capture_output=True, text=True, env=env)
 
-    def commit(self, files: dict[str, str]) -> subprocess.CompletedProcess[str]:
-        for name, text in files.items():
-            (self.path / name).parent.mkdir(parents=True, exist_ok=True)
-            (self.path / name).write_text(text, encoding="utf-8")
+    def commit(self, files: dict[str, str | bytes]) -> subprocess.CompletedProcess[str]:
+        for name, content in files.items():
+            target = self.path / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if isinstance(content, bytes):
+                target.write_bytes(content)
+            else:
+                target.write_text(content, encoding="utf-8")
         self.git("add", "-A")
         return self.git("commit", "-q", "-m", "x")
 
@@ -117,3 +121,74 @@ def test_a_missing_environment_fails_instead_of_skipping(repo: Repo) -> None:
     assert repo.commit({"README.md": "x\n"}).returncode == 0
     done = repo.commit({"src/a.py": "x = 1\n"})
     assert done.returncode != 0 and "no .venv with ruff" in done.stderr
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "part.CATPart",
+        "asm.CATProduct",
+        "surf.CatShape",
+        "dwg.CATDrawing",
+        "mesh.CGR",
+        "legacy.Model",
+    ],
+)
+def test_catia_binary_suffixes_are_blocked(repo: Repo, name: str) -> None:
+    done = repo.commit({name: b"not even catia bytes"})
+    assert done.returncode != 0
+    assert "[binary guard]" in done.stderr and name in done.stderr
+
+
+def test_renamed_catia_magic_blob_is_blocked(repo: Repo) -> None:
+    done = repo.commit({"data/disguised.bin": b"V5_CFV2\x00rest of payload"})
+    assert done.returncode != 0
+    assert "[binary guard]" in done.stderr and "data/disguised.bin" in done.stderr
+
+
+@pytest.mark.parametrize(
+    ("staged", "on_disk", "commits"),
+    [
+        (b"V5_CFV2\x00staged", b"clean text\n", False),
+        (b"clean text\n", b"V5_CFV2\x00working tree", True),
+    ],
+)
+def test_binary_guard_reads_what_is_staged(repo: Repo, staged: bytes, on_disk: bytes, commits: bool) -> None:
+    target = repo.path / "blob.bin"
+    target.write_bytes(staged)
+    repo.git("add", "blob.bin")
+    target.write_bytes(on_disk)
+    done = repo.git("commit", "-q", "-m", "x")
+    assert (done.returncode == 0) == commits
+    if not commits:
+        assert "[binary guard]" in done.stderr
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"fixture.CATPart": b"placeholder"},
+        {"renamed.dat": b"V5_CFV2\x00payload"},
+    ],
+)
+def test_catia_binary_is_blocked_without_venv(repo: Repo, files: dict[str, bytes]) -> None:
+    shutil.rmtree(repo.path / ".venv")
+    done = repo.commit(files)
+    assert done.returncode != 0
+    assert "[binary guard]" in done.stderr
+    assert "no .venv with ruff" not in done.stderr
+
+
+@pytest.mark.parametrize(
+    ("header", "commits"),
+    [
+        (b"CLEANHDR", True),
+        (b"V5_CFV2\x00", False),
+    ],
+)
+def test_binary_guard_handles_large_staged_blobs(repo: Repo, header: bytes, commits: bool) -> None:
+    payload = header + b"\x00" * (256 * 1024)
+    done = repo.commit({"large.bin": payload})
+    assert (done.returncode == 0) == commits
+    if not commits:
+        assert "[binary guard]" in done.stderr
