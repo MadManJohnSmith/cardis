@@ -134,6 +134,18 @@
     [/^Origin axes$/, "Ejes de origen"],
     [/^(\d[\d,]*) of (\d[\d,]*)$/, "$1 de $2"],
     [/^You can report it on GitHub with the error name above; the file itself is not needed\.$/, "Puedes reportarlo en GitHub con el nombre del error de arriba; no hace falta compartir el archivo."],
+    [/^Fetching remote model…$/, "Descargando el modelo remoto…"],
+    [/^Fetching (\d+) remote files…$/, "Descargando $1 archivos remotos…"],
+    [/^Fetching remote file (\d+)\/(\d+)…$/, "Descargando archivo remoto $1/$2…"],
+    [/^Failed to load remote model$/, "No se pudo cargar el modelo remoto"],
+    [/^Please enter at least one HTTPS URL\.$/, "Ingresa al menos una URL HTTPS."],
+    [/^Direct link copied\.$/, "Enlace directo copiado."],
+    [/^Embed snippet copied\.$/, "Código iframe copiado."],
+    [/^Select and copy the text above\.$/, "Selecciona y copia el texto de arriba."],
+    [/^Only https:\/\/ URLs are allowed for remote models .*$/, "Solo se permiten URLs https:// para modelos remotos (o http://localhost y http://127.0.0.1 para desarrollo local)."],
+    [/^Check that the URL is spelled correctly and publicly reachable without authentication\.$/, "Revisa que la URL esté bien escrita y sea accesible públicamente sin autenticación."],
+    [/^The remote download exceeded the browser safety limit .*$/, "La descarga remota superó el límite de seguridad del navegador (128 MiB por archivo, 512 MiB en total). Descarga los archivos y ábrelos desde tu equipo."],
+    [/^The hosting server blocked cross-origin browser requests \(CORS\)\. .*$/, "El servidor remoto bloqueó la petición del navegador por CORS. Configura Access-Control-Allow-Origin en el servidor o descarga el archivo y suéltalo aquí."],
   ];
   var ATTRS = ["aria-label", "title"];
   function tr(text) {
@@ -165,7 +177,7 @@
     trAttrs(node);
     for (var c = node.firstChild; c; c = c.nextSibling) walk(c);
   }
-  var root = document.querySelector(".viewer-grid") || document.body;
+  var root = document.getElementById("main") || document.querySelector(".viewer-grid") || document.body;
   walk(root);
   new MutationObserver(function (list) {
     list.forEach(function (m) {
