@@ -7,7 +7,8 @@ import sys
 from pathlib import Path
 
 from catpart.brep.exact_types import ExactStepExport, FaceGroup
-from catpart.brep.shell_closure import _components, _signed_volume, close_shells
+from catpart.brep.shell_closure import _components, close_shells
+from catpart.geometry.mesh import signed_volume
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TRIAGE_DIR = REPO_ROOT / "scripts" / "triage"
@@ -81,7 +82,7 @@ def test_outer_capped_housing_with_preclosed_inner_pin_reports_wall_as_solid_zer
     flat = [t for g in res.face_groups for t in g.triangles]
     solids = [[flat[i] for i in member] for member in _components([(0, t) for t in flat])]
     assert len(solids) == 2
-    volumes = [_signed_volume(res.vertices, s) for s in solids]
+    volumes = [signed_volume(res.vertices, s) for s in solids]
     pairs = mod.nested_pairs_mesh(res.vertices, solids, volumes)
     assert len(pairs) == 1
     small_idx, large_idx, share = pairs[0]

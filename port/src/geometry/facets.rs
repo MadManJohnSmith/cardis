@@ -470,10 +470,10 @@ pub fn scan_facets(data: &[u8], body_lo: usize, body_hi: usize, clean_store: boo
             }
             Some(rec) => {
                 consumed.push(o);
-                i = match hdrs.iter().position(|&h| h >= rec.end) {
-                    Some(position) => position,
-                    None => hdrs.len(),
-                };
+                i += 1;
+                while i < hdrs.len() && hdrs[i] < rec.end {
+                    i += 1;
+                }
                 records.push(rec);
             }
         }
@@ -1230,5 +1230,86 @@ mod tests {
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x3F,
         ];
         assert!(parse_facet_record(&body, 0, body.len(), body.len(), 1).is_none());
+    }
+
+    #[test]
+    fn scan_facets_monotonic_advance_handles_gaps_and_body_end() {
+        // Interleaved accepted records, unparseable gap candidates, and
+        // trailing records ending either at body_hi or before body_hi.
+        let r1 = facet_record(0x42, None, &[300, 258, 260], 2);
+        let bad = [0x01u8, 0x44, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F]; // n > MAX_REFS
+        let r2 = facet_record(0x42, None, &[301, 259, 261, 263], 2);
+        let gap = [0xAAu8; 6];
+        let r3 = facet_record(0x42, None, &[302, 260, 262], 2);
+
+        let mut at_end = Vec::new();
+        let o1 = at_end.len();
+        at_end.extend_from_slice(&r1);
+        at_end.extend_from_slice(&bad);
+        let o2 = at_end.len();
+        at_end.extend_from_slice(&r2);
+        at_end.extend_from_slice(&gap);
+        at_end.extend_from_slice(&bad);
+        let o3 = at_end.len();
+        at_end.extend_from_slice(&r3);
+
+        for clean_store in [false, true] {
+            let scan = scan_facets(&at_end, 0, at_end.len(), clean_store);
+            assert_eq!(scan.candidates, 5);
+            assert_eq!(scan.unresolved_candidates, 2);
+            assert_eq!(scan.records.len(), 3);
+            assert_eq!(scan.records[0].offset, o1);
+            assert_eq!(scan.records[0].end, o1 + r1.len());
+            assert_eq!(scan.records[1].offset, o2);
+            assert_eq!(scan.records[1].width, if clean_store { 2 } else { 1 });
+            assert_eq!(scan.records[2].offset, o3);
+            assert_eq!(scan.records[2].end, at_end.len());
+        }
+
+        // Trailing gap after the final accepted record: ends before body_hi.
+        let mut before_end = at_end.clone();
+        before_end.extend_from_slice(&gap);
+        for clean_store in [false, true] {
+            let scan = scan_facets(&before_end, 0, before_end.len(), clean_store);
+            assert_eq!(scan.candidates, 5);
+            assert_eq!(scan.unresolved_candidates, 2);
+            assert_eq!(scan.records.len(), 3);
+            assert_eq!(scan.records[2].offset, o3);
+            assert!(scan.records[2].end < before_end.len());
+        }
+    }
+
+    #[test]
+    fn scan_facets_scales_linearly_with_header_count() {
+        use std::time::Instant;
+
+        let unit = facet_record(0x42, None, &[0x0100, 0x0102, 0x0104], 2);
+        let build = |h: usize| -> Vec<u8> {
+            let mut buf = Vec::with_capacity(unit.len() * h);
+            for _ in 0..h {
+                buf.extend_from_slice(&unit);
+            }
+            buf
+        };
+        let small = build(1000);
+        let large = build(4000);
+        let measure = |buf: &[u8]| -> f64 {
+            let mut times = [0.0f64; 3];
+            for slot in &mut times {
+                let t0 = Instant::now();
+                let scan = scan_facets(buf, 0, buf.len(), false);
+                assert_eq!(scan.records.len(), buf.len() / unit.len());
+                *slot = t0.elapsed().as_secs_f64();
+            }
+            times.sort_by(|a, b| a.total_cmp(b));
+            times[1]
+        };
+        let t_small = measure(&small);
+        let t_large = measure(&large);
+        let ratio = t_large / t_small.max(1e-9);
+        assert!(
+            ratio < 9.0,
+            "expected near-linear scaling for 4x header count (1000 -> 4000), got {ratio:.2}x ({t_small:.6}s -> {t_large:.6}s)"
+        );
     }
 }
