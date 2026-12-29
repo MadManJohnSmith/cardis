@@ -589,11 +589,8 @@ fn f32_widen(data: &[u8], pos: usize) -> f64 {
 /// 2026-11-11); real tessellation coordinates reach ~1e-15 around
 /// zero and junk detection falls to the walk-exact / pool / in-bounds
 /// checks.
-// ``v == v`` is the twin's NaN test verbatim — the "equal operands"
-// are the law, not a slip.
-#[allow(clippy::eq_op)]
-fn nice(v: f64) -> bool {
-    v == v && v.abs() < 1e9
+pub(crate) fn nice(v: f64) -> bool {
+    v.is_finite() && v.abs() < 1e9
 }
 
 /// The twin's ``read_count`` (P1g): one byte, ``ff`` escapes to u32le.
@@ -915,57 +912,103 @@ pub fn decode_node_points(
 /// on strips, G3 F7) are skipped and counted. ``idxs`` are
 /// written-point ranks (indices into ``points``, the exported vertex
 /// list).
-/// Like :fn:`loop_triangles`, separating file-authored repeated-vertex
-/// triangles (two equal vertex indices) from zero-area triangles with
-/// distinct vertex indices. Returns ``(triangles, degenerate, repeated_vertex)``.
-fn loop_triangles_classified(
-    mk: u8,
+///
+/// Shared strip/fan loop walker used by :fn:`triangulate_loop`,
+/// :fn:`loop_triangles_classified`, :fn:`loop_triangles`, and
+/// :fn:`loop_triangles_split`. When ``degenerate_out`` is ``Some``,
+/// every skipped triple (repeated-vertex or zero-area, with the strip
+/// odd-window winding flip applied) is appended to it in loop order.
+fn walk_loop_triangles(
+    is_fan: bool,
     idxs: &[u32],
     points: &[(f64, f64, f64)],
+    mut degenerate_out: Option<&mut Vec<(u32, u32, u32)>>,
 ) -> (Vec<(u32, u32, u32)>, u32, u32) {
-    let lp: Vec<(f64, f64, f64)> = idxs.iter().map(|&i| points[i as usize]).collect();
     let mut triangles = Vec::new();
     let mut degenerate = 0u32;
     let mut repeated_vertex = 0u32;
-    if mk == 0x4C {
-        for t in 1..idxs.len().saturating_sub(1) {
-            let (i0, i1, i2) = (idxs[0], idxs[t], idxs[t + 1]);
+    if idxs.len() < 3 {
+        return (triangles, degenerate, repeated_vertex);
+    }
+    if is_fan {
+        let i0 = idxs[0];
+        let a = points[i0 as usize];
+        for t in 1..idxs.len() - 1 {
+            let (i1, i2) = (idxs[t], idxs[t + 1]);
+            let tri = (i0, i1, i2);
             if i0 == i1 || i1 == i2 || i0 == i2 {
                 repeated_vertex += 1;
+                if let Some(degen) = degenerate_out.as_deref_mut() {
+                    degen.push(tri);
+                }
                 continue;
             }
-            let (a, b, c) = (lp[0], lp[t], lp[t + 1]);
+            let (b, c) = (points[i1 as usize], points[i2 as usize]);
             if a == b || b == c || a == c {
                 degenerate += 1;
+                if let Some(degen) = degenerate_out.as_deref_mut() {
+                    degen.push(tri);
+                }
                 continue;
             }
-            triangles.push((i0, i1, i2));
+            triangles.push(tri);
         }
     } else {
-        for t in 0..idxs.len().saturating_sub(2) {
+        for t in 0..idxs.len() - 2 {
+            // Classify the window in loop order, exactly as the Python
+            // reference does: the exact-zero cross product is not
+            // permutation invariant in floating point, so the odd-window
+            // winding flip must apply to the EMITTED triple only, after
+            // the degeneracy predicate (AUD-01).
             let (i0, i1, i2) = (idxs[t], idxs[t + 1], idxs[t + 2]);
-            if i0 == i1 || i1 == i2 || i0 == i2 {
-                repeated_vertex += 1;
-                continue;
-            }
-            let (a, b, c) = (lp[t], lp[t + 1], lp[t + 2]);
-            if a == b || b == c || a == c {
-                degenerate += 1;
-                continue;
-            }
-            if cross_zero(a, b, c) {
-                degenerate += 1;
-                continue;
-            }
             let tri = if t % 2 == 1 {
                 (i2, i1, i0)
             } else {
                 (i0, i1, i2)
             };
+            if i0 == i1 || i1 == i2 || i0 == i2 {
+                repeated_vertex += 1;
+                if let Some(degen) = degenerate_out.as_deref_mut() {
+                    degen.push(tri);
+                }
+                continue;
+            }
+            let (a, b, c) = (
+                points[i0 as usize],
+                points[i1 as usize],
+                points[i2 as usize],
+            );
+            if a == b || b == c || a == c || cross_zero(a, b, c) {
+                degenerate += 1;
+                if let Some(degen) = degenerate_out.as_deref_mut() {
+                    degen.push(tri);
+                }
+                continue;
+            }
             triangles.push(tri);
         }
     }
     (triangles, degenerate, repeated_vertex)
+}
+
+/// Triangulate one strip (``is_fan == false``) or fan (``is_fan == true``)
+/// loop, separating file-authored repeated-vertex triangles (two equal vertex
+/// indices) from zero-area triangles with distinct vertex indices.
+/// Returns ``(triangles, degenerate, repeated_vertex)``.
+pub(crate) fn triangulate_loop(
+    is_fan: bool,
+    idxs: &[u32],
+    points: &[(f64, f64, f64)],
+) -> (Vec<(u32, u32, u32)>, u32, u32) {
+    walk_loop_triangles(is_fan, idxs, points, None)
+}
+
+fn loop_triangles_classified(
+    mk: u8,
+    idxs: &[u32],
+    points: &[(f64, f64, f64)],
+) -> (Vec<(u32, u32, u32)>, u32, u32) {
+    triangulate_loop(mk == 0x4C, idxs, points)
 }
 
 fn loop_triangles(mk: u8, idxs: &[u32], points: &[(f64, f64, f64)]) -> (Vec<(u32, u32, u32)>, u32) {
@@ -984,40 +1027,15 @@ fn loop_triangles(mk: u8, idxs: &[u32], points: &[(f64, f64, f64)]) -> (Vec<(u32
 type LoopSplit = (Vec<(u32, u32, u32)>, u32, Vec<(u32, u32, u32)>);
 
 fn loop_triangles_split(mk: u8, idxs: &[u32], points: &[(f64, f64, f64)]) -> LoopSplit {
-    let lp: Vec<(f64, f64, f64)> = idxs.iter().map(|&i| points[i as usize]).collect();
-    let mut real = Vec::new();
     let mut degen = Vec::new();
-    if mk == 0x4C {
-        for t in 1..idxs.len().saturating_sub(1) {
-            let tri = (idxs[0], idxs[t], idxs[t + 1]);
-            let (a, b, c) = (lp[0], lp[t], lp[t + 1]);
-            if a == b || b == c || a == c {
-                degen.push(tri);
-                continue;
-            }
-            real.push(tri);
-        }
-    } else {
-        for t in 0..idxs.len().saturating_sub(2) {
-            let mut tri = (idxs[t], idxs[t + 1], idxs[t + 2]);
-            if t % 2 == 1 {
-                tri = (tri.2, tri.1, tri.0);
-            }
-            let (a, b, c) = (lp[t], lp[t + 1], lp[t + 2]);
-            if a == b || b == c || a == c || cross_zero(a, b, c) {
-                degen.push(tri);
-                continue;
-            }
-            real.push(tri);
-        }
-    }
+    let (real, _, _) = walk_loop_triangles(mk == 0x4C, idxs, points, Some(&mut degen));
     (real, degen.len() as u32, degen)
 }
 
 /// The twin's ``_cross_zero``: the cross product is EXACTLY the zero
 /// triple (``-0.0 == 0.0`` is true, as in the twin's tuple equality —
 /// the V2 numeric-contract probe kept that tie order).
-fn cross_zero(a: (f64, f64, f64), b: (f64, f64, f64), c: (f64, f64, f64)) -> bool {
+pub(crate) fn cross_zero(a: (f64, f64, f64), b: (f64, f64, f64), c: (f64, f64, f64)) -> bool {
     let ab = (b.0 - a.0, b.1 - a.1, b.2 - a.2);
     let ac = (c.0 - a.0, c.1 - a.1, c.2 - a.2);
     let cx = ab.1 * ac.2 - ab.2 * ac.1;
@@ -2794,10 +2812,6 @@ struct TokenNode {
     phi: usize,
     /// The declared element count.
     elem: u32,
-    /// The declared edge-ref bound (unused by the laws, kept for
-    /// fidelity with the twin's tuple).
-    #[allow(dead_code)]
-    edge_bound: u32,
 }
 
 fn scan_token_nodes(data: &[u8], lo: usize, hi: usize) -> Vec<TokenNode> {
@@ -2818,7 +2832,7 @@ fn scan_token_nodes(data: &[u8], lo: usize, hi: usize) -> Vec<TokenNode> {
             // BOTH reads — an unreadable count skips the node.
             let first = read_count_checked(payload, p);
             let second = first.and_then(|(_, p2)| read_count_checked(payload, p2));
-            if let (Some((c1, _)), Some((c2, _))) = (first, second)
+            if let (Some((c1, _)), Some(_)) = (first, second)
                 && 0 < c1
                 && c1 <= MAX_ELEMENT_COUNT
             {
@@ -2827,7 +2841,6 @@ fn scan_token_nodes(data: &[u8], lo: usize, hi: usize) -> Vec<TokenNode> {
                     plo,
                     phi,
                     elem: c1,
-                    edge_bound: c2,
                 });
             }
         }
@@ -5210,7 +5223,7 @@ fn token_counts_end(payload: &[u8]) -> Option<usize> {
 }
 
 /// One walk-exact zero-block extent candidate — the twin's
-/// ``_table_decode_extents`` result tuples ``(e, elements, skips,
+/// ``_table_decode_extents`` result tuples ``(e, elements,
 /// region_end_rel, write_count)``.
 struct TableExtent {
     /// The extent (the number of zero groups the table starts after).
@@ -5218,9 +5231,6 @@ struct TableExtent {
     extent: usize,
     /// The decoded element space.
     elements: Vec<Element>,
-    /// The skip-slot count.
-    #[allow(dead_code)]
-    skips: u32,
     /// The payload-relative region end.
     region_end_rel: usize,
     /// The declared write count.
@@ -5268,7 +5278,7 @@ fn table_decode_extents(
     let mut results: Vec<TableExtent> = Vec::new();
     for e in 1..=ext {
         let table_start = counts_end + 4 * e;
-        let Some((elements, skips, region_end_rel, write_count)) =
+        let Some((elements, region_end_rel, write_count)) =
             walk_table_region(payload, table_start, element_count)
         else {
             continue;
@@ -5276,7 +5286,6 @@ fn table_decode_extents(
         results.push(TableExtent {
             extent: e,
             elements,
-            skips,
             region_end_rel,
             write_count,
         });
@@ -5291,14 +5300,14 @@ fn table_decode_extents(
 /// One exact 2-bit-table walk: the shared gate of the extent law and the
 /// attribute-header recovery (the twin of :fn:`_walk_table_region`).
 ///
-/// Returns ``(elements, skips, region_end_rel, write_count)`` when the
+/// Returns ``(elements, region_end_rel, write_count)`` when the
 /// walk consumes exactly the declared region and every coordinate is
 /// finite and plausible, else ``None``.
 fn walk_table_region(
     payload: &[u8],
     table_start: usize,
     element_count: u32,
-) -> Option<(Vec<Element>, u32, usize, u32)> {
+) -> Option<(Vec<Element>, usize, u32)> {
     let table_len = (element_count as usize).div_ceil(4);
     if table_start + table_len >= payload.len() {
         return None;
@@ -5313,7 +5322,6 @@ fn walk_table_region(
     }
     let mut pos = region_start;
     let mut elements: Vec<Element> = Vec::with_capacity(element_count as usize);
-    let mut skips = 0u32;
     // the initial LCP state is the origin (P1i)
     #[allow(unused_assignments)]
     let (mut x, mut y, mut z) = (0.0f64, 0.0f64, 0.0f64);
@@ -5321,7 +5329,6 @@ fn walk_table_region(
         let v = (payload[table_start + i / 4] >> (2 * (i % 4))) & 3;
         let shape = SHAPES[v as usize];
         if shape == 0 {
-            skips += 1;
             elements.push((v, None));
             continue;
         }
@@ -5358,7 +5365,7 @@ fn walk_table_region(
     if pos != region_end {
         return None;
     }
-    Some((elements, skips, region_end, write_count))
+    Some((elements, region_end, write_count))
 }
 
 /// The dyn-30 single-rep layout recoveries on one payload, in order (the
@@ -5404,7 +5411,7 @@ fn attribute_table_decode(
     if table_start >= payload.len() || payload[table_start - 1] != 0 {
         return None;
     }
-    let (elements, _skips, region_end, write_count) =
+    let (elements, region_end, write_count) =
         walk_table_region(payload, table_start, element_count)?;
     let points: Vec<(f64, f64, f64)> = elements.iter().filter_map(|e| e.1).collect();
     if !poolv.is_empty() && !region_absorbs(&points, poolv) {
@@ -6174,6 +6181,10 @@ mod tests {
     use super::*;
     use crate::geometry::store::{CONTAINER_STDCONT, ORIGIN_KIND_HEADER, TAIL_LAW_SHIPPED};
 
+    type QuadFaceSpec = (u8, (f64, f64, f64), [u32; 4]);
+    type OptQuadFaceSpec = (u8, Option<(f64, f64, f64)>, [u32; 4]);
+    type OptFaceSpec = (u8, Option<(f64, f64, f64)>, Vec<u32>);
+
     /// The twin's ``_nice`` constants, verbatim.
     #[test]
     fn nice_predicate_is_the_twin_expression() {
@@ -6401,7 +6412,7 @@ mod tests {
             &elements,
             &points,
             &written_rank,
-            &[coplanar.clone()],
+            std::slice::from_ref(&coplanar),
             &mut base,
         );
         assert_eq!(pin.loops, 0);
@@ -6975,8 +6986,8 @@ mod tests {
         let mut body = extended_record(0x4F, 2, 0, 1, &[4], up, &refs);
         body.extend(&colours);
         let mut flat = many[..900].to_vec();
-        for i in 0..900 {
-            flat[i].1 = Some(((i % 30) as f64, (i / 30) as f64, 0.0));
+        for (i, elem) in flat.iter_mut().enumerate().take(900) {
+            elem.1 = Some(((i % 30) as f64, (i / 30) as f64, 0.0));
         }
         assert_eq!(read(&body, &flat).len(), 1);
         flat[0].1 = None;
@@ -7448,7 +7459,7 @@ mod tests {
             (0.0, 60.0, -10.0),
         ];
         let elements: Vec<Element> = points.iter().map(|&p| (0, Some(p))).collect();
-        let faces: [(u8, (f64, f64, f64), [u32; 4]); 6] = [
+        let faces: [QuadFaceSpec; 6] = [
             (0x4A, (0.0, 0.0, -1.0), [6, 0, 9, 3]),
             (0x4A, (0.0, 1.0, 0.0), [11, 9, 5, 3]),
             (0x4A, (0.0, 0.0, 1.0), [2, 8, 5, 11]),
@@ -7534,7 +7545,7 @@ mod tests {
             normal: None,
             width: 2,
         };
-        let tri = triangulate(&elements, &[], &[rec.clone()], None, false);
+        let tri = triangulate(&elements, &[], std::slice::from_ref(&rec), None, false);
         // 1 soup + 1 strip (3 refs) + 2 fan triangles (4 refs)
         assert_eq!(tri.triangles.len(), 4);
         assert_eq!(tri.degenerate, 0);
@@ -7845,7 +7856,7 @@ mod tests {
         body.extend(mr_p1g(elements.len()));
         body.extend_from_slice(&[0x00; 4]);
         let n = elements.len();
-        let mut table = vec![0u8; (n + 3) / 4];
+        let mut table = vec![0u8; n.div_ceil(4)];
         for (i, (slot, _pt)) in elements.iter().enumerate() {
             table[i / 4] |= slot << (2 * (i % 4));
         }
@@ -7900,10 +7911,7 @@ mod tests {
         rec
     }
 
-    fn mr_body(
-        rep0: &[(u8, Option<(f64, f64, f64)>, [u32; 4])],
-        rep1: &[(u8, Option<(f64, f64, f64)>, Vec<u32>)],
-    ) -> Vec<u8> {
+    fn mr_body(rep0: &[OptQuadFaceSpec], rep1: &[OptFaceSpec]) -> Vec<u8> {
         let mut body = Vec::new();
         body.extend_from_slice(NODE_MAGIC);
         body.extend(mr_node_payload(&mr_elements(&MR_POINTS)));
@@ -7940,14 +7948,14 @@ mod tests {
         // the box's five quads (the z+ face dropped: an open shell) —
         // rep 0 as written, rep 1 with the OTHER diagonal (strips swap
         // to (b, a, d, c), fans rotate to (b, c, d, a)).
-        let rep0: Vec<(u8, Option<(f64, f64, f64)>, [u32; 4])> = vec![
+        let rep0: Vec<OptQuadFaceSpec> = vec![
             (0x4A, Some((0.0, 0.0, -1.0)), [6, 0, 9, 3]),
             (0x4A, Some((0.0, 1.0, 0.0)), [11, 9, 5, 3]),
             (0x4A, Some((0.0, -1.0, 0.0)), [6, 8, 0, 2]),
             (0x4C, Some((-1.0, 0.0, 0.0)), [0, 2, 5, 3]),
             (0x4C, Some((1.0, 0.0, 0.0)), [6, 9, 11, 8]),
         ];
-        let rep1: Vec<(u8, Option<(f64, f64, f64)>, Vec<u32>)> = vec![
+        let rep1: Vec<OptFaceSpec> = vec![
             (0x4A, Some((0.0, 0.0, -1.0)), vec![0, 6, 3, 9]),
             (0x4A, Some((0.0, 1.0, 0.0)), vec![9, 11, 3, 5]),
             (0x4A, Some((0.0, -1.0, 0.0)), vec![8, 6, 2, 0]),
@@ -7980,14 +7988,14 @@ mod tests {
         // — its own reading is not manifold, the merged mesh is not
         // adopted, and the single-rep emission is kept with the gap
         // named.
-        let rep0: Vec<(u8, Option<(f64, f64, f64)>, [u32; 4])> = vec![
+        let rep0: Vec<OptQuadFaceSpec> = vec![
             (0x4A, Some((0.0, 0.0, -1.0)), [6, 0, 9, 3]),
             (0x4A, Some((0.0, 1.0, 0.0)), [11, 9, 5, 3]),
             (0x4A, Some((0.0, -1.0, 0.0)), [6, 8, 0, 2]),
             (0x4C, Some((-1.0, 0.0, 0.0)), [0, 2, 5, 3]),
             (0x4C, Some((1.0, 0.0, 0.0)), [6, 9, 11, 8]),
         ];
-        let mut rep1: Vec<(u8, Option<(f64, f64, f64)>, Vec<u32>)> = vec![
+        let mut rep1: Vec<OptFaceSpec> = vec![
             (0x4A, Some((0.0, 0.0, -1.0)), vec![0, 6, 3, 9]),
             (0x4A, Some((0.0, 1.0, 0.0)), vec![9, 11, 3, 5]),
             (0x4A, Some((0.0, -1.0, 0.0)), vec![8, 6, 2, 0]),
@@ -8073,14 +8081,14 @@ mod tests {
         // spaces) is adopted manifold + degenerate-free.  The
         // LS-Valv-75 law: the head records are the failing nodes'
         // own surface, not rep 0's.
-        let rep0: Vec<(u8, Option<(f64, f64, f64)>, [u32; 4])> = vec![
+        let rep0: Vec<OptQuadFaceSpec> = vec![
             (0x4A, Some((0.0, 0.0, -1.0)), [6, 0, 9, 3]),
             (0x4A, Some((0.0, 1.0, 0.0)), [11, 9, 5, 3]),
             (0x4A, Some((0.0, -1.0, 0.0)), [6, 8, 0, 2]),
             (0x4C, Some((-1.0, 0.0, 0.0)), [0, 2, 5, 3]),
             (0x4C, Some((1.0, 0.0, 0.0)), [6, 9, 11, 8]),
         ];
-        let cont_recs: Vec<(u8, Option<(f64, f64, f64)>, Vec<u32>)> = vec![
+        let cont_recs: Vec<OptFaceSpec> = vec![
             (0x4A, Some((0.0, 0.0, -1.0)), vec![0, 6, 3, 9]),
             (0x4A, Some((0.0, 1.0, 0.0)), vec![9, 11, 3, 5]),
             (0x4A, Some((0.0, -1.0, 0.0)), vec![8, 6, 2, 0]),
@@ -8126,14 +8134,14 @@ mod tests {
 
     #[test]
     fn multiregion_extent_recovery_adopts_leading_zero_table() {
-        let rep0: Vec<(u8, Option<(f64, f64, f64)>, [u32; 4])> = vec![
+        let rep0: Vec<OptQuadFaceSpec> = vec![
             (0x4A, Some((0.0, 0.0, -1.0)), [6, 0, 9, 3]),
             (0x4A, Some((0.0, 1.0, 0.0)), [11, 9, 5, 3]),
             (0x4A, Some((0.0, -1.0, 0.0)), [6, 8, 0, 2]),
             (0x4C, Some((-1.0, 0.0, 0.0)), [0, 2, 5, 3]),
             (0x4C, Some((1.0, 0.0, 0.0)), [6, 9, 11, 8]),
         ];
-        let rep1: Vec<(u8, Option<(f64, f64, f64)>, Vec<u32>)> = vec![
+        let rep1: Vec<OptFaceSpec> = vec![
             (
                 0x4A,
                 Some((0.0, 0.0, -1.0)),
@@ -8289,7 +8297,7 @@ mod tests {
     /// beyond the surplus stays fail-closed (2 > 1).
     #[test]
     fn mixedwrite_forced_surplus_waiver_and_bounds() {
-        let faces: [(u8, (f64, f64, f64), [u32; 4]); 6] = [
+        let faces: [QuadFaceSpec; 6] = [
             (0x4A, (0.0, 0.0, -1.0), [6, 0, 9, 3]),
             (0x4A, (0.0, 1.0, 0.0), [11, 9, 5, 3]),
             (0x4A, (0.0, 0.0, 1.0), [2, 8, 5, 11]),
