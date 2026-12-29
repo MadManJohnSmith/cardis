@@ -39,7 +39,7 @@
 //! crate docs in ``../lib.rs`` for the full policy.
 #![allow(clippy::suboptimal_flops)]
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::mesh;
 use super::store;
@@ -849,46 +849,85 @@ pub fn knot_vector(distinct: &[f64], degree: usize) -> Vec<f64> {
     out
 }
 
-/// All ``count`` degree-``degree`` basis values at ``t`` (Cox-de Boor).
-pub fn basis_values(t: f64, knots: &[f64], degree: usize, count: usize) -> Vec<f64> {
-    let width = count + degree;
-    let mut current = vec![0.0; width];
-    let limit = std::cmp::min(knots.len() - 1, width);
-    let mut found = false;
-    for i in 0..limit {
-        if knots[i] <= t && t < knots[i + 1] {
-            current[i] = 1.0;
-            found = true;
-            break;
-        }
+/// Active knot-span start index and ``degree + 1`` Cox-de Boor weights at ``t``.
+fn local_basis(t: f64, knots: &[f64], degree: usize, count: usize) -> (usize, Vec<f64>) {
+    if count == 0 || knots.len() < 2 {
+        return (0, Vec::new());
     }
-    if !found {
+    let width = count + degree;
+    let limit = std::cmp::min(knots.len() - 1, width);
+    if limit == 0 {
+        return (0, Vec::new());
+    }
+    let span = if knots[0] <= t && t < knots[limit] {
+        let idx = knots[..limit].partition_point(|&k| k <= t);
+        if idx == 0 {
+            return (0, Vec::new());
+        }
+        idx - 1
+    } else {
+        let mut found = None;
         for i in (0..limit).rev() {
             if knots[i] < knots[i + 1] {
-                current[i] = 1.0;
+                found = Some(i);
                 break;
             }
         }
-    }
+        let Some(s) = found else {
+            return (0, Vec::new());
+        };
+        s
+    };
+    let mut lo = span;
+    let mut hi = span;
+    let mut current = vec![1.0];
     for p in 1..=degree {
-        let mut next = vec![0.0; width];
-        for i in 0..(width - p) {
-            let mut left = 0.0;
-            let den = knots[i + p] - knots[i];
-            if den > 0.0 {
-                left = (t - knots[i]) / den * current[i];
-            }
-            let mut right = 0.0;
-            let den = knots[i + p + 1] - knots[i + 1];
-            if den > 0.0 {
-                right = (knots[i + p + 1] - t) / den * current[i + 1];
-            }
-            next[i] = left + right;
+        let new_lo = lo.saturating_sub(1);
+        let Some(max_hi) = width.checked_sub(p + 1) else {
+            return (0, Vec::new());
+        };
+        let new_hi = std::cmp::min(max_hi, hi);
+        if new_lo > new_hi {
+            return (0, Vec::new());
         }
+        let mut next = vec![0.0; new_hi - new_lo + 1];
+        for i in new_lo..=new_hi {
+            let mut val = 0.0;
+            if lo <= i && i <= hi {
+                let den = knots[i + p] - knots[i];
+                if den > 0.0 {
+                    val += (t - knots[i]) / den * current[i - lo];
+                }
+            }
+            if lo <= i + 1 && i < hi {
+                let den = knots[i + p + 1] - knots[i + 1];
+                if den > 0.0 {
+                    val += (knots[i + p + 1] - t) / den * current[i + 1 - lo];
+                }
+            }
+            next[i - new_lo] = val;
+        }
+        lo = new_lo;
+        hi = new_hi;
         current = next;
     }
-    current.truncate(count);
-    current
+    if lo >= count {
+        return (0, Vec::new());
+    }
+    if hi >= count {
+        current.truncate(count - lo);
+    }
+    (lo, current)
+}
+
+/// All ``count`` degree-``degree`` basis values at ``t`` (Cox-de Boor).
+pub fn basis_values(t: f64, knots: &[f64], degree: usize, count: usize) -> Vec<f64> {
+    let mut out = vec![0.0; count];
+    let (start, weights) = local_basis(t, knots, degree, count);
+    if !weights.is_empty() {
+        out[start..start + weights.len()].copy_from_slice(&weights);
+    }
+    out
 }
 
 /// Evaluate the tensor-product surface at ``(u, v)``.
@@ -911,21 +950,21 @@ pub fn evaluate(
 ) -> (f64, f64, f64) {
     let nu = poles.len();
     let nv = poles[0].len();
-    let bu = basis_values(u, knots_u, degree_u, nu);
-    let bv = basis_values(v, knots_v, degree_v, nv);
+    let (start_u, bu) = local_basis(u, knots_u, degree_u, nu);
+    let (start_v, bv) = local_basis(v, knots_v, degree_v, nv);
     let Some(weights) = weights else {
         let mut out = [0.0, 0.0, 0.0];
-        for (i, &wi) in bu.iter().enumerate() {
+        for (du, &wi) in bu.iter().enumerate() {
             if wi == 0.0 {
                 continue;
             }
-            let row = &poles[i];
-            for (j, &wj) in bv.iter().enumerate() {
+            let row = &poles[start_u + du];
+            for (dv, &wj) in bv.iter().enumerate() {
                 let weight = wi * wj;
                 if weight == 0.0 {
                     continue;
                 }
-                let point = row[j];
+                let point = row[start_v + dv];
                 out[0] += weight * point.0;
                 out[1] += weight * point.1;
                 out[2] += weight * point.2;
@@ -935,17 +974,18 @@ pub fn evaluate(
     };
     let mut out = [0.0, 0.0, 0.0];
     let mut total = 0.0;
-    for (i, &wi) in bu.iter().enumerate() {
+    for (du, &wi) in bu.iter().enumerate() {
         if wi == 0.0 {
             continue;
         }
-        let row = &poles[i];
-        let wrow = &weights[i];
-        for (j, &wj) in bv.iter().enumerate() {
+        let row = &poles[start_u + du];
+        let wrow = &weights[start_u + du];
+        for (dv, &wj) in bv.iter().enumerate() {
             let weight = wi * wj;
             if weight == 0.0 {
                 continue;
             }
+            let j = start_v + dv;
             let value = weight * wrow[j];
             let point = row[j];
             out[0] += value * point.0;
@@ -1274,6 +1314,115 @@ fn area2(a: (f64, f64, f64), b: (f64, f64, f64), c: (f64, f64, f64)) -> f64 {
     (cx * cx + cy * cy + cz * cz).sqrt()
 }
 
+fn f64_key(value: f64) -> u64 {
+    if value == 0.0 {
+        0.0_f64.to_bits()
+    } else {
+        value.to_bits()
+    }
+}
+
+enum UCurve {
+    Plain {
+        cx: Vec<f64>,
+        cy: Vec<f64>,
+        cz: Vec<f64>,
+    },
+    Rational {
+        cx: Vec<f64>,
+        cy: Vec<f64>,
+        cz: Vec<f64>,
+        cw: Vec<f64>,
+    },
+}
+
+fn build_u_curve(
+    u: f64,
+    knots_u: &[f64],
+    degree_u: usize,
+    poles: &[Vec<(f64, f64, f64)>],
+    weights: Option<&[Vec<f64>]>,
+) -> UCurve {
+    let nu = poles.len();
+    let nv_poles = poles[0].len();
+    let (start_u, bu) = local_basis(u, knots_u, degree_u, nu);
+    let mut cx = vec![0.0; nv_poles];
+    let mut cy = vec![0.0; nv_poles];
+    let mut cz = vec![0.0; nv_poles];
+    let Some(weights) = weights else {
+        for (du, &wi) in bu.iter().enumerate() {
+            if wi == 0.0 {
+                continue;
+            }
+            let row = &poles[start_u + du];
+            for j in 0..nv_poles {
+                let (px, py, pz) = row[j];
+                cx[j] += wi * px;
+                cy[j] += wi * py;
+                cz[j] += wi * pz;
+            }
+        }
+        return UCurve::Plain { cx, cy, cz };
+    };
+    let mut cw = vec![0.0; nv_poles];
+    for (du, &wi) in bu.iter().enumerate() {
+        if wi == 0.0 {
+            continue;
+        }
+        let row = &poles[start_u + du];
+        let wrow = &weights[start_u + du];
+        for j in 0..nv_poles {
+            let w = wi * wrow[j];
+            let (px, py, pz) = row[j];
+            cx[j] += w * px;
+            cy[j] += w * py;
+            cz[j] += w * pz;
+            cw[j] += w;
+        }
+    }
+    UCurve::Rational { cx, cy, cz, cw }
+}
+
+fn eval_from_curve(curve: &UCurve, start_v: usize, bv: &[f64]) -> (f64, f64, f64) {
+    match curve {
+        UCurve::Plain { cx, cy, cz } => {
+            let mut ox = 0.0;
+            let mut oy = 0.0;
+            let mut oz = 0.0;
+            for (dv, &wj) in bv.iter().enumerate() {
+                if wj == 0.0 {
+                    continue;
+                }
+                let idx = start_v + dv;
+                ox += wj * cx[idx];
+                oy += wj * cy[idx];
+                oz += wj * cz[idx];
+            }
+            (ox, oy, oz)
+        }
+        UCurve::Rational { cx, cy, cz, cw } => {
+            let mut ox = 0.0;
+            let mut oy = 0.0;
+            let mut oz = 0.0;
+            let mut ow = 0.0;
+            for (dv, &wj) in bv.iter().enumerate() {
+                if wj == 0.0 {
+                    continue;
+                }
+                let idx = start_v + dv;
+                ox += wj * cx[idx];
+                oy += wj * cy[idx];
+                oz += wj * cz[idx];
+                ow += wj * cw[idx];
+            }
+            if ow == 0.0 {
+                return (f64::NAN, f64::NAN, f64::NAN);
+            }
+            (ox / ow, oy / ow, oz / ow)
+        }
+    }
+}
+
 /// Tessellate one evaluable surface; ``None`` when no sane mesh exists.
 pub fn tessellate(
     head: &SurfaceHead,
@@ -1284,6 +1433,9 @@ pub fn tessellate(
     let (knots_u, knots_v) = head.knots();
     let distinct_u = &head.knots_u;
     let distinct_v = &head.knots_v;
+    let degree_u = head.degree_u;
+    let degree_v = head.degree_v;
+    let nv_poles = poles[0].len();
     let flat: Vec<(f64, f64, f64)> = poles.iter().flatten().copied().collect();
     let box_ = bbox(&flat);
     let diag = diagonal(box_);
@@ -1291,6 +1443,9 @@ pub fn tessellate(
     let tolerance = tolerance_factor * diagonal;
     let mut counts_u = vec![INITIAL_STEPS; distinct_u.len() - 1];
     let mut counts_v = vec![INITIAL_STEPS; distinct_v.len() - 1];
+    let mut u_curves: HashMap<u64, UCurve> = HashMap::new();
+    let mut v_bases_cache: HashMap<u64, (usize, Vec<f64>)> = HashMap::new();
+    let mut point_cache: HashMap<(u64, u64), (f64, f64, f64)> = HashMap::new();
     let mut best: Option<Grid> = None;
     for _ in 0..MAX_ROUNDS {
         let (us, span_u) = sample_axis(distinct_u, &counts_u);
@@ -1298,53 +1453,82 @@ pub fn tessellate(
         if us.len() * vs.len() > MAX_GRID_POINTS {
             break;
         }
-        let grid: Vec<Vec<(f64, f64, f64)>> = us
+        let v_keys: Vec<u64> = vs
             .iter()
-            .map(|&u| {
-                vs.iter()
-                    .map(|&v| {
-                        evaluate(
-                            poles,
-                            &knots_u,
-                            &knots_v,
-                            u,
-                            v,
-                            head.degree_u,
-                            head.degree_v,
-                            weights,
-                        )
-                    })
-                    .collect()
+            .map(|&v| {
+                let key = f64_key(v);
+                v_bases_cache
+                    .entry(key)
+                    .or_insert_with(|| local_basis(v, &knots_v, degree_v, nv_poles));
+                key
             })
             .collect();
+        let mut grid: Vec<Vec<(f64, f64, f64)>> = Vec::with_capacity(us.len());
+        for &u in &us {
+            let u_key = f64_key(u);
+            let mut row = Vec::with_capacity(vs.len());
+            for &v_key in &v_keys {
+                let pt = if let Some(&cached) = point_cache.get(&(u_key, v_key)) {
+                    cached
+                } else {
+                    let curve = u_curves
+                        .entry(u_key)
+                        .or_insert_with(|| build_u_curve(u, &knots_u, degree_u, poles, weights));
+                    let (start_v, ref bv) = v_bases_cache[&v_key];
+                    let pt = eval_from_curve(curve, start_v, bv);
+                    point_cache.insert((u_key, v_key), pt);
+                    pt
+                };
+                row.push(pt);
+            }
+            grid.push(row);
+        }
         best = Some((us, vs, grid));
         let (us, vs, grid) = best.as_ref().unwrap();
         let mut errors_u = vec![0.0; counts_u.len()];
         let mut errors_v = vec![0.0; counts_v.len()];
-        for i in 0..us.len() - 1 {
-            for j in 0..vs.len() - 1 {
-                let p00 = grid[i][j];
-                let p10 = grid[i + 1][j];
-                let p01 = grid[i][j + 1];
-                let p11 = grid[i + 1][j + 1];
+        let mid_us: Vec<f64> = (0..us.len() - 1)
+            .map(|i| (us[i] + us[i + 1]) / 2.0)
+            .collect();
+        let mid_v_keys: Vec<u64> = (0..vs.len() - 1)
+            .map(|j| {
+                let mv = (vs[j] + vs[j + 1]) / 2.0;
+                let key = f64_key(mv);
+                v_bases_cache
+                    .entry(key)
+                    .or_insert_with(|| local_basis(mv, &knots_v, degree_v, nv_poles));
+                key
+            })
+            .collect();
+        for (i, &mu) in mid_us.iter().enumerate() {
+            let mu_key = f64_key(mu);
+            let row0 = &grid[i];
+            let row1 = &grid[i + 1];
+            let su = span_u[i];
+            for (j, &mv_key) in mid_v_keys.iter().enumerate() {
+                let p00 = row0[j];
+                let p10 = row1[j];
+                let p01 = row0[j + 1];
+                let p11 = row1[j + 1];
                 let middle = (
                     (p00.0 + p10.0 + p01.0 + p11.0) / 4.0,
                     (p00.1 + p10.1 + p01.1 + p11.1) / 4.0,
                     (p00.2 + p10.2 + p01.2 + p11.2) / 4.0,
                 );
-                let centre = evaluate(
-                    poles,
-                    &knots_u,
-                    &knots_v,
-                    (us[i] + us[i + 1]) / 2.0,
-                    (vs[j] + vs[j + 1]) / 2.0,
-                    head.degree_u,
-                    head.degree_v,
-                    weights,
-                );
+                let centre = if let Some(&cached) = point_cache.get(&(mu_key, mv_key)) {
+                    cached
+                } else {
+                    let curve = u_curves
+                        .entry(mu_key)
+                        .or_insert_with(|| build_u_curve(mu, &knots_u, degree_u, poles, weights));
+                    let (start_v, ref bv) = v_bases_cache[&mv_key];
+                    let pt = eval_from_curve(curve, start_v, bv);
+                    point_cache.insert((mu_key, mv_key), pt);
+                    pt
+                };
                 let deviation = distance(centre, middle);
-                if deviation > errors_u[span_u[i]] {
-                    errors_u[span_u[i]] = deviation;
+                if deviation > errors_u[su] {
+                    errors_u[su] = deviation;
                 }
                 if deviation > errors_v[span_v[j]] {
                     errors_v[span_v[j]] = deviation;
@@ -2915,6 +3099,61 @@ mod tests {
         let box_ = decoded_bbox(&grid);
         assert!(box_[0].is_sign_positive() && box_[1].is_sign_positive());
         assert!(box_[2].is_sign_negative() && box_[3].is_sign_negative());
+    }
+
+    #[test]
+    fn bulged_surface_tessellation_hits_interior_extreme_and_matches_evaluate() {
+        let knots_u = vec![0.0, 30.0, 60.0, 110.0];
+        let knots_v = vec![0.0, 24.0, 64.0];
+        let head = SurfaceHead {
+            start: 0,
+            end: 0,
+            n_u: knots_u.len(),
+            n_v: knots_v.len(),
+            knots_u,
+            knots_v,
+            mode_u: 2,
+            mode_v: 2,
+            grid: 0,
+            subtype: SUBTYPE_TWO_LANE,
+            degree_u: DEGREE,
+            degree_v: DEGREE,
+            rational: false,
+            mult_u: Vec::new(),
+            mult_v: Vec::new(),
+        };
+        let poles: PoleMatrix = (0..12)
+            .map(|i| {
+                (0..9)
+                    .map(|j| {
+                        (
+                            10.0 * i as f64,
+                            8.0 * j as f64,
+                            0.02 * (i * (11 - i) * j * (8 - j)) as f64,
+                        )
+                    })
+                    .collect()
+            })
+            .collect();
+        assert!(assess(&head, &poles, None).evaluable());
+        let patch = tessellate(&head, &poles, None, TOLERANCE_FRACTION).unwrap();
+        assert!(patch.manifold);
+        let max_z = patch
+            .vertices
+            .iter()
+            .fold(f64::NEG_INFINITY, |m, p| m.max(p.2));
+        // All four corners sit at z == 0; the maximum is strictly interior.
+        assert!(max_z > 8.0);
+        // Spot-check interior evaluation parity between local_basis evaluate
+        // and separable u-then-v contraction.
+        let (ku, kv) = head.knots();
+        let u = 55.0;
+        let v = 32.0;
+        let direct = evaluate(&poles, &ku, &kv, u, v, head.degree_u, head.degree_v, None);
+        let curve = build_u_curve(u, &ku, head.degree_u, &poles, None);
+        let (start_v, bv) = local_basis(v, &kv, head.degree_v, poles[0].len());
+        let sep = eval_from_curve(&curve, start_v, &bv);
+        assert!(distance(direct, sep) < 1e-12);
     }
 
     #[test]

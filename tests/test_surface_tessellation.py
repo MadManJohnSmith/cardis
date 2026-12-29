@@ -337,6 +337,19 @@ def test_scan_part_censuses_the_synthetic_record() -> None:
     assert stats.manifold
 
 
+def test_bulged_bspline_fixture_has_interior_z_extreme(tmp_path: Path) -> None:
+    path = tmp_path / "bulged.CATPart"
+    path.write_bytes(_part("geometry-surface-bspline-bulged"))
+    summary = build_export(path, tmp_path / "bulged.ply")
+    assert summary["triangle_count"] > 0
+    assert summary["surface_tessellation"]["frames"] == 1
+    assert summary["surface_tessellation"]["tessellated"] == 1
+    assert summary["mesh"]["manifold"] is True
+    # All four corners sit at z == 0; max z is strictly an interior dome peak.
+    assert summary["bounding_box"]["min"][2] == 0.0
+    assert summary["bounding_box"]["max"][2] > 8.0
+
+
 @pytest.mark.parametrize(
     "variant", ["geometry-surface-patch", "geometry-surface-patch-rational"]
 )
