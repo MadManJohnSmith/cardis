@@ -275,6 +275,73 @@ test("buildDirectLink and buildEmbedUrl handle URL-loaded models, samples, and E
   );
 });
 
+test("formatSectionCut, buildDirectLink, and buildEmbedUrl carry multi-axis and flipped cuts", () => {
+  const pose = { az: 0.5, pol: 1.1, radius: 10, target: [1, 2, 3], up: [0, 0, 1] };
+  const multiCutState = {
+    open: true,
+    showPlanes: true,
+    axes: {
+      x: { enabled: true, flipped: true, slider: 580, offset: null },
+      y: { enabled: false, flipped: false, slider: 500, offset: null },
+      z: { enabled: true, flipped: false, slider: 420, offset: null },
+    },
+  };
+
+  assert.equal(formatSectionCut(multiCutState), "-x:580,z:420");
+  assert.equal(formatSectionCut({ ...multiCutState, open: false }), null);
+  assert.equal(formatSectionCut("-x:580,z:420"), "-x:580,z:420");
+  assert.equal(formatSectionCut("invalid"), null);
+
+  // Remote hash direct link carries multi-axis cut + orthographic projection
+  const directRemote = buildDirectLink({
+    pageUrl: "https://cardis.example/viewer/viewer.html",
+    shareSource: { models: ["https://cdn.example/part.CATPart"] },
+    pose,
+    cut: multiCutState,
+    projection: "orthographic",
+    includeCamera: true,
+    includeCut: true,
+  });
+  const parsedDirect = parseViewerHash(new URL(directRemote).hash);
+  assert.equal(parsedDirect.cut, "-x:580,z:420");
+  assert.equal(parsedDirect.proj, "ortho");
+
+  // Sample query direct link carries multi-axis cut
+  const directSample = buildDirectLink({
+    pageUrl: "https://cardis.example/viewer/viewer.html",
+    shareSource: { sample: "box.sample" },
+    pose,
+    cut: multiCutState,
+    includeCamera: true,
+    includeCut: true,
+  });
+  assert.equal(new URL(directSample).searchParams.get("cut"), "-x:580,z:420");
+
+  // Embed URL carries multi-axis cut for both remote hash and query sources
+  const embedRemote = buildEmbedUrl({
+    pageUrl: "https://cardis.example/viewer/viewer.html",
+    shareSource: { models: ["https://cdn.example/part.CATPart"] },
+    pose,
+    cut: multiCutState,
+    includeCamera: true,
+    includeCut: true,
+  });
+  const parsedEmbed = parseViewerHash(new URL(embedRemote).hash);
+  assert.equal(parsedEmbed.cut, "-x:580,z:420");
+
+  const embedSample = buildEmbedUrl({
+    pageUrl: "https://cardis.example/es/viewer.html",
+    shareSource: { sample: "box.sample" },
+    pose,
+    cut: multiCutState,
+    includeCamera: false,
+    includeCut: true,
+  });
+  const embedSampleUrl = new URL(embedSample);
+  assert.equal(embedSampleUrl.pathname, "/viewer/embed.html");
+  assert.equal(embedSampleUrl.searchParams.get("cut"), "-x:580,z:420");
+});
+
 test("buildEmbedSnippet sanitizes URLs and escapes HTML attribute injection attempts", () => {
   assert.equal(escapeHtmlAttr('a"b<c>&\'d'), "a&quot;b&lt;c&gt;&amp;&#39;d");
 
