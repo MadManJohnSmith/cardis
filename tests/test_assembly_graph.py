@@ -669,6 +669,49 @@ def test_resolve_owned_assembly_ambiguous_child_fails_closed():
     assert all(row["child_product"] is None for row in res["instances"])
 
 
+def test_part_with_copy_suffix_does_not_match_unrelated_product_and_drop_sibling(tmp_path):
+    # A part named Bracket-2 must resolve to Bracket-2.CATPart rather than
+    # matching an unrelated Bracket.CATProduct over a product-only index and
+    # silently dropping Bolt from Root's own(D) with unresolved empty.
+    _write(tmp_path, "Root.CATProduct", _name_table_product("Root", ["Bracket-2", "Bolt"]))
+    _write(tmp_path, "Bracket.CATProduct", _name_table_product("Bracket", ["Bolt"]))
+    _write(tmp_path, "Bracket-2.CATPart", fa.generate_synthetic_part("Bracket-2"))
+    _write(tmp_path, "Bolt.CATPart", fa.generate_synthetic_part("Bolt"))
+
+    graph = build_assembly_graph(tmp_path / "Root.CATProduct")
+    edges = {(e["parent"], e["child"]) for e in graph.edges}
+    assert ("product:Root.CATProduct", "part:Bracket-2.CATPart") in edges
+    assert ("product:Root.CATProduct", "part:Bolt.CATPart") in edges
+    assert ("product:Root.CATProduct", "product:Bracket.CATProduct") not in edges
+    assert graph.unresolved == []
+
+
+def test_resolve_owned_assembly_standalone_does_not_strip_copy_suffix():
+    # Without a full part+product index, standalone resolve_owned_assembly must
+    # not strip copy suffixes (Bracket-2 -> Bracket) and drop real parts (Bolt).
+    docs = {
+        "Root": _name_table_product("Root", ["Bracket-2", "Bolt"]),
+        "Bracket": _name_table_product("Bracket", ["Bolt"]),
+    }
+    res = fa.resolve_owned_assembly("Root", docs)
+    assert [row["instance_name"] for row in res["instances"]] == ["Bracket-2", "Bolt"]
+    assert all(row["child_product"] is None for row in res["instances"])
+
+
+def test_ambiguous_child_sharing_part_and_product_stem_does_not_drop_sibling(tmp_path):
+    # When both Sub.CATPart and Sub.CATProduct exist, Sub is ambiguous in the
+    # full index, so Root must not let Sub.CATProduct swallow Widget.
+    _write(tmp_path, "Root.CATProduct", _name_table_product("Root", ["Sub", "Widget"]))
+    _write(tmp_path, "Sub.CATProduct", _name_table_product("Sub", ["Widget"]))
+    _write(tmp_path, "Sub.CATPart", fa.generate_synthetic_part("Sub"))
+    _write(tmp_path, "Widget.CATPart", fa.generate_synthetic_part("Widget"))
+
+    graph = build_assembly_graph(tmp_path / "Root.CATProduct")
+    edges = {(e["parent"], e["child"]) for e in graph.edges}
+    assert ("product:Root.CATProduct", "part:Widget.CATPart") in edges
+    assert any(u["kind"] == "ambiguous-file" and u["reference"] == "Sub" for u in graph.unresolved)
+
+
 def test_flatten_summarize_and_diff_graphs_stop_at_occurrence_cap(tmp_path, monkeypatch):
     # #1301.9: diamond DAG with 2^12 = 4096 leaf paths must stay bounded by
     # MAX_OCCURRENCES in flatten(), summarize(), and diff_graphs().

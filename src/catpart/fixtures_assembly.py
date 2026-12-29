@@ -35,7 +35,7 @@ import os
 import re
 import struct
 import zipfile
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -1516,7 +1516,8 @@ def resolve_owned_assembly(
     *,
     cache: ProductDocCache | None = None,
     direct_only: bool = False,
-    max_stage: int = 4,
+    max_stage: int = 1,
+    resolve_product: Callable[[str], str | None] | None = None,
 ) -> dict[str, Any]:
     """Walk the V5R26 name-table tree under `root` with own(D) attribution.
 
@@ -1526,6 +1527,13 @@ def resolve_owned_assembly(
     `direct_only=True`, which emits only `root`'s top-level `own(D)` rows.
     Rows are emitted in table order at each level, so the result follows the
     documents, never a guessed ordinal.
+
+    When `resolve_product` is provided (as in `build_assembly_graph`, backed
+    by the full part+product file index), child names are resolved through it
+    so a part name (e.g. `Bracket-2.CATPart`) can never falsely match an
+    unrelated product (`Bracket.CATProduct`). Otherwise, fallback matching
+    over the product-only `documents` set defaults to `max_stage=1`
+    (case-insensitive and surrounding-whitespace only).
 
     When `cache` is provided, parsed structure pools, name tables, `_Position`
     records, and the W5 law C `shared_bodies` census are reused across calls.
@@ -1567,25 +1575,36 @@ def resolve_owned_assembly(
 
     shared_bodies = active_cache.shared_bodies
 
-    from catpart.assembly.resolve import Resolver
+    if resolve_product is not None:
 
-    resolver_key = (docs_keys, max_stage)
-    if active_cache._doc_resolver_key != resolver_key:
-        active_cache._doc_resolver = Resolver(
-            [f"{stem}.CATProduct" for stem in docs],
-            max_stage=max_stage,
-        )
-        active_cache._doc_resolver_key = resolver_key
-    doc_resolver = active_cache._doc_resolver
+        def resolve_doc(name: str) -> str | None:
+            candidate = resolve_product(name)
+            if candidate is None:
+                return None
+            if candidate.lower().endswith(".catproduct"):
+                candidate = candidate[: -len(".catproduct")]
+            return candidate if candidate in docs else None
 
-    def resolve_doc(name: str) -> str | None:
-        resolution = doc_resolver.resolve(name)
-        if resolution.candidate is None:
-            return None
-        candidate = resolution.candidate
-        if candidate.lower().endswith(".catproduct"):
-            candidate = candidate[: -len(".catproduct")]
-        return candidate if candidate in docs else None
+    else:
+        from catpart.assembly.resolve import Resolver
+
+        resolver_key = (docs_keys, max_stage)
+        if active_cache._doc_resolver_key != resolver_key:
+            active_cache._doc_resolver = Resolver(
+                [f"{stem}.CATProduct" for stem in docs],
+                max_stage=max_stage,
+            )
+            active_cache._doc_resolver_key = resolver_key
+        doc_resolver = active_cache._doc_resolver
+
+        def resolve_doc(name: str) -> str | None:
+            resolution = doc_resolver.resolve(name)
+            if resolution.candidate is None:
+                return None
+            candidate = resolution.candidate
+            if candidate.lower().endswith(".catproduct"):
+                candidate = candidate[: -len(".catproduct")]
+            return candidate if candidate in docs else None
 
     def table_for(name: str) -> dict[str, Any] | None:
         return active_cache.table_for(name, docs.get(name))
@@ -1633,7 +1652,10 @@ def resolve_owned_assembly(
         finally:
             visiting.remove(name)
 
-    root_key = resolve_doc(root)
+    root_stem = os.path.basename(root)
+    if root_stem.lower().endswith(".catproduct"):
+        root_stem = root_stem[: -len(".catproduct")]
+    root_key = root_stem if root_stem in docs else resolve_doc(root)
     if root_key is not None:
         visit(root_key, 0, None)
     if active_cache.refused_docs_count is None:

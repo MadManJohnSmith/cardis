@@ -434,6 +434,25 @@ class _Builder:
             return path.stem
         return node_id
 
+    def _resolve_child_product(self, name: str) -> str | None:
+        """Resolve `name` through the full file index, returning its product
+        stem only when it resolves uniquely to an unambiguous CATProduct."""
+        resolution = self.index.resolve(name)
+        if (
+            resolution.status != "resolved"
+            or resolution.candidate is None
+            or resolution.candidate.kind != NODE_PRODUCT
+        ):
+            return None
+        path = resolution.candidate.path
+        products = [
+            c for c in self.index.by_stem.get(path.stem.lower(), [])
+            if c.kind == NODE_PRODUCT
+        ]
+        if len(products) == 1 and products[0].path == path:
+            return path.stem
+        return None
+
     def _owned_rows(self, path: Path) -> list[dict] | None:
         """The name-table walk rows of one product, or None if it does not walk."""
         stem = path.stem
@@ -449,6 +468,7 @@ class _Builder:
                     cache=self._parse_cache,
                     direct_only=True,
                     max_stage=self.index.max_stage,
+                    resolve_product=self._resolve_child_product,
                 )["instances"]
             except Exception as exc:  # a malformed product must not stop the graph
                 self._add_unresolved(
