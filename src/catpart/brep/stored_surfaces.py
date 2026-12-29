@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import inspect
 import itertools
 import math
 import re
@@ -742,6 +743,26 @@ def _join_tips(
     return tuple(joined)
 
 
+def _accepts_kwarg(func: Callable[..., Any], name: str) -> bool:
+    """Whether ``func`` accepts keyword argument ``name`` (explicitly or via **kwargs)."""
+    try:
+        params = inspect.signature(func).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        param.kind is inspect.Parameter.VAR_KEYWORD
+        or (
+            param.name == name
+            and param.kind
+            in (
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                inspect.Parameter.KEYWORD_ONLY,
+            )
+        )
+        for param in params
+    )
+
+
 def refine_with_stored_surfaces(
     vertices: Sequence[Sequence[float]],
     groups: Sequence[FaceGroup],
@@ -751,6 +772,7 @@ def refine_with_stored_surfaces(
     tol_mm: float,
     patches_first: bool = False,
     stage_cache: PartStageCache | None = None,
+    cached_fits: dict[tuple[Any, Any], tuple[tuple[Any, ...], FaceSurface]] | None = None,
     **options: Any,
 ) -> tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None], int]:
     """``refine`` on the groups with no stored surface, plus those that have one.
@@ -759,14 +781,20 @@ def refine_with_stored_surfaces(
     With ``patches_first`` they go before ``refine`` too (#1238), and it raises :class:`TwoPatches` for a face that two of them pass.  A face left
     empty would not be enough: the ladder and the later steps fill such a face.
 
+    ``cached_fits`` maps ``(face_id, component_id)`` to ``(triangles, surface)``
+    from an earlier pass on the same closed mesh so unchanged groups in ``rest``
+    skip redundant analytic re-fitting.
+
     The third value is how many groups took a stored surface; with none the
     first two are the ones of ``refine``.
     """
-    refine_options = (
-        {**options, "stage_cache": stage_cache} if stage_cache is not None else options
+    base_refine_options = (
+        {**options, "stage_cache": stage_cache}
+        if stage_cache is not None and _accepts_kwarg(refine, "stage_cache")
+        else options
     )
     if stored is None:
-        return *refine(vertices, groups, tol_mm=tol_mm, **refine_options), 0
+        return *refine(vertices, groups, tol_mm=tol_mm, **base_refine_options), 0
     decoded = options.get("decoded_surfaces") or ()
     fit_cache = (
         None if stage_cache is None else stage_cache.get_fit_cache(vertices, tol_mm)
@@ -815,11 +843,33 @@ def refine_with_stored_surfaces(
     rest = tuple(
         group for group in groups if (group.face_id, group.component_id) not in exact
     )
+    refine_options = dict(base_refine_options)
+    if exact:
+        integer_ids = [
+            group.component_id
+            for group in groups
+            if isinstance(group.component_id, int)
+            and not isinstance(group.component_id, bool)
+        ]
+        min_component_id = max(integer_ids, default=-1) + 1
+        if _accepts_kwarg(refine, "min_component_id"):
+            refine_options["min_component_id"] = min_component_id
+        if _accepts_kwarg(refine, "reserved_keys"):
+            refine_options["reserved_keys"] = frozenset(exact.keys())
+    if cached_fits and _accepts_kwarg(refine, "prior_fits"):
+        prior_fits: dict[tuple[Any, Any], FaceSurface] = {}
+        for group in rest:
+            key = (group.face_id, group.component_id)
+            cached = cached_fits.get(key)
+            if cached is not None and cached[0] == group.triangles:
+                prior_fits[key] = cached[1]
+        if prior_fits:
+            refine_options["prior_fits"] = prior_fits
     refined, fitted = refine(vertices, rest, tol_mm=tol_mm, **refine_options)
     if exact.keys() & fitted.keys():
-        # A split of the ladder took the id of a kept group: leave it all to it.
+        # A custom refine ignored min_component_id/reserved_keys: fall back safely.
         refined, fitted = refine(
-            vertices, tuple(groups), tol_mm=tol_mm, **refine_options
+            vertices, tuple(groups), tol_mm=tol_mm, **base_refine_options
         )
         return refined, fitted, 0
     matched = [

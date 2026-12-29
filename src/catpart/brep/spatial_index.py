@@ -320,7 +320,7 @@ class StoredSurfaceCache:
         unbounded_after: list[tuple[int, Any]] = []
         bounded_entries: list[_BoxEntry] = []
         for idx, surface in enumerate(self.stored):
-            if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+            if getattr(surface, "entity", None) == "B_SPLINE_SURFACE_WITH_KNOTS":
                 if first_bspline == len(self.stored):
                     first_bspline = idx
                 start, end = surface.box
