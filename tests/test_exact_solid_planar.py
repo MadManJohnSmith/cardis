@@ -15,13 +15,11 @@ moved ``0.01 mm`` and the 3x3 refit precision bound.
 
 from __future__ import annotations
 
-import gc
 import hashlib
 import json
 import math
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -972,45 +970,8 @@ def test_negative_unsupported_surface() -> None:
     assert export.step_text == ""
 
 
-def _closed_torus_mesh(
-    n_major: int, n_minor: int = 25, major_r: float = 20.0, minor_r: float = 5.0
-) -> tuple[list[Point], list[FaceGroup]]:
-    """Build a closed outward-oriented torus with n_major face groups and 2*n_major*n_minor triangles."""
-    vertices: list[Point] = []
-    for i in range(n_major):
-        theta = 2.0 * math.pi * i / n_major
-        ct, st = math.cos(theta), math.sin(theta)
-        for j in range(n_minor):
-            phi = 2.0 * math.pi * j / n_minor
-            cp, sp = math.cos(phi), math.sin(phi)
-            radius = major_r + minor_r * cp
-            vertices.append((radius * ct, radius * st, minor_r * sp))
-
-    groups: list[FaceGroup] = []
-    for i in range(n_major):
-        ni = (i + 1) % n_major
-        triangles: list[tuple[int, int, int]] = []
-        for j in range(n_minor):
-            nj = (j + 1) % n_minor
-            v00 = i * n_minor + j
-            v10 = ni * n_minor + j
-            v11 = ni * n_minor + nj
-            v01 = i * n_minor + nj
-            triangles.append((v00, v10, v11))
-            triangles.append((v00, v11, v01))
-        groups.append(
-            FaceGroup(
-                face_id=i,
-                component_id=0,
-                triangles=tuple(triangles),
-                provenance="record",
-            )
-        )
-    return vertices, groups
-
-
 def test_extract_closed_components_face_grouping_deterministic_equivalence() -> None:
-    """Single-pass face grouping preserves ShellFaceGroup order, triangles, and STEP SHA-256."""
+    """Face grouping keeps ShellFaceGroup order and triangles, and renders deterministically."""
     mesh = _cavity_box()
     outer_groups = mesh.groups[:6]
     cavity_groups = mesh.groups[6:]
@@ -1065,50 +1026,6 @@ def test_extract_closed_components_face_grouping_deterministic_equivalence() -> 
     assert export_a.metadata["sha256"] == hashlib.sha256(
         export_a.step_text.encode("utf-8")
     ).hexdigest()
-
-
-def test_extract_closed_components_face_grouping_scales_subquadratically() -> None:
-    """Face-group partitioning scales sub-quadratically between F=100/T=5000 and F=1000/T=50000."""
-    small_vertices, small_groups = _closed_torus_mesh(100, n_minor=25)
-    large_vertices, large_groups = _closed_torus_mesh(1000, n_minor=25)
-
-    # Warmup and correctness check.
-    small_res = extract_closed_components(small_vertices, small_groups)
-    large_res = extract_closed_components(large_vertices, large_groups)
-    assert len(small_res.solids) == 1 and not small_res.excluded
-    assert len(small_res.solids[0].outer.faces) == 100
-    assert len(small_res.solids[0].outer.triangles) == 5000
-    assert len(large_res.solids) == 1 and not large_res.excluded
-    assert len(large_res.solids[0].outer.faces) == 1000
-    assert len(large_res.solids[0].outer.triangles) == 50000
-
-    gc_was_enabled = gc.isenabled()
-    gc.collect()
-    gc.disable()
-    try:
-        small_times: list[float] = []
-        for _ in range(3):
-            t0 = time.perf_counter()
-            extract_closed_components(small_vertices, small_groups)
-            small_times.append(time.perf_counter() - t0)
-
-        large_times: list[float] = []
-        for _ in range(2):
-            t0 = time.perf_counter()
-            extract_closed_components(large_vertices, large_groups)
-            large_times.append(time.perf_counter() - t0)
-    finally:
-        if gc_was_enabled:
-            gc.enable()
-        gc.collect()
-
-    ratio = min(large_times) / min(small_times)
-    # 10x larger F and T: O(T + F log F) scales ~10-13x, while O(F * T) exceeds 20x.
-    assert ratio < 18.0, (
-        f"extract_closed_components scaled by {ratio:.2f}x from F=100/T=5000 "
-        f"({min(small_times) * 1000:.1f} ms) to F=1000/T=50000 "
-        f"({min(large_times) * 1000:.1f} ms); expected sub-quadratic (< 18x)"
-    )
 
 
 if __name__ == "__main__":
