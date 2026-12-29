@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CARDIS: abre archivos CATIA V5 sin CATIA</title>
-<meta name="cardis:translation-of" content="index.html 5e2288b306730e6d">
+<meta name="cardis:translation-of" content="index.html eb7e918cc24e0697">
 <meta name="description" content="CARDIS lee archivos CATIA V5 .CATPart y .CATProduct sin CATIA. Ve piezas y ensambles en 3D en tu navegador, revisa sus detalles o exporta mallas. Libre y de código abierto.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -270,9 +270,10 @@
   };
   document.getElementById("drop-pick").addEventListener("click", () => input.click());
   input.addEventListener("change", () => send(input.files));
-  ["dragenter", "dragover"].forEach(t => document.addEventListener(t, e => { e.preventDefault(); zone.classList.add("over"); }));
+  const hasFiles = e => !!(e.dataTransfer && e.dataTransfer.types && Array.prototype.includes.call(e.dataTransfer.types, "Files"));
+  ["dragenter", "dragover"].forEach(t => document.addEventListener(t, e => { if (!hasFiles(e)) return; e.preventDefault(); zone.classList.add("over"); }));
   ["dragleave", "dragend"].forEach(t => document.addEventListener(t, e => { if (!e.relatedTarget) zone.classList.remove("over"); }));
-  document.addEventListener("drop", e => { e.preventDefault(); zone.classList.remove("over"); if (e.dataTransfer) send(e.dataTransfer.files); });
+  document.addEventListener("drop", e => { zone.classList.remove("over"); if (!hasFiles(e)) return; e.preventDefault(); send(e.dataTransfer.files); });
   // On phones a button to open the viewer stays at the bottom once the hero's own buttons scroll away.
   const cta = document.getElementById("float-cta"), hero = document.querySelector(".portal-hero");
   if (cta && hero && "IntersectionObserver" in window) {
