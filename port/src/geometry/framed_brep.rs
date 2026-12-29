@@ -667,6 +667,9 @@ fn lane(tail: &[u8], mut at: usize, by_id: bool) -> Option<Lane> {
         } else {
             i32_le(tail, at + 9)
         };
+        if !usize::try_from(base).is_ok_and(|b| b < knots.len()) {
+            return None;
+        }
         let mults = counts.unwrap_or_else(|| usual_mults(degree, knots.len()));
         return Some((degree, knots, mults, base, end));
     }
@@ -702,6 +705,7 @@ fn lane(tail: &[u8], mut at: usize, by_id: bool) -> Option<Lane> {
     let base = i32::try_from(base_i).ok()?;
     if !(1..=MAX_DEGREE).contains(&degree)
         || count < 2
+        || !usize::try_from(base).is_ok_and(|b| b < count)
         || at.checked_add(8usize.checked_mul(count)?)? > tail.len()
     {
         return None;
@@ -1352,12 +1356,14 @@ fn curve_limit(records: &OrderedRecords, place: u32, high: bool) -> Option<f64> 
     }
     let mut value = f64_le(payload, begin + if high { 8 } else { 0 });
     if cls == 0xA0 {
-        if named_end + 20 > payload.len() {
+        let knots_start = named_end.checked_add(20)?;
+        if knots_start > payload.len() {
             return None;
         }
-        let base = i32_le(payload, named_end + 16);
-        let knot_off = (named_end as isize + 20 + 8 * base as isize) as usize;
-        if knot_off + 8 > payload.len() {
+        let base = usize::try_from(i32_le(payload, named_end + 16)).ok()?;
+        let knot_off = base.checked_mul(8)?.checked_add(knots_start)?;
+        let knot_end = knot_off.checked_add(8)?;
+        if knot_end > payload.len() {
             return None;
         }
         value -= f64_le(payload, knot_off);
@@ -1735,4 +1741,125 @@ pub(crate) fn decode(data: &[u8]) -> Option<PlanarBodyMesh> {
             .map(|(id, cls, payload)| (*id, (*cls, payload.as_slice())))
             .collect(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spline_a0_payload(base: i32, knots: &[f64], low: f64, high: f64) -> Vec<u8> {
+        let mut payload = named(&[1]);
+        payload.extend_from_slice(&5u32.to_le_bytes());
+        payload.extend_from_slice(&0u32.to_le_bytes());
+        payload.extend_from_slice(&0u32.to_le_bytes());
+        payload.extend_from_slice(&(knots.len() as u32).to_le_bytes());
+        payload.extend_from_slice(&base.to_le_bytes());
+        for &k in knots {
+            payload.extend_from_slice(&k.to_le_bytes());
+        }
+        payload.extend_from_slice(&low.to_le_bytes());
+        payload.extend_from_slice(&high.to_le_bytes());
+        payload
+    }
+
+    #[test]
+    fn curve_limit_validates_spline_base_offset() {
+        let mut records = OrderedRecords::new();
+        records.insert(1, 0xA0, spline_a0_payload(1, &[2.0, 5.0, 9.0], 10.0, 20.0));
+        assert_eq!(curve_limit(&records, 1, false), Some(5.0));
+        assert_eq!(curve_limit(&records, 1, true), Some(15.0));
+
+        for bad_base in [-4, i32::MIN, -1, i32::MAX, 100] {
+            let mut bad = OrderedRecords::new();
+            bad.insert(
+                1,
+                0xA0,
+                spline_a0_payload(bad_base, &[2.0, 5.0], 10.0, 20.0),
+            );
+            assert_eq!(
+                curve_limit(&bad, 1, false),
+                None,
+                "base={bad_base} should be rejected"
+            );
+        }
+
+        // Truncated 0xA0 payload shorter than named_end + 20 (still >= 16 bytes for limits).
+        let mut truncated = OrderedRecords::new();
+        let mut short_payload = named(&[1]);
+        short_payload.extend_from_slice(&[0u8; 16]);
+        truncated.insert(1, 0xA0, short_payload);
+        assert_eq!(curve_limit(&truncated, 1, false), None);
+    }
+
+    #[test]
+    fn lane_rejects_out_of_range_base() {
+        // Counted lane with base byte == 0 followed by signed i32 base.
+        let build_counted = |base: i32| {
+            let mut tail = Vec::new();
+            tail.extend_from_slice(&5u32.to_le_bytes()); // degree
+            tail.extend_from_slice(&2u32.to_le_bytes()); // count
+            tail.push(0u8); // explicit base follows
+            tail.extend_from_slice(&base.to_le_bytes());
+            tail.extend_from_slice(&0.0f64.to_le_bytes());
+            tail.extend_from_slice(&1.0f64.to_le_bytes());
+            tail.push(1u8); // usual multiplicities
+            tail
+        };
+        assert!(lane(&build_counted(0), 0, false).is_some());
+        assert!(lane(&build_counted(1), 0, false).is_some());
+        assert!(lane(&build_counted(-1), 0, false).is_none());
+        assert!(lane(&build_counted(2), 0, false).is_none());
+
+        // by_id lane with packed signed integers: degree=5, 0, 0, count=2, base.
+        let encode_signed = |v: i64| -> Vec<u8> {
+            let (mag, sign) = if v >= 0 {
+                (v as u64, 0u8)
+            } else {
+                ((-v - 1) as u64, 2u8)
+            };
+            assert!(mag < 64);
+            vec![((mag as u8) << 2) | 1 | sign]
+        };
+        let build_by_id = |base: i64| {
+            let mut tail = Vec::new();
+            for v in [5, 0, 0, 2, base] {
+                tail.extend_from_slice(&encode_signed(v));
+            }
+            tail.extend_from_slice(&0.0f64.to_le_bytes());
+            tail.extend_from_slice(&1.0f64.to_le_bytes());
+            tail.extend_from_slice(&encode_signed(6));
+            tail.extend_from_slice(&encode_signed(6));
+            tail
+        };
+        assert!(lane(&build_by_id(0), 0, true).is_some());
+        assert!(lane(&build_by_id(-4), 0, true).is_none());
+        assert!(lane(&build_by_id(2), 0, true).is_none());
+    }
+
+    #[test]
+    fn decode_synthetic_negative_base_catpart_does_not_panic() {
+        let mut payload = Vec::new();
+        payload.extend_from_slice(b"V5_CFV2\x00");
+        payload.extend_from_slice(&[0u8; 24]);
+        payload.extend_from_slice(
+            b"\x34\x12CATStoragePropertyCATUnicodeString\xa0\x02\x00\x00\x00\x00\x34\x0aCATPrtCont",
+        );
+        let push_frame = |buf: &mut Vec<u8>, cls: u8, tok: u8, body: &[u8]| {
+            buf.extend_from_slice(&[0xB2, 0x03, cls, body.len() as u8, tok]);
+            buf.extend_from_slice(body);
+        };
+        let mut spline_body = vec![0x81, 0x81];
+        spline_body.extend_from_slice(&5u32.to_le_bytes());
+        spline_body.extend_from_slice(&0u32.to_le_bytes());
+        spline_body.extend_from_slice(&0u32.to_le_bytes());
+        spline_body.extend_from_slice(&2u32.to_le_bytes());
+        spline_body.extend_from_slice(&(-4i32).to_le_bytes());
+        spline_body.extend_from_slice(&[0u8; 22]);
+        push_frame(&mut payload, 0x20, 1, &spline_body);
+        push_frame(&mut payload, 0x06, 2, b"\x82\x81\x81\x14");
+        push_frame(&mut payload, 0x60, 3, b"\x80");
+        push_frame(&mut payload, 0x60, 4, b"\x80");
+
+        assert!(decode(&payload).is_none());
+    }
 }

@@ -326,3 +326,78 @@ def test_a_record_that_cannot_be_read_is_a_refusal(monkeypatch) -> None:
     export = fs.framed_solid_step(b"", (), ())
     assert export.refusal == "framed-solid: IndexError: short record"
     assert export.step_text == ""
+
+
+def _spline_a0_payload(base: int, knots: tuple[float, ...], low: float, high: float) -> bytes:
+    header = struct.pack("<3IIi", 5, 0, 0, len(knots), base)
+    return b"\x81\x81" + header + struct.pack(f"<{len(knots)}d", *knots) + struct.pack("<2d", low, high)
+
+
+def test_limit_validates_spline_knot_base_offset() -> None:
+    records = {1: (0xA0, _spline_a0_payload(1, (2.0, 5.0, 9.0), 10.0, 20.0))}
+    assert fs._limit(records, 1, False) == 5.0
+    assert fs._limit(records, 1, True) == 15.0
+
+    for bad_base in (-4, -(1 << 31), -1, (1 << 31) - 1, 100):
+        bad_records = {1: (0xA0, _spline_a0_payload(bad_base, (2.0, 5.0), 10.0, 20.0))}
+        assert fs._limit(bad_records, 1, False) is None
+
+    # Truncated 0xA0 payload shorter than named_end + 20 (still >= 16 bytes for limits).
+    truncated = {1: (0xA0, b"\x81\x81" + b"\x00" * 16)}
+    assert fs._limit(truncated, 1, False) is None
+
+
+def test_lane_rejects_out_of_range_base() -> None:
+    def counted(base: int) -> bytes:
+        return struct.pack("<2IBi2dB", 5, 2, 0, base, 0.0, 1.0, 1)
+
+    assert fs._lane(counted(0), 0, False) is not None
+    assert fs._lane(counted(1), 0, False) is not None
+    assert fs._lane(counted(-1), 0, False) is None
+    assert fs._lane(counted(2), 0, False) is None
+
+    def by_id(base: int) -> bytes:
+        return (
+            b"".join(signed(v) for v in (5, 0, 0, 2, base))
+            + struct.pack("<2d", 0.0, 1.0)
+            + signed(6)
+            + signed(6)
+        )
+
+    assert fs._lane(by_id(0), 0, True) is not None
+    assert fs._lane(by_id(-4), 0, True) is None
+    assert fs._lane(by_id(2), 0, True) is None
+
+
+def test_synthetic_negative_base_catpart_does_not_crash(tmp_path, capsys) -> None:
+    import json
+
+    from catpart.cli import main_export
+
+    header = b"V5_CFV2\x00" + b"\x00" * 24
+    block = (
+        b"\x34\x12CATStoragePropertyCATUnicodeString\xa0\x02\x00\x00\x00\x00\x34\x0aCATPrtCont"
+    )
+
+    def frame(cls: int, tok: int, body: bytes) -> bytes:
+        return bytes([0xB2, 0x03, cls, len(body), tok]) + body
+
+    spline_tail = struct.pack("<3IIi", 5, 0, 0, 2, -4) + b"\x00" * 22
+    payload = (
+        header
+        + block
+        + frame(0x20, 1, b"\x81\x81" + spline_tail)
+        + frame(0x06, 2, b"\x82\x81\x81\x14")
+        + frame(0x60, 3, b"\x80")
+        + frame(0x60, 4, b"\x80")
+    )
+
+    records = fs.read_framed_records(payload)
+    assert isinstance(records, dict)
+
+    part = tmp_path / "neg_base.CATPart"
+    part.write_bytes(payload)
+    rc = main_export([str(part)])
+    assert rc == 1
+    err = json.loads(capsys.readouterr().err)
+    assert err["error_class"] == "missing-geometry-store"
