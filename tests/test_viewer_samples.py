@@ -77,4 +77,3 @@ def test_viewer_helper_rows_use_full_width_flex_basis_and_aligned_s42_controls()
     s42_controls = re.search(r"\.s42-demo-button,\s*\.s42-loader\s+button\s*\{([^}]*)\}", css)
     assert s42_controls is not None, ".s42-demo-button, .s42-loader button rule missing"
     assert "margin-top: 0" in s42_controls.group(1)
-
