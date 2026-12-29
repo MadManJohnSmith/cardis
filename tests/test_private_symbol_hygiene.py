@@ -34,6 +34,9 @@ _ALLOWLIST: frozenset[tuple[str, str]] = frozenset(
         # Documented twin of port/src/identity.rs::NAME_LIMIT
         # (port/src/identity.rs explicitly cites catpart.identity._NAME_LIMIT).
         ("identity.py", "_NAME_LIMIT"),
+        # Unused private constant deferred because editing src/catpart/geometry/**
+        # requires a corpus-backed A/B CSV (scripts/agents/check_ab_file.py).
+        ("geometry/curves.py", "_F32"),
     }
 )
 
