@@ -49,3 +49,32 @@ def test_viewer_offers_the_box_and_the_curved_surface() -> None:
     html = (SITE / "viewer" / "viewer.html").read_text(encoding="utf-8")
     for name in ("box.sample", "curved-surface.sample"):
         assert f'data-sample="samples/{name}"' in html, name
+
+
+def test_landing_stage_selectors_are_scoped_under_journey() -> None:
+    css = (SITE / "style.css").read_text(encoding="utf-8")
+    unscoped = re.findall(r"(?m)^\.stage(?:\b|[\s:{])", css)
+    assert not unscoped, f"unscoped .stage rules leak into viewer: {unscoped}"
+    for selector in (
+        ".journey .stage {",
+        ".journey .stage p {",
+        ".journey .stage a {",
+    ):
+        assert selector in css, selector
+
+
+def test_viewer_helper_rows_use_full_width_flex_basis_and_aligned_s42_controls() -> None:
+    css = (SITE / "viewer" / "viewer.css").read_text(encoding="utf-8")
+    samples_p = re.search(r"\.samples\s+p\s*\{([^}]*)\}", css)
+    assert samples_p is not None, ".samples p rule missing"
+    assert "flex: 1 0 100%" in samples_p.group(1)
+    assert "margin: 0" in samples_p.group(1)
+
+    s42_p = re.search(r"\.s42-loader\s+p\s*\{([^}]*)\}", css)
+    assert s42_p is not None, ".s42-loader p rule missing"
+    assert "flex: 1 0 100%" in s42_p.group(1)
+
+    s42_controls = re.search(r"\.s42-demo-button,\s*\.s42-loader\s+button\s*\{([^}]*)\}", css)
+    assert s42_controls is not None, ".s42-demo-button, .s42-loader button rule missing"
+    assert "margin-top: 0" in s42_controls.group(1)
+
