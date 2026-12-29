@@ -64,4 +64,3 @@ def test_every_page_has_static_main_landmark_and_top_level_footer() -> None:
         assert footer is not None, path
         assert '<p class="foot-head">' in footer.group(0), path
         assert "<h4" not in footer.group(0), path
-
