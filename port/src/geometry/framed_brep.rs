@@ -1338,36 +1338,38 @@ fn curve_limit(records: &OrderedRecords, place: u32, high: bool) -> Option<f64> 
                 current = forms[0];
                 continue;
             }
-            if payload.len() < end + 19 {
+            if payload.len() < end.checked_add(19)? {
                 return None;
             }
             return Some(f64_le(payload, end + 3 + if high { 8 } else { 0 }));
         }
         break (cls, payload);
     };
-    let at: isize = match cls {
-        0xA0 | 0x96 => -16,
-        0x97 => 32,
-        0x98 => 48,
+    if !matches!(cls, 0xA0 | 0x96 | 0x97 | 0x98) {
+        return None;
+    }
+    let (_, named_end) = e5_references(payload)?;
+    let begin = match cls {
+        0xA0 | 0x96 => payload.len().checked_sub(16)?,
+        0x97 => named_end.checked_add(32)?,
+        0x98 => named_end.checked_add(48)?,
         _ => return None,
     };
-    let (_, named_end) = e5_references(payload)?;
-    let begin = if at < 0 {
-        payload.len().checked_sub((-at) as usize)?
-    } else {
-        named_end + at as usize
-    };
-    if begin + 16 > payload.len() {
+    if begin.checked_add(16)? > payload.len() {
         return None;
     }
     let mut value = f64_le(payload, begin + if high { 8 } else { 0 });
     if cls == 0xA0 {
-        if named_end + 20 > payload.len() {
+        let base_end = named_end.checked_add(20)?;
+        if base_end > payload.len() {
             return None;
         }
         let base = i32_le(payload, named_end + 16);
-        let knot_off = (named_end as isize + 20 + 8 * base as isize) as usize;
-        if knot_off + 8 > payload.len() {
+        let knot_off_i64 = i64::try_from(base_end)
+            .ok()?
+            .checked_add(i64::from(base).checked_mul(8)?)?;
+        let knot_off = usize::try_from(knot_off_i64).ok()?;
+        if knot_off.checked_add(8)? > payload.len() {
             return None;
         }
         value -= f64_le(payload, knot_off);
@@ -1759,6 +1761,18 @@ mod tests {
         payload
     }
 
+    fn make_a0_payload(refs: &[u32], base: i32, knots: &[f64], low: f64, high: f64) -> Vec<u8> {
+        let mut payload = named(refs);
+        payload.extend_from_slice(&[0u8; 16]);
+        payload.extend_from_slice(&base.to_le_bytes());
+        for &k in knots {
+            payload.extend_from_slice(&k.to_le_bytes());
+        }
+        payload.extend_from_slice(&low.to_le_bytes());
+        payload.extend_from_slice(&high.to_le_bytes());
+        payload
+    }
+
     #[test]
     fn curve_limit_rejects_self_reference() {
         let mut records = OrderedRecords::new();
@@ -1819,6 +1833,83 @@ mod tests {
         let records = read_framed_records(&data);
         assert!(!records.order.is_empty());
         assert!(decode(&data).is_none());
+    }
+
+    #[test]
+    fn curve_limit_a0_valid_in_bounds() {
+        let mut records = OrderedRecords::new();
+        let payload = make_a0_payload(&[1], 1, &[2.5, 4.0], 10.0, 20.0);
+        records.insert(1, 0xA0, payload);
+        assert_eq!(curve_limit(&records, 1, false), Some(6.0));
+        assert_eq!(curve_limit(&records, 1, true), Some(16.0));
+    }
+
+    #[test]
+    fn curve_limit_a0_rejects_negative_and_overflowing_base() {
+        // named(&[9]) has length 6 (1 count byte + 5-byte 0x78 ref) -> 6 + 20 + 8*(-4) = -6.
+        for base in [-4, -5, i32::MIN, i32::MAX, i32::MAX - 1] {
+            let mut records = OrderedRecords::new();
+            let payload = make_a0_payload(&[9], base, &[1.0], 10.0, 20.0);
+            records.insert(1, 0xA0, payload);
+            assert_eq!(curve_limit(&records, 1, false), None);
+            assert_eq!(curve_limit(&records, 1, true), None);
+        }
+        // Compact 1-byte ref header (named_end = 2) -> 2 + 20 + 8*(-3) = -2 (in [-8, -1]).
+        let mut payload = vec![0x81, 0x89];
+        payload.extend_from_slice(&[0u8; 16]);
+        payload.extend_from_slice(&(-3i32).to_le_bytes());
+        payload.extend_from_slice(&1.0f64.to_le_bytes());
+        payload.extend_from_slice(&10.0f64.to_le_bytes());
+        payload.extend_from_slice(&20.0f64.to_le_bytes());
+        let mut records = OrderedRecords::new();
+        records.insert(1, 0xA0, payload);
+        assert_eq!(curve_limit(&records, 1, true), None);
+    }
+
+    #[test]
+    fn curve_limit_a0_rejects_short_payloads() {
+        // Shorter than 16 bytes -> payload.len().checked_sub(16) returns None.
+        let mut records = OrderedRecords::new();
+        records.insert(1, 0xA0, vec![0x81, 0x89, 0x00]);
+        assert_eq!(curve_limit(&records, 1, true), None);
+
+        // Long enough for trailing 16-byte limits, but shorter than named_end + 20.
+        let mut payload = named(&[1, 2, 3, 4, 5]);
+        payload.resize(payload.len() + 16, 0);
+        records.insert(2, 0xA0, payload);
+        assert_eq!(curve_limit(&records, 2, true), None);
+
+        // base points past payload end (knot_off + 8 > payload.len()).
+        let mut payload = named(&[1]);
+        payload.extend_from_slice(&[0u8; 16]);
+        payload.extend_from_slice(&5i32.to_le_bytes());
+        payload.extend_from_slice(&0.0f64.to_le_bytes());
+        payload.extend_from_slice(&1.0f64.to_le_bytes());
+        records.insert(3, 0xA0, payload);
+        assert_eq!(curve_limit(&records, 3, true), None);
+    }
+
+    #[test]
+    fn decode_fails_closed_on_negative_base_four_frame_stream() {
+        fn frame(token: u8, cls: u8, payload: &[u8]) -> Vec<u8> {
+            let mut out = vec![0xB2, 0x03, cls, payload.len() as u8, token];
+            out.extend_from_slice(payload);
+            out
+        }
+
+        let mut tail_a0 = vec![0u8; 42];
+        tail_a0[0] = 5;
+        tail_a0[16..20].copy_from_slice(&(-4i32).to_le_bytes());
+        let mut f1_payload = vec![0x81, 0x89];
+        f1_payload.extend_from_slice(&tail_a0);
+
+        let mut stream = Vec::new();
+        stream.extend_from_slice(&frame(1, 0x20, &f1_payload));
+        stream.extend_from_slice(&frame(2, 0x06, &[0x82, 0x83, 0x81, 0x84]));
+        stream.extend_from_slice(&frame(3, 0x5B, &[0x80]));
+        stream.extend_from_slice(&frame(4, 0x5B, &[0x80]));
+
+        assert!(decode(&stream).is_none());
     }
 
     fn minimal_framed_line_part(payload: &[u8]) -> Vec<u8> {
