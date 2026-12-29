@@ -37,6 +37,14 @@ import {
   buildBufferGeometry,
 } from "./assembly_scene.js";
 import { AssemblyUI } from "./assembly_ui.js";
+import {
+  DEFAULT_MAX_REMOTE_BYTES,
+  buildEmbedSnippet,
+  buildShareUrl,
+  fetchRemoteFiles,
+  parseUrlInputList,
+  parseViewerLocation,
+} from "./url_loader.js";
 
 const els = {
   drop: document.getElementById("drop"),
@@ -82,7 +90,17 @@ const els = {
   assemblySwitcherContainer: document.getElementById("assembly-switcher-container"),
   instanceInspector: document.getElementById("instance-inspector"),
   explodedToolbar: document.getElementById("exploded-view-toolbar"),
+  openInCardis: document.getElementById("open-in-cardis"),
 };
+
+const bootLocationParams = parseViewerLocation(window.location);
+if (bootLocationParams.embed) {
+  document.documentElement.classList.add("embed-mode");
+  if (bootLocationParams.hideToolbar) {
+    document.documentElement.classList.add("embed-no-toolbar");
+  }
+  if (els.openInCardis) els.openInCardis.hidden = false;
+}
 
 /* ---- three.js scaffolding (created once) ---- */
 
@@ -183,8 +201,13 @@ const assemblyUI = new AssemblyUI({
   onSwitchProduct: async (cand) => {
     if (!activeCatalog || !cand) return;
     const catalog = activeCatalog;
+    const prevShareSource = shareSource;
     try {
       await loadAssemblyFromCatalog(catalog, cand.name);
+      if (prevShareSource && viewerState.status === "loaded") {
+        shareSource = prevShareSource;
+        publishState();
+      }
     } catch (err) {
       clearScene();
       viewerState.status = "failed";
@@ -1052,6 +1075,9 @@ const NEXT_STEPS = [
   [/^(not-manifold|degenerate)/, "The mesh came out broken. You can report it with the error name above."],
   [/^viewer-init/, "Your browser could not start the decoder. Try an up-to-date Chrome, Firefox, Edge or Safari."],
   [/^flat-assembly-error/, "The submarine preview could not load. Reload the page; if it keeps failing, drop a file of your own instead."],
+  [/^cors-blocked/, "The remote server blocked cross-origin access (CORS) or could not be reached. Host the file on a CORS-enabled HTTPS server (such as GitHub) or enable Access-Control-Allow-Origin."],
+  [/^remote-http-error/, "The remote server returned an HTTP error. Check that the URL is public, spelled correctly, and serves the raw file."],
+  [/^invalid-url/, "Enter one or more valid HTTPS URLs (http://localhost and http://127.0.0.1 are also allowed for local testing)."],
 ];
 function nextStep(cls) {
   const hit = NEXT_STEPS.find(([re]) => re.test(cls || ""));
@@ -1110,6 +1136,8 @@ const viewerState = {
   display: null,
   render: null, // the uploaded buffers' readout (publishRenderReadout)
   assembly: null,
+  embed: bootLocationParams.embed,
+  shareSource: null,
 };
 
 function publishState() {
@@ -1121,6 +1149,8 @@ function publishState() {
   viewerState.materialPreset = materialPreset;
   viewerState.creaseAngleDeg = CREASE_ANGLE_DEG;
   viewerState.view = orbit.readout();
+  viewerState.embed = bootLocationParams.embed;
+  viewerState.shareSource = shareSource;
   window.viewer = viewerState;
 }
 
@@ -2033,7 +2063,63 @@ const loadSample = async (file) => {
   }
   const name = file.replace(/\.sample$/, ".CATPart");
   await handleUploadedInputs([new File([await response.arrayBuffer()], name)]);
-  if (viewerState.status === "loaded") shareSource = { sample: file };
+  if (viewerState.status === "loaded") {
+    shareSource = { sample: file };
+    updateOpenInCardisLink();
+    publishState();
+  }
+};
+
+const loadRemoteUrls = async (rawUrls, { maxBytesBeforeWarn = DEFAULT_MAX_REMOTE_BYTES } = {}) => {
+  clearError();
+  setStatus("Fetching remote model…");
+  try {
+    const fetched = await fetchRemoteFiles(rawUrls, {
+      maxBytesBeforeWarn,
+      onProgress: ({ index, total }) => {
+        if (total > 1) {
+          setStatus(`Fetching remote file ${index + 1}/${total}…`);
+        } else {
+          setStatus("Fetching remote model…");
+        }
+      },
+      onSizeWarning: (bytes) => {
+        const mb = (bytes / (1024 * 1024)).toFixed(1);
+        if (typeof window.confirm === "function") {
+          return window.confirm(
+            `This remote download is ${mb} MiB. Large models are decoded in browser memory and may be slow. Continue?`,
+          );
+        }
+        return true;
+      },
+    });
+    await handleUploadedInputs(fetched.files);
+    if (viewerState.status === "loaded") {
+      shareSource = { urls: fetched.urls };
+      updateOpenInCardisLink();
+      publishState();
+    }
+    return true;
+  } catch (err) {
+    if (err && err.error_class === "remote-download-cancelled") {
+      setStatus("Remote download cancelled.");
+      return false;
+    }
+    clearScene();
+    els.canvas.hidden = true;
+    setUIMode("part");
+    els.drop.classList.remove("compact");
+    viewerState.status = "failed";
+    viewerState.fileName = null;
+    viewerState.error = {
+      error_class: (err && err.error_class) || "remote-http-error",
+      detail: (err && err.detail) || String(err),
+    };
+    showError(viewerState.error.error_class, viewerState.error.detail);
+    setStatus("Failed to load remote model");
+    publishState();
+    return false;
+  }
 };
 
 els.s42FolderButton.disabled = false;
@@ -2045,9 +2131,11 @@ setStatus("Drop a .CATPart, .CATProduct, or .zip — runs fully in your browser.
 resize();
 
 (async () => {
+  let loadedFromBoot = false;
   try {
     if (await loadFlatAssemblyFromQuery()) {
       shareSource = { flatAssembly: new URLSearchParams(location.search).get("flatAssembly") };
+      loadedFromBoot = true;
     }
   } catch (err) {
     clearScene();
@@ -2062,17 +2150,30 @@ resize();
     showError(viewerState.error.error_class, viewerState.error.detail);
     setStatus("Failed to load flat assembly");
     publishState();
+    loadedFromBoot = true;
   }
   // ?sample=box.sample (the gallery's "Open this file in the viewer").
   const askedSample = new URLSearchParams(location.search).get("sample");
-  if (askedSample && /^[a-z0-9-]+\.sample$/.test(askedSample)) await loadSample(askedSample);
+  if (!loadedFromBoot && askedSample && /^[a-z0-9-]+\.sample$/.test(askedSample)) {
+    await loadSample(askedSample);
+    loadedFromBoot = true;
+  }
   // Files dropped on the home page arrive through this browser's own storage
   // (../handoff.js): nothing is uploaded, and they are deleted as they are read.
-  if (new URLSearchParams(location.search).has("from-home") && window.CardisHandoff) {
+  if (!loadedFromBoot && new URLSearchParams(location.search).has("from-home") && window.CardisHandoff) {
     const handed = await window.CardisHandoff.take();
-    if (handed.length > 0) await handleUploadedInputs(handed);
+    if (handed.length > 0) {
+      await handleUploadedInputs(handed);
+      loadedFromBoot = true;
+    }
+  }
+  // #model=<encoded-url>[,<encoded-url2>] or ?url=<url>
+  if (!loadedFromBoot && bootLocationParams.modelUrls.length > 0) {
+    await loadRemoteUrls(bootLocationParams.modelUrls);
   }
   applySharedView();
+  updateOpenInCardisLink();
+  publishState();
 })().catch((err) => {
   setStatus("the viewer failed to initialise");
   showError("viewer-init", String(err));
@@ -2320,35 +2421,55 @@ if (measureBtn) {
   });
 }
 
-// Copy a link that reopens this view: the same sample part or submarine,
-// the same camera angle and the same section cut. A visitor's own file
-// never leaves their device, so it has no link.
+// Share & Embed modal + Open from URL modal + embed "Open in CARDIS" link.
 var shareSource = null;
 const shareBtn = document.getElementById("share-view");
 const shareMsg = document.getElementById("share-msg");
 const num = (v) => Number(Number(v).toPrecision(6));
-function viewLink() {
-  const url = new URL(location.href.split("?")[0].split("#")[0]);
-  if (shareSource.sample) url.searchParams.set("sample", shareSource.sample);
-  if (shareSource.flatAssembly) url.searchParams.set("flatAssembly", shareSource.flatAssembly);
+
+function currentViewParam() {
   const p = orbit.pose();
-  url.searchParams.set("view", [p.az, p.pol, p.radius, ...p.target, ...p.up].map(num).join(","));
+  return [p.az, p.pol, p.radius, ...p.target, ...p.up].map(num).join(",");
+}
+
+function currentCutParam() {
   if (sectionBtn && sectionBtn.getAttribute("aria-pressed") === "true") {
-    url.searchParams.set("cut", sectionAxis.value + ":" + sectionSlider.value);
+    return sectionAxis.value + ":" + sectionSlider.value;
   }
-  return url.toString();
+  return null;
 }
-function sayShare(text) {
-  shareMsg.textContent = text;
-  shareMsg.hidden = false;
+
+function viewLink({ embed = false, toolbar = "compact" } = {}) {
+  return buildShareUrl(location.href, shareSource, {
+    view: currentViewParam(),
+    cut: currentCutParam(),
+    embed,
+    toolbar,
+  });
 }
+
+function updateOpenInCardisLink() {
+  if (!els.openInCardis || !bootLocationParams.embed) return;
+  if (shareSource) {
+    els.openInCardis.href = viewLink({ embed: false });
+  } else {
+    els.openInCardis.href = location.href.split("?")[0].split("#")[0];
+  }
+}
+
+if (els.openInCardis) {
+  els.openInCardis.addEventListener("pointerenter", updateOpenInCardisLink);
+  els.openInCardis.addEventListener("focus", updateOpenInCardisLink);
+  els.openInCardis.addEventListener("click", updateOpenInCardisLink);
+}
+
 function applySharedView() {
-  const q = new URLSearchParams(location.search);
-  const v = (q.get("view") || "").split(",").map(Number);
+  const params = parseViewerLocation(location);
+  const v = (params.view || "").split(",").map(Number);
   if (shareSource && v.length === 9 && v.every(Number.isFinite) && Math.hypot(v[6], v[7], v[8]) > 0) {
     orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
   }
-  const cut = /^([xyz]):(\d{1,4})$/.exec(q.get("cut") || "");
+  const cut = /^([xyz]):(\d{1,4})$/.exec(params.cut || "");
   if (shareSource && cut && sectionBtn) {
     sectionAxis.value = cut[1];
     sectionSlider.value = String(Math.min(Number(cut[2]), 1000));
@@ -2356,23 +2477,167 @@ function applySharedView() {
     applySection();
   }
 }
-if (shareBtn) {
-  shareBtn.addEventListener("click", async () => {
-    if (!shareSource) {
-      sayShare("Links work for the sample parts and the submarine. Your own files stay on your device, so they have no link.");
+
+/* ---- Open from URL modal ---- */
+const openUrlBtn = document.getElementById("open-url-btn");
+const openUrlModal = document.getElementById("open-url-modal");
+const openUrlClose = document.getElementById("open-url-close");
+const openUrlCancel = document.getElementById("open-url-cancel");
+const openUrlSubmit = document.getElementById("open-url-submit");
+const openUrlInput = document.getElementById("open-url-input");
+const openUrlError = document.getElementById("open-url-error");
+
+function openUrlDialog() {
+  if (!openUrlModal) return;
+  if (openUrlError) {
+    openUrlError.hidden = true;
+    openUrlError.textContent = "";
+  }
+  openUrlModal.hidden = false;
+  if (openUrlInput && typeof openUrlInput.focus === "function") openUrlInput.focus();
+}
+
+function closeUrlDialog({ restoreFocus = true } = {}) {
+  if (!openUrlModal || openUrlModal.hidden) return;
+  openUrlModal.hidden = true;
+  if (restoreFocus && openUrlBtn && typeof openUrlBtn.focus === "function") openUrlBtn.focus();
+}
+
+if (openUrlBtn) openUrlBtn.addEventListener("click", openUrlDialog);
+if (openUrlClose) openUrlClose.addEventListener("click", () => closeUrlDialog());
+if (openUrlCancel) openUrlCancel.addEventListener("click", () => closeUrlDialog());
+if (openUrlModal) {
+  openUrlModal.addEventListener("click", (ev) => {
+    if (ev.target === openUrlModal) closeUrlDialog();
+  });
+}
+if (openUrlSubmit) {
+  openUrlSubmit.addEventListener("click", async () => {
+    let urls;
+    try {
+      urls = parseUrlInputList(openUrlInput ? openUrlInput.value : "");
+    } catch (err) {
+      if (openUrlError) {
+        openUrlError.textContent = (err && err.detail) || String(err);
+        openUrlError.hidden = false;
+      }
       return;
     }
-    const link = viewLink();
+    if (openUrlError) openUrlError.hidden = true;
+    openUrlSubmit.disabled = true;
+    closeUrlDialog({ restoreFocus: false });
     try {
-      await navigator.clipboard.writeText(link);
-      sayShare("Link copied. It opens this part with this angle and cut.");
-    } catch (e) {
-      sayShare(link);
+      await loadRemoteUrls(urls);
+    } finally {
+      openUrlSubmit.disabled = false;
     }
   });
 }
 
-// Keyboard: F fit, 1-4 views, W wireframe, E edges, S section, M measure, ? the list.
+/* ---- Share & Embed modal ---- */
+const shareModal = document.getElementById("share-embed-modal");
+const shareModalClose = document.getElementById("share-modal-close");
+const shareLocalNotice = document.getElementById("share-local-notice");
+const shareTabsContainer = document.getElementById("share-tabs-container");
+const shareOpenUrlCta = document.getElementById("share-open-url-cta");
+const shareTabLink = document.getElementById("share-tab-link");
+const shareTabEmbed = document.getElementById("share-tab-embed");
+const sharePanelLink = document.getElementById("share-panel-link");
+const sharePanelEmbed = document.getElementById("share-panel-embed");
+const shareLinkOutput = document.getElementById("share-link-output");
+const embedCodeOutput = document.getElementById("embed-code-output");
+const embedWidthInput = document.getElementById("embed-width");
+const embedHeightInput = document.getElementById("embed-height");
+const embedToolbarInput = document.getElementById("embed-toolbar");
+const copyShareLinkBtn = document.getElementById("copy-share-link");
+const copyEmbedCodeBtn = document.getElementById("copy-embed-code");
+const shareCopyStatus = document.getElementById("share-copy-status");
+
+function setShareTab(tab) {
+  const isEmbed = tab === "embed";
+  if (shareTabLink) shareTabLink.setAttribute("aria-selected", String(!isEmbed));
+  if (shareTabEmbed) shareTabEmbed.setAttribute("aria-selected", String(isEmbed));
+  if (sharePanelLink) sharePanelLink.hidden = isEmbed;
+  if (sharePanelEmbed) sharePanelEmbed.hidden = !isEmbed;
+}
+
+function refreshShareOutputs() {
+  if (!shareSource) return;
+  if (shareLinkOutput) shareLinkOutput.textContent = viewLink({ embed: false });
+  const toolbar = embedToolbarInput && !embedToolbarInput.checked ? "none" : "compact";
+  const embedUrl = viewLink({ embed: true, toolbar });
+  const width = embedWidthInput ? embedWidthInput.value : 640;
+  const height = embedHeightInput ? embedHeightInput.value : 420;
+  if (embedCodeOutput) embedCodeOutput.textContent = buildEmbedSnippet(embedUrl, { width, height });
+}
+
+function openShareDialog() {
+  if (!shareModal) return;
+  if (!shareSource) {
+    if (shareLocalNotice) shareLocalNotice.hidden = false;
+    if (shareTabsContainer) shareTabsContainer.hidden = true;
+  } else {
+    if (shareLocalNotice) shareLocalNotice.hidden = true;
+    if (shareTabsContainer) shareTabsContainer.hidden = false;
+    refreshShareOutputs();
+  }
+  shareModal.hidden = false;
+  if (shareModalClose && typeof shareModalClose.focus === "function") shareModalClose.focus();
+}
+
+function closeShareDialog({ restoreFocus = true } = {}) {
+  if (!shareModal || shareModal.hidden) return;
+  shareModal.hidden = true;
+  if (restoreFocus && shareBtn && typeof shareBtn.focus === "function") shareBtn.focus();
+}
+
+async function copyModalText(text, button, copiedLabel) {
+  const original = button ? button.textContent : "";
+  try {
+    await navigator.clipboard.writeText(text);
+    if (button) button.textContent = copiedLabel;
+    if (shareCopyStatus) shareCopyStatus.textContent = copiedLabel;
+    setTimeout(() => {
+      if (button && button.textContent === copiedLabel) button.textContent = original;
+    }, 1800);
+  } catch {
+    if (shareMsg) {
+      shareMsg.textContent = text;
+      shareMsg.hidden = false;
+    }
+  }
+}
+
+if (shareBtn) shareBtn.addEventListener("click", openShareDialog);
+if (shareModalClose) shareModalClose.addEventListener("click", () => closeShareDialog());
+if (shareModal) {
+  shareModal.addEventListener("click", (ev) => {
+    if (ev.target === shareModal) closeShareDialog();
+  });
+}
+if (shareOpenUrlCta) {
+  shareOpenUrlCta.addEventListener("click", () => {
+    closeShareDialog({ restoreFocus: false });
+    openUrlDialog();
+  });
+}
+if (shareTabLink) shareTabLink.addEventListener("click", () => setShareTab("link"));
+if (shareTabEmbed) shareTabEmbed.addEventListener("click", () => setShareTab("embed"));
+if (embedWidthInput) embedWidthInput.addEventListener("input", refreshShareOutputs);
+if (embedHeightInput) embedHeightInput.addEventListener("input", refreshShareOutputs);
+if (embedToolbarInput) embedToolbarInput.addEventListener("change", refreshShareOutputs);
+if (copyShareLinkBtn) {
+  copyShareLinkBtn.addEventListener("click", () => {
+    if (shareLinkOutput) copyModalText(shareLinkOutput.textContent, copyShareLinkBtn, "Copied!");
+  });
+}
+if (copyEmbedCodeBtn) {
+  copyEmbedCodeBtn.addEventListener("click", () => {
+    if (embedCodeOutput) copyModalText(embedCodeOutput.textContent, copyEmbedCodeBtn, "Copied!");
+  });
+}
+
+// Keyboard: Escape closes modals; F fit, 1-4 views, W wireframe, E edges, S section, M measure, ? the list.
 const keysBtn = document.getElementById("keys-toggle");
 const keysHelp = document.getElementById("keys-help");
 function toggleKeys() {
@@ -2381,6 +2646,15 @@ function toggleKeys() {
 }
 if (keysBtn && keysHelp) keysBtn.addEventListener("click", toggleKeys);
 document.addEventListener("keydown", (ev) => {
+  const modalOpen = (openUrlModal && !openUrlModal.hidden) || (shareModal && !shareModal.hidden);
+  if (modalOpen) {
+    if (ev.key === "Escape") {
+      if (openUrlModal && !openUrlModal.hidden) closeUrlDialog();
+      if (shareModal && !shareModal.hidden) closeShareDialog();
+      ev.preventDefault();
+    }
+    return;
+  }
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const tag = (ev.target && ev.target.tagName) || "";
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (ev.target && ev.target.isContentEditable)) return;

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html ebf64445d38f31b1">
+<meta name="cardis:translation-of" content="viewer/viewer.html d0f7ebb6fbf6ad8d">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -57,6 +57,7 @@
         <span class="dim">¿No tienes un archivo CATIA a la mano?</span>
         <button type="button" data-sample="samples/box.sample" disabled>Probar con una caja</button>
         <button type="button" data-sample="samples/curved-surface.sample" disabled>Probar con una superficie curva</button>
+        <button id="open-url-btn" type="button" class="open-url-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span>Abrir desde URL</span></button>
         <p class="dim">Son archivos de prueba pequeños que generan las pruebas del propio proyecto, no archivos CATIA reales.</p>
       </div>
       <div class="s42-loader">
@@ -101,7 +102,7 @@
             <input type="range" id="section-slider" min="0" max="1000" value="500" aria-label="Posición del corte">
           </span>
           <button id="measure-toggle" type="button" aria-pressed="false">Medir</button>
-          <button id="share-view" type="button">Copiar enlace a esta vista</button>
+          <button id="share-view" type="button">Compartir / Incrustar</button>
           <button id="fullscreen-toggle" type="button" hidden>Pantalla completa</button>
           <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Teclas</button>
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
@@ -128,6 +129,7 @@
         <p id="error-next" class="error-next"></p>
         <p class="error-report"><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Reportar un problema</a></p>
       </div>
+      <a id="open-in-cardis" class="open-in-cardis" href="viewer.html" target="_blank" rel="noopener" hidden>Abrir en CARDIS</a>
     </section>
 
     <aside class="side">
@@ -186,6 +188,82 @@
       </details>
       </section>
     </aside>
+  </div>
+
+  <div id="open-url-modal" class="viewer-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="open-url-title" hidden>
+    <div class="viewer-modal">
+      <div class="modal-header">
+        <h2 id="open-url-title">Abrir desde URL</h2>
+        <button id="open-url-close" type="button" class="modal-close" aria-label="Cerrar ventana">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">Pega una o más URLs HTTPS (una por línea) para cargar un <strong>.CATPart</strong>, un conjunto <strong>.CATProduct</strong> o un archivo <strong>.zip</strong>. Los enlaces blob de GitHub y de Dropbox se normalizan automáticamente.</p>
+        <label class="modal-label" for="open-url-input">URLs del modelo (una por línea)</label>
+        <textarea id="open-url-input" class="modal-textarea" rows="4" placeholder="https://github.com/usuario/repo/blob/main/pieza.CATPart" spellcheck="false"></textarea>
+        <div id="open-url-error" class="modal-alert" role="alert" hidden></div>
+        <div class="modal-actions">
+          <span class="modal-note">Se descarga directamente en tu navegador y se decodifica localmente.</span>
+          <div class="modal-btn-group">
+            <button id="open-url-cancel" type="button" class="modal-btn-secondary">Cancelar</button>
+            <button id="open-url-submit" type="button" class="modal-btn-primary">Cargar modelo</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="share-embed-modal" class="viewer-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="share-modal-title" hidden>
+    <div class="viewer-modal">
+      <div class="modal-header">
+        <h2 id="share-modal-title">Compartir e incrustar</h2>
+        <button id="share-modal-close" type="button" class="modal-close" aria-label="Cerrar ventana">×</button>
+      </div>
+      <div id="share-local-notice" class="modal-body" hidden>
+        <p class="modal-desc">Los archivos locales se quedan en tu equipo y nunca se suben, así que no pueden generar un enlace público.</p>
+        <p class="modal-desc">Para compartir o incrustar este modelo, alójalo en un servidor HTTPS con CORS habilitado (por ejemplo GitHub) y ábrelo mediante <strong>Abrir desde URL</strong>.</p>
+        <div class="modal-actions">
+          <span class="modal-note">Los archivos se decodifican localmente en el navegador</span>
+          <button id="share-open-url-cta" type="button" class="modal-btn-primary">Abrir desde URL</button>
+        </div>
+      </div>
+      <div id="share-tabs-container">
+        <div class="modal-tabs" role="tablist">
+          <button id="share-tab-link" type="button" role="tab" aria-selected="true" aria-controls="share-panel-link" class="modal-tab">Enlace para compartir</button>
+          <button id="share-tab-embed" type="button" role="tab" aria-selected="false" aria-controls="share-panel-embed" class="modal-tab">Código para incrustar</button>
+        </div>
+        <div id="share-panel-link" class="modal-body" role="tabpanel" aria-labelledby="share-tab-link">
+          <p class="modal-desc">Abre este modelo alojado con tu ángulo de cámara y corte de sección actuales.</p>
+          <pre id="share-link-output" class="modal-code-box" tabindex="0"></pre>
+          <div class="modal-actions">
+            <span class="modal-note">Los archivos se decodifican localmente en el navegador</span>
+            <button id="copy-share-link" type="button" class="modal-btn-primary">Copiar enlace</button>
+          </div>
+        </div>
+        <div id="share-panel-embed" class="modal-body" role="tabpanel" aria-labelledby="share-tab-embed" hidden>
+          <p class="modal-desc">Incrusta este modelo alojado con tu ángulo de cámara y corte de sección actuales.</p>
+          <div class="embed-controls">
+            <div class="embed-field">
+              <label for="embed-width">Ancho</label>
+              <input id="embed-width" type="number" min="200" max="4096" value="640">
+            </div>
+            <div class="embed-field">
+              <label for="embed-height">Alto</label>
+              <input id="embed-height" type="number" min="160" max="4096" value="420">
+            </div>
+            <label class="embed-check">
+              <input id="embed-toolbar" type="checkbox" checked>
+              <span>Incluir barra compacta</span>
+            </label>
+          </div>
+          <pre id="embed-code-output" class="modal-code-box" tabindex="0"></pre>
+          <div class="modal-actions">
+            <span class="modal-note">Los archivos se decodifican localmente en el navegador</span>
+            <button id="copy-embed-code" type="button" class="modal-btn-primary">Copiar código</button>
+          </div>
+        </div>
+      </div>
+      <span id="share-copy-status" class="sr-only" role="status" aria-live="polite"></span>
+    </div>
   </div>
 
 </main>

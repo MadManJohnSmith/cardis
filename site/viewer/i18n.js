@@ -96,6 +96,15 @@
     [/^Full screen$/, "Pantalla completa"], [/^Exit full screen$/, "Salir de pantalla completa"],
     [/^(\d[\d,]*) of (\d[\d,]*)$/, "$1 de $2"],
     [/^You can report it on GitHub with the error name above; the file itself is not needed\.$/, "Puedes reportarlo en GitHub con el nombre del error de arriba; no hace falta compartir el archivo."],
+    [/^Fetching remote model…$/, "Descargando modelo remoto…"],
+    [/^Fetching remote file (\d+)\/(\d+)…$/, "Descargando archivo remoto $1/$2…"],
+    [/^Failed to load remote model$/, "No se pudo cargar el modelo remoto"],
+    [/^Remote download cancelled\.$/, "Descarga remota cancelada."],
+    [/^The remote server blocked cross-origin access \(CORS\) or could not be reached\. .*$/, "El servidor remoto bloqueó el acceso entre orígenes (CORS) o no se pudo conectar. Aloja el archivo en un servidor HTTPS con CORS habilitado (como GitHub) o configura Access-Control-Allow-Origin."],
+    [/^The remote server returned an HTTP error\. .*$/, "El servidor remoto devolvió un error HTTP. Comprueba que la URL sea pública, esté bien escrita y sirva el archivo sin envolver."],
+    [/^Enter one or more valid HTTPS URLs .*$/, "Introduce una o más URLs HTTPS válidas (también se permite http://localhost y http://127.0.0.1 para pruebas locales)."],
+    [/^Enter at least one HTTPS URL\.$/, "Introduce al menos una URL HTTPS."],
+    [/^Copied!$/, "¡Copiado!"],
   ];
   function tr(text) {
     var out = text;
@@ -113,7 +122,7 @@
     if (node.nodeType !== 1 || node.tagName === "SCRIPT" || node.tagName === "CODE") return;
     for (var c = node.firstChild; c; c = c.nextSibling) walk(c);
   }
-  var root = document.querySelector(".viewer-grid") || document.body;
+  var root = document.querySelector("main") || document.querySelector(".viewer-grid") || document.body;
   walk(root);
   new MutationObserver(function (list) {
     list.forEach(function (m) {

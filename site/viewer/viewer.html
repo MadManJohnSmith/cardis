@@ -55,6 +55,7 @@
         <span class="dim">No CATIA file at hand?</span>
         <button type="button" data-sample="samples/box.sample" disabled>Try a box</button>
         <button type="button" data-sample="samples/curved-surface.sample" disabled>Try a curved surface</button>
+        <button id="open-url-btn" type="button" class="open-url-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span>Open from URL</span></button>
         <p class="dim">Small test files that the project's own tests build, not real CATIA files.</p>
       </div>
       <div class="s42-loader">
@@ -99,7 +100,7 @@
             <input type="range" id="section-slider" min="0" max="1000" value="500" aria-label="Section position">
           </span>
           <button id="measure-toggle" type="button" aria-pressed="false">Measure</button>
-          <button id="share-view" type="button">Copy link to this view</button>
+          <button id="share-view" type="button">Share / Embed</button>
           <button id="fullscreen-toggle" type="button" hidden>Full screen</button>
           <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Keys</button>
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
@@ -126,6 +127,7 @@
         <p id="error-next" class="error-next"></p>
         <p class="error-report"><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></p>
       </div>
+      <a id="open-in-cardis" class="open-in-cardis" href="viewer.html" target="_blank" rel="noopener" hidden>Open in CARDIS</a>
     </section>
 
     <aside class="side">
@@ -184,6 +186,82 @@
       </details>
       </section>
     </aside>
+  </div>
+
+  <div id="open-url-modal" class="viewer-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="open-url-title" hidden>
+    <div class="viewer-modal">
+      <div class="modal-header">
+        <h2 id="open-url-title">Open from URL</h2>
+        <button id="open-url-close" type="button" class="modal-close" aria-label="Close modal">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">Paste one or more HTTPS URLs (one per line) to load a <strong>.CATPart</strong>, <strong>.CATProduct</strong> set, or <strong>.zip</strong> archive. GitHub blob links and Dropbox share links are normalized automatically.</p>
+        <label class="modal-label" for="open-url-input">Model URLs (one per line)</label>
+        <textarea id="open-url-input" class="modal-textarea" rows="4" placeholder="https://github.com/owner/repo/blob/main/model.CATPart" spellcheck="false"></textarea>
+        <div id="open-url-error" class="modal-alert" role="alert" hidden></div>
+        <div class="modal-actions">
+          <span class="modal-note">Fetched directly by your browser; decoded locally.</span>
+          <div class="modal-btn-group">
+            <button id="open-url-cancel" type="button" class="modal-btn-secondary">Cancel</button>
+            <button id="open-url-submit" type="button" class="modal-btn-primary">Load model</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="share-embed-modal" class="viewer-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="share-modal-title" hidden>
+    <div class="viewer-modal">
+      <div class="modal-header">
+        <h2 id="share-modal-title">Share &amp; Embed</h2>
+        <button id="share-modal-close" type="button" class="modal-close" aria-label="Close modal">×</button>
+      </div>
+      <div id="share-local-notice" class="modal-body" hidden>
+        <p class="modal-desc">Local files stay on your device and are never uploaded, so they cannot produce a public link.</p>
+        <p class="modal-desc">To share or embed this model, host it on a CORS-enabled HTTPS server (such as GitHub) and open it via <strong>Open from URL</strong>.</p>
+        <div class="modal-actions">
+          <span class="modal-note">Files stay decoded locally in the viewer's browser</span>
+          <button id="share-open-url-cta" type="button" class="modal-btn-primary">Open from URL</button>
+        </div>
+      </div>
+      <div id="share-tabs-container">
+        <div class="modal-tabs" role="tablist">
+          <button id="share-tab-link" type="button" role="tab" aria-selected="true" aria-controls="share-panel-link" class="modal-tab">Share link</button>
+          <button id="share-tab-embed" type="button" role="tab" aria-selected="false" aria-controls="share-panel-embed" class="modal-tab">Embed code</button>
+        </div>
+        <div id="share-panel-link" class="modal-body" role="tabpanel" aria-labelledby="share-tab-link">
+          <p class="modal-desc">Opens this hosted model with your current camera angle and section cut.</p>
+          <pre id="share-link-output" class="modal-code-box" tabindex="0"></pre>
+          <div class="modal-actions">
+            <span class="modal-note">Files stay decoded locally in the viewer's browser</span>
+            <button id="copy-share-link" type="button" class="modal-btn-primary">Copy share link</button>
+          </div>
+        </div>
+        <div id="share-panel-embed" class="modal-body" role="tabpanel" aria-labelledby="share-tab-embed" hidden>
+          <p class="modal-desc">Embeds this hosted model with your current camera angle and section cut.</p>
+          <div class="embed-controls">
+            <div class="embed-field">
+              <label for="embed-width">Width</label>
+              <input id="embed-width" type="number" min="200" max="4096" value="640">
+            </div>
+            <div class="embed-field">
+              <label for="embed-height">Height</label>
+              <input id="embed-height" type="number" min="160" max="4096" value="420">
+            </div>
+            <label class="embed-check">
+              <input id="embed-toolbar" type="checkbox" checked>
+              <span>Include compact toolbar</span>
+            </label>
+          </div>
+          <pre id="embed-code-output" class="modal-code-box" tabindex="0"></pre>
+          <div class="modal-actions">
+            <span class="modal-note">Files stay decoded locally in the viewer's browser</span>
+            <button id="copy-embed-code" type="button" class="modal-btn-primary">Copy embed code</button>
+          </div>
+        </div>
+      </div>
+      <span id="share-copy-status" class="sr-only" role="status" aria-live="polite"></span>
+    </div>
   </div>
 
 </main>
