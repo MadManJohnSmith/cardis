@@ -36,7 +36,7 @@ git config core.hooksPath scripts/hooks
 
 `scripts/hooks/pre-commit` runs path-gated guards at commit time for early parity with CI:
 
-- **Binary guard**: blocks staged CATIA file suffixes (`.CATPart`, `.CATProduct`, `.CATShape`, `.CATDrawing`, `.CGR`, `.model`) and any staged blob starting with the `V5_CFV2\0` magic bytes.
+- **Binary guard**: runs `scripts/agents/check_catia_binaries.py --staged` to block staged CATIA file suffixes (`.CATPart`, `.CATProduct`, `.CATShape`, `.CATDrawing`, `.CGR`, `.model`) and any staged blob starting with the `V5_CFV2\0` magic bytes.
 - **Python lint**: runs `ruff check` on staged `*.py` files.
 - **Rust formatting**: runs `rustfmt --check --edition 2024` on staged `port/*.rs` files.
 - **Evidence notes**: runs `check_note_figures.py`, `dyn_ids.py --check`, and `check_recount_policy.py --check` when touching `docs/evidence/*.md`, `docs/evidence/dyn-ids.csv`, or `docs/agents/recount-baseline.txt`.
@@ -44,6 +44,11 @@ git config core.hooksPath scripts/hooks
 - **WASM package sync**: runs `diff -q -r port/pkg site/viewer/pkg` when touching `port/pkg/*` or `site/viewer/pkg/*`.
 - **Site chrome**: runs `python3 scripts/site_chrome.py --check` when touching `site/*.html`, `site/*/*.html`, `site/sitemap.xml`, `site/robots.txt`, or `scripts/site_chrome.py`.
 - **Evidence data**: runs `python3 scripts/build_evidence_data.py --check` when touching `docs/evidence/data/*.csv`, `site/evidence-data/*`, or `scripts/build_evidence_data.py`.
+
+## Binary guard
+
+- `python3 scripts/agents/check_catia_binaries.py --staged` checks staged paths and Git index blobs for prohibited CATIA suffixes (`.catpart`, `.catproduct`, `.catshape`, `.catdrawing`, `.cgr`, `.model`) and the `V5_CFV2\x00` header (ADR-0003). `scripts/hooks/pre-commit` runs it automatically on every commit using the Python standard library only (no `.venv` required).
+- `python3 scripts/agents/check_catia_binaries.py --tracked` scans all tracked files, sharing the exact same rules with the CI `binary-guard` job (`tests/test_fixturegen.py::test_no_real_catia_binaries_staged`).
 
 ## Test weakening guard
 
