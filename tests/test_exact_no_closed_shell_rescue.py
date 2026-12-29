@@ -282,6 +282,87 @@ def test_coplanar_excluded_sheet_keeps_the_first_export() -> None:
     assert export.shell_count == 1
 
 
+def _box_with_top_pyramid(loose_z_offset: float) -> _Mesh:
+    """10 mm box with a tiny pyramid (h=0.0009, w=0.005) in its top FaceGroup + loose triangle."""
+    mesh = _Mesh()
+    # Five flat box faces (bottom and four sides)
+    mesh.add_quad([(0.0, 0.0, 0.0), (0.0, 10.0, 0.0), (10.0, 10.0, 0.0), (10.0, 0.0, 0.0)])
+    mesh.add_quad([(0.0, 0.0, 0.0), (10.0, 0.0, 0.0), (10.0, 0.0, 10.0), (0.0, 0.0, 10.0)])
+    mesh.add_quad([(0.0, 10.0, 0.0), (0.0, 10.0, 10.0), (10.0, 10.0, 10.0), (10.0, 10.0, 0.0)])
+    mesh.add_quad([(0.0, 0.0, 0.0), (0.0, 0.0, 10.0), (0.0, 10.0, 10.0), (0.0, 10.0, 0.0)])
+    mesh.add_quad([(10.0, 0.0, 0.0), (10.0, 10.0, 0.0), (10.0, 10.0, 10.0), (10.0, 0.0, 10.0)])
+
+    # Top face at z=10 with a tiny pyramid (h=0.0009, w=0.005) centered at (5, 5),
+    # all in one FaceGroup so refine_face_groups fits a PLANE and
+    # _split_nonplanar_plane_faces splits it during rendering.
+    half = 0.005 / 2.0
+    apex_z = 10.0 + 0.0009
+    o0 = mesh.vertex((0.0, 0.0, 10.0))
+    o1 = mesh.vertex((10.0, 0.0, 10.0))
+    o2 = mesh.vertex((10.0, 10.0, 10.0))
+    o3 = mesh.vertex((0.0, 10.0, 10.0))
+    i0 = mesh.vertex((5.0 - half, 5.0 - half, 10.0))
+    i1 = mesh.vertex((5.0 + half, 5.0 - half, 10.0))
+    i2 = mesh.vertex((5.0 + half, 5.0 + half, 10.0))
+    i3 = mesh.vertex((5.0 - half, 5.0 + half, 10.0))
+    apex = mesh.vertex((5.0, 5.0, apex_z))
+    top_tris = (
+        (o0, o1, i1),
+        (o0, i1, i0),
+        (o1, o2, i2),
+        (o1, i2, i1),
+        (o2, o3, i3),
+        (o2, i3, i2),
+        (o3, o0, i0),
+        (o3, i0, i3),
+        (i0, i1, apex),
+        (i1, i2, apex),
+        (i2, i3, apex),
+        (i3, i0, apex),
+    )
+    mesh.groups.append(
+        FaceGroup(
+            face_id=len(mesh.groups),
+            component_id=0,
+            triangles=top_tris,
+            provenance="record",
+        )
+    )
+
+    # Loose open triangle ``loose_z_offset`` above the pyramid apex.
+    z = apex_z + loose_z_offset
+    la = mesh.vertex((5.0, 5.0, z))
+    lb = mesh.vertex((5.0 + 0.0005, 5.0, z))
+    lc = mesh.vertex((5.0, 5.0 + 0.0005, z))
+    mesh.groups.append(
+        FaceGroup(
+            face_id=len(mesh.groups),
+            component_id=0,
+            triangles=((la, lb, lc),),
+            provenance="record",
+        )
+    )
+    return mesh
+
+
+def test_split_nonplanar_plane_face_pyramid_does_not_falsely_refuse() -> None:
+    """A loose triangle 0.0005 mm above a split-plane pyramid must not be refused."""
+    mesh = _box_with_top_pyramid(loose_z_offset=0.0005)
+    export, _triangles = _emit(mesh)
+    assert export.refusal is None, export.metadata
+    assert export.step_text
+    assert export.shell_count == 1
+    # Confirm _split_nonplanar_plane_faces actually split the top face into per-triangle planes.
+    plane_count = export.step_text.count("= PLANE(") + export.step_text.count("=PLANE(")
+    assert plane_count > 6
+
+    # Negative control: a loose triangle 0.002 mm above the pyramid apex still refuses.
+    far_mesh = _box_with_top_pyramid(loose_z_offset=0.002)
+    far_export, _ = _emit(far_mesh)
+    assert far_export.refusal == "open-component-excluded"
+    assert far_export.step_text == ""
+
+
 def test_rescue_is_off_switchable() -> None:
     mesh = _open_box()
     export, _ = _emit(mesh, rescue_no_closed_shell=False)

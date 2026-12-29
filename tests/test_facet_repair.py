@@ -346,3 +346,37 @@ def test_a_triangle_that_closes_a_gap_across_the_ball_goes_with_it(
     groups = [_group(number, face) for number, face in enumerate(faces)]
     (piece,) = _pieces(monkeypatch, vertices, groups, _sphere(RADIUS), *records)
     assert piece == set(faces)
+
+
+def test_open_triangle_on_e5_cylinder_survives_via_facet_repair_retry(
+    tmp_path, monkeypatch
+) -> None:
+    """Defer open-component-excluded until after facet_repair replaces planar facets."""
+    vertices, groups = _drum()
+    # Place one open triangle with vertices on the E5 cylinder between the 12-gon
+    # corners (so it sits ~0.068 mm outside the 12 planar facets, but 0 mm from the
+    # repaired E5 cylinder).
+    a0 = math.pi / SEGMENTS
+    a1 = a0 + 0.05
+    base = len(vertices)
+    vertices.extend(
+        [
+            (RADIUS * math.cos(a0), RADIUS * math.sin(a0), 1.0),
+            (RADIUS * math.cos(a1), RADIUS * math.sin(a1), 1.0),
+            (RADIUS * math.cos(a0), RADIUS * math.sin(a0), 2.0),
+        ]
+    )
+    groups.append(_group(len(groups), (base, base + 1, base + 2)))
+
+    export, calls = _emit(tmp_path, monkeypatch, (vertices, groups), _cylinder(RADIUS))
+    assert export.refusal is None, export.metadata
+    assert export.metadata["facet_repair"] == "taken"
+    assert _count(export, "CYLINDRICAL_SURFACE") == 1
+    assert calls == 2
+
+    # Without the E5 cylinder, no facet repair happens and the deferred gate refuses.
+    refused, refused_calls = _emit(tmp_path, monkeypatch, (vertices, groups))
+    assert refused.refusal == "open-component-excluded"
+    assert refused.step_text == ""
+    assert refused_calls == 1
+

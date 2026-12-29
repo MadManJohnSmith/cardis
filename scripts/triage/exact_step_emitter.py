@@ -160,6 +160,20 @@ _ANALYTIC_ENTITIES = frozenset(
 #: Margin above Rule 3's 1e-3 mm vertex ceiling before refusing an excluded component.
 _EXCLUDED_RULE3_LOWER_BOUND_MM = 1.001e-3
 
+#: Internal metadata key carrying a deferred open-component refusal across retries.
+_DEFERRED_EXCLUDED_KEY = "_deferred_excluded_refusal"
+
+
+def _apply_deferred_excluded_refusal(export: ExactStepExport) -> ExactStepExport:
+    """Apply and strip any deferred ``open-component-excluded`` refusal after retries."""
+    if _DEFERRED_EXCLUDED_KEY not in export.metadata:
+        return export
+    metadata = dict(export.metadata)
+    excluded_meta = metadata.pop(_DEFERRED_EXCLUDED_KEY)
+    if export.refusal is None and excluded_meta is not None:
+        return _refusal("open-component-excluded", {**metadata, **excluded_meta})
+    return dataclasses.replace(export, metadata=metadata)
+
 
 def _aabb_distance(point: Point, low: Point, high: Point) -> float:
     dx = (
@@ -195,7 +209,7 @@ def _excluded_vertex_exceeds_rule3(
     length, or B-spline positive-weight control-point convex-hull AABB).
     """
     emitted_verts: set[int] = set()
-    face_bounds: list[tuple[FaceSurface, Point, Point, float]] = []
+    face_bounds: list[tuple[FaceSurface, Point, Point, float, float]] = []
     for solid in solids:
         for shell in (solid.outer, *solid.voids):
             for face in shell.faces:
@@ -242,22 +256,39 @@ def _excluded_vertex_exceeds_rule3(
                         max(p[1] for p in poles),
                         max(p[2] for p in poles),
                     )
-                    face_bounds.append((surface, low, high, 0.0))
+                    face_bounds.append((surface, low, high, 0.0, 0.0))
                 elif surface.entity in _ANALYTIC_ENTITIES:
                     if not f_verts:
                         return None
-                    pts = [vertices[i] for i in f_verts]
+                    pts = [
+                        (float(vertices[i][0]), float(vertices[i][1]), float(vertices[i][2]))
+                        for i in f_verts
+                    ]
                     low = (
-                        min(float(p[0]) for p in pts),
-                        min(float(p[1]) for p in pts),
-                        min(float(p[2]) for p in pts),
+                        min(p[0] for p in pts),
+                        min(p[1] for p in pts),
+                        min(p[2] for p in pts),
                     )
                     high = (
-                        max(float(p[0]) for p in pts),
-                        max(float(p[1]) for p in pts),
-                        max(float(p[2]) for p in pts),
+                        max(p[0] for p in pts),
+                        max(p[1] for p in pts),
+                        max(p[2] for p in pts),
                     )
-                    face_bounds.append((surface, low, high, max_edge))
+                    surf_margin = 0.0
+                    if surface.entity == "PLANE":
+                        # _split_nonplanar_plane_faces can split a fitted plane into
+                        # per-triangle planes passing through the face's vertices, so
+                        # emitted points can sit up to max_mm (or vertex deviation)
+                        # closer than the fitted plane.
+                        try:
+                            max_dev = max(
+                                abs(_surface_signed_distance(surface, p)) for p in pts
+                            )
+                        except (TypeError, ValueError, ZeroDivisionError):
+                            max_dev = 0.0
+                        surf_margin = max(0.0, float(surface.max_mm), max_dev)
+                    pad = max_edge + exact_solid.CORNER_REFIT_TOLERANCE_MM
+                    face_bounds.append((surface, low, high, pad, surf_margin))
                 else:
                     return None
 
@@ -275,13 +306,16 @@ def _excluded_vertex_exceeds_rule3(
         raw = vertices[idx]
         point: Point = (float(raw[0]), float(raw[1]), float(raw[2]))
         min_lb = math.inf
-        for surface, low, high, max_edge in face_bounds:
-            box_lb = _aabb_distance(point, low, high) - max_edge
+        for surface, low, high, pad, surf_margin in face_bounds:
+            box_lb = _aabb_distance(point, low, high) - pad
             if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
                 face_lb = box_lb
             else:
                 try:
-                    surf_lb = abs(_surface_signed_distance(surface, point))
+                    surf_lb = max(
+                        0.0,
+                        abs(_surface_signed_distance(surface, point)) - surf_margin,
+                    )
                 except (TypeError, ValueError, ZeroDivisionError):
                     surf_lb = 0.0
                 face_lb = max(surf_lb, box_lb)
@@ -568,6 +602,7 @@ def _emit_from_groups(
     e5_surfaces: tuple[Sequence[StoredSurface], Sequence[object]] = ((), ()),
     repair_facets: bool = False,
     patches_first: bool = False,
+    defer_excluded_refusal: bool = False,
 ) -> tuple[ExactStepExport, list[Triangle]]:
     """Fit, re-index and render already-exported mesh geometry.
 
@@ -862,6 +897,7 @@ def _emit_from_groups(
                         e5_surfaces=e5_surfaces,
                         repair_facets=repair_facets,
                         patches_first=patches_first,
+                        defer_excluded_refusal=defer_excluded_refusal,
                     )
                     if capped.refusal is None:
                         return (
@@ -878,18 +914,18 @@ def _emit_from_groups(
                     f"component {item.component_id}: {item.reason} ({item.detail})"
                     for item in extraction.excluded
                 )
-                return (
-                    _refusal(
-                        "open-component-excluded",
-                        {
-                            **base,
-                            "excluded_component_count": len(extraction.excluded),
-                            "excluded_min_dist_lb_mm": exceeded_lb,
-                            "detail": details,
-                        },
-                    ),
-                    final_triangles,
-                )
+                excluded_meta = {
+                    "excluded_component_count": len(extraction.excluded),
+                    "excluded_min_dist_lb_mm": exceeded_lb,
+                    "detail": details,
+                }
+                if defer_excluded_refusal:
+                    base[_DEFERRED_EXCLUDED_KEY] = excluded_meta
+                else:
+                    return (
+                        _refusal("open-component-excluded", {**base, **excluded_meta}),
+                        final_triangles,
+                    )
         if export.refusal is None:
             mesh_volume = _signed_mesh_volume(vertices, final_triangles)
             if not math.isfinite(mesh_volume) or mesh_volume <= 0.0:
@@ -1059,6 +1095,7 @@ def emit_exact_step(
         store_circles=store_circles,
         store_circle_index=store_circle_index,
         e5_surfaces=e5_surfaces,
+        defer_excluded_refusal=True,
     )
     retry: dict[str, Any] = {}
     export, triangle_list = emit()
@@ -1092,6 +1129,7 @@ def emit_exact_step(
             triangle_list = again_triangles
         else:
             export = _with_metadata(export, {"facet_repair": again.refusal or error})
+    export = _apply_deferred_excluded_refusal(export)
     if framed and export.refusal is not None:
         name = header_name or "catpart_exact_solid"
         roads = {"framed_solids": lambda: framed_solid_step(framed, vertices, groups, name)}
