@@ -32,11 +32,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
       - name: Verify release tag matches pyproject.toml version
@@ -82,7 +83,7 @@ jobs:
           README_REF: ${{ github.event_name == 'release' && github.event.release.tag_name || github.sha }}
         run: python scripts/pypi_readme.py --ref "$README_REF" README.md
       - name: Build
-        run: python -m pip install build twine && python -m build && python -m twine check dist/*
+        run: python -m pip install build==1.6.1 twine==7.0.0 && python -m build && python -m twine check dist/*
       - name: No CATIA bytes in the packages (binary guard, A2 #12)
         run: |
           mkdir unpacked && tar xzf dist/*.tar.gz -C unpacked && python -m zipfile -e dist/*.whl unpacked/wheel
@@ -106,8 +107,18 @@ jobs:
               subprocess.run([str(exe), "--help"], check=True, stdout=subprocess.DEVNULL)
           print(f"Verified all {len(scripts)} console scripts.")
           PY
+      - name: Generate SHA-256 checksums
+        run: |
+          (cd dist && LC_ALL=C sha256sum -- *) > SHA256SUMS
+          cat SHA256SUMS
+      - name: Upload SHA-256 checksums
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sha256sums
+          path: SHA256SUMS
+          if-no-files-found: error
       - name: Upload built distributions
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-dists
           path: dist/
@@ -123,11 +134,18 @@ jobs:
       name: pypi
       url: https://pypi.org/project/cardis/
     permissions:
+      contents: read
       id-token: write
+      attestations: write
     steps:
       - name: Download built distributions
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: release-dists
           path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: "dist/*"
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

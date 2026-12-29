@@ -238,7 +238,7 @@ def test_build_assembly_graph_accepts_the_modes(mode: str, tmp_path: Path) -> No
     from catpart.assembly.graph import build_assembly_graph
 
     product = tmp_path / "Empty.CATProduct"
-    product.write_bytes(b"not a product")
+    product.write_bytes(b"V5_CFV2\x00" + b"\x00" * 24)
     graph = build_assembly_graph(product, resolve_parts=False, resolution=mode)
     assert graph.root.startswith("product:")
 

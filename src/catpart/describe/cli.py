@@ -14,14 +14,19 @@ describing the document.  Without the flag the output is unchanged.
 
 from __future__ import annotations
 
-import argparse
 import json
 import sys
 from pathlib import Path
 
+from catpart._cli_contract import (
+    ERROR_UNREADABLE,
+    InputValidationError,
+    build_parser,
+    emit_error,
+    validate_catia_file,
+)
 from catpart.byte_map import LAYER_STORAGE, DocumentByteMap, map_document_bytes
 from catpart.describe.describe import DescribeError, describe, to_prompt
-from catpart._prog import prog_name
 
 _TOP_ENTRIES = 5
 _TOP_BLOCKS = 5
@@ -84,8 +89,8 @@ def _byte_map_text(byte_map: DocumentByteMap, *, max_tokens: int) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     """Entry point of the describer.  Returns the process exit code."""
-    parser = argparse.ArgumentParser(
-        prog=prog_name("catpart-describe"),
+    parser = build_parser(
+        "catpart-describe",
         description=(
             "Describe a CATIA V5 .CATPart/.CATProduct as one structured, "
             "honest document: file facts, units, bbox/area/volume, feature "
@@ -130,13 +135,23 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--max-tokens must be a positive integer")
     if args.byte_map:
         try:
+            validate_catia_file(args.file)
             data = args.file.read_bytes()
-        except OSError as exc:
-            error = DescribeError("unreadable-file", f"{args.file}: {exc}")
-            json.dump(
-                {"error_class": error.error_class, "detail": error.detail}, sys.stderr
+        except InputValidationError as exc:
+            emit_error(
+                parser.prog,
+                exc.detail,
+                error_class=exc.error_class,
+                json_mode=args.json,
             )
-            sys.stderr.write("\n")
+            return 1
+        except OSError as exc:
+            emit_error(
+                parser.prog,
+                f"{args.file}: {exc}",
+                error_class=ERROR_UNREADABLE,
+                json_mode=args.json,
+            )
             return 1
         byte_map = map_document_bytes(data)
         if args.json:
@@ -153,7 +168,11 @@ def main(argv: list[str] | None = None) -> int:
         else:
             sys.stdout.write(to_prompt(description, max_tokens=args.max_tokens))
     except DescribeError as exc:
-        json.dump({"error_class": exc.error_class, "detail": exc.detail}, sys.stderr)
-        sys.stderr.write("\n")
+        emit_error(
+            parser.prog,
+            exc.detail,
+            error_class=exc.error_class,
+            json_mode=args.json,
+        )
         return 1
     return 0
