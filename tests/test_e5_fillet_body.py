@@ -19,6 +19,7 @@ import pytest
 import fixtures_gen
 from catpart.fitness.runner import L2_PASS, _score_export
 from catpart.geometry import build_export, e5_planar
+from catpart.geometry.mesh import signed_volume
 from fixtures_gen import e5_refs
 from test_e5_fillet import _torus_payload
 from test_e5_planar import _a0_payload, _plane121_payload
@@ -78,7 +79,7 @@ def test_filleted_box_exports_closed_and_on_its_real_surfaces(tmp_path: Path) ->
         + math.pi * radius**2 * (a + b + c)
         + 4.0 / 3.0 * math.pi * radius**3
     )
-    volume = e5_planar._signed_volume(body.vertices, list(body.triangles))
+    volume = signed_volume(body.vertices, list(body.triangles), precise=True)
     assert 0.998 * exact < volume < exact
 
 

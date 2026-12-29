@@ -1,400 +1,209 @@
-/* Keyed i18n dictionary for the CARDIS 3D viewer (en / es).
-   Pure ES module with zero external dependencies — works in both the browser
-   and Node unit tests. Technical identifiers (check names, error classes,
-   CATPrtCont, file extensions, record types, file names) remain untranslated. */
-
-export const DICTIONARY = {
-  en: {
-    "drop.compact": "Load another <strong>.CATPart</strong>, <strong>.CATProduct</strong>, or <strong>.zip</strong> — click or drop here.",
-    "drop.aria": "Choose or drop CATIA V5 files",
-
-    "status.ready": "Drop a .CATPart, .CATProduct, or .zip — runs fully in your browser.",
-    "status.init_failed": "the viewer failed to initialise",
-    "status.flat_failed": "Failed to load flat assembly",
-    "status.assembly_failed": "Failed to load assembly",
-    "status.product_failed": "Failed to load product {name}",
-    "status.decoding_product": "decoding product {name}…",
-    "status.decoding_assembly_parts": "decoding {count} assembly parts…",
-    "status.decoding_file": "decoding {name} ({size} B)…",
-    "status.decode_failed": "{name}: decode failed",
-    "status.empty_mesh_reason": "{check}: {vertices} vertices decoded, {triangles} triangles",
-    "status.empty_mesh_detail": "{reason} — the export carries no drawable surface",
-    "status.no_surface_display": "{name} — {label} (decoded carriers, not a surface render)",
-    "status.part_loaded": "{name} — {vertices} vertices, {triangles} triangles",
-    "status.s42_preview_progress": "Loading S42 mesh preview: {completed}/{total} parts ({percent}%)…",
-    "status.s42_prepare": "Preparing the S42 mesh view: 0/{total} parts…",
-    "status.s42_decoding": "Decoding S42 mesh view: {completed}/{total} parts ({percent}%)…",
-    "status.s42_loaded": "TR-1700 S42 — {decoded}/{total} unique part meshes decoded",
-    "status.flat_loaded": "{title} — {count} decoded parts",
-    "status.assembly_all_unresolved": "{name} — {count} unresolved {instances}: a .CATProduct contains no 3D mesh; drop the folder, a .zip, or select the .CATProduct together with its .CATPart files.",
-    "status.assembly_loaded": "{name} — {count} {instances} ({placed} placed, {identity} identity, {unresolved} unresolved, {undecodable} undecodable)",
-    "status.sample_failed": "sample fetch failed: {status}",
-    "status.webgl_unavailable": "This browser cannot draw 3D: WebGL is turned off or not available.",
-
-    "word.instance_one": "instance",
-    "word.instance_other": "instances",
-    "word.loop_one": "{count} loop",
-    "word.loop_other": "{count} loops",
-    "word.of": "{shown} of {total}",
-
-    "controls.size_readout": "size {dims} (file units, most likely mm)",
-    "controls.fullscreen": "Full screen",
-    "controls.exit_fullscreen": "Exit full screen",
-
-    "bodies.measuring": "measuring visual components…",
-    "bodies.visible": "visible",
-    "bodies.hidden": "hidden",
-    "bodies.component": "Component {index}",
-    "bodies.tri": "{count} tri",
-    "bodies.show_all": "Show all",
-
-    "gate.pass": "pass",
-    "gate.fail": "fail",
-    "gate.mirror_note": "the §3.4 gate — the _score_export mirror",
-    "gate.failed_check": "failed check",
-    "gate.vertices": "vertices",
-    "gate.triangles": "triangles",
-    "gate.degenerate": "degenerate",
-    "gate.max": "(max {max})",
-    "gate.bounding_box": "bounding box",
-    "gate.warnings": "warnings",
-    "gate.no_export": "no export — the decode failed (see the classified error)",
-
-    "quality.partial": "Partial mesh · {count} records declined",
-    "quality.dup_pin": "Inferred welds (dup-pin) · {count} loops",
-    "quality.inferred_grid": "Inferred grid connectivity · {count} grids",
-    "quality.untrimmed_bspline": "Untrimmed B-spline surfaces · {count}",
-    "quality.note": "the sanity gate passes on any non-empty manifold mesh — this export is not complete",
-
-    "feature.kind": "feature-tree-only",
-    "feature.no_geometry": "no-geometry",
-    "feature.none": "no framed feature name",
-    "feature.note": "{count} framed feature-name record(s), byte order — a name census of the parametric records, never a surface and never counted as geometry.",
-    "feature.detail": "{type}: {count} framed record(s) — first at byte {offset} (0x{hex}). A name census location, never geometry.",
-
-    "meta.schema": "schema",
-    "meta.document_name": "document name",
-    "meta.detected_version": "detected version",
-    "meta.kind": "kind",
-    "meta.file_size": "file size",
-    "meta.magic": "magic",
-    "meta.trailer": "trailer",
-    "meta.containers": "containers ({count})",
-    "meta.col_name": "name",
-    "meta.col_parent": "parent",
-    "meta.col_idx": "idx",
-    "meta.inspect_failed": "inspect failed",
-
-    "error.next.not_catia": "This does not look like a CATIA V5 file. Check that it is a .CATPart or .CATProduct saved by CATIA V5, not V4 or 3DEXPERIENCE.",
-    "error.next.truncated": "The file seems to be cut short. Download or copy it again, then drop it here once more.",
-    "error.next.missing_file": "A file the assembly needs is missing. Drop the .CATProduct together with all its .CATPart files, or a .zip of the whole folder.",
-    "error.next.no_surface": "The file holds no surface this reader can draw yet. Its details in the panels still apply. If you expected a shape, report it with the file's CATIA version.",
-    "error.next.unsupported_surface": "This kind of surface is not decoded yet. You can report it; the file itself is not needed.",
-    "error.next.broken_mesh": "The mesh came out broken. You can report it with the error name above.",
-    "error.next.viewer_init": "Your browser could not start the decoder. Try an up-to-date Chrome, Firefox, Edge or Safari.",
-    "error.next.flat_assembly": "The submarine preview could not load. Reload the page; if it keeps failing, drop a file of your own instead.",
-    "error.next.default": "You can report it on GitHub with the error name above; the file itself is not needed.",
-    "error.next.webgl": "Turn on hardware acceleration in the browser's settings, or open this page in another browser.",
-
-    "measure.first": "Measure: tap a first point on the model",
-    "measure.second": "Measure: now tap a second point",
-    "measure.missed": "Measure: that tap missed the model, try again",
-    "measure.distance": "distance {dist} (dx × dy × dz {parts}) (file units, most likely mm)",
-    "measure.exploded_suffix": "; the exploded view moves parts apart, so set it to 0 to measure between parts",
-
-    "share.local_only": "Links work for the sample parts and the submarine. Your own files stay on your device, so they have no link.",
-    "share.copied": "Link copied. It opens this part with this angle and cut.",
-
-    "assembly.badge.placed.label": "Placed",
-    "assembly.badge.placed.tooltip": "Instance placed at spatial 3D transform",
-    "assembly.badge.identity.label": "Identity",
-    "assembly.badge.identity.tooltip": "Default identity placement at origin",
-    "assembly.badge.unresolved.label": "Unresolved Part",
-    "assembly.badge.unresolved.tooltip": "Part missing from catalog — not rendered in 3D scene (never omitted from tree)",
-    "assembly.badge.undecodable.label": "Undecodable Placement",
-    "assembly.badge.undecodable.tooltip": "Transform unresolvable — anti-masking: never falls back to identity origin",
-
-    "assembly.summary.total.label": "Total",
-    "assembly.summary.total.tooltip": "Total declared instances",
-    "assembly.summary.placed.label": "Placed",
-    "assembly.summary.placed.tooltip": "Instances placed with 3D transform",
-    "assembly.summary.identity.label": "Identity",
-    "assembly.summary.identity.tooltip": "Instances with identity origin placement",
-    "assembly.summary.unresolved.label": "Unresolved",
-    "assembly.summary.unresolved.tooltip": "Component parts missing from catalog (never omitted)",
-    "assembly.summary.undecodable.label": "Undecodable",
-    "assembly.summary.undecodable.tooltip": "Undecodable placements (anti-masking enforced)",
-
-    "assembly.root_default": "Assembly Root",
-    "assembly.breakdown": "({placed} placed, {identity} identity, {unresolved} unresolved, {undecodable} undecodable)",
-
-    "assembly.node.missing": "Part missing from catalog",
-    "assembly.node.hide": "Hide instance",
-    "assembly.node.show": "Show instance",
-    "assembly.node.restore_all": "Restore all instances",
-    "assembly.node.isolate": "Isolate instance",
-    "assembly.node.aria_toggle_vis": "Toggle visibility for {name}",
-    "assembly.node.aria_isolate": "Isolate {name}",
-
-    "assembly.inspector.empty": "Select an instance to view transform and pairing details.",
-    "assembly.inspector.unknown": "Unknown Instance",
-    "assembly.inspector.part_number": "Part Number",
-    "assembly.inspector.pairing_rule": "Pairing Rule",
-    "assembly.inspector.classification": "Classification",
-    "assembly.inspector.object_tag": "Object Tag",
-    "assembly.inspector.coordinate_transform": "Coordinate Transform",
-
-    "assembly.notice.undecodable.title": "Undecodable Placement",
-    "assembly.notice.undecodable.body": "Transform unresolvable from binary records. Anti-masking invariant strictly enforced: this instance is never defaulted to origin identity.",
-    "assembly.notice.unresolved.title": "Unresolved Part",
-    "assembly.notice.unresolved.body": "Component .CATPart file missing from uploaded catalog. The instance is classified and visible in the tree, but 3D geometry is not available.",
-    "assembly.notice.identity.title": "Origin Identity Default",
-    "assembly.notice.identity.body": "No _Position transform declared in CATProduct pool. Placed at canonical identity origin.",
-
-    "assembly.transform.aria_identity": "Identity coordinates table",
-    "assembly.transform.aria_spatial": "Spatial coordinates table",
-    "assembly.transform.translation": "Translation (mm)",
-    "assembly.transform.quaternion": "Quaternion (w-first)",
-
-    "assembly.explode": "Explode",
-    "assembly.switcher.aria": "Select root assembly product",
-    "assembly.search.placeholder": "Find a part by name",
-  },
-
-  es: {
-    "drop.compact": "Cargar otro <strong>.CATPart</strong>, <strong>.CATProduct</strong> o <strong>.zip</strong>: haz clic o suelta aquí.",
-    "drop.aria": "Elige o suelta archivos CATIA V5",
-
-    "status.ready": "Suelta un .CATPart, .CATProduct o .zip: todo se procesa en tu navegador.",
-    "status.init_failed": "el visor no pudo iniciar",
-    "status.flat_failed": "No se pudo cargar el ensamble plano",
-    "status.assembly_failed": "No se pudo cargar el ensamble",
-    "status.product_failed": "No se pudo cargar el producto {name}",
-    "status.decoding_product": "decodificando el producto {name}…",
-    "status.decoding_assembly_parts": "decodificando {count} piezas del ensamble…",
-    "status.decoding_file": "decodificando {name} ({size} B)…",
-    "status.decode_failed": "{name}: no se pudo decodificar",
-    "status.empty_mesh_reason": "{check}: {vertices} vértices decodificados, {triangles} triángulos",
-    "status.empty_mesh_detail": "{reason} — la exportación no trae ninguna superficie que dibujar",
-    "status.no_surface_display": "{name} — {label} (portadores decodificados, no una superficie renderizada)",
-    "status.part_loaded": "{name} — {vertices} vértices, {triangles} triángulos",
-    "status.s42_preview_progress": "Cargando la vista previa del S42: {completed}/{total} piezas ({percent}%)…",
-    "status.s42_prepare": "Preparando la vista del S42: 0/{total} piezas…",
-    "status.s42_decoding": "Decodificando la vista del S42: {completed}/{total} piezas ({percent}%)…",
-    "status.s42_loaded": "TR-1700 S42 — {decoded}/{total} mallas de piezas únicas decodificadas",
-    "status.flat_loaded": "{title} — {count} piezas decodificadas",
-    "status.assembly_all_unresolved": "{name} — {count} {instances} sin resolver: un .CATProduct no contiene malla 3D; suelta la carpeta, un .zip o selecciona el .CATProduct junto con sus archivos .CATPart.",
-    "status.assembly_loaded": "{name} — {count} {instances} ({placed} colocadas, {identity} identidad, {unresolved} sin resolver, {undecodable} sin decodificar)",
-    "status.sample_failed": "no se pudo cargar el ejemplo: {status}",
-    "status.webgl_unavailable": "Este navegador no puede dibujar en 3D: WebGL está desactivado o no está disponible.",
-
-    "word.instance_one": "instancia",
-    "word.instance_other": "instancias",
-    "word.loop_one": "{count} lazo",
-    "word.loop_other": "{count} lazos",
-    "word.of": "{shown} de {total}",
-
-    "controls.size_readout": "tamaño {dims} (unidades del archivo, probablemente mm)",
-    "controls.fullscreen": "Pantalla completa",
-    "controls.exit_fullscreen": "Salir de pantalla completa",
-
-    "bodies.measuring": "calculando componentes visuales…",
-    "bodies.visible": "visible",
-    "bodies.hidden": "oculto",
-    "bodies.component": "Componente {index}",
-    "bodies.tri": "{count} tri",
-    "bodies.show_all": "Mostrar todos",
-
-    "gate.pass": "aprobada",
-    "gate.fail": "fallida",
-    "gate.mirror_note": "la revisión §3.4, igual a _score_export",
-    "gate.failed_check": "prueba fallida",
-    "gate.vertices": "vértices",
-    "gate.triangles": "triángulos",
-    "gate.degenerate": "degenerados",
-    "gate.max": "(máx. {max})",
-    "gate.bounding_box": "caja envolvente",
-    "gate.warnings": "advertencias",
-    "gate.no_export": "sin exportación: la decodificación falló (consulta el error clasificado)",
-
-    "quality.partial": "Malla parcial · {count} registros omitidos",
-    "quality.dup_pin": "Uniones deducidas (dup-pin) · {count} lazos",
-    "quality.inferred_grid": "Conectividad de rejilla deducida · {count} rejillas",
-    "quality.untrimmed_bspline": "Superficies B-spline sin recortar · {count}",
-    "quality.note": "la revisión §3.4 aprueba cualquier malla múltiple no vacía; esta exportación no está completa",
-
-    "feature.kind": "solo árbol de operaciones",
-    "feature.no_geometry": "sin geometría",
-    "feature.none": "sin nombres de operación enmarcados",
-    "feature.note": "{count} registro(s) de nombre de operación enmarcados, en orden de bytes: es un censo de nombres de los registros paramétricos, nunca una superficie ni cuenta como geometría.",
-    "feature.detail": "{type}: {count} registro(s) enmarcados — primero en el byte {offset} (0x{hex}). Es la ubicación del censo de nombres, nunca geometría.",
-
-    "meta.schema": "esquema",
-    "meta.document_name": "nombre del documento",
-    "meta.detected_version": "versión detectada",
-    "meta.kind": "tipo",
-    "meta.file_size": "tamaño",
-    "meta.magic": "firma",
-    "meta.trailer": "cola",
-    "meta.containers": "contenedores ({count})",
-    "meta.col_name": "nombre",
-    "meta.col_parent": "padre",
-    "meta.col_idx": "índ.",
-    "meta.inspect_failed": "falló la inspección",
-
-    "error.next.not_catia": "No parece un archivo CATIA V5. Revisa que sea un .CATPart o .CATProduct guardado con CATIA V5, no con V4 ni 3DEXPERIENCE.",
-    "error.next.truncated": "El archivo parece estar incompleto. Descárgalo o cópialo de nuevo y vuelve a soltarlo aquí.",
-    "error.next.missing_file": "Falta un archivo que el ensamble necesita. Suelta el .CATProduct junto con todos sus .CATPart, o un .zip con la carpeta completa.",
-    "error.next.no_surface": "El archivo no trae ninguna superficie que este lector sepa dibujar todavía. Sus detalles en los paneles siguen siendo válidos. Si esperabas ver una forma, puedes reportarlo con la versión de CATIA del archivo.",
-    "error.next.unsupported_surface": "Este tipo de superficie todavía no se decodifica. Puedes reportarlo; no hace falta compartir el archivo.",
-    "error.next.broken_mesh": "La malla salió dañada. Puedes reportarlo con el nombre del error de arriba.",
-    "error.next.viewer_init": "Tu navegador no pudo iniciar el decodificador. Prueba con una versión reciente de Chrome, Firefox, Edge o Safari.",
-    "error.next.flat_assembly": "La vista previa del submarino no cargó. Recarga la página; si sigue fallando, suelta un archivo tuyo.",
-    "error.next.default": "Puedes reportarlo en GitHub con el nombre del error de arriba; no hace falta compartir el archivo.",
-    "error.next.webgl": "Activa la aceleración por hardware en la configuración del navegador o abre esta página en otro navegador.",
-
-    "measure.first": "Medir: toca un primer punto del modelo",
-    "measure.second": "Medir: ahora toca un segundo punto",
-    "measure.missed": "Medir: ese toque no cayó en el modelo, inténtalo otra vez",
-    "measure.distance": "distancia {dist} (dx × dy × dz {parts}) (unidades del archivo, probablemente mm)",
-    "measure.exploded_suffix": "; la vista explosionada separa las piezas, ponla en 0 para medir entre piezas",
-
-    "share.local_only": "Los enlaces funcionan con las piezas de ejemplo y el submarino. Tus propios archivos se quedan en tu equipo, así que no tienen enlace.",
-    "share.copied": "Enlace copiado. Abre esta pieza con este ángulo y este corte.",
-
-    "assembly.badge.placed.label": "Colocada",
-    "assembly.badge.placed.tooltip": "Instancia colocada con transformación espacial 3D",
-    "assembly.badge.identity.label": "Identidad",
-    "assembly.badge.identity.tooltip": "Posición de identidad predeterminada en el origen",
-    "assembly.badge.unresolved.label": "Pieza sin resolver",
-    "assembly.badge.unresolved.tooltip": "Falta la pieza en el catálogo: no se dibuja en la escena 3D (nunca se omite del árbol)",
-    "assembly.badge.undecodable.label": "Posición sin decodificar",
-    "assembly.badge.undecodable.tooltip": "Transformación irresoluble — antienmascaramiento: nunca vuelve al origen identidad",
-
-    "assembly.summary.total.label": "Total",
-    "assembly.summary.total.tooltip": "Total de instancias declaradas",
-    "assembly.summary.placed.label": "Colocadas",
-    "assembly.summary.placed.tooltip": "Instancias colocadas con transformación 3D",
-    "assembly.summary.identity.label": "Identidad",
-    "assembly.summary.identity.tooltip": "Instancias con posición identidad en el origen",
-    "assembly.summary.unresolved.label": "Sin resolver",
-    "assembly.summary.unresolved.tooltip": "Piezas que faltan en el catálogo (nunca se omiten)",
-    "assembly.summary.undecodable.label": "Sin decodificar",
-    "assembly.summary.undecodable.tooltip": "Posiciones sin decodificar (antienmascaramiento activo)",
-
-    "assembly.root_default": "Raíz del ensamble",
-    "assembly.breakdown": "({placed} colocadas, {identity} identidad, {unresolved} sin resolver, {undecodable} sin decodificar)",
-
-    "assembly.node.missing": "Pieza que falta en el catálogo",
-    "assembly.node.hide": "Ocultar instancia",
-    "assembly.node.show": "Mostrar instancia",
-    "assembly.node.restore_all": "Mostrar todas las instancias",
-    "assembly.node.isolate": "Aislar instancia",
-    "assembly.node.aria_toggle_vis": "Alternar visibilidad de {name}",
-    "assembly.node.aria_isolate": "Aislar {name}",
-
-    "assembly.inspector.empty": "Elige una instancia para ver su transformación y sus uniones.",
-    "assembly.inspector.unknown": "Instancia desconocida",
-    "assembly.inspector.part_number": "Número de pieza",
-    "assembly.inspector.pairing_rule": "Regla de unión",
-    "assembly.inspector.classification": "Clasificación",
-    "assembly.inspector.object_tag": "Etiqueta de objeto",
-    "assembly.inspector.coordinate_transform": "Transformación de coordenadas",
-
-    "assembly.notice.undecodable.title": "Posición sin decodificar",
-    "assembly.notice.undecodable.body": "No se pudo resolver la transformación desde los registros binarios. Se aplica estrictamente el antienmascaramiento: esta instancia nunca se coloca por defecto en el origen identidad.",
-    "assembly.notice.unresolved.title": "Pieza sin resolver",
-    "assembly.notice.unresolved.body": "Falta el archivo .CATPart del componente en el catálogo cargado. La instancia queda clasificada y visible en el árbol, pero la geometría 3D no está disponible.",
-    "assembly.notice.identity.title": "Identidad en el origen por defecto",
-    "assembly.notice.identity.body": "No se declaró ninguna transformación _Position en el bloque del CATProduct. Se coloca en el origen identidad canónico.",
-
-    "assembly.transform.aria_identity": "Tabla de coordenadas identidad",
-    "assembly.transform.aria_spatial": "Tabla de coordenadas espaciales",
-    "assembly.transform.translation": "Traslación (mm)",
-    "assembly.transform.quaternion": "Cuaternión (w primero)",
-
-    "assembly.explode": "Separar",
-    "assembly.switcher.aria": "Seleccionar producto raíz del ensamble",
-    "assembly.search.placeholder": "Buscar una pieza por nombre",
-  },
-};
-
-/**
- * Returns the active viewer language ("es" or "en") from a Document,
- * defaulting safely to "en" in headless/Node environments.
- *
- * @param {Document|any} [doc]
- * @returns {"en"|"es"}
- */
-export function getLang(doc) {
-  const d = doc || (typeof document !== "undefined" ? document : null);
-  const raw =
-    d && d.documentElement && d.documentElement.lang
-      ? String(d.documentElement.lang)
-      : "en";
-  return raw.toLowerCase().startsWith("es") ? "es" : "en";
-}
-
-/**
- * Looks up a translation key in the active language (falling back to English,
- * then to the key itself) and interpolates `{param}` placeholders.
- *
- * @param {string} key
- * @param {Record<string, string|number>|null} [params]
- * @param {"en"|"es"|null} [lang]
- * @returns {string}
- */
-export function t(key, params = null, lang = null) {
-  const active = lang === "es" || lang === "en" ? lang : getLang();
-  const table = DICTIONARY[active] || DICTIONARY.en;
-  let template =
-    Object.prototype.hasOwnProperty.call(table, key)
-      ? table[key]
-      : Object.prototype.hasOwnProperty.call(DICTIONARY.en, key)
-      ? DICTIONARY.en[key]
-      : key;
-  if (params && typeof params === "object") {
-    template = template.replace(/\{(\w+)\}/g, (match, name) =>
-      Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match,
-    );
+/* Spanish for the viewer's own messages. The viewer writes its status line,
+   panels and badges in English; on a page in Spanish (<html lang="es">) this
+   watches the page and rewrites the known phrases as they appear. Technical
+   identifiers (check names, error classes, record types, file names) stay as
+   the decoder reports them. Nothing here changes what is decoded or shown,
+   only the words around it. */
+(function () {
+  if (document.documentElement.lang !== "es") return;
+  // Whole-phrase rules first, then the shorter ones that appear inside longer text.
+  var RULES = [
+    [/^Drop a \.CATPart, \.CATProduct, or \.zip — runs fully in your browser\.$/, "Suelta un .CATPart, .CATProduct o .zip: todo se procesa en tu navegador."],
+    [/^the viewer failed to initialise$/, "el visor no pudo iniciar"],
+    [/^Failed to load flat assembly$/, "No se pudo cargar el ensamble plano"],
+    [/^Failed to load assembly$/, "No se pudo cargar el ensamble"],
+    [/^decoding product (.+)…$/, "decodificando el producto $1…"],
+    [/^decoding (\d[\d,]*) assembly parts…$/, "decodificando $1 piezas del ensamble…"],
+    [/^decoding (.+) \(([\d,]+) B\)…$/, "decodificando $1 ($2 B)…"],
+    [/^Loading S42 mesh preview: (\d+)\/(\d+) parts \((\d+)%\)…$/, "Cargando la vista previa del S42: $1/$2 piezas ($3%)…"],
+    [/^Preparing the S42 mesh view: 0\/(\d+) parts…$/, "Preparando la vista del S42: 0/$1 piezas…"],
+    [/^Decoding S42 mesh view: (\d+)\/(\d+) parts \((\d+)%\)…$/, "Decodificando la vista del S42: $1/$2 piezas ($3%)…"],
+    [/^Export…$/, "Exportar…"],
+    [/^Exporting…$/, "Exportando…"],
+    [/^No visible triangles to export\. Show at least one part or switch to Entire model\.$/, "No hay triángulos visibles para exportar. Muestra al menos una pieza o cambia a Modelo completo."],
+    [/^No exportable triangles are currently loaded\.$/, "No hay triángulos exportables cargados en este momento."],
+    [/^Export failed: (.+)$/, "Error al exportar: $1"],
+    [/^(\d[\d,]*) triangles? · (\d[\d,]*) of (\d[\d,]*) instances$/, "$1 triángulos · $2 de $3 instancias"],
+    [/^(\d[\d,]*) triangles? · (\d[\d,]*) of (\d[\d,]*) bodies$/, "$1 triángulos · $2 de $3 cuerpos"],
+    [/^(\d[\d,]*) triangles? · entire model$/, "$1 triángulos · modelo completo"],
+    [/^(\d[\d,]*) triangles? · visible only$/, "$1 triángulos · solo visibles"],
+    [/unique part meshes decoded/, "mallas de piezas únicas decodificadas"],
+    [/ decoded parts$/, " piezas decodificadas"],
+    [/: decode failed$/, ": no se pudo decodificar"],
+    [/the export carries no drawable surface/, "la exportación no trae ninguna superficie que dibujar"],
+    [/ vertices decoded, /, " vértices decodificados, "],
+    [/(\d[\d,]*) vertices/, "$1 vértices"],
+    [/(\d[\d,]*) triangles/, "$1 triángulos"],
+    [/^(\d+) loops?$/, "$1 lazos"],
+    [/^Partial mesh · (.+) skipped$/, "Malla parcial · $1 omitidos"],
+    [/^Estimated seams · (.+) loops$/, "Uniones estimadas · $1 lazos"],
+    [/^Estimated surface grids · (.+) grids$/, "Rejillas estimadas · $1 rejillas"],
+    [/^Untrimmed curved surfaces · (.+)$/, "Superficies curvas sin recortar · $1"],
+    [/^Mesh is viewable, but some surfaces were skipped or estimated\.$/, "La malla se puede ver, pero algunas superficies se omitieron o se estimaron."],
+    [/\(points and curves only, no 3D surface\)$/, "(solo puntos y curvas, sin superficie 3D)"],
+    [/^Technical details$/, "Detalles técnicos"],
+    [/^Ready$/, "Lista"], [/^Check failed$/, "Revisión fallida"],
+    [/^Status$/, "Estado"], [/^Vertices$/, "Vértices"], [/^Triangles$/, "Triángulos"],
+    [/^Size$/, "Tamaño"], [/^Issue$/, "Problema"],
+    [/^Document$/, "Documento"], [/^CATIA version$/, "Versión de CATIA"],
+    [/^File type$/, "Tipo de archivo"], [/^File size$/, "Tamaño del archivo"],
+    [/^Part$/, "Pieza"], [/^Assembly$/, "Ensamble"],
+    [/^No mesh available — the file could not be decoded\.$/, "Sin malla disponible: no se pudo decodificar el archivo."],
+    [/^No 3D geometry$/, "Sin geometría 3D"],
+    [/^No named features found$/, "No se encontraron operaciones con nombre"],
+    [/^(\d+) parametric feature record\(s\) listed by name \(not 3D geometry\)\.$/, "$1 registro(s) de operaciones paramétricas listados por nombre (no geometría 3D)."],
+    [/^(.+): (\d+) feature record\(s\) in this part \(name list only, not 3D geometry\)\.$/, "$1: $2 registro(s) de operación en esta pieza (solo lista de nombres, no geometría 3D)."],
+    [/^failed check$/, "prueba fallida"], [/^vertices$/, "vértices"], [/^triangles$/, "triángulos"],
+    [/^degenerate$/, "degenerados"], [/^bounding box$/, "caja envolvente"], [/^warnings$/, "advertencias"],
+    [/^no file loaded$/, "sin archivo cargado"],
+    [/^Select a part in the tree to view its position and orientation\.$/, "Elige una pieza del árbol para ver su posición y orientación."],
+    [/^Restore all instances$/, "Mostrar todas las instancias"],
+    [/^Show All$/, "Mostrar todo"],
+    [/^Hide Others$/, "Ocultar demás"],
+    [/^Ghost Others$/, "Transparentar"],
+    [/^Export CSV$/, "Exportar CSV"],
+    [/^Export JSON$/, "Exportar JSON"],
+    [/^Total declared instances$/, "Instancias declaradas"],
+    [/^Parts placed with a 3D position$/, "Piezas colocadas con posición 3D"],
+    [/^Parts placed at the assembly origin$/, "Piezas colocadas en el origen del ensamble"],
+    [/^Parts whose position could not be read \(hidden instead of placed at origin\)$/, "Piezas cuya posición no se pudo leer (se ocultan en lugar de colocarse en el origen)"],
+    [/^Part files missing from the loaded files$/, "Archivos de pieza que faltan entre los archivos cargados"],
+    [/^Placed at its 3D position in the assembly$/, "Colocada en su posición 3D en el ensamble"],
+    [/^Placed at the assembly origin \(0, 0, 0\)$/, "Colocada en el origen del ensamble (0, 0, 0)"],
+    [/^Part file not found — listed in the tree but not shown in 3D$/, "No se encontró el archivo de la pieza — aparece en el árbol pero no se muestra en 3D"],
+    [/^Position could not be read — hidden instead of placed at the origin$/, "No se pudo leer la posición — se oculta en lugar de colocarse en el origen"],
+    [/^Part missing from catalog$/, "Pieza que falta en el catálogo"],
+    [/^Hide instance$/, "Ocultar instancia"],
+    [/^Show instance$/, "Mostrar instancia"],
+    [/^Isolate instance$/, "Aislar instancia"],
+    [/^Toggle visibility for (.+)$/, "Alternar visibilidad de $1"],
+    [/^Isolate (.+)$/, "Aislar $1"],
+    [/^Spatial coordinates table$/, "Tabla de coordenadas espaciales"],
+    [/^Identity coordinates table$/, "Tabla de coordenadas de identidad"],
+    [/^Quaternion orientation table$/, "Tabla de orientación por cuaternión"],
+    [/^Select root assembly product$/, "Seleccionar producto raíz del ensamble"],
+    [/^Status legend$/, "Leyenda de estados"],
+    [/^Position & orientation$/, "Posición y orientación"],
+    [/^Translation \(mm\)$/, "Traslación (mm)"],
+    [/^Rotation \(deg\)$/, "Rotación (grados)"],
+    [/^Quaternion \(w-first\)$/, "Cuaternión (w primero)"],
+    [/^Part Number$/, "Número de pieza"], [/^Placement$/, "Colocación"],
+    [/^Pairing Rule$/, "Regla de unión"], [/^Classification$/, "Clasificación"],
+    [/^Object Tag$/, "Etiqueta de objeto"],
+    [/^Placed$/, "Colocada"], [/^At origin$/, "En el origen"],
+    [/^Missing part$/, "Pieza faltante"], [/^Placement unavailable$/, "Posición no disponible"],
+    [/^Missing part file$/, "Falta el archivo de la pieza"],
+    [/^Placed at origin$/, "Colocada en el origen"],
+    [/^The position of this part could not be read from the file\. It is hidden from the 3D view rather than placed at the origin\.$/, "No se pudo leer la posición de esta pieza en el archivo. Se oculta de la vista 3D en lugar de colocarla en el origen."],
+    [/^The \.CATPart file for this component was not included\. It remains listed in the assembly tree, but its 3D shape is not available\.$/, "No se incluyó el archivo .CATPart de este componente. Permanece en el árbol del ensamble, pero su forma 3D no está disponible."],
+    [/^No separate position was stored for this part, so it is placed at the assembly origin \(0, 0, 0\)\.$/, "No se guardó una posición separada para esta pieza, por lo que se coloca en el origen del ensamble (0, 0, 0)."],
+    [/^Geometry$/, "Geometría"],
+    [/^Dimensions \(X × Y × Z\)$/, "Dimensiones (X × Y × Z)"],
+    [/^Surface area$/, "Área superficial"],
+    [/^Enclosed volume$/, "Volumen encerrado"],
+    [/^Closure$/, "Cierre"],
+    [/^Closed manifold$/, "Variedad cerrada"],
+    [/^Open shell$/, "Cáscara abierta"],
+    [/^Non-manifold$/, "No variedad"],
+    [/^Unverified$/, "Sin verificar"],
+    [/^Unavailable \(open shell\)$/, "No disponible (cáscara abierta)"],
+    [/^Unavailable \(non-manifold mesh\)$/, "No disponible (malla no variedad)"],
+    [/^Unavailable \(closure unverified\)$/, "No disponible (cierre sin verificar)"],
+    [/^Computing geometric properties…$/, "Calculando propiedades geométricas…"],
+    [/^Computed in browser from decoded mesh \(file units, most likely mm\)\.$/, "Calculado en el navegador a partir de la malla decodificada (unidades del archivo, probablemente mm)."],
+    [/^Unknown Instance$/, "Instancia desconocida"], [/^Unresolved Part$/, "Pieza sin resolver"],
+    [/^Identity$/, "Identidad"],
+    [/^Unresolved$/, "Sin resolver"], [/^Undecodable$/, "Sin decodificar"],
+    [/^Undecodable Placement$/, "Posición sin decodificar"],
+    [/^Assembly Root$/, "Raíz del ensamble"],
+    [/(\d+) placed\b/, "$1 colocadas"], [/(\d+) identity\b/, "$1 identidad"],
+    [/(\d+) unresolved/, "$1 sin resolver"], [/(\d+) undecodable/, "$1 sin decodificar"],
+    [/(\d+) instances\b/, "$1 instancias"], [/(\d+) instance\b/, "$1 instancia"],
+    [/(\d+) meshes\b/, "$1 mallas"],
+    [/^size (.+) \(file units, most likely mm\)$/, "tamaño $1 (unidades del archivo, probablemente mm)"],
+    [/^sample fetch failed: (\d+)$/, "no se pudo cargar el ejemplo: $1"],
+    [/^This does not look like a CATIA V5 file\. .*$/, "No parece un archivo CATIA V5. Revisa que sea un .CATPart o .CATProduct guardado con CATIA V5, no con V4 ni 3DEXPERIENCE."],
+    [/^The file seems to be cut short\. .*$/, "El archivo parece estar incompleto. Descárgalo o cópialo de nuevo y vuelve a soltarlo aquí."],
+    [/^A file the assembly needs is missing\. .*$/, "Falta un archivo que el ensamble necesita. Suelta el .CATProduct junto con todos sus .CATPart, o un .zip con la carpeta completa."],
+    [/^This ZIP archive is larger than the browser safety limit\. .*$/, "Este archivo ZIP supera el límite de seguridad del navegador. Descomprímelo en tu computadora y suelta aquí directamente la carpeta o los archivos .CATProduct y .CATPart."],
+    [/^The file holds no surface this reader can draw yet\. .*$/, "El archivo no trae ninguna superficie que este lector sepa dibujar todavía. Sus detalles en los paneles siguen siendo válidos. Si esperabas ver una forma, puedes reportarlo con la versión de CATIA del archivo."],
+    [/^This kind of surface is not decoded yet\. .*$/, "Este tipo de superficie todavía no se decodifica. Puedes reportarlo; no hace falta compartir el archivo."],
+    [/^The mesh came out broken\. .*$/, "La malla salió dañada. Puedes reportarlo con el nombre del error de arriba."],
+    [/^Your browser could not start the decoder\. .*$/, "Tu navegador no pudo iniciar el decodificador. Prueba con una versión reciente de Chrome, Firefox, Edge o Safari."],
+    [/^The submarine preview could not load\. .*$/, "La vista previa del submarino no cargó. Recarga la página; si sigue fallando, suelta un archivo tuyo."],
+    [/^The file dropped on the home page expired before it could open\. Drop the file here again\.$/, "El archivo que soltaste en la página principal caducó antes de abrirse. Vuelve a soltarlo aquí."],
+    [/^Browser storage blocked passing the file from the home page\. Drop the file here directly\.$/, "El almacenamiento del navegador impidió pasar el archivo desde la página principal. Suéltalo aquí directamente."],
+    [/^No pending file was found from the home page\. Drop the file here again\.$/, "No se encontró ningún archivo pendiente desde la página principal. Vuelve a soltarlo aquí."],
+    [/^Measure: tap a first point on the model$/, "Medir: toca un primer punto del modelo"],
+    [/^Measure: now tap a second point$/, "Medir: ahora toca un segundo punto"],
+    [/^Measure: that tap missed the model, try again$/, "Medir: ese toque no cayó en el modelo, inténtalo otra vez"],
+    [/^distance (\S+) \(dx × dy × dz (.+?)\) \(file units, most likely mm\)(; the exploded view moves parts apart, so set it to 0 to measure between parts)?$/,
+      (m, d, p, x) => "distancia " + d + " (dx × dy × dz " + p + ") (unidades del archivo, probablemente mm)" +
+        (x ? "; la vista explosionada separa las piezas, ponla en 0 para medir entre piezas" : "")],
+    [/^Links work for the sample parts and the submarine\. Your own files stay on your device, so they have no link\.$/, "Los enlaces funcionan con las piezas de ejemplo y el submarino. Tus propios archivos se quedan en tu equipo, así que no tienen enlace."],
+    [/^Link copied\. It opens this part with this angle and cut\.$/, "Enlace copiado. Abre esta pieza con este ángulo y este corte."],
+    [/^This browser cannot draw 3D: WebGL is turned off or not available\.$/, "Este navegador no puede dibujar en 3D: WebGL está desactivado o no está disponible."],
+    [/^Turn on hardware acceleration in the browser's settings, or open this page in another browser\.$/, "Activa la aceleración por hardware en la configuración del navegador o abre esta página en otro navegador."],
+    [/^Full screen$/, "Pantalla completa"], [/^Exit full screen$/, "Salir de pantalla completa"],
+    [/^Origin axes$/, "Ejes de origen"],
+    [/^(\d[\d,]*) of (\d[\d,]*)$/, "$1 de $2"],
+    [/^You can report it on GitHub with the error name above; the file itself is not needed\.$/, "Puedes reportarlo en GitHub con el nombre del error de arriba; no hace falta compartir el archivo."],
+    [/^Fetching remote model…$/, "Descargando el modelo remoto…"],
+    [/^Fetching (\d+) remote files…$/, "Descargando $1 archivos remotos…"],
+    [/^Fetching remote file (\d+)\/(\d+)…$/, "Descargando archivo remoto $1/$2…"],
+    [/^Failed to load remote model$/, "No se pudo cargar el modelo remoto"],
+    [/^Please enter at least one HTTPS URL\.$/, "Ingresa al menos una URL HTTPS."],
+    [/^Direct link copied\.$/, "Enlace directo copiado."],
+    [/^Embed snippet copied\.$/, "Código iframe copiado."],
+    [/^Select and copy the text above\.$/, "Selecciona y copia el texto de arriba."],
+    [/^Only https:\/\/ URLs are allowed for remote models .*$/, "Solo se permiten URLs https:// para modelos remotos (o http://localhost y http://127.0.0.1 para desarrollo local)."],
+    [/^Check that the URL is spelled correctly and publicly reachable without authentication\.$/, "Revisa que la URL esté bien escrita y sea accesible públicamente sin autenticación."],
+    [/^The remote download exceeded the browser safety limit .*$/, "La descarga remota superó el límite de seguridad del navegador (128 MiB por archivo, 512 MiB en total). Descarga los archivos y ábrelos desde tu equipo."],
+    [/^The hosting server blocked cross-origin browser requests \(CORS\)\. .*$/, "El servidor remoto bloqueó la petición del navegador por CORS. Configura Access-Control-Allow-Origin en el servidor o descarga el archivo y suéltalo aquí."],
+  ];
+  var ATTRS = ["aria-label", "title"];
+  function tr(text) {
+    var out = text;
+    for (var i = 0; i < RULES.length; i++) out = out.replace(RULES[i][0], RULES[i][1]);
+    return out;
   }
-  return template;
-}
-
-/**
- * Translates elements under `root` that declare explicit `data-i18n*` attributes:
- * - `data-i18n`: sets `textContent`
- * - `data-i18n-html`: sets `innerHTML` (for trusted dictionary markup such as `<strong>`)
- * - `data-i18n-title`: sets `title` attribute
- * - `data-i18n-aria-label`: sets `aria-label` attribute
- * - `data-i18n-placeholder`: sets `placeholder` attribute
- *
- * @param {ParentNode|Document|any} [root]
- * @param {"en"|"es"|null} [lang]
- */
-export function translateDom(root, lang = null) {
-  const scope = root || (typeof document !== "undefined" ? document : null);
-  if (!scope || typeof scope.querySelectorAll !== "function") return;
-  const active = lang || getLang(scope.ownerDocument || scope);
-
-  for (const el of scope.querySelectorAll("[data-i18n]")) {
-    const key = el.getAttribute("data-i18n");
-    if (key) el.textContent = t(key, null, active);
+  function trAttrs(el) {
+    if (el.nodeType !== 1 || el.tagName === "SCRIPT" || el.tagName === "CODE") return;
+    for (var i = 0; i < ATTRS.length; i++) {
+      var name = ATTRS[i];
+      var raw = el.getAttribute(name);
+      if (!raw) continue;
+      var trimmed = raw.trim();
+      if (!trimmed) continue;
+      var done = tr(trimmed);
+      if (done !== trimmed) el.setAttribute(name, raw.replace(trimmed, done));
+    }
   }
-  for (const el of scope.querySelectorAll("[data-i18n-html]")) {
-    const key = el.getAttribute("data-i18n-html");
-    if (key) el.innerHTML = t(key, null, active);
+  function walk(node) {
+    if (node.nodeType === 3) {
+      var raw = node.nodeValue, trimmed = raw.trim();
+      if (!trimmed) return;
+      var done = tr(trimmed);
+      if (done !== trimmed) node.nodeValue = raw.replace(trimmed, done);
+      return;
+    }
+    if (node.nodeType !== 1 || node.tagName === "SCRIPT" || node.tagName === "CODE") return;
+    trAttrs(node);
+    for (var c = node.firstChild; c; c = c.nextSibling) walk(c);
   }
-  for (const el of scope.querySelectorAll("[data-i18n-title]")) {
-    const key = el.getAttribute("data-i18n-title");
-    if (key) el.setAttribute("title", t(key, null, active));
-  }
-  for (const el of scope.querySelectorAll("[data-i18n-aria-label]")) {
-    const key = el.getAttribute("data-i18n-aria-label");
-    if (key) el.setAttribute("aria-label", t(key, null, active));
-  }
-  for (const el of scope.querySelectorAll("[data-i18n-placeholder]")) {
-    const key = el.getAttribute("data-i18n-placeholder");
-    if (key) el.setAttribute("placeholder", t(key, null, active));
-  }
-}
+  var root = document.querySelector("#main") || document.querySelector(".viewer-grid") || document.body;
+  walk(root);
+  new MutationObserver(function (list) {
+    list.forEach(function (m) {
+      if (m.type === "characterData") walk(m.target);
+      else if (m.type === "attributes") trAttrs(m.target);
+      else m.addedNodes.forEach(walk);
+    });
+  }).observe(root, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ATTRS,
+  });
+})();

@@ -23,11 +23,16 @@ from __future__ import annotations
 
 import io
 import math
+import struct
 import zipfile
 from pathlib import Path
 
+import pytest
+
 from catpart.containers import detect_kind, parse_container_table
 from catpart.fixtures_assembly import (
+    FRAME_MARK,
+    FRAME_TAG_POOL,
     MAGIC,
     TRAILER_MARKER,
     classify_assembly,
@@ -37,6 +42,7 @@ from catpart.fixtures_assembly import (
     fixture_assembly_undecodable,
     package_to_zip,
     read_product_structure,
+    scan_structure_pool,
     write_to_directory,
 )
 from catpart.geometry import build_export
@@ -348,3 +354,81 @@ def test_fixture_determinism() -> None:
         assert f1.product_bytes == f2.product_bytes
         for k in f1.part_files:
             assert f1.part_files[k] == f2.part_files[k]
+
+
+# --- 8. scan_structure_pool Boundary & Equivalence Tests ---------------------
+
+
+def _build_framed_pool(items: list[str], table_bytes: bytes = b"") -> bytes:
+    chain = b"".join(
+        bytes((len(raw) + 1,)) + raw
+        for raw in (item.encode("utf-8") for item in items)
+    )
+    ln = 6 + len(table_bytes) + len(chain)
+    return (
+        FRAME_MARK
+        + bytes((FRAME_TAG_POOL,))
+        + struct.pack("<I", ln)
+        + table_bytes
+        + chain
+    )
+
+
+@pytest.mark.parametrize(
+    "buf",
+    [
+        b"",
+        b"\xfe",
+        b"\xfe\x7c",
+        FRAME_MARK + bytes((FRAME_TAG_POOL,)),
+        FRAME_MARK + bytes((FRAME_TAG_POOL,)) + b"\x00\x00\x00\x00",
+    ],
+)
+def test_scan_structure_pool_short_buffers(buf: bytes) -> None:
+    """Buffers shorter than 8 bytes return None without error."""
+    assert len(buf) < 8
+    assert scan_structure_pool(buf) is None
+
+
+@pytest.mark.parametrize("trailing_len", [3, 4, 5, 6, 7])
+def test_scan_structure_pool_marker_in_trailing_seven_bytes(trailing_len: int) -> None:
+    """Markers starting in the final 7 bytes of the buffer are ignored."""
+    marker = FRAME_MARK + bytes((FRAME_TAG_POOL,))
+    buf = b"\x00" * 16 + marker + b"\x00" * (trailing_len - len(marker))
+    assert scan_structure_pool(buf) is None
+
+
+def test_scan_structure_pool_false_positive_inside_header() -> None:
+    """Advancing by 7 skips an overlapping marker inside the 7-byte header, then finds a following pool."""
+    marker = FRAME_MARK + bytes((FRAME_TAG_POOL,))
+    valid_pool = _build_framed_pool(["ASMPRODUCT", "_PartNumber", "Base"])
+
+    # Overlapping valid pool starting at offset 3 (inside [0, 7) of the leading marker) is skipped.
+    overlapping = marker + valid_pool
+    assert scan_structure_pool(overlapping) is None
+
+    # A valid pool starting immediately at offset 7 (after the 7-byte false-positive header) is found.
+    after_header = marker + b"\xff\xff\xff\xff" + valid_pool
+    assert scan_structure_pool(after_header) == (2, 3, ["ASMPRODUCT", "_PartNumber", "Base"])
+
+
+def test_scan_structure_pool_multiple_candidates() -> None:
+    """Selects the candidate with max POOL_TOKENS, breaking ties by total item count."""
+    pool_two_toks = _build_framed_pool(["ASMPRODUCT", "_PartNumber", "Alpha"])
+    pool_two_toks_more_items = _build_framed_pool(
+        ["ASMPRODUCT", "_PartNumber", "Beta", "Gamma"],
+        table_bytes=b"\xff",
+    )
+    pool_three_toks = _build_framed_pool(
+        ["ASMPRODUCT", "_PartNumber", "_Position"],
+        table_bytes=b"\xfe\xff",
+    )
+
+    # Tie on token count (2 vs 2): more items (4 vs 3) wins.
+    tied = b"\x00" * 8 + pool_two_toks + b"\x00" * 4 + pool_two_toks_more_items
+    assert scan_structure_pool(tied) == (2, 4, ["ASMPRODUCT", "_PartNumber", "Beta", "Gamma"])
+
+    # Higher token count (3 vs 2) wins even with fewer total items (3 vs 4).
+    buf = b"\x00" * 5 + pool_two_toks_more_items + b"\x00" * 3 + pool_three_toks
+    assert scan_structure_pool(buf) == (3, 3, ["ASMPRODUCT", "_PartNumber", "_Position"])
+
