@@ -478,13 +478,20 @@ _MIN_ACCEL_EDGES = 12
 _WORST_FIRST_BUDGET = 5_000_000
 
 #: Maximum UV-patch convex-hull sub-boxes emitted per B-spline face.
-_MAX_BSPLINE_SUBBOXES = 64
+_MAX_BSPLINE_SUBBOXES = 32
 
 #: Minimum UV spans per axis when subdividing a B-spline copy for sub-boxes.
 _MIN_BSPLINE_SPANS = 4
 
 #: Default leaf size for the AABB BVH.
 _BVH_LEAF_SIZE = 4
+
+#: Minimum BVH entries required before using BVH traversal instead of linear scan.
+_BVH_MIN_ENTRIES = 16
+
+#: Only expand B-spline sub-boxes into the BVH when their total volume is
+#: strictly tighter than this fraction of the trimmed face AABB volume.
+_BSPLINE_SUBBOX_VOL_RATIO = 0.5
 
 
 def _dedupe_vertex_coords(
@@ -649,7 +656,9 @@ def _surface_analytic(face: Any) -> tuple[int, tuple[float, ...]]:
 
 
 def _bspline_sub_boxes(
-    face: Any, pad_mm: float = 0.0
+    face: Any,
+    pad_mm: float = 0.0,
+    clip_box: tuple[float, float, float, float, float, float] | None = None,
 ) -> tuple[tuple[float, float, float, float, float, float], ...]:
     """Conservative UV-patch convex-hull AABBs for a B-spline face.
 
@@ -729,17 +738,13 @@ def _bspline_sub_boxes(
             else:
                 break
 
-        poles_xyz = [
-            [
-                (
-                    bs.Pole(i, j).X(),
-                    bs.Pole(i, j).Y(),
-                    bs.Pole(i, j).Z(),
-                )
-                for j in range(1, nv + 1)
-            ]
-            for i in range(1, nu + 1)
-        ]
+        poles_xyz: list[list[tuple[float, float, float]]] = []
+        for i in range(1, nu + 1):
+            row_pts: list[tuple[float, float, float]] = []
+            for j in range(1, nv + 1):
+                pole = bs.Pole(i, j)
+                row_pts.append((pole.X(), pole.Y(), pole.Z()))
+            poles_xyz.append(row_pts)
         pad = max(float(pad_mm), 0.0)
         boxes: list[tuple[float, float, float, float, float, float]] = []
         for i0, i1 in u_spans:
@@ -762,10 +767,24 @@ def _bspline_sub_boxes(
                             zmin = pz
                         if pz > zmax:
                             zmax = pz
-                box = (
-                    xmin - pad, ymin - pad, zmin - pad,
-                    xmax + pad, ymax + pad, zmax + pad,
-                )
+                x0, y0, z0 = xmin - pad, ymin - pad, zmin - pad
+                x1, y1, z1 = xmax + pad, ymax + pad, zmax + pad
+                if clip_box is not None:
+                    if clip_box[0] > x0:
+                        x0 = clip_box[0]
+                    if clip_box[1] > y0:
+                        y0 = clip_box[1]
+                    if clip_box[2] > z0:
+                        z0 = clip_box[2]
+                    if clip_box[3] < x1:
+                        x1 = clip_box[3]
+                    if clip_box[4] < y1:
+                        y1 = clip_box[4]
+                    if clip_box[5] < z1:
+                        z1 = clip_box[5]
+                    if x0 > x1 or y0 > y1 or z0 > z1:
+                        continue
+                box = (x0, y0, z0, x1, y1, z1)
                 if not all(math.isfinite(v) for v in box):
                     return ()
                 boxes.append(box)
@@ -987,7 +1006,7 @@ class _FaceProbe:
         self.box = box
         self.kind = kind
         self.params = params
-        self.cost = len(edges)
+        self.cost = len(edges) + (1000 if kind == 6 else 0)
         self.edges = edges
         self.edge_boxes = edge_boxes
         self.accel = accel
@@ -1002,12 +1021,6 @@ class _FaceProbe:
             analytic = _surface_lower_bound(self.kind, self.params, point) - 1e-9
             if analytic > lower:
                 lower = analytic
-        if self.sub_boxes:
-            sub_min = min(
-                _point_to_aabb_lower_bound(point, sb) for sb in self.sub_boxes
-            ) - _BND_BOX_SAFETY_MM
-            if sub_min > lower:
-                lower = sub_min
         return lower if lower > 0.0 else 0.0
 
     def _classified_inside(self, point: Any) -> bool:
@@ -1264,11 +1277,21 @@ def _prepare_face_probes(faces: list[Any]) -> list[_FaceProbe] | None:
             uv_bounds = BRepTools.UVBounds_s(face)
             tolerance = BRep_Tool.Tolerance_s(face)
             sub_boxes = (
-                _bspline_sub_boxes(face, pad_mm=max(tolerance, max_edge_tol))
+                _bspline_sub_boxes(
+                    face, pad_mm=max(tolerance, max_edge_tol), clip_box=bounds
+                )
                 if kind == 6
                 else ()
             )
-            if len(edges) >= _MIN_ACCEL_EDGES and kind in (2, 3, 4, 5, 6):
+            # Untrimmed-face acceleration only pays off on analytic surfaces
+            # (cylinder/sphere/torus, and high-edge cones). On B-splines
+            # (kind == 6), untrimmed BRepExtrema is still numerical and the
+            # ValueOfUV + FaceClassifier + validation overhead is net slower.
+            use_accel = (
+                (len(edges) >= _MIN_ACCEL_EDGES and kind in (2, 3, 4))
+                or (len(edges) >= _MIN_ACCEL_EDGES * 3 and kind == 5)
+            )
+            if use_accel:
                 candidate = _build_accel_face(face)
                 if candidate is not None:
                     surface = BRep_Tool.Surface_s(face)
@@ -1332,17 +1355,33 @@ def _max_vertex_face_distance(
     if probes is None:
         return _naive_vertex_face_distance(unique, faces_compound)
 
+    def _aabb_volume(box: tuple[float, float, float, float, float, float]) -> float:
+        dx = box[3] - box[0]
+        dy = box[4] - box[1]
+        dz = box[5] - box[2]
+        return dx * dy * dz if dx > 0.0 and dy > 0.0 and dz > 0.0 else 0.0
+
     bvh_entries: list[
         tuple[tuple[float, float, float, float, float, float], int]
     ] = []
+    expanded_sub_boxes: list[bool] = [False] * len(probes)
     for index, probe in enumerate(probes):
-        if probe.sub_boxes:
+        use_sub = False
+        if len(probes) > 1 and len(probe.sub_boxes) > 1:
+            face_vol = _aabb_volume(probe.box)
+            if face_vol > 0.0:
+                sub_vol = sum(_aabb_volume(sb) for sb in probe.sub_boxes)
+                if sub_vol < face_vol * _BSPLINE_SUBBOX_VOL_RATIO:
+                    use_sub = True
+        if use_sub:
+            expanded_sub_boxes[index] = True
             for sub_box in probe.sub_boxes:
                 bvh_entries.append((sub_box, index))
         else:
             bvh_entries.append((probe.box, index))
-    bvh = _build_bvh(bvh_entries)
-    if bvh is None:
+    use_bvh = len(bvh_entries) > _BVH_MIN_ENTRIES
+    bvh = _build_bvh(bvh_entries) if use_bvh else None
+    if use_bvh and bvh is None:
         return _naive_vertex_face_distance(unique, faces_compound)
 
     worst = 0.0
@@ -1361,34 +1400,48 @@ def _max_vertex_face_distance(
     for coord, first_index in ordered:
         try:
             vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*coord)).Vertex()
+            if bvh is None:
+                lower_bounds = [probe.lower_bound(coord) for probe in probes]
+                order = sorted(
+                    range(len(probes)),
+                    key=lambda index: (lower_bounds[index], probes[index].cost),
+                )
+                best = math.inf
+                for index in order:
+                    if lower_bounds[index] >= best:
+                        break
+                    value = probes[index].face_distance(vertex, coord, best)
+                    if value < best:
+                        best = value
+                        if best <= worst or best == 0.0:
+                            break
+            else:
+                def _item_lb(
+                    index: int,
+                    entry_box: tuple[float, float, float, float, float, float],
+                    _coord: tuple[float, float, float] = coord,
+                ) -> float:
+                    if expanded_sub_boxes[index]:
+                        lb = _point_to_aabb_lower_bound(_coord, entry_box) - _BND_BOX_SAFETY_MM
+                        return lb if lb > 0.0 else 0.0
+                    return probes[index].lower_bound(_coord)
 
-            def _item_lb(
-                index: int,
-                entry_box: tuple[float, float, float, float, float, float],
-                _coord: tuple[float, float, float] = coord,
-            ) -> float:
-                probe = probes[index]
-                if probe.sub_boxes:
-                    lb = _point_to_aabb_lower_bound(_coord, entry_box) - _BND_BOX_SAFETY_MM
-                    return lb if lb > 0.0 else 0.0
-                return probe.lower_bound(_coord)
+                def _eval_probe(
+                    index: int,
+                    current_best: float,
+                    _vertex: Any = vertex,
+                    _coord: tuple[float, float, float] = coord,
+                ) -> float:
+                    return probes[index].face_distance(_vertex, _coord, current_best)
 
-            def _eval_probe(
-                index: int,
-                current_best: float,
-                _vertex: Any = vertex,
-                _coord: tuple[float, float, float] = coord,
-            ) -> float:
-                return probes[index].face_distance(_vertex, _coord, current_best)
-
-            best = _bvh_best_first_distance(
-                bvh,
-                coord,
-                eval_item=_eval_probe,
-                item_lower_bound=_item_lb,
-                item_cost=_cost,
-                stop_at=worst,
-            )
+                best = _bvh_best_first_distance(
+                    bvh,
+                    coord,
+                    eval_item=_eval_probe,
+                    item_lower_bound=_item_lb,
+                    item_cost=_cost,
+                    stop_at=worst,
+                )
             if best == math.inf:
                 best = _naive_vertex_face_distance(
                     [(coord, first_index)], faces_compound

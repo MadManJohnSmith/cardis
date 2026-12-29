@@ -158,6 +158,29 @@ def test_bvh_pruning_matches_bruteforce_on_randomized_boxes() -> None:
     assert total_evals < 80 * 40
 
 
+def test_face_probe_lower_bound_is_o1_and_bspline_cost_defers_to_analytic() -> None:
+    """_FaceProbe.lower_bound stays O(1) even with sub_boxes, and B-splines defer on ties."""
+    box = (0.0, 0.0, 0.0, 10.0, 10.0, 10.0)
+    sub_boxes = tuple((float(i), 0.0, 0.0, float(i + 1), 1.0, 1.0) for i in range(10))
+    plane_probe = esv._FaceProbe(
+        face=None, box=box, kind=1, params=(0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+        edges=[None] * 6, edge_boxes=[], accel=None, surface_analysis=None,
+        uv_bounds=(0.0, 1.0, 0.0, 1.0), tolerance=1e-6,
+    )
+    bs_probe = esv._FaceProbe(
+        face=None, box=box, kind=6, params=(),
+        edges=[None] * 4, edge_boxes=[], accel=None, surface_analysis=None,
+        uv_bounds=(0.0, 1.0, 0.0, 1.0), tolerance=1e-6, sub_boxes=sub_boxes,
+    )
+    # B-spline tie-break cost must exceed analytic faces so cheap faces run first.
+    assert bs_probe.cost > plane_probe.cost
+    # lower_bound uses the face AABB directly (O(1)) rather than scanning all sub_boxes.
+    assert bs_probe.lower_bound((5.0, 5.0, 5.0)) == 0.0
+    assert bs_probe.lower_bound((13.0, 5.0, 5.0)) == pytest.approx(
+        3.0 - esv._BND_BOX_SAFETY_MM
+    )
+
+
 def test_cone_lower_bound_never_exceeds_true_distance() -> None:
     """Closed-form cone lower bound is 0 on the surface and conservative everywhere."""
     rng = random.Random(5805)
@@ -523,6 +546,16 @@ _OCCT_CASES = textwrap.dedent(
     helix_probes = module._prepare_face_probes([helix_face])
     if not helix_probes or len(helix_probes[0].sub_boxes) <= 1:
         raise RuntimeError("helical B-spline sub_boxes missing")
+    # Every clipped sub-box must lie inside the trimmed face AABB.
+    hbox = helix_probes[0].box
+    for sb in helix_probes[0].sub_boxes:
+        if (
+            sb[0] < hbox[0] - 1e-12 or sb[1] < hbox[1] - 1e-12 or sb[2] < hbox[2] - 1e-12
+            or sb[3] > hbox[3] + 1e-12 or sb[4] > hbox[4] + 1e-12 or sb[5] > hbox[5] + 1e-12
+        ):
+            raise RuntimeError("helical B-spline sub_box not clipped to face AABB")
+    if helix_probes[0].accel is not None:
+        raise RuntimeError("B-spline face should not enable slow untrimmed accel")
     cases.append(check("helical_bspline", bbox_grid(helix_face, n=4), [helix_face]))
 
     # Translated/rotated cone (exercises kind == 5 analytic cone bound with TopLoc_Location).
