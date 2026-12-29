@@ -403,7 +403,7 @@ def _guard(errors: list[dict], section: str, decoder, default):
     """
     try:
         return decoder()
-    except Exception as exc:  # noqa: BLE001 - one broken section is data, not a crash
+    except Exception as exc:  # one broken section is data, not a crash
         errors.append(
             {
                 "section": section,
@@ -658,7 +658,7 @@ def _surface_family(entity) -> str:
     return str(entity) if entity else "unfitted"
 
 
-def _geometry_block(vertices, triangles, groups, summary) -> dict:
+def _geometry_block(vertices, groups, summary) -> dict:
     fitted_groups, surfaces = fit_all_faces(vertices, groups)
 
     families: dict[str, int] = {}
@@ -747,6 +747,11 @@ def _exact_step_emitter():
     return module
 
 
+def exact_step_available() -> bool:
+    """Return True when the repository-only exact STEP emitter is available."""
+    return _exact_step_emitter() is not None
+
+
 def _exact_step_block(path_or_bytes, path) -> dict:
     """The exact STEP status: ``valid`` or a named ``refusal``."""
     emitter = _exact_step_emitter()
@@ -754,7 +759,10 @@ def _exact_step_block(path_or_bytes, path) -> dict:
         return {
             "status": None,
             "refusal": None,
-            "reason": "exact STEP emitter not available in this checkout",
+            "reason": (
+                "exact STEP evaluation requires a CARDIS source checkout "
+                "(scripts/triage/exact_step_emitter.py is not bundled in wheel installs)"
+            ),
             "source": SOURCE_EXACT,
             "confidence": CONFIDENCE_CANDIDATE,
         }
@@ -1018,7 +1026,7 @@ def _describe(data, *, path, mesh: bool, exact: bool) -> Description:
                 geometry = _guard(
                     errors,
                     "geometry",
-                    lambda: _geometry_block(vertices, triangles, groups, summary),
+                    lambda: _geometry_block(vertices, groups, summary),
                     None,
                 )
                 if geometry is None:
@@ -1057,7 +1065,7 @@ def _describe(data, *, path, mesh: bool, exact: bool) -> Description:
     }
     try:
         validate(document, load_schema("describe-v1"))
-    except Exception as exc:  # noqa: BLE001 - a contract breach is a classified failure
+    except Exception as exc:  # a contract breach is a classified failure
         raise DescribeError(
             "schema-validation-failed",
             f"{type(exc).__name__}: {exc}",
@@ -1112,11 +1120,6 @@ _MARKERS = {
     CONFIDENCE_NEGATIVE: "x",
     CONFIDENCE_UNKNOWN: "?",
 }
-
-
-def _estimate_tokens(text: str) -> int:
-    """The documented prompt heuristic: one token per four characters."""
-    return (len(text) + 3) // 4
 
 
 def _marker(confidence) -> str:
@@ -1263,6 +1266,10 @@ def _render_prompt(document: dict, level) -> str:
         lines.append(
             f"exact step: valid{_marker(exact_step['confidence'])} "
             f"({exact_step['shell_count']} shells, {exact_step['face_count']} faces)"
+        )
+    elif exact_step["status"] is None:
+        lines.append(
+            f"exact step: unavailable ({_short(exact_step.get('reason') or 'source checkout required')})"
         )
     else:
         lines.append(

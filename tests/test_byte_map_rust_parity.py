@@ -12,9 +12,8 @@ This test builds the corpus-free synthetic corpus (the same
 canonical assembly fixture), drives that bridge once per session, and
 asserts the Rust document is exactly the Python
 ``map_document_bytes(data).to_dict()`` document. The bridge is skipped —
-never silently passed — when the pinned Rust toolchain is not installed
-(CI's pytest job does not install Rust); locally and in
-``scripts/check.sh`` it runs.
+never silently passed — when the pinned Rust toolchain is not installed;
+locally, in ``scripts/check.sh``, and in CI's pytest job it runs.
 
 The bridge is a test-harness file exchange only: no fixture is committed,
 no generated artifact leaves the pytest temporary directory, and a bare

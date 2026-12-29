@@ -37,7 +37,7 @@ from __future__ import annotations
 import dataclasses
 import math
 from collections import defaultdict
-from typing import Sequence
+from collections.abc import Sequence
 
 from catpart.brep.exact_types import FaceGroup
 from catpart.geometry.mesh import DisjointSet, edge_key, edge_uses, signed_volume
@@ -87,14 +87,6 @@ class BoundaryWeldResult:
 
 def _boundary_count(corners: Sequence[Triangle]) -> int:
     return sum(1 for value in edge_uses(corners).values() if value == 1)
-
-
-def _directed_uses(corners: Sequence[Triangle]) -> dict[tuple[int, int], int]:
-    directed: dict[tuple[int, int], int] = {}
-    for a, b, c in corners:
-        for start, end in ((a, b), (b, c), (c, a)):
-            directed[(start, end)] = directed.get((start, end), 0) + 1
-    return directed
 
 
 # ---------------------------------------------------------------------------

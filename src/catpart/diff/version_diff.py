@@ -345,7 +345,7 @@ def _scan_side(data: bytes, *, mesh: bool) -> _Side:
         kind = detect_kind(records)
     except (TimeoutError, MemoryError):
         raise
-    except Exception:  # noqa: BLE001 - a malformed table never invents a kind
+    except Exception:  # a malformed table never invents a kind
         kind = KIND_UNKNOWN
     items = scan_spec_tree(data).items
     product: dict | None = None
@@ -356,13 +356,13 @@ def _scan_side(data: bytes, *, mesh: bool) -> _Side:
             product = read_product_structure(data)
         except (TimeoutError, MemoryError):
             raise
-        except Exception as exc:  # noqa: BLE001 - fail closed, never raise
+        except Exception as exc:  # fail closed, never raise
             product_error = type(exc).__name__
         try:
             pool = scan_structure_pool(data)
         except (TimeoutError, MemoryError):
             raise
-        except Exception:  # noqa: BLE001 - no pool means no constraint names
+        except Exception:  # no pool means no constraint names
             pool = None
         if pool is not None:
             constraints = tuple(
@@ -377,7 +377,7 @@ def _scan_side(data: bytes, *, mesh: bool) -> _Side:
             mesh_error = exc.error_class
         except (TimeoutError, MemoryError):
             raise
-        except Exception as exc:  # noqa: BLE001 - a decoder failure is data
+        except Exception as exc:  # a decoder failure is data
             mesh_error = type(exc).__name__
     return _Side(
         data=data,
@@ -560,8 +560,7 @@ def _align_parameters(values_a, values_b):
         olds = values_a[i1:i2]
         news = values_b[j1:j2]
         paired = min(len(olds), len(news))
-        for old_item, new_item in zip(olds[:paired], news[:paired]):
-            yield old_item, new_item
+        yield from zip(olds[:paired], news[:paired])
         for item in olds[paired:]:
             yield item, None
         for item in news[paired:]:
@@ -885,7 +884,7 @@ def _structure_regions(data: bytes) -> list[tuple[int, int, str]]:
         blocks = store_lib.valid_blocks(data)
     except (TimeoutError, MemoryError):
         raise
-    except Exception:  # noqa: BLE001 - a malformed table just labels less
+    except Exception:  # a malformed table just labels less
         blocks = []
     d8 = int.from_bytes(data[8:12], "big") if len(data) >= 12 else 0
     for start, name in blocks:
@@ -895,7 +894,7 @@ def _structure_regions(data: bytes) -> list[tuple[int, int, str]]:
             end = store_lib.probe_region(data, start, blocks, d8)
         except (TimeoutError, MemoryError):
             raise
-        except Exception:  # noqa: BLE001
+        except Exception:
             continue
         regions.append((start, min(end, len(data)), "geometry-store"))
     return regions
@@ -914,7 +913,6 @@ def _classify_structure(
     fixed: list[tuple[int, int, str]],
     spec_spans: list[tuple[int, int]],
     trailer_start: int,
-    size: int,
 ) -> str:
     for lo, hi, label in fixed:
         if lo <= offset < hi:
@@ -975,7 +973,6 @@ def _diff_bytes(side_a: _Side, side_b: _Side, spans: _SpanCollector) -> dict:
                     fixed_a,
                     spec_a,
                     trailer_a,
-                    len(a),
                 ),
                 "offset_a": a_lo,
                 "offset_b": b_lo,
