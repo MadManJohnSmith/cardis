@@ -294,6 +294,82 @@ def check(playwright, base: str, fixture_dir: Path, gen) -> list[str]:
         f"40 deg split at 28 deg), {render['creaseEdgeCount']} overlay edges"
     )
 
+    # --- 4d. theme-synced canvas background & snapshot export ---------
+    status = load_variant("geometry")
+    assert status == "loaded", "canonical fixture must reload for theme/snapshot check"
+    # Switch site theme to light via the top-bar theme button (common.js).
+    page.evaluate("document.documentElement.setAttribute('data-theme', 'dark')")
+    page.evaluate("document.dispatchEvent(new CustomEvent('cardis-theme'))")
+    assert page.evaluate("window.viewer.background.color") == "#111214"
+
+    page.click("nav.top .theme")
+    assert page.evaluate("document.documentElement.getAttribute('data-theme')") == "light"
+    bg_light = page.evaluate("window.viewer.background")
+    assert bg_light["mode"] == "light" and bg_light["color"] == "#ece8df", bg_light
+    clear_rgba = page.evaluate(
+        """(() => {
+          const canvas = document.getElementById('scene');
+          const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+          return gl ? Array.from(gl.getParameter(gl.COLOR_CLEAR_VALUE)) : null;
+        })()"""
+    )
+    assert clear_rgba is not None, "WebGL clear color must be readable"
+    # #ece8df -> (236/255, 232/255, 223/255) ~= (0.925, 0.910, 0.875)
+    assert abs(clear_rgba[0] - 236 / 255) < 0.02, clear_rgba
+    assert abs(clear_rgba[1] - 232 / 255) < 0.02, clear_rgba
+    assert abs(clear_rgba[2] - 223 / 255) < 0.02, clear_rgba
+
+    # Custom color persists across site theme toggles.
+    page.fill("#bg-custom", "#336699")
+    assert page.evaluate("window.viewer.background.preset") == "custom"
+    assert page.evaluate("window.viewer.background.color") == "#336699"
+    page.click("nav.top .theme")
+    assert page.evaluate("window.viewer.background.color") == "#336699"
+    page.click("#bg-light")
+    assert page.evaluate("window.viewer.background.color") == "#ece8df"
+
+    # Snapshot popover: open, pick 1280x720 + transparent PNG, export, and verify restore.
+    live_before = page.evaluate(
+        "(() => { const c = document.getElementById('scene'); return [c.width, c.height]; })()"
+    )
+    page.click("#save-png")
+    assert page.is_visible("#snapshot-popover"), "snapshot popover must open on #save-png click"
+    assert page.get_attribute("#save-png", "aria-expanded") == "true"
+    page.click("#snapshot-popover [data-snapshot-preset='1280x720']")
+    page.check("#snapshot-transparent")
+    with page.expect_download() as dl_png_info:
+        page.click("#snapshot-download")
+    dl_png = dl_png_info.value
+    assert dl_png.suggested_filename.endswith(".png"), dl_png.suggested_filename
+    png_path = fixture_dir / "snapshot-out.png"
+    dl_png.save_as(str(png_path))
+    png_bytes = png_path.read_bytes()
+    assert png_bytes[:8] == b"\x89PNG\r\n\x1a\n", "exported snapshot must be a valid PNG"
+    png_w = int.from_bytes(png_bytes[16:20], "big")
+    png_h = int.from_bytes(png_bytes[20:24], "big")
+    assert (png_w, png_h) == (1280, 720), f"expected 1280x720 PNG, got {png_w}x{png_h}"
+    live_after_png = page.evaluate(
+        "(() => { const c = document.getElementById('scene'); return [c.width, c.height]; })()"
+    )
+    assert live_after_png == live_before, f"live canvas not restored: {live_before} -> {live_after_png}"
+
+    # JPG format disables transparent background and produces a valid JPEG.
+    page.click("#save-png")
+    page.click("#snapshot-popover [data-snapshot-format='jpg']")
+    assert page.is_disabled("#snapshot-transparent"), "JPG must disable transparent background"
+    with page.expect_download() as dl_jpg_info:
+        page.click("#snapshot-download")
+    dl_jpg = dl_jpg_info.value
+    assert dl_jpg.suggested_filename.endswith(".jpg"), dl_jpg.suggested_filename
+    jpg_path = fixture_dir / "snapshot-out.jpg"
+    dl_jpg.save_as(str(jpg_path))
+    jpg_bytes = jpg_path.read_bytes()
+    assert jpg_bytes[:2] == b"\xff\xd8", "exported JPG snapshot must start with JPEG SOI marker"
+    results.append(
+        "theme background + snapshot export: light theme synced (#ece8df), "
+        "custom color persisted, 1280x720 PNG and JPG exported with live canvas restored"
+    )
+
     # --- 5. corrupted fixture: classified failure, never blank --------
     status = load_variant("geometry-nan-coords")
     assert status == "failed", "the corrupted fixture must fail the decode"

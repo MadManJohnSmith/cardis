@@ -92,13 +92,50 @@
           <span id="explode-value" class="explode-value">0.00</span>
         </div>
         <button id="download-stl" type="button" disabled>Download mesh (.stl)</button>
-          <button id="save-png" type="button">Save image</button>
+          <div class="snapshot-anchor">
+            <button id="save-png" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="snapshot-popover">Save image</button>
+            <div id="snapshot-popover" class="snapshot-popover" role="dialog" aria-label="Export snapshot" hidden>
+              <div class="snapshot-head">
+                <h3 class="snapshot-title">Export snapshot</h3>
+              </div>
+              <div class="snapshot-section">
+                <span class="snapshot-label">Resolution</span>
+                <div class="snapshot-presets" role="group" aria-label="Snapshot resolution">
+                  <button type="button" data-snapshot-preset="current" aria-pressed="true">Current</button>
+                  <button type="button" data-snapshot-preset="1280x720" aria-pressed="false">1280 × 720</button>
+                  <button type="button" data-snapshot-preset="1920x1080" aria-pressed="false">1920 × 1080</button>
+                  <button type="button" data-snapshot-preset="2560x1440" aria-pressed="false">2560 × 1440</button>
+                </div>
+              </div>
+              <div class="snapshot-row">
+                <span class="snapshot-label">Format</span>
+                <div class="snapshot-formats" role="group" aria-label="Snapshot format">
+                  <button type="button" data-snapshot-format="png" aria-pressed="true">PNG</button>
+                  <button type="button" data-snapshot-format="jpg" aria-pressed="false">JPG</button>
+                </div>
+              </div>
+              <label class="snapshot-check" id="snapshot-transparent-label">
+                <input type="checkbox" id="snapshot-transparent">
+                <span>Transparent background</span>
+              </label>
+              <button type="button" id="snapshot-download" class="snapshot-download">Download snapshot</button>
+            </div>
+          </div>
           <button id="section-toggle" type="button" aria-pressed="false">Section cut</button>
           <span id="section-tools" class="section-tools" hidden>
             <select id="section-axis" aria-label="Section axis"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select>
             <input type="range" id="section-slider" min="0" max="1000" value="500" aria-label="Section position">
           </span>
           <button id="measure-toggle" type="button" aria-pressed="false">Measure</button>
+          <div id="bg-controls" class="bg-controls" role="group" aria-label="Canvas background">
+            <span class="bg-label dim">Background</span>
+            <button id="bg-light" type="button" data-bg-preset="light" aria-pressed="false">Light</button>
+            <button id="bg-dark" type="button" data-bg-preset="dark" aria-pressed="true">Dark</button>
+            <label class="bg-custom-label" id="bg-custom-label" title="Custom background color">
+              <input id="bg-custom" type="color" value="#ece8df" aria-label="Custom background color">
+              <span class="bg-custom-swatch" aria-hidden="true"></span>
+            </label>
+          </div>
           <button id="share-view" type="button">Copy link to this view</button>
           <button id="fullscreen-toggle" type="button" hidden>Full screen</button>
           <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Keys</button>

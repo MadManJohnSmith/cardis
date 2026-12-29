@@ -37,6 +37,13 @@ import {
   buildBufferGeometry,
 } from "./assembly_scene.js";
 import { AssemblyUI } from "./assembly_ui.js";
+import {
+  DEFAULT_MAX_RENDERBUFFER_SIZE,
+  buildSnapshotFilename,
+  resolveCanvasBackground,
+  resolveSnapshotDimensions,
+  resolveSnapshotFormat,
+} from "./snapshot.js";
 
 const els = {
   drop: document.getElementById("drop"),
@@ -90,7 +97,7 @@ const els = {
 // draw: say so on the page instead of staying at "loading the decoder…".
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas: els.canvas, antialias: true });
+  renderer = new THREE.WebGLRenderer({ canvas: els.canvas, antialias: true, alpha: true });
 } catch (err) {
   els.status.textContent = "This browser cannot draw 3D: WebGL is turned off or not available.";
   els.errorPanel.hidden = false;
@@ -100,7 +107,18 @@ try {
   if (next) next.textContent = "Turn on hardware acceleration in the browser's settings, or open this page in another browser.";
   throw err;
 }
-renderer.setClearColor(0x111214); // Portal near-black, as the site's code panels
+const lightSchemeQuery =
+  typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: light)") : null;
+let bgPreset = "auto"; // "auto" | "light" | "dark" | "custom"
+let bgCustomColor = "#ece8df";
+let resolvedBg = resolveCanvasBackground({
+  preset: bgPreset,
+  customColor: bgCustomColor,
+  dataTheme: document.documentElement?.getAttribute?.("data-theme") || null,
+  prefersLight: Boolean(lightSchemeQuery && lightSchemeQuery.matches),
+});
+renderer.setClearColor(resolvedBg.colorInt, 1);
+if (els.canvas && els.canvas.style) els.canvas.style.backgroundColor = resolvedBg.hex;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 1e7);
 scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x202a3c, 1.5));
@@ -1110,6 +1128,7 @@ const viewerState = {
   display: null,
   render: null, // the uploaded buffers' readout (publishRenderReadout)
   assembly: null,
+  background: { preset: bgPreset, mode: resolvedBg.mode, color: resolvedBg.hex },
 };
 
 function publishState() {
@@ -1121,6 +1140,11 @@ function publishState() {
   viewerState.materialPreset = materialPreset;
   viewerState.creaseAngleDeg = CREASE_ANGLE_DEG;
   viewerState.view = orbit.readout();
+  viewerState.background = {
+    preset: bgPreset,
+    mode: resolvedBg.mode,
+    color: resolvedBg.hex,
+  };
   window.viewer = viewerState;
 }
 
@@ -2181,23 +2205,222 @@ if (sectionBtn) {
   sectionSlider.addEventListener("input", applySection);
 }
 
-// Save what the canvas shows as a PNG (rendered again first, so the
-// picture is the current frame).
+// Canvas background: synced with the site theme unless a custom color is active.
+const bgLightBtn = document.getElementById("bg-light");
+const bgDarkBtn = document.getElementById("bg-dark");
+const bgCustomInput = document.getElementById("bg-custom");
+const bgCustomLabel = document.getElementById("bg-custom-label");
+
+function applyCanvasBackground({ renderNow = true } = {}) {
+  resolvedBg = resolveCanvasBackground({
+    preset: bgPreset,
+    customColor: bgCustomColor,
+    dataTheme: document.documentElement?.getAttribute?.("data-theme") || null,
+    prefersLight: Boolean(lightSchemeQuery && lightSchemeQuery.matches),
+  });
+  renderer.setClearColor(resolvedBg.colorInt, 1);
+  if (els.canvas && els.canvas.style) els.canvas.style.backgroundColor = resolvedBg.hex;
+  if (bgLightBtn) bgLightBtn.setAttribute("aria-pressed", String(resolvedBg.mode === "light"));
+  if (bgDarkBtn) bgDarkBtn.setAttribute("aria-pressed", String(resolvedBg.mode === "dark"));
+  if (bgCustomLabel) {
+    bgCustomLabel.classList.toggle("active", resolvedBg.mode === "custom");
+    if (bgCustomLabel.style && typeof bgCustomLabel.style.setProperty === "function") {
+      bgCustomLabel.style.setProperty("--custom-bg-color", bgCustomColor);
+    }
+  }
+  if (bgCustomInput && resolvedBg.mode !== "custom") {
+    bgCustomInput.value = resolvedBg.hex;
+  }
+  publishState();
+  if (renderNow) requestRender();
+}
+
+applyCanvasBackground({ renderNow: false });
+
+if (bgLightBtn) {
+  bgLightBtn.addEventListener("click", () => {
+    bgPreset = "light";
+    applyCanvasBackground();
+  });
+}
+if (bgDarkBtn) {
+  bgDarkBtn.addEventListener("click", () => {
+    bgPreset = "dark";
+    applyCanvasBackground();
+  });
+}
+if (bgCustomInput) {
+  bgCustomInput.addEventListener("input", () => {
+    bgPreset = "custom";
+    bgCustomColor = bgCustomInput.value || bgCustomColor;
+    applyCanvasBackground();
+  });
+}
+function handleThemeChange() {
+  if (bgPreset === "custom") return;
+  bgPreset = "auto";
+  applyCanvasBackground();
+}
+document.addEventListener("cardis-theme", handleThemeChange);
+if (lightSchemeQuery) {
+  if (typeof lightSchemeQuery.addEventListener === "function") {
+    lightSchemeQuery.addEventListener("change", handleThemeChange);
+  } else if (typeof lightSchemeQuery.addListener === "function") {
+    lightSchemeQuery.addListener(handleThemeChange);
+  }
+}
+
+// Export snapshot popover: resolution presets, PNG/JPG format, and transparent PNG.
 const savePng = document.getElementById("save-png");
-if (savePng) {
-  savePng.addEventListener("click", () => {
+const snapshotPopover = document.getElementById("snapshot-popover");
+const snapshotDownload = document.getElementById("snapshot-download");
+const snapshotTransparent = document.getElementById("snapshot-transparent");
+const snapshotTransparentLabel = document.getElementById("snapshot-transparent-label");
+const snapshotPresetBtns = snapshotPopover
+  ? Array.from(snapshotPopover.querySelectorAll("[data-snapshot-preset]"))
+  : [];
+const snapshotFormatBtns = snapshotPopover
+  ? Array.from(snapshotPopover.querySelectorAll("[data-snapshot-format]"))
+  : [];
+
+let snapshotPresetId = "current";
+let snapshotFormatId = "png";
+let snapshotBusy = false;
+
+function setSnapshotPopoverOpen(open) {
+  if (!snapshotPopover || !savePng) return;
+  snapshotPopover.hidden = !open;
+  savePng.setAttribute("aria-expanded", String(open));
+}
+
+function syncSnapshotControls() {
+  snapshotPresetBtns.forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.snapshotPreset === snapshotPresetId));
+  });
+  snapshotFormatBtns.forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.snapshotFormat === snapshotFormatId));
+  });
+  const fmt = resolveSnapshotFormat({
+    format: snapshotFormatId,
+    transparent: snapshotTransparent ? snapshotTransparent.checked : false,
+  });
+  if (snapshotTransparent) {
+    snapshotTransparent.disabled = !fmt.supportsAlpha;
+    if (!fmt.supportsAlpha) snapshotTransparent.checked = false;
+  }
+  if (snapshotTransparentLabel) {
+    snapshotTransparentLabel.classList.toggle("is-disabled", !fmt.supportsAlpha);
+  }
+}
+
+function getMaxRenderbufferSize() {
+  const gl = typeof renderer.getContext === "function" ? renderer.getContext() : null;
+  if (!gl || typeof gl.getParameter !== "function") return DEFAULT_MAX_RENDERBUFFER_SIZE;
+  const rb = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || DEFAULT_MAX_RENDERBUFFER_SIZE;
+  const tex = gl.getParameter(gl.MAX_TEXTURE_SIZE) || DEFAULT_MAX_RENDERBUFFER_SIZE;
+  return Math.max(1, Math.min(rb, tex));
+}
+
+async function captureAndDownloadSnapshot() {
+  if (snapshotBusy) return;
+  snapshotBusy = true;
+  if (snapshotDownload) snapshotDownload.disabled = true;
+
+  const rect = els.canvas.getBoundingClientRect();
+  const liveW = Math.max(rect.width, 1);
+  const liveH = Math.max(rect.height, 1);
+  const livePixelRatio =
+    typeof renderer.getPixelRatio === "function"
+      ? renderer.getPixelRatio()
+      : window.devicePixelRatio || 1;
+  const liveAspect = camera.aspect;
+  const clearColorInt = resolvedBg.colorInt;
+
+  const dims = resolveSnapshotDimensions({
+    presetId: snapshotPresetId,
+    currentWidth: Math.round(liveW * livePixelRatio),
+    currentHeight: Math.round(liveH * livePixelRatio),
+    maxSize: getMaxRenderbufferSize(),
+  });
+  const fmt = resolveSnapshotFormat({
+    format: snapshotFormatId,
+    transparent: snapshotTransparent ? snapshotTransparent.checked : false,
+  });
+
+  try {
+    renderer.setPixelRatio(1);
+    renderer.setSize(dims.width, dims.height, false);
+    camera.aspect = dims.width / dims.height;
+    camera.updateProjectionMatrix();
+    renderer.setClearColor(clearColorInt, fmt.transparent ? 0 : 1);
     renderer.render(scene, camera);
-    els.canvas.toBlob((blob) => {
-      if (!blob) return;
+
+    const blob = await new Promise((resolve, reject) => {
+      try {
+        els.canvas.toBlob(
+          (result) => resolve(result),
+          fmt.mime,
+          fmt.quality,
+        );
+      } catch (err) {
+        reject(err);
+      }
+    });
+    if (blob) {
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      const base = (viewerState.fileName || "cardis-view").replace(/\.[^.]+$/, "");
-      a.download = `${base}.png`;
+      a.download = buildSnapshotFilename(viewerState.fileName, fmt.ext);
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    }, "image/png");
+    }
+    setSnapshotPopoverOpen(false);
+  } finally {
+    renderer.setClearColor(clearColorInt, 1);
+    renderer.setPixelRatio(livePixelRatio);
+    renderer.setSize(liveW, liveH, false);
+    camera.aspect = liveAspect;
+    camera.updateProjectionMatrix();
+    renderer.render(scene, camera);
+    snapshotBusy = false;
+    if (snapshotDownload) snapshotDownload.disabled = false;
+  }
+}
+
+if (savePng && snapshotPopover) {
+  syncSnapshotControls();
+  savePng.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    setSnapshotPopoverOpen(snapshotPopover.hidden);
+  });
+  snapshotPresetBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      snapshotPresetId = btn.dataset.snapshotPreset || "current";
+      syncSnapshotControls();
+    });
+  });
+  snapshotFormatBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      snapshotFormatId = btn.dataset.snapshotFormat || "png";
+      syncSnapshotControls();
+    });
+  });
+  if (snapshotDownload) {
+    snapshotDownload.addEventListener("click", () => {
+      captureAndDownloadSnapshot().catch(() => {});
+    });
+  }
+  document.addEventListener("click", (ev) => {
+    if (snapshotPopover.hidden) return;
+    if (ev.target && ev.target.closest && ev.target.closest(".snapshot-anchor")) return;
+    setSnapshotPopoverOpen(false);
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !snapshotPopover.hidden) {
+      setSnapshotPopoverOpen(false);
+      savePng.focus();
+    }
   });
 }
 
