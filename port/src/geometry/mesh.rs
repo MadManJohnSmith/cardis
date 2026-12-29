@@ -271,9 +271,9 @@ mod tests {
         // reverse. Two identical triangles (an edge used twice in the
         // same direction) are NOT oriented; the two-sided sheet (both
         // windings once) IS — both are the twin's own semantics.
-        let stats = mesh_stats(&vec![(0, 1, 2), (0, 1, 2)]);
+        let stats = mesh_stats(&[(0, 1, 2), (0, 1, 2)]);
         assert!(!stats.oriented);
-        let stats = mesh_stats(&vec![(0, 1, 2), (0, 2, 1)]);
+        let stats = mesh_stats(&[(0, 1, 2), (0, 2, 1)]);
         assert!(stats.oriented);
     }
 

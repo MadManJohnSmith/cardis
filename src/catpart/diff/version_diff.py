@@ -354,7 +354,7 @@ def _scan_side(data: bytes, *, mesh: bool) -> _Side:
         kind = detect_kind(records)
     except (TimeoutError, MemoryError):
         raise
-    except Exception:  # noqa: BLE001 - a malformed table never invents a kind
+    except Exception:  # a malformed table never invents a kind
         kind = KIND_UNKNOWN
     items = scan_spec_tree(data).items
     product: dict | None = None
@@ -365,13 +365,13 @@ def _scan_side(data: bytes, *, mesh: bool) -> _Side:
             product = read_product_structure(data)
         except (TimeoutError, MemoryError):
             raise
-        except Exception as exc:  # noqa: BLE001 - fail closed, never raise
+        except Exception as exc:  # fail closed, never raise
             product_error = type(exc).__name__
         try:
             pool = scan_structure_pool(data)
         except (TimeoutError, MemoryError):
             raise
-        except Exception:  # noqa: BLE001 - no pool means no constraint names
+        except Exception:  # no pool means no constraint names
             pool = None
         if pool is not None:
             constraints = tuple(
@@ -386,7 +386,7 @@ def _scan_side(data: bytes, *, mesh: bool) -> _Side:
             mesh_error = exc.error_class
         except (TimeoutError, MemoryError):
             raise
-        except Exception as exc:  # noqa: BLE001 - a decoder failure is data
+        except Exception as exc:  # a decoder failure is data
             mesh_error = type(exc).__name__
     return _Side(
         data=data,
@@ -894,7 +894,7 @@ def _structure_regions(data: bytes) -> list[tuple[int, int, str]]:
         blocks = store_lib.valid_blocks(data)
     except (TimeoutError, MemoryError):
         raise
-    except Exception:  # noqa: BLE001 - a malformed table just labels less
+    except Exception:  # a malformed table just labels less
         blocks = []
     d8 = int.from_bytes(data[8:12], "big") if len(data) >= 12 else 0
     for start, name in blocks:
@@ -904,7 +904,7 @@ def _structure_regions(data: bytes) -> list[tuple[int, int, str]]:
             end = store_lib.probe_region(data, start, blocks, d8)
         except (TimeoutError, MemoryError):
             raise
-        except Exception:  # noqa: BLE001
+        except Exception:
             continue
         regions.append((start, min(end, len(data)), "geometry-store"))
     return regions
