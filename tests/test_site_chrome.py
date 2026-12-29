@@ -82,6 +82,25 @@ def test_licensing_pages_have_required_sections_and_form() -> None:
         assert "alandanielsalas@gmail.com" not in text, path
 
 
+def test_top_nav_groups_research_and_includes_mobile_drawer() -> None:
+    chrome = _module()
+    en_home = (chrome.SITE / "index.html").read_text(encoding="utf-8")
+    assert '<details class="nav-menu"><summary>Research' in en_home
+    assert '<details class="nav-drawer"><summary class="nav-toggle">' in en_home
+    for label in ("Results", "Exact STEP", "Evidence", "Progress"):
+        assert f">{label}</a>" in en_home
+
+    exact = (chrome.SITE / "exact-step.html").read_text(encoding="utf-8")
+    assert '<summary class="active">Research' in exact
+    assert 'class="active" aria-current="page" href="exact-step.html">Exact STEP</a>' in exact
+
+    es_home = (chrome.SITE / "es/index.html").read_text(encoding="utf-8")
+    assert '<details class="nav-menu"><summary>Investigación' in es_home
+    assert "<span>Menú</span></summary>" in es_home
+    for label in ("Resultados", "STEP exacto", "Evidencia", "Progreso"):
+        assert f">{label}</a>" in es_home
+
+
 def test_every_page_has_static_main_landmark_and_top_level_footer() -> None:
     chrome = _module()
     for path in chrome.PAGES:
