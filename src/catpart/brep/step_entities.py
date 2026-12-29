@@ -35,6 +35,7 @@ The module stays stdlib + ``catpart.*`` only (``test_import_hygiene``).
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from typing import Any
 
@@ -146,6 +147,25 @@ def _ref_direction(axis: Point) -> Point:
     candidate = min(axes, key=lambda item: (abs(_dot(axis, item)), item))
     reference = _unit(_cross(candidate, axis))
     return reference if reference is not None else (1.0, 0.0, 0.0)
+
+
+class _Writer:
+    """Deterministic instance numbering in emission order."""
+
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+        self.counts: Counter[str] = Counter()
+        self._next = 1
+
+    def add(self, entity_type: str, body: str) -> str:
+        reference = f"#{self._next}"
+        self._next += 1
+        self.lines.append(f"{reference}={body};")
+        self.counts[entity_type] += 1
+        return reference
+
+    def comment(self, text: str) -> None:
+        self.lines.append(f"/* {text} */")
 
 
 def _orthonormal_frame(

@@ -203,7 +203,7 @@ def test_committed_evidence_reproduces_the_headline_adjusted_counts() -> None:
     assert documented is not None
     l1_negatives, l2_negatives = documented
     assert len(l1_negatives) == 6
-    assert len(l2_negatives) == 48
+    assert len(l2_negatives) == 75
 
     adjusted = _adjusted_scalars(results, documented)
     assert adjusted is not None
@@ -214,10 +214,10 @@ def test_committed_evidence_reproduces_the_headline_adjusted_counts() -> None:
         "credited": 6,
     }
     assert adjusted["L2"]["dev"] == {
-        "rate": 1328 / 1381,
-        "pass": 1328,
+        "rate": 1355 / 1381,
+        "pass": 1355,
         "total": 1381,
-        "credited": 48,
+        "credited": 75,
     }
     assert adjusted["L1"]["held-out"] == {
         "rate": 1.0,
@@ -234,6 +234,72 @@ def test_committed_evidence_reproduces_the_headline_adjusted_counts() -> None:
     # The raw L1/L2 of the pinned accepted run are unchanged.
     assert report["scalars"]["L1"]["dev"]["clean"] == 1745
     assert report["scalars"]["L2"]["dev"]["pass"] == 1280
+
+
+def test_dyn910_negatives_bring_20261226_report_to_1372_of_1381() -> None:
+    report_path = REPO_ROOT / "fitness" / "reports" / "20261226T015858Z-7b6820.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    results = [
+        (
+            {
+                "sha256": record["sha256"],
+                "split": record["split"],
+                "kind": "part" if record["l2"] is not None else "product",
+            },
+            record["classification"],
+            record["error"],
+            None,
+            record["l2"],
+        )
+        for record in report["files"]
+    ]
+    documented = _documented_negative_shas(REPO_ROOT)
+    assert documented is not None
+    adjusted = _adjusted_scalars(results, documented)
+    assert adjusted is not None
+    assert adjusted["L2"]["dev"] == {
+        "rate": 1372 / 1381,
+        "pass": 1372,
+        "total": 1381,
+        "credited": 75,
+    }
+    assert report["scalars"]["L2"]["dev"]["pass"] == 1297
+
+
+def test_dyn910_csv_credits_only_negative_verdict_rows(
+    tmp_path: Path, build_catpart, capsys, monkeypatch
+) -> None:
+    manifest_path, _ = write_mini_corpus(tmp_path, build_catpart)
+    shas = manifest_shas(manifest_path)
+    write_csv(
+        tmp_path / "docs" / "evidence" / "data" / "dyn-910-l2-parts-left.csv",
+        ("sha12", "name", "group", "verdict"),
+        [
+            {
+                "sha12": shas["dev-a.CATPart"][:12],
+                "name": "dev-a.CATPart",
+                "group": "looked at again here",
+                "verdict": "negative",
+            },
+            {
+                "sha12": shas["dev-b.CATPart"][:12],
+                "name": "dev-b.CATPart",
+                "group": "framed B-rep (#1203)",
+                "verdict": "open",
+            },
+        ],
+    )
+    enable_l3(tmp_path, monkeypatch)
+    code, out, err = run_fitness_cli(tmp_path, capsys)
+    assert code == 0, err
+    row = json.loads(out)
+    assert row["scalars"]["L2"]["dev"] == {"rate": 0.0, "pass": 0, "total": 3}
+    assert row["adjusted"]["L2"]["dev"] == {
+        "rate": 1 / 3,
+        "pass": 1,
+        "total": 3,
+        "credited": 1,
+    }
 
 
 def test_history_row_schema_validates_adjusted_block() -> None:

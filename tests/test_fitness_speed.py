@@ -27,6 +27,9 @@ from __future__ import annotations
 
 import csv
 import json
+import os
+import stat
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -38,8 +41,10 @@ from catpart.fitness.speed import (
     collect_files,
     code_digest,
     compare_sweep_csvs,
+    default_cache_dir,
     engine_seams,
     file_sha256,
+    main as speed_main,
     resolve_port_binary,
     run_sweep,
 )
@@ -242,6 +247,143 @@ def test_code_cache_ignores_torn_lines_and_foreign_digests(tmp_path: Path) -> No
     assert cache.get("f" * 64)["classification"] == "clean"
     assert cache.get("e" * 64) is None, "a foreign code digest is a miss"
     assert cache.get("0" * 64) is None
+
+
+def test_default_cache_dir_prefers_xdg_then_home_then_private_mkdtemp(
+    tmp_path: Path, monkeypatch
+) -> None:
+    xdg_dir = tmp_path / "xdg"
+    home_dir = tmp_path / "home"
+    monkeypatch.setenv("XDG_CACHE_HOME", str(xdg_dir))
+    monkeypatch.setenv("HOME", str(home_dir))
+
+    resolved = default_cache_dir()
+    assert resolved == xdg_dir / "catpart-fitness"
+    assert resolved.is_dir()
+    if os.name == "posix":
+        assert stat.S_IMODE(os.lstat(resolved).st_mode) == 0o700
+
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    resolved_home = default_cache_dir()
+    assert resolved_home == home_dir / ".cache" / "catpart-fitness"
+    assert resolved_home.is_dir()
+    if os.name == "posix":
+        assert stat.S_IMODE(os.lstat(resolved_home).st_mode) == 0o700
+
+    # When neither XDG_CACHE_HOME nor HOME is writable, fall back to a
+    # private mkdtemp directory with mode 0o700.
+    unwritable_xdg = tmp_path / "xdg-blocker"
+    unwritable_xdg.write_text("not a dir", encoding="utf-8")
+    unwritable_home = tmp_path / "home-blocker"
+    unwritable_home.write_text("not a dir", encoding="utf-8")
+    monkeypatch.setenv("XDG_CACHE_HOME", str(unwritable_xdg))
+    monkeypatch.setenv("HOME", str(unwritable_home))
+    fallback_tmp = tmp_path / "fallback-tmp"
+    fallback_tmp.mkdir()
+    monkeypatch.setenv("TMPDIR", str(fallback_tmp))
+    monkeypatch.setattr(tempfile, "tempdir", None)
+
+    fallback = default_cache_dir()
+    try:
+        assert fallback.parent == fallback_tmp
+        assert fallback.name.startswith("catpart-fitness-cache-")
+        assert fallback.is_dir()
+        if os.name == "posix":
+            assert stat.S_IMODE(os.lstat(fallback).st_mode) == 0o700
+    finally:
+        if fallback.exists():
+            fallback.rmdir()
+
+
+def test_code_cache_refuses_symlinks_and_enforces_private_modes(
+    tmp_path: Path, monkeypatch
+) -> None:
+    digest = "a" * 64
+    canary = tmp_path / "canary.txt"
+    canary.write_text("untouched\n", encoding="utf-8")
+
+    # Symlinked cache file to an existing target fails on read.
+    link_path = tmp_path / "cache-link.jsonl"
+    link_path.symlink_to(canary)
+    with pytest.raises(OSError):
+        CodeCache(link_path, digest)
+    assert canary.read_text(encoding="utf-8") == "untouched\n"
+
+    # Dangling symlink also fails on read and does not create the target.
+    dangling_target = tmp_path / "nonexistent-target.jsonl"
+    dangling_link = tmp_path / "dangling-link.jsonl"
+    dangling_link.symlink_to(dangling_target)
+    with pytest.raises(OSError):
+        CodeCache(dangling_link, digest)
+    assert not dangling_target.exists()
+
+    # Symlink planted between __init__ and put fails on append without
+    # modifying the symlink target.
+    delayed_link = tmp_path / "delayed.jsonl"
+    cache = CodeCache(delayed_link, digest)
+    delayed_link.symlink_to(canary)
+    with pytest.raises(OSError):
+        cache.put("b" * 64, {"classification": "clean", "l2": None})
+    assert canary.read_text(encoding="utf-8") == "untouched\n"
+
+    # Symlinked parent directory is refused.
+    real_dir = tmp_path / "real-dir"
+    real_dir.mkdir()
+    link_dir = tmp_path / "link-dir"
+    link_dir.symlink_to(real_dir)
+    with pytest.raises(OSError):
+        CodeCache(link_dir / "cache.jsonl", digest)
+
+    # New cache parent directory is created 0o700 and cache file 0o600.
+    private_cache = tmp_path / "private-subdir" / "cache.jsonl"
+    clean_cache = CodeCache(private_cache, digest)
+    clean_cache.put("c" * 64, {"classification": "clean", "l2": None})
+    if os.name == "posix":
+        assert stat.S_IMODE(os.lstat(private_cache.parent).st_mode) == 0o700
+        assert stat.S_IMODE(os.lstat(private_cache).st_mode) == 0o600
+
+    # Foreign-owned cache directory is refused on POSIX.
+    if hasattr(os, "geteuid"):
+        foreign_uid = os.geteuid() + 1
+        monkeypatch.setattr(os, "geteuid", lambda: foreign_uid)
+        with pytest.raises(PermissionError):
+            CodeCache(private_cache, digest)
+
+
+def test_sweep_cli_default_cache_avoids_tmpdir_and_symlink_canary(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    corpus_dir = tmp_path / "corpus"
+    corpus_dir.mkdir()
+    (corpus_dir / "canonical.CATPart").write_bytes(build_fixture(variant=None))
+
+    fake_port_bin = tmp_path / "fidelity-cli"
+    fake_port_bin.write_bytes(b"fake port binary")
+
+    tmpdir = tmp_path / "shared-tmp"
+    planted_dir = tmpdir / "catpart-fitness-cache"
+    planted_dir.mkdir(parents=True)
+    canary = tmp_path / "canary.txt"
+    canary.write_text("original-canary\n", encoding="utf-8")
+    (planted_dir / "fidelity-cli.jsonl").symlink_to(canary)
+
+    xdg_cache = tmp_path / "xdg-cache"
+    monkeypatch.setenv("CATPART_PORT_BIN", str(fake_port_bin))
+    monkeypatch.setenv("TMPDIR", str(tmpdir))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(xdg_cache))
+
+    rc = speed_main(
+        ["sweep", "--root", str(corpus_dir), "--engine", "fast", "--no-l2"]
+    )
+    assert rc == 0
+    summary = json.loads(capsys.readouterr().out)
+    expected_cache = xdg_cache / "catpart-fitness" / "fidelity-cli.jsonl"
+    assert Path(summary["cache_path"]) == expected_cache
+    assert expected_cache.is_file()
+    assert not expected_cache.is_symlink()
+    assert canary.read_text(encoding="utf-8") == "original-canary\n"
+    assert "sha256" not in canary.read_text(encoding="utf-8")
+    assert "code_digest" not in canary.read_text(encoding="utf-8")
 
 
 # --- engine parity (needs the release port binary) ----------------------------
