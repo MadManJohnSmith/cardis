@@ -1,17 +1,23 @@
+---
+sources:
+  - docs/evidence/data/dyn-151-store-probes.csv
+  - docs/evidence/data/early-brep-outcome.csv
+  - docs/evidence/data/dyn-881-n480-export-failed-l2-exact-side.csv
+---
 # Issue #810 — Unknown-Version Store Probes and ADR-0008 Evidence Note
 
 - **Date:** 2026-12-27
 - **Issue:** `#810` (unknown-version `CATPart` parts remaining in the L2 queue)
 - **Policy:** [ADR-0008 — Honest Negative-Evidence Policy](../adr/0008-honest-negative-evidence-policy.md)
-- **Sources (committed CSVs only; no corpus binaries in this environment):**
-  - `docs/evidence/data/dyn-151-store-probes.csv`
-  - `docs/evidence/data/early-brep-outcome.csv`
-  - `docs/evidence/data/dyn-881-n480-export-failed-l2-exact-side.csv`
-  - `docs/evidence/2026-12-23-dyn-910-l2-parts-left.md`
+- **Related note:** `docs/evidence/2026-12-23-dyn-910-l2-parts-left.md`
 
-## Scope and Question
+## Question
 
-Seven unknown-version `CATPart` files from the `B31CAADoc` corpus remain in the `#810` L2 queue without a `CATStdCont` geometry store:
+Which of the seven unknown-version `CATPart` files from `B31CAADoc` in the `#810` L2 queue have located self-named spans or length-framed `CATPrtCont` records in the committed probe CSVs, and what remains unverified without corpus binaries?
+
+## Result
+
+Across the committed CSVs (`dyn-151-store-probes.csv`, `early-brep-outcome.csv`, and `dyn-881-n480-export-failed-l2-exact-side.csv`), the seven `#810` `B31CAADoc` parts without a `CATStdCont` geometry store record the following probe results:
 
 | `sha12` | Path (`B31CAADoc`) | `header_family` | `blocks_probed` | `located_sources` (`dyn-151`) | `self_named_spans` | `early-brep` (`framed` / `decoded`) | `dyn-151` geometry signals (`pool`/`vrec`/`node`/`bag`/`point_run`) | `l2_error_class` / disposition |
 | --- | --- | --- | ---: | --- | ---: | --- | --- | --- |
