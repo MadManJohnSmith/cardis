@@ -126,7 +126,7 @@
   <p class="section-sub">Every figure with its run, its evidence and the exact definitions. This is the same document the repository keeps.</p>
   <div class="doc-grid">
     <aside class="toc" aria-label="On this page"><h3>Sections</h3><div id="toc"></div></aside>
-    <article class="doc-pane md" aria-live="polite">
+    <article class="doc-pane md">
       <p class="src">Rendered from <a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/results.md">docs/results.md</a>.</p>
       <div id="doc-body"><p class="status">Loading the full results…</p></div>
     </article>
@@ -156,10 +156,16 @@
       toc.innerHTML = Array.from(body.querySelectorAll("h2")).map(h =>
         '<a href="#' + h.id + '">' + h.textContent.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])) + "</a>").join("");
       if (location.hash) { const t = document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView(); }
+      if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+        window.CARDIS.announceStatus("Full technical results loaded.");
+      }
     })
     .catch(e => {
       body.innerHTML = '<p class="status err">Could not load the full results (' + e.message +
         '). Read them on <a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/results.md">GitHub</a>.</p>';
+      if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+        window.CARDIS.announceStatus("Could not load the full results (" + e.message + ").", { assertive: true });
+      }
     });
 }</script>
 </body>

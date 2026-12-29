@@ -51,7 +51,7 @@
   <div class="ev-tabs" id="ev-tabs"></div>
   <div class="ev-controls">
     <input id="ev-search" type="search" placeholder="Search this table…" aria-label="Search this table" autocomplete="off">
-    <span class="ev-count" id="ev-count"></span>
+    <span class="ev-count" id="ev-count" role="status" aria-live="polite" aria-atomic="true"></span>
   </div>
   <p class="ev-note" id="ev-note"></p>
   <div class="ev-table-wrap">
@@ -79,6 +79,7 @@
   var current = 0, sortCol = -1, sortDir = 1, query = "";
   var requestSeq = 0;
   var activeController = null;
+  var searchTimer = 0;
 
   function escHtml(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -102,11 +103,18 @@
 
   search.addEventListener("input", function () {
     query = search.value.toLowerCase();
-    if (cache.has(current)) render();
+    clearTimeout(searchTimer);
+    if (!cache.has(current)) return;
+    searchTimer = setTimeout(function () {
+      searchTimer = 0;
+      render();
+    }, 200);
   });
 
   function select(i) {
     if (!tables[i]) return;
+    clearTimeout(searchTimer);
+    searchTimer = 0;
     current = i; sortCol = -1; sortDir = 1;
     search.value = ""; query = "";
     tabs.querySelectorAll("button").forEach(function (b, k) {
@@ -181,7 +189,8 @@
     var data = cache.get(current);
     if (!data) return;
     var out = rows();
-    countEl.textContent = out.length + " / " + data.rows.length + " rows";
+    var summary = out.length + " / " + data.rows.length + " rows" + (out.length > 400 ? " · showing first 400" : "");
+    countEl.textContent = summary;
     var head = data.columns.map(function (c, k) {
       var arr = k === sortCol ? '<span class="arr">' + (sortDir > 0 ? "▲" : "▼") + "</span>" : "";
       return "<th data-c='" + k + "'>" + c + arr + "</th>";
@@ -193,18 +202,21 @@
       }).join("") + "</tr>";
     }).join("");
     table.innerHTML = "<thead><tr>" + head + "</tr></thead><tbody>" + body + "</tbody>";
-    if (out.length > 400) {
-      countEl.textContent += " · showing first 400";
-    }
   }
 
   table.addEventListener("click", function (e) {
     if (!cache.has(current)) return;
     var th = e.target.closest("th[data-c]");
     if (!th) return;
+    clearTimeout(searchTimer);
+    searchTimer = 0;
     var c = +th.getAttribute("data-c");
     if (sortCol === c) { sortDir = -sortDir; } else { sortCol = c; sortDir = 1; }
     render();
+    var data = cache.get(current);
+    if (data && window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+      window.CARDIS.announceStatus("Sorted by " + data.columns[sortCol] + (sortDir > 0 ? ", ascending" : ", descending"));
+    }
   });
 
   function loadManifest() {

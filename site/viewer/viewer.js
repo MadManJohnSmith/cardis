@@ -944,11 +944,20 @@ function onFeatureRowClick(button) {
   const count = Number(button.dataset.count);
   const offset = Number(button.dataset.offset);
   viewerState.featureSelection = { type, count, firstOffset: offset };
+  const hexOffset = `0x${offset.toString(16).toUpperCase()}`;
+  const detailText =
+    `${type}: ${count} framed record(s) — first at byte ${offset} ` +
+    `(${hexOffset}). A name census location, never geometry.`;
   if (els.featureDetail) {
     els.featureDetail.hidden = false;
-    els.featureDetail.textContent =
-      `${type}: ${count} framed record(s) — first at byte ${offset} ` +
-      `(0x${offset.toString(16).toUpperCase()}). A name census location, never geometry.`;
+    els.featureDetail.textContent = detailText;
+  }
+  if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+    const isEs = document.documentElement.lang === "es";
+    const summary = isEs
+      ? `${type}: ${count} registro(s) enmarcados — primero en el byte ${offset} (${hexOffset}).`
+      : `${type}: ${count} framed record(s) — first at byte ${offset} (${hexOffset}).`;
+    window.CARDIS.announceStatus(summary);
   }
 }
 

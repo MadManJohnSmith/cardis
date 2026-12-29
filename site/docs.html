@@ -59,7 +59,7 @@
         <nav class="toc" aria-label="Documents" id="toc"></nav>
       </details>
     </aside>
-    <article class="doc-pane md" aria-live="polite">
+    <article class="doc-pane md">
       <p class="src" id="src"></p>
       <div id="doc-body"><p class="status">Loading…</p></div>
     </article>
@@ -152,6 +152,12 @@
     }
   }
 
+  function announce(msg, opts) {
+    if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+      window.CARDIS.announceStatus(msg, opts);
+    }
+  }
+
   // "#format/geometry~some-heading" opens a document at one of its headings.
   function show(route, opts = {}) {
     const [id, anchor] = (route || DOCS[0][0]).split("~");
@@ -174,11 +180,13 @@
         body.innerHTML = window.MD.renderMarkdown(text, { path: repoPath, route: window.MD.siteRoute });
         document.title = d[1] + " — CARDIS";
         scrollToArticle(anchor, opts.scroll !== false);
+        announce("Loaded " + d[1]);
       })
       .catch(e => {
         if ((e && e.name === "AbortError") || seq !== requestSeq) return;
         body.innerHTML = '<p class="status err">Could not load ' + repoPath + " (" + e.message +
           '). Read it on <a href="' + REPO + repoPath + '">GitHub</a>.</p>';
+        announce("Could not load " + repoPath + " (" + e.message + ")", { assertive: true });
       });
   }
   // Search: every document is fetched once, on the first search, and each
@@ -243,6 +251,13 @@
         '<li><a href="#' + h.d[0] + (h.heading ? "~" + window.MD.slug(h.heading) : "") + '"><b>' + esc(h.d[1]) + "</b>" +
         (h.heading ? " · " + esc(h.heading) : "") + "</a><p>" + mark(h.line) + "</p></li>").join("") + "</ul>"
         : '<p class="status">Nothing matches. Try another word.</p>');
+    if (hits.length === 0) {
+      announce("No matches for " + q);
+    } else if (hits.length === 1) {
+      announce("1 match for " + q);
+    } else {
+      announce(hits.length + (hits.length >= 60 ? "+" : "") + " matches for " + q);
+    }
   }
 
   search.addEventListener("input", () => {
