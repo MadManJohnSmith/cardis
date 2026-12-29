@@ -656,6 +656,44 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
       },
       { passive: false },
     );
+    canvas.addEventListener("keydown", (ev) => {
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      const TWO_PI = Math.PI * 2;
+      const step = ev.shiftKey ? Math.PI / 72 : Math.PI / 18;
+      const zoomFactor = ev.shiftKey ? 1.04 : 1.15;
+      switch (ev.key) {
+        case "ArrowLeft":
+          cancelTransition();
+          state.az = (state.az + step) % TWO_PI;
+          break;
+        case "ArrowRight":
+          cancelTransition();
+          state.az = (state.az - step) % TWO_PI;
+          break;
+        case "ArrowUp":
+          cancelTransition();
+          state.pol = Math.min(Math.max(state.pol - step, PHI_MIN), PHI_MAX);
+          break;
+        case "ArrowDown":
+          cancelTransition();
+          state.pol = Math.min(Math.max(state.pol + step, PHI_MIN), PHI_MAX);
+          break;
+        case "+":
+        case "=":
+          cancelTransition();
+          state.radius = Math.min(Math.max(state.radius / zoomFactor, 0.01), 1e7);
+          break;
+        case "-":
+        case "_":
+          cancelTransition();
+          state.radius = Math.min(Math.max(state.radius * zoomFactor, 0.01), 1e7);
+          break;
+        default:
+          return;
+      }
+      if (typeof ev.preventDefault === "function") ev.preventDefault();
+      apply();
+    });
   }
 
   return {

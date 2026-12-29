@@ -45,7 +45,7 @@ function runCommonJs(lang) {
 
   let clipboardOk = true;
   const sandbox = {
-    window: {},
+    window: { addEventListener() {} },
     location: { pathname: "/index.html" },
     navigator: {
       languages: ["en"],
@@ -62,6 +62,7 @@ function runCommonJs(lang) {
       getElementById: (id) => byId.get(id) || null,
       createElement: (tag) => makeNode(tag),
       querySelector: () => null,
+      querySelectorAll: () => [],
       addEventListener(type, fn) {
         if (!docListeners[type]) docListeners[type] = [];
         docListeners[type].push(fn);

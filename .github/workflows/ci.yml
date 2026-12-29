@@ -203,6 +203,16 @@ jobs:
         # artifacts (wasm-pack would otherwise also write pkg/.gitignore).
         working-directory: port
         run: wasm-pack build --target web --release --out-dir target/wasm-pack-check
+      - name: Check port_bg.wasm size ceiling
+        working-directory: port
+        run: |
+          WASM_MAX_BYTES=1050000
+          WASM_BYTES=$(wc -c < target/wasm-pack-check/port_bg.wasm)
+          echo "port_bg.wasm: ${WASM_BYTES} bytes (ceiling: ${WASM_MAX_BYTES} bytes)"
+          if [ "$WASM_BYTES" -gt "$WASM_MAX_BYTES" ]; then
+            echo "::error::port_bg.wasm is ${WASM_BYTES} bytes, exceeding ceiling ${WASM_MAX_BYTES}. Check [profile.release] in port/Cargo.toml."
+            exit 1
+          fi
       - name: wasm-bindgen-test under Node (the shipped artifact RUNS —
           spec §7 step 6, the §7 fixture subset)
         working-directory: port
