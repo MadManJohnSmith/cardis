@@ -260,6 +260,28 @@ def test_unclosable_dropped_component_keeps_the_first_export() -> None:
     assert after.metadata["excluded_component_count"] == 1
 
 
+def test_coplanar_excluded_sheet_keeps_the_first_export() -> None:
+    """An excluded sheet whose vertices lie on the emitted solid must not be falsely refused."""
+    mesh = _closed_box()
+    # Add an open duplicate sheet sitting right on the z=0 face (distinct vertices).
+    a = mesh.vertex((2.0, 2.0, 0.0))
+    b = mesh.vertex((8.0, 2.0, 0.0))
+    c = mesh.vertex((8.0, 8.0, 0.0))
+    d = mesh.vertex((2.0, 8.0, 0.0))
+    mesh.groups.append(
+        FaceGroup(
+            face_id=len(mesh.groups),
+            component_id=0,
+            triangles=((a, b, c), (a, c, d)),
+            provenance="record",
+        )
+    )
+    export, _triangles = _emit(mesh)
+    assert export.refusal is None
+    assert export.step_text
+    assert export.shell_count == 1
+
+
 def test_rescue_is_off_switchable() -> None:
     mesh = _open_box()
     export, _ = _emit(mesh, rescue_no_closed_shell=False)

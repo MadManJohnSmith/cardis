@@ -72,6 +72,7 @@ from catpart.brep.exact_types import (
 from catpart.brep.facet_repair import join_facets, read_e5_surfaces, stored_pieces
 from catpart.brep.framed_solid import framed_solid_step
 from catpart.brep.framed_sweeps import stored_sweep_surfaces
+from catpart.brep.quadric_intersections import signed_distance as _surface_signed_distance
 from catpart.brep.shell_closure import close_shells
 from catpart.brep.sliver_absorb import absorb_slivers, sliver_reasons
 from catpart.brep.store_face_fallback import fit_unfitted_from_store
@@ -143,6 +144,154 @@ def _refusal(reason: str, metadata: dict[str, Any] | None = None) -> ExactStepEx
 def _env_absorb_slivers() -> bool:
     """Whether ``CATPART_ABSORB_SLIVERS=1`` opts into sliver absorption."""
     return os.environ.get(ABSORB_SLIVERS_ENV, "") == "1"
+
+
+#: Analytic surface entities whose infinite-surface distance is an O(1) lower bound.
+_ANALYTIC_ENTITIES = frozenset(
+    {
+        "PLANE",
+        "CYLINDRICAL_SURFACE",
+        "CONICAL_SURFACE",
+        "SPHERICAL_SURFACE",
+        "TOROIDAL_SURFACE",
+    }
+)
+
+#: Margin above Rule 3's 1e-3 mm vertex ceiling before refusing an excluded component.
+_EXCLUDED_RULE3_LOWER_BOUND_MM = 1.001e-3
+
+
+def _aabb_distance(point: Point, low: Point, high: Point) -> float:
+    dx = (
+        low[0] - point[0]
+        if point[0] < low[0]
+        else (point[0] - high[0] if point[0] > high[0] else 0.0)
+    )
+    dy = (
+        low[1] - point[1]
+        if point[1] < low[1]
+        else (point[1] - high[1] if point[1] > high[1] else 0.0)
+    )
+    dz = (
+        low[2] - point[2]
+        if point[2] < low[2]
+        else (point[2] - high[2] if point[2] > high[2] else 0.0)
+    )
+    return math.sqrt(dx * dx + dy * dy + dz * dz)
+
+
+def _excluded_vertex_exceeds_rule3(
+    vertices: Sequence[Sequence[float]],
+    final_triangles: Sequence[Sequence[int]],
+    solids: Sequence[Any],
+    surfaces: dict[int, FaceSurface],
+    threshold_mm: float = _EXCLUDED_RULE3_LOWER_BOUND_MM,
+) -> float | None:
+    """Return a provable lower-bound vertex distance > ``threshold_mm``, or ``None``.
+
+    Only returns a distance when an excluded component's vertex is mathematically
+    guaranteed to violate Rule 3's 1e-3 mm vertex-to-face ceiling against every
+    emitted face (analytic infinite-surface distance / face AABB minus max edge
+    length, or B-spline positive-weight control-point convex-hull AABB).
+    """
+    emitted_verts: set[int] = set()
+    face_bounds: list[tuple[FaceSurface, Point, Point, float]] = []
+    for solid in solids:
+        for shell in (solid.outer, *solid.voids):
+            for face in shell.faces:
+                surface = surfaces.get(int(face.face_id))
+                if surface is None:
+                    return None
+                f_verts: set[int] = set()
+                max_edge = 0.0
+                for tri in face.triangles:
+                    a, b, c = int(tri[0]), int(tri[1]), int(tri[2])
+                    f_verts.update((a, b, c))
+                    va, vb, vc = vertices[a], vertices[b], vertices[c]
+                    max_edge = max(
+                        max_edge,
+                        math.dist(va, vb),
+                        math.dist(vb, vc),
+                        math.dist(vc, va),
+                    )
+                emitted_verts.update(f_verts)
+                if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+                    weights = surface.params.get("weights")
+                    if weights is not None:
+                        flat_w = [
+                            float(w)
+                            for row in weights
+                            for w in (row if isinstance(row, (list, tuple)) else (row,))
+                        ]
+                        if not flat_w or any(not math.isfinite(w) or w <= 0.0 for w in flat_w):
+                            return None
+                    poles = [
+                        (float(p[0]), float(p[1]), float(p[2]))
+                        for row in surface.params.get("control_points", ())
+                        for p in row
+                    ]
+                    if not poles:
+                        return None
+                    low = (
+                        min(p[0] for p in poles),
+                        min(p[1] for p in poles),
+                        min(p[2] for p in poles),
+                    )
+                    high = (
+                        max(p[0] for p in poles),
+                        max(p[1] for p in poles),
+                        max(p[2] for p in poles),
+                    )
+                    face_bounds.append((surface, low, high, 0.0))
+                elif surface.entity in _ANALYTIC_ENTITIES:
+                    if not f_verts:
+                        return None
+                    pts = [vertices[i] for i in f_verts]
+                    low = (
+                        min(float(p[0]) for p in pts),
+                        min(float(p[1]) for p in pts),
+                        min(float(p[2]) for p in pts),
+                    )
+                    high = (
+                        max(float(p[0]) for p in pts),
+                        max(float(p[1]) for p in pts),
+                        max(float(p[2]) for p in pts),
+                    )
+                    face_bounds.append((surface, low, high, max_edge))
+                else:
+                    return None
+
+    if not face_bounds:
+        return None
+    excluded_verts = sorted(
+        {
+            int(idx)
+            for tri in final_triangles
+            for idx in tri[:3]
+            if int(idx) not in emitted_verts
+        }
+    )
+    for idx in excluded_verts:
+        raw = vertices[idx]
+        point: Point = (float(raw[0]), float(raw[1]), float(raw[2]))
+        min_lb = math.inf
+        for surface, low, high, max_edge in face_bounds:
+            box_lb = _aabb_distance(point, low, high) - max_edge
+            if surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
+                face_lb = box_lb
+            else:
+                try:
+                    surf_lb = abs(_surface_signed_distance(surface, point))
+                except (TypeError, ValueError, ZeroDivisionError):
+                    surf_lb = 0.0
+                face_lb = max(surf_lb, box_lb)
+            if face_lb < min_lb:
+                min_lb = face_lb
+                if min_lb <= threshold_mm:
+                    break
+        if min_lb > threshold_mm:
+            return min_lb
+    return None
 
 
 def _signed_mesh_volume(
@@ -369,8 +518,6 @@ def _emit_with_walls(
             return None
         rewritten, surfaces, renumbered = _reindex_face_keys(groups, surfaces_by_key)
         extraction = exact_solid.extract_closed_components(vertices, rewritten)
-        if extraction.excluded:
-            return None
         faces = [
             face
             for solid in extraction.solids
@@ -723,21 +870,26 @@ def _emit_from_groups(
                             ),
                             capped_triangles,
                         )
-            details = "; ".join(
-                f"component {item.component_id}: {item.reason} ({item.detail})"
-                for item in extraction.excluded
+            exceeded_lb = _excluded_vertex_exceeds_rule3(
+                vertices, final_triangles, extraction.solids, surfaces
             )
-            return (
-                _refusal(
-                    "open-component-excluded",
-                    {
-                        **base,
-                        "excluded_component_count": len(extraction.excluded),
-                        "detail": details,
-                    },
-                ),
-                final_triangles,
-            )
+            if exceeded_lb is not None:
+                details = "; ".join(
+                    f"component {item.component_id}: {item.reason} ({item.detail})"
+                    for item in extraction.excluded
+                )
+                return (
+                    _refusal(
+                        "open-component-excluded",
+                        {
+                            **base,
+                            "excluded_component_count": len(extraction.excluded),
+                            "excluded_min_dist_lb_mm": exceeded_lb,
+                            "detail": details,
+                        },
+                    ),
+                    final_triangles,
+                )
         if export.refusal is None:
             mesh_volume = _signed_mesh_volume(vertices, final_triangles)
             if not math.isfinite(mesh_volume) or mesh_volume <= 0.0:

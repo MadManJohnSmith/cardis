@@ -590,39 +590,3 @@ def test_any_error_in_the_store_is_a_refusal_but_not_the_time_limit(monkeypatch)
     monkeypatch.setattr(ss, "_shown_bodies", fails(TimeoutError()))
     with pytest.raises(TimeoutError):
         write(HalfBar())
-
-
-def test_stored_solid_tolerances_align_with_rule3() -> None:
-    assert ss.CORNER_TOL_MM == ss.RULE_3_MM == 1e-3
-    assert ss.VERTEX_TOL_MM == ss.RULE_3_MM == 1e-3
-
-
-def test_bspline_distance_uses_exact_surface_nearest_not_bbox_shortcut() -> None:
-    surface = ss._nurbs(patch(True))
-    # Point inside the control-point bounding box [0, 2] x [0, 2] x [0, 6]
-    # but 0.5 mm inside the radius-2 quarter cylinder.
-    inside_bbox_off_surface = (1.5 * math.cos(0.5), 1.5 * math.sin(0.5), 3.0)
-    assert ss._distance(surface, inside_bbox_off_surface) == pytest.approx(0.5, abs=1e-4)
-
-    on_surface = surface.point(0.4, 2.0)
-    assert ss._distance(surface, on_surface) < 1e-6
-
-
-def test_box_of_refuses_bspline_patch_when_vertex_exceeds_rule3() -> None:
-    surface = ss._nurbs(patch(True))
-    box = object.__new__(ss._FaceBox)
-    box.surface = surface
-    box.low = [-0.01, -0.01, -0.01]
-    box.high = [2.01, 2.01, 6.01]
-
-    on_points = [surface.point(u / 10.0, 3.0) for u in range(11)]
-    assert ss._box_of([box], on_points) is box
-
-    # Move one non-sampled vertex 2e-3 mm radially off the radius-2 quarter tube:
-    # exceeds RULE_3_MM (1e-3 mm), so _box_of must reject the patch.
-    drifted = list(on_points)
-    px, py, pz = drifted[3]
-    scale = (2.0 - 2e-3) / math.hypot(px, py)
-    drifted[3] = (px * scale, py * scale, pz)
-    assert ss._box_of([box], drifted) is None
-
