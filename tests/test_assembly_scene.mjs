@@ -828,4 +828,88 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   console.log("  ✓ Lazy Time-Sliced Crease-Edge Generation & Cancellation verified");
 }
 
-console.log("\nAll 11/11 Assembly Scene Graph & Placement tests passed successfully!");
+// --- Test 12: Non-destructive Ghost Others & Safe Show All -------------------
+
+{
+  console.log("  Testing Ghost Others (non-destructive material swap) & safe setAllVisibility...");
+
+  const assembly = new AssemblyScene(null);
+  const sharedGeom = buildBufferGeometry([0, 0, 0, 4, 0, 0, 0, 4, 0], [0, 1, 2]);
+  const sharedMat = new THREE.MeshStandardMaterial({ color: 0x336699, opacity: 1.0, transparent: false });
+  assembly.registerGeometry("SharedPart", sharedGeom, null, null, sharedMat);
+
+  const inst1 = assembly.addInstance({
+    instance_name: "Shared.1",
+    part_number: "SharedPart",
+    placement_status: STATUS_PLACED,
+    transform: [0, 0, 0, 1, 0, 0, 0],
+  });
+  const inst2 = assembly.addInstance({
+    instance_name: "Shared.2",
+    part_number: "SharedPart",
+    placement_status: STATUS_PLACED,
+    transform: [10, 0, 0, 1, 0, 0, 0],
+  });
+  const inst3 = assembly.addInstance({
+    instance_name: "Shared.3",
+    part_number: "SharedPart",
+    placement_status: STATUS_IDENTITY,
+  });
+  const instUnres = assembly.addInstance({
+    instance_name: "Missing.1",
+    part_number: "NoSuchPart",
+    placement_status: STATUS_UNRESOLVED,
+  });
+  const instUndec = assembly.addInstance({
+    instance_name: "BadPose.1",
+    part_number: "SharedPart",
+    placement_status: STATUS_UNDECODABLE,
+  });
+
+  const mesh1 = inst1.getObjectByName("Shared.1__mesh");
+  const mesh2 = inst2.getObjectByName("Shared.2__mesh");
+  const mesh3 = inst3.getObjectByName("Shared.3__mesh");
+  assert.equal(mesh1.material, sharedMat);
+  assert.equal(mesh2.material, sharedMat);
+  assert.equal(mesh3.material, sharedMat);
+
+  // Ghost others keeping Shared.1 solid
+  assert.equal(assembly.ghostOthers("Shared.1", true), "Shared.1");
+  assert.equal(assembly.isGhostingActive(), true);
+  assert.equal(mesh1.material, sharedMat, "Selected instance keeps original solid material");
+  assert.equal(mesh2.material, assembly.ghostMaterial, "Other placed instance uses shared ghost material");
+  assert.equal(mesh3.material, assembly.ghostMaterial, "Other identity instance uses shared ghost material");
+  assert.equal(sharedMat.transparent, false, "Shared pool material MUST NOT be mutated in place");
+  assert.equal(sharedMat.opacity, 1.0, "Shared pool material opacity remains 1.0");
+  assert.equal(assembly.ghostMaterial.transparent, true);
+  assert.ok(assembly.ghostMaterial.opacity < 0.5, "Ghost material has low opacity");
+
+  // Wireframe sync while ghosted
+  assembly.setWireframe(true);
+  assert.equal(assembly.ghostMaterial.wireframe, true);
+  assert.equal(sharedMat.wireframe, true);
+  assembly.setWireframe(false);
+
+  // Toggle ghosting off restores original shared material references
+  assert.equal(assembly.ghostOthers("Shared.1", false), null);
+  assert.equal(assembly.isGhostingActive(), false);
+  assert.equal(mesh1.material, sharedMat);
+  assert.equal(mesh2.material, sharedMat, "mesh2 original material restored");
+  assert.equal(mesh3.material, sharedMat, "mesh3 original material restored");
+
+  // setAllVisibility(true) + clearIsolation() restores spatial parts and keeps unresolved/undecodable hidden
+  assembly.isolateInstance("Shared.1", true);
+  assert.equal(inst2.visible, false);
+  assembly.setAllVisibility(true);
+  assembly.clearIsolation();
+  assert.equal(inst1.visible, true);
+  assert.equal(inst2.visible, true);
+  assert.equal(inst3.visible, true);
+  assert.equal(instUnres.visible, false, "Unresolved instance stays hidden on setAllVisibility(true)");
+  assert.equal(instUndec.visible, false, "Undecodable instance stays hidden on setAllVisibility(true)");
+
+  assembly.dispose();
+  console.log("  ✓ Ghost Others (non-destructive) and safe setAllVisibility verified");
+}
+
+console.log("\nAll 12/12 Assembly Scene Graph & Placement tests passed successfully!");
