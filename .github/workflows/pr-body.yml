@@ -11,6 +11,9 @@
 # to "true" below (#946: report-only for two weeks, then blocking). With
 # "true", a finding fails the job; it blocks merges only if `refs` is also a
 # required status check on main.
+#
+# Both checkers run from the PR's base (HEAD^1 of the merge commit), so a PR
+# cannot loosen what judges it.
 
 name: PR body
 
@@ -31,12 +34,18 @@ jobs:
     if: startsWith(github.head_ref, 'agent/')
     runs-on: ubuntu-latest
     steps:
+      # The merge commit and its first parent (the base).
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
       - name: Check PR body (standard library only, no install)
-        run: python scripts/agents/check_pr_body.py --event "$GITHUB_EVENT_PATH"
+        run: |
+          base="$RUNNER_TEMP/base"
+          git worktree add --quiet --detach "$base" HEAD^1
+          python "$base/scripts/agents/check_pr_body.py" --event "$GITHUB_EVENT_PATH"
 
   refs:
     name: refs (PR body and new evidence notes)
@@ -59,7 +68,10 @@ jobs:
           # Owner switch: "true" makes findings fail the job.
           REFS_BLOCKING: "false"
         run: |
+          base="$RUNNER_TEMP/base"
+          git worktree add --quiet --detach "$base" HEAD^1
           mode=--report-only
           if [ "$REFS_BLOCKING" = "true" ]; then mode=; fi
-          python scripts/agents/check_refs.py --ref HEAD --event "$GITHUB_EVENT_PATH" \
+          python "$base/scripts/agents/check_refs.py" --root "$GITHUB_WORKSPACE" \
+            --ref HEAD --event "$GITHUB_EVENT_PATH" \
             --notes-added-since HEAD^1 --github-annotations $mode

@@ -43,8 +43,11 @@
 
   <div class="mesh-layout">
     <div class="mesh-stage">
-      <canvas id="stage"></canvas>
-      <div class="mesh-hint" id="mesh-hint">drag to turn · scroll to zoom</div>
+      <canvas id="stage" role="img" tabindex="0" aria-label="Interactive 3D mesh preview"></canvas>
+      <div class="mesh-hint" id="mesh-hint">
+        <span>Drag or use arrow keys to turn · scroll or +/− to zoom</span>
+        <button id="toggle-rotation" type="button" aria-pressed="false">Pause rotation</button>
+      </div>
     </div>
     <div class="mesh-side">
       <div class="mesh-pick" id="mesh-pick"></div>
@@ -91,37 +94,77 @@ window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256
   var pick = document.getElementById("mesh-pick");
   var meta = document.getElementById("mesh-meta");
   var canvas = document.getElementById("stage");
+  var toggleBtn = document.getElementById("toggle-rotation");
   var ctx = canvas.getContext("2d");
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
+  var raf = 0;
 
-  var state = { yaw: 0.7, pitch: 0.45, zoom: 1, mesh: null, dragging: false, lx: 0, ly: 0, auto: true };
+  var state = { yaw: 0.7, pitch: 0.45, zoom: 1, mesh: null, dragging: false, lx: 0, ly: 0, auto: !(reduce && reduce.matches) };
 
   pick.innerHTML = DATA.meshes.map(function (m, i) {
     var plain = (window.GALLERY_PLAIN || {})[m.label];
-    return '<button data-i="' + i + '">' + (plain ? plain[0] : m.source) + "</button>";
+    return '<button type="button" data-i="' + i + '">' + (plain ? plain[0] : m.source) + "</button>";
   }).join("");
 
   function fmt(n) { return n.toLocaleString("en-US"); }
 
+  function syncToggle() {
+    if (!toggleBtn) return;
+    toggleBtn.textContent = state.auto ? "Pause rotation" : "Resume rotation";
+    toggleBtn.setAttribute("aria-pressed", String(!state.auto));
+  }
+
+  function startLoop() {
+    if (!raf && state.auto) raf = requestAnimationFrame(tick);
+  }
+
+  function stopLoop() {
+    if (raf) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    }
+  }
+
+  function setAuto(on) {
+    state.auto = Boolean(on);
+    syncToggle();
+    if (state.auto) {
+      render();
+      startLoop();
+    } else {
+      stopLoop();
+      render();
+    }
+  }
+
   function select(i) {
     state.mesh = DATA.meshes[i];
-    state.yaw = 0.7; state.pitch = 0.45; state.zoom = 1; state.auto = true;
+    state.yaw = 0.7; state.pitch = 0.45; state.zoom = 1;
     pick.querySelectorAll("button").forEach(function (b, k) {
       b.classList.toggle("active", k === i);
     });
     var s = state.mesh.summary || {};
+    var verts = s.vertex_count || state.mesh.vertices.length;
+    var tris = s.triangle_count || state.mesh.triangles.length;
     var warn = (s.warnings || []).map(function (w) { return w.class; }).join(", ") || "none";
     var plain = (window.GALLERY_PLAIN || {})[state.mesh.label];
+    var title = plain ? plain[0] : state.mesh.source;
+    canvas.setAttribute(
+      "aria-label",
+      "3D mesh preview: " + title + " (" + fmt(verts) + " points, " + fmt(tris) + " triangles). Use arrow keys to rotate and plus or minus to zoom."
+    );
     meta.innerHTML =
       (plain ? "<p>" + plain[1] + "</p>" : "") +
       (plain && plain[2] ? '<p><a class="btn" href="viewer/viewer.html?sample=' + plain[2] + '">Open this file in the viewer</a></p>' : "") +
-      '<div class="big">' + fmt(s.vertex_count || state.mesh.vertices.length) +
-      " points · " + fmt(s.triangle_count || state.mesh.triangles.length) + " triangles</div>" +
+      '<div class="big">' + fmt(verts) +
+      " points · " + fmt(tris) + " triangles</div>" +
       "<div>size (bounding box) " + JSON.stringify(s.bounding_box || "-") + "</div>" +
       "<div>warnings: " + warn + "</div>" +
       "<details><summary>Technical note</summary><div>" + state.mesh.source + ". " + state.mesh.note + "</div></details>" +
       "<pre>" + JSON.stringify(s).replace(/</g, "&lt;") + "</pre>";
     var ins = document.getElementById("inspect-json");
     if (window.INSPECT_SAMPLE) ins.textContent = JSON.stringify(window.INSPECT_SAMPLE, null, 2);
+    setAuto(state.auto);
   }
 
   pick.addEventListener("click", function (e) {
@@ -129,8 +172,15 @@ window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256
     if (b) select(+b.getAttribute("data-i"));
   });
 
+  if (toggleBtn) {
+    toggleBtn.addEventListener("click", function () {
+      setAuto(!state.auto);
+    });
+  }
+
   canvas.addEventListener("pointerdown", function (e) {
-    state.dragging = true; state.lx = e.clientX; state.ly = e.clientY; state.auto = false;
+    state.dragging = true; state.lx = e.clientX; state.ly = e.clientY;
+    setAuto(false);
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener("pointermove", function (e) {
@@ -139,14 +189,30 @@ window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256
     state.pitch += (e.clientY - state.ly) * 0.008;
     state.pitch = Math.max(-1.4, Math.min(1.4, state.pitch));
     state.lx = e.clientX; state.ly = e.clientY;
+    render();
   });
   canvas.addEventListener("pointerup", function () { state.dragging = false; });
+  canvas.addEventListener("pointercancel", function () { state.dragging = false; });
   canvas.addEventListener("wheel", function (e) {
     e.preventDefault();
     state.zoom *= e.deltaY > 0 ? 0.92 : 1.08;
     state.zoom = Math.max(0.3, Math.min(6, state.zoom));
-    state.auto = false;
+    setAuto(false);
   }, { passive: false });
+  canvas.addEventListener("keydown", function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var handled = true;
+    if (e.key === "ArrowLeft") state.yaw -= 0.12;
+    else if (e.key === "ArrowRight") state.yaw += 0.12;
+    else if (e.key === "ArrowUp") state.pitch = Math.max(-1.4, Math.min(1.4, state.pitch - 0.12));
+    else if (e.key === "ArrowDown") state.pitch = Math.max(-1.4, Math.min(1.4, state.pitch + 0.12));
+    else if (e.key === "+" || e.key === "=") state.zoom = Math.max(0.3, Math.min(6, state.zoom * 1.1));
+    else if (e.key === "-" || e.key === "_") state.zoom = Math.max(0.3, Math.min(6, state.zoom / 1.1));
+    else handled = false;
+    if (!handled) return;
+    e.preventDefault();
+    setAuto(false);
+  });
 
   function resize() {
     var dpr = window.devicePixelRatio || 1;
@@ -154,6 +220,7 @@ window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    render();
   }
   window.addEventListener("resize", resize);
 
@@ -168,12 +235,11 @@ window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256
     return [x, y, z];
   }
 
-  function draw() {
+  function render() {
     var w = canvas.clientWidth, h = canvas.clientHeight || 460;
     ctx.clearRect(0, 0, w, h);
     var m = state.mesh;
     if (!m) return;
-    if (state.auto) state.yaw += 0.0035;
 
     var vs = m._proj || (m._proj = []);
     var bb = m._bounds || (m._bounds = (function () {
@@ -245,12 +311,18 @@ window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256
       ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.lineTo(C[0], C[1]);
       ctx.closePath(); ctx.fill(); ctx.stroke();
     }
-    requestAnimationFrame(draw);
+  }
+
+  function tick() {
+    raf = 0;
+    if (!state.auto) return;
+    state.yaw += 0.0035;
+    render();
+    raf = requestAnimationFrame(tick);
   }
 
   resize();
   select(0);
-  draw();
 })();
 </script>
 </body>
