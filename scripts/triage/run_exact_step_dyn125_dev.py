@@ -47,8 +47,8 @@ EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88c
 # worker_crash reporting (ADR-0006 tolerances and Rules 1-3 unchanged);
 # exact_step_corpus_run.py adds --validator-timeout-s and timeout/crash cause split.
 EXPECTED_SOURCE_HASHES = {
-    "scripts/triage/exact_step_corpus_run.py": "8081aba6f0643cb880331dac108ae18f272c4c4f799d391dc39762e76b29c6ca",
-    "scripts/triage/exact_step_emitter.py": "017df96fafdb4a647ddd9b9b8d08c203db923793e7367b85548134a307239f4c",
+    "scripts/triage/exact_step_corpus_run.py": "540a8505bea4e45de8306110546f8c50e51da320c9f57741270d9aad3bc29d5b",
+    "scripts/triage/exact_step_emitter.py": "c8f446eb0f65550db0f1d4ee4ca3763b835dde57e1612f83b7faebed8d6e6aaf",
     "scripts/triage/exact_step_validate.py": "cc939977bc5d81a1b125229bd2579d8d26ff8533d0f90f9fcc4b22a8ba5da1bf",
     "src/catpart/brep/exact_types.py": "4dc434298fb510156e33ad5511de653bec6963c0f868972296b296b1ad1ccdb8",
 }
