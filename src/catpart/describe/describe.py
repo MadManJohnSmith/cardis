@@ -1137,11 +1137,6 @@ _MARKERS = {
 }
 
 
-def _estimate_tokens(text: str) -> int:
-    """The documented prompt heuristic: one token per four characters."""
-    return (len(text) + 3) // 4
-
-
 def _marker(confidence) -> str:
     return f"[{_MARKERS.get(confidence, '?')}]"
 

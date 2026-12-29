@@ -988,10 +988,6 @@ def _constraint_map(graph: AssemblyGraph) -> dict[tuple[str, str, int], dict]:
     }
 
 
-def _pose_record(transform: list[float]) -> str:
-    return "[" + ", ".join(f"{v:.9g}" for v in transform) + "]"
-
-
 def diff_graphs(a: AssemblyGraph, b: AssemblyGraph) -> dict:
     """Structured deterministic diff of two assembly graphs (a -> b).
 

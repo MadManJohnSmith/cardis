@@ -3665,37 +3665,6 @@ def _meridian_profile_values(
     return heights, radii
 
 
-def _profile_parameter_values(
-    profile: dict, heights: list[float]
-) -> list[float]:
-    """Map axial heights to the profile curve's own parameter."""
-    kind = profile["kind"]
-    if kind == "line":
-        direction = profile["direction"]
-        origin = profile["origin"]
-        if abs(float(direction[0])) <= 1e-12:
-            return [0.0 for _ in heights]
-        return [
-            (height - float(origin[0])) / float(direction[0])
-            for height in heights
-        ]
-    if kind == "circle":
-        center = profile["center"]
-        radius = float(profile["radius"])
-        values: list[float] = []
-        for height in heights:
-            ratio = max(-1.0, min(1.0, (height - float(center[0])) / radius))
-            values.append(math.asin(ratio))
-        return values
-    control = profile["control_points"]
-    low = float(control[0][0])
-    high = float(control[-1][0])
-    span = high - low if high > low else 1.0
-    return [
-        min(1.0, max(0.0, (height - low) / span)) for height in heights
-    ]
-
-
 def _profile_curve_params(profile: dict) -> dict:
     return {
         "degree": int(profile["degree"]),
