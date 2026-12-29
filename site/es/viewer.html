@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html ec8c639f742b9a11">
+<meta name="cardis:translation-of" content="viewer/viewer.html f502f21ded68a211">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -321,6 +321,7 @@
         <p class="lede">Piezas y subensambles de este producto, con el estado de colocación de cada instancia.</p>
         <details class="tech-details"><summary>Detalles técnicos</summary><p class="dim">Árbol de instancias y su clasificación (spec §3.2, §6.2).</p></details>
         <div id="assembly-summary-bar" class="assembly-summary-bar"></div>
+        <div id="assembly-mass-rollup" class="assembly-mass-rollup-host"></div>
         <div id="assembly-missing-banner" class="missing-parts-banner" hidden></div>
         <input type="file" id="assembly-folder-input" accept=".CATPart,.catpart,.CATProduct,.catproduct" webkitdirectory directory multiple hidden>
         <div id="assembly-actions" class="assembly-actions" role="toolbar" aria-label="Acciones masivas del ensamble">
@@ -363,6 +364,60 @@
       </section>
 
       <!-- Part Mode Panels (Phase 5 Preserved) -->
+      <section id="mass-panel" class="panel" hidden>
+        <details class="fold" open><summary><h2>Propiedades de masa</h2></summary>
+        <div class="mass-body">
+          <div class="mass-unit-row">
+            <span class="mass-unit-label">Unidades</span>
+            <div id="mass-unit-toggle" class="unit-toggle" role="group" aria-label="Selección de unidades">
+              <button type="button" class="unit-btn active" data-unit="mm" aria-pressed="true">mm</button>
+              <button type="button" class="unit-btn" data-unit="cm" aria-pressed="false">cm</button>
+              <button type="button" class="unit-btn" data-unit="in" aria-pressed="false">in</button>
+            </div>
+          </div>
+          <div class="mass-material-row">
+            <select id="mass-material" class="mass-material-select" aria-label="Material predefinido">
+              <option value="aluminum-6061" selected>Aluminio 6061</option>
+              <option value="steel-304">Acero 304</option>
+              <option value="titanium-ti6al4v">Titanio Ti-6Al-4V</option>
+              <option value="abs">ABS</option>
+              <option value="custom">Personalizado</option>
+            </select>
+            <div class="mass-density-wrap">
+              <input id="mass-density" class="mass-density-input" type="number" step="0.01" min="0.01" value="2.70" aria-label="Densidad del material en g/cm3">
+              <span class="mass-density-unit">g/cm³</span>
+            </div>
+          </div>
+          <dl class="mass-dl">
+            <div class="mass-row">
+              <dt>Dimensiones</dt>
+              <dd id="mass-extents">—</dd>
+            </div>
+            <div class="mass-row">
+              <dt>Área superficial</dt>
+              <dd id="mass-area">—</dd>
+            </div>
+            <div class="mass-row">
+              <dt>Volumen</dt>
+              <dd id="mass-volume">—</dd>
+            </div>
+            <div class="mass-row">
+              <dt>Centro de gravedad</dt>
+              <dd id="mass-cog">—</dd>
+            </div>
+            <div class="mass-row mass-row-total">
+              <dt>Masa</dt>
+              <dd id="mass-weight">—</dd>
+            </div>
+          </dl>
+          <div id="mass-notice" class="mass-notice" role="status" hidden></div>
+          <div class="mass-actions">
+            <button id="cog-toggle" type="button" class="mass-action-btn" aria-pressed="false" disabled>Mostrar marcador de CdG</button>
+            <button id="mass-copy-json" type="button" class="mass-action-btn">Copiar JSON</button>
+          </div>
+        </div>
+        </details>
+      </section>
       <section id="geometry-panel" class="panel" hidden>
         <div class="fold">
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="geometry-body">Propiedades geométricas</button></h2>

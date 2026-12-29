@@ -338,6 +338,7 @@ export class GeometryPool {
       edges: null,
       curves,
       summary,
+      massProperties: summary && summary.mass_properties ? summary.mass_properties : null,
       material,
       metrics,
       metricsPromise: null,
@@ -346,6 +347,18 @@ export class GeometryPool {
     this.entries.set(norm, item);
     this.caseIndex.set(norm.toLowerCase(), norm);
     return this;
+  }
+
+  /**
+   * Retrieves the cached mass_properties block for a PartNumber, if present.
+   *
+   * @param {string} partNumber
+   * @returns {Object|null}
+   */
+  getMassProperties(partNumber) {
+    const entry = this.get(partNumber);
+    if (!entry) return null;
+    return entry.massProperties || (entry.summary && entry.summary.mass_properties) || null;
   }
 
   /**
@@ -1158,6 +1171,9 @@ export class AssemblyScene {
                   decoded.triColors || null,
                 );
                 const curves = decoded.curves ? buildCurvesGroup(decoded.curves) : null;
+                if (decoded.mass_properties && decoded.summary && !decoded.summary.mass_properties) {
+                  decoded.summary.mass_properties = decoded.mass_properties;
+                }
                 const mat = geometry.getAttribute("color")
                   ? createDefaultAssemblyMaterial({ color: 0xffffff, vertexColors: true })
                   : null;
