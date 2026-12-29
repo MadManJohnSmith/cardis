@@ -175,4 +175,108 @@
       }, { capture: true, passive: true });
     });
   }
+  // Responsive disclosure sections (roadmap & site map on home pages):
+  // open by default on desktop and without JS, collapsed initially on narrow
+  // viewports (<= 720px) so mobile scroll stays short without hiding content.
+  var disclosures = document.querySelectorAll("details.sm-disclosure");
+  if (disclosures.length && window.matchMedia) {
+    var narrowMq = window.matchMedia("(max-width: 720px)");
+    var syncDisclosures = function () {
+      disclosures.forEach(function (d) { d.open = !narrowMq.matches; });
+    };
+    syncDisclosures();
+    if (narrowMq.addEventListener) narrowMq.addEventListener("change", syncDisclosures);
+  }
+
+  // Keyboard-focusable scroll regions (WCAG 2.2 SC 2.1.1):
+  // Monitor code blocks and scrollable table containers with ResizeObserver
+  // and MutationObserver. When content overflows in either axis, add
+  // tabindex="0", role="region", and a localized aria-label; remove them
+  // when content fits so non-overflowing containers do not add extra Tab stops.
+  var SCROLL_SEL = "pre, .table-wrap, .ev-table-wrap, .md table, .md pre.md-code";
+  var scrollLabels = es
+    ? { table: "Tabla desplazable", code: "Bloque de código desplazable" }
+    : { table: "Scrollable table", code: "Scrollable code block" };
+  var observedScroll = typeof WeakSet === "function" ? new WeakSet() : null;
+
+  var isTableScroll = function (el) {
+    return el.tagName === "TABLE" ||
+      (el.classList && (el.classList.contains("table-wrap") || el.classList.contains("ev-table-wrap")));
+  };
+
+  var syncScrollRegion = function (el) {
+    if (!el || el.nodeType !== 1) return;
+    var overflows = el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight;
+    if (overflows) {
+      if (el.getAttribute("tabindex") !== "0") el.setAttribute("tabindex", "0");
+      if (!el.getAttribute("role")) {
+        el.setAttribute("role", "region");
+        el.setAttribute("data-scroll-role", "1");
+      }
+      if (!el.getAttribute("aria-label") || el.getAttribute("data-scroll-label") === "1") {
+        el.setAttribute("aria-label", isTableScroll(el) ? scrollLabels.table : scrollLabels.code);
+        el.setAttribute("data-scroll-label", "1");
+      }
+    } else {
+      if (el.getAttribute("tabindex") === "0") el.removeAttribute("tabindex");
+      if (el.getAttribute("data-scroll-role") === "1" || el.getAttribute("role") === "region") {
+        el.removeAttribute("role");
+        el.removeAttribute("data-scroll-role");
+      }
+      if (el.getAttribute("data-scroll-label") === "1") {
+        el.removeAttribute("aria-label");
+        el.removeAttribute("data-scroll-label");
+      }
+    }
+  };
+
+  var scrollRO = typeof ResizeObserver === "function"
+    ? new ResizeObserver(function (entries) {
+        entries.forEach(function (entry) { syncScrollRegion(entry.target); });
+      })
+    : null;
+
+  var registerScrollEl = function (el) {
+    if (!el || el.nodeType !== 1) return;
+    if (scrollRO && (!observedScroll || !observedScroll.has(el))) {
+      if (observedScroll) observedScroll.add(el);
+      scrollRO.observe(el);
+    }
+    syncScrollRegion(el);
+  };
+
+  var syncAllScrollRegions = function () {
+    document.querySelectorAll(SCROLL_SEL).forEach(registerScrollEl);
+  };
+
+  var pendingSync = false;
+  var scheduleScrollSync = function () {
+    if (pendingSync) return;
+    pendingSync = true;
+    var run = function () {
+      pendingSync = false;
+      syncAllScrollRegions();
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+    else setTimeout(run, 0);
+  };
+
+  syncAllScrollRegions();
+  window.addEventListener("load", syncAllScrollRegions);
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(syncAllScrollRegions);
+  }
+  if (typeof MutationObserver === "function" && document.body) {
+    new MutationObserver(function (mutations) {
+      var relevant = false;
+      for (var i = 0; i < mutations.length; i++) {
+        var m = mutations[i];
+        if (m.type === "characterData" || (m.addedNodes && m.addedNodes.length) || (m.removedNodes && m.removedNodes.length)) {
+          relevant = true;
+          break;
+        }
+      }
+      if (relevant) scheduleScrollSync();
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
 })();
