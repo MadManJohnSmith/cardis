@@ -2007,7 +2007,7 @@ async function loadFile(file) {
 
 /* ---- loading (Assembly Mode) ---- */
 
-async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
+async function loadAssemblyFromCatalog(catalog, preferredRoot = null, { predecodedDoc = null } = {}) {
   activeCatalog = catalog;
   resetBeforeDecode("assembly");
 
@@ -2035,8 +2035,7 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
   } catch (err) {
     throw { error_class: "viewer-init", detail: String(err) };
   }
-  const bytes = await rootProduct.getBytes();
-  const doc = decode_product_structure(bytes);
+  const doc = predecodedDoc || decode_product_structure(await rootProduct.getBytes());
 
   // Load into AssemblyScene (instancing, GPU buffer pool, bounds)
   const counts = await assemblyScene.loadAssembly(doc, catalog, {
@@ -2172,13 +2171,37 @@ async function handleUploadedInputs(inputs, { allowMerge = true } = {}) {
     viewerState.assembly.kind !== "s42-unique-mesh-view";
 
   if (canMergeIntoActiveAssembly) {
+    let incoming;
+    let predecodedRootDoc = null;
+    try {
+      incoming = await ingestFiles(inputs);
+      if (!isS42Catalog(incoming.catalog) && incoming.hasRootProduct && incoming.rootProduct) {
+        try {
+          await ensureWasmReady();
+        } catch (err) {
+          throw { error_class: "viewer-init", detail: String(err) };
+        }
+        const rootBytes = await incoming.rootProduct.getBytes();
+        predecodedRootDoc = decode_product_structure(rootBytes);
+      }
+    } catch (err) {
+      const errorClass = (err && err.error_class) || "ingest-error";
+      const detail = (err && err.detail) || String(err);
+      viewerState.error = { error_class: errorClass, detail };
+      showError(errorClass, detail);
+      setStatus("Could not read the added file; open assembly unchanged.");
+      publishState();
+      return;
+    }
+
     try {
       const activeRootName = viewerState.fileName;
-      const incoming = await ingestFiles(inputs);
       if (isS42Catalog(incoming.catalog)) {
         await loadS42MeshCollection(incoming.catalog);
       } else if (incoming.hasRootProduct && incoming.rootProduct) {
-        await loadAssemblyFromCatalog(incoming.catalog, incoming.rootProduct.name);
+        await loadAssemblyFromCatalog(incoming.catalog, incoming.rootProduct.name, {
+          predecodedDoc: predecodedRootDoc,
+        });
       } else if (incoming.partsCount > 0) {
         await ingestFiles(incoming.catalog.getAllEntries(), { catalog: activeCatalog });
         await loadAssemblyFromCatalog(activeCatalog, activeRootName);
@@ -2306,6 +2329,8 @@ async function loadFromUrls(urls, { updateHash = true } = {}) {
   } catch (err) {
     if (fetchSeq !== loadSeq) return false;
     clearScene();
+    activeCatalog = null;
+    updateDropCompactPrompt(0);
     els.canvas.hidden = true;
     setUIMode("part");
     els.drop.classList.remove("compact");
@@ -2321,7 +2346,7 @@ async function loadFromUrls(urls, { updateHash = true } = {}) {
   }
 
   if (fetchSeq !== loadSeq) return false;
-  const decoding = handleUploadedInputs(fetched.files);
+  const decoding = handleUploadedInputs(fetched.files, { allowMerge: false });
   const decodeSeq = loadSeq;
   await decoding;
   if (decodeSeq !== loadSeq) return false;

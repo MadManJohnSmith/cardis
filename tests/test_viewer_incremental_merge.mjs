@@ -258,12 +258,30 @@ async function bootViewer() {
   byId.get("file-input").click = () => { fileInputClicks += 1; };
   byId.get("assembly-folder-input").click = () => { folderInputClicks += 1; };
 
+  const windowListeners = new Map();
   const win = {
     document: doc,
     location: { href: "https://cardis.test/viewer/viewer.html", origin: "https://cardis.test", search: "", hash: "" },
+    history: { replaceState() {} },
     devicePixelRatio: 1,
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener(type, fn) {
+      if (!windowListeners.has(type)) windowListeners.set(type, []);
+      windowListeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const list = windowListeners.get(type);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
+    },
+    async dispatchHashChange(hash) {
+      win.location.hash = hash;
+      win.location.href = `https://cardis.test/viewer/viewer.html${hash}`;
+      const listeners = windowListeners.get("hashchange") || [];
+      for (const fn of listeners) {
+        await fn({ type: "hashchange" });
+      }
+    },
     matchMedia: () => ({ matches: false }),
     viewer: null,
   };
@@ -413,4 +431,110 @@ test("Incremental catalog merge resolves single .CATPart, part-only .zip, replac
   assert.equal(win.viewer.assembly.placedInstances, 1);
   assert.equal(win.viewer.assembly.unresolvedInstances, 0);
   assert.equal(banner.hidden, true);
+});
+
+test("Corrupt added file preserves open incomplete assembly scene and allows subsequent valid merge", async () => {
+  harness.productDocsByName.clear();
+  harness.productDocsByName.set("VALVE_PROD", {
+    schema_version: 1,
+    product_name: "Valve_Assembly.CATProduct",
+    detected_version: "V5R21",
+    instances: [
+      { instance_name: "Housing.1", part_number: "Housing", placement_status: "placed", transform: [0, 0, 0, 1, 0, 0, 0] },
+      { instance_name: "Seal_Ring.1", part_number: "Seal_Ring", placement_status: "placed", transform: [10, 0, 0, 1, 0, 0, 0] },
+      { instance_name: "Bracket.1", part_number: "Bracket", placement_status: "placed", transform: [20, 0, 0, 1, 0, 0, 0] },
+    ],
+  });
+
+  const { win, byId, selectFiles } = await bootViewer();
+
+  // Open incomplete assembly: 1 placed, 2 unresolved
+  await selectFiles([
+    makeFakeFile("Valve_Assembly.CATProduct", "VALVE_PROD"),
+    makeFakeFile("Housing.CATPart", "HOUSING_DATA"),
+  ]);
+
+  assert.equal(win.viewer.mode, "assembly");
+  assert.equal(win.viewer.status, "loaded");
+  assert.equal(win.viewer.assembly.placedInstances, 1);
+  assert.equal(win.viewer.assembly.unresolvedInstances, 2);
+  assert.equal(byId.get("scene").hidden, false);
+
+  // 1. Add a corrupt .zip file -> must NOT clear the open scene
+  await selectFiles([makeFakeFile("corrupt.zip", new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0xff, 0x00, 0x01]))]);
+
+  assert.equal(win.viewer.mode, "assembly", "Corrupt .zip must not leave assembly mode");
+  assert.equal(win.viewer.status, "loaded", "Corrupt .zip must keep open assembly loaded");
+  assert.equal(win.viewer.fileName, "Valve_Assembly.CATProduct");
+  assert.equal(win.viewer.assembly.placedInstances, 1);
+  assert.equal(win.viewer.assembly.unresolvedInstances, 2);
+  assert.equal(byId.get("scene").hidden, false, "Canvas must remain visible");
+  assert.equal(byId.get("assembly-missing-banner").hidden, false, "Missing parts banner must remain visible");
+  assert.equal(byId.get("drop").classList.contains("has-missing-parts"), true);
+  assert.equal(byId.get("error-panel").hidden, false, "Error panel should report the corrupt file");
+  assert.ok(byId.get("status").textContent.includes("open assembly unchanged"));
+
+  // 2. Add a corrupt .CATProduct file -> must NOT clear the open scene
+  await selectFiles([makeFakeFile("Broken.CATProduct", "NOT_A_VALID_PRODUCT")]);
+
+  assert.equal(win.viewer.mode, "assembly", "Corrupt .CATProduct must not leave assembly mode");
+  assert.equal(win.viewer.status, "loaded", "Corrupt .CATProduct must keep open assembly loaded");
+  assert.equal(win.viewer.fileName, "Valve_Assembly.CATProduct");
+  assert.equal(win.viewer.assembly.placedInstances, 1);
+  assert.equal(win.viewer.assembly.unresolvedInstances, 2);
+  assert.equal(byId.get("scene").hidden, false);
+  assert.equal(byId.get("error-panel").hidden, false);
+
+  // 3. Subsequent valid missing .CATPart still merges into preserved activeCatalog and clears error
+  await selectFiles([makeFakeFile("Seal_Ring.CATPart", "SEAL_DATA")]);
+
+  assert.equal(win.viewer.mode, "assembly");
+  assert.equal(win.viewer.status, "loaded");
+  assert.equal(win.viewer.fileName, "Valve_Assembly.CATProduct");
+  assert.equal(win.viewer.assembly.placedInstances, 2);
+  assert.equal(win.viewer.assembly.unresolvedInstances, 1);
+  assert.equal(byId.get("error-panel").hidden, true, "Error panel must clear on successful merge");
+});
+
+test("loadFromUrls opens a remote .CATPart in part mode instead of merging into an open incomplete assembly", async () => {
+  harness.productDocsByName.clear();
+  harness.productDocsByName.set("VALVE_PROD", {
+    schema_version: 1,
+    product_name: "Valve_Assembly.CATProduct",
+    detected_version: "V5R21",
+    instances: [
+      { instance_name: "Housing.1", part_number: "Housing", placement_status: "placed", transform: [0, 0, 0, 1, 0, 0, 0] },
+      { instance_name: "Seal_Ring.1", part_number: "Seal_Ring", placement_status: "placed", transform: [10, 0, 0, 1, 0, 0, 0] },
+    ],
+  });
+
+  const { win, selectFiles } = await bootViewer();
+
+  // Open incomplete assembly where Seal_Ring is missing
+  await selectFiles([
+    makeFakeFile("Valve_Assembly.CATProduct", "VALVE_PROD"),
+    makeFakeFile("Housing.CATPart", "HOUSING_DATA"),
+  ]);
+  assert.equal(win.viewer.mode, "assembly");
+  assert.equal(win.viewer.assembly.unresolvedInstances, 1);
+
+  const originalFetch = globalThis.fetch;
+  try {
+    const remoteBytes = new TextEncoder().encode("REMOTE_SEAL_DATA");
+    globalThis.fetch = async (url) => {
+      assert.equal(String(url), "https://example.com/models/Seal_Ring.CATPart");
+      return new Response(remoteBytes, {
+        status: 200,
+        headers: { "content-length": String(remoteBytes.byteLength) },
+      });
+    };
+
+    await win.dispatchHashChange("#model=https%3A%2F%2Fexample.com%2Fmodels%2FSeal_Ring.CATPart");
+
+    assert.equal(win.viewer.mode, "part", "Remote .CATPart must open in part mode, not merge into open assembly");
+    assert.equal(win.viewer.status, "loaded");
+    assert.equal(win.viewer.fileName, "Seal_Ring.CATPart");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

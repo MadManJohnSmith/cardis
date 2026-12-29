@@ -139,6 +139,8 @@
     [/^Select folder$/, "Elegir carpeta"],
     [/^Browse$/, "Buscar"],
     [/Drop or browse missing \.CATPart files to complete\.$/, "Suelta o busca los archivos .CATPart faltantes para completar."],
+    [/^Could not read the added file; open assembly unchanged\.$/, "No se pudo leer el archivo agregado; el ensamble abierto no cambió."],
+    [/^No \.CATPart files found in the selected input; open assembly unchanged\.$/, "No se encontraron archivos .CATPart en la selección; el ensamble abierto no cambió."],
     [/^You can report it on GitHub with the error name above; the file itself is not needed\.$/, "Puedes reportarlo en GitHub con el nombre del error de arriba; no hace falta compartir el archivo."],
     [/^Fetching remote model…$/, "Descargando el modelo remoto…"],
     [/^Fetching (\d+) remote files…$/, "Descargando $1 archivos remotos…"],
