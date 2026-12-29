@@ -43,6 +43,7 @@ from catpart.brep.exact_types import (
     validate_surface_params,
 )
 from catpart.brep.step_format import (
+    StepWriter as _Writer,  # noqa: F401
     assemble_part21,
     escape_step_string as _step_string,
     format_step_real as _real,

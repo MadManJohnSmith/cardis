@@ -25,7 +25,8 @@ relaxes a tolerance.  The OCCT validator stays the final gate.
 from __future__ import annotations
 
 import math
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from catpart.brep import surface_fit as sf
 from catpart.brep.curve_index import IndexedCircle, infer_coaxial_pairs

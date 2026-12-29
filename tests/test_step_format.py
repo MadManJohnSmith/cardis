@@ -126,6 +126,7 @@ def test_emitter_private_aliases_point_to_step_format() -> None:
     assert step_entities._real is format_step_real
     assert step_entities._step_string is escape_step_string
     assert step_entities._ref_direction is step_ref_direction
+    assert step_entities._Writer is StepWriter
 
     assert step_export._real is format_step_real
     assert step_export._ref_direction is step_ref_direction
