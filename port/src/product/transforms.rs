@@ -76,6 +76,12 @@ pub const FRAME_TOL: f64 = 1e-4;
 /// `_Position` attribution does not move. [`decode_129b_record`] and
 /// [`scan_129b_frame_records`] accept every valid frame.
 pub const LEGACY_PLACEMENT_TOL: f64 = 1e-9;
+/// Strict spec §2.4 quaternion tolerance for raw 56-byte transform records.
+pub const RAW_56B_QUAT_NORM_TOL: f64 = 1e-9;
+/// Spec §2.4 minimum non-zero translation magnitude for raw 56-byte transform records (mm).
+pub const RAW_56B_TRANSLATION_MIN: f64 = 1e-9;
+/// Spec §2.4 maximum physical translation bound for raw 56-byte transform records (mm).
+pub const RAW_56B_TRANSLATION_MAX: f64 = 1e6;
 /// Maximum physical translation bound (1e7 mm = 10 km).
 pub const TRANSLATION_BOUND_MAX: f64 = 1e7;
 
@@ -807,16 +813,19 @@ pub fn scan_raw_56b_records(data: &[u8]) -> Vec<TransformRecord> {
             continue;
         }
 
-        // Unit quaternion check
+        // Unit quaternion check (spec §2.4: ||q|^2 - 1| <= 1e-9)
         let q = &vals[3..7];
         let norm2 = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
-        if (norm2 - 1.0).abs() > QUAT_NORM_TOL {
+        if (norm2 - 1.0).abs() > RAW_56B_QUAT_NORM_TOL {
             continue;
         }
 
-        // Translation bounds check
+        // Translation bounds check (spec §2.4: t == 0.0 || 1e-9 <= |t| <= 1e6)
         let t = &vals[0..3];
-        if t.iter().any(|coord| coord.abs() > TRANSLATION_BOUND_MAX) {
+        if t.iter().any(|&coord| {
+            let mag = coord.abs();
+            mag != 0.0 && !(RAW_56B_TRANSLATION_MIN..=RAW_56B_TRANSLATION_MAX).contains(&mag)
+        }) {
             continue;
         }
 
@@ -1491,5 +1500,34 @@ mod tests {
         assert_eq!(found[0].tag_id, 77);
         assert_eq!(found[0].translation, [10.0, 20.0, 30.0]);
         assert_eq!(found[0].quaternion, q);
+    }
+
+    #[test]
+    fn scan_raw_56b_enforces_spec_numeric_contract() {
+        // #1302.5: spec §2.4 requires |q|^2 - 1 <= 1e-9 and t == 0 or 1e-9 <= |t| <= 1e6.
+        let encode_56b = |vals: [f64; 7]| -> Vec<u8> {
+            // Prefix >= 0x400 to stay outside the header constant FP range.
+            let mut buf = vec![0xffu8; HEADER_FP_MAX_OFFSET];
+            for v in vals {
+                buf.extend_from_slice(&v.to_le_bytes());
+            }
+            buf
+        };
+
+        // Valid: exact 0.0 and within [1e-9, 1e6], unit quaternion within 1e-9.
+        let valid = encode_56b([0.0, 1e-9, 1e6, 1.0, 0.0, 0.0, 0.0]);
+        assert_eq!(scan_raw_56b_records(&valid).len(), 1);
+
+        // Rejected: quaternion error 1e-6 > 1e-9 (would have passed old 1e-4 tol).
+        let bad_quat = encode_56b([1.0, 2.0, 3.0, 1.0 + 1e-6, 0.0, 0.0, 0.0]);
+        assert!(scan_raw_56b_records(&bad_quat).is_empty());
+
+        // Rejected: translation 2e6 > 1e6 (would have passed old 1e7 bound).
+        let big_t = encode_56b([2e6, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
+        assert!(scan_raw_56b_records(&big_t).is_empty());
+
+        // Rejected: sub-nanometer non-zero translation 1e-12 < 1e-9.
+        let tiny_t = encode_56b([1e-12, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
+        assert!(scan_raw_56b_records(&tiny_t).is_empty());
     }
 }
