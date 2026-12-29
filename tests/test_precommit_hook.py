@@ -27,14 +27,19 @@ class Repo:
     def __init__(self, path: Path) -> None:
         self.path = path
 
-    def git(self, *args: str, env_override: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    def git(self, *args: str, env_overrides: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        if env_override:
-            env.update(env_override)
+        if env_overrides:
+            env.update(env_overrides)
         return subprocess.run(["git", *identity, *args], cwd=self.path, capture_output=True, text=True, env=env)
 
-    def commit(self, files: dict[str, str | bytes]) -> subprocess.CompletedProcess[str]:
+    def commit(
+        self,
+        files: dict[str, str | bytes],
+        *,
+        env_overrides: dict[str, str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
         for name, content in files.items():
             target = self.path / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -43,7 +48,43 @@ class Repo:
             else:
                 target.write_text(content, encoding="utf-8")
         self.git("add", "-A")
-        return self.git("commit", "-q", "-m", "x")
+        return self.git("commit", "-q", "-m", "x", env_overrides=env_overrides)
+
+
+def _stub_rustfmt_env(bin_root: Path) -> dict[str, str]:
+    fake_bin = bin_root / "fake_rust_bin"
+    fake_bin.mkdir(exist_ok=True)
+    stub = fake_bin / "rustfmt"
+    stub.write_text(
+        '#!/bin/sh\n'
+        'input=$(cat)\n'
+        'case "$input" in\n'
+        '  *SYNTAX_ERR*) echo "error: expected item" >&2; exit 1 ;;\n'
+        '  *BAD*) echo "Diff in <stdin>:1: cwd=$(pwd) args=$*" ;;\n'
+        'esac\n',
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    return {"PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}"}
+
+
+def _path_without_rustfmt(bin_root: Path) -> str:
+    dirs: list[str] = []
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if not entry:
+            continue
+        p = Path(entry)
+        if (p / "rustfmt").exists():
+            if any((p / tool).exists() for tool in ("git", "bash", "sh", "dirname")):
+                clean = bin_root / f"no_rustfmt_bin_{len(dirs)}"
+                clean.mkdir(exist_ok=True)
+                for item in p.iterdir():
+                    if item.name != "rustfmt" and not (clean / item.name).exists():
+                        (clean / item.name).symlink_to(item)
+                dirs.append(str(clean))
+        else:
+            dirs.append(entry)
+    return os.pathsep.join(dirs)
 
 
 @pytest.fixture
@@ -127,53 +168,115 @@ def test_a_missing_environment_fails_instead_of_skipping(repo: Repo) -> None:
     assert done.returncode != 0 and "no .venv with ruff" in done.stderr
 
 
+def test_rustfmt_allows_formatted_staged_rust_file(repo: Repo, tmp_path_factory: pytest.TempPathFactory) -> None:
+    env = _stub_rustfmt_env(tmp_path_factory.mktemp("rust_bin"))
+    done = repo.commit({"port/src/lib.rs": "pub fn ok() {}\n"}, env_overrides=env)
+    assert done.returncode == 0, done.stderr
+
+
+def test_rustfmt_blocks_unformatted_staged_rust_file(repo: Repo, tmp_path_factory: pytest.TempPathFactory) -> None:
+    env = _stub_rustfmt_env(tmp_path_factory.mktemp("rust_bin"))
+    done = repo.commit({"port/src/sub/mod.rs": "BAD\n"}, env_overrides=env)
+    assert done.returncode != 0
+    assert "[rustfmt]" in done.stderr
+    assert "args=--check --edition 2024" in done.stderr
+    assert f"cwd={repo.path / 'port'}" in done.stderr
+    assert "port/src/sub/mod.rs" in done.stderr
+
+
 @pytest.mark.parametrize(
-    "filename",
+    "name",
     [
         "part.CATPart",
         "part.catpart",
         "asm.CATProduct",
         "asm.catproduct",
-        "shape.catshape",
-        "shape.CATShape",
-        "drawing.catdrawing",
-        "drawing.CATDrawing",
-        "mesh.cgr",
+        "surf.CatShape",
+        "surf.catshape",
+        "dwg.CATDrawing",
+        "dwg.catdrawing",
         "mesh.CGR",
+        "mesh.cgr",
+        "legacy.Model",
         "legacy.model",
-        "legacy.MODEL",
     ],
 )
-def test_forbidden_catia_suffixes_are_blocked(repo: Repo, filename: str) -> None:
-    done = repo.commit({filename: "plain text\n"})
+def test_catia_binary_suffixes_are_blocked(repo: Repo, name: str) -> None:
+    done = repo.commit({name: b"not even catia bytes"})
     assert done.returncode != 0
-    assert "[binary guard]" in done.stderr
-    assert filename in done.stderr
+    assert "[binary guard]" in done.stderr and name in done.stderr
 
 
 def test_renamed_catia_magic_blob_is_blocked(repo: Repo) -> None:
-    done = repo.commit({"renamed.bin": CATIA_MAGIC + b"\x00" * 32})
+    done = repo.commit({"data/disguised.bin": CATIA_MAGIC + b"rest of payload"})
     assert done.returncode != 0
-    assert "[binary guard]" in done.stderr
-    assert "renamed.bin" in done.stderr
+    assert "[binary guard]" in done.stderr and "data/disguised.bin" in done.stderr
+
+
+@pytest.mark.parametrize(
+    ("staged", "on_disk", "commits"),
+    [("BAD\n", "pub fn ok() {}\n", False), ("pub fn ok() {}\n", "BAD\n", True)],
+)
+def test_rustfmt_reads_what_is_staged(
+    repo: Repo,
+    tmp_path_factory: pytest.TempPathFactory,
+    staged: str,
+    on_disk: str,
+    commits: bool,
+) -> None:
+    env = _stub_rustfmt_env(tmp_path_factory.mktemp("rust_bin"))
+    target = repo.path / "port" / "src" / "lib.rs"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(staged, encoding="utf-8")
+    repo.git("add", "port/src/lib.rs")
+    target.write_text(on_disk, encoding="utf-8")
+    done = repo.git("commit", "-q", "-m", "x", env_overrides=env)
+    assert (done.returncode == 0) == commits, done.stderr
+
+
+def test_rustfmt_skips_deleted_rust_files(repo: Repo, tmp_path_factory: pytest.TempPathFactory) -> None:
+    env = _stub_rustfmt_env(tmp_path_factory.mktemp("rust_bin"))
+    assert repo.commit({"port/src/old.rs": "pub fn ok() {}\n"}, env_overrides=env).returncode == 0
+    assert repo.git("rm", "-q", "port/src/old.rs").returncode == 0
+    done = repo.git("commit", "-q", "-m", "delete old", env_overrides=env)
+    assert done.returncode == 0, done.stderr
+
+
+def test_missing_rustfmt_fails_instead_of_skipping(repo: Repo, tmp_path_factory: pytest.TempPathFactory) -> None:
+    env = {"PATH": _path_without_rustfmt(tmp_path_factory.mktemp("no_rust_bin"))}
+    done = repo.commit({"port/src/lib.rs": "pub fn ok() {}\n"}, env_overrides=env)
+    assert done.returncode != 0
+    assert "rustfmt not found on PATH" in done.stderr
+    assert "port/rust-toolchain.toml" in done.stderr
+
+
+def test_rust_only_commit_succeeds_without_venv(repo: Repo, tmp_path_factory: pytest.TempPathFactory) -> None:
+    shutil.rmtree(repo.path / ".venv")
+    env = _stub_rustfmt_env(tmp_path_factory.mktemp("rust_bin"))
+    done = repo.commit({"port/src/lib.rs": "pub fn ok() {}\n"}, env_overrides=env)
+    assert done.returncode == 0, done.stderr
+
+
+def test_rustfmt_blocks_on_nonzero_exit(repo: Repo, tmp_path_factory: pytest.TempPathFactory) -> None:
+    env = _stub_rustfmt_env(tmp_path_factory.mktemp("rust_bin"))
+    done = repo.commit({"port/src/broken.rs": "SYNTAX_ERR\n"}, env_overrides=env)
+    assert done.returncode != 0
+    assert "[rustfmt]" in done.stderr
+    assert "port/src/broken.rs" in done.stderr
+    assert "error: expected item" in done.stderr
 
 
 @pytest.mark.parametrize(
     ("staged", "on_disk", "commits"),
     [
-        (CATIA_MAGIC + b"payload", b"clean text\n", False),
-        (b"clean text\n", CATIA_MAGIC + b"payload", True),
+        (CATIA_MAGIC + b"staged", b"clean text\n", False),
+        (b"clean text\n", CATIA_MAGIC + b"working tree", True),
     ],
 )
-def test_binary_guard_reads_staged_blob_not_working_tree(
-    repo: Repo,
-    staged: bytes,
-    on_disk: bytes,
-    commits: bool,
-) -> None:
-    target = repo.path / "renamed.bin"
+def test_binary_guard_reads_what_is_staged(repo: Repo, staged: bytes, on_disk: bytes, commits: bool) -> None:
+    target = repo.path / "blob.bin"
     target.write_bytes(staged)
-    repo.git("add", "renamed.bin")
+    repo.git("add", "blob.bin")
     target.write_bytes(on_disk)
     done = repo.git("commit", "-q", "-m", "x")
     assert (done.returncode == 0) == commits
@@ -181,15 +284,34 @@ def test_binary_guard_reads_staged_blob_not_working_tree(
         assert "[binary guard]" in done.stderr
 
 
-def test_binary_guard_blocks_without_venv(repo: Repo) -> None:
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"fixture.CATPart": b"placeholder"},
+        {"renamed.dat": CATIA_MAGIC + b"payload"},
+    ],
+)
+def test_catia_binary_is_blocked_without_venv(repo: Repo, files: dict[str, bytes]) -> None:
     shutil.rmtree(repo.path / ".venv")
-    done_suffix = repo.commit({"part.CATPart": "x\n"})
-    assert done_suffix.returncode != 0 and "[binary guard]" in done_suffix.stderr
-    repo.git("reset", "-q", "--hard", "HEAD")
-    (repo.path / "part.CATPart").unlink(missing_ok=True)
+    done = repo.commit(files)
+    assert done.returncode != 0
+    assert "[binary guard]" in done.stderr
+    assert "no .venv with ruff" not in done.stderr
 
-    done_magic = repo.commit({"renamed.bin": CATIA_MAGIC + b"rest"})
-    assert done_magic.returncode != 0 and "[binary guard]" in done_magic.stderr
+
+@pytest.mark.parametrize(
+    ("header", "commits"),
+    [
+        (b"CLEANHDR", True),
+        (CATIA_MAGIC, False),
+    ],
+)
+def test_binary_guard_handles_large_staged_blobs(repo: Repo, header: bytes, commits: bool) -> None:
+    payload = header + b"\x00" * (256 * 1024)
+    done = repo.commit({"large.bin": payload})
+    assert (done.returncode == 0) == commits
+    if not commits:
+        assert "[binary guard]" in done.stderr
 
 
 def test_binary_guard_handles_deletions_and_symlinks(repo: Repo) -> None:
@@ -217,7 +339,7 @@ def test_binary_guard_fails_closed_without_any_python(repo: Repo, tmp_path: Path
         (minimal_bin / tool).symlink_to(found)
     (repo.path / "README.md").write_text("hi\n", encoding="utf-8")
     repo.git("add", "README.md")
-    done = repo.git("commit", "-q", "-m", "x", env_override={"PATH": str(minimal_bin)})
+    done = repo.git("commit", "-q", "-m", "x", env_overrides={"PATH": str(minimal_bin)})
     assert done.returncode != 0
     assert "[binary guard]" in done.stderr
     assert "no python3 interpreter found" in done.stderr
