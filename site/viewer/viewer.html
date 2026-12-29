@@ -212,10 +212,24 @@
         <p class="dim">Mouse: drag to orbit, right-drag / middle-drag / Shift+drag to pan, wheel to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.</p>
       </div>
       <div id="error-panel" class="error-panel" role="alert" hidden>
-        <div class="error-title">Decode failed — <code id="error-class"></code></div>
+        <div class="error-header">
+          <div class="error-title">
+            <svg class="error-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            <span>Decode failed</span>
+          </div>
+          <code id="error-class" class="error-badge"></code>
+        </div>
         <p id="error-detail" class="error-detail"></p>
         <p id="error-next" class="error-next"></p>
-        <p class="error-report"><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></p>
+        <div class="error-actions">
+          <button id="error-add-missing" type="button" class="error-btn error-btn-primary" hidden>Add missing parts</button>
+          <button id="error-try-another" type="button" class="error-btn">Try another file</button>
+          <button id="error-load-sample" type="button" class="error-btn" disabled>Load sample</button>
+        </div>
+        <div class="error-links">
+          <p class="error-report"><a id="error-report-link" href="https://github.com/MadManJohnSmith/cardis/issues/new" target="_blank" rel="noopener noreferrer">Report a problem (pre-filled diagnostics)</a> <span class="error-privacy-note">No local filenames included</span></p>
+          <a class="error-docs-link" href="../docs.html#format/README">Supported CATIA V5 versions</a>
+        </div>
       </div>
       <dialog id="snapshot-dialog" class="snapshot-dialog" aria-labelledby="snapshot-dialog-title">
         <div class="snapshot-head">

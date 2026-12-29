@@ -115,6 +115,10 @@ const els = {
   errorPanel: document.getElementById("error-panel"),
   errorClass: document.getElementById("error-class"),
   errorDetail: document.getElementById("error-detail"),
+  errorReportLink: document.getElementById("error-report-link"),
+  errorAddMissing: document.getElementById("error-add-missing"),
+  errorTryAnother: document.getElementById("error-try-another"),
+  errorLoadSample: document.getElementById("error-load-sample"),
   gate: document.getElementById("gate"),
   gatePanel: document.getElementById("gate-panel"),
   geometryPanel: document.getElementById("geometry-panel"),
@@ -1526,12 +1530,99 @@ function nextStep(cls) {
   return hit ? hit[1] : "You can report it on GitHub with the error name above; the file itself is not needed.";
 }
 
+const ISSUE_REPORT_BASE = "https://github.com/MadManJohnSmith/cardis/issues/new";
+const MAX_ISSUE_BODY_LEN = 1500;
+
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function redactDiagnosticText(text, fileName, documentName) {
+  let out = String(text || "");
+  const literals = [];
+  if (fileName && typeof fileName === "string") {
+    literals.push(fileName);
+    const stem = fileName.replace(/\.[^./\\]+$/, "");
+    if (stem.length >= 3) literals.push(stem);
+  }
+  if (documentName && typeof documentName === "string" && documentName.length >= 3) {
+    literals.push(documentName);
+  }
+  for (const lit of literals) {
+    out = out.replace(new RegExp(escapeRegExp(lit), "gi"), "<redacted>");
+  }
+  out = out.replace(/file:\/\/[^\s"'`<>]+/gi, "<redacted-path>");
+  out = out.replace(/[A-Za-z]:\\[^\s"'`<>]+/g, "<redacted-path>");
+  out = out.replace(/(?:\/(?:Users|home|tmp|var|mnt|Volumes|Documents)\/[^\s"'`<>]+)/g, "<redacted-path>");
+  out = out.replace(/[^\s"'`<>()[\]{},;:]+\.(?:catpart|catproduct|zip)\b/gi, "<redacted-file>");
+  return out;
+}
+
+function buildIssueReportUrl(cls, detail, inspect, fileName) {
+  const safeCls = String(cls || "unknown");
+  const documentName = inspect && typeof inspect.document_name === "string" ? inspect.document_name : null;
+  const safeDetail = redactDiagnosticText(detail, fileName, documentName).trim();
+  const ua = typeof navigator !== "undefined" && navigator.userAgent ? navigator.userAgent : "";
+
+  const lines = [
+    "### Error diagnostics",
+    `- **Error class:** \`${safeCls}\``,
+  ];
+  if (safeDetail) {
+    lines.push(`- **Detail:** ${safeDetail}`);
+  }
+  if (ua) {
+    lines.push(`- **User agent:** \`${ua}\``);
+  }
+  if (inspect && typeof inspect === "object") {
+    const meta = [];
+    if (inspect.detected_version !== undefined && inspect.detected_version !== null) {
+      meta.push(`- **Detected version:** \`${inspect.detected_version}\``);
+    }
+    if (inspect.kind !== undefined && inspect.kind !== null) {
+      meta.push(`- **Kind:** \`${inspect.kind}\``);
+    }
+    if (inspect.file_size !== undefined && inspect.file_size !== null) {
+      meta.push(`- **File size:** ${inspect.file_size} B`);
+    }
+    if (inspect.schema_version !== undefined && inspect.schema_version !== null) {
+      meta.push(`- **Schema version:** ${inspect.schema_version}`);
+    }
+    if (meta.length > 0) {
+      lines.push("", "### Redacted metadata", ...meta);
+    }
+  }
+  lines.push("", "_Local filenames and document names are omitted for privacy._");
+
+  let body = lines.join("\n");
+  if (body.length > MAX_ISSUE_BODY_LEN) {
+    body = `${body.slice(0, MAX_ISSUE_BODY_LEN - 3)}...`;
+  }
+
+  const params = new URLSearchParams({
+    title: `Viewer decode failed: ${safeCls}`,
+    body,
+  });
+  return `${ISSUE_REPORT_BASE}?${params.toString()}`;
+}
+
 function showError(cls, detail) {
   els.errorPanel.hidden = false;
   els.errorClass.textContent = cls;
   els.errorDetail.textContent = detail;
   const next = document.getElementById("error-next");
   if (next) next.textContent = nextStep(cls);
+  if (els.errorReportLink) {
+    els.errorReportLink.href = buildIssueReportUrl(
+      cls,
+      detail,
+      viewerState.inspect,
+      viewerState.fileName,
+    );
+  }
+  if (els.errorAddMissing) {
+    els.errorAddMissing.hidden = !/^missing-/.test(cls || "");
+  }
 }
 
 function clearError() {
@@ -1540,6 +1631,12 @@ function clearError() {
   els.errorDetail.textContent = "";
   const next = document.getElementById("error-next");
   if (next) next.textContent = "";
+  if (els.errorReportLink) {
+    els.errorReportLink.href = ISSUE_REPORT_BASE;
+  }
+  if (els.errorAddMissing) {
+    els.errorAddMissing.hidden = true;
+  }
 }
 
 function refreshToggles(curveCount) {
@@ -1989,6 +2086,7 @@ function applyEvenShading(on) {
 /* ---- loading (Part Mode) ---- */
 
 async function loadFile(file, epoch = nextLoadEpoch()) {
+  pendingAssemblyCatalog = null;
   resetBeforeDecode("part", file.name, { resetPartControls: true });
   setExport(null);
   setStatus(`decoding ${file.name} (${file.size.toLocaleString("en")} B)…`);
@@ -2348,6 +2446,9 @@ async function loadS42MeshCollection(catalog, epoch = nextLoadEpoch()) {
   resize();
 }
 
+let pendingAssemblyCatalog = null;
+let mergeNextFileInput = false;
+
 function formatZipWarnings(warnings) {
   if (!Array.isArray(warnings) || warnings.length === 0) return "";
   const byArchive = new Map();
@@ -2368,20 +2469,26 @@ function formatZipWarnings(warnings) {
   return parts.join(" ");
 }
 
-async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
+async function handleUploadedInputs(inputs, epoch = nextLoadEpoch(), { mergePending = false } = {}) {
   clearIngestWarning();
+  const existingCatalog = mergePending ? pendingAssemblyCatalog : null;
+  if (!mergePending) {
+    pendingAssemblyCatalog = null;
+  }
   let isSinglePart = false;
-  if (inputs instanceof FileList || Array.isArray(inputs)) {
-    if (inputs.length === 1) {
-      const name = (inputs[0].name || "").toLowerCase();
-      if (name.endsWith(".catpart") && !name.endsWith(".zip") && inputs[0] instanceof Blob) {
+  if (!existingCatalog) {
+    if (inputs instanceof FileList || Array.isArray(inputs)) {
+      if (inputs.length === 1) {
+        const name = (inputs[0].name || "").toLowerCase();
+        if (name.endsWith(".catpart") && !name.endsWith(".zip") && inputs[0] instanceof Blob) {
+          isSinglePart = true;
+        }
+      }
+    } else if (inputs && inputs.name && inputs instanceof Blob) {
+      const name = inputs.name.toLowerCase();
+      if (name.endsWith(".catpart") && !name.endsWith(".zip")) {
         isSinglePart = true;
       }
-    }
-  } else if (inputs && inputs.name && inputs instanceof Blob) {
-    const name = inputs.name.toLowerCase();
-    if (name.endsWith(".catpart") && !name.endsWith(".zip")) {
-      isSinglePart = true;
     }
   }
 
@@ -2391,10 +2498,11 @@ async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
     return;
   }
 
+  let result = null;
   const noticeParts = [];
   try {
     setStatus("Reading uploaded files…");
-    const result = await ingestFiles(inputs, {
+    const ingestOptions = {
       onProgress: ({ archive, completed, total }) => {
         if (isStaleLoad(epoch)) return;
         if (archive) {
@@ -2403,15 +2511,22 @@ async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
           setStatus(`Unpacking: ${completed}/${total} entries…`);
         }
       },
-    });
+    };
+    if (existingCatalog) {
+      ingestOptions.catalog = existingCatalog;
+    }
+    result = await ingestFiles(inputs, ingestOptions);
     if (isStaleLoad(epoch)) return;
     const zipWarning = formatZipWarnings(result.warnings);
     if (zipWarning) noticeParts.push(zipWarning);
     if (isS42Catalog(result.catalog)) {
+      pendingAssemblyCatalog = null;
       await loadS42MeshCollection(result.catalog, epoch);
     } else if (result.hasRootProduct && result.rootProduct) {
+      pendingAssemblyCatalog = null;
       await loadAssemblyFromCatalog(result.catalog, result.rootProduct.name, epoch);
     } else if (result.partsCount > 0 && result.productsCount === 0) {
+      pendingAssemblyCatalog = null;
       const parts = result.catalog.getParts();
       const firstPart = parts[0];
       if (parts.length > 1) {
@@ -2435,6 +2550,7 @@ async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
         setStatus(currentStatus ? `${currentStatus} (${notice})` : notice);
       }
     } else {
+      pendingAssemblyCatalog = result.catalog;
       throw {
         error_class: "missing-product-file",
         detail: "No .CATProduct file found in uploaded files or archive",
@@ -2453,10 +2569,14 @@ async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
     els.drop.classList.remove("compact");
     viewerState.status = "failed";
     viewerState.fileName = null;
+    viewerState.inspect = null;
     viewerState.error = {
       error_class: (err && err.error_class) || "ingest-error",
       detail: (err && err.detail) || String(err),
     };
+    if (/^missing-/.test(viewerState.error.error_class) && result && result.catalog) {
+      pendingAssemblyCatalog = result.catalog;
+    }
     showError(viewerState.error.error_class, viewerState.error.detail);
     setStatus(
       viewerState.error.error_class === "viewer-init"
@@ -2537,9 +2657,11 @@ async function loadFromUrls(urls, { updateHash = true } = {}, epoch = nextLoadEp
 /* ---- inputs listeners ---- */
 
 els.input.addEventListener("change", () => {
+  const mergePending = mergeNextFileInput;
+  mergeNextFileInput = false;
   if (els.input.files && els.input.files.length > 0) {
     clearModelHash();
-    handleUploadedInputs(els.input.files);
+    handleUploadedInputs(els.input.files, nextLoadEpoch(), { mergePending });
   }
   els.input.value = "";
 });
@@ -2553,13 +2675,35 @@ els.s42FolderInput.addEventListener("change", () => {
   els.s42FolderInput.value = "";
 });
 
-els.drop.addEventListener("click", () => els.input.click());
+els.drop.addEventListener("click", () => {
+  mergeNextFileInput = false;
+  els.input.click();
+});
 if (els.drop.tagName !== "BUTTON") {
   els.drop.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter" || ev.key === " " || ev.key === "Spacebar") {
       if (ev.key === " " || ev.key === "Spacebar") ev.preventDefault();
+      mergeNextFileInput = false;
       els.input.click();
     }
+  });
+}
+if (els.errorTryAnother) {
+  els.errorTryAnother.addEventListener("click", () => {
+    mergeNextFileInput = false;
+    els.input.click();
+  });
+}
+if (els.errorAddMissing) {
+  els.errorAddMissing.addEventListener("click", () => {
+    mergeNextFileInput = true;
+    els.input.click();
+  });
+}
+if (els.errorLoadSample) {
+  els.errorLoadSample.addEventListener("click", () => {
+    mergeNextFileInput = false;
+    loadSample("box.sample");
   });
 }
 els.drop.addEventListener("dragover", (ev) => {
@@ -2729,7 +2873,7 @@ els.bodiesList.addEventListener("click", (ev) => {
 // visitor with no CATIA file at hand. Same path as a dropped file.
 // Stored as .sample so no .CATPart file sits in the repository (the
 // corpus rule); the viewer gets it under its CATIA name.
-const loadSample = async (file) => {
+async function loadSample(file) {
   const epoch = nextLoadEpoch();
   const url = new URL(`samples/${file}`, import.meta.url);
   try {
@@ -2763,9 +2907,12 @@ const loadSample = async (file) => {
     setStatus(`sample fetch failed: ${err && err.message ? err.message : String(err)}`);
     publishState();
   }
-};
+}
 
 els.s42FolderButton.disabled = false;
+if (els.errorLoadSample) {
+  els.errorLoadSample.disabled = false;
+}
 document.querySelectorAll("button[data-sample]").forEach((btn) => {
   btn.disabled = false;
   btn.addEventListener("click", () => loadSample(btn.dataset.sample.replace(/^samples\//, "")));
@@ -2793,6 +2940,7 @@ resize();
     els.drop.classList.remove("compact");
     viewerState.status = "failed";
     viewerState.fileName = null;
+    viewerState.inspect = null;
     viewerState.error = { error_class: "flat-assembly-error", detail: String(err) };
     showError(viewerState.error.error_class, viewerState.error.detail);
     setStatus("Failed to load flat assembly");
