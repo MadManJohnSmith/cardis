@@ -374,4 +374,66 @@ function newCamera() {
   assert.equal(orbit.readout().currentView, null, "a restored pose names no preset");
 }
 
+/* ---- onChange hook for on-demand rendering ----------------------- */
+
+{
+  const handlers = {};
+  const canvas = {
+    addEventListener: (type, fn) => { handlers[type] = fn; },
+    setPointerCapture() {},
+    releasePointerCapture() {},
+  };
+  const camera = newCamera();
+  const sched = manualScheduler(70); // 280ms / 70ms = 4 steps
+  let changes = 0;
+  const orbit = createCadOrbit(camera, canvas, {
+    scheduleFrame: sched.scheduleFrame,
+    frameDelta: sched.frameDelta,
+    onChange: () => { changes += 1; },
+  });
+  assert.equal(changes, 0, "no onChange fired during construction");
+
+  orbit.frame(new THREE.Vector3(0, 0, 0), 10);
+  assert.equal(changes, 1, "frame() fires onChange");
+
+  orbit.update();
+  assert.equal(changes, 2, "update() fires onChange");
+
+  const saved = orbit.pose();
+  orbit.setPose(saved);
+  assert.equal(changes, 3, "setPose() fires onChange");
+
+  // Pointer drag fires onChange on move, not on down/up alone.
+  handlers.pointerdown({ pointerId: 1, clientX: 50, clientY: 50 });
+  assert.equal(changes, 3, "pointerdown without active transition does not fire onChange");
+  handlers.pointermove({ pointerId: 1, clientX: 80, clientY: 60 });
+  assert.equal(changes, 4, "pointer drag move fires onChange");
+  handlers.pointerup({ pointerId: 1 });
+  assert.equal(changes, 4, "pointerup does not fire onChange");
+
+  // Wheel zoom fires onChange.
+  handlers.wheel({ deltaY: -120, preventDefault() {} });
+  assert.equal(changes, 5, "wheel zoom fires onChange");
+
+  // Eased setPreset() fires onChange on every step and stops after completion.
+  let doneCount = 0;
+  orbit.setPreset("front", { center: new THREE.Vector3(0, 0, 0), radius: 10 }, () => { doneCount += 1; });
+  assert.equal(changes, 6, "setPreset initial step (1/4) fires onChange");
+  assert.equal(sched.pending, 1, "next transition step scheduled");
+
+  sched.pump(1);
+  assert.equal(changes, 7, "setPreset step 2/4 fires onChange");
+  sched.pump(1);
+  assert.equal(changes, 8, "setPreset step 3/4 fires onChange");
+  sched.pump(1);
+  assert.equal(changes, 9, "setPreset final step 4/4 fires onChange");
+  assert.equal(doneCount, 1, "onDone fired once on completion");
+  assert.equal(orbit.readout().transitioning, false, "transition completed");
+  assert.equal(sched.pending, 0, "no further frames scheduled after completion");
+
+  // Pumping an empty queue fires nothing further.
+  sched.pump(5);
+  assert.equal(changes, 9, "onChange stops firing after transition completion");
+}
+
 console.log("test_viewer_cadviews: all checks passed");

@@ -270,6 +270,7 @@ export function reorderByComponents(triangles, labels, compCount) {
 export function createCadOrbit(camera, canvas, opts = {}) {
   const scheduleFrame = opts.scheduleFrame || defaultScheduleFrame;
   const transitionMs = opts.transitionMs === undefined ? VIEW_TRANSITION_MS : opts.transitionMs;
+  const onChange = typeof opts.onChange === "function" ? opts.onChange : () => {};
 
   const state = {
     mode: "part",
@@ -320,6 +321,7 @@ export function createCadOrbit(camera, canvas, opts = {}) {
       .add(state.target);
     camera.up.copy(u);
     camera.lookAt(state.target);
+    onChange();
   }
 
   /* Re-base the spherical state from an exact camera pose (used when a
@@ -368,6 +370,7 @@ export function createCadOrbit(camera, canvas, opts = {}) {
       if (tr.onDone) tr.onDone();
       return;
     }
+    onChange();
     scheduleFrame(step);
   }
 
