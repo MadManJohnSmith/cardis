@@ -4,6 +4,9 @@
 */
 
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   AssemblyUI,
   STATUS_PLACED,
@@ -14,12 +17,14 @@ import {
   PAIRING_RULE_DESC_BLOCK,
   PAIRING_RULE_BARE_PAIR,
   BADGE_CONFIG,
+  getStatusDescriptionId,
   renderBadgeHtml,
   renderTransformTableHtml,
   renderSummaryBarHtml,
   renderRootRowHtml,
   renderTreeNodeHtml,
   renderInspectorHtml,
+  createTreeNodeElement,
   formatCoordinate,
   normalizeStatus,
   createMinimalDocument,
@@ -826,6 +831,313 @@ test("setExplodedScale calls scene.setExplodedScale once per slider input when w
 
   assert.deepEqual(explodeCalls, [1.25], "slider input must invoke scene.setExplodedScale exactly once");
   assert.equal(ui.sliderValEl.textContent, "1.25");
+});
+
+/* -------------------------------------------------------------------------- */
+/* Accessibility: Semantic List, ARIA States, Descriptions, Keyboard Nav      */
+/* -------------------------------------------------------------------------- */
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const REPO_ROOT = path.resolve(__dirname, "..");
+
+test("A11y: Assembly list uses semantic <ul> without role=tree/treeitem and labels via aria-labelledby", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const ui = new AssemblyUI({ document: doc, treeContainer });
+  ui.setAssembly(twoPartProduct(), null);
+
+  const ul = treeContainer.querySelector(".assembly-tree");
+  assert.ok(ul, "Semantic <ul> list must exist");
+  assert.equal(ul.getAttribute("role"), null, "<ul> must not declare role='tree'");
+  assert.equal(ul.getAttribute("aria-labelledby"), "assembly-panel-heading");
+
+  const items = ul.querySelectorAll(".tree-node");
+  assert.equal(items.length, 2);
+  for (const li of items) {
+    assert.equal(li.getAttribute("role"), null, "<li> must not declare role='treeitem'");
+  }
+
+  // Static English & Spanish viewer HTML pages must also use semantic list markup
+  for (const rel of ["site/viewer/viewer.html", "site/es/viewer.html"]) {
+    const html = fs.readFileSync(path.join(REPO_ROOT, rel), "utf-8");
+    assert.equal(html.includes('role="tree"'), false, `${rel} must not contain role="tree"`);
+    assert.ok(html.includes('id="assembly-panel-heading"'), `${rel} must define #assembly-panel-heading`);
+    assert.ok(
+      html.includes('<ul id="assembly-tree" class="assembly-tree" aria-labelledby="assembly-panel-heading">'),
+      `${rel} must label #assembly-tree via aria-labelledby`
+    );
+  }
+});
+
+test("A11y: aria-pressed stays synchronized on visibility and isolate buttons (DOM and HTML)", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const ui = new AssemblyUI({ document: doc, treeContainer });
+
+  ui.setAssembly({
+    product_name: "AriaPressed.CATProduct",
+    instances: [
+      { instance_name: "A.1", part_number: "A", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] },
+      { instance_name: "B.1", part_number: "B", placement_status: STATUS_IDENTITY, transform: null },
+      { instance_name: "C.1", part_number: "C", placement_status: STATUS_UNRESOLVED, transform: null },
+    ],
+  }, null);
+
+  const visA = ui.rowCache.get("A.1").visBtn;
+  const isoA = ui.rowCache.get("A.1").isoBtn;
+  const visB = ui.rowCache.get("B.1").visBtn;
+  const isoB = ui.rowCache.get("B.1").isoBtn;
+  const visC = ui.rowCache.get("C.1").visBtn;
+  const isoC = ui.rowCache.get("C.1").isoBtn;
+
+  // Initial states
+  assert.equal(visA.getAttribute("aria-pressed"), "true");
+  assert.equal(isoA.getAttribute("aria-pressed"), "false");
+  assert.equal(visB.getAttribute("aria-pressed"), "true");
+  assert.equal(isoB.getAttribute("aria-pressed"), "false");
+  assert.equal(visC.getAttribute("aria-pressed"), "false");
+  assert.equal(isoC.getAttribute("aria-pressed"), "false");
+
+  // Toggle visibility on A.1
+  ui.setInstanceVisibility("A.1", false);
+  assert.equal(visA.getAttribute("aria-pressed"), "false");
+  ui.setInstanceVisibility("A.1", true);
+  assert.equal(visA.getAttribute("aria-pressed"), "true");
+
+  // Isolate A.1 -> A isolated & visible, B not isolated & hidden
+  ui.isolateInstance("A.1");
+  assert.equal(isoA.getAttribute("aria-pressed"), "true");
+  assert.equal(isoB.getAttribute("aria-pressed"), "false");
+  assert.equal(visA.getAttribute("aria-pressed"), "true");
+  assert.equal(visB.getAttribute("aria-pressed"), "false");
+
+  // Switch isolation to B.1 -> A loses aria-pressed, B gains aria-pressed
+  ui.isolateInstance("B.1");
+  assert.equal(isoA.getAttribute("aria-pressed"), "false");
+  assert.equal(isoB.getAttribute("aria-pressed"), "true");
+  assert.equal(visA.getAttribute("aria-pressed"), "false");
+  assert.equal(visB.getAttribute("aria-pressed"), "true");
+
+  // Restore all -> both isolate buttons false, both vis buttons true
+  ui.isolateInstance("B.1");
+  assert.equal(isoA.getAttribute("aria-pressed"), "false");
+  assert.equal(isoB.getAttribute("aria-pressed"), "false");
+  assert.equal(visA.getAttribute("aria-pressed"), "true");
+  assert.equal(visB.getAttribute("aria-pressed"), "true");
+
+  // HTML renderer parity
+  const html = renderTreeNodeHtml(
+    { instance_name: "A.1", part_number: "A", placement_status: STATUS_PLACED },
+    { visible: false, isolated: true, selected: true }
+  );
+  assert.ok(html.includes('class="inst-vis-toggle icon-btn is-hidden" type="button" aria-pressed="false"'));
+  assert.ok(html.includes('class="inst-isolate-btn icon-btn is-isolated" type="button" aria-pressed="true"'));
+});
+
+test("A11y: aria-current='true' marks only the active .node-select-btn (DOM and HTML)", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const ui = new AssemblyUI({ document: doc, treeContainer });
+  ui.setAssembly(twoPartProduct(), null);
+
+  const selA = ui.rowCache.get("A.1").selBtn;
+  const selB = ui.rowCache.get("B.1").selBtn;
+
+  // Initially neither selected
+  assert.equal(selA.hasAttribute("aria-current"), false);
+  assert.equal(selB.hasAttribute("aria-current"), false);
+
+  // Select A.1
+  ui.selectInstance("A.1");
+  assert.equal(selA.getAttribute("aria-current"), "true");
+  assert.equal(selB.hasAttribute("aria-current"), false);
+
+  // Select B.1 -> removes aria-current from A.1
+  ui.selectInstance("B.1");
+  assert.equal(selA.hasAttribute("aria-current"), false);
+  assert.equal(selB.getAttribute("aria-current"), "true");
+
+  // Initial selected state in createTreeNodeElement and renderTreeNodeHtml
+  const selectedLi = createTreeNodeElement(
+    { instance_name: "Init.1", part_number: "Init", placement_status: STATUS_PLACED },
+    { selected: true },
+    doc
+  );
+  assert.equal(selectedLi.querySelector(".node-select-btn").getAttribute("aria-current"), "true");
+
+  const selectedHtml = renderTreeNodeHtml(
+    { instance_name: "Init.1", part_number: "Init", placement_status: STATUS_PLACED },
+    { selected: true }
+  );
+  assert.ok(selectedHtml.includes('class="node-select-btn" type="button" aria-current="true"'));
+
+  const unselectedHtml = renderTreeNodeHtml(
+    { instance_name: "Init.1", part_number: "Init", placement_status: STATUS_PLACED },
+    { selected: false }
+  );
+  assert.equal(unselectedHtml.includes("aria-current"), false);
+});
+
+test("A11y: Status badges, summary chips, aria-describedby descriptions, and status legend expose full text", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const summaryContainer = doc.createElement("div");
+  const inspectorContainer = doc.createElement("div");
+  doc.body.appendChild(treeContainer);
+  doc.body.appendChild(summaryContainer);
+  doc.body.appendChild(inspectorContainer);
+
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    summaryContainer,
+    inspectorContainer,
+  });
+
+  ui.setAssembly({
+    product_name: "Descriptions.CATProduct",
+    instances: [
+      { instance_name: "P.1", part_number: "P", placement_status: STATUS_PLACED, transform: [1, 2, 3, 1, 0, 0, 0] },
+      { instance_name: "I.1", part_number: "I", placement_status: STATUS_IDENTITY, transform: null },
+      { instance_name: "U.1", part_number: "U", placement_status: STATUS_UNRESOLVED, transform: null },
+      { instance_name: "D.1", part_number: "D", placement_status: STATUS_UNDECODABLE, transform: null },
+    ],
+  }, null);
+
+  // 1. Shared accessible description nodes linked via aria-describedby on .node-select-btn
+  for (const [id, status] of [
+    ["P.1", STATUS_PLACED],
+    ["I.1", STATUS_IDENTITY],
+    ["U.1", STATUS_UNRESOLVED],
+    ["D.1", STATUS_UNDECODABLE],
+  ]) {
+    const selBtn = ui.rowCache.get(id).selBtn;
+    const descId = selBtn.getAttribute("aria-describedby");
+    assert.equal(descId, getStatusDescriptionId(status));
+    const descEl = doc.getElementById(descId);
+    assert.ok(descEl, `Shared description node #${descId} must exist`);
+    assert.equal(descEl.textContent, BADGE_CONFIG[status].tooltip);
+
+    // Badge inside row also exposes visually hidden description text
+    const badgeDesc = ui.rowCache.get(id).row.querySelector(".status-badge .badge-desc.sr-only");
+    assert.ok(badgeDesc, `Badge in row ${id} must contain .badge-desc.sr-only`);
+    assert.equal(badgeDesc.textContent, BADGE_CONFIG[status].tooltip);
+  }
+
+  // 2. Summary chips expose visually hidden explanations
+  const chipDescs = summaryContainer.querySelectorAll(".summary-chip .chip-desc.sr-only");
+  assert.equal(chipDescs.length, 5, "All 5 summary chips must include .chip-desc.sr-only");
+  assert.equal(chipDescs[0].textContent, "Total declared instances");
+  assert.equal(chipDescs[1].textContent, "Instances placed with 3D transform");
+  assert.equal(chipDescs[2].textContent, "Instances with identity origin placement");
+  assert.equal(chipDescs[3].textContent, "Component parts missing from catalog (never omitted)");
+  assert.equal(chipDescs[4].textContent, "Undecodable placements (anti-masking enforced)");
+
+  // 3. Summary HTML renderer also includes .chip-desc.sr-only
+  const summaryHtml = renderSummaryBarHtml({ total: 4, placed: 1, identity: 1, unresolved: 1, undecodable: 1 });
+  assert.ok(summaryHtml.includes('<span class="chip-desc sr-only">Component parts missing from catalog (never omitted)</span>'));
+
+  // 4. Expandable status legend lists all 4 statuses
+  const legend = treeContainer.querySelector("details.status-legend");
+  assert.ok(legend, "Expandable status legend must be rendered");
+  const legendItems = legend.querySelectorAll(".status-legend-item dd");
+  assert.equal(legendItems.length, 4);
+  assert.equal(legendItems[2].textContent, BADGE_CONFIG[STATUS_UNRESOLVED].tooltip);
+  assert.equal(legendItems[3].textContent, BADGE_CONFIG[STATUS_UNDECODABLE].tooltip);
+
+  // 5. Spanish i18n rules cover every status tooltip, summary description, and legend heading
+  const i18nSrc = fs.readFileSync(path.join(REPO_ROOT, "site/viewer/i18n.js"), "utf-8");
+  for (const phrase of [
+    "Instance placed at spatial 3D transform",
+    "Default identity placement at origin",
+    "Part missing from catalog — not rendered in 3D scene \\(never omitted from tree\\)",
+    "Transform unresolvable — anti-masking: never falls back to identity origin",
+    "Component parts missing from catalog \\(never omitted\\)",
+    "Status legend",
+    "Undecodable Placement",
+  ]) {
+    assert.ok(i18nSrc.includes(phrase), `site/viewer/i18n.js must translate: ${phrase}`);
+  }
+});
+
+test("A11y: ArrowUp, ArrowDown, Home, and End navigate visible .node-select-btn rows and skip hidden rows", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const ui = new AssemblyUI({ document: doc, treeContainer });
+
+  ui.setAssembly({
+    product_name: "KeyboardNav.CATProduct",
+    instances: ["R0.1", "R1.1", "R2.1", "R3.1", "R4.1"].map((name) => ({
+      instance_name: name,
+      part_number: name,
+      placement_status: STATUS_PLACED,
+      transform: [0, 0, 0, 1, 0, 0, 0],
+    })),
+  }, null);
+
+  const btn = (id) => ui.rowCache.get(id).selBtn;
+  const row = (id) => ui.rowCache.get(id).row;
+
+  const pressKey = (target, key) => {
+    let prevented = false;
+    target.dispatchEvent({
+      type: "keydown",
+      key,
+      target,
+      bubbles: true,
+      preventDefault() {
+        prevented = true;
+      },
+      stopPropagation() {},
+    });
+    return prevented;
+  };
+
+  // Unfiltered movement
+  btn("R0.1").focus();
+  assert.equal(doc.activeElement, btn("R0.1"));
+
+  assert.equal(pressKey(btn("R0.1"), "ArrowDown"), true);
+  assert.equal(doc.activeElement, btn("R1.1"), "ArrowDown moves to next row");
+
+  assert.equal(pressKey(btn("R1.1"), "End"), true);
+  assert.equal(doc.activeElement, btn("R4.1"), "End moves to last row");
+
+  assert.equal(pressKey(btn("R4.1"), "ArrowDown"), true);
+  assert.equal(doc.activeElement, btn("R4.1"), "ArrowDown clamps at last row");
+
+  assert.equal(pressKey(btn("R4.1"), "ArrowUp"), true);
+  assert.equal(doc.activeElement, btn("R3.1"), "ArrowUp moves to previous row");
+
+  assert.equal(pressKey(btn("R3.1"), "Home"), true);
+  assert.equal(doc.activeElement, btn("R0.1"), "Home moves to first row");
+
+  // Simulate filterTree hiding R0.1, R2.1, and R4.1 (only R1.1 and R3.1 remain visible)
+  row("R0.1").hidden = true;
+  row("R2.1").hidden = true;
+  row("R4.1").hidden = true;
+
+  btn("R1.1").focus();
+  assert.equal(pressKey(btn("R1.1"), "ArrowDown"), true);
+  assert.equal(doc.activeElement, btn("R3.1"), "ArrowDown skips hidden R2.1 and lands on R3.1");
+
+  assert.equal(pressKey(btn("R3.1"), "ArrowDown"), true);
+  assert.equal(doc.activeElement, btn("R3.1"), "ArrowDown does not land on hidden R4.1");
+
+  assert.equal(pressKey(btn("R3.1"), "Home"), true);
+  assert.equal(doc.activeElement, btn("R1.1"), "Home lands on first visible row R1.1, skipping hidden R0.1");
+
+  assert.equal(pressKey(btn("R1.1"), "End"), true);
+  assert.equal(doc.activeElement, btn("R3.1"), "End lands on last visible row R3.1, skipping hidden R4.1");
+
+  assert.equal(pressKey(btn("R3.1"), "ArrowUp"), true);
+  assert.equal(doc.activeElement, btn("R1.1"), "ArrowUp skips hidden R2.1 and lands on R1.1");
+
+  // Arrow keys on visibility/isolate buttons are not hijacked
+  const visBtn1 = ui.rowCache.get("R1.1").visBtn;
+  visBtn1.focus();
+  assert.equal(pressKey(visBtn1, "ArrowDown"), false, "keydown on .inst-vis-toggle must not be prevented");
+  assert.equal(doc.activeElement, visBtn1);
 });
 
 /* -------------------------------------------------------------------------- */

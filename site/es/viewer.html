@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html 81c2dee80a118bf7">
+<meta name="cardis:translation-of" content="viewer/viewer.html d5e32e2f51d25b03">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -134,7 +134,7 @@
       <!-- Assembly Mode Panels (Phase 6 Spec §6.1 & §6.2) -->
       <section id="assembly-panel" class="panel" hidden>
         <div class="panel-head-row">
-          <h2>Estructura del ensamble</h2>
+          <h2 id="assembly-panel-heading">Estructura del ensamble</h2>
           <div id="assembly-switcher-container"></div>
         </div>
         <p class="lede">Árbol de instancias y su clasificación (spec §3.2, §6.2).</p>
@@ -144,7 +144,7 @@
           <span id="assembly-search-count" class="dim" aria-live="polite"></span>
         </div>
         <div id="assembly-tree-container" class="tree-container">
-          <ul id="assembly-tree" class="assembly-tree" role="tree"></ul>
+          <ul id="assembly-tree" class="assembly-tree" aria-labelledby="assembly-panel-heading"></ul>
         </div>
       </section>
 
