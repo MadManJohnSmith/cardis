@@ -68,7 +68,7 @@ import dataclasses
 import itertools
 import math
 from collections import defaultdict
-from typing import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 
 from catpart.brep.boundary_weld import (
     SNAP_MAX_TOL_MM,

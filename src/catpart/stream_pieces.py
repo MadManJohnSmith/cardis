@@ -262,7 +262,7 @@ def read_catalog(data, origin: int = 0) -> Catalog | None:
         declared_length=declared,
         entries=tuple(entries),
     )
-    _check_pieces(catalog, size)
+    _check_pieces(catalog)
     return catalog
 
 
@@ -298,7 +298,7 @@ def _stream(seq, kind, size, name, pieces, origin, limit) -> Stream:
     return Stream(seq, kind, size, name, tuple(pieces))
 
 
-def _check_pieces(catalog: Catalog, limit: int) -> None:
+def _check_pieces(catalog: Catalog) -> None:
     """No two pieces may overlap (the root entry's extent included)."""
     spans = sorted(
         (piece.start, piece.end, entry.seq)
@@ -447,7 +447,7 @@ def rebuild_streams(data) -> Rebuild:
             try:
                 start = at + _u32(current, at + 8)
                 real = bytes(current[start : start + 16]) == CB0001
-            except Exception:  # noqa: BLE001 - short buffer
+            except Exception:  # short buffer
                 real = False
             if real:
                 return Rebuild(data, False, f"nested@{at}: {exc.reason}", (str(exc),))
