@@ -181,9 +181,15 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - name: Install Python test dependencies for product parity
+      - name: Install Python test dependencies for parity and freshness gates
         run: python -m pip install -e '.[test]'
+      - name: WASM freshness check (source digest, pkg sync, JS/TS bindings)
+        run: python scripts/check_wasm_freshness.py --check-dir port/target/wasm-pack-check
       - name: Synthetic Python / Native Rust / WASM product parity (#1302)
         env:
           PRODUCT_PARITY_REQUIRE: "1"
         run: python -m pytest -v tests/test_product_parity.py
+      - name: Synthetic Python / Native Rust / WASM geometry parity
+        env:
+          GEOMETRY_PARITY_REQUIRE: "1"
+        run: python -m pytest -v tests/test_geometry_parity.py
