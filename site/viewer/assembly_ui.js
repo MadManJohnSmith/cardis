@@ -782,8 +782,11 @@ export function renderTreeNodeHtml(instance, options = {}) {
   const selectedClass = isSelected ? " selected" : "";
   const isolatedClass = isIsolated ? " is-isolated" : "";
   const hiddenClass = !isVisible && !isUnresolved ? " is-hidden" : "";
+  const selectedAttr = isSelected ? "true" : "false";
+  const visPressedAttr = isVisible ? "true" : "false";
+  const isoPressedAttr = isIsolated ? "true" : "false";
   const browseHtml = isUnresolved
-    ? `<button class="inst-browse-btn" type="button" data-instance-id="${escapeHtml(name)}" data-part-number="${escapeHtml(pn)}" aria-label="Browse for missing part ${escapeHtml(pn || name)}" title="Browse for missing .CATPart file">Browse</button>`
+    ? `<button class="inst-browse-btn" type="button" tabindex="-1" data-instance-id="${escapeHtml(name)}" data-part-number="${escapeHtml(pn)}" aria-label="Browse for missing part ${escapeHtml(pn || name)}" title="Browse for missing .CATPart file">Browse</button>`
     : "";
   const flatPreview = Boolean(options.flatPreview || instance.flat_preview || instance.is_flat_preview);
   const showPartNumber = !flatPreview || (pn && pn !== name);
@@ -794,20 +797,28 @@ export function renderTreeNodeHtml(instance, options = {}) {
   const statusDescId = getStatusDescriptionId(normStatus);
 
   return `
-    <li class="tree-node status-${normStatus}${selectedClass}" data-instance-id="${escapeHtml(name)}" data-part-number="${escapeHtml(pn)}" data-status="${normStatus}">
-      <div class="node-row">
-        <button class="inst-vis-toggle icon-btn${hiddenClass}" type="button"${disabledAttr} aria-pressed="${isVisible ? "true" : "false"}" title="${visTitle}" aria-label="Toggle visibility for ${escapeHtml(name)}" data-instance-id="${escapeHtml(name)}">
-          ${visIcon}
-        </button>
-        <button class="inst-isolate-btn icon-btn${isolatedClass}" type="button"${disabledAttr} aria-pressed="${isIsolated ? "true" : "false"}" title="${isolateTitle}" aria-label="Isolate ${escapeHtml(name)}" data-instance-id="${escapeHtml(name)}">
-          ${SVG_ICONS.crosshair}
-        </button>
-        <button class="node-select-btn" type="button"${currentAttr} aria-describedby="${statusDescId}" data-instance-id="${escapeHtml(name)}">
-          <span class="inst-name">${escapeHtml(name)}</span>
-          ${showPartNumber ? `<span class="part-number dim">(${escapeHtml(pn)})</span>` : ""}
-        </button>
-        ${badgeHtml}
-        ${browseHtml}
+    <li class="tree-node status-${normStatus}${selectedClass}" role="row" aria-selected="${selectedAttr}" data-instance-id="${escapeHtml(name)}" data-part-number="${escapeHtml(pn)}" data-status="${normStatus}">
+      <div class="node-row" role="presentation">
+        <span class="node-cell node-cell-vis" role="gridcell">
+          <button class="inst-vis-toggle icon-btn${hiddenClass}" type="button"${disabledAttr} aria-pressed="${visPressedAttr}" tabindex="-1" title="${visTitle}" aria-label="Toggle visibility for ${escapeHtml(name)}" data-instance-id="${escapeHtml(name)}">
+            ${visIcon}
+          </button>
+        </span>
+        <span class="node-cell node-cell-iso" role="gridcell">
+          <button class="inst-isolate-btn icon-btn${isolatedClass}" type="button"${disabledAttr} aria-pressed="${isoPressedAttr}" tabindex="-1" title="${isolateTitle}" aria-label="Isolate ${escapeHtml(name)}" data-instance-id="${escapeHtml(name)}">
+            ${SVG_ICONS.crosshair}
+          </button>
+        </span>
+        <span class="node-cell node-cell-select" role="gridcell">
+          <button class="node-select-btn" type="button"${currentAttr} aria-describedby="${statusDescId}" tabindex="-1" data-instance-id="${escapeHtml(name)}">
+            <span class="inst-name">${escapeHtml(name)}</span>
+            ${showPartNumber ? `<span class="part-number dim">(${escapeHtml(pn)})</span>` : ""}
+          </button>
+        </span>
+        <span class="node-cell node-cell-status" role="gridcell">
+          ${badgeHtml}
+          ${browseHtml}
+        </span>
       </div>
     </li>
   `;
@@ -1184,7 +1195,25 @@ export function createMockElement(tag, ownerDoc = null) {
     },
 
     focus() {
+      if (el.disabled) return;
       if (ownerDoc) ownerDoc.activeElement = el;
+      el.dispatchEvent({
+        type: "focusin",
+        target: el,
+        currentTarget: el,
+        preventDefault() {},
+        stopPropagation() {},
+        bubbles: true,
+      });
+    },
+
+    closest(selector) {
+      let cur = el;
+      while (cur) {
+        if (elementMatches(cur, selector)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
     },
 
     _rawHtml: "",
@@ -1353,6 +1382,7 @@ export function createMinimalDocument() {
     },
   };
   doc.body = createMockElement("BODY", doc);
+  doc.activeElement = doc.body;
   return doc;
 }
 
@@ -1560,17 +1590,25 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   li.setAttribute("data-instance-id", name);
   li.setAttribute("data-part-number", pn);
   li.setAttribute("data-status", normStatus);
+  li.setAttribute("role", "row");
+  li.setAttribute("aria-selected", isSelected ? "true" : "false");
 
   const row = d.createElement("div");
   row.className = "node-row";
+  row.setAttribute("role", "presentation");
 
-  // Visibility button (both SVG states rendered once; CSS switches via .is-hidden / :disabled)
+  // Visibility button cell (both SVG states rendered once; CSS switches via .is-hidden / :disabled)
+  const visCell = d.createElement("span");
+  visCell.className = "node-cell node-cell-vis";
+  visCell.setAttribute("role", "gridcell");
+
   const visBtn = d.createElement("button");
   visBtn.type = "button";
   visBtn.className = `inst-vis-toggle icon-btn${!isVisible && !isUnresolved ? " is-hidden" : ""}`;
   visBtn.setAttribute("data-instance-id", name);
   visBtn.setAttribute("aria-label", `Toggle visibility for ${name}`);
   visBtn.setAttribute("aria-pressed", String(isVisible));
+  visBtn.setAttribute("tabindex", "-1");
   if (isUnresolved) {
     visBtn.disabled = true;
     visBtn.title = "Part missing from catalog";
@@ -1580,15 +1618,21 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   visBtn.innerHTML =
     `<span class="icon-eye-open" aria-hidden="true">${SVG_ICONS.eyeOpen}</span>` +
     `<span class="icon-eye-closed" aria-hidden="true">${SVG_ICONS.eyeClosed}</span>`;
-  row.appendChild(visBtn);
+  visCell.appendChild(visBtn);
+  row.appendChild(visCell);
 
-  // Isolate button
+  // Isolate button cell
+  const isoCell = d.createElement("span");
+  isoCell.className = "node-cell node-cell-iso";
+  isoCell.setAttribute("role", "gridcell");
+
   const isoBtn = d.createElement("button");
   isoBtn.type = "button";
   isoBtn.className = `inst-isolate-btn icon-btn${isIsolated ? " is-isolated" : ""}`;
   isoBtn.setAttribute("data-instance-id", name);
   isoBtn.setAttribute("aria-label", `Isolate ${name}`);
   isoBtn.setAttribute("aria-pressed", String(isIsolated));
+  isoBtn.setAttribute("tabindex", "-1");
   if (isUnresolved) {
     isoBtn.disabled = true;
     isoBtn.title = "Part missing from catalog";
@@ -1596,14 +1640,20 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
     isoBtn.title = isIsolated ? "Restore all instances" : "Isolate instance";
   }
   isoBtn.innerHTML = SVG_ICONS.crosshair;
-  row.appendChild(isoBtn);
+  isoCell.appendChild(isoBtn);
+  row.appendChild(isoCell);
 
-  // Select button
+  // Select button cell
+  const selCell = d.createElement("span");
+  selCell.className = "node-cell node-cell-select";
+  selCell.setAttribute("role", "gridcell");
+
   const selBtn = d.createElement("button");
   selBtn.type = "button";
   selBtn.className = "node-select-btn";
   selBtn.setAttribute("data-instance-id", name);
   selBtn.setAttribute("aria-describedby", getStatusDescriptionId(normStatus));
+  selBtn.setAttribute("tabindex", "-1");
   if (isSelected) {
     selBtn.setAttribute("aria-current", "true");
   }
@@ -1621,33 +1671,39 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
     selBtn.appendChild(pnSpan);
   }
 
-  row.appendChild(selBtn);
+  selCell.appendChild(selBtn);
+  row.appendChild(selCell);
 
-  // Status Badge element
+  // Status Badge cell
+  const badgeCell = d.createElement("span");
+  badgeCell.className = "node-cell node-cell-status";
+  badgeCell.setAttribute("role", "gridcell");
+
   if (flatPreview && !isUnresolved) {
     const meshBadge = d.createElement("span");
     meshBadge.className = "status-badge badge-mesh pill";
     meshBadge.title = "Flat world-space mesh preview";
     meshBadge.setAttribute("data-status", "mesh");
     meshBadge.textContent = "Mesh";
-    row.appendChild(meshBadge);
+    badgeCell.appendChild(meshBadge);
   } else {
     const badgeEl = createBadgeElement(normStatus, { ...options, includeDescription: true }, d);
-    row.appendChild(badgeEl);
+    badgeCell.appendChild(badgeEl);
   }
-
-  // Inline Browse recovery button for unresolved instances
+  // Inline Browse recovery button for unresolved instances (inside status gridcell)
   if (isUnresolved) {
     const browseBtn = d.createElement("button");
     browseBtn.type = "button";
     browseBtn.className = "inst-browse-btn";
+    browseBtn.setAttribute("tabindex", "-1");
     browseBtn.setAttribute("data-instance-id", name);
     browseBtn.setAttribute("data-part-number", pn);
     browseBtn.setAttribute("aria-label", `Browse for missing part ${pn || name}`);
     browseBtn.title = "Browse for missing .CATPart file";
     browseBtn.textContent = "Browse";
-    row.appendChild(browseBtn);
+    badgeCell.appendChild(browseBtn);
   }
+  row.appendChild(badgeCell);
 
   li.appendChild(row);
   return { row: li, visBtn, isoBtn, selBtn };
@@ -2465,6 +2521,7 @@ export class AssemblyUI {
 
     // Internal DOM references created during render
     this.treeListEl = null;
+    this._activeGridButton = null;
     this.sliderInputEl = null;
     this.sliderValEl = null;
     this.switcherSelectEl = null;
@@ -2770,12 +2827,17 @@ export class AssemblyUI {
     this.treeContainer.appendChild(createStatusDescriptionsElement(this.doc));
     this.treeContainer.appendChild(createStatusLegendElement(this.doc));
 
-    // 2. Create semantic instance <ul> list with delegated click and keyboard listeners
+    // 2. Create instance <ul> grid with delegated click, focusin, and keyboard listeners
     const ul = this.doc.createElement("ul");
     ul.id = "assembly-tree";
     ul.className = "assembly-tree";
-    ul.setAttribute("aria-labelledby", this.options.listLabelledBy || "assembly-panel-heading");
+    ul.setAttribute("role", "grid");
+    ul.setAttribute(
+      "aria-labelledby",
+      this.options.treeLabelledBy || this.options.listLabelledBy || "assembly-panel-heading"
+    );
     this.treeListEl = ul;
+    this._activeGridButton = null;
 
     const flatPreview = Boolean(rootInfo.flatPreview || counts.flatPreview || this.isFlatPreview);
 
@@ -2798,6 +2860,173 @@ export class AssemblyUI {
 
     this._bindTreeListEvents(ul);
     this.treeContainer.appendChild(ul);
+    this.syncRovingTabindex();
+  }
+
+  /**
+   * Returns whether a grid row is currently visible (not hidden by filter).
+   *
+   * @private
+   * @param {any} row
+   * @returns {boolean}
+   */
+  _isRowVisible(row) {
+    return !!(row && !row.hidden && !row.hasAttribute("hidden"));
+  }
+
+  /**
+   * Returns the ordered interactive buttons [vis, isolate, select, browse?] for a row.
+   *
+   * @private
+   * @param {any} row
+   * @returns {any[]}
+   */
+  _getRowButtons(row) {
+    if (!row) return [];
+    return [
+      row.querySelector(".inst-vis-toggle"),
+      row.querySelector(".inst-isolate-btn"),
+      row.querySelector(".node-select-btn"),
+      row.querySelector(".inst-browse-btn"),
+    ].filter(Boolean);
+  }
+
+  /**
+   * Synchronizes the roving tabindex across #assembly-tree so that at most one
+   * enabled button in a visible row holds tabindex="0" and all others hold "-1".
+   *
+   * Call after rendering or after filtering hides/shows rows.
+   *
+   * @param {any} [preferredBtn=null]
+   * @returns {any|null} The active button holding tabindex="0", or null if none visible
+   */
+  syncRovingTabindex(preferredBtn = null) {
+    if (!this.treeListEl) {
+      this._activeGridButton = null;
+      return null;
+    }
+
+    const allRows = Array.from(this.treeListEl.querySelectorAll(".tree-node"));
+    const visibleRows = [];
+    let activeBtn = null;
+
+    for (const row of allRows) {
+      const visible = this._isRowVisible(row);
+      if (visible) visibleRows.push(row);
+      for (const btn of this._getRowButtons(row)) {
+        btn.setAttribute("tabindex", "-1");
+      }
+    }
+
+    const isEligible = (btn) => {
+      if (!btn || btn.disabled) return false;
+      const row = typeof btn.closest === "function" ? btn.closest(".tree-node") : null;
+      return !!(row && visibleRows.includes(row));
+    };
+
+    if (isEligible(preferredBtn)) {
+      activeBtn = preferredBtn;
+    } else if (isEligible(this._activeGridButton)) {
+      activeBtn = this._activeGridButton;
+    } else if (visibleRows.length > 0) {
+      for (const row of visibleRows) {
+        const firstEnabled = this._getRowButtons(row).find((b) => !b.disabled);
+        if (firstEnabled) {
+          activeBtn = firstEnabled;
+          break;
+        }
+      }
+    }
+
+    if (activeBtn) {
+      activeBtn.setAttribute("tabindex", "0");
+    }
+    this._activeGridButton = activeBtn;
+    return activeBtn;
+  }
+
+  /**
+   * Handles WAI-ARIA grid keyboard navigation (Arrow keys, Home, End) on #assembly-tree.
+   *
+   * @private
+   * @param {KeyboardEvent} ev
+   */
+  _handleTreeKeydown(ev) {
+    if (!ev || !this.treeListEl) return;
+    const key = ev.key;
+    if (
+      key !== "ArrowUp" &&
+      key !== "ArrowDown" &&
+      key !== "ArrowLeft" &&
+      key !== "ArrowRight" &&
+      key !== "Home" &&
+      key !== "End"
+    ) {
+      return;
+    }
+
+    const currentBtn = ev.target && typeof ev.target.closest === "function"
+      ? ev.target.closest("button")
+      : null;
+    const currentRow = currentBtn && typeof currentBtn.closest === "function"
+      ? currentBtn.closest(".tree-node")
+      : null;
+    if (!currentBtn || !currentRow) return;
+
+    const visibleRows = Array.from(this.treeListEl.querySelectorAll(".tree-node")).filter((r) =>
+      this._isRowVisible(r)
+    );
+    const rowIdx = visibleRows.indexOf(currentRow);
+    if (rowIdx === -1) return;
+
+    const rowButtons = this._getRowButtons(currentRow);
+    const colIdx = rowButtons.indexOf(currentBtn);
+    if (colIdx === -1) return;
+
+    const pickInRow = (row, preferredCol) => {
+      const btns = this._getRowButtons(row);
+      if (btns[preferredCol] && !btns[preferredCol].disabled) return btns[preferredCol];
+      return btns.find((b) => !b.disabled) || null;
+    };
+
+    let targetBtn = null;
+
+    if (key === "ArrowDown") {
+      if (rowIdx + 1 < visibleRows.length) {
+        targetBtn = pickInRow(visibleRows[rowIdx + 1], colIdx);
+      }
+    } else if (key === "ArrowUp") {
+      if (rowIdx - 1 >= 0) {
+        targetBtn = pickInRow(visibleRows[rowIdx - 1], colIdx);
+      }
+    } else if (key === "ArrowRight") {
+      for (let c = colIdx + 1; c < rowButtons.length; c++) {
+        if (!rowButtons[c].disabled) {
+          targetBtn = rowButtons[c];
+          break;
+        }
+      }
+    } else if (key === "ArrowLeft") {
+      for (let c = colIdx - 1; c >= 0; c--) {
+        if (!rowButtons[c].disabled) {
+          targetBtn = rowButtons[c];
+          break;
+        }
+      }
+    } else if (key === "Home") {
+      const targetRow = ev.ctrlKey ? visibleRows[0] : currentRow;
+      targetBtn = this._getRowButtons(targetRow).find((b) => !b.disabled) || null;
+    } else if (key === "End") {
+      const targetRow = ev.ctrlKey ? visibleRows[visibleRows.length - 1] : currentRow;
+      const enabled = this._getRowButtons(targetRow).filter((b) => !b.disabled);
+      targetBtn = enabled.length > 0 ? enabled[enabled.length - 1] : null;
+    }
+
+    if (typeof ev.preventDefault === "function") ev.preventDefault();
+    if (targetBtn) {
+      this.syncRovingTabindex(targetBtn);
+      if (typeof targetBtn.focus === "function") targetBtn.focus();
+    }
   }
 
   /**
@@ -2827,6 +3056,7 @@ export class AssemblyUI {
       const visBtn = findClosestFromTarget(rawTarget, ".inst-vis-toggle");
       if (visBtn && visBtn !== ul) {
         if (visBtn.disabled) return;
+        this.syncRovingTabindex(visBtn);
         const id = visBtn.getAttribute("data-instance-id");
         if (id) this.toggleInstanceVisibility(id);
         return;
@@ -2835,6 +3065,7 @@ export class AssemblyUI {
       const isoBtn = findClosestFromTarget(rawTarget, ".inst-isolate-btn");
       if (isoBtn && isoBtn !== ul) {
         if (isoBtn.disabled) return;
+        this.syncRovingTabindex(isoBtn);
         const id = isoBtn.getAttribute("data-instance-id");
         if (id) this.isolateInstance(id);
         return;
@@ -2842,6 +3073,7 @@ export class AssemblyUI {
 
       const browseBtn = findClosestFromTarget(rawTarget, ".inst-browse-btn");
       if (browseBtn && browseBtn !== ul) {
+        if (!browseBtn.disabled) this.syncRovingTabindex(browseBtn);
         const id = browseBtn.getAttribute("data-instance-id") || "";
         const partNumber = browseBtn.getAttribute("data-part-number") || "";
         this.requestAddMissingFiles({ source: "tree-row", instanceId: id, partNumber });
@@ -2851,44 +3083,18 @@ export class AssemblyUI {
       const row = findClosestFromTarget(rawTarget, ".tree-node");
       if (row && row !== ul) {
         const id = row.getAttribute("data-instance-id");
+        const cached = id ? this.rowCache.get(id) : null;
+        const selBtn = (cached && cached.selBtn) || (typeof row.querySelector === "function" ? row.querySelector(".node-select-btn") : null);
+        if (selBtn && !selBtn.disabled) this.syncRovingTabindex(selBtn);
         if (id) this.selectInstance(id);
       }
     });
 
-    ul.addEventListener("keydown", (ev) => {
-      const key = ev && ev.key;
-      if (key !== "ArrowUp" && key !== "ArrowDown" && key !== "Home" && key !== "End") {
-        return;
-      }
-
-      const selBtn = findClosestFromTarget(ev && ev.target, ".node-select-btn");
-      if (!selBtn || selBtn === ul) return;
-
-      const visibleButtons = [];
-      for (const li of ul.children) {
-        if (li.hidden || (typeof li.hasAttribute === "function" && li.hasAttribute("hidden"))) {
-          continue;
-        }
-        const id = li.getAttribute("data-instance-id");
-        const cached = id ? this.rowCache.get(id) : null;
-        const btn = (cached && cached.selBtn) || (typeof li.querySelector === "function" ? li.querySelector(".node-select-btn") : null);
-        if (btn) visibleButtons.push(btn);
-      }
-
-      if (visibleButtons.length === 0) return;
-      const currentIndex = visibleButtons.indexOf(selBtn);
-      if (currentIndex === -1) return;
-
-      let targetIndex = currentIndex;
-      if (key === "ArrowDown") targetIndex = Math.min(visibleButtons.length - 1, currentIndex + 1);
-      else if (key === "ArrowUp") targetIndex = Math.max(0, currentIndex - 1);
-      else if (key === "Home") targetIndex = 0;
-      else if (key === "End") targetIndex = visibleButtons.length - 1;
-
-      if (typeof ev.preventDefault === "function") ev.preventDefault();
-      const targetBtn = visibleButtons[targetIndex];
-      if (targetBtn && typeof targetBtn.focus === "function") {
-        targetBtn.focus();
+    ul.addEventListener("keydown", (ev) => this._handleTreeKeydown(ev));
+    ul.addEventListener("focusin", (ev) => {
+      const btn = findClosestFromTarget(ev && ev.target, "button");
+      if (btn && btn !== ul && !btn.disabled) {
+        this.syncRovingTabindex(btn);
       }
     });
   }
@@ -2927,6 +3133,7 @@ export class AssemblyUI {
       const prevEntry = this.rowCache.get(prevSelectedId);
       if (prevEntry && prevEntry.row) {
         prevEntry.row.classList.remove("selected");
+        prevEntry.row.setAttribute("aria-selected", "false");
       }
       if (prevEntry && prevEntry.selBtn) {
         prevEntry.selBtn.removeAttribute("aria-current");
@@ -2935,6 +3142,7 @@ export class AssemblyUI {
     const nextEntry = this.rowCache.get(instanceId);
     if (nextEntry && nextEntry.row) {
       nextEntry.row.classList.add("selected");
+      nextEntry.row.setAttribute("aria-selected", "true");
     }
     if (nextEntry && nextEntry.selBtn) {
       nextEntry.selBtn.setAttribute("aria-current", "true");
@@ -3759,6 +3967,7 @@ export class AssemblyUI {
     this.clearInspector();
 
     this.treeListEl = null;
+    this._activeGridButton = null;
     this.sliderInputEl = null;
     this.sliderValEl = null;
     this.switcherSelectEl = null;

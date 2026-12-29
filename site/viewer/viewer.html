@@ -250,6 +250,7 @@
           <div><dt>A</dt><dd>Origin axes</dd></div>
           <div><dt>S</dt><dd>Section cut</dd></div>
           <div><dt>M</dt><dd>Measure (distance, face angle, parallel faces)</dd></div>
+          <div><dt>↑ ↓ ← →</dt><dd>Move across rows and buttons in the assembly list (Home / End for row ends)</dd></div>
           <div><dt>?</dt><dd>Show or hide this list</dd></div>
         </dl>
         <p class="dim">With single-key shortcuts off, press Alt+Shift with any shortcut key (for example Alt+Shift+W for wireframe).</p>
@@ -375,7 +376,7 @@
           <span id="assembly-search-count" class="dim" aria-live="polite"></span>
         </div>
         <div id="assembly-tree-container" class="tree-container">
-          <ul id="assembly-tree" class="assembly-tree" aria-labelledby="assembly-panel-heading"></ul>
+          <ul id="assembly-tree" class="assembly-tree" role="grid" aria-labelledby="assembly-panel-heading"></ul>
         </div>
       </section>
 

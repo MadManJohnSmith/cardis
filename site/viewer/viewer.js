@@ -418,6 +418,7 @@ let materialPreset = "native";
 let hasNativeTriColors = false; // the last build carried per-triangle CATIA colors
 let edgesObject = null;
 let bodiesComponents = null; // null while not measured / < 2 components
+let bodiesDom = null; // cached DOM nodes patched in place per decoded part
 let bodiesEpoch = 0; // guards the async body labeling across reloads
 let loadEpoch = 0; // monotonic counter guarding overlapping async model loads
 let shareMsgTimer = null; // auto-dismiss timer for transient #share-msg notices
@@ -787,6 +788,7 @@ function clearScene() {
   curveGroup = null;
   displayGroup = null;
   bodiesComponents = null;
+  bodiesDom = null;
   sceneBounds = null;
   bodiesEpoch += 1;
   metricsEpoch += 1;
@@ -1139,6 +1141,7 @@ function renderBodiesPanel() {
   if (!state || (!state.measuring && (!state.components || state.count < 2))) {
     els.bodiesPanel.hidden = true;
     els.bodiesList.innerHTML = "";
+    bodiesDom = null;
     return;
   }
   els.bodiesPanel.hidden = false;
@@ -1147,33 +1150,74 @@ function renderBodiesPanel() {
     // across frames (a Dodge-scale mesh): tiny meshes finish inside
     // the same task, before the next paint.
     els.bodiesList.innerHTML = `<p class="dim">measuring visual components…</p>`;
+    bodiesDom = null;
     return;
   }
-  const rows = bodiesComponents
-    .map((comp, k) => {
-      const metricsLine =
-        comp.dimensions && Number.isFinite(comp.surfaceArea)
-          ? `<div class="body-metrics">${esc(formatDimensions(comp.dimensions, false))} · ${esc(formatArea(comp.surfaceArea))}</div>`
-          : "";
-      return (
-        `<div class="body-row${comp.visible ? "" : " body-hidden"}">` +
-        `<button type="button" class="body-toggle" data-body="${k}" aria-pressed="${comp.visible ? "true" : "false"}">${comp.visible ? "visible" : "hidden"}</button>` +
-        `<div class="body-info">` +
-        `<div class="body-top">` +
-        `<span class="body-name">Component ${k + 1}</span>` +
-        `<span class="body-tri-count dim">${comp.triangles.toLocaleString("en")} tri</span>` +
-        `</div>` +
-        metricsLine +
-        `</div>` +
-        `</div>`
-      );
-    })
-    .join("");
-  els.bodiesList.innerHTML =
-    `${rows}` +
-    (state.allVisible
-      ? ""
-      : `<button type="button" id="bodies-show-all" class="bodies-show-all">Show all</button>`);
+  const count = bodiesComponents.length;
+  if (!bodiesDom || bodiesDom.epoch !== bodiesEpoch || bodiesDom.count !== count) {
+    const rows = [];
+    const frag = document.createDocumentFragment();
+    for (let k = 0; k < count; k++) {
+      const comp = bodiesComponents[k];
+      const row = document.createElement("div");
+      row.className = "body-row";
+
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "body-toggle";
+      toggle.dataset.body = String(k);
+      toggle.setAttribute("aria-label", `Show Component ${k + 1}`);
+      toggle.textContent = "Show";
+      row.appendChild(toggle);
+
+      const infoEl = document.createElement("div");
+      infoEl.className = "body-info";
+
+      const topEl = document.createElement("div");
+      topEl.className = "body-top";
+
+      const nameEl = document.createElement("span");
+      nameEl.className = "body-name";
+      nameEl.textContent = `Component ${k + 1}`;
+      topEl.appendChild(nameEl);
+
+      const triEl = document.createElement("span");
+      triEl.className = "body-tri-count dim";
+      triEl.textContent = `${comp.triangles.toLocaleString("en")} tri`;
+      topEl.appendChild(triEl);
+
+      infoEl.appendChild(topEl);
+
+      if (comp.dimensions && Number.isFinite(comp.surfaceArea)) {
+        const metricsEl = document.createElement("div");
+        metricsEl.className = "body-metrics";
+        metricsEl.textContent = `${formatDimensions(comp.dimensions, false)} · ${formatArea(comp.surfaceArea)}`;
+        infoEl.appendChild(metricsEl);
+      }
+
+      row.appendChild(infoEl);
+      frag.appendChild(row);
+      rows.push({ row, toggle });
+    }
+
+    const showAllBtn = document.createElement("button");
+    showAllBtn.type = "button";
+    showAllBtn.id = "bodies-show-all";
+    showAllBtn.className = "bodies-show-all";
+    showAllBtn.textContent = "Show all";
+    frag.appendChild(showAllBtn);
+
+    els.bodiesList.replaceChildren(frag);
+    bodiesDom = { epoch: bodiesEpoch, count, rows, showAllBtn };
+  }
+
+  for (let k = 0; k < count; k++) {
+    const comp = bodiesComponents[k];
+    const entry = bodiesDom.rows[k];
+    entry.row.classList.toggle("body-hidden", !comp.visible);
+    entry.toggle.setAttribute("aria-pressed", comp.visible ? "true" : "false");
+  }
+  bodiesDom.showAllBtn.hidden = !!state.allVisible;
 }
 
 /* ---- Geometric Properties panel (Part Mode) ---- */
@@ -3371,6 +3415,10 @@ els.bodiesList.addEventListener("click", (ev) => {
       allVisible: true,
       measuring: false,
     };
+    const firstToggle = bodiesDom && bodiesDom.rows[0]
+      ? bodiesDom.rows[0].toggle
+      : els.bodiesList.querySelector("button.body-toggle");
+    if (firstToggle) firstToggle.focus();
     renderBodiesPanel();
     requestRender();
     publishState();
@@ -3550,6 +3598,9 @@ function filterTree() {
       : items.length > 0
       ? `${items.length} part${items.length === 1 ? "" : "s"}`
       : "";
+  }
+  if (assemblyUI && typeof assemblyUI.syncRovingTabindex === "function") {
+    assemblyUI.syncRovingTabindex();
   }
 }
 if (searchInput) {
