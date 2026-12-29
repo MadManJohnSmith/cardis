@@ -41,9 +41,9 @@ DEFAULT_OCC_PYTHON = Path.home() / ".local/share/catpart-occ/bin/python"
 DEFAULT_LOCK = Path("/tmp/catpart-corpus-run.lock")
 EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88cf6b91d11b164"
 EXPECTED_SOURCE_HASHES = {
-    # Re-pinned for PR #1383: pre-restart RSS preference, timeout/crash taxonomy split, --worker-timeout-s
-    "scripts/triage/exact_step_corpus_run.py": "018f45d487db5c260733be2dd35f2765b8363a31caf3a60cf8518015820f24f4",
-    "scripts/triage/exact_step_emitter.py": "017df96fafdb4a647ddd9b9b8d08c203db923793e7367b85548134a307239f4c",
+    # Re-pinned for PR #1383: pre-restart RSS preference, timeout/crash taxonomy split, --worker-timeout-s (merged with main)
+    "scripts/triage/exact_step_corpus_run.py": "ab437a69b0adc615834a196174cd3bcce9647c6d527360368ebcbb4472ae5581",
+    "scripts/triage/exact_step_emitter.py": "c8f446eb0f65550db0f1d4ee4ca3763b835dde57e1612f83b7faebed8d6e6aaf",
     # Re-pinned for PR #1383: AABB BVH index, exact B-spline/cone accel, pre-kill RSS & timeout/crash telemetry
     "scripts/triage/exact_step_validate.py": "2814b0b1f0d58683bda07f3c5d73a6caa52d4031e1eeb246c86787d55ba7a175",
     "src/catpart/brep/exact_types.py": "4dc434298fb510156e33ad5511de653bec6963c0f868972296b296b1ad1ccdb8",
