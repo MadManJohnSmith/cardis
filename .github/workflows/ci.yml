@@ -23,6 +23,11 @@
 # evidence checks that need no corpus. They read committed files only, but
 # many import src/, so the job runs on every PR. Measured the same day:
 # 440 checks in 19 s, the whole job in 30 s.
+#
+# Amended 2026-12-26: the port job adds pkg sync (`diff -q -r port/pkg
+# site/viewer/pkg`) and Node viewer tests (`node --test tests/*.mjs`)
+# using the pinned Node 22 setup, mirroring scripts/check.sh without
+# adding a new runner or corpus dependency. Playwright stays local.
 
 name: CI
 
@@ -122,7 +127,7 @@ jobs:
         # inside port/ installs exactly what it pins.
         working-directory: port
         run: rustup toolchain install
-      - name: Pin Node for the wasm-bindgen tests
+      - name: Pin Node for wasm-bindgen and viewer tests
         uses: actions/setup-node@v6
         with:
           node-version: "22"
@@ -163,8 +168,16 @@ jobs:
           spec §7 step 6, the §7 fixture subset)
         working-directory: port
         run: wasm-pack test --node
-      - name: Verify shipped pkg copies match byte for byte
-        run: diff -q -r port/pkg site/viewer/pkg
+      - name: pkg sync (port/pkg vs site/viewer/pkg)
+        # V4 review F1 (ticket #43): the shipped viewer copy (site/viewer/pkg/)
+        # served by gh-pages must stay byte-identical to port/pkg/.
+        run: |
+          diff -q -r port/pkg site/viewer/pkg || {
+            echo "::error::port/pkg and site/viewer/pkg have diverged. Rebuild with wasm-pack and refresh BOTH copies together, or neither." >&2
+            exit 1
+          }
+      - name: Viewer tests under Node (tests/*.mjs)
+        run: node --test tests/*.mjs
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
