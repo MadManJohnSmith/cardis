@@ -1070,6 +1070,19 @@ function publishState() {
   window.viewer = viewerState;
 }
 
+let wasmReadyPromise = null;
+async function ensureWasmReady() {
+  if (!wasmReadyPromise) {
+    wasmReadyPromise = Promise.resolve()
+      .then(() => init())
+      .catch((err) => {
+        wasmReadyPromise = null;
+        throw err;
+      });
+  }
+  return wasmReadyPromise;
+}
+
 /* Optional flat-assembly capture input. The ordinary CATProduct path remains
    unchanged; this accepts a generated manifest whose CATPart meshes already
    use assembly-world coordinates (for legacy products with baked placement).
@@ -1124,12 +1137,18 @@ async function loadFlatAssemblyFromQuery() {
   }
   for (const record of manifest.instances) {
     if (typeof record?.mesh_url === "string" && Number.isSafeInteger(record.mesh_offset)) {
-      const packUrl = new URL(record.mesh_url, manifestUrl).href;
-      meshPackConsumers.set(packUrl, (meshPackConsumers.get(packUrl) || 0) + 1);
+      const packUrl = new URL(record.mesh_url, manifestUrl);
+      if (packUrl.origin !== manifestUrl.origin) {
+        throw new Error(`flat assembly mesh must be same-origin: ${record.part_number}`);
+      }
+      meshPackConsumers.set(packUrl.href, (meshPackConsumers.get(packUrl.href) || 0) + 1);
     }
   }
   const meshPackBuffers = new Map();
-  async function readMeshPack(meshUrl) {
+  function startMeshPack(meshUrl) {
+    if (meshUrl.origin !== manifestUrl.origin) {
+      throw new Error(`flat assembly mesh must be same-origin: ${meshUrl.href}`);
+    }
     let entry = meshPackBuffers.get(meshUrl.href);
     if (!entry) {
       const promise = (async () => {
@@ -1151,13 +1170,22 @@ async function loadFlatAssemblyFromQuery() {
         }
         return compressed;
       })();
+      // Prevent unhandled rejections if a prefetched pack fails before
+      // AssemblyScene.loadAssembly awaits its parts.
+      promise.catch(() => {});
       entry = { promise, remaining: meshPackConsumers.get(meshUrl.href) || 0 };
       meshPackBuffers.set(meshUrl.href, entry);
     }
-    const buffer = await entry.promise;
-    entry.remaining -= 1;
-    if (entry.remaining <= 0) meshPackBuffers.delete(meshUrl.href);
-    return buffer;
+    return entry;
+  }
+  async function readMeshPack(meshUrl) {
+    const entry = startMeshPack(meshUrl);
+    try {
+      return await entry.promise;
+    } finally {
+      entry.remaining -= 1;
+      if (entry.remaining <= 0) meshPackBuffers.delete(meshUrl.href);
+    }
   }
 
   const entries = new Map();
@@ -1273,6 +1301,7 @@ async function loadFlatAssemblyFromQuery() {
     showEdges = false;
   }
 
+<<<<<<< HEAD
   let counts;
   try {
     counts = await assemblyScene.loadAssembly(manifest, catalog, {
@@ -1287,6 +1316,24 @@ async function loadFlatAssemblyFromQuery() {
   } finally {
     meshPackBuffers.clear();
   }
+=======
+  for (const packHref of meshPackConsumers.keys()) {
+    startMeshPack(new URL(packHref));
+  }
+  if (manifest.instances.some((record) => typeof record?.source_url === "string")) {
+    await ensureWasmReady();
+  }
+
+  const counts = await assemblyScene.loadAssembly(manifest, catalog, {
+    decodeExport: decode_export,
+    orbit,
+    autoFrame: true,
+    onProgress: ({ completed, total }) => {
+      const percent = Math.floor((completed / total) * 100);
+      setStatus(`Loading S42 mesh preview: ${completed}/${total} parts (${percent}%)…`);
+    },
+  });
+>>>>>>> origin/stitch/lazy-wasm-prefetch-meshpacks-jm0-6da04354-ccfd-4a71-95d6-b87c33a5925a
   if (
     counts.totalInstances !== manifest.instances.length ||
     counts.uniqueGeometries !== manifest.instances.length ||
@@ -1437,6 +1484,17 @@ async function loadFile(file) {
   publishState();
   setExport(null);
   setStatus(`decoding ${file.name} (${file.size.toLocaleString("en")} B)…`);
+  try {
+    await ensureWasmReady();
+  } catch (err) {
+    els.canvas.hidden = true;
+    viewerState.status = "failed";
+    viewerState.error = { error_class: "viewer-init", detail: String(err) };
+    showError("viewer-init", String(err));
+    setStatus("the viewer failed to initialise");
+    publishState();
+    return;
+  }
   const bytes = new Uint8Array(await file.arrayBuffer());
   let summary = null;
   let decoded = null;
@@ -1634,6 +1692,7 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
   viewerState.fileName = rootProduct.name;
   setStatus(`decoding product ${rootProduct.name}…`);
 
+  await ensureWasmReady();
   const bytes = await rootProduct.getBytes();
   const doc = decode_product_structure(bytes);
 
@@ -1761,6 +1820,7 @@ async function loadS42MeshCollection(catalog) {
     },
   };
 
+  await ensureWasmReady();
   const counts = await assemblyScene.loadAssembly(manifest, meshCatalog, {
     decodeExport: decode_export,
     orbit,
@@ -1992,67 +2052,67 @@ els.bodiesList.addEventListener("click", (ev) => {
   }
 });
 
-/* ---- boot: the wasm module initialises before the first decode ---- */
+/* ---- boot: the wasm module initialises on demand before the first decode ---- */
 
-init()
-  .then(async () => {
-    els.s42FolderButton.disabled = false;
-    setStatus("Drop a .CATPart, .CATProduct, or .zip — runs fully in your browser.");
-    resize();
-    try {
-      if (await loadFlatAssemblyFromQuery()) {
-        shareSource = { flatAssembly: new URLSearchParams(location.search).get("flatAssembly") };
-      }
-    } catch (err) {
-      clearScene();
-      els.canvas.hidden = true;
-      document.getElementById("flat-capture-style")?.remove();
-      document.getElementById("capture-title")?.remove();
-      setUIMode("part");
-      els.drop.classList.remove("compact");
-      viewerState.status = "failed";
-      viewerState.fileName = null;
-      viewerState.error = { error_class: "flat-assembly-error", detail: String(err) };
-      showError(viewerState.error.error_class, viewerState.error.detail);
-      setStatus("Failed to load flat assembly");
-      publishState();
+// Sample parts: small synthetic files from tests/fixtures_gen.py, for a
+// visitor with no CATIA file at hand. Same path as a dropped file.
+// Stored as .sample so no .CATPart file sits in the repository (the
+// corpus rule); the viewer gets it under its CATIA name.
+const loadSample = async (file) => {
+  const url = new URL(`samples/${file}`, import.meta.url);
+  const response = await fetch(url);
+  if (!response.ok) {
+    setStatus(`sample fetch failed: ${response.status}`);
+    return;
+  }
+  const name = file.replace(/\.sample$/, ".CATPart");
+  await handleUploadedInputs([new File([await response.arrayBuffer()], name)]);
+  if (viewerState.status === "loaded") shareSource = { sample: file };
+};
+
+els.s42FolderButton.disabled = false;
+document.querySelectorAll("button[data-sample]").forEach((btn) => {
+  btn.disabled = false;
+  btn.addEventListener("click", () => loadSample(btn.dataset.sample.replace(/^samples\//, "")));
+});
+setStatus("Drop a .CATPart, .CATProduct, or .zip — runs fully in your browser.");
+resize();
+
+(async () => {
+  try {
+    if (await loadFlatAssemblyFromQuery()) {
+      shareSource = { flatAssembly: new URLSearchParams(location.search).get("flatAssembly") };
     }
-    // Sample parts: small synthetic files from tests/fixtures_gen.py, for a
-    // visitor with no CATIA file at hand. Same path as a dropped file.
-    // Stored as .sample so no .CATPart file sits in the repository (the
-    // corpus rule); the viewer gets it under its CATIA name.
-    const loadSample = async (file) => {
-      const url = new URL(`samples/${file}`, import.meta.url);
-      const response = await fetch(url);
-      if (!response.ok) {
-        setStatus(`sample fetch failed: ${response.status}`);
-        return;
-      }
-      const name = file.replace(/\.sample$/, ".CATPart");
-      await handleUploadedInputs([new File([await response.arrayBuffer()], name)]);
-      if (viewerState.status === "loaded") shareSource = { sample: file };
-    };
-    document.querySelectorAll("button[data-sample]").forEach((btn) => {
-      btn.disabled = false;
-      btn.addEventListener("click", () => loadSample(btn.dataset.sample.replace(/^samples\//, "")));
-    });
-    // ?sample=box.sample (the gallery's "Open this file in the viewer").
-    const askedSample = new URLSearchParams(location.search).get("sample");
-    if (askedSample && /^[a-z0-9-]+\.sample$/.test(askedSample)) await loadSample(askedSample);
-    // Files dropped on the home page arrive through this browser's own storage
-    // (../handoff.js): nothing is uploaded, and they are deleted as they are read.
-    if (new URLSearchParams(location.search).has("from-home") && window.CardisHandoff) {
-      const handed = await window.CardisHandoff.take();
-      if (handed.length > 0) await handleUploadedInputs(handed);
-    }
-    applySharedView();
-  })
-  .catch((err) => {
-    setStatus("the viewer failed to initialise");
-    showError("viewer-init", String(err));
+  } catch (err) {
+    clearScene();
+    els.canvas.hidden = true;
+    document.getElementById("flat-capture-style")?.remove();
+    document.getElementById("capture-title")?.remove();
+    setUIMode("part");
+    els.drop.classList.remove("compact");
     viewerState.status = "failed";
+    viewerState.fileName = null;
+    viewerState.error = { error_class: "flat-assembly-error", detail: String(err) };
+    showError(viewerState.error.error_class, viewerState.error.detail);
+    setStatus("Failed to load flat assembly");
     publishState();
-  });
+  }
+  // ?sample=box.sample (the gallery's "Open this file in the viewer").
+  const askedSample = new URLSearchParams(location.search).get("sample");
+  if (askedSample && /^[a-z0-9-]+\.sample$/.test(askedSample)) await loadSample(askedSample);
+  // Files dropped on the home page arrive through this browser's own storage
+  // (../handoff.js): nothing is uploaded, and they are deleted as they are read.
+  if (new URLSearchParams(location.search).has("from-home") && window.CardisHandoff) {
+    const handed = await window.CardisHandoff.take();
+    if (handed.length > 0) await handleUploadedInputs(handed);
+  }
+  applySharedView();
+})().catch((err) => {
+  setStatus("the viewer failed to initialise");
+  showError("viewer-init", String(err));
+  viewerState.status = "failed";
+  publishState();
+});
 resize();
 publishState();
 

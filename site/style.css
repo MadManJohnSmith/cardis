@@ -250,13 +250,8 @@ table.road th, table.road td { padding: 11px 12px; border-bottom: 1px solid var(
 .toc-wrap { align-self: start; }
 .toc { font-size: 14px; }
 @media (min-width: 980px) { .toc-wrap { position: sticky; top: 80px; max-height: calc(100vh - 100px); overflow: auto; } }
-<<<<<<< HEAD
 .toc h2, .toc h3 { font-family: var(--sans); font-size: 13px; color: var(--ink-faint); font-weight: 600; margin-bottom: 8px; }
-.toc a { display: block; padding: 6px 10px; border-left: 2px solid var(--card-edge); color: var(--ink-dim); }
-=======
-.toc h4 { font-size: 13px; color: var(--ink-faint); font-weight: 600; margin-bottom: 8px; }
 .toc a { display: block; padding: 6px 10px; border-left: 2px solid var(--card-edge); color: var(--ink-dim); text-decoration: none; }
->>>>>>> origin/stitch/restore-inline-link-underlines-jm0-6cbdfd0f-879b-4122-98d5-680358ddb1a9
 .toc a:hover { color: var(--ink); border-left-color: var(--accent); text-decoration: none; }
 .toc .group + .group { margin-top: 20px; }
 .toc a.active { color: var(--ink); font-weight: 600; border-left-color: var(--accent); }
