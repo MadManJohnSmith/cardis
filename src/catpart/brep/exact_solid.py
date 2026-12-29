@@ -4456,20 +4456,19 @@ def extract_closed_components(
                 ExcludedComponent(component_id, reason, detail, len(indices))
             )
             continue
-        group_indices = sorted({records[index].group for index in indices})
+        by_group: dict[int, list[tuple[int, int, int]]] = defaultdict(list)
+        for index in indices:
+            record = records[index]
+            by_group[record.group].append(record.corners)
         faces: list[ShellFaceGroup] = []
-        for group_index in group_indices:
+        for group_index in sorted(by_group):
             group = groups[group_index]
             faces.append(
                 ShellFaceGroup(
                     group=group_index,
                     face_id=int(group.face_id),
                     provenance=str(group.provenance),
-                    triangles=tuple(
-                        records[index].corners
-                        for index in indices
-                        if records[index].group == group_index
-                    ),
+                    triangles=tuple(by_group[group_index]),
                     stored_normal=(
                         tuple(group.stored_normal) if group.stored_normal else None
                     ),
