@@ -98,10 +98,13 @@ echo "check: pkg sync (port/pkg vs site/viewer/pkg)"
 cd "$ROOT"
 diff -q -r port/pkg site/viewer/pkg || {
   echo "check: FAIL — port/pkg and site/viewer/pkg have diverged." >&2
-  echo "        Rebuild with wasm-pack and refresh BOTH copies together," >&2
-  echo "        or neither." >&2
+  echo "        Rebuild with scripts/rebuild_wasm.sh to refresh BOTH copies together." >&2
   exit 1
 }
+echo "check: WASM freshness (source digest, pkg sync, JS/TS bindings)"
+"$PY" scripts/check_wasm_freshness.py --check-dir port/target/wasm-pack-check
+echo "check: synthetic Python / Native Rust / WASM geometry parity"
+GEOMETRY_PARITY_REQUIRE=1 "$PY" -m pytest -v tests/test_geometry_parity.py
 
 # Phase 6 retro (candidate 1): wire Node.js frontend tests.
 if command -v node >/dev/null 2>&1; then

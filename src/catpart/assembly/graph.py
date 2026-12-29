@@ -140,7 +140,7 @@ class AssemblyGraph:
     document: dict[str, Any]
 
     @classmethod
-    def from_dict(cls, document: dict[str, Any], *, check: bool = True) -> "AssemblyGraph":
+    def from_dict(cls, document: dict[str, Any], *, check: bool = True) -> AssemblyGraph:
         """Wrap ``document``, validating it against the committed schema."""
         if check:
             validate_assembly_graph(document)
@@ -986,10 +986,6 @@ def _constraint_map(graph: AssemblyGraph) -> dict[tuple[str, str, int], dict]:
         (c["product"], c["name"], c["occurrence"]): c
         for c in graph.constraints
     }
-
-
-def _pose_record(transform: list[float]) -> str:
-    return "[" + ", ".join(f"{v:.9g}" for v in transform) + "]"
 
 
 def diff_graphs(a: AssemblyGraph, b: AssemblyGraph) -> dict:

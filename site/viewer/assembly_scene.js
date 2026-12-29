@@ -15,6 +15,7 @@
 */
 
 import * as THREE from "./three.module.min.js";
+import { computeGeometryMetrics } from "./geometry_metrics.js";
 
 // --- Classification Status Constants (Spec §3.2 & §6.2) -----------------------
 
@@ -324,7 +325,7 @@ export class GeometryPool {
    * @param {THREE.Material} [entry.material]
    * @returns {this}
    */
-  set(partNumber, { geometry, curves = null, summary = null, material = null }) {
+  set(partNumber, { geometry, curves = null, summary = null, material = null, metrics = null }) {
     if (!geometry) {
       throw new Error(`Cannot register null geometry for PartNumber "${partNumber}"`);
     }
@@ -338,11 +339,69 @@ export class GeometryPool {
       curves,
       summary,
       material,
+      metrics,
+      metricsPromise: null,
       canonicalName: norm,
     };
     this.entries.set(norm, item);
     this.caseIndex.set(norm.toLowerCase(), norm);
     return this;
+  }
+
+  /**
+   * Returns cached geometric metrics for a part if already computed.
+   *
+   * @param {string} partNumber
+   * @returns {Object|null}
+   */
+  getMetrics(partNumber) {
+    const entry = this.get(partNumber);
+    return entry ? entry.metrics || null : null;
+  }
+
+  /**
+   * Computes and caches geometric metrics once per unique part in the pool.
+   * Repeated instances referencing the same PartNumber share the cached result
+   * and deduplicate concurrent in-flight computations.
+   *
+   * @param {string} partNumber
+   * @param {Object} [opts={}]
+   * @returns {Promise<Object|null>}
+   */
+  async computeMetrics(partNumber, opts = {}) {
+    const entry = this.get(partNumber);
+    if (!entry || !entry.geometry) return null;
+    if (entry.metrics) return entry.metrics;
+    if (entry.metricsPromise) return entry.metricsPromise;
+
+    const posAttr = entry.geometry.getAttribute("position");
+    const indexAttr = entry.geometry.getIndex();
+    if (!posAttr || !posAttr.array) return null;
+
+    const meshMeta = entry.summary && entry.summary.mesh ? entry.summary.mesh : null;
+    const manifold = meshMeta ? meshMeta.manifold : undefined;
+    const closed = meshMeta ? meshMeta.closed : undefined;
+
+    entry.metricsPromise = computeGeometryMetrics(
+      posAttr.array,
+      indexAttr ? indexAttr.array : null,
+      {
+        ...opts,
+        manifold,
+        closed,
+      },
+    )
+      .then((result) => {
+        entry.metrics = result;
+        entry.metricsPromise = null;
+        return result;
+      })
+      .catch((err) => {
+        entry.metricsPromise = null;
+        throw err;
+      });
+
+    return entry.metricsPromise;
   }
 
   /**
@@ -708,14 +767,38 @@ export class AssemblyScene {
    * @param {THREE.Material|null} [material=null]
    * @returns {this}
    */
-  registerGeometry(partNumber, geometry, curves = null, summary = null, material = null) {
+  registerGeometry(partNumber, geometry, curves = null, summary = null, material = null, metrics = null) {
     this.geometryPool.set(partNumber, {
       geometry,
       curves,
       summary,
       material: material || this.defaultMaterial,
+      metrics,
     });
     return this;
+  }
+
+  /**
+   * Returns cached geometric metrics for a part number if already computed.
+   *
+   * @param {string} partNumber
+   * @returns {Object|null}
+   */
+  getPartMetrics(partNumber) {
+    if (!partNumber) return null;
+    return this.geometryPool.getMetrics(partNumber);
+  }
+
+  /**
+   * Computes (once per unique part) and caches geometric metrics in GeometryPool.
+   *
+   * @param {string} partNumber
+   * @param {Object} [opts={}]
+   * @returns {Promise<Object|null>}
+   */
+  ensurePartMetrics(partNumber, opts = {}) {
+    if (!partNumber) return Promise.resolve(null);
+    return this.geometryPool.computeMetrics(partNumber, opts);
   }
 
   /**

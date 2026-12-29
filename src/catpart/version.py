@@ -115,7 +115,7 @@ def detect_version_with_window(data: mmap.mmap | bytes) -> tuple[str, Window]:
     # hierarchy, leftmost anchored token wins.
     for name, window in (("8k", PRIMARY_WINDOW), ("64k", FALLBACK_WINDOW)):
         for _, release in prer15_candidates(data[:window]):
-            return "V5R%d" % release, name
+            return f"V5R{release}", name
     return UNKNOWN, "unknown"
 
 
