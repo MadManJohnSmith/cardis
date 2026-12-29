@@ -89,7 +89,9 @@ def _components(vertices: Sequence[Sequence[float]], groups):
             edge_uses[(min(start, end), max(start, end))].append(
                 (triangle_index, 1 if start < end else -1)
             )
-    disjoint = es._DisjointSet(len(records))
+    from catpart.geometry.mesh import DisjointSet, signed_volume
+
+    disjoint = DisjointSet(len(records))
     for uses in edge_uses.values():
         first = uses[0][0]
         for triangle_index, _sign in uses[1:]:
@@ -111,7 +113,7 @@ def _components(vertices: Sequence[Sequence[float]], groups):
         corners = [records[index][1] for index in indices]
         vertex_indices = sorted({corner for triangle in corners for corner in triangle})
         bbox_min, bbox_max = es._bbox(points, vertex_indices)
-        volume = es._signed_volume(points, corners)
+        volume = signed_volume(points, corners)
         coords = frozenset(
             tuple(round(float(value), 6) for value in points[corner])
             for triangle in corners for corner in triangle

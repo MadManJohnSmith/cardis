@@ -10,7 +10,7 @@ test("a complete export shows no badge", () => {
   assert.deepEqual(qualityBadges(null), []);
 });
 
-test("declined records and dup-pin welds are both named", () => {
+test("declined records and estimated seams are both named in plain language", () => {
   const badges = qualityBadges({
     status: "partial+inferred",
     declined: { "primary-loop-manifold-skip": 71, "route-records-refused": 2 },
@@ -21,20 +21,25 @@ test("declined records and dup-pin welds are both named", () => {
   });
   assert.equal(badges.length, 2);
   assert.equal(badges[0].kind, "partial");
-  assert.equal(badges[0].text, "Partial mesh · 73 records declined");
-  assert.match(badges[0].title, /primary-loop-manifold-skip/);
-  assert.equal(badges[1].text, "Inferred welds (dup-pin) · 58,205 loops");
+  assert.equal(badges[0].text, "Partial mesh · 73 skipped");
+  assert.ok(!badges[0].title.includes("primary-loop-manifold-skip"));
+  assert.equal(badges[1].text, "Estimated seams · 58,205 loops");
+  assert.ok(!badges[1].text.includes("dup-pin"));
+  assert.ok(!badges[1].title.includes("dup-pin"));
 });
 
-test("inferred grids and untrimmed surfaces are labelled", () => {
+test("estimated surface grids and untrimmed curved surfaces are labelled", () => {
   const badges = qualityBadges({ status: "inferred", declined: {}, declined_total: 0, dup_pin_loops: 0, inferred_grid_meshes: 2, untrimmed_bspline_surfaces: 4 });
   assert.deepEqual(badges.map((b) => b.text), [
-    "Inferred grid connectivity · 2 grids",
-    "Untrimmed B-spline surfaces · 4",
+    "Estimated surface grids · 2 grids",
+    "Untrimmed curved surfaces · 4",
   ]);
+  for (const b of badges) {
+    assert.ok(!/[a-z]+-[a-z]+-[a-z]+/.test(b.title), `tooltip must not expose hyphenated internal codes: ${b.title}`);
+  }
 });
 
-test("dup-pin welds alone (nothing declined) still show a badge", () => {
+test("estimated seams alone (nothing skipped) still show a badge", () => {
   const badges = qualityBadges({ status: "inferred", declined: {}, declined_total: 0, dup_pin_loops: 2, inferred_grid_meshes: 0, untrimmed_bspline_surfaces: 0 });
-  assert.deepEqual(badges.map((b) => [b.kind, b.text]), [["inferred", "Inferred welds (dup-pin) · 2 loops"]]);
+  assert.deepEqual(badges.map((b) => [b.kind, b.text]), [["inferred", "Estimated seams · 2 loops"]]);
 });

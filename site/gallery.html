@@ -31,7 +31,7 @@
 <nav class="top" aria-label="Site"><div class="in"><a class="logo" href="index.html"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="28" stroke="#ff5a36" stroke-width="4.5"/><circle cx="32" cy="32" r="20.5" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="2.4 3.2"/><path d="M32 15.5 46.3 23.75 32 32 17.7 23.75Z" fill="#ff5a36"/><path d="M17.7 23.75 32 32v16.5l-14.3-8.25Z" fill="currentColor"/><path d="M32 32 46.3 23.75v16.5L32 48.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M32 40.25 46.3 32M39.15 27.9v16.5M32 32l7.15 4.12M39.15 27.9 46.3 32M32 40.25l7.15 4.13M39.15 36.02l7.15 4.13" stroke="currentColor" stroke-width="1.2"/></svg>CARDIS</a><div class="links"><a href="viewer/viewer.html">Viewer</a><a href="results.html">Results</a><a href="docs.html">Docs</a><a class="active" aria-current="page" href="gallery.html">Gallery</a><a href="evidence.html">Evidence</a><a href="grind.html">Progress</a><a class="gh" href="https://github.com/MadManJohnSmith/cardis">GitHub</a><a class="lang" hreflang="es" lang="es" href="es/index.html">Español</a></div><button class="theme" type="button" hidden aria-label="Switch between light and dark" title="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg></button></div></nav>
 <!-- /chrome:nav -->
 
-<div class="page"><div class="wrap" id="main">
+<div class="page"><main class="wrap" id="main" tabindex="-1">
 
   <header class="page-head">
     <h1>Export gallery</h1>
@@ -43,9 +43,15 @@
 
   <div class="mesh-layout">
     <div class="mesh-stage">
-      <canvas id="stage" tabindex="0" role="img" aria-label="3D view of 3D model. Use arrow keys to rotate, plus or minus to zoom, 0 or Home to reset view, Space to pause or resume rotation."></canvas>
+      <canvas id="stage" role="img" tabindex="0" aria-label="Interactive 3D mesh preview"></canvas>
       <div id="gallery-hud" class="gallery-hud"></div>
-      <div class="mesh-hint" id="mesh-hint">drag or arrows to turn · scroll or +/- to zoom · 0 to reset · Space to pause</div>
+      <div class="mesh-hint" id="mesh-hint">
+        <span>Drag to turn · Scroll to zoom · Arrow keys to orbit</span>
+        <span class="mesh-actions">
+          <button id="toggle-rotation" type="button" aria-pressed="false">Pause rotation</button>
+          <button id="reset-view" type="button">Reset view</button>
+        </span>
+      </div>
     </div>
     <div class="mesh-side">
       <div class="mesh-pick" id="mesh-pick"></div>
@@ -57,17 +63,19 @@
     <h2>What the file details look like</h2>
     <p class="lede">Before any 3D, <code>cardis-inspect</code> reads what a file says about itself: its header,
     the list of what it contains, and when and with which CATIA version it was saved. Below is its full output,
-    unedited, for the "Large point list" test file.</p>
+    unedited, for the "Large point list" sample (<code>big-grid-demo.CATPart</code>).</p>
     <div class="mesh-inspect">
-      <pre id="inspect-json">…</pre>
+      <pre id="inspect-json" tabindex="0" role="region" aria-label="Sample cardis-inspect JSON output">…</pre>
     </div>
   </div>
 
+</main>
+
   <!-- chrome:footer -->
-<footer><div class="cols"><div><h4>Use it</h4><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><h4>Results</h4><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><h4>Docs</h4><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><h4>Project</h4><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/COMMERCIAL.md">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
+<footer><div class="cols"><div><p class="foot-head">Use it</p><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><p class="foot-head">Results</p><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><p class="foot-head">Docs</p><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><p class="foot-head">Project</p><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/COMMERCIAL.md">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
 <!-- /chrome:footer -->
 
-</div></div>
+</div>
 
 <script src="gallery-data.js"></script>
 <script>
@@ -84,89 +92,30 @@ window.GALLERY_PLAIN = {
 <script>
 window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256,"header_dword12":7534,"ff8_at_16_24":true,"header_dword16":null,"header_dword20":null,"file_size":7790,"detected_version":"V5R21SP0HF0","kind":"part","document_name":"big-grid-demo.CATPart","containers":[{"name":"CATPrtCont","parent_name":"CATProdCont","table_id":196609,"index":1,"stream_id":1,"weight":11,"guid":"00000000000000000000000000001ae0"},{"name":"CATFeatCont","parent_name":"CATPrtCont","table_id":196609,"index":2,"stream_id":6,"weight":11,"guid":"00000000000000000000000000001ae1"},{"name":"CGMGeom","parent_name":"CATContainer","table_id":196609,"index":3,"stream_id":11,"weight":11,"guid":"00000000000000000000000000001ae2"}],"trailer":{"a":1,"registration_offset":7713,"c":231,"d":231,"e":0,"f":0,"tail_region_length":7534,"registration":{"tag":"N","company":"DASSAULT-SYSTEMES","product":"CATIA","code":"041803"}}};
 </script>
-<script type="module">
-import { attachViewportControls, prefersReducedMotion } from "./viewport_controls.js";
-
+<script>
 (function () {
   var DATA = window.GALLERY_DATA || { meshes: [] };
   var pick = document.getElementById("mesh-pick");
   var meta = document.getElementById("mesh-meta");
   var canvas = document.getElementById("stage");
-  var hudContainer = document.getElementById("gallery-hud");
+  var toggleBtn = document.getElementById("toggle-rotation");
+  var resetBtn = document.getElementById("reset-view");
   var ctx = canvas.getContext("2d");
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
+  var raf = 0;
+  var visible = true;
+  var externalKeys = false;
+  var syncListeners = [];
+  var DEFAULT_YAW = 0.7;
+  var DEFAULT_PITCH = 0.45;
+  var DEFAULT_ZOOM = 1;
 
-  var reducedMotion = prefersReducedMotion();
-  var userPaused = false;
-  var rafId = null;
-  var state = { yaw: 0.7, pitch: 0.45, zoom: 1, mesh: null, dragging: false, lx: 0, ly: 0, auto: !reducedMotion };
+  var state = { yaw: DEFAULT_YAW, pitch: DEFAULT_PITCH, zoom: DEFAULT_ZOOM, mesh: null, title: "", dragging: false, lx: 0, ly: 0, auto: !(reduce && reduce.matches) };
 
-  function requestDraw() {
-    if (rafId !== null) return;
-    rafId = requestAnimationFrame(frame);
+  var ins = document.getElementById("inspect-json");
+  if (ins && window.INSPECT_SAMPLE) {
+    ins.textContent = JSON.stringify(window.INSPECT_SAMPLE, null, 2);
   }
-
-  function cancelPendingDraw() {
-    if (rafId !== null) {
-      cancelAnimationFrame(rafId);
-      rafId = null;
-    }
-  }
-
-  function frame() {
-    rafId = null;
-    draw();
-    if (state.auto) {
-      requestDraw();
-    }
-  }
-
-  var viewportControls = attachViewportControls({
-    canvas: canvas,
-    hudContainer: hudContainer,
-    supportsAutoRotate: true,
-    isAutoRotating: function () { return state.auto; },
-    orbitBy: function (dAz, dEl) {
-      state.yaw += dAz;
-      state.pitch = Math.max(-1.4, Math.min(1.4, state.pitch + dEl));
-      if (state.auto) {
-        state.auto = false;
-        userPaused = true;
-        viewportControls.setAutoRotateState(false);
-      }
-      requestDraw();
-    },
-    zoomBy: function (factor) {
-      if (!Number.isFinite(factor) || factor <= 0) return;
-      state.zoom = Math.max(0.3, Math.min(6, state.zoom / factor));
-      if (state.auto) {
-        state.auto = false;
-        userPaused = true;
-        viewportControls.setAutoRotateState(false);
-      }
-      requestDraw();
-    },
-    resetView: function () {
-      state.yaw = 0.7;
-      state.pitch = 0.45;
-      state.zoom = 1;
-      requestDraw();
-    },
-    toggleAutoRotate: function () {
-      state.auto = !state.auto;
-      userPaused = !state.auto;
-      if (state.auto) requestDraw();
-      else cancelPendingDraw();
-      return state.auto;
-    },
-    onReducedMotionChange: function (matches) {
-      reducedMotion = matches;
-      if (matches && state.auto) {
-        state.auto = false;
-        cancelPendingDraw();
-        viewportControls.setAutoRotateState(false);
-      }
-    },
-  });
 
   pick.innerHTML = DATA.meshes.map(function (m, i) {
     var plain = (window.GALLERY_PLAIN || {})[m.label];
@@ -175,30 +124,143 @@ import { attachViewportControls, prefersReducedMotion } from "./viewport_control
 
   function fmt(n) { return n.toLocaleString("en-US"); }
 
+  function fmtNum(n) {
+    var r = Math.round(n * 1000) / 1000;
+    return r === 0 ? "0" : String(r);
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function isVec3(v) {
+    return Array.isArray(v) && v.length === 3 &&
+      typeof v[0] === "number" && isFinite(v[0]) &&
+      typeof v[1] === "number" && isFinite(v[1]) &&
+      typeof v[2] === "number" && isFinite(v[2]);
+  }
+
+  function computeBounds(mesh) {
+    if (!mesh || !mesh.vertices || !mesh.vertices.length) return null;
+    var lo = [Infinity, Infinity, Infinity];
+    var hi = [-Infinity, -Infinity, -Infinity];
+    for (var i = 0; i < mesh.vertices.length; i++) {
+      var v = mesh.vertices[i];
+      for (var k = 0; k < 3; k++) {
+        if (v[k] < lo[k]) lo[k] = v[k];
+        if (v[k] > hi[k]) hi[k] = v[k];
+      }
+    }
+    return { min: lo, max: hi };
+  }
+
+  function resolveBounds(mesh, summary) {
+    if (summary && summary.bounding_box && isVec3(summary.bounding_box.min) && isVec3(summary.bounding_box.max)) {
+      return { min: summary.bounding_box.min, max: summary.bounding_box.max };
+    }
+    return computeBounds(mesh);
+  }
+
+  function formatWarnings(summary) {
+    if (!summary || !Object.keys(summary).length) return "Not recorded";
+    if (!Array.isArray(summary.warnings) || !summary.warnings.length) return "None";
+    return summary.warnings.map(function (w) {
+      return (w && (w.detail || w.class)) ? String(w.detail || w.class) : String(w);
+    }).join("; ");
+  }
+
+  var CHEVRON = '<svg class="mesh-chevron" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" clip-rule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z"/></svg>';
+
+  function syncToggle() {
+    if (!toggleBtn) return;
+    toggleBtn.textContent = state.auto ? "Pause rotation" : "Play rotation";
+    toggleBtn.setAttribute("aria-pressed", String(!state.auto));
+  }
+
+  function startLoop() {
+    if (!raf && state.auto && visible) raf = requestAnimationFrame(tick);
+  }
+
+  function stopLoop() {
+    if (raf) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    }
+  }
+
+  function notifySync() {
+    for (var i = 0; i < syncListeners.length; i++) syncListeners[i]();
+  }
+
+  function setAuto(on) {
+    state.auto = Boolean(on);
+    syncToggle();
+    if (state.auto && visible) {
+      render();
+      startLoop();
+    } else {
+      stopLoop();
+      render();
+    }
+    notifySync();
+  }
+
+  function resetView() {
+    state.yaw = DEFAULT_YAW;
+    state.pitch = DEFAULT_PITCH;
+    state.zoom = DEFAULT_ZOOM;
+    render();
+  }
+
   function select(i) {
     state.mesh = DATA.meshes[i];
-    state.yaw = 0.7; state.pitch = 0.45; state.zoom = 1;
-    state.auto = !userPaused && !reducedMotion;
-    viewportControls.setAutoRotateState(state.auto);
+    state.yaw = DEFAULT_YAW; state.pitch = DEFAULT_PITCH; state.zoom = DEFAULT_ZOOM;
     pick.querySelectorAll("button").forEach(function (b, k) {
       b.classList.toggle("active", k === i);
     });
     var s = state.mesh.summary || {};
-    var warn = (s.warnings || []).map(function (w) { return w.class; }).join(", ") || "none";
+    var hasSummary = Object.keys(s).length > 0;
+    var verts = s.vertex_count || state.mesh.vertices.length;
+    var tris = s.triangle_count || state.mesh.triangles.length;
+    var bounds = resolveBounds(state.mesh, s);
+    var dimsText = bounds
+      ? fmtNum(bounds.max[0] - bounds.min[0]) + " × " + fmtNum(bounds.max[1] - bounds.min[1]) + " × " + fmtNum(bounds.max[2] - bounds.min[2])
+      : "Not available";
+    var boundsHtml = bounds
+      ? '<span class="mesh-axis">X ' + escapeHtml(fmtNum(bounds.min[0]) + ".." + fmtNum(bounds.max[0])) + "</span> · " +
+        '<span class="mesh-axis">Y ' + escapeHtml(fmtNum(bounds.min[1]) + ".." + fmtNum(bounds.max[1])) + "</span> · " +
+        '<span class="mesh-axis">Z ' + escapeHtml(fmtNum(bounds.min[2]) + ".." + fmtNum(bounds.max[2])) + "</span>"
+      : "Not available";
+    var warnText = formatWarnings(s);
     var plain = (window.GALLERY_PLAIN || {})[state.mesh.label];
-    viewportControls.setModelName(plain ? plain[0] : state.mesh.source);
+    var title = plain ? plain[0] : state.mesh.source;
+    state.title = title;
+    canvas.setAttribute(
+      "aria-label",
+      "3D mesh preview: " + title + " (" + fmt(verts) + " points, " + fmt(tris) + " triangles). Use arrow keys to orbit, plus or minus to zoom, Space to toggle rotation, and R to reset view."
+    );
+    var jsonBody = hasSummary
+      ? '<pre tabindex="0" role="region" aria-label="Mesh summary JSON">' + escapeHtml(JSON.stringify(s, null, 2)) + "</pre>"
+      : '<p class="mesh-empty">No export summary was recorded for this mesh.</p>';
     meta.innerHTML =
-      (plain ? "<p>" + plain[1] + "</p>" : "") +
-      (plain && plain[2] ? '<p><a class="btn" href="viewer/viewer.html?sample=' + plain[2] + '">Open this file in the viewer</a></p>' : "") +
-      '<div class="big">' + fmt(s.vertex_count || state.mesh.vertices.length) +
-      " points · " + fmt(s.triangle_count || state.mesh.triangles.length) + " triangles</div>" +
-      "<div>size (bounding box) " + JSON.stringify(s.bounding_box || "-") + "</div>" +
-      "<div>warnings: " + warn + "</div>" +
-      "<details><summary>Technical note</summary><div>" + state.mesh.source + ". " + state.mesh.note + "</div></details>" +
-      "<pre>" + JSON.stringify(s).replace(/</g, "&lt;") + "</pre>";
-    var ins = document.getElementById("inspect-json");
-    if (window.INSPECT_SAMPLE) ins.textContent = JSON.stringify(window.INSPECT_SAMPLE, null, 2);
-    requestDraw();
+      (plain ? "<p>" + escapeHtml(plain[1]) + "</p>" : "") +
+      (plain && plain[2] ? '<p><a class="btn" href="viewer/viewer.html?sample=' + encodeURIComponent(plain[2]) + '">Open this file in the viewer</a></p>' : "") +
+      '<div class="big">' + fmt(verts) +
+      " points · " + fmt(tris) + " triangles</div>" +
+      '<dl class="mesh-facts">' +
+        '<div><dt>Dimensions</dt><dd class="mono">' + escapeHtml(dimsText) + "</dd></div>" +
+        '<div><dt>Axis bounds</dt><dd class="mono">' + boundsHtml + "</dd></div>" +
+        '<div><dt>Warnings</dt><dd>' + escapeHtml(warnText) + "</dd></div>" +
+      "</dl>" +
+      '<div class="mesh-disclosures">' +
+        '<details class="mesh-disclosure"><summary><span>Technical note</span>' + CHEVRON + '</summary><div class="mesh-disclosure-body">' + escapeHtml(state.mesh.source + ". " + state.mesh.note) + "</div></details>" +
+        '<details class="mesh-disclosure"><summary><span>Export summary JSON</span>' + CHEVRON + '</summary><div class="mesh-disclosure-body">' + jsonBody + "</div></details>" +
+      "</div>";
+    setAuto(state.auto);
   }
 
   pick.addEventListener("click", function (e) {
@@ -206,13 +268,21 @@ import { attachViewportControls, prefersReducedMotion } from "./viewport_control
     if (b) select(+b.getAttribute("data-i"));
   });
 
+  if (toggleBtn) {
+    toggleBtn.addEventListener("click", function () {
+      setAuto(!state.auto);
+    });
+  }
+
+  if (resetBtn) {
+    resetBtn.addEventListener("click", function () {
+      resetView();
+    });
+  }
+
   canvas.addEventListener("pointerdown", function (e) {
     state.dragging = true; state.lx = e.clientX; state.ly = e.clientY;
-    if (state.auto) {
-      state.auto = false;
-      userPaused = true;
-      viewportControls.setAutoRotateState(false);
-    }
+    setAuto(false);
     canvas.setPointerCapture(e.pointerId);
   });
   canvas.addEventListener("pointermove", function (e) {
@@ -221,21 +291,64 @@ import { attachViewportControls, prefersReducedMotion } from "./viewport_control
     state.pitch += (e.clientY - state.ly) * 0.008;
     state.pitch = Math.max(-1.4, Math.min(1.4, state.pitch));
     state.lx = e.clientX; state.ly = e.clientY;
-    requestDraw();
+    render();
   });
-  canvas.addEventListener("pointerup", function () { state.dragging = false; });
-  canvas.addEventListener("pointercancel", function () { state.dragging = false; });
+  function stopDrag() { state.dragging = false; }
+  canvas.addEventListener("pointerup", stopDrag);
+  canvas.addEventListener("pointercancel", stopDrag);
+  canvas.addEventListener("lostpointercapture", stopDrag);
   canvas.addEventListener("wheel", function (e) {
     e.preventDefault();
     state.zoom *= e.deltaY > 0 ? 0.92 : 1.08;
     state.zoom = Math.max(0.3, Math.min(6, state.zoom));
-    if (state.auto) {
-      state.auto = false;
-      userPaused = true;
-      viewportControls.setAutoRotateState(false);
-    }
-    requestDraw();
+    setAuto(false);
   }, { passive: false });
+  canvas.addEventListener("keydown", function (e) {
+    if (externalKeys) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === " " || e.key === "Spacebar") {
+      e.preventDefault();
+      setAuto(!state.auto);
+      return;
+    }
+    if (e.key === "r" || e.key === "R") {
+      e.preventDefault();
+      resetView();
+      return;
+    }
+    var handled = true;
+    if (e.key === "ArrowLeft") state.yaw -= 0.12;
+    else if (e.key === "ArrowRight") state.yaw += 0.12;
+    else if (e.key === "ArrowUp") state.pitch = Math.max(-1.4, Math.min(1.4, state.pitch - 0.12));
+    else if (e.key === "ArrowDown") state.pitch = Math.max(-1.4, Math.min(1.4, state.pitch + 0.12));
+    else if (e.key === "+" || e.key === "=") state.zoom = Math.max(0.3, Math.min(6, state.zoom * 1.1));
+    else if (e.key === "-" || e.key === "_") state.zoom = Math.max(0.3, Math.min(6, state.zoom / 1.1));
+    else handled = false;
+    if (!handled) return;
+    e.preventDefault();
+    setAuto(false);
+  });
+
+  if (typeof IntersectionObserver !== "undefined") {
+    new IntersectionObserver(function (entries) {
+      visible = Boolean(entries[0] && entries[0].isIntersecting);
+      if (visible && state.auto) startLoop();
+      else stopLoop();
+    }).observe(canvas);
+  }
+
+  if (reduce && reduce.addEventListener) {
+    reduce.addEventListener("change", function (e) {
+      if (e.matches) setAuto(false);
+    });
+  }
+  var colorScheme = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)");
+  if (colorScheme && colorScheme.addEventListener) {
+    colorScheme.addEventListener("change", render);
+  }
+  if (document.addEventListener) {
+    document.addEventListener("cardis-theme", render);
+  }
 
   function resize() {
     var dpr = window.devicePixelRatio || 1;
@@ -243,7 +356,7 @@ import { attachViewportControls, prefersReducedMotion } from "./viewport_control
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    requestDraw();
+    render();
   }
   window.addEventListener("resize", resize);
 
@@ -258,12 +371,11 @@ import { attachViewportControls, prefersReducedMotion } from "./viewport_control
     return [x, y, z];
   }
 
-  function draw() {
+  function render() {
     var w = canvas.clientWidth, h = canvas.clientHeight || 460;
     ctx.clearRect(0, 0, w, h);
     var m = state.mesh;
     if (!m) return;
-    if (state.auto) state.yaw += 0.0035;
 
     var vs = m._proj || (m._proj = []);
     var bb = m._bounds || (m._bounds = (function () {
@@ -337,9 +449,69 @@ import { attachViewportControls, prefersReducedMotion } from "./viewport_control
     }
   }
 
+  function tick() {
+    raf = 0;
+    if (!state.auto || !visible) return;
+    state.yaw += 0.0035;
+    render();
+    raf = requestAnimationFrame(tick);
+  }
+
+  window.__cardisGallery = {
+    orbitBy: function (dAz, dEl) {
+      state.yaw += dAz;
+      state.pitch = Math.max(-1.4, Math.min(1.4, state.pitch + dEl));
+      setAuto(false);
+    },
+    zoomBy: function (factor) {
+      if (!Number.isFinite(factor) || factor <= 0) return;
+      state.zoom = Math.max(0.3, Math.min(6, state.zoom / factor));
+      setAuto(false);
+    },
+    resetView: resetView,
+    isAutoRotating: function () { return state.auto; },
+    toggleAutoRotate: function () { setAuto(!state.auto); return state.auto; },
+    getModelName: function () { return state.title || ""; },
+    setExternalKeys: function (v) { externalKeys = Boolean(v); },
+    onSync: function (fn) { syncListeners.push(fn); },
+  };
+
   resize();
   select(0);
 })();
+</script>
+<script type="module">
+import { attachViewportControls } from "./viewport_controls.js";
+
+const api = window.__cardisGallery;
+const canvas = document.getElementById("stage");
+const hudContainer = document.getElementById("gallery-hud");
+if (api && canvas && hudContainer) {
+  api.setExternalKeys(true);
+  const vc = attachViewportControls({
+    canvas,
+    hudContainer,
+    modelName: api.getModelName(),
+    supportsAutoRotate: true,
+    isAutoRotating: api.isAutoRotating,
+    orbitBy: api.orbitBy,
+    zoomBy: api.zoomBy,
+    resetView: api.resetView,
+    toggleAutoRotate: api.toggleAutoRotate,
+    onKeyDown(ev) {
+      if (ev.key === "r" || ev.key === "R") {
+        api.resetView();
+        return true;
+      }
+      return false;
+    },
+  });
+  api.onSync(() => {
+    vc.setAutoRotateState(api.isAutoRotating());
+    const name = api.getModelName();
+    if (name) vc.setModelName(name);
+  });
+}
 </script>
 </body>
 </html>
