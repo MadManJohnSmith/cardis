@@ -1,11 +1,23 @@
-# Publish the cardis package to PyPI (2026-12-21, CARDIS rename).
+# Publish the cardis package to PyPI and attach verified assets to GitHub
+# Releases (2026-12-21, CARDIS rename).
 #
 # PyPI trusted publishing: PyPI trusts this workflow by name, so no token
 # is stored anywhere. The owner registers it once on pypi.org (project
 # "cardis", owner MadManJohnSmith, repository cardis, workflow release.yml,
-# environment pypi). Runs only when started by hand or by a published
-# GitHub release. A version already on PyPI can never be replaced, so
-# check the version in pyproject.toml before starting it.
+# environment pypi). Runs only when started by hand (with dry_run=true by
+# default) or by a published GitHub release. A version already on PyPI can
+# never be replaced, so check the version in pyproject.toml before starting it.
+#
+# Three isolated jobs keep permissions least-privilege:
+# - verify: validates tag/ref, runs ruff and pytest, builds and checks sdist
+#   and wheel, runs the CATIA binary guard and clean-venv console script smoke
+#   tests, generates and self-verifies SHA256SUMS, and uploads artifacts.
+# - publish: on `release` events or `workflow_dispatch` with `dry_run=false`,
+#   downloads and verifies the artifacts, emits SLSA build provenance
+#   attestations, and publishes the distributions to PyPI via trusted publishing.
+# - publish-github-release: on `release` events only, downloads and verifies
+#   the artifacts and attaches the sdist, wheel, and SHA256SUMS to the
+#   published GitHub Release.
 
 name: Release to PyPI
 
@@ -108,9 +120,10 @@ jobs:
               subprocess.run([str(exe), "--help"], check=True, stdout=subprocess.DEVNULL)
           print(f"Verified all {len(scripts)} console scripts.")
           PY
-      - name: Generate SHA-256 checksums
+      - name: Generate and verify SHA-256 checksums
         run: |
           (cd dist && LC_ALL=C sha256sum -- *) > SHA256SUMS
+          (cd dist && sha256sum -c ../SHA256SUMS)
           cat SHA256SUMS
       - name: Upload SHA-256 checksums
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -123,6 +136,7 @@ jobs:
         with:
           name: release-dists
           path: dist/
+          if-no-files-found: error
 
   publish:
     name: publish to PyPI
@@ -143,9 +157,47 @@ jobs:
         with:
           name: release-dists
           path: dist/
+      - name: Download SHA-256 checksums
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sha256sums
+          path: .
+      - name: Verify SHA-256 checksums
+        run: (cd dist && sha256sum -c ../SHA256SUMS)
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: "dist/*"
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.whl
+            SHA256SUMS
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  publish-github-release:
+    name: attach assets to GitHub Release
+    needs: verify
+    if: ${{ github.event_name == 'release' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built distributions
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-dists
+          path: dist/
+      - name: Download SHA-256 checksums
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sha256sums
+          path: .
+      - name: Verify SHA-256 checksums
+        run: (cd dist && sha256sum -c ../SHA256SUMS)
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload --clobber --repo "$GITHUB_REPOSITORY" -- \
+            "$RELEASE_TAG" dist/*.tar.gz dist/*.whl SHA256SUMS
