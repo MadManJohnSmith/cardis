@@ -30,7 +30,7 @@ Run them from the repo root with the venv active (`python` is `.venv/bin/python`
 - R-EXPORT (L2 of one part): `catpart-export <file> -o /tmp/out.ply > /tmp/out.json`, then `jq .quality /tmp/out.json`.
 - R-EXACT (one part): `python scripts/triage/exact_step_emitter.py --part <file> --out-stp /tmp/p.stp --validate --json`.
 - R-EXACT-SLICE (Dev slice, Rules 1-3): `python scripts/triage/exact_step_corpus_run.py --manifest manifests/corpus-manifest.csv --corpus-root <root> --split dev --limit <n> --offset <k> --out-jsonl /tmp/x.jsonl --emitter exact_step_emitter:emit_exact_step --part-timeout-s 300`.
-- R-FIT (the owner's corpus machine only, never CI): `catpart-fitness --manifest manifests/corpus-manifest.csv --corpus-root . --fitness-dir fitness`.
+- R-FIT (the owner's corpus machine only, never CI): `python -m catpart.fitness --manifest manifests/corpus-manifest.csv --corpus-root . --fitness-dir fitness`.
 - A/B for a metric claim: `python scripts/agents/ab_run.py --base <sha> --head <sha> --sample <name> --level both`.
 - A list of Dev parts against a base run, part by part: `scripts/agents/cohort.sh <arm> <listfile>`.
 - Heavy work (cargo, wasm, corpus triage) runs on the build VM per `docs/agents/cloud-build.md`; single test files and quick ruff/pytest locally.
