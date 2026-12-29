@@ -568,43 +568,17 @@ def _walk_chain_spans(
 
 def _best_pool_candidate(data: bytes):
     """The framed structure pool ``scan_structure_pool`` would pick, with offsets."""
-    candidates = []
-    size = len(data)
-    marker = assembly_lib.FRAME_MARK + bytes((assembly_lib.FRAME_TAG_POOL,))
-    limit = size - 7
-    i = data.find(marker, 0)
-    while i != -1 and i < limit:
-        length = struct.unpack_from("<I", data, i + 3)[0]
-        for table_bytes in (0, 1, 2):
-            payload_start = i + 7 + table_bytes
-            payload_end = i + 1 + length
-            if (
-                int(length) == 6 + table_bytes + (payload_end - payload_start)
-                and payload_end <= size
-            ):
-                chain = assembly_lib.walk_chain(data, payload_start, payload_end)
-                if chain:
-                    texts = [
-                        payload.decode("utf-8", "replace") for _, payload in chain
-                    ]
-                    tokens = sum(
-                        1 for text in texts if text in assembly_lib.POOL_TOKENS
-                    )
-                    if tokens >= 2:
-                        candidates.append(
-                            (
-                                tokens,
-                                len(texts),
-                                i,
-                                payload_end,
-                                _walk_chain_spans(data, payload_start, payload_end),
-                            )
-                        )
-        i = data.find(marker, i + 7)
-    if not candidates:
+    best = assembly_lib._scan_structure_pool_candidate(data)
+    if best is None:
         return None
-    candidates.sort(key=lambda candidate: (candidate[0], candidate[1]), reverse=True)
-    return candidates[0]
+    tokens, item_count, start, payload_start, payload_end, _texts = best
+    return (
+        tokens,
+        item_count,
+        start,
+        payload_end,
+        _walk_chain_spans(data, payload_start, payload_end),
+    )
 
 
 def _assembly_claims(data: bytes, builder: _ClaimBuilder) -> None:
