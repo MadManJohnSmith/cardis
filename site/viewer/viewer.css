@@ -46,6 +46,36 @@ body { --accent: var(--link); }
 .drop.compact { padding: 10px 16px; }
 .drop.compact .drop-inner > :not(.drop-compact-label) { display: none; }
 .drop.compact .drop-compact-label { display: block; }
+.drop-compact-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--warn);
+}
+.drop-compact-prompt[hidden] { display: none; }
+.drop-compact-prompt svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.drop-compact-prompt code {
+  font-family: var(--mono);
+  font-weight: 600;
+}
+.drop.compact.has-missing-parts {
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+}
+.drop.compact.has-missing-parts:hover,
+.drop.compact.has-missing-parts:focus-visible,
+.drop.compact.has-missing-parts.over {
+  border-color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+}
+.drop.compact.has-missing-parts .drop-inner { display: none; }
 .s42-loader {
   display: flex;
   flex-wrap: wrap;
@@ -615,7 +645,57 @@ button.feature-row { min-width: 24px; min-height: 24px; }
   font-family: var(--mono);
 }
 
-/* 3b. Compact Bulk Action Bar (Show All, Hide Others, Ghost Others, Export CSV/JSON) */
+/* 3b. Missing Parts Recovery Banner */
+.missing-parts-banner {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.missing-parts-banner[hidden] { display: none; }
+.missing-parts-msg {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--warn);
+}
+.missing-parts-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.missing-parts-add-btn,
+.missing-parts-folder-btn {
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  background: var(--card, var(--bg-soft));
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+.missing-parts-add-btn {
+  border: 1px solid var(--accent);
+  color: var(--accent-ink);
+}
+.missing-parts-add-btn:hover {
+  background: var(--tint-soft);
+}
+.missing-parts-folder-btn {
+  border: 1px solid var(--card-edge);
+  color: var(--ink);
+}
+.missing-parts-folder-btn:hover {
+  border-color: var(--ink-faint);
+  background: var(--bg-soft);
+}
+
+/* 3c. Compact Bulk Action Bar (Show All, Hide Others, Ghost Others, Export CSV/JSON) */
 .assembly-actions {
   display: flex;
   flex-direction: column;
@@ -850,6 +930,36 @@ button.feature-row { min-width: 24px; min-height: 24px; }
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.inst-browse-btn {
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--card-edge);
+  background: var(--card, var(--bg-soft));
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+.inst-browse-btn:hover,
+.inst-browse-btn:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  background: var(--tint-soft);
+}
+.tree-node.status-unresolved .inst-vis-toggle,
+.tree-node.status-unresolved .inst-isolate-btn {
+  display: none;
+}
+.tree-node.status-unresolved .node-row {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.tree-node.status-unresolved .node-select-btn {
+  flex: 1 1 90px;
 }
 
 /* 6. Instance Inspector */

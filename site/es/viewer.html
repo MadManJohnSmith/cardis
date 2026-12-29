@@ -53,6 +53,7 @@
           clasificado, nunca una pantalla en blanco.</span>
           <span class="drop-compact-label">Cargar otro .CATPart — haz clic o suelta aquí.</span>
         </span>
+        <span id="drop-compact-prompt" class="drop-compact-prompt" hidden></span>
       </button>
       <div class="samples">
         <span class="dim">¿No tienes un archivo CATIA a la mano?</span>
@@ -308,6 +309,8 @@
         <p class="lede">Piezas y subensambles de este producto, con el estado de colocación de cada instancia.</p>
         <details class="tech-details"><summary>Detalles técnicos</summary><p class="dim">Árbol de instancias y su clasificación (spec §3.2, §6.2).</p></details>
         <div id="assembly-summary-bar" class="assembly-summary-bar"></div>
+        <div id="assembly-missing-banner" class="missing-parts-banner" hidden></div>
+        <input type="file" id="assembly-folder-input" accept=".CATPart,.catpart,.CATProduct,.catproduct" webkitdirectory directory multiple hidden>
         <div id="assembly-actions" class="assembly-actions" role="toolbar" aria-label="Acciones masivas del ensamble">
           <div class="assembly-actions-row assembly-actions-vis">
             <button id="assembly-show-all" class="assembly-action-btn" type="button" disabled>Mostrar todo</button>

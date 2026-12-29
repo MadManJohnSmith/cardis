@@ -633,6 +633,27 @@ export function renderSummaryBarHtml(counts = {}) {
 }
 
 /**
+ * Generates HTML string for the inline Missing parts recovery banner.
+ *
+ * @param {string[]|number} missingPartNames - Deduplicated list of missing part names (or count)
+ * @returns {string}
+ */
+export function renderMissingPartsBannerHtml(missingPartNames = []) {
+  const count = Array.isArray(missingPartNames)
+    ? missingPartNames.length
+    : Math.max(0, Number(missingPartNames) || 0);
+  if (count <= 0) return "";
+  const label = `${count} missing part${count === 1 ? "" : "s"} not in catalog`;
+  return `
+    <p class="missing-parts-msg">${escapeHtml(label)}</p>
+    <div class="missing-parts-actions">
+      <button class="missing-parts-add-btn" type="button">Add missing files</button>
+      <button class="missing-parts-folder-btn" type="button">Select folder</button>
+    </div>
+  `;
+}
+
+/**
  * Generates HTML string for the Root Product Row.
  *
  * @param {Object} rootInfo
@@ -717,6 +738,9 @@ export function renderTreeNodeHtml(instance, options = {}) {
   const selectedClass = isSelected ? " selected" : "";
   const isolatedClass = isIsolated ? " is-isolated" : "";
   const hiddenClass = !isVisible && !isUnresolved ? " is-hidden" : "";
+  const browseHtml = isUnresolved
+    ? `<button class="inst-browse-btn" type="button" data-instance-id="${escapeHtml(name)}" data-part-number="${escapeHtml(pn)}" aria-label="Browse for missing part ${escapeHtml(pn || name)}" title="Browse for missing .CATPart file">Browse</button>`
+    : "";
   const flatPreview = Boolean(options.flatPreview || instance.flat_preview);
   const showPartNumber = !flatPreview || (pn && pn !== name);
   const badgeHtml = flatPreview && !isUnresolved
@@ -739,6 +763,7 @@ export function renderTreeNodeHtml(instance, options = {}) {
           ${showPartNumber ? `<span class="part-number dim">(${escapeHtml(pn)})</span>` : ""}
         </button>
         ${badgeHtml}
+        ${browseHtml}
       </div>
     </li>
   `;
@@ -1557,6 +1582,19 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
     row.appendChild(badgeEl);
   }
 
+  // Inline Browse recovery button for unresolved instances
+  if (isUnresolved) {
+    const browseBtn = d.createElement("button");
+    browseBtn.type = "button";
+    browseBtn.className = "inst-browse-btn";
+    browseBtn.setAttribute("data-instance-id", name);
+    browseBtn.setAttribute("data-part-number", pn);
+    browseBtn.setAttribute("aria-label", `Browse for missing part ${pn || name}`);
+    browseBtn.title = "Browse for missing .CATPart file";
+    browseBtn.textContent = "Browse";
+    row.appendChild(browseBtn);
+  }
+
   li.appendChild(row);
   return { row: li, visBtn, isoBtn, selBtn };
 }
@@ -2029,6 +2067,41 @@ export function createSummaryBarElement(counts = {}, doc = null) {
   return bar;
 }
 
+/**
+ * Creates the Missing parts recovery banner DOM elements.
+ *
+ * @param {string[]|number} missingPartNames
+ * @param {any} [doc=null]
+ * @returns {{ messageEl: any, actionsEl: any, addBtn: any, folderBtn: any, count: number }}
+ */
+export function createMissingPartsBannerElement(missingPartNames = [], doc = null) {
+  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const count = Array.isArray(missingPartNames)
+    ? missingPartNames.length
+    : Math.max(0, Number(missingPartNames) || 0);
+
+  const messageEl = d.createElement("p");
+  messageEl.className = "missing-parts-msg";
+  messageEl.textContent = `${count} missing part${count === 1 ? "" : "s"} not in catalog`;
+
+  const actionsEl = d.createElement("div");
+  actionsEl.className = "missing-parts-actions";
+
+  const addBtn = d.createElement("button");
+  addBtn.type = "button";
+  addBtn.className = "missing-parts-add-btn";
+  addBtn.textContent = "Add missing files";
+  actionsEl.appendChild(addBtn);
+
+  const folderBtn = d.createElement("button");
+  folderBtn.type = "button";
+  folderBtn.className = "missing-parts-folder-btn";
+  folderBtn.textContent = "Select folder";
+  actionsEl.appendChild(folderBtn);
+
+  return { messageEl, actionsEl, addBtn, folderBtn, count };
+}
+
 // --- 6. AssemblyUI Orchestration Controller ----------------------------------
 
 /**
@@ -2067,6 +2140,7 @@ export class AssemblyUI {
     this.treeContainer = options.treeContainer || null;
     this.inspectorContainer = options.inspectorContainer || null;
     this.summaryContainer = options.summaryContainer || null;
+    this.missingBannerContainer = options.missingBannerContainer || null;
     this.actionsContainer = options.actionsContainer || null;
     this.toolbarContainer = options.toolbarContainer || null;
     // The page's own wording ("Separar" on the Spanish page), read before
@@ -2222,6 +2296,9 @@ export class AssemblyUI {
     // 1. Render Summary Bar
     this.renderSummary(counts);
 
+    // 1b. Render Missing Parts Recovery Banner
+    this.renderMissingPartsBanner(counts);
+
     // 2. Render Tree View
     const rootInfo = {
       name: productDoc.product_name || productDoc.title || "Assembly Root",
@@ -2264,6 +2341,84 @@ export class AssemblyUI {
   renderSummary(counts) {
     if (!this.summaryContainer) return;
     this.summaryContainer.replaceChildren(createSummaryBarElement(counts, this.doc));
+  }
+
+  /**
+   * Computes the deduplicated list of missing part names using VirtualFileCatalog.listUnresolved
+   * when available, falling back to unresolved records in instanceMap.
+   *
+   * @returns {string[]}
+   */
+  getMissingPartNames() {
+    const records = Array.from(this.instanceMap.values());
+    if (this.catalog && typeof this.catalog.listUnresolved === "function") {
+      const missing = this.catalog.listUnresolved(records);
+      if (missing.length > 0) return missing;
+    }
+    const seen = new Set();
+    for (const rec of records) {
+      if (rec.placement_status === STATUS_UNRESOLVED) {
+        const key = rec.part_number || rec.instance_name;
+        if (key) seen.add(key);
+      }
+    }
+    return Array.from(seen);
+  }
+
+  /**
+   * Renders or hides the inline Missing parts recovery banner below the summary bar.
+   *
+   * @param {Object} counts
+   */
+  renderMissingPartsBanner(counts = {}) {
+    if (!this.missingBannerContainer) return;
+    const unresolved = Number(counts.unresolved || 0);
+    if (unresolved <= 0) {
+      this.missingBannerContainer.replaceChildren();
+      this.missingBannerContainer.hidden = true;
+      return;
+    }
+
+    const missingNames = this.getMissingPartNames();
+    const displayCount = missingNames.length > 0 ? missingNames : unresolved;
+    const { messageEl, actionsEl, addBtn, folderBtn } = createMissingPartsBannerElement(
+      displayCount,
+      this.doc,
+    );
+
+    addBtn.addEventListener("click", () => {
+      this.requestAddMissingFiles({ source: "banner" });
+    });
+    folderBtn.addEventListener("click", () => {
+      this.requestSelectMissingFolder({ source: "banner" });
+    });
+
+    this.missingBannerContainer.replaceChildren(messageEl, actionsEl);
+    this.missingBannerContainer.hidden = false;
+  }
+
+  /**
+   * Triggers the file picker callback/event for adding missing .CATPart files.
+   *
+   * @param {Object} [context={}]
+   */
+  requestAddMissingFiles(context = {}) {
+    if (typeof this.options.onAddMissingFiles === "function") {
+      this.options.onAddMissingFiles(context);
+    }
+    this._dispatchEvent("add-missing-files", context);
+  }
+
+  /**
+   * Triggers the folder picker callback/event for selecting a folder of missing parts.
+   *
+   * @param {Object} [context={}]
+   */
+  requestSelectMissingFolder(context = {}) {
+    if (typeof this.options.onSelectMissingFolder === "function") {
+      this.options.onSelectMissingFolder(context);
+    }
+    this._dispatchEvent("select-missing-folder", context);
   }
 
   /**
@@ -2356,6 +2511,14 @@ export class AssemblyUI {
         if (isoBtn.disabled) return;
         const id = isoBtn.getAttribute("data-instance-id");
         if (id) this.isolateInstance(id);
+        return;
+      }
+
+      const browseBtn = findClosestFromTarget(rawTarget, ".inst-browse-btn");
+      if (browseBtn && browseBtn !== ul) {
+        const id = browseBtn.getAttribute("data-instance-id") || "";
+        const partNumber = browseBtn.getAttribute("data-part-number") || "";
+        this.requestAddMissingFiles({ source: "tree-row", instanceId: id, partNumber });
         return;
       }
 
@@ -3245,6 +3408,10 @@ export class AssemblyUI {
 
     if (this.treeContainer) this.treeContainer.replaceChildren();
     if (this.summaryContainer) this.summaryContainer.replaceChildren();
+    if (this.missingBannerContainer) {
+      this.missingBannerContainer.replaceChildren();
+      this.missingBannerContainer.hidden = true;
+    }
     if (this.toolbarContainer) this.toolbarContainer.replaceChildren();
     if (this.switcherContainer) this.switcherContainer.replaceChildren();
     this._updateActionBarState();

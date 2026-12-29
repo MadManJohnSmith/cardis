@@ -51,6 +51,7 @@
           classified error, never a blank screen.</span>
           <span class="drop-compact-label">Load another .CATPart — click or drop here.</span>
         </span>
+        <span id="drop-compact-prompt" class="drop-compact-prompt" hidden></span>
       </button>
       <div class="samples">
         <span class="dim">No CATIA file at hand?</span>
@@ -306,6 +307,8 @@
         <p class="lede">Parts and sub-assemblies in this product, with placement status for each instance.</p>
         <details class="tech-details"><summary>Technical details</summary><p class="dim">Hierarchical instance tree &amp; classification (spec §3.2, §6.2).</p></details>
         <div id="assembly-summary-bar" class="assembly-summary-bar"></div>
+        <div id="assembly-missing-banner" class="missing-parts-banner" hidden></div>
+        <input type="file" id="assembly-folder-input" accept=".CATPart,.catpart,.CATProduct,.catproduct" webkitdirectory directory multiple hidden>
         <div id="assembly-actions" class="assembly-actions" role="toolbar" aria-label="Assembly bulk actions">
           <div class="assembly-actions-row assembly-actions-vis">
             <button id="assembly-show-all" class="assembly-action-btn" type="button" disabled>Show All</button>
