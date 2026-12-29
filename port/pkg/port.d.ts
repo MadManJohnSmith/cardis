@@ -24,6 +24,13 @@ export function decode_inspect(bytes: Uint8Array | number[]): any;
  */
 export function decode_product_structure(bytes: Uint8Array | number[]): any;
 
+/**
+ * Deterministic SHA-256 source digest of `port/src/`, `port/Cargo.toml`,
+ * and `port/Cargo.lock` embedded at build time for cross-OS freshness
+ * verification.
+ */
+export function wasm_source_digest(): string;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
@@ -31,6 +38,7 @@ export interface InitOutput {
     readonly decode_export: (a: number, b: number, c: number) => void;
     readonly decode_inspect: (a: number, b: number, c: number) => void;
     readonly decode_product_structure: (a: number, b: number, c: number) => void;
+    readonly wasm_source_digest: (a: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number, b: number, c: number) => void;

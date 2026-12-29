@@ -20,6 +20,11 @@ import {
   createCadOrbit,
   reorderByComponents,
 } from "./cadviews.js";
+import {
+  createOrientationGizmo,
+  createOriginAxesGroup,
+  getGizmoViewportRect,
+} from "./orientation_gizmo.js";
 import { VirtualFileCatalog } from "./catalog.js";
 import { ingestFiles, isZipFile } from "./ingest.js";
 import {
@@ -37,6 +42,23 @@ import {
   buildBufferGeometry,
 } from "./assembly_scene.js";
 import { AssemblyUI } from "./assembly_ui.js";
+import {
+  computeComponentMetrics,
+  computeGeometryMetrics,
+  formatArea,
+  formatClosureLabel,
+  formatDimensions,
+  formatSizeReadout,
+  formatVolume,
+} from "./geometry_metrics.js";
+import {
+  buildDirectLink,
+  buildEmbedSnippet,
+  buildEmbedUrl,
+  buildViewerHash,
+  fetchRemoteModels,
+  parseViewerHash,
+} from "./url_loader.js";
 
 const els = {
   stage: document.querySelector(".stage"),
@@ -48,11 +70,14 @@ const els = {
   assemblyViewNote: document.getElementById("assembly-view-note"),
   status: document.getElementById("status"),
   canvas: document.getElementById("scene"),
+  gizmoOverlay: document.getElementById("gizmo-overlay"),
   errorPanel: document.getElementById("error-panel"),
   errorClass: document.getElementById("error-class"),
   errorDetail: document.getElementById("error-detail"),
   gate: document.getElementById("gate"),
   gatePanel: document.getElementById("gate-panel"),
+  geometryPanel: document.getElementById("geometry-panel"),
+  geometryProps: document.getElementById("geometry-props"),
   featurePanel: document.getElementById("feature-panel"),
   featureTree: document.getElementById("feature-tree"),
   featureDetail: document.getElementById("feature-detail"),
@@ -68,6 +93,7 @@ const els = {
   edgesBtn: document.getElementById("edges-toggle"),
   shadingBtn: document.getElementById("shading-toggle"),
   materialBtn: document.getElementById("material-toggle"),
+  axesBtn: document.getElementById("axes-toggle"),
   downloadBtn: document.getElementById("download-stl"),
   downloadReason: document.getElementById("download-stl-reason"),
   savePngBtn: document.getElementById("save-png"),
@@ -120,14 +146,80 @@ const key = new THREE.DirectionalLight(0xffffff, 1.8);
 key.position.set(1, 2, 1.5);
 camera.add(key);
 camera.add(key.target);
+const orientationGizmo = createOrientationGizmo({ mode: "part" });
+let showOriginAxes = false;
+let originAxesGroup = null;
+const renderSize = new THREE.Vector2();
+
+function disposeObjectTree(obj) {
+  if (!obj) return;
+  obj.traverse((child) => {
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) {
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      for (const m of mats) {
+        if (m.map) m.map.dispose();
+        m.dispose();
+      }
+    }
+  });
+}
+
+function refreshOriginAxes(radiusOverride = null) {
+  const mode = orientationGizmo.getMode();
+  const radius =
+    Number.isFinite(radiusOverride) && radiusOverride > 0
+      ? radiusOverride
+      : (sceneBounds && sceneBounds.radius) || 10;
+  if (originAxesGroup) {
+    scene.remove(originAxesGroup);
+    disposeObjectTree(originAxesGroup);
+  }
+  originAxesGroup = createOriginAxesGroup(radius, mode);
+  originAxesGroup.visible = showOriginAxes;
+  scene.add(originAxesGroup);
+}
+refreshOriginAxes(10);
+
+function renderFrame() {
+  if (els.gizmoOverlay) els.gizmoOverlay.hidden = els.canvas.hidden;
+  if (els.canvas.hidden) return;
+
+  renderer.getSize(renderSize);
+  const w = renderSize.x;
+  const h = renderSize.y;
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, w, h);
+  renderer.render(scene, camera);
+
+  if (orientationGizmo && w > 0 && h > 0) {
+    const savedClipping = renderer.clippingPlanes;
+    const savedAutoClear = renderer.autoClear;
+    const rect = getGizmoViewportRect(w, h);
+    if (rect.width > 0 && rect.height > 0) {
+      renderer.clippingPlanes = [];
+      renderer.autoClear = false;
+      renderer.setScissorTest(true);
+      renderer.setViewport(rect.x, rect.y, rect.width, rect.height);
+      renderer.setScissor(rect.x, rect.y, rect.width, rect.height);
+      renderer.clearDepth();
+      orientationGizmo.syncFromCamera(camera);
+      renderer.render(orientationGizmo.scene, orientationGizmo.camera);
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, w, h);
+      renderer.autoClear = savedAutoClear;
+      renderer.clippingPlanes = savedClipping;
+    }
+  }
+}
+
 /* Coalesced on-demand render scheduler: at most one rAF pending at a time. */
 let renderRafId = 0;
 function requestRender() {
   if (renderRafId) return;
   renderRafId = requestAnimationFrame(() => {
     renderRafId = 0;
-    if (els.canvas.hidden) return;
-    renderer.render(scene, camera);
+    renderFrame();
   });
 }
 els.canvas.addEventListener("webglcontextrestored", requestRender);
@@ -154,6 +246,8 @@ let hasNativeTriColors = false; // the last build carried per-triangle CATIA col
 let edgesObject = null;
 let bodiesComponents = null; // null while not measured / < 2 components
 let bodiesEpoch = 0; // guards the async body labeling across reloads
+let loadSeq = 0; // the newest load wins over a slower one still in flight
+let metricsEpoch = 0; // guards the async geometric properties calculation across reloads
 let sceneBounds = null; // { center, radius } — the loaded model's fit bounds
 
 /* ---- Assembly Subsystems (Phase 6) ---- */
@@ -218,6 +312,13 @@ function resize() {
   renderer.setPixelRatio(window.devicePixelRatio);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  if (els.gizmoOverlay) {
+    const gRect = getGizmoViewportRect(w, h);
+    els.gizmoOverlay.style.left = `${gRect.x}px`;
+    els.gizmoOverlay.style.bottom = `${gRect.y}px`;
+    els.gizmoOverlay.style.width = `${gRect.width}px`;
+    els.gizmoOverlay.style.height = `${gRect.height}px`;
+  }
   orbit.update();
   requestRender();
 }
@@ -228,10 +329,12 @@ if (typeof ResizeObserver === "function" && els.canvas) {
 
 function setUIMode(mode) {
   orbit.setMode(mode);
+  orientationGizmo.setMode(mode);
   if (mode === "assembly") {
     if (els.assemblyPanel) els.assemblyPanel.hidden = false;
     if (els.inspectorPanel) els.inspectorPanel.hidden = false;
     if (els.explodedToolbar) els.explodedToolbar.hidden = false;
+    if (els.geometryPanel) els.geometryPanel.hidden = true;
     if (els.gatePanel) els.gatePanel.hidden = true;
     if (els.featurePanel) els.featurePanel.hidden = true;
     if (els.metaPanel) els.metaPanel.hidden = true;
@@ -245,6 +348,8 @@ function setUIMode(mode) {
     if (els.metaPanel) els.metaPanel.hidden = false;
     viewerState.mode = "part";
   }
+  refreshOriginAxes();
+  requestRender();
 }
 
 function clearScene() {
@@ -264,8 +369,13 @@ function clearScene() {
   bodiesComponents = null;
   sceneBounds = null;
   bodiesEpoch += 1;
+  metricsEpoch += 1;
   assemblyScene.clear();
   if (assemblyUI) assemblyUI.clear();
+  if (els.geometryPanel && els.geometryProps) {
+    els.geometryPanel.hidden = true;
+    els.geometryProps.innerHTML = "";
+  }
   if (els.bodiesPanel) {
     els.bodiesPanel.hidden = true;
     els.bodiesList.innerHTML = "";
@@ -498,11 +608,12 @@ function buildMesh(vertices, triangles, triColors = null) {
     center: sphere.center.clone(),
     radius: Math.max(sphere.radius, 1e-6),
   };
+  refreshOriginAxes(sceneBounds.radius);
   orbit.setPreset("iso", {
     center: sceneBounds.center,
     radius: sceneBounds.radius,
   });
-  labelBodies(geometry, (vertices.length / 3) | 0, triangles);
+  labelBodies(geometry, (vertices.length / 3) | 0, triangles, vertices);
   requestRender();
 }
 
@@ -519,7 +630,7 @@ function buildMesh(vertices, triangles, triColors = null) {
    boundary — the export contract carries one merged pool and the
    parser is out of reach for the viewer. */
 
-async function labelBodies(geometry, weldedVertCount, weldedIndices) {
+async function labelBodies(geometry, weldedVertCount, weldedIndices, rawVertices = null) {
   const epoch = ++bodiesEpoch;
   const indexAttr = geometry.getIndex();
   const position = geometry.getAttribute("position");
@@ -533,6 +644,13 @@ async function labelBodies(geometry, weldedVertCount, weldedIndices) {
     const positionAttr = surface.geometry.getAttribute("position");
     const normalAttr = surface.geometry.getAttribute("normal");
     const colorAttr = surface.geometry.getAttribute("color");
+    const compMetrics = await computeComponentMetrics(
+      rawVertices || positionAttr.array,
+      weldedIndices || indexAttr.array,
+      result.labels,
+      result.count,
+    );
+    if (epoch !== bodiesEpoch || !meshObject) return;
     meshObject.remove(surface);
     surface.geometry.dispose(); // the shared attributes re-upload once, then reuse
     bodiesComponents = ranges.map((range, k) => {
@@ -548,7 +666,14 @@ async function labelBodies(geometry, weldedVertCount, weldedIndices) {
       mesh.name = `body-${k}`;
       mesh.visible = true;
       meshObject.add(mesh);
-      return { mesh, triangles: range.triangles, visible: true };
+      const cm = compMetrics[k] || null;
+      return {
+        mesh,
+        triangles: range.triangles,
+        visible: true,
+        dimensions: cm ? cm.dimensions : null,
+        surfaceArea: cm ? cm.surfaceArea : null,
+      };
     });
     refreshEdgesVisibility();
     requestRender();
@@ -558,6 +683,8 @@ async function labelBodies(geometry, weldedVertCount, weldedIndices) {
     components: (bodiesComponents || []).map((comp) => ({
       triangles: comp.triangles,
       visible: comp.visible,
+      dimensions: comp.dimensions,
+      surfaceArea: comp.surfaceArea,
     })),
     allVisible: true,
     measuring: false,
@@ -589,20 +716,99 @@ function renderBodiesPanel() {
     return;
   }
   const rows = bodiesComponents
-    .map(
-      (comp, k) =>
+    .map((comp, k) => {
+      const metricsLine =
+        comp.dimensions && Number.isFinite(comp.surfaceArea)
+          ? `<div class="body-metrics">${esc(formatDimensions(comp.dimensions, false))} · ${esc(formatArea(comp.surfaceArea))}</div>`
+          : "";
+      return (
         `<div class="body-row${comp.visible ? "" : " body-hidden"}">` +
         `<button type="button" class="body-toggle" data-body="${k}" aria-pressed="${comp.visible ? "true" : "false"}">${comp.visible ? "visible" : "hidden"}</button>` +
+        `<div class="body-info">` +
+        `<div class="body-top">` +
         `<span class="body-name">Component ${k + 1}</span>` +
-        `<span class="dim">${comp.triangles.toLocaleString("en")} tri</span>` +
-        `</div>`,
-    )
+        `<span class="body-tri-count dim">${comp.triangles.toLocaleString("en")} tri</span>` +
+        `</div>` +
+        metricsLine +
+        `</div>` +
+        `</div>`
+      );
+    })
     .join("");
   els.bodiesList.innerHTML =
     `${rows}` +
     (state.allVisible
       ? ""
       : `<button type="button" id="bodies-show-all" class="bodies-show-all">Show all</button>`);
+}
+
+/* ---- Geometric Properties panel (Part Mode) ---- */
+
+function renderGeometryPropertiesPanel(metrics, loading = false) {
+  if (!els.geometryPanel || !els.geometryProps) return;
+  if (loading) {
+    els.geometryPanel.hidden = false;
+    els.geometryProps.innerHTML = `<p class="dim">Computing geometric properties…</p>`;
+    return;
+  }
+  if (!metrics || metrics.triangleCount === 0) {
+    els.geometryPanel.hidden = true;
+    els.geometryProps.innerHTML = "";
+    return;
+  }
+  els.geometryPanel.hidden = false;
+  const dims = formatDimensions(metrics.dimensions, true);
+  const area = formatArea(metrics.surfaceArea);
+  const volText = formatVolume(metrics);
+  const volClass = metrics.volume === null ? "geom-unavailable" : "";
+  const closureText = formatClosureLabel(metrics.closureStatus);
+  els.geometryProps.innerHTML = `
+    <dl class="geom-dl">
+      <div class="geom-row">
+        <dt>Dimensions (X × Y × Z)</dt>
+        <dd>${esc(dims)}</dd>
+      </div>
+      <div class="geom-row">
+        <dt>Surface area</dt>
+        <dd>${esc(area)}</dd>
+      </div>
+      <div class="geom-row">
+        <dt>Enclosed volume</dt>
+        <dd class="${volClass}">${esc(volText)}</dd>
+      </div>
+      <div class="geom-row">
+        <dt>Closure</dt>
+        <dd>${esc(closureText)}</dd>
+      </div>
+    </dl>
+    <p class="geom-unit-note dim">Computed in browser from decoded mesh (file units, most likely mm).</p>
+  `;
+}
+
+async function computePartGeometryMetrics(vertices, triangles, summary) {
+  const epoch = ++metricsEpoch;
+  renderGeometryPropertiesPanel(null, true);
+  const meshMeta = summary && summary.mesh ? summary.mesh : null;
+  const metrics = await computeGeometryMetrics(vertices, triangles, {
+    manifold: meshMeta ? meshMeta.manifold : undefined,
+    closed: meshMeta ? meshMeta.closed : undefined,
+  });
+  if (epoch !== metricsEpoch || viewerState.mode !== "part") return;
+  viewerState.geometryMetrics = metrics;
+  renderGeometryPropertiesPanel(metrics, false);
+  publishState();
+}
+
+function updateAssemblySizeReadout() {
+  if (!els.sizeReadout) return;
+  const box = assemblyScene.catiaBoundingBox;
+  if (!box || box.isEmpty()) {
+    els.sizeReadout.textContent = "";
+    return;
+  }
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  els.sizeReadout.textContent = formatSizeReadout([size.x, size.y, size.z]);
 }
 
 /* The no-surface display fallback (2026-11-19): a part with zero
@@ -647,6 +853,7 @@ function buildDisplayCarriers(points, curveSegments) {
     center: sphere.center.clone(),
     radius: Math.max(sphere.radius, 1e-6),
   };
+  refreshOriginAxes(sceneBounds.radius);
   orbit.setPreset("iso", {
     center: sceneBounds.center,
     radius: sceneBounds.radius,
@@ -992,6 +1199,7 @@ function onFeatureRowClick(button) {
   const count = Number(button.dataset.count);
   const offset = Number(button.dataset.offset);
   viewerState.featureSelection = { type, count, firstOffset: offset };
+  const hexOffset = `0x${offset.toString(16).toUpperCase()}`;
   if (els.featureDetail) {
     els.featureDetail.hidden = false;
     els.featureDetail.innerHTML = `
@@ -999,10 +1207,17 @@ function onFeatureRowClick(button) {
       <details class="tech-details">
         <summary>Technical details</summary>
         <div class="tech-details-body">
-          <div class="kv"><span>first offset</span><code>byte ${offset} (0x${offset.toString(16).toUpperCase()})</code></div>
+          <div class="kv"><span>first offset</span><code>byte ${offset} (${hexOffset})</code></div>
         </div>
       </details>
     `;
+  }
+  if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+    const isEs = document.documentElement.lang === "es";
+    const summary = isEs
+      ? `${type}: ${count} registro(s) de operación en esta pieza — primero en el byte ${offset} (${hexOffset}).`
+      : `${type}: ${count} feature record(s) in this part — first at byte ${offset} (${hexOffset}).`;
+    window.CARDIS.announceStatus(summary);
   }
 }
 
@@ -1062,11 +1277,16 @@ const NEXT_STEPS = [
   [/^(not-catia|not-a-catpart)/, "This does not look like a CATIA V5 file. Check that it is a .CATPart or .CATProduct saved by CATIA V5, not V4 or 3DEXPERIENCE."],
   [/^truncated/, "The file seems to be cut short. Download or copy it again, then drop it here once more."],
   [/^missing-(product-)?file/, "A file the assembly needs is missing. Drop the .CATProduct together with all its .CATPart files, or a .zip of the whole folder."],
+  [/^zip-limit-exceeded/, "This ZIP archive is larger than the browser safety limit. Unzip it on your computer, then drop the .CATProduct and .CATPart files or folder here directly."],
   [/^(empty-mesh|empty-geometry-store|missing-geometry-store|no-surface|no-facet-records|no-evaluable-surface|empty-vertex-pool)/, "The file holds no surface this reader can draw yet. Its details in the panels still apply. If you expected a shape, report it with the file's CATIA version."],
   [/^unsupported-surface/, "This kind of surface is not decoded yet. You can report it; the file itself is not needed."],
   [/^(not-manifold|degenerate)/, "The mesh came out broken. You can report it with the error name above."],
   [/^viewer-init/, "Your browser could not start the decoder. Try an up-to-date Chrome, Firefox, Edge or Safari."],
   [/^flat-assembly-error/, "The submarine preview could not load. Reload the page; if it keeps failing, drop a file of your own instead."],
+  [/^invalid-url-scheme/, "Only https:// URLs are allowed for remote models (or http://localhost and http://127.0.0.1 for local development)."],
+  [/^remote-http-error/, "Check that the URL is spelled correctly and publicly reachable without authentication."],
+  [/^remote-size-limit/, "The remote download exceeded the browser safety limit (128 MiB per file, 512 MiB total). Download the files locally and open them directly instead."],
+  [/^remote-cors-error/, "The hosting server blocked cross-origin browser requests (CORS). Configure the server to send Access-Control-Allow-Origin, or download the file locally and drop it here."],
 ];
 function nextStep(cls) {
   const hit = NEXT_STEPS.find(([re]) => re.test(cls || ""));
@@ -1134,6 +1354,7 @@ function syncControlsState() {
   setControlReason(els.savePngBtn, null, !loaded, emptyReason);
   setControlReason(els.edgesBtn, null, !loaded, emptyReason);
   setControlReason(els.wireBtn, null, !loaded, emptyReason);
+  setControlReason(els.axesBtn, null, !loaded, emptyReason);
   setControlReason(els.shadingBtn, null, !loaded, emptyReason);
   setControlReason(els.materialBtn, null, !loaded, emptyReason);
 
@@ -1185,6 +1406,7 @@ const viewerState = {
   creaseAngleDeg: CREASE_ANGLE_DEG,
   view: null, // the CAD-view pose readout (cadviews.js)
   bodies: null, // the visual components (never decoded body boundaries)
+  geometryMetrics: null, // client-side Part Mode geometric properties
   featureSelection: null, // the highlighted feature-census row
   display: null,
   render: null, // the uploaded buffers' readout (publishRenderReadout)
@@ -1227,12 +1449,15 @@ function resetBeforeDecode(mode, fileName = null, { resetPartControls = false } 
   viewerState.render = null;
   viewerState.assembly = null;
   viewerState.bodies = null;
+  viewerState.geometryMetrics = null;
   viewerState.featureSelection = null;
   publishState();
 }
 
 function frameAndSnapshotAssembly({ document: doc, catalog, counts, preset = "iso", kind = null }) {
   const sphereData = assemblyScene.computeBoundingSphere("world");
+  refreshOriginAxes(Math.max(sphereData.radius, 1e-6));
+  updateAssemblySizeReadout();
   orbit.setPreset(preset, {
     center: sphereData.center,
     radius: Math.max(sphereData.radius, 1e-6),
@@ -1662,6 +1887,7 @@ async function loadFile(file) {
         triangles: decoded.triangles,
         bbox: summary && summary.bounding_box ? summary.bounding_box : null,
       });
+      computePartGeometryMetrics(decoded.vertices, decoded.triangles, summary);
     }
     buildCurves(decoded.curves);
   }
@@ -1813,7 +2039,11 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
   viewerState.fileName = rootProduct.name;
   setStatus(`decoding product ${rootProduct.name}…`);
 
-  await ensureWasmReady();
+  try {
+    await ensureWasmReady();
+  } catch (err) {
+    throw { error_class: "viewer-init", detail: String(err) };
+  }
   const bytes = await rootProduct.getBytes();
   const doc = decode_product_structure(bytes);
 
@@ -1886,7 +2116,11 @@ async function loadS42MeshCollection(catalog) {
     },
   };
 
-  await ensureWasmReady();
+  try {
+    await ensureWasmReady();
+  } catch (err) {
+    throw { error_class: "viewer-init", detail: String(err) };
+  }
   const counts = await assemblyScene.loadAssembly(manifest, meshCatalog, {
     decodeExport: decode_export,
     orbit,
@@ -1926,6 +2160,7 @@ async function loadS42MeshCollection(catalog) {
 }
 
 async function handleUploadedInputs(inputs) {
+  loadSeq += 1;
   let isSinglePart = false;
   if (inputs instanceof FileList || Array.isArray(inputs)) {
     if (inputs.length === 1) {
@@ -1972,19 +2207,91 @@ async function handleUploadedInputs(inputs) {
     viewerState.status = "failed";
     viewerState.fileName = null;
     viewerState.error = {
-      error_class: err.error_class || "ingest-error",
-      detail: err.detail || String(err),
+      error_class: (err && err.error_class) || "ingest-error",
+      detail: (err && err.detail) || String(err),
     };
     showError(viewerState.error.error_class, viewerState.error.detail);
-    setStatus("Failed to load assembly");
+    setStatus(
+      viewerState.error.error_class === "viewer-init"
+        ? "the viewer failed to initialise"
+        : "Failed to load assembly",
+    );
     publishState();
   }
+}
+
+/* ---- Remote URL Loading ---- */
+
+function clearModelHash() {
+  if (!window.location?.hash || !window.history || typeof window.history.replaceState !== "function") return;
+  const parsed = parseViewerHash(window.location.hash);
+  if (parsed.models.length > 0) {
+    const clean = window.location.href.split("#")[0];
+    window.history.replaceState(null, "", clean);
+  }
+}
+
+async function loadFromUrls(urls, { updateHash = true } = {}) {
+  clearError();
+  viewerState.status = "decoding";
+  viewerState.error = null;
+  publishState();
+  setStatus(
+    urls.length === 1
+      ? "Fetching remote model…"
+      : `Fetching ${urls.length} remote files…`,
+  );
+
+  const fetchSeq = ++loadSeq;
+  let fetched;
+  try {
+    fetched = await fetchRemoteModels(urls, {
+      onProgress: ({ index, total }) => {
+        if (total > 1) {
+          setStatus(`Fetching remote file ${index}/${total}…`);
+        }
+      },
+    });
+  } catch (err) {
+    if (fetchSeq !== loadSeq) return false;
+    clearScene();
+    els.canvas.hidden = true;
+    setUIMode("part");
+    els.drop.classList.remove("compact");
+    const errorClass = (err && err.error_class) || "remote-cors-error";
+    const detail = (err && err.detail) || String(err);
+    viewerState.status = "failed";
+    viewerState.fileName = null;
+    viewerState.error = { error_class: errorClass, detail };
+    showError(errorClass, detail);
+    setStatus("Failed to load remote model");
+    publishState();
+    return false;
+  }
+
+  if (fetchSeq !== loadSeq) return false;
+  const decoding = handleUploadedInputs(fetched.files);
+  const decodeSeq = loadSeq;
+  await decoding;
+  if (decodeSeq !== loadSeq) return false;
+  if (viewerState.status === "loaded") {
+    shareSource = { models: fetched.urls };
+    syncControlsState();
+    if (updateHash && window.history && typeof window.history.replaceState === "function") {
+      const nextUrl = new URL(window.location.href.split("?")[0].split("#")[0]);
+      nextUrl.hash = buildViewerHash({ models: fetched.urls });
+      window.history.replaceState(null, "", nextUrl.toString());
+    }
+    return true;
+  }
+  return false;
 }
 
 /* ---- inputs listeners ---- */
 
 els.input.addEventListener("change", () => {
   if (els.input.files && els.input.files.length > 0) {
+    clearModelHash();
     handleUploadedInputs(els.input.files);
   }
   els.input.value = "";
@@ -1993,6 +2300,7 @@ els.input.addEventListener("change", () => {
 els.s42FolderButton.addEventListener("click", () => els.s42FolderInput.click());
 els.s42FolderInput.addEventListener("change", () => {
   if (els.s42FolderInput.files && els.s42FolderInput.files.length > 0) {
+    clearModelHash();
     handleUploadedInputs(els.s42FolderInput.files);
   }
   els.s42FolderInput.value = "";
@@ -2037,6 +2345,7 @@ dropSurface.addEventListener("drop", (ev) => {
   els.drop.classList.remove("over");
   if (els.stage) els.stage.classList.remove("drag-over");
   if (ev.dataTransfer) {
+    clearModelHash();
     handleUploadedInputs(ev.dataTransfer);
   }
 });
@@ -2110,6 +2419,52 @@ for (const name of VIEW_NAMES) {
   });
 }
 
+if (els.axesBtn) {
+  els.axesBtn.addEventListener("click", () => {
+    showOriginAxes = !showOriginAxes;
+    els.axesBtn.setAttribute("aria-pressed", showOriginAxes ? "true" : "false");
+    if (originAxesGroup) originAxesGroup.visible = showOriginAxes;
+    requestRender();
+    publishState();
+  });
+}
+
+if (els.gizmoOverlay) {
+  const gizmoNdc = (ev) => {
+    const rect = els.gizmoOverlay.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      x: ((ev.clientX - rect.left) / rect.width) * 2 - 1,
+      y: -((ev.clientY - rect.top) / rect.height) * 2 + 1,
+    };
+  };
+  els.gizmoOverlay.addEventListener("pointerdown", (ev) => {
+    ev.stopPropagation();
+  });
+  els.gizmoOverlay.addEventListener("pointermove", (ev) => {
+    const ndc = gizmoNdc(ev);
+    if (!ndc) return;
+    orientationGizmo.syncFromCamera(camera);
+    const face = orientationGizmo.hitTestFace(ndc.x, ndc.y);
+    els.gizmoOverlay.style.cursor = face ? "pointer" : "default";
+    if (orientationGizmo.setHoverFace(face)) requestRender();
+  });
+  els.gizmoOverlay.addEventListener("pointerleave", () => {
+    els.gizmoOverlay.style.cursor = "default";
+    if (orientationGizmo.setHoverFace(null)) requestRender();
+  });
+  els.gizmoOverlay.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const ndc = gizmoNdc(ev);
+    if (!ndc) return;
+    orientationGizmo.syncFromCamera(camera);
+    const face = orientationGizmo.hitTestFace(ndc.x, ndc.y);
+    if (!face) return;
+    orbit.setPreset(face, currentFit(), () => publishState());
+    publishState();
+  });
+}
+
 els.featureTree.addEventListener("click", (ev) => {
   const button = ev.target.closest("button.feature-row");
   if (!button) return;
@@ -2171,8 +2526,10 @@ const loadSample = async (file) => {
     return;
   }
   const name = file.replace(/\.sample$/, ".CATPart");
-  await handleUploadedInputs([new File([await response.arrayBuffer()], name)]);
-  if (viewerState.status === "loaded") shareSource = { sample: file };
+  const loading = handleUploadedInputs([new File([await response.arrayBuffer()], name)]);
+  const seq = loadSeq;
+  await loading;
+  if (seq === loadSeq && viewerState.status === "loaded") shareSource = { sample: file };
   syncControlsState();
 };
 
@@ -2185,6 +2542,12 @@ setStatus("Drop a .CATPart, .CATProduct, or .zip — runs fully in your browser.
 resize();
 
 (async () => {
+  const hashState = parseViewerHash(window.location?.hash || "");
+  if (hashState.models.length > 0) {
+    await loadFromUrls(hashState.models, { updateHash: false });
+    applySharedView();
+    return;
+  }
   try {
     if (await loadFlatAssemblyFromQuery()) {
       shareSource = { flatAssembly: new URLSearchParams(location.search).get("flatAssembly") };
@@ -2210,8 +2573,24 @@ resize();
   // Files dropped on the home page arrive through this browser's own storage
   // (../handoff.js): nothing is uploaded, and they are deleted as they are read.
   if (new URLSearchParams(location.search).has("from-home") && window.CardisHandoff) {
-    const handed = await window.CardisHandoff.take();
-    if (handed.length > 0) await handleUploadedInputs(handed);
+    const rawHandoff = await window.CardisHandoff.take();
+    if (window.history && typeof window.history.replaceState === "function") {
+      const nextUrl = new URL(location.href);
+      nextUrl.searchParams.delete("from-home");
+      window.history.replaceState(null, "", nextUrl.pathname + nextUrl.search + nextUrl.hash);
+    }
+    const handoff = Array.isArray(rawHandoff)
+      ? { status: rawHandoff.length > 0 ? "ok" : "empty", files: rawHandoff }
+      : (rawHandoff && typeof rawHandoff === "object" ? rawHandoff : { status: "empty", files: [] });
+    if (handoff.status === "ok" && Array.isArray(handoff.files) && handoff.files.length > 0) {
+      await handleUploadedInputs(handoff.files);
+    } else if (handoff.status === "expired") {
+      setStatus("The file dropped on the home page expired before it could open. Drop the file here again.");
+    } else if (handoff.status === "blocked") {
+      setStatus("Browser storage blocked passing the file from the home page. Drop the file here directly.");
+    } else {
+      setStatus("No pending file was found from the home page. Drop the file here again.");
+    }
   }
   applySharedView();
 })().catch((err) => {
@@ -2219,6 +2598,20 @@ resize();
   showError("viewer-init", String(err));
   viewerState.status = "failed";
   publishState();
+});
+
+window.addEventListener("hashchange", async () => {
+  const hashState = parseViewerHash(window.location?.hash || "");
+  if (hashState.models.length > 0) {
+    const current = shareSource?.models || [];
+    const sameModels =
+      current.length === hashState.models.length &&
+      current.every((u, idx) => u === hashState.models[idx]);
+    if (!sameModels) {
+      await loadFromUrls(hashState.models, { updateHash: false });
+    }
+  }
+  applySharedView();
 });
 resize();
 syncControlsState();
@@ -2328,7 +2721,7 @@ if (sectionBtn) {
 const savePng = document.getElementById("save-png");
 if (savePng) {
   savePng.addEventListener("click", () => {
-    renderer.render(scene, camera);
+    renderFrame();
     els.canvas.toBlob((blob) => {
       if (!blob) return;
       const a = document.createElement("a");
@@ -2462,35 +2855,175 @@ if (measureBtn) {
   });
 }
 
-// Copy a link that reopens this view: the same sample part or submarine,
-// the same camera angle and the same section cut. A visitor's own file
-// never leaves their device, so it has no link.
+// Share view modal + Open from URL modal: build direct links and sanitized
+// iframe embed snippets for URL-loaded models, samples, and S42 previews.
+// Local files never leave the device and never produce a broken link.
 var shareSource = null;
 const shareBtn = document.getElementById("share-view");
 const shareMsg = document.getElementById("share-msg");
-const num = (v) => Number(Number(v).toPrecision(6));
-function viewLink() {
-  const url = new URL(location.href.split("?")[0].split("#")[0]);
-  if (shareSource.sample) url.searchParams.set("sample", shareSource.sample);
-  if (shareSource.flatAssembly) url.searchParams.set("flatAssembly", shareSource.flatAssembly);
-  const p = orbit.pose();
-  url.searchParams.set("view", [p.az, p.pol, p.radius, ...p.target, ...p.up].map(num).join(","));
-  if (sectionBtn && sectionBtn.getAttribute("aria-pressed") === "true") {
-    url.searchParams.set("cut", sectionAxis.value + ":" + sectionSlider.value);
+const openUrlBtn = document.getElementById("open-url-button");
+const urlModal = document.getElementById("url-modal");
+const urlModalClose = document.getElementById("url-modal-close");
+const urlModalCancel = document.getElementById("url-modal-cancel");
+const urlModalLoad = document.getElementById("url-modal-load");
+const urlModalInput = document.getElementById("url-modal-input");
+const urlModalError = document.getElementById("url-modal-error");
+const shareModal = document.getElementById("share-modal");
+const shareModalClose = document.getElementById("share-modal-close");
+const shareModalHosted = document.getElementById("share-modal-hosted");
+const shareModalLocal = document.getElementById("share-modal-local");
+const shareLocalClose = document.getElementById("share-local-close");
+const shareOpenUrlBtn = document.getElementById("share-open-url-btn");
+const shareIncludeCamera = document.getElementById("share-include-camera");
+const shareIncludeCut = document.getElementById("share-include-cut");
+const shareDirectLink = document.getElementById("share-direct-link");
+const shareEmbedCode = document.getElementById("share-embed-code");
+const shareCopyLink = document.getElementById("share-copy-link");
+const shareCopyEmbed = document.getElementById("share-copy-embed");
+const shareModalStatus = document.getElementById("share-modal-status");
+
+let modalReturnFocus = null;
+
+function isAnyModalOpen() {
+  return Boolean((urlModal && !urlModal.hidden) || (shareModal && !shareModal.hidden));
+}
+
+function closeModals({ restoreFocus = true } = {}) {
+  if (urlModal) urlModal.hidden = true;
+  if (shareModal) shareModal.hidden = true;
+  if (restoreFocus && modalReturnFocus && typeof modalReturnFocus.focus === "function") {
+    modalReturnFocus.focus();
   }
-  return url.toString();
+  modalReturnFocus = null;
 }
-function sayShare(text) {
-  shareMsg.textContent = text;
-  shareMsg.hidden = false;
+
+function currentSectionState() {
+  const active = Boolean(sectionBtn && sectionBtn.getAttribute("aria-pressed") === "true");
+  return {
+    active,
+    axis: sectionAxis ? sectionAxis.value : "x",
+    slider: sectionSlider ? sectionSlider.value : 500,
+  };
 }
+
+function viewLink({ includeCamera = true, includeCut = true } = {}) {
+  if (!shareSource) return "";
+  return buildDirectLink({
+    pageUrl: location.href,
+    shareSource,
+    pose: orbit.pose(),
+    cut: currentSectionState(),
+    includeCamera,
+    includeCut,
+  });
+}
+
+function refreshShareModalFields() {
+  if (!shareSource || !shareDirectLink || !shareEmbedCode) return;
+  const includeCamera = shareIncludeCamera ? shareIncludeCamera.checked : true;
+  const includeCut = shareIncludeCut ? shareIncludeCut.checked : false;
+  const pose = orbit.pose();
+  const cut = currentSectionState();
+  const direct = buildDirectLink({
+    pageUrl: location.href,
+    shareSource,
+    pose,
+    cut,
+    includeCamera,
+    includeCut,
+  });
+  const embedUrl = buildEmbedUrl({
+    pageUrl: location.href,
+    shareSource,
+    pose,
+    cut,
+    includeCamera,
+    includeCut,
+  });
+  shareDirectLink.value = direct;
+  shareEmbedCode.value = buildEmbedSnippet(embedUrl);
+}
+
+function openUrlModal(triggerEl = openUrlBtn) {
+  if (!urlModal) return;
+  closeModals({ restoreFocus: false });
+  modalReturnFocus = triggerEl || null;
+  if (urlModalError) {
+    urlModalError.textContent = "";
+    urlModalError.hidden = true;
+  }
+  if (urlModalInput && !urlModalInput.value && shareSource?.models?.length) {
+    urlModalInput.value = shareSource.models.join("\n");
+  }
+  urlModal.hidden = false;
+  if (urlModalInput && typeof urlModalInput.focus === "function") {
+    urlModalInput.focus();
+  }
+}
+
+function openShareModal(triggerEl = shareBtn) {
+  if (!shareModal) return;
+  closeModals({ restoreFocus: false });
+  modalReturnFocus = triggerEl || null;
+  if (shareModalStatus) {
+    shareModalStatus.textContent = "";
+    shareModalStatus.hidden = true;
+  }
+  if (shareSource) {
+    if (shareModalHosted) shareModalHosted.hidden = false;
+    if (shareModalLocal) shareModalLocal.hidden = true;
+    if (shareIncludeCut) {
+      shareIncludeCut.checked = Boolean(sectionBtn && sectionBtn.getAttribute("aria-pressed") === "true");
+    }
+    refreshShareModalFields();
+  } else {
+    if (shareModalHosted) shareModalHosted.hidden = true;
+    if (shareModalLocal) shareModalLocal.hidden = false;
+  }
+  shareModal.hidden = false;
+  const focusTarget = shareSource ? shareDirectLink : shareOpenUrlBtn;
+  if (focusTarget && typeof focusTarget.focus === "function") {
+    focusTarget.focus();
+  }
+}
+
+async function copyFieldText(inputEl, statusText) {
+  if (!inputEl) return;
+  const text = inputEl.value || "";
+  if (!text) return;
+  let copied = false;
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch {
+      copied = false;
+    }
+  }
+  if (!copied) {
+    try {
+      if (typeof inputEl.select === "function") inputEl.select();
+      copied = Boolean(document.execCommand && document.execCommand("copy"));
+    } catch {
+      copied = false;
+    }
+  }
+  if (shareModalStatus) {
+    shareModalStatus.textContent = copied ? statusText : "Select and copy the text above.";
+    shareModalStatus.hidden = false;
+  }
+}
+
 function applySharedView() {
-  const q = new URLSearchParams(location.search);
-  const v = (q.get("view") || "").split(",").map(Number);
+  const hashState = parseViewerHash(window.location?.hash || "");
+  const q = new URLSearchParams(window.location?.search || "");
+  const viewRaw = hashState.view || q.get("view") || "";
+  const v = viewRaw.split(",").map(Number);
   if (shareSource && v.length === 9 && v.every(Number.isFinite) && Math.hypot(v[6], v[7], v[8]) > 0) {
     orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
   }
-  const cut = /^([xyz]):(\d{1,4})$/.exec(q.get("cut") || "");
+  const cutRaw = hashState.cut || q.get("cut") || "";
+  const cut = /^([xyz]):(\d{1,4})$/.exec(cutRaw);
   if (shareSource && cut && sectionBtn) {
     sectionAxis.value = cut[1];
     sectionSlider.value = String(Math.min(Number(cut[2]), 1000));
@@ -2498,20 +3031,76 @@ function applySharedView() {
     applySection();
   }
 }
-if (shareBtn) {
-  shareBtn.addEventListener("click", async () => {
-    if (!shareSource) {
-      sayShare("Links work for the sample parts and the submarine. Your own files stay on your device, so they have no link.");
+
+if (openUrlBtn) {
+  openUrlBtn.addEventListener("click", () => openUrlModal(openUrlBtn));
+}
+if (urlModalClose) {
+  urlModalClose.addEventListener("click", () => closeModals());
+}
+if (urlModalCancel) {
+  urlModalCancel.addEventListener("click", () => closeModals());
+}
+if (urlModal) {
+  urlModal.addEventListener("click", (ev) => {
+    if (ev.target === urlModal) closeModals();
+  });
+}
+if (urlModalLoad) {
+  urlModalLoad.addEventListener("click", async () => {
+    const rawLines = String(urlModalInput?.value || "")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (rawLines.length === 0) {
+      if (urlModalError) {
+        urlModalError.textContent = "Please enter at least one HTTPS URL.";
+        urlModalError.hidden = false;
+      }
       return;
     }
-    const link = viewLink();
-    try {
-      await navigator.clipboard.writeText(link);
-      sayShare("Link copied. It opens this part with this angle and cut.");
-    } catch (e) {
-      sayShare(link);
+    closeModals({ restoreFocus: false });
+    await loadFromUrls(rawLines, { updateHash: true });
+  });
+}
+
+if (shareBtn) {
+  shareBtn.addEventListener("click", () => {
+    if (shareModal) {
+      openShareModal(shareBtn);
+      return;
+    }
+    if (!shareSource && shareMsg) {
+      shareMsg.textContent = "Links work for the sample parts and the submarine. Your own files stay on your device, so they have no link.";
+      shareMsg.hidden = false;
     }
   });
+}
+if (shareModalClose) {
+  shareModalClose.addEventListener("click", () => closeModals());
+}
+if (shareLocalClose) {
+  shareLocalClose.addEventListener("click", () => closeModals());
+}
+if (shareOpenUrlBtn) {
+  shareOpenUrlBtn.addEventListener("click", () => openUrlModal(shareBtn));
+}
+if (shareModal) {
+  shareModal.addEventListener("click", (ev) => {
+    if (ev.target === shareModal) closeModals();
+  });
+}
+if (shareIncludeCamera) {
+  shareIncludeCamera.addEventListener("change", refreshShareModalFields);
+}
+if (shareIncludeCut) {
+  shareIncludeCut.addEventListener("change", refreshShareModalFields);
+}
+if (shareCopyLink) {
+  shareCopyLink.addEventListener("click", () => copyFieldText(shareDirectLink, "Direct link copied."));
+}
+if (shareCopyEmbed) {
+  shareCopyEmbed.addEventListener("click", () => copyFieldText(shareEmbedCode, "Embed snippet copied."));
 }
 
 // Keyboard: F fit, 1-4 views, W wireframe, E edges, S section, M measure, ? the list.
@@ -2523,6 +3112,12 @@ function toggleKeys() {
 }
 if (keysBtn && keysHelp) keysBtn.addEventListener("click", toggleKeys);
 document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && isAnyModalOpen()) {
+    closeModals();
+    ev.preventDefault();
+    return;
+  }
+  if (isAnyModalOpen()) return;
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const tag = (ev.target && ev.target.tagName) || "";
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (ev.target && ev.target.isContentEditable)) return;
@@ -2539,6 +3134,7 @@ document.addEventListener("keydown", (ev) => {
     case "4": click("view-right"); break;
     case "w": case "W": click("wire-toggle"); break;
     case "e": case "E": click("edges-toggle"); break;
+    case "a": case "A": click("axes-toggle"); break;
     case "s": case "S": click("section-toggle"); break;
     case "m": case "M": click("measure-toggle"); break;
     case "?": if (keysHelp) toggleKeys(); break;

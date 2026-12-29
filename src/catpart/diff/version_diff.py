@@ -569,8 +569,7 @@ def _align_parameters(values_a, values_b):
         olds = values_a[i1:i2]
         news = values_b[j1:j2]
         paired = min(len(olds), len(news))
-        for old_item, new_item in zip(olds[:paired], news[:paired]):
-            yield old_item, new_item
+        yield from zip(olds[:paired], news[:paired])
         for item in olds[paired:]:
             yield item, None
         for item in news[paired:]:
@@ -923,7 +922,6 @@ def _classify_structure(
     fixed: list[tuple[int, int, str]],
     spec_spans: list[tuple[int, int]],
     trailer_start: int,
-    size: int,
 ) -> str:
     for lo, hi, label in fixed:
         if lo <= offset < hi:
@@ -984,7 +982,6 @@ def _diff_bytes(side_a: _Side, side_b: _Side, spans: _SpanCollector) -> dict:
                     fixed_a,
                     spec_a,
                     trailer_a,
-                    len(a),
                 ),
                 "offset_a": a_lo,
                 "offset_b": b_lo,
