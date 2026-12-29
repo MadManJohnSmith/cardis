@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html 9e3e97ac2fb8db13">
+<meta name="cardis:translation-of" content="viewer/viewer.html 0a7711eb8495f41b">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -44,15 +44,16 @@
 
   <div class="viewer-grid">
     <section class="stage panel">
-      <div id="drop" class="drop" role="button" tabindex="0" aria-label="Elige o suelta archivos CATIA V5">
-        <input type="file" id="file-input" accept=".CATPart,.catpart,.CATProduct,.catproduct,.zip" multiple hidden>
-        <div class="drop-inner">
+      <input type="file" id="file-input" accept=".CATPart,.catpart,.CATProduct,.catproduct,.zip" multiple hidden>
+      <button type="button" id="drop" class="drop">
+        <span class="drop-inner">
           <svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M24 6v24m0 0 8-8m-8 8-8-8" style="stroke:var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 34v6h32v-6" style="stroke:var(--ink-faint)" stroke-width="3" stroke-linecap="round"/></svg>
-          <p><strong>Suelta aquí un .CATPart, .CATProduct o .zip</strong>, o haz clic para elegir archivos.</p>
-          <p class="dim">Se decodifica en tu equipo con el port a WebAssembly. Si algo falla, verás el error
-          clasificado, nunca una pantalla en blanco.</p>
-        </div>
-      </div>
+          <span class="drop-line"><strong>Suelta aquí un .CATPart, .CATProduct o .zip</strong>, o haz clic para elegir archivos.</span>
+          <span class="drop-line dim">Se decodifica en tu equipo con el port a WebAssembly. Si algo falla, verás el error
+          clasificado, nunca una pantalla en blanco.</span>
+          <span class="drop-compact-label">Cargar otro .CATPart — haz clic o suelta aquí.</span>
+        </span>
+      </button>
       <div class="samples">
         <span class="dim">¿No tienes un archivo CATIA a la mano?</span>
         <button type="button" data-sample="samples/box.sample" disabled>Probar con una caja</button>
@@ -145,7 +146,7 @@
           <input type="range" id="explode-slider" class="exploded-slider" min="0.0" max="3.0" step="0.05" value="0.0">
           <span id="explode-value" class="explode-value">0.00</span>
         </div>
-        <button id="download-stl" type="button" disabled>Descargar malla (.stl)</button>
+        <button id="export-open" type="button" disabled aria-haspopup="dialog" aria-controls="export-modal">Exportar…</button>
           <button id="save-png" type="button">Guardar imagen</button>
           <button id="section-toggle" type="button" aria-pressed="false">Corte de sección</button>
           <span id="section-tools" class="section-tools" hidden>
@@ -256,6 +257,23 @@
         </div>
         <p class="lede">Piezas y subensambles de este producto.</p>
         <div id="assembly-summary-bar" class="assembly-summary-bar"></div>
+        <div id="assembly-actions" class="assembly-actions" role="toolbar" aria-label="Acciones masivas del ensamble">
+          <div class="assembly-actions-row assembly-actions-vis">
+            <button id="assembly-show-all" class="assembly-action-btn" type="button" disabled>Mostrar todo</button>
+            <button id="assembly-hide-others" class="assembly-action-btn" type="button" disabled>Ocultar demás</button>
+            <button id="assembly-ghost-others" class="assembly-action-btn" type="button" aria-pressed="false" disabled>Transparentar</button>
+          </div>
+          <div class="assembly-actions-row assembly-actions-export">
+            <button id="assembly-export-csv" class="assembly-action-btn assembly-action-export" type="button" disabled>
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Exportar CSV</span>
+            </button>
+            <button id="assembly-export-json" class="assembly-action-btn assembly-action-export" type="button" disabled>
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Exportar JSON</span>
+            </button>
+          </div>
+        </div>
         <div class="assembly-search">
           <input type="search" id="assembly-search" placeholder="Buscar una pieza por nombre" aria-label="Buscar una pieza por nombre" autocomplete="off">
           <span id="assembly-search-count" class="dim" aria-live="polite"></span>
@@ -308,6 +326,64 @@
       </details>
       </section>
     </aside>
+
+    <div id="export-modal" class="export-modal" role="dialog" aria-modal="true" aria-labelledby="export-dialog-title" hidden>
+      <div class="export-dialog-card">
+        <div class="export-dialog-head">
+          <h2 id="export-dialog-title">Exportar modelo 3D</h2>
+          <button id="export-close" type="button" class="export-close-btn" aria-label="Cerrar el diálogo de exportación">&times;</button>
+        </div>
+        <p class="dim export-dialog-lede">Se genera en tu navegador: no se sube nada. Las coordenadas conservan las unidades del archivo (probablemente mm).</p>
+        <fieldset class="export-fieldset">
+          <legend>Formato</legend>
+          <div class="export-options-grid">
+            <label class="export-option">
+              <input type="radio" name="export-format" value="glb" checked>
+              <span class="export-option-title">glTF 2.0 binario <code>.glb</code></span>
+              <span class="export-option-desc dim">Jerarquía, transformaciones, mallas compartidas y colores originales</span>
+            </label>
+            <label class="export-option">
+              <input type="radio" name="export-format" value="gltf">
+              <span class="export-option-title">glTF 2.0 JSON <code>.gltf</code></span>
+              <span class="export-option-desc dim">JSON autónomo con búfer incrustado y colores</span>
+            </label>
+            <label class="export-option">
+              <input type="radio" name="export-format" value="stl">
+              <span class="export-option-title">STL binario <code>.stl</code></span>
+              <span class="export-option-desc dim">Triángulos combinados para impresión 3D</span>
+            </label>
+            <label class="export-option">
+              <input type="radio" name="export-format" value="obj">
+              <span class="export-option-title">Wavefront OBJ <code>.obj</code></span>
+              <span class="export-option-desc dim">Malla combinada con grupos nombrados por instancia</span>
+            </label>
+          </div>
+        </fieldset>
+        <fieldset class="export-fieldset">
+          <legend>Alcance</legend>
+          <div class="export-scope-row">
+            <label class="export-scope-option">
+              <input type="radio" name="export-scope" value="entire" checked>
+              <span>Modelo completo</span>
+            </label>
+            <label class="export-scope-option">
+              <input type="radio" name="export-scope" value="visible">
+              <span>Solo visibles</span>
+            </label>
+          </div>
+        </fieldset>
+        <div class="export-summary-box">
+          <span class="export-summary-label dim">Resumen de la selección</span>
+          <span id="export-summary" class="export-summary-val" aria-live="polite">0 triángulos</span>
+        </div>
+        <p id="export-error" class="export-error" role="alert" hidden></p>
+        <p id="export-status" class="export-status dim" role="status" aria-live="polite" hidden></p>
+        <div class="export-dialog-actions">
+          <button id="export-cancel" type="button">Cancelar</button>
+          <button id="export-confirm" type="button" class="export-primary-btn">Descargar</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div id="url-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="url-modal-title" hidden>
