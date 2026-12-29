@@ -20,7 +20,7 @@ from catpart.diff import SCHEMA_NAME, VersionDiff, diff_versions, summarize
 from catpart.diff.__main__ import main as diff_main
 from catpart.schema import load_schema
 from catpart.schema.validate import validate
-from fixtures_gen import build_fixture
+from fixtures_gen import build_catpart, build_fixture
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CHECKER = REPO_ROOT / "scripts" / "triage" / "check_version_diff_csvs.py"
@@ -230,8 +230,8 @@ def test_summarize_is_deterministic_and_field_only():
 def test_cli_summary_and_json(tmp_path, capsys):
     a = tmp_path / "a.CATPart"
     b = tmp_path / "b.CATPart"
-    a.write_bytes(parameter("Hole_Depth", 10.0))
-    b.write_bytes(parameter("Hole_Depth", 11.0))
+    a.write_bytes(build_catpart(payload=parameter("Hole_Depth", 10.0)))
+    b.write_bytes(build_catpart(payload=parameter("Hole_Depth", 11.0)))
     assert diff_main([str(a), str(b)]) == 0
     out = capsys.readouterr().out
     assert "Version diff of" in out

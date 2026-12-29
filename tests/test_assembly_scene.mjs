@@ -674,10 +674,156 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   console.log("  ✓ Picking skips hidden and cut-away parts");
 }
 
-// --- Test 11: Deferred & Cached Assembly Bounds ------------------------------
+// --- Test 11: Lazy Time-Sliced Crease-Edge Generation & Cancellation ----------
 
 {
-  console.log("  Testing Deferred Batch Bounds, Caching & Explode Invalidation...");
+  console.log("  Testing Lazy Time-Sliced Crease-Edge Generation & Cancellation...");
+
+  const waitForMacrotasks = async (cycles = 4) => {
+    for (let i = 0; i < cycles; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  };
+
+  // Use a cube geometry so EdgesGeometry(geom, 25) produces non-empty crease edges.
+  const makeBoxGeom = (size = 2) => new THREE.BoxGeometry(size, size, size);
+
+  // 1. GeometryPool.set does not eagerly build EdgesGeometry
+  const pool = new GeometryPool();
+  const boxGeom = makeBoxGeom(2);
+  pool.set("BoxPart", { geometry: boxGeom });
+  assert.equal(pool.get("BoxPart").edges, null, "GeometryPool.set initializes edges to null");
+  pool.dispose();
+
+  // 2. setEdges(false) before loadAssembly skips edge builds completely
+  {
+    const assembly = new AssemblyScene(null);
+    assembly.setEdges(false);
+
+    const geomA = makeBoxGeom(2);
+    const catalog = {
+      resolvePart: (partNumber) =>
+        partNumber === "PartA" ? { getGeometry: async () => ({ geometry: geomA }) } : null,
+    };
+    const doc = {
+      instances: [
+        { instance_name: "PartA.1", part_number: "PartA", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] },
+        { instance_name: "PartA.2", part_number: "PartA", placement_status: STATUS_PLACED, transform: [10, 0, 0, 1, 0, 0, 0] },
+      ],
+    };
+
+    await assembly.loadAssembly(doc, catalog, { autoFrame: false });
+    await waitForMacrotasks(4);
+
+    assert.equal(assembly.geometryPool.get("PartA").edges, null, "setEdges(false) skips edge builds");
+    for (const inst of assembly.instances.values()) {
+      assert.equal(
+        inst.children.some((c) => c.name.endsWith("__edges")),
+        false,
+        `No __edges child attached to ${inst.name} while edges disabled`,
+      );
+    }
+
+    // 3. setEdges(true) lazily populates shared __edges overlays across repeated instances
+    assembly.setEdges(true);
+    await waitForMacrotasks(4);
+
+    const poolEntry = assembly.geometryPool.get("PartA");
+    assert(poolEntry.edges instanceof THREE.EdgesGeometry, "setEdges(true) lazily builds EdgesGeometry");
+    assert(poolEntry.edges.attributes.position.count > 0, "EdgesGeometry has non-empty edge vertices");
+
+    const inst1 = assembly.getInstance("PartA.1");
+    const inst2 = assembly.getInstance("PartA.2");
+    const edges1 = inst1.children.find((c) => c.name === "PartA.1__edges");
+    const edges2 = inst2.children.find((c) => c.name === "PartA.2__edges");
+    assert(edges1 instanceof THREE.LineSegments, "PartA.1 has __edges LineSegments");
+    assert(edges2 instanceof THREE.LineSegments, "PartA.2 has __edges LineSegments");
+    assert.equal(edges1.visible, true, "PartA.1__edges is visible");
+    assert.equal(edges2.visible, true, "PartA.2__edges is visible");
+    assert.equal(edges1.geometry, poolEntry.edges, "PartA.1 shares pool EdgesGeometry");
+    assert.equal(edges2.geometry, poolEntry.edges, "PartA.2 shares pool EdgesGeometry");
+    assert.equal(edges1.geometry, edges2.geometry, "Repeated instances share the exact same EdgesGeometry");
+
+    // Verify dispose() disposes the lazily built EdgesGeometry
+    let edgesDisposed = 0;
+    const origEdgesDispose = poolEntry.edges.dispose.bind(poolEntry.edges);
+    poolEntry.edges.dispose = () => {
+      edgesDisposed += 1;
+      origEdgesDispose();
+    };
+    assembly.dispose();
+    assert.equal(edgesDisposed, 1, "dispose() disposes lazily built EdgesGeometry");
+  }
+
+  // 4. clear() cancels pending edge tasks before they run
+  {
+    const assembly = new AssemblyScene(null, { edgeSliceBudgetMs: 0 });
+    const geom1 = makeBoxGeom(1);
+    const geom2 = makeBoxGeom(2);
+    const catalog = {
+      resolvePart: (partNumber) => {
+        if (partNumber === "CancelPart1") return { getGeometry: async () => ({ geometry: geom1 }) };
+        if (partNumber === "CancelPart2") return { getGeometry: async () => ({ geometry: geom2 }) };
+        return null;
+      },
+    };
+    const doc = {
+      instances: [
+        { instance_name: "CancelPart1.1", part_number: "CancelPart1", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] },
+        { instance_name: "CancelPart2.1", part_number: "CancelPart2", placement_status: STATUS_PLACED, transform: [5, 0, 0, 1, 0, 0, 0] },
+      ],
+    };
+
+    await assembly.loadAssembly(doc, catalog, { autoFrame: false });
+    // Edges are queued on a macrotask timer and have not built yet
+    assert.equal(assembly.geometryPool.get("CancelPart1").edges, null, "Edges not built synchronously during loadAssembly");
+    assert.equal(assembly.geometryPool.get("CancelPart2").edges, null, "Edges not built synchronously during loadAssembly");
+
+    // Cancel immediately via clear()
+    assembly.clear();
+    await waitForMacrotasks(4);
+
+    assert.equal(assembly.geometryPool.get("CancelPart1").edges, null, "clear() cancelled pending edge build for CancelPart1");
+    assert.equal(assembly.geometryPool.get("CancelPart2").edges, null, "clear() cancelled pending edge build for CancelPart2");
+    assembly.dispose();
+  }
+
+  // 5. loadAssembly cooperatively yields to macrotasks when exceeding yieldBudgetMs
+  {
+    const assembly = new AssemblyScene(null);
+    assembly.setEdges(false);
+    const partCount = 6;
+    const catalog = {
+      resolvePart: (partNumber) => ({
+        getGeometry: async () => ({ geometry: makeBoxGeom(1) }),
+      }),
+    };
+    const doc = {
+      instances: Array.from({ length: partCount }, (_, i) => ({
+        instance_name: `YieldPart.${i + 1}`,
+        part_number: `YieldPart_${i + 1}`,
+        placement_status: STATUS_PLACED,
+        transform: [i * 3, 0, 0, 1, 0, 0, 0],
+      })),
+    };
+
+    let macrotaskRanDuringLoad = false;
+    setTimeout(() => {
+      macrotaskRanDuringLoad = true;
+    }, 0);
+
+    await assembly.loadAssembly(doc, catalog, { autoFrame: false, yieldBudgetMs: 0 });
+    assert.equal(macrotaskRanDuringLoad, true, "loadAssembly yielded to macrotask queue during load");
+    assembly.dispose();
+  }
+
+  console.log("  ✓ Lazy Time-Sliced Crease-Edge Generation & Cancellation verified");
+}
+
+// --- Test 12: Cached Assembly Bounds, Explode Invalidation & Reset -----------
+
+{
+  console.log("  Testing Cached Assembly Bounds, Explode Invalidation & Reset...");
 
   // 1. Empty scene starts with empty boxes, zero-radius sphere at origin, and zero centroid
   const emptyAssembly = new AssemblyScene(null);
@@ -690,9 +836,11 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   assertVector3Close(emptyCatiaSphere.center, new THREE.Vector3(0, 0, 0), "Empty scene catia sphere center at origin");
   assertClose(emptyCatiaSphere.radius, 0, "Empty scene catia sphere radius == 0");
   assertVector3Close(emptyAssembly.assemblyCentroid, new THREE.Vector3(0, 0, 0), "Empty scene centroid at origin");
+  emptyAssembly.dispose();
 
   // 2. loadAssembly recomputes bounds exactly once, and repeated getters reuse cached bounds
   const assembly = new AssemblyScene(null);
+  assembly.setEdges(false);
   const geom = buildBufferGeometry([0, 0, 0, 10, 0, 0, 0, 10, 10], [0, 1, 2]);
   const mockCatalog = {
     resolvePart(partNumber) {
@@ -794,8 +942,9 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   assertVector3Close(nonSpatialSphere.center, new THREE.Vector3(0, 0, 0), "Non-spatial world sphere center at origin");
   assertClose(nonSpatialSphere.radius, 0, "Non-spatial world sphere radius == 0");
   assertVector3Close(assembly.assemblyCentroid, new THREE.Vector3(0, 0, 0), "Non-spatial centroid at origin");
+  assembly.dispose();
 
-  // 6. Direct addInstance keeps assemblyCentroid immediately current, and deferred addInstance flushes before explode
+  // 6. Direct addInstance keeps assemblyCentroid immediately current, and skipped addInstance flushes before explode
   const direct = new AssemblyScene(null);
   direct.registerGeometry("PartA", geom);
   direct.addInstance({
@@ -812,7 +961,7 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
       placement_status: STATUS_PLACED,
       transform: [40, 0, 0, 1, 0, 0, 0],
     },
-    { deferBounds: true }
+    { _skipBoundsRecompute: true }
   );
   // Centroid should flush before setExplodedScale reads it: centroid = (30, 0, 0)
   // For D2 at (40, 0, 0), lambda=1.0 -> (40,0,0) + 1.0*(10,0,0) = (50,0,0)
@@ -820,8 +969,9 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   assertVector3Close(direct.assemblyCentroid, new THREE.Vector3(30, 0, 0), "setExplodedScale flushes dirty centroid");
   const d2Pos = new THREE.Vector3().setFromMatrixPosition(direct.getInstance("D2").matrix);
   assertVector3Close(d2Pos, new THREE.Vector3(50, 0, 0), "setExplodedScale uses flushed centroid");
+  direct.dispose();
 
-  console.log("  ✓ Deferred Batch Bounds, Caching & Explode Invalidation verified");
+  console.log("  ✓ Cached Assembly Bounds, Explode Invalidation & Reset verified");
 }
 
-console.log("\nAll 11/11 Assembly Scene Graph & Placement tests passed successfully!");
+console.log("\nAll 12/12 Assembly Scene Graph & Placement tests passed successfully!");
