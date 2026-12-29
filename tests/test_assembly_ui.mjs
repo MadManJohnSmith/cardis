@@ -828,6 +828,92 @@ test("setExplodedScale calls scene.setExplodedScale once per slider input when w
   assert.equal(ui.sliderValEl.textContent, "1.25");
 });
 
+test("switching isolation between two parts updates only the two affected rows and skips unchanged visibility writes", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+  });
+
+  const instances = [];
+  for (let i = 0; i < 10; i++) {
+    instances.push({
+      instance_name: `Part_${i}.1`,
+      part_number: `PN_${i}`,
+      placement_status: i === 9 ? STATUS_UNRESOLVED : STATUS_PLACED,
+      transform: i === 9 ? null : [i * 10, 0, 0, 1, 0, 0, 0],
+    });
+  }
+  ui.setAssembly({ product_name: "SwitchIso.CATProduct", instances }, null);
+
+  // Isolate Part_0.1 first
+  ui.isolateInstance("Part_0.1");
+
+  // Instrument visBtn.setAttribute on every cached row to count DOM mutations
+  const mutatedRows = [];
+  for (const [id, entry] of ui.rowCache) {
+    const origSetAttr = entry.visBtn.setAttribute.bind(entry.visBtn);
+    entry.visBtn.setAttribute = (name, val) => {
+      if (name === "aria-pressed") mutatedRows.push({ id, val });
+      return origSetAttr(name, val);
+    };
+  }
+
+  // Switch isolation directly from Part_0.1 to Part_1.1: only those 2 rows should mutate
+  ui.isolateInstance("Part_1.1");
+  assert.deepEqual(mutatedRows, [
+    { id: "Part_0.1", val: "false" },
+    { id: "Part_1.1", val: "true" },
+  ], "switching isolation must update only the previous and next isolated visibility buttons");
+
+  // Repeated setInstanceVisibility with unchanged state must skip DOM writes
+  mutatedRows.length = 0;
+  ui.setInstanceVisibility("Part_1.1", true);
+  assert.equal(mutatedRows.length, 0, "setInstanceVisibility with unchanged boolean must skip DOM writes");
+});
+
+test("isolateInstance falls back to scene.setInstanceVisibility when custom scene omits isolateInstance", () => {
+  const doc = createMinimalDocument();
+  const visCalls = [];
+  const customScene = {
+    setInstanceVisibility(id, vis) {
+      visCalls.push({ id, vis });
+    },
+  };
+
+  // Also verifies null treeContainer safety
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer: null,
+    scene: customScene,
+  });
+
+  ui.setAssembly({
+    product_name: "CustomScene.CATProduct",
+    instances: [
+      { instance_name: "A.1", part_number: "A", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] },
+      { instance_name: "B.1", part_number: "B", placement_status: STATUS_PLACED, transform: [10, 0, 0, 1, 0, 0, 0] },
+      { instance_name: "Missing.1", part_number: "Missing", placement_status: STATUS_UNRESOLVED, transform: null },
+    ],
+  }, null);
+
+  ui.isolateInstance("A.1");
+  assert.deepEqual(visCalls, [
+    { id: "A.1", vis: true },
+    { id: "B.1", vis: false },
+  ], "fallback must update non-unresolved instances via scene.setInstanceVisibility");
+  assert.equal(ui.getInstanceVisibility("Missing.1"), false);
+
+  visCalls.length = 0;
+  ui.isolateInstance("A.1");
+  assert.deepEqual(visCalls, [
+    { id: "A.1", vis: true },
+    { id: "B.1", vis: true },
+  ], "restore fallback must re-show non-unresolved instances via scene.setInstanceVisibility");
+  assert.equal(ui.getInstanceVisibility("Missing.1"), false);
+});
+
 /* -------------------------------------------------------------------------- */
 /* Execute All Tests                                                          */
 /* -------------------------------------------------------------------------- */
