@@ -27,6 +27,7 @@ EVIDENCE_HTML = SITE / "evidence.html"
 DOCS_HTML = SITE / "docs.html"
 RESULTS_HTML = SITE / "results.html"
 ES_RESULTS_HTML = SITE / "es" / "results.html"
+RESULTS_JS = SITE / "results.js"
 VIEWER_JS = SITE / "viewer" / "viewer.js"
 VIEWER_HTML = SITE / "viewer" / "viewer.html"
 ES_VIEWER_HTML = SITE / "es" / "viewer.html"
@@ -50,7 +51,14 @@ def test_static_markup_live_region_contracts() -> None:
         assert "aria-live" not in article_match.group(0), (
             f"article.doc-pane must not have aria-live in {path}"
         )
-        assert "window.CARDIS.announceStatus" in html
+
+    assert "window.CARDIS.announceStatus" in DOCS_HTML.read_text(encoding="utf-8")
+    assert '<script src="results.js"></script>' in RESULTS_HTML.read_text(encoding="utf-8")
+    assert '<script src="../results.js"></script>' in ES_RESULTS_HTML.read_text(encoding="utf-8")
+    results_js = RESULTS_JS.read_text(encoding="utf-8")
+    assert "window.CARDIS.announceStatus" in results_js
+    assert "Full technical results loaded." in results_js
+    assert "Resultados técnicos completos cargados." in results_js
 
     # #feature-detail remains a plain visual box without aria-live
     for path in (VIEWER_HTML, ES_VIEWER_HTML):

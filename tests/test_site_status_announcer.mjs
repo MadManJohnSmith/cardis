@@ -170,6 +170,7 @@ test("evidence.html debounces search updates, writes #ev-count once, and announc
     return {
       id,
       value: "",
+      hidden: true,
       innerHTML: "",
       get textContent() { return text; },
       set textContent(v) { text = String(v); if (id === "ev-count") countWrites.push(text); },
@@ -177,13 +178,16 @@ test("evidence.html debounces search updates, writes #ev-count once, and announc
         if (!listeners[id]) listeners[id] = {};
         listeners[id][type] = fn;
       },
+      querySelector: () => null,
       querySelectorAll: () => [],
+      focus() {},
     };
   }
 
   const els = {
     "ev-tabs": makeEl("ev-tabs"),
     "ev-search": makeEl("ev-search"),
+    "ev-search-clear": makeEl("ev-search-clear"),
     "ev-count": makeEl("ev-count"),
     "ev-note": makeEl("ev-note"),
     "ev-table": makeEl("ev-table"),
@@ -200,10 +204,14 @@ test("evidence.html debounces search updates, writes #ev-count once, and announc
     Map,
     Array,
     String,
+    Number,
     Error,
     AbortController,
+    isFinite,
     parseFloat,
     isNaN,
+    encodeURIComponent,
+    decodeURIComponent,
     setTimeout(fn, ms) {
       const id = ++timerSeq;
       timers.set(id, { fn, ms });
@@ -215,12 +223,14 @@ test("evidence.html debounces search updates, writes #ev-count once, and announc
         ok: true,
         json: () => Promise.resolve(
           url.includes("manifest.json")
-            ? { tables: [{ title: "T1", data: "t1.json", note: "n", source: "s" }] }
+            ? { tables: [{ id: "t1", title: "T1", data: "t1.json", note: "n", source: "s" }] }
             : { columns: ["Claim", "Result"], rows: rowsData }
         ),
       });
     },
     window: {
+      location: { hash: "" },
+      addEventListener() {},
       CARDIS: {
         announceStatus(msg, opts) { announcements.push({ msg, opts }); },
       },
@@ -251,7 +261,7 @@ test("evidence.html debounces search updates, writes #ev-count once, and announc
 
   // Column sort runs immediately and announces sort order
   listeners["ev-table"].click({
-    target: { closest: () => ({ getAttribute: () => "0" }) },
+    target: { closest: (sel) => (sel.includes("data-c") ? { getAttribute: () => "0" } : null) },
   });
   assert.deepEqual(announcements, [{ msg: "Sorted by Claim, ascending", opts: undefined }]);
 });
