@@ -836,6 +836,7 @@ test("Bulk action bar: Show All, Hide Others, Ghost Others, and selection disabl
   assert.equal(scene.getInstanceVisibility("Sensor_Mount.1"), false, "Undecodable stays hidden in scene");
   assert.equal(ui.getInstanceVisibility("Gasket_Seal.1"), false, "Unresolved stays hidden in UI");
   assert.equal(housingVisBtn.classList.contains("is-hidden"), false, "Row eye button restored");
+  assert.equal(housingVisBtn.getAttribute("aria-pressed"), "true", "Row eye button pressed state restored");
 
   // Clicking Ghost Others toggles translucency on non-selected placed instances
   ghostOthersBtn.click();
@@ -986,6 +987,10 @@ test("BOM Export: RFC 4180 CSV and JSON serialization with part counts and anti-
   assert.equal(escapeCsvField("a,b"), '"a,b"');
   assert.equal(escapeCsvField('a"b'), '"a""b"');
   assert.equal(escapeCsvField("line1\nline2"), '"line1\nline2"');
+  for (const formula of ["=1+1", "+1+1", "@SUM(1)", "-2+3", "\t=1+1"]) {
+    assert.equal(escapeCsvField(formula), `'${formula}`);
+  }
+  assert.equal(escapeCsvField("-1.0000"), "-1.0000", "negative coordinates stay numeric");
   assert.equal(serializeBomCsv(ui.instanceMap, product), csv);
   assert.equal(JSON.parse(serializeBomJson(ui.instanceMap, product)).assembly.total_instances, 5);
   assert.equal(buildBomData(ui.instanceMap, product).part_counts["PN-BRK"], 2);

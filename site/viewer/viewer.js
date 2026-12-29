@@ -308,6 +308,12 @@ const assemblyUI = new AssemblyUI({
   onIsolateInstance: () => {
     requestRender();
   },
+  onShowAll: () => {
+    requestRender();
+  },
+  onGhostChange: () => {
+    requestRender();
+  },
 
   onSwitchProduct: async (cand) => {
     if (!activeCatalog || !cand) return;

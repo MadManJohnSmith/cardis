@@ -134,14 +134,19 @@ export function formatCoordinate(val, precision = 4) {
 }
 
 /**
- * Escapes a single field according to RFC 4180 CSV rules.
+ * Escapes a single field according to RFC 4180 CSV rules. Text that a
+ * spreadsheet would read as a formula gets a leading apostrophe; numbers,
+ * including negative coordinates, are left as they are.
  *
  * @param {any} value
  * @returns {string}
  */
 export function escapeCsvField(value) {
   if (value === null || value === undefined) return "";
-  const str = String(value);
+  let str = String(value);
+  if (/^[=+\-@\t\r]/.test(str) && !/^-?\d+(\.\d+)?$/.test(str)) {
+    str = `'${str}`;
+  }
   if (/[",\r\n]/.test(str)) {
     return `"${str.replaceAll('"', '""')}"`;
   }
@@ -2619,20 +2624,13 @@ export class AssemblyUI {
       const isVis = !isUnresolved;
       this.visibilityMap.set(id, isVis);
 
-      if (this.treeListEl) {
-        const node = this.treeListEl.querySelector(`[data-instance-id="${id}"]`);
-        if (node) {
-          const visBtn = node.querySelector(".inst-vis-toggle");
-          if (visBtn && !isUnresolved) {
-            visBtn.innerHTML = SVG_ICONS.eyeOpen;
-            visBtn.title = "Hide instance";
-            visBtn.classList.remove("is-hidden");
-          }
-          const isoBtn = node.querySelector(".inst-isolate-btn");
-          if (isoBtn && !isUnresolved) {
-            isoBtn.classList.remove("is-isolated");
-            isoBtn.title = "Isolate instance";
-          }
+      const cached = this.rowCache.get(id);
+      if (cached && !isUnresolved) {
+        if (cached.visBtn) this._updateVisibilityButton(cached.visBtn, true);
+        if (cached.isoBtn) {
+          cached.isoBtn.classList.remove("is-isolated");
+          cached.isoBtn.setAttribute("aria-pressed", "false");
+          cached.isoBtn.title = "Isolate instance";
         }
       }
     }
@@ -2684,9 +2682,11 @@ export class AssemblyUI {
         if (rec && rec.placement_status === STATUS_UNRESOLVED) continue;
         if (id === targetId) {
           btn.classList.add("is-isolated");
+          btn.setAttribute("aria-pressed", "true");
           btn.title = "Restore all instances";
         } else {
           btn.classList.remove("is-isolated");
+          btn.setAttribute("aria-pressed", "false");
           btn.title = "Isolate instance";
         }
       }

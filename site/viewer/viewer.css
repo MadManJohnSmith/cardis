@@ -1263,8 +1263,12 @@ body { --accent: var(--link); }
 .export-dialog-actions button.export-primary-btn {
   background: var(--accent);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--on-accent);
 }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .export-dialog-actions button.export-primary-btn { color: #ffffff; }
+}
+:root[data-theme="light"] .export-dialog-actions button.export-primary-btn { color: #ffffff; }
 .export-dialog-actions button.export-primary-btn:hover:not(:disabled) { opacity: 0.92; }
 .export-dialog-actions button:disabled { opacity: .45; cursor: not-allowed; }
 
