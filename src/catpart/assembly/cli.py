@@ -27,9 +27,10 @@ from catpart.assembly.graph import (
 )
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     parser = build_parser(
         "python -m catpart.assembly",
+        prog=prog,
         description=(
             "Build the assembly graph of one .CATProduct: product/part "
             "nodes, instance edges with 4x4 transforms in mm, typed "
