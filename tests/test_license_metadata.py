@@ -14,8 +14,6 @@ ROOT = Path(__file__).resolve().parents[1]
 SPDX = "AGPL-3.0-only"
 HOLDER = "Alan Daniel Salas Parada"
 CONTACT = "alandanielsalas@gmail.com"
-COMMERCIAL_CONTACT = "licensing@cardis.dev"
-LICENSING_URL = "https://madmanjohnsmith.github.io/cardis/licensing.html"
 
 
 def read(rel: str) -> str:
@@ -31,7 +29,7 @@ def test_license_file_is_gnu_agpl_v3():
 @pytest.mark.parametrize(
     ("rel", "needles"),
     [
-        ("COMMERCIAL.md", (HOLDER, COMMERCIAL_CONTACT, LICENSING_URL, SPDX, "Apache")),
+        ("COMMERCIAL.md", (HOLDER, CONTACT, SPDX, "Apache")),
         ("CLA.md", (HOLDER, CONTACT, SPDX)),
         ("THIRD_PARTY_NOTICES.md", (HOLDER, CONTACT)),
     ],
@@ -40,10 +38,6 @@ def test_legal_files_name_holder_and_contact(rel, needles):
     text = read(rel)
     for needle in needles:
         assert needle in text, f"{rel} does not mention {needle!r}"
-
-
-def test_commercial_md_omits_personal_gmail():
-    assert CONTACT not in read("COMMERCIAL.md")
 
 
 def test_pyproject_declares_dual_license():

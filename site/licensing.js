@@ -1,20 +1,15 @@
 /* Commercial licensing inquiry form handler for licensing.html and es/licensing.html.
-   Plain vanilla JavaScript with no build step: validates required fields inline,
-   blocks spam with a honeypot field, submits to a static-compatible form endpoint,
-   and shows a clear fallback contact alias with a pre-filled mailto link if the
-   endpoint is unreachable. */
+   Plain vanilla JavaScript with no build step: validates required fields inline
+   and composes a pre-filled mailto: draft addressed to the maintainer without
+   sending form data to any third-party service. */
 (function () {
   var form = document.getElementById("licensing-inquiry-form");
   if (!form) return;
 
   var es = document.documentElement.lang === "es";
-  var contact = form.dataset.contact || "licensing@cardis.dev";
-  var endpoint = (form.dataset.endpoint || "").trim();
-  var submitBtn = form.querySelector('button[type="submit"]');
+  var contact = form.dataset.contact || "alandanielsalas@gmail.com";
   var confirmBox = document.getElementById("inquiry-confirmation");
-  var fallbackBox = document.getElementById("inquiry-fallback");
-  var fallbackMailto = document.getElementById("inquiry-fallback-mailto");
-  var honeypot = form.querySelector('input[name="_gotcha"]');
+  var mailtoLink = document.getElementById("inquiry-mailto-link");
 
   var copy = es
     ? {
@@ -23,8 +18,6 @@
         nameRequired: "Ingresa tu nombre completo.",
         companyRequired: "Ingresa el nombre de tu empresa.",
         selectRequired: "Selecciona una opción.",
-        sending: "Enviando solicitud…",
-        submit: "Enviar solicitud de licencia",
         mailSubject: "Solicitud de licencia comercial de CARDIS",
       }
     : {
@@ -33,8 +26,6 @@
         nameRequired: "Enter your full name.",
         companyRequired: "Enter your company name.",
         selectRequired: "Select an option.",
-        sending: "Sending inquiry…",
-        submit: "Submit licensing inquiry",
         mailSubject: "CARDIS Commercial Licensing Inquiry",
       };
 
@@ -133,7 +124,7 @@
     }
     return (
       "mailto:" +
-      encodeURIComponent(contact) +
+      contact +
       "?subject=" +
       encodeURIComponent(copy.mailSubject + " — " + payload.company_name) +
       "&body=" +
@@ -141,34 +132,9 @@
     );
   }
 
-  function showConfirm() {
-    if (fallbackBox) fallbackBox.hidden = true;
-    if (confirmBox) {
-      confirmBox.hidden = false;
-      confirmBox.focus();
-    }
-  }
-
-  function showFallback(payload) {
-    if (confirmBox) confirmBox.hidden = true;
-    if (fallbackMailto) fallbackMailto.href = buildMailto(payload);
-    if (fallbackBox) {
-      fallbackBox.hidden = false;
-      fallbackBox.focus();
-    }
-  }
-
   form.addEventListener("submit", function (event) {
     event.preventDefault();
     if (confirmBox) confirmBox.hidden = true;
-    if (fallbackBox) fallbackBox.hidden = true;
-
-    // Honeypot anti-spam trap: silently drop automated bot submissions.
-    if (honeypot && honeypot.value.trim() !== "") {
-      form.reset();
-      showConfirm();
-      return;
-    }
 
     var firstInvalid = validateAll();
     if (firstInvalid) {
@@ -184,42 +150,14 @@
       deployment_model: form.elements["deployment_model"].value,
       target_runtime: form.elements["target_runtime"].value,
       project_details: (form.elements["project_details"] ? form.elements["project_details"].value : "").trim(),
-      language: document.documentElement.lang || "en",
-      _subject: copy.mailSubject + " — " + form.elements["company_name"].value.trim(),
     };
 
-    if (!endpoint) {
-      form.reset();
-      showConfirm();
-      return;
+    var mailtoUrl = buildMailto(payload);
+    if (mailtoLink) mailtoLink.href = mailtoUrl;
+    if (confirmBox) {
+      confirmBox.hidden = false;
+      confirmBox.focus();
     }
-
-    if (submitBtn) {
-      submitBtn.disabled = true;
-      submitBtn.textContent = copy.sending;
-    }
-
-    fetch(endpoint, {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(payload),
-    })
-      .then(function (res) {
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        form.reset();
-        showConfirm();
-      })
-      .catch(function () {
-        showFallback(payload);
-      })
-      .finally(function () {
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.textContent = copy.submit;
-        }
-      });
+    window.location.href = mailtoUrl;
   });
 })();

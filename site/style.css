@@ -825,12 +825,9 @@ ul.search-hits mark { background: var(--tint); color: var(--ink); border-radius:
 .lic-row-2 { display: grid; grid-template-columns: 1fr; gap: 14px; }
 @media (min-width: 520px) { .lic-row-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
 .lic-submit { width: 100%; cursor: pointer; font-family: var(--sans); margin-top: 4px; }
-.lic-submit:disabled { opacity: .65; cursor: wait; }
 .lic-form-note { font-size: 12.5px; color: var(--ink-faint); text-align: center; line-height: 1.5; }
 .lic-form-note a { color: var(--ink-dim); text-decoration: underline; text-underline-offset: 2px; }
 .lic-form-note a:hover { color: var(--ink); }
-
-.hp-field { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 
 .lic-status-box { margin-top: 18px; padding: 16px 18px; border-radius: 14px; background: var(--bg-soft); border: 1px solid var(--card-edge); font-size: 14px; line-height: 1.55; }
 .lic-status-box[hidden] { display: none; }
@@ -838,8 +835,6 @@ ul.search-hits mark { background: var(--tint); color: var(--ink); border-radius:
 .lic-status-box p { color: var(--ink-dim); }
 .lic-status-box.confirm { border-color: color-mix(in srgb, var(--cool) 55%, var(--card-edge)); }
 .lic-status-box.confirm h3 { color: var(--cool); }
-.lic-status-box.fallback { border-color: color-mix(in srgb, var(--warn) 60%, var(--card-edge)); }
-.lic-status-box.fallback h3 { color: var(--warn); }
-.lic-status-box .lic-fallback-actions { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.lic-status-box .lic-status-actions { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .lic-status-box .btn { min-height: 40px; padding: 0 16px; font-size: 14px; }
 

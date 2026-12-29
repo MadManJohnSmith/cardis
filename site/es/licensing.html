@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Licencia — CARDIS</title>
-<meta name="cardis:translation-of" content="licensing.html 62cc882d52e93502">
+<meta name="cardis:translation-of" content="licensing.html 1bd07404596879a8">
 <meta name="description" content="Licencia comercial de CARDIS sin obligaciones AGPL: comparación AGPL-3.0 vs. Comercial, niveles de soporte SLA, preguntas frecuentes y formulario de solicitud.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -144,12 +144,7 @@
         <h2 id="inquiry-heading">Solicitar términos comerciales</h2>
         <p class="lic-form-sub">Cuéntanos sobre tu equipo y tu despliegue para recibir una cotización a medida.</p>
 
-        <form class="lic-form" id="licensing-inquiry-form" method="POST" action="https://formsubmit.co/licensing@cardis.dev" data-endpoint="https://formsubmit.co/ajax/licensing@cardis.dev" data-contact="licensing@cardis.dev" novalidate>
-          <div class="hp-field" aria-hidden="true">
-            <label for="website">Sitio web</label>
-            <input id="website" name="_gotcha" type="text" tabindex="-1" autocomplete="off">
-          </div>
-
+        <form class="lic-form" id="licensing-inquiry-form" method="GET" action="mailto:alandanielsalas@gmail.com" data-contact="alandanielsalas@gmail.com" novalidate>
           <div class="lic-field">
             <label for="business-email">Correo corporativo</label>
             <input id="business-email" name="business_email" type="email" autocomplete="email" placeholder="tu@empresa.com" required aria-describedby="err-business-email">
@@ -208,21 +203,16 @@
             <textarea id="project-details" name="project_details" rows="3" placeholder="Describe brevemente tu flujo con CATIA V5, plataformas objetivo o plazos..."></textarea>
           </div>
 
-          <button class="btn primary lic-submit" type="submit">Enviar solicitud de licencia</button>
+          <button class="btn primary lic-submit" type="submit">Abrir correo de solicitud</button>
 
-          <p class="lic-form-note">Respuesta en 1 día hábil desde <a href="mailto:licensing@cardis.dev">licensing@cardis.dev</a></p>
+          <p class="lic-form-note">Abre tu cliente de correo dirigido a <a href="mailto:alandanielsalas@gmail.com">alandanielsalas@gmail.com</a> — no se envían datos a servicios de terceros. Respuesta en 1 día hábil.</p>
         </form>
 
         <div class="lic-status-box confirm" id="inquiry-confirmation" role="status" tabindex="-1" hidden>
-          <h3>Solicitud recibida</h3>
-          <p>Gracias. Nuestro equipo de licencias responderá en 1 día hábil desde <a href="mailto:licensing@cardis.dev">licensing@cardis.dev</a>.</p>
-        </div>
-
-        <div class="lic-status-box fallback" id="inquiry-fallback" role="alert" tabindex="-1" hidden>
-          <h3>No se pudo conectar con el servicio de envío</h3>
-          <p>Tu navegador no pudo conectar con el endpoint de envío. Envía tu solicitud directamente a <a href="mailto:licensing@cardis.dev">licensing@cardis.dev</a> con el botón de abajo para conservar lo que escribiste.</p>
-          <div class="lic-fallback-actions">
-            <a class="btn primary" id="inquiry-fallback-mailto" href="mailto:licensing@cardis.dev">Abrir correo prellenado</a>
+          <h3>Borrador de correo listo</h3>
+          <p>Tu cliente de correo debería abrirse con la solicitud prellenada para <a href="mailto:alandanielsalas@gmail.com">alandanielsalas@gmail.com</a>. Si no se abrió automáticamente, usa el botón de abajo o escribe directamente.</p>
+          <div class="lic-status-actions">
+            <a class="btn primary" id="inquiry-mailto-link" href="mailto:alandanielsalas@gmail.com">Abrir correo prellenado</a>
           </div>
         </div>
       </div>

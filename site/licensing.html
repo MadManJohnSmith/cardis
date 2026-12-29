@@ -143,12 +143,7 @@
         <h2 id="inquiry-heading">Request commercial terms</h2>
         <p class="lic-form-sub">Tell us about your team and deployment to receive a tailored quote.</p>
 
-        <form class="lic-form" id="licensing-inquiry-form" method="POST" action="https://formsubmit.co/licensing@cardis.dev" data-endpoint="https://formsubmit.co/ajax/licensing@cardis.dev" data-contact="licensing@cardis.dev" novalidate>
-          <div class="hp-field" aria-hidden="true">
-            <label for="website">Website</label>
-            <input id="website" name="_gotcha" type="text" tabindex="-1" autocomplete="off">
-          </div>
-
+        <form class="lic-form" id="licensing-inquiry-form" method="GET" action="mailto:alandanielsalas@gmail.com" data-contact="alandanielsalas@gmail.com" novalidate>
           <div class="lic-field">
             <label for="business-email">Business email</label>
             <input id="business-email" name="business_email" type="email" autocomplete="email" placeholder="you@company.com" required aria-describedby="err-business-email">
@@ -207,21 +202,16 @@
             <textarea id="project-details" name="project_details" rows="3" placeholder="Briefly describe your CATIA V5 workflow, target platforms, or timeline..."></textarea>
           </div>
 
-          <button class="btn primary lic-submit" type="submit">Submit licensing inquiry</button>
+          <button class="btn primary lic-submit" type="submit">Open licensing email</button>
 
-          <p class="lic-form-note">Replies within 1 business day from <a href="mailto:licensing@cardis.dev">licensing@cardis.dev</a></p>
+          <p class="lic-form-note">Opens your email client addressed to <a href="mailto:alandanielsalas@gmail.com">alandanielsalas@gmail.com</a> — nothing is sent to third-party servers. Replies within 1 business day.</p>
         </form>
 
         <div class="lic-status-box confirm" id="inquiry-confirmation" role="status" tabindex="-1" hidden>
-          <h3>Inquiry received</h3>
-          <p>Thank you. Our licensing team will reply within 1 business day from <a href="mailto:licensing@cardis.dev">licensing@cardis.dev</a>.</p>
-        </div>
-
-        <div class="lic-status-box fallback" id="inquiry-fallback" role="alert" tabindex="-1" hidden>
-          <h3>Could not reach the inquiry endpoint</h3>
-          <p>Your browser could not connect to the submission service. Send your request directly to <a href="mailto:licensing@cardis.dev">licensing@cardis.dev</a> with the button below so nothing you typed is lost.</p>
-          <div class="lic-fallback-actions">
-            <a class="btn primary" id="inquiry-fallback-mailto" href="mailto:licensing@cardis.dev">Open pre-filled email</a>
+          <h3>Email draft ready</h3>
+          <p>Your email client should open with a pre-filled inquiry to <a href="mailto:alandanielsalas@gmail.com">alandanielsalas@gmail.com</a>. If it did not open automatically, use the button below or email directly.</p>
+          <div class="lic-status-actions">
+            <a class="btn primary" id="inquiry-mailto-link" href="mailto:alandanielsalas@gmail.com">Open pre-filled email</a>
           </div>
         </div>
       </div>

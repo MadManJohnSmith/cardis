@@ -73,13 +73,16 @@ def test_licensing_pages_have_required_sections_and_form() -> None:
             'name="team_size"',
             'name="deployment_model"',
             'name="target_runtime"',
-            'name="_gotcha"',
             'id="inquiry-confirmation"',
-            'id="inquiry-fallback"',
-            "licensing@cardis.dev",
+            'id="inquiry-mailto-link"',
+            "mailto:alandanielsalas@gmail.com",
         ):
             assert needle in text, f"{path} missing {needle!r}"
-        assert "alandanielsalas@gmail.com" not in text, path
+        assert "cardis.dev" not in text, path
+        assert "formsubmit.co" not in text, path
+    js = (chrome.SITE / "licensing.js").read_text(encoding="utf-8")
+    assert "cardis.dev" not in js
+    assert "formsubmit.co" not in js
 
 
 def test_top_nav_groups_research_and_includes_mobile_drawer() -> None:
