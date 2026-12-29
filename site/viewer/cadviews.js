@@ -8,15 +8,11 @@
    injectable so tests pump transitions synchronously
    (tests/test_viewer_cadviews.mjs).
 
-   Why a second controller next to orbit.js: the standard-view presets
-   need camera POSE control — view direction, screen-up, radius and
-   target, with an eased transition between poses. site/viewer/orbit.js
-   keeps its spherical angles inside a closure behind frame()/update()
-   (angles are not settable from outside), and that file sits outside
-   W22's exclusive edit set, so it stays untouched; viewer.js attaches
-   this controller instead. The interaction grammar is the same (drag
-   to orbit, wheel dolly, the 2.2x framing margin, the phi clamp) — one
-   additive API on top: setMode/setPreset.
+   createCadOrbit provides camera POSE control — view direction,
+   screen-up, radius and target — with eased transitions between
+   standard CAD-view presets alongside pointer drag orbit, wheel/pinch
+   dolly, the 2.2x framing margin, the polar clamp, and the
+   frame()/update()/setMode()/setPreset() controller surface.
 
    CAD view semantics: the presets are defined in CATIA's coordinate
    axes (Z up, Y depth) — isometric (1,1,1), front (+Y), top (+Z),
@@ -34,11 +30,11 @@ export const VIEW_NAMES = ["iso", "front", "top", "right"];
    camera jump, long enough to see the rotation (CATIA's animation). */
 export const VIEW_TRANSITION_MS = 280;
 
-/* The framing margin — the exact constant orbit.js.frame uses (2.2x),
-   so scripted checks see the same fit whichever controller is attached. */
+/* The framing margin (2.2x) used by frame() and setPreset() so the full
+   model stays comfortably inside the viewport. */
 export const FRAME_MARGIN = 2.2;
 
-/* The phi clamp (orbit.js's constant): the up vector never flips. */
+/* Polar angle clamp so the camera up vector never flips over the poles. */
 const PHI_MIN = 0.01;
 const PHI_MAX = Math.PI - 0.01;
 
@@ -268,12 +264,13 @@ export function reorderByComponents(triangles, labels, compCount) {
   return { index, ranges };
 }
 
-/* The pose-based orbit controller. Same user grammar as orbit.js
-   (drag orbit, wheel dolly, pointer capture) plus the CAD-view
-   presets with eased camera transitions. */
+/* The pose-based orbit controller: drag orbit, wheel/pinch dolly,
+   pointer capture, and standard CAD-view presets with eased camera
+   transitions. */
 export function createCadOrbit(camera, canvas, opts = {}) {
   const scheduleFrame = opts.scheduleFrame || defaultScheduleFrame;
   const transitionMs = opts.transitionMs === undefined ? VIEW_TRANSITION_MS : opts.transitionMs;
+  const onChange = typeof opts.onChange === "function" ? opts.onChange : () => {};
 
   const state = {
     mode: "part",
@@ -324,6 +321,7 @@ export function createCadOrbit(camera, canvas, opts = {}) {
       .add(state.target);
     camera.up.copy(u);
     camera.lookAt(state.target);
+    onChange();
   }
 
   /* Re-base the spherical state from an exact camera pose (used when a
@@ -372,6 +370,7 @@ export function createCadOrbit(camera, canvas, opts = {}) {
       if (tr.onDone) tr.onDone();
       return;
     }
+    onChange();
     scheduleFrame(step);
   }
 
@@ -413,9 +412,9 @@ export function createCadOrbit(camera, canvas, opts = {}) {
     step();
   }
 
-  /* orbit.js-compatible surface (AssemblyScene's autoFrame and
-     frameInstance call these). frame() keeps the current angles and
-     refits target + radius, exactly like orbit.js. */
+  /* Framing surface used by AssemblyScene's frameCamera() and
+     frameInstance(): frame() keeps the current angles and refits
+     target + radius with FRAME_MARGIN. */
   function frame(center, radius) {
     cancelTransition();
     state.target.copy(center);
@@ -427,7 +426,7 @@ export function createCadOrbit(camera, canvas, opts = {}) {
     state.mode = mode === "assembly" ? "assembly" : "part";
   }
 
-  /* --- the user interaction (the orbit.js grammar) ---------------- */
+  /* --- user interaction (drag orbit, wheel and pinch dolly) ------- */
 
   if (canvas) {
     // One pointer orbits; two (a pinch on a touch screen) dolly like the
