@@ -363,3 +363,33 @@ def test_a_record_that_cannot_be_read_is_a_refusal(monkeypatch) -> None:
     export = fs.framed_solid_step(b"", (), ())
     assert export.refusal == "framed-solid: IndexError: short record"
     assert export.step_text == ""
+
+
+def _a0_payload(refs: tuple[int, ...], base: int, knots: tuple[float, ...], low: float, high: float) -> bytes:
+    head = bytes((0x80 + len(refs), *(0x80 + r for r in refs)))
+    return (
+        head
+        + bytes(16)
+        + struct.pack("<i", base)
+        + struct.pack(f"<{len(knots)}d", *knots)
+        + struct.pack("<2d", low, high)
+    )
+
+
+def test_limit_a0_valid_and_malformed_offsets() -> None:
+    valid = {1: (0xA0, _a0_payload((1,), 1, (2.5, 4.0), 10.0, 20.0))}
+    assert fs._limit(valid, 1, False) == 6.0
+    assert fs._limit(valid, 1, True) == 16.0
+
+    # Negative base (-4 with named_end=6 -> knot_off=-6), i32::MIN, and i32::MAX.
+    for base in (-4, -(1 << 31), (1 << 31) - 1):
+        records = {1: (0xA0, _a0_payload((1, 2, 3, 4, 5), base, (1.0,), 10.0, 20.0))}
+        assert fs._limit(records, 1, False) is None
+        assert fs._limit(records, 1, True) is None
+
+    # Short 0xA0 payloads: len < 16, named[1] + 20 > len, knot_off + 8 > len, and bad refs.
+    assert fs._limit({1: (0xA0, b"\x81\x89\x00")}, 1, True) is None
+    assert fs._limit({1: (0xA0, b"\x85\x81\x82\x83\x84\x85" + bytes(16))}, 1, True) is None
+    assert fs._limit({1: (0xA0, _a0_payload((1,), 5, (), 0.0, 1.0))}, 1, True) is None
+    assert fs._limit({1: (0xA0, b"\x00" + bytes(32))}, 1, True) is None
+    assert fs._limit({1: (fs._CURVE, b"\x00")}, 1, True) is None

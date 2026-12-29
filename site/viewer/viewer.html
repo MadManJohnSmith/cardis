@@ -79,20 +79,20 @@
       <div id="canvas-stage" class="canvas-stage scene-wrap">
         <canvas id="scene" class="scene" width="640" height="420" role="img" aria-label="3D view of the opened file"></canvas>
         <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="3D orientation view cube" title="Click a face to snap view"></div>
-        <div id="drop" class="drop" role="button" tabindex="0" aria-label="Choose or drop CATIA V5 files">
-          <div class="drop-inner">
+        <button type="button" id="drop" class="drop">
+          <span class="drop-inner">
             <svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M24 6v24m0 0 8-8m-8 8-8-8" style="stroke:var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 34v6h32v-6" style="stroke:var(--ink-faint)" stroke-width="3" stroke-linecap="round"/></svg>
-            <p><strong>Drop a .CATPart, .CATProduct, or .zip here</strong> — or click to choose files.</p>
-            <p class="dim">Decoded locally in your browser by WebAssembly. Nothing is uploaded.</p>
-          </div>
-        </div>
+            <span class="drop-line"><strong>Drop a .CATPart, .CATProduct, or .zip here</strong> — or click to choose files.</span>
+            <span class="drop-line dim">Decoded locally in your browser by WebAssembly. Nothing is uploaded.</span>
+            <span class="drop-compact-label">Load another .CATPart — click or drop here.</span>
+          </span>
+        </button>
       </div>
       <div id="display-label" class="display-label" hidden>
         <span id="display-label-text" class="display-label-text"></span>
         <span class="display-label-note">points and curves only — no 3D surface</span>
       </div>
       <div id="quality-badge" class="quality-badge" role="status" hidden></div>
-
       <div class="status-row">
         <div id="status" class="statusline dim" role="status" aria-live="polite">loading the decoder…</div>
         <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
@@ -104,6 +104,15 @@
           <button id="view-front" type="button" disabled>Front</button>
           <button id="view-top" type="button" disabled>Top</button>
           <button id="view-right" type="button" disabled>Right</button>
+          <details id="more-views-menu" class="popover-menu">
+            <summary class="views-more-btn" aria-label="More views" title="More views (Back, Bottom, Left)"><span class="caret" aria-hidden="true">▾</span></summary>
+            <div class="popover-panel views-more-panel">
+              <button id="view-back" type="button" disabled>Back</button>
+              <button id="view-bottom" type="button" disabled>Bottom</button>
+              <button id="view-left" type="button" disabled>Left</button>
+            </div>
+          </details>
+          <button id="projection-toggle" type="button" aria-pressed="false" disabled title="Toggle orthographic projection (O)">Ortho</button>
         </div>
         <span class="toolbar-sep" aria-hidden="true"></span>
 
@@ -116,7 +125,6 @@
             <span id="explode-value" class="explode-value">0.00</span>
           </div>
         </div>
-
         <span class="toolbar-sep" aria-hidden="true"></span>
 
         <details id="display-menu" class="popover-menu">
@@ -138,8 +146,8 @@
 
         <div class="control-group" role="group" aria-label="Export options">
           <span class="tooltip-wrap">
-            <button id="download-stl" type="button" disabled aria-describedby="download-stl-reason">Download STL</button>
-            <span id="download-stl-reason" class="tooltip-bubble" role="tooltip">Load a single part to download an STL mesh.</span>
+            <button id="export-open" type="button" disabled aria-haspopup="dialog" aria-controls="export-modal" aria-describedby="export-open-reason">Export…</button>
+            <span id="export-open-reason" class="tooltip-bubble" role="tooltip">Load a part or assembly to export a 3D model.</span>
           </span>
           <button id="save-png" type="button" disabled>Save image</button>
           <span class="tooltip-wrap">
@@ -161,13 +169,14 @@
         </span>
         <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
         <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
-        <span class="dim hint">drag to orbit · wheel or pinch to zoom</span>
+        <span class="dim hint">drag to orbit · right/middle/Shift-drag to pan · wheel or pinch to zoom</span>
       </div>
       <div id="keys-help" class="keys-help" hidden>
         <h3>Keyboard</h3>
         <dl>
           <div><dt>F</dt><dd>Fit the model in view</dd></div>
-          <div><dt>1 2 3 4</dt><dd>Iso, front, top, right views</dd></div>
+          <div><dt>1–7</dt><dd>Iso, front, back, top, bottom, left, right views</dd></div>
+          <div><dt>O</dt><dd>Orthographic / perspective projection</dd></div>
           <div><dt>W</dt><dd>Wireframe</dd></div>
           <div><dt>E</dt><dd>Edges</dd></div>
           <div><dt>A</dt><dd>Origin axes</dd></div>
@@ -175,7 +184,7 @@
           <div><dt>M</dt><dd>Measure between two points</dd></div>
           <div><dt>?</dt><dd>Show or hide this list</dd></div>
         </dl>
-        <p class="dim">On a touch screen: one finger turns the model, two fingers zoom, and a tap on a part of an assembly selects it.</p>
+        <p class="dim">Mouse: drag to orbit, right-drag / middle-drag / Shift+drag to pan, wheel to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.</p>
       </div>
       <div id="error-panel" class="error-panel" role="alert" hidden>
         <div class="error-title">Decode failed — <code id="error-class"></code></div>
@@ -194,6 +203,23 @@
         </div>
         <p class="lede">Parts and sub-assemblies in this product.</p>
         <div id="assembly-summary-bar" class="assembly-summary-bar"></div>
+        <div id="assembly-actions" class="assembly-actions" role="toolbar" aria-label="Assembly bulk actions">
+          <div class="assembly-actions-row assembly-actions-vis">
+            <button id="assembly-show-all" class="assembly-action-btn" type="button" disabled>Show All</button>
+            <button id="assembly-hide-others" class="assembly-action-btn" type="button" disabled>Hide Others</button>
+            <button id="assembly-ghost-others" class="assembly-action-btn" type="button" aria-pressed="false" disabled>Ghost Others</button>
+          </div>
+          <div class="assembly-actions-row assembly-actions-export">
+            <button id="assembly-export-csv" class="assembly-action-btn assembly-action-export" type="button" disabled>
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Export CSV</span>
+            </button>
+            <button id="assembly-export-json" class="assembly-action-btn assembly-action-export" type="button" disabled>
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Export JSON</span>
+            </button>
+          </div>
+        </div>
         <div class="assembly-search">
           <input type="search" id="assembly-search" placeholder="Find a part by name" aria-label="Find a part by name" autocomplete="off">
           <span id="assembly-search-count" class="dim" aria-live="polite"></span>
@@ -246,6 +272,64 @@
       </details>
       </section>
     </aside>
+
+    <div id="export-modal" class="export-modal" role="dialog" aria-modal="true" aria-labelledby="export-dialog-title" hidden>
+      <div class="export-dialog-card">
+        <div class="export-dialog-head">
+          <h2 id="export-dialog-title">Export 3D model</h2>
+          <button id="export-close" type="button" class="export-close-btn" aria-label="Close export dialog">&times;</button>
+        </div>
+        <p class="dim export-dialog-lede">Serialized locally in your browser — nothing is uploaded. Coordinates stay in native file units (most likely mm).</p>
+        <fieldset class="export-fieldset">
+          <legend>Format</legend>
+          <div class="export-options-grid">
+            <label class="export-option">
+              <input type="radio" name="export-format" value="glb" checked>
+              <span class="export-option-title">Binary glTF 2.0 <code>.glb</code></span>
+              <span class="export-option-desc dim">Hierarchy, transforms, shared meshes, native colors</span>
+            </label>
+            <label class="export-option">
+              <input type="radio" name="export-format" value="gltf">
+              <span class="export-option-title">JSON glTF 2.0 <code>.gltf</code></span>
+              <span class="export-option-desc dim">Self-contained JSON with embedded buffer &amp; colors</span>
+            </label>
+            <label class="export-option">
+              <input type="radio" name="export-format" value="stl">
+              <span class="export-option-title">Binary STL <code>.stl</code></span>
+              <span class="export-option-desc dim">Merged triangles for 3D printing &amp; slicers</span>
+            </label>
+            <label class="export-option">
+              <input type="radio" name="export-format" value="obj">
+              <span class="export-option-title">Wavefront OBJ <code>.obj</code></span>
+              <span class="export-option-desc dim">Merged mesh with named object groups per instance</span>
+            </label>
+          </div>
+        </fieldset>
+        <fieldset class="export-fieldset">
+          <legend>Scope</legend>
+          <div class="export-scope-row">
+            <label class="export-scope-option">
+              <input type="radio" name="export-scope" value="entire" checked>
+              <span>Entire model</span>
+            </label>
+            <label class="export-scope-option">
+              <input type="radio" name="export-scope" value="visible">
+              <span>Visible only</span>
+            </label>
+          </div>
+        </fieldset>
+        <div class="export-summary-box">
+          <span class="export-summary-label dim">Selection summary</span>
+          <span id="export-summary" class="export-summary-val" aria-live="polite">0 triangles</span>
+        </div>
+        <p id="export-error" class="export-error" role="alert" hidden></p>
+        <p id="export-status" class="export-status dim" role="status" aria-live="polite" hidden></p>
+        <div class="export-dialog-actions">
+          <button id="export-cancel" type="button">Cancel</button>
+          <button id="export-confirm" type="button" class="export-primary-btn">Download</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div id="url-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="url-modal-title" hidden>
