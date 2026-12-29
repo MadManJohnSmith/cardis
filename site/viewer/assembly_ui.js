@@ -1783,6 +1783,7 @@ export class AssemblyUI {
     }
 
     const isVis = !!visible;
+    const prevVis = this.visibilityMap.get(instanceId);
     this.visibilityMap.set(instanceId, isVis);
 
     // Update 3D scene
@@ -1790,10 +1791,12 @@ export class AssemblyUI {
       this.scene.setInstanceVisibility(instanceId, isVis);
     }
 
-    // Update tree node button UI in O(1) via rowCache (zero querySelector / innerHTML)
-    const cached = this.rowCache.get(instanceId);
-    if (cached && cached.visBtn) {
-      this._updateVisibilityButton(cached.visBtn, isVis);
+    // Update tree node button UI in O(1) via rowCache when state changed (zero querySelector / innerHTML)
+    if (prevVis !== isVis) {
+      const cached = this.rowCache.get(instanceId);
+      if (cached && cached.visBtn) {
+        this._updateVisibilityButton(cached.visBtn, isVis);
+      }
     }
 
     // Callback notification
@@ -1841,17 +1844,26 @@ export class AssemblyUI {
     const restoring = !instanceId || prevIsolatedId === instanceId;
     this.isolatedInstanceId = restoring ? null : instanceId;
 
-    // Single linear UI pass: update visibilityMap and cached visibility buttons without calling scene N times
+    const hasSceneIsolate = !!(this.scene && typeof this.scene.isolateInstance === "function");
+    const hasSceneSetVis = !!(this.scene && typeof this.scene.setInstanceVisibility === "function");
+
+    // Single linear UI pass: update visibilityMap and changed cached visibility buttons without calling scene.setInstanceVisibility when scene.isolateInstance exists
     for (const [id, rec] of this.instanceMap) {
       if (rec.placement_status === STATUS_UNRESOLVED) {
         this.visibilityMap.set(id, false);
         continue;
       }
       const isVis = restoring ? true : id === instanceId;
+      const prevVis = this.visibilityMap.get(id);
       this.visibilityMap.set(id, isVis);
-      const entry = this.rowCache.get(id);
-      if (entry && entry.visBtn) {
-        this._updateVisibilityButton(entry.visBtn, isVis);
+      if (prevVis !== isVis) {
+        const entry = this.rowCache.get(id);
+        if (entry && entry.visBtn) {
+          this._updateVisibilityButton(entry.visBtn, isVis);
+        }
+      }
+      if (!hasSceneIsolate && hasSceneSetVis) {
+        this.scene.setInstanceVisibility(id, isVis);
       }
     }
 
@@ -1872,7 +1884,7 @@ export class AssemblyUI {
     }
 
     // Delegate once to scene isolateInstance if available
-    if (this.scene && typeof this.scene.isolateInstance === "function") {
+    if (hasSceneIsolate) {
       this.scene.isolateInstance(this.isolatedInstanceId);
     }
 
