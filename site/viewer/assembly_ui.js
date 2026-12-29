@@ -28,8 +28,15 @@
 */
 
 import { t } from "./i18n.js";
+import {
+  formatArea,
+  formatDimensions,
+  formatVolume,
+} from "./geometry_metrics.js";
 
 // --- 1. Classification Status & Pairing Constants (Spec §3.2) -----------------
+
+import { computeEulerDegrees } from "./assembly_scene.js";
 
 export const STATUS_PLACED = "placed";
 export const STATUS_IDENTITY = "identity";
@@ -51,37 +58,37 @@ export const BADGE_CONFIG = {
     pillClass: "pill good",
     colorHex: "#22c55e",
     cssVar: "var(--color-success)",
-    tooltip: "Instance placed at spatial 3D transform",
+    tooltip: "Placed at its 3D position in the assembly",
     tooltipKey: "badge.placed.tooltip",
   },
   [STATUS_IDENTITY]: {
-    label: "Identity",
+    label: "At origin",
     labelKey: "badge.identity.label",
     badgeClass: "badge-identity",
     pillClass: "pill neutral",
     colorHex: "#06b6d4",
     cssVar: "var(--color-info)",
-    tooltip: "Default identity placement at origin",
+    tooltip: "Placed at the assembly origin (0, 0, 0)",
     tooltipKey: "badge.identity.tooltip",
   },
   [STATUS_UNRESOLVED]: {
-    label: "Unresolved Part",
+    label: "Missing part",
     labelKey: "badge.unresolved.label",
     badgeClass: "badge-unresolved",
     pillClass: "pill warn",
     colorHex: "#f59e0b",
     cssVar: "var(--color-warning)",
-    tooltip: "Part missing from catalog — not rendered in 3D scene (never omitted from tree)",
+    tooltip: "Part file not found — listed in the tree but not shown in 3D",
     tooltipKey: "badge.unresolved.tooltip",
   },
   [STATUS_UNDECODABLE]: {
-    label: "Undecodable Placement",
+    label: "Placement unavailable",
     labelKey: "badge.undecodable.label",
     badgeClass: "badge-undecodable",
     pillClass: "pill bad",
     colorHex: "#ef4444",
     cssVar: "var(--color-danger)",
-    tooltip: "Transform unresolvable — anti-masking: never falls back to identity origin",
+    tooltip: "Position could not be read — hidden instead of placed at the origin",
     tooltipKey: "badge.undecodable.tooltip",
   },
 };
@@ -142,11 +149,21 @@ export function formatCoordinate(val, precision = 4) {
 export function normalizeStatus(status) {
   if (!status) return STATUS_PLACED;
   const s = String(status).trim().toLowerCase();
-  if (s.includes("unresolved")) return STATUS_UNRESOLVED;
-  if (s.includes("undecodable")) return STATUS_UNDECODABLE;
-  if (s.includes("identity")) return STATUS_IDENTITY;
+  if (s.includes("unresolved") || s.includes("missing")) return STATUS_UNRESOLVED;
+  if (s.includes("undecodable") || s.includes("unavailable")) return STATUS_UNDECODABLE;
+  if (s.includes("identity") || s.includes("origin")) return STATUS_IDENTITY;
   if (s.includes("placed")) return STATUS_PLACED;
   return s;
+}
+
+/**
+ * Returns the DOM element ID for the shared accessible status description node.
+ *
+ * @param {string} status
+ * @returns {string}
+ */
+export function getStatusDescriptionId(status) {
+  return `assembly-status-desc-${normalizeStatus(status)}`;
 }
 
 /**
@@ -156,6 +173,7 @@ export function normalizeStatus(status) {
  * @param {Object} [options={}]
  * @param {string} [options.customTooltip]
  * @param {string} [options.extraClass]
+ * @param {boolean} [options.includeDescription=true]
  * @returns {string}
  */
 export function renderBadgeHtml(status, options = {}) {
@@ -165,8 +183,12 @@ export function renderBadgeHtml(status, options = {}) {
   const tooltip = options.customTooltip || t(cfg.tooltipKey);
   const extraClass = options.extraClass ? ` ${options.extraClass}` : "";
   const classes = `status-badge ${cfg.badgeClass} ${cfg.pillClass}${extraClass}`;
+  const descHtml =
+    options.includeDescription === false
+      ? escapeHtml(label)
+      : `<span class="badge-label">${escapeHtml(label)}</span><span class="sr-only">: </span><span class="badge-desc sr-only">${escapeHtml(tooltip)}</span>`;
 
-  return `<span class="${classes}" title="${escapeHtml(tooltip)}" data-status="${norm}">${escapeHtml(label)}</span>`;
+  return `<span class="${classes}" title="${escapeHtml(tooltip)}" data-status="${norm}">${descHtml}</span>`;
 }
 
 /**
@@ -181,6 +203,31 @@ export function renderBadgeHtml(status, options = {}) {
  * @param {string} [options.detail] - Optional classification refusal explanation
  * @returns {string}
  */
+function renderQuaternionTableHtml(transform) {
+  const t = Array.isArray(transform) && transform.length >= 7
+    ? transform
+    : [0, 0, 0, 1, 0, 0, 0];
+  return `
+    <table class="transform-table" aria-label="Quaternion orientation table">
+      <thead>
+        <tr>
+          <th colspan="4">Quaternion (w-first)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Q<sub>w</sub></td><td><code>${formatCoordinate(t[3])}</code></td>
+          <td>Q<sub>x</sub></td><td><code>${formatCoordinate(t[4])}</code></td>
+        </tr>
+        <tr>
+          <td>Q<sub>y</sub></td><td><code>${formatCoordinate(t[5])}</code></td>
+          <td>Q<sub>z</sub></td><td><code>${formatCoordinate(t[6])}</code></td>
+        </tr>
+      </tbody>
+    </table>
+  `;
+}
+
 export function renderTransformTableHtml(transform, status, options = {}) {
   const norm = normalizeStatus(status);
   const detail = options.detail || "";
@@ -206,6 +253,7 @@ export function renderTransformTableHtml(transform, status, options = {}) {
   }
 
   if (norm === STATUS_IDENTITY) {
+    const euler = computeEulerDegrees([1, 0, 0, 0]);
     return `
       <div class="inspector-notice info">
         <div class="notice-title"><strong>${escapeHtml(t("assembly.notice.identityTitle"))}</strong></div>
@@ -215,25 +263,21 @@ export function renderTransformTableHtml(transform, status, options = {}) {
         <thead>
           <tr>
             <th colspan="2">${escapeHtml(t("assembly.inspector.translation"))}</th>
-            <th colspan="2">${escapeHtml(t("assembly.inspector.quaternion"))}</th>
+            <th colspan="2">${escapeHtml(t("assembly.inspector.rotation"))}</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <td>X</td><td><code>0.0000 mm</code></td>
-            <td>Q<sub>w</sub></td><td><code>1.0000</code></td>
+            <td>X</td><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
           </tr>
           <tr>
             <td>Y</td><td><code>0.0000 mm</code></td>
-            <td>Q<sub>x</sub></td><td><code>0.0000</code></td>
+            <td>Y</td><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
           </tr>
           <tr>
             <td>Z</td><td><code>0.0000 mm</code></td>
-            <td>Q<sub>y</sub></td><td><code>0.0000</code></td>
-          </tr>
-          <tr>
-            <td>—</td><td>—</td>
-            <td>Q<sub>z</sub></td><td><code>0.0000</code></td>
+            <td>Z</td><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
           </tr>
         </tbody>
       </table>
@@ -248,35 +292,28 @@ export function renderTransformTableHtml(transform, status, options = {}) {
   const tx = vec[0];
   const ty = vec[1];
   const tz = vec[2];
-  const qw = vec[3];
-  const qx = vec[4];
-  const qy = vec[5];
-  const qz = vec[6];
+  const euler = computeEulerDegrees([vec[3], vec[4], vec[5], vec[6]]);
 
   return `
     <table class="transform-table" aria-label="${escapeHtml(t("assembly.inspector.spatialTableAria"))}">
       <thead>
         <tr>
           <th colspan="2">${escapeHtml(t("assembly.inspector.translation"))}</th>
-          <th colspan="2">${escapeHtml(t("assembly.inspector.quaternion"))}</th>
+          <th colspan="2">${escapeHtml(t("assembly.inspector.rotation"))}</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td>X</td><td><code>${formatCoordinate(tx)} mm</code></td>
-          <td>Q<sub>w</sub></td><td><code>${formatCoordinate(qw)}</code></td>
+          <td>X</td><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
         </tr>
         <tr>
           <td>Y</td><td><code>${formatCoordinate(ty)} mm</code></td>
-          <td>Q<sub>x</sub></td><td><code>${formatCoordinate(qx)}</code></td>
+          <td>Y</td><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
         </tr>
         <tr>
           <td>Z</td><td><code>${formatCoordinate(tz)} mm</code></td>
-          <td>Q<sub>y</sub></td><td><code>${formatCoordinate(qy)}</code></td>
-        </tr>
-        <tr>
-          <td>—</td><td>—</td>
-          <td>Q<sub>z</sub></td><td><code>${formatCoordinate(qz)}</code></td>
+          <td>Z</td><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
         </tr>
       </tbody>
     </table>
@@ -300,22 +337,32 @@ export function renderSummaryBarHtml(counts = {}) {
     <div class="summary-chip summary-total" title="${escapeHtml(t("assembly.summary.totalTitle"))}">
       <span class="chip-label">${escapeHtml(t("assembly.summary.total"))}</span>
       <span class="chip-val">${total}</span>
+      <span class="sr-only"> — </span>
+      <span class="chip-desc sr-only">${escapeHtml(t("assembly.summary.totalTitle"))}</span>
     </div>
     <div class="summary-chip summary-placed pill good badge-placed" title="${escapeHtml(t("assembly.summary.placedTitle"))}">
       <span class="chip-label">${escapeHtml(t("assembly.summary.placed"))}</span>
       <span class="chip-val">${placed}</span>
+      <span class="sr-only"> — </span>
+      <span class="chip-desc sr-only">${escapeHtml(t("assembly.summary.placedTitle"))}</span>
     </div>
     <div class="summary-chip summary-identity pill neutral badge-identity" title="${escapeHtml(t("assembly.summary.identityTitle"))}">
       <span class="chip-label">${escapeHtml(t("assembly.summary.identity"))}</span>
       <span class="chip-val">${identity}</span>
+      <span class="sr-only"> — </span>
+      <span class="chip-desc sr-only">${escapeHtml(t("assembly.summary.identityTitle"))}</span>
     </div>
     <div class="summary-chip summary-unresolved pill warn badge-unresolved" title="${escapeHtml(t("assembly.summary.unresolvedTitle"))}">
       <span class="chip-label">${escapeHtml(t("assembly.summary.unresolved"))}</span>
       <span class="chip-val">${unresolved}</span>
+      <span class="sr-only"> — </span>
+      <span class="chip-desc sr-only">${escapeHtml(t("assembly.summary.unresolvedTitle"))}</span>
     </div>
     <div class="summary-chip summary-undecodable pill bad badge-undecodable" title="${escapeHtml(t("assembly.summary.undecodableTitle"))}">
       <span class="chip-label">${escapeHtml(t("assembly.summary.undecodable"))}</span>
       <span class="chip-val">${undecodable}</span>
+      <span class="sr-only"> — </span>
+      <span class="chip-desc sr-only">${escapeHtml(t("assembly.summary.undecodableTitle"))}</span>
     </div>
   `;
 }
@@ -391,23 +438,79 @@ export function renderTreeNodeHtml(instance, options = {}) {
   const selectedClass = isSelected ? " selected" : "";
   const isolatedClass = isIsolated ? " is-isolated" : "";
   const hiddenClass = !isVisible && !isUnresolved ? " is-hidden" : "";
+  const currentAttr = isSelected ? ' aria-current="true"' : "";
+  const statusDescId = getStatusDescriptionId(normStatus);
 
   return `
     <li class="tree-node status-${normStatus}${selectedClass}" data-instance-id="${escapeHtml(name)}" data-part-number="${escapeHtml(pn)}" data-status="${normStatus}">
       <div class="node-row">
-        <button class="inst-vis-toggle icon-btn${hiddenClass}" type="button"${disabledAttr} title="${escapeHtml(visTitle)}" aria-label="${escapeHtml(t("assembly.vis.aria", { name }))}" data-instance-id="${escapeHtml(name)}">
+        <button class="inst-vis-toggle icon-btn${hiddenClass}" type="button"${disabledAttr} aria-pressed="${isVisible ? "true" : "false"}" title="${escapeHtml(visTitle)}" aria-label="${escapeHtml(t("assembly.vis.aria", { name }))}" data-instance-id="${escapeHtml(name)}">
           ${visIcon}
         </button>
-        <button class="inst-isolate-btn icon-btn${isolatedClass}" type="button"${disabledAttr} title="${escapeHtml(isolateTitle)}" aria-label="${escapeHtml(t("assembly.iso.aria", { name }))}" data-instance-id="${escapeHtml(name)}">
+        <button class="inst-isolate-btn icon-btn${isolatedClass}" type="button"${disabledAttr} aria-pressed="${isIsolated ? "true" : "false"}" title="${escapeHtml(isolateTitle)}" aria-label="${escapeHtml(t("assembly.iso.aria", { name }))}" data-instance-id="${escapeHtml(name)}">
           ${SVG_ICONS.crosshair}
         </button>
-        <button class="node-select-btn" type="button" data-instance-id="${escapeHtml(name)}">
+        <button class="node-select-btn" type="button"${currentAttr} aria-describedby="${statusDescId}" data-instance-id="${escapeHtml(name)}">
           <span class="inst-name">${escapeHtml(name)}</span>
           <span class="part-number dim">(${escapeHtml(pn)})</span>
         </button>
         ${renderBadgeHtml(normStatus)}
       </div>
     </li>
+  `;
+}
+
+/**
+ * Renders the Geometry metrics section HTML for the Instance Inspector.
+ *
+ * @param {Object|null} metrics
+ * @param {boolean} [loading=false]
+ * @returns {string}
+ */
+export function renderGeometryMetricsHtml(metrics, loading = false) {
+  if (loading) {
+    return `
+      <div class="inspector-section inspector-geometry">
+        <div class="section-title">Geometry</div>
+        <p class="dim">Computing geometric properties…</p>
+      </div>
+    `;
+  }
+  if (!metrics) return "";
+  const verts = Number(metrics.vertexCount || 0).toLocaleString("en-US");
+  const tris = Number(metrics.triangleCount || 0).toLocaleString("en-US");
+  const dims = formatDimensions(metrics.dimensions, true);
+  const area = formatArea(metrics.surfaceArea);
+  const volText = formatVolume(metrics);
+  const volClass = metrics.volume === null ? "kv-val geom-unavailable" : "kv-val";
+
+  return `
+    <div class="inspector-section inspector-geometry">
+      <div class="section-title">Geometry</div>
+      <div class="inspector-kv">
+        <div class="kv-row">
+          <span class="kv-key">Vertices</span>
+          <span class="kv-val"><code>${escapeHtml(verts)}</code></span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Triangles</span>
+          <span class="kv-val"><code>${escapeHtml(tris)}</code></span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Dimensions (X × Y × Z)</span>
+          <span class="kv-val"><code>${escapeHtml(dims)}</code></span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Surface area</span>
+          <span class="kv-val"><code>${escapeHtml(area)}</code></span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Enclosed volume</span>
+          <span class="${volClass}"><code>${escapeHtml(volText)}</code></span>
+        </div>
+      </div>
+      <p class="geom-unit-note dim">Computed in browser from decoded mesh (file units, most likely mm).</p>
+    </div>
   `;
 }
 
@@ -430,11 +533,19 @@ export function renderInspectorHtml(instance, options = {}) {
   const name = instance.instance_name || t("assembly.unknownInstance");
   const pn = instance.part_number || "—";
   const normStatus = normalizeStatus(instance.placement_status);
+  const statusLabel = t((BADGE_CONFIG[normStatus] || BADGE_CONFIG[STATUS_PLACED]).labelKey);
   const rule = instance.pairing_rule || "triple";
   const tag = instance.object_tag !== undefined && instance.object_tag !== null
     ? `0x${instance.object_tag.toString(16)} (${instance.object_tag})`
     : null;
   const detail = instance.classification_detail || options.classificationDetail || "";
+  const metrics = options.metrics || instance.geometry_metrics || null;
+  const geomHtml = renderGeometryMetricsHtml(metrics, !!options.metricsLoading);
+  const quatHtml = normStatus === STATUS_PLACED
+    ? renderQuaternionTableHtml(instance.transform)
+    : normStatus === STATUS_IDENTITY
+      ? renderQuaternionTableHtml([0, 0, 0, 1, 0, 0, 0])
+      : "";
 
   return `
     <div class="inspector-content" data-instance-id="${escapeHtml(name)}">
@@ -448,23 +559,36 @@ export function renderInspectorHtml(instance, options = {}) {
           <span class="kv-val"><code>${escapeHtml(pn)}</code></span>
         </div>
         <div class="kv-row">
-          <span class="kv-key">${escapeHtml(t("assembly.inspector.pairingRule"))}</span>
-          <span class="kv-val"><code>${escapeHtml(rule)}</code></span>
+          <span class="kv-key">${escapeHtml(t("assembly.inspector.placement"))}</span>
+          <span class="kv-val">${escapeHtml(statusLabel)}</span>
         </div>
-        <div class="kv-row">
-          <span class="kv-key">${escapeHtml(t("assembly.inspector.classification"))}</span>
-          <span class="kv-val"><code>${escapeHtml(normStatus)}</code></span>
-        </div>
-        ${tag ? `
-        <div class="kv-row">
-          <span class="kv-key">${escapeHtml(t("assembly.inspector.objectTag"))}</span>
-          <span class="kv-val"><code>${escapeHtml(tag)}</code></span>
-        </div>` : ""}
       </div>
+      ${geomHtml}
       <div class="inspector-section">
         <div class="section-title">${escapeHtml(t("assembly.inspector.transform"))}</div>
         ${renderTransformTableHtml(instance.transform, normStatus, { detail })}
       </div>
+      <details class="tech-details">
+        <summary>Technical details</summary>
+        <div class="tech-details-body">
+          <div class="inspector-kv">
+            <div class="kv-row">
+              <span class="kv-key">Pairing Rule</span>
+              <span class="kv-val"><code>${escapeHtml(rule)}</code></span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-key">Classification</span>
+              <span class="kv-val"><code>${escapeHtml(normStatus)}</code></span>
+            </div>
+            ${tag ? `
+            <div class="kv-row">
+              <span class="kv-key">Object Tag</span>
+              <span class="kv-val"><code>${escapeHtml(tag)}</code></span>
+            </div>` : ""}
+          </div>
+          ${quatHtml}
+        </div>
+      </details>
     </div>
   `;
 }
@@ -554,6 +678,7 @@ export function createMockElement(tag, ownerDoc = null) {
       if (key === "id") el.id = val;
       if (key === "value") el.value = val;
       if (key === "disabled") el.disabled = true;
+      if (key === "hidden") el.hidden = true;
       if (key.startsWith("data-")) {
         const camel = key.slice(5).replace(/-([a-z])/g, (_, g) => g.toUpperCase());
         el.dataset[camel] = val;
@@ -576,6 +701,7 @@ export function createMockElement(tag, ownerDoc = null) {
       const key = String(k).toLowerCase();
       attributes.delete(key);
       if (key === "disabled") el.disabled = false;
+      if (key === "hidden") el.hidden = false;
     },
 
     get children() {
@@ -655,6 +781,10 @@ export function createMockElement(tag, ownerDoc = null) {
         bubbles: true,
       };
       el.dispatchEvent(ev);
+    },
+
+    focus() {
+      if (ownerDoc) ownerDoc.activeElement = el;
     },
 
     _rawHtml: "",
@@ -808,6 +938,7 @@ function queryMock(root, selector) {
  */
 export function createMinimalDocument() {
   const doc = {
+    activeElement: null,
     createElement(tag) {
       return createMockElement(tag, doc);
     },
@@ -845,8 +976,92 @@ export function createBadgeElement(status, options = {}, doc = null) {
   span.className = `status-badge ${cfg.badgeClass} ${cfg.pillClass}${options.extraClass ? ` ${options.extraClass}` : ""}`;
   span.title = tooltip;
   span.setAttribute("data-status", norm);
-  span.textContent = t(cfg.labelKey, null, d);
+  const label = t(cfg.labelKey, null, d);
+  span.setAttribute("aria-describedby", options.describedBy || getStatusDescriptionId(norm));
+  if (options.includeDescription) {
+    const labelSpan = d.createElement("span");
+    labelSpan.className = "badge-label";
+    labelSpan.textContent = label;
+    span.appendChild(labelSpan);
+
+    const sepSpan = d.createElement("span");
+    sepSpan.className = "sr-only";
+    sepSpan.textContent = ": ";
+    span.appendChild(sepSpan);
+
+    const descSpan = d.createElement("span");
+    descSpan.className = "badge-desc sr-only";
+    descSpan.textContent = tooltip;
+    span.appendChild(descSpan);
+  } else {
+    span.textContent = label;
+  }
   return span;
+}
+
+/**
+ * Creates shared visually hidden status description nodes referenced by aria-describedby.
+ *
+ * @param {any} [doc=null]
+ * @returns {any}
+ */
+export function createStatusDescriptionsElement(doc = null) {
+  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const container = d.createElement("div");
+  container.className = "assembly-status-descriptions sr-only";
+
+  for (const status of [STATUS_PLACED, STATUS_IDENTITY, STATUS_UNRESOLVED, STATUS_UNDECODABLE]) {
+    const cfg = BADGE_CONFIG[status];
+    const span = d.createElement("span");
+    span.id = getStatusDescriptionId(status);
+    span.setAttribute("data-status", status);
+    span.textContent = cfg.tooltip;
+    container.appendChild(span);
+  }
+
+  return container;
+}
+
+/**
+ * Creates an expandable status legend for keyboard and touch users.
+ *
+ * @param {any} [doc=null]
+ * @returns {any}
+ */
+export function createStatusLegendElement(doc = null) {
+  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const details = d.createElement("details");
+  details.className = "status-legend";
+
+  const summary = d.createElement("summary");
+  summary.textContent = t("assembly.statusLegend", null, d);
+  details.appendChild(summary);
+
+  const dl = d.createElement("dl");
+  dl.className = "status-legend-list";
+
+  for (const status of [STATUS_PLACED, STATUS_IDENTITY, STATUS_UNRESOLVED, STATUS_UNDECODABLE]) {
+    const cfg = BADGE_CONFIG[status];
+    const item = d.createElement("div");
+    item.className = "status-legend-item";
+
+    const dt = d.createElement("dt");
+    const badge = d.createElement("span");
+    badge.className = `status-badge ${cfg.badgeClass} ${cfg.pillClass}`;
+    badge.setAttribute("data-status", status);
+    badge.textContent = t(cfg.labelKey, null, d);
+    dt.appendChild(badge);
+    item.appendChild(dt);
+
+    const dd = d.createElement("dd");
+    dd.textContent = t(cfg.tooltipKey, null, d);
+    item.appendChild(dd);
+
+    dl.appendChild(item);
+  }
+
+  details.appendChild(dl);
+  return details;
 }
 
 /**
@@ -940,7 +1155,6 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   li.setAttribute("data-instance-id", name);
   li.setAttribute("data-part-number", pn);
   li.setAttribute("data-status", normStatus);
-  li.setAttribute("role", "treeitem");
 
   const row = d.createElement("div");
   row.className = "node-row";
@@ -969,6 +1183,7 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   isoBtn.className = `inst-isolate-btn icon-btn${isIsolated ? " is-isolated" : ""}`;
   isoBtn.setAttribute("data-instance-id", name);
   isoBtn.setAttribute("aria-label", t("assembly.iso.aria", { name }, d));
+  isoBtn.setAttribute("aria-pressed", String(isIsolated));
   if (isUnresolved) {
     isoBtn.disabled = true;
     isoBtn.title = t("assembly.vis.missing", null, d);
@@ -983,6 +1198,10 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   selBtn.type = "button";
   selBtn.className = "node-select-btn";
   selBtn.setAttribute("data-instance-id", name);
+  selBtn.setAttribute("aria-describedby", getStatusDescriptionId(normStatus));
+  if (isSelected) {
+    selBtn.setAttribute("aria-current", "true");
+  }
 
   const nameSpan = d.createElement("span");
   nameSpan.className = "inst-name";
@@ -997,11 +1216,11 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   row.appendChild(selBtn);
 
   // Status Badge element
-  const badgeEl = createBadgeElement(normStatus, options, d);
+  const badgeEl = createBadgeElement(normStatus, { ...options, includeDescription: true }, d);
   row.appendChild(badgeEl);
 
   li.appendChild(row);
-  return { row: li, visBtn, isoBtn };
+  return { row: li, visBtn, isoBtn, selBtn };
 }
 
 export function createTreeNodeElement(instance, options = {}, doc = null) {
@@ -1016,6 +1235,53 @@ export function createTreeNodeElement(instance, options = {}, doc = null) {
  * @param {boolean} [isIdentity=false]
  * @returns {any}
  */
+function createQuaternionTableElement(transform, doc = null) {
+  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const table = d.createElement("table");
+  table.className = "transform-table";
+  table.setAttribute("aria-label", "Quaternion orientation table");
+
+  const thead = d.createElement("thead");
+  const hrow = d.createElement("tr");
+  const th = d.createElement("th");
+  th.setAttribute("colspan", "4");
+  th.textContent = "Quaternion (w-first)";
+  hrow.appendChild(th);
+  thead.appendChild(hrow);
+  table.appendChild(thead);
+
+  const tbody = d.createElement("tbody");
+  const t = Array.isArray(transform) && transform.length >= 7
+    ? transform
+    : [0, 0, 0, 1, 0, 0, 0];
+
+  function addPairRow(k1, v1, k2, v2) {
+    const tr = d.createElement("tr");
+    const td1 = d.createElement("td");
+    td1.innerHTML = k1;
+    tr.appendChild(td1);
+    const td2 = d.createElement("td");
+    const c1 = d.createElement("code");
+    c1.textContent = formatCoordinate(v1);
+    td2.appendChild(c1);
+    tr.appendChild(td2);
+    const td3 = d.createElement("td");
+    td3.innerHTML = k2;
+    tr.appendChild(td3);
+    const td4 = d.createElement("td");
+    const c2 = d.createElement("code");
+    c2.textContent = formatCoordinate(v2);
+    td4.appendChild(c2);
+    tr.appendChild(td4);
+    tbody.appendChild(tr);
+  }
+
+  addPairRow("Q<sub>w</sub>", t[3], "Q<sub>x</sub>", t[4]);
+  addPairRow("Q<sub>y</sub>", t[5], "Q<sub>z</sub>", t[6]);
+  table.appendChild(tbody);
+  return table;
+}
+
 export function createTransformTableElement(transform, doc = null, isIdentity = false) {
   const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
   const table = d.createElement("table");
@@ -1037,7 +1303,7 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
 
   const th2 = d.createElement("th");
   th2.setAttribute("colspan", "2");
-  th2.textContent = t("assembly.inspector.quaternion", null, d);
+  th2.textContent = t("assembly.inspector.rotation", null, d);
   hrow.appendChild(th2);
 
   thead.appendChild(hrow);
@@ -1045,56 +1311,43 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
 
   const tbody = d.createElement("tbody");
 
-  const tx = transform[0];
-  const ty = transform[1];
-  const tz = transform[2];
-  const qw = transform[3];
-  const qx = transform[4];
-  const qy = transform[5];
-  const qz = transform[6];
+  const vec = Array.isArray(transform) && transform.length >= 7
+    ? transform
+    : [0, 0, 0, 1, 0, 0, 0];
+  const tx = vec[0];
+  const ty = vec[1];
+  const tz = vec[2];
+  const euler = computeEulerDegrees([vec[3], vec[4], vec[5], vec[6]]);
 
-  function addRow(tKey, tVal, qKey, qVal) {
+  function addRow(axis, tVal, rotDeg) {
     const tr = d.createElement("tr");
 
     const td1 = d.createElement("td");
-    td1.textContent = tKey;
+    td1.textContent = axis;
     tr.appendChild(td1);
 
     const td2 = d.createElement("td");
-    if (tVal !== null) {
-      const c = d.createElement("code");
-      c.textContent = `${formatCoordinate(tVal)} mm`;
-      td2.appendChild(c);
-    } else {
-      td2.textContent = "—";
-    }
+    const c1 = d.createElement("code");
+    c1.textContent = `${formatCoordinate(tVal)} mm`;
+    td2.appendChild(c1);
     tr.appendChild(td2);
 
     const td3 = d.createElement("td");
-    if (qKey) {
-      td3.innerHTML = qKey;
-    } else {
-      td3.textContent = "—";
-    }
+    td3.textContent = axis;
     tr.appendChild(td3);
 
     const td4 = d.createElement("td");
-    if (qVal !== null) {
-      const c = d.createElement("code");
-      c.textContent = formatCoordinate(qVal);
-      td4.appendChild(c);
-    } else {
-      td4.textContent = "—";
-    }
+    const c2 = d.createElement("code");
+    c2.textContent = `${formatCoordinate(rotDeg, 1)}°`;
+    td4.appendChild(c2);
     tr.appendChild(td4);
 
     tbody.appendChild(tr);
   }
 
-  addRow("X", tx, "Q<sub>w</sub>", qw);
-  addRow("Y", ty, "Q<sub>x</sub>", qx);
-  addRow("Z", tz, "Q<sub>y</sub>", qy);
-  addRow("—", null, "Q<sub>z</sub>", qz);
+  addRow("X", tx, euler.x);
+  addRow("Y", ty, euler.y);
+  addRow("Z", tz, euler.z);
 
   table.appendChild(tbody);
   return table;
@@ -1127,6 +1380,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   const name = instance.instance_name || t("assembly.unknownInstance", null, d);
   const pn = instance.part_number || "—";
   const normStatus = normalizeStatus(instance.placement_status);
+  const statusLabel = t((BADGE_CONFIG[normStatus] || BADGE_CONFIG[STATUS_PLACED]).labelKey, null, d);
   const rule = instance.pairing_rule || "triple";
   const tag = instance.object_tag !== undefined && instance.object_tag !== null
     ? `0x${instance.object_tag.toString(16)} (${instance.object_tag})`
@@ -1144,14 +1398,14 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   title.className = "inspector-title";
   title.textContent = name;
   header.appendChild(title);
-  header.appendChild(createBadgeElement(normStatus, {}, d));
+  header.appendChild(createBadgeElement(normStatus, { includeDescription: true }, d));
   content.appendChild(header);
 
-  // Key-value grid
+  // Key-value grid (plain CAD summary)
   const kv = d.createElement("div");
   kv.className = "inspector-kv";
 
-  function addKvRow(k, v, isCode = false) {
+  function appendKvRow(parent, k, v, isCode = false) {
     const row = d.createElement("div");
     row.className = "kv-row";
     const keyEl = d.createElement("span");
@@ -1168,14 +1422,62 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     }
     row.appendChild(keyEl);
     row.appendChild(valEl);
-    kv.appendChild(row);
+    parent.appendChild(row);
   }
 
-  addKvRow(t("assembly.inspector.partNumber", null, d), pn, true);
-  addKvRow(t("assembly.inspector.pairingRule", null, d), rule, true);
-  addKvRow(t("assembly.inspector.classification", null, d), normStatus, false);
-  if (tag) addKvRow(t("assembly.inspector.objectTag", null, d), tag, true);
+  appendKvRow(kv, t("assembly.inspector.partNumber", null, d), pn, true);
+  appendKvRow(kv, t("assembly.inspector.placement", null, d), statusLabel, false);
   content.appendChild(kv);
+
+  // Geometry metrics section (when cached or computing for resolved parts)
+  const metrics = options.metrics || instance.geometry_metrics || null;
+  if (options.metricsLoading || metrics) {
+    const geomSection = d.createElement("div");
+    geomSection.className = "inspector-section inspector-geometry";
+    const geomTitle = d.createElement("div");
+    geomTitle.className = "section-title";
+    geomTitle.textContent = "Geometry";
+    geomSection.appendChild(geomTitle);
+
+    if (options.metricsLoading && !metrics) {
+      const p = d.createElement("p");
+      p.className = "dim";
+      p.textContent = "Computing geometric properties…";
+      geomSection.appendChild(p);
+    } else if (metrics) {
+      const gkv = d.createElement("div");
+      gkv.className = "inspector-kv";
+
+      function addGeomRow(k, v, unavailable = false) {
+        const row = d.createElement("div");
+        row.className = "kv-row";
+        const keyEl = d.createElement("span");
+        keyEl.className = "kv-key";
+        keyEl.textContent = k;
+        const valEl = d.createElement("span");
+        valEl.className = unavailable ? "kv-val geom-unavailable" : "kv-val";
+        const code = d.createElement("code");
+        code.textContent = v;
+        valEl.appendChild(code);
+        row.appendChild(keyEl);
+        row.appendChild(valEl);
+        gkv.appendChild(row);
+      }
+
+      addGeomRow("Vertices", Number(metrics.vertexCount || 0).toLocaleString("en-US"));
+      addGeomRow("Triangles", Number(metrics.triangleCount || 0).toLocaleString("en-US"));
+      addGeomRow("Dimensions (X × Y × Z)", formatDimensions(metrics.dimensions, true));
+      addGeomRow("Surface area", formatArea(metrics.surfaceArea));
+      addGeomRow("Enclosed volume", formatVolume(metrics), metrics.volume === null);
+      geomSection.appendChild(gkv);
+
+      const note = d.createElement("p");
+      note.className = "geom-unit-note dim";
+      note.textContent = "Computed in browser from decoded mesh (file units, most likely mm).";
+      geomSection.appendChild(note);
+    }
+    content.appendChild(geomSection);
+  }
 
   // Section
   const section = d.createElement("div");
@@ -1184,6 +1486,8 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   secTitle.className = "section-title";
   secTitle.textContent = t("assembly.inspector.transform", null, d);
   section.appendChild(secTitle);
+
+  let resolvedTransform = null;
 
   // Notice / Transform Table
   if (normStatus === STATUS_UNDECODABLE) {
@@ -1243,16 +1547,41 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     notice.appendChild(desc);
     section.appendChild(notice);
 
-    section.appendChild(createTransformTableElement([0, 0, 0, 1, 0, 0, 0], d, true));
+    resolvedTransform = [0, 0, 0, 1, 0, 0, 0];
+    section.appendChild(createTransformTableElement(resolvedTransform, d, true));
   } else {
     // STATUS_PLACED
-    const vec = Array.isArray(instance.transform) && instance.transform.length >= 7
+    resolvedTransform = Array.isArray(instance.transform) && instance.transform.length >= 7
       ? instance.transform
       : [0, 0, 0, 1, 0, 0, 0];
-    section.appendChild(createTransformTableElement(vec, d, false));
+    section.appendChild(createTransformTableElement(resolvedTransform, d, false));
   }
 
   content.appendChild(section);
+
+  // Collapsible Technical details (Pairing Rule, Classification, Object Tag, Quaternion)
+  const techDetails = d.createElement("details");
+  techDetails.className = "tech-details";
+  const techSummary = d.createElement("summary");
+  techSummary.textContent = "Technical details";
+  techDetails.appendChild(techSummary);
+
+  const techBody = d.createElement("div");
+  techBody.className = "tech-details-body";
+  const techKv = d.createElement("div");
+  techKv.className = "inspector-kv";
+  appendKvRow(techKv, "Pairing Rule", rule, true);
+  appendKvRow(techKv, "Classification", normStatus, true);
+  if (tag) appendKvRow(techKv, "Object Tag", tag, true);
+  techBody.appendChild(techKv);
+
+  if (resolvedTransform) {
+    techBody.appendChild(createQuaternionTableElement(resolvedTransform, d));
+  }
+
+  techDetails.appendChild(techBody);
+  content.appendChild(techDetails);
+
   container.appendChild(content);
   return container;
 }
@@ -1285,8 +1614,16 @@ export function createSummaryBarElement(counts = {}, doc = null) {
     const v = d.createElement("span");
     v.className = "chip-val";
     v.textContent = String(val);
+    const sep = d.createElement("span");
+    sep.className = "sr-only";
+    sep.textContent = " — ";
+    const desc = d.createElement("span");
+    desc.className = "chip-desc sr-only";
+    desc.textContent = tooltip;
     chip.appendChild(l);
     chip.appendChild(v);
+    chip.appendChild(sep);
+    chip.appendChild(desc);
     return chip;
   }
 
@@ -1356,7 +1693,7 @@ export class AssemblyUI {
     /** @type {Map<string, boolean>} instanceName -> isVisible */
     this.visibilityMap = new Map();
 
-    /** @type {Map<string, { row: any, visBtn: any, isoBtn: any }>} instanceName -> cached row elements */
+    /** @type {Map<string, { row: any, visBtn: any, isoBtn: any, selBtn: any }>} instanceName -> cached row elements */
     this.rowCache = new Map();
 
     /** @type {string|null} ID of currently isolated instance */
@@ -1512,14 +1849,17 @@ export class AssemblyUI {
     this.treeContainer.replaceChildren();
     this.rowCache.clear();
 
-    // 1. Create root product container row
+    // 1. Create root product container row, shared status descriptions, and expandable legend
     const rootEl = createRootRowElement(rootInfo, counts, this.doc);
     this.treeContainer.appendChild(rootEl);
+    this.treeContainer.appendChild(createStatusDescriptionsElement(this.doc));
+    this.treeContainer.appendChild(createStatusLegendElement(this.doc));
 
-    // 2. Create instance <ul> list with a single delegated click listener
+    // 2. Create semantic instance <ul> list with delegated click and keyboard listeners
     const ul = this.doc.createElement("ul");
+    ul.id = "assembly-tree";
     ul.className = "assembly-tree";
-    ul.setAttribute("role", "tree");
+    ul.setAttribute("aria-labelledby", this.options.listLabelledBy || "assembly-panel-heading");
     this.treeListEl = ul;
 
     for (const inst of instances) {
@@ -1528,13 +1868,13 @@ export class AssemblyUI {
       const isIso = this.isolatedInstanceId === name;
       const isSel = this.selectedInstanceId === name;
 
-      const { row: li, visBtn, isoBtn } = _createTreeNodeParts(inst, {
+      const { row: li, visBtn, isoBtn, selBtn } = _createTreeNodeParts(inst, {
         visible: isVis,
         isolated: isIso,
         selected: isSel,
       }, this.doc);
 
-      this.rowCache.set(name, { row: li, visBtn, isoBtn });
+      this.rowCache.set(name, { row: li, visBtn, isoBtn, selBtn });
       ul.appendChild(li);
     }
 
@@ -1543,29 +1883,30 @@ export class AssemblyUI {
   }
 
   /**
-   * Binds a single delegated click listener on the tree <ul> element.
+   * Binds delegated click and keyboard listeners on the instance <ul> element.
    *
    * @private
    * @param {any} ul
    */
   _bindTreeListEvents(ul) {
+    const findClosestFromTarget = (rawTarget, sel) => {
+      if (!rawTarget) return null;
+      const target = rawTarget.nodeType === 1 ? rawTarget : rawTarget.parentElement || rawTarget.parentNode;
+      if (!target) return null;
+      if (typeof target.closest === "function") return target.closest(sel);
+      let cur = target;
+      while (cur && cur.nodeType === 1) {
+        if (elementMatches(cur, sel)) return cur;
+        cur = cur.parentNode;
+      }
+      return null;
+    };
+
     ul.addEventListener("click", (ev) => {
       const rawTarget = ev && ev.target;
       if (!rawTarget) return;
-      const target = rawTarget.nodeType === 1 ? rawTarget : rawTarget.parentElement || rawTarget.parentNode;
-      if (!target) return;
 
-      const findClosest = (sel) => {
-        if (typeof target.closest === "function") return target.closest(sel);
-        let cur = target;
-        while (cur && cur.nodeType === 1) {
-          if (elementMatches(cur, sel)) return cur;
-          cur = cur.parentNode;
-        }
-        return null;
-      };
-
-      const visBtn = findClosest(".inst-vis-toggle");
+      const visBtn = findClosestFromTarget(rawTarget, ".inst-vis-toggle");
       if (visBtn && visBtn !== ul) {
         if (visBtn.disabled) return;
         const id = visBtn.getAttribute("data-instance-id");
@@ -1573,7 +1914,7 @@ export class AssemblyUI {
         return;
       }
 
-      const isoBtn = findClosest(".inst-isolate-btn");
+      const isoBtn = findClosestFromTarget(rawTarget, ".inst-isolate-btn");
       if (isoBtn && isoBtn !== ul) {
         if (isoBtn.disabled) return;
         const id = isoBtn.getAttribute("data-instance-id");
@@ -1581,10 +1922,47 @@ export class AssemblyUI {
         return;
       }
 
-      const row = findClosest(".tree-node");
+      const row = findClosestFromTarget(rawTarget, ".tree-node");
       if (row && row !== ul) {
         const id = row.getAttribute("data-instance-id");
         if (id) this.selectInstance(id);
+      }
+    });
+
+    ul.addEventListener("keydown", (ev) => {
+      const key = ev && ev.key;
+      if (key !== "ArrowUp" && key !== "ArrowDown" && key !== "Home" && key !== "End") {
+        return;
+      }
+
+      const selBtn = findClosestFromTarget(ev && ev.target, ".node-select-btn");
+      if (!selBtn || selBtn === ul) return;
+
+      const visibleButtons = [];
+      for (const li of ul.children) {
+        if (li.hidden || (typeof li.hasAttribute === "function" && li.hasAttribute("hidden"))) {
+          continue;
+        }
+        const id = li.getAttribute("data-instance-id");
+        const cached = id ? this.rowCache.get(id) : null;
+        const btn = (cached && cached.selBtn) || (typeof li.querySelector === "function" ? li.querySelector(".node-select-btn") : null);
+        if (btn) visibleButtons.push(btn);
+      }
+
+      if (visibleButtons.length === 0) return;
+      const currentIndex = visibleButtons.indexOf(selBtn);
+      if (currentIndex === -1) return;
+
+      let targetIndex = currentIndex;
+      if (key === "ArrowDown") targetIndex = Math.min(visibleButtons.length - 1, currentIndex + 1);
+      else if (key === "ArrowUp") targetIndex = Math.max(0, currentIndex - 1);
+      else if (key === "Home") targetIndex = 0;
+      else if (key === "End") targetIndex = visibleButtons.length - 1;
+
+      if (typeof ev.preventDefault === "function") ev.preventDefault();
+      const targetBtn = visibleButtons[targetIndex];
+      if (targetBtn && typeof targetBtn.focus === "function") {
+        targetBtn.focus();
       }
     });
   }
@@ -1618,16 +1996,22 @@ export class AssemblyUI {
     const prevSelectedId = this.selectedInstanceId;
     this.selectedInstanceId = instanceId;
 
-    // Update tree node visual selection state in O(1) via rowCache
+    // Update tree node visual and ARIA selection state in O(1) via rowCache
     if (prevSelectedId && prevSelectedId !== instanceId) {
       const prevEntry = this.rowCache.get(prevSelectedId);
       if (prevEntry && prevEntry.row) {
         prevEntry.row.classList.remove("selected");
       }
+      if (prevEntry && prevEntry.selBtn) {
+        prevEntry.selBtn.removeAttribute("aria-current");
+      }
     }
     const nextEntry = this.rowCache.get(instanceId);
     if (nextEntry && nextEntry.row) {
       nextEntry.row.classList.add("selected");
+    }
+    if (nextEntry && nextEntry.selBtn) {
+      nextEntry.selBtn.setAttribute("aria-current", "true");
     }
 
     // Update Inspector panel
@@ -1677,7 +2061,57 @@ export class AssemblyUI {
    */
   renderInspector(record) {
     if (!this.inspectorContainer) return;
-    this.inspectorContainer.replaceChildren(createInspectorElement(record, {}, this.doc));
+    if (!record) {
+      this.inspectorContainer.replaceChildren(createInspectorElement(null, {}, this.doc));
+      return;
+    }
+
+    const pn = record.part_number;
+    const cachedMetrics =
+      pn && this.scene && typeof this.scene.getPartMetrics === "function"
+        ? this.scene.getPartMetrics(pn)
+        : null;
+
+    if (cachedMetrics) {
+      this.inspectorContainer.replaceChildren(
+        createInspectorElement(record, { metrics: cachedMetrics }, this.doc),
+      );
+      return;
+    }
+
+    const hasGeometry =
+      !!(
+        pn &&
+        this.scene &&
+        this.scene.geometryPool &&
+        typeof this.scene.geometryPool.has === "function" &&
+        this.scene.geometryPool.has(pn) &&
+        typeof this.scene.ensurePartMetrics === "function"
+      );
+
+    this.inspectorContainer.replaceChildren(
+      createInspectorElement(record, { metricsLoading: hasGeometry }, this.doc),
+    );
+
+    if (hasGeometry) {
+      const targetId = record.instance_name;
+      this.scene
+        .ensurePartMetrics(pn)
+        .then((metrics) => {
+          if (
+            !metrics ||
+            !this.inspectorContainer ||
+            this.selectedInstanceId !== targetId ||
+            this.instanceMap.get(targetId) !== record
+          ) {
+            return;
+          }
+          this.inspectorContainer.replaceChildren(
+            createInspectorElement(record, { metrics }, this.doc),
+          );
+        })
+        .catch(() => {});
+    }
   }
 
   /**
@@ -1706,6 +2140,7 @@ export class AssemblyUI {
     }
 
     const isVis = !!visible;
+    const prevVis = this.visibilityMap.get(instanceId);
     this.visibilityMap.set(instanceId, isVis);
 
     // Update 3D scene
@@ -1713,10 +2148,12 @@ export class AssemblyUI {
       this.scene.setInstanceVisibility(instanceId, isVis);
     }
 
-    // Update tree node button UI in O(1) via rowCache (zero querySelector / innerHTML)
-    const cached = this.rowCache.get(instanceId);
-    if (cached && cached.visBtn) {
-      this._updateVisibilityButton(cached.visBtn, isVis);
+    // Update tree node button UI in O(1) via rowCache when state changed (zero querySelector / innerHTML)
+    if (prevVis !== isVis) {
+      const cached = this.rowCache.get(instanceId);
+      if (cached && cached.visBtn) {
+        this._updateVisibilityButton(cached.visBtn, isVis);
+      }
     }
 
     // Callback notification
@@ -1764,17 +2201,26 @@ export class AssemblyUI {
     const restoring = !instanceId || prevIsolatedId === instanceId;
     this.isolatedInstanceId = restoring ? null : instanceId;
 
-    // Single linear UI pass: update visibilityMap and cached visibility buttons without calling scene N times
+    const hasSceneIsolate = !!(this.scene && typeof this.scene.isolateInstance === "function");
+    const hasSceneSetVis = !!(this.scene && typeof this.scene.setInstanceVisibility === "function");
+
+    // Single linear UI pass: update visibilityMap and changed cached visibility buttons without calling scene.setInstanceVisibility when scene.isolateInstance exists
     for (const [id, rec] of this.instanceMap) {
       if (rec.placement_status === STATUS_UNRESOLVED) {
         this.visibilityMap.set(id, false);
         continue;
       }
       const isVis = restoring ? true : id === instanceId;
+      const prevVis = this.visibilityMap.get(id);
       this.visibilityMap.set(id, isVis);
-      const entry = this.rowCache.get(id);
-      if (entry && entry.visBtn) {
-        this._updateVisibilityButton(entry.visBtn, isVis);
+      if (prevVis !== isVis) {
+        const entry = this.rowCache.get(id);
+        if (entry && entry.visBtn) {
+          this._updateVisibilityButton(entry.visBtn, isVis);
+        }
+      }
+      if (!hasSceneIsolate && hasSceneSetVis) {
+        this.scene.setInstanceVisibility(id, isVis);
       }
     }
 
@@ -1783,6 +2229,7 @@ export class AssemblyUI {
       const prevEntry = this.rowCache.get(prevIsolatedId);
       if (prevEntry && prevEntry.isoBtn) {
         prevEntry.isoBtn.classList.remove("is-isolated");
+        prevEntry.isoBtn.setAttribute("aria-pressed", "false");
         prevEntry.isoBtn.title = t("assembly.iso.isolate", null, this.doc);
       }
     }
@@ -1790,12 +2237,13 @@ export class AssemblyUI {
       const nextEntry = this.rowCache.get(this.isolatedInstanceId);
       if (nextEntry && nextEntry.isoBtn) {
         nextEntry.isoBtn.classList.add("is-isolated");
+        nextEntry.isoBtn.setAttribute("aria-pressed", "true");
         nextEntry.isoBtn.title = t("assembly.iso.restore", null, this.doc);
       }
     }
 
     // Delegate once to scene isolateInstance if available
-    if (this.scene && typeof this.scene.isolateInstance === "function") {
+    if (hasSceneIsolate) {
       this.scene.isolateInstance(this.isolatedInstanceId);
     }
 

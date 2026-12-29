@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Resultados — CARDIS</title>
-<meta name="cardis:translation-of" content="results.html a4a2184db69a1e3e">
+<meta name="cardis:translation-of" content="results.html 24832999d1180e90">
 <meta name="description" content="Lo que CARDIS puede hacer hoy, en palabras claras: cuántos archivos CATIA lee, cuántas piezas muestra en 3D y qué significa cada cifra.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -126,10 +126,10 @@
   <h2 class="section" id="full">Resultados técnicos completos</h2>
   <p class="section-sub">Cada cifra con su medición, su evidencia y las definiciones exactas. Es el mismo documento que guarda el repositorio, y está en inglés.</p>
   <div class="doc-grid">
-    <aside class="toc" aria-label="En esta página"><h3>Secciones</h3><div id="toc"></div></aside>
-    <article class="doc-pane md" aria-live="polite">
+    <aside class="toc" aria-label="En esta página"><h3>Secciones</h3><div id="toc" lang="en"></div></aside>
+    <article class="doc-pane md">
       <p class="src">Generado desde <a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/results.md">docs/results.md</a>.</p>
-      <div id="doc-body"><p class="status">Cargando los resultados completos…</p></div>
+      <div id="doc-body" lang="en"><p class="status" lang="es">Cargando los resultados completos…</p></div>
     </article>
   </div>
 
@@ -144,24 +144,6 @@
 <script src="../common.js"></script>
 <script src="../fitness.js"></script>
 <script src="../figures.js"></script>
-<script>
-{
-  const body = document.getElementById("doc-body");
-  const toc = document.getElementById("toc");
-  fetch("../docs/results.md", { cache: "no-cache" })
-    .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
-    .then(text => {
-      body.innerHTML = window.MD.renderMarkdown(text, { path: "docs/results.md", route: (p, h) => { const r = window.MD.siteRoute(p, h); return r && !/^(https?:|#|results\.html)/.test(r) ? "../" + r : r; } });
-      const h1 = body.querySelector("h1");
-      if (h1) h1.remove();
-      toc.innerHTML = Array.from(body.querySelectorAll("h2")).map(h =>
-        '<a href="#' + h.id + '">' + h.textContent.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])) + "</a>").join("");
-      if (location.hash) { const t = document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView(); }
-    })
-    .catch(e => {
-      body.innerHTML = '<p class="status err">No se pudieron cargar los resultados completos (' + e.message +
-        '). Léelos en <a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/results.md">GitHub</a>.</p>';
-    });
-}</script>
+<script src="../results.js"></script>
 </body>
 </html>

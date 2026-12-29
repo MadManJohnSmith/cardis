@@ -82,17 +82,32 @@ export function qualityBadges(quality) {
   const out = [];
   const n = (v) => formatNumber(Number(v || 0));
   if (quality.declined_total > 0) {
-    const classes = Object.keys(quality.declined || {}).join(", ");
-    out.push({ kind: "partial", text: t("quality.partial", { count: n(quality.declined_total) }), title: classes });
+    out.push({
+      kind: "partial",
+      text: t("quality.partial", { count: n(quality.declined_total) }),
+      title: t("quality.partialTitle"),
+    });
   }
   if (quality.dup_pin_loops > 0) {
-    out.push({ kind: "inferred", text: t("quality.dupPin", { count: n(quality.dup_pin_loops) }), title: "curve-entry-loops-exported-dup-pin" });
+    out.push({
+      kind: "inferred",
+      text: t("quality.dupPin", { count: n(quality.dup_pin_loops) }),
+      title: t("quality.dupPinTitle"),
+    });
   }
   if (quality.inferred_grid_meshes > 0) {
-    out.push({ kind: "inferred", text: t("quality.inferredGrid", { count: n(quality.inferred_grid_meshes) }), title: "point-grid-meshed" });
+    out.push({
+      kind: "inferred",
+      text: t("quality.inferredGrid", { count: n(quality.inferred_grid_meshes) }),
+      title: t("quality.inferredGridTitle"),
+    });
   }
   if (quality.untrimmed_bspline_surfaces > 0) {
-    out.push({ kind: "inferred", text: t("quality.untrimmedBspline", { count: n(quality.untrimmed_bspline_surfaces) }), title: "bspline-surface-tessellated" });
+    out.push({
+      kind: "inferred",
+      text: t("quality.untrimmedBspline", { count: n(quality.untrimmed_bspline_surfaces) }),
+      title: t("quality.untrimmedBsplineTitle"),
+    });
   }
   return out;
 }

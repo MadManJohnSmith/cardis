@@ -72,7 +72,7 @@ test("i18n resolves language, interpolates params, and falls back cleanly", () =
   assert.equal(formatNumber(12345, undefined, esDoc), (12345).toLocaleString("es"));
 });
 
-test("qualityBadges localizes badge text in Spanish when document lang is es", () => {
+test("qualityBadges localizes badge text and tooltips in Spanish when document lang is es", () => {
   const prevDoc = globalThis.document;
   globalThis.document = makeMockDoc("es");
   try {
@@ -86,9 +86,12 @@ test("qualityBadges localizes badge text in Spanish when document lang is es", (
     });
     assert.equal(badges.length, 4);
     assert.match(badges[0].text, /Malla parcial/);
-    assert.match(badges[1].text, /Uniones deducidas \(dup-pin\)/);
-    assert.match(badges[2].text, /Malla inferida|Conectividad/);
-    assert.match(badges[3].text, /Superficies B-spline sin recortar/);
+    assert.match(badges[1].text, /Uniones estimadas/);
+    assert.match(badges[2].text, /Rejillas de superficie estimadas/);
+    assert.match(badges[3].text, /Superficies curvas sin recortar/);
+    for (const b of badges) {
+      assert.ok(b.title && !/[a-z]+-[a-z]+-[a-z]+/.test(b.title), `tooltip must not expose internal codes: ${b.title}`);
+    }
   } finally {
     if (prevDoc === undefined) delete globalThis.document;
     else globalThis.document = prevDoc;
@@ -104,10 +107,10 @@ test("assembly_ui DOM builders localize badges, summary bar, and inspector in Sp
   assert.ok(placedTitle && placedTitle.length > 0);
 
   const unresolvedBadge = createBadgeElement(STATUS_UNRESOLVED, {}, esDoc);
-  assert.equal(unresolvedBadge.textContent, "Pieza sin resolver");
+  assert.equal(unresolvedBadge.textContent, "Pieza faltante");
 
   const undecodableBadge = createBadgeElement(STATUS_UNDECODABLE, {}, esDoc);
-  assert.equal(undecodableBadge.textContent, "Posición sin decodificar");
+  assert.equal(undecodableBadge.textContent, "Posición no disponible");
 
   const identityBadge = createBadgeElement(STATUS_IDENTITY, {}, esDoc);
   assert.equal(identityBadge.textContent, "En origen");
@@ -120,8 +123,8 @@ test("assembly_ui DOM builders localize badges, summary bar, and inspector in Sp
   assert.match(barText, /Total/);
   assert.match(barText, /Colocadas/);
   assert.match(barText, /En origen/);
-  assert.match(barText, /Sin resolver/);
-  assert.match(barText, /Sin decodificar/);
+  assert.match(barText, /Faltantes/);
+  assert.match(barText, /Sin posición/);
 
   const inspector = createInspectorElement(
     {
@@ -134,7 +137,7 @@ test("assembly_ui DOM builders localize badges, summary bar, and inspector in Sp
     esDoc,
   );
   const inspectorText = collectText(inspector);
-  assert.match(inspectorText, /Posición sin decodificar/);
+  assert.match(inspectorText, /Posición no disponible/);
   // Technical detail code remains untranslated
   assert.match(inspectorText, /RAW_CODE_ERR/);
 });

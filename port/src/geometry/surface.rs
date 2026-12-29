@@ -41,6 +41,7 @@
 
 use std::collections::HashSet;
 
+use super::grid::{area2, distance};
 use super::mesh;
 use super::store;
 
@@ -1068,13 +1069,6 @@ fn bbox(points: &[(f64, f64, f64)]) -> [f64; 6] {
     box_
 }
 
-fn distance(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 {
-    let dx = a.0 - b.0;
-    let dy = a.1 - b.1;
-    let dz = a.2 - b.2;
-    (dx * dx + dy * dy + dz * dz).sqrt()
-}
-
 fn diagonal(box_: [f64; 6]) -> f64 {
     distance((box_[0], box_[2], box_[4]), (box_[1], box_[3], box_[5]))
 }
@@ -1259,19 +1253,6 @@ fn refined(counts: &mut [usize], errors: &[f64], tolerance: f64) -> bool {
         }
     }
     changed
-}
-
-fn area2(a: (f64, f64, f64), b: (f64, f64, f64), c: (f64, f64, f64)) -> f64 {
-    let ux = b.0 - a.0;
-    let uy = b.1 - a.1;
-    let uz = b.2 - a.2;
-    let vx = c.0 - a.0;
-    let vy = c.1 - a.1;
-    let vz = c.2 - a.2;
-    let cx = uy * vz - uz * vy;
-    let cy = uz * vx - ux * vz;
-    let cz = ux * vy - uy * vx;
-    (cx * cx + cy * cy + cz * cz).sqrt()
 }
 
 /// Tessellate one evaluable surface; ``None`` when no sane mesh exists.
