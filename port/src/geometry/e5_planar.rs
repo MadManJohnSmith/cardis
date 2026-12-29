@@ -64,10 +64,10 @@ pub const SPHERE: u8 = 0xCB;
 pub const TORUS: u8 = 0xCC;
 pub const FILLET: u8 = 0xF1;
 pub const UNBOUNDED_PARAMETER: f64 = 1e6;
-pub const MAX_FACES: usize = 256;
-pub const MAX_EDGES: usize = 2048;
+pub const MAX_FACES: usize = 2048;
+pub const MAX_EDGES: usize = 16384;
 pub const MAX_FACE_VERTICES: usize = 512;
-pub const MAX_MID_POINTS: usize = 8192;
+pub const MAX_MID_POINTS: usize = 65536;
 pub const MAX_ASSIGNMENT_NODES: usize = 20000;
 pub const MAX_MODEL_COORDINATE: f64 = grid::COORD_CEIL;
 const ARC_STEP_RAD: f64 = PI / 12.0;
@@ -786,15 +786,18 @@ fn linked_bodies(records: &Records<'_>) -> Vec<(u32, Vec<u32>)> {
             continue;
         };
         let tail = &body_payload[body_end..];
-        // Measured body tails are 2*n+5 bytes for an n-face list and open
-        // with the tagged count followed by the 01 00 stamp.
+        // Measured body tails are count_token + 01 00 + 2*n + 2 bytes for an
+        // n-face list.
         let unique: HashSet<u32> = face_ids.iter().copied().collect();
+        let Some((tail_count, tail_pos)) = reference_token(tail, 0) else {
+            continue;
+        };
         if face_ids.len() < 4
             || face_ids.len() > MAX_FACES
             || unique.len() != face_ids.len()
-            || tail.len() != 2 * face_ids.len() + 5
-            || usize::from(tail[0]) != 0x80 + face_ids.len()
-            || tail[1..3] != [0x01, 0x00]
+            || tail_count as usize != face_ids.len()
+            || tail.len() - tail_pos != 2 * face_ids.len() + 4
+            || tail[tail_pos..tail_pos + 2] != [0x01, 0x00]
             || face_ids
                 .iter()
                 .any(|face_id| records.class_of(*face_id) != Some(FACE))
@@ -834,16 +837,25 @@ fn reference_token(payload: &[u8], offset: usize) -> Option<(u32, usize)> {
             offset + 4,
         ));
     }
+    if tag == 0x78 && offset + 5 <= len {
+        return Some((
+            byte(offset + 1)
+                | byte(offset + 2) << 8
+                | byte(offset + 3) << 16
+                | byte(offset + 4) << 24,
+            offset + 5,
+        ));
+    }
     None
 }
 
 fn references(payload: &[u8]) -> Option<(Vec<u32>, usize)> {
-    if payload.is_empty() || payload[0] < 0x80 {
+    let (count_u32, mut offset) = reference_token(payload, 0)?;
+    let count = count_u32 as usize;
+    if count > payload.len() - offset {
         return None;
     }
-    let count = payload[0] - 0x80;
-    let mut offset = 1;
-    let mut result = Vec::with_capacity(usize::from(count));
+    let mut result = Vec::with_capacity(count);
     for _ in 0..count {
         let (value, next) = reference_token(payload, offset)?;
         offset = next;

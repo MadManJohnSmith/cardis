@@ -33,7 +33,7 @@ jobs:
     env:
       # One target dir for both worktrees: the second cargo build is
       # incremental.
-      CARGO_TARGET_DIR: ${{ github.workspace }}/../test-guard-target
+      CARGO_TARGET_DIR: ${{ github.workspace }}/port/target
     steps:
       # The merge commit and its first parent (the base).
       - uses: actions/checkout@v7
@@ -50,10 +50,12 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            ${{ github.workspace }}/../test-guard-target
+            port/target
           key: test-guard-cargo-${{ runner.os }}-${{ hashFiles('port/Cargo.lock') }}
           restore-keys: |
             test-guard-cargo-${{ runner.os }}-
+            cargo-${{ runner.os }}-${{ hashFiles('port/Cargo.lock') }}
+            cargo-${{ runner.os }}-
       - name: Install pinned toolchain
         working-directory: port
         run: rustup toolchain install

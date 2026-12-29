@@ -274,7 +274,7 @@ def _classify_file(file_path: Path) -> tuple[str, str | None, dict | None]:
         report = build_inspect_report(file_path)
     except NotACatiaContainerError as exc:
         return CLASS_NOT_CATIA_CONTAINER, f"{type(exc).__name__}: {exc}", None
-    except Exception as exc:  # noqa: BLE001 - classification boundary, see docstring
+    except Exception as exc:  # classification boundary, see docstring
         return CLASS_CRASH, f"{type(exc).__name__}: {exc}", None
     try:
         validate(report, INSPECT_SCHEMA)
@@ -408,7 +408,7 @@ def _measure_l2(file_path: Path, out_path: Path) -> dict:
         summary = build_export(file_path, out_path)
     except ExportError as exc:
         return _l2_failure(exc.error_class, exc.detail)
-    except Exception as exc:  # noqa: BLE001 - classification boundary, see docstring
+    except Exception as exc:  # classification boundary, see docstring
         return _l2_failure(L2_EXPORT_CRASH, f"{type(exc).__name__}: {exc}")
     return _score_export(summary)
 
@@ -546,8 +546,15 @@ def _aggregate(
     return splits, totals, level_scores
 
 
-def _read_evidence_csv(path: Path, required: tuple[str, ...]) -> list[dict[str, str]]:
+_SHA12_RE = re.compile(r"^[0-9a-f]{12}$")
+
+
+def _read_evidence_csv(
+    path: Path, required: tuple[str, ...], *, sha_column: str = "sha256"
+) -> list[dict[str, str]]:
     """Read a committed evidence CSV, failing closed on a malformed file."""
+    pattern = _SHA12_RE if sha_column == "sha12" else _SHA256_RE
+    digits = 12 if sha_column == "sha12" else 64
     try:
         with path.open("r", encoding="utf-8", newline="") as fh:
             reader = csv.DictReader(fh)
@@ -562,10 +569,10 @@ def _read_evidence_csv(path: Path, required: tuple[str, ...]) -> list[dict[str, 
                 )
             rows = []
             for index, row in enumerate(reader, start=2):
-                sha256 = (row.get("sha256") or "").strip()
-                if not _SHA256_RE.fullmatch(sha256):
+                sha = (row.get(sha_column) or "").strip()
+                if not pattern.fullmatch(sha):
                     raise FitnessError(
-                        f"{path}: row {index}: sha256 {sha256!r} is not 64 lowercase hex digits"
+                        f"{path}: row {index}: {sha_column} {sha!r} is not {digits} lowercase hex digits"
                     )
                 rows.append(row)
     except csv.Error as exc:
@@ -577,26 +584,54 @@ def _read_evidence_csv(path: Path, required: tuple[str, ...]) -> list[dict[str, 
     return rows
 
 
+def _manifest_sha12_index(repo_root: Path) -> dict[str, str]:
+    """Map unique 12-hex SHA prefixes in ``manifests/corpus-manifest.csv`` to full SHA-256."""
+    manifest_path = repo_root / "manifests" / "corpus-manifest.csv"
+    if not manifest_path.is_file():
+        raise FitnessError(
+            f"cannot resolve dyn-910 sha12 prefixes: missing manifest {manifest_path}"
+        )
+    by_sha12: dict[str, str] = {}
+    for row in _read_evidence_csv(manifest_path, ("sha256",)):
+        sha256 = row["sha256"].strip()
+        prefix = sha256[:12]
+        if prefix in by_sha12 and by_sha12[prefix] != sha256:
+            raise FitnessError(
+                f"{manifest_path}: ambiguous sha12 prefix {prefix!r}"
+            )
+        by_sha12[prefix] = sha256
+    return by_sha12
+
+
 def _documented_negative_shas(
     repo_root: Path | None,
 ) -> tuple[frozenset[str], frozenset[str]] | None:
     """The committed documented-negative SHA sets, or ``None`` without evidence CSVs.
 
     The L1 set is every census ``stub`` row (the non-CATPart files).  The
-    L2 set is the reference-plane-only verdict rows plus the L2-failing
-    census ``stub`` rows: 44 + 4 = 48 on the committed Dev evidence.  The
-    census labels five of the 44 reference-plane-only rows as
-    ``store-ausente``, so the second committed CSV is joined rather than
-    hard-coding those SHAs.  A manifest-only fixture repository carries no
-    evidence CSVs and records ``adjusted: null``, mirroring the L3 null
-    path.
+    L2 set is the union of:
+
+    * the reference-plane-only verdict rows from ``reference-plane-only-parts.csv``
+      and ``dyn-129-census.csv`` (44 on Dev),
+    * the L2-failing census ``stub`` rows (4 on Dev), and
+    * the proven no-bounded-face ``verdict == "negative"`` rows from
+      ``dyn-910-l2-parts-left.csv`` (27 additional Dev parts, 75 total),
+      resolved from ``sha12`` through ``manifests/corpus-manifest.csv``.
+
+    A manifest-only fixture repository carries no evidence CSVs and records
+    ``adjusted: null``, mirroring the L3 null path.
     """
     if repo_root is None:
         return None
     data_dir = repo_root / "docs" / "evidence" / "data"
     census_path = data_dir / "dyn-129-census.csv"
     reference_path = data_dir / "reference-plane-only-parts.csv"
-    if not census_path.is_file() and not reference_path.is_file():
+    dyn910_path = data_dir / "dyn-910-l2-parts-left.csv"
+    if (
+        not census_path.is_file()
+        and not reference_path.is_file()
+        and not dyn910_path.is_file()
+    ):
         return None
     l1: set[str] = set()
     l2: set[str] = set()
@@ -616,6 +651,20 @@ def _documented_negative_shas(
         for row in _read_evidence_csv(reference_path, ("sha256", "verdict")):
             if (row.get("verdict") or "").strip() == "reference-plane-only":
                 l2.add(row["sha256"].strip())
+    if dyn910_path.is_file():
+        by_sha12 = _manifest_sha12_index(repo_root)
+        for row in _read_evidence_csv(
+            dyn910_path, ("sha12", "verdict"), sha_column="sha12"
+        ):
+            if (row.get("verdict") or "").strip() != "negative":
+                continue
+            sha12 = row["sha12"].strip()
+            full_sha = by_sha12.get(sha12)
+            if full_sha is None:
+                raise FitnessError(
+                    f"{dyn910_path}: sha12 {sha12!r} not found in corpus manifest"
+                )
+            l2.add(full_sha)
     return frozenset(l1), frozenset(l2)
 
 
@@ -903,7 +952,7 @@ def _exact_step_block(
             by_split[row["split"]]["parts_eligible"] += 1
             try:
                 export, vertices, triangles = _exact_step_export(file_path)
-            except Exception as exc:  # noqa: BLE001 - per-file boundary, never aborts the run
+            except Exception as exc:  # per-file boundary, never aborts the run
                 refuse(f"emit-crash:{type(exc).__name__}")
                 continue
             if export.refusal is not None:
