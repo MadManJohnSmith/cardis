@@ -1132,6 +1132,7 @@ const NEXT_STEPS = [
   [/^(not-catia|not-a-catpart)/, "This does not look like a CATIA V5 file. Check that it is a .CATPart or .CATProduct saved by CATIA V5, not V4 or 3DEXPERIENCE."],
   [/^truncated/, "The file seems to be cut short. Download or copy it again, then drop it here once more."],
   [/^missing-(product-)?file/, "A file the assembly needs is missing. Drop the .CATProduct together with all its .CATPart files, or a .zip of the whole folder."],
+  [/^zip-limit-exceeded/, "This ZIP archive is larger than the browser safety limit. Unzip it on your computer, then drop the .CATProduct and .CATPart files or folder here directly."],
   [/^(empty-mesh|empty-geometry-store|missing-geometry-store|no-surface|no-facet-records|no-evaluable-surface|empty-vertex-pool)/, "The file holds no surface this reader can draw yet. Its details in the panels still apply. If you expected a shape, report it with the file's CATIA version."],
   [/^unsupported-surface/, "This kind of surface is not decoded yet. You can report it; the file itself is not needed."],
   [/^(not-manifold|degenerate)/, "The mesh came out broken. You can report it with the error name above."],
@@ -1816,7 +1817,11 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
   viewerState.fileName = rootProduct.name;
   setStatus(`decoding product ${rootProduct.name}…`);
 
-  await ensureWasmReady();
+  try {
+    await ensureWasmReady();
+  } catch (err) {
+    throw { error_class: "viewer-init", detail: String(err) };
+  }
   const bytes = await rootProduct.getBytes();
   const doc = decode_product_structure(bytes);
 
@@ -1887,7 +1892,11 @@ async function loadS42MeshCollection(catalog) {
     },
   };
 
-  await ensureWasmReady();
+  try {
+    await ensureWasmReady();
+  } catch (err) {
+    throw { error_class: "viewer-init", detail: String(err) };
+  }
   const counts = await assemblyScene.loadAssembly(manifest, meshCatalog, {
     decodeExport: decode_export,
     orbit,
@@ -1971,11 +1980,15 @@ async function handleUploadedInputs(inputs) {
     viewerState.status = "failed";
     viewerState.fileName = null;
     viewerState.error = {
-      error_class: err.error_class || "ingest-error",
-      detail: err.detail || String(err),
+      error_class: (err && err.error_class) || "ingest-error",
+      detail: (err && err.detail) || String(err),
     };
     showError(viewerState.error.error_class, viewerState.error.detail);
-    setStatus("Failed to load assembly");
+    setStatus(
+      viewerState.error.error_class === "viewer-init"
+        ? "the viewer failed to initialise"
+        : "Failed to load assembly",
+    );
     publishState();
   }
 }
@@ -2201,8 +2214,24 @@ resize();
   // Files dropped on the home page arrive through this browser's own storage
   // (../handoff.js): nothing is uploaded, and they are deleted as they are read.
   if (new URLSearchParams(location.search).has("from-home") && window.CardisHandoff) {
-    const handed = await window.CardisHandoff.take();
-    if (handed.length > 0) await handleUploadedInputs(handed);
+    const rawHandoff = await window.CardisHandoff.take();
+    if (window.history && typeof window.history.replaceState === "function") {
+      const nextUrl = new URL(location.href);
+      nextUrl.searchParams.delete("from-home");
+      window.history.replaceState(null, "", nextUrl.pathname + nextUrl.search + nextUrl.hash);
+    }
+    const handoff = Array.isArray(rawHandoff)
+      ? { status: rawHandoff.length > 0 ? "ok" : "empty", files: rawHandoff }
+      : (rawHandoff && typeof rawHandoff === "object" ? rawHandoff : { status: "empty", files: [] });
+    if (handoff.status === "ok" && Array.isArray(handoff.files) && handoff.files.length > 0) {
+      await handleUploadedInputs(handoff.files);
+    } else if (handoff.status === "expired") {
+      setStatus("The file dropped on the home page expired before it could open. Drop the file here again.");
+    } else if (handoff.status === "blocked") {
+      setStatus("Browser storage blocked passing the file from the home page. Drop the file here directly.");
+    } else {
+      setStatus("No pending file was found from the home page. Drop the file here again.");
+    }
   }
   applySharedView();
 })().catch((err) => {
