@@ -1299,6 +1299,8 @@ export class AssemblyScene {
     if (!this.catiaBoundingBox.isEmpty()) {
       this.worldBoundingBox.copy(this.catiaBoundingBox).applyMatrix4(this.root.matrix);
       this.worldBoundingBox.getBoundingSphere(this.worldBoundingSphere);
+    } else {
+      this.worldBoundingSphere.set(new THREE.Vector3(0, 0, 0), 0);
     }
 
     // Compute centroid of base positions
@@ -1946,6 +1948,7 @@ export class AssemblyScene {
     this.isolatedInstanceId = null;
     this.catiaBoundingBox.makeEmpty();
     this.worldBoundingBox.makeEmpty();
+    this.worldBoundingSphere.set(new THREE.Vector3(0, 0, 0), 0);
     this.assemblyCentroid.set(0, 0, 0);
   }
 
