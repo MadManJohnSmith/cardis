@@ -31,7 +31,7 @@
 <nav class="top" aria-label="Site"><div class="in"><a class="logo" href="index.html"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="28" stroke="#ff5a36" stroke-width="4.5"/><circle cx="32" cy="32" r="20.5" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="2.4 3.2"/><path d="M32 15.5 46.3 23.75 32 32 17.7 23.75Z" fill="#ff5a36"/><path d="M17.7 23.75 32 32v16.5l-14.3-8.25Z" fill="currentColor"/><path d="M32 32 46.3 23.75v16.5L32 48.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M32 40.25 46.3 32M39.15 27.9v16.5M32 32l7.15 4.12M39.15 27.9 46.3 32M32 40.25l7.15 4.13M39.15 36.02l7.15 4.13" stroke="currentColor" stroke-width="1.2"/></svg>CARDIS</a><div class="links"><a href="viewer/viewer.html">Viewer</a><a href="results.html">Results</a><a href="docs.html">Docs</a><a href="gallery.html">Gallery</a><a class="active" aria-current="page" href="evidence.html">Evidence</a><a href="grind.html">Progress</a><a class="gh" href="https://github.com/MadManJohnSmith/cardis">GitHub</a><a class="lang" hreflang="es" lang="es" href="es/index.html">Español</a></div><button class="theme" type="button" hidden aria-label="Switch between light and dark" title="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg></button></div></nav>
 <!-- /chrome:nav -->
 
-<div class="page"><div class="wrap" id="main">
+<div class="page"><main class="wrap" id="main" tabindex="-1">
 
   <header class="page-head">
     <h1>Evidence</h1>
@@ -60,17 +60,19 @@
     </div>
   </div>
 
+</main>
+
   <!-- chrome:footer -->
-<footer><div class="cols"><div><h4>Use it</h4><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><h4>Results</h4><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><h4>Docs</h4><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><h4>Project</h4><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/COMMERCIAL.md">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
+<footer><div class="cols"><div><p class="foot-head">Use it</p><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><p class="foot-head">Results</p><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><p class="foot-head">Docs</p><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><p class="foot-head">Project</p><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/COMMERCIAL.md">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
 <!-- /chrome:footer -->
 
-</div></div>
+</div>
 
-<script src="evidence-data.js"></script>
 <script src="common.js"></script>
 <script>
 (function () {
-  var DATA = window.EVIDENCE_DATA || { tables: [] };
+  var tables = [];
+  var cache = new Map();
   var tabs = document.getElementById("ev-tabs");
   var panel = document.getElementById("ev-panel");
   var search = document.getElementById("ev-search");
@@ -78,10 +80,12 @@
   var noteEl = document.getElementById("ev-note");
   var table = document.getElementById("ev-table");
   var current = 0, sortCol = -1, sortDir = 1, query = "";
+  var requestSeq = 0;
+  var activeController = null;
 
-  tabs.innerHTML = DATA.tables.map(function (t, i) {
-    return '<button type="button" role="tab" id="ev-tab-' + i + '" aria-controls="ev-panel" aria-selected="false" tabindex="-1" data-i="' + i + '">' + t.title + "</button>";
-  }).join("");
+  function escHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
 
   tabs.addEventListener("click", function (e) {
     var b = e.target.closest('button[role="tab"][data-i]');
@@ -105,12 +109,23 @@
     btns[next].focus();
   });
 
+  countEl.addEventListener("click", function (e) {
+    var btn = e.target.closest("button[data-retry]");
+    if (!btn) return;
+    if (btn.getAttribute("data-retry") === "manifest") {
+      loadManifest();
+    } else {
+      select(current);
+    }
+  });
+
   search.addEventListener("input", function () {
     query = search.value.toLowerCase();
-    render();
+    if (cache.has(current)) render();
   });
 
   function select(i) {
+    if (!tables[i]) return;
     current = i; sortCol = -1; sortDir = 1;
     search.value = ""; query = "";
     tabs.querySelectorAll('button[role="tab"]').forEach(function (b, k) {
@@ -120,23 +135,61 @@
       b.setAttribute("tabindex", active ? "0" : "-1");
     });
     panel.setAttribute("aria-labelledby", "ev-tab-" + i);
-    var t = DATA.tables[i];
+    var t = tables[i];
     noteEl.innerHTML = t.note + ' · source: <a href="https://github.com/MadManJohnSmith/cardis/blob/main/' +
       t.source + '"><code>' + t.source + "</code></a>";
-    render();
+
+    if (activeController) {
+      activeController.abort();
+      activeController = null;
+    }
+    var reqId = ++requestSeq;
+
+    if (cache.has(i)) {
+      render();
+      return;
+    }
+
+    table.innerHTML = "";
+    countEl.textContent = "Loading…";
+    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    activeController = ctrl;
+    var opts = ctrl ? { cache: "no-cache", signal: ctrl.signal } : { cache: "no-cache" };
+
+    fetch(t.data, opts)
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (payload) {
+        if (reqId !== requestSeq) return;
+        activeController = null;
+        cache.set(i, payload);
+        render();
+      })
+      .catch(function (err) {
+        if (reqId !== requestSeq || (err && err.name === "AbortError")) return;
+        activeController = null;
+        table.innerHTML = "";
+        var msg = err && err.message ? err.message : "network error";
+        countEl.innerHTML = '<span class="status err">Could not load table (' + escHtml(msg) +
+          ')</span> <button type="button" data-retry="tab">Retry</button>';
+      });
   }
 
   function rows() {
-    var t = DATA.tables[current];
-    var out = t.rows.filter(function (r) {
+    var data = cache.get(current);
+    if (!data) return [];
+    var out = data.rows.filter(function (r) {
       if (!query) return true;
-      for (var k in r) if (String(r[k]).toLowerCase().indexOf(query) !== -1) return true;
+      for (var k = 0; k < r.length; k++) {
+        if (String(r[k]).toLowerCase().indexOf(query) !== -1) return true;
+      }
       return false;
     });
     if (sortCol >= 0) {
-      var col = t.columns[sortCol];
       out = out.slice().sort(function (a, b) {
-        var va = a[col], vb = b[col];
+        var va = a[sortCol], vb = b[sortCol];
         var na = parseFloat(va), nb = parseFloat(vb);
         if (!isNaN(na) && !isNaN(nb) && String(va).trim() !== "" && String(vb).trim() !== "") {
           return (na - nb) * sortDir;
@@ -148,18 +201,20 @@
   }
 
   function render() {
-    var t = DATA.tables[current];
+    var data = cache.get(current);
+    if (!data) return;
     var out = rows();
-    countEl.textContent = out.length + " / " + t.rows.length + " rows";
-    var head = t.columns.map(function (c, k) {
+    countEl.textContent = out.length + " / " + data.rows.length + " rows";
+    var head = data.columns.map(function (c, k) {
       var sortState = k === sortCol ? (sortDir > 0 ? "ascending" : "descending") : "none";
       var arr = k === sortCol ? '<span class="arr" aria-hidden="true">' + (sortDir > 0 ? "▲" : "▼") + "</span>" : "";
-      var label = String(c).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      var label = escHtml(c);
       return '<th scope="col" aria-sort="' + sortState + '"><button type="button" data-c="' + k + '">' + label + arr + "</button></th>";
     }).join("");
     var body = out.slice(0, 400).map(function (r) {
-      return "<tr>" + t.columns.map(function (c) {
-        return "<td title='" + String(r[c]).replace(/'/g, "&#39;") + "'>" + String(r[c]).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</td>";
+      return "<tr>" + data.columns.map(function (_, k) {
+        var v = String(r[k]);
+        return "<td title='" + v.replace(/'/g, "&#39;") + "'>" + v.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</td>";
       }).join("") + "</tr>";
     }).join("");
     table.innerHTML = "<thead><tr>" + head + "</tr></thead><tbody>" + body + "</tbody>";
@@ -169,6 +224,7 @@
   }
 
   table.addEventListener("click", function (e) {
+    if (!cache.has(current)) return;
     var btn = e.target.closest("button[data-c]");
     if (!btn) return;
     var c = +btn.getAttribute("data-c");
@@ -178,7 +234,32 @@
     if (next) next.focus({ preventScroll: true });
   });
 
-  if (DATA.tables.length) select(0);
+  function loadManifest() {
+    countEl.textContent = "Loading…";
+    fetch("evidence-data/manifest.json", { cache: "no-cache" })
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (manifest) {
+        tables = manifest.tables || [];
+        tabs.innerHTML = tables.map(function (t, i) {
+          return '<button type="button" role="tab" id="ev-tab-' + i + '" aria-controls="ev-panel" aria-selected="false" tabindex="-1" data-i="' + i + '">' + escHtml(t.title) + "</button>";
+        }).join("");
+        if (tables.length > 0) {
+          select(0);
+        } else {
+          countEl.textContent = "0 / 0 rows";
+        }
+      })
+      .catch(function (err) {
+        var msg = err && err.message ? err.message : "network error";
+        countEl.innerHTML = '<span class="status err">Could not load evidence tables (' + escHtml(msg) +
+          ')</span> <button type="button" data-retry="manifest">Retry</button>';
+      });
+  }
+
+  loadManifest();
 })();
 </script>
 </body>

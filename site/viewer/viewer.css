@@ -145,7 +145,7 @@ body { --accent: var(--link); }
 .controls button:hover:not(:disabled) { border-color: var(--accent); }
 .controls button[aria-pressed="true"] {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .controls button:disabled { opacity: .45; cursor: not-allowed; }
 .controls .hint { margin-left: auto; }
@@ -211,7 +211,7 @@ body { --accent: var(--link); }
   background: var(--tint-soft);
   outline: none;
 }
-.feature-row.selected .feature-type { color: var(--accent); }
+.feature-row.selected .feature-type { color: var(--accent-ink); }
 .feature-detail {
   margin-top: 8px;
   padding: 8px 10px;
@@ -551,7 +551,7 @@ body { --accent: var(--link); }
   color: var(--ink-faint);
 }
 .kv-val code {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .inspector-section {
@@ -613,7 +613,7 @@ body { --accent: var(--link); }
 .inspector-notice.info {
   background: rgba(6, 182, 212, 0.12);
   border: 1px solid rgba(6, 182, 212, 0.3);
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .notice-title {
   font-weight: 600;
@@ -664,7 +664,7 @@ body { --accent: var(--link); }
 .explode-value {
   font-family: var(--mono);
   font-size: 12.5px;
-  color: var(--accent);
+  color: var(--accent-ink);
   min-width: 32px;
 }
 
@@ -683,7 +683,7 @@ body { --accent: var(--link); }
   margin-bottom: 8px;
 }
 .feature-kind {
-  color: var(--accent);
+  color: var(--accent-ink);
   font-size: 11.5px;
   letter-spacing: 0.04em;
 }
@@ -710,7 +710,7 @@ body { --accent: var(--link); }
   background: var(--tint-soft);
 }
 .feature-container .feature-type {
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 .feature-type {
   color: var(--ink);
