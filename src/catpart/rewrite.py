@@ -281,7 +281,7 @@ def record_layout(record: containers.ContainerRecord) -> tuple[bytes, bytes]:
     names = (
         record.name.encode("ascii") + b"\x00" + record.parent_name.encode("ascii") + b"\x00"
     )
-    area = containers._ceil8(len(names))  # noqa: SLF001 - the shipped law T1
+    area = containers._ceil8(len(names))  # the shipped law T1
     head = (
         le(record.stream_id)
         + le(record.weight)
@@ -470,7 +470,7 @@ def _scan_records(data) -> list[tuple[int, int, containers.ContainerRecord]]:
         if pos < header.HEADER_SIZE:
             pos = buf.find(anchor, pos + 1)
             continue
-        parsed = containers._parse_record(buf, pos - 32)  # noqa: SLF001 - the shipped model
+        parsed = containers._parse_record(buf, pos - 32)  # the shipped model
         if parsed is None:
             pos = buf.find(anchor, pos + 1)
             continue

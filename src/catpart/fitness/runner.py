@@ -274,7 +274,7 @@ def _classify_file(file_path: Path) -> tuple[str, str | None, dict | None]:
         report = build_inspect_report(file_path)
     except NotACatiaContainerError as exc:
         return CLASS_NOT_CATIA_CONTAINER, f"{type(exc).__name__}: {exc}", None
-    except Exception as exc:  # noqa: BLE001 - classification boundary, see docstring
+    except Exception as exc:  # classification boundary, see docstring
         return CLASS_CRASH, f"{type(exc).__name__}: {exc}", None
     try:
         validate(report, INSPECT_SCHEMA)
@@ -408,7 +408,7 @@ def _measure_l2(file_path: Path, out_path: Path) -> dict:
         summary = build_export(file_path, out_path)
     except ExportError as exc:
         return _l2_failure(exc.error_class, exc.detail)
-    except Exception as exc:  # noqa: BLE001 - classification boundary, see docstring
+    except Exception as exc:  # classification boundary, see docstring
         return _l2_failure(L2_EXPORT_CRASH, f"{type(exc).__name__}: {exc}")
     return _score_export(summary)
 
@@ -952,7 +952,7 @@ def _exact_step_block(
             by_split[row["split"]]["parts_eligible"] += 1
             try:
                 export, vertices, triangles = _exact_step_export(file_path)
-            except Exception as exc:  # noqa: BLE001 - per-file boundary, never aborts the run
+            except Exception as exc:  # per-file boundary, never aborts the run
                 refuse(f"emit-crash:{type(exc).__name__}")
                 continue
             if export.refusal is not None:
