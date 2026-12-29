@@ -42,6 +42,8 @@ import {
   buildBufferGeometry,
 } from "./assembly_scene.js";
 import { AssemblyUI } from "./assembly_ui.js";
+import { collectExportScene } from "./export.js";
+import { createExportDialog } from "./export_dialog.js";
 import {
   computeComponentMetrics,
   computeGeometryMetrics,
@@ -92,19 +94,25 @@ const els = {
   shadingBtn: document.getElementById("shading-toggle"),
   materialBtn: document.getElementById("material-toggle"),
   axesBtn: document.getElementById("axes-toggle"),
-  downloadBtn: document.getElementById("download-stl"),
+  exportBtn: document.getElementById("export-open"),
+  exportModal: document.getElementById("export-modal"),
   sizeReadout: document.getElementById("size-readout"),
   viewButtons: {
     iso: document.getElementById("view-iso"),
     front: document.getElementById("view-front"),
+    back: document.getElementById("view-back"),
     top: document.getElementById("view-top"),
+    bottom: document.getElementById("view-bottom"),
+    left: document.getElementById("view-left"),
     right: document.getElementById("view-right"),
   },
+  projectionBtn: document.getElementById("projection-toggle"),
   curveState: document.getElementById("curve-state"),
   assemblyPanel: document.getElementById("assembly-panel"),
   inspectorPanel: document.getElementById("inspector-panel"),
   assemblyTreeContainer: document.getElementById("assembly-tree-container"),
   assemblySummaryBar: document.getElementById("assembly-summary-bar"),
+  assemblyActions: document.getElementById("assembly-actions"),
   assemblySwitcherContainer: document.getElementById("assembly-switcher-container"),
   instanceInspector: document.getElementById("instance-inspector"),
   explodedToolbar: document.getElementById("exploded-view-toolbar"),
@@ -128,12 +136,16 @@ try {
 }
 renderer.setClearColor(0x111214); // Portal near-black, as the site's code panels
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 1e7);
+const perspCamera = new THREE.PerspectiveCamera(50, 1, 0.01, 1e7);
+const orthoCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, -100, 100);
+let camera = perspCamera;
+let projectionMode = "perspective";
 scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x202a3c, 1.5));
-// The key light rides the camera (CATIA's view-relative lamp): the
-// visible side stays lit and orbiting never turns a face black. The
-// camera joins the scene so the light's target updates its matrices.
-scene.add(camera);
+// The key light rides the active camera (CATIA's view-relative lamp): the
+// visible side stays lit and orbiting never turns a face black. Both
+// cameras join the scene so the light's target updates its matrices.
+scene.add(perspCamera);
+scene.add(orthoCamera);
 const key = new THREE.DirectionalLight(0xffffff, 1.8);
 key.position.set(1, 2, 1.5);
 camera.add(key);
@@ -217,8 +229,30 @@ function requestRender() {
 els.canvas.addEventListener("webglcontextrestored", requestRender);
 
 // The pose-based orbit controller (site/viewer/cadviews.js): drag orbit,
-// wheel/pinch dolly, and standard CAD-view presets.
+// screen-space pan, wheel/pinch dolly, ortho sync, and the 7 CAD-view presets.
 const orbit = createCadOrbit(camera, els.canvas, { onChange: requestRender });
+
+function setProjection(mode) {
+  const nextMode = mode === "orthographic" ? "orthographic" : "perspective";
+  if (nextMode === projectionMode) return;
+  const nextCamera = nextMode === "orthographic" ? orthoCamera : perspCamera;
+  nextCamera.add(key);
+  nextCamera.add(key.target);
+  camera = nextCamera;
+  projectionMode = nextMode;
+  const rect = els.canvas.getBoundingClientRect();
+  const aspect = Math.max(rect.width, 1) / Math.max(rect.height, 1);
+  if (camera.isPerspectiveCamera) {
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+  }
+  orbit.setCamera(camera, { aspect, fov: perspCamera.fov });
+  if (els.projectionBtn) {
+    els.projectionBtn.setAttribute("aria-pressed", String(projectionMode === "orthographic"));
+  }
+  requestRender();
+  publishState();
+}
 
 let meshObject = null;
 let curveGroup = null;
@@ -255,6 +289,7 @@ const assemblyUI = new AssemblyUI({
   document: window.document,
   treeContainer: els.assemblyTreeContainer,
   summaryContainer: els.assemblySummaryBar,
+  actionsContainer: els.assemblyActions,
   inspectorContainer: els.instanceInspector,
   switcherContainer: els.assemblySwitcherContainer,
   toolbarContainer: els.explodedToolbar,
@@ -271,6 +306,12 @@ const assemblyUI = new AssemblyUI({
     requestRender();
   },
   onIsolateInstance: () => {
+    requestRender();
+  },
+  onShowAll: () => {
+    requestRender();
+  },
+  onGhostChange: () => {
     requestRender();
   },
 
@@ -299,10 +340,12 @@ function resize() {
   const rect = els.canvas.getBoundingClientRect();
   const w = Math.max(rect.width, 1);
   const h = Math.max(rect.height, 1);
+  const aspect = w / h;
   renderer.setSize(w, h, false);
   renderer.setPixelRatio(window.devicePixelRatio);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
+  perspCamera.aspect = aspect;
+  perspCamera.updateProjectionMatrix();
+  orbit.setAspect(aspect);
   if (els.gizmoOverlay) {
     const gRect = getGizmoViewportRect(w, h);
     els.gizmoOverlay.style.left = `${gRect.x}px`;
@@ -872,44 +915,51 @@ function setStatus(text) {
   els.status.textContent = text;
 }
 
-/* ---- Download and size (the part shown, as a mesh) ----
-   The download is the same triangles the canvas draws, written as binary
-   STL in the browser: nothing is uploaded. Coordinates are written as the
-   file stores them; the format records no unit (payload-blocks §5.3), and
-   on the measured corpus they read as millimetres (geometry.md GE-P4). */
+/* ---- Multi-format export and size readout (part + assembly) ----
+   All export serialization runs locally in the browser (site/viewer/export.js):
+   nothing is uploaded. Coordinates stay in native file units (most likely mm). */
 var lastExport = null; // var: clearScene may run before this line
 
-function stlBytes(vertices, triangles) {
-  const n = (triangles.length / 3) | 0;
-  const buf = new ArrayBuffer(84 + n * 50);
-  const view = new DataView(buf);
-  const head = "CARDIS mesh export";
-  for (let i = 0; i < head.length; i++) view.setUint8(i, head.charCodeAt(i));
-  view.setUint32(80, n, true);
-  let o = 84;
-  for (let t = 0; t < n; t++) {
-    const p = [0, 1, 2].map((k) => {
-      const v = triangles[3 * t + k] * 3;
-      return [vertices[v], vertices[v + 1], vertices[v + 2]];
-    });
-    const ux = p[1][0] - p[0][0], uy = p[1][1] - p[0][1], uz = p[1][2] - p[0][2];
-    const vx = p[2][0] - p[0][0], vy = p[2][1] - p[0][1], vz = p[2][2] - p[0][2];
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const len = Math.hypot(nx, ny, nz) || 1;
-    nx /= len; ny /= len; nz /= len;
-    for (const c of [nx, ny, nz, ...p[0], ...p[1], ...p[2]]) {
-      view.setFloat32(o, c, true);
-      o += 4;
-    }
-    view.setUint16(o, 0, true);
-    o += 2;
-  }
-  return new Uint8Array(buf);
+function bboxFromBox3(box) {
+  if (!box || box.isEmpty()) return null;
+  return {
+    min: [box.min.x, box.min.y, box.min.z],
+    max: [box.max.x, box.max.y, box.max.z],
+  };
 }
+
+function collectCurrentExport(scope = "entire") {
+  if (!lastExport) return null;
+  if (lastExport.mode === "assembly") {
+    return collectExportScene({
+      mode: "assembly",
+      modelName: lastExport.name,
+      assemblyScene,
+      scope,
+    });
+  }
+  return collectExportScene({
+    mode: "part",
+    modelName: lastExport.name,
+    meshObject,
+    bodiesComponents,
+    partFallback: lastExport,
+    scope,
+  });
+}
+
+const exportDialog = createExportDialog({
+  modal: els.exportModal,
+  triggerBtn: els.exportBtn,
+  collectScene: collectCurrentExport,
+});
 
 function setExport(next) {
   lastExport = next;
-  if (els.downloadBtn) els.downloadBtn.disabled = !next;
+  if (!next && exportDialog && exportDialog.isOpen()) {
+    exportDialog.close();
+  }
+  if (els.exportBtn) els.exportBtn.disabled = !next;
   if (els.sizeReadout) {
     const b = next && next.bbox;
     els.sizeReadout.textContent = b
@@ -918,17 +968,28 @@ function setExport(next) {
   }
 }
 
-if (els.downloadBtn) {
-  els.downloadBtn.addEventListener("click", () => {
+function setAssemblyExport(name) {
+  const probe = collectExportScene({
+    mode: "assembly",
+    modelName: name,
+    assemblyScene,
+    scope: "entire",
+  });
+  if (probe.triangleCount > 0) {
+    setExport({
+      mode: "assembly",
+      name,
+      bbox: bboxFromBox3(assemblyScene.catiaBoundingBox),
+    });
+  } else {
+    setExport(null);
+  }
+}
+
+if (els.exportBtn) {
+  els.exportBtn.addEventListener("click", () => {
     if (!lastExport) return;
-    const blob = new Blob([stlBytes(lastExport.vertices, lastExport.triangles)], { type: "model/stl" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = lastExport.name.replace(/\.[^.]+$/, "") + ".stl";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    exportDialog.open(els.exportBtn);
   });
 }
 
@@ -1677,6 +1738,7 @@ async function loadFlatAssemblyFromQuery() {
     preset: captureMode ? "front" : "iso",
   });
   els.canvas.hidden = false;
+  setAssemblyExport(manifest.title || "flat-assembly");
   if (typeof manifest.preview_note === "string" && els.assemblyViewNote) {
     els.assemblyViewNote.textContent = manifest.preview_note;
     els.assemblyViewNote.hidden = false;
@@ -1724,13 +1786,18 @@ function applyMaterialPreset(name) {
   for (const inst of assemblyScene.instances.values()) {
     inst.traverse((child) => {
       if (child.isMesh && child.material) {
+        const targetMat =
+          child.material === assemblyScene.ghostMaterial
+            ? assemblyScene._savedMaterials.get(child)
+            : child.material;
+        if (!targetMat) return;
         const instHasCols = !!(child.geometry && child.geometry.getAttribute("color"));
         const useInstCols = instHasCols && materialPreset === "native";
-        child.material.color.setHex(useInstCols ? 0xffffff : p.color);
-        child.material.vertexColors = useInstCols;
-        child.material.metalness = p.metalness;
-        child.material.roughness = p.roughness;
-        child.material.needsUpdate = true;
+        targetMat.color.setHex(useInstCols ? 0xffffff : p.color);
+        targetMat.vertexColors = useInstCols;
+        targetMat.metalness = p.metalness;
+        targetMat.roughness = p.roughness;
+        targetMat.needsUpdate = true;
       }
     });
   }
@@ -1746,9 +1813,15 @@ function applyEvenShading(on) {
   }
   for (const inst of assemblyScene.instances.values()) {
     inst.traverse((child) => {
-      if (child.isMesh && child.material && child.material.flatShading !== showEvenShading) {
-        child.material.flatShading = showEvenShading;
-        child.material.needsUpdate = true;
+      if (child.isMesh && child.material) {
+        const targetMat =
+          child.material === assemblyScene.ghostMaterial
+            ? assemblyScene._savedMaterials.get(child)
+            : child.material;
+        if (targetMat && targetMat.flatShading !== showEvenShading) {
+          targetMat.flatShading = showEvenShading;
+          targetMat.needsUpdate = true;
+        }
       }
     });
   }
@@ -1800,9 +1873,11 @@ async function loadFile(file) {
     if (decoded.triangles.length > 0) {
       buildMesh(decoded.vertices, decoded.triangles, decoded.triColors || null);
       setExport({
+        mode: "part",
         name: file.name,
         vertices: decoded.vertices,
         triangles: decoded.triangles,
+        triColors: decoded.triColors || null,
         bbox: summary && summary.bounding_box ? summary.bounding_box : null,
       });
       computePartGeometryMetrics(decoded.vertices, decoded.triangles, summary);
@@ -1983,6 +2058,7 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
   frameAndSnapshotAssembly({ document: doc, catalog, counts, preset: "iso" });
 
   els.canvas.hidden = false;
+  setAssemblyExport(rootProduct.name);
   const allUnresolved =
     counts.totalInstances > 0 &&
     counts.unresolvedInstances === counts.totalInstances &&
@@ -2065,6 +2141,7 @@ async function loadS42MeshCollection(catalog) {
     kind: "s42-unique-mesh-view",
   });
   els.assemblyViewNote.hidden = false;
+  setAssemblyExport(manifest.title || "TR-1700-S42");
   setStatus(`TR-1700 S42 — ${counts.uniqueGeometries}/${S42_RENDERED_PART_COUNT} unique part meshes decoded`);
   viewerState.status = "loaded";
   publishState();
@@ -2272,9 +2349,17 @@ els.materialBtn.addEventListener("click", () => {
 });
 
 for (const name of VIEW_NAMES) {
-  els.viewButtons[name].addEventListener("click", () => {
+  const btn = els.viewButtons[name];
+  if (!btn) continue;
+  btn.addEventListener("click", () => {
     orbit.setPreset(name, currentFit(), () => publishState());
     publishState();
+  });
+}
+
+if (els.projectionBtn) {
+  els.projectionBtn.addEventListener("click", () => {
+    setProjection(projectionMode === "orthographic" ? "perspective" : "orthographic");
   });
 }
 
@@ -2509,12 +2594,17 @@ if (searchInput) {
   const raycaster = new THREE.Raycaster();
   let down = null;
   els.canvas.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 || ev.shiftKey) {
+      down = null;
+      return;
+    }
     down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
   });
   els.canvas.addEventListener("pointerup", (ev) => {
     const d = down;
     down = null;
     if (measuring) return;
+    if (ev.button !== 0 || ev.shiftKey) return;
     if (!d || d.id !== ev.pointerId || viewerState.mode !== "assembly" || !assemblyScene.root) return;
     if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
     const rect = els.canvas.getBoundingClientRect();
@@ -2523,6 +2613,9 @@ if (searchInput) {
       -((ev.clientY - rect.top) / rect.height) * 2 + 1,
     );
     raycaster.setFromCamera(ndc, camera);
+    if (camera.isOrthographicCamera) {
+      raycaster.ray.origin.set(ndc.x, ndc.y, -1).unproject(camera);
+    }
     const cut = renderer.clippingPlanes.length ? renderer.clippingPlanes[0] : null;
     const hit = firstVisibleHit(
       raycaster
@@ -2671,6 +2764,9 @@ function measureAt(ev) {
   );
   const ray = new THREE.Raycaster();
   ray.setFromCamera(ndc, camera);
+  if (camera.isOrthographicCamera) {
+    ray.ray.origin.set(ndc.x, ndc.y, -1).unproject(camera);
+  }
   const cut = renderer.clippingPlanes.length ? renderer.clippingPlanes[0] : null;
   const hit = firstVisibleHit(ray.intersectObject(target, true), cut);
   if (!hit) {
@@ -2701,11 +2797,17 @@ if (measureBtn) {
     clearMeasure();
   });
   let down = null;
-  els.canvas.addEventListener("pointerdown", (ev) => { down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId }; });
+  els.canvas.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 || ev.shiftKey) {
+      down = null;
+      return;
+    }
+    down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
+  });
   els.canvas.addEventListener("pointerup", (ev) => {
     const d = down;
     down = null;
-    if (!measuring || !d || d.id !== ev.pointerId) return;
+    if (!measuring || ev.button !== 0 || ev.shiftKey || !d || d.id !== ev.pointerId) return;
     if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
     measureAt(ev);
   });
@@ -2769,6 +2871,7 @@ function viewLink({ includeCamera = true, includeCut = true } = {}) {
     shareSource,
     pose: orbit.pose(),
     cut: currentSectionState(),
+    projection: projectionMode,
     includeCamera,
     includeCut,
   });
@@ -2785,6 +2888,7 @@ function refreshShareModalFields() {
     shareSource,
     pose,
     cut,
+    projection: projectionMode,
     includeCamera,
     includeCut,
   });
@@ -2793,6 +2897,7 @@ function refreshShareModalFields() {
     shareSource,
     pose,
     cut,
+    projection: projectionMode,
     includeCamera,
     includeCut,
   });
@@ -2878,6 +2983,12 @@ function applySharedView() {
   if (shareSource && v.length === 9 && v.every(Number.isFinite) && Math.hypot(v[6], v[7], v[8]) > 0) {
     orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
   }
+  const projRaw = hashState.proj || q.get("proj") || "";
+  if (shareSource && (projRaw === "ortho" || projRaw === "orthographic")) {
+    setProjection("orthographic");
+  } else if (shareSource && (projRaw === "persp" || projRaw === "perspective")) {
+    setProjection("perspective");
+  }
   const cutRaw = hashState.cut || q.get("cut") || "";
   const cut = /^([xyz]):(\d{1,4})$/.exec(cutRaw);
   if (shareSource && cut && sectionBtn) {
@@ -2959,7 +3070,7 @@ if (shareCopyEmbed) {
   shareCopyEmbed.addEventListener("click", () => copyFieldText(shareEmbedCode, "Embed snippet copied."));
 }
 
-// Keyboard: F fit, 1-4 views, W wireframe, E edges, S section, M measure, ? the list.
+// Keyboard: F fit, 1-7 views, O projection, W wireframe, E edges, S section, M measure, ? the list.
 const keysBtn = document.getElementById("keys-toggle");
 const keysHelp = document.getElementById("keys-help");
 function toggleKeys() {
@@ -2975,6 +3086,7 @@ document.addEventListener("keydown", (ev) => {
   }
   if (isAnyModalOpen()) return;
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  if (exportDialog && exportDialog.isOpen()) return;
   const tag = (ev.target && ev.target.tagName) || "";
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (ev.target && ev.target.isContentEditable)) return;
   const click = (id) => { const b = document.getElementById(id); if (b && !b.disabled && !b.hidden) b.click(); };
@@ -2986,8 +3098,12 @@ document.addEventListener("keydown", (ev) => {
     }
     case "1": click("view-iso"); break;
     case "2": click("view-front"); break;
-    case "3": click("view-top"); break;
-    case "4": click("view-right"); break;
+    case "3": click("view-back"); break;
+    case "4": click("view-top"); break;
+    case "5": click("view-bottom"); break;
+    case "6": click("view-left"); break;
+    case "7": click("view-right"); break;
+    case "o": case "O": click("projection-toggle"); break;
     case "w": case "W": click("wire-toggle"); break;
     case "e": case "E": click("edges-toggle"); break;
     case "a": case "A": click("axes-toggle"); break;
