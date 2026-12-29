@@ -62,10 +62,12 @@ from __future__ import annotations
 
 import math
 import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Callable, Sequence
+from typing import Any
 
 from catpart.brep.exact_types import FaceGroup, FaceSurface, validate_surface_params
+from catpart.geometry.mesh import DisjointSet
 from catpart.brep.spline_geometry import (
     basis_row,
     greville_abscissae,
@@ -2104,33 +2106,20 @@ def _topology_gate(
             _scale(cross, 1.0 / length) if length > 0.0 else None
         )
     owners = _edge_owners(triangles)
-    parent = list(range(len(triangles)))
-
-    def find(index: int) -> int:
-        while parent[index] != index:
-            parent[index] = parent[parent[index]]
-            index = parent[index]
-        return index
-
-    def union(left: int, right: int) -> None:
-        root_left = find(left)
-        root_right = find(right)
-        if root_left != root_right:
-            parent[root_right] = root_left
-
+    disjoint = DisjointSet(len(triangles))
     crease_cosine = math.cos(math.radians(CREASE_ANGLE_DEG))
     for edge, shared in owners.items():
         if len(shared) > 2:
             return "nonmanifold", diagonal
         if len(shared) == 2:
-            union(shared[0], shared[1])
+            disjoint.union(shared[0], shared[1])
             first = normals[shared[0]]
             second = normals[shared[1]]
             if first is None or second is None:
                 continue
             if _dot(first, second) < crease_cosine:
                 return "sharp-crease", diagonal
-    if len({find(index) for index in range(len(triangles))}) != 1:
+    if len({disjoint.find(index) for index in range(len(triangles))}) != 1:
         return "disconnected", diagonal
     return None, diagonal
 
@@ -2276,7 +2265,6 @@ def _affine_background(
 
 
 def _prior_grid(
-    counts: ControlCounts,
     lanes: tuple[
         tuple[float, ...],
         tuple[int, ...],
@@ -2337,7 +2325,7 @@ def _regularized_net(
     if diagonal <= 0.0 or not math.isfinite(diagonal):
         return None
     background = _affine_background(fit_parameters, fit_points)
-    prior = _prior_grid(counts, lanes, background)
+    prior = _prior_grid(lanes, background)
 
     ridge = RIDGE_REL * diagonal
     for index in range(size):

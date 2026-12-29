@@ -167,14 +167,14 @@ fn f64le(data: &[u8], off: usize) -> f64 {
     ])
 }
 
-fn distance(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 {
+pub(crate) fn distance(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 {
     let dx = b.0 - a.0;
     let dy = b.1 - a.1;
     let dz = b.2 - a.2;
     (dx * dx + dy * dy + dz * dz).sqrt()
 }
 
-fn area2(a: (f64, f64, f64), b: (f64, f64, f64), c: (f64, f64, f64)) -> f64 {
+pub(crate) fn area2(a: (f64, f64, f64), b: (f64, f64, f64), c: (f64, f64, f64)) -> f64 {
     let ux = b.0 - a.0;
     let uy = b.1 - a.1;
     let uz = b.2 - a.2;
@@ -187,7 +187,7 @@ fn area2(a: (f64, f64, f64), b: (f64, f64, f64), c: (f64, f64, f64)) -> f64 {
     (cx * cx + cy * cy + cz * cz).sqrt()
 }
 
-fn plausible(value: f64) -> bool {
+pub(crate) fn plausible(value: f64) -> bool {
     value.is_finite() && (value == 0.0 || (COORD_FLOOR..=COORD_CEIL).contains(&value.abs()))
 }
 
