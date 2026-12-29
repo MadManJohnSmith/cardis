@@ -190,7 +190,7 @@
     [/^Browse$/, "Buscar"],
     [/Drop or browse missing \.CATPart files to complete\.$/, "Suelta o busca los archivos .CATPart faltantes para completar."],
     [/^Could not read the added file; open assembly unchanged\.$/, "No se pudo leer el archivo agregado; el ensamble abierto no cambió."],
-    [/^The added files did not supply any missing part; open assembly unchanged\.$/, "Los archivos agregados no aportaron ninguna pieza faltante; el ensamble abierto no cambió."],
+    [/^The added files did not supply any missing part\.$/, "Los archivos agregados no aportaron ninguna pieza faltante."],
     [/^No \.CATPart files found in the selected input; open assembly unchanged\.$/, "No se encontraron archivos .CATPart en la selección; el ensamble abierto no cambió."],
     [/^(\d[\d,]*) parts · Flat mesh preview$/, "$1 piezas · Vista previa de malla plana"],
     [/^part · Flat mesh preview$/, "pieza · Vista previa de malla plana"],

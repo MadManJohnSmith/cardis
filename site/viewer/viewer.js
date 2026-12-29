@@ -52,6 +52,7 @@ import {
 import {
   AssemblyUI,
   normalizeFlatAssemblyDocument,
+  addedFilesChangedNothing,
 } from "./assembly_ui.js";
 import {
   PARALLEL_TOLERANCE_DEG,
@@ -2635,14 +2636,14 @@ async function handleUploadedInputs(
           predecodedDoc: predecodedRootDoc,
         });
       } else if (incoming.partsCount > 0) {
-        const missingBefore = Number(viewerState.assembly.unresolvedInstances || 0);
+        const before = viewerState.assembly;
         await ingestFiles(incoming.catalog.getAllEntries(), { catalog: activeCatalog });
         if (isStaleLoad(epoch)) return;
         await loadAssemblyFromCatalog(activeCatalog, activeRootName, epoch);
         if (isStaleLoad(epoch)) return;
-        if (Number(viewerState.assembly?.unresolvedInstances || 0) >= missingBefore) {
+        if (addedFilesChangedNothing(before, viewerState.assembly)) {
           showIngestWarning(
-            [zipWarning, "The added files did not supply any missing part; open assembly unchanged."]
+            [zipWarning, "The added files did not supply any missing part."]
               .filter(Boolean)
               .join(" "),
           );

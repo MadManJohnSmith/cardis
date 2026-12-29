@@ -2112,6 +2112,20 @@ export function createSummaryBarElement(counts = {}, doc = null, options = {}) {
 }
 
 /**
+ * True when adding files to an open assembly left every instance tally as it was,
+ * so the files supplied no missing part and replaced no part's decode outcome.
+ *
+ * @param {Object} before - assembly tallies before the files were added
+ * @param {Object} after - assembly tallies after the reload
+ * @returns {boolean}
+ */
+export function addedFilesChangedNothing(before, after) {
+  return ["placedInstances", "identityInstances", "unresolvedInstances", "undecodableInstances"].every(
+    (key) => Number(before?.[key] || 0) === Number(after?.[key] || 0),
+  );
+}
+
+/**
  * Creates the Missing parts recovery banner DOM elements.
  *
  * @param {string[]|number} missingPartNames
