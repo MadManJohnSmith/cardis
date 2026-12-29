@@ -1479,6 +1479,8 @@ class ProductDocCache:
     shared_bodies: set[bytes] | None = None
     refused_docs_count: int | None = None
     _shared_bodies_keys: frozenset[str] | None = None
+    _doc_resolver: Any = None
+    _doc_resolver_key: tuple[frozenset[str], int] | None = None
 
     def pool_for(
         self, key: str, data: bytes | None
@@ -1514,6 +1516,7 @@ def resolve_owned_assembly(
     *,
     cache: ProductDocCache | None = None,
     direct_only: bool = False,
+    max_stage: int = 4,
 ) -> dict[str, Any]:
     """Walk the V5R26 name-table tree under `root` with own(D) attribution.
 
@@ -1564,6 +1567,26 @@ def resolve_owned_assembly(
 
     shared_bodies = active_cache.shared_bodies
 
+    from catpart.assembly.resolve import Resolver
+
+    resolver_key = (docs_keys, max_stage)
+    if active_cache._doc_resolver_key != resolver_key:
+        active_cache._doc_resolver = Resolver(
+            [f"{stem}.CATProduct" for stem in docs],
+            max_stage=max_stage,
+        )
+        active_cache._doc_resolver_key = resolver_key
+    doc_resolver = active_cache._doc_resolver
+
+    def resolve_doc(name: str) -> str | None:
+        resolution = doc_resolver.resolve(name)
+        if resolution.candidate is None:
+            return None
+        candidate = resolution.candidate
+        if candidate.lower().endswith(".catproduct"):
+            candidate = candidate[: -len(".catproduct")]
+        return candidate if candidate in docs else None
+
     def table_for(name: str) -> dict[str, Any] | None:
         return active_cache.table_for(name, docs.get(name))
 
@@ -1575,11 +1598,14 @@ def resolve_owned_assembly(
         data = docs.get(name)
         if table is None or data is None or name in visiting:
             return
-        child_tables = {
-            child: child_table["names"]
-            for child in table["names"]
-            if (child_table := table_for(child)) is not None
-        }
+        child_tables: dict[str, Sequence[str]] = {}
+        for child in table["names"]:
+            child_key = resolve_doc(child)
+            if child_key is None or child_key == name:
+                continue
+            child_table = table_for(child_key)
+            if child_table is not None:
+                child_tables[child] = child_table["names"]
         own = own_instance_names(table["names"], child_tables)
         placement = _name_table_placement(
             records_for(name), n_own=len(own), shared_bodies=shared_bodies
@@ -1588,23 +1614,28 @@ def resolve_owned_assembly(
         visiting.add(name)
         try:
             for child in own:
+                child_key = resolve_doc(child)
+                if child_key == name:
+                    child_key = None
                 row = {
                     "instance_name": child,
                     "part_number": child,
                     "pairing_rule": "name_table",
                     "depth": depth,
                     "parent_index": parent_index,
-                    "child_product": child if child in docs else None,
+                    "child_product": child_key,
                 }
                 row.update(placement)
                 rows.append(row)
                 index = len(rows) - 1
-                if not direct_only and child in docs:
-                    visit(child, depth + 1, index)
+                if not direct_only and child_key is not None:
+                    visit(child_key, depth + 1, index)
         finally:
             visiting.remove(name)
 
-    visit(root, 0, None)
+    root_key = resolve_doc(root)
+    if root_key is not None:
+        visit(root_key, 0, None)
     if active_cache.refused_docs_count is None:
         active_cache.refused_docs_count = sum(
             1
