@@ -720,7 +720,10 @@ def _limit(records: Records, place: int, high: bool) -> float | None:
     """
     record_class, payload = records.get(place, (0, b""))
     if record_class == _CURVE:
-        forms, end = references(payload)
+        named = references(payload)
+        if named is None:
+            return None
+        forms, end = named
         if len(forms) == 1:
             return _limit(records, forms[0], high)
         if len(payload) < end + 19:
@@ -730,6 +733,8 @@ def _limit(records: Records, place: int, high: bool) -> float | None:
         return None
     at = _LIMITS[record_class]
     named = references(payload)
+    if named is None:
+        return None
     begin = at + (len(payload) if at < 0 else named[1])
     if begin < 0 or begin + 16 > len(payload):
         return None
