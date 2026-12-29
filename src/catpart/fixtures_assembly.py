@@ -1416,7 +1416,10 @@ def read_product_name_table(texts: Sequence[str]) -> dict[str, Any] | None:
 
 
 def _name_table_instances(
-    table: dict[str, Any], data: bytes
+    table: dict[str, Any],
+    data: bytes,
+    *,
+    records: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Enumerate one record per interned name, with fail-closed placement.
 
@@ -1424,7 +1427,8 @@ def _name_table_instances(
     cannot fire here and any record count stays undecodable (the tree walker
     in `resolve_owned_assembly` is what applies the refinement).
     """
-    records = parse_position_matrix_records(data)
+    if records is None:
+        records = parse_position_matrix_records(data)
     placement = _name_table_placement(records)
     instances = []
     for name in table["names"]:
@@ -1455,16 +1459,73 @@ def own_instance_names(
     return [name for name in names if name not in covered]
 
 
+@dataclasses.dataclass
+class ProductDocCache:
+    """Per-build parse cache shared across product reads and ownership walks.
+
+    Caches structure pools, parsed V5R26 name tables, `_Position` matrix
+    records, and the W5 law C `shared_bodies` census for a fixed document set.
+    """
+
+    pool_cache: dict[str, tuple[int, int, list[str]] | None] = dataclasses.field(
+        default_factory=dict
+    )
+    table_cache: dict[str, dict[str, Any] | None] = dataclasses.field(
+        default_factory=dict
+    )
+    records_cache: dict[str, list[dict[str, Any]]] = dataclasses.field(
+        default_factory=dict
+    )
+    shared_bodies: set[bytes] | None = None
+    refused_docs_count: int | None = None
+    _shared_bodies_keys: frozenset[str] | None = None
+
+    def pool_for(
+        self, key: str, data: bytes | None
+    ) -> tuple[int, int, list[str]] | None:
+        """Return the cached `scan_structure_pool(data)` result for `key`."""
+        if key not in self.pool_cache:
+            self.pool_cache[key] = (
+                scan_structure_pool(data) if data is not None else None
+            )
+        return self.pool_cache[key]
+
+    def table_for(self, key: str, data: bytes | None) -> dict[str, Any] | None:
+        """Return the cached `read_product_name_table` result for `key`."""
+        if key not in self.table_cache:
+            pool = self.pool_for(key, data)
+            self.table_cache[key] = (
+                read_product_name_table(pool[2]) if pool is not None else None
+            )
+        return self.table_cache[key]
+
+    def records_for(self, key: str, data: bytes | None) -> list[dict[str, Any]]:
+        """Return the cached `parse_position_matrix_records(data)` list for `key`."""
+        if key not in self.records_cache:
+            self.records_cache[key] = (
+                parse_position_matrix_records(data) if data is not None else []
+            )
+        return self.records_cache[key]
+
+
 def resolve_owned_assembly(
-    root: str, documents: Mapping[str, bytes]
+    root: str,
+    documents: Mapping[str, bytes],
+    *,
+    cache: ProductDocCache | None = None,
+    direct_only: bool = False,
 ) -> dict[str, Any]:
     """Walk the V5R26 name-table tree under `root` with own(D) attribution.
 
     `documents` maps product stems (or bare `.CATProduct` filenames) to their
     bytes. Each document contributes only the names its listed child products
-    do not account for; the walker then recurses into those children. Rows are
-    emitted in table order at each level, so the result follows the documents,
-    never a guessed ordinal.
+    do not account for; the walker then recurses into those children unless
+    `direct_only=True`, which emits only `root`'s top-level `own(D)` rows.
+    Rows are emitted in table order at each level, so the result follows the
+    documents, never a guessed ordinal.
+
+    When `cache` is provided, parsed structure pools, name tables, `_Position`
+    records, and the W5 law C `shared_bodies` census are reused across calls.
 
     A document that does not carry the name-table signature contributes no
     names and its subtree is not descended: the law never invents instances.
@@ -1476,38 +1537,35 @@ def resolve_owned_assembly(
             stem = stem[: -len(".catproduct")]
         docs[stem] = data
 
-    table_cache: dict[str, dict[str, Any] | None] = {}
-    records_cache: dict[str, list[dict[str, Any]]] = {}
+    active_cache = cache if cache is not None else ProductDocCache()
 
     def records_for(name: str) -> list[dict[str, Any]]:
         """Cached non-root `_Position` records of one document."""
-        if name not in records_cache:
-            data = docs.get(name)
-            records_cache[name] = (
-                parse_position_matrix_records(data) if data is not None else []
-            )
-        return records_cache[name]
+        return active_cache.records_for(name, docs.get(name))
 
     # W5 law C: matrix bodies byte-identical across two or more documents of
     # the walked set are shared connector frames (never instance placements).
     # The census covers every document of the set, not only the visited ones:
     # connector frames propagate through references across unrelated subtrees.
-    body_docs: dict[bytes, set[str]] = {}
-    for name in docs:
-        for rec in records_for(name):
-            body_docs.setdefault(rec["matrix"], set()).add(name)
-    shared_bodies = {
-        body for body, names in body_docs.items() if len(names) >= 2
-    }
+    docs_keys = frozenset(docs)
+    if (
+        active_cache.shared_bodies is None
+        or active_cache._shared_bodies_keys != docs_keys
+    ):
+        body_docs: dict[bytes, set[str]] = {}
+        for name in docs:
+            for rec in records_for(name):
+                body_docs.setdefault(rec["matrix"], set()).add(name)
+        active_cache.shared_bodies = {
+            body for body, names in body_docs.items() if len(names) >= 2
+        }
+        active_cache._shared_bodies_keys = docs_keys
+        active_cache.refused_docs_count = None
+
+    shared_bodies = active_cache.shared_bodies
 
     def table_for(name: str) -> dict[str, Any] | None:
-        if name not in table_cache:
-            data = docs.get(name)
-            pool = scan_structure_pool(data) if data is not None else None
-            table_cache[name] = (
-                read_product_name_table(pool[2]) if pool is not None else None
-            )
-        return table_cache[name]
+        return active_cache.table_for(name, docs.get(name))
 
     rows: list[dict[str, Any]] = []
     visiting: set[str] = set()
@@ -1541,21 +1599,23 @@ def resolve_owned_assembly(
                 row.update(placement)
                 rows.append(row)
                 index = len(rows) - 1
-                if child in docs:
+                if not direct_only and child in docs:
                     visit(child, depth + 1, index)
         finally:
             visiting.remove(name)
 
     visit(root, 0, None)
-    n_refused_docs = sum(
-        1
-        for name in docs
-        if records_cache.get(name)
-        and all(
-            rec["kind"] == "identity" or rec["matrix"] in shared_bodies
-            for rec in records_cache[name]
+    if active_cache.refused_docs_count is None:
+        active_cache.refused_docs_count = sum(
+            1
+            for name in docs
+            if active_cache.records_cache.get(name)
+            and all(
+                rec["kind"] == "identity" or rec["matrix"] in shared_bodies
+                for rec in active_cache.records_cache[name]
+            )
         )
-    )
+    n_refused_docs = active_cache.refused_docs_count
     warnings: list[dict[str, str]] = []
     if shared_bodies:
         warnings.append(
@@ -1757,6 +1817,9 @@ def _bind_framed_instances(
     data: bytes,
     instances: list[dict[str, Any]],
     pool_has_position: bool,
+    *,
+    cache: ProductDocCache | None = None,
+    cache_key: str | None = None,
 ) -> tuple[str | None, list[dict[str, Any]]]:
     """Bind marker-enumerated instances to the counted transform layers.
 
@@ -1781,9 +1844,13 @@ def _bind_framed_instances(
             or len(raw_recs) == n_pos + 1
             or (len(raw_recs) == 2 and n_pos == 3 and last_is_root_ref)
         )
-        position_recs = (
-            parse_position_matrix_records(data) if legacy_places else []
-        )
+        if legacy_places:
+            if cache is not None and cache_key is not None:
+                position_recs = cache.records_for(cache_key, data)
+            else:
+                position_recs = parse_position_matrix_records(data)
+        else:
+            position_recs = []
         if position_recs:
             mode = _bind_position_layer(instances, position_recs)
         if mode is not None:
@@ -1814,7 +1881,12 @@ def _bind_framed_instances(
     return mode, position_recs
 
 
-def read_product_structure(data: bytes) -> dict[str, Any]:
+def read_product_structure(
+    data: bytes,
+    *,
+    cache: ProductDocCache | None = None,
+    cache_key: str | None = None,
+) -> dict[str, Any]:
     """Parse a .CATProduct binary buffer into a structured document.
 
     Mirrors Rust `port::product::parse_product` and the ProductStructureDocument
@@ -1830,7 +1902,10 @@ def read_product_structure(data: bytes) -> dict[str, Any]:
     if match:
         detected_version = match.group(0).decode("ascii", "replace")
 
-    pool_cand = scan_structure_pool(data)
+    if cache is not None and cache_key is not None:
+        pool_cand = cache.pool_for(cache_key, data)
+    else:
+        pool_cand = scan_structure_pool(data)
     r15_count = r15_reference_count(data)
 
     if pool_cand is not None:
@@ -1929,9 +2004,20 @@ def read_product_structure(data: bytes) -> dict[str, Any]:
             if is_colon and i + 1 < n and USCORE_SHAPE.match(texts[i + 1]):
                 consumed.add(i + 1)
 
-        name_table = read_product_name_table(texts) if not instances else None
+        if not instances:
+            if cache is not None and cache_key is not None:
+                name_table = cache.table_for(cache_key, data)
+            else:
+                name_table = read_product_name_table(texts)
+        else:
+            name_table = None
         if name_table is not None:
-            instances = _name_table_instances(name_table, data)
+            records = (
+                cache.records_for(cache_key, data)
+                if cache is not None and cache_key is not None
+                else None
+            )
+            instances = _name_table_instances(name_table, data, records=records)
             warnings.append({
                 "class": "name-table-v5r26",
                 "detail": (
@@ -1950,7 +2036,8 @@ def read_product_structure(data: bytes) -> dict[str, Any]:
                 })
         else:
             mode, position_recs = _bind_framed_instances(
-                data, instances, pool_has_position
+                data, instances, pool_has_position,
+                cache=cache, cache_key=cache_key,
             )
             if mode == "position_stream_8d81":
                 warnings.append({

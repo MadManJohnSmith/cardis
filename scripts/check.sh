@@ -30,8 +30,8 @@ fi
 echo "check: PY=$PY RUFF=$RUFF"
 echo "check: ruff check ."
 "$RUFF" check .
-echo "check: pytest -q"
-"$PY" -m pytest -q
+echo "check: pytest -n auto -q"
+"$PY" -m pytest -n auto -q
 # Evidence checks (N-934, #950): scripts/triage/checks.toml lists every
 # committed CSV checker and every scripts/triage builder that takes --check,
 # with its probe result; this runs the corpus-free green entries in parallel.
@@ -64,9 +64,9 @@ echo "check: cargo build (wasm32-unknown-unknown)"
 cargo build --locked --target wasm32-unknown-unknown
 echo "check: cargo fmt --check (port)"
 cargo fmt --check
-echo "check: cargo clippy -D warnings (port, native --all-targets)"
+echo "check: cargo clippy -D warnings (port, native all-targets)"
 cargo clippy --locked --all-targets -- -D warnings
-echo "check: cargo clippy -D warnings (port, wasm32-unknown-unknown --all-targets)"
+echo "check: cargo clippy -D warnings (port, wasm32-unknown-unknown all-targets)"
 cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
 echo "check: cargo test (port)"
 cargo test --locked

@@ -71,8 +71,7 @@ cloud-build run -- 'bash scripts/check.sh'
 # port/ crate steps (native + wasm32), mirroring CI
 cloud-build run -- 'cd port && cargo build --locked && cargo build --locked --target wasm32-unknown-unknown \
   && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings \
-  && cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings \
-  && cargo test --locked'
+  && cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings && cargo test --locked'
 
 # wasm-pack web build, bringing the output back to ~/Downloads/cloud-build/<host>-catpart-parser/
 cloud-build run --pull port/target/wasm-pack-check -- \
