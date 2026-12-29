@@ -37,6 +37,15 @@ import {
   buildBufferGeometry,
 } from "./assembly_scene.js";
 import { AssemblyUI } from "./assembly_ui.js";
+import {
+  computeComponentMetrics,
+  computeGeometryMetrics,
+  formatArea,
+  formatClosureLabel,
+  formatDimensions,
+  formatSizeReadout,
+  formatVolume,
+} from "./geometry_metrics.js";
 
 const els = {
   drop: document.getElementById("drop"),
@@ -51,6 +60,8 @@ const els = {
   errorDetail: document.getElementById("error-detail"),
   gate: document.getElementById("gate"),
   gatePanel: document.getElementById("gate-panel"),
+  geometryPanel: document.getElementById("geometry-panel"),
+  geometryProps: document.getElementById("geometry-props"),
   featurePanel: document.getElementById("feature-panel"),
   featureTree: document.getElementById("feature-tree"),
   featureDetail: document.getElementById("feature-detail"),
@@ -146,6 +157,7 @@ let hasNativeTriColors = false; // the last build carried per-triangle CATIA col
 let edgesObject = null;
 let bodiesComponents = null; // null while not measured / < 2 components
 let bodiesEpoch = 0; // guards the async body labeling across reloads
+let metricsEpoch = 0; // guards the async geometric properties calculation across reloads
 let sceneBounds = null; // { center, radius } — the loaded model's fit bounds
 
 /* ---- Assembly Subsystems (Phase 6) ---- */
@@ -220,6 +232,7 @@ function setUIMode(mode) {
     if (els.assemblyPanel) els.assemblyPanel.hidden = false;
     if (els.inspectorPanel) els.inspectorPanel.hidden = false;
     if (els.explodedToolbar) els.explodedToolbar.hidden = false;
+    if (els.geometryPanel) els.geometryPanel.hidden = true;
     if (els.gatePanel) els.gatePanel.hidden = true;
     if (els.featurePanel) els.featurePanel.hidden = true;
     if (els.metaPanel) els.metaPanel.hidden = true;
@@ -252,8 +265,13 @@ function clearScene() {
   bodiesComponents = null;
   sceneBounds = null;
   bodiesEpoch += 1;
+  metricsEpoch += 1;
   assemblyScene.clear();
   if (assemblyUI) assemblyUI.clear();
+  if (els.geometryPanel && els.geometryProps) {
+    els.geometryPanel.hidden = true;
+    els.geometryProps.innerHTML = "";
+  }
   if (els.bodiesPanel) {
     els.bodiesPanel.hidden = true;
     els.bodiesList.innerHTML = "";
@@ -488,7 +506,7 @@ function buildMesh(vertices, triangles, triColors = null) {
     center: sceneBounds.center,
     radius: sceneBounds.radius,
   });
-  labelBodies(geometry, (vertices.length / 3) | 0, triangles);
+  labelBodies(geometry, (vertices.length / 3) | 0, triangles, vertices);
   requestRender();
 }
 
@@ -505,7 +523,7 @@ function buildMesh(vertices, triangles, triColors = null) {
    boundary — the export contract carries one merged pool and the
    parser is out of reach for the viewer. */
 
-async function labelBodies(geometry, weldedVertCount, weldedIndices) {
+async function labelBodies(geometry, weldedVertCount, weldedIndices, rawVertices = null) {
   const epoch = ++bodiesEpoch;
   const indexAttr = geometry.getIndex();
   const position = geometry.getAttribute("position");
@@ -519,6 +537,13 @@ async function labelBodies(geometry, weldedVertCount, weldedIndices) {
     const positionAttr = surface.geometry.getAttribute("position");
     const normalAttr = surface.geometry.getAttribute("normal");
     const colorAttr = surface.geometry.getAttribute("color");
+    const compMetrics = await computeComponentMetrics(
+      rawVertices || positionAttr.array,
+      weldedIndices || indexAttr.array,
+      result.labels,
+      result.count,
+    );
+    if (epoch !== bodiesEpoch || !meshObject) return;
     meshObject.remove(surface);
     surface.geometry.dispose(); // the shared attributes re-upload once, then reuse
     bodiesComponents = ranges.map((range, k) => {
@@ -534,7 +559,14 @@ async function labelBodies(geometry, weldedVertCount, weldedIndices) {
       mesh.name = `body-${k}`;
       mesh.visible = true;
       meshObject.add(mesh);
-      return { mesh, triangles: range.triangles, visible: true };
+      const cm = compMetrics[k] || null;
+      return {
+        mesh,
+        triangles: range.triangles,
+        visible: true,
+        dimensions: cm ? cm.dimensions : null,
+        surfaceArea: cm ? cm.surfaceArea : null,
+      };
     });
     refreshEdgesVisibility();
     requestRender();
@@ -544,6 +576,8 @@ async function labelBodies(geometry, weldedVertCount, weldedIndices) {
     components: (bodiesComponents || []).map((comp) => ({
       triangles: comp.triangles,
       visible: comp.visible,
+      dimensions: comp.dimensions,
+      surfaceArea: comp.surfaceArea,
     })),
     allVisible: true,
     measuring: false,
@@ -575,20 +609,99 @@ function renderBodiesPanel() {
     return;
   }
   const rows = bodiesComponents
-    .map(
-      (comp, k) =>
+    .map((comp, k) => {
+      const metricsLine =
+        comp.dimensions && Number.isFinite(comp.surfaceArea)
+          ? `<div class="body-metrics">${esc(formatDimensions(comp.dimensions, false))} · ${esc(formatArea(comp.surfaceArea))}</div>`
+          : "";
+      return (
         `<div class="body-row${comp.visible ? "" : " body-hidden"}">` +
         `<button type="button" class="body-toggle" data-body="${k}" aria-pressed="${comp.visible ? "true" : "false"}">${comp.visible ? "visible" : "hidden"}</button>` +
+        `<div class="body-info">` +
+        `<div class="body-top">` +
         `<span class="body-name">Component ${k + 1}</span>` +
-        `<span class="dim">${comp.triangles.toLocaleString("en")} tri</span>` +
-        `</div>`,
-    )
+        `<span class="body-tri-count dim">${comp.triangles.toLocaleString("en")} tri</span>` +
+        `</div>` +
+        metricsLine +
+        `</div>` +
+        `</div>`
+      );
+    })
     .join("");
   els.bodiesList.innerHTML =
     `${rows}` +
     (state.allVisible
       ? ""
       : `<button type="button" id="bodies-show-all" class="bodies-show-all">Show all</button>`);
+}
+
+/* ---- Geometric Properties panel (Part Mode) ---- */
+
+function renderGeometryPropertiesPanel(metrics, loading = false) {
+  if (!els.geometryPanel || !els.geometryProps) return;
+  if (loading) {
+    els.geometryPanel.hidden = false;
+    els.geometryProps.innerHTML = `<p class="dim">Computing geometric properties…</p>`;
+    return;
+  }
+  if (!metrics || metrics.triangleCount === 0) {
+    els.geometryPanel.hidden = true;
+    els.geometryProps.innerHTML = "";
+    return;
+  }
+  els.geometryPanel.hidden = false;
+  const dims = formatDimensions(metrics.dimensions, true);
+  const area = formatArea(metrics.surfaceArea);
+  const volText = formatVolume(metrics);
+  const volClass = metrics.volume === null ? "geom-unavailable" : "";
+  const closureText = formatClosureLabel(metrics.closureStatus);
+  els.geometryProps.innerHTML = `
+    <dl class="geom-dl">
+      <div class="geom-row">
+        <dt>Dimensions (X × Y × Z)</dt>
+        <dd>${esc(dims)}</dd>
+      </div>
+      <div class="geom-row">
+        <dt>Surface area</dt>
+        <dd>${esc(area)}</dd>
+      </div>
+      <div class="geom-row">
+        <dt>Enclosed volume</dt>
+        <dd class="${volClass}">${esc(volText)}</dd>
+      </div>
+      <div class="geom-row">
+        <dt>Closure</dt>
+        <dd>${esc(closureText)}</dd>
+      </div>
+    </dl>
+    <p class="geom-unit-note dim">Computed in browser from decoded mesh (file units, most likely mm).</p>
+  `;
+}
+
+async function computePartGeometryMetrics(vertices, triangles, summary) {
+  const epoch = ++metricsEpoch;
+  renderGeometryPropertiesPanel(null, true);
+  const meshMeta = summary && summary.mesh ? summary.mesh : null;
+  const metrics = await computeGeometryMetrics(vertices, triangles, {
+    manifold: meshMeta ? meshMeta.manifold : undefined,
+    closed: meshMeta ? meshMeta.closed : undefined,
+  });
+  if (epoch !== metricsEpoch || viewerState.mode !== "part") return;
+  viewerState.geometryMetrics = metrics;
+  renderGeometryPropertiesPanel(metrics, false);
+  publishState();
+}
+
+function updateAssemblySizeReadout() {
+  if (!els.sizeReadout) return;
+  const box = assemblyScene.catiaBoundingBox;
+  if (!box || box.isEmpty()) {
+    els.sizeReadout.textContent = "";
+    return;
+  }
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  els.sizeReadout.textContent = formatSizeReadout([size.x, size.y, size.z]);
 }
 
 /* The no-surface display fallback (2026-11-19): a part with zero
@@ -1060,6 +1173,7 @@ const viewerState = {
   creaseAngleDeg: CREASE_ANGLE_DEG,
   view: null, // the CAD-view pose readout (cadviews.js)
   bodies: null, // the visual components (never decoded body boundaries)
+  geometryMetrics: null, // client-side Part Mode geometric properties
   featureSelection: null, // the highlighted feature-census row
   display: null,
   render: null, // the uploaded buffers' readout (publishRenderReadout)
@@ -1301,6 +1415,7 @@ async function loadFlatAssemblyFromQuery() {
   viewerState.summary = null;
   viewerState.inspect = null;
   viewerState.assembly = null;
+  viewerState.geometryMetrics = null;
   if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
   publishState();
   setStatus(`decoding ${manifest.instances.length} assembly parts…`);
@@ -1343,6 +1458,7 @@ async function loadFlatAssemblyFromQuery() {
     );
   }
   const sphereData = assemblyScene.computeBoundingSphere("world");
+  updateAssemblySizeReadout();
   orbit.setPreset(captureMode ? "front" : "iso", {
     center: sphereData.center,
     radius: Math.max(sphereData.radius, 1e-6),
@@ -1479,6 +1595,7 @@ async function loadFile(file) {
   viewerState.render = null;
   viewerState.assembly = null;
   viewerState.bodies = null;
+  viewerState.geometryMetrics = null;
   viewerState.featureSelection = null;
   publishState();
   setExport(null);
@@ -1527,6 +1644,7 @@ async function loadFile(file) {
         triangles: decoded.triangles,
         bbox: summary && summary.bounding_box ? summary.bounding_box : null,
       });
+      computePartGeometryMetrics(decoded.vertices, decoded.triangles, summary);
     }
     buildCurves(decoded.curves);
   }
@@ -1669,6 +1787,7 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
   viewerState.inspect = null;
   viewerState.assembly = null;
   viewerState.bodies = null;
+  viewerState.geometryMetrics = null;
   viewerState.featureSelection = null;
   publishState();
 
@@ -1711,6 +1830,7 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
   }
 
   const sphereData = assemblyScene.computeBoundingSphere("world");
+  updateAssemblySizeReadout();
   // Settle into the CATIA isometric view for the loaded product (the
   // autoFrame's plain fit already ran inside loadAssembly).
   orbit.setPreset("iso", {
@@ -1843,6 +1963,7 @@ async function loadS42MeshCollection(catalog) {
   }
 
   const sphereData = assemblyScene.computeBoundingSphere("world");
+  updateAssemblySizeReadout();
   orbit.setPreset("iso", {
     center: sphereData.center,
     radius: Math.max(sphereData.radius, 1e-6),

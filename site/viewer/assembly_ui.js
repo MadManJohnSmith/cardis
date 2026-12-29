@@ -27,6 +27,12 @@
    Compatible with browser DOM and headless environments.
 */
 
+import {
+  formatArea,
+  formatDimensions,
+  formatVolume,
+} from "./geometry_metrics.js";
+
 // --- 1. Classification Status & Pairing Constants (Spec §3.2) -----------------
 
 export const STATUS_PLACED = "placed";
@@ -401,6 +407,60 @@ export function renderTreeNodeHtml(instance, options = {}) {
 }
 
 /**
+ * Renders the Geometry metrics section HTML for the Instance Inspector.
+ *
+ * @param {Object|null} metrics
+ * @param {boolean} [loading=false]
+ * @returns {string}
+ */
+export function renderGeometryMetricsHtml(metrics, loading = false) {
+  if (loading) {
+    return `
+      <div class="inspector-section inspector-geometry">
+        <div class="section-title">Geometry</div>
+        <p class="dim">Computing geometric properties…</p>
+      </div>
+    `;
+  }
+  if (!metrics) return "";
+  const verts = Number(metrics.vertexCount || 0).toLocaleString("en-US");
+  const tris = Number(metrics.triangleCount || 0).toLocaleString("en-US");
+  const dims = formatDimensions(metrics.dimensions, true);
+  const area = formatArea(metrics.surfaceArea);
+  const volText = formatVolume(metrics);
+  const volClass = metrics.volume === null ? "kv-val geom-unavailable" : "kv-val";
+
+  return `
+    <div class="inspector-section inspector-geometry">
+      <div class="section-title">Geometry</div>
+      <div class="inspector-kv">
+        <div class="kv-row">
+          <span class="kv-key">Vertices</span>
+          <span class="kv-val"><code>${escapeHtml(verts)}</code></span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Triangles</span>
+          <span class="kv-val"><code>${escapeHtml(tris)}</code></span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Dimensions (X × Y × Z)</span>
+          <span class="kv-val"><code>${escapeHtml(dims)}</code></span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Surface area</span>
+          <span class="kv-val"><code>${escapeHtml(area)}</code></span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Enclosed volume</span>
+          <span class="${volClass}"><code>${escapeHtml(volText)}</code></span>
+        </div>
+      </div>
+      <p class="geom-unit-note dim">Computed in browser from decoded mesh (file units, most likely mm).</p>
+    </div>
+  `;
+}
+
+/**
  * Generates HTML string for the Instance Inspector sidebar panel.
  *
  * @param {Object} instance - ProductInstanceRecord
@@ -424,6 +484,8 @@ export function renderInspectorHtml(instance, options = {}) {
     ? `0x${instance.object_tag.toString(16)} (${instance.object_tag})`
     : null;
   const detail = instance.classification_detail || options.classificationDetail || "";
+  const metrics = options.metrics || instance.geometry_metrics || null;
+  const geomHtml = renderGeometryMetricsHtml(metrics, !!options.metricsLoading);
 
   return `
     <div class="inspector-content" data-instance-id="${escapeHtml(name)}">
@@ -450,6 +512,7 @@ export function renderInspectorHtml(instance, options = {}) {
           <span class="kv-val"><code>${escapeHtml(tag)}</code></span>
         </div>` : ""}
       </div>
+      ${geomHtml}
       <div class="inspector-section">
         <div class="section-title">Coordinate Transform</div>
         ${renderTransformTableHtml(instance.transform, normStatus, { detail })}
@@ -1161,6 +1224,56 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   if (tag) addKvRow("Object Tag", tag, true);
   content.appendChild(kv);
 
+  // Geometry metrics section (when cached or computing for resolved parts)
+  const metrics = options.metrics || instance.geometry_metrics || null;
+  if (options.metricsLoading || metrics) {
+    const geomSection = d.createElement("div");
+    geomSection.className = "inspector-section inspector-geometry";
+    const geomTitle = d.createElement("div");
+    geomTitle.className = "section-title";
+    geomTitle.textContent = "Geometry";
+    geomSection.appendChild(geomTitle);
+
+    if (options.metricsLoading && !metrics) {
+      const p = d.createElement("p");
+      p.className = "dim";
+      p.textContent = "Computing geometric properties…";
+      geomSection.appendChild(p);
+    } else if (metrics) {
+      const gkv = d.createElement("div");
+      gkv.className = "inspector-kv";
+
+      function addGeomRow(k, v, unavailable = false) {
+        const row = d.createElement("div");
+        row.className = "kv-row";
+        const keyEl = d.createElement("span");
+        keyEl.className = "kv-key";
+        keyEl.textContent = k;
+        const valEl = d.createElement("span");
+        valEl.className = unavailable ? "kv-val geom-unavailable" : "kv-val";
+        const code = d.createElement("code");
+        code.textContent = v;
+        valEl.appendChild(code);
+        row.appendChild(keyEl);
+        row.appendChild(valEl);
+        gkv.appendChild(row);
+      }
+
+      addGeomRow("Vertices", Number(metrics.vertexCount || 0).toLocaleString("en-US"));
+      addGeomRow("Triangles", Number(metrics.triangleCount || 0).toLocaleString("en-US"));
+      addGeomRow("Dimensions (X × Y × Z)", formatDimensions(metrics.dimensions, true));
+      addGeomRow("Surface area", formatArea(metrics.surfaceArea));
+      addGeomRow("Enclosed volume", formatVolume(metrics), metrics.volume === null);
+      geomSection.appendChild(gkv);
+
+      const note = d.createElement("p");
+      note.className = "geom-unit-note dim";
+      note.textContent = "Computed in browser from decoded mesh (file units, most likely mm).";
+      geomSection.appendChild(note);
+    }
+    content.appendChild(geomSection);
+  }
+
   // Section
   const section = d.createElement("div");
   section.className = "inspector-section";
@@ -1661,7 +1774,57 @@ export class AssemblyUI {
    */
   renderInspector(record) {
     if (!this.inspectorContainer) return;
-    this.inspectorContainer.replaceChildren(createInspectorElement(record, {}, this.doc));
+    if (!record) {
+      this.inspectorContainer.replaceChildren(createInspectorElement(null, {}, this.doc));
+      return;
+    }
+
+    const pn = record.part_number;
+    const cachedMetrics =
+      pn && this.scene && typeof this.scene.getPartMetrics === "function"
+        ? this.scene.getPartMetrics(pn)
+        : null;
+
+    if (cachedMetrics) {
+      this.inspectorContainer.replaceChildren(
+        createInspectorElement(record, { metrics: cachedMetrics }, this.doc),
+      );
+      return;
+    }
+
+    const hasGeometry =
+      !!(
+        pn &&
+        this.scene &&
+        this.scene.geometryPool &&
+        typeof this.scene.geometryPool.has === "function" &&
+        this.scene.geometryPool.has(pn) &&
+        typeof this.scene.ensurePartMetrics === "function"
+      );
+
+    this.inspectorContainer.replaceChildren(
+      createInspectorElement(record, { metricsLoading: hasGeometry }, this.doc),
+    );
+
+    if (hasGeometry) {
+      const targetId = record.instance_name;
+      this.scene
+        .ensurePartMetrics(pn)
+        .then((metrics) => {
+          if (
+            !metrics ||
+            !this.inspectorContainer ||
+            this.selectedInstanceId !== targetId ||
+            this.instanceMap.get(targetId) !== record
+          ) {
+            return;
+          }
+          this.inspectorContainer.replaceChildren(
+            createInspectorElement(record, { metrics }, this.doc),
+          );
+        })
+        .catch(() => {});
+    }
   }
 
   /**
