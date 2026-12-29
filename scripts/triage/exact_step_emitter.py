@@ -89,6 +89,7 @@ from catpart.brep.stored_topology import read_records
 from catpart.brep.wall_fit import refit_walls
 from catpart.brep.surface_fit import refine_face_groups
 from catpart.geometry.export import export_mesh_with_faces
+from catpart.geometry.mesh import signed_volume
 from catpart.geometry.surface import decode_exact_surfaces
 from catpart.stream_pieces import in_one_piece
 
@@ -151,7 +152,7 @@ def _signed_mesh_volume(
     """Signed volume of the triangle soup, matching Rule 3's reference metric."""
     points = [tuple(float(component) for component in vertex) for vertex in vertices]
     tris = [tuple(int(index) for index in triangle[:3]) for triangle in triangles]
-    return exact_solid._signed_volume(points, tris)
+    return signed_volume(points, tris)
 
 
 def _with_metadata(export: ExactStepExport, extra: dict[str, Any]) -> ExactStepExport:
