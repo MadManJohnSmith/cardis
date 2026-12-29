@@ -585,27 +585,39 @@ def audit_grind() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# evidence-data.js, gallery-data.js, exact-step.html
+# evidence-data/, gallery-data.js, exact-step.html
 # --------------------------------------------------------------------------- #
 
 def audit_evidence() -> None:
-    s = read(SITE / "evidence-data.js")
-    d = json.loads(re.search(r"=\s*(\{.*\});?\s*$", s, re.S).group(1))
-    for i, t in enumerate(d["tables"]):
+    manifest = json.loads(read(SITE / "evidence-data" / "manifest.json"))
+    for i, t in enumerate(manifest["tables"]):
+        tab_rel = f"site/{t['data']}"
+        tab = json.loads(read(SITE / t["data"]))
         with (ROOT / t["source"]).open(newline="", encoding="utf-8") as fh:
             rows = list(csv.DictReader(fh))
         cols = list(rows[0].keys())
-        bad = sum(any(str(a[c]) != str(b.get(c)) for c in cols) for a, b in zip(rows, t["rows"]))
-        ok = cols == t["columns"] and len(rows) == len(t["rows"]) and bad == 0
-        add(f"EVD-MIRROR-{i + 1:02d}", "evidence-data", "site/evidence-data.js:1", f"table '{t['title']}' mirrors its CSV",
-            f"{len(t['rows'])} rows, {len(t['columns'])} cols", f"{len(rows)} rows, {len(cols)} cols, {bad} differing rows",
+        bad = sum(
+            not isinstance(b, list)
+            or len(b) != len(cols)
+            or any(str(a[c]) != str(b[k]) for k, c in enumerate(cols))
+            for a, b in zip(rows, tab["rows"])
+        )
+        ok = (
+            cols == tab["columns"]
+            and cols == t["columns"]
+            and len(rows) == len(tab["rows"])
+            and t.get("row_count") == len(rows)
+            and bad == 0
+        )
+        add(f"EVD-MIRROR-{i + 1:02d}", "evidence-data", f"{tab_rel}:1", f"table '{t['title']}' mirrors its CSV",
+            f"{len(tab['rows'])} rows, {len(tab['columns'])} cols", f"{len(rows)} rows, {len(cols)} cols, {bad} differing rows",
             t["source"], "PASS" if ok else "FAIL")
 
     def csvrows(n):
         return list(csv.DictReader((DATA / n).open(newline="", encoding="utf-8")))
 
     w = csvrows("w26-seebody-census-claims.csv")
-    loc = "site/evidence-data.js:1 (W26 note)"
+    loc = "site/evidence-data/manifest.json:1 (W26 note)"
     eq("EVD-W26-189", "evidence-data", loc, "189 empty-mesh rows of the 2026-11-24 accepted run", 189, len(w), "w26-seebody-census-claims.csv")
     eq("EVD-W26-80-109", "evidence-data", loc, "80 now pass, 109 remain empty-mesh", "80/109",
        f"{sum(x['failed_check'] == 'pass' for x in w)}/{sum(x['failed_check'] == 'empty-mesh' for x in w)}", "w26-seebody-census-claims.csv failed_check")
@@ -614,27 +626,27 @@ def audit_evidence() -> None:
     eq("EVD-W26-rate", "evidence-data", loc, "accepted 2026-11-25 run: dev 1,247/1,381 (90.30%)", "1,247/1,381 (90.30%)",
        f"{p:,}/{t:,} ({pct(p, t)}%)", "fitness/reports/20261125T161156Z-c85026.json")
     sp = csvrows("stage11-subnode-population.csv")
-    eq("EVD-S11-rows", "evidence-data", "site/evidence-data.js:1 (stage-11 note)", "population rows (310 non-composite + 12 composite)", 322, len(sp),
+    eq("EVD-S11-rows", "evidence-data", "site/evidence-data/manifest.json:1 (stage-11 note)", "population rows (310 non-composite + 12 composite)", 322, len(sp),
        "stage11-subnode-population.csv")
-    eq("EVD-S11-pinnable", "evidence-data", "site/evidence-data.js:1 (stage-11 note)", "0 pinnable", 0,
+    eq("EVD-S11-pinnable", "evidence-data", "site/evidence-data/manifest.json:1 (stage-11 note)", "0 pinnable", 0,
        sum(int(x["uncovered_pinnable"]) for x in sp if x["uncovered_pinnable"]), "stage11-subnode-population.csv uncovered_pinnable")
-    eq("EVD-S11-310", "evidence-data", "site/evidence-data.js:1 (stage-12 note)", "310 non-composite fail-closed stores", 310,
+    eq("EVD-S11-310", "evidence-data", "site/evidence-data/manifest.json:1 (stage-12 note)", "310 non-composite fail-closed stores", 310,
        sum(x["classification"] == "no-composite-store" for x in sp), "stage11-subnode-population.csv classification")
     s12 = csvrows("stage12-noncomposite-claims.csv")
     sc3 = next(x for x in s12 if x["claim"] == "SC3-recovery-classes")
-    eq("EVD-S12-12", "evidence-data", "site/evidence-data.js:1 (stage-12 note)", "locator extension +12", "12 pass",
+    eq("EVD-S12-12", "evidence-data", "site/evidence-data/manifest.json:1 (stage-12 note)", "locator extension +12", "12 pass",
        re.search(r"(\d+) pass", sc3["rate"]).group(0), "stage12-noncomposite-claims.csv SC3")
     s13 = csvrows("stage13-elementspace-claims.csv")
     se9 = next(x for x in s13 if x["claim"] == "SE9")
-    eq("EVD-S13-128of131", "evidence-data", "site/evidence-data.js:1 (stage-13 note)", "no-pool: 128/131 zero facet records", "128/131",
+    eq("EVD-S13-128of131", "evidence-data", "site/evidence-data/manifest.json:1 (stage-13 note)", "no-pool: 128/131 zero facet records", "128/131",
        se9["rate"], "stage13-elementspace-claims.csv SE9")
     mw = csvrows("mixedwrite-reps-claims.csv")
     mw16 = next(x for x in mw if x["claim"].startswith("MW16"))
-    eq("EVD-MW16", "evidence-data", "site/evidence-data.js:1 (mixed-write note)", "MW16: 0 pinnable", "0 pinnable",
+    eq("EVD-MW16", "evidence-data", "site/evidence-data/manifest.json:1 (mixed-write note)", "MW16: 0 pinnable", "0 pinnable",
        re.search(r"0 pinnable", mw16["rate"]).group(0), "mixedwrite-reps-claims.csv MW16")
     # the notes' own rows: list-node sums
     r11 = collections.Counter(x["split"] for x in sp)
-    add("EVD-S11-split", "evidence-data", "site/evidence-data.js:1", "stage-11 population split (informational)", "-",
+    add("EVD-S11-split", "evidence-data", "site/evidence-data/manifest.json:1", "stage-11 population split (informational)", "-",
         dict(r11), "stage11-subnode-population.csv", "PASS", "no site figure; recorded for reproducibility")
 
 

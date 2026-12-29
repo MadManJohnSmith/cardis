@@ -8,6 +8,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 STYLE_CSS = REPO_ROOT / "site" / "style.css"
 VIEWER_CSS = REPO_ROOT / "site" / "viewer" / "viewer.css"
+HOME_JS = REPO_ROOT / "site" / "home.js"
 INDEX_EN = REPO_ROOT / "site" / "index.html"
 INDEX_ES = REPO_ROOT / "site" / "es" / "index.html"
 
@@ -30,9 +31,20 @@ def _contrast_ratio(c1: str, c2: str) -> float:
 
 
 def test_no_outline_none_in_site_stylesheets() -> None:
+    allowed_programmatic_focus = {
+        "main#main:focus",
+        '.doc-pane [tabindex="-1"]:focus',
+    }
     for path in (STYLE_CSS, VIEWER_CSS):
         css = path.read_text(encoding="utf-8")
-        assert not re.search(r"outline\s*:\s*(?:none|0)\b", css), f"outline: none found in {path}"
+        for m in re.finditer(r"([^{}\n]+)\{([^}]*outline\s*:\s*(?:none|0)\b[^}]*)\}", css):
+            selector = m.group(1).strip()
+            assert selector in allowed_programmatic_focus, (
+                f"unexpected outline: none on {selector!r} in {path}"
+            )
+            assert f"{selector}-visible" in css, (
+                f"programmatic focus reset {selector!r} missing paired :focus-visible rule in {path}"
+            )
 
 
 def test_global_focus_visible_covers_all_interactive_selectors() -> None:
@@ -110,7 +122,8 @@ def test_mobile_scroll_padding_bottom_and_float_cta_visibility() -> None:
 
 
 def test_home_pages_toggle_inert_on_float_cta() -> None:
-    for path in (INDEX_EN, INDEX_ES):
-        html = path.read_text(encoding="utf-8")
-        assert "cta.inert = away" in html, f"cta.inert toggle missing in {path}"
-        assert "document.activeElement === cta" in html, f"focus handoff missing in {path}"
+    js = HOME_JS.read_text(encoding="utf-8")
+    assert "cta.inert = away" in js, f"cta.inert toggle missing in {HOME_JS}"
+    assert "document.activeElement === cta" in js, f"focus handoff missing in {HOME_JS}"
+    assert '<script src="home.js"></script>' in INDEX_EN.read_text(encoding="utf-8")
+    assert '<script src="../home.js"></script>' in INDEX_ES.read_text(encoding="utf-8")

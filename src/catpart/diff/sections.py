@@ -75,7 +75,7 @@ def _document_name(data: bytes) -> dict:
         name = parse_document_name(data)
     except (TimeoutError, MemoryError):
         raise
-    except Exception as exc:  # noqa: BLE001 - a decoder failure is data
+    except Exception as exc:  # a decoder failure is data
         return _reason(f"identity block not decoded: {type(exc).__name__}")
     return {"status": "ok", "value": name}
 
@@ -103,7 +103,7 @@ def _container_records(data: bytes) -> dict:
         records = [record.to_json() for record in parse_container_table(data)]
     except (TimeoutError, MemoryError):
         raise
-    except Exception as exc:  # noqa: BLE001 - a malformed table is data
+    except Exception as exc:  # a malformed table is data
         return _reason(f"container table not decoded: {type(exc).__name__}")
     by_name: dict[str, list[dict]] = {}
     for record in records:
@@ -222,7 +222,7 @@ def _mesh_side(data: bytes) -> tuple[dict, list]:
         return _reason(f"mesh declined by the exporter: {exc.error_class}"), []
     except (TimeoutError, MemoryError):
         raise
-    except Exception as exc:  # noqa: BLE001 - a decoder failure is data
+    except Exception as exc:  # a decoder failure is data
         return _reason(f"mesh not decoded: {type(exc).__name__}"), []
     out: dict = {
         "status": "ok",
