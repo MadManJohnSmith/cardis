@@ -403,7 +403,7 @@ def _guard(errors: list[dict], section: str, decoder, default):
     """
     try:
         return decoder()
-    except Exception as exc:  # noqa: BLE001 - one broken section is data, not a crash
+    except Exception as exc:  # one broken section is data, not a crash
         errors.append(
             {
                 "section": section,
@@ -1080,7 +1080,7 @@ def _describe(data, *, path, mesh: bool, exact: bool) -> Description:
     }
     try:
         validate(document, load_schema("describe-v1"))
-    except Exception as exc:  # noqa: BLE001 - a contract breach is a classified failure
+    except Exception as exc:  # a contract breach is a classified failure
         raise DescribeError(
             "schema-validation-failed",
             f"{type(exc).__name__}: {exc}",
