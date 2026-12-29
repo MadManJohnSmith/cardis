@@ -12,7 +12,11 @@
 */
 
 import * as THREE from "./three.module.min.js";
-import init, { decode_export, decode_inspect, decode_product_structure } from "./pkg/port.js";
+import init, {
+  decode_export,
+  decode_part,
+  decode_product_structure,
+} from "./pkg/port.js";
 import { CHECK_EMPTY_MESH, MAX_DEGENERATE_TRIANGLES, qualityBadges, scoreExport } from "./gate.js";
 import {
   VIEW_NAMES,
@@ -2002,9 +2006,15 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
   let exportError = null;
   let inspectError = null;
   try {
-    decoded = decode_export(bytes);
-    summary = decoded.summary;
-    viewerState.curveCount = decoded.curves.length;
+    const part = decode_part(bytes);
+    decoded = part.export;
+    exportError = part.exportError;
+    doc = part.inspect;
+    inspectError = part.inspectError;
+    if (decoded) {
+      summary = decoded.summary;
+      viewerState.curveCount = decoded.curves.length;
+    }
   } catch (err) {
     exportError = err;
   }
@@ -2037,11 +2047,6 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
   setDisplayLabel(hasDisplay ? displayBlock.label : null);
   if (hasDisplay) {
     buildDisplayCarriers(displayPoints, displaySegments || new Uint32Array());
-  }
-  try {
-    doc = decode_inspect(bytes);
-  } catch (err) {
-    inspectError = err;
   }
 
   if (doc) {
