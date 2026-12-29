@@ -358,11 +358,25 @@ def test_refine_face_groups_still_merges_coplanar_planes_under_guard(
 # ---------------------------------------------------------------------------
 
 
-def test_post_build_vertex_distance_check_flags_corner_drift(monkeypatch) -> None:
+def test_post_build_vertex_distance_check_flags_face_distance_exceeded(
+    monkeypatch,
+) -> None:
+    # Case 1: Interior face vertex displaced 1.4e-3 mm off its emitted plane
+    # (genuine Rule 3 vertex-to-face violation).
     vertices, _triangles, groups, surfaces = _box(size=10.0)
-    # Perturb corner 0 by 1.4e-3 mm (within CORNER_REFIT_TOLERANCE_MM=2e-3,
-    # above Rule 3 MAX_VERTEX_DIST_MM=1e-3, mirroring SOP-6).
-    vertices[0] = (1.4e-3, 0.0, 0.0)
+    center_idx = len(vertices)
+    vertices.append((5.0, 5.0, 1.4e-3))
+    groups[0] = FaceGroup(
+        face_id=0,
+        component_id=0,
+        triangles=(
+            (0, 3, center_idx),
+            (3, 2, center_idx),
+            (2, 1, center_idx),
+            (1, 0, center_idx),
+        ),
+        provenance="record",
+    )
 
     monkeypatch.setattr(exact_solid, "POST_BUILD_VERTEX_DIST_CHECK", True)
     flagged = exact_solid.render_exact_solid_step(vertices, groups, surfaces)
@@ -372,12 +386,52 @@ def test_post_build_vertex_distance_check_flags_corner_drift(monkeypatch) -> Non
     assert flagged.metadata["refusal_kind"] == "mesh-fidelity"
     assert flagged.metadata["fallback_reason"] == "vertex-distance-exceeded"
     assert flagged.metadata["max_vertex_dist_mm"] == pytest.approx(1.4e-3, abs=1e-6)
-    assert flagged.metadata["vertex_dist_limit_mm"] == exact_solid.POST_BUILD_MAX_VERTEX_DIST_MM
+    assert flagged.metadata["worst_vertex_id"] == center_idx
+    assert flagged.metadata["worst_face_id"] == 0
+    assert (
+        flagged.metadata["vertex_dist_limit_mm"]
+        == exact_solid.POST_BUILD_MAX_VERTEX_DIST_MM
+    )
 
     monkeypatch.setattr(exact_solid, "POST_BUILD_VERTEX_DIST_CHECK", False)
     unflagged = exact_solid.render_exact_solid_step(vertices, groups, surfaces)
     assert unflagged.refusal is None
     assert unflagged.step_text
+
+    # Case 2: Corner vertex displaced 1.1e-3 mm from all three incident planes
+    # (within CORNER_REFIT_TOLERANCE_MM=2e-3 since sqrt(3)*1.1e-3 ~ 1.905e-3,
+    # but every incident face is > 1e-3 mm away).
+    c_vertices, _c_tris, c_groups, c_surfaces = _box(size=1000.0)
+    c_vertices[0] = (1.1e-3, 1.1e-3, 1.1e-3)
+    monkeypatch.setattr(exact_solid, "POST_BUILD_VERTEX_DIST_CHECK", True)
+    c_flagged = exact_solid.render_exact_solid_step(c_vertices, c_groups, c_surfaces)
+    assert c_flagged.refusal == "vertex-distance-exceeded"
+    assert c_flagged.metadata["max_vertex_dist_mm"] == pytest.approx(1.1e-3, abs=1e-6)
+    assert c_flagged.metadata["worst_vertex_id"] == 0
+
+
+def test_post_build_vertex_distance_check_preserves_adr0007_corner_shift(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(exact_solid, "POST_BUILD_VERTEX_DIST_CHECK", True)
+
+    # Reproduction 1: 1000 mm box with vertex 0 moved by (0.0014, 0, 0) mm.
+    # Vertex 0 still lies on the z=0 and y=0 emitted faces (distance 0.0 mm),
+    # and the 1.4e-3 mm corner shift is within ADR-0007's 2e-3 mm limit.
+    vertices_a, _tris_a, groups_a, surfaces_a = _box(size=1000.0)
+    vertices_a[0] = (0.0014, 0.0, 0.0)
+    export_a = exact_solid.render_exact_solid_step(vertices_a, groups_a, surfaces_a)
+    assert export_a.refusal is None
+    assert export_a.step_text
+
+    # Reproduction 2: 1000 mm box with vertex 0 moved by (0.0009, 0.0009, 0.0009) mm.
+    # Distance to each incident face is 0.0009 mm <= 1e-3 mm, while the
+    # Euclidean corner shift is sqrt(3)*0.0009 ~ 1.559e-3 mm <= 2e-3 mm.
+    vertices_b, _tris_b, groups_b, surfaces_b = _box(size=1000.0)
+    vertices_b[0] = (0.0009, 0.0009, 0.0009)
+    export_b = exact_solid.render_exact_solid_step(vertices_b, groups_b, surfaces_b)
+    assert export_b.refusal is None
+    assert export_b.step_text
 
 
 def test_post_build_vertex_distance_check_allows_clean_box(monkeypatch) -> None:

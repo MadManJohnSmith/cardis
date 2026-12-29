@@ -7216,37 +7216,47 @@ def _shell_max_vertex_distance(
     points: Sequence[Point],
     groups: Sequence[ShellFaceGroup],
     surfaces: Mapping[int, FaceSurface],
-    topology: ShellTopology,
 ) -> tuple[float, int | None, int | None]:
-    """Worst mesh-vertex distance (mm) against a built shell's emitted faces.
+    """Worst mesh-vertex distance (mm) to the nearest incident emitted face.
 
-    Checks both every face vertex's distance to its emitted face surface and
-    every refitted corner's displacement from its decoded mesh vertex.
+    Matches Rule 3's vertex-to-faces semantics (min distance over faces per
+    vertex, max over vertices) without counting refitted corner displacement,
+    which is governed separately by ``CORNER_REFIT_TOLERANCE_MM`` (ADR-0007).
     """
-    max_dist = 0.0
-    worst_vertex: int | None = None
-    worst_face: int | None = None
+    best_by_vertex: dict[int, tuple[float, int]] = {}
     for group in groups:
-        surface = surfaces.get(int(group.face_id))
+        face_id = int(group.face_id)
+        surface = surfaces.get(face_id)
         if surface is None:
             continue
+        span_seeded = (
+            BSPLINE_NEAREST_SPAN_SEEDS
+            and surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
+        )
         seen: set[int] = set()
         for triangle in group.triangles:
             for vertex_index in triangle:
                 if vertex_index in seen:
                     continue
                 seen.add(vertex_index)
-                dist = _surface_distance(points[vertex_index], surface)
-                if dist > max_dist:
-                    max_dist = dist
-                    worst_vertex = vertex_index
-                    worst_face = int(group.face_id)
-    for vertex_index, refitted in topology.positions.items():
-        shift = _norm(_sub(refitted, points[vertex_index]))
-        if shift > max_dist:
-            max_dist = shift
+                if span_seeded:
+                    signed, _gradient = _bspline_signed_distance_gradient(
+                        surface.params, points[vertex_index], span_seeds=True
+                    )
+                    dist = abs(signed)
+                else:
+                    dist = _surface_distance(points[vertex_index], surface)
+                previous = best_by_vertex.get(vertex_index)
+                if previous is None or dist < previous[0]:
+                    best_by_vertex[vertex_index] = (dist, face_id)
+    max_dist = 0.0
+    worst_vertex: int | None = None
+    worst_face: int | None = None
+    for vertex_index, (dist, face_id) in best_by_vertex.items():
+        if dist > max_dist:
+            max_dist = dist
             worst_vertex = vertex_index
-            worst_face = None
+            worst_face = face_id
     return max_dist, worst_vertex, worst_face
 
 
@@ -7383,7 +7393,7 @@ def _render_data(
         shell_refs = [_emit_shell(writer, outer_topology, store_circles)]
         if POST_BUILD_VERTEX_DIST_CHECK:
             max_dist, worst_vertex, worst_face = _shell_max_vertex_distance(
-                points, outer_groups, outer_surfaces, outer_topology
+                points, outer_groups, outer_surfaces
             )
             if max_dist > POST_BUILD_MAX_VERTEX_DIST_MM:
                 return _refused(
@@ -7414,7 +7424,7 @@ def _render_data(
             shell_refs.append(_emit_shell(writer, void_topology, store_circles))
             if POST_BUILD_VERTEX_DIST_CHECK:
                 max_dist, worst_vertex, worst_face = _shell_max_vertex_distance(
-                    points, void_groups, void_surfaces, void_topology
+                    points, void_groups, void_surfaces
                 )
                 if max_dist > POST_BUILD_MAX_VERTEX_DIST_MM:
                     return _refused(
