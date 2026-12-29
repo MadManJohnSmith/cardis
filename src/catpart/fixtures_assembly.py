@@ -1700,6 +1700,11 @@ def resolve_owned_assembly(
     }
 
 
+def _is_root_ref_name(name: str) -> bool:
+    """Return True if ``name`` has an exact ``main`` stem before ``.`` or ``:``."""
+    return name.split(".", 1)[0].split(":", 1)[0] == "main"
+
+
 def _bind_legacy_129b(
     instances: list[dict[str, Any]],
     records: list[dict[str, Any]],
@@ -1729,8 +1734,8 @@ def _bind_legacy_129b(
     elif n_rec == n_placed + 1:
         mode = "root_plus_sequential"
     elif n_rec == 2 and n_placed == 3 and instances and (
-        instances[-1]["instance_name"].startswith("main")
-        or instances[-1]["part_number"].startswith("main")
+        _is_root_ref_name(instances[-1]["instance_name"])
+        or _is_root_ref_name(instances[-1]["part_number"])
     ):
         mode = "sequential_1to1"
     else:
@@ -1793,7 +1798,7 @@ def _bind_position_layer(
 
     last = instances[-1]
     last_is_root_ref = last["has_position_attr"] and (
-        last["instance_name"].startswith("main") or last["part_number"].startswith("main")
+        _is_root_ref_name(last["instance_name"]) or _is_root_ref_name(last["part_number"])
     )
     explicit = [r for r in records if r["kind"] == "explicit"]
 
@@ -1889,8 +1894,8 @@ def _bind_framed_instances(
     if raw_recs:
         n_pos = sum(1 for inst in instances if inst["has_position_attr"])
         last_is_root_ref = bool(instances) and instances[-1]["has_position_attr"] and (
-            instances[-1]["instance_name"].startswith("main")
-            or instances[-1]["part_number"].startswith("main")
+            _is_root_ref_name(instances[-1]["instance_name"])
+            or _is_root_ref_name(instances[-1]["part_number"])
         )
         legacy_places = (
             len(raw_recs) == n_pos
