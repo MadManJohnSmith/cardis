@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import * as THREE from "../site/viewer/three.module.min.js";
+import {
+  SLIDER_MID,
+  applyDecodedCut,
+  buildClippingPlanes,
+  computePlaneParams,
+  createSectionState,
+  decodeSectionCut,
+  encodeSectionCut,
+  formatOffset,
+  offsetToSlider,
+  resetSectionState,
+  resolveAxisOffset,
+  sliderToOffset,
+} from "../site/viewer/section.js";
+
+test("default section state starts closed with X enabled at midpoint and Y/Z disabled", () => {
+  const s = createSectionState();
+  assert.equal(s.open, false);
+  assert.equal(s.showPlanes, true);
+  assert.equal(s.axes.x.enabled, true);
+  assert.equal(s.axes.y.enabled, false);
+  assert.equal(s.axes.z.enabled, false);
+  assert.equal(s.axes.x.flipped, false);
+  assert.equal(s.axes.x.slider, SLIDER_MID);
+  assert.deepEqual(buildClippingPlanes(s, { center: { x: 0, y: 0, z: 0 }, radius: 10 }, THREE), []);
+});
+
+test("slider <-> offset conversion round-trips across fit bounds", () => {
+  assert.equal(sliderToOffset(0, 10, 50), -40);
+  assert.equal(sliderToOffset(500, 10, 50), 10);
+  assert.equal(sliderToOffset(1000, 10, 50), 60);
+  assert.equal(offsetToSlider(-40, 10, 50), 0);
+  assert.equal(offsetToSlider(10, 10, 50), 500);
+  assert.equal(offsetToSlider(60, 10, 50), 1000);
+  assert.equal(offsetToSlider(999, 10, 50), 1000);
+  assert.equal(offsetToSlider(-999, 10, 50), 0);
+});
+
+test("flipping a plane reverses the visible half-space at the exact same coordinate", () => {
+  const fit = { center: { x: 0, y: 0, z: 0 }, radius: 100 };
+  const s = createSectionState();
+  s.open = true;
+  s.axes.x.offset = 14.5;
+  const [unflipped] = buildClippingPlanes(s, fit, THREE);
+  assert.ok(unflipped.distanceToPoint(new THREE.Vector3(10, 0, 0)) > 0);
+  assert.ok(unflipped.distanceToPoint(new THREE.Vector3(20, 0, 0)) < 0);
+  assert.equal(unflipped.distanceToPoint(new THREE.Vector3(14.5, 0, 0)), 0);
+
+  s.axes.x.flipped = true;
+  const [flipped] = buildClippingPlanes(s, fit, THREE);
+  assert.ok(flipped.distanceToPoint(new THREE.Vector3(10, 0, 0)) < 0);
+  assert.ok(flipped.distanceToPoint(new THREE.Vector3(20, 0, 0)) > 0);
+  assert.equal(flipped.distanceToPoint(new THREE.Vector3(14.5, 0, 0)), 0);
+});
+
+test("multi-axis planes clip simultaneously across X, Y, and Z", () => {
+  const fit = { center: { x: 0, y: 0, z: 0 }, radius: 50 };
+  const s = createSectionState();
+  s.open = true;
+  s.axes.x = { enabled: true, flipped: true, slider: 500, offset: 0 };
+  s.axes.y = { enabled: true, flipped: false, slider: 500, offset: 0 };
+  s.axes.z = { enabled: true, flipped: false, slider: 500, offset: 0 };
+
+  const planes = buildClippingPlanes(s, fit, THREE);
+  assert.equal(planes.length, 3);
+  const inside = new THREE.Vector3(5, -5, -5);
+  const outsideX = new THREE.Vector3(-5, -5, -5);
+  const outsideZ = new THREE.Vector3(5, -5, 5);
+  assert.equal(planes.every((p) => p.distanceToPoint(inside) >= 0), true);
+  assert.equal(planes.every((p) => p.distanceToPoint(outsideX) >= 0), false);
+  assert.equal(planes.every((p) => p.distanceToPoint(outsideZ) >= 0), false);
+});
+
+test("resetSectionState restores midpoint offsets, directions, and defaults while preserving open state", () => {
+  const s = createSectionState();
+  s.open = true;
+  s.axes.x = { enabled: true, flipped: true, slider: 720, offset: 22 };
+  s.axes.y = { enabled: true, flipped: true, slider: 200, offset: -30 };
+  s.axes.z = { enabled: true, flipped: false, slider: 810, offset: 31 };
+  resetSectionState(s);
+  assert.equal(s.open, true);
+  assert.deepEqual(s.axes.x, { enabled: true, flipped: false, slider: 500, offset: null });
+  assert.deepEqual(s.axes.y, { enabled: false, flipped: false, slider: 500, offset: null });
+  assert.deepEqual(s.axes.z, { enabled: false, flipped: false, slider: 500, offset: null });
+});
+
+test("URL encode/decode supports multi-axis flipped cuts and legacy single-plane cut=x:500", () => {
+  const s = createSectionState();
+  s.open = true;
+  assert.equal(encodeSectionCut(s), "x:500");
+
+  s.axes.x = { enabled: true, flipped: true, slider: 580, offset: null };
+  s.axes.z = { enabled: true, flipped: false, slider: 420, offset: null };
+  const encoded = encodeSectionCut(s);
+  assert.equal(encoded, "-x:580,z:420");
+
+  const restored = createSectionState();
+  assert.equal(applyDecodedCut(restored, decodeSectionCut(encoded)), true);
+  assert.equal(restored.open, true);
+  assert.equal(restored.axes.x.enabled, true);
+  assert.equal(restored.axes.x.flipped, true);
+  assert.equal(restored.axes.x.slider, 580);
+  assert.equal(restored.axes.y.enabled, false);
+  assert.equal(restored.axes.z.enabled, true);
+  assert.equal(restored.axes.z.flipped, false);
+  assert.equal(restored.axes.z.slider, 420);
+
+  // Legacy single-plane format
+  const legacy = createSectionState();
+  assert.equal(applyDecodedCut(legacy, decodeSectionCut("z:250")), true);
+  assert.equal(legacy.open, true);
+  assert.equal(legacy.axes.x.enabled, false);
+  assert.equal(legacy.axes.y.enabled, false);
+  assert.equal(legacy.axes.z.enabled, true);
+  assert.equal(legacy.axes.z.flipped, false);
+  assert.equal(legacy.axes.z.slider, 250);
+
+  // Invalid inputs return null
+  assert.equal(decodeSectionCut(""), null);
+  assert.equal(decodeSectionCut("w:500"), null);
+  assert.equal(decodeSectionCut("x:abc"), null);
+});
+
+test("computePlaneParams, resolveAxisOffset, and formatOffset handle edge values", () => {
+  assert.deepEqual(computePlaneParams("y", 12, false), { normal: [0, -1, 0], constant: 12, offset: 12 });
+  assert.deepEqual(computePlaneParams("y", 12, true), { normal: [0, 1, 0], constant: -12, offset: 12 });
+  assert.equal(resolveAxisOffset({ slider: 500, offset: 14.5 }, "x", { center: { x: 0 }, radius: 100 }), 14.5);
+  assert.equal(formatOffset(-0), "0.0");
+  assert.equal(formatOffset(14.5), "14.5");
+  assert.equal(formatOffset(-6.25), "-6.25");
+});
