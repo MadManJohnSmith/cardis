@@ -1,0 +1,302 @@
+"""Length-framed CATPrtCont B-rep mesh fallback tests (#1203).
+
+Verifies Requirement 2 and Requirement 5:
+- Older V5 parts without a nested tessellation store or standard E5 store
+  that store a closed solid in length-framed CATPrtCont records (both
+  ``by_id`` and ``by_position`` dialects, including surface wrappers) mesh
+  through ``framed_brep.decode`` and pass L2.
+- Summary provenance records ``framed-brep-body-meshed`` (distinct from
+  ``e5-planar-body-meshed`` and ``early-brep-body-meshed``) and validates
+  against ``export-summary-v1``.
+- Malformed or incomplete framed solids fail closed.
+- Python and Rust ``fidelity-cli`` produce identical JSON summaries and
+  PLY bytes.
+"""
+
+from __future__ import annotations
+
+import json
+import struct
+import subprocess
+from pathlib import Path
+
+from catpart.fitness.runner import L2_PASS, _score_export
+from catpart.geometry import build_export, e5_planar, early_brep, framed_brep
+from catpart.geometry.export import WARN_FRAMED_BREP_BODY_MESHED
+from catpart.schema import load_schema
+from catpart.schema.validate import validate
+
+import fixtures_gen as fg
+from test_e5_planar import _cube_part
+
+ROOT = Path(__file__).resolve().parents[1]
+
+#: E5 low-byte class -> length-framed 1-byte class.
+E5_TO_FRAMED = {
+    0x01: 0x60,  # CELL (LINK)
+    0x08: 0x61,  # SHELL (BODY)
+    0x00: 0x5F,  # FACE
+    0x09: 0x62,  # LOOP
+    0xFF: 0x5E,  # EDGE
+    0xBF: 0x24,  # CURVE
+    0xC0: 0x24,  # CURVE (planar edge curve)
+    0x0E: 0x06,  # PARAMETER
+    0x96: 0x18,  # LINE PCURVE
+    0xC8: 0x27,  # PLANE
+}
+
+
+def _fidelity_cli() -> Path | None:
+    for profile in ("debug", "release"):
+        candidate = ROOT / "port" / "target" / profile / "fidelity-cli"
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def _encode_signed(value: int) -> bytes:
+    """Inverse of ``framed_solid._signed``."""
+    neg = value < 0
+    size = -value - 1 if neg else value
+    if size < 64:
+        return bytes([(size << 2) | (3 if neg else 1)])
+    width = (size.bit_length() + 7) // 8 or 1
+    return bytes([(width << 2) | (2 if neg else 0)]) + size.to_bytes(width, "little")
+
+
+def _compact(value: int) -> bytes:
+    if value < 0x80:
+        return bytes([0x80 + value])
+    if value < 0x100:
+        return bytes([0x08, value])
+    if value < 0x10000:
+        return b"\x18" + struct.pack("<H", value)
+    return b"\x78" + struct.pack("<I", value)
+
+
+def _frame_record(token_bytes: bytes, cls: int, payload: bytes) -> bytes:
+    width = len(token_bytes)
+    assert 1 <= width <= 4
+    if len(payload) < 0x100:
+        header = bytes([0xB1 + width, 0x03, cls, len(payload)]) + token_bytes
+    else:
+        header = bytes([0xA4 + width, 0x03, cls]) + struct.pack("<I", len(payload)) + token_bytes
+    return header + payload
+
+
+def _framed_cube_part(*, by_position: bool = False, wrap_plane: bool = False) -> bytes:
+    """Encode ``test_e5_planar._cube_part()`` as length-framed CATPrtCont records."""
+    e5_records = e5_planar._record_index(_cube_part())
+    assert e5_records is not None
+
+    # Build ordered list of (rid, framed_cls, refs, framed_tail).
+    entries: list[tuple[int, int, list[int], bytes]] = []
+    next_id = max(e5_records) + 10
+    wrapped_plane_map: dict[int, int] = {}
+
+    for rid, (cls, payload) in e5_records.items():
+        refs, pos = e5_planar._references(payload)
+        tail = payload[pos:]
+        fcls = E5_TO_FRAMED[cls]
+
+        if cls == 0xC8:  # PLANE: E5 payload is 120 bytes (9d frame + 4d limits + 2d ones)
+            assert len(tail) == 120
+            if by_position:
+                # Compact plane: origin (24B) + 0x40 (no axes omitted) + 6d axes + 4d limits
+                framed_tail = tail[:24] + b"\x40" + tail[24:104]
+            else:
+                framed_tail = tail
+            if wrap_plane and not wrapped_plane_map:
+                wrapper_id = next_id
+                next_id += 1
+                wrapped_plane_map[rid] = wrapper_id
+                entries.append((rid, fcls, [], framed_tail))
+                entries.append((wrapper_id, 0x38, [rid], b""))
+                continue
+        elif cls == 0x96:  # LINE PCURVE: 64-byte or 48-byte E5 body -> 2-byte kind=0 + 48B
+            if len(tail) == 64:
+                u0, v0, _sent, du, dv, t0, t1, _one = struct.unpack("<8d", tail)
+                framed_tail = b"\x00\x00" + struct.pack("<6d", u0, v0, du, dv, t0, t1)
+            else:
+                assert len(tail) == 48
+                framed_tail = b"\x00\x00" + tail
+        elif cls == 0x0E:  # PARAMETER
+            # E5 tail is compact(count) or u32le(count) + 12*count bytes.
+            if tail[0] >= 0x80:
+                raw_entries = tail[1 : 1 + 12 * len(refs)]
+            else:
+                raw_entries = tail[4 : 4 + 12 * len(refs)]
+            if by_position:
+                framed_tail = raw_entries
+            else:
+                framed_tail = _compact(len(refs)) + raw_entries
+        elif cls == 0x09:  # LOOP
+            cnt_tok = e5_planar._reference_token(tail, 0)
+            assert cnt_tok is not None
+            edges = cnt_tok[0]
+            if by_position:
+                # 1-byte header (whole=+1 -> bit7=0) + 3*edges sense bits (all 1s) + 2-byte end
+                n_bits = 3 * edges
+                bit_bytes = ((8 + n_bits + 7) // 8) - 1
+                sense_val = (1 << n_bits) - 1
+                framed_tail = (
+                    _compact(edges)
+                    + b"\x00"
+                    + sense_val.to_bytes(bit_bytes, "little")
+                    + b"\x00\x00"
+                )
+            else:
+                # by_id: compact(edges) + <h(1) + <h*(3*edges)
+                senses = [1] * (3 * edges)
+                framed_tail = _compact(edges) + struct.pack(f"<{3 * edges + 1}h", 1, *senses)
+        elif cls == 0x08:  # SHELL
+            n = len(refs)
+            if by_position:
+                # low nibble 1 -> number=1; bits 4..4+n -> all 1s; + 2-byte end
+                total_bits = 4 + n
+                n_bytes = (total_bits + 7) // 8
+                val = 1 | (((1 << n) - 1) << 4)
+                framed_tail = val.to_bytes(n_bytes, "little") + b"\x00\x00"
+            else:
+                framed_tail = tail
+        elif cls == 0x00:  # FACE
+            framed_tail = b"\x01\x00"
+        elif cls == 0x01:  # CELL
+            framed_tail = b""
+        elif cls == 0xFF:  # EDGE
+            framed_tail = b"\x21"
+        else:
+            framed_tail = tail
+
+        entries.append((rid, fcls, list(refs), framed_tail))
+
+    # Rewrite plane references to point through the wrapper surface when testing wrappers.
+    if wrapped_plane_map:
+        rewritten = []
+        for rid, fcls, refs, framed_tail in entries:
+            if fcls == 0x5F and refs and refs[0] in wrapped_plane_map:
+                refs = [wrapped_plane_map[refs[0]], *refs[1:]]
+            elif fcls == 0x18 and refs and refs[0] in wrapped_plane_map:
+                refs = [wrapped_plane_map[refs[0]], *refs[1:]]
+            elif fcls == 0x62 and len(refs) % 2 == 1 and refs[-1] in wrapped_plane_map:
+                refs = [*refs[:-1], wrapped_plane_map[refs[-1]]]
+            rewritten.append((rid, fcls, refs, framed_tail))
+        entries = rewritten
+
+    # Also ensure every vertex ID referenced by edges exists as a dummy record
+    # in by_position mode so relative steps resolve cleanly.
+    if by_position:
+        known = {rid for rid, *_ in entries}
+        needed = {r for _, _, refs, _ in entries for r in refs} - known
+        for vid in sorted(needed):
+            entries.append((vid, 0x15, [], b""))
+
+    # Assign positions 1..N for by_position mode.
+    pos_of = {rid: idx + 1 for idx, (rid, *_rest) in enumerate(entries)}
+    stream = bytearray()
+    prev_pos = 0
+    for rid, fcls, refs, framed_tail in entries:
+        if by_position:
+            place = pos_of[rid]
+            step = place - prev_pos
+            prev_pos = place
+            token_bytes = _encode_signed(step)
+            if fcls in (0x15, 0x27):
+                ref_bytes = b""
+            elif fcls == 0x5E:
+                ref_bytes = b"".join(_encode_signed(place - pos_of[r]) for r in refs)
+            elif fcls == 0x18:
+                assert len(refs) == 1
+                ref_bytes = _encode_signed(place - pos_of[refs[0]])
+            else:
+                ref_bytes = _compact(len(refs)) + b"".join(
+                    _encode_signed(place - pos_of[r]) for r in refs
+                )
+            payload = ref_bytes + framed_tail
+        else:
+            width = max(1, (rid.bit_length() + 7) // 8)
+            token_bytes = rid.to_bytes(width, "little")
+            payload = _compact(len(refs)) + b"".join(_compact(r) for r in refs) + framed_tail
+        stream.extend(_frame_record(token_bytes, fcls, payload))
+
+    return fg.build_catpart(
+        header_dword=0x0000_0100,
+        payload=fg.storage_property_block(b"CATPrtCont", b"CATContainer")
+        + b"\x00" * 64
+        + bytes(stream),
+        pad_before_table=0x600,
+    )
+
+
+def _run_rust_export(cli: Path, part: Path, ply_out: Path) -> tuple[dict, bytes]:
+    proc = subprocess.run(
+        [str(cli), "export", str(part), str(ply_out)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return json.loads(proc.stdout), ply_out.read_bytes()
+
+
+def test_framed_brep_by_id_meshes_and_matches_rust(tmp_path: Path):
+    raw = _framed_cube_part(by_position=False)
+    assert e5_planar.decode(raw) is None
+    assert early_brep.decode(raw) is None
+    assert framed_brep.decode(raw) is not None
+
+    part = tmp_path / "framed_by_id.CATPart"
+    part.write_bytes(raw)
+    py_ply = tmp_path / "py.ply"
+    summary = build_export(part, py_ply)
+    validate(summary, load_schema("export-summary-v1"))
+
+    assert _score_export(summary)["status"] == L2_PASS
+    assert (summary["vertex_count"], summary["triangle_count"]) == (8, 12)
+    assert summary["mesh"]["closed"] and summary["mesh"]["oriented"]
+    warning_classes = [w["class"] for w in summary["warnings"]]
+    assert WARN_FRAMED_BREP_BODY_MESHED in warning_classes
+    assert "e5-planar-body-meshed" not in warning_classes
+    assert "early-brep-body-meshed" not in warning_classes
+
+    cli = _fidelity_cli()
+    if cli is not None:
+        rs_summary, rs_ply = _run_rust_export(cli, part, tmp_path / "rs.ply")
+        assert rs_summary == summary
+        assert rs_ply == py_ply.read_bytes()
+
+
+def test_framed_brep_by_position_with_wrapper_meshes_and_matches_rust(tmp_path: Path):
+    raw = _framed_cube_part(by_position=True, wrap_plane=True)
+    assert e5_planar.decode(raw) is None
+    assert early_brep.decode(raw) is None
+    assert framed_brep.decode(raw) is not None
+
+    part = tmp_path / "framed_by_pos.CATPart"
+    part.write_bytes(raw)
+    py_ply = tmp_path / "py.ply"
+    summary = build_export(part, py_ply)
+    validate(summary, load_schema("export-summary-v1"))
+
+    assert _score_export(summary)["status"] == L2_PASS
+    assert (summary["vertex_count"], summary["triangle_count"]) == (8, 12)
+    assert summary["mesh"]["closed"] and summary["mesh"]["oriented"]
+    warning_classes = [w["class"] for w in summary["warnings"]]
+    assert WARN_FRAMED_BREP_BODY_MESHED in warning_classes
+
+    cli = _fidelity_cli()
+    if cli is not None:
+        rs_summary, rs_ply = _run_rust_export(cli, part, tmp_path / "rs.ply")
+        assert rs_summary == summary
+        assert rs_ply == py_ply.read_bytes()
+
+
+def test_framed_brep_malformed_fails_closed():
+    raw = _framed_cube_part(by_position=False)
+    # Truncate mid-stream so the shell cannot close.
+    assert framed_brep.decode(raw[: len(raw) // 2]) is None
+    # Wrapper cycle fails closed in adapt_records.
+    cyclic = {
+        1: (0xD4, framed_brep._named([2])),
+        2: (0xD4, framed_brep._named([1])),
+    }
+    assert framed_brep._resolve_surface(cyclic, 1) is None
