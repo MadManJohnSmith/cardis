@@ -165,11 +165,19 @@ const assemblyUI = new AssemblyUI({
   switcherContainer: els.assemblySwitcherContainer,
   toolbarContainer: els.explodedToolbar,
   scene: assemblyScene,
-
+  onExplodeChange: () => {
+    requestRender();
+  },
   onSelectInstance: (rec) => {
     if (rec && rec.instance_name) {
       assemblyScene.frameInstance(rec.instance_name, orbit);
     }
+  },
+  onToggleVisibility: () => {
+    requestRender();
+  },
+  onIsolateInstance: () => {
+    requestRender();
   },
 
   onSwitchProduct: async (cand) => {
