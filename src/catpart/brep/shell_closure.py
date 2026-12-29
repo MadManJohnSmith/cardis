@@ -994,11 +994,11 @@ def _extract_open_loops(triangles: Sequence[Triangle]) -> list[list[int]]:
     directed: set[tuple[int, int]] = set()
     for a, b, c in triangles:
         for start, end in ((a, b), (b, c), (c, a)):
-            uses[_edge(start, end)] += 1
+            uses[edge_key(start, end)] += 1
             directed.add((start, end))
     neighbours: dict[int, list[int]] = defaultdict(list)
     for start, end in sorted(directed):
-        if uses[_edge(start, end)] == 1:
+        if uses[edge_key(start, end)] == 1:
             neighbours[start].append(end)
             neighbours[end].append(start)
     loops: list[list[int]] = []
