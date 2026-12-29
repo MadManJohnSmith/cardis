@@ -720,6 +720,63 @@ def _sanitized_step_name(part_id: str, index: int) -> str:
     return f"{index:06d}-{cleaned or 'part'}"
 
 
+def _should_try_stored_solid_fallback(export: Any, metric: dict[str, Any]) -> bool:
+    """Whether a failed validation should retry via stored/framed solids."""
+    if metric.get("ok"):
+        return False
+    metadata = getattr(export, "metadata", None)
+    if isinstance(metadata, dict) and metadata.get("road") in (
+        "stored_solids",
+        "framed_solids",
+    ):
+        return False
+    if metric.get("rule1_ok") is False:
+        return False
+    refusal = str(metric.get("refusal") or "")
+    if refusal.startswith("rule2/3 skipped:"):
+        return False
+    return bool(
+        metric.get("rule2_ok") is False
+        or metric.get("rule3_ok") is False
+        or refusal.startswith("worker:")
+    )
+
+
+def _run_validation(
+    export: Any,
+    validator: Any,
+    validate_module: Any,
+    delegate: bool,
+    step_path: Path,
+    vertices: list[list[float]] | None,
+    triangles: list[list[int]] | None,
+    mesh_volume: float | None,
+    chord_tol: float,
+    *,
+    allow_missing_rule3: bool,
+) -> dict[str, Any]:
+    if delegate:
+        return _delegate_metric(
+            validate_module,
+            validator,
+            step_path,
+            vertices,
+            triangles,
+            mesh_volume,
+            chord_tol,
+            allow_missing_rule3=allow_missing_rule3,
+        )
+    return _fallback_metric(
+        export,
+        validator,
+        step_path,
+        vertices,
+        triangles,
+        mesh_volume,
+        allow_missing_rule3=allow_missing_rule3,
+    )
+
+
 def _process_part(
     item: dict[str, Any],
     index: int,
@@ -730,6 +787,7 @@ def _process_part(
     corpus_root: Path,
     tmp_root: Path,
     part_timeout_s: float | None = None,
+    fallback_emitter: Callable[[Path], Any] | None = None,
 ) -> dict[str, Any]:
     """Run emitter + metric for one part; never raises."""
     row = _empty_row(item)
@@ -794,30 +852,94 @@ def _process_part(
     )
 
     try:
-        if delegate:
-            metric = _delegate_metric(
-                validate_module,
-                validator,
-                step_path,
-                vertices,
-                triangles,
-                mesh_volume,
-                chord_tol,
-                allow_missing_rule3=allow_missing_rule3,
-            )
-        else:
-            metric = _fallback_metric(
-                export,
-                validator,
-                step_path,
-                vertices,
-                triangles,
-                mesh_volume,
-                allow_missing_rule3=allow_missing_rule3,
-            )
+        metric = _run_validation(
+            export,
+            validator,
+            validate_module,
+            delegate,
+            step_path,
+            vertices,
+            triangles,
+            mesh_volume,
+            chord_tol,
+            allow_missing_rule3=allow_missing_rule3,
+        )
     except Exception as exc:  # noqa: BLE001 - metric machinery isolation
         row["refusal"] = f"validator: {type(exc).__name__}: {exc}"
         return row
+
+    if fallback_emitter is not None and _should_try_stored_solid_fallback(export, metric):
+        fb_started = time.perf_counter()
+        try:
+            with _wall_clock_cap(part_timeout_s):
+                fb_result = fallback_emitter(corpus_root / item["rel_path"])
+            fb_emit_ms = (time.perf_counter() - fb_started) * 1000.0
+            fb_export, fb_vertices, fb_triangles = _split_emitter_result(fb_result)
+        except (PartTimeout, Exception):  # noqa: BLE001 - keep primary failure
+            fb_export = None
+            fb_vertices = None
+            fb_triangles = None
+            fb_emit_ms = 0.0
+            fb_result = None
+        if (
+            fb_export is not None
+            and getattr(fb_export, "refusal", None) is None
+            and str(getattr(fb_export, "step_text", ""))
+        ):
+            try:
+                fb_step_text = str(getattr(fb_export, "step_text", ""))
+                fb_step_path = (
+                    tmp_root
+                    / f"{_sanitized_step_name(item['part_id'], index)}-fallback.stp"
+                )
+                fb_step_path.write_text(fb_step_text, encoding="utf-8")
+                fb_verts = fb_vertices if fb_vertices is not None else vertices
+                fb_tris = fb_triangles if fb_triangles is not None else triangles
+                fb_mesh_volume = (
+                    _signed_mesh_volume_mm3(fb_verts, fb_tris)
+                    if fb_verts is not None and fb_tris is not None
+                    else mesh_volume
+                )
+                fb_declared_tol = _json_num(
+                    getattr(fb_export, "chord_vol_tol_rel", None)
+                )
+                fb_chord_tol = (
+                    fb_declared_tol
+                    if fb_declared_tol and fb_declared_tol > 0.0
+                    else 1e-4
+                )
+                fb_allow_missing_rule3 = (
+                    not isinstance(fb_result, tuple)
+                    and fb_verts is None
+                    and fb_tris is None
+                )
+                fb_metric = _run_validation(
+                    fb_export,
+                    validator,
+                    validate_module,
+                    delegate,
+                    fb_step_path,
+                    fb_verts,
+                    fb_tris,
+                    fb_mesh_volume,
+                    fb_chord_tol,
+                    allow_missing_rule3=fb_allow_missing_rule3,
+                )
+            except Exception:  # noqa: BLE001 - keep primary failure
+                fb_metric = None
+            if fb_metric is not None and fb_metric.get("ok"):
+                primary_validate_ms = _json_num(metric.get("validate_ms")) or 0.0
+                fb_validate_ms = _json_num(fb_metric.get("validate_ms")) or 0.0
+                fb_metric = {
+                    **fb_metric,
+                    "validate_ms": primary_validate_ms + fb_validate_ms,
+                }
+                fb_faces = list(getattr(fb_export, "faces", ()) or [])
+                row["n_faces"] = len(fb_faces)
+                row["by_surface"], row["by_provenance"] = _counts_from_faces(fb_faces)
+                row["mesh_volume_mm3"] = _json_num(fb_mesh_volume)
+                row["emit_ms"] = round((row["emit_ms"] or 0.0) + fb_emit_ms, 3)
+                metric = fb_metric
 
     row["status"] = "exact_ok" if metric["ok"] else "validation_failed"
     # mesh_volume_mm3 keeps the runner-side signed value (what the
@@ -940,6 +1062,7 @@ class CorpusRunConfig:
     part_timeout_s: float | None = 300.0
     emitter_spec: str | None = None
     emitter: Callable[[Path], Any] | None = None
+    fallback_emitter: Callable[[Path], Any] | None = None
     validator_factory: Callable[[], Any] | None = None
     validate_module: Any = _UNSET
     progress: bool = True
@@ -976,6 +1099,11 @@ def run_corpus(cfg: CorpusRunConfig) -> dict[str, Any]:
     pending = [item for item in slice_rows if item["part_id"] not in done_ids]
 
     emitter = cfg.emitter or _resolve_emitter(cfg.emitter_spec)
+    fallback_emitter = (
+        cfg.fallback_emitter
+        if cfg.fallback_emitter is not None
+        else getattr(emitter, "stored_solid_fallback", None)
+    )
     validate_module, delegate = _resolve_validate_mode(cfg.validate_module)
     if cfg.validator_factory is not None:
         validator_factory = cfg.validator_factory
@@ -1001,6 +1129,7 @@ def run_corpus(cfg: CorpusRunConfig) -> dict[str, Any]:
                             cfg.corpus_root,
                             tmp_root,
                             cfg.part_timeout_s,
+                            fallback_emitter=fallback_emitter,
                         )
                         out.write(json.dumps(row) + "\n")
                         out.flush()

@@ -51,6 +51,7 @@
           classified error, never a blank screen.</span>
           <span class="drop-compact-label">Load another .CATPart — click or drop here.</span>
         </span>
+        <span id="drop-compact-prompt" class="drop-compact-prompt" hidden></span>
       </button>
       <div class="samples">
         <span class="dim">No CATIA file at hand?</span>
@@ -77,6 +78,18 @@
       <div id="scene-wrap" class="scene-wrap">
         <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="3D view of the opened file" aria-describedby="scene-hint" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + = -"></canvas>
         <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="3D orientation view cube" title="Click a face to snap view"></div>
+        <div id="scene-loader" class="scene-loader" role="status" aria-live="polite" hidden>
+          <div class="scene-loader-card">
+            <div id="scene-loader-title" class="scene-loader-title">Loading S42 submarine mesh preview…</div>
+            <div id="scene-loader-bar" class="scene-loader-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div id="scene-loader-fill" class="scene-loader-fill"></div>
+            </div>
+            <div class="scene-loader-meta">
+              <span id="scene-loader-count" class="scene-loader-count">0 / 756 parts</span>
+              <span id="scene-loader-pct" class="scene-loader-pct">0%</span>
+            </div>
+          </div>
+        </div>
       </div>
       <div id="display-label" class="display-label" hidden>
         <span id="display-label-text" class="display-label-text"></span>
@@ -212,10 +225,24 @@
         <p class="dim">Mouse: drag to orbit, right-drag / middle-drag / Shift+drag to pan, wheel to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.</p>
       </div>
       <div id="error-panel" class="error-panel" role="alert" hidden>
-        <div class="error-title">Decode failed — <code id="error-class"></code></div>
+        <div class="error-header">
+          <div class="error-title">
+            <svg class="error-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            <span>Decode failed</span>
+          </div>
+          <code id="error-class" class="error-badge"></code>
+        </div>
         <p id="error-detail" class="error-detail"></p>
         <p id="error-next" class="error-next"></p>
-        <p class="error-report"><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></p>
+        <div class="error-actions">
+          <button id="error-add-missing" type="button" class="error-btn error-btn-primary" hidden>Add missing parts</button>
+          <button id="error-try-another" type="button" class="error-btn">Try another file</button>
+          <button id="error-load-sample" type="button" class="error-btn" disabled>Load sample</button>
+        </div>
+        <div class="error-links">
+          <p class="error-report"><a id="error-report-link" href="https://github.com/MadManJohnSmith/cardis/issues/new" target="_blank" rel="noopener noreferrer">Report a problem (pre-filled diagnostics)</a> <span class="error-privacy-note">No local filenames included</span></p>
+          <a class="error-docs-link" href="../docs.html#format/README">Supported CATIA V5 versions</a>
+        </div>
       </div>
       <dialog id="snapshot-dialog" class="snapshot-dialog" aria-labelledby="snapshot-dialog-title">
         <div class="snapshot-head">
@@ -292,6 +319,8 @@
         <p class="lede">Parts and sub-assemblies in this product, with placement status for each instance.</p>
         <details class="tech-details"><summary>Technical details</summary><p class="dim">Hierarchical instance tree &amp; classification (spec §3.2, §6.2).</p></details>
         <div id="assembly-summary-bar" class="assembly-summary-bar"></div>
+        <div id="assembly-missing-banner" class="missing-parts-banner" hidden></div>
+        <input type="file" id="assembly-folder-input" accept=".CATPart,.catpart,.CATProduct,.catproduct" webkitdirectory directory multiple hidden>
         <div id="assembly-actions" class="assembly-actions" role="toolbar" aria-label="Assembly bulk actions">
           <div class="assembly-actions-row assembly-actions-vis">
             <button id="assembly-show-all" class="assembly-action-btn" type="button" disabled>Show All</button>
