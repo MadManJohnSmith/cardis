@@ -76,7 +76,7 @@
       <canvas id="scene" class="scene" width="640" height="420" role="img" aria-label="3D view of the opened file"></canvas>
       <div id="display-label" class="display-label" hidden>
         <span id="display-label-text" class="display-label-text"></span>
-        <span class="display-label-note">decoded carriers — not a surface render</span>
+        <span class="display-label-note">points and curves only — no 3D surface</span>
       </div>
       <div id="quality-badge" class="quality-badge" role="status" hidden></div>
       <div id="status" class="statusline dim" role="status" aria-live="polite">loading the decoder…</div>
@@ -139,10 +139,10 @@
       <!-- Assembly Mode Panels (Phase 6 Spec §6.1 & §6.2) -->
       <section id="assembly-panel" class="panel" hidden>
         <div class="panel-head-row">
-          <h2>Assembly Structure</h2>
+          <h2>Assembly structure</h2>
           <div id="assembly-switcher-container"></div>
         </div>
-        <p class="lede">Hierarchical instance tree &amp; classification (spec §3.2, §6.2).</p>
+        <p class="lede">Parts and sub-assemblies in this product.</p>
         <div id="assembly-summary-bar" class="assembly-summary-bar"></div>
         <div class="assembly-search">
           <input type="search" id="assembly-search" placeholder="Find a part by name" aria-label="Find a part by name" autocomplete="off">
@@ -154,28 +154,24 @@
       </section>
 
       <section id="inspector-panel" class="panel" hidden>
-        <details class="fold" open><summary><h2>Instance Inspector</h2></summary>
-        <p class="lede">Spatial coordinates &amp; binding parameters (spec §6.3).</p>
+        <details class="fold" open><summary><h2>Instance inspector</h2></summary>
+        <p class="lede">Position, orientation, and placement status of the selected part.</p>
         <div id="instance-inspector" class="inspector-card">
-          <p class="dim">Select an instance to view transform and pairing details.</p>
+          <p class="dim">Select a part in the tree to view its position and orientation.</p>
         </div>
       </details>
       </section>
 
       <!-- Part Mode Panels (Phase 5 Preserved) -->
       <section id="gate-panel" class="panel">
-        <details class="fold" open><summary><h2>Sanity gate</h2></summary>
-        <p class="lede">The in-browser gate mirrors <code>_score_export</code> exactly —
-        same check order, same constants (spec §3.4).</p>
+        <details class="fold" open><summary><h2>Mesh check</h2></summary>
+        <p class="lede">Checks that the decoded mesh is valid and ready to inspect.</p>
         <div id="gate" class="gate"><p class="dim">no file loaded</p></div>
       </details>
       </section>
       <section id="feature-panel" class="panel" hidden>
-        <details class="fold" open><summary><h2>Feature / Spec Tree</h2></summary>
-        <p class="lede">The part's parametric records — named from the
-        writer's length-framed feature-type names. A name census, never
-        geometry. Click a feature row to highlight it and see where its
-        records live in the file.</p>
+        <details class="fold" open><summary><h2>Feature tree</h2></summary>
+        <p class="lede">Parametric feature names found in this part (a name list, not 3D geometry). Click a row to see its count and details.</p>
         <div id="feature-tree" class="feature-tree"></div>
         <div id="feature-detail" class="feature-detail" hidden></div>
       </details>
@@ -189,8 +185,8 @@
       </details>
       </section>
       <section id="meta-panel" class="panel">
-        <details class="fold" open><summary><h2>Metadata</h2></summary>
-        <p class="lede">The schema-v1 inspect document (spec §2.3).</p>
+        <details class="fold" open><summary><h2>File details</h2></summary>
+        <p class="lede">Basic properties read from the opened CATIA file.</p>
         <div id="meta" class="meta"><p class="dim">no file loaded</p></div>
       </details>
       </section>
