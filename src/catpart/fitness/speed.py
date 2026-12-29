@@ -32,8 +32,8 @@ invariants) plus the port binary's bytes — any change to the gate
 semantics or the decoder invalidates every entry at once. Cache hits
 still pay the digest hash (it is the lookup key) but skip both seams.
 The cache file lives wherever the caller points ``--cache`` (the sweep
-defaults it to a run-scoped temp path): it is a scratch artifact, never
-a committed one.
+defaults it to a user-private cache path): it is a scratch artifact,
+never a committed one.
 
 The sweep streams file by file: one file in flight, its CSV row
 written and flushed before the next file is touched, aggregates-only
@@ -51,10 +51,12 @@ engines disagree on at least one row.
 from __future__ import annotations
 
 import csv
+import errno
 import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -353,6 +355,94 @@ def engine_seams(engine: str, port_bin: Path | None = None):
 # --- the incremental cache -------------------------------------------------
 
 
+def _verify_private_cache_dir(directory: Path) -> None:
+    """Verify an existing cache directory is a real directory owned by the
+    current user (on POSIX) and not a symlink."""
+    if directory.is_symlink():
+        raise OSError(errno.ELOOP, "refusing to use symlinked cache directory", str(directory))
+    st = os.lstat(directory)
+    if stat.S_ISLNK(st.st_mode):
+        raise OSError(errno.ELOOP, "refusing to use symlinked cache directory", str(directory))
+    if not stat.S_ISDIR(st.st_mode):
+        raise NotADirectoryError(f"cache parent is not a directory: {directory}")
+    if hasattr(os, "geteuid") and st.st_uid != os.geteuid():
+        raise PermissionError(
+            f"cache directory {directory} is owned by uid {st.st_uid}, expected {os.geteuid()}"
+        )
+
+
+def _ensure_private_cache_dir(directory: Path) -> None:
+    """Create ``directory`` with mode ``0o700`` if absent and verify it is a
+    non-symlink directory owned by the current user on POSIX."""
+    if directory.is_symlink():
+        raise OSError(errno.ELOOP, "refusing to use symlinked cache directory", str(directory))
+    existed = directory.exists()
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _verify_private_cache_dir(directory)
+    if not existed and os.name == "posix":
+        os.chmod(directory, 0o700)
+
+
+def default_cache_dir() -> Path:
+    """Resolve a user-private directory for the fitness sweep cache.
+
+    Prefers ``$XDG_CACHE_HOME/catpart-fitness`` when ``XDG_CACHE_HOME`` is
+    set, then ``~/.cache/catpart-fitness``. If neither location is writable
+    and user-private, falls back to a private ``0o700`` directory created
+    with :func:`tempfile.mkdtemp`.
+    """
+    candidates: list[Path] = []
+    xdg_cache_home = os.environ.get("XDG_CACHE_HOME", "").strip()
+    if xdg_cache_home:
+        candidates.append(Path(xdg_cache_home) / "catpart-fitness")
+    try:
+        home_cache = Path.home() / ".cache" / "catpart-fitness"
+    except RuntimeError:
+        home_cache = None
+    if home_cache is not None and home_cache not in candidates:
+        candidates.append(home_cache)
+    for candidate in candidates:
+        try:
+            _ensure_private_cache_dir(candidate)
+            if os.access(candidate, os.W_OK | os.X_OK):
+                return candidate
+        except OSError:
+            continue
+    fallback = Path(tempfile.mkdtemp(prefix="catpart-fitness-cache-"))
+    if os.name == "posix":
+        os.chmod(fallback, 0o700)
+    return fallback
+
+
+def _open_cache_file(path: Path, *, write: bool):
+    """Open ``path`` for reading or appending without following symlinks.
+
+    Uses ``os.open`` with ``O_NOFOLLOW`` (when available) and mode ``0o600``
+    on create, plus a ``Path.is_symlink()`` guard for platforms without
+    ``O_NOFOLLOW``.
+    """
+    if path.is_symlink():
+        raise OSError(errno.ELOOP, "refusing to follow symlinked cache file", str(path))
+    flags = (os.O_WRONLY | os.O_CREAT | os.O_APPEND) if write else os.O_RDONLY
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    if hasattr(os, "O_CLOEXEC"):
+        flags |= os.O_CLOEXEC
+    fd = os.open(path, flags, 0o600) if write else os.open(path, flags)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise OSError(f"cache path is not a regular file: {path}")
+        if hasattr(os, "geteuid") and st.st_uid != os.geteuid():
+            raise PermissionError(
+                f"cache file {path} is owned by uid {st.st_uid}, expected {os.geteuid()}"
+            )
+    except BaseException:
+        os.close(fd)
+        raise
+    return os.fdopen(fd, "a" if write else "r", encoding="utf-8")
+
+
 class CodeCache:
     """Append-only JSONL cache keyed by ``(file_sha256, code_digest)``.
 
@@ -368,8 +458,14 @@ class CodeCache:
         self.hits = 0
         self.misses = 0
         self._entries: dict[tuple[str, str], dict] = {}
-        if path is not None and path.is_file():
-            with path.open("r", encoding="utf-8") as fh:
+        if path is not None:
+            if path.parent.is_symlink() or path.parent.exists():
+                _verify_private_cache_dir(path.parent)
+            try:
+                fh = _open_cache_file(path, write=False)
+            except FileNotFoundError:
+                return
+            with fh:
                 for line in fh:
                     line = line.strip()
                     if not line:
@@ -395,8 +491,8 @@ class CodeCache:
         self._entries[(sha256, self.digest)] = entry
         if self.path is None:
             return
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a", encoding="utf-8") as fh:
+        _ensure_private_cache_dir(self.path.parent)
+        with _open_cache_file(self.path, write=True) as fh:
             fh.write(json.dumps(entry, separators=(",", ":")) + "\n")
 
 
@@ -680,7 +776,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     port_bin = None if engine == ENGINE_PYTHON else resolve_port_binary()
     cache_path = Path(cache_raw) if cache_raw else (
-        Path(tempfile.gettempdir()) / "catpart-fitness-cache" / f"{port_bin.name if port_bin else 'python'}.jsonl"
+        default_cache_dir() / f"{port_bin.name if port_bin else 'python'}.jsonl"
     )
     started = time.monotonic()
     summary = run_sweep(
