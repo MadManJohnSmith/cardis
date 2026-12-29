@@ -922,3 +922,170 @@ def test_runner_serializes_the_applied_curved_volume_tolerance(tmp_path):
     )
     row = _read_rows(cfg.out_jsonl)[0]
     assert row["volume_tol_rel"] == 1e-3
+
+
+def test_validation_fallback_recovers_rule2_rule3_and_worker_timeout(tmp_path):
+    """Rule 2, Rule 3, and worker-timeout failures fall back to stored/framed solids
+    while keeping original mesh inputs for Rule 3."""
+    module = _load_runner()
+    cfg, _ = _write_mini_corpus(tmp_path, ["r2_part", "r3_part", "wt_part"])
+
+    orig_vertices = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    orig_triangles = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]]
+
+    def _step(marker):
+        return (
+            f"ISO-10303-21;\n/* {marker} */\nHEADER;\nENDSEC;\nDATA;\n"
+            "#1 = ADVANCED_FACE('face[0] fitted rms=0 max=0',(#10),#20,.T.);\n"
+            "#10 = FACE_OUTER_BOUND('',#30,.T.);\n"
+            "#20 = PLANE('',#40);\n"
+            "#30 = EDGE_LOOP('',());\n"
+            "#40 = AXIS2_PLACEMENT_3D('',#41,#42,#43);\n"
+            "#41 = CARTESIAN_POINT('',(0.,0.,0.));\n"
+            "#42 = DIRECTION('',(0.,0.,1.));\n"
+            "#43 = DIRECTION('',(1.,0.,0.));\n"
+            "ENDSEC;\nEND-ISO-10303-21;\n"
+        )
+
+    def primary_emitter(path):
+        return (
+            _FakeExport(step_text=_step(f"primary:{path.stem}"), faces=(_FakeFace(),)),
+            orig_vertices,
+            orig_triangles,
+        )
+
+    fallback_calls = []
+
+    def fallback_emitter(path):
+        fallback_calls.append(path.stem)
+        export = _FakeExport(
+            step_text=_step(f"fallback:{path.stem}"),
+            faces=(_FakeFace(provenance="decoded"),),
+        )
+        export.metadata = {"road": "stored_solids"}
+        return export, orig_vertices, orig_triangles
+
+    def respond(text, mesh_volume_mm3):
+        if "fallback:" in text:
+            return _ok_facts(mesh_volume_mm3)
+        if "primary:r2_part" in text:
+            facts = _ok_facts(mesh_volume_mm3)
+            facts["is_valid"] = False
+            facts["occt_statuses"] = ["BRepCheck_InvalidWire"]
+            return facts
+        if "primary:r3_part" in text:
+            facts = _ok_facts(mesh_volume_mm3)
+            facts["max_vertex_dist_mm"] = 5.0
+            return facts
+        if "primary:wt_part" in text:
+            return {"worker_pid": None, "error": "worker restart after timeout/crash; stderr tail: <none>"}
+        return _ok_facts(mesh_volume_mm3)
+
+    factory, instances = _make_validator(respond)
+    summary = module.run_corpus(
+        module.replace(
+            cfg,
+            emitter=primary_emitter,
+            fallback_emitter=fallback_emitter,
+            validator_factory=factory,
+        )
+    )
+
+    rows = _read_rows(cfg.out_jsonl)
+    assert [row["status"] for row in rows] == ["exact_ok", "exact_ok", "exact_ok"]
+    assert summary["by_status"]["exact_ok"] == 3
+    assert fallback_calls == ["r2_part", "r3_part", "wt_part"]
+    # Every fallback validation received the original mesh vertices, triangles, and volume.
+    calls = instances[0].calls
+    assert len(calls) == 6
+    for fb_call in calls[1::2]:
+        assert fb_call["vertices"] == orig_vertices
+        assert fb_call["triangles"] == orig_triangles
+        assert abs(fb_call["mesh_volume_mm3"] - 1.0 / 6.0) < 1e-12
+
+
+def test_validation_fallback_skips_rule1_and_stored_road_and_preserves_primary_failure(tmp_path):
+    """Fallback does not run on Rule 1 failure or already-stored solids, and
+    preserves primary failure diagnostics if fallback validation also fails."""
+    module = _load_runner()
+    cfg, _ = _write_mini_corpus(tmp_path, ["r1_part", "already_stored", "both_fail"])
+
+    orig_vertices = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    orig_triangles = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]]
+
+    def primary_emitter(path):
+        stem = path.stem
+        if stem == "r1_part":
+            export = _FakeExport(step_text="ISO-10303-21;\nEND-ISO-10303-21;\n", faces=())
+        else:
+            export = _FakeExport(
+                step_text=(
+                    f"ISO-10303-21;\n/* primary:{stem} */\nHEADER;\nENDSEC;\nDATA;\n"
+                    "#1 = ADVANCED_FACE('face[0] fitted rms=0 max=0',(#10),#20,.T.);\n"
+                    "#10 = FACE_OUTER_BOUND('',#30,.T.);\n"
+                    "#20 = PLANE('',#40);\n"
+                    "#30 = EDGE_LOOP('',());\n"
+                    "#40 = AXIS2_PLACEMENT_3D('',#41,#42,#43);\n"
+                    "#41 = CARTESIAN_POINT('',(0.,0.,0.));\n"
+                    "#42 = DIRECTION('',(0.,0.,1.));\n"
+                    "#43 = DIRECTION('',(1.,0.,0.));\n"
+                    "ENDSEC;\nEND-ISO-10303-21;\n"
+                ),
+                faces=(_FakeFace(),),
+            )
+            if stem == "already_stored":
+                export.metadata = {"road": "stored_solids"}
+        return export, orig_vertices, orig_triangles
+
+    fallback_calls = []
+
+    def fallback_emitter(path):
+        fallback_calls.append(path.stem)
+        return (
+            _FakeExport(
+                step_text=(
+                    f"ISO-10303-21;\n/* fallback:{path.stem} */\nHEADER;\nENDSEC;\nDATA;\n"
+                    "#1 = ADVANCED_FACE('face[0] decoded rms=0 max=0',(#10),#20,.T.);\n"
+                    "#10 = FACE_OUTER_BOUND('',#30,.T.);\n"
+                    "#20 = PLANE('',#40);\n"
+                    "#30 = EDGE_LOOP('',());\n"
+                    "#40 = AXIS2_PLACEMENT_3D('',#41,#42,#43);\n"
+                    "#41 = CARTESIAN_POINT('',(0.,0.,0.));\n"
+                    "#42 = DIRECTION('',(0.,0.,1.));\n"
+                    "#43 = DIRECTION('',(1.,0.,0.));\n"
+                    "ENDSEC;\nEND-ISO-10303-21;\n"
+                ),
+                faces=(_FakeFace(provenance="decoded"),),
+            ),
+            orig_vertices,
+            orig_triangles,
+        )
+
+    def respond(text, mesh_volume_mm3):
+        facts = _ok_facts(mesh_volume_mm3)
+        facts["is_valid"] = False
+        facts["occt_statuses"] = (
+            ["BRepCheck_UnorientableShape"] if "primary:" in text else ["BRepCheck_InvalidWire"]
+        )
+        return facts
+
+    factory, _instances = _make_validator(respond)
+    module.run_corpus(
+        module.replace(
+            cfg,
+            emitter=primary_emitter,
+            fallback_emitter=fallback_emitter,
+            validator_factory=factory,
+        )
+    )
+
+    rows = _read_rows(cfg.out_jsonl)
+    assert [row["status"] for row in rows] == [
+        "validation_failed",
+        "validation_failed",
+        "validation_failed",
+    ]
+    assert fallback_calls == ["both_fail"]
+    # Primary diagnostics preserved when fallback also fails.
+    assert rows[2]["occt_statuses"] == ["BRepCheck_UnorientableShape"]
+
