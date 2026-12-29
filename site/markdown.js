@@ -57,6 +57,10 @@
 
   function renderMarkdown(text, opts) {
     ctx = { path: (opts && opts.path) || "", route: (opts && opts.route) || null };
+    var headingOffset = (opts && typeof opts.headingOffset === "number" && opts.headingOffset > 0)
+      ? Math.floor(opts.headingOffset)
+      : 0;
+    var lastHeading = "";
     var lines = text.replace(/\r\n/g, "\n").split("\n");
     var html = [];
     var i = 0;
@@ -72,8 +76,9 @@
           i++;
         }
         i++; // closing fence (or EOF)
+        var label = lang ? esc(lang).replace(/"/g, "&quot;") + " code block" : "Code block";
         html.push(
-          '<pre class="md-code">' +
+          '<pre class="md-code" tabindex="0" role="region" aria-label="' + label + '">' +
             (lang ? '<span class="lang">' + esc(lang) + "</span>" : "") +
             "<code>" +
             esc(buf.join("\n")) +
@@ -82,10 +87,11 @@
         continue;
       }
 
-      var h = line.match(/^(#{1,4})\s+(.*)$/);
+      var h = line.match(/^(#{1,6})\s+(.*)$/);
       if (h) {
-        var level = h[1].length;
+        var level = Math.min(6, h[1].length + headingOffset);
         var hText = inline(h[2]);
+        lastHeading = hText.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
         html.push("<h" + level + ' id="' + slug(hText) + '">' + hText + "</h" + level + ">");
         i++;
         continue;
@@ -108,9 +114,10 @@
           body.push(cells(lines[i]));
           i++;
         }
+        var capText = lastHeading ? lastHeading + " table" : "Data table";
         html.push(
-          "<table><thead><tr>" +
-            head.map(function (c) { return "<th>" + inline(c.trim()) + "</th>"; }).join("") +
+          '<table><caption class="sr">' + esc(capText) + "</caption><thead><tr>" +
+            head.map(function (c) { return '<th scope="col">' + inline(c.trim()) + "</th>"; }).join("") +
             "</tr></thead><tbody>" +
             body
               .map(function (r) {
@@ -153,7 +160,7 @@
       }
 
       var para = [];
-      while (i < lines.length && lines[i].trim() && !/^\s*(#{1,4}\s|```|\||[-*+]\s|\d+\.\s|>)/.test(lines[i])) {
+      while (i < lines.length && lines[i].trim() && !/^\s*(#{1,6}\s|```|\||[-*+]\s|\d+\.\s|>)/.test(lines[i])) {
         para.push(lines[i].trim());
         i++;
       }
@@ -180,7 +187,219 @@
     return m ? "docs.html#format/" + m[1] : null;
   }
 
-  var api = { renderMarkdown: renderMarkdown, inline: inline, slug: slug, siteRoute: siteRoute };
+  function isSpanish(doc) {
+    var d = doc || (typeof document !== "undefined" ? document : null);
+    return Boolean(d && d.documentElement && d.documentElement.lang === "es");
+  }
+
+  function statusText(key, params, doc) {
+    var es = isSpanish(doc);
+    var p = params || {};
+    switch (key) {
+      case "loading":
+        if (p.title) return es ? "Cargando " + p.title + "…" : "Loading " + p.title + "…";
+        return es ? "Cargando documento…" : "Loading document…";
+      case "loaded":
+        if (p.title) return es ? "Cargado: " + p.title + "." : "Loaded " + p.title + ".";
+        return es ? "Documento cargado." : "Document loaded.";
+      case "loadingResults":
+        return es ? "Cargando los resultados completos…" : "Loading the full results…";
+      case "loadedResults":
+        return es ? "Resultados técnicos completos cargados." : "Full technical results loaded.";
+      case "searching":
+        return es ? "Buscando en la documentación…" : "Searching documentation…";
+      case "searchResults": {
+        var count = typeof p.count === "number" ? p.count : 0;
+        var q = p.query || "";
+        var suffix = p.capped ? "+" : "";
+        if (count === 0) {
+          return es ? 'Sin resultados para "' + q + '".' : 'No matches for "' + q + '".';
+        }
+        if (count === 1 && !p.capped) {
+          return es ? '1 resultado para "' + q + '".' : '1 match for "' + q + '".';
+        }
+        return es
+          ? count + suffix + ' resultados para "' + q + '".'
+          : count + suffix + ' matches for "' + q + '".';
+      }
+      case "loadError": {
+        var target = p.target || (es ? "el documento" : "the document");
+        var reason = p.reason ? " (" + p.reason + ")" : "";
+        return es
+          ? "No se pudo cargar " + target + reason + "."
+          : "Could not load " + target + reason + ".";
+      }
+      default:
+        return "";
+    }
+  }
+
+  var statusTimers = typeof WeakMap !== "undefined" ? new WeakMap() : null;
+
+  function announceStatus(el, message, opts) {
+    if (!el) return;
+    if (statusTimers && statusTimers.has(el)) {
+      clearTimeout(statusTimers.get(el));
+      statusTimers.delete(el);
+    }
+    var text = message == null ? "" : String(message);
+    if (!text) {
+      el.textContent = "";
+      return;
+    }
+    if (opts && opts.immediate) {
+      el.textContent = text;
+      return;
+    }
+    el.textContent = "";
+    var timerId = setTimeout(function () {
+      if (statusTimers) statusTimers.delete(el);
+      el.textContent = text;
+    }, 0);
+    if (statusTimers) statusTimers.set(el, timerId);
+  }
+
+  function decodeFragment(raw) {
+    var id = String(raw || "").replace(/^#/, "");
+    if (!id) return "";
+    try {
+      return decodeURIComponent(id);
+    } catch (e) {
+      return id;
+    }
+  }
+
+  function preferredScrollBehavior(opts) {
+    if (opts && opts.behavior) return opts.behavior;
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+      try {
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return "auto";
+      } catch (e) {}
+    }
+    return "smooth";
+  }
+
+  function focusTarget(target, opts) {
+    var options = opts || {};
+    var doc = options.document || (typeof document !== "undefined" ? document : null);
+    var el = null;
+
+    if (typeof target === "string") {
+      var id = decodeFragment(target);
+      if (id && doc && typeof doc.getElementById === "function") {
+        el = doc.getElementById(id);
+      }
+    } else if (target && typeof target === "object") {
+      el = target;
+    }
+
+    if (!el && options.container) {
+      if (typeof options.container.querySelector === "function") {
+        el = options.container.querySelector("h1, h2, h3, h4, h5, h6");
+      }
+      if (!el) el = options.container;
+    }
+    if (!el) return null;
+
+    if (typeof el.hasAttribute === "function" && typeof el.setAttribute === "function") {
+      if (!el.hasAttribute("tabindex")) {
+        el.setAttribute("tabindex", "-1");
+      }
+    }
+
+    if (options.scroll !== false && typeof el.scrollIntoView === "function") {
+      var behavior = preferredScrollBehavior(options);
+      try {
+        el.scrollIntoView({ behavior: behavior, block: options.block || "start" });
+      } catch (e) {
+        el.scrollIntoView();
+      }
+    }
+
+    if (typeof el.focus === "function") {
+      try {
+        el.focus({ preventScroll: true });
+      } catch (e) {
+        el.focus();
+      }
+    }
+    return el;
+  }
+
+  function bindAnchorFocus(root, opts) {
+    if (!root || typeof root.addEventListener !== "function") return null;
+    var options = opts || {};
+    var handler = function (e) {
+      if (!e || e.defaultPrevented) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || (typeof e.button === "number" && e.button !== 0)) return;
+      var target = e.target;
+      if (!target || typeof target.closest !== "function") return;
+      var a = target.closest("a[href^='#']");
+      if (!a) return;
+      if (options.ignoreSelector && a.closest(options.ignoreSelector)) return;
+      var href = a.getAttribute("href") || "";
+      var id = decodeFragment(href);
+      if (!id) return;
+      var doc = options.document || (typeof document !== "undefined" ? document : null);
+      var dest = doc && typeof doc.getElementById === "function" ? doc.getElementById(id) : null;
+      if (!dest) return;
+      e.preventDefault();
+      if (options.updateHash && typeof history !== "undefined" && typeof history.pushState === "function") {
+        var nextHash = "#" + encodeURIComponent(id);
+        if (typeof location === "undefined" || location.hash !== href) {
+          try {
+            history.pushState(null, "", href || nextHash);
+          } catch (err) {}
+        }
+      }
+      focusTarget(dest, {
+        document: doc,
+        scroll: options.scroll !== false,
+        behavior: options.behavior,
+        block: options.block,
+      });
+    };
+    root.addEventListener("click", handler);
+    return handler;
+  }
+
+  function setActiveLink(container, activeId, opts) {
+    if (!container || typeof container.querySelectorAll !== "function") return null;
+    var options = opts || {};
+    var selector = options.selector || "a[data-id]";
+    var activeClass = options.activeClass || "active";
+    var currentVal = options.current || "page";
+    var links = container.querySelectorAll(selector);
+    var matched = null;
+    for (var i = 0; i < links.length; i++) {
+      var a = links[i];
+      var id = a.dataset && a.dataset.id !== undefined ? a.dataset.id : (typeof a.getAttribute === "function" ? a.getAttribute("data-id") : null);
+      var isActive = activeId !== null && activeId !== undefined && id === activeId;
+      if (a.classList && typeof a.classList.toggle === "function") {
+        a.classList.toggle(activeClass, isActive);
+      }
+      if (isActive) {
+        if (typeof a.setAttribute === "function") a.setAttribute("aria-current", currentVal);
+        matched = a;
+      } else if (typeof a.removeAttribute === "function") {
+        a.removeAttribute("aria-current");
+      }
+    }
+    return matched;
+  }
+
+  var api = {
+    renderMarkdown: renderMarkdown,
+    inline: inline,
+    slug: slug,
+    siteRoute: siteRoute,
+    isSpanish: isSpanish,
+    statusText: statusText,
+    announceStatus: announceStatus,
+    focusTarget: focusTarget,
+    bindAnchorFocus: bindAnchorFocus,
+    setActiveLink: setActiveLink,
+  };
   /* global module, window */
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api; // node (smoke tests)

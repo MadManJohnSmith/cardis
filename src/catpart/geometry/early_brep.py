@@ -142,9 +142,10 @@ def _translate(data, chain) -> dict[int, tuple[int, bytes]] | None:
                 tail = tail[6:]
             tail = out + tail
         elif cls == 0x200:
-            if len(tail) != 3 or tail[2] not in (0x00, 0x01):
+            if len(tail) == 3 and tail[2] in (0x00, 0x01):
+                tail = tail[:2]
+            elif tail not in (b"\x01\x00", b"\xff\xff"):
                 return None
-            tail = tail[:2]
         if any(ref not in parsed for ref in refs):
             return None
         records[rid] = (
