@@ -326,8 +326,9 @@
           (h.heading ? " · " + esc(h.heading) : "") + "</a><p>" + mark(h.line) + "</p></li>").join("") + "</ul>"
       : (failedCount > 0 ? "" : '<p class="status">Nothing matches. Try another word.</p>');
     body.innerHTML = bar + notice + resultsHtml;
-    if (hits.length === 0 && !failedCount) {
-      announce("No matches for " + q);
+    if (hits.length === 0) {
+      // A failed load is already announced by the role="alert" notice.
+      if (!failedCount) announce("No matches for " + q);
     } else if (hits.length === 1) {
       announce("1 match for " + q);
     } else {

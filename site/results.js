@@ -31,7 +31,7 @@
     const controller = typeof AbortController === "function" ? new AbortController() : null;
     activeController = controller;
     body.innerHTML = es
-      ? '<p class="status">Cargando los resultados completos…</p>'
+      ? '<p class="status" lang="es">Cargando los resultados completos…</p>'
       : '<p class="status">Loading the full results…</p>';
     const opts = controller ? { cache: "no-cache", signal: controller.signal } : { cache: "no-cache" };
     fetch(prefix + "docs/results.md", opts)

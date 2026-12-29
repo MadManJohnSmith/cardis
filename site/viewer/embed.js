@@ -443,7 +443,10 @@ async function loadFlatAssembly(manifestPath) {
   resize();
 }
 
+let bootSeq = 0; // a newer hashchange wins over a slower fetch
+
 async function bootFromLocation() {
+  const seq = ++bootSeq;
   updateOpenInCardisLink();
   const hashState = parseViewerHash(window.location.hash || "");
   const query = new URLSearchParams(window.location.search || "");
@@ -451,6 +454,7 @@ async function bootFromLocation() {
     if (hashState.models.length > 0) {
       setStatus(hashState.models.length === 1 ? "Fetching remote model…" : `Fetching ${hashState.models.length} remote files…`);
       const fetched = await fetchRemoteModels(hashState.models);
+      if (seq !== bootSeq) return;
       await loadUploadedFiles(fetched.files);
       applyViewAndCut();
       return;
@@ -478,6 +482,7 @@ async function bootFromLocation() {
     viewerState.status = "failed";
     publishState();
   } catch (err) {
+    if (seq !== bootSeq) return;
     clearScene();
     els.canvas.hidden = true;
     const errorClass = (err && err.error_class) || "embed-load-error";

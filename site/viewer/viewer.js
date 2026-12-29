@@ -58,7 +58,6 @@ import {
   buildViewerHash,
   fetchRemoteModels,
   parseViewerHash,
-  RemoteFetchError,
 } from "./url_loader.js";
 
 const els = {
@@ -239,6 +238,7 @@ let hasNativeTriColors = false; // the last build carried per-triangle CATIA col
 let edgesObject = null;
 let bodiesComponents = null; // null while not measured / < 2 components
 let bodiesEpoch = 0; // guards the async body labeling across reloads
+let loadSeq = 0; // the newest load wins over a slower one still in flight
 let metricsEpoch = 0; // guards the async geometric properties calculation across reloads
 let sceneBounds = null; // { center, radius } — the loaded model's fit bounds
 
@@ -2072,6 +2072,7 @@ async function loadS42MeshCollection(catalog) {
 }
 
 async function handleUploadedInputs(inputs) {
+  loadSeq += 1;
   let isSinglePart = false;
   if (inputs instanceof FileList || Array.isArray(inputs)) {
     if (inputs.length === 1) {
@@ -2153,6 +2154,7 @@ async function loadFromUrls(urls, { updateHash = true } = {}) {
       : `Fetching ${urls.length} remote files…`,
   );
 
+  const fetchSeq = ++loadSeq;
   let fetched;
   try {
     fetched = await fetchRemoteModels(urls, {
@@ -2163,6 +2165,7 @@ async function loadFromUrls(urls, { updateHash = true } = {}) {
       },
     });
   } catch (err) {
+    if (fetchSeq !== loadSeq) return false;
     clearScene();
     els.canvas.hidden = true;
     setUIMode("part");
@@ -2178,7 +2181,11 @@ async function loadFromUrls(urls, { updateHash = true } = {}) {
     return false;
   }
 
-  await handleUploadedInputs(fetched.files);
+  if (fetchSeq !== loadSeq) return false;
+  const decoding = handleUploadedInputs(fetched.files);
+  const decodeSeq = loadSeq;
+  await decoding;
+  if (decodeSeq !== loadSeq) return false;
   if (viewerState.status === "loaded") {
     shareSource = { models: fetched.urls };
     if (updateHash && window.history && typeof window.history.replaceState === "function") {
@@ -2378,8 +2385,10 @@ const loadSample = async (file) => {
     return;
   }
   const name = file.replace(/\.sample$/, ".CATPart");
-  await handleUploadedInputs([new File([await response.arrayBuffer()], name)]);
-  if (viewerState.status === "loaded") shareSource = { sample: file };
+  const loading = handleUploadedInputs([new File([await response.arrayBuffer()], name)]);
+  const seq = loadSeq;
+  await loading;
+  if (seq === loadSeq && viewerState.status === "loaded") shareSource = { sample: file };
 };
 
 els.s42FolderButton.disabled = false;

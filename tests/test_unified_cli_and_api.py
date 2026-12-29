@@ -174,7 +174,7 @@ def test_top_level_catpart_public_api_exports() -> None:
     expected = {
         "build_inspect_report",
         "build_export",
-        "describe",
+        "describe_file",
         "to_prompt",
         "diff_versions",
         "build_assembly_graph",
@@ -182,6 +182,7 @@ def test_top_level_catpart_public_api_exports() -> None:
     assert set(catpart.__all__) == expected
     for name in expected:
         assert callable(getattr(catpart, name))
+    assert catpart.describe.to_prompt is to_prompt
 
 
 def test_readme_documents_five_cardis_subcommands_and_omits_maintainer_scripts() -> None:
