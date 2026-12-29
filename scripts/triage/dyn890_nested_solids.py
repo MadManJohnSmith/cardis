@@ -73,14 +73,15 @@ def _scan_part(job: tuple[str, dict[str, str]]) -> dict[str, str]:
     sys.path[:0] = [str(ROOT / "src"), str(ROOT / "scripts/triage")]
     from exact_step_emitter import emit_exact_step
 
-    from catpart.brep.shell_closure import _components, _signed_volume
+    from catpart.brep.shell_closure import _components
+    from catpart.geometry.mesh import signed_volume
 
     export, vertices, triangles = emit_exact_step(Path(corpus_root) / part["local_path"])
     if export.refusal:
         raise RuntimeError(f"{part['sha256'][:12]}: refused now: {export.refusal}")
     flat = [tuple(triangle) for triangle in triangles]
     solids = [[flat[i] for i in member] for member in _components([(0, t) for t in flat])]
-    shares = nested_shares(vertices, solids, [_signed_volume(vertices, solid) for solid in solids])
+    shares = nested_shares(vertices, solids, [signed_volume(vertices, solid) for solid in solids])
     caps = int(export.metadata.get("shell_closure_planar_caps") or 0)
     return {
         "sha256": part["sha256"],
