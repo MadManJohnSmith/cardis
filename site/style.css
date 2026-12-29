@@ -257,6 +257,8 @@ table.road th, table.road td { padding: 11px 12px; border-bottom: 1px solid var(
 .toc a.active { color: var(--ink); font-weight: 600; border-left-color: var(--accent); }
 .doc-pane { background: var(--card); border: 1px solid var(--card-edge); border-radius: var(--radius); padding: clamp(20px, 3vw, 36px); }
 .doc-pane .src { font-size: 13.5px; color: var(--ink-faint); margin-bottom: 18px; }
+.doc-pane [tabindex="-1"]:focus { outline: none; }
+.doc-pane [tabindex="-1"]:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 4px; border-radius: 4px; }
 
 /* --- format portal --- */
 .doc-layout { display: grid; grid-template-columns: 250px 1fr; gap: 20px; margin-top: 20px; }
