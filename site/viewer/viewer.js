@@ -49,7 +49,11 @@ import {
   STATUS_UNDECODABLE,
   buildBufferGeometry,
 } from "./assembly_scene.js";
-import { AssemblyUI, normalizeFlatAssemblyDocument } from "./assembly_ui.js";
+import {
+  AssemblyUI,
+  normalizeFlatAssemblyDocument,
+  addedFilesChangedNothing,
+} from "./assembly_ui.js";
 import { formatNumber, t } from "./i18n.js";
 import {
   PARALLEL_TOLERANCE_DEG,
@@ -103,7 +107,9 @@ import {
 
 const els = {
   drop: document.getElementById("drop"),
+  dropCompactPrompt: document.getElementById("drop-compact-prompt"),
   input: document.getElementById("file-input"),
+  assemblyFolderInput: document.getElementById("assembly-folder-input"),
   s42FolderInput: document.getElementById("s42-folder-input"),
   s42FolderButton: document.getElementById("s42-folder-button"),
   assemblyViewNote: document.getElementById("assembly-view-note"),
@@ -112,10 +118,20 @@ const els = {
   ingestWarningText: document.getElementById("ingest-warning-text"),
   ingestWarningDismiss: document.getElementById("ingest-warning-dismiss"),
   canvas: document.getElementById("scene"),
+  sceneLoader: document.getElementById("scene-loader"),
+  sceneLoaderTitle: document.getElementById("scene-loader-title"),
+  sceneLoaderBar: document.getElementById("scene-loader-bar"),
+  sceneLoaderFill: document.getElementById("scene-loader-fill"),
+  sceneLoaderCount: document.getElementById("scene-loader-count"),
+  sceneLoaderPct: document.getElementById("scene-loader-pct"),
   gizmoOverlay: document.getElementById("gizmo-overlay"),
   errorPanel: document.getElementById("error-panel"),
   errorClass: document.getElementById("error-class"),
   errorDetail: document.getElementById("error-detail"),
+  errorReportLink: document.getElementById("error-report-link"),
+  errorAddMissing: document.getElementById("error-add-missing"),
+  errorTryAnother: document.getElementById("error-try-another"),
+  errorLoadSample: document.getElementById("error-load-sample"),
   gate: document.getElementById("gate"),
   gatePanel: document.getElementById("gate-panel"),
   geometryPanel: document.getElementById("geometry-panel"),
@@ -160,6 +176,7 @@ const els = {
   inspectorPanel: document.getElementById("inspector-panel"),
   assemblyTreeContainer: document.getElementById("assembly-tree-container"),
   assemblySummaryBar: document.getElementById("assembly-summary-bar"),
+  assemblyMissingBanner: document.getElementById("assembly-missing-banner"),
   assemblyActions: document.getElementById("assembly-actions"),
   assemblySwitcherContainer: document.getElementById("assembly-switcher-container"),
   instanceInspector: document.getElementById("instance-inspector"),
@@ -394,11 +411,22 @@ const assemblyUI = new AssemblyUI({
   document: window.document,
   treeContainer: els.assemblyTreeContainer,
   summaryContainer: els.assemblySummaryBar,
+  missingBannerContainer: els.assemblyMissingBanner,
   actionsContainer: els.assemblyActions,
   inspectorContainer: els.instanceInspector,
   switcherContainer: els.assemblySwitcherContainer,
   toolbarContainer: els.explodedToolbar,
   scene: assemblyScene,
+  onAddMissingFiles: () => {
+    if (els.input) els.input.click();
+  },
+  onSelectMissingFolder: () => {
+    if (els.assemblyFolderInput) {
+      els.assemblyFolderInput.click();
+    } else if (els.s42FolderInput) {
+      els.s42FolderInput.click();
+    }
+  },
   onExplodeChange: () => {
     requestRender();
   },
@@ -511,6 +539,29 @@ function setUIMode(mode) {
   requestRender();
 }
 
+function showSceneLoader(completed, total, title) {
+  if (!els.sceneLoader) return;
+  const safeTotal = Math.max(Number(total) || 0, 0);
+  const safeDone = Math.max(0, Math.min(Number(completed) || 0, safeTotal || 0));
+  const pct = safeTotal > 0 ? Math.floor((safeDone / safeTotal) * 100) : 0;
+  if (els.sceneLoaderTitle && title) els.sceneLoaderTitle.textContent = title;
+  if (els.sceneLoaderFill) els.sceneLoaderFill.style.width = `${pct}%`;
+  if (els.sceneLoaderBar) els.sceneLoaderBar.setAttribute("aria-valuenow", String(pct));
+  if (els.sceneLoaderCount) {
+    els.sceneLoaderCount.textContent = t("status.sceneLoaderCount", {
+      done: safeDone,
+      total: safeTotal,
+    });
+  }
+  if (els.sceneLoaderPct) els.sceneLoaderPct.textContent = `${pct}%`;
+  els.sceneLoader.hidden = false;
+}
+
+function hideSceneLoader() {
+  if (!els.sceneLoader) return;
+  els.sceneLoader.hidden = true;
+}
+
 function setModelControlsEnabled(enabled) {
   const controls = [
     els.edgesBtn,
@@ -550,6 +601,7 @@ if (els.ingestWarningDismiss) {
 }
 
 function clearScene() {
+  hideSceneLoader();
   setExport(null);
   setModelControlsEnabled(false);
   for (const obj of [meshObject, edgesObject, curveGroup, displayGroup]) {
@@ -1530,12 +1582,99 @@ function nextStep(cls) {
   return t(hit ? hit[1] : "nextStep.default");
 }
 
+const ISSUE_REPORT_BASE = "https://github.com/MadManJohnSmith/cardis/issues/new";
+const MAX_ISSUE_BODY_LEN = 1500;
+
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function redactDiagnosticText(text, fileName, documentName) {
+  let out = String(text || "");
+  const literals = [];
+  if (fileName && typeof fileName === "string") {
+    literals.push(fileName);
+    const stem = fileName.replace(/\.[^./\\]+$/, "");
+    if (stem.length >= 3) literals.push(stem);
+  }
+  if (documentName && typeof documentName === "string" && documentName.length >= 3) {
+    literals.push(documentName);
+  }
+  for (const lit of literals) {
+    out = out.replace(new RegExp(escapeRegExp(lit), "gi"), "<redacted>");
+  }
+  out = out.replace(/file:\/\/[^\s"'`<>]+/gi, "<redacted-path>");
+  out = out.replace(/[A-Za-z]:\\[^\s"'`<>]+/g, "<redacted-path>");
+  out = out.replace(/(?:\/(?:Users|home|tmp|var|mnt|Volumes|Documents)\/[^\s"'`<>]+)/g, "<redacted-path>");
+  out = out.replace(/[^\s"'`<>()[\]{},;:]+\.(?:catpart|catproduct|zip)\b/gi, "<redacted-file>");
+  return out;
+}
+
+function buildIssueReportUrl(cls, detail, inspect, fileName) {
+  const safeCls = String(cls || "unknown");
+  const documentName = inspect && typeof inspect.document_name === "string" ? inspect.document_name : null;
+  const safeDetail = redactDiagnosticText(detail, fileName, documentName).trim();
+  const ua = typeof navigator !== "undefined" && navigator.userAgent ? navigator.userAgent : "";
+
+  const lines = [
+    "### Error diagnostics",
+    `- **Error class:** \`${safeCls}\``,
+  ];
+  if (safeDetail) {
+    lines.push(`- **Detail:** ${safeDetail}`);
+  }
+  if (ua) {
+    lines.push(`- **User agent:** \`${ua}\``);
+  }
+  if (inspect && typeof inspect === "object") {
+    const meta = [];
+    if (inspect.detected_version !== undefined && inspect.detected_version !== null) {
+      meta.push(`- **Detected version:** \`${inspect.detected_version}\``);
+    }
+    if (inspect.kind !== undefined && inspect.kind !== null) {
+      meta.push(`- **Kind:** \`${inspect.kind}\``);
+    }
+    if (inspect.file_size !== undefined && inspect.file_size !== null) {
+      meta.push(`- **File size:** ${inspect.file_size} B`);
+    }
+    if (inspect.schema_version !== undefined && inspect.schema_version !== null) {
+      meta.push(`- **Schema version:** ${inspect.schema_version}`);
+    }
+    if (meta.length > 0) {
+      lines.push("", "### Redacted metadata", ...meta);
+    }
+  }
+  lines.push("", "_Local filenames and document names are omitted for privacy._");
+
+  let body = lines.join("\n");
+  if (body.length > MAX_ISSUE_BODY_LEN) {
+    body = `${body.slice(0, MAX_ISSUE_BODY_LEN - 3)}...`;
+  }
+
+  const params = new URLSearchParams({
+    title: `Viewer decode failed: ${safeCls}`,
+    body,
+  });
+  return `${ISSUE_REPORT_BASE}?${params.toString()}`;
+}
+
 function showError(cls, detail) {
   els.errorPanel.hidden = false;
   els.errorClass.textContent = cls;
   els.errorDetail.textContent = detail;
   const next = document.getElementById("error-next");
   if (next) next.textContent = nextStep(cls);
+  if (els.errorReportLink) {
+    els.errorReportLink.href = buildIssueReportUrl(
+      cls,
+      detail,
+      viewerState.inspect,
+      viewerState.fileName,
+    );
+  }
+  if (els.errorAddMissing) {
+    els.errorAddMissing.hidden = !/^missing-/.test(cls || "");
+  }
 }
 
 function clearError() {
@@ -1544,6 +1683,12 @@ function clearError() {
   els.errorDetail.textContent = "";
   const next = document.getElementById("error-next");
   if (next) next.textContent = "";
+  if (els.errorReportLink) {
+    els.errorReportLink.href = ISSUE_REPORT_BASE;
+  }
+  if (els.errorAddMissing) {
+    els.errorAddMissing.hidden = true;
+  }
 }
 
 function refreshToggles(curveCount) {
@@ -1603,9 +1748,38 @@ function publishState() {
   window.viewer = viewerState;
 }
 
+function updateDropCompactPrompt(missingPartCount = 0) {
+  const count = Math.max(0, Number(missingPartCount) || 0);
+  if (!els.drop) return;
+  if (count > 0) {
+    els.drop.classList.add("has-missing-parts");
+    if (els.dropCompactPrompt) {
+      const promptHtml = t(
+        count === 1 ? "drop.missingParts.one" : "drop.missingParts.many",
+        { count },
+      );
+      els.dropCompactPrompt.innerHTML =
+        `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
+        `<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>` +
+        `<polyline points="17 8 12 3 7 8"/>` +
+        `<line x1="12" y1="3" x2="12" y2="15"/>` +
+        `</svg>` +
+        `<span>${promptHtml}</span>`;
+      els.dropCompactPrompt.hidden = false;
+    }
+  } else {
+    els.drop.classList.remove("has-missing-parts");
+    if (els.dropCompactPrompt) {
+      els.dropCompactPrompt.innerHTML = "";
+      els.dropCompactPrompt.hidden = true;
+    }
+  }
+}
+
 function resetBeforeDecode(mode, fileName = null, { resetPartControls = false } = {}) {
   setUIMode(mode);
   els.drop.classList.add("compact");
+  updateDropCompactPrompt(0);
   renderQualityBadge(null);
   clearGate();
   clearError();
@@ -1704,6 +1878,11 @@ async function loadFlatAssemblyFromQuery() {
   const epoch = nextLoadEpoch();
   const captureMode = query.get("flatCapture") === "1";
 
+  if (!captureMode) {
+    els.drop.classList.add("compact");
+    showSceneLoader(0, S42_RENDERED_PART_COUNT);
+  }
+  try {
   const manifestUrl = new URL(manifestPath, window.location.href);
   if (manifestUrl.origin !== window.location.origin) {
     throw new Error("flat assembly manifest must be served from the viewer's origin");
@@ -1848,9 +2027,13 @@ async function loadFlatAssemblyFromQuery() {
       });
     }
     catalog = { resolvePart: (name) => entries.get(name) || null };
+    activeCatalog = null;
 
     resetBeforeDecode("assembly", manifest.title || "flat assembly");
     if (els.explodedToolbar) els.explodedToolbar.hidden = true;
+    if (!captureMode) {
+      showSceneLoader(0, manifest.instances.length);
+    }
     setStatus(t("status.decodingAssemblyParts", { count: formatNumber(manifest.instances.length) }));
     if (captureMode) {
       assemblyScene.setEdges(false);
@@ -1870,6 +2053,7 @@ async function loadFlatAssemblyFromQuery() {
       onProgress: ({ completed, total }) => {
         if (isStaleLoad(epoch)) return;
         const percent = Math.floor((completed / total) * 100);
+        if (!captureMode) showSceneLoader(completed, total);
         setStatus(t("status.loadingS42Preview", { completed, total, percent }));
         requestRender();
       },
@@ -1893,6 +2077,10 @@ async function loadFlatAssemblyFromQuery() {
   if (assemblyDoc) {
     assemblyUI.setAssembly(assemblyDoc, catalog);
     assemblyUI.setProductList([]);
+  }
+  if (captureMode) {
+    assemblyScene.setEdges(false);
+    showEdges = false;
   }
   frameAndSnapshotAssembly({
     document: manifest,
@@ -1918,6 +2106,9 @@ async function loadFlatAssemblyFromQuery() {
   publishState();
   resize();
   return true;
+  } finally {
+    if (!isStaleLoad(epoch)) hideSceneLoader();
+  }
 }
 
 /* The current fit bounds for the standard-view buttons: the mesh's
@@ -1995,6 +2186,8 @@ function applyEvenShading(on) {
 /* ---- loading (Part Mode) ---- */
 
 async function loadFile(file, epoch = nextLoadEpoch()) {
+  pendingAssemblyCatalog = null;
+  activeCatalog = null;
   resetBeforeDecode("part", file.name, { resetPartControls: true });
   setExport(null);
   setStatus(t("status.decodingFile", { name: file.name, size: formatNumber(file.size) }));
@@ -2183,7 +2376,7 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
 
 /* ---- loading (Assembly Mode) ---- */
 
-async function loadAssemblyFromCatalog(catalog, preferredRoot = null, epoch = nextLoadEpoch()) {
+async function loadAssemblyFromCatalog(catalog, preferredRoot = null, epoch = nextLoadEpoch(), { predecodedDoc = null } = {}) {
   activeCatalog = catalog;
   resetBeforeDecode("assembly");
 
@@ -2213,9 +2406,12 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null, epoch = ne
     throw { error_class: "viewer-init", detail: String(err) };
   }
   if (isStaleLoad(epoch)) return;
-  const bytes = await rootProduct.getBytes();
-  if (isStaleLoad(epoch)) return;
-  const doc = decode_product_structure(bytes);
+  let doc = predecodedDoc;
+  if (!doc) {
+    const bytes = await rootProduct.getBytes();
+    if (isStaleLoad(epoch)) return;
+    doc = decode_product_structure(bytes);
+  }
 
   // Load into AssemblyScene (instancing, GPU buffer pool, bounds)
   const counts = await assemblyScene.loadAssembly(doc, catalog, {
@@ -2257,12 +2453,34 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null, epoch = ne
   frameAndSnapshotAssembly({ document: doc, catalog, counts, preset: "iso" });
 
   els.canvas.hidden = false;
+  const missingPartNames =
+    counts.unresolvedInstances > 0 && typeof catalog.listUnresolved === "function"
+      ? catalog.listUnresolved(doc.instances || [])
+      : [];
+  const missingPartCount =
+    counts.unresolvedInstances > 0
+      ? (missingPartNames.length || counts.unresolvedInstances)
+      : 0;
+  updateDropCompactPrompt(missingPartCount);
   setAssemblyExport(rootProduct.name);
   const allUnresolved =
     counts.totalInstances > 0 &&
     counts.unresolvedInstances === counts.totalInstances &&
     counts.placedInstances === 0 &&
     counts.identityInstances === 0;
+  const instanceSummary = t(
+    counts.totalInstances === 1
+      ? "status.assemblyLoaded.one"
+      : "status.assemblyLoaded.many",
+    {
+      name: rootProduct.name,
+      total: counts.totalInstances,
+      placed: counts.placedInstances,
+      identity: counts.identityInstances,
+      unresolved: counts.unresolvedInstances,
+      undecodable: counts.undecodableInstances,
+    },
+  );
   setStatus(
     allUnresolved
       ? t(
@@ -2271,19 +2489,9 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null, epoch = ne
             : "status.assemblyAllUnresolved.many",
           { name: rootProduct.name, count: counts.totalInstances },
         )
-      : t(
-          counts.totalInstances === 1
-            ? "status.assemblyLoaded.one"
-            : "status.assemblyLoaded.many",
-          {
-            name: rootProduct.name,
-            total: counts.totalInstances,
-            placed: counts.placedInstances,
-            identity: counts.identityInstances,
-            unresolved: counts.unresolvedInstances,
-            undecodable: counts.undecodableInstances,
-          },
-        ),
+      : counts.unresolvedInstances > 0
+        ? t("status.assemblyUnresolvedHint", { summary: instanceSummary })
+        : instanceSummary,
   );
   setModelControlsEnabled(true);
   viewerState.status = "loaded";
@@ -2368,6 +2576,9 @@ async function loadS42MeshCollection(catalog, epoch = nextLoadEpoch()) {
   resize();
 }
 
+let pendingAssemblyCatalog = null;
+let mergeNextFileInput = false;
+
 function formatZipWarnings(warnings) {
   if (!Array.isArray(warnings) || warnings.length === 0) return "";
   const byArchive = new Map();
@@ -2392,20 +2603,123 @@ function formatZipWarnings(warnings) {
   return parts.join(" ");
 }
 
-async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
+async function handleUploadedInputs(
+  inputs,
+  epoch = nextLoadEpoch(),
+  { mergePending = false, allowMerge = true } = {},
+) {
   clearIngestWarning();
+  const existingCatalog = mergePending ? pendingAssemblyCatalog : null;
+  if (!mergePending) {
+    pendingAssemblyCatalog = null;
+  }
+  const canMergeIntoActiveAssembly =
+    allowMerge &&
+    viewerState.mode === "assembly" &&
+    activeCatalog !== null &&
+    typeof activeCatalog.register === "function" &&
+    viewerState.assembly !== null &&
+    Number(viewerState.assembly.unresolvedInstances || 0) > 0 &&
+    viewerState.assembly.kind !== "s42-unique-mesh-view";
+
+  if (canMergeIntoActiveAssembly) {
+    let incoming;
+    let predecodedRootDoc = null;
+    try {
+      incoming = await ingestFiles(inputs);
+      if (isStaleLoad(epoch)) return;
+      if (!isS42Catalog(incoming.catalog) && incoming.hasRootProduct && incoming.rootProduct) {
+        try {
+          await ensureWasmReady();
+        } catch (err) {
+          if (isStaleLoad(epoch)) return;
+          throw { error_class: "viewer-init", detail: String(err) };
+        }
+        if (isStaleLoad(epoch)) return;
+        const rootBytes = await incoming.rootProduct.getBytes();
+        if (isStaleLoad(epoch)) return;
+        predecodedRootDoc = decode_product_structure(rootBytes);
+      }
+    } catch (err) {
+      if (isStaleLoad(epoch)) return;
+      const errorClass = (err && err.error_class) || "ingest-error";
+      const detail = (err && err.detail) || String(err);
+      viewerState.error = { error_class: errorClass, detail };
+      showError(errorClass, detail);
+      setStatus(t("status.addedFileUnreadable"));
+      publishState();
+      return;
+    }
+
+    try {
+      const zipWarning = formatZipWarnings(incoming.warnings);
+      const activeRootName = viewerState.fileName;
+      if (isS42Catalog(incoming.catalog)) {
+        await loadS42MeshCollection(incoming.catalog, epoch);
+      } else if (incoming.hasRootProduct && incoming.rootProduct) {
+        await loadAssemblyFromCatalog(incoming.catalog, incoming.rootProduct.name, epoch, {
+          predecodedDoc: predecodedRootDoc,
+        });
+      } else if (incoming.partsCount > 0) {
+        const before = viewerState.assembly;
+        await ingestFiles(incoming.catalog.getAllEntries(), { catalog: activeCatalog });
+        if (isStaleLoad(epoch)) return;
+        await loadAssemblyFromCatalog(activeCatalog, activeRootName, epoch);
+        if (isStaleLoad(epoch)) return;
+        if (addedFilesChangedNothing(before, viewerState.assembly)) {
+          showIngestWarning(
+            [zipWarning, t("status.addedFilesNoMissingPart")]
+              .filter(Boolean)
+              .join(" "),
+          );
+          return;
+        }
+      } else {
+        setStatus(t("status.noCatPartFilesFound"));
+        publishState();
+      }
+      if (!isStaleLoad(epoch) && zipWarning) {
+        showIngestWarning(zipWarning);
+      }
+      return;
+    } catch (err) {
+      if (isStaleLoad(epoch)) return;
+      clearScene();
+      activeCatalog = null;
+      updateDropCompactPrompt(0);
+      els.canvas.hidden = true;
+      setUIMode("part");
+      els.drop.classList.remove("compact");
+      viewerState.status = "failed";
+      viewerState.fileName = null;
+      viewerState.error = {
+        error_class: (err && err.error_class) || "ingest-error",
+        detail: (err && err.detail) || String(err),
+      };
+      showError(viewerState.error.error_class, viewerState.error.detail);
+      setStatus(
+        viewerState.error.error_class === "viewer-init"
+          ? t("status.initFailed")
+          : t("status.failedAssembly"),
+      );
+      publishState();
+      return;
+    }
+  }
   let isSinglePart = false;
-  if (inputs instanceof FileList || Array.isArray(inputs)) {
-    if (inputs.length === 1) {
-      const name = (inputs[0].name || "").toLowerCase();
-      if (name.endsWith(".catpart") && !name.endsWith(".zip") && inputs[0] instanceof Blob) {
+  if (!existingCatalog) {
+    if (inputs instanceof FileList || Array.isArray(inputs)) {
+      if (inputs.length === 1) {
+        const name = (inputs[0].name || "").toLowerCase();
+        if (name.endsWith(".catpart") && !name.endsWith(".zip") && inputs[0] instanceof Blob) {
+          isSinglePart = true;
+        }
+      }
+    } else if (inputs && inputs.name && inputs instanceof Blob) {
+      const name = inputs.name.toLowerCase();
+      if (name.endsWith(".catpart") && !name.endsWith(".zip")) {
         isSinglePart = true;
       }
-    }
-  } else if (inputs && inputs.name && inputs instanceof Blob) {
-    const name = inputs.name.toLowerCase();
-    if (name.endsWith(".catpart") && !name.endsWith(".zip")) {
-      isSinglePart = true;
     }
   }
 
@@ -2415,10 +2729,11 @@ async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
     return;
   }
 
+  let result = null;
   const noticeParts = [];
   try {
     setStatus(t("status.readingUploadedFiles"));
-    const result = await ingestFiles(inputs, {
+    const ingestOptions = {
       onProgress: ({ archive, completed, total }) => {
         if (isStaleLoad(epoch)) return;
         if (archive) {
@@ -2427,15 +2742,22 @@ async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
           setStatus(t("status.unpackingEntries", { completed, total }));
         }
       },
-    });
+    };
+    if (existingCatalog) {
+      ingestOptions.catalog = existingCatalog;
+    }
+    result = await ingestFiles(inputs, ingestOptions);
     if (isStaleLoad(epoch)) return;
     const zipWarning = formatZipWarnings(result.warnings);
     if (zipWarning) noticeParts.push(zipWarning);
     if (isS42Catalog(result.catalog)) {
+      pendingAssemblyCatalog = null;
       await loadS42MeshCollection(result.catalog, epoch);
     } else if (result.hasRootProduct && result.rootProduct) {
+      pendingAssemblyCatalog = null;
       await loadAssemblyFromCatalog(result.catalog, result.rootProduct.name, epoch);
     } else if (result.partsCount > 0 && result.productsCount === 0) {
+      pendingAssemblyCatalog = null;
       const parts = result.catalog.getParts();
       const firstPart = parts[0];
       if (parts.length > 1) {
@@ -2466,6 +2788,7 @@ async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
         setStatus(currentStatus ? `${currentStatus} (${notice})` : notice);
       }
     } else {
+      pendingAssemblyCatalog = result.catalog;
       throw {
         error_class: "missing-product-file",
         detail: "No .CATProduct file found in uploaded files or archive",
@@ -2479,15 +2802,21 @@ async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
   } catch (err) {
     if (isStaleLoad(epoch)) return;
     clearScene();
+    activeCatalog = null;
+    updateDropCompactPrompt(0);
     els.canvas.hidden = true;
     setUIMode("part");
     els.drop.classList.remove("compact");
     viewerState.status = "failed";
     viewerState.fileName = null;
+    viewerState.inspect = null;
     viewerState.error = {
       error_class: (err && err.error_class) || "ingest-error",
       detail: (err && err.detail) || String(err),
     };
+    if (/^missing-/.test(viewerState.error.error_class) && result && result.catalog) {
+      pendingAssemblyCatalog = result.catalog;
+    }
     showError(viewerState.error.error_class, viewerState.error.detail);
     setStatus(
       viewerState.error.error_class === "viewer-init"
@@ -2536,6 +2865,8 @@ async function loadFromUrls(urls, { updateHash = true } = {}, epoch = nextLoadEp
   } catch (err) {
     if (isStaleLoad(epoch)) return false;
     clearScene();
+    activeCatalog = null;
+    updateDropCompactPrompt(0);
     els.canvas.hidden = true;
     setUIMode("part");
     els.drop.classList.remove("compact");
@@ -2551,7 +2882,7 @@ async function loadFromUrls(urls, { updateHash = true } = {}, epoch = nextLoadEp
   }
 
   if (isStaleLoad(epoch)) return false;
-  await handleUploadedInputs(fetched.files, epoch);
+  await handleUploadedInputs(fetched.files, epoch, { allowMerge: false });
   if (isStaleLoad(epoch)) return false;
   if (viewerState.status === "loaded") {
     shareSource = { models: fetched.urls };
@@ -2568,12 +2899,23 @@ async function loadFromUrls(urls, { updateHash = true } = {}, epoch = nextLoadEp
 /* ---- inputs listeners ---- */
 
 els.input.addEventListener("change", () => {
+  const mergePending = mergeNextFileInput;
+  mergeNextFileInput = false;
   if (els.input.files && els.input.files.length > 0) {
     clearModelHash();
-    handleUploadedInputs(els.input.files);
+    handleUploadedInputs(els.input.files, nextLoadEpoch(), { mergePending });
   }
   els.input.value = "";
 });
+
+if (els.assemblyFolderInput) {
+  els.assemblyFolderInput.addEventListener("change", () => {
+    if (els.assemblyFolderInput.files && els.assemblyFolderInput.files.length > 0) {
+      handleUploadedInputs(els.assemblyFolderInput.files);
+    }
+    els.assemblyFolderInput.value = "";
+  });
+}
 
 els.s42FolderButton.addEventListener("click", () => els.s42FolderInput.click());
 els.s42FolderInput.addEventListener("change", () => {
@@ -2584,13 +2926,35 @@ els.s42FolderInput.addEventListener("change", () => {
   els.s42FolderInput.value = "";
 });
 
-els.drop.addEventListener("click", () => els.input.click());
+els.drop.addEventListener("click", () => {
+  mergeNextFileInput = false;
+  els.input.click();
+});
 if (els.drop.tagName !== "BUTTON") {
   els.drop.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter" || ev.key === " " || ev.key === "Spacebar") {
       if (ev.key === " " || ev.key === "Spacebar") ev.preventDefault();
+      mergeNextFileInput = false;
       els.input.click();
     }
+  });
+}
+if (els.errorTryAnother) {
+  els.errorTryAnother.addEventListener("click", () => {
+    mergeNextFileInput = false;
+    els.input.click();
+  });
+}
+if (els.errorAddMissing) {
+  els.errorAddMissing.addEventListener("click", () => {
+    mergeNextFileInput = true;
+    els.input.click();
+  });
+}
+if (els.errorLoadSample) {
+  els.errorLoadSample.addEventListener("click", () => {
+    mergeNextFileInput = false;
+    loadSample("box.sample");
   });
 }
 els.drop.addEventListener("dragover", (ev) => {
@@ -2760,7 +3124,7 @@ els.bodiesList.addEventListener("click", (ev) => {
 // visitor with no CATIA file at hand. Same path as a dropped file.
 // Stored as .sample so no .CATPart file sits in the repository (the
 // corpus rule); the viewer gets it under its CATIA name.
-const loadSample = async (file) => {
+async function loadSample(file) {
   const epoch = nextLoadEpoch();
   const url = new URL(`samples/${file}`, import.meta.url);
   try {
@@ -2781,7 +3145,7 @@ const loadSample = async (file) => {
     const buf = await response.arrayBuffer();
     if (isStaleLoad(epoch)) return;
     const name = file.replace(/\.sample$/, ".CATPart");
-    await handleUploadedInputs([new File([buf], name)], epoch);
+    await handleUploadedInputs([new File([buf], name)], epoch, { allowMerge: false });
     if (isStaleLoad(epoch)) return;
     if (viewerState.status === "loaded") shareSource = { sample: file };
   } catch (err) {
@@ -2796,9 +3160,12 @@ const loadSample = async (file) => {
     setStatus(t("status.sampleFetchFailed", { status: errText }));
     publishState();
   }
-};
+}
 
 els.s42FolderButton.disabled = false;
+if (els.errorLoadSample) {
+  els.errorLoadSample.disabled = false;
+}
 document.querySelectorAll("button[data-sample]").forEach((btn) => {
   btn.disabled = false;
   btn.addEventListener("click", () => loadSample(btn.dataset.sample.replace(/^samples\//, "")));
@@ -2826,6 +3193,7 @@ resize();
     els.drop.classList.remove("compact");
     viewerState.status = "failed";
     viewerState.fileName = null;
+    viewerState.inspect = null;
     viewerState.error = { error_class: "flat-assembly-error", detail: String(err) };
     showError(viewerState.error.error_class, viewerState.error.detail);
     setStatus(t("status.failedFlatAssembly"));
