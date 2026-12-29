@@ -44,42 +44,45 @@ test("The 4 Canonical Classification Badges render with exact classes, labels, a
   assert.ok(placedHtml.includes("badge-placed"), "Placed badge must have class badge-placed");
   assert.ok(placedHtml.includes("pill good"), "Placed badge must have class pill good");
   assert.ok(placedHtml.includes("Placed"), "Placed badge must display label 'Placed'");
-  assert.ok(placedHtml.includes("spatial 3D transform"), "Placed tooltip must explain spatial 3D transform");
+  assert.ok(placedHtml.includes("3D position"), "Placed tooltip must explain 3D position");
   assert.equal(BADGE_CONFIG[STATUS_PLACED].colorHex, "#22c55e");
   assert.equal(BADGE_CONFIG[STATUS_PLACED].cssVar, "var(--color-success)");
 
-  // 2. Identity (Cyan/Blue #06b6d4 / var(--color-info))
+  // 2. At origin (Cyan/Blue #06b6d4 / var(--color-info))
   const identityHtml = renderBadgeHtml(STATUS_IDENTITY);
   assert.ok(identityHtml.includes("badge-identity"), "Identity badge must have class badge-identity");
   assert.ok(identityHtml.includes("pill neutral"), "Identity badge must have class pill neutral");
-  assert.ok(identityHtml.includes("Identity"), "Identity badge must display label 'Identity'");
+  assert.ok(identityHtml.includes("At origin"), "Identity badge must display label 'At origin'");
   assert.ok(identityHtml.includes("origin"), "Identity tooltip must mention origin");
   assert.equal(BADGE_CONFIG[STATUS_IDENTITY].colorHex, "#06b6d4");
   assert.equal(BADGE_CONFIG[STATUS_IDENTITY].cssVar, "var(--color-info)");
 
-  // 3. Unresolved Part (Amber/Yellow #f59e0b / var(--color-warning))
+  // 3. Missing part (Amber/Yellow #f59e0b / var(--color-warning))
   const unresolvedHtml = renderBadgeHtml(STATUS_UNRESOLVED);
   assert.ok(unresolvedHtml.includes("badge-unresolved"), "Unresolved badge must have class badge-unresolved");
   assert.ok(unresolvedHtml.includes("pill warn"), "Unresolved badge must have class pill warn");
-  assert.ok(unresolvedHtml.includes("Unresolved Part"), "Unresolved badge must display label 'Unresolved Part'");
-  assert.ok(unresolvedHtml.includes("missing"), "Unresolved tooltip must mention missing");
+  assert.ok(unresolvedHtml.includes("Missing part"), "Unresolved badge must display label 'Missing part'");
+  assert.ok(unresolvedHtml.includes("not found"), "Unresolved tooltip must mention part file not found");
   assert.equal(BADGE_CONFIG[STATUS_UNRESOLVED].colorHex, "#f59e0b");
   assert.equal(BADGE_CONFIG[STATUS_UNRESOLVED].cssVar, "var(--color-warning)");
 
-  // 4. Undecodable Placement (Red/Rose #ef4444 / var(--color-danger))
+  // 4. Placement unavailable (Red/Rose #ef4444 / var(--color-danger))
   const undecodableHtml = renderBadgeHtml(STATUS_UNDECODABLE);
   assert.ok(undecodableHtml.includes("badge-undecodable"), "Undecodable badge must have class badge-undecodable");
   assert.ok(undecodableHtml.includes("pill bad"), "Undecodable badge must have class pill bad");
-  assert.ok(undecodableHtml.includes("Undecodable Placement"), "Undecodable badge must display label 'Undecodable Placement'");
-  assert.ok(undecodableHtml.includes("anti-masking"), "Undecodable tooltip must mention anti-masking");
+  assert.ok(undecodableHtml.includes("Placement unavailable"), "Undecodable badge must display label 'Placement unavailable'");
+  assert.ok(undecodableHtml.includes("hidden instead of placed at the origin"), "Undecodable tooltip must explain anti-masking in plain language");
   assert.equal(BADGE_CONFIG[STATUS_UNDECODABLE].colorHex, "#ef4444");
   assert.equal(BADGE_CONFIG[STATUS_UNDECODABLE].cssVar, "var(--color-danger)");
 
   // Normalization and case insensitivity
   assert.equal(normalizeStatus("Resolved & Placed"), STATUS_PLACED);
   assert.equal(normalizeStatus("Resolved & Identity"), STATUS_IDENTITY);
+  assert.equal(normalizeStatus("At origin"), STATUS_IDENTITY);
   assert.equal(normalizeStatus("Unresolved Part"), STATUS_UNRESOLVED);
+  assert.equal(normalizeStatus("Missing part"), STATUS_UNRESOLVED);
   assert.equal(normalizeStatus("Undecodable Placement"), STATUS_UNDECODABLE);
+  assert.equal(normalizeStatus("Placement unavailable"), STATUS_UNDECODABLE);
   assert.equal(normalizeStatus("placed"), STATUS_PLACED);
 });
 
@@ -154,7 +157,7 @@ test("Anti-Omission Invariant: Unresolved parts are NEVER omitted from instance 
   assert.ok(unresolvedNode, "Unresolved instance MissingPin_Unresolved.1 MUST BE VISIBLE IN TREE (never omitted!)");
   assert.ok(unresolvedNode.classList.contains("status-unresolved"), "Unresolved node must have class status-unresolved");
   assert.ok(unresolvedNode.innerHTML.includes("badge-unresolved"), "Unresolved node must have badge-unresolved element");
-  assert.ok(unresolvedNode.innerHTML.includes("Unresolved Part"), "Unresolved node must render label 'Unresolved Part'");
+  assert.ok(unresolvedNode.innerHTML.includes("Missing part"), "Unresolved node must render label 'Missing part'");
 
   // Unresolved instance visibility and isolate buttons must be disabled
   const visBtn = unresolvedNode.querySelector(".inst-vis-toggle");
@@ -206,8 +209,8 @@ test("Anti-Masking Invariant: Undecodable placements NEVER fall back to origin i
 
   // Anti-masking assertions:
   assert.ok(inspectorHtml.includes("badge-undecodable"), "Inspector must show badge-undecodable");
-  assert.ok(inspectorHtml.includes("Undecodable Placement"), "Inspector must display 'Undecodable Placement'");
-  assert.ok(inspectorHtml.includes("never defaulted to origin identity"), "Inspector must explicitly state anti-masking notice");
+  assert.ok(inspectorHtml.includes("Placement unavailable"), "Inspector must display 'Placement unavailable'");
+  assert.ok(inspectorHtml.includes("hidden from the 3D view rather than placed at the origin"), "Inspector must explicitly state plain anti-masking notice");
   assert.ok(inspectorHtml.includes("constraint mesh override"), "Inspector must display classification detail");
 
   // Invariant verification: MUST NOT render false identity transform
@@ -288,9 +291,18 @@ test("Instance click dispatches selection event and updates Inspector with trans
   assert.ok(inspectorHtml.includes("32.2500 mm"), "Transform table must show Y translation in mm");
   assert.ok(inspectorHtml.includes("120.0000 mm"), "Transform table must show Z translation in mm");
 
-  // Quaternion table verification [Qw, Qx, Qy, Qz] w-first
-  assert.ok(inspectorHtml.includes("Q<sub>w</sub>"), "Transform table must label scalar Qw");
-  assert.ok(inspectorHtml.includes("0.7071"), "Transform table must show Qw value");
+  // Default rotation verification in XYZ degrees (90 deg around Z)
+  assert.ok(inspectorHtml.includes("Rotation (deg)"), "Transform table must show Rotation (deg) by default");
+  assert.ok(inspectorHtml.includes("90.0°"), "Transform table must show 90.0 deg Z rotation");
+
+  // Technical details collapsed disclosure verification (Pairing Rule, Object Tag, Quaternion)
+  const techDetails = inspectorContainer.querySelector("details.tech-details");
+  assert.ok(techDetails, "Inspector must include collapsed Technical details disclosure");
+  assert.equal(techDetails.hasAttribute("open"), false, "Technical details must be collapsed by default");
+  const techHtml = techDetails.innerHTML;
+  assert.ok(techHtml.includes("Pairing Rule") && techHtml.includes("triple"), "Technical details must include pairing rule");
+  assert.ok(techHtml.includes("Object Tag") && techHtml.includes("0x1234"), "Technical details must include object tag");
+  assert.ok(techHtml.includes("Quaternion (w-first)") && techHtml.includes("Q<sub>w</sub>") && techHtml.includes("0.7071"), "Technical details must include w-first quaternion");
 });
 
 /* -------------------------------------------------------------------------- */
@@ -602,8 +614,8 @@ test("Full Integration: VirtualFileCatalog resolution and AssemblyScene coordina
   // Tree selection updates inspector
   ui.selectInstance("MissingBracket.1");
   const inspectorHtml = inspectorContainer.innerHTML;
-  assert.ok(inspectorHtml.includes("Unresolved Part"));
-  assert.ok(inspectorHtml.includes("missing from uploaded catalog"));
+  assert.ok(inspectorHtml.includes("Missing part"));
+  assert.ok(inspectorHtml.includes("was not included"));
 });
 
 /* -------------------------------------------------------------------------- */
