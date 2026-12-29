@@ -84,12 +84,16 @@
       </div>
       <div id="quality-badge" class="quality-badge" role="status" hidden></div>
       <div id="status" class="statusline dim" role="status" aria-live="polite">loading the decoder…</div>
+      <div id="ingest-warning" class="ingest-warning" role="alert" hidden>
+        <p id="ingest-warning-text" class="ingest-warning-text"></p>
+        <button id="ingest-warning-dismiss" type="button" class="ingest-warning-dismiss">Dismiss</button>
+      </div>
       <div class="controls">
-        <button id="edges-toggle" type="button" aria-pressed="true">Edges</button>
-        <button id="wire-toggle" type="button" aria-pressed="false">Wireframe</button>
+        <button id="edges-toggle" type="button" aria-pressed="true" disabled>Edges</button>
+        <button id="wire-toggle" type="button" aria-pressed="false" disabled>Wireframe</button>
         <button id="curve-toggle" type="button" aria-pressed="false" disabled>Curve overlay</button>
-        <button id="shading-toggle" type="button" aria-pressed="false">Even shading</button>
-        <button id="material-toggle" type="button" aria-pressed="true">Native colors</button>
+        <button id="shading-toggle" type="button" aria-pressed="false" disabled>Even shading</button>
+        <button id="material-toggle" type="button" aria-pressed="true" disabled>Native colors</button>
         <div class="display-control">
           <button id="display-toggle" type="button" aria-expanded="false" aria-controls="display-popover">Display</button>
           <div id="display-popover" class="display-popover" role="region" aria-label="Display settings" hidden>
@@ -129,14 +133,14 @@
         </div>
         <span id="curve-state" class="dim">0 loops</span>
         <div id="views-toolbar" class="views-toolbar" role="group" aria-label="Standard CAD views">
-          <button id="view-iso" type="button">Iso</button>
-          <button id="view-front" type="button">Front</button>
-          <button id="view-back" type="button">Back</button>
-          <button id="view-top" type="button">Top</button>
-          <button id="view-bottom" type="button">Bottom</button>
-          <button id="view-left" type="button">Left</button>
-          <button id="view-right" type="button">Right</button>
-          <button id="projection-toggle" type="button" aria-pressed="false" title="Toggle orthographic projection (O)">Ortho</button>
+          <button id="view-iso" type="button" disabled>Iso</button>
+          <button id="view-front" type="button" disabled>Front</button>
+          <button id="view-back" type="button" disabled>Back</button>
+          <button id="view-top" type="button" disabled>Top</button>
+          <button id="view-bottom" type="button" disabled>Bottom</button>
+          <button id="view-left" type="button" disabled>Left</button>
+          <button id="view-right" type="button" disabled>Right</button>
+          <button id="projection-toggle" type="button" aria-pressed="false" title="Toggle orthographic projection (O)" disabled>Ortho</button>
         </div>
         <button id="axes-toggle" type="button" aria-pressed="false">Origin axes</button>
         <div id="exploded-view-toolbar" class="exploded-control" hidden>
@@ -145,13 +149,13 @@
           <span id="explode-value" class="explode-value">0.00</span>
         </div>
         <button id="export-open" type="button" disabled aria-haspopup="dialog" aria-controls="export-modal">Export…</button>
-          <button id="save-png" type="button">Save image</button>
-          <button id="section-toggle" type="button" aria-pressed="false">Section cut</button>
+          <button id="save-png" type="button" disabled>Save image</button>
+          <button id="section-toggle" type="button" aria-pressed="false" disabled>Section cut</button>
           <span id="section-tools" class="section-tools" hidden>
             <select id="section-axis" aria-label="Section axis"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select>
             <input type="range" id="section-slider" min="0" max="1000" value="500" aria-label="Section position">
           </span>
-          <button id="measure-toggle" type="button" aria-pressed="false">Measure</button>
+          <button id="measure-toggle" type="button" aria-pressed="false" disabled>Measure</button>
           <span id="measure-tools" class="measure-tools" hidden>
             <select id="measure-mode" aria-label="Measurement mode">
               <option value="distance">Distance</option>
@@ -167,7 +171,7 @@
             <span class="measure-sep" aria-hidden="true"></span>
             <button id="measure-clear" type="button" class="measure-clear">Clear</button>
           </span>
-          <button id="share-view" type="button">Share view</button>
+          <button id="share-view" type="button" disabled>Share view</button>
           <button id="fullscreen-toggle" type="button" hidden>Full screen</button>
           <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Keys</button>
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
