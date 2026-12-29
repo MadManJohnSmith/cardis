@@ -28,7 +28,7 @@
 </head>
 <body><!-- chrome:nav -->
 <a class="skip" href="#main">Skip to content</a>
-<nav class="top" aria-label="Site"><div class="in"><a class="logo" href="index.html"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="28" stroke="#ff5a36" stroke-width="4.5"/><circle cx="32" cy="32" r="20.5" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="2.4 3.2"/><path d="M32 15.5 46.3 23.75 32 32 17.7 23.75Z" fill="#ff5a36"/><path d="M17.7 23.75 32 32v16.5l-14.3-8.25Z" fill="currentColor"/><path d="M32 32 46.3 23.75v16.5L32 48.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M32 40.25 46.3 32M39.15 27.9v16.5M32 32l7.15 4.12M39.15 27.9 46.3 32M32 40.25l7.15 4.13M39.15 36.02l7.15 4.13" stroke="currentColor" stroke-width="1.2"/></svg>CARDIS</a><div class="links"><a href="viewer/viewer.html">Viewer</a><a href="results.html">Results</a><a class="active" aria-current="page" href="docs.html">Docs</a><a href="gallery.html">Gallery</a><a href="evidence.html">Evidence</a><a href="grind.html">Progress</a><a class="gh" href="https://github.com/MadManJohnSmith/cardis">GitHub</a><a class="lang" hreflang="es" lang="es" href="es/index.html">Español</a></div><button class="theme" type="button" hidden aria-label="Switch between light and dark" title="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg></button></div></nav>
+<nav class="top" aria-label="Site"><div class="in"><a class="logo" href="index.html"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="28" stroke="#ff5a36" stroke-width="4.5"/><circle cx="32" cy="32" r="20.5" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="2.4 3.2"/><path d="M32 15.5 46.3 23.75 32 32 17.7 23.75Z" fill="#ff5a36"/><path d="M17.7 23.75 32 32v16.5l-14.3-8.25Z" fill="currentColor"/><path d="M32 32 46.3 23.75v16.5L32 48.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M32 40.25 46.3 32M39.15 27.9v16.5M32 32l7.15 4.12M39.15 27.9 46.3 32M32 40.25l7.15 4.13M39.15 36.02l7.15 4.13" stroke="currentColor" stroke-width="1.2"/></svg>CARDIS</a><div class="links"><a href="viewer/viewer.html">Viewer</a><a href="results.html">Results</a><a class="active" aria-current="page" href="docs.html">Docs</a><a href="gallery.html">Gallery</a></div><div class="utilities"><a class="gh" href="https://github.com/MadManJohnSmith/cardis">GitHub</a><a class="lang" hreflang="es" lang="es" href="es/index.html">Español</a><button class="theme" type="button" hidden aria-label="Switch between light and dark" title="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg></button></div></div></nav>
 <!-- /chrome:nav -->
 
 <div class="page"><main class="wrap" id="main" tabindex="-1">
@@ -61,10 +61,10 @@
     </aside>
     <article class="doc-pane md">
       <p class="src" id="src"></p>
+      <div class="sr" id="doc-status" role="status" aria-live="polite" aria-atomic="true"></div>
       <div id="doc-body"><p class="status">Loading…</p></div>
     </article>
   </div>
-
 </main>
 
   <!-- chrome:footer -->
@@ -104,6 +104,7 @@
   const drawer = document.getElementById("toc-drawer");
   const tocCurrent = document.getElementById("toc-current");
   const docPane = document.querySelector(".doc-pane");
+  const docStatus = document.getElementById("doc-status");
   const body = document.getElementById("doc-body");
   const src = document.getElementById("src");
   const search = document.getElementById("doc-search");
@@ -122,17 +123,12 @@
     if (!desktopMQ.matches) drawer.open = false;
   }
 
-  toc.innerHTML = GROUPS.map(g => '<div class="group"><h2>' + g[0] + "</h2>" +
+  toc.innerHTML = GROUPS.map(g => '<div class="group"><p class="toc-head">' + g[0] + "</p>" +
     g[1].map(d => '<a href="#' + d[0] + '" data-id="' + d[0] + '">' + d[1] + "</a>").join("") + "</div>").join("") +
-    '<div class="group"><h2>Also</h2><a href="results.html">Full results</a><a href="' + REPO + 'CONTRIBUTING.md">Contributing</a></div>';
+    '<div class="group"><p class="toc-head">Also</p><a href="results.html">Full results</a><a href="' + REPO + 'CONTRIBUTING.md">Contributing</a></div>';
 
-  // In-document anchors scroll without replacing the document route in the hash.
-  body.addEventListener("click", e => {
-    const a = e.target.closest("a[href^='#']");
-    if (!a || a.closest(".search-hits")) return;
-    const t = document.getElementById(a.getAttribute("href").slice(1));
-    if (t) { e.preventDefault(); t.scrollIntoView({ behavior: scrollBehavior() }); }
-  });
+  // In-document anchors scroll and move focus without replacing the document route in the hash.
+  window.MD.bindAnchorFocus(body, { ignoreSelector: ".search-hits" });
 
   let activeDoc = DOCS[0];
   let activeRoute = DOCS[0][0];
@@ -141,21 +137,39 @@
   let requestSeq = 0;
   const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-  function scrollToArticle(anchor, allowScroll) {
+  function scrollToArticle(anchor, allowScroll, moveFocus) {
     const target = anchor && document.getElementById(anchor);
     if (target) {
-      target.scrollIntoView({ behavior: scrollBehavior() });
-    } else if (allowScroll) {
+      if (moveFocus) {
+        window.MD.focusTarget(target, { scroll: true, behavior: scrollBehavior() });
+      } else {
+        target.scrollIntoView({ behavior: scrollBehavior() });
+      }
+      return;
+    }
+    if (allowScroll) {
       if (!desktopMQ.matches && docPane) {
         docPane.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
       } else {
         window.scrollTo({ top: 0, behavior: scrollBehavior() });
       }
     }
+    if (moveFocus) {
+      window.MD.focusTarget(null, { container: body, scroll: false });
+    }
   }
 
   function announce(msg, opts) {
-    if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+    if (opts && opts.assertive) {
+      window.MD.announceStatus(docStatus, "");
+      if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+        window.CARDIS.announceStatus(msg, opts);
+      }
+      return;
+    }
+    if (docStatus) {
+      window.MD.announceStatus(docStatus, msg);
+    } else if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
       window.CARDIS.announceStatus(msg, opts);
     }
   }
@@ -177,19 +191,20 @@
     activeRoute = anchor ? d[0] + "~" + anchor : d[0];
     inSearch = false;
     tocCurrent.textContent = d[1];
-    toc.querySelectorAll("a[data-id]").forEach(a => a.classList.toggle("active", a.dataset.id === d[0]));
+    window.MD.setActiveLink(toc, d[0]);
     src.innerHTML = 'Rendered from <a href="' + REPO + repoPath + '">' + repoPath + "</a>.";
     body.innerHTML = '<p class="status">Loading…</p>';
+    announce(window.MD.statusText("loading", { title: d[1] }));
     const fetchOpts = controller ? { cache: "no-cache", signal: controller.signal } : { cache: "no-cache" };
     fetch(d[2], fetchOpts)
       .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
       .then(text => {
         if (seq !== requestSeq) return;
         activeController = null;
-        body.innerHTML = window.MD.renderMarkdown(text, { path: repoPath, route: window.MD.siteRoute });
+        body.innerHTML = window.MD.renderMarkdown(text, { path: repoPath, route: window.MD.siteRoute, headingOffset: 1 });
         document.title = d[1] + " — CARDIS";
-        scrollToArticle(anchor, opts.scroll !== false);
-        announce("Loaded " + d[1]);
+        announce(window.MD.statusText("loaded", { title: d[1] }));
+        scrollToArticle(anchor, opts.scroll !== false, opts.focus === true);
       })
       .catch(e => {
         if ((e && e.name === "AbortError") || seq !== requestSeq) return;
@@ -220,10 +235,10 @@
     syncClearButton();
   }
 
-  function exitSearch() {
+  function exitSearch(opts = {}) {
     const wasSearching = inSearch;
     clearSearchState();
-    if (wasSearching) show(location.hash.slice(1) || activeDoc[0], { scroll: false });
+    if (wasSearching) show(location.hash.slice(1) || activeDoc[0], { scroll: false, focus: opts.focus === true });
   }
 
   function fetchDocText(d) {
@@ -260,7 +275,7 @@
   async function runSearch() {
     const q = search.value.trim();
     if (q.length < 2) {
-      if (inSearch) show(location.hash.slice(1) || activeDoc[0], { scroll: false });
+      if (inSearch) show(location.hash.slice(1) || activeDoc[0], { scroll: false, focus: false });
       return;
     }
     const seq = ++requestSeq;
@@ -271,6 +286,7 @@
     inSearch = true;
     body.innerHTML = '<p class="status">Searching…</p>';
     src.textContent = "";
+    announce(window.MD.statusText("searching"));
     const status = await loadAll();
     if (seq !== requestSeq || search.value.trim() !== q || !inSearch) return;
     const needle = q.toLowerCase(), hits = [];
@@ -326,13 +342,10 @@
           (h.heading ? " · " + esc(h.heading) : "") + "</a><p>" + mark(h.line) + "</p></li>").join("") + "</ul>"
       : (failedCount > 0 ? "" : '<p class="status">Nothing matches. Try another word.</p>');
     body.innerHTML = bar + notice + resultsHtml;
-    if (hits.length === 0) {
-      // A failed load is already announced by the role="alert" notice.
-      if (!failedCount) announce("No matches for " + q);
-    } else if (hits.length === 1) {
-      announce("1 match for " + q);
+    if (hits.length > 0 || !failedCount) {
+      announce(window.MD.statusText("searchResults", { count: hits.length, capped: hits.length >= 60, query: q }));
     } else {
-      announce(hits.length + (hits.length >= 60 ? "+" : "") + " matches for " + q);
+      window.MD.announceStatus(docStatus, "");
     }
   }
 
@@ -344,11 +357,11 @@
   document.addEventListener("keydown", e => {
     if (e.key === "Escape" && (search.value.length > 0 || inSearch)) {
       e.preventDefault();
-      exitSearch();
+      exitSearch({ focus: document.activeElement !== search });
     }
   });
   clearBtn.addEventListener("click", () => {
-    exitSearch();
+    exitSearch({ focus: false });
     search.focus();
   });
   toc.addEventListener("click", e => {
@@ -359,7 +372,7 @@
     closeMobileDrawer();
     if (location.hash === "#" + id) {
       e.preventDefault();
-      show(id, { scroll: true });
+      show(id, { scroll: true, focus: true });
     }
   });
   body.addEventListener("click", e => {
@@ -368,12 +381,12 @@
       if (retry.dataset.retry === "search") {
         runSearch();
       } else {
-        show(activeRoute, { scroll: false });
+        show(activeRoute, { scroll: false, focus: true });
       }
       return;
     }
     if (e.target.closest(".search-back")) {
-      exitSearch();
+      exitSearch({ focus: true });
       return;
     }
     const hit = e.target.closest(".search-hits a");
@@ -383,17 +396,18 @@
       closeMobileDrawer();
       if (hit.getAttribute("href") === location.hash) {
         e.preventDefault();
-        show(location.hash.slice(1), { scroll: true });
+        show(location.hash.slice(1), { scroll: true, focus: true });
       }
     }
   });
   addEventListener("hashchange", () => {
     clearSearchState();
     closeMobileDrawer();
-    show(location.hash.slice(1) || DOCS[0][0], { scroll: true });
+    show(location.hash.slice(1) || DOCS[0][0], { scroll: true, focus: true });
   });
   syncClearButton();
-  show(location.hash.slice(1) || DOCS[0][0], { scroll: false });
+  const hasInitialHash = location.hash.length > 1;
+  show(location.hash.slice(1) || DOCS[0][0], { scroll: false, focus: hasInitialHash });
 }
 </script>
 </body>

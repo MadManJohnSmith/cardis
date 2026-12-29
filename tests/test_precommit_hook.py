@@ -13,10 +13,12 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 COPIED = (
     "scripts/hooks/pre-commit",
+    "scripts/agents/check_catia_binaries.py",
     "scripts/agents/check_note_figures.py",
     "scripts/agents/check_recount_policy.py",
     "scripts/agents/dyn_ids.py",
 )
+CATIA_MAGIC = b"V5_CFV2\x00"
 GOOD = "---\nsources:\n  - docs/evidence/data/x.csv\n---\n# dyn-9001: x\n\n## Result\n\n42 parts.\n"
 NOTE = "docs/evidence/2099-01-01-dyn-9001-x.md"
 
@@ -66,23 +68,73 @@ def _stub_rustfmt_env(bin_root: Path) -> dict[str, str]:
     return {"PATH": f"{fake_bin}{os.pathsep}{os.environ.get('PATH', '')}"}
 
 
-def _path_without_rustfmt(bin_root: Path) -> str:
+def _path_without_tool(bin_root: Path, tool: str) -> str:
     dirs: list[str] = []
     for entry in os.environ.get("PATH", "").split(os.pathsep):
         if not entry:
             continue
         p = Path(entry)
-        if (p / "rustfmt").exists():
-            if any((p / tool).exists() for tool in ("git", "bash", "sh", "dirname")):
-                clean = bin_root / f"no_rustfmt_bin_{len(dirs)}"
+        if (p / tool).exists():
+            if any((p / keep).exists() for keep in ("git", "bash", "sh", "dirname")):
+                clean = bin_root / f"no_{tool}_bin_{len(dirs)}"
                 clean.mkdir(exist_ok=True)
                 for item in p.iterdir():
-                    if item.name != "rustfmt" and not (clean / item.name).exists():
+                    if item.name != tool and not (clean / item.name).exists():
                         (clean / item.name).symlink_to(item)
                 dirs.append(str(clean))
         else:
             dirs.append(entry)
     return os.pathsep.join(dirs)
+
+
+def _path_without_rustfmt(bin_root: Path) -> str:
+    return _path_without_tool(bin_root, "rustfmt")
+
+
+STUB_SITE_CHROME = """\
+import sys
+from pathlib import Path
+
+assert "--check" in sys.argv, f"expected --check, got {sys.argv}"
+site = Path(__file__).resolve().parent.parent / "site"
+stale = [
+    p for p in sorted(site.rglob("*"))
+    if p.is_file() and (p.suffix == ".html" or p.name in {"sitemap.xml", "robots.txt"})
+    and "STALE" in p.read_text(encoding="utf-8")
+]
+if stale:
+    for p in stale:
+        print(f"stale chrome: {p.relative_to(site)}", file=sys.stderr)
+    sys.exit(1)
+"""
+
+STUB_BUILD_EVIDENCE_DATA = """\
+import sys
+from pathlib import Path
+
+assert "--check" in sys.argv, f"expected --check, got {sys.argv}"
+root = Path(__file__).resolve().parent.parent
+out_dir = root / "site" / "evidence-data"
+if not out_dir.is_dir():
+    sys.exit(0)
+data_dir = root / "docs" / "evidence" / "data"
+bad = []
+for csv_file in sorted(data_dir.glob("*.csv")) if data_dir.is_dir() else []:
+    json_file = out_dir / f"{csv_file.stem}.json"
+    if not json_file.is_file() or json_file.read_text(encoding="utf-8") != csv_file.read_text(encoding="utf-8"):
+        bad.append(csv_file.name)
+for json_file in sorted(out_dir.glob("*.json")):
+    if json_file.name == "manifest.json":
+        if "STALE" in json_file.read_text(encoding="utf-8"):
+            bad.append(json_file.name)
+        continue
+    csv_file = data_dir / f"{json_file.stem}.csv"
+    if not csv_file.is_file() or json_file.read_text(encoding="utf-8") != csv_file.read_text(encoding="utf-8"):
+        bad.append(json_file.name)
+if bad:
+    print("evidence data drift: " + ", ".join(bad), file=sys.stderr)
+    sys.exit(1)
+"""
 
 
 @pytest.fixture
@@ -91,6 +143,8 @@ def repo(tmp_path: Path) -> Repo:
     for name in COPIED:
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / name, tmp_path / name)
+    (tmp_path / "scripts" / "site_chrome.py").write_text(STUB_SITE_CHROME, encoding="utf-8")
+    (tmp_path / "scripts" / "build_evidence_data.py").write_text(STUB_BUILD_EVIDENCE_DATA, encoding="utf-8")
     for name in ("docs/evidence/dyn-ids.csv", "docs/agents/recount-baseline.txt"):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         first = (ROOT / name).read_text(encoding="utf-8").splitlines()[0]
@@ -186,11 +240,17 @@ def test_rustfmt_blocks_unformatted_staged_rust_file(repo: Repo, tmp_path_factor
     "name",
     [
         "part.CATPart",
+        "part.catpart",
         "asm.CATProduct",
+        "asm.catproduct",
         "surf.CatShape",
+        "surf.catshape",
         "dwg.CATDrawing",
+        "dwg.catdrawing",
         "mesh.CGR",
+        "mesh.cgr",
         "legacy.Model",
+        "legacy.model",
     ],
 )
 def test_catia_binary_suffixes_are_blocked(repo: Repo, name: str) -> None:
@@ -200,7 +260,7 @@ def test_catia_binary_suffixes_are_blocked(repo: Repo, name: str) -> None:
 
 
 def test_renamed_catia_magic_blob_is_blocked(repo: Repo) -> None:
-    done = repo.commit({"data/disguised.bin": b"V5_CFV2\x00rest of payload"})
+    done = repo.commit({"data/disguised.bin": CATIA_MAGIC + b"rest of payload"})
     assert done.returncode != 0
     assert "[binary guard]" in done.stderr and "data/disguised.bin" in done.stderr
 
@@ -261,8 +321,8 @@ def test_rustfmt_blocks_on_nonzero_exit(repo: Repo, tmp_path_factory: pytest.Tem
 @pytest.mark.parametrize(
     ("staged", "on_disk", "commits"),
     [
-        (b"V5_CFV2\x00staged", b"clean text\n", False),
-        (b"clean text\n", b"V5_CFV2\x00working tree", True),
+        (CATIA_MAGIC + b"staged", b"clean text\n", False),
+        (b"clean text\n", CATIA_MAGIC + b"working tree", True),
     ],
 )
 def test_binary_guard_reads_what_is_staged(repo: Repo, staged: bytes, on_disk: bytes, commits: bool) -> None:
@@ -280,7 +340,7 @@ def test_binary_guard_reads_what_is_staged(repo: Repo, staged: bytes, on_disk: b
     "files",
     [
         {"fixture.CATPart": b"placeholder"},
-        {"renamed.dat": b"V5_CFV2\x00payload"},
+        {"renamed.dat": CATIA_MAGIC + b"payload"},
     ],
 )
 def test_catia_binary_is_blocked_without_venv(repo: Repo, files: dict[str, bytes]) -> None:
@@ -295,7 +355,7 @@ def test_catia_binary_is_blocked_without_venv(repo: Repo, files: dict[str, bytes
     ("header", "commits"),
     [
         (b"CLEANHDR", True),
-        (b"V5_CFV2\x00", False),
+        (CATIA_MAGIC, False),
     ],
 )
 def test_binary_guard_handles_large_staged_blobs(repo: Repo, header: bytes, commits: bool) -> None:
@@ -304,3 +364,160 @@ def test_binary_guard_handles_large_staged_blobs(repo: Repo, header: bytes, comm
     assert (done.returncode == 0) == commits
     if not commits:
         assert "[binary guard]" in done.stderr
+
+
+def test_binary_guard_handles_deletions_and_symlinks(repo: Repo) -> None:
+    assert repo.commit({"docs/note.txt": "hello\n"}).returncode == 0
+    assert repo.git("rm", "-q", "docs/note.txt").returncode == 0
+    assert repo.git("commit", "-q", "-m", "delete").returncode == 0
+
+    (repo.path / "safe_link").symlink_to("nonexistent_target")
+    repo.git("add", "safe_link")
+    assert repo.git("commit", "-q", "-m", "safe symlink").returncode == 0
+
+    (repo.path / "bad_link.CATPart").symlink_to("nonexistent_target")
+    repo.git("add", "bad_link.CATPart")
+    done = repo.git("commit", "-q", "-m", "bad symlink")
+    assert done.returncode != 0 and "[binary guard]" in done.stderr
+
+
+def test_binary_guard_fails_closed_without_any_python(repo: Repo, tmp_path: Path) -> None:
+    shutil.rmtree(repo.path / ".venv")
+    minimal_bin = tmp_path / "minimal_bin"
+    minimal_bin.mkdir()
+    for tool in ("git", "dirname"):
+        found = shutil.which(tool)
+        assert found is not None
+        (minimal_bin / tool).symlink_to(found)
+    (repo.path / "README.md").write_text("hi\n", encoding="utf-8")
+    repo.git("add", "README.md")
+    done = repo.git("commit", "-q", "-m", "x", env_overrides={"PATH": str(minimal_bin)})
+    assert done.returncode != 0
+    assert "[binary guard]" in done.stderr
+    assert "no python3 interpreter found" in done.stderr
+
+
+def test_pkg_sync_blocks_drifted_wasm_packages_and_passes_when_matched(repo: Repo) -> None:
+    drifted = repo.commit(
+        {
+            "port/pkg/catpart_port.js": "export const v = 1;\n",
+            "site/viewer/pkg/catpart_port.js": "export const v = 2;\n",
+        }
+    )
+    assert drifted.returncode != 0
+    assert "[pkg sync]" in drifted.stderr
+
+    synced = repo.commit(
+        {
+            "port/pkg/catpart_port.js": "export const v = 2;\n",
+            "site/viewer/pkg/catpart_port.js": "export const v = 2;\n",
+        }
+    )
+    assert synced.returncode == 0, synced.stderr
+
+
+def test_pkg_sync_triggers_from_site_viewer_pkg_without_venv(repo: Repo) -> None:
+    shutil.rmtree(repo.path / ".venv")
+    assert (
+        repo.commit(
+            {
+                "port/pkg/catpart_port.js": "export const v = 1;\n",
+                "site/viewer/pkg/catpart_port.js": "export const v = 1;\n",
+            }
+        ).returncode
+        == 0
+    )
+    drifted = repo.commit({"site/viewer/pkg/catpart_port.js": "export const v = 9;\n"})
+    assert drifted.returncode != 0
+    assert "[pkg sync]" in drifted.stderr
+    assert "no .venv with ruff" not in drifted.stderr
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "site/index.html",
+        "site/es/index.html",
+        "site/sitemap.xml",
+        "site/robots.txt",
+    ],
+)
+def test_site_chrome_blocks_stale_and_passes_when_clean_without_venv(repo: Repo, path: str) -> None:
+    shutil.rmtree(repo.path / ".venv")
+    stale = repo.commit({path: "STALE\n"})
+    assert stale.returncode != 0
+    assert "[site chrome]" in stale.stderr
+    assert "no .venv with ruff" not in stale.stderr
+
+    clean = repo.commit({path: "clean\n"})
+    assert clean.returncode == 0, clean.stderr
+
+
+def test_site_chrome_script_change_triggers_check(repo: Repo) -> None:
+    assert repo.commit({"site/index.html": "clean\n"}).returncode == 0
+    (repo.path / "site" / "index.html").write_text("STALE\n", encoding="utf-8")
+    done = repo.commit({"scripts/site_chrome.py": STUB_SITE_CHROME + "# updated\n"})
+    assert done.returncode != 0
+    assert "[site chrome]" in done.stderr
+
+
+def test_evidence_data_blocks_drift_and_passes_when_synced_without_venv(repo: Repo) -> None:
+    shutil.rmtree(repo.path / ".venv")
+    drifted = repo.commit(
+        {
+            "docs/evidence/data/claims.csv": "k,v\na,1\n",
+            "site/evidence-data/claims.json": "k,v\na,0\n",
+        }
+    )
+    assert drifted.returncode != 0
+    assert "[evidence data]" in drifted.stderr
+    assert "no .venv with ruff" not in drifted.stderr
+
+    synced = repo.commit(
+        {
+            "docs/evidence/data/claims.csv": "k,v\na,1\n",
+            "site/evidence-data/claims.json": "k,v\na,1\n",
+        }
+    )
+    assert synced.returncode == 0, synced.stderr
+
+
+def test_evidence_data_triggers_on_site_json_and_script(repo: Repo) -> None:
+    assert (
+        repo.commit(
+            {
+                "docs/evidence/data/claims.csv": "k,v\na,1\n",
+                "site/evidence-data/claims.json": "k,v\na,1\n",
+                "site/evidence-data/manifest.json": "ok\n",
+            }
+        ).returncode
+        == 0
+    )
+
+    bad_manifest = repo.commit({"site/evidence-data/manifest.json": "STALE\n"})
+    assert bad_manifest.returncode != 0
+    assert "[evidence data]" in bad_manifest.stderr
+
+    (repo.path / "site" / "evidence-data" / "manifest.json").write_text("STALE\n", encoding="utf-8")
+    bad_script = repo.commit({"scripts/build_evidence_data.py": STUB_BUILD_EVIDENCE_DATA + "# updated\n"})
+    assert bad_script.returncode != 0
+    assert "[evidence data]" in bad_script.stderr
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        {"site/index.html": "clean\n"},
+        {"docs/evidence/data/x.csv": "parts\n42\n"},
+    ],
+)
+def test_missing_python3_fails_instead_of_skipping(
+    repo: Repo,
+    tmp_path_factory: pytest.TempPathFactory,
+    files: dict[str, str],
+) -> None:
+    shutil.rmtree(repo.path / ".venv")
+    env = {"PATH": _path_without_tool(tmp_path_factory.mktemp("no_py3_bin"), "python3")}
+    done = repo.commit(files, env_overrides=env)
+    assert done.returncode != 0
+    assert "python3 not found on PATH" in done.stderr
