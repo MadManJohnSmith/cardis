@@ -83,3 +83,15 @@ def test_spanish_chrome_marks_english_only_links_and_localizes_ld() -> None:
     ld_en = chrome.software_ld("en", "https://example.invalid/viewer/viewer.html", "Viewer")
     assert '"operatingSystem": "Any system with Python 3.11 or later; the viewer runs in a web browser"' in ld_en
 
+
+def test_every_page_has_static_main_landmark_and_top_level_footer() -> None:
+    chrome = _module()
+    for path in chrome.PAGES:
+        text = (chrome.SITE / path).read_text(encoding="utf-8")
+        assert text.count('<main class="wrap" id="main" tabindex="-1">') == 1, path
+        assert text.count("</main>") == 1, path
+        assert text.index("</main>") < text.index("<!-- chrome:footer -->"), path
+        footer = re.search(r"<footer>.*?</footer>", text, re.S)
+        assert footer is not None, path
+        assert '<p class="foot-head">' in footer.group(0), path
+        assert "<h4" not in footer.group(0), path

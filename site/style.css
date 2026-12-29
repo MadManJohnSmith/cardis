@@ -81,6 +81,9 @@ strong { font-weight: 600; }
 
 .page { min-height: 100vh; }
 .wrap { max-width: 1160px; margin: 0 auto; padding: 0 20px 64px; }
+main.wrap { padding-bottom: 0; }
+main#main:focus { outline: none; }
+main#main:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; }
 
 /* --- top bar (built by common.js) --- */
 nav.top { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--card-edge); }
@@ -201,9 +204,9 @@ ul.gaps li strong { display: block; color: var(--ink); margin-bottom: 4px; }
 .band .btn.primary { background: #0b0b0d; color: #f2efe8; border-color: #0b0b0d; }
 
 /* --- footer (built by common.js) --- */
-footer { margin-top: 88px; padding-top: 36px; border-top: 1px solid var(--card-edge); font-size: 14px; color: var(--ink-faint); }
-footer .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 24px; }
-footer h4 { color: var(--ink); font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+footer { max-width: 1160px; margin: 88px auto 0; padding: 0 20px 64px; font-size: 14px; color: var(--ink-faint); }
+footer .cols { padding-top: 36px; border-top: 1px solid var(--card-edge); display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 24px; }
+footer .foot-head { font-family: var(--sans); color: var(--ink); font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 footer ul { list-style: none; display: grid; gap: 6px; }
 footer a { color: var(--ink-dim); }
 footer .legal { margin-top: 32px; line-height: 1.7; max-width: 60em; }
@@ -247,7 +250,7 @@ table.road th, table.road td { padding: 11px 12px; border-bottom: 1px solid var(
 .toc-wrap { align-self: start; }
 .toc { font-size: 14px; }
 @media (min-width: 980px) { .toc-wrap { position: sticky; top: 80px; max-height: calc(100vh - 100px); overflow: auto; } }
-.toc h4 { font-size: 13px; color: var(--ink-faint); font-weight: 600; margin-bottom: 8px; }
+.toc h2, .toc h3 { font-family: var(--sans); font-size: 13px; color: var(--ink-faint); font-weight: 600; margin-bottom: 8px; }
 .toc a { display: block; padding: 6px 10px; border-left: 2px solid var(--card-edge); color: var(--ink-dim); }
 .toc a:hover { color: var(--ink); border-left-color: var(--accent); text-decoration: none; }
 .toc .group + .group { margin-top: 20px; }
