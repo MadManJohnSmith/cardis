@@ -294,6 +294,69 @@ def check(playwright, base: str, fixture_dir: Path, gen) -> list[str]:
         f"40 deg split at 28 deg), {render['creaseEdgeCount']} overlay edges"
     )
 
+    # --- 4d. theme sync, Display popover, and Save Snapshot dialog ----
+    page.evaluate(
+        """() => {
+          document.documentElement.setAttribute('data-theme', 'light');
+          document.dispatchEvent(new CustomEvent('cardis-theme'));
+        }"""
+    )
+    assert page.evaluate("window.viewer.resolvedBackground") == "#f2efe8", (
+        page.evaluate("window.viewer.resolvedBackground")
+    )
+    page.evaluate(
+        """() => {
+          document.documentElement.setAttribute('data-theme', 'dark');
+          document.dispatchEvent(new CustomEvent('cardis-theme'));
+        }"""
+    )
+    assert page.evaluate("window.viewer.resolvedBackground") == "#111214", (
+        page.evaluate("window.viewer.resolvedBackground")
+    )
+
+    page.click("#display-toggle")
+    assert page.is_visible("#display-popover"), "Display popover must open on toggle"
+    page.click("#display-popover [data-bg-preset='white']")
+    assert page.evaluate("window.viewer.resolvedBackground") == "#ffffff"
+    page.click("#display-popover [data-light-preset='bright']")
+    assert page.evaluate("window.viewer.displaySettings.lightingPreset") == "bright"
+    page.fill("#display-edge-angle", "45")
+    page.dispatch_event("#display-edge-angle", "input")
+    page.wait_for_function("window.viewer.creaseAngleDeg === 45", timeout=5000)
+    # Restore defaults so later checks stay clean
+    page.click("#display-popover [data-bg-preset='theme']")
+    page.click("#display-popover [data-light-preset='default']")
+    page.fill("#display-edge-angle", "28")
+    page.dispatch_event("#display-edge-angle", "input")
+    page.click("#display-toggle")
+    assert not page.is_visible("#display-popover"), "Display popover must close on second toggle"
+
+    # Snapshot dialog: open, preview populated, presets, aspect lock, transparency
+    page.click("#save-png")
+    assert page.evaluate("document.getElementById('snapshot-dialog').open") is True
+    preview_src = page.get_attribute("#snapshot-preview", "src") or ""
+    assert preview_src.startswith("data:image/png;base64,"), f"expected PNG preview data URL, got {preview_src[:40]!r}"
+    page.click("#snapshot-dialog [data-snap-preset='1920x1080']")
+    assert page.input_value("#snapshot-width") == "1920"
+    assert page.input_value("#snapshot-height") == "1080"
+    page.check("#snapshot-transparent")
+    assert "Transparent" in page.inner_text("#snapshot-caption")
+    # Aspect lock keeps 16:9 when width changes
+    page.fill("#snapshot-width", "1280")
+    page.dispatch_event("#snapshot-width", "change")
+    assert page.input_value("#snapshot-height") == "720"
+    # Download PNG triggers a file download without error
+    with page.expect_download(timeout=10000) as dl_info:
+        page.click("#snapshot-download")
+    download = dl_info.value
+    assert download.suggested_filename.endswith("-1280x720.png"), download.suggested_filename
+    page.click("#snapshot-cancel")
+    assert page.evaluate("document.getElementById('snapshot-dialog').open") is False
+    results.append(
+        "display & snapshot: cardis-theme synced (#f2efe8/#111214), Display popover "
+        "controls updated, Save Snapshot dialog previewed & exported 1280x720 transparent PNG"
+    )
+
     # --- 5. corrupted fixture: classified failure, never blank --------
     status = load_variant("geometry-nan-coords")
     assert status == "failed", "the corrupted fixture must fail the decode"
