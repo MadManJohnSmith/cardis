@@ -82,7 +82,7 @@ class EdgeGuard:
         self.uses: dict[tuple[int, int], int] = {}
 
     @classmethod
-    def from_triangles(cls, triangles) -> "EdgeGuard":
+    def from_triangles(cls, triangles) -> EdgeGuard:
         guard = cls()
         guard.fold(triangles)
         return guard
