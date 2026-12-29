@@ -236,6 +236,7 @@ import dataclasses
 import heapq
 import itertools
 import math
+import operator
 import os
 import re
 import struct
@@ -3724,6 +3725,91 @@ def _tol_match(v, pts):
     return best
 
 
+def _tol_unmatched(unmatched, pts, *, tol=NOISE_REL, stop_on_first=False):
+    """Return vertices in ``unmatched`` with no match in ``pts`` within ``tol``.
+
+    Uses the exact same per-coordinate relative tolerance predicate as
+    :func:`_tol_match`, but sorts unique finite points once along their
+    widest-spread axis and narrows candidates via :mod:`bisect`.  When
+    ``stop_on_first`` is true, returns immediately after the first
+    unmatched vertex.
+    """
+    if not unmatched:
+        return []
+    unique_pts = pts if isinstance(pts, (set, frozenset)) else set(pts)
+    isfinite = math.isfinite
+    finite_pts = [
+        p
+        for p in unique_pts
+        if isfinite(p[0]) and isfinite(p[1]) and isfinite(p[2])
+    ]
+    if not finite_pts:
+        if stop_on_first:
+            return [next(iter(unmatched))]
+        return list(unmatched)
+
+    min0 = max0 = finite_pts[0][0]
+    min1 = max1 = finite_pts[0][1]
+    min2 = max2 = finite_pts[0][2]
+    for x, y, z in finite_pts:
+        if x < min0:
+            min0 = x
+        elif x > max0:
+            max0 = x
+        if y < min1:
+            min1 = y
+        elif y > max1:
+            max1 = y
+        if z < min2:
+            min2 = z
+        elif z > max2:
+            max2 = z
+    span0 = max0 - min0
+    span1 = max1 - min1
+    span2 = max2 - min2
+    if span0 >= span1 and span0 >= span2:
+        axis = 0
+    elif span1 >= span2:
+        axis = 1
+    else:
+        axis = 2
+
+    finite_pts.sort(key=operator.itemgetter(axis))
+    keys = [p[axis] for p in finite_pts]
+
+    bisect_left = bisect.bisect_left
+    bisect_right = bisect.bisect_right
+    pad = tol * (1.0 + 1e-12) + 1e-12
+    out = []
+    for v in unmatched:
+        vx, vy, vz = v
+        if not (isfinite(vx) and isfinite(vy) and isfinite(vz)):
+            out.append(v)
+            if stop_on_first:
+                return out
+            continue
+        scale = max(1.0, abs(vx), abs(vy), abs(vz))
+        margin = pad * scale
+        center = v[axis]
+        lo = bisect_left(keys, center - margin)
+        hi = bisect_right(keys, center + margin)
+        matched = False
+        for idx in range(lo, hi):
+            px, py, pz = finite_pts[idx]
+            if (
+                abs(px - vx) / scale <= tol
+                and abs(py - vy) / scale <= tol
+                and abs(pz - vz) / scale <= tol
+            ):
+                matched = True
+                break
+        if not matched:
+            out.append(v)
+            if stop_on_first:
+                return out
+    return out
+
+
 def _scan_token_nodes(data, lo: int, hi: int):
     """Every token-bearing list node in [lo, hi) (stage-4b scan).
 
@@ -3968,12 +4054,7 @@ def _decode_per_rep(
         if unmatched:
             # noise-aware absorption (stage-4b R3): the verbatim misses
             # may be double-rounding re-listings
-            unmatched = [
-                v
-                for v in unmatched
-                if (best := _tol_match(v, d["pts"])) is None
-                or best > NOISE_REL
-            ]
+            unmatched = _tol_unmatched(unmatched, pts_set)
         if unmatched:
             reps_unexported.append(
                 f"rep {k}: pool group {k} not re-listed "
@@ -4872,11 +4953,7 @@ def _region_absorbs(pts, poolv):
     pts_set = set(pts)
     missing = pset - pts_set
     if missing and len(pset) <= 10_000:
-        missing = {
-            v
-            for v in missing
-            if (best := _tol_match(v, pts)) is None or best > NOISE_REL
-        }
+        missing = _tol_unmatched(missing, pts_set, stop_on_first=True)
     return not missing
 
 
@@ -5116,12 +5193,7 @@ def _decode_mixedwrite(
         pts_set = set(rep["pts"])
         missing = distinct - pts_set
         if missing and len(distinct) <= 10_000:
-            missing = {
-                v
-                for v in missing
-                if (best := _tol_match(v, rep["pts"])) is None
-                or best > NOISE_REL
-            }
+            missing = _tol_unmatched(missing, pts_set)
         # Bounded forced-surplus waiver (dyn-168 design, N-231 #814):
         # pigeonhole forces |distinct| - elem uncovered vertices when a
         # rep declares fewer element slots than distinct pool vertices,
