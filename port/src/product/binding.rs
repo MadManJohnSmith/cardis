@@ -191,6 +191,11 @@ impl PlacementBinding {
     }
 }
 
+/// Return `true` if `name` has an exact `"main"` stem before `.` or `:` (servo root-ref law).
+fn is_root_ref_name(name: &str) -> bool {
+    name.split(['.', ':']).next() == Some("main")
+}
+
 /// Compute placement bindings for a collection of instances against decoded transform records.
 ///
 /// Implements the 4 canonical binding modes:
@@ -232,7 +237,7 @@ pub fn compute_bindings(
     } else if n_rec == 2
         && n_placed == 3
         && instances.last().is_some_and(|inst| {
-            inst.instance_name.starts_with("main") || inst.part_number.starts_with("main")
+            is_root_ref_name(&inst.instance_name) || is_root_ref_name(&inst.part_number)
         })
     {
         // Special case: 2 child parts + 1 root assembly (e.g. servo_STS3215_03a)
@@ -380,7 +385,7 @@ pub fn bind_position_layer(
 
     let last_is_root_ref = instances.last().is_some_and(|inst| {
         inst.has_position_attr
-            && (inst.instance_name.starts_with("main") || inst.part_number.starts_with("main"))
+            && (is_root_ref_name(&inst.instance_name) || is_root_ref_name(&inst.part_number))
     });
 
     let explicit: Vec<&PositionRecord> = positions
