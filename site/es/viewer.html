@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html d6fd4b01503fa88d">
+<meta name="cardis:translation-of" content="viewer/viewer.html bdae5b37cf6cfa1f">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -32,7 +32,7 @@
 <nav class="top" aria-label="Sitio"><div class="in"><a class="logo" href="../es/index.html"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="28" stroke="#ff5a36" stroke-width="4.5"/><circle cx="32" cy="32" r="20.5" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="2.4 3.2"/><path d="M32 15.5 46.3 23.75 32 32 17.7 23.75Z" fill="#ff5a36"/><path d="M17.7 23.75 32 32v16.5l-14.3-8.25Z" fill="currentColor"/><path d="M32 32 46.3 23.75v16.5L32 48.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M32 40.25 46.3 32M39.15 27.9v16.5M32 32l7.15 4.12M39.15 27.9 46.3 32M32 40.25l7.15 4.13M39.15 36.02l7.15 4.13" stroke="currentColor" stroke-width="1.2"/></svg>CARDIS</a><div class="links"><a class="active" aria-current="page" href="../es/viewer.html">Visor</a><a href="../es/results.html">Resultados</a><a href="../docs.html">Docs</a><a href="../gallery.html">Galería</a><a href="../evidence.html">Evidencia</a><a href="../grind.html">Progreso</a><a class="gh" href="https://github.com/MadManJohnSmith/cardis">GitHub</a><a class="lang" hreflang="en" lang="en" href="../viewer/viewer.html">English</a></div><button class="theme" type="button" hidden aria-label="Cambiar entre claro y oscuro" title="Cambiar entre claro y oscuro"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg></button></div></nav>
 <!-- /chrome:nav -->
 
-<div class="page"><div class="wrap" id="main">
+<div class="page"><main class="wrap" id="main" tabindex="-1">
 
   <header class="page-head">
     <h1>Visor 3D</h1>
@@ -63,15 +63,25 @@
         <a class="s42-demo-button" href="?flatAssembly=../viewer/assets/s42/assembly.json">Abrir la vista previa del submarino S42</a>
         <input type="file" id="s42-folder-input" accept=".CATPart,.catpart,.CATProduct,.catproduct" webkitdirectory directory multiple hidden>
         <button id="s42-folder-button" type="button" disabled>Abrir una carpeta S42 de tu equipo</button>
+        <button id="open-url-button" class="open-url-button" type="button">
+          <svg class="btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>Abrir desde URL</span>
+        </button>
         <p class="dim">La vista previa abre sin descargar nada. Muestra las 756 mallas de piezas únicas alcanzables; no se reconstruyen las repeticiones del CATProduct ni la exactitud de su posición. También puedes elegir tu propia carpeta <code>Submarine-Tr-1700-S42-Catia</code>; esos archivos se quedan en tu equipo.</p>
       </div>
       <p id="assembly-view-note" class="assembly-view-note" hidden>
         Se muestran las 756 mallas de piezas únicas alcanzables del S42. Esta vista no reconstruye las repeticiones del CATProduct ni garantiza la exactitud de su posición.
       </p>
-      <canvas id="scene" class="scene" width="640" height="420" role="img" aria-label="Vista 3D del archivo abierto"></canvas>
+      <div id="scene-wrap" class="scene-wrap">
+        <canvas id="scene" class="scene" width="640" height="420" role="img" aria-label="Vista 3D del archivo abierto"></canvas>
+        <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="Cubo de orientación 3D" title="Haz clic en una cara para alinear la vista"></div>
+      </div>
       <div id="display-label" class="display-label" hidden>
         <span id="display-label-text" class="display-label-text"></span>
-        <span class="display-label-note">portadores decodificados, no una superficie renderizada</span>
+        <span class="display-label-note">solo puntos y curvas, sin superficie 3D</span>
       </div>
       <div id="quality-badge" class="quality-badge" role="status" hidden></div>
       <div id="status" class="statusline dim" role="status" aria-live="polite">cargando el decodificador…</div>
@@ -85,9 +95,14 @@
         <div id="views-toolbar" class="views-toolbar" role="group" aria-label="Vistas CAD estándar">
           <button id="view-iso" type="button">Iso</button>
           <button id="view-front" type="button">Frente</button>
+          <button id="view-back" type="button">Atrás</button>
           <button id="view-top" type="button">Arriba</button>
+          <button id="view-bottom" type="button">Abajo</button>
+          <button id="view-left" type="button">Izquierda</button>
           <button id="view-right" type="button">Derecha</button>
+          <button id="projection-toggle" type="button" aria-pressed="false" title="Alternar proyección ortográfica (O)">Orto</button>
         </div>
+        <button id="axes-toggle" type="button" aria-pressed="false">Ejes de origen</button>
         <div id="exploded-view-toolbar" class="exploded-control" hidden>
           <label for="explode-slider" class="dim">Separar</label>
           <input type="range" id="explode-slider" class="exploded-slider" min="0.0" max="3.0" step="0.05" value="0.0">
@@ -97,13 +112,13 @@
           <button id="save-png" type="button">Guardar imagen</button>
           <button id="section-toggle" type="button" aria-pressed="false" aria-controls="section-panel">Corte de sección</button>
           <button id="measure-toggle" type="button" aria-pressed="false">Medir</button>
-          <button id="share-view" type="button">Copiar enlace a esta vista</button>
+          <button id="share-view" type="button">Compartir vista</button>
           <button id="fullscreen-toggle" type="button" hidden>Pantalla completa</button>
           <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Teclas</button>
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
           <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
           <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
-          <span class="dim hint">arrastra para girar · rueda o pellizca para acercar</span>
+          <span class="dim hint">arrastra para girar · clic derecho/central/Mayús+arrastre para desplazar · rueda o pellizca para acercar</span>
       </div>
       <div id="section-panel" class="section-panel" hidden>
         <div class="section-panel-head">
@@ -144,14 +159,16 @@
         <h3>Teclado</h3>
         <dl>
           <div><dt>F</dt><dd>Encuadrar el modelo</dd></div>
-          <div><dt>1 2 3 4</dt><dd>Vistas iso, frente, arriba y derecha</dd></div>
+          <div><dt>1–7</dt><dd>Vistas iso, frente, atrás, arriba, abajo, izquierda y derecha</dd></div>
+          <div><dt>O</dt><dd>Proyección ortográfica / perspectiva</dd></div>
           <div><dt>W</dt><dd>Alambre</dd></div>
           <div><dt>E</dt><dd>Aristas</dd></div>
+          <div><dt>A</dt><dd>Ejes de origen</dd></div>
           <div><dt>S</dt><dd>Corte de sección</dd></div>
           <div><dt>M</dt><dd>Medir entre dos puntos</dd></div>
           <div><dt>?</dt><dd>Mostrar u ocultar esta lista</dd></div>
         </dl>
-        <p class="dim">En pantalla táctil: un dedo gira el modelo, dos dedos acercan, y tocar una pieza de un ensamble la selecciona.</p>
+        <p class="dim">Ratón: arrastra para girar, clic derecho / central / Mayús+arrastre para desplazar, rueda para acercar. Pantalla táctil: un dedo gira el modelo, dos dedos desplazan y pellizcan para acercar, y tocar una pieza de un ensamble la selecciona.</p>
       </div>
       <div id="error-panel" class="error-panel" role="alert" hidden>
         <div class="error-title">No se pudo decodificar:  <code id="error-class"></code></div>
@@ -165,43 +182,44 @@
       <!-- Assembly Mode Panels (Phase 6 Spec §6.1 & §6.2) -->
       <section id="assembly-panel" class="panel" hidden>
         <div class="panel-head-row">
-          <h2>Estructura del ensamble</h2>
+          <h2 id="assembly-panel-heading">Estructura del ensamble</h2>
           <div id="assembly-switcher-container"></div>
         </div>
-        <p class="lede">Árbol de instancias y su clasificación (spec §3.2, §6.2).</p>
+        <p class="lede">Piezas y subensambles de este producto.</p>
         <div id="assembly-summary-bar" class="assembly-summary-bar"></div>
         <div class="assembly-search">
           <input type="search" id="assembly-search" placeholder="Buscar una pieza por nombre" aria-label="Buscar una pieza por nombre" autocomplete="off">
           <span id="assembly-search-count" class="dim" aria-live="polite"></span>
         </div>
         <div id="assembly-tree-container" class="tree-container">
-          <ul id="assembly-tree" class="assembly-tree" role="tree"></ul>
+          <ul id="assembly-tree" class="assembly-tree" aria-labelledby="assembly-panel-heading"></ul>
         </div>
       </section>
 
       <section id="inspector-panel" class="panel" hidden>
         <details class="fold" open><summary><h2>Detalle de la instancia</h2></summary>
-        <p class="lede">Coordenadas y parámetros de unión (spec §6.3).</p>
+        <p class="lede">Posición, orientación y estado de colocación de la pieza seleccionada.</p>
         <div id="instance-inspector" class="inspector-card">
-          <p class="dim">Elige una instancia para ver su transformación y sus uniones.</p>
+          <p class="dim">Elige una pieza del árbol para ver su posición y orientación.</p>
         </div>
       </details>
       </section>
 
       <!-- Part Mode Panels (Phase 5 Preserved) -->
+      <section id="geometry-panel" class="panel" hidden>
+        <details class="fold" open><summary><h2>Propiedades geométricas</h2></summary>
+        <div id="geometry-props" class="geometry-props"></div>
+      </details>
+      </section>
       <section id="gate-panel" class="panel">
         <details class="fold" open><summary><h2>Revisión de la malla</h2></summary>
-        <p class="lede">Esta revisión en el navegador repite exactamente <code>_score_export</code>:
-        mismo orden de pruebas, mismas constantes (spec §3.4).</p>
+        <p class="lede">Verifica que la malla decodificada sea válida y esté lista para inspeccionar.</p>
         <div id="gate" class="gate"><p class="dim">sin archivo cargado</p></div>
       </details>
       </section>
       <section id="feature-panel" class="panel" hidden>
         <details class="fold" open><summary><h2>Árbol de operaciones</h2></summary>
-        <p class="lede">Los registros paramétricos de la pieza, con los nombres de tipo
-        de operación que guarda el archivo. Es un conteo de nombres, nunca
-        geometría. Haz clic en una fila para resaltarla y ver dónde están
-        sus registros en el archivo.</p>
+        <p class="lede">Operaciones paramétricas encontradas en esta pieza (lista de nombres, no geometría 3D). Haz clic en una fila para ver su conteo y detalles.</p>
         <div id="feature-tree" class="feature-tree"></div>
         <div id="feature-detail" class="feature-detail" hidden></div>
       </details>
@@ -215,18 +233,94 @@
       </details>
       </section>
       <section id="meta-panel" class="panel">
-        <details class="fold" open><summary><h2>Metadatos</h2></summary>
-        <p class="lede">El documento de inspección schema-v1 (spec §2.3).</p>
+        <details class="fold" open><summary><h2>Detalles del archivo</h2></summary>
+        <p class="lede">Propiedades básicas leídas del archivo CATIA abierto.</p>
         <div id="meta" class="meta"><p class="dim">sin archivo cargado</p></div>
       </details>
       </section>
     </aside>
   </div>
 
+  <div id="url-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="url-modal-title" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="url-modal-title">Abrir desde URL</h2>
+        <button id="url-modal-close" class="modal-close" type="button" aria-label="Cerrar ventana">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+      <p class="modal-desc">Pega una o más URLs públicas HTTPS (una por línea) de un <strong>.CATPart</strong>, un <strong>.CATProduct</strong> con sus piezas o un archivo <strong>.zip</strong>. Tu navegador descarga los archivos directamente.</p>
+      <div class="modal-field">
+        <label for="url-modal-input">URLs del modelo (una por línea)</label>
+        <textarea id="url-modal-input" class="modal-textarea" rows="4" spellcheck="false" placeholder="https://example.com/ensamble.CATProduct&#10;https://example.com/pieza1.CATPart"></textarea>
+      </div>
+      <p id="url-modal-error" class="modal-error" role="alert" hidden></p>
+      <div class="modal-actions">
+        <button id="url-modal-cancel" class="modal-btn" type="button">Cancelar</button>
+        <button id="url-modal-load" class="modal-btn modal-btn-primary" type="button">Cargar</button>
+      </div>
+      <p class="modal-foot">El servidor remoto debe permitir peticiones entre orígenes (CORS). Solo se permiten URLs HTTPS.</p>
+    </div>
+  </div>
+
+  <div id="share-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="share-modal-title" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="share-modal-title">Compartir vista</h2>
+        <button id="share-modal-close" class="modal-close" type="button" aria-label="Cerrar ventana">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M18 6L6 18M6 6l12 12" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+      <div id="share-modal-hosted">
+        <p class="modal-desc">Comparte este modelo alojado con la configuración actual de tu vista.</p>
+        <div class="share-options">
+          <label class="share-check">
+            <input id="share-include-camera" type="checkbox" checked>
+            <span>Incluir ángulo de cámara actual</span>
+          </label>
+          <label class="share-check">
+            <input id="share-include-cut" type="checkbox">
+            <span>Incluir corte de sección</span>
+          </label>
+        </div>
+        <div class="modal-field">
+          <label for="share-direct-link">Enlace directo</label>
+          <div class="copy-row">
+            <input id="share-direct-link" class="modal-input" type="text" readonly>
+            <button id="share-copy-link" class="modal-btn modal-btn-accent" type="button">Copiar</button>
+          </div>
+        </div>
+        <div class="modal-field">
+          <label for="share-embed-code">Código iframe para insertar</label>
+          <div class="copy-row copy-row-top">
+            <textarea id="share-embed-code" class="modal-textarea modal-embed" rows="4" readonly></textarea>
+            <button id="share-copy-embed" class="modal-btn modal-btn-accent" type="button">Copiar</button>
+          </div>
+        </div>
+        <p id="share-modal-status" class="modal-status" role="status" aria-live="polite" hidden></p>
+        <p class="modal-foot">Los archivos locales se quedan en tu equipo y nunca se suben.</p>
+      </div>
+      <div id="share-modal-local" class="share-local-notice" hidden>
+        <p class="modal-desc">Los archivos locales se quedan en tu equipo y nunca se suben, así que no pueden generar un enlace ni un código para insertar.</p>
+        <p class="modal-desc">Para compartir o insertar un modelo, alójalo en una URL pública HTTPS y ábrelo con <strong>Abrir desde URL</strong>.</p>
+        <div class="modal-actions">
+          <button id="share-open-url-btn" class="modal-btn modal-btn-accent" type="button">Abrir desde URL</button>
+          <button id="share-local-close" class="modal-btn" type="button">Cerrar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
   <!-- chrome:footer -->
-<footer><div class="cols"><div><h4>Úsalo</h4><ul><li><a href="../es/viewer.html">Abrir el visor</a></li><li><a href="../es/viewer.html?flatAssembly=../viewer/assets/s42/assembly.json">Demo del submarino</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Instalar las herramientas</a></li><li><a href="../gallery.html">Galería</a></li></ul></div><div><h4>Resultados</h4><ul><li><a href="../es/results.html">Todos los resultados</a></li><li><a href="../exact-step.html">Avance de STEP exacto</a></li><li><a href="../grind.html">Registro de progreso</a></li><li><a href="../evidence.html">Evidencia</a></li></ul></div><div><h4>Docs</h4><ul><li><a href="../docs.html#architecture">Cómo está hecho</a></li><li><a href="../docs.html#format/README">Formato de archivo</a></li><li><a href="../docs.html#roadmap">Hoja de ruta</a></li><li><a href="../docs.html#release-1.0">Notas de versión</a></li></ul></div><div><h4>Proyecto</h4><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Código en GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Reportar un problema</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">Licencia (AGPL-3.0)</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/COMMERCIAL.md">Licencia comercial</a></li></ul></div></div><p class="legal">Este proyecto lee el formato para lograr interoperabilidad. No usa código de Dassault ni especificaciones filtradas. CATIA es una marca de Dassault Systèmes SE; este proyecto no está afiliado a Dassault Systèmes ni cuenta con su respaldo. CARDIS se publicó primero como catpart-parser. © 2026 Alan Daniel Salas Parada. Licencia AGPL-3.0-only o licencia comercial.</p></footer>
+<footer><div class="cols"><div><p class="foot-head">Úsalo</p><ul><li><a href="../es/viewer.html">Abrir el visor</a></li><li><a href="../es/viewer.html?flatAssembly=../viewer/assets/s42/assembly.json">Demo del submarino</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Instalar las herramientas</a></li><li><a href="../gallery.html">Galería</a></li></ul></div><div><p class="foot-head">Resultados</p><ul><li><a href="../es/results.html">Todos los resultados</a></li><li><a href="../exact-step.html">Avance de STEP exacto</a></li><li><a href="../grind.html">Registro de progreso</a></li><li><a href="../evidence.html">Evidencia</a></li></ul></div><div><p class="foot-head">Docs</p><ul><li><a href="../docs.html#architecture">Cómo está hecho</a></li><li><a href="../docs.html#format/README">Formato de archivo</a></li><li><a href="../docs.html#roadmap">Hoja de ruta</a></li><li><a href="../docs.html#release-1.0">Notas de versión</a></li></ul></div><div><p class="foot-head">Proyecto</p><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Código en GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Reportar un problema</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">Licencia (AGPL-3.0)</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/COMMERCIAL.md">Licencia comercial</a></li></ul></div></div><p class="legal">Este proyecto lee el formato para lograr interoperabilidad. No usa código de Dassault ni especificaciones filtradas. CATIA es una marca de Dassault Systèmes SE; este proyecto no está afiliado a Dassault Systèmes ni cuenta con su respaldo. CARDIS se publicó primero como catpart-parser. © 2026 Alan Daniel Salas Parada. Licencia AGPL-3.0-only o licencia comercial.</p></footer>
 <!-- /chrome:footer -->
-</div></div>
+</div>
 <script src="../handoff.js"></script>
 <script src="../viewer/i18n.js"></script>
 <script type="module" src="../viewer/viewer.js"></script>
