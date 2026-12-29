@@ -9,6 +9,24 @@
   // Whole-phrase rules first, then the shorter ones that appear inside longer text.
   var RULES = [
     [/^Drop a \.CATPart, \.CATProduct, or \.zip — runs fully in your browser\.$/, "Suelta un .CATPart, .CATProduct o .zip: todo se procesa en tu navegador."],
+    [/^Loading WebAssembly decoder…$/, "Cargando el decodificador WebAssembly…"],
+    [/^Decoder is still loading — your files are queued…$/, "El decodificador aún está cargando — tus archivos están en cola…"],
+    [/^Reading uploaded files…$/, "Leyendo los archivos…"],
+    [/^Unpacking (.+): (\d+)\/(\d+) entries…$/, "Descomprimiendo $1: $2/$3 entradas…"],
+    [/^Unpacking: (\d+)\/(\d+) entries…$/, "Descomprimiendo: $1/$2 entradas…"],
+    [/^Decoding assembly (.+): (\d+)\/(\d+) parts \((\d+)%\)…$/, "Decodificando el ensamble $1: $2/$3 piezas ($4%)…"],
+    [/^No pending files from the home page were found \(they expire on refresh or after 10 minutes\)\. Drop your files here to open them\.$/,
+      "No se encontraron archivos pendientes desde la página de inicio (caducan al recargar o tras 10 minutos). Suelta tus archivos aquí para abrirlos."],
+    [/Skipped (\d+) entr(?:y|ies) in (.+?) \(unsupported compression\): (.+?)\./g,
+      (m, n, archive, entries) => (n === "1"
+        ? "Se omitió 1 entrada en " + archive + " (compresión no compatible): " + entries + "."
+        : "Se omitieron " + n + " entradas en " + archive + " (compresión no compatible): " + entries + ".")],
+    [/Opened (.+?); skipped (\d+) extra \.CATPart files? without a \.CATProduct: (.+?)\. Drop a \.CATProduct with its parts or choose a single \.CATPart\./g,
+      (m, first, n, extras) => (n === "1"
+        ? "Se abrió " + first + "; se omitió 1 archivo .CATPart adicional sin un .CATProduct: " + extras + ". Suelta un .CATProduct con sus piezas o elige un solo .CATPart."
+        : "Se abrió " + first + "; se omitieron " + n + " archivos .CATPart adicionales sin un .CATProduct: " + extras + ". Suelta un .CATProduct con sus piezas o elige un solo .CATPart.")],
+    [/\(\+(\d+) more\)/g, "(+$1 más)"],
+    [/^Dismiss$/, "Descartar"],
     [/^the viewer failed to initialise$/, "el visor no pudo iniciar"],
     [/^Failed to load flat assembly$/, "No se pudo cargar el ensamble plano"],
     [/^Failed to load assembly$/, "No se pudo cargar el ensamble"],
@@ -36,6 +54,7 @@
     [/(\d[\d,]*) triangles/, "$1 triángulos"],
     [/^(\d+) loops?$/, "$1 lazos"],
     [/^Partial mesh · (.+) skipped$/, "Malla parcial · $1 omitidos"],
+    [/^Partial mesh · (.+) records skipped$/, "Malla parcial · $1 registros omitidos"],
     [/^Estimated seams · (.+) loops$/, "Uniones estimadas · $1 lazos"],
     [/^Estimated surface grids · (.+) grids$/, "Rejillas estimadas · $1 rejillas"],
     [/^Untrimmed curved surfaces · (.+)$/, "Superficies curvas sin recortar · $1"],
@@ -89,7 +108,7 @@
     [/^Quaternion \(w-first\)$/, "Cuaternión (w primero)"],
     [/^Part Number$/, "Número de pieza"], [/^Placement$/, "Colocación"],
     [/^Pairing Rule$/, "Regla de unión"], [/^Classification$/, "Clasificación"],
-    [/^Object Tag$/, "Etiqueta de objeto"],
+    [/^Object Tag$/, "Etiqueta de objeto"], [/^Coordinate Transform$/, "Transformación de coordenadas"],
     [/^Placed$/, "Colocada"], [/^At origin$/, "En el origen"],
     [/^Missing part$/, "Pieza faltante"], [/^Placement unavailable$/, "Posición no disponible"],
     [/^Missing part file$/, "Falta el archivo de la pieza"],
@@ -206,6 +225,10 @@
     [/^Spatial coordinates$/, "Coordenadas espaciales"],
     [/^Identity coordinates$/, "Coordenadas de identidad"],
     [/^1 part$/, "1 pieza"],
+    [/^Transform unresolvable from binary records\. Anti-masking invariant strictly enforced\.$/, "No se puede resolver la transformación desde los registros binarios. No se oculta ni se sustituye por la identidad."],
+    [/^No _Position transform declared in CATProduct pool\. Placed at canonical identity origin\.$/, "El CATProduct no declara una transformación _Position. Se coloca en el origen identidad."],
+    [/^Gate: spec §3\.4 \($/, "Criterio: spec §3.4 ("],
+    [/^(\d[\d,]*) framed feature-name record\(s\), byte order — a name census of the parametric records\.$/, "$1 registros de nombres de operaciones, en orden de bytes: un censo de nombres de los registros paramétricos."],
   ];
   var ATTRS = ["aria-label", "title"];
   function tr(text) {

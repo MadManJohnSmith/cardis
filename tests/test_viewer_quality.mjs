@@ -23,9 +23,11 @@ test("declined records and estimated seams are both named in plain language", ()
   assert.equal(badges[0].kind, "partial");
   assert.equal(badges[0].text, "Partial mesh · 73 skipped");
   assert.ok(!badges[0].title.includes("primary-loop-manifold-skip"));
+  assert.match(badges[0].code, /primary-loop-manifold-skip/);
   assert.equal(badges[1].text, "Estimated seams · 58,205 loops");
   assert.ok(!badges[1].text.includes("dup-pin"));
   assert.ok(!badges[1].title.includes("dup-pin"));
+  assert.equal(badges[1].code, "curve-entry-loops-exported-dup-pin");
 });
 
 test("estimated surface grids and untrimmed curved surfaces are labelled", () => {
