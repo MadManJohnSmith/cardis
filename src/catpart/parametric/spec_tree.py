@@ -440,7 +440,7 @@ def scan_spec_tree(data: bytes | bytearray | memoryview) -> SpecTree:
     """
     try:
         raw = _as_bytes(data)
-    except Exception:  # noqa: BLE001 - not bytes-like: an empty tree, never a raise
+    except Exception:  # not bytes-like: an empty tree, never a raise
         return SpecTree(())
     names = list(framed_names(raw))
     items = [

@@ -445,7 +445,7 @@ class _Builder:
                 rows = fa.resolve_owned_assembly(
                     stem, docs, cache=self._parse_cache, direct_only=True
                 )["instances"]
-            except Exception as exc:  # noqa: BLE001 - a malformed product must not stop the graph
+            except Exception as exc:  # a malformed product must not stop the graph
                 self._add_unresolved(
                     "walk-error", _node_id(NODE_PRODUCT, self.index.rel(path)),
                     stem, f"{type(exc).__name__}: {exc}"[:200],
@@ -471,7 +471,7 @@ class _Builder:
             }
         except MemoryError:
             raise
-        except Exception as exc:  # noqa: BLE001 - one broken part never aborts the assembly
+        except Exception as exc:  # one broken part never aborts the assembly
             result = {
                 "status": "unreadable",
                 "detail": f"{type(exc).__name__}: {exc}"[:300],
@@ -625,7 +625,7 @@ class _Builder:
             instances = document["instances"]
             warnings = document.get("warnings", [])
             parsed_ok = True
-        except Exception as exc:  # noqa: BLE001 - a malformed product stays a node
+        except Exception as exc:  # a malformed product stays a node
             instances = []
             warnings = [{
                 "class": "walk-error",
