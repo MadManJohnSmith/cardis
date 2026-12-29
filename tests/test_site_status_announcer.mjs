@@ -45,7 +45,7 @@ function runCommonJs(lang) {
 
   let clipboardOk = true;
   const sandbox = {
-    window: {},
+    window: { addEventListener() {} },
     location: { pathname: "/index.html" },
     navigator: {
       languages: ["en"],
@@ -180,7 +180,6 @@ test("evidence.html debounces search updates, writes #ev-count once, and announc
         listeners[id][type] = fn;
       },
       querySelector: () => null,
-      querySelectorAll: () => [],
       querySelectorAll: () => [],
       focus() {},
     };
