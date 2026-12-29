@@ -64,7 +64,7 @@
     the list of what it contains, and when and with which CATIA version it was saved. Below is its full output,
     unedited, for the "Large point list" sample (<code>big-grid-demo.CATPart</code>).</p>
     <div class="mesh-inspect">
-      <pre id="inspect-json">…</pre>
+      <pre id="inspect-json" tabindex="0" role="region" aria-label="Sample cardis-inspect JSON output">…</pre>
     </div>
   </div>
 
@@ -235,7 +235,7 @@ window.INSPECT_SAMPLE = {"schema_version":1,"magic":"V5_CFV2","header_dword":256
       "3D mesh preview: " + title + " (" + fmt(verts) + " points, " + fmt(tris) + " triangles). Use arrow keys to orbit, plus or minus to zoom, Space to toggle rotation, and R to reset view."
     );
     var jsonBody = hasSummary
-      ? "<pre>" + escapeHtml(JSON.stringify(s, null, 2)) + "</pre>"
+      ? '<pre tabindex="0" role="region" aria-label="Mesh summary JSON">' + escapeHtml(JSON.stringify(s, null, 2)) + "</pre>"
       : '<p class="mesh-empty">No export summary was recorded for this mesh.</p>';
     meta.innerHTML =
       (plain ? "<p>" + escapeHtml(plain[1]) + "</p>" : "") +
