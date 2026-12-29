@@ -97,6 +97,8 @@ export const SVG_ICONS = {
     '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>',
   part:
     '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/></svg>',
+  download:
+    '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
 };
 
 // --- 3. Formatting & HTML Helpers --------------------------------------------
@@ -129,6 +131,201 @@ export function formatCoordinate(val, precision = 4) {
   if (!Number.isFinite(val)) return String(val);
   const clean = Math.abs(val) < 1e-12 ? 0.0 : val;
   return clean.toFixed(precision);
+}
+
+/**
+ * Escapes a single field according to RFC 4180 CSV rules. Text that a
+ * spreadsheet would read as a formula gets a leading apostrophe; numbers,
+ * including negative coordinates, are left as they are.
+ *
+ * @param {any} value
+ * @returns {string}
+ */
+export function escapeCsvField(value) {
+  if (value === null || value === undefined) return "";
+  let str = String(value);
+  if (/^[=+\-@\t\r]/.test(str) && !/^-?\d+(\.\d+)?$/.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replaceAll('"', '""')}"`;
+  }
+  return str;
+}
+
+/**
+ * Extracts validated translation coordinates [tx, ty, tz] for BOM export while
+ * strictly enforcing the anti-masking invariant:
+ * - undecodable placements NEVER emit origin zeros (returns null)
+ * - unresolved placements without a finite decoded transform emit null (never fabricated zeros)
+ * - identity placements emit canonical [0, 0, 0]
+ * - placed instances emit their finite decoded [tx, ty, tz]
+ *
+ * @param {Object} record
+ * @returns {number[]|null}
+ */
+function extractBomTranslation(record) {
+  const status = normalizeStatus(record.placement_status);
+  if (status === STATUS_UNDECODABLE) {
+    return null;
+  }
+  if (status === STATUS_IDENTITY) {
+    return [0, 0, 0];
+  }
+  const t = record.transform;
+  if (Array.isArray(t) && t.length >= 3) {
+    const tx = Number(t[0]);
+    const ty = Number(t[1]);
+    const tz = Number(t[2]);
+    if (Number.isFinite(tx) && Number.isFinite(ty) && Number.isFinite(tz)) {
+      return [
+        Math.abs(tx) < 1e-12 ? 0 : tx,
+        Math.abs(ty) < 1e-12 ? 0 : ty,
+        Math.abs(tz) < 1e-12 ? 0 : tz,
+      ];
+    }
+  }
+  return null;
+}
+
+/**
+ * Builds a structured Bill of Materials (BOM) object from an instance map
+ * and optional ProductStructureDocument metadata.
+ *
+ * @param {Map<string, Object>|Object[]} instanceSource
+ * @param {Object|null} [currentDocument=null]
+ * @returns {Object}
+ */
+export function buildBomData(instanceSource, currentDocument = null) {
+  const records = instanceSource instanceof Map
+    ? Array.from(instanceSource.values())
+    : Array.isArray(instanceSource)
+    ? instanceSource
+    : [];
+
+  const partCounts = Object.create(null);
+  const counts = {
+    total: records.length,
+    placed: 0,
+    identity: 0,
+    unresolved: 0,
+    undecodable: 0,
+  };
+
+  for (const rec of records) {
+    const pn = String(rec.part_number || "");
+    partCounts[pn] = (partCounts[pn] || 0) + 1;
+    const status = normalizeStatus(rec.placement_status);
+    if (status === STATUS_PLACED) counts.placed++;
+    else if (status === STATUS_IDENTITY) counts.identity++;
+    else if (status === STATUS_UNRESOLVED) counts.unresolved++;
+    else if (status === STATUS_UNDECODABLE) counts.undecodable++;
+  }
+
+  const instances = records.map((rec) => {
+    const pn = String(rec.part_number || "");
+    const status = normalizeStatus(rec.placement_status);
+    const translation = extractBomTranslation(rec);
+    return {
+      instance_name: String(rec.instance_name || ""),
+      part_number: pn,
+      quantity: partCounts[pn] || 1,
+      placement_status: status,
+      pairing_rule: rec.pairing_rule ? String(rec.pairing_rule) : "",
+      translation_mm: translation,
+      tx_mm: translation ? translation[0] : null,
+      ty_mm: translation ? translation[1] : null,
+      tz_mm: translation ? translation[2] : null,
+    };
+  });
+
+  const cleanPartCounts = {};
+  for (const key of Object.keys(partCounts)) {
+    cleanPartCounts[key] = partCounts[key];
+  }
+
+  return {
+    schema: "cardis-bom-v1",
+    exported_at: new Date().toISOString(),
+    assembly: {
+      product_name: (currentDocument && currentDocument.product_name) || "Assembly Root",
+      detected_version: (currentDocument && currentDocument.detected_version) || null,
+      total_instances: counts.total,
+      counts,
+    },
+    part_counts: cleanPartCounts,
+    instances,
+  };
+}
+
+/**
+ * Serializes the assembly BOM to an RFC 4180 compliant CSV string.
+ * Undecodable placements (and unresolved placements without finite transforms)
+ * emit empty coordinate fields rather than origin zeros.
+ *
+ * @param {Map<string, Object>|Object[]} instanceSource
+ * @param {Object|null} [currentDocument=null]
+ * @returns {string}
+ */
+export function serializeBomCsv(instanceSource, currentDocument = null) {
+  const bom = buildBomData(instanceSource, currentDocument);
+  const headers = [
+    "instance_name",
+    "part_number",
+    "quantity",
+    "placement_status",
+    "pairing_rule",
+    "tx_mm",
+    "ty_mm",
+    "tz_mm",
+  ];
+  const lines = [headers.join(",")];
+
+  for (const row of bom.instances) {
+    const tx = row.tx_mm !== null ? formatCoordinate(row.tx_mm) : "";
+    const ty = row.ty_mm !== null ? formatCoordinate(row.ty_mm) : "";
+    const tz = row.tz_mm !== null ? formatCoordinate(row.tz_mm) : "";
+    lines.push(
+      [
+        escapeCsvField(row.instance_name),
+        escapeCsvField(row.part_number),
+        escapeCsvField(row.quantity),
+        escapeCsvField(row.placement_status),
+        escapeCsvField(row.pairing_rule),
+        escapeCsvField(tx),
+        escapeCsvField(ty),
+        escapeCsvField(tz),
+      ].join(",")
+    );
+  }
+
+  return lines.join("\r\n") + "\r\n";
+}
+
+/**
+ * Serializes the assembly BOM to a formatted JSON string containing assembly
+ * metadata, part counts, and instance rows.
+ *
+ * @param {Map<string, Object>|Object[]} instanceSource
+ * @param {Object|null} [currentDocument=null]
+ * @returns {string}
+ */
+export function serializeBomJson(instanceSource, currentDocument = null) {
+  const bom = buildBomData(instanceSource, currentDocument);
+  return JSON.stringify(bom, null, 2) + "\n";
+}
+
+/**
+ * Sanitizes a product name into a safe BOM download filename stem.
+ *
+ * @param {string|null|undefined} productName
+ * @returns {string}
+ */
+function bomFilenameBase(productName) {
+  const raw = String(productName || "assembly").trim();
+  const stripped = raw.replace(/\.(catproduct|catpart|zip)$/i, "");
+  const clean = stripped.replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
+  return clean || "assembly";
 }
 
 /**
@@ -1730,6 +1927,7 @@ export class AssemblyUI {
     this.inspectorContainer = options.inspectorContainer || null;
     this.summaryContainer = options.summaryContainer || null;
     this.missingBannerContainer = options.missingBannerContainer || null;
+    this.actionsContainer = options.actionsContainer || null;
     this.toolbarContainer = options.toolbarContainer || null;
     // The page's own wording ("Separar" on the Spanish page), read before
     // setupToolbar() replaces the static controls.
@@ -1758,6 +1956,9 @@ export class AssemblyUI {
     /** @type {string|null} ID of currently selected instance */
     this.selectedInstanceId = null;
 
+    /** @type {boolean} Whether Ghost Others transparency mode is active */
+    this.ghostOthersActive = false;
+
     /** @type {number} Current exploded view scale */
     this.explodedScale = 0.0;
 
@@ -1769,6 +1970,16 @@ export class AssemblyUI {
     this.sliderInputEl = null;
     this.sliderValEl = null;
     this.switcherSelectEl = null;
+    this.showAllBtnEl = null;
+    this.hideOthersBtnEl = null;
+    this.ghostOthersBtnEl = null;
+    this.exportCsvBtnEl = null;
+    this.exportJsonBtnEl = null;
+    this._actionsBound = false;
+
+    if (this.actionsContainer) {
+      this.setupActionBar();
+    }
   }
 
   /**
@@ -1815,6 +2026,10 @@ export class AssemblyUI {
     this.rowCache.clear();
     this.isolatedInstanceId = null;
     this.selectedInstanceId = null;
+    this.ghostOthersActive = false;
+    if (this.scene && typeof this.scene.clearGhosting === "function") {
+      this.scene.clearGhosting();
+    }
 
     const instances = Array.isArray(productDoc.instances) ? productDoc.instances : [];
 
@@ -1872,8 +2087,10 @@ export class AssemblyUI {
     };
     this.renderTree(Array.from(this.instanceMap.values()), rootInfo, counts);
 
-    // 3. Setup Toolbar Controls (Exploded View slider)
+    // 3. Setup Toolbar Controls (Exploded View slider) & Bulk Action Bar
     this.setupToolbar();
+    this.setupActionBar();
+    this._updateActionBarState();
 
     // 4. Clear or reset Inspector to idle state
     this.clearInspector();
@@ -2162,6 +2379,18 @@ export class AssemblyUI {
     // Update Inspector panel
     this.renderInspector(record);
 
+    // Keep Ghost Others synchronized with the active selection
+    if (this.ghostOthersActive) {
+      if (this._isSelectionSpatial()) {
+        if (this.scene && typeof this.scene.ghostOthers === "function") {
+          this.scene.ghostOthers(instanceId, true);
+        }
+      } else {
+        this.clearGhostOthers();
+      }
+    }
+    this._updateActionBarState();
+
     // Callback notification
     if (typeof this.options.onSelectInstance === "function") {
       this.options.onSelectInstance(record, this.getSelectedNodeElement());
@@ -2414,6 +2643,365 @@ export class AssemblyUI {
     return this.isolatedInstanceId;
   }
 
+  // --- Bulk Action Bar & BOM Export ------------------------------------------
+
+  /**
+   * Returns whether the currently selected instance is placed or identity
+   * (eligible for Hide Others and Ghost Others).
+   *
+   * @private
+   * @returns {boolean}
+   */
+  _isSelectionSpatial() {
+    const rec = this.getSelectedInstance();
+    if (!rec) return false;
+    const status = normalizeStatus(rec.placement_status);
+    return status === STATUS_PLACED || status === STATUS_IDENTITY;
+  }
+
+  /**
+   * Sets up or binds the compact two-row bulk action bar inside actionsContainer.
+   * If the container already contains static buttons (e.g. localized viewer HTML),
+   * binds to them in place; otherwise builds the DOM elements dynamically.
+   */
+  setupActionBar() {
+    if (!this.actionsContainer) return;
+
+    let showAllBtn = this.actionsContainer.querySelector("#assembly-show-all");
+    let hideOthersBtn = this.actionsContainer.querySelector("#assembly-hide-others");
+    let ghostOthersBtn = this.actionsContainer.querySelector("#assembly-ghost-others");
+    let exportCsvBtn = this.actionsContainer.querySelector("#assembly-export-csv");
+    let exportJsonBtn = this.actionsContainer.querySelector("#assembly-export-json");
+
+    if (!showAllBtn || !hideOthersBtn || !ghostOthersBtn || !exportCsvBtn || !exportJsonBtn) {
+      const rowVis = this.doc.createElement("div");
+      rowVis.className = "assembly-actions-row assembly-actions-vis";
+
+      showAllBtn = this.doc.createElement("button");
+      showAllBtn.type = "button";
+      showAllBtn.id = "assembly-show-all";
+      showAllBtn.className = "assembly-action-btn";
+      showAllBtn.textContent = "Show All";
+      rowVis.appendChild(showAllBtn);
+
+      hideOthersBtn = this.doc.createElement("button");
+      hideOthersBtn.type = "button";
+      hideOthersBtn.id = "assembly-hide-others";
+      hideOthersBtn.className = "assembly-action-btn";
+      hideOthersBtn.textContent = "Hide Others";
+      hideOthersBtn.disabled = true;
+      rowVis.appendChild(hideOthersBtn);
+
+      ghostOthersBtn = this.doc.createElement("button");
+      ghostOthersBtn.type = "button";
+      ghostOthersBtn.id = "assembly-ghost-others";
+      ghostOthersBtn.className = "assembly-action-btn";
+      ghostOthersBtn.setAttribute("aria-pressed", "false");
+      ghostOthersBtn.textContent = "Ghost Others";
+      ghostOthersBtn.disabled = true;
+      rowVis.appendChild(ghostOthersBtn);
+
+      const rowExport = this.doc.createElement("div");
+      rowExport.className = "assembly-actions-row assembly-actions-export";
+
+      exportCsvBtn = this.doc.createElement("button");
+      exportCsvBtn.type = "button";
+      exportCsvBtn.id = "assembly-export-csv";
+      exportCsvBtn.className = "assembly-action-btn assembly-action-export";
+      exportCsvBtn.innerHTML = `${SVG_ICONS.download}<span>Export CSV</span>`;
+      rowExport.appendChild(exportCsvBtn);
+
+      exportJsonBtn = this.doc.createElement("button");
+      exportJsonBtn.type = "button";
+      exportJsonBtn.id = "assembly-export-json";
+      exportJsonBtn.className = "assembly-action-btn assembly-action-export";
+      exportJsonBtn.innerHTML = `${SVG_ICONS.download}<span>Export JSON</span>`;
+      rowExport.appendChild(exportJsonBtn);
+
+      this.actionsContainer.replaceChildren(rowVis, rowExport);
+      this._actionsBound = false;
+    }
+
+    this.showAllBtnEl = showAllBtn;
+    this.hideOthersBtnEl = hideOthersBtn;
+    this.ghostOthersBtnEl = ghostOthersBtn;
+    this.exportCsvBtnEl = exportCsvBtn;
+    this.exportJsonBtnEl = exportJsonBtn;
+
+    if (!this._actionsBound) {
+      this._actionsBound = true;
+      this.showAllBtnEl.addEventListener("click", () => this.showAll());
+      this.hideOthersBtnEl.addEventListener("click", () => this.hideOthers());
+      this.ghostOthersBtnEl.addEventListener("click", () => this.toggleGhostOthers());
+      this.exportCsvBtnEl.addEventListener("click", () => this.exportBomCsv());
+      this.exportJsonBtnEl.addEventListener("click", () => this.exportBomJson());
+    }
+
+    this._updateActionBarState();
+  }
+
+  /**
+   * Synchronizes enabled/disabled and aria-pressed states of the bulk action bar.
+   *
+   * @private
+   */
+  _updateActionBarState() {
+    const hasInstances = this.instanceMap.size > 0;
+    const canActOnSelection = this._isSelectionSpatial();
+
+    if (this.showAllBtnEl) {
+      this.showAllBtnEl.disabled = !hasInstances;
+    }
+    if (this.hideOthersBtnEl) {
+      this.hideOthersBtnEl.disabled = !canActOnSelection;
+    }
+    if (this.ghostOthersBtnEl) {
+      this.ghostOthersBtnEl.disabled = !canActOnSelection;
+      const pressed = this.ghostOthersActive && canActOnSelection;
+      this.ghostOthersBtnEl.setAttribute("aria-pressed", pressed ? "true" : "false");
+      if (pressed) {
+        this.ghostOthersBtnEl.classList.add("is-active");
+      } else {
+        this.ghostOthersBtnEl.classList.remove("is-active");
+      }
+    }
+    if (this.exportCsvBtnEl) {
+      this.exportCsvBtnEl.disabled = !hasInstances;
+    }
+    if (this.exportJsonBtnEl) {
+      this.exportJsonBtnEl.disabled = !hasInstances;
+    }
+  }
+
+  /**
+   * Restores visibility for all placed and identity instances, clears active
+   * isolation state, updates every tree row eye/isolate icon, and delegates to
+   * AssemblyScene.setAllVisibility(true) + AssemblyScene.clearIsolation() while
+   * keeping unresolved parts hidden.
+   */
+  showAll() {
+    this.isolatedInstanceId = null;
+
+    for (const [id, rec] of this.instanceMap) {
+      const isUnresolved = rec.placement_status === STATUS_UNRESOLVED;
+      const isVis = !isUnresolved;
+      this.visibilityMap.set(id, isVis);
+
+      const cached = this.rowCache.get(id);
+      if (cached && !isUnresolved) {
+        if (cached.visBtn) this._updateVisibilityButton(cached.visBtn, true);
+        if (cached.isoBtn) {
+          cached.isoBtn.classList.remove("is-isolated");
+          cached.isoBtn.setAttribute("aria-pressed", "false");
+          cached.isoBtn.title = "Isolate instance";
+        }
+      }
+    }
+
+    if (this.scene) {
+      if (typeof this.scene.setAllVisibility === "function") {
+        this.scene.setAllVisibility(true);
+      }
+      if (typeof this.scene.clearIsolation === "function") {
+        this.scene.clearIsolation();
+      }
+    }
+
+    this._updateActionBarState();
+
+    if (typeof this.options.onShowAll === "function") {
+      this.options.onShowAll();
+    }
+
+    this._dispatchEvent("assembly-show-all", {
+      totalInstances: this.instanceMap.size,
+    });
+  }
+
+  /**
+   * Isolates the currently selected placed or identity instance, hiding all
+   * other instances and synchronizing every tree row eye and isolate button.
+   *
+   * @returns {string|null} Isolated instance ID, or null if selection is not spatial
+   */
+  hideOthers() {
+    if (!this._isSelectionSpatial()) return null;
+    const targetId = this.selectedInstanceId;
+    this.isolatedInstanceId = targetId;
+
+    for (const [id] of this.instanceMap) {
+      this.setInstanceVisibility(id, id === targetId);
+    }
+
+    if (this.scene && typeof this.scene.isolateInstance === "function") {
+      this.scene.isolateInstance(targetId, true);
+    }
+
+    if (this.treeListEl) {
+      const allBtns = this.treeListEl.querySelectorAll(".inst-isolate-btn");
+      for (const btn of allBtns) {
+        const id = btn.getAttribute("data-instance-id");
+        const rec = this.instanceMap.get(id);
+        if (rec && rec.placement_status === STATUS_UNRESOLVED) continue;
+        if (id === targetId) {
+          btn.classList.add("is-isolated");
+          btn.setAttribute("aria-pressed", "true");
+          btn.title = "Restore all instances";
+        } else {
+          btn.classList.remove("is-isolated");
+          btn.setAttribute("aria-pressed", "false");
+          btn.title = "Isolate instance";
+        }
+      }
+    }
+
+    this._updateActionBarState();
+
+    if (typeof this.options.onIsolateInstance === "function") {
+      this.options.onIsolateInstance(targetId, true);
+    }
+
+    this._dispatchEvent("instance-isolated", {
+      instanceId: targetId,
+      isIsolated: true,
+    });
+
+    return targetId;
+  }
+
+  /**
+   * Toggles translucent ghosting on all non-selected placed/identity instances
+   * while keeping the selected instance solid.
+   *
+   * @param {boolean} [force]
+   * @returns {boolean} Whether ghosting is now active
+   */
+  toggleGhostOthers(force) {
+    if (!this._isSelectionSpatial()) {
+      this.clearGhostOthers();
+      return false;
+    }
+
+    const nextActive = typeof force === "boolean" ? force : !this.ghostOthersActive;
+    if (!nextActive) {
+      this.clearGhostOthers();
+      return false;
+    }
+
+    this.ghostOthersActive = true;
+    const targetId = this.selectedInstanceId;
+    if (this.scene && typeof this.scene.ghostOthers === "function") {
+      this.scene.ghostOthers(targetId, true);
+    }
+
+    this._updateActionBarState();
+
+    if (typeof this.options.onGhostChange === "function") {
+      this.options.onGhostChange(targetId, true);
+    }
+
+    this._dispatchEvent("assembly-ghost-changed", {
+      instanceId: targetId,
+      active: true,
+    });
+
+    return true;
+  }
+
+  /**
+   * Clears active ghosting and restores original solid materials.
+   */
+  clearGhostOthers() {
+    const wasActive = this.ghostOthersActive;
+    this.ghostOthersActive = false;
+    if (this.scene && typeof this.scene.clearGhosting === "function") {
+      this.scene.clearGhosting();
+    }
+    this._updateActionBarState();
+
+    if (wasActive) {
+      if (typeof this.options.onGhostChange === "function") {
+        this.options.onGhostChange(null, false);
+      }
+      this._dispatchEvent("assembly-ghost-changed", {
+        instanceId: null,
+        active: false,
+      });
+    }
+  }
+
+  /**
+   * Triggers a local browser download for generated text content.
+   *
+   * @private
+   * @param {string} filename
+   * @param {string} mimeType
+   * @param {string} content
+   * @returns {{ filename: string, mimeType: string, content: string }}
+   */
+  _triggerDownload(filename, mimeType, content) {
+    const payload = { filename, mimeType, content };
+
+    if (typeof this.options.onExportBom === "function") {
+      this.options.onExportBom(payload);
+    }
+
+    if (
+      typeof Blob !== "undefined" &&
+      typeof URL !== "undefined" &&
+      typeof URL.createObjectURL === "function" &&
+      this.doc &&
+      this.doc.body &&
+      typeof this.doc.createElement === "function"
+    ) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = this.doc.createElement("a");
+      a.href = url;
+      a.download = filename;
+      this.doc.body.appendChild(a);
+      a.click();
+      if (typeof a.remove === "function") {
+        a.remove();
+      } else if (a.parentNode && typeof a.parentNode.removeChild === "function") {
+        a.parentNode.removeChild(a);
+      }
+      if (typeof URL.revokeObjectURL === "function") {
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    }
+
+    this._dispatchEvent("assembly-bom-exported", {
+      filename,
+      mimeType,
+      rowCount: this.instanceMap.size,
+    });
+
+    return payload;
+  }
+
+  /**
+   * Serializes `this.instanceMap` to RFC 4180 CSV and triggers a local download.
+   *
+   * @returns {{ filename: string, mimeType: string, content: string }}
+   */
+  exportBomCsv() {
+    const content = serializeBomCsv(this.instanceMap, this.currentDocument);
+    const base = bomFilenameBase(this.currentDocument && this.currentDocument.product_name);
+    return this._triggerDownload(`${base}-bom.csv`, "text/csv;charset=utf-8", content);
+  }
+
+  /**
+   * Serializes `this.instanceMap` to structured JSON and triggers a local download.
+   *
+   * @returns {{ filename: string, mimeType: string, content: string }}
+   */
+  exportBomJson() {
+    const content = serializeBomJson(this.instanceMap, this.currentDocument);
+    const base = bomFilenameBase(this.currentDocument && this.currentDocument.product_name);
+    return this._triggerDownload(`${base}-bom.json`, "application/json;charset=utf-8", content);
+  }
+
   // --- Toolbar & Exploded View Controls --------------------------------------
 
   /**
@@ -2562,7 +3150,12 @@ export class AssemblyUI {
     this.rowCache.clear();
     this.isolatedInstanceId = null;
     this.selectedInstanceId = null;
+    this.ghostOthersActive = false;
     this.explodedScale = 0.0;
+
+    if (this.scene && typeof this.scene.clearGhosting === "function") {
+      this.scene.clearGhosting();
+    }
 
     if (this.treeContainer) this.treeContainer.replaceChildren();
     if (this.summaryContainer) this.summaryContainer.replaceChildren();
@@ -2572,6 +3165,7 @@ export class AssemblyUI {
     }
     if (this.toolbarContainer) this.toolbarContainer.replaceChildren();
     if (this.switcherContainer) this.switcherContainer.replaceChildren();
+    this._updateActionBarState();
     this.clearInspector();
 
     this.treeListEl = null;
