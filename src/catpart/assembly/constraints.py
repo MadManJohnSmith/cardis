@@ -59,14 +59,18 @@ UNIT_BY_KIND: dict[str, str] = {
 def constraint_kind(name: str) -> str:
     """The canonical constraint family of ``name``, or ``""``.
 
-    Same rule as ``fixtures_assembly.is_constraint_name`` (prefix of the
-    stem, longest prefix first), with the family kept instead of collapsed
-    to a boolean.
+    Same rule as ``fixtures_assembly.is_constraint_name`` (exact stem match
+    or optional boundary delimiter followed by ASCII digits, longest prefix
+    first), with the family kept instead of collapsed to a boolean.
     """
     base = name.split(".")[0].strip().lower()
     for token, family in CONSTRAINT_TYPES:
-        if base == token or base.startswith(token):
+        if base == token:
             return family
+        if base.startswith(token):
+            trimmed = base[len(token) :].lstrip(" -_")
+            if trimmed and trimmed.isascii() and trimmed.isdigit():
+                return family
     if base.startswith("cx_") and "contact" in base:
         return "contact"
     return ""
