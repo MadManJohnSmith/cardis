@@ -2,12 +2,16 @@
 # commit, HEAD) is compared with its base (HEAD^1) by
 # scripts/agents/check_test_weakening.py:
 #
-# - more skip/xfail markers under tests/, or more `#[ignore]` under port/;
+# - more skip/xfail/todo/only markers under tests/ (`*.py` and `*.mjs`), or
+#   more `#[ignore]` under port/;
 # - a test function deleted (`def test_*` under tests/, a `#[test]` or
-#   `#[wasm_bindgen_test]` fn under port/), counted over the whole tree so
-#   moving a test between files is not a deletion;
-# - a lower collected count (`pytest --collect-only -q`, and
-#   `cargo test --locked -- --list`), each collected in a worktree of the ref.
+#   `#[wasm_bindgen_test]` fn under port/, or named `test(...)` declarations /
+#   top-level assertion scripts under tests/*.mjs), counted over the whole
+#   tree so moving a test between files is not a deletion;
+# - a lower collected count (`pytest --collect-only -q`,
+#   `cargo test --locked -- --list`, and
+#   `node --test --test-reporter=tap tests/*.mjs`), each collected in a
+#   worktree of the ref.
 #
 # The base and head counts are printed first, so every run's log records
 # the baseline. The checker runs from the PR's base (HEAD^1 of the merge
@@ -31,6 +35,7 @@ jobs:
   test-guard:
     name: test guard (no weakened tests)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       # One target dir for both worktrees: the second cargo build is
       # incremental.
@@ -61,6 +66,9 @@ jobs:
       - name: Install pinned toolchain
         working-directory: port
         run: rustup toolchain install
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: "22"
       - name: Compare the PR with its base
         run: |
           base="$RUNNER_TEMP/base"
