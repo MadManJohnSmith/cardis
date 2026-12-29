@@ -12,7 +12,12 @@
 */
 
 import * as THREE from "./three.module.min.js";
-import init, { decode_export, decode_inspect, decode_product_structure } from "./pkg/port.js";
+import init, {
+  decode_export,
+  decode_inspect,
+  decode_part,
+  decode_product_structure,
+} from "./pkg/port.js";
 import { CHECK_EMPTY_MESH, MAX_DEGENERATE_TRIANGLES, qualityBadges, scoreExport } from "./gate.js";
 import {
   VIEW_NAMES,
@@ -33,6 +38,9 @@ import {
   S42_RENDERED_PART_COUNT,
 } from "./submarine.js";
 import {
+  createMeshPackReader,
+} from "./flat_assembly_loader.js";
+import {
   AssemblyScene,
   firstVisibleHit,
   STATUS_PLACED,
@@ -41,7 +49,11 @@ import {
   STATUS_UNDECODABLE,
   buildBufferGeometry,
 } from "./assembly_scene.js";
-import { AssemblyUI } from "./assembly_ui.js";
+import {
+  AssemblyUI,
+  normalizeFlatAssemblyDocument,
+  addedFilesChangedNothing,
+} from "./assembly_ui.js";
 import {
   PARALLEL_TOLERANCE_DEG,
   computeDistance,
@@ -56,6 +68,25 @@ import {
 } from "./measure.js";
 import { collectExportScene } from "./export.js";
 import { createExportDialog } from "./export_dialog.js";
+import {
+  loadShortcutMode,
+  resolveShortcutAction,
+  saveShortcutMode,
+} from "./shortcuts.js";
+import {
+  SNAPSHOT_PRESETS,
+  applyAspectLock,
+  clampCreaseAngle,
+  clampSnapshotDimensions,
+  computePreviewDimensions,
+  formatSnapshotCaption,
+  loadDisplaySettings,
+  resolveBackgroundColor,
+  resolveLightingPreset,
+  resolveThemeName,
+  sanitizeHexColor,
+  saveDisplaySettings,
+} from "./display_snapshot.js";
 import {
   computeComponentMetrics,
   computeGeometryMetrics,
@@ -75,16 +106,31 @@ import {
 
 const els = {
   drop: document.getElementById("drop"),
+  dropCompactPrompt: document.getElementById("drop-compact-prompt"),
   input: document.getElementById("file-input"),
+  assemblyFolderInput: document.getElementById("assembly-folder-input"),
   s42FolderInput: document.getElementById("s42-folder-input"),
   s42FolderButton: document.getElementById("s42-folder-button"),
   assemblyViewNote: document.getElementById("assembly-view-note"),
   status: document.getElementById("status"),
+  ingestWarning: document.getElementById("ingest-warning"),
+  ingestWarningText: document.getElementById("ingest-warning-text"),
+  ingestWarningDismiss: document.getElementById("ingest-warning-dismiss"),
   canvas: document.getElementById("scene"),
+  sceneLoader: document.getElementById("scene-loader"),
+  sceneLoaderTitle: document.getElementById("scene-loader-title"),
+  sceneLoaderBar: document.getElementById("scene-loader-bar"),
+  sceneLoaderFill: document.getElementById("scene-loader-fill"),
+  sceneLoaderCount: document.getElementById("scene-loader-count"),
+  sceneLoaderPct: document.getElementById("scene-loader-pct"),
   gizmoOverlay: document.getElementById("gizmo-overlay"),
   errorPanel: document.getElementById("error-panel"),
   errorClass: document.getElementById("error-class"),
   errorDetail: document.getElementById("error-detail"),
+  errorReportLink: document.getElementById("error-report-link"),
+  errorAddMissing: document.getElementById("error-add-missing"),
+  errorTryAnother: document.getElementById("error-try-another"),
+  errorLoadSample: document.getElementById("error-load-sample"),
   gate: document.getElementById("gate"),
   gatePanel: document.getElementById("gate-panel"),
   geometryPanel: document.getElementById("geometry-panel"),
@@ -107,6 +153,12 @@ const els = {
   axesBtn: document.getElementById("axes-toggle"),
   exportBtn: document.getElementById("export-open"),
   exportModal: document.getElementById("export-modal"),
+  savePngBtn: document.getElementById("save-png"),
+  measureBtn: document.getElementById("measure-toggle"),
+  measureTools: document.getElementById("measure-tools"),
+  shareBtn: document.getElementById("share-view"),
+  searchInput: document.getElementById("assembly-search"),
+  searchCount: document.getElementById("assembly-search-count"),
   sizeReadout: document.getElementById("size-readout"),
   viewButtons: {
     iso: document.getElementById("view-iso"),
@@ -123,6 +175,7 @@ const els = {
   inspectorPanel: document.getElementById("inspector-panel"),
   assemblyTreeContainer: document.getElementById("assembly-tree-container"),
   assemblySummaryBar: document.getElementById("assembly-summary-bar"),
+  assemblyMissingBanner: document.getElementById("assembly-missing-banner"),
   assemblyActions: document.getElementById("assembly-actions"),
   assemblySwitcherContainer: document.getElementById("assembly-switcher-container"),
   instanceInspector: document.getElementById("instance-inspector"),
@@ -138,7 +191,7 @@ const els = {
 // draw: say so on the page instead of staying at "loading the decoder…".
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas: els.canvas, antialias: true });
+  renderer = new THREE.WebGLRenderer({ canvas: els.canvas, antialias: true, alpha: true });
 } catch (err) {
   els.status.textContent = "This browser cannot draw 3D: WebGL is turned off or not available.";
   els.errorPanel.hidden = false;
@@ -148,19 +201,45 @@ try {
   if (next) next.textContent = "Turn on hardware acceleration in the browser's settings, or open this page in another browser.";
   throw err;
 }
-renderer.setClearColor(0x111214); // Portal near-black, as the site's code panels
+function safeLocalStorage() {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+function getActiveThemeName() {
+  const attr =
+    document.documentElement && typeof document.documentElement.getAttribute === "function"
+      ? document.documentElement.getAttribute("data-theme")
+      : null;
+  const prefersLight =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    !!window.matchMedia("(prefers-color-scheme: light)").matches;
+  return resolveThemeName(attr, prefersLight);
+}
+let displaySettings = loadDisplaySettings(safeLocalStorage());
+let resolvedBackground = resolveBackgroundColor(
+  displaySettings.backgroundPreset,
+  displaySettings.customBackground,
+  getActiveThemeName(),
+);
+renderer.setClearColor(resolvedBackground, 1);
 const scene = new THREE.Scene();
 const perspCamera = new THREE.PerspectiveCamera(50, 1, 0.01, 1e7);
 const orthoCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, -100, 100);
 let camera = perspCamera;
 let projectionMode = "perspective";
-scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x202a3c, 1.5));
+const initialLighting = resolveLightingPreset(displaySettings.lightingPreset);
+const hemiLight = new THREE.HemisphereLight(0xcfe6ff, 0x202a3c, initialLighting.hemiIntensity);
+scene.add(hemiLight);
 // The key light rides the active camera (CATIA's view-relative lamp): the
 // visible side stays lit and orbiting never turns a face black. Both
 // cameras join the scene so the light's target updates its matrices.
 scene.add(perspCamera);
 scene.add(orthoCamera);
-const key = new THREE.DirectionalLight(0xffffff, 1.8);
+const key = new THREE.DirectionalLight(0xffffff, initialLighting.keyIntensity);
 key.position.set(1, 2, 1.5);
 camera.add(key);
 camera.add(key.target);
@@ -235,11 +314,12 @@ function renderFrame() {
 /* Coalesced on-demand render scheduler: at most one rAF pending at a time. */
 let renderRafId = 0;
 let contextLost = false;
+let isCapturingSnapshot = false;
 function requestRender() {
-  if (contextLost || renderRafId) return;
+  if (contextLost || renderRafId || isCapturingSnapshot) return;
   renderRafId = requestAnimationFrame(() => {
     renderRafId = 0;
-    if (contextLost) return;
+    if (contextLost || isCapturingSnapshot) return;
     renderFrame();
   });
 }
@@ -251,8 +331,14 @@ function cancelPendingRender() {
 }
 
 // The pose-based orbit controller (site/viewer/cadviews.js): drag orbit,
-// screen-space pan, wheel/pinch dolly, ortho sync, and the 7 CAD-view presets.
-const orbit = createCadOrbit(camera, els.canvas, { onChange: requestRender });
+// screen-space pan, wheel/pinch dolly, keyboard orbit/zoom, ortho sync,
+// and the 7 CAD-view presets.
+const orbit = createCadOrbit(camera, els.canvas, {
+  onChange: () => {
+    requestRender();
+    publishState();
+  },
+});
 
 function setProjection(mode) {
   const nextMode = mode === "orthographic" ? "orthographic" : "perspective";
@@ -313,7 +399,10 @@ function isStaleLoad(epoch) {
 const assemblyScene = new AssemblyScene(scene, {
   defaultMaterial: null,
   applyRootBasis: true,
+  edgeThresholdAngle: displaySettings.creaseAngleDeg,
+  onEdgesUpdated: requestRender,
 });
+assemblyScene.setEdgeColor(displaySettings.edgeColor);
 
 let activeCatalog = null;
 
@@ -321,11 +410,22 @@ const assemblyUI = new AssemblyUI({
   document: window.document,
   treeContainer: els.assemblyTreeContainer,
   summaryContainer: els.assemblySummaryBar,
+  missingBannerContainer: els.assemblyMissingBanner,
   actionsContainer: els.assemblyActions,
   inspectorContainer: els.instanceInspector,
   switcherContainer: els.assemblySwitcherContainer,
   toolbarContainer: els.explodedToolbar,
   scene: assemblyScene,
+  onAddMissingFiles: () => {
+    if (els.input) els.input.click();
+  },
+  onSelectMissingFolder: () => {
+    if (els.assemblyFolderInput) {
+      els.assemblyFolderInput.click();
+    } else if (els.s42FolderInput) {
+      els.s42FolderInput.click();
+    }
+  },
   onExplodeChange: () => {
     requestRender();
   },
@@ -438,8 +538,71 @@ function setUIMode(mode) {
   requestRender();
 }
 
+function showSceneLoader(completed, total, title) {
+  if (!els.sceneLoader) return;
+  const safeTotal = Math.max(Number(total) || 0, 0);
+  const safeDone = Math.max(0, Math.min(Number(completed) || 0, safeTotal || 0));
+  const pct = safeTotal > 0 ? Math.floor((safeDone / safeTotal) * 100) : 0;
+  if (els.sceneLoaderTitle && title) els.sceneLoaderTitle.textContent = title;
+  if (els.sceneLoaderFill) els.sceneLoaderFill.style.width = `${pct}%`;
+  if (els.sceneLoaderBar) els.sceneLoaderBar.setAttribute("aria-valuenow", String(pct));
+  if (els.sceneLoaderCount) {
+    const isEs = document.documentElement.lang === "es";
+    els.sceneLoaderCount.textContent = isEs
+      ? `${safeDone} / ${safeTotal} piezas`
+      : `${safeDone} / ${safeTotal} parts`;
+  }
+  if (els.sceneLoaderPct) els.sceneLoaderPct.textContent = `${pct}%`;
+  els.sceneLoader.hidden = false;
+}
+
+function hideSceneLoader() {
+  if (!els.sceneLoader) return;
+  els.sceneLoader.hidden = true;
+}
+
+function setModelControlsEnabled(enabled) {
+  const controls = [
+    els.edgesBtn,
+    els.wireBtn,
+    els.shadingBtn,
+    els.materialBtn,
+    ...Object.values(els.viewButtons),
+    els.projectionBtn,
+    els.savePngBtn,
+    els.sectionBtn,
+    els.measureBtn,
+    els.shareBtn,
+  ];
+  for (const btn of controls) {
+    if (btn) btn.disabled = !enabled;
+  }
+}
+
+function showIngestWarning(message) {
+  if (!els.ingestWarning || !els.ingestWarningText) return;
+  if (!message) {
+    clearIngestWarning();
+    return;
+  }
+  els.ingestWarningText.textContent = message;
+  els.ingestWarning.hidden = false;
+}
+
+function clearIngestWarning() {
+  if (!els.ingestWarning || !els.ingestWarningText) return;
+  els.ingestWarningText.textContent = "";
+  els.ingestWarning.hidden = true;
+}
+
+if (els.ingestWarningDismiss) {
+  els.ingestWarningDismiss.addEventListener("click", clearIngestWarning);
+}
+
 function clearScene() {
+  hideSceneLoader();
   setExport(null);
+  setModelControlsEnabled(false);
   for (const obj of [meshObject, edgesObject, curveGroup, displayGroup]) {
     if (!obj) continue;
     scene.remove(obj);
@@ -471,10 +634,16 @@ function clearScene() {
     els.featureDetail.textContent = "";
   }
   if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
+  renderer.clippingPlanes = [];
   if (els.sectionBtn) els.sectionBtn.setAttribute("aria-pressed", "false");
   if (els.sectionTools) els.sectionTools.hidden = true;
-  renderer.clippingPlanes = [];
   if (typeof clearShareMsg === "function") clearShareMsg();
+  if (els.searchInput) els.searchInput.value = "";
+  if (els.searchCount) els.searchCount.textContent = "";
+  measuring = false;
+  if (els.measureBtn) els.measureBtn.setAttribute("aria-pressed", "false");
+  if (els.measureTools) els.measureTools.hidden = true;
+  if (els.canvas) els.canvas.classList.remove("measuring");
   if (typeof clearMeasure === "function") clearMeasure();
   shareSource = null;
   requestRender();
@@ -674,11 +843,11 @@ function buildMesh(vertices, triangles, triColors = null) {
   // the overlay disposes with the file's scene (clearScene). Hidden
   // while a Bodies component is toggled off (the overlay has no
   // per-component ranges; it comes back at full visibility).
-  const edgesGeometry = new THREE.EdgesGeometry(geometry, CREASE_ANGLE_DEG);
+  const edgesGeometry = new THREE.EdgesGeometry(geometry, displaySettings.creaseAngleDeg);
   edgesObject = new THREE.LineSegments(
     edgesGeometry,
     new THREE.LineBasicMaterial({
-      color: 0x1c1d20,
+      color: displaySettings.edgeColor,
       transparent: true,
       opacity: 0.85,
     }),
@@ -1104,6 +1273,9 @@ function renderGate(summary) {
     ? `<div class="kv"><span>Issue</span><code>${esc(record.failed_check)}</code></div>`
     : "";
   const warnings = (summary.warnings || [])
+    .map((w) => `<li>${esc(w.detail || w.class)}</li>`)
+    .join("");
+  const rawWarnings = (summary.warnings || [])
     .map((w) => `<li><code>${esc(w.class)}</code> — ${esc(w.detail)}</li>`)
     .join("");
   els.gate.innerHTML = `
@@ -1112,14 +1284,16 @@ function renderGate(summary) {
     <div class="kv"><span>Vertices</span><code>${record.vertex_count.toLocaleString("en-US")}</code></div>
     <div class="kv"><span>Triangles</span><code>${record.triangle_count.toLocaleString("en-US")}</code></div>
     <div class="kv"><span>Size</span><code>${fmtSize(record.bounding_box)}</code></div>
+    ${warnings ? `<div class="kv"><span>warnings</span></div><ul class="warns">${warnings}</ul>` : ""}
     <details class="tech-details">
       <summary>Technical details</summary>
       <div class="tech-details-body">
+        <p class="dim">Gate: spec §3.4 (<code>_score_export</code> mirror)</p>
         <div class="kv"><span>gate status</span><code>${esc(record.status)}</code></div>
         ${record.failed_check ? `<div class="kv"><span>failed check</span><code>${esc(record.failed_check)}</code></div>` : ""}
         <div class="kv"><span>degenerate</span><code>${record.degenerate_triangle_count}</code> <span class="dim">(max ${MAX_DEGENERATE_TRIANGLES})</span></div>
         <div class="kv"><span>bounding box</span><code>${fmtBbox(record.bounding_box)}</code></div>
-        ${warnings ? `<div class="kv"><span>warnings</span></div><ul class="warns">${warnings}</ul>` : ""}
+        ${rawWarnings ? `<div class="kv"><span>warnings</span></div><ul class="warns">${rawWarnings}</ul>` : ""}
       </div>
     </details>
   `;
@@ -1280,6 +1454,7 @@ function renderFeatureTree(tree, hasGeometry) {
       <div class="tech-details-body">
         <div class="kv"><span>mode</span><code>feature-tree-only</code></div>
         <div class="kv"><span>CATPrtCont</span><code>${tree.containers.catprtcont}</code></div>
+        <p class="feature-note dim">${tree.feature_names} framed feature-name record(s), byte order — a name census of the parametric records.</p>
       </div>
     </details>
   `;
@@ -1352,7 +1527,7 @@ function renderMeta(doc) {
   const containers = (doc.containers || [])
     .map(
       (c) =>
-        `<tr><td>${esc(c.name)}</td><td>${esc(c.parent_name)}</td><td>${c.index}</td></tr>`,
+        `<tr><th scope="row">${esc(c.name)}</th><td>${esc(c.parent_name)}</td><td>${c.index}</td></tr>`,
     )
     .join("");
   const trailer = doc.trailer
@@ -1372,7 +1547,7 @@ function renderMeta(doc) {
         <div class="kv"><span>magic</span><code>${esc(doc.magic)}</code></div>
         <div class="kv"><span>trailer</span><code>${esc(trailer)}</code></div>
         <div class="kv"><span>containers (${(doc.containers || []).length})</span></div>
-        ${containers ? `<table class="ctable"><tr><th>name</th><th>parent</th><th>idx</th></tr>${containers}</table>` : "—"}
+        ${containers ? `<table class="ctable"><caption class="sr">Container metadata</caption><thead><tr><th scope="col">name</th><th scope="col">parent</th><th scope="col">idx</th></tr></thead><tbody>${containers}</tbody></table>` : "—"}
       </div>
     </details>
   `;
@@ -1403,12 +1578,99 @@ function nextStep(cls) {
   return hit ? hit[1] : "You can report it on GitHub with the error name above; the file itself is not needed.";
 }
 
+const ISSUE_REPORT_BASE = "https://github.com/MadManJohnSmith/cardis/issues/new";
+const MAX_ISSUE_BODY_LEN = 1500;
+
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function redactDiagnosticText(text, fileName, documentName) {
+  let out = String(text || "");
+  const literals = [];
+  if (fileName && typeof fileName === "string") {
+    literals.push(fileName);
+    const stem = fileName.replace(/\.[^./\\]+$/, "");
+    if (stem.length >= 3) literals.push(stem);
+  }
+  if (documentName && typeof documentName === "string" && documentName.length >= 3) {
+    literals.push(documentName);
+  }
+  for (const lit of literals) {
+    out = out.replace(new RegExp(escapeRegExp(lit), "gi"), "<redacted>");
+  }
+  out = out.replace(/file:\/\/[^\s"'`<>]+/gi, "<redacted-path>");
+  out = out.replace(/[A-Za-z]:\\[^\s"'`<>]+/g, "<redacted-path>");
+  out = out.replace(/(?:\/(?:Users|home|tmp|var|mnt|Volumes|Documents)\/[^\s"'`<>]+)/g, "<redacted-path>");
+  out = out.replace(/[^\s"'`<>()[\]{},;:]+\.(?:catpart|catproduct|zip)\b/gi, "<redacted-file>");
+  return out;
+}
+
+function buildIssueReportUrl(cls, detail, inspect, fileName) {
+  const safeCls = String(cls || "unknown");
+  const documentName = inspect && typeof inspect.document_name === "string" ? inspect.document_name : null;
+  const safeDetail = redactDiagnosticText(detail, fileName, documentName).trim();
+  const ua = typeof navigator !== "undefined" && navigator.userAgent ? navigator.userAgent : "";
+
+  const lines = [
+    "### Error diagnostics",
+    `- **Error class:** \`${safeCls}\``,
+  ];
+  if (safeDetail) {
+    lines.push(`- **Detail:** ${safeDetail}`);
+  }
+  if (ua) {
+    lines.push(`- **User agent:** \`${ua}\``);
+  }
+  if (inspect && typeof inspect === "object") {
+    const meta = [];
+    if (inspect.detected_version !== undefined && inspect.detected_version !== null) {
+      meta.push(`- **Detected version:** \`${inspect.detected_version}\``);
+    }
+    if (inspect.kind !== undefined && inspect.kind !== null) {
+      meta.push(`- **Kind:** \`${inspect.kind}\``);
+    }
+    if (inspect.file_size !== undefined && inspect.file_size !== null) {
+      meta.push(`- **File size:** ${inspect.file_size} B`);
+    }
+    if (inspect.schema_version !== undefined && inspect.schema_version !== null) {
+      meta.push(`- **Schema version:** ${inspect.schema_version}`);
+    }
+    if (meta.length > 0) {
+      lines.push("", "### Redacted metadata", ...meta);
+    }
+  }
+  lines.push("", "_Local filenames and document names are omitted for privacy._");
+
+  let body = lines.join("\n");
+  if (body.length > MAX_ISSUE_BODY_LEN) {
+    body = `${body.slice(0, MAX_ISSUE_BODY_LEN - 3)}...`;
+  }
+
+  const params = new URLSearchParams({
+    title: `Viewer decode failed: ${safeCls}`,
+    body,
+  });
+  return `${ISSUE_REPORT_BASE}?${params.toString()}`;
+}
+
 function showError(cls, detail) {
   els.errorPanel.hidden = false;
   els.errorClass.textContent = cls;
   els.errorDetail.textContent = detail;
   const next = document.getElementById("error-next");
   if (next) next.textContent = nextStep(cls);
+  if (els.errorReportLink) {
+    els.errorReportLink.href = buildIssueReportUrl(
+      cls,
+      detail,
+      viewerState.inspect,
+      viewerState.fileName,
+    );
+  }
+  if (els.errorAddMissing) {
+    els.errorAddMissing.hidden = !/^missing-/.test(cls || "");
+  }
 }
 
 function clearError() {
@@ -1417,6 +1679,12 @@ function clearError() {
   els.errorDetail.textContent = "";
   const next = document.getElementById("error-next");
   if (next) next.textContent = "";
+  if (els.errorReportLink) {
+    els.errorReportLink.href = ISSUE_REPORT_BASE;
+  }
+  if (els.errorAddMissing) {
+    els.errorAddMissing.hidden = true;
+  }
 }
 
 function refreshToggles(curveCount) {
@@ -1448,7 +1716,9 @@ const viewerState = {
   evenShading: false, // flat shading: every fragment shades front-facing
   shading: "smooth", // "smooth" | "flat" (the material state)
   materialPreset: "native", // "native" | "cad-gray"
-  creaseAngleDeg: CREASE_ANGLE_DEG,
+  creaseAngleDeg: displaySettings.creaseAngleDeg,
+  displaySettings: { ...displaySettings },
+  resolvedBackground,
   view: null, // the CAD-view pose readout (cadviews.js)
   bodies: null, // the visual components (never decoded body boundaries)
   geometryMetrics: null, // client-side Part Mode geometric properties
@@ -1465,14 +1735,43 @@ function publishState() {
   viewerState.evenShading = showEvenShading;
   viewerState.shading = showEvenShading ? "flat" : "smooth";
   viewerState.materialPreset = materialPreset;
-  viewerState.creaseAngleDeg = CREASE_ANGLE_DEG;
+  viewerState.creaseAngleDeg = displaySettings.creaseAngleDeg;
+  viewerState.displaySettings = { ...displaySettings };
+  viewerState.resolvedBackground = resolvedBackground;
   viewerState.view = orbit.readout();
   window.viewer = viewerState;
+}
+
+function updateDropCompactPrompt(missingPartCount = 0) {
+  const count = Math.max(0, Number(missingPartCount) || 0);
+  if (!els.drop) return;
+  if (count > 0) {
+    els.drop.classList.add("has-missing-parts");
+    if (els.dropCompactPrompt) {
+      const noun = count === 1 ? "file" : "files";
+      const pronoun = count === 1 ? "it" : "them";
+      els.dropCompactPrompt.innerHTML =
+        `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
+        `<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>` +
+        `<polyline points="17 8 12 3 7 8"/>` +
+        `<line x1="12" y1="3" x2="12" y2="15"/>` +
+        `</svg>` +
+        `<span>${count} missing <code>.CATPart</code> ${noun} — drop ${pronoun} here or click to add to this assembly</span>`;
+      els.dropCompactPrompt.hidden = false;
+    }
+  } else {
+    els.drop.classList.remove("has-missing-parts");
+    if (els.dropCompactPrompt) {
+      els.dropCompactPrompt.innerHTML = "";
+      els.dropCompactPrompt.hidden = true;
+    }
+  }
 }
 
 function resetBeforeDecode(mode, fileName = null, { resetPartControls = false } = {}) {
   setUIMode(mode);
   els.drop.classList.add("compact");
+  updateDropCompactPrompt(0);
   renderQualityBadge(null);
   clearGate();
   clearError();
@@ -1571,6 +1870,11 @@ async function loadFlatAssemblyFromQuery() {
   const epoch = nextLoadEpoch();
   const captureMode = query.get("flatCapture") === "1";
 
+  if (!captureMode) {
+    els.drop.classList.add("compact");
+    showSceneLoader(0, S42_RENDERED_PART_COUNT);
+  }
+  try {
   const manifestUrl = new URL(manifestPath, window.location.href);
   if (manifestUrl.origin !== window.location.origin) {
     throw new Error("flat assembly manifest must be served from the viewer's origin");
@@ -1605,15 +1909,6 @@ async function loadFlatAssemblyFromQuery() {
   }
 
   const meshPackConsumers = new Map();
-  const meshPackInfo = new Map();
-  for (const pack of Array.isArray(manifest.mesh_packs) ? manifest.mesh_packs : []) {
-    if (typeof pack?.url === "string" && typeof pack.sha256 === "string") {
-      meshPackInfo.set(new URL(pack.url, manifestUrl).href, {
-        sha256: pack.sha256.toLowerCase(),
-        compression: pack.compression,
-      });
-    }
-  }
   for (const record of manifest.instances) {
     if (typeof record?.mesh_url === "string" && Number.isSafeInteger(record.mesh_offset)) {
       const packUrl = new URL(record.mesh_url, manifestUrl);
@@ -1623,154 +1918,120 @@ async function loadFlatAssemblyFromQuery() {
       meshPackConsumers.set(packUrl.href, (meshPackConsumers.get(packUrl.href) || 0) + 1);
     }
   }
-  const meshPackBuffers = new Map();
-  function startMeshPack(meshUrl) {
-    if (meshUrl.origin !== manifestUrl.origin) {
-      throw new Error(`flat assembly mesh must be same-origin: ${meshUrl.href}`);
-    }
-    let entry = meshPackBuffers.get(meshUrl.href);
-    if (!entry) {
-      const promise = (async () => {
-        const packResponse = await fetch(meshUrl);
-        if (!packResponse.ok) throw new Error(`mesh pack fetch failed: ${packResponse.status}`);
-        const compressed = await packResponse.arrayBuffer();
-        const packInfo = meshPackInfo.get(meshUrl.href);
-        if (packInfo?.sha256) {
-          const digest = await crypto.subtle.digest("SHA-256", compressed);
-          const actualHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-          if (actualHash !== packInfo.sha256) throw new Error("S42 mesh package checksum mismatch");
-        }
-        if (packInfo?.compression === "gzip") {
-          if (typeof DecompressionStream !== "function") {
-            throw new Error("this browser cannot decompress the S42 mesh package");
-          }
-          const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
-          return new Response(stream).arrayBuffer();
-        }
-        return compressed;
-      })();
-      // Prevent unhandled rejections if a prefetched pack fails before
-      // AssemblyScene.loadAssembly awaits its parts.
-      promise.catch(() => {});
-      entry = { promise, remaining: meshPackConsumers.get(meshUrl.href) || 0 };
-      meshPackBuffers.set(meshUrl.href, entry);
-    }
-    return entry;
-  }
-  async function readMeshPack(meshUrl) {
-    const entry = startMeshPack(meshUrl);
-    try {
-      return await entry.promise;
-    } finally {
-      entry.remaining -= 1;
-      if (entry.remaining <= 0) meshPackBuffers.delete(meshUrl.href);
-    }
-  }
-
-  const entries = new Map();
-  for (const record of manifest.instances) {
-    if (
-      !record || typeof record.part_number !== "string" ||
-      (typeof record.source_url !== "string" && typeof record.mesh_url !== "string") ||
-      entries.has(record.part_number)
-    ) {
-      throw new Error("flat assembly manifest has an invalid or duplicate part entry");
-    }
-    entries.set(record.part_number, {
-      ...(typeof record.source_url === "string" ? {
-        getBytes: async () => {
-          const assetUrl = new URL(record.source_url, manifestUrl);
-          if (assetUrl.origin !== manifestUrl.origin) {
-            throw new Error(`flat assembly part must be same-origin: ${record.part_number}`);
-          }
-          const partResponse = await fetch(assetUrl);
-          if (!partResponse.ok) throw new Error(`part fetch failed: ${partResponse.status}`);
-          return new Uint8Array(await partResponse.arrayBuffer());
-        },
-      } : {}),
-      ...(typeof record.mesh_url === "string" ? {
-        getGeometry: async () => {
-          if (
-            !Number.isSafeInteger(record.vertex_count) || record.vertex_count <= 0 ||
-            !Number.isSafeInteger(record.triangle_count) || record.triangle_count <= 0
-          ) {
-            throw new Error(`invalid predecoded mesh counts for ${record.part_number}`);
-          }
-          const meshUrl = new URL(record.mesh_url, manifestUrl);
-          if (meshUrl.origin !== manifestUrl.origin) {
-            throw new Error(`flat assembly mesh must be same-origin: ${record.part_number}`);
-          }
-          const vertexBytes = record.vertex_count * 3 * Float32Array.BYTES_PER_ELEMENT;
-          const indexBytes = record.triangle_count * 3 * Uint32Array.BYTES_PER_ELEMENT;
-          const meshBytes = vertexBytes + indexBytes;
-          if (!Number.isSafeInteger(meshBytes)) {
-            throw new Error(`predecoded mesh is too large for ${record.part_number}`);
-          }
-          const packed = record.mesh_offset !== undefined || record.mesh_length !== undefined;
-          let sourceBuffer;
-          let baseOffset = 0;
-          let byteLength = 0;
-          if (packed) {
-            if (
-              !Number.isSafeInteger(record.mesh_offset) || record.mesh_offset < 0 ||
-              !Number.isSafeInteger(record.mesh_length) || record.mesh_length !== meshBytes ||
-              !meshPackConsumers.has(meshUrl.href)
-            ) {
-              throw new Error(`invalid packed mesh range for ${record.part_number}`);
-            }
-            const packBuffer = await readMeshPack(meshUrl);
-            const meshEnd = record.mesh_offset + record.mesh_length;
-            if (!Number.isSafeInteger(meshEnd) || meshEnd > packBuffer.byteLength) {
-              throw new Error(`packed mesh range exceeds its package for ${record.part_number}`);
-            }
-            sourceBuffer = packBuffer;
-            baseOffset = record.mesh_offset;
-            byteLength = record.mesh_length;
-          } else {
-            const meshResponse = await fetch(meshUrl);
-            if (!meshResponse.ok) throw new Error(`mesh fetch failed: ${meshResponse.status}`);
-            sourceBuffer = await meshResponse.arrayBuffer();
-            baseOffset = 0;
-            byteLength = sourceBuffer.byteLength;
-          }
-          if (byteLength !== vertexBytes + indexBytes) {
-            throw new Error(`predecoded mesh size mismatch for ${record.part_number}`);
-          }
-          const vertexOffset = baseOffset;
-          const indexOffset = baseOffset + vertexBytes;
-          const vertices = vertexOffset % Float32Array.BYTES_PER_ELEMENT === 0
-            ? new Float32Array(sourceBuffer, vertexOffset, record.vertex_count * 3)
-            : new Float32Array(sourceBuffer.slice(vertexOffset, vertexOffset + vertexBytes));
-          const triangles = indexOffset % Uint32Array.BYTES_PER_ELEMENT === 0
-            ? new Uint32Array(sourceBuffer, indexOffset, record.triangle_count * 3)
-            : new Uint32Array(sourceBuffer.slice(indexOffset, indexOffset + indexBytes));
-          for (const index of triangles) {
-            if (index >= record.vertex_count) {
-              throw new Error(`predecoded mesh index out of range for ${record.part_number}`);
-            }
-          }
-          return {
-            geometry: buildBufferGeometry(vertices, triangles),
-            summary: { vertex_count: record.vertex_count, triangle_count: record.triangle_count },
-          };
-        },
-      } : {}),
-    });
-  }
-  const catalog = { resolvePart: (name) => entries.get(name) || null };
-
-  resetBeforeDecode("assembly", manifest.title || "flat assembly");
-  setStatus(`decoding ${manifest.instances.length} assembly parts…`);
-  if (captureMode) {
-    assemblyScene.setEdges(false);
-    showEdges = false;
-  }
+  const meshPackReader = createMeshPackReader({
+    manifestUrl,
+    meshPacks: manifest.mesh_packs,
+    meshPackConsumers,
+  });
+  const { readMeshPack } = meshPackReader;
 
   let counts;
+  let catalog;
   try {
-    for (const packHref of meshPackConsumers.keys()) {
-      startMeshPack(new URL(packHref));
+    const entries = new Map();
+    for (const record of manifest.instances) {
+      if (
+        !record || typeof record.part_number !== "string" ||
+        (typeof record.source_url !== "string" && typeof record.mesh_url !== "string") ||
+        entries.has(record.part_number)
+      ) {
+        throw new Error("flat assembly manifest has an invalid or duplicate part entry");
+      }
+      entries.set(record.part_number, {
+        ...(typeof record.source_url === "string" ? {
+          getBytes: async () => {
+            const assetUrl = new URL(record.source_url, manifestUrl);
+            if (assetUrl.origin !== manifestUrl.origin) {
+              throw new Error(`flat assembly part must be same-origin: ${record.part_number}`);
+            }
+            const partResponse = await fetch(assetUrl);
+            if (!partResponse.ok) throw new Error(`part fetch failed: ${partResponse.status}`);
+            return new Uint8Array(await partResponse.arrayBuffer());
+          },
+        } : {}),
+        ...(typeof record.mesh_url === "string" ? {
+          getGeometry: async () => {
+            if (
+              !Number.isSafeInteger(record.vertex_count) || record.vertex_count <= 0 ||
+              !Number.isSafeInteger(record.triangle_count) || record.triangle_count <= 0
+            ) {
+              throw new Error(`invalid predecoded mesh counts for ${record.part_number}`);
+            }
+            const meshUrl = new URL(record.mesh_url, manifestUrl);
+            if (meshUrl.origin !== manifestUrl.origin) {
+              throw new Error(`flat assembly mesh must be same-origin: ${record.part_number}`);
+            }
+            const vertexBytes = record.vertex_count * 3 * Float32Array.BYTES_PER_ELEMENT;
+            const indexBytes = record.triangle_count * 3 * Uint32Array.BYTES_PER_ELEMENT;
+            const meshBytes = vertexBytes + indexBytes;
+            if (!Number.isSafeInteger(meshBytes)) {
+              throw new Error(`predecoded mesh is too large for ${record.part_number}`);
+            }
+            const packed = record.mesh_offset !== undefined || record.mesh_length !== undefined;
+            let sourceBuffer;
+            let baseOffset = 0;
+            let byteLength = 0;
+            if (packed) {
+              if (
+                !Number.isSafeInteger(record.mesh_offset) || record.mesh_offset < 0 ||
+                !Number.isSafeInteger(record.mesh_length) || record.mesh_length !== meshBytes ||
+                !meshPackConsumers.has(meshUrl.href)
+              ) {
+                throw new Error(`invalid packed mesh range for ${record.part_number}`);
+              }
+              const packBuffer = await readMeshPack(meshUrl);
+              const meshEnd = record.mesh_offset + record.mesh_length;
+              if (!Number.isSafeInteger(meshEnd) || meshEnd > packBuffer.byteLength) {
+                throw new Error(`packed mesh range exceeds its package for ${record.part_number}`);
+              }
+              sourceBuffer = packBuffer;
+              baseOffset = record.mesh_offset;
+              byteLength = record.mesh_length;
+            } else {
+              const meshResponse = await fetch(meshUrl);
+              if (!meshResponse.ok) throw new Error(`mesh fetch failed: ${meshResponse.status}`);
+              sourceBuffer = await meshResponse.arrayBuffer();
+              baseOffset = 0;
+              byteLength = sourceBuffer.byteLength;
+            }
+            if (byteLength !== vertexBytes + indexBytes) {
+              throw new Error(`predecoded mesh size mismatch for ${record.part_number}`);
+            }
+            const vertexOffset = baseOffset;
+            const indexOffset = baseOffset + vertexBytes;
+            const vertices = vertexOffset % Float32Array.BYTES_PER_ELEMENT === 0
+              ? new Float32Array(sourceBuffer, vertexOffset, record.vertex_count * 3)
+              : new Float32Array(sourceBuffer.slice(vertexOffset, vertexOffset + vertexBytes));
+            const triangles = indexOffset % Uint32Array.BYTES_PER_ELEMENT === 0
+              ? new Uint32Array(sourceBuffer, indexOffset, record.triangle_count * 3)
+              : new Uint32Array(sourceBuffer.slice(indexOffset, indexOffset + indexBytes));
+            for (const index of triangles) {
+              if (index >= record.vertex_count) {
+                throw new Error(`predecoded mesh index out of range for ${record.part_number}`);
+              }
+            }
+            return {
+              geometry: buildBufferGeometry(vertices, triangles),
+              summary: { vertex_count: record.vertex_count, triangle_count: record.triangle_count },
+            };
+          },
+        } : {}),
+      });
     }
+    catalog = { resolvePart: (name) => entries.get(name) || null };
+    activeCatalog = null;
+
+    resetBeforeDecode("assembly", manifest.title || "flat assembly");
+    if (els.explodedToolbar) els.explodedToolbar.hidden = true;
+    if (!captureMode) {
+      showSceneLoader(0, manifest.instances.length);
+    }
+    setStatus(`decoding ${manifest.instances.length} assembly parts…`);
+    if (captureMode) {
+      assemblyScene.setEdges(false);
+      showEdges = false;
+    }
+
     if (manifest.instances.some((record) => typeof record?.source_url === "string")) {
       await ensureWasmReady();
       if (isStaleLoad(epoch)) return false;
@@ -1784,12 +2045,13 @@ async function loadFlatAssemblyFromQuery() {
       onProgress: ({ completed, total }) => {
         if (isStaleLoad(epoch)) return;
         const percent = Math.floor((completed / total) * 100);
+        if (!captureMode) showSceneLoader(completed, total);
         setStatus(`Loading S42 mesh preview: ${completed}/${total} parts (${percent}%)…`);
         requestRender();
       },
     });
   } finally {
-    meshPackBuffers.clear();
+    meshPackReader.dispose();
   }
   if (isStaleLoad(epoch) || !counts || counts.cancelled) return false;
   if (
@@ -1802,6 +2064,15 @@ async function loadFlatAssemblyFromQuery() {
       `${counts.uniqueGeometries}/${manifest.instances.length} meshes, ` +
       `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable`,
     );
+  }
+  const assemblyDoc = normalizeFlatAssemblyDocument(manifest);
+  if (assemblyDoc) {
+    assemblyUI.setAssembly(assemblyDoc, catalog);
+    assemblyUI.setProductList([]);
+  }
+  if (captureMode) {
+    assemblyScene.setEdges(false);
+    showEdges = false;
   }
   frameAndSnapshotAssembly({
     document: manifest,
@@ -1822,10 +2093,14 @@ async function loadFlatAssemblyFromQuery() {
     label.textContent = `${manifest.title || "flat assembly"} · ${counts.uniqueGeometries}/${manifest.instances.length} meshes`;
     document.body.append(label);
   }
+  setModelControlsEnabled(true);
   viewerState.status = "loaded";
   publishState();
   resize();
   return true;
+  } finally {
+    if (!isStaleLoad(epoch)) hideSceneLoader();
+  }
 }
 
 /* The current fit bounds for the standard-view buttons: the mesh's
@@ -1903,6 +2178,8 @@ function applyEvenShading(on) {
 /* ---- loading (Part Mode) ---- */
 
 async function loadFile(file, epoch = nextLoadEpoch()) {
+  pendingAssemblyCatalog = null;
+  activeCatalog = null;
   resetBeforeDecode("part", file.name, { resetPartControls: true });
   setExport(null);
   setStatus(`decoding ${file.name} (${file.size.toLocaleString("en")} B)…`);
@@ -1927,11 +2204,23 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
   let exportError = null;
   let inspectError = null;
   try {
-    decoded = decode_export(bytes);
-    summary = decoded.summary;
-    viewerState.curveCount = decoded.curves.length;
+    const part = decode_part(bytes);
+    decoded = part.export;
+    exportError = part.exportError;
+    doc = part.inspect;
+    inspectError = part.inspectError;
+    if (decoded) {
+      summary = decoded.summary;
+      viewerState.curveCount = decoded.curves.length;
+    }
   } catch (err) {
     exportError = err;
+    // A trap in the combined decode must not take the file details with it.
+    try {
+      doc = decode_inspect(bytes);
+    } catch (inspectFailure) {
+      inspectError = inspectFailure;
+    }
   }
   const displayBlock = summary ? summary.no_surface_display : null;
   const displayPoints = decoded && decoded.points ? decoded.points : null;
@@ -1962,11 +2251,6 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
   setDisplayLabel(hasDisplay ? displayBlock.label : null);
   if (hasDisplay) {
     buildDisplayCarriers(displayPoints, displaySegments || new Uint32Array());
-  }
-  try {
-    doc = decode_inspect(bytes);
-  } catch (err) {
-    inspectError = err;
   }
 
   if (doc) {
@@ -2068,12 +2352,14 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
       `${file.name} — ${displayBlock.label} ` +
         "(points and curves only, no 3D surface)",
     );
+    setModelControlsEnabled(true);
     viewerState.status = "loaded";
   } else {
     setStatus(
       `${file.name} — ${summary.vertex_count} vertices, ` +
         `${summary.triangle_count} triangles`,
     );
+    setModelControlsEnabled(true);
     viewerState.status = "loaded";
   }
   publishState();
@@ -2082,7 +2368,7 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
 
 /* ---- loading (Assembly Mode) ---- */
 
-async function loadAssemblyFromCatalog(catalog, preferredRoot = null, epoch = nextLoadEpoch()) {
+async function loadAssemblyFromCatalog(catalog, preferredRoot = null, epoch = nextLoadEpoch(), { predecodedDoc = null } = {}) {
   activeCatalog = catalog;
   resetBeforeDecode("assembly");
 
@@ -2112,9 +2398,12 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null, epoch = ne
     throw { error_class: "viewer-init", detail: String(err) };
   }
   if (isStaleLoad(epoch)) return;
-  const bytes = await rootProduct.getBytes();
-  if (isStaleLoad(epoch)) return;
-  const doc = decode_product_structure(bytes);
+  let doc = predecodedDoc;
+  if (!doc) {
+    const bytes = await rootProduct.getBytes();
+    if (isStaleLoad(epoch)) return;
+    doc = decode_product_structure(bytes);
+  }
 
   // Load into AssemblyScene (instancing, GPU buffer pool, bounds)
   const counts = await assemblyScene.loadAssembly(doc, catalog, {
@@ -2122,6 +2411,11 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null, epoch = ne
     orbit,
     autoFrame: true,
     isCancelled: () => isStaleLoad(epoch),
+    onProgress: ({ completed, total }) => {
+      if (isStaleLoad(epoch)) return;
+      const percent = total > 0 ? Math.floor((completed / total) * 100) : 100;
+      setStatus(`Decoding assembly ${rootProduct.name}: ${completed}/${total} parts (${percent}%)…`);
+    },
   });
   if (isStaleLoad(epoch) || !counts || counts.cancelled) return;
 
@@ -2151,20 +2445,34 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null, epoch = ne
   frameAndSnapshotAssembly({ document: doc, catalog, counts, preset: "iso" });
 
   els.canvas.hidden = false;
+  const missingPartNames =
+    counts.unresolvedInstances > 0 && typeof catalog.listUnresolved === "function"
+      ? catalog.listUnresolved(doc.instances || [])
+      : [];
+  const missingPartCount =
+    counts.unresolvedInstances > 0
+      ? (missingPartNames.length || counts.unresolvedInstances)
+      : 0;
+  updateDropCompactPrompt(missingPartCount);
   setAssemblyExport(rootProduct.name);
   const allUnresolved =
     counts.totalInstances > 0 &&
     counts.unresolvedInstances === counts.totalInstances &&
     counts.placedInstances === 0 &&
     counts.identityInstances === 0;
+  const instanceSummary =
+    `${rootProduct.name} — ${counts.totalInstances} instance${counts.totalInstances === 1 ? "" : "s"} ` +
+    `(${counts.placedInstances} placed, ${counts.identityInstances} identity, ` +
+    `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable)`;
   setStatus(
     allUnresolved
       ? `${rootProduct.name} — ${counts.totalInstances} unresolved instance${counts.totalInstances === 1 ? "" : "s"}: ` +
-          `a .CATProduct contains no 3D mesh; drop the folder, a .zip, or select the .CATProduct together with its .CATPart files.`
-      : `${rootProduct.name} — ${counts.totalInstances} instance${counts.totalInstances === 1 ? "" : "s"} ` +
-          `(${counts.placedInstances} placed, ${counts.identityInstances} identity, ` +
-          `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable)`,
+          `a .CATProduct contains no 3D mesh; drop or browse missing .CATPart files (or a folder / .zip) to complete this assembly.`
+      : counts.unresolvedInstances > 0
+        ? `${instanceSummary}. Drop or browse missing .CATPart files to complete.`
+        : instanceSummary,
   );
+  setModelControlsEnabled(true);
   viewerState.status = "loaded";
   publishState();
   resize();
@@ -2241,24 +2549,152 @@ async function loadS42MeshCollection(catalog, epoch = nextLoadEpoch()) {
   els.assemblyViewNote.hidden = false;
   setAssemblyExport(manifest.title || "TR-1700-S42");
   setStatus(`TR-1700 S42 — ${counts.uniqueGeometries}/${S42_RENDERED_PART_COUNT} unique part meshes decoded`);
+  setModelControlsEnabled(true);
   viewerState.status = "loaded";
   publishState();
   resize();
 }
 
-async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
+let pendingAssemblyCatalog = null;
+let mergeNextFileInput = false;
+
+function formatZipWarnings(warnings) {
+  if (!Array.isArray(warnings) || warnings.length === 0) return "";
+  const byArchive = new Map();
+  for (const w of warnings) {
+    const archive = w.archive || "archive.zip";
+    if (!byArchive.has(archive)) byArchive.set(archive, []);
+    byArchive.get(archive).push(w.entry || w.path || "unknown");
+  }
+  const parts = [];
+  for (const [archive, entries] of byArchive.entries()) {
+    const shown = entries.length <= 5
+      ? entries.join(", ")
+      : `${entries.slice(0, 5).join(", ")} (+${entries.length - 5} more)`;
+    parts.push(
+      `Skipped ${entries.length} ${entries.length === 1 ? "entry" : "entries"} in ${archive} (unsupported compression): ${shown}.`,
+    );
+  }
+  return parts.join(" ");
+}
+
+async function handleUploadedInputs(
+  inputs,
+  epoch = nextLoadEpoch(),
+  { mergePending = false, allowMerge = true } = {},
+) {
+  clearIngestWarning();
+  const existingCatalog = mergePending ? pendingAssemblyCatalog : null;
+  if (!mergePending) {
+    pendingAssemblyCatalog = null;
+  }
+  const canMergeIntoActiveAssembly =
+    allowMerge &&
+    viewerState.mode === "assembly" &&
+    activeCatalog !== null &&
+    typeof activeCatalog.register === "function" &&
+    viewerState.assembly !== null &&
+    Number(viewerState.assembly.unresolvedInstances || 0) > 0 &&
+    viewerState.assembly.kind !== "s42-unique-mesh-view";
+
+  if (canMergeIntoActiveAssembly) {
+    let incoming;
+    let predecodedRootDoc = null;
+    try {
+      incoming = await ingestFiles(inputs);
+      if (isStaleLoad(epoch)) return;
+      if (!isS42Catalog(incoming.catalog) && incoming.hasRootProduct && incoming.rootProduct) {
+        try {
+          await ensureWasmReady();
+        } catch (err) {
+          if (isStaleLoad(epoch)) return;
+          throw { error_class: "viewer-init", detail: String(err) };
+        }
+        if (isStaleLoad(epoch)) return;
+        const rootBytes = await incoming.rootProduct.getBytes();
+        if (isStaleLoad(epoch)) return;
+        predecodedRootDoc = decode_product_structure(rootBytes);
+      }
+    } catch (err) {
+      if (isStaleLoad(epoch)) return;
+      const errorClass = (err && err.error_class) || "ingest-error";
+      const detail = (err && err.detail) || String(err);
+      viewerState.error = { error_class: errorClass, detail };
+      showError(errorClass, detail);
+      setStatus("Could not read the added file; open assembly unchanged.");
+      publishState();
+      return;
+    }
+
+    try {
+      const zipWarning = formatZipWarnings(incoming.warnings);
+      const activeRootName = viewerState.fileName;
+      if (isS42Catalog(incoming.catalog)) {
+        await loadS42MeshCollection(incoming.catalog, epoch);
+      } else if (incoming.hasRootProduct && incoming.rootProduct) {
+        await loadAssemblyFromCatalog(incoming.catalog, incoming.rootProduct.name, epoch, {
+          predecodedDoc: predecodedRootDoc,
+        });
+      } else if (incoming.partsCount > 0) {
+        const before = viewerState.assembly;
+        await ingestFiles(incoming.catalog.getAllEntries(), { catalog: activeCatalog });
+        if (isStaleLoad(epoch)) return;
+        await loadAssemblyFromCatalog(activeCatalog, activeRootName, epoch);
+        if (isStaleLoad(epoch)) return;
+        if (addedFilesChangedNothing(before, viewerState.assembly)) {
+          showIngestWarning(
+            [zipWarning, "The added files did not supply any missing part."]
+              .filter(Boolean)
+              .join(" "),
+          );
+          return;
+        }
+      } else {
+        setStatus("No .CATPart files found in the selected input; open assembly unchanged.");
+        publishState();
+      }
+      if (!isStaleLoad(epoch) && zipWarning) {
+        showIngestWarning(zipWarning);
+      }
+      return;
+    } catch (err) {
+      if (isStaleLoad(epoch)) return;
+      clearScene();
+      activeCatalog = null;
+      updateDropCompactPrompt(0);
+      els.canvas.hidden = true;
+      setUIMode("part");
+      els.drop.classList.remove("compact");
+      viewerState.status = "failed";
+      viewerState.fileName = null;
+      viewerState.error = {
+        error_class: (err && err.error_class) || "ingest-error",
+        detail: (err && err.detail) || String(err),
+      };
+      showError(viewerState.error.error_class, viewerState.error.detail);
+      setStatus(
+        viewerState.error.error_class === "viewer-init"
+          ? "the viewer failed to initialise"
+          : "Failed to load assembly",
+      );
+      publishState();
+      return;
+    }
+  }
   let isSinglePart = false;
-  if (inputs instanceof FileList || Array.isArray(inputs)) {
-    if (inputs.length === 1) {
-      const name = inputs[0].name.toLowerCase();
+  if (!existingCatalog) {
+    if (inputs instanceof FileList || Array.isArray(inputs)) {
+      if (inputs.length === 1) {
+        const name = (inputs[0].name || "").toLowerCase();
+        if (name.endsWith(".catpart") && !name.endsWith(".zip") && inputs[0] instanceof Blob) {
+          isSinglePart = true;
+        }
+      }
+    } else if (inputs && inputs.name && inputs instanceof Blob) {
+      const name = inputs.name.toLowerCase();
       if (name.endsWith(".catpart") && !name.endsWith(".zip")) {
         isSinglePart = true;
       }
-    }
-  } else if (inputs && inputs.name) {
-    const name = inputs.name.toLowerCase();
-    if (name.endsWith(".catpart") && !name.endsWith(".zip")) {
-      isSinglePart = true;
     }
   }
 
@@ -2268,16 +2704,46 @@ async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
     return;
   }
 
+  let result = null;
+  const noticeParts = [];
   try {
-    const result = await ingestFiles(inputs);
+    setStatus("Reading uploaded files…");
+    const ingestOptions = {
+      onProgress: ({ archive, completed, total }) => {
+        if (isStaleLoad(epoch)) return;
+        if (archive) {
+          setStatus(`Unpacking ${archive}: ${completed}/${total} entries…`);
+        } else {
+          setStatus(`Unpacking: ${completed}/${total} entries…`);
+        }
+      },
+    };
+    if (existingCatalog) {
+      ingestOptions.catalog = existingCatalog;
+    }
+    result = await ingestFiles(inputs, ingestOptions);
     if (isStaleLoad(epoch)) return;
+    const zipWarning = formatZipWarnings(result.warnings);
+    if (zipWarning) noticeParts.push(zipWarning);
     if (isS42Catalog(result.catalog)) {
+      pendingAssemblyCatalog = null;
       await loadS42MeshCollection(result.catalog, epoch);
     } else if (result.hasRootProduct && result.rootProduct) {
+      pendingAssemblyCatalog = null;
       await loadAssemblyFromCatalog(result.catalog, result.rootProduct.name, epoch);
     } else if (result.partsCount > 0 && result.productsCount === 0) {
+      pendingAssemblyCatalog = null;
       const parts = result.catalog.getParts();
       const firstPart = parts[0];
+      if (parts.length > 1) {
+        const extra = parts.slice(1).map((p) => p.name);
+        const extraShown = extra.length <= 5
+          ? extra.join(", ")
+          : `${extra.slice(0, 5).join(", ")} (+${extra.length - 5} more)`;
+        noticeParts.push(
+          `Opened ${firstPart.name}; skipped ${extra.length} extra .CATPart ${extra.length === 1 ? "file" : "files"} without a .CATProduct: ${extraShown}. Drop a .CATProduct with its parts or choose a single .CATPart.`,
+        );
+      }
       const bytes = await firstPart.getBytes();
       if (isStaleLoad(epoch)) return;
       const fakeFile = new File([bytes], firstPart.name);
@@ -2290,29 +2756,44 @@ async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
         setStatus(currentStatus ? `${currentStatus} (${notice})` : notice);
       }
     } else {
+      pendingAssemblyCatalog = result.catalog;
       throw {
         error_class: "missing-product-file",
         detail: "No .CATProduct file found in uploaded files or archive",
       };
     }
+    // A newer load may have started while this one was still finishing.
+    if (isStaleLoad(epoch)) return;
+    if (noticeParts.length > 0) {
+      showIngestWarning(noticeParts.join(" "));
+    }
   } catch (err) {
     if (isStaleLoad(epoch)) return;
     clearScene();
+    activeCatalog = null;
+    updateDropCompactPrompt(0);
     els.canvas.hidden = true;
     setUIMode("part");
     els.drop.classList.remove("compact");
     viewerState.status = "failed";
     viewerState.fileName = null;
+    viewerState.inspect = null;
     viewerState.error = {
       error_class: (err && err.error_class) || "ingest-error",
       detail: (err && err.detail) || String(err),
     };
+    if (/^missing-/.test(viewerState.error.error_class) && result && result.catalog) {
+      pendingAssemblyCatalog = result.catalog;
+    }
     showError(viewerState.error.error_class, viewerState.error.detail);
     setStatus(
       viewerState.error.error_class === "viewer-init"
         ? "the viewer failed to initialise"
         : "Failed to load assembly",
     );
+    if (noticeParts.length > 0) {
+      showIngestWarning(noticeParts.join(" "));
+    }
     publishState();
   }
 }
@@ -2352,6 +2833,8 @@ async function loadFromUrls(urls, { updateHash = true } = {}, epoch = nextLoadEp
   } catch (err) {
     if (isStaleLoad(epoch)) return false;
     clearScene();
+    activeCatalog = null;
+    updateDropCompactPrompt(0);
     els.canvas.hidden = true;
     setUIMode("part");
     els.drop.classList.remove("compact");
@@ -2367,7 +2850,7 @@ async function loadFromUrls(urls, { updateHash = true } = {}, epoch = nextLoadEp
   }
 
   if (isStaleLoad(epoch)) return false;
-  await handleUploadedInputs(fetched.files, epoch);
+  await handleUploadedInputs(fetched.files, epoch, { allowMerge: false });
   if (isStaleLoad(epoch)) return false;
   if (viewerState.status === "loaded") {
     shareSource = { models: fetched.urls };
@@ -2384,12 +2867,23 @@ async function loadFromUrls(urls, { updateHash = true } = {}, epoch = nextLoadEp
 /* ---- inputs listeners ---- */
 
 els.input.addEventListener("change", () => {
+  const mergePending = mergeNextFileInput;
+  mergeNextFileInput = false;
   if (els.input.files && els.input.files.length > 0) {
     clearModelHash();
-    handleUploadedInputs(els.input.files);
+    handleUploadedInputs(els.input.files, nextLoadEpoch(), { mergePending });
   }
   els.input.value = "";
 });
+
+if (els.assemblyFolderInput) {
+  els.assemblyFolderInput.addEventListener("change", () => {
+    if (els.assemblyFolderInput.files && els.assemblyFolderInput.files.length > 0) {
+      handleUploadedInputs(els.assemblyFolderInput.files);
+    }
+    els.assemblyFolderInput.value = "";
+  });
+}
 
 els.s42FolderButton.addEventListener("click", () => els.s42FolderInput.click());
 els.s42FolderInput.addEventListener("change", () => {
@@ -2400,13 +2894,35 @@ els.s42FolderInput.addEventListener("change", () => {
   els.s42FolderInput.value = "";
 });
 
-els.drop.addEventListener("click", () => els.input.click());
+els.drop.addEventListener("click", () => {
+  mergeNextFileInput = false;
+  els.input.click();
+});
 if (els.drop.tagName !== "BUTTON") {
   els.drop.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter" || ev.key === " " || ev.key === "Spacebar") {
       if (ev.key === " " || ev.key === "Spacebar") ev.preventDefault();
+      mergeNextFileInput = false;
       els.input.click();
     }
+  });
+}
+if (els.errorTryAnother) {
+  els.errorTryAnother.addEventListener("click", () => {
+    mergeNextFileInput = false;
+    els.input.click();
+  });
+}
+if (els.errorAddMissing) {
+  els.errorAddMissing.addEventListener("click", () => {
+    mergeNextFileInput = true;
+    els.input.click();
+  });
+}
+if (els.errorLoadSample) {
+  els.errorLoadSample.addEventListener("click", () => {
+    mergeNextFileInput = false;
+    loadSample("box.sample");
   });
 }
 els.drop.addEventListener("dragover", (ev) => {
@@ -2576,7 +3092,7 @@ els.bodiesList.addEventListener("click", (ev) => {
 // visitor with no CATIA file at hand. Same path as a dropped file.
 // Stored as .sample so no .CATPart file sits in the repository (the
 // corpus rule); the viewer gets it under its CATIA name.
-const loadSample = async (file) => {
+async function loadSample(file) {
   const epoch = nextLoadEpoch();
   const url = new URL(`samples/${file}`, import.meta.url);
   try {
@@ -2596,7 +3112,7 @@ const loadSample = async (file) => {
     const buf = await response.arrayBuffer();
     if (isStaleLoad(epoch)) return;
     const name = file.replace(/\.sample$/, ".CATPart");
-    await handleUploadedInputs([new File([buf], name)], epoch);
+    await handleUploadedInputs([new File([buf], name)], epoch, { allowMerge: false });
     if (isStaleLoad(epoch)) return;
     if (viewerState.status === "loaded") shareSource = { sample: file };
   } catch (err) {
@@ -2610,9 +3126,12 @@ const loadSample = async (file) => {
     setStatus(`sample fetch failed: ${err && err.message ? err.message : String(err)}`);
     publishState();
   }
-};
+}
 
 els.s42FolderButton.disabled = false;
+if (els.errorLoadSample) {
+  els.errorLoadSample.disabled = false;
+}
 document.querySelectorAll("button[data-sample]").forEach((btn) => {
   btn.disabled = false;
   btn.addEventListener("click", () => loadSample(btn.dataset.sample.replace(/^samples\//, "")));
@@ -2640,6 +3159,7 @@ resize();
     els.drop.classList.remove("compact");
     viewerState.status = "failed";
     viewerState.fileName = null;
+    viewerState.inspect = null;
     viewerState.error = { error_class: "flat-assembly-error", detail: String(err) };
     showError(viewerState.error.error_class, viewerState.error.detail);
     setStatus("Failed to load flat assembly");
@@ -2663,11 +3183,17 @@ resize();
     if (handoff.status === "ok" && Array.isArray(handoff.files) && handoff.files.length > 0) {
       await handleUploadedInputs(handoff.files);
     } else if (handoff.status === "expired") {
-      setStatus("The file dropped on the home page expired before it could open. Drop the file here again.");
+      const msg = "The file dropped on the home page expired before it could open. Drop the file here again.";
+      setStatus(msg);
+      showIngestWarning(msg);
     } else if (handoff.status === "blocked") {
-      setStatus("Browser storage blocked passing the file from the home page. Drop the file here directly.");
+      const msg = "Browser storage blocked passing the file from the home page. Drop the file here directly.";
+      setStatus(msg);
+      showIngestWarning(msg);
     } else {
-      setStatus("No pending file was found from the home page. Drop the file here again.");
+      const msg = "No pending file was found from the home page. Drop the file here again.";
+      setStatus(msg);
+      showIngestWarning(msg);
     }
   }
   applySharedView();
@@ -2694,11 +3220,22 @@ window.addEventListener("hashchange", async () => {
 resize();
 publishState();
 
-// On small screens the technical side panels start folded, so the canvas
-// and its controls come first; each opens with a tap.
-if (window.matchMedia && window.matchMedia("(max-width: 900px)").matches) {
-  document.querySelectorAll("details.fold").forEach((d) => d.removeAttribute("open"));
-}
+// Foldable side panels: wire disclosure buttons and start folded on small screens.
+const startFolded = Boolean(window.matchMedia && window.matchMedia("(max-width: 900px)").matches);
+document.querySelectorAll(".fold-toggle").forEach((btn) => {
+  const bodyId = btn.getAttribute("aria-controls");
+  const body = bodyId ? document.getElementById(bodyId) : null;
+  if (!body) return;
+  if (startFolded) {
+    btn.setAttribute("aria-expanded", "false");
+    body.hidden = true;
+  }
+  btn.addEventListener("click", () => {
+    const expanded = btn.getAttribute("aria-expanded") === "true";
+    btn.setAttribute("aria-expanded", String(!expanded));
+    body.hidden = expanded;
+  });
+});
 
 /* ---- Viewer tools (2026-12-21): find a part, tap to pick, section cut,
    save image, full screen, keyboard. Each is camera, clipping or DOM work
@@ -2716,12 +3253,18 @@ function filterTree() {
     li.hidden = !hit;
     if (hit) shown += 1;
   });
-  searchCount.textContent = q ? `${shown} of ${items.length}` : "";
+  if (searchCount) {
+    searchCount.textContent = q
+      ? `${shown} of ${items.length}`
+      : items.length > 0
+      ? `${items.length} part${items.length === 1 ? "" : "s"}`
+      : "";
+  }
 }
 if (searchInput) {
   searchInput.addEventListener("input", filterTree);
-  // A new tree (another product or file) re-applies the current filter.
-  new MutationObserver(() => { if (searchInput.value) filterTree(); })
+  // A new tree (another product or file) re-applies the current filter and part count.
+  new MutationObserver(() => { filterTree(); })
     .observe(els.assemblyTreeContainer, { childList: true });
 }
 
@@ -2801,13 +3344,453 @@ if (sectionBtn) {
   sectionSlider.addEventListener("input", applySection);
 }
 
-// Save what the canvas shows as a PNG (rendered again first, so the
-// picture is the current frame).
+// Display popover: background presets & theme sync, lighting presets,
+// edge color, and 0-90 degree crease angle threshold.
+const displayToggle = document.getElementById("display-toggle");
+const displayPopover = document.getElementById("display-popover");
+const displayBgColorInput = document.getElementById("display-bg-color");
+const displayEdgeColorInput = document.getElementById("display-edge-color");
+const displayEdgeAngleInput = document.getElementById("display-edge-angle");
+const displayEdgeAngleValue = document.getElementById("display-edge-angle-value");
+let edgeRebuildTimerId = null;
+
+function applyBackground() {
+  resolvedBackground = resolveBackgroundColor(
+    displaySettings.backgroundPreset,
+    displaySettings.customBackground,
+    getActiveThemeName(),
+  );
+  renderer.setClearColor(resolvedBackground, 1);
+  if (typeof renderer.setClearAlpha === "function") {
+    renderer.setClearAlpha(1);
+  }
+  publishState();
+  requestRender();
+}
+
+function applyLighting() {
+  const light = resolveLightingPreset(displaySettings.lightingPreset);
+  hemiLight.intensity = light.hemiIntensity;
+  key.intensity = light.keyIntensity;
+  publishState();
+  requestRender();
+}
+
+function applyEdgeColor() {
+  if (edgesObject && edgesObject.material && edgesObject.material.color) {
+    edgesObject.material.color.set(displaySettings.edgeColor);
+  }
+  assemblyScene.setEdgeColor(displaySettings.edgeColor);
+  publishState();
+  requestRender();
+}
+
+function rebuildPartEdges(angleDeg) {
+  if (!meshObject || !edgesObject) return;
+  const meshes = meshObject.children.filter((c) => c.isMesh && c.geometry);
+  if (meshes.length === 0) return;
+
+  let sourceGeom = null;
+  let tempGeom = null;
+  if (meshes.length === 1) {
+    sourceGeom = meshes[0].geometry;
+  } else {
+    const posAttr = meshes[0].geometry.getAttribute("position");
+    if (!posAttr) return;
+    let totalIndices = 0;
+    for (const m of meshes) {
+      const idx = m.geometry.getIndex();
+      if (idx) totalIndices += idx.count;
+    }
+    const merged = new Uint32Array(totalIndices);
+    let offset = 0;
+    for (const m of meshes) {
+      const idx = m.geometry.getIndex();
+      if (!idx) continue;
+      merged.set(idx.array, offset);
+      offset += idx.count;
+    }
+    tempGeom = new THREE.BufferGeometry();
+    tempGeom.setAttribute("position", posAttr);
+    tempGeom.setIndex(new THREE.BufferAttribute(merged, 1));
+    sourceGeom = tempGeom;
+  }
+
+  const nextEdges = new THREE.EdgesGeometry(sourceGeom, angleDeg);
+  if (tempGeom) tempGeom.dispose();
+  if (edgesObject.geometry) edgesObject.geometry.dispose();
+  edgesObject.geometry = nextEdges;
+  if (viewerState.render) {
+    viewerState.render = {
+      ...viewerState.render,
+      creaseEdgeCount: nextEdges.getAttribute("position").count / 2,
+    };
+  }
+  publishState();
+  requestRender();
+}
+
+function scheduleEdgeAngleRebuild(angleDeg) {
+  if (edgeRebuildTimerId !== null) {
+    clearTimeout(edgeRebuildTimerId);
+  }
+  edgeRebuildTimerId = setTimeout(() => {
+    edgeRebuildTimerId = null;
+    rebuildPartEdges(angleDeg);
+    assemblyScene.setEdgeAngle(angleDeg);
+    publishState();
+    requestRender();
+    if (snapshotDialog && snapshotDialog.open) {
+      updateSnapshotPreview();
+    }
+  }, 120);
+}
+
+function syncDisplayControls() {
+  if (typeof document.querySelectorAll === "function") {
+    document.querySelectorAll("[data-bg-preset]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.bgPreset === displaySettings.backgroundPreset));
+    });
+    document.querySelectorAll("[data-snap-bg]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.snapBg === displaySettings.backgroundPreset));
+    });
+    document.querySelectorAll("[data-light-preset]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.lightPreset === displaySettings.lightingPreset));
+    });
+  }
+  if (displayBgColorInput) {
+    displayBgColorInput.value = displaySettings.customBackground;
+    const pill = displayBgColorInput.closest ? displayBgColorInput.closest(".display-color-pill") : null;
+    if (pill) pill.classList.toggle("active", displaySettings.backgroundPreset === "custom");
+  }
+  if (displayEdgeColorInput) {
+    displayEdgeColorInput.value = displaySettings.edgeColor;
+  }
+  if (displayEdgeAngleInput) {
+    displayEdgeAngleInput.value = String(displaySettings.creaseAngleDeg);
+  }
+  if (displayEdgeAngleValue) {
+    displayEdgeAngleValue.textContent = `${displaySettings.creaseAngleDeg}°`;
+  }
+}
+
+function setBackgroundPreset(preset, customHex = null) {
+  displaySettings = {
+    ...displaySettings,
+    backgroundPreset: preset,
+    customBackground: customHex ? sanitizeHexColor(customHex, displaySettings.customBackground) : displaySettings.customBackground,
+  };
+  saveDisplaySettings(safeLocalStorage(), displaySettings);
+  syncDisplayControls();
+  applyBackground();
+  if (snapshotDialog && snapshotDialog.open) {
+    updateSnapshotPreview();
+  }
+}
+
+function closeDisplayPopover() {
+  if (!displayPopover || displayPopover.hidden) return;
+  displayPopover.hidden = true;
+  if (displayToggle) displayToggle.setAttribute("aria-expanded", "false");
+}
+
+if (displayToggle && displayPopover) {
+  syncDisplayControls();
+  displayToggle.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const opening = displayPopover.hidden;
+    displayPopover.hidden = !opening;
+    displayToggle.setAttribute("aria-expanded", String(opening));
+  });
+  displayPopover.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+  });
+  document.addEventListener("click", (ev) => {
+    if (displayPopover.hidden) return;
+    if (ev.target && displayToggle.contains && displayToggle.contains(ev.target)) return;
+    if (ev.target && displayPopover.contains && displayPopover.contains(ev.target)) return;
+    closeDisplayPopover();
+  });
+  if (typeof displayPopover.querySelectorAll === "function") {
+    displayPopover.querySelectorAll("[data-bg-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setBackgroundPreset(btn.dataset.bgPreset);
+      });
+    });
+    displayPopover.querySelectorAll("[data-light-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        displaySettings = { ...displaySettings, lightingPreset: btn.dataset.lightPreset };
+        saveDisplaySettings(safeLocalStorage(), displaySettings);
+        syncDisplayControls();
+        applyLighting();
+        if (snapshotDialog && snapshotDialog.open) {
+          updateSnapshotPreview();
+        }
+      });
+    });
+  }
+  if (displayBgColorInput) {
+    displayBgColorInput.addEventListener("input", () => {
+      setBackgroundPreset("custom", displayBgColorInput.value);
+    });
+  }
+  if (displayEdgeColorInput) {
+    displayEdgeColorInput.addEventListener("input", () => {
+      displaySettings = {
+        ...displaySettings,
+        edgeColor: sanitizeHexColor(displayEdgeColorInput.value, displaySettings.edgeColor),
+      };
+      saveDisplaySettings(safeLocalStorage(), displaySettings);
+      syncDisplayControls();
+      applyEdgeColor();
+      if (snapshotDialog && snapshotDialog.open) {
+        updateSnapshotPreview();
+      }
+    });
+  }
+  if (displayEdgeAngleInput) {
+    displayEdgeAngleInput.addEventListener("input", () => {
+      const angle = clampCreaseAngle(displayEdgeAngleInput.value, displaySettings.creaseAngleDeg);
+      displaySettings = { ...displaySettings, creaseAngleDeg: angle };
+      saveDisplaySettings(safeLocalStorage(), displaySettings);
+      syncDisplayControls();
+      publishState();
+      scheduleEdgeAngleRebuild(angle);
+    });
+  }
+}
+
+// Sync viewport background when the top-bar theme toggle or OS scheme changes.
+document.addEventListener("cardis-theme", () => {
+  if (displaySettings.backgroundPreset === "theme") {
+    applyBackground();
+    if (snapshotDialog && snapshotDialog.open) {
+      updateSnapshotPreview();
+    }
+  }
+});
+if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+  const colorSchemeMedia = window.matchMedia("(prefers-color-scheme: light)");
+  const onSchemeChange = () => {
+    if (displaySettings.backgroundPreset === "theme") {
+      applyBackground();
+      if (snapshotDialog && snapshotDialog.open) {
+        updateSnapshotPreview();
+      }
+    }
+  };
+  if (colorSchemeMedia && typeof colorSchemeMedia.addEventListener === "function") {
+    colorSchemeMedia.addEventListener("change", onSchemeChange);
+  }
+}
+
+// Save snapshot dialog: resolution presets, custom size with aspect lock,
+// transparent PNG export, live preview, and clipboard copy.
 const savePng = document.getElementById("save-png");
-if (savePng) {
-  savePng.addEventListener("click", () => {
-    renderFrame();
-    els.canvas.toBlob((blob) => {
+const snapshotDialog = document.getElementById("snapshot-dialog");
+const snapshotCloseBtn = document.getElementById("snapshot-close");
+const snapshotCancelBtn = document.getElementById("snapshot-cancel");
+const snapshotCopyBtn = document.getElementById("snapshot-copy");
+const snapshotDownloadBtn = document.getElementById("snapshot-download");
+const snapshotPreviewImg = document.getElementById("snapshot-preview");
+const snapshotCaption = document.getElementById("snapshot-caption");
+const snapshotStatus = document.getElementById("snapshot-status");
+const snapshotWidthInput = document.getElementById("snapshot-width");
+const snapshotHeightInput = document.getElementById("snapshot-height");
+const snapshotLockAspect = document.getElementById("snapshot-lock-aspect");
+const snapshotTransparent = document.getElementById("snapshot-transparent");
+
+let snapshotPreset = "current";
+let snapshotAspectRatio = 16 / 9;
+
+function getWebGLLimits() {
+  const gl = typeof renderer.getContext === "function" ? renderer.getContext() : null;
+  if (!gl || typeof gl.getParameter !== "function") return null;
+  const maxRb = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE);
+  const maxVp = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+  return {
+    maxRenderbufferSize: Number(maxRb) || 4096,
+    maxViewportWidth: Array.isArray(maxVp) || ArrayBuffer.isView(maxVp) ? Number(maxVp[0]) : 4096,
+    maxViewportHeight: Array.isArray(maxVp) || ArrayBuffer.isView(maxVp) ? Number(maxVp[1]) : 4096,
+  };
+}
+
+function currentCanvasDimensions() {
+  const rect = els.canvas.getBoundingClientRect();
+  return clampSnapshotDimensions(
+    Math.max(1, Math.round(rect.width || els.canvas.width || 640)),
+    Math.max(1, Math.round(rect.height || els.canvas.height || 420)),
+    getWebGLLimits(),
+  );
+}
+
+function getSelectedSnapshotDimensions() {
+  return clampSnapshotDimensions(
+    snapshotWidthInput ? snapshotWidthInput.value : 1920,
+    snapshotHeightInput ? snapshotHeightInput.value : 1080,
+    getWebGLLimits(),
+    currentCanvasDimensions(),
+  );
+}
+
+function renderOffscreenFrame(width, height, transparent, captureFn) {
+  const limits = getWebGLLimits();
+  const { width: w, height: h } = clampSnapshotDimensions(width, height, limits, currentCanvasDimensions());
+  isCapturingSnapshot = true;
+  try {
+    renderer.setPixelRatio(1);
+    renderer.setSize(w, h, false);
+    const aspect = w / h;
+    perspCamera.aspect = aspect;
+    perspCamera.updateProjectionMatrix();
+    orbit.setAspect(aspect);
+    orbit.update();
+    if (transparent) {
+      renderer.setClearColor(resolvedBackground, 0);
+      if (typeof renderer.setClearAlpha === "function") {
+        renderer.setClearAlpha(0);
+      }
+    } else {
+      renderer.setClearColor(resolvedBackground, 1);
+      if (typeof renderer.setClearAlpha === "function") {
+        renderer.setClearAlpha(1);
+      }
+    }
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, w, h);
+    renderer.render(scene, camera);
+    return captureFn(w, h);
+  } finally {
+    renderer.setClearColor(resolvedBackground, 1);
+    if (typeof renderer.setClearAlpha === "function") {
+      renderer.setClearAlpha(1);
+    }
+    isCapturingSnapshot = false;
+    resize();
+    if (!els.canvas.hidden) {
+      renderFrame();
+    }
+  }
+}
+
+function captureSnapshotDataUrl(width, height, transparent) {
+  return renderOffscreenFrame(width, height, transparent, () => {
+    return typeof els.canvas.toDataURL === "function" ? els.canvas.toDataURL("image/png") : "";
+  });
+}
+
+function captureSnapshotBlob(width, height, transparent) {
+  const limits = getWebGLLimits();
+  const { width: w, height: h } = clampSnapshotDimensions(width, height, limits, currentCanvasDimensions());
+  isCapturingSnapshot = true;
+  return new Promise((resolve) => {
+    let restored = false;
+    const restore = () => {
+      if (restored) return;
+      restored = true;
+      renderer.setClearColor(resolvedBackground, 1);
+      if (typeof renderer.setClearAlpha === "function") {
+        renderer.setClearAlpha(1);
+      }
+      isCapturingSnapshot = false;
+      resize();
+      if (!els.canvas.hidden) {
+        renderFrame();
+      }
+    };
+    try {
+      renderer.setPixelRatio(1);
+      renderer.setSize(w, h, false);
+      const aspect = w / h;
+      perspCamera.aspect = aspect;
+      perspCamera.updateProjectionMatrix();
+      orbit.setAspect(aspect);
+      orbit.update();
+      if (transparent) {
+        renderer.setClearColor(resolvedBackground, 0);
+        if (typeof renderer.setClearAlpha === "function") {
+          renderer.setClearAlpha(0);
+        }
+      } else {
+        renderer.setClearColor(resolvedBackground, 1);
+        if (typeof renderer.setClearAlpha === "function") {
+          renderer.setClearAlpha(1);
+        }
+      }
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, w, h);
+      renderer.render(scene, camera);
+      if (typeof els.canvas.toBlob !== "function") {
+        restore();
+        resolve(null);
+        return;
+      }
+      els.canvas.toBlob((blob) => {
+        restore();
+        resolve(blob);
+      }, "image/png");
+    } catch {
+      restore();
+      resolve(null);
+    }
+  });
+}
+
+function syncSnapshotPresetButtons() {
+  if (!snapshotDialog || typeof snapshotDialog.querySelectorAll !== "function") return;
+  snapshotDialog.querySelectorAll("[data-snap-preset]").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.snapPreset === snapshotPreset));
+  });
+}
+
+function updateSnapshotPreview() {
+  if (!snapshotDialog) return;
+  const dims = getSelectedSnapshotDimensions();
+  const transparent = !!(snapshotTransparent && snapshotTransparent.checked);
+  if (snapshotCaption) {
+    snapshotCaption.textContent = formatSnapshotCaption(dims.width, dims.height, transparent);
+  }
+  if (snapshotPreviewImg) {
+    const previewDims = computePreviewDimensions(dims.width, dims.height, 640);
+    const dataUrl = captureSnapshotDataUrl(previewDims.width, previewDims.height, transparent);
+    if (dataUrl) {
+      snapshotPreviewImg.src = dataUrl;
+    }
+  }
+}
+
+function setSnapshotStatus(text) {
+  if (snapshotStatus) snapshotStatus.textContent = text;
+}
+
+function selectSnapshotPreset(preset) {
+  snapshotPreset = preset;
+  const limits = getWebGLLimits();
+  if (preset === "current") {
+    const cur = currentCanvasDimensions();
+    if (snapshotWidthInput) snapshotWidthInput.value = String(cur.width);
+    if (snapshotHeightInput) snapshotHeightInput.value = String(cur.height);
+    snapshotAspectRatio = cur.width / cur.height;
+  } else if (SNAPSHOT_PRESETS[preset]) {
+    const clamped = clampSnapshotDimensions(
+      SNAPSHOT_PRESETS[preset].width,
+      SNAPSHOT_PRESETS[preset].height,
+      limits,
+    );
+    if (snapshotWidthInput) snapshotWidthInput.value = String(clamped.width);
+    if (snapshotHeightInput) snapshotHeightInput.value = String(clamped.height);
+    snapshotAspectRatio = clamped.width / clamped.height;
+  }
+  syncSnapshotPresetButtons();
+  updateSnapshotPreview();
+}
+
+function openSnapshotDialog() {
+  closeDisplayPopover();
+  if (!snapshotDialog || typeof snapshotDialog.showModal !== "function") {
+    // Fallback for environments without native <dialog>.showModal
+    const cur = currentCanvasDimensions();
+    captureSnapshotBlob(cur.width, cur.height, false).then((blob) => {
       if (!blob) return;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -2817,8 +3800,136 @@ if (savePng) {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    }, "image/png");
+    });
+    return;
+  }
+  setSnapshotStatus("");
+  syncDisplayControls();
+  if (snapshotPreset === "current") {
+    selectSnapshotPreset("current");
+  } else {
+    syncSnapshotPresetButtons();
+    updateSnapshotPreview();
+  }
+  snapshotDialog.showModal();
+}
+
+if (savePng) {
+  savePng.addEventListener("click", openSnapshotDialog);
+}
+
+if (snapshotDialog) {
+  const closeDialog = () => {
+    if (snapshotDialog.open && typeof snapshotDialog.close === "function") {
+      snapshotDialog.close();
+    }
+  };
+  if (snapshotCloseBtn) snapshotCloseBtn.addEventListener("click", closeDialog);
+  if (snapshotCancelBtn) snapshotCancelBtn.addEventListener("click", closeDialog);
+  snapshotDialog.addEventListener("click", (ev) => {
+    if (ev.target === snapshotDialog) closeDialog();
   });
+  if (typeof snapshotDialog.querySelectorAll === "function") {
+    snapshotDialog.querySelectorAll("[data-snap-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectSnapshotPreset(btn.dataset.snapPreset);
+        setSnapshotStatus("");
+      });
+    });
+    snapshotDialog.querySelectorAll("[data-snap-bg]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setBackgroundPreset(btn.dataset.snapBg);
+      });
+    });
+  }
+  const onDimChange = (axis) => {
+    snapshotPreset = "custom";
+    syncSnapshotPresetButtons();
+    const limits = getWebGLLimits();
+    if (snapshotLockAspect && snapshotLockAspect.checked) {
+      const rawVal = axis === "width" ? snapshotWidthInput.value : snapshotHeightInput.value;
+      const next = applyAspectLock(axis, rawVal, snapshotAspectRatio, limits);
+      snapshotWidthInput.value = String(next.width);
+      snapshotHeightInput.value = String(next.height);
+    } else {
+      const next = clampSnapshotDimensions(snapshotWidthInput.value, snapshotHeightInput.value, limits);
+      snapshotWidthInput.value = String(next.width);
+      snapshotHeightInput.value = String(next.height);
+      snapshotAspectRatio = next.width / next.height;
+    }
+    setSnapshotStatus("");
+    updateSnapshotPreview();
+  };
+  if (snapshotWidthInput) snapshotWidthInput.addEventListener("change", () => onDimChange("width"));
+  if (snapshotHeightInput) snapshotHeightInput.addEventListener("change", () => onDimChange("height"));
+  if (snapshotLockAspect) {
+    snapshotLockAspect.addEventListener("change", () => {
+      if (snapshotLockAspect.checked) {
+        const dims = getSelectedSnapshotDimensions();
+        snapshotAspectRatio = dims.width / dims.height;
+      }
+    });
+  }
+  if (snapshotTransparent) {
+    snapshotTransparent.addEventListener("change", () => {
+      setSnapshotStatus("");
+      updateSnapshotPreview();
+    });
+  }
+  if (snapshotDownloadBtn) {
+    snapshotDownloadBtn.addEventListener("click", async () => {
+      const dims = getSelectedSnapshotDimensions();
+      const transparent = !!(snapshotTransparent && snapshotTransparent.checked);
+      snapshotDownloadBtn.disabled = true;
+      try {
+        const blob = await captureSnapshotBlob(dims.width, dims.height, transparent);
+        if (!blob) {
+          setSnapshotStatus("Could not render snapshot.");
+          return;
+        }
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        const base = (viewerState.fileName || "cardis-view").replace(/\.[^.]+$/, "");
+        a.download = `${base}-${dims.width}x${dims.height}.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        setSnapshotStatus("PNG downloaded.");
+      } finally {
+        snapshotDownloadBtn.disabled = false;
+      }
+    });
+  }
+  if (snapshotCopyBtn) {
+    snapshotCopyBtn.addEventListener("click", async () => {
+      const dims = getSelectedSnapshotDimensions();
+      const transparent = !!(snapshotTransparent && snapshotTransparent.checked);
+      snapshotCopyBtn.disabled = true;
+      try {
+        if (
+          typeof navigator === "undefined" ||
+          !navigator.clipboard ||
+          typeof navigator.clipboard.write !== "function" ||
+          typeof ClipboardItem === "undefined"
+        ) {
+          setSnapshotStatus("Could not copy image to clipboard; use Download PNG.");
+          return;
+        }
+        const blob = await captureSnapshotBlob(dims.width, dims.height, transparent);
+        if (!blob) {
+          setSnapshotStatus("Could not render snapshot.");
+          return;
+        }
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        setSnapshotStatus("Image copied to clipboard.");
+      } catch {
+        setSnapshotStatus("Could not copy image to clipboard; use Download PNG.");
+      } finally {
+        snapshotCopyBtn.disabled = false;
+      }
+    });
+  }
 }
 
 // Full screen for the canvas and its controls, where the browser allows it.
@@ -3633,46 +4744,67 @@ if (shareCopyEmbed) {
   shareCopyEmbed.addEventListener("click", () => copyFieldText(shareEmbedCode, "Embed snippet copied."));
 }
 
-// Keyboard: F fit, 1-7 views, O projection, W wireframe, E edges, S section, M measure, ? the list.
+// Keyboard: F fit, 1-7 views, O projection, W wireframe, E edges, A axes, S section, M measure, ? the list.
+// Configurable via #shortcut-mode (on / focus / off, persisted in localStorage) with
+// Alt+Shift+<key> fallback when single-character shortcuts are disabled.
 const keysBtn = document.getElementById("keys-toggle");
 const keysHelp = document.getElementById("keys-help");
+const shortcutModeSelect = document.getElementById("shortcut-mode");
+const stageEl = els.canvas ? els.canvas.closest(".stage") : null;
+let shortcutMode = loadShortcutMode();
+if (shortcutModeSelect) {
+  shortcutModeSelect.value = shortcutMode;
+  shortcutModeSelect.addEventListener("change", () => {
+    shortcutMode = saveShortcutMode(shortcutModeSelect.value);
+  });
+}
 function toggleKeys() {
   keysHelp.hidden = !keysHelp.hidden;
   keysBtn.setAttribute("aria-expanded", String(!keysHelp.hidden));
 }
 if (keysBtn && keysHelp) keysBtn.addEventListener("click", toggleKeys);
 document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && displayPopover && !displayPopover.hidden) {
+    closeDisplayPopover();
+    if (displayToggle && typeof displayToggle.focus === "function") displayToggle.focus();
+    ev.preventDefault();
+    return;
+  }
+  if (snapshotDialog && snapshotDialog.open) return;
   if (ev.key === "Escape" && isAnyModalOpen()) {
     closeModals();
     ev.preventDefault();
     return;
   }
   if (isAnyModalOpen()) return;
-  if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (exportDialog && exportDialog.isOpen()) return;
-  const tag = (ev.target && ev.target.tagName) || "";
-  if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (ev.target && ev.target.isContentEditable)) return;
+  const action = resolveShortcutAction(ev, shortcutMode, {
+    canvas: els.canvas,
+    stage: stageEl,
+    activeElement: document.activeElement,
+  });
+  if (!action) return;
   const click = (id) => { const b = document.getElementById(id); if (b && !b.disabled && !b.hidden) b.click(); };
-  switch (ev.key) {
-    case "f": case "F": {
+  switch (action) {
+    case "fit": {
       const fit = currentFit();
       orbit.frame(fit.center, Math.max(fit.radius, 1e-6));
       break;
     }
-    case "1": click("view-iso"); break;
-    case "2": click("view-front"); break;
-    case "3": click("view-back"); break;
-    case "4": click("view-top"); break;
-    case "5": click("view-bottom"); break;
-    case "6": click("view-left"); break;
-    case "7": click("view-right"); break;
-    case "o": case "O": click("projection-toggle"); break;
-    case "w": case "W": click("wire-toggle"); break;
-    case "e": case "E": click("edges-toggle"); break;
-    case "a": case "A": click("axes-toggle"); break;
-    case "s": case "S": click("section-toggle"); break;
-    case "m": case "M": click("measure-toggle"); break;
-    case "?": if (keysHelp) toggleKeys(); break;
+    case "view-iso": click("view-iso"); break;
+    case "view-front": click("view-front"); break;
+    case "view-back": click("view-back"); break;
+    case "view-top": click("view-top"); break;
+    case "view-bottom": click("view-bottom"); break;
+    case "view-left": click("view-left"); break;
+    case "view-right": click("view-right"); break;
+    case "projection-toggle": click("projection-toggle"); break;
+    case "wire-toggle": click("wire-toggle"); break;
+    case "edges-toggle": click("edges-toggle"); break;
+    case "axes-toggle": click("axes-toggle"); break;
+    case "section-toggle": click("section-toggle"); break;
+    case "measure-toggle": click("measure-toggle"); break;
+    case "keys-help": if (keysHelp) toggleKeys(); break;
     default: return;
   }
   ev.preventDefault();
