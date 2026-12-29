@@ -400,6 +400,54 @@ fn is_legacy_placement_subset(buf: &[u8]) -> bool {
     (norm2 - 1.0).abs() <= LEGACY_PLACEMENT_TOL
 }
 
+/// Decode a 129-byte record under the historical placement-count gate.
+///
+/// Mirrors Python `catpart.fixtures_assembly.parse_129b_transform_records`:
+/// gates on the 3-byte prefix (`b5 13 27` or `b5 03 27`), separator `0x80` at
+/// offset 8, 15 finite doubles, and `abs(|[d3..d6]|^2 - 1.0) <= 1e-9`.
+/// When the record also satisfies [`decode_129b_record`] (canonical two-row
+/// frame law), its rotation is decoded from `R = [A; B; A x B]`; otherwise it
+/// keeps the historical `d3..d6` quaternion reading.
+fn decode_legacy_129b_placement_record(buf: &[u8]) -> Option<TransformRecord> {
+    if buf.len() < RECORD_129B_LEN {
+        return None;
+    }
+    if buf[0] != 0xb5 || !matches!(buf[1], 0x13 | 0x03) || buf[2] != 0x27 {
+        return None;
+    }
+    if buf[8] != SEPARATOR_BYTE {
+        return None;
+    }
+
+    let mut doubles = [0.0f64; 15];
+    for (i, d) in doubles.iter_mut().enumerate() {
+        let start = 9 + i * 8;
+        let bytes = buf[start..start + 8].try_into().ok()?;
+        let val = f64::from_le_bytes(bytes);
+        if !val.is_finite() {
+            return None;
+        }
+        *d = val;
+    }
+
+    if !is_legacy_placement_subset(buf) {
+        return None;
+    }
+
+    if let Some(frame) = decode_129b_record(buf) {
+        return Some(frame);
+    }
+
+    let tag_id = u32::from_le_bytes(buf[4..8].try_into().ok()?);
+    Some(TransformRecord {
+        translation: [doubles[0], doubles[1], doubles[2]],
+        quaternion: [doubles[3], doubles[4], doubles[5], doubles[6]],
+        tag_id,
+        bounding_box: [doubles[11], doubles[12], doubles[13], doubles[14]],
+        flags: [doubles[9], doubles[10], 0.0, 0.0],
+    })
+}
+
 /// Byte-map claim gate for the 129-byte layer, mirroring the Python oracle
 /// `catpart.fixtures_assembly.parse_129b_transform_records` exactly: the
 /// three magic bytes match, the `0x80` separator is present, all fifteen
@@ -452,14 +500,12 @@ pub fn scan_modern_transform_records(data: &[u8]) -> Vec<TransformRecord> {
     let mut i = 0;
 
     while i + RECORD_81B_LEN <= n {
-        // Check for 129-byte record
+        // Check for 129-byte record (mirrors Python parse_129b_transform_records)
         if let Some(rec) = data
             .get(i..i + RECORD_129B_LEN)
-            .and_then(decode_129b_record)
+            .and_then(decode_legacy_129b_placement_record)
         {
-            if is_legacy_placement_subset(&data[i..i + RECORD_129B_LEN]) {
-                records.push(rec);
-            }
+            records.push(rec);
             i += RECORD_129B_LEN;
             continue;
         }
@@ -1407,5 +1453,40 @@ mod tests {
         assert_eq!(r20, 508);
         assert_eq!(alt, 69);
         assert_eq!(legacy_subset, 411);
+    }
+
+    #[test]
+    fn scan_modern_transform_records_keeps_legacy_quaternion_on_frame_law_failure() {
+        // #1302.5: synthetic fixtures (encode_129b_transform_record) write a
+        // unit quaternion in d3..d6 with zeros in d7..d10 (so frame_to_rotation
+        // and d9=d10=1 fail) and may vary byte 3 of the magic. Python's
+        // parse_129b_transform_records keeps the record with legacy d3..d6.
+        let mut rec = Vec::with_capacity(RECORD_129B_LEN);
+        rec.extend_from_slice(&[0xb5, 0x13, 0x27, 0x00]); // 3-byte prefix, byte 3 != 0x79
+        rec.extend_from_slice(&77u32.to_le_bytes());
+        rec.push(SEPARATOR_BYTE);
+        let q = [
+            std::f64::consts::FRAC_1_SQRT_2,
+            0.0,
+            0.0,
+            std::f64::consts::FRAC_1_SQRT_2,
+        ];
+        for v in [10.0f64, 20.0, 30.0] {
+            rec.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in q {
+            rec.extend_from_slice(&v.to_le_bytes());
+        }
+        for _ in 0..8 {
+            rec.extend_from_slice(&0.0f64.to_le_bytes());
+        }
+        assert_eq!(rec.len(), RECORD_129B_LEN);
+        assert!(decode_129b_record(&rec).is_none());
+
+        let found = scan_modern_transform_records(&rec);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].tag_id, 77);
+        assert_eq!(found[0].translation, [10.0, 20.0, 30.0]);
+        assert_eq!(found[0].quaternion, q);
     }
 }

@@ -62,7 +62,12 @@ import sys
 from pathlib import Path
 
 from catpart.containers import KIND_NOT_A_CATPART, detect_kind, parse_container_table
-from catpart.geometry import ExportError, build_export
+from catpart.export import (
+    SUPPORTED_FORMATS,
+    export_mesh,
+    resolve_export_format,
+)
+from catpart.geometry import ExportError
 from catpart.header import HEADER_SIZE, NotACatiaContainerError, parse_header
 from catpart.identity import parse_document_name
 from catpart.trailer import parse_trailer
@@ -117,6 +122,13 @@ def build_inspect_report(path: Path) -> dict:
 def main_inspect(argv: list[str] | None = None) -> int:
     """Entry point of the ``catpart-inspect`` console script.
 
+    Accepts one or more ``.CATPart``/``.CATProduct`` files. A single-file
+    invocation prints the schema-v1 report object directly to stdout; a
+    multi-file invocation inspects every file in order, prints a JSON array
+    of per-file schema-v1 records (each tagged with ``path``) to stdout,
+    reports any per-file failures on stderr without aborting remaining files,
+    and exits 1 if any file failed.
+
     Returns the process exit code: 0 on success, 1 on file-level
     errors, 2 on usage errors (raised as :class:`SystemExit` by
     argparse).
@@ -124,23 +136,44 @@ def main_inspect(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog=prog_name("catpart-inspect"),
         description=(
-            "Inspect a CATIA V5 .CATPart/.CATProduct file and emit a "
-            "schema-versioned JSON report (schema v1: magic, header dwords, "
+            "Inspect one or more CATIA V5 .CATPart/.CATProduct files and "
+            "emit schema-versioned JSON (schema v1: magic, header dwords, "
             "file size, detected CNEXTINFOS version, part/product kind, the "
             "save-time document_name from the CATIA identity block, the "
             "parsed container-name table records and the trailer)."
         ),
     )
-    parser.add_argument("file", type=Path, help="path to a .CATPart/.CATProduct file")
+    parser.add_argument(
+        "files",
+        nargs="+",
+        type=Path,
+        metavar="file",
+        help="path(s) to .CATPart/.CATProduct file(s)",
+    )
     args = parser.parse_args(argv)
-    try:
-        report = build_inspect_report(args.file)
-    except (OSError, ValueError) as exc:
-        print(f"catpart-inspect: error: {exc}", file=sys.stderr)
-        return 1
-    json.dump(report, sys.stdout, indent=2)
+    if len(args.files) == 1:
+        try:
+            report = build_inspect_report(args.files[0])
+        except (OSError, ValueError) as exc:
+            print(f"catpart-inspect: error: {exc}", file=sys.stderr)
+            return 1
+        json.dump(report, sys.stdout, indent=2)
+        sys.stdout.write("\n")
+        return 0
+
+    results: list[dict] = []
+    had_error = False
+    for file_path in args.files:
+        try:
+            report = build_inspect_report(file_path)
+        except (OSError, ValueError) as exc:
+            print(f"catpart-inspect: error: {file_path}: {exc}", file=sys.stderr)
+            had_error = True
+            continue
+        results.append({"path": str(file_path), **report})
+    json.dump(results, sys.stdout, indent=2)
     sys.stdout.write("\n")
-    return 0
+    return 1 if had_error else 0
 
 
 def main_fitness(argv: list[str] | None = None) -> int:
@@ -208,49 +241,151 @@ def main_fitness(argv: list[str] | None = None) -> int:
 def main_export(argv: list[str] | None = None) -> int:
     """Entry point of the ``catpart-export`` console script (ticket #32).
 
-    Exports the CATStdCont nested store's geometry as a binary
-    little-endian PLY (default output path: the input file with the
-    ``.ply`` suffix, overridable with ``-o``) and prints the
-    schema-versioned summary JSON to stdout. Exit codes: 0 on success,
-    1 on classified export failures (one JSON ``{"error_class": ...,
-    "detail": ...}`` line on stderr), 2 on usage errors (argparse).
+    Exports one or more CATIA V5 files' nested-store geometry as binary PLY
+    (default), binary STL, ASCII OBJ, or binary glTF 2.0 (GLB) and prints
+    schema-versioned summary JSON (``export-summary-v1``) to stdout.
+
+    Single-file runs emit the schema-v1 summary object directly (unchanged
+    from v1) and exit 1 with one ``{"error_class": ..., "detail": ...}``
+    JSON line on stderr on failure. Multi-file runs emit a JSON array of
+    per-file summary records (with ``path``, ``output_path``, and ``format``
+    added), continue past individual file failures (writing one classified
+    error JSON line per failed file on stderr), and exit 1 if any file
+    failed. Usage errors exit 2 via argparse.
     """
     parser = argparse.ArgumentParser(
         prog=prog_name("catpart-export"),
         description=(
-            "Export the CATStdCont nested store's decoded geometry of a "
-            "CATIA V5 .CATPart/.CATProduct file as a binary little-endian "
-            "PLY (vertex pool + triangles, G1/G2/G3 decode model) and emit "
-            "a schema-versioned JSON summary (export-summary-v1) to "
-            "stdout. Classified failures (missing-geometry-store, "
-            "undecoded-variant, malformed-*) exit 1 with a machine-"
-            "readable error_class JSON line on stderr."
+            "Export the CATStdCont nested store's decoded geometry of one "
+            "or more CATIA V5 .CATPart/.CATProduct files as binary PLY, "
+            "binary STL, ASCII OBJ, or binary glTF 2.0 (GLB) (vertex pool "
+            "+ triangles, G1/G2/G3 decode model) and emit a schema-versioned "
+            "JSON summary (export-summary-v1) to stdout. Classified failures "
+            "(missing-geometry-store, undecoded-variant, malformed-*) exit 1 "
+            "with a machine-readable error_class JSON line on stderr."
         ),
     )
     parser.add_argument(
-        "file", type=Path, help="path to a .CATPart/.CATProduct file"
+        "files",
+        nargs="+",
+        type=Path,
+        metavar="file",
+        help="path(s) to .CATPart/.CATProduct file(s)",
     )
     parser.add_argument(
         "-o",
         "--output",
         type=Path,
         default=None,
-        help="output PLY path (default: the input file with the .ply suffix)",
+        help=(
+            "output mesh path for a single input file (default: the input "
+            "file with the target format suffix; cannot be combined with "
+            "multiple input files or --output-dir)"
+        ),
+    )
+    parser.add_argument(
+        "--format",
+        dest="format",
+        choices=SUPPORTED_FORMATS,
+        default=None,
+        help=(
+            "output mesh format: ply, stl, obj, or glb (default: inferred "
+            "from -o/--output suffix when given, otherwise ply)"
+        ),
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help=(
+            "directory where exported meshes are written (created if it does "
+            "not exist; cannot be combined with -o/--output)"
+        ),
     )
     args = parser.parse_args(argv)
-    out_path = args.output if args.output is not None else args.file.with_suffix(".ply")
-    try:
-        summary = build_export(args.file, out_path)
-    except ExportError as exc:
-        json.dump(
-            {"error_class": exc.error_class, "detail": exc.detail},
-            sys.stderr,
+
+    if args.output is not None and len(args.files) > 1:
+        parser.error("-o/--output cannot be used with multiple input files; use --output-dir")
+    if args.output is not None and args.output_dir is not None:
+        parser.error("-o/--output and --output-dir cannot be used together")
+
+    resolved_fmt = resolve_export_format(args.format, args.output)
+    ext = f".{resolved_fmt}"
+
+    if args.output is not None:
+        pairs = [(args.files[0], args.output)]
+    elif args.output_dir is not None:
+        pairs = [(src, args.output_dir / f"{src.stem}{ext}") for src in args.files]
+    else:
+        pairs = [(src, src.with_suffix(ext)) for src in args.files]
+
+    if len(pairs) > 1:
+        seen_outputs: dict[Path, Path] = {}
+        for src, dst in pairs:
+            key = dst.resolve()
+            if key in seen_outputs:
+                parser.error(
+                    f"output path collision: {seen_outputs[key]} and {src} both map to {dst}"
+                )
+            seen_outputs[key] = src
+
+    if args.output_dir is not None:
+        try:
+            args.output_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            json.dump(
+                {
+                    "error_class": "io-error",
+                    "detail": f"cannot create output directory {args.output_dir}: {exc}",
+                },
+                sys.stderr,
+            )
+            sys.stderr.write("\n")
+            return 1
+
+    if len(pairs) == 1:
+        src, dst = pairs[0]
+        try:
+            summary = export_mesh(src, dst, fmt=resolved_fmt)
+        except ExportError as exc:
+            json.dump(
+                {"error_class": exc.error_class, "detail": exc.detail},
+                sys.stderr,
+            )
+            sys.stderr.write("\n")
+            return 1
+        json.dump(summary, sys.stdout, indent=2)
+        sys.stdout.write("\n")
+        return 0
+
+    results: list[dict] = []
+    had_error = False
+    for src, dst in pairs:
+        try:
+            summary = export_mesh(src, dst, fmt=resolved_fmt)
+        except ExportError as exc:
+            json.dump(
+                {
+                    "path": str(src),
+                    "error_class": exc.error_class,
+                    "detail": exc.detail,
+                },
+                sys.stderr,
+            )
+            sys.stderr.write("\n")
+            had_error = True
+            continue
+        results.append(
+            {
+                "path": str(src),
+                "output_path": str(dst),
+                "format": resolved_fmt,
+                **summary,
+            }
         )
-        sys.stderr.write("\n")
-        return 1
-    json.dump(summary, sys.stdout, indent=2)
+    json.dump(results, sys.stdout, indent=2)
     sys.stdout.write("\n")
-    return 0
+    return 1 if had_error else 0
 
 
 def main_rewrite(argv: list[str] | None = None) -> int:
