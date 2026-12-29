@@ -91,6 +91,7 @@
     };
     const frame = () => {
       const ink = css("--ink"), hot = css("--accent"), cool = css("--cool");
+      const compact = innerWidth <= 720;
       g.clearRect(0, 0, W, H);
       const s = Math.min(W, H) * 0.22, a = t + mx * 0.6, b = 0.5 + my * 0.4;
       const pts = V.map((v) => proj(v, a, b, s));
@@ -103,12 +104,14 @@
           if (p.y > H) { p.y = -10; p.x = Math.random() * W; }
         }
         const hotByte = i % 9 === 0;
-        g.globalAlpha = hotByte ? 0.55 : 0.16; g.fillStyle = hotByte ? hot : ink;
+        g.globalAlpha = compact ? (hotByte ? 0.16 : 0.08) : (hotByte ? 0.55 : 0.16);
+        g.fillStyle = hotByte ? hot : ink;
         g.fillText(p.ch, p.x, p.y);
       });
-      g.lineWidth = 1.6;
+      g.lineWidth = compact ? 1.2 : 1.6;
       E.forEach(([i, j], k) => {
-        g.globalAlpha = k > 11 ? 0.45 : 0.9; g.strokeStyle = k > 11 ? cool : hot;
+        g.globalAlpha = compact ? (k > 11 ? 0.12 : 0.2) : (k > 11 ? 0.45 : 0.9);
+        g.strokeStyle = k > 11 ? cool : hot;
         g.beginPath(); g.moveTo(...pts[i]); g.lineTo(...pts[j]); g.stroke();
       });
       g.globalAlpha = 1;
