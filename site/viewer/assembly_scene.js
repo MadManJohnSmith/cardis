@@ -337,12 +337,25 @@ export class GeometryPool {
       edges: null,
       curves,
       summary,
+      massProperties: summary && summary.mass_properties ? summary.mass_properties : null,
       material,
       canonicalName: norm,
     };
     this.entries.set(norm, item);
     this.caseIndex.set(norm.toLowerCase(), norm);
     return this;
+  }
+
+  /**
+   * Retrieves the cached mass_properties block for a PartNumber, if present.
+   *
+   * @param {string} partNumber
+   * @returns {Object|null}
+   */
+  getMassProperties(partNumber) {
+    const entry = this.get(partNumber);
+    if (!entry) return null;
+    return entry.massProperties || (entry.summary && entry.summary.mass_properties) || null;
   }
 
   /**

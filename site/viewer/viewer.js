@@ -37,6 +37,20 @@ import {
   buildBufferGeometry,
 } from "./assembly_scene.js";
 import { AssemblyUI } from "./assembly_ui.js";
+import {
+  DEFAULT_DENSITY_GCM3,
+  DEFAULT_MATERIAL_ID,
+  DEFAULT_UNIT,
+  buildMassPropertiesSnapshot,
+  computeMassGrams,
+  formatArea,
+  formatExtents,
+  formatInvalidVolumeNotice,
+  formatMass,
+  formatPoint,
+  formatVolume,
+  getMaterialPreset,
+} from "./mass_properties.js";
 
 const els = {
   drop: document.getElementById("drop"),
@@ -51,6 +65,18 @@ const els = {
   errorDetail: document.getElementById("error-detail"),
   gate: document.getElementById("gate"),
   gatePanel: document.getElementById("gate-panel"),
+  massPanel: document.getElementById("mass-panel"),
+  massUnitToggle: document.getElementById("mass-unit-toggle"),
+  massMaterial: document.getElementById("mass-material"),
+  massDensity: document.getElementById("mass-density"),
+  massExtents: document.getElementById("mass-extents"),
+  massArea: document.getElementById("mass-area"),
+  massVolume: document.getElementById("mass-volume"),
+  massCog: document.getElementById("mass-cog"),
+  massWeight: document.getElementById("mass-weight"),
+  massNotice: document.getElementById("mass-notice"),
+  cogToggle: document.getElementById("cog-toggle"),
+  massCopyJson: document.getElementById("mass-copy-json"),
   featurePanel: document.getElementById("feature-panel"),
   featureTree: document.getElementById("feature-tree"),
   featureDetail: document.getElementById("feature-detail"),
@@ -79,6 +105,7 @@ const els = {
   inspectorPanel: document.getElementById("inspector-panel"),
   assemblyTreeContainer: document.getElementById("assembly-tree-container"),
   assemblySummaryBar: document.getElementById("assembly-summary-bar"),
+  assemblyMassRollup: document.getElementById("assembly-mass-rollup"),
   assemblySwitcherContainer: document.getElementById("assembly-switcher-container"),
   instanceInspector: document.getElementById("instance-inspector"),
   explodedToolbar: document.getElementById("exploded-view-toolbar"),
@@ -147,6 +174,12 @@ let edgesObject = null;
 let bodiesComponents = null; // null while not measured / < 2 components
 let bodiesEpoch = 0; // guards the async body labeling across reloads
 let sceneBounds = null; // { center, radius } — the loaded model's fit bounds
+let cogMarkerGroup = null; // 3D Center of Gravity crosshair pin in Part mode
+let showCogMarker = false;
+let massUnit = DEFAULT_UNIT;
+let massMaterialId = DEFAULT_MATERIAL_ID;
+let massDensityGcm3 = DEFAULT_DENSITY_GCM3;
+let currentMassSummary = null; // latest decoded Part summary for live unit/material updates
 
 /* ---- Assembly Subsystems (Phase 6) ---- */
 
@@ -161,6 +194,7 @@ const assemblyUI = new AssemblyUI({
   document: window.document,
   treeContainer: els.assemblyTreeContainer,
   summaryContainer: els.assemblySummaryBar,
+  massRollupContainer: els.assemblyMassRollup,
   inspectorContainer: els.instanceInspector,
   switcherContainer: els.assemblySwitcherContainer,
   toolbarContainer: els.explodedToolbar,
@@ -220,6 +254,7 @@ function setUIMode(mode) {
     if (els.assemblyPanel) els.assemblyPanel.hidden = false;
     if (els.inspectorPanel) els.inspectorPanel.hidden = false;
     if (els.explodedToolbar) els.explodedToolbar.hidden = false;
+    if (els.massPanel) els.massPanel.hidden = true;
     if (els.gatePanel) els.gatePanel.hidden = true;
     if (els.featurePanel) els.featurePanel.hidden = true;
     if (els.metaPanel) els.metaPanel.hidden = true;
@@ -235,8 +270,132 @@ function setUIMode(mode) {
   }
 }
 
+function disposeCogMarker() {
+  if (!cogMarkerGroup) return;
+  scene.remove(cogMarkerGroup);
+  cogMarkerGroup.traverse((child) => {
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) child.material.dispose();
+  });
+  cogMarkerGroup = null;
+}
+
+function syncCogMarker(centroid) {
+  disposeCogMarker();
+  if (!showCogMarker || !Array.isArray(centroid) || centroid.length < 3) {
+    requestRender();
+    return;
+  }
+  const radius = sceneBounds ? Math.max(sceneBounds.radius, 1e-3) : 10;
+  const arm = radius * 0.14;
+  const dotRadius = radius * 0.025;
+  const group = new THREE.Group();
+  group.name = "cog-marker";
+  group.position.set(centroid[0], centroid[1], centroid[2]);
+
+  const linePositions = new Float32Array([
+    -arm, 0, 0, arm, 0, 0,
+    0, -arm, 0, 0, arm, 0,
+    0, 0, -arm, 0, 0, arm,
+  ]);
+  const lineGeom = new THREE.BufferGeometry();
+  lineGeom.setAttribute("position", new THREE.BufferAttribute(linePositions, 3));
+  const lineMat = new THREE.LineBasicMaterial({
+    color: 0xf06d3d,
+    depthTest: false,
+    transparent: true,
+    opacity: 0.95,
+  });
+  const cross = new THREE.LineSegments(lineGeom, lineMat);
+  cross.renderOrder = 999;
+  group.add(cross);
+
+  const pinGeom = new THREE.SphereGeometry(dotRadius, 16, 12);
+  const pinMat = new THREE.MeshBasicMaterial({
+    color: 0xf06d3d,
+    depthTest: false,
+  });
+  const pin = new THREE.Mesh(pinGeom, pinMat);
+  pin.renderOrder = 1000;
+  group.add(pin);
+
+  cogMarkerGroup = group;
+  scene.add(cogMarkerGroup);
+  requestRender();
+}
+
+function clearMassProperties() {
+  currentMassSummary = null;
+  disposeCogMarker();
+  if (els.massPanel) els.massPanel.hidden = true;
+  if (els.massExtents) els.massExtents.textContent = "—";
+  if (els.massArea) els.massArea.textContent = "—";
+  if (els.massVolume) els.massVolume.textContent = "—";
+  if (els.massCog) els.massCog.textContent = "—";
+  if (els.massWeight) els.massWeight.textContent = "—";
+  if (els.massNotice) {
+    els.massNotice.hidden = true;
+    els.massNotice.textContent = "";
+  }
+  if (els.cogToggle) {
+    els.cogToggle.disabled = true;
+    els.cogToggle.setAttribute("aria-pressed", "false");
+  }
+  viewerState.massProperties = null;
+}
+
+function renderMassProperties(summary) {
+  currentMassSummary = summary || null;
+  if (!summary || !summary.mass_properties || viewerState.mode !== "part") {
+    clearMassProperties();
+    return;
+  }
+  const mp = summary.mass_properties;
+  const bbox = summary.bounding_box || null;
+  const valid = Boolean(mp.volume_valid && typeof mp.volume === "number");
+
+  if (els.massPanel) els.massPanel.hidden = false;
+  if (els.massExtents) els.massExtents.textContent = formatExtents(bbox, massUnit);
+  if (els.massArea) els.massArea.textContent = formatArea(mp.surface_area, massUnit);
+
+  const massGrams = valid ? computeMassGrams(mp.volume, massDensityGcm3) : null;
+  if (els.massVolume) els.massVolume.textContent = valid ? formatVolume(mp.volume, massUnit) : "—";
+  if (els.massCog) els.massCog.textContent = valid ? formatPoint(mp.centroid, massUnit) : "—";
+  if (els.massWeight) els.massWeight.textContent = valid ? formatMass(massGrams) : "—";
+
+  if (els.massNotice) {
+    if (!valid) {
+      els.massNotice.textContent = formatInvalidVolumeNotice(mp.volume_invalid_reason);
+      els.massNotice.hidden = false;
+    } else {
+      els.massNotice.hidden = true;
+      els.massNotice.textContent = "";
+    }
+  }
+
+  if (els.cogToggle) {
+    els.cogToggle.disabled = !valid;
+    if (!valid) {
+      showCogMarker = false;
+    }
+    els.cogToggle.setAttribute("aria-pressed", showCogMarker && valid ? "true" : "false");
+  }
+
+  syncCogMarker(valid ? mp.centroid : null);
+
+  viewerState.massProperties = {
+    unit: massUnit,
+    materialId: massMaterialId,
+    densityGcm3: massDensityGcm3,
+    cogMarkerVisible: showCogMarker && valid,
+    massGrams,
+    raw: mp,
+  };
+}
+
 function clearScene() {
   setExport(null);
+  clearMassProperties();
   for (const obj of [meshObject, edgesObject, curveGroup, displayGroup]) {
     if (!obj) continue;
     scene.remove(obj);
@@ -1109,6 +1268,7 @@ const viewerState = {
   featureSelection: null, // the highlighted feature-census row
   display: null,
   render: null, // the uploaded buffers' readout (publishRenderReadout)
+  massProperties: null,
   assembly: null,
 };
 
@@ -1621,10 +1781,12 @@ async function loadFile(file) {
       quality: summary.quality || null,
     };
     viewerState.gate = renderGate(summary);
+    renderMassProperties(summary);
     renderQualityBadge(summary);
     refreshToggles(viewerState.curveCount);
   } else {
     clearGate();
+    clearMassProperties();
   }
   // The Feature / Spec Tree: the summary's additive block when the
   // export emitted one, the client-side scan over the raw bytes
@@ -1958,6 +2120,93 @@ els.shadingBtn.addEventListener("click", () => {
   refreshToggles(viewerState.curveCount);
   publishState();
 });
+
+if (els.massUnitToggle) {
+  els.massUnitToggle.addEventListener("click", (ev) => {
+    const btn = ev.target && ev.target.closest ? ev.target.closest("button[data-unit]") : null;
+    if (!btn) return;
+    const nextUnit = btn.getAttribute("data-unit");
+    if (!nextUnit || nextUnit === massUnit) return;
+    massUnit = nextUnit;
+    for (const b of els.massUnitToggle.querySelectorAll("button[data-unit]")) {
+      const active = b.getAttribute("data-unit") === massUnit;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-pressed", active ? "true" : "false");
+    }
+    if (currentMassSummary) {
+      renderMassProperties(currentMassSummary);
+      publishState();
+    }
+  });
+}
+
+if (els.massMaterial) {
+  els.massMaterial.addEventListener("change", () => {
+    massMaterialId = els.massMaterial.value;
+    const preset = getMaterialPreset(massMaterialId);
+    if (preset && typeof preset.densityGcm3 === "number") {
+      massDensityGcm3 = preset.densityGcm3;
+      if (els.massDensity) els.massDensity.value = preset.densityGcm3.toFixed(2);
+    }
+    if (currentMassSummary) {
+      renderMassProperties(currentMassSummary);
+      publishState();
+    }
+  });
+}
+
+if (els.massDensity) {
+  els.massDensity.addEventListener("input", () => {
+    const parsed = Number.parseFloat(els.massDensity.value);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      massDensityGcm3 = parsed;
+      massMaterialId = "custom";
+      if (els.massMaterial) els.massMaterial.value = "custom";
+      if (currentMassSummary) {
+        renderMassProperties(currentMassSummary);
+        publishState();
+      }
+    }
+  });
+}
+
+if (els.cogToggle) {
+  els.cogToggle.addEventListener("click", () => {
+    if (els.cogToggle.disabled) return;
+    showCogMarker = !showCogMarker;
+    if (currentMassSummary) {
+      renderMassProperties(currentMassSummary);
+      publishState();
+    }
+  });
+}
+
+if (els.massCopyJson) {
+  els.massCopyJson.addEventListener("click", async () => {
+    if (!currentMassSummary) return;
+    const snapshot = buildMassPropertiesSnapshot({
+      fileName: viewerState.fileName,
+      bbox: currentMassSummary.bounding_box || null,
+      massProperties: currentMassSummary.mass_properties || null,
+      unit: massUnit,
+      materialId: massMaterialId,
+      densityGcm3: massDensityGcm3,
+    });
+    const text = JSON.stringify(snapshot, null, 2);
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(text);
+      }
+      const prev = els.massCopyJson.textContent;
+      els.massCopyJson.textContent = "Copied";
+      setTimeout(() => {
+        if (els.massCopyJson) els.massCopyJson.textContent = prev;
+      }, 1500);
+    } catch {
+      // Fallback: no clipboard permission in headless/insecure context
+    }
+  });
+}
 
 els.materialBtn.addEventListener("click", () => {
   applyMaterialPreset(materialPreset === "native" ? "cad-gray" : "native");

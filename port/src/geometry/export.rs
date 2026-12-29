@@ -89,6 +89,7 @@ use super::errors::{
     ExportError, IO_ERROR, MISSING_GEOMETRY_STORE, NO_EVALUABLE_SURFACE, UNDECODED_VARIANT,
     UNREADABLE_FILE,
 };
+use super::properties::{MassProperties, compute_mass_properties_from_flags};
 use super::{
     composite, display, e5_planar, early_brep, face_gp, facets, framed_brep, grid, mesh, ply, pool,
     seebody_gp, store, surface, unclassified,
@@ -403,6 +404,11 @@ pub struct ExportSummary {
     /// on every summary by [`export_data`] (the twin's ``quality_block``).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quality: Option<Quality>,
+    /// Exact ``f64`` geometric mass properties (surface area, volume,
+    /// centroid, and topological validity); set on every summary by
+    /// [`export_data`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mass_properties: Option<MassProperties>,
 }
 
 /// The twin's ``e5_planar_body`` dict: which linked E5 body the display
@@ -645,6 +651,13 @@ pub fn build_export(path: &str, out_path: &str) -> Result<ExportSummary, ExportE
 pub fn export_data(data: &[u8]) -> Result<ExportOutcome, ExportError> {
     let mut outcome = export_routes(&crate::stream_pieces::in_one_piece(data))?;
     outcome.summary.quality = Some(quality_block(&outcome.summary));
+    outcome.summary.mass_properties = Some(compute_mass_properties_from_flags(
+        &outcome.vertices,
+        &outcome.triangles,
+        outcome.summary.mesh.manifold,
+        outcome.summary.mesh.closed,
+        outcome.summary.mesh.oriented,
+    ));
     Ok(outcome)
 }
 
@@ -845,6 +858,7 @@ fn surface_fallback(
         feature_tree: None,
         e5_planar_body: None,
         quality: None,
+        mass_properties: None,
     };
     Ok(ExportOutcome {
         summary,
@@ -981,6 +995,7 @@ fn grid_fallback(
         feature_tree: None,
         e5_planar_body: None,
         quality: None,
+        mass_properties: None,
     };
     Ok(ExportOutcome {
         summary,
@@ -1130,6 +1145,7 @@ fn face_gp_fallback(
         feature_tree: None,
         e5_planar_body: None,
         quality: None,
+        mass_properties: None,
     };
     Ok(ExportOutcome {
         summary,
@@ -1291,6 +1307,7 @@ fn seebody_export(
         feature_tree: None,
         e5_planar_body: None,
         quality: None,
+        mass_properties: None,
     };
     ExportOutcome {
         summary,
@@ -1519,6 +1536,7 @@ fn display_summary(
         feature_tree: None,
         e5_planar_body: None,
         quality: None,
+        mass_properties: None,
     };
     let mut outcome = ExportOutcome {
         summary,
@@ -2097,6 +2115,7 @@ fn export_store(
         feature_tree: None,
         e5_planar_body: None,
         quality: None,
+        mass_properties: None,
     };
     if span.container != store::CONTAINER_STDCONT || span.tail_law != store::TAIL_LAW_SHIPPED {
         // Stage 3a (#34): the store was recovered — name the probe and
@@ -2529,6 +2548,7 @@ fn export_composite_store(
         feature_tree: None,
         e5_planar_body: None,
         quality: None,
+        mass_properties: None,
     };
     if span.container != store::CONTAINER_STDCONT || span.tail_law != store::TAIL_LAW_SHIPPED {
         // Stage 3a/12 (#34): recovered stores name HOW on every decode
@@ -2597,6 +2617,7 @@ mod tests {
             feature_tree: None,
             e5_planar_body: None,
             quality: None,
+            mass_properties: None,
         };
         let q = quality_block(&summary);
         assert_eq!(q.status, "partial+inferred");
