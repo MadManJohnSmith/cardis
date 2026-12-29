@@ -41,8 +41,8 @@ DEFAULT_OCC_PYTHON = Path.home() / ".local/share/catpart-occ/bin/python"
 DEFAULT_LOCK = Path("/tmp/catpart-corpus-run.lock")
 EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88cf6b91d11b164"
 EXPECTED_SOURCE_HASHES = {
-    "scripts/triage/exact_step_corpus_run.py": "1c3ac6c45ea7536c69a0c31c13c52acf179a1ef80f8b897419bc474ecac92213",
-    "scripts/triage/exact_step_emitter.py": "5419562a138c41db23806efb201bfc17d26ea6ed9e6b3fa1f2be68d327c9d181",
+    "scripts/triage/exact_step_corpus_run.py": "9d361df193e422150b7fc5b789865649ca5fc4d7c10506eba98d87dd1aa8a412",
+    "scripts/triage/exact_step_emitter.py": "8fc457c7891da2f090eff11e9d2184e0641ae1efbf8c3f1f84bd02304288a511",
     "scripts/triage/exact_step_validate.py": "6071aa97b84a768537807a95d2fbc43bb8bf01d71e0ac67d26e0daa09da81992",
     "src/catpart/brep/exact_types.py": "4dc434298fb510156e33ad5511de653bec6963c0f868972296b296b1ad1ccdb8",
 }
