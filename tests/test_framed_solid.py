@@ -179,6 +179,21 @@ def test_a_line_that_needs_an_unknown_surface_is_not_read() -> None:
     assert fs._short_line(b"\x1d" + bytes(8), (0.0, 1.0, 0.0, 1.0)) is None
 
 
+@pytest.mark.parametrize("tail", [b"", bytes(8), bytes(10), bytes(16)])
+def test_short_line_rejects_empty_and_unaligned_tails(tail: bytes) -> None:
+    assert fs._short_line(tail, (1.0, 3.0, 5.0, 9.0)) is None
+
+
+def test_read_framed_records_skips_short_line_with_empty_ids() -> None:
+    records = Records()
+    records.add(0x18, (), b"\x1d", b"\x1d")
+    records.add(0x60, (), b"", b"")
+    records.add(0x60, (), b"", b"")
+    records.add(0x60, (), b"", b"")
+    decoded = fs.read_framed_records(records.part(by_id=True))
+    assert 1 not in decoded
+
+
 def test_an_offset_cylinder_keeps_the_arc_length_of_the_first_one() -> None:
     """Radius 2 after an offset of 1 from radius 3: a full turn is 6 pi long."""
     axes = b"\x2e" + struct.pack("<2d", 1.0, 1.0)

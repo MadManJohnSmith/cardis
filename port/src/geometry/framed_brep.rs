@@ -1229,15 +1229,17 @@ fn surface_extent(records: &OrderedRecords, mut place: u32) -> Option<[f64; 4]> 
 }
 
 fn short_line(tail: &[u8], extent: Option<[f64; 4]>) -> Option<Vec<u8>> {
-    if tail.is_empty() {
+    let (&flags, rest) = tail.split_first()?;
+    let (chunks, rem) = rest.as_chunks::<8>();
+    if !rem.is_empty() {
         return None;
     }
-    let flags = tail[0];
     let kind = flags & 3;
-    let n_doubles = tail.len() / 8;
-    let mut left: Vec<f64> = (0..n_doubles)
+    let mut left: Vec<f64> = chunks
+        .iter()
         .rev()
-        .map(|i| f64_le(tail, 1 + 8 * i))
+        .copied()
+        .map(f64::from_le_bytes)
         .collect();
     if kind == 3 || ((flags & if kind == 0 { 4 } else { 0x1C }) != 0 && extent.is_none()) {
         return None;
@@ -1735,4 +1737,54 @@ pub(crate) fn decode(data: &[u8]) -> Option<PlanarBodyMesh> {
             .map(|(id, cls, payload)| (*id, (*cls, payload.as_slice())))
             .collect(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geometry::errors::MISSING_GEOMETRY_STORE;
+    use crate::geometry::export::export_data;
+
+    fn short_frame(record_class: u8, token: u8, payload: &[u8]) -> Vec<u8> {
+        let mut frame = Vec::with_capacity(5 + payload.len());
+        frame.extend_from_slice(&[0xB2, 0x03, record_class, payload.len() as u8, token]);
+        frame.extend_from_slice(payload);
+        frame
+    }
+
+    fn synthetic_short_line_part(line_tail: &[u8]) -> Vec<u8> {
+        let mut line_payload = vec![0x81, 0x82];
+        line_payload.extend_from_slice(line_tail);
+
+        let mut data = Vec::new();
+        data.extend_from_slice(b"V5_CFV2\x00\x00\x00\x00\x00");
+        data.extend_from_slice(
+            b"\x34\x12CATStoragePropertyCATUnicodeString\xa0\x02\x00\x00\x00\x00\x34\x0aCATPrtCont",
+        );
+        data.extend_from_slice(&short_frame(FRAMED_LINE, 1, &line_payload));
+        data.extend_from_slice(&short_frame(0x60, 2, &[0x80]));
+        data.extend_from_slice(&short_frame(0x60, 3, &[0x80]));
+        data.extend_from_slice(&short_frame(0x60, 4, &[0x80]));
+        data
+    }
+
+    #[test]
+    fn short_line_rejects_empty_and_unaligned_tails() {
+        let extent = Some([1.0, 3.0, 5.0, 9.0]);
+        assert!(short_line(&[], extent).is_none());
+        assert!(short_line(&[0u8; 8], extent).is_none());
+        assert!(short_line(&[0u8; 10], extent).is_none());
+        assert!(short_line(&[0u8; 16], extent).is_none());
+        assert!(short_line(&[0x1D], extent).is_some());
+    }
+
+    #[test]
+    fn malformed_short_line_tails_fail_closed() {
+        for tail in [&[][..], &[0u8; 8][..], &[0u8; 10][..], &[0u8; 16][..]] {
+            let data = synthetic_short_line_part(tail);
+            assert!(decode(&data).is_none());
+            let err = export_data(&data).expect_err("malformed framed part should fail closed");
+            assert_eq!(err.error_class, MISSING_GEOMETRY_STORE);
+        }
+    }
 }
