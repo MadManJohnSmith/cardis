@@ -33,7 +33,6 @@ from catpart.describe.describe import (
     to_prompt,
 )
 
-_TOP_ENTRIES = 5
 _TOP_BLOCKS = 5
 
 

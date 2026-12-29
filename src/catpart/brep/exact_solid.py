@@ -74,6 +74,7 @@ from catpart.brep.quadric_intersections import (
     solve_corner_svd as _solve_corner_svd,
     unit_gradient as _quadric_unit_gradient,
 )
+from catpart.geometry.mesh import DisjointSet, signed_volume
 
 from catpart.brep.revolution import (
     meridian_coordinates as _meridian_coordinates,
@@ -4098,37 +4099,6 @@ class ComponentExtraction:
         return len(self.solids)
 
 
-class _DisjointSet:
-    def __init__(self, size: int) -> None:
-        self._parent = list(range(size))
-        self._rank = [0] * size
-
-    def find(self, item: int) -> int:
-        parent = self._parent
-        while parent[item] != item:
-            parent[item] = parent[parent[item]]
-            item = parent[item]
-        return item
-
-    def union(self, left: int, right: int) -> None:
-        left_root = self.find(left)
-        right_root = self.find(right)
-        if left_root == right_root:
-            return
-        if self._rank[left_root] < self._rank[right_root]:
-            left_root, right_root = right_root, left_root
-        self._parent[right_root] = left_root
-        if self._rank[left_root] == self._rank[right_root]:
-            self._rank[left_root] += 1
-
-
-def _signed_volume(vertices: Sequence[Point], triangles: Sequence[Triangle]) -> float:
-    total = 0.0
-    for a, b, c in triangles:
-        total += _dot(vertices[a], _cross(vertices[b], vertices[c]))
-    return total / 6.0
-
-
 def _bbox(vertices: Sequence[Point], indices: Sequence[int]) -> tuple[Point, Point]:
     xs = [vertices[index][0] for index in indices]
     ys = [vertices[index][1] for index in indices]
@@ -4305,7 +4275,7 @@ def extract_closed_components(
             sign = 1 if start < end else -1
             edge_uses[(min(start, end), max(start, end))].append((triangle_index, sign))
 
-    disjoint = _DisjointSet(len(records))
+    disjoint = DisjointSet(len(records))
     for uses in edge_uses.values():
         first = uses[0][0]
         for triangle_index, _ in uses[1:]:
@@ -4361,19 +4331,19 @@ def extract_closed_components(
             )
         )
         bbox_min, bbox_max = _bbox(points, vertex_indices)
-        signed_volume = _signed_volume(
+        volume = signed_volume(
             points, [use.corners for use in component_triangles]
         )
         component = ShellComponent(
             component_id=component_id,
             faces=tuple(faces),
             triangles=component_triangles,
-            signed_volume=signed_volume,
+            signed_volume=volume,
             vertex_indices=vertex_indices,
             bbox_min=bbox_min,
             bbox_max=bbox_max,
         )
-        if abs(signed_volume) <= 1e-12:
+        if abs(volume) <= 1e-12:
             excluded.append(
                 ExcludedComponent(
                     component_id,
@@ -5190,7 +5160,7 @@ def _closed_sphere_topology(
         corners=(),
         max_refit_mm=0.0,
         max_edge_deviation_mm=0.0,
-        signed_volume=_signed_volume(points, list(face.triangles)),
+        signed_volume=signed_volume(points, list(face.triangles)),
     )
 
 
@@ -5794,7 +5764,7 @@ def build_shell_topology(
         )
 
     faces_sorted = tuple(sorted(built_faces, key=lambda face: face.face_id))
-    volume = _signed_volume(
+    volume = signed_volume(
         points,
         [triangle for face in faces for triangle in face.triangles],
     )
