@@ -31,7 +31,7 @@
 <nav class="top" aria-label="Site"><div class="in"><a class="logo" href="index.html"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="28" stroke="#ff5a36" stroke-width="4.5"/><circle cx="32" cy="32" r="20.5" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="2.4 3.2"/><path d="M32 15.5 46.3 23.75 32 32 17.7 23.75Z" fill="#ff5a36"/><path d="M17.7 23.75 32 32v16.5l-14.3-8.25Z" fill="currentColor"/><path d="M32 32 46.3 23.75v16.5L32 48.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M32 40.25 46.3 32M39.15 27.9v16.5M32 32l7.15 4.12M39.15 27.9 46.3 32M32 40.25l7.15 4.13M39.15 36.02l7.15 4.13" stroke="currentColor" stroke-width="1.2"/></svg>CARDIS</a><div class="links"><a href="viewer/viewer.html">Viewer</a><a href="results.html">Results</a><a class="active" aria-current="page" href="docs.html">Docs</a><a href="gallery.html">Gallery</a><a href="evidence.html">Evidence</a><a href="grind.html">Progress</a><a href="licensing.html">Licensing</a><a class="gh" href="https://github.com/MadManJohnSmith/cardis">GitHub</a><a class="lang" hreflang="es" lang="es" href="es/index.html">Español</a></div><button class="theme" type="button" hidden aria-label="Switch between light and dark" title="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg></button></div></nav>
 <!-- /chrome:nav -->
 
-<div class="page"><div class="wrap" id="main">
+<div class="page"><main class="wrap" id="main" tabindex="-1">
 
   <header class="page-head">
     <h1>Docs</h1>
@@ -41,21 +41,38 @@
 
   <div class="doc-grid">
     <aside class="toc-wrap">
-      <label class="doc-search"><span class="sr">Search the docs</span>
-        <input type="search" id="doc-search" placeholder="Search the docs" autocomplete="off"></label>
-      <nav class="toc" aria-label="Documents" id="toc"></nav>
+      <div class="doc-search">
+        <label class="sr" for="doc-search">Search the docs</label>
+        <input type="search" id="doc-search" placeholder="Search the docs" autocomplete="off">
+        <button type="button" class="doc-search-clear" id="doc-search-clear" aria-label="Clear search" hidden>Clear</button>
+      </div>
+      <details class="toc-drawer" id="toc-drawer">
+        <summary class="toc-summary">
+          <span class="toc-summary-text">
+            <span class="toc-summary-label">Documents</span>
+            <span class="toc-summary-current" id="toc-current">How it's built</span>
+          </span>
+          <svg class="toc-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </summary>
+        <nav class="toc" aria-label="Documents" id="toc"></nav>
+      </details>
     </aside>
-    <article class="doc-pane md" aria-live="polite">
+    <article class="doc-pane md">
       <p class="src" id="src"></p>
+      <div class="sr" id="doc-status" role="status" aria-live="polite" aria-atomic="true"></div>
       <div id="doc-body"><p class="status">Loading…</p></div>
     </article>
   </div>
 
+</main>
+
   <!-- chrome:footer -->
-<footer><div class="cols"><div><h4>Use it</h4><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><h4>Results</h4><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><h4>Docs</h4><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><h4>Project</h4><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="licensing.html">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
+<footer><div class="cols"><div><p class="foot-head">Use it</p><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><p class="foot-head">Results</p><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><p class="foot-head">Docs</p><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><p class="foot-head">Project</p><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="licensing.html">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
 <!-- /chrome:footer -->
 
-</div></div>
+</div>
 <script src="markdown.js"></script>
 <script src="common.js"></script>
 <script>
@@ -85,81 +102,313 @@
   ];
   const DOCS = GROUPS.flatMap(g => g[1]);
   const toc = document.getElementById("toc");
+  const drawer = document.getElementById("toc-drawer");
+  const tocCurrent = document.getElementById("toc-current");
+  const docPane = document.querySelector(".doc-pane");
+  const docStatus = document.getElementById("doc-status");
   const body = document.getElementById("doc-body");
   const src = document.getElementById("src");
-  toc.innerHTML = GROUPS.map(g => '<div class="group"><h4>' + g[0] + "</h4>" +
-    g[1].map(d => '<a href="#' + d[0] + '" data-id="' + d[0] + '">' + d[1] + "</a>").join("") + "</div>").join("") +
-    '<div class="group"><h4>Also</h4><a href="results.html">Full results</a><a href="' + REPO + 'CONTRIBUTING.md">Contributing</a></div>';
+  const search = document.getElementById("doc-search");
+  const clearBtn = document.getElementById("doc-search-clear");
+  const desktopMQ = window.matchMedia("(min-width: 980px)");
+  const reducedMotionMQ = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const scrollBehavior = () => (reducedMotionMQ.matches ? "auto" : "smooth");
 
-  // In-document anchors scroll without replacing the document route in the hash.
-  body.addEventListener("click", e => {
-    const a = e.target.closest("a[href^='#']");
-    if (!a) return;
-    const t = document.getElementById(a.getAttribute("href").slice(1));
-    if (t) { e.preventDefault(); t.scrollIntoView(); }
-  });
+  function syncDrawerForViewport() {
+    drawer.open = desktopMQ.matches;
+  }
+  syncDrawerForViewport();
+  desktopMQ.addEventListener("change", syncDrawerForViewport);
+
+  function closeMobileDrawer() {
+    if (!desktopMQ.matches) drawer.open = false;
+  }
+
+  toc.innerHTML = GROUPS.map(g => '<div class="group"><h2>' + g[0] + "</h2>" +
+    g[1].map(d => '<a href="#' + d[0] + '" data-id="' + d[0] + '">' + d[1] + "</a>").join("") + "</div>").join("") +
+    '<div class="group"><h2>Also</h2><a href="results.html">Full results</a><a href="' + REPO + 'CONTRIBUTING.md">Contributing</a></div>';
+
+  // In-document anchors scroll and move focus without replacing the document route in the hash.
+  window.MD.bindAnchorFocus(body, { ignoreSelector: ".search-hits" });
+
+  let activeDoc = DOCS[0];
+  let activeRoute = DOCS[0][0];
+  let inSearch = false;
+  let activeController = null;
+  let requestSeq = 0;
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  function scrollToArticle(anchor, allowScroll, moveFocus) {
+    const target = anchor && document.getElementById(anchor);
+    if (target) {
+      if (moveFocus) {
+        window.MD.focusTarget(target, { scroll: true, behavior: scrollBehavior() });
+      } else {
+        target.scrollIntoView({ behavior: scrollBehavior() });
+      }
+      return;
+    }
+    if (allowScroll) {
+      if (!desktopMQ.matches && docPane) {
+        docPane.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+      } else {
+        window.scrollTo({ top: 0, behavior: scrollBehavior() });
+      }
+    }
+    if (moveFocus) {
+      window.MD.focusTarget(null, { container: body, scroll: false });
+    }
+  }
+
+  function announce(msg, opts) {
+    if (opts && opts.assertive) {
+      window.MD.announceStatus(docStatus, "");
+      if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+        window.CARDIS.announceStatus(msg, opts);
+      }
+      return;
+    }
+    if (docStatus) {
+      window.MD.announceStatus(docStatus, msg);
+    } else if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+      window.CARDIS.announceStatus(msg, opts);
+    }
+  }
 
   // "#format/geometry~some-heading" opens a document at one of its headings.
-  function show(route) {
-    const [id, anchor] = route.split("~");
+  function show(route, opts = {}) {
+    const targetRoute = route || DOCS[0][0];
+    const [id, anchor] = targetRoute.split("~");
     const d = DOCS.find(x => x[0] === id) || DOCS[0];
     const repoPath = d[2].indexOf("docs/") === 0 ? d[2] : "docs/" + d[2];
-    toc.querySelectorAll("a[data-id]").forEach(a => a.classList.toggle("active", a.dataset.id === d[0]));
+    const seq = ++requestSeq;
+    if (activeController) {
+      activeController.abort();
+      activeController = null;
+    }
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    activeController = controller;
+    activeDoc = d;
+    activeRoute = anchor ? d[0] + "~" + anchor : d[0];
+    inSearch = false;
+    tocCurrent.textContent = d[1];
+    window.MD.setActiveLink(toc, d[0]);
     src.innerHTML = 'Rendered from <a href="' + REPO + repoPath + '">' + repoPath + "</a>.";
     body.innerHTML = '<p class="status">Loading…</p>';
-    fetch(d[2], { cache: "no-cache" })
+    announce(window.MD.statusText("loading", { title: d[1] }));
+    const fetchOpts = controller ? { cache: "no-cache", signal: controller.signal } : { cache: "no-cache" };
+    fetch(d[2], fetchOpts)
       .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
       .then(text => {
+        if (seq !== requestSeq) return;
+        activeController = null;
         body.innerHTML = window.MD.renderMarkdown(text, { path: repoPath, route: window.MD.siteRoute });
         document.title = d[1] + " — CARDIS";
-        const target = anchor && document.getElementById(anchor);
-        if (target) target.scrollIntoView(); else window.scrollTo(0, 0);
+        announce(window.MD.statusText("loaded", { title: d[1] }));
+        scrollToArticle(anchor, opts.scroll !== false, opts.focus === true);
       })
       .catch(e => {
-        body.innerHTML = '<p class="status err">Could not load ' + repoPath + " (" + e.message +
-          '). Read it on <a href="' + REPO + repoPath + '">GitHub</a>.</p>';
+        if ((e && e.name === "AbortError") || seq !== requestSeq) return;
+        activeController = null;
+        const msg = e && e.message ? e.message : "network error";
+        body.innerHTML = '<div class="doc-error" role="alert">' +
+          '<span class="doc-error-msg">Could not load ' + esc(repoPath) + " (" + esc(msg) + ").</span>" +
+          '<button type="button" class="retry-btn" data-retry="doc">Retry</button>' +
+          '<a href="' + REPO + repoPath + '">Read it on GitHub.</a>' +
+          "</div>";
+        announce("Could not load " + repoPath + " (" + msg + ")", { assertive: true });
       });
   }
-  // Search: every document is fetched once, on the first search, and each
-  // matching line is listed under its nearest heading.
-  const search = document.getElementById("doc-search");
+  // Search: every document is fetched once on success, deduplicated while in
+  // flight, and each matching line is listed under its nearest Markdown heading.
   const texts = {};
-  const esc = t => t.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  async function loadAll() {
-    await Promise.all(DOCS.filter(d => !(d[0] in texts)).map(d =>
-      fetch(d[2]).then(r => r.ok ? r.text() : "").catch(() => "").then(t => { texts[d[0]] = t; })));
+  const inflight = new Map();
+  let timer = 0;
+
+  function syncClearButton() {
+    clearBtn.hidden = search.value.length === 0;
   }
+
+  function clearSearchState() {
+    clearTimeout(timer);
+    timer = 0;
+    search.value = "";
+    syncClearButton();
+  }
+
+  function exitSearch(opts = {}) {
+    const wasSearching = inSearch;
+    clearSearchState();
+    if (wasSearching) show(location.hash.slice(1) || activeDoc[0], { scroll: false, focus: opts.focus === true });
+  }
+
+  function fetchDocText(d) {
+    if (d[0] in texts) return Promise.resolve({ id: d[0], ok: true });
+    if (inflight.has(d[0])) return inflight.get(d[0]);
+    const p = fetch(d[2], { cache: "no-cache" })
+      .then(r => {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.text();
+      })
+      .then(t => {
+        texts[d[0]] = t;
+        return { id: d[0], ok: true };
+      })
+      .catch(err => ({
+        id: d[0],
+        ok: false,
+        title: d[1],
+        error: err && err.message ? err.message : "network error",
+      }))
+      .finally(() => {
+        inflight.delete(d[0]);
+      });
+    inflight.set(d[0], p);
+    return p;
+  }
+
+  async function loadAll() {
+    const results = await Promise.all(DOCS.map(fetchDocText));
+    const failed = results.filter(r => !r.ok);
+    return { failed, loaded: results.length - failed.length, total: results.length };
+  }
+
   async function runSearch() {
     const q = search.value.trim();
-    if (q.length < 2) { show(location.hash.slice(1) || DOCS[0][0]); return; }
+    if (q.length < 2) {
+      if (inSearch) show(location.hash.slice(1) || activeDoc[0], { scroll: false, focus: false });
+      return;
+    }
+    const seq = ++requestSeq;
+    if (activeController) {
+      activeController.abort();
+      activeController = null;
+    }
+    inSearch = true;
     body.innerHTML = '<p class="status">Searching…</p>';
     src.textContent = "";
-    await loadAll();
-    if (search.value.trim() !== q) return;
+    announce(window.MD.statusText("searching"));
+    const status = await loadAll();
+    if (seq !== requestSeq || search.value.trim() !== q || !inSearch) return;
     const needle = q.toLowerCase(), hits = [];
     for (const d of DOCS) {
+      if (!(d[0] in texts)) continue;
       let heading = "";
-      for (const line of (texts[d[0]] || "").split("\n")) {
-        const h = line.match(/^#{1,6}\s+(.*)$/);
-        if (h) heading = h[1].trim();
-        if (line.toLowerCase().includes(needle)) hits.push({ d, heading, line: line.replace(/^#{1,6}\s+/, "").trim() });
+      let fence = null;
+      for (const rawLine of texts[d[0]].replace(/\r\n/g, "\n").split("\n")) {
+        const fenceMatch = rawLine.match(/^\s*(`{3,}|~{3,})/);
+        if (fenceMatch) {
+          const marker = fenceMatch[1];
+          if (!fence) {
+            fence = marker;
+          } else if (marker[0] === fence[0] && marker.length >= fence.length && /^\s*(`{3,}|~{3,})\s*$/.test(rawLine)) {
+            fence = null;
+          }
+        }
+        if (!fence) {
+          const h = rawLine.match(/^#{1,6}\s+(.*)$/);
+          if (h) heading = h[1].trim();
+        }
+        if (rawLine.toLowerCase().includes(needle)) {
+          const snippetLine = fence ? rawLine.trim() : rawLine.replace(/^#{1,6}\s+/, "").trim();
+          hits.push({ d, heading, line: snippetLine });
+        }
         if (hits.length >= 60) break;
       }
       if (hits.length >= 60) break;
     }
     const mark = t => { const i = t.toLowerCase().indexOf(needle); if (i < 0) return esc(t.slice(0, 160));
       const from = Math.max(0, i - 60); return (from ? "…" : "") + esc(t.slice(from, i)) + "<mark>" + esc(t.slice(i, i + q.length)) + "</mark>" + esc(t.slice(i + q.length, i + q.length + 80)) + "…"; };
-    body.innerHTML = '<h2 class="search-head">' + hits.length + (hits.length >= 60 ? "+" : "") + ' matches for “' + esc(q) + '”</h2>' +
-      (hits.length ? '<ul class="search-hits">' + hits.map(h =>
-        '<li><a href="#' + h.d[0] + (h.heading ? "~" + window.MD.slug(h.heading) : "") + '"><b>' + esc(h.d[1]) + "</b>" +
-        (h.heading ? " · " + esc(h.heading) : "") + "</a><p>" + mark(h.line) + "</p></li>").join("") + "</ul>"
-        : '<p class="status">Nothing matches. Try another word.</p>');
+    const failedCount = status.failed.length;
+    const bar = '<div class="search-bar"><h2 class="search-head">' +
+      (failedCount === status.total
+        ? 'Search unavailable for “' + esc(q) + '”'
+        : hits.length + (hits.length >= 60 ? "+" : "") + ' matches for “' + esc(q) + '”') +
+      '</h2><button type="button" class="search-back">Back to ' + esc(activeDoc[1]) + "</button></div>";
+    let notice = "";
+    if (failedCount > 0) {
+      const detail = failedCount === status.total
+        ? "Could not load docs for search (" + failedCount + " of " + status.total + " documents failed to load)."
+        : (hits.length
+            ? "Some docs could not be searched (" + failedCount + " of " + status.total + " documents failed to load)."
+            : "No matches in the loaded docs, and " + failedCount + " of " + status.total + " documents could not be loaded.");
+      notice = '<div class="doc-error" role="alert">' +
+        '<span class="doc-error-msg">' + esc(detail) + "</span>" +
+        '<button type="button" class="retry-btn" data-retry="search">Retry search</button>' +
+        "</div>";
+    }
+    const resultsHtml = hits.length
+      ? '<ul class="search-hits">' + hits.map(h =>
+          '<li><a href="#' + h.d[0] + (h.heading ? "~" + window.MD.slug(h.heading) : "") + '"><b>' + esc(h.d[1]) + "</b>" +
+          (h.heading ? " · " + esc(h.heading) : "") + "</a><p>" + mark(h.line) + "</p></li>").join("") + "</ul>"
+      : (failedCount > 0 ? "" : '<p class="status">Nothing matches. Try another word.</p>');
+    body.innerHTML = bar + notice + resultsHtml;
+    if (hits.length > 0 || !failedCount) {
+      announce(window.MD.statusText("searchResults", { count: hits.length, capped: hits.length >= 60, query: q }));
+    } else {
+      window.MD.announceStatus(docStatus, "");
+    }
   }
-  let timer = 0;
-  search.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(runSearch, 200); });
-  body.addEventListener("click", e => { if (e.target.closest(".search-hits a")) search.value = ""; });
-  addEventListener("hashchange", () => show(location.hash.slice(1)));
-  show(location.hash.slice(1) || DOCS[0][0]);
+
+  search.addEventListener("input", () => {
+    syncClearButton();
+    clearTimeout(timer);
+    timer = setTimeout(runSearch, 200);
+  });
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && (search.value.length > 0 || inSearch)) {
+      e.preventDefault();
+      exitSearch({ focus: document.activeElement !== search });
+    }
+  });
+  clearBtn.addEventListener("click", () => {
+    exitSearch({ focus: false });
+    search.focus();
+  });
+  toc.addEventListener("click", e => {
+    const a = e.target.closest("a[data-id]");
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    const id = a.dataset.id;
+    clearSearchState();
+    closeMobileDrawer();
+    if (location.hash === "#" + id) {
+      e.preventDefault();
+      show(id, { scroll: true, focus: true });
+    }
+  });
+  body.addEventListener("click", e => {
+    const retry = e.target.closest("button[data-retry]");
+    if (retry) {
+      if (retry.dataset.retry === "search") {
+        runSearch();
+      } else {
+        show(activeRoute, { scroll: false, focus: true });
+      }
+      return;
+    }
+    if (e.target.closest(".search-back")) {
+      exitSearch({ focus: true });
+      return;
+    }
+    const hit = e.target.closest(".search-hits a");
+    if (hit) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      clearSearchState();
+      closeMobileDrawer();
+      if (hit.getAttribute("href") === location.hash) {
+        e.preventDefault();
+        show(location.hash.slice(1), { scroll: true, focus: true });
+      }
+    }
+  });
+  addEventListener("hashchange", () => {
+    clearSearchState();
+    closeMobileDrawer();
+    show(location.hash.slice(1) || DOCS[0][0], { scroll: true, focus: true });
+  });
+  syncClearButton();
+  const hasInitialHash = location.hash.length > 1;
+  show(location.hash.slice(1) || DOCS[0][0], { scroll: false, focus: hasInitialHash });
 }
 </script>
 </body>

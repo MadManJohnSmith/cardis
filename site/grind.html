@@ -31,7 +31,7 @@
 <nav class="top" aria-label="Site"><div class="in"><a class="logo" href="index.html"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="28" stroke="#ff5a36" stroke-width="4.5"/><circle cx="32" cy="32" r="20.5" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="2.4 3.2"/><path d="M32 15.5 46.3 23.75 32 32 17.7 23.75Z" fill="#ff5a36"/><path d="M17.7 23.75 32 32v16.5l-14.3-8.25Z" fill="currentColor"/><path d="M32 32 46.3 23.75v16.5L32 48.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M32 40.25 46.3 32M39.15 27.9v16.5M32 32l7.15 4.12M39.15 27.9 46.3 32M32 40.25l7.15 4.13M39.15 36.02l7.15 4.13" stroke="currentColor" stroke-width="1.2"/></svg>CARDIS</a><div class="links"><a href="viewer/viewer.html">Viewer</a><a href="results.html">Results</a><a href="docs.html">Docs</a><a href="gallery.html">Gallery</a><a href="evidence.html">Evidence</a><a class="active" aria-current="page" href="grind.html">Progress</a><a href="licensing.html">Licensing</a><a class="gh" href="https://github.com/MadManJohnSmith/cardis">GitHub</a><a class="lang" hreflang="es" lang="es" href="es/index.html">Español</a></div><button class="theme" type="button" hidden aria-label="Switch between light and dark" title="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg></button></div></nav>
 <!-- /chrome:nav -->
 
-<div class="page"><div class="wrap" id="main">
+<div class="page"><main class="wrap" id="main" tabindex="-1">
 
   <header class="page-head">
     <h1>Progress log</h1>
@@ -81,11 +81,13 @@
   <p class="section-sub" id="cls-sub"></p>
   <div class="cls-grid" id="cls-grid"></div>
 
+</main>
+
   <!-- chrome:footer -->
-<footer><div class="cols"><div><h4>Use it</h4><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><h4>Results</h4><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><h4>Docs</h4><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><h4>Project</h4><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="licensing.html">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
+<footer><div class="cols"><div><p class="foot-head">Use it</p><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><p class="foot-head">Results</p><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><p class="foot-head">Docs</p><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><p class="foot-head">Project</p><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="licensing.html">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
 <!-- /chrome:footer -->
 
-</div></div>
+</div>
 
 <script src="fitness.js"></script>
 <script src="figures.js"></script>
@@ -95,7 +97,7 @@
 (function () {
   var D = window.GRIND_DATA || { timeline: [], classes: {} };
   var KIND_LABEL = {
-    law: { t: "law landed", c: "var(--accent)" },
+    law: { t: "law landed", c: "var(--accent-ink)" },
     row: { t: "fitness row accepted", c: "var(--good)" },
     census: { t: "census / refutation", c: "var(--warn)" },
     work: { t: "tooling merged", c: "var(--ink)" },
@@ -129,15 +131,22 @@
     " (" + lr.dev.pct + "%), held-out " + lr.held_out.pass + "/" +
     lr.held_out.total + " (" + lr.held_out.pct + "%)" + adjusted + " — run " + lr.run_id + ".";
 
-  function table(rows, cols) {
-    return "<table>" + rows.map(function (r) {
-      return "<tr><td>" + r[cols[0]] + "</td><td class='n'>" + r[cols[1]] + "</td><td>" + (r[cols[2]] || "") + "</td></tr>";
-    }).join("") + "</table>";
+  function table(rows, cols, headers, labelId) {
+    return '<div class="table-wrap" role="region" tabindex="0" aria-labelledby="' + labelId + '">' +
+      "<table><thead><tr>" +
+      '<th scope="col">' + headers[0] + "</th>" +
+      '<th scope="col" class="n">' + headers[1] + "</th>" +
+      '<th scope="col">' + headers[2] + "</th>" +
+      "</tr></thead><tbody>" +
+      rows.map(function (r) {
+        return '<tr><th scope="row">' + r[cols[0]] + '</th><td class="n">' + r[cols[1]] + "</td><td>" + (r[cols[2]] || "") + "</td></tr>";
+      }).join("") +
+      "</tbody></table></div>";
   }
   var w26Card = "";
   if (D.w26) {
     var W = D.w26;
-    w26Card = '<div class="cls-card"><h3>W26 close-out — ' + W.date + '</h3>' +
+    w26Card = '<div class="cls-card"><h3 id="cls-w26">W26 close-out — ' + W.date + '</h3>' +
       '<div class="src">' + W.label + '</div>' +
       table([
         { m: "L2 dev", v: W.dev.pass + "/" + W.dev.total + " (" + W.dev.pct + "%)", n: W.note },
@@ -145,12 +154,12 @@
         { m: "L2 Submarino", v: W.submarino.pass + "/" + W.submarino.total + " (" + W.submarino.pct + "%)", n: "external snapshot, not re-run in this checkout" },
         { m: "not-manifold", v: String(W.not_manifold), n: "W26 adds no manifold failures" },
         { m: "Open Rate", v: W.open_rate, n: "honest: feature-tree-only parts excluded" },
-      ], ["m", "v", "n"]) + "</div>";
+      ], ["m", "v", "n"], ["Metric", "Value", "Notes"], "cls-w26") + "</div>";
   }
   var marathonCard = "";
   if (D.marathon) {
     var M = D.marathon;
-    marathonCard = '<div class="cls-card"><h3>Marathon v3 — ' + M.date + '</h3>' +
+    marathonCard = '<div class="cls-card"><h3 id="cls-marathon">Marathon v3 — ' + M.date + '</h3>' +
       '<div class="src">' + M.label + '</div>' +
       table([
         { m: "L2 dev", v: M.dev.pass + "/" + M.dev.total + " (" + M.dev.pct + "%)", n: M.note },
@@ -158,15 +167,15 @@
         { m: "L2 Submarino", v: M.submarino.pass + "/" + M.submarino.total + " (" + M.submarino.pct + "%)", n: "external snapshot, 757 parts" },
         { m: "not-manifold", v: String(M.not_manifold), n: "down from 277 at the baseline" },
         { m: "Open Rate", v: M.open_rate, n: "honest: feature-tree-only parts excluded" },
-      ], ["m", "v", "n"]) + "</div>";
+      ], ["m", "v", "n"], ["Metric", "Value", "Notes"], "cls-marathon") + "</div>";
   }
   document.getElementById("cls-grid").innerHTML = w26Card + marathonCard +
-    '<div class="cls-card"><h3>Failure classes at the 2026-11-10 baseline</h3>' +
+    '<div class="cls-card"><h3 id="cls-baseline">Failure classes at the 2026-11-10 baseline</h3>' +
     '<div class="src">committed census · population ' + c.baseline_census.population + " parts (dev + held-out)</div>" +
-    table(c.baseline_census.rows, ["class", "n", "note"]) + "</div>" +
-    '<div class="cls-card"><h3>The 386 stores that fail closed or export but fail, partitioned</h3>' +
+    table(c.baseline_census.rows, ["class", "n", "note"], ["Class", "Count", "Notes"], "cls-baseline") + "</div>" +
+    '<div class="cls-card"><h3 id="cls-fail-closed">The 386 stores that fail closed or export but fail, partitioned</h3>' +
     '<div class="src">' + c.fail_closed_stores.source + "</div>" +
-    table(c.fail_closed_stores.rows, ["family", "n", "stage8"]) + "</div>";
+    table(c.fail_closed_stores.rows, ["family", "n", "stage8"], ["Family", "Count", "Notes"], "cls-fail-closed") + "</div>";
 })();
 </script>
 <script>

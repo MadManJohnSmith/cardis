@@ -31,7 +31,7 @@
 <nav class="top" aria-label="Site"><div class="in"><a class="logo" href="index.html"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="28" stroke="#ff5a36" stroke-width="4.5"/><circle cx="32" cy="32" r="20.5" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="2.4 3.2"/><path d="M32 15.5 46.3 23.75 32 32 17.7 23.75Z" fill="#ff5a36"/><path d="M17.7 23.75 32 32v16.5l-14.3-8.25Z" fill="currentColor"/><path d="M32 32 46.3 23.75v16.5L32 48.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M32 40.25 46.3 32M39.15 27.9v16.5M32 32l7.15 4.12M39.15 27.9 46.3 32M32 40.25l7.15 4.13M39.15 36.02l7.15 4.13" stroke="currentColor" stroke-width="1.2"/></svg>CARDIS</a><div class="links"><a href="viewer/viewer.html">Viewer</a><a href="results.html">Results</a><a href="docs.html">Docs</a><a href="gallery.html">Gallery</a><a class="active" aria-current="page" href="evidence.html">Evidence</a><a href="grind.html">Progress</a><a href="licensing.html">Licensing</a><a class="gh" href="https://github.com/MadManJohnSmith/cardis">GitHub</a><a class="lang" hreflang="es" lang="es" href="es/index.html">Español</a></div><button class="theme" type="button" hidden aria-label="Switch between light and dark" title="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg></button></div></nav>
 <!-- /chrome:nav -->
 
-<div class="page"><div class="wrap" id="main">
+<div class="page"><main class="wrap" id="main" tabindex="-1">
 
   <header class="page-head">
     <h1>Evidence</h1>
@@ -50,108 +50,406 @@
 
   <div class="ev-tabs" id="ev-tabs"></div>
   <div class="ev-controls">
-    <input id="ev-search" type="search" placeholder="Search this table…" aria-label="Search this table" autocomplete="off">
-    <span class="ev-count" id="ev-count"></span>
+    <div class="ev-search-wrap">
+      <input id="ev-search" type="search" placeholder="Search this table…" aria-label="Search this table" autocomplete="off">
+      <button type="button" class="ev-search-clear" id="ev-search-clear" hidden aria-label="Clear search">Clear</button>
+    </div>
+    <span class="ev-count" id="ev-count" role="status" aria-live="polite" aria-atomic="true"></span>
   </div>
   <p class="ev-note" id="ev-note"></p>
   <div class="ev-table-wrap">
     <table class="ev" id="ev-table"></table>
   </div>
 
+</main>
+
   <!-- chrome:footer -->
-<footer><div class="cols"><div><h4>Use it</h4><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><h4>Results</h4><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><h4>Docs</h4><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><h4>Project</h4><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="licensing.html">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
+<footer><div class="cols"><div><p class="foot-head">Use it</p><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><p class="foot-head">Results</p><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><p class="foot-head">Docs</p><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><p class="foot-head">Project</p><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="licensing.html">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
 <!-- /chrome:footer -->
 
-</div></div>
+</div>
 
-<script src="evidence-data.js"></script>
 <script src="common.js"></script>
 <script>
 (function () {
-  var DATA = window.EVIDENCE_DATA || { tables: [] };
+  var tables = [];
+  var cache = new Map();
   var tabs = document.getElementById("ev-tabs");
   var search = document.getElementById("ev-search");
+  var clearBtn = document.getElementById("ev-search-clear");
   var countEl = document.getElementById("ev-count");
   var noteEl = document.getElementById("ev-note");
   var table = document.getElementById("ev-table");
   var current = 0, sortCol = -1, sortDir = 1, query = "";
+  var requestSeq = 0;
+  var activeController = null;
+  var searchTimer = 0;
 
-  tabs.innerHTML = DATA.tables.map(function (t, i) {
-    return '<button data-i="' + i + '">' + t.title + "</button>";
-  }).join("");
+  var RATIO_RE = /^(\d+)\/(\d+)$/;
+  var PERCENT_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)%$/;
+  var NUMBER_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+  var LEADING_ZERO_INT_RE = /^[+-]?0\d+$/;
+
+  var ICON_BOTH = '<svg class="ev-sort-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 2.5L4.5 6.5h7L8 2.5zm0 11l3.5-4h-7L8 13.5z"/></svg>';
+  var ICON_ASC = '<svg class="ev-sort-icon active" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 3.5L3.5 9h9L8 3.5z"/></svg>';
+  var ICON_DESC = '<svg class="ev-sort-icon active" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 12.5L3.5 7h9L8 12.5z"/></svg>';
+
+  function escHtml(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function parseCell(raw) {
+    var s = raw == null ? "" : String(raw).trim();
+    if (s === "" || s.toLowerCase() === "n/a") {
+      return { kind: "empty", raw: s };
+    }
+    var rm = RATIO_RE.exec(s);
+    if (rm) {
+      var num = Number(rm[1]);
+      var den = Number(rm[2]);
+      if (den > 0 && isFinite(num) && isFinite(den)) {
+        return { kind: "ratio", value: num / den, denom: den, raw: s };
+      }
+    }
+    if (PERCENT_RE.test(s)) {
+      var pv = Number(s.slice(0, -1));
+      if (isFinite(pv)) {
+        return { kind: "number", value: pv / 100, raw: s };
+      }
+    }
+    if (NUMBER_RE.test(s) && !LEADING_ZERO_INT_RE.test(s)) {
+      var isLongInt = s.indexOf(".") === -1 && s.replace(/^[+-]/, "").length > 15;
+      if (!isLongInt) {
+        var nv = Number(s);
+        if (isFinite(nv)) {
+          return { kind: "number", value: nv, raw: s };
+        }
+      }
+    }
+    return { kind: "text", raw: s };
+  }
+
+  function compareCells(va, vb, dir) {
+    var pa = parseCell(va);
+    var pb = parseCell(vb);
+    if (pa.kind === "empty" && pb.kind === "empty") return 0;
+    if (pa.kind === "empty") return 1;
+    if (pb.kind === "empty") return -1;
+
+    var aNum = pa.kind === "number" || pa.kind === "ratio";
+    var bNum = pb.kind === "number" || pb.kind === "ratio";
+    if (aNum && bNum) {
+      if (pa.value !== pb.value) return (pa.value - pb.value) * dir;
+      if (pa.kind === "ratio" && pb.kind === "ratio" && pa.denom !== pb.denom) {
+        return (pa.denom - pb.denom) * dir;
+      }
+      return pa.raw.localeCompare(pb.raw) * dir;
+    }
+    if (aNum !== bNum) {
+      return aNum ? -1 : 1;
+    }
+    return pa.raw.localeCompare(pb.raw) * dir;
+  }
+
+  function syncClearButton() {
+    clearBtn.hidden = search.value.length === 0;
+  }
+
+  function clearSearch() {
+    clearTimeout(searchTimer);
+    searchTimer = 0;
+    search.value = "";
+    query = "";
+    syncClearButton();
+    if (cache.has(current)) render();
+    search.focus();
+  }
+
+  function findTableIndexByHash(hash) {
+    if (!hash) return -1;
+    var id = hash.replace(/^#/, "");
+    try { id = decodeURIComponent(id); } catch (e) {}
+    for (var i = 0; i < tables.length; i++) {
+      if (tables[i].id === id) return i;
+    }
+    return -1;
+  }
 
   tabs.addEventListener("click", function (e) {
     var b = e.target.closest("button[data-i]");
     if (!b) return;
-    select(+b.getAttribute("data-i"));
+    select(+b.getAttribute("data-i"), true);
+  });
+
+  countEl.addEventListener("click", function (e) {
+    var btn = e.target.closest("button[data-retry]");
+    if (!btn) return;
+    if (btn.getAttribute("data-retry") === "manifest") {
+      loadManifest();
+    } else {
+      select(current, false);
+    }
   });
 
   search.addEventListener("input", function () {
-    query = search.value.toLowerCase();
-    render();
+    query = search.value.trim().toLowerCase();
+    syncClearButton();
+    clearTimeout(searchTimer);
+    if (!cache.has(current)) return;
+    searchTimer = setTimeout(function () {
+      searchTimer = 0;
+      render();
+    }, 200);
   });
 
-  function select(i) {
+  clearBtn.addEventListener("click", clearSearch);
+
+  function select(i, updateHash) {
+    if (!tables[i]) return;
+    clearTimeout(searchTimer);
+    searchTimer = 0;
     current = i; sortCol = -1; sortDir = 1;
-    search.value = ""; query = "";
     tabs.querySelectorAll("button").forEach(function (b, k) {
-      b.classList.toggle("active", k === i);
+      var active = k === i;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-pressed", active ? "true" : "false");
     });
-    var t = DATA.tables[i];
-    noteEl.innerHTML = t.note + ' · source: <a href="https://github.com/MadManJohnSmith/cardis/blob/main/' +
-      t.source + '"><code>' + t.source + "</code></a>";
-    render();
+    var t = tables[i];
+    if (updateHash && t && t.id) {
+      var targetHash = "#" + encodeURIComponent(t.id);
+      if (window.location.hash !== targetHash) {
+        window.location.hash = targetHash;
+      }
+    }
+    noteEl.innerHTML = escHtml(t.note) + ' · source: <a href="https://github.com/MadManJohnSmith/cardis/blob/main/' +
+      escHtml(t.source) + '"><code>' + escHtml(t.source) + "</code></a>";
+
+    if (activeController) {
+      activeController.abort();
+      activeController = null;
+    }
+    var reqId = ++requestSeq;
+
+    if (cache.has(i)) {
+      render();
+      return;
+    }
+
+    table.innerHTML = "";
+    countEl.textContent = "Loading…";
+    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    activeController = ctrl;
+    var opts = ctrl ? { cache: "no-cache", signal: ctrl.signal } : { cache: "no-cache" };
+
+    fetch(t.data, opts)
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (payload) {
+        if (reqId !== requestSeq) return;
+        activeController = null;
+        cache.set(i, payload);
+        render();
+      })
+      .catch(function (err) {
+        if (reqId !== requestSeq || (err && err.name === "AbortError")) return;
+        activeController = null;
+        table.innerHTML = "";
+        var msg = err && err.message ? err.message : "network error";
+        countEl.innerHTML = '<span class="status err">Could not load table (' + escHtml(msg) +
+          ')</span> <button type="button" data-retry="tab">Retry</button>';
+      });
   }
 
   function rows() {
-    var t = DATA.tables[current];
-    var out = t.rows.filter(function (r) {
+    var data = cache.get(current);
+    if (!data) return [];
+    var out = data.rows.filter(function (r) {
       if (!query) return true;
-      for (var k in r) if (String(r[k]).toLowerCase().indexOf(query) !== -1) return true;
+      for (var k = 0; k < r.length; k++) {
+        if (String(r[k]).toLowerCase().indexOf(query) !== -1) return true;
+      }
       return false;
     });
     if (sortCol >= 0) {
-      var col = t.columns[sortCol];
       out = out.slice().sort(function (a, b) {
-        var va = a[col], vb = b[col];
-        var na = parseFloat(va), nb = parseFloat(vb);
-        if (!isNaN(na) && !isNaN(nb) && String(va).trim() !== "" && String(vb).trim() !== "") {
-          return (na - nb) * sortDir;
-        }
-        return String(va).localeCompare(String(vb)) * sortDir;
+        return compareCells(a[sortCol], b[sortCol], sortDir);
       });
     }
     return out;
   }
 
-  function render() {
-    var t = DATA.tables[current];
+  function markExpandableCells() {
+    var cells = table.querySelectorAll("tbody td:not(.ev-empty-cell)");
+    for (var i = 0; i < cells.length; i++) {
+      var td = cells[i];
+      if (td.classList.contains("is-expanded")) continue;
+      var clipped = td.scrollWidth > td.clientWidth + 1;
+      if (clipped) {
+        td.classList.add("is-clipped");
+        td.setAttribute("tabindex", "0");
+        td.setAttribute("role", "button");
+        td.setAttribute("aria-expanded", "false");
+      } else {
+        td.classList.remove("is-clipped");
+        td.removeAttribute("tabindex");
+        td.removeAttribute("role");
+        td.removeAttribute("aria-expanded");
+      }
+    }
+  }
+
+  function toggleCellExpand(td) {
+    var expanded = td.classList.toggle("is-expanded");
+    td.setAttribute("aria-expanded", expanded ? "true" : "false");
+    var existing = td.querySelector(".ev-collapse-hint");
+    if (expanded) {
+      if (!existing) {
+        var hint = document.createElement("span");
+        hint.className = "ev-collapse-hint";
+        hint.setAttribute("aria-hidden", "true");
+        hint.textContent = "Collapse";
+        td.appendChild(document.createTextNode(" "));
+        td.appendChild(hint);
+      }
+    } else if (existing) {
+      if (existing.previousSibling && existing.previousSibling.nodeType === 3 && existing.previousSibling.nodeValue === " ") {
+        td.removeChild(existing.previousSibling);
+      }
+      td.removeChild(existing);
+    }
+    var tr = td.parentNode;
+    if (tr && tr.tagName === "TR") {
+      tr.classList.toggle("row-expanded", !!tr.querySelector("td.is-expanded"));
+    }
+  }
+
+  function render(refocusCol) {
+    var t = tables[current];
+    var data = cache.get(current);
+    if (!t || !data) return;
     var out = rows();
-    countEl.textContent = out.length + " / " + t.rows.length + " rows";
-    var head = t.columns.map(function (c, k) {
-      var arr = k === sortCol ? '<span class="arr">' + (sortDir > 0 ? "▲" : "▼") + "</span>" : "";
-      return "<th data-c='" + k + "'>" + c + arr + "</th>";
+    var summary = out.length + " / " + data.rows.length + " rows" + (out.length > 400 ? " · showing first 400" : "");
+    countEl.textContent = summary;
+    var head = data.columns.map(function (c, k) {
+      var isSorted = k === sortCol;
+      var ariaSort = isSorted ? (sortDir > 0 ? "ascending" : "descending") : "none";
+      var icon = isSorted ? (sortDir > 0 ? ICON_ASC : ICON_DESC) : ICON_BOTH;
+      return '<th scope="col" data-c="' + k + '" aria-sort="' + ariaSort + '">' +
+        '<button type="button" class="ev-sort-btn" data-c="' + k + '">' +
+        '<span class="ev-col-label">' + escHtml(c) + "</span>" + icon +
+        "</button></th>";
     }).join("");
-    var body = out.slice(0, 400).map(function (r) {
-      return "<tr>" + t.columns.map(function (c) {
-        return "<td title='" + String(r[c]).replace(/'/g, "&#39;") + "'>" + String(r[c]).replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</td>";
-      }).join("") + "</tr>";
-    }).join("");
+
+    var body;
+    if (out.length === 0) {
+      var qText = search.value.trim();
+      var msg = qText
+        ? 'No rows match <strong>“' + escHtml(qText) + '”</strong> in ' + escHtml(t.title) + "."
+        : "No rows in " + escHtml(t.title) + ".";
+      var btnHtml = qText ? '<button type="button" class="ev-empty-clear">Clear search</button>' : "";
+      body = '<tr class="ev-empty-row"><td class="ev-empty-cell" colspan="' + data.columns.length + '">' +
+        '<div class="ev-empty"><p>' + msg + "</p>" + btnHtml + "</div></td></tr>";
+    } else {
+      body = out.slice(0, 400).map(function (r) {
+        return "<tr>" + data.columns.map(function (_, k) {
+          var val = escHtml(r[k]);
+          return '<td title="' + val + '">' + val + "</td>";
+        }).join("") + "</tr>";
+      }).join("");
+    }
+
     table.innerHTML = "<thead><tr>" + head + "</tr></thead><tbody>" + body + "</tbody>";
-    if (out.length > 400) {
-      countEl.textContent += " · showing first 400";
+    markExpandableCells();
+    if (typeof refocusCol === "number" && refocusCol >= 0) {
+      var btn = table.querySelector('button.ev-sort-btn[data-c="' + refocusCol + '"]');
+      if (btn) btn.focus();
     }
   }
 
   table.addEventListener("click", function (e) {
-    var th = e.target.closest("th[data-c]");
-    if (!th) return;
-    var c = +th.getAttribute("data-c");
-    if (sortCol === c) { sortDir = -sortDir; } else { sortCol = c; sortDir = 1; }
-    render();
+    var emptyClear = e.target.closest(".ev-empty-clear");
+    if (emptyClear) {
+      clearSearch();
+      return;
+    }
+    if (!cache.has(current)) return;
+    var sortTarget = e.target.closest("button.ev-sort-btn[data-c], th[data-c]");
+    if (sortTarget) {
+      clearTimeout(searchTimer);
+      searchTimer = 0;
+      var c = +sortTarget.getAttribute("data-c");
+      if (sortCol === c) { sortDir = -sortDir; } else { sortCol = c; sortDir = 1; }
+      render(c);
+      var data = cache.get(current);
+      if (data && window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+        window.CARDIS.announceStatus("Sorted by " + data.columns[sortCol] + (sortDir > 0 ? ", ascending" : ", descending"));
+      }
+      return;
+    }
+    var td = e.target.closest("tbody td.is-clipped, tbody td.is-expanded");
+    if (td) {
+      var sel = window.getSelection ? window.getSelection().toString() : "";
+      if (sel && !e.target.closest(".ev-collapse-hint")) return;
+      toggleCellExpand(td);
+    }
   });
 
-  select(0);
+  table.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    var td = e.target.closest("tbody td.is-clipped, tbody td.is-expanded");
+    if (!td) return;
+    e.preventDefault();
+    toggleCellExpand(td);
+  });
+
+  window.addEventListener("hashchange", function () {
+    var idx = findTableIndexByHash(window.location.hash);
+    if (idx >= 0 && idx !== current) {
+      select(idx, false);
+    }
+  });
+
+  var resizeTimer = null;
+  window.addEventListener("resize", function () {
+    if (resizeTimer) clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(markExpandableCells, 120);
+  });
+
+  function loadManifest() {
+    countEl.textContent = "Loading…";
+    fetch("evidence-data/manifest.json", { cache: "no-cache" })
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (manifest) {
+        tables = manifest.tables || [];
+        tabs.innerHTML = tables.map(function (t, i) {
+          return '<button type="button" data-i="' + i + '" aria-pressed="false">' + escHtml(t.title) + "</button>";
+        }).join("");
+        if (tables.length > 0) {
+          var initialIdx = findTableIndexByHash(window.location.hash);
+          select(initialIdx >= 0 ? initialIdx : 0, false);
+        } else {
+          countEl.textContent = "0 / 0 rows";
+        }
+      })
+      .catch(function (err) {
+        var msg = err && err.message ? err.message : "network error";
+        countEl.innerHTML = '<span class="status err">Could not load evidence tables (' + escHtml(msg) +
+          ')</span> <button type="button" data-retry="manifest">Retry</button>';
+      });
+  }
+
+  syncClearButton();
+  loadManifest();
 })();
 </script>
 </body>
