@@ -39,6 +39,7 @@ const MOST_BEFORE: i64 = 8;
 const BEFORE_MARK: i32 = i32::MIN;
 const AFTER_MARK: i32 = i32::MAX;
 const MAX_WRAPPER_HOPS: usize = 4;
+const MAX_CURVE_LIMIT_HOPS: usize = 32;
 
 fn e5_class(framed_class: u8) -> Option<u16> {
     Some(match framed_class {
@@ -1324,17 +1325,26 @@ fn short_line(tail: &[u8], extent: Option<[f64; 4]>) -> Option<Vec<u8>> {
 }
 
 fn curve_limit(records: &OrderedRecords, place: u32, high: bool) -> Option<f64> {
-    let (cls, payload) = records.get(place)?;
-    if cls == CURVE {
-        let (forms, end) = e5_references(payload)?;
-        if forms.len() == 1 {
-            return curve_limit(records, forms[0], high);
+    let mut current = place;
+    let mut seen = HashSet::new();
+    let (cls, payload) = loop {
+        let (cls, payload) = records.get(current)?;
+        if cls == CURVE {
+            let (forms, end) = e5_references(payload)?;
+            if forms.len() == 1 {
+                if seen.len() >= MAX_CURVE_LIMIT_HOPS || !seen.insert(current) {
+                    return None;
+                }
+                current = forms[0];
+                continue;
+            }
+            if payload.len() < end + 19 {
+                return None;
+            }
+            return Some(f64_le(payload, end + 3 + if high { 8 } else { 0 }));
         }
-        if payload.len() < end + 19 {
-            return None;
-        }
-        return Some(f64_le(payload, end + 3 + if high { 8 } else { 0 }));
-    }
+        break (cls, payload);
+    };
     let at: isize = match cls {
         0xA0 | 0x96 => -16,
         0x97 => 32,
@@ -1735,4 +1745,79 @@ pub(crate) fn decode(data: &[u8]) -> Option<PlanarBodyMesh> {
             .map(|(id, cls, payload)| (*id, (*cls, payload.as_slice())))
             .collect(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line_payload(low: f64, high: f64) -> Vec<u8> {
+        let mut payload = named(&[99]);
+        for v in [0.0_f64, 0.0, 1.0, 0.0, low, high] {
+            payload.extend_from_slice(&v.to_le_bytes());
+        }
+        payload
+    }
+
+    #[test]
+    fn curve_limit_rejects_self_reference() {
+        let mut records = OrderedRecords::new();
+        records.insert(1, CURVE, named(&[1]));
+        assert_eq!(curve_limit(&records, 1, false), None);
+        assert_eq!(curve_limit(&records, 1, true), None);
+    }
+
+    #[test]
+    fn curve_limit_rejects_two_node_cycle() {
+        let mut records = OrderedRecords::new();
+        records.insert(1, CURVE, named(&[2]));
+        records.insert(2, CURVE, named(&[1]));
+        assert_eq!(curve_limit(&records, 1, false), None);
+        assert_eq!(curve_limit(&records, 1, true), None);
+    }
+
+    #[test]
+    fn curve_limit_enforces_hop_cap() {
+        let leaf_id = (MAX_CURVE_LIMIT_HOPS as u32) + 10;
+        let mut records = OrderedRecords::new();
+        records.insert(leaf_id, 0x96, line_payload(1.5, 9.25));
+
+        // Build a chain of MAX_CURVE_LIMIT_HOPS + 1 single-form CURVE wrappers:
+        // 1 -> 2 -> ... -> (MAX_CURVE_LIMIT_HOPS + 1) -> leaf_id
+        let chain_len = (MAX_CURVE_LIMIT_HOPS as u32) + 1;
+        for id in 1..chain_len {
+            records.insert(id, CURVE, named(&[id + 1]));
+        }
+        records.insert(chain_len, CURVE, named(&[leaf_id]));
+
+        // Starting at node 2 takes exactly MAX_CURVE_LIMIT_HOPS hops to reach leaf_id.
+        assert_eq!(curve_limit(&records, 2, false), Some(1.5));
+        assert_eq!(curve_limit(&records, 2, true), Some(9.25));
+
+        // Starting at node 1 requires MAX_CURVE_LIMIT_HOPS + 1 hops and fails closed.
+        assert_eq!(curve_limit(&records, 1, false), None);
+        assert_eq!(curve_limit(&records, 1, true), None);
+    }
+
+    #[test]
+    fn cyclic_curve_in_framed_stream_fails_closed() {
+        // Minimal CATPrtCont framed run (4 records, by_id=True) with self-referential CURVE.
+        let mut data = vec![0u8; 32];
+        data.extend_from_slice(b"\x34\x12CATStorageProperty");
+        data.extend(std::iter::repeat_n(0u8, 10));
+        data.extend_from_slice(b"CATUnicodeString");
+        data.extend_from_slice(b"\xa0\x02\x00\x00\x00\x00\x34");
+        data.push(b"CATPrtCont".len() as u8);
+        data.extend_from_slice(b"CATPrtCont");
+        data.extend(std::iter::repeat_n(0u8, 64));
+        data.extend_from_slice(&[0xB2, 0x03, 0x23, 2, 1, 0x81, 0x81]);
+        data.extend_from_slice(&[0xB2, 0x03, 0x06, 4, 2, 0x82, 0x81, 0x81, 0x14]);
+        data.extend_from_slice(&[0xB2, 0x03, 0x23, 1, 3, 0x80]);
+        data.extend_from_slice(&[0xB2, 0x03, 0x23, 1, 4, 0x80]);
+        data.extend(std::iter::repeat_n(0u8, 64));
+
+        let records = read_framed_records(&data);
+        assert!(!records.order.is_empty());
+        assert!(decode(&data).is_none());
+    }
 }

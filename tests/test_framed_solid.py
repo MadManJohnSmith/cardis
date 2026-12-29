@@ -326,3 +326,35 @@ def test_a_record_that_cannot_be_read_is_a_refusal(monkeypatch) -> None:
     export = fs.framed_solid_step(b"", (), ())
     assert export.refusal == "framed-solid: IndexError: short record"
     assert export.step_text == ""
+
+
+def test_curve_limit_rejects_cycles_and_enforces_hop_cap() -> None:
+    def curve_ref(target: int) -> bytes:
+        return b"\x81\x78" + struct.pack("<I", target)
+
+    # Self-referential curve (1 -> 1) returns None cleanly.
+    self_ref = {1: (fs.CURVE, curve_ref(1))}
+    assert fs._limit(self_ref, 1, False) is None
+    assert fs._limit(self_ref, 1, True) is None
+
+    # Two-node cycle (1 -> 2 -> 1) returns None cleanly.
+    two_cycle = {
+        1: (fs.CURVE, curve_ref(2)),
+        2: (fs.CURVE, curve_ref(1)),
+    }
+    assert fs._limit(two_cycle, 1, False) is None
+    assert fs._limit(two_cycle, 1, True) is None
+
+    # Acyclic chain of exactly _MAX_CURVE_LIMIT_HOPS hops succeeds; +1 hop returns None.
+    cap = fs._MAX_CURVE_LIMIT_HOPS
+    leaf_id = cap + 10
+    line_payload = curve_ref(99) + struct.pack("<6d", 0.0, 0.0, 1.0, 0.0, 1.5, 9.25)
+    chain: dict[int, tuple[int, bytes]] = {leaf_id: (0x96, line_payload)}
+    for rid in range(1, cap + 1):
+        chain[rid] = (fs.CURVE, curve_ref(rid + 1))
+    chain[cap + 1] = (fs.CURVE, curve_ref(leaf_id))
+
+    assert fs._limit(chain, 2, False) == 1.5
+    assert fs._limit(chain, 2, True) == 9.25
+    assert fs._limit(chain, 1, False) is None
+    assert fs._limit(chain, 1, True) is None

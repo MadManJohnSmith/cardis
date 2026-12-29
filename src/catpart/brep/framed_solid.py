@@ -706,6 +706,8 @@ def _places(data, run: Sequence[tuple[int, int, int, int]]) -> list[int] | None:
 _MOST_BEFORE = 8
 #: Where the two limits of a form are, from the end of its E5 payload or its start.
 _LIMITS = {0xA0: -16, 0x96: -16, 0x97: 32, 0x98: 48}
+#: Maximum single-form curve hops followed by :func:`_limit` before failing closed.
+_MAX_CURVE_LIMIT_HOPS = 32
 
 
 def _limit(records: Records, place: int, high: bool) -> float | None:
@@ -714,14 +716,22 @@ def _limit(records: Records, place: int, high: bool) -> float | None:
     A curve that has only one form ends where the form does, and one with two
     has its own limits.
     """
-    record_class, payload = records.get(place, (0, b""))
-    if record_class == _CURVE:
-        forms, end = references(payload)
-        if len(forms) == 1:
-            return _limit(records, forms[0], high)
-        if len(payload) < end + 19:
-            return None
-        return struct.unpack_from("<2d", payload, end + 3)[high]
+    current = place
+    seen: set[int] = set()
+    while True:
+        record_class, payload = records.get(current, (0, b""))
+        if record_class == _CURVE:
+            forms, end = references(payload)
+            if len(forms) == 1:
+                if len(seen) >= _MAX_CURVE_LIMIT_HOPS or current in seen:
+                    return None
+                seen.add(current)
+                current = forms[0]
+                continue
+            if len(payload) < end + 19:
+                return None
+            return struct.unpack_from("<2d", payload, end + 3)[high]
+        break
     if record_class not in _LIMITS:
         return None
     at = _LIMITS[record_class]

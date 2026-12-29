@@ -300,3 +300,46 @@ def test_framed_brep_malformed_fails_closed():
         2: (0xD4, framed_brep._named([1])),
     }
     assert framed_brep._resolve_surface(cyclic, 1) is None
+
+
+def test_framed_brep_cyclic_curve_fails_closed(tmp_path: Path, capsys):
+    """Self-referential framed CURVE exits cleanly with missing-geometry-store."""
+    from catpart.cli import main_export
+
+    stream = (
+        bytes([0xB2, 0x03, 0x23, 2, 1, 0x81, 0x81])
+        + bytes([0xB2, 0x03, 0x06, 4, 2, 0x82, 0x81, 0x81, 0x14])
+        + bytes([0xB2, 0x03, 0x23, 1, 3, 0x80])
+        + bytes([0xB2, 0x03, 0x23, 1, 4, 0x80])
+    )
+    raw = fg.build_catpart(
+        header_dword=0x0000_0100,
+        payload=fg.storage_property_block(b"CATPrtCont", b"CATContainer")
+        + b"\x00" * 64
+        + stream
+        + b"\x00" * 64,
+        pad_before_table=0x600,
+    )
+    assert framed_brep.decode(raw) is None
+
+    part = tmp_path / "cyclic_curve.CATPart"
+    part.write_bytes(raw)
+    py_ply = tmp_path / "py.ply"
+    rc = main_export([str(part), "-o", str(py_ply)])
+    captured = capsys.readouterr()
+    assert rc == 1
+    assert "missing-geometry-store" in (captured.out + captured.err)
+    assert not py_ply.exists()
+
+    cli = _fidelity_cli()
+    if cli is not None:
+        rs_ply = tmp_path / "rs.ply"
+        proc = subprocess.run(
+            [str(cli), "export", str(part), str(rs_ply)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 1
+        assert "missing-geometry-store" in (proc.stdout + proc.stderr)
+        assert not rs_ply.exists()
