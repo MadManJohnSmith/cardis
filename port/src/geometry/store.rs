@@ -741,10 +741,10 @@ mod tests {
         region.extend_from_slice(b"\x80\x01\x00\x00\x00\x00\x22\x0c\x00\x00\x00");
         region.extend_from_slice(b"\x34\x01\x01\x00\x34\x10CATUnicodeString");
         region.extend_from_slice(b"\xa0\x02\x00\x00\x00\x00\x34\x0aCATStdCont\x9f");
-        region.extend_from_slice(&vec![0x33u8; 60]); // the body territory
+        region.extend_from_slice(&[0x33u8; 60]); // the body territory
         let cb = region.len();
         region.extend_from_slice(&tail);
-        region.extend_from_slice(&vec![0x44u8; 126]); // the inter-block tail
+        region.extend_from_slice(&[0x44u8; 126]); // the inter-block tail
         let blocks = blocks_with(0, "CATStdCont");
         let span = locate_store(&region, 0, &blocks, region.len(), CONTAINER_STDCONT)
             .unwrap()
