@@ -1,10 +1,7 @@
-/* Test suite for standalone orbit keyboard controls (site/viewer/orbit.js)
-   and configurable shortcut gating + persistence (site/viewer/shortcuts.js).
+/* Test suite for configurable shortcut gating + persistence (site/viewer/shortcuts.js).
    Zero-dependency ES module. Run via: node tests/test_viewer_keyboard.mjs */
 
 import assert from "node:assert/strict";
-import * as THREE from "../site/viewer/three.module.min.js";
-import { attachOrbit } from "../site/viewer/orbit.js";
 import {
   DEFAULT_SHORTCUT_MODE,
   SHORTCUT_STORAGE_KEY,
@@ -13,76 +10,7 @@ import {
   saveShortcutMode,
 } from "../site/viewer/shortcuts.js";
 
-/* ---- 1. attachOrbit keyboard orbit & zoom ------------------------ */
-
-{
-  const handlers = {};
-  const canvas = {
-    addEventListener: (type, fn) => { handlers[type] = fn; },
-    setPointerCapture() {},
-    releasePointerCapture() {},
-  };
-  const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 1e7);
-  const orbit = attachOrbit(canvas, camera);
-  orbit.frame(new THREE.Vector3(0, 0, 0), 10);
-
-  const fire = (key, extra = {}) => {
-    let prevented = false;
-    handlers.keydown({ key, preventDefault: () => { prevented = true; }, ...extra });
-    return prevented;
-  };
-
-  const pos0 = camera.position.clone();
-  const r0 = camera.position.length();
-
-  // ArrowLeft / ArrowRight orbit azimuth at constant radius.
-  assert.equal(fire("ArrowLeft"), true, "orbit.js ArrowLeft prevents default");
-  assert.ok(camera.position.distanceTo(pos0) > 1e-3, "orbit.js ArrowLeft moves camera");
-  assert.ok(Math.abs(camera.position.length() - r0) < 1e-6, "orbit.js ArrowLeft keeps radius");
-
-  const posAfterLeft = camera.position.clone();
-  assert.equal(fire("ArrowRight", { shiftKey: true }), true, "orbit.js Shift+ArrowRight prevents default");
-  const fineMove = camera.position.distanceTo(posAfterLeft);
-  const coarseMove = posAfterLeft.distanceTo(pos0);
-  assert.ok(fineMove > 0 && fineMove < coarseMove / 2, "orbit.js Shift+ArrowRight is finer than coarse step");
-
-  // ArrowUp / ArrowDown change polar angle (y coordinate) and clamp inside (0, PI).
-  const y0 = camera.position.y;
-  assert.equal(fire("ArrowUp"), true, "orbit.js ArrowUp prevents default");
-  assert.ok(camera.position.y > y0, "orbit.js ArrowUp raises camera toward north pole");
-  for (let i = 0; i < 40; i++) fire("ArrowUp");
-  assert.ok(camera.position.y < r0 && camera.position.y > r0 * Math.cos(0.02), "orbit.js ArrowUp clamps at PHI_MIN");
-  for (let i = 0; i < 60; i++) fire("ArrowDown");
-  assert.ok(camera.position.y > -r0 && camera.position.y < -r0 * Math.cos(0.02), "orbit.js ArrowDown clamps at PHI_MAX");
-
-  // +, =, - zoom radius within [0.01, 1e7].
-  orbit.frame(new THREE.Vector3(0, 0, 0), 10);
-  const rStart = camera.position.length();
-  assert.equal(fire("+"), true, "orbit.js + prevents default");
-  const rIn1 = camera.position.length();
-  assert.ok(rIn1 < rStart, "orbit.js + zooms in");
-  assert.equal(fire("="), true, "orbit.js = prevents default");
-  const rIn2 = camera.position.length();
-  assert.ok(rIn2 < rIn1, "orbit.js = zooms in");
-  assert.equal(fire("-"), true, "orbit.js - prevents default");
-  assert.ok(camera.position.length() > rIn2, "orbit.js - zooms out");
-
-  // Lower and upper clamps.
-  orbit.frame(new THREE.Vector3(0, 0, 0), 0.001);
-  assert.ok(Math.abs(camera.position.length() - 0.01) < 1e-6);
-  fire("+");
-  assert.ok(Math.abs(camera.position.length() - 0.01) < 1e-6, "orbit.js zoom in clamps at 0.01");
-
-  // Ignored modifiers and unrelated keys.
-  const posFrozen = camera.position.clone();
-  assert.equal(fire("ArrowLeft", { ctrlKey: true }), false, "orbit.js ignores Ctrl+ArrowLeft");
-  assert.equal(fire("ArrowDown", { metaKey: true }), false, "orbit.js ignores Meta+ArrowDown");
-  assert.equal(fire("-", { altKey: true }), false, "orbit.js ignores Alt+-");
-  assert.equal(fire("w"), false, "orbit.js ignores unrelated keys");
-  assert.ok(camera.position.distanceTo(posFrozen) < 1e-12, "orbit.js ignored keys leave camera untouched");
-}
-
-/* ---- 2. shortcut mode persistence -------------------------------- */
+/* ---- 1. shortcut mode persistence -------------------------------- */
 
 {
   const store = new Map();
@@ -107,7 +35,7 @@ import {
   assert.equal(saveShortcutMode("off", throwingStorage), "off", "save survives storage error");
 }
 
-/* ---- 3. shortcut gating: on, focus, off, Alt+Shift fallback ------ */
+/* ---- 2. shortcut gating: on, focus, off, Alt+Shift fallback ------ */
 
 {
   const canvas = { id: "scene" };
@@ -122,10 +50,17 @@ import {
     ["F", "fit"],
     ["1", "view-iso"],
     ["2", "view-front"],
-    ["3", "view-top"],
-    ["4", "view-right"],
+    ["3", "view-back"],
+    ["4", "view-top"],
+    ["5", "view-bottom"],
+    ["6", "view-left"],
+    ["7", "view-right"],
+    ["o", "projection-toggle"],
+    ["O", "projection-toggle"],
     ["w", "wire-toggle"],
     ["e", "edges-toggle"],
+    ["a", "axes-toggle"],
+    ["A", "axes-toggle"],
     ["s", "section-toggle"],
     ["m", "measure-toggle"],
     ["?", "keys-help"],
@@ -159,11 +94,16 @@ import {
     [{ key: "F", altKey: true, shiftKey: true }, "fit"],
     [{ key: "!", code: "Digit1", altKey: true, shiftKey: true }, "view-iso"],
     [{ key: "@", code: "Digit2", altKey: true, shiftKey: true }, "view-front"],
-    [{ key: "#", code: "Digit3", altKey: true, shiftKey: true }, "view-top"],
-    [{ key: "$", code: "Digit4", altKey: true, shiftKey: true }, "view-right"],
+    [{ key: "#", code: "Digit3", altKey: true, shiftKey: true }, "view-back"],
+    [{ key: "$", code: "Digit4", altKey: true, shiftKey: true }, "view-top"],
+    [{ key: "%", code: "Digit5", altKey: true, shiftKey: true }, "view-bottom"],
+    [{ key: "^", code: "Digit6", altKey: true, shiftKey: true }, "view-left"],
+    [{ key: "&", code: "Digit7", altKey: true, shiftKey: true }, "view-right"],
+    [{ key: "O", altKey: true, shiftKey: true }, "projection-toggle"],
     [{ key: "W", altKey: true, shiftKey: true }, "wire-toggle"],
     [{ key: "„", code: "KeyW", altKey: true, shiftKey: true }, "wire-toggle"],
     [{ key: "E", altKey: true, shiftKey: true }, "edges-toggle"],
+    [{ key: "A", altKey: true, shiftKey: true }, "axes-toggle"],
     [{ key: "S", altKey: true, shiftKey: true }, "section-toggle"],
     [{ key: "M", altKey: true, shiftKey: true }, "measure-toggle"],
     [{ key: "?", altKey: true, shiftKey: true }, "keys-help"],
