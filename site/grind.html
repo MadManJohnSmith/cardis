@@ -80,7 +80,6 @@
   <h2 class="section">Where the remaining failures are</h2>
   <p class="section-sub" id="cls-sub"></p>
   <div class="cls-grid" id="cls-grid"></div>
-
 </main>
 
   <!-- chrome:footer -->
@@ -131,9 +130,11 @@
     " (" + lr.dev.pct + "%), held-out " + lr.held_out.pass + "/" +
     lr.held_out.total + " (" + lr.held_out.pct + "%)" + adjusted + " — run " + lr.run_id + ".";
 
-  function table(rows, cols, headers, labelId) {
+  function table(rows, cols, headers, labelId, caption) {
     return '<div class="table-wrap" role="region" tabindex="0" aria-labelledby="' + labelId + '">' +
-      "<table><thead><tr>" +
+      "<table>" +
+      '<caption class="sr">' + caption + "</caption>" +
+      "<thead><tr>" +
       '<th scope="col">' + headers[0] + "</th>" +
       '<th scope="col" class="n">' + headers[1] + "</th>" +
       '<th scope="col">' + headers[2] + "</th>" +
@@ -154,7 +155,7 @@
         { m: "L2 Submarino", v: W.submarino.pass + "/" + W.submarino.total + " (" + W.submarino.pct + "%)", n: "external snapshot, not re-run in this checkout" },
         { m: "not-manifold", v: String(W.not_manifold), n: "W26 adds no manifold failures" },
         { m: "Open Rate", v: W.open_rate, n: "honest: feature-tree-only parts excluded" },
-      ], ["m", "v", "n"], ["Metric", "Value", "Notes"], "cls-w26") + "</div>";
+      ], ["m", "v", "n"], ["Metric", "Value", "Notes"], "cls-w26", "W26 close-out summary") + "</div>";
   }
   var marathonCard = "";
   if (D.marathon) {
@@ -167,15 +168,15 @@
         { m: "L2 Submarino", v: M.submarino.pass + "/" + M.submarino.total + " (" + M.submarino.pct + "%)", n: "external snapshot, 757 parts" },
         { m: "not-manifold", v: String(M.not_manifold), n: "down from 277 at the baseline" },
         { m: "Open Rate", v: M.open_rate, n: "honest: feature-tree-only parts excluded" },
-      ], ["m", "v", "n"], ["Metric", "Value", "Notes"], "cls-marathon") + "</div>";
+      ], ["m", "v", "n"], ["Metric", "Value", "Notes"], "cls-marathon", "Marathon v3 summary") + "</div>";
   }
   document.getElementById("cls-grid").innerHTML = w26Card + marathonCard +
     '<div class="cls-card"><h3 id="cls-baseline">Failure classes at the 2026-11-10 baseline</h3>' +
     '<div class="src">committed census · population ' + c.baseline_census.population + " parts (dev + held-out)</div>" +
-    table(c.baseline_census.rows, ["class", "n", "note"], ["Class", "Count", "Notes"], "cls-baseline") + "</div>" +
+    table(c.baseline_census.rows, ["class", "n", "note"], ["Class", "Count", "Notes"], "cls-baseline", "Failure classes at the 2026-11-10 baseline") + "</div>" +
     '<div class="cls-card"><h3 id="cls-fail-closed">The 386 stores that fail closed or export but fail, partitioned</h3>' +
     '<div class="src">' + c.fail_closed_stores.source + "</div>" +
-    table(c.fail_closed_stores.rows, ["family", "n", "stage8"], ["Family", "Count", "Notes"], "cls-fail-closed") + "</div>";
+    table(c.fail_closed_stores.rows, ["family", "n", "stage8"], ["Family", "Count", "Notes"], "cls-fail-closed", "Partition of the 386 fail-closed or failing stores") + "</div>";
 })();
 </script>
 <script>
