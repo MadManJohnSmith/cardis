@@ -16,8 +16,6 @@ import shutil
 import subprocess
 from pathlib import Path
 
-import pytest
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
 NODE_TEST_SCRIPT = REPO_ROOT / "tests" / "test_viewer_export.mjs"
 
@@ -25,8 +23,7 @@ NODE_TEST_SCRIPT = REPO_ROOT / "tests" / "test_viewer_export.mjs"
 def test_viewer_export_node_suite() -> None:
     """Run the Node.js ES module test suite for browser multi-format export."""
     node = shutil.which("node")
-    if not node:
-        pytest.skip("Node.js runtime not found on PATH")
+    assert node is not None, "Node.js runtime not found on PATH"
 
     assert NODE_TEST_SCRIPT.is_file(), f"Test script missing: {NODE_TEST_SCRIPT}"
 
