@@ -28,6 +28,7 @@ BASE = {
     "docs/adr/0001-fitness-protocol.md": "# ADR-0001\n",
     "manifests/corpus-manifest.csv": "sha256,split\n",
     ".github/workflows/ci.yml": "name: CI\n",
+    "scripts/agents/check_refs.py": "# checker\n",
     "port/rust-toolchain.toml": "[toolchain]\n",
     "port/pkg/port.js": "// built\n",
     "site/viewer/pkg/port.js": "// built\n",
@@ -86,6 +87,12 @@ def test_editing_an_adr_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     rc, out = findings(make_repo(tmp_path, {"docs/adr/0001-fitness-protocol.md": "# ADR-0001 (edited)\n"}), capsys)
     assert rc == 1
     assert "docs/adr/0001-fitness-protocol.md: edited, but the path is frozen" in out
+
+
+def test_editing_an_agent_script_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    rc, out = findings(make_repo(tmp_path, {"scripts/agents/check_refs.py": "# edited\n"}), capsys)
+    assert rc == 1
+    assert "scripts/agents/check_refs.py: edited, but the path is frozen" in out
 
 
 def test_appending_a_history_row_passes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -227,7 +234,7 @@ def test_glob_semantics() -> None:
 
 def test_committed_rules_parse_and_each_matches_a_tracked_file() -> None:
     rules = guard.parse_rules(RULES.read_text(encoding="utf-8"))
-    assert [r.mode for r in rules].count("frozen") == 7
+    assert [r.mode for r in rules].count("frozen") == 8
     tracked = subprocess.run(["git", "-C", str(ROOT), "ls-files"], capture_output=True, text=True, check=True).stdout.split()
     assert tracked, "the test runs in a git checkout"
     for rule in rules:
