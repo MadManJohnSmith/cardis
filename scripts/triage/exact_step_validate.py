@@ -2193,12 +2193,12 @@ class PersistentOCCTValidator:
         self._spawn()
         if failure_kind == "worker_timeout":
             error_msg = (
-                f"worker_timeout: worker restart after {self.timeout_s:g}s timeout; "
+                f"worker restart after timeout ({self.timeout_s:g}s); "
                 f"stderr tail: {detail or '<none>'}"
             )
         else:
             error_msg = (
-                f"worker_crash: worker restart after crash/exit; "
+                f"worker restart after crash/exit; "
                 f"stderr tail: {detail or '<none>'}"
             )
         return {
@@ -2373,12 +2373,7 @@ def validate_exact_step(
                 diagnostics["worker_rss_mb"] = resp["worker_rss_mb"]
             if resp.get("error_kind"):
                 diagnostics["error_kind"] = resp["error_kind"]
-        error_text = str(resp["error"])
-        refusal = (
-            error_text
-            if error_text.startswith(("worker_timeout", "worker_crash"))
-            else f"worker: {error_text}"
-        )
+        refusal = f"worker: {resp['error']}"
         return build(
             rule1_ok=True, rule2_ok=False, rule3_ok=False,
             n_faces=rule1.n_faces, by_surface=rule1.by_surface,

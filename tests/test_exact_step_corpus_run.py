@@ -941,13 +941,13 @@ def test_runner_prefers_pre_restart_rss_and_separates_timeout_from_crash(tmp_pat
             if self.calls == 1:
                 return {
                     "worker_pid": None,
-                    "error": "worker_timeout: worker restart after 60s timeout; stderr tail: <none>",
+                    "error": "worker restart after timeout (60s); stderr tail: <none>",
                     "error_kind": "worker_timeout",
                     "worker_rss_mb": 388.4,
                 }
             return {
                 "worker_pid": None,
-                "error": "worker_crash: worker restart after crash/exit; stderr tail: sigsegv",
+                "error": "worker restart after crash/exit; stderr tail: sigsegv",
                 "error_kind": "worker_crash",
                 "worker_rss_mb": 412.2,
             }
@@ -969,8 +969,8 @@ def test_runner_prefers_pre_restart_rss_and_separates_timeout_from_crash(tmp_pat
     assert [row["status"] for row in rows] == ["validation_failed", "validation_failed"]
     assert rows[0]["rss_mb"] == 388.4
     assert rows[1]["rss_mb"] == 412.2
-    assert rows[0]["refusal"].startswith("worker_timeout:")
-    assert rows[1]["refusal"].startswith("worker_crash:")
+    assert rows[0]["refusal"].startswith("worker: worker restart after timeout")
+    assert rows[1]["refusal"].startswith("worker: worker restart after crash")
 
     with taxonomy_csv.open(newline="", encoding="utf-8") as handle:
         table = list(csv.reader(handle))

@@ -1269,9 +1269,7 @@ def test_validator_timeout_reports_worker_timeout_and_pre_kill_rss(tmp_path: Pat
     validator._request = fake_request  # type: ignore[method-assign]
     resp = validator.validate(tmp_path / "part.stp")
     assert resp["error_kind"] == "worker_timeout"
-    assert resp["error"].startswith("worker_timeout:")
-    assert "restart" in resp["error"]
-    assert "15s timeout" in resp["error"]
+    assert resp["error"].startswith("worker restart after timeout (15s)")
     assert "busy in Extrema" in resp["error"]
     assert resp["worker_rss_mb"] == pytest.approx(342.7)
     assert events == ["rss", "kill", "spawn"]
@@ -1288,8 +1286,7 @@ def test_validator_crash_reports_worker_crash_and_pre_kill_rss(tmp_path: Path) -
     validator._request = fake_request  # type: ignore[method-assign]
     resp = validator.validate(tmp_path / "part.stp")
     assert resp["error_kind"] == "worker_crash"
-    assert resp["error"].startswith("worker_crash:")
-    assert "restart" in resp["error"]
+    assert resp["error"].startswith("worker restart after crash/exit")
     assert "Segmentation fault" in resp["error"]
     assert resp["worker_rss_mb"] == pytest.approx(342.7)
     assert events == ["rss", "kill", "spawn"]
@@ -1307,7 +1304,7 @@ def test_validate_exact_step_propagates_timeout_diagnostics(tmp_path: Path) -> N
     diagnostics: dict[str, object] = {}
     v = esv.validate_exact_step(validator, step, diagnostics=diagnostics)
     assert not v.ok
-    assert v.refusal is not None and v.refusal.startswith("worker_timeout:")
+    assert v.refusal is not None and v.refusal.startswith("worker: worker restart after timeout (25s)")
     assert diagnostics["error_kind"] == "worker_timeout"
     assert diagnostics["worker_rss_mb"] == pytest.approx(342.7)
 

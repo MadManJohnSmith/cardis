@@ -523,17 +523,11 @@ def _fallback_metric(
         return {**base, "ok": False, "validate_ms": validate_ms,
                 "refusal": "validator: worker response is not a dict"}
     if response.get("error"):
-        error_text = str(response["error"])
-        refusal = (
-            error_text
-            if error_text.startswith(("worker_timeout", "worker_crash"))
-            else f"worker: {error_text}"
-        )
         return {
             **base,
             "ok": False,
             "validate_ms": validate_ms,
-            "refusal": refusal,
+            "refusal": f"worker: {response['error']}",
             "worker_rss_mb": _json_num(response.get("worker_rss_mb")),
         }
 
@@ -1076,7 +1070,11 @@ def _primary_cause(row: dict[str, Any]) -> str:
         text = str(refusal)
         if text.startswith("read failed"):
             return "read_failed"
-        for prefix in ("rule1", "rule2", "rule3", "worker_timeout", "worker_crash", "worker"):
+        if text.startswith("worker_timeout") or text.startswith("worker: worker restart after timeout"):
+            return "worker_timeout"
+        if text.startswith("worker_crash") or text.startswith("worker: worker restart after crash"):
+            return "worker_crash"
+        for prefix in ("rule1", "rule2", "rule3", "worker"):
             if text.startswith(prefix):
                 return prefix
         return text
