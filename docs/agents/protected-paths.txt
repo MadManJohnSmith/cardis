@@ -21,6 +21,7 @@ frozen        docs/agents/protected-paths.txt
 frozen        docs/adr/**
 frozen        manifests/**
 frozen        .github/workflows/**
+frozen        scripts/agents/**
 frozen        port/rust-toolchain.toml
 frozen        port/pkg/**
 frozen        site/viewer/pkg/**
