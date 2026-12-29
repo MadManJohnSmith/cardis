@@ -27,6 +27,14 @@ import dataclasses
 import math
 
 from catpart.brep import curves
+from catpart.brep.exact_types import (
+    _nonnegative,
+    _num,
+    _positive,
+    _unit_vec3,
+    _vec2,
+    _vec3,
+)
 from catpart.geometry import display
 from catpart.geometry.errors import ExportError
 
@@ -42,9 +50,6 @@ __all__ = [
     "match_ellipse_for_edge",
     "match_line_for_edge",
 ]
-
-#: Unit-vector tolerance shared with ``exact_types`` (``|n| - 1``).
-UNIT_TOL = 1e-6
 
 #: The oblique-intersection window of :func:`match_ellipse_for_edge`
 #: (``|n . a|``): outside it the plane is tangent/parallel (no ellipse)
@@ -78,54 +83,6 @@ _KEY_ANGLE_GRID = 9
 
 
 # ------------------------------------------------------------ validation
-
-
-def _num(value, label: str) -> float:
-    """A finite non-bool number, or :class:`ValueError`."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"{label}: expected a number, got {value!r}")
-    value = float(value)
-    if not math.isfinite(value):
-        raise ValueError(f"{label}: expected a finite number, got {value!r}")
-    return value
-
-
-def _vec3(value, label: str) -> tuple[float, float, float]:
-    if not isinstance(value, (tuple, list)) or len(value) != 3:
-        raise ValueError(f"{label}: expected a 3-tuple, got {value!r}")
-    vec = tuple(_num(c, f"{label}[{i}]") for i, c in enumerate(value))
-    return (vec[0], vec[1], vec[2])
-
-
-def _vec2(value, label: str) -> tuple[float, float]:
-    if not isinstance(value, (tuple, list)) or len(value) != 2:
-        raise ValueError(f"{label}: expected a 2-tuple, got {value!r}")
-    vec = tuple(_num(c, f"{label}[{i}]") for i, c in enumerate(value))
-    return (vec[0], vec[1])
-
-
-def _unit_vec3(value, label: str) -> tuple[float, float, float]:
-    vec = _vec3(value, label)
-    norm = math.sqrt(vec[0] * vec[0] + vec[1] * vec[1] + vec[2] * vec[2])
-    if abs(norm - 1.0) > UNIT_TOL:
-        raise ValueError(
-            f"{label}: expected a unit vector (|norm-1| <= 1e-6), got {value!r}"
-        )
-    return vec
-
-
-def _nonnegative(value, label: str) -> float:
-    num = _num(value, label)
-    if num < 0.0:
-        raise ValueError(f"{label}: expected >= 0, got {value!r}")
-    return num
-
-
-def _positive(value, label: str) -> float:
-    num = _num(value, label)
-    if num <= 0.0:
-        raise ValueError(f"{label}: expected > 0, got {value!r}")
-    return num
 
 
 def _offset_or_ident(value, label: str) -> int:

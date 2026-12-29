@@ -8,3 +8,21 @@ The package is Python-first, src-layout, with a stdlib-only core
 the Phase 1 evidence note (docs/evidence/2026-11-07-container-triage.md)
 and the byte ranges that justify each structure they parse.
 """
+
+from catpart.assembly import build_assembly_graph
+from catpart.cli import build_inspect_report
+from catpart.describe import describe as _describe, to_prompt
+from catpart.diff import diff_versions
+from catpart.geometry import build_export
+
+# Not ``describe``: that name is the ``catpart.describe`` subpackage.
+describe_file = _describe
+
+__all__ = [
+    "build_assembly_graph",
+    "build_export",
+    "build_inspect_report",
+    "describe_file",
+    "diff_versions",
+    "to_prompt",
+]
