@@ -38,6 +38,9 @@ body { --accent: var(--link); }
   font-size: 13.5px;
   color: var(--ink-dim);
 }
+:lang(es) .drop.compact .drop-inner::before {
+  content: "Cargar otro .CATPart — haz clic o suéltalo aquí.";
+}
 .s42-loader {
   display: flex;
   flex-wrap: wrap;

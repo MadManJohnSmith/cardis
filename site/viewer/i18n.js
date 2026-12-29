@@ -39,17 +39,41 @@
     [/^Total declared instances$/, "Instancias declaradas"],
     [/^Instances placed with 3D transform$/, "Instancias colocadas con transformación 3D"],
     [/^Instances with identity origin placement$/, "Instancias en el origen"],
+    [/^Component parts missing from catalog \(never omitted\)$/, "Piezas de componente que faltan en el catálogo (nunca se omiten)"],
     [/^Undecodable placements \(anti-masking enforced\)$/, "Posiciones sin decodificar (nunca se inventan)"],
+    [/^Instance placed at spatial 3D transform$/, "Instancia colocada con transformación espacial 3D"],
+    [/^Default identity placement at origin$/, "Posición de identidad predeterminada en el origen"],
+    [/^Part missing from catalog — not rendered in 3D scene \(never omitted from tree\)$/, "Pieza que falta en el catálogo — no se dibuja en la escena 3D (nunca se omite del árbol)"],
+    [/^Transform unresolvable — anti-masking: never falls back to identity origin$/, "Transformación sin resolver — antienmascaramiento: nunca vuelve al origen de identidad"],
     [/^Part missing from catalog$/, "Pieza que falta en el catálogo"],
+    [/^Hide instance$/, "Ocultar instancia"],
+    [/^Show instance$/, "Mostrar instancia"],
+    [/^Isolate instance$/, "Aislar instancia"],
+    [/^Toggle visibility for (.+)$/, "Alternar visibilidad de $1"],
+    [/^Isolate (.+)$/, "Aislar $1"],
+    [/^Spatial coordinates table$/, "Tabla de coordenadas espaciales"],
+    [/^Identity coordinates table$/, "Tabla de coordenadas de identidad"],
+    [/^Select root assembly product$/, "Seleccionar producto raíz del ensamble"],
     [/^Translation \(mm\)$/, "Traslación (mm)"],
     [/^Quaternion \(w-first\)$/, "Cuaternión (w primero)"],
     [/^Part Number$/, "Número de pieza"], [/^Pairing Rule$/, "Regla de unión"],
+    [/^Classification$/, "Clasificación"], [/^Object Tag$/, "Etiqueta de objeto"],
     [/^Coordinate Transform$/, "Transformación de coordenadas"],
     [/^Unknown Instance$/, "Instancia desconocida"], [/^Unresolved Part$/, "Pieza sin resolver"],
+    [/^Undecodable Placement$/, "Posición sin decodificar"],
+    [/^Origin Identity Default$/, "Identidad de origen predeterminada"],
+    [/^Transform unresolvable from binary records\. Anti-masking invariant strictly enforced: this instance is never defaulted to origin identity\.$/, "No se puede resolver la transformación desde los registros binarios. Se aplica estrictamente el antienmascaramiento: esta instancia nunca toma la identidad de origen por defecto."],
+    [/^Component \.CATPart file missing from uploaded catalog\. The instance is classified and visible in the tree, but 3D geometry is not available\.$/, "Falta el archivo .CATPart del componente en el catálogo cargado. La instancia está clasificada y visible en el árbol, pero la geometría 3D no está disponible."],
+    [/^No _Position transform declared in CATProduct pool\. Placed at canonical identity origin\.$/, "No se declaró ninguna transformación _Position en el grupo del CATProduct. Colocada en el origen de identidad canónico."],
+    [/^Placed$/, "Colocada"], [/^Identity$/, "Identidad"],
+    [/^Unresolved$/, "Sin resolver"], [/^Undecodable$/, "Sin decodificar"],
     [/^Assembly Root$/, "Raíz del ensamble"],
+    [/(\d+) placed\b/, "$1 colocadas"], [/(\d+) identity\b/, "$1 identidad"],
     [/(\d+) unresolved/, "$1 sin resolver"], [/(\d+) undecodable/, "$1 sin decodificar"],
     [/(\d+) instances\b/, "$1 instancias"], [/(\d+) instance\b/, "$1 instancia"],
     [/(\d+) meshes\b/, "$1 mallas"],
+    [/^the sanity gate passes on any non-empty manifold mesh — this export is not complete$/, "la revisión aprueba cualquier malla manifold no vacía: esta exportación no está completa"],
+    [/^no export — the decode failed \(see the classified error\)$/, "sin exportación — la decodificación falló (consulta el error clasificado)"],
     [/^size (.+) \(file units, most likely mm\)$/, "tamaño $1 (unidades del archivo, probablemente mm)"],
     [/^sample fetch failed: (\d+)$/, "no se pudo cargar el ejemplo: $1"],
     [/^This does not look like a CATIA V5 file\. .*$/, "No parece un archivo CATIA V5. Revisa que sea un .CATPart o .CATProduct guardado con CATIA V5, no con V4 ni 3DEXPERIENCE."],
@@ -74,10 +98,23 @@
     [/^(\d[\d,]*) of (\d[\d,]*)$/, "$1 de $2"],
     [/^You can report it on GitHub with the error name above; the file itself is not needed\.$/, "Puedes reportarlo en GitHub con el nombre del error de arriba; no hace falta compartir el archivo."],
   ];
+  var ATTRS = ["aria-label", "title"];
   function tr(text) {
     var out = text;
     for (var i = 0; i < RULES.length; i++) out = out.replace(RULES[i][0], RULES[i][1]);
     return out;
+  }
+  function trAttrs(el) {
+    if (el.nodeType !== 1 || el.tagName === "SCRIPT" || el.tagName === "CODE") return;
+    for (var i = 0; i < ATTRS.length; i++) {
+      var name = ATTRS[i];
+      var raw = el.getAttribute(name);
+      if (!raw) continue;
+      var trimmed = raw.trim();
+      if (!trimmed) continue;
+      var done = tr(trimmed);
+      if (done !== trimmed) el.setAttribute(name, raw.replace(trimmed, done));
+    }
   }
   function walk(node) {
     if (node.nodeType === 3) {
@@ -88,6 +125,7 @@
       return;
     }
     if (node.nodeType !== 1 || node.tagName === "SCRIPT" || node.tagName === "CODE") return;
+    trAttrs(node);
     for (var c = node.firstChild; c; c = c.nextSibling) walk(c);
   }
   var root = document.querySelector(".viewer-grid") || document.body;
@@ -95,7 +133,14 @@
   new MutationObserver(function (list) {
     list.forEach(function (m) {
       if (m.type === "characterData") walk(m.target);
+      else if (m.type === "attributes") trAttrs(m.target);
       else m.addedNodes.forEach(walk);
     });
-  }).observe(root, { subtree: true, childList: true, characterData: true });
+  }).observe(root, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ATTRS,
+  });
 })();
