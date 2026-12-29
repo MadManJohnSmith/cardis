@@ -241,7 +241,7 @@ def nav_block(path: str) -> str:
 def footer_block(path: str) -> str:
     t = TEXT[PAGES[path][0]]
     cols = "".join(
-        f"<div><h2>{title}</h2><ul>"
+        f'<div><p class="foot-head">{title}</p><ul>'
         + "".join(f'<li><a href="{html.escape(_href(path, target))}">{label}</a></li>' for label, target in items)
         + "</ul></div>"
         for title, items in t["cols"]

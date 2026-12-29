@@ -83,7 +83,7 @@
 </main>
 
   <!-- chrome:footer -->
-<footer><div class="cols"><div><h2>Use it</h2><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><h2>Results</h2><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><h2>Docs</h2><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><h2>Project</h2><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/COMMERCIAL.md">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
+<footer><div class="cols"><div><p class="foot-head">Use it</p><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><p class="foot-head">Results</p><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><p class="foot-head">Docs</p><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><p class="foot-head">Project</p><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/COMMERCIAL.md">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
 <!-- /chrome:footer -->
 
 </div>
@@ -96,7 +96,7 @@
 (function () {
   var D = window.GRIND_DATA || { timeline: [], classes: {} };
   var KIND_LABEL = {
-    law: { t: "law landed", c: "var(--accent)" },
+    law: { t: "law landed", c: "var(--accent-ink)" },
     row: { t: "fitness row accepted", c: "var(--good)" },
     census: { t: "census / refutation", c: "var(--warn)" },
     work: { t: "tooling merged", c: "var(--ink)" },
@@ -130,8 +130,9 @@
     " (" + lr.dev.pct + "%), held-out " + lr.held_out.pass + "/" +
     lr.held_out.total + " (" + lr.held_out.pct + "%)" + adjusted + " — run " + lr.run_id + ".";
 
-  function table(rows, cols, headers, caption) {
-    return "<table>" +
+  function table(rows, cols, headers, labelId, caption) {
+    return '<div class="table-wrap" role="region" tabindex="0" aria-labelledby="' + labelId + '">' +
+      "<table>" +
       '<caption class="sr">' + caption + "</caption>" +
       "<thead><tr>" +
       '<th scope="col">' + headers[0] + "</th>" +
@@ -139,13 +140,14 @@
       '<th scope="col">' + headers[2] + "</th>" +
       "</tr></thead><tbody>" +
       rows.map(function (r) {
-        return '<tr><th scope="row">' + r[cols[0]] + "</th><td class='n'>" + r[cols[1]] + "</td><td>" + (r[cols[2]] || "") + "</td></tr>";
-      }).join("") + "</tbody></table>";
+        return '<tr><th scope="row">' + r[cols[0]] + '</th><td class="n">' + r[cols[1]] + "</td><td>" + (r[cols[2]] || "") + "</td></tr>";
+      }).join("") +
+      "</tbody></table></div>";
   }
   var w26Card = "";
   if (D.w26) {
     var W = D.w26;
-    w26Card = '<div class="cls-card"><h3>W26 close-out — ' + W.date + '</h3>' +
+    w26Card = '<div class="cls-card"><h3 id="cls-w26">W26 close-out — ' + W.date + '</h3>' +
       '<div class="src">' + W.label + '</div>' +
       table([
         { m: "L2 dev", v: W.dev.pass + "/" + W.dev.total + " (" + W.dev.pct + "%)", n: W.note },
@@ -153,12 +155,12 @@
         { m: "L2 Submarino", v: W.submarino.pass + "/" + W.submarino.total + " (" + W.submarino.pct + "%)", n: "external snapshot, not re-run in this checkout" },
         { m: "not-manifold", v: String(W.not_manifold), n: "W26 adds no manifold failures" },
         { m: "Open Rate", v: W.open_rate, n: "honest: feature-tree-only parts excluded" },
-      ], ["m", "v", "n"], ["Metric", "Value", "Notes"], "W26 close-out summary") + "</div>";
+      ], ["m", "v", "n"], ["Metric", "Value", "Notes"], "cls-w26", "W26 close-out summary") + "</div>";
   }
   var marathonCard = "";
   if (D.marathon) {
     var M = D.marathon;
-    marathonCard = '<div class="cls-card"><h3>Marathon v3 — ' + M.date + '</h3>' +
+    marathonCard = '<div class="cls-card"><h3 id="cls-marathon">Marathon v3 — ' + M.date + '</h3>' +
       '<div class="src">' + M.label + '</div>' +
       table([
         { m: "L2 dev", v: M.dev.pass + "/" + M.dev.total + " (" + M.dev.pct + "%)", n: M.note },
@@ -166,15 +168,15 @@
         { m: "L2 Submarino", v: M.submarino.pass + "/" + M.submarino.total + " (" + M.submarino.pct + "%)", n: "external snapshot, 757 parts" },
         { m: "not-manifold", v: String(M.not_manifold), n: "down from 277 at the baseline" },
         { m: "Open Rate", v: M.open_rate, n: "honest: feature-tree-only parts excluded" },
-      ], ["m", "v", "n"], ["Metric", "Value", "Notes"], "Marathon v3 summary") + "</div>";
+      ], ["m", "v", "n"], ["Metric", "Value", "Notes"], "cls-marathon", "Marathon v3 summary") + "</div>";
   }
   document.getElementById("cls-grid").innerHTML = w26Card + marathonCard +
-    '<div class="cls-card"><h3>Failure classes at the 2026-11-10 baseline</h3>' +
+    '<div class="cls-card"><h3 id="cls-baseline">Failure classes at the 2026-11-10 baseline</h3>' +
     '<div class="src">committed census · population ' + c.baseline_census.population + " parts (dev + held-out)</div>" +
-    table(c.baseline_census.rows, ["class", "n", "note"], ["Class", "Count", "Notes"], "Failure classes at the 2026-11-10 baseline") + "</div>" +
-    '<div class="cls-card"><h3>The 386 stores that fail closed or export but fail, partitioned</h3>' +
+    table(c.baseline_census.rows, ["class", "n", "note"], ["Class", "Count", "Notes"], "cls-baseline", "Failure classes at the 2026-11-10 baseline") + "</div>" +
+    '<div class="cls-card"><h3 id="cls-fail-closed">The 386 stores that fail closed or export but fail, partitioned</h3>' +
     '<div class="src">' + c.fail_closed_stores.source + "</div>" +
-    table(c.fail_closed_stores.rows, ["family", "n", "stage8"], ["Family", "Count", "Stage 8 status"], "Partition of the 386 fail-closed or failing stores") + "</div>";
+    table(c.fail_closed_stores.rows, ["family", "n", "stage8"], ["Family", "Count", "Notes"], "cls-fail-closed", "Partition of the 386 fail-closed or failing stores") + "</div>";
 })();
 </script>
 <script>

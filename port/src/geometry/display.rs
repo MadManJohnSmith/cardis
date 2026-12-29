@@ -507,12 +507,6 @@ fn f32_round(value: f64) -> f64 {
     f64::from(value as f32)
 }
 
-/// A model coordinate: finite, zero allowed, inside the 100 m envelope.
-fn plausible(value: f64) -> bool {
-    value.is_finite()
-        && (value == 0.0 || (grid::COORD_FLOOR <= value.abs() && value.abs() <= grid::COORD_CEIL))
-}
-
 /// The part's carrier regions: the located store bodies + ``CATPrtCont``.
 fn region_list(data: &[u8], spans: &[(usize, usize)]) -> Vec<(usize, usize)> {
     let mut regions: Vec<(usize, usize)> = spans.to_vec();
@@ -775,7 +769,7 @@ fn bagrep_arrays(data: &[u8], lo: usize, hi: usize) -> Vec<(usize, usize)> {
 
 fn append_point(points: &mut Vec<(f64, f64, f64)>, point: (f64, f64, f64)) -> Option<u32> {
     let rounded = (f32_round(point.0), f32_round(point.1), f32_round(point.2));
-    if !(plausible(rounded.0) && plausible(rounded.1) && plausible(rounded.2)) {
+    if !(grid::plausible(rounded.0) && grid::plausible(rounded.1) && grid::plausible(rounded.2)) {
         return None;
     }
     points.push(rounded);
@@ -1196,10 +1190,10 @@ fn line_segment(
     }
     let p = (floats[0], floats[1], floats[2]);
     let end = (p.0 + floats[3], p.1 + floats[4], p.2 + floats[5]);
-    if !(plausible(p.0) && plausible(p.1) && plausible(p.2)) {
+    if !(grid::plausible(p.0) && grid::plausible(p.1) && grid::plausible(p.2)) {
         return None;
     }
-    if !(plausible(end.0) && plausible(end.1) && plausible(end.2)) {
+    if !(grid::plausible(end.0) && grid::plausible(end.1) && grid::plausible(end.2)) {
         return None;
     }
     if floats[9] <= 0.0 || p == end {

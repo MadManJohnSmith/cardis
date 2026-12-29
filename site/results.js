@@ -1,0 +1,108 @@
+/* Shared loader for the full technical results pages (site/results.html and
+   site/es/results.html): fetches docs/results.md, renders markdown with
+   locale-aware route prefixes, builds the h2 table of contents, announces
+   concise status updates, and moves focus to hash or TOC targets. */
+(function () {
+  "use strict";
+  const es = window.MD.isSpanish();
+  const src = document.currentScript && document.currentScript.getAttribute("src");
+  const prefix = src ? src.replace(/results\.js(?:\?.*)?$/, "") : (es ? "../" : "");
+  const body = document.getElementById("doc-body");
+  const toc = document.getElementById("toc");
+  const docStatus = document.getElementById("doc-status");
+  if (!body || !toc) return;
+
+  const route = prefix
+    ? (p, h) => {
+        const r = window.MD.siteRoute(p, h);
+        return r && !/^(https?:|#|results\.html)/.test(r) ? prefix + r : r;
+      }
+    : window.MD.siteRoute;
+
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  let activeController = null;
+  let requestSeq = 0;
+
+  function announce(msg, opts) {
+    if (opts && opts.assertive) {
+      window.MD.announceStatus(docStatus, "");
+      if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+        window.CARDIS.announceStatus(msg, opts);
+      }
+      return;
+    }
+    if (docStatus) {
+      window.MD.announceStatus(docStatus, msg);
+    } else if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+      window.CARDIS.announceStatus(msg, opts);
+    }
+  }
+
+  window.MD.bindAnchorFocus(toc, { updateHash: true });
+  window.MD.bindAnchorFocus(body, { updateHash: true });
+  window.addEventListener("hashchange", () => {
+    if (location.hash.length > 1) {
+      window.MD.focusTarget(location.hash.slice(1), { scroll: true });
+    }
+  });
+
+  function loadResults() {
+    const seq = ++requestSeq;
+    if (activeController) {
+      activeController.abort();
+      activeController = null;
+    }
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    activeController = controller;
+    body.innerHTML = es
+      ? '<p class="status" lang="es">Cargando los resultados completos…</p>'
+      : '<p class="status">Loading the full results…</p>';
+    announce(window.MD.statusText("loadingResults"));
+    const opts = controller ? { cache: "no-cache", signal: controller.signal } : { cache: "no-cache" };
+    fetch(prefix + "docs/results.md", opts)
+      .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
+      .then((text) => {
+        if (seq !== requestSeq) return;
+        activeController = null;
+        body.innerHTML = window.MD.renderMarkdown(text, { path: "docs/results.md", route });
+        const h1 = body.querySelector("h1");
+        if (h1) h1.remove();
+        toc.innerHTML = Array.from(body.querySelectorAll("h2")).map((h) =>
+          '<a href="#' + h.id + '">' + h.textContent.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])) + "</a>").join("");
+        const loadedMsg = window.MD.statusText("loadedResults") ||
+          (es ? "Resultados técnicos completos cargados." : "Full technical results loaded.");
+        announce(loadedMsg);
+        if (location.hash.length > 1) {
+          window.MD.focusTarget(location.hash.slice(1), { scroll: true });
+        }
+      })
+      .catch((e) => {
+        if ((e && e.name === "AbortError") || seq !== requestSeq) return;
+        activeController = null;
+        const msg = e && e.message ? e.message : "network error";
+        body.innerHTML = es
+          ? '<div class="doc-error" role="alert" lang="es">' +
+            '<span class="doc-error-msg">No se pudieron cargar los resultados completos (' + esc(msg) + ").</span>" +
+            '<button type="button" class="retry-btn" data-retry="results">Reintentar</button>' +
+            '<a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/results.md">Léelos en GitHub.</a>' +
+            "</div>"
+          : '<div class="doc-error" role="alert">' +
+            '<span class="doc-error-msg">Could not load the full results (' + esc(msg) + ").</span>" +
+            '<button type="button" class="retry-btn" data-retry="results">Retry</button>' +
+            '<a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/results.md">Read them on GitHub.</a>' +
+            "</div>";
+        announce(
+          es
+            ? "No se pudieron cargar los resultados completos (" + msg + ")."
+            : "Could not load the full results (" + msg + ").",
+          { assertive: true }
+        );
+      });
+  }
+
+  body.addEventListener("click", (e) => {
+    if (e.target.closest('button[data-retry="results"]')) loadResults();
+  });
+
+  loadResults();
+})();
