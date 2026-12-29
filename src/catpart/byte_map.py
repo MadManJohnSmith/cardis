@@ -326,7 +326,7 @@ def _container_claims(data: bytes, builder: _ClaimBuilder) -> None:
             pos = buf.find(anchor, pos + 1)
             continue
         start = pos - 32
-        parsed = containers._parse_record(buf, start)  # noqa: SLF001 - the shipped model
+        parsed = containers._parse_record(buf, start)  # the shipped model
         if parsed is None:
             pos = buf.find(anchor, pos + 1)
             continue
@@ -377,7 +377,7 @@ def _storage_claims(data: bytes, builder: _ClaimBuilder) -> None:
         blocks = store_lib.valid_blocks(data)
     except (TimeoutError, MemoryError):
         raise
-    except Exception:  # noqa: BLE001 - a malformed table just labels less
+    except Exception:  # a malformed table just labels less
         return
     if not blocks:
         return
@@ -395,14 +395,14 @@ def _storage_claims(data: bytes, builder: _ClaimBuilder) -> None:
             end = store_lib.probe_region(data, start, unique, d8)
         except (TimeoutError, MemoryError):
             raise
-        except Exception:  # noqa: BLE001
+        except Exception:
             end = len(data)
         children: list[ByteSpan] = []
         try:
             store = store_lib.locate_store(data, start, unique, d8)
         except (TimeoutError, MemoryError):
             raise
-        except Exception:  # noqa: BLE001 - ExportError: no store, block still real
+        except Exception:  # ExportError: no store, block still real
             store = None
         if store is not None:
             if store.origin_kind == store_lib.ORIGIN_KIND_HEADER:
@@ -472,7 +472,7 @@ def _spec_tree_claims(data: bytes, builder: _ClaimBuilder) -> None:
         tree = spec_tree.scan_spec_tree(data)
     except (TimeoutError, MemoryError):
         raise
-    except Exception:  # noqa: BLE001 - the scanner is total, but never trust it
+    except Exception:  # the scanner is total, but never trust it
         return
     name_spans: list[tuple[int, int]] = []
     for item in tree.items:
@@ -612,7 +612,7 @@ def _assembly_claims(data: bytes, builder: _ClaimBuilder) -> None:
         records = assembly_lib.parse_129b_transform_records(data)
     except (TimeoutError, MemoryError):
         raise
-    except Exception:  # noqa: BLE001
+    except Exception:
         records = []
     for record in records:
         offset = record["offset"]
@@ -629,7 +629,7 @@ def _assembly_claims(data: bytes, builder: _ClaimBuilder) -> None:
         positions = assembly_lib.parse_position_matrix_records(data)
     except (TimeoutError, MemoryError):
         raise
-    except Exception:  # noqa: BLE001
+    except Exception:
         positions = []
     for record in positions:
         offset = record["offset"]
@@ -646,7 +646,7 @@ def _assembly_claims(data: bytes, builder: _ClaimBuilder) -> None:
         pool = _best_pool_candidate(data)
     except (TimeoutError, MemoryError):
         raise
-    except Exception:  # noqa: BLE001
+    except Exception:
         pool = None
     if pool is None:
         return
@@ -689,7 +689,7 @@ def _trailer_claims(data: bytes, builder: _ClaimBuilder) -> None:
         info = trailer.parse_trailer(data)
     except (TimeoutError, MemoryError):
         raise
-    except Exception:  # noqa: BLE001
+    except Exception:
         info = None
     trailer_start = size
     if info is not None:

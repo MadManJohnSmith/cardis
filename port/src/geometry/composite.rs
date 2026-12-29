@@ -462,6 +462,10 @@ pub struct CompositeInfo {
     /// sets the key when > 0).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub extended_members_filtered: Option<usize>,
+    /// File-authored repeated-vertex triangles (two equal vertex indices)
+    /// filtered from standard short records (0x42/0x49/0x4a/0x4c); None when 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repeated_vertex_filtered: Option<u32>,
     /// Primary-emit seam (2026-11-18): the sliver loops skipped at the
     /// primary emission (absent when none).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -911,25 +915,38 @@ pub fn decode_node_points(
 /// on strips, G3 F7) are skipped and counted. ``idxs`` are
 /// written-point ranks (indices into ``points``, the exported vertex
 /// list).
-fn loop_triangles(mk: u8, idxs: &[u32], points: &[(f64, f64, f64)]) -> (Vec<(u32, u32, u32)>, u32) {
+/// Like :fn:`loop_triangles`, separating file-authored repeated-vertex
+/// triangles (two equal vertex indices) from zero-area triangles with
+/// distinct vertex indices. Returns ``(triangles, degenerate, repeated_vertex)``.
+fn loop_triangles_classified(
+    mk: u8,
+    idxs: &[u32],
+    points: &[(f64, f64, f64)],
+) -> (Vec<(u32, u32, u32)>, u32, u32) {
     let lp: Vec<(f64, f64, f64)> = idxs.iter().map(|&i| points[i as usize]).collect();
     let mut triangles = Vec::new();
     let mut degenerate = 0u32;
+    let mut repeated_vertex = 0u32;
     if mk == 0x4C {
         for t in 1..idxs.len().saturating_sub(1) {
-            let tri = (idxs[0], idxs[t], idxs[t + 1]);
+            let (i0, i1, i2) = (idxs[0], idxs[t], idxs[t + 1]);
+            if i0 == i1 || i1 == i2 || i0 == i2 {
+                repeated_vertex += 1;
+                continue;
+            }
             let (a, b, c) = (lp[0], lp[t], lp[t + 1]);
             if a == b || b == c || a == c {
                 degenerate += 1;
                 continue;
             }
-            triangles.push(tri);
+            triangles.push((i0, i1, i2));
         }
     } else {
         for t in 0..idxs.len().saturating_sub(2) {
-            let mut tri = (idxs[t], idxs[t + 1], idxs[t + 2]);
-            if t % 2 == 1 {
-                tri = (tri.2, tri.1, tri.0);
+            let (i0, i1, i2) = (idxs[t], idxs[t + 1], idxs[t + 2]);
+            if i0 == i1 || i1 == i2 || i0 == i2 {
+                repeated_vertex += 1;
+                continue;
             }
             let (a, b, c) = (lp[t], lp[t + 1], lp[t + 2]);
             if a == b || b == c || a == c {
@@ -940,10 +957,20 @@ fn loop_triangles(mk: u8, idxs: &[u32], points: &[(f64, f64, f64)]) -> (Vec<(u32
                 degenerate += 1;
                 continue;
             }
+            let tri = if t % 2 == 1 {
+                (i2, i1, i0)
+            } else {
+                (i0, i1, i2)
+            };
             triangles.push(tri);
         }
     }
-    (triangles, degenerate)
+    (triangles, degenerate, repeated_vertex)
+}
+
+fn loop_triangles(mk: u8, idxs: &[u32], points: &[(f64, f64, f64)]) -> (Vec<(u32, u32, u32)>, u32) {
+    let (triangles, degenerate, repeated_vertex) = loop_triangles_classified(mk, idxs, points);
+    (triangles, degenerate + repeated_vertex)
 }
 
 /// The twin's ``_loop_triangles_split`` (the W16 A4 emission law,
@@ -2395,6 +2422,8 @@ struct Triangulation {
     /// from ACCEPTED extended records (named, never counted as
     /// degenerate: the L2 degenerate rate stays 0).
     extended_members_filtered: u32,
+    /// File-authored repeated-vertex triangles filtered from standard short records.
+    repeated_vertex_filtered: u32,
     /// The T3 relaxed-family loops the strict guard accepted (#61).
     relaxed_loops_accepted: u32,
     /// The T3 relaxed-family loops the strict guard refused (#61).
@@ -2423,6 +2452,7 @@ struct Triangulation {
 struct EmitState {
     triangles: Vec<(u32, u32, u32)>,
     degenerate: u32,
+    repeated_vertex_filtered: u32,
     loops_exported: u32,
     loops_curve_entry: u32,
     dropped_loops: Vec<DroppedLoop>,
@@ -2491,8 +2521,13 @@ impl EmitCtx<'_> {
                 )
             })
             .collect();
-        let (tris, deg) = loop_triangles(kind, &idxs, self.points);
-        st.degenerate += deg;
+        let (tris, deg, rep) = loop_triangles_classified(kind, &idxs, self.points);
+        if guard {
+            st.degenerate += deg;
+            st.repeated_vertex_filtered += rep;
+        } else {
+            st.degenerate += deg + rep;
+        }
         // The primary-loop seam (2026-11-18, #34): the same incremental
         // manifold guard the weld and the extended family use, made
         // fidelity-neutral by the area rule — a refused loop is dropped
@@ -2732,6 +2767,7 @@ fn triangulate(
         extended_triangles,
         extended_declined,
         extended_members_filtered,
+        repeated_vertex_filtered: st.repeated_vertex_filtered,
         relaxed_loops_accepted: relaxed_accepted,
         relaxed_loops_declined: relaxed_declined,
         primary_loop_skips: st.primary_loop_skips,
@@ -3009,6 +3045,7 @@ fn decode_per_rep(
     let mut ext_triangles = 0usize;
     let mut ext_declined = 0usize;
     let mut ext_filtered = 0usize;
+    let mut repeated_vertex_filtered = 0u32;
     // The primary-emit seam counters (per rep; summed at store level).
     let mut primary_loop_skips = 0u32;
     let mut relaxed_loops_accepted = 0u32;
@@ -3135,6 +3172,7 @@ fn decode_per_rep(
         degenerate += tri_res.degenerate;
         loops_exported += tri_res.loops_exported;
         loops_curve_entry += tri_res.loops_curve_entry;
+        repeated_vertex_filtered += tri_res.repeated_vertex_filtered;
         primary_loop_skips += tri_res.primary_loop_skips;
         primary_loop_kept += tri_res.primary_loop_kept;
         if !tri_res.kept_loop_tris.is_empty() {
@@ -3237,6 +3275,7 @@ fn decode_per_rep(
         extended_header_triangles: None,
         extended_header_declined: None,
         extended_members_filtered: None,
+        repeated_vertex_filtered: None,
         curve_entry_law: None,
         loops_curve_entry_exported: None,
         primary_loop_skips: None,
@@ -3262,6 +3301,9 @@ fn decode_per_rep(
         if ext_filtered > 0 {
             info.extended_members_filtered = Some(ext_filtered);
         }
+    }
+    if repeated_vertex_filtered > 0 {
+        info.repeated_vertex_filtered = Some(repeated_vertex_filtered);
     }
     if primary_loop_skips > 0 {
         info.primary_loop_skips = Some(primary_loop_skips);
@@ -3934,6 +3976,7 @@ fn mr_emit_reps(
     let mut reps_dup_pin: Vec<(usize, DupPin)> = Vec::new();
     let mut loops_exported = 0u32;
     let mut loops_curve_entry = 0u32;
+    let mut repeated_vertex_filtered = 0u32;
     let mut primary_loop_skips = 0u32;
     let mut primary_loop_kept = 0u32;
     let mut relaxed_loops_accepted = 0u32;
@@ -4020,6 +4063,7 @@ fn mr_emit_reps(
         reps += 1;
         loops_exported += tri_res.loops_exported;
         loops_curve_entry += tri_res.loops_curve_entry;
+        repeated_vertex_filtered += tri_res.repeated_vertex_filtered;
         primary_loop_skips += tri_res.primary_loop_skips;
         primary_loop_kept += tri_res.primary_loop_kept;
         relaxed_loops_accepted += tri_res.relaxed_loops_accepted;
@@ -4103,6 +4147,7 @@ fn mr_emit_reps(
         extended_header_triangles: None,
         extended_header_declined: None,
         extended_members_filtered: None,
+        repeated_vertex_filtered: None,
         curve_entry_law: None,
         loops_curve_entry_exported: None,
         primary_loop_skips: None,
@@ -4124,6 +4169,9 @@ fn mr_emit_reps(
         if ext_filtered > 0 {
             info.extended_members_filtered = Some(ext_filtered);
         }
+    }
+    if repeated_vertex_filtered > 0 {
+        info.repeated_vertex_filtered = Some(repeated_vertex_filtered);
     }
     if primary_loop_skips > 0 {
         info.primary_loop_skips = Some(primary_loop_skips);
@@ -4670,6 +4718,7 @@ fn decode_store_once(
         extended_header_triangles: None,
         extended_header_declined: None,
         extended_members_filtered: None,
+        repeated_vertex_filtered: None,
         curve_entry_law: None,
         loops_curve_entry_exported: None,
         primary_loop_skips: None,
@@ -4695,6 +4744,9 @@ fn decode_store_once(
         if tri_res.extended_members_filtered > 0 {
             info.extended_members_filtered = Some(tri_res.extended_members_filtered as usize);
         }
+    }
+    if tri_res.repeated_vertex_filtered > 0 {
+        info.repeated_vertex_filtered = Some(tri_res.repeated_vertex_filtered);
     }
     if tri_res.primary_loop_skips > 0 {
         info.primary_loop_skips = Some(tri_res.primary_loop_skips);
@@ -5067,6 +5119,7 @@ fn decode_raw_array_path(
         extended_header_triangles: None,
         extended_header_declined: None,
         extended_members_filtered: None,
+        repeated_vertex_filtered: None,
         curve_entry_law: None,
         loops_curve_entry_exported: None,
         primary_loop_skips: None,
@@ -5093,6 +5146,9 @@ fn decode_raw_array_path(
         if ext_filtered > 0 {
             info.extended_members_filtered = Some(ext_filtered as usize);
         }
+    }
+    if tri_res.repeated_vertex_filtered > 0 {
+        info.repeated_vertex_filtered = Some(tri_res.repeated_vertex_filtered);
     }
     if tri_res.primary_loop_skips > 0 {
         info.primary_loop_skips = Some(tri_res.primary_loop_skips);
@@ -5854,6 +5910,7 @@ fn decode_mixedwrite(
     let mut ext_triangles = 0usize;
     let mut ext_declined = 0usize;
     let mut ext_filtered = 0usize;
+    let mut repeated_vertex_filtered = 0u32;
     // The primary-emit seam counters (per rep; summed at store level).
     let mut primary_loop_skips = 0u32;
     let mut relaxed_loops_accepted = 0u32;
@@ -5944,6 +6001,7 @@ fn decode_mixedwrite(
         degenerate += tri_res.degenerate;
         loops_exported += tri_res.loops_exported;
         loops_curve_entry += tri_res.loops_curve_entry;
+        repeated_vertex_filtered += tri_res.repeated_vertex_filtered;
         primary_loop_skips += tri_res.primary_loop_skips;
         primary_loop_kept += tri_res.primary_loop_kept;
         if !tri_res.kept_loop_tris.is_empty() {
@@ -6045,6 +6103,7 @@ fn decode_mixedwrite(
         extended_header_triangles: None,
         extended_header_declined: None,
         extended_members_filtered: None,
+        repeated_vertex_filtered: None,
         curve_entry_law: None,
         loops_curve_entry_exported: None,
         primary_loop_skips: None,
@@ -6070,6 +6129,9 @@ fn decode_mixedwrite(
         if ext_filtered > 0 {
             info.extended_members_filtered = Some(ext_filtered);
         }
+    }
+    if repeated_vertex_filtered > 0 {
+        info.repeated_vertex_filtered = Some(repeated_vertex_filtered);
     }
     if primary_loop_skips > 0 {
         info.primary_loop_skips = Some(primary_loop_skips);
@@ -6543,6 +6605,7 @@ mod tests {
             extended_header_triangles: None,
             extended_header_declined: None,
             extended_members_filtered: None,
+            repeated_vertex_filtered: None,
             primary_loop_skips: None,
             relaxed_loops_accepted: None,
             relaxed_loops_declined: None,
@@ -6636,6 +6699,7 @@ mod tests {
             extended_header_triangles: None,
             extended_header_declined: None,
             extended_members_filtered: None,
+            repeated_vertex_filtered: None,
             primary_loop_skips: None,
             relaxed_loops_accepted: None,
             relaxed_loops_declined: None,
