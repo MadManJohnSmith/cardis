@@ -568,4 +568,3 @@ def test_mixed_framed_name_table_and_malformed_products(tmp_path, monkeypatch):
     walk_errors = [r for r in graph.unresolved if r["kind"] == "walk-error"]
     assert len(walk_errors) == 1
     assert walk_errors[0]["reference"] == "Broken"
-
