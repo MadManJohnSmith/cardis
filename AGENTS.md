@@ -17,3 +17,8 @@ Entry point for agents: `docs/agents/START.md`.
 - **Do not write recount notes.** A recount of a committed evidence note moves no metric. Owner decision N-701 (#916), option (b): one nightly CI job that runs every corpus-free `--check` script in `scripts/triage/checks.toml` replaces recount tickets. That job is `.github/workflows/evidence-nightly.yml` (N-703, #918); it reports a failure as a comment on #915. `python scripts/triage/checks_registry.py run` runs the same checks by hand.
 - To re-verify a note, run its builder with `--check`. If the note has no `--check` builder, add a `--check` mode to its builder (or a new builder) and register it in `scripts/triage/checks.toml`; do not write a note about it.
 - `scripts/agents/check_recount_policy.py --check` enforces this: any `docs/evidence/*.md` whose name contains `recount` and is not listed in `docs/agents/recount-baseline.txt` (the notes committed before the rule) fails. It runs in `scripts/check.sh` through the registry and in CI through `tests/test_check_recount_policy.py`. Adding a name to the baseline is a policy exception and needs the owner.
+
+## Test weakening guard
+
+- Run the static check locally against `main` (or `HEAD^1`) before opening a PR: `python scripts/agents/check_test_weakening.py --base main --head HEAD`.
+- Add `--collect` to also compare collected `pytest`, `cargo`, and `node --test` counts in detached worktrees (matching `.github/workflows/test-guard.yml`): `python scripts/agents/check_test_weakening.py --base main --head HEAD --collect`.
