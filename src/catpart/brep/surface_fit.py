@@ -5877,12 +5877,29 @@ def _split_components(
     return [sorted(component) for component in components.values()]
 
 
-def _next_component_id(component_id: object, suffix: int, counter: list[int]) -> object:
+def _next_component_id(
+    component_id: object,
+    suffix: int,
+    counter: list[int],
+    *,
+    face_id: object = None,
+    reserved_keys: set[tuple[object, object]] | frozenset[tuple[object, object]] | None = None,
+) -> object:
     if isinstance(component_id, int) and not isinstance(component_id, bool):
         value = counter[0]
         counter[0] += 1
+        if reserved_keys:
+            while (face_id, value) in reserved_keys:
+                value = counter[0]
+                counter[0] += 1
         return value
-    return f"{component_id}.{suffix}"
+    candidate = f"{component_id}.{suffix}"
+    if reserved_keys:
+        extra = 0
+        while (face_id, candidate) in reserved_keys:
+            extra += 1
+            candidate = f"{component_id}.{suffix}.{extra}"
+    return candidate
 
 
 def _merge_compatible(left: FaceSurface, right: FaceSurface) -> bool:
@@ -6526,6 +6543,7 @@ def _decoded_guided_partition(
     tol_mm: float,
     counter: list[int],
     dense_budget: list[int] | None,
+    reserved_keys: set[tuple[object, object]] | frozenset[tuple[object, object]] | None = None,
 ) -> tuple[list[FaceGroup], list[FaceSurface]] | None:
     """Partition an unfitted multi-patch group using bbox-overlapping decoded surfaces."""
     triangles, _refs = _group_triangles(vertices, group)
@@ -6617,7 +6635,13 @@ def _decoded_guided_partition(
                 return None
             sub_group = FaceGroup(
                 face_id=group.face_id,
-                component_id=_next_component_id(group.component_id, suffix, counter),
+                component_id=_next_component_id(
+                    group.component_id,
+                    suffix,
+                    counter,
+                    face_id=group.face_id,
+                    reserved_keys=reserved_keys,
+                ),
                 triangles=tuple(valid_triangles[i] for i in comp),
                 provenance="record-subsplit",
                 stored_normal=group.stored_normal,
@@ -6651,6 +6675,7 @@ def _adaptive_resplit_unfitted(
     rule1_only: bool,
     counter: list[int],
     dense_budget: list[int] | None,
+    reserved_keys: set[tuple[object, object]] | frozenset[tuple[object, object]] | None = None,
 ) -> tuple[list[FaceGroup], list[FaceSurface | None]]:
     """Adaptive re-split and re-merge pass strictly over unfitted groups.
 
@@ -6733,7 +6758,13 @@ def _adaptive_resplit_unfitted(
         resolved = False
         if decoded_surfaces:
             partitioned = _decoded_guided_partition(
-                vertices, group, decoded_surfaces, tol_mm, counter, dense_budget
+                vertices,
+                group,
+                decoded_surfaces,
+                tol_mm,
+                counter,
+                dense_budget,
+                reserved_keys=reserved_keys,
             )
             if partitioned is not None:
                 out_groups.extend(partitioned[0])
@@ -6758,7 +6789,11 @@ def _adaptive_resplit_unfitted(
                     sub_group = FaceGroup(
                         face_id=group.face_id,
                         component_id=_next_component_id(
-                            group.component_id, suffix, counter
+                            group.component_id,
+                            suffix,
+                            counter,
+                            face_id=group.face_id,
+                            reserved_keys=reserved_keys,
                         ),
                         triangles=tuple(valid_triangles[pos] for pos in component),
                         provenance="record-subsplit",
@@ -6805,6 +6840,9 @@ def refine_face_groups(
     rule1_only: bool = False,
     dense_budget: list[int] | None = None,
     adaptive_resplit: bool = False,
+    prior_fits: dict[tuple[object, object], FaceSurface] | None = None,
+    min_component_id: int | None = None,
+    reserved_keys: set[tuple[object, object]] | frozenset[tuple[object, object]] | None = None,
 ) -> tuple[tuple[FaceGroup, ...], dict[tuple[object, object], FaceSurface | None]]:
     """Fit, record-sub-split and co-surface-merge decoded face groups.
 
@@ -6837,7 +6875,18 @@ def refine_face_groups(
     """
 
     current = list(groups)  # type: ignore[arg-type]
-    surfaces, adjacency = _fit_all_groups(vertices, current, circles, tol_mm)
+    initial_prior: dict[int, FaceSurface | None] | None = None
+    if prior_fits:
+        initial_prior = {}
+        for group in current:
+            cached = prior_fits.get((group.face_id, group.component_id))
+            if cached is not None:
+                initial_prior[id(group)] = cached
+        if not initial_prior:
+            initial_prior = None
+    surfaces, adjacency = _fit_all_groups(
+        vertices, current, circles, tol_mm, initial_prior
+    )
 
     split_radians = math.radians(split_angle_deg)
     if WHOLE_FACE_BEFORE_SPLIT:
@@ -6864,7 +6913,10 @@ def refine_face_groups(
         if isinstance(group.component_id, int)
         and not isinstance(group.component_id, bool)
     ]
-    counter = [max(integer_ids, default=-1) + 1]
+    start_id = max(integer_ids, default=-1) + 1
+    if min_component_id is not None and int(min_component_id) > start_id:
+        start_id = int(min_component_id)
+    counter = [start_id]
     split_groups: list[FaceGroup] = []
     changed = False
     for index, group in enumerate(current):
@@ -6888,7 +6940,11 @@ def refine_face_groups(
                 FaceGroup(
                     face_id=group.face_id,
                     component_id=_next_component_id(
-                        group.component_id, suffix, counter
+                        group.component_id,
+                        suffix,
+                        counter,
+                        face_id=group.face_id,
+                        reserved_keys=reserved_keys,
                     ),
                     triangles=component_triangles,
                     provenance="record-subsplit",
@@ -6965,6 +7021,7 @@ def refine_face_groups(
             rule1_only,
             counter,
             dense_budget,
+            reserved_keys=reserved_keys,
         )
 
     if merge_cosurface:
