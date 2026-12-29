@@ -430,3 +430,48 @@ def test_tangent_seam_duplication_does_not_split_duplicate_or_folded_triangle() 
     )
     assert extra == []
     assert remap == {}
+
+
+def test_tangent_seam_duplication_refuses_overlap_rep_and_same_shell_pinch() -> None:
+    # 1. Edge (0, 1) has use count 2 only because (0, 1, 2) was duplicated twice
+    # (overlap-rep): not a manifold 2-face seam, must be refused.
+    points = [
+        (0.0, 0.0, 0.0),
+        (1.0, 0.0, 0.0),
+        (0.5, 1.0, 0.0),
+        (0.5, -1.0, 0.0),
+        (0.5, 0.0, 1.0),
+    ]
+    dup_placed = [(0, 1, 2), (0, 1, 2)]
+    guard_dup = EdgeGuard.from_triangles(dup_placed)
+    extra_dup: list = []
+    remap_dup: dict[int, int] = {}
+    assert (
+        composite._split_tangent_seam(
+            guard_dup, points, extra_dup, [(dup_placed, None)], [(0, 1, 3)], remap_dup
+        )
+        is None
+    )
+    assert extra_dup == []
+    assert remap_dup == {}
+
+    # 2. Candidate shares non-seam vertex 2 with the existing shell (while also
+    # introducing new vertex 3): duplicating only (0, 1) would tear the same
+    # shell while leaving a pinch at vertex 2, so it must be refused.
+    placed = [(0, 1, 2), (1, 0, 4)]
+    guard_same = EdgeGuard.from_triangles(placed)
+    extra_same: list = []
+    remap_same: dict[int, int] = {}
+    assert (
+        composite._split_tangent_seam(
+            guard_same,
+            points,
+            extra_same,
+            [(placed, None)],
+            [(3, 0, 1), (3, 1, 2)],
+            remap_same,
+        )
+        is None
+    )
+    assert extra_same == []
+    assert remap_same == {}

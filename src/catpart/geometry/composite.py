@@ -2245,7 +2245,7 @@ def _split_tangent_seam(guard, points, extra_points, meshes, candidate, seam_rem
     over_edges = {
         edge for edge, n in cand_uses.items() if guard.uses.get(edge, 0) + n > 2
     }
-    if not over_edges or any(guard.uses.get(edge, 0) < 2 for edge in over_edges):
+    if not over_edges or any(guard.uses.get(edge, 0) != 2 for edge in over_edges):
         return None
     placed_tris = {
         frozenset((points[a], points[b], points[c]))
@@ -2257,19 +2257,24 @@ def _split_tangent_seam(guard, points, extra_points, meshes, candidate, seam_rem
             return None
 
     over_verts = sorted({v for edge in over_edges for v in edge})
+    over_vert_set = set(over_verts)
     cand_verts = {v for tri in candidate for v in tri}
-    if cand_verts <= set(over_verts):
+    if cand_verts <= over_vert_set:
         return None
     # Find the vertex set of the placed edge-connected component(s) owning
-    # ``over_edges``.  A distinct shell meeting tangentially must have at least
-    # one vertex outside those component(s); a loop whose every vertex already
-    # belongs to the same shell is a duplicate or re-covering face, not a
-    # second shell.
+    # ``over_edges``.  Each over-used seam edge must belong to two distinct
+    # placed triangles (not duplicate copies of the same face from an
+    # overlap-rep), and a distinct shell meeting tangentially must not share
+    # any non-seam vertices with those component(s).
     all_placed = [tri for triangles, _faces in meshes for tri in triangles]
     edge_to_tris: dict[tuple[int, int], list[int]] = {}
     for idx, (a, b, c) in enumerate(all_placed):
         for edge in (edge_key(a, b), edge_key(b, c), edge_key(c, a)):
             edge_to_tris.setdefault(edge, []).append(idx)
+    for edge in over_edges:
+        incident = edge_to_tris.get(edge, ())
+        if len({frozenset(all_placed[i]) for i in incident}) != 2:
+            return None
     visited: set[int] = set()
     stack = [idx for edge in over_edges for idx in edge_to_tris.get(edge, ())]
     seam_shell_verts: set[int] = set()
@@ -2284,7 +2289,7 @@ def _split_tangent_seam(guard, points, extra_points, meshes, candidate, seam_rem
             for nbr in edge_to_tris.get(edge, ()):
                 if nbr not in visited:
                     stack.append(nbr)
-    if cand_verts <= seam_shell_verts:
+    if (cand_verts - over_vert_set) & seam_shell_verts:
         return None
     # Reject a candidate triangle that is coplanar with and lies on the SAME
     # side of a shared over-used edge as an already-placed triangle (an
