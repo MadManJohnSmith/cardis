@@ -69,6 +69,18 @@ import {
 import { collectExportScene } from "./export.js";
 import { createExportDialog } from "./export_dialog.js";
 import {
+  SECTION_AXES,
+  applyDecodedCut,
+  buildClippingPlanes,
+  createSectionState,
+  decodeSectionCut,
+  encodeSectionCut,
+  formatOffset,
+  offsetToSlider,
+  resetSectionState,
+  resolveAxisOffset,
+} from "./section.js";
+import {
   loadShortcutMode,
   resolveShortcutAction,
   saveShortcutMode,
@@ -185,7 +197,7 @@ const els = {
   instanceInspector: document.getElementById("instance-inspector"),
   explodedToolbar: document.getElementById("exploded-view-toolbar"),
   sectionBtn: document.getElementById("section-toggle"),
-  sectionTools: document.getElementById("section-tools"),
+  sectionPanel: document.getElementById("section-panel"),
   shareMsg: document.getElementById("share-msg"),
 };
 
@@ -383,6 +395,7 @@ let materialPreset = "native";
 let hasNativeTriColors = false; // the last build carried per-triangle CATIA colors
 let edgesObject = null;
 let bodiesComponents = null; // null while not measured / < 2 components
+let bodiesDom = null; // cached DOM nodes patched in place per decoded part
 let bodiesEpoch = 0; // guards the async body labeling across reloads
 let loadEpoch = 0; // monotonic counter guarding overlapping async model loads
 let shareMsgTimer = null; // auto-dismiss timer for transient #share-msg notices
@@ -624,6 +637,7 @@ function clearScene() {
   curveGroup = null;
   displayGroup = null;
   bodiesComponents = null;
+  bodiesDom = null;
   sceneBounds = null;
   bodiesEpoch += 1;
   metricsEpoch += 1;
@@ -642,9 +656,12 @@ function clearScene() {
     els.featureDetail.textContent = "";
   }
   if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
-  renderer.clippingPlanes = [];
+  if (typeof sectionState !== "undefined" && sectionState) {
+    sectionState.open = false;
+  }
   if (els.sectionBtn) els.sectionBtn.setAttribute("aria-pressed", "false");
-  if (els.sectionTools) els.sectionTools.hidden = true;
+  if (els.sectionPanel) els.sectionPanel.hidden = true;
+  renderer.clippingPlanes = [];
   if (typeof clearShareMsg === "function") clearShareMsg();
   if (els.searchInput) els.searchInput.value = "";
   if (els.searchCount) els.searchCount.textContent = "";
@@ -653,6 +670,9 @@ function clearScene() {
   if (els.measureTools) els.measureTools.hidden = true;
   if (els.canvas) els.canvas.classList.remove("measuring");
   if (typeof clearMeasure === "function") clearMeasure();
+  if (typeof sectionHelperGroup !== "undefined" && sectionHelperGroup) {
+    sectionHelperGroup.visible = false;
+  }
   shareSource = null;
   if (typeof setActiveViewButton === "function") setActiveViewButton(null);
   if (typeof syncControlsState === "function") syncControlsState();
@@ -972,6 +992,7 @@ function renderBodiesPanel() {
   if (!state || (!state.measuring && (!state.components || state.count < 2))) {
     els.bodiesPanel.hidden = true;
     els.bodiesList.innerHTML = "";
+    bodiesDom = null;
     return;
   }
   els.bodiesPanel.hidden = false;
@@ -980,33 +1001,74 @@ function renderBodiesPanel() {
     // across frames (a Dodge-scale mesh): tiny meshes finish inside
     // the same task, before the next paint.
     els.bodiesList.innerHTML = `<p class="dim">measuring visual components…</p>`;
+    bodiesDom = null;
     return;
   }
-  const rows = bodiesComponents
-    .map((comp, k) => {
-      const metricsLine =
-        comp.dimensions && Number.isFinite(comp.surfaceArea)
-          ? `<div class="body-metrics">${esc(formatDimensions(comp.dimensions, false))} · ${esc(formatArea(comp.surfaceArea))}</div>`
-          : "";
-      return (
-        `<div class="body-row${comp.visible ? "" : " body-hidden"}">` +
-        `<button type="button" class="body-toggle" data-body="${k}" aria-pressed="${comp.visible ? "true" : "false"}">${comp.visible ? "visible" : "hidden"}</button>` +
-        `<div class="body-info">` +
-        `<div class="body-top">` +
-        `<span class="body-name">Component ${k + 1}</span>` +
-        `<span class="body-tri-count dim">${comp.triangles.toLocaleString("en")} tri</span>` +
-        `</div>` +
-        metricsLine +
-        `</div>` +
-        `</div>`
-      );
-    })
-    .join("");
-  els.bodiesList.innerHTML =
-    `${rows}` +
-    (state.allVisible
-      ? ""
-      : `<button type="button" id="bodies-show-all" class="bodies-show-all">Show all</button>`);
+  const count = bodiesComponents.length;
+  if (!bodiesDom || bodiesDom.epoch !== bodiesEpoch || bodiesDom.count !== count) {
+    const rows = [];
+    const frag = document.createDocumentFragment();
+    for (let k = 0; k < count; k++) {
+      const comp = bodiesComponents[k];
+      const row = document.createElement("div");
+      row.className = "body-row";
+
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "body-toggle";
+      toggle.dataset.body = String(k);
+      toggle.setAttribute("aria-label", `Show Component ${k + 1}`);
+      toggle.textContent = "Show";
+      row.appendChild(toggle);
+
+      const infoEl = document.createElement("div");
+      infoEl.className = "body-info";
+
+      const topEl = document.createElement("div");
+      topEl.className = "body-top";
+
+      const nameEl = document.createElement("span");
+      nameEl.className = "body-name";
+      nameEl.textContent = `Component ${k + 1}`;
+      topEl.appendChild(nameEl);
+
+      const triEl = document.createElement("span");
+      triEl.className = "body-tri-count dim";
+      triEl.textContent = `${comp.triangles.toLocaleString("en")} tri`;
+      topEl.appendChild(triEl);
+
+      infoEl.appendChild(topEl);
+
+      if (comp.dimensions && Number.isFinite(comp.surfaceArea)) {
+        const metricsEl = document.createElement("div");
+        metricsEl.className = "body-metrics";
+        metricsEl.textContent = `${formatDimensions(comp.dimensions, false)} · ${formatArea(comp.surfaceArea)}`;
+        infoEl.appendChild(metricsEl);
+      }
+
+      row.appendChild(infoEl);
+      frag.appendChild(row);
+      rows.push({ row, toggle });
+    }
+
+    const showAllBtn = document.createElement("button");
+    showAllBtn.type = "button";
+    showAllBtn.id = "bodies-show-all";
+    showAllBtn.className = "bodies-show-all";
+    showAllBtn.textContent = "Show all";
+    frag.appendChild(showAllBtn);
+
+    els.bodiesList.replaceChildren(frag);
+    bodiesDom = { epoch: bodiesEpoch, count, rows, showAllBtn };
+  }
+
+  for (let k = 0; k < count; k++) {
+    const comp = bodiesComponents[k];
+    const entry = bodiesDom.rows[k];
+    entry.row.classList.toggle("body-hidden", !comp.visible);
+    entry.toggle.setAttribute("aria-pressed", comp.visible ? "true" : "false");
+  }
+  bodiesDom.showAllBtn.hidden = !!state.allVisible;
 }
 
 /* ---- Geometric Properties panel (Part Mode) ---- */
@@ -1818,6 +1880,23 @@ function publishState() {
   viewerState.displaySettings = { ...displaySettings };
   viewerState.resolvedBackground = resolvedBackground;
   viewerState.view = orbit.readout();
+  if (typeof sectionState !== "undefined" && sectionState) {
+    viewerState.section = {
+      open: sectionState.open,
+      showPlanes: sectionState.showPlanes,
+      clippingPlanes: renderer.clippingPlanes.length,
+      axes: Object.fromEntries(
+        SECTION_AXES.map((axis) => [
+          axis,
+          {
+            enabled: sectionState.axes[axis].enabled,
+            flipped: sectionState.axes[axis].flipped,
+            slider: sectionState.axes[axis].slider,
+          },
+        ]),
+      ),
+    };
+  }
   window.viewer = viewerState;
 }
 
@@ -2176,6 +2255,7 @@ async function loadFlatAssemblyFromQuery() {
   viewerState.status = "loaded";
   setActiveViewButton(captureMode ? "front" : "iso");
   syncControlsState();
+  if (typeof applySection === "function") applySection();
   publishState();
   resize();
   return true;
@@ -2445,6 +2525,7 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
   }
   if (viewerState.status === "loaded") setActiveViewButton("iso");
   syncControlsState();
+  if (typeof applySection === "function") applySection();
   publishState();
   resize();
 }
@@ -2559,6 +2640,7 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null, epoch = ne
   viewerState.status = "loaded";
   setActiveViewButton("iso");
   syncControlsState();
+  if (typeof applySection === "function") applySection();
   publishState();
   resize();
 }
@@ -2638,6 +2720,7 @@ async function loadS42MeshCollection(catalog, epoch = nextLoadEpoch()) {
   viewerState.status = "loaded";
   setActiveViewButton("iso");
   syncControlsState();
+  if (typeof applySection === "function") applySection();
   publishState();
   resize();
 }
@@ -3217,6 +3300,10 @@ els.bodiesList.addEventListener("click", (ev) => {
       allVisible: true,
       measuring: false,
     };
+    const firstToggle = bodiesDom && bodiesDom.rows[0]
+      ? bodiesDom.rows[0].toggle
+      : els.bodiesList.querySelector("button.body-toggle");
+    if (firstToggle) firstToggle.focus();
     renderBodiesPanel();
     requestRender();
     publishState();
@@ -3400,6 +3487,9 @@ function filterTree() {
       ? `${items.length} part${items.length === 1 ? "" : "s"}`
       : "";
   }
+  if (assemblyUI && typeof assemblyUI.syncRovingTabindex === "function") {
+    assemblyUI.syncRovingTabindex();
+  }
 }
 if (searchInput) {
   searchInput.addEventListener("input", filterTree);
@@ -3435,12 +3525,11 @@ if (searchInput) {
     if (camera.isOrthographicCamera) {
       raycaster.ray.origin.set(ndc.x, ndc.y, -1).unproject(camera);
     }
-    const cut = renderer.clippingPlanes.length ? renderer.clippingPlanes[0] : null;
     const hit = firstVisibleHit(
       raycaster
         .intersectObject(assemblyScene.root, true)
         .filter((h) => /__mesh$/.test(h.object.name || "")),
-      cut,
+      renderer.clippingPlanes,
     );
     if (!hit) return;
     const name = hit.object.name.replace(/__mesh$/, "");
@@ -3450,38 +3539,180 @@ if (searchInput) {
   });
 }
 
-// Section cut: one clipping plane across the model, along X, Y or Z.
+// Section cut: independent flippable X, Y, and Z clipping planes with visual plane helpers.
 const sectionBtn = document.getElementById("section-toggle");
-const sectionTools = document.getElementById("section-tools");
-const sectionAxis = document.getElementById("section-axis");
-const sectionSlider = document.getElementById("section-slider");
-const sectionPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
-function applySection() {
-  const on = sectionBtn.getAttribute("aria-pressed") === "true";
-  sectionTools.hidden = !on;
-  if (!on) {
-    renderer.clippingPlanes = [];
-    requestRender();
-    return;
+const sectionPanel = document.getElementById("section-panel");
+const sectionShowPlanes = document.getElementById("section-show-planes");
+const sectionResetBtn = document.getElementById("section-reset");
+const sectionControls = Object.fromEntries(
+  SECTION_AXES.map((axis) => [
+    axis,
+    {
+      row: sectionPanel ? sectionPanel.querySelector(`.section-row[data-axis="${axis}"]`) : null,
+      enable: document.getElementById(`section-enable-${axis}`),
+      flip: document.getElementById(`section-flip-${axis}`),
+      slider: document.getElementById(`section-slider-${axis}`),
+      offset: document.getElementById(`section-offset-${axis}`),
+    },
+  ]),
+);
+var sectionState = createSectionState();
+const SECTION_PLANE_COLORS = { x: 0xe06c44, y: 0x4ea86d, z: 0x4ca3b8 };
+var sectionHelperGroup = new THREE.Group();
+sectionHelperGroup.name = "SectionPlaneHelpers";
+sectionHelperGroup.visible = false;
+scene.add(sectionHelperGroup);
+
+const sectionHelpers = Object.fromEntries(
+  SECTION_AXES.map((axis) => {
+    const color = SECTION_PLANE_COLORS[axis];
+    const holder = new THREE.Group();
+    const quad = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.09,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    const borderGeom = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-0.5, -0.5, 0),
+      new THREE.Vector3(0.5, -0.5, 0),
+      new THREE.Vector3(0.5, 0.5, 0),
+      new THREE.Vector3(-0.5, 0.5, 0),
+    ]);
+    const border = new THREE.LineLoop(
+      borderGeom,
+      new THREE.LineBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.65,
+        depthWrite: false,
+      }),
+    );
+    holder.add(quad, border);
+    if (axis === "x") holder.rotation.y = Math.PI / 2;
+    else if (axis === "y") holder.rotation.x = Math.PI / 2;
+    holder.visible = false;
+    sectionHelperGroup.add(holder);
+    return [axis, holder];
+  }),
+);
+
+function syncSectionUI(fit, skipOffsetAxis = null) {
+  if (sectionBtn) sectionBtn.setAttribute("aria-pressed", String(sectionState.open));
+  if (sectionPanel) sectionPanel.hidden = !sectionState.open;
+  if (sectionShowPlanes) sectionShowPlanes.checked = sectionState.showPlanes;
+  for (const axis of SECTION_AXES) {
+    const ax = sectionState.axes[axis];
+    const ctrl = sectionControls[axis];
+    if (!ctrl) continue;
+    if (ctrl.row) ctrl.row.classList.toggle("is-disabled", !ax.enabled);
+    if (ctrl.enable) ctrl.enable.checked = ax.enabled;
+    if (ctrl.flip) {
+      ctrl.flip.disabled = !ax.enabled;
+      ctrl.flip.setAttribute("aria-pressed", String(ax.flipped));
+    }
+    if (ctrl.slider) {
+      ctrl.slider.disabled = !ax.enabled;
+      ctrl.slider.value = String(ax.slider);
+    }
+    if (ctrl.offset) {
+      ctrl.offset.disabled = !ax.enabled;
+      if (skipOffsetAxis !== axis) {
+        const val = resolveAxisOffset(ax, axis, fit);
+        ctrl.offset.value = formatOffset(val);
+      }
+    }
   }
+}
+
+function updateSectionHelpers(fit) {
+  const show = sectionState.open && sectionState.showPlanes && viewerState.status === "loaded";
+  sectionHelperGroup.visible = show;
+  if (!show) return;
+  const r = Math.max(fit.radius || 0, 1e-6);
+  const size = r * 2.15;
+  const eps = r * 1e-3;
+  for (const axis of SECTION_AXES) {
+    const ax = sectionState.axes[axis];
+    const holder = sectionHelpers[axis];
+    holder.visible = ax.enabled;
+    if (!ax.enabled) continue;
+    const at = resolveAxisOffset(ax, axis, fit);
+    const nudge = (ax.flipped ? 1 : -1) * eps;
+    holder.position.copy(fit.center);
+    holder.position[axis] = at + nudge;
+    holder.scale.set(size, size, 1);
+  }
+}
+
+function applySection(skipOffsetAxis = null) {
   const fit = currentFit();
-  const axis = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[sectionAxis.value];
-  const normal = new THREE.Vector3(...axis);
-  const c = normal.dot(fit.center);
-  const at = c - fit.radius + (2 * fit.radius * Number(sectionSlider.value)) / 1000;
-  // Keep what lies below the cut: the plane faces back along the axis.
-  sectionPlane.normal.copy(normal).negate();
-  sectionPlane.constant = at;
-  renderer.clippingPlanes = [sectionPlane];
+  syncSectionUI(fit, skipOffsetAxis);
+  renderer.clippingPlanes = buildClippingPlanes(sectionState, fit, THREE);
+  updateSectionHelpers(fit);
+  publishState();
   requestRender();
 }
+
 if (sectionBtn) {
   sectionBtn.addEventListener("click", () => {
-    sectionBtn.setAttribute("aria-pressed", String(sectionBtn.getAttribute("aria-pressed") !== "true"));
+    sectionState.open = !sectionState.open;
     applySection();
   });
-  sectionAxis.addEventListener("change", applySection);
-  sectionSlider.addEventListener("input", applySection);
+}
+if (sectionShowPlanes) {
+  sectionShowPlanes.addEventListener("change", () => {
+    sectionState.showPlanes = sectionShowPlanes.checked;
+    applySection();
+  });
+}
+if (sectionResetBtn) {
+  sectionResetBtn.addEventListener("click", () => {
+    resetSectionState(sectionState);
+    applySection();
+  });
+}
+for (const axis of SECTION_AXES) {
+  const ctrl = sectionControls[axis];
+  if (!ctrl) continue;
+  if (ctrl.enable) {
+    ctrl.enable.addEventListener("change", () => {
+      sectionState.axes[axis].enabled = ctrl.enable.checked;
+      applySection();
+    });
+  }
+  if (ctrl.flip) {
+    ctrl.flip.addEventListener("click", () => {
+      sectionState.axes[axis].flipped = !sectionState.axes[axis].flipped;
+      applySection();
+    });
+  }
+  if (ctrl.slider) {
+    ctrl.slider.addEventListener("input", () => {
+      sectionState.axes[axis].slider = Number(ctrl.slider.value);
+      sectionState.axes[axis].offset = null;
+      applySection();
+    });
+  }
+  if (ctrl.offset) {
+    ctrl.offset.addEventListener("input", () => {
+      const raw = ctrl.offset.value.trim();
+      if (raw === "" || raw === "-" || raw === "." || raw === "-.") return;
+      const val = Number(raw);
+      if (!Number.isFinite(val)) return;
+      const fit = currentFit();
+      sectionState.axes[axis].offset = val;
+      sectionState.axes[axis].slider = offsetToSlider(val, fit.center[axis], fit.radius);
+      applySection(axis);
+    });
+    ctrl.offset.addEventListener("change", () => {
+      applySection();
+    });
+  }
 }
 
 // Display popover: background presets & theme sync, lighting presets,
@@ -4205,8 +4436,7 @@ function raycastMeasureTarget(ev) {
   if (camera.isOrthographicCamera) {
     measureRaycaster.ray.origin.set(measureNdc.x, measureNdc.y, -1).unproject(camera);
   }
-  const cut = renderer.clippingPlanes.length ? renderer.clippingPlanes[0] : null;
-  return firstVisibleHit(measureRaycaster.intersectObject(target, true), cut) || null;
+  return firstVisibleHit(measureRaycaster.intersectObject(target, true), renderer.clippingPlanes) || null;
 }
 
 function updateHoverReticle(ev) {
@@ -4671,12 +4901,7 @@ function sayShare(text, { autoDismiss = true } = {}) {
 }
 
 function currentSectionState() {
-  const active = Boolean(sectionBtn && sectionBtn.getAttribute("aria-pressed") === "true");
-  return {
-    active,
-    axis: sectionAxis ? sectionAxis.value : "x",
-    slider: sectionSlider ? sectionSlider.value : 500,
-  };
+  return sectionState;
 }
 
 function viewLink({ includeCamera = true, includeCut = true } = {}) {
@@ -4749,7 +4974,7 @@ function openShareModal(triggerEl = shareBtn) {
     if (shareModalHosted) shareModalHosted.hidden = false;
     if (shareModalLocal) shareModalLocal.hidden = true;
     if (shareIncludeCut) {
-      shareIncludeCut.checked = Boolean(sectionBtn && sectionBtn.getAttribute("aria-pressed") === "true");
+      shareIncludeCut.checked = Boolean(encodeSectionCut(sectionState));
     }
     refreshShareModalFields();
   } else {
@@ -4805,11 +5030,9 @@ function applySharedView() {
     setProjection("perspective");
   }
   const cutRaw = hashState.cut || q.get("cut") || "";
-  const cut = /^([xyz]):(\d{1,4})$/.exec(cutRaw);
-  if (shareSource && cut && sectionBtn) {
-    sectionAxis.value = cut[1];
-    sectionSlider.value = String(Math.min(Number(cut[2]), 1000));
-    sectionBtn.setAttribute("aria-pressed", "true");
+  const decodedCut = decodeSectionCut(cutRaw);
+  if (shareSource && decodedCut && sectionBtn) {
+    applyDecodedCut(sectionState, decodedCut);
     applySection();
   }
 }
