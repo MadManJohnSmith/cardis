@@ -6163,6 +6163,10 @@ mod tests {
     use super::*;
     use crate::geometry::store::{CONTAINER_STDCONT, ORIGIN_KIND_HEADER, TAIL_LAW_SHIPPED};
 
+    type QuadFaceSpec = (u8, (f64, f64, f64), [u32; 4]);
+    type OptQuadFaceSpec = (u8, Option<(f64, f64, f64)>, [u32; 4]);
+    type OptFaceSpec = (u8, Option<(f64, f64, f64)>, Vec<u32>);
+
     /// The twin's ``_nice`` constants, verbatim.
     #[test]
     fn nice_predicate_is_the_twin_expression() {
@@ -6390,7 +6394,7 @@ mod tests {
             &elements,
             &points,
             &written_rank,
-            &[coplanar.clone()],
+            std::slice::from_ref(&coplanar),
             &mut base,
         );
         assert_eq!(pin.loops, 0);
@@ -6964,8 +6968,8 @@ mod tests {
         let mut body = extended_record(0x4F, 2, 0, 1, &[4], up, &refs);
         body.extend(&colours);
         let mut flat = many[..900].to_vec();
-        for i in 0..900 {
-            flat[i].1 = Some(((i % 30) as f64, (i / 30) as f64, 0.0));
+        for (i, elem) in flat.iter_mut().enumerate().take(900) {
+            elem.1 = Some(((i % 30) as f64, (i / 30) as f64, 0.0));
         }
         assert_eq!(read(&body, &flat).len(), 1);
         flat[0].1 = None;
@@ -7437,7 +7441,7 @@ mod tests {
             (0.0, 60.0, -10.0),
         ];
         let elements: Vec<Element> = points.iter().map(|&p| (0, Some(p))).collect();
-        let faces: [(u8, (f64, f64, f64), [u32; 4]); 6] = [
+        let faces: [QuadFaceSpec; 6] = [
             (0x4A, (0.0, 0.0, -1.0), [6, 0, 9, 3]),
             (0x4A, (0.0, 1.0, 0.0), [11, 9, 5, 3]),
             (0x4A, (0.0, 0.0, 1.0), [2, 8, 5, 11]),
@@ -7523,7 +7527,7 @@ mod tests {
             normal: None,
             width: 2,
         };
-        let tri = triangulate(&elements, &[], &[rec.clone()], None, false);
+        let tri = triangulate(&elements, &[], std::slice::from_ref(&rec), None, false);
         // 1 soup + 1 strip (3 refs) + 2 fan triangles (4 refs)
         assert_eq!(tri.triangles.len(), 4);
         assert_eq!(tri.degenerate, 0);
@@ -7834,7 +7838,7 @@ mod tests {
         body.extend(mr_p1g(elements.len()));
         body.extend_from_slice(&[0x00; 4]);
         let n = elements.len();
-        let mut table = vec![0u8; (n + 3) / 4];
+        let mut table = vec![0u8; n.div_ceil(4)];
         for (i, (slot, _pt)) in elements.iter().enumerate() {
             table[i / 4] |= slot << (2 * (i % 4));
         }
@@ -7889,10 +7893,7 @@ mod tests {
         rec
     }
 
-    fn mr_body(
-        rep0: &[(u8, Option<(f64, f64, f64)>, [u32; 4])],
-        rep1: &[(u8, Option<(f64, f64, f64)>, Vec<u32>)],
-    ) -> Vec<u8> {
+    fn mr_body(rep0: &[OptQuadFaceSpec], rep1: &[OptFaceSpec]) -> Vec<u8> {
         let mut body = Vec::new();
         body.extend_from_slice(NODE_MAGIC);
         body.extend(mr_node_payload(&mr_elements(&MR_POINTS)));
@@ -7929,14 +7930,14 @@ mod tests {
         // the box's five quads (the z+ face dropped: an open shell) —
         // rep 0 as written, rep 1 with the OTHER diagonal (strips swap
         // to (b, a, d, c), fans rotate to (b, c, d, a)).
-        let rep0: Vec<(u8, Option<(f64, f64, f64)>, [u32; 4])> = vec![
+        let rep0: Vec<OptQuadFaceSpec> = vec![
             (0x4A, Some((0.0, 0.0, -1.0)), [6, 0, 9, 3]),
             (0x4A, Some((0.0, 1.0, 0.0)), [11, 9, 5, 3]),
             (0x4A, Some((0.0, -1.0, 0.0)), [6, 8, 0, 2]),
             (0x4C, Some((-1.0, 0.0, 0.0)), [0, 2, 5, 3]),
             (0x4C, Some((1.0, 0.0, 0.0)), [6, 9, 11, 8]),
         ];
-        let rep1: Vec<(u8, Option<(f64, f64, f64)>, Vec<u32>)> = vec![
+        let rep1: Vec<OptFaceSpec> = vec![
             (0x4A, Some((0.0, 0.0, -1.0)), vec![0, 6, 3, 9]),
             (0x4A, Some((0.0, 1.0, 0.0)), vec![9, 11, 3, 5]),
             (0x4A, Some((0.0, -1.0, 0.0)), vec![8, 6, 2, 0]),
@@ -7969,14 +7970,14 @@ mod tests {
         // — its own reading is not manifold, the merged mesh is not
         // adopted, and the single-rep emission is kept with the gap
         // named.
-        let rep0: Vec<(u8, Option<(f64, f64, f64)>, [u32; 4])> = vec![
+        let rep0: Vec<OptQuadFaceSpec> = vec![
             (0x4A, Some((0.0, 0.0, -1.0)), [6, 0, 9, 3]),
             (0x4A, Some((0.0, 1.0, 0.0)), [11, 9, 5, 3]),
             (0x4A, Some((0.0, -1.0, 0.0)), [6, 8, 0, 2]),
             (0x4C, Some((-1.0, 0.0, 0.0)), [0, 2, 5, 3]),
             (0x4C, Some((1.0, 0.0, 0.0)), [6, 9, 11, 8]),
         ];
-        let mut rep1: Vec<(u8, Option<(f64, f64, f64)>, Vec<u32>)> = vec![
+        let mut rep1: Vec<OptFaceSpec> = vec![
             (0x4A, Some((0.0, 0.0, -1.0)), vec![0, 6, 3, 9]),
             (0x4A, Some((0.0, 1.0, 0.0)), vec![9, 11, 3, 5]),
             (0x4A, Some((0.0, -1.0, 0.0)), vec![8, 6, 2, 0]),
@@ -8062,14 +8063,14 @@ mod tests {
         // spaces) is adopted manifold + degenerate-free.  The
         // LS-Valv-75 law: the head records are the failing nodes'
         // own surface, not rep 0's.
-        let rep0: Vec<(u8, Option<(f64, f64, f64)>, [u32; 4])> = vec![
+        let rep0: Vec<OptQuadFaceSpec> = vec![
             (0x4A, Some((0.0, 0.0, -1.0)), [6, 0, 9, 3]),
             (0x4A, Some((0.0, 1.0, 0.0)), [11, 9, 5, 3]),
             (0x4A, Some((0.0, -1.0, 0.0)), [6, 8, 0, 2]),
             (0x4C, Some((-1.0, 0.0, 0.0)), [0, 2, 5, 3]),
             (0x4C, Some((1.0, 0.0, 0.0)), [6, 9, 11, 8]),
         ];
-        let cont_recs: Vec<(u8, Option<(f64, f64, f64)>, Vec<u32>)> = vec![
+        let cont_recs: Vec<OptFaceSpec> = vec![
             (0x4A, Some((0.0, 0.0, -1.0)), vec![0, 6, 3, 9]),
             (0x4A, Some((0.0, 1.0, 0.0)), vec![9, 11, 3, 5]),
             (0x4A, Some((0.0, -1.0, 0.0)), vec![8, 6, 2, 0]),
@@ -8115,14 +8116,14 @@ mod tests {
 
     #[test]
     fn multiregion_extent_recovery_adopts_leading_zero_table() {
-        let rep0: Vec<(u8, Option<(f64, f64, f64)>, [u32; 4])> = vec![
+        let rep0: Vec<OptQuadFaceSpec> = vec![
             (0x4A, Some((0.0, 0.0, -1.0)), [6, 0, 9, 3]),
             (0x4A, Some((0.0, 1.0, 0.0)), [11, 9, 5, 3]),
             (0x4A, Some((0.0, -1.0, 0.0)), [6, 8, 0, 2]),
             (0x4C, Some((-1.0, 0.0, 0.0)), [0, 2, 5, 3]),
             (0x4C, Some((1.0, 0.0, 0.0)), [6, 9, 11, 8]),
         ];
-        let rep1: Vec<(u8, Option<(f64, f64, f64)>, Vec<u32>)> = vec![
+        let rep1: Vec<OptFaceSpec> = vec![
             (
                 0x4A,
                 Some((0.0, 0.0, -1.0)),
@@ -8278,7 +8279,7 @@ mod tests {
     /// beyond the surplus stays fail-closed (2 > 1).
     #[test]
     fn mixedwrite_forced_surplus_waiver_and_bounds() {
-        let faces: [(u8, (f64, f64, f64), [u32; 4]); 6] = [
+        let faces: [QuadFaceSpec; 6] = [
             (0x4A, (0.0, 0.0, -1.0), [6, 0, 9, 3]),
             (0x4A, (0.0, 1.0, 0.0), [11, 9, 5, 3]),
             (0x4A, (0.0, 0.0, 1.0), [2, 8, 5, 11]),
