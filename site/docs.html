@@ -132,9 +132,11 @@
   window.MD.bindAnchorFocus(body, { ignoreSelector: ".search-hits" });
 
   let activeDoc = DOCS[0];
+  let activeRoute = DOCS[0][0];
   let inSearch = false;
   let activeController = null;
   let requestSeq = 0;
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
   function scrollToArticle(anchor, allowScroll, moveFocus) {
     const target = anchor && document.getElementById(anchor);
@@ -158,42 +160,69 @@
     }
   }
 
+  function announce(msg, opts) {
+    if (opts && opts.assertive) {
+      window.MD.announceStatus(docStatus, "");
+      if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+        window.CARDIS.announceStatus(msg, opts);
+      }
+      return;
+    }
+    if (docStatus) {
+      window.MD.announceStatus(docStatus, msg);
+    } else if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+      window.CARDIS.announceStatus(msg, opts);
+    }
+  }
+
   // "#format/geometry~some-heading" opens a document at one of its headings.
   function show(route, opts = {}) {
-    const [id, anchor] = (route || DOCS[0][0]).split("~");
+    const targetRoute = route || DOCS[0][0];
+    const [id, anchor] = targetRoute.split("~");
     const d = DOCS.find(x => x[0] === id) || DOCS[0];
     const repoPath = d[2].indexOf("docs/") === 0 ? d[2] : "docs/" + d[2];
     const seq = ++requestSeq;
-    if (activeController) activeController.abort();
-    const controller = new AbortController();
+    if (activeController) {
+      activeController.abort();
+      activeController = null;
+    }
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
     activeController = controller;
     activeDoc = d;
+    activeRoute = anchor ? d[0] + "~" + anchor : d[0];
     inSearch = false;
     tocCurrent.textContent = d[1];
     window.MD.setActiveLink(toc, d[0]);
     src.innerHTML = 'Rendered from <a href="' + REPO + repoPath + '">' + repoPath + "</a>.";
     body.innerHTML = '<p class="status">Loading…</p>';
-    window.MD.announceStatus(docStatus, window.MD.statusText("loading", { title: d[1] }));
-    fetch(d[2], { cache: "no-cache", signal: controller.signal })
+    announce(window.MD.statusText("loading", { title: d[1] }));
+    const fetchOpts = controller ? { cache: "no-cache", signal: controller.signal } : { cache: "no-cache" };
+    fetch(d[2], fetchOpts)
       .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
       .then(text => {
         if (seq !== requestSeq) return;
+        activeController = null;
         body.innerHTML = window.MD.renderMarkdown(text, { path: repoPath, route: window.MD.siteRoute });
         document.title = d[1] + " — CARDIS";
-        window.MD.announceStatus(docStatus, window.MD.statusText("loaded", { title: d[1] }));
+        announce(window.MD.statusText("loaded", { title: d[1] }));
         scrollToArticle(anchor, opts.scroll !== false, opts.focus === true);
       })
       .catch(e => {
         if ((e && e.name === "AbortError") || seq !== requestSeq) return;
-        window.MD.announceStatus(docStatus, "");
-        body.innerHTML = '<p class="status err" role="alert">Could not load ' + repoPath + " (" + e.message +
-          '). Read it on <a href="' + REPO + repoPath + '">GitHub</a>.</p>';
+        activeController = null;
+        const msg = e && e.message ? e.message : "network error";
+        body.innerHTML = '<div class="doc-error" role="alert">' +
+          '<span class="doc-error-msg">Could not load ' + esc(repoPath) + " (" + esc(msg) + ").</span>" +
+          '<button type="button" class="retry-btn" data-retry="doc">Retry</button>' +
+          '<a href="' + REPO + repoPath + '">Read it on GitHub.</a>' +
+          "</div>";
+        announce("Could not load " + repoPath + " (" + msg + ")", { assertive: true });
       });
   }
-  // Search: every document is fetched once, on the first search, and each
-  // matching line is listed under its nearest heading.
+  // Search: every document is fetched once on success, deduplicated while in
+  // flight, and each matching line is listed under its nearest Markdown heading.
   const texts = {};
-  const esc = t => t.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const inflight = new Map();
   let timer = 0;
 
   function syncClearButton() {
@@ -213,17 +242,44 @@
     if (wasSearching) show(location.hash.slice(1) || activeDoc[0], { scroll: false, focus: opts.focus === true });
   }
 
-  async function loadAll() {
-    await Promise.all(DOCS.filter(d => !(d[0] in texts)).map(d =>
-      fetch(d[2]).then(r => r.ok ? r.text() : "").catch(() => "").then(t => { texts[d[0]] = t; })));
+  function fetchDocText(d) {
+    if (d[0] in texts) return Promise.resolve({ id: d[0], ok: true });
+    if (inflight.has(d[0])) return inflight.get(d[0]);
+    const p = fetch(d[2], { cache: "no-cache" })
+      .then(r => {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.text();
+      })
+      .then(t => {
+        texts[d[0]] = t;
+        return { id: d[0], ok: true };
+      })
+      .catch(err => ({
+        id: d[0],
+        ok: false,
+        title: d[1],
+        error: err && err.message ? err.message : "network error",
+      }))
+      .finally(() => {
+        inflight.delete(d[0]);
+      });
+    inflight.set(d[0], p);
+    return p;
   }
+
+  async function loadAll() {
+    const results = await Promise.all(DOCS.map(fetchDocText));
+    const failed = results.filter(r => !r.ok);
+    return { failed, loaded: results.length - failed.length, total: results.length };
+  }
+
   async function runSearch() {
     const q = search.value.trim();
     if (q.length < 2) {
       if (inSearch) show(location.hash.slice(1) || activeDoc[0], { scroll: false, focus: false });
       return;
     }
-    ++requestSeq;
+    const seq = ++requestSeq;
     if (activeController) {
       activeController.abort();
       activeController = null;
@@ -231,29 +287,67 @@
     inSearch = true;
     body.innerHTML = '<p class="status">Searching…</p>';
     src.textContent = "";
-    window.MD.announceStatus(docStatus, window.MD.statusText("searching"));
-    await loadAll();
-    if (search.value.trim() !== q || !inSearch) return;
+    announce(window.MD.statusText("searching"));
+    const status = await loadAll();
+    if (seq !== requestSeq || search.value.trim() !== q || !inSearch) return;
     const needle = q.toLowerCase(), hits = [];
     for (const d of DOCS) {
+      if (!(d[0] in texts)) continue;
       let heading = "";
-      for (const line of (texts[d[0]] || "").split("\n")) {
-        const h = line.match(/^#{1,6}\s+(.*)$/);
-        if (h) heading = h[1].trim();
-        if (line.toLowerCase().includes(needle)) hits.push({ d, heading, line: line.replace(/^#{1,6}\s+/, "").trim() });
+      let fence = null;
+      for (const rawLine of texts[d[0]].replace(/\r\n/g, "\n").split("\n")) {
+        const fenceMatch = rawLine.match(/^\s*(`{3,}|~{3,})/);
+        if (fenceMatch) {
+          const marker = fenceMatch[1];
+          if (!fence) {
+            fence = marker;
+          } else if (marker[0] === fence[0] && marker.length >= fence.length && /^\s*(`{3,}|~{3,})\s*$/.test(rawLine)) {
+            fence = null;
+          }
+        }
+        if (!fence) {
+          const h = rawLine.match(/^#{1,6}\s+(.*)$/);
+          if (h) heading = h[1].trim();
+        }
+        if (rawLine.toLowerCase().includes(needle)) {
+          const snippetLine = fence ? rawLine.trim() : rawLine.replace(/^#{1,6}\s+/, "").trim();
+          hits.push({ d, heading, line: snippetLine });
+        }
         if (hits.length >= 60) break;
       }
       if (hits.length >= 60) break;
     }
     const mark = t => { const i = t.toLowerCase().indexOf(needle); if (i < 0) return esc(t.slice(0, 160));
       const from = Math.max(0, i - 60); return (from ? "…" : "") + esc(t.slice(from, i)) + "<mark>" + esc(t.slice(i, i + q.length)) + "</mark>" + esc(t.slice(i + q.length, i + q.length + 80)) + "…"; };
-    body.innerHTML = '<div class="search-bar"><h2 class="search-head">' + hits.length + (hits.length >= 60 ? "+" : "") + ' matches for “' + esc(q) + '”</h2>' +
-      '<button type="button" class="search-back">Back to ' + esc(activeDoc[1]) + '</button></div>' +
-      (hits.length ? '<ul class="search-hits">' + hits.map(h =>
-        '<li><a href="#' + h.d[0] + (h.heading ? "~" + window.MD.slug(h.heading) : "") + '"><b>' + esc(h.d[1]) + "</b>" +
-        (h.heading ? " · " + esc(h.heading) : "") + "</a><p>" + mark(h.line) + "</p></li>").join("") + "</ul>"
-        : '<p class="status">Nothing matches. Try another word.</p>');
-    window.MD.announceStatus(docStatus, window.MD.statusText("searchResults", { count: hits.length, capped: hits.length >= 60, query: q }));
+    const failedCount = status.failed.length;
+    const bar = '<div class="search-bar"><h2 class="search-head">' +
+      (failedCount === status.total
+        ? 'Search unavailable for “' + esc(q) + '”'
+        : hits.length + (hits.length >= 60 ? "+" : "") + ' matches for “' + esc(q) + '”') +
+      '</h2><button type="button" class="search-back">Back to ' + esc(activeDoc[1]) + "</button></div>";
+    let notice = "";
+    if (failedCount > 0) {
+      const detail = failedCount === status.total
+        ? "Could not load docs for search (" + failedCount + " of " + status.total + " documents failed to load)."
+        : (hits.length
+            ? "Some docs could not be searched (" + failedCount + " of " + status.total + " documents failed to load)."
+            : "No matches in the loaded docs, and " + failedCount + " of " + status.total + " documents could not be loaded.");
+      notice = '<div class="doc-error" role="alert">' +
+        '<span class="doc-error-msg">' + esc(detail) + "</span>" +
+        '<button type="button" class="retry-btn" data-retry="search">Retry search</button>' +
+        "</div>";
+    }
+    const resultsHtml = hits.length
+      ? '<ul class="search-hits">' + hits.map(h =>
+          '<li><a href="#' + h.d[0] + (h.heading ? "~" + window.MD.slug(h.heading) : "") + '"><b>' + esc(h.d[1]) + "</b>" +
+          (h.heading ? " · " + esc(h.heading) : "") + "</a><p>" + mark(h.line) + "</p></li>").join("") + "</ul>"
+      : (failedCount > 0 ? "" : '<p class="status">Nothing matches. Try another word.</p>');
+    body.innerHTML = bar + notice + resultsHtml;
+    if (hits.length > 0 || !failedCount) {
+      announce(window.MD.statusText("searchResults", { count: hits.length, capped: hits.length >= 60, query: q }));
+    } else {
+      window.MD.announceStatus(docStatus, "");
+    }
   }
 
   search.addEventListener("input", () => {
@@ -283,12 +377,22 @@
     }
   });
   body.addEventListener("click", e => {
+    const retry = e.target.closest("button[data-retry]");
+    if (retry) {
+      if (retry.dataset.retry === "search") {
+        runSearch();
+      } else {
+        show(activeRoute, { scroll: false, focus: true });
+      }
+      return;
+    }
     if (e.target.closest(".search-back")) {
       exitSearch({ focus: true });
       return;
     }
     const hit = e.target.closest(".search-hits a");
     if (hit) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
       clearSearchState();
       closeMobileDrawer();
       if (hit.getAttribute("href") === location.hash) {
