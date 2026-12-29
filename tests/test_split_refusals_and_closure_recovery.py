@@ -364,42 +364,47 @@ def test_midpoint_seam_bridge_reverts_on_non_manifold_or_unclosed_result() -> No
 
 
 def test_tangent_seam_duplication_admits_second_shell_without_non_manifold_edges() -> None:
-    # Shell 1 already uses seam edge (0, 1) twice (closed along that edge).
-    # Shell 2 arrives via dup-pin loops sharing seam edge (0, 1) tangentially.
+    # Shell 1 (closed tetrahedron on 0, 1, 2, 3) already uses seam edge (0, 1) twice.
+    # Shell 2 (closed tetrahedron on 0, 1, 4, 5) arrives via dup-pin loops sharing
+    # seam edge (0, 1) tangentially.  Both shells must stay closed and 2-manifold.
     elements = [
         (0, (0.0, 0.0, 0.0)),  # 0 (seam vertex A)
         (0, (1.0, 0.0, 0.0)),  # 1 (seam vertex B)
-        (0, (0.5, 1.0, 0.0)),  # 2 (shell 1 face 1)
-        (0, (0.5, 0.0, 1.0)),  # 3 (shell 1 face 2)
-        (0, (0.5, -1.0, 0.0)),  # 4 (shell 2 face 1)
-        (1, None),  # 5 -> dup-pins to element 4
-        (0, (0.5, 0.0, -1.0)),  # 6 (shell 2 face 2)
-        (1, None),  # 7 -> dup-pins to element 6
+        (0, (0.5, 1.0, 0.0)),  # 2 (shell 1 apex 1)
+        (0, (0.5, 0.5, 1.0)),  # 3 (shell 1 apex 2)
+        (0, (0.5, -1.0, 0.0)),  # 4 (shell 2 apex 1)
+        (1, None),  # 5 -> dup-pins to element 4 (rank 4)
+        (0, (0.5, -0.5, -1.0)),  # 6 (shell 2 apex 2)
+        (1, None),  # 7 -> dup-pins to element 6 (rank 5)
     ]
     points = [pt for _v, pt in elements if pt is not None]
     written_rank = {
         i: rank
         for rank, i in enumerate(i for i, (_v, pt) in enumerate(elements) if pt is not None)
     }
-    shell1_tris = [(0, 1, 2), (1, 0, 3)]
-    # Two dropped loops for Shell 2, both touching seam edge (0, 1).
+    # Closed tetrahedron 1 (4 faces, every edge used twice, including (0, 1)).
+    shell1_tris = [(0, 1, 2), (1, 0, 3), (0, 2, 3), (1, 3, 2)]
+    # Closed tetrahedron 2 arriving via dup-pin loops, tangent along seam edge (0, 1).
     dropped = [
         (0x42, None, (0, 1, 5)),
         (0x42, None, (1, 0, 7)),
+        (0x42, None, (0, 5, 7)),
+        (0x42, None, (1, 7, 5)),
     ]
 
     result = composite._e0b_dup_pin(elements, points, written_rank, dropped, shell1_tris)
 
-    assert result["loops"] == 2
+    assert result["loops"] == 4
     assert result["refused"] == 0
     assert result["degenerate"] == 0
-    assert len(result["triangles"]) == 2
+    assert len(result["triangles"]) == 4
     assert len(result["extra_points"]) == 2
 
     all_tris = shell1_tris + result["triangles"]
     uses = edge_uses(all_tris)
+    assert min(uses.values()) == 2
     assert max(uses.values()) == 2
-    # Shell 2's two faces share the duplicated seam edge (6, 7), keeping Shell 2 welded.
+    # Shell 2's two seam faces share the duplicated seam edge (6, 7), keeping Shell 2 closed.
     assert uses[(6, 7)] == 2
     # Every vertex index in all_tris is valid in points and no triangle is degenerate.
     for a, b, c in all_tris:
@@ -407,6 +412,92 @@ def test_tangent_seam_duplication_admits_second_shell_without_non_manifold_edges
         assert 0 <= b < len(points)
         assert 0 <= c < len(points)
         assert len({a, b, c}) == 3
+
+
+def test_tangent_seam_duplication_rolls_back_open_stray_patch() -> None:
+    # Regression guard for 65329ee154d0 (rule3): if a refused curve-entry loop
+    # touches a 2-used seam edge of an existing shell without closing a second
+    # 2-manifold shell, _e0b_dup_pin must roll back the seam split completely
+    # (zero extra points, zero stray triangles) so downstream closure and Rule 3
+    # see the exact unmodified mesh.
+    elements = [
+        (0, (0.0, 0.0, 0.0)),  # 0 (seam vertex A)
+        (0, (1.0, 0.0, 0.0)),  # 1 (seam vertex B)
+        (0, (0.5, 1.0, 0.0)),  # 2 (shell 1 apex 1)
+        (0, (0.5, 0.5, 1.0)),  # 3 (shell 1 apex 2)
+        (0, (0.5, -1.0, 0.0)),  # 4 (stray open patch vertex)
+        (1, None),  # 5 -> dup-pins to element 4
+    ]
+    points = [pt for _v, pt in elements if pt is not None]
+    orig_len = len(points)
+    written_rank = {
+        i: rank
+        for rank, i in enumerate(i for i, (_v, pt) in enumerate(elements) if pt is not None)
+    }
+    shell1_tris = [(0, 1, 2), (1, 0, 3), (0, 2, 3), (1, 3, 2)]
+    dropped = [(0x42, None, (0, 1, 5))]
+
+    result = composite._e0b_dup_pin(elements, points, written_rank, dropped, shell1_tris)
+
+    assert result["loops"] == 0
+    assert result["refused"] == 1
+    assert result["triangles"] == []
+    assert "extra_points" not in result
+    assert len(points) == orig_len
+
+
+def test_tangent_seam_rollback_preserves_two_component_planar_cap_rescue() -> None:
+    # End-to-end model of 65329ee154d0: component 1 is closed, component 2 is open
+    # with one planar hole (rescued by planar_caps=True), and a refused dup-pin
+    # loop touches a 2-used seam edge of component 1.  Rolling back the stray
+    # split keeps component 2 eligible for planar-cap rescue -> 2 closed solids.
+    c1_pts, _, c1_groups = ese._box_geometry(
+        (0.0, 0.0, 0.0), (10.0, 10.0, 10.0), face_id_offset=0, component_id=0
+    )
+    c2_pts, c2_groups = _open_box_mesh(
+        (20.0, 0.0, 0.0), (10.0, 10.0, 10.0), face_id_offset=10, component_id=1
+    )
+    offset = len(c1_pts)
+    stray_pt = (5.0, -5.0, 0.0)
+    elements = [(0, pt) for pt in c1_pts] + [(0, pt) for pt in c2_pts] + [
+        (0, stray_pt),
+        (1, None),  # dup-pins to stray_pt
+    ]
+    points = [pt for _v, pt in elements if pt is not None]
+    written_rank = {
+        i: rank
+        for rank, i in enumerate(i for i, (_v, pt) in enumerate(elements) if pt is not None)
+    }
+    c1_tris = [t for g in c1_groups for t in g.triangles]
+    c2_tris = [
+        (a + offset, b + offset, c + offset) for g in c2_groups for a, b, c in g.triangles
+    ]
+    stray_skip_idx = len(elements) - 1
+    # Edge (0, 1) is a 2-used edge of closed box c1.
+    dropped = [(0x42, None, (0, 1, stray_skip_idx))]
+
+    dp = composite._e0b_dup_pin(elements, points, written_rank, dropped, c1_tris + c2_tris)
+    assert dp["loops"] == 0
+    assert "extra_points" not in dp
+
+    # Downstream emitter rescues component 2 with 1 planar cap -> 2 closed solids.
+    shifted_c2_groups = [
+        dataclasses.replace(
+            g,
+            triangles=tuple(
+                (a + offset, b + offset, c + offset) for a, b, c in g.triangles
+            ),
+        )
+        for g in c2_groups
+    ]
+    all_groups = list(c1_groups) + shifted_c2_groups
+    all_tris = [t for g in all_groups for t in g.triangles]
+    export, _ = ese._emit_from_groups(points[: offset + len(c2_pts)], all_tris, all_groups)
+    assert export.refusal is None, export.metadata
+    assert export.shell_count == 2
+    assert export.metadata.get("rescue_dropped_components") is True
+    assert export.metadata.get("shell_closure_planar_caps") == 1
+    assert esv.analyze_rule1(export.step_text).ok
 
 
 def test_tangent_seam_duplication_does_not_split_duplicate_or_folded_triangle() -> None:

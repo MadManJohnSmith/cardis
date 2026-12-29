@@ -2003,7 +2003,15 @@ class _FaceTracker:
 
 
 def _e0b_dup_pin(
-    elements, points, written_rank, dropped, triangles, *, track_faces=False, face_ids=None
+    elements,
+    points,
+    written_rank,
+    dropped,
+    triangles,
+    *,
+    track_faces=False,
+    face_ids=None,
+    _allow_seam_split=True,
 ):
     """The dup-pin weld, evaluated PER LOOP behind a mesh guard
     (2026-11-18, #34).
@@ -2066,8 +2074,10 @@ def _e0b_dup_pin(
     welded_triangles = []
     welded_faces: list[int] = []
     work_points = points if isinstance(points, list) else list(points)
+    orig_point_count = len(work_points)
     extra_points: list = []
     seam_remap: dict[int, int] = {}
+    seam_shell_verts: set[int] = set()
     degenerate = 0
     split_skips = 0
     welded = 0
@@ -2120,15 +2130,27 @@ def _e0b_dup_pin(
         # Incremental manifold guard (the shared EdgeGuard lever): any
         # edge the candidate loop would push past two uses rejects the
         # whole loop (no partial weld).
-        if not guard.admit(tris):
+        admitted = False
+        if _allow_seam_split and seam_remap:
+            mapped = _remap_split_shell_loop(tris, seam_remap, seam_shell_verts)
+            if mapped is not None and guard.admit(mapped):
+                tris = mapped
+                admitted = True
+        if not admitted and not guard.admit(tris):
             welds = (welded_triangles, welded_faces if track_faces else None)
             meshes = [(triangles, face_ids), welds]
             rest = None
             if normal is None:
                 rest = _without_shared_folds(guard, meshes, tris)
-            if rest is None:
+            if rest is None and _allow_seam_split:
                 rest = _split_tangent_seam(
-                    guard, work_points, extra_points, meshes, tris, seam_remap
+                    guard,
+                    work_points,
+                    extra_points,
+                    meshes,
+                    tris,
+                    seam_remap,
+                    seam_shell_verts=seam_shell_verts,
                 )
             if rest is None:
                 refused += 1
@@ -2139,6 +2161,20 @@ def _e0b_dup_pin(
             welded_faces += [rec_id] * len(tris)
         degenerate += deg
         welded += 1
+    if extra_points and not _seam_split_components_closed(
+        triangles + welded_triangles, orig_point_count
+    ):
+        del work_points[orig_point_count:]
+        return _e0b_dup_pin(
+            elements,
+            points,
+            written_rank,
+            dropped,
+            triangles,
+            track_faces=track_faces,
+            face_ids=face_ids,
+            _allow_seam_split=False,
+        )
     result = {
         "triangles": welded_triangles,
         "degenerate": degenerate,
@@ -2227,7 +2263,69 @@ def _from_least(a: int, b: int, c: int) -> tuple[int, int, int]:
     return min((a, b, c), (b, c, a), (c, a, b))
 
 
-def _split_tangent_seam(guard, points, extra_points, meshes, candidate, seam_remap):
+def _remap_split_shell_loop(tris, seam_remap, seam_shell_verts):
+    """Remap a subsequent loop of an already-split second shell onto its seam copies.
+
+    Only applies when the loop touches at least one vertex in ``seam_remap``
+    and its remaining vertices are non-empty and disjoint from the existing
+    shell(s) owning those seam edges (``seam_shell_verts``).
+    """
+    if not tris or not seam_remap:
+        return None
+    verts = {v for tri in tris for v in tri}
+    if not (verts & seam_remap.keys()):
+        return None
+    other_verts = verts - seam_remap.keys()
+    if not other_verts or (other_verts & seam_shell_verts):
+        return None
+    remapped = [
+        (seam_remap.get(a, a), seam_remap.get(b, b), seam_remap.get(c, c))
+        for a, b, c in tris
+    ]
+    if any(len({a, b, c}) != 3 for a, b, c in remapped):
+        return None
+    return remapped
+
+
+def _seam_split_components_closed(all_triangles, orig_point_count: int) -> bool:
+    """True when every component touching a duplicated seam vertex is closed and 2-manifold."""
+    edge_to_tris: dict[tuple[int, int], list[int]] = {}
+    seed_tris: list[int] = []
+    for idx, (a, b, c) in enumerate(all_triangles):
+        if a >= orig_point_count or b >= orig_point_count or c >= orig_point_count:
+            seed_tris.append(idx)
+        for edge in (edge_key(a, b), edge_key(b, c), edge_key(c, a)):
+            edge_to_tris.setdefault(edge, []).append(idx)
+    if not seed_tris:
+        return True
+    visited: set[int] = set()
+    stack = list(seed_tris)
+    while stack:
+        idx = stack.pop()
+        if idx in visited:
+            continue
+        visited.add(idx)
+        a, b, c = all_triangles[idx]
+        for edge in (edge_key(a, b), edge_key(b, c), edge_key(c, a)):
+            incident = edge_to_tris[edge]
+            if len(incident) != 2:
+                return False
+            for nbr in incident:
+                if nbr not in visited:
+                    stack.append(nbr)
+    return True
+
+
+def _split_tangent_seam(
+    guard,
+    points,
+    extra_points,
+    meshes,
+    candidate,
+    seam_remap,
+    *,
+    seam_shell_verts: set[int] | None = None,
+):
     """Duplicate shared seam vertices when two distinct shells meet tangentially.
 
     When ``candidate`` pushes one or more seam edges past two uses because an
@@ -2277,19 +2375,19 @@ def _split_tangent_seam(guard, points, extra_points, meshes, candidate, seam_rem
             return None
     visited: set[int] = set()
     stack = [idx for edge in over_edges for idx in edge_to_tris.get(edge, ())]
-    seam_shell_verts: set[int] = set()
+    local_seam_shell_verts: set[int] = set()
     while stack:
         idx = stack.pop()
         if idx in visited:
             continue
         visited.add(idx)
         a, b, c = all_placed[idx]
-        seam_shell_verts.update((a, b, c))
+        local_seam_shell_verts.update((a, b, c))
         for edge in (edge_key(a, b), edge_key(b, c), edge_key(c, a)):
             for nbr in edge_to_tris.get(edge, ()):
                 if nbr not in visited:
                     stack.append(nbr)
-    if (cand_verts - over_vert_set) & seam_shell_verts:
+    if (cand_verts - over_vert_set) & local_seam_shell_verts:
         return None
     # Reject a candidate triangle that is coplanar with and lies on the SAME
     # side of a shared over-used edge as an already-placed triangle (an
@@ -2358,6 +2456,8 @@ def _split_tangent_seam(guard, points, extra_points, meshes, candidate, seam_rem
     extra_points.extend(new_pts)
     for v in over_verts:
         seam_remap[v] = local_map[v]
+    if seam_shell_verts is not None:
+        seam_shell_verts.update(local_seam_shell_verts)
     return remapped
 
 
@@ -2528,90 +2628,150 @@ def _triangulate(
 
     extended_declined = 0
     extended_filtered = 0
-    for rec in extended:
-        rec_id = tracker.new_face(rec.marker, rec.offset, rec.normal) if track_faces else None
-        rec_triangles = []
-        rec_degenerate = 0
-        rec_loops = 0
-        rec_dropped = []
-        for j in range(0, 3 * rec.triangles, 3):
-            loop = rec.refs[j : j + 3]
-            if not skips.isdisjoint(loop):
-                rec_dropped.append(
-                    (0x42, rec.normal, loop, rec_id)
-                    if track_faces
-                    else (0x42, rec.normal, loop)
-                )
-                continue
-            idxs = [written_rank[r] for r in loop]
-            tris, deg = _loop_triangles(0x42, idxs, points)
-            rec_triangles += tris
-            rec_degenerate += deg
-        o = 3 * rec.triangles
-        for index, c in enumerate(rec.counts):
-            loop = rec.refs[o : o + c]
-            o += c
-            if not loop:
-                continue
-            kind = 0x42 if index < rec.strips else 0x4C
-            if not skips.isdisjoint(loop):
-                rec_dropped.append(
-                    (kind, rec.normal, loop, rec_id)
-                    if track_faces
-                    else (kind, rec.normal, loop)
-                )
-                continue
-            idxs = [written_rank[r] for r in loop]
-            tris, deg = _loop_triangles(kind, idxs, points)
-            rec_triangles += tris
-            rec_degenerate += deg
-            rec_loops += 1
-        if rec_degenerate == 0:
-            # The committed law verbatim: the valid remainder (possibly
-            # EMPTY — an all-skip-bearing record contributes nothing
-            # itself but its dropped loops stay weld candidates) passes
-            # the incremental guard.
-            accepted = guard.admit(rec_triangles)
-        else:
-            # The member-filter law (2026-11-21, the Audi R8
-            # forensics): the record's degenerate member emission is
-            # FILTERED and named (extended_members_filtered) instead of
-            # declining the record whole — the valid siblings still
-            # emit behind the same incremental guard, and the skips
-            # never count as degenerate (the L2 gate's
-            # degenerate-triangle rate must stay 0).  A record whose
-            # valid remainder is empty or pushes an edge past two uses
-            # is declined as a whole exactly as before.
-            extended_filtered += rec_degenerate
-            accepted = bool(rec_triangles) and guard.admit(rec_triangles)
-        if not accepted and rec.normal is None:
-            rest = _without_shared_folds(
-                guard, [(triangles, tri_face_ids if track_faces else None)], rec_triangles
+    ext_orig_point_count = len(points)
+    ext_snap_tris = len(triangles)
+    ext_snap_fids = len(tri_face_ids)
+    ext_snap_dropped = len(dropped)
+    ext_snap_loops_exported = loops_exported
+    ext_snap_loops_curve_entry = loops_curve_entry
+    ext_snap_extended_triangles = extended_triangles
+    ext_snap_guard_uses = dict(guard.uses) if extended else None
+    ext_snap_tracker_next = tracker._next if (extended and track_faces) else None
+    ext_seam_shell_verts: set[int] = set()
+
+    for allow_ext_seam_split in (True, False):
+        for rec in extended:
+            rec_id = (
+                tracker.new_face(rec.marker, rec.offset, rec.normal)
+                if track_faces
+                else None
             )
-            if rest is not None:
-                rec_triangles, accepted = rest, True
-        if not accepted and rec_triangles:
-            rest = _split_tangent_seam(
-                guard,
-                points,
-                ext_extra_points,
-                [(triangles, tri_face_ids if track_faces else None)],
-                rec_triangles,
-                ext_seam_remap,
-            )
-            if rest is not None:
-                rec_triangles, accepted = rest, True
-        if accepted:
-            triangles += rec_triangles
-            if track_faces:
-                tri_face_ids.extend([rec_id] * len(rec_triangles))
-            loops_exported += rec_loops
-            loops_curve_entry += len(rec_dropped)
-            dropped += rec_dropped
-            extended_triangles += len(rec_triangles)
-        else:
-            extended_declined += 1
-            loops_curve_entry += len(rec_dropped)
+            rec_triangles = []
+            rec_degenerate = 0
+            rec_loops = 0
+            rec_dropped = []
+            for j in range(0, 3 * rec.triangles, 3):
+                loop = rec.refs[j : j + 3]
+                if not skips.isdisjoint(loop):
+                    rec_dropped.append(
+                        (0x42, rec.normal, loop, rec_id)
+                        if track_faces
+                        else (0x42, rec.normal, loop)
+                    )
+                    continue
+                idxs = [written_rank[r] for r in loop]
+                tris, deg = _loop_triangles(0x42, idxs, points)
+                rec_triangles += tris
+                rec_degenerate += deg
+            o = 3 * rec.triangles
+            for index, c in enumerate(rec.counts):
+                loop = rec.refs[o : o + c]
+                o += c
+                if not loop:
+                    continue
+                kind = 0x42 if index < rec.strips else 0x4C
+                if not skips.isdisjoint(loop):
+                    rec_dropped.append(
+                        (kind, rec.normal, loop, rec_id)
+                        if track_faces
+                        else (kind, rec.normal, loop)
+                    )
+                    continue
+                idxs = [written_rank[r] for r in loop]
+                tris, deg = _loop_triangles(kind, idxs, points)
+                rec_triangles += tris
+                rec_degenerate += deg
+                rec_loops += 1
+            if rec_degenerate == 0:
+                # The committed law verbatim: the valid remainder (possibly
+                # EMPTY — an all-skip-bearing record contributes nothing
+                # itself but its dropped loops stay weld candidates) passes
+                # the incremental guard.
+                accepted = False
+                if allow_ext_seam_split and ext_seam_remap and rec_triangles:
+                    mapped = _remap_split_shell_loop(
+                        rec_triangles, ext_seam_remap, ext_seam_shell_verts
+                    )
+                    if mapped is not None and guard.admit(mapped):
+                        rec_triangles, accepted = mapped, True
+                if not accepted:
+                    accepted = guard.admit(rec_triangles)
+            else:
+                # The member-filter law (2026-11-21, the Audi R8
+                # forensics): the record's degenerate member emission is
+                # FILTERED and named (extended_members_filtered) instead of
+                # declining the record whole — the valid siblings still
+                # emit behind the same incremental guard, and the skips
+                # never count as degenerate (the L2 gate's
+                # degenerate-triangle rate must stay 0).  A record whose
+                # valid remainder is empty or pushes an edge past two uses
+                # is declined as a whole exactly as before.
+                extended_filtered += rec_degenerate
+                accepted = False
+                if allow_ext_seam_split and ext_seam_remap and rec_triangles:
+                    mapped = _remap_split_shell_loop(
+                        rec_triangles, ext_seam_remap, ext_seam_shell_verts
+                    )
+                    if mapped is not None and guard.admit(mapped):
+                        rec_triangles, accepted = mapped, True
+                if not accepted:
+                    accepted = bool(rec_triangles) and guard.admit(rec_triangles)
+            if not accepted and rec.normal is None:
+                rest = _without_shared_folds(
+                    guard,
+                    [(triangles, tri_face_ids if track_faces else None)],
+                    rec_triangles,
+                )
+                if rest is not None:
+                    rec_triangles, accepted = rest, True
+            if not accepted and rec_triangles and allow_ext_seam_split:
+                rest = _split_tangent_seam(
+                    guard,
+                    points,
+                    ext_extra_points,
+                    [(triangles, tri_face_ids if track_faces else None)],
+                    rec_triangles,
+                    ext_seam_remap,
+                    seam_shell_verts=ext_seam_shell_verts,
+                )
+                if rest is not None:
+                    rec_triangles, accepted = rest, True
+            if accepted:
+                triangles += rec_triangles
+                if track_faces:
+                    tri_face_ids.extend([rec_id] * len(rec_triangles))
+                loops_exported += rec_loops
+                loops_curve_entry += len(rec_dropped)
+                dropped += rec_dropped
+                extended_triangles += len(rec_triangles)
+            else:
+                extended_declined += 1
+                loops_curve_entry += len(rec_dropped)
+        if not allow_ext_seam_split or not ext_extra_points:
+            break
+        if _seam_split_components_closed(triangles, ext_orig_point_count):
+            break
+        # Roll back unclosed seam splits so no stray open patch enters the mesh.
+        del points[ext_orig_point_count:]
+        ext_extra_points.clear()
+        ext_seam_remap.clear()
+        ext_seam_shell_verts.clear()
+        del triangles[ext_snap_tris:]
+        if track_faces:
+            del tri_face_ids[ext_snap_fids:]
+            assert ext_snap_tracker_next is not None
+            for fid in range(ext_snap_tracker_next, tracker._next):
+                tracker.meta.pop(fid, None)
+            tracker._next = ext_snap_tracker_next
+        del dropped[ext_snap_dropped:]
+        loops_exported = ext_snap_loops_exported
+        loops_curve_entry = ext_snap_loops_curve_entry
+        extended_triangles = ext_snap_extended_triangles
+        extended_declined = 0
+        extended_filtered = 0
+        assert ext_snap_guard_uses is not None
+        guard.uses.clear()
+        guard.uses.update(ext_snap_guard_uses)
 
     # The T3 relaxed families (#61): a SECOND pass over the same records,
     # so the base pass's outcome is bit-identical to the pre-T3 behavior
