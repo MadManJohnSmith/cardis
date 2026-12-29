@@ -72,8 +72,9 @@
           i++;
         }
         i++; // closing fence (or EOF)
+        var label = lang ? esc(lang).replace(/"/g, "&quot;") + " code block" : "Code block";
         html.push(
-          '<pre class="md-code">' +
+          '<pre class="md-code" tabindex="0" role="region" aria-label="' + label + '">' +
             (lang ? '<span class="lang">' + esc(lang) + "</span>" : "") +
             "<code>" +
             esc(buf.join("\n")) +
