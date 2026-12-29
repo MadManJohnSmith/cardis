@@ -37,6 +37,15 @@ import {
   buildBufferGeometry,
 } from "./assembly_scene.js";
 import { AssemblyUI } from "./assembly_ui.js";
+import {
+  buildDirectLink,
+  buildEmbedSnippet,
+  buildEmbedUrl,
+  buildViewerHash,
+  fetchRemoteModels,
+  parseViewerHash,
+  RemoteFetchError,
+} from "./url_loader.js";
 
 const els = {
   drop: document.getElementById("drop"),
@@ -1006,6 +1015,10 @@ const NEXT_STEPS = [
   [/^(not-manifold|degenerate)/, "The mesh came out broken. You can report it with the error name above."],
   [/^viewer-init/, "Your browser could not start the decoder. Try an up-to-date Chrome, Firefox, Edge or Safari."],
   [/^flat-assembly-error/, "The submarine preview could not load. Reload the page; if it keeps failing, drop a file of your own instead."],
+  [/^invalid-url-scheme/, "Only https:// URLs are allowed for remote models (or http://localhost and http://127.0.0.1 for local development)."],
+  [/^remote-http-error/, "Check that the URL is spelled correctly and publicly reachable without authentication."],
+  [/^remote-size-limit/, "The remote download exceeded the browser safety limit (128 MiB per file, 512 MiB total). Download the files locally and open them directly instead."],
+  [/^remote-cors-error/, "The hosting server blocked cross-origin browser requests (CORS). Configure the server to send Access-Control-Allow-Origin, or download the file locally and drop it here."],
 ];
 function nextStep(cls) {
   const hit = NEXT_STEPS.find(([re]) => re.test(cls || ""));
@@ -1933,10 +1946,71 @@ async function handleUploadedInputs(inputs) {
   }
 }
 
+/* ---- Remote URL Loading ---- */
+
+function clearModelHash() {
+  if (!window.location?.hash || !window.history || typeof window.history.replaceState !== "function") return;
+  const parsed = parseViewerHash(window.location.hash);
+  if (parsed.models.length > 0) {
+    const clean = window.location.href.split("#")[0];
+    window.history.replaceState(null, "", clean);
+  }
+}
+
+async function loadFromUrls(urls, { updateHash = true } = {}) {
+  clearError();
+  viewerState.status = "decoding";
+  viewerState.error = null;
+  publishState();
+  setStatus(
+    urls.length === 1
+      ? "Fetching remote model…"
+      : `Fetching ${urls.length} remote files…`,
+  );
+
+  let fetched;
+  try {
+    fetched = await fetchRemoteModels(urls, {
+      onProgress: ({ index, total }) => {
+        if (total > 1) {
+          setStatus(`Fetching remote file ${index}/${total}…`);
+        }
+      },
+    });
+  } catch (err) {
+    clearScene();
+    els.canvas.hidden = true;
+    setUIMode("part");
+    els.drop.classList.remove("compact");
+    const errorClass = (err && err.error_class) || "remote-cors-error";
+    const detail = (err && err.detail) || String(err);
+    viewerState.status = "failed";
+    viewerState.fileName = null;
+    viewerState.error = { error_class: errorClass, detail };
+    showError(errorClass, detail);
+    setStatus("Failed to load remote model");
+    publishState();
+    return false;
+  }
+
+  await handleUploadedInputs(fetched.files);
+  if (viewerState.status === "loaded") {
+    shareSource = { models: fetched.urls };
+    if (updateHash && window.history && typeof window.history.replaceState === "function") {
+      const nextUrl = new URL(window.location.href.split("?")[0].split("#")[0]);
+      nextUrl.hash = buildViewerHash({ models: fetched.urls });
+      window.history.replaceState(null, "", nextUrl.toString());
+    }
+    return true;
+  }
+  return false;
+}
+
 /* ---- inputs listeners ---- */
 
 els.input.addEventListener("change", () => {
   if (els.input.files && els.input.files.length > 0) {
+    clearModelHash();
     handleUploadedInputs(els.input.files);
   }
   els.input.value = "";
@@ -1945,6 +2019,7 @@ els.input.addEventListener("change", () => {
 els.s42FolderButton.addEventListener("click", () => els.s42FolderInput.click());
 els.s42FolderInput.addEventListener("change", () => {
   if (els.s42FolderInput.files && els.s42FolderInput.files.length > 0) {
+    clearModelHash();
     handleUploadedInputs(els.s42FolderInput.files);
   }
   els.s42FolderInput.value = "";
@@ -1960,6 +2035,7 @@ els.drop.addEventListener("drop", (ev) => {
   ev.preventDefault();
   els.drop.classList.remove("over");
   if (ev.dataTransfer) {
+    clearModelHash();
     handleUploadedInputs(ev.dataTransfer);
   }
 });
@@ -2084,6 +2160,12 @@ setStatus("Drop a .CATPart, .CATProduct, or .zip — runs fully in your browser.
 resize();
 
 (async () => {
+  const hashState = parseViewerHash(window.location?.hash || "");
+  if (hashState.models.length > 0) {
+    await loadFromUrls(hashState.models, { updateHash: false });
+    applySharedView();
+    return;
+  }
   try {
     if (await loadFlatAssemblyFromQuery()) {
       shareSource = { flatAssembly: new URLSearchParams(location.search).get("flatAssembly") };
@@ -2117,6 +2199,20 @@ resize();
   showError("viewer-init", String(err));
   viewerState.status = "failed";
   publishState();
+});
+
+window.addEventListener("hashchange", async () => {
+  const hashState = parseViewerHash(window.location?.hash || "");
+  if (hashState.models.length > 0) {
+    const current = shareSource?.models || [];
+    const sameModels =
+      current.length === hashState.models.length &&
+      current.every((u, idx) => u === hashState.models[idx]);
+    if (!sameModels) {
+      await loadFromUrls(hashState.models, { updateHash: false });
+    }
+  }
+  applySharedView();
 });
 resize();
 publishState();
@@ -2359,35 +2455,175 @@ if (measureBtn) {
   });
 }
 
-// Copy a link that reopens this view: the same sample part or submarine,
-// the same camera angle and the same section cut. A visitor's own file
-// never leaves their device, so it has no link.
+// Share view modal + Open from URL modal: build direct links and sanitized
+// iframe embed snippets for URL-loaded models, samples, and S42 previews.
+// Local files never leave the device and never produce a broken link.
 var shareSource = null;
 const shareBtn = document.getElementById("share-view");
 const shareMsg = document.getElementById("share-msg");
-const num = (v) => Number(Number(v).toPrecision(6));
-function viewLink() {
-  const url = new URL(location.href.split("?")[0].split("#")[0]);
-  if (shareSource.sample) url.searchParams.set("sample", shareSource.sample);
-  if (shareSource.flatAssembly) url.searchParams.set("flatAssembly", shareSource.flatAssembly);
-  const p = orbit.pose();
-  url.searchParams.set("view", [p.az, p.pol, p.radius, ...p.target, ...p.up].map(num).join(","));
-  if (sectionBtn && sectionBtn.getAttribute("aria-pressed") === "true") {
-    url.searchParams.set("cut", sectionAxis.value + ":" + sectionSlider.value);
+const openUrlBtn = document.getElementById("open-url-button");
+const urlModal = document.getElementById("url-modal");
+const urlModalClose = document.getElementById("url-modal-close");
+const urlModalCancel = document.getElementById("url-modal-cancel");
+const urlModalLoad = document.getElementById("url-modal-load");
+const urlModalInput = document.getElementById("url-modal-input");
+const urlModalError = document.getElementById("url-modal-error");
+const shareModal = document.getElementById("share-modal");
+const shareModalClose = document.getElementById("share-modal-close");
+const shareModalHosted = document.getElementById("share-modal-hosted");
+const shareModalLocal = document.getElementById("share-modal-local");
+const shareLocalClose = document.getElementById("share-local-close");
+const shareOpenUrlBtn = document.getElementById("share-open-url-btn");
+const shareIncludeCamera = document.getElementById("share-include-camera");
+const shareIncludeCut = document.getElementById("share-include-cut");
+const shareDirectLink = document.getElementById("share-direct-link");
+const shareEmbedCode = document.getElementById("share-embed-code");
+const shareCopyLink = document.getElementById("share-copy-link");
+const shareCopyEmbed = document.getElementById("share-copy-embed");
+const shareModalStatus = document.getElementById("share-modal-status");
+
+let modalReturnFocus = null;
+
+function isAnyModalOpen() {
+  return Boolean((urlModal && !urlModal.hidden) || (shareModal && !shareModal.hidden));
+}
+
+function closeModals({ restoreFocus = true } = {}) {
+  if (urlModal) urlModal.hidden = true;
+  if (shareModal) shareModal.hidden = true;
+  if (restoreFocus && modalReturnFocus && typeof modalReturnFocus.focus === "function") {
+    modalReturnFocus.focus();
   }
-  return url.toString();
+  modalReturnFocus = null;
 }
-function sayShare(text) {
-  shareMsg.textContent = text;
-  shareMsg.hidden = false;
+
+function currentSectionState() {
+  const active = Boolean(sectionBtn && sectionBtn.getAttribute("aria-pressed") === "true");
+  return {
+    active,
+    axis: sectionAxis ? sectionAxis.value : "x",
+    slider: sectionSlider ? sectionSlider.value : 500,
+  };
 }
+
+function viewLink({ includeCamera = true, includeCut = true } = {}) {
+  if (!shareSource) return "";
+  return buildDirectLink({
+    pageUrl: location.href,
+    shareSource,
+    pose: orbit.pose(),
+    cut: currentSectionState(),
+    includeCamera,
+    includeCut,
+  });
+}
+
+function refreshShareModalFields() {
+  if (!shareSource || !shareDirectLink || !shareEmbedCode) return;
+  const includeCamera = shareIncludeCamera ? shareIncludeCamera.checked : true;
+  const includeCut = shareIncludeCut ? shareIncludeCut.checked : false;
+  const pose = orbit.pose();
+  const cut = currentSectionState();
+  const direct = buildDirectLink({
+    pageUrl: location.href,
+    shareSource,
+    pose,
+    cut,
+    includeCamera,
+    includeCut,
+  });
+  const embedUrl = buildEmbedUrl({
+    pageUrl: location.href,
+    shareSource,
+    pose,
+    cut,
+    includeCamera,
+    includeCut,
+  });
+  shareDirectLink.value = direct;
+  shareEmbedCode.value = buildEmbedSnippet(embedUrl);
+}
+
+function openUrlModal(triggerEl = openUrlBtn) {
+  if (!urlModal) return;
+  closeModals({ restoreFocus: false });
+  modalReturnFocus = triggerEl || null;
+  if (urlModalError) {
+    urlModalError.textContent = "";
+    urlModalError.hidden = true;
+  }
+  if (urlModalInput && !urlModalInput.value && shareSource?.models?.length) {
+    urlModalInput.value = shareSource.models.join("\n");
+  }
+  urlModal.hidden = false;
+  if (urlModalInput && typeof urlModalInput.focus === "function") {
+    urlModalInput.focus();
+  }
+}
+
+function openShareModal(triggerEl = shareBtn) {
+  if (!shareModal) return;
+  closeModals({ restoreFocus: false });
+  modalReturnFocus = triggerEl || null;
+  if (shareModalStatus) {
+    shareModalStatus.textContent = "";
+    shareModalStatus.hidden = true;
+  }
+  if (shareSource) {
+    if (shareModalHosted) shareModalHosted.hidden = false;
+    if (shareModalLocal) shareModalLocal.hidden = true;
+    if (shareIncludeCut) {
+      shareIncludeCut.checked = Boolean(sectionBtn && sectionBtn.getAttribute("aria-pressed") === "true");
+    }
+    refreshShareModalFields();
+  } else {
+    if (shareModalHosted) shareModalHosted.hidden = true;
+    if (shareModalLocal) shareModalLocal.hidden = false;
+  }
+  shareModal.hidden = false;
+  const focusTarget = shareSource ? shareDirectLink : shareOpenUrlBtn;
+  if (focusTarget && typeof focusTarget.focus === "function") {
+    focusTarget.focus();
+  }
+}
+
+async function copyFieldText(inputEl, statusText) {
+  if (!inputEl) return;
+  const text = inputEl.value || "";
+  if (!text) return;
+  let copied = false;
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch {
+      copied = false;
+    }
+  }
+  if (!copied) {
+    try {
+      if (typeof inputEl.select === "function") inputEl.select();
+      copied = Boolean(document.execCommand && document.execCommand("copy"));
+    } catch {
+      copied = false;
+    }
+  }
+  if (shareModalStatus) {
+    shareModalStatus.textContent = copied ? statusText : "Select and copy the text above.";
+    shareModalStatus.hidden = false;
+  }
+}
+
 function applySharedView() {
-  const q = new URLSearchParams(location.search);
-  const v = (q.get("view") || "").split(",").map(Number);
+  const hashState = parseViewerHash(window.location?.hash || "");
+  const q = new URLSearchParams(window.location?.search || "");
+  const viewRaw = hashState.view || q.get("view") || "";
+  const v = viewRaw.split(",").map(Number);
   if (shareSource && v.length === 9 && v.every(Number.isFinite) && Math.hypot(v[6], v[7], v[8]) > 0) {
     orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
   }
-  const cut = /^([xyz]):(\d{1,4})$/.exec(q.get("cut") || "");
+  const cutRaw = hashState.cut || q.get("cut") || "";
+  const cut = /^([xyz]):(\d{1,4})$/.exec(cutRaw);
   if (shareSource && cut && sectionBtn) {
     sectionAxis.value = cut[1];
     sectionSlider.value = String(Math.min(Number(cut[2]), 1000));
@@ -2395,20 +2631,76 @@ function applySharedView() {
     applySection();
   }
 }
-if (shareBtn) {
-  shareBtn.addEventListener("click", async () => {
-    if (!shareSource) {
-      sayShare("Links work for the sample parts and the submarine. Your own files stay on your device, so they have no link.");
+
+if (openUrlBtn) {
+  openUrlBtn.addEventListener("click", () => openUrlModal(openUrlBtn));
+}
+if (urlModalClose) {
+  urlModalClose.addEventListener("click", () => closeModals());
+}
+if (urlModalCancel) {
+  urlModalCancel.addEventListener("click", () => closeModals());
+}
+if (urlModal) {
+  urlModal.addEventListener("click", (ev) => {
+    if (ev.target === urlModal) closeModals();
+  });
+}
+if (urlModalLoad) {
+  urlModalLoad.addEventListener("click", async () => {
+    const rawLines = String(urlModalInput?.value || "")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (rawLines.length === 0) {
+      if (urlModalError) {
+        urlModalError.textContent = "Please enter at least one HTTPS URL.";
+        urlModalError.hidden = false;
+      }
       return;
     }
-    const link = viewLink();
-    try {
-      await navigator.clipboard.writeText(link);
-      sayShare("Link copied. It opens this part with this angle and cut.");
-    } catch (e) {
-      sayShare(link);
+    closeModals({ restoreFocus: false });
+    await loadFromUrls(rawLines, { updateHash: true });
+  });
+}
+
+if (shareBtn) {
+  shareBtn.addEventListener("click", () => {
+    if (shareModal) {
+      openShareModal(shareBtn);
+      return;
+    }
+    if (!shareSource && shareMsg) {
+      shareMsg.textContent = "Links work for the sample parts and the submarine. Your own files stay on your device, so they have no link.";
+      shareMsg.hidden = false;
     }
   });
+}
+if (shareModalClose) {
+  shareModalClose.addEventListener("click", () => closeModals());
+}
+if (shareLocalClose) {
+  shareLocalClose.addEventListener("click", () => closeModals());
+}
+if (shareOpenUrlBtn) {
+  shareOpenUrlBtn.addEventListener("click", () => openUrlModal(shareBtn));
+}
+if (shareModal) {
+  shareModal.addEventListener("click", (ev) => {
+    if (ev.target === shareModal) closeModals();
+  });
+}
+if (shareIncludeCamera) {
+  shareIncludeCamera.addEventListener("change", refreshShareModalFields);
+}
+if (shareIncludeCut) {
+  shareIncludeCut.addEventListener("change", refreshShareModalFields);
+}
+if (shareCopyLink) {
+  shareCopyLink.addEventListener("click", () => copyFieldText(shareDirectLink, "Direct link copied."));
+}
+if (shareCopyEmbed) {
+  shareCopyEmbed.addEventListener("click", () => copyFieldText(shareEmbedCode, "Embed snippet copied."));
 }
 
 // Keyboard: F fit, 1-4 views, W wireframe, E edges, S section, M measure, ? the list.
@@ -2420,6 +2712,12 @@ function toggleKeys() {
 }
 if (keysBtn && keysHelp) keysBtn.addEventListener("click", toggleKeys);
 document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && isAnyModalOpen()) {
+    closeModals();
+    ev.preventDefault();
+    return;
+  }
+  if (isAnyModalOpen()) return;
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const tag = (ev.target && ev.target.tagName) || "";
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (ev.target && ev.target.isContentEditable)) return;
