@@ -474,7 +474,6 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
     is_single_file = (
         len(args.files) == 1
         and not args.files[0].is_dir()
-        and args.output_dir is None
         and not args.recursive
         and args.jobs is None
     )
@@ -485,12 +484,30 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
             "--output-dir/--out-dir, --recursive, or --jobs"
         )
 
+    if args.output is not None and args.output_dir is not None:
+        parser.error("-o/--output and --output-dir cannot be used together")
+
     resolved_fmt = resolve_export_format(args.format, args.output)
     ext = f".{resolved_fmt}"
 
     if is_single_file:
         src = args.files[0]
-        dst = args.output if args.output is not None else src.with_suffix(ext)
+        if args.output is not None:
+            dst = args.output
+        elif args.output_dir is not None:
+            dst = args.output_dir / f"{src.stem}{ext}"
+            try:
+                args.output_dir.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                emit_error(
+                    parser.prog,
+                    f"cannot create output directory {args.output_dir}: {exc}",
+                    error_class="io-error",
+                    json_mode=True,
+                )
+                return 1
+        else:
+            dst = src.with_suffix(ext)
         if is_same_path(src, dst):
             emit_error(
                 parser.prog,

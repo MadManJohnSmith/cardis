@@ -426,6 +426,18 @@ def test_summary_and_warning_helpers_preserve_key_order_and_wording() -> None:
 
 # --- batch directory discovery and parallel export -----------------------
 
+def test_single_file_with_output_dir_emits_one_object(tmp_path: Path, capsys) -> None:
+    from catpart.cli import main_export
+
+    src = tmp_path / "part.CATPart"
+    src.write_bytes(build_fixture("part", seed=1, variant="geometry"))
+    out = tmp_path / "out"
+    assert main_export([str(src), "--output-dir", str(out)]) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert isinstance(summary, dict)
+    assert (out / "part.ply").is_file()
+
+
 def test_batch_multi_file_export_beside_inputs(tmp_path: Path, capsys) -> None:
     from catpart.cli import main_export
 

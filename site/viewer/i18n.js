@@ -171,6 +171,18 @@
     [/^Check that the URL is spelled correctly and publicly reachable without authentication\.$/, "Revisa que la URL esté bien escrita y sea accesible públicamente sin autenticación."],
     [/^The remote download exceeded the browser safety limit .*$/, "La descarga remota superó el límite de seguridad del navegador (128 MiB por archivo, 512 MiB en total). Descarga los archivos y ábrelos desde tu equipo."],
     [/^The hosting server blocked cross-origin browser requests \(CORS\)\. .*$/, "El servidor remoto bloqueó la petición del navegador por CORS. Configura Access-Control-Allow-Origin en el servidor o descarga el archivo y suéltalo aquí."],
+    [/^Distance · /, "Distancia · "],
+    [/^Face angle · (\S+) \(2 faces\)$/, "Ángulo entre caras · $1 (2 caras)"],
+    [/^Parallel faces · (.+?) \(clearance\)/, "Caras paralelas · $1 (separación)"],
+    [/; the exploded view moves parts apart, so set it to 0 to measure between parts$/, "; la vista explosionada separa las piezas, ponla en 0 para medir entre piezas"],
+    [/^Remove measurement$/, "Quitar medición"],
+    [/^Measure: could not read a face normal on that triangle, try another face$/, "Medir: no se pudo leer la normal de esa cara, prueba con otra"],
+    [/^sample fetch failed: (.+)$/, "no se pudo cargar el ejemplo: $1"],
+    [/(\d+) extra \.CATPart files? ignored — a \.CATProduct file is required to load an assembly\./, "$1 archivos .CATPart adicionales ignorados: se necesita un .CATProduct para cargar un ensamble."],
+    [/^3D graphics context lost — waiting to recover…$/, "Se perdió el contexto gráfico 3D; esperando a que se recupere…"],
+    [/^The browser's 3D graphics context was lost \(GPU reset or memory pressure\)\. .*$/, "El navegador perdió el contexto gráfico 3D (reinicio de la GPU o falta de memoria). El dibujo está en pausa hasta que se recupere."],
+    [/^Wait a moment for the browser to restore the 3D context, .*$/, "Espera un momento a que el navegador restaure el contexto 3D, o recarga la página si no se recupera."],
+    [/3D graphics context restored\.$/, "contexto gráfico 3D restaurado."],
   ];
   var ATTRS = ["aria-label", "title"];
   function tr(text) {

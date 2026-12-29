@@ -61,7 +61,7 @@ class Finding:
 
 def has_forbidden_suffix(path: str | Path) -> bool:
     """Return True if *path* ends with a prohibited CATIA suffix (case-insensitive)."""
-    return Path(path).suffix.lower() in FORBIDDEN_SUFFIXES
+    return str(path).lower().endswith(tuple(FORBIDDEN_SUFFIXES))
 
 
 def _git_output(repo: Path, *args: str) -> bytes:

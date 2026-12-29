@@ -3099,6 +3099,7 @@ function renderMeasureList() {
     measureUnitNote.textContent = unitAssumptionNote(measureUnit);
   }
   if (!measureList || !measureListBox) return;
+  const focused = document.activeElement?.closest?.("li.measure-row")?.dataset.measureId;
   measureList.innerHTML = "";
   measureListBox.hidden = measureEntries.length === 0;
   for (const entry of measureEntries) {
@@ -3123,6 +3124,7 @@ function renderMeasureList() {
 
     li.addEventListener("click", () => setActiveMeasurement(entry.id));
     li.addEventListener("keydown", (ev) => {
+      if (ev.target !== li) return;
       if (ev.key === "Enter" || ev.key === " ") {
         ev.preventDefault();
         setActiveMeasurement(entry.id);
@@ -3132,6 +3134,10 @@ function renderMeasureList() {
     li.appendChild(text);
     li.appendChild(removeBtn);
     measureList.appendChild(li);
+  }
+  if (focused !== undefined) {
+    const row = measureList.querySelector(`li[data-measure-id="${focused}"]`) || measureList.lastElementChild;
+    row?.focus();
   }
 }
 
