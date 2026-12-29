@@ -291,7 +291,8 @@
           <h2 id="assembly-panel-heading">Estructura del ensamble</h2>
           <div id="assembly-switcher-container"></div>
         </div>
-        <p class="lede">Piezas y subensambles de este producto.</p>
+        <p class="lede">Piezas y subensambles de este producto, con el estado de colocación de cada instancia.</p>
+        <details class="tech-details"><summary>Detalles técnicos</summary><p class="dim">Árbol de instancias y su clasificación (spec §3.2, §6.2).</p></details>
         <div id="assembly-summary-bar" class="assembly-summary-bar"></div>
         <div id="assembly-actions" class="assembly-actions" role="toolbar" aria-label="Acciones masivas del ensamble">
           <div class="assembly-actions-row assembly-actions-vis">
@@ -324,6 +325,7 @@
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="inspector-body">Detalle de la instancia</button></h2>
           <div id="inspector-body" class="fold-body">
             <p class="lede">Posición, orientación y estado de colocación de la pieza seleccionada.</p>
+            <details class="tech-details"><summary>Detalles técnicos</summary><p class="dim">Coordenadas y parámetros de unión (spec §6.3).</p></details>
             <div id="instance-inspector" class="inspector-card">
               <p class="dim">Elige una pieza del árbol para ver su posición y orientación.</p>
             </div>
@@ -345,6 +347,7 @@
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="gate-body">Revisión de la malla</button></h2>
           <div id="gate-body" class="fold-body">
             <p class="lede">Verifica que la malla decodificada sea válida y esté lista para inspeccionar.</p>
+            <details class="tech-details"><summary>Detalles técnicos</summary><p class="dim">Esta revisión en el navegador repite exactamente <code>_score_export</code>: mismo orden de pruebas, mismas constantes (spec §3.4).</p></details>
             <div id="gate" class="gate"><p class="dim">sin archivo cargado</p></div>
           </div>
         </div>
@@ -354,6 +357,7 @@
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="feature-body">Árbol de operaciones</button></h2>
           <div id="feature-body" class="fold-body">
             <p class="lede">Operaciones paramétricas encontradas en esta pieza (lista de nombres, no geometría 3D). Haz clic en una fila para ver su conteo y detalles.</p>
+            <details class="tech-details"><summary>Detalles técnicos</summary><p class="dim">Tomado de los registros de tipo de operación con longitud prefijada. Al hacer clic en una fila se muestra su primer desplazamiento en bytes dentro del archivo.</p></details>
             <div id="feature-tree" class="feature-tree"></div>
             <div id="feature-detail" class="feature-detail" hidden></div>
           </div>
@@ -363,9 +367,8 @@
         <div class="fold">
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="bodies-body">Cuerpos</button></h2>
           <div id="bodies-body" class="fold-body">
-            <p class="lede">Partes visuales de la malla decodificada, calculadas
-            en tu navegador a partir de vértices compartidos, no los cuerpos
-            de CATIA decodificados. Actívalos o desactívalos uno por uno.</p>
+            <p class="lede">Partes separadas de la malla mostrada. Activa o desactiva cualquiera para mostrarla u ocultarla.</p>
+            <details class="tech-details"><summary>Detalles técnicos</summary><p class="dim">Calculadas en tu navegador a partir de vértices compartidos, no los cuerpos de CATIA decodificados.</p></details>
             <div id="bodies-list" class="bodies-list"></div>
           </div>
         </div>
@@ -375,6 +378,7 @@
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="meta-body">Detalles del archivo</button></h2>
           <div id="meta-body" class="fold-body">
             <p class="lede">Propiedades básicas leídas del archivo CATIA abierto.</p>
+            <details class="tech-details"><summary>Detalles técnicos</summary><p class="dim">El documento de inspección schema-v1 (spec §2.3).</p></details>
             <div id="meta" class="meta"><p class="dim">sin archivo cargado</p></div>
           </div>
         </div>

@@ -289,7 +289,8 @@
           <h2 id="assembly-panel-heading">Assembly structure</h2>
           <div id="assembly-switcher-container"></div>
         </div>
-        <p class="lede">Parts and sub-assemblies in this product.</p>
+        <p class="lede">Parts and sub-assemblies in this product, with placement status for each instance.</p>
+        <details class="tech-details"><summary>Technical details</summary><p class="dim">Hierarchical instance tree &amp; classification (spec §3.2, §6.2).</p></details>
         <div id="assembly-summary-bar" class="assembly-summary-bar"></div>
         <div id="assembly-actions" class="assembly-actions" role="toolbar" aria-label="Assembly bulk actions">
           <div class="assembly-actions-row assembly-actions-vis">
@@ -322,6 +323,7 @@
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="inspector-body">Instance inspector</button></h2>
           <div id="inspector-body" class="fold-body">
             <p class="lede">Position, orientation, and placement status of the selected part.</p>
+            <details class="tech-details"><summary>Technical details</summary><p class="dim">Spatial coordinates &amp; binding parameters (spec §6.3).</p></details>
             <div id="instance-inspector" class="inspector-card">
               <p class="dim">Select a part in the tree to view its position and orientation.</p>
             </div>
@@ -343,6 +345,7 @@
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="gate-body">Mesh check</button></h2>
           <div id="gate-body" class="fold-body">
             <p class="lede">Checks that the decoded mesh is valid and ready to inspect.</p>
+            <details class="tech-details"><summary>Technical details</summary><p class="dim">The in-browser gate mirrors <code>_score_export</code> exactly — same check order, same constants (spec §3.4).</p></details>
             <div id="gate" class="gate"><p class="dim">no file loaded</p></div>
           </div>
         </div>
@@ -352,6 +355,7 @@
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="feature-body">Feature tree</button></h2>
           <div id="feature-body" class="fold-body">
             <p class="lede">Parametric feature names found in this part (a name list, not 3D geometry). Click a row to see its count and details.</p>
+            <details class="tech-details"><summary>Technical details</summary><p class="dim">Named from the writer's length-framed feature-type records. Clicking a row shows its first byte offset in the file.</p></details>
             <div id="feature-tree" class="feature-tree"></div>
             <div id="feature-detail" class="feature-detail" hidden></div>
           </div>
@@ -361,9 +365,8 @@
         <div class="fold">
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="bodies-body">Bodies</button></h2>
           <div id="bodies-body" class="fold-body">
-            <p class="lede">Visual components of the decoded mesh — computed
-            client-side from shared vertices, not decoded CATIA body
-            boundaries. Toggle one to show or hide it.</p>
+            <p class="lede">Separate connected pieces of the displayed mesh. Toggle any piece to show or hide it.</p>
+            <details class="tech-details"><summary>Technical details</summary><p class="dim">Computed client-side from shared vertices, not decoded CATIA body boundaries.</p></details>
             <div id="bodies-list" class="bodies-list"></div>
           </div>
         </div>
@@ -373,6 +376,7 @@
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="meta-body">File details</button></h2>
           <div id="meta-body" class="fold-body">
             <p class="lede">Basic properties read from the opened CATIA file.</p>
+            <details class="tech-details"><summary>Technical details</summary><p class="dim">The schema-v1 inspect document (spec §2.3).</p></details>
             <div id="meta" class="meta"><p class="dim">no file loaded</p></div>
           </div>
         </div>
