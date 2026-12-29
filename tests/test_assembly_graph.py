@@ -434,3 +434,138 @@ def test_one_crashing_part_does_not_abort_the_assembly(tmp_path, monkeypatch, er
     graph = build_assembly_graph(tmp_path / "Root.CATProduct")
     record = next(r for r in graph.unresolved if r["kind"] == "unreadable-file")
     assert error.__name__ in record["detail"]
+
+
+def _name_table_product(name: str, names: list[str], payload: bytes = b"") -> bytes:
+    """A V5R26 name-table CATProduct listing ``names``."""
+    items = ["ASMPRODUCT", name, "PRDBAGREP", "3DIC", "_PartNumber", name] + names
+    return _product(name, items, payload)
+
+
+def test_name_table_chain_linear_parse_and_scan_counts(tmp_path, monkeypatch):
+    n_products = 20
+    names = [f"Prod{i:02d}" for i in range(n_products)]
+    _write(tmp_path, "Widget.CATPart", fa.generate_synthetic_part("Widget"))
+    for i, name in enumerate(names):
+        descendants = names[i + 1 :] + ["Widget"]
+        _write(tmp_path, f"{name}.CATProduct", _name_table_product(name, descendants))
+
+    orig_parse = fa.parse_position_matrix_records
+    orig_scan = fa.scan_structure_pool
+    counts = {"parse": 0, "scan": 0}
+
+    def counted_parse(data):
+        counts["parse"] += 1
+        return orig_parse(data)
+
+    def counted_scan(data):
+        counts["scan"] += 1
+        return orig_scan(data)
+
+    monkeypatch.setattr(fa, "parse_position_matrix_records", counted_parse)
+    monkeypatch.setattr(fa, "scan_structure_pool", counted_scan)
+
+    graph = build_assembly_graph(tmp_path / f"{names[0]}.CATProduct")
+
+    assert counts["parse"] <= n_products
+    assert counts["scan"] <= n_products
+
+    expected_edges = [
+        (f"product:{names[i]}.CATProduct", f"product:{names[i + 1]}.CATProduct")
+        for i in range(n_products - 1)
+    ] + [(f"product:{names[-1]}.CATProduct", "part:Widget.CATPart")]
+    assert [(e["parent"], e["child"]) for e in graph.edges] == expected_edges
+    assert graph.stats["products"] == n_products
+    assert graph.stats["parts"] == 1
+    counts_by_node = {row["node"]: row["count"] for row in graph.instance_counts}
+    assert counts_by_node["part:Widget.CATPart"] == 1
+
+
+def test_resolve_owned_assembly_direct_only_and_shared_cache(monkeypatch):
+    n_products = 8
+    names = [f"Chain{i:02d}" for i in range(n_products)]
+    docs = {
+        name: _name_table_product(name, names[i + 1 :] + ["Widget"])
+        for i, name in enumerate(names)
+    }
+
+    # Default two-argument call preserves full-tree traversal.
+    full = fa.resolve_owned_assembly(names[0], docs)
+    assert len(full["instances"]) == n_products
+    assert [row["instance_name"] for row in full["instances"]] == names[1:] + ["Widget"]
+
+    orig_parse = fa.parse_position_matrix_records
+    orig_scan = fa.scan_structure_pool
+    counts = {"parse": 0, "scan": 0}
+
+    def counted_parse(data):
+        counts["parse"] += 1
+        return orig_parse(data)
+
+    def counted_scan(data):
+        counts["scan"] += 1
+        return orig_scan(data)
+
+    monkeypatch.setattr(fa, "parse_position_matrix_records", counted_parse)
+    monkeypatch.setattr(fa, "scan_structure_pool", counted_scan)
+
+    cache = fa.ProductDocCache()
+    direct_children: list[str] = []
+    for name in names:
+        res = fa.resolve_owned_assembly(name, docs, cache=cache, direct_only=True)
+        assert len(res["instances"]) == 1
+        row = res["instances"][0]
+        assert row["depth"] == 0
+        assert row["parent_index"] is None
+        direct_children.append(row["instance_name"])
+
+    assert direct_children == names[1:] + ["Widget"]
+    assert counts["parse"] <= n_products
+    assert counts["scan"] <= n_products
+
+
+def test_mixed_framed_name_table_and_malformed_products(tmp_path, monkeypatch):
+    _write(tmp_path, "Widget.CATPart", fa.generate_synthetic_part("Widget"))
+    _write(tmp_path, "Broken.CATProduct", b"short")
+    _write(
+        tmp_path,
+        "NameSub.CATProduct",
+        _name_table_product("NameSub", ["Widget"]),
+    )
+    root = _write(
+        tmp_path,
+        "Root.CATProduct",
+        _product(
+            "Root",
+            [
+                "ASMPRODUCT", "Root",
+                "_Component", "NameSub", "_InstanceName", "NameSub.1", "_Position",
+                "_Component", "Broken", "_InstanceName", "Broken.1", "_Position",
+                "IsRoot",
+            ],
+            _record((10.0, 0.0, 0.0), oid=1) + _record((20.0, 0.0, 0.0), oid=2),
+        ),
+    )
+
+    orig_scan = fa.scan_structure_pool
+    scan_calls = 0
+
+    def counted_scan(data):
+        nonlocal scan_calls
+        scan_calls += 1
+        return orig_scan(data)
+
+    monkeypatch.setattr(fa, "scan_structure_pool", counted_scan)
+
+    graph = build_assembly_graph(root)
+
+    # Root + NameSub scanned once each; Broken fails header check before scan.
+    assert scan_calls <= 2
+    edges = [(e["parent"], e["child"]) for e in graph.edges]
+    assert ("product:Root.CATProduct", "product:NameSub.CATProduct") in edges
+    assert ("product:Root.CATProduct", "product:Broken.CATProduct") in edges
+    assert ("product:NameSub.CATProduct", "part:Widget.CATPart") in edges
+    walk_errors = [r for r in graph.unresolved if r["kind"] == "walk-error"]
+    assert len(walk_errors) == 1
+    assert walk_errors[0]["reference"] == "Broken"
+
