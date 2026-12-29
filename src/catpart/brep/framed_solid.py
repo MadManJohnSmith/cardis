@@ -318,7 +318,7 @@ def _short_line(tail: bytes, extent: tuple[float, ...] | None) -> bytes | None:
     line goes from end to end of the surface and starts in the middle; bits 4
     and 5 are for the low and the high end of the other parameter.
     """
-    if not tail:
+    if not tail or (len(tail) - 1) % 8 != 0:
         return None
     flags, kind = tail[0], tail[0] & 3
     left = list(struct.unpack_from(f"<{(len(tail) - 1) // 8}d", tail, 1))[::-1]
