@@ -81,16 +81,36 @@ export function qualityBadges(quality) {
   const n = (v) => Number(v || 0).toLocaleString("en-US");
   if (quality.declined_total > 0) {
     const classes = Object.keys(quality.declined || {}).join(", ");
-    out.push({ kind: "partial", text: `Partial mesh · ${n(quality.declined_total)} records declined`, title: classes });
+    out.push({
+      kind: "partial",
+      text: `Partial mesh · ${n(quality.declined_total)} skipped`,
+      title: "Some geometry records could not be decoded cleanly and were skipped.",
+      code: classes,
+    });
   }
   if (quality.dup_pin_loops > 0) {
-    out.push({ kind: "inferred", text: `Inferred welds (dup-pin) · ${n(quality.dup_pin_loops)} loops`, title: "curve-entry-loops-exported-dup-pin" });
+    out.push({
+      kind: "inferred",
+      text: `Estimated seams · ${n(quality.dup_pin_loops)} loops`,
+      title: "Some face boundaries were joined automatically because explicit seam links were not decoded.",
+      code: "curve-entry-loops-exported-dup-pin",
+    });
   }
   if (quality.inferred_grid_meshes > 0) {
-    out.push({ kind: "inferred", text: `Inferred grid connectivity · ${n(quality.inferred_grid_meshes)} grids`, title: "point-grid-meshed" });
+    out.push({
+      kind: "inferred",
+      text: `Estimated surface grids · ${n(quality.inferred_grid_meshes)} grids`,
+      title: "Surface connectivity was reconstructed from an ordered grid of points.",
+      code: "point-grid-meshed",
+    });
   }
   if (quality.untrimmed_bspline_surfaces > 0) {
-    out.push({ kind: "inferred", text: `Untrimmed B-spline surfaces · ${n(quality.untrimmed_bspline_surfaces)}`, title: "bspline-surface-tessellated" });
+    out.push({
+      kind: "inferred",
+      text: `Untrimmed curved surfaces · ${n(quality.untrimmed_bspline_surfaces)}`,
+      title: "Curved surfaces are shown without trim boundaries.",
+      code: "bspline-surface-tessellated",
+    });
   }
   return out;
 }

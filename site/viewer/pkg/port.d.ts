@@ -17,6 +17,16 @@ export function decode_export(bytes: Uint8Array | number[]): any;
 export function decode_inspect(bytes: Uint8Array | number[]): any;
 
 /**
+ * Combined single-copy viewer entry for opening a ``.CATPart``: copies
+ * ``bytes`` into WASM linear memory once, runs both geometry export
+ * (omitting duplicate boxed ``no_surface_display`` arrays from the
+ * serialized summary) and inspect document decoding on that slice, and
+ * returns ``{ export, exportError, inspect, inspectError }`` with
+ * independent classified errors for each phase.
+ */
+export function decode_part(bytes: Uint8Array | number[]): any;
+
+/**
  * The Phase 6 product structure entry point (spec §7.2 of
  * ``docs/specs/phase6-assembly-viewer-spec.md``).
  * Accepts raw bytes of a .CATProduct file and returns the parsed
@@ -24,20 +34,30 @@ export function decode_inspect(bytes: Uint8Array | number[]): any;
  */
 export function decode_product_structure(bytes: Uint8Array | number[]): any;
 
+/**
+ * Deterministic SHA-256 source digest of `port/src/`, `port/Cargo.toml`,
+ * and `port/Cargo.lock` embedded at build time for cross-OS freshness
+ * verification.
+ */
+export function wasm_source_digest(): string;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
-    readonly decode_export: (a: number, b: number) => [number, number, number];
-    readonly decode_inspect: (a: number, b: number) => [number, number, number];
-    readonly decode_product_structure: (a: number, b: number) => [number, number, number];
-    readonly __wbindgen_malloc: (a: number, b: number) => number;
-    readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
-    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
-    readonly __wbindgen_exn_store: (a: number) => void;
-    readonly __externref_table_alloc: () => number;
+    readonly decode_export: (a: number, b: number, c: number) => void;
+    readonly decode_inspect: (a: number, b: number, c: number) => void;
+    readonly decode_part: (a: number, b: number) => any;
+    readonly decode_product_structure: (a: number, b: number, c: number) => void;
+    readonly wasm_source_digest: (a: number) => void;
+    readonly __wbindgen_export: (a: number, b: number) => number;
+    readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_export3: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_export4: (a: number) => void;
+    readonly __wbindgen_export5: () => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
-    readonly __externref_table_dealloc: (a: number) => void;
+    readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
+    readonly __wbindgen_export6: (a: number) => void;
     readonly __wbindgen_start: () => void;
 }
 

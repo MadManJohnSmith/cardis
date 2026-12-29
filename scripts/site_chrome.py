@@ -59,7 +59,7 @@ PAGES: dict[str, tuple[str, str, str, str]] = {
                       "The data behind CARDIS's claims about the CATIA V5 format, searchable and sortable."),
     "grind.html": ("en", "grind", "Progress log — CARDIS",
                    "How CARDIS got here: dated milestones, the measurement chart and the full working log."),
-    "exact-step.html": ("en", "results", "Exact STEP progress — CARDIS",
+    "exact-step.html": ("en", "exact-step", "Exact STEP progress — CARDIS",
                         "The research track toward exact CAD solids from CATIA V5 files, with its latest measurements."),
     "viewer/viewer.html": ("en", "viewer", "3D viewer — CARDIS",
                            "Open CATIA V5 .CATPart and .CATProduct files in 3D in your browser. Nothing is uploaded."),
@@ -78,15 +78,20 @@ TRANSLATED = {"index.html": "es/index.html", "results.html": "es/results.html",
               "viewer/viewer.html": "es/viewer.html"}
 
 NAV = {
-    "en": [("viewer", "Viewer", "viewer/viewer.html"), ("results", "Results", "results.html"),
-           ("docs", "Docs", "docs.html"), ("gallery", "Gallery", "gallery.html"),
+    "en": [("viewer", "Viewer", "viewer/viewer.html"),
+           ("docs", "Docs", "docs.html"), ("gallery", "Gallery", "gallery.html")],
+    "es": [("viewer", "Visor", "es/viewer.html"),
+           ("docs", "Docs", "docs.html"), ("gallery", "Galería", "gallery.html")],
+}
+RESEARCH_NAV = {
+    "en": [("results", "Results", "results.html"), ("exact-step", "Exact STEP", "exact-step.html"),
            ("evidence", "Evidence", "evidence.html"), ("grind", "Progress", "grind.html")],
-    "es": [("viewer", "Visor", "es/viewer.html"), ("results", "Resultados", "es/results.html"),
-           ("docs", "Docs", "docs.html"), ("gallery", "Galería", "gallery.html"),
+    "es": [("results", "Resultados", "es/results.html"), ("exact-step", "STEP exacto", "exact-step.html"),
            ("evidence", "Evidencia", "evidence.html"), ("grind", "Progreso", "grind.html")],
 }
 TEXT = {
     "en": {"skip": "Skip to content", "site": "Site", "other": "Español", "theme": "Switch between light and dark",
+           "research": "Research", "menu": "Menu",
            "cols": [
                ("Use it", [("Open the viewer", "viewer/viewer.html"),
                            ("Submarine demo", "viewer/viewer.html?flatAssembly=assets/s42/assembly.json"),
@@ -103,6 +108,7 @@ TEXT = {
                     "specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or "
                     "endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license."},
     "es": {"skip": "Ir al contenido", "site": "Sitio", "other": "English", "theme": "Cambiar entre claro y oscuro",
+           "research": "Investigación", "menu": "Menú",
            "cols": [
                ("Úsalo", [("Abrir el visor", "es/viewer.html"),
                           ("Demo del submarino", "es/viewer.html?flatAssembly=../viewer/assets/s42/assembly.json"),
@@ -135,6 +141,15 @@ LOGO = (
 THEME_ICON = (
     '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" '
     'stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg>'
+)
+MENU_ICON = (
+    '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true">'
+    '<path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>'
+)
+CHEVRON_ICON = (
+    '<svg class="chev" viewBox="0 0 16 16" fill="none" aria-hidden="true">'
+    '<path d="M4.5 6.5 8 10l3.5-3.5" stroke="currentColor" stroke-width="1.6" '
+    'stroke-linecap="round" stroke-linejoin="round"/></svg>'
 )
 
 
@@ -220,20 +235,44 @@ def software_ld(lang: str, url: str, desc: str) -> str:
 def nav_block(path: str) -> str:
     lang, key, _, _ = PAGES[path]
     t = TEXT[lang]
-    links = []
+    primary = []
     for k, label, target in NAV[lang]:
         cur = ' class="active" aria-current="page"' if k == key else ""
-        links.append(f'<a{cur} href="{_href(path, target)}">{label}</a>')
-    links.append(f'<a class="gh" href="{REPO}">GitHub</a>')
+        primary.append(f'<a{cur} href="{_href(path, target)}">{label}</a>')
+    research_keys = {k for k, _, _ in RESEARCH_NAV[lang]}
+    research_links = []
+    for k, label, target in RESEARCH_NAV[lang]:
+        cur = ' class="active" aria-current="page"' if k == key else ""
+        research_links.append(f'<a{cur} href="{_href(path, target)}">{label}</a>')
+    res_cur = ' class="active"' if key in research_keys else ""
+    research_menu = (
+        f'<details class="nav-menu">'
+        f'<summary{res_cur}>{t["research"]}{CHEVRON_ICON}</summary>'
+        f'<div class="nav-pop">{"".join(research_links)}</div>'
+        f'</details>'
+    )
+    gh_link = f'<a class="gh" href="{REPO}">GitHub</a>'
     other, other_lang = _pair(path)
-    links.append(f'<a class="lang" hreflang="{other_lang}" lang="{other_lang}" href="{_href(path, other)}">{t["other"]}</a>')
+    lang_link = f'<a class="lang" hreflang="{other_lang}" lang="{other_lang}" href="{_href(path, other)}">{t["other"]}</a>'
     home = _href(path, "es/index.html" if lang == "es" else "index.html")
+    desktop_links = "".join(primary) + research_menu + gh_link + lang_link
+    drawer = (
+        f'<details class="nav-drawer">'
+        f'<summary class="nav-toggle">{MENU_ICON}<span>{t["menu"]}</span></summary>'
+        f'<div class="drawer-panel">'
+        f'<div class="drawer-primary">{"".join(primary)}</div>'
+        f'<div class="drawer-group"><p class="drawer-label">{t["research"]}</p>{"".join(research_links)}</div>'
+        f'<div class="drawer-util">{gh_link}{lang_link}</div>'
+        f'</div></details>'
+    )
     return (
         f'<a class="skip" href="#main">{t["skip"]}</a>\n'
         f'<nav class="top" aria-label="{t["site"]}"><div class="in">'
         f'<a class="logo" href="{home}">{LOGO}CARDIS</a>'
-        f'<div class="links">{"".join(links)}</div>'
+        f'<div class="links">{desktop_links}</div>'
+        f'<div class="nav-actions">'
         f'<button class="theme" type="button" hidden aria-label="{t["theme"]}" title="{t["theme"]}">{THEME_ICON}</button>'
+        f'{drawer}</div>'
         '</div></nav>'
     )
 
@@ -241,7 +280,7 @@ def nav_block(path: str) -> str:
 def footer_block(path: str) -> str:
     t = TEXT[PAGES[path][0]]
     cols = "".join(
-        f"<div><h4>{title}</h4><ul>"
+        f'<div><p class="foot-head">{title}</p><ul>'
         + "".join(f'<li><a href="{html.escape(_href(path, target))}">{label}</a></li>' for label, target in items)
         + "</ul></div>"
         for title, items in t["cols"]
@@ -274,10 +313,15 @@ def render(path: str, text: str) -> str:
     text = re.sub(r"<title>.*?</title>", lambda _: f"<title>{html.escape(title, quote=False)}</title>", text, count=1)
     text = re.sub(r'<meta name="description" content="[^"]*">',
                   lambda _: f'<meta name="description" content="{html.escape(desc)}">', text, count=1)
-    text = text.replace('<div class="page"><div class="wrap">', '<div class="page"><div class="wrap" id="main">', 1)
+    text = re.sub(
+        r'<div class="page"><div class="wrap"(?: id="main")?>',
+        '<div class="page"><main class="wrap" id="main" tabindex="-1">',
+        text,
+        count=1,
+    )
     text = _put(text, "head", head_block(path), re.compile(r'<link rel="stylesheet" href="[./]*style\.css">'), "before")
     text = _put(text, "nav", nav_block(path), re.compile(r"<body>"), "after")
-    text = _put(text, "footer", footer_block(path), re.compile(r"</div></div>\s*<script"), "before")
+    text = _put(text, "footer", footer_block(path), re.compile(r"</div>\s*<script"), "before")
     return text
 
 

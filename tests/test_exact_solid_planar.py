@@ -15,6 +15,7 @@ moved ``0.01 mm`` and the 3x3 refit precision bound.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import subprocess
@@ -764,6 +765,157 @@ def test_flipped_plane_emits_negative_same_sense() -> None:
     assert face_lines[0].endswith(".F.);")
 
 
+def test_extract_closed_components_face_grouping_order_empty_and_split() -> None:
+    """Single-pass grouping preserves face/triangle order, skips empty groups,
+    and splits a shared FaceGroup across disjoint closed components."""
+    mesh_a = _Mesh()
+    mesh_a.add_box((0.0, 0.0, 0.0), (10.0, 10.0, 10.0))
+    mesh_b = _Mesh()
+    mesh_b.add_box((50.0, 0.0, 0.0), (10.0, 10.0, 10.0))
+
+    vertices = list(mesh_a.vertices) + list(mesh_b.vertices)
+    offset = len(mesh_a.vertices)
+    b_groups_shifted = [
+        tuple((a + offset, b + offset, c + offset) for a, b, c in group.triangles)
+        for group in mesh_b.groups
+    ]
+
+    # Put empty groups at index 0 and in the middle, a FaceGroup split across
+    # both cubes (with stored_normal), and non-monotonic face_ids to confirm
+    # ShellComponent.faces is ordered by group index and preserves triangle order.
+    split_triangles = mesh_a.groups[0].triangles + b_groups_shifted[0]
+    groups: list[FaceGroup] = [
+        FaceGroup(face_id=900, component_id=0, triangles=(), provenance="record"),
+        FaceGroup(
+            face_id=500,
+            component_id=0,
+            triangles=split_triangles,
+            provenance="record",
+            stored_normal=(0.0, 0.0, -1.0),
+        ),
+    ]
+    for i in range(1, 6):
+        groups.append(
+            FaceGroup(
+                face_id=100 - i,
+                component_id=0,
+                triangles=mesh_a.groups[i].triangles,
+                provenance="record",
+            )
+        )
+    groups.append(
+        FaceGroup(face_id=901, component_id=0, triangles=(), provenance="record")
+    )
+    for i in range(1, 6):
+        groups.append(
+            FaceGroup(
+                face_id=200 - i,
+                component_id=0,
+                triangles=b_groups_shifted[i],
+                provenance="record",
+            )
+        )
+
+    extraction = extract_closed_components(vertices, groups)
+    assert not extraction.excluded
+    assert len(extraction.solids) == 2
+
+    solids = sorted(extraction.solids, key=lambda solid: solid.outer.bbox_min)
+    outer_a, outer_b = solids[0].outer, solids[1].outer
+
+    # Empty groups (indices 0 and 7) are omitted; remaining groups stay sorted by group index.
+    assert [face.group for face in outer_a.faces] == [1, 2, 3, 4, 5, 6]
+    assert [face.face_id for face in outer_a.faces] == [500, 99, 98, 97, 96, 95]
+    assert outer_a.faces[0].triangles == mesh_a.groups[0].triangles
+    assert outer_a.faces[0].stored_normal == (0.0, 0.0, -1.0)
+    assert outer_a.faces[1].stored_normal is None
+    for i in range(1, 6):
+        assert outer_a.faces[i].triangles == mesh_a.groups[i].triangles
+
+    assert [face.group for face in outer_b.faces] == [1, 8, 9, 10, 11, 12]
+    assert [face.face_id for face in outer_b.faces] == [500, 199, 198, 197, 196, 195]
+    assert outer_b.faces[0].triangles == b_groups_shifted[0]
+    assert outer_b.faces[0].stored_normal == (0.0, 0.0, -1.0)
+    for i in range(1, 6):
+        assert outer_b.faces[i].triangles == b_groups_shifted[i]
+
+
+def _watertight_torus(n_faces: int) -> tuple[list[Point], list[FaceGroup]]:
+    """Build a closed, manifold torus mesh with ``n_faces`` groups (10 tris/face)."""
+    n_v = 25  # 5 quads per face -> 5 faces per ring
+    assert n_faces % 5 == 0
+    n_u = n_faces // 5
+    r_major, r_minor = 20.0, 5.0
+    vertices: list[Point] = []
+    for i in range(n_u):
+        u = 2.0 * math.pi * i / n_u
+        cu, su = math.cos(u), math.sin(u)
+        for j in range(n_v):
+            v = 2.0 * math.pi * j / n_v
+            cv, sv = math.cos(v), math.sin(v)
+            r = r_major + r_minor * cv
+            vertices.append((r * cu, r * su, r_minor * sv))
+
+    def vid(i: int, j: int) -> int:
+        return (i % n_u) * n_v + (j % n_v)
+
+    groups: list[FaceGroup] = []
+    face_id = 0
+    for i in range(n_u):
+        for j0 in range(0, n_v, 5):
+            tris: list[tuple[int, int, int]] = []
+            for j in range(j0, j0 + 5):
+                v00 = vid(i, j)
+                v10 = vid(i + 1, j)
+                v11 = vid(i + 1, j + 1)
+                v01 = vid(i, j + 1)
+                tris.append((v00, v10, v11))
+                tris.append((v00, v11, v01))
+            groups.append(
+                FaceGroup(
+                    face_id=face_id,
+                    component_id=0,
+                    triangles=tuple(tris),
+                    provenance="record",
+                )
+            )
+            face_id += 1
+    return vertices, groups
+
+
+def test_extract_closed_components_scales_linearly_with_face_count() -> None:
+    """Guard against O(F * T) face-group scanning regressions."""
+    import time
+
+    # Warm up allocator / bytecode caches on a small mesh.
+    warm_v, warm_g = _watertight_torus(100)
+    extract_closed_components(warm_v, warm_g)
+
+    small_v, small_g = _watertight_torus(500)
+    large_v, large_g = _watertight_torus(2500)
+
+    t0 = time.perf_counter()
+    small_res = extract_closed_components(small_v, small_g)
+    t_small = time.perf_counter() - t0
+
+    t0 = time.perf_counter()
+    large_res = extract_closed_components(large_v, large_g)
+    t_large = time.perf_counter() - t0
+
+    assert len(small_res.solids) == 1 and not small_res.excluded
+    assert len(small_res.solids[0].outer.faces) == 500
+    assert len(large_res.solids) == 1 and not large_res.excluded
+    assert len(large_res.solids[0].outer.faces) == 2500
+    assert len(large_res.solids[0].outer.triangles) == 25000
+
+    # 5x more faces & triangles: O(T + F log F) scales ~5x-7x; O(F * T) scales ~16x-20x.
+    ratio = t_large / max(t_small, 1e-6)
+    assert ratio < 11.0, (
+        f"extract_closed_components scaled {ratio:.2f}x from 500 to 2500 faces "
+        f"({t_small * 1000:.1f} ms -> {t_large * 1000:.1f} ms); expected near-linear scaling"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Negatives (always run, no OCCT needed)
 # ---------------------------------------------------------------------------
@@ -816,6 +968,64 @@ def test_negative_unsupported_surface() -> None:
     export = render_exact_solid_step(mesh.vertices, mesh.groups, mesh.surfaces)
     assert export.refusal == "unsupported-surface"
     assert export.step_text == ""
+
+
+def test_extract_closed_components_face_grouping_deterministic_equivalence() -> None:
+    """Face grouping keeps ShellFaceGroup order and triangles, and renders deterministically."""
+    mesh = _cavity_box()
+    outer_groups = mesh.groups[:6]
+    cavity_groups = mesh.groups[6:]
+    interleaved: list[FaceGroup] = []
+    for idx, (outer_group, cavity_group) in enumerate(zip(outer_groups, cavity_groups)):
+        outer_normal = mesh.surfaces[outer_group.face_id].params["normal"]
+        interleaved.append(
+            FaceGroup(
+                face_id=outer_group.face_id,
+                component_id=outer_group.component_id,
+                triangles=outer_group.triangles,
+                provenance=outer_group.provenance,
+                stored_normal=outer_normal if idx % 2 == 0 else None,
+            )
+        )
+        interleaved.append(
+            FaceGroup(
+                face_id=cavity_group.face_id,
+                component_id=cavity_group.component_id,
+                triangles=cavity_group.triangles,
+                provenance=cavity_group.provenance,
+                stored_normal=(
+                    None
+                    if idx % 2 == 0
+                    else mesh.surfaces[cavity_group.face_id].params["normal"]
+                ),
+            )
+        )
+
+    extraction = extract_closed_components(mesh.vertices, interleaved)
+    assert len(extraction.solids) == 1
+    assert len(extraction.solids[0].voids) == 1
+    assert not extraction.excluded
+
+    for shell in (extraction.solids[0].outer, extraction.solids[0].voids[0]):
+        expected_groups = sorted({use.group for use in shell.triangles})
+        assert [face.group for face in shell.faces] == expected_groups
+        for face in shell.faces:
+            expected_triangles = tuple(
+                use.corners for use in shell.triangles if use.group == face.group
+            )
+            assert face.triangles == expected_triangles
+            src = interleaved[face.group]
+            expected_normal = tuple(src.stored_normal) if src.stored_normal else None
+            assert face.stored_normal == expected_normal
+
+    export_a = render_exact_solid_step(mesh.vertices, interleaved, mesh.surfaces)
+    export_b = render_exact_solid_step(mesh.vertices, interleaved, mesh.surfaces)
+    assert export_a.refusal is None
+    assert export_a.step_text == export_b.step_text
+    assert export_a.metadata["sha256"] == export_b.metadata["sha256"]
+    assert export_a.metadata["sha256"] == hashlib.sha256(
+        export_a.step_text.encode("utf-8")
+    ).hexdigest()
 
 
 if __name__ == "__main__":

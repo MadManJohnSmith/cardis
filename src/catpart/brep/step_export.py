@@ -48,7 +48,8 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import math
-from collections import Counter
+from collections import Counter, defaultdict
+from operator import attrgetter
 from pathlib import Path
 
 from catpart.brep.graph import (
@@ -64,7 +65,6 @@ from catpart.brep.graph import (
     NODE_SHELL,
     NODE_VERTEX,
     INDEX_COMPOSITE,
-    Arc,
     BodyGraph,
     EdgeData,
     FaceData,
@@ -77,6 +77,7 @@ from catpart.brep.graph import (
     check_invariants,
 )
 from catpart.brep.shell import SHELL_CLOSED, SHELL_NON_MANIFOLD, SHELL_OPEN
+from catpart.brep.step_entities import _Writer, _real, _ref_direction
 from catpart.geometry.errors import ExportError
 
 SUPPORTED_ENTITIES = frozenset(
@@ -223,23 +224,6 @@ class StepExport:
     refused: tuple[Violation, ...]
 
 
-def _real(value: float, digits: int) -> str:
-    """A deterministic STEP real: no ``-0``, always a decimal point.
-
-    ``1`` -> ``1.``, ``1e-7`` -> ``1.E-7``, ``-0.0`` -> ``0.``. ``digits``
-    is 9 for pool f32 coordinates and 12 for derived doubles.
-    """
-    if value == 0.0:
-        return "0."
-    text = f"{value:.{digits}g}"
-    mantissa, separator, exponent = text.partition("e")
-    if "." not in mantissa:
-        mantissa += "."
-    if separator:
-        return f"{mantissa}E{int(exponent)}"
-    return mantissa
-
-
 def _normalize(vector: tuple[float, float, float]) -> tuple[float, float, float] | None:
     norm = math.sqrt(sum(component * component for component in vector))
     if norm == 0.0:
@@ -259,33 +243,6 @@ def _cross(a, b):
     )
 
 
-def _ref_direction(normal: tuple[float, float, float]) -> tuple[float, float, float]:
-    """A deterministic placement X axis perpendicular to ``normal``."""
-    axes = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
-    candidate = min(axes, key=lambda axis: (abs(normal[0] * axis[0] + normal[1] * axis[1] + normal[2] * axis[2]), axis))
-    reference = _normalize(_cross(candidate, normal))
-    return reference if reference is not None else (1.0, 0.0, 0.0)
-
-
-class _Writer:
-    """Deterministic instance numbering in emission order."""
-
-    def __init__(self) -> None:
-        self.lines: list[str] = []
-        self.counts: Counter[str] = Counter()
-        self._next = 1
-
-    def add(self, entity_type: str, body: str) -> str:
-        reference = f"#{self._next}"
-        self._next += 1
-        self.lines.append(f"{reference}={body};")
-        self.counts[entity_type] += 1
-        return reference
-
-    def comment(self, text: str) -> None:
-        self.lines.append(f"/* {text} */")
-
-
 @dataclasses.dataclass
 class _ShellTopology:
     """The arc view of one closed shell (looked up once, never re-derived)."""
@@ -298,57 +255,100 @@ class _ShellTopology:
     vertex_of_rank: dict[int, int]
 
 
-def _arc_index(graph: BodyGraph) -> dict[tuple[str, NodeId], list[Arc]]:
-    """Group ``graph.arcs`` by ``(kind, parent)`` in one O(A) pass."""
-    index: dict[tuple[str, NodeId], list[Arc]] = {}
-    for arc in graph.arcs:
-        index.setdefault((arc.kind, arc.parent), []).append(arc)
-    return index
+_INDEXED_CHILD_ARCS = frozenset(
+    {
+        ARC_BODY_LUMP,
+        ARC_LUMP_SHELL,
+        ARC_SHELL_FACE,
+        ARC_FACE_LOOP,
+    }
+)
+_NODE_ID_SORT_KEY = attrgetter("kind", "index")
+
+
+@dataclasses.dataclass
+class _GraphIndex:
+    """Single-pass O(N + A) node and arc adjacency index for one export."""
+
+    nodes: dict[NodeId, Node]
+    vertex_data: dict[int, VertexData]
+    children: dict[tuple[str, NodeId], list[NodeId]]
+    loop_edges: dict[NodeId, list[tuple[bool | None, NodeId]]]
+
+    @classmethod
+    def build(cls, graph: BodyGraph) -> _GraphIndex:
+        nodes: dict[NodeId, Node] = {}
+        vertex_data: dict[int, VertexData] = {}
+        for node in graph.nodes:
+            node_id = node.id
+            nodes[node_id] = node
+            if node_id.kind == NODE_VERTEX and isinstance(node.data, VertexData):
+                vertex_data[node_id.index] = node.data
+        children: dict[tuple[str, NodeId], list[NodeId]] = defaultdict(list)
+        loop_edges: dict[NodeId, list[tuple[bool | None, NodeId]]] = defaultdict(list)
+        for arc in graph.arcs:
+            kind = arc.kind
+            if kind == ARC_LOOP_EDGE:
+                loop_edges[arc.parent].append((arc.orientation, arc.child))
+            elif kind in _INDEXED_CHILD_ARCS:
+                children[(kind, arc.parent)].append(arc.child)
+        return cls(
+            nodes=nodes,
+            vertex_data=vertex_data,
+            children=dict(children),
+            loop_edges=dict(loop_edges),
+        )
+
+    def children_of(self, kind: str, parent: NodeId) -> list[NodeId]:
+        if kind == ARC_LOOP_EDGE:
+            return [child for _orientation, child in self.loop_edges.get(parent, ())]
+        return self.children.get((kind, parent), [])
 
 
 def _topology(
     graph: BodyGraph,
     shell: NodeId,
-    *,
-    arc_index: dict[tuple[str, NodeId], list[Arc]] | None = None,
-    nodes: dict[NodeId, Node] | None = None,
+    index: _GraphIndex | None = None,
 ) -> _ShellTopology:
-    if nodes is None:
-        nodes = {node.id: node for node in graph.nodes}
-    if arc_index is None:
-        arc_index = _arc_index(graph)
-    faces = [arc.child for arc in arc_index.get((ARC_SHELL_FACE, shell), ())]
+    if index is None:
+        index = _GraphIndex.build(graph)
+    nodes = index.nodes
+    vertex_data = index.vertex_data
+    faces = list(index.children_of(ARC_SHELL_FACE, shell))
     loops: dict[NodeId, list[NodeId]] = {}
     loop_edges: dict[NodeId, list[tuple[bool | None, NodeId]]] = {}
     edges: dict[NodeId, tuple[int, int]] = {}
     vertices: dict[int, tuple[float, float, float]] = {}
     vertex_of_rank: dict[int, int] = {}
     for face in faces:
-        loops[face] = [
-            arc.child for arc in arc_index.get((ARC_FACE_LOOP, face), ())
-        ]
+        loops[face] = list(index.children_of(ARC_FACE_LOOP, face))
     for face_loops in loops.values():
         for loop in face_loops:
-            loop_edges[loop] = [
-                (arc.orientation, arc.child)
-                for arc in arc_index.get((ARC_LOOP_EDGE, loop), ())
-            ]
+            loop_edges[loop] = list(index.loop_edges.get(loop, ()))
     # Sorted, not a set iteration: NodeId hashes over str are salted per
     # process (PYTHONHASHSEED), and this order drives vertex/edge emission and
     # the instance numbering.
     wanted_edges = sorted(
-        {edge for uses in loop_edges.values() for _orientation, edge in uses}
+        {edge for uses in loop_edges.values() for _orientation, edge in uses},
+        key=_NODE_ID_SORT_KEY,
     )
     for edge in wanted_edges:
         node = nodes.get(edge)
         if node is None or not isinstance(node.data, EdgeData):
             continue
-        edges[edge] = (node.data.start, node.data.end)
-        for vertex_index in (node.data.start, node.data.end):
-            vertex_node = nodes.get(NodeId(NODE_VERTEX, vertex_index))
-            if vertex_node is not None and isinstance(vertex_node.data, VertexData):
-                vertices[vertex_index] = vertex_node.data.position
-                vertex_of_rank[vertex_node.data.rank] = vertex_index
+        start = node.data.start
+        end = node.data.end
+        edges[edge] = (start, end)
+        if start not in vertices:
+            vdata = vertex_data.get(start)
+            if vdata is not None:
+                vertices[start] = vdata.position
+                vertex_of_rank[vdata.rank] = start
+        if end not in vertices:
+            vdata = vertex_data.get(end)
+            if vdata is not None:
+                vertices[end] = vdata.position
+                vertex_of_rank[vdata.rank] = end
     return _ShellTopology(
         faces=faces,
         loops=loops,
@@ -363,14 +363,11 @@ def _refusals(
     graph: BodyGraph,
     options: StepOptions,
     *,
-    arc_index: dict[tuple[str, NodeId], list[Arc]] | None = None,
-    nodes: dict[NodeId, Node] | None = None,
+    index: _GraphIndex | None = None,
     topologies: dict[NodeId, _ShellTopology] | None = None,
 ) -> list[Violation]:
-    if arc_index is None:
-        arc_index = _arc_index(graph)
-    if nodes is None:
-        nodes = {node.id: node for node in graph.nodes}
+    if index is None:
+        index = _GraphIndex.build(graph)
     refused: list[Violation] = []
 
     if graph.index_space == INDEX_COMPOSITE:
@@ -423,12 +420,8 @@ def _refusals(
             Violation("body-no-shell", None, "no body node (no validated store)")
         )
     for body in bodies:
-        lumps = {
-            arc.child for arc in arc_index.get((ARC_BODY_LUMP, body.id), ())
-        }
-        has_shell = any(
-            arc_index.get((ARC_LUMP_SHELL, lump)) for lump in lumps
-        )
+        lumps = index.children_of(ARC_BODY_LUMP, body.id)
+        has_shell = any(index.children_of(ARC_LUMP_SHELL, lump) for lump in lumps)
         if not has_shell:
             refused.append(
                 Violation(
@@ -504,7 +497,7 @@ def _refusals(
                         "shell is closed but inconsistently wound (BR6S-16)",
                     )
                 )
-        topology = _topology(graph, node.id, arc_index=arc_index, nodes=nodes)
+        topology = _topology(graph, node.id, index=index)
         if topologies is not None:
             topologies[node.id] = topology
         incident: Counter[int] = Counter()
@@ -541,7 +534,6 @@ def _refusals(
             )
         )
 
-    loop_nodes = {node.id: node for node in graph.nodes if node.id.kind == NODE_LOOP}
     for node in graph.nodes:
         if node.id.kind != NODE_FACE or not isinstance(node.data, FaceData):
             continue
@@ -591,10 +583,9 @@ def _refusals(
                     "exact mode needs a winding reading; this face has none",
                 )
             )
-        loops = [arc.child for arc in arc_index.get((ARC_FACE_LOOP, node.id), ())]
-        for loop in loops:
-            loop_node = loop_nodes.get(loop)
-            if loop_node is None:
+        for loop in index.children_of(ARC_FACE_LOOP, node.id):
+            loop_node = index.nodes.get(loop)
+            if loop_node is None or loop_node.id.kind != NODE_LOOP:
                 continue
             if getattr(loop_node.data, "closed_cycle", None) is not True:
                 refused.append(
@@ -873,12 +864,11 @@ def _render(
     options: StepOptions,
     header: StepHeader,
     *,
-    arc_index: dict[tuple[str, NodeId], list[Arc]] | None = None,
-    nodes: dict[NodeId, Node] | None = None,
+    index: _GraphIndex | None = None,
     topologies: dict[NodeId, _ShellTopology] | None = None,
 ) -> StepExport:
-    if nodes is None:
-        nodes = {node.id: node for node in graph.nodes}
+    if index is None:
+        index = _GraphIndex.build(graph)
     w = _Writer()
     annotations = list(graph.annotations)
     unit = options.length_unit.upper()
@@ -937,13 +927,15 @@ def _render(
     voids = [shell for shell in closed if shell != outer]
     shell_refs: dict[NodeId, str] = {}
     for shell in closed:
-        topology = topologies.get(shell) if topologies is not None else None
-        if topology is None:
-            topology = _topology(graph, shell, arc_index=arc_index, nodes=nodes)
+        topology = (
+            topologies[shell]
+            if topologies is not None and shell in topologies
+            else _topology(graph, shell, index=index)
+        )
         if options.face_mode == "exact":
-            shell_refs[shell] = _emit_exact_shell(w, graph, topology, nodes=nodes)
+            shell_refs[shell] = _emit_exact_shell(w, graph, topology, nodes=index.nodes)
         else:
-            shell_refs[shell] = _emit_facet_shell(w, graph, topology, nodes=nodes)
+            shell_refs[shell] = _emit_facet_shell(w, graph, topology, nodes=index.nodes)
     if voids:
         w.add(
             "BREP_WITH_VOIDS",
@@ -996,16 +988,9 @@ def render_step(
         raise ValueError(f"schema {options.schema!r}: expected 'AP203' or 'AP214'")
     if options.face_mode not in ("exact", "facet"):
         raise ValueError(f"face_mode {options.face_mode!r}: expected 'exact' or 'facet'")
-    arc_index = _arc_index(graph)
-    nodes = {node.id: node for node in graph.nodes}
+    index = _GraphIndex.build(graph)
     topologies: dict[NodeId, _ShellTopology] = {}
-    refused = _refusals(
-        graph,
-        options,
-        arc_index=arc_index,
-        nodes=nodes,
-        topologies=topologies,
-    )
+    refused = _refusals(graph, options, index=index, topologies=topologies)
     if refused:
         if options.strict:
             raise ExportError(refused[0].code, refused[0].detail)
@@ -1020,8 +1005,7 @@ def render_step(
         graph,
         options,
         header or StepHeader(),
-        arc_index=arc_index,
-        nodes=nodes,
+        index=index,
         topologies=topologies,
     )
 

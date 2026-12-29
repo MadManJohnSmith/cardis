@@ -76,6 +76,12 @@ pub const FRAME_TOL: f64 = 1e-4;
 /// `_Position` attribution does not move. [`decode_129b_record`] and
 /// [`scan_129b_frame_records`] accept every valid frame.
 pub const LEGACY_PLACEMENT_TOL: f64 = 1e-9;
+/// Strict spec §2.4 quaternion tolerance for raw 56-byte transform records.
+pub const RAW_56B_QUAT_NORM_TOL: f64 = 1e-9;
+/// Spec §2.4 minimum non-zero translation magnitude for raw 56-byte transform records (mm).
+pub const RAW_56B_TRANSLATION_MIN: f64 = 1e-9;
+/// Spec §2.4 maximum physical translation bound for raw 56-byte transform records (mm).
+pub const RAW_56B_TRANSLATION_MAX: f64 = 1e6;
 /// Maximum physical translation bound (1e7 mm = 10 km).
 pub const TRANSLATION_BOUND_MAX: f64 = 1e7;
 
@@ -400,6 +406,54 @@ fn is_legacy_placement_subset(buf: &[u8]) -> bool {
     (norm2 - 1.0).abs() <= LEGACY_PLACEMENT_TOL
 }
 
+/// Decode a 129-byte record under the historical placement-count gate.
+///
+/// Mirrors Python `catpart.fixtures_assembly.parse_129b_transform_records`:
+/// gates on the 3-byte prefix (`b5 13 27` or `b5 03 27`), separator `0x80` at
+/// offset 8, 15 finite doubles, and `abs(|[d3..d6]|^2 - 1.0) <= 1e-9`.
+/// When the record also satisfies [`decode_129b_record`] (canonical two-row
+/// frame law), its rotation is decoded from `R = [A; B; A x B]`; otherwise it
+/// keeps the historical `d3..d6` quaternion reading.
+fn decode_legacy_129b_placement_record(buf: &[u8]) -> Option<TransformRecord> {
+    if buf.len() < RECORD_129B_LEN {
+        return None;
+    }
+    if buf[0] != 0xb5 || !matches!(buf[1], 0x13 | 0x03) || buf[2] != 0x27 {
+        return None;
+    }
+    if buf[8] != SEPARATOR_BYTE {
+        return None;
+    }
+
+    let mut doubles = [0.0f64; 15];
+    for (i, d) in doubles.iter_mut().enumerate() {
+        let start = 9 + i * 8;
+        let bytes = buf[start..start + 8].try_into().ok()?;
+        let val = f64::from_le_bytes(bytes);
+        if !val.is_finite() {
+            return None;
+        }
+        *d = val;
+    }
+
+    if !is_legacy_placement_subset(buf) {
+        return None;
+    }
+
+    if let Some(frame) = decode_129b_record(buf) {
+        return Some(frame);
+    }
+
+    let tag_id = u32::from_le_bytes(buf[4..8].try_into().ok()?);
+    Some(TransformRecord {
+        translation: [doubles[0], doubles[1], doubles[2]],
+        quaternion: [doubles[3], doubles[4], doubles[5], doubles[6]],
+        tag_id,
+        bounding_box: [doubles[11], doubles[12], doubles[13], doubles[14]],
+        flags: [doubles[9], doubles[10], 0.0, 0.0],
+    })
+}
+
 /// Byte-map claim gate for the 129-byte layer, mirroring the Python oracle
 /// `catpart.fixtures_assembly.parse_129b_transform_records` exactly: the
 /// three magic bytes match, the `0x80` separator is present, all fifteen
@@ -452,14 +506,12 @@ pub fn scan_modern_transform_records(data: &[u8]) -> Vec<TransformRecord> {
     let mut i = 0;
 
     while i + RECORD_81B_LEN <= n {
-        // Check for 129-byte record
+        // Check for 129-byte record (mirrors Python parse_129b_transform_records)
         if let Some(rec) = data
             .get(i..i + RECORD_129B_LEN)
-            .and_then(decode_129b_record)
+            .and_then(decode_legacy_129b_placement_record)
         {
-            if is_legacy_placement_subset(&data[i..i + RECORD_129B_LEN]) {
-                records.push(rec);
-            }
+            records.push(rec);
             i += RECORD_129B_LEN;
             continue;
         }
@@ -761,16 +813,19 @@ pub fn scan_raw_56b_records(data: &[u8]) -> Vec<TransformRecord> {
             continue;
         }
 
-        // Unit quaternion check
+        // Unit quaternion check (spec §2.4: ||q|^2 - 1| <= 1e-9)
         let q = &vals[3..7];
         let norm2 = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
-        if (norm2 - 1.0).abs() > QUAT_NORM_TOL {
+        if (norm2 - 1.0).abs() > RAW_56B_QUAT_NORM_TOL {
             continue;
         }
 
-        // Translation bounds check
+        // Translation bounds check (spec §2.4: t == 0.0 || 1e-9 <= |t| <= 1e6)
         let t = &vals[0..3];
-        if t.iter().any(|coord| coord.abs() > TRANSLATION_BOUND_MAX) {
+        if t.iter().any(|&coord| {
+            let mag = coord.abs();
+            mag != 0.0 && !(RAW_56B_TRANSLATION_MIN..=RAW_56B_TRANSLATION_MAX).contains(&mag)
+        }) {
             continue;
         }
 
@@ -803,7 +858,7 @@ pub fn scan_raw_56b_records(data: &[u8]) -> Vec<TransformRecord> {
 mod tests {
     use super::*;
 
-    fn build_synthetic_129b(
+    struct Synthetic129bSpec {
         magic: [u8; 4],
         id: u32,
         sep: u8,
@@ -812,24 +867,26 @@ mod tests {
         b: [f64; 3],
         scale: [f64; 2],
         bbox: [f64; 4],
-    ) -> Vec<u8> {
+    }
+
+    fn build_synthetic_129b(spec: Synthetic129bSpec) -> Vec<u8> {
         let mut rec = Vec::with_capacity(129);
-        rec.extend_from_slice(&magic);
-        rec.extend_from_slice(&id.to_le_bytes());
-        rec.push(sep);
-        for v in t {
+        rec.extend_from_slice(&spec.magic);
+        rec.extend_from_slice(&spec.id.to_le_bytes());
+        rec.push(spec.sep);
+        for v in spec.t {
             rec.extend_from_slice(&v.to_le_bytes());
         }
-        for v in a {
+        for v in spec.a {
             rec.extend_from_slice(&v.to_le_bytes());
         }
-        for v in b {
+        for v in spec.b {
             rec.extend_from_slice(&v.to_le_bytes());
         }
-        for v in scale {
+        for v in spec.scale {
             rec.extend_from_slice(&v.to_le_bytes());
         }
-        for v in bbox {
+        for v in spec.bbox {
             rec.extend_from_slice(&v.to_le_bytes());
         }
         rec
@@ -837,16 +894,16 @@ mod tests {
 
     #[test]
     fn decodes_valid_129b_record_r20_and_alt() {
-        let rec_bytes = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20,
-            42,
-            SEPARATOR_BYTE,
-            [10.0, -20.5, 300.0],
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [1.0, 1.0],
-            [-100.0, 100.0, -50.0, 50.0],
-        );
+        let rec_bytes = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20,
+            id: 42,
+            sep: SEPARATOR_BYTE,
+            t: [10.0, -20.5, 300.0],
+            a: [1.0, 0.0, 0.0],
+            b: [0.0, 1.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [-100.0, 100.0, -50.0, 50.0],
+        });
         let rec = decode_129b_record(&rec_bytes).expect("decode valid 129b");
         assert_eq!(rec.tag_id, 42);
         assert_eq!(rec.translation, [10.0, -20.5, 300.0]);
@@ -863,16 +920,16 @@ mod tests {
         );
 
         // Alt magic
-        let rec_alt = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20_ALT,
-            99,
-            SEPARATOR_BYTE,
-            [0.0, 0.0, 0.0],
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let rec_alt = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20_ALT,
+            id: 99,
+            sep: SEPARATOR_BYTE,
+            t: [0.0, 0.0, 0.0],
+            a: [1.0, 0.0, 0.0],
+            b: [0.0, 1.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         let parsed_alt = decode_129b_record(&rec_alt).expect("decode alt magic");
         assert_eq!(parsed_alt.tag_id, 99);
         assert_eq!(
@@ -885,16 +942,16 @@ mod tests {
     fn frame_rows_are_rows_not_columns() {
         // 90 deg about Z: R = [[0, -1, 0], [1, 0, 0], [0, 0, 1]].
         // A = row 0, B = row 1; the third row is A x B = row 2.
-        let rec_bytes = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20,
-            7,
-            SEPARATOR_BYTE,
-            [0.0; 3],
-            [0.0, -1.0, 0.0],
-            [1.0, 0.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let rec_bytes = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20,
+            id: 7,
+            sep: SEPARATOR_BYTE,
+            t: [0.0; 3],
+            a: [0.0, -1.0, 0.0],
+            b: [1.0, 0.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         let rec = decode_129b_record(&rec_bytes).expect("decode row frame");
         let want = [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
         let got = rec.rotation_matrix();
@@ -953,31 +1010,31 @@ mod tests {
 
     #[test]
     fn rejects_non_0x80_separator() {
-        let rec_bytes = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20,
-            1,
-            0x00, // non-0x80 separator
-            [0.0; 3],
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let rec_bytes = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20,
+            id: 1,
+            sep: 0x00, // non-0x80 separator
+            t: [0.0; 3],
+            a: [1.0, 0.0, 0.0],
+            b: [0.0, 1.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         assert!(decode_129b_record(&rec_bytes).is_none());
     }
 
     #[test]
     fn rejects_non_unit_frame_rows() {
-        let rec_bytes = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20,
-            1,
-            SEPARATOR_BYTE,
-            [0.0; 3],
-            [0.0, 0.0, 1.0],
-            [1.0, 0.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let rec_bytes = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20,
+            id: 1,
+            sep: SEPARATOR_BYTE,
+            t: [0.0; 3],
+            a: [0.0, 0.0, 1.0],
+            b: [1.0, 0.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         assert!(decode_129b_record(&rec_bytes).is_some());
 
         let mut bad_b = rec_bytes.clone();
@@ -991,89 +1048,89 @@ mod tests {
 
     #[test]
     fn rejects_non_orthogonal_frame_rows() {
-        let rec_bytes = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20,
-            1,
-            SEPARATOR_BYTE,
-            [0.0; 3],
-            [1.0, 0.0, 0.0],
-            [1.0, 0.0, 0.0], // |A| = |B| = 1 but A . B = 1
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let rec_bytes = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20,
+            id: 1,
+            sep: SEPARATOR_BYTE,
+            t: [0.0; 3],
+            a: [1.0, 0.0, 0.0],
+            b: [1.0, 0.0, 0.0], // |A| = |B| = 1 but A . B = 1
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         assert!(decode_129b_record(&rec_bytes).is_none());
     }
 
     #[test]
     fn rejects_non_unit_scale_fields() {
         for bad in [0.9998, 1.0002] {
-            let rec_bytes = build_synthetic_129b(
-                RECORD_129B_MAGIC_R20,
-                1,
-                SEPARATOR_BYTE,
-                [0.0; 3],
-                [1.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0],
-                [1.0, bad],
-                [0.0; 4],
-            );
+            let rec_bytes = build_synthetic_129b(Synthetic129bSpec {
+                magic: RECORD_129B_MAGIC_R20,
+                id: 1,
+                sep: SEPARATOR_BYTE,
+                t: [0.0; 3],
+                a: [1.0, 0.0, 0.0],
+                b: [0.0, 1.0, 0.0],
+                scale: [1.0, bad],
+                bbox: [0.0; 4],
+            });
             assert!(decode_129b_record(&rec_bytes).is_none(), "scale {bad}");
         }
     }
 
     #[test]
     fn rejects_non_finite_frame_row() {
-        let rec_bytes = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20,
-            1,
-            SEPARATOR_BYTE,
-            [0.0; 3],
-            [f64::NAN, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let rec_bytes = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20,
+            id: 1,
+            sep: SEPARATOR_BYTE,
+            t: [0.0; 3],
+            a: [f64::NAN, 0.0, 0.0],
+            b: [0.0, 1.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         assert!(decode_129b_record(&rec_bytes).is_none());
     }
 
     #[test]
     fn rejects_out_of_bounds_translation() {
-        let rec_bytes = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20,
-            1,
-            SEPARATOR_BYTE,
-            [1e8, 0.0, 0.0], // > 1e7 mm
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let rec_bytes = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20,
+            id: 1,
+            sep: SEPARATOR_BYTE,
+            t: [1e8, 0.0, 0.0], // > 1e7 mm
+            a: [1.0, 0.0, 0.0],
+            b: [0.0, 1.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         assert!(decode_129b_record(&rec_bytes).is_none());
     }
 
     #[test]
     fn full_frame_scan_and_legacy_placement_scan_differ() {
-        let identity = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20,
-            1,
-            SEPARATOR_BYTE,
-            [0.0; 3],
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let identity = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20,
+            id: 1,
+            sep: SEPARATOR_BYTE,
+            t: [0.0; 3],
+            a: [1.0, 0.0, 0.0],
+            b: [0.0, 1.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         // d6 = 1: a valid frame that the historical quaternion gate rejected.
-        let non_unit_q = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20_ALT,
-            2,
-            SEPARATOR_BYTE,
-            [0.0; 3],
-            [0.0, 0.0, 1.0],
-            [1.0, 0.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let non_unit_q = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20_ALT,
+            id: 2,
+            sep: SEPARATOR_BYTE,
+            t: [0.0; 3],
+            a: [0.0, 0.0, 1.0],
+            b: [1.0, 0.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         let mut data = identity.clone();
         data.extend_from_slice(&non_unit_q);
         assert_eq!(scan_129b_frame_records(&data).len(), 2);
@@ -1084,16 +1141,16 @@ mod tests {
     fn identifies_and_filters_81b_connector_records() {
         let mut data = Vec::new();
         // Record 1: 129b
-        let rec1 = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20,
-            10,
-            SEPARATOR_BYTE,
-            [1.0, 2.0, 3.0],
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let rec1 = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20,
+            id: 10,
+            sep: SEPARATOR_BYTE,
+            t: [1.0, 2.0, 3.0],
+            a: [1.0, 0.0, 0.0],
+            b: [0.0, 1.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         data.extend_from_slice(&rec1);
 
         // Record 2: 81b connector point record
@@ -1109,16 +1166,16 @@ mod tests {
         data.extend_from_slice(&rec81);
 
         // Record 3: another 129b
-        let rec3 = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20_ALT,
-            30,
-            SEPARATOR_BYTE,
-            [4.0, 5.0, 6.0],
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let rec3 = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20_ALT,
+            id: 30,
+            sep: SEPARATOR_BYTE,
+            t: [4.0, 5.0, 6.0],
+            a: [1.0, 0.0, 0.0],
+            b: [0.0, 1.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         data.extend_from_slice(&rec3);
 
         let scanned = scan_modern_transform_records(&data);
@@ -1130,11 +1187,12 @@ mod tests {
     #[test]
     fn decodes_r15_run_length_floats() {
         // [1.0, 0.0, -1.0, 42.5]
-        let mut stream = Vec::new();
-        stream.push(0xE7); // 1.0
-        stream.push(0xE8); // 0.0
-        stream.push(0xE9); // -1.0
-        stream.push(0xE6); // f64
+        let mut stream = vec![
+            0xE7, // 1.0
+            0xE8, // 0.0
+            0xE9, // -1.0
+            0xE6, // f64
+        ];
         stream.extend_from_slice(&42.5f64.to_le_bytes());
 
         let (vals, consumed) = parse_run_length_floats(&stream, 4).expect("parse 4 floats");
@@ -1407,5 +1465,69 @@ mod tests {
         assert_eq!(r20, 508);
         assert_eq!(alt, 69);
         assert_eq!(legacy_subset, 411);
+    }
+
+    #[test]
+    fn scan_modern_transform_records_keeps_legacy_quaternion_on_frame_law_failure() {
+        // #1302.5: synthetic fixtures (encode_129b_transform_record) write a
+        // unit quaternion in d3..d6 with zeros in d7..d10 (so frame_to_rotation
+        // and d9=d10=1 fail) and may vary byte 3 of the magic. Python's
+        // parse_129b_transform_records keeps the record with legacy d3..d6.
+        let mut rec = Vec::with_capacity(RECORD_129B_LEN);
+        rec.extend_from_slice(&[0xb5, 0x13, 0x27, 0x00]); // 3-byte prefix, byte 3 != 0x79
+        rec.extend_from_slice(&77u32.to_le_bytes());
+        rec.push(SEPARATOR_BYTE);
+        let q = [
+            std::f64::consts::FRAC_1_SQRT_2,
+            0.0,
+            0.0,
+            std::f64::consts::FRAC_1_SQRT_2,
+        ];
+        for v in [10.0f64, 20.0, 30.0] {
+            rec.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in q {
+            rec.extend_from_slice(&v.to_le_bytes());
+        }
+        for _ in 0..8 {
+            rec.extend_from_slice(&0.0f64.to_le_bytes());
+        }
+        assert_eq!(rec.len(), RECORD_129B_LEN);
+        assert!(decode_129b_record(&rec).is_none());
+
+        let found = scan_modern_transform_records(&rec);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].tag_id, 77);
+        assert_eq!(found[0].translation, [10.0, 20.0, 30.0]);
+        assert_eq!(found[0].quaternion, q);
+    }
+
+    #[test]
+    fn scan_raw_56b_enforces_spec_numeric_contract() {
+        // #1302.5: spec §2.4 requires |q|^2 - 1 <= 1e-9 and t == 0 or 1e-9 <= |t| <= 1e6.
+        let encode_56b = |vals: [f64; 7]| -> Vec<u8> {
+            // Prefix >= 0x400 to stay outside the header constant FP range.
+            let mut buf = vec![0xffu8; HEADER_FP_MAX_OFFSET];
+            for v in vals {
+                buf.extend_from_slice(&v.to_le_bytes());
+            }
+            buf
+        };
+
+        // Valid: exact 0.0 and within [1e-9, 1e6], unit quaternion within 1e-9.
+        let valid = encode_56b([0.0, 1e-9, 1e6, 1.0, 0.0, 0.0, 0.0]);
+        assert_eq!(scan_raw_56b_records(&valid).len(), 1);
+
+        // Rejected: quaternion error 1e-6 > 1e-9 (would have passed old 1e-4 tol).
+        let bad_quat = encode_56b([1.0, 2.0, 3.0, 1.0 + 1e-6, 0.0, 0.0, 0.0]);
+        assert!(scan_raw_56b_records(&bad_quat).is_empty());
+
+        // Rejected: translation 2e6 > 1e6 (would have passed old 1e7 bound).
+        let big_t = encode_56b([2e6, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
+        assert!(scan_raw_56b_records(&big_t).is_empty());
+
+        // Rejected: sub-nanometer non-zero translation 1e-12 < 1e-9.
+        let tiny_t = encode_56b([1e-12, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
+        assert!(scan_raw_56b_records(&tiny_t).is_empty());
     }
 }

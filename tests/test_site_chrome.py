@@ -51,3 +51,35 @@ def test_viewer_pages_load_nothing_from_another_server() -> None:
         text = (chrome.SITE / path).read_text(encoding="utf-8")
         assert not loads.search(text), path
     assert loads.search((chrome.SITE / "index.html").read_text(encoding="utf-8"))
+
+
+def test_top_nav_groups_research_and_includes_mobile_drawer() -> None:
+    chrome = _module()
+    en_home = (chrome.SITE / "index.html").read_text(encoding="utf-8")
+    assert '<details class="nav-menu"><summary>Research' in en_home
+    assert '<details class="nav-drawer"><summary class="nav-toggle">' in en_home
+    for label in ("Results", "Exact STEP", "Evidence", "Progress"):
+        assert f">{label}</a>" in en_home
+
+    exact = (chrome.SITE / "exact-step.html").read_text(encoding="utf-8")
+    assert '<summary class="active">Research' in exact
+    assert 'class="active" aria-current="page" href="exact-step.html">Exact STEP</a>' in exact
+
+    es_home = (chrome.SITE / "es/index.html").read_text(encoding="utf-8")
+    assert '<details class="nav-menu"><summary>Investigación' in es_home
+    assert "<span>Menú</span></summary>" in es_home
+    for label in ("Resultados", "STEP exacto", "Evidencia", "Progreso"):
+        assert f">{label}</a>" in es_home
+
+
+def test_every_page_has_static_main_landmark_and_top_level_footer() -> None:
+    chrome = _module()
+    for path in chrome.PAGES:
+        text = (chrome.SITE / path).read_text(encoding="utf-8")
+        assert text.count('<main class="wrap" id="main" tabindex="-1">') == 1, path
+        assert text.count("</main>") == 1, path
+        assert text.index("</main>") < text.index("<!-- chrome:footer -->"), path
+        footer = re.search(r"<footer>.*?</footer>", text, re.S)
+        assert footer is not None, path
+        assert '<p class="foot-head">' in footer.group(0), path
+        assert "<h4" not in footer.group(0), path

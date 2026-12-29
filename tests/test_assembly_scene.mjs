@@ -674,4 +674,326 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   console.log("  ✓ Picking skips hidden and cut-away parts");
 }
 
-console.log("\nAll 10/10 Assembly Scene Graph & Placement tests passed successfully!");
+// --- Test 11: Lazy Time-Sliced Crease-Edge Generation & Cancellation ----------
+
+{
+  console.log("  Testing Lazy Time-Sliced Crease-Edge Generation & Cancellation...");
+
+  const waitForMacrotasks = async (cycles = 4) => {
+    for (let i = 0; i < cycles; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  };
+
+  // Use a cube geometry so EdgesGeometry(geom, 25) produces non-empty crease edges.
+  const makeBoxGeom = (size = 2) => new THREE.BoxGeometry(size, size, size);
+
+  // 1. GeometryPool.set does not eagerly build EdgesGeometry
+  const pool = new GeometryPool();
+  const boxGeom = makeBoxGeom(2);
+  pool.set("BoxPart", { geometry: boxGeom });
+  assert.equal(pool.get("BoxPart").edges, null, "GeometryPool.set initializes edges to null");
+  pool.dispose();
+
+  // 2. setEdges(false) before loadAssembly skips edge builds completely
+  {
+    const assembly = new AssemblyScene(null);
+    assembly.setEdges(false);
+
+    const geomA = makeBoxGeom(2);
+    const catalog = {
+      resolvePart: (partNumber) =>
+        partNumber === "PartA" ? { getGeometry: async () => ({ geometry: geomA }) } : null,
+    };
+    const doc = {
+      instances: [
+        { instance_name: "PartA.1", part_number: "PartA", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] },
+        { instance_name: "PartA.2", part_number: "PartA", placement_status: STATUS_PLACED, transform: [10, 0, 0, 1, 0, 0, 0] },
+      ],
+    };
+
+    await assembly.loadAssembly(doc, catalog, { autoFrame: false });
+    await waitForMacrotasks(4);
+
+    assert.equal(assembly.geometryPool.get("PartA").edges, null, "setEdges(false) skips edge builds");
+    for (const inst of assembly.instances.values()) {
+      assert.equal(
+        inst.children.some((c) => c.name.endsWith("__edges")),
+        false,
+        `No __edges child attached to ${inst.name} while edges disabled`,
+      );
+    }
+
+    // 3. setEdges(true) lazily populates shared __edges overlays across repeated instances
+    assembly.setEdges(true);
+    await waitForMacrotasks(4);
+
+    const poolEntry = assembly.geometryPool.get("PartA");
+    assert(poolEntry.edges instanceof THREE.EdgesGeometry, "setEdges(true) lazily builds EdgesGeometry");
+    assert(poolEntry.edges.attributes.position.count > 0, "EdgesGeometry has non-empty edge vertices");
+
+    const inst1 = assembly.getInstance("PartA.1");
+    const inst2 = assembly.getInstance("PartA.2");
+    const edges1 = inst1.children.find((c) => c.name === "PartA.1__edges");
+    const edges2 = inst2.children.find((c) => c.name === "PartA.2__edges");
+    assert(edges1 instanceof THREE.LineSegments, "PartA.1 has __edges LineSegments");
+    assert(edges2 instanceof THREE.LineSegments, "PartA.2 has __edges LineSegments");
+    assert.equal(edges1.visible, true, "PartA.1__edges is visible");
+    assert.equal(edges2.visible, true, "PartA.2__edges is visible");
+    assert.equal(edges1.geometry, poolEntry.edges, "PartA.1 shares pool EdgesGeometry");
+    assert.equal(edges2.geometry, poolEntry.edges, "PartA.2 shares pool EdgesGeometry");
+    assert.equal(edges1.geometry, edges2.geometry, "Repeated instances share the exact same EdgesGeometry");
+
+    // Verify dispose() disposes the lazily built EdgesGeometry
+    let edgesDisposed = 0;
+    const origEdgesDispose = poolEntry.edges.dispose.bind(poolEntry.edges);
+    poolEntry.edges.dispose = () => {
+      edgesDisposed += 1;
+      origEdgesDispose();
+    };
+    assembly.dispose();
+    assert.equal(edgesDisposed, 1, "dispose() disposes lazily built EdgesGeometry");
+  }
+
+  // 4. clear() cancels pending edge tasks before they run
+  {
+    const assembly = new AssemblyScene(null, { edgeSliceBudgetMs: 0 });
+    const geom1 = makeBoxGeom(1);
+    const geom2 = makeBoxGeom(2);
+    const catalog = {
+      resolvePart: (partNumber) => {
+        if (partNumber === "CancelPart1") return { getGeometry: async () => ({ geometry: geom1 }) };
+        if (partNumber === "CancelPart2") return { getGeometry: async () => ({ geometry: geom2 }) };
+        return null;
+      },
+    };
+    const doc = {
+      instances: [
+        { instance_name: "CancelPart1.1", part_number: "CancelPart1", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] },
+        { instance_name: "CancelPart2.1", part_number: "CancelPart2", placement_status: STATUS_PLACED, transform: [5, 0, 0, 1, 0, 0, 0] },
+      ],
+    };
+
+    await assembly.loadAssembly(doc, catalog, { autoFrame: false });
+    // Edges are queued on a macrotask timer and have not built yet
+    assert.equal(assembly.geometryPool.get("CancelPart1").edges, null, "Edges not built synchronously during loadAssembly");
+    assert.equal(assembly.geometryPool.get("CancelPart2").edges, null, "Edges not built synchronously during loadAssembly");
+
+    // Cancel immediately via clear()
+    assembly.clear();
+    await waitForMacrotasks(4);
+
+    assert.equal(assembly.geometryPool.get("CancelPart1").edges, null, "clear() cancelled pending edge build for CancelPart1");
+    assert.equal(assembly.geometryPool.get("CancelPart2").edges, null, "clear() cancelled pending edge build for CancelPart2");
+    assembly.dispose();
+  }
+
+  // 5. loadAssembly cooperatively yields to macrotasks when exceeding yieldBudgetMs
+  {
+    const assembly = new AssemblyScene(null);
+    assembly.setEdges(false);
+    const partCount = 6;
+    const catalog = {
+      resolvePart: (partNumber) => ({
+        getGeometry: async () => ({ geometry: makeBoxGeom(1) }),
+      }),
+    };
+    const doc = {
+      instances: Array.from({ length: partCount }, (_, i) => ({
+        instance_name: `YieldPart.${i + 1}`,
+        part_number: `YieldPart_${i + 1}`,
+        placement_status: STATUS_PLACED,
+        transform: [i * 3, 0, 0, 1, 0, 0, 0],
+      })),
+    };
+
+    let macrotaskRanDuringLoad = false;
+    setTimeout(() => {
+      macrotaskRanDuringLoad = true;
+    }, 0);
+
+    await assembly.loadAssembly(doc, catalog, { autoFrame: false, yieldBudgetMs: 0 });
+    assert.equal(macrotaskRanDuringLoad, true, "loadAssembly yielded to macrotask queue during load");
+    assembly.dispose();
+  }
+
+  console.log("  ✓ Lazy Time-Sliced Crease-Edge Generation & Cancellation verified");
+}
+
+// --- Test 12: Non-destructive Ghost Others & Safe Show All -------------------
+
+{
+  console.log("  Testing Ghost Others (non-destructive material swap) & safe setAllVisibility...");
+
+  const assembly = new AssemblyScene(null);
+  const sharedGeom = buildBufferGeometry([0, 0, 0, 4, 0, 0, 0, 4, 0], [0, 1, 2]);
+  const sharedMat = new THREE.MeshStandardMaterial({ color: 0x336699, opacity: 1.0, transparent: false });
+  assembly.registerGeometry("SharedPart", sharedGeom, null, null, sharedMat);
+
+  const inst1 = assembly.addInstance({
+    instance_name: "Shared.1",
+    part_number: "SharedPart",
+    placement_status: STATUS_PLACED,
+    transform: [0, 0, 0, 1, 0, 0, 0],
+  });
+  const inst2 = assembly.addInstance({
+    instance_name: "Shared.2",
+    part_number: "SharedPart",
+    placement_status: STATUS_PLACED,
+    transform: [10, 0, 0, 1, 0, 0, 0],
+  });
+  const inst3 = assembly.addInstance({
+    instance_name: "Shared.3",
+    part_number: "SharedPart",
+    placement_status: STATUS_IDENTITY,
+  });
+  const instUnres = assembly.addInstance({
+    instance_name: "Missing.1",
+    part_number: "NoSuchPart",
+    placement_status: STATUS_UNRESOLVED,
+  });
+  const instUndec = assembly.addInstance({
+    instance_name: "BadPose.1",
+    part_number: "SharedPart",
+    placement_status: STATUS_UNDECODABLE,
+  });
+
+  const mesh1 = inst1.getObjectByName("Shared.1__mesh");
+  const mesh2 = inst2.getObjectByName("Shared.2__mesh");
+  const mesh3 = inst3.getObjectByName("Shared.3__mesh");
+  assert.equal(mesh1.material, sharedMat);
+  assert.equal(mesh2.material, sharedMat);
+  assert.equal(mesh3.material, sharedMat);
+
+  // Ghost others keeping Shared.1 solid
+  assert.equal(assembly.ghostOthers("Shared.1", true), "Shared.1");
+  assert.equal(assembly.isGhostingActive(), true);
+  assert.equal(mesh1.material, sharedMat, "Selected instance keeps original solid material");
+  assert.equal(mesh2.material, assembly.ghostMaterial, "Other placed instance uses shared ghost material");
+  assert.equal(mesh3.material, assembly.ghostMaterial, "Other identity instance uses shared ghost material");
+  assert.equal(sharedMat.transparent, false, "Shared pool material MUST NOT be mutated in place");
+  assert.equal(sharedMat.opacity, 1.0, "Shared pool material opacity remains 1.0");
+  assert.equal(assembly.ghostMaterial.transparent, true);
+  assert.ok(assembly.ghostMaterial.opacity < 0.5, "Ghost material has low opacity");
+
+  // Wireframe sync while ghosted
+  assembly.setWireframe(true);
+  assert.equal(assembly.ghostMaterial.wireframe, true);
+  assert.equal(sharedMat.wireframe, true);
+  assembly.setWireframe(false);
+
+  // Toggle ghosting off restores original shared material references
+  assert.equal(assembly.ghostOthers("Shared.1", false), null);
+  assert.equal(assembly.isGhostingActive(), false);
+  assert.equal(mesh1.material, sharedMat);
+  assert.equal(mesh2.material, sharedMat, "mesh2 original material restored");
+  assert.equal(mesh3.material, sharedMat, "mesh3 original material restored");
+
+  // setAllVisibility(true) + clearIsolation() restores spatial parts and keeps unresolved/undecodable hidden
+  assembly.isolateInstance("Shared.1", true);
+  assert.equal(inst2.visible, false);
+  assembly.setAllVisibility(true);
+  assembly.clearIsolation();
+  assert.equal(inst1.visible, true);
+  assert.equal(inst2.visible, true);
+  assert.equal(inst3.visible, true);
+  assert.equal(instUnres.visible, false, "Unresolved instance stays hidden on setAllVisibility(true)");
+  assert.equal(instUndec.visible, false, "Undecodable instance stays hidden on setAllVisibility(true)");
+
+  assembly.dispose();
+  console.log("  ✓ Ghost Others (non-destructive) and safe setAllVisibility verified");
+}
+
+// --- Test 13: Stale worldBoundingSphere Reset on Empty Box & clear() ---------
+
+{
+  console.log("  Testing worldBoundingSphere reset on empty-box recompute and clear()...");
+
+  const assembly = new AssemblyScene(null);
+  assembly.setEdges(false);
+  const solidGeom = buildBufferGeometry([0, 0, 0, 10, 0, 0, 0, 10, 10], [0, 1, 2]);
+  const emptyGeom = buildBufferGeometry([], []);
+  const mockCatalog = {
+    resolvePart(partNumber) {
+      if (partNumber === "SolidPart") {
+        return { async getGeometry() { return { geometry: solidGeom }; } };
+      }
+      if (partNumber === "EmptyPart") {
+        return { async getGeometry() { return { geometry: emptyGeom }; } };
+      }
+      return null;
+    },
+  };
+
+  // 1. Load a valid assembly so worldBoundingSphere has non-zero center & radius
+  await assembly.loadAssembly(
+    {
+      instances: [
+        {
+          instance_name: "Solid.1",
+          part_number: "SolidPart",
+          placement_status: STATUS_PLACED,
+          transform: [100, 0, 0, 1, 0, 0, 0],
+        },
+      ],
+    },
+    mockCatalog,
+    { autoFrame: false }
+  );
+  const validSphere = assembly.computeBoundingSphere("world");
+  assert(validSphere.radius > 0, "Valid assembly has positive worldBoundingSphere radius");
+  assert(validSphere.center.x > 100, "Valid assembly has non-zero worldBoundingSphere center");
+
+  // 2. clear() immediately resets worldBoundingSphere to origin / radius 0
+  assembly.clear();
+  assertVector3Close(assembly.worldBoundingSphere.center, new THREE.Vector3(0, 0, 0), "clear() resets worldBoundingSphere center");
+  assertClose(assembly.worldBoundingSphere.radius, 0, "clear() resets worldBoundingSphere radius to 0");
+
+  // 3. Reload a valid assembly, then load a placed assembly whose geometry is empty
+  //    (placed.length > 0 but catiaBoundingBox.isEmpty() === true); sphere must not stay stale.
+  await assembly.loadAssembly(
+    {
+      instances: [
+        {
+          instance_name: "Solid.1",
+          part_number: "SolidPart",
+          placement_status: STATUS_PLACED,
+          transform: [100, 0, 0, 1, 0, 0, 0],
+        },
+      ],
+    },
+    mockCatalog,
+    { autoFrame: false }
+  );
+  await assembly.loadAssembly(
+    {
+      instances: [
+        {
+          instance_name: "Empty.1",
+          part_number: "EmptyPart",
+          placement_status: STATUS_PLACED,
+          transform: [0, 0, 0, 1, 0, 0, 0],
+        },
+      ],
+    },
+    mockCatalog,
+    { autoFrame: false }
+  );
+
+  assert.equal(assembly.getPlacedInstances().length, 1, "Empty-mesh instance is still placed");
+  assert.equal(assembly.computeBoundingBox("world").isEmpty(), true, "Empty-mesh assembly world box is empty");
+  const emptySphere = assembly.computeBoundingSphere("world");
+  assertVector3Close(emptySphere.center, new THREE.Vector3(0, 0, 0), "Empty-box recompute resets worldBoundingSphere center");
+  assertClose(emptySphere.radius, 0, "Empty-box recompute resets worldBoundingSphere radius to 0");
+
+  // 4. Even without clear(), _recomputeBoundsAndCentroid() resets a non-zero sphere when catiaBoundingBox is empty
+  assembly.worldBoundingSphere.set(new THREE.Vector3(50, 50, 50), 25);
+  const recomputedSphere = assembly.computeBoundingSphere("world");
+  assertVector3Close(recomputedSphere.center, new THREE.Vector3(0, 0, 0), "Recompute without clear() resets center");
+  assertClose(recomputedSphere.radius, 0, "Recompute without clear() resets radius to 0");
+  assembly.dispose();
+
+  console.log("  ✓ Stale worldBoundingSphere reset verified");
+}
+
+console.log("\nAll 13/13 Assembly Scene Graph & Placement tests passed successfully!");

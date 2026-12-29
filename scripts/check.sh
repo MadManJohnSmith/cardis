@@ -30,8 +30,8 @@ fi
 echo "check: PY=$PY RUFF=$RUFF"
 echo "check: ruff check ."
 "$RUFF" check .
-echo "check: pytest -q"
-"$PY" -m pytest -q
+echo "check: pytest -n auto -q"
+"$PY" -m pytest -n auto -q
 # Evidence checks (N-934, #950): scripts/triage/checks.toml lists every
 # committed CSV checker and every scripts/triage builder that takes --check,
 # with its probe result; this runs the corpus-free green entries in parallel.
@@ -64,8 +64,10 @@ echo "check: cargo build (wasm32-unknown-unknown)"
 cargo build --locked --target wasm32-unknown-unknown
 echo "check: cargo fmt --check (port)"
 cargo fmt --check
-echo "check: cargo clippy -D warnings (port)"
-cargo clippy --locked -- -D warnings
+echo "check: cargo clippy -D warnings (port, native all-targets)"
+cargo clippy --locked --all-targets -- -D warnings
+echo "check: cargo clippy -D warnings (port, wasm32-unknown-unknown all-targets)"
+cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
 echo "check: cargo test (port)"
 cargo test --locked
 # V4 (ticket #43, spec §7 step 6): the shipped-artifact steps mirror
@@ -86,6 +88,14 @@ if ! command -v wasm-pack >/dev/null 2>&1; then
 fi
 echo "check: wasm-pack build --target web --release (check dir)"
 wasm-pack build --target web --release --out-dir target/wasm-pack-check
+WASM_MAX_BYTES=1050000
+WASM_BYTES=$(wc -c < target/wasm-pack-check/port_bg.wasm)
+echo "check: port_bg.wasm size (${WASM_BYTES} bytes <= ${WASM_MAX_BYTES} ceiling)"
+if [ "$WASM_BYTES" -gt "$WASM_MAX_BYTES" ]; then
+  echo "check: FAIL — port_bg.wasm is ${WASM_BYTES} bytes (ceiling ${WASM_MAX_BYTES})." >&2
+  echo "        Verify [profile.release] in port/Cargo.toml (opt-level, lto, strip)." >&2
+  exit 1
+fi
 echo "check: wasm-pack test --node (the shipped artifact runs)"
 wasm-pack test --node
 # V4 review F1 (ticket #43, 2026-11-14): the two committed pkg copies
@@ -96,10 +106,13 @@ echo "check: pkg sync (port/pkg vs site/viewer/pkg)"
 cd "$ROOT"
 diff -q -r port/pkg site/viewer/pkg || {
   echo "check: FAIL — port/pkg and site/viewer/pkg have diverged." >&2
-  echo "        Rebuild with wasm-pack and refresh BOTH copies together," >&2
-  echo "        or neither." >&2
+  echo "        Rebuild with scripts/rebuild_wasm.sh to refresh BOTH copies together." >&2
   exit 1
 }
+echo "check: WASM freshness (source digest, pkg sync, JS/TS bindings)"
+"$PY" scripts/check_wasm_freshness.py --check-dir port/target/wasm-pack-check
+echo "check: synthetic Python / Native Rust / WASM geometry parity"
+GEOMETRY_PARITY_REQUIRE=1 "$PY" -m pytest -v tests/test_geometry_parity.py
 
 # Phase 6 retro (candidate 1): wire Node.js frontend tests.
 if command -v node >/dev/null 2>&1; then
