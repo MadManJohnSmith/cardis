@@ -1113,7 +1113,7 @@ def _fitted_curve(edge: Edge, start: Point3, end: Point3) -> dict:
     span = t_last - t_first
     delta_start = tuple(s - p for s, p in zip(start, nodes[0][1]))
     delta_end = tuple(e - p for e, p in zip(end, nodes[-1][1]))
-    if any(delta_start) or any(delta_end):
+    if (any(delta_start) or any(delta_end)) and abs(span) > 0.0:
         slope = tuple((b - a) / span for a, b in zip(delta_start, delta_end))
         nodes = [
             (
@@ -1243,14 +1243,18 @@ def _project_corner(
 ) -> Point3:
     """Project ``seed`` onto the exact intersection of ``surfaces`` under ADR-0007.
 
-    Enforces the fixed ``2e-3`` mm displacement budget and the fit-aware
-    residual gate from :mod:`catpart.brep.exact_solid`, failing closed with a
+    Enforces the fixed ``2e-3`` mm displacement budget from
+    :mod:`catpart.brep.exact_solid` and a residual gate floored at
+    ``RULE_3_MM`` (``1e-3`` mm) because decoded store surfaces carry
+    ``max_mm = 0.0`` rather than a measured mesh-fit envelope while CATIA
+    B-rep faces may legitimately disagree by up to ``RULE_3_MM`` (e.g. a
+    ``1e-4`` mm face mismatch 100 mm from the origin).  Fails closed with a
     named ``corner-refit-*`` refusal when a corner cannot be reconciled.
     """
     if not surfaces:
         return seed
     shift_limit = exact_solid._corner_shift_limit(seed)
-    residual_limit = exact_solid._corner_residual_limit(surfaces, seed)
+    residual_limit = max(exact_solid._corner_residual_limit(surfaces, seed), RULE_3_MM)
     solved = exact_solid._solve_tangent_corner(
         exact_solid._solve_corner(surfaces, seed, vertex),
         surfaces,

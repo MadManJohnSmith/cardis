@@ -630,10 +630,16 @@ def test_project_corner_enforces_adr0007_shift_and_residual_gates() -> None:
     with pytest.raises(ss.Unread, match="corner-refit-shift-exceeded"):
         ss._project_corner((p_x, p_y, p_z), (0.003, 0.0, 0.0), 1)
 
-    # Inconsistent parallel planes 0.002 mm apart -> refused with corner-refit-residual-exceeded.
-    p_z_hi = ss._face_surface(ss._plane(plane((0, 0, 0.002), (1, 0, 0), (0, 1, 0))), True)
+    # 1e-4 mm face mismatch 100 mm from the origin (within RULE_3_MM) -> accepted, not refused.
+    p_x_100 = ss._face_surface(ss._plane(plane((100, 0, 0), (0, 1, 0), (0, 0, 1))), True)
+    p_z_mismatch = ss._face_surface(ss._plane(plane((100, 0, 1e-4), (1, 0, 0), (0, 1, 0))), True)
+    reconciled = ss._project_corner((p_x_100, p_y, p_z, p_z_mismatch), (100.0, 0.0, 0.0), 1)
+    assert reconciled == pytest.approx((100.0, 0.0, 0.0), abs=1e-4)
+
+    # Inconsistent parallel planes 0.003 mm apart (min residual 1.5e-3 > RULE_3_MM) -> refused.
+    p_z_hi = ss._face_surface(ss._plane(plane((0, 0, 0.003), (1, 0, 0), (0, 1, 0))), True)
     with pytest.raises(ss.Unread, match="corner-refit-residual-exceeded"):
-        ss._project_corner((p_x, p_y, p_z, p_z_hi), (0.0, 0.0, 0.001), 1)
+        ss._project_corner((p_x, p_y, p_z, p_z_hi), (0.0, 0.0, 0.0015), 1)
 
 
 def test_degenerate_fillet_edge_corners_tangent_and_singular() -> None:
