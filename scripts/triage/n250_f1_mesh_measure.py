@@ -258,8 +258,8 @@ def build(corpus_root: Path) -> list[dict[str, str]]:
                                     worst = distance
                                     worst_point = point
                 stats = mesh.mesh_stats(mesh_body.triangles)
-                volume = e5_planar._signed_volume(
-                    mesh_body.vertices, list(mesh_body.triangles)
+                volume = mesh.signed_volume(
+                    mesh_body.vertices, list(mesh_body.triangles), precise=True
                 )
                 bbox_min = tuple(
                     min(vertex[i] for vertex in mesh_body.vertices) for i in range(3)

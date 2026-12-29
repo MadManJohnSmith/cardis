@@ -337,8 +337,9 @@ def scan_facets(
             continue
         records.append(rec)
         consumed.add(o)
-        following = [h for h in hdrs if h >= rec.end]
-        i = hdrs.index(following[0]) if following else len(hdrs)
+        i += 1
+        while i < len(hdrs) and hdrs[i] < rec.end:
+            i += 1
     skipped: dict[int, int] = {}
     for rec in records:
         if rec.marker not in EXPORTED_MARKERS:
