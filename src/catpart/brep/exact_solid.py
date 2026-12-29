@@ -4,10 +4,8 @@ This module is the topology half of the exact-STEP pipeline (ticket
 ``cp-06``): it turns a decoded triangle soup plus per-face analytic
 surfaces into a kernel-checkable B-Rep.  It is deliberately independent
 from :mod:`catpart.brep.step_export` (which keeps the legacy facet/exact
-modes) and from the shared contract module ``exact_types``: the four
-contract records are imported when that module exists and otherwise the
-identical frozen dataclasses are declared here, so this ticket can land
-in parallel with ``cp-00``.
+modes) and imports the shared contract records directly from
+:mod:`catpart.brep.exact_types`.
 
 The pipeline is:
 
@@ -61,77 +59,21 @@ import dataclasses
 import hashlib
 import math
 from collections import defaultdict
-from typing import Any, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from typing import Any
 
-try:  # pragma: no cover - exercised by the merged tree, not in isolation
-    from catpart.brep.exact_types import (  # type: ignore[import-not-found]
-        ALLOWED_ENTITIES,
-        ExactStepExport,
-        FaceGroup,
-        FaceSurface,
-    )
-except ImportError:  # pragma: no cover - the fallback is the isolated path
-    ALLOWED_ENTITIES = frozenset(
-        {
-            "PLANE",
-            "CYLINDRICAL_SURFACE",
-            "CONICAL_SURFACE",
-            "SPHERICAL_SURFACE",
-            "TOROIDAL_SURFACE",
-            "SURFACE_OF_REVOLUTION",
-            "B_SPLINE_SURFACE_WITH_KNOTS",
-        }
-    )
-
-    @dataclasses.dataclass(frozen=True)
-    class FaceGroup:
-        """One decoded CATIA face; contract ``exact_types.FaceGroup``."""
-
-        face_id: int
-        component_id: int
-        triangles: tuple[tuple[int, int, int], ...]
-        provenance: str
-        stored_normal: tuple[float, float, float] | None = None
-        source_marker: int | None = None
-        source_offset: int | None = None
-        rgb: tuple[int, int, int] | None = None
-
-    @dataclasses.dataclass(frozen=True)
-    class FaceSurface:
-        """One analytic surface; contract ``exact_types.FaceSurface``."""
-
-        entity: str
-        params: Mapping[str, Any]
-        same_sense: bool
-        provenance: str
-        rms_mm: float
-        max_mm: float
-        curve_confirmed: bool = False
-
-    @dataclasses.dataclass(frozen=True)
-    class ExactStepExport:
-        """Emitter result; contract ``exact_types.ExactStepExport``."""
-
-        step_text: str
-        faces: tuple[FaceSurface, ...] = ()
-        shell_count: int = 0
-        chord_vol_tol_rel: float = 1e-6
-        refusal: str | None = None
-        metadata: dict[str, Any] = dataclasses.field(default_factory=dict)
-
-
-try:  # pragma: no cover - the merged tree always carries dyn-10
-    from catpart.brep.quadric_intersections import (
-        intersect_analytic_pair as _intersect_analytic_pair,
-        signed_distance as _quadric_signed_distance,
-        solve_corner_svd as _solve_corner_svd,
-        unit_gradient as _quadric_unit_gradient,
-    )
-except ImportError:  # pragma: no cover - isolated exact-types fallback path
-    _intersect_analytic_pair = None
-    _quadric_signed_distance = None
-    _quadric_unit_gradient = None
-    _solve_corner_svd = None
+from catpart.brep.exact_types import (
+    ALLOWED_ENTITIES,
+    ExactStepExport,
+    FaceGroup,
+    FaceSurface,
+)
+from catpart.brep.quadric_intersections import (
+    intersect_analytic_pair as _intersect_analytic_pair,
+    signed_distance as _quadric_signed_distance,
+    solve_corner_svd as _solve_corner_svd,
+    unit_gradient as _quadric_unit_gradient,
+)
 
 from catpart.brep.revolution import (
     meridian_coordinates as _meridian_coordinates,
@@ -140,11 +82,19 @@ from catpart.brep.revolution import (
     surface_signed_distance_gradient as _revolution_distance_gradient,
 )
 from catpart.brep.spline_geometry import (
+    basis,
     expand_knots,
+    find_span,
     surface_derivatives as _spline_surface_derivatives,
     surface_evaluate as _spline_surface_evaluate,
     surface_nearest as _spline_surface_nearest,
     surface_normal as _bspline_normal,
+)
+from catpart.brep.step_entities import (
+    _Writer,
+    _real,
+    _ref_direction,
+    _step_string,
 )
 
 
@@ -349,34 +299,6 @@ def _unit(vector: Sequence[float]) -> Point | None:
 
 def _point(vertex: Sequence[float]) -> Point:
     return (float(vertex[0]), float(vertex[1]), float(vertex[2]))
-
-
-def _real(value: float, digits: int = 15) -> str:
-    """A deterministic STEP real (no ``-0`` and always a decimal point)."""
-    if value == 0.0:
-        return "0."
-    text = f"{value:.{digits}g}"
-    mantissa, separator, exponent = text.partition("e")
-    if "." not in mantissa:
-        mantissa += "."
-    if separator:
-        return f"{mantissa}E{int(exponent)}"
-    return mantissa
-
-
-def _step_string(value: str) -> str:
-    return value.replace("'", "''")
-
-
-def _ref_direction(normal: Point) -> Point:
-    """A deterministic placement X axis perpendicular to ``normal``."""
-    axes: tuple[Point, ...] = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
-    candidate = min(
-        axes,
-        key=lambda axis: (abs(_dot(normal, axis)), axis),
-    )
-    reference = _unit(_cross(candidate, normal))
-    return reference if reference is not None else (1.0, 0.0, 0.0)
 
 
 def _solve_3x3(rows: Sequence[Sequence[float]], rhs: Sequence[float]) -> Point | None:
@@ -663,45 +585,6 @@ def _torus_equation(
     return origin, axis, major, minor
 
 
-def _cone_distance_gradient(
-    origin: Point,
-    axis: Point,
-    radius: float,
-    semi_angle: float,
-    point: Point,
-) -> tuple[float, Point]:
-    """Signed distance and unit gradient of one cone, apex included.
-
-    Mirrors :mod:`catpart.brep.quadric_intersections` exactly: the
-    perpendicular residual is used on the positive nappe and the radial
-    distance from the apex beyond it, so the corner refit sees the same
-    scalar field as its truncated-SVD solver.
-    """
-    cosine = math.cos(semi_angle)
-    sine = math.sin(semi_angle)
-    delta = _sub(point, origin)
-    axial = _dot(delta, axis)
-    radial = _radial_vector(point, origin, axis)
-    rho = _norm(radial)
-    signed_line = (rho - radius) * cosine - axial * sine
-    projection = (rho - radius) * sine + axial * cosine
-    apex_projection = -radius / sine
-    if projection >= apex_projection - 1e-12 and rho > 1.0e-12:
-        gradient = _unit(
-            _sub(_scale(radial, cosine / rho), _scale(axis, sine))
-        )
-        if gradient is not None:
-            return signed_line, gradient
-    apex = _sub(origin, _scale(axis, radius / math.tan(semi_angle)))
-    away = _norm(_sub(point, apex))
-    gradient = _unit(_sub(point, apex))
-    if gradient is None:
-        gradient = axis
-    if signed_line == 0.0:
-        return away, gradient
-    return math.copysign(away, signed_line), gradient
-
-
 def _radial_vector(
     point: Sequence[float], origin: Sequence[float], axis: Sequence[float]
 ) -> Point:
@@ -790,32 +673,16 @@ def _signed_distance_gradient(
     }:
         if surface.entity == "TOROIDAL_SURFACE":
             _torus_equation(surface)
-        if _quadric_signed_distance is not None:
-            try:
-                return (
-                    _quadric_signed_distance(surface, point),
-                    _quadric_unit_gradient(surface, point),
-                )
-            except (TypeError, ValueError, ZeroDivisionError) as exc:
-                raise ExactSolidError(
-                    "unsupported-surface",
-                    f"face surface {surface.entity!r} cannot be evaluated: {exc}",
-                ) from exc
-        if surface.entity == "SPHERICAL_SURFACE":
-            center, radius = _sphere_equation(surface)
-            radial = _sub(point, center)
-            length = _norm(radial)
-            gradient = _unit(radial)
-            if gradient is None:
-                raise ExactSolidError(
-                    "sphere-pole-degenerate",
-                    "sphere signed distance is undefined at its center",
-                )
-            return length - radius, gradient
-        origin, axis, radius, semi_angle = _cone_equation(surface)
-        return _cone_distance_gradient(
-            origin, axis, radius, semi_angle, point
-        )
+        try:
+            return (
+                _quadric_signed_distance(surface, point),
+                _quadric_unit_gradient(surface, point),
+            )
+        except (TypeError, ValueError, ZeroDivisionError) as exc:
+            raise ExactSolidError(
+                "unsupported-surface",
+                f"face surface {surface.entity!r} cannot be evaluated: {exc}",
+            ) from exc
     raise ExactSolidError(
         "unsupported-surface",
         f"{surface.entity!r}: the exact emitter supports PLANE, "
@@ -1042,10 +909,6 @@ def _solve_corner(
     except ExactSolidError:
         return _CornerSolve(seed, math.inf, math.inf, 0.0, 0, "non-finite")
     seed_residual = max((abs(value) for value in seed_values), default=0.0)
-    if _solve_corner_svd is None:  # pragma: no cover - merged tree only
-        return _CornerSolve(
-            seed, seed_residual, seed_residual, 0.0, 0, "degenerate"
-        )
     try:
         candidate = _solve_corner_svd(
             surfaces,
@@ -1303,6 +1166,11 @@ def _project_to_intersection_legacy(
     return current
 
 
+#: Sine of the angle between surface gradients below which a pair is treated
+#: as near-tangent for step-oscillation guarding in ``_project_to_intersection``.
+_TANGENT_GRADIENT_SIN = 1e-2
+
+
 def _project_to_intersection(
     point: Sequence[float],
     surface_a: FaceSurface,
@@ -1328,11 +1196,19 @@ def _project_to_intersection(
     search ends when three steps in a row each take off less than a tenth of a
     residual that is already ten times under :data:`SPLINE_SURFACE_TOLERANCE_MM`.
     A wider ``tolerance_mm`` does not end it sooner: a slow search can still be
-    on its way to a real crossing.
+    on its way to a real crossing.  When the two surface gradients are nearly
+    parallel (``sin(angle) < _TANGENT_GRADIENT_SIN``), consecutive direction
+    reversals are damped by halving the previous step norm and capped so a
+    tangent edge cannot oscillate for the full 80-iteration budget before
+    returning or falling back to :func:`_project_to_intersection_legacy`.
     """
     settled = 0.1 * min(tolerance_mm, SPLINE_SURFACE_TOLERANCE_MM)
     current = _point(seed if seed is not None else point)
     slow, last = 0, math.inf
+    tangent_stall = 0
+    prev_step: Point | None = None
+    prev_step_norm = 0.0
+    oscillations = 0
     for _ in range(80):
         try:
             residual, gradient_a, gradient_b, value_a, value_b = (
@@ -1353,7 +1229,34 @@ def _project_to_intersection(
             return current
         if slow >= 12 and residual > tolerance_mm:
             break
+        norm_a = _norm(gradient_a)
+        norm_b = _norm(gradient_b)
+        near_parallel = (
+            norm_a > 0.0
+            and norm_b > 0.0
+            and _norm(_cross(gradient_a, gradient_b))
+            < _TANGENT_GRADIENT_SIN * norm_a * norm_b
+        )
+        tangent_stall = (
+            tangent_stall + 1
+            if near_parallel and residual > 0.98 * last
+            else 0
+        )
+        if near_parallel and (
+            oscillations >= 4
+            or (oscillations >= 3 and residual > 0.9 * last)
+            or tangent_stall >= 6
+        ):
+            break
         last = residual
+        step_cap = trust_radius_mm
+        if near_parallel and oscillations > 0 and prev_step_norm > 0.0:
+            oscillation_cap = 0.5 * prev_step_norm
+            step_cap = (
+                oscillation_cap
+                if step_cap is None
+                else min(step_cap, oscillation_cap)
+            )
         values = [value_a, value_b]
         rows = [gradient_a, gradient_b]
         damping = 1e-15
@@ -1377,8 +1280,8 @@ def _project_to_intersection(
                 -(gradient_a[2] * multiplier[0] + gradient_b[2] * multiplier[1]),
             )
             length = _norm(candidate)
-            if trust_radius_mm is not None and length > trust_radius_mm:
-                candidate = _scale(candidate, trust_radius_mm / length)
+            if step_cap is not None and length > step_cap:
+                candidate = _scale(candidate, step_cap / length)
             trial = _add(current, candidate)
             if not all(math.isfinite(component) for component in trial):
                 break
@@ -1404,8 +1307,8 @@ def _project_to_intersection(
                     -(gradient_a[2] * multiplier[0] + gradient_b[2] * multiplier[1]),
                 )
                 length = _norm(candidate)
-                if trust_radius_mm is not None and length > trust_radius_mm:
-                    candidate = _scale(candidate, trust_radius_mm / length)
+                if step_cap is not None and length > step_cap:
+                    candidate = _scale(candidate, step_cap / length)
                 trial = _add(current, candidate)
                 if not all(math.isfinite(component) for component in trial):
                     continue
@@ -1419,8 +1322,20 @@ def _project_to_intersection(
                     break
         if not accepted:
             break
-        if _norm(step) <= 1e-15:
+        step_norm = _norm(step)
+        if step_norm <= 1e-15:
             break
+        if (
+            near_parallel
+            and prev_step is not None
+            and prev_step_norm > 0.0
+            and _dot(step, prev_step) < -0.5 * step_norm * prev_step_norm
+        ):
+            oscillations += 1
+        else:
+            oscillations = 0
+        prev_step = step
+        prev_step_norm = step_norm
     value_a, _ = _signed_distance_gradient(surface_a, current)
     value_b, _ = _signed_distance_gradient(surface_b, current)
     if not (
@@ -1464,50 +1379,6 @@ def _chord_parameters(points: Sequence[Point]) -> list[float]:
             "edge chain has zero or non-finite chord length",
         )
     return [value / total for value in parameters]
-
-
-def _find_span(
-    control_count: int, degree: int, parameter: float, knots: Sequence[float]
-) -> int:
-    last = control_count - 1
-    if parameter >= knots[last + 1]:
-        return last
-    if parameter <= knots[degree]:
-        return degree
-    low = degree
-    high = last + 1
-    middle = (low + high) // 2
-    while parameter < knots[middle] or parameter >= knots[middle + 1]:
-        if parameter < knots[middle]:
-            high = middle
-        else:
-            low = middle
-        middle = (low + high) // 2
-    return middle
-
-
-def _basis_functions(
-    span: int, parameter: float, degree: int, knots: Sequence[float]
-) -> list[float]:
-    """The ``degree + 1`` nonzero B-spline basis values at ``parameter``."""
-    values = [0.0] * (degree + 1)
-    left = [0.0] * (degree + 1)
-    right = [0.0] * (degree + 1)
-    values[0] = 1.0
-    for order in range(1, degree + 1):
-        left[order] = parameter - knots[span + 1 - order]
-        right[order] = knots[span + order] - parameter
-        saved = 0.0
-        for index in range(order):
-            denominator = right[index + 1] + left[order - index]
-            if denominator == 0.0:
-                temporary = 0.0
-            else:
-                temporary = values[index] / denominator
-            values[index] = saved + right[index + 1] * temporary
-            saved = left[order - index] * temporary
-        values[order] = saved
-    return values
 
 
 def _spline_knots(parameters: Sequence[float], degree: int) -> list[float]:
@@ -1574,12 +1445,12 @@ def _interpolate_spline(
     knots = _spline_knots(parameters, degree)
     rows: list[dict[int, float]] = []
     for index, parameter in enumerate(parameters):
-        span = _find_span(count, degree, parameter, knots)
-        basis = _basis_functions(span, parameter, degree, knots)
+        span = find_span(count, degree, parameter, knots)
+        start, values = basis(span, parameter, degree, knots)
         row: dict[int, float] = {}
-        for offset, value in enumerate(basis):
+        for offset, value in enumerate(values):
             if value != 0.0:
-                row[span - degree + offset] = value
+                row[start + offset] = value
         rows.append(row)
     solution = _solve_banded(
         rows,
@@ -1602,13 +1473,13 @@ def _evaluate_spline(
     knots: Sequence[float],
     parameter: float,
 ) -> Point:
-    span = _find_span(len(control_points), degree, parameter, knots)
-    basis = _basis_functions(span, parameter, degree, knots)
+    span = find_span(len(control_points), degree, parameter, knots)
+    start, values = basis(span, parameter, degree, knots)
     point = (0.0, 0.0, 0.0)
-    for offset, value in enumerate(basis):
+    for offset, value in enumerate(values):
         if value == 0.0:
             continue
-        control = control_points[span - degree + offset]
+        control = control_points[start + offset]
         point = _add(point, _scale(control, value))
     return point
 
@@ -1899,13 +1770,13 @@ def _least_squares_spline(
     rows: list[dict[int, float]] = [{} for _ in range(poles)]
     rhs = [[0.0] * poles for _ in range(3)]
     for point, parameter in zip(points, parameters):
-        span = _find_span(poles, degree, parameter, knots)
-        basis = _basis_functions(span, parameter, degree, knots)
-        indices = [span - degree + offset for offset in range(degree + 1)]
-        for left, value_left in zip(indices, basis):
+        span = find_span(poles, degree, parameter, knots)
+        start, values = basis(span, parameter, degree, knots)
+        indices = [start + offset for offset in range(degree + 1)]
+        for left, value_left in zip(indices, values):
             if value_left == 0.0:
                 continue
-            for right, value_right in zip(indices, basis):
+            for right, value_right in zip(indices, values):
                 if value_right == 0.0:
                     continue
                 rows[left][right] = (
@@ -3140,8 +3011,6 @@ def _periodic_analytic_edge(
     fit-aware projected B-spline fallback, never approximated by an
     unrelated analytic curve.
     """
-    if _intersect_analytic_pair is None:  # pragma: no cover - merged tree
-        return None
     if not (
         {"SPHERICAL_SURFACE", "TOROIDAL_SURFACE"}
         & {surface_a.entity, surface_b.entity}
@@ -3358,11 +3227,11 @@ def _parameter_lines(params: dict, point: Point) -> Iterator[dict]:
         for end in (knots[degree], knots[-degree - 1]):
             if abs(value - end) <= 1e-5 * (knots[-degree - 1] - knots[degree]):
                 value = end
-        span = _find_span(len(rows), degree, value, knots)
-        basis = _basis_functions(span, value, degree, knots)
-        used = range(span - degree, span + 1)
+        span = find_span(len(rows), degree, value, knots)
+        start, values = basis(span, value, degree, knots)
+        used = range(start, span + 1)
         line_weights = [
-            sum(part * row_weights[row][column] for part, row in zip(basis, used))
+            sum(part * row_weights[row][column] for part, row in zip(values, used))
             for column in range(len(rows[0]))
         ]
         plain = max(line_weights) - min(line_weights) <= 1e-12 * max(line_weights)
@@ -3374,7 +3243,7 @@ def _parameter_lines(params: dict, point: Point) -> Iterator[dict]:
                 tuple(
                     sum(
                         part * row_weights[row][column] * rows[row][column][axis]
-                        for part, row in zip(basis, used)
+                        for part, row in zip(values, used)
                     )
                     / line_weights[column]
                     for axis in range(3)
@@ -3427,7 +3296,7 @@ def _insert_knot(
     control: list[Point], degree: int, knots: list[float], value: float
 ) -> tuple[list[Point], list[float]]:
     """Boehm knot insertion: one more knot, the same curve."""
-    span = _find_span(len(control), degree, value, knots)
+    span = find_span(len(control), degree, value, knots)
     points = control[: span - degree + 1]
     for index in range(span - degree + 1, span + 1):
         width = knots[index + degree] - knots[index]
@@ -4749,20 +4618,19 @@ def extract_closed_components(
                 ExcludedComponent(component_id, reason, detail, len(indices))
             )
             continue
-        group_indices = sorted({records[index].group for index in indices})
+        triangles_by_group: dict[int, list[Triangle]] = defaultdict(list)
+        for index in indices:
+            record = records[index]
+            triangles_by_group[record.group].append(record.corners)
         faces: list[ShellFaceGroup] = []
-        for group_index in group_indices:
+        for group_index in sorted(triangles_by_group):
             group = groups[group_index]
             faces.append(
                 ShellFaceGroup(
                     group=group_index,
                     face_id=int(group.face_id),
                     provenance=str(group.provenance),
-                    triangles=tuple(
-                        records[index].corners
-                        for index in indices
-                        if records[index].group == group_index
-                    ),
+                    triangles=tuple(triangles_by_group[group_index]),
                     stored_normal=(
                         tuple(group.stored_normal) if group.stored_normal else None
                     ),
@@ -5235,14 +5103,6 @@ def _axisymmetric_loops(
         )
         area += theta_a * heights[next_position] - theta_b * heights[position]
     return winding, area / 2.0
-
-
-def _cylinder_loops(
-    points: Mapping[int, Point], loop: Sequence[int], surface: FaceSurface
-) -> tuple[float, float]:
-    """Return ``(winding, unwrapped_theta_h_area)`` for one cylinder loop."""
-    origin, axis, _ = _cylinder_equation(surface)
-    return _axisymmetric_loops(points, loop, origin, axis)
 
 
 def _classify_axisymmetric_loops(
@@ -6238,22 +6098,6 @@ def build_shell_topology(
 # ---------------------------------------------------------------------------
 # STEP writer
 # ---------------------------------------------------------------------------
-
-
-class _Writer:
-    """Deterministic instance numbering in emission order."""
-
-    def __init__(self) -> None:
-        self.lines: list[str] = []
-        self.counts: dict[str, int] = defaultdict(int)
-        self._next = 1
-
-    def add(self, entity_type: str, body: str) -> str:
-        reference = f"#{self._next}"
-        self._next += 1
-        self.lines.append(f"{reference}={body};")
-        self.counts[entity_type] += 1
-        return reference
 
 
 def _emit_point(writer: _Writer, position: Point) -> str:
@@ -7681,7 +7525,6 @@ def _split_nonplanar_plane_faces(
 def _render_data(
     solids: Sequence[SolidComponent],
     vertices: Sequence[Sequence[float]],
-    face_groups: Sequence[FaceGroup],
     surfaces: Any,
     *,
     length_unit: str,
@@ -8018,7 +7861,6 @@ def render_exact_solid_step(
             return _render_data(
                 extraction.solids,
                 vertices,
-                face_groups,
                 surfaces,
                 length_unit=_UNIT_MM,
                 uncertainty_mm=uncertainty_mm,
