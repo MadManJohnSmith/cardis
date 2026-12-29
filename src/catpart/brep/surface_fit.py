@@ -66,6 +66,7 @@ import dataclasses
 import math
 from operator import mul
 
+from catpart.geometry.mesh import DisjointSet
 from catpart.geometry.surface import evaluate as _evaluate_surface
 from catpart.brep.fit_linalg import (
     bbox_diagonal as _bbox_diagonal,
@@ -4226,20 +4227,7 @@ BSPLINE_UNFOLD_MAX_TILT_COS = math.cos(math.radians(45.0))
 
 def _group_component_count(refs: list[tuple[object, ...]]) -> int:
     """Number of edge-connected triangle components in one face group."""
-    parent = list(range(len(refs)))
-
-    def find(index: int) -> int:
-        while parent[index] != index:
-            parent[index] = parent[parent[index]]
-            index = parent[index]
-        return index
-
-    def union(left: int, right: int) -> None:
-        root_left = find(left)
-        root_right = find(right)
-        if root_left != root_right:
-            parent[root_right] = root_left
-
+    disjoint = DisjointSet(len(refs))
     owners: dict[tuple[object, object], int] = {}
     for index, triangle_refs in enumerate(refs):
         for edge in _triangle_edges(triangle_refs):
@@ -4247,8 +4235,8 @@ def _group_component_count(refs: list[tuple[object, ...]]) -> int:
             if previous is None:
                 owners[edge] = index
             else:
-                union(previous, index)
-    return len({find(index) for index in range(len(refs))})
+                disjoint.union(previous, index)
+    return len({disjoint.find(index) for index in range(len(refs))})
 
 
 def _bspline_patch_params(
@@ -5511,20 +5499,7 @@ def _split_components(
     for index, triangle_refs in enumerate(refs):
         for edge in _triangle_edges(triangle_refs):
             edge_owners.setdefault(edge, []).append(index)
-    parent = list(range(len(triangles)))
-
-    def find(index: int) -> int:
-        while parent[index] != index:
-            parent[index] = parent[parent[index]]
-            index = parent[index]
-        return index
-
-    def union(left: int, right: int) -> None:
-        root_left = find(left)
-        root_right = find(right)
-        if root_left != root_right:
-            parent[root_right] = root_left
-
+    disjoint = DisjointSet(len(triangles))
     sharp = False
     for owners in edge_owners.values():
         if len(owners) < 2:
@@ -5535,19 +5510,19 @@ def _split_components(
                 normal_left = normals[left]
                 normal_right = normals[right]
                 if normal_left is None or normal_right is None:
-                    union(left, right)
+                    disjoint.union(left, right)
                     continue
                 cosine = min(1.0, max(-1.0, _dot(normal_left, normal_right)))
                 angle = math.acos(cosine)
                 if angle <= split_radians:
-                    union(left, right)
+                    disjoint.union(left, right)
                 else:
                     sharp = True
     if not sharp:
         return None
     components: dict[int, list[int]] = {}
     for index in range(len(triangles)):
-        components.setdefault(find(index), []).append(index)
+        components.setdefault(disjoint.find(index), []).append(index)
     if len(components) < 2:
         return None
     return [sorted(component) for component in components.values()]
