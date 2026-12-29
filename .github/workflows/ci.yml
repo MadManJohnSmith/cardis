@@ -48,8 +48,10 @@ jobs:
     name: lint (ruff)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
           cache: pip
@@ -64,8 +66,10 @@ jobs:
     name: tests (pytest, synthetic fixtures)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
           cache: pip
@@ -74,7 +78,7 @@ jobs:
       - name: Cache cargo (registry, git deps, target dir)
         # Job-scoped key avoids write contention with the port job while
         # still seeding from cargo-<os>- when cold.
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -96,8 +100,10 @@ jobs:
     name: evidence (committed checks, no corpus)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
           cache: pip
@@ -110,8 +116,10 @@ jobs:
     name: binary guard (no CATIA binaries staged)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
           cache: pip
@@ -129,11 +137,13 @@ jobs:
     name: "port (cargo: build native + wasm32, fmt, clippy, test; wasm-pack web + node tests)"
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Cache cargo (registry, git deps, target dir)
         # Spec §7: "cargo cached". The lockfile hash keys the cache; a
         # dependency bump re-builds, everything else stays warm.
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -150,7 +160,7 @@ jobs:
         working-directory: port
         run: rustup toolchain install
       - name: Pin Node for wasm-bindgen and viewer tests
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "22"
       - name: Install pinned wasm-pack (0.15.1, sha256-verified)
@@ -202,12 +212,18 @@ jobs:
           }
       - name: Viewer tests under Node (tests/*.mjs)
         run: node --test tests/*.mjs
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - name: Install Python test dependencies for product parity
+      - name: Install Python test dependencies for parity and freshness gates
         run: python -m pip install -e '.[test]'
+      - name: WASM freshness check (source digest, pkg sync, JS/TS bindings)
+        run: python scripts/check_wasm_freshness.py --check-dir port/target/wasm-pack-check
       - name: Synthetic Python / Native Rust / WASM product parity (#1302)
         env:
           PRODUCT_PARITY_REQUIRE: "1"
         run: python -m pytest -v tests/test_product_parity.py
+      - name: Synthetic Python / Native Rust / WASM geometry parity
+        env:
+          GEOMETRY_PARITY_REQUIRE: "1"
+        run: python -m pytest -v tests/test_geometry_parity.py

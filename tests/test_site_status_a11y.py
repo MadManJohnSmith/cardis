@@ -71,11 +71,12 @@ function makeNode(tag) {{
     id: "",
     className: "",
     hidden: false,
+    parentNode: null,
     isConnected: false,
     get textContent() {{ return _text; }},
     set textContent(v) {{
       _text = String(v);
-      if (this.id === "cardis-announcer") textHistory.push(_text);
+      if (this.id === "cardis-status-live") textHistory.push(_text);
     }},
     getAttribute(k) {{ return attrs.has(k) ? attrs.get(k) : null; }},
     setAttribute(k, v) {{ attrs.set(k, String(v)); }},
@@ -115,6 +116,7 @@ global.document = {{
   }},
   body: {{
     appendChild(n) {{
+      n.parentNode = this;
       n.isConnected = true;
       bodyChildren.push(n);
       return n;
@@ -130,7 +132,7 @@ global.document = {{
 
 {common_src}
 
-const announcer = document.getElementById("cardis-announcer");
+const announcer = document.getElementById("cardis-status-live");
 const initial = {{
   exists: Boolean(announcer),
   className: announcer && announcer.className,
@@ -222,7 +224,7 @@ global.MutationObserver = function () {{
 }};
 global.document = {{
   documentElement: {{ lang: "{lang}" }},
-  body: {{ nodeType: 1, tagName: "BODY", firstChild: null }},
+  body: {{ nodeType: 1, tagName: "BODY", firstChild: null, getAttribute: () => null }},
   querySelector: () => null,
 }};
 {i18n_src}

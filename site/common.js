@@ -12,40 +12,79 @@
     themeLight: "Light theme active", themeDark: "Dark theme active"
   };
 
-  // Persistent polite live region shared across all pages for WCAG SC 4.1.3.
-  var announcer = null;
-  var announceTimer = null;
-  function ensureAnnouncer() {
-    if (announcer && announcer.isConnected) return announcer;
-    announcer = document.getElementById("cardis-announcer");
-    if (!announcer && document.body) {
-      announcer = document.createElement("div");
-      announcer.id = "cardis-announcer";
-      announcer.className = "sr";
-      announcer.setAttribute("role", "status");
-      announcer.setAttribute("aria-live", "polite");
-      announcer.setAttribute("aria-atomic", "true");
-      document.body.appendChild(announcer);
+  // Persistent visually-hidden live regions (WCAG 2.2 SC 4.1.3 / ARIA22 & ARIA19).
+  // Mounted once on load and never toggled with hidden/display:none so assistive
+  // technologies reliably announce updates.
+  var regions = { polite: null, assertive: null };
+  var pendingFrames = { polite: 0, assertive: 0 };
+
+  function ensureLiveRegion(kind) {
+    if (regions[kind] && regions[kind].parentNode) return regions[kind];
+    var id = kind === "assertive" ? "cardis-alert-live" : "cardis-status-live";
+    var el = document.getElementById(id);
+    if (!el) {
+      el = document.createElement("div");
+      el.id = id;
+      el.className = "sr";
+      if (kind === "assertive") {
+        el.setAttribute("role", "alert");
+        el.setAttribute("aria-live", "assertive");
+      } else {
+        el.setAttribute("role", "status");
+        el.setAttribute("aria-live", "polite");
+      }
+      el.setAttribute("aria-atomic", "true");
+      if (document.body) document.body.appendChild(el);
     }
-    return announcer;
+    regions[kind] = el;
+    return el;
   }
-  function announce(message) {
-    var text = message == null ? "" : String(message).trim();
-    if (!text) return;
-    var el = ensureAnnouncer();
+
+  function mountLiveRegions() {
+    if (!document.body) return;
+    ensureLiveRegion("polite");
+    ensureLiveRegion("assertive");
+  }
+
+  if (document.body) {
+    mountLiveRegions();
+  } else {
+    document.addEventListener("DOMContentLoaded", mountLiveRegions, { once: true });
+  }
+
+  function scheduleWrite(fn) {
+    if (typeof requestAnimationFrame === "function") return { raf: true, id: requestAnimationFrame(fn) };
+    return { raf: false, id: setTimeout(fn, 0) };
+  }
+
+  function cancelWrite(handle) {
+    if (!handle) return;
+    if (handle.raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(handle.id);
+    else clearTimeout(handle.id);
+  }
+
+  function announceStatus(message, options) {
+    var opts = options || {};
+    var assertive = !!(opts.assertive || opts.politeness === "assertive" || opts.role === "alert");
+    var kind = assertive ? "assertive" : "polite";
+    var el = ensureLiveRegion(kind);
     if (!el) return;
-    if (announceTimer !== null) {
-      clearTimeout(announceTimer);
-      announceTimer = null;
+    if (pendingFrames[kind]) {
+      cancelWrite(pendingFrames[kind]);
+      pendingFrames[kind] = 0;
     }
     el.textContent = "";
-    announceTimer = setTimeout(function () {
-      announceTimer = null;
+    var text = message == null ? "" : String(message).trim();
+    if (!text) return;
+    pendingFrames[kind] = scheduleWrite(function () {
+      pendingFrames[kind] = 0;
       el.textContent = text;
-    }, 30);
+    });
   }
-  ensureAnnouncer();
-  window.cardisAnnounce = announce;
+
+  window.CARDIS = window.CARDIS || {};
+  window.CARDIS.announceStatus = announceStatus;
+  window.cardisAnnounce = announceStatus;
 
   document.addEventListener("click", function (e) {
     var b = e.target.closest ? e.target.closest(".copy") : null;
@@ -55,8 +94,12 @@
     var done = function (ok) {
       var msg = ok ? words.done : words.fail;
       b.textContent = msg;
-      announce(msg);
-      setTimeout(function () { b.textContent = words.copy; }, 1600);
+      announceStatus(msg);
+      if (b._copyTimer) clearTimeout(b._copyTimer);
+      b._copyTimer = setTimeout(function () {
+        b._copyTimer = 0;
+        b.textContent = words.copy;
+      }, 1600);
     };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
     else done(false);
@@ -104,7 +147,7 @@
       document.documentElement.setAttribute("data-theme", next);
       try { localStorage.setItem("cardis-theme", next); } catch (e) {}
       label();
-      announce(next === "light" ? words.themeLight : words.themeDark);
+      announceStatus(next === "light" ? words.themeLight : words.themeDark);
       document.dispatchEvent(new CustomEvent("cardis-theme"));
     });
   }

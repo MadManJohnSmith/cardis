@@ -131,15 +131,22 @@
     " (" + lr.dev.pct + "%), held-out " + lr.held_out.pass + "/" +
     lr.held_out.total + " (" + lr.held_out.pct + "%)" + adjusted + " — run " + lr.run_id + ".";
 
-  function table(rows, cols) {
-    return "<table>" + rows.map(function (r) {
-      return "<tr><td>" + r[cols[0]] + "</td><td class='n'>" + r[cols[1]] + "</td><td>" + (r[cols[2]] || "") + "</td></tr>";
-    }).join("") + "</table>";
+  function table(rows, cols, headers, labelId) {
+    return '<div class="table-wrap" role="region" tabindex="0" aria-labelledby="' + labelId + '">' +
+      "<table><thead><tr>" +
+      '<th scope="col">' + headers[0] + "</th>" +
+      '<th scope="col" class="n">' + headers[1] + "</th>" +
+      '<th scope="col">' + headers[2] + "</th>" +
+      "</tr></thead><tbody>" +
+      rows.map(function (r) {
+        return '<tr><th scope="row">' + r[cols[0]] + '</th><td class="n">' + r[cols[1]] + "</td><td>" + (r[cols[2]] || "") + "</td></tr>";
+      }).join("") +
+      "</tbody></table></div>";
   }
   var w26Card = "";
   if (D.w26) {
     var W = D.w26;
-    w26Card = '<div class="cls-card"><h3>W26 close-out — ' + W.date + '</h3>' +
+    w26Card = '<div class="cls-card"><h3 id="cls-w26">W26 close-out — ' + W.date + '</h3>' +
       '<div class="src">' + W.label + '</div>' +
       table([
         { m: "L2 dev", v: W.dev.pass + "/" + W.dev.total + " (" + W.dev.pct + "%)", n: W.note },
@@ -147,12 +154,12 @@
         { m: "L2 Submarino", v: W.submarino.pass + "/" + W.submarino.total + " (" + W.submarino.pct + "%)", n: "external snapshot, not re-run in this checkout" },
         { m: "not-manifold", v: String(W.not_manifold), n: "W26 adds no manifold failures" },
         { m: "Open Rate", v: W.open_rate, n: "honest: feature-tree-only parts excluded" },
-      ], ["m", "v", "n"]) + "</div>";
+      ], ["m", "v", "n"], ["Metric", "Value", "Notes"], "cls-w26") + "</div>";
   }
   var marathonCard = "";
   if (D.marathon) {
     var M = D.marathon;
-    marathonCard = '<div class="cls-card"><h3>Marathon v3 — ' + M.date + '</h3>' +
+    marathonCard = '<div class="cls-card"><h3 id="cls-marathon">Marathon v3 — ' + M.date + '</h3>' +
       '<div class="src">' + M.label + '</div>' +
       table([
         { m: "L2 dev", v: M.dev.pass + "/" + M.dev.total + " (" + M.dev.pct + "%)", n: M.note },
@@ -160,15 +167,15 @@
         { m: "L2 Submarino", v: M.submarino.pass + "/" + M.submarino.total + " (" + M.submarino.pct + "%)", n: "external snapshot, 757 parts" },
         { m: "not-manifold", v: String(M.not_manifold), n: "down from 277 at the baseline" },
         { m: "Open Rate", v: M.open_rate, n: "honest: feature-tree-only parts excluded" },
-      ], ["m", "v", "n"]) + "</div>";
+      ], ["m", "v", "n"], ["Metric", "Value", "Notes"], "cls-marathon") + "</div>";
   }
   document.getElementById("cls-grid").innerHTML = w26Card + marathonCard +
-    '<div class="cls-card"><h3>Failure classes at the 2026-11-10 baseline</h3>' +
+    '<div class="cls-card"><h3 id="cls-baseline">Failure classes at the 2026-11-10 baseline</h3>' +
     '<div class="src">committed census · population ' + c.baseline_census.population + " parts (dev + held-out)</div>" +
-    table(c.baseline_census.rows, ["class", "n", "note"]) + "</div>" +
-    '<div class="cls-card"><h3>The 386 stores that fail closed or export but fail, partitioned</h3>' +
+    table(c.baseline_census.rows, ["class", "n", "note"], ["Class", "Count", "Notes"], "cls-baseline") + "</div>" +
+    '<div class="cls-card"><h3 id="cls-fail-closed">The 386 stores that fail closed or export but fail, partitioned</h3>' +
     '<div class="src">' + c.fail_closed_stores.source + "</div>" +
-    table(c.fail_closed_stores.rows, ["family", "n", "stage8"]) + "</div>";
+    table(c.fail_closed_stores.rows, ["family", "n", "stage8"], ["Family", "Count", "Notes"], "cls-fail-closed") + "</div>";
 })();
 </script>
 <script>
