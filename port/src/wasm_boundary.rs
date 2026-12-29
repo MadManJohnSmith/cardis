@@ -84,6 +84,7 @@ use js_sys::{Array, Float32Array, Object, Uint8Array, Uint32Array};
 
 use crate::geometry::errors::IO_ERROR;
 use crate::geometry::export::export_data;
+use crate::geometry::properties::compute_mass_properties_from_flags;
 // The "crash" class: the Python side's own classification for an
 // exception raised while producing an output (``runner.py::
 // _classify_file``); the inspect module owns the constant with the
@@ -160,6 +161,19 @@ pub fn decode_export(bytes: &[u8]) -> Result<JsValue, JsValue> {
     let serializer = serde_wasm_bindgen::Serializer::json_compatible();
     let summary = outcome.summary.serialize(&serializer).map_err(|err| {
         classified_error(IO_ERROR, &format!("cannot serialize the summary: {err}"))
+    })?;
+    let mass_props = compute_mass_properties_from_flags(
+        &outcome.vertices,
+        &outcome.triangles,
+        outcome.summary.mesh.manifold,
+        outcome.summary.mesh.closed,
+        outcome.summary.mesh.oriented,
+    );
+    let mass_properties = mass_props.serialize(&serializer).map_err(|err| {
+        classified_error(
+            IO_ERROR,
+            &format!("cannot serialize mass_properties: {err}"),
+        )
     })?;
 
     // The exact f64 -> f32 narrowing (module header): the decode's f64s
@@ -246,6 +260,12 @@ pub fn decode_export(bytes: &[u8]) -> Result<JsValue, JsValue> {
         &result,
         &JsValue::from_str("curveSegments"),
         &curve_segments.into(),
+    )
+    .expect("a fresh Object accepts a string-keyed property");
+    js_sys::Reflect::set(
+        &result,
+        &JsValue::from_str("mass_properties"),
+        &mass_properties,
     )
     .expect("a fresh Object accepts a string-keyed property");
     Ok(result.into())

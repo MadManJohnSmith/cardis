@@ -408,19 +408,7 @@ def _export_data(data, *, track_faces: bool = False):
     """
     result = _export_routes(in_one_piece(data), track_faces=track_faces)
     summary = result[0]
-    vertices = result[1]
-    triangles = result[2]
     summary["quality"] = quality_block(summary)
-    from catpart.geometry.properties import compute_mass_properties_from_flags
-
-    mesh_block = summary["mesh"]
-    summary["mass_properties"] = compute_mass_properties_from_flags(
-        vertices,
-        triangles,
-        manifold=bool(mesh_block["manifold"]),
-        closed=bool(mesh_block["closed"]),
-        oriented=bool(mesh_block["oriented"]),
-    )
     return result
 
 

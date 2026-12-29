@@ -1053,6 +1053,9 @@ export class AssemblyScene {
               if (decoded && decoded.vertices && decoded.triangles) {
                 const geometry = buildBufferGeometry(decoded.vertices, decoded.triangles);
                 const curves = decoded.curves ? buildCurvesGroup(decoded.curves) : null;
+                if (decoded.mass_properties && decoded.summary && !decoded.summary.mass_properties) {
+                  decoded.summary.mass_properties = decoded.mass_properties;
+                }
                 this.registerGeometry(partNumber, geometry, curves, decoded.summary);
               }
             }

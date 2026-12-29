@@ -1941,6 +1941,9 @@ async function loadFile(file) {
   try {
     decoded = decode_export(bytes);
     summary = decoded.summary;
+    if (decoded.mass_properties && summary) {
+      summary.mass_properties = decoded.mass_properties;
+    }
     viewerState.curveCount = decoded.curves.length;
   } catch (err) {
     exportError = err;
