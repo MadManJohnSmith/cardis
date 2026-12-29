@@ -45,10 +45,14 @@ def test_gallery_markup_and_focus_styles() -> None:
     hint_html = hint_match.group(1)
     assert "arrow keys" in hint_html.lower()
     assert re.search(r'<button\b[^>]*\bid="toggle-rotation"[^>]*\btype="button"[^>]*\baria-pressed="false"[^>]*>', hint_html)
+    assert re.search(r'<button\b[^>]*\bid="reset-view"[^>]*\btype="button"[^>]*>Reset view</button>', hint_html)
 
     css = STYLE_CSS.read_text(encoding="utf-8")
     assert ".mesh-stage canvas:focus-visible" in css
     assert "outline:" in css.split(".mesh-stage canvas:focus-visible", 1)[1].split("}", 1)[0]
+    assert ".mesh-meta pre" in css
+    meta_pre_rule = css.split(".mesh-meta pre", 1)[1].split("}", 1)[0]
+    assert "word-break: break-all" not in meta_pre_rule
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -202,13 +206,13 @@ process.stdout.write(JSON.stringify({{ initial, afterToggle1, afterToggle2, afte
     assert "Box" in res["initial"]["ariaLabel"]
     assert "8 points, 12 triangles" in res["initial"]["ariaLabel"]
     if reduced_motion:
-        assert res["initial"]["btnText"] == "Resume rotation"
+        assert res["initial"]["btnText"] == "Play rotation"
         assert res["initial"]["btnPressed"] == "true"
         assert res["initial"]["rafCount"] == 0
         assert res["afterToggle1"]["btnText"] == "Pause rotation"
         assert res["afterToggle1"]["btnPressed"] == "false"
         assert res["afterToggle1"]["rafCount"] == 1
-        assert res["afterToggle2"]["btnText"] == "Resume rotation"
+        assert res["afterToggle2"]["btnText"] == "Play rotation"
         assert res["afterToggle2"]["btnPressed"] == "true"
         assert res["afterToggle2"]["rafCount"] == 0
         # Switching mesh keeps paused state
@@ -218,7 +222,7 @@ process.stdout.write(JSON.stringify({{ initial, afterToggle1, afterToggle2, afte
         assert res["initial"]["btnText"] == "Pause rotation"
         assert res["initial"]["btnPressed"] == "false"
         assert res["initial"]["rafCount"] == 1
-        assert res["afterToggle1"]["btnText"] == "Resume rotation"
+        assert res["afterToggle1"]["btnText"] == "Play rotation"
         assert res["afterToggle1"]["btnPressed"] == "true"
         assert res["afterToggle1"]["rafCount"] == 0
         assert res["afterToggle2"]["btnText"] == "Pause rotation"
@@ -232,6 +236,182 @@ process.stdout.write(JSON.stringify({{ initial, afterToggle1, afterToggle2, afte
     assert "80 points, 140 triangles" in res["afterSelect4"]["ariaLabel"]
     assert res["afterKeys"]["prevented"] == 8
     assert res["afterKeys"]["ctrlPrevented"] == 0
-    assert res["afterKeys"]["btnText"] == "Resume rotation"
+    assert res["afterKeys"]["btnText"] == "Play rotation"
     assert res["afterKeys"]["btnPressed"] == "true"
     assert res["afterKeys"]["rafCount"] == 0
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_gallery_metadata_disclosure_observer_and_inspect_once() -> None:
+    html = GALLERY_HTML.read_text(encoding="utf-8")
+    data_js = GALLERY_DATA.read_text(encoding="utf-8")
+    app_js = _extract_gallery_scripts(html)
+
+    harness = f"""
+const listeners = new Map();
+let inspectWrites = 0;
+function makeEl(id, attrs = {{}}) {{
+  const map = new Map(Object.entries(attrs));
+  let _text = "";
+  return {{
+    id,
+    innerHTML: "",
+    get textContent() {{ return _text; }},
+    set textContent(v) {{
+      _text = String(v);
+      if (id === "inspect-json") inspectWrites++;
+    }},
+    clientWidth: 640,
+    clientHeight: 460,
+    width: 640,
+    height: 460,
+    getAttribute(k) {{ return map.has(k) ? map.get(k) : null; }},
+    setAttribute(k, v) {{ map.set(k, String(v)); }},
+    addEventListener(type, fn) {{
+      if (!listeners.has(id)) listeners.set(id, {{}});
+      listeners.get(id)[type] = fn;
+    }},
+    querySelectorAll() {{ return []; }},
+    setPointerCapture() {{}},
+    getContext() {{
+      return {{
+        setTransform() {{}}, clearRect() {{}}, fillRect() {{}},
+        beginPath() {{}}, moveTo() {{}}, lineTo() {{}}, closePath() {{}},
+        fill() {{}}, stroke() {{}},
+      }};
+    }},
+  }};
+}}
+
+const els = {{
+  "mesh-pick": makeEl("mesh-pick"),
+  "mesh-meta": makeEl("mesh-meta"),
+  "stage": makeEl("stage", {{ role: "img", tabindex: "0", "aria-label": "Interactive 3D mesh preview" }}),
+  "toggle-rotation": makeEl("toggle-rotation", {{ "aria-pressed": "false" }}),
+  "reset-view": makeEl("reset-view"),
+  "inspect-json": makeEl("inspect-json"),
+}};
+
+let rafSeq = 0;
+const activeRafs = new Map();
+global.requestAnimationFrame = (fn) => {{
+  const id = ++rafSeq;
+  activeRafs.set(id, fn);
+  return id;
+}};
+global.cancelAnimationFrame = (id) => {{ activeRafs.delete(id); }};
+
+let ioCallback = null;
+global.IntersectionObserver = class {{
+  constructor(cb) {{ ioCallback = cb; }}
+  observe() {{}}
+}};
+
+global.window = {{
+  devicePixelRatio: 1,
+  matchMedia: () => ({{ matches: false }}),
+  addEventListener() {{}},
+}};
+global.document = {{
+  getElementById: (id) => els[id] || null,
+  addEventListener() {{}},
+}};
+
+{data_js}
+{app_js}
+
+const metaByIndex = [];
+for (let i = 0; i < 5; i++) {{
+  listeners.get("mesh-pick").click({{ target: {{ closest: () => ({{ getAttribute: () => String(i) }}) }} }});
+  metaByIndex.push(els["mesh-meta"].innerHTML);
+}}
+
+// Off-screen stops rAF; back on-screen resumes rAF
+ioCallback([{{ isIntersecting: false }}]);
+const rafWhenHidden = activeRafs.size;
+ioCallback([{{ isIntersecting: true }}]);
+const rafWhenVisible = activeRafs.size;
+
+// Space toggles rotation; R resets view without toggling paused state
+let spacePrevented = 0;
+listeners.get("stage").keydown({{
+  key: " ", ctrlKey: false, metaKey: false, altKey: false,
+  preventDefault() {{ spacePrevented++; }},
+}});
+const afterSpacePause = {{
+  btnText: els["toggle-rotation"].textContent,
+  btnPressed: els["toggle-rotation"].getAttribute("aria-pressed"),
+  rafCount: activeRafs.size,
+}};
+
+let rPrevented = 0;
+listeners.get("stage").keydown({{
+  key: "r", ctrlKey: false, metaKey: false, altKey: false,
+  preventDefault() {{ rPrevented++; }},
+}});
+const afterR = {{
+  btnText: els["toggle-rotation"].textContent,
+  btnPressed: els["toggle-rotation"].getAttribute("aria-pressed"),
+  rafCount: activeRafs.size,
+}};
+
+listeners.get("reset-view").click();
+const afterResetBtn = {{
+  btnText: els["toggle-rotation"].textContent,
+  btnPressed: els["toggle-rotation"].getAttribute("aria-pressed"),
+}};
+
+process.stdout.write(JSON.stringify({{
+  inspectWrites,
+  inspectHasDoc: els["inspect-json"].textContent.includes("big-grid-demo.CATPart"),
+  metaByIndex,
+  rafWhenHidden,
+  rafWhenVisible,
+  spacePrevented,
+  rPrevented,
+  afterSpacePause,
+  afterR,
+  afterResetBtn,
+}}));
+"""
+    done = subprocess.run(
+        ["node", "-e", harness], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    res = json.loads(done.stdout)
+
+    assert res["inspectWrites"] == 1
+    assert res["inspectHasDoc"] is True
+
+    # Box (index 0)
+    box_html = res["metaByIndex"][0]
+    assert "20 × 100 × 60" in box_html
+    assert "X 0..20" in box_html and "Y 0..100" in box_html and "Z 0..60" in box_html
+    assert "<dt>Warnings</dt><dd>None</dd>" in box_html
+    assert "Export summary JSON" in box_html
+    assert '{\n  &quot;schema_version&quot;: 1,' in box_html
+    assert '"-"' not in box_html
+
+    # Slanted face (index 1) has readable warning text
+    slanted_html = res["metaByIndex"][1]
+    assert "20 × 102 × 60" in slanted_html
+    assert "4 of 12 element-space vertices" in slanted_html
+
+    # facet-soup (index 4) computes bounds from vertices and omits empty {} <pre>
+    soup_html = res["metaByIndex"][4]
+    assert "22.4 × 30 × 1.9" in soup_html
+    assert "X -1.2..21.2" in soup_html and "Y 0..30" in soup_html and "Z -0.95..0.95" in soup_html
+    assert "Not recorded" in soup_html
+    assert "<pre>" not in soup_html
+    assert '"-"' not in soup_html
+
+    # IntersectionObserver pauses and resumes rAF
+    assert res["rafWhenHidden"] == 0
+    assert res["rafWhenVisible"] == 1
+
+    # Space pauses, R and Reset view keep paused state
+    assert res["spacePrevented"] == 1
+    assert res["rPrevented"] == 1
+    assert res["afterSpacePause"] == {"btnText": "Play rotation", "btnPressed": "true", "rafCount": 0}
+    assert res["afterR"] == {"btnText": "Play rotation", "btnPressed": "true", "rafCount": 0}
+    assert res["afterResetBtn"] == {"btnText": "Play rotation", "btnPressed": "true"}
