@@ -7036,31 +7036,42 @@ def _curve_parameter_domain(
         center = curve.center
         ref = curve.reference
         second = _cross(curve.axis, ref)
+        two_pi = 2.0 * math.pi
         if curve.closed:
-            t_first, t_last = 0.0, 2.0 * math.pi
+            t_first, t_last = 0.0, two_pi
         else:
-            t_a = _angular_parameter(
-                curve.start,
-                center,
-                curve.axis,
-                ref,
-                a if curve.kind == "ELLIPSE" else None,
-                b if curve.kind == "ELLIPSE" else None,
+            t_a = (
+                _angular_parameter(
+                    curve.start,
+                    center,
+                    curve.axis,
+                    ref,
+                    a if curve.kind == "ELLIPSE" else None,
+                    b if curve.kind == "ELLIPSE" else None,
+                )
+                % two_pi
             )
-            t_b = _angular_parameter(
-                curve.end,
-                center,
-                curve.axis,
-                ref,
-                a if curve.kind == "ELLIPSE" else None,
-                b if curve.kind == "ELLIPSE" else None,
+            if t_a >= two_pi:
+                t_a = 0.0
+            t_b = (
+                _angular_parameter(
+                    curve.end,
+                    center,
+                    curve.axis,
+                    ref,
+                    a if curve.kind == "ELLIPSE" else None,
+                    b if curve.kind == "ELLIPSE" else None,
+                )
+                % two_pi
             )
+            if t_b >= two_pi:
+                t_b = 0.0
             if curve.same_sense:
                 t_first = t_a
-                t_last = t_b + (2.0 * math.pi if t_b <= t_a else 0.0)
+                t_last = t_b + (two_pi if t_b <= t_a else 0.0)
             else:
                 t_first = t_b
-                t_last = t_a + (2.0 * math.pi if t_a <= t_b else 0.0)
+                t_last = t_a + (two_pi if t_a <= t_b else 0.0)
         return (
             t_first,
             t_last,

@@ -694,3 +694,37 @@ def test_high_curvature_intersection_converges_within_400_point_budget() -> None
     assert curve.kind == "B_SPLINE"
     assert len(curve.control_points) <= es._SPLINE_MAX_DATA_POINTS + 2
     assert curve.max_deviation_mm <= es.SPLINE_SURFACE_TOLERANCE_MM
+
+
+@pytest.mark.parametrize("kind", ["CIRCLE", "ELLIPSE"])
+@pytest.mark.parametrize("same_sense", [True, False])
+def test_conic_pcurve_parameter_domain_is_nonnegative_for_seam_crossing_arcs(
+    kind: str, same_sense: bool
+) -> None:
+    """Seam-crossing conic arcs must normalize t_first into [0, 2*pi) to match OCCT."""
+    a, b = (2.0, 1.2) if kind == "ELLIPSE" else (2.0, 2.0)
+    # Angles -0.4 rad and +1.4 rad cross u = 0; with same_sense=True the arc runs
+    # from -0.4 to +1.4 (length 1.8), with same_sense=False from +1.4 to -0.4.
+    p_neg = (a * math.cos(-0.4), b * math.sin(-0.4), 0.0)
+    p_pos = (a * math.cos(1.4), b * math.sin(1.4), 0.0)
+    start, end = (p_neg, p_pos) if same_sense else (p_pos, p_neg)
+    curve = es.EdgeCurveGeometry(
+        kind=kind,
+        start=start,
+        end=end,
+        closed=False,
+        same_sense=same_sense,
+        center=(0.0, 0.0, 0.0),
+        axis=(0.0, 0.0, 1.0),
+        reference=(1.0, 0.0, 0.0),
+        semi_axis_1=a,
+        semi_axis_2=b if kind == "ELLIPSE" else None,
+    )
+    t_first, t_last, eval_3d = es._curve_parameter_domain(curve)
+    two_pi = 2.0 * math.pi
+    assert 0.0 <= t_first < two_pi
+    assert t_first == pytest.approx(two_pi - 0.4, abs=1e-12)
+    assert t_last == pytest.approx(two_pi + 1.4, abs=1e-12)
+    assert math.dist(eval_3d(t_first), p_neg) < 1e-12
+    assert math.dist(eval_3d(t_last), p_pos) < 1e-12
+
