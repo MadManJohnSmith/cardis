@@ -42,8 +42,11 @@ const PHI_MAX = Math.PI - 0.01;
 export const CATIA_VIEW_PRESETS = {
   iso: { dir: [1, 1, 1], up: [0, 0, 1] },
   front: { dir: [0, 1, 0], up: [0, 0, 1] },
+  back: { dir: [0, -1, 0], up: [0, 0, 1] },
   top: { dir: [0, 0, 1], up: [0, 1, 0] },
+  bottom: { dir: [0, 0, -1], up: [0, -1, 0] },
   right: { dir: [1, 0, 0], up: [0, 0, 1] },
+  left: { dir: [-1, 0, 0], up: [0, 0, 1] },
 };
 
 /* The per-mode world mapping. "part": the raw decoded coordinates ARE

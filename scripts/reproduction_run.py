@@ -79,7 +79,6 @@ import csv
 import hashlib
 import importlib.util
 import json
-import shutil
 import statistics
 import subprocess
 import sys
@@ -704,20 +703,10 @@ def exit_code_for(rows: list[dict]) -> int:
 
 
 def build_reference_records_smoke(fixture_dir: Path, variants: list[str]) -> tuple[dict, dict, Path]:
-    """Run the SHIPPED fitness seam (``catpart-fitness``, subprocess)
+    """Run the SHIPPED fitness seam (``python -m catpart.fitness``, subprocess)
     over a generated mini-manifest so the reference records have the
     true production shape (the runner's own scoring path, unavailable
     rows included). Returns (records-by-sha, report, report_path)."""
-    fitness_bin = Path(sys.executable).parent / "catpart-fitness"
-    if not fitness_bin.is_file():
-        which = shutil.which("catpart-fitness")
-        if which is None:
-            raise RunError(
-                "catpart-fitness not found next to the running interpreter "
-                f"({fitness_bin}) or on PATH — the smoke needs the shipped "
-                "fitness seam (pip install -e . into the running venv)"
-            )
-        fitness_bin = Path(which)
     gen = load_fixtures_gen()
     manifest_path = fixture_dir / "smoke-manifest.csv"
     digests: dict[str, str] = {}
@@ -744,8 +733,8 @@ def build_reference_records_smoke(fixture_dir: Path, variants: list[str]) -> tup
         writer.writerow([hashlib.sha256(held_data).hexdigest(), "part", "held-out", held_name, held_name, "yes"])
     fitness_dir = fixture_dir / "fitness"
     result = subprocess.run(
-        [str(fitness_bin), "--manifest", str(manifest_path), "--corpus-root", str(fixture_dir),
-         "--fitness-dir", str(fitness_dir)],
+        [sys.executable, "-m", "catpart.fitness", "--manifest", str(manifest_path),
+         "--corpus-root", str(fixture_dir), "--fitness-dir", str(fitness_dir)],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -753,7 +742,7 @@ def build_reference_records_smoke(fixture_dir: Path, variants: list[str]) -> tup
     )
     if result.returncode != 0:
         raise RunError(
-            f"catpart-fitness failed on the smoke manifest "
+            f"python -m catpart.fitness failed on the smoke manifest "
             f"(rc={result.returncode}): {result.stderr[-400:]}"
         )
     row = json.loads(result.stdout)

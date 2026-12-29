@@ -762,6 +762,11 @@ def _exact_step_emitter():
     return module
 
 
+def exact_step_available() -> bool:
+    """Return True when the repository-only exact STEP emitter is available."""
+    return _exact_step_emitter() is not None
+
+
 def _exact_step_block(path_or_bytes, path) -> dict:
     """The exact STEP status: ``valid`` or a named ``refusal``."""
     emitter = _exact_step_emitter()
@@ -769,7 +774,10 @@ def _exact_step_block(path_or_bytes, path) -> dict:
         return {
             "status": None,
             "refusal": None,
-            "reason": "exact STEP emitter not available in this checkout",
+            "reason": (
+                "exact STEP evaluation requires a CARDIS source checkout "
+                "(scripts/triage/exact_step_emitter.py is not bundled in wheel installs)"
+            ),
             "source": SOURCE_EXACT,
             "confidence": CONFIDENCE_CANDIDATE,
         }
@@ -1278,6 +1286,10 @@ def _render_prompt(document: dict, level) -> str:
         lines.append(
             f"exact step: valid{_marker(exact_step['confidence'])} "
             f"({exact_step['shell_count']} shells, {exact_step['face_count']} faces)"
+        )
+    elif exact_step["status"] is None:
+        lines.append(
+            f"exact step: unavailable ({_short(exact_step.get('reason') or 'source checkout required')})"
         )
     else:
         lines.append(
