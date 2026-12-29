@@ -340,3 +340,50 @@ def test_framed_brep_negative_base_fails_closed_in_python_and_rust(tmp_path: Pat
         )
         assert proc.returncode == 1
         assert json.loads(proc.stderr)["error_class"] == "missing-geometry-store"
+
+
+def _minimal_framed_line_part(payload: bytes) -> bytes:
+    data = bytearray(b"V5_CFV2\x00" + b"\x00" * 24)
+    data += b"\x34\x12CATStorageProperty" + b"\x00" * 10 + b"CATUnicodeString"
+    data += b"\xa0\x02\x00\x00\x00\x00\x34\x0aCATPrtCont" + b"\x00" * 64
+    for token in (1, 2, 3, 4):
+        data += bytes([0xB2, 0x03, 0x18, len(payload), token]) + payload
+    return bytes(data)
+
+
+def test_framed_brep_malformed_short_line_tails_return_classified_error(
+    tmp_path: Path, capsys
+):
+    from catpart.cli import main_export
+
+    malformed_payloads = [
+        b"\x81\x81",  # 0-byte tail
+        b"\x81\x81" + b"\x00" * 8,  # 8-byte tail (OOB reproducer)
+        b"\x81\x81" + b"\x00" * 16,  # 16-byte tail
+        b"\x81\x81\x1d" + b"\x00" * 4,  # unaligned 5-byte tail
+        b"\x80\x1d",  # empty reference list with 1-byte tail
+        b"\x80" + b"\x00" * 8,  # empty reference list with 8-byte tail
+    ]
+    for idx, payload in enumerate(malformed_payloads):
+        raw = _minimal_framed_line_part(payload)
+        assert framed_brep.decode(raw) is None
+
+        part = tmp_path / f"malformed_{idx}.CATPart"
+        part.write_bytes(raw)
+        ply_out = tmp_path / f"malformed_{idx}.ply"
+        rc = main_export([str(part), "-o", str(ply_out)])
+        captured = capsys.readouterr()
+        assert rc == 1
+        py_err = json.loads(captured.err)
+        assert py_err["error_class"] == "missing-geometry-store"
+
+        cli = _fidelity_cli()
+        if cli is not None:
+            proc = subprocess.run(
+                [str(cli), "export", str(part), str(tmp_path / f"rs_{idx}.ply")],
+                capture_output=True,
+                text=True,
+            )
+            assert proc.returncode == 1
+            rs_err = json.loads(proc.stderr)
+            assert rs_err["error_class"] == py_err["error_class"]

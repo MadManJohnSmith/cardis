@@ -1229,12 +1229,12 @@ fn surface_extent(records: &OrderedRecords, mut place: u32) -> Option<[f64; 4]> 
 }
 
 fn short_line(tail: &[u8], extent: Option<[f64; 4]>) -> Option<Vec<u8>> {
-    if tail.is_empty() {
+    if tail.is_empty() || !(tail.len() - 1).is_multiple_of(8) {
         return None;
     }
     let flags = tail[0];
     let kind = flags & 3;
-    let n_doubles = tail.len() / 8;
+    let n_doubles = (tail.len() - 1) / 8;
     let mut left: Vec<f64> = (0..n_doubles)
         .rev()
         .map(|i| f64_le(tail, 1 + 8 * i))
@@ -1830,5 +1830,70 @@ mod tests {
         stream.extend_from_slice(&frame(4, 0x5B, &[0x80]));
 
         assert!(decode(&stream).is_none());
+    }
+
+    fn minimal_framed_line_part(payload: &[u8]) -> Vec<u8> {
+        let mut data = Vec::new();
+        data.extend_from_slice(b"V5_CFV2\x00");
+        data.extend_from_slice(&[0u8; 24]);
+        data.extend_from_slice(b"\x34\x12CATStorageProperty");
+        data.extend_from_slice(&[0u8; 10]);
+        data.extend_from_slice(b"CATUnicodeString");
+        data.extend_from_slice(b"\xa0\x02\x00\x00\x00\x00\x34\x0aCATPrtCont");
+        data.extend_from_slice(&[0u8; 64]);
+        for token in [1u8, 2, 3, 4] {
+            data.extend_from_slice(&[0xB2, 0x03, FRAMED_LINE, payload.len() as u8, token]);
+            data.extend_from_slice(payload);
+        }
+        data
+    }
+
+    #[test]
+    fn short_line_rejects_malformed_tail_lengths() {
+        let extent = Some([1.0, 3.0, 5.0, 9.0]);
+        // 0-byte tail
+        assert!(short_line(&[], extent).is_none());
+        // 8-byte and 16-byte tails (multiples of 8, previously panicked OOB)
+        assert!(short_line(&[0u8; 8], extent).is_none());
+        assert!(short_line(&[0x1d, 0, 0, 0, 0, 0, 0, 0], extent).is_none());
+        assert!(short_line(&[0u8; 16], extent).is_none());
+        // Unaligned tails (2..7 and 10..15 bytes)
+        for len in [2usize, 3, 4, 5, 6, 7, 10, 11, 15] {
+            let mut tail = vec![0u8; len];
+            tail[0] = 0x1d;
+            assert!(
+                short_line(&tail, extent).is_none(),
+                "tail of len {len} should be rejected"
+            );
+        }
+        // Valid 1-byte flag-only tail and 9-byte (1 + 8) tail still succeed
+        assert!(short_line(&[0x1d], extent).is_some());
+        let mut valid_9 = vec![0x0d];
+        valid_9.extend_from_slice(&2.5f64.to_le_bytes());
+        assert!(short_line(&valid_9, extent).is_some());
+    }
+
+    #[test]
+    fn decode_rejects_malformed_framed_line_tails_and_empty_refs() {
+        // 8-byte tail (minimal reproducer)
+        let mut payload_8 = vec![0x81, 0x81];
+        payload_8.extend_from_slice(&[0u8; 8]);
+        assert!(decode(&minimal_framed_line_part(&payload_8)).is_none());
+
+        // 16-byte tail
+        let mut payload_16 = vec![0x81, 0x81];
+        payload_16.extend_from_slice(&[0u8; 16]);
+        assert!(decode(&minimal_framed_line_part(&payload_16)).is_none());
+
+        // Unaligned 5-byte tail
+        let mut payload_5 = vec![0x81, 0x81];
+        payload_5.extend_from_slice(&[0x1d, 0, 0, 0, 0]);
+        assert!(decode(&minimal_framed_line_part(&payload_5)).is_none());
+
+        // Empty reference list (0x80 = 0 refs) with 1-byte and 8-byte tails
+        assert!(decode(&minimal_framed_line_part(&[0x80, 0x1d])).is_none());
+        let mut empty_refs_8 = vec![0x80];
+        empty_refs_8.extend_from_slice(&[0u8; 8]);
+        assert!(decode(&minimal_framed_line_part(&empty_refs_8)).is_none());
     }
 }
