@@ -80,8 +80,6 @@ R_TOL = 5e-3
 _FAMILIES = (0x32, 0x33, 0x36, 0x37, 0x38)
 
 _BE_F32 = struct.Struct(">f")
-_F32 = struct.Struct("<f")
-_U16LE = struct.Struct("<H")
 
 
 def parse_curve_records(data, lo: int, hi: int) -> list[dict]:
