@@ -80,6 +80,7 @@ from catpart.fixtures_assembly import (
 from catpart.geometry import store as store_lib
 from catpart.geometry.errors import ExportError
 from catpart.geometry.export import export_mesh_with_faces
+from catpart.geometry.mesh import signed_volume
 from catpart.parametric.spec_tree import (
     KIND_FEATURE,
     KIND_PARAMETER,
@@ -313,19 +314,9 @@ def _signed_volume(vertices, triangles) -> float | None:
     if not triangles:
         return None
     n = len(vertices)
-    total = 0.0
-    for i, j, k in triangles:
-        if i >= n or j >= n or k >= n:
-            return None
-        ax, ay, az = vertices[i]
-        bx, by, bz = vertices[j]
-        cx, cy, cz = vertices[k]
-        total += (
-            ax * (by * cz - bz * cy)
-            - ay * (bx * cz - bz * cx)
-            + az * (bx * cy - by * cx)
-        )
-    return total / 6.0
+    if any(i >= n or j >= n or k >= n for i, j, k in triangles):
+        return None
+    return signed_volume(vertices, triangles)
 
 
 def _scan_side(data: bytes, *, mesh: bool) -> _Side:
