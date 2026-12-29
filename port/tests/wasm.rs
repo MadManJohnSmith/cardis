@@ -650,3 +650,87 @@ fn decode_export_overflowing_framed_e7_count_fails_closed() {
     let err = decode_export(&bytes).unwrap_err();
     assert_eq!(error_class(&err), "missing-geometry-store");
 }
+
+#[wasm_bindgen_test]
+fn product_structure_1302_keeps_real_parts_and_legacy_129b() {
+    // Exercises #1302.9 (Fixture.1, AngleBracket.1, Offset_arm.1 not dropped as
+    // constraints) and #1302.5 (legacy unit-quaternion 129b record surviving
+    // frame-law failure) across the WASM boundary.
+    let mut payload = Vec::new();
+    for item in [
+        "ASMPRODUCT",
+        "ParityAssy",
+        "_PartNumber",
+        "Fixture",
+        "_InstanceName",
+        "Fixture.1",
+        "_Position",
+        "_PartNumber",
+        "AngleBracket",
+        "_InstanceName",
+        "AngleBracket.1",
+        "_Position",
+        "_PartNumber",
+        "Fix",
+        "_InstanceName",
+        "Fix.1",
+        "PRDREP",
+    ] {
+        payload.push((item.len() + 1) as u8);
+        payload.extend_from_slice(item.as_bytes());
+    }
+
+    let mut data = vec![0u8; 32];
+    data[..8].copy_from_slice(b"V5_CFV2\x00");
+    data.extend_from_slice(b"\x00\x00CNEXTINFOS\x00\x00V5R21SP0HF0\x00\x00");
+
+    let tb = 1usize;
+    let ln = (6 + tb + payload.len()) as u32;
+    data.extend_from_slice(&[0xfe, 0x7c, 0x02]);
+    data.extend_from_slice(&ln.to_le_bytes());
+    data.push(0xbf);
+    data.extend_from_slice(&payload);
+
+    // Two legacy-quaternion 129b records (d7..d10 = 0.0 -> frame law fails).
+    for (idx, tx) in [10.0f64, 25.0].iter().enumerate() {
+        data.extend_from_slice(&[0xb5, 0x13, 0x27, 0x00]);
+        data.extend_from_slice(&(100u32 + idx as u32).to_le_bytes());
+        data.push(0x80);
+        for v in [*tx, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0] {
+            data.extend_from_slice(&v.to_le_bytes());
+        }
+        for _ in 0..8 {
+            data.extend_from_slice(&0.0f64.to_le_bytes());
+        }
+    }
+
+    let doc = decode_product_structure(&data).expect("product decodes over WASM");
+    assert_eq!(
+        Reflect::get(&doc, &JsValue::from_str("total_instances"))
+            .unwrap()
+            .as_f64(),
+        Some(2.0)
+    );
+    assert_eq!(
+        Reflect::get(&doc, &JsValue::from_str("placed_instances"))
+            .unwrap()
+            .as_f64(),
+        Some(2.0)
+    );
+    let instances = Reflect::get(&doc, &JsValue::from_str("instances"))
+        .unwrap()
+        .dyn_into::<Array>()
+        .unwrap();
+    assert_eq!(
+        Reflect::get(&instances.get(0), &JsValue::from_str("instance_name"))
+            .unwrap()
+            .as_string(),
+        Some("Fixture.1".into())
+    );
+    assert_eq!(
+        Reflect::get(&instances.get(1), &JsValue::from_str("instance_name"))
+            .unwrap()
+            .as_string(),
+        Some("AngleBracket.1".into())
+    );
+}
