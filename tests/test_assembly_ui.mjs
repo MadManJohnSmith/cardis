@@ -17,9 +17,11 @@ import {
   renderBadgeHtml,
   renderTransformTableHtml,
   renderSummaryBarHtml,
+  renderMissingPartsBannerHtml,
   renderRootRowHtml,
   renderTreeNodeHtml,
   renderInspectorHtml,
+  createTreeNodeElement,
   formatCoordinate,
   normalizeStatus,
   createMinimalDocument,
@@ -838,6 +840,134 @@ test("setExplodedScale calls scene.setExplodedScale once per slider input when w
 
   assert.deepEqual(explodeCalls, [1.25], "slider input must invoke scene.setExplodedScale exactly once");
   assert.equal(ui.sliderValEl.textContent, "1.25");
+});
+
+test("Missing parts banner shows deduplicated listUnresolved count, fires callbacks, and hides when resolved", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const summaryContainer = doc.createElement("div");
+  const missingBannerContainer = doc.createElement("div");
+  missingBannerContainer.hidden = true;
+
+  const catalog = new VirtualFileCatalog();
+  catalog.register({ name: "Housing.CATPart", bytes: new Uint8Array([1, 2, 3]) });
+
+  const addCalls = [];
+  const folderCalls = [];
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    summaryContainer,
+    missingBannerContainer,
+    onAddMissingFiles: (ctx) => addCalls.push(ctx),
+    onSelectMissingFolder: (ctx) => folderCalls.push(ctx),
+  });
+
+  // 3 unresolved instances sharing 2 unique missing part names (Seal_Ring x2, Bracket x1)
+  const partialDoc = {
+    schema_version: 1,
+    product_name: "Valve_Assembly.CATProduct",
+    instances: [
+      { instance_name: "Housing.1", part_number: "Housing", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] },
+      { instance_name: "Seal_Ring.1", part_number: "Seal_Ring", placement_status: STATUS_PLACED, transform: [1, 0, 0, 1, 0, 0, 0] },
+      { instance_name: "Seal_Ring.2", part_number: "Seal_Ring", placement_status: STATUS_PLACED, transform: [2, 0, 0, 1, 0, 0, 0] },
+      { instance_name: "Bracket.1", part_number: "Bracket", placement_status: STATUS_PLACED, transform: [3, 0, 0, 1, 0, 0, 0] },
+    ],
+  };
+
+  ui.setAssembly(partialDoc, catalog);
+
+  assert.equal(missingBannerContainer.hidden, false, "Missing parts banner must be visible when unresolved > 0");
+  const msg = missingBannerContainer.querySelector(".missing-parts-msg");
+  assert.ok(msg, "Banner must include message element");
+  assert.equal(msg.textContent, "2 missing parts not in catalog", "Banner count must be deduplicated via catalog.listUnresolved");
+
+  const addBtn = missingBannerContainer.querySelector(".missing-parts-add-btn");
+  const folderBtn = missingBannerContainer.querySelector(".missing-parts-folder-btn");
+  assert.ok(addBtn, "Banner must render Add missing files button");
+  assert.ok(folderBtn, "Banner must render Select folder button");
+  assert.equal(addBtn.textContent, "Add missing files");
+  assert.equal(folderBtn.textContent, "Select folder");
+
+  addBtn.click();
+  folderBtn.click();
+  assert.equal(addCalls.length, 1, "Add missing files click must invoke onAddMissingFiles");
+  assert.equal(folderCalls.length, 1, "Select folder click must invoke onSelectMissingFolder");
+
+  // HTML helper parity
+  const bannerHtml = renderMissingPartsBannerHtml(["Seal_Ring"]);
+  assert.ok(bannerHtml.includes("1 missing part not in catalog"));
+  assert.ok(bannerHtml.includes("Add missing files"));
+  assert.ok(bannerHtml.includes("Select folder"));
+  assert.equal(renderMissingPartsBannerHtml([]), "");
+
+  // Now register the missing parts and reload — banner must hide
+  catalog.register({ name: "Seal_Ring.CATPart", bytes: new Uint8Array([4, 5, 6]) });
+  catalog.register({ name: "Bracket.CATPart", bytes: new Uint8Array([7, 8, 9]) });
+  ui.setAssembly(partialDoc, catalog);
+  assert.equal(missingBannerContainer.hidden, true, "Missing parts banner must hide when all parts resolve");
+  assert.equal(missingBannerContainer.children.length, 0, "Missing parts banner must clear children when hidden");
+});
+
+test("Unresolved tree rows render inline Browse button in both HTML and DOM factories and trigger file picker", () => {
+  const unresolvedInst = {
+    instance_name: "Seal_Ring.1",
+    part_number: "Seal_Ring",
+    placement_status: STATUS_UNRESOLVED,
+    transform: null,
+  };
+  const placedInst = {
+    instance_name: "Housing.1",
+    part_number: "Housing",
+    placement_status: STATUS_PLACED,
+    transform: [0, 0, 0, 1, 0, 0, 0],
+  };
+
+  // 1. renderTreeNodeHtml
+  const unresolvedHtml = renderTreeNodeHtml(unresolvedInst);
+  assert.ok(unresolvedHtml.includes("inst-browse-btn"), "renderTreeNodeHtml must include .inst-browse-btn for unresolved row");
+  assert.ok(unresolvedHtml.includes(">Browse</button>"), "renderTreeNodeHtml must render Browse label");
+  assert.ok(unresolvedHtml.includes('aria-label="Browse for missing part Seal_Ring"'), "Browse button must have accessible aria-label");
+
+  const placedHtml = renderTreeNodeHtml(placedInst);
+  assert.equal(placedHtml.includes("inst-browse-btn"), false, "Placed row must NOT render Browse button");
+
+  // 2. createTreeNodeElement
+  const doc = createMinimalDocument();
+  const unresolvedEl = createTreeNodeElement(unresolvedInst, {}, doc);
+  const browseEl = unresolvedEl.querySelector(".inst-browse-btn");
+  assert.ok(browseEl, "createTreeNodeElement must render .inst-browse-btn on unresolved row");
+  assert.equal(browseEl.textContent, "Browse");
+  assert.equal(browseEl.getAttribute("data-instance-id"), "Seal_Ring.1");
+  assert.equal(browseEl.getAttribute("data-part-number"), "Seal_Ring");
+
+  const placedEl = createTreeNodeElement(placedInst, {}, doc);
+  assert.equal(placedEl.querySelector(".inst-browse-btn"), null, "createTreeNodeElement must NOT render Browse button on placed row");
+
+  // 3. Clicking Browse in AssemblyUI triggers onAddMissingFiles without selecting the row
+  const treeContainer = doc.createElement("div");
+  const browseCalls = [];
+  const selectCalls = [];
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    onAddMissingFiles: (ctx) => browseCalls.push(ctx),
+    onSelectInstance: (rec) => selectCalls.push(rec),
+  });
+
+  ui.setAssembly({
+    product_name: "Valve_Assembly.CATProduct",
+    instances: [placedInst, unresolvedInst],
+  });
+
+  const treeBrowseBtn = treeContainer.querySelector(".inst-browse-btn");
+  assert.ok(treeBrowseBtn, "Rendered tree must contain inline Browse button for unresolved row");
+  treeBrowseBtn.click();
+
+  assert.equal(browseCalls.length, 1, "Clicking Browse must invoke onAddMissingFiles");
+  assert.equal(browseCalls[0].instanceId, "Seal_Ring.1");
+  assert.equal(browseCalls[0].partNumber, "Seal_Ring");
+  assert.equal(selectCalls.length, 0, "Clicking Browse must not trigger row selection");
 });
 
 /* -------------------------------------------------------------------------- */

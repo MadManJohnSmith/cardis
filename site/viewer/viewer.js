@@ -40,7 +40,9 @@ import { AssemblyUI } from "./assembly_ui.js";
 
 const els = {
   drop: document.getElementById("drop"),
+  dropCompactPrompt: document.getElementById("drop-compact-prompt"),
   input: document.getElementById("file-input"),
+  assemblyFolderInput: document.getElementById("assembly-folder-input"),
   s42FolderInput: document.getElementById("s42-folder-input"),
   s42FolderButton: document.getElementById("s42-folder-button"),
   assemblyViewNote: document.getElementById("assembly-view-note"),
@@ -79,6 +81,7 @@ const els = {
   inspectorPanel: document.getElementById("inspector-panel"),
   assemblyTreeContainer: document.getElementById("assembly-tree-container"),
   assemblySummaryBar: document.getElementById("assembly-summary-bar"),
+  assemblyMissingBanner: document.getElementById("assembly-missing-banner"),
   assemblySwitcherContainer: document.getElementById("assembly-switcher-container"),
   instanceInspector: document.getElementById("instance-inspector"),
   explodedToolbar: document.getElementById("exploded-view-toolbar"),
@@ -161,10 +164,21 @@ const assemblyUI = new AssemblyUI({
   document: window.document,
   treeContainer: els.assemblyTreeContainer,
   summaryContainer: els.assemblySummaryBar,
+  missingBannerContainer: els.assemblyMissingBanner,
   inspectorContainer: els.instanceInspector,
   switcherContainer: els.assemblySwitcherContainer,
   toolbarContainer: els.explodedToolbar,
   scene: assemblyScene,
+  onAddMissingFiles: () => {
+    if (els.input) els.input.click();
+  },
+  onSelectMissingFolder: () => {
+    if (els.assemblyFolderInput) {
+      els.assemblyFolderInput.click();
+    } else if (els.s42FolderInput) {
+      els.s42FolderInput.click();
+    }
+  },
   onExplodeChange: () => {
     requestRender();
   },
@@ -1124,9 +1138,36 @@ function publishState() {
   window.viewer = viewerState;
 }
 
+function updateDropCompactPrompt(missingPartCount = 0) {
+  const count = Math.max(0, Number(missingPartCount) || 0);
+  if (!els.drop) return;
+  if (count > 0) {
+    els.drop.classList.add("has-missing-parts");
+    if (els.dropCompactPrompt) {
+      const noun = count === 1 ? "file" : "files";
+      const pronoun = count === 1 ? "it" : "them";
+      els.dropCompactPrompt.innerHTML =
+        `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
+        `<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>` +
+        `<polyline points="17 8 12 3 7 8"/>` +
+        `<line x1="12" y1="3" x2="12" y2="15"/>` +
+        `</svg>` +
+        `<span>${count} missing <code>.CATPart</code> ${noun} — drop ${pronoun} here or click to add to this assembly</span>`;
+      els.dropCompactPrompt.hidden = false;
+    }
+  } else {
+    els.drop.classList.remove("has-missing-parts");
+    if (els.dropCompactPrompt) {
+      els.dropCompactPrompt.innerHTML = "";
+      els.dropCompactPrompt.hidden = true;
+    }
+  }
+}
+
 function resetBeforeDecode(mode, fileName = null, { resetPartControls = false } = {}) {
   setUIMode(mode);
   els.drop.classList.add("compact");
+  updateDropCompactPrompt(0);
   renderQualityBadge(null);
   clearGate();
   clearError();
@@ -1405,6 +1446,7 @@ async function loadFlatAssemblyFromQuery() {
     });
   }
   const catalog = { resolvePart: (name) => entries.get(name) || null };
+  activeCatalog = null;
 
   resetBeforeDecode("assembly", manifest.title || "flat assembly");
   setStatus(`decoding ${manifest.instances.length} assembly parts…`);
@@ -1534,6 +1576,7 @@ function applyEvenShading(on) {
 /* ---- loading (Part Mode) ---- */
 
 async function loadFile(file) {
+  activeCatalog = null;
   resetBeforeDecode("part", file.name, { resetPartControls: true });
   setExport(null);
   setStatus(`decoding ${file.name} (${file.size.toLocaleString("en")} B)…`);
@@ -1754,18 +1797,32 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
   frameAndSnapshotAssembly({ document: doc, catalog, counts, preset: "iso" });
 
   els.canvas.hidden = false;
+  const missingPartNames =
+    counts.unresolvedInstances > 0 && typeof catalog.listUnresolved === "function"
+      ? catalog.listUnresolved(doc.instances || [])
+      : [];
+  const missingPartCount =
+    counts.unresolvedInstances > 0
+      ? (missingPartNames.length || counts.unresolvedInstances)
+      : 0;
+  updateDropCompactPrompt(missingPartCount);
+
   const allUnresolved =
     counts.totalInstances > 0 &&
     counts.unresolvedInstances === counts.totalInstances &&
     counts.placedInstances === 0 &&
     counts.identityInstances === 0;
+  const instanceSummary =
+    `${rootProduct.name} — ${counts.totalInstances} instance${counts.totalInstances === 1 ? "" : "s"} ` +
+    `(${counts.placedInstances} placed, ${counts.identityInstances} identity, ` +
+    `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable)`;
   setStatus(
     allUnresolved
       ? `${rootProduct.name} — ${counts.totalInstances} unresolved instance${counts.totalInstances === 1 ? "" : "s"}: ` +
-          `a .CATProduct contains no 3D mesh; drop the folder, a .zip, or select the .CATProduct together with its .CATPart files.`
-      : `${rootProduct.name} — ${counts.totalInstances} instance${counts.totalInstances === 1 ? "" : "s"} ` +
-          `(${counts.placedInstances} placed, ${counts.identityInstances} identity, ` +
-          `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable)`,
+          `a .CATProduct contains no 3D mesh; drop or browse missing .CATPart files (or a folder / .zip) to complete this assembly.`
+      : counts.unresolvedInstances > 0
+        ? `${instanceSummary}. Drop or browse missing .CATPart files to complete.`
+        : instanceSummary,
   );
   viewerState.status = "loaded";
   publishState();
@@ -1838,7 +1895,52 @@ async function loadS42MeshCollection(catalog) {
   resize();
 }
 
-async function handleUploadedInputs(inputs) {
+async function handleUploadedInputs(inputs, { allowMerge = true } = {}) {
+  const canMergeIntoActiveAssembly =
+    allowMerge &&
+    viewerState.mode === "assembly" &&
+    activeCatalog !== null &&
+    typeof activeCatalog.register === "function" &&
+    viewerState.assembly !== null &&
+    Number(viewerState.assembly.unresolvedInstances || 0) > 0 &&
+    viewerState.assembly.kind !== "s42-unique-mesh-view";
+
+  if (canMergeIntoActiveAssembly) {
+    try {
+      const activeRootName = viewerState.fileName;
+      const incoming = await ingestFiles(inputs);
+      if (isS42Catalog(incoming.catalog)) {
+        await loadS42MeshCollection(incoming.catalog);
+      } else if (incoming.hasRootProduct && incoming.rootProduct) {
+        await loadAssemblyFromCatalog(incoming.catalog, incoming.rootProduct.name);
+      } else if (incoming.partsCount > 0) {
+        await ingestFiles(incoming.catalog.getAllEntries(), { catalog: activeCatalog });
+        await loadAssemblyFromCatalog(activeCatalog, activeRootName);
+      } else {
+        setStatus("No .CATPart files found in the selected input; open assembly unchanged.");
+        publishState();
+      }
+      return;
+    } catch (err) {
+      clearScene();
+      activeCatalog = null;
+      updateDropCompactPrompt(0);
+      els.canvas.hidden = true;
+      setUIMode("part");
+      els.drop.classList.remove("compact");
+      viewerState.status = "failed";
+      viewerState.fileName = null;
+      viewerState.error = {
+        error_class: err.error_class || "ingest-error",
+        detail: err.detail || String(err),
+      };
+      showError(viewerState.error.error_class, viewerState.error.detail);
+      setStatus("Failed to load assembly");
+      publishState();
+      return;
+    }
+  }
+
   let isSinglePart = false;
   if (inputs instanceof FileList || Array.isArray(inputs)) {
     if (inputs.length === 1) {
@@ -1879,6 +1981,8 @@ async function handleUploadedInputs(inputs) {
     }
   } catch (err) {
     clearScene();
+    activeCatalog = null;
+    updateDropCompactPrompt(0);
     els.canvas.hidden = true;
     setUIMode("part");
     els.drop.classList.remove("compact");
@@ -1903,6 +2007,15 @@ els.input.addEventListener("change", () => {
   els.input.value = "";
 });
 
+if (els.assemblyFolderInput) {
+  els.assemblyFolderInput.addEventListener("change", () => {
+    if (els.assemblyFolderInput.files && els.assemblyFolderInput.files.length > 0) {
+      handleUploadedInputs(els.assemblyFolderInput.files);
+    }
+    els.assemblyFolderInput.value = "";
+  });
+}
+
 els.s42FolderButton.addEventListener("click", () => els.s42FolderInput.click());
 els.s42FolderInput.addEventListener("change", () => {
   if (els.s42FolderInput.files && els.s42FolderInput.files.length > 0) {
@@ -1912,6 +2025,12 @@ els.s42FolderInput.addEventListener("change", () => {
 });
 
 els.drop.addEventListener("click", () => els.input.click());
+els.drop.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" || ev.key === " ") {
+    ev.preventDefault();
+    els.input.click();
+  }
+});
 els.drop.addEventListener("dragover", (ev) => {
   ev.preventDefault();
   els.drop.classList.add("over");
@@ -2032,7 +2151,7 @@ const loadSample = async (file) => {
     return;
   }
   const name = file.replace(/\.sample$/, ".CATPart");
-  await handleUploadedInputs([new File([await response.arrayBuffer()], name)]);
+  await handleUploadedInputs([new File([await response.arrayBuffer()], name)], { allowMerge: false });
   if (viewerState.status === "loaded") shareSource = { sample: file };
 };
 

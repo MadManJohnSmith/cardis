@@ -95,6 +95,12 @@
     [/^Turn on hardware acceleration in the browser's settings, or open this page in another browser\.$/, "Activa la aceleración por hardware en la configuración del navegador o abre esta página en otro navegador."],
     [/^Full screen$/, "Pantalla completa"], [/^Exit full screen$/, "Salir de pantalla completa"],
     [/^(\d[\d,]*) of (\d[\d,]*)$/, "$1 de $2"],
+    [/^(\d+) missing parts not in catalog$/, "$1 piezas faltantes fuera del catálogo"],
+    [/^1 missing part not in catalog$/, "1 pieza faltante fuera del catálogo"],
+    [/^Add missing files$/, "Agregar archivos faltantes"],
+    [/^Select folder$/, "Elegir carpeta"],
+    [/^Browse$/, "Buscar"],
+    [/Drop or browse missing \.CATPart files to complete\.$/, "Suelta o busca los archivos .CATPart faltantes para completar."],
     [/^You can report it on GitHub with the error name above; the file itself is not needed\.$/, "Puedes reportarlo en GitHub con el nombre del error de arriba; no hace falta compartir el archivo."],
   ];
   function tr(text) {

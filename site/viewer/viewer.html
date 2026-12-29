@@ -50,6 +50,7 @@
           <p class="dim">Decoded locally by the WebAssembly port. Failures show their
           classified error, never a blank screen.</p>
         </div>
+        <div id="drop-compact-prompt" class="drop-compact-prompt" hidden></div>
       </div>
       <div class="samples">
         <span class="dim">No CATIA file at hand?</span>
@@ -137,6 +138,8 @@
         </div>
         <p class="lede">Parts and sub-assemblies in this product.</p>
         <div id="assembly-summary-bar" class="assembly-summary-bar"></div>
+        <div id="assembly-missing-banner" class="missing-parts-banner" hidden></div>
+        <input type="file" id="assembly-folder-input" accept=".CATPart,.catpart,.CATProduct,.catproduct" webkitdirectory directory multiple hidden>
         <div class="assembly-search">
           <input type="search" id="assembly-search" placeholder="Find a part by name" aria-label="Find a part by name" autocomplete="off">
           <span id="assembly-search-count" class="dim" aria-live="polite"></span>
