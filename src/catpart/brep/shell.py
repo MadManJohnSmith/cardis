@@ -66,13 +66,13 @@ from __future__ import annotations
 import dataclasses
 from collections import Counter
 
-from catpart._vec3 import cross as _cross, dot as _dot
 from catpart.geometry.facets import (
     SOUP_MARKERS,
     FacetScan,
     decode_soup,
     lex_rank_map,
 )
+from catpart.geometry.mesh import DisjointSet, edge_key, signed_volume
 
 #: A closed, manifold face set: every undirected triangle edge of the
 #: component is used exactly twice (boundary_edge_count == 0).
@@ -187,19 +187,6 @@ def _record_triangles(pool: list[Point3], lex: list[int], rec) -> tuple[tuple[in
     return decode_soup(pool, lex, one).triangles
 
 
-def _edge_key(a: int, b: int) -> tuple[int, int]:
-    return (a, b) if a < b else (b, a)
-
-
-def _signed_volume(pool: list[Point3], triangles: list[tuple[int, int, int]]) -> float:
-    """``sum dot(a, cross(b, c)) / 6`` — the enclosed volume for a closed
-    oriented component, in the exported winding (sign = convention)."""
-    total = 0.0
-    for i, j, k in triangles:
-        total += _dot(pool[i], _cross(pool[j], pool[k]))
-    return total / 6.0
-
-
 def decode_shells(pool: list[Point3], scan: FacetScan) -> ShellSet:
     """Partition a store's decoded faces into shells (TOP-03).
 
@@ -235,49 +222,32 @@ def decode_shells(pool: list[Point3], scan: FacetScan) -> ShellSet:
             continue
         placed.append((rec.offset, triangles))
 
-    # Edge-connected face components (union-find, deterministic: the
-    # smaller face index is the root).
-    parent = list(range(len(placed)))
-
-    def find(a: int) -> int:
-        while parent[a] != a:
-            parent[a] = parent[parent[a]]
-            a = parent[a]
-        return a
-
-    def union(a: int, b: int) -> None:
-        ra, rb = find(a), find(b)
-        if ra == rb:
-            return
-        if ra < rb:
-            parent[rb] = ra
-        else:
-            parent[ra] = rb
-
+    # Edge-connected face components (ordered deterministically by
+    # smallest face index).
+    disjoint = DisjointSet(len(placed))
     edge_owner: dict[tuple[int, int], int] = {}
     for fi, (_, triangles) in enumerate(placed):
         for tri in triangles:
             for e in ((tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])):
-                key = _edge_key(*e)
+                key = edge_key(*e)
                 owner = edge_owner.get(key)
                 if owner is None:
                     edge_owner[key] = fi
                 elif owner != fi:
-                    union(owner, fi)
+                    disjoint.union(owner, fi)
 
     members: dict[int, list[int]] = {}
     for fi in range(len(placed)):
-        members.setdefault(find(fi), []).append(fi)
+        members.setdefault(disjoint.find(fi), []).append(fi)
 
     shells = []
-    for root in sorted(members):
-        face_indices = members[root]
+    for face_indices in sorted(members.values(), key=lambda items: items[0]):
         triangles = [tri for fi in face_indices for tri in placed[fi][1]]
         edge_use: Counter[tuple[int, int]] = Counter()
         directed_use: Counter[tuple[int, int]] = Counter()
         for tri in triangles:
             for e in ((tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])):
-                edge_use[_edge_key(*e)] += 1
+                edge_use[edge_key(*e)] += 1
                 directed_use[e] += 1
         shells.append(
             FaceShell(
@@ -287,7 +257,7 @@ def decode_shells(pool: list[Point3], scan: FacetScan) -> ShellSet:
                 boundary_edges=sum(1 for v in edge_use.values() if v == 1),
                 max_edge_degree=max(edge_use.values()),
                 oriented=all(v <= 1 for v in directed_use.values()),
-                signed_volume=_signed_volume(pool, triangles),
+                signed_volume=signed_volume(pool, triangles),
             )
         )
     return ShellSet(
