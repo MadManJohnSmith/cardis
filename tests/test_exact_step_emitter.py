@@ -499,3 +499,223 @@ def test_real_occt_validates_planar_and_multicomponent(
             assert result.ok, result.refusal
             assert result.n_solids == expected_solids
             assert result.rule1_ok and result.rule2_ok and result.rule3_ok
+
+
+# ---------------------------------------------------------------------------
+# Retry caching, deterministic retry work cap, and fallback A/B toggle
+# ---------------------------------------------------------------------------
+
+
+def test_close_shells_cached_once_per_key_across_retry_passes(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """close_shells runs once per (shell_closure, planar_caps) key across Passes 1-4."""
+    vertices, triangles, groups = _box()
+    _patch_geometry(monkeypatch, vertices, triangles, groups)
+
+    close_calls: list[bool] = []
+    real_close_shells = ese.close_shells
+
+    def counting_close_shells(pts, grps, *, allow_planar_caps=False, **kwargs):
+        close_calls.append(bool(allow_planar_caps))
+        return real_close_shells(pts, grps, allow_planar_caps=allow_planar_caps, **kwargs)
+
+    monkeypatch.setattr(ese, "close_shells", counting_close_shells)
+    monkeypatch.setattr(ese, "read_stored_surfaces", lambda _data: (object(),))
+    monkeypatch.setattr(ese, "decode_exact_surfaces", lambda _data: (object(),))
+    monkeypatch.setattr(ese, "read_e5_surfaces", lambda _data: ((object(),), ()))
+    monkeypatch.setattr(
+        ese,
+        "stored_pieces",
+        lambda *_a, **_k: ([object()], {}, {}),
+    )
+    monkeypatch.setattr(
+        ese,
+        "join_facets",
+        lambda _v, refined, fitted, *_a, **_k: (refined, fitted),
+    )
+
+    # Trigger Pass 1 -> refusal, Pass 2 -> refusal, Pass 3 -> ok (+ facet_pieces), Pass 4 -> ok.
+    real_render = ese.exact_solid.render_exact_solid_step
+    render_calls = 0
+
+    def scripted_render(*args, **kwargs):
+        nonlocal render_calls
+        render_calls += 1
+        if render_calls <= 2:
+            return ese._refusal("edge-spline-exceeded")
+        return real_render(*args, **kwargs)
+
+    monkeypatch.setattr(ese.exact_solid, "render_exact_solid_step", scripted_render)
+    monkeypatch.setattr(
+        ese,
+        "refine_with_stored_surfaces",
+        lambda verts, grps, _stored, refine, **opts: (
+            *refine(
+                verts,
+                grps,
+                **{k: v for k, v in opts.items() if k not in ("patches_first", "cached_fits")},
+            ),
+            0,
+        ),
+    )
+
+    part = _part_file(tmp_path)
+    export, _v, _t = ese.emit_exact_step(part)
+    assert export.refusal is None, export.metadata
+    assert render_calls == 4
+    # Cached arm: close_shells(allow_planar_caps=False) runs only once across all 4 passes.
+    assert close_calls == [False]
+
+    # A/B baseline arm disables retry caching: close_shells runs on every pass.
+    close_calls.clear()
+    render_calls = 0
+    export_ab, _v, _t = ese.emit_exact_step_no_retry_cache(part)
+    assert export_ab.refusal is None, export_ab.metadata
+    assert render_calls == 4
+    assert close_calls == [False, False, False, False]
+
+
+def test_pass1_analytic_fits_cached_across_retries_and_pass4_skips_refine(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Pass 1 analytic fits are forwarded to Passes 2-3; Pass 4 reuses cached refinement."""
+    from catpart.brep import surface_fit
+
+    vertices, triangles, groups = _box()
+    _patch_geometry(monkeypatch, vertices, triangles, groups)
+    monkeypatch.setattr(ese, "read_stored_surfaces", lambda _data: (object(),))
+    monkeypatch.setattr(ese, "decode_exact_surfaces", lambda _data: (object(),))
+    monkeypatch.setattr(ese, "read_e5_surfaces", lambda _data: ((object(),), ()))
+    monkeypatch.setattr(ese, "stored_pieces", lambda *_a, **_k: ([object()], {}, {}))
+    monkeypatch.setattr(
+        ese, "join_facets", lambda _v, refined, fitted, *_a, **_k: (refined, fitted)
+    )
+
+    plane_fit_calls = 0
+    real_fit_plane = surface_fit.fit_plane_group
+
+    def counting_fit_plane(*args, **kwargs):
+        nonlocal plane_fit_calls
+        plane_fit_calls += 1
+        return real_fit_plane(*args, **kwargs)
+
+    monkeypatch.setattr(surface_fit, "fit_plane_group", counting_fit_plane)
+
+    # Make match_stored_surface return None so all 6 faces stay in `rest` and use cached_fits.
+    from catpart.brep import stored_surfaces as ss
+
+    monkeypatch.setattr(ss, "match_stored_surface", lambda *_a, **_k: None)
+    monkeypatch.setattr(ss, "_stored_patch", lambda *_a, **_k: None)
+
+    refine_calls = 0
+    real_refine_stored = ese.refine_with_stored_surfaces
+
+    def counting_refine_stored(*args, **kwargs):
+        nonlocal refine_calls
+        refine_calls += 1
+        return real_refine_stored(*args, **kwargs)
+
+    monkeypatch.setattr(ese, "refine_with_stored_surfaces", counting_refine_stored)
+
+    render_calls = 0
+    real_render = ese.exact_solid.render_exact_solid_step
+
+    def scripted_render(*args, **kwargs):
+        nonlocal render_calls
+        render_calls += 1
+        if render_calls <= 2:
+            return ese._refusal("edge-spline-exceeded")
+        return real_render(*args, **kwargs)
+
+    monkeypatch.setattr(ese.exact_solid, "render_exact_solid_step", scripted_render)
+
+    export, _v, _t = ese.emit_exact_step(_part_file(tmp_path))
+    assert export.refusal is None, export.metadata
+    assert render_calls == 4
+    # Pass 4 (repair_facets=True) hits refine_cache, so refine_with_stored_surfaces runs 3x (not 4x).
+    assert refine_calls == 3
+    # All 6 planar faces fit on Pass 1 only; Passes 2 and 3 reuse cached Pass 1 analytic fits.
+    assert plane_fit_calls == 6
+
+
+def test_retry_budget_routes_directly_to_stored_solid_step(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """Exhausting deterministic retry budget proceeds directly to stored_solid_step."""
+    vertices, triangles, groups = _box()  # 12 triangles
+    _patch_geometry(monkeypatch, vertices, triangles, groups)
+    monkeypatch.setattr(ese, "read_stored_surfaces", lambda _data: (object(),))
+    monkeypatch.setattr(ese, "decode_exact_surfaces", lambda _data: (object(),))
+    monkeypatch.setattr(ese, "read_records", lambda _data: {1: ("stub", b"")})
+
+    emit_calls: list[tuple[object, bool]] = []
+    real_emit_groups = ese._emit_from_groups
+
+    def recording_emit(*args, stored_surfaces=None, patches_first=False, **kwargs):
+        emit_calls.append((stored_surfaces is not None, bool(patches_first)))
+        if not emit_calls or len(emit_calls) == 1:
+            return ese._refusal("unfitted-faces"), triangles
+        return real_emit_groups(
+            *args, stored_surfaces=stored_surfaces, patches_first=patches_first, **kwargs
+        )
+
+    monkeypatch.setattr(ese, "_emit_from_groups", recording_emit)
+
+    stored_calls: list[str] = []
+
+    def fake_stored_solid(_data, _verts, _groups, _name, _records):
+        stored_calls.append("stored")
+        return ese.ExactStepExport(
+            step_text="ISO-10303-21;\nEND-ISO-10303-21;\n",
+            faces=(),
+            shell_count=1,
+            chord_vol_tol_rel=1e-6,
+            refusal=None,
+            metadata={},
+        )
+
+    monkeypatch.setattr(ese, "stored_solid_step", fake_stored_solid)
+
+    # Budget = 12 triangles: Pass 1 uses 12; Pass 2 would require 24 > 12 -> skip directly to stored_solid_step.
+    export, _v, out_triangles = ese.emit_exact_step(
+        _part_file(tmp_path), retry_budget_triangles=12
+    )
+    assert export.refusal is None
+    assert export.metadata["road"] == "stored_solids"
+    assert emit_calls == [(False, False)]
+    assert stored_calls == ["stored"]
+    assert out_triangles == triangles
+
+
+def test_emit_stored_solid_fallback_and_ab_toggle(tmp_path: Path, monkeypatch) -> None:
+    """emit_stored_solid_fallback returns original mesh; A/B baseline arm omits it."""
+    vertices, triangles, groups = _box()
+    _patch_geometry(monkeypatch, vertices, triangles, groups)
+    monkeypatch.setattr(ese, "read_records", lambda _data: None)
+    monkeypatch.setattr(
+        ese,
+        "framed_solid_step",
+        lambda _framed, _v, _g, _name: ese.ExactStepExport(
+            step_text="ISO-10303-21;\nEND-ISO-10303-21;\n",
+            faces=(),
+            shell_count=1,
+            chord_vol_tol_rel=1e-6,
+            refusal=None,
+            metadata={},
+        ),
+    )
+
+    assert getattr(ese.emit_exact_step, "stored_solid_fallback", None) is ese.emit_stored_solid_fallback
+    assert getattr(ese.emit_exact_step_no_retry_cache, "stored_solid_fallback", None) is None
+    assert getattr(ese.emit_exact_step_no_stored_solids, "stored_solid_fallback", None) is None
+
+    fb_export, fb_vertices, fb_triangles = ese.emit_stored_solid_fallback(
+        _part_file(tmp_path)
+    )
+    assert fb_export.refusal is None
+    assert fb_export.metadata["road"] == "framed_solids"
+    assert fb_export.metadata["validation_fallback"] is True
+    assert fb_vertices == vertices
+    assert fb_triangles == triangles
+

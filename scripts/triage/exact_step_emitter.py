@@ -96,6 +96,8 @@ __all__ = [
     "emit_exact_step",
     "emit_exact_step_no_decoded",
     "emit_exact_step_no_rescue",
+    "emit_exact_step_no_retry_cache",
+    "emit_stored_solid_fallback",
     "main",
 ]
 
@@ -117,6 +119,25 @@ ABSORB_SLIVERS_ENV = "CATPART_ABSORB_SLIVERS"
 #: and 658,972 triangles.  475,000 sits between the completed population
 #: and the new timeouts.  ``<= 0`` disables the cap.
 FIT_BUDGET_TRIANGLES = 475_000  # metric-constant: ADR-0006
+
+#: Deterministic cumulative retry work cap across passes in ``emit_exact_step``,
+#: in decoded triangles.  Pass 1 always runs untouched; when a refused part
+#: would exceed this cumulative triangle budget on a subsequent retry pass and
+#: has ``store_records`` or ``framed`` bytes available, it proceeds directly to
+#: ``stored_solid_step`` / ``framed_solid_step``.  ``<= 0`` disables the cap.
+RETRY_BUDGET_TRIANGLES = FIT_BUDGET_TRIANGLES
+
+#: Analytic surface entities whose unchanged per-group Pass 1 fits are cached
+#: and reused across retry passes.
+ANALYTIC_FIT_ENTITIES = frozenset(
+    {
+        "PLANE",
+        "CYLINDRICAL_SURFACE",
+        "CONICAL_SURFACE",
+        "SPHERICAL_SURFACE",
+        "TOROIDAL_SURFACE",
+    }
+)
 
 #: Refusals that a face with the wrong surface, or with none, can cause.
 STORED_SURFACE_RETRY = frozenset({"unfitted-faces", "edge-spline-exceeded"})
@@ -442,6 +463,20 @@ def _emit_from_groups(
     repair_facets: bool = False,
     patches_first: bool = False,
     no_surface_display: bool = False,
+    closure_cache: dict[
+        tuple[bool, bool, float],
+        tuple[list[Point], list[Triangle], tuple[FaceGroup, ...], dict[str, Any]],
+    ]
+    | None = None,
+    fit_cache: dict[
+        tuple[bool, bool, float], dict[tuple[Any, Any], tuple[tuple[Any, ...], FaceSurface]]
+    ]
+    | None = None,
+    refine_cache: dict[
+        tuple[tuple[bool, bool, float], bool, bool],
+        tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None], int],
+    ]
+    | None = None,
 ) -> tuple[ExactStepExport, list[Triangle]]:
     """Fit, re-index and render already-exported mesh geometry.
 
@@ -518,15 +553,50 @@ def _emit_from_groups(
         cap_attempts.append((False, 2.0 * SNAP_MAX_TOL_MM))
         cap_attempts.append((True, 0.0))
 
+    def _cached_shell_closure(
+        cur_vertices: Sequence[Sequence[float]],
+        cur_triangles: Sequence[Sequence[int]],
+        cur_groups: Sequence[FaceGroup],
+        *,
+        enabled: bool,
+        planar_caps_flag: bool,
+        bridge_seam_tol_mm: float = 0.0,
+    ) -> tuple[
+        list[Point],
+        list[Triangle],
+        tuple[FaceGroup, ...],
+        dict[str, Any],
+    ]:
+        key = (bool(enabled), bool(planar_caps_flag), float(bridge_seam_tol_mm))
+        if closure_cache is not None and key in closure_cache:
+            c_verts, c_tris, c_grps, c_info = closure_cache[key]
+            return c_verts, c_tris, c_grps, dict(c_info)
+        result = _apply_shell_closure(
+            cur_vertices,
+            cur_triangles,
+            cur_groups,
+            enabled=enabled,
+            planar_caps=planar_caps_flag,
+            bridge_seam_tol_mm=bridge_seam_tol_mm,
+        )
+        if closure_cache is not None:
+            closure_cache[key] = (result[0], result[1], result[2], dict(result[3]))
+        return result
+
     first_detail = ""
     first_triangles: list[Triangle] | None = None
     for attempt_index, (attempt_planar_caps, attempt_bridge_tol) in enumerate(cap_attempts):
-        vertices, triangles, groups, closure = _apply_shell_closure(
+        closure_key = (
+            bool(shell_closure),
+            bool(attempt_planar_caps),
+            float(attempt_bridge_tol),
+        )
+        vertices, triangles, groups, closure = _cached_shell_closure(
             vertices,
             triangles,
             groups,
             enabled=shell_closure,
-            planar_caps=attempt_planar_caps,
+            planar_caps_flag=attempt_planar_caps,
             bridge_seam_tol_mm=attempt_bridge_tol,
         )
         base: dict[str, Any] = {
@@ -576,18 +646,53 @@ def _emit_from_groups(
         final_triangles = [
             tuple(int(index) for index in triangle) for triangle in triangles
         ]
+        refine_key = (closure_key, stored_surfaces is not None, bool(patches_first))
         try:
-            refined, fitted, stored_count = refine_with_stored_surfaces(
-                vertices,
-                groups,
-                stored_surfaces,
-                refine_face_groups,
-                decoded_surfaces=decoded,
-                tol_mm=tol_mm,
-                patches_first=patches_first,
-                merge_cosurface=merge_cosurface,
-                rule1_only=True,
-            )
+            if refine_cache is not None and refine_key in refine_cache:
+                cached_refined, cached_fitted, stored_count = refine_cache[refine_key]
+                refined, fitted = cached_refined, dict(cached_fitted)
+            else:
+                cached_fits = (
+                    fit_cache.get(closure_key)
+                    if fit_cache is not None and stored_surfaces is not None
+                    else None
+                )
+                refine_kwargs: dict[str, Any] = {
+                    "decoded_surfaces": decoded,
+                    "tol_mm": tol_mm,
+                    "patches_first": patches_first,
+                    "merge_cosurface": merge_cosurface,
+                    "rule1_only": True,
+                }
+                if cached_fits:
+                    refine_kwargs["cached_fits"] = cached_fits
+                refined, fitted, stored_count = refine_with_stored_surfaces(
+                    vertices,
+                    groups,
+                    stored_surfaces,
+                    refine_face_groups,
+                    **refine_kwargs,
+                )
+                if refine_cache is not None:
+                    refine_cache[refine_key] = (refined, dict(fitted), stored_count)
+                if fit_cache is not None and stored_surfaces is None:
+                    input_by_key = {
+                        (group.face_id, group.component_id): group.triangles
+                        for group in groups
+                    }
+                    analytic_fits: dict[
+                        tuple[Any, Any], tuple[tuple[Any, ...], FaceSurface]
+                    ] = {}
+                    for group in refined:
+                        key = (group.face_id, group.component_id)
+                        surface = fitted.get(key)
+                        if (
+                            surface is not None
+                            and surface.entity in ANALYTIC_FIT_ENTITIES
+                            and input_by_key.get(key) == group.triangles
+                        ):
+                            analytic_fits[key] = (group.triangles, surface)
+                    fit_cache[closure_key] = analytic_fits
         except TimeoutError:
             # The runner's per-part cap (cp-07c) must stay a timeout row, not
             # be folded into the structured refusal taxonomy by this catch.
@@ -739,8 +844,8 @@ def _emit_from_groups(
         if export.refusal is None and not export.step_text:
             return _refusal("render-failed:empty-step-text", base), final_triangles
         if extraction.excluded and export.refusal is None and attempt_index + 1 < len(cap_attempts):
-            capped_vertices, capped_triangles, capped_groups, closure = _apply_shell_closure(
-                vertices, triangles, groups, enabled=True, planar_caps=True
+            capped_vertices, capped_triangles, capped_groups, closure = _cached_shell_closure(
+                vertices, triangles, groups, enabled=True, planar_caps_flag=True
             )
             if closure.get("shell_closure_planar_caps"):
                 capped, capped_triangles = _emit_from_groups(
@@ -791,6 +896,8 @@ def emit_exact_step(
     use_stored_surfaces: bool = True,
     use_facet_repair: bool = True,
     use_stored_solids: bool = True,
+    use_retry_cache: bool = True,
+    retry_budget_triangles: int | None = None,
 ) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
     """Emit one CATPart as an exact STEP solid (corpus-runner contract).
 
@@ -908,6 +1015,28 @@ def emit_exact_step(
         if data is not None:
             data.close()
 
+    closure_cache: (
+        dict[
+            tuple[bool, bool, float],
+            tuple[list[Point], list[Triangle], tuple[FaceGroup, ...], dict[str, Any]],
+        ]
+        | None
+    ) = {} if use_retry_cache else None
+    fit_cache: (
+        dict[
+            tuple[bool, bool, float],
+            dict[tuple[Any, Any], tuple[tuple[Any, ...], FaceSurface]],
+        ]
+        | None
+    ) = {} if use_retry_cache else None
+    refine_cache: (
+        dict[
+            tuple[tuple[bool, bool, float], bool, bool],
+            tuple[tuple[FaceGroup, ...], dict[Any, FaceSurface | None], int],
+        ]
+        | None
+    ) = {} if use_retry_cache else None
+
     def emit_once(**options: Any) -> tuple[ExactStepExport, list[Triangle]]:
         with keep_tangent_edges(options.get("patches_first", False)):
             return _emit_from_groups(**options)
@@ -931,7 +1060,28 @@ def emit_exact_step(
         store_circle_index=store_circle_index,
         e5_surfaces=e5_surfaces,
         no_surface_display=no_surface_display,
+        closure_cache=closure_cache,
+        fit_cache=fit_cache,
+        refine_cache=refine_cache,
     )
+    retry_budget = (
+        RETRY_BUDGET_TRIANGLES
+        if retry_budget_triangles is None
+        else int(retry_budget_triangles)
+    )
+    fit_triangles = sum(len(group.triangles) for group in groups)
+    has_solid_fallback = bool(store_records or framed)
+    work_triangles = fit_triangles
+
+    def _consume_retry_budget() -> bool:
+        nonlocal work_triangles
+        if retry_budget <= 0 or not has_solid_fallback or export.refusal is None:
+            return True
+        if work_triangles + fit_triangles > retry_budget:
+            return False
+        work_triangles += fit_triangles
+        return True
+
     retry: dict[str, Any] = {}
     export, triangle_list = emit()
     # A fitted arc is a surface that nobody stored, so the file goes first (#1191).
@@ -941,15 +1091,35 @@ def emit_exact_step(
     exact = use_stored_surfaces and (stored_surfaces or decoded)
     if (arcs and stored_surfaces) or (exact and export.refusal in STORED_SURFACE_RETRY):
         options: dict[str, Any] = {"stored_surfaces": stored_surfaces}
-        # With no stored surface it is the first try again.
-        again, again_triangles = emit(**options) if stored_surfaces else (export, triangle_list)
-        if decoded and not arcs and again.refusal is not None:
-            # Only now: these rules can spoil a part that the second try writes (#1291).
-            options["patches_first"] = True
-            second = {"second_refusal": again.refusal} if stored_surfaces else {}
-            again, again_triangles = emit(**options)
-            again = _with_metadata(again, {"patches_first": True, **second})
-        if again.refusal is None and (not arcs or again.metadata.get("stored_surface_groups")):
+        budget_exhausted = False
+        if stored_surfaces:
+            if _consume_retry_budget():
+                again, again_triangles = emit(**options)
+            else:
+                again, again_triangles = export, triangle_list
+                budget_exhausted = True
+        else:
+            # With no stored surface it is the first try again.
+            again, again_triangles = export, triangle_list
+        if not budget_exhausted and decoded and not arcs and again.refusal is not None:
+            if _consume_retry_budget():
+                # Only now: these rules can spoil a part that the second try writes (#1291).
+                options["patches_first"] = True
+                second = {"second_refusal": again.refusal} if stored_surfaces else {}
+                again, again_triangles = emit(**options)
+                again = _with_metadata(again, {"patches_first": True, **second})
+            else:
+                budget_exhausted = True
+        if budget_exhausted:
+            export = _with_metadata(
+                export,
+                {
+                    "retry_budget_exceeded": True,
+                    "retry_work_triangles": work_triangles,
+                    "retry_budget_triangles": retry_budget,
+                },
+            )
+        elif again.refusal is None and (not arcs or again.metadata.get("stored_surface_groups")):
             retry = options
             export = again if arcs else _with_metadata(again, {"first_refusal": export.refusal})
             triangle_list = again_triangles
@@ -980,6 +1150,84 @@ def emit_exact_step(
             export = _with_metadata(export, {road: solid.refusal})
     vertex_list = [tuple(float(component) for component in vertex) for vertex in vertices]
     return export, vertex_list, triangle_list
+
+
+def emit_stored_solid_fallback(
+    path: Path,
+    *,
+    header_name: str | None = None,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """Emit stored/framed solids directly against the original file mesh.
+
+    Used by ``exact_step_corpus_run.py`` when the primary mesh-road STEP fails
+    OCCT Rule 2, Rule 3, or triggers a validator worker timeout.  Returns the
+    original file mesh so Rule 3 compares the fallback solid against the
+    unmodified mesh with unchanged tolerances.
+    """
+    data = None
+    store_records = None
+    framed = b""
+    try:
+        with open(path, "rb") as handle:
+            data = mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ)
+        whole = in_one_piece(data)
+        _summary, vertices, triangles, groups = export_mesh_with_faces(whole)
+        framed = bytes(whole)
+        try:
+            store_records = read_records(whole)
+        except TimeoutError:
+            raise
+        except Exception:  # noqa: BLE001 - framed_solid_step may still succeed
+            store_records = None
+    except TimeoutError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - unreadable/undecodable part
+        return _refusal(f"export-failed:{type(exc).__name__}: {exc}"), [], []
+    finally:
+        if data is not None:
+            data.close()
+
+    vertex_list = [tuple(float(component) for component in vertex) for vertex in vertices]
+    triangle_list = [tuple(map(int, triangle[:3])) for triangle in triangles]
+    name = header_name or DEFAULT_HEADER_NAME
+    roads: dict[str, Any] = {
+        "framed_solids": lambda: framed_solid_step(framed, vertices, groups, name)
+    }
+    if store_records:
+        read = functools.partial(
+            stored_solid_step, None, vertices, groups, name, store_records
+        )
+        roads = {"stored_solids": read, **roads}
+    refusals: dict[str, Any] = {}
+    for road, write in roads.items():
+        try:
+            solid = write()
+        except TimeoutError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - fail-closed fallback
+            refusals[road] = f"{type(exc).__name__}: {exc}"
+            continue
+        if solid.refusal is None and solid.step_text:
+            return (
+                _with_metadata(solid, {"road": road, "validation_fallback": True}),
+                vertex_list,
+                triangle_list,
+            )
+        refusals[road] = solid.refusal or "empty-step-text"
+    return _refusal("stored-solid-fallback-refused", refusals), vertex_list, triangle_list
+
+
+emit_exact_step.stored_solid_fallback = emit_stored_solid_fallback  # type: ignore[attr-defined]
+
+
+def emit_exact_step_no_retry_cache(
+    path: Path,
+    **kwargs: Any,
+) -> tuple[ExactStepExport, list[Point], list[Triangle]]:
+    """A/B 'before' arm: disable retry caching, retry work cap, and validation fallback."""
+    kwargs["use_retry_cache"] = False
+    kwargs["retry_budget_triangles"] = 0
+    return emit_exact_step(path, **kwargs)
 
 
 def emit_exact_step_no_decoded(
