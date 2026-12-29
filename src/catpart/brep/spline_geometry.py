@@ -512,12 +512,12 @@ class _Patch:
 
     def u_ders(self, u: float, max_order: int = 2) -> tuple[int, list[list[float]]]:
         u = min(self.u_high, max(self.u_low, float(u)))
-        span = _find_span(len(self.control), self.u_degree, u, self.u_knots)
+        span = find_span(len(self.control), self.u_degree, u, self.u_knots)
         return _basis_derivatives(span, u, self.u_degree, self.u_knots, max_order)
 
     def v_ders(self, v: float, max_order: int = 2) -> tuple[int, list[list[float]]]:
         v = min(self.v_high, max(self.v_low, float(v)))
-        span = _find_span(len(self.control[0]), self.v_degree, v, self.v_knots)
+        span = find_span(len(self.control[0]), self.v_degree, v, self.v_knots)
         return _basis_derivatives(span, v, self.v_degree, self.v_knots, max_order)
 
     def combine(
@@ -863,9 +863,8 @@ class _Patch:
         return su, sv
 
 
-#: Patches kept between calls: sized for multi-face B-spline parts so face
-#: switches do not evict scan grids and nearest-point caches.
-_PATCH_CACHE_SIZE = 128
+#: Patches kept between calls: an edge alternates between two faces.
+_PATCH_CACHE_SIZE = 4
 #: Projections kept per patch before the store starts again from empty.
 _NEAREST_CACHE_SIZE = 20_000
 _PATCH_FIELDS = (
