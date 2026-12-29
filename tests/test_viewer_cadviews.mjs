@@ -1,7 +1,7 @@
 /* Test suite for the W22 CAD-view module (site/viewer/cadviews.js):
    the CATIA-space preset mapping per display mode, the pose-based
-   orbit controller (preset transitions, cancellation, orbit.js-compat
-   framing), and the client-side mesh components behind the Bodies
+   orbit controller (preset transitions, cancellation, frame()
+   refitting), and the client-side mesh components behind the Bodies
    section. Pure ES module over the pinned three.js — zero npm
    dependencies. Run via: node tests/test_viewer_cadviews.mjs
    (wired into the gate's `node --test tests/*.mjs`). */
@@ -162,7 +162,7 @@ function newCamera() {
   vecClose(new THREE.Vector3(...ro.up), [0, 1, 0], EPS, "assembly front: screen-up = world Y");
 }
 
-/* ---- 5. orbit.js-compatible frame() ------------------------------ */
+/* ---- 5. frame() refits target + radius while keeping angles ------ */
 
 {
   const camera = newCamera();
