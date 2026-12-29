@@ -112,3 +112,38 @@ def test_export_console_script_help() -> None:
     assert "catpart-export" in proc.stdout
     assert proc.stdout.strip().startswith("usage:")
     assert "-o" in proc.stdout
+
+
+def test_cardis_console_scripts_version_and_prefix(tmp_path: Path) -> None:
+    from catpart._cli_contract import package_version
+
+    version = package_version()
+    for tool in (
+        "cardis-inspect",
+        "cardis-fitness",
+        "cardis-export",
+        "cardis-rewrite",
+        "cardis-describe",
+        "cardis-diff",
+    ):
+        proc = subprocess.run(
+            [tool, "--version"], capture_output=True, text=True, timeout=60
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.strip() == f"{tool} {version}"
+
+    missing = tmp_path / "missing.CATPart"
+    proc = subprocess.run(
+        ["cardis-inspect", str(missing)], capture_output=True, text=True, timeout=60
+    )
+    assert proc.returncode == 1
+    assert proc.stderr.startswith("cardis-inspect: error:")
+
+    proc = subprocess.run(
+        ["cardis-diff", str(missing), str(missing)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 1
+    assert proc.stderr.startswith("cardis-diff: error:")

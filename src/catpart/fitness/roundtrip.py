@@ -59,7 +59,7 @@ def measure_file(path: Path) -> dict:
     except rewrite.RewriteError as exc:
         status = DIFFERS if exc.error_class == rewrite.ERROR_MISMATCH else REFUSED
         return _record(status, exc.structure, exc.error_class, exc.detail)
-    except Exception as exc:  # noqa: BLE001 - per-file boundary, never aborts the run
+    except Exception as exc:  # per-file boundary, never aborts the run
         return _record(REFUSED, None, ERROR_CRASH, f"{type(exc).__name__}: {exc}")
     return _record(IDENTICAL)
 

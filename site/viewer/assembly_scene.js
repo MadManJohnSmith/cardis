@@ -329,13 +329,12 @@ export class GeometryPool {
       throw new Error(`Cannot register null geometry for PartNumber "${partNumber}"`);
     }
     const norm = normalizePartNumber(partNumber);
-    // The CATIA-style crease-edge overlay (2026-11-21): built ONCE per
-    // unique part geometry (the 25-degree threshold of EdgesGeometry)
-    // and shared by every instance's overlay; disposes with the pool.
-    const edges = geometry.index ? new THREE.EdgesGeometry(geometry, 25) : null;
+    // Crease-edge overlays (25-degree EdgesGeometry) are built lazily per
+    // unique part geometry by AssemblyScene's time-sliced scheduler when
+    // edges are enabled, shared across every instance, and disposed with the pool.
     const item = {
       geometry,
-      edges,
+      edges: null,
       curves,
       summary,
       material,
@@ -569,6 +568,19 @@ export function computeExplodedPosition(basePos, centroid, scale, options = {}) 
 
 // --- 6. Scene Graph Engine (AssemblyScene & AssemblyRoot) ----------------------
 
+const LOAD_FRAME_BUDGET_MS = 12;
+const EDGE_SLICE_BUDGET_MS = 12;
+
+function nowMs() {
+  return typeof performance !== "undefined" && typeof performance.now === "function"
+    ? performance.now()
+    : Date.now();
+}
+
+function yieldToMacrotask() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 /**
  * The 3D Spatial Assembly Placement & WebGL Scene Graph Engine.
  *
@@ -652,6 +664,22 @@ export class AssemblyScene {
 
     /** @type {boolean} Global curves visibility state */
     this.curvesVisible = false;
+
+    /** @type {number} Monotonic generation counter incremented on clear()/dispose() */
+    this._sceneGeneration = 0;
+    /** @type {number} Monotonic generation counter to cancel stale lazy-edge timers */
+    this._edgeGeneration = 0;
+    /** @type {ReturnType<typeof setTimeout>|null} Pending timer handle for lazy edge slicing */
+    this._edgeTimerId = null;
+    /** @type {string[]} Queue of canonical part numbers awaiting lazy edge generation */
+    this._edgeQueue = [];
+    /** @type {Set<string>} Set of canonical part numbers currently queued */
+    this._edgeQueuedSet = new Set();
+    /** @type {number} Time-slice budget in ms for background edge generation */
+    this._edgeSliceBudgetMs =
+      typeof options.edgeSliceBudgetMs === "number" && options.edgeSliceBudgetMs >= 0
+        ? options.edgeSliceBudgetMs
+        : EDGE_SLICE_BUDGET_MS;
   }
 
   /**
@@ -819,8 +847,10 @@ export class AssemblyScene {
     this.root.add(instanceGroup);
     this.instances.set(instanceName, instanceGroup);
 
-    // Refresh bounds and centroid
-    this._recomputeBoundsAndCentroid();
+    // Refresh bounds and centroid (skipped during bulk loadAssembly, which recomputes once)
+    if (!options._skipBoundsRecompute) {
+      this._recomputeBoundsAndCentroid();
+    }
 
     return instanceGroup;
   }
@@ -846,14 +876,35 @@ export class AssemblyScene {
     this.clear();
     this.geometryPool.dispose();
 
+    const loadGeneration = this._sceneGeneration;
     const decodeFn = options.decodeExport;
+    const frameBudgetMs =
+      typeof options.yieldBudgetMs === "number" && options.yieldBudgetMs >= 0
+        ? options.yieldBudgetMs
+        : LOAD_FRAME_BUDGET_MS;
+    let sliceStart = nowMs();
 
     // 1. Resolve and decode geometries
     for (let index = 0; index < productDoc.instances.length; index += 1) {
+      if (this._sceneGeneration !== loadGeneration) {
+        return {
+          totalInstances: this.instances.size,
+          placedInstances: this.getInstancesByStatus(STATUS_PLACED).length,
+          identityInstances: this.getInstancesByStatus(STATUS_IDENTITY).length,
+          unresolvedInstances: this.getInstancesByStatus(STATUS_UNRESOLVED).length,
+          undecodableInstances: this.getInstancesByStatus(STATUS_UNDECODABLE).length,
+          spatialInstances: this.getPlacedInstances().length,
+          uniqueGeometries: this.geometryPool.uniqueGeometryCount,
+        };
+      }
       const record = productDoc.instances[index];
       const partNumber = record.part_number;
       if (!partNumber) {
         options.onProgress?.({ completed: index + 1, total: productDoc.instances.length });
+        if (nowMs() - sliceStart >= frameBudgetMs) {
+          await yieldToMacrotask();
+          sliceStart = nowMs();
+        }
         continue;
       }
 
@@ -862,6 +913,20 @@ export class AssemblyScene {
         if (catEntry && typeof catEntry.getGeometry === "function") {
           try {
             const decoded = await catEntry.getGeometry();
+            if (this._sceneGeneration !== loadGeneration) {
+              if (decoded?.geometry && typeof decoded.geometry.dispose === "function") {
+                decoded.geometry.dispose();
+              }
+              return {
+                totalInstances: this.instances.size,
+                placedInstances: this.getInstancesByStatus(STATUS_PLACED).length,
+                identityInstances: this.getInstancesByStatus(STATUS_IDENTITY).length,
+                unresolvedInstances: this.getInstancesByStatus(STATUS_UNRESOLVED).length,
+                undecodableInstances: this.getInstancesByStatus(STATUS_UNDECODABLE).length,
+                spatialInstances: this.getPlacedInstances().length,
+                uniqueGeometries: this.geometryPool.uniqueGeometryCount,
+              };
+            }
             if (decoded && decoded.geometry) {
               this.registerGeometry(
                 partNumber,
@@ -876,6 +941,17 @@ export class AssemblyScene {
         } else if (catEntry && typeof catEntry.getBytes === "function" && decodeFn) {
           try {
             const bytes = await catEntry.getBytes();
+            if (this._sceneGeneration !== loadGeneration) {
+              return {
+                totalInstances: this.instances.size,
+                placedInstances: this.getInstancesByStatus(STATUS_PLACED).length,
+                identityInstances: this.getInstancesByStatus(STATUS_IDENTITY).length,
+                unresolvedInstances: this.getInstancesByStatus(STATUS_UNRESOLVED).length,
+                undecodableInstances: this.getInstancesByStatus(STATUS_UNDECODABLE).length,
+                spatialInstances: this.getPlacedInstances().length,
+                uniqueGeometries: this.geometryPool.uniqueGeometryCount,
+              };
+            }
             if (bytes && bytes.length > 0) {
               const decoded = decodeFn(bytes);
               if (decoded && decoded.vertices && decoded.triangles) {
@@ -891,6 +967,22 @@ export class AssemblyScene {
         }
       }
       options.onProgress?.({ completed: index + 1, total: productDoc.instances.length, partNumber });
+      if (nowMs() - sliceStart >= frameBudgetMs) {
+        await yieldToMacrotask();
+        sliceStart = nowMs();
+      }
+    }
+
+    if (this._sceneGeneration !== loadGeneration) {
+      return {
+        totalInstances: this.instances.size,
+        placedInstances: this.getInstancesByStatus(STATUS_PLACED).length,
+        identityInstances: this.getInstancesByStatus(STATUS_IDENTITY).length,
+        unresolvedInstances: this.getInstancesByStatus(STATUS_UNRESOLVED).length,
+        undecodableInstances: this.getInstancesByStatus(STATUS_UNDECODABLE).length,
+        spatialInstances: this.getPlacedInstances().length,
+        uniqueGeometries: this.geometryPool.uniqueGeometryCount,
+      };
     }
 
     // 2. Instantiate all declared instances
@@ -901,10 +993,13 @@ export class AssemblyScene {
         status = STATUS_UNRESOLVED;
       }
 
-      this.addInstance({
-        ...record,
-        placement_status: status,
-      });
+      this.addInstance(
+        {
+          ...record,
+          placement_status: status,
+        },
+        { _skipBoundsRecompute: true },
+      );
     }
 
     // 3. Compute final bounds and centroid
@@ -913,6 +1008,11 @@ export class AssemblyScene {
     // 4. Auto-frame camera if requested
     if (options.autoFrame !== false && options.orbit) {
       this.frameCamera(options.orbit);
+    }
+
+    // 5. Schedule lazy time-sliced crease-edge generation when enabled
+    if (this.edgesEnabled) {
+      this._schedulePendingEdges();
     }
 
     return {
@@ -1105,7 +1205,7 @@ export class AssemblyScene {
   /**
    * Frames the camera orbit on the aggregate bounding sphere.
    *
-   * @param {any} orbit - Orbit controller with frame(center, radius) method (site/viewer/orbit.js)
+   * @param {any} orbit - Orbit controller with frame(center, radius) method (createCadOrbit in site/viewer/cadviews.js)
    * @param {THREE.Camera} [camera=null]
    * @returns {THREE.Sphere}
    */
@@ -1306,6 +1406,98 @@ export class AssemblyScene {
   }
 
   /**
+   * Cancels any pending background crease-edge generation timers and clears the queue.
+   * @private
+   */
+  _cancelEdgeBuild() {
+    this._edgeGeneration += 1;
+    if (this._edgeTimerId !== null) {
+      clearTimeout(this._edgeTimerId);
+      this._edgeTimerId = null;
+    }
+    this._edgeQueue.length = 0;
+    this._edgeQueuedSet.clear();
+  }
+
+  /**
+   * Enqueues any pool entries whose crease-edge geometry has not yet been built
+   * and starts the time-sliced background scheduler if not already running.
+   * @private
+   */
+  _schedulePendingEdges() {
+    if (!this.edgesEnabled) return;
+    for (const [canonicalName, entry] of this.geometryPool.entries) {
+      if (!entry.edges && entry.geometry && entry.geometry.index && !this._edgeQueuedSet.has(canonicalName)) {
+        this._edgeQueue.push(canonicalName);
+        this._edgeQueuedSet.add(canonicalName);
+      }
+    }
+    if (this._edgeQueue.length === 0 || this._edgeTimerId !== null) return;
+    const generation = this._edgeGeneration;
+    this._edgeTimerId = setTimeout(() => {
+      this._edgeTimerId = null;
+      this._processEdgeSlice(generation);
+    }, 0);
+  }
+
+  /**
+   * Builds crease-edge geometries for queued pool entries within a single frame
+   * budget slice, attaching shared LineSegments overlays to matching instances.
+   *
+   * @param {number} generation
+   * @private
+   */
+  _processEdgeSlice(generation) {
+    if (generation !== this._edgeGeneration || !this.edgesEnabled) return;
+    if (this._edgeQueue.length === 0) return;
+
+    const instancesByGeometry = new Map();
+    for (const inst of this.instances.values()) {
+      const mesh = inst.children.find((child) => child.isMesh);
+      if (!mesh || !mesh.geometry) continue;
+      let list = instancesByGeometry.get(mesh.geometry);
+      if (!list) {
+        list = [];
+        instancesByGeometry.set(mesh.geometry, list);
+      }
+      list.push(inst);
+    }
+
+    const sliceStart = nowMs();
+    while (this._edgeQueue.length > 0) {
+      if (generation !== this._edgeGeneration || !this.edgesEnabled) return;
+      const canonicalName = this._edgeQueue.shift();
+      this._edgeQueuedSet.delete(canonicalName);
+      const entry = this.geometryPool.entries.get(canonicalName);
+      if (!entry || entry.edges || !entry.geometry || !entry.geometry.index) continue;
+
+      entry.edges = new THREE.EdgesGeometry(entry.geometry, 25);
+      const matchingInstances = instancesByGeometry.get(entry.geometry);
+      if (matchingInstances) {
+        for (const inst of matchingInstances) {
+          const edgesName = `${inst.name}__edges`;
+          if (inst.children.some((child) => child.name === edgesName)) continue;
+          const edgesLine = new THREE.LineSegments(entry.edges, this.edgesMaterial);
+          edgesLine.name = edgesName;
+          edgesLine.visible = this.edgesEnabled;
+          inst.add(edgesLine);
+        }
+      }
+
+      if (nowMs() - sliceStart >= this._edgeSliceBudgetMs) {
+        break;
+      }
+    }
+
+    if (this._edgeQueue.length > 0 && generation === this._edgeGeneration && this.edgesEnabled) {
+      this._edgeTimerId = setTimeout(() => {
+        this._edgeTimerId = null;
+        this._processEdgeSlice(generation);
+      }, 0);
+    }
+  }
+
+  /**
    * Toggles the CATIA-style crease-edge overlays across all instances
    * (each overlay shares its pool entry's once-built EdgesGeometry).
    *
@@ -1319,6 +1511,11 @@ export class AssemblyScene {
           child.visible = this.edgesEnabled;
         }
       });
+    }
+    if (this.edgesEnabled) {
+      this._schedulePendingEdges();
+    } else {
+      this._cancelEdgeBuild();
     }
   }
 
@@ -1344,6 +1541,8 @@ export class AssemblyScene {
    * Clears all instance nodes from the AssemblyRoot without disposing the shared geometry pool.
    */
   clear() {
+    this._sceneGeneration += 1;
+    this._cancelEdgeBuild();
     for (const inst of this.instances.values()) {
       this.root.remove(inst);
     }
@@ -1361,6 +1560,8 @@ export class AssemblyScene {
    */
   dispose() {
     this.clear();
+    this._sceneGeneration += 1;
+    this._cancelEdgeBuild();
     if (this.edgesMaterial && typeof this.edgesMaterial.dispose === "function") {
       this.edgesMaterial.dispose();
     }
