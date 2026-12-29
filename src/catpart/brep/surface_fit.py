@@ -84,227 +84,14 @@ from catpart.brep.spline_geometry import (
     surface_evaluate,
 )
 
-try:  # cp-00 owns exact_types.py; worktrees may merge in either order.
-    from .exact_types import (
-        ALLOWED_ENTITIES,
-        FACE_GROUP_PROVENANCES,
-        SURFACE_PROVENANCES,
-        FaceGroup,
-        FaceSurface,
-        validate_surface_params,
-    )
-except ImportError:  # pragma: no cover - exercised until cp-00 lands.
-    ALLOWED_ENTITIES = (
-        "PLANE",
-        "CYLINDRICAL_SURFACE",
-        "CONICAL_SURFACE",
-        "SPHERICAL_SURFACE",
-        "TOROIDAL_SURFACE",
-        "SURFACE_OF_REVOLUTION",
-        "B_SPLINE_SURFACE_WITH_KNOTS",
-    )
-    FACE_GROUP_PROVENANCES = frozenset(
-        {"record", "record-merged", "record-subsplit", "segmented"}
-    )
-    SURFACE_PROVENANCES = frozenset({"decoded", "fitted"})
-
-    _UNIT_TOL = 1e-6
-    _B_SPLINE_KEYS = frozenset(
-        {
-            "u_degree",
-            "v_degree",
-            "control_points",
-            "u_multiplicities",
-            "v_multiplicities",
-            "u_knots",
-            "v_knots",
-            "weights",
-            "u_closed",
-            "v_closed",
-            "surface_form",
-            "frame",
-        }
-    )
-
-    def _num(value: object, label: str) -> float:
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(f"{label}: expected a number, got {value!r}")
-        number = float(value)
-        if not math.isfinite(number):
-            raise ValueError(f"{label}: expected a finite number, got {value!r}")
-        return number
-
-    def _integer(value: object, label: str, *, minimum: int | None = None) -> int:
-        if isinstance(value, bool) or not isinstance(value, int):
-            raise ValueError(f"{label}: expected an int, got {value!r}")
-        if minimum is not None and value < minimum:
-            raise ValueError(f"{label}: expected >= {minimum}, got {value!r}")
-        return value
-
-    def _vec3(value: object, label: str) -> tuple[float, float, float]:
-        if not isinstance(value, (tuple, list)) or len(value) != 3:
-            raise ValueError(f"{label}: expected a 3-tuple, got {value!r}")
-        return (
-            _num(value[0], f"{label}[0]"),
-            _num(value[1], f"{label}[1]"),
-            _num(value[2], f"{label}[2]"),
-        )
-
-    def _unit_vec3(value: object, label: str) -> tuple[float, float, float]:
-        vector = _vec3(value, label)
-        norm = math.sqrt(sum(component * component for component in vector))
-        if abs(norm - 1.0) > _UNIT_TOL:
-            raise ValueError(f"{label}: expected a unit vector, got {value!r}")
-        return vector
-
-    def _positive(value: object, label: str) -> float:
-        number = _num(value, label)
-        if number <= 0.0:
-            raise ValueError(f"{label}: expected > 0, got {value!r}")
-        return number
-
-    def _nonnegative(value: object, label: str) -> float:
-        number = _num(value, label)
-        if number < 0.0:
-            raise ValueError(f"{label}: expected >= 0, got {value!r}")
-        return number
-
-    def _validate_b_spline_params(params: dict[str, object]) -> None:
-        unknown = set(params) - _B_SPLINE_KEYS
-        if unknown:
-            raise ValueError(f"B_SPLINE...: unknown params keys {sorted(unknown)}")
-        u_degree = _integer(params.get("u_degree"), "u_degree", minimum=1)
-        v_degree = _integer(params.get("v_degree"), "v_degree", minimum=1)
-        control_points = params.get("control_points")
-        if not isinstance(control_points, (tuple, list)) or not control_points:
-            raise ValueError("control_points: expected a non-empty sequence of rows")
-        n_u = len(control_points)
-        widths = set()
-        for u, row in enumerate(control_points):
-            if not isinstance(row, (tuple, list)):
-                raise ValueError(f"control_points[{u}]: expected a row sequence")
-            widths.add(len(row))
-            for v, point in enumerate(row):
-                _vec3(point, f"control_points[{u}][{v}]")
-        if len(widths) != 1:
-            raise ValueError("control_points: rows must share one common width")
-        n_v = widths.pop()
-        if n_u < u_degree + 1 or n_v < v_degree + 1:
-            raise ValueError("control_points: too few points for the degree")
-        for axis, knots_key, mults_key, count, degree in (
-            ("u", "u_knots", "u_multiplicities", n_u, u_degree),
-            ("v", "v_knots", "v_multiplicities", n_v, v_degree),
-        ):
-            knots = params.get(knots_key)
-            mults = params.get(mults_key)
-            if not isinstance(knots, (tuple, list)) or not isinstance(
-                mults, (tuple, list)
-            ):
-                raise ValueError(f"{knots_key}/{mults_key}: expected sequences")
-            if len(knots) != len(mults):
-                raise ValueError(
-                    f"{axis}: {len(knots)} knots vs {len(mults)} multiplicities"
-                )
-            values = [_num(knot, f"{knots_key}[{i}]") for i, knot in enumerate(knots)]
-            if any(b <= a for a, b in zip(values, values[1:])):
-                raise ValueError(f"{knots_key}: knots must be strictly increasing")
-            total = sum(
-                _integer(mult, f"{mults_key}[{i}]", minimum=1)
-                for i, mult in enumerate(mults)
-            )
-            if total != count + degree + 1:
-                raise ValueError(f"{axis}: sum(multiplicities) != points + degree + 1")
-        weights = params.get("weights")
-        if weights is not None:
-            if not isinstance(weights, (tuple, list)) or len(weights) != n_u:
-                raise ValueError("weights: expected one row per control-point row")
-            for u, row in enumerate(weights):
-                if not isinstance(row, (tuple, list)) or len(row) != n_v:
-                    raise ValueError(f"weights[{u}]: expected {n_v} entries")
-                for v, weight in enumerate(row):
-                    if _num(weight, f"weights[{u}][{v}]") <= 0.0:
-                        raise ValueError(f"weights[{u}][{v}]: weights must be > 0")
-        for key in ("u_closed", "v_closed"):
-            if params.get(key) is not None and not isinstance(params[key], bool):
-                raise ValueError(f"{key}: expected bool")
-        if params.get("surface_form") is not None and not isinstance(
-            params["surface_form"], str
-        ):
-            raise ValueError("surface_form: expected str")
-
-    def validate_surface_params(entity: str, params: dict[str, object]) -> None:
-        """Mirror of ``exact_types.validate_surface_params`` until cp-00 lands."""
-
-        if not isinstance(params, dict):
-            raise ValueError(f"{entity}: params must be a dict")
-        if entity == "B_SPLINE_SURFACE_WITH_KNOTS":
-            _validate_b_spline_params(params)
-            return
-        if entity == "PLANE":
-            required = {"origin", "normal"}
-        elif entity == "CYLINDRICAL_SURFACE":
-            required = {"origin", "axis", "radius"}
-        elif entity == "CONICAL_SURFACE":
-            required = {"origin", "axis", "radius", "semi_angle"}
-        elif entity == "SPHERICAL_SURFACE":
-            required = {"center", "radius"}
-        elif entity == "TOROIDAL_SURFACE":
-            required = {"origin", "axis", "major_radius", "minor_radius"}
-        else:
-            raise ValueError(f"entity {entity!r} is not in ALLOWED_ENTITIES")
-        missing = required - set(params)
-        if missing:
-            raise ValueError(f"{entity}: missing required params keys {sorted(missing)}")
-        unknown = set(params) - required
-        if unknown:
-            raise ValueError(f"{entity}: unknown params keys {sorted(unknown)}")
-        if entity == "PLANE":
-            _vec3(params["origin"], "origin")
-            _unit_vec3(params["normal"], "normal")
-        elif entity == "CYLINDRICAL_SURFACE":
-            _vec3(params["origin"], "origin")
-            _unit_vec3(params["axis"], "axis")
-            _positive(params["radius"], "radius")
-        elif entity == "CONICAL_SURFACE":
-            _vec3(params["origin"], "origin")
-            _unit_vec3(params["axis"], "axis")
-            _nonnegative(params["radius"], "radius")
-            angle = _num(params["semi_angle"], "semi_angle")
-            if not 0.0 < angle < math.pi / 2.0:
-                raise ValueError(f"semi_angle: expected 0 < angle < pi/2, got {angle}")
-        elif entity == "SPHERICAL_SURFACE":
-            _vec3(params["center"], "center")
-            _positive(params["radius"], "radius")
-        elif entity == "TOROIDAL_SURFACE":
-            _vec3(params["origin"], "origin")
-            _unit_vec3(params["axis"], "axis")
-            _positive(params["major_radius"], "major_radius")
-            _positive(params["minor_radius"], "minor_radius")
-
-    @dataclasses.dataclass(frozen=True)
-    class FaceGroup:
-        """Fallback of the cp-00 contract (identical field names)."""
-
-        face_id: object
-        component_id: object
-        triangles: tuple[object, ...]
-        provenance: str
-        stored_normal: tuple[float, float, float] | None = None
-        source_marker: object | None = None
-        source_offset: object | None = None
-        rgb: object | None = None
-
-    @dataclasses.dataclass(frozen=True)
-    class FaceSurface:
-        """Fallback of the cp-00 contract (identical field names)."""
-
-        entity: str
-        params: dict[str, object]
-        same_sense: bool
-        provenance: str
-        rms_mm: float
-        max_mm: float
-        curve_confirmed: bool = False
+from .exact_types import (
+    ALLOWED_ENTITIES,
+    FACE_GROUP_PROVENANCES,
+    SURFACE_PROVENANCES,
+    FaceGroup,
+    FaceSurface,
+    validate_surface_params,
+)
 
 
 __all__ = [
@@ -383,6 +170,8 @@ MAX_SEEDS = 16
 LARGE_GROUP_POINTS = 128
 #: Size of the deterministic LM subset used for large groups.
 LM_SUBSET_POINTS = 96
+#: Vertices that the proof of _excludes_implicit reads at the most.
+IMPLICIT_SAMPLE_POINTS = 400
 #: Kasa 2D prefilter: LM-refine only the best few seeds, plus any seed whose
 #: fast 2D residual is already within this factor of the tolerance.
 KASA_PREFILTER_TOP = 4
@@ -667,14 +456,20 @@ def _excludes_implicit(
     seed runs to its end only to fail (#872).
 
     The points move to a ball of radius one, where ``tol_mm`` is ``delta``.
-    There a cylinder, a cone and a sphere are zeros of the ten monomials up to
-    degree two; a torus needs ``r2 x``, ``r2 y``, ``r2 z`` and ``r2 r2`` too.
-    With coefficients of length one, a form changes between a point and its
-    foot on the surface by at most ``delta`` times the length of the gradients
-    of all its monomials.  Each row is divided by that length.  So points
-    inside ``tol_mm`` give a mean square of at most ``delta ** 2``, and their
-    matrix of moments has an eigenvalue that is not above it.  The matrix
-    minus that bound has a Cholesky factor only when no eigenvalue is.
+    There a cylinder, a cone and a sphere are zeros of a form ``Q = c . m`` in
+    the ten monomials up to degree two; a torus needs ``r2 x``, ``r2 y``,
+    ``r2 z`` and ``r2 r2`` too.  From a point ``p`` to its foot on the surface,
+    where ``Q`` is zero, Taylor gives
+
+        |Q(p)| <= delta |grad Q(p)| + K delta**2 |c|
+
+    with ``K`` half the largest second derivative of a form with ``|c| = 1``
+    in the ball.  Square it, with ``(a + b)**2 <= 1.1 a**2 + 11 b**2``, and add
+    all the points: ``c' M c <= 1.1 delta**2 c' G c + 11 K**2 delta**4 c' c``,
+    where ``M`` has the products of the monomials and ``G`` the ones of their
+    gradients.  When ``M`` minus the right side has a Cholesky factor, no ``c``
+    does that.  What holds for all the points holds for some of them, so a
+    large group gives a sample.
     """
 
     global _IMPLICIT_CACHE
@@ -683,55 +478,63 @@ def _excludes_implicit(
     known = _IMPLICIT_CACHE[1]
     key = (tol_mm, torus)
     if key not in known:
-        known[key] = _implicit_proof(points, tol_mm, torus)
+        if not points:
+            known[key] = False
+        else:
+            sample = points[:: 1 + (len(points) - 1) // IMPLICIT_SAMPLE_POINTS]
+            known[key] = _implicit_proof(sample, tol_mm, torus)
     return known[key]
 
 
 def _implicit_proof(points: list[Point3], tol_mm: float, torus: bool) -> bool:
     if len(points) < (14 if torus else 10):
         return False
-    center = tuple(
-        (min(values) + max(values)) / 2.0 for values in zip(*points)
-    )
-    size = max(math.dist(point, center) for point in points)
+    cx, cy, cz = ((min(values) + max(values)) / 2.0 for values in zip(*points))
+    size = max(math.dist(point, (cx, cy, cz)) for point in points)
     if tol_mm <= 0.0 or size <= 100.0 * tol_mm:
         return False
     delta = tol_mm / size
-    cx, cy, cz = center
-    rows = []
+    # Half the root of the sum of squares of the second derivatives, rounded
+    # up: 12 + 3 for the quadric, and 3 * 36 + 144 more for the torus.
+    curvature = 9.0 if torus else 2.0
+    forms = []
+    slopes = []
     for px, py, pz in points:
         x, y, z = (px - cx) / size, (py - cy) / size, (pz - cz) / size
-        square = x * x + y * y + z * z
-        reach = (math.sqrt(square) + delta) ** 2
-        slope = 6.0 * reach + 3.0
+        form = (x * x, y * y, z * z, x * y, y * z, z * x, x, y, z, 1.0)
+        along_x = (2.0 * x, 0.0, 0.0, y, 0.0, z, 1.0, 0.0, 0.0, 0.0)
+        along_y = (0.0, 2.0 * y, 0.0, x, z, 0.0, 0.0, 1.0, 0.0, 0.0)
+        along_z = (0.0, 0.0, 2.0 * z, 0.0, y, x, 0.0, 0.0, 1.0, 0.0)
         if torus:
-            slope += reach * reach * (11.0 + 16.0 * reach)
-        w = 1.0 / math.sqrt(slope)
-        row = (
-            w, w * x, w * y, w * z,
-            w * x * x, w * y * y, w * z * z, w * x * y, w * y * z, w * z * x,
-        )
-        if torus:
-            t = w * square
-            row += (t * x, t * y, t * z, t * square)
-        rows.append(row)
-    columns = list(zip(*rows))
-    # The margin is far above the rounding of moments that are about one.
-    bound = 1.01 * delta * delta + 1e-13
+            r2 = x * x + y * y + z * z
+            xy, yz, zx = 2.0 * x * y, 2.0 * y * z, 2.0 * z * x
+            form += (r2 * x, r2 * y, r2 * z, r2 * r2)
+            along_x += (r2 + 2.0 * x * x, xy, zx, 4.0 * r2 * x)
+            along_y += (xy, r2 + 2.0 * y * y, yz, 4.0 * r2 * y)
+            along_z += (zx, yz, r2 + 2.0 * z * z, 4.0 * r2 * z)
+        forms.append(form)
+        slopes += (along_x, along_y, along_z)
+    forms = list(zip(*forms))
+    slopes = list(zip(*slopes))
+    slack = 1.1 * delta * delta
+    # The last term is far above the rounding of moments that are about one.
+    floor = 11.0 * (curvature * delta * delta) ** 2 + 1e-13
     lower: list[list[float]] = []
-    for i, left in enumerate(columns):
-        row = []
+    for i, (form, slope) in enumerate(zip(forms, slopes)):
+        row: list[float] = []
         for j in range(i + 1):
-            value = sum(map(mul, left, columns[j])) / len(points)
-            if i == j:
-                value -= bound
-            value -= sum(map(mul, row, lower[j] if j < i else row))
-            if i == j:
-                if value <= 1e-15:
-                    return False
-                row.append(math.sqrt(value))
-            else:
+            value = sum(map(mul, form, forms[j])) - slack * sum(
+                map(mul, slope, slopes[j])
+            )
+            value /= len(points)
+            if j < i:
+                value -= sum(map(mul, row, lower[j]))
                 row.append(value / lower[j][j])
+                continue
+            value -= floor + sum(map(mul, row, row))
+            if value <= 1e-15:
+                return False
+            row.append(math.sqrt(value))
         lower.append(row)
     return True
 
@@ -937,33 +740,56 @@ def _numeric_jacobian_generic(
     return jacobian, base
 
 
+def _normal_equations(
+    columns: list[list[float]], residuals: list[float]
+) -> tuple[list[list[float]], list[float]]:
+    """``(J^T J, J^T r)`` from the columns of ``J``."""
+
+    n = len(columns)
+    normal = [[0.0] * n for _ in range(n)]
+    for i, left in enumerate(columns):
+        for j in range(i, n):
+            normal[i][j] = normal[j][i] = sum(map(mul, left, columns[j]))
+    return normal, [sum(map(mul, column, residuals)) for column in columns]
+
+
 def _levenberg_marquardt_generic(
     residual_fn,
     initial: list[float],
     steps: list[float],
     *,
     max_iterations: int = LM_MAX_ITERATIONS,
+    columns_fn=None,
 ) -> tuple[list[float], list[float]] | None:
     """Damped Gauss-Newton / LM on an arbitrary residual vector.
 
     ``residual_fn`` returns ``None`` for a parameter vector outside the
     entity's domain; such a trial is treated as non-improving and the
     damping escalates exactly as a worse cost would.
+
+    ``columns_fn`` gives the exact derivatives, one column for each
+    parameter.  It walks the points once; the central differences used
+    without it walk them twice for each parameter (#872).
     """
 
-    block = _numeric_jacobian_generic(residual_fn, initial, steps)
-    if block is None:
-        return None
-    jacobian, residuals = block
-    cost = sum(value * value for value in residuals)
-    params = list(initial)
-    damping = LM_INITIAL_DAMPING
-    n = len(params)
-    for _ in range(max_iterations):
+    def linearize(params, residuals):
+        """``(J^T J, J^T r, r)`` at ``params``."""
+        if columns_fn is not None:
+            if residuals is None:
+                residuals = residual_fn(params)
+            columns = None if residuals is None else columns_fn(params)
+            if columns is None:
+                return None
+            return *_normal_equations(columns, residuals), residuals
+        block = _numeric_jacobian_generic(residual_fn, params, steps)
+        if block is None:
+            return None
+        rows, residuals = block
+        n = len(params)
         normal = [[0.0] * n for _ in range(n)]
         gradient = [0.0] * n
         for row, residual in enumerate(residuals):
-            values = jacobian[row]
+            values = rows[row]
             for i in range(n):
                 gradient[i] += values[i] * residual
                 for j in range(i, n):
@@ -971,6 +797,17 @@ def _levenberg_marquardt_generic(
         for i in range(n):
             for j in range(i):
                 normal[i][j] = normal[j][i]
+        return normal, gradient, residuals
+
+    block = linearize(initial, None)
+    if block is None:
+        return None
+    normal, gradient, residuals = block
+    cost = sum(value * value for value in residuals)
+    params = list(initial)
+    damping = LM_INITIAL_DAMPING
+    n = len(params)
+    for _ in range(max_iterations):
         if max((abs(value) for value in gradient), default=0.0) <= 1e-15 * max(
             cost, 1.0
         ):
@@ -1008,10 +845,10 @@ def _levenberg_marquardt_generic(
             # A stalled cost can only be polished further at full Jacobian
             # price; the fit is already at its numerical floor.
             break
-        next_block = _numeric_jacobian_generic(residual_fn, params, steps)
+        next_block = linearize(params, residuals)
         if next_block is None:
             break
-        jacobian, residuals = next_block
+        normal, gradient, residuals = next_block
     return params, residuals
 
 
@@ -1346,32 +1183,96 @@ def _cylinder_cost(residuals: list[float]) -> float:
     return sum(value * value for value in residuals)
 
 
-def _numeric_jacobian(
+def _axis_frame_products(
+    base_axis: Point3, e1: Point3, e2: Point3, params: list[float]
+) -> tuple[Point3, float, float, float] | None:
+    """``(axis, axis . e1, axis . e2, 1 / length)`` of a tilted axis.
+
+    The first two parameters tilt the axis, ``base + t1 e1 + t2 e2`` before
+    it gets length one.
+    """
+
+    ax = base_axis[0] + params[0] * e1[0] + params[1] * e2[0]
+    ay = base_axis[1] + params[0] * e1[1] + params[1] * e2[1]
+    az = base_axis[2] + params[0] * e1[2] + params[1] * e2[2]
+    length = math.sqrt(ax * ax + ay * ay + az * az)
+    if length <= 0.0:
+        return None
+    inverse = 1.0 / length
+    axis = (ax * inverse, ay * inverse, az * inverse)
+    return axis, _dot(axis, e1), _dot(axis, e2), inverse
+
+
+def _axial_derivatives(
     centered: list[Point3],
     base_axis: Point3,
     e1: Point3,
     e2: Point3,
     params: list[float],
-    steps: list[float],
+):
+    """``(h, rho, w1, w2)`` of each point about the tilted axis.
+
+    ``h`` is the height along the axis, ``rho`` the distance to it and ``w1``,
+    ``w2`` the parts along ``e1`` and ``e2`` of the unit vector from the axis
+    to the point.  With them ``dh/dt1 = rho w1 / L``, ``drho/dt1 = -h w1 / L``,
+    ``dh/du1 = -(a . e1)`` and ``drho/du1 = -w1``.  On the axis ``rho`` has a
+    corner, and ``w`` is zero there, as in a central difference.
+    """
+
+    frame = _axis_frame_products(base_axis, e1, e2, params)
+    if frame is None:
+        return None
+    (ax, ay, az), a1, a2, inverse = frame
+    u1, u2 = params[2], params[3]
+    cx = u1 * e1[0] + u2 * e2[0]
+    cy = u1 * e1[1] + u2 * e2[1]
+    cz = u1 * e1[2] + u2 * e2[2]
+    e1x, e1y, e1z = e1
+    e2x, e2y, e2z = e2
+    sqrt = math.sqrt
+    rows = []
+    append = rows.append
+    for px, py, pz in centered:
+        dx = px - cx
+        dy = py - cy
+        dz = pz - cz
+        h = dx * ax + dy * ay + dz * az
+        rx = dx - h * ax
+        ry = dy - h * ay
+        rz = dz - h * az
+        rho = sqrt(rx * rx + ry * ry + rz * rz)
+        scale = 1.0 / rho if rho > 0.0 else 0.0
+        append(
+            (
+                h,
+                rho,
+                (rx * e1x + ry * e1y + rz * e1z) * scale,
+                (rx * e2x + ry * e2y + rz * e2z) * scale,
+            )
+        )
+    return rows, a1, a2, inverse
+
+
+def _cylinder_columns(
+    centered: list[Point3],
+    base_axis: Point3,
+    e1: Point3,
+    e2: Point3,
+    params: list[float],
 ) -> list[list[float]] | None:
-    n = len(centered)
-    jacobian = [[0.0] * 5 for _ in range(n)]
-    for column in range(5):
-        step = steps[column]
-        high = list(params)
-        low = list(params)
-        high[column] += step
-        low[column] -= step
-        high_block = _cylinder_residuals(centered, base_axis, e1, e2, high)
-        low_block = _cylinder_residuals(centered, base_axis, e1, e2, low)
-        if high_block is None or low_block is None:
-            return None
-        high_residuals = high_block[0]
-        low_residuals = low_block[0]
-        inverse = 1.0 / (2.0 * step)
-        for row in range(n):
-            jacobian[row][column] = (high_residuals[row] - low_residuals[row]) * inverse
-    return jacobian
+    """Derivatives of :func:`_cylinder_residuals`, a column per parameter."""
+
+    block = _axial_derivatives(centered, base_axis, e1, e2, params)
+    if block is None:
+        return None
+    rows, _a1, _a2, inverse = block
+    return [
+        [-h * w1 * inverse for h, _rho, w1, _w2 in rows],
+        [-h * w2 * inverse for h, _rho, _w1, w2 in rows],
+        [-w1 for _h, _rho, w1, _w2 in rows],
+        [-w2 for _h, _rho, _w1, w2 in rows],
+        [-1.0] * len(rows),
+    ]
 
 
 def _levenberg_marquardt(
@@ -1390,27 +1291,12 @@ def _levenberg_marquardt(
     residuals, axis, center = block
     cost = _cylinder_cost(residuals)
     params = list(initial)
-    steps = [1e-7, 1e-7, length_step, length_step, length_step]
     damping = LM_INITIAL_DAMPING
-    n = len(centered)
     for _ in range(LM_MAX_ITERATIONS):
-        jacobian = _numeric_jacobian(
-            centered, base_axis, e1, e2, params, steps
-        )
-        if jacobian is None:
+        columns = _cylinder_columns(centered, base_axis, e1, e2, params)
+        if columns is None:
             break
-        normal = [[0.0] * 5 for _ in range(5)]
-        gradient = [0.0] * 5
-        for row in range(n):
-            residual = residuals[row]
-            row_values = jacobian[row]
-            for i in range(5):
-                gradient[i] += row_values[i] * residual
-                for j in range(i, 5):
-                    normal[i][j] += row_values[i] * row_values[j]
-        for i in range(5):
-            for j in range(i):
-                normal[i][j] = normal[j][i]
+        normal, gradient = _normal_equations(columns, residuals)
         if max((abs(value) for value in gradient), default=0.0) <= 1e-15 * max(
             cost, 1.0
         ):
@@ -2205,6 +2091,32 @@ def _cone_residuals(
     return residuals
 
 
+def _cone_columns(
+    centered: list[Point3],
+    base_axis: Point3,
+    e1: Point3,
+    e2: Point3,
+    params: list[float],
+) -> list[list[float]] | None:
+    """Derivatives of :func:`_cone_residuals`, a column per parameter."""
+
+    block = _axial_derivatives(centered, base_axis, e1, e2, params)
+    if block is None:
+        return None
+    rows, a1, a2, inverse = block
+    radius, semi_angle = params[4], params[5]
+    cosine = math.cos(semi_angle)
+    sine = math.sin(semi_angle)
+    return [
+        [-w1 * inverse * (h * cosine + rho * sine) for h, rho, w1, _w2 in rows],
+        [-w2 * inverse * (h * cosine + rho * sine) for h, rho, _w1, w2 in rows],
+        [a1 * sine - w1 * cosine for _h, _rho, w1, _w2 in rows],
+        [a2 * sine - w2 * cosine for _h, _rho, _w1, w2 in rows],
+        [-cosine] * len(rows),
+        [-(rho - radius) * sine - h * cosine for h, rho, _w1, _w2 in rows],
+    ]
+
+
 def _cone_seed_parameters(
     seed_axis: Point3, points: list[Point3]
 ) -> tuple[Point3, float, float, float] | None:
@@ -2443,6 +2355,9 @@ def _cone_candidate(
             lambda params: _cone_residuals(lm_points, axis_frame, e1, e2, params),
             initial,
             steps,
+            columns_fn=lambda params: _cone_columns(
+                lm_points, axis_frame, e1, e2, params
+            ),
         )
         if refined is None:
             continue
@@ -2471,16 +2386,17 @@ def _cone_candidate(
                 return None
             return _unit(_add(_scale(radial, cosine), _scale(axis, -sine)))
 
-        shift = 0.0
-        radius_out = fitted_radius
+        tangent = math.tan(fitted_angle)
+        if tangent <= 0.0:
+            continue
+        # Normalize the origin along the fitted cone axis to the orthogonal
+        # projection of the centroid (h = 0 in centered coordinates), clamping
+        # to the apex if that point falls behind it so the emitted radius stays
+        # non-negative and invariant to seed-frame tilt.
+        shift = -_dot(center, axis)
+        radius_out = fitted_radius + shift * tangent
         if radius_out < 0.0:
-            # The centroid plane fell behind the apex: move the origin to
-            # the apex so the emitted radius is exactly the non-negative
-            # endpoint.
-            tangent = math.tan(fitted_angle)
-            if tangent <= 0.0:
-                continue
-            shift = -radius_out / tangent
+            shift += -radius_out / tangent
             radius_out = 0.0
         candidate = _ConeFit(
             axis=axis,
@@ -3045,6 +2961,58 @@ def _torus_residuals(
     return residuals
 
 
+def _torus_columns(
+    centered: list[Point3],
+    base_axis: Point3,
+    e1: Point3,
+    e2: Point3,
+    params: list[float],
+) -> list[list[float]] | None:
+    """Derivatives of :func:`_torus_residuals`, a column per parameter."""
+
+    block = _axial_derivatives(centered, base_axis, e1, e2, params)
+    if block is None:
+        return None
+    rows, a1, a2, inverse = block
+    _t1, _t2, _u1, _u2, h0, major, _minor = params
+    hypot = math.hypot
+    tilt1: list[float] = []
+    tilt2: list[float] = []
+    shift1: list[float] = []
+    shift2: list[float] = []
+    height: list[float] = []
+    ring: list[float] = []
+    for h, rho, w1, w2 in rows:
+        radial = rho - major
+        axial = h - h0
+        tube = hypot(radial, axial) or 1.0
+        radial /= tube
+        axial /= tube
+        turn = (axial * rho - radial * h) * inverse
+        tilt1.append(turn * w1)
+        tilt2.append(turn * w2)
+        shift1.append(-radial * w1 - axial * a1)
+        shift2.append(-radial * w2 - axial * a2)
+        height.append(-axial)
+        ring.append(-radial)
+    return [tilt1, tilt2, shift1, shift2, height, ring, [-1.0] * len(rows)]
+
+
+def _tube_circle_columns(
+    points: list[tuple[float, float]], x0: float, y0: float
+) -> list[list[float]]:
+    """Derivatives of ``hypot(x - x0, y - y0) - r`` by ``x0``, ``y0`` and ``r``."""
+
+    hypot = math.hypot
+    across: list[float] = []
+    along: list[float] = []
+    for x, y in points:
+        distance = hypot(x - x0, y - y0) or 1.0
+        across.append((x0 - x) / distance)
+        along.append((y0 - y) / distance)
+    return [across, along, [-1.0] * len(points)]
+
+
 def _torus_circle_score(
     seed_axis: Point3, points: list[Point3], *, refine: bool = True
 ) -> float | None:
@@ -3092,6 +3060,9 @@ def _torus_circle_score(
         [h0, major, minor],
         [1e-7, 1e-7 * length_scale, 1e-7 * length_scale],
         max_iterations=20,
+        columns_fn=lambda params: _tube_circle_columns(
+            projected, params[0], params[1]
+        ),
     )
     if refined is None:
         return None
@@ -3186,6 +3157,9 @@ def _torus_candidate(
         lambda params: _torus_residuals(lm_points, base_axis, e1, e2, params),
         start,
         steps,
+        columns_fn=lambda params: _torus_columns(
+            lm_points, base_axis, e1, e2, params
+        ),
     )
     if refined is None:
         return None
@@ -3347,6 +3321,9 @@ def _torus_tube_circle_seeds(
             circle,
             [1e-7, 1e-7, 1e-7 * diagonal],
             max_iterations=10,
+            columns_fn=lambda params, uv=uv: _tube_circle_columns(
+                uv, params[0], params[1]
+            ),
         )
         if refined is None:
             continue
@@ -3958,37 +3935,6 @@ def _meridian_profile_values(
         heights.append(height)
         radii.append(radius)
     return heights, radii
-
-
-def _profile_parameter_values(
-    profile: dict, heights: list[float]
-) -> list[float]:
-    """Map axial heights to the profile curve's own parameter."""
-    kind = profile["kind"]
-    if kind == "line":
-        direction = profile["direction"]
-        origin = profile["origin"]
-        if abs(float(direction[0])) <= 1e-12:
-            return [0.0 for _ in heights]
-        return [
-            (height - float(origin[0])) / float(direction[0])
-            for height in heights
-        ]
-    if kind == "circle":
-        center = profile["center"]
-        radius = float(profile["radius"])
-        values: list[float] = []
-        for height in heights:
-            ratio = max(-1.0, min(1.0, (height - float(center[0])) / radius))
-            values.append(math.asin(ratio))
-        return values
-    control = profile["control_points"]
-    low = float(control[0][0])
-    high = float(control[-1][0])
-    span = high - low if high > low else 1.0
-    return [
-        min(1.0, max(0.0, (height - low) / span)) for height in heights
-    ]
 
 
 def _profile_curve_params(profile: dict) -> dict:
@@ -5459,7 +5405,7 @@ def _dense_decoded_match(
         if search is None:
             return None
     _, positions = search
-    verified = _verify_decoded_positions(decoded, points, positions, tol_mm)
+    verified = _verify_decoded_positions(decoded, positions, tol_mm)
     if verified is None:
         return None
     max_mm, rms_mm = verified
@@ -5554,7 +5500,6 @@ def _new_bspline_params(decoded) -> dict[str, object]:
 
 def _verify_decoded_positions(
     decoded,
-    points: list[Point3],
     positions: dict[Point3, tuple[float, float]],
     tol_mm: float,
 ) -> tuple[float, float] | None:
@@ -5646,7 +5591,7 @@ def match_decoded_bspline_group(
             continue
         distances, positions = projected
         max_mm = _max_abs(distances)
-        verified = _verify_decoded_positions(view, points, positions, tol_mm)
+        verified = _verify_decoded_positions(view, positions, tol_mm)
         if verified is None:
             rejected.append((max_mm, view))
             continue
