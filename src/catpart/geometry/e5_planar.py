@@ -60,10 +60,10 @@ TORUS = 0xCC
 EXTRUSION = 0xD2
 FILLET = 0xF1
 UNBOUNDED_PARAMETER = 1e6
-MAX_FACES = 256
-MAX_EDGES = 2048
+MAX_FACES = 2048
+MAX_EDGES = 16384
 MAX_FACE_VERTICES = 512
-MAX_MID_POINTS = 8192
+MAX_MID_POINTS = 65536
 _ARC_STEP_RAD = math.pi / 12.0
 MAX_ASSIGNMENT_NODES = 20000
 MAX_MODEL_COORDINATE = grid.COORD_CEIL
@@ -383,15 +383,17 @@ def _linked_bodies(
             continue
         face_ids = body_refs[0]
         tail = body_record[1][body_refs[1] :]
-        # Measured body tails are 2*n+5 bytes for an n-face list and open
-        # with the tagged count followed by the 01 00 stamp.
+        # Measured body tails are count_token + 01 00 + 2*n + 2 bytes for an
+        # n-face list.
+        tail_count = _reference_token(tail, 0)
         if (
             len(face_ids) < 4
             or len(face_ids) > MAX_FACES
             or len(set(face_ids)) != len(face_ids)
-            or len(tail) != 2 * len(face_ids) + 5
-            or tail[0] != 0x80 + len(face_ids)
-            or tail[1:3] != b"\x01\x00"
+            or tail_count is None
+            or tail_count[0] != len(face_ids)
+            or len(tail) - tail_count[1] != 2 * len(face_ids) + 4
+            or tail[tail_count[1] : tail_count[1] + 2] != b"\x01\x00"
             or any(
                 records.get(face_id, (None, None))[0] != FACE for face_id in face_ids
             )
@@ -451,14 +453,24 @@ def _reference_token(payload: bytes, offset: int) -> tuple[int, int] | None:
             payload[offset + 1] | payload[offset + 2] << 8 | payload[offset + 3] << 16,
             offset + 4,
         )
+    if tag == 0x78 and offset + 5 <= len(payload):
+        return (
+            payload[offset + 1]
+            | payload[offset + 2] << 8
+            | payload[offset + 3] << 16
+            | payload[offset + 4] << 24,
+            offset + 5,
+        )
     return None
 
 
 def _references(payload: bytes) -> tuple[list[int], int] | None:
-    if not payload or payload[0] < 0x80:
+    parsed_count = _reference_token(payload, 0)
+    if parsed_count is None:
         return None
-    count = payload[0] - 0x80
-    offset = 1
+    count, offset = parsed_count
+    if count > len(payload) - offset:
+        return None
     result = []
     for _ in range(count):
         parsed = _reference_token(payload, offset)
