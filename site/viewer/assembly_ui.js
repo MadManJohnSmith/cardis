@@ -29,6 +29,8 @@
 
 // --- 1. Classification Status & Pairing Constants (Spec §3.2) -----------------
 
+import { computeEulerDegrees } from "./assembly_scene.js";
+
 export const STATUS_PLACED = "placed";
 export const STATUS_IDENTITY = "identity";
 export const STATUS_UNRESOLVED = "unresolved";
@@ -48,31 +50,31 @@ export const BADGE_CONFIG = {
     pillClass: "pill good",
     colorHex: "#22c55e",
     cssVar: "var(--color-success)",
-    tooltip: "Instance placed at spatial 3D transform",
+    tooltip: "Placed at its 3D position in the assembly",
   },
   [STATUS_IDENTITY]: {
-    label: "Identity",
+    label: "At origin",
     badgeClass: "badge-identity",
     pillClass: "pill neutral",
     colorHex: "#06b6d4",
     cssVar: "var(--color-info)",
-    tooltip: "Default identity placement at origin",
+    tooltip: "Placed at the assembly origin (0, 0, 0)",
   },
   [STATUS_UNRESOLVED]: {
-    label: "Unresolved Part",
+    label: "Missing part",
     badgeClass: "badge-unresolved",
     pillClass: "pill warn",
     colorHex: "#f59e0b",
     cssVar: "var(--color-warning)",
-    tooltip: "Part missing from catalog — not rendered in 3D scene (never omitted from tree)",
+    tooltip: "Part file not found — listed in the tree but not shown in 3D",
   },
   [STATUS_UNDECODABLE]: {
-    label: "Undecodable Placement",
+    label: "Placement unavailable",
     badgeClass: "badge-undecodable",
     pillClass: "pill bad",
     colorHex: "#ef4444",
     cssVar: "var(--color-danger)",
-    tooltip: "Transform unresolvable — anti-masking: never falls back to identity origin",
+    tooltip: "Position could not be read — hidden instead of placed at the origin",
   },
 };
 
@@ -132,9 +134,9 @@ export function formatCoordinate(val, precision = 4) {
 export function normalizeStatus(status) {
   if (!status) return STATUS_PLACED;
   const s = String(status).trim().toLowerCase();
-  if (s.includes("unresolved")) return STATUS_UNRESOLVED;
-  if (s.includes("undecodable")) return STATUS_UNDECODABLE;
-  if (s.includes("identity")) return STATUS_IDENTITY;
+  if (s.includes("unresolved") || s.includes("missing")) return STATUS_UNRESOLVED;
+  if (s.includes("undecodable") || s.includes("unavailable")) return STATUS_UNDECODABLE;
+  if (s.includes("identity") || s.includes("origin")) return STATUS_IDENTITY;
   if (s.includes("placed")) return STATUS_PLACED;
   return s;
 }
@@ -170,6 +172,31 @@ export function renderBadgeHtml(status, options = {}) {
  * @param {string} [options.detail] - Optional classification refusal explanation
  * @returns {string}
  */
+function renderQuaternionTableHtml(transform) {
+  const t = Array.isArray(transform) && transform.length >= 7
+    ? transform
+    : [0, 0, 0, 1, 0, 0, 0];
+  return `
+    <table class="transform-table" aria-label="Quaternion orientation table">
+      <thead>
+        <tr>
+          <th colspan="4">Quaternion (w-first)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Q<sub>w</sub></td><td><code>${formatCoordinate(t[3])}</code></td>
+          <td>Q<sub>x</sub></td><td><code>${formatCoordinate(t[4])}</code></td>
+        </tr>
+        <tr>
+          <td>Q<sub>y</sub></td><td><code>${formatCoordinate(t[5])}</code></td>
+          <td>Q<sub>z</sub></td><td><code>${formatCoordinate(t[6])}</code></td>
+        </tr>
+      </tbody>
+    </table>
+  `;
+}
+
 export function renderTransformTableHtml(transform, status, options = {}) {
   const norm = normalizeStatus(status);
   const detail = options.detail || "";
@@ -177,9 +204,8 @@ export function renderTransformTableHtml(transform, status, options = {}) {
   if (norm === STATUS_UNDECODABLE) {
     return `
       <div class="inspector-notice bad">
-        <div class="notice-title"><strong>Undecodable Placement</strong></div>
-        <p>Transform unresolvable from binary records. Anti-masking invariant strictly enforced:
-        this instance is <strong>never defaulted to origin identity</strong>.</p>
+        <div class="notice-title"><strong>Placement unavailable</strong></div>
+        <p>The position of this part could not be read from the file. It is hidden from the 3D view rather than placed at the origin.</p>
         ${detail ? `<p class="notice-detail dim">${escapeHtml(detail)}</p>` : ""}
       </div>
     `;
@@ -188,43 +214,39 @@ export function renderTransformTableHtml(transform, status, options = {}) {
   if (norm === STATUS_UNRESOLVED) {
     return `
       <div class="inspector-notice warn">
-        <div class="notice-title"><strong>Unresolved Part</strong></div>
-        <p>Component <code>.CATPart</code> file missing from uploaded catalog. The instance is
-        classified and visible in the tree, but 3D geometry is not available.</p>
+        <div class="notice-title"><strong>Missing part file</strong></div>
+        <p>The .CATPart file for this component was not included. It remains listed in the assembly tree, but its 3D shape is not available.</p>
         ${detail ? `<p class="notice-detail dim">${escapeHtml(detail)}</p>` : ""}
       </div>
     `;
   }
 
   if (norm === STATUS_IDENTITY) {
+    const euler = computeEulerDegrees([1, 0, 0, 0]);
     return `
       <div class="inspector-notice info">
-        <div class="notice-title"><strong>Origin Identity Default</strong></div>
-        <p>No <code>_Position</code> transform declared in CATProduct pool. Placed at canonical identity origin.</p>
+        <div class="notice-title"><strong>Placed at origin</strong></div>
+        <p>No separate position was stored for this part, so it is placed at the assembly origin (0, 0, 0).</p>
       </div>
       <table class="transform-table" aria-label="Identity coordinates table">
         <thead>
           <tr>
             <th colspan="2">Translation (mm)</th>
-            <th colspan="2">Quaternion (w-first)</th>
+            <th colspan="2">Rotation (deg)</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <td>X</td><td><code>0.0000 mm</code></td>
-            <td>Q<sub>w</sub></td><td><code>1.0000</code></td>
+            <td>X</td><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
           </tr>
           <tr>
             <td>Y</td><td><code>0.0000 mm</code></td>
-            <td>Q<sub>x</sub></td><td><code>0.0000</code></td>
+            <td>Y</td><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
           </tr>
           <tr>
             <td>Z</td><td><code>0.0000 mm</code></td>
-            <td>Q<sub>y</sub></td><td><code>0.0000</code></td>
-          </tr>
-          <tr>
-            <td>—</td><td>—</td>
-            <td>Q<sub>z</sub></td><td><code>0.0000</code></td>
+            <td>Z</td><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
           </tr>
         </tbody>
       </table>
@@ -239,35 +261,28 @@ export function renderTransformTableHtml(transform, status, options = {}) {
   const tx = t[0];
   const ty = t[1];
   const tz = t[2];
-  const qw = t[3];
-  const qx = t[4];
-  const qy = t[5];
-  const qz = t[6];
+  const euler = computeEulerDegrees([t[3], t[4], t[5], t[6]]);
 
   return `
     <table class="transform-table" aria-label="Spatial coordinates table">
       <thead>
         <tr>
           <th colspan="2">Translation (mm)</th>
-          <th colspan="2">Quaternion (w-first)</th>
+          <th colspan="2">Rotation (deg)</th>
         </tr>
       </thead>
       <tbody>
         <tr>
           <td>X</td><td><code>${formatCoordinate(tx)} mm</code></td>
-          <td>Q<sub>w</sub></td><td><code>${formatCoordinate(qw)}</code></td>
+          <td>X</td><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
         </tr>
         <tr>
           <td>Y</td><td><code>${formatCoordinate(ty)} mm</code></td>
-          <td>Q<sub>x</sub></td><td><code>${formatCoordinate(qx)}</code></td>
+          <td>Y</td><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
         </tr>
         <tr>
           <td>Z</td><td><code>${formatCoordinate(tz)} mm</code></td>
-          <td>Q<sub>y</sub></td><td><code>${formatCoordinate(qy)}</code></td>
-        </tr>
-        <tr>
-          <td>—</td><td>—</td>
-          <td>Q<sub>z</sub></td><td><code>${formatCoordinate(qz)}</code></td>
+          <td>Z</td><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
         </tr>
       </tbody>
     </table>
@@ -292,19 +307,19 @@ export function renderSummaryBarHtml(counts = {}) {
       <span class="chip-label">Total</span>
       <span class="chip-val">${total}</span>
     </div>
-    <div class="summary-chip summary-placed pill good badge-placed" title="Instances placed with 3D transform">
+    <div class="summary-chip summary-placed pill good badge-placed" title="Parts placed with a 3D position">
       <span class="chip-label">Placed</span>
       <span class="chip-val">${placed}</span>
     </div>
-    <div class="summary-chip summary-identity pill neutral badge-identity" title="Instances with identity origin placement">
+    <div class="summary-chip summary-identity pill neutral badge-identity" title="Parts placed at the assembly origin">
       <span class="chip-label">Identity</span>
       <span class="chip-val">${identity}</span>
     </div>
-    <div class="summary-chip summary-unresolved pill warn badge-unresolved" title="Component parts missing from catalog (never omitted)">
+    <div class="summary-chip summary-unresolved pill warn badge-unresolved" title="Part files missing from the loaded files">
       <span class="chip-label">Unresolved</span>
       <span class="chip-val">${unresolved}</span>
     </div>
-    <div class="summary-chip summary-undecodable pill bad badge-undecodable" title="Undecodable placements (anti-masking enforced)">
+    <div class="summary-chip summary-undecodable pill bad badge-undecodable" title="Parts whose position could not be read (hidden instead of placed at origin)">
       <span class="chip-label">Undecodable</span>
       <span class="chip-val">${undecodable}</span>
     </div>
@@ -411,7 +426,7 @@ export function renderInspectorHtml(instance, options = {}) {
   if (!instance) {
     return `
       <div class="inspector-empty">
-        <p class="dim">Select an instance to view transform and pairing details.</p>
+        <p class="dim">Select a part in the tree to view its position and orientation.</p>
       </div>
     `;
   }
@@ -419,11 +434,17 @@ export function renderInspectorHtml(instance, options = {}) {
   const name = instance.instance_name || "Unknown Instance";
   const pn = instance.part_number || "—";
   const normStatus = normalizeStatus(instance.placement_status);
+  const statusLabel = (BADGE_CONFIG[normStatus] || BADGE_CONFIG[STATUS_PLACED]).label;
   const rule = instance.pairing_rule || "triple";
   const tag = instance.object_tag !== undefined && instance.object_tag !== null
     ? `0x${instance.object_tag.toString(16)} (${instance.object_tag})`
     : null;
   const detail = instance.classification_detail || options.classificationDetail || "";
+  const quatHtml = normStatus === STATUS_PLACED
+    ? renderQuaternionTableHtml(instance.transform)
+    : normStatus === STATUS_IDENTITY
+      ? renderQuaternionTableHtml([0, 0, 0, 1, 0, 0, 0])
+      : "";
 
   return `
     <div class="inspector-content" data-instance-id="${escapeHtml(name)}">
@@ -437,23 +458,35 @@ export function renderInspectorHtml(instance, options = {}) {
           <span class="kv-val"><code>${escapeHtml(pn)}</code></span>
         </div>
         <div class="kv-row">
-          <span class="kv-key">Pairing Rule</span>
-          <span class="kv-val"><code>${escapeHtml(rule)}</code></span>
+          <span class="kv-key">Placement</span>
+          <span class="kv-val">${escapeHtml(statusLabel)}</span>
         </div>
-        <div class="kv-row">
-          <span class="kv-key">Classification</span>
-          <span class="kv-val"><code>${escapeHtml(normStatus)}</code></span>
-        </div>
-        ${tag ? `
-        <div class="kv-row">
-          <span class="kv-key">Object Tag</span>
-          <span class="kv-val"><code>${escapeHtml(tag)}</code></span>
-        </div>` : ""}
       </div>
       <div class="inspector-section">
-        <div class="section-title">Coordinate Transform</div>
+        <div class="section-title">Position &amp; orientation</div>
         ${renderTransformTableHtml(instance.transform, normStatus, { detail })}
       </div>
+      <details class="tech-details">
+        <summary>Technical details</summary>
+        <div class="tech-details-body">
+          <div class="inspector-kv">
+            <div class="kv-row">
+              <span class="kv-key">Pairing Rule</span>
+              <span class="kv-val"><code>${escapeHtml(rule)}</code></span>
+            </div>
+            <div class="kv-row">
+              <span class="kv-key">Classification</span>
+              <span class="kv-val"><code>${escapeHtml(normStatus)}</code></span>
+            </div>
+            ${tag ? `
+            <div class="kv-row">
+              <span class="kv-key">Object Tag</span>
+              <span class="kv-val"><code>${escapeHtml(tag)}</code></span>
+            </div>` : ""}
+          </div>
+          ${quatHtml}
+        </div>
+      </details>
     </div>
   `;
 }
@@ -1005,6 +1038,53 @@ export function createTreeNodeElement(instance, options = {}, doc = null) {
  * @param {boolean} [isIdentity=false]
  * @returns {any}
  */
+function createQuaternionTableElement(transform, doc = null) {
+  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const table = d.createElement("table");
+  table.className = "transform-table";
+  table.setAttribute("aria-label", "Quaternion orientation table");
+
+  const thead = d.createElement("thead");
+  const hrow = d.createElement("tr");
+  const th = d.createElement("th");
+  th.setAttribute("colspan", "4");
+  th.textContent = "Quaternion (w-first)";
+  hrow.appendChild(th);
+  thead.appendChild(hrow);
+  table.appendChild(thead);
+
+  const tbody = d.createElement("tbody");
+  const t = Array.isArray(transform) && transform.length >= 7
+    ? transform
+    : [0, 0, 0, 1, 0, 0, 0];
+
+  function addPairRow(k1, v1, k2, v2) {
+    const tr = d.createElement("tr");
+    const td1 = d.createElement("td");
+    td1.innerHTML = k1;
+    tr.appendChild(td1);
+    const td2 = d.createElement("td");
+    const c1 = d.createElement("code");
+    c1.textContent = formatCoordinate(v1);
+    td2.appendChild(c1);
+    tr.appendChild(td2);
+    const td3 = d.createElement("td");
+    td3.innerHTML = k2;
+    tr.appendChild(td3);
+    const td4 = d.createElement("td");
+    const c2 = d.createElement("code");
+    c2.textContent = formatCoordinate(v2);
+    td4.appendChild(c2);
+    tr.appendChild(td4);
+    tbody.appendChild(tr);
+  }
+
+  addPairRow("Q<sub>w</sub>", t[3], "Q<sub>x</sub>", t[4]);
+  addPairRow("Q<sub>y</sub>", t[5], "Q<sub>z</sub>", t[6]);
+  table.appendChild(tbody);
+  return table;
+}
+
 export function createTransformTableElement(transform, doc = null, isIdentity = false) {
   const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
   const table = d.createElement("table");
@@ -1021,7 +1101,7 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
 
   const th2 = d.createElement("th");
   th2.setAttribute("colspan", "2");
-  th2.textContent = "Quaternion (w-first)";
+  th2.textContent = "Rotation (deg)";
   hrow.appendChild(th2);
 
   thead.appendChild(hrow);
@@ -1029,56 +1109,43 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
 
   const tbody = d.createElement("tbody");
 
-  const tx = transform[0];
-  const ty = transform[1];
-  const tz = transform[2];
-  const qw = transform[3];
-  const qx = transform[4];
-  const qy = transform[5];
-  const qz = transform[6];
+  const t = Array.isArray(transform) && transform.length >= 7
+    ? transform
+    : [0, 0, 0, 1, 0, 0, 0];
+  const tx = t[0];
+  const ty = t[1];
+  const tz = t[2];
+  const euler = computeEulerDegrees([t[3], t[4], t[5], t[6]]);
 
-  function addRow(tKey, tVal, qKey, qVal) {
+  function addRow(axis, tVal, rotDeg) {
     const tr = d.createElement("tr");
 
     const td1 = d.createElement("td");
-    td1.textContent = tKey;
+    td1.textContent = axis;
     tr.appendChild(td1);
 
     const td2 = d.createElement("td");
-    if (tVal !== null) {
-      const c = d.createElement("code");
-      c.textContent = `${formatCoordinate(tVal)} mm`;
-      td2.appendChild(c);
-    } else {
-      td2.textContent = "—";
-    }
+    const c1 = d.createElement("code");
+    c1.textContent = `${formatCoordinate(tVal)} mm`;
+    td2.appendChild(c1);
     tr.appendChild(td2);
 
     const td3 = d.createElement("td");
-    if (qKey) {
-      td3.innerHTML = qKey;
-    } else {
-      td3.textContent = "—";
-    }
+    td3.textContent = axis;
     tr.appendChild(td3);
 
     const td4 = d.createElement("td");
-    if (qVal !== null) {
-      const c = d.createElement("code");
-      c.textContent = formatCoordinate(qVal);
-      td4.appendChild(c);
-    } else {
-      td4.textContent = "—";
-    }
+    const c2 = d.createElement("code");
+    c2.textContent = `${formatCoordinate(rotDeg, 1)}°`;
+    td4.appendChild(c2);
     tr.appendChild(td4);
 
     tbody.appendChild(tr);
   }
 
-  addRow("X", tx, "Q<sub>w</sub>", qw);
-  addRow("Y", ty, "Q<sub>x</sub>", qx);
-  addRow("Z", tz, "Q<sub>y</sub>", qy);
-  addRow("—", null, "Q<sub>z</sub>", qz);
+  addRow("X", tx, euler.x);
+  addRow("Y", ty, euler.y);
+  addRow("Z", tz, euler.z);
 
   table.appendChild(tbody);
   return table;
@@ -1102,7 +1169,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     empty.className = "inspector-empty";
     const p = d.createElement("p");
     p.className = "dim";
-    p.textContent = "Select an instance to view transform and pairing details.";
+    p.textContent = "Select a part in the tree to view its position and orientation.";
     empty.appendChild(p);
     container.appendChild(empty);
     return container;
@@ -1111,6 +1178,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   const name = instance.instance_name || "Unknown Instance";
   const pn = instance.part_number || "—";
   const normStatus = normalizeStatus(instance.placement_status);
+  const statusLabel = (BADGE_CONFIG[normStatus] || BADGE_CONFIG[STATUS_PLACED]).label;
   const rule = instance.pairing_rule || "triple";
   const tag = instance.object_tag !== undefined && instance.object_tag !== null
     ? `0x${instance.object_tag.toString(16)} (${instance.object_tag})`
@@ -1131,11 +1199,11 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   header.appendChild(createBadgeElement(normStatus, {}, d));
   content.appendChild(header);
 
-  // Key-value grid
+  // Key-value grid (plain CAD summary)
   const kv = d.createElement("div");
   kv.className = "inspector-kv";
 
-  function addKvRow(k, v, isCode = false) {
+  function appendKvRow(parent, k, v, isCode = false) {
     const row = d.createElement("div");
     row.className = "kv-row";
     const keyEl = d.createElement("span");
@@ -1152,13 +1220,11 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     }
     row.appendChild(keyEl);
     row.appendChild(valEl);
-    kv.appendChild(row);
+    parent.appendChild(row);
   }
 
-  addKvRow("Part Number", pn, true);
-  addKvRow("Pairing Rule", rule, true);
-  addKvRow("Classification", normStatus, false);
-  if (tag) addKvRow("Object Tag", tag, true);
+  appendKvRow(kv, "Part Number", pn, true);
+  appendKvRow(kv, "Placement", statusLabel, false);
   content.appendChild(kv);
 
   // Section
@@ -1166,8 +1232,10 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   section.className = "inspector-section";
   const secTitle = d.createElement("div");
   secTitle.className = "section-title";
-  secTitle.textContent = "Coordinate Transform";
+  secTitle.textContent = "Position & orientation";
   section.appendChild(secTitle);
+
+  let resolvedTransform = null;
 
   // Notice / Transform Table
   if (normStatus === STATUS_UNDECODABLE) {
@@ -1176,12 +1244,12 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     const nt = d.createElement("div");
     nt.className = "notice-title";
     const str = d.createElement("strong");
-    str.textContent = "Undecodable Placement";
+    str.textContent = "Placement unavailable";
     nt.appendChild(str);
     notice.appendChild(nt);
 
     const desc = d.createElement("p");
-    desc.textContent = "Transform unresolvable from binary records. Anti-masking invariant strictly enforced: this instance is never defaulted to origin identity.";
+    desc.textContent = "The position of this part could not be read from the file. It is hidden from the 3D view rather than placed at the origin.";
     notice.appendChild(desc);
 
     if (detail) {
@@ -1197,12 +1265,12 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     const nt = d.createElement("div");
     nt.className = "notice-title";
     const str = d.createElement("strong");
-    str.textContent = "Unresolved Part";
+    str.textContent = "Missing part file";
     nt.appendChild(str);
     notice.appendChild(nt);
 
     const desc = d.createElement("p");
-    desc.textContent = "Component .CATPart file missing from uploaded catalog. The instance is classified and visible in the tree, but 3D geometry is not available.";
+    desc.textContent = "The .CATPart file for this component was not included. It remains listed in the assembly tree, but its 3D shape is not available.";
     notice.appendChild(desc);
 
     if (detail) {
@@ -1218,25 +1286,50 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     const nt = d.createElement("div");
     nt.className = "notice-title";
     const str = d.createElement("strong");
-    str.textContent = "Origin Identity Default";
+    str.textContent = "Placed at origin";
     nt.appendChild(str);
     notice.appendChild(nt);
 
     const desc = d.createElement("p");
-    desc.textContent = "No _Position transform declared in CATProduct pool. Placed at canonical identity origin.";
+    desc.textContent = "No separate position was stored for this part, so it is placed at the assembly origin (0, 0, 0).";
     notice.appendChild(desc);
     section.appendChild(notice);
 
-    section.appendChild(createTransformTableElement([0, 0, 0, 1, 0, 0, 0], d, true));
+    resolvedTransform = [0, 0, 0, 1, 0, 0, 0];
+    section.appendChild(createTransformTableElement(resolvedTransform, d, true));
   } else {
     // STATUS_PLACED
-    const t = Array.isArray(instance.transform) && instance.transform.length >= 7
+    resolvedTransform = Array.isArray(instance.transform) && instance.transform.length >= 7
       ? instance.transform
       : [0, 0, 0, 1, 0, 0, 0];
-    section.appendChild(createTransformTableElement(t, d, false));
+    section.appendChild(createTransformTableElement(resolvedTransform, d, false));
   }
 
   content.appendChild(section);
+
+  // Collapsible Technical details (Pairing Rule, Classification, Object Tag, Quaternion)
+  const techDetails = d.createElement("details");
+  techDetails.className = "tech-details";
+  const techSummary = d.createElement("summary");
+  techSummary.textContent = "Technical details";
+  techDetails.appendChild(techSummary);
+
+  const techBody = d.createElement("div");
+  techBody.className = "tech-details-body";
+  const techKv = d.createElement("div");
+  techKv.className = "inspector-kv";
+  appendKvRow(techKv, "Pairing Rule", rule, true);
+  appendKvRow(techKv, "Classification", normStatus, true);
+  if (tag) appendKvRow(techKv, "Object Tag", tag, true);
+  techBody.appendChild(techKv);
+
+  if (resolvedTransform) {
+    techBody.appendChild(createQuaternionTableElement(resolvedTransform, d));
+  }
+
+  techDetails.appendChild(techBody);
+  content.appendChild(techDetails);
+
   container.appendChild(content);
   return container;
 }
@@ -1275,10 +1368,10 @@ export function createSummaryBarElement(counts = {}, doc = null) {
   }
 
   bar.appendChild(makeChip("Total", total, "summary-total", "Total declared instances"));
-  bar.appendChild(makeChip("Placed", placed, "summary-placed pill good badge-placed", "Instances placed with 3D transform"));
-  bar.appendChild(makeChip("Identity", identity, "summary-identity pill neutral badge-identity", "Instances with identity origin placement"));
-  bar.appendChild(makeChip("Unresolved", unresolved, "summary-unresolved pill warn badge-unresolved", "Component parts missing from catalog (never omitted)"));
-  bar.appendChild(makeChip("Undecodable", undecodable, "summary-undecodable pill bad badge-undecodable", "Undecodable placements (anti-masking enforced)"));
+  bar.appendChild(makeChip("Placed", placed, "summary-placed pill good badge-placed", "Parts placed with a 3D position"));
+  bar.appendChild(makeChip("Identity", identity, "summary-identity pill neutral badge-identity", "Parts placed at the assembly origin"));
+  bar.appendChild(makeChip("Unresolved", unresolved, "summary-unresolved pill warn badge-unresolved", "Part files missing from the loaded files"));
+  bar.appendChild(makeChip("Undecodable", undecodable, "summary-undecodable pill bad badge-undecodable", "Parts whose position could not be read (hidden instead of placed at origin)"));
 
   return bar;
 }
