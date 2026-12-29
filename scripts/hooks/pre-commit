@@ -27,26 +27,20 @@ finish() {
   exit $((${#failed[@]} > 0))
 }
 
-check_binaries() {
-  local f magic bad=0
-  for f in "${files[@]}"; do
-    case "${f,,}" in
-      *.catpart | *.catproduct | *.catshape | *.catdrawing | *.cgr | *.model)
-        printf 'staged binary: %s\n' "$f"
-        bad=1
-        continue
-        ;;
-    esac
-    # Not a pipe: od reads only 8 bytes, and git would die of SIGPIPE on large blobs.
-    magic=$(od -An -tx1 -N8 < <(git show ":$f") | tr -d '[:space:]')
-    if [ "$magic" = "56355f4346563200" ]; then
-      printf 'staged CATIA bytes: %s\n' "$f"
-      bad=1
-    fi
-  done
-  return $bad
-}
-[ ${#files[@]} -eq 0 ] || run "binary guard" check_binaries
+# Binary guard (ADR-0003): runs on every commit using stdlib Python only,
+# before the early exit and without requiring .venv/bin/ruff.
+guard_py=""
+for d in .venv/bin "$(dirname "$common")/.venv/bin"; do
+  [ -x "$d/python" ] && { guard_py="$d/python"; break; }
+done
+if [ -z "$guard_py" ]; then
+  guard_py=$(command -v python3 2>/dev/null || true)
+fi
+if [ -z "$guard_py" ]; then
+  echo "pre-commit: FAIL: [binary guard] no python3 interpreter found (python3 not found on PATH)." >&2
+  exit 1
+fi
+run "binary guard" "$guard_py" scripts/agents/check_catia_binaries.py --staged
 
 py=() rs=() notes=() evidence=0 triage=0 pkg_sync=0 site_chrome=0 evidence_data=0
 for f in "${files[@]}"; do
@@ -78,6 +72,7 @@ if [ $((${#py[@]} + evidence + triage)) -gt 0 ]; then
     [ -x "$d/python" ] && [ -x "$d/ruff" ] && { bin=$d; break; }
   done
   [ -n "$bin" ] || {
+    [ ${#failed[@]} -eq 0 ] || { printf 'pre-commit: FAIL:'; printf ' [%s]' "${failed[@]}"; echo; } >&2
     echo "pre-commit: FAIL: no .venv with ruff here or in the main checkout." >&2
     echo "            python -m venv .venv && .venv/bin/pip install -e '.[test,lint]'" >&2
     exit 1
@@ -85,12 +80,14 @@ if [ $((${#py[@]} + evidence + triage)) -gt 0 ]; then
 fi
 
 if [ ${#rs[@]} -gt 0 ] && ! command -v rustfmt >/dev/null 2>&1; then
+  [ ${#failed[@]} -eq 0 ] || { printf 'pre-commit: FAIL:'; printf ' [%s]' "${failed[@]}"; echo; } >&2
   echo "pre-commit: FAIL: rustfmt not found on PATH." >&2
   echo "            Install rustup, then run 'rustup toolchain install' inside port/ (port/rust-toolchain.toml)." >&2
   exit 1
 fi
 
 if [ $((site_chrome + evidence_data)) -gt 0 ] && ! command -v python3 >/dev/null 2>&1; then
+  [ ${#failed[@]} -eq 0 ] || { printf 'pre-commit: FAIL:'; printf ' [%s]' "${failed[@]}"; echo; } >&2
   echo "pre-commit: FAIL: python3 not found on PATH." >&2
   exit 1
 fi
