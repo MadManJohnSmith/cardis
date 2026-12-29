@@ -51,7 +51,7 @@
         activeController = null;
         const msg = e && e.message ? e.message : "network error";
         body.innerHTML = es
-          ? '<div class="doc-error" role="alert">' +
+          ? '<div class="doc-error" role="alert" lang="es">' +
             '<span class="doc-error-msg">No se pudieron cargar los resultados completos (' + esc(msg) + ").</span>" +
             '<button type="button" class="retry-btn" data-retry="results">Reintentar</button>' +
             '<a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/results.md">Léelos en GitHub.</a>' +

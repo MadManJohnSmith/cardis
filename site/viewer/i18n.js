@@ -54,6 +54,20 @@
     [/^Parts placed at the assembly origin$/, "Piezas colocadas en el origen del ensamble"],
     [/^Parts whose position could not be read \(hidden instead of placed at origin\)$/, "Piezas cuya posición no se pudo leer (se ocultan en lugar de colocarse en el origen)"],
     [/^Part files missing from the loaded files$/, "Archivos de pieza que faltan entre los archivos cargados"],
+    [/^Placed at its 3D position in the assembly$/, "Colocada en su posición 3D en el ensamble"],
+    [/^Placed at the assembly origin \(0, 0, 0\)$/, "Colocada en el origen del ensamble (0, 0, 0)"],
+    [/^Part file not found — listed in the tree but not shown in 3D$/, "No se encontró el archivo de la pieza — aparece en el árbol pero no se muestra en 3D"],
+    [/^Position could not be read — hidden instead of placed at the origin$/, "No se pudo leer la posición — se oculta en lugar de colocarse en el origen"],
+    [/^Part missing from catalog$/, "Pieza que falta en el catálogo"],
+    [/^Hide instance$/, "Ocultar instancia"],
+    [/^Show instance$/, "Mostrar instancia"],
+    [/^Isolate instance$/, "Aislar instancia"],
+    [/^Toggle visibility for (.+)$/, "Alternar visibilidad de $1"],
+    [/^Isolate (.+)$/, "Aislar $1"],
+    [/^Spatial coordinates table$/, "Tabla de coordenadas espaciales"],
+    [/^Identity coordinates table$/, "Tabla de coordenadas de identidad"],
+    [/^Quaternion orientation table$/, "Tabla de orientación por cuaternión"],
+    [/^Select root assembly product$/, "Seleccionar producto raíz del ensamble"],
     [/^Position & orientation$/, "Posición y orientación"],
     [/^Translation \(mm\)$/, "Traslación (mm)"],
     [/^Rotation \(deg\)$/, "Rotación (grados)"],
@@ -69,7 +83,10 @@
     [/^The \.CATPart file for this component was not included\. It remains listed in the assembly tree, but its 3D shape is not available\.$/, "No se incluyó el archivo .CATPart de este componente. Permanece en el árbol del ensamble, pero su forma 3D no está disponible."],
     [/^No separate position was stored for this part, so it is placed at the assembly origin \(0, 0, 0\)\.$/, "No se guardó una posición separada para esta pieza, por lo que se coloca en el origen del ensamble (0, 0, 0)."],
     [/^Unknown Instance$/, "Instancia desconocida"], [/^Unresolved Part$/, "Pieza sin resolver"],
+    [/^Identity$/, "Identidad"],
+    [/^Unresolved$/, "Sin resolver"], [/^Undecodable$/, "Sin decodificar"],
     [/^Assembly Root$/, "Raíz del ensamble"],
+    [/(\d+) placed\b/, "$1 colocadas"], [/(\d+) identity\b/, "$1 identidad"],
     [/(\d+) unresolved/, "$1 sin resolver"], [/(\d+) undecodable/, "$1 sin decodificar"],
     [/(\d+) instances\b/, "$1 instancias"], [/(\d+) instance\b/, "$1 instancia"],
     [/(\d+) meshes\b/, "$1 mallas"],
@@ -102,10 +119,23 @@
     [/^(\d[\d,]*) of (\d[\d,]*)$/, "$1 de $2"],
     [/^You can report it on GitHub with the error name above; the file itself is not needed\.$/, "Puedes reportarlo en GitHub con el nombre del error de arriba; no hace falta compartir el archivo."],
   ];
+  var ATTRS = ["aria-label", "title"];
   function tr(text) {
     var out = text;
     for (var i = 0; i < RULES.length; i++) out = out.replace(RULES[i][0], RULES[i][1]);
     return out;
+  }
+  function trAttrs(el) {
+    if (el.nodeType !== 1 || el.tagName === "SCRIPT" || el.tagName === "CODE") return;
+    for (var i = 0; i < ATTRS.length; i++) {
+      var name = ATTRS[i];
+      var raw = el.getAttribute(name);
+      if (!raw) continue;
+      var trimmed = raw.trim();
+      if (!trimmed) continue;
+      var done = tr(trimmed);
+      if (done !== trimmed) el.setAttribute(name, raw.replace(trimmed, done));
+    }
   }
   function walk(node) {
     if (node.nodeType === 3) {
@@ -116,6 +146,7 @@
       return;
     }
     if (node.nodeType !== 1 || node.tagName === "SCRIPT" || node.tagName === "CODE") return;
+    trAttrs(node);
     for (var c = node.firstChild; c; c = c.nextSibling) walk(c);
   }
   var root = document.querySelector(".viewer-grid") || document.body;
@@ -123,7 +154,14 @@
   new MutationObserver(function (list) {
     list.forEach(function (m) {
       if (m.type === "characterData") walk(m.target);
+      else if (m.type === "attributes") trAttrs(m.target);
       else m.addedNodes.forEach(walk);
     });
-  }).observe(root, { subtree: true, childList: true, characterData: true });
+  }).observe(root, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ATTRS,
+  });
 })();
