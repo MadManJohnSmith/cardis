@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html 81c2dee80a118bf7">
+<meta name="cardis:translation-of" content="viewer/viewer.html 485eb0e6046024cc">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -68,7 +68,10 @@
       <p id="assembly-view-note" class="assembly-view-note" hidden>
         Se muestran las 756 mallas de piezas únicas alcanzables del S42. Esta vista no reconstruye las repeticiones del CATProduct ni garantiza la exactitud de su posición.
       </p>
-      <canvas id="scene" class="scene" width="640" height="420" role="img" aria-label="Vista 3D del archivo abierto"></canvas>
+      <div id="scene-wrap" class="scene-wrap">
+        <canvas id="scene" class="scene" width="640" height="420" role="img" aria-label="Vista 3D del archivo abierto"></canvas>
+        <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="Cubo de orientación 3D" title="Haz clic en una cara para alinear la vista"></div>
+      </div>
       <div id="display-label" class="display-label" hidden>
         <span id="display-label-text" class="display-label-text"></span>
         <span class="display-label-note">portadores decodificados, no una superficie renderizada</span>
@@ -88,6 +91,7 @@
           <button id="view-top" type="button">Arriba</button>
           <button id="view-right" type="button">Derecha</button>
         </div>
+        <button id="axes-toggle" type="button" aria-pressed="false">Ejes de origen</button>
         <div id="exploded-view-toolbar" class="exploded-control" hidden>
           <label for="explode-slider" class="dim">Separar</label>
           <input type="range" id="explode-slider" class="exploded-slider" min="0.0" max="3.0" step="0.05" value="0.0">
@@ -116,6 +120,7 @@
           <div><dt>1 2 3 4</dt><dd>Vistas iso, frente, arriba y derecha</dd></div>
           <div><dt>W</dt><dd>Alambre</dd></div>
           <div><dt>E</dt><dd>Aristas</dd></div>
+          <div><dt>A</dt><dd>Ejes de origen</dd></div>
           <div><dt>S</dt><dd>Corte de sección</dd></div>
           <div><dt>M</dt><dd>Medir entre dos puntos</dd></div>
           <div><dt>?</dt><dd>Mostrar u ocultar esta lista</dd></div>
