@@ -829,7 +829,14 @@ def is_class_token(t: str) -> bool:
 def is_constraint_name(name: str) -> bool:
     """Check if name represents an assembly constraint rather than a part instance."""
     prefix = name.split(".")[0].strip().lower()
-    return any(prefix.startswith(cst) for cst in CONSTRAINT_PREFIXES)
+    for cst in CONSTRAINT_PREFIXES:
+        if prefix == cst:
+            return True
+        if prefix.startswith(cst):
+            trimmed = prefix[len(cst) :].lstrip(" -_")
+            if trimmed and trimmed.isascii() and trimmed.isdigit():
+                return True
+    return False
 
 
 def walk_chain(data: bytes, start: int, end: int) -> list[tuple[str, bytes]]:
@@ -1247,7 +1254,7 @@ def _name_table_placement(
     ]
     clause3 = [rec for rec in records if rec["kind"] == "identity"]
     if refused or clause3:
-        if len(refused) + len(clause3) == n_records:
+        if shared_bodies is not None and len(refused) + len(clause3) == n_records:
             if (
                 n_own is not None
                 and not clause3
@@ -1677,10 +1684,15 @@ def _bind_position_layer(
     )
     explicit = [r for r in records if r["kind"] == "explicit"]
 
-    if last_is_root_ref:
+    exclude_last_root_ref = False
+    if len(explicit) == n_positioned and len(records) == n_positioned:
+        chosen = explicit
+        root_ref_detail = None
+    elif last_is_root_ref:
         n_bind = n_positioned - 1
         if n_bind == 0 or len(explicit) < n_bind:
             return None
+        exclude_last_root_ref = True
         chosen = explicit[:n_bind]
         if len(explicit) > n_bind:
             t = explicit[n_bind]["translation"]
@@ -1709,7 +1721,7 @@ def _bind_position_layer(
             inst["object_tag"] = None
             inst["classification_detail"] = "instance lacks _Position attribute (identity at origin)"
             continue
-        if last_is_root_ref and index == last_index:
+        if exclude_last_root_ref and index == last_index:
             inst["placement_status"] = "undecodable"
             inst["transform"] = None
             inst["object_tag"] = None

@@ -178,3 +178,12 @@ jobs:
           }
       - name: Viewer tests under Node (tests/*.mjs)
         run: node --test tests/*.mjs
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install Python test dependencies for product parity
+        run: python -m pip install -e '.[test]'
+      - name: Synthetic Python / Native Rust / WASM product parity (#1302)
+        env:
+          PRODUCT_PARITY_REQUIRE: "1"
+        run: python -m pytest -v tests/test_product_parity.py

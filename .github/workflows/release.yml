@@ -13,28 +13,73 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run all verification and packaging checks without publishing to PyPI"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
-  release:
-    name: build, check and publish to PyPI
+  verify:
+    name: verify, build and smoke-test
     runs-on: ubuntu-latest
-    environment:
-      name: pypi
-      url: https://pypi.org/project/cardis/
     permissions:
       contents: read
-      id-token: write
-      attestations: write
+
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
+      - name: Verify release tag matches pyproject.toml version
+        if: ${{ github.event_name == 'release' }}
+        env:
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: |
+          python - <<'PY'
+          import os, pathlib, sys, tomllib
+
+          tag = os.environ["TAG_NAME"]
+          normalized = tag.removeprefix("v")
+          version = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+          if normalized != version:
+              sys.exit(
+                  f"Release tag {tag!r} (normalized {normalized!r}) does not match "
+                  f"pyproject.toml project.version {version!r}"
+              )
+          print(f"Release tag {tag!r} matches pyproject.toml version {version!r}")
+          PY
+      - name: Verify publish ref (workflow_dispatch)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run == false }}
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/main|refs/tags/v?*)
+              echo "Publish ref allowed: $GITHUB_REF"
+              ;;
+            *)
+              echo "::error::Real PyPI publishes via workflow_dispatch are only allowed from refs/heads/main or refs/tags/v* (got: $GITHUB_REF)"
+              exit 1
+              ;;
+          esac
+      - name: Install pinned ruff
+        run: python -m pip install -e '.[lint]'
+      - name: Ruff
+        run: ruff check .
+      - name: Install test dependencies
+        run: python -m pip install -e '.[test]'
+      - name: Pytest (corpus-free synthetic fixtures)
+        run: python -m pytest -q
       - name: README links for PyPI (absolute; the committed README keeps relative ones)
-        run: python scripts/pypi_readme.py README.md
+        env:
+          README_REF: ${{ github.event_name == 'release' && github.event.release.tag_name || github.sha }}
+        run: python scripts/pypi_readme.py --ref "$README_REF" README.md
       - name: Build
         run: python -m pip install build==1.6.1 twine==7.0.0 && python -m build && python -m twine check dist/*
       - name: No CATIA bytes in the packages (binary guard, A2 #12)
@@ -45,10 +90,21 @@ jobs:
           bad = [str(p) for p in pathlib.Path("unpacked").rglob("*") if p.is_file() and p.read_bytes()[:8] == b"V5_CFV2\0"]
           sys.exit(f"CATIA bytes in a package: {bad}" if bad else 0)
           PY
-      - name: Installs and runs in a clean environment
+      - name: Installs and runs all console scripts in a clean environment
         run: |
-          python -m venv /tmp/clean && /tmp/clean/bin/pip install dist/*.whl
-          /tmp/clean/bin/cardis-inspect --help && /tmp/clean/bin/catpart-inspect --help
+          python -m venv /tmp/clean
+          /tmp/clean/bin/pip install dist/*.whl
+          python - <<'PY'
+          import pathlib, subprocess, tomllib
+
+          scripts = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["scripts"]
+          assert scripts, "No console scripts found in pyproject.toml [project.scripts]"
+          for name in scripts:
+              exe = pathlib.Path("/tmp/clean/bin") / name
+              print(f"Checking {name} --help ...")
+              subprocess.run([str(exe), "--help"], check=True, stdout=subprocess.DEVNULL)
+          print(f"Verified all {len(scripts)} console scripts.")
+          PY
       - name: Generate SHA-256 checksums
         run: |
           (cd dist && LC_ALL=C sha256sum -- *) > SHA256SUMS
@@ -59,6 +115,30 @@ jobs:
           name: sha256sums
           path: SHA256SUMS
           if-no-files-found: error
+      - name: Upload built distributions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dists
+          path: dist/
+
+  publish:
+    name: publish to PyPI
+    needs: verify
+    if: ${{ github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false) }}
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/cardis/
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download built distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: release-dists
+          path: dist/
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
