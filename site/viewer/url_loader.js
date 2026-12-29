@@ -1,357 +1,612 @@
-/* Remote URL normalization, CORS-aware fetching, hash/query parsing, and
-   share/embed link builders for the CARDIS 3D viewer.
-   Zero-bundler ES module — runs identically in browser and Node tests. */
+/* Remote URL loader, hash state serializer, and share/embed snippet builder.
+   Pure ES module, zero npm runtime dependencies.
 
-export const DEFAULT_MAX_REMOTE_BYTES = 100 * 1024 * 1024; // 100 MiB
+   Security & memory guardrails:
+   - Only https: URLs are allowed for remote fetches (plus http://localhost and
+     http://127.0.0.1 for local development). file:, javascript:, data:, and
+     other schemes are rejected before calling fetch().
+   - Enforces client-side download size caps matching DEFAULT_ZIP_LIMITS
+     (128 MiB per file, 512 MiB total) and aborts oversized responses via
+     AbortController before exhausting tab memory.
+   - Strictly validates URLs and escapes HTML attribute values in generated
+     <iframe> embed snippets so no untrusted markup can be injected.
+*/
 
-function makeUrlError(error_class, detail) {
-  const err = new Error(detail);
-  err.error_class = error_class;
-  err.detail = detail;
-  return err;
+export const REMOTE_FETCH_LIMITS = Object.freeze({
+  maxFileBytes: 128 * 1024 * 1024, // 128 MiB per file
+  maxTotalBytes: 512 * 1024 * 1024, // 512 MiB total across a multi-file batch
+});
+
+export class RemoteFetchError extends Error {
+  /**
+   * @param {string} errorClass
+   * @param {string} detail
+   * @param {{ url?: string, status?: number, cause?: unknown }} [meta]
+   */
+  constructor(errorClass, detail, meta = {}) {
+    super(detail);
+    this.name = "RemoteFetchError";
+    this.error_class = errorClass;
+    this.detail = detail;
+    if (meta.url !== undefined) this.url = meta.url;
+    if (meta.status !== undefined) this.status = meta.status;
+    if (meta.cause !== undefined) this.cause = meta.cause;
+  }
 }
 
 /**
- * Validate and normalize a user-supplied remote model URL.
- * - Allows https: URLs and http://localhost or http://127.0.0.1 for local testing.
- * - Rejects all other schemes with error_class "invalid-url".
- * - Rewrites GitHub blob/raw URLs to raw.githubusercontent.com.
- * - Rewrites Dropbox share links (dl=0 or missing dl) to dl=1.
+ * Validates that a remote model URL uses https: (or http://localhost /
+ * http://127.0.0.1 for local development). Throws RemoteFetchError with
+ * error_class "invalid-url-scheme" before any network request is made.
+ *
+ * @param {string} raw
+ * @returns {URL}
  */
-export function normalizeRemoteUrl(rawUrl) {
-  const trimmed = String(rawUrl || "").trim();
+export function validateRemoteModelUrl(raw) {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
   if (!trimmed) {
-    throw makeUrlError("invalid-url", "URL cannot be empty.");
+    throw new RemoteFetchError("invalid-url-scheme", "Please enter at least one HTTPS URL.");
   }
   let parsed;
   try {
     parsed = new URL(trimmed);
   } catch {
-    throw makeUrlError("invalid-url", `Invalid URL: ${trimmed}`);
-  }
-
-  const protocol = parsed.protocol.toLowerCase();
-  const host = parsed.hostname.toLowerCase();
-  const isLocalHttp = protocol === "http:" && (host === "localhost" || host === "127.0.0.1");
-  if (protocol !== "https:" && !isLocalHttp) {
-    throw makeUrlError(
-      "invalid-url",
-      `Unsupported URL scheme "${parsed.protocol}" for ${trimmed}. Only HTTPS URLs (or http://localhost / http://127.0.0.1) are allowed.`,
+    throw new RemoteFetchError(
+      "invalid-url-scheme",
+      `Invalid URL: "${trimmed}". Enter a full https:// URL.`,
+      { url: trimmed },
     );
   }
-
-  // GitHub blob / raw URLs -> raw.githubusercontent.com
-  if (host === "github.com" || host === "www.github.com") {
-    const match = /^\/([^/]+)\/([^/]+)\/(?:blob|raw)\/(.+)$/.exec(parsed.pathname);
-    if (match) {
-      const [, owner, repo, rest] = match;
-      const raw = new URL(`https://raw.githubusercontent.com/${owner}/${repo}/${rest}`);
-      raw.search = parsed.search;
-      return raw.toString();
-    }
+  const protocol = parsed.protocol.toLowerCase();
+  if (protocol === "https:") {
+    return parsed;
   }
-
-  // Dropbox share links -> dl=1
-  if (host === "dropbox.com" || host === "www.dropbox.com") {
-    parsed.searchParams.set("dl", "1");
-    return parsed.toString();
+  if (protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")) {
+    return parsed;
   }
-
-  return parsed.toString();
+  throw new RemoteFetchError(
+    "invalid-url-scheme",
+    `Disallowed URL scheme "${parsed.protocol}" in "${trimmed}". Only https:// URLs are allowed (or http://localhost / http://127.0.0.1 for local development).`,
+    { url: trimmed },
+  );
 }
 
 /**
- * Parse a multi-line textarea value into a list of normalized URLs.
+ * Parses a multi-line text input into an array of validated URL href strings.
+ * Blank lines are ignored. Throws RemoteFetchError if no URLs are provided or
+ * any line fails scheme/format validation.
+ *
+ * @param {string} text
+ * @returns {string[]}
  */
-export function parseUrlInputList(text) {
+export function parseUrlList(text) {
   const lines = String(text || "")
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean);
   if (lines.length === 0) {
-    throw makeUrlError("invalid-url", "Enter at least one HTTPS URL.");
+    throw new RemoteFetchError("invalid-url-scheme", "Please enter at least one HTTPS URL.");
   }
-  return lines.map((line) => normalizeRemoteUrl(line));
+  return lines.map((line) => validateRemoteModelUrl(line).href);
 }
 
 /**
- * Infer a filename for a fetched remote response so handleUploadedInputs /
- * ingestFiles can route .CATPart, .CATProduct, and .zip identically to local files.
+ * Sanitizes a filename derived from Content-Disposition or a URL path.
+ * Strips directory components, control characters, and unsafe characters.
+ *
+ * @param {string} raw
+ * @param {string} [fallback]
+ * @returns {string}
  */
-export function inferFilenameFromUrl(urlStr, contentDisposition = "") {
-  const cd = String(contentDisposition || "");
-  const utf8Match = /filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\r\n]+)/i.exec(cd);
-  if (utf8Match) {
+export function sanitizeFilename(raw, fallback = "model.CATPart") {
+  let name = typeof raw === "string" ? raw : "";
+  // Strip any path separators (Windows or POSIX) and keep only the basename.
+  name = name.replace(/\\/g, "/");
+  const lastSlash = name.lastIndexOf("/");
+  if (lastSlash >= 0) name = name.slice(lastSlash + 1);
+  // Remove control characters, quotes, angle brackets, and leading dots.
+  name = name
+    .replace(/[\u0000-\u001f\u007f<>:"|?*]/g, "_")
+    .replace(/^\.+/, "")
+    .trim();
+  if (!name || name === "." || name === "..") {
+    return fallback;
+  }
+  return name.slice(0, 240);
+}
+
+/**
+ * Extracts a filename from a Content-Disposition header value, supporting
+ * RFC 5987 filename*=UTF-8''... and standard filename="..." / filename=...
+ *
+ * @param {string|null|undefined} header
+ * @returns {string|null}
+ */
+export function parseContentDispositionFilename(header) {
+  if (!header || typeof header !== "string") return null;
+  // RFC 5987 extended parameter: filename*=UTF-8''encoded-name
+  const extMatch = /filename\*\s*=\s*(?:UTF-8''|utf-8'')?([^;\r\n]+)/i.exec(header);
+  if (extMatch) {
+    const raw = extMatch[1].trim().replace(/^["']|["']$/g, "");
     try {
-      const decoded = decodeURIComponent(utf8Match[1].trim().replace(/^["']|["']$/g, ""));
-      if (decoded) return decoded.split(/[\\/]/).pop();
+      return decodeURIComponent(raw);
     } catch {
-      // fall through
+      return raw;
     }
   }
-  const plainMatch = /filename\s*=\s*"?([^";\r\n]+)"?/i.exec(cd);
-  if (plainMatch) {
-    const name = plainMatch[1].trim().split(/[\\/]/).pop();
-    if (name) return name;
-  }
+  const quotedMatch = /filename\s*=\s*"([^"]+)"/i.exec(header);
+  if (quotedMatch) return quotedMatch[1];
+  const bareMatch = /filename\s*=\s*([^;\r\n]+)/i.exec(header);
+  if (bareMatch) return bareMatch[1].trim().replace(/^['"]|['"]$/g, "");
+  return null;
+}
 
+/**
+ * Derives a sanitized filename from a fetch Response and its URL.
+ *
+ * @param {string|URL} url
+ * @param {Response|{ headers?: { get?: (k: string) => string|null } }} response
+ * @param {number} [index]
+ * @returns {string}
+ */
+export function filenameFromResponse(url, response, index = 0) {
+  const fallback = `model-${index + 1}.CATPart`;
+  const cd = response?.headers?.get?.("content-disposition");
+  const fromCd = parseContentDispositionFilename(cd);
+  if (fromCd) {
+    return sanitizeFilename(fromCd, fallback);
+  }
   try {
-    const parsed = new URL(urlStr);
+    const parsed = url instanceof URL ? url : new URL(String(url));
     const segments = parsed.pathname.split("/").filter(Boolean);
     if (segments.length > 0) {
-      const last = decodeURIComponent(segments[segments.length - 1]);
-      if (last) return last;
+      let last = segments[segments.length - 1];
+      try {
+        last = decodeURIComponent(last);
+      } catch {
+        // Keep raw segment if percent-encoding is malformed.
+      }
+      return sanitizeFilename(last, fallback);
     }
   } catch {
-    // fall through
+    // Fall through to fallback.
   }
-  return "remote-model.CATPart";
+  return fallback;
+}
+
+function formatMiB(bytes) {
+  return `${Math.round((bytes / (1024 * 1024)) * 10) / 10} MiB`;
 }
 
 /**
- * Read a Response body as Uint8Array while enforcing an optional streaming size guardrail.
+ * Fetches one or more remote model URLs in the browser, enforcing URL scheme
+ * validation, per-file and total byte limits (via AbortController), and
+ * classifying invalid-url-scheme, remote-http-error, remote-size-limit, and
+ * remote-cors-error failures.
+ *
+ * @param {string[]} urls
+ * @param {{
+ *   fetchImpl?: typeof fetch,
+ *   maxFileBytes?: number,
+ *   maxTotalBytes?: number,
+ *   onProgress?: (info: { index: number, total: number, url: string }) => void,
+ * }} [options]
+ * @returns {Promise<{ files: File[], urls: string[] }>}
  */
-async function readResponseWithGuard(response, state) {
-  if (!response.body || typeof response.body.getReader !== "function") {
-    const buf = new Uint8Array(await response.arrayBuffer());
-    state.totalBytes += buf.byteLength;
-    if (state.totalBytes > state.maxBytes && !state.warned) {
-      state.warned = true;
-      if (state.onSizeWarning) {
-        const proceed = await state.onSizeWarning(state.totalBytes);
-        if (!proceed) throw makeUrlError("remote-download-cancelled", "Remote download cancelled by user.");
-      }
-    }
-    return buf;
+export async function fetchRemoteModels(urls, options = {}) {
+  if (!Array.isArray(urls) || urls.length === 0) {
+    throw new RemoteFetchError("invalid-url-scheme", "Please enter at least one HTTPS URL.");
   }
+  // Validate all URLs before issuing any network request.
+  const validated = urls.map((u) => validateRemoteModelUrl(u));
+  const fetchImpl = options.fetchImpl || globalThis.fetch;
+  const maxFileBytes = options.maxFileBytes ?? REMOTE_FETCH_LIMITS.maxFileBytes;
+  const maxTotalBytes = options.maxTotalBytes ?? REMOTE_FETCH_LIMITS.maxTotalBytes;
+  const onProgress = typeof options.onProgress === "function" ? options.onProgress : null;
 
-  const reader = response.body.getReader();
-  const chunks = [];
-  let length = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value && value.byteLength > 0) {
-      chunks.push(value);
-      length += value.byteLength;
-      state.totalBytes += value.byteLength;
-      if (state.totalBytes > state.maxBytes && !state.warned) {
-        state.warned = true;
-        if (state.onSizeWarning) {
-          const proceed = await state.onSizeWarning(state.totalBytes);
-          if (!proceed) {
-            try { await reader.cancel(); } catch { /* ignore */ }
-            throw makeUrlError("remote-download-cancelled", "Remote download cancelled by user.");
-          }
-        }
-      }
-    }
-  }
-  const out = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
-}
-
-/**
- * Fetch one or more remote URLs in the browser, classifying CORS/network and
- * HTTP errors and enforcing the configurable total-size warning guardrail.
- */
-export async function fetchRemoteFiles(rawUrls, options = {}) {
-  const {
-    fetchFn = globalThis.fetch,
-    maxBytesBeforeWarn = DEFAULT_MAX_REMOTE_BYTES,
-    onSizeWarning = null,
-    onProgress = null,
-  } = options;
-
-  if (!Array.isArray(rawUrls) || rawUrls.length === 0) {
-    throw makeUrlError("invalid-url", "Enter at least one HTTPS URL.");
-  }
-
-  const normalizedUrls = rawUrls.map((u) => normalizeRemoteUrl(u));
+  let totalBytes = 0;
   const files = [];
-  const state = {
-    totalBytes: 0,
-    announcedBytes: 0,
-    maxBytes: maxBytesBeforeWarn,
-    warned: false,
-    onSizeWarning,
-  };
 
-  for (let i = 0; i < normalizedUrls.length; i++) {
-    const url = normalizedUrls[i];
-    if (onProgress) onProgress({ index: i, total: normalizedUrls.length, url });
+  for (let i = 0; i < validated.length; i++) {
+    const parsedUrl = validated[i];
+    const href = parsedUrl.href;
+    if (onProgress) onProgress({ index: i + 1, total: validated.length, url: href });
 
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
     let response;
     try {
-      response = await fetchFn(url, { mode: "cors" });
+      response = await fetchImpl(href, {
+        mode: "cors",
+        credentials: "omit",
+        ...(controller ? { signal: controller.signal } : {}),
+      });
     } catch (err) {
-      throw makeUrlError(
-        "cors-blocked",
-        `Could not fetch ${url}: cross-origin request blocked by CORS or network error (${err && err.message ? err.message : String(err)}).`,
+      if (err instanceof RemoteFetchError) throw err;
+      throw new RemoteFetchError(
+        "remote-cors-error",
+        `Could not fetch ${href}: the request was blocked by CORS or a network error (${err && err.message ? err.message : String(err)}).`,
+        { url: href, cause: err },
       );
     }
 
     if (!response || !response.ok) {
       const status = response ? response.status : 0;
       const statusText = response && response.statusText ? ` ${response.statusText}` : "";
-      throw makeUrlError(
+      throw new RemoteFetchError(
         "remote-http-error",
-        `Remote server returned HTTP ${status}${statusText} for ${url}.`,
+        `Remote server returned HTTP ${status}${statusText} for ${href}.`,
+        { url: href, status },
       );
     }
 
-    const contentLengthHeader = response.headers && typeof response.headers.get === "function"
-      ? response.headers.get("content-length")
-      : null;
-    const declaredBytes = contentLengthHeader ? Number(contentLengthHeader) : 0;
-    if (Number.isFinite(declaredBytes) && declaredBytes > 0) {
-      state.announcedBytes += declaredBytes;
-      const estimatedTotal = Math.max(state.totalBytes + declaredBytes, state.announcedBytes);
-      if (estimatedTotal > state.maxBytes && !state.warned) {
-        state.warned = true;
-        if (state.onSizeWarning) {
-          const proceed = await state.onSizeWarning(estimatedTotal);
-          if (!proceed) {
-            throw makeUrlError("remote-download-cancelled", "Remote download cancelled by user.");
+    // Check Content-Length header upfront before reading the body.
+    const contentLengthHeader = response.headers?.get?.("content-length");
+    if (contentLengthHeader !== null && contentLengthHeader !== undefined && contentLengthHeader !== "") {
+      const declared = Number(contentLengthHeader);
+      if (Number.isFinite(declared) && declared >= 0) {
+        if (declared > maxFileBytes) {
+          controller?.abort();
+          throw new RemoteFetchError(
+            "remote-size-limit",
+            `Remote file ${href} (${formatMiB(declared)}) exceeds the ${formatMiB(maxFileBytes)} per-file limit.`,
+            { url: href },
+          );
+        }
+        if (totalBytes + declared > maxTotalBytes) {
+          controller?.abort();
+          throw new RemoteFetchError(
+            "remote-size-limit",
+            `Remote download exceeds the ${formatMiB(maxTotalBytes)} total size limit.`,
+            { url: href },
+          );
+        }
+      }
+    }
+
+    // Stream response body to enforce byte limits even without Content-Length.
+    let bytes;
+    if (response.body && typeof response.body.getReader === "function") {
+      const reader = response.body.getReader();
+      const chunks = [];
+      let fileBytes = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value || value.byteLength === 0) continue;
+          fileBytes += value.byteLength;
+          totalBytes += value.byteLength;
+          if (fileBytes > maxFileBytes) {
+            controller?.abort();
+            try { await reader.cancel(); } catch { /* ignore */ }
+            throw new RemoteFetchError(
+              "remote-size-limit",
+              `Remote file ${href} exceeded the ${formatMiB(maxFileBytes)} per-file limit.`,
+              { url: href },
+            );
           }
+          if (totalBytes > maxTotalBytes) {
+            controller?.abort();
+            try { await reader.cancel(); } catch { /* ignore */ }
+            throw new RemoteFetchError(
+              "remote-size-limit",
+              `Remote download exceeded the ${formatMiB(maxTotalBytes)} total size limit.`,
+              { url: href },
+            );
+          }
+          chunks.push(value);
         }
+      } catch (err) {
+        if (err instanceof RemoteFetchError) throw err;
+        throw new RemoteFetchError(
+          "remote-cors-error",
+          `Interrupted while downloading ${href}: ${err && err.message ? err.message : String(err)}.`,
+          { url: href, cause: err },
+        );
       }
+      bytes = new Uint8Array(fileBytes);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+    } else {
+      const buf = await response.arrayBuffer();
+      const fileBytes = buf.byteLength;
+      totalBytes += fileBytes;
+      if (fileBytes > maxFileBytes) {
+        throw new RemoteFetchError(
+          "remote-size-limit",
+          `Remote file ${href} (${formatMiB(fileBytes)}) exceeds the ${formatMiB(maxFileBytes)} per-file limit.`,
+          { url: href },
+        );
+      }
+      if (totalBytes > maxTotalBytes) {
+        throw new RemoteFetchError(
+          "remote-size-limit",
+          `Remote download exceeds the ${formatMiB(maxTotalBytes)} total size limit.`,
+          { url: href },
+        );
+      }
+      bytes = new Uint8Array(buf);
     }
 
-    const bytes = await readResponseWithGuard(response, state);
-    const cd = response.headers && typeof response.headers.get === "function"
-      ? response.headers.get("content-disposition") || ""
-      : "";
-    const filename = inferFilenameFromUrl(url, cd);
-    files.push(new File([bytes], filename));
+    const name = filenameFromResponse(parsedUrl, response, i);
+    const contentType = response.headers?.get?.("content-type") || "application/octet-stream";
+    files.push(new File([bytes], name, { type: contentType.split(";")[0].trim() }));
   }
 
-  return { files, urls: normalizedUrls, totalBytes: state.totalBytes };
+  return { files, urls: validated.map((u) => u.href) };
 }
 
 /**
- * Parse raw hash parameters without decoding commas before splitting `#model=`.
+ * Parses viewer hash state: `#model=<encodedUrl1>,<encodedUrl2>&view=...&cut=...`
+ * Supports both URL-encoded and plain comma-separated model URLs.
+ *
+ * @param {string} hash
+ * @returns {{ models: string[], view: string|null, cut: string|null }}
  */
-function parseRawHash(hashStr) {
-  const clean = String(hashStr || "").replace(/^#/, "");
-  const out = { modelUrls: [], view: null, cut: null };
-  if (!clean) return out;
+export function parseViewerHash(hash) {
+  const result = { models: [], view: null, cut: null };
+  if (!hash || typeof hash !== "string") return result;
+  const raw = hash.startsWith("#") ? hash.slice(1) : hash;
+  if (!raw) return result;
 
-  for (const part of clean.split("&")) {
-    if (!part) continue;
+  // Split parameters on '&' or '$' (Online3DViewer uses '$' or '&').
+  const parts = raw.split(/[&$]/).filter(Boolean);
+  for (const part of parts) {
     const eq = part.indexOf("=");
-    const rawKey = eq === -1 ? part : part.slice(0, eq);
-    const rawVal = eq === -1 ? "" : part.slice(eq + 1);
-    let key;
-    try {
-      key = decodeURIComponent(rawKey);
-    } catch {
-      key = rawKey;
-    }
-    if (key === "model" && rawVal) {
-      for (const seg of rawVal.split(",")) {
-        if (!seg) continue;
+    if (eq < 0) continue;
+    const key = part.slice(0, eq).trim();
+    const val = part.slice(eq + 1);
+    if (key === "model" && val) {
+      const items = val.split(",").map((s) => s.trim()).filter(Boolean);
+      for (const item of items) {
+        let decoded = item;
         try {
-          const decoded = decodeURIComponent(seg).trim();
-          if (decoded) out.modelUrls.push(decoded);
+          decoded = decodeURIComponent(item);
         } catch {
-          if (seg.trim()) out.modelUrls.push(seg.trim());
+          // Keep raw string so validateRemoteModelUrl can classify it.
         }
+        if (decoded) result.models.push(decoded);
       }
-    } else if (key === "view" && rawVal) {
-      try { out.view = decodeURIComponent(rawVal); } catch { out.view = rawVal; }
-    } else if (key === "cut" && rawVal) {
-      try { out.cut = decodeURIComponent(rawVal); } catch { out.cut = rawVal; }
+    } else if (key === "view" && val) {
+      try {
+        result.view = decodeURIComponent(val);
+      } catch {
+        result.view = val;
+      }
+    } else if (key === "cut" && val) {
+      try {
+        result.cut = decodeURIComponent(val);
+      } catch {
+        result.cut = val;
+      }
     }
   }
-  return out;
+  return result;
 }
 
 /**
- * Parse viewer boot parameters from both `location.search` and `location.hash`.
+ * Serializes viewer hash state as `#model=<encodedUrl1>,<encodedUrl2>&view=...&cut=...`.
+ *
+ * @param {{ models?: string[], view?: string|null, cut?: string|null }} params
+ * @returns {string}
  */
-export function parseViewerLocation(locationLike) {
-  const search = (locationLike && locationLike.search) || "";
-  const hash = (locationLike && locationLike.hash) || "";
-  const query = new URLSearchParams(search);
-  const hashParams = parseRawHash(hash);
-
-  let modelUrls = hashParams.modelUrls;
-  if (modelUrls.length === 0) {
-    const queryUrls = query.getAll("url").map((u) => u.trim()).filter(Boolean);
-    if (queryUrls.length > 0) modelUrls = queryUrls;
+export function buildViewerHash({ models = [], view = null, cut = null } = {}) {
+  const parts = [];
+  if (Array.isArray(models) && models.length > 0) {
+    parts.push(`model=${models.map((u) => encodeURIComponent(u)).join(",")}`);
   }
-
-  const embedRaw = (query.get("embed") || "").toLowerCase();
-  const embed = embedRaw === "1" || embedRaw === "true";
-
-  const toolbarRaw = (query.get("toolbar") || "").toLowerCase();
-  const hideToolbar = toolbarRaw === "none" || toolbarRaw === "0" || toolbarRaw === "false" || toolbarRaw === "hidden";
-
-  return {
-    modelUrls,
-    view: hashParams.view || query.get("view") || null,
-    cut: hashParams.cut || query.get("cut") || null,
-    embed,
-    hideToolbar,
-  };
+  if (view) {
+    parts.push(`view=${encodeURIComponent(view)}`);
+  }
+  if (cut) {
+    parts.push(`cut=${encodeURIComponent(cut)}`);
+  }
+  return parts.length > 0 ? `#${parts.join("&")}` : "";
 }
 
 /**
- * Build a shareable or embeddable URL for the current shareSource, camera pose, and section cut.
+ * Formats a camera pose object from cadviews.js into the 9-number view string.
+ *
+ * @param {{ az: number, pol: number, radius: number, target: number[], up: number[] }|null} pose
+ * @returns {string|null}
  */
-export function buildShareUrl(baseHref, shareSource, options = {}) {
-  const {
-    view = null,
-    cut = null,
-    embed = false,
-    toolbar = "compact",
-  } = options;
+export function formatViewPose(pose) {
+  if (!pose) return null;
+  const nums = [pose.az, pose.pol, pose.radius, ...(pose.target || []), ...(pose.up || [])];
+  if (nums.length !== 9 || !nums.every(Number.isFinite)) return null;
+  return nums.map((v) => Number(Number(v).toPrecision(6))).join(",");
+}
 
-  const base = String(baseHref || "").split("?")[0].split("#")[0];
-  const url = new URL(base);
+/**
+ * Formats a section cut setting into `<axis>:<pos>` (e.g. `x:500`).
+ *
+ * @param {{ active: boolean, axis: string, slider: number|string }|null} cut
+ * @returns {string|null}
+ */
+export function formatSectionCut(cut) {
+  if (!cut || !cut.active) return null;
+  const axis = String(cut.axis || "").toLowerCase();
+  if (!/^[xyz]$/.test(axis)) return null;
+  const pos = Math.max(0, Math.min(1000, Math.round(Number(cut.slider))));
+  if (!Number.isFinite(pos)) return null;
+  return `${axis}:${pos}`;
+}
 
-  if (embed) {
-    url.searchParams.set("embed", "1");
-    if (toolbar === "none") {
-      url.searchParams.set("toolbar", "none");
-    } else if (toolbar === "compact") {
-      url.searchParams.set("toolbar", "compact");
+/**
+ * Resolves a relative flatAssembly path against the current page URL and
+ * returns a path relative to the target page URL (same-origin) when possible.
+ *
+ * @param {string} flatAssembly
+ * @param {string} currentPageUrl
+ * @param {string} targetPageUrl
+ * @returns {string}
+ */
+function normalizeFlatAssemblyForTarget(flatAssembly, currentPageUrl, targetPageUrl) {
+  try {
+    const abs = new URL(flatAssembly, currentPageUrl);
+    const targetDir = new URL("./", targetPageUrl);
+    if (abs.origin === targetDir.origin && abs.pathname.startsWith(targetDir.pathname)) {
+      return abs.pathname.slice(targetDir.pathname.length) + abs.search;
     }
+    if (abs.origin === targetDir.origin) {
+      return abs.pathname + abs.search;
+    }
+  } catch {
+    // Fall back to original string.
   }
+  return flatAssembly;
+}
 
-  if (shareSource && Array.isArray(shareSource.urls) && shareSource.urls.length > 0) {
-    const hashParts = [
-      `model=${shareSource.urls.map((u) => encodeURIComponent(u)).join(",")}`,
-    ];
-    if (view) hashParts.push(`view=${encodeURIComponent(view)}`);
-    if (cut) hashParts.push(`cut=${encodeURIComponent(cut)}`);
-    url.hash = hashParts.join("&");
+/**
+ * Builds a direct share link for the full viewer.
+ *
+ * @param {{
+ *   pageUrl: string,
+ *   shareSource: { models?: string[], sample?: string, flatAssembly?: string },
+ *   pose?: { az: number, pol: number, radius: number, target: number[], up: number[] }|null,
+ *   cut?: { active: boolean, axis: string, slider: number|string }|null,
+ *   includeCamera?: boolean,
+ *   includeCut?: boolean,
+ * }} opts
+ * @returns {string}
+ */
+export function buildDirectLink({
+  pageUrl,
+  shareSource,
+  pose = null,
+  cut = null,
+  includeCamera = true,
+  includeCut = false,
+}) {
+  const url = new URL(String(pageUrl).split("?")[0].split("#")[0]);
+  const viewStr = includeCamera ? formatViewPose(pose) : null;
+  const cutStr = includeCut ? formatSectionCut(cut) : null;
+
+  if (shareSource?.models && shareSource.models.length > 0) {
+    url.hash = buildViewerHash({
+      models: shareSource.models,
+      view: viewStr,
+      cut: cutStr,
+    });
     return url.toString();
   }
 
-  if (shareSource && shareSource.sample) {
+  if (shareSource?.sample) {
     url.searchParams.set("sample", shareSource.sample);
   }
-  if (shareSource && shareSource.flatAssembly) {
+  if (shareSource?.flatAssembly) {
     url.searchParams.set("flatAssembly", shareSource.flatAssembly);
   }
-  if (view) url.searchParams.set("view", view);
-  if (cut) url.searchParams.set("cut", cut);
+  if (viewStr) url.searchParams.set("view", viewStr);
+  if (cutStr) url.searchParams.set("cut", cutStr);
   return url.toString();
 }
 
 /**
- * Build a copyable HTML <iframe> embed snippet.
+ * Builds the frameless embed viewer URL (`site/viewer/embed.html`) for the
+ * current model and optional camera/section settings.
+ *
+ * @param {{
+ *   pageUrl: string,
+ *   embedBaseUrl?: string,
+ *   shareSource: { models?: string[], sample?: string, flatAssembly?: string },
+ *   pose?: { az: number, pol: number, radius: number, target: number[], up: number[] }|null,
+ *   cut?: { active: boolean, axis: string, slider: number|string }|null,
+ *   includeCamera?: boolean,
+ *   includeCut?: boolean,
+ * }} opts
+ * @returns {string}
  */
-export function buildEmbedSnippet(embedUrl, { width = 640, height = 420 } = {}) {
-  const w = Math.max(200, Math.min(4096, Math.round(Number(width) || 640)));
-  const h = Math.max(160, Math.min(4096, Math.round(Number(height) || 420)));
-  const safeSrc = String(embedUrl || "").replaceAll('"', "%22");
-  return `<iframe src="${safeSrc}" width="${w}" height="${h}" style="border:0;border-radius:12px;" allowfullscreen></iframe>`;
+export function buildEmbedUrl({
+  pageUrl,
+  embedBaseUrl,
+  shareSource,
+  pose = null,
+  cut = null,
+  includeCamera = true,
+  includeCut = false,
+}) {
+  let target;
+  if (embedBaseUrl) {
+    target = new URL(embedBaseUrl);
+  } else {
+    // Resolve embed.html in the viewer/ directory whether called from
+    // /viewer/viewer.html or /es/viewer.html.
+    const page = new URL(String(pageUrl));
+    if (/\/es\/[^/]*$/.test(page.pathname)) {
+      target = new URL("../viewer/embed.html", page);
+    } else {
+      target = new URL("embed.html", page);
+    }
+  }
+  target.search = "";
+  target.hash = "";
+
+  const viewStr = includeCamera ? formatViewPose(pose) : null;
+  const cutStr = includeCut ? formatSectionCut(cut) : null;
+
+  if (shareSource?.models && shareSource.models.length > 0) {
+    target.hash = buildViewerHash({
+      models: shareSource.models,
+      view: viewStr,
+      cut: cutStr,
+    });
+    return target.toString();
+  }
+
+  if (shareSource?.sample) {
+    target.searchParams.set("sample", shareSource.sample);
+  }
+  if (shareSource?.flatAssembly) {
+    target.searchParams.set(
+      "flatAssembly",
+      normalizeFlatAssemblyForTarget(shareSource.flatAssembly, pageUrl, target.toString()),
+    );
+  }
+  if (viewStr) target.searchParams.set("view", viewStr);
+  if (cutStr) target.searchParams.set("cut", cutStr);
+  return target.toString();
+}
+
+/**
+ * Escapes a string for safe inclusion inside a double-quoted HTML attribute.
+ *
+ * @param {string} value
+ * @returns {string}
+ */
+export function escapeHtmlAttr(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+/**
+ * Generates a sanitized HTML <iframe> embed snippet for the given embed URL.
+ * Strictly validates that the URL uses http: or https: and encodes all
+ * attribute values so no untrusted markup can be injected.
+ *
+ * @param {string} embedUrl
+ * @param {{ width?: string, height?: string }} [opts]
+ * @returns {string}
+ */
+export function buildEmbedSnippet(embedUrl, { width = "100%", height = "480" } = {}) {
+  let parsed;
+  try {
+    parsed = new URL(String(embedUrl));
+  } catch {
+    throw new RemoteFetchError("invalid-url-scheme", "Cannot build embed snippet for an invalid URL.");
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new RemoteFetchError("invalid-url-scheme", "Embed URL must use https: or http:.");
+  }
+  const safeSrc = escapeHtmlAttr(parsed.toString());
+  const safeWidth = escapeHtmlAttr(String(width).replace(/[^0-9%pxa-zA-Z]/g, "") || "100%");
+  const safeHeight = escapeHtmlAttr(String(height).replace(/[^0-9%pxa-zA-Z]/g, "") || "480");
+  return `<iframe\n  src="${safeSrc}"\n  width="${safeWidth}" height="${safeHeight}" frameborder="0"></iframe>`;
 }
