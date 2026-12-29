@@ -173,34 +173,37 @@ test("i18n.js translates aria-label, title, and assembly badge/chip/inspector te
   const identityTable = createElement("table", {
     "aria-label": "Identity coordinates table",
   });
+  const quatTable = createElement("table", {
+    "aria-label": "Quaternion orientation table",
+  });
   const placedBadge = createElement(
     "span",
-    { title: "Instance placed at spatial 3D transform" },
+    { title: "Placed at its 3D position in the assembly" },
     ["Placed"],
   );
   const identityBadge = createElement(
     "span",
-    { title: "Default identity placement at origin" },
-    ["Identity"],
+    { title: "Placed at the assembly origin (0, 0, 0)" },
+    ["At origin"],
   );
   const unresolvedBadge = createElement(
     "span",
-    { title: "Part missing from catalog — not rendered in 3D scene (never omitted from tree)" },
-    ["Unresolved Part"],
+    { title: "Part file not found — listed in the tree but not shown in 3D" },
+    ["Missing part"],
   );
   const undecodableBadge = createElement(
     "span",
-    { title: "Transform unresolvable — anti-masking: never falls back to identity origin" },
-    ["Undecodable Placement"],
+    { title: "Position could not be read — hidden instead of placed at the origin" },
+    ["Placement unavailable"],
   );
   const unresolvedChip = createElement(
     "div",
-    { title: "Component parts missing from catalog (never omitted)" },
+    { title: "Part files missing from the loaded files" },
     [createElement("span", {}, ["Unresolved"])],
   );
   const undecodableChip = createElement(
     "div",
-    { title: "Undecodable placements (anti-masking enforced)" },
+    { title: "Parts whose position could not be read (hidden instead of placed at origin)" },
     [createElement("span", {}, ["Undecodable"])],
   );
   const classificationKey = createElement("span", {}, ["Classification"]);
@@ -212,10 +215,10 @@ test("i18n.js translates aria-label, title, and assembly badge/chip/inspector te
   const qualityBadge = createElement(
     "span",
     { title: "curve-entry-loops-exported-dup-pin" },
-    ["Inferred welds (dup-pin) · 4 loops"],
+    ["Estimated seams · 4 loops"],
   );
   const qualityNote = createElement("span", {}, [
-    "the sanity gate passes on any non-empty manifold mesh — this export is not complete",
+    "Mesh is viewable, but some surfaces were skipped or estimated.",
   ]);
 
   for (const el of [
@@ -224,6 +227,7 @@ test("i18n.js translates aria-label, title, and assembly badge/chip/inspector te
     select,
     spatialTable,
     identityTable,
+    quatTable,
     placedBadge,
     identityBadge,
     unresolvedBadge,
@@ -249,31 +253,32 @@ test("i18n.js translates aria-label, title, and assembly badge/chip/inspector te
   assert.equal(select.getAttribute("aria-label"), "Seleccionar producto raíz del ensamble");
   assert.equal(spatialTable.getAttribute("aria-label"), "Tabla de coordenadas espaciales");
   assert.equal(identityTable.getAttribute("aria-label"), "Tabla de coordenadas de identidad");
+  assert.equal(quatTable.getAttribute("aria-label"), "Tabla de orientación por cuaternión");
 
   assert.equal(placedBadge.firstChild.nodeValue, "Colocada");
-  assert.equal(placedBadge.getAttribute("title"), "Instancia colocada con transformación espacial 3D");
-  assert.equal(identityBadge.firstChild.nodeValue, "Identidad");
-  assert.equal(identityBadge.getAttribute("title"), "Posición de identidad predeterminada en el origen");
-  assert.equal(unresolvedBadge.firstChild.nodeValue, "Pieza sin resolver");
+  assert.equal(placedBadge.getAttribute("title"), "Colocada en su posición 3D en el ensamble");
+  assert.equal(identityBadge.firstChild.nodeValue, "En el origen");
+  assert.equal(identityBadge.getAttribute("title"), "Colocada en el origen del ensamble (0, 0, 0)");
+  assert.equal(unresolvedBadge.firstChild.nodeValue, "Pieza faltante");
   assert.equal(
     unresolvedBadge.getAttribute("title"),
-    "Pieza que falta en el catálogo — no se dibuja en la escena 3D (nunca se omite del árbol)",
+    "No se encontró el archivo de la pieza — aparece en el árbol pero no se muestra en 3D",
   );
-  assert.equal(undecodableBadge.firstChild.nodeValue, "Posición sin decodificar");
+  assert.equal(undecodableBadge.firstChild.nodeValue, "Posición no disponible");
   assert.equal(
     undecodableBadge.getAttribute("title"),
-    "Transformación sin resolver — antienmascaramiento: nunca vuelve al origen de identidad",
+    "No se pudo leer la posición — se oculta en lugar de colocarse en el origen",
   );
 
   assert.equal(unresolvedChip.firstChild.firstChild.nodeValue, "Sin resolver");
   assert.equal(
     unresolvedChip.getAttribute("title"),
-    "Piezas de componente que faltan en el catálogo (nunca se omiten)",
+    "Archivos de pieza que faltan entre los archivos cargados",
   );
   assert.equal(undecodableChip.firstChild.firstChild.nodeValue, "Sin decodificar");
   assert.equal(
     undecodableChip.getAttribute("title"),
-    "Posiciones sin decodificar (nunca se inventan)",
+    "Piezas cuya posición no se pudo leer (se ocultan en lugar de colocarse en el origen)",
   );
 
   assert.equal(classificationKey.firstChild.nodeValue, "Clasificación");
@@ -287,10 +292,10 @@ test("i18n.js translates aria-label, title, and assembly badge/chip/inspector te
   assert.equal(codeEl.firstChild.nodeValue, "Placed");
   assert.equal(codeEl.getAttribute("title"), "Hide instance");
   assert.equal(qualityBadge.getAttribute("title"), "curve-entry-loops-exported-dup-pin");
-  assert.equal(qualityBadge.firstChild.nodeValue, "Uniones deducidas (dup-pin) · 4 lazos");
+  assert.equal(qualityBadge.firstChild.nodeValue, "Uniones estimadas · 4 lazos");
   assert.equal(
     qualityNote.firstChild.nodeValue,
-    "la revisión aprueba cualquier malla manifold no vacía: esta exportación no está completa",
+    "La malla se puede ver, pero algunas superficies se omitieron o se estimaron.",
   );
 });
 
