@@ -1211,17 +1211,24 @@ fn surface_extent(records: &OrderedRecords, mut place: u32) -> Option<[f64; 4]> 
         let mut found = [0.0f64; 4];
         let mut at = 1usize;
         for lane_idx in 0..2 {
-            if at + 20 > payload.len() {
+            let count_off = at.checked_add(12)?;
+            let first_off = at.checked_add(20)?;
+            let first_end = at.checked_add(28)?;
+            if first_end > payload.len() {
                 return None;
             }
-            let count = u32_le(payload, at + 12) as usize;
-            let last_off = at + 12 + 8 * count;
-            if count < 2 || last_off + 8 > payload.len() {
+            let count = u32_le(payload, count_off) as usize;
+            if count < 2 {
                 return None;
             }
-            found[2 * lane_idx] = f64_le(payload, at + 20);
+            let last_off = count_off.checked_add(count.checked_mul(8)?)?;
+            let last_end = last_off.checked_add(8)?;
+            if last_end > payload.len() {
+                return None;
+            }
+            found[2 * lane_idx] = f64_le(payload, first_off);
             found[2 * lane_idx + 1] = f64_le(payload, last_off);
-            at += 20 + 12 * count;
+            at = first_off.checked_add(count.checked_mul(12)?)?;
         }
         return Some(found);
     }
@@ -1234,7 +1241,7 @@ fn short_line(tail: &[u8], extent: Option<[f64; 4]>) -> Option<Vec<u8>> {
     }
     let flags = tail[0];
     let kind = flags & 3;
-    let n_doubles = tail.len() / 8;
+    let n_doubles = (tail.len() - 1) / 8;
     let mut left: Vec<f64> = (0..n_doubles)
         .rev()
         .map(|i| f64_le(tail, 1 + 8 * i))
@@ -1735,4 +1742,102 @@ pub(crate) fn decode(data: &[u8]) -> Option<PlanarBodyMesh> {
             .map(|(id, cls, payload)| (*id, (*cls, payload.as_slice())))
             .collect(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn e7_lane(count: u32, first: f64, last: f64) -> Vec<u8> {
+        let mut lane = vec![0u8; 20];
+        lane[12..16].copy_from_slice(&count.to_le_bytes());
+        let n = count as usize;
+        for i in 0..n {
+            let v = if i == 0 {
+                first
+            } else if i + 1 == n {
+                last
+            } else {
+                0.5 * (first + last)
+            };
+            lane.extend_from_slice(&v.to_le_bytes());
+        }
+        // 4 bytes per count trailing entries (12 * count total after header 20).
+        lane.extend_from_slice(&vec![0u8; 4 * n]);
+        lane
+    }
+
+    #[test]
+    fn surface_extent_e7_valid_returns_limits() {
+        let mut payload = vec![0x80u8];
+        payload.extend_from_slice(&e7_lane(3, 1.0, 5.0));
+        payload.extend_from_slice(&e7_lane(2, -2.0, 4.0));
+        let mut records = OrderedRecords::new();
+        records.insert(1, 0xE7, payload);
+        assert_eq!(surface_extent(&records, 1), Some([1.0, 5.0, -2.0, 4.0]));
+    }
+
+    #[test]
+    fn surface_extent_e7_rejects_overflow_and_bad_counts() {
+        for bad_count in [0u32, 1, 0x1FFF_FFFE, u32::MAX] {
+            let mut payload = vec![0x80u8];
+            payload.extend_from_slice(&[0xFF; 12]);
+            payload.extend_from_slice(&bad_count.to_le_bytes());
+            payload.extend_from_slice(&[0u8; 12]);
+            let mut records = OrderedRecords::new();
+            records.insert(1, 0xE7, payload);
+            assert_eq!(
+                surface_extent(&records, 1),
+                None,
+                "count={bad_count:#x} must return None"
+            );
+        }
+    }
+
+    #[test]
+    fn surface_extent_rejects_truncated_c8_and_e7() {
+        let mut records = OrderedRecords::new();
+        // Truncated 0xC8 (needs >= 105 bytes).
+        records.insert(1, 0xC8, vec![0x80u8; 104]);
+        assert_eq!(surface_extent(&records, 1), None);
+
+        // Truncated 0xE7 before first double (at + 28 > len).
+        records.insert(2, 0xE7, vec![0x80u8; 28]);
+        assert_eq!(surface_extent(&records, 2), None);
+
+        // Truncated 0xE7 in second lane.
+        let mut second_lane_short = vec![0x80u8];
+        second_lane_short.extend_from_slice(&e7_lane(2, 0.0, 1.0));
+        second_lane_short.extend_from_slice(&[0u8; 20]);
+        records.insert(3, 0xE7, second_lane_short);
+        assert_eq!(surface_extent(&records, 3), None);
+    }
+
+    #[test]
+    fn short_line_rejects_eight_byte_malformed_tail() {
+        // 8-byte tail (1 flag + 7 bytes) must not panic in f64_le.
+        assert_eq!(short_line(&[0x01, 0, 0, 0, 0, 0, 0, 0], None), None);
+    }
+
+    #[test]
+    fn decode_overflowing_e7_stream_returns_none() {
+        let mut tail_e7 = vec![0xFFu8; 12];
+        tail_e7.extend_from_slice(&0x1FFF_FFFEu32.to_le_bytes());
+        tail_e7.extend_from_slice(&[0u8; 12]);
+        let mut rec1 = vec![0xB2, 0x03, 0x34, (1 + tail_e7.len()) as u8, 1, 0x80];
+        rec1.extend_from_slice(&tail_e7);
+
+        let mut rec2 = vec![0xB2, 0x03, 0x18, 11, 2, 0x81, 0x81, 0x04];
+        rec2.extend_from_slice(&[0u8; 8]);
+        let rec3 = vec![0xB2, 0x03, 0x37, 1, 3, 0x80];
+        let rec4 = vec![0xB2, 0x03, 0x37, 1, 4, 0x80];
+
+        let mut data = Vec::new();
+        data.extend_from_slice(&rec1);
+        data.extend_from_slice(&rec2);
+        data.extend_from_slice(&rec3);
+        data.extend_from_slice(&rec4);
+
+        assert!(decode(&data).is_none());
+    }
 }

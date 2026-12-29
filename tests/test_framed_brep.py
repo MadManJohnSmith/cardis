@@ -300,3 +300,42 @@ def test_framed_brep_malformed_fails_closed():
         2: (0xD4, framed_brep._named([1])),
     }
     assert framed_brep._resolve_surface(cyclic, 1) is None
+
+
+def _overflowing_e7_part() -> bytes:
+    """Build a minimal V5_CFV2 .CATPart with an overflowing 0xE7 surface record."""
+    tail_e7 = b"\xff" * 12 + struct.pack("<I", 0x1FFF_FFFE) + b"\x00" * 12
+    rec1 = bytes([0xB2, 0x03, 0x34, 1 + len(tail_e7), 1]) + b"\x80" + tail_e7
+    rec2 = bytes([0xB2, 0x03, 0x18, 11, 2]) + b"\x81\x81\x04" + b"\x00" * 8
+    rec3 = bytes([0xB2, 0x03, 0x37, 1, 3]) + b"\x80"
+    rec4 = bytes([0xB2, 0x03, 0x37, 1, 4]) + b"\x80"
+    stream = rec1 + rec2 + rec3 + rec4
+    return fg.build_catpart(
+        header_dword=0x0000_0100,
+        payload=fg.storage_property_block(b"CATPrtCont", b"CATContainer") + stream,
+        pad_before_table=0x80,
+    )
+
+
+def test_framed_brep_overflowing_e7_fails_closed(tmp_path: Path):
+    import pytest
+    from catpart.geometry.errors import ExportError
+
+    raw = _overflowing_e7_part()
+    assert framed_brep.decode(raw) is None
+
+    part = tmp_path / "overflow_e7.CATPart"
+    part.write_bytes(raw)
+    with pytest.raises(ExportError) as exc_info:
+        build_export(part, tmp_path / "out.ply")
+    assert exc_info.value.error_class == "missing-geometry-store"
+
+
+def test_framed_brep_decode_catches_unexpected_reader_error(monkeypatch):
+    from catpart.brep import framed_solid
+
+    def boom(_data):
+        raise struct.error("malformed")
+
+    monkeypatch.setattr(framed_solid, "read_framed_records", boom)
+    assert framed_brep.decode(b"V5_CFV2\x00" + b"\x00" * 24) is None

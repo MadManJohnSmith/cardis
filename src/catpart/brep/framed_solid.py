@@ -270,8 +270,11 @@ def _extent(records: Records, place: int) -> tuple[float, ...] | None:
     for _ in range(4):
         if record_class not in MADE_SURFACES:
             break
-        record_class, payload = records.get(references(payload)[0][0], (0, b""))
-    if record_class == 0xC8:
+        named = references(payload)
+        if named is None or not named[0]:
+            return None
+        record_class, payload = records.get(named[0][0], (0, b""))
+    if record_class == 0xC8 and len(payload) >= 105:
         return struct.unpack_from("<4d", payload, 73)
     if record_class == 0xC9 and len(payload) >= 113:
         return struct.unpack_from("<4d", payload, 81)
@@ -289,10 +292,15 @@ def _extent(records: Records, place: int) -> tuple[float, ...] | None:
     if record_class == 0xE7:
         found, at = [], 1
         for _ in range(2):
+            if at + 28 > len(payload):
+                return None
             count = struct.unpack_from("<I", payload, at + 12)[0]
+            last_off = at + 12 + 8 * count
+            if count < 2 or last_off + 8 > len(payload):
+                return None
             found += [
                 struct.unpack_from("<d", payload, at + 20)[0],
-                struct.unpack_from("<d", payload, at + 12 + 8 * count)[0],
+                struct.unpack_from("<d", payload, last_off)[0],
             ]
             at += 20 + 12 * count
         return tuple(found)
@@ -310,8 +318,10 @@ def _short_line(tail: bytes, extent: tuple[float, ...] | None) -> bytes | None:
     line goes from end to end of the surface and starts in the middle; bits 4
     and 5 are for the low and the high end of the other parameter.
     """
+    if not tail:
+        return None
     flags, kind = tail[0], tail[0] & 3
-    left = list(struct.unpack_from(f"<{len(tail) // 8}d", tail, 1))[::-1]
+    left = list(struct.unpack_from(f"<{(len(tail) - 1) // 8}d", tail, 1))[::-1]
     if kind == 3 or flags & (4 if kind == 0 else 0x1C) and extent is None:
         return None
     ends = extent or (0.0,) * 4
@@ -794,7 +804,7 @@ def _place_on_curve(records: Records, record_id: int) -> tuple[int, tuple[int, f
     """The first curve of a parameter record, and the segment and offset on it."""
     record_class, payload = records.get(record_id, (0, b""))
     named = references(payload) if record_class == PARAMETER else None
-    if named is None or not named[0]:
+    if named is None or not named[0] or named[1] + 16 > len(payload):
         return None
     offset, segment = struct.unpack_from("<di", payload, named[1] + 4)
     return named[0][0], (segment, offset)
@@ -803,9 +813,14 @@ def _place_on_curve(records: Records, record_id: int) -> tuple[int, tuple[int, f
 def _close(records: Records, place: int, ids: Sequence[int]) -> None:
     """Give the end of a curve its number, when only its side was known."""
     record_class, payload = records.get(place, (0, b""))
-    if record_class != PARAMETER:
+    if record_class != PARAMETER or not ids:
         return
-    at = references(payload)[1] + 4
+    named = references(payload)
+    if named is None:
+        return
+    at = named[1] + 4
+    if at + 12 > len(payload):
+        return
     mark = struct.unpack_from("<i", payload, at + 8)[0]
     if mark in (_BEFORE[1], _AFTER[1]):
         limit = _limit(records, ids[0], mark == _AFTER[1])
@@ -823,7 +838,10 @@ def _edges(records: Records) -> None:
     for place, (record_class, payload) in list(records.items()):
         if record_class != EDGE:
             continue
-        *curve, start, stop, low, high = references(payload)[0]
+        named = references(payload)
+        if named is None or len(named[0]) not in (4, 5):
+            continue
+        *curve, start, stop, low, high = named[0]
         ends = _place_on_curve(records, low), _place_on_curve(records, high)
         if None in ends or ends[0][0] != ends[1][0]:
             if not curve:
@@ -872,7 +890,13 @@ def read_framed_records(data) -> Records:
                 if record_class == _LINE:
                     lines.append(place + shift)
     for place in lines:
-        (surface, *_rest), tail = short.pop(place)
+        entry = short.pop(place, None)
+        if entry is None:
+            continue
+        ids, tail = entry
+        if not ids:
+            continue
+        surface = ids[0]
         line = _short_line(tail, _extent(records, surface))
         if line is not None:
             records[place] = E5_CLASS[_LINE], _named((surface,)) + line
