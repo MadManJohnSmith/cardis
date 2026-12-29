@@ -10,8 +10,9 @@
 #   `cargo test --locked -- --list`), each collected in a worktree of the ref.
 #
 # The base and head counts are printed first, so every run's log records
-# the baseline. Corpus-free (ADR-0003). A finding is a warning, never a
-# failure (owner decision, #1165).
+# the baseline. The checker runs from the PR's base (HEAD^1 of the merge
+# commit), so a PR cannot loosen what judges it. Corpus-free (ADR-0003). A
+# finding is a warning, never a failure (owner decision, #1165).
 
 name: Test guard
 
@@ -61,5 +62,7 @@ jobs:
         run: rustup toolchain install
       - name: Compare the PR with its base
         run: |
-          python scripts/agents/check_test_weakening.py --base HEAD^1 --head HEAD \
-            --collect --github-annotations --report-only
+          base="$RUNNER_TEMP/base"
+          git worktree add --quiet --detach "$base" HEAD^1
+          python "$base/scripts/agents/check_test_weakening.py" --repo "$GITHUB_WORKSPACE" \
+            --base HEAD^1 --head HEAD --collect --github-annotations --report-only
