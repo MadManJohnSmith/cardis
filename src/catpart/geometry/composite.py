@@ -2113,14 +2113,17 @@ def _e0b_dup_pin(
             # passing parts is preserved by construction.
             split_skips += len(deg_tris)
             deg = 0
-        # Incremental manifold guard (the shared EdgeGuard lever): any
-        # edge the candidate loop would push past two uses rejects the
-        # whole loop (no partial weld).
+        # Incremental manifold guard (the shared EdgeGuard lever): when the
+        # whole loop would push an edge past two uses, strip any shared fold
+        # first (curved and planar loops alike) and, if a seam edge still
+        # blocks the whole loop, isolate conflicts per triangle in order.
         if not guard.admit(tris):
-            rest = None
-            if normal is None:
-                welds = (welded_triangles, welded_faces if track_faces else None)
-                rest = _without_shared_folds(guard, [(triangles, face_ids), welds], tris)
+            welds = (welded_triangles, welded_faces if track_faces else None)
+            rest = _without_shared_folds(guard, [(triangles, face_ids), welds], tris)
+            if rest is None:
+                admitted, _refused = guard.admit_partial(tris, require_boundary=True)
+                if admitted:
+                    rest = admitted
             if rest is None:
                 refused += 1
                 continue
@@ -2436,12 +2439,16 @@ def _triangulate(
             # is declined as a whole exactly as before.
             extended_filtered += rec_degenerate
             accepted = bool(rec_triangles) and guard.admit(rec_triangles)
-        if not accepted and rec.normal is None:
+        if not accepted and rec_triangles:
             rest = _without_shared_folds(
                 guard, [(triangles, tri_face_ids if track_faces else None)], rec_triangles
             )
             if rest is not None:
                 rec_triangles, accepted = rest, True
+        if not accepted and rec_triangles:
+            admitted, _refused = guard.admit_partial(rec_triangles)
+            if admitted:
+                rec_triangles, accepted = admitted, True
         if accepted:
             triangles += rec_triangles
             if track_faces:

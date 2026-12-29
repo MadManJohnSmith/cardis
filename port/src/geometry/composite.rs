@@ -2664,7 +2664,7 @@ fn triangulate(
             !rec_st.triangles.is_empty() && lineage.admit(&rec_st.triangles)
         };
         let accepted = accepted
-            || rec.normal.is_none()
+            || !rec_st.triangles.is_empty()
                 && match without_shared_folds(
                     &mut lineage,
                     &mut [&mut st.triangles],
@@ -2676,6 +2676,16 @@ fn triangulate(
                     }
                     None => false,
                 };
+        let accepted = accepted
+            || !rec_st.triangles.is_empty() && {
+                let (admitted, _refused) = lineage.admit_partial(&rec_st.triangles, false);
+                if admitted.is_empty() {
+                    false
+                } else {
+                    rec_st.triangles = admitted;
+                    true
+                }
+            };
         if accepted {
             extended_triangles += rec_st.triangles.len() as u32;
             st.triangles.extend(rec_st.triangles);
@@ -3526,11 +3536,16 @@ fn e0b_dup_pin(
             split_skips += deg2;
         }
         if !guard.admit(&tris) {
-            let rest = if normal.is_none() {
+            let rest =
                 without_shared_folds(&mut guard, &mut [&mut *base_triangles, &mut welds], &tris)
-            } else {
-                None
-            };
+                    .or_else(|| {
+                        let (admitted, _refused) = guard.admit_partial(&tris, true);
+                        if admitted.is_empty() {
+                            None
+                        } else {
+                            Some(admitted)
+                        }
+                    });
             let Some(rest) = rest else {
                 refused += 1;
                 continue;
@@ -6504,6 +6519,143 @@ mod tests {
         let other = [(2u32, 1u32, 0u32), (3, 10, 2)];
         assert!(without_shared_folds(&mut guard, &mut [&mut mesh], &other).is_none());
         assert_eq!((mesh, guard.uses), (before.0, before.1.uses));
+    }
+
+    #[test]
+    fn planar_extended_header_fold_and_partial_seam_salvage() {
+        // Planar 0x4f shared-fold stripping matches curved 0x47.
+        let elements: Vec<Element> = (0..9)
+            .map(|i| {
+                (
+                    0,
+                    Some(((i % 3) as f64, (i / 3) as f64, 0.3 * (i % 2) as f64)),
+                )
+            })
+            .collect();
+        let first_refs = vec![0u32, 1, 2, 0, 2, 3, 2, 1, 4, 1, 0, 5];
+        let second_refs = vec![2u32, 1, 0, 0, 6, 2, 1, 7, 0, 2, 8, 1];
+        for (marker, normal) in [(0x47u8, None), (0x4Fu8, Some((0.0, 0.0, 1.0)))] {
+            let recs = vec![
+                ExtendedFacetRecord {
+                    offset: 0,
+                    marker,
+                    triangles: 4,
+                    strips: 0,
+                    polygons: 0,
+                    counts: vec![],
+                    refs: first_refs.clone(),
+                    end: 0,
+                    normal,
+                    width: 2,
+                },
+                ExtendedFacetRecord {
+                    offset: 1,
+                    marker,
+                    triangles: 4,
+                    strips: 0,
+                    polygons: 0,
+                    counts: vec![],
+                    refs: second_refs.clone(),
+                    end: 1,
+                    normal,
+                    width: 2,
+                },
+            ];
+            let tri = triangulate(&elements, &[], &recs, None, false);
+            assert_eq!(tri.triangles.len(), 6);
+            assert_eq!(tri.degenerate, 0);
+            assert_eq!(tri.extended_declined, 0);
+            assert!(mesh::edge_uses(&tri.triangles).values().all(|&n| n <= 2));
+        }
+
+        // Contact-seam partial salvage on 0x4f: 1 conflicting triangle refused,
+        // 2 non-conflicting triangles admitted in order.
+        let seam_elements: Vec<Element> = vec![
+            (0, Some((0.0, 0.0, 0.0))),
+            (0, Some((1.0, 0.0, 0.0))),
+            (0, Some((0.5, 1.0, 0.0))),
+            (0, Some((0.5, -1.0, 0.0))),
+            (0, Some((2.0, 1.0, 0.0))),
+            (0, Some((3.0, 0.0, 0.0))),
+            (0, Some((3.0, 1.0, 0.0))),
+        ];
+        let base_rec = ExtendedFacetRecord {
+            offset: 0,
+            marker: 0x4F,
+            triangles: 2,
+            strips: 0,
+            polygons: 0,
+            counts: vec![],
+            refs: vec![0, 1, 2, 1, 0, 3],
+            end: 0,
+            normal: Some((0.0, 0.0, 1.0)),
+            width: 2,
+        };
+        let seam_rec = ExtendedFacetRecord {
+            offset: 1,
+            marker: 0x4F,
+            triangles: 3,
+            strips: 0,
+            polygons: 0,
+            counts: vec![],
+            refs: vec![0, 1, 4, 1, 4, 5, 4, 5, 6],
+            end: 1,
+            normal: Some((0.0, 0.0, 1.0)),
+            width: 2,
+        };
+        let tri = triangulate(&seam_elements, &[], &[base_rec, seam_rec], None, false);
+        assert_eq!(tri.degenerate, 0);
+        assert_eq!(tri.extended_declined, 0);
+        assert_eq!(tri.extended_triangles, 4);
+        assert_eq!(
+            tri.triangles,
+            vec![(0, 1, 2), (1, 0, 3), (1, 4, 5), (4, 5, 6)]
+        );
+        assert!(mesh::edge_uses(&tri.triangles).values().all(|&n| n <= 2));
+    }
+
+    #[test]
+    fn e0b_dup_pin_planar_fold_and_partial_salvage() {
+        let coords = [
+            (0.0, 0.0, 0.0),
+            (2.0, 0.0, 0.0),
+            (1.0, 1.0, 0.0),
+            (0.0, 2.0, 0.0),
+            (3.0, 1.0, 0.0),
+            (1.0, -1.0, 0.0),
+            (2.0, 2.0, 0.0),
+            (3.0, 2.0, 0.0),
+            (4.0, 1.0, 0.0),
+        ];
+        let mut elements: Vec<Element> = coords.iter().map(|&p| (0, Some(p))).collect();
+        elements.push((1, None));
+        let points: Vec<_> = elements.iter().filter_map(|e| e.1).collect();
+        let rank: HashMap<usize, usize> = (0..9).map(|i| (i, i)).collect();
+
+        // Planar shared-fold removal.
+        let mut placed = vec![(0u32, 1u32, 2u32), (0, 2, 3), (2, 1, 4), (1, 0, 5)];
+        let dropped_fold = vec![(0x42u8, Some((0.0, 0.0, 1.0)), vec![2u32, 1, 0, 6, 9])];
+        let pin = e0b_dup_pin(&elements, &points, &rank, &dropped_fold, &mut placed);
+        assert_eq!(pin.loops, 1);
+        assert_eq!(pin.refused, 0);
+        assert_eq!(pin.degenerate, 0);
+        assert_eq!(placed, vec![(0, 2, 3), (2, 1, 4), (1, 0, 5)]);
+        assert_eq!(pin.triangles.len(), 2);
+        let mut all = placed.clone();
+        all.extend_from_slice(&pin.triangles);
+        assert!(mesh::edge_uses(&all).values().all(|&n| n <= 2));
+
+        // Planar per-triangle conflict isolation around a seam edge touching boundary (0, 2).
+        let mut base = vec![(0u32, 1u32, 2u32), (1, 0, 5)];
+        let dropped_seam = vec![(0x4Cu8, Some((0.0, 0.0, 1.0)), vec![0u32, 1, 2, 7, 9])];
+        let pin2 = e0b_dup_pin(&elements, &points, &rank, &dropped_seam, &mut base);
+        assert_eq!(pin2.loops, 1);
+        assert_eq!(pin2.refused, 0);
+        assert_eq!(pin2.degenerate, 0);
+        assert_eq!(pin2.triangles, vec![(0, 2, 7), (0, 7, 8)]);
+        let mut all2 = base.clone();
+        all2.extend_from_slice(&pin2.triangles);
+        assert!(mesh::edge_uses(&all2).values().all(|&n| n <= 2));
     }
 
     /// The W16 A4 emission law (2026-11-22, the twin of
