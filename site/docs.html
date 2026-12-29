@@ -65,7 +65,6 @@
       <div id="doc-body"><p class="status">Loading…</p></div>
     </article>
   </div>
-
 </main>
 
   <!-- chrome:footer -->
@@ -124,9 +123,9 @@
     if (!desktopMQ.matches) drawer.open = false;
   }
 
-  toc.innerHTML = GROUPS.map(g => '<div class="group"><h2>' + g[0] + "</h2>" +
+  toc.innerHTML = GROUPS.map(g => '<div class="group"><p class="toc-head">' + g[0] + "</p>" +
     g[1].map(d => '<a href="#' + d[0] + '" data-id="' + d[0] + '">' + d[1] + "</a>").join("") + "</div>").join("") +
-    '<div class="group"><h2>Also</h2><a href="results.html">Full results</a><a href="' + REPO + 'CONTRIBUTING.md">Contributing</a></div>';
+    '<div class="group"><p class="toc-head">Also</p><a href="results.html">Full results</a><a href="' + REPO + 'CONTRIBUTING.md">Contributing</a></div>';
 
   // In-document anchors scroll and move focus without replacing the document route in the hash.
   window.MD.bindAnchorFocus(body, { ignoreSelector: ".search-hits" });
@@ -202,7 +201,7 @@
       .then(text => {
         if (seq !== requestSeq) return;
         activeController = null;
-        body.innerHTML = window.MD.renderMarkdown(text, { path: repoPath, route: window.MD.siteRoute });
+        body.innerHTML = window.MD.renderMarkdown(text, { path: repoPath, route: window.MD.siteRoute, headingOffset: 1 });
         document.title = d[1] + " — CARDIS";
         announce(window.MD.statusText("loaded", { title: d[1] }));
         scrollToArticle(anchor, opts.scroll !== false, opts.focus === true);

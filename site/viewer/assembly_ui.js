@@ -447,24 +447,25 @@ export function renderTransformTableHtml(transform, status, options = {}) {
         <p>No separate position was stored for this part, so it is placed at the assembly origin (0, 0, 0).</p>
       </div>
       <table class="transform-table" aria-label="Identity coordinates table">
+        <caption class="sr">Identity coordinates</caption>
         <thead>
           <tr>
-            <th colspan="2">Translation (mm)</th>
-            <th colspan="2">Rotation (deg)</th>
+            <th colspan="2" scope="colgroup">Translation (mm)</th>
+            <th colspan="2" scope="colgroup">Rotation (deg)</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td>X</td><td><code>0.0000 mm</code></td>
-            <td>X</td><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
+            <th scope="row">X</th><td><code>0.0000 mm</code></td>
+            <th scope="row">X</th><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
           </tr>
           <tr>
-            <td>Y</td><td><code>0.0000 mm</code></td>
-            <td>Y</td><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
+            <th scope="row">Y</th><td><code>0.0000 mm</code></td>
+            <th scope="row">Y</th><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
           </tr>
           <tr>
-            <td>Z</td><td><code>0.0000 mm</code></td>
-            <td>Z</td><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
+            <th scope="row">Z</th><td><code>0.0000 mm</code></td>
+            <th scope="row">Z</th><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
           </tr>
         </tbody>
       </table>
@@ -483,24 +484,25 @@ export function renderTransformTableHtml(transform, status, options = {}) {
 
   return `
     <table class="transform-table" aria-label="Spatial coordinates table">
+      <caption class="sr">Spatial coordinates</caption>
       <thead>
         <tr>
-          <th colspan="2">Translation (mm)</th>
-          <th colspan="2">Rotation (deg)</th>
+          <th colspan="2" scope="colgroup">Translation (mm)</th>
+          <th colspan="2" scope="colgroup">Rotation (deg)</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td>X</td><td><code>${formatCoordinate(tx)} mm</code></td>
-          <td>X</td><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
+          <th scope="row">X</th><td><code>${formatCoordinate(tx)} mm</code></td>
+          <th scope="row">X</th><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
         </tr>
         <tr>
-          <td>Y</td><td><code>${formatCoordinate(ty)} mm</code></td>
-          <td>Y</td><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
+          <th scope="row">Y</th><td><code>${formatCoordinate(ty)} mm</code></td>
+          <th scope="row">Y</th><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
         </tr>
         <tr>
-          <td>Z</td><td><code>${formatCoordinate(tz)} mm</code></td>
-          <td>Z</td><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
+          <th scope="row">Z</th><td><code>${formatCoordinate(tz)} mm</code></td>
+          <th scope="row">Z</th><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
         </tr>
       </tbody>
     </table>
@@ -1472,16 +1474,23 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
   table.className = "transform-table";
   table.setAttribute("aria-label", isIdentity ? "Identity coordinates table" : "Spatial coordinates table");
 
+  const caption = d.createElement("caption");
+  caption.className = "sr";
+  caption.textContent = isIdentity ? "Identity coordinates" : "Spatial coordinates";
+  table.appendChild(caption);
+
   const thead = d.createElement("thead");
   const hrow = d.createElement("tr");
 
   const th1 = d.createElement("th");
   th1.setAttribute("colspan", "2");
+  th1.setAttribute("scope", "colgroup");
   th1.textContent = "Translation (mm)";
   hrow.appendChild(th1);
 
   const th2 = d.createElement("th");
   th2.setAttribute("colspan", "2");
+  th2.setAttribute("scope", "colgroup");
   th2.textContent = "Rotation (deg)";
   hrow.appendChild(th2);
 
@@ -1501,7 +1510,8 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
   function addRow(axis, tVal, rotDeg) {
     const tr = d.createElement("tr");
 
-    const td1 = d.createElement("td");
+    const td1 = d.createElement("th");
+    td1.setAttribute("scope", "row");
     td1.textContent = axis;
     tr.appendChild(td1);
 
@@ -1511,7 +1521,8 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
     td2.appendChild(c1);
     tr.appendChild(td2);
 
-    const td3 = d.createElement("td");
+    const td3 = d.createElement("th");
+    td3.setAttribute("scope", "row");
     td3.textContent = axis;
     tr.appendChild(td3);
 

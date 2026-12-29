@@ -145,7 +145,7 @@
         </div>
       </div>
       <div id="keys-help" class="keys-help" hidden>
-        <h3>Keyboard</h3>
+        <h2>Keyboard</h2>
         <dl>
           <div><dt>F</dt><dd>Fit the model in view</dd></div>
           <div><dt>1–7</dt><dd>Iso, front, back, top, bottom, left, right views</dd></div>
@@ -203,46 +203,64 @@
       </section>
 
       <section id="inspector-panel" class="panel" hidden>
-        <details class="fold" open><summary><h2>Instance inspector</h2></summary>
-        <p class="lede">Position, orientation, and placement status of the selected part.</p>
-        <div id="instance-inspector" class="inspector-card">
-          <p class="dim">Select a part in the tree to view its position and orientation.</p>
+        <div class="fold">
+          <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="inspector-body">Instance inspector</button></h2>
+          <div id="inspector-body" class="fold-body">
+            <p class="lede">Position, orientation, and placement status of the selected part.</p>
+            <div id="instance-inspector" class="inspector-card">
+              <p class="dim">Select a part in the tree to view its position and orientation.</p>
+            </div>
+          </div>
         </div>
-      </details>
       </section>
 
       <!-- Part Mode Panels (Phase 5 Preserved) -->
       <section id="geometry-panel" class="panel" hidden>
-        <details class="fold" open><summary><h2>Geometric Properties</h2></summary>
-        <div id="geometry-props" class="geometry-props"></div>
-      </details>
+        <div class="fold">
+          <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="geometry-body">Geometric Properties</button></h2>
+          <div id="geometry-body" class="fold-body">
+            <div id="geometry-props" class="geometry-props"></div>
+          </div>
+        </div>
       </section>
       <section id="gate-panel" class="panel">
-        <details class="fold" open><summary><h2>Mesh check</h2></summary>
-        <p class="lede">Checks that the decoded mesh is valid and ready to inspect.</p>
-        <div id="gate" class="gate"><p class="dim">no file loaded</p></div>
-      </details>
+        <div class="fold">
+          <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="gate-body">Mesh check</button></h2>
+          <div id="gate-body" class="fold-body">
+            <p class="lede">Checks that the decoded mesh is valid and ready to inspect.</p>
+            <div id="gate" class="gate"><p class="dim">no file loaded</p></div>
+          </div>
+        </div>
       </section>
       <section id="feature-panel" class="panel" hidden>
-        <details class="fold" open><summary><h2>Feature tree</h2></summary>
-        <p class="lede">Parametric feature names found in this part (a name list, not 3D geometry). Click a row to see its count and details.</p>
-        <div id="feature-tree" class="feature-tree"></div>
-        <div id="feature-detail" class="feature-detail" hidden></div>
-      </details>
+        <div class="fold">
+          <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="feature-body">Feature tree</button></h2>
+          <div id="feature-body" class="fold-body">
+            <p class="lede">Parametric feature names found in this part (a name list, not 3D geometry). Click a row to see its count and details.</p>
+            <div id="feature-tree" class="feature-tree"></div>
+            <div id="feature-detail" class="feature-detail" hidden></div>
+          </div>
+        </div>
       </section>
       <section id="bodies-panel" class="panel" hidden>
-        <details class="fold" open><summary><h2>Bodies</h2></summary>
-        <p class="lede">Visual components of the decoded mesh — computed
-        client-side from shared vertices, not decoded CATIA body
-        boundaries. Toggle one to show or hide it.</p>
-        <div id="bodies-list" class="bodies-list"></div>
-      </details>
+        <div class="fold">
+          <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="bodies-body">Bodies</button></h2>
+          <div id="bodies-body" class="fold-body">
+            <p class="lede">Visual components of the decoded mesh — computed
+            client-side from shared vertices, not decoded CATIA body
+            boundaries. Toggle one to show or hide it.</p>
+            <div id="bodies-list" class="bodies-list"></div>
+          </div>
+        </div>
       </section>
       <section id="meta-panel" class="panel">
-        <details class="fold" open><summary><h2>File details</h2></summary>
-        <p class="lede">Basic properties read from the opened CATIA file.</p>
-        <div id="meta" class="meta"><p class="dim">no file loaded</p></div>
-      </details>
+        <div class="fold">
+          <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="meta-body">File details</button></h2>
+          <div id="meta-body" class="fold-body">
+            <p class="lede">Basic properties read from the opened CATIA file.</p>
+            <div id="meta" class="meta"><p class="dim">no file loaded</p></div>
+          </div>
+        </div>
       </section>
     </aside>
 
