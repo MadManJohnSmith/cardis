@@ -19,7 +19,7 @@ parity.
 | `scripts/` | Triage scripts, fitness publication, acceptance runners, `check.sh` |
 | `tests/` | Python test suite (corpus-free in CI) |
 
-### Assembly pipeline diagram
+## Assembly pipeline diagram
 
 ```mermaid
 flowchart TD
