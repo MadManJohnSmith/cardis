@@ -62,6 +62,7 @@ function runCommonJs(lang) {
       getElementById: (id) => byId.get(id) || null,
       createElement: (tag) => makeNode(tag),
       querySelector: () => null,
+      querySelectorAll: () => [],
       addEventListener(type, fn) {
         if (!docListeners[type]) docListeners[type] = [];
         docListeners[type].push(fn);
@@ -179,6 +180,7 @@ test("evidence.html debounces search updates, writes #ev-count once, and announc
         listeners[id][type] = fn;
       },
       querySelector: () => null,
+      querySelectorAll: () => [],
       querySelectorAll: () => [],
       focus() {},
     };

@@ -219,7 +219,7 @@
       }
     } else {
       if (el.getAttribute("tabindex") === "0") el.removeAttribute("tabindex");
-      if (el.getAttribute("data-scroll-role") === "1" || el.getAttribute("role") === "region") {
+      if (el.getAttribute("data-scroll-role") === "1") {
         el.removeAttribute("role");
         el.removeAttribute("data-scroll-role");
       }
