@@ -77,9 +77,10 @@ def _attribution_text(attribution: ByteDiffAttribution) -> str:
     return "\n".join(lines)
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     parser = build_parser(
         "catpart-diff",
+        prog=prog,
         description=(
             "Compare two CATIA V5 .CATPart/.CATProduct documents and emit a "
             "schema-versioned structured diff (version-diff-v1): features, "

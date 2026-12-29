@@ -30,7 +30,9 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen_test::wasm_bindgen_test;
 
 use js_sys::{Array, Float32Array, Object, Reflect, Uint32Array};
-use port::wasm_boundary::{decode_export, decode_inspect, decode_product_structure};
+use port::wasm_boundary::{
+    decode_export, decode_inspect, decode_product_structure, wasm_source_digest,
+};
 use wasm_bindgen::JsCast;
 
 /// The classified error's ``error_class`` field off a thrown value.
@@ -733,4 +735,17 @@ fn product_structure_1302_keeps_real_parts_and_legacy_129b() {
             .as_string(),
         Some("AngleBracket.1".into())
     );
+}
+
+#[wasm_bindgen_test]
+fn source_digest_matches_compile_time_constant() {
+    let digest = wasm_source_digest();
+    assert_eq!(digest.len(), 64);
+    assert!(
+        digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+        "expected lowercase hex sha256 digest, got {digest}"
+    );
+    assert_eq!(digest, port::PORT_SOURCE_DIGEST);
 }

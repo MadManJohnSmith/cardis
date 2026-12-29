@@ -6,6 +6,7 @@
 //! same. A count from the file is checked against the data before it is used.
 #![allow(clippy::suboptimal_flops)]
 
+use super::composite::{nice, triangulate_loop};
 use super::face_record::{FLAG_CURVED, FLAG_PLANAR, FaceBody, read_body, unit_normal};
 use super::mesh::{self, EdgeGuard};
 use super::store;
@@ -54,10 +55,6 @@ pub struct SeeBodyScan {
     pub degenerate_filtered: usize,
 }
 
-fn nice(v: f64) -> bool {
-    v.is_finite() && v.abs() < 1e9
-}
-
 /// ``N`` bytes at ``at``, or ``None`` past the end.
 fn bytes<const N: usize>(data: &[u8], at: usize) -> Option<[u8; N]> {
     data.get(at..)?.first_chunk().copied()
@@ -70,15 +67,6 @@ fn read_p1g(data: &[u8], p: usize) -> Option<(usize, usize)> {
     }
 }
 
-fn cross_zero(a: (f64, f64, f64), b: (f64, f64, f64), c: (f64, f64, f64)) -> bool {
-    let ab = (b.0 - a.0, b.1 - a.1, b.2 - a.2);
-    let ac = (c.0 - a.0, c.1 - a.1, c.2 - a.2);
-    let cx = ab.1 * ac.2 - ab.2 * ac.1;
-    let cy = ab.2 * ac.0 - ab.0 * ac.2;
-    let cz = ab.0 * ac.1 - ab.1 * ac.0;
-    cx == 0.0 && cy == 0.0 && cz == 0.0
-}
-
 /// One loop's triangles under the strip/fan semantics — twin:
 /// ``composite._loop_triangles`` (repeated coordinates always skipped;
 /// strips also skip the exactly-zero cross product, fans do not).
@@ -88,45 +76,8 @@ fn loop_triangles(
     idxs: &[u32],
     pts: &[(f64, f64, f64)],
 ) -> (Vec<(u32, u32, u32)>, usize) {
-    let mut out = Vec::new();
-    let mut degenerate = 0usize;
-    if idxs.len() < 3 {
-        return (out, degenerate);
-    }
-    if is_fan {
-        let a = pts[idxs[0] as usize];
-        for t in 1..idxs.len() - 1 {
-            let b = pts[idxs[t] as usize];
-            let c = pts[idxs[t + 1] as usize];
-            if a != b && b != c && a != c {
-                out.push((idxs[0], idxs[t], idxs[t + 1]));
-            } else {
-                degenerate += 1;
-            }
-        }
-    } else {
-        for t in 0..idxs.len() - 2 {
-            // Classify the window in loop order, exactly as the Python
-            // reference does: the exact-zero cross product is not
-            // permutation invariant in floating point, so the odd-window
-            // winding flip must apply to the EMITTED triple only, after
-            // the degeneracy predicate (AUD-01).
-            let a = pts[idxs[t] as usize];
-            let b = pts[idxs[t + 1] as usize];
-            let c = pts[idxs[t + 2] as usize];
-            if a != b && b != c && a != c && !cross_zero(a, b, c) {
-                let tri = if t % 2 == 1 {
-                    (idxs[t + 2], idxs[t + 1], idxs[t])
-                } else {
-                    (idxs[t], idxs[t + 1], idxs[t + 2])
-                };
-                out.push(tri);
-            } else {
-                degenerate += 1;
-            }
-        }
-    }
-    (out, degenerate)
+    let (triangles, degenerate, repeated_vertex) = triangulate_loop(is_fan, idxs, pts);
+    (triangles, (degenerate + repeated_vertex) as usize)
 }
 
 struct Head {
