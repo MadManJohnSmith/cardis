@@ -784,24 +784,58 @@ function fmtBbox(bbox) {
   );
 }
 
+function fmtSize(bbox) {
+  if (!bbox) return "—";
+  const d = [0, 1, 2].map((i) => {
+    const span = Math.abs(bbox.max[i] - bbox.min[i]);
+    return String(Number(span.toFixed(1)));
+  });
+  return `${d[0]} × ${d[1]} × ${d[2]} mm`;
+}
+
+function fmtFileSize(bytes) {
+  const n = Number(bytes || 0);
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) {
+    const kb = n / 1024;
+    return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+  }
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function fmtFileKind(kind) {
+  if (kind === "part") return "Part";
+  if (kind === "product") return "Assembly";
+  return kind || "—";
+}
+
 function renderGate(summary) {
   const record = scoreExport(summary);
-  const badge = record.status === "pass" ? "pill good" : "pill bad";
+  const passed = record.status === "pass";
+  const badge = passed ? "pill good" : "pill bad";
+  const statusLabel = passed ? "Ready" : "Check failed";
   const failed = record.failed_check
-    ? `<div class="kv"><span>failed check</span><code>${record.failed_check}</code></div>`
+    ? `<div class="kv"><span>Issue</span><code>${esc(record.failed_check)}</code></div>`
     : "";
   const warnings = (summary.warnings || [])
     .map((w) => `<li><code>${esc(w.class)}</code> — ${esc(w.detail)}</li>`)
     .join("");
   els.gate.innerHTML = `
-    <div class="gate-head"><span class="${badge}">${record.status}</span>
-      <span class="dim">the §3.4 gate — the _score_export mirror</span></div>
+    <div class="kv"><span>Status</span><span class="${badge}">${statusLabel}</span></div>
     ${failed}
-    <div class="kv"><span>vertices</span><code>${record.vertex_count}</code></div>
-    <div class="kv"><span>triangles</span><code>${record.triangle_count}</code></div>
-    <div class="kv"><span>degenerate</span><code>${record.degenerate_triangle_count}</code> <span class="dim">(max ${MAX_DEGENERATE_TRIANGLES})</span></div>
-    <div class="kv"><span>bounding box</span><code>${fmtBbox(record.bounding_box)}</code></div>
-    ${warnings ? `<div class="kv"><span>warnings</span></div><ul class="warns">${warnings}</ul>` : ""}
+    <div class="kv"><span>Vertices</span><code>${record.vertex_count.toLocaleString("en-US")}</code></div>
+    <div class="kv"><span>Triangles</span><code>${record.triangle_count.toLocaleString("en-US")}</code></div>
+    <div class="kv"><span>Size</span><code>${fmtSize(record.bounding_box)}</code></div>
+    <details class="tech-details">
+      <summary>Technical details</summary>
+      <div class="tech-details-body">
+        <div class="kv"><span>gate status</span><code>${esc(record.status)}</code></div>
+        ${record.failed_check ? `<div class="kv"><span>failed check</span><code>${esc(record.failed_check)}</code></div>` : ""}
+        <div class="kv"><span>degenerate</span><code>${record.degenerate_triangle_count}</code> <span class="dim">(max ${MAX_DEGENERATE_TRIANGLES})</span></div>
+        <div class="kv"><span>bounding box</span><code>${fmtBbox(record.bounding_box)}</code></div>
+        ${warnings ? `<div class="kv"><span>warnings</span></div><ul class="warns">${warnings}</ul>` : ""}
+      </div>
+    </details>
   `;
   return record;
 }
@@ -816,14 +850,14 @@ function renderQualityBadge(summary) {
   els.qualityBadge.hidden = badges.length === 0;
   els.qualityBadge.innerHTML = badges.length
     ? badges.map((b) => `<span class="q ${b.kind}" title="${esc(b.title)}">${esc(b.text)}</span>`).join("") +
-      `<span class="q-note">the sanity gate passes on any non-empty manifold mesh — this export is not complete</span>`
+      `<span class="q-note">Mesh is viewable, but some surfaces were skipped or estimated.</span>`
     : "";
 }
 
 function clearGate() {
   renderQualityBadge(null);
   if (els.gate) {
-    els.gate.innerHTML = `<p class="dim">no export — the decode failed (see the classified error)</p>`;
+    els.gate.innerHTML = `<p class="dim">No mesh available — the file could not be decoded.</p>`;
   }
 }
 
@@ -948,26 +982,25 @@ function renderFeatureTree(tree, hasGeometry) {
     .join("");
   const badge = hasGeometry
     ? ""
-    : `<span class="feature-badge">no-geometry</span>`;
+    : `<div class="feature-head"><span class="feature-badge">No 3D geometry</span></div>`;
   els.featureTree.innerHTML = `
-    <div class="feature-head">
-      <span class="feature-kind">feature-tree-only</span>${badge}
-    </div>
+    ${badge}
     <ul class="feature-list">
-      <li class="feature-row feature-container">
-        <span class="feature-type">CATPrtCont</span>
-        <span class="feature-count">${tree.containers.catprtcont}</span>
-      </li>
-      ${rows || `<li class="feature-row dim"><span class="feature-type">no framed feature name</span></li>`}
+      ${rows || `<li class="feature-row dim"><span class="feature-type">No named features found</span></li>`}
     </ul>
-    <p class="feature-note dim">${tree.feature_names} framed feature-name record(s), byte order —
-    a name census of the parametric records, never a surface and never
-    counted as geometry.</p>
+    <p class="feature-note dim">${tree.feature_names} parametric feature record(s) listed by name (not 3D geometry).</p>
+    <details class="tech-details">
+      <summary>Technical details</summary>
+      <div class="tech-details-body">
+        <div class="kv"><span>mode</span><code>feature-tree-only</code></div>
+        <div class="kv"><span>CATPrtCont</span><code>${tree.containers.catprtcont}</code></div>
+      </div>
+    </details>
   `;
 }
 
 /* The feature-row click: toggle the highlight, render the record's
-   location detail (byte offset in hex + decimal). */
+   plain summary and collapsed location detail (byte offset in hex + decimal). */
 function onFeatureRowClick(button) {
   const wasSelected = button.classList.contains("selected");
   for (const row of els.featureTree.querySelectorAll("button.feature-row.selected")) {
@@ -978,7 +1011,7 @@ function onFeatureRowClick(button) {
     viewerState.featureSelection = null;
     if (els.featureDetail) {
       els.featureDetail.hidden = true;
-      els.featureDetail.textContent = "";
+      els.featureDetail.innerHTML = "";
     }
     return;
   }
@@ -990,9 +1023,15 @@ function onFeatureRowClick(button) {
   viewerState.featureSelection = { type, count, firstOffset: offset };
   if (els.featureDetail) {
     els.featureDetail.hidden = false;
-    els.featureDetail.textContent =
-      `${type}: ${count} framed record(s) — first at byte ${offset} ` +
-      `(0x${offset.toString(16).toUpperCase()}). A name census location, never geometry.`;
+    els.featureDetail.innerHTML = `
+      <div>${esc(type)}: ${count} feature record(s) in this part (name list only, not 3D geometry).</div>
+      <details class="tech-details">
+        <summary>Technical details</summary>
+        <div class="tech-details-body">
+          <div class="kv"><span>first offset</span><code>byte ${offset} (0x${offset.toString(16).toUpperCase()})</code></div>
+        </div>
+      </details>
+    `;
   }
 }
 
@@ -1026,15 +1065,22 @@ function renderMeta(doc) {
     ? `A=${doc.trailer.a} G=${doc.trailer.tail_region_length}`
     : "null";
   els.meta.innerHTML = `
-    <div class="kv"><span>schema</span><code>v${doc.schema_version}</code></div>
-    <div class="kv"><span>document name</span><code>${doc.document_name ? esc(doc.document_name) : "—"}</code></div>
-    <div class="kv"><span>detected version</span><code>${esc(doc.detected_version)}</code></div>
-    <div class="kv"><span>kind</span><code>${esc(doc.kind)}</code></div>
-    <div class="kv"><span>file size</span><code>${doc.file_size.toLocaleString("en")} B</code></div>
-    <div class="kv"><span>magic</span><code>${esc(doc.magic)}</code></div>
-    <div class="kv"><span>trailer</span><code>${esc(trailer)}</code></div>
-    <div class="kv"><span>containers (${(doc.containers || []).length})</span></div>
-    ${containers ? `<table class="ctable"><tr><th>name</th><th>parent</th><th>idx</th></tr>${containers}</table>` : "—"}
+    <div class="kv"><span>Document</span><code>${doc.document_name ? esc(doc.document_name) : "—"}</code></div>
+    <div class="kv"><span>CATIA version</span><code>${esc(doc.detected_version || "—")}</code></div>
+    <div class="kv"><span>File type</span><span>${esc(fmtFileKind(doc.kind))}</span></div>
+    <div class="kv"><span>File size</span><code>${fmtFileSize(doc.file_size)}</code></div>
+    <details class="tech-details">
+      <summary>Technical details</summary>
+      <div class="tech-details-body">
+        <div class="kv"><span>schema</span><code>v${doc.schema_version}</code></div>
+        <div class="kv"><span>kind</span><code>${esc(doc.kind)}</code></div>
+        <div class="kv"><span>size (bytes)</span><code>${doc.file_size.toLocaleString("en")} B</code></div>
+        <div class="kv"><span>magic</span><code>${esc(doc.magic)}</code></div>
+        <div class="kv"><span>trailer</span><code>${esc(trailer)}</code></div>
+        <div class="kv"><span>containers (${(doc.containers || []).length})</span></div>
+        ${containers ? `<table class="ctable"><tr><th>name</th><th>parent</th><th>idx</th></tr>${containers}</table>` : "—"}
+      </div>
+    </details>
   `;
 }
 
@@ -1124,6 +1170,78 @@ function publishState() {
   viewerState.resolvedBackground = resolvedBackground;
   viewerState.view = orbit.readout();
   window.viewer = viewerState;
+}
+
+function resetBeforeDecode(mode, fileName = null, { resetPartControls = false } = {}) {
+  setUIMode(mode);
+  els.drop.classList.add("compact");
+  renderQualityBadge(null);
+  clearGate();
+  clearError();
+  clearFeatureTree();
+  clearScene();
+  if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
+  if (resetPartControls) {
+    showCurves = false;
+    refreshToggles(0);
+  }
+  viewerState.status = "decoding";
+  viewerState.fileName = fileName;
+  viewerState.error = null;
+  viewerState.gate = null;
+  viewerState.summary = null;
+  viewerState.inspect = null;
+  viewerState.curveCount = 0;
+  viewerState.display = null;
+  viewerState.render = null;
+  viewerState.assembly = null;
+  viewerState.bodies = null;
+  viewerState.featureSelection = null;
+  publishState();
+}
+
+function frameAndSnapshotAssembly({ document: doc, catalog, counts, preset = "iso", kind = null }) {
+  const sphereData = assemblyScene.computeBoundingSphere("world");
+  orbit.setPreset(preset, {
+    center: sphereData.center,
+    radius: Math.max(sphereData.radius, 1e-6),
+  });
+  const summaryCounts = {
+    total: counts.totalInstances,
+    placed: counts.placedInstances,
+    identity: counts.identityInstances,
+    unresolved: counts.unresolvedInstances,
+    undecodable: counts.undecodableInstances,
+  };
+  const snapshot = {
+    document: doc,
+    catalog,
+    ...(kind ? { kind } : {}),
+    totalInstances: counts.totalInstances,
+    placedInstances: counts.placedInstances,
+    identityInstances: counts.identityInstances,
+    unresolvedInstances: counts.unresolvedInstances,
+    undecodableInstances: counts.undecodableInstances,
+    uniqueGeometries: counts.uniqueGeometries,
+    uniqueMeshAllocations: counts.uniqueGeometries,
+    counts: summaryCounts,
+    tallies: { ...summaryCounts },
+    boundingSphere: {
+      center: [sphereData.center.x, sphereData.center.y, sphereData.center.z],
+      radius: sphereData.radius,
+    },
+    instances: Array.from(assemblyScene.instances.values()).map((inst) => ({
+      instanceName: inst.userData.instanceName,
+      partNumber: inst.userData.partNumber,
+      status: inst.userData.placementStatus,
+      placementStatus: inst.userData.placementStatus,
+      transform: inst.userData.transform,
+      isPlacedSpatial: inst.userData.isPlacedSpatial,
+      visible: inst.visible,
+    })),
+  };
+  viewerState.assembly = snapshot;
+  return snapshot;
 }
 
 let wasmReadyPromise = null;
@@ -1336,21 +1454,7 @@ async function loadFlatAssemblyFromQuery() {
   }
   const catalog = { resolvePart: (name) => entries.get(name) || null };
 
-  setUIMode("assembly");
-  els.drop.classList.add("compact");
-  clearGate();
-  clearError();
-  clearFeatureTree();
-  clearScene();
-  viewerState.status = "decoding";
-  viewerState.fileName = manifest.title || "flat assembly";
-  viewerState.error = null;
-  viewerState.gate = null;
-  viewerState.summary = null;
-  viewerState.inspect = null;
-  viewerState.assembly = null;
-  if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
-  publishState();
+  resetBeforeDecode("assembly", manifest.title || "flat assembly");
   setStatus(`decoding ${manifest.instances.length} assembly parts…`);
   if (captureMode) {
     assemblyScene.setEdges(false);
@@ -1390,42 +1494,12 @@ async function loadFlatAssemblyFromQuery() {
       `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable`,
     );
   }
-  const sphereData = assemblyScene.computeBoundingSphere("world");
-  orbit.setPreset(captureMode ? "front" : "iso", {
-    center: sphereData.center,
-    radius: Math.max(sphereData.radius, 1e-6),
-  });
-  viewerState.assembly = {
+  frameAndSnapshotAssembly({
     document: manifest,
     catalog,
-    totalInstances: counts.totalInstances,
-    placedInstances: counts.placedInstances,
-    identityInstances: counts.identityInstances,
-    unresolvedInstances: counts.unresolvedInstances,
-    undecodableInstances: counts.undecodableInstances,
-    uniqueGeometries: counts.uniqueGeometries,
-    uniqueMeshAllocations: counts.uniqueGeometries,
-    counts: {
-      total: counts.totalInstances,
-      placed: counts.placedInstances,
-      identity: counts.identityInstances,
-      unresolved: counts.unresolvedInstances,
-      undecodable: counts.undecodableInstances,
-    },
-    boundingSphere: {
-      center: [sphereData.center.x, sphereData.center.y, sphereData.center.z],
-      radius: sphereData.radius,
-    },
-    instances: Array.from(assemblyScene.instances.values()).map((inst) => ({
-      instanceName: inst.userData.instanceName,
-      partNumber: inst.userData.partNumber,
-      status: inst.userData.placementStatus,
-      placementStatus: inst.userData.placementStatus,
-      transform: inst.userData.transform,
-      isPlacedSpatial: inst.userData.isPlacedSpatial,
-      visible: inst.visible,
-    })),
-  };
+    counts,
+    preset: captureMode ? "front" : "iso",
+  });
   els.canvas.hidden = false;
   if (typeof manifest.preview_note === "string" && els.assemblyViewNote) {
     els.assemblyViewNote.textContent = manifest.preview_note;
@@ -1508,27 +1582,7 @@ function applyEvenShading(on) {
 /* ---- loading (Part Mode) ---- */
 
 async function loadFile(file) {
-  setUIMode("part");
-  els.drop.classList.add("compact");
-  clearGate();
-  clearError();
-  clearScene();
-  showCurves = false;
-  refreshToggles(0);
-  viewerState.status = "decoding";
-  viewerState.fileName = file.name;
-  viewerState.error = null;
-  viewerState.gate = null;
-  renderQualityBadge(null);
-  viewerState.summary = null;
-  viewerState.inspect = null;
-  viewerState.curveCount = 0;
-  viewerState.display = null;
-  viewerState.render = null;
-  viewerState.assembly = null;
-  viewerState.bodies = null;
-  viewerState.featureSelection = null;
-  publishState();
+  resetBeforeDecode("part", file.name, { resetPartControls: true });
   setExport(null);
   setStatus(`decoding ${file.name} (${file.size.toLocaleString("en")} B)…`);
   try {
@@ -1685,7 +1739,7 @@ async function loadFile(file) {
   } else if (hasDisplay) {
     setStatus(
       `${file.name} — ${displayBlock.label} ` +
-        "(decoded carriers, not a surface render)",
+        "(points and curves only, no 3D surface)",
     );
     viewerState.status = "loaded";
   } else {
@@ -1703,22 +1757,7 @@ async function loadFile(file) {
 
 async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
   activeCatalog = catalog;
-  setUIMode("assembly");
-  els.drop.classList.add("compact");
-  clearGate();
-  clearError();
-  clearFeatureTree();
-  clearScene();
-  viewerState.status = "decoding";
-  viewerState.error = null;
-  viewerState.gate = null;
-  renderQualityBadge(null);
-  viewerState.summary = null;
-  viewerState.inspect = null;
-  viewerState.assembly = null;
-  viewerState.bodies = null;
-  viewerState.featureSelection = null;
-  publishState();
+  resetBeforeDecode("assembly");
 
   const candidates = catalog.getProducts();
   if (candidates.length === 0) {
@@ -1758,52 +1797,9 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
     assemblyUI.setProductList([]);
   }
 
-  const sphereData = assemblyScene.computeBoundingSphere("world");
   // Settle into the CATIA isometric view for the loaded product (the
   // autoFrame's plain fit already ran inside loadAssembly).
-  orbit.setPreset("iso", {
-    center: sphereData.center,
-    radius: Math.max(sphereData.radius, 1e-6),
-  });
-
-  viewerState.assembly = {
-    document: doc,
-    catalog: catalog,
-    totalInstances: counts.totalInstances,
-    placedInstances: counts.placedInstances,
-    identityInstances: counts.identityInstances,
-    unresolvedInstances: counts.unresolvedInstances,
-    undecodableInstances: counts.undecodableInstances,
-    uniqueGeometries: counts.uniqueGeometries,
-    uniqueMeshAllocations: counts.uniqueGeometries,
-    counts: {
-      total: counts.totalInstances,
-      placed: counts.placedInstances,
-      identity: counts.identityInstances,
-      unresolved: counts.unresolvedInstances,
-      undecodable: counts.undecodableInstances,
-    },
-    tallies: {
-      total: counts.totalInstances,
-      placed: counts.placedInstances,
-      identity: counts.identityInstances,
-      unresolved: counts.unresolvedInstances,
-      undecodable: counts.undecodableInstances,
-    },
-    boundingSphere: {
-      center: [sphereData.center.x, sphereData.center.y, sphereData.center.z],
-      radius: sphereData.radius,
-    },
-    instances: Array.from(assemblyScene.instances.values()).map((inst) => ({
-      instanceName: inst.userData.instanceName,
-      partNumber: inst.userData.partNumber,
-      status: inst.userData.placementStatus,
-      placementStatus: inst.userData.placementStatus,
-      transform: inst.userData.transform,
-      isPlacedSpatial: inst.userData.isPlacedSpatial,
-      visible: inst.visible,
-    })),
-  };
+  frameAndSnapshotAssembly({ document: doc, catalog, counts, preset: "iso" });
 
   els.canvas.hidden = false;
   const allUnresolved =
@@ -1829,25 +1825,11 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
 async function loadS42MeshCollection(catalog) {
   const manifest = buildS42FlatManifest(catalog);
   activeCatalog = catalog;
-  setUIMode("assembly");
+  resetBeforeDecode("assembly", manifest.title);
   els.assemblyPanel.hidden = true;
   els.inspectorPanel.hidden = true;
   els.explodedToolbar.hidden = true;
-  els.drop.classList.add("compact");
-  clearGate();
-  clearError();
-  clearFeatureTree();
-  clearScene();
   els.canvas.hidden = false;
-
-  viewerState.status = "decoding";
-  viewerState.fileName = manifest.title;
-  viewerState.error = null;
-  viewerState.gate = null;
-  viewerState.summary = null;
-  viewerState.inspect = null;
-  viewerState.assembly = null;
-  publishState();
   setStatus(`Preparing the S42 mesh view: 0/${manifest.instances.length} parts…`);
 
   // Avoid retaining the 785 MiB source folder in JS memory. File.arrayBuffer()
@@ -1890,34 +1872,13 @@ async function loadS42MeshCollection(catalog) {
     );
   }
 
-  const sphereData = assemblyScene.computeBoundingSphere("world");
-  orbit.setPreset("iso", {
-    center: sphereData.center,
-    radius: Math.max(sphereData.radius, 1e-6),
-  });
-  viewerState.assembly = {
+  frameAndSnapshotAssembly({
     document: manifest,
     catalog,
+    counts,
+    preset: "iso",
     kind: "s42-unique-mesh-view",
-    totalInstances: counts.totalInstances,
-    placedInstances: counts.placedInstances,
-    identityInstances: counts.identityInstances,
-    unresolvedInstances: counts.unresolvedInstances,
-    undecodableInstances: counts.undecodableInstances,
-    uniqueGeometries: counts.uniqueGeometries,
-    uniqueMeshAllocations: counts.uniqueGeometries,
-    counts: {
-      total: counts.totalInstances,
-      placed: counts.placedInstances,
-      identity: counts.identityInstances,
-      unresolved: counts.unresolvedInstances,
-      undecodable: counts.undecodableInstances,
-    },
-    boundingSphere: {
-      center: [sphereData.center.x, sphereData.center.y, sphereData.center.z],
-      radius: sphereData.radius,
-    },
-  };
+  });
   els.assemblyViewNote.hidden = false;
   setStatus(`TR-1700 S42 — ${counts.uniqueGeometries}/${S42_RENDERED_PART_COUNT} unique part meshes decoded`);
   viewerState.status = "loaded";
