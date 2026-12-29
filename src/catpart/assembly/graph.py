@@ -877,8 +877,9 @@ def build_assembly_graph(
             f"got {resolution!r}"
         )
     root = Path(product_path)
-    if not root.is_file():
-        raise FileNotFoundError(f"product file not found: {root}")
+    from catpart._cli_contract import validate_catia_file
+
+    validate_catia_file(root)
     index = _FileIndex(
         root.parent,
         max_stage=0 if resolution == "exact" else 4,
