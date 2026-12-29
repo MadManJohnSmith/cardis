@@ -57,6 +57,11 @@ import {
 import { collectExportScene } from "./export.js";
 import { createExportDialog } from "./export_dialog.js";
 import {
+  loadShortcutMode,
+  resolveShortcutAction,
+  saveShortcutMode,
+} from "./shortcuts.js";
+import {
   computeComponentMetrics,
   computeGeometryMetrics,
   formatArea,
@@ -251,8 +256,14 @@ function cancelPendingRender() {
 }
 
 // The pose-based orbit controller (site/viewer/cadviews.js): drag orbit,
-// screen-space pan, wheel/pinch dolly, ortho sync, and the 7 CAD-view presets.
-const orbit = createCadOrbit(camera, els.canvas, { onChange: requestRender });
+// screen-space pan, wheel/pinch dolly, keyboard orbit/zoom, ortho sync,
+// and the 7 CAD-view presets.
+const orbit = createCadOrbit(camera, els.canvas, {
+  onChange: () => {
+    requestRender();
+    publishState();
+  },
+});
 
 function setProjection(mode) {
   const nextMode = mode === "orthographic" ? "orthographic" : "perspective";
@@ -3660,9 +3671,20 @@ if (shareCopyEmbed) {
   shareCopyEmbed.addEventListener("click", () => copyFieldText(shareEmbedCode, "Embed snippet copied."));
 }
 
-// Keyboard: F fit, 1-7 views, O projection, W wireframe, E edges, S section, M measure, ? the list.
+// Keyboard: F fit, 1-7 views, O projection, W wireframe, E edges, A axes, S section, M measure, ? the list.
+// Configurable via #shortcut-mode (on / focus / off, persisted in localStorage) with
+// Alt+Shift+<key> fallback when single-character shortcuts are disabled.
 const keysBtn = document.getElementById("keys-toggle");
 const keysHelp = document.getElementById("keys-help");
+const shortcutModeSelect = document.getElementById("shortcut-mode");
+const stageEl = els.canvas ? els.canvas.closest(".stage") : null;
+let shortcutMode = loadShortcutMode();
+if (shortcutModeSelect) {
+  shortcutModeSelect.value = shortcutMode;
+  shortcutModeSelect.addEventListener("change", () => {
+    shortcutMode = saveShortcutMode(shortcutModeSelect.value);
+  });
+}
 function toggleKeys() {
   keysHelp.hidden = !keysHelp.hidden;
   keysBtn.setAttribute("aria-expanded", String(!keysHelp.hidden));
@@ -3675,31 +3697,34 @@ document.addEventListener("keydown", (ev) => {
     return;
   }
   if (isAnyModalOpen()) return;
-  if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (exportDialog && exportDialog.isOpen()) return;
-  const tag = (ev.target && ev.target.tagName) || "";
-  if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (ev.target && ev.target.isContentEditable)) return;
+  const action = resolveShortcutAction(ev, shortcutMode, {
+    canvas: els.canvas,
+    stage: stageEl,
+    activeElement: document.activeElement,
+  });
+  if (!action) return;
   const click = (id) => { const b = document.getElementById(id); if (b && !b.disabled && !b.hidden) b.click(); };
-  switch (ev.key) {
-    case "f": case "F": {
+  switch (action) {
+    case "fit": {
       const fit = currentFit();
       orbit.frame(fit.center, Math.max(fit.radius, 1e-6));
       break;
     }
-    case "1": click("view-iso"); break;
-    case "2": click("view-front"); break;
-    case "3": click("view-back"); break;
-    case "4": click("view-top"); break;
-    case "5": click("view-bottom"); break;
-    case "6": click("view-left"); break;
-    case "7": click("view-right"); break;
-    case "o": case "O": click("projection-toggle"); break;
-    case "w": case "W": click("wire-toggle"); break;
-    case "e": case "E": click("edges-toggle"); break;
-    case "a": case "A": click("axes-toggle"); break;
-    case "s": case "S": click("section-toggle"); break;
-    case "m": case "M": click("measure-toggle"); break;
-    case "?": if (keysHelp) toggleKeys(); break;
+    case "view-iso": click("view-iso"); break;
+    case "view-front": click("view-front"); break;
+    case "view-back": click("view-back"); break;
+    case "view-top": click("view-top"); break;
+    case "view-bottom": click("view-bottom"); break;
+    case "view-left": click("view-left"); break;
+    case "view-right": click("view-right"); break;
+    case "projection-toggle": click("projection-toggle"); break;
+    case "wire-toggle": click("wire-toggle"); break;
+    case "edges-toggle": click("edges-toggle"); break;
+    case "axes-toggle": click("axes-toggle"); break;
+    case "section-toggle": click("section-toggle"); break;
+    case "measure-toggle": click("measure-toggle"); break;
+    case "keys-help": if (keysHelp) toggleKeys(); break;
     default: return;
   }
   ev.preventDefault();

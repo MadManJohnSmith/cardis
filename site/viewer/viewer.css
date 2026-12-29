@@ -96,6 +96,7 @@ body { --accent: var(--link); }
   cursor: grab;
 }
 .scene:active { cursor: grabbing; }
+.scene:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; border-color: var(--accent); }
 /* The hidden attribute must beat the .scene display rule. */
 .scene[hidden] { display: none; }
 .gizmo-overlay {
@@ -1118,6 +1119,9 @@ body { --accent: var(--link); }
 .section-tools input[type="range"] { width: 140px; accent-color: var(--accent); }
 .keys-help { margin-top: 12px; padding: 14px 16px; border: 1px solid var(--card-edge); border-radius: 12px; background: var(--bg-soft); }
 .keys-help h2 { font: 700 15px var(--display); margin-bottom: 8px; }
+.keys-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; font-size: 13.5px; }
+.keys-mode label { font-weight: 600; color: var(--ink); }
+.keys-mode select { min-height: 36px; border-radius: 8px; border: 1px solid var(--control-edge); background: var(--card); color: var(--ink); padding: 0 10px; font: 13.5px var(--sans); }
 .keys-help dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 6px 16px; }
 .keys-help dl div { display: flex; gap: 10px; }
 .keys-help dt { font: 600 13px var(--mono); min-width: 64px; color: var(--ink); }

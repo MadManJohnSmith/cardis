@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html 2d0cb9db7576f89b">
+<meta name="cardis:translation-of" content="viewer/viewer.html e984fe42307ba532">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -77,7 +77,7 @@
         Se muestran las 756 mallas de piezas únicas alcanzables del S42. Esta vista no reconstruye las repeticiones del CATProduct ni garantiza la exactitud de su posición.
       </p>
       <div id="scene-wrap" class="scene-wrap">
-        <canvas id="scene" class="scene" width="640" height="420" role="img" aria-label="Vista 3D del archivo abierto"></canvas>
+        <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="Vista 3D del archivo abierto" aria-describedby="scene-hint" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + = -"></canvas>
         <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="Cubo de orientación 3D" title="Haz clic en una cara para alinear la vista"></div>
       </div>
       <div id="display-label" class="display-label" hidden>
@@ -138,7 +138,7 @@
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
           <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
           <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
-          <span class="dim hint">arrastra para girar · clic derecho/central/Mayús+arrastre para desplazar · rueda o pellizca para acercar</span>
+          <span id="scene-hint" class="dim hint">arrastra o usa las flechas para girar · clic derecho/central/Mayús+arrastre para desplazar · rueda, pellizco o +/- para acercar (Mayús para pasos finos)</span>
       </div>
       <div id="measure-list-box" class="measure-list-box" hidden>
         <ul id="measure-list" class="measure-list" aria-label="Mediciones guardadas"></ul>
@@ -148,7 +148,17 @@
       </div>
       <div id="keys-help" class="keys-help" hidden>
         <h2>Teclado</h2>
+        <div class="keys-mode">
+          <label for="shortcut-mode">Atajos de una tecla</label>
+          <select id="shortcut-mode">
+            <option value="on">Activos en toda la página</option>
+            <option value="focus">Solo cuando el visor tiene el foco</option>
+            <option value="off">Desactivados (usa Alt+Mayús+tecla)</option>
+          </select>
+        </div>
         <dl>
+          <div><dt>Flechas</dt><dd>Girar el modelo (enfoca la vista 3D; Mayús para pasos finos)</dd></div>
+          <div><dt>+ / -</dt><dd>Acercar o alejar (enfoca la vista 3D; Mayús para pasos finos)</dd></div>
           <div><dt>F</dt><dd>Encuadrar el modelo</dd></div>
           <div><dt>1–7</dt><dd>Vistas iso, frente, atrás, arriba, abajo, izquierda y derecha</dd></div>
           <div><dt>O</dt><dd>Proyección ortográfica / perspectiva</dd></div>
@@ -159,6 +169,7 @@
           <div><dt>M</dt><dd>Medir (distancia, ángulo, caras paralelas)</dd></div>
           <div><dt>?</dt><dd>Mostrar u ocultar esta lista</dd></div>
         </dl>
+        <p class="dim">Con los atajos de una tecla desactivados, pulsa Alt+Mayús junto con cualquier tecla de atajo (por ejemplo Alt+Mayús+W para alambre).</p>
         <p class="dim">Ratón: arrastra para girar, clic derecho / central / Mayús+arrastre para desplazar, rueda para acercar. Pantalla táctil: un dedo gira el modelo, dos dedos desplazan y pellizcan para acercar, y tocar una pieza de un ensamble la selecciona.</p>
       </div>
       <div id="error-panel" class="error-panel" role="alert" hidden>

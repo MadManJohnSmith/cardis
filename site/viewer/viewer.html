@@ -75,7 +75,7 @@
         Showing the 756 reachable unique S42 part meshes. This view does not reconstruct repeated CATProduct occurrences or certify their placement fidelity.
       </p>
       <div id="scene-wrap" class="scene-wrap">
-        <canvas id="scene" class="scene" width="640" height="420" role="img" aria-label="3D view of the opened file"></canvas>
+        <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="3D view of the opened file" aria-describedby="scene-hint" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + = -"></canvas>
         <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="3D orientation view cube" title="Click a face to snap view"></div>
       </div>
       <div id="display-label" class="display-label" hidden>
@@ -136,7 +136,7 @@
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
           <span id="measure-readout" class="measure-readout" aria-live="polite" hidden></span>
           <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
-          <span class="dim hint">drag to orbit · right/middle/Shift-drag to pan · wheel or pinch to zoom</span>
+          <span id="scene-hint" class="dim hint">drag or arrow keys to orbit · right/middle/Shift-drag to pan · wheel, pinch, or +/- to zoom (Shift for finer steps)</span>
       </div>
       <div id="measure-list-box" class="measure-list-box" hidden>
         <ul id="measure-list" class="measure-list" aria-label="Saved measurements"></ul>
@@ -146,7 +146,17 @@
       </div>
       <div id="keys-help" class="keys-help" hidden>
         <h2>Keyboard</h2>
+        <div class="keys-mode">
+          <label for="shortcut-mode">Single-key shortcuts</label>
+          <select id="shortcut-mode">
+            <option value="on">Active anywhere on page</option>
+            <option value="focus">Only when viewer has focus</option>
+            <option value="off">Off (use Alt+Shift+key)</option>
+          </select>
+        </div>
         <dl>
+          <div><dt>Arrows</dt><dd>Orbit the model (focus the 3D view; Shift for finer steps)</dd></div>
+          <div><dt>+ / -</dt><dd>Zoom in or out (focus the 3D view; Shift for finer steps)</dd></div>
           <div><dt>F</dt><dd>Fit the model in view</dd></div>
           <div><dt>1–7</dt><dd>Iso, front, back, top, bottom, left, right views</dd></div>
           <div><dt>O</dt><dd>Orthographic / perspective projection</dd></div>
@@ -157,6 +167,7 @@
           <div><dt>M</dt><dd>Measure (distance, face angle, parallel faces)</dd></div>
           <div><dt>?</dt><dd>Show or hide this list</dd></div>
         </dl>
+        <p class="dim">With single-key shortcuts off, press Alt+Shift with any shortcut key (for example Alt+Shift+W for wireframe).</p>
         <p class="dim">Mouse: drag to orbit, right-drag / middle-drag / Shift+drag to pan, wheel to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.</p>
       </div>
       <div id="error-panel" class="error-panel" role="alert" hidden>
