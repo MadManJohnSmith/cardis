@@ -228,7 +228,25 @@ body { --accent: var(--link); }
   font-size: 13.5px;
   color: var(--ink-dim);
 }
+.drop-compact-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #f6c177;
+}
 .drop-compact-prompt[hidden] { display: none; }
+.drop-compact-prompt svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.drop-compact-prompt code {
+  font-family: var(--mono);
+  font-weight: 600;
+}
 /* After a load, the overlay hides so the full 3D canvas stays unobstructed. */
 .drop.compact {
   opacity: 0;
@@ -239,6 +257,31 @@ body { --accent: var(--link); }
 }
 .drop.compact .drop-inner > :not(.drop-compact-label) { display: none; }
 .drop.compact .drop-compact-label { display: block; }
+/* When an assembly is missing .CATPart files, surface the recovery prompt as a
+   compact floating pill at the top of the viewport instead of hiding it. */
+.drop.compact.has-missing-parts {
+  opacity: 1;
+  pointer-events: auto;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: auto;
+  max-width: calc(100% - 24px);
+  height: auto;
+  overflow: visible;
+  padding: 8px 14px;
+  border: 1px solid var(--warn);
+  border-radius: 999px;
+  background: rgba(23, 23, 28, 0.92);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+.drop.compact.has-missing-parts:hover,
+.drop.compact.has-missing-parts:focus-visible,
+.drop.compact.has-missing-parts.over {
+  border-color: var(--warn);
+  background: rgba(23, 23, 28, 0.98);
+}
+.drop.compact.has-missing-parts .drop-inner { display: none; }
 
 .scene-loader {
   position: absolute;
