@@ -58,10 +58,16 @@ def package_version() -> str:
             return "0.0.0+unknown"
 
 
-def build_parser(default_prog: str, *, description: str) -> argparse.ArgumentParser:
+def build_parser(
+    default_prog: str, *, description: str, prog: str | None = None
+) -> argparse.ArgumentParser:
     """Build a standard CARDIS CLI parser with dynamic ``prog`` and ``--version``."""
-    prog = prog_name(default_prog) if default_prog.startswith("catpart-") else default_prog
-    parser = argparse.ArgumentParser(prog=prog, description=description)
+    resolved_prog = (
+        prog
+        if prog is not None
+        else (prog_name(default_prog) if default_prog.startswith("catpart-") else default_prog)
+    )
+    parser = argparse.ArgumentParser(prog=resolved_prog, description=description)
     parser.add_argument(
         "--version",
         action="version",
