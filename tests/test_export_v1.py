@@ -423,3 +423,226 @@ def test_summary_and_warning_helpers_preserve_key_order_and_wording() -> None:
     ]
     assert summary["mesh"] == exp._mesh_block(stats)
 
+
+# --- batch directory discovery and parallel export -----------------------
+
+def test_batch_multi_file_export_beside_inputs(tmp_path: Path, capsys) -> None:
+    from catpart.cli import main_export
+
+    part_b = tmp_path / "b.CATPart"
+    part_a = tmp_path / "a.CATPart"
+    part_b.write_bytes(build_fixture("part", seed=1, variant="geometry"))
+    part_a.write_bytes(build_fixture("part", seed=2, variant="geometry"))
+
+    code = main_export([str(part_b), str(part_a)])
+    captured = capsys.readouterr()
+    assert code == 0, captured.err
+    assert captured.err == ""
+
+    records = json.loads(captured.out)
+    assert isinstance(records, list)
+    assert [r["path"] for r in records] == [str(part_b), str(part_a)]
+    schema = load_schema(SUMMARY_SCHEMA)
+    for entry, src in zip(records, (part_b, part_a), strict=True):
+        expected_ply = src.with_suffix(".ply")
+        assert entry["output_path"] == str(expected_ply)
+        assert entry["format"] == "ply"
+        assert expected_ply.is_file()
+        validate(entry, schema)
+        assert entry["triangle_count"] == 12
+
+
+def test_batch_directory_discovery_non_recursive_and_case_insensitive(
+    tmp_path: Path, capsys
+) -> None:
+    from catpart.cli import main_export
+
+    root = tmp_path / "cad"
+    nested = root / "sub"
+    nested.mkdir(parents=True)
+
+    top_part = root / "first.catpart"
+    top_product = root / "second.CATPRODUCT"
+    ignored_txt = root / "notes.txt"
+    nested_part = nested / "deep.CATPart"
+
+    top_part.write_bytes(build_fixture("part", seed=3, variant="geometry"))
+    top_product.write_bytes(build_fixture("part", seed=4, variant="geometry"))
+    ignored_txt.write_text("not a cad file")
+    nested_part.write_bytes(build_fixture("part", seed=5, variant="geometry"))
+
+    code = main_export([str(root)])
+    captured = capsys.readouterr()
+    assert code == 0, captured.err
+    assert captured.err == ""
+
+    records = json.loads(captured.out)
+    assert isinstance(records, list)
+    assert [r["path"] for r in records] == [
+        str(top_part),
+        str(top_product),
+    ]
+    assert top_part.with_suffix(".ply").is_file()
+    assert top_product.with_suffix(".ply").is_file()
+    assert not nested_part.with_suffix(".ply").exists()
+
+
+def test_batch_directory_recursive_and_out_dir_layout(
+    tmp_path: Path, capsys
+) -> None:
+    from catpart.cli import main_export
+
+    root = tmp_path / "input"
+    nested = root / "a" / "b"
+    nested.mkdir(parents=True)
+    out_dir = tmp_path / "exported" / "meshes"
+
+    p1 = root / "root.CATPart"
+    p2 = nested / "leaf.catpart"
+    p1.write_bytes(build_fixture("part", seed=6, variant="geometry"))
+    p2.write_bytes(build_fixture("part", seed=7, variant="geometry"))
+
+    code = main_export([str(root), "-r", "--out-dir", str(out_dir)])
+    captured = capsys.readouterr()
+    assert code == 0, captured.err
+    assert captured.err == ""
+
+    records = json.loads(captured.out)
+    assert isinstance(records, list)
+    assert len(records) == 2
+
+    expected_p1 = out_dir / "root.ply"
+    expected_p2 = out_dir / "a" / "b" / "leaf.ply"
+    assert expected_p1.is_file()
+    assert expected_p2.is_file()
+    assert not p1.with_suffix(".ply").exists()
+    assert not p2.with_suffix(".ply").exists()
+
+    by_input = {r["path"]: r for r in records}
+    assert by_input[str(p1)]["output_path"] == str(expected_p1)
+    assert by_input[str(p2)]["output_path"] == str(expected_p2)
+
+
+def test_batch_parallel_jobs_2(tmp_path: Path, capsys) -> None:
+    from catpart.cli import main_export
+
+    root = tmp_path / "parallel"
+    root.mkdir()
+    out_dir = tmp_path / "parallel_out"
+
+    inputs = []
+    for idx in range(4):
+        p = root / f"part_{idx}.CATPart"
+        p.write_bytes(build_fixture("part", seed=10 + idx, variant="geometry"))
+        inputs.append(p)
+
+    code = main_export([str(root), "--out-dir", str(out_dir), "--jobs", "2"])
+    captured = capsys.readouterr()
+    assert code == 0, captured.err
+    assert captured.err == ""
+
+    records = json.loads(captured.out)
+    assert isinstance(records, list)
+    assert len(records) == 4
+    assert [r["path"] for r in records] == [str(p) for p in inputs]
+    for p in inputs:
+        ply_path = out_dir / p.with_suffix(".ply").name
+        assert ply_path.is_file()
+        _, vertices, faces, _ = parse_ply(ply_path)
+        assert len(vertices) == 8
+        assert len(faces) == 12
+
+
+def test_batch_partial_failure_exits_1_and_reports_all(
+    tmp_path: Path, capsys
+) -> None:
+    from catpart.cli import main_export
+
+    good = tmp_path / "good.CATPart"
+    bad = tmp_path / "bad.CATPart"
+    good.write_bytes(build_fixture("part", seed=8, variant="geometry"))
+    bad.write_bytes(build_fixture("part", seed=8))  # no CATStdCont store
+
+    code = main_export([str(good), str(bad), "-j", "2"])
+    captured = capsys.readouterr()
+    assert code == 1
+
+    records = json.loads(captured.out)
+    assert [r["path"] for r in records] == [str(good)]
+    assert good.with_suffix(".ply").is_file()
+    assert not bad.with_suffix(".ply").exists()
+
+    err_lines = [json.loads(line) for line in captured.err.strip().splitlines()]
+    assert len(err_lines) == 1
+    assert err_lines[0]["path"] == str(bad)
+    assert err_lines[0]["error_class"] == "missing-geometry-store"
+    assert err_lines[0]["detail"]
+
+
+def test_batch_empty_directory_exits_1_with_error(tmp_path: Path, capsys) -> None:
+    from catpart.cli import main_export
+
+    empty_dir = tmp_path / "empty"
+    empty_dir.mkdir()
+    (empty_dir / "readme.txt").write_text("no cad files here")
+
+    code = main_export([str(empty_dir)])
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    error = json.loads(captured.err)
+    assert error["error_class"] == "no-input-files"
+    assert "no matching" in error["detail"].lower()
+
+
+def test_batch_duplicate_basenames_under_out_dir_rejected(
+    tmp_path: Path, capsys
+) -> None:
+    from catpart.cli import main_export
+
+    dir_a = tmp_path / "dir_a"
+    dir_b = tmp_path / "dir_b"
+    dir_a.mkdir()
+    dir_b.mkdir()
+    p_a = dir_a / "same.CATPart"
+    p_b = dir_b / "same.CATPart"
+    p_a.write_bytes(build_fixture("part", seed=1, variant="geometry"))
+    p_b.write_bytes(build_fixture("part", seed=2, variant="geometry"))
+    out_dir = tmp_path / "out"
+
+    with pytest.raises(SystemExit) as exc_info:
+        main_export([str(p_a), str(p_b), "--out-dir", str(out_dir)])
+    assert exc_info.value.code == 2
+    assert "collision" in capsys.readouterr().err.lower()
+    assert not out_dir.exists()
+
+
+@pytest.mark.parametrize(
+    "argv_builder",
+    [
+        lambda p1, p2, d, out: [str(p1), str(p2), "-o", str(out / "x.ply")],
+        lambda p1, p2, d, out: [str(d), "-o", str(out / "x.ply")],
+        lambda p1, p2, d, out: [str(p1), "--out-dir", str(out), "-o", str(out / "x.ply")],
+        lambda p1, p2, d, out: [str(p1), "-r", "-o", str(out / "x.ply")],
+        lambda p1, p2, d, out: [str(p1), "-j", "2", "-o", str(out / "x.ply")],
+        lambda p1, p2, d, out: [str(p1), "--jobs", "0"],
+        lambda p1, p2, d, out: [str(p1), "--jobs", "-1"],
+    ],
+)
+def test_batch_invalid_flag_combinations_exit_2(
+    tmp_path: Path, argv_builder
+) -> None:
+    from catpart.cli import main_export
+
+    d = tmp_path / "folder"
+    d.mkdir()
+    p1 = tmp_path / "one.CATPart"
+    p2 = tmp_path / "two.CATPart"
+    p1.write_bytes(build_fixture("part", seed=1, variant="geometry"))
+    p2.write_bytes(build_fixture("part", seed=2, variant="geometry"))
+    out = tmp_path / "out"
+
+    with pytest.raises(SystemExit) as exc_info:
+        main_export(argv_builder(p1, p2, d, out))
+    assert exc_info.value.code == 2
+
