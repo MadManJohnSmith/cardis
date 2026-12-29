@@ -239,6 +239,27 @@ test("buildDirectLink and buildEmbedUrl handle URL-loaded models, samples, and E
   assert.equal(parsedRemote.view, "0.5,1.1,10,1,2,3,0,0,1");
   assert.equal(parsedRemote.cut, "z:600");
 
+  // Orthographic projection round-trips in both query and hash links
+  const directOrthoSample = buildDirectLink({
+    pageUrl: "https://cardis.example/viewer/viewer.html",
+    shareSource: { sample: "samples/box.sample" },
+    pose,
+    projection: "orthographic",
+    includeCamera: true,
+    includeCut: false,
+  });
+  assert.equal(new URL(directOrthoSample).searchParams.get("proj"), "ortho");
+
+  const directOrthoRemote = buildDirectLink({
+    pageUrl: "https://cardis.example/viewer/viewer.html",
+    shareSource: { models: ["https://cdn.example/part.CATPart"] },
+    pose,
+    projection: "orthographic",
+    includeCamera: true,
+    includeCut: false,
+  });
+  assert.equal(parseViewerHash(new URL(directOrthoRemote).hash).proj, "ortho");
+
   // Embed URL from Spanish viewer resolves to /viewer/embed.html and normalizes flatAssembly path
   const embedFromEs = buildEmbedUrl({
     pageUrl: "https://cardis.example/es/viewer.html?flatAssembly=../viewer/assets/s42/assembly.json",
