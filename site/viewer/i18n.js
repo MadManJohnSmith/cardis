@@ -225,6 +225,10 @@
     [/^Spatial coordinates$/, "Coordenadas espaciales"],
     [/^Identity coordinates$/, "Coordenadas de identidad"],
     [/^1 part$/, "1 pieza"],
+    [/^Transform unresolvable from binary records\. Anti-masking invariant strictly enforced\.$/, "No se puede resolver la transformación desde los registros binarios. No se oculta ni se sustituye por la identidad."],
+    [/^No _Position transform declared in CATProduct pool\. Placed at canonical identity origin\.$/, "El CATProduct no declara una transformación _Position. Se coloca en el origen identidad."],
+    [/^Gate: spec §3\.4 \($/, "Criterio: spec §3.4 ("],
+    [/^(\d[\d,]*) framed feature-name record\(s\), byte order — a name census of the parametric records\.$/, "$1 registros de nombres de operaciones, en orden de bytes: un censo de nombres de los registros paramétricos."],
   ];
   var ATTRS = ["aria-label", "title"];
   function tr(text) {

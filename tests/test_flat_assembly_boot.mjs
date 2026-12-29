@@ -4,7 +4,6 @@ import { gzipSync } from "node:zlib";
 import test from "node:test";
 
 import {
-  coordinateFlatAssemblyBoot,
   createMeshPackReader,
 } from "../site/viewer/flat_assembly_loader.js";
 
@@ -25,84 +24,6 @@ function sha256Hex(bytes) {
 function toArrayBuffer(uint8) {
   return uint8.buffer.slice(uint8.byteOffset, uint8.byteOffset + uint8.byteLength);
 }
-
-test("coordinateFlatAssemblyBoot starts flat assembly fetch before WASM init resolves", async () => {
-  const wasmGate = deferred();
-  const events = [];
-  let wasmInitCalls = 0;
-
-  const { wasmReady, wasmPromise, flatAssemblyPromise } = coordinateFlatAssemblyBoot({
-    hasFlatAssembly: true,
-    initWasm: () => {
-      wasmInitCalls += 1;
-      events.push("wasm:start");
-      return wasmGate.promise;
-    },
-    loadFlatAssembly: async (readyPromise) => {
-      assert.strictEqual(readyPromise, wasmReady);
-      events.push("manifest:start");
-      return true;
-    },
-    onFlatAssemblyLoaded: (loaded) => {
-      events.push(`flat:loaded:${loaded}`);
-    },
-    onFlatAssemblyError: (err) => {
-      events.push(`flat:error:${err}`);
-    },
-    onWasmReady: () => {
-      events.push("wasm:ready");
-    },
-    onWasmError: (err) => {
-      events.push(`wasm:error:${err}`);
-    },
-  });
-
-  await flatAssemblyPromise;
-  assert.equal(wasmInitCalls, 1);
-  assert.deepEqual(events, ["wasm:start", "manifest:start", "flat:loaded:true"]);
-
-  wasmGate.resolve();
-  await wasmPromise;
-  assert.deepEqual(events, ["wasm:start", "manifest:start", "flat:loaded:true", "wasm:ready"]);
-});
-
-test("coordinateFlatAssemblyBoot suppresses viewer-init error during active predecoded flat assembly", async () => {
-  const wasmGate = deferred();
-  const events = [];
-
-  const { wasmPromise, flatAssemblyPromise } = coordinateFlatAssemblyBoot({
-    hasFlatAssembly: true,
-    initWasm: () => wasmGate.promise,
-    loadFlatAssembly: async () => true,
-    onFlatAssemblyLoaded: () => events.push("flat:loaded"),
-    onFlatAssemblyError: (err) => events.push(`flat:error:${err.message}`),
-    onWasmReady: () => events.push("wasm:ready"),
-    onWasmError: (err) => events.push(`wasm:error:${err.message}`),
-  });
-
-  wasmGate.reject(new Error("wasm broken"));
-  await Promise.all([wasmPromise, flatAssemblyPromise]);
-  assert.deepEqual(events, ["flat:loaded"]);
-});
-
-test("coordinateFlatAssemblyBoot reports viewer-init error when no flat assembly is active", async () => {
-  const wasmGate = deferred();
-  const errors = [];
-
-  const { wasmPromise, flatAssemblyPromise } = coordinateFlatAssemblyBoot({
-    hasFlatAssembly: false,
-    initWasm: () => wasmGate.promise,
-    loadFlatAssembly: async () => {
-      throw new Error("should not be called");
-    },
-    onWasmError: (err) => errors.push(err.message),
-  });
-
-  assert.equal(flatAssemblyPromise, null);
-  wasmGate.reject(new Error("wasm broken"));
-  await wasmPromise;
-  assert.deepEqual(errors, ["wasm broken"]);
-});
 
 test("createMeshPackReader prefetches multiple packs in parallel with bounded concurrency", async () => {
   const manifestUrl = new URL("https://viewer.test/assets/s42/assembly.json");

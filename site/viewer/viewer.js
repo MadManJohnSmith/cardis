@@ -14,6 +14,7 @@
 import * as THREE from "./three.module.min.js";
 import init, {
   decode_export,
+  decode_inspect,
   decode_part,
   decode_product_structure,
 } from "./pkg/port.js";
@@ -2023,6 +2024,12 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
     }
   } catch (err) {
     exportError = err;
+    // A trap in the combined decode must not take the file details with it.
+    try {
+      doc = decode_inspect(bytes);
+    } catch (inspectFailure) {
+      inspectError = inspectFailure;
+    }
   }
   const displayBlock = summary ? summary.no_surface_display : null;
   const displayPoints = decoded && decoded.points ? decoded.points : null;
@@ -2433,6 +2440,8 @@ async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
         detail: "No .CATProduct file found in uploaded files or archive",
       };
     }
+    // A newer load may have started while this one was still finishing.
+    if (isStaleLoad(epoch)) return;
     if (noticeParts.length > 0) {
       showIngestWarning(noticeParts.join(" "));
     }
