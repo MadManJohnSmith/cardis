@@ -1205,7 +1205,7 @@ export class AssemblyScene {
   /**
    * Frames the camera orbit on the aggregate bounding sphere.
    *
-   * @param {any} orbit - Orbit controller with frame(center, radius) method (site/viewer/orbit.js)
+   * @param {any} orbit - Orbit controller with frame(center, radius) method (createCadOrbit in site/viewer/cadviews.js)
    * @param {THREE.Camera} [camera=null]
    * @returns {THREE.Sphere}
    */

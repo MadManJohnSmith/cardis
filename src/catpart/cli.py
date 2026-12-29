@@ -55,12 +55,18 @@ the written output for inspection); usage errors exit 2.
 
 from __future__ import annotations
 
-import argparse
 import json
 import mmap
 import sys
 from pathlib import Path
 
+from catpart._cli_contract import (
+    ERROR_SAME_PATH,
+    ERROR_UNREADABLE,
+    build_parser,
+    emit_error,
+    is_same_path,
+)
 from catpart.containers import KIND_NOT_A_CATPART, detect_kind, parse_container_table
 from catpart.export import (
     SUPPORTED_FORMATS,
@@ -72,7 +78,6 @@ from catpart.header import HEADER_SIZE, NotACatiaContainerError, parse_header
 from catpart.identity import parse_document_name
 from catpart.trailer import parse_trailer
 from catpart.version import detect_version
-from catpart._prog import prog_name
 
 SCHEMA_VERSION = 1
 
@@ -133,8 +138,8 @@ def main_inspect(argv: list[str] | None = None) -> int:
     errors, 2 on usage errors (raised as :class:`SystemExit` by
     argparse).
     """
-    parser = argparse.ArgumentParser(
-        prog=prog_name("catpart-inspect"),
+    parser = build_parser(
+        "catpart-inspect",
         description=(
             "Inspect one or more CATIA V5 .CATPart/.CATProduct files and "
             "emit schema-versioned JSON (schema v1: magic, header dwords, "
@@ -155,7 +160,7 @@ def main_inspect(argv: list[str] | None = None) -> int:
         try:
             report = build_inspect_report(args.files[0])
         except (OSError, ValueError) as exc:
-            print(f"catpart-inspect: error: {exc}", file=sys.stderr)
+            emit_error(parser.prog, str(exc), json_mode=False)
             return 1
         json.dump(report, sys.stdout, indent=2)
         sys.stdout.write("\n")
@@ -167,7 +172,7 @@ def main_inspect(argv: list[str] | None = None) -> int:
         try:
             report = build_inspect_report(file_path)
         except (OSError, ValueError) as exc:
-            print(f"catpart-inspect: error: {file_path}: {exc}", file=sys.stderr)
+            emit_error(parser.prog, f"{file_path}: {exc}", json_mode=False)
             had_error = True
             continue
         results.append({"path": str(file_path), **report})
@@ -192,8 +197,8 @@ def main_fitness(argv: list[str] | None = None) -> int:
     :func:`build_inspect_report` from this module; a module-level import
     would form an import cycle.
     """
-    parser = argparse.ArgumentParser(
-        prog=prog_name("catpart-fitness"),
+    parser = build_parser(
+        "catpart-fitness",
         description=(
             "Run the fitness protocol (ADR-0001) over the corpus manifest: "
             "classify every file through catpart-inspect, write the full "
@@ -231,7 +236,7 @@ def main_fitness(argv: list[str] | None = None) -> int:
             args.manifest, corpus_root=args.corpus_root, fitness_dir=args.fitness_dir
         )
     except FitnessError as exc:
-        print(f"catpart-fitness: error: {exc}", file=sys.stderr)
+        emit_error(parser.prog, str(exc), json_mode=False)
         return 1
     json.dump(row, sys.stdout, indent=2)
     sys.stdout.write("\n")
@@ -253,8 +258,8 @@ def main_export(argv: list[str] | None = None) -> int:
     error JSON line per failed file on stderr), and exit 1 if any file
     failed. Usage errors exit 2 via argparse.
     """
-    parser = argparse.ArgumentParser(
-        prog=prog_name("catpart-export"),
+    parser = build_parser(
+        "catpart-export",
         description=(
             "Export the CATStdCont nested store's decoded geometry of one "
             "or more CATIA V5 .CATPart/.CATProduct files as binary PLY, "
@@ -303,7 +308,6 @@ def main_export(argv: list[str] | None = None) -> int:
         ),
     )
     args = parser.parse_args(argv)
-
     if args.output is not None and len(args.files) > 1:
         parser.error("-o/--output cannot be used with multiple input files; use --output-dir")
     if args.output is not None and args.output_dir is not None:
@@ -333,26 +337,51 @@ def main_export(argv: list[str] | None = None) -> int:
         try:
             args.output_dir.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
-            json.dump(
-                {
-                    "error_class": "io-error",
-                    "detail": f"cannot create output directory {args.output_dir}: {exc}",
-                },
-                sys.stderr,
+            emit_error(
+                parser.prog,
+                f"cannot create output directory {args.output_dir}: {exc}",
+                error_class="io-error",
+                json_mode=True,
             )
-            sys.stderr.write("\n")
             return 1
 
     if len(pairs) == 1:
         src, dst = pairs[0]
+        if is_same_path(src, dst):
+            emit_error(
+                parser.prog,
+                f"{dst} is the input file",
+                error_class=ERROR_SAME_PATH,
+                json_mode=True,
+            )
+            return 1
+        try:
+            file_size = src.stat().st_size
+        except OSError as exc:
+            emit_error(
+                parser.prog,
+                str(exc),
+                error_class=ERROR_UNREADABLE,
+                json_mode=True,
+            )
+            return 1
+        if file_size == 0:
+            emit_error(
+                parser.prog,
+                f"empty file (0 bytes): {src}",
+                error_class="missing-geometry-store",
+                json_mode=True,
+            )
+            return 1
         try:
             summary = export_mesh(src, dst, fmt=resolved_fmt)
         except ExportError as exc:
-            json.dump(
-                {"error_class": exc.error_class, "detail": exc.detail},
-                sys.stderr,
+            emit_error(
+                parser.prog,
+                exc.detail,
+                error_class=exc.error_class,
+                json_mode=True,
             )
-            sys.stderr.write("\n")
             return 1
         json.dump(summary, sys.stdout, indent=2)
         sys.stdout.write("\n")
@@ -361,6 +390,36 @@ def main_export(argv: list[str] | None = None) -> int:
     results: list[dict] = []
     had_error = False
     for src, dst in pairs:
+        if is_same_path(src, dst):
+            json.dump(
+                {"path": str(src), "error_class": ERROR_SAME_PATH, "detail": f"{dst} is the input file"},
+                sys.stderr,
+            )
+            sys.stderr.write("\n")
+            had_error = True
+            continue
+        try:
+            file_size = src.stat().st_size
+        except OSError as exc:
+            json.dump(
+                {"path": str(src), "error_class": ERROR_UNREADABLE, "detail": str(exc)},
+                sys.stderr,
+            )
+            sys.stderr.write("\n")
+            had_error = True
+            continue
+        if file_size == 0:
+            json.dump(
+                {
+                    "path": str(src),
+                    "error_class": "missing-geometry-store",
+                    "detail": f"empty file (0 bytes): {src}",
+                },
+                sys.stderr,
+            )
+            sys.stderr.write("\n")
+            had_error = True
+            continue
         try:
             summary = export_mesh(src, dst, fmt=resolved_fmt)
         except ExportError as exc:
@@ -398,8 +457,8 @@ def main_rewrite(argv: list[str] | None = None) -> int:
     """
     from catpart.rewrite import RewriteError, rewrite_file
 
-    parser = argparse.ArgumentParser(
-        prog=prog_name("catpart-rewrite"),
+    parser = build_parser(
+        "catpart-rewrite",
         description=(
             "Round-trip writer v0: re-serialise the parsed header, "
             "container-name table records and trailer of a CATIA V5 "
@@ -417,8 +476,13 @@ def main_rewrite(argv: list[str] | None = None) -> int:
     try:
         summary = rewrite_file(args.file, args.output)
     except RewriteError as exc:
-        json.dump(exc.to_json(), sys.stderr)
-        sys.stderr.write("\n")
+        emit_error(
+            parser.prog,
+            exc.detail,
+            error_class=exc.error_class,
+            structure=exc.structure,
+            json_mode=True,
+        )
         return 1
     json.dump(summary, sys.stdout, indent=2)
     sys.stdout.write("\n")
