@@ -190,23 +190,110 @@ body { --accent: var(--link); }
 }
 .views-toolbar button:hover { border-color: var(--accent); }
 
+/* ---- Geometric Properties panel (client-side mesh metrics) ------- */
+.geometry-props {
+  margin-top: 8px;
+}
+.geom-dl {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.geom-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+}
+.geom-row dt {
+  color: var(--ink-dim);
+  margin: 0;
+  white-space: nowrap;
+}
+.geom-row dd {
+  margin: 0;
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  text-align: right;
+  white-space: nowrap;
+}
+.geom-unavailable,
+.geom-unavailable code {
+  color: var(--ink-dim);
+  font-style: italic;
+}
+.geom-unit-note {
+  margin: 10px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--card-edge);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.inspector-geometry .kv-row {
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: 12.5px;
+}
+.inspector-geometry .kv-key {
+  white-space: nowrap;
+}
+.inspector-geometry .kv-val {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
 /* ---- Bodies panel (w22): the visual components ------------------- */
 .bodies-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 .body-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
-  padding: 3px 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--card-edge);
   border-left: 2px solid var(--card-edge);
+  border-radius: 6px;
   background: var(--tint-soft);
   font-size: 12.5px;
 }
 .body-row.body-hidden { opacity: .55; }
-.body-row .body-name { flex: 1; font-family: var(--mono); }
+.body-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.body-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.body-row .body-name { font-family: var(--mono); font-weight: 600; }
+.body-tri-count {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.body-metrics {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  color: var(--ink-dim);
+  overflow-wrap: anywhere;
+}
 .body-toggle,
 .bodies-show-all {
   background: var(--bg-soft);
