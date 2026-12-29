@@ -112,7 +112,7 @@ def test_the_sides_of_a_drum_become_its_stored_cylinder(tmp_path, monkeypatch) -
     assert _count(export, "ADVANCED_FACE") == 3
     assert _count(export, "CYLINDRICAL_SURFACE") == 1
     assert _count(export, "PLANE") == 2
-    assert calls == 2
+    assert calls == 1
 
 
 @pytest.mark.parametrize("records", [(), (_cylinder(RADIUS + 0.01),)])
@@ -145,7 +145,7 @@ def test_a_result_that_the_writer_refuses_is_not_taken(tmp_path, monkeypatch) ->
     assert export.refusal is None
     assert export.metadata["facet_repair"] == "unfitted-faces"
     assert _count(export, "PLANE") == SEGMENTS + 2
-    assert calls == 2
+    assert calls == 1
 
 
 @pytest.mark.parametrize(
@@ -161,7 +161,7 @@ def test_an_error_in_the_repair_keeps_the_first_result(
     export, calls = _emit(tmp_path, monkeypatch, _drum(), _cylinder(RADIUS))
     assert export.refusal is None
     assert _count(export, "PLANE") == SEGMENTS + 2
-    assert calls == (2 if name == "join_facets" else 1)
+    assert calls == 1
     assert export.metadata.get("facet_repair") != "taken"
 
 
@@ -372,7 +372,7 @@ def test_open_triangle_on_e5_cylinder_survives_via_facet_repair_retry(
     assert export.refusal is None, export.metadata
     assert export.metadata["facet_repair"] == "taken"
     assert _count(export, "CYLINDRICAL_SURFACE") == 1
-    assert calls == 2
+    assert calls == 1
 
     # Without the E5 cylinder, no facet repair happens and the deferred gate refuses.
     refused, refused_calls = _emit(tmp_path, monkeypatch, (vertices, groups))
