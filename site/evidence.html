@@ -48,17 +48,19 @@
     in the repository.</p>
   </div>
 
-  <div class="ev-tabs" id="ev-tabs"></div>
-  <div class="ev-controls">
-    <div class="ev-search-wrap">
-      <input id="ev-search" type="search" placeholder="Search this table…" aria-label="Search this table" autocomplete="off">
-      <button type="button" class="ev-search-clear" id="ev-search-clear" hidden aria-label="Clear search">Clear</button>
+  <div class="ev-tabs" id="ev-tabs" role="tablist" aria-label="Evidence datasets"></div>
+  <div id="ev-panel" role="tabpanel">
+    <div class="ev-controls">
+      <div class="ev-search-wrap">
+        <input id="ev-search" type="search" placeholder="Search this table…" aria-label="Search this table" autocomplete="off">
+        <button type="button" class="ev-search-clear" id="ev-search-clear" hidden aria-label="Clear search">Clear</button>
+      </div>
+      <span class="ev-count" id="ev-count" role="status" aria-live="polite" aria-atomic="true"></span>
     </div>
-    <span class="ev-count" id="ev-count" role="status" aria-live="polite" aria-atomic="true"></span>
-  </div>
-  <p class="ev-note" id="ev-note"></p>
-  <div class="ev-table-wrap">
-    <table class="ev" id="ev-table"></table>
+    <p class="ev-note" id="ev-note"></p>
+    <div class="ev-table-wrap">
+      <table class="ev" id="ev-table"></table>
+    </div>
   </div>
 </main>
 
@@ -74,6 +76,7 @@
   var tables = [];
   var cache = new Map();
   var tabs = document.getElementById("ev-tabs");
+  var panelEl = document.getElementById("ev-panel");
   var search = document.getElementById("ev-search");
   var clearBtn = document.getElementById("ev-search-clear");
   var countEl = document.getElementById("ev-count");
@@ -185,6 +188,31 @@
     select(+b.getAttribute("data-i"), true);
   });
 
+  tabs.addEventListener("keydown", function (e) {
+    var tabButtons = tabs.querySelectorAll('button[role="tab"]');
+    if (!tabButtons.length) return;
+    var b = e.target.closest('button[role="tab"]');
+    if (!b) return;
+    var idx = +b.getAttribute("data-i");
+    var next = -1;
+    if (e.key === "ArrowRight") {
+      next = (idx + 1) % tabButtons.length;
+    } else if (e.key === "ArrowLeft") {
+      next = (idx - 1 + tabButtons.length) % tabButtons.length;
+    } else if (e.key === "Home") {
+      next = 0;
+    } else if (e.key === "End") {
+      next = tabButtons.length - 1;
+    } else {
+      return;
+    }
+    e.preventDefault();
+    if (next !== current) {
+      select(next, true);
+    }
+    if (tabButtons[next]) tabButtons[next].focus();
+  });
+
   countEl.addEventListener("click", function (e) {
     var btn = e.target.closest("button[data-retry]");
     if (!btn) return;
@@ -213,11 +241,15 @@
     clearTimeout(searchTimer);
     searchTimer = 0;
     current = i; sortCol = -1; sortDir = 1;
-    tabs.querySelectorAll("button").forEach(function (b, k) {
+    tabs.querySelectorAll('button[role="tab"]').forEach(function (b, k) {
       var active = k === i;
       b.classList.toggle("active", active);
-      b.setAttribute("aria-pressed", active ? "true" : "false");
+      b.setAttribute("aria-selected", active ? "true" : "false");
+      b.setAttribute("tabindex", active ? "0" : "-1");
     });
+    if (panelEl) {
+      panelEl.setAttribute("aria-labelledby", "ev-tab-" + i);
+    }
     var t = tables[i];
     if (updateHash && t && t.id) {
       var targetHash = "#" + encodeURIComponent(t.id);
@@ -432,7 +464,8 @@
       .then(function (manifest) {
         tables = manifest.tables || [];
         tabs.innerHTML = tables.map(function (t, i) {
-          return '<button type="button" data-i="' + i + '" aria-pressed="false">' + escHtml(t.title) + "</button>";
+          return '<button type="button" role="tab" id="ev-tab-' + i + '" data-i="' + i +
+            '" aria-controls="ev-panel" aria-selected="false" tabindex="-1">' + escHtml(t.title) + "</button>";
         }).join("");
         if (tables.length > 0) {
           var initialIdx = findTableIndexByHash(window.location.hash);
