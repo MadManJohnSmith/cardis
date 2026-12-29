@@ -38,3 +38,7 @@ git config core.hooksPath scripts/hooks
 - **Site chrome**: runs `python3 scripts/site_chrome.py --check` when touching `site/*.html`, `site/*/*.html`, `site/sitemap.xml`, `site/robots.txt`, or `scripts/site_chrome.py`.
 - **Evidence data**: runs `python3 scripts/build_evidence_data.py --check` when touching `docs/evidence/data/*.csv`, `site/evidence-data/*`, or `scripts/build_evidence_data.py`.
 
+## Test weakening guard
+
+- Run the static check locally against `main` (or `HEAD^1`) before opening a PR: `python scripts/agents/check_test_weakening.py --base main --head HEAD`.
+- Add `--collect` to also compare collected `pytest`, `cargo`, and `node --test` counts in detached worktrees (matching `.github/workflows/test-guard.yml`): `python scripts/agents/check_test_weakening.py --base main --head HEAD --collect`.
