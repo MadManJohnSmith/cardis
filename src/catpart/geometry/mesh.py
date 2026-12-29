@@ -17,6 +17,7 @@ from __future__ import annotations
 import dataclasses
 import math
 from collections import Counter
+from collections.abc import Sequence
 
 
 @dataclasses.dataclass(frozen=True)
@@ -197,3 +198,67 @@ def bounding_box(
         [min(xs), min(ys), min(zs)],
         [max(xs), max(ys), max(zs)],
     )
+
+
+class DisjointSet:
+    """Union-find with union-by-rank and path halving."""
+
+    __slots__ = ("_parent", "_rank")
+
+    def __init__(self, size: int) -> None:
+        self._parent = list(range(size))
+        self._rank = [0] * size
+
+    def find(self, item: int) -> int:
+        parent = self._parent
+        while parent[item] != item:
+            parent[item] = parent[parent[item]]
+            item = parent[item]
+        return item
+
+    def union(self, left: int, right: int) -> None:
+        left_root = self.find(left)
+        right_root = self.find(right)
+        if left_root == right_root:
+            return
+        if self._rank[left_root] < self._rank[right_root]:
+            left_root, right_root = right_root, left_root
+        self._parent[right_root] = left_root
+        if self._rank[left_root] == self._rank[right_root]:
+            self._rank[left_root] += 1
+
+
+def signed_volume(
+    vertices: Sequence[Sequence[float]],
+    triangles: Sequence[tuple[int, int, int]],
+    *,
+    precise: bool = False,
+) -> float:
+    """Signed tetrahedron volume of a triangle mesh (mm³).
+
+    With ``precise=False`` (default), accumulates in plain float and divides
+    by ``6.0`` once at the end.  With ``precise=True``, uses :func:`math.fsum`
+    with per-triangle ``/ 6.0``.
+    """
+    if precise:
+        return math.fsum(
+            (
+                vertices[a][0]
+                * (vertices[b][1] * vertices[c][2] - vertices[b][2] * vertices[c][1])
+                + vertices[a][1]
+                * (vertices[b][2] * vertices[c][0] - vertices[b][0] * vertices[c][2])
+                + vertices[a][2]
+                * (vertices[b][0] * vertices[c][1] - vertices[b][1] * vertices[c][0])
+            )
+            / 6.0
+            for a, b, c in triangles
+        )
+    total = 0.0
+    for a, b, c in triangles:
+        pa, pb, pc = vertices[a], vertices[b], vertices[c]
+        total += (
+            pa[0] * (pb[1] * pc[2] - pb[2] * pc[1])
+            + pa[1] * (pb[2] * pc[0] - pb[0] * pc[2])
+            + pa[2] * (pb[0] * pc[1] - pb[1] * pc[0])
+        )
+    return total / 6.0
