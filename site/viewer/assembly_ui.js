@@ -494,7 +494,11 @@ export function renderTransformTableHtml(transform, status, options = {}) {
       <div class="inspector-notice bad">
         <div class="notice-title"><strong>${escapeHtml(t("assembly.notice.undecodableTitle"))}</strong></div>
         <p>${escapeHtml(t("assembly.notice.undecodableBody"))}</p>
-        ${detail ? `<p class="notice-detail dim">${escapeHtml(detail)}</p>` : ""}
+        <details class="tech-details">
+          <summary>${escapeHtml(t("common.technicalDetails"))}</summary>
+          <p class="dim">${escapeHtml(t("assembly.notice.undecodableTech"))}</p>
+          ${detail ? `<p class="notice-detail dim">${escapeHtml(detail)}</p>` : ""}
+        </details>
       </div>
     `;
   }
@@ -504,7 +508,7 @@ export function renderTransformTableHtml(transform, status, options = {}) {
       <div class="inspector-notice warn">
         <div class="notice-title"><strong>${escapeHtml(t("assembly.notice.unresolvedTitle"))}</strong></div>
         <p>${escapeHtml(t("assembly.notice.unresolvedBody"))}</p>
-        ${detail ? `<p class="notice-detail dim">${escapeHtml(detail)}</p>` : ""}
+        ${detail ? `<details class="tech-details"><summary>${escapeHtml(t("common.technicalDetails"))}</summary><p class="notice-detail dim">${escapeHtml(detail)}</p></details>` : ""}
       </div>
     `;
   }
@@ -515,6 +519,10 @@ export function renderTransformTableHtml(transform, status, options = {}) {
       <div class="inspector-notice info">
         <div class="notice-title"><strong>${escapeHtml(t("assembly.notice.identityTitle"))}</strong></div>
         <p>${escapeHtml(t("assembly.notice.identityBody"))}</p>
+        <details class="tech-details">
+          <summary>${escapeHtml(t("common.technicalDetails"))}</summary>
+          <p class="dim">${escapeHtml(t("assembly.notice.identityTechPrefix"))}<code>_Position</code>${escapeHtml(t("assembly.notice.identityTechSuffix"))}</p>
+        </details>
       </div>
       <table class="transform-table" aria-label="${escapeHtml(t("assembly.inspector.identityTableAria"))}">
         <caption class="sr">${escapeHtml(t("assembly.inspector.identityCaption"))}</caption>
@@ -1885,6 +1893,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   section.appendChild(secTitle);
 
   let resolvedTransform = null;
+  const techNotes = [];
 
   // Notice / Transform Table
   if (normStatus === STATUS_UNDECODABLE) {
@@ -1901,11 +1910,9 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     desc.textContent = t("assembly.notice.undecodableBody", null, d);
     notice.appendChild(desc);
 
+    techNotes.push({ className: "dim", text: "Transform unresolvable from binary records. Anti-masking invariant strictly enforced." });
     if (detail) {
-      const dt = d.createElement("p");
-      dt.className = "notice-detail dim";
-      dt.textContent = detail;
-      notice.appendChild(dt);
+      techNotes.push({ className: "notice-detail dim", text: detail });
     }
     section.appendChild(notice);
   } else if (normStatus === STATUS_UNRESOLVED) {
@@ -1923,10 +1930,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     notice.appendChild(desc);
 
     if (detail) {
-      const dt = d.createElement("p");
-      dt.className = "notice-detail dim";
-      dt.textContent = detail;
-      notice.appendChild(dt);
+      techNotes.push({ className: "notice-detail dim", text: detail });
     }
     section.appendChild(notice);
   } else if (normStatus === STATUS_IDENTITY) {
@@ -1942,6 +1946,8 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     const desc = d.createElement("p");
     desc.textContent = t("assembly.notice.identityBody", null, d);
     notice.appendChild(desc);
+
+    techNotes.push({ className: "dim", text: "No _Position transform declared in CATProduct pool. Placed at canonical identity origin." });
     section.appendChild(notice);
 
     resolvedTransform = [0, 0, 0, 1, 0, 0, 0];
@@ -1956,7 +1962,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
 
   content.appendChild(section);
 
-  // Collapsible Technical details (Pairing Rule, Classification, Object Tag, Quaternion)
+  // Collapsible Technical details (Pairing Rule, Classification, Object Tag, Quaternion, diagnostics)
   const techDetails = d.createElement("details");
   techDetails.className = "tech-details";
   const techSummary = d.createElement("summary");
@@ -1965,6 +1971,12 @@ export function createInspectorElement(instance, options = {}, doc = null) {
 
   const techBody = d.createElement("div");
   techBody.className = "tech-details-body";
+  for (const note of techNotes) {
+    const p = d.createElement("p");
+    p.className = note.className;
+    p.textContent = note.text;
+    techBody.appendChild(p);
+  }
   const techKv = d.createElement("div");
   techKv.className = "inspector-kv";
   appendKvRow(techKv, "Pairing Rule", rule, true);

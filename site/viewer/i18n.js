@@ -17,6 +17,10 @@ const STRINGS = {
     "status.failedProduct": "Failed to load product {name}",
     "status.decodingProduct": "decoding product {name}…",
     "status.decodingAssemblyParts": "decoding {count} assembly parts…",
+    "status.decodingAssemblyProgress": "Decoding assembly {name}: {completed}/{total} parts ({percent}%)…",
+    "status.readingUploadedFiles": "Reading uploaded files…",
+    "status.unpackingArchive": "Unpacking {archive}: {completed}/{total} entries…",
+    "status.unpackingEntries": "Unpacking: {completed}/{total} entries…",
     "status.decodingFile": "decoding {name} ({size} B)…",
     "status.loadingS42Preview": "Loading S42 mesh preview: {completed}/{total} parts ({percent}%)…",
     "status.preparingS42": "Preparing the S42 mesh view: 0/{total} parts…",
@@ -50,6 +54,11 @@ const STRINGS = {
     "handoff.expired": "The file dropped on the home page expired before it could open. Drop the file here again.",
     "handoff.blocked": "Browser storage blocked passing the file from the home page. Drop the file here directly.",
     "handoff.empty": "No pending file was found from the home page. Drop the file here again.",
+    "ingest.moreSuffix": "(+{count} more)",
+    "ingest.zipSkipped.one": "Skipped 1 entry in {archive} (unsupported compression): {entries}.",
+    "ingest.zipSkipped.many": "Skipped {count} entries in {archive} (unsupported compression): {entries}.",
+    "ingest.extraCatpart.one": "Opened {first}; skipped 1 extra .CATPart file without a .CATProduct: {extras}. Drop a .CATProduct with its parts or choose a single .CATPart.",
+    "ingest.extraCatpart.many": "Opened {first}; skipped {count} extra .CATPart files without a .CATProduct: {extras}. Drop a .CATProduct with its parts or choose a single .CATPart.",
 
     // Next-step hints by error class
     "nextStep.notCatia": "This does not look like a CATIA V5 file. Check that it is a .CATPart or .CATProduct saved by CATIA V5, not V4 or 3DEXPERIENCE.",
@@ -155,6 +164,8 @@ const STRINGS = {
     "gate.max": "(max {max})",
     "gate.boundingBox": "bounding box",
     "gate.warnings": "warnings",
+    "gate.specNotePrefix": "Gate: spec §3.4 (",
+    "gate.specNoteSuffix": " mirror)",
     "gate.noExport": "No mesh available — the file could not be decoded.",
     "quality.partial": "Partial mesh · {count} skipped",
     "quality.partialTitle": "Some geometry records could not be decoded cleanly and were skipped.",
@@ -275,10 +286,13 @@ const STRINGS = {
 
     "assembly.notice.undecodableTitle": "Placement unavailable",
     "assembly.notice.undecodableBody": "The position of this part could not be read from the file. It is hidden from the 3D view rather than placed at the origin.",
+    "assembly.notice.undecodableTech": "Transform unresolvable from binary records. Anti-masking invariant strictly enforced.",
     "assembly.notice.unresolvedTitle": "Missing part file",
     "assembly.notice.unresolvedBody": "The .CATPart file for this component was not included. It remains listed in the assembly tree, but its 3D shape is not available.",
     "assembly.notice.identityTitle": "Placed at origin",
     "assembly.notice.identityBody": "No separate position was stored for this part, so it is placed at the assembly origin (0, 0, 0).",
+    "assembly.notice.identityTechPrefix": "No ",
+    "assembly.notice.identityTechSuffix": " transform declared in CATProduct pool. Placed at canonical identity origin.",
   },
 
   es: {
@@ -293,6 +307,10 @@ const STRINGS = {
     "status.failedProduct": "No se pudo cargar el producto {name}",
     "status.decodingProduct": "decodificando el producto {name}…",
     "status.decodingAssemblyParts": "decodificando {count} piezas del ensamble…",
+    "status.decodingAssemblyProgress": "Decodificando el ensamble {name}: {completed}/{total} piezas ({percent}%)…",
+    "status.readingUploadedFiles": "Leyendo los archivos…",
+    "status.unpackingArchive": "Descomprimiendo {archive}: {completed}/{total} entradas…",
+    "status.unpackingEntries": "Descomprimiendo: {completed}/{total} entradas…",
     "status.decodingFile": "decodificando {name} ({size} B)…",
     "status.loadingS42Preview": "Cargando la vista previa del S42: {completed}/{total} piezas ({percent}%)…",
     "status.preparingS42": "Preparando la vista del S42: 0/{total} piezas…",
@@ -326,6 +344,11 @@ const STRINGS = {
     "handoff.expired": "El archivo soltado en la página de inicio caducó antes de abrirse. Vuelve a soltarlo aquí.",
     "handoff.blocked": "El almacenamiento del navegador impidió pasar el archivo desde la página de inicio. Suéltalo aquí directamente.",
     "handoff.empty": "No se encontró ningún archivo pendiente desde la página de inicio. Vuelve a soltarlo aquí.",
+    "ingest.moreSuffix": "(+{count} más)",
+    "ingest.zipSkipped.one": "Se omitió 1 entrada en {archive} (compresión no compatible): {entries}.",
+    "ingest.zipSkipped.many": "Se omitieron {count} entradas en {archive} (compresión no compatible): {entries}.",
+    "ingest.extraCatpart.one": "Se abrió {first}; se omitió 1 archivo .CATPart adicional sin un .CATProduct: {extras}. Suelta un .CATProduct con sus piezas o elige un solo .CATPart.",
+    "ingest.extraCatpart.many": "Se abrió {first}; se omitieron {count} archivos .CATPart adicionales sin un .CATProduct: {extras}. Suelta un .CATProduct con sus piezas o elige un solo .CATPart.",
 
     // Next-step hints by error class
     "nextStep.notCatia": "No parece un archivo CATIA V5. Revisa que sea un .CATPart o .CATProduct guardado con CATIA V5, no con V4 ni 3DEXPERIENCE.",
@@ -431,6 +454,8 @@ const STRINGS = {
     "gate.max": "(máx. {max})",
     "gate.boundingBox": "caja envolvente",
     "gate.warnings": "advertencias",
+    "gate.specNotePrefix": "Criterio: spec §3.4 (réplica de ",
+    "gate.specNoteSuffix": ")",
     "gate.noExport": "Sin malla disponible: no se pudo decodificar el archivo.",
     "quality.partial": "Malla parcial · {count} omitidos",
     "quality.partialTitle": "Algunos registros de geometría no se pudieron decodificar con limpieza y se omitieron.",
@@ -551,10 +576,13 @@ const STRINGS = {
 
     "assembly.notice.undecodableTitle": "Posición no disponible",
     "assembly.notice.undecodableBody": "No se pudo leer la posición de esta pieza en el archivo. Se oculta de la vista 3D en lugar de colocarla en el origen.",
+    "assembly.notice.undecodableTech": "No se puede resolver la transformación desde los registros binarios. No se oculta ni se sustituye por la identidad.",
     "assembly.notice.unresolvedTitle": "Falta el archivo de la pieza",
     "assembly.notice.unresolvedBody": "No se incluyó el archivo .CATPart de este componente. Sigue listado en el árbol del ensamble, pero su forma 3D no está disponible.",
     "assembly.notice.identityTitle": "Colocada en el origen",
     "assembly.notice.identityBody": "No se guardó una posición separada para esta pieza, así que se coloca en el origen del ensamble (0, 0, 0).",
+    "assembly.notice.identityTechPrefix": "El CATProduct no declara una transformación ",
+    "assembly.notice.identityTechSuffix": ". Se coloca en el origen identidad.",
   },
 };
 

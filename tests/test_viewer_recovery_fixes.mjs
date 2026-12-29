@@ -67,6 +67,14 @@ registerHooks({
               containers: [],
             };
           }
+          export function decode_part(bytes) {
+            return {
+              export: decode_export(bytes),
+              exportError: null,
+              inspect: decode_inspect(bytes),
+              inspectError: null,
+            };
+          }
           export function decode_product_structure(bytes) {
             h.decodeProductCalls += 1;
             return { schema_version: 1, instances: [] };
