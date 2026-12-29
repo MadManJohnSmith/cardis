@@ -41,7 +41,7 @@ import {
   STATUS_UNDECODABLE,
   buildBufferGeometry,
 } from "./assembly_scene.js";
-import { AssemblyUI } from "./assembly_ui.js";
+import { AssemblyUI, normalizeFlatAssemblyDocument } from "./assembly_ui.js";
 import {
   PARALLEL_TOLERANCE_DEG,
   computeDistance,
@@ -56,6 +56,25 @@ import {
 } from "./measure.js";
 import { collectExportScene } from "./export.js";
 import { createExportDialog } from "./export_dialog.js";
+import {
+  loadShortcutMode,
+  resolveShortcutAction,
+  saveShortcutMode,
+} from "./shortcuts.js";
+import {
+  SNAPSHOT_PRESETS,
+  applyAspectLock,
+  clampCreaseAngle,
+  clampSnapshotDimensions,
+  computePreviewDimensions,
+  formatSnapshotCaption,
+  loadDisplaySettings,
+  resolveBackgroundColor,
+  resolveLightingPreset,
+  resolveThemeName,
+  sanitizeHexColor,
+  saveDisplaySettings,
+} from "./display_snapshot.js";
 import {
   computeComponentMetrics,
   computeGeometryMetrics,
@@ -138,7 +157,7 @@ const els = {
 // draw: say so on the page instead of staying at "loading the decoder…".
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas: els.canvas, antialias: true });
+  renderer = new THREE.WebGLRenderer({ canvas: els.canvas, antialias: true, alpha: true });
 } catch (err) {
   els.status.textContent = "This browser cannot draw 3D: WebGL is turned off or not available.";
   els.errorPanel.hidden = false;
@@ -148,19 +167,45 @@ try {
   if (next) next.textContent = "Turn on hardware acceleration in the browser's settings, or open this page in another browser.";
   throw err;
 }
-renderer.setClearColor(0x111214); // Portal near-black, as the site's code panels
+function safeLocalStorage() {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+function getActiveThemeName() {
+  const attr =
+    document.documentElement && typeof document.documentElement.getAttribute === "function"
+      ? document.documentElement.getAttribute("data-theme")
+      : null;
+  const prefersLight =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    !!window.matchMedia("(prefers-color-scheme: light)").matches;
+  return resolveThemeName(attr, prefersLight);
+}
+let displaySettings = loadDisplaySettings(safeLocalStorage());
+let resolvedBackground = resolveBackgroundColor(
+  displaySettings.backgroundPreset,
+  displaySettings.customBackground,
+  getActiveThemeName(),
+);
+renderer.setClearColor(resolvedBackground, 1);
 const scene = new THREE.Scene();
 const perspCamera = new THREE.PerspectiveCamera(50, 1, 0.01, 1e7);
 const orthoCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, -100, 100);
 let camera = perspCamera;
 let projectionMode = "perspective";
-scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x202a3c, 1.5));
+const initialLighting = resolveLightingPreset(displaySettings.lightingPreset);
+const hemiLight = new THREE.HemisphereLight(0xcfe6ff, 0x202a3c, initialLighting.hemiIntensity);
+scene.add(hemiLight);
 // The key light rides the active camera (CATIA's view-relative lamp): the
 // visible side stays lit and orbiting never turns a face black. Both
 // cameras join the scene so the light's target updates its matrices.
 scene.add(perspCamera);
 scene.add(orthoCamera);
-const key = new THREE.DirectionalLight(0xffffff, 1.8);
+const key = new THREE.DirectionalLight(0xffffff, initialLighting.keyIntensity);
 key.position.set(1, 2, 1.5);
 camera.add(key);
 camera.add(key.target);
@@ -235,11 +280,12 @@ function renderFrame() {
 /* Coalesced on-demand render scheduler: at most one rAF pending at a time. */
 let renderRafId = 0;
 let contextLost = false;
+let isCapturingSnapshot = false;
 function requestRender() {
-  if (contextLost || renderRafId) return;
+  if (contextLost || renderRafId || isCapturingSnapshot) return;
   renderRafId = requestAnimationFrame(() => {
     renderRafId = 0;
-    if (contextLost) return;
+    if (contextLost || isCapturingSnapshot) return;
     renderFrame();
   });
 }
@@ -251,8 +297,14 @@ function cancelPendingRender() {
 }
 
 // The pose-based orbit controller (site/viewer/cadviews.js): drag orbit,
-// screen-space pan, wheel/pinch dolly, ortho sync, and the 7 CAD-view presets.
-const orbit = createCadOrbit(camera, els.canvas, { onChange: requestRender });
+// screen-space pan, wheel/pinch dolly, keyboard orbit/zoom, ortho sync,
+// and the 7 CAD-view presets.
+const orbit = createCadOrbit(camera, els.canvas, {
+  onChange: () => {
+    requestRender();
+    publishState();
+  },
+});
 
 function setProjection(mode) {
   const nextMode = mode === "orthographic" ? "orthographic" : "perspective";
@@ -313,7 +365,10 @@ function isStaleLoad(epoch) {
 const assemblyScene = new AssemblyScene(scene, {
   defaultMaterial: null,
   applyRootBasis: true,
+  edgeThresholdAngle: displaySettings.creaseAngleDeg,
+  onEdgesUpdated: requestRender,
 });
+assemblyScene.setEdgeColor(displaySettings.edgeColor);
 
 let activeCatalog = null;
 
@@ -475,6 +530,10 @@ function clearScene() {
   if (els.sectionTools) els.sectionTools.hidden = true;
   renderer.clippingPlanes = [];
   if (typeof clearShareMsg === "function") clearShareMsg();
+  const searchEl = document.getElementById("assembly-search");
+  if (searchEl) searchEl.value = "";
+  const searchCountEl = document.getElementById("assembly-search-count");
+  if (searchCountEl) searchCountEl.textContent = "";
   if (typeof clearMeasure === "function") clearMeasure();
   shareSource = null;
   requestRender();
@@ -674,11 +733,11 @@ function buildMesh(vertices, triangles, triColors = null) {
   // the overlay disposes with the file's scene (clearScene). Hidden
   // while a Bodies component is toggled off (the overlay has no
   // per-component ranges; it comes back at full visibility).
-  const edgesGeometry = new THREE.EdgesGeometry(geometry, CREASE_ANGLE_DEG);
+  const edgesGeometry = new THREE.EdgesGeometry(geometry, displaySettings.creaseAngleDeg);
   edgesObject = new THREE.LineSegments(
     edgesGeometry,
     new THREE.LineBasicMaterial({
-      color: 0x1c1d20,
+      color: displaySettings.edgeColor,
       transparent: true,
       opacity: 0.85,
     }),
@@ -1352,7 +1411,7 @@ function renderMeta(doc) {
   const containers = (doc.containers || [])
     .map(
       (c) =>
-        `<tr><td>${esc(c.name)}</td><td>${esc(c.parent_name)}</td><td>${c.index}</td></tr>`,
+        `<tr><th scope="row">${esc(c.name)}</th><td>${esc(c.parent_name)}</td><td>${c.index}</td></tr>`,
     )
     .join("");
   const trailer = doc.trailer
@@ -1372,7 +1431,7 @@ function renderMeta(doc) {
         <div class="kv"><span>magic</span><code>${esc(doc.magic)}</code></div>
         <div class="kv"><span>trailer</span><code>${esc(trailer)}</code></div>
         <div class="kv"><span>containers (${(doc.containers || []).length})</span></div>
-        ${containers ? `<table class="ctable"><tr><th>name</th><th>parent</th><th>idx</th></tr>${containers}</table>` : "—"}
+        ${containers ? `<table class="ctable"><caption class="sr">Container metadata</caption><thead><tr><th scope="col">name</th><th scope="col">parent</th><th scope="col">idx</th></tr></thead><tbody>${containers}</tbody></table>` : "—"}
       </div>
     </details>
   `;
@@ -1448,7 +1507,9 @@ const viewerState = {
   evenShading: false, // flat shading: every fragment shades front-facing
   shading: "smooth", // "smooth" | "flat" (the material state)
   materialPreset: "native", // "native" | "cad-gray"
-  creaseAngleDeg: CREASE_ANGLE_DEG,
+  creaseAngleDeg: displaySettings.creaseAngleDeg,
+  displaySettings: { ...displaySettings },
+  resolvedBackground,
   view: null, // the CAD-view pose readout (cadviews.js)
   bodies: null, // the visual components (never decoded body boundaries)
   geometryMetrics: null, // client-side Part Mode geometric properties
@@ -1465,7 +1526,9 @@ function publishState() {
   viewerState.evenShading = showEvenShading;
   viewerState.shading = showEvenShading ? "flat" : "smooth";
   viewerState.materialPreset = materialPreset;
-  viewerState.creaseAngleDeg = CREASE_ANGLE_DEG;
+  viewerState.creaseAngleDeg = displaySettings.creaseAngleDeg;
+  viewerState.displaySettings = { ...displaySettings };
+  viewerState.resolvedBackground = resolvedBackground;
   viewerState.view = orbit.readout();
   window.viewer = viewerState;
 }
@@ -1760,6 +1823,7 @@ async function loadFlatAssemblyFromQuery() {
   const catalog = { resolvePart: (name) => entries.get(name) || null };
 
   resetBeforeDecode("assembly", manifest.title || "flat assembly");
+  if (els.explodedToolbar) els.explodedToolbar.hidden = true;
   setStatus(`decoding ${manifest.instances.length} assembly parts…`);
   if (captureMode) {
     assemblyScene.setEdges(false);
@@ -1802,6 +1866,11 @@ async function loadFlatAssemblyFromQuery() {
       `${counts.uniqueGeometries}/${manifest.instances.length} meshes, ` +
       `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable`,
     );
+  }
+  const assemblyDoc = normalizeFlatAssemblyDocument(manifest);
+  if (assemblyDoc) {
+    assemblyUI.setAssembly(assemblyDoc, catalog);
+    assemblyUI.setProductList([]);
   }
   frameAndSnapshotAssembly({
     document: manifest,
@@ -2694,11 +2763,22 @@ window.addEventListener("hashchange", async () => {
 resize();
 publishState();
 
-// On small screens the technical side panels start folded, so the canvas
-// and its controls come first; each opens with a tap.
-if (window.matchMedia && window.matchMedia("(max-width: 900px)").matches) {
-  document.querySelectorAll("details.fold").forEach((d) => d.removeAttribute("open"));
-}
+// Foldable side panels: wire disclosure buttons and start folded on small screens.
+const startFolded = Boolean(window.matchMedia && window.matchMedia("(max-width: 900px)").matches);
+document.querySelectorAll(".fold-toggle").forEach((btn) => {
+  const bodyId = btn.getAttribute("aria-controls");
+  const body = bodyId ? document.getElementById(bodyId) : null;
+  if (!body) return;
+  if (startFolded) {
+    btn.setAttribute("aria-expanded", "false");
+    body.hidden = true;
+  }
+  btn.addEventListener("click", () => {
+    const expanded = btn.getAttribute("aria-expanded") === "true";
+    btn.setAttribute("aria-expanded", String(!expanded));
+    body.hidden = expanded;
+  });
+});
 
 /* ---- Viewer tools (2026-12-21): find a part, tap to pick, section cut,
    save image, full screen, keyboard. Each is camera, clipping or DOM work
@@ -2716,12 +2796,18 @@ function filterTree() {
     li.hidden = !hit;
     if (hit) shown += 1;
   });
-  searchCount.textContent = q ? `${shown} of ${items.length}` : "";
+  if (searchCount) {
+    searchCount.textContent = q
+      ? `${shown} of ${items.length}`
+      : items.length > 0
+      ? `${items.length} part${items.length === 1 ? "" : "s"}`
+      : "";
+  }
 }
 if (searchInput) {
   searchInput.addEventListener("input", filterTree);
-  // A new tree (another product or file) re-applies the current filter.
-  new MutationObserver(() => { if (searchInput.value) filterTree(); })
+  // A new tree (another product or file) re-applies the current filter and part count.
+  new MutationObserver(() => { filterTree(); })
     .observe(els.assemblyTreeContainer, { childList: true });
 }
 
@@ -2801,13 +2887,453 @@ if (sectionBtn) {
   sectionSlider.addEventListener("input", applySection);
 }
 
-// Save what the canvas shows as a PNG (rendered again first, so the
-// picture is the current frame).
+// Display popover: background presets & theme sync, lighting presets,
+// edge color, and 0-90 degree crease angle threshold.
+const displayToggle = document.getElementById("display-toggle");
+const displayPopover = document.getElementById("display-popover");
+const displayBgColorInput = document.getElementById("display-bg-color");
+const displayEdgeColorInput = document.getElementById("display-edge-color");
+const displayEdgeAngleInput = document.getElementById("display-edge-angle");
+const displayEdgeAngleValue = document.getElementById("display-edge-angle-value");
+let edgeRebuildTimerId = null;
+
+function applyBackground() {
+  resolvedBackground = resolveBackgroundColor(
+    displaySettings.backgroundPreset,
+    displaySettings.customBackground,
+    getActiveThemeName(),
+  );
+  renderer.setClearColor(resolvedBackground, 1);
+  if (typeof renderer.setClearAlpha === "function") {
+    renderer.setClearAlpha(1);
+  }
+  publishState();
+  requestRender();
+}
+
+function applyLighting() {
+  const light = resolveLightingPreset(displaySettings.lightingPreset);
+  hemiLight.intensity = light.hemiIntensity;
+  key.intensity = light.keyIntensity;
+  publishState();
+  requestRender();
+}
+
+function applyEdgeColor() {
+  if (edgesObject && edgesObject.material && edgesObject.material.color) {
+    edgesObject.material.color.set(displaySettings.edgeColor);
+  }
+  assemblyScene.setEdgeColor(displaySettings.edgeColor);
+  publishState();
+  requestRender();
+}
+
+function rebuildPartEdges(angleDeg) {
+  if (!meshObject || !edgesObject) return;
+  const meshes = meshObject.children.filter((c) => c.isMesh && c.geometry);
+  if (meshes.length === 0) return;
+
+  let sourceGeom = null;
+  let tempGeom = null;
+  if (meshes.length === 1) {
+    sourceGeom = meshes[0].geometry;
+  } else {
+    const posAttr = meshes[0].geometry.getAttribute("position");
+    if (!posAttr) return;
+    let totalIndices = 0;
+    for (const m of meshes) {
+      const idx = m.geometry.getIndex();
+      if (idx) totalIndices += idx.count;
+    }
+    const merged = new Uint32Array(totalIndices);
+    let offset = 0;
+    for (const m of meshes) {
+      const idx = m.geometry.getIndex();
+      if (!idx) continue;
+      merged.set(idx.array, offset);
+      offset += idx.count;
+    }
+    tempGeom = new THREE.BufferGeometry();
+    tempGeom.setAttribute("position", posAttr);
+    tempGeom.setIndex(new THREE.BufferAttribute(merged, 1));
+    sourceGeom = tempGeom;
+  }
+
+  const nextEdges = new THREE.EdgesGeometry(sourceGeom, angleDeg);
+  if (tempGeom) tempGeom.dispose();
+  if (edgesObject.geometry) edgesObject.geometry.dispose();
+  edgesObject.geometry = nextEdges;
+  if (viewerState.render) {
+    viewerState.render = {
+      ...viewerState.render,
+      creaseEdgeCount: nextEdges.getAttribute("position").count / 2,
+    };
+  }
+  publishState();
+  requestRender();
+}
+
+function scheduleEdgeAngleRebuild(angleDeg) {
+  if (edgeRebuildTimerId !== null) {
+    clearTimeout(edgeRebuildTimerId);
+  }
+  edgeRebuildTimerId = setTimeout(() => {
+    edgeRebuildTimerId = null;
+    rebuildPartEdges(angleDeg);
+    assemblyScene.setEdgeAngle(angleDeg);
+    publishState();
+    requestRender();
+    if (snapshotDialog && snapshotDialog.open) {
+      updateSnapshotPreview();
+    }
+  }, 120);
+}
+
+function syncDisplayControls() {
+  if (typeof document.querySelectorAll === "function") {
+    document.querySelectorAll("[data-bg-preset]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.bgPreset === displaySettings.backgroundPreset));
+    });
+    document.querySelectorAll("[data-snap-bg]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.snapBg === displaySettings.backgroundPreset));
+    });
+    document.querySelectorAll("[data-light-preset]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.lightPreset === displaySettings.lightingPreset));
+    });
+  }
+  if (displayBgColorInput) {
+    displayBgColorInput.value = displaySettings.customBackground;
+    const pill = displayBgColorInput.closest ? displayBgColorInput.closest(".display-color-pill") : null;
+    if (pill) pill.classList.toggle("active", displaySettings.backgroundPreset === "custom");
+  }
+  if (displayEdgeColorInput) {
+    displayEdgeColorInput.value = displaySettings.edgeColor;
+  }
+  if (displayEdgeAngleInput) {
+    displayEdgeAngleInput.value = String(displaySettings.creaseAngleDeg);
+  }
+  if (displayEdgeAngleValue) {
+    displayEdgeAngleValue.textContent = `${displaySettings.creaseAngleDeg}°`;
+  }
+}
+
+function setBackgroundPreset(preset, customHex = null) {
+  displaySettings = {
+    ...displaySettings,
+    backgroundPreset: preset,
+    customBackground: customHex ? sanitizeHexColor(customHex, displaySettings.customBackground) : displaySettings.customBackground,
+  };
+  saveDisplaySettings(safeLocalStorage(), displaySettings);
+  syncDisplayControls();
+  applyBackground();
+  if (snapshotDialog && snapshotDialog.open) {
+    updateSnapshotPreview();
+  }
+}
+
+function closeDisplayPopover() {
+  if (!displayPopover || displayPopover.hidden) return;
+  displayPopover.hidden = true;
+  if (displayToggle) displayToggle.setAttribute("aria-expanded", "false");
+}
+
+if (displayToggle && displayPopover) {
+  syncDisplayControls();
+  displayToggle.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const opening = displayPopover.hidden;
+    displayPopover.hidden = !opening;
+    displayToggle.setAttribute("aria-expanded", String(opening));
+  });
+  displayPopover.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+  });
+  document.addEventListener("click", (ev) => {
+    if (displayPopover.hidden) return;
+    if (ev.target && displayToggle.contains && displayToggle.contains(ev.target)) return;
+    if (ev.target && displayPopover.contains && displayPopover.contains(ev.target)) return;
+    closeDisplayPopover();
+  });
+  if (typeof displayPopover.querySelectorAll === "function") {
+    displayPopover.querySelectorAll("[data-bg-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setBackgroundPreset(btn.dataset.bgPreset);
+      });
+    });
+    displayPopover.querySelectorAll("[data-light-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        displaySettings = { ...displaySettings, lightingPreset: btn.dataset.lightPreset };
+        saveDisplaySettings(safeLocalStorage(), displaySettings);
+        syncDisplayControls();
+        applyLighting();
+        if (snapshotDialog && snapshotDialog.open) {
+          updateSnapshotPreview();
+        }
+      });
+    });
+  }
+  if (displayBgColorInput) {
+    displayBgColorInput.addEventListener("input", () => {
+      setBackgroundPreset("custom", displayBgColorInput.value);
+    });
+  }
+  if (displayEdgeColorInput) {
+    displayEdgeColorInput.addEventListener("input", () => {
+      displaySettings = {
+        ...displaySettings,
+        edgeColor: sanitizeHexColor(displayEdgeColorInput.value, displaySettings.edgeColor),
+      };
+      saveDisplaySettings(safeLocalStorage(), displaySettings);
+      syncDisplayControls();
+      applyEdgeColor();
+      if (snapshotDialog && snapshotDialog.open) {
+        updateSnapshotPreview();
+      }
+    });
+  }
+  if (displayEdgeAngleInput) {
+    displayEdgeAngleInput.addEventListener("input", () => {
+      const angle = clampCreaseAngle(displayEdgeAngleInput.value, displaySettings.creaseAngleDeg);
+      displaySettings = { ...displaySettings, creaseAngleDeg: angle };
+      saveDisplaySettings(safeLocalStorage(), displaySettings);
+      syncDisplayControls();
+      publishState();
+      scheduleEdgeAngleRebuild(angle);
+    });
+  }
+}
+
+// Sync viewport background when the top-bar theme toggle or OS scheme changes.
+document.addEventListener("cardis-theme", () => {
+  if (displaySettings.backgroundPreset === "theme") {
+    applyBackground();
+    if (snapshotDialog && snapshotDialog.open) {
+      updateSnapshotPreview();
+    }
+  }
+});
+if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+  const colorSchemeMedia = window.matchMedia("(prefers-color-scheme: light)");
+  const onSchemeChange = () => {
+    if (displaySettings.backgroundPreset === "theme") {
+      applyBackground();
+      if (snapshotDialog && snapshotDialog.open) {
+        updateSnapshotPreview();
+      }
+    }
+  };
+  if (colorSchemeMedia && typeof colorSchemeMedia.addEventListener === "function") {
+    colorSchemeMedia.addEventListener("change", onSchemeChange);
+  }
+}
+
+// Save snapshot dialog: resolution presets, custom size with aspect lock,
+// transparent PNG export, live preview, and clipboard copy.
 const savePng = document.getElementById("save-png");
-if (savePng) {
-  savePng.addEventListener("click", () => {
-    renderFrame();
-    els.canvas.toBlob((blob) => {
+const snapshotDialog = document.getElementById("snapshot-dialog");
+const snapshotCloseBtn = document.getElementById("snapshot-close");
+const snapshotCancelBtn = document.getElementById("snapshot-cancel");
+const snapshotCopyBtn = document.getElementById("snapshot-copy");
+const snapshotDownloadBtn = document.getElementById("snapshot-download");
+const snapshotPreviewImg = document.getElementById("snapshot-preview");
+const snapshotCaption = document.getElementById("snapshot-caption");
+const snapshotStatus = document.getElementById("snapshot-status");
+const snapshotWidthInput = document.getElementById("snapshot-width");
+const snapshotHeightInput = document.getElementById("snapshot-height");
+const snapshotLockAspect = document.getElementById("snapshot-lock-aspect");
+const snapshotTransparent = document.getElementById("snapshot-transparent");
+
+let snapshotPreset = "current";
+let snapshotAspectRatio = 16 / 9;
+
+function getWebGLLimits() {
+  const gl = typeof renderer.getContext === "function" ? renderer.getContext() : null;
+  if (!gl || typeof gl.getParameter !== "function") return null;
+  const maxRb = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE);
+  const maxVp = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+  return {
+    maxRenderbufferSize: Number(maxRb) || 4096,
+    maxViewportWidth: Array.isArray(maxVp) || ArrayBuffer.isView(maxVp) ? Number(maxVp[0]) : 4096,
+    maxViewportHeight: Array.isArray(maxVp) || ArrayBuffer.isView(maxVp) ? Number(maxVp[1]) : 4096,
+  };
+}
+
+function currentCanvasDimensions() {
+  const rect = els.canvas.getBoundingClientRect();
+  return clampSnapshotDimensions(
+    Math.max(1, Math.round(rect.width || els.canvas.width || 640)),
+    Math.max(1, Math.round(rect.height || els.canvas.height || 420)),
+    getWebGLLimits(),
+  );
+}
+
+function getSelectedSnapshotDimensions() {
+  return clampSnapshotDimensions(
+    snapshotWidthInput ? snapshotWidthInput.value : 1920,
+    snapshotHeightInput ? snapshotHeightInput.value : 1080,
+    getWebGLLimits(),
+    currentCanvasDimensions(),
+  );
+}
+
+function renderOffscreenFrame(width, height, transparent, captureFn) {
+  const limits = getWebGLLimits();
+  const { width: w, height: h } = clampSnapshotDimensions(width, height, limits, currentCanvasDimensions());
+  isCapturingSnapshot = true;
+  try {
+    renderer.setPixelRatio(1);
+    renderer.setSize(w, h, false);
+    const aspect = w / h;
+    perspCamera.aspect = aspect;
+    perspCamera.updateProjectionMatrix();
+    orbit.setAspect(aspect);
+    orbit.update();
+    if (transparent) {
+      renderer.setClearColor(resolvedBackground, 0);
+      if (typeof renderer.setClearAlpha === "function") {
+        renderer.setClearAlpha(0);
+      }
+    } else {
+      renderer.setClearColor(resolvedBackground, 1);
+      if (typeof renderer.setClearAlpha === "function") {
+        renderer.setClearAlpha(1);
+      }
+    }
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, w, h);
+    renderer.render(scene, camera);
+    return captureFn(w, h);
+  } finally {
+    renderer.setClearColor(resolvedBackground, 1);
+    if (typeof renderer.setClearAlpha === "function") {
+      renderer.setClearAlpha(1);
+    }
+    isCapturingSnapshot = false;
+    resize();
+    if (!els.canvas.hidden) {
+      renderFrame();
+    }
+  }
+}
+
+function captureSnapshotDataUrl(width, height, transparent) {
+  return renderOffscreenFrame(width, height, transparent, () => {
+    return typeof els.canvas.toDataURL === "function" ? els.canvas.toDataURL("image/png") : "";
+  });
+}
+
+function captureSnapshotBlob(width, height, transparent) {
+  const limits = getWebGLLimits();
+  const { width: w, height: h } = clampSnapshotDimensions(width, height, limits, currentCanvasDimensions());
+  isCapturingSnapshot = true;
+  return new Promise((resolve) => {
+    let restored = false;
+    const restore = () => {
+      if (restored) return;
+      restored = true;
+      renderer.setClearColor(resolvedBackground, 1);
+      if (typeof renderer.setClearAlpha === "function") {
+        renderer.setClearAlpha(1);
+      }
+      isCapturingSnapshot = false;
+      resize();
+      if (!els.canvas.hidden) {
+        renderFrame();
+      }
+    };
+    try {
+      renderer.setPixelRatio(1);
+      renderer.setSize(w, h, false);
+      const aspect = w / h;
+      perspCamera.aspect = aspect;
+      perspCamera.updateProjectionMatrix();
+      orbit.setAspect(aspect);
+      orbit.update();
+      if (transparent) {
+        renderer.setClearColor(resolvedBackground, 0);
+        if (typeof renderer.setClearAlpha === "function") {
+          renderer.setClearAlpha(0);
+        }
+      } else {
+        renderer.setClearColor(resolvedBackground, 1);
+        if (typeof renderer.setClearAlpha === "function") {
+          renderer.setClearAlpha(1);
+        }
+      }
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, w, h);
+      renderer.render(scene, camera);
+      if (typeof els.canvas.toBlob !== "function") {
+        restore();
+        resolve(null);
+        return;
+      }
+      els.canvas.toBlob((blob) => {
+        restore();
+        resolve(blob);
+      }, "image/png");
+    } catch {
+      restore();
+      resolve(null);
+    }
+  });
+}
+
+function syncSnapshotPresetButtons() {
+  if (!snapshotDialog || typeof snapshotDialog.querySelectorAll !== "function") return;
+  snapshotDialog.querySelectorAll("[data-snap-preset]").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.snapPreset === snapshotPreset));
+  });
+}
+
+function updateSnapshotPreview() {
+  if (!snapshotDialog) return;
+  const dims = getSelectedSnapshotDimensions();
+  const transparent = !!(snapshotTransparent && snapshotTransparent.checked);
+  if (snapshotCaption) {
+    snapshotCaption.textContent = formatSnapshotCaption(dims.width, dims.height, transparent);
+  }
+  if (snapshotPreviewImg) {
+    const previewDims = computePreviewDimensions(dims.width, dims.height, 640);
+    const dataUrl = captureSnapshotDataUrl(previewDims.width, previewDims.height, transparent);
+    if (dataUrl) {
+      snapshotPreviewImg.src = dataUrl;
+    }
+  }
+}
+
+function setSnapshotStatus(text) {
+  if (snapshotStatus) snapshotStatus.textContent = text;
+}
+
+function selectSnapshotPreset(preset) {
+  snapshotPreset = preset;
+  const limits = getWebGLLimits();
+  if (preset === "current") {
+    const cur = currentCanvasDimensions();
+    if (snapshotWidthInput) snapshotWidthInput.value = String(cur.width);
+    if (snapshotHeightInput) snapshotHeightInput.value = String(cur.height);
+    snapshotAspectRatio = cur.width / cur.height;
+  } else if (SNAPSHOT_PRESETS[preset]) {
+    const clamped = clampSnapshotDimensions(
+      SNAPSHOT_PRESETS[preset].width,
+      SNAPSHOT_PRESETS[preset].height,
+      limits,
+    );
+    if (snapshotWidthInput) snapshotWidthInput.value = String(clamped.width);
+    if (snapshotHeightInput) snapshotHeightInput.value = String(clamped.height);
+    snapshotAspectRatio = clamped.width / clamped.height;
+  }
+  syncSnapshotPresetButtons();
+  updateSnapshotPreview();
+}
+
+function openSnapshotDialog() {
+  closeDisplayPopover();
+  if (!snapshotDialog || typeof snapshotDialog.showModal !== "function") {
+    // Fallback for environments without native <dialog>.showModal
+    const cur = currentCanvasDimensions();
+    captureSnapshotBlob(cur.width, cur.height, false).then((blob) => {
       if (!blob) return;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -2817,8 +3343,136 @@ if (savePng) {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    }, "image/png");
+    });
+    return;
+  }
+  setSnapshotStatus("");
+  syncDisplayControls();
+  if (snapshotPreset === "current") {
+    selectSnapshotPreset("current");
+  } else {
+    syncSnapshotPresetButtons();
+    updateSnapshotPreview();
+  }
+  snapshotDialog.showModal();
+}
+
+if (savePng) {
+  savePng.addEventListener("click", openSnapshotDialog);
+}
+
+if (snapshotDialog) {
+  const closeDialog = () => {
+    if (snapshotDialog.open && typeof snapshotDialog.close === "function") {
+      snapshotDialog.close();
+    }
+  };
+  if (snapshotCloseBtn) snapshotCloseBtn.addEventListener("click", closeDialog);
+  if (snapshotCancelBtn) snapshotCancelBtn.addEventListener("click", closeDialog);
+  snapshotDialog.addEventListener("click", (ev) => {
+    if (ev.target === snapshotDialog) closeDialog();
   });
+  if (typeof snapshotDialog.querySelectorAll === "function") {
+    snapshotDialog.querySelectorAll("[data-snap-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectSnapshotPreset(btn.dataset.snapPreset);
+        setSnapshotStatus("");
+      });
+    });
+    snapshotDialog.querySelectorAll("[data-snap-bg]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setBackgroundPreset(btn.dataset.snapBg);
+      });
+    });
+  }
+  const onDimChange = (axis) => {
+    snapshotPreset = "custom";
+    syncSnapshotPresetButtons();
+    const limits = getWebGLLimits();
+    if (snapshotLockAspect && snapshotLockAspect.checked) {
+      const rawVal = axis === "width" ? snapshotWidthInput.value : snapshotHeightInput.value;
+      const next = applyAspectLock(axis, rawVal, snapshotAspectRatio, limits);
+      snapshotWidthInput.value = String(next.width);
+      snapshotHeightInput.value = String(next.height);
+    } else {
+      const next = clampSnapshotDimensions(snapshotWidthInput.value, snapshotHeightInput.value, limits);
+      snapshotWidthInput.value = String(next.width);
+      snapshotHeightInput.value = String(next.height);
+      snapshotAspectRatio = next.width / next.height;
+    }
+    setSnapshotStatus("");
+    updateSnapshotPreview();
+  };
+  if (snapshotWidthInput) snapshotWidthInput.addEventListener("change", () => onDimChange("width"));
+  if (snapshotHeightInput) snapshotHeightInput.addEventListener("change", () => onDimChange("height"));
+  if (snapshotLockAspect) {
+    snapshotLockAspect.addEventListener("change", () => {
+      if (snapshotLockAspect.checked) {
+        const dims = getSelectedSnapshotDimensions();
+        snapshotAspectRatio = dims.width / dims.height;
+      }
+    });
+  }
+  if (snapshotTransparent) {
+    snapshotTransparent.addEventListener("change", () => {
+      setSnapshotStatus("");
+      updateSnapshotPreview();
+    });
+  }
+  if (snapshotDownloadBtn) {
+    snapshotDownloadBtn.addEventListener("click", async () => {
+      const dims = getSelectedSnapshotDimensions();
+      const transparent = !!(snapshotTransparent && snapshotTransparent.checked);
+      snapshotDownloadBtn.disabled = true;
+      try {
+        const blob = await captureSnapshotBlob(dims.width, dims.height, transparent);
+        if (!blob) {
+          setSnapshotStatus("Could not render snapshot.");
+          return;
+        }
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        const base = (viewerState.fileName || "cardis-view").replace(/\.[^.]+$/, "");
+        a.download = `${base}-${dims.width}x${dims.height}.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        setSnapshotStatus("PNG downloaded.");
+      } finally {
+        snapshotDownloadBtn.disabled = false;
+      }
+    });
+  }
+  if (snapshotCopyBtn) {
+    snapshotCopyBtn.addEventListener("click", async () => {
+      const dims = getSelectedSnapshotDimensions();
+      const transparent = !!(snapshotTransparent && snapshotTransparent.checked);
+      snapshotCopyBtn.disabled = true;
+      try {
+        if (
+          typeof navigator === "undefined" ||
+          !navigator.clipboard ||
+          typeof navigator.clipboard.write !== "function" ||
+          typeof ClipboardItem === "undefined"
+        ) {
+          setSnapshotStatus("Could not copy image to clipboard; use Download PNG.");
+          return;
+        }
+        const blob = await captureSnapshotBlob(dims.width, dims.height, transparent);
+        if (!blob) {
+          setSnapshotStatus("Could not render snapshot.");
+          return;
+        }
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        setSnapshotStatus("Image copied to clipboard.");
+      } catch {
+        setSnapshotStatus("Could not copy image to clipboard; use Download PNG.");
+      } finally {
+        snapshotCopyBtn.disabled = false;
+      }
+    });
+  }
 }
 
 // Full screen for the canvas and its controls, where the browser allows it.
@@ -3633,46 +4287,67 @@ if (shareCopyEmbed) {
   shareCopyEmbed.addEventListener("click", () => copyFieldText(shareEmbedCode, "Embed snippet copied."));
 }
 
-// Keyboard: F fit, 1-7 views, O projection, W wireframe, E edges, S section, M measure, ? the list.
+// Keyboard: F fit, 1-7 views, O projection, W wireframe, E edges, A axes, S section, M measure, ? the list.
+// Configurable via #shortcut-mode (on / focus / off, persisted in localStorage) with
+// Alt+Shift+<key> fallback when single-character shortcuts are disabled.
 const keysBtn = document.getElementById("keys-toggle");
 const keysHelp = document.getElementById("keys-help");
+const shortcutModeSelect = document.getElementById("shortcut-mode");
+const stageEl = els.canvas ? els.canvas.closest(".stage") : null;
+let shortcutMode = loadShortcutMode();
+if (shortcutModeSelect) {
+  shortcutModeSelect.value = shortcutMode;
+  shortcutModeSelect.addEventListener("change", () => {
+    shortcutMode = saveShortcutMode(shortcutModeSelect.value);
+  });
+}
 function toggleKeys() {
   keysHelp.hidden = !keysHelp.hidden;
   keysBtn.setAttribute("aria-expanded", String(!keysHelp.hidden));
 }
 if (keysBtn && keysHelp) keysBtn.addEventListener("click", toggleKeys);
 document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && displayPopover && !displayPopover.hidden) {
+    closeDisplayPopover();
+    if (displayToggle && typeof displayToggle.focus === "function") displayToggle.focus();
+    ev.preventDefault();
+    return;
+  }
+  if (snapshotDialog && snapshotDialog.open) return;
   if (ev.key === "Escape" && isAnyModalOpen()) {
     closeModals();
     ev.preventDefault();
     return;
   }
   if (isAnyModalOpen()) return;
-  if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (exportDialog && exportDialog.isOpen()) return;
-  const tag = (ev.target && ev.target.tagName) || "";
-  if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (ev.target && ev.target.isContentEditable)) return;
+  const action = resolveShortcutAction(ev, shortcutMode, {
+    canvas: els.canvas,
+    stage: stageEl,
+    activeElement: document.activeElement,
+  });
+  if (!action) return;
   const click = (id) => { const b = document.getElementById(id); if (b && !b.disabled && !b.hidden) b.click(); };
-  switch (ev.key) {
-    case "f": case "F": {
+  switch (action) {
+    case "fit": {
       const fit = currentFit();
       orbit.frame(fit.center, Math.max(fit.radius, 1e-6));
       break;
     }
-    case "1": click("view-iso"); break;
-    case "2": click("view-front"); break;
-    case "3": click("view-back"); break;
-    case "4": click("view-top"); break;
-    case "5": click("view-bottom"); break;
-    case "6": click("view-left"); break;
-    case "7": click("view-right"); break;
-    case "o": case "O": click("projection-toggle"); break;
-    case "w": case "W": click("wire-toggle"); break;
-    case "e": case "E": click("edges-toggle"); break;
-    case "a": case "A": click("axes-toggle"); break;
-    case "s": case "S": click("section-toggle"); break;
-    case "m": case "M": click("measure-toggle"); break;
-    case "?": if (keysHelp) toggleKeys(); break;
+    case "view-iso": click("view-iso"); break;
+    case "view-front": click("view-front"); break;
+    case "view-back": click("view-back"); break;
+    case "view-top": click("view-top"); break;
+    case "view-bottom": click("view-bottom"); break;
+    case "view-left": click("view-left"); break;
+    case "view-right": click("view-right"); break;
+    case "projection-toggle": click("projection-toggle"); break;
+    case "wire-toggle": click("wire-toggle"); break;
+    case "edges-toggle": click("edges-toggle"); break;
+    case "axes-toggle": click("axes-toggle"); break;
+    case "section-toggle": click("section-toggle"); break;
+    case "measure-toggle": click("measure-toggle"); break;
+    case "keys-help": if (keysHelp) toggleKeys(); break;
     default: return;
   }
   ev.preventDefault();
