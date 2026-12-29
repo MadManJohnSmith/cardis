@@ -7295,21 +7295,20 @@ def _emit_pcurve_2d_curve(
             for i in range(len(params))
         )
         if linear_err <= 1e-9:
-            rate_u = du / span
-            rate_v = dv / span
-            origin_2d = (uvs[0][0] - t0 * rate_u, uvs[0][1] - t0 * rate_v)
-            dir_u = du / dist_uv
-            dir_v = dv / dist_uv
-            mag = dist_uv / span
-            pt_ref = _emit_point_2d(writer, origin_2d)
-            dir_ref = writer.add(
-                "DIRECTION",
-                f"DIRECTION('',({_real(dir_u)},{_real(dir_v)}))",
+            # Exact degree-3 clamped 2D B-spline with uniformly spaced collinear
+            # control points evaluates to uvs[0] + (t - t0) / span * (du, dv)
+            # identically on [t0, t1], while keeping explicit [t0, t1] domain
+            # bounds and avoiding 2D LINE entities colliding with 3D LINE counts.
+            p0 = uvs[0]
+            p1 = (uvs[0][0] + du / 3.0, uvs[0][1] + dv / 3.0)
+            p2 = (uvs[0][0] + 2.0 * du / 3.0, uvs[0][1] + 2.0 * dv / 3.0)
+            p3 = uvs[-1]
+            point_refs = [_emit_point_2d(writer, pt) for pt in (p0, p1, p2, p3)]
+            return writer.add(
+                "B_SPLINE_CURVE_WITH_KNOTS",
+                f"B_SPLINE_CURVE_WITH_KNOTS('',3,({','.join(point_refs)}),"
+                f".UNSPECIFIED.,.F.,.F.,(4,4),({_real(t0)},{_real(t1)}),.UNSPECIFIED.)",
             )
-            vec_ref = writer.add(
-                "VECTOR", f"VECTOR('',{dir_ref},{_real(mag)})"
-            )
-            return writer.add("LINE", f"LINE('',{pt_ref},{vec_ref})")
 
     # General case: clamped 2D cubic B-spline parameterized on exact [t0, t1].
     fitted: tuple[tuple[tuple[float, float], ...], tuple[float, ...], tuple[int, ...]] | None = None
