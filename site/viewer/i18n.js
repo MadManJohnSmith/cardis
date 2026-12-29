@@ -72,6 +72,12 @@
     [/^Turn on hardware acceleration in the browser's settings, or open this page in another browser\.$/, "Activa la aceleración por hardware en la configuración del navegador o abre esta página en otro navegador."],
     [/^Full screen$/, "Pantalla completa"], [/^Exit full screen$/, "Salir de pantalla completa"],
     [/^(\d[\d,]*) of (\d[\d,]*)$/, "$1 de $2"],
+    [/^(\d+) × (\d+) · PNG · Transparent$/, "$1 × $2 · PNG · Transparente"],
+    [/^(\d+) × (\d+) · PNG · Opaque$/, "$1 × $2 · PNG · Opaco"],
+    [/^Image copied to clipboard\.$/, "Imagen copiada al portapapeles."],
+    [/^Could not copy image to clipboard; use Download PNG\.$/, "No se pudo copiar la imagen al portapapeles; usa Descargar PNG."],
+    [/^PNG downloaded\.$/, "PNG descargado."],
+    [/^Could not render snapshot\.$/, "No se pudo generar la captura."],
     [/^You can report it on GitHub with the error name above; the file itself is not needed\.$/, "Puedes reportarlo en GitHub con el nombre del error de arriba; no hace falta compartir el archivo."],
   ];
   function tr(text) {

@@ -70,7 +70,7 @@
   if (here && !/\/viewer\.html/.test(location.pathname)) {
     var root = new URL("./", here);
     var VIEWER_FILES = ["viewer.js", "three.module.min.js", "pkg/port.js", "pkg/port_bg.wasm", "assembly_ui.js",
-      "assembly_scene.js", "cadviews.js", "catalog.js", "gate.js", "ingest.js", "submarine.js", "viewer.css", "i18n.js"];
+      "assembly_scene.js", "cadviews.js", "catalog.js", "display_snapshot.js", "gate.js", "ingest.js", "submarine.js", "viewer.css", "i18n.js"];
     var warmed = false;
     var warm = function () {
       if (warmed) return;

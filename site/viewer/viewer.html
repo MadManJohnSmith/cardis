@@ -79,6 +79,43 @@
         <button id="curve-toggle" type="button" aria-pressed="false" disabled>Curve overlay</button>
         <button id="shading-toggle" type="button" aria-pressed="false">Even shading</button>
         <button id="material-toggle" type="button" aria-pressed="true">Native colors</button>
+        <div class="display-control">
+          <button id="display-toggle" type="button" aria-expanded="false" aria-controls="display-popover">Display</button>
+          <div id="display-popover" class="display-popover" role="region" aria-label="Display settings" hidden>
+            <div class="display-group">
+              <span class="display-label-head">Background</span>
+              <div class="display-pills" role="group" aria-label="Background preset">
+                <button type="button" class="display-swatch-btn" data-bg-preset="theme" aria-pressed="true"><span class="swatch-dot swatch-theme" aria-hidden="true"></span>Theme</button>
+                <button type="button" class="display-swatch-btn" data-bg-preset="dark" aria-pressed="false"><span class="swatch-dot swatch-dark" aria-hidden="true"></span>Dark</button>
+                <button type="button" class="display-swatch-btn" data-bg-preset="light" aria-pressed="false"><span class="swatch-dot swatch-light" aria-hidden="true"></span>Light</button>
+                <button type="button" class="display-swatch-btn" data-bg-preset="white" aria-pressed="false"><span class="swatch-dot swatch-white" aria-hidden="true"></span>White</button>
+                <label class="display-color-pill" for="display-bg-color">
+                  <input type="color" id="display-bg-color" value="#111214" aria-label="Custom background color">
+                  <span>Custom</span>
+                </label>
+              </div>
+            </div>
+            <div class="display-group">
+              <span class="display-label-head">Lighting</span>
+              <div class="display-pills" role="group" aria-label="Lighting preset">
+                <button type="button" class="display-light-btn" data-light-preset="default" aria-pressed="true">Default</button>
+                <button type="button" class="display-light-btn" data-light-preset="bright" aria-pressed="false">Bright</button>
+                <button type="button" class="display-light-btn" data-light-preset="soft" aria-pressed="false">Soft</button>
+              </div>
+            </div>
+            <div class="display-group display-row">
+              <label class="display-label-head" for="display-edge-color">Edge color</label>
+              <input type="color" id="display-edge-color" value="#1c1d20" aria-label="Edge color">
+            </div>
+            <div class="display-group">
+              <div class="display-row">
+                <label class="display-label-head" for="display-edge-angle">Crease angle</label>
+                <span id="display-edge-angle-value" class="display-angle-value">28°</span>
+              </div>
+              <input type="range" id="display-edge-angle" class="display-angle-slider" min="0" max="90" step="1" value="28" aria-label="Crease angle threshold in degrees">
+            </div>
+          </div>
+        </div>
         <span id="curve-state" class="dim">0 loops</span>
         <div id="views-toolbar" class="views-toolbar" role="group" aria-label="Standard CAD views">
           <button id="view-iso" type="button">Iso</button>
@@ -126,6 +163,69 @@
         <p id="error-next" class="error-next"></p>
         <p class="error-report"><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></p>
       </div>
+      <dialog id="snapshot-dialog" class="snapshot-dialog" aria-labelledby="snapshot-dialog-title">
+        <div class="snapshot-head">
+          <h2 id="snapshot-dialog-title">Save snapshot</h2>
+          <button type="button" id="snapshot-close" class="snapshot-close" aria-label="Close dialog">&times;</button>
+        </div>
+        <div class="snapshot-body">
+          <div class="snapshot-preview-col">
+            <div class="snapshot-preview-frame">
+              <img id="snapshot-preview" alt="Snapshot preview">
+            </div>
+            <p id="snapshot-caption" class="snapshot-caption">1920 × 1080 · PNG · Opaque</p>
+          </div>
+          <div class="snapshot-settings-col">
+            <div class="snapshot-field">
+              <span class="snapshot-label">Resolution</span>
+              <div class="snapshot-presets" role="group" aria-label="Resolution presets">
+                <button type="button" class="snapshot-preset-btn" data-snap-preset="current" aria-pressed="true">Current</button>
+                <button type="button" class="snapshot-preset-btn" data-snap-preset="1280x720" aria-pressed="false">1280×720</button>
+                <button type="button" class="snapshot-preset-btn" data-snap-preset="1920x1080" aria-pressed="false">1920×1080</button>
+                <button type="button" class="snapshot-preset-btn" data-snap-preset="2560x1440" aria-pressed="false">2560×1440</button>
+                <button type="button" class="snapshot-preset-btn" data-snap-preset="custom" aria-pressed="false">Custom</button>
+              </div>
+            </div>
+            <div class="snapshot-dims">
+              <label class="snapshot-dim-field" for="snapshot-width">
+                <span>Width</span>
+                <input type="number" id="snapshot-width" min="1" max="4096" step="1" value="1920">
+              </label>
+              <label class="snapshot-dim-field" for="snapshot-height">
+                <span>Height</span>
+                <input type="number" id="snapshot-height" min="1" max="4096" step="1" value="1080">
+              </label>
+              <label class="snapshot-check snapshot-lock-check" for="snapshot-lock-aspect">
+                <input type="checkbox" id="snapshot-lock-aspect" checked>
+                <span>Lock aspect</span>
+              </label>
+            </div>
+            <div class="snapshot-field">
+              <label class="snapshot-check" for="snapshot-transparent">
+                <input type="checkbox" id="snapshot-transparent">
+                <span>Transparent background</span>
+              </label>
+            </div>
+            <div class="snapshot-display-bar">
+              <span class="snapshot-label">Viewport display</span>
+              <div class="snapshot-swatches" role="group" aria-label="Viewport background">
+                <button type="button" class="display-swatch-btn" data-snap-bg="theme" aria-pressed="true"><span class="swatch-dot swatch-theme" aria-hidden="true"></span>Theme</button>
+                <button type="button" class="display-swatch-btn" data-snap-bg="dark" aria-pressed="false"><span class="swatch-dot swatch-dark" aria-hidden="true"></span>Dark</button>
+                <button type="button" class="display-swatch-btn" data-snap-bg="light" aria-pressed="false"><span class="swatch-dot swatch-light" aria-hidden="true"></span>Light</button>
+                <button type="button" class="display-swatch-btn" data-snap-bg="white" aria-pressed="false"><span class="swatch-dot swatch-white" aria-hidden="true"></span>White</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="snapshot-foot">
+          <span id="snapshot-status" class="snapshot-status" role="status" aria-live="polite"></span>
+          <div class="snapshot-actions">
+            <button type="button" id="snapshot-cancel" class="snapshot-btn">Cancel</button>
+            <button type="button" id="snapshot-copy" class="snapshot-btn">Copy image</button>
+            <button type="button" id="snapshot-download" class="snapshot-btn snapshot-btn-primary">Download PNG</button>
+          </div>
+        </div>
+      </dialog>
     </section>
 
     <aside class="side">
