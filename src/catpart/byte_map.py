@@ -326,7 +326,7 @@ def _container_claims(data: bytes, builder: _ClaimBuilder) -> None:
             pos = buf.find(anchor, pos + 1)
             continue
         start = pos - 32
-        parsed = containers._parse_record(buf, start)  # noqa: SLF001 - the shipped model
+        parsed = containers._parse_record(buf, start)  # the shipped model
         if parsed is None:
             pos = buf.find(anchor, pos + 1)
             continue
@@ -377,7 +377,7 @@ def _storage_claims(data: bytes, builder: _ClaimBuilder) -> None:
         blocks = store_lib.valid_blocks(data)
     except (TimeoutError, MemoryError):
         raise
-    except Exception:  # noqa: BLE001 - a malformed table just labels less
+    except Exception:  # a malformed table just labels less
         return
     if not blocks:
         return
@@ -395,14 +395,14 @@ def _storage_claims(data: bytes, builder: _ClaimBuilder) -> None:
             end = store_lib.probe_region(data, start, unique, d8)
         except (TimeoutError, MemoryError):
             raise
-        except Exception:  # noqa: BLE001
+        except Exception:
             end = len(data)
         children: list[ByteSpan] = []
         try:
             store = store_lib.locate_store(data, start, unique, d8)
         except (TimeoutError, MemoryError):
             raise
-        except Exception:  # noqa: BLE001 - ExportError: no store, block still real
+        except Exception:  # ExportError: no store, block still real
             store = None
         if store is not None:
             if store.origin_kind == store_lib.ORIGIN_KIND_HEADER:
@@ -472,7 +472,7 @@ def _spec_tree_claims(data: bytes, builder: _ClaimBuilder) -> None:
         tree = spec_tree.scan_spec_tree(data)
     except (TimeoutError, MemoryError):
         raise
-    except Exception:  # noqa: BLE001 - the scanner is total, but never trust it
+    except Exception:  # the scanner is total, but never trust it
         return
     name_spans: list[tuple[int, int]] = []
     for item in tree.items:
@@ -568,44 +568,17 @@ def _walk_chain_spans(
 
 def _best_pool_candidate(data: bytes):
     """The framed structure pool ``scan_structure_pool`` would pick, with offsets."""
-    candidates = []
-    i = 0
-    size = len(data)
-    frame_mark = assembly_lib.FRAME_MARK
-    while i < size - 7:
-        if data[i : i + 2] == frame_mark and data[i + 2] == assembly_lib.FRAME_TAG_POOL:
-            length = struct.unpack_from("<I", data, i + 3)[0]
-            for table_bytes in (0, 1, 2):
-                payload_start = i + 7 + table_bytes
-                payload_end = i + 1 + length
-                if (
-                    int(length) == 6 + table_bytes + (payload_end - payload_start)
-                    and payload_end <= size
-                ):
-                    chain = assembly_lib.walk_chain(data, payload_start, payload_end)
-                    if chain:
-                        texts = [
-                            payload.decode("utf-8", "replace") for _, payload in chain
-                        ]
-                        tokens = sum(
-                            1 for text in texts if text in assembly_lib.POOL_TOKENS
-                        )
-                        if tokens >= 2:
-                            candidates.append(
-                                (
-                                    tokens,
-                                    len(texts),
-                                    i,
-                                    payload_end,
-                                    _walk_chain_spans(data, payload_start, payload_end),
-                                )
-                            )
-            i += 6
-        i += 1
-    if not candidates:
+    best = assembly_lib._scan_structure_pool_candidate(data)
+    if best is None:
         return None
-    candidates.sort(key=lambda candidate: (candidate[0], candidate[1]), reverse=True)
-    return candidates[0]
+    tokens, item_count, start, payload_start, payload_end, _texts = best
+    return (
+        tokens,
+        item_count,
+        start,
+        payload_end,
+        _walk_chain_spans(data, payload_start, payload_end),
+    )
 
 
 def _assembly_claims(data: bytes, builder: _ClaimBuilder) -> None:
@@ -613,7 +586,7 @@ def _assembly_claims(data: bytes, builder: _ClaimBuilder) -> None:
         records = assembly_lib.parse_129b_transform_records(data)
     except (TimeoutError, MemoryError):
         raise
-    except Exception:  # noqa: BLE001
+    except Exception:
         records = []
     for record in records:
         offset = record["offset"]
@@ -630,7 +603,7 @@ def _assembly_claims(data: bytes, builder: _ClaimBuilder) -> None:
         positions = assembly_lib.parse_position_matrix_records(data)
     except (TimeoutError, MemoryError):
         raise
-    except Exception:  # noqa: BLE001
+    except Exception:
         positions = []
     for record in positions:
         offset = record["offset"]
@@ -647,7 +620,7 @@ def _assembly_claims(data: bytes, builder: _ClaimBuilder) -> None:
         pool = _best_pool_candidate(data)
     except (TimeoutError, MemoryError):
         raise
-    except Exception:  # noqa: BLE001
+    except Exception:
         pool = None
     if pool is None:
         return
@@ -690,7 +663,7 @@ def _trailer_claims(data: bytes, builder: _ClaimBuilder) -> None:
         info = trailer.parse_trailer(data)
     except (TimeoutError, MemoryError):
         raise
-    except Exception:  # noqa: BLE001
+    except Exception:
         info = None
     trailer_start = size
     if info is not None:
