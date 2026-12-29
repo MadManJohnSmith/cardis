@@ -876,10 +876,10 @@ class _Builder:
         )
 
         if composite:
-            return self._composite_graph(scan, lump_id)
+            return self._composite_graph(scan)
         return self._pool_graph(scan, flat, lump_id)
 
-    def _composite_graph(self, scan: facets.FacetScan, lump_id: NodeId) -> BodyGraph:
+    def _composite_graph(self, scan: facets.FacetScan) -> BodyGraph:
         faces = sum(1 for rec in scan.records if rec.marker in facets.SOUP_MARKERS)
         unknown = sum(1 for rec in scan.records if rec.marker not in facets.SOUP_MARKERS)
         self.annotations.append(

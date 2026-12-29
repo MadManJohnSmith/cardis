@@ -922,7 +922,6 @@ def _classify_structure(
     fixed: list[tuple[int, int, str]],
     spec_spans: list[tuple[int, int]],
     trailer_start: int,
-    size: int,
 ) -> str:
     for lo, hi, label in fixed:
         if lo <= offset < hi:
@@ -983,7 +982,6 @@ def _diff_bytes(side_a: _Side, side_b: _Side, spans: _SpanCollector) -> dict:
                     fixed_a,
                     spec_a,
                     trailer_a,
-                    len(a),
                 ),
                 "offset_a": a_lo,
                 "offset_b": b_lo,

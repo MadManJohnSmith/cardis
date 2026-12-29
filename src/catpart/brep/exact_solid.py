@@ -7275,7 +7275,6 @@ def _split_nonplanar_plane_faces(
 def _render_data(
     solids: Sequence[SolidComponent],
     vertices: Sequence[Sequence[float]],
-    face_groups: Sequence[FaceGroup],
     surfaces: Any,
     *,
     length_unit: str,
@@ -7610,7 +7609,6 @@ def render_exact_solid_step(
         return _render_data(
             extraction.solids,
             vertices,
-            face_groups,
             surfaces,
             length_unit=_UNIT_MM,
             uncertainty_mm=uncertainty_mm,
