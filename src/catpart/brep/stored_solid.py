@@ -56,6 +56,7 @@ from catpart.brep.stored_topology import (
     references,
 )
 from catpart.geometry import e5_planar
+from catpart.geometry.mesh import signed_volume
 
 Point3 = tuple[float, float, float]
 Point2 = tuple[float, float]
@@ -2047,7 +2048,7 @@ def _volume_tolerance(
             index = len(faces)
             surfaces[index] = surface
             faces.append(types.SimpleNamespace(face_id=index, triangles=triangles))
-    volume = exact_solid._signed_volume(
+    volume = signed_volume(
         points, [triangle for group in groups for triangle in group.triangles]
     )
     shell = types.SimpleNamespace(faces=faces, signed_volume=volume)
