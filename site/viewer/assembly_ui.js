@@ -508,7 +508,11 @@ export function renderTransformTableHtml(transform, status, options = {}) {
       <div class="inspector-notice bad">
         <div class="notice-title"><strong>Placement unavailable</strong></div>
         <p>The position of this part could not be read from the file. It is hidden from the 3D view rather than placed at the origin.</p>
-        ${detail ? `<p class="notice-detail dim">${escapeHtml(detail)}</p>` : ""}
+        <details class="tech-details">
+          <summary>Technical details</summary>
+          <p class="dim">Transform unresolvable from binary records. Anti-masking invariant strictly enforced.</p>
+          ${detail ? `<p class="notice-detail dim">${escapeHtml(detail)}</p>` : ""}
+        </details>
       </div>
     `;
   }
@@ -518,7 +522,7 @@ export function renderTransformTableHtml(transform, status, options = {}) {
       <div class="inspector-notice warn">
         <div class="notice-title"><strong>Missing part file</strong></div>
         <p>The .CATPart file for this component was not included. It remains listed in the assembly tree, but its 3D shape is not available.</p>
-        ${detail ? `<p class="notice-detail dim">${escapeHtml(detail)}</p>` : ""}
+        ${detail ? `<details class="tech-details"><summary>Technical details</summary><p class="notice-detail dim">${escapeHtml(detail)}</p></details>` : ""}
       </div>
     `;
   }
@@ -529,6 +533,10 @@ export function renderTransformTableHtml(transform, status, options = {}) {
       <div class="inspector-notice info">
         <div class="notice-title"><strong>Placed at origin</strong></div>
         <p>No separate position was stored for this part, so it is placed at the assembly origin (0, 0, 0).</p>
+        <details class="tech-details">
+          <summary>Technical details</summary>
+          <p class="dim">No <code>_Position</code> transform declared in CATProduct pool. Placed at canonical identity origin.</p>
+        </details>
       </div>
       <table class="transform-table" aria-label="Identity coordinates table">
         <caption class="sr">Identity coordinates</caption>
@@ -1895,6 +1903,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   section.appendChild(secTitle);
 
   let resolvedTransform = null;
+  const techNotes = [];
 
   // Notice / Transform Table
   if (normStatus === STATUS_UNDECODABLE) {
@@ -1911,11 +1920,9 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     desc.textContent = "The position of this part could not be read from the file. It is hidden from the 3D view rather than placed at the origin.";
     notice.appendChild(desc);
 
+    techNotes.push({ className: "dim", text: "Transform unresolvable from binary records. Anti-masking invariant strictly enforced." });
     if (detail) {
-      const dt = d.createElement("p");
-      dt.className = "notice-detail dim";
-      dt.textContent = detail;
-      notice.appendChild(dt);
+      techNotes.push({ className: "notice-detail dim", text: detail });
     }
     section.appendChild(notice);
   } else if (normStatus === STATUS_UNRESOLVED) {
@@ -1933,10 +1940,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     notice.appendChild(desc);
 
     if (detail) {
-      const dt = d.createElement("p");
-      dt.className = "notice-detail dim";
-      dt.textContent = detail;
-      notice.appendChild(dt);
+      techNotes.push({ className: "notice-detail dim", text: detail });
     }
     section.appendChild(notice);
   } else if (normStatus === STATUS_IDENTITY) {
@@ -1952,6 +1956,8 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     const desc = d.createElement("p");
     desc.textContent = "No separate position was stored for this part, so it is placed at the assembly origin (0, 0, 0).";
     notice.appendChild(desc);
+
+    techNotes.push({ className: "dim", text: "No _Position transform declared in CATProduct pool. Placed at canonical identity origin." });
     section.appendChild(notice);
 
     resolvedTransform = [0, 0, 0, 1, 0, 0, 0];
@@ -1966,7 +1972,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
 
   content.appendChild(section);
 
-  // Collapsible Technical details (Pairing Rule, Classification, Object Tag, Quaternion)
+  // Collapsible Technical details (Pairing Rule, Classification, Object Tag, Quaternion, diagnostics)
   const techDetails = d.createElement("details");
   techDetails.className = "tech-details";
   const techSummary = d.createElement("summary");
@@ -1975,6 +1981,12 @@ export function createInspectorElement(instance, options = {}, doc = null) {
 
   const techBody = d.createElement("div");
   techBody.className = "tech-details-body";
+  for (const note of techNotes) {
+    const p = d.createElement("p");
+    p.className = note.className;
+    p.textContent = note.text;
+    techBody.appendChild(p);
+  }
   const techKv = d.createElement("div");
   techKv.className = "inspector-kv";
   appendKvRow(techKv, "Pairing Rule", rule, true);

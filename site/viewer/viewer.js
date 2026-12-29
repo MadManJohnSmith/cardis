@@ -12,7 +12,12 @@
 */
 
 import * as THREE from "./three.module.min.js";
-import init, { decode_export, decode_inspect, decode_product_structure } from "./pkg/port.js";
+import init, {
+  decode_export,
+  decode_inspect,
+  decode_part,
+  decode_product_structure,
+} from "./pkg/port.js";
 import { CHECK_EMPTY_MESH, MAX_DEGENERATE_TRIANGLES, qualityBadges, scoreExport } from "./gate.js";
 import {
   VIEW_NAMES,
@@ -32,6 +37,9 @@ import {
   isS42Catalog,
   S42_RENDERED_PART_COUNT,
 } from "./submarine.js";
+import {
+  createMeshPackReader,
+} from "./flat_assembly_loader.js";
 import {
   AssemblyScene,
   firstVisibleHit,
@@ -102,6 +110,9 @@ const els = {
   s42FolderButton: document.getElementById("s42-folder-button"),
   assemblyViewNote: document.getElementById("assembly-view-note"),
   status: document.getElementById("status"),
+  ingestWarning: document.getElementById("ingest-warning"),
+  ingestWarningText: document.getElementById("ingest-warning-text"),
+  ingestWarningDismiss: document.getElementById("ingest-warning-dismiss"),
   canvas: document.getElementById("scene"),
   sceneLoader: document.getElementById("scene-loader"),
   sceneLoaderTitle: document.getElementById("scene-loader-title"),
@@ -135,6 +146,12 @@ const els = {
   axesBtn: document.getElementById("axes-toggle"),
   exportBtn: document.getElementById("export-open"),
   exportModal: document.getElementById("export-modal"),
+  savePngBtn: document.getElementById("save-png"),
+  measureBtn: document.getElementById("measure-toggle"),
+  measureTools: document.getElementById("measure-tools"),
+  shareBtn: document.getElementById("share-view"),
+  searchInput: document.getElementById("assembly-search"),
+  searchCount: document.getElementById("assembly-search-count"),
   sizeReadout: document.getElementById("size-readout"),
   viewButtons: {
     iso: document.getElementById("view-iso"),
@@ -525,9 +542,48 @@ function hideSceneLoader() {
   els.sceneLoader.hidden = true;
 }
 
+function setModelControlsEnabled(enabled) {
+  const controls = [
+    els.edgesBtn,
+    els.wireBtn,
+    els.shadingBtn,
+    els.materialBtn,
+    ...Object.values(els.viewButtons),
+    els.projectionBtn,
+    els.savePngBtn,
+    els.sectionBtn,
+    els.measureBtn,
+    els.shareBtn,
+  ];
+  for (const btn of controls) {
+    if (btn) btn.disabled = !enabled;
+  }
+}
+
+function showIngestWarning(message) {
+  if (!els.ingestWarning || !els.ingestWarningText) return;
+  if (!message) {
+    clearIngestWarning();
+    return;
+  }
+  els.ingestWarningText.textContent = message;
+  els.ingestWarning.hidden = false;
+}
+
+function clearIngestWarning() {
+  if (!els.ingestWarning || !els.ingestWarningText) return;
+  els.ingestWarningText.textContent = "";
+  els.ingestWarning.hidden = true;
+}
+
+if (els.ingestWarningDismiss) {
+  els.ingestWarningDismiss.addEventListener("click", clearIngestWarning);
+}
+
 function clearScene() {
   hideSceneLoader();
   setExport(null);
+  setModelControlsEnabled(false);
   for (const obj of [meshObject, edgesObject, curveGroup, displayGroup]) {
     if (!obj) continue;
     scene.remove(obj);
@@ -559,14 +615,16 @@ function clearScene() {
     els.featureDetail.textContent = "";
   }
   if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
+  renderer.clippingPlanes = [];
   if (els.sectionBtn) els.sectionBtn.setAttribute("aria-pressed", "false");
   if (els.sectionTools) els.sectionTools.hidden = true;
-  renderer.clippingPlanes = [];
   if (typeof clearShareMsg === "function") clearShareMsg();
-  const searchEl = document.getElementById("assembly-search");
-  if (searchEl) searchEl.value = "";
-  const searchCountEl = document.getElementById("assembly-search-count");
-  if (searchCountEl) searchCountEl.textContent = "";
+  if (els.searchInput) els.searchInput.value = "";
+  if (els.searchCount) els.searchCount.textContent = "";
+  measuring = false;
+  if (els.measureBtn) els.measureBtn.setAttribute("aria-pressed", "false");
+  if (els.measureTools) els.measureTools.hidden = true;
+  if (els.canvas) els.canvas.classList.remove("measuring");
   if (typeof clearMeasure === "function") clearMeasure();
   shareSource = null;
   requestRender();
@@ -1196,6 +1254,9 @@ function renderGate(summary) {
     ? `<div class="kv"><span>Issue</span><code>${esc(record.failed_check)}</code></div>`
     : "";
   const warnings = (summary.warnings || [])
+    .map((w) => `<li>${esc(w.detail || w.class)}</li>`)
+    .join("");
+  const rawWarnings = (summary.warnings || [])
     .map((w) => `<li><code>${esc(w.class)}</code> — ${esc(w.detail)}</li>`)
     .join("");
   els.gate.innerHTML = `
@@ -1204,14 +1265,16 @@ function renderGate(summary) {
     <div class="kv"><span>Vertices</span><code>${record.vertex_count.toLocaleString("en-US")}</code></div>
     <div class="kv"><span>Triangles</span><code>${record.triangle_count.toLocaleString("en-US")}</code></div>
     <div class="kv"><span>Size</span><code>${fmtSize(record.bounding_box)}</code></div>
+    ${warnings ? `<div class="kv"><span>warnings</span></div><ul class="warns">${warnings}</ul>` : ""}
     <details class="tech-details">
       <summary>Technical details</summary>
       <div class="tech-details-body">
+        <p class="dim">Gate: spec §3.4 (<code>_score_export</code> mirror)</p>
         <div class="kv"><span>gate status</span><code>${esc(record.status)}</code></div>
         ${record.failed_check ? `<div class="kv"><span>failed check</span><code>${esc(record.failed_check)}</code></div>` : ""}
         <div class="kv"><span>degenerate</span><code>${record.degenerate_triangle_count}</code> <span class="dim">(max ${MAX_DEGENERATE_TRIANGLES})</span></div>
         <div class="kv"><span>bounding box</span><code>${fmtBbox(record.bounding_box)}</code></div>
-        ${warnings ? `<div class="kv"><span>warnings</span></div><ul class="warns">${warnings}</ul>` : ""}
+        ${rawWarnings ? `<div class="kv"><span>warnings</span></div><ul class="warns">${rawWarnings}</ul>` : ""}
       </div>
     </details>
   `;
@@ -1372,6 +1435,7 @@ function renderFeatureTree(tree, hasGeometry) {
       <div class="tech-details-body">
         <div class="kv"><span>mode</span><code>feature-tree-only</code></div>
         <div class="kv"><span>CATPrtCont</span><code>${tree.containers.catprtcont}</code></div>
+        <p class="feature-note dim">${tree.feature_names} framed feature-name record(s), byte order — a name census of the parametric records.</p>
       </div>
     </details>
   `;
@@ -1706,15 +1770,6 @@ async function loadFlatAssemblyFromQuery() {
   }
 
   const meshPackConsumers = new Map();
-  const meshPackInfo = new Map();
-  for (const pack of Array.isArray(manifest.mesh_packs) ? manifest.mesh_packs : []) {
-    if (typeof pack?.url === "string" && typeof pack.sha256 === "string") {
-      meshPackInfo.set(new URL(pack.url, manifestUrl).href, {
-        sha256: pack.sha256.toLowerCase(),
-        compression: pack.compression,
-      });
-    }
-  }
   for (const record of manifest.instances) {
     if (typeof record?.mesh_url === "string" && Number.isSafeInteger(record.mesh_offset)) {
       const packUrl = new URL(record.mesh_url, manifestUrl);
@@ -1724,158 +1779,119 @@ async function loadFlatAssemblyFromQuery() {
       meshPackConsumers.set(packUrl.href, (meshPackConsumers.get(packUrl.href) || 0) + 1);
     }
   }
-  const meshPackBuffers = new Map();
-  function startMeshPack(meshUrl) {
-    if (meshUrl.origin !== manifestUrl.origin) {
-      throw new Error(`flat assembly mesh must be same-origin: ${meshUrl.href}`);
-    }
-    let entry = meshPackBuffers.get(meshUrl.href);
-    if (!entry) {
-      const promise = (async () => {
-        const packResponse = await fetch(meshUrl);
-        if (!packResponse.ok) throw new Error(`mesh pack fetch failed: ${packResponse.status}`);
-        const compressed = await packResponse.arrayBuffer();
-        const packInfo = meshPackInfo.get(meshUrl.href);
-        if (packInfo?.sha256) {
-          const digest = await crypto.subtle.digest("SHA-256", compressed);
-          const actualHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-          if (actualHash !== packInfo.sha256) throw new Error("S42 mesh package checksum mismatch");
-        }
-        if (packInfo?.compression === "gzip") {
-          if (typeof DecompressionStream !== "function") {
-            throw new Error("this browser cannot decompress the S42 mesh package");
-          }
-          const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
-          return new Response(stream).arrayBuffer();
-        }
-        return compressed;
-      })();
-      // Prevent unhandled rejections if a prefetched pack fails before
-      // AssemblyScene.loadAssembly awaits its parts.
-      promise.catch(() => {});
-      entry = { promise, remaining: meshPackConsumers.get(meshUrl.href) || 0 };
-      meshPackBuffers.set(meshUrl.href, entry);
-    }
-    return entry;
-  }
-  async function readMeshPack(meshUrl) {
-    const entry = startMeshPack(meshUrl);
-    try {
-      return await entry.promise;
-    } finally {
-      entry.remaining -= 1;
-      if (entry.remaining <= 0) meshPackBuffers.delete(meshUrl.href);
-    }
-  }
-
-  const entries = new Map();
-  for (const record of manifest.instances) {
-    if (
-      !record || typeof record.part_number !== "string" ||
-      (typeof record.source_url !== "string" && typeof record.mesh_url !== "string") ||
-      entries.has(record.part_number)
-    ) {
-      throw new Error("flat assembly manifest has an invalid or duplicate part entry");
-    }
-    entries.set(record.part_number, {
-      ...(typeof record.source_url === "string" ? {
-        getBytes: async () => {
-          const assetUrl = new URL(record.source_url, manifestUrl);
-          if (assetUrl.origin !== manifestUrl.origin) {
-            throw new Error(`flat assembly part must be same-origin: ${record.part_number}`);
-          }
-          const partResponse = await fetch(assetUrl);
-          if (!partResponse.ok) throw new Error(`part fetch failed: ${partResponse.status}`);
-          return new Uint8Array(await partResponse.arrayBuffer());
-        },
-      } : {}),
-      ...(typeof record.mesh_url === "string" ? {
-        getGeometry: async () => {
-          if (
-            !Number.isSafeInteger(record.vertex_count) || record.vertex_count <= 0 ||
-            !Number.isSafeInteger(record.triangle_count) || record.triangle_count <= 0
-          ) {
-            throw new Error(`invalid predecoded mesh counts for ${record.part_number}`);
-          }
-          const meshUrl = new URL(record.mesh_url, manifestUrl);
-          if (meshUrl.origin !== manifestUrl.origin) {
-            throw new Error(`flat assembly mesh must be same-origin: ${record.part_number}`);
-          }
-          const vertexBytes = record.vertex_count * 3 * Float32Array.BYTES_PER_ELEMENT;
-          const indexBytes = record.triangle_count * 3 * Uint32Array.BYTES_PER_ELEMENT;
-          const meshBytes = vertexBytes + indexBytes;
-          if (!Number.isSafeInteger(meshBytes)) {
-            throw new Error(`predecoded mesh is too large for ${record.part_number}`);
-          }
-          const packed = record.mesh_offset !== undefined || record.mesh_length !== undefined;
-          let sourceBuffer;
-          let baseOffset = 0;
-          let byteLength = 0;
-          if (packed) {
-            if (
-              !Number.isSafeInteger(record.mesh_offset) || record.mesh_offset < 0 ||
-              !Number.isSafeInteger(record.mesh_length) || record.mesh_length !== meshBytes ||
-              !meshPackConsumers.has(meshUrl.href)
-            ) {
-              throw new Error(`invalid packed mesh range for ${record.part_number}`);
-            }
-            const packBuffer = await readMeshPack(meshUrl);
-            const meshEnd = record.mesh_offset + record.mesh_length;
-            if (!Number.isSafeInteger(meshEnd) || meshEnd > packBuffer.byteLength) {
-              throw new Error(`packed mesh range exceeds its package for ${record.part_number}`);
-            }
-            sourceBuffer = packBuffer;
-            baseOffset = record.mesh_offset;
-            byteLength = record.mesh_length;
-          } else {
-            const meshResponse = await fetch(meshUrl);
-            if (!meshResponse.ok) throw new Error(`mesh fetch failed: ${meshResponse.status}`);
-            sourceBuffer = await meshResponse.arrayBuffer();
-            baseOffset = 0;
-            byteLength = sourceBuffer.byteLength;
-          }
-          if (byteLength !== vertexBytes + indexBytes) {
-            throw new Error(`predecoded mesh size mismatch for ${record.part_number}`);
-          }
-          const vertexOffset = baseOffset;
-          const indexOffset = baseOffset + vertexBytes;
-          const vertices = vertexOffset % Float32Array.BYTES_PER_ELEMENT === 0
-            ? new Float32Array(sourceBuffer, vertexOffset, record.vertex_count * 3)
-            : new Float32Array(sourceBuffer.slice(vertexOffset, vertexOffset + vertexBytes));
-          const triangles = indexOffset % Uint32Array.BYTES_PER_ELEMENT === 0
-            ? new Uint32Array(sourceBuffer, indexOffset, record.triangle_count * 3)
-            : new Uint32Array(sourceBuffer.slice(indexOffset, indexOffset + indexBytes));
-          for (const index of triangles) {
-            if (index >= record.vertex_count) {
-              throw new Error(`predecoded mesh index out of range for ${record.part_number}`);
-            }
-          }
-          return {
-            geometry: buildBufferGeometry(vertices, triangles),
-            summary: { vertex_count: record.vertex_count, triangle_count: record.triangle_count },
-          };
-        },
-      } : {}),
-    });
-  }
-  const catalog = { resolvePart: (name) => entries.get(name) || null };
-
-  resetBeforeDecode("assembly", manifest.title || "flat assembly");
-  if (els.explodedToolbar) els.explodedToolbar.hidden = true;
-  if (!captureMode) {
-    showSceneLoader(0, manifest.instances.length);
-  }
-  setStatus(`decoding ${manifest.instances.length} assembly parts…`);
-  if (captureMode) {
-    assemblyScene.setEdges(false);
-    showEdges = false;
-  }
+  const meshPackReader = createMeshPackReader({
+    manifestUrl,
+    meshPacks: manifest.mesh_packs,
+    meshPackConsumers,
+  });
+  const { readMeshPack } = meshPackReader;
 
   let counts;
+  let catalog;
   try {
-    for (const packHref of meshPackConsumers.keys()) {
-      startMeshPack(new URL(packHref));
+    const entries = new Map();
+    for (const record of manifest.instances) {
+      if (
+        !record || typeof record.part_number !== "string" ||
+        (typeof record.source_url !== "string" && typeof record.mesh_url !== "string") ||
+        entries.has(record.part_number)
+      ) {
+        throw new Error("flat assembly manifest has an invalid or duplicate part entry");
+      }
+      entries.set(record.part_number, {
+        ...(typeof record.source_url === "string" ? {
+          getBytes: async () => {
+            const assetUrl = new URL(record.source_url, manifestUrl);
+            if (assetUrl.origin !== manifestUrl.origin) {
+              throw new Error(`flat assembly part must be same-origin: ${record.part_number}`);
+            }
+            const partResponse = await fetch(assetUrl);
+            if (!partResponse.ok) throw new Error(`part fetch failed: ${partResponse.status}`);
+            return new Uint8Array(await partResponse.arrayBuffer());
+          },
+        } : {}),
+        ...(typeof record.mesh_url === "string" ? {
+          getGeometry: async () => {
+            if (
+              !Number.isSafeInteger(record.vertex_count) || record.vertex_count <= 0 ||
+              !Number.isSafeInteger(record.triangle_count) || record.triangle_count <= 0
+            ) {
+              throw new Error(`invalid predecoded mesh counts for ${record.part_number}`);
+            }
+            const meshUrl = new URL(record.mesh_url, manifestUrl);
+            if (meshUrl.origin !== manifestUrl.origin) {
+              throw new Error(`flat assembly mesh must be same-origin: ${record.part_number}`);
+            }
+            const vertexBytes = record.vertex_count * 3 * Float32Array.BYTES_PER_ELEMENT;
+            const indexBytes = record.triangle_count * 3 * Uint32Array.BYTES_PER_ELEMENT;
+            const meshBytes = vertexBytes + indexBytes;
+            if (!Number.isSafeInteger(meshBytes)) {
+              throw new Error(`predecoded mesh is too large for ${record.part_number}`);
+            }
+            const packed = record.mesh_offset !== undefined || record.mesh_length !== undefined;
+            let sourceBuffer;
+            let baseOffset = 0;
+            let byteLength = 0;
+            if (packed) {
+              if (
+                !Number.isSafeInteger(record.mesh_offset) || record.mesh_offset < 0 ||
+                !Number.isSafeInteger(record.mesh_length) || record.mesh_length !== meshBytes ||
+                !meshPackConsumers.has(meshUrl.href)
+              ) {
+                throw new Error(`invalid packed mesh range for ${record.part_number}`);
+              }
+              const packBuffer = await readMeshPack(meshUrl);
+              const meshEnd = record.mesh_offset + record.mesh_length;
+              if (!Number.isSafeInteger(meshEnd) || meshEnd > packBuffer.byteLength) {
+                throw new Error(`packed mesh range exceeds its package for ${record.part_number}`);
+              }
+              sourceBuffer = packBuffer;
+              baseOffset = record.mesh_offset;
+              byteLength = record.mesh_length;
+            } else {
+              const meshResponse = await fetch(meshUrl);
+              if (!meshResponse.ok) throw new Error(`mesh fetch failed: ${meshResponse.status}`);
+              sourceBuffer = await meshResponse.arrayBuffer();
+              baseOffset = 0;
+              byteLength = sourceBuffer.byteLength;
+            }
+            if (byteLength !== vertexBytes + indexBytes) {
+              throw new Error(`predecoded mesh size mismatch for ${record.part_number}`);
+            }
+            const vertexOffset = baseOffset;
+            const indexOffset = baseOffset + vertexBytes;
+            const vertices = vertexOffset % Float32Array.BYTES_PER_ELEMENT === 0
+              ? new Float32Array(sourceBuffer, vertexOffset, record.vertex_count * 3)
+              : new Float32Array(sourceBuffer.slice(vertexOffset, vertexOffset + vertexBytes));
+            const triangles = indexOffset % Uint32Array.BYTES_PER_ELEMENT === 0
+              ? new Uint32Array(sourceBuffer, indexOffset, record.triangle_count * 3)
+              : new Uint32Array(sourceBuffer.slice(indexOffset, indexOffset + indexBytes));
+            for (const index of triangles) {
+              if (index >= record.vertex_count) {
+                throw new Error(`predecoded mesh index out of range for ${record.part_number}`);
+              }
+            }
+            return {
+              geometry: buildBufferGeometry(vertices, triangles),
+              summary: { vertex_count: record.vertex_count, triangle_count: record.triangle_count },
+            };
+          },
+        } : {}),
+      });
     }
+    catalog = { resolvePart: (name) => entries.get(name) || null };
+
+    resetBeforeDecode("assembly", manifest.title || "flat assembly");
+    if (els.explodedToolbar) els.explodedToolbar.hidden = true;
+    if (!captureMode) {
+      showSceneLoader(0, manifest.instances.length);
+    }
+    setStatus(`decoding ${manifest.instances.length} assembly parts…`);
+    if (captureMode) {
+      assemblyScene.setEdges(false);
+      showEdges = false;
+    }
+
     if (manifest.instances.some((record) => typeof record?.source_url === "string")) {
       await ensureWasmReady();
       if (isStaleLoad(epoch)) return false;
@@ -1895,7 +1911,7 @@ async function loadFlatAssemblyFromQuery() {
       },
     });
   } finally {
-    meshPackBuffers.clear();
+    meshPackReader.dispose();
   }
   if (isStaleLoad(epoch) || !counts || counts.cancelled) return false;
   if (
@@ -1937,6 +1953,7 @@ async function loadFlatAssemblyFromQuery() {
     label.textContent = `${manifest.title || "flat assembly"} · ${counts.uniqueGeometries}/${manifest.instances.length} meshes`;
     document.body.append(label);
   }
+  setModelControlsEnabled(true);
   viewerState.status = "loaded";
   publishState();
   resize();
@@ -2045,11 +2062,23 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
   let exportError = null;
   let inspectError = null;
   try {
-    decoded = decode_export(bytes);
-    summary = decoded.summary;
-    viewerState.curveCount = decoded.curves.length;
+    const part = decode_part(bytes);
+    decoded = part.export;
+    exportError = part.exportError;
+    doc = part.inspect;
+    inspectError = part.inspectError;
+    if (decoded) {
+      summary = decoded.summary;
+      viewerState.curveCount = decoded.curves.length;
+    }
   } catch (err) {
     exportError = err;
+    // A trap in the combined decode must not take the file details with it.
+    try {
+      doc = decode_inspect(bytes);
+    } catch (inspectFailure) {
+      inspectError = inspectFailure;
+    }
   }
   const displayBlock = summary ? summary.no_surface_display : null;
   const displayPoints = decoded && decoded.points ? decoded.points : null;
@@ -2080,11 +2109,6 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
   setDisplayLabel(hasDisplay ? displayBlock.label : null);
   if (hasDisplay) {
     buildDisplayCarriers(displayPoints, displaySegments || new Uint32Array());
-  }
-  try {
-    doc = decode_inspect(bytes);
-  } catch (err) {
-    inspectError = err;
   }
 
   if (doc) {
@@ -2186,12 +2210,14 @@ async function loadFile(file, epoch = nextLoadEpoch()) {
       `${file.name} — ${displayBlock.label} ` +
         "(points and curves only, no 3D surface)",
     );
+    setModelControlsEnabled(true);
     viewerState.status = "loaded";
   } else {
     setStatus(
       `${file.name} — ${summary.vertex_count} vertices, ` +
         `${summary.triangle_count} triangles`,
     );
+    setModelControlsEnabled(true);
     viewerState.status = "loaded";
   }
   publishState();
@@ -2240,6 +2266,11 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null, epoch = ne
     orbit,
     autoFrame: true,
     isCancelled: () => isStaleLoad(epoch),
+    onProgress: ({ completed, total }) => {
+      if (isStaleLoad(epoch)) return;
+      const percent = total > 0 ? Math.floor((completed / total) * 100) : 100;
+      setStatus(`Decoding assembly ${rootProduct.name}: ${completed}/${total} parts (${percent}%)…`);
+    },
   });
   if (isStaleLoad(epoch) || !counts || counts.cancelled) return;
 
@@ -2283,6 +2314,7 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null, epoch = ne
           `(${counts.placedInstances} placed, ${counts.identityInstances} identity, ` +
           `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable)`,
   );
+  setModelControlsEnabled(true);
   viewerState.status = "loaded";
   publishState();
   resize();
@@ -2359,21 +2391,43 @@ async function loadS42MeshCollection(catalog, epoch = nextLoadEpoch()) {
   els.assemblyViewNote.hidden = false;
   setAssemblyExport(manifest.title || "TR-1700-S42");
   setStatus(`TR-1700 S42 — ${counts.uniqueGeometries}/${S42_RENDERED_PART_COUNT} unique part meshes decoded`);
+  setModelControlsEnabled(true);
   viewerState.status = "loaded";
   publishState();
   resize();
 }
 
+function formatZipWarnings(warnings) {
+  if (!Array.isArray(warnings) || warnings.length === 0) return "";
+  const byArchive = new Map();
+  for (const w of warnings) {
+    const archive = w.archive || "archive.zip";
+    if (!byArchive.has(archive)) byArchive.set(archive, []);
+    byArchive.get(archive).push(w.entry || w.path || "unknown");
+  }
+  const parts = [];
+  for (const [archive, entries] of byArchive.entries()) {
+    const shown = entries.length <= 5
+      ? entries.join(", ")
+      : `${entries.slice(0, 5).join(", ")} (+${entries.length - 5} more)`;
+    parts.push(
+      `Skipped ${entries.length} ${entries.length === 1 ? "entry" : "entries"} in ${archive} (unsupported compression): ${shown}.`,
+    );
+  }
+  return parts.join(" ");
+}
+
 async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
+  clearIngestWarning();
   let isSinglePart = false;
   if (inputs instanceof FileList || Array.isArray(inputs)) {
     if (inputs.length === 1) {
-      const name = inputs[0].name.toLowerCase();
-      if (name.endsWith(".catpart") && !name.endsWith(".zip")) {
+      const name = (inputs[0].name || "").toLowerCase();
+      if (name.endsWith(".catpart") && !name.endsWith(".zip") && inputs[0] instanceof Blob) {
         isSinglePart = true;
       }
     }
-  } else if (inputs && inputs.name) {
+  } else if (inputs && inputs.name && inputs instanceof Blob) {
     const name = inputs.name.toLowerCase();
     if (name.endsWith(".catpart") && !name.endsWith(".zip")) {
       isSinglePart = true;
@@ -2386,9 +2440,22 @@ async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
     return;
   }
 
+  const noticeParts = [];
   try {
-    const result = await ingestFiles(inputs);
+    setStatus("Reading uploaded files…");
+    const result = await ingestFiles(inputs, {
+      onProgress: ({ archive, completed, total }) => {
+        if (isStaleLoad(epoch)) return;
+        if (archive) {
+          setStatus(`Unpacking ${archive}: ${completed}/${total} entries…`);
+        } else {
+          setStatus(`Unpacking: ${completed}/${total} entries…`);
+        }
+      },
+    });
     if (isStaleLoad(epoch)) return;
+    const zipWarning = formatZipWarnings(result.warnings);
+    if (zipWarning) noticeParts.push(zipWarning);
     if (isS42Catalog(result.catalog)) {
       await loadS42MeshCollection(result.catalog, epoch);
     } else if (result.hasRootProduct && result.rootProduct) {
@@ -2396,6 +2463,15 @@ async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
     } else if (result.partsCount > 0 && result.productsCount === 0) {
       const parts = result.catalog.getParts();
       const firstPart = parts[0];
+      if (parts.length > 1) {
+        const extra = parts.slice(1).map((p) => p.name);
+        const extraShown = extra.length <= 5
+          ? extra.join(", ")
+          : `${extra.slice(0, 5).join(", ")} (+${extra.length - 5} more)`;
+        noticeParts.push(
+          `Opened ${firstPart.name}; skipped ${extra.length} extra .CATPart ${extra.length === 1 ? "file" : "files"} without a .CATProduct: ${extraShown}. Drop a .CATProduct with its parts or choose a single .CATPart.`,
+        );
+      }
       const bytes = await firstPart.getBytes();
       if (isStaleLoad(epoch)) return;
       const fakeFile = new File([bytes], firstPart.name);
@@ -2412,6 +2488,11 @@ async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
         error_class: "missing-product-file",
         detail: "No .CATProduct file found in uploaded files or archive",
       };
+    }
+    // A newer load may have started while this one was still finishing.
+    if (isStaleLoad(epoch)) return;
+    if (noticeParts.length > 0) {
+      showIngestWarning(noticeParts.join(" "));
     }
   } catch (err) {
     if (isStaleLoad(epoch)) return;
@@ -2431,6 +2512,9 @@ async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
         ? "the viewer failed to initialise"
         : "Failed to load assembly",
     );
+    if (noticeParts.length > 0) {
+      showIngestWarning(noticeParts.join(" "));
+    }
     publishState();
   }
 }
@@ -2781,11 +2865,17 @@ resize();
     if (handoff.status === "ok" && Array.isArray(handoff.files) && handoff.files.length > 0) {
       await handleUploadedInputs(handoff.files);
     } else if (handoff.status === "expired") {
-      setStatus("The file dropped on the home page expired before it could open. Drop the file here again.");
+      const msg = "The file dropped on the home page expired before it could open. Drop the file here again.";
+      setStatus(msg);
+      showIngestWarning(msg);
     } else if (handoff.status === "blocked") {
-      setStatus("Browser storage blocked passing the file from the home page. Drop the file here directly.");
+      const msg = "Browser storage blocked passing the file from the home page. Drop the file here directly.";
+      setStatus(msg);
+      showIngestWarning(msg);
     } else {
-      setStatus("No pending file was found from the home page. Drop the file here again.");
+      const msg = "No pending file was found from the home page. Drop the file here again.";
+      setStatus(msg);
+      showIngestWarning(msg);
     }
   }
   applySharedView();
