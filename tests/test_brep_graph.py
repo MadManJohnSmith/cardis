@@ -1126,6 +1126,253 @@ def test_write_step_writes_only_a_successful_render(cube, step_options, tmp_path
     assert not refused.exists()
 
 
+def _closed_prism_graph(n_sides: int, template: G.BodyGraph) -> G.BodyGraph:
+    """Build a valid closed n-sided prism BodyGraph with n_sides + 2 faces."""
+    import math
+
+    from catpart.brep.shell import SHELL_CLOSED
+
+    by_kind = {}
+    surface_claim = ""
+    surface_label = ""
+    for node in template.nodes:
+        by_kind.setdefault(node.id.kind, node.provenance)
+        if node.id.kind == G.NODE_FACE and node.data.surface is not None and not surface_claim:
+            surface_claim = node.data.surface.claim
+            surface_label = node.data.surface.label
+
+    prov_body = by_kind[G.NODE_BODY]
+    prov_lump = by_kind[G.NODE_LUMP]
+    prov_shell = by_kind[G.NODE_SHELL]
+    prov_face = by_kind[G.NODE_FACE]
+    prov_loop = by_kind[G.NODE_LOOP]
+    prov_edge = by_kind[G.NODE_EDGE]
+    prov_vtx = by_kind[G.NODE_VERTEX]
+
+    body_id = G.NodeId(G.NODE_BODY, 0)
+    lump_id = G.NodeId(G.NODE_LUMP, 0)
+    shell_id = G.NodeId(G.NODE_SHELL, 0)
+
+    nodes: list[G.Node] = [
+        G.Node(body_id, prov_body, G.BodyData(True, None), G.STATUS_OK),
+        G.Node(lump_id, prov_lump, G.LumpData("single"), G.STATUS_OK),
+    ]
+    arcs: list[G.Arc] = [
+        G.Arc(G.ARC_BODY_LUMP, body_id, lump_id, None, prov_lump),
+        G.Arc(G.ARC_LUMP_SHELL, lump_id, shell_id, None, prov_shell),
+    ]
+
+    positions = [
+        (math.cos(2.0 * math.pi * i / n_sides), math.sin(2.0 * math.pi * i / n_sides), 0.0)
+        for i in range(n_sides)
+    ] + [
+        (math.cos(2.0 * math.pi * i / n_sides), math.sin(2.0 * math.pi * i / n_sides), 1.0)
+        for i in range(n_sides)
+    ]
+
+    bot_ring = [0] + list(range(n_sides - 1, 0, -1))
+    bot_tris = [(bot_ring[0], bot_ring[i], bot_ring[i + 1]) for i in range(1, n_sides - 1)]
+    top_ring = list(range(n_sides, 2 * n_sides))
+    top_tris = [(top_ring[0], top_ring[i], top_ring[i + 1]) for i in range(1, n_sides - 1)]
+
+    face_specs = [
+        (bot_ring, (0.0, 0.0, -1.0), 0.0, bot_tris),
+        (top_ring, (0.0, 0.0, 1.0), -1.0, top_tris),
+    ]
+    for i in range(n_sides):
+        j = (i + 1) % n_sides
+        b0, b1, t0, t1 = i, j, n_sides + i, n_sides + j
+        mid = 2.0 * math.pi * (i + 0.5) / n_sides
+        nx, ny = math.cos(mid), math.sin(mid)
+        px, py, _ = positions[b0]
+        face_specs.append(
+            ([b0, b1, t1, t0], (nx, ny, 0.0), -(nx * px + ny * py), [(b0, b1, t1), (b0, t1, t0)])
+        )
+
+    edge_map: dict[tuple[int, int], int] = {}
+    edge_list: list[tuple[int, int]] = []
+
+    def get_edge(u: int, v: int) -> tuple[int, bool]:
+        if u < v:
+            key, orient = (u, v), True
+        else:
+            key, orient = (v, u), False
+        idx = edge_map.get(key)
+        if idx is None:
+            idx = len(edge_list)
+            edge_map[key] = idx
+            edge_list.append(key)
+        return idx, orient
+
+    face_nodes: list[G.Node] = []
+    loop_nodes: list[G.Node] = []
+    face_arcs: list[G.Arc] = []
+    for f_idx, (ring, normal, offset, tris) in enumerate(face_specs):
+        face_id = G.NodeId(G.NODE_FACE, f_idx)
+        loop_id = G.NodeId(G.NODE_LOOP, f_idx)
+        surface = G.SurfaceReading(
+            entity="PLANE",
+            label=surface_label,
+            claim=surface_claim,
+            normal=normal,
+            offset=offset,
+        )
+        face_nodes.append(
+            G.Node(
+                face_id,
+                prov_face,
+                G.FaceData(
+                    record_offset=f_idx * 32,
+                    marker=0x4C,
+                    loop_count=1,
+                    triangles=tuple(tris),
+                    surface=surface,
+                    surface_labels=("plane",),
+                    surface_disagreement=False,
+                    count_variant=False,
+                    oriented=True,
+                ),
+                G.STATUS_OK,
+            )
+        )
+        loop_nodes.append(
+            G.Node(
+                loop_id,
+                prov_loop,
+                G.LoopData(
+                    face=face_id,
+                    length=len(ring),
+                    kind="ring",
+                    closed_cycle=True,
+                    degenerate=False,
+                ),
+                G.STATUS_OK,
+            )
+        )
+        face_arcs.append(G.Arc(G.ARC_SHELL_FACE, shell_id, face_id, None, prov_shell))
+        face_arcs.append(G.Arc(G.ARC_FACE_LOOP, face_id, loop_id, None, prov_loop))
+        for k in range(len(ring)):
+            e_idx, orient = get_edge(ring[k], ring[(k + 1) % len(ring)])
+            face_arcs.append(
+                G.Arc(G.ARC_LOOP_EDGE, loop_id, G.NodeId(G.NODE_EDGE, e_idx), orient, prov_edge)
+            )
+
+    n_faces = len(face_specs)
+    total_tris = sum(len(tris) for _, _, _, tris in face_specs)
+    nodes.append(
+        G.Node(
+            shell_id,
+            prov_shell,
+            G.ShellData(
+                status=SHELL_CLOSED,
+                face_offsets=tuple(range(n_faces)),
+                triangle_count=total_tris,
+                edge_count=len(edge_list),
+                boundary_edges=0,
+                max_edge_degree=2,
+                oriented=True,
+                signed_volume=1.0,
+            ),
+            G.STATUS_OK,
+        )
+    )
+    nodes.extend(face_nodes)
+    nodes.extend(loop_nodes)
+    arcs.extend(face_arcs)
+
+    for e_idx, (u, v) in enumerate(edge_list):
+        edge_id = G.NodeId(G.NODE_EDGE, e_idx)
+        nodes.append(G.Node(edge_id, prov_edge, G.EdgeData(start=u, end=v), G.STATUS_OK))
+        arcs.append(G.Arc(G.ARC_EDGE_VERTEX, edge_id, G.NodeId(G.NODE_VERTEX, u), None, prov_edge))
+        arcs.append(G.Arc(G.ARC_EDGE_VERTEX, edge_id, G.NodeId(G.NODE_VERTEX, v), None, prov_edge))
+
+    for v_idx, pos in enumerate(positions):
+        nodes.append(
+            G.Node(
+                G.NodeId(G.NODE_VERTEX, v_idx),
+                prov_vtx,
+                G.VertexData(rank=v_idx, position=pos),
+                G.STATUS_OK,
+            )
+        )
+
+    return G.BodyGraph(
+        nodes=tuple(nodes),
+        arcs=tuple(arcs),
+        store=G.StoreRef("synthetic", "synthetic", 0, 100),
+        policy=G.GraphPolicy(),
+        completeness=G.Completeness(
+            body=1,
+            lump=1,
+            shell=1,
+            shell_closed=1,
+            face=n_faces,
+            face_placed=n_faces,
+            face_unplaced=0,
+            loop=n_faces,
+            edge=len(edge_list),
+            vertex=len(positions),
+            unknown=0,
+            skipped_refs=0,
+            excluded_loops=0,
+        ),
+        annotations=(),
+        status=G.STATUS_COMPLETE,
+        index_space=G.INDEX_POOL,
+    )
+
+
+def test_render_step_invokes_topology_once_per_shell_and_is_byte_identical(
+    cube, step_options, monkeypatch
+):
+    prism = _closed_prism_graph(24, cube)
+    shell_id = G.NodeId(G.NODE_SHELL, 0)
+
+    # Indexed and standalone _topology calls must agree identically.
+    index = S._GraphIndex.build(prism)
+    assert S._topology(prism, shell_id) == S._topology(prism, shell_id, index=index)
+
+    orig_topology = S._topology
+    calls: list[tuple[G.NodeId, bool]] = []
+
+    def counting_topology(graph, shell, index=None):
+        calls.append((shell, index is not None))
+        return orig_topology(graph, shell, index=index)
+
+    monkeypatch.setattr(S, "_topology", counting_topology)
+
+    for face_mode in ("exact", "facet"):
+        opts = dataclasses.replace(step_options, face_mode=face_mode)
+        calls.clear()
+        export = S.render_step(prism, options=opts)
+        assert calls == [(shell_id, True)]
+        # Direct _render without prebuilt topologies must be byte-identical.
+        direct = S._render(prism, opts, S.StepHeader())
+        assert export.text == direct.text
+        assert export.sha256 == direct.sha256
+        assert export.entity_counts == direct.entity_counts
+
+    # Multi-shell closed graph invokes _topology once per shell (2 total, not 4).
+    shifted = tuple((x + 3.0, y, z) for x, y, z in CUBE)
+    points = [_f32(p) for p in CUBE + list(shifted)]
+    faces = [_record(marker, refs, normal=normal) for marker, refs, normal in CUBE_FACES]
+    faces += [
+        _record(marker, tuple(index + 8 for index in refs), normal=normal)
+        for marker, refs, normal in CUBE_FACES
+    ]
+    two_shell = _graph(points, faces)
+    multi_opts = dataclasses.replace(
+        step_options, face_mode="exact", outer_shell=G.NodeId(G.NODE_SHELL, 0)
+    )
+    calls.clear()
+    multi_export = S.render_step(two_shell, options=multi_opts)
+    assert calls == [(G.NodeId(G.NODE_SHELL, 0), True), (G.NodeId(G.NODE_SHELL, 1), True)]
+    multi_direct = S._render(two_shell, multi_opts, S.StepHeader())
+    assert multi_export.text == multi_direct.text
+    assert multi_export.sha256 == multi_direct.sha256
+    assert multi_export.entity_counts == multi_direct.entity_counts
+
+
 # --------------------------------------------------------------------
 # Committed artifacts (claims CSV + evidence note)
 # --------------------------------------------------------------------
