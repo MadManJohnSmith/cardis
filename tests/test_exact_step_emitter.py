@@ -369,7 +369,8 @@ def test_export_failure_is_structured(tmp_path: Path, monkeypatch) -> None:
     assert vertices == [] and triangles == []
 
 
-def test_open_sheet_refuses_flat_sheet(tmp_path: Path, monkeypatch) -> None:
+def test_open_sheet_refuses_no_closed_shell(tmp_path: Path, monkeypatch) -> None:
+    """Planar open sheets are now classified as flat-sheet rather than no-closed-shell."""
     vertices: list[Point] = [
         (0.0, 0.0, 0.0),
         (1.0, 0.0, 0.0),
