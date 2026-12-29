@@ -462,23 +462,63 @@ export class GeometryPool {
 
 /**
  * Builds a THREE.BufferGeometry from decoded vertex coordinates and triangle indices.
- * Computes vertex normals automatically.
+ * Computes vertex normals automatically. Optionally attaches per-triangle native
+ * CATIA RGB colors (Uint8Array, 3 bytes per triangle).
  *
  * @param {Float32Array|number[]} vertices
  * @param {Uint32Array|number[]} triangles
+ * @param {Uint8Array|number[]|null} [triColors=null]
  * @returns {THREE.BufferGeometry}
  */
-export function buildBufferGeometry(vertices, triangles) {
+export function buildBufferGeometry(vertices, triangles, triColors = null) {
   const geometry = new THREE.BufferGeometry();
-  const vAttr = vertices instanceof Float32Array
-    ? new THREE.BufferAttribute(vertices, 3)
-    : new THREE.BufferAttribute(new Float32Array(vertices), 3);
-  const iAttr = triangles instanceof Uint32Array
-    ? new THREE.BufferAttribute(triangles, 1)
-    : new THREE.BufferAttribute(new Uint32Array(triangles), 1);
+  const triCount = (triangles.length / 3) | 0;
+  const useColors = !!(triColors && triColors.length >= triCount * 3 && triCount > 0);
 
-  geometry.setAttribute("position", vAttr);
-  geometry.setIndex(iAttr);
+  if (!useColors) {
+    const vAttr = vertices instanceof Float32Array
+      ? new THREE.BufferAttribute(vertices, 3)
+      : new THREE.BufferAttribute(new Float32Array(vertices), 3);
+    const iAttr = triangles instanceof Uint32Array
+      ? new THREE.BufferAttribute(triangles, 1)
+      : new THREE.BufferAttribute(new Uint32Array(triangles), 1);
+
+    geometry.setAttribute("position", vAttr);
+    geometry.setIndex(iAttr);
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    return geometry;
+  }
+
+  // Split vertices only when adjacent triangles carry different RGB colors
+  const slotMap = new Map();
+  const outPos = [];
+  const outCol = [];
+  const outIdx = new Uint32Array(triCount * 3);
+
+  for (let t = 0; t < triCount; t++) {
+    const r = triColors[3 * t];
+    const g = triColors[3 * t + 1];
+    const b = triColors[3 * t + 2];
+    const cKey = (r << 16) | (g << 8) | b;
+    for (let k = 0; k < 3; k++) {
+      const vi = triangles[3 * t + k];
+      const skey = `${vi}:${cKey}`;
+      let slot = slotMap.get(skey);
+      if (slot === undefined) {
+        slot = (outPos.length / 3) | 0;
+        slotMap.set(skey, slot);
+        outPos.push(vertices[3 * vi], vertices[3 * vi + 1], vertices[3 * vi + 2]);
+        outCol.push(r / 255, g / 255, b / 255);
+      }
+      outIdx[3 * t + k] = slot;
+    }
+  }
+
+  geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(outPos), 3));
+  geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(outCol), 3));
+  geometry.setIndex(new THREE.BufferAttribute(outIdx, 1));
   geometry.computeVertexNormals();
   geometry.computeBoundingBox();
   geometry.computeBoundingSphere();
@@ -709,6 +749,30 @@ export class AssemblyScene {
 
     /** @type {string|null} ID of currently isolated instance */
     this.isolatedInstanceId = null;
+
+    /** @type {string|null} ID of instance kept solid while others are ghosted */
+    this.ghostedTargetId = null;
+
+    /** @type {Map<THREE.Object3D, THREE.Material>} Original material references saved while ghosting */
+    this._savedMaterials = new Map();
+
+    /** @type {THREE.MeshStandardMaterial} Shared translucent material for ghosted instances */
+    this.ghostMaterial = new THREE.MeshStandardMaterial({
+      color: 0x8fb8d8,
+      metalness: 0.05,
+      roughness: 0.75,
+      transparent: true,
+      opacity: 0.18,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+
+    /** @type {THREE.LineBasicMaterial} Shared subtle edge material for ghosted instances */
+    this.ghostEdgesMaterial = new THREE.LineBasicMaterial({
+      color: 0x94a3b8,
+      transparent: true,
+      opacity: 0.25,
+    });
 
     /** @type {boolean} Global wireframe state */
     this.wireframe = false;
@@ -948,12 +1012,36 @@ export class AssemblyScene {
    * @param {(bytes: Uint8Array) => { vertices: Float32Array, triangles: Uint32Array, curves: Float32Array[], summary: any }} [options.decodeExport]
    * @param {any} [options.orbit] - Camera orbit controller to auto-frame
    * @param {boolean} [options.autoFrame=true]
-   * @returns {Promise<{ totalInstances: number, placedInstances: number, identityInstances: number, unresolvedInstances: number, undecodableInstances: number, uniqueGeometries: number }>}
+   * @param {() => boolean} [options.isCancelled] - Cancellation predicate checked across awaits
+   * @returns {Promise<{ totalInstances: number, placedInstances: number, identityInstances: number, unresolvedInstances: number, undecodableInstances: number, uniqueGeometries: number, cancelled?: boolean }>}
    */
   async loadAssembly(productDoc, catalog = null, options = {}) {
     if (!productDoc || !Array.isArray(productDoc.instances)) {
       throw new Error("Invalid product structure: missing instances array");
     }
+
+    const isCancelled = typeof options.isCancelled === "function" ? options.isCancelled : () => false;
+    const cancelledResult = () => ({
+      cancelled: true,
+      totalInstances: 0,
+      placedInstances: 0,
+      identityInstances: 0,
+      unresolvedInstances: 0,
+      undecodableInstances: 0,
+      spatialInstances: 0,
+      uniqueGeometries: 0,
+    });
+    const formatDecodeError = (err) => {
+      if (!err) return "unknown decode error";
+      if (typeof err === "object") {
+        if (err.error_class && err.detail) return `${err.error_class}: ${err.detail}`;
+        if (err.detail) return String(err.detail);
+        if (err.message) return String(err.message);
+      }
+      return String(err);
+    };
+
+    if (isCancelled()) return cancelledResult();
 
     // Reset previous assembly state and GPU geometry pool (§5.3)
     this.clear();
@@ -961,6 +1049,8 @@ export class AssemblyScene {
 
     const loadGeneration = this._sceneGeneration;
     const decodeFn = options.decodeExport;
+    const failedParts = new Set();
+    const failedPartDetails = new Map();
     const frameBudgetMs =
       typeof options.yieldBudgetMs === "number" && options.yieldBudgetMs >= 0
         ? options.yieldBudgetMs
@@ -969,6 +1059,7 @@ export class AssemblyScene {
 
     // 1. Resolve and decode geometries
     for (let index = 0; index < productDoc.instances.length; index += 1) {
+      if (isCancelled()) return cancelledResult();
       if (this._sceneGeneration !== loadGeneration) {
         return {
           totalInstances: this.instances.size,
@@ -991,11 +1082,23 @@ export class AssemblyScene {
         continue;
       }
 
-      if (!this.geometryPool.has(partNumber) && catalog && typeof catalog.resolvePart === "function") {
+      const partKey = normalizePartNumber(partNumber).toLowerCase();
+      if (
+        !this.geometryPool.has(partNumber) &&
+        !failedParts.has(partKey) &&
+        catalog &&
+        typeof catalog.resolvePart === "function"
+      ) {
         const catEntry = catalog.resolvePart(partNumber);
         if (catEntry && typeof catEntry.getGeometry === "function") {
           try {
             const decoded = await catEntry.getGeometry();
+            if (isCancelled()) {
+              if (decoded?.geometry && typeof decoded.geometry.dispose === "function") {
+                decoded.geometry.dispose();
+              }
+              return cancelledResult();
+            }
             if (this._sceneGeneration !== loadGeneration) {
               if (decoded?.geometry && typeof decoded.geometry.dispose === "function") {
                 decoded.geometry.dispose();
@@ -1019,11 +1122,15 @@ export class AssemblyScene {
               );
             }
           } catch (err) {
+            if (isCancelled()) return cancelledResult();
+            failedParts.add(partKey);
+            failedPartDetails.set(partKey, formatDecodeError(err));
             console.warn(`Failed to load predecoded geometry for part "${partNumber}":`, err);
           }
         } else if (catEntry && typeof catEntry.getBytes === "function" && decodeFn) {
           try {
             const bytes = await catEntry.getBytes();
+            if (isCancelled()) return cancelledResult();
             if (this._sceneGeneration !== loadGeneration) {
               return {
                 totalInstances: this.instances.size,
@@ -1038,17 +1145,28 @@ export class AssemblyScene {
             if (bytes && bytes.length > 0) {
               const decoded = decodeFn(bytes);
               if (decoded && decoded.vertices && decoded.triangles) {
-                const geometry = buildBufferGeometry(decoded.vertices, decoded.triangles);
+                const geometry = buildBufferGeometry(
+                  decoded.vertices,
+                  decoded.triangles,
+                  decoded.triColors || null,
+                );
                 const curves = decoded.curves ? buildCurvesGroup(decoded.curves) : null;
-                this.registerGeometry(partNumber, geometry, curves, decoded.summary);
+                const mat = geometry.getAttribute("color")
+                  ? createDefaultAssemblyMaterial({ color: 0xffffff, vertexColors: true })
+                  : null;
+                this.registerGeometry(partNumber, geometry, curves, decoded.summary, mat);
               }
             }
           } catch (err) {
-            // Non-fatal part decode failure; logged and marked unresolved
+            if (isCancelled()) return cancelledResult();
+            // Non-fatal part decode failure; logged and marked undecodable
+            failedParts.add(partKey);
+            failedPartDetails.set(partKey, formatDecodeError(err));
             console.warn(`Failed to decode part "${partNumber}":`, err);
           }
         }
       }
+      if (isCancelled()) return cancelledResult();
       options.onProgress?.({ completed: index + 1, total: productDoc.instances.length, partNumber });
       if (nowMs() - sliceStart >= frameBudgetMs) {
         await yieldToMacrotask();
@@ -1068,18 +1186,31 @@ export class AssemblyScene {
       };
     }
 
+    if (isCancelled()) return cancelledResult();
+
     // 2. Instantiate all declared instances
     for (const record of productDoc.instances) {
       let status = record.placement_status || STATUS_PLACED;
-      // If part is not in geometry pool, mark as unresolved
+      let classificationDetail = record.classification_detail || null;
+      const partKey = normalizePartNumber(record.part_number).toLowerCase();
+      // Distinguish decode failures (present in catalog, decode threw) from missing parts
       if (!this.geometryPool.has(record.part_number)) {
-        status = STATUS_UNRESOLVED;
+        if (failedParts.has(partKey)) {
+          status = STATUS_UNDECODABLE;
+          const decodeErr = failedPartDetails.get(partKey);
+          classificationDetail = classificationDetail
+            ? `${classificationDetail}; part decode failed: ${decodeErr}`
+            : `part decode failed: ${decodeErr}`;
+        } else if (status !== STATUS_UNDECODABLE) {
+          status = STATUS_UNRESOLVED;
+        }
       }
 
       this.addInstance(
         {
           ...record,
           placement_status: status,
+          classification_detail: classificationDetail,
         },
         { _skipBoundsRecompute: true },
       );
@@ -1463,13 +1594,117 @@ export class AssemblyScene {
 
   /**
    * Sets visibility of all instances at once.
+   * When showing all, keeps unresolved and undecodable instances hidden
+   * (preserving the anti-masking and spatial-only rendering invariants).
    *
    * @param {boolean} visible
    */
   setAllVisibility(visible) {
+    const show = !!visible;
     for (const inst of this.instances.values()) {
-      inst.visible = !!visible;
+      if (show) {
+        const isSpatial = inst.userData && inst.userData.isPlacedSpatial;
+        inst.visible = !!isSpatial;
+      } else {
+        inst.visible = false;
+      }
     }
+  }
+
+  /**
+   * Restores all mesh and edge materials swapped during ghosting without
+   * mutating shared geometry pool materials.
+   *
+   * @private
+   */
+  _restoreGhostedMaterials() {
+    for (const [obj, origMat] of this._savedMaterials.entries()) {
+      if (obj) {
+        obj.material = origMat;
+        if (obj.isMesh && origMat && "wireframe" in origMat) {
+          origMat.wireframe = this.wireframe;
+        }
+      }
+    }
+    this._savedMaterials.clear();
+  }
+
+  /**
+   * Applies a shared translucent ghost material to all placed/identity instances
+   * other than `instanceId`, keeping `instanceId` solid.
+   * Never mutates shared GeometryPool materials in place.
+   *
+   * @param {string|null} instanceId - The instance to keep solid
+   * @param {boolean} [enabled] - Explicit state; omits to toggle when matching current target
+   * @returns {string|null} Active solid target instance ID, or null when ghosting is off
+   */
+  ghostOthers(instanceId, enabled) {
+    const shouldClear =
+      enabled === false ||
+      !instanceId ||
+      (enabled === undefined && this.ghostedTargetId === instanceId);
+    if (shouldClear) {
+      return this.clearGhosting();
+    }
+
+    const target = this.getInstance(instanceId);
+    if (!target || !target.userData || !target.userData.isPlacedSpatial) {
+      return this.clearGhosting();
+    }
+
+    this._restoreGhostedMaterials();
+    this.ghostedTargetId = instanceId;
+    this.ghostMaterial.wireframe = this.wireframe;
+
+    for (const inst of this.instances.values()) {
+      if (!inst.userData || !inst.userData.isPlacedSpatial) continue;
+      if (inst.name === instanceId) continue;
+
+      inst.traverse((child) => {
+        if (child.isMesh) {
+          if (!this._savedMaterials.has(child)) {
+            this._savedMaterials.set(child, child.material);
+          }
+          child.material = this.ghostMaterial;
+        } else if (child.name && child.name.endsWith("__edges")) {
+          if (!this._savedMaterials.has(child)) {
+            this._savedMaterials.set(child, child.material);
+          }
+          child.material = this.ghostEdgesMaterial;
+        }
+      });
+    }
+
+    return this.ghostedTargetId;
+  }
+
+  /**
+   * Clears active ghosting and restores original materials on all instances.
+   *
+   * @returns {null}
+   */
+  clearGhosting() {
+    this._restoreGhostedMaterials();
+    this.ghostedTargetId = null;
+    return null;
+  }
+
+  /**
+   * Returns whether ghost-others mode is currently active.
+   *
+   * @returns {boolean}
+   */
+  isGhostingActive() {
+    return this.ghostedTargetId !== null;
+  }
+
+  /**
+   * Returns the instance ID currently kept solid in ghost-others mode, or null.
+   *
+   * @returns {string|null}
+   */
+  getGhostedTargetId() {
+    return this.ghostedTargetId;
   }
 
   /**
@@ -1479,6 +1714,14 @@ export class AssemblyScene {
    */
   setWireframe(wireframe) {
     this.wireframe = !!wireframe;
+    if (this.ghostMaterial) {
+      this.ghostMaterial.wireframe = this.wireframe;
+    }
+    for (const origMat of this._savedMaterials.values()) {
+      if (origMat && "wireframe" in origMat) {
+        origMat.wireframe = this.wireframe;
+      }
+    }
     for (const inst of this.instances.values()) {
       inst.traverse((child) => {
         if (child.isMesh && child.material) {
@@ -1626,6 +1869,7 @@ export class AssemblyScene {
   clear() {
     this._sceneGeneration += 1;
     this._cancelEdgeBuild();
+    this.clearGhosting();
     for (const inst of this.instances.values()) {
       this.root.remove(inst);
     }
@@ -1647,6 +1891,12 @@ export class AssemblyScene {
     this._cancelEdgeBuild();
     if (this.edgesMaterial && typeof this.edgesMaterial.dispose === "function") {
       this.edgesMaterial.dispose();
+    }
+    if (this.ghostMaterial && typeof this.ghostMaterial.dispose === "function") {
+      this.ghostMaterial.dispose();
+    }
+    if (this.ghostEdgesMaterial && typeof this.ghostEdgesMaterial.dispose === "function") {
+      this.ghostEdgesMaterial.dispose();
     }
     this.geometryPool.dispose();
     if (this.scene) {
