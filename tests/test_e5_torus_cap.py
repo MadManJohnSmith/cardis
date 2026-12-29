@@ -15,6 +15,7 @@ import pytest
 
 from catpart.fitness.runner import L2_PASS, _score_export
 from catpart.geometry import build_export, e5_planar
+from catpart.geometry.mesh import signed_volume
 
 
 def _part(**changes: float) -> bytes:
@@ -75,7 +76,7 @@ def test_the_volume_is_the_one_of_the_solid() -> None:
         )
         for lower, upper in zip(rings, rings[1:], strict=False)
     )
-    volume = e5_planar._signed_volume(body.vertices, list(body.triangles))
+    volume = signed_volume(body.vertices, list(body.triangles), precise=True)
     assert volume == pytest.approx(expected, rel=1e-9)
 
 

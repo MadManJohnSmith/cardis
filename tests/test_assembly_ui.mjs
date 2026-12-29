@@ -17,6 +17,8 @@ import {
   PAIRING_RULE_DESC_BLOCK,
   PAIRING_RULE_BARE_PAIR,
   BADGE_CONFIG,
+  isFlatPreviewDocument,
+  normalizeFlatAssemblyDocument,
   getStatusDescriptionId,
   renderBadgeHtml,
   renderTransformTableHtml,
@@ -28,10 +30,14 @@ import {
   formatCoordinate,
   normalizeStatus,
   createMinimalDocument,
+  escapeCsvField,
+  buildBomData,
+  serializeBomCsv,
+  serializeBomJson,
 } from "../site/viewer/assembly_ui.js";
 
 import { VirtualFileCatalog } from "../site/viewer/catalog.js";
-import { AssemblyScene } from "../site/viewer/assembly_scene.js";
+import { AssemblyScene, buildBufferGeometry } from "../site/viewer/assembly_scene.js";
 
 const tests = [];
 function test(name, fn) {
@@ -694,6 +700,420 @@ test("#1303.4: the explode slider keeps the page's label across reloads", () => 
   ui.clear();
   ui.setAssembly(twoPartProduct(), null);
   assert.equal(toolbar.querySelector("label").textContent, "Separar");
+});
+
+test("Bulk action bar: Show All, Hide Others, Ghost Others, and selection disabled states", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const actionsContainer = doc.createElement("div");
+  const scene = new AssemblyScene(null, { applyRootBasis: false });
+  const geom = buildBufferGeometry([0, 0, 0, 2, 0, 0, 0, 2, 0], [0, 1, 2]);
+  scene.registerGeometry("Bracket", geom);
+  scene.registerGeometry("Housing", geom);
+  scene.registerGeometry("Bolt", geom);
+
+  const product = {
+    schema_version: 1,
+    product_name: "Submarine_Hull.CATProduct",
+    detected_version: "V5R21",
+    instances: [
+      {
+        instance_name: "Bracket_Main.1",
+        part_number: "Bracket",
+        pairing_rule: PAIRING_RULE_TRIPLE,
+        placement_status: STATUS_PLACED,
+        transform: [10, 20, 30, 1, 0, 0, 0],
+      },
+      {
+        instance_name: "Housing_Top.1",
+        part_number: "Housing",
+        pairing_rule: PAIRING_RULE_TRIPLE,
+        placement_status: STATUS_PLACED,
+        transform: [0, 50, 0, 1, 0, 0, 0],
+      },
+      {
+        instance_name: "Bolt_M8.1",
+        part_number: "Bolt",
+        pairing_rule: PAIRING_RULE_DESC_BLOCK,
+        placement_status: STATUS_IDENTITY,
+        transform: null,
+      },
+      {
+        instance_name: "Gasket_Seal.1",
+        part_number: "Gasket",
+        pairing_rule: PAIRING_RULE_BARE_PAIR,
+        placement_status: STATUS_UNRESOLVED,
+        transform: null,
+      },
+      {
+        instance_name: "Sensor_Mount.1",
+        part_number: "Bracket",
+        pairing_rule: PAIRING_RULE_TRIPLE,
+        placement_status: STATUS_UNDECODABLE,
+        transform: null,
+      },
+    ],
+  };
+
+  for (const rec of product.instances) {
+    scene.addInstance(rec);
+  }
+
+  let setAllVisCalls = 0;
+  let clearIsoCalls = 0;
+  const origSetAll = scene.setAllVisibility.bind(scene);
+  const origClearIso = scene.clearIsolation.bind(scene);
+  scene.setAllVisibility = (v) => {
+    setAllVisCalls++;
+    return origSetAll(v);
+  };
+  scene.clearIsolation = () => {
+    clearIsoCalls++;
+    return origClearIso();
+  };
+
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    actionsContainer,
+    scene,
+    onIsolateInstance: (id, iso) => scene.isolateInstance(id, iso),
+  });
+  ui.setAssembly(product, null);
+
+  const showAllBtn = actionsContainer.querySelector("#assembly-show-all");
+  const hideOthersBtn = actionsContainer.querySelector("#assembly-hide-others");
+  const ghostOthersBtn = actionsContainer.querySelector("#assembly-ghost-others");
+  const exportCsvBtn = actionsContainer.querySelector("#assembly-export-csv");
+  const exportJsonBtn = actionsContainer.querySelector("#assembly-export-json");
+
+  assert.ok(showAllBtn && hideOthersBtn && ghostOthersBtn && exportCsvBtn && exportJsonBtn);
+  // Before selection: Show All & Export enabled, Hide Others & Ghost Others disabled
+  assert.equal(showAllBtn.disabled, false);
+  assert.equal(exportCsvBtn.disabled, false);
+  assert.equal(exportJsonBtn.disabled, false);
+  assert.equal(hideOthersBtn.disabled, true, "Hide Others disabled without selection");
+  assert.equal(ghostOthersBtn.disabled, true, "Ghost Others disabled without selection");
+
+  // Selecting unresolved or undecodable keeps Hide Others and Ghost Others disabled
+  ui.selectInstance("Gasket_Seal.1");
+  assert.equal(hideOthersBtn.disabled, true, "Hide Others disabled for unresolved selection");
+  assert.equal(ghostOthersBtn.disabled, true, "Ghost Others disabled for unresolved selection");
+
+  ui.selectInstance("Sensor_Mount.1");
+  assert.equal(hideOthersBtn.disabled, true, "Hide Others disabled for undecodable selection");
+  assert.equal(ghostOthersBtn.disabled, true, "Ghost Others disabled for undecodable selection");
+
+  // Selecting placed instance enables Hide Others and Ghost Others
+  ui.selectInstance("Bracket_Main.1");
+  assert.equal(hideOthersBtn.disabled, false);
+  assert.equal(ghostOthersBtn.disabled, false);
+
+  // Clicking Hide Others isolates Bracket_Main.1 and syncs all row eye icons
+  hideOthersBtn.click();
+  assert.equal(ui.getIsolatedInstance(), "Bracket_Main.1");
+  assert.equal(scene.getInstanceVisibility("Bracket_Main.1"), true);
+  assert.equal(scene.getInstanceVisibility("Housing_Top.1"), false);
+  assert.equal(scene.getInstanceVisibility("Bolt_M8.1"), false);
+  assert.equal(ui.getInstanceVisibility("Bracket_Main.1"), true);
+  assert.equal(ui.getInstanceVisibility("Housing_Top.1"), false);
+  const housingNode = treeContainer.querySelector('[data-instance-id="Housing_Top.1"]');
+  const housingVisBtn = housingNode.querySelector(".inst-vis-toggle");
+  assert.ok(housingVisBtn.classList.contains("is-hidden"), "Hidden row eye button marked is-hidden");
+
+  // Clicking Hide Others a second time stays isolated (idempotent)
+  hideOthersBtn.click();
+  assert.equal(ui.getIsolatedInstance(), "Bracket_Main.1");
+  assert.equal(scene.getInstanceVisibility("Housing_Top.1"), false);
+
+  // Clicking Show All calls setAllVisibility + clearIsolation, restores placed/identity, keeps unresolved hidden
+  showAllBtn.click();
+  assert.equal(setAllVisCalls, 1, "Show All calls scene.setAllVisibility");
+  assert.equal(clearIsoCalls, 1, "Show All calls scene.clearIsolation");
+  assert.equal(ui.getIsolatedInstance(), null);
+  assert.equal(scene.getInstanceVisibility("Bracket_Main.1"), true);
+  assert.equal(scene.getInstanceVisibility("Housing_Top.1"), true);
+  assert.equal(scene.getInstanceVisibility("Bolt_M8.1"), true);
+  assert.equal(scene.getInstanceVisibility("Gasket_Seal.1"), false, "Unresolved stays hidden in scene");
+  assert.equal(scene.getInstanceVisibility("Sensor_Mount.1"), false, "Undecodable stays hidden in scene");
+  assert.equal(ui.getInstanceVisibility("Gasket_Seal.1"), false, "Unresolved stays hidden in UI");
+  assert.equal(housingVisBtn.classList.contains("is-hidden"), false, "Row eye button restored");
+  assert.equal(housingVisBtn.getAttribute("aria-pressed"), "true", "Row eye button pressed state restored");
+
+  // Clicking Ghost Others toggles translucency on non-selected placed instances
+  ghostOthersBtn.click();
+  assert.equal(ui.ghostOthersActive, true);
+  assert.equal(ghostOthersBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(scene.isGhostingActive(), true);
+  assert.equal(scene.getGhostedTargetId(), "Bracket_Main.1");
+  assert.equal(
+    scene.getInstance("Housing_Top.1").getObjectByName("Housing_Top.1__mesh").material,
+    scene.ghostMaterial
+  );
+
+  // Selecting another spatial instance re-targets ghosting
+  ui.selectInstance("Bolt_M8.1");
+  assert.equal(scene.getGhostedTargetId(), "Bolt_M8.1");
+
+  // Selecting an unresolved instance clears ghosting cleanly
+  ui.selectInstance("Gasket_Seal.1");
+  assert.equal(ui.ghostOthersActive, false);
+  assert.equal(scene.isGhostingActive(), false);
+  assert.equal(ghostOthersBtn.getAttribute("aria-pressed"), "false");
+
+  // Toggle Ghost Others on and off directly
+  ui.selectInstance("Bracket_Main.1");
+  ghostOthersBtn.click();
+  assert.equal(scene.isGhostingActive(), true);
+  ghostOthersBtn.click();
+  assert.equal(scene.isGhostingActive(), false);
+  assert.equal(ghostOthersBtn.getAttribute("aria-pressed"), "false");
+});
+
+test("BOM Export: RFC 4180 CSV and JSON serialization with part counts and anti-masking", () => {
+  const doc = createMinimalDocument();
+  const actionsContainer = doc.createElement("div");
+  const exportsSeen = [];
+
+  const product = {
+    schema_version: 1,
+    product_name: "Submarine_Hull.CATProduct",
+    detected_version: "V5R21",
+    instances: [
+      {
+        instance_name: 'Bracket, "Main".1',
+        part_number: "PN-BRK",
+        pairing_rule: PAIRING_RULE_TRIPLE,
+        placement_status: STATUS_PLACED,
+        transform: [142.5, -18.0, 64.25, 1, 0, 0, 0],
+      },
+      {
+        instance_name: "Bracket_Sub.2",
+        part_number: "PN-BRK",
+        pairing_rule: PAIRING_RULE_TRIPLE,
+        placement_status: STATUS_PLACED,
+        transform: [10.0, 20.0, 30.0, 1, 0, 0, 0],
+      },
+      {
+        instance_name: "Bolt_M8.1",
+        part_number: "PN-BOLT",
+        pairing_rule: PAIRING_RULE_DESC_BLOCK,
+        placement_status: STATUS_IDENTITY,
+        transform: null,
+      },
+      {
+        instance_name: "Gasket_Seal.1",
+        part_number: "PN-GSK",
+        pairing_rule: PAIRING_RULE_BARE_PAIR,
+        placement_status: STATUS_UNRESOLVED,
+        transform: null,
+      },
+      {
+        instance_name: "Sensor_Mount.1",
+        part_number: "PN-SNS",
+        pairing_rule: PAIRING_RULE_TRIPLE,
+        placement_status: STATUS_UNDECODABLE,
+        // Even if garbage transform array were attached, anti-masking must suppress it
+        transform: [0, 0, 0, 1, 0, 0, 0],
+      },
+    ],
+  };
+
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer: doc.createElement("div"),
+    actionsContainer,
+    onExportBom: (payload) => exportsSeen.push(payload),
+  });
+  ui.setAssembly(product, null);
+
+  // Trigger CSV export via button
+  actionsContainer.querySelector("#assembly-export-csv").click();
+  assert.equal(exportsSeen.length, 1);
+  assert.equal(exportsSeen[0].filename, "Submarine_Hull-bom.csv");
+  assert.equal(exportsSeen[0].mimeType, "text/csv;charset=utf-8");
+
+  const csv = exportsSeen[0].content;
+  assert.ok(csv.includes("\r\n"), "CSV uses RFC 4180 CRLF line endings");
+  const lines = csv.trimEnd().split("\r\n");
+  assert.equal(lines.length, 6, "Header + 5 instance rows");
+  assert.equal(lines[0], "instance_name,part_number,quantity,placement_status,pairing_rule,tx_mm,ty_mm,tz_mm");
+  // RFC 4180 quoting for comma & double-quote in instance name, quantity 2 for PN-BRK
+  assert.equal(lines[1], '"Bracket, ""Main"".1",PN-BRK,2,placed,triple,142.5000,-18.0000,64.2500');
+  assert.equal(lines[2], "Bracket_Sub.2,PN-BRK,2,placed,triple,10.0000,20.0000,30.0000");
+  // Identity has canonical origin coordinates
+  assert.equal(lines[3], "Bolt_M8.1,PN-BOLT,1,identity,desc_block,0.0000,0.0000,0.0000");
+  // Unresolved without transform has empty coordinate fields (no fabricated origin zeros)
+  assert.equal(lines[4], "Gasket_Seal.1,PN-GSK,1,unresolved,bare_pair,,,");
+  // Undecodable strictly enforces anti-masking: empty coordinate fields
+  assert.equal(lines[5], "Sensor_Mount.1,PN-SNS,1,undecodable,triple,,,");
+
+  // Trigger JSON export via button
+  actionsContainer.querySelector("#assembly-export-json").click();
+  assert.equal(exportsSeen.length, 2);
+  assert.equal(exportsSeen[1].filename, "Submarine_Hull-bom.json");
+  assert.equal(exportsSeen[1].mimeType, "application/json;charset=utf-8");
+
+  const parsed = JSON.parse(exportsSeen[1].content);
+  assert.equal(parsed.schema, "cardis-bom-v1");
+  assert.equal(parsed.assembly.product_name, "Submarine_Hull.CATProduct");
+  assert.equal(parsed.assembly.detected_version, "V5R21");
+  assert.equal(parsed.assembly.total_instances, 5);
+  assert.deepEqual(parsed.assembly.counts, {
+    total: 5,
+    placed: 2,
+    identity: 1,
+    unresolved: 1,
+    undecodable: 1,
+  });
+  assert.deepEqual(parsed.part_counts, {
+    "PN-BRK": 2,
+    "PN-BOLT": 1,
+    "PN-GSK": 1,
+    "PN-SNS": 1,
+  });
+  assert.equal(parsed.instances.length, 5);
+  assert.deepEqual(parsed.instances[0].translation_mm, [142.5, -18, 64.25]);
+  assert.equal(parsed.instances[0].quantity, 2);
+  assert.deepEqual(parsed.instances[2].translation_mm, [0, 0, 0]);
+  assert.equal(parsed.instances[3].translation_mm, null);
+  assert.equal(parsed.instances[3].tx_mm, null);
+  assert.equal(parsed.instances[4].placement_status, STATUS_UNDECODABLE);
+  assert.equal(parsed.instances[4].translation_mm, null);
+  assert.equal(parsed.instances[4].tx_mm, null);
+  assert.equal(parsed.instances[4].ty_mm, null);
+  assert.equal(parsed.instances[4].tz_mm, null);
+
+  // Also check escapeCsvField directly
+  assert.equal(escapeCsvField("plain"), "plain");
+  assert.equal(escapeCsvField("a,b"), '"a,b"');
+  assert.equal(escapeCsvField('a"b'), '"a""b"');
+  assert.equal(escapeCsvField("line1\nline2"), '"line1\nline2"');
+  for (const formula of ["=1+1", "+1+1", "@SUM(1)", "-2+3", "\t=1+1"]) {
+    assert.equal(escapeCsvField(formula), `'${formula}`);
+  }
+  assert.equal(escapeCsvField("-1.0000"), "-1.0000", "negative coordinates stay numeric");
+  assert.equal(serializeBomCsv(ui.instanceMap, product), csv);
+  assert.equal(JSON.parse(serializeBomJson(ui.instanceMap, product)).assembly.total_instances, 5);
+  assert.equal(buildBomData(ui.instanceMap, product).part_counts["PN-BRK"], 2);
+});
+
+/* -------------------------------------------------------------------------- */
+/* Flat Mesh Preview Support (Hosted S42 Submarine Preview)                   */
+/* -------------------------------------------------------------------------- */
+test("Flat mesh preview: normalizes manifest, populates tree & summary, hides explode toolbar, and renders inspector mesh counts", () => {
+  const manifest = {
+    schema: "catpart-viewer-flat-assembly-v1",
+    title: "TR-1700 S42 — 756 unique mesh preview",
+    coordinate_frame: "mesh-assembly-world",
+    source_product: "Submarine-Tr-1700-S42.CATProduct",
+    preview_note: "Showing 756 reachable unique S42 part meshes. This visual preview does not reconstruct repeated CATProduct occurrences or certify placement fidelity.",
+    instances: [
+      {
+        instance_name: "BW-Sonar-Atlas",
+        part_number: "BW-Sonar-Atlas",
+        placement_status: "identity",
+        transform: [0, 0, 0, 1, 0, 0, 0],
+        vertex_count: 356,
+        triangle_count: 588,
+      },
+      {
+        instance_name: "BW-Hull-Bow-YL",
+        part_number: "BW-Hull-Bow-YL",
+        placement_status: "identity",
+        transform: [0, 0, 0, 1, 0, 0, 0],
+        vertex_count: 3877,
+        triangle_count: 4981,
+      },
+    ],
+  };
+
+  assert.equal(isFlatPreviewDocument(manifest), true);
+  assert.equal(isFlatPreviewDocument(twoPartProduct()), false);
+
+  const normalized = normalizeFlatAssemblyDocument(manifest);
+  assert.equal(normalized.product_name, manifest.title);
+  assert.equal(normalized.flat_preview, true);
+  assert.equal(normalized.instances.length, 2);
+  assert.equal(normalized.instances[0].vertex_count, 356);
+  assert.equal(normalized.instances[0].triangle_count, 588);
+
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const summaryContainer = doc.createElement("div");
+  const inspectorContainer = doc.createElement("div");
+  const toolbarContainer = doc.createElement("div");
+  const switcherContainer = doc.createElement("div");
+
+  const scene = new AssemblyScene(null, { applyRootBasis: false });
+  for (const rec of normalized.instances) scene.addInstance(rec);
+
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    summaryContainer,
+    inspectorContainer,
+    toolbarContainer,
+    switcherContainer,
+    scene,
+  });
+
+  const catalog = { resolvePart: (pn) => ({ name: pn }) };
+  ui.setAssembly(normalized, catalog);
+  ui.setProductList([]);
+
+  // 1. Summary bar shows flat mesh preview summary instead of CATProduct placement chips
+  const summaryHtml = summaryContainer.innerHTML;
+  assert.ok(summaryHtml.includes("summary-flat-preview"), "Summary bar must render flat-preview chip");
+  assert.ok(summaryHtml.includes("Flat mesh preview"), "Summary bar must label view as Flat mesh preview");
+  assert.ok(summaryHtml.includes("2"), "Summary bar must include total part count");
+  assert.equal(summaryHtml.includes("badge-undecodable"), false, "Flat preview summary must not show CATProduct undecodable chip");
+
+  // 2. Root row shows manifest title and part count
+  const rootRow = treeContainer.querySelector(".tree-root-row");
+  assert.ok(rootRow, "Root row must be rendered");
+  assert.equal(rootRow.getAttribute("data-root-name"), manifest.title);
+  assert.ok(treeContainer.innerHTML.includes("2 parts · Flat mesh preview"));
+
+  // 3. Tree renders all parts with Mesh badge and without duplicate part number
+  const nodes = treeContainer.querySelectorAll(".tree-node");
+  assert.equal(nodes.length, 2);
+  const sonarNode = treeContainer.querySelector('[data-instance-id="BW-Sonar-Atlas"]');
+  assert.ok(sonarNode, "BW-Sonar-Atlas row must exist");
+  assert.ok(sonarNode.innerHTML.includes("badge-mesh"), "Flat preview node must render Mesh badge");
+  assert.equal(sonarNode.innerHTML.includes("badge-identity"), false, "Flat preview node must not render CATProduct Identity badge");
+
+  // 4. Explode toolbar is hidden and empty for flat world-space meshes
+  assert.equal(toolbarContainer.hidden, true, "Explode toolbar must be hidden for flat mesh preview");
+  assert.equal(toolbarContainer.innerHTML, "", "Explode toolbar must be cleared for flat mesh preview");
+
+  // 5. Selecting a part populates Inspector with vertex/triangle counts and flat-preview note, without transform table
+  const selected = ui.selectInstance("BW-Sonar-Atlas");
+  assert.ok(selected, "selectInstance must return selected flat preview record");
+  const inspectorHtml = inspectorContainer.innerHTML;
+  assert.ok(inspectorHtml.includes("BW-Sonar-Atlas"), "Inspector must display part name");
+  assert.ok(inspectorHtml.includes("356 vertices · 588 triangles"), "Inspector must display mesh geometry counts");
+  assert.ok(inspectorHtml.includes("Flat mesh preview (world-space geometry)"), "Inspector must label mode as flat mesh preview");
+  assert.ok(inspectorHtml.includes("does not reconstruct repeated CATProduct occurrences"), "Inspector must show flat-preview disclaimer");
+  assert.equal(inspectorHtml.includes("Coordinate Transform"), false, "Inspector must not imply certified CATProduct spatial transforms");
+  assert.equal(inspectorHtml.includes("Origin Identity Default"), false, "Inspector must not show CATProduct Origin Identity Default notice");
+
+  // 6. Visibility toggle and isolate work on flat preview instances
+  ui.toggleInstanceVisibility("BW-Sonar-Atlas");
+  assert.equal(scene.getInstance("BW-Sonar-Atlas").visible, false);
+  ui.toggleInstanceVisibility("BW-Sonar-Atlas");
+  assert.equal(scene.getInstance("BW-Sonar-Atlas").visible, true);
+
+  ui.isolateInstance("BW-Sonar-Atlas");
+  assert.equal(scene.getInstance("BW-Sonar-Atlas").visible, true);
+  assert.equal(scene.getInstance("BW-Hull-Bow-YL").visible, false);
+  ui.isolateInstance("BW-Sonar-Atlas");
+  assert.equal(scene.getInstance("BW-Hull-Bow-YL").visible, true);
+
+  // 7. Switching back to a CATProduct assembly restores the Explode toolbar
+  ui.setAssembly(twoPartProduct(), null);
+  assert.equal(toolbarContainer.hidden, false, "Explode toolbar must be visible again for CATProduct assemblies");
+  assert.ok(toolbarContainer.querySelector("#explode-slider"), "Explode slider must be recreated for CATProduct assemblies");
 });
 
 test("Inline Locate file button renders on unresolved rows & inspector and refreshResolution preserves state", () => {
