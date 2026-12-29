@@ -1366,24 +1366,24 @@ test("A11y: Assembly list uses semantic <ul> without role=tree/treeitem and labe
   ui.setAssembly(twoPartProduct(), null);
 
   const ul = treeContainer.querySelector(".assembly-tree");
-  assert.ok(ul, "Semantic <ul> list must exist");
-  assert.equal(ul.getAttribute("role"), null, "<ul> must not declare role='tree'");
+  assert.ok(ul, "Assembly <ul> grid must exist");
+  assert.equal(ul.getAttribute("role"), "grid", "<ul> must declare role='grid' rather than role='tree'");
   assert.equal(ul.getAttribute("aria-labelledby"), "assembly-panel-heading");
 
   const items = ul.querySelectorAll(".tree-node");
   assert.equal(items.length, 2);
   for (const li of items) {
-    assert.equal(li.getAttribute("role"), null, "<li> must not declare role='treeitem'");
+    assert.equal(li.getAttribute("role"), "row", "<li> must declare role='row' rather than role='treeitem'");
   }
 
-  // Static English & Spanish viewer HTML pages must also use semantic list markup
+  // Static English & Spanish viewer HTML pages must also use ARIA grid markup without role="tree"
   for (const rel of ["site/viewer/viewer.html", "site/es/viewer.html"]) {
     const html = fs.readFileSync(path.join(REPO_ROOT, rel), "utf-8");
     assert.equal(html.includes('role="tree"'), false, `${rel} must not contain role="tree"`);
     assert.ok(html.includes('id="assembly-panel-heading"'), `${rel} must define #assembly-panel-heading`);
     assert.ok(
-      html.includes('<ul id="assembly-tree" class="assembly-tree" aria-labelledby="assembly-panel-heading">'),
-      `${rel} must label #assembly-tree via aria-labelledby`
+      html.includes('<ul id="assembly-tree" class="assembly-tree" role="grid" aria-labelledby="assembly-panel-heading">'),
+      `${rel} must label #assembly-tree as role="grid" via aria-labelledby`
     );
   }
 });
@@ -1451,6 +1451,63 @@ test("A11y: aria-pressed stays synchronized on visibility and isolate buttons (D
   );
   assert.ok(html.includes('class="inst-vis-toggle icon-btn is-hidden" type="button" aria-pressed="false"'));
   assert.ok(html.includes('class="inst-isolate-btn icon-btn is-isolated" type="button" aria-pressed="true"'));
+});
+
+test("ARIA grid exposes role=grid, aria-labelledby, role=row/gridcell, aria-selected, and aria-pressed", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const ui = new AssemblyUI({ document: doc, treeContainer });
+
+  ui.setAssembly({
+    product_name: "GridProd.CATProduct",
+    instances: [
+      { instance_name: "Part_A.1", part_number: "Part_A", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] },
+      { instance_name: "Part_B.1", part_number: "Part_B", placement_status: STATUS_PLACED, transform: [10, 0, 0, 1, 0, 0, 0] },
+    ],
+  }, null);
+
+  const grid = treeContainer.querySelector("#assembly-tree");
+  assert.ok(grid, "Rendered list must preserve id='assembly-tree'");
+  assert.equal(grid.getAttribute("role"), "grid");
+  assert.equal(grid.getAttribute("aria-labelledby"), "assembly-panel-heading");
+
+  const rows = grid.querySelectorAll(".tree-node");
+  assert.equal(rows.length, 2);
+  for (const row of rows) {
+    assert.equal(row.getAttribute("role"), "row");
+    assert.equal(row.getAttribute("aria-selected"), "false");
+    const cells = row.querySelectorAll('[role="gridcell"]');
+    assert.equal(cells.length, 4, "Each row must wrap vis, isolate, select, and badge in gridcells");
+    assert.equal(row.querySelector(".inst-vis-toggle").getAttribute("aria-pressed"), "true");
+    assert.equal(row.querySelector(".inst-isolate-btn").getAttribute("aria-pressed"), "false");
+  }
+
+  // Selection updates aria-selected
+  ui.selectInstance("Part_B.1");
+  assert.equal(rows[0].getAttribute("aria-selected"), "false");
+  assert.equal(rows[1].getAttribute("aria-selected"), "true");
+
+  // Visibility toggle updates aria-pressed
+  const visA = rows[0].querySelector(".inst-vis-toggle");
+  visA.click();
+  assert.equal(visA.getAttribute("aria-pressed"), "false");
+  visA.click();
+  assert.equal(visA.getAttribute("aria-pressed"), "true");
+
+  // Isolate updates aria-pressed on isolate buttons and visibility buttons
+  const isoA = rows[0].querySelector(".inst-isolate-btn");
+  const isoB = rows[1].querySelector(".inst-isolate-btn");
+  const visB = rows[1].querySelector(".inst-vis-toggle");
+  isoA.click();
+  assert.equal(isoA.getAttribute("aria-pressed"), "true");
+  assert.equal(isoB.getAttribute("aria-pressed"), "false");
+  assert.equal(visA.getAttribute("aria-pressed"), "true");
+  assert.equal(visB.getAttribute("aria-pressed"), "false");
+
+  // Restore all
+  isoA.click();
+  assert.equal(isoA.getAttribute("aria-pressed"), "false");
+  assert.equal(visB.getAttribute("aria-pressed"), "true");
 });
 
 test("A11y: aria-current='true' marks only the active .node-select-btn (DOM and HTML)", () => {
@@ -1597,11 +1654,12 @@ test("A11y: ArrowUp, ArrowDown, Home, and End navigate visible .node-select-btn 
   const btn = (id) => ui.rowCache.get(id).selBtn;
   const row = (id) => ui.rowCache.get(id).row;
 
-  const pressKey = (target, key) => {
+  const pressKey = (target, key, opts = {}) => {
     let prevented = false;
     target.dispatchEvent({
       type: "keydown",
       key,
+      ctrlKey: !!opts.ctrlKey,
       target,
       bubbles: true,
       preventDefault() {
@@ -1619,8 +1677,8 @@ test("A11y: ArrowUp, ArrowDown, Home, and End navigate visible .node-select-btn 
   assert.equal(pressKey(btn("R0.1"), "ArrowDown"), true);
   assert.equal(doc.activeElement, btn("R1.1"), "ArrowDown moves to next row");
 
-  assert.equal(pressKey(btn("R1.1"), "End"), true);
-  assert.equal(doc.activeElement, btn("R4.1"), "End moves to last row");
+  assert.equal(pressKey(btn("R1.1"), "End", { ctrlKey: true }), true);
+  assert.equal(doc.activeElement, btn("R4.1"), "Ctrl+End moves to last row");
 
   assert.equal(pressKey(btn("R4.1"), "ArrowDown"), true);
   assert.equal(doc.activeElement, btn("R4.1"), "ArrowDown clamps at last row");
@@ -1628,8 +1686,8 @@ test("A11y: ArrowUp, ArrowDown, Home, and End navigate visible .node-select-btn 
   assert.equal(pressKey(btn("R4.1"), "ArrowUp"), true);
   assert.equal(doc.activeElement, btn("R3.1"), "ArrowUp moves to previous row");
 
-  assert.equal(pressKey(btn("R3.1"), "Home"), true);
-  assert.equal(doc.activeElement, btn("R0.1"), "Home moves to first row");
+  assert.equal(pressKey(btn("R3.1"), "Home", { ctrlKey: true }), true);
+  assert.equal(doc.activeElement, ui.rowCache.get("R0.1").visBtn, "Ctrl+Home moves to first row's first enabled button");
 
   // Simulate filterTree hiding R0.1, R2.1, and R4.1 (only R1.1 and R3.1 remain visible)
   row("R0.1").hidden = true;
@@ -1643,20 +1701,127 @@ test("A11y: ArrowUp, ArrowDown, Home, and End navigate visible .node-select-btn 
   assert.equal(pressKey(btn("R3.1"), "ArrowDown"), true);
   assert.equal(doc.activeElement, btn("R3.1"), "ArrowDown does not land on hidden R4.1");
 
-  assert.equal(pressKey(btn("R3.1"), "Home"), true);
-  assert.equal(doc.activeElement, btn("R1.1"), "Home lands on first visible row R1.1, skipping hidden R0.1");
+  assert.equal(pressKey(btn("R3.1"), "Home", { ctrlKey: true }), true);
+  assert.equal(doc.activeElement, ui.rowCache.get("R1.1").visBtn, "Ctrl+Home lands on first visible row R1.1, skipping hidden R0.1");
 
-  assert.equal(pressKey(btn("R1.1"), "End"), true);
-  assert.equal(doc.activeElement, btn("R3.1"), "End lands on last visible row R3.1, skipping hidden R4.1");
+  assert.equal(pressKey(ui.rowCache.get("R1.1").visBtn, "End", { ctrlKey: true }), true);
+  assert.equal(doc.activeElement, btn("R3.1"), "Ctrl+End lands on last visible row R3.1, skipping hidden R4.1");
 
   assert.equal(pressKey(btn("R3.1"), "ArrowUp"), true);
   assert.equal(doc.activeElement, btn("R1.1"), "ArrowUp skips hidden R2.1 and lands on R1.1");
 
-  // Arrow keys on visibility/isolate buttons are not hijacked
+  // ArrowDown on visibility button navigates down the visibility column
   const visBtn1 = ui.rowCache.get("R1.1").visBtn;
+  const visBtn3 = ui.rowCache.get("R3.1").visBtn;
   visBtn1.focus();
-  assert.equal(pressKey(visBtn1, "ArrowDown"), false, "keydown on .inst-vis-toggle must not be prevented");
-  assert.equal(doc.activeElement, visBtn1);
+  assert.equal(pressKey(visBtn1, "ArrowDown"), true, "keydown on .inst-vis-toggle navigates grid column");
+  assert.equal(doc.activeElement, visBtn3);
+});
+
+test("Roving tabindex maintains one tab stop, navigates with Arrow/Home/End, skips disabled and hidden rows", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const ui = new AssemblyUI({ document: doc, treeContainer });
+
+  ui.setAssembly({
+    product_name: "NavProd.CATProduct",
+    instances: [
+      { instance_name: "Row0.1", part_number: "P0", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] },
+      { instance_name: "Row1_Unresolved.1", part_number: "P1", placement_status: STATUS_UNRESOLVED, transform: null },
+      { instance_name: "Row2.1", part_number: "P2", placement_status: STATUS_PLACED, transform: [20, 0, 0, 1, 0, 0, 0] },
+    ],
+  }, null);
+
+  const grid = treeContainer.querySelector("#assembly-tree");
+  const rows = grid.querySelectorAll(".tree-node");
+  const allButtons = () => grid.querySelectorAll("button");
+  const tabbableButtons = () => allButtons().filter((b) => b.getAttribute("tabindex") === "0");
+
+  // Exactly one button has tabindex="0" initially
+  assert.equal(tabbableButtons().length, 1);
+  const row0Vis = rows[0].querySelector(".inst-vis-toggle");
+  const row0Iso = rows[0].querySelector(".inst-isolate-btn");
+  const row0Sel = rows[0].querySelector(".node-select-btn");
+  const row1Sel = rows[1].querySelector(".node-select-btn");
+  const row2Vis = rows[2].querySelector(".inst-vis-toggle");
+  const row2Sel = rows[2].querySelector(".node-select-btn");
+
+  assert.equal(tabbableButtons()[0], row0Vis);
+
+  const pressKey = (target, key, opts = {}) => {
+    let prevented = false;
+    target.focus();
+    grid.dispatchEvent({
+      type: "keydown",
+      key,
+      ctrlKey: !!opts.ctrlKey,
+      target,
+      currentTarget: grid,
+      bubbles: true,
+      preventDefault() { prevented = true; },
+      stopPropagation() {},
+    });
+    return prevented;
+  };
+
+  // ArrowRight moves horizontally within row 0: vis -> iso -> select
+  assert.equal(pressKey(row0Vis, "ArrowRight"), true);
+  assert.equal(doc.activeElement, row0Iso);
+  assert.deepEqual(tabbableButtons(), [row0Iso]);
+
+  assert.equal(pressKey(row0Iso, "ArrowRight"), true);
+  assert.equal(doc.activeElement, row0Sel);
+  assert.deepEqual(tabbableButtons(), [row0Sel]);
+
+  // Home moves to first enabled button in current row; End moves to last
+  pressKey(row0Sel, "Home");
+  assert.equal(doc.activeElement, row0Vis);
+  pressKey(row0Vis, "End");
+  assert.equal(doc.activeElement, row0Sel);
+
+  // ArrowLeft moves back: select -> iso -> vis
+  pressKey(row0Sel, "ArrowLeft");
+  assert.equal(doc.activeElement, row0Iso);
+  pressKey(row0Iso, "ArrowLeft");
+  assert.equal(doc.activeElement, row0Vis);
+
+  // ArrowDown from row 0 col 0 onto unresolved row 1 falls back to enabled select button
+  pressKey(row0Vis, "ArrowDown");
+  assert.equal(doc.activeElement, row1Sel);
+  assert.deepEqual(tabbableButtons(), [row1Sel]);
+
+  // ArrowRight from unresolved row 1 select button moves to inline Browse button inside status gridcell
+  const row1Browse = rows[1].querySelector(".inst-browse-btn");
+  assert.ok(row1Browse, "unresolved row must have .inst-browse-btn");
+  assert.equal(row1Browse.getAttribute("tabindex"), "-1", "Browse button must participate in roving tabindex");
+  pressKey(row1Sel, "ArrowRight");
+  assert.equal(doc.activeElement, row1Browse);
+  assert.deepEqual(tabbableButtons(), [row1Browse]);
+  pressKey(row1Browse, "ArrowLeft");
+  assert.equal(doc.activeElement, row1Sel);
+  assert.deepEqual(tabbableButtons(), [row1Sel]);
+
+  // ArrowDown from row 1 col 2 (select) to row 2 lands on row 2 col 2 (select)
+  pressKey(row1Sel, "ArrowDown");
+  assert.equal(doc.activeElement, row2Sel);
+  assert.deepEqual(tabbableButtons(), [row2Sel]);
+
+  // Ctrl+Home jumps to first visible row's first enabled button; Ctrl+End jumps to last
+  pressKey(row2Sel, "Home", { ctrlKey: true });
+  assert.equal(doc.activeElement, row0Vis);
+  pressKey(row0Vis, "End", { ctrlKey: true });
+  assert.equal(doc.activeElement, row2Sel);
+
+  // Hide row 1 (unresolved) and verify ArrowUp from row 2 skips hidden row 1
+  rows[1].hidden = true;
+  ui.syncRovingTabindex();
+  pressKey(row2Sel, "ArrowUp");
+  assert.equal(doc.activeElement, row0Sel);
+
+  // Hide active row 0 and call syncRovingTabindex() -> tabindex="0" moves to first visible row (row 2)
+  rows[0].hidden = true;
+  ui.syncRovingTabindex();
+  assert.deepEqual(tabbableButtons(), [row2Vis]);
 });
 
 test("Missing parts banner shows deduplicated listUnresolved count, fires callbacks, and hides when resolved", () => {

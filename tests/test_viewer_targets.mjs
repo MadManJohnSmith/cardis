@@ -36,7 +36,7 @@ test("viewer.css enforces 24px minimum target sizes on stacked controls and slid
     css,
     /\.exploded-slider::-moz-range-thumb\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;/s,
   );
-  assert.match(css, /\.section-tools input\[type="range"\]\s*\{[^}]*min-height:\s*24px;/s);
+  assert.match(css, /\.section-slider\s*\{[^}]*min-height:\s*24px;/s);
   assert.match(
     css,
     /\.display-popover input\[type="color"\]\s*\{[^}]*width:\s*24px;[^}]*height:\s*24px;/s,
