@@ -59,7 +59,7 @@ def test_spanish_chrome_marks_english_only_links_and_localizes_ld() -> None:
     footer_es = chrome.footer_block("es/viewer.html")
 
     # English-only pages linked from Spanish nav/footer carry hreflang="en" and an EN badge.
-    for target in ("../docs.html", "../gallery.html", "../evidence.html", "../grind.html"):
+    for target in ("../docs.html", "../gallery.html"):
         pattern = rf'<a[^>]*\bhreflang="en"[^>]*\bhref="{re.escape(target)}"[^>]*>[^<]*<span class="en-badge"[^>]*>EN</span></a>'
         assert re.search(pattern, nav_es), target
     for target in ("../docs.html#architecture", "../exact-step.html", "../gallery.html", "../evidence.html", "../grind.html"):

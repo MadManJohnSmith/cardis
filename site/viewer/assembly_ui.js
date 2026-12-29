@@ -27,7 +27,7 @@
    Compatible with browser DOM and headless environments.
 */
 
-import { t } from "./i18n.js";
+import { formatNumber, t } from "./i18n.js";
 import {
   formatArea,
   formatDimensions,
@@ -93,6 +93,66 @@ export const BADGE_CONFIG = {
   },
 };
 
+export const DEFAULT_FLAT_PREVIEW_NOTE =
+  "Repeated CATProduct occurrences and placement transforms are not reconstructed in this preview.";
+
+/**
+ * Returns true when an assembly document represents a flat world-space mesh preview
+ * rather than a decoded CATProduct placement hierarchy.
+ *
+ * @param {Object|null|undefined} doc
+ * @returns {boolean}
+ */
+export function isFlatPreviewDocument(doc) {
+  if (!doc || typeof doc !== "object") return false;
+  return (
+    doc.flat_preview === true ||
+    doc.schema === "catpart-viewer-flat-assembly-v1" ||
+    doc.coordinate_frame === "mesh-assembly-world"
+  );
+}
+
+/**
+ * Normalizes a flat assembly manifest (e.g. assets/s42/assembly.json) into a document
+ * shape consumed by AssemblyUI.setAssembly without implying certified CATProduct
+ * placement transforms.
+ *
+ * @param {Object|null|undefined} manifest
+ * @returns {Object|null}
+ */
+export function normalizeFlatAssemblyDocument(manifest) {
+  if (!manifest || !Array.isArray(manifest.instances)) return null;
+  const title =
+    (typeof manifest.title === "string" && manifest.title.trim()) ||
+    (typeof manifest.product_name === "string" && manifest.product_name.trim()) ||
+    (typeof manifest.source_product === "string" && manifest.source_product.trim()) ||
+    "Flat assembly preview";
+  const previewNote =
+    typeof manifest.preview_note === "string" && manifest.preview_note.trim()
+      ? manifest.preview_note.trim()
+      : DEFAULT_FLAT_PREVIEW_NOTE;
+
+  return {
+    product_name: title,
+    title,
+    schema: manifest.schema || "catpart-viewer-flat-assembly-v1",
+    coordinate_frame: manifest.coordinate_frame || "mesh-assembly-world",
+    source_product: manifest.source_product || null,
+    preview_note: previewNote,
+    flat_preview: true,
+    instances: manifest.instances.map((inst) => ({
+      instance_name: String(inst.instance_name),
+      part_number: String(inst.part_number || inst.instance_name),
+      placement_status: inst.placement_status || STATUS_IDENTITY,
+      transform: Array.isArray(inst.transform) ? [...inst.transform] : null,
+      vertex_count: Number.isFinite(inst.vertex_count) ? inst.vertex_count : null,
+      triangle_count: Number.isFinite(inst.triangle_count) ? inst.triangle_count : null,
+      flat_preview: true,
+      preview_note: previewNote,
+    })),
+  };
+}
+
 // --- 2. SVG Icon Templates ---------------------------------------------------
 
 export const SVG_ICONS = {
@@ -106,6 +166,8 @@ export const SVG_ICONS = {
     '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>',
   part:
     '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/></svg>',
+  download:
+    '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
 };
 
 // --- 3. Formatting & HTML Helpers --------------------------------------------
@@ -138,6 +200,201 @@ export function formatCoordinate(val, precision = 4) {
   if (!Number.isFinite(val)) return String(val);
   const clean = Math.abs(val) < 1e-12 ? 0.0 : val;
   return clean.toFixed(precision);
+}
+
+/**
+ * Escapes a single field according to RFC 4180 CSV rules. Text that a
+ * spreadsheet would read as a formula gets a leading apostrophe; numbers,
+ * including negative coordinates, are left as they are.
+ *
+ * @param {any} value
+ * @returns {string}
+ */
+export function escapeCsvField(value) {
+  if (value === null || value === undefined) return "";
+  let str = String(value);
+  if (/^[=+\-@\t\r]/.test(str) && !/^-?\d+(\.\d+)?$/.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replaceAll('"', '""')}"`;
+  }
+  return str;
+}
+
+/**
+ * Extracts validated translation coordinates [tx, ty, tz] for BOM export while
+ * strictly enforcing the anti-masking invariant:
+ * - undecodable placements NEVER emit origin zeros (returns null)
+ * - unresolved placements without a finite decoded transform emit null (never fabricated zeros)
+ * - identity placements emit canonical [0, 0, 0]
+ * - placed instances emit their finite decoded [tx, ty, tz]
+ *
+ * @param {Object} record
+ * @returns {number[]|null}
+ */
+function extractBomTranslation(record) {
+  const status = normalizeStatus(record.placement_status);
+  if (status === STATUS_UNDECODABLE) {
+    return null;
+  }
+  if (status === STATUS_IDENTITY) {
+    return [0, 0, 0];
+  }
+  const t = record.transform;
+  if (Array.isArray(t) && t.length >= 3) {
+    const tx = Number(t[0]);
+    const ty = Number(t[1]);
+    const tz = Number(t[2]);
+    if (Number.isFinite(tx) && Number.isFinite(ty) && Number.isFinite(tz)) {
+      return [
+        Math.abs(tx) < 1e-12 ? 0 : tx,
+        Math.abs(ty) < 1e-12 ? 0 : ty,
+        Math.abs(tz) < 1e-12 ? 0 : tz,
+      ];
+    }
+  }
+  return null;
+}
+
+/**
+ * Builds a structured Bill of Materials (BOM) object from an instance map
+ * and optional ProductStructureDocument metadata.
+ *
+ * @param {Map<string, Object>|Object[]} instanceSource
+ * @param {Object|null} [currentDocument=null]
+ * @returns {Object}
+ */
+export function buildBomData(instanceSource, currentDocument = null) {
+  const records = instanceSource instanceof Map
+    ? Array.from(instanceSource.values())
+    : Array.isArray(instanceSource)
+    ? instanceSource
+    : [];
+
+  const partCounts = Object.create(null);
+  const counts = {
+    total: records.length,
+    placed: 0,
+    identity: 0,
+    unresolved: 0,
+    undecodable: 0,
+  };
+
+  for (const rec of records) {
+    const pn = String(rec.part_number || "");
+    partCounts[pn] = (partCounts[pn] || 0) + 1;
+    const status = normalizeStatus(rec.placement_status);
+    if (status === STATUS_PLACED) counts.placed++;
+    else if (status === STATUS_IDENTITY) counts.identity++;
+    else if (status === STATUS_UNRESOLVED) counts.unresolved++;
+    else if (status === STATUS_UNDECODABLE) counts.undecodable++;
+  }
+
+  const instances = records.map((rec) => {
+    const pn = String(rec.part_number || "");
+    const status = normalizeStatus(rec.placement_status);
+    const translation = extractBomTranslation(rec);
+    return {
+      instance_name: String(rec.instance_name || ""),
+      part_number: pn,
+      quantity: partCounts[pn] || 1,
+      placement_status: status,
+      pairing_rule: rec.pairing_rule ? String(rec.pairing_rule) : "",
+      translation_mm: translation,
+      tx_mm: translation ? translation[0] : null,
+      ty_mm: translation ? translation[1] : null,
+      tz_mm: translation ? translation[2] : null,
+    };
+  });
+
+  const cleanPartCounts = {};
+  for (const key of Object.keys(partCounts)) {
+    cleanPartCounts[key] = partCounts[key];
+  }
+
+  return {
+    schema: "cardis-bom-v1",
+    exported_at: new Date().toISOString(),
+    assembly: {
+      product_name: (currentDocument && currentDocument.product_name) || "Assembly Root",
+      detected_version: (currentDocument && currentDocument.detected_version) || null,
+      total_instances: counts.total,
+      counts,
+    },
+    part_counts: cleanPartCounts,
+    instances,
+  };
+}
+
+/**
+ * Serializes the assembly BOM to an RFC 4180 compliant CSV string.
+ * Undecodable placements (and unresolved placements without finite transforms)
+ * emit empty coordinate fields rather than origin zeros.
+ *
+ * @param {Map<string, Object>|Object[]} instanceSource
+ * @param {Object|null} [currentDocument=null]
+ * @returns {string}
+ */
+export function serializeBomCsv(instanceSource, currentDocument = null) {
+  const bom = buildBomData(instanceSource, currentDocument);
+  const headers = [
+    "instance_name",
+    "part_number",
+    "quantity",
+    "placement_status",
+    "pairing_rule",
+    "tx_mm",
+    "ty_mm",
+    "tz_mm",
+  ];
+  const lines = [headers.join(",")];
+
+  for (const row of bom.instances) {
+    const tx = row.tx_mm !== null ? formatCoordinate(row.tx_mm) : "";
+    const ty = row.ty_mm !== null ? formatCoordinate(row.ty_mm) : "";
+    const tz = row.tz_mm !== null ? formatCoordinate(row.tz_mm) : "";
+    lines.push(
+      [
+        escapeCsvField(row.instance_name),
+        escapeCsvField(row.part_number),
+        escapeCsvField(row.quantity),
+        escapeCsvField(row.placement_status),
+        escapeCsvField(row.pairing_rule),
+        escapeCsvField(tx),
+        escapeCsvField(ty),
+        escapeCsvField(tz),
+      ].join(",")
+    );
+  }
+
+  return lines.join("\r\n") + "\r\n";
+}
+
+/**
+ * Serializes the assembly BOM to a formatted JSON string containing assembly
+ * metadata, part counts, and instance rows.
+ *
+ * @param {Map<string, Object>|Object[]} instanceSource
+ * @param {Object|null} [currentDocument=null]
+ * @returns {string}
+ */
+export function serializeBomJson(instanceSource, currentDocument = null) {
+  const bom = buildBomData(instanceSource, currentDocument);
+  return JSON.stringify(bom, null, 2) + "\n";
+}
+
+/**
+ * Sanitizes a product name into a safe BOM download filename stem.
+ *
+ * @param {string|null|undefined} productName
+ * @returns {string}
+ */
+function bomFilenameBase(productName) {
+  const raw = String(productName || "assembly").trim();
+  const stripped = raw.replace(/\.(catproduct|catpart|zip)$/i, "");
+  const clean = stripped.replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
+  return clean || "assembly";
 }
 
 /**
@@ -204,24 +461,24 @@ export function renderBadgeHtml(status, options = {}) {
  * @returns {string}
  */
 function renderQuaternionTableHtml(transform) {
-  const t = Array.isArray(transform) && transform.length >= 7
+  const vec = Array.isArray(transform) && transform.length >= 7
     ? transform
     : [0, 0, 0, 1, 0, 0, 0];
   return `
-    <table class="transform-table" aria-label="Quaternion orientation table">
+    <table class="transform-table" aria-label="${escapeHtml(t("assembly.inspector.quaternionTableAria"))}">
       <thead>
         <tr>
-          <th colspan="4">Quaternion (w-first)</th>
+          <th colspan="4">${escapeHtml(t("assembly.inspector.quaternion"))}</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td>Q<sub>w</sub></td><td><code>${formatCoordinate(t[3])}</code></td>
-          <td>Q<sub>x</sub></td><td><code>${formatCoordinate(t[4])}</code></td>
+          <td>Q<sub>w</sub></td><td><code>${formatCoordinate(vec[3])}</code></td>
+          <td>Q<sub>x</sub></td><td><code>${formatCoordinate(vec[4])}</code></td>
         </tr>
         <tr>
-          <td>Q<sub>y</sub></td><td><code>${formatCoordinate(t[5])}</code></td>
-          <td>Q<sub>z</sub></td><td><code>${formatCoordinate(t[6])}</code></td>
+          <td>Q<sub>y</sub></td><td><code>${formatCoordinate(vec[5])}</code></td>
+          <td>Q<sub>z</sub></td><td><code>${formatCoordinate(vec[6])}</code></td>
         </tr>
       </tbody>
     </table>
@@ -260,24 +517,25 @@ export function renderTransformTableHtml(transform, status, options = {}) {
         <p>${escapeHtml(t("assembly.notice.identityBody"))}</p>
       </div>
       <table class="transform-table" aria-label="${escapeHtml(t("assembly.inspector.identityTableAria"))}">
+        <caption class="sr">${escapeHtml(t("assembly.inspector.identityCaption"))}</caption>
         <thead>
           <tr>
-            <th colspan="2">${escapeHtml(t("assembly.inspector.translation"))}</th>
-            <th colspan="2">${escapeHtml(t("assembly.inspector.rotation"))}</th>
+            <th colspan="2" scope="colgroup">${escapeHtml(t("assembly.inspector.translation"))}</th>
+            <th colspan="2" scope="colgroup">${escapeHtml(t("assembly.inspector.rotation"))}</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td>X</td><td><code>0.0000 mm</code></td>
-            <td>X</td><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
+            <th scope="row">X</th><td><code>0.0000 mm</code></td>
+            <th scope="row">X</th><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
           </tr>
           <tr>
-            <td>Y</td><td><code>0.0000 mm</code></td>
-            <td>Y</td><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
+            <th scope="row">Y</th><td><code>0.0000 mm</code></td>
+            <th scope="row">Y</th><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
           </tr>
           <tr>
-            <td>Z</td><td><code>0.0000 mm</code></td>
-            <td>Z</td><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
+            <th scope="row">Z</th><td><code>0.0000 mm</code></td>
+            <th scope="row">Z</th><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
           </tr>
         </tbody>
       </table>
@@ -296,24 +554,25 @@ export function renderTransformTableHtml(transform, status, options = {}) {
 
   return `
     <table class="transform-table" aria-label="${escapeHtml(t("assembly.inspector.spatialTableAria"))}">
+      <caption class="sr">${escapeHtml(t("assembly.inspector.spatialCaption"))}</caption>
       <thead>
         <tr>
-          <th colspan="2">${escapeHtml(t("assembly.inspector.translation"))}</th>
-          <th colspan="2">${escapeHtml(t("assembly.inspector.rotation"))}</th>
+          <th colspan="2" scope="colgroup">${escapeHtml(t("assembly.inspector.translation"))}</th>
+          <th colspan="2" scope="colgroup">${escapeHtml(t("assembly.inspector.rotation"))}</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td>X</td><td><code>${formatCoordinate(tx)} mm</code></td>
-          <td>X</td><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
+          <th scope="row">X</th><td><code>${formatCoordinate(tx)} mm</code></td>
+          <th scope="row">X</th><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
         </tr>
         <tr>
-          <td>Y</td><td><code>${formatCoordinate(ty)} mm</code></td>
-          <td>Y</td><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
+          <th scope="row">Y</th><td><code>${formatCoordinate(ty)} mm</code></td>
+          <th scope="row">Y</th><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
         </tr>
         <tr>
-          <td>Z</td><td><code>${formatCoordinate(tz)} mm</code></td>
-          <td>Z</td><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
+          <th scope="row">Z</th><td><code>${formatCoordinate(tz)} mm</code></td>
+          <th scope="row">Z</th><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
         </tr>
       </tbody>
     </table>
@@ -328,6 +587,14 @@ export function renderTransformTableHtml(transform, status, options = {}) {
  */
 export function renderSummaryBarHtml(counts = {}) {
   const total = Number(counts.total || 0);
+  if (counts.flatPreview) {
+    return `
+    <div class="summary-chip summary-flat-preview" title="${escapeHtml(t("assembly.flatPreview.modeValue"))}">
+      <span class="chip-val">${total}</span>
+      <span class="chip-label">${escapeHtml(t(total === 1 ? "assembly.flatPreview.chipLabel.one" : "assembly.flatPreview.chipLabel.many"))}</span>
+    </div>
+  `;
+  }
   const placed = Number(counts.placed || 0);
   const identity = Number(counts.identity || 0);
   const unresolved = Number(counts.unresolved || 0);
@@ -378,6 +645,22 @@ export function renderRootRowHtml(rootInfo = {}, counts = {}) {
   const name = rootInfo.name || t("assembly.root");
   const ver = rootInfo.detectedVersion ? ` (${escapeHtml(rootInfo.detectedVersion)})` : "";
   const total = Number(counts.total || 0);
+  const flatPreview = Boolean(rootInfo.flatPreview || counts.flatPreview);
+  if (flatPreview) {
+    return `
+    <div class="tree-root-row" data-root-name="${escapeHtml(name)}">
+      <div class="root-info">
+        <div class="root-title">
+          <span class="root-icon">${SVG_ICONS.assembly}</span>
+          <strong class="root-name">${escapeHtml(name)}</strong>
+        </div>
+        <div class="root-counts dim">
+          <span>${escapeHtml(t(total === 1 ? "assembly.flatPreview.rootCount.one" : "assembly.flatPreview.rootCount.many", { count: total }))}</span>
+        </div>
+      </div>
+    </div>
+  `;
+  }
   const placed = Number(counts.placed || 0);
   const identity = Number(counts.identity || 0);
   const unresolved = Number(counts.unresolved || 0);
@@ -438,6 +721,11 @@ export function renderTreeNodeHtml(instance, options = {}) {
   const selectedClass = isSelected ? " selected" : "";
   const isolatedClass = isIsolated ? " is-isolated" : "";
   const hiddenClass = !isVisible && !isUnresolved ? " is-hidden" : "";
+  const flatPreview = Boolean(options.flatPreview || instance.flat_preview);
+  const showPartNumber = !flatPreview || (pn && pn !== name);
+  const badgeHtml = flatPreview && !isUnresolved
+    ? `<span class="status-badge badge-mesh pill" title="${escapeHtml(t("assembly.flatPreview.badgeTitle"))}" data-status="mesh">${escapeHtml(t("assembly.flatPreview.badge"))}</span>`
+    : renderBadgeHtml(normStatus);
   const currentAttr = isSelected ? ' aria-current="true"' : "";
   const statusDescId = getStatusDescriptionId(normStatus);
 
@@ -452,9 +740,9 @@ export function renderTreeNodeHtml(instance, options = {}) {
         </button>
         <button class="node-select-btn" type="button"${currentAttr} aria-describedby="${statusDescId}" data-instance-id="${escapeHtml(name)}">
           <span class="inst-name">${escapeHtml(name)}</span>
-          <span class="part-number dim">(${escapeHtml(pn)})</span>
+          ${showPartNumber ? `<span class="part-number dim">(${escapeHtml(pn)})</span>` : ""}
         </button>
-        ${renderBadgeHtml(normStatus)}
+        ${badgeHtml}
       </div>
     </li>
   `;
@@ -471,14 +759,14 @@ export function renderGeometryMetricsHtml(metrics, loading = false) {
   if (loading) {
     return `
       <div class="inspector-section inspector-geometry">
-        <div class="section-title">Geometry</div>
-        <p class="dim">Computing geometric properties…</p>
+        <div class="section-title">${escapeHtml(t("geometry.title"))}</div>
+        <p class="dim">${escapeHtml(t("geometry.computing"))}</p>
       </div>
     `;
   }
   if (!metrics) return "";
-  const verts = Number(metrics.vertexCount || 0).toLocaleString("en-US");
-  const tris = Number(metrics.triangleCount || 0).toLocaleString("en-US");
+  const verts = formatNumber(metrics.vertexCount || 0);
+  const tris = formatNumber(metrics.triangleCount || 0);
   const dims = formatDimensions(metrics.dimensions, true);
   const area = formatArea(metrics.surfaceArea);
   const volText = formatVolume(metrics);
@@ -486,30 +774,30 @@ export function renderGeometryMetricsHtml(metrics, loading = false) {
 
   return `
     <div class="inspector-section inspector-geometry">
-      <div class="section-title">Geometry</div>
+      <div class="section-title">${escapeHtml(t("geometry.title"))}</div>
       <div class="inspector-kv">
         <div class="kv-row">
-          <span class="kv-key">Vertices</span>
+          <span class="kv-key">${escapeHtml(t("gate.vertices"))}</span>
           <span class="kv-val"><code>${escapeHtml(verts)}</code></span>
         </div>
         <div class="kv-row">
-          <span class="kv-key">Triangles</span>
+          <span class="kv-key">${escapeHtml(t("gate.triangles"))}</span>
           <span class="kv-val"><code>${escapeHtml(tris)}</code></span>
         </div>
         <div class="kv-row">
-          <span class="kv-key">Dimensions (X × Y × Z)</span>
+          <span class="kv-key">${escapeHtml(t("geometry.dimensions"))}</span>
           <span class="kv-val"><code>${escapeHtml(dims)}</code></span>
         </div>
         <div class="kv-row">
-          <span class="kv-key">Surface area</span>
+          <span class="kv-key">${escapeHtml(t("geometry.surfaceArea"))}</span>
           <span class="kv-val"><code>${escapeHtml(area)}</code></span>
         </div>
         <div class="kv-row">
-          <span class="kv-key">Enclosed volume</span>
+          <span class="kv-key">${escapeHtml(t("geometry.enclosedVolume"))}</span>
           <span class="${volClass}"><code>${escapeHtml(volText)}</code></span>
         </div>
       </div>
-      <p class="geom-unit-note dim">Computed in browser from decoded mesh (file units, most likely mm).</p>
+      <p class="geom-unit-note dim">${escapeHtml(t("geometry.unitNote"))}</p>
     </div>
   `;
 }
@@ -533,6 +821,46 @@ export function renderInspectorHtml(instance, options = {}) {
   const name = instance.instance_name || t("assembly.unknownInstance");
   const pn = instance.part_number || "—";
   const normStatus = normalizeStatus(instance.placement_status);
+  const flatPreview = Boolean(options.flatPreview || instance.flat_preview);
+
+  if (flatPreview) {
+    const hasCounts =
+      Number.isFinite(instance.vertex_count) && Number.isFinite(instance.triangle_count);
+    const geomText = hasCounts
+      ? t("assembly.flatPreview.geomText", {
+        vertices: formatNumber(instance.vertex_count),
+        triangles: formatNumber(instance.triangle_count),
+      })
+      : null;
+    const note = instance.preview_note || options.previewNote || t("assembly.flatPreview.note");
+    return `
+    <div class="inspector-content" data-instance-id="${escapeHtml(name)}">
+      <div class="inspector-header">
+        <h3 class="inspector-title">${escapeHtml(name)}</h3>
+        <span class="status-badge badge-mesh pill" title="${escapeHtml(t("assembly.flatPreview.badgeTitle"))}" data-status="mesh">${escapeHtml(t("assembly.flatPreview.badge"))}</span>
+      </div>
+      <div class="inspector-kv">
+        <div class="kv-row">
+          <span class="kv-key">${escapeHtml(t("assembly.inspector.partNumber"))}</span>
+          <span class="kv-val"><code>${escapeHtml(pn)}</code></span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">${escapeHtml(t("assembly.flatPreview.mode"))}</span>
+          <span class="kv-val">${escapeHtml(t("assembly.flatPreview.modeValue"))}</span>
+        </div>
+        ${geomText ? `
+        <div class="kv-row">
+          <span class="kv-key">${escapeHtml(t("geometry.title"))}</span>
+          <span class="kv-val"><code>${escapeHtml(geomText)}</code></span>
+        </div>` : ""}
+      </div>
+      <div class="inspector-notice flat-preview-notice">
+        <p>${escapeHtml(note)}</p>
+      </div>
+    </div>
+  `;
+  }
+
   const statusLabel = t((BADGE_CONFIG[normStatus] || BADGE_CONFIG[STATUS_PLACED]).labelKey);
   const rule = instance.pairing_rule || "triple";
   const tag = instance.object_tag !== undefined && instance.object_tag !== null
@@ -1116,14 +1444,24 @@ export function createRootRowElement(rootInfo = {}, counts = {}, doc = null) {
   const countsEl = d.createElement("div");
   countsEl.className = "root-counts dim";
 
-  const totalSpan = d.createElement("span");
-  totalSpan.textContent = t(total === 1 ? "assembly.instances.one" : "assembly.instances.many", { count: total }, d) + " ";
-  countsEl.appendChild(totalSpan);
+  if (rootInfo.flatPreview || counts.flatPreview) {
+    const summarySpan = d.createElement("span");
+    summarySpan.textContent = t(
+      total === 1 ? "assembly.flatPreview.rootCount.one" : "assembly.flatPreview.rootCount.many",
+      { count: total },
+      d,
+    );
+    countsEl.appendChild(summarySpan);
+  } else {
+    const totalSpan = d.createElement("span");
+    totalSpan.textContent = t(total === 1 ? "assembly.instances.one" : "assembly.instances.many", { count: total }, d) + " ";
+    countsEl.appendChild(totalSpan);
 
-  const breakdownSpan = d.createElement("span");
-  breakdownSpan.className = "count-breakdown";
-  breakdownSpan.textContent = t("assembly.breakdown", { placed, identity, unresolved, undecodable }, d);
-  countsEl.appendChild(breakdownSpan);
+    const breakdownSpan = d.createElement("span");
+    breakdownSpan.className = "count-breakdown";
+    breakdownSpan.textContent = t("assembly.breakdown", { placed, identity, unresolved, undecodable }, d);
+    countsEl.appendChild(breakdownSpan);
+  }
 
   info.appendChild(countsEl);
   rootRow.appendChild(info);
@@ -1208,16 +1546,28 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   nameSpan.textContent = name;
   selBtn.appendChild(nameSpan);
 
-  const pnSpan = d.createElement("span");
-  pnSpan.className = "part-number dim";
-  pnSpan.textContent = `(${pn})`;
-  selBtn.appendChild(pnSpan);
+  const flatPreview = Boolean(options.flatPreview || instance.flat_preview);
+  if (!flatPreview || (pn && pn !== name)) {
+    const pnSpan = d.createElement("span");
+    pnSpan.className = "part-number dim";
+    pnSpan.textContent = `(${pn})`;
+    selBtn.appendChild(pnSpan);
+  }
 
   row.appendChild(selBtn);
 
   // Status Badge element
-  const badgeEl = createBadgeElement(normStatus, { ...options, includeDescription: true }, d);
-  row.appendChild(badgeEl);
+  if (flatPreview && !isUnresolved) {
+    const meshBadge = d.createElement("span");
+    meshBadge.className = "status-badge badge-mesh pill";
+    meshBadge.title = t("assembly.flatPreview.badgeTitle", null, d);
+    meshBadge.setAttribute("data-status", "mesh");
+    meshBadge.textContent = t("assembly.flatPreview.badge", null, d);
+    row.appendChild(meshBadge);
+  } else {
+    const badgeEl = createBadgeElement(normStatus, { ...options, includeDescription: true }, d);
+    row.appendChild(badgeEl);
+  }
 
   li.appendChild(row);
   return { row: li, visBtn, isoBtn, selBtn };
@@ -1239,19 +1589,19 @@ function createQuaternionTableElement(transform, doc = null) {
   const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
   const table = d.createElement("table");
   table.className = "transform-table";
-  table.setAttribute("aria-label", "Quaternion orientation table");
+  table.setAttribute("aria-label", t("assembly.inspector.quaternionTableAria", null, d));
 
   const thead = d.createElement("thead");
   const hrow = d.createElement("tr");
   const th = d.createElement("th");
   th.setAttribute("colspan", "4");
-  th.textContent = "Quaternion (w-first)";
+  th.textContent = t("assembly.inspector.quaternion", null, d);
   hrow.appendChild(th);
   thead.appendChild(hrow);
   table.appendChild(thead);
 
   const tbody = d.createElement("tbody");
-  const t = Array.isArray(transform) && transform.length >= 7
+  const vec = Array.isArray(transform) && transform.length >= 7
     ? transform
     : [0, 0, 0, 1, 0, 0, 0];
 
@@ -1276,8 +1626,8 @@ function createQuaternionTableElement(transform, doc = null) {
     tbody.appendChild(tr);
   }
 
-  addPairRow("Q<sub>w</sub>", t[3], "Q<sub>x</sub>", t[4]);
-  addPairRow("Q<sub>y</sub>", t[5], "Q<sub>z</sub>", t[6]);
+  addPairRow("Q<sub>w</sub>", vec[3], "Q<sub>x</sub>", vec[4]);
+  addPairRow("Q<sub>y</sub>", vec[5], "Q<sub>z</sub>", vec[6]);
   table.appendChild(tbody);
   return table;
 }
@@ -1293,16 +1643,25 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
       : t("assembly.inspector.spatialTableAria", null, d),
   );
 
+  const caption = d.createElement("caption");
+  caption.className = "sr";
+  caption.textContent = isIdentity
+    ? t("assembly.inspector.identityCaption", null, d)
+    : t("assembly.inspector.spatialCaption", null, d);
+  table.appendChild(caption);
+
   const thead = d.createElement("thead");
   const hrow = d.createElement("tr");
 
   const th1 = d.createElement("th");
   th1.setAttribute("colspan", "2");
+  th1.setAttribute("scope", "colgroup");
   th1.textContent = t("assembly.inspector.translation", null, d);
   hrow.appendChild(th1);
 
   const th2 = d.createElement("th");
   th2.setAttribute("colspan", "2");
+  th2.setAttribute("scope", "colgroup");
   th2.textContent = t("assembly.inspector.rotation", null, d);
   hrow.appendChild(th2);
 
@@ -1322,7 +1681,8 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
   function addRow(axis, tVal, rotDeg) {
     const tr = d.createElement("tr");
 
-    const td1 = d.createElement("td");
+    const td1 = d.createElement("th");
+    td1.setAttribute("scope", "row");
     td1.textContent = axis;
     tr.appendChild(td1);
 
@@ -1332,7 +1692,8 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
     td2.appendChild(c1);
     tr.appendChild(td2);
 
-    const td3 = d.createElement("td");
+    const td3 = d.createElement("th");
+    td3.setAttribute("scope", "row");
     td3.textContent = axis;
     tr.appendChild(td3);
 
@@ -1380,6 +1741,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   const name = instance.instance_name || t("assembly.unknownInstance", null, d);
   const pn = instance.part_number || "—";
   const normStatus = normalizeStatus(instance.placement_status);
+  const flatPreview = Boolean(options.flatPreview || instance.flat_preview);
   const statusLabel = t((BADGE_CONFIG[normStatus] || BADGE_CONFIG[STATUS_PLACED]).labelKey, null, d);
   const rule = instance.pairing_rule || "triple";
   const tag = instance.object_tag !== undefined && instance.object_tag !== null
@@ -1398,7 +1760,16 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   title.className = "inspector-title";
   title.textContent = name;
   header.appendChild(title);
-  header.appendChild(createBadgeElement(normStatus, { includeDescription: true }, d));
+  if (flatPreview) {
+    const meshBadge = d.createElement("span");
+    meshBadge.className = "status-badge badge-mesh pill";
+    meshBadge.title = t("assembly.flatPreview.badgeTitle", null, d);
+    meshBadge.setAttribute("data-status", "mesh");
+    meshBadge.textContent = t("assembly.flatPreview.badge", null, d);
+    header.appendChild(meshBadge);
+  } else {
+    header.appendChild(createBadgeElement(normStatus, { includeDescription: true }, d));
+  }
   content.appendChild(header);
 
   // Key-value grid (plain CAD summary)
@@ -1425,6 +1796,32 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     parent.appendChild(row);
   }
 
+  if (flatPreview) {
+    appendKvRow(kv, t("assembly.inspector.partNumber", null, d), pn, true);
+    appendKvRow(kv, t("assembly.flatPreview.mode", null, d), t("assembly.flatPreview.modeValue", null, d), false);
+    if (Number.isFinite(instance.vertex_count) && Number.isFinite(instance.triangle_count)) {
+      const vStr = formatNumber(instance.vertex_count, undefined, d);
+      const tStr = formatNumber(instance.triangle_count, undefined, d);
+      appendKvRow(
+        kv,
+        t("geometry.title", null, d),
+        t("assembly.flatPreview.geomText", { vertices: vStr, triangles: tStr }, d),
+        true,
+      );
+    }
+    content.appendChild(kv);
+
+    const notice = d.createElement("div");
+    notice.className = "inspector-notice flat-preview-notice";
+    const p = d.createElement("p");
+    p.textContent = instance.preview_note || options.previewNote || t("assembly.flatPreview.note", null, d);
+    notice.appendChild(p);
+    content.appendChild(notice);
+
+    container.appendChild(content);
+    return container;
+  }
+
   appendKvRow(kv, t("assembly.inspector.partNumber", null, d), pn, true);
   appendKvRow(kv, t("assembly.inspector.placement", null, d), statusLabel, false);
   content.appendChild(kv);
@@ -1436,13 +1833,13 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     geomSection.className = "inspector-section inspector-geometry";
     const geomTitle = d.createElement("div");
     geomTitle.className = "section-title";
-    geomTitle.textContent = "Geometry";
+    geomTitle.textContent = t("geometry.title", null, d);
     geomSection.appendChild(geomTitle);
 
     if (options.metricsLoading && !metrics) {
       const p = d.createElement("p");
       p.className = "dim";
-      p.textContent = "Computing geometric properties…";
+      p.textContent = t("geometry.computing", null, d);
       geomSection.appendChild(p);
     } else if (metrics) {
       const gkv = d.createElement("div");
@@ -1464,16 +1861,16 @@ export function createInspectorElement(instance, options = {}, doc = null) {
         gkv.appendChild(row);
       }
 
-      addGeomRow("Vertices", Number(metrics.vertexCount || 0).toLocaleString("en-US"));
-      addGeomRow("Triangles", Number(metrics.triangleCount || 0).toLocaleString("en-US"));
-      addGeomRow("Dimensions (X × Y × Z)", formatDimensions(metrics.dimensions, true));
-      addGeomRow("Surface area", formatArea(metrics.surfaceArea));
-      addGeomRow("Enclosed volume", formatVolume(metrics), metrics.volume === null);
+      addGeomRow(t("gate.vertices", null, d), formatNumber(metrics.vertexCount || 0, undefined, d));
+      addGeomRow(t("gate.triangles", null, d), formatNumber(metrics.triangleCount || 0, undefined, d));
+      addGeomRow(t("geometry.dimensions", null, d), formatDimensions(metrics.dimensions, true));
+      addGeomRow(t("geometry.surfaceArea", null, d), formatArea(metrics.surfaceArea));
+      addGeomRow(t("geometry.enclosedVolume", null, d), formatVolume(metrics), metrics.volume === null);
       geomSection.appendChild(gkv);
 
       const note = d.createElement("p");
       note.className = "geom-unit-note dim";
-      note.textContent = "Computed in browser from decoded mesh (file units, most likely mm).";
+      note.textContent = t("geometry.unitNote", null, d);
       geomSection.appendChild(note);
     }
     content.appendChild(geomSection);
@@ -1599,6 +1996,26 @@ export function createSummaryBarElement(counts = {}, doc = null) {
   bar.className = "assembly-summary-bar";
 
   const total = Number(counts.total || 0);
+  if (counts.flatPreview) {
+    const chip = d.createElement("div");
+    chip.className = "summary-chip summary-flat-preview";
+    chip.title = t("assembly.flatPreview.modeValue", null, d);
+    const v = d.createElement("span");
+    v.className = "chip-val";
+    v.textContent = String(total);
+    const l = d.createElement("span");
+    l.className = "chip-label";
+    l.textContent = t(
+      total === 1 ? "assembly.flatPreview.chipLabel.one" : "assembly.flatPreview.chipLabel.many",
+      null,
+      d,
+    );
+    chip.appendChild(v);
+    chip.appendChild(l);
+    bar.appendChild(chip);
+    return bar;
+  }
+
   const placed = Number(counts.placed || 0);
   const identity = Number(counts.identity || 0);
   const unresolved = Number(counts.unresolved || 0);
@@ -1674,6 +2091,7 @@ export class AssemblyUI {
     this.treeContainer = options.treeContainer || null;
     this.inspectorContainer = options.inspectorContainer || null;
     this.summaryContainer = options.summaryContainer || null;
+    this.actionsContainer = options.actionsContainer || null;
     this.toolbarContainer = options.toolbarContainer || null;
     // The page's own wording ("Separar" on the Spanish page), read before
     // setupToolbar() replaces the static controls.
@@ -1686,6 +2104,9 @@ export class AssemblyUI {
 
     /** @type {Object|null} Active ProductStructureDocument */
     this.currentDocument = null;
+
+    /** @type {boolean} Whether the active document is a flat mesh preview */
+    this.isFlatPreview = false;
 
     /** @type {Map<string, Object>} instanceName -> ProductInstanceRecord */
     this.instanceMap = new Map();
@@ -1702,6 +2123,9 @@ export class AssemblyUI {
     /** @type {string|null} ID of currently selected instance */
     this.selectedInstanceId = null;
 
+    /** @type {boolean} Whether Ghost Others transparency mode is active */
+    this.ghostOthersActive = false;
+
     /** @type {number} Current exploded view scale */
     this.explodedScale = 0.0;
 
@@ -1713,6 +2137,16 @@ export class AssemblyUI {
     this.sliderInputEl = null;
     this.sliderValEl = null;
     this.switcherSelectEl = null;
+    this.showAllBtnEl = null;
+    this.hideOthersBtnEl = null;
+    this.ghostOthersBtnEl = null;
+    this.exportCsvBtnEl = null;
+    this.exportJsonBtnEl = null;
+    this._actionsBound = false;
+
+    if (this.actionsContainer) {
+      this.setupActionBar();
+    }
   }
 
   /**
@@ -1752,6 +2186,7 @@ export class AssemblyUI {
     }
 
     this.currentDocument = productDoc;
+    this.isFlatPreview = Boolean(options.flatPreview) || isFlatPreviewDocument(productDoc);
     if (catalog) this.catalog = catalog;
 
     this.instanceMap.clear();
@@ -1759,6 +2194,10 @@ export class AssemblyUI {
     this.rowCache.clear();
     this.isolatedInstanceId = null;
     this.selectedInstanceId = null;
+    this.ghostOthersActive = false;
+    if (this.scene && typeof this.scene.clearGhosting === "function") {
+      this.scene.clearGhosting();
+    }
 
     const instances = Array.isArray(productDoc.instances) ? productDoc.instances : [];
 
@@ -1801,6 +2240,7 @@ export class AssemblyUI {
       identity: identityCount,
       unresolved: unresolvedCount,
       undecodable: undecodableCount,
+      flatPreview: this.isFlatPreview,
     };
 
     // 1. Render Summary Bar
@@ -1808,13 +2248,31 @@ export class AssemblyUI {
 
     // 2. Render Tree View
     const rootInfo = {
-      name: productDoc.product_name || t("assembly.root", null, this.doc),
+      name: productDoc.product_name || productDoc.title || t("assembly.root", null, this.doc),
       detectedVersion: productDoc.detected_version || null,
+      flatPreview: this.isFlatPreview,
     };
     this.renderTree(Array.from(this.instanceMap.values()), rootInfo, counts);
 
-    // 3. Setup Toolbar Controls (Exploded View slider)
-    this.setupToolbar();
+    // 3. Setup Toolbar Controls (Exploded View slider) & Bulk Action Bar
+    // Flat world-space mesh previews have baked identity transforms: hide the
+    // Explode toolbar rather than showing an empty or non-functional slider.
+    if (this.isFlatPreview) {
+      this.explodedScale = 0.0;
+      if (this.toolbarContainer) {
+        this.toolbarContainer.replaceChildren();
+        this.toolbarContainer.hidden = true;
+      }
+      this.sliderInputEl = null;
+      this.sliderValEl = null;
+    } else {
+      if (this.toolbarContainer) {
+        this.toolbarContainer.hidden = false;
+      }
+      this.setupToolbar();
+    }
+    this.setupActionBar();
+    this._updateActionBarState();
 
     // 4. Clear or reset Inspector to idle state
     this.clearInspector();
@@ -1862,6 +2320,8 @@ export class AssemblyUI {
     ul.setAttribute("aria-labelledby", this.options.listLabelledBy || "assembly-panel-heading");
     this.treeListEl = ul;
 
+    const flatPreview = Boolean(rootInfo.flatPreview || counts.flatPreview || this.isFlatPreview);
+
     for (const inst of instances) {
       const name = inst.instance_name;
       const isVis = this.visibilityMap.get(name) !== false;
@@ -1872,6 +2332,7 @@ export class AssemblyUI {
         visible: isVis,
         isolated: isIso,
         selected: isSel,
+        flatPreview,
       }, this.doc);
 
       this.rowCache.set(name, { row: li, visBtn, isoBtn, selBtn });
@@ -2017,6 +2478,18 @@ export class AssemblyUI {
     // Update Inspector panel
     this.renderInspector(record);
 
+    // Keep Ghost Others synchronized with the active selection
+    if (this.ghostOthersActive) {
+      if (this._isSelectionSpatial()) {
+        if (this.scene && typeof this.scene.ghostOthers === "function") {
+          this.scene.ghostOthers(instanceId, true);
+        }
+      } else {
+        this.clearGhostOthers();
+      }
+    }
+    this._updateActionBarState();
+
     // Callback notification
     if (typeof this.options.onSelectInstance === "function") {
       this.options.onSelectInstance(record, this.getSelectedNodeElement());
@@ -2063,6 +2536,16 @@ export class AssemblyUI {
     if (!this.inspectorContainer) return;
     if (!record) {
       this.inspectorContainer.replaceChildren(createInspectorElement(null, {}, this.doc));
+      return;
+    }
+
+    if (this.isFlatPreview) {
+      const opts = {
+        flatPreview: true,
+        previewNote:
+          (this.currentDocument && this.currentDocument.preview_note) || DEFAULT_FLAT_PREVIEW_NOTE,
+      };
+      this.inspectorContainer.replaceChildren(createInspectorElement(record, opts, this.doc));
       return;
     }
 
@@ -2269,6 +2752,365 @@ export class AssemblyUI {
     return this.isolatedInstanceId;
   }
 
+  // --- Bulk Action Bar & BOM Export ------------------------------------------
+
+  /**
+   * Returns whether the currently selected instance is placed or identity
+   * (eligible for Hide Others and Ghost Others).
+   *
+   * @private
+   * @returns {boolean}
+   */
+  _isSelectionSpatial() {
+    const rec = this.getSelectedInstance();
+    if (!rec) return false;
+    const status = normalizeStatus(rec.placement_status);
+    return status === STATUS_PLACED || status === STATUS_IDENTITY;
+  }
+
+  /**
+   * Sets up or binds the compact two-row bulk action bar inside actionsContainer.
+   * If the container already contains static buttons (e.g. localized viewer HTML),
+   * binds to them in place; otherwise builds the DOM elements dynamically.
+   */
+  setupActionBar() {
+    if (!this.actionsContainer) return;
+
+    let showAllBtn = this.actionsContainer.querySelector("#assembly-show-all");
+    let hideOthersBtn = this.actionsContainer.querySelector("#assembly-hide-others");
+    let ghostOthersBtn = this.actionsContainer.querySelector("#assembly-ghost-others");
+    let exportCsvBtn = this.actionsContainer.querySelector("#assembly-export-csv");
+    let exportJsonBtn = this.actionsContainer.querySelector("#assembly-export-json");
+
+    if (!showAllBtn || !hideOthersBtn || !ghostOthersBtn || !exportCsvBtn || !exportJsonBtn) {
+      const rowVis = this.doc.createElement("div");
+      rowVis.className = "assembly-actions-row assembly-actions-vis";
+
+      showAllBtn = this.doc.createElement("button");
+      showAllBtn.type = "button";
+      showAllBtn.id = "assembly-show-all";
+      showAllBtn.className = "assembly-action-btn";
+      showAllBtn.textContent = t("assembly.actions.showAll", null, this.doc);
+      rowVis.appendChild(showAllBtn);
+
+      hideOthersBtn = this.doc.createElement("button");
+      hideOthersBtn.type = "button";
+      hideOthersBtn.id = "assembly-hide-others";
+      hideOthersBtn.className = "assembly-action-btn";
+      hideOthersBtn.textContent = t("assembly.actions.hideOthers", null, this.doc);
+      hideOthersBtn.disabled = true;
+      rowVis.appendChild(hideOthersBtn);
+
+      ghostOthersBtn = this.doc.createElement("button");
+      ghostOthersBtn.type = "button";
+      ghostOthersBtn.id = "assembly-ghost-others";
+      ghostOthersBtn.className = "assembly-action-btn";
+      ghostOthersBtn.setAttribute("aria-pressed", "false");
+      ghostOthersBtn.textContent = t("assembly.actions.ghostOthers", null, this.doc);
+      ghostOthersBtn.disabled = true;
+      rowVis.appendChild(ghostOthersBtn);
+
+      const rowExport = this.doc.createElement("div");
+      rowExport.className = "assembly-actions-row assembly-actions-export";
+
+      exportCsvBtn = this.doc.createElement("button");
+      exportCsvBtn.type = "button";
+      exportCsvBtn.id = "assembly-export-csv";
+      exportCsvBtn.className = "assembly-action-btn assembly-action-export";
+      exportCsvBtn.innerHTML = `${SVG_ICONS.download}<span>${escapeHtml(t("assembly.actions.exportCsv", null, this.doc))}</span>`;
+      rowExport.appendChild(exportCsvBtn);
+
+      exportJsonBtn = this.doc.createElement("button");
+      exportJsonBtn.type = "button";
+      exportJsonBtn.id = "assembly-export-json";
+      exportJsonBtn.className = "assembly-action-btn assembly-action-export";
+      exportJsonBtn.innerHTML = `${SVG_ICONS.download}<span>${escapeHtml(t("assembly.actions.exportJson", null, this.doc))}</span>`;
+      rowExport.appendChild(exportJsonBtn);
+
+      this.actionsContainer.replaceChildren(rowVis, rowExport);
+      this._actionsBound = false;
+    }
+
+    this.showAllBtnEl = showAllBtn;
+    this.hideOthersBtnEl = hideOthersBtn;
+    this.ghostOthersBtnEl = ghostOthersBtn;
+    this.exportCsvBtnEl = exportCsvBtn;
+    this.exportJsonBtnEl = exportJsonBtn;
+
+    if (!this._actionsBound) {
+      this._actionsBound = true;
+      this.showAllBtnEl.addEventListener("click", () => this.showAll());
+      this.hideOthersBtnEl.addEventListener("click", () => this.hideOthers());
+      this.ghostOthersBtnEl.addEventListener("click", () => this.toggleGhostOthers());
+      this.exportCsvBtnEl.addEventListener("click", () => this.exportBomCsv());
+      this.exportJsonBtnEl.addEventListener("click", () => this.exportBomJson());
+    }
+
+    this._updateActionBarState();
+  }
+
+  /**
+   * Synchronizes enabled/disabled and aria-pressed states of the bulk action bar.
+   *
+   * @private
+   */
+  _updateActionBarState() {
+    const hasInstances = this.instanceMap.size > 0;
+    const canActOnSelection = this._isSelectionSpatial();
+
+    if (this.showAllBtnEl) {
+      this.showAllBtnEl.disabled = !hasInstances;
+    }
+    if (this.hideOthersBtnEl) {
+      this.hideOthersBtnEl.disabled = !canActOnSelection;
+    }
+    if (this.ghostOthersBtnEl) {
+      this.ghostOthersBtnEl.disabled = !canActOnSelection;
+      const pressed = this.ghostOthersActive && canActOnSelection;
+      this.ghostOthersBtnEl.setAttribute("aria-pressed", pressed ? "true" : "false");
+      if (pressed) {
+        this.ghostOthersBtnEl.classList.add("is-active");
+      } else {
+        this.ghostOthersBtnEl.classList.remove("is-active");
+      }
+    }
+    if (this.exportCsvBtnEl) {
+      this.exportCsvBtnEl.disabled = !hasInstances;
+    }
+    if (this.exportJsonBtnEl) {
+      this.exportJsonBtnEl.disabled = !hasInstances;
+    }
+  }
+
+  /**
+   * Restores visibility for all placed and identity instances, clears active
+   * isolation state, updates every tree row eye/isolate icon, and delegates to
+   * AssemblyScene.setAllVisibility(true) + AssemblyScene.clearIsolation() while
+   * keeping unresolved parts hidden.
+   */
+  showAll() {
+    this.isolatedInstanceId = null;
+
+    for (const [id, rec] of this.instanceMap) {
+      const isUnresolved = rec.placement_status === STATUS_UNRESOLVED;
+      const isVis = !isUnresolved;
+      this.visibilityMap.set(id, isVis);
+
+      const cached = this.rowCache.get(id);
+      if (cached && !isUnresolved) {
+        if (cached.visBtn) this._updateVisibilityButton(cached.visBtn, true);
+        if (cached.isoBtn) {
+          cached.isoBtn.classList.remove("is-isolated");
+          cached.isoBtn.setAttribute("aria-pressed", "false");
+          cached.isoBtn.title = "Isolate instance";
+        }
+      }
+    }
+
+    if (this.scene) {
+      if (typeof this.scene.setAllVisibility === "function") {
+        this.scene.setAllVisibility(true);
+      }
+      if (typeof this.scene.clearIsolation === "function") {
+        this.scene.clearIsolation();
+      }
+    }
+
+    this._updateActionBarState();
+
+    if (typeof this.options.onShowAll === "function") {
+      this.options.onShowAll();
+    }
+
+    this._dispatchEvent("assembly-show-all", {
+      totalInstances: this.instanceMap.size,
+    });
+  }
+
+  /**
+   * Isolates the currently selected placed or identity instance, hiding all
+   * other instances and synchronizing every tree row eye and isolate button.
+   *
+   * @returns {string|null} Isolated instance ID, or null if selection is not spatial
+   */
+  hideOthers() {
+    if (!this._isSelectionSpatial()) return null;
+    const targetId = this.selectedInstanceId;
+    this.isolatedInstanceId = targetId;
+
+    for (const [id] of this.instanceMap) {
+      this.setInstanceVisibility(id, id === targetId);
+    }
+
+    if (this.scene && typeof this.scene.isolateInstance === "function") {
+      this.scene.isolateInstance(targetId, true);
+    }
+
+    if (this.treeListEl) {
+      const allBtns = this.treeListEl.querySelectorAll(".inst-isolate-btn");
+      for (const btn of allBtns) {
+        const id = btn.getAttribute("data-instance-id");
+        const rec = this.instanceMap.get(id);
+        if (rec && rec.placement_status === STATUS_UNRESOLVED) continue;
+        if (id === targetId) {
+          btn.classList.add("is-isolated");
+          btn.setAttribute("aria-pressed", "true");
+          btn.title = "Restore all instances";
+        } else {
+          btn.classList.remove("is-isolated");
+          btn.setAttribute("aria-pressed", "false");
+          btn.title = "Isolate instance";
+        }
+      }
+    }
+
+    this._updateActionBarState();
+
+    if (typeof this.options.onIsolateInstance === "function") {
+      this.options.onIsolateInstance(targetId, true);
+    }
+
+    this._dispatchEvent("instance-isolated", {
+      instanceId: targetId,
+      isIsolated: true,
+    });
+
+    return targetId;
+  }
+
+  /**
+   * Toggles translucent ghosting on all non-selected placed/identity instances
+   * while keeping the selected instance solid.
+   *
+   * @param {boolean} [force]
+   * @returns {boolean} Whether ghosting is now active
+   */
+  toggleGhostOthers(force) {
+    if (!this._isSelectionSpatial()) {
+      this.clearGhostOthers();
+      return false;
+    }
+
+    const nextActive = typeof force === "boolean" ? force : !this.ghostOthersActive;
+    if (!nextActive) {
+      this.clearGhostOthers();
+      return false;
+    }
+
+    this.ghostOthersActive = true;
+    const targetId = this.selectedInstanceId;
+    if (this.scene && typeof this.scene.ghostOthers === "function") {
+      this.scene.ghostOthers(targetId, true);
+    }
+
+    this._updateActionBarState();
+
+    if (typeof this.options.onGhostChange === "function") {
+      this.options.onGhostChange(targetId, true);
+    }
+
+    this._dispatchEvent("assembly-ghost-changed", {
+      instanceId: targetId,
+      active: true,
+    });
+
+    return true;
+  }
+
+  /**
+   * Clears active ghosting and restores original solid materials.
+   */
+  clearGhostOthers() {
+    const wasActive = this.ghostOthersActive;
+    this.ghostOthersActive = false;
+    if (this.scene && typeof this.scene.clearGhosting === "function") {
+      this.scene.clearGhosting();
+    }
+    this._updateActionBarState();
+
+    if (wasActive) {
+      if (typeof this.options.onGhostChange === "function") {
+        this.options.onGhostChange(null, false);
+      }
+      this._dispatchEvent("assembly-ghost-changed", {
+        instanceId: null,
+        active: false,
+      });
+    }
+  }
+
+  /**
+   * Triggers a local browser download for generated text content.
+   *
+   * @private
+   * @param {string} filename
+   * @param {string} mimeType
+   * @param {string} content
+   * @returns {{ filename: string, mimeType: string, content: string }}
+   */
+  _triggerDownload(filename, mimeType, content) {
+    const payload = { filename, mimeType, content };
+
+    if (typeof this.options.onExportBom === "function") {
+      this.options.onExportBom(payload);
+    }
+
+    if (
+      typeof Blob !== "undefined" &&
+      typeof URL !== "undefined" &&
+      typeof URL.createObjectURL === "function" &&
+      this.doc &&
+      this.doc.body &&
+      typeof this.doc.createElement === "function"
+    ) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = this.doc.createElement("a");
+      a.href = url;
+      a.download = filename;
+      this.doc.body.appendChild(a);
+      a.click();
+      if (typeof a.remove === "function") {
+        a.remove();
+      } else if (a.parentNode && typeof a.parentNode.removeChild === "function") {
+        a.parentNode.removeChild(a);
+      }
+      if (typeof URL.revokeObjectURL === "function") {
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    }
+
+    this._dispatchEvent("assembly-bom-exported", {
+      filename,
+      mimeType,
+      rowCount: this.instanceMap.size,
+    });
+
+    return payload;
+  }
+
+  /**
+   * Serializes `this.instanceMap` to RFC 4180 CSV and triggers a local download.
+   *
+   * @returns {{ filename: string, mimeType: string, content: string }}
+   */
+  exportBomCsv() {
+    const content = serializeBomCsv(this.instanceMap, this.currentDocument);
+    const base = bomFilenameBase(this.currentDocument && this.currentDocument.product_name);
+    return this._triggerDownload(`${base}-bom.csv`, "text/csv;charset=utf-8", content);
+  }
+
+  /**
+   * Serializes `this.instanceMap` to structured JSON and triggers a local download.
+   *
+   * @returns {{ filename: string, mimeType: string, content: string }}
+   */
+  exportBomJson() {
+    const content = serializeBomJson(this.instanceMap, this.currentDocument);
+    const base = bomFilenameBase(this.currentDocument && this.currentDocument.product_name);
+    return this._triggerDownload(`${base}-bom.json`, "application/json;charset=utf-8", content);
+  }
+
   // --- Toolbar & Exploded View Controls --------------------------------------
 
   /**
@@ -2412,17 +3254,24 @@ export class AssemblyUI {
    */
   clear() {
     this.currentDocument = null;
+    this.isFlatPreview = false;
     this.instanceMap.clear();
     this.visibilityMap.clear();
     this.rowCache.clear();
     this.isolatedInstanceId = null;
     this.selectedInstanceId = null;
+    this.ghostOthersActive = false;
     this.explodedScale = 0.0;
+
+    if (this.scene && typeof this.scene.clearGhosting === "function") {
+      this.scene.clearGhosting();
+    }
 
     if (this.treeContainer) this.treeContainer.replaceChildren();
     if (this.summaryContainer) this.summaryContainer.replaceChildren();
     if (this.toolbarContainer) this.toolbarContainer.replaceChildren();
     if (this.switcherContainer) this.switcherContainer.replaceChildren();
+    this._updateActionBarState();
     this.clearInspector();
 
     this.treeListEl = null;

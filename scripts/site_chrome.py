@@ -79,11 +79,9 @@ TRANSLATED = {"index.html": "es/index.html", "results.html": "es/results.html",
 
 NAV = {
     "en": [("viewer", "Viewer", "viewer/viewer.html"), ("results", "Results", "results.html"),
-           ("docs", "Docs", "docs.html"), ("gallery", "Gallery", "gallery.html"),
-           ("evidence", "Evidence", "evidence.html"), ("grind", "Progress", "grind.html")],
+           ("docs", "Docs", "docs.html"), ("gallery", "Gallery", "gallery.html")],
     "es": [("viewer", "Visor", "es/viewer.html"), ("results", "Resultados", "es/results.html"),
-           ("docs", "Docs", "docs.html"), ("gallery", "Galería", "gallery.html"),
-           ("evidence", "Evidencia", "evidence.html"), ("grind", "Progreso", "grind.html")],
+           ("docs", "Docs", "docs.html"), ("gallery", "Galería", "gallery.html")],
 }
 TEXT = {
     "en": {"skip": "Skip to content", "site": "Site", "other": "Español", "theme": "Switch between light and dark",
@@ -241,16 +239,19 @@ def nav_block(path: str) -> str:
         hreflang = ' hreflang="en"' if en_only else ""
         badge = EN_BADGE if en_only else ""
         links.append(f'<a{cur}{hreflang} href="{_href(path, target)}">{label}{badge}</a>')
-    links.append(f'<a class="gh" href="{REPO}">GitHub</a>')
     other, other_lang = _pair(path)
-    links.append(f'<a class="lang" hreflang="{other_lang}" lang="{other_lang}" href="{_href(path, other)}">{t["other"]}</a>')
+    utilities = (
+        f'<a class="gh" href="{REPO}">GitHub</a>'
+        f'<a class="lang" hreflang="{other_lang}" lang="{other_lang}" href="{_href(path, other)}">{t["other"]}</a>'
+        f'<button class="theme" type="button" hidden aria-label="{t["theme"]}" title="{t["theme"]}">{THEME_ICON}</button>'
+    )
     home = _href(path, "es/index.html" if lang == "es" else "index.html")
     return (
         f'<a class="skip" href="#main">{t["skip"]}</a>\n'
         f'<nav class="top" aria-label="{t["site"]}"><div class="in">'
         f'<a class="logo" href="{home}">{LOGO}CARDIS</a>'
         f'<div class="links">{"".join(links)}</div>'
-        f'<button class="theme" type="button" hidden aria-label="{t["theme"]}" title="{t["theme"]}">{THEME_ICON}</button>'
+        f'<div class="utilities">{utilities}</div>'
         '</div></nav>'
     )
 

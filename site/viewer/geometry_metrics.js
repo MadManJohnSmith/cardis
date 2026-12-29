@@ -7,6 +7,8 @@
    triangles, using chunked frame-yielding passes like cadviews.js so large
    meshes never block main-thread rendering frames. */
 
+import { t } from "./i18n.js";
+
 const DEFAULT_CHUNK = 250000;
 
 function defaultScheduleFrame(cb) {
@@ -409,7 +411,18 @@ export function formatVolume(metrics) {
     return `${formatMetricNumber(metrics.volume)} mm³`;
   }
   const reason = metrics.volumeUnavailableReason || "open shell";
-  return `Unavailable (${reason})`;
+  switch (reason) {
+    case "open shell":
+      return t("geometry.volumeUnavailable.openShell");
+    case "non-manifold mesh":
+      return t("geometry.volumeUnavailable.nonManifold");
+    case "closure unverified":
+      return t("geometry.volumeUnavailable.unverified");
+    case "empty mesh":
+      return t("geometry.volumeUnavailable.empty");
+    default:
+      return `Unavailable (${reason})`;
+  }
 }
 
 /**
@@ -421,13 +434,13 @@ export function formatVolume(metrics) {
 export function formatClosureLabel(status) {
   switch (status) {
     case "closed-manifold":
-      return "Closed manifold";
+      return t("geometry.closure.closedManifold");
     case "open-shell":
-      return "Open shell";
+      return t("geometry.closure.openShell");
     case "non-manifold":
-      return "Non-manifold";
+      return t("geometry.closure.nonManifold");
     default:
-      return "Unverified";
+      return t("geometry.closure.unverified");
   }
 }
 
