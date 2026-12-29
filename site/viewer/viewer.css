@@ -31,7 +31,6 @@ body { --accent: var(--link); }
   transition: border-color .15s, background .15s;
 }
 .drop:hover, .drop:focus-visible, .drop.over { border-color: var(--accent); background: var(--tint-soft); }
-.drop:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px; }
 .drop:focus-visible { border-radius: 12px; }
 .drop-inner { display: block; }
 .drop svg { width: 44px; height: 44px; }
@@ -736,7 +735,10 @@ body { --accent: var(--link); }
   padding: 0;
 }
 .node-select-btn:focus-visible {
-  outline: 1px solid var(--accent);
+  outline: 2px solid var(--focus-outer);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--focus-inner);
+  border-radius: 4px;
 }
 
 .inst-name {
@@ -892,10 +894,6 @@ body { --accent: var(--link); }
   border-radius: 3px;
   background: var(--control-edge);
   cursor: pointer;
-}
-.exploded-slider:focus-visible {
-  outline: 2px solid var(--accent-ink);
-  outline-offset: 3px;
 }
 .exploded-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
