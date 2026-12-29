@@ -1231,24 +1231,117 @@ def _surface_uv(surface: Surface, u: float, v: float) -> Point2:
     return (u / su if su is not None else u, v / sv if sv is not None else v)
 
 
-def _uv_period_shift(surface: Surface, p0: Point2, pm: Point2, p1: Point2) -> Point2:
-    """Shift periodic analytic UV curves by an integer multiple of 2*pi."""
-    two_pi = 2.0 * math.pi
-    u_periodic = surface.kind in (CYLINDER, CONE, SPHERE) or (
-        surface.kind == TORUS and surface.patch is None
+def _eval_step_surface(surface: Surface, u: float, v: float) -> Point3 | None:
+    """Evaluate the exact written STEP surface at ``(u, v)``, or None if unsupported."""
+    if surface.patch is not None or surface.kind in (EXTRUSION, REVOLUTION):
+        return None
+    if isinstance(surface.frame, dict):
+        u_knots, v_knots = surface.frame["u_knots"], surface.frame["v_knots"]
+        u_low, u_high = u_knots[0], u_knots[-1]
+        v_low, v_high = v_knots[0], v_knots[-1]
+        eps_u = 1e-12 * max(1.0, abs(u_high - u_low))
+        eps_v = 1e-12 * max(1.0, abs(v_high - v_low))
+        if not (u_low - eps_u <= u <= u_high + eps_u and v_low - eps_v <= v <= v_high + eps_v):
+            return None
+        patch = spline_geometry._Patch(surface.frame)
+        uc = min(max(u, u_low), u_high)
+        vc = min(max(v, v_low), v_high)
+        return patch.combine(patch.u_row(uc), patch.v_row(vc))
+    origin, u_axis, _v_axis, w_axis, *numbers = surface.frame
+    y_axis = _cross(w_axis, u_axis)
+    if surface.kind == PLANE:
+        return _along(origin, (u, u_axis), (v, y_axis))
+    if surface.kind == CYLINDER:
+        radius = numbers[0]
+        return _along(
+            origin, (radius * math.cos(u), u_axis), (radius * math.sin(u), y_axis), (v, w_axis)
+        )
+    if surface.kind == CONE:
+        wall, radius = numbers
+        ring = radius + v * math.cos(wall)
+        return _along(
+            origin,
+            (ring * math.cos(u), u_axis),
+            (ring * math.sin(u), y_axis),
+            (v * math.sin(wall), w_axis),
+        )
+    if surface.kind == SPHERE:
+        radius = numbers[0]
+        ring = radius * math.cos(v)
+        return _along(
+            origin,
+            (ring * math.cos(u), u_axis),
+            (ring * math.sin(u), y_axis),
+            (radius * math.sin(v), w_axis),
+        )
+    if surface.kind == TORUS:
+        major, minor = numbers
+        ring = major + minor * math.cos(v)
+        return _along(
+            origin,
+            (ring * math.cos(u), u_axis),
+            (ring * math.sin(u), y_axis),
+            (minor * math.sin(v), w_axis),
+        )
+    return None
+
+
+def _eval_bspline(curve: dict, s: float) -> tuple[float, ...]:
+    """Evaluate a 2D or 3D (rational or non-rational) B-spline curve at ``s``."""
+    knots = curve["knots"]
+    s_clamped = min(max(s, knots[0]), knots[-1])
+    row, basis, _value = spline_geometry.basis_row(
+        knots, curve["multiplicities"], curve["degree"], s_clamped
     )
-    v_periodic = surface.kind == TORUS and surface.patch is None
-    du = 0.0
-    if u_periodic and (
-        min(p0[0], pm[0], p1[0]) < -1e-9 or max(p0[0], pm[0], p1[0]) > two_pi + 1e-9
-    ):
-        du = -two_pi * math.floor(pm[0] / two_pi)
-    dv = 0.0
-    if v_periodic and (
-        min(p0[1], pm[1], p1[1]) < -1e-9 or max(p0[1], pm[1], p1[1]) > two_pi + 1e-9
-    ):
-        dv = -two_pi * math.floor(pm[1] / two_pi)
-    return du, dv
+    poles = curve["control_points"]
+    weights = curve.get("weights")
+    dim = len(poles[0])
+    if weights is None:
+        return tuple(
+            sum(b * poles[row + i][axis] for i, b in enumerate(basis))
+            for axis in range(dim)
+        )
+    denom = sum(b * weights[row + i] for i, b in enumerate(basis))
+    return tuple(
+        sum(b * weights[row + i] * poles[row + i][axis] for i, b in enumerate(basis)) / denom
+        for axis in range(dim)
+    )
+
+
+def _circle_domain_and_eval(
+    circle: Circle, edge: Edge
+) -> tuple[tuple[float, float], Callable[[float], Point3]] | None:
+    """Parameter domain ``(0, delta_angle)`` and 3D evaluator for a written STEP ``CIRCLE``."""
+    w_len = math.dist((0.0, 0.0, 0.0), circle.axis)
+    u_len = math.dist((0.0, 0.0, 0.0), circle.towards)
+    if w_len <= 1e-12 or u_len <= 1e-12:
+        return None
+    w_hat = tuple(c / w_len for c in circle.axis)
+    u_hat = tuple(c / u_len for c in circle.towards)
+    v_hat = _cross(w_hat, u_hat)
+    p_start, p_end = edge.ends
+    p_mid = edge.point(0.5 * (edge.t_start + edge.t_end))
+    two_pi = 2.0 * math.pi
+    if math.dist(p_start, p_end) <= SAME_POINT_MM:
+        delta = two_pi
+    else:
+        rel_end = tuple(a - b for a, b in zip(p_end, circle.centre))
+        delta = math.atan2(_dot(rel_end, v_hat), _dot(rel_end, u_hat)) % two_pi
+        if delta <= 1e-12:
+            delta = two_pi
+        rel_mid = tuple(a - b for a, b in zip(p_mid, circle.centre))
+        mid_angle = math.atan2(_dot(rel_mid, v_hat), _dot(rel_mid, u_hat)) % two_pi
+        if abs(mid_angle - 0.5 * delta) > 1e-2:
+            return None
+
+    def eval_3d(s: float) -> Point3:
+        return _along(
+            circle.centre,
+            (circle.radius * math.cos(s), u_hat),
+            (circle.radius * math.sin(s), v_hat),
+        )
+
+    return (0.0, delta), eval_3d
 
 
 def _derivative_2d(
@@ -1268,6 +1361,7 @@ def _fitted_curve_2d(
     uv_at: Callable[[float], Point2],
     t0: float,
     t1: float,
+    curve_domain: tuple[float, float] | None = None,
 ) -> dict | None:
     """An adaptive cubic 2D B-spline following ``uv_at`` from ``t0`` to ``t1``."""
     low, high = sorted((t0, t1))
@@ -1304,14 +1398,21 @@ def _fitted_curve_2d(
     length = sum(math.hypot(b[1][0] - a[1][0], b[1][1] - a[1][1]) for a, b in zip(nodes, nodes[1:]))
     if length <= 1e-12:
         return None
-    scale = length / (nodes[-1][0] - nodes[0][0])
+    t_span = nodes[-1][0] - nodes[0][0]
+    if abs(t_span) <= 1e-12:
+        return None
     poles: list[Point2] = [nodes[0][1]]
     for (ta, p0, d0), (tb, p1, d1) in zip(nodes, nodes[1:]):
         h = (tb - ta) / 3.0
         poles.append((p0[0] + h * d0[0], p0[1] + h * d0[1]))
         poles.append((p1[0] - h * d1[0], p1[1] - h * d1[1]))
     poles.append(nodes[-1][1])
-    knots = [(t - nodes[0][0]) * scale for t, _p, _d in nodes]
+    if curve_domain is not None:
+        s0, s1 = curve_domain
+        knots = [s0 + (t - nodes[0][0]) / t_span * (s1 - s0) for t, _p, _d in nodes]
+    else:
+        scale = length / t_span
+        knots = [(t - nodes[0][0]) * scale for t, _p, _d in nodes]
     if not all(a < b for a, b in zip(knots, knots[1:])):
         return None
     return {
@@ -1322,73 +1423,98 @@ def _fitted_curve_2d(
     }
 
 
-def _pcurve_2d(arena: StepEntityArena, edge_form: EdgeForm, forward: bool = True) -> int | None:
-    """Emit the 2D curve entity for one ``EdgeForm`` oriented along the edge."""
+def _pcurve_2d(
+    arena: StepEntityArena,
+    edge_form: EdgeForm,
+    forward: bool = True,
+    *,
+    curve_domain: tuple[float, float] | None = None,
+    curve_eval: Callable[[float], Point3] | None = None,
+    curve_kind: str | None = None,
+) -> int | None:
+    """Emit the 2D curve entity for one ``EdgeForm``, verified against the 3D curve."""
     form, surface = edge_form.form, edge_form.surface
-    t0, t1 = (edge_form.t_start, edge_form.t_end) if forward else (edge_form.t_end, edge_form.t_start)
-    p0_raw = _surface_uv(surface, *form.uv(t0))
-    pm_raw = _surface_uv(surface, *form.uv(0.5 * (t0 + t1)))
-    p1_raw = _surface_uv(surface, *form.uv(t1))
-    if not all(map(math.isfinite, (*p0_raw, *pm_raw, *p1_raw))):
+    if surface.patch is not None or surface.kind in (EXTRUSION, REVOLUTION):
         return None
-    shift_u, shift_v = _uv_period_shift(surface, p0_raw, pm_raw, p1_raw)
+    t0, t1 = (edge_form.t_start, edge_form.t_end) if forward else (edge_form.t_end, edge_form.t_start)
 
-    def shifted(t: float) -> Point2:
-        u, v = _surface_uv(surface, *form.uv(t))
-        return u + shift_u, v + shift_v
+    def uv_at(t: float) -> Point2:
+        return _surface_uv(surface, *form.uv(t))
 
-    p0 = (p0_raw[0] + shift_u, p0_raw[1] + shift_v)
-    pm = (pm_raw[0] + shift_u, pm_raw[1] + shift_v)
-    p1 = (p1_raw[0] + shift_u, p1_raw[1] + shift_v)
+    p0 = uv_at(t0)
+    pm = uv_at(0.5 * (t0 + t1))
+    p1 = uv_at(t1)
+    if not all(map(math.isfinite, (*p0, *pm, *p1))):
+        return None
+
+    emit_fn: Callable[[], int] | None = None
+    eval_2d: Callable[[float], Point2] | None = None
 
     if form.kind == LINE_FORM:
         mid_err = math.hypot(pm[0] - 0.5 * (p0[0] + p1[0]), pm[1] - 0.5 * (p0[1] + p1[1]))
         if mid_err <= 1e-9:
             du, dv = p1[0] - p0[0], p1[1] - p0[1]
-            if math.hypot(du, dv) <= 1e-12:
+            l2d = math.hypot(du, dv)
+            if l2d <= 1e-12:
                 return None
-            return arena.line_2d(p0, (du, dv))
-
-    su = surface.scales[0] if surface.scales[0] is not None else 1.0
-    sv = surface.scales[1] if surface.scales[1] is not None else 1.0
-    if surface.written is None and abs(su - sv) <= 1e-12 * max(1.0, abs(su), abs(sv)):
-        if form.kind == ARC_FORM:
-            cu, cv, radius = form.numbers[:3]
-            center = (cu / su + shift_u, cv / sv + shift_v)
-            r_2d = radius / su
-            if t1 > t0:
-                ref_dir = (p0[0] - center[0], p0[1] - center[1])
-                if math.hypot(*ref_dir) > 1e-12:
-                    return arena.circle_2d(center, r_2d, ref_dir)
+            if curve_domain is not None:
+                s0, s1 = curve_domain
+                span = s1 - s0
+                if span <= 1e-12:
+                    return None
+                speed = l2d / span
+                origin_2d = (p0[0] - s0 * du / span, p0[1] - s0 * dv / span)
+                emit_fn = lambda o=origin_2d, d=(du, dv), m=speed: arena.line_2d(o, d, m)  # noqa: E731
+                eval_2d = lambda s, o=origin_2d, dx=du / span, dy=dv / span: (  # noqa: E731
+                    o[0] + s * dx,
+                    o[1] + s * dy,
+                )
             else:
-                a_low, a_high = t1 / radius, t0 / radius
-                if 0.0 < a_high - a_low <= 2.0 * math.pi * (1.0 + 1e-6):
-                    knots, poles = _turns(a_low, a_high)
-                    rev_poles = [
-                        (center[0] + r_2d * x, center[1] + r_2d * y)
-                        for x, y, _w in reversed(poles)
-                    ]
-                    rev_weights = [w for _x, _y, w in reversed(poles)]
-                    rev_knots = [a_high - k for k in reversed(knots)]
-                    return arena.b_spline_curve_with_knots_2d(
-                        degree=2,
-                        control_points=rev_poles,
-                        multiplicities=[3, *[2] * (len(rev_knots) - 2), 3],
-                        knots=rev_knots,
-                        weights=rev_weights,
-                    )
-        elif form.kind == ELLIPSE_FORM:
-            cu, cv, first, second, tilt = form.numbers[:5]
-            if t1 > t0 and first >= second:
-                center = (cu / su + shift_u, cv / sv + shift_v)
-                return arena.ellipse_2d(
-                    center, first / su, second / sv, (math.cos(tilt), math.sin(tilt))
+                emit_fn = lambda o=p0, d=(du, dv): arena.line_2d(o, d)  # noqa: E731
+
+    if emit_fn is None:
+        su = surface.scales[0] if surface.scales[0] is not None else 1.0
+        sv = surface.scales[1] if surface.scales[1] is not None else 1.0
+        if (
+            form.kind == ARC_FORM
+            and curve_kind in (None, "CIRCLE")
+            and surface.written is None
+            and abs(su - sv) <= 1e-12 * max(1.0, abs(su), abs(sv))
+            and t1 > t0
+        ):
+            cu, cv, radius = form.numbers[:3]
+            center = (cu / su, cv / sv)
+            r_2d = radius / su
+            ref_dir = (p0[0] - center[0], p0[1] - center[1])
+            ref_len = math.hypot(*ref_dir)
+            if ref_len > 1e-12:
+                ux, uy = ref_dir[0] / ref_len, ref_dir[1] / ref_len
+                vx, vy = -uy, ux
+                emit_fn = lambda c=center, r=r_2d, d=ref_dir: arena.circle_2d(c, r, d)  # noqa: E731
+                eval_2d = lambda s, c=center, r=r_2d, ux=ux, uy=uy, vx=vx, vy=vy: (  # noqa: E731
+                    c[0] + r * (math.cos(s) * ux + math.sin(s) * vx),
+                    c[1] + r * (math.cos(s) * uy + math.sin(s) * vy),
                 )
 
-    fitted = _fitted_curve_2d(edge_form, shifted, t0, t1)
-    if fitted is None:
-        return None
-    return arena.b_spline_curve_with_knots_2d(**fitted)
+    if emit_fn is None:
+        fitted = _fitted_curve_2d(edge_form, uv_at, t0, t1, curve_domain)
+        if fitted is None:
+            return None
+        emit_fn = lambda f=fitted: arena.b_spline_curve_with_knots_2d(**f)  # noqa: E731
+        eval_2d = lambda s, f=fitted: _eval_bspline(f, s)  # noqa: E731
+
+    if curve_domain is not None and curve_eval is not None and eval_2d is not None:
+        s0, s1 = curve_domain
+        for frac in (0.0, 0.25, 0.5, 0.75, 1.0):
+            s = s0 + frac * (s1 - s0)
+            u, v = eval_2d(s)
+            p_step = _eval_step_surface(surface, u, v)
+            if p_step is None:
+                return None
+            if math.dist(p_step, curve_eval(s)) > CURVE_TOL_MM:
+                return None
+
+    return emit_fn()
 
 
 # -- the text ----------------------------------------------------------------
@@ -1405,8 +1531,54 @@ class _Writer:
         self._steps: collections.Counter = collections.Counter()
         self._edges: dict[int, int] = {}
         self._surfaces: dict[int, int] = {}
+        self._face_surfaces: set[int] | None = None
         self.faces: list[FaceSurface] = []
         self.shells = 0
+
+    def set_face_surfaces(self, surface_ids: set[int]) -> None:
+        """Record surface IDs actually used by faces so auxiliary forms are skipped."""
+        self._face_surfaces = surface_ids
+
+    def _accept_extra_split(
+        self,
+        vertex: int,
+        ends: Sequence[tuple[int, int, Point3]],
+        groups: Sequence[Sequence[int]],
+        loops: Sequence[Sequence[int]],
+    ) -> bool:
+        """Allow a 3+-edge vertex split only when corners are crisp and strictly paired."""
+        if len(groups) < 2:
+            return False
+        corner_of: dict[tuple[int, int], int] = {}
+        for number, group in enumerate(groups):
+            pts = [ends[i][2] for i in group]
+            mid = tuple(sum(p[k] for p in pts) / len(pts) for k in range(3))
+            if any(math.dist(mid, p) > SAME_POINT_MM for p in pts):
+                return False
+            for i in group:
+                corner_of[ends[i][:2]] = number
+        pair_counts: collections.Counter[tuple[int, int]] = collections.Counter()
+        for loop in loops:
+            if len(loop) < 2:
+                continue
+            edges = [self.store.edge(edge_id) for edge_id in loop]
+            adjacent = (
+                ((edges[0], edges[1]),)
+                if len(edges) == 2
+                else zip(edges, (*edges[1:], edges[0]))
+            )
+            for first, second in adjacent:
+                if first.start == first.end or second.start == second.end:
+                    continue
+                first_side = 0 if first.start == vertex else (1 if first.end == vertex else None)
+                second_side = 0 if second.start == vertex else (1 if second.end == vertex else None)
+                if first_side is None or second_side is None:
+                    continue
+                c1 = corner_of.get((first.record_id, first_side))
+                c2 = corner_of.get((second.record_id, second_side))
+                if c1 is not None and c2 is not None and c1 != c2:
+                    pair_counts[min(c1, c2), max(c1, c2)] += 1
+        return bool(pair_counts) and all(count == 2 for count in pair_counts.values())
 
     def place_vertices(self, edge_ids: set[int], loops: Sequence[Sequence[int]]) -> None:
         """Each vertex goes to the middle of the ends of its edges.
@@ -1423,18 +1595,32 @@ class _Writer:
                 _need(all(map(math.isfinite, point)), "edge-not-finite")
                 found[vertex].append((edge_id, side, point))
         apart: dict[int, list[tuple[Point3, Point3]]] = collections.defaultdict(list)
+        extra_apart: dict[int, list[tuple[Point3, Point3]]] = collections.defaultdict(list)
         for loop in loops:
-            if len(loop) >= 2:
-                for vertex, *pair in _thin([self.store.edge(edge_id) for edge_id in loop]):
+            if len(loop) == 2:
+                for vertex, *pair in _thin_pair(*map(self.store.edge, loop)):
                     apart[vertex].append(tuple(pair))
+            elif len(loop) >= 3:
+                for vertex, *pair in _thin([self.store.edge(edge_id) for edge_id in loop]):
+                    extra_apart[vertex].append(tuple(pair))
         placed: dict[tuple[int, int], tuple[int, int]] = {}
         for vertex, ends in found.items():
-            for number, group in enumerate(
-                _groups([point for _e, _s, point in ends], apart.get(vertex, ()))
-            ):
-                points = [ends[i][2] for i in group]
-                middle = tuple(sum(p[i] for p in points) / len(points) for i in range(3))
-                _need(all(math.dist(middle, p) <= VERTEX_TOL_MM for p in points), "vertex-apart")
+            points = [point for _e, _s, point in ends]
+            if vertex in apart:
+                groups = _groups(points, apart[vertex])
+            elif vertex in extra_apart:
+                candidate = _groups(points, extra_apart[vertex])
+                groups = (
+                    candidate
+                    if self._accept_extra_split(vertex, ends, candidate, loops)
+                    else [list(range(len(ends)))]
+                )
+            else:
+                groups = [list(range(len(ends)))]
+            for number, group in enumerate(groups):
+                group_points = [ends[i][2] for i in group]
+                middle = tuple(sum(p[i] for p in group_points) / len(group_points) for i in range(3))
+                _need(all(math.dist(middle, p) <= VERTEX_TOL_MM for p in group_points), "vertex-apart")
                 self.points[vertex, number] = middle
                 placed.update({ends[i][:2]: (vertex, number) for i in group})
         for edge_id in edge_ids:
@@ -1457,29 +1643,62 @@ class _Writer:
         arena = self.arena
         start, end = (self.points[corner] for corner in self.ends[edge.record_id])
         forward = True
+        curve_domain: tuple[float, float] | None = None
+        curve_eval: Callable[[float], Point3] | None = None
+        curve_kind: str | None = None
         if _straight(edge):
-            _need(math.dist(start, end) > 1e-7, "edge-of-no-length")
+            length = math.dist(start, end)
+            _need(length > 1e-7, "edge-of-no-length")
+            direction = tuple((b - a) / length for a, b in zip(start, end))
             curve = arena.line(start, tuple(b - a for a, b in zip(start, end)))
+            curve_domain = (0.0, length)
+            curve_eval = lambda s, o=start, d=direction: _along(o, (s, d))  # noqa: E731
+            curve_kind = "LINE"
         elif (circle := _circle(edge)) is not None:
             curve = arena.circle(circle.centre, circle.axis, circle.radius, circle.towards)
+            circle_meta = _circle_domain_and_eval(circle, edge)
+            if circle_meta is not None:
+                curve_domain, curve_eval = circle_meta
+            curve_kind = "CIRCLE"
         elif (line := _patch_line(edge)) is not None:
             patch_curve, forward = line
             curve = arena.b_spline_curve_with_knots(**patch_curve)
+            curve_domain = (patch_curve["knots"][0], patch_curve["knots"][-1])
+            curve_eval = lambda s, c=patch_curve: _eval_bspline(c, s)  # noqa: E731
+            curve_kind = "BSPLINE"
         else:
-            curve = arena.b_spline_curve_with_knots(**_fitted_curve(edge, start, end))
+            fitted_3d = _fitted_curve(edge, start, end)
+            curve = arena.b_spline_curve_with_knots(**fitted_3d)
+            curve_domain = (fitted_3d["knots"][0], fitted_3d["knots"][-1])
+            curve_eval = lambda s, c=fitted_3d: _eval_bspline(c, s)  # noqa: E731
+            curve_kind = "BSPLINE"
         edge_forms = edge.forms or (EdgeForm(edge.form, edge.surface, edge.t_start, edge.t_end),)
+        surface_counts = collections.Counter(ef.form.surface_id for ef in edge_forms)
         pcurves: list[int] = []
-        for edge_form in edge_forms:
-            if len(pcurves) == 2:
-                break
-            curve_2d = _pcurve_2d(arena, edge_form, forward)
-            if curve_2d is None:
-                continue
-            surface_ref = self.surface(edge_form.form.surface_id)
-            rep_ref = arena.definitional_representation([curve_2d])
-            pcurve_ref = arena.pcurve(surface_ref, rep_ref)
-            if pcurve_ref not in pcurves:
-                pcurves.append(pcurve_ref)
+        if curve_domain is not None and curve_eval is not None:
+            for edge_form in edge_forms:
+                if len(pcurves) == 2:
+                    break
+                sid = edge_form.form.surface_id
+                if surface_counts[sid] > 1:
+                    continue
+                if self._face_surfaces is not None and sid not in self._face_surfaces:
+                    continue
+                curve_2d = _pcurve_2d(
+                    arena,
+                    edge_form,
+                    forward,
+                    curve_domain=curve_domain,
+                    curve_eval=curve_eval,
+                    curve_kind=curve_kind,
+                )
+                if curve_2d is None:
+                    continue
+                surface_ref = self.surface(sid)
+                rep_ref = arena.definitional_representation([curve_2d])
+                pcurve_ref = arena.pcurve(surface_ref, rep_ref)
+                if pcurve_ref not in pcurves:
+                    pcurves.append(pcurve_ref)
         geometry = arena.surface_curve(curve, pcurves) if pcurves else curve
         return arena.edge_curve(start, end, geometry, forward)
 
@@ -1558,20 +1777,23 @@ class _Writer:
                 self.arena.brep_with_voids(shells[0], shells[1:])
 
 
+def _thin_pair(first: Edge, second: Edge) -> list[tuple[int, Point3, Point3]]:
+    """The two vertices of edges side by side, and where each edge ends there."""
+    if {first.start, first.end} != {second.start, second.end} or first.start == first.end:
+        return []
+    ends = second.ends if first.start == second.start else second.ends[::-1]
+    pairs = list(zip((first.start, first.end), first.ends, ends))
+    if not all(SAME_POINT_MM < math.dist(a, b) <= VERTEX_TOL_MM for _vertex, a, b in pairs):
+        return []
+    return pairs
+
+
 def _thin(edges: Sequence[Edge]) -> list[tuple[int, Point3, Point3]]:
     """Vertices where adjacent edges of a loop end apart, within ``VERTEX_TOL_MM``."""
     if len(edges) < 2:
         return []
     if len(edges) == 2:
-        first, second = edges
-        if {first.start, first.end} != {second.start, second.end} or first.start == first.end:
-            return []
-        ends = second.ends if first.start == second.start else second.ends[::-1]
-        return [
-            (vertex, a, b)
-            for vertex, a, b in zip((first.start, first.end), first.ends, ends)
-            if SAME_POINT_MM < math.dist(a, b) <= VERTEX_TOL_MM
-        ]
+        return _thin_pair(edges[0], edges[1])
     found: list[tuple[int, Point3, Point3]] = []
     for first, second in zip(edges, (*edges[1:], edges[0])):
         if first.start == first.end or second.start == second.end:
@@ -1975,6 +2197,13 @@ def stored_solid_step(
         tolerance = _volume_tolerance(store, bodies, vertices, groups)
         writer = _Writer(store, name)
         for lumps in bodies:
+            writer.set_face_surfaces(
+                {
+                    store.topology.parts(face, FACE)[0][0]
+                    for lump in lumps
+                    for face in _lump_faces(lump)
+                }
+            )
             writer.place_vertices(set().union(*map(_lump_edges, lumps)), _loops(store, lumps))
             for lump in lumps:
                 writer.lump(lump)

@@ -631,12 +631,13 @@ def test_dual_form_edge_emits_surface_curve_with_two_pcurves() -> None:
 
 
 def test_periodic_cylinder_and_shifted_cone_uv_mapping() -> None:
-    """Periodic analytic UV scales by 1/scale, wraps by 2*pi, and honors Surface.written."""
+    """Periodic analytic UV scales by 1/scale continuously and honors Surface.written."""
     cyl = ss._cylinder(
         b"\x80" + doubles(0, 0, 0, 1, 0, 0, 0, 1, 0, RADIUS, 0, 100, -9, 9, 1.0, 1.0)
     )
     assert cyl is not None
-    # u runs from 2*pi*R to 3*pi*R (one full period above [0, pi]): should shift to [0, pi].
+    # u runs from 2*pi*R to 3*pi*R: stays continuous at [2*pi, 3*pi] (no per-edge
+    # shift that would split adjacent edges across a periodic seam).
     turn = math.pi * RADIUS
     form = ss._line_form(doubles(2.0 * turn, 1.0, 1.0, 0.0, 0.0, turn), 7)
     assert form is not None
@@ -645,7 +646,7 @@ def test_periodic_cylinder_and_shifted_cone_uv_mapping() -> None:
     assert c2d is not None
     pt_id = int(re.findall(r"#(\d+)", arena.body(c2d))[0])
     u0, v0 = map(float, re.findall(r"[-+]?\d+\.\d*(?:E[-+]?\d+)?", arena.body(pt_id)))
-    assert u0 == pytest.approx(0.0, abs=1e-9)
+    assert u0 == pytest.approx(2.0 * math.pi, abs=1e-9)
     assert v0 == pytest.approx(1.0, abs=1e-9)
 
     # Cone with origin at tip (away != 0) shifts v by -away via Surface.written.
@@ -656,6 +657,42 @@ def test_periodic_cylinder_and_shifted_cone_uv_mapping() -> None:
     )
     assert cone is not None and cone.written is not None
     assert ss._surface_uv(cone, 100.0, 9.0) == pytest.approx((1.0, 0.0))
+
+
+def test_pcurve_2d_rejects_same_parameter_mismatch_without_polluting_arena() -> None:
+    """A pcurve whose 2D parameterization disagrees with the 3D curve is skipped cleanly."""
+    cyl = ss._cylinder(
+        b"\x80" + doubles(0, 0, 0, 1, 0, 0, 0, 1, 0, RADIUS, 0, 100, -9, 9, 1.0, 1.0)
+    )
+    assert cyl is not None
+    turn = math.pi * RADIUS
+    form = ss._line_form(doubles(0.0, 0.0, 1.0, 0.0, 0.0, turn), 7)
+    assert form is not None
+    arena = ss.StepEntityArena("mismatch")
+    before_count = len(arena._bodies)
+    # Wrong 3D evaluator (shifted by 1.0 mm in Z) must fail the 5-point gate.
+    c2d = ss._pcurve_2d(
+        arena,
+        ss.EdgeForm(form, cyl, 0.0, turn),
+        curve_domain=(0.0, math.pi),
+        curve_eval=lambda s: (RADIUS * math.cos(s), RADIUS * math.sin(s), 1.0),
+        curve_kind="CIRCLE",
+    )
+    assert c2d is None
+    assert len(arena._bodies) == before_count
+
+
+def test_unpaired_three_edge_vertex_jitter_does_not_refuse_step_of_one_face() -> None:
+    """A small unpaired endpoint jitter on a 3+-edge loop stays merged instead of refusing."""
+    bar = HalfBar()
+    # Jitter one end of a single edge by 5e-4 mm (within VERTEX_TOL_MM, > SAME_POINT_MM).
+    edge_id = bar.edges["up +"]
+    curve_id = st.references(bar.records[edge_id][1])[0][0]
+    p0_id = st.references(bar.records[edge_id][1])[0][3]
+    broken(bar, p0_id, refs(curve_id) + number(1) + struct.pack("<dI", 5e-4, 1))
+    export = write(bar)
+    assert export.refusal is None
+    assert esv.analyze_rule1(export.step_text).ok
 
 
 class ThreeEdgeSidePlate(ThinPlate):
