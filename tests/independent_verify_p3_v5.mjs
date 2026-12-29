@@ -123,16 +123,27 @@ check("1.1: BADGE_CONFIG declares exact canonical labels, classes, CSS variables
   assert.ok(undecodable.tooltip.includes("hidden instead of placed at the origin"));
 });
 
-check("1.2: viewer.css contains exact CSS color definitions and class selectors for badges", () => {
+check("1.2: viewer.css uses unified site/style.css semantic color tokens and badge selectors", () => {
   const cssPath = path.join(REPO_ROOT, "site", "viewer", "viewer.css");
+  const stylePath = path.join(REPO_ROOT, "site", "style.css");
   assert.ok(fs.existsSync(cssPath), "viewer.css must exist");
+  assert.ok(fs.existsSync(stylePath), "style.css must exist");
   const cssContent = fs.readFileSync(cssPath, "utf-8");
+  const styleContent = fs.readFileSync(stylePath, "utf-8");
 
-  // Verify CSS custom properties
-  assert.ok(cssContent.includes("--color-success: #22c55e"), "viewer.css must define --color-success");
-  assert.ok(cssContent.includes("--color-info: #06b6d4"), "viewer.css must define --color-info");
-  assert.ok(cssContent.includes("--color-warning: #f59e0b"), "viewer.css must define --color-warning");
-  assert.ok(cssContent.includes("--color-danger: #ef4444"), "viewer.css must define --color-danger");
+  // Verify unified semantic tokens are defined in site/style.css and referenced in viewer.css
+  assert.ok(styleContent.includes("--good:"), "style.css must define --good");
+  assert.ok(styleContent.includes("--cool:"), "style.css must define --cool");
+  assert.ok(styleContent.includes("--warn:"), "style.css must define --warn");
+  assert.ok(styleContent.includes("--bad:"), "style.css must define --bad");
+  assert.ok(cssContent.includes("var(--good)"), "viewer.css must reference var(--good)");
+  assert.ok(cssContent.includes("var(--cool)"), "viewer.css must reference var(--cool)");
+  assert.ok(cssContent.includes("var(--warn)"), "viewer.css must reference var(--warn)");
+  assert.ok(cssContent.includes("var(--bad)"), "viewer.css must reference var(--bad)");
+  assert.ok(!cssContent.includes("#22c55e"), "viewer.css must not hardcode #22c55e");
+  assert.ok(!cssContent.includes("#06b6d4"), "viewer.css must not hardcode #06b6d4");
+  assert.ok(!cssContent.includes("#f59e0b"), "viewer.css must not hardcode #f59e0b");
+  assert.ok(!cssContent.includes("#ef4444"), "viewer.css must not hardcode #ef4444");
 
   // Verify badge selectors
   assert.ok(cssContent.includes(".badge-placed"), "viewer.css must style .badge-placed");

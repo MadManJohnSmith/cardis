@@ -13,10 +13,12 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 COPIED = (
     "scripts/hooks/pre-commit",
+    "scripts/agents/check_catia_binaries.py",
     "scripts/agents/check_note_figures.py",
     "scripts/agents/check_recount_policy.py",
     "scripts/agents/dyn_ids.py",
 )
+CATIA_MAGIC = b"V5_CFV2\x00"
 GOOD = "---\nsources:\n  - docs/evidence/data/x.csv\n---\n# dyn-9001: x\n\n## Result\n\n42 parts.\n"
 NOTE = "docs/evidence/2099-01-01-dyn-9001-x.md"
 
@@ -238,11 +240,17 @@ def test_rustfmt_blocks_unformatted_staged_rust_file(repo: Repo, tmp_path_factor
     "name",
     [
         "part.CATPart",
+        "part.catpart",
         "asm.CATProduct",
+        "asm.catproduct",
         "surf.CatShape",
+        "surf.catshape",
         "dwg.CATDrawing",
+        "dwg.catdrawing",
         "mesh.CGR",
+        "mesh.cgr",
         "legacy.Model",
+        "legacy.model",
     ],
 )
 def test_catia_binary_suffixes_are_blocked(repo: Repo, name: str) -> None:
@@ -252,7 +260,7 @@ def test_catia_binary_suffixes_are_blocked(repo: Repo, name: str) -> None:
 
 
 def test_renamed_catia_magic_blob_is_blocked(repo: Repo) -> None:
-    done = repo.commit({"data/disguised.bin": b"V5_CFV2\x00rest of payload"})
+    done = repo.commit({"data/disguised.bin": CATIA_MAGIC + b"rest of payload"})
     assert done.returncode != 0
     assert "[binary guard]" in done.stderr and "data/disguised.bin" in done.stderr
 
@@ -313,8 +321,8 @@ def test_rustfmt_blocks_on_nonzero_exit(repo: Repo, tmp_path_factory: pytest.Tem
 @pytest.mark.parametrize(
     ("staged", "on_disk", "commits"),
     [
-        (b"V5_CFV2\x00staged", b"clean text\n", False),
-        (b"clean text\n", b"V5_CFV2\x00working tree", True),
+        (CATIA_MAGIC + b"staged", b"clean text\n", False),
+        (b"clean text\n", CATIA_MAGIC + b"working tree", True),
     ],
 )
 def test_binary_guard_reads_what_is_staged(repo: Repo, staged: bytes, on_disk: bytes, commits: bool) -> None:
@@ -332,7 +340,7 @@ def test_binary_guard_reads_what_is_staged(repo: Repo, staged: bytes, on_disk: b
     "files",
     [
         {"fixture.CATPart": b"placeholder"},
-        {"renamed.dat": b"V5_CFV2\x00payload"},
+        {"renamed.dat": CATIA_MAGIC + b"payload"},
     ],
 )
 def test_catia_binary_is_blocked_without_venv(repo: Repo, files: dict[str, bytes]) -> None:
@@ -347,7 +355,7 @@ def test_catia_binary_is_blocked_without_venv(repo: Repo, files: dict[str, bytes
     ("header", "commits"),
     [
         (b"CLEANHDR", True),
-        (b"V5_CFV2\x00", False),
+        (CATIA_MAGIC, False),
     ],
 )
 def test_binary_guard_handles_large_staged_blobs(repo: Repo, header: bytes, commits: bool) -> None:
@@ -356,6 +364,37 @@ def test_binary_guard_handles_large_staged_blobs(repo: Repo, header: bytes, comm
     assert (done.returncode == 0) == commits
     if not commits:
         assert "[binary guard]" in done.stderr
+
+
+def test_binary_guard_handles_deletions_and_symlinks(repo: Repo) -> None:
+    assert repo.commit({"docs/note.txt": "hello\n"}).returncode == 0
+    assert repo.git("rm", "-q", "docs/note.txt").returncode == 0
+    assert repo.git("commit", "-q", "-m", "delete").returncode == 0
+
+    (repo.path / "safe_link").symlink_to("nonexistent_target")
+    repo.git("add", "safe_link")
+    assert repo.git("commit", "-q", "-m", "safe symlink").returncode == 0
+
+    (repo.path / "bad_link.CATPart").symlink_to("nonexistent_target")
+    repo.git("add", "bad_link.CATPart")
+    done = repo.git("commit", "-q", "-m", "bad symlink")
+    assert done.returncode != 0 and "[binary guard]" in done.stderr
+
+
+def test_binary_guard_fails_closed_without_any_python(repo: Repo, tmp_path: Path) -> None:
+    shutil.rmtree(repo.path / ".venv")
+    minimal_bin = tmp_path / "minimal_bin"
+    minimal_bin.mkdir()
+    for tool in ("git", "dirname"):
+        found = shutil.which(tool)
+        assert found is not None
+        (minimal_bin / tool).symlink_to(found)
+    (repo.path / "README.md").write_text("hi\n", encoding="utf-8")
+    repo.git("add", "README.md")
+    done = repo.git("commit", "-q", "-m", "x", env_overrides={"PATH": str(minimal_bin)})
+    assert done.returncode != 0
+    assert "[binary guard]" in done.stderr
+    assert "no python3 interpreter found" in done.stderr
 
 
 def test_pkg_sync_blocks_drifted_wasm_packages_and_passes_when_matched(repo: Repo) -> None:
@@ -482,4 +521,3 @@ def test_missing_python3_fails_instead_of_skipping(
     done = repo.commit(files, env_overrides=env)
     assert done.returncode != 0
     assert "python3 not found on PATH" in done.stderr
-
