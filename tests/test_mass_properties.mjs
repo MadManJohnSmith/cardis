@@ -9,6 +9,7 @@ import {
   computeMassGrams,
   formatArea,
   formatExtents,
+  formatInvalidVolumeNotice,
   formatMass,
   formatPoint,
   formatVolume,
@@ -275,4 +276,9 @@ test("createAssemblyMassRollupElement and AssemblyUI render rollup with exclusio
   });
   assert.equal(ui.lastMassRollup.totalVolume, 120000);
   assert.equal(ui.lastMassRollup.excludedTotal, 0);
+});
+
+test("formatInvalidVolumeNotice describes ambiguous-shells clearly", () => {
+  const notice = formatInvalidVolumeNotice("ambiguous-shells");
+  assert.match(notice, /Ambiguous or overlapping shells/);
 });

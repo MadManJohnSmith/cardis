@@ -155,6 +155,8 @@ export function formatInvalidVolumeNotice(reason) {
       return "Empty mesh — no solid volume or mass available.";
     case "zero-volume":
       return "Zero enclosed volume — center of gravity and mass are withheld.";
+    case "ambiguous-shells":
+      return "Ambiguous or overlapping shells — volume, center of gravity, and mass are withheld.";
     default:
       return "Not a closed solid — volume, center of gravity, and mass are withheld.";
   }
