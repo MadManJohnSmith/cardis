@@ -447,7 +447,7 @@ def rebuild_streams(data) -> Rebuild:
             try:
                 start = at + _u32(current, at + 8)
                 real = bytes(current[start : start + 16]) == CB0001
-            except Exception:  # noqa: BLE001 - short buffer
+            except Exception:  # short buffer
                 real = False
             if real:
                 return Rebuild(data, False, f"nested@{at}: {exc.reason}", (str(exc),))

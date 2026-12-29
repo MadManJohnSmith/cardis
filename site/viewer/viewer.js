@@ -1200,7 +1200,9 @@ async function loadFlatAssemblyFromQuery() {
             throw new Error(`predecoded mesh is too large for ${record.part_number}`);
           }
           const packed = record.mesh_offset !== undefined || record.mesh_length !== undefined;
-          let meshBuffer;
+          let sourceBuffer;
+          let baseOffset = 0;
+          let byteLength = 0;
           if (packed) {
             if (
               !Number.isSafeInteger(record.mesh_offset) || record.mesh_offset < 0 ||
@@ -1214,17 +1216,27 @@ async function loadFlatAssemblyFromQuery() {
             if (!Number.isSafeInteger(meshEnd) || meshEnd > packBuffer.byteLength) {
               throw new Error(`packed mesh range exceeds its package for ${record.part_number}`);
             }
-            meshBuffer = packBuffer.slice(record.mesh_offset, meshEnd);
+            sourceBuffer = packBuffer;
+            baseOffset = record.mesh_offset;
+            byteLength = record.mesh_length;
           } else {
             const meshResponse = await fetch(meshUrl);
             if (!meshResponse.ok) throw new Error(`mesh fetch failed: ${meshResponse.status}`);
-            meshBuffer = await meshResponse.arrayBuffer();
+            sourceBuffer = await meshResponse.arrayBuffer();
+            baseOffset = 0;
+            byteLength = sourceBuffer.byteLength;
           }
-          if (meshBuffer.byteLength !== vertexBytes + indexBytes) {
+          if (byteLength !== vertexBytes + indexBytes) {
             throw new Error(`predecoded mesh size mismatch for ${record.part_number}`);
           }
-          const vertices = new Float32Array(meshBuffer.slice(0, vertexBytes));
-          const triangles = new Uint32Array(meshBuffer.slice(vertexBytes));
+          const vertexOffset = baseOffset;
+          const indexOffset = baseOffset + vertexBytes;
+          const vertices = vertexOffset % Float32Array.BYTES_PER_ELEMENT === 0
+            ? new Float32Array(sourceBuffer, vertexOffset, record.vertex_count * 3)
+            : new Float32Array(sourceBuffer.slice(vertexOffset, vertexOffset + vertexBytes));
+          const triangles = indexOffset % Uint32Array.BYTES_PER_ELEMENT === 0
+            ? new Uint32Array(sourceBuffer, indexOffset, record.triangle_count * 3)
+            : new Uint32Array(sourceBuffer.slice(indexOffset, indexOffset + indexBytes));
           for (const index of triangles) {
             if (index >= record.vertex_count) {
               throw new Error(`predecoded mesh index out of range for ${record.part_number}`);
@@ -1256,16 +1268,25 @@ async function loadFlatAssemblyFromQuery() {
   if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
   publishState();
   setStatus(`decoding ${manifest.instances.length} assembly parts…`);
+  if (captureMode) {
+    assemblyScene.setEdges(false);
+    showEdges = false;
+  }
 
-  const counts = await assemblyScene.loadAssembly(manifest, catalog, {
-    decodeExport: decode_export,
-    orbit,
-    autoFrame: true,
-    onProgress: ({ completed, total }) => {
-      const percent = Math.floor((completed / total) * 100);
-      setStatus(`Loading S42 mesh preview: ${completed}/${total} parts (${percent}%)…`);
-    },
-  });
+  let counts;
+  try {
+    counts = await assemblyScene.loadAssembly(manifest, catalog, {
+      decodeExport: decode_export,
+      orbit,
+      autoFrame: true,
+      onProgress: ({ completed, total }) => {
+        const percent = Math.floor((completed / total) * 100);
+        setStatus(`Loading S42 mesh preview: ${completed}/${total} parts (${percent}%)…`);
+      },
+    });
+  } finally {
+    meshPackBuffers.clear();
+  }
   if (
     counts.totalInstances !== manifest.instances.length ||
     counts.uniqueGeometries !== manifest.instances.length ||
@@ -1276,10 +1297,6 @@ async function loadFlatAssemblyFromQuery() {
       `${counts.uniqueGeometries}/${manifest.instances.length} meshes, ` +
       `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable`,
     );
-  }
-  if (captureMode) {
-    assemblyScene.setEdges(false);
-    showEdges = false;
   }
   const sphereData = assemblyScene.computeBoundingSphere("world");
   orbit.setPreset(captureMode ? "front" : "iso", {
