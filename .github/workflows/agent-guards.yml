@@ -34,6 +34,7 @@ jobs:
     name: scope (issue allowed_paths)
     if: startsWith(github.head_ref, 'agent/')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       # The merge commit and its first parent (the base).
       - uses: actions/checkout@v7
@@ -55,6 +56,7 @@ jobs:
     name: claim (live claim, no open blocker)
     if: startsWith(github.head_ref, 'agent/')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       # The event's base sha can predate the checkers; the merge's parent does not.
       - uses: actions/checkout@v7
@@ -75,6 +77,7 @@ jobs:
   ab-file:
     name: A/B file (metric-touching PR)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       # Full history: the file name carries the merge base and a branch commit.
       - uses: actions/checkout@v7

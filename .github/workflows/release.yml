@@ -30,6 +30,7 @@ jobs:
   verify:
     name: verify, build and smoke-test
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: read
 
@@ -126,6 +127,7 @@ jobs:
     needs: verify
     if: ${{ github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment:
       name: pypi
       url: https://pypi.org/project/cardis/
