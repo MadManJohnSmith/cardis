@@ -34,7 +34,7 @@
 <nav class="top" aria-label="Site"><div class="in"><a class="logo" href="index.html"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="28" stroke="#ff5a36" stroke-width="4.5"/><circle cx="32" cy="32" r="20.5" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="2.4 3.2"/><path d="M32 15.5 46.3 23.75 32 32 17.7 23.75Z" fill="#ff5a36"/><path d="M17.7 23.75 32 32v16.5l-14.3-8.25Z" fill="currentColor"/><path d="M32 32 46.3 23.75v16.5L32 48.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M32 40.25 46.3 32M39.15 27.9v16.5M32 32l7.15 4.12M39.15 27.9 46.3 32M32 40.25l7.15 4.13M39.15 36.02l7.15 4.13" stroke="currentColor" stroke-width="1.2"/></svg>CARDIS</a><div class="links"><a href="viewer/viewer.html">Viewer</a><a href="results.html">Results</a><a href="docs.html">Docs</a><a href="gallery.html">Gallery</a><a href="evidence.html">Evidence</a><a href="grind.html">Progress</a><a class="gh" href="https://github.com/MadManJohnSmith/cardis">GitHub</a><a class="lang" hreflang="es" lang="es" href="es/index.html">Español</a></div><button class="theme" type="button" hidden aria-label="Switch between light and dark" title="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg></button></div></nav>
 <!-- /chrome:nav -->
 
-<div class="page"><div class="wrap" id="main">
+<div class="page"><main class="wrap" id="main" tabindex="-1">
 
   <header class="portal-hero">
     <canvas id="field" aria-hidden="true"></canvas>
@@ -169,7 +169,7 @@
     <div class="split">
       <div>
         <p class="section-sub">The <a href="viewer/viewer.html">viewer</a> needs no install. The tools need Python 3.11 or newer. The <a href="https://github.com/MadManJohnSmith/cardis">source code</a> is on GitHub.</p>
-        <div class="codebox"><button class="copy" type="button">Copy</button><pre class="code"><span class="p">$ </span><span class="cmd">pip install cardis</span>
+        <div class="codebox"><button class="copy" type="button">Copy</button><pre class="code" tabindex="0" role="region" aria-label="Command-line usage example"><span class="p">$ </span><span class="cmd">pip install cardis</span>
 <span class="p">$ </span><span class="cmd">cardis-inspect model.CATPart</span>              <span class="c"># file details</span>
 <span class="p">$ </span><span class="cmd">cardis-export model.CATPart -o mesh.ply</span>   <span class="c"># 3D mesh + report</span>
 <span class="p">$ </span><span class="cmd">cardis-diff A.CATPart B.CATPart --json</span>    <span class="c"># what changed</span></pre></div>
@@ -203,31 +203,35 @@
     <p class="more"><a href="results.html#known-gaps-in-detail">Every gap in detail, with its evidence &rarr;</a></p>
   </section>
 
-  <section class="hide-sm" aria-labelledby="next">
-    <h2 class="section" id="next">Where it's headed.</h2>
-    <div class="road">
-      <div><h3>Next</h3><p>Meshes for more parts, more exact solids, and matching CATIA's surfaces on the reference model.</p></div>
-      <div><h3>Later</h3><p>A tool that can compare, edit and create CATIA files. Comparing works today; writing files that CATIA accepts does not yet.</p></div>
-      <div><h3>Wider coverage</h3><p>More public test files and newer CATIA versions.</p></div>
-    </div>
-    <p class="more"><a href="docs.html#roadmap">Full plan and status &rarr;</a></p>
+  <section aria-labelledby="next">
+    <details class="sm-disclosure" open>
+      <summary><h2 class="section" id="next">Where it's headed.</h2></summary>
+      <div class="road">
+        <div><h3>Next</h3><p>Meshes for more parts, more exact solids, and matching CATIA's surfaces on the reference model.</p></div>
+        <div><h3>Later</h3><p>A tool that can compare, edit and create CATIA files. Comparing works today; writing files that CATIA accepts does not yet.</p></div>
+        <div><h3>Wider coverage</h3><p>More public test files and newer CATIA versions.</p></div>
+      </div>
+      <p class="more"><a href="docs.html#roadmap">Full plan and status &rarr;</a></p>
+    </details>
   </section>
 
-  <section class="hide-sm" aria-labelledby="all">
-    <h2 class="section" id="all">Everything on this site.</h2>
-    <p class="section-sub">Every page is built from what the repository commits: the decoder's real output, the docs and the evidence.</p>
-    <div class="explore">
-      <a href="viewer/viewer.html"><h3>3D viewer</h3><p>Parts and assemblies in your browser.</p></a>
-      <a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json"><h3>Submarine demo</h3><p>756 unique part meshes of the TR-1700 S42.</p></a>
-      <a href="results.html"><h3>Results</h3><p>Every figure, with the run behind it.</p></a>
-      <a href="exact-step.html"><h3>Exact STEP progress</h3><p>The research track toward exact CAD solids.</p></a>
-      <a href="docs.html#architecture"><h3>How it's built</h3><p>The Python reader, the Rust port and the rules behind every figure.</p></a>
-      <a href="docs.html#format/README"><h3>File format</h3><p>The CATIA V5 layout as worked out so far.</p></a>
-      <a href="gallery.html"><h3>Export gallery</h3><p>Real export output, in 3D, with its report.</p></a>
-      <a href="evidence.html"><h3>Evidence</h3><p>The data behind the claims, searchable.</p></a>
-      <a href="grind.html"><h3>Progress log</h3><p>Each step of the decoding work and the progress chart.</p></a>
-      <a href="docs.html#roadmap"><h3>Roadmap</h3><p>Phases, status and the long-term plan.</p></a>
-    </div>
+  <section aria-labelledby="all">
+    <details class="sm-disclosure" open>
+      <summary><h2 class="section" id="all">Everything on this site.</h2></summary>
+      <p class="section-sub">Every page is built from what the repository commits: the decoder's real output, the docs and the evidence.</p>
+      <div class="explore">
+        <a href="viewer/viewer.html"><h3>3D viewer</h3><p>Parts and assemblies in your browser.</p></a>
+        <a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json"><h3>Submarine demo</h3><p>756 unique part meshes of the TR-1700 S42.</p></a>
+        <a href="results.html"><h3>Results</h3><p>Every figure, with the run behind it.</p></a>
+        <a href="exact-step.html"><h3>Exact STEP progress</h3><p>The research track toward exact CAD solids.</p></a>
+        <a href="docs.html#architecture"><h3>How it's built</h3><p>The Python reader, the Rust port and the rules behind every figure.</p></a>
+        <a href="docs.html#format/README"><h3>File format</h3><p>The CATIA V5 layout as worked out so far.</p></a>
+        <a href="gallery.html"><h3>Export gallery</h3><p>Real export output, in 3D, with its report.</p></a>
+        <a href="evidence.html"><h3>Evidence</h3><p>The data behind the claims, searchable.</p></a>
+        <a href="grind.html"><h3>Progress log</h3><p>Each step of the decoding work and the progress chart.</p></a>
+        <a href="docs.html#roadmap"><h3>Roadmap</h3><p>Phases, status and the long-term plan.</p></a>
+      </div>
+    </details>
   </section>
 
   <div class="band">
@@ -243,112 +247,17 @@
 
   <a class="float-cta btn primary" id="float-cta" href="viewer/viewer.html">Open the viewer</a>
 
+</main>
+
   <!-- chrome:footer -->
-<footer><div class="cols"><div><h4>Use it</h4><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><h4>Results</h4><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><h4>Docs</h4><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><h4>Project</h4><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/COMMERCIAL.md">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
+<footer><div class="cols"><div><p class="foot-head">Use it</p><ul><li><a href="viewer/viewer.html">Open the viewer</a></li><li><a href="viewer/viewer.html?flatAssembly=assets/s42/assembly.json">Submarine demo</a></li><li><a href="https://github.com/MadManJohnSmith/cardis#try-it">Install the tools</a></li><li><a href="gallery.html">Export gallery</a></li></ul></div><div><p class="foot-head">Results</p><ul><li><a href="results.html">All results</a></li><li><a href="exact-step.html">Exact STEP progress</a></li><li><a href="grind.html">Progress log</a></li><li><a href="evidence.html">Evidence</a></li></ul></div><div><p class="foot-head">Docs</p><ul><li><a href="docs.html#architecture">How it's built</a></li><li><a href="docs.html#format/README">File format</a></li><li><a href="docs.html#roadmap">Roadmap</a></li><li><a href="docs.html#release-1.0">Release notes</a></li></ul></div><div><p class="foot-head">Project</p><ul><li><a href="https://github.com/MadManJohnSmith/cardis">Source on GitHub</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/issues/new">Report a problem</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/LICENSE">License (AGPL-3.0)</a></li><li><a href="https://github.com/MadManJohnSmith/cardis/blob/main/COMMERCIAL.md">Commercial license</a></li></ul></div></div><p class="legal">This project reads the format for interoperability. It uses no Dassault code and no leaked specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license.</p></footer>
 <!-- /chrome:footer -->
 
-</div></div>
+</div>
 <script src="common.js"></script>
 <script src="fitness.js"></script>
 <script src="figures.js"></script>
 <script src="handoff.js"></script>
-<script>
-{
-  // Drop zone: hand the files to the viewer through this browser's own storage, then open it.
-  const zone = document.getElementById("dropzone"), input = document.getElementById("drop-input");
-  const msg = document.getElementById("drop-msg");
-  const send = list => {
-    const files = window.CardisHandoff.accept(list);
-    if (!files.length) { msg.textContent = "That isn't a .CATPart, .CATProduct or .zip file."; return; }
-    msg.textContent = "Opening " + (files.length === 1 ? files[0].name : files.length + " files") + " in the viewer…";
-    window.CardisHandoff.put(files)
-      .then(() => { location.href = zone.dataset.viewer + "?from-home"; })
-      .catch(() => { msg.innerHTML = 'This browser could not pass the file along. <a href="' + zone.dataset.viewer + '">Open the viewer</a> and drop it there.'; });
-  };
-  document.getElementById("drop-pick").addEventListener("click", () => input.click());
-  input.addEventListener("change", () => send(input.files));
-  ["dragenter", "dragover"].forEach(t => document.addEventListener(t, e => { e.preventDefault(); zone.classList.add("over"); }));
-  ["dragleave", "dragend"].forEach(t => document.addEventListener(t, e => { if (!e.relatedTarget) zone.classList.remove("over"); }));
-  document.addEventListener("drop", e => { e.preventDefault(); zone.classList.remove("over"); if (e.dataTransfer) send(e.dataTransfer.files); });
-  // On phones a button to open the viewer stays at the bottom once the hero's own buttons scroll away.
-  const cta = document.getElementById("float-cta"), hero = document.querySelector(".portal-hero");
-  if (cta && hero && "IntersectionObserver" in window) {
-    cta.classList.add("away");
-    new IntersectionObserver(es => cta.classList.toggle("away", es[0].isIntersecting)).observe(hero);
-  }
-}
-</script>
-<script>
-{
-  // Floating bytes from the header every CATIA V5 file starts with (docs/format/header.md:
-  // the magic "V5_CFV2", ff x 8 and zeros) are pulled toward the corners of a turning solid.
-  const TOKENS = ["56", "35", "5F", "43", "46", "56", "32", "00", "FF", "FF", "00", "00"];
-  const c = document.getElementById("field"), g = c.getContext("2d"), btn = document.getElementById("pause");
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
-  let W = 0, H = 0, t = 0, mx = 0, my = 0, P = [], playing = !reduce.matches, visible = true, raf = 0;
-  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-  const V = [[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];
-  const E = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7],[0,2],[4,6],[1,6],[3,4]];
-  function size() {
-    const d = Math.min(devicePixelRatio || 1, 2);
-    W = c.clientWidth; H = c.clientHeight;
-    c.width = W * d; c.height = H * d; g.setTransform(d, 0, 0, d, 0, 0);
-    P = Array.from({ length: Math.round(W * H / 9000) }, (_, i) => ({ x: Math.random() * W, y: Math.random() * H, ch: TOKENS[i % TOKENS.length], k: Math.random() }));
-  }
-  function proj(v, a, b, s) {
-    const [x, y, z] = v;
-    const x1 = x * Math.cos(a) - z * Math.sin(a), z1 = x * Math.sin(a) + z * Math.cos(a);
-    const y1 = y * Math.cos(b) - z1 * Math.sin(b), z2 = y * Math.sin(b) + z1 * Math.cos(b);
-    const f = 4 / (4 + z2);
-    return [W / 2 + x1 * s * f, H / 2 + y1 * s * f];
-  }
-  function frame() {
-    const ink = css("--ink"), hot = css("--accent"), cool = css("--cool");
-    g.clearRect(0, 0, W, H);
-    const s = Math.min(W, H) * 0.22, a = t + mx * 0.6, b = 0.5 + my * 0.4;
-    const pts = V.map(v => proj(v, a, b, s));
-    g.font = "12px ui-monospace, Menlo, monospace";
-    P.forEach((p, i) => {
-      if (playing) {
-        const tgt = pts[i % 8], pull = (Math.sin(t * 2 + p.k * 6) + 1) / 2 * 0.012;
-        p.x += (tgt[0] - p.x) * pull + (p.k - 0.5) * 0.4;
-        p.y += (tgt[1] - p.y) * pull + 0.25;
-        if (p.y > H) { p.y = -10; p.x = Math.random() * W; }
-      }
-      const hotByte = i % 9 === 0;
-      g.globalAlpha = hotByte ? 0.55 : 0.16; g.fillStyle = hotByte ? hot : ink;
-      g.fillText(p.ch, p.x, p.y);
-    });
-    g.lineWidth = 1.6;
-    E.forEach(([i, j], k) => {
-      g.globalAlpha = k > 11 ? 0.45 : 0.9; g.strokeStyle = k > 11 ? cool : hot;
-      g.beginPath(); g.moveTo(...pts[i]); g.lineTo(...pts[j]); g.stroke();
-    });
-    g.globalAlpha = 1;
-  }
-  function loop() { t += 0.006; frame(); raf = playing && visible ? requestAnimationFrame(loop) : 0; }
-  function setPlaying(on) {
-    playing = on;
-    btn.textContent = on ? "Pause animation" : "Play animation";
-    btn.setAttribute("aria-pressed", String(!on));
-    if (on && visible && !raf) raf = requestAnimationFrame(loop);
-    if (!on) frame();
-  }
-  btn.addEventListener("click", () => setPlaying(!playing));
-  addEventListener("pointermove", e => { mx = e.clientX / innerWidth - 0.5; my = e.clientY / innerHeight - 0.5; if (!playing) frame(); });
-  new IntersectionObserver(es => { visible = es[0].isIntersecting; if (visible && playing && !raf) raf = requestAnimationFrame(loop); }).observe(c);
-  const ro = new ResizeObserver(() => { size(); frame(); });
-  ro.observe(c);
-  matchMedia("(prefers-color-scheme: light)").addEventListener("change", frame);
-  document.addEventListener("cardis-theme", frame);
-  // The demo video plays on its own only when motion is allowed and it is on screen; it has controls.
-  const demo = document.getElementById("demo");
-  if (demo && !reduce.matches) {
-    new IntersectionObserver(es => { if (es[0].isIntersecting) demo.play().catch(() => {}); else demo.pause(); }, { threshold: .4 }).observe(demo);
-  }
-  size();
-  setPlaying(playing);
-}
-</script>
+<script src="home.js"></script>
 </body>
 </html>

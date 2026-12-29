@@ -12,9 +12,9 @@ This test builds the corpus-free synthetic corpus (the same
 canonical assembly fixture), drives that bridge once per session, and
 asserts the Rust document is exactly the Python
 ``map_document_bytes(data).to_dict()`` document. The bridge is skipped —
-never silently passed — when the pinned Rust toolchain is not installed
-(CI's pytest job does not install Rust); locally and in
-``scripts/check.sh`` it runs.
+never silently passed — when the pinned Rust toolchain is not installed,
+unless ``BYTE_MAP_PARITY_REQUIRE=1`` is set (as in the CI ``port`` job),
+in which case an unavailable harness fails loudly via ``pytest.fail``.
 
 The bridge is a test-harness file exchange only: no fixture is committed,
 no generated artifact leaves the pytest temporary directory, and a bare
@@ -158,6 +158,10 @@ def samples() -> list[tuple[str, bytes]]:
     return _samples()
 
 
+def _require_parity() -> bool:
+    return os.environ.get("BYTE_MAP_PARITY_REQUIRE") == "1"
+
+
 @pytest.fixture(scope="module")
 def rust_documents(
     tmp_path_factory: pytest.TempPathFactory,
@@ -165,6 +169,10 @@ def rust_documents(
 ) -> dict[str, dict]:
     reason = _harness_unavailable()
     if reason is not None:
+        if _require_parity():
+            pytest.fail(
+                f"BYTE_MAP_PARITY_REQUIRE=1 but native Rust unavailable: {reason}"
+            )
         pytest.skip(reason)
     work = tmp_path_factory.mktemp("byte_map_parity")
     for name, data in samples:
