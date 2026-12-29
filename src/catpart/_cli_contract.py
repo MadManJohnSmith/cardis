@@ -1,0 +1,145 @@
+"""Shared CLI contract helpers for CARDIS console scripts and module CLIs.
+
+Centralizes:
+- standard :class:`argparse.ArgumentParser` construction with dynamic
+  ``cardis-*`` / ``catpart-*`` program names (:func:`catpart._prog.prog_name`)
+  and ``--version`` sourced from package metadata;
+- CATIA V5 input file validation (readability, 32-byte minimum header size,
+  and ``V5_CFV2`` container magic);
+- resolved same-path overwrite detection (matching ``output-is-input`` in
+  :mod:`catpart.rewrite`);
+- mode-aligned stderr error formatting (single JSON line in JSON modes,
+  ``{prog}: error: {detail}`` in plain-text modes).
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.metadata
+import json
+import os
+import sys
+import tomllib
+from pathlib import Path
+from typing import TextIO
+
+from catpart._prog import prog_name
+from catpart.header import HEADER_SIZE, HeaderInfo, parse_header
+
+CATIA_MAGIC = "V5_CFV2"
+
+ERROR_UNREADABLE = "unreadable-file"
+ERROR_TRUNCATED_HEADER = "truncated-header"
+ERROR_NOT_CATIA = "not-a-catia-container"
+ERROR_SAME_PATH = "output-is-input"
+
+_UNSET = object()
+
+
+class InputValidationError(ValueError):
+    """Classified input-file validation failure (unreadable, truncated, non-CATIA)."""
+
+    def __init__(self, error_class: str, detail: str) -> None:
+        super().__init__(detail)
+        self.error_class = error_class
+        self.detail = detail
+
+
+def package_version() -> str:
+    """Return the installed ``cardis`` version, falling back to ``pyproject.toml``."""
+    try:
+        return importlib.metadata.version("cardis")
+    except importlib.metadata.PackageNotFoundError:
+        pyproject = Path(__file__).resolve().parents[2] / "pyproject.toml"
+        try:
+            data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+            return str(data["project"]["version"])
+        except (OSError, KeyError, ValueError):
+            return "0.0.0+unknown"
+
+
+def build_parser(default_prog: str, *, description: str) -> argparse.ArgumentParser:
+    """Build a standard CARDIS CLI parser with dynamic ``prog`` and ``--version``."""
+    prog = prog_name(default_prog) if default_prog.startswith("catpart-") else default_prog
+    parser = argparse.ArgumentParser(prog=prog, description=description)
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {package_version()}",
+    )
+    return parser
+
+
+def validate_catia_file(path: Path | os.PathLike[str] | str) -> HeaderInfo:
+    """Validate that ``path`` is readable and starts with a 32-byte ``V5_CFV2`` header.
+
+    Raises :class:`InputValidationError` with ``error_class`` in
+    ``{"unreadable-file", "truncated-header", "not-a-catia-container"}``.
+    """
+    target = Path(path)
+    try:
+        with open(target, "rb") as fh:
+            head = fh.read(HEADER_SIZE)
+    except OSError as exc:
+        raise InputValidationError(ERROR_UNREADABLE, f"{target}: {exc}") from exc
+    if len(head) < HEADER_SIZE:
+        raise InputValidationError(
+            ERROR_TRUNCATED_HEADER,
+            f"not a CATIA V5 container: header needs {HEADER_SIZE} bytes, got {len(head)}",
+        )
+    info = parse_header(head)
+    if info.magic != CATIA_MAGIC:
+        raise InputValidationError(
+            ERROR_NOT_CATIA,
+            f"magic {info.magic!r} != {CATIA_MAGIC!r} (the CATIA V5 outer header)",
+        )
+    return info
+
+
+def is_same_path(
+    source: Path | os.PathLike[str] | str,
+    output: Path | os.PathLike[str] | str,
+) -> bool:
+    """Return True if ``output`` resolves to the existing ``source`` file."""
+    src = Path(source)
+    out = Path(output)
+    if not src.exists():
+        return False
+    try:
+        if out.exists() and os.path.samefile(src, out):
+            return True
+    except OSError:
+        pass
+    try:
+        return src.resolve() == out.resolve()
+    except OSError:
+        return False
+
+
+def emit_error(
+    prog: str,
+    detail: str,
+    *,
+    error_class: str | None = None,
+    json_mode: bool = False,
+    structure: str | None | object = _UNSET,
+    stream: TextIO | None = None,
+) -> None:
+    """Write a standardized error line to stderr (or ``stream``).
+
+    In ``json_mode``, emits one JSON line containing ``error_class`` and
+    ``detail`` (plus ``structure`` when provided, e.g. for ``cardis-rewrite``).
+    In plain-text mode, emits ``{prog}: error: {detail}``.
+    """
+    target = sys.stderr if stream is None else stream
+    if json_mode:
+        payload: dict[str, object] = {
+            "error_class": error_class or "error",
+        }
+        if structure is not _UNSET:
+            payload["structure"] = structure
+        payload["detail"] = detail
+        json.dump(payload, target)
+        target.write("\n")
+    else:
+        target.write(f"{prog}: error: {detail}\n")

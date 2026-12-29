@@ -431,7 +431,7 @@ class _Builder:
         if stem in docs:
             try:
                 rows = fa.resolve_owned_assembly(stem, docs)["instances"]
-            except Exception as exc:  # noqa: BLE001 - a malformed product must not stop the graph
+            except Exception as exc:  # a malformed product must not stop the graph
                 self._add_unresolved(
                     "walk-error", _node_id(NODE_PRODUCT, self.index.rel(path)),
                     stem, f"{type(exc).__name__}: {exc}"[:200],
@@ -457,7 +457,7 @@ class _Builder:
             }
         except MemoryError:
             raise
-        except Exception as exc:  # noqa: BLE001 - one broken part never aborts the assembly
+        except Exception as exc:  # one broken part never aborts the assembly
             result = {
                 "status": "unreadable",
                 "detail": f"{type(exc).__name__}: {exc}"[:300],
@@ -603,7 +603,7 @@ class _Builder:
             document = fa.read_product_structure(data)
             instances = document["instances"]
             warnings = document.get("warnings", [])
-        except Exception as exc:  # noqa: BLE001 - a malformed product stays a node
+        except Exception as exc:  # a malformed product stays a node
             instances = []
             warnings = [{
                 "class": "walk-error",
@@ -877,8 +877,9 @@ def build_assembly_graph(
             f"got {resolution!r}"
         )
     root = Path(product_path)
-    if not root.is_file():
-        raise FileNotFoundError(f"product file not found: {root}")
+    from catpart._cli_contract import validate_catia_file
+
+    validate_catia_file(root)
     index = _FileIndex(
         root.parent,
         max_stage=0 if resolution == "exact" else 4,

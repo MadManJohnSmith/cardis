@@ -55,6 +55,7 @@ TABLE_ID_CONTAINERS = 0x00030001
 
 FRAME_MARK = b"\xfe\x7c"
 FRAME_TAG_POOL = 0x02
+_POOL_HEADER = FRAME_MARK + bytes([FRAME_TAG_POOL])
 
 RECORD_129B_MAGIC_R20 = b"\xb5\x13\x27\x79"
 RECORD_129B_MAGIC_R20_ALT = b"\xb5\x03\x27\x79"
@@ -62,6 +63,13 @@ SEPARATOR_BYTE = 0x80
 
 #: 3-byte prefixes of the two 129-byte record magics (fast scan gate).
 _129B_PREFIXES = (RECORD_129B_MAGIC_R20[:3], RECORD_129B_MAGIC_R20_ALT[:3])
+_129B_HEADER_RE = re.compile(
+    b"(?:"
+    + b"|".join(re.escape(prefix) for prefix in _129B_PREFIXES)
+    + b").{5}"
+    + re.escape(bytes([SEPARATOR_BYTE])),
+    re.DOTALL,
+)
 #: Historical placement-count gate: ``abs(|[d3..d6]|^2 - 1) <= 1e-9``.
 #:
 #: The 129-byte layer is a connector/constraint layer, not a placement layer
@@ -821,7 +829,14 @@ def is_class_token(t: str) -> bool:
 def is_constraint_name(name: str) -> bool:
     """Check if name represents an assembly constraint rather than a part instance."""
     prefix = name.split(".")[0].strip().lower()
-    return any(prefix.startswith(cst) for cst in CONSTRAINT_PREFIXES)
+    for cst in CONSTRAINT_PREFIXES:
+        if prefix == cst:
+            return True
+        if prefix.startswith(cst):
+            trimmed = prefix[len(cst) :].lstrip(" -_")
+            if trimmed and trimmed.isascii() and trimmed.isdigit():
+                return True
+    return False
 
 
 def walk_chain(data: bytes, start: int, end: int) -> list[tuple[str, bytes]]:
@@ -847,37 +862,69 @@ def walk_chain(data: bytes, start: int, end: int) -> list[tuple[str, bytes]]:
     return items
 
 
-def scan_structure_pool(data: bytes) -> tuple[int, int, list[str]] | None:
-    """Scan and decode the framed structure pool if present."""
-    candidates = []
+def _scan_structure_pool_candidate(
+    data: bytes,
+) -> tuple[int, int, int, int, int, list[str]] | None:
+    """Scan framed structure pools and return the best candidate with offsets.
+
+    Returns ``(tok_count, item_count, header_offset, payload_start,
+    payload_end, texts)`` for the winning candidate, or ``None`` if no valid
+    pool is present.
+    """
+    size = len(data)
+    limit = size - 7
+    if limit <= 0:
+        return None
+    # Match only header offsets pos < size - 7 (i.e. pos + 3 <= size - 5).
+    search_end = limit + 2
+    candidates: list[tuple[int, int, int, int, int, list[str]]] = []
     i = 0
-    while i < len(data) - 7:
-        if data[i : i + 2] == FRAME_MARK and data[i + 2] == FRAME_TAG_POOL:
-            ln = struct.unpack_from("<I", data, i + 3)[0]
-            for tb in (0, 1, 2):
-                payload_start = i + 7 + tb
-                payload_end = i + 1 + ln
-                if (
-                    int(ln) == 6 + tb + (payload_end - payload_start)
-                    and payload_end <= len(data)
-                ):
-                    chain = walk_chain(data, payload_start, payload_end)
-                    if chain:
-                        texts = [
-                            payload.decode("utf-8", "replace")
-                            for _, payload in chain
-                        ]
-                        tok_count = sum(1 for t in texts if t in POOL_TOKENS)
-                        if tok_count >= 2:
-                            candidates.append((tok_count, len(texts), texts))
-            i += 6
-        i += 1
+    while i < limit:
+        pos = data.find(_POOL_HEADER, i, search_end)
+        if pos < 0:
+            break
+        ln = struct.unpack_from("<I", data, pos + 3)[0]
+        for tb in (0, 1, 2):
+            payload_start = pos + 7 + tb
+            payload_end = pos + 1 + ln
+            if (
+                int(ln) == 6 + tb + (payload_end - payload_start)
+                and payload_end <= size
+            ):
+                chain = walk_chain(data, payload_start, payload_end)
+                if chain:
+                    texts = [
+                        payload.decode("utf-8", "replace")
+                        for _, payload in chain
+                    ]
+                    tok_count = sum(1 for t in texts if t in POOL_TOKENS)
+                    if tok_count >= 2:
+                        candidates.append(
+                            (
+                                tok_count,
+                                len(texts),
+                                pos,
+                                payload_start,
+                                payload_end,
+                                texts,
+                            )
+                        )
+        i = pos + 7
 
     if not candidates:
         return None
     # Pick candidate with max vocabulary tokens, then max items
     candidates.sort(key=lambda c: (c[0], c[1]), reverse=True)
     return candidates[0]
+
+
+def scan_structure_pool(data: bytes) -> tuple[int, int, list[str]] | None:
+    """Scan and decode the framed structure pool if present."""
+    best = _scan_structure_pool_candidate(data)
+    if best is None:
+        return None
+    tok_count, item_count, _start, _payload_start, _payload_end, texts = best
+    return (tok_count, item_count, texts)
 
 
 def r15_reference_count(data: bytes) -> int:
@@ -951,31 +998,34 @@ def parse_129b_transform_records(data: bytes) -> list[dict[str, Any]]:
     frame (577/577), so the fallback never fires there.
     """
     records: list[dict[str, Any]] = []
-    i = 0
     limit = len(data) - 129
+    if limit < 0:
+        return records
+    # Match only header offsets pos <= limit (9-byte header ends at pos + 9 <= limit + 9).
+    search_end = limit + 9
+    i = 0
     while i <= limit:
-        if (
-            (data[i : i + 2] == b"\xb5\x13" or data[i : i + 2] == b"\xb5\x03")
-            and data[i + 2] == 0x27
-            and data[i + 8] == SEPARATOR_BYTE
-        ):
-            raw = data[i : i + 129]
-            doubles = struct.unpack_from("<15d", raw, 9)
-            if all(math.isfinite(value) for value in doubles):
-                legacy = _legacy_129b_quaternion(doubles)
-                if legacy is not None:
-                    frame = _decode_129b_frame(raw)
-                    records.append({
-                        "object_id": struct.unpack_from("<I", raw, 4)[0],
-                        "translation": list(doubles[0:3]),
-                        "quaternion": (
-                            list(frame.quaternion) if frame is not None else legacy
-                        ),
-                        "offset": i,
-                    })
-                    i += 129
-                    continue
-        i += 1
+        match = _129B_HEADER_RE.search(data, i, search_end)
+        if match is None:
+            break
+        pos = match.start()
+        raw = data[pos : pos + 129]
+        doubles = struct.unpack_from("<15d", raw, 9)
+        if all(math.isfinite(value) for value in doubles):
+            legacy = _legacy_129b_quaternion(doubles)
+            if legacy is not None:
+                frame = _decode_129b_frame(raw)
+                records.append({
+                    "object_id": struct.unpack_from("<I", raw, 4)[0],
+                    "translation": list(doubles[0:3]),
+                    "quaternion": (
+                        list(frame.quaternion) if frame is not None else legacy
+                    ),
+                    "offset": pos,
+                })
+                i = pos + 129
+                continue
+        i = pos + 1
     return records
 
 
@@ -994,21 +1044,27 @@ def parse_129b_frame_records(data: bytes) -> list[dict[str, Any]]:
     binding still uses :func:`parse_129b_transform_records`.
     """
     records: list[dict[str, Any]] = []
-    i = 0
     limit = len(data) - 129
+    if limit < 0:
+        return records
+    search_end = limit + 9
+    i = 0
     while i <= limit:
-        if data[i : i + 3] in _129B_PREFIXES and data[i + 8] == SEPARATOR_BYTE:
-            frame = _decode_129b_frame(data[i : i + 129])
-            if frame is not None:
-                records.append({
-                    "object_id": frame.tag_id,
-                    "translation": list(frame.translation),
-                    "quaternion": list(frame.quaternion),
-                    "offset": i,
-                })
-                i += 129
-                continue
-        i += 1
+        match = _129B_HEADER_RE.search(data, i, search_end)
+        if match is None:
+            break
+        pos = match.start()
+        frame = _decode_129b_frame(data[pos : pos + 129])
+        if frame is not None:
+            records.append({
+                "object_id": frame.tag_id,
+                "translation": list(frame.translation),
+                "quaternion": list(frame.quaternion),
+                "offset": pos,
+            })
+            i = pos + 129
+            continue
+        i = pos + 1
     return records
 
 
@@ -1198,7 +1254,7 @@ def _name_table_placement(
     ]
     clause3 = [rec for rec in records if rec["kind"] == "identity"]
     if refused or clause3:
-        if len(refused) + len(clause3) == n_records:
+        if shared_bodies is not None and len(refused) + len(clause3) == n_records:
             if (
                 n_own is not None
                 and not clause3
@@ -1628,10 +1684,15 @@ def _bind_position_layer(
     )
     explicit = [r for r in records if r["kind"] == "explicit"]
 
-    if last_is_root_ref:
+    exclude_last_root_ref = False
+    if len(explicit) == n_positioned and len(records) == n_positioned:
+        chosen = explicit
+        root_ref_detail = None
+    elif last_is_root_ref:
         n_bind = n_positioned - 1
         if n_bind == 0 or len(explicit) < n_bind:
             return None
+        exclude_last_root_ref = True
         chosen = explicit[:n_bind]
         if len(explicit) > n_bind:
             t = explicit[n_bind]["translation"]
@@ -1660,7 +1721,7 @@ def _bind_position_layer(
             inst["object_tag"] = None
             inst["classification_detail"] = "instance lacks _Position attribute (identity at origin)"
             continue
-        if last_is_root_ref and index == last_index:
+        if exclude_last_root_ref and index == last_index:
             inst["placement_status"] = "undecodable"
             inst["transform"] = None
             inst["object_tag"] = None
