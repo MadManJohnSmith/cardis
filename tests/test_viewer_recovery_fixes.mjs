@@ -481,7 +481,7 @@ test("site/viewer/i18n.js translates zip-limit-exceeded and handoff notices to S
     return { nodeType: 3, nodeValue: text, nextSibling: null };
   }
   function makeElem(tag, child) {
-    return { nodeType: 1, tagName: tag.toUpperCase(), firstChild: child, nextSibling: null };
+    return { nodeType: 1, tagName: tag.toUpperCase(), firstChild: child, nextSibling: null, getAttribute: () => null };
   }
 
   const zipNext = makeTextNode(
