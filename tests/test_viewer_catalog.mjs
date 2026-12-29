@@ -16,6 +16,8 @@ import {
   STATUS_UNRESOLVED,
 } from "../site/viewer/catalog.js";
 import {
+  DEFAULT_ZIP_LIMITS,
+  ZipLimitError,
   isZipSignature,
   isZipFile,
   decompressDeflateRaw,
@@ -737,6 +739,294 @@ test("#1300: drag and drop keeps every item although the browser empties the lis
   items.length = 0; // what a browser does when the drop handler returns
   const got = await pending;
   assert.deepEqual(got.map((e) => e.name), ["a.CATPart", "b.CATPart", "c.CATPart"]);
+});
+
+/* -------------------------------------------------------------------------- */
+/* Helpers for ZIP Budget & Security Regression Tests                         */
+/* -------------------------------------------------------------------------- */
+function createOverlappingZip(entryCount, payloadBytes) {
+  const compressed = zlib.deflateRawSync(payloadBytes);
+  const localName = Buffer.from("shared.CATPart", "utf-8");
+
+  // Single local file header + compressed payload at offset 0
+  const locHdr = Buffer.alloc(30 + localName.length);
+  locHdr.writeUInt32LE(0x04034b50, 0);
+  locHdr.writeUInt16LE(20, 4);
+  locHdr.writeUInt16LE(0, 6);
+  locHdr.writeUInt16LE(8, 8); // DEFLATE
+  locHdr.writeUInt32LE(compressed.length, 18);
+  locHdr.writeUInt32LE(payloadBytes.length, 22);
+  locHdr.writeUInt16LE(localName.length, 26);
+  locHdr.writeUInt16LE(0, 28);
+  localName.copy(locHdr, 30);
+
+  const cdHeaders = [];
+  for (let i = 0; i < entryCount; i++) {
+    const nameBuf = Buffer.from(`overlap_${i}.CATPart`, "utf-8");
+    const cdHdr = Buffer.alloc(46 + nameBuf.length);
+    cdHdr.writeUInt32LE(0x02014b50, 0);
+    cdHdr.writeUInt16LE(20, 4);
+    cdHdr.writeUInt16LE(20, 6);
+    cdHdr.writeUInt16LE(0, 8);
+    cdHdr.writeUInt16LE(8, 10);
+    cdHdr.writeUInt32LE(compressed.length, 20);
+    cdHdr.writeUInt32LE(payloadBytes.length, 24);
+    cdHdr.writeUInt16LE(nameBuf.length, 28);
+    cdHdr.writeUInt32LE(0, 42); // All CDFH entries point to localHeaderOffset 0
+    nameBuf.copy(cdHdr, 46);
+    cdHeaders.push(cdHdr);
+  }
+
+  const cdOffset = locHdr.length + compressed.length;
+  const cdBuf = Buffer.concat(cdHeaders);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entryCount, 8);
+  eocd.writeUInt16LE(entryCount, 10);
+  eocd.writeUInt32LE(cdBuf.length, 12);
+  eocd.writeUInt32LE(cdOffset, 16);
+
+  return Buffer.concat([locHdr, compressed, cdBuf, eocd]);
+}
+
+function forgeUncompressedSize(zipBuf, forgedSize) {
+  const copy = Buffer.from(zipBuf);
+  // Patch local header uncompressedSize (offset 22) and first CDFH uncompressedSize
+  copy.writeUInt32LE(forgedSize, 22);
+  const cdPos = copy.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  assert.ok(cdPos > 0, "Expected CDFH signature in synthetic ZIP");
+  copy.writeUInt32LE(forgedSize, cdPos + 24);
+  return copy;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Test 16: decompressDeflateRaw streaming maxBytes & Node fallback           */
+/* -------------------------------------------------------------------------- */
+test("decompressDeflateRaw enforces maxBytes via DecompressionStream and zlib fallback", async () => {
+  const payload = Buffer.alloc(256 * 1024, 0x41); // 256 KiB
+  const compressed = new Uint8Array(zlib.deflateRawSync(payload));
+
+  // Succeeds when within limit
+  const ok = await decompressDeflateRaw(compressed, { maxBytes: payload.length });
+  assert.equal(ok.byteLength, payload.length);
+
+  // Rejects via DecompressionStream when output exceeds maxBytes
+  await assert.rejects(
+    async () => decompressDeflateRaw(compressed, { maxBytes: 1024 }),
+    (err) => err instanceof ZipLimitError && err.code === "MAX_BYTES_EXCEEDED"
+  );
+
+  // Rejects when maxBytes === 0 for non-empty decompressed output
+  await assert.rejects(
+    async () => decompressDeflateRaw(compressed, { maxBytes: 0 }),
+    (err) => err instanceof ZipLimitError && err.code === "MAX_BYTES_EXCEEDED"
+  );
+
+  // Test Node.js zlib.inflateRaw fallback path
+  const savedDS = globalThis.DecompressionStream;
+  try {
+    globalThis.DecompressionStream = undefined;
+
+    const okFallback = await decompressDeflateRaw(compressed, { maxBytes: payload.length });
+    assert.equal(okFallback.byteLength, payload.length);
+
+    await assert.rejects(
+      async () => decompressDeflateRaw(compressed, { maxBytes: 1024 }),
+      (err) => err instanceof ZipLimitError && err.code === "MAX_BYTES_EXCEEDED"
+    );
+
+    await assert.rejects(
+      async () => decompressDeflateRaw(compressed, { maxBytes: 0 }),
+      (err) => err instanceof ZipLimitError && err.code === "MAX_BYTES_EXCEEDED"
+    );
+  } finally {
+    globalThis.DecompressionStream = savedDS;
+  }
+});
+
+/* -------------------------------------------------------------------------- */
+/* Test 17: High-ratio deflate archive rejection (16 KiB -> 16 MiB)           */
+/* -------------------------------------------------------------------------- */
+test("unpackZip and ingestFiles reject high-ratio deflate bombs (16 KiB -> 16 MiB)", async () => {
+  const sixteenMiB = Buffer.alloc(16 * 1024 * 1024, 0);
+  const highRatioZip = createSyntheticZip([
+    { path: "bomb.CATPart", content: sixteenMiB, method: 8 },
+  ]);
+
+  assert.ok(highRatioZip.length < 32 * 1024, "Synthetic high-ratio ZIP should be ~16 KiB");
+
+  await assert.rejects(
+    async () => unpackZip(new Uint8Array(highRatioZip)),
+    (err) => err instanceof ZipLimitError && err.code === "MAX_COMPRESSION_RATIO"
+  );
+
+  await assert.rejects(
+    async () => ingestFiles([{ name: "high_ratio.zip", bytes: new Uint8Array(highRatioZip) }]),
+    (err) =>
+      err instanceof ZipLimitError &&
+      err.code === "MAX_COMPRESSION_RATIO" &&
+      err.error_class === "zip-limit-exceeded"
+  );
+
+  // Even when header uncompressedSize is forged to 64 bytes, streaming cap rejects it
+  const forgedZip = forgeUncompressedSize(highRatioZip, 64);
+  await assert.rejects(
+    async () => unpackZip(new Uint8Array(forgedZip)),
+    (err) => err instanceof ZipLimitError && err.code === "MAX_COMPRESSION_RATIO"
+  );
+});
+
+/* -------------------------------------------------------------------------- */
+/* Test 18: Overlapping Central Directory headers rejection                   */
+/* -------------------------------------------------------------------------- */
+test("unpackZip and ingestFiles reject overlapping Central Directory headers", async () => {
+  const oneMiB = Buffer.alloc(1 * 1024 * 1024, 0x42);
+  const overlapZip = createOverlappingZip(32, oneMiB);
+
+  await assert.rejects(
+    async () => unpackZip(new Uint8Array(overlapZip)),
+    (err) => err instanceof ZipLimitError && err.code === "OVERLAPPING_ENTRIES"
+  );
+
+  await assert.rejects(
+    async () => ingestFiles([{ name: "overlap.zip", bytes: new Uint8Array(overlapZip) }]),
+    (err) => err instanceof ZipLimitError && err.code === "OVERLAPPING_ENTRIES"
+  );
+});
+
+/* -------------------------------------------------------------------------- */
+/* Test 19: Entry count, per-entry size, and cumulative byte budgets          */
+/* -------------------------------------------------------------------------- */
+test("unpackZip enforces maxEntries, maxEntryBytes, and maxTotalBytes budgets", async () => {
+  // Excessive entry count
+  const manyEntries = Array.from({ length: 12 }, (_, idx) => ({
+    path: `parts/p${idx}.CATPart`,
+    content: "ok",
+    method: 0,
+  }));
+  const manyZip = createSyntheticZip(manyEntries);
+
+  await assert.rejects(
+    async () => unpackZip(new Uint8Array(manyZip), { maxEntries: 10 }),
+    (err) => err instanceof ZipLimitError && err.code === "MAX_ENTRIES"
+  );
+
+  // Per-entry size cap (STORED and DEFLATE)
+  const storedZip = createSyntheticZip([
+    { path: "big_stored.CATPart", content: Buffer.alloc(2048, 0x55), method: 0 },
+  ]);
+  await assert.rejects(
+    async () => unpackZip(new Uint8Array(storedZip), { maxEntryBytes: 1024 }),
+    (err) => err instanceof ZipLimitError && err.code === "MAX_ENTRY_BYTES"
+  );
+
+  const deflatedZip = createSyntheticZip([
+    { path: "big_deflated.CATPart", content: Buffer.alloc(4096, 0x55), method: 8 },
+  ]);
+  const forgedDeflated = forgeUncompressedSize(deflatedZip, 10);
+  await assert.rejects(
+    async () => unpackZip(new Uint8Array(forgedDeflated), { maxEntryBytes: 1024 }),
+    (err) => err instanceof ZipLimitError && err.code === "MAX_ENTRY_BYTES"
+  );
+
+  // Cumulative total byte budget across multiple entries
+  const multiZip = createSyntheticZip([
+    { path: "a.CATPart", content: Buffer.alloc(1024, 0x31), method: 0 },
+    { path: "b.CATPart", content: Buffer.alloc(1024, 0x32), method: 0 },
+    { path: "c.CATPart", content: Buffer.alloc(1024, 0x33), method: 0 },
+  ]);
+  await assert.rejects(
+    async () => unpackZip(new Uint8Array(multiZip), { maxTotalBytes: 2500 }),
+    (err) => err instanceof ZipLimitError && err.code === "MAX_TOTAL_BYTES"
+  );
+
+  // Small high-ratio valid file below minRatioCheckBytes (1 MiB) is allowed
+  const smallSparseZip = createSyntheticZip([
+    { path: "sparse_meta.CATPart", content: Buffer.alloc(200 * 1024, 0), method: 8 },
+  ]);
+  const extracted = await unpackZip(new Uint8Array(smallSparseZip));
+  assert.equal(extracted.length, 1);
+  assert.equal(extracted[0].bytes.byteLength, 200 * 1024);
+  assert.equal(DEFAULT_ZIP_LIMITS.minRatioCheckBytes, 1024 * 1024);
+});
+
+/* -------------------------------------------------------------------------- */
+/* Test 20: Shared budget & limit propagation across nested ZIPs              */
+/* -------------------------------------------------------------------------- */
+test("ingestFiles shares budget across nested ZIPs and propagates limit errors", async () => {
+  // 1. Nested high-ratio deflate bomb must reject instead of being swallowed
+  const sixteenMiB = Buffer.alloc(16 * 1024 * 1024, 0);
+  const innerBombZip = createSyntheticZip([
+    { path: "inner_bomb.CATPart", content: sixteenMiB, method: 8 },
+  ]);
+  const nestedOuterZip = createSyntheticZip([
+    { path: "inner.zip", content: innerBombZip, method: 0 },
+  ]);
+
+  await assert.rejects(
+    async () => ingestFiles([{ name: "nested.zip", bytes: new Uint8Array(nestedOuterZip) }]),
+    (err) => err instanceof ZipLimitError && err.code === "MAX_COMPRESSION_RATIO"
+  );
+
+  // 2. Shared cumulative byte budget across outer + inner ZIP
+  const innerNormalZip = createSyntheticZip([
+    { path: "nested/p2.CATPart", content: Buffer.alloc(4096, 0x62), method: 0 },
+  ]);
+  const outerSharedZip = createSyntheticZip([
+    { path: "root.CATProduct", content: Buffer.alloc(4096, 0x61), method: 0 },
+    { path: "inner.zip", content: innerNormalZip, method: 0 },
+  ]);
+
+  await assert.rejects(
+    async () =>
+      ingestFiles([{ name: "shared.zip", bytes: new Uint8Array(outerSharedZip) }], {
+        maxTotalBytes: 9000,
+      }),
+    (err) => err instanceof ZipLimitError && err.code === "MAX_TOTAL_BYTES"
+  );
+
+  // 3. Shared entry budget across outer + inner ZIP (2 outer + 1 inner = 3 > 2)
+  await assert.rejects(
+    async () =>
+      ingestFiles([{ name: "shared_entries.zip", bytes: new Uint8Array(outerSharedZip) }], {
+        maxEntries: 2,
+      }),
+    (err) => err instanceof ZipLimitError && err.code === "MAX_ENTRIES"
+  );
+
+  // 4. Deeply nested ZIP (depth 2 > maxNestingDepth 1) rejected
+  const level2Zip = createSyntheticZip([
+    { path: "deep.CATPart", content: "deep_part", method: 8 },
+  ]);
+  const level1Zip = createSyntheticZip([
+    { path: "level2.zip", content: level2Zip, method: 0 },
+  ]);
+  const level0Zip = createSyntheticZip([
+    { path: "level1.zip", content: level1Zip, method: 0 },
+  ]);
+
+  await assert.rejects(
+    async () => ingestFiles([{ name: "deep.zip", bytes: new Uint8Array(level0Zip) }]),
+    (err) => err instanceof ZipLimitError && err.code === "MAX_NESTING_DEPTH"
+  );
+
+  // 5. Legitimate 1-level nested .CATProduct/.CATPart bundle unpacks cleanly
+  const legitInner = createSyntheticZip([
+    { path: "parts/p1.CATPart", content: "part1_bytes", method: 8 },
+    { path: "parts/p2.CATPart", content: "part2_bytes", method: 8 },
+  ]);
+  const legitOuter = createSyntheticZip([
+    { path: "Root.CATProduct", content: "root_product_bytes", method: 8 },
+    { path: "parts_bundle.zip", content: legitInner, method: 0 },
+    { path: "not_really_a_zip.zip", content: "plain text masquerading as zip", method: 0 },
+  ]);
+
+  const res = await ingestFiles([{ name: "legit.zip", bytes: new Uint8Array(legitOuter) }]);
+  assert.equal(res.hasRootProduct, true);
+  assert.equal(res.rootProduct?.name, "Root.CATProduct");
+  assert.equal(res.partsCount, 2);
+  assert.ok(res.catalog.resolvePart("p1"));
+  assert.ok(res.catalog.resolvePart("p2"));
 });
 
 async function run() {

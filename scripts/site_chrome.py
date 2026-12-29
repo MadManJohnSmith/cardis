@@ -280,7 +280,7 @@ def nav_block(path: str) -> str:
 def footer_block(path: str) -> str:
     t = TEXT[PAGES[path][0]]
     cols = "".join(
-        f"<div><h4>{title}</h4><ul>"
+        f'<div><p class="foot-head">{title}</p><ul>'
         + "".join(f'<li><a href="{html.escape(_href(path, target))}">{label}</a></li>' for label, target in items)
         + "</ul></div>"
         for title, items in t["cols"]
@@ -313,10 +313,15 @@ def render(path: str, text: str) -> str:
     text = re.sub(r"<title>.*?</title>", lambda _: f"<title>{html.escape(title, quote=False)}</title>", text, count=1)
     text = re.sub(r'<meta name="description" content="[^"]*">',
                   lambda _: f'<meta name="description" content="{html.escape(desc)}">', text, count=1)
-    text = text.replace('<div class="page"><div class="wrap">', '<div class="page"><div class="wrap" id="main">', 1)
+    text = re.sub(
+        r'<div class="page"><div class="wrap"(?: id="main")?>',
+        '<div class="page"><main class="wrap" id="main" tabindex="-1">',
+        text,
+        count=1,
+    )
     text = _put(text, "head", head_block(path), re.compile(r'<link rel="stylesheet" href="[./]*style\.css">'), "before")
     text = _put(text, "nav", nav_block(path), re.compile(r"<body>"), "after")
-    text = _put(text, "footer", footer_block(path), re.compile(r"</div></div>\s*<script"), "before")
+    text = _put(text, "footer", footer_block(path), re.compile(r"</div>\s*<script"), "before")
     return text
 
 

@@ -71,3 +71,15 @@ def test_top_nav_groups_research_and_includes_mobile_drawer() -> None:
     for label in ("Resultados", "STEP exacto", "Evidencia", "Progreso"):
         assert f">{label}</a>" in es_home
 
+
+def test_every_page_has_static_main_landmark_and_top_level_footer() -> None:
+    chrome = _module()
+    for path in chrome.PAGES:
+        text = (chrome.SITE / path).read_text(encoding="utf-8")
+        assert text.count('<main class="wrap" id="main" tabindex="-1">') == 1, path
+        assert text.count("</main>") == 1, path
+        assert text.index("</main>") < text.index("<!-- chrome:footer -->"), path
+        footer = re.search(r"<footer>.*?</footer>", text, re.S)
+        assert footer is not None, path
+        assert '<p class="foot-head">' in footer.group(0), path
+        assert "<h4" not in footer.group(0), path

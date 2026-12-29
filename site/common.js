@@ -6,12 +6,95 @@
   var es = document.documentElement.lang === "es";
   var words = es ? { copy: "Copiar", done: "Copiado", fail: "No se pudo copiar" }
                  : { copy: "Copy", done: "Copied", fail: "Copy failed" };
+
+  // Persistent visually-hidden live regions (WCAG 2.2 SC 4.1.3 / ARIA22 & ARIA19).
+  // Mounted once on load and never toggled with hidden/display:none so assistive
+  // technologies reliably announce updates.
+  var regions = { polite: null, assertive: null };
+  var pendingFrames = { polite: 0, assertive: 0 };
+
+  function ensureLiveRegion(kind) {
+    if (regions[kind] && regions[kind].parentNode) return regions[kind];
+    var id = kind === "assertive" ? "cardis-alert-live" : "cardis-status-live";
+    var el = document.getElementById(id);
+    if (!el) {
+      el = document.createElement("div");
+      el.id = id;
+      el.className = "sr";
+      if (kind === "assertive") {
+        el.setAttribute("role", "alert");
+        el.setAttribute("aria-live", "assertive");
+      } else {
+        el.setAttribute("role", "status");
+        el.setAttribute("aria-live", "polite");
+      }
+      el.setAttribute("aria-atomic", "true");
+      if (document.body) document.body.appendChild(el);
+    }
+    regions[kind] = el;
+    return el;
+  }
+
+  function mountLiveRegions() {
+    if (!document.body) return;
+    ensureLiveRegion("polite");
+    ensureLiveRegion("assertive");
+  }
+
+  if (document.body) {
+    mountLiveRegions();
+  } else {
+    document.addEventListener("DOMContentLoaded", mountLiveRegions, { once: true });
+  }
+
+  function scheduleWrite(fn) {
+    if (typeof requestAnimationFrame === "function") return { raf: true, id: requestAnimationFrame(fn) };
+    return { raf: false, id: setTimeout(fn, 0) };
+  }
+
+  function cancelWrite(handle) {
+    if (!handle) return;
+    if (handle.raf && typeof cancelAnimationFrame === "function") cancelAnimationFrame(handle.id);
+    else clearTimeout(handle.id);
+  }
+
+  function announceStatus(message, options) {
+    var opts = options || {};
+    var assertive = !!(opts.assertive || opts.politeness === "assertive" || opts.role === "alert");
+    var kind = assertive ? "assertive" : "polite";
+    var el = ensureLiveRegion(kind);
+    if (!el) return;
+    if (pendingFrames[kind]) {
+      cancelWrite(pendingFrames[kind]);
+      pendingFrames[kind] = 0;
+    }
+    el.textContent = "";
+    var text = message == null ? "" : String(message).trim();
+    if (!text) return;
+    pendingFrames[kind] = scheduleWrite(function () {
+      pendingFrames[kind] = 0;
+      el.textContent = text;
+    });
+  }
+
+  window.CARDIS = window.CARDIS || {};
+  window.CARDIS.announceStatus = announceStatus;
+
   document.addEventListener("click", function (e) {
     var b = e.target.closest ? e.target.closest(".copy") : null;
     if (!b) return;
     var pre = b.parentNode.querySelector("pre");
     var text = Array.prototype.map.call(pre.querySelectorAll(".cmd"), function (n) { return n.textContent; }).join("\n") || pre.textContent;
-    var done = function (ok) { b.textContent = ok ? words.done : words.fail; setTimeout(function () { b.textContent = words.copy; }, 1600); };
+    var done = function (ok) {
+      var msg = ok ? words.done : words.fail;
+      b.textContent = msg;
+      announceStatus(msg);
+      if (b._copyTimer) clearTimeout(b._copyTimer);
+      b._copyTimer = setTimeout(function () {
+        b._copyTimer = 0;
+        b.textContent = words.copy;
+      }, 1600);
+    };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
     else done(false);
   });
@@ -104,7 +187,7 @@
   if (here && !/\/viewer\.html/.test(location.pathname)) {
     var root = new URL("./", here);
     var VIEWER_FILES = ["viewer.js", "three.module.min.js", "pkg/port.js", "pkg/port_bg.wasm", "assembly_ui.js",
-      "assembly_scene.js", "cadviews.js", "catalog.js", "gate.js", "ingest.js", "submarine.js", "viewer.css", "i18n.js"];
+      "assembly_scene.js", "cadviews.js", "catalog.js", "display_snapshot.js", "gate.js", "ingest.js", "submarine.js", "viewer.css", "i18n.js"];
     var warmed = false;
     var warm = function () {
       if (warmed) return;
@@ -125,5 +208,109 @@
         if (a) warm();
       }, { capture: true, passive: true });
     });
+  }
+  // Responsive disclosure sections (roadmap & site map on home pages):
+  // open by default on desktop and without JS, collapsed initially on narrow
+  // viewports (<= 720px) so mobile scroll stays short without hiding content.
+  var disclosures = document.querySelectorAll("details.sm-disclosure");
+  if (disclosures.length && window.matchMedia) {
+    var narrowMq = window.matchMedia("(max-width: 720px)");
+    var syncDisclosures = function () {
+      disclosures.forEach(function (d) { d.open = !narrowMq.matches; });
+    };
+    syncDisclosures();
+    if (narrowMq.addEventListener) narrowMq.addEventListener("change", syncDisclosures);
+  }
+
+  // Keyboard-focusable scroll regions (WCAG 2.2 SC 2.1.1):
+  // Monitor code blocks and scrollable table containers with ResizeObserver
+  // and MutationObserver. When content overflows in either axis, add
+  // tabindex="0", role="region", and a localized aria-label; remove them
+  // when content fits so non-overflowing containers do not add extra Tab stops.
+  var SCROLL_SEL = "pre, .table-wrap, .ev-table-wrap, .md table, .md pre.md-code";
+  var scrollLabels = es
+    ? { table: "Tabla desplazable", code: "Bloque de código desplazable" }
+    : { table: "Scrollable table", code: "Scrollable code block" };
+  var observedScroll = typeof WeakSet === "function" ? new WeakSet() : null;
+
+  var isTableScroll = function (el) {
+    return el.tagName === "TABLE" ||
+      (el.classList && (el.classList.contains("table-wrap") || el.classList.contains("ev-table-wrap")));
+  };
+
+  var syncScrollRegion = function (el) {
+    if (!el || el.nodeType !== 1) return;
+    var overflows = el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight;
+    if (overflows) {
+      if (el.getAttribute("tabindex") !== "0") el.setAttribute("tabindex", "0");
+      if (!el.getAttribute("role")) {
+        el.setAttribute("role", "region");
+        el.setAttribute("data-scroll-role", "1");
+      }
+      if (!el.getAttribute("aria-label") || el.getAttribute("data-scroll-label") === "1") {
+        el.setAttribute("aria-label", isTableScroll(el) ? scrollLabels.table : scrollLabels.code);
+        el.setAttribute("data-scroll-label", "1");
+      }
+    } else {
+      if (el.getAttribute("tabindex") === "0") el.removeAttribute("tabindex");
+      if (el.getAttribute("data-scroll-role") === "1") {
+        el.removeAttribute("role");
+        el.removeAttribute("data-scroll-role");
+      }
+      if (el.getAttribute("data-scroll-label") === "1") {
+        el.removeAttribute("aria-label");
+        el.removeAttribute("data-scroll-label");
+      }
+    }
+  };
+
+  var scrollRO = typeof ResizeObserver === "function"
+    ? new ResizeObserver(function (entries) {
+        entries.forEach(function (entry) { syncScrollRegion(entry.target); });
+      })
+    : null;
+
+  var registerScrollEl = function (el) {
+    if (!el || el.nodeType !== 1) return;
+    if (scrollRO && (!observedScroll || !observedScroll.has(el))) {
+      if (observedScroll) observedScroll.add(el);
+      scrollRO.observe(el);
+    }
+    syncScrollRegion(el);
+  };
+
+  var syncAllScrollRegions = function () {
+    document.querySelectorAll(SCROLL_SEL).forEach(registerScrollEl);
+  };
+
+  var pendingSync = false;
+  var scheduleScrollSync = function () {
+    if (pendingSync) return;
+    pendingSync = true;
+    var run = function () {
+      pendingSync = false;
+      syncAllScrollRegions();
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+    else setTimeout(run, 0);
+  };
+
+  syncAllScrollRegions();
+  window.addEventListener("load", syncAllScrollRegions);
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(syncAllScrollRegions);
+  }
+  if (typeof MutationObserver === "function" && document.body) {
+    new MutationObserver(function (mutations) {
+      var relevant = false;
+      for (var i = 0; i < mutations.length; i++) {
+        var m = mutations[i];
+        if (m.type === "characterData" || (m.addedNodes && m.addedNodes.length) || (m.removedNodes && m.removedNodes.length)) {
+          relevant = true;
+          break;
+        }
+      }
+      if (relevant) scheduleScrollSync();
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
   }
 })();
