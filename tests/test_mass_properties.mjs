@@ -282,3 +282,50 @@ test("formatInvalidVolumeNotice describes ambiguous-shells clearly", () => {
   const notice = formatInvalidVolumeNotice("ambiguous-shells");
   assert.match(notice, /Ambiguous or overlapping shells/);
 });
+
+test("computeAssemblyMassRollup does not count loaded predecoded meshes without mass_properties as unresolved", () => {
+  const pool = new GeometryPool();
+  pool.set("LoadedFlatPart", {
+    geometry: { dispose() {} },
+    summary: { vertex_count: 100, triangle_count: 50 },
+  });
+
+  const rollup = computeAssemblyMassRollup(
+    [
+      { instance_name: "LoadedFlatPart", part_number: "LoadedFlatPart", placement_status: "identity", transform: null },
+    ],
+    pool,
+    2.7,
+  );
+  assert.equal(rollup.excludedUnresolved, 0);
+  assert.equal(rollup.excludedUnavailable, 1);
+  assert.equal(rollup.excludedTotal, 1);
+
+  const el = createAssemblyMassRollupElement(rollup, { unit: "mm", densityGcm3: 2.7 });
+  const text = collectText(el);
+  assert.doesNotMatch(text, /unresolved/);
+  assert.match(text, /1 without mass data/);
+
+  // Flat-preview documents (e.g. S42 assembly.json) hide the CATProduct mass rollup strip.
+  const rollupHost = {
+    hidden: false,
+    children: [],
+    replaceChildren(...nodes) {
+      this.children = nodes;
+    },
+  };
+  const ui = new AssemblyUI({
+    scene: { geometryPool: pool },
+    massRollupContainer: rollupHost,
+  });
+  ui.setAssembly({
+    product_name: "S42 Submarine",
+    flat_preview: true,
+    instances: [
+      { instance_name: "LoadedFlatPart", part_number: "LoadedFlatPart", placement_status: "identity", transform: null },
+    ],
+  });
+  assert.equal(ui.lastMassRollup, null);
+  assert.equal(rollupHost.hidden, true);
+  assert.equal(rollupHost.children.length, 0);
+});

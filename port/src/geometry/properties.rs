@@ -152,6 +152,364 @@ fn aabb_contained_in(
         && inner_max[2] <= outer_max[2]
 }
 
+#[inline]
+fn sub3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+#[inline]
+fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+#[inline]
+fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+#[inline]
+fn norm3(a: [f64; 3]) -> f64 {
+    dot3(a, a).sqrt()
+}
+
+#[inline]
+fn cross2(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> f64 {
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+}
+
+fn point_on_segment_2d(
+    a: [f64; 2],
+    b: [f64; 2],
+    p: [f64; 2],
+    tol_dist: f64,
+    tol_area: f64,
+) -> bool {
+    if cross2(a, b, p).abs() > tol_area {
+        return false;
+    }
+    p[0] >= a[0].min(b[0]) - tol_dist
+        && p[0] <= a[0].max(b[0]) + tol_dist
+        && p[1] >= a[1].min(b[1]) - tol_dist
+        && p[1] <= a[1].max(b[1]) + tol_dist
+}
+
+fn point_in_triangle_2d(p: [f64; 2], tri: [[f64; 2]; 3], tol_dist: f64, tol_area: f64) -> bool {
+    let area2 = cross2(tri[0], tri[1], tri[2]).abs();
+    if area2 <= tol_area {
+        return point_on_segment_2d(tri[0], tri[1], p, tol_dist, tol_area)
+            || point_on_segment_2d(tri[1], tri[2], p, tol_dist, tol_area)
+            || point_on_segment_2d(tri[2], tri[0], p, tol_dist, tol_area);
+    }
+    let c0 = cross2(tri[0], tri[1], p);
+    let c1 = cross2(tri[1], tri[2], p);
+    let c2 = cross2(tri[2], tri[0], p);
+    let has_neg = c0 < -tol_area || c1 < -tol_area || c2 < -tol_area;
+    let has_pos = c0 > tol_area || c1 > tol_area || c2 > tol_area;
+    !(has_neg && has_pos)
+}
+
+fn segments_intersect_2d(
+    p1: [f64; 2],
+    p2: [f64; 2],
+    q1: [f64; 2],
+    q2: [f64; 2],
+    tol_dist: f64,
+    tol_area: f64,
+) -> bool {
+    let o1 = cross2(p1, p2, q1);
+    let o2 = cross2(p1, p2, q2);
+    let o3 = cross2(q1, q2, p1);
+    let o4 = cross2(q1, q2, p2);
+
+    if ((o1 > tol_area && o2 < -tol_area) || (o1 < -tol_area && o2 > tol_area))
+        && ((o3 > tol_area && o4 < -tol_area) || (o3 < -tol_area && o4 > tol_area))
+    {
+        return true;
+    }
+    if o1.abs() <= tol_area && point_on_segment_2d(p1, p2, q1, tol_dist, tol_area) {
+        return true;
+    }
+    if o2.abs() <= tol_area && point_on_segment_2d(p1, p2, q2, tol_dist, tol_area) {
+        return true;
+    }
+    if o3.abs() <= tol_area && point_on_segment_2d(q1, q2, p1, tol_dist, tol_area) {
+        return true;
+    }
+    if o4.abs() <= tol_area && point_on_segment_2d(q1, q2, p2, tol_dist, tol_area) {
+        return true;
+    }
+    false
+}
+
+fn triangles_intersect_2d(
+    p: [[f64; 2]; 3],
+    q: [[f64; 2]; 3],
+    tol_dist: f64,
+    tol_area: f64,
+) -> bool {
+    for pt in p {
+        if point_in_triangle_2d(pt, q, tol_dist, tol_area) {
+            return true;
+        }
+    }
+    for qt in q {
+        if point_in_triangle_2d(qt, p, tol_dist, tol_area) {
+            return true;
+        }
+    }
+    let edges = [(0, 1), (1, 2), (2, 0)];
+    for (i0, i1) in edges {
+        for (j0, j1) in edges {
+            if segments_intersect_2d(p[i0], p[i1], q[j0], q[j1], tol_dist, tol_area) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn plane_line_interval(verts: [[f64; 3]; 3], dists: [f64; 3], axis: usize) -> Option<(f64, f64)> {
+    let mut t_min = f64::INFINITY;
+    let mut t_max = f64::NEG_INFINITY;
+    for (i, j) in [(0, 1), (1, 2), (2, 0)] {
+        let di = dists[i];
+        let dj = dists[j];
+        if di == 0.0 {
+            let p = verts[i][axis];
+            t_min = t_min.min(p);
+            t_max = t_max.max(p);
+        }
+        if dj == 0.0 {
+            let p = verts[j][axis];
+            t_min = t_min.min(p);
+            t_max = t_max.max(p);
+        }
+        if (di > 0.0 && dj < 0.0) || (di < 0.0 && dj > 0.0) {
+            let alpha = di / (di - dj);
+            let p = verts[i][axis] + alpha * (verts[j][axis] - verts[i][axis]);
+            t_min = t_min.min(p);
+            t_max = t_max.max(p);
+        }
+    }
+    if t_min <= t_max {
+        Some((t_min, t_max))
+    } else {
+        None
+    }
+}
+
+/// Returns true iff closed 3D triangles ``a`` and ``b`` intersect or touch.
+fn triangles_intersect_3d(a: [[f64; 3]; 3], b: [[f64; 3]; 3]) -> bool {
+    const EPS: f64 = 1e-12;
+    let mut scale = 1.0_f64;
+    for v in a.iter().chain(b.iter()) {
+        scale = scale.max(v[0].abs()).max(v[1].abs()).max(v[2].abs());
+    }
+
+    let n1 = cross3(sub3(a[1], a[0]), sub3(a[2], a[0]));
+    let n1_len = norm3(n1);
+    let n2 = cross3(sub3(b[1], b[0]), sub3(b[2], b[0]));
+    let n2_len = norm3(n2);
+    if n1_len <= EPS * scale * scale || n2_len <= EPS * scale * scale {
+        // Conservatively treat degenerate overlapping triangles as ambiguous.
+        return true;
+    }
+
+    let tol1 = EPS * n1_len * scale;
+    let s2 = [0, 1, 2].map(|k| {
+        let d = dot3(n1, sub3(b[k], a[0]));
+        if d.abs() <= tol1 { 0.0 } else { d }
+    });
+    if (s2[0] > 0.0 && s2[1] > 0.0 && s2[2] > 0.0) || (s2[0] < 0.0 && s2[1] < 0.0 && s2[2] < 0.0) {
+        return false;
+    }
+
+    let tol2 = EPS * n2_len * scale;
+    let s1 = [0, 1, 2].map(|k| {
+        let d = dot3(n2, sub3(a[k], b[0]));
+        if d.abs() <= tol2 { 0.0 } else { d }
+    });
+    if (s1[0] > 0.0 && s1[1] > 0.0 && s1[2] > 0.0) || (s1[0] < 0.0 && s1[1] < 0.0 && s1[2] < 0.0) {
+        return false;
+    }
+
+    let dir = cross3(n1, n2);
+    let dir_len = norm3(dir);
+    let coplanar = (s2[0] == 0.0 && s2[1] == 0.0 && s2[2] == 0.0)
+        || (s1[0] == 0.0 && s1[1] == 0.0 && s1[2] == 0.0)
+        || dir_len <= EPS * n1_len * n2_len;
+    if coplanar {
+        let ax = n1[0].abs();
+        let ay = n1[1].abs();
+        let az = n1[2].abs();
+        let (u, v) = if ax >= ay && ax >= az {
+            (1, 2)
+        } else if ay >= ax && ay >= az {
+            (0, 2)
+        } else {
+            (0, 1)
+        };
+        let p2 = [[a[0][u], a[0][v]], [a[1][u], a[1][v]], [a[2][u], a[2][v]]];
+        let q2 = [[b[0][u], b[0][v]], [b[1][u], b[1][v]], [b[2][u], b[2][v]]];
+        return triangles_intersect_2d(p2, q2, EPS * scale, EPS * scale * scale);
+    }
+
+    let dx = dir[0].abs();
+    let dy = dir[1].abs();
+    let dz = dir[2].abs();
+    let axis = if dx >= dy && dx >= dz {
+        0
+    } else if dy >= dx && dy >= dz {
+        1
+    } else {
+        2
+    };
+
+    let Some((t1_min, t1_max)) = plane_line_interval(a, s1, axis) else {
+        return false;
+    };
+    let Some((t2_min, t2_max)) = plane_line_interval(b, s2, axis) else {
+        return false;
+    };
+    let tol_t = EPS * scale;
+    t1_min <= t2_max + tol_t && t2_min <= t1_max + tol_t
+}
+
+#[derive(Clone, Copy)]
+struct TriBox {
+    tri_idx: usize,
+    is_b: bool,
+    min: [f64; 3],
+    max: [f64; 3],
+}
+
+fn tri_aabb(
+    tri_idx: usize,
+    vertices: &[(f64, f64, f64)],
+    triangles: &[(u32, u32, u32)],
+) -> ([f64; 3], [f64; 3]) {
+    let (ia, ib, ic) = triangles[tri_idx];
+    let (ax, ay, az) = vertices[ia as usize];
+    let (bx, by, bz) = vertices[ib as usize];
+    let (cx, cy, cz) = vertices[ic as usize];
+    (
+        [ax.min(bx).min(cx), ay.min(by).min(cy), az.min(bz).min(cz)],
+        [ax.max(bx).max(cx), ay.max(by).max(cy), az.max(bz).max(cz)],
+    )
+}
+
+fn tri_verts(
+    tri_idx: usize,
+    vertices: &[(f64, f64, f64)],
+    triangles: &[(u32, u32, u32)],
+) -> [[f64; 3]; 3] {
+    let (ia, ib, ic) = triangles[tri_idx];
+    let (ax, ay, az) = vertices[ia as usize];
+    let (bx, by, bz) = vertices[ib as usize];
+    let (cx, cy, cz) = vertices[ic as usize];
+    [[ax, ay, az], [bx, by, bz], [cx, cy, cz]]
+}
+
+/// Tests whether any triangle in ``comp_a`` intersects or touches any triangle
+/// in ``comp_b`` using AABB pre-filtering and a 1D sweep-and-prune pass.
+fn components_intersect(
+    comp_a: &ComponentData,
+    comp_b: &ComponentData,
+    vertices: &[(f64, f64, f64)],
+    triangles: &[(u32, u32, u32)],
+) -> bool {
+    let mut events: Vec<TriBox> = Vec::new();
+    let mut count_a = 0usize;
+    let mut count_b = 0usize;
+
+    for &tri_idx in &comp_a.tri_indices {
+        let (tmin, tmax) = tri_aabb(tri_idx, vertices, triangles);
+        if aabbs_overlap(tmin, tmax, comp_b.min, comp_b.max) {
+            events.push(TriBox {
+                tri_idx,
+                is_b: false,
+                min: tmin,
+                max: tmax,
+            });
+            count_a += 1;
+        }
+    }
+    if count_a == 0 {
+        return false;
+    }
+
+    for &tri_idx in &comp_b.tri_indices {
+        let (tmin, tmax) = tri_aabb(tri_idx, vertices, triangles);
+        if aabbs_overlap(tmin, tmax, comp_a.min, comp_a.max) {
+            events.push(TriBox {
+                tri_idx,
+                is_b: true,
+                min: tmin,
+                max: tmax,
+            });
+            count_b += 1;
+        }
+    }
+    if count_b == 0 {
+        return false;
+    }
+
+    let ov_ext = [
+        (comp_a.max[0].min(comp_b.max[0]) - comp_a.min[0].max(comp_b.min[0])).max(0.0),
+        (comp_a.max[1].min(comp_b.max[1]) - comp_a.min[1].max(comp_b.min[1])).max(0.0),
+        (comp_a.max[2].min(comp_b.max[2]) - comp_a.min[2].max(comp_b.min[2])).max(0.0),
+    ];
+    let axis = if ov_ext[0] >= ov_ext[1] && ov_ext[0] >= ov_ext[2] {
+        0
+    } else if ov_ext[1] >= ov_ext[0] && ov_ext[1] >= ov_ext[2] {
+        1
+    } else {
+        2
+    };
+
+    events.sort_by(|x, y| {
+        x.min[axis]
+            .total_cmp(&y.min[axis])
+            .then_with(|| x.is_b.cmp(&y.is_b))
+            .then_with(|| x.tri_idx.cmp(&y.tri_idx))
+    });
+
+    let mut active_a: Vec<TriBox> = Vec::new();
+    let mut active_b: Vec<TriBox> = Vec::new();
+
+    for ev in events {
+        if !ev.is_b {
+            active_b.retain(|b| b.max[axis] >= ev.min[axis]);
+            let va = tri_verts(ev.tri_idx, vertices, triangles);
+            for b in &active_b {
+                if aabbs_overlap(ev.min, ev.max, b.min, b.max)
+                    && triangles_intersect_3d(va, tri_verts(b.tri_idx, vertices, triangles))
+                {
+                    return true;
+                }
+            }
+            active_a.push(ev);
+        } else {
+            active_a.retain(|a| a.max[axis] >= ev.min[axis]);
+            let vb = tri_verts(ev.tri_idx, vertices, triangles);
+            for a in &active_a {
+                if aabbs_overlap(a.min, a.max, ev.min, ev.max)
+                    && triangles_intersect_3d(tri_verts(a.tri_idx, vertices, triangles), vb)
+                {
+                    return true;
+                }
+            }
+            active_b.push(ev);
+        }
+    }
+
+    false
+}
+
 /// Exact Van Oosterom–Strackee solid-angle winding number classification of
 /// point ``p`` against closed oriented component ``comp``.
 fn classify_point_in_component(
@@ -429,6 +787,23 @@ pub fn compute_mass_properties_from_flags(
     }
 
     let k = comp_data.len();
+    // First prove every pair of components with overlapping AABBs has disjoint
+    // surfaces; any triangle intersection or touch makes the multi-shell
+    // volume ambiguous.
+    for i in 0..k {
+        for j in (i + 1)..k {
+            if aabbs_overlap(
+                comp_data[i].min,
+                comp_data[i].max,
+                comp_data[j].min,
+                comp_data[j].max,
+            ) && components_intersect(&comp_data[i], &comp_data[j], vertices, triangles)
+            {
+                return invalid_mass_properties(surface_area, "ambiguous-shells");
+            }
+        }
+    }
+
     // contains[outer][inner] == true iff inner component is strictly inside outer component.
     let mut contains = vec![vec![false; k]; k];
     for i in 0..k {
@@ -793,6 +1168,63 @@ mod tests {
         let cube1 = box_mesh(0.0, 0.0, 0.0, 10.0, 10.0, 10.0);
         let cube2 = box_mesh(0.0, 0.0, 0.0, 10.0, 10.0, 10.0);
         let (v, t) = combine_meshes(&[cube1, cube2]);
+        let stats = mesh_stats(&t);
+        assert!(stats.manifold && stats.closed && stats.oriented);
+
+        let props = compute_mass_properties(&v, &t, &stats);
+        assert!(!props.volume_valid);
+        assert_eq!(props.volume, None);
+        assert_eq!(props.centroid, None);
+        assert_eq!(
+            props.volume_invalid_reason.as_deref(),
+            Some("ambiguous-shells")
+        );
+    }
+
+    #[test]
+    fn crossing_bars_mark_volume_invalid() {
+        // 100x10x10 and 10x100x10 bars crossing at origin (true union vol 19000, sum 20000).
+        let bar_x = box_mesh(-50.0, -5.0, -5.0, 50.0, 5.0, 5.0);
+        let bar_y = box_mesh(-5.0, -50.0, -5.0, 5.0, 50.0, 5.0);
+        let (v, t) = combine_meshes(&[bar_x, bar_y]);
+        let stats = mesh_stats(&t);
+        assert!(stats.manifold && stats.closed && stats.oriented);
+
+        let props = compute_mass_properties(&v, &t, &stats);
+        assert!(!props.volume_valid);
+        assert_eq!(props.volume, None);
+        assert_eq!(props.centroid, None);
+        assert_eq!(
+            props.volume_invalid_reason.as_deref(),
+            Some("ambiguous-shells")
+        );
+    }
+
+    #[test]
+    fn crossing_bars_non_coplanar_mark_volume_invalid() {
+        // Same crossing bars shifted in Z so no faces are coplanar.
+        let bar_x = box_mesh(-50.0, -5.0, -5.0, 50.0, 5.0, 5.0);
+        let bar_y = box_mesh(-5.0, -50.0, -3.0, 5.0, 50.0, 7.0);
+        let (v, t) = combine_meshes(&[bar_x, bar_y]);
+        let stats = mesh_stats(&t);
+        assert!(stats.manifold && stats.closed && stats.oriented);
+
+        let props = compute_mass_properties(&v, &t, &stats);
+        assert!(!props.volume_valid);
+        assert_eq!(props.volume, None);
+        assert_eq!(props.centroid, None);
+        assert_eq!(
+            props.volume_invalid_reason.as_deref(),
+            Some("ambiguous-shells")
+        );
+    }
+
+    #[test]
+    fn pierced_plate_and_pin_mark_volume_invalid() {
+        // 100x100x2 plate pierced by a 4x4x40 pin (true union vol 20608, sum 20640).
+        let plate = box_mesh(-50.0, -50.0, -1.0, 50.0, 50.0, 1.0);
+        let pin = box_mesh(-2.0, -2.0, -20.0, 2.0, 2.0, 20.0);
+        let (v, t) = combine_meshes(&[plate, pin]);
         let stats = mesh_stats(&t);
         assert!(stats.manifold && stats.closed && stats.oriented);
 

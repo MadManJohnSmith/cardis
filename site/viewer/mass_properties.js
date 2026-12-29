@@ -297,6 +297,7 @@ export function computeAssemblyMassRollup(
   let excludedUnresolved = 0;
   let excludedUndecodable = 0;
   let excludedOpenShell = 0;
+  let excludedUnavailable = 0;
 
   for (const inst of instances) {
     const status = String(inst?.placement_status || "placed").toLowerCase();
@@ -313,10 +314,14 @@ export function computeAssemblyMassRollup(
       geometryPool && typeof geometryPool.get === "function" && inst.part_number
         ? geometryPool.get(inst.part_number)
         : null;
-    const mp = entry?.massProperties || entry?.summary?.mass_properties || null;
-
-    if (!mp) {
+    if (!entry) {
       excludedUnresolved++;
+      continue;
+    }
+
+    const mp = entry.massProperties || entry.summary?.mass_properties || null;
+    if (!mp) {
+      excludedUnavailable++;
       continue;
     }
 
@@ -355,7 +360,8 @@ export function computeAssemblyMassRollup(
       ? [weightedX / totalVolume, weightedY / totalVolume, weightedZ / totalVolume]
       : null;
   const totalMassGrams = includedSolidCount > 0 ? computeMassGrams(totalVolume, densityGcm3) : null;
-  const excludedTotal = excludedUnresolved + excludedUndecodable + excludedOpenShell;
+  const excludedTotal =
+    excludedUnresolved + excludedUndecodable + excludedOpenShell + excludedUnavailable;
 
   return {
     totalSurfaceArea: includedSurfaceCount > 0 ? totalSurfaceArea : null,
@@ -367,6 +373,7 @@ export function computeAssemblyMassRollup(
     excludedUnresolved,
     excludedUndecodable,
     excludedOpenShell,
+    excludedUnavailable,
     excludedTotal,
     totalInstances: instances.length,
   };

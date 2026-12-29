@@ -102,6 +102,353 @@ def _aabb_contained_in(
     )
 
 
+def _sub3(
+    a: tuple[float, float, float], b: tuple[float, float, float]
+) -> tuple[float, float, float]:
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _dot3(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _cross3(
+    a: tuple[float, float, float], b: tuple[float, float, float]
+) -> tuple[float, float, float]:
+    return (
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    )
+
+
+def _norm3(a: tuple[float, float, float]) -> float:
+    return math.sqrt(_dot3(a, a))
+
+
+def _cross2(a: tuple[float, float], b: tuple[float, float], c: tuple[float, float]) -> float:
+    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+
+def _point_on_segment_2d(
+    a: tuple[float, float],
+    b: tuple[float, float],
+    p: tuple[float, float],
+    tol_dist: float,
+    tol_area: float,
+) -> bool:
+    if abs(_cross2(a, b, p)) > tol_area:
+        return False
+    return (
+        p[0] >= min(a[0], b[0]) - tol_dist
+        and p[0] <= max(a[0], b[0]) + tol_dist
+        and p[1] >= min(a[1], b[1]) - tol_dist
+        and p[1] <= max(a[1], b[1]) + tol_dist
+    )
+
+
+def _point_in_triangle_2d(
+    p: tuple[float, float],
+    tri: tuple[tuple[float, float], tuple[float, float], tuple[float, float]],
+    tol_dist: float,
+    tol_area: float,
+) -> bool:
+    area2 = abs(_cross2(tri[0], tri[1], tri[2]))
+    if area2 <= tol_area:
+        return (
+            _point_on_segment_2d(tri[0], tri[1], p, tol_dist, tol_area)
+            or _point_on_segment_2d(tri[1], tri[2], p, tol_dist, tol_area)
+            or _point_on_segment_2d(tri[2], tri[0], p, tol_dist, tol_area)
+        )
+    c0 = _cross2(tri[0], tri[1], p)
+    c1 = _cross2(tri[1], tri[2], p)
+    c2 = _cross2(tri[2], tri[0], p)
+    has_neg = c0 < -tol_area or c1 < -tol_area or c2 < -tol_area
+    has_pos = c0 > tol_area or c1 > tol_area or c2 > tol_area
+    return not (has_neg and has_pos)
+
+
+def _segments_intersect_2d(
+    p1: tuple[float, float],
+    p2: tuple[float, float],
+    q1: tuple[float, float],
+    q2: tuple[float, float],
+    tol_dist: float,
+    tol_area: float,
+) -> bool:
+    o1 = _cross2(p1, p2, q1)
+    o2 = _cross2(p1, p2, q2)
+    o3 = _cross2(q1, q2, p1)
+    o4 = _cross2(q1, q2, p2)
+
+    if ((o1 > tol_area and o2 < -tol_area) or (o1 < -tol_area and o2 > tol_area)) and (
+        (o3 > tol_area and o4 < -tol_area) or (o3 < -tol_area and o4 > tol_area)
+    ):
+        return True
+    if abs(o1) <= tol_area and _point_on_segment_2d(p1, p2, q1, tol_dist, tol_area):
+        return True
+    if abs(o2) <= tol_area and _point_on_segment_2d(p1, p2, q2, tol_dist, tol_area):
+        return True
+    if abs(o3) <= tol_area and _point_on_segment_2d(q1, q2, p1, tol_dist, tol_area):
+        return True
+    if abs(o4) <= tol_area and _point_on_segment_2d(q1, q2, p2, tol_dist, tol_area):
+        return True
+    return False
+
+
+def _triangles_intersect_2d(
+    p: tuple[tuple[float, float], tuple[float, float], tuple[float, float]],
+    q: tuple[tuple[float, float], tuple[float, float], tuple[float, float]],
+    tol_dist: float,
+    tol_area: float,
+) -> bool:
+    for pt in p:
+        if _point_in_triangle_2d(pt, q, tol_dist, tol_area):
+            return True
+    for qt in q:
+        if _point_in_triangle_2d(qt, p, tol_dist, tol_area):
+            return True
+    edges = ((0, 1), (1, 2), (2, 0))
+    for i0, i1 in edges:
+        for j0, j1 in edges:
+            if _segments_intersect_2d(p[i0], p[i1], q[j0], q[j1], tol_dist, tol_area):
+                return True
+    return False
+
+
+def _plane_line_interval(
+    verts: tuple[
+        tuple[float, float, float],
+        tuple[float, float, float],
+        tuple[float, float, float],
+    ],
+    dists: tuple[float, float, float],
+    axis: int,
+) -> tuple[float, float] | None:
+    t_min = math.inf
+    t_max = -math.inf
+    for i, j in ((0, 1), (1, 2), (2, 0)):
+        di = dists[i]
+        dj = dists[j]
+        if di == 0.0:
+            p = verts[i][axis]
+            if p < t_min:
+                t_min = p
+            if p > t_max:
+                t_max = p
+        if dj == 0.0:
+            p = verts[j][axis]
+            if p < t_min:
+                t_min = p
+            if p > t_max:
+                t_max = p
+        if (di > 0.0 and dj < 0.0) or (di < 0.0 and dj > 0.0):
+            alpha = di / (di - dj)
+            p = verts[i][axis] + alpha * (verts[j][axis] - verts[i][axis])
+            if p < t_min:
+                t_min = p
+            if p > t_max:
+                t_max = p
+    if t_min <= t_max:
+        return (t_min, t_max)
+    return None
+
+
+def _triangles_intersect_3d(
+    a: tuple[
+        tuple[float, float, float],
+        tuple[float, float, float],
+        tuple[float, float, float],
+    ],
+    b: tuple[
+        tuple[float, float, float],
+        tuple[float, float, float],
+        tuple[float, float, float],
+    ],
+) -> bool:
+    eps = 1e-12
+    scale = 1.0
+    for v in (*a, *b):
+        scale = max(scale, abs(v[0]), abs(v[1]), abs(v[2]))
+
+    n1 = _cross3(_sub3(a[1], a[0]), _sub3(a[2], a[0]))
+    n1_len = _norm3(n1)
+    n2 = _cross3(_sub3(b[1], b[0]), _sub3(b[2], b[0]))
+    n2_len = _norm3(n2)
+    if n1_len <= eps * scale * scale or n2_len <= eps * scale * scale:
+        return True
+
+    tol1 = eps * n1_len * scale
+    d2_0 = _dot3(n1, _sub3(b[0], a[0]))
+    d2_1 = _dot3(n1, _sub3(b[1], a[0]))
+    d2_2 = _dot3(n1, _sub3(b[2], a[0]))
+    s2 = (
+        0.0 if abs(d2_0) <= tol1 else d2_0,
+        0.0 if abs(d2_1) <= tol1 else d2_1,
+        0.0 if abs(d2_2) <= tol1 else d2_2,
+    )
+    if (s2[0] > 0.0 and s2[1] > 0.0 and s2[2] > 0.0) or (
+        s2[0] < 0.0 and s2[1] < 0.0 and s2[2] < 0.0
+    ):
+        return False
+
+    tol2 = eps * n2_len * scale
+    d1_0 = _dot3(n2, _sub3(a[0], b[0]))
+    d1_1 = _dot3(n2, _sub3(a[1], b[0]))
+    d1_2 = _dot3(n2, _sub3(a[2], b[0]))
+    s1 = (
+        0.0 if abs(d1_0) <= tol2 else d1_0,
+        0.0 if abs(d1_1) <= tol2 else d1_1,
+        0.0 if abs(d1_2) <= tol2 else d1_2,
+    )
+    if (s1[0] > 0.0 and s1[1] > 0.0 and s1[2] > 0.0) or (
+        s1[0] < 0.0 and s1[1] < 0.0 and s1[2] < 0.0
+    ):
+        return False
+
+    direction = _cross3(n1, n2)
+    dir_len = _norm3(direction)
+    coplanar = (
+        (s2[0] == 0.0 and s2[1] == 0.0 and s2[2] == 0.0)
+        or (s1[0] == 0.0 and s1[1] == 0.0 and s1[2] == 0.0)
+        or dir_len <= eps * n1_len * n2_len
+    )
+    if coplanar:
+        ax = abs(n1[0])
+        ay = abs(n1[1])
+        az = abs(n1[2])
+        if ax >= ay and ax >= az:
+            u, v_ax = 1, 2
+        elif ay >= ax and ay >= az:
+            u, v_ax = 0, 2
+        else:
+            u, v_ax = 0, 1
+        p2 = (
+            (a[0][u], a[0][v_ax]),
+            (a[1][u], a[1][v_ax]),
+            (a[2][u], a[2][v_ax]),
+        )
+        q2 = (
+            (b[0][u], b[0][v_ax]),
+            (b[1][u], b[1][v_ax]),
+            (b[2][u], b[2][v_ax]),
+        )
+        return _triangles_intersect_2d(p2, q2, eps * scale, eps * scale * scale)
+
+    dx = abs(direction[0])
+    dy = abs(direction[1])
+    dz = abs(direction[2])
+    if dx >= dy and dx >= dz:
+        axis = 0
+    elif dy >= dx and dy >= dz:
+        axis = 1
+    else:
+        axis = 2
+
+    iv1 = _plane_line_interval(a, s1, axis)
+    if iv1 is None:
+        return False
+    iv2 = _plane_line_interval(b, s2, axis)
+    if iv2 is None:
+        return False
+    tol_t = eps * scale
+    return iv1[0] <= iv2[1] + tol_t and iv2[0] <= iv1[1] + tol_t
+
+
+def _tri_aabb(
+    tri_idx: int,
+    vertices: list[tuple[float, float, float]],
+    triangles: list[tuple[int, int, int]],
+) -> tuple[list[float], list[float]]:
+    ia, ib, ic = triangles[tri_idx]
+    ax, ay, az = vertices[ia]
+    bx, by, bz = vertices[ib]
+    cx, cy, cz = vertices[ic]
+    return (
+        [min(ax, bx, cx), min(ay, by, cy), min(az, bz, cz)],
+        [max(ax, bx, cx), max(ay, by, cy), max(az, bz, cz)],
+    )
+
+
+def _tri_verts(
+    tri_idx: int,
+    vertices: list[tuple[float, float, float]],
+    triangles: list[tuple[int, int, int]],
+) -> tuple[
+    tuple[float, float, float],
+    tuple[float, float, float],
+    tuple[float, float, float],
+]:
+    ia, ib, ic = triangles[tri_idx]
+    return (vertices[ia], vertices[ib], vertices[ic])
+
+
+def _components_intersect(
+    comp_a: dict,
+    comp_b: dict,
+    vertices: list[tuple[float, float, float]],
+    triangles: list[tuple[int, int, int]],
+) -> bool:
+    events: list[tuple[int, bool, list[float], list[float]]] = []
+    count_a = 0
+    count_b = 0
+
+    for tri_idx in comp_a["tri_indices"]:
+        tmin, tmax = _tri_aabb(tri_idx, vertices, triangles)
+        if _aabbs_overlap(tmin, tmax, comp_b["min"], comp_b["max"]):
+            events.append((tri_idx, False, tmin, tmax))
+            count_a += 1
+    if count_a == 0:
+        return False
+
+    for tri_idx in comp_b["tri_indices"]:
+        tmin, tmax = _tri_aabb(tri_idx, vertices, triangles)
+        if _aabbs_overlap(tmin, tmax, comp_a["min"], comp_a["max"]):
+            events.append((tri_idx, True, tmin, tmax))
+            count_b += 1
+    if count_b == 0:
+        return False
+
+    ov_ext = [
+        max(0.0, min(comp_a["max"][d], comp_b["max"][d]) - max(comp_a["min"][d], comp_b["min"][d]))
+        for d in range(3)
+    ]
+    if ov_ext[0] >= ov_ext[1] and ov_ext[0] >= ov_ext[2]:
+        axis = 0
+    elif ov_ext[1] >= ov_ext[0] and ov_ext[1] >= ov_ext[2]:
+        axis = 1
+    else:
+        axis = 2
+
+    events.sort(key=lambda ev: (ev[2][axis], ev[1], ev[0]))
+
+    active_a: list[tuple[int, bool, list[float], list[float]]] = []
+    active_b: list[tuple[int, bool, list[float], list[float]]] = []
+
+    for ev in events:
+        tri_idx, is_b, tmin, tmax = ev
+        if not is_b:
+            active_b = [b for b in active_b if b[3][axis] >= tmin[axis]]
+            va = _tri_verts(tri_idx, vertices, triangles)
+            for b_idx, _, b_min, b_max in active_b:
+                if _aabbs_overlap(tmin, tmax, b_min, b_max) and _triangles_intersect_3d(
+                    va, _tri_verts(b_idx, vertices, triangles)
+                ):
+                    return True
+            active_a.append(ev)
+        else:
+            active_a = [a for a in active_a if a[3][axis] >= tmin[axis]]
+            vb = _tri_verts(tri_idx, vertices, triangles)
+            for a_idx, _, a_min, a_max in active_a:
+                if _aabbs_overlap(a_min, a_max, tmin, tmax) and _triangles_intersect_3d(
+                    _tri_verts(a_idx, vertices, triangles), vb
+                ):
+                    return True
+            active_b.append(ev)
+
+    return False
+
+
 def _classify_point_in_component(
     p: tuple[float, float, float],
     vertices: list[tuple[float, float, float]],
@@ -343,6 +690,16 @@ def compute_mass_properties_from_flags(
         }
 
     k = len(comp_data)
+    for i in range(k):
+        for j in range(i + 1, k):
+            if _aabbs_overlap(
+                comp_data[i]["min"],
+                comp_data[i]["max"],
+                comp_data[j]["min"],
+                comp_data[j]["max"],
+            ) and _components_intersect(comp_data[i], comp_data[j], vertices, triangles):
+                return _invalid_mass_properties(surface_area, "ambiguous-shells")
+
     contains = [[False] * k for _ in range(k)]
     for i in range(k):
         for j in range(k):

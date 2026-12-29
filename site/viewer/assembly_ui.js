@@ -2310,6 +2310,7 @@ export function createAssemblyMassRollupElement(rollup, options = {}, doc = null
     if (rollup.excludedUnresolved > 0) excludedParts.push(`${rollup.excludedUnresolved} unresolved`);
     if (rollup.excludedUndecodable > 0) excludedParts.push(`${rollup.excludedUndecodable} undecodable`);
     if (rollup.excludedOpenShell > 0) excludedParts.push(`${rollup.excludedOpenShell} open-shell`);
+    if (rollup.excludedUnavailable > 0) excludedParts.push(`${rollup.excludedUnavailable} without mass data`);
   }
   if (excludedParts.length > 0) {
     const note = d.createElement("div");
@@ -2714,6 +2715,14 @@ export class AssemblyUI {
    * @returns {Object|null}
    */
   renderMassRollup() {
+    if (this.isFlatPreview) {
+      this.lastMassRollup = null;
+      if (this.massRollupContainer) {
+        this.massRollupContainer.replaceChildren();
+        this.massRollupContainer.hidden = true;
+      }
+      return null;
+    }
     const instances = Array.from(this.instanceMap.values());
     const pool = this.scene && this.scene.geometryPool ? this.scene.geometryPool : null;
     const rollup = computeAssemblyMassRollup(instances, pool, this.massDensityGcm3);
@@ -2742,6 +2751,7 @@ export class AssemblyUI {
       },
       this.doc,
     );
+    this.massRollupContainer.hidden = false;
     this.massRollupContainer.replaceChildren(el);
     return rollup;
   }

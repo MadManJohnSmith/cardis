@@ -155,6 +155,35 @@ def test_overlapping_and_coincident_cubes_mark_invalid() -> None:
     assert props_dup["volume_invalid_reason"] == "ambiguous-shells"
 
 
+def test_crossing_bars_and_pierced_plate_mark_invalid() -> None:
+    # 100x10x10 and 10x100x10 bars crossing at origin (real union 19000, sum 20000).
+    bar_x = _box_mesh(-50.0, -5.0, -5.0, 50.0, 5.0, 5.0)
+    bar_y = _box_mesh(-5.0, -50.0, -5.0, 5.0, 50.0, 5.0)
+    v_cross, t_cross = _combine([bar_x, bar_y])
+    props_cross = _compute(v_cross, t_cross)
+    assert props_cross["volume_valid"] is False
+    assert props_cross["volume"] is None
+    assert props_cross["centroid"] is None
+    assert props_cross["volume_invalid_reason"] == "ambiguous-shells"
+
+    # Non-coplanar crossing bars shifted in Z.
+    bar_y_shifted = _box_mesh(-5.0, -50.0, -3.0, 5.0, 50.0, 7.0)
+    v_shift, t_shift = _combine([bar_x, bar_y_shifted])
+    props_shift = _compute(v_shift, t_shift)
+    assert props_shift["volume_valid"] is False
+    assert props_shift["volume_invalid_reason"] == "ambiguous-shells"
+
+    # 100x100x2 plate pierced by a 4x4x40 pin (real union 20608, sum 20640).
+    plate = _box_mesh(-50.0, -50.0, -1.0, 50.0, 50.0, 1.0)
+    pin = _box_mesh(-2.0, -2.0, -20.0, 2.0, 2.0, 20.0)
+    v_pin, t_pin = _combine([plate, pin])
+    props_pin = _compute(v_pin, t_pin)
+    assert props_pin["volume_valid"] is False
+    assert props_pin["volume"] is None
+    assert props_pin["centroid"] is None
+    assert props_pin["volume_invalid_reason"] == "ambiguous-shells"
+
+
 def test_open_shell_and_empty_mesh() -> None:
     v, t = _box_mesh(0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
     props_open = _compute(v, t[:10])
