@@ -60,7 +60,6 @@
   <div class="ev-table-wrap">
     <table class="ev" id="ev-table"></table>
   </div>
-
 </main>
 
   <!-- chrome:footer -->
@@ -365,7 +364,8 @@
       }).join("");
     }
 
-    table.innerHTML = "<thead><tr>" + head + "</tr></thead><tbody>" + body + "</tbody>";
+    var cap = escHtml(t.title || "Evidence");
+    table.innerHTML = '<caption class="sr">' + cap + "</caption><thead><tr>" + head + "</tr></thead><tbody>" + body + "</tbody>";
     markExpandableCells();
     if (typeof refocusCol === "number" && refocusCol >= 0) {
       var btn = table.querySelector('button.ev-sort-btn[data-c="' + refocusCol + '"]');

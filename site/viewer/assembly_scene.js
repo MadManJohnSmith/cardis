@@ -784,6 +784,13 @@ export class AssemblyScene {
     this.wireframe = false;
     /** @type {boolean} Global crease-edge overlay state (CATIA-style; on by default) */
     this.edgesEnabled = true;
+    /** @type {number} Crease-edge threshold angle in degrees (0..90) */
+    this.edgeThresholdAngle =
+      typeof options.edgeThresholdAngle === "number" && Number.isFinite(options.edgeThresholdAngle)
+        ? Math.max(0, Math.min(90, Math.round(options.edgeThresholdAngle)))
+        : 25;
+    /** @type {(() => void)|null} Optional callback invoked after lazy edge slices update the scene */
+    this._onEdgesUpdated = typeof options.onEdgesUpdated === "function" ? options.onEdgesUpdated : null;
     /** @type {THREE.LineBasicMaterial} Shared dark subtle edge-line material */
     this.edgesMaterial = new THREE.LineBasicMaterial({
       color: 0x1c1d20,
@@ -1803,7 +1810,7 @@ export class AssemblyScene {
       const entry = this.geometryPool.entries.get(canonicalName);
       if (!entry || entry.edges || !entry.geometry || !entry.geometry.index) continue;
 
-      entry.edges = new THREE.EdgesGeometry(entry.geometry, 25);
+      entry.edges = new THREE.EdgesGeometry(entry.geometry, this.edgeThresholdAngle);
       const matchingInstances = instancesByGeometry.get(entry.geometry);
       if (matchingInstances) {
         for (const inst of matchingInstances) {
@@ -1821,11 +1828,56 @@ export class AssemblyScene {
       }
     }
 
+    if (this._onEdgesUpdated) {
+      this._onEdgesUpdated();
+    }
+
     if (this._edgeQueue.length > 0 && generation === this._edgeGeneration && this.edgesEnabled) {
       this._edgeTimerId = setTimeout(() => {
         this._edgeTimerId = null;
         this._processEdgeSlice(generation);
       }, 0);
+    }
+  }
+
+  /**
+   * Updates the shared crease-edge material color across all instances.
+   *
+   * @param {string|number|THREE.Color} color
+   */
+  setEdgeColor(color) {
+    if (this.edgesMaterial && this.edgesMaterial.color) {
+      this.edgesMaterial.color.set(color);
+    }
+  }
+
+  /**
+   * Updates the crease-edge threshold angle (0..90 degrees) and rebuilds
+   * pool EdgesGeometry entries lazily when edges are enabled.
+   *
+   * @param {number} angleDeg
+   */
+  setEdgeAngle(angleDeg) {
+    const next = Math.max(0, Math.min(90, Math.round(Number(angleDeg))));
+    if (!Number.isFinite(next) || next === this.edgeThresholdAngle) return;
+    this.edgeThresholdAngle = next;
+    this._cancelEdgeBuild();
+    for (const inst of this.instances.values()) {
+      for (let i = inst.children.length - 1; i >= 0; i--) {
+        const child = inst.children[i];
+        if (child.name && child.name.endsWith("__edges")) {
+          inst.remove(child);
+        }
+      }
+    }
+    for (const entry of this.geometryPool.entries.values()) {
+      if (entry.edges) {
+        entry.edges.dispose();
+        entry.edges = null;
+      }
+    }
+    if (this.edgesEnabled) {
+      this._schedulePendingEdges();
     }
   }
 
