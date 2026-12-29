@@ -137,7 +137,7 @@
       <!-- Assembly Mode Panels (Phase 6 Spec §6.1 & §6.2) -->
       <section id="assembly-panel" class="panel" hidden>
         <div class="panel-head-row">
-          <h2>Assembly structure</h2>
+          <h2 id="assembly-panel-heading">Assembly structure</h2>
           <div id="assembly-switcher-container"></div>
         </div>
         <p class="lede">Parts and sub-assemblies in this product.</p>
@@ -147,7 +147,7 @@
           <span id="assembly-search-count" class="dim" aria-live="polite"></span>
         </div>
         <div id="assembly-tree-container" class="tree-container">
-          <ul id="assembly-tree" class="assembly-tree" role="tree"></ul>
+          <ul id="assembly-tree" class="assembly-tree" aria-labelledby="assembly-panel-heading"></ul>
         </div>
       </section>
 

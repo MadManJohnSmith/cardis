@@ -142,12 +142,23 @@ export function normalizeStatus(status) {
 }
 
 /**
+ * Returns the DOM element ID for the shared accessible status description node.
+ *
+ * @param {string} status
+ * @returns {string}
+ */
+export function getStatusDescriptionId(status) {
+  return `assembly-status-desc-${normalizeStatus(status)}`;
+}
+
+/**
  * Renders an HTML string for one of the 4 canonical classification badges.
  *
  * @param {string} status - "placed" | "identity" | "unresolved" | "undecodable"
  * @param {Object} [options={}]
  * @param {string} [options.customTooltip]
  * @param {string} [options.extraClass]
+ * @param {boolean} [options.includeDescription=true]
  * @returns {string}
  */
 export function renderBadgeHtml(status, options = {}) {
@@ -156,8 +167,12 @@ export function renderBadgeHtml(status, options = {}) {
   const tooltip = options.customTooltip || cfg.tooltip;
   const extraClass = options.extraClass ? ` ${options.extraClass}` : "";
   const classes = `status-badge ${cfg.badgeClass} ${cfg.pillClass}${extraClass}`;
+  const descHtml =
+    options.includeDescription === false
+      ? escapeHtml(cfg.label)
+      : `<span class="badge-label">${escapeHtml(cfg.label)}</span><span class="sr-only">: </span><span class="badge-desc sr-only">${escapeHtml(tooltip)}</span>`;
 
-  return `<span class="${classes}" title="${escapeHtml(tooltip)}" data-status="${norm}">${escapeHtml(cfg.label)}</span>`;
+  return `<span class="${classes}" title="${escapeHtml(tooltip)}" data-status="${norm}">${descHtml}</span>`;
 }
 
 /**
@@ -306,22 +321,32 @@ export function renderSummaryBarHtml(counts = {}) {
     <div class="summary-chip summary-total" title="Total declared instances">
       <span class="chip-label">Total</span>
       <span class="chip-val">${total}</span>
+      <span class="sr-only"> — </span>
+      <span class="chip-desc sr-only">Total declared instances</span>
     </div>
     <div class="summary-chip summary-placed pill good badge-placed" title="Parts placed with a 3D position">
       <span class="chip-label">Placed</span>
       <span class="chip-val">${placed}</span>
+      <span class="sr-only"> — </span>
+      <span class="chip-desc sr-only">Parts placed with a 3D position</span>
     </div>
     <div class="summary-chip summary-identity pill neutral badge-identity" title="Parts placed at the assembly origin">
       <span class="chip-label">Identity</span>
       <span class="chip-val">${identity}</span>
+      <span class="sr-only"> — </span>
+      <span class="chip-desc sr-only">Parts placed at the assembly origin</span>
     </div>
     <div class="summary-chip summary-unresolved pill warn badge-unresolved" title="Part files missing from the loaded files">
       <span class="chip-label">Unresolved</span>
       <span class="chip-val">${unresolved}</span>
+      <span class="sr-only"> — </span>
+      <span class="chip-desc sr-only">Part files missing from the loaded files</span>
     </div>
     <div class="summary-chip summary-undecodable pill bad badge-undecodable" title="Parts whose position could not be read (hidden instead of placed at origin)">
       <span class="chip-label">Undecodable</span>
       <span class="chip-val">${undecodable}</span>
+      <span class="sr-only"> — </span>
+      <span class="chip-desc sr-only">Parts whose position could not be read (hidden instead of placed at origin)</span>
     </div>
   `;
 }
@@ -395,17 +420,19 @@ export function renderTreeNodeHtml(instance, options = {}) {
   const selectedClass = isSelected ? " selected" : "";
   const isolatedClass = isIsolated ? " is-isolated" : "";
   const hiddenClass = !isVisible && !isUnresolved ? " is-hidden" : "";
+  const currentAttr = isSelected ? ' aria-current="true"' : "";
+  const statusDescId = getStatusDescriptionId(normStatus);
 
   return `
     <li class="tree-node status-${normStatus}${selectedClass}" data-instance-id="${escapeHtml(name)}" data-part-number="${escapeHtml(pn)}" data-status="${normStatus}">
       <div class="node-row">
-        <button class="inst-vis-toggle icon-btn${hiddenClass}" type="button"${disabledAttr} title="${visTitle}" aria-label="Toggle visibility for ${escapeHtml(name)}" data-instance-id="${escapeHtml(name)}">
+        <button class="inst-vis-toggle icon-btn${hiddenClass}" type="button"${disabledAttr} aria-pressed="${isVisible ? "true" : "false"}" title="${visTitle}" aria-label="Toggle visibility for ${escapeHtml(name)}" data-instance-id="${escapeHtml(name)}">
           ${visIcon}
         </button>
-        <button class="inst-isolate-btn icon-btn${isolatedClass}" type="button"${disabledAttr} title="${isolateTitle}" aria-label="Isolate ${escapeHtml(name)}" data-instance-id="${escapeHtml(name)}">
+        <button class="inst-isolate-btn icon-btn${isolatedClass}" type="button"${disabledAttr} aria-pressed="${isIsolated ? "true" : "false"}" title="${isolateTitle}" aria-label="Isolate ${escapeHtml(name)}" data-instance-id="${escapeHtml(name)}">
           ${SVG_ICONS.crosshair}
         </button>
-        <button class="node-select-btn" type="button" data-instance-id="${escapeHtml(name)}">
+        <button class="node-select-btn" type="button"${currentAttr} aria-describedby="${statusDescId}" data-instance-id="${escapeHtml(name)}">
           <span class="inst-name">${escapeHtml(name)}</span>
           <span class="part-number dim">(${escapeHtml(pn)})</span>
         </button>
@@ -576,6 +603,7 @@ export function createMockElement(tag, ownerDoc = null) {
       if (key === "id") el.id = val;
       if (key === "value") el.value = val;
       if (key === "disabled") el.disabled = true;
+      if (key === "hidden") el.hidden = true;
       if (key.startsWith("data-")) {
         const camel = key.slice(5).replace(/-([a-z])/g, (_, g) => g.toUpperCase());
         el.dataset[camel] = val;
@@ -598,6 +626,7 @@ export function createMockElement(tag, ownerDoc = null) {
       const key = String(k).toLowerCase();
       attributes.delete(key);
       if (key === "disabled") el.disabled = false;
+      if (key === "hidden") el.hidden = false;
     },
 
     get children() {
@@ -677,6 +706,10 @@ export function createMockElement(tag, ownerDoc = null) {
         bubbles: true,
       };
       el.dispatchEvent(ev);
+    },
+
+    focus() {
+      if (ownerDoc) ownerDoc.activeElement = el;
     },
 
     _rawHtml: "",
@@ -830,6 +863,7 @@ function queryMock(root, selector) {
  */
 export function createMinimalDocument() {
   const doc = {
+    activeElement: null,
     createElement(tag) {
       return createMockElement(tag, doc);
     },
@@ -867,8 +901,91 @@ export function createBadgeElement(status, options = {}, doc = null) {
   span.className = `status-badge ${cfg.badgeClass} ${cfg.pillClass}${options.extraClass ? ` ${options.extraClass}` : ""}`;
   span.title = tooltip;
   span.setAttribute("data-status", norm);
-  span.textContent = cfg.label;
+  span.setAttribute("aria-describedby", options.describedBy || getStatusDescriptionId(norm));
+  if (options.includeDescription) {
+    const labelSpan = d.createElement("span");
+    labelSpan.className = "badge-label";
+    labelSpan.textContent = cfg.label;
+    span.appendChild(labelSpan);
+
+    const sepSpan = d.createElement("span");
+    sepSpan.className = "sr-only";
+    sepSpan.textContent = ": ";
+    span.appendChild(sepSpan);
+
+    const descSpan = d.createElement("span");
+    descSpan.className = "badge-desc sr-only";
+    descSpan.textContent = tooltip;
+    span.appendChild(descSpan);
+  } else {
+    span.textContent = cfg.label;
+  }
   return span;
+}
+
+/**
+ * Creates shared visually hidden status description nodes referenced by aria-describedby.
+ *
+ * @param {any} [doc=null]
+ * @returns {any}
+ */
+export function createStatusDescriptionsElement(doc = null) {
+  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const container = d.createElement("div");
+  container.className = "assembly-status-descriptions sr-only";
+
+  for (const status of [STATUS_PLACED, STATUS_IDENTITY, STATUS_UNRESOLVED, STATUS_UNDECODABLE]) {
+    const cfg = BADGE_CONFIG[status];
+    const span = d.createElement("span");
+    span.id = getStatusDescriptionId(status);
+    span.setAttribute("data-status", status);
+    span.textContent = cfg.tooltip;
+    container.appendChild(span);
+  }
+
+  return container;
+}
+
+/**
+ * Creates an expandable status legend for keyboard and touch users.
+ *
+ * @param {any} [doc=null]
+ * @returns {any}
+ */
+export function createStatusLegendElement(doc = null) {
+  const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
+  const details = d.createElement("details");
+  details.className = "status-legend";
+
+  const summary = d.createElement("summary");
+  summary.textContent = "Status legend";
+  details.appendChild(summary);
+
+  const dl = d.createElement("dl");
+  dl.className = "status-legend-list";
+
+  for (const status of [STATUS_PLACED, STATUS_IDENTITY, STATUS_UNRESOLVED, STATUS_UNDECODABLE]) {
+    const cfg = BADGE_CONFIG[status];
+    const item = d.createElement("div");
+    item.className = "status-legend-item";
+
+    const dt = d.createElement("dt");
+    const badge = d.createElement("span");
+    badge.className = `status-badge ${cfg.badgeClass} ${cfg.pillClass}`;
+    badge.setAttribute("data-status", status);
+    badge.textContent = cfg.label;
+    dt.appendChild(badge);
+    item.appendChild(dt);
+
+    const dd = d.createElement("dd");
+    dd.textContent = cfg.tooltip;
+    item.appendChild(dd);
+
+    dl.appendChild(item);
+  }
+
+  details.appendChild(dl);
+  return details;
 }
 
 /**
@@ -962,7 +1079,6 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   li.setAttribute("data-instance-id", name);
   li.setAttribute("data-part-number", pn);
   li.setAttribute("data-status", normStatus);
-  li.setAttribute("role", "treeitem");
 
   const row = d.createElement("div");
   row.className = "node-row";
@@ -991,6 +1107,7 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   isoBtn.className = `inst-isolate-btn icon-btn${isIsolated ? " is-isolated" : ""}`;
   isoBtn.setAttribute("data-instance-id", name);
   isoBtn.setAttribute("aria-label", `Isolate ${name}`);
+  isoBtn.setAttribute("aria-pressed", String(isIsolated));
   if (isUnresolved) {
     isoBtn.disabled = true;
     isoBtn.title = "Part missing from catalog";
@@ -1005,6 +1122,10 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   selBtn.type = "button";
   selBtn.className = "node-select-btn";
   selBtn.setAttribute("data-instance-id", name);
+  selBtn.setAttribute("aria-describedby", getStatusDescriptionId(normStatus));
+  if (isSelected) {
+    selBtn.setAttribute("aria-current", "true");
+  }
 
   const nameSpan = d.createElement("span");
   nameSpan.className = "inst-name";
@@ -1019,11 +1140,11 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   row.appendChild(selBtn);
 
   // Status Badge element
-  const badgeEl = createBadgeElement(normStatus, options, d);
+  const badgeEl = createBadgeElement(normStatus, { ...options, includeDescription: true }, d);
   row.appendChild(badgeEl);
 
   li.appendChild(row);
-  return { row: li, visBtn, isoBtn };
+  return { row: li, visBtn, isoBtn, selBtn };
 }
 
 export function createTreeNodeElement(instance, options = {}, doc = null) {
@@ -1196,7 +1317,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   title.className = "inspector-title";
   title.textContent = name;
   header.appendChild(title);
-  header.appendChild(createBadgeElement(normStatus, {}, d));
+  header.appendChild(createBadgeElement(normStatus, { includeDescription: true }, d));
   content.appendChild(header);
 
   // Key-value grid (plain CAD summary)
@@ -1362,8 +1483,16 @@ export function createSummaryBarElement(counts = {}, doc = null) {
     const v = d.createElement("span");
     v.className = "chip-val";
     v.textContent = String(val);
+    const sep = d.createElement("span");
+    sep.className = "sr-only";
+    sep.textContent = " — ";
+    const desc = d.createElement("span");
+    desc.className = "chip-desc sr-only";
+    desc.textContent = tooltip;
     chip.appendChild(l);
     chip.appendChild(v);
+    chip.appendChild(sep);
+    chip.appendChild(desc);
     return chip;
   }
 
@@ -1433,7 +1562,7 @@ export class AssemblyUI {
     /** @type {Map<string, boolean>} instanceName -> isVisible */
     this.visibilityMap = new Map();
 
-    /** @type {Map<string, { row: any, visBtn: any, isoBtn: any }>} instanceName -> cached row elements */
+    /** @type {Map<string, { row: any, visBtn: any, isoBtn: any, selBtn: any }>} instanceName -> cached row elements */
     this.rowCache = new Map();
 
     /** @type {string|null} ID of currently isolated instance */
@@ -1589,14 +1718,17 @@ export class AssemblyUI {
     this.treeContainer.replaceChildren();
     this.rowCache.clear();
 
-    // 1. Create root product container row
+    // 1. Create root product container row, shared status descriptions, and expandable legend
     const rootEl = createRootRowElement(rootInfo, counts, this.doc);
     this.treeContainer.appendChild(rootEl);
+    this.treeContainer.appendChild(createStatusDescriptionsElement(this.doc));
+    this.treeContainer.appendChild(createStatusLegendElement(this.doc));
 
-    // 2. Create instance <ul> list with a single delegated click listener
+    // 2. Create semantic instance <ul> list with delegated click and keyboard listeners
     const ul = this.doc.createElement("ul");
+    ul.id = "assembly-tree";
     ul.className = "assembly-tree";
-    ul.setAttribute("role", "tree");
+    ul.setAttribute("aria-labelledby", this.options.listLabelledBy || "assembly-panel-heading");
     this.treeListEl = ul;
 
     for (const inst of instances) {
@@ -1605,13 +1737,13 @@ export class AssemblyUI {
       const isIso = this.isolatedInstanceId === name;
       const isSel = this.selectedInstanceId === name;
 
-      const { row: li, visBtn, isoBtn } = _createTreeNodeParts(inst, {
+      const { row: li, visBtn, isoBtn, selBtn } = _createTreeNodeParts(inst, {
         visible: isVis,
         isolated: isIso,
         selected: isSel,
       }, this.doc);
 
-      this.rowCache.set(name, { row: li, visBtn, isoBtn });
+      this.rowCache.set(name, { row: li, visBtn, isoBtn, selBtn });
       ul.appendChild(li);
     }
 
@@ -1620,29 +1752,30 @@ export class AssemblyUI {
   }
 
   /**
-   * Binds a single delegated click listener on the tree <ul> element.
+   * Binds delegated click and keyboard listeners on the instance <ul> element.
    *
    * @private
    * @param {any} ul
    */
   _bindTreeListEvents(ul) {
+    const findClosestFromTarget = (rawTarget, sel) => {
+      if (!rawTarget) return null;
+      const target = rawTarget.nodeType === 1 ? rawTarget : rawTarget.parentElement || rawTarget.parentNode;
+      if (!target) return null;
+      if (typeof target.closest === "function") return target.closest(sel);
+      let cur = target;
+      while (cur && cur.nodeType === 1) {
+        if (elementMatches(cur, sel)) return cur;
+        cur = cur.parentNode;
+      }
+      return null;
+    };
+
     ul.addEventListener("click", (ev) => {
       const rawTarget = ev && ev.target;
       if (!rawTarget) return;
-      const target = rawTarget.nodeType === 1 ? rawTarget : rawTarget.parentElement || rawTarget.parentNode;
-      if (!target) return;
 
-      const findClosest = (sel) => {
-        if (typeof target.closest === "function") return target.closest(sel);
-        let cur = target;
-        while (cur && cur.nodeType === 1) {
-          if (elementMatches(cur, sel)) return cur;
-          cur = cur.parentNode;
-        }
-        return null;
-      };
-
-      const visBtn = findClosest(".inst-vis-toggle");
+      const visBtn = findClosestFromTarget(rawTarget, ".inst-vis-toggle");
       if (visBtn && visBtn !== ul) {
         if (visBtn.disabled) return;
         const id = visBtn.getAttribute("data-instance-id");
@@ -1650,7 +1783,7 @@ export class AssemblyUI {
         return;
       }
 
-      const isoBtn = findClosest(".inst-isolate-btn");
+      const isoBtn = findClosestFromTarget(rawTarget, ".inst-isolate-btn");
       if (isoBtn && isoBtn !== ul) {
         if (isoBtn.disabled) return;
         const id = isoBtn.getAttribute("data-instance-id");
@@ -1658,10 +1791,47 @@ export class AssemblyUI {
         return;
       }
 
-      const row = findClosest(".tree-node");
+      const row = findClosestFromTarget(rawTarget, ".tree-node");
       if (row && row !== ul) {
         const id = row.getAttribute("data-instance-id");
         if (id) this.selectInstance(id);
+      }
+    });
+
+    ul.addEventListener("keydown", (ev) => {
+      const key = ev && ev.key;
+      if (key !== "ArrowUp" && key !== "ArrowDown" && key !== "Home" && key !== "End") {
+        return;
+      }
+
+      const selBtn = findClosestFromTarget(ev && ev.target, ".node-select-btn");
+      if (!selBtn || selBtn === ul) return;
+
+      const visibleButtons = [];
+      for (const li of ul.children) {
+        if (li.hidden || (typeof li.hasAttribute === "function" && li.hasAttribute("hidden"))) {
+          continue;
+        }
+        const id = li.getAttribute("data-instance-id");
+        const cached = id ? this.rowCache.get(id) : null;
+        const btn = (cached && cached.selBtn) || (typeof li.querySelector === "function" ? li.querySelector(".node-select-btn") : null);
+        if (btn) visibleButtons.push(btn);
+      }
+
+      if (visibleButtons.length === 0) return;
+      const currentIndex = visibleButtons.indexOf(selBtn);
+      if (currentIndex === -1) return;
+
+      let targetIndex = currentIndex;
+      if (key === "ArrowDown") targetIndex = Math.min(visibleButtons.length - 1, currentIndex + 1);
+      else if (key === "ArrowUp") targetIndex = Math.max(0, currentIndex - 1);
+      else if (key === "Home") targetIndex = 0;
+      else if (key === "End") targetIndex = visibleButtons.length - 1;
+
+      if (typeof ev.preventDefault === "function") ev.preventDefault();
+      const targetBtn = visibleButtons[targetIndex];
+      if (targetBtn && typeof targetBtn.focus === "function") {
+        targetBtn.focus();
       }
     });
   }
@@ -1695,16 +1865,22 @@ export class AssemblyUI {
     const prevSelectedId = this.selectedInstanceId;
     this.selectedInstanceId = instanceId;
 
-    // Update tree node visual selection state in O(1) via rowCache
+    // Update tree node visual and ARIA selection state in O(1) via rowCache
     if (prevSelectedId && prevSelectedId !== instanceId) {
       const prevEntry = this.rowCache.get(prevSelectedId);
       if (prevEntry && prevEntry.row) {
         prevEntry.row.classList.remove("selected");
       }
+      if (prevEntry && prevEntry.selBtn) {
+        prevEntry.selBtn.removeAttribute("aria-current");
+      }
     }
     const nextEntry = this.rowCache.get(instanceId);
     if (nextEntry && nextEntry.row) {
       nextEntry.row.classList.add("selected");
+    }
+    if (nextEntry && nextEntry.selBtn) {
+      nextEntry.selBtn.setAttribute("aria-current", "true");
     }
 
     // Update Inspector panel
@@ -1872,6 +2048,7 @@ export class AssemblyUI {
       const prevEntry = this.rowCache.get(prevIsolatedId);
       if (prevEntry && prevEntry.isoBtn) {
         prevEntry.isoBtn.classList.remove("is-isolated");
+        prevEntry.isoBtn.setAttribute("aria-pressed", "false");
         prevEntry.isoBtn.title = "Isolate instance";
       }
     }
@@ -1879,6 +2056,7 @@ export class AssemblyUI {
       const nextEntry = this.rowCache.get(this.isolatedInstanceId);
       if (nextEntry && nextEntry.isoBtn) {
         nextEntry.isoBtn.classList.add("is-isolated");
+        nextEntry.isoBtn.setAttribute("aria-pressed", "true");
         nextEntry.isoBtn.title = "Restore all instances";
       }
     }
