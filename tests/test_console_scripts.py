@@ -11,13 +11,14 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 pytestmark = pytest.mark.skipif(
-    shutil.which("catpart-inspect") is None
-    or shutil.which("catpart-fitness") is None
+    shutil.which("cardis") is None
+    or shutil.which("catpart-inspect") is None
     or shutil.which("catpart-export") is None,
     reason="console scripts not installed (pip install -e .)",
 )
@@ -38,7 +39,10 @@ def test_inspect_console_script(catpart_file: Path) -> None:
 
 def test_fitness_console_script_help() -> None:
     proc = subprocess.run(
-        ["catpart-fitness", "--help"], capture_output=True, text=True, timeout=60
+        [sys.executable, "-m", "catpart.fitness", "--help"],
+        capture_output=True,
+        text=True,
+        timeout=60,
     )
     assert proc.returncode == 0
     assert "catpart-fitness" in proc.stdout
@@ -53,7 +57,11 @@ def test_fitness_console_script_fails_cleanly_without_manifest(tmp_path: Path) -
     # Outside a repository layout the default manifest does not exist:
     # a clean error line, not a traceback.
     proc = subprocess.run(
-        ["catpart-fitness"], capture_output=True, text=True, timeout=60, cwd=tmp_path
+        [sys.executable, "-m", "catpart.fitness"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        cwd=tmp_path,
     )
     assert proc.returncode == 1
     assert proc.stdout == ""
@@ -112,3 +120,37 @@ def test_export_console_script_help() -> None:
     assert "catpart-export" in proc.stdout
     assert proc.stdout.strip().startswith("usage:")
     assert "-o" in proc.stdout
+
+
+def test_cardis_console_scripts_version_and_prefix(tmp_path: Path) -> None:
+    from catpart._cli_contract import package_version
+
+    version = package_version()
+    for tool in (
+        "cardis",
+        "cardis-inspect",
+        "cardis-export",
+        "cardis-describe",
+        "cardis-diff",
+    ):
+        proc = subprocess.run(
+            [tool, "--version"], capture_output=True, text=True, timeout=60
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.strip() == f"{tool} {version}"
+
+    missing = tmp_path / "missing.CATPart"
+    proc = subprocess.run(
+        ["cardis-inspect", str(missing)], capture_output=True, text=True, timeout=60
+    )
+    assert proc.returncode == 1
+    assert proc.stderr.startswith("cardis-inspect: error:")
+
+    proc = subprocess.run(
+        ["cardis-diff", str(missing), str(missing)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 1
+    assert proc.stderr.startswith("cardis-diff: error:")
