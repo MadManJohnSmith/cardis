@@ -15,7 +15,10 @@ Verifies Requirement 2 and Requirement 5:
 
 from __future__ import annotations
 
+import functools
 import json
+import os
+import shutil
 import struct
 import subprocess
 from pathlib import Path
@@ -50,10 +53,29 @@ E5_TO_FRAMED = {
 }
 
 
+@functools.lru_cache(maxsize=1)
 def _fidelity_cli() -> Path | None:
-    for profile in ("debug", "release"):
+    override = os.environ.get("CATPART_PORT_BIN")
+    if override:
+        candidate = Path(override)
+        return candidate if candidate.is_file() else None
+    cargo = shutil.which("cargo")
+    if cargo is not None:
+        proc = subprocess.run(
+            [cargo, "build", "--release", "--locked", "--bin", "fidelity-cli"],
+            cwd=ROOT / "port",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode == 0:
+            candidate = ROOT / "port" / "target" / "release" / "fidelity-cli"
+            if candidate.is_file():
+                return candidate
+        return None
+    for profile in ("release", "debug"):
         candidate = ROOT / "port" / "target" / profile / "fidelity-cli"
-        if candidate.exists():
+        if candidate.is_file():
             return candidate
     return None
 
