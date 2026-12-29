@@ -116,7 +116,7 @@ pub fn count_assembly_tokens(items: &[PoolItem<'_>]) -> usize {
         .count()
 }
 
-/// Scan `data` for all framing records anchored at `fe 7c 02` that tile into $\ge 3$ items.
+/// Scan `data` for all framing records anchored at `fe 7c 02` that tile into a non-empty item chain.
 pub fn scan_framing_candidates<'a>(data: &'a [u8]) -> Vec<PoolCandidate<'a>> {
     let mut candidates = Vec::new();
     if data.len() < 8 {
@@ -147,7 +147,7 @@ pub fn scan_framing_candidates<'a>(data: &'a [u8]) -> Vec<PoolCandidate<'a>> {
                     continue;
                 }
                 let (items, tiled) = walk_chain(data, st, rec_end);
-                if tiled && items.len() >= 3 {
+                if tiled && !items.is_empty() {
                     let pool_span = rec_end - st;
                     let length_law_ok = verify_length_law(ln, tb, pool_span);
                     let assembly_token_count = count_assembly_tokens(&items);
@@ -171,7 +171,7 @@ pub fn scan_framing_candidates<'a>(data: &'a [u8]) -> Vec<PoolCandidate<'a>> {
 /// Disambiguate and pick the structure pool candidate.
 ///
 /// Requires $\ge 2$ assembly vocabulary tokens among items.
-/// Picks candidate with the most items; ties select the first occurrence.
+/// Ranks candidates by `(assembly_token_count, items.len())`; ties select the first occurrence.
 pub fn pick_structure_pool<'a>(candidates: &[PoolCandidate<'a>]) -> Option<PoolCandidate<'a>> {
     let mut best: Option<&PoolCandidate<'a>> = None;
     for cand in candidates {
@@ -181,7 +181,9 @@ pub fn pick_structure_pool<'a>(candidates: &[PoolCandidate<'a>]) -> Option<PoolC
         match best {
             None => best = Some(cand),
             Some(curr) => {
-                if cand.items.len() > curr.items.len() {
+                if (cand.assembly_token_count, cand.items.len())
+                    > (curr.assembly_token_count, curr.items.len())
+                {
                     best = Some(cand);
                 }
             }
@@ -236,37 +238,40 @@ pub fn r15_reference_count(data: &[u8]) -> usize {
     count
 }
 
-/// Extract R15 legacy dot-shaped instance names (`\xfe\xfe?[\x01-\x7f][name]\x80`).
+/// Extract R15 legacy dot-shaped instance names (`\xfe\xfe?[\x01-\x7f]([\x20-\x7e]{3,60})\x80`).
+///
+/// Mirrors Python `R15_ENTRY.finditer` in `fixtures_assembly.read_product_structure`:
+/// accepts any `0x01..=0x7f` prefix byte (not restricted to `str_len + 1`).
 pub fn extract_r15_instance_names(data: &[u8]) -> Vec<String> {
-    if data.len() < 10 {
+    if data.len() < 6 {
         return Vec::new();
     }
     let mut names = Vec::new();
     let mut i = 0;
-    while i < data.len() - 6 {
+    while i + 6 <= data.len() {
         if data[i] == 0xfe {
             let mut off = i + 1;
             if off < data.len() && data[off] == 0xfe {
                 off += 1;
             }
-            if off < data.len() {
-                let len_byte = data[off];
-                if (1..=127).contains(&len_byte) {
-                    let str_len = len_byte as usize - 1;
-                    if (3..=60).contains(&str_len)
-                        && off + 1 + str_len < data.len()
-                        && data[off + 1 + str_len] == 0x80
-                        && data[off + 1..off + 1 + str_len]
-                            .iter()
-                            .all(|&b| (0x20..=0x7E).contains(&b))
-                        && let Ok(name_str) = std::str::from_utf8(&data[off + 1..off + 1 + str_len])
+            if off < data.len() && (1..=0x7f).contains(&data[off]) {
+                let name_start = off + 1;
+                let max_end = (name_start + 61).min(data.len());
+                let mut end = name_start;
+                while end < max_end && (0x20..=0x7E).contains(&data[end]) {
+                    end += 1;
+                }
+                let str_len = end - name_start;
+                if (3..=60).contains(&str_len) && end < data.len() && data[end] == 0x80 {
+                    if let Ok(name_str) = std::str::from_utf8(&data[name_start..end])
                         && crate::product::pool::is_dot_shape(name_str)
                         && !crate::product::pairing::is_constraint_name(name_str)
                     {
                         names.push(name_str.to_string());
-                        i = off + 1 + str_len + 1;
-                        continue;
                     }
+                    // Consume the matched R15 entry, mirroring Python's finditer.
+                    i = end + 1;
+                    continue;
                 }
             }
         }
@@ -426,5 +431,64 @@ mod tests {
         payload.extend_from_slice(b"IsRoot");
         let framed = build_synthetic_framed_record(1, &payload);
         assert_eq!(detect_pool_form(&framed), PoolForm::Framed);
+    }
+
+    #[test]
+    fn pick_structure_pool_ranks_by_token_count_before_item_count() {
+        // #1302.1: a pool with more assembly tokens wins over a longer pool
+        // with fewer tokens, matching Python scan_structure_pool.
+        let mut long_low_tokens = Vec::new();
+        for s in ["ASMPRODUCT", "PRDREP", "A", "B", "C", "D", "E"] {
+            long_low_tokens.push((s.len() + 1) as u8);
+            long_low_tokens.extend_from_slice(s.as_bytes());
+        }
+        let mut short_high_tokens = Vec::new();
+        for s in ["ASMPRODUCT", "PRDREP", "_PartNumber", "_InstanceName"] {
+            short_high_tokens.push((s.len() + 1) as u8);
+            short_high_tokens.extend_from_slice(s.as_bytes());
+        }
+
+        let rec1 = build_synthetic_framed_record(1, &long_low_tokens);
+        let rec2 = build_synthetic_framed_record(1, &short_high_tokens);
+        let offset2 = rec1.len();
+        let mut file = rec1;
+        file.extend_from_slice(&rec2);
+
+        let cands = scan_framing_candidates(&file);
+        assert_eq!(cands.len(), 2);
+        let chosen = pick_structure_pool(&cands).expect("winning pool");
+        assert_eq!(chosen.header_offset, offset2);
+        assert_eq!(chosen.assembly_token_count, 4);
+    }
+
+    #[test]
+    fn scan_framing_candidates_accepts_two_item_chain() {
+        // #1302.1: Python accepts tiled chains shorter than 3 items.
+        let mut payload = Vec::new();
+        for s in ["ASMPRODUCT", "PRDREP"] {
+            payload.push((s.len() + 1) as u8);
+            payload.extend_from_slice(s.as_bytes());
+        }
+        let rec = build_synthetic_framed_record(1, &payload);
+        let cands = scan_framing_candidates(&rec);
+        assert_eq!(cands.len(), 1);
+        assert_eq!(cands[0].items.len(), 2);
+        assert!(pick_structure_pool(&cands).is_some());
+    }
+
+    #[test]
+    fn extract_r15_instance_names_accepts_any_prefix_byte() {
+        // #1302.7: Python R15_ENTRY accepts any 0x01..=0x7f prefix byte, not
+        // only `str_len + 1`.
+        let mut data = vec![0xfe, 0x2a]; // 0x2a != "Bracket.1".len() + 1 (10)
+        data.extend_from_slice(b"Bracket.1");
+        data.push(0x80);
+        data.extend_from_slice(&[0xfe, 0xfe, 0x01]);
+        data.extend_from_slice(b"Fixture.1");
+        data.push(0x80);
+        assert_eq!(
+            extract_r15_instance_names(&data),
+            vec!["Bracket.1".to_string(), "Fixture.1".to_string()]
+        );
     }
 }

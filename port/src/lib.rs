@@ -144,3 +144,7 @@ pub mod version;
 pub mod wasm_boundary;
 
 pub use byte_map::{ByteMapSummary, ByteSpan, DocumentByteMap, map_document_bytes};
+
+/// Deterministic SHA-256 digest of `port/src/`, `port/Cargo.toml`, and
+/// `port/Cargo.lock` computed by `build.rs` at compile time.
+pub const PORT_SOURCE_DIGEST: &str = env!("CARDIS_PORT_SOURCE_DIGEST");

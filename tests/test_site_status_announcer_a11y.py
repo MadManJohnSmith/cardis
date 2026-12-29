@@ -1,0 +1,73 @@
+"""Static markup accessibility regression tests for WCAG 2.2 SC 4.1.3.
+
+Verifies:
+- ``site/evidence.html`` sets ``role="status"``, ``aria-live="polite"``, and
+  ``aria-atomic="true"`` on ``#ev-count``.
+- ``site/docs.html``, ``site/results.html``, and ``site/es/results.html`` do
+  not place ``aria-live`` on ``<article class="doc-pane md">`` and announce
+  concise summaries via ``window.CARDIS.announceStatus``.
+- ``site/viewer/viewer.html`` and ``site/es/viewer.html`` keep
+  ``#feature-detail`` as a plain visual box without ``aria-live``, while
+  ``site/viewer/viewer.js`` announces feature details with a presence guard
+  and bilingual EN/ES support.
+
+Runtime JS behavior (live region mounting, ``requestAnimationFrame``
+re-announcement, copy handler, and evidence search debouncing) is tested
+directly under Node in ``tests/test_site_status_announcer.mjs``.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SITE = REPO_ROOT / "site"
+EVIDENCE_HTML = SITE / "evidence.html"
+DOCS_HTML = SITE / "docs.html"
+RESULTS_HTML = SITE / "results.html"
+ES_RESULTS_HTML = SITE / "es" / "results.html"
+RESULTS_JS = SITE / "results.js"
+VIEWER_JS = SITE / "viewer" / "viewer.js"
+VIEWER_HTML = SITE / "viewer" / "viewer.html"
+ES_VIEWER_HTML = SITE / "es" / "viewer.html"
+
+
+def test_static_markup_live_region_contracts() -> None:
+    # #ev-count in site/evidence.html has role="status", aria-live="polite", aria-atomic="true"
+    ev_html = EVIDENCE_HTML.read_text(encoding="utf-8")
+    ev_count_match = re.search(r'<span\b[^>]*\bid="ev-count"[^>]*>', ev_html)
+    assert ev_count_match, "#ev-count not found"
+    ev_count_tag = ev_count_match.group(0)
+    assert 'role="status"' in ev_count_tag
+    assert 'aria-live="polite"' in ev_count_tag
+    assert 'aria-atomic="true"' in ev_count_tag
+
+    # <article class="doc-pane md"> has NO aria-live on docs, results, and es/results
+    for path in (DOCS_HTML, RESULTS_HTML, ES_RESULTS_HTML):
+        html = path.read_text(encoding="utf-8")
+        article_match = re.search(r'<article\b[^>]*\bclass="doc-pane md"[^>]*>', html)
+        assert article_match, f"article.doc-pane not found in {path.name}"
+        assert "aria-live" not in article_match.group(0), (
+            f"article.doc-pane must not have aria-live in {path}"
+        )
+
+    assert "window.CARDIS.announceStatus" in DOCS_HTML.read_text(encoding="utf-8")
+    assert '<script src="results.js"></script>' in RESULTS_HTML.read_text(encoding="utf-8")
+    assert '<script src="../results.js"></script>' in ES_RESULTS_HTML.read_text(encoding="utf-8")
+    results_js = RESULTS_JS.read_text(encoding="utf-8")
+    assert "window.CARDIS.announceStatus" in results_js
+    assert "Full technical results loaded." in results_js
+    assert "Resultados técnicos completos cargados." in results_js
+
+    # #feature-detail remains a plain visual box without aria-live
+    for path in (VIEWER_HTML, ES_VIEWER_HTML):
+        html = path.read_text(encoding="utf-8")
+        detail_match = re.search(r'<div\b[^>]*\bid="feature-detail"[^>]*>', html)
+        assert detail_match, f"#feature-detail not found in {path}"
+        assert "aria-live" not in detail_match.group(0)
+
+    # viewer.js guards window.CARDIS.announceStatus and supports Spanish
+    vjs = VIEWER_JS.read_text(encoding="utf-8")
+    assert 'typeof window.CARDIS.announceStatus === "function"' in vjs
+    assert 'document.documentElement.lang === "es"' in vjs

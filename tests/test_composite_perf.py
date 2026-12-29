@@ -30,10 +30,14 @@ import pytest
 
 from catpart.geometry.composite import (
     LIST_TOKEN,
+    NOISE_REL,
     SHAPES,
     ExtendedFacetRecord,
     _loop_triangles,
     _loop_triangles_split,
+    _region_absorbs,
+    _tol_match,
+    _tol_unmatched,
     _triangulate,
     decode_region,
     layout,
@@ -442,3 +446,150 @@ def test_benchmark_loop_triangles_speedup():
     old = _best_time(lambda: ref_loop_triangles(0x42, idxs, points), 40)
     new = _best_time(lambda: _loop_triangles(0x42, idxs, points), 40)
     assert new < old * 0.9, f"_loop_triangles not faster: old={old:.6f}s new={new:.6f}s"
+
+
+# ---------------------------------------------------------------------------
+# Tolerance-match batch helper parity and benchmark guard
+# ---------------------------------------------------------------------------
+
+
+def _ref_tol_unmatched(unmatched, pts, tol=NOISE_REL):
+    return [
+        v
+        for v in unmatched
+        if (best := _tol_match(v, pts)) is None or best > tol
+    ]
+
+
+def test_tol_unmatched_differential_fuzz():
+    rng = random.Random(2026_1226)
+    for _ in range(150):
+        n_pts = rng.randrange(0, 80)
+        scale_exp = rng.choice([0.05, 1.0, 100.0, 1e6])
+        planar_axis = rng.choice([None, None, 0, 1, 2])
+        pts = []
+        for _ in range(n_pts):
+            coords = [rng.uniform(-scale_exp, scale_exp) for _ in range(3)]
+            if planar_axis is not None:
+                coords[planar_axis] = rng.choice([0.0, -42.5]) if not pts else pts[0][planar_axis]
+            pts.append(tuple(coords))
+        if pts and rng.random() < 0.3:
+            pts.append(pts[0])  # exercise duplicate points
+
+        unmatched = []
+        n_queries = rng.randrange(0, 60)
+        for _ in range(n_queries):
+            mode = rng.randrange(5)
+            if pts and mode == 0:
+                # Strictly within NOISE_REL
+                p = rng.choice(pts)
+                sc = max(1.0, abs(p[0]), abs(p[1]), abs(p[2]))
+                unmatched.append(
+                    tuple(c + rng.uniform(-0.9, 0.9) * NOISE_REL * sc for c in p)
+                )
+            elif pts and mode == 1:
+                # Near the exact NOISE_REL boundary (slightly inside or outside)
+                p = rng.choice(pts)
+                sc = max(1.0, abs(p[0]), abs(p[1]), abs(p[2]))
+                axis = rng.randrange(3)
+                factor = rng.choice([1.0 - 1e-9, 1.0, 1.0 + 1e-9, 1.0 + 1e-6])
+                sign = rng.choice([-1.0, 1.0])
+                q = list(p)
+                q[axis] += sign * factor * NOISE_REL * sc
+                unmatched.append(tuple(q))
+            elif pts and mode == 2:
+                # Exact match
+                unmatched.append(rng.choice(pts))
+            else:
+                # Random point (likely miss)
+                unmatched.append(
+                    tuple(rng.uniform(-scale_exp, scale_exp) for _ in range(3))
+                )
+
+        expected = _ref_tol_unmatched(unmatched, pts)
+        got = _tol_unmatched(unmatched, pts)
+        assert got == expected
+        got_set = _tol_unmatched(unmatched, set(pts))
+        assert got_set == expected
+
+        got_first = _tol_unmatched(unmatched, pts, stop_on_first=True)
+        if expected:
+            assert got_first == [expected[0]]
+        else:
+            assert got_first == []
+
+
+def test_tol_unmatched_boundary_and_edge_cases():
+    # Empty sets
+    assert _tol_unmatched([], []) == []
+    assert _tol_unmatched([], [(1.0, 2.0, 3.0)]) == []
+    assert _tol_unmatched([(1.0, 2.0, 3.0)], []) == [(1.0, 2.0, 3.0)]
+    assert _tol_unmatched(
+        [(1.0, 2.0, 3.0), (4.0, 5.0, 6.0)], [], stop_on_first=True
+    ) == [(1.0, 2.0, 3.0)]
+
+    # Exact NOISE_REL boundary at negative & large scales
+    for base in (0.0, -0.25, -1e6, 1e6):
+        v = (base, -base, base * 0.5)
+        scale = max(1.0, abs(v[0]), abs(v[1]), abs(v[2]))
+        p_in = (v[0] + NOISE_REL * scale * (1.0 - 1e-12), v[1], v[2])
+        p_out = (v[0] + NOISE_REL * scale * (1.0 + 1e-12), v[1], v[2])
+        assert _tol_unmatched([v], [p_in]) == _ref_tol_unmatched([v], [p_in])
+        assert _tol_unmatched([v], [p_out]) == _ref_tol_unmatched([v], [p_out])
+
+    # Planar clouds along each constant axis
+    for const_axis in (0, 1, 2):
+        pts = []
+        for i in range(50):
+            c = [float(i), float(-i * 2), float(i * 0.5)]
+            c[const_axis] = 7.5
+            pts.append(tuple(c))
+        queries = [
+            tuple(x + (5e-6 if j != const_axis else 0.0) for j, x in enumerate(p))
+            for p in pts
+        ]
+        assert _tol_unmatched(queries, pts) == []
+
+    # Non-finite points in pts must not corrupt bisect ordering or match finite vertices
+    pts_with_nonfinite = [
+        (math.nan, 0.0, 0.0),
+        (0.0, math.inf, 0.0),
+        (0.0, 0.0, -math.inf),
+        (10.0, 20.0, 30.0),
+        (-5.0, 2.0, 1.0),
+    ]
+    v_match = (10.0 + 1e-7, 20.0, 30.0)
+    v_miss = (100.0, 200.0, 300.0)
+    v_nan = (math.nan, 20.0, 30.0)
+    v_inf = (math.inf, 20.0, 30.0)
+    assert _tol_unmatched(
+        [v_match, v_miss, v_nan, v_inf], pts_with_nonfinite
+    ) == [v_miss, v_nan, v_inf]
+    assert _tol_unmatched(
+        [v_match, v_nan, v_miss], pts_with_nonfinite, stop_on_first=True
+    ) == [v_nan]
+    assert _tol_unmatched(
+        [v_match], [(math.nan, math.nan, math.nan), (math.inf, 0.0, 0.0)]
+    ) == [v_match]
+
+
+def test_benchmark_tol_unmatched_speedup():
+    rng = random.Random(59_300)
+    n = 1500
+    pts = [
+        (rng.uniform(-1000.0, 1000.0), rng.uniform(-1000.0, 1000.0), rng.uniform(-1000.0, 1000.0))
+        for _ in range(n)
+    ]
+    noisy = [
+        (x + 1e-7 * max(1.0, abs(x)), y - 1e-7 * max(1.0, abs(y)), z + 1e-7 * max(1.0, abs(z)))
+        for (x, y, z) in pts
+    ]
+
+    old = _best_time(lambda: _ref_tol_unmatched(noisy, pts), 1)
+    new = _best_time(lambda: _tol_unmatched(noisy, pts), 3)
+    assert _tol_unmatched(noisy, pts) == []
+    assert _region_absorbs(pts, noisy) is True
+    assert new < old * 0.05, (
+        f"_tol_unmatched not dramatically faster: old={old:.4f}s new={new:.4f}s"
+    )
+
