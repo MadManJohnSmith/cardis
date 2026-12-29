@@ -5,8 +5,9 @@
 #
 #   git config core.hooksPath scripts/hooks
 #
-# scripts/check.sh and CI stay the authority. ruff reads the staged text; the
-# other checks read the working tree, so stage the whole of a note.
+# scripts/check.sh and CI stay the authority. ruff, rustfmt and the binary guard
+# read staged blobs; the other checks read the working tree, so stage the whole
+# of a note.
 set -uo pipefail
 cd "$(git rev-parse --show-toplevel)" || exit 1
 mapfile -d '' -t files < <(git diff --cached --name-only --diff-filter=ACMR -z)
@@ -15,9 +16,43 @@ mapfile -d '' -t files < <(git diff --cached --name-only --diff-filter=ACMR -z)
 mapfile -d '' -t touched < <(git diff --cached --name-only --no-renames -z)
 common=$(git rev-parse --path-format=absolute --git-common-dir)
 
-py=() notes=() evidence=0 triage=0
+failed=()
+run() {
+  local name=$1 out; shift
+  out=$("$@" 2>&1) || { failed+=("$name"); printf '%s\n' "--- $name" "$out" >&2; }
+}
+finish() {
+  [ ${#failed[@]} -eq 0 ] || { printf 'pre-commit: FAIL:'; printf ' [%s]' "${failed[@]}"; echo; } >&2
+  exit $((${#failed[@]} > 0))
+}
+
+check_binaries() {
+  local f magic bad=0
+  for f in "${files[@]}"; do
+    case "${f,,}" in
+      *.catpart | *.catproduct | *.catshape | *.catdrawing | *.cgr | *.model)
+        printf 'staged binary: %s\n' "$f"
+        bad=1
+        continue
+        ;;
+    esac
+    # Not a pipe: od reads only 8 bytes, and git would die of SIGPIPE on large blobs.
+    magic=$(od -An -tx1 -N8 < <(git show ":$f") | tr -d '[:space:]')
+    if [ "$magic" = "56355f4346563200" ]; then
+      printf 'staged CATIA bytes: %s\n' "$f"
+      bad=1
+    fi
+  done
+  return $bad
+}
+[ ${#files[@]} -eq 0 ] || run "binary guard" check_binaries
+
+py=() rs=() notes=() evidence=0 triage=0
 for f in "${files[@]}"; do
-  case "$f" in *.py) py+=("$f") ;; esac
+  case "$f" in
+    *.py) py+=("$f") ;;
+    port/*.rs) rs+=("$f") ;;
+  esac
   case "$f" in
     docs/evidence/*/*) ;;
     docs/evidence/*.md) notes+=("$f") ;;
@@ -30,24 +65,27 @@ for f in "${touched[@]}"; do
     scripts/triage/*) triage=1 ;;
   esac
 done
-[ $((${#py[@]} + evidence + triage)) -gt 0 ] || exit 0
+[ $((${#py[@]} + ${#rs[@]} + evidence + triage)) -gt 0 ] || finish
 
 # This checkout's environment, else the main checkout's (worktrees have none).
 bin=""
-for d in .venv/bin "$(dirname "$common")/.venv/bin"; do
-  [ -x "$d/python" ] && [ -x "$d/ruff" ] && { bin=$d; break; }
-done
-[ -n "$bin" ] || {
-  echo "pre-commit: FAIL: no .venv with ruff here or in the main checkout." >&2
-  echo "            python -m venv .venv && .venv/bin/pip install -e '.[test,lint]'" >&2
-  exit 1
-}
+if [ $((${#py[@]} + evidence + triage)) -gt 0 ]; then
+  for d in .venv/bin "$(dirname "$common")/.venv/bin"; do
+    [ -x "$d/python" ] && [ -x "$d/ruff" ] && { bin=$d; break; }
+  done
+  [ -n "$bin" ] || {
+    echo "pre-commit: FAIL: no .venv with ruff here or in the main checkout." >&2
+    echo "            python -m venv .venv && .venv/bin/pip install -e '.[test,lint]'" >&2
+    exit 1
+  }
+fi
 
-failed=()
-run() {
-  local name=$1 out; shift
-  out=$("$@" 2>&1) || { failed+=("$name"); printf '%s\n' "--- $name" "$out" >&2; }
-}
+if [ ${#rs[@]} -gt 0 ] && ! command -v rustfmt >/dev/null 2>&1; then
+  echo "pre-commit: FAIL: rustfmt not found on PATH." >&2
+  echo "            Install rustup, then run 'rustup toolchain install' inside port/ (port/rust-toolchain.toml)." >&2
+  exit 1
+fi
+
 lint_staged() {
   local f bad=0
   for f in "${py[@]}"; do
@@ -56,7 +94,23 @@ lint_staged() {
   done
   return $bad
 }
+fmt_staged_rust() {
+  local f out rc bad=0
+  for f in "${rs[@]}"; do
+    # Run inside port/ so rustup selects port/rust-toolchain.toml; avoid pipes for SIGPIPE.
+    # rustfmt --check on stdin exits 0 even when it prints a diff to stdout.
+    out=$((cd port && rustfmt --check --edition 2024) < <(git show ":$f"))
+    rc=$?
+    if [ $rc -ne 0 ] || [ -n "$out" ]; then
+      printf 'rustfmt: %s\n' "$f"
+      [ -z "$out" ] || printf '%s\n' "$out"
+      bad=1
+    fi
+  done
+  return $bad
+}
 [ ${#py[@]} -eq 0 ] || run "ruff" lint_staged
+[ ${#rs[@]} -eq 0 ] || run "rustfmt" fmt_staged_rust
 # git exports these to hooks; a check that runs git itself must not inherit them.
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX
 [ ${#notes[@]} -eq 0 ] || run "note figures" "$bin/python" scripts/agents/check_note_figures.py --in-scope "${notes[@]}"
@@ -66,5 +120,4 @@ if [ $evidence -eq 1 ]; then
 fi
 [ $triage -eq 0 ] || run "checks registry" "$bin/python" -m pytest -q -p no:cacheprovider tests/test_checks_registry.py
 
-[ ${#failed[@]} -eq 0 ] || { printf 'pre-commit: FAIL:'; printf ' [%s]' "${failed[@]}"; echo; } >&2
-exit $((${#failed[@]} > 0))
+finish
