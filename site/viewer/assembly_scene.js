@@ -750,6 +750,30 @@ export class AssemblyScene {
     /** @type {string|null} ID of currently isolated instance */
     this.isolatedInstanceId = null;
 
+    /** @type {string|null} ID of instance kept solid while others are ghosted */
+    this.ghostedTargetId = null;
+
+    /** @type {Map<THREE.Object3D, THREE.Material>} Original material references saved while ghosting */
+    this._savedMaterials = new Map();
+
+    /** @type {THREE.MeshStandardMaterial} Shared translucent material for ghosted instances */
+    this.ghostMaterial = new THREE.MeshStandardMaterial({
+      color: 0x8fb8d8,
+      metalness: 0.05,
+      roughness: 0.75,
+      transparent: true,
+      opacity: 0.18,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+
+    /** @type {THREE.LineBasicMaterial} Shared subtle edge material for ghosted instances */
+    this.ghostEdgesMaterial = new THREE.LineBasicMaterial({
+      color: 0x94a3b8,
+      transparent: true,
+      opacity: 0.25,
+    });
+
     /** @type {boolean} Global wireframe state */
     this.wireframe = false;
     /** @type {boolean} Global crease-edge overlay state (CATIA-style; on by default) */
@@ -1510,13 +1534,117 @@ export class AssemblyScene {
 
   /**
    * Sets visibility of all instances at once.
+   * When showing all, keeps unresolved and undecodable instances hidden
+   * (preserving the anti-masking and spatial-only rendering invariants).
    *
    * @param {boolean} visible
    */
   setAllVisibility(visible) {
+    const show = !!visible;
     for (const inst of this.instances.values()) {
-      inst.visible = !!visible;
+      if (show) {
+        const isSpatial = inst.userData && inst.userData.isPlacedSpatial;
+        inst.visible = !!isSpatial;
+      } else {
+        inst.visible = false;
+      }
     }
+  }
+
+  /**
+   * Restores all mesh and edge materials swapped during ghosting without
+   * mutating shared geometry pool materials.
+   *
+   * @private
+   */
+  _restoreGhostedMaterials() {
+    for (const [obj, origMat] of this._savedMaterials.entries()) {
+      if (obj) {
+        obj.material = origMat;
+        if (obj.isMesh && origMat && "wireframe" in origMat) {
+          origMat.wireframe = this.wireframe;
+        }
+      }
+    }
+    this._savedMaterials.clear();
+  }
+
+  /**
+   * Applies a shared translucent ghost material to all placed/identity instances
+   * other than `instanceId`, keeping `instanceId` solid.
+   * Never mutates shared GeometryPool materials in place.
+   *
+   * @param {string|null} instanceId - The instance to keep solid
+   * @param {boolean} [enabled] - Explicit state; omits to toggle when matching current target
+   * @returns {string|null} Active solid target instance ID, or null when ghosting is off
+   */
+  ghostOthers(instanceId, enabled) {
+    const shouldClear =
+      enabled === false ||
+      !instanceId ||
+      (enabled === undefined && this.ghostedTargetId === instanceId);
+    if (shouldClear) {
+      return this.clearGhosting();
+    }
+
+    const target = this.getInstance(instanceId);
+    if (!target || !target.userData || !target.userData.isPlacedSpatial) {
+      return this.clearGhosting();
+    }
+
+    this._restoreGhostedMaterials();
+    this.ghostedTargetId = instanceId;
+    this.ghostMaterial.wireframe = this.wireframe;
+
+    for (const inst of this.instances.values()) {
+      if (!inst.userData || !inst.userData.isPlacedSpatial) continue;
+      if (inst.name === instanceId) continue;
+
+      inst.traverse((child) => {
+        if (child.isMesh) {
+          if (!this._savedMaterials.has(child)) {
+            this._savedMaterials.set(child, child.material);
+          }
+          child.material = this.ghostMaterial;
+        } else if (child.name && child.name.endsWith("__edges")) {
+          if (!this._savedMaterials.has(child)) {
+            this._savedMaterials.set(child, child.material);
+          }
+          child.material = this.ghostEdgesMaterial;
+        }
+      });
+    }
+
+    return this.ghostedTargetId;
+  }
+
+  /**
+   * Clears active ghosting and restores original materials on all instances.
+   *
+   * @returns {null}
+   */
+  clearGhosting() {
+    this._restoreGhostedMaterials();
+    this.ghostedTargetId = null;
+    return null;
+  }
+
+  /**
+   * Returns whether ghost-others mode is currently active.
+   *
+   * @returns {boolean}
+   */
+  isGhostingActive() {
+    return this.ghostedTargetId !== null;
+  }
+
+  /**
+   * Returns the instance ID currently kept solid in ghost-others mode, or null.
+   *
+   * @returns {string|null}
+   */
+  getGhostedTargetId() {
+    return this.ghostedTargetId;
   }
 
   /**
@@ -1526,6 +1654,14 @@ export class AssemblyScene {
    */
   setWireframe(wireframe) {
     this.wireframe = !!wireframe;
+    if (this.ghostMaterial) {
+      this.ghostMaterial.wireframe = this.wireframe;
+    }
+    for (const origMat of this._savedMaterials.values()) {
+      if (origMat && "wireframe" in origMat) {
+        origMat.wireframe = this.wireframe;
+      }
+    }
     for (const inst of this.instances.values()) {
       inst.traverse((child) => {
         if (child.isMesh && child.material) {
@@ -1673,6 +1809,7 @@ export class AssemblyScene {
   clear() {
     this._sceneGeneration += 1;
     this._cancelEdgeBuild();
+    this.clearGhosting();
     for (const inst of this.instances.values()) {
       this.root.remove(inst);
     }
@@ -1694,6 +1831,12 @@ export class AssemblyScene {
     this._cancelEdgeBuild();
     if (this.edgesMaterial && typeof this.edgesMaterial.dispose === "function") {
       this.edgesMaterial.dispose();
+    }
+    if (this.ghostMaterial && typeof this.ghostMaterial.dispose === "function") {
+      this.ghostMaterial.dispose();
+    }
+    if (this.ghostEdgesMaterial && typeof this.ghostEdgesMaterial.dispose === "function") {
+      this.ghostEdgesMaterial.dispose();
     }
     this.geometryPool.dispose();
     if (this.scene) {

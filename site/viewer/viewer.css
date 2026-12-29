@@ -522,6 +522,75 @@ body { --accent: var(--link); }
   font-family: var(--mono);
 }
 
+/* 3b. Compact Bulk Action Bar (Show All, Hide Others, Ghost Others, Export CSV/JSON) */
+.assembly-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.assembly-actions-row {
+  display: grid;
+  gap: 6px;
+}
+
+.assembly-actions-vis {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.assembly-actions-export {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.assembly-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--card-edge);
+  background: var(--bg-soft);
+  color: var(--ink);
+  font: 500 12px/1.2 var(--sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.assembly-action-btn.assembly-action-export {
+  color: var(--ink-dim);
+}
+
+.assembly-action-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--ink);
+  background: var(--tint-soft);
+}
+
+.assembly-action-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.assembly-action-btn[aria-pressed="true"],
+.assembly-action-btn.is-active {
+  border-color: var(--accent);
+  background: var(--tint-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.assembly-action-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.assembly-action-btn svg {
+  flex-shrink: 0;
+}
+
 /* 4. Root Product Container Row */
 .tree-root-container {
   margin-bottom: 10px;

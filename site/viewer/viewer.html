@@ -155,6 +155,23 @@
         </div>
         <p class="lede">Parts and sub-assemblies in this product.</p>
         <div id="assembly-summary-bar" class="assembly-summary-bar"></div>
+        <div id="assembly-actions" class="assembly-actions" role="toolbar" aria-label="Assembly bulk actions">
+          <div class="assembly-actions-row assembly-actions-vis">
+            <button id="assembly-show-all" class="assembly-action-btn" type="button" disabled>Show All</button>
+            <button id="assembly-hide-others" class="assembly-action-btn" type="button" disabled>Hide Others</button>
+            <button id="assembly-ghost-others" class="assembly-action-btn" type="button" aria-pressed="false" disabled>Ghost Others</button>
+          </div>
+          <div class="assembly-actions-row assembly-actions-export">
+            <button id="assembly-export-csv" class="assembly-action-btn assembly-action-export" type="button" disabled>
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Export CSV</span>
+            </button>
+            <button id="assembly-export-json" class="assembly-action-btn assembly-action-export" type="button" disabled>
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Export JSON</span>
+            </button>
+          </div>
+        </div>
         <div class="assembly-search">
           <input type="search" id="assembly-search" placeholder="Find a part by name" aria-label="Find a part by name" autocomplete="off">
           <span id="assembly-search-count" class="dim" aria-live="polite"></span>
