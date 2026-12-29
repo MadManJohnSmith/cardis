@@ -55,6 +55,7 @@ the written output for inspection); usage errors exit 2.
 
 from __future__ import annotations
 
+import argparse
 import json
 import mmap
 import sys
@@ -124,7 +125,7 @@ def build_inspect_report(path: Path) -> dict:
     }
 
 
-def main_inspect(argv: list[str] | None = None) -> int:
+def main_inspect(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     """Entry point of the ``catpart-inspect`` console script.
 
     Accepts one or more ``.CATPart``/``.CATProduct`` files. A single-file
@@ -140,6 +141,7 @@ def main_inspect(argv: list[str] | None = None) -> int:
     """
     parser = build_parser(
         "catpart-inspect",
+        prog=prog,
         description=(
             "Inspect one or more CATIA V5 .CATPart/.CATProduct files and "
             "emit schema-versioned JSON (schema v1: magic, header dwords, "
@@ -243,7 +245,7 @@ def main_fitness(argv: list[str] | None = None) -> int:
     return 0
 
 
-def main_export(argv: list[str] | None = None) -> int:
+def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> int:
     """Entry point of the ``catpart-export`` console script (ticket #32).
 
     Exports one or more CATIA V5 files' nested-store geometry as binary PLY
@@ -260,6 +262,7 @@ def main_export(argv: list[str] | None = None) -> int:
     """
     parser = build_parser(
         "catpart-export",
+        prog=prog,
         description=(
             "Export the CATStdCont nested store's decoded geometry of one "
             "or more CATIA V5 .CATPart/.CATProduct files as binary PLY, "
@@ -487,3 +490,67 @@ def main_rewrite(argv: list[str] | None = None) -> int:
     json.dump(summary, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0
+
+
+_PUBLIC_SUBCOMMANDS: tuple[tuple[str, str], ...] = (
+    ("inspect", "Inspect a .CATPart/.CATProduct file and emit schema-v1 JSON"),
+    ("export", "Export decoded geometry as a binary PLY and emit a JSON summary"),
+    ("describe", "Describe a .CATPart/.CATProduct as prompt text or describe-v1 JSON"),
+    ("diff", "Compare two .CATPart/.CATProduct documents"),
+    ("assembly", "Build the assembly graph of a .CATProduct"),
+)
+
+
+def _run_describe(argv: list[str], *, prog: str) -> int:
+    from catpart.describe.cli import main as describe_main
+
+    return describe_main(argv, prog=prog)
+
+
+def _run_diff(argv: list[str], *, prog: str) -> int:
+    from catpart.diff.__main__ import main as diff_main
+
+    return diff_main(argv, prog=prog)
+
+
+def _run_assembly(argv: list[str], *, prog: str) -> int:
+    from catpart.assembly.cli import main as assembly_main
+
+    return assembly_main(argv, prog=prog)
+
+
+_SUBCOMMAND_HANDLERS = {
+    "inspect": main_inspect,
+    "export": main_export,
+    "describe": _run_describe,
+    "diff": _run_diff,
+    "assembly": _run_assembly,
+}
+
+
+def _build_main_parser(prog: str) -> argparse.ArgumentParser:
+    parser = build_parser(
+        prog,
+        description="CARDIS: reader for CATIA V5 .CATPart/.CATProduct binaries.",
+    )
+    subparsers = parser.add_subparsers(
+        dest="command",
+        metavar="<command>",
+        title="commands",
+    )
+    subparsers.required = True
+    for name, help_text in _PUBLIC_SUBCOMMANDS:
+        subparsers.add_parser(name, help=help_text, add_help=False)
+    return parser
+
+
+def main(argv: list[str] | None = None, *, prog: str | None = None) -> int:
+    """Unified entry point for ``cardis <subcommand>`` and ``python -m catpart``."""
+    args_list = list(sys.argv[1:] if argv is None else argv)
+    resolved_prog = prog or "cardis"
+    if args_list and args_list[0] in _SUBCOMMAND_HANDLERS:
+        cmd = args_list[0]
+        return _SUBCOMMAND_HANDLERS[cmd](args_list[1:], prog=f"{resolved_prog} {cmd}")
+    parser = _build_main_parser(resolved_prog)
+    parser.parse_args(args_list)
+    return 2  # pragma: no cover - parse_args exits on help/error

@@ -164,7 +164,11 @@ def _mesh_signature(mesh_body: PlanarBodyMesh) -> object:
     vertices = [
         tuple(round(value, 9) for value in point) for point in mesh_body.vertices
     ]
-    volume = abs(_signed_volume(mesh_body.vertices, list(mesh_body.triangles)))
+    volume = abs(
+        mesh.signed_volume(
+            mesh_body.vertices, list(mesh_body.triangles), precise=True
+        )
+    )
     area = mesh.mesh_area(list(mesh_body.triangles), list(mesh_body.vertices))
     return (
         frozenset(vertices),
@@ -340,7 +344,7 @@ def _decode_body(
         area = mesh.triangle_area(triangle, vertices)
         if not math.isfinite(area) or area <= 0.0:
             return None
-    signed_volume = _signed_volume(vertices, triangles)
+    signed_volume = mesh.signed_volume(vertices, triangles, precise=True)
     if signed_volume < 0.0:
         triangles = [(a, c, b) for a, b, c in triangles]
         signed_volume = -signed_volume
@@ -3123,47 +3127,6 @@ def _loop_sequence(
     return keys, points3
 
 
-def _loop_uv(
-    loop: _Face,
-    keys: list[tuple[str, int, int]],
-    coordinates: dict[int, Vec3],
-    width: float,
-) -> list[Vec2] | None:
-    """Parameter-space points of a cylinder loop, in cycle order.
-
-    The same seam vertex can arrive with u at either end of the
-    surface range (67.83 vs 5.0 on the measured hole wall); u is
-    unwrapped by continuity along the loop so the face polygon stays
-    on one sheet.
-    """
-    order = _cycle_edge_order(loop.edges)
-    if order is None:
-        return None
-    ordered: list[Vec2] = []
-    for edge_position, (edge, forward) in enumerate(order):
-        entries = _edge_entries(edge, coordinates)
-        if not forward:
-            entries.reverse()
-        segment = entries if edge_position == 0 else entries[1:]
-        for _key, _point, uv in segment:
-            if uv is None:
-                return None
-            ordered.append(uv)
-    if len(ordered) != len(keys) + 1:
-        return None
-    ordered.pop()
-    unwrapped: list[Vec2] = []
-    for uv in ordered:
-        u, v = uv
-        if unwrapped:
-            while u - unwrapped[-1][0] > width / 2.0:
-                u -= width
-            while unwrapped[-1][0] - u > width / 2.0:
-                u += width
-        unwrapped.append((u, v))
-    return unwrapped
-
-
 def _is_convex_polygon2d(points2: list[Vec2]) -> bool:
     """Convexity in parameter space; collinear edge points allowed."""
     if len(points2) < 3:
@@ -3789,39 +3752,6 @@ def _solve_vertex_coordinates(
     return solutions[0], tolerance
 
 
-def _face_cycle(edges: tuple[_Edge, ...]) -> list[int] | None:
-    adjacency: dict[int, list[int]] = collections.defaultdict(list)
-    edge_vertices = []
-    for index, edge in enumerate(edges):
-        adjacency[edge.v0].append(index)
-        adjacency[edge.v1].append(index)
-        edge_vertices.append((edge.v0, edge.v1))
-    if any(len(incident) != 2 for incident in adjacency.values()):
-        return None
-    start = min(adjacency)
-    current = start
-    previous_edge = None
-    cycle = [start]
-    used = set()
-    while True:
-        candidates = [index for index in adjacency[current] if index != previous_edge]
-        if not candidates:
-            return None
-        edge_index = min(candidates) if previous_edge is None else candidates[0]
-        if edge_index in used:
-            return None
-        used.add(edge_index)
-        v0, v1 = edge_vertices[edge_index]
-        following = v1 if current == v0 else v0
-        if following == start:
-            break
-        if following in cycle:
-            return None
-        cycle.append(following)
-        current, previous_edge = following, edge_index
-    return cycle if len(used) == len(edges) and len(cycle) == len(adjacency) else None
-
-
 def _newell_normal(points: list[Vec3]) -> Vec3 | None:
     if len(points) < 3:
         return None
@@ -3902,27 +3832,14 @@ def _is_convex_polygon(points: list[Vec3], tolerance: float) -> bool:
 def _one_triangle_component(triangles: list[Triangle]) -> bool:
     if not triangles:
         return False
-    parent = list(range(len(triangles)))
-
-    def find(item: int) -> int:
-        while parent[item] != item:
-            parent[item] = parent[parent[item]]
-            item = parent[item]
-        return item
-
-    def union(first: int, second: int) -> None:
-        first_root = find(first)
-        second_root = find(second)
-        if first_root != second_root:
-            parent[second_root] = first_root
-
+    disjoint = mesh.DisjointSet(len(triangles))
     owners: dict[tuple[int, int], int] = {}
     for triangle_index, (a, b, c) in enumerate(triangles):
         for first, second in ((a, b), (b, c), (c, a)):
-            edge = (first, second) if first < second else (second, first)
+            edge = mesh.edge_key(first, second)
             prior = owners.setdefault(edge, triangle_index)
-            union(prior, triangle_index)
-    return len({find(index) for index in range(len(triangles))}) == 1
+            disjoint.union(prior, triangle_index)
+    return len({disjoint.find(index) for index in range(len(triangles))}) == 1
 
 
 def _project(point: Vec3, origin: Vec3, u_axis: Vec3, v_axis: Vec3) -> Vec2:
@@ -4417,18 +4334,3 @@ def _orient_shell(
                 else triangle
             )
     return triangles
-
-
-def _signed_volume(vertices: tuple[Vec3, ...], triangles: list[Triangle]) -> float:
-    return math.fsum(
-        (
-            vertices[a][0]
-            * (vertices[b][1] * vertices[c][2] - vertices[b][2] * vertices[c][1])
-            + vertices[a][1]
-            * (vertices[b][2] * vertices[c][0] - vertices[b][0] * vertices[c][2])
-            + vertices[a][2]
-            * (vertices[b][0] * vertices[c][1] - vertices[b][1] * vertices[c][0])
-        )
-        / 6.0
-        for a, b, c in triangles
-    )
