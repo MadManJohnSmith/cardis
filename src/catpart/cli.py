@@ -389,8 +389,8 @@ def main_export(argv: list[str] | None = None, *, prog: str | None = None) -> in
     binary glTF 2.0 (GLB) and prints schema-versioned summary JSON
     (``export-summary-v1``) to stdout.
 
-    Single-file runs (one non-directory path with no ``--output-dir`` /
-    ``--out-dir``, ``--recursive``, or ``--jobs``) emit the schema-v1 summary
+    Single-file runs (one non-directory path with no ``--recursive`` or
+    ``--jobs``) emit the schema-v1 summary
     object directly (unchanged from v1) and exit 1 with one
     ``{"error_class": ..., "detail": ...}`` JSON line on stderr on failure.
     Batch runs (multiple paths, directories, or batch flags) run sequentially

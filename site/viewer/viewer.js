@@ -3137,7 +3137,7 @@ function renderMeasureList() {
   }
   if (focused !== undefined) {
     const row = measureList.querySelector(`li[data-measure-id="${focused}"]`) || measureList.lastElementChild;
-    row?.focus();
+    (row || measureBtn)?.focus();
   }
 }
 
