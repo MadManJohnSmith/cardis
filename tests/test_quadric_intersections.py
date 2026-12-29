@@ -712,6 +712,38 @@ def test_general_cylinder_cone_oblique_bspline() -> None:
     _assert_curve_residuals(curve, cylinder, cone, 5e-5)
 
 
+def test_evaluate_bspline_curve_endpoint_clamping() -> None:
+    params = {
+        "degree": 3,
+        "control_points": [
+            (1.0, 2.0, 3.0),
+            (2.0, 4.0, 3.5),
+            (4.0, 4.5, 4.5),
+            (6.0, 2.5, 5.0),
+            (8.0, 1.0, 6.0),
+        ],
+        "knots": [2.0, 3.5, 5.0],
+        "multiplicities": [4, 1, 4],
+    }
+    first_pole = params["control_points"][0]
+    last_pole = params["control_points"][-1]
+
+    # Exact endpoints match first and last control points.
+    assert evaluate_bspline_curve(params, 2.0) == pytest.approx(first_pole, abs=1e-12)
+    assert evaluate_bspline_curve(params, 5.0) == pytest.approx(last_pole, abs=1e-12)
+
+    # Parameters outside [knots[0], knots[-1]] clamp to endpoints.
+    assert evaluate_bspline_curve(params, -10.0) == pytest.approx(first_pole, abs=1e-12)
+    assert evaluate_bspline_curve(params, 1.9999) == pytest.approx(first_pole, abs=1e-12)
+    assert evaluate_bspline_curve(params, 5.0001) == pytest.approx(last_pole, abs=1e-12)
+    assert evaluate_bspline_curve(params, 42.0) == pytest.approx(last_pole, abs=1e-12)
+
+    # Interior evaluation produces finite coordinates strictly between endpoint x bounds.
+    mid = evaluate_bspline_curve(params, 3.5)
+    assert all(math.isfinite(coord) for coord in mid)
+    assert first_pole[0] < mid[0] < last_pole[0]
+
+
 # ---------------------------------------------------------------------------
 # Disjoint pairs
 # ---------------------------------------------------------------------------

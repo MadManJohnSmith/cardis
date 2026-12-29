@@ -390,3 +390,11 @@ pub fn decode_product_structure(bytes: &[u8]) -> Result<JsValue, JsValue> {
         Err(refusal) => Err(classified_error(refusal.class, &refusal.detail)),
     }
 }
+
+/// Deterministic SHA-256 source digest of `port/src/`, `port/Cargo.toml`,
+/// and `port/Cargo.lock` embedded at build time for cross-OS freshness
+/// verification.
+#[wasm_bindgen]
+pub fn wasm_source_digest() -> String {
+    crate::PORT_SOURCE_DIGEST.to_string()
+}

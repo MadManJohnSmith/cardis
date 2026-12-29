@@ -93,46 +93,57 @@ check("1.1: BADGE_CONFIG declares exact canonical labels, classes, CSS variables
   assert.equal(placed.pillClass, "pill good");
   assert.equal(placed.colorHex, "#22c55e");
   assert.equal(placed.cssVar, "var(--color-success)");
-  assert.ok(placed.tooltip.includes("spatial 3D transform"));
+  assert.ok(placed.tooltip.includes("3D position"));
 
-  // Identity: Cyan/Blue #06b6d4 / var(--color-info)
+  // Identity / At origin: Cyan/Blue #06b6d4 / var(--color-info)
   const identity = BADGE_CONFIG[STATUS_IDENTITY];
-  assert.equal(identity.label, "Identity");
+  assert.equal(identity.label, "At origin");
   assert.equal(identity.badgeClass, "badge-identity");
   assert.equal(identity.pillClass, "pill neutral");
   assert.equal(identity.colorHex, "#06b6d4");
   assert.equal(identity.cssVar, "var(--color-info)");
   assert.ok(identity.tooltip.includes("origin"));
 
-  // Unresolved Part: Amber/Yellow #f59e0b / var(--color-warning)
+  // Missing part: Amber/Yellow #f59e0b / var(--color-warning)
   const unresolved = BADGE_CONFIG[STATUS_UNRESOLVED];
-  assert.equal(unresolved.label, "Unresolved Part");
+  assert.equal(unresolved.label, "Missing part");
   assert.equal(unresolved.badgeClass, "badge-unresolved");
   assert.equal(unresolved.pillClass, "pill warn");
   assert.equal(unresolved.colorHex, "#f59e0b");
   assert.equal(unresolved.cssVar, "var(--color-warning)");
-  assert.ok(unresolved.tooltip.includes("never omitted"));
+  assert.ok(unresolved.tooltip.includes("listed in the tree"));
 
-  // Undecodable Placement: Red/Rose #ef4444 / var(--color-danger)
+  // Placement unavailable: Red/Rose #ef4444 / var(--color-danger)
   const undecodable = BADGE_CONFIG[STATUS_UNDECODABLE];
-  assert.equal(undecodable.label, "Undecodable Placement");
+  assert.equal(undecodable.label, "Placement unavailable");
   assert.equal(undecodable.badgeClass, "badge-undecodable");
   assert.equal(undecodable.pillClass, "pill bad");
   assert.equal(undecodable.colorHex, "#ef4444");
   assert.equal(undecodable.cssVar, "var(--color-danger)");
-  assert.ok(undecodable.tooltip.includes("anti-masking"));
+  assert.ok(undecodable.tooltip.includes("hidden instead of placed at the origin"));
 });
 
-check("1.2: viewer.css contains exact CSS color definitions and class selectors for badges", () => {
+check("1.2: viewer.css uses unified site/style.css semantic color tokens and badge selectors", () => {
   const cssPath = path.join(REPO_ROOT, "site", "viewer", "viewer.css");
+  const stylePath = path.join(REPO_ROOT, "site", "style.css");
   assert.ok(fs.existsSync(cssPath), "viewer.css must exist");
+  assert.ok(fs.existsSync(stylePath), "style.css must exist");
   const cssContent = fs.readFileSync(cssPath, "utf-8");
+  const styleContent = fs.readFileSync(stylePath, "utf-8");
 
-  // Verify CSS custom properties
-  assert.ok(cssContent.includes("--color-success: #22c55e"), "viewer.css must define --color-success");
-  assert.ok(cssContent.includes("--color-info: #06b6d4"), "viewer.css must define --color-info");
-  assert.ok(cssContent.includes("--color-warning: #f59e0b"), "viewer.css must define --color-warning");
-  assert.ok(cssContent.includes("--color-danger: #ef4444"), "viewer.css must define --color-danger");
+  // Verify unified semantic tokens are defined in site/style.css and referenced in viewer.css
+  assert.ok(styleContent.includes("--good:"), "style.css must define --good");
+  assert.ok(styleContent.includes("--cool:"), "style.css must define --cool");
+  assert.ok(styleContent.includes("--warn:"), "style.css must define --warn");
+  assert.ok(styleContent.includes("--bad:"), "style.css must define --bad");
+  assert.ok(cssContent.includes("var(--good)"), "viewer.css must reference var(--good)");
+  assert.ok(cssContent.includes("var(--cool)"), "viewer.css must reference var(--cool)");
+  assert.ok(cssContent.includes("var(--warn)"), "viewer.css must reference var(--warn)");
+  assert.ok(cssContent.includes("var(--bad)"), "viewer.css must reference var(--bad)");
+  assert.ok(!cssContent.includes("#22c55e"), "viewer.css must not hardcode #22c55e");
+  assert.ok(!cssContent.includes("#06b6d4"), "viewer.css must not hardcode #06b6d4");
+  assert.ok(!cssContent.includes("#f59e0b"), "viewer.css must not hardcode #f59e0b");
+  assert.ok(!cssContent.includes("#ef4444"), "viewer.css must not hardcode #ef4444");
 
   // Verify badge selectors
   assert.ok(cssContent.includes(".badge-placed"), "viewer.css must style .badge-placed");
@@ -346,8 +357,8 @@ check("3.1: Undecodable placements NEVER output origin identity coordinates tabl
     detail: "R15 legacy reference tags undecoded",
   });
   assert.ok(undecodableHtml.includes("inspector-notice bad"), "Must render bad inspector notice");
-  assert.ok(undecodableHtml.includes("Anti-masking invariant strictly enforced"), "Must cite anti-masking");
-  assert.ok(undecodableHtml.includes("never defaulted to origin identity"), "Must state never defaulted to origin");
+  assert.ok(undecodableHtml.includes("Placement unavailable"), "Must display plain placement unavailable title");
+  assert.ok(undecodableHtml.includes("hidden from the 3D view rather than placed at the origin"), "Must state plain anti-masking notice");
   assert.ok(undecodableHtml.includes("R15 legacy reference tags undecoded"), "Must show refusal detail");
   assert.equal(undecodableHtml.includes("<table"), false, "MUST NOT render any <table> for undecodable placement!");
   assert.equal(undecodableHtml.includes("0.0000 mm"), false, "MUST NOT contain 0.0000 mm coordinates!");
@@ -372,11 +383,11 @@ check("3.2: Contrast test: Resolved & Identity explicitly renders Origin Identit
   const doc = createMinimalDocument();
 
   const identityHtml = renderTransformTableHtml(null, STATUS_IDENTITY);
-  assert.ok(identityHtml.includes("Origin Identity Default"), "Must explain origin identity default");
+  assert.ok(identityHtml.includes("Placed at origin"), "Must explain origin placement");
   assert.ok(identityHtml.includes("aria-label=\"Identity coordinates table\""), "Must have identity table");
   assert.ok(identityHtml.includes("0.0000 mm"), "Identity table must render 0.0000 mm");
-  assert.ok(identityHtml.includes("Q<sub>w</sub>"), "Identity table must render Qw");
-  assert.ok(identityHtml.includes("1.0000"), "Identity table must render Qw = 1.0000");
+  assert.ok(identityHtml.includes("Rotation (deg)"), "Identity table must render Rotation (deg)");
+  assert.ok(identityHtml.includes("0.0°"), "Identity table must render 0.0 deg rotation");
 
   const identityRec = {
     instance_name: "DefaultOrigin.1",
@@ -392,9 +403,12 @@ check("3.2: Contrast test: Resolved & Identity explicitly renders Origin Identit
   const table = inspectorEl.querySelector("table.transform-table");
   assert.ok(table, "Identity element MUST render transform table");
   assert.equal(table.getAttribute("aria-label"), "Identity coordinates table");
+  const techDetails = inspectorEl.querySelector("details.tech-details");
+  assert.ok(techDetails, "Identity inspector must include collapsed Technical details");
+  assert.ok(techDetails.innerHTML.includes("Q<sub>w</sub>") && techDetails.innerHTML.includes("1.0000"));
 });
 
-check("3.3: Resolved & Placed renders Spatial Coordinates Table with w-first quaternion", () => {
+check("3.3: Resolved & Placed renders Spatial Coordinates Table with XYZ degrees and collapsed quaternion", () => {
   const doc = createMinimalDocument();
   const transform = [12.34567, -45.6789, 789.0123, 0.70710678, 0.0, 0.70710678, 0.0];
 
@@ -403,8 +417,8 @@ check("3.3: Resolved & Placed renders Spatial Coordinates Table with w-first qua
   assert.ok(placedHtml.includes("12.3457 mm"), "X formatted to 4 decimals");
   assert.ok(placedHtml.includes("-45.6789 mm"), "Y formatted to 4 decimals");
   assert.ok(placedHtml.includes("789.0123 mm"), "Z formatted to 4 decimals");
-  assert.ok(placedHtml.includes("Q<sub>w</sub>"));
-  assert.ok(placedHtml.includes("0.7071"));
+  assert.ok(placedHtml.includes("Rotation (deg)"));
+  assert.ok(placedHtml.includes("90.0°"), "Y rotation formatted in degrees");
 
   const placedRec = {
     instance_name: "SpatialWing.1",
@@ -418,6 +432,9 @@ check("3.3: Resolved & Placed renders Spatial Coordinates Table with w-first qua
   const table = inspectorEl.querySelector("table.transform-table");
   assert.ok(table, "Spatial element must render transform table");
   assert.equal(table.getAttribute("aria-label"), "Spatial coordinates table");
+  const techDetails = inspectorEl.querySelector("details.tech-details");
+  assert.ok(techDetails, "Spatial inspector must include collapsed Technical details");
+  assert.ok(techDetails.innerHTML.includes("Q<sub>w</sub>") && techDetails.innerHTML.includes("0.7071"));
 });
 
 // =============================================================================
@@ -669,11 +686,11 @@ check("5.3: Empty inspector state renders proper placeholder guidance", () => {
   const doc = createMinimalDocument();
   const emptyHtml = renderInspectorHtml(null);
   assert.ok(emptyHtml.includes("inspector-empty"));
-  assert.ok(emptyHtml.includes("Select an instance to view transform and pairing details."));
+  assert.ok(emptyHtml.includes("Select a part in the tree to view its position and orientation."));
 
   const el = createInspectorElement(null, {}, doc);
   assert.ok(el.querySelector(".inspector-empty"));
-  assert.ok(el.textContent.includes("Select an instance to view transform and pairing details."));
+  assert.ok(el.textContent.includes("Select a part in the tree to view its position and orientation."));
 });
 
 // =============================================================================
