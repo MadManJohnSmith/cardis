@@ -472,9 +472,9 @@ def analyse_cap(
         _plane_fit,
         _polygon_area2,
         _project_polygon,
-        _signed_volume,
         close_shells,
     )
+    from catpart.geometry.mesh import signed_volume as _signed_volume
 
     points = tuple((float(x), float(y), float(z)) for x, y, z in vertices)
     groups = tuple(groups)
