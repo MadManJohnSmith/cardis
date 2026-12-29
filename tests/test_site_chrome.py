@@ -80,6 +80,18 @@ def test_licensing_pages_have_required_sections_and_form() -> None:
             assert needle in text, f"{path} missing {needle!r}"
         assert "cardis.dev" not in text, path
         assert "formsubmit.co" not in text, path
+        lower = text.lower()
+        for forbidden in (
+            "business day",
+            "business-day",
+            "día hábil",
+            "días hábiles",
+            "warranted",
+            "garantizada",
+            "perpetual",
+            "perpetuos",
+        ):
+            assert forbidden not in lower, f"{path} makes ungrounded claim {forbidden!r}"
     js = (chrome.SITE / "licensing.js").read_text(encoding="utf-8")
     assert "cardis.dev" not in js
     assert "formsubmit.co" not in js

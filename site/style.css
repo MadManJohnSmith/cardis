@@ -791,9 +791,9 @@ ul.search-hits mark { background: var(--tint); color: var(--ink); border-radius:
 
 .lic-tracks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; margin-top: 14px; }
 .lic-track { background: var(--card); border: 1px solid var(--card-edge); border-radius: var(--radius); padding: 20px 22px; display: flex; flex-direction: column; gap: 10px; }
-.lic-track-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.lic-track-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .lic-track h3 { font-family: var(--display); font-size: 16px; font-weight: 700; line-height: 1.3; }
-.lic-badge { font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 6px; background: var(--bg-soft); border: 1px solid var(--card-edge); color: var(--ink-dim); white-space: nowrap; }
+.lic-badge { font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 6px; background: var(--bg-soft); border: 1px solid var(--card-edge); color: var(--ink-dim); white-space: nowrap; flex: none; }
 .lic-badge.custom { background: var(--tint); border-color: color-mix(in srgb, var(--accent) 32%, transparent); color: var(--accent-ink); }
 .lic-track p { color: var(--ink-dim); font-size: 14.5px; line-height: 1.55; }
 

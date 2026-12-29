@@ -64,7 +64,7 @@ PAGES: dict[str, tuple[str, str, str, str]] = {
     "viewer/viewer.html": ("en", "viewer", "3D viewer — CARDIS",
                            "Open CATIA V5 .CATPart and .CATProduct files in 3D in your browser. Nothing is uploaded."),
     "licensing.html": ("en", "licensing", "Licensing — CARDIS",
-                       "Commercial licensing for CARDIS without AGPL obligations: AGPL-3.0 vs. Commercial comparison, support SLAs, FAQ, and inquiry form."),
+                       "Commercial licensing for CARDIS without AGPL obligations: AGPL-3.0 vs. Commercial comparison, optional support and SLAs, FAQ, and inquiry form."),
     "404.html": ("en", "", "Page not found — CARDIS",
                  "This page does not exist. CARDIS used to be called catpart-parser."),
     "es/index.html": ("es", "index", "CARDIS: abre archivos CATIA V5 sin CATIA",
@@ -74,7 +74,7 @@ PAGES: dict[str, tuple[str, str, str, str]] = {
     "es/results.html": ("es", "results", "Resultados — CARDIS",
                         "Lo que CARDIS puede hacer hoy, en palabras claras: cuántos archivos CATIA lee, cuántas piezas muestra en 3D y qué significa cada cifra."),
     "es/licensing.html": ("es", "licensing", "Licencia — CARDIS",
-                          "Licencia comercial de CARDIS sin obligaciones AGPL: comparación AGPL-3.0 vs. Comercial, niveles de soporte SLA, preguntas frecuentes y formulario de solicitud."),
+                          "Licencia comercial de CARDIS sin obligaciones AGPL: comparación AGPL-3.0 vs. Comercial, soporte y SLA opcionales, preguntas frecuentes y formulario de solicitud."),
 }
 VIEWERS = ("viewer/viewer.html", "es/viewer.html")
 # Pages that exist in both languages: English path -> Spanish path.
