@@ -44,15 +44,16 @@
 
   <div class="viewer-grid">
     <section class="stage panel">
-      <div id="drop" class="drop" role="button" tabindex="0" aria-label="Elige o suelta archivos CATIA V5">
-        <input type="file" id="file-input" accept=".CATPart,.catpart,.CATProduct,.catproduct,.zip" multiple hidden>
-        <div class="drop-inner">
+      <input type="file" id="file-input" accept=".CATPart,.catpart,.CATProduct,.catproduct,.zip" multiple hidden>
+      <button type="button" id="drop" class="drop">
+        <span class="drop-inner">
           <svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M24 6v24m0 0 8-8m-8 8-8-8" style="stroke:var(--accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 34v6h32v-6" style="stroke:var(--ink-faint)" stroke-width="3" stroke-linecap="round"/></svg>
-          <p><strong>Suelta aquí un .CATPart, .CATProduct o .zip</strong>, o haz clic para elegir archivos.</p>
-          <p class="dim">Se decodifica en tu equipo con el port a WebAssembly. Si algo falla, verás el error
-          clasificado, nunca una pantalla en blanco.</p>
-        </div>
-      </div>
+          <span class="drop-line"><strong>Suelta aquí un .CATPart, .CATProduct o .zip</strong>, o haz clic para elegir archivos.</span>
+          <span class="drop-line dim">Se decodifica en tu equipo con el port a WebAssembly. Si algo falla, verás el error
+          clasificado, nunca una pantalla en blanco.</span>
+          <span class="drop-compact-label">Cargar otro .CATPart — haz clic o suelta aquí.</span>
+        </span>
+      </button>
       <div class="samples">
         <span class="dim">¿No tienes un archivo CATIA a la mano?</span>
         <button type="button" data-sample="samples/box.sample" disabled>Probar con una caja</button>
