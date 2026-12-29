@@ -778,6 +778,13 @@ export class AssemblyScene {
     this.wireframe = false;
     /** @type {boolean} Global crease-edge overlay state (CATIA-style; on by default) */
     this.edgesEnabled = true;
+    /** @type {number} Crease-edge threshold angle in degrees (0..90) */
+    this.edgeThresholdAngle =
+      typeof options.edgeThresholdAngle === "number" && Number.isFinite(options.edgeThresholdAngle)
+        ? Math.max(0, Math.min(90, Math.round(options.edgeThresholdAngle)))
+        : 25;
+    /** @type {(() => void)|null} Optional callback invoked after lazy edge slices update the scene */
+    this._onEdgesUpdated = typeof options.onEdgesUpdated === "function" ? options.onEdgesUpdated : null;
     /** @type {THREE.LineBasicMaterial} Shared dark subtle edge-line material */
     this.edgesMaterial = new THREE.LineBasicMaterial({
       color: 0x1c1d20,
@@ -1012,12 +1019,36 @@ export class AssemblyScene {
    * @param {(bytes: Uint8Array) => { vertices: Float32Array, triangles: Uint32Array, curves: Float32Array[], summary: any }} [options.decodeExport]
    * @param {any} [options.orbit] - Camera orbit controller to auto-frame
    * @param {boolean} [options.autoFrame=true]
-   * @returns {Promise<{ totalInstances: number, placedInstances: number, identityInstances: number, unresolvedInstances: number, undecodableInstances: number, uniqueGeometries: number }>}
+   * @param {() => boolean} [options.isCancelled] - Cancellation predicate checked across awaits
+   * @returns {Promise<{ totalInstances: number, placedInstances: number, identityInstances: number, unresolvedInstances: number, undecodableInstances: number, uniqueGeometries: number, cancelled?: boolean }>}
    */
   async loadAssembly(productDoc, catalog = null, options = {}) {
     if (!productDoc || !Array.isArray(productDoc.instances)) {
       throw new Error("Invalid product structure: missing instances array");
     }
+
+    const isCancelled = typeof options.isCancelled === "function" ? options.isCancelled : () => false;
+    const cancelledResult = () => ({
+      cancelled: true,
+      totalInstances: 0,
+      placedInstances: 0,
+      identityInstances: 0,
+      unresolvedInstances: 0,
+      undecodableInstances: 0,
+      spatialInstances: 0,
+      uniqueGeometries: 0,
+    });
+    const formatDecodeError = (err) => {
+      if (!err) return "unknown decode error";
+      if (typeof err === "object") {
+        if (err.error_class && err.detail) return `${err.error_class}: ${err.detail}`;
+        if (err.detail) return String(err.detail);
+        if (err.message) return String(err.message);
+      }
+      return String(err);
+    };
+
+    if (isCancelled()) return cancelledResult();
 
     // Reset previous assembly state and GPU geometry pool (§5.3)
     this.clear();
@@ -1025,6 +1056,8 @@ export class AssemblyScene {
 
     const loadGeneration = this._sceneGeneration;
     const decodeFn = options.decodeExport;
+    const failedParts = new Set();
+    const failedPartDetails = new Map();
     const frameBudgetMs =
       typeof options.yieldBudgetMs === "number" && options.yieldBudgetMs >= 0
         ? options.yieldBudgetMs
@@ -1033,6 +1066,7 @@ export class AssemblyScene {
 
     // 1. Resolve and decode geometries
     for (let index = 0; index < productDoc.instances.length; index += 1) {
+      if (isCancelled()) return cancelledResult();
       if (this._sceneGeneration !== loadGeneration) {
         return {
           totalInstances: this.instances.size,
@@ -1055,11 +1089,23 @@ export class AssemblyScene {
         continue;
       }
 
-      if (!this.geometryPool.has(partNumber) && catalog && typeof catalog.resolvePart === "function") {
+      const partKey = normalizePartNumber(partNumber).toLowerCase();
+      if (
+        !this.geometryPool.has(partNumber) &&
+        !failedParts.has(partKey) &&
+        catalog &&
+        typeof catalog.resolvePart === "function"
+      ) {
         const catEntry = catalog.resolvePart(partNumber);
         if (catEntry && typeof catEntry.getGeometry === "function") {
           try {
             const decoded = await catEntry.getGeometry();
+            if (isCancelled()) {
+              if (decoded?.geometry && typeof decoded.geometry.dispose === "function") {
+                decoded.geometry.dispose();
+              }
+              return cancelledResult();
+            }
             if (this._sceneGeneration !== loadGeneration) {
               if (decoded?.geometry && typeof decoded.geometry.dispose === "function") {
                 decoded.geometry.dispose();
@@ -1083,11 +1129,15 @@ export class AssemblyScene {
               );
             }
           } catch (err) {
+            if (isCancelled()) return cancelledResult();
+            failedParts.add(partKey);
+            failedPartDetails.set(partKey, formatDecodeError(err));
             console.warn(`Failed to load predecoded geometry for part "${partNumber}":`, err);
           }
         } else if (catEntry && typeof catEntry.getBytes === "function" && decodeFn) {
           try {
             const bytes = await catEntry.getBytes();
+            if (isCancelled()) return cancelledResult();
             if (this._sceneGeneration !== loadGeneration) {
               return {
                 totalInstances: this.instances.size,
@@ -1115,11 +1165,15 @@ export class AssemblyScene {
               }
             }
           } catch (err) {
-            // Non-fatal part decode failure; logged and marked unresolved
+            if (isCancelled()) return cancelledResult();
+            // Non-fatal part decode failure; logged and marked undecodable
+            failedParts.add(partKey);
+            failedPartDetails.set(partKey, formatDecodeError(err));
             console.warn(`Failed to decode part "${partNumber}":`, err);
           }
         }
       }
+      if (isCancelled()) return cancelledResult();
       options.onProgress?.({ completed: index + 1, total: productDoc.instances.length, partNumber });
       if (nowMs() - sliceStart >= frameBudgetMs) {
         await yieldToMacrotask();
@@ -1139,18 +1193,31 @@ export class AssemblyScene {
       };
     }
 
+    if (isCancelled()) return cancelledResult();
+
     // 2. Instantiate all declared instances
     for (const record of productDoc.instances) {
       let status = record.placement_status || STATUS_PLACED;
-      // If part is not in geometry pool, mark as unresolved
+      let classificationDetail = record.classification_detail || null;
+      const partKey = normalizePartNumber(record.part_number).toLowerCase();
+      // Distinguish decode failures (present in catalog, decode threw) from missing parts
       if (!this.geometryPool.has(record.part_number)) {
-        status = STATUS_UNRESOLVED;
+        if (failedParts.has(partKey)) {
+          status = STATUS_UNDECODABLE;
+          const decodeErr = failedPartDetails.get(partKey);
+          classificationDetail = classificationDetail
+            ? `${classificationDetail}; part decode failed: ${decodeErr}`
+            : `part decode failed: ${decodeErr}`;
+        } else if (status !== STATUS_UNDECODABLE) {
+          status = STATUS_UNRESOLVED;
+        }
       }
 
       this.addInstance(
         {
           ...record,
           placement_status: status,
+          classification_detail: classificationDetail,
         },
         { _skipBoundsRecompute: true },
       );
@@ -1737,7 +1804,7 @@ export class AssemblyScene {
       const entry = this.geometryPool.entries.get(canonicalName);
       if (!entry || entry.edges || !entry.geometry || !entry.geometry.index) continue;
 
-      entry.edges = new THREE.EdgesGeometry(entry.geometry, 25);
+      entry.edges = new THREE.EdgesGeometry(entry.geometry, this.edgeThresholdAngle);
       const matchingInstances = instancesByGeometry.get(entry.geometry);
       if (matchingInstances) {
         for (const inst of matchingInstances) {
@@ -1755,11 +1822,56 @@ export class AssemblyScene {
       }
     }
 
+    if (this._onEdgesUpdated) {
+      this._onEdgesUpdated();
+    }
+
     if (this._edgeQueue.length > 0 && generation === this._edgeGeneration && this.edgesEnabled) {
       this._edgeTimerId = setTimeout(() => {
         this._edgeTimerId = null;
         this._processEdgeSlice(generation);
       }, 0);
+    }
+  }
+
+  /**
+   * Updates the shared crease-edge material color across all instances.
+   *
+   * @param {string|number|THREE.Color} color
+   */
+  setEdgeColor(color) {
+    if (this.edgesMaterial && this.edgesMaterial.color) {
+      this.edgesMaterial.color.set(color);
+    }
+  }
+
+  /**
+   * Updates the crease-edge threshold angle (0..90 degrees) and rebuilds
+   * pool EdgesGeometry entries lazily when edges are enabled.
+   *
+   * @param {number} angleDeg
+   */
+  setEdgeAngle(angleDeg) {
+    const next = Math.max(0, Math.min(90, Math.round(Number(angleDeg))));
+    if (!Number.isFinite(next) || next === this.edgeThresholdAngle) return;
+    this.edgeThresholdAngle = next;
+    this._cancelEdgeBuild();
+    for (const inst of this.instances.values()) {
+      for (let i = inst.children.length - 1; i >= 0; i--) {
+        const child = inst.children[i];
+        if (child.name && child.name.endsWith("__edges")) {
+          inst.remove(child);
+        }
+      }
+    }
+    for (const entry of this.geometryPool.entries.values()) {
+      if (entry.edges) {
+        entry.edges.dispose();
+        entry.edges = null;
+      }
+    }
+    if (this.edgesEnabled) {
+      this._schedulePendingEdges();
     }
   }
 
