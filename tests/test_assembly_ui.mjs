@@ -1787,6 +1787,95 @@ test("Unresolved tree rows render inline Browse button in both HTML and DOM fact
   assert.equal(selectCalls.length, 0, "Clicking Browse must not trigger row selection");
 });
 
+test("Flat preview manifest and all-origin-identity assemblies hide explode toolbar and render mesh counts", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const summaryContainer = doc.createElement("div");
+  const inspectorContainer = doc.createElement("div");
+  const toolbarContainer = doc.createElement("div");
+
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    summaryContainer,
+    inspectorContainer,
+    toolbarContainer,
+  });
+
+  const flatDoc = {
+    schema: "catpart-viewer-flat-assembly-v1",
+    product_name: "TR-1700 S42 — 756 unique mesh preview",
+    is_flat_preview: true,
+    instances: [
+      {
+        instance_name: "BW-Hull-Bow-YL",
+        part_number: "BW-Hull-Bow-YL",
+        placement_status: STATUS_IDENTITY,
+        transform: [0, 0, 0, 1, 0, 0, 0],
+        vertex_count: 3877,
+        triangle_count: 4981,
+      },
+      {
+        instance_name: "BW-Hull-Bow-YR",
+        part_number: "BW-Hull-Bow-YR",
+        placement_status: STATUS_IDENTITY,
+        transform: [0, 0, 0, 1, 0, 0, 0],
+        vertex_count: 3851,
+        triangle_count: 5617,
+      },
+    ],
+  };
+
+  ui.setAssembly(flatDoc, null);
+
+  // Exploded view toolbar is hidden for flat preview
+  assert.equal(toolbarContainer.hidden, true, "Explode toolbar must be hidden for all-identity flat preview");
+
+  // Summary bar shows flat mesh preview chip and total part count
+  const summaryHtml = summaryContainer.innerHTML;
+  assert.ok(summaryHtml.includes("summary-flat-preview"), "Summary must render flat-preview chip");
+  assert.ok(summaryHtml.includes("2") && summaryHtml.includes("Flat mesh preview"), "Summary must show part count and Flat mesh preview label");
+
+  // Tree renders all instances without duplicating identical part_number in parens
+  const nodes = treeContainer.querySelectorAll(".tree-node");
+  assert.equal(nodes.length, 2, "Tree must render all flat preview instances");
+  assert.equal(nodes[0].querySelector(".part-number"), null, "Redundant part_number span omitted when identical in flat preview");
+
+  // Selecting an instance shows formatted vertex/triangle counts and flat-preview disclaimer
+  ui.selectInstance("BW-Hull-Bow-YL");
+  const inspectorHtml = inspectorContainer.innerHTML;
+  assert.ok(inspectorHtml.includes("BW-Hull-Bow-YL"), "Inspector must show instance name");
+  assert.ok(inspectorHtml.includes("3,877 vertices · 4,981 triangles"), "Inspector must show formatted vertex and triangle counts");
+  assert.ok(inspectorHtml.includes("Flat mesh preview (world-space geometry)"), "Inspector must label mode as flat mesh preview");
+  assert.ok(inspectorHtml.includes("placement transforms are not reconstructed"), "Inspector must show flat preview callout");
+
+  // Non-flat assembly where all instances share origin identity also hides the explode toolbar
+  // and displays Mesh Vertices / Mesh Triangles rows when counts are present
+  const originOnlyProduct = {
+    product_name: "OriginOnly.CATProduct",
+    instances: [
+      {
+        instance_name: "PartA.1",
+        part_number: "PartA",
+        placement_status: STATUS_IDENTITY,
+        transform: [0, 0, 0, 1, 0, 0, 0],
+        vertex_count: 3877,
+        triangle_count: 4981,
+      },
+    ],
+  };
+  ui.setAssembly(originOnlyProduct, null);
+  assert.equal(toolbarContainer.hidden, true, "Explode toolbar must be hidden when all instances share origin identity");
+  ui.selectInstance("PartA.1");
+  const originInspectorHtml = inspectorContainer.innerHTML;
+  assert.ok(originInspectorHtml.includes("Mesh Vertices") && originInspectorHtml.includes("3,877"), "Non-flat inspector must show Mesh Vertices when present");
+  assert.ok(originInspectorHtml.includes("Mesh Triangles") && originInspectorHtml.includes("4,981"), "Non-flat inspector must show Mesh Triangles when present");
+
+  // Loading a normal placed assembly unhides the explode toolbar again
+  ui.setAssembly(twoPartProduct(), null);
+  assert.equal(toolbarContainer.hidden, false, "Explode toolbar must unhide for placed assemblies");
+});
+
 /* -------------------------------------------------------------------------- */
 /* Execute All Tests                                                          */
 /* -------------------------------------------------------------------------- */

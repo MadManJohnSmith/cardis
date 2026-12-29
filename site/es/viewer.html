@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html dd9d5ad0c16e11d9">
+<meta name="cardis:translation-of" content="viewer/viewer.html ec8c639f742b9a11">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -80,6 +80,18 @@
       <div id="scene-wrap" class="scene-wrap">
         <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="Vista 3D del archivo abierto" aria-describedby="scene-hint" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + = -"></canvas>
         <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="Cubo de orientación 3D" title="Haz clic en una cara para alinear la vista"></div>
+        <div id="scene-loader" class="scene-loader" role="status" aria-live="polite" hidden>
+          <div class="scene-loader-card">
+            <div id="scene-loader-title" class="scene-loader-title">Cargando la vista previa del submarino S42…</div>
+            <div id="scene-loader-bar" class="scene-loader-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div id="scene-loader-fill" class="scene-loader-fill"></div>
+            </div>
+            <div class="scene-loader-meta">
+              <span id="scene-loader-count" class="scene-loader-count">0 / 756 piezas</span>
+              <span id="scene-loader-pct" class="scene-loader-pct">0%</span>
+            </div>
+          </div>
+        </div>
       </div>
       <div id="display-label" class="display-label" hidden>
         <span id="display-label-text" class="display-label-text"></span>
