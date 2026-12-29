@@ -86,7 +86,7 @@ NAV = {
            ("evidence", "Evidencia", "evidence.html"), ("grind", "Progreso", "grind.html")],
 }
 TEXT = {
-    "en": {"skip": "Skip to content", "site": "Site", "other": "Español", "theme": "Switch between light and dark",
+    "en": {"skip": "Skip to content", "site": "Site", "other": "Español", "theme": "Light theme",
            "cols": [
                ("Use it", [("Open the viewer", "viewer/viewer.html"),
                            ("Submarine demo", "viewer/viewer.html?flatAssembly=assets/s42/assembly.json"),
@@ -102,7 +102,7 @@ TEXT = {
            "legal": "This project reads the format for interoperability. It uses no Dassault code and no leaked "
                     "specifications. CATIA is a trademark of Dassault Systèmes SE; this project is not affiliated with or "
                     "endorsed by Dassault Systèmes. CARDIS was first published as catpart-parser. © 2026 Alan Daniel Salas Parada. Licensed under AGPL-3.0-only or a commercial license."},
-    "es": {"skip": "Ir al contenido", "site": "Sitio", "other": "English", "theme": "Cambiar entre claro y oscuro",
+    "es": {"skip": "Ir al contenido", "site": "Sitio", "other": "English", "theme": "Tema claro",
            "cols": [
                ("Úsalo", [("Abrir el visor", "es/viewer.html"),
                           ("Demo del submarino", "es/viewer.html?flatAssembly=../viewer/assets/s42/assembly.json"),

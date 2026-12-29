@@ -5,6 +5,7 @@
    the decoder reports them. Nothing here changes what is decoded or shown,
    only the words around it. */
 (function () {
+  window.cardisTranslate = function (text) { return text; };
   if (document.documentElement.lang !== "es") return;
   // Whole-phrase rules first, then the shorter ones that appear inside longer text.
   var RULES = [
@@ -44,6 +45,8 @@
     [/^No named features found$/, "No se encontraron operaciones con nombre"],
     [/^(\d+) parametric feature record\(s\) listed by name \(not 3D geometry\)\.$/, "$1 registro(s) de operaciones paramétricas listados por nombre (no geometría 3D)."],
     [/^(.+): (\d+) feature record\(s\) in this part \(name list only, not 3D geometry\)\.$/, "$1: $2 registro(s) de operación en esta pieza (solo lista de nombres, no geometría 3D)."],
+    [/^(.+) deselected\.$/, "$1 deseleccionado."],
+    [/^first offset$/, "primer desplazamiento"],
     [/^failed check$/, "prueba fallida"], [/^vertices$/, "vértices"], [/^triangles$/, "triángulos"],
     [/^degenerate$/, "degenerados"], [/^bounding box$/, "caja envolvente"], [/^warnings$/, "advertencias"],
     [/^no file loaded$/, "sin archivo cargado"],
@@ -102,6 +105,7 @@
     for (var i = 0; i < RULES.length; i++) out = out.replace(RULES[i][0], RULES[i][1]);
     return out;
   }
+  window.cardisTranslate = tr;
   function walk(node) {
     if (node.nodeType === 3) {
       var raw = node.nodeValue, trimmed = raw.trim();

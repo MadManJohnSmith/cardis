@@ -800,14 +800,30 @@ function renderGate(summary) {
    The sanity gate only checks for a non-empty manifold mesh; the summary's
    `quality` block names what this export did not export or inferred. Shown
    on screen next to the canvas so a pass is never read as "complete". */
+const QUALITY_NOTE = "Mesh is viewable, but some surfaces were skipped or estimated.";
+
+function translateStatus(text) {
+  return typeof window.cardisTranslate === "function" ? window.cardisTranslate(text) : text;
+}
+
+function announceStatus(text) {
+  if (!text || typeof window.cardisAnnounce !== "function") return;
+  window.cardisAnnounce(translateStatus(text));
+}
+
 function renderQualityBadge(summary) {
   if (!els.qualityBadge) return;
   const badges = summary ? qualityBadges(summary.quality) : [];
   els.qualityBadge.hidden = badges.length === 0;
   els.qualityBadge.innerHTML = badges.length
     ? badges.map((b) => `<span class="q ${b.kind}" title="${esc(b.title)}">${esc(b.text)}</span>`).join("") +
-      `<span class="q-note">Mesh is viewable, but some surfaces were skipped or estimated.</span>`
+      `<span class="q-note">${QUALITY_NOTE}</span>`
     : "";
+  if (badges.length && typeof window.cardisAnnounce === "function") {
+    const parts = badges.map((b) => translateStatus(b.text));
+    parts.push(translateStatus(QUALITY_NOTE));
+    window.cardisAnnounce(parts.join(". "));
+  }
 }
 
 function clearGate() {
@@ -969,6 +985,7 @@ function onFeatureRowClick(button) {
       els.featureDetail.hidden = true;
       els.featureDetail.innerHTML = "";
     }
+    announceStatus(`${button.dataset.type} deselected.`);
     return;
   }
   button.classList.add("selected");
@@ -977,10 +994,11 @@ function onFeatureRowClick(button) {
   const count = Number(button.dataset.count);
   const offset = Number(button.dataset.offset);
   viewerState.featureSelection = { type, count, firstOffset: offset };
+  const summaryText = `${type}: ${count} feature record(s) in this part (name list only, not 3D geometry).`;
   if (els.featureDetail) {
     els.featureDetail.hidden = false;
     els.featureDetail.innerHTML = `
-      <div>${esc(type)}: ${count} feature record(s) in this part (name list only, not 3D geometry).</div>
+      <div>${esc(summaryText)}</div>
       <details class="tech-details">
         <summary>Technical details</summary>
         <div class="tech-details-body">
@@ -989,6 +1007,7 @@ function onFeatureRowClick(button) {
       </details>
     `;
   }
+  announceStatus(summaryText);
 }
 
 function clearFeatureTree() {
@@ -2227,7 +2246,7 @@ const measureReadout = document.getElementById("measure-readout");
 function fmtLen(v) {
   return Number(v.toPrecision(5)).toLocaleString("en-US", { maximumFractionDigits: 6 });
 }
-function clearMeasure() {
+function clearMeasure(announce = false) {
   measurePoints = [];
   if (measureGroup) {
     scene.remove(measureGroup);
@@ -2238,8 +2257,10 @@ function clearMeasure() {
     measureGroup = null;
   }
   if (measureReadout) {
-    measureReadout.textContent = measuring ? "Measure: tap a first point on the model" : "";
+    const text = measuring ? "Measure: tap a first point on the model" : "";
+    measureReadout.textContent = text;
     measureReadout.hidden = !measuring;
+    if (measuring && announce) announceStatus(text);
   }
   requestRender();
 }
@@ -2283,14 +2304,18 @@ function measureAt(ev) {
   const cut = renderer.clippingPlanes.length ? renderer.clippingPlanes[0] : null;
   const hit = firstVisibleHit(ray.intersectObject(target, true), cut);
   if (!hit) {
-    measureReadout.textContent = "Measure: that tap missed the model, try again";
+    const text = "Measure: that tap missed the model, try again";
+    measureReadout.textContent = text;
+    announceStatus(text);
     return;
   }
   if (measurePoints.length === 2) measurePoints = [];
   measurePoints.push(hit.point.clone());
   drawMeasure();
   if (measurePoints.length === 1) {
-    measureReadout.textContent = "Measure: now tap a second point";
+    const text = "Measure: now tap a second point";
+    measureReadout.textContent = text;
+    announceStatus(text);
     return;
   }
   const [a, b] = measurePoints;
@@ -2301,13 +2326,14 @@ function measureAt(ev) {
     text += "; the exploded view moves parts apart, so set it to 0 to measure between parts";
   }
   measureReadout.textContent = text;
+  announceStatus(text);
 }
 if (measureBtn) {
   measureBtn.addEventListener("click", () => {
     measuring = measureBtn.getAttribute("aria-pressed") !== "true";
     measureBtn.setAttribute("aria-pressed", String(measuring));
     els.canvas.classList.toggle("measuring", measuring);
-    clearMeasure();
+    clearMeasure(true);
   });
   let down = null;
   els.canvas.addEventListener("pointerdown", (ev) => { down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId }; });
@@ -2341,6 +2367,7 @@ function viewLink() {
 function sayShare(text) {
   shareMsg.textContent = text;
   shareMsg.hidden = false;
+  announceStatus(text);
 }
 function applySharedView() {
   const q = new URLSearchParams(location.search);

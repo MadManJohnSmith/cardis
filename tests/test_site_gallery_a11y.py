@@ -50,6 +50,143 @@ def test_gallery_markup_and_focus_styles() -> None:
     assert ".mesh-stage canvas:focus-visible" in css
     assert "outline:" in css.split(".mesh-stage canvas:focus-visible", 1)[1].split("}", 1)[0]
 
+    pick_match = re.search(r'<div\b[^>]*\bid="mesh-pick"[^>]*>', html)
+    assert pick_match, "#mesh-pick container not found"
+    pick_tag = pick_match.group(0)
+    assert 'role="group"' in pick_tag
+    pick_label = re.search(r'aria-label="([^"]+)"', pick_tag)
+    assert pick_label and pick_label.group(1).strip()
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_gallery_mesh_pick_aria_pressed_and_announcements() -> None:
+    html = GALLERY_HTML.read_text(encoding="utf-8")
+    data_js = GALLERY_DATA.read_text(encoding="utf-8")
+    app_js = _extract_gallery_scripts(html)
+
+    harness = f"""
+const listeners = new Map();
+const announcements = [];
+function makeBtn(attrs = {{}}) {{
+  const map = new Map(Object.entries(attrs));
+  const classes = new Set();
+  return {{
+    getAttribute(k) {{ return map.has(k) ? map.get(k) : null; }},
+    setAttribute(k, v) {{ map.set(k, String(v)); }},
+    classList: {{
+      toggle(c, on) {{ if (on) classes.add(c); else classes.delete(c); }},
+      contains(c) {{ return classes.has(c); }},
+    }},
+  }};
+}}
+function makeEl(id, attrs = {{}}) {{
+  const map = new Map(Object.entries(attrs));
+  let _innerHTML = "";
+  let _buttons = [];
+  const el = {{
+    id,
+    textContent: "",
+    clientWidth: 640,
+    clientHeight: 460,
+    width: 640,
+    height: 460,
+    get innerHTML() {{ return _innerHTML; }},
+    set innerHTML(v) {{
+      _innerHTML = String(v);
+      if (id === "mesh-pick") {{
+        _buttons = [];
+        const re = /<button\\b([^>]*)>/g;
+        let m;
+        while ((m = re.exec(_innerHTML)) !== null) {{
+          const raw = m[1];
+          const bAttrs = {{}};
+          const are = /([a-z-]+)="([^"]*)"/g;
+          let am;
+          while ((am = are.exec(raw)) !== null) bAttrs[am[1]] = am[2];
+          _buttons.push(makeBtn(bAttrs));
+        }}
+      }}
+    }},
+    getAttribute(k) {{ return map.has(k) ? map.get(k) : null; }},
+    setAttribute(k, v) {{ map.set(k, String(v)); }},
+    addEventListener(type, fn) {{
+      if (!listeners.has(id)) listeners.set(id, {{}});
+      listeners.get(id)[type] = fn;
+    }},
+    querySelectorAll(sel) {{ return id === "mesh-pick" && sel === "button" ? _buttons : []; }},
+    setPointerCapture() {{}},
+    getContext() {{
+      return {{
+        setTransform() {{}}, clearRect() {{}}, fillRect() {{}}, beginPath() {{}},
+        moveTo() {{}}, lineTo() {{}}, closePath() {{}}, fill() {{}}, stroke() {{}},
+      }};
+    }},
+  }};
+  return el;
+}}
+
+const els = {{
+  "mesh-pick": makeEl("mesh-pick", {{ role: "group", "aria-label": "Exported models" }}),
+  "mesh-meta": makeEl("mesh-meta"),
+  "stage": makeEl("stage", {{ role: "img", tabindex: "0", "aria-label": "Interactive 3D mesh preview" }}),
+  "toggle-rotation": makeEl("toggle-rotation", {{ "aria-pressed": "false" }}),
+  "inspect-json": makeEl("inspect-json"),
+}};
+
+global.requestAnimationFrame = () => 1;
+global.cancelAnimationFrame = () => {{}};
+global.window = {{
+  devicePixelRatio: 1,
+  matchMedia: () => ({{ matches: true }}),
+  addEventListener() {{}},
+  cardisAnnounce(msg) {{ announcements.push(msg); }},
+}};
+global.document = {{
+  getElementById: (id) => els[id] || null,
+}};
+
+{data_js}
+{app_js}
+
+const snapshot = () => els["mesh-pick"].querySelectorAll("button").map((b) => ({{
+  type: b.getAttribute("type"),
+  pressed: b.getAttribute("aria-pressed"),
+  active: b.classList.contains("active"),
+}}));
+
+const initialButtons = snapshot();
+const initialAnnouncements = [...announcements];
+
+listeners.get("mesh-pick").click({{
+  target: {{ closest: () => ({{ getAttribute: () => "2" }}) }},
+}});
+const afterClick2Buttons = snapshot();
+const afterClick2Announcements = [...announcements];
+
+process.stdout.write(JSON.stringify({{
+  initialButtons,
+  initialAnnouncements,
+  afterClick2Buttons,
+  afterClick2Announcements,
+}}));
+"""
+    done = subprocess.run(
+        ["node", "-e", harness], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    res = json.loads(done.stdout)
+
+    assert len(res["initialButtons"]) == 5
+    assert all(b["type"] == "button" for b in res["initialButtons"])
+    assert [b["pressed"] for b in res["initialButtons"]] == ["true", "false", "false", "false", "false"]
+    assert res["initialAnnouncements"] == []
+
+    assert [b["pressed"] for b in res["afterClick2Buttons"]] == ["false", "false", "true", "false", "false"]
+    assert len(res["afterClick2Announcements"]) == 1
+    assert "Several shapes in one file" in res["afterClick2Announcements"][0]
+    assert "points" in res["afterClick2Announcements"][0]
+    assert "triangles" in res["afterClick2Announcements"][0]
+
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 @pytest.mark.parametrize("reduced_motion", [True, False])

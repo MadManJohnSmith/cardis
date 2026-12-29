@@ -4,14 +4,60 @@
    <div class="codebox"><button class="copy">…</button><pre>…</pre></div> */
 (function () {
   var es = document.documentElement.lang === "es";
-  var words = es ? { copy: "Copiar", done: "Copiado", fail: "No se pudo copiar" }
-                 : { copy: "Copy", done: "Copied", fail: "Copy failed" };
+  var words = es ? {
+    copy: "Copiar", done: "Copiado", fail: "No se pudo copiar",
+    themeLight: "Tema claro activado", themeDark: "Tema oscuro activado"
+  } : {
+    copy: "Copy", done: "Copied", fail: "Copy failed",
+    themeLight: "Light theme active", themeDark: "Dark theme active"
+  };
+
+  // Persistent polite live region shared across all pages for WCAG SC 4.1.3.
+  var announcer = null;
+  var announceTimer = null;
+  function ensureAnnouncer() {
+    if (announcer && announcer.isConnected) return announcer;
+    announcer = document.getElementById("cardis-announcer");
+    if (!announcer && document.body) {
+      announcer = document.createElement("div");
+      announcer.id = "cardis-announcer";
+      announcer.className = "sr";
+      announcer.setAttribute("role", "status");
+      announcer.setAttribute("aria-live", "polite");
+      announcer.setAttribute("aria-atomic", "true");
+      document.body.appendChild(announcer);
+    }
+    return announcer;
+  }
+  function announce(message) {
+    var text = message == null ? "" : String(message).trim();
+    if (!text) return;
+    var el = ensureAnnouncer();
+    if (!el) return;
+    if (announceTimer !== null) {
+      clearTimeout(announceTimer);
+      announceTimer = null;
+    }
+    el.textContent = "";
+    announceTimer = setTimeout(function () {
+      announceTimer = null;
+      el.textContent = text;
+    }, 30);
+  }
+  ensureAnnouncer();
+  window.cardisAnnounce = announce;
+
   document.addEventListener("click", function (e) {
     var b = e.target.closest ? e.target.closest(".copy") : null;
     if (!b) return;
     var pre = b.parentNode.querySelector("pre");
     var text = Array.prototype.map.call(pre.querySelectorAll(".cmd"), function (n) { return n.textContent; }).join("\n") || pre.textContent;
-    var done = function (ok) { b.textContent = ok ? words.done : words.fail; setTimeout(function () { b.textContent = words.copy; }, 1600); };
+    var done = function (ok) {
+      var msg = ok ? words.done : words.fail;
+      b.textContent = msg;
+      announce(msg);
+      setTimeout(function () { b.textContent = words.copy; }, 1600);
+    };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
     else done(false);
   });
@@ -58,6 +104,7 @@
       document.documentElement.setAttribute("data-theme", next);
       try { localStorage.setItem("cardis-theme", next); } catch (e) {}
       label();
+      announce(next === "light" ? words.themeLight : words.themeDark);
       document.dispatchEvent(new CustomEvent("cardis-theme"));
     });
   }
