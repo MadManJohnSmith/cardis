@@ -28,7 +28,7 @@
 </head>
 <body><!-- chrome:nav -->
 <a class="skip" href="#main">Skip to content</a>
-<nav class="top" aria-label="Site"><div class="in"><a class="logo" href="../index.html"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="28" stroke="#ff5a36" stroke-width="4.5"/><circle cx="32" cy="32" r="20.5" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="2.4 3.2"/><path d="M32 15.5 46.3 23.75 32 32 17.7 23.75Z" fill="#ff5a36"/><path d="M17.7 23.75 32 32v16.5l-14.3-8.25Z" fill="currentColor"/><path d="M32 32 46.3 23.75v16.5L32 48.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M32 40.25 46.3 32M39.15 27.9v16.5M32 32l7.15 4.12M39.15 27.9 46.3 32M32 40.25l7.15 4.13M39.15 36.02l7.15 4.13" stroke="currentColor" stroke-width="1.2"/></svg>CARDIS</a><div class="links"><a class="active" aria-current="page" href="../viewer/viewer.html">Viewer</a><a href="../results.html">Results</a><a href="../docs.html">Docs</a><a href="../gallery.html">Gallery</a></div><div class="utilities"><a class="gh" href="https://github.com/MadManJohnSmith/cardis">GitHub</a><a class="lang" hreflang="es" lang="es" href="../es/viewer.html">Español</a><button class="theme" type="button" hidden aria-label="Switch between light and dark" title="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg></button></div></div></nav>
+<nav class="top" aria-label="Site"><div class="in"><a class="logo" href="../index.html"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><circle cx="32" cy="32" r="28" stroke="#ff5a36" stroke-width="4.5"/><circle cx="32" cy="32" r="20.5" stroke="var(--cool)" stroke-width="1.6" stroke-dasharray="2.4 3.2"/><path d="M32 15.5 46.3 23.75 32 32 17.7 23.75Z" fill="#ff5a36"/><path d="M17.7 23.75 32 32v16.5l-14.3-8.25Z" fill="currentColor"/><path d="M32 32 46.3 23.75v16.5L32 48.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M32 40.25 46.3 32M39.15 27.9v16.5M32 32l7.15 4.12M39.15 27.9 46.3 32M32 40.25l7.15 4.13M39.15 36.02l7.15 4.13" stroke="currentColor" stroke-width="1.2"/></svg>CARDIS</a><div class="links"><a class="active" aria-current="page" href="../viewer/viewer.html">Viewer</a><a href="../docs.html">Docs</a><a href="../gallery.html">Gallery</a><details class="nav-menu"><summary>Research<svg class="chev" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></summary><div class="nav-pop"><a href="../results.html">Results</a><a href="../exact-step.html">Exact STEP</a><a href="../evidence.html">Evidence</a><a href="../grind.html">Progress</a></div></details><a class="gh" href="https://github.com/MadManJohnSmith/cardis">GitHub</a><a class="lang" hreflang="es" lang="es" href="../es/viewer.html">Español</a></div><div class="nav-actions"><button class="theme" type="button" hidden aria-label="Switch between light and dark" title="Switch between light and dark"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></svg></button><details class="nav-drawer"><summary class="nav-toggle"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Menu</span></summary><div class="drawer-panel"><div class="drawer-primary"><a class="active" aria-current="page" href="../viewer/viewer.html">Viewer</a><a href="../docs.html">Docs</a><a href="../gallery.html">Gallery</a></div><div class="drawer-group"><p class="drawer-label">Research</p><a href="../results.html">Results</a><a href="../exact-step.html">Exact STEP</a><a href="../evidence.html">Evidence</a><a href="../grind.html">Progress</a></div><div class="drawer-util"><a class="gh" href="https://github.com/MadManJohnSmith/cardis">GitHub</a><a class="lang" hreflang="es" lang="es" href="../es/viewer.html">Español</a></div></div></details></div></div></nav>
 <!-- /chrome:nav -->
 
 <div class="page"><main class="wrap" id="main" tabindex="-1">
@@ -85,12 +85,16 @@
       </div>
       <div id="quality-badge" class="quality-badge" role="status" hidden></div>
       <div id="status" class="statusline dim" role="status" aria-live="polite">loading the decoder…</div>
+      <div id="ingest-warning" class="ingest-warning" role="alert" hidden>
+        <p id="ingest-warning-text" class="ingest-warning-text"></p>
+        <button id="ingest-warning-dismiss" type="button" class="ingest-warning-dismiss">Dismiss</button>
+      </div>
       <div class="controls">
-        <button id="edges-toggle" type="button" aria-pressed="true">Edges</button>
-        <button id="wire-toggle" type="button" aria-pressed="false">Wireframe</button>
+        <button id="edges-toggle" type="button" aria-pressed="true" disabled>Edges</button>
+        <button id="wire-toggle" type="button" aria-pressed="false" disabled>Wireframe</button>
         <button id="curve-toggle" type="button" aria-pressed="false" disabled>Curve overlay</button>
-        <button id="shading-toggle" type="button" aria-pressed="false">Even shading</button>
-        <button id="material-toggle" type="button" aria-pressed="true">Native colors</button>
+        <button id="shading-toggle" type="button" aria-pressed="false" disabled>Even shading</button>
+        <button id="material-toggle" type="button" aria-pressed="true" disabled>Native colors</button>
         <div class="display-control">
           <button id="display-toggle" type="button" aria-expanded="false" aria-controls="display-popover">Display</button>
           <div id="display-popover" class="display-popover" role="region" aria-label="Display settings" hidden>
@@ -130,14 +134,14 @@
         </div>
         <span id="curve-state" class="dim">0 loops</span>
         <div id="views-toolbar" class="views-toolbar" role="group" aria-label="Standard CAD views">
-          <button id="view-iso" type="button">Iso</button>
-          <button id="view-front" type="button">Front</button>
-          <button id="view-back" type="button">Back</button>
-          <button id="view-top" type="button">Top</button>
-          <button id="view-bottom" type="button">Bottom</button>
-          <button id="view-left" type="button">Left</button>
-          <button id="view-right" type="button">Right</button>
-          <button id="projection-toggle" type="button" aria-pressed="false" title="Toggle orthographic projection (O)">Ortho</button>
+          <button id="view-iso" type="button" disabled>Iso</button>
+          <button id="view-front" type="button" disabled>Front</button>
+          <button id="view-back" type="button" disabled>Back</button>
+          <button id="view-top" type="button" disabled>Top</button>
+          <button id="view-bottom" type="button" disabled>Bottom</button>
+          <button id="view-left" type="button" disabled>Left</button>
+          <button id="view-right" type="button" disabled>Right</button>
+          <button id="projection-toggle" type="button" aria-pressed="false" title="Toggle orthographic projection (O)" disabled>Ortho</button>
         </div>
         <button id="axes-toggle" type="button" aria-pressed="false">Origin axes</button>
         <div id="exploded-view-toolbar" class="exploded-control" hidden>
@@ -146,13 +150,13 @@
           <span id="explode-value" class="explode-value">0.00</span>
         </div>
         <button id="export-open" type="button" disabled aria-haspopup="dialog" aria-controls="export-modal">Export…</button>
-          <button id="save-png" type="button">Save image</button>
-          <button id="section-toggle" type="button" aria-pressed="false">Section cut</button>
+          <button id="save-png" type="button" disabled>Save image</button>
+          <button id="section-toggle" type="button" aria-pressed="false" disabled>Section cut</button>
           <span id="section-tools" class="section-tools" hidden>
             <select id="section-axis" aria-label="Section axis"><option value="x">X</option><option value="y">Y</option><option value="z">Z</option></select>
             <input type="range" id="section-slider" min="0" max="1000" value="500" aria-label="Section position">
           </span>
-          <button id="measure-toggle" type="button" aria-pressed="false">Measure</button>
+          <button id="measure-toggle" type="button" aria-pressed="false" disabled>Measure</button>
           <span id="measure-tools" class="measure-tools" hidden>
             <select id="measure-mode" aria-label="Measurement mode">
               <option value="distance">Distance</option>
@@ -168,7 +172,7 @@
             <span class="measure-sep" aria-hidden="true"></span>
             <button id="measure-clear" type="button" class="measure-clear">Clear</button>
           </span>
-          <button id="share-view" type="button">Share view</button>
+          <button id="share-view" type="button" disabled>Share view</button>
           <button id="fullscreen-toggle" type="button" hidden>Full screen</button>
           <button id="keys-toggle" type="button" aria-expanded="false" aria-controls="keys-help">Keys</button>
           <span id="size-readout" class="dim size-readout" aria-live="polite"></span>
@@ -286,7 +290,8 @@
           <h2 id="assembly-panel-heading">Assembly structure</h2>
           <div id="assembly-switcher-container"></div>
         </div>
-        <p class="lede">Parts and sub-assemblies in this product.</p>
+        <p class="lede">Parts and sub-assemblies in this product, with placement status for each instance.</p>
+        <details class="tech-details"><summary>Technical details</summary><p class="dim">Hierarchical instance tree &amp; classification (spec §3.2, §6.2).</p></details>
         <div id="assembly-summary-bar" class="assembly-summary-bar"></div>
         <div id="assembly-missing-banner" class="missing-parts-banner" hidden></div>
         <input type="file" id="assembly-folder-input" accept=".CATPart,.catpart,.CATProduct,.catproduct" webkitdirectory directory multiple hidden>
@@ -321,6 +326,7 @@
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="inspector-body">Instance inspector</button></h2>
           <div id="inspector-body" class="fold-body">
             <p class="lede">Position, orientation, and placement status of the selected part.</p>
+            <details class="tech-details"><summary>Technical details</summary><p class="dim">Spatial coordinates &amp; binding parameters (spec §6.3).</p></details>
             <div id="instance-inspector" class="inspector-card">
               <p class="dim">Select a part in the tree to view its position and orientation.</p>
             </div>
@@ -342,6 +348,7 @@
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="gate-body">Mesh check</button></h2>
           <div id="gate-body" class="fold-body">
             <p class="lede">Checks that the decoded mesh is valid and ready to inspect.</p>
+            <details class="tech-details"><summary>Technical details</summary><p class="dim">The in-browser gate mirrors <code>_score_export</code> exactly — same check order, same constants (spec §3.4).</p></details>
             <div id="gate" class="gate"><p class="dim">no file loaded</p></div>
           </div>
         </div>
@@ -351,6 +358,7 @@
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="feature-body">Feature tree</button></h2>
           <div id="feature-body" class="fold-body">
             <p class="lede">Parametric feature names found in this part (a name list, not 3D geometry). Click a row to see its count and details.</p>
+            <details class="tech-details"><summary>Technical details</summary><p class="dim">Named from the writer's length-framed feature-type records. Clicking a row shows its first byte offset in the file.</p></details>
             <div id="feature-tree" class="feature-tree"></div>
             <div id="feature-detail" class="feature-detail" hidden></div>
           </div>
@@ -360,9 +368,8 @@
         <div class="fold">
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="bodies-body">Bodies</button></h2>
           <div id="bodies-body" class="fold-body">
-            <p class="lede">Visual components of the decoded mesh — computed
-            client-side from shared vertices, not decoded CATIA body
-            boundaries. Toggle one to show or hide it.</p>
+            <p class="lede">Separate connected pieces of the displayed mesh. Toggle any piece to show or hide it.</p>
+            <details class="tech-details"><summary>Technical details</summary><p class="dim">Computed client-side from shared vertices, not decoded CATIA body boundaries.</p></details>
             <div id="bodies-list" class="bodies-list"></div>
           </div>
         </div>
@@ -372,6 +379,7 @@
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="meta-body">File details</button></h2>
           <div id="meta-body" class="fold-body">
             <p class="lede">Basic properties read from the opened CATIA file.</p>
+            <details class="tech-details"><summary>Technical details</summary><p class="dim">The schema-v1 inspect document (spec §2.3).</p></details>
             <div id="meta" class="meta"><p class="dim">no file loaded</p></div>
           </div>
         </div>
