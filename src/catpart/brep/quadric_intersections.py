@@ -40,6 +40,8 @@ from catpart.brep.revolution import (
     surface_signed_distance_gradient as _revolution_signed_distance_gradient,
 )
 from catpart.brep.spline_geometry import (
+    curve_evaluate,
+    expand_knots,
     surface_derivatives as _spline_surface_derivatives,
     surface_evaluate as _spline_surface_evaluate,
     surface_nearest as _spline_surface_nearest,
@@ -1651,74 +1653,16 @@ def _bspline_params(points: Sequence[Point3]) -> ParamDict | None:
     }
 
 
-def _expand_knots(knots: Sequence[float], multiplicities: Sequence[int]) -> list[float]:
-    expanded: list[float] = []
-    for knot, multiplicity in zip(knots, multiplicities):
-        expanded.extend([float(knot)] * int(multiplicity))
-    return expanded
-
-
-def _find_span(knots: Sequence[float], degree: int, parameter: float) -> int:
-    count = len(knots)
-    if parameter >= knots[count - degree - 1]:
-        return count - degree - 2
-    low = degree
-    high = count - degree - 1
-    middle = (low + high) // 2
-    while parameter < knots[middle] or parameter >= knots[middle + 1]:
-        if parameter < knots[middle]:
-            high = middle
-        else:
-            low = middle
-        middle = (low + high) // 2
-    return middle
-
-
-def _de_boor(
-    control_points: Sequence[Point3],
-    knots: Sequence[float],
-    degree: int,
-    parameter: float,
-) -> Point3:
-    count = len(control_points) - 1
-    if parameter <= knots[degree]:
-        return control_points[0]
-    if parameter >= knots[count + 1]:
-        return control_points[count]
-    span = _find_span(knots, degree, parameter)
-    scratch = [control_points[span - degree + index] for index in range(degree + 1)]
-    for level in range(1, degree + 1):
-        for index in range(degree, level - 1, -1):
-            denominator = (
-                knots[span + 1 + index - level] - knots[span - degree + index]
-            )
-            if denominator == 0.0:
-                alpha = 0.0
-            else:
-                alpha = (parameter - knots[span - degree + index]) / denominator
-            scratch[index] = (
-                (1.0 - alpha) * scratch[index - 1][0] + alpha * scratch[index][0],
-                (1.0 - alpha) * scratch[index - 1][1] + alpha * scratch[index][1],
-                (1.0 - alpha) * scratch[index - 1][2] + alpha * scratch[index][2],
-            )
-    return scratch[degree]
-
-
 def evaluate_bspline_curve(params: ParamDict, parameter: float) -> Point3:
     """Evaluate a ``B_SPLINE_CURVE_WITH_KNOTS`` parameter dict at ``parameter``."""
-    degree = int(params["degree"])
-    control_points = [
-        _as_point(point) for point in params["control_points"]
-    ]
-    knots = _expand_knots(params["knots"], params["multiplicities"])
-    return _de_boor(control_points, knots, degree, float(parameter))
+    return curve_evaluate(params, float(parameter))
 
 
 def sample_bspline_curve(
     params: ParamDict, *, samples_per_span: int = 8
 ) -> list[Point3]:
     """Dense samples of a ``B_SPLINE_CURVE_WITH_KNOTS`` parameter dict."""
-    knots = _expand_knots(params["knots"], params["multiplicities"])
+    knots = expand_knots(params["knots"], params["multiplicities"])
     degree = int(params["degree"])
     count = len(params["control_points"]) - 1
     lower = knots[degree]

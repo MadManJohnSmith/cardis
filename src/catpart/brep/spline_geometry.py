@@ -27,6 +27,7 @@ import functools
 import math
 
 __all__ = [
+    "basis",
     "basis_row",
     "curve_derivative",
     "curve_derivative_2d",
@@ -34,6 +35,7 @@ __all__ = [
     "curve_evaluate_2d",
     "curve_nearest_2d",
     "expand_knots",
+    "find_span",
     "greville_abscissae",
     "open_uniform_knots",
     "surface_derivatives",
@@ -116,9 +118,10 @@ def greville_abscissae(
     return tuple(values)
 
 
-def _find_span(
+def find_span(
     control_count: int, degree: int, parameter: float, knots
 ) -> int:
+    """Knot span index ``i`` with ``knots[i] <= parameter < knots[i + 1]``."""
     last = control_count - 1
     if parameter >= knots[last + 1]:
         return last
@@ -136,9 +139,13 @@ def _find_span(
     return middle
 
 
-def _basis(
+def basis(
     span: int, parameter: float, degree: int, knots
 ) -> tuple[int, list[float]]:
+    """Non-zero B-spline basis values at ``parameter`` for ``span``.
+
+    Returns ``(span - degree, values)`` with ``len(values) == degree + 1``.
+    """
     values = [0.0] * (degree + 1)
     left = [0.0] * (degree + 1)
     right = [0.0] * (degree + 1)
@@ -169,8 +176,8 @@ def basis_row(
     low = expanded[degree]
     high = expanded[control_count]
     parameter = min(high, max(low, float(parameter)))
-    span = _find_span(control_count, degree, parameter, expanded)
-    start, values = _basis(span, parameter, degree, expanded)
+    span = find_span(control_count, degree, parameter, expanded)
+    start, values = basis(span, parameter, degree, expanded)
     return start, tuple(values), parameter
 
 
@@ -182,8 +189,8 @@ def _curve_row(params: dict, parameter: float):
     low = knots[degree]
     high = knots[control_count]
     parameter = min(high, max(low, float(parameter)))
-    span = _find_span(control_count, degree, parameter, knots)
-    start, values = _basis(span, parameter, degree, knots)
+    span = find_span(control_count, degree, parameter, knots)
+    start, values = basis(span, parameter, degree, knots)
     return start, values, knots
 
 
@@ -209,8 +216,8 @@ def _curve_row_generic(control, degree: int, knots, parameter: float):
     low = knots[degree]
     high = knots[control_count]
     parameter = min(high, max(low, float(parameter)))
-    span = _find_span(control_count, degree, parameter, knots)
-    start, values = _basis(span, parameter, degree, knots)
+    span = find_span(control_count, degree, parameter, knots)
+    start, values = basis(span, parameter, degree, knots)
     return start, values, parameter
 
 
@@ -390,13 +397,13 @@ class _Patch:
 
     def u_row(self, u: float) -> tuple[int, list[float]]:
         u = min(self.u_high, max(self.u_low, float(u)))
-        span = _find_span(len(self.control), self.u_degree, u, self.u_knots)
-        return _basis(span, u, self.u_degree, self.u_knots)
+        span = find_span(len(self.control), self.u_degree, u, self.u_knots)
+        return basis(span, u, self.u_degree, self.u_knots)
 
     def v_row(self, v: float) -> tuple[int, list[float]]:
         v = min(self.v_high, max(self.v_low, float(v)))
-        span = _find_span(len(self.control[0]), self.v_degree, v, self.v_knots)
-        return _basis(span, v, self.v_degree, self.v_knots)
+        span = find_span(len(self.control[0]), self.v_degree, v, self.v_knots)
+        return basis(span, v, self.v_degree, self.v_knots)
 
     def combine(
         self, u_row: tuple[int, list[float]], v_row: tuple[int, list[float]]
