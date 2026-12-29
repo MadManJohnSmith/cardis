@@ -84,17 +84,26 @@
     var entry = { at: Date.now(), files: files.map(function (f) { return { name: f.name, type: f.type, data: f }; }) };
     return tx("readwrite", function (s) { s.put(entry, KEY); });
   }
-  /** Take the pending files once (they are deleted as they are read), or [] if none. */
+  /** Take the pending files once (they are deleted as they are read).
+      Resolves to { status: "ok" | "empty" | "expired" | "blocked", files: File[] }. */
   function take() {
     return tx("readwrite", function (s, done) {
       var req = s.get(KEY);
       req.onsuccess = function () {
         var e = req.result;
         s.delete(KEY);
-        if (!e || Date.now() - e.at > MAX_AGE_MS) { done([]); return; }
-        done(e.files.map(function (f) { return new File([f.data], f.name, { type: f.type || "application/octet-stream" }); }));
+        if (!e) { done({ status: "empty", files: [] }); return; }
+        if (typeof e.at !== "number" || Date.now() - e.at > MAX_AGE_MS) {
+          done({ status: "expired", files: [] });
+          return;
+        }
+        var files = (e.files || []).map(function (f) {
+          return new File([f.data], f.name, { type: f.type || "application/octet-stream" });
+        });
+        if (!files.length) { done({ status: "empty", files: [] }); return; }
+        done({ status: "ok", files: files });
       };
-    }).catch(function () { return []; });
+    }).catch(function () { return { status: "blocked", files: [] }; });
   }
   root.CardisHandoff = { accept: accept, fromDataTransfer: fromDataTransfer, put: put, take: take };
 })(typeof window !== "undefined" ? window : globalThis);

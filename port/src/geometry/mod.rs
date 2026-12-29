@@ -25,6 +25,7 @@ pub mod export;
 pub mod face_gp;
 pub mod face_record;
 pub mod facets;
+pub mod framed_brep;
 pub mod grid;
 pub mod mesh;
 pub mod ply;
