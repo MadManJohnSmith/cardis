@@ -457,7 +457,7 @@ def committed_claims() -> dict[str, tuple[tuple[str, str], ...]]:
     return {claim: tuple(rows) for claim, rows in out.items()}
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def claim_rows(claim: str) -> tuple[tuple[str, str], ...]:
     """Rows whose committed claim id is ``claim`` or ``claim + "_*"``."""
     table = committed_claims()

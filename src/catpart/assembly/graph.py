@@ -140,7 +140,7 @@ class AssemblyGraph:
     document: dict[str, Any]
 
     @classmethod
-    def from_dict(cls, document: dict[str, Any], *, check: bool = True) -> "AssemblyGraph":
+    def from_dict(cls, document: dict[str, Any], *, check: bool = True) -> AssemblyGraph:
         """Wrap ``document``, validating it against the committed schema."""
         if check:
             validate_assembly_graph(document)

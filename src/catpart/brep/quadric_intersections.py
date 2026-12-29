@@ -31,8 +31,9 @@ and :mod:`catpart.brep.exact_types` (the package core is stdlib-only; see
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any
 
 from catpart.brep.exact_types import FaceSurface
 from catpart.brep.revolution import (

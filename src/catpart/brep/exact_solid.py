@@ -59,7 +59,8 @@ import dataclasses
 import hashlib
 import math
 from collections import defaultdict
-from typing import Any, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from typing import Any
 
 from catpart.brep.exact_types import (
     ALLOWED_ENTITIES,

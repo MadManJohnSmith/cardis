@@ -62,8 +62,9 @@ from __future__ import annotations
 
 import math
 import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Callable, Sequence
+from typing import Any
 
 from catpart.brep.exact_types import FaceGroup, FaceSurface, validate_surface_params
 from catpart.brep.spline_geometry import (
