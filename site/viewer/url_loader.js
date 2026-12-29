@@ -347,7 +347,7 @@ export async function fetchRemoteModels(urls, options = {}) {
  * @returns {{ models: string[], view: string|null, cut: string|null }}
  */
 export function parseViewerHash(hash) {
-  const result = { models: [], view: null, cut: null };
+  const result = { models: [], view: null, cut: null, proj: null };
   if (!hash || typeof hash !== "string") return result;
   const raw = hash.startsWith("#") ? hash.slice(1) : hash;
   if (!raw) return result;
@@ -382,6 +382,12 @@ export function parseViewerHash(hash) {
       } catch {
         result.cut = val;
       }
+    } else if (key === "proj" && val) {
+      try {
+        result.proj = decodeURIComponent(val);
+      } catch {
+        result.proj = val;
+      }
     }
   }
   return result;
@@ -393,13 +399,16 @@ export function parseViewerHash(hash) {
  * @param {{ models?: string[], view?: string|null, cut?: string|null }} params
  * @returns {string}
  */
-export function buildViewerHash({ models = [], view = null, cut = null } = {}) {
+export function buildViewerHash({ models = [], view = null, cut = null, proj = null } = {}) {
   const parts = [];
   if (Array.isArray(models) && models.length > 0) {
     parts.push(`model=${models.map((u) => encodeURIComponent(u)).join(",")}`);
   }
   if (view) {
     parts.push(`view=${encodeURIComponent(view)}`);
+  }
+  if (proj) {
+    parts.push(`proj=${encodeURIComponent(proj)}`);
   }
   if (cut) {
     parts.push(`cut=${encodeURIComponent(cut)}`);
@@ -478,17 +487,20 @@ export function buildDirectLink({
   shareSource,
   pose = null,
   cut = null,
+  projection = null,
   includeCamera = true,
   includeCut = false,
 }) {
   const url = new URL(String(pageUrl).split("?")[0].split("#")[0]);
   const viewStr = includeCamera ? formatViewPose(pose) : null;
+  const projStr = includeCamera && projection === "orthographic" ? "ortho" : null;
   const cutStr = includeCut ? formatSectionCut(cut) : null;
 
   if (shareSource?.models && shareSource.models.length > 0) {
     url.hash = buildViewerHash({
       models: shareSource.models,
       view: viewStr,
+      proj: projStr,
       cut: cutStr,
     });
     return url.toString();
@@ -501,6 +513,7 @@ export function buildDirectLink({
     url.searchParams.set("flatAssembly", shareSource.flatAssembly);
   }
   if (viewStr) url.searchParams.set("view", viewStr);
+  if (projStr) url.searchParams.set("proj", projStr);
   if (cutStr) url.searchParams.set("cut", cutStr);
   return url.toString();
 }
@@ -526,6 +539,7 @@ export function buildEmbedUrl({
   shareSource,
   pose = null,
   cut = null,
+  projection = null,
   includeCamera = true,
   includeCut = false,
 }) {
@@ -546,12 +560,14 @@ export function buildEmbedUrl({
   target.hash = "";
 
   const viewStr = includeCamera ? formatViewPose(pose) : null;
+  const projStr = includeCamera && projection === "orthographic" ? "ortho" : null;
   const cutStr = includeCut ? formatSectionCut(cut) : null;
 
   if (shareSource?.models && shareSource.models.length > 0) {
     target.hash = buildViewerHash({
       models: shareSource.models,
       view: viewStr,
+      proj: projStr,
       cut: cutStr,
     });
     return target.toString();
@@ -567,6 +583,7 @@ export function buildEmbedUrl({
     );
   }
   if (viewStr) target.searchParams.set("view", viewStr);
+  if (projStr) target.searchParams.set("proj", projStr);
   if (cutStr) target.searchParams.set("cut", cutStr);
   return target.toString();
 }
