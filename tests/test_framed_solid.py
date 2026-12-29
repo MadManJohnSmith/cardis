@@ -179,6 +179,43 @@ def test_a_line_that_needs_an_unknown_surface_is_not_read() -> None:
     assert fs._short_line(b"\x1d" + bytes(8), (0.0, 1.0, 0.0, 1.0)) is None
 
 
+@pytest.mark.parametrize(
+    "tail",
+    [
+        b"",
+        bytes(8),
+        b"\x1d" + bytes(7),
+        bytes(16),
+        b"\x1d\x00",
+        b"\x1d" + bytes(4),
+        b"\x1d" + bytes(6),
+        b"\x1d" + bytes(9),
+        b"\x1d" + bytes(14),
+    ],
+)
+def test_short_line_rejects_malformed_tail_lengths(tail: bytes) -> None:
+    assert fs._short_line(tail, (1.0, 3.0, 5.0, 9.0)) is None
+
+
+def test_read_framed_records_ignores_malformed_line_tails_and_empty_refs() -> None:
+    def part_with_line_payload(payload: bytes) -> bytes:
+        data = bytearray(b"V5_CFV2\x00" + b"\x00" * 24)
+        data += b"\x34\x12CATStorageProperty" + b"\x00" * 10 + b"CATUnicodeString"
+        data += b"\xa0\x02\x00\x00\x00\x00\x34\x0aCATPrtCont" + b"\x00" * 64
+        for token in (1, 2, 3, 4):
+            data += bytes([0xB2, 0x03, 0x18, len(payload), token]) + payload
+        return bytes(data)
+
+    for payload in (
+        b"\x81\x81" + bytes(8),
+        b"\x81\x81" + bytes(16),
+        b"\x81\x81\x1d" + bytes(4),
+        b"\x80\x1d",
+        b"\x80" + bytes(8),
+    ):
+        assert fs.read_framed_records(part_with_line_payload(payload)) == {}
+
+
 def test_an_offset_cylinder_keeps_the_arc_length_of_the_first_one() -> None:
     """Radius 2 after an offset of 1 from radius 3: a full turn is 6 pi long."""
     axes = b"\x2e" + struct.pack("<2d", 1.0, 1.0)
@@ -328,6 +365,36 @@ def test_a_record_that_cannot_be_read_is_a_refusal(monkeypatch) -> None:
     assert export.step_text == ""
 
 
+def _a0_payload(refs: tuple[int, ...], base: int, knots: tuple[float, ...], low: float, high: float) -> bytes:
+    head = bytes((0x80 + len(refs), *(0x80 + r for r in refs)))
+    return (
+        head
+        + bytes(16)
+        + struct.pack("<i", base)
+        + struct.pack(f"<{len(knots)}d", *knots)
+        + struct.pack("<2d", low, high)
+    )
+
+
+def test_limit_a0_valid_and_malformed_offsets() -> None:
+    valid = {1: (0xA0, _a0_payload((1,), 1, (2.5, 4.0), 10.0, 20.0))}
+    assert fs._limit(valid, 1, False) == 6.0
+    assert fs._limit(valid, 1, True) == 16.0
+
+    # Negative base (-4 with named_end=6 -> knot_off=-6), i32::MIN, and i32::MAX.
+    for base in (-4, -(1 << 31), (1 << 31) - 1):
+        records = {1: (0xA0, _a0_payload((1, 2, 3, 4, 5), base, (1.0,), 10.0, 20.0))}
+        assert fs._limit(records, 1, False) is None
+        assert fs._limit(records, 1, True) is None
+
+    # Short 0xA0 payloads: len < 16, named[1] + 20 > len, knot_off + 8 > len, and bad refs.
+    assert fs._limit({1: (0xA0, b"\x81\x89\x00")}, 1, True) is None
+    assert fs._limit({1: (0xA0, b"\x85\x81\x82\x83\x84\x85" + bytes(16))}, 1, True) is None
+    assert fs._limit({1: (0xA0, _a0_payload((1,), 5, (), 0.0, 1.0))}, 1, True) is None
+    assert fs._limit({1: (0xA0, b"\x00" + bytes(32))}, 1, True) is None
+    assert fs._limit({1: (fs._CURVE, b"\x00")}, 1, True) is None
+
+
 @pytest.mark.parametrize("by_id", [True, False])
 def test_framed_solid_projects_drifted_corner_via_shared_stored_solid(by_id: bool) -> None:
     """Framed solids inherit exact surface-intersection vertex projection from stored_solid."""
@@ -364,4 +431,3 @@ def test_framed_solid_refuses_large_coordinate_float32_quantization_drift() -> N
     export = fs.framed_solid_step(records.part(by_id=True), quantized_points, groups)
     assert export.step_text == ""
     assert export.refusal == "stored-solid: mesh-with-no-body"
-

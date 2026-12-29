@@ -79,11 +79,9 @@ TRANSLATED = {"index.html": "es/index.html", "results.html": "es/results.html",
 
 NAV = {
     "en": [("viewer", "Viewer", "viewer/viewer.html"), ("results", "Results", "results.html"),
-           ("docs", "Docs", "docs.html"), ("gallery", "Gallery", "gallery.html"),
-           ("evidence", "Evidence", "evidence.html"), ("grind", "Progress", "grind.html")],
+           ("docs", "Docs", "docs.html"), ("gallery", "Gallery", "gallery.html")],
     "es": [("viewer", "Visor", "es/viewer.html"), ("results", "Resultados", "es/results.html"),
-           ("docs", "Docs", "docs.html"), ("gallery", "Galería", "gallery.html"),
-           ("evidence", "Evidencia", "evidence.html"), ("grind", "Progreso", "grind.html")],
+           ("docs", "Docs", "docs.html"), ("gallery", "Galería", "gallery.html")],
 }
 TEXT = {
     "en": {"skip": "Skip to content", "site": "Site", "other": "Español", "theme": "Switch between light and dark",
@@ -224,16 +222,19 @@ def nav_block(path: str) -> str:
     for k, label, target in NAV[lang]:
         cur = ' class="active" aria-current="page"' if k == key else ""
         links.append(f'<a{cur} href="{_href(path, target)}">{label}</a>')
-    links.append(f'<a class="gh" href="{REPO}">GitHub</a>')
     other, other_lang = _pair(path)
-    links.append(f'<a class="lang" hreflang="{other_lang}" lang="{other_lang}" href="{_href(path, other)}">{t["other"]}</a>')
+    utilities = (
+        f'<a class="gh" href="{REPO}">GitHub</a>'
+        f'<a class="lang" hreflang="{other_lang}" lang="{other_lang}" href="{_href(path, other)}">{t["other"]}</a>'
+        f'<button class="theme" type="button" hidden aria-label="{t["theme"]}" title="{t["theme"]}">{THEME_ICON}</button>'
+    )
     home = _href(path, "es/index.html" if lang == "es" else "index.html")
     return (
         f'<a class="skip" href="#main">{t["skip"]}</a>\n'
         f'<nav class="top" aria-label="{t["site"]}"><div class="in">'
         f'<a class="logo" href="{home}">{LOGO}CARDIS</a>'
         f'<div class="links">{"".join(links)}</div>'
-        f'<button class="theme" type="button" hidden aria-label="{t["theme"]}" title="{t["theme"]}">{THEME_ICON}</button>'
+        f'<div class="utilities">{utilities}</div>'
         '</div></nav>'
     )
 
@@ -241,7 +242,7 @@ def nav_block(path: str) -> str:
 def footer_block(path: str) -> str:
     t = TEXT[PAGES[path][0]]
     cols = "".join(
-        f"<div><h4>{title}</h4><ul>"
+        f'<div><p class="foot-head">{title}</p><ul>'
         + "".join(f'<li><a href="{html.escape(_href(path, target))}">{label}</a></li>' for label, target in items)
         + "</ul></div>"
         for title, items in t["cols"]
@@ -274,10 +275,15 @@ def render(path: str, text: str) -> str:
     text = re.sub(r"<title>.*?</title>", lambda _: f"<title>{html.escape(title, quote=False)}</title>", text, count=1)
     text = re.sub(r'<meta name="description" content="[^"]*">',
                   lambda _: f'<meta name="description" content="{html.escape(desc)}">', text, count=1)
-    text = text.replace('<div class="page"><div class="wrap">', '<div class="page"><div class="wrap" id="main">', 1)
+    text = re.sub(
+        r'<div class="page"><div class="wrap"(?: id="main")?>',
+        '<div class="page"><main class="wrap" id="main" tabindex="-1">',
+        text,
+        count=1,
+    )
     text = _put(text, "head", head_block(path), re.compile(r'<link rel="stylesheet" href="[./]*style\.css">'), "before")
     text = _put(text, "nav", nav_block(path), re.compile(r"<body>"), "after")
-    text = _put(text, "footer", footer_block(path), re.compile(r"</div></div>\s*<script"), "before")
+    text = _put(text, "footer", footer_block(path), re.compile(r"</div>\s*<script"), "before")
     return text
 
 

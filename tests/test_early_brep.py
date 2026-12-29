@@ -121,3 +121,17 @@ def test_the_export_meshes_an_early_chain(tmp_path: Path):
     assert _score_export(summary)["status"] == L2_PASS
     assert (summary["vertex_count"], summary["triangle_count"]) == (8, 12)
     assert summary["mesh"]["closed"] and summary["mesh"]["oriented"]
+    warning_classes = [w["class"] for w in summary["warnings"]]
+    assert "early-brep-body-meshed" in warning_classes
+    assert "e5-planar-body-meshed" not in warning_classes
+
+
+def test_early_brep_accepts_two_byte_face_tails():
+    body = record(2, 0x208, refs=(3,), tail=struct.pack("<I", 1))
+    for tail in (b"\x01\x00", b"\xff\xff"):
+        face = record(3, 0x200, refs=(2,), tail=tail)
+        framed = early_brep.frame_records(body + face)
+        assert framed is not None
+        assert framed[3] == (0x00, b"\x81\x82" + tail)
+    bad = record(3, 0x200, refs=(2,), tail=b"\x02\x00")
+    assert early_brep.frame_records(body + bad) is None
