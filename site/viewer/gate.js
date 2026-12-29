@@ -83,32 +83,32 @@ export function qualityBadges(quality) {
     const classes = Object.keys(quality.declined || {}).join(", ");
     out.push({
       kind: "partial",
-      text: `Partial mesh · ${n(quality.declined_total)} records skipped`,
-      title: "Some geometry records in this file could not be exported",
+      text: `Partial mesh · ${n(quality.declined_total)} skipped`,
+      title: "Some geometry records could not be decoded cleanly and were skipped.",
       code: classes,
     });
   }
   if (quality.dup_pin_loops > 0) {
     out.push({
       kind: "inferred",
-      text: `Inferred welds · ${n(quality.dup_pin_loops)} loops`,
-      title: "Boundary loop welds were inferred from duplicate points",
+      text: `Estimated seams · ${n(quality.dup_pin_loops)} loops`,
+      title: "Some face boundaries were joined automatically because explicit seam links were not decoded.",
       code: "curve-entry-loops-exported-dup-pin",
     });
   }
   if (quality.inferred_grid_meshes > 0) {
     out.push({
       kind: "inferred",
-      text: `Inferred grid mesh · ${n(quality.inferred_grid_meshes)} grids`,
-      title: "Surface connectivity was inferred from a point grid",
+      text: `Estimated surface grids · ${n(quality.inferred_grid_meshes)} grids`,
+      title: "Surface connectivity was reconstructed from an ordered grid of points.",
       code: "point-grid-meshed",
     });
   }
   if (quality.untrimmed_bspline_surfaces > 0) {
     out.push({
       kind: "inferred",
-      text: `Untrimmed B-spline surfaces · ${n(quality.untrimmed_bspline_surfaces)}`,
-      title: "B-spline surfaces were tessellated without trim boundaries",
+      text: `Untrimmed curved surfaces · ${n(quality.untrimmed_bspline_surfaces)}`,
+      title: "Curved surfaces are shown without trim boundaries.",
       code: "bspline-surface-tessellated",
     });
   }

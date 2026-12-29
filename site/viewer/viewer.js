@@ -20,6 +20,11 @@ import {
   createCadOrbit,
   reorderByComponents,
 } from "./cadviews.js";
+import {
+  createOrientationGizmo,
+  createOriginAxesGroup,
+  getGizmoViewportRect,
+} from "./orientation_gizmo.js";
 import { VirtualFileCatalog } from "./catalog.js";
 import { ingestFiles, isZipFile } from "./ingest.js";
 import {
@@ -36,7 +41,56 @@ import {
   STATUS_UNDECODABLE,
   buildBufferGeometry,
 } from "./assembly_scene.js";
-import { AssemblyUI } from "./assembly_ui.js";
+import { AssemblyUI, normalizeFlatAssemblyDocument } from "./assembly_ui.js";
+import {
+  PARALLEL_TOLERANCE_DEG,
+  computeDistance,
+  computeFaceAngle,
+  computeParallelClearance,
+  formatMeasurementRow,
+  formatSizeReadout as formatMeasureSizeReadout,
+  measurePrompt,
+  normalizeUnit,
+  unitAssumptionNote,
+  worldFaceNormal,
+} from "./measure.js";
+import { collectExportScene } from "./export.js";
+import { createExportDialog } from "./export_dialog.js";
+import {
+  loadShortcutMode,
+  resolveShortcutAction,
+  saveShortcutMode,
+} from "./shortcuts.js";
+import {
+  SNAPSHOT_PRESETS,
+  applyAspectLock,
+  clampCreaseAngle,
+  clampSnapshotDimensions,
+  computePreviewDimensions,
+  formatSnapshotCaption,
+  loadDisplaySettings,
+  resolveBackgroundColor,
+  resolveLightingPreset,
+  resolveThemeName,
+  sanitizeHexColor,
+  saveDisplaySettings,
+} from "./display_snapshot.js";
+import {
+  computeComponentMetrics,
+  computeGeometryMetrics,
+  formatArea,
+  formatClosureLabel,
+  formatDimensions,
+  formatVolume,
+} from "./geometry_metrics.js";
+import {
+  buildDirectLink,
+  buildEmbedSnippet,
+  buildEmbedUrl,
+  buildViewerHash,
+  fetchRemoteModels,
+  parseViewerHash,
+} from "./url_loader.js";
 
 const els = {
   drop: document.getElementById("drop"),
@@ -46,11 +100,14 @@ const els = {
   assemblyViewNote: document.getElementById("assembly-view-note"),
   status: document.getElementById("status"),
   canvas: document.getElementById("scene"),
+  gizmoOverlay: document.getElementById("gizmo-overlay"),
   errorPanel: document.getElementById("error-panel"),
   errorClass: document.getElementById("error-class"),
   errorDetail: document.getElementById("error-detail"),
   gate: document.getElementById("gate"),
   gatePanel: document.getElementById("gate-panel"),
+  geometryPanel: document.getElementById("geometry-panel"),
+  geometryProps: document.getElementById("geometry-props"),
   featurePanel: document.getElementById("feature-panel"),
   featureTree: document.getElementById("feature-tree"),
   featureDetail: document.getElementById("feature-detail"),
@@ -66,22 +123,32 @@ const els = {
   edgesBtn: document.getElementById("edges-toggle"),
   shadingBtn: document.getElementById("shading-toggle"),
   materialBtn: document.getElementById("material-toggle"),
-  downloadBtn: document.getElementById("download-stl"),
+  axesBtn: document.getElementById("axes-toggle"),
+  exportBtn: document.getElementById("export-open"),
+  exportModal: document.getElementById("export-modal"),
   sizeReadout: document.getElementById("size-readout"),
   viewButtons: {
     iso: document.getElementById("view-iso"),
     front: document.getElementById("view-front"),
+    back: document.getElementById("view-back"),
     top: document.getElementById("view-top"),
+    bottom: document.getElementById("view-bottom"),
+    left: document.getElementById("view-left"),
     right: document.getElementById("view-right"),
   },
+  projectionBtn: document.getElementById("projection-toggle"),
   curveState: document.getElementById("curve-state"),
   assemblyPanel: document.getElementById("assembly-panel"),
   inspectorPanel: document.getElementById("inspector-panel"),
   assemblyTreeContainer: document.getElementById("assembly-tree-container"),
   assemblySummaryBar: document.getElementById("assembly-summary-bar"),
+  assemblyActions: document.getElementById("assembly-actions"),
   assemblySwitcherContainer: document.getElementById("assembly-switcher-container"),
   instanceInspector: document.getElementById("instance-inspector"),
   explodedToolbar: document.getElementById("exploded-view-toolbar"),
+  sectionBtn: document.getElementById("section-toggle"),
+  sectionTools: document.getElementById("section-tools"),
+  shareMsg: document.getElementById("share-msg"),
 };
 
 /* ---- three.js scaffolding (created once) ---- */
@@ -90,7 +157,7 @@ const els = {
 // draw: say so on the page instead of staying at "loading the decoder…".
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas: els.canvas, antialias: true });
+  renderer = new THREE.WebGLRenderer({ canvas: els.canvas, antialias: true, alpha: true });
 } catch (err) {
   els.status.textContent = "This browser cannot draw 3D: WebGL is turned off or not available.";
   els.errorPanel.hidden = false;
@@ -100,21 +167,166 @@ try {
   if (next) next.textContent = "Turn on hardware acceleration in the browser's settings, or open this page in another browser.";
   throw err;
 }
-renderer.setClearColor(0x111214); // Portal near-black, as the site's code panels
+function safeLocalStorage() {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+function getActiveThemeName() {
+  const attr =
+    document.documentElement && typeof document.documentElement.getAttribute === "function"
+      ? document.documentElement.getAttribute("data-theme")
+      : null;
+  const prefersLight =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    !!window.matchMedia("(prefers-color-scheme: light)").matches;
+  return resolveThemeName(attr, prefersLight);
+}
+let displaySettings = loadDisplaySettings(safeLocalStorage());
+let resolvedBackground = resolveBackgroundColor(
+  displaySettings.backgroundPreset,
+  displaySettings.customBackground,
+  getActiveThemeName(),
+);
+renderer.setClearColor(resolvedBackground, 1);
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 1e7);
-scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x202a3c, 1.5));
-// The key light rides the camera (CATIA's view-relative lamp): the
-// visible side stays lit and orbiting never turns a face black. The
-// camera joins the scene so the light's target updates its matrices.
-scene.add(camera);
-const key = new THREE.DirectionalLight(0xffffff, 1.8);
+const perspCamera = new THREE.PerspectiveCamera(50, 1, 0.01, 1e7);
+const orthoCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, -100, 100);
+let camera = perspCamera;
+let projectionMode = "perspective";
+const initialLighting = resolveLightingPreset(displaySettings.lightingPreset);
+const hemiLight = new THREE.HemisphereLight(0xcfe6ff, 0x202a3c, initialLighting.hemiIntensity);
+scene.add(hemiLight);
+// The key light rides the active camera (CATIA's view-relative lamp): the
+// visible side stays lit and orbiting never turns a face black. Both
+// cameras join the scene so the light's target updates its matrices.
+scene.add(perspCamera);
+scene.add(orthoCamera);
+const key = new THREE.DirectionalLight(0xffffff, initialLighting.keyIntensity);
 key.position.set(1, 2, 1.5);
 camera.add(key);
 camera.add(key.target);
-// The W22 pose-based controller (site/viewer/cadviews.js): same drag/
-// wheel grammar as orbit.js plus the standard CAD-view presets.
-const orbit = createCadOrbit(camera, els.canvas);
+const orientationGizmo = createOrientationGizmo({ mode: "part" });
+let showOriginAxes = false;
+let originAxesGroup = null;
+const renderSize = new THREE.Vector2();
+
+function disposeObjectTree(obj) {
+  if (!obj) return;
+  obj.traverse((child) => {
+    if (child.geometry) child.geometry.dispose();
+    if (child.material) {
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      for (const m of mats) {
+        if (m.map) m.map.dispose();
+        m.dispose();
+      }
+    }
+  });
+}
+
+function refreshOriginAxes(radiusOverride = null) {
+  const mode = orientationGizmo.getMode();
+  const radius =
+    Number.isFinite(radiusOverride) && radiusOverride > 0
+      ? radiusOverride
+      : (sceneBounds && sceneBounds.radius) || 10;
+  if (originAxesGroup) {
+    scene.remove(originAxesGroup);
+    disposeObjectTree(originAxesGroup);
+  }
+  originAxesGroup = createOriginAxesGroup(radius, mode);
+  originAxesGroup.visible = showOriginAxes;
+  scene.add(originAxesGroup);
+}
+refreshOriginAxes(10);
+
+function renderFrame() {
+  if (contextLost) return;
+  if (els.gizmoOverlay) els.gizmoOverlay.hidden = els.canvas.hidden;
+  if (els.canvas.hidden) return;
+
+  renderer.getSize(renderSize);
+  const w = renderSize.x;
+  const h = renderSize.y;
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, w, h);
+  renderer.render(scene, camera);
+
+  if (orientationGizmo && w > 0 && h > 0) {
+    const savedClipping = renderer.clippingPlanes;
+    const savedAutoClear = renderer.autoClear;
+    const rect = getGizmoViewportRect(w, h);
+    if (rect.width > 0 && rect.height > 0) {
+      renderer.clippingPlanes = [];
+      renderer.autoClear = false;
+      renderer.setScissorTest(true);
+      renderer.setViewport(rect.x, rect.y, rect.width, rect.height);
+      renderer.setScissor(rect.x, rect.y, rect.width, rect.height);
+      renderer.clearDepth();
+      orientationGizmo.syncFromCamera(camera);
+      renderer.render(orientationGizmo.scene, orientationGizmo.camera);
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, w, h);
+      renderer.autoClear = savedAutoClear;
+      renderer.clippingPlanes = savedClipping;
+    }
+  }
+}
+
+/* Coalesced on-demand render scheduler: at most one rAF pending at a time. */
+let renderRafId = 0;
+let contextLost = false;
+let isCapturingSnapshot = false;
+function requestRender() {
+  if (contextLost || renderRafId || isCapturingSnapshot) return;
+  renderRafId = requestAnimationFrame(() => {
+    renderRafId = 0;
+    if (contextLost || isCapturingSnapshot) return;
+    renderFrame();
+  });
+}
+function cancelPendingRender() {
+  if (renderRafId) {
+    cancelAnimationFrame(renderRafId);
+    renderRafId = 0;
+  }
+}
+
+// The pose-based orbit controller (site/viewer/cadviews.js): drag orbit,
+// screen-space pan, wheel/pinch dolly, keyboard orbit/zoom, ortho sync,
+// and the 7 CAD-view presets.
+const orbit = createCadOrbit(camera, els.canvas, {
+  onChange: () => {
+    requestRender();
+    publishState();
+  },
+});
+
+function setProjection(mode) {
+  const nextMode = mode === "orthographic" ? "orthographic" : "perspective";
+  if (nextMode === projectionMode) return;
+  const nextCamera = nextMode === "orthographic" ? orthoCamera : perspCamera;
+  nextCamera.add(key);
+  nextCamera.add(key.target);
+  camera = nextCamera;
+  projectionMode = nextMode;
+  const rect = els.canvas.getBoundingClientRect();
+  const aspect = Math.max(rect.width, 1) / Math.max(rect.height, 1);
+  if (camera.isPerspectiveCamera) {
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+  }
+  orbit.setCamera(camera, { aspect, fov: perspCamera.fov });
+  if (els.projectionBtn) {
+    els.projectionBtn.setAttribute("aria-pressed", String(projectionMode === "orthographic"));
+  }
+  requestRender();
+  publishState();
+}
 
 let meshObject = null;
 let curveGroup = null;
@@ -134,14 +346,29 @@ let hasNativeTriColors = false; // the last build carried per-triangle CATIA col
 let edgesObject = null;
 let bodiesComponents = null; // null while not measured / < 2 components
 let bodiesEpoch = 0; // guards the async body labeling across reloads
+let loadEpoch = 0; // monotonic counter guarding overlapping async model loads
+let shareMsgTimer = null; // auto-dismiss timer for transient #share-msg notices
+let metricsEpoch = 0; // guards the async geometric properties calculation across reloads
 let sceneBounds = null; // { center, radius } — the loaded model's fit bounds
+
+function nextLoadEpoch() {
+  loadEpoch += 1;
+  return loadEpoch;
+}
+
+function isStaleLoad(epoch) {
+  return epoch !== loadEpoch;
+}
 
 /* ---- Assembly Subsystems (Phase 6) ---- */
 
 const assemblyScene = new AssemblyScene(scene, {
   defaultMaterial: null,
   applyRootBasis: true,
+  edgeThresholdAngle: displaySettings.creaseAngleDeg,
+  onEdgesUpdated: requestRender,
 });
+assemblyScene.setEdgeColor(displaySettings.edgeColor);
 
 let activeCatalog = null;
 
@@ -149,30 +376,40 @@ const assemblyUI = new AssemblyUI({
   document: window.document,
   treeContainer: els.assemblyTreeContainer,
   summaryContainer: els.assemblySummaryBar,
+  actionsContainer: els.assemblyActions,
   inspectorContainer: els.instanceInspector,
   switcherContainer: els.assemblySwitcherContainer,
   toolbarContainer: els.explodedToolbar,
   scene: assemblyScene,
-  onExplodeChange: (scale) => {
-    assemblyScene.setExplodedScale(scale);
+  onExplodeChange: () => {
+    requestRender();
   },
   onSelectInstance: (rec) => {
     if (rec && rec.instance_name) {
       assemblyScene.frameInstance(rec.instance_name, orbit);
     }
   },
-  onToggleVisibility: (id, vis) => {
-    assemblyScene.setInstanceVisibility(id, vis);
+  onToggleVisibility: () => {
+    requestRender();
   },
-  onIsolateInstance: (id, iso) => {
-    assemblyScene.isolateInstance(id, iso);
+  onIsolateInstance: () => {
+    requestRender();
   },
+  onShowAll: () => {
+    requestRender();
+  },
+  onGhostChange: () => {
+    requestRender();
+  },
+
   onSwitchProduct: async (cand) => {
     if (!activeCatalog || !cand) return;
     const catalog = activeCatalog;
+    const epoch = nextLoadEpoch();
     try {
-      await loadAssemblyFromCatalog(catalog, cand.name);
+      await loadAssemblyFromCatalog(catalog, cand.name, epoch);
     } catch (err) {
+      if (isStaleLoad(epoch)) return;
       clearScene();
       viewerState.status = "failed";
       viewerState.error = {
@@ -192,27 +429,53 @@ function resize() {
   const rect = els.canvas.getBoundingClientRect();
   const w = Math.max(rect.width, 1);
   const h = Math.max(rect.height, 1);
+  const aspect = w / h;
   renderer.setSize(w, h, false);
   renderer.setPixelRatio(window.devicePixelRatio);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
+  perspCamera.aspect = aspect;
+  perspCamera.updateProjectionMatrix();
+  orbit.setAspect(aspect);
+  if (els.gizmoOverlay) {
+    const gRect = getGizmoViewportRect(w, h);
+    els.gizmoOverlay.style.left = `${gRect.x}px`;
+    els.gizmoOverlay.style.bottom = `${gRect.y}px`;
+    els.gizmoOverlay.style.width = `${gRect.width}px`;
+    els.gizmoOverlay.style.height = `${gRect.height}px`;
+  }
   orbit.update();
+  requestRender();
 }
 window.addEventListener("resize", resize);
 
-/* The render loop (orbit + toggles re-render on the next frame). */
-function tick() {
-  renderer.render(scene, camera);
-  requestAnimationFrame(tick);
-}
-requestAnimationFrame(tick);
+els.canvas.addEventListener("webglcontextlost", (ev) => {
+  ev.preventDefault();
+  contextLost = true;
+  cancelPendingRender();
+  showError(
+    "webgl-context-lost",
+    "The browser's 3D graphics context was lost (GPU reset or memory pressure). Rendering is paused while waiting for recovery.",
+  );
+  setStatus("3D graphics context lost — waiting to recover…");
+});
 
+els.canvas.addEventListener("webglcontextrestored", () => {
+  contextLost = false;
+  clearError();
+  resize();
+  setStatus(
+    viewerState.fileName
+      ? `${viewerState.fileName} — 3D graphics context restored.`
+      : "3D graphics context restored.",
+  );
+});
 function setUIMode(mode) {
   orbit.setMode(mode);
+  orientationGizmo.setMode(mode);
   if (mode === "assembly") {
     if (els.assemblyPanel) els.assemblyPanel.hidden = false;
     if (els.inspectorPanel) els.inspectorPanel.hidden = false;
     if (els.explodedToolbar) els.explodedToolbar.hidden = false;
+    if (els.geometryPanel) els.geometryPanel.hidden = true;
     if (els.gatePanel) els.gatePanel.hidden = true;
     if (els.featurePanel) els.featurePanel.hidden = true;
     if (els.metaPanel) els.metaPanel.hidden = true;
@@ -226,6 +489,8 @@ function setUIMode(mode) {
     if (els.metaPanel) els.metaPanel.hidden = false;
     viewerState.mode = "part";
   }
+  refreshOriginAxes();
+  requestRender();
 }
 
 function clearScene() {
@@ -245,8 +510,13 @@ function clearScene() {
   bodiesComponents = null;
   sceneBounds = null;
   bodiesEpoch += 1;
+  metricsEpoch += 1;
   assemblyScene.clear();
   if (assemblyUI) assemblyUI.clear();
+  if (els.geometryPanel && els.geometryProps) {
+    els.geometryPanel.hidden = true;
+    els.geometryProps.innerHTML = "";
+  }
   if (els.bodiesPanel) {
     els.bodiesPanel.hidden = true;
     els.bodiesList.innerHTML = "";
@@ -256,12 +526,17 @@ function clearScene() {
     els.featureDetail.textContent = "";
   }
   if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
+  if (els.sectionBtn) els.sectionBtn.setAttribute("aria-pressed", "false");
+  if (els.sectionTools) els.sectionTools.hidden = true;
+  renderer.clippingPlanes = [];
+  if (typeof clearShareMsg === "function") clearShareMsg();
+  const searchEl = document.getElementById("assembly-search");
+  if (searchEl) searchEl.value = "";
+  const searchCountEl = document.getElementById("assembly-search-count");
+  if (searchCountEl) searchCountEl.textContent = "";
   if (typeof clearMeasure === "function") clearMeasure();
   shareSource = null;
-}
-
-function disposeMesh() {
-  clearScene();
+  requestRender();
 }
 
 /* ---- rendering the decoded result (Part Mode) ---- */
@@ -458,11 +733,11 @@ function buildMesh(vertices, triangles, triColors = null) {
   // the overlay disposes with the file's scene (clearScene). Hidden
   // while a Bodies component is toggled off (the overlay has no
   // per-component ranges; it comes back at full visibility).
-  const edgesGeometry = new THREE.EdgesGeometry(geometry, CREASE_ANGLE_DEG);
+  const edgesGeometry = new THREE.EdgesGeometry(geometry, displaySettings.creaseAngleDeg);
   edgesObject = new THREE.LineSegments(
     edgesGeometry,
     new THREE.LineBasicMaterial({
-      color: 0x1c1d20,
+      color: displaySettings.edgeColor,
       transparent: true,
       opacity: 0.85,
     }),
@@ -480,11 +755,13 @@ function buildMesh(vertices, triangles, triColors = null) {
     center: sphere.center.clone(),
     radius: Math.max(sphere.radius, 1e-6),
   };
+  refreshOriginAxes(sceneBounds.radius);
   orbit.setPreset("iso", {
     center: sceneBounds.center,
     radius: sceneBounds.radius,
   });
-  labelBodies(geometry, (vertices.length / 3) | 0, triangles);
+  labelBodies(geometry, (vertices.length / 3) | 0, triangles, vertices);
+  requestRender();
 }
 
 /* ---- Bodies (w22, 2026-11-22) ----
@@ -500,7 +777,7 @@ function buildMesh(vertices, triangles, triColors = null) {
    boundary — the export contract carries one merged pool and the
    parser is out of reach for the viewer. */
 
-async function labelBodies(geometry, weldedVertCount, weldedIndices) {
+async function labelBodies(geometry, weldedVertCount, weldedIndices, rawVertices = null) {
   const epoch = ++bodiesEpoch;
   const indexAttr = geometry.getIndex();
   const position = geometry.getAttribute("position");
@@ -514,6 +791,13 @@ async function labelBodies(geometry, weldedVertCount, weldedIndices) {
     const positionAttr = surface.geometry.getAttribute("position");
     const normalAttr = surface.geometry.getAttribute("normal");
     const colorAttr = surface.geometry.getAttribute("color");
+    const compMetrics = await computeComponentMetrics(
+      rawVertices || positionAttr.array,
+      weldedIndices || indexAttr.array,
+      result.labels,
+      result.count,
+    );
+    if (epoch !== bodiesEpoch || !meshObject) return;
     meshObject.remove(surface);
     surface.geometry.dispose(); // the shared attributes re-upload once, then reuse
     bodiesComponents = ranges.map((range, k) => {
@@ -529,15 +813,25 @@ async function labelBodies(geometry, weldedVertCount, weldedIndices) {
       mesh.name = `body-${k}`;
       mesh.visible = true;
       meshObject.add(mesh);
-      return { mesh, triangles: range.triangles, visible: true };
+      const cm = compMetrics[k] || null;
+      return {
+        mesh,
+        triangles: range.triangles,
+        visible: true,
+        dimensions: cm ? cm.dimensions : null,
+        surfaceArea: cm ? cm.surfaceArea : null,
+      };
     });
     refreshEdgesVisibility();
+    requestRender();
   }
   viewerState.bodies = {
     count: result.count,
     components: (bodiesComponents || []).map((comp) => ({
       triangles: comp.triangles,
       visible: comp.visible,
+      dimensions: comp.dimensions,
+      surfaceArea: comp.surfaceArea,
     })),
     allVisible: true,
     measuring: false,
@@ -569,20 +863,98 @@ function renderBodiesPanel() {
     return;
   }
   const rows = bodiesComponents
-    .map(
-      (comp, k) =>
+    .map((comp, k) => {
+      const metricsLine =
+        comp.dimensions && Number.isFinite(comp.surfaceArea)
+          ? `<div class="body-metrics">${esc(formatDimensions(comp.dimensions, false))} · ${esc(formatArea(comp.surfaceArea))}</div>`
+          : "";
+      return (
         `<div class="body-row${comp.visible ? "" : " body-hidden"}">` +
         `<button type="button" class="body-toggle" data-body="${k}" aria-pressed="${comp.visible ? "true" : "false"}">${comp.visible ? "visible" : "hidden"}</button>` +
+        `<div class="body-info">` +
+        `<div class="body-top">` +
         `<span class="body-name">Component ${k + 1}</span>` +
-        `<span class="dim">${comp.triangles.toLocaleString("en")} tri</span>` +
-        `</div>`,
-    )
+        `<span class="body-tri-count dim">${comp.triangles.toLocaleString("en")} tri</span>` +
+        `</div>` +
+        metricsLine +
+        `</div>` +
+        `</div>`
+      );
+    })
     .join("");
   els.bodiesList.innerHTML =
     `${rows}` +
     (state.allVisible
       ? ""
       : `<button type="button" id="bodies-show-all" class="bodies-show-all">Show all</button>`);
+}
+
+/* ---- Geometric Properties panel (Part Mode) ---- */
+
+function renderGeometryPropertiesPanel(metrics, loading = false) {
+  if (!els.geometryPanel || !els.geometryProps) return;
+  if (loading) {
+    els.geometryPanel.hidden = false;
+    els.geometryProps.innerHTML = `<p class="dim">Computing geometric properties…</p>`;
+    return;
+  }
+  if (!metrics || metrics.triangleCount === 0) {
+    els.geometryPanel.hidden = true;
+    els.geometryProps.innerHTML = "";
+    return;
+  }
+  els.geometryPanel.hidden = false;
+  const dims = formatDimensions(metrics.dimensions, true);
+  const area = formatArea(metrics.surfaceArea);
+  const volText = formatVolume(metrics);
+  const volClass = metrics.volume === null ? "geom-unavailable" : "";
+  const closureText = formatClosureLabel(metrics.closureStatus);
+  els.geometryProps.innerHTML = `
+    <dl class="geom-dl">
+      <div class="geom-row">
+        <dt>Dimensions (X × Y × Z)</dt>
+        <dd>${esc(dims)}</dd>
+      </div>
+      <div class="geom-row">
+        <dt>Surface area</dt>
+        <dd>${esc(area)}</dd>
+      </div>
+      <div class="geom-row">
+        <dt>Enclosed volume</dt>
+        <dd class="${volClass}">${esc(volText)}</dd>
+      </div>
+      <div class="geom-row">
+        <dt>Closure</dt>
+        <dd>${esc(closureText)}</dd>
+      </div>
+    </dl>
+    <p class="geom-unit-note dim">Computed in browser from decoded mesh (file units, most likely mm).</p>
+  `;
+}
+
+async function computePartGeometryMetrics(vertices, triangles, summary) {
+  const epoch = ++metricsEpoch;
+  renderGeometryPropertiesPanel(null, true);
+  const meshMeta = summary && summary.mesh ? summary.mesh : null;
+  const metrics = await computeGeometryMetrics(vertices, triangles, {
+    manifold: meshMeta ? meshMeta.manifold : undefined,
+    closed: meshMeta ? meshMeta.closed : undefined,
+  });
+  if (epoch !== metricsEpoch || viewerState.mode !== "part") return;
+  viewerState.geometryMetrics = metrics;
+  renderGeometryPropertiesPanel(metrics, false);
+  publishState();
+}
+
+function updateAssemblySizeReadout() {
+  if (!els.sizeReadout) return;
+  const box = assemblyScene.catiaBoundingBox;
+  if (!box || box.isEmpty()) {
+    els.sizeReadout.textContent = "";
+    return;
+  }
+  const b = bboxFromBox3(box);
+  els.sizeReadout.textContent = b ? formatMeasureSizeReadout(b, measureUnit) : "";
 }
 
 /* The no-surface display fallback (2026-11-19): a part with zero
@@ -627,10 +999,12 @@ function buildDisplayCarriers(points, curveSegments) {
     center: sphere.center.clone(),
     radius: Math.max(sphere.radius, 1e-6),
   };
+  refreshOriginAxes(sceneBounds.radius);
   orbit.setPreset("iso", {
     center: sceneBounds.center,
     radius: sceneBounds.radius,
   });
+  requestRender();
 }
 
 function setDisplayLabel(label) {
@@ -649,6 +1023,7 @@ function buildCurves(curves) {
   }
   curveGroup.visible = showCurves;
   scene.add(curveGroup);
+  requestRender();
 }
 
 /* ---- panels ---- */
@@ -657,63 +1032,85 @@ function setStatus(text) {
   els.status.textContent = text;
 }
 
-/* ---- Download and size (the part shown, as a mesh) ----
-   The download is the same triangles the canvas draws, written as binary
-   STL in the browser: nothing is uploaded. Coordinates are written as the
-   file stores them; the format records no unit (payload-blocks §5.3), and
-   on the measured corpus they read as millimetres (geometry.md GE-P4). */
+/* ---- Multi-format export and size readout (part + assembly) ----
+   All export serialization runs locally in the browser (site/viewer/export.js):
+   nothing is uploaded. Coordinates stay in native file units (most likely mm). */
 var lastExport = null; // var: clearScene may run before this line
 
-function stlBytes(vertices, triangles) {
-  const n = (triangles.length / 3) | 0;
-  const buf = new ArrayBuffer(84 + n * 50);
-  const view = new DataView(buf);
-  const head = "CARDIS mesh export";
-  for (let i = 0; i < head.length; i++) view.setUint8(i, head.charCodeAt(i));
-  view.setUint32(80, n, true);
-  let o = 84;
-  for (let t = 0; t < n; t++) {
-    const p = [0, 1, 2].map((k) => {
-      const v = triangles[3 * t + k] * 3;
-      return [vertices[v], vertices[v + 1], vertices[v + 2]];
-    });
-    const ux = p[1][0] - p[0][0], uy = p[1][1] - p[0][1], uz = p[1][2] - p[0][2];
-    const vx = p[2][0] - p[0][0], vy = p[2][1] - p[0][1], vz = p[2][2] - p[0][2];
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    const len = Math.hypot(nx, ny, nz) || 1;
-    nx /= len; ny /= len; nz /= len;
-    for (const c of [nx, ny, nz, ...p[0], ...p[1], ...p[2]]) {
-      view.setFloat32(o, c, true);
-      o += 4;
-    }
-    view.setUint16(o, 0, true);
-    o += 2;
-  }
-  return new Uint8Array(buf);
+function bboxFromBox3(box) {
+  if (!box || box.isEmpty()) return null;
+  return {
+    min: [box.min.x, box.min.y, box.min.z],
+    max: [box.max.x, box.max.y, box.max.z],
+  };
 }
+
+var measureUnit = "mm";
+
+function updateSizeReadout() {
+  if (!els.sizeReadout) return;
+  const b = (lastExport && lastExport.bbox) ||
+    (viewerState.mode === "assembly" ? bboxFromBox3(assemblyScene.catiaBoundingBox) : null);
+  els.sizeReadout.textContent = b ? formatMeasureSizeReadout(b, measureUnit) : "";
+}
+
+function collectCurrentExport(scope = "entire") {
+  if (!lastExport) return null;
+  if (lastExport.mode === "assembly") {
+    return collectExportScene({
+      mode: "assembly",
+      modelName: lastExport.name,
+      assemblyScene,
+      scope,
+    });
+  }
+  return collectExportScene({
+    mode: "part",
+    modelName: lastExport.name,
+    meshObject,
+    bodiesComponents,
+    partFallback: lastExport,
+    scope,
+  });
+}
+
+const exportDialog = createExportDialog({
+  modal: els.exportModal,
+  triggerBtn: els.exportBtn,
+  collectScene: collectCurrentExport,
+});
 
 function setExport(next) {
   lastExport = next;
-  if (els.downloadBtn) els.downloadBtn.disabled = !next;
-  if (els.sizeReadout) {
-    const b = next && next.bbox;
-    els.sizeReadout.textContent = b
-      ? "size " + b.max.map((v, i) => Number((v - b.min[i]).toPrecision(4))).join(" × ") + " (file units, most likely mm)"
-      : "";
+  if (!next && exportDialog && exportDialog.isOpen()) {
+    exportDialog.close();
+  }
+  if (els.exportBtn) els.exportBtn.disabled = !next;
+  updateSizeReadout();
+}
+
+function setAssemblyExport(name) {
+  const probe = collectExportScene({
+    mode: "assembly",
+    modelName: name,
+    assemblyScene,
+    scope: "entire",
+  });
+  if (probe.triangleCount > 0) {
+    setExport({
+      mode: "assembly",
+      name,
+      bbox: bboxFromBox3(assemblyScene.catiaBoundingBox),
+    });
+  } else {
+    setExport(null);
   }
 }
 
-if (els.downloadBtn) {
-  els.downloadBtn.addEventListener("click", () => {
+if (els.exportBtn) {
+  els.exportBtn.addEventListener("click", () => {
     if (!lastExport) return;
-    const blob = new Blob([stlBytes(lastExport.vertices, lastExport.triangles)], { type: "model/stl" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = lastExport.name.replace(/\.[^.]+$/, "") + ".stl";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    exportDialog.open(els.exportBtn);
   });
 }
 
@@ -732,12 +1129,38 @@ function fmtBbox(bbox) {
   );
 }
 
+function fmtSize(bbox) {
+  if (!bbox) return "—";
+  const d = [0, 1, 2].map((i) => {
+    const span = Math.abs(bbox.max[i] - bbox.min[i]);
+    return String(Number(span.toFixed(1)));
+  });
+  return `${d[0]} × ${d[1]} × ${d[2]} mm`;
+}
+
+function fmtFileSize(bytes) {
+  const n = Number(bytes || 0);
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) {
+    const kb = n / 1024;
+    return `${kb < 10 ? kb.toFixed(1) : Math.round(kb)} KB`;
+  }
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function fmtFileKind(kind) {
+  if (kind === "part") return "Part";
+  if (kind === "product") return "Assembly";
+  return kind || "—";
+}
+
 function renderGate(summary) {
   const record = scoreExport(summary);
-  const badge = record.status === "pass" ? "pill good" : "pill bad";
-  const gateSummary = record.status === "pass" ? "All mesh checks passed" : "Mesh check failed";
+  const passed = record.status === "pass";
+  const badge = passed ? "pill good" : "pill bad";
+  const statusLabel = passed ? "Ready" : "Check failed";
   const failed = record.failed_check
-    ? `<div class="kv"><span>failed check</span><code>${record.failed_check}</code></div>`
+    ? `<div class="kv"><span>Issue</span><code>${esc(record.failed_check)}</code></div>`
     : "";
   const warnings = (summary.warnings || [])
     .map((w) => `<li>${esc(w.detail || w.class)}</li>`)
@@ -746,15 +1169,23 @@ function renderGate(summary) {
     .map((w) => `<li><code>${esc(w.class)}</code> — ${esc(w.detail)}</li>`)
     .join("");
   els.gate.innerHTML = `
-    <div class="gate-head"><span class="${badge}">${record.status}</span>
-      <span class="dim">${gateSummary}</span></div>
+    <div class="kv"><span>Status</span><span class="${badge}">${statusLabel}</span></div>
     ${failed}
-    <div class="kv"><span>vertices</span><code>${record.vertex_count}</code></div>
-    <div class="kv"><span>triangles</span><code>${record.triangle_count}</code></div>
-    <div class="kv"><span>degenerate</span><code>${record.degenerate_triangle_count}</code> <span class="dim">(max ${MAX_DEGENERATE_TRIANGLES})</span></div>
-    <div class="kv"><span>bounding box</span><code>${fmtBbox(record.bounding_box)}</code></div>
+    <div class="kv"><span>Vertices</span><code>${record.vertex_count.toLocaleString("en-US")}</code></div>
+    <div class="kv"><span>Triangles</span><code>${record.triangle_count.toLocaleString("en-US")}</code></div>
+    <div class="kv"><span>Size</span><code>${fmtSize(record.bounding_box)}</code></div>
     ${warnings ? `<div class="kv"><span>warnings</span></div><ul class="warns">${warnings}</ul>` : ""}
-    ${rawWarnings ? `<details class="tech-details"><summary>Technical details</summary><p class="dim">Gate: spec §3.4 (<code>_score_export</code> mirror)</p><ul class="warns">${rawWarnings}</ul></details>` : ""}
+    <details class="tech-details">
+      <summary>Technical details</summary>
+      <div class="tech-details-body">
+        <p class="dim">Gate: spec §3.4 (<code>_score_export</code> mirror)</p>
+        <div class="kv"><span>gate status</span><code>${esc(record.status)}</code></div>
+        ${record.failed_check ? `<div class="kv"><span>failed check</span><code>${esc(record.failed_check)}</code></div>` : ""}
+        <div class="kv"><span>degenerate</span><code>${record.degenerate_triangle_count}</code> <span class="dim">(max ${MAX_DEGENERATE_TRIANGLES})</span></div>
+        <div class="kv"><span>bounding box</span><code>${fmtBbox(record.bounding_box)}</code></div>
+        ${rawWarnings ? `<div class="kv"><span>warnings</span></div><ul class="warns">${rawWarnings}</ul>` : ""}
+      </div>
+    </details>
   `;
   return record;
 }
@@ -769,14 +1200,14 @@ function renderQualityBadge(summary) {
   els.qualityBadge.hidden = badges.length === 0;
   els.qualityBadge.innerHTML = badges.length
     ? badges.map((b) => `<span class="q ${b.kind}" title="${esc(b.title)}">${esc(b.text)}</span>`).join("") +
-      `<span class="q-note">Mesh check passed, but some geometry was skipped or inferred</span>`
+      `<span class="q-note">Mesh is viewable, but some surfaces were skipped or estimated.</span>`
     : "";
 }
 
 function clearGate() {
   renderQualityBadge(null);
   if (els.gate) {
-    els.gate.innerHTML = `<p class="dim">no export — the decode failed (see the classified error)</p>`;
+    els.gate.innerHTML = `<p class="dim">No mesh available — the file could not be decoded.</p>`;
   }
 }
 
@@ -901,27 +1332,26 @@ function renderFeatureTree(tree, hasGeometry) {
     .join("");
   const badge = hasGeometry
     ? ""
-    : `<span class="feature-badge">No 3D surface</span>`;
+    : `<div class="feature-head"><span class="feature-badge">No 3D geometry</span></div>`;
   els.featureTree.innerHTML = `
-    <div class="feature-head">
-      <span class="feature-kind">Feature names only</span>${badge}
-    </div>
+    ${badge}
     <ul class="feature-list">
-      ${rows || `<li class="feature-row dim"><span class="feature-type">No feature names found</span></li>`}
+      ${rows || `<li class="feature-row dim"><span class="feature-type">No named features found</span></li>`}
     </ul>
-    <p class="feature-note dim">${tree.feature_names} feature name(s) listed in file order —
-    operation names only, not 3D geometry.</p>
+    <p class="feature-note dim">${tree.feature_names} parametric feature record(s) listed by name (not 3D geometry).</p>
     <details class="tech-details">
       <summary>Technical details</summary>
-      <div class="kv"><span>mode</span><code>feature-tree-only</code></div>
-      <div class="kv"><span>CATPrtCont</span><code>${tree.containers.catprtcont}</code></div>
-      <p class="feature-note dim">${tree.feature_names} framed feature-name record(s), byte order — a name census of the parametric records.</p>
+      <div class="tech-details-body">
+        <div class="kv"><span>mode</span><code>feature-tree-only</code></div>
+        <div class="kv"><span>CATPrtCont</span><code>${tree.containers.catprtcont}</code></div>
+        <p class="feature-note dim">${tree.feature_names} framed feature-name record(s), byte order — a name census of the parametric records.</p>
+      </div>
     </details>
   `;
 }
 
 /* The feature-row click: toggle the highlight, render the record's
-   location detail (byte offset in hex + decimal). */
+   plain summary and collapsed location detail (byte offset in hex + decimal). */
 function onFeatureRowClick(button) {
   const wasSelected = button.classList.contains("selected");
   for (const row of els.featureTree.querySelectorAll("button.feature-row.selected")) {
@@ -932,7 +1362,7 @@ function onFeatureRowClick(button) {
     viewerState.featureSelection = null;
     if (els.featureDetail) {
       els.featureDetail.hidden = true;
-      els.featureDetail.textContent = "";
+      els.featureDetail.innerHTML = "";
     }
     return;
   }
@@ -942,12 +1372,25 @@ function onFeatureRowClick(button) {
   const count = Number(button.dataset.count);
   const offset = Number(button.dataset.offset);
   viewerState.featureSelection = { type, count, firstOffset: offset };
+  const hexOffset = `0x${offset.toString(16).toUpperCase()}`;
   if (els.featureDetail) {
     els.featureDetail.hidden = false;
-    els.featureDetail.innerHTML =
-      `<div>${esc(type)}: ${count} occurrence(s) in the feature list (names only, not 3D geometry).</div>` +
-      `<details class="tech-details"><summary>Technical details</summary>` +
-      `<div class="dim">First framed record at byte ${offset} (0x${offset.toString(16).toUpperCase()}).</div></details>`;
+    els.featureDetail.innerHTML = `
+      <div>${esc(type)}: ${count} feature record(s) in this part (name list only, not 3D geometry).</div>
+      <details class="tech-details">
+        <summary>Technical details</summary>
+        <div class="tech-details-body">
+          <div class="kv"><span>first offset</span><code>byte ${offset} (${hexOffset})</code></div>
+        </div>
+      </details>
+    `;
+  }
+  if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+    const isEs = document.documentElement.lang === "es";
+    const summary = isEs
+      ? `${type}: ${count} registro(s) de operación en esta pieza — primero en el byte ${offset} (${hexOffset}).`
+      : `${type}: ${count} feature record(s) in this part — first at byte ${offset} (${hexOffset}).`;
+    window.CARDIS.announceStatus(summary);
   }
 }
 
@@ -974,24 +1417,28 @@ function renderMeta(doc) {
   const containers = (doc.containers || [])
     .map(
       (c) =>
-        `<tr><td>${esc(c.name)}</td><td>${esc(c.parent_name)}</td><td>${c.index}</td></tr>`,
+        `<tr><th scope="row">${esc(c.name)}</th><td>${esc(c.parent_name)}</td><td>${c.index}</td></tr>`,
     )
     .join("");
   const trailer = doc.trailer
     ? `A=${doc.trailer.a} G=${doc.trailer.tail_region_length}`
     : "null";
   els.meta.innerHTML = `
-    <div class="kv"><span>document name</span><code>${doc.document_name ? esc(doc.document_name) : "—"}</code></div>
-    <div class="kv"><span>CATIA version</span><code>${esc(doc.detected_version)}</code></div>
-    <div class="kv"><span>file type</span><code>${esc(doc.kind)}</code></div>
-    <div class="kv"><span>file size</span><code>${doc.file_size.toLocaleString("en")} B</code></div>
+    <div class="kv"><span>Document</span><code>${doc.document_name ? esc(doc.document_name) : "—"}</code></div>
+    <div class="kv"><span>CATIA version</span><code>${esc(doc.detected_version || "—")}</code></div>
+    <div class="kv"><span>File type</span><span>${esc(fmtFileKind(doc.kind))}</span></div>
+    <div class="kv"><span>File size</span><code>${fmtFileSize(doc.file_size)}</code></div>
     <details class="tech-details">
       <summary>Technical details</summary>
-      <div class="kv"><span>schema</span><code>v${doc.schema_version}</code></div>
-      <div class="kv"><span>magic</span><code>${esc(doc.magic)}</code></div>
-      <div class="kv"><span>trailer</span><code>${esc(trailer)}</code></div>
-      <div class="kv"><span>containers (${(doc.containers || []).length})</span></div>
-      ${containers ? `<table class="ctable"><tr><th>name</th><th>parent</th><th>idx</th></tr>${containers}</table>` : "—"}
+      <div class="tech-details-body">
+        <div class="kv"><span>schema</span><code>v${doc.schema_version}</code></div>
+        <div class="kv"><span>kind</span><code>${esc(doc.kind)}</code></div>
+        <div class="kv"><span>size (bytes)</span><code>${doc.file_size.toLocaleString("en")} B</code></div>
+        <div class="kv"><span>magic</span><code>${esc(doc.magic)}</code></div>
+        <div class="kv"><span>trailer</span><code>${esc(trailer)}</code></div>
+        <div class="kv"><span>containers (${(doc.containers || []).length})</span></div>
+        ${containers ? `<table class="ctable"><caption class="sr">Container metadata</caption><thead><tr><th scope="col">name</th><th scope="col">parent</th><th scope="col">idx</th></tr></thead><tbody>${containers}</tbody></table>` : "—"}
+      </div>
     </details>
   `;
 }
@@ -1003,11 +1450,18 @@ const NEXT_STEPS = [
   [/^(not-catia|not-a-catpart)/, "This does not look like a CATIA V5 file. Check that it is a .CATPart or .CATProduct saved by CATIA V5, not V4 or 3DEXPERIENCE."],
   [/^truncated/, "The file seems to be cut short. Download or copy it again, then drop it here once more."],
   [/^missing-(product-)?file/, "A file the assembly needs is missing. Drop the .CATProduct together with all its .CATPart files, or a .zip of the whole folder."],
+  [/^zip-limit-exceeded/, "This ZIP archive is larger than the browser safety limit. Unzip it on your computer, then drop the .CATProduct and .CATPart files or folder here directly."],
   [/^(empty-mesh|empty-geometry-store|missing-geometry-store|no-surface|no-facet-records|no-evaluable-surface|empty-vertex-pool)/, "The file holds no surface this reader can draw yet. Its details in the panels still apply. If you expected a shape, report it with the file's CATIA version."],
   [/^unsupported-surface/, "This kind of surface is not decoded yet. You can report it; the file itself is not needed."],
   [/^(not-manifold|degenerate)/, "The mesh came out broken. You can report it with the error name above."],
   [/^viewer-init/, "Your browser could not start the decoder. Try an up-to-date Chrome, Firefox, Edge or Safari."],
   [/^flat-assembly-error/, "The submarine preview could not load. Reload the page; if it keeps failing, drop a file of your own instead."],
+  [/^webgl-context-lost/, "Wait a moment for the browser to restore the 3D context, or reload the page if it does not recover."],
+  [/^sample-fetch-error/, "Check your network connection and try again, or drop a local .CATPart file instead."],
+  [/^invalid-url-scheme/, "Only https:// URLs are allowed for remote models (or http://localhost and http://127.0.0.1 for local development)."],
+  [/^remote-http-error/, "Check that the URL is spelled correctly and publicly reachable without authentication."],
+  [/^remote-size-limit/, "The remote download exceeded the browser safety limit (128 MiB per file, 512 MiB total). Download the files locally and open them directly instead."],
+  [/^remote-cors-error/, "The hosting server blocked cross-origin browser requests (CORS). Configure the server to send Access-Control-Allow-Origin, or download the file locally and drop it here."],
 ];
 function nextStep(cls) {
   const hit = NEXT_STEPS.find(([re]) => re.test(cls || ""));
@@ -1059,9 +1513,12 @@ const viewerState = {
   evenShading: false, // flat shading: every fragment shades front-facing
   shading: "smooth", // "smooth" | "flat" (the material state)
   materialPreset: "native", // "native" | "cad-gray"
-  creaseAngleDeg: CREASE_ANGLE_DEG,
+  creaseAngleDeg: displaySettings.creaseAngleDeg,
+  displaySettings: { ...displaySettings },
+  resolvedBackground,
   view: null, // the CAD-view pose readout (cadviews.js)
   bodies: null, // the visual components (never decoded body boundaries)
+  geometryMetrics: null, // client-side Part Mode geometric properties
   featureSelection: null, // the highlighted feature-census row
   display: null,
   render: null, // the uploaded buffers' readout (publishRenderReadout)
@@ -1075,9 +1532,100 @@ function publishState() {
   viewerState.evenShading = showEvenShading;
   viewerState.shading = showEvenShading ? "flat" : "smooth";
   viewerState.materialPreset = materialPreset;
-  viewerState.creaseAngleDeg = CREASE_ANGLE_DEG;
+  viewerState.creaseAngleDeg = displaySettings.creaseAngleDeg;
+  viewerState.displaySettings = { ...displaySettings };
+  viewerState.resolvedBackground = resolvedBackground;
   viewerState.view = orbit.readout();
   window.viewer = viewerState;
+}
+
+function resetBeforeDecode(mode, fileName = null, { resetPartControls = false } = {}) {
+  setUIMode(mode);
+  els.drop.classList.add("compact");
+  renderQualityBadge(null);
+  clearGate();
+  clearError();
+  clearFeatureTree();
+  clearScene();
+  if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
+  if (resetPartControls) {
+    showCurves = false;
+    refreshToggles(0);
+  }
+  viewerState.status = "decoding";
+  viewerState.fileName = fileName;
+  viewerState.error = null;
+  viewerState.gate = null;
+  viewerState.summary = null;
+  viewerState.inspect = null;
+  viewerState.curveCount = 0;
+  viewerState.display = null;
+  viewerState.render = null;
+  viewerState.assembly = null;
+  viewerState.bodies = null;
+  viewerState.geometryMetrics = null;
+  viewerState.featureSelection = null;
+  publishState();
+}
+
+function frameAndSnapshotAssembly({ document: doc, catalog, counts, preset = "iso", kind = null }) {
+  const sphereData = assemblyScene.computeBoundingSphere("world");
+  refreshOriginAxes(Math.max(sphereData.radius, 1e-6));
+  updateAssemblySizeReadout();
+  orbit.setPreset(preset, {
+    center: sphereData.center,
+    radius: Math.max(sphereData.radius, 1e-6),
+  });
+  const summaryCounts = {
+    total: counts.totalInstances,
+    placed: counts.placedInstances,
+    identity: counts.identityInstances,
+    unresolved: counts.unresolvedInstances,
+    undecodable: counts.undecodableInstances,
+  };
+  const snapshot = {
+    document: doc,
+    catalog,
+    ...(kind ? { kind } : {}),
+    totalInstances: counts.totalInstances,
+    placedInstances: counts.placedInstances,
+    identityInstances: counts.identityInstances,
+    unresolvedInstances: counts.unresolvedInstances,
+    undecodableInstances: counts.undecodableInstances,
+    uniqueGeometries: counts.uniqueGeometries,
+    uniqueMeshAllocations: counts.uniqueGeometries,
+    counts: summaryCounts,
+    tallies: { ...summaryCounts },
+    boundingSphere: {
+      center: [sphereData.center.x, sphereData.center.y, sphereData.center.z],
+      radius: sphereData.radius,
+    },
+    instances: Array.from(assemblyScene.instances.values()).map((inst) => ({
+      instanceName: inst.userData.instanceName,
+      partNumber: inst.userData.partNumber,
+      status: inst.userData.placementStatus,
+      placementStatus: inst.userData.placementStatus,
+      classificationDetail: inst.userData.classificationDetail,
+      transform: inst.userData.transform,
+      isPlacedSpatial: inst.userData.isPlacedSpatial,
+      visible: inst.visible,
+    })),
+  };
+  viewerState.assembly = snapshot;
+  return snapshot;
+}
+
+let wasmReadyPromise = null;
+async function ensureWasmReady() {
+  if (!wasmReadyPromise) {
+    wasmReadyPromise = Promise.resolve()
+      .then(() => init())
+      .catch((err) => {
+        wasmReadyPromise = null;
+        throw err;
+      });
+  }
+  return wasmReadyPromise;
 }
 
 /* Optional flat-assembly capture input. The ordinary CATProduct path remains
@@ -1089,6 +1637,7 @@ async function loadFlatAssemblyFromQuery() {
   const query = new URLSearchParams(window.location.search);
   const manifestPath = query.get("flatAssembly");
   if (!manifestPath) return false;
+  const epoch = nextLoadEpoch();
   const captureMode = query.get("flatCapture") === "1";
 
   const manifestUrl = new URL(manifestPath, window.location.href);
@@ -1096,8 +1645,10 @@ async function loadFlatAssemblyFromQuery() {
     throw new Error("flat assembly manifest must be served from the viewer's origin");
   }
   const response = await fetch(manifestUrl);
+  if (isStaleLoad(epoch)) return false;
   if (!response.ok) throw new Error(`flat assembly manifest fetch failed: ${response.status}`);
   const manifest = await response.json();
+  if (isStaleLoad(epoch)) return false;
   if (
     manifest.schema !== "catpart-viewer-flat-assembly-v1" ||
     manifest.coordinate_frame !== "mesh-assembly-world" ||
@@ -1134,12 +1685,18 @@ async function loadFlatAssemblyFromQuery() {
   }
   for (const record of manifest.instances) {
     if (typeof record?.mesh_url === "string" && Number.isSafeInteger(record.mesh_offset)) {
-      const packUrl = new URL(record.mesh_url, manifestUrl).href;
-      meshPackConsumers.set(packUrl, (meshPackConsumers.get(packUrl) || 0) + 1);
+      const packUrl = new URL(record.mesh_url, manifestUrl);
+      if (packUrl.origin !== manifestUrl.origin) {
+        throw new Error(`flat assembly mesh must be same-origin: ${record.part_number}`);
+      }
+      meshPackConsumers.set(packUrl.href, (meshPackConsumers.get(packUrl.href) || 0) + 1);
     }
   }
   const meshPackBuffers = new Map();
-  async function readMeshPack(meshUrl) {
+  function startMeshPack(meshUrl) {
+    if (meshUrl.origin !== manifestUrl.origin) {
+      throw new Error(`flat assembly mesh must be same-origin: ${meshUrl.href}`);
+    }
     let entry = meshPackBuffers.get(meshUrl.href);
     if (!entry) {
       const promise = (async () => {
@@ -1161,13 +1718,22 @@ async function loadFlatAssemblyFromQuery() {
         }
         return compressed;
       })();
+      // Prevent unhandled rejections if a prefetched pack fails before
+      // AssemblyScene.loadAssembly awaits its parts.
+      promise.catch(() => {});
       entry = { promise, remaining: meshPackConsumers.get(meshUrl.href) || 0 };
       meshPackBuffers.set(meshUrl.href, entry);
     }
-    const buffer = await entry.promise;
-    entry.remaining -= 1;
-    if (entry.remaining <= 0) meshPackBuffers.delete(meshUrl.href);
-    return buffer;
+    return entry;
+  }
+  async function readMeshPack(meshUrl) {
+    const entry = startMeshPack(meshUrl);
+    try {
+      return await entry.promise;
+    } finally {
+      entry.remaining -= 1;
+      if (entry.remaining <= 0) meshPackBuffers.delete(meshUrl.href);
+    }
   }
 
   const entries = new Map();
@@ -1210,7 +1776,9 @@ async function loadFlatAssemblyFromQuery() {
             throw new Error(`predecoded mesh is too large for ${record.part_number}`);
           }
           const packed = record.mesh_offset !== undefined || record.mesh_length !== undefined;
-          let meshBuffer;
+          let sourceBuffer;
+          let baseOffset = 0;
+          let byteLength = 0;
           if (packed) {
             if (
               !Number.isSafeInteger(record.mesh_offset) || record.mesh_offset < 0 ||
@@ -1224,17 +1792,27 @@ async function loadFlatAssemblyFromQuery() {
             if (!Number.isSafeInteger(meshEnd) || meshEnd > packBuffer.byteLength) {
               throw new Error(`packed mesh range exceeds its package for ${record.part_number}`);
             }
-            meshBuffer = packBuffer.slice(record.mesh_offset, meshEnd);
+            sourceBuffer = packBuffer;
+            baseOffset = record.mesh_offset;
+            byteLength = record.mesh_length;
           } else {
             const meshResponse = await fetch(meshUrl);
             if (!meshResponse.ok) throw new Error(`mesh fetch failed: ${meshResponse.status}`);
-            meshBuffer = await meshResponse.arrayBuffer();
+            sourceBuffer = await meshResponse.arrayBuffer();
+            baseOffset = 0;
+            byteLength = sourceBuffer.byteLength;
           }
-          if (meshBuffer.byteLength !== vertexBytes + indexBytes) {
+          if (byteLength !== vertexBytes + indexBytes) {
             throw new Error(`predecoded mesh size mismatch for ${record.part_number}`);
           }
-          const vertices = new Float32Array(meshBuffer.slice(0, vertexBytes));
-          const triangles = new Uint32Array(meshBuffer.slice(vertexBytes));
+          const vertexOffset = baseOffset;
+          const indexOffset = baseOffset + vertexBytes;
+          const vertices = vertexOffset % Float32Array.BYTES_PER_ELEMENT === 0
+            ? new Float32Array(sourceBuffer, vertexOffset, record.vertex_count * 3)
+            : new Float32Array(sourceBuffer.slice(vertexOffset, vertexOffset + vertexBytes));
+          const triangles = indexOffset % Uint32Array.BYTES_PER_ELEMENT === 0
+            ? new Uint32Array(sourceBuffer, indexOffset, record.triangle_count * 3)
+            : new Uint32Array(sourceBuffer.slice(indexOffset, indexOffset + indexBytes));
           for (const index of triangles) {
             if (index >= record.vertex_count) {
               throw new Error(`predecoded mesh index out of range for ${record.part_number}`);
@@ -1250,32 +1828,40 @@ async function loadFlatAssemblyFromQuery() {
   }
   const catalog = { resolvePart: (name) => entries.get(name) || null };
 
-  setUIMode("assembly");
-  els.drop.classList.add("compact");
-  clearGate();
-  clearError();
-  clearFeatureTree();
-  clearScene();
-  viewerState.status = "decoding";
-  viewerState.fileName = manifest.title || "flat assembly";
-  viewerState.error = null;
-  viewerState.gate = null;
-  viewerState.summary = null;
-  viewerState.inspect = null;
-  viewerState.assembly = null;
-  if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
-  publishState();
+  resetBeforeDecode("assembly", manifest.title || "flat assembly");
+  if (els.explodedToolbar) els.explodedToolbar.hidden = true;
   setStatus(`decoding ${manifest.instances.length} assembly parts…`);
+  if (captureMode) {
+    assemblyScene.setEdges(false);
+    showEdges = false;
+  }
 
-  const counts = await assemblyScene.loadAssembly(manifest, catalog, {
-    decodeExport: decode_export,
-    orbit,
-    autoFrame: true,
-    onProgress: ({ completed, total }) => {
-      const percent = Math.floor((completed / total) * 100);
-      setStatus(`Loading S42 mesh preview: ${completed}/${total} parts (${percent}%)…`);
-    },
-  });
+  let counts;
+  try {
+    for (const packHref of meshPackConsumers.keys()) {
+      startMeshPack(new URL(packHref));
+    }
+    if (manifest.instances.some((record) => typeof record?.source_url === "string")) {
+      await ensureWasmReady();
+      if (isStaleLoad(epoch)) return false;
+    }
+
+    counts = await assemblyScene.loadAssembly(manifest, catalog, {
+      decodeExport: decode_export,
+      orbit,
+      autoFrame: true,
+      isCancelled: () => isStaleLoad(epoch),
+      onProgress: ({ completed, total }) => {
+        if (isStaleLoad(epoch)) return;
+        const percent = Math.floor((completed / total) * 100);
+        setStatus(`Loading S42 mesh preview: ${completed}/${total} parts (${percent}%)…`);
+        requestRender();
+      },
+    });
+  } finally {
+    meshPackBuffers.clear();
+  }
+  if (isStaleLoad(epoch) || !counts || counts.cancelled) return false;
   if (
     counts.totalInstances !== manifest.instances.length ||
     counts.uniqueGeometries !== manifest.instances.length ||
@@ -1287,47 +1873,19 @@ async function loadFlatAssemblyFromQuery() {
       `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable`,
     );
   }
-  if (captureMode) {
-    assemblyScene.setEdges(false);
-    showEdges = false;
+  const assemblyDoc = normalizeFlatAssemblyDocument(manifest);
+  if (assemblyDoc) {
+    assemblyUI.setAssembly(assemblyDoc, catalog);
+    assemblyUI.setProductList([]);
   }
-  const sphereData = assemblyScene.computeBoundingSphere("world");
-  orbit.setPreset(captureMode ? "front" : "iso", {
-    center: sphereData.center,
-    radius: Math.max(sphereData.radius, 1e-6),
-  });
-  viewerState.assembly = {
+  frameAndSnapshotAssembly({
     document: manifest,
     catalog,
-    totalInstances: counts.totalInstances,
-    placedInstances: counts.placedInstances,
-    identityInstances: counts.identityInstances,
-    unresolvedInstances: counts.unresolvedInstances,
-    undecodableInstances: counts.undecodableInstances,
-    uniqueGeometries: counts.uniqueGeometries,
-    uniqueMeshAllocations: counts.uniqueGeometries,
-    counts: {
-      total: counts.totalInstances,
-      placed: counts.placedInstances,
-      identity: counts.identityInstances,
-      unresolved: counts.unresolvedInstances,
-      undecodable: counts.undecodableInstances,
-    },
-    boundingSphere: {
-      center: [sphereData.center.x, sphereData.center.y, sphereData.center.z],
-      radius: sphereData.radius,
-    },
-    instances: Array.from(assemblyScene.instances.values()).map((inst) => ({
-      instanceName: inst.userData.instanceName,
-      partNumber: inst.userData.partNumber,
-      status: inst.userData.placementStatus,
-      placementStatus: inst.userData.placementStatus,
-      transform: inst.userData.transform,
-      isPlacedSpatial: inst.userData.isPlacedSpatial,
-      visible: inst.visible,
-    })),
-  };
+    counts,
+    preset: captureMode ? "front" : "iso",
+  });
   els.canvas.hidden = false;
+  setAssemblyExport(manifest.title || "flat-assembly");
   if (typeof manifest.preview_note === "string" && els.assemblyViewNote) {
     els.assemblyViewNote.textContent = manifest.preview_note;
     els.assemblyViewNote.hidden = false;
@@ -1375,16 +1933,22 @@ function applyMaterialPreset(name) {
   for (const inst of assemblyScene.instances.values()) {
     inst.traverse((child) => {
       if (child.isMesh && child.material) {
+        const targetMat =
+          child.material === assemblyScene.ghostMaterial
+            ? assemblyScene._savedMaterials.get(child)
+            : child.material;
+        if (!targetMat) return;
         const instHasCols = !!(child.geometry && child.geometry.getAttribute("color"));
         const useInstCols = instHasCols && materialPreset === "native";
-        child.material.color.setHex(useInstCols ? 0xffffff : p.color);
-        child.material.vertexColors = useInstCols;
-        child.material.metalness = p.metalness;
-        child.material.roughness = p.roughness;
-        child.material.needsUpdate = true;
+        targetMat.color.setHex(useInstCols ? 0xffffff : p.color);
+        targetMat.vertexColors = useInstCols;
+        targetMat.metalness = p.metalness;
+        targetMat.roughness = p.roughness;
+        targetMat.needsUpdate = true;
       }
     });
   }
+  requestRender();
   publishState();
 }
 
@@ -1396,41 +1960,42 @@ function applyEvenShading(on) {
   }
   for (const inst of assemblyScene.instances.values()) {
     inst.traverse((child) => {
-      if (child.isMesh && child.material && child.material.flatShading !== showEvenShading) {
-        child.material.flatShading = showEvenShading;
-        child.material.needsUpdate = true;
+      if (child.isMesh && child.material) {
+        const targetMat =
+          child.material === assemblyScene.ghostMaterial
+            ? assemblyScene._savedMaterials.get(child)
+            : child.material;
+        if (targetMat && targetMat.flatShading !== showEvenShading) {
+          targetMat.flatShading = showEvenShading;
+          targetMat.needsUpdate = true;
+        }
       }
     });
   }
+  requestRender();
 }
 
 /* ---- loading (Part Mode) ---- */
 
-async function loadFile(file) {
-  setUIMode("part");
-  els.drop.classList.add("compact");
-  clearGate();
-  clearError();
-  clearScene();
-  showCurves = false;
-  refreshToggles(0);
-  viewerState.status = "decoding";
-  viewerState.fileName = file.name;
-  viewerState.error = null;
-  viewerState.gate = null;
-  renderQualityBadge(null);
-  viewerState.summary = null;
-  viewerState.inspect = null;
-  viewerState.curveCount = 0;
-  viewerState.display = null;
-  viewerState.render = null;
-  viewerState.assembly = null;
-  viewerState.bodies = null;
-  viewerState.featureSelection = null;
-  publishState();
+async function loadFile(file, epoch = nextLoadEpoch()) {
+  resetBeforeDecode("part", file.name, { resetPartControls: true });
   setExport(null);
   setStatus(`decoding ${file.name} (${file.size.toLocaleString("en")} B)…`);
+  try {
+    await ensureWasmReady();
+    if (isStaleLoad(epoch)) return;
+  } catch (err) {
+    if (isStaleLoad(epoch)) return;
+    els.canvas.hidden = true;
+    viewerState.status = "failed";
+    viewerState.error = { error_class: "viewer-init", detail: String(err) };
+    showError("viewer-init", String(err));
+    setStatus("the viewer failed to initialise");
+    publishState();
+    return;
+  }
   const bytes = new Uint8Array(await file.arrayBuffer());
+  if (isStaleLoad(epoch)) return;
   let summary = null;
   let decoded = null;
   let doc = null;
@@ -1458,11 +2023,14 @@ async function loadFile(file) {
     if (decoded.triangles.length > 0) {
       buildMesh(decoded.vertices, decoded.triangles, decoded.triColors || null);
       setExport({
+        mode: "part",
         name: file.name,
         vertices: decoded.vertices,
         triangles: decoded.triangles,
+        triColors: decoded.triColors || null,
         bbox: summary && summary.bounding_box ? summary.bounding_box : null,
       });
+      computePartGeometryMetrics(decoded.vertices, decoded.triangles, summary);
     }
     buildCurves(decoded.curves);
   }
@@ -1573,7 +2141,7 @@ async function loadFile(file) {
   } else if (hasDisplay) {
     setStatus(
       `${file.name} — ${displayBlock.label} ` +
-        "(decoded carriers, not a surface render)",
+        "(points and curves only, no 3D surface)",
     );
     viewerState.status = "loaded";
   } else {
@@ -1589,24 +2157,9 @@ async function loadFile(file) {
 
 /* ---- loading (Assembly Mode) ---- */
 
-async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
+async function loadAssemblyFromCatalog(catalog, preferredRoot = null, epoch = nextLoadEpoch()) {
   activeCatalog = catalog;
-  setUIMode("assembly");
-  els.drop.classList.add("compact");
-  clearGate();
-  clearError();
-  clearFeatureTree();
-  clearScene();
-  viewerState.status = "decoding";
-  viewerState.error = null;
-  viewerState.gate = null;
-  renderQualityBadge(null);
-  viewerState.summary = null;
-  viewerState.inspect = null;
-  viewerState.assembly = null;
-  viewerState.bodies = null;
-  viewerState.featureSelection = null;
-  publishState();
+  resetBeforeDecode("assembly");
 
   const candidates = catalog.getProducts();
   if (candidates.length === 0) {
@@ -1627,7 +2180,15 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
   viewerState.fileName = rootProduct.name;
   setStatus(`decoding product ${rootProduct.name}…`);
 
+  try {
+    await ensureWasmReady();
+  } catch (err) {
+    if (isStaleLoad(epoch)) return;
+    throw { error_class: "viewer-init", detail: String(err) };
+  }
+  if (isStaleLoad(epoch)) return;
   const bytes = await rootProduct.getBytes();
+  if (isStaleLoad(epoch)) return;
   const doc = decode_product_structure(bytes);
 
   // Load into AssemblyScene (instancing, GPU buffer pool, bounds)
@@ -1635,64 +2196,37 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
     decodeExport: decode_export,
     orbit,
     autoFrame: true,
+    isCancelled: () => isStaleLoad(epoch),
   });
+  if (isStaleLoad(epoch) || !counts || counts.cancelled) return;
 
-  // Load into AssemblyUI (instance tree, badges, inspector, summary bar)
-  assemblyUI.setAssembly(doc, catalog);
+  // Load into AssemblyUI (instance tree, badges, inspector, summary bar),
+  // reflecting any per-part decode failures classified by AssemblyScene.
+  const uiDoc = {
+    ...doc,
+    instances: doc.instances.map((rec) => {
+      const inst = assemblyScene.instances.get(rec.instance_name);
+      if (!inst) return rec;
+      return {
+        ...rec,
+        placement_status: inst.userData.placementStatus || rec.placement_status,
+        classification_detail: inst.userData.classificationDetail ?? rec.classification_detail,
+      };
+    }),
+  };
+  assemblyUI.setAssembly(uiDoc, catalog);
   if (candidates.length > 1) {
     assemblyUI.setProductList(candidates, rootProduct.name);
   } else {
     assemblyUI.setProductList([]);
   }
 
-  const sphereData = assemblyScene.computeBoundingSphere("world");
   // Settle into the CATIA isometric view for the loaded product (the
   // autoFrame's plain fit already ran inside loadAssembly).
-  orbit.setPreset("iso", {
-    center: sphereData.center,
-    radius: Math.max(sphereData.radius, 1e-6),
-  });
-
-  viewerState.assembly = {
-    document: doc,
-    catalog: catalog,
-    totalInstances: counts.totalInstances,
-    placedInstances: counts.placedInstances,
-    identityInstances: counts.identityInstances,
-    unresolvedInstances: counts.unresolvedInstances,
-    undecodableInstances: counts.undecodableInstances,
-    uniqueGeometries: counts.uniqueGeometries,
-    uniqueMeshAllocations: counts.uniqueGeometries,
-    counts: {
-      total: counts.totalInstances,
-      placed: counts.placedInstances,
-      identity: counts.identityInstances,
-      unresolved: counts.unresolvedInstances,
-      undecodable: counts.undecodableInstances,
-    },
-    tallies: {
-      total: counts.totalInstances,
-      placed: counts.placedInstances,
-      identity: counts.identityInstances,
-      unresolved: counts.unresolvedInstances,
-      undecodable: counts.undecodableInstances,
-    },
-    boundingSphere: {
-      center: [sphereData.center.x, sphereData.center.y, sphereData.center.z],
-      radius: sphereData.radius,
-    },
-    instances: Array.from(assemblyScene.instances.values()).map((inst) => ({
-      instanceName: inst.userData.instanceName,
-      partNumber: inst.userData.partNumber,
-      status: inst.userData.placementStatus,
-      placementStatus: inst.userData.placementStatus,
-      transform: inst.userData.transform,
-      isPlacedSpatial: inst.userData.isPlacedSpatial,
-      visible: inst.visible,
-    })),
-  };
+  frameAndSnapshotAssembly({ document: doc, catalog, counts, preset: "iso" });
 
   els.canvas.hidden = false;
+  setAssemblyExport(rootProduct.name);
   const allUnresolved =
     counts.totalInstances > 0 &&
     counts.unresolvedInstances === counts.totalInstances &&
@@ -1713,28 +2247,14 @@ async function loadAssemblyFromCatalog(catalog, preferredRoot = null) {
 
 /* ---- Input Handling (Single Part vs Multi-File / Assembly) ---- */
 
-async function loadS42MeshCollection(catalog) {
+async function loadS42MeshCollection(catalog, epoch = nextLoadEpoch()) {
   const manifest = buildS42FlatManifest(catalog);
   activeCatalog = catalog;
-  setUIMode("assembly");
+  resetBeforeDecode("assembly", manifest.title);
   els.assemblyPanel.hidden = true;
   els.inspectorPanel.hidden = true;
   els.explodedToolbar.hidden = true;
-  els.drop.classList.add("compact");
-  clearGate();
-  clearError();
-  clearFeatureTree();
-  clearScene();
   els.canvas.hidden = false;
-
-  viewerState.status = "decoding";
-  viewerState.fileName = manifest.title;
-  viewerState.error = null;
-  viewerState.gate = null;
-  viewerState.summary = null;
-  viewerState.inspect = null;
-  viewerState.assembly = null;
-  publishState();
   setStatus(`Preparing the S42 mesh view: 0/${manifest.instances.length} parts…`);
 
   // Avoid retaining the 785 MiB source folder in JS memory. File.arrayBuffer()
@@ -1754,15 +2274,26 @@ async function loadS42MeshCollection(catalog) {
     },
   };
 
+  try {
+    await ensureWasmReady();
+  } catch (err) {
+    if (isStaleLoad(epoch)) return;
+    throw { error_class: "viewer-init", detail: String(err) };
+  }
+  if (isStaleLoad(epoch)) return;
   const counts = await assemblyScene.loadAssembly(manifest, meshCatalog, {
     decodeExport: decode_export,
     orbit,
     autoFrame: false,
+    isCancelled: () => isStaleLoad(epoch),
     onProgress: ({ completed, total }) => {
+      if (isStaleLoad(epoch)) return;
       const percent = Math.floor((completed / total) * 100);
       setStatus(`Decoding S42 mesh view: ${completed}/${total} parts (${percent}%)…`);
+      requestRender();
     },
   });
+  if (isStaleLoad(epoch) || !counts || counts.cancelled) return;
 
   if (
     counts.totalInstances !== S42_RENDERED_PART_COUNT ||
@@ -1775,42 +2306,22 @@ async function loadS42MeshCollection(catalog) {
     );
   }
 
-  const sphereData = assemblyScene.computeBoundingSphere("world");
-  orbit.setPreset("iso", {
-    center: sphereData.center,
-    radius: Math.max(sphereData.radius, 1e-6),
-  });
-  viewerState.assembly = {
+  frameAndSnapshotAssembly({
     document: manifest,
     catalog,
+    counts,
+    preset: "iso",
     kind: "s42-unique-mesh-view",
-    totalInstances: counts.totalInstances,
-    placedInstances: counts.placedInstances,
-    identityInstances: counts.identityInstances,
-    unresolvedInstances: counts.unresolvedInstances,
-    undecodableInstances: counts.undecodableInstances,
-    uniqueGeometries: counts.uniqueGeometries,
-    uniqueMeshAllocations: counts.uniqueGeometries,
-    counts: {
-      total: counts.totalInstances,
-      placed: counts.placedInstances,
-      identity: counts.identityInstances,
-      unresolved: counts.unresolvedInstances,
-      undecodable: counts.undecodableInstances,
-    },
-    boundingSphere: {
-      center: [sphereData.center.x, sphereData.center.y, sphereData.center.z],
-      radius: sphereData.radius,
-    },
-  };
+  });
   els.assemblyViewNote.hidden = false;
+  setAssemblyExport(manifest.title || "TR-1700-S42");
   setStatus(`TR-1700 S42 — ${counts.uniqueGeometries}/${S42_RENDERED_PART_COUNT} unique part meshes decoded`);
   viewerState.status = "loaded";
   publishState();
   resize();
 }
 
-async function handleUploadedInputs(inputs) {
+async function handleUploadedInputs(inputs, epoch = nextLoadEpoch()) {
   let isSinglePart = false;
   if (inputs instanceof FileList || Array.isArray(inputs)) {
     if (inputs.length === 1) {
@@ -1828,21 +2339,31 @@ async function handleUploadedInputs(inputs) {
 
   if (isSinglePart) {
     const file = inputs[0] || inputs;
-    await loadFile(file);
+    await loadFile(file, epoch);
     return;
   }
 
   try {
     const result = await ingestFiles(inputs);
+    if (isStaleLoad(epoch)) return;
     if (isS42Catalog(result.catalog)) {
-      await loadS42MeshCollection(result.catalog);
+      await loadS42MeshCollection(result.catalog, epoch);
     } else if (result.hasRootProduct && result.rootProduct) {
-      await loadAssemblyFromCatalog(result.catalog, result.rootProduct.name);
+      await loadAssemblyFromCatalog(result.catalog, result.rootProduct.name, epoch);
     } else if (result.partsCount > 0 && result.productsCount === 0) {
-      const firstPart = result.catalog.getParts()[0];
+      const parts = result.catalog.getParts();
+      const firstPart = parts[0];
       const bytes = await firstPart.getBytes();
+      if (isStaleLoad(epoch)) return;
       const fakeFile = new File([bytes], firstPart.name);
-      await loadFile(fakeFile);
+      await loadFile(fakeFile, epoch);
+      if (isStaleLoad(epoch)) return;
+      const extraCount = parts.length - 1;
+      if (extraCount > 0) {
+        const currentStatus = els.status ? els.status.textContent : "";
+        const notice = `${extraCount} extra .CATPart file${extraCount === 1 ? "" : "s"} ignored — a .CATProduct file is required to load an assembly.`;
+        setStatus(currentStatus ? `${currentStatus} (${notice})` : notice);
+      }
     } else {
       throw {
         error_class: "missing-product-file",
@@ -1850,6 +2371,7 @@ async function handleUploadedInputs(inputs) {
       };
     }
   } catch (err) {
+    if (isStaleLoad(epoch)) return;
     clearScene();
     els.canvas.hidden = true;
     setUIMode("part");
@@ -1857,19 +2379,88 @@ async function handleUploadedInputs(inputs) {
     viewerState.status = "failed";
     viewerState.fileName = null;
     viewerState.error = {
-      error_class: err.error_class || "ingest-error",
-      detail: err.detail || String(err),
+      error_class: (err && err.error_class) || "ingest-error",
+      detail: (err && err.detail) || String(err),
     };
     showError(viewerState.error.error_class, viewerState.error.detail);
-    setStatus("Failed to load assembly");
+    setStatus(
+      viewerState.error.error_class === "viewer-init"
+        ? "the viewer failed to initialise"
+        : "Failed to load assembly",
+    );
     publishState();
   }
+}
+
+/* ---- Remote URL Loading ---- */
+
+function clearModelHash() {
+  if (!window.location?.hash || !window.history || typeof window.history.replaceState !== "function") return;
+  const parsed = parseViewerHash(window.location.hash);
+  if (parsed.models.length > 0) {
+    const clean = window.location.href.split("#")[0];
+    window.history.replaceState(null, "", clean);
+  }
+}
+
+async function loadFromUrls(urls, { updateHash = true } = {}, epoch = nextLoadEpoch()) {
+  clearError();
+  viewerState.status = "decoding";
+  viewerState.error = null;
+  publishState();
+  setStatus(
+    urls.length === 1
+      ? "Fetching remote model…"
+      : `Fetching ${urls.length} remote files…`,
+  );
+
+  let fetched;
+  try {
+    fetched = await fetchRemoteModels(urls, {
+      onProgress: ({ index, total }) => {
+        if (isStaleLoad(epoch)) return;
+        if (total > 1) {
+          setStatus(`Fetching remote file ${index}/${total}…`);
+        }
+      },
+    });
+  } catch (err) {
+    if (isStaleLoad(epoch)) return false;
+    clearScene();
+    els.canvas.hidden = true;
+    setUIMode("part");
+    els.drop.classList.remove("compact");
+    const errorClass = (err && err.error_class) || "remote-cors-error";
+    const detail = (err && err.detail) || String(err);
+    viewerState.status = "failed";
+    viewerState.fileName = null;
+    viewerState.error = { error_class: errorClass, detail };
+    showError(errorClass, detail);
+    setStatus("Failed to load remote model");
+    publishState();
+    return false;
+  }
+
+  if (isStaleLoad(epoch)) return false;
+  await handleUploadedInputs(fetched.files, epoch);
+  if (isStaleLoad(epoch)) return false;
+  if (viewerState.status === "loaded") {
+    shareSource = { models: fetched.urls };
+    if (updateHash && window.history && typeof window.history.replaceState === "function") {
+      const nextUrl = new URL(window.location.href.split("?")[0].split("#")[0]);
+      nextUrl.hash = buildViewerHash({ models: fetched.urls });
+      window.history.replaceState(null, "", nextUrl.toString());
+    }
+    return true;
+  }
+  return false;
 }
 
 /* ---- inputs listeners ---- */
 
 els.input.addEventListener("change", () => {
   if (els.input.files && els.input.files.length > 0) {
+    clearModelHash();
     handleUploadedInputs(els.input.files);
   }
   els.input.value = "";
@@ -1878,12 +2469,21 @@ els.input.addEventListener("change", () => {
 els.s42FolderButton.addEventListener("click", () => els.s42FolderInput.click());
 els.s42FolderInput.addEventListener("change", () => {
   if (els.s42FolderInput.files && els.s42FolderInput.files.length > 0) {
+    clearModelHash();
     handleUploadedInputs(els.s42FolderInput.files);
   }
   els.s42FolderInput.value = "";
 });
 
 els.drop.addEventListener("click", () => els.input.click());
+if (els.drop.tagName !== "BUTTON") {
+  els.drop.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" || ev.key === " " || ev.key === "Spacebar") {
+      if (ev.key === " " || ev.key === "Spacebar") ev.preventDefault();
+      els.input.click();
+    }
+  });
+}
 els.drop.addEventListener("dragover", (ev) => {
   ev.preventDefault();
   els.drop.classList.add("over");
@@ -1893,6 +2493,7 @@ els.drop.addEventListener("drop", (ev) => {
   ev.preventDefault();
   els.drop.classList.remove("over");
   if (ev.dataTransfer) {
+    clearModelHash();
     handleUploadedInputs(ev.dataTransfer);
   }
 });
@@ -1902,6 +2503,7 @@ els.curvesBtn.addEventListener("click", () => {
   if (curveGroup) curveGroup.visible = showCurves;
   assemblyScene.setCurvesVisible(showCurves);
   refreshToggles(viewerState.curveCount);
+  requestRender();
   publishState();
 });
 
@@ -1910,6 +2512,7 @@ els.wireBtn.addEventListener("click", () => {
   if (solidMaterial) solidMaterial.wireframe = showWireframe;
   assemblyScene.setWireframe(showWireframe);
   refreshToggles(viewerState.curveCount);
+  requestRender();
   publishState();
 });
 
@@ -1918,6 +2521,7 @@ els.edgesBtn.addEventListener("click", () => {
   refreshEdgesVisibility();
   assemblyScene.setEdges(showEdges);
   refreshToggles(viewerState.curveCount);
+  requestRender();
   publishState();
 });
 
@@ -1934,8 +2538,62 @@ els.materialBtn.addEventListener("click", () => {
 });
 
 for (const name of VIEW_NAMES) {
-  els.viewButtons[name].addEventListener("click", () => {
+  const btn = els.viewButtons[name];
+  if (!btn) continue;
+  btn.addEventListener("click", () => {
     orbit.setPreset(name, currentFit(), () => publishState());
+    publishState();
+  });
+}
+
+if (els.projectionBtn) {
+  els.projectionBtn.addEventListener("click", () => {
+    setProjection(projectionMode === "orthographic" ? "perspective" : "orthographic");
+  });
+}
+
+if (els.axesBtn) {
+  els.axesBtn.addEventListener("click", () => {
+    showOriginAxes = !showOriginAxes;
+    els.axesBtn.setAttribute("aria-pressed", showOriginAxes ? "true" : "false");
+    if (originAxesGroup) originAxesGroup.visible = showOriginAxes;
+    requestRender();
+    publishState();
+  });
+}
+
+if (els.gizmoOverlay) {
+  const gizmoNdc = (ev) => {
+    const rect = els.gizmoOverlay.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      x: ((ev.clientX - rect.left) / rect.width) * 2 - 1,
+      y: -((ev.clientY - rect.top) / rect.height) * 2 + 1,
+    };
+  };
+  els.gizmoOverlay.addEventListener("pointerdown", (ev) => {
+    ev.stopPropagation();
+  });
+  els.gizmoOverlay.addEventListener("pointermove", (ev) => {
+    const ndc = gizmoNdc(ev);
+    if (!ndc) return;
+    orientationGizmo.syncFromCamera(camera);
+    const face = orientationGizmo.hitTestFace(ndc.x, ndc.y);
+    els.gizmoOverlay.style.cursor = face ? "pointer" : "default";
+    if (orientationGizmo.setHoverFace(face)) requestRender();
+  });
+  els.gizmoOverlay.addEventListener("pointerleave", () => {
+    els.gizmoOverlay.style.cursor = "default";
+    if (orientationGizmo.setHoverFace(null)) requestRender();
+  });
+  els.gizmoOverlay.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const ndc = gizmoNdc(ev);
+    if (!ndc) return;
+    orientationGizmo.syncFromCamera(camera);
+    const face = orientationGizmo.hitTestFace(ndc.x, ndc.y);
+    if (!face) return;
+    orbit.setPreset(face, currentFit(), () => publishState());
     publishState();
   });
 }
@@ -1964,6 +2622,7 @@ els.bodiesList.addEventListener("click", (ev) => {
       measuring: false,
     };
     renderBodiesPanel();
+    requestRender();
     publishState();
     return;
   }
@@ -1981,79 +2640,151 @@ els.bodiesList.addEventListener("click", (ev) => {
       measuring: false,
     };
     renderBodiesPanel();
+    requestRender();
     publishState();
   }
 });
 
-/* ---- boot: the wasm module initialises before the first decode ---- */
+/* ---- boot: the wasm module initialises on demand before the first decode ---- */
 
-init()
-  .then(async () => {
-    els.s42FolderButton.disabled = false;
-    setStatus("Drop a .CATPart, .CATProduct, or .zip — runs fully in your browser.");
-    resize();
-    try {
-      if (await loadFlatAssemblyFromQuery()) {
-        shareSource = { flatAssembly: new URLSearchParams(location.search).get("flatAssembly") };
-      }
-    } catch (err) {
+// Sample parts: small synthetic files from tests/fixtures_gen.py, for a
+// visitor with no CATIA file at hand. Same path as a dropped file.
+// Stored as .sample so no .CATPart file sits in the repository (the
+// corpus rule); the viewer gets it under its CATIA name.
+const loadSample = async (file) => {
+  const epoch = nextLoadEpoch();
+  const url = new URL(`samples/${file}`, import.meta.url);
+  try {
+    const response = await fetch(url);
+    if (isStaleLoad(epoch)) return;
+    if (!response.ok) {
+      const detail = `Could not fetch sample "${file}" (HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""}).`;
       clearScene();
-      els.canvas.hidden = true;
-      document.getElementById("flat-capture-style")?.remove();
-      document.getElementById("capture-title")?.remove();
-      setUIMode("part");
-      els.drop.classList.remove("compact");
       viewerState.status = "failed";
-      viewerState.fileName = null;
-      viewerState.error = { error_class: "flat-assembly-error", detail: String(err) };
-      showError(viewerState.error.error_class, viewerState.error.detail);
-      setStatus("Failed to load flat assembly");
+      viewerState.fileName = file;
+      viewerState.error = { error_class: "sample-fetch-error", detail };
+      showError("sample-fetch-error", detail);
+      setStatus(`sample fetch failed: HTTP ${response.status}`);
       publishState();
+      return;
     }
-    // Sample parts: small synthetic files from tests/fixtures_gen.py, for a
-    // visitor with no CATIA file at hand. Same path as a dropped file.
-    // Stored as .sample so no .CATPart file sits in the repository (the
-    // corpus rule); the viewer gets it under its CATIA name.
-    const loadSample = async (file) => {
-      const url = new URL(`samples/${file}`, import.meta.url);
-      const response = await fetch(url);
-      if (!response.ok) {
-        setStatus(`sample fetch failed: ${response.status}`);
-        return;
-      }
-      const name = file.replace(/\.sample$/, ".CATPart");
-      await handleUploadedInputs([new File([await response.arrayBuffer()], name)]);
-      if (viewerState.status === "loaded") shareSource = { sample: file };
-    };
-    document.querySelectorAll("button[data-sample]").forEach((btn) => {
-      btn.disabled = false;
-      btn.addEventListener("click", () => loadSample(btn.dataset.sample.replace(/^samples\//, "")));
-    });
-    // ?sample=box.sample (the gallery's "Open this file in the viewer").
-    const askedSample = new URLSearchParams(location.search).get("sample");
-    if (askedSample && /^[a-z0-9-]+\.sample$/.test(askedSample)) await loadSample(askedSample);
-    // Files dropped on the home page arrive through this browser's own storage
-    // (../handoff.js): nothing is uploaded, and they are deleted as they are read.
-    if (new URLSearchParams(location.search).has("from-home") && window.CardisHandoff) {
-      const handed = await window.CardisHandoff.take();
-      if (handed.length > 0) await handleUploadedInputs(handed);
-    }
-    applySharedView();
-  })
-  .catch((err) => {
-    setStatus("the viewer failed to initialise");
-    showError("viewer-init", String(err));
+    const buf = await response.arrayBuffer();
+    if (isStaleLoad(epoch)) return;
+    const name = file.replace(/\.sample$/, ".CATPart");
+    await handleUploadedInputs([new File([buf], name)], epoch);
+    if (isStaleLoad(epoch)) return;
+    if (viewerState.status === "loaded") shareSource = { sample: file };
+  } catch (err) {
+    if (isStaleLoad(epoch)) return;
+    const detail = `Could not fetch sample "${file}": ${err && err.message ? err.message : String(err)}`;
+    clearScene();
     viewerState.status = "failed";
+    viewerState.fileName = file;
+    viewerState.error = { error_class: "sample-fetch-error", detail };
+    showError("sample-fetch-error", detail);
+    setStatus(`sample fetch failed: ${err && err.message ? err.message : String(err)}`);
     publishState();
-  });
+  }
+};
+
+els.s42FolderButton.disabled = false;
+document.querySelectorAll("button[data-sample]").forEach((btn) => {
+  btn.disabled = false;
+  btn.addEventListener("click", () => loadSample(btn.dataset.sample.replace(/^samples\//, "")));
+});
+setStatus("Drop a .CATPart, .CATProduct, or .zip — runs fully in your browser.");
+resize();
+
+(async () => {
+  const hashState = parseViewerHash(window.location?.hash || "");
+  if (hashState.models.length > 0) {
+    await loadFromUrls(hashState.models, { updateHash: false });
+    applySharedView();
+    return;
+  }
+  try {
+    if (await loadFlatAssemblyFromQuery()) {
+      shareSource = { flatAssembly: new URLSearchParams(location.search).get("flatAssembly") };
+    }
+  } catch (err) {
+    clearScene();
+    els.canvas.hidden = true;
+    document.getElementById("flat-capture-style")?.remove();
+    document.getElementById("capture-title")?.remove();
+    setUIMode("part");
+    els.drop.classList.remove("compact");
+    viewerState.status = "failed";
+    viewerState.fileName = null;
+    viewerState.error = { error_class: "flat-assembly-error", detail: String(err) };
+    showError(viewerState.error.error_class, viewerState.error.detail);
+    setStatus("Failed to load flat assembly");
+    publishState();
+  }
+  // ?sample=box.sample (the gallery's "Open this file in the viewer").
+  const askedSample = new URLSearchParams(location.search).get("sample");
+  if (askedSample && /^[a-z0-9-]+\.sample$/.test(askedSample)) await loadSample(askedSample);
+  // Files dropped on the home page arrive through this browser's own storage
+  // (../handoff.js): nothing is uploaded, and they are deleted as they are read.
+  if (new URLSearchParams(location.search).has("from-home") && window.CardisHandoff) {
+    const rawHandoff = await window.CardisHandoff.take();
+    if (window.history && typeof window.history.replaceState === "function") {
+      const nextUrl = new URL(location.href);
+      nextUrl.searchParams.delete("from-home");
+      window.history.replaceState(null, "", nextUrl.pathname + nextUrl.search + nextUrl.hash);
+    }
+    const handoff = Array.isArray(rawHandoff)
+      ? { status: rawHandoff.length > 0 ? "ok" : "empty", files: rawHandoff }
+      : (rawHandoff && typeof rawHandoff === "object" ? rawHandoff : { status: "empty", files: [] });
+    if (handoff.status === "ok" && Array.isArray(handoff.files) && handoff.files.length > 0) {
+      await handleUploadedInputs(handoff.files);
+    } else if (handoff.status === "expired") {
+      setStatus("The file dropped on the home page expired before it could open. Drop the file here again.");
+    } else if (handoff.status === "blocked") {
+      setStatus("Browser storage blocked passing the file from the home page. Drop the file here directly.");
+    } else {
+      setStatus("No pending file was found from the home page. Drop the file here again.");
+    }
+  }
+  applySharedView();
+})().catch((err) => {
+  setStatus("the viewer failed to initialise");
+  showError("viewer-init", String(err));
+  viewerState.status = "failed";
+  publishState();
+});
+
+window.addEventListener("hashchange", async () => {
+  const hashState = parseViewerHash(window.location?.hash || "");
+  if (hashState.models.length > 0) {
+    const current = shareSource?.models || [];
+    const sameModels =
+      current.length === hashState.models.length &&
+      current.every((u, idx) => u === hashState.models[idx]);
+    if (!sameModels) {
+      await loadFromUrls(hashState.models, { updateHash: false });
+    }
+  }
+  applySharedView();
+});
 resize();
 publishState();
 
-// On small screens the technical side panels start folded, so the canvas
-// and its controls come first; each opens with a tap.
-if (window.matchMedia && window.matchMedia("(max-width: 900px)").matches) {
-  document.querySelectorAll("details.fold").forEach((d) => d.removeAttribute("open"));
-}
+// Foldable side panels: wire disclosure buttons and start folded on small screens.
+const startFolded = Boolean(window.matchMedia && window.matchMedia("(max-width: 900px)").matches);
+document.querySelectorAll(".fold-toggle").forEach((btn) => {
+  const bodyId = btn.getAttribute("aria-controls");
+  const body = bodyId ? document.getElementById(bodyId) : null;
+  if (!body) return;
+  if (startFolded) {
+    btn.setAttribute("aria-expanded", "false");
+    body.hidden = true;
+  }
+  btn.addEventListener("click", () => {
+    const expanded = btn.getAttribute("aria-expanded") === "true";
+    btn.setAttribute("aria-expanded", String(!expanded));
+    body.hidden = expanded;
+  });
+});
 
 /* ---- Viewer tools (2026-12-21): find a part, tap to pick, section cut,
    save image, full screen, keyboard. Each is camera, clipping or DOM work
@@ -2071,12 +2802,18 @@ function filterTree() {
     li.hidden = !hit;
     if (hit) shown += 1;
   });
-  searchCount.textContent = q ? `${shown} of ${items.length}` : "";
+  if (searchCount) {
+    searchCount.textContent = q
+      ? `${shown} of ${items.length}`
+      : items.length > 0
+      ? `${items.length} part${items.length === 1 ? "" : "s"}`
+      : "";
+  }
 }
 if (searchInput) {
   searchInput.addEventListener("input", filterTree);
-  // A new tree (another product or file) re-applies the current filter.
-  new MutationObserver(() => { if (searchInput.value) filterTree(); })
+  // A new tree (another product or file) re-applies the current filter and part count.
+  new MutationObserver(() => { filterTree(); })
     .observe(els.assemblyTreeContainer, { childList: true });
 }
 
@@ -2085,12 +2822,17 @@ if (searchInput) {
   const raycaster = new THREE.Raycaster();
   let down = null;
   els.canvas.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 || ev.shiftKey) {
+      down = null;
+      return;
+    }
     down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
   });
   els.canvas.addEventListener("pointerup", (ev) => {
     const d = down;
     down = null;
     if (measuring) return;
+    if (ev.button !== 0 || ev.shiftKey) return;
     if (!d || d.id !== ev.pointerId || viewerState.mode !== "assembly" || !assemblyScene.root) return;
     if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
     const rect = els.canvas.getBoundingClientRect();
@@ -2099,6 +2841,9 @@ if (searchInput) {
       -((ev.clientY - rect.top) / rect.height) * 2 + 1,
     );
     raycaster.setFromCamera(ndc, camera);
+    if (camera.isOrthographicCamera) {
+      raycaster.ray.origin.set(ndc.x, ndc.y, -1).unproject(camera);
+    }
     const cut = renderer.clippingPlanes.length ? renderer.clippingPlanes[0] : null;
     const hit = firstVisibleHit(
       raycaster
@@ -2125,6 +2870,7 @@ function applySection() {
   sectionTools.hidden = !on;
   if (!on) {
     renderer.clippingPlanes = [];
+    requestRender();
     return;
   }
   const fit = currentFit();
@@ -2136,6 +2882,7 @@ function applySection() {
   sectionPlane.normal.copy(normal).negate();
   sectionPlane.constant = at;
   renderer.clippingPlanes = [sectionPlane];
+  requestRender();
 }
 if (sectionBtn) {
   sectionBtn.addEventListener("click", () => {
@@ -2146,13 +2893,453 @@ if (sectionBtn) {
   sectionSlider.addEventListener("input", applySection);
 }
 
-// Save what the canvas shows as a PNG (rendered again first, so the
-// picture is the current frame).
+// Display popover: background presets & theme sync, lighting presets,
+// edge color, and 0-90 degree crease angle threshold.
+const displayToggle = document.getElementById("display-toggle");
+const displayPopover = document.getElementById("display-popover");
+const displayBgColorInput = document.getElementById("display-bg-color");
+const displayEdgeColorInput = document.getElementById("display-edge-color");
+const displayEdgeAngleInput = document.getElementById("display-edge-angle");
+const displayEdgeAngleValue = document.getElementById("display-edge-angle-value");
+let edgeRebuildTimerId = null;
+
+function applyBackground() {
+  resolvedBackground = resolveBackgroundColor(
+    displaySettings.backgroundPreset,
+    displaySettings.customBackground,
+    getActiveThemeName(),
+  );
+  renderer.setClearColor(resolvedBackground, 1);
+  if (typeof renderer.setClearAlpha === "function") {
+    renderer.setClearAlpha(1);
+  }
+  publishState();
+  requestRender();
+}
+
+function applyLighting() {
+  const light = resolveLightingPreset(displaySettings.lightingPreset);
+  hemiLight.intensity = light.hemiIntensity;
+  key.intensity = light.keyIntensity;
+  publishState();
+  requestRender();
+}
+
+function applyEdgeColor() {
+  if (edgesObject && edgesObject.material && edgesObject.material.color) {
+    edgesObject.material.color.set(displaySettings.edgeColor);
+  }
+  assemblyScene.setEdgeColor(displaySettings.edgeColor);
+  publishState();
+  requestRender();
+}
+
+function rebuildPartEdges(angleDeg) {
+  if (!meshObject || !edgesObject) return;
+  const meshes = meshObject.children.filter((c) => c.isMesh && c.geometry);
+  if (meshes.length === 0) return;
+
+  let sourceGeom = null;
+  let tempGeom = null;
+  if (meshes.length === 1) {
+    sourceGeom = meshes[0].geometry;
+  } else {
+    const posAttr = meshes[0].geometry.getAttribute("position");
+    if (!posAttr) return;
+    let totalIndices = 0;
+    for (const m of meshes) {
+      const idx = m.geometry.getIndex();
+      if (idx) totalIndices += idx.count;
+    }
+    const merged = new Uint32Array(totalIndices);
+    let offset = 0;
+    for (const m of meshes) {
+      const idx = m.geometry.getIndex();
+      if (!idx) continue;
+      merged.set(idx.array, offset);
+      offset += idx.count;
+    }
+    tempGeom = new THREE.BufferGeometry();
+    tempGeom.setAttribute("position", posAttr);
+    tempGeom.setIndex(new THREE.BufferAttribute(merged, 1));
+    sourceGeom = tempGeom;
+  }
+
+  const nextEdges = new THREE.EdgesGeometry(sourceGeom, angleDeg);
+  if (tempGeom) tempGeom.dispose();
+  if (edgesObject.geometry) edgesObject.geometry.dispose();
+  edgesObject.geometry = nextEdges;
+  if (viewerState.render) {
+    viewerState.render = {
+      ...viewerState.render,
+      creaseEdgeCount: nextEdges.getAttribute("position").count / 2,
+    };
+  }
+  publishState();
+  requestRender();
+}
+
+function scheduleEdgeAngleRebuild(angleDeg) {
+  if (edgeRebuildTimerId !== null) {
+    clearTimeout(edgeRebuildTimerId);
+  }
+  edgeRebuildTimerId = setTimeout(() => {
+    edgeRebuildTimerId = null;
+    rebuildPartEdges(angleDeg);
+    assemblyScene.setEdgeAngle(angleDeg);
+    publishState();
+    requestRender();
+    if (snapshotDialog && snapshotDialog.open) {
+      updateSnapshotPreview();
+    }
+  }, 120);
+}
+
+function syncDisplayControls() {
+  if (typeof document.querySelectorAll === "function") {
+    document.querySelectorAll("[data-bg-preset]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.bgPreset === displaySettings.backgroundPreset));
+    });
+    document.querySelectorAll("[data-snap-bg]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.snapBg === displaySettings.backgroundPreset));
+    });
+    document.querySelectorAll("[data-light-preset]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.lightPreset === displaySettings.lightingPreset));
+    });
+  }
+  if (displayBgColorInput) {
+    displayBgColorInput.value = displaySettings.customBackground;
+    const pill = displayBgColorInput.closest ? displayBgColorInput.closest(".display-color-pill") : null;
+    if (pill) pill.classList.toggle("active", displaySettings.backgroundPreset === "custom");
+  }
+  if (displayEdgeColorInput) {
+    displayEdgeColorInput.value = displaySettings.edgeColor;
+  }
+  if (displayEdgeAngleInput) {
+    displayEdgeAngleInput.value = String(displaySettings.creaseAngleDeg);
+  }
+  if (displayEdgeAngleValue) {
+    displayEdgeAngleValue.textContent = `${displaySettings.creaseAngleDeg}°`;
+  }
+}
+
+function setBackgroundPreset(preset, customHex = null) {
+  displaySettings = {
+    ...displaySettings,
+    backgroundPreset: preset,
+    customBackground: customHex ? sanitizeHexColor(customHex, displaySettings.customBackground) : displaySettings.customBackground,
+  };
+  saveDisplaySettings(safeLocalStorage(), displaySettings);
+  syncDisplayControls();
+  applyBackground();
+  if (snapshotDialog && snapshotDialog.open) {
+    updateSnapshotPreview();
+  }
+}
+
+function closeDisplayPopover() {
+  if (!displayPopover || displayPopover.hidden) return;
+  displayPopover.hidden = true;
+  if (displayToggle) displayToggle.setAttribute("aria-expanded", "false");
+}
+
+if (displayToggle && displayPopover) {
+  syncDisplayControls();
+  displayToggle.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const opening = displayPopover.hidden;
+    displayPopover.hidden = !opening;
+    displayToggle.setAttribute("aria-expanded", String(opening));
+  });
+  displayPopover.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+  });
+  document.addEventListener("click", (ev) => {
+    if (displayPopover.hidden) return;
+    if (ev.target && displayToggle.contains && displayToggle.contains(ev.target)) return;
+    if (ev.target && displayPopover.contains && displayPopover.contains(ev.target)) return;
+    closeDisplayPopover();
+  });
+  if (typeof displayPopover.querySelectorAll === "function") {
+    displayPopover.querySelectorAll("[data-bg-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setBackgroundPreset(btn.dataset.bgPreset);
+      });
+    });
+    displayPopover.querySelectorAll("[data-light-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        displaySettings = { ...displaySettings, lightingPreset: btn.dataset.lightPreset };
+        saveDisplaySettings(safeLocalStorage(), displaySettings);
+        syncDisplayControls();
+        applyLighting();
+        if (snapshotDialog && snapshotDialog.open) {
+          updateSnapshotPreview();
+        }
+      });
+    });
+  }
+  if (displayBgColorInput) {
+    displayBgColorInput.addEventListener("input", () => {
+      setBackgroundPreset("custom", displayBgColorInput.value);
+    });
+  }
+  if (displayEdgeColorInput) {
+    displayEdgeColorInput.addEventListener("input", () => {
+      displaySettings = {
+        ...displaySettings,
+        edgeColor: sanitizeHexColor(displayEdgeColorInput.value, displaySettings.edgeColor),
+      };
+      saveDisplaySettings(safeLocalStorage(), displaySettings);
+      syncDisplayControls();
+      applyEdgeColor();
+      if (snapshotDialog && snapshotDialog.open) {
+        updateSnapshotPreview();
+      }
+    });
+  }
+  if (displayEdgeAngleInput) {
+    displayEdgeAngleInput.addEventListener("input", () => {
+      const angle = clampCreaseAngle(displayEdgeAngleInput.value, displaySettings.creaseAngleDeg);
+      displaySettings = { ...displaySettings, creaseAngleDeg: angle };
+      saveDisplaySettings(safeLocalStorage(), displaySettings);
+      syncDisplayControls();
+      publishState();
+      scheduleEdgeAngleRebuild(angle);
+    });
+  }
+}
+
+// Sync viewport background when the top-bar theme toggle or OS scheme changes.
+document.addEventListener("cardis-theme", () => {
+  if (displaySettings.backgroundPreset === "theme") {
+    applyBackground();
+    if (snapshotDialog && snapshotDialog.open) {
+      updateSnapshotPreview();
+    }
+  }
+});
+if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+  const colorSchemeMedia = window.matchMedia("(prefers-color-scheme: light)");
+  const onSchemeChange = () => {
+    if (displaySettings.backgroundPreset === "theme") {
+      applyBackground();
+      if (snapshotDialog && snapshotDialog.open) {
+        updateSnapshotPreview();
+      }
+    }
+  };
+  if (colorSchemeMedia && typeof colorSchemeMedia.addEventListener === "function") {
+    colorSchemeMedia.addEventListener("change", onSchemeChange);
+  }
+}
+
+// Save snapshot dialog: resolution presets, custom size with aspect lock,
+// transparent PNG export, live preview, and clipboard copy.
 const savePng = document.getElementById("save-png");
-if (savePng) {
-  savePng.addEventListener("click", () => {
+const snapshotDialog = document.getElementById("snapshot-dialog");
+const snapshotCloseBtn = document.getElementById("snapshot-close");
+const snapshotCancelBtn = document.getElementById("snapshot-cancel");
+const snapshotCopyBtn = document.getElementById("snapshot-copy");
+const snapshotDownloadBtn = document.getElementById("snapshot-download");
+const snapshotPreviewImg = document.getElementById("snapshot-preview");
+const snapshotCaption = document.getElementById("snapshot-caption");
+const snapshotStatus = document.getElementById("snapshot-status");
+const snapshotWidthInput = document.getElementById("snapshot-width");
+const snapshotHeightInput = document.getElementById("snapshot-height");
+const snapshotLockAspect = document.getElementById("snapshot-lock-aspect");
+const snapshotTransparent = document.getElementById("snapshot-transparent");
+
+let snapshotPreset = "current";
+let snapshotAspectRatio = 16 / 9;
+
+function getWebGLLimits() {
+  const gl = typeof renderer.getContext === "function" ? renderer.getContext() : null;
+  if (!gl || typeof gl.getParameter !== "function") return null;
+  const maxRb = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE);
+  const maxVp = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+  return {
+    maxRenderbufferSize: Number(maxRb) || 4096,
+    maxViewportWidth: Array.isArray(maxVp) || ArrayBuffer.isView(maxVp) ? Number(maxVp[0]) : 4096,
+    maxViewportHeight: Array.isArray(maxVp) || ArrayBuffer.isView(maxVp) ? Number(maxVp[1]) : 4096,
+  };
+}
+
+function currentCanvasDimensions() {
+  const rect = els.canvas.getBoundingClientRect();
+  return clampSnapshotDimensions(
+    Math.max(1, Math.round(rect.width || els.canvas.width || 640)),
+    Math.max(1, Math.round(rect.height || els.canvas.height || 420)),
+    getWebGLLimits(),
+  );
+}
+
+function getSelectedSnapshotDimensions() {
+  return clampSnapshotDimensions(
+    snapshotWidthInput ? snapshotWidthInput.value : 1920,
+    snapshotHeightInput ? snapshotHeightInput.value : 1080,
+    getWebGLLimits(),
+    currentCanvasDimensions(),
+  );
+}
+
+function renderOffscreenFrame(width, height, transparent, captureFn) {
+  const limits = getWebGLLimits();
+  const { width: w, height: h } = clampSnapshotDimensions(width, height, limits, currentCanvasDimensions());
+  isCapturingSnapshot = true;
+  try {
+    renderer.setPixelRatio(1);
+    renderer.setSize(w, h, false);
+    const aspect = w / h;
+    perspCamera.aspect = aspect;
+    perspCamera.updateProjectionMatrix();
+    orbit.setAspect(aspect);
+    orbit.update();
+    if (transparent) {
+      renderer.setClearColor(resolvedBackground, 0);
+      if (typeof renderer.setClearAlpha === "function") {
+        renderer.setClearAlpha(0);
+      }
+    } else {
+      renderer.setClearColor(resolvedBackground, 1);
+      if (typeof renderer.setClearAlpha === "function") {
+        renderer.setClearAlpha(1);
+      }
+    }
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, w, h);
     renderer.render(scene, camera);
-    els.canvas.toBlob((blob) => {
+    return captureFn(w, h);
+  } finally {
+    renderer.setClearColor(resolvedBackground, 1);
+    if (typeof renderer.setClearAlpha === "function") {
+      renderer.setClearAlpha(1);
+    }
+    isCapturingSnapshot = false;
+    resize();
+    if (!els.canvas.hidden) {
+      renderFrame();
+    }
+  }
+}
+
+function captureSnapshotDataUrl(width, height, transparent) {
+  return renderOffscreenFrame(width, height, transparent, () => {
+    return typeof els.canvas.toDataURL === "function" ? els.canvas.toDataURL("image/png") : "";
+  });
+}
+
+function captureSnapshotBlob(width, height, transparent) {
+  const limits = getWebGLLimits();
+  const { width: w, height: h } = clampSnapshotDimensions(width, height, limits, currentCanvasDimensions());
+  isCapturingSnapshot = true;
+  return new Promise((resolve) => {
+    let restored = false;
+    const restore = () => {
+      if (restored) return;
+      restored = true;
+      renderer.setClearColor(resolvedBackground, 1);
+      if (typeof renderer.setClearAlpha === "function") {
+        renderer.setClearAlpha(1);
+      }
+      isCapturingSnapshot = false;
+      resize();
+      if (!els.canvas.hidden) {
+        renderFrame();
+      }
+    };
+    try {
+      renderer.setPixelRatio(1);
+      renderer.setSize(w, h, false);
+      const aspect = w / h;
+      perspCamera.aspect = aspect;
+      perspCamera.updateProjectionMatrix();
+      orbit.setAspect(aspect);
+      orbit.update();
+      if (transparent) {
+        renderer.setClearColor(resolvedBackground, 0);
+        if (typeof renderer.setClearAlpha === "function") {
+          renderer.setClearAlpha(0);
+        }
+      } else {
+        renderer.setClearColor(resolvedBackground, 1);
+        if (typeof renderer.setClearAlpha === "function") {
+          renderer.setClearAlpha(1);
+        }
+      }
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, w, h);
+      renderer.render(scene, camera);
+      if (typeof els.canvas.toBlob !== "function") {
+        restore();
+        resolve(null);
+        return;
+      }
+      els.canvas.toBlob((blob) => {
+        restore();
+        resolve(blob);
+      }, "image/png");
+    } catch {
+      restore();
+      resolve(null);
+    }
+  });
+}
+
+function syncSnapshotPresetButtons() {
+  if (!snapshotDialog || typeof snapshotDialog.querySelectorAll !== "function") return;
+  snapshotDialog.querySelectorAll("[data-snap-preset]").forEach((btn) => {
+    btn.setAttribute("aria-pressed", String(btn.dataset.snapPreset === snapshotPreset));
+  });
+}
+
+function updateSnapshotPreview() {
+  if (!snapshotDialog) return;
+  const dims = getSelectedSnapshotDimensions();
+  const transparent = !!(snapshotTransparent && snapshotTransparent.checked);
+  if (snapshotCaption) {
+    snapshotCaption.textContent = formatSnapshotCaption(dims.width, dims.height, transparent);
+  }
+  if (snapshotPreviewImg) {
+    const previewDims = computePreviewDimensions(dims.width, dims.height, 640);
+    const dataUrl = captureSnapshotDataUrl(previewDims.width, previewDims.height, transparent);
+    if (dataUrl) {
+      snapshotPreviewImg.src = dataUrl;
+    }
+  }
+}
+
+function setSnapshotStatus(text) {
+  if (snapshotStatus) snapshotStatus.textContent = text;
+}
+
+function selectSnapshotPreset(preset) {
+  snapshotPreset = preset;
+  const limits = getWebGLLimits();
+  if (preset === "current") {
+    const cur = currentCanvasDimensions();
+    if (snapshotWidthInput) snapshotWidthInput.value = String(cur.width);
+    if (snapshotHeightInput) snapshotHeightInput.value = String(cur.height);
+    snapshotAspectRatio = cur.width / cur.height;
+  } else if (SNAPSHOT_PRESETS[preset]) {
+    const clamped = clampSnapshotDimensions(
+      SNAPSHOT_PRESETS[preset].width,
+      SNAPSHOT_PRESETS[preset].height,
+      limits,
+    );
+    if (snapshotWidthInput) snapshotWidthInput.value = String(clamped.width);
+    if (snapshotHeightInput) snapshotHeightInput.value = String(clamped.height);
+    snapshotAspectRatio = clamped.width / clamped.height;
+  }
+  syncSnapshotPresetButtons();
+  updateSnapshotPreview();
+}
+
+function openSnapshotDialog() {
+  closeDisplayPopover();
+  if (!snapshotDialog || typeof snapshotDialog.showModal !== "function") {
+    // Fallback for environments without native <dialog>.showModal
+    const cur = currentCanvasDimensions();
+    captureSnapshotBlob(cur.width, cur.height, false).then((blob) => {
       if (!blob) return;
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -2162,8 +3349,136 @@ if (savePng) {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    }, "image/png");
+    });
+    return;
+  }
+  setSnapshotStatus("");
+  syncDisplayControls();
+  if (snapshotPreset === "current") {
+    selectSnapshotPreset("current");
+  } else {
+    syncSnapshotPresetButtons();
+    updateSnapshotPreview();
+  }
+  snapshotDialog.showModal();
+}
+
+if (savePng) {
+  savePng.addEventListener("click", openSnapshotDialog);
+}
+
+if (snapshotDialog) {
+  const closeDialog = () => {
+    if (snapshotDialog.open && typeof snapshotDialog.close === "function") {
+      snapshotDialog.close();
+    }
+  };
+  if (snapshotCloseBtn) snapshotCloseBtn.addEventListener("click", closeDialog);
+  if (snapshotCancelBtn) snapshotCancelBtn.addEventListener("click", closeDialog);
+  snapshotDialog.addEventListener("click", (ev) => {
+    if (ev.target === snapshotDialog) closeDialog();
   });
+  if (typeof snapshotDialog.querySelectorAll === "function") {
+    snapshotDialog.querySelectorAll("[data-snap-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectSnapshotPreset(btn.dataset.snapPreset);
+        setSnapshotStatus("");
+      });
+    });
+    snapshotDialog.querySelectorAll("[data-snap-bg]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setBackgroundPreset(btn.dataset.snapBg);
+      });
+    });
+  }
+  const onDimChange = (axis) => {
+    snapshotPreset = "custom";
+    syncSnapshotPresetButtons();
+    const limits = getWebGLLimits();
+    if (snapshotLockAspect && snapshotLockAspect.checked) {
+      const rawVal = axis === "width" ? snapshotWidthInput.value : snapshotHeightInput.value;
+      const next = applyAspectLock(axis, rawVal, snapshotAspectRatio, limits);
+      snapshotWidthInput.value = String(next.width);
+      snapshotHeightInput.value = String(next.height);
+    } else {
+      const next = clampSnapshotDimensions(snapshotWidthInput.value, snapshotHeightInput.value, limits);
+      snapshotWidthInput.value = String(next.width);
+      snapshotHeightInput.value = String(next.height);
+      snapshotAspectRatio = next.width / next.height;
+    }
+    setSnapshotStatus("");
+    updateSnapshotPreview();
+  };
+  if (snapshotWidthInput) snapshotWidthInput.addEventListener("change", () => onDimChange("width"));
+  if (snapshotHeightInput) snapshotHeightInput.addEventListener("change", () => onDimChange("height"));
+  if (snapshotLockAspect) {
+    snapshotLockAspect.addEventListener("change", () => {
+      if (snapshotLockAspect.checked) {
+        const dims = getSelectedSnapshotDimensions();
+        snapshotAspectRatio = dims.width / dims.height;
+      }
+    });
+  }
+  if (snapshotTransparent) {
+    snapshotTransparent.addEventListener("change", () => {
+      setSnapshotStatus("");
+      updateSnapshotPreview();
+    });
+  }
+  if (snapshotDownloadBtn) {
+    snapshotDownloadBtn.addEventListener("click", async () => {
+      const dims = getSelectedSnapshotDimensions();
+      const transparent = !!(snapshotTransparent && snapshotTransparent.checked);
+      snapshotDownloadBtn.disabled = true;
+      try {
+        const blob = await captureSnapshotBlob(dims.width, dims.height, transparent);
+        if (!blob) {
+          setSnapshotStatus("Could not render snapshot.");
+          return;
+        }
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        const base = (viewerState.fileName || "cardis-view").replace(/\.[^.]+$/, "");
+        a.download = `${base}-${dims.width}x${dims.height}.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+        setSnapshotStatus("PNG downloaded.");
+      } finally {
+        snapshotDownloadBtn.disabled = false;
+      }
+    });
+  }
+  if (snapshotCopyBtn) {
+    snapshotCopyBtn.addEventListener("click", async () => {
+      const dims = getSelectedSnapshotDimensions();
+      const transparent = !!(snapshotTransparent && snapshotTransparent.checked);
+      snapshotCopyBtn.disabled = true;
+      try {
+        if (
+          typeof navigator === "undefined" ||
+          !navigator.clipboard ||
+          typeof navigator.clipboard.write !== "function" ||
+          typeof ClipboardItem === "undefined"
+        ) {
+          setSnapshotStatus("Could not copy image to clipboard; use Download PNG.");
+          return;
+        }
+        const blob = await captureSnapshotBlob(dims.width, dims.height, transparent);
+        if (!blob) {
+          setSnapshotStatus("Could not render snapshot.");
+          return;
+        }
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        setSnapshotStatus("Image copied to clipboard.");
+      } catch {
+        setSnapshotStatus("Could not copy image to clipboard; use Download PNG.");
+      } finally {
+        snapshotCopyBtn.disabled = false;
+      }
+    });
+  }
 }
 
 // Full screen for the canvas and its controls, where the browser allows it.
@@ -2181,137 +3496,725 @@ if (fullBtn && stage && stage.requestFullscreen) {
   });
 }
 
-// Measure: two taps or clicks on the model give the straight distance
-// between the two points hit, in the file's own units. The format stores
-// no unit, so the readout says so (payload-blocks §5.3).
+// Measure: inline metrology bar with distance, face-angle, and
+// parallel-face clearance modes, unit conversion from assumed mm file
+// units, live hover reticle, and persistent measurement list
+// (payload-blocks §5.3).
 var measuring = false;
-var measurePoints = [];
-var measureGroup = null;
+var measureMode = "distance";
+var measureEntries = [];
+var measureNextId = 1;
+var activeMeasureId = null;
+var pendingPick = null;
+var pendingGroup = null;
+var hoverReticle = null;
+
+const MEASURE_COLOR = 0xff5a36;
+const MEASURE_ACTIVE_COLOR = 0xffc857;
+const RETICLE_Z = new THREE.Vector3(0, 0, 1);
+const RETICLE_X = new THREE.Vector3(1, 0, 0);
+const measureRaycaster = new THREE.Raycaster();
+const measureNdc = new THREE.Vector2();
+
 const measureBtn = document.getElementById("measure-toggle");
+const measureTools = document.getElementById("measure-tools");
+const measureModeSelect = document.getElementById("measure-mode");
+const measureUnitsGroup = document.getElementById("measure-units");
+const measureClearBtn = document.getElementById("measure-clear");
 const measureReadout = document.getElementById("measure-readout");
-function fmtLen(v) {
-  return Number(v.toPrecision(5)).toLocaleString("en-US", { maximumFractionDigits: 6 });
+const measureListBox = document.getElementById("measure-list-box");
+const measureList = document.getElementById("measure-list");
+const measureUnitNote = document.getElementById("measure-unit-note");
+
+function disposeObject3D(obj) {
+  if (!obj) return;
+  obj.traverse((c) => {
+    if (c.geometry) c.geometry.dispose();
+    if (Array.isArray(c.material)) {
+      c.material.forEach((m) => m && m.dispose());
+    } else if (c.material) {
+      c.material.dispose();
+    }
+  });
 }
-function clearMeasure() {
-  measurePoints = [];
-  if (measureGroup) {
-    scene.remove(measureGroup);
-    measureGroup.traverse((c) => {
-      if (c.geometry) c.geometry.dispose();
-      if (c.material) c.material.dispose();
-    });
-    measureGroup = null;
+
+function setMeasureStatus(text, isWarn = false) {
+  if (!measureReadout) return;
+  measureReadout.textContent = text;
+  measureReadout.classList.toggle("warn", Boolean(isWarn));
+  measureReadout.hidden = !text;
+}
+
+function clearPendingPick() {
+  pendingPick = null;
+  if (pendingGroup) {
+    scene.remove(pendingGroup);
+    disposeObject3D(pendingGroup);
+    pendingGroup = null;
   }
-  if (measureReadout) {
-    measureReadout.textContent = measuring ? "Measure: tap a first point on the model" : "";
-    measureReadout.hidden = !measuring;
+  requestRender();
+}
+
+function ensureHoverReticle() {
+  if (hoverReticle) return hoverReticle;
+  const g = new THREE.Group();
+  const mat = new THREE.LineBasicMaterial({ color: MEASURE_COLOR, depthTest: false });
+  const ringPts = [];
+  const segs = 32;
+  for (let i = 0; i < segs; i++) {
+    const a = (i / segs) * Math.PI * 2;
+    ringPts.push(new THREE.Vector3(Math.cos(a), Math.sin(a), 0));
+  }
+  const ring = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(ringPts), mat);
+  ring.renderOrder = 12;
+  g.add(ring);
+
+  const ticks = new THREE.LineSegments(
+    new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-1.45, 0, 0), new THREE.Vector3(-0.7, 0, 0),
+      new THREE.Vector3(0.7, 0, 0), new THREE.Vector3(1.45, 0, 0),
+      new THREE.Vector3(0, -1.45, 0), new THREE.Vector3(0, -0.7, 0),
+      new THREE.Vector3(0, 0.7, 0), new THREE.Vector3(0, 1.45, 0),
+    ]),
+    mat.clone(),
+  );
+  ticks.renderOrder = 12;
+  g.add(ticks);
+
+  const dot = new THREE.Mesh(
+    new THREE.SphereGeometry(0.18, 12, 10),
+    new THREE.MeshBasicMaterial({ color: MEASURE_COLOR, depthTest: false }),
+  );
+  dot.renderOrder = 12;
+  g.add(dot);
+
+  g.visible = false;
+  scene.add(g);
+  hoverReticle = g;
+  return g;
+}
+
+function hideHoverReticle() {
+  if (hoverReticle && hoverReticle.visible) {
+    hoverReticle.visible = false;
+    requestRender();
   }
 }
-function drawMeasure() {
-  if (measureGroup) {
-    scene.remove(measureGroup);
-    measureGroup.traverse((c) => { if (c.geometry) c.geometry.dispose(); if (c.material) c.material.dispose(); });
-  }
-  measureGroup = new THREE.Group();
-  const r = Math.max(currentFit().radius, 1e-6) * 0.012;
-  for (const p of measurePoints) {
-    const dot = new THREE.Mesh(
-      new THREE.SphereGeometry(r, 16, 12),
-      new THREE.MeshBasicMaterial({ color: 0xff5a36, depthTest: false }),
-    );
-    dot.position.copy(p);
-    dot.renderOrder = 10;
-    measureGroup.add(dot);
-  }
-  if (measurePoints.length === 2) {
-    const line = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints(measurePoints),
-      new THREE.LineBasicMaterial({ color: 0xff5a36, depthTest: false }),
-    );
-    line.renderOrder = 10;
-    measureGroup.add(line);
-  }
-  scene.add(measureGroup);
-}
-function measureAt(ev) {
+
+function raycastMeasureTarget(ev) {
   const target = viewerState.mode === "assembly" ? assemblyScene.root : meshObject;
-  if (!target) return;
+  if (!target) return null;
   const rect = els.canvas.getBoundingClientRect();
-  const ndc = new THREE.Vector2(
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  measureNdc.set(
     ((ev.clientX - rect.left) / rect.width) * 2 - 1,
     -((ev.clientY - rect.top) / rect.height) * 2 + 1,
   );
-  const ray = new THREE.Raycaster();
-  ray.setFromCamera(ndc, camera);
+  measureRaycaster.setFromCamera(measureNdc, camera);
+  if (camera.isOrthographicCamera) {
+    measureRaycaster.ray.origin.set(measureNdc.x, measureNdc.y, -1).unproject(camera);
+  }
   const cut = renderer.clippingPlanes.length ? renderer.clippingPlanes[0] : null;
-  const hit = firstVisibleHit(ray.intersectObject(target, true), cut);
-  if (!hit) {
-    measureReadout.textContent = "Measure: that tap missed the model, try again";
-    return;
-  }
-  if (measurePoints.length === 2) measurePoints = [];
-  measurePoints.push(hit.point.clone());
-  drawMeasure();
-  if (measurePoints.length === 1) {
-    measureReadout.textContent = "Measure: now tap a second point";
-    return;
-  }
-  const [a, b] = measurePoints;
-  const d = a.distanceTo(b);
-  const parts = [Math.abs(b.x - a.x), Math.abs(b.y - a.y), Math.abs(b.z - a.z)].map(fmtLen).join(" × ");
-  let text = `distance ${fmtLen(d)} (dx × dy × dz ${parts}) (file units, most likely mm)`;
-  if (viewerState.mode === "assembly" && assemblyScene.explodedScale > 0) {
-    text += "; the exploded view moves parts apart, so set it to 0 to measure between parts";
-  }
-  measureReadout.textContent = text;
+  return firstVisibleHit(measureRaycaster.intersectObject(target, true), cut) || null;
 }
+
+function updateHoverReticle(ev) {
+  const hit = raycastMeasureTarget(ev);
+  if (!hit) {
+    hideHoverReticle();
+    return;
+  }
+  const reticle = ensureHoverReticle();
+  const normal = worldFaceNormal(hit);
+  reticle.position.copy(hit.point);
+  if (normal) {
+    if (normal.dot(RETICLE_Z) < -0.9999) {
+      reticle.quaternion.setFromAxisAngle(RETICLE_X, Math.PI);
+    } else {
+      reticle.quaternion.setFromUnitVectors(RETICLE_Z, normal);
+    }
+  } else {
+    reticle.quaternion.identity();
+  }
+  const distToCam = camera.position.distanceTo(hit.point);
+  const scale = Math.max(distToCam * 0.015, Math.max(currentFit().radius, 1e-6) * 0.01);
+  reticle.scale.setScalar(scale);
+  reticle.visible = true;
+  requestRender();
+}
+
+function addMarkerDot(group, point, radius, color) {
+  const dot = new THREE.Mesh(
+    new THREE.SphereGeometry(radius, 16, 12),
+    new THREE.MeshBasicMaterial({ color, depthTest: false }),
+  );
+  dot.position.copy(point);
+  dot.renderOrder = 11;
+  group.add(dot);
+}
+
+function addOverlayLine(group, points, color, opacity = 1) {
+  const mat = new THREE.LineBasicMaterial({
+    color,
+    depthTest: false,
+    transparent: opacity < 1,
+    opacity,
+  });
+  const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), mat);
+  line.renderOrder = 10;
+  group.add(line);
+}
+
+function drawPendingPick() {
+  if (pendingGroup) {
+    scene.remove(pendingGroup);
+    disposeObject3D(pendingGroup);
+    pendingGroup = null;
+  }
+  if (!pendingPick) return;
+  const g = new THREE.Group();
+  const fitR = Math.max(currentFit().radius, 1e-6);
+  const dotR = fitR * 0.012;
+  addMarkerDot(g, pendingPick.point, dotR, MEASURE_COLOR);
+  if ((measureMode === "angle" || measureMode === "parallel") && pendingPick.normal) {
+    const tip = pendingPick.point.clone().addScaledVector(pendingPick.normal, fitR * 0.08);
+    addOverlayLine(g, [pendingPick.point, tip], MEASURE_COLOR);
+  }
+  scene.add(g);
+  pendingGroup = g;
+  requestRender();
+}
+
+function buildEntryOverlay(entry, isActive) {
+  const g = new THREE.Group();
+  const fitR = Math.max(currentFit().radius, 1e-6);
+  const color = isActive ? MEASURE_ACTIVE_COLOR : MEASURE_COLOR;
+  const dotR = fitR * (isActive ? 0.016 : 0.012);
+
+  if (entry.type === "distance") {
+    addMarkerDot(g, entry.p1, dotR, color);
+    addMarkerDot(g, entry.p2, dotR, color);
+    addOverlayLine(g, [entry.p1, entry.p2], color);
+  } else if (entry.type === "angle") {
+    const tickLen = fitR * (isActive ? 0.11 : 0.085);
+    addMarkerDot(g, entry.p1, dotR, color);
+    addMarkerDot(g, entry.p2, dotR, color);
+    addOverlayLine(g, [entry.p1, entry.p1.clone().addScaledVector(entry.n1, tickLen)], color);
+    addOverlayLine(g, [entry.p2, entry.p2.clone().addScaledVector(entry.n2, tickLen)], color);
+    addOverlayLine(g, [entry.p1, entry.p2], color, 0.7);
+  } else if (entry.type === "parallel") {
+    addMarkerDot(g, entry.p1, dotR, color);
+    addMarkerDot(g, entry.p2, dotR, color);
+    addOverlayLine(g, [entry.p1, entry.projectedPoint], color);
+    if (entry.projectedPoint.distanceTo(entry.p2) > fitR * 1e-4) {
+      addMarkerDot(g, entry.projectedPoint, dotR * 0.65, color);
+      addOverlayLine(g, [entry.projectedPoint, entry.p2], color, 0.45);
+    }
+  }
+  return g;
+}
+
+function rebuildEntryOverlay(entry) {
+  if (entry.group) {
+    scene.remove(entry.group);
+    disposeObject3D(entry.group);
+  }
+  entry.group = buildEntryOverlay(entry, entry.id === activeMeasureId);
+  scene.add(entry.group);
+  requestRender();
+}
+
+function setActiveMeasurement(id) {
+  if (activeMeasureId === id) return;
+  const prevId = activeMeasureId;
+  activeMeasureId = id;
+  for (const entry of measureEntries) {
+    if (entry.id === prevId || entry.id === activeMeasureId) {
+      rebuildEntryOverlay(entry);
+    }
+  }
+  renderMeasureList();
+}
+
+function removeMeasurement(id) {
+  const idx = measureEntries.findIndex((e) => e.id === id);
+  if (idx === -1) return;
+  const [removed] = measureEntries.splice(idx, 1);
+  if (removed.group) {
+    scene.remove(removed.group);
+    disposeObject3D(removed.group);
+    removed.group = null;
+  }
+  if (activeMeasureId === id) {
+    activeMeasureId = measureEntries.length ? measureEntries[measureEntries.length - 1].id : null;
+    const nextActive = measureEntries.find((e) => e.id === activeMeasureId);
+    if (nextActive) rebuildEntryOverlay(nextActive);
+  }
+  requestRender();
+  renderMeasureList();
+}
+
+function renderMeasureList() {
+  if (measureUnitNote) {
+    measureUnitNote.textContent = unitAssumptionNote(measureUnit);
+  }
+  if (!measureList || !measureListBox) return;
+  const focused = document.activeElement?.closest?.("li.measure-row")?.dataset.measureId;
+  measureList.innerHTML = "";
+  measureListBox.hidden = measureEntries.length === 0;
+  for (const entry of measureEntries) {
+    const li = document.createElement("li");
+    li.className = "measure-row" + (entry.id === activeMeasureId ? " active" : "");
+    li.dataset.measureId = String(entry.id);
+    li.tabIndex = 0;
+
+    const text = document.createElement("span");
+    text.className = "measure-row-text";
+    text.textContent = formatMeasurementRow(entry, measureUnit);
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "measure-remove";
+    removeBtn.setAttribute("aria-label", "Remove measurement");
+    removeBtn.textContent = "×";
+    removeBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      removeMeasurement(entry.id);
+    });
+
+    li.addEventListener("click", () => setActiveMeasurement(entry.id));
+    li.addEventListener("keydown", (ev) => {
+      if (ev.target !== li) return;
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        setActiveMeasurement(entry.id);
+      }
+    });
+
+    li.appendChild(text);
+    li.appendChild(removeBtn);
+    measureList.appendChild(li);
+  }
+  if (focused !== undefined) {
+    const row = measureList.querySelector(`li[data-measure-id="${focused}"]`) || measureList.lastElementChild;
+    (row || measureBtn)?.focus();
+  }
+}
+
+function clearMeasure() {
+  clearPendingPick();
+  hideHoverReticle();
+  for (const entry of measureEntries) {
+    if (entry.group) {
+      scene.remove(entry.group);
+      disposeObject3D(entry.group);
+      entry.group = null;
+    }
+  }
+  measureEntries = [];
+  activeMeasureId = null;
+  requestRender();
+  renderMeasureList();
+  setMeasureStatus(measuring ? measurePrompt(measureMode, 0) : "", false);
+}
+
+function setMeasureUnit(nextUnit) {
+  measureUnit = normalizeUnit(nextUnit);
+  if (measureUnitsGroup) {
+    measureUnitsGroup.querySelectorAll("button[data-unit]").forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(btn.dataset.unit === measureUnit));
+    });
+  }
+  updateSizeReadout();
+  renderMeasureList();
+  if (measuring && activeMeasureId !== null && !pendingPick) {
+    const active = measureEntries.find((e) => e.id === activeMeasureId);
+    if (active) setMeasureStatus(formatMeasurementRow(active, measureUnit), false);
+  }
+}
+
+function appendMeasurement(entry) {
+  entry.id = measureNextId++;
+  const prevActiveId = activeMeasureId;
+  activeMeasureId = entry.id;
+  const prevActive = measureEntries.find((e) => e.id === prevActiveId);
+  if (prevActive) rebuildEntryOverlay(prevActive);
+  entry.group = buildEntryOverlay(entry, true);
+  scene.add(entry.group);
+  requestRender();
+  measureEntries.push(entry);
+  renderMeasureList();
+  setMeasureStatus(formatMeasurementRow(entry, measureUnit), false);
+}
+
+function measureAt(ev) {
+  const hit = raycastMeasureTarget(ev);
+  if (!hit) {
+    setMeasureStatus("Measure: that tap missed the model, try again", true);
+    return;
+  }
+  const point = hit.point.clone();
+  const normal = worldFaceNormal(hit);
+  if ((measureMode === "angle" || measureMode === "parallel") && !normal) {
+    setMeasureStatus("Measure: could not read a face normal on that triangle, try another face", true);
+    return;
+  }
+
+  if (!pendingPick) {
+    pendingPick = { point, normal };
+    drawPendingPick();
+    setMeasureStatus(measurePrompt(measureMode, 1), false);
+    return;
+  }
+
+  const first = pendingPick;
+  clearPendingPick();
+  const isExploded = viewerState.mode === "assembly" && assemblyScene.explodedScale > 0;
+
+  if (measureMode === "distance") {
+    const { distance, dx, dy, dz } = computeDistance(first.point, point);
+    appendMeasurement({
+      type: "distance",
+      p1: first.point,
+      p2: point,
+      distanceMm: distance,
+      dxMm: dx,
+      dyMm: dy,
+      dzMm: dz,
+      exploded: isExploded,
+    });
+    return;
+  }
+
+  if (measureMode === "angle") {
+    const angleDeg = computeFaceAngle(first.normal, normal);
+    appendMeasurement({
+      type: "angle",
+      p1: first.point,
+      p2: point,
+      n1: first.normal,
+      n2: normal,
+      angleDeg,
+    });
+    return;
+  }
+
+  if (measureMode === "parallel") {
+    const res = computeParallelClearance(first.point, first.normal, point, normal, PARALLEL_TOLERANCE_DEG);
+    if (!res.parallel) {
+      setMeasureStatus(
+        `Faces are not parallel (${res.deviationDeg.toFixed(1)}° apart; max ${res.toleranceDeg.toFixed(1)}°). Select two parallel faces.`,
+        true,
+      );
+      return;
+    }
+    appendMeasurement({
+      type: "parallel",
+      p1: first.point,
+      p2: point,
+      n1: first.normal,
+      n2: normal,
+      projectedPoint: res.projectedPoint,
+      distanceMm: res.distance,
+      exploded: isExploded,
+    });
+  }
+}
+
 if (measureBtn) {
   measureBtn.addEventListener("click", () => {
     measuring = measureBtn.getAttribute("aria-pressed") !== "true";
     measureBtn.setAttribute("aria-pressed", String(measuring));
     els.canvas.classList.toggle("measuring", measuring);
-    clearMeasure();
+    if (measureTools) measureTools.hidden = !measuring;
+    clearPendingPick();
+    if (!measuring) {
+      hideHoverReticle();
+      setMeasureStatus("", false);
+    } else {
+      setMeasureStatus(measurePrompt(measureMode, 0), false);
+    }
   });
+
+  if (measureModeSelect) {
+    measureModeSelect.addEventListener("change", () => {
+      measureMode = measureModeSelect.value;
+      clearPendingPick();
+      if (measuring) setMeasureStatus(measurePrompt(measureMode, 0), false);
+    });
+  }
+
+  if (measureUnitsGroup) {
+    measureUnitsGroup.addEventListener("click", (ev) => {
+      const btn = ev.target && ev.target.closest("button[data-unit]");
+      if (!btn) return;
+      setMeasureUnit(btn.dataset.unit);
+    });
+  }
+
+  if (measureClearBtn) {
+    measureClearBtn.addEventListener("click", () => clearMeasure());
+  }
+
   let down = null;
-  els.canvas.addEventListener("pointerdown", (ev) => { down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId }; });
+  let hoverQueued = false;
+  let lastHoverEvent = null;
+  let lastHoverTime = 0;
+
+  els.canvas.addEventListener("pointerdown", (ev) => {
+    hideHoverReticle();
+    if (ev.button !== 0 || ev.shiftKey) {
+      down = null;
+      return;
+    }
+    down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
+  });
+
+  els.canvas.addEventListener("pointermove", (ev) => {
+    if (!measuring) return;
+    // Skip hover raycasting while orbiting/dragging the camera.
+    if (down || ev.buttons !== 0) {
+      hideHoverReticle();
+      return;
+    }
+    lastHoverEvent = ev;
+    if (hoverQueued) return;
+    hoverQueued = true;
+    requestAnimationFrame(() => {
+      hoverQueued = false;
+      if (!measuring || down || !lastHoverEvent) return;
+      const now = performance.now();
+      if (now - lastHoverTime < 32) return;
+      lastHoverTime = now;
+      updateHoverReticle(lastHoverEvent);
+    });
+  });
+
+  els.canvas.addEventListener("pointerleave", () => {
+    lastHoverEvent = null;
+    hideHoverReticle();
+  });
+
+  els.canvas.addEventListener("pointercancel", () => {
+    down = null;
+    hideHoverReticle();
+  });
   els.canvas.addEventListener("pointerup", (ev) => {
     const d = down;
     down = null;
-    if (!measuring || !d || d.id !== ev.pointerId) return;
+    if (!measuring || ev.button !== 0 || ev.shiftKey || !d || d.id !== ev.pointerId) return;
     if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
     measureAt(ev);
   });
 }
 
-// Copy a link that reopens this view: the same sample part or submarine,
-// the same camera angle and the same section cut. A visitor's own file
-// never leaves their device, so it has no link.
+// Share view modal + Open from URL modal: build direct links and sanitized
+// iframe embed snippets for URL-loaded models, samples, and S42 previews.
+// Local files never leave the device and never produce a broken link.
 var shareSource = null;
 const shareBtn = document.getElementById("share-view");
 const shareMsg = document.getElementById("share-msg");
-const num = (v) => Number(Number(v).toPrecision(6));
-function viewLink() {
-  const url = new URL(location.href.split("?")[0].split("#")[0]);
-  if (shareSource.sample) url.searchParams.set("sample", shareSource.sample);
-  if (shareSource.flatAssembly) url.searchParams.set("flatAssembly", shareSource.flatAssembly);
-  const p = orbit.pose();
-  url.searchParams.set("view", [p.az, p.pol, p.radius, ...p.target, ...p.up].map(num).join(","));
-  if (sectionBtn && sectionBtn.getAttribute("aria-pressed") === "true") {
-    url.searchParams.set("cut", sectionAxis.value + ":" + sectionSlider.value);
+const openUrlBtn = document.getElementById("open-url-button");
+const urlModal = document.getElementById("url-modal");
+const urlModalClose = document.getElementById("url-modal-close");
+const urlModalCancel = document.getElementById("url-modal-cancel");
+const urlModalLoad = document.getElementById("url-modal-load");
+const urlModalInput = document.getElementById("url-modal-input");
+const urlModalError = document.getElementById("url-modal-error");
+const shareModal = document.getElementById("share-modal");
+const shareModalClose = document.getElementById("share-modal-close");
+const shareModalHosted = document.getElementById("share-modal-hosted");
+const shareModalLocal = document.getElementById("share-modal-local");
+const shareLocalClose = document.getElementById("share-local-close");
+const shareOpenUrlBtn = document.getElementById("share-open-url-btn");
+const shareIncludeCamera = document.getElementById("share-include-camera");
+const shareIncludeCut = document.getElementById("share-include-cut");
+const shareDirectLink = document.getElementById("share-direct-link");
+const shareEmbedCode = document.getElementById("share-embed-code");
+const shareCopyLink = document.getElementById("share-copy-link");
+const shareCopyEmbed = document.getElementById("share-copy-embed");
+const shareModalStatus = document.getElementById("share-modal-status");
+
+let modalReturnFocus = null;
+
+function isAnyModalOpen() {
+  return Boolean((urlModal && !urlModal.hidden) || (shareModal && !shareModal.hidden));
+}
+
+function closeModals({ restoreFocus = true } = {}) {
+  if (urlModal) urlModal.hidden = true;
+  if (shareModal) shareModal.hidden = true;
+  if (restoreFocus && modalReturnFocus && typeof modalReturnFocus.focus === "function") {
+    modalReturnFocus.focus();
   }
-  return url.toString();
+  modalReturnFocus = null;
 }
-function sayShare(text) {
-  shareMsg.textContent = text;
-  shareMsg.hidden = false;
+const SHARE_MSG_TIMEOUT_MS = 5000;
+function clearShareMsg() {
+  if (shareMsgTimer !== null) {
+    clearTimeout(shareMsgTimer);
+    shareMsgTimer = null;
+  }
+  if (els.shareMsg) {
+    els.shareMsg.textContent = "";
+    els.shareMsg.hidden = true;
+  }
 }
+function sayShare(text, { autoDismiss = true } = {}) {
+  if (!els.shareMsg) return;
+  if (shareMsgTimer !== null) {
+    clearTimeout(shareMsgTimer);
+    shareMsgTimer = null;
+  }
+  els.shareMsg.textContent = text;
+  els.shareMsg.hidden = false;
+  if (autoDismiss) {
+    shareMsgTimer = setTimeout(() => {
+      shareMsgTimer = null;
+      if (els.shareMsg) {
+        els.shareMsg.textContent = "";
+        els.shareMsg.hidden = true;
+      }
+    }, SHARE_MSG_TIMEOUT_MS);
+  }
+}
+
+function currentSectionState() {
+  const active = Boolean(sectionBtn && sectionBtn.getAttribute("aria-pressed") === "true");
+  return {
+    active,
+    axis: sectionAxis ? sectionAxis.value : "x",
+    slider: sectionSlider ? sectionSlider.value : 500,
+  };
+}
+
+function viewLink({ includeCamera = true, includeCut = true } = {}) {
+  if (!shareSource) return "";
+  return buildDirectLink({
+    pageUrl: location.href,
+    shareSource,
+    pose: orbit.pose(),
+    cut: currentSectionState(),
+    projection: projectionMode,
+    includeCamera,
+    includeCut,
+  });
+}
+
+function refreshShareModalFields() {
+  if (!shareSource || !shareDirectLink || !shareEmbedCode) return;
+  const includeCamera = shareIncludeCamera ? shareIncludeCamera.checked : true;
+  const includeCut = shareIncludeCut ? shareIncludeCut.checked : false;
+  const pose = orbit.pose();
+  const cut = currentSectionState();
+  const direct = buildDirectLink({
+    pageUrl: location.href,
+    shareSource,
+    pose,
+    cut,
+    projection: projectionMode,
+    includeCamera,
+    includeCut,
+  });
+  const embedUrl = buildEmbedUrl({
+    pageUrl: location.href,
+    shareSource,
+    pose,
+    cut,
+    projection: projectionMode,
+    includeCamera,
+    includeCut,
+  });
+  shareDirectLink.value = direct;
+  shareEmbedCode.value = buildEmbedSnippet(embedUrl);
+}
+
+function openUrlModal(triggerEl = openUrlBtn) {
+  if (!urlModal) return;
+  closeModals({ restoreFocus: false });
+  modalReturnFocus = triggerEl || null;
+  if (urlModalError) {
+    urlModalError.textContent = "";
+    urlModalError.hidden = true;
+  }
+  if (urlModalInput && !urlModalInput.value && shareSource?.models?.length) {
+    urlModalInput.value = shareSource.models.join("\n");
+  }
+  urlModal.hidden = false;
+  if (urlModalInput && typeof urlModalInput.focus === "function") {
+    urlModalInput.focus();
+  }
+}
+
+function openShareModal(triggerEl = shareBtn) {
+  if (!shareModal) return;
+  closeModals({ restoreFocus: false });
+  modalReturnFocus = triggerEl || null;
+  if (shareModalStatus) {
+    shareModalStatus.textContent = "";
+    shareModalStatus.hidden = true;
+  }
+  if (shareSource) {
+    if (shareModalHosted) shareModalHosted.hidden = false;
+    if (shareModalLocal) shareModalLocal.hidden = true;
+    if (shareIncludeCut) {
+      shareIncludeCut.checked = Boolean(sectionBtn && sectionBtn.getAttribute("aria-pressed") === "true");
+    }
+    refreshShareModalFields();
+  } else {
+    if (shareModalHosted) shareModalHosted.hidden = true;
+    if (shareModalLocal) shareModalLocal.hidden = false;
+  }
+  shareModal.hidden = false;
+  const focusTarget = shareSource ? shareDirectLink : shareOpenUrlBtn;
+  if (focusTarget && typeof focusTarget.focus === "function") {
+    focusTarget.focus();
+  }
+}
+
+async function copyFieldText(inputEl, statusText) {
+  if (!inputEl) return;
+  const text = inputEl.value || "";
+  if (!text) return;
+  let copied = false;
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch {
+      copied = false;
+    }
+  }
+  if (!copied) {
+    try {
+      if (typeof inputEl.select === "function") inputEl.select();
+      copied = Boolean(document.execCommand && document.execCommand("copy"));
+    } catch {
+      copied = false;
+    }
+  }
+  if (shareModalStatus) {
+    shareModalStatus.textContent = copied ? statusText : "Select and copy the text above.";
+    shareModalStatus.hidden = false;
+  }
+}
+
 function applySharedView() {
-  const q = new URLSearchParams(location.search);
-  const v = (q.get("view") || "").split(",").map(Number);
+  const hashState = parseViewerHash(window.location?.hash || "");
+  const q = new URLSearchParams(window.location?.search || "");
+  const viewRaw = hashState.view || q.get("view") || "";
+  const v = viewRaw.split(",").map(Number);
   if (shareSource && v.length === 9 && v.every(Number.isFinite) && Math.hypot(v[6], v[7], v[8]) > 0) {
     orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
   }
-  const cut = /^([xyz]):(\d{1,4})$/.exec(q.get("cut") || "");
+  const projRaw = hashState.proj || q.get("proj") || "";
+  if (shareSource && (projRaw === "ortho" || projRaw === "orthographic")) {
+    setProjection("orthographic");
+  } else if (shareSource && (projRaw === "persp" || projRaw === "perspective")) {
+    setProjection("perspective");
+  }
+  const cutRaw = hashState.cut || q.get("cut") || "";
+  const cut = /^([xyz]):(\d{1,4})$/.exec(cutRaw);
   if (shareSource && cut && sectionBtn) {
     sectionAxis.value = cut[1];
     sectionSlider.value = String(Math.min(Number(cut[2]), 1000));
@@ -2319,50 +4222,138 @@ function applySharedView() {
     applySection();
   }
 }
-if (shareBtn) {
-  shareBtn.addEventListener("click", async () => {
-    if (!shareSource) {
-      sayShare("Links work for the sample parts and the submarine. Your own files stay on your device, so they have no link.");
+
+if (openUrlBtn) {
+  openUrlBtn.addEventListener("click", () => openUrlModal(openUrlBtn));
+}
+if (urlModalClose) {
+  urlModalClose.addEventListener("click", () => closeModals());
+}
+if (urlModalCancel) {
+  urlModalCancel.addEventListener("click", () => closeModals());
+}
+if (urlModal) {
+  urlModal.addEventListener("click", (ev) => {
+    if (ev.target === urlModal) closeModals();
+  });
+}
+if (urlModalLoad) {
+  urlModalLoad.addEventListener("click", async () => {
+    const rawLines = String(urlModalInput?.value || "")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (rawLines.length === 0) {
+      if (urlModalError) {
+        urlModalError.textContent = "Please enter at least one HTTPS URL.";
+        urlModalError.hidden = false;
+      }
       return;
     }
-    const link = viewLink();
-    try {
-      await navigator.clipboard.writeText(link);
-      sayShare("Link copied. It opens this part with this angle and cut.");
-    } catch (e) {
-      sayShare(link);
-    }
+    closeModals({ restoreFocus: false });
+    await loadFromUrls(rawLines, { updateHash: true });
   });
 }
 
-// Keyboard: F fit, 1-4 views, W wireframe, E edges, S section, M measure, ? the list.
+if (shareBtn) {
+  shareBtn.addEventListener("click", () => {
+    if (shareModal) {
+      openShareModal(shareBtn);
+      return;
+    }
+    if (!shareSource && shareMsg) {
+      sayShare("Links work for the sample parts and the submarine. Your own files stay on your device, so they have no link.");
+    }
+  });
+}
+if (shareModalClose) {
+  shareModalClose.addEventListener("click", () => closeModals());
+}
+if (shareLocalClose) {
+  shareLocalClose.addEventListener("click", () => closeModals());
+}
+if (shareOpenUrlBtn) {
+  shareOpenUrlBtn.addEventListener("click", () => openUrlModal(shareBtn));
+}
+if (shareModal) {
+  shareModal.addEventListener("click", (ev) => {
+    if (ev.target === shareModal) closeModals();
+  });
+}
+if (shareIncludeCamera) {
+  shareIncludeCamera.addEventListener("change", refreshShareModalFields);
+}
+if (shareIncludeCut) {
+  shareIncludeCut.addEventListener("change", refreshShareModalFields);
+}
+if (shareCopyLink) {
+  shareCopyLink.addEventListener("click", () => copyFieldText(shareDirectLink, "Direct link copied."));
+}
+if (shareCopyEmbed) {
+  shareCopyEmbed.addEventListener("click", () => copyFieldText(shareEmbedCode, "Embed snippet copied."));
+}
+
+// Keyboard: F fit, 1-7 views, O projection, W wireframe, E edges, A axes, S section, M measure, ? the list.
+// Configurable via #shortcut-mode (on / focus / off, persisted in localStorage) with
+// Alt+Shift+<key> fallback when single-character shortcuts are disabled.
 const keysBtn = document.getElementById("keys-toggle");
 const keysHelp = document.getElementById("keys-help");
+const shortcutModeSelect = document.getElementById("shortcut-mode");
+const stageEl = els.canvas ? els.canvas.closest(".stage") : null;
+let shortcutMode = loadShortcutMode();
+if (shortcutModeSelect) {
+  shortcutModeSelect.value = shortcutMode;
+  shortcutModeSelect.addEventListener("change", () => {
+    shortcutMode = saveShortcutMode(shortcutModeSelect.value);
+  });
+}
 function toggleKeys() {
   keysHelp.hidden = !keysHelp.hidden;
   keysBtn.setAttribute("aria-expanded", String(!keysHelp.hidden));
 }
 if (keysBtn && keysHelp) keysBtn.addEventListener("click", toggleKeys);
 document.addEventListener("keydown", (ev) => {
-  if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
-  const tag = (ev.target && ev.target.tagName) || "";
-  if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (ev.target && ev.target.isContentEditable)) return;
+  if (ev.key === "Escape" && displayPopover && !displayPopover.hidden) {
+    closeDisplayPopover();
+    if (displayToggle && typeof displayToggle.focus === "function") displayToggle.focus();
+    ev.preventDefault();
+    return;
+  }
+  if (snapshotDialog && snapshotDialog.open) return;
+  if (ev.key === "Escape" && isAnyModalOpen()) {
+    closeModals();
+    ev.preventDefault();
+    return;
+  }
+  if (isAnyModalOpen()) return;
+  if (exportDialog && exportDialog.isOpen()) return;
+  const action = resolveShortcutAction(ev, shortcutMode, {
+    canvas: els.canvas,
+    stage: stageEl,
+    activeElement: document.activeElement,
+  });
+  if (!action) return;
   const click = (id) => { const b = document.getElementById(id); if (b && !b.disabled && !b.hidden) b.click(); };
-  switch (ev.key) {
-    case "f": case "F": {
+  switch (action) {
+    case "fit": {
       const fit = currentFit();
       orbit.frame(fit.center, Math.max(fit.radius, 1e-6));
       break;
     }
-    case "1": click("view-iso"); break;
-    case "2": click("view-front"); break;
-    case "3": click("view-top"); break;
-    case "4": click("view-right"); break;
-    case "w": case "W": click("wire-toggle"); break;
-    case "e": case "E": click("edges-toggle"); break;
-    case "s": case "S": click("section-toggle"); break;
-    case "m": case "M": click("measure-toggle"); break;
-    case "?": if (keysHelp) toggleKeys(); break;
+    case "view-iso": click("view-iso"); break;
+    case "view-front": click("view-front"); break;
+    case "view-back": click("view-back"); break;
+    case "view-top": click("view-top"); break;
+    case "view-bottom": click("view-bottom"); break;
+    case "view-left": click("view-left"); break;
+    case "view-right": click("view-right"); break;
+    case "projection-toggle": click("projection-toggle"); break;
+    case "wire-toggle": click("wire-toggle"); break;
+    case "edges-toggle": click("edges-toggle"); break;
+    case "axes-toggle": click("axes-toggle"); break;
+    case "section-toggle": click("section-toggle"); break;
+    case "measure-toggle": click("measure-toggle"); break;
+    case "keys-help": if (keysHelp) toggleKeys(); break;
     default: return;
   }
   ev.preventDefault();
