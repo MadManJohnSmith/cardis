@@ -104,9 +104,13 @@ const els = {
   viewButtons: {
     iso: document.getElementById("view-iso"),
     front: document.getElementById("view-front"),
+    back: document.getElementById("view-back"),
     top: document.getElementById("view-top"),
+    bottom: document.getElementById("view-bottom"),
+    left: document.getElementById("view-left"),
     right: document.getElementById("view-right"),
   },
+  projectionBtn: document.getElementById("projection-toggle"),
   curveState: document.getElementById("curve-state"),
   assemblyPanel: document.getElementById("assembly-panel"),
   inspectorPanel: document.getElementById("inspector-panel"),
@@ -146,12 +150,16 @@ let resolvedBg = resolveCanvasBackground({
 renderer.setClearColor(resolvedBg.colorInt, 1);
 if (els.canvas && els.canvas.style) els.canvas.style.backgroundColor = resolvedBg.hex;
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(50, 1, 0.01, 1e7);
+const perspCamera = new THREE.PerspectiveCamera(50, 1, 0.01, 1e7);
+const orthoCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, -100, 100);
+let camera = perspCamera;
+let projectionMode = "perspective";
 scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x202a3c, 1.5));
-// The key light rides the camera (CATIA's view-relative lamp): the
-// visible side stays lit and orbiting never turns a face black. The
-// camera joins the scene so the light's target updates its matrices.
-scene.add(camera);
+// The key light rides the active camera (CATIA's view-relative lamp): the
+// visible side stays lit and orbiting never turns a face black. Both
+// cameras join the scene so the light's target updates its matrices.
+scene.add(perspCamera);
+scene.add(orthoCamera);
 const key = new THREE.DirectionalLight(0xffffff, 1.8);
 key.position.set(1, 2, 1.5);
 camera.add(key);
@@ -235,8 +243,30 @@ function requestRender() {
 els.canvas.addEventListener("webglcontextrestored", requestRender);
 
 // The pose-based orbit controller (site/viewer/cadviews.js): drag orbit,
-// wheel/pinch dolly, and standard CAD-view presets.
+// screen-space pan, wheel/pinch dolly, ortho sync, and the 7 CAD-view presets.
 const orbit = createCadOrbit(camera, els.canvas, { onChange: requestRender });
+
+function setProjection(mode) {
+  const nextMode = mode === "orthographic" ? "orthographic" : "perspective";
+  if (nextMode === projectionMode) return;
+  const nextCamera = nextMode === "orthographic" ? orthoCamera : perspCamera;
+  nextCamera.add(key);
+  nextCamera.add(key.target);
+  camera = nextCamera;
+  projectionMode = nextMode;
+  const rect = els.canvas.getBoundingClientRect();
+  const aspect = Math.max(rect.width, 1) / Math.max(rect.height, 1);
+  if (camera.isPerspectiveCamera) {
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+  }
+  orbit.setCamera(camera, { aspect, fov: perspCamera.fov });
+  if (els.projectionBtn) {
+    els.projectionBtn.setAttribute("aria-pressed", String(projectionMode === "orthographic"));
+  }
+  requestRender();
+  publishState();
+}
 
 let meshObject = null;
 let curveGroup = null;
@@ -317,10 +347,12 @@ function resize() {
   const rect = els.canvas.getBoundingClientRect();
   const w = Math.max(rect.width, 1);
   const h = Math.max(rect.height, 1);
+  const aspect = w / h;
   renderer.setSize(w, h, false);
   renderer.setPixelRatio(window.devicePixelRatio);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
+  perspCamera.aspect = aspect;
+  perspCamera.updateProjectionMatrix();
+  orbit.setAspect(aspect);
   if (els.gizmoOverlay) {
     const gRect = getGizmoViewportRect(w, h);
     els.gizmoOverlay.style.left = `${gRect.x}px`;
@@ -2296,9 +2328,17 @@ els.materialBtn.addEventListener("click", () => {
 });
 
 for (const name of VIEW_NAMES) {
-  els.viewButtons[name].addEventListener("click", () => {
+  const btn = els.viewButtons[name];
+  if (!btn) continue;
+  btn.addEventListener("click", () => {
     orbit.setPreset(name, currentFit(), () => publishState());
     publishState();
+  });
+}
+
+if (els.projectionBtn) {
+  els.projectionBtn.addEventListener("click", () => {
+    setProjection(projectionMode === "orthographic" ? "perspective" : "orthographic");
   });
 }
 
@@ -2533,12 +2573,17 @@ if (searchInput) {
   const raycaster = new THREE.Raycaster();
   let down = null;
   els.canvas.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 || ev.shiftKey) {
+      down = null;
+      return;
+    }
     down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
   });
   els.canvas.addEventListener("pointerup", (ev) => {
     const d = down;
     down = null;
     if (measuring) return;
+    if (ev.button !== 0 || ev.shiftKey) return;
     if (!d || d.id !== ev.pointerId || viewerState.mode !== "assembly" || !assemblyScene.root) return;
     if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
     const rect = els.canvas.getBoundingClientRect();
@@ -2547,6 +2592,9 @@ if (searchInput) {
       -((ev.clientY - rect.top) / rect.height) * 2 + 1,
     );
     raycaster.setFromCamera(ndc, camera);
+    if (camera.isOrthographicCamera) {
+      raycaster.ray.origin.set(ndc.x, ndc.y, -1).unproject(camera);
+    }
     const cut = renderer.clippingPlanes.length ? renderer.clippingPlanes[0] : null;
     const hit = firstVisibleHit(
       raycaster
@@ -2724,7 +2772,7 @@ async function captureAndDownloadSnapshot() {
     typeof renderer.getPixelRatio === "function"
       ? renderer.getPixelRatio()
       : window.devicePixelRatio || 1;
-  const liveAspect = camera.aspect;
+  const liveAspect = liveW / liveH;
   const clearColorInt = resolvedBg.colorInt;
 
   const dims = resolveSnapshotDimensions({
@@ -2739,10 +2787,12 @@ async function captureAndDownloadSnapshot() {
   });
 
   try {
+    const snapAspect = dims.width / dims.height;
     renderer.setPixelRatio(1);
     renderer.setSize(dims.width, dims.height, false);
-    camera.aspect = dims.width / dims.height;
-    camera.updateProjectionMatrix();
+    perspCamera.aspect = snapAspect;
+    perspCamera.updateProjectionMatrix();
+    orbit.setAspect(snapAspect);
     renderer.setClearColor(clearColorInt, fmt.transparent ? 0 : 1);
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, dims.width, dims.height);
@@ -2773,8 +2823,9 @@ async function captureAndDownloadSnapshot() {
     renderer.setClearColor(clearColorInt, 1);
     renderer.setPixelRatio(livePixelRatio);
     renderer.setSize(liveW, liveH, false);
-    camera.aspect = liveAspect;
-    camera.updateProjectionMatrix();
+    perspCamera.aspect = liveAspect;
+    perspCamera.updateProjectionMatrix();
+    orbit.setAspect(liveAspect);
     renderFrame();
     snapshotBusy = false;
     if (snapshotDownload) snapshotDownload.disabled = false;
@@ -2896,6 +2947,9 @@ function measureAt(ev) {
   );
   const ray = new THREE.Raycaster();
   ray.setFromCamera(ndc, camera);
+  if (camera.isOrthographicCamera) {
+    ray.ray.origin.set(ndc.x, ndc.y, -1).unproject(camera);
+  }
   const cut = renderer.clippingPlanes.length ? renderer.clippingPlanes[0] : null;
   const hit = firstVisibleHit(ray.intersectObject(target, true), cut);
   if (!hit) {
@@ -2926,11 +2980,17 @@ if (measureBtn) {
     clearMeasure();
   });
   let down = null;
-  els.canvas.addEventListener("pointerdown", (ev) => { down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId }; });
+  els.canvas.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0 || ev.shiftKey) {
+      down = null;
+      return;
+    }
+    down = { x: ev.clientX, y: ev.clientY, t: performance.now(), id: ev.pointerId };
+  });
   els.canvas.addEventListener("pointerup", (ev) => {
     const d = down;
     down = null;
-    if (!measuring || !d || d.id !== ev.pointerId) return;
+    if (!measuring || ev.button !== 0 || ev.shiftKey || !d || d.id !== ev.pointerId) return;
     if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
     measureAt(ev);
   });
@@ -2994,6 +3054,7 @@ function viewLink({ includeCamera = true, includeCut = true } = {}) {
     shareSource,
     pose: orbit.pose(),
     cut: currentSectionState(),
+    projection: projectionMode,
     includeCamera,
     includeCut,
   });
@@ -3010,6 +3071,7 @@ function refreshShareModalFields() {
     shareSource,
     pose,
     cut,
+    projection: projectionMode,
     includeCamera,
     includeCut,
   });
@@ -3018,6 +3080,7 @@ function refreshShareModalFields() {
     shareSource,
     pose,
     cut,
+    projection: projectionMode,
     includeCamera,
     includeCut,
   });
@@ -3103,6 +3166,12 @@ function applySharedView() {
   if (shareSource && v.length === 9 && v.every(Number.isFinite) && Math.hypot(v[6], v[7], v[8]) > 0) {
     orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
   }
+  const projRaw = hashState.proj || q.get("proj") || "";
+  if (shareSource && (projRaw === "ortho" || projRaw === "orthographic")) {
+    setProjection("orthographic");
+  } else if (shareSource && (projRaw === "persp" || projRaw === "perspective")) {
+    setProjection("perspective");
+  }
   const cutRaw = hashState.cut || q.get("cut") || "";
   const cut = /^([xyz]):(\d{1,4})$/.exec(cutRaw);
   if (shareSource && cut && sectionBtn) {
@@ -3184,7 +3253,7 @@ if (shareCopyEmbed) {
   shareCopyEmbed.addEventListener("click", () => copyFieldText(shareEmbedCode, "Embed snippet copied."));
 }
 
-// Keyboard: F fit, 1-4 views, W wireframe, E edges, S section, M measure, ? the list.
+// Keyboard: F fit, 1-7 views, O projection, W wireframe, E edges, S section, M measure, ? the list.
 const keysBtn = document.getElementById("keys-toggle");
 const keysHelp = document.getElementById("keys-help");
 function toggleKeys() {
@@ -3211,8 +3280,12 @@ document.addEventListener("keydown", (ev) => {
     }
     case "1": click("view-iso"); break;
     case "2": click("view-front"); break;
-    case "3": click("view-top"); break;
-    case "4": click("view-right"); break;
+    case "3": click("view-back"); break;
+    case "4": click("view-top"); break;
+    case "5": click("view-bottom"); break;
+    case "6": click("view-left"); break;
+    case "7": click("view-right"); break;
+    case "o": case "O": click("projection-toggle"); break;
     case "w": case "W": click("wire-toggle"); break;
     case "e": case "E": click("edges-toggle"); break;
     case "a": case "A": click("axes-toggle"); break;
