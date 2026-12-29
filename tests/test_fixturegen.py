@@ -3,7 +3,6 @@ and the repository binary guard (legal posture — manifests only)."""
 
 from __future__ import annotations
 
-import subprocess
 import sys
 from pathlib import Path
 
@@ -19,6 +18,9 @@ from fixtures_gen import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT / "scripts" / "agents"))
+
+import check_catia_binaries  # noqa: E402
 
 
 # --- determinism (AC: same seed, same bytes) ---------------------------
@@ -140,15 +142,6 @@ def test_all_variant_names_covered() -> None:
 
 # --- repository binary guard (AC: legal posture, manifests only) -------
 
-def _tracked_files() -> list[Path]:
-    out = subprocess.run(
-        ["git", "-C", str(REPO_ROOT), "ls-files", "-z"],
-        check=True,
-        capture_output=True,
-    )
-    return [REPO_ROOT / p for p in out.stdout.decode().split("\0") if p]
-
-
 def test_no_real_catia_binaries_staged() -> None:
     """No tracked file may be (or start with) a real CATIA V5 container.
 
@@ -157,19 +150,9 @@ def test_no_real_catia_binaries_staged() -> None:
     staging (a .CATPart file) and wrong-content staging (a renamed
     binary whose first 8 bytes are the V5_CFV2 magic).
     """
-    suspicious_suffixes = {
-        ".catpart",
-        ".catproduct",
-        ".catshape",
-        ".catdrawing",
-        ".cgr",
-        ".model",
-    }
-    for path in _tracked_files():
-        assert path.suffix.lower() not in suspicious_suffixes, f"staged binary: {path}"
-        if path.is_file() and path.stat().st_size >= 8:
-            with open(path, "rb") as fh:
-                assert fh.read(8) != MAGIC, f"staged CATIA bytes: {path}"
+    assert check_catia_binaries.MAGIC == MAGIC
+    findings = check_catia_binaries.check_tracked(REPO_ROOT)
+    assert not findings, "\n".join(f"{f.path}: {f.reason}" for f in findings)
 
 
 def _pytest_entry_point_present() -> None:

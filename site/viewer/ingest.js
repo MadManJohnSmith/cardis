@@ -276,6 +276,10 @@ export async function decompressDeflateRaw(compressedBytes, options = {}) {
  *
  * @param {ArrayBuffer|Uint8Array|File|Blob|{bytes: Uint8Array}} input
  * @param {Object} [options]
+ * @param {Array<Object>} [options.warnings] - Optional array to receive structured warnings
+ * @param {(warning: Object) => void} [options.onWarning] - Optional callback invoked for each warning
+ * @param {(progress: {completed: number, total: number, name: string}) => void} [options.onProgress] - Optional progress callback
+ * @param {string} [options.archiveName] - Optional archive name for warning context
  * @param {number} [options.maxEntries]
  * @param {number} [options.maxEntryBytes]
  * @param {number} [options.maxTotalBytes]
@@ -373,6 +377,11 @@ export async function unpackZip(input, options = {}) {
   const textDecoder = new TextDecoder("utf-8", { fatal: false });
   const extractedFiles = [];
   const seenRanges = [];
+  const localWarnings = [];
+  const onProgress = typeof options.onProgress === "function" ? options.onProgress : null;
+  const onWarning = typeof options.onWarning === "function" ? options.onWarning : null;
+  const warningsOut = Array.isArray(options.warnings) ? options.warnings : null;
+  const archiveName = typeof options.archiveName === "string" && options.archiveName ? options.archiveName : null;
 
   let curOffset = cdOffset;
   for (let i = 0; i < totalEntries; i++) {
@@ -520,6 +529,18 @@ export async function unpackZip(input, options = {}) {
       }
     } else {
       console.warn(`Skipping ZIP entry ${rawFilename}: unsupported compression method ${method}`);
+      const warning = {
+        code: "unsupported-zip-compression",
+        entry: rawFilename,
+        path: normalized,
+        method,
+        archive: archiveName,
+        message: `Unsupported compression method ${method} for ${rawFilename}`,
+      };
+      localWarnings.push(warning);
+      if (warningsOut) warningsOut.push(warning);
+      if (onWarning) onWarning(warning);
+      if (onProgress) onProgress({ completed: i + 1, total: totalEntries, name: rawFilename });
       continue;
     }
 
@@ -558,7 +579,14 @@ export async function unpackZip(input, options = {}) {
       bytes: entryBytes,
       size: uncompressedSize || actualSize,
     });
+    if (onProgress) onProgress({ completed: i + 1, total: totalEntries, name: rawFilename });
   }
+
+  Object.defineProperty(extractedFiles, "warnings", {
+    value: localWarnings,
+    enumerable: false,
+    configurable: true,
+  });
 
   return extractedFiles;
 }
@@ -801,12 +829,14 @@ export function selectRootProduct(products, catalog = null, options = {}) {
  */
 export async function ingestFiles(inputs, options = {}) {
   const catalog = options.catalog || new VirtualFileCatalog();
+  const warnings = [];
+  const onProgress = typeof options.onProgress === "function" ? options.onProgress : null;
   const zipLimits = _resolveZipLimits(options.zipLimits || options);
   const zipBudget = _createZipBudget(zipLimits);
   const rawList = [];
 
   if (!inputs) {
-    return _buildIngestionResult(catalog, options);
+    return _buildIngestionResult(catalog, options, warnings);
   }
 
   // 1. Flatten heterogeneous input sources into candidate descriptor list
@@ -886,7 +916,12 @@ export async function ingestFiles(inputs, options = {}) {
       }
 
       if (zipBuffer) {
-        await _unpackZipIntoCatalog(zipBuffer, catalog, zipBudget, zipLimits, 0);
+        const archiveName = candidateName || candidatePath || "archive.zip";
+        await _unpackZipIntoCatalog(zipBuffer, catalog, zipBudget, zipLimits, 0, {
+          warnings,
+          onProgress,
+          archiveName,
+        });
         continue;
       }
     }
@@ -895,14 +930,26 @@ export async function ingestFiles(inputs, options = {}) {
     catalog.register(item, candidatePath);
   }
 
-  return _buildIngestionResult(catalog, options);
+  return _buildIngestionResult(catalog, options, warnings);
 }
 
-async function _unpackZipIntoCatalog(zipBuffer, catalog, budget, zipLimits, depth) {
+async function _unpackZipIntoCatalog(
+  zipBuffer,
+  catalog,
+  budget,
+  zipLimits,
+  depth,
+  { warnings = null, onProgress = null, archiveName = null } = {}
+) {
   const unpacked = await unpackZip(zipBuffer, {
     ...zipLimits,
     budget,
     depth,
+    warnings,
+    archiveName,
+    onProgress: onProgress
+      ? (p) => onProgress({ phase: "unzip", archive: archiveName, ...p })
+      : undefined,
   });
 
   for (const fileRecord of unpacked) {
@@ -920,7 +967,12 @@ async function _unpackZipIntoCatalog(zipBuffer, catalog, budget, zipLimits, dept
       }
 
       try {
-        await _unpackZipIntoCatalog(fileRecord.bytes, catalog, budget, zipLimits, depth + 1);
+        const nestedArchive = fileRecord.name || fileRecord.path || archiveName;
+        await _unpackZipIntoCatalog(fileRecord.bytes, catalog, budget, zipLimits, depth + 1, {
+          warnings,
+          onProgress,
+          archiveName: nestedArchive,
+        });
         continue;
       } catch (err) {
         if (err instanceof ZipLimitError || err?.isZipLimitError) {
@@ -933,7 +985,7 @@ async function _unpackZipIntoCatalog(zipBuffer, catalog, budget, zipLimits, dept
   }
 }
 
-function _buildIngestionResult(catalog, options = {}) {
+function _buildIngestionResult(catalog, options = {}, warnings = []) {
   const products = catalog.getProducts();
   const parts = catalog.getParts();
   const { rootProduct, candidates } = selectRootProduct(products, catalog, options);
@@ -942,6 +994,7 @@ function _buildIngestionResult(catalog, options = {}) {
     catalog,
     rootProduct,
     candidates,
+    warnings,
     totalFiles: catalog.size,
     partsCount: parts.length,
     productsCount: products.length,
