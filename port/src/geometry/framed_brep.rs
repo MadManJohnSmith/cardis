@@ -39,6 +39,7 @@ const MOST_BEFORE: i64 = 8;
 const BEFORE_MARK: i32 = i32::MIN;
 const AFTER_MARK: i32 = i32::MAX;
 const MAX_WRAPPER_HOPS: usize = 4;
+const MAX_CURVE_LIMIT_HOPS: usize = 16;
 
 fn e5_class(framed_class: u8) -> Option<u16> {
     Some(match framed_class {
@@ -1324,17 +1325,31 @@ fn short_line(tail: &[u8], extent: Option<[f64; 4]>) -> Option<Vec<u8>> {
 }
 
 fn curve_limit(records: &OrderedRecords, place: u32, high: bool) -> Option<f64> {
-    let (cls, payload) = records.get(place)?;
-    if cls == CURVE {
-        let (forms, end) = e5_references(payload)?;
-        if forms.len() == 1 {
-            return curve_limit(records, forms[0], high);
+    let mut current = place;
+    let mut seen = HashSet::new();
+    let (cls, payload) = {
+        let mut resolved = None;
+        for _ in 0..=MAX_CURVE_LIMIT_HOPS {
+            let (cls, payload) = records.get(current)?;
+            if cls == CURVE {
+                let (forms, end) = e5_references(payload)?;
+                if forms.len() == 1 {
+                    if !seen.insert(current) {
+                        return None;
+                    }
+                    current = forms[0];
+                    continue;
+                }
+                if payload.len() < end + 19 {
+                    return None;
+                }
+                return Some(f64_le(payload, end + 3 + if high { 8 } else { 0 }));
+            }
+            resolved = Some((cls, payload));
+            break;
         }
-        if payload.len() < end + 19 {
-            return None;
-        }
-        return Some(f64_le(payload, end + 3 + if high { 8 } else { 0 }));
-    }
+        resolved?
+    };
     let at: isize = match cls {
         0xA0 | 0x96 => -16,
         0x97 => 32,
@@ -1735,4 +1750,91 @@ pub(crate) fn decode(data: &[u8]) -> Option<PlanarBodyMesh> {
             .map(|(id, cls, payload)| (*id, (*cls, payload.as_slice())))
             .collect(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn compact(value: u32) -> Vec<u8> {
+        if value < 0x80 {
+            vec![(0x80 + value) as u8]
+        } else if value < 0x100 {
+            vec![0x08, value as u8]
+        } else if value < 0x10000 {
+            let mut out = vec![0x18];
+            out.extend_from_slice(&(value as u16).to_le_bytes());
+            out
+        } else {
+            let mut out = vec![0x78];
+            out.extend_from_slice(&value.to_le_bytes());
+            out
+        }
+    }
+
+    fn frame_record(token: u8, cls: u8, refs: &[u32], tail: &[u8]) -> Vec<u8> {
+        let mut payload = compact(refs.len() as u32);
+        for &r in refs {
+            payload.extend_from_slice(&compact(r));
+        }
+        payload.extend_from_slice(tail);
+        let mut out = vec![0xB2, 0x03, cls, payload.len() as u8, token];
+        out.extend_from_slice(&payload);
+        out
+    }
+
+    fn terminal_curve_payload(low: f64, high: f64) -> Vec<u8> {
+        let mut payload = named(&[100, 101]);
+        payload.extend_from_slice(&[0u8; 3]);
+        payload.extend_from_slice(&low.to_le_bytes());
+        payload.extend_from_slice(&high.to_le_bytes());
+        payload
+    }
+
+    #[test]
+    fn curve_limit_rejects_self_cycle_and_multi_hop_cycle() {
+        let mut self_cycle = OrderedRecords::new();
+        self_cycle.insert(1, CURVE, named(&[1]));
+        assert_eq!(curve_limit(&self_cycle, 1, false), None);
+        assert_eq!(curve_limit(&self_cycle, 1, true), None);
+
+        let mut two_cycle = OrderedRecords::new();
+        two_cycle.insert(1, CURVE, named(&[2]));
+        two_cycle.insert(2, CURVE, named(&[1]));
+        assert_eq!(curve_limit(&two_cycle, 1, false), None);
+        assert_eq!(curve_limit(&two_cycle, 1, true), None);
+    }
+
+    #[test]
+    fn curve_limit_enforces_hop_bound() {
+        let mut at_limit = OrderedRecords::new();
+        let hops = MAX_CURVE_LIMIT_HOPS as u32;
+        for id in 1..=hops {
+            at_limit.insert(id, CURVE, named(&[id + 1]));
+        }
+        at_limit.insert(hops + 1, CURVE, terminal_curve_payload(-2.5, 7.25));
+        assert_eq!(curve_limit(&at_limit, 1, false), Some(-2.5));
+        assert_eq!(curve_limit(&at_limit, 1, true), Some(7.25));
+
+        let mut over_limit = OrderedRecords::new();
+        for id in 1..=(hops + 1) {
+            over_limit.insert(id, CURVE, named(&[id + 1]));
+        }
+        over_limit.insert(hops + 2, CURVE, terminal_curve_payload(-2.5, 7.25));
+        assert_eq!(curve_limit(&over_limit, 1, false), None);
+        assert_eq!(curve_limit(&over_limit, 1, true), None);
+    }
+
+    #[test]
+    fn framed_self_referencing_curve_fails_closed_without_stack_overflow() {
+        let mut stream = Vec::new();
+        stream.extend_from_slice(&frame_record(1, 0x23, &[1], &[]));
+        stream.extend_from_slice(&frame_record(2, 0x06, &[1, 1], &[0x14]));
+        stream.extend_from_slice(&frame_record(3, 0x60, &[], &[]));
+        stream.extend_from_slice(&frame_record(4, 0x60, &[], &[]));
+
+        let records = read_framed_records(&stream);
+        assert!(records.get(2).is_none());
+        assert!(decode(&stream).is_none());
+    }
 }

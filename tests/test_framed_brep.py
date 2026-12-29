@@ -20,8 +20,12 @@ import struct
 import subprocess
 from pathlib import Path
 
+import pytest
+
+from catpart.brep import framed_solid
 from catpart.fitness.runner import L2_PASS, _score_export
 from catpart.geometry import build_export, e5_planar, early_brep, framed_brep
+from catpart.geometry.errors import ExportError
 from catpart.geometry.export import WARN_FRAMED_BREP_BODY_MESHED
 from catpart.schema import load_schema
 from catpart.schema.validate import validate
@@ -300,3 +304,70 @@ def test_framed_brep_malformed_fails_closed():
         2: (0xD4, framed_brep._named([1])),
     }
     assert framed_brep._resolve_surface(cyclic, 1) is None
+
+
+def test_curve_limit_rejects_cycles_and_excessive_hops():
+    self_cycle = {1: (framed_solid.CURVE, framed_brep._named([1]))}
+    assert framed_solid._limit(self_cycle, 1, False) is None
+    assert framed_solid._limit(self_cycle, 1, True) is None
+
+    two_cycle = {
+        1: (framed_solid.CURVE, framed_brep._named([2])),
+        2: (framed_solid.CURVE, framed_brep._named([1])),
+    }
+    assert framed_solid._limit(two_cycle, 1, False) is None
+    assert framed_solid._limit(two_cycle, 1, True) is None
+
+    terminal = framed_brep._named([100, 101]) + b"\x00\x00\x00" + struct.pack("<2d", -2.5, 7.25)
+    hops = framed_solid._MAX_CURVE_LIMIT_HOPS
+
+    at_limit = {i: (framed_solid.CURVE, framed_brep._named([i + 1])) for i in range(1, hops + 1)}
+    at_limit[hops + 1] = (framed_solid.CURVE, terminal)
+    assert framed_solid._limit(at_limit, 1, False) == -2.5
+    assert framed_solid._limit(at_limit, 1, True) == 7.25
+
+    over_limit = {
+        i: (framed_solid.CURVE, framed_brep._named([i + 1])) for i in range(1, hops + 2)
+    }
+    over_limit[hops + 2] = (framed_solid.CURVE, terminal)
+    assert framed_solid._limit(over_limit, 1, False) is None
+    assert framed_solid._limit(over_limit, 1, True) is None
+
+
+def test_cyclic_framed_curve_fails_closed_in_python_and_rust(tmp_path: Path):
+    def _record(token: int, cls: int, refs: list[int], tail: bytes) -> bytes:
+        payload = _compact(len(refs)) + b"".join(_compact(r) for r in refs) + tail
+        return _frame_record(bytes([token]), cls, payload)
+
+    stream = (
+        _record(1, 0x23, [1], b"")
+        + _record(2, 0x06, [1, 1], b"\x14")
+        + _record(3, 0x60, [], b"")
+        + _record(4, 0x60, [], b"")
+    )
+    raw = fg.build_catpart(
+        header_dword=0x0000_0100,
+        payload=fg.storage_property_block(b"CATPrtCont", b"CATContainer") + stream,
+        pad_before_table=0x100,
+    )
+
+    assert framed_brep.decode(raw) is None
+
+    part = tmp_path / "cyclic_curve.CATPart"
+    part.write_bytes(raw)
+    with pytest.raises(ExportError) as exc_info:
+        build_export(part, tmp_path / "py.ply")
+    assert exc_info.value.error_class
+
+    cli = _fidelity_cli()
+    if cli is not None:
+        proc = subprocess.run(
+            [str(cli), "export", str(part), str(tmp_path / "rs.ply")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 1
+        err = json.loads(proc.stdout or proc.stderr)
+        assert err["error_class"] == exc_info.value.error_class
+
