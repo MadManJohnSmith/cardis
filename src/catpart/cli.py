@@ -399,6 +399,28 @@ def main_export(argv: list[str] | None = None) -> int:
             had_error = True
             continue
         try:
+            file_size = src.stat().st_size
+        except OSError as exc:
+            json.dump(
+                {"path": str(src), "error_class": ERROR_UNREADABLE, "detail": str(exc)},
+                sys.stderr,
+            )
+            sys.stderr.write("\n")
+            had_error = True
+            continue
+        if file_size == 0:
+            json.dump(
+                {
+                    "path": str(src),
+                    "error_class": "missing-geometry-store",
+                    "detail": f"empty file (0 bytes): {src}",
+                },
+                sys.stderr,
+            )
+            sys.stderr.write("\n")
+            had_error = True
+            continue
+        try:
             summary = export_mesh(src, dst, fmt=resolved_fmt)
         except ExportError as exc:
             json.dump(
