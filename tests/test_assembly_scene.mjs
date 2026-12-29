@@ -671,6 +671,14 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   assert.equal(firstVisibleHit(hits).object, back.mesh);
   const cutAway = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.5);
   assert.equal(firstVisibleHit(hits, cutAway), undefined, "the cut side is skipped");
+  // Multi-plane array filtering: hit at (0, 0, 0) passes Z plane (z <= 0.5)
+  // but fails X plane (x >= 1.0), so the combined array rejects it.
+  const passZ = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0.5);
+  const rejectX = new THREE.Plane(new THREE.Vector3(1, 0, 0), -1.0);
+  const passX = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 1.0);
+  assert.equal(firstVisibleHit(hits, [passZ, passX]).object, back.mesh, "hit passing all active planes is kept");
+  assert.equal(firstVisibleHit(hits, [passZ, rejectX]), undefined, "hit behind any active plane is skipped");
+  assert.equal(firstVisibleHit(hits, []).object, back.mesh, "empty clipping plane list keeps visible hit");
   console.log("  ✓ Picking skips hidden and cut-away parts");
 }
 
@@ -904,4 +912,96 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   console.log("  ✓ Ghost Others (non-destructive) and safe setAllVisibility verified");
 }
 
-console.log("\nAll 12/12 Assembly Scene Graph & Placement tests passed successfully!");
+// --- Test 13: Stale worldBoundingSphere Reset on Empty Box & clear() ---------
+
+{
+  console.log("  Testing worldBoundingSphere reset on empty-box recompute and clear()...");
+
+  const assembly = new AssemblyScene(null);
+  assembly.setEdges(false);
+  const solidGeom = buildBufferGeometry([0, 0, 0, 10, 0, 0, 0, 10, 10], [0, 1, 2]);
+  const emptyGeom = buildBufferGeometry([], []);
+  const mockCatalog = {
+    resolvePart(partNumber) {
+      if (partNumber === "SolidPart") {
+        return { async getGeometry() { return { geometry: solidGeom }; } };
+      }
+      if (partNumber === "EmptyPart") {
+        return { async getGeometry() { return { geometry: emptyGeom }; } };
+      }
+      return null;
+    },
+  };
+
+  // 1. Load a valid assembly so worldBoundingSphere has non-zero center & radius
+  await assembly.loadAssembly(
+    {
+      instances: [
+        {
+          instance_name: "Solid.1",
+          part_number: "SolidPart",
+          placement_status: STATUS_PLACED,
+          transform: [100, 0, 0, 1, 0, 0, 0],
+        },
+      ],
+    },
+    mockCatalog,
+    { autoFrame: false }
+  );
+  const validSphere = assembly.computeBoundingSphere("world");
+  assert(validSphere.radius > 0, "Valid assembly has positive worldBoundingSphere radius");
+  assert(validSphere.center.x > 100, "Valid assembly has non-zero worldBoundingSphere center");
+
+  // 2. clear() immediately resets worldBoundingSphere to origin / radius 0
+  assembly.clear();
+  assertVector3Close(assembly.worldBoundingSphere.center, new THREE.Vector3(0, 0, 0), "clear() resets worldBoundingSphere center");
+  assertClose(assembly.worldBoundingSphere.radius, 0, "clear() resets worldBoundingSphere radius to 0");
+
+  // 3. Reload a valid assembly, then load a placed assembly whose geometry is empty
+  //    (placed.length > 0 but catiaBoundingBox.isEmpty() === true); sphere must not stay stale.
+  await assembly.loadAssembly(
+    {
+      instances: [
+        {
+          instance_name: "Solid.1",
+          part_number: "SolidPart",
+          placement_status: STATUS_PLACED,
+          transform: [100, 0, 0, 1, 0, 0, 0],
+        },
+      ],
+    },
+    mockCatalog,
+    { autoFrame: false }
+  );
+  await assembly.loadAssembly(
+    {
+      instances: [
+        {
+          instance_name: "Empty.1",
+          part_number: "EmptyPart",
+          placement_status: STATUS_PLACED,
+          transform: [0, 0, 0, 1, 0, 0, 0],
+        },
+      ],
+    },
+    mockCatalog,
+    { autoFrame: false }
+  );
+
+  assert.equal(assembly.getPlacedInstances().length, 1, "Empty-mesh instance is still placed");
+  assert.equal(assembly.computeBoundingBox("world").isEmpty(), true, "Empty-mesh assembly world box is empty");
+  const emptySphere = assembly.computeBoundingSphere("world");
+  assertVector3Close(emptySphere.center, new THREE.Vector3(0, 0, 0), "Empty-box recompute resets worldBoundingSphere center");
+  assertClose(emptySphere.radius, 0, "Empty-box recompute resets worldBoundingSphere radius to 0");
+
+  // 4. Even without clear(), _recomputeBoundsAndCentroid() resets a non-zero sphere when catiaBoundingBox is empty
+  assembly.worldBoundingSphere.set(new THREE.Vector3(50, 50, 50), 25);
+  const recomputedSphere = assembly.computeBoundingSphere("world");
+  assertVector3Close(recomputedSphere.center, new THREE.Vector3(0, 0, 0), "Recompute without clear() resets center");
+  assertClose(recomputedSphere.radius, 0, "Recompute without clear() resets radius to 0");
+  assembly.dispose();
+
+  console.log("  ✓ Stale worldBoundingSphere reset verified");
+}
+
+console.log("\nAll 13/13 Assembly Scene Graph & Placement tests passed successfully!");

@@ -145,6 +145,40 @@
     });
   }
 
+  // Top-bar disclosure menus (<details> for Research and the mobile drawer):
+  // they open and close natively without JavaScript; this adds Escape, outside
+  // click, and focus-exit dismissal.
+  var navMenus = Array.prototype.slice.call(document.querySelectorAll("nav.top details"));
+  if (navMenus.length) {
+    navMenus.forEach(function (menu) {
+      menu.addEventListener("toggle", function () {
+        if (!menu.open) return;
+        navMenus.forEach(function (other) {
+          if (other !== menu && other.open) other.open = false;
+        });
+      });
+      menu.addEventListener("focusout", function (e) {
+        if (menu.open && e.relatedTarget && !menu.contains(e.relatedTarget)) {
+          menu.open = false;
+        }
+      });
+    });
+    document.addEventListener("click", function (e) {
+      navMenus.forEach(function (menu) {
+        if (menu.open && !menu.contains(e.target)) menu.open = false;
+      });
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape") return;
+      navMenus.forEach(function (menu) {
+        if (!menu.open) return;
+        var summary = menu.querySelector("summary");
+        menu.open = false;
+        if (summary && summary.focus) summary.focus();
+      });
+    });
+  }
+
   // Start downloading the viewer's files when a visitor points at, focuses
   // or touches a link to it, so it opens sooner. The browser keeps them for
   // the next page; nothing runs here. Skipped when the visitor asks to
