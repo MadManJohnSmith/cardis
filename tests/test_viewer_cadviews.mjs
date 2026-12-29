@@ -600,4 +600,91 @@ function newCamera() {
   assert.equal(changes, 9, "onChange stops firing after transition completion");
 }
 
+/* ---- 14. keyboard orbit and zoom: arrows, +/-, Shift fine step, cancel transition ---- */
+
+{
+  const handlers = {};
+  const canvas = {
+    addEventListener: (type, fn) => { handlers[type] = fn; },
+    setPointerCapture() {},
+    releasePointerCapture() {},
+  };
+  const camera = newCamera();
+  const sched = manualScheduler(28);
+  let changes = 0;
+  const orbit = createCadOrbit(camera, canvas, {
+    scheduleFrame: sched.scheduleFrame,
+    frameDelta: sched.frameDelta,
+    onChange: () => { changes += 1; },
+  });
+  orbit.setMode("part");
+  orbit.frame(new THREE.Vector3(0, 0, 0), 10);
+
+  const fire = (key, extra = {}) => {
+    let prevented = false;
+    handlers.keydown({ key, preventDefault: () => { prevented = true; }, ...extra });
+    return prevented;
+  };
+
+  // ArrowLeft / ArrowRight orbit azimuth, Shift uses finer step, fires onChange once.
+  const az0 = orbit.pose().az;
+  const changesBeforeKey = changes;
+  assert.equal(fire("ArrowLeft"), true, "ArrowLeft prevents default");
+  assert.equal(changes, changesBeforeKey + 1, "ArrowLeft fires onChange exactly once");
+  const azLeft = orbit.pose().az;
+  assert.ok(Math.abs(azLeft - az0 - Math.PI / 18) < 1e-9, "ArrowLeft steps azimuth");
+  assert.equal(fire("ArrowRight", { shiftKey: true }), true, "Shift+ArrowRight prevents default");
+  const azFine = orbit.pose().az;
+  assert.ok(Math.abs(azLeft - azFine - Math.PI / 72) < 1e-9, "Shift+ArrowRight uses fine step");
+
+  // ArrowUp / ArrowDown orbit polar angle within [PHI_MIN, PHI_MAX].
+  const pol0 = orbit.pose().pol;
+  assert.equal(fire("ArrowUp"), true, "ArrowUp prevents default");
+  assert.ok(orbit.pose().pol < pol0, "ArrowUp decreases polar angle");
+  for (let i = 0; i < 40; i++) fire("ArrowUp");
+  assert.ok(Math.abs(orbit.pose().pol - 0.01) < 1e-9, "ArrowUp clamps at PHI_MIN");
+  for (let i = 0; i < 60; i++) fire("ArrowDown");
+  assert.ok(Math.abs(orbit.pose().pol - (Math.PI - 0.01)) < 1e-9, "ArrowDown clamps at PHI_MAX");
+
+  // +, =, - dolly radius within [0.01, 1e7], Shift uses finer step.
+  orbit.frame(new THREE.Vector3(0, 0, 0), 10);
+  const r0 = orbit.pose().radius;
+  assert.equal(fire("="), true, "= prevents default");
+  const rIn = orbit.pose().radius;
+  assert.ok(rIn < r0, "= zooms in");
+  assert.equal(fire("+"), true, "+ prevents default");
+  assert.ok(orbit.pose().radius < rIn, "+ zooms in further");
+  const rBeforeOut = orbit.pose().radius;
+  assert.equal(fire("-"), true, "- prevents default");
+  const rOut = orbit.pose().radius;
+  assert.ok(rOut > rBeforeOut, "- zooms out");
+  assert.equal(fire("-", { shiftKey: true }), true, "Shift+- prevents default");
+  const rOutFine = orbit.pose().radius;
+  assert.ok(rOutFine > rOut && (rOutFine / rOut) < (rOut / rBeforeOut), "Shift+- zooms out by finer step");
+
+  // Clamp at lower and upper radius bounds.
+  orbit.setPose({ az: 0.5, pol: 1.0, radius: 0.01, target: [0, 0, 0], up: [0, 0, 1] });
+  fire("+");
+  assert.equal(orbit.pose().radius, 0.01, "zoom in clamps at 0.01");
+  orbit.setPose({ az: 0.5, pol: 1.0, radius: 1e7, target: [0, 0, 0], up: [0, 0, 1] });
+  fire("-");
+  assert.equal(orbit.pose().radius, 1e7, "zoom out clamps at 1e7");
+
+  // Ignore Ctrl / Meta / Alt combos and unrelated keys.
+  const poseBeforeIgnored = orbit.pose();
+  assert.equal(fire("ArrowLeft", { ctrlKey: true }), false, "Ctrl+ArrowLeft ignored");
+  assert.equal(fire("ArrowRight", { metaKey: true }), false, "Meta+ArrowRight ignored");
+  assert.equal(fire("+", { altKey: true }), false, "Alt++ ignored");
+  assert.equal(fire("w"), false, "non-navigation key ignored");
+  assert.deepEqual(orbit.pose(), poseBeforeIgnored, "ignored keys do not change pose");
+
+  // Mid-flight preset transition is cancelled by keyboard camera input.
+  orbit.frame(new THREE.Vector3(0, 0, 0), 10);
+  orbit.setPreset("front", { center: new THREE.Vector3(0, 0, 0), radius: 10 });
+  assert.equal(orbit.readout().transitioning, true, "preset transition active");
+  sched.pump(3);
+  assert.equal(fire("ArrowLeft"), true, "ArrowLeft cancels active transition");
+  assert.equal(orbit.readout().transitioning, false, "transition cancelled on keyboard orbit");
+}
+
 console.log("test_viewer_cadviews: all checks passed");

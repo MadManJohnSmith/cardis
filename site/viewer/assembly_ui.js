@@ -84,6 +84,66 @@ export const BADGE_CONFIG = {
   },
 };
 
+export const DEFAULT_FLAT_PREVIEW_NOTE =
+  "Repeated CATProduct occurrences and placement transforms are not reconstructed in this preview.";
+
+/**
+ * Returns true when an assembly document represents a flat world-space mesh preview
+ * rather than a decoded CATProduct placement hierarchy.
+ *
+ * @param {Object|null|undefined} doc
+ * @returns {boolean}
+ */
+export function isFlatPreviewDocument(doc) {
+  if (!doc || typeof doc !== "object") return false;
+  return (
+    doc.flat_preview === true ||
+    doc.schema === "catpart-viewer-flat-assembly-v1" ||
+    doc.coordinate_frame === "mesh-assembly-world"
+  );
+}
+
+/**
+ * Normalizes a flat assembly manifest (e.g. assets/s42/assembly.json) into a document
+ * shape consumed by AssemblyUI.setAssembly without implying certified CATProduct
+ * placement transforms.
+ *
+ * @param {Object|null|undefined} manifest
+ * @returns {Object|null}
+ */
+export function normalizeFlatAssemblyDocument(manifest) {
+  if (!manifest || !Array.isArray(manifest.instances)) return null;
+  const title =
+    (typeof manifest.title === "string" && manifest.title.trim()) ||
+    (typeof manifest.product_name === "string" && manifest.product_name.trim()) ||
+    (typeof manifest.source_product === "string" && manifest.source_product.trim()) ||
+    "Flat assembly preview";
+  const previewNote =
+    typeof manifest.preview_note === "string" && manifest.preview_note.trim()
+      ? manifest.preview_note.trim()
+      : DEFAULT_FLAT_PREVIEW_NOTE;
+
+  return {
+    product_name: title,
+    title,
+    schema: manifest.schema || "catpart-viewer-flat-assembly-v1",
+    coordinate_frame: manifest.coordinate_frame || "mesh-assembly-world",
+    source_product: manifest.source_product || null,
+    preview_note: previewNote,
+    flat_preview: true,
+    instances: manifest.instances.map((inst) => ({
+      instance_name: String(inst.instance_name),
+      part_number: String(inst.part_number || inst.instance_name),
+      placement_status: inst.placement_status || STATUS_IDENTITY,
+      transform: Array.isArray(inst.transform) ? [...inst.transform] : null,
+      vertex_count: Number.isFinite(inst.vertex_count) ? inst.vertex_count : null,
+      triangle_count: Number.isFinite(inst.triangle_count) ? inst.triangle_count : null,
+      flat_preview: true,
+      preview_note: previewNote,
+    })),
+  };
+}
+
 // --- 2. SVG Icon Templates ---------------------------------------------------
 
 export const SVG_ICONS = {
@@ -447,24 +507,25 @@ export function renderTransformTableHtml(transform, status, options = {}) {
         <p>No separate position was stored for this part, so it is placed at the assembly origin (0, 0, 0).</p>
       </div>
       <table class="transform-table" aria-label="Identity coordinates table">
+        <caption class="sr">Identity coordinates</caption>
         <thead>
           <tr>
-            <th colspan="2">Translation (mm)</th>
-            <th colspan="2">Rotation (deg)</th>
+            <th colspan="2" scope="colgroup">Translation (mm)</th>
+            <th colspan="2" scope="colgroup">Rotation (deg)</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td>X</td><td><code>0.0000 mm</code></td>
-            <td>X</td><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
+            <th scope="row">X</th><td><code>0.0000 mm</code></td>
+            <th scope="row">X</th><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
           </tr>
           <tr>
-            <td>Y</td><td><code>0.0000 mm</code></td>
-            <td>Y</td><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
+            <th scope="row">Y</th><td><code>0.0000 mm</code></td>
+            <th scope="row">Y</th><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
           </tr>
           <tr>
-            <td>Z</td><td><code>0.0000 mm</code></td>
-            <td>Z</td><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
+            <th scope="row">Z</th><td><code>0.0000 mm</code></td>
+            <th scope="row">Z</th><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
           </tr>
         </tbody>
       </table>
@@ -483,24 +544,25 @@ export function renderTransformTableHtml(transform, status, options = {}) {
 
   return `
     <table class="transform-table" aria-label="Spatial coordinates table">
+      <caption class="sr">Spatial coordinates</caption>
       <thead>
         <tr>
-          <th colspan="2">Translation (mm)</th>
-          <th colspan="2">Rotation (deg)</th>
+          <th colspan="2" scope="colgroup">Translation (mm)</th>
+          <th colspan="2" scope="colgroup">Rotation (deg)</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td>X</td><td><code>${formatCoordinate(tx)} mm</code></td>
-          <td>X</td><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
+          <th scope="row">X</th><td><code>${formatCoordinate(tx)} mm</code></td>
+          <th scope="row">X</th><td><code>${formatCoordinate(euler.x, 1)}°</code></td>
         </tr>
         <tr>
-          <td>Y</td><td><code>${formatCoordinate(ty)} mm</code></td>
-          <td>Y</td><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
+          <th scope="row">Y</th><td><code>${formatCoordinate(ty)} mm</code></td>
+          <th scope="row">Y</th><td><code>${formatCoordinate(euler.y, 1)}°</code></td>
         </tr>
         <tr>
-          <td>Z</td><td><code>${formatCoordinate(tz)} mm</code></td>
-          <td>Z</td><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
+          <th scope="row">Z</th><td><code>${formatCoordinate(tz)} mm</code></td>
+          <th scope="row">Z</th><td><code>${formatCoordinate(euler.z, 1)}°</code></td>
         </tr>
       </tbody>
     </table>
@@ -515,6 +577,14 @@ export function renderTransformTableHtml(transform, status, options = {}) {
  */
 export function renderSummaryBarHtml(counts = {}) {
   const total = Number(counts.total || 0);
+  if (counts.flatPreview) {
+    return `
+    <div class="summary-chip summary-flat-preview" title="Flat mesh preview (world-space geometry)">
+      <span class="chip-val">${total}</span>
+      <span class="chip-label">part${total === 1 ? "" : "s"} · Flat mesh preview</span>
+    </div>
+  `;
+  }
   const placed = Number(counts.placed || 0);
   const identity = Number(counts.identity || 0);
   const unresolved = Number(counts.unresolved || 0);
@@ -586,6 +656,22 @@ export function renderRootRowHtml(rootInfo = {}, counts = {}) {
   const name = rootInfo.name || "Assembly Root";
   const ver = rootInfo.detectedVersion ? ` (${escapeHtml(rootInfo.detectedVersion)})` : "";
   const total = Number(counts.total || 0);
+  const flatPreview = Boolean(rootInfo.flatPreview || counts.flatPreview);
+  if (flatPreview) {
+    return `
+    <div class="tree-root-row" data-root-name="${escapeHtml(name)}">
+      <div class="root-info">
+        <div class="root-title">
+          <span class="root-icon">${SVG_ICONS.assembly}</span>
+          <strong class="root-name">${escapeHtml(name)}</strong>
+        </div>
+        <div class="root-counts dim">
+          <span>${total} part${total === 1 ? "" : "s"} · Flat mesh preview</span>
+        </div>
+      </div>
+    </div>
+  `;
+  }
   const placed = Number(counts.placed || 0);
   const identity = Number(counts.identity || 0);
   const unresolved = Number(counts.unresolved || 0);
@@ -647,6 +733,11 @@ export function renderTreeNodeHtml(instance, options = {}) {
   const browseHtml = isUnresolved
     ? `<button class="inst-browse-btn" type="button" data-instance-id="${escapeHtml(name)}" data-part-number="${escapeHtml(pn)}" aria-label="Browse for missing part ${escapeHtml(pn || name)}" title="Browse for missing .CATPart file">Browse</button>`
     : "";
+  const flatPreview = Boolean(options.flatPreview || instance.flat_preview);
+  const showPartNumber = !flatPreview || (pn && pn !== name);
+  const badgeHtml = flatPreview && !isUnresolved
+    ? `<span class="status-badge badge-mesh pill" title="Flat world-space mesh preview" data-status="mesh">Mesh</span>`
+    : renderBadgeHtml(normStatus);
   const currentAttr = isSelected ? ' aria-current="true"' : "";
   const statusDescId = getStatusDescriptionId(normStatus);
 
@@ -661,9 +752,9 @@ export function renderTreeNodeHtml(instance, options = {}) {
         </button>
         <button class="node-select-btn" type="button"${currentAttr} aria-describedby="${statusDescId}" data-instance-id="${escapeHtml(name)}">
           <span class="inst-name">${escapeHtml(name)}</span>
-          <span class="part-number dim">(${escapeHtml(pn)})</span>
+          ${showPartNumber ? `<span class="part-number dim">(${escapeHtml(pn)})</span>` : ""}
         </button>
-        ${renderBadgeHtml(normStatus)}
+        ${badgeHtml}
         ${browseHtml}
       </div>
     </li>
@@ -743,6 +834,43 @@ export function renderInspectorHtml(instance, options = {}) {
   const name = instance.instance_name || "Unknown Instance";
   const pn = instance.part_number || "—";
   const normStatus = normalizeStatus(instance.placement_status);
+  const flatPreview = Boolean(options.flatPreview || instance.flat_preview);
+
+  if (flatPreview) {
+    const hasCounts =
+      Number.isFinite(instance.vertex_count) && Number.isFinite(instance.triangle_count);
+    const geomText = hasCounts
+      ? `${Number(instance.vertex_count).toLocaleString("en-US")} vertices · ${Number(instance.triangle_count).toLocaleString("en-US")} triangles`
+      : null;
+    const note = instance.preview_note || options.previewNote || DEFAULT_FLAT_PREVIEW_NOTE;
+    return `
+    <div class="inspector-content" data-instance-id="${escapeHtml(name)}">
+      <div class="inspector-header">
+        <h3 class="inspector-title">${escapeHtml(name)}</h3>
+        <span class="status-badge badge-mesh pill" title="Flat world-space mesh preview" data-status="mesh">Mesh</span>
+      </div>
+      <div class="inspector-kv">
+        <div class="kv-row">
+          <span class="kv-key">Part Number</span>
+          <span class="kv-val"><code>${escapeHtml(pn)}</code></span>
+        </div>
+        <div class="kv-row">
+          <span class="kv-key">Mode</span>
+          <span class="kv-val">Flat mesh preview (world-space geometry)</span>
+        </div>
+        ${geomText ? `
+        <div class="kv-row">
+          <span class="kv-key">Geometry</span>
+          <span class="kv-val"><code>${escapeHtml(geomText)}</code></span>
+        </div>` : ""}
+      </div>
+      <div class="inspector-notice flat-preview-notice">
+        <p>${escapeHtml(note)}</p>
+      </div>
+    </div>
+  `;
+  }
+
   const statusLabel = (BADGE_CONFIG[normStatus] || BADGE_CONFIG[STATUS_PLACED]).label;
   const rule = instance.pairing_rule || "triple";
   const tag = instance.object_tag !== undefined && instance.object_tag !== null
@@ -1325,14 +1453,20 @@ export function createRootRowElement(rootInfo = {}, counts = {}, doc = null) {
   const countsEl = d.createElement("div");
   countsEl.className = "root-counts dim";
 
-  const totalSpan = d.createElement("span");
-  totalSpan.textContent = `${total} instance${total === 1 ? "" : "s"} `;
-  countsEl.appendChild(totalSpan);
+  if (rootInfo.flatPreview || counts.flatPreview) {
+    const summarySpan = d.createElement("span");
+    summarySpan.textContent = `${total} part${total === 1 ? "" : "s"} · Flat mesh preview`;
+    countsEl.appendChild(summarySpan);
+  } else {
+    const totalSpan = d.createElement("span");
+    totalSpan.textContent = `${total} instance${total === 1 ? "" : "s"} `;
+    countsEl.appendChild(totalSpan);
 
-  const breakdownSpan = d.createElement("span");
-  breakdownSpan.className = "count-breakdown";
-  breakdownSpan.textContent = `(${placed} placed, ${identity} identity, ${unresolved} unresolved, ${undecodable} undecodable)`;
-  countsEl.appendChild(breakdownSpan);
+    const breakdownSpan = d.createElement("span");
+    breakdownSpan.className = "count-breakdown";
+    breakdownSpan.textContent = `(${placed} placed, ${identity} identity, ${unresolved} unresolved, ${undecodable} undecodable)`;
+    countsEl.appendChild(breakdownSpan);
+  }
 
   info.appendChild(countsEl);
   rootRow.appendChild(info);
@@ -1417,16 +1551,28 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   nameSpan.textContent = name;
   selBtn.appendChild(nameSpan);
 
-  const pnSpan = d.createElement("span");
-  pnSpan.className = "part-number dim";
-  pnSpan.textContent = `(${pn})`;
-  selBtn.appendChild(pnSpan);
+  const flatPreview = Boolean(options.flatPreview || instance.flat_preview);
+  if (!flatPreview || (pn && pn !== name)) {
+    const pnSpan = d.createElement("span");
+    pnSpan.className = "part-number dim";
+    pnSpan.textContent = `(${pn})`;
+    selBtn.appendChild(pnSpan);
+  }
 
   row.appendChild(selBtn);
 
   // Status Badge element
-  const badgeEl = createBadgeElement(normStatus, { ...options, includeDescription: true }, d);
-  row.appendChild(badgeEl);
+  if (flatPreview && !isUnresolved) {
+    const meshBadge = d.createElement("span");
+    meshBadge.className = "status-badge badge-mesh pill";
+    meshBadge.title = "Flat world-space mesh preview";
+    meshBadge.setAttribute("data-status", "mesh");
+    meshBadge.textContent = "Mesh";
+    row.appendChild(meshBadge);
+  } else {
+    const badgeEl = createBadgeElement(normStatus, { ...options, includeDescription: true }, d);
+    row.appendChild(badgeEl);
+  }
 
   // Inline Browse recovery button for unresolved instances
   if (isUnresolved) {
@@ -1510,16 +1656,23 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
   table.className = "transform-table";
   table.setAttribute("aria-label", isIdentity ? "Identity coordinates table" : "Spatial coordinates table");
 
+  const caption = d.createElement("caption");
+  caption.className = "sr";
+  caption.textContent = isIdentity ? "Identity coordinates" : "Spatial coordinates";
+  table.appendChild(caption);
+
   const thead = d.createElement("thead");
   const hrow = d.createElement("tr");
 
   const th1 = d.createElement("th");
   th1.setAttribute("colspan", "2");
+  th1.setAttribute("scope", "colgroup");
   th1.textContent = "Translation (mm)";
   hrow.appendChild(th1);
 
   const th2 = d.createElement("th");
   th2.setAttribute("colspan", "2");
+  th2.setAttribute("scope", "colgroup");
   th2.textContent = "Rotation (deg)";
   hrow.appendChild(th2);
 
@@ -1539,7 +1692,8 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
   function addRow(axis, tVal, rotDeg) {
     const tr = d.createElement("tr");
 
-    const td1 = d.createElement("td");
+    const td1 = d.createElement("th");
+    td1.setAttribute("scope", "row");
     td1.textContent = axis;
     tr.appendChild(td1);
 
@@ -1549,7 +1703,8 @@ export function createTransformTableElement(transform, doc = null, isIdentity = 
     td2.appendChild(c1);
     tr.appendChild(td2);
 
-    const td3 = d.createElement("td");
+    const td3 = d.createElement("th");
+    td3.setAttribute("scope", "row");
     td3.textContent = axis;
     tr.appendChild(td3);
 
@@ -1597,6 +1752,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   const name = instance.instance_name || "Unknown Instance";
   const pn = instance.part_number || "—";
   const normStatus = normalizeStatus(instance.placement_status);
+  const flatPreview = Boolean(options.flatPreview || instance.flat_preview);
   const statusLabel = (BADGE_CONFIG[normStatus] || BADGE_CONFIG[STATUS_PLACED]).label;
   const rule = instance.pairing_rule || "triple";
   const tag = instance.object_tag !== undefined && instance.object_tag !== null
@@ -1615,7 +1771,16 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   title.className = "inspector-title";
   title.textContent = name;
   header.appendChild(title);
-  header.appendChild(createBadgeElement(normStatus, { includeDescription: true }, d));
+  if (flatPreview) {
+    const meshBadge = d.createElement("span");
+    meshBadge.className = "status-badge badge-mesh pill";
+    meshBadge.title = "Flat world-space mesh preview";
+    meshBadge.setAttribute("data-status", "mesh");
+    meshBadge.textContent = "Mesh";
+    header.appendChild(meshBadge);
+  } else {
+    header.appendChild(createBadgeElement(normStatus, { includeDescription: true }, d));
+  }
   content.appendChild(header);
 
   // Key-value grid (plain CAD summary)
@@ -1640,6 +1805,27 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     row.appendChild(keyEl);
     row.appendChild(valEl);
     parent.appendChild(row);
+  }
+
+  if (flatPreview) {
+    appendKvRow(kv, "Part Number", pn, true);
+    appendKvRow(kv, "Mode", "Flat mesh preview (world-space geometry)", false);
+    if (Number.isFinite(instance.vertex_count) && Number.isFinite(instance.triangle_count)) {
+      const vStr = Number(instance.vertex_count).toLocaleString("en-US");
+      const tStr = Number(instance.triangle_count).toLocaleString("en-US");
+      appendKvRow(kv, "Geometry", `${vStr} vertices · ${tStr} triangles`, true);
+    }
+    content.appendChild(kv);
+
+    const notice = d.createElement("div");
+    notice.className = "inspector-notice flat-preview-notice";
+    const p = d.createElement("p");
+    p.textContent = instance.preview_note || options.previewNote || DEFAULT_FLAT_PREVIEW_NOTE;
+    notice.appendChild(p);
+    content.appendChild(notice);
+
+    container.appendChild(content);
+    return container;
   }
 
   appendKvRow(kv, "Part Number", pn, true);
@@ -1816,6 +2002,22 @@ export function createSummaryBarElement(counts = {}, doc = null) {
   bar.className = "assembly-summary-bar";
 
   const total = Number(counts.total || 0);
+  if (counts.flatPreview) {
+    const chip = d.createElement("div");
+    chip.className = "summary-chip summary-flat-preview";
+    chip.title = "Flat mesh preview (world-space geometry)";
+    const v = d.createElement("span");
+    v.className = "chip-val";
+    v.textContent = String(total);
+    const l = d.createElement("span");
+    l.className = "chip-label";
+    l.textContent = `part${total === 1 ? "" : "s"} · Flat mesh preview`;
+    chip.appendChild(v);
+    chip.appendChild(l);
+    bar.appendChild(chip);
+    return bar;
+  }
+
   const placed = Number(counts.placed || 0);
   const identity = Number(counts.identity || 0);
   const unresolved = Number(counts.unresolved || 0);
@@ -1941,6 +2143,9 @@ export class AssemblyUI {
     /** @type {Object|null} Active ProductStructureDocument */
     this.currentDocument = null;
 
+    /** @type {boolean} Whether the active document is a flat mesh preview */
+    this.isFlatPreview = false;
+
     /** @type {Map<string, Object>} instanceName -> ProductInstanceRecord */
     this.instanceMap = new Map();
 
@@ -2019,6 +2224,7 @@ export class AssemblyUI {
     }
 
     this.currentDocument = productDoc;
+    this.isFlatPreview = Boolean(options.flatPreview) || isFlatPreviewDocument(productDoc);
     if (catalog) this.catalog = catalog;
 
     this.instanceMap.clear();
@@ -2072,6 +2278,7 @@ export class AssemblyUI {
       identity: identityCount,
       unresolved: unresolvedCount,
       undecodable: undecodableCount,
+      flatPreview: this.isFlatPreview,
     };
 
     // 1. Render Summary Bar
@@ -2082,13 +2289,29 @@ export class AssemblyUI {
 
     // 2. Render Tree View
     const rootInfo = {
-      name: productDoc.product_name || "Assembly Root",
+      name: productDoc.product_name || productDoc.title || "Assembly Root",
       detectedVersion: productDoc.detected_version || null,
+      flatPreview: this.isFlatPreview,
     };
     this.renderTree(Array.from(this.instanceMap.values()), rootInfo, counts);
 
     // 3. Setup Toolbar Controls (Exploded View slider) & Bulk Action Bar
-    this.setupToolbar();
+    // Flat world-space mesh previews have baked identity transforms: hide the
+    // Explode toolbar rather than showing an empty or non-functional slider.
+    if (this.isFlatPreview) {
+      this.explodedScale = 0.0;
+      if (this.toolbarContainer) {
+        this.toolbarContainer.replaceChildren();
+        this.toolbarContainer.hidden = true;
+      }
+      this.sliderInputEl = null;
+      this.sliderValEl = null;
+    } else {
+      if (this.toolbarContainer) {
+        this.toolbarContainer.hidden = false;
+      }
+      this.setupToolbar();
+    }
     this.setupActionBar();
     this._updateActionBarState();
 
@@ -2216,6 +2439,8 @@ export class AssemblyUI {
     ul.setAttribute("aria-labelledby", this.options.listLabelledBy || "assembly-panel-heading");
     this.treeListEl = ul;
 
+    const flatPreview = Boolean(rootInfo.flatPreview || counts.flatPreview || this.isFlatPreview);
+
     for (const inst of instances) {
       const name = inst.instance_name;
       const isVis = this.visibilityMap.get(name) !== false;
@@ -2226,6 +2451,7 @@ export class AssemblyUI {
         visible: isVis,
         isolated: isIso,
         selected: isSel,
+        flatPreview,
       }, this.doc);
 
       this.rowCache.set(name, { row: li, visBtn, isoBtn, selBtn });
@@ -2437,6 +2663,16 @@ export class AssemblyUI {
     if (!this.inspectorContainer) return;
     if (!record) {
       this.inspectorContainer.replaceChildren(createInspectorElement(null, {}, this.doc));
+      return;
+    }
+
+    if (this.isFlatPreview) {
+      const opts = {
+        flatPreview: true,
+        previewNote:
+          (this.currentDocument && this.currentDocument.preview_note) || DEFAULT_FLAT_PREVIEW_NOTE,
+      };
+      this.inspectorContainer.replaceChildren(createInspectorElement(record, opts, this.doc));
       return;
     }
 
@@ -3145,6 +3381,7 @@ export class AssemblyUI {
    */
   clear() {
     this.currentDocument = null;
+    this.isFlatPreview = false;
     this.instanceMap.clear();
     this.visibilityMap.clear();
     this.rowCache.clear();
