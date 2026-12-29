@@ -272,4 +272,3 @@ def test_rewrite_preserves_structure_key_in_json_stderr(tmp_path: Path, capsys) 
     err_json = json.loads(captured.err)
     assert set(err_json) == {"error_class", "structure", "detail"}
     assert err_json["error_class"] == ERROR_NOT_CATIA
-

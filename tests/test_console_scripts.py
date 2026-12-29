@@ -147,4 +147,3 @@ def test_cardis_console_scripts_version_and_prefix(tmp_path: Path) -> None:
     )
     assert proc.returncode == 1
     assert proc.stderr.startswith("cardis-diff: error:")
-

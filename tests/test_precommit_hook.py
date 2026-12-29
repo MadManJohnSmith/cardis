@@ -229,5 +229,3 @@ def test_rustfmt_blocks_on_nonzero_exit(repo: Repo, tmp_path_factory: pytest.Tem
     assert "[rustfmt]" in done.stderr
     assert "port/src/broken.rs" in done.stderr
     assert "error: expected item" in done.stderr
-
-
