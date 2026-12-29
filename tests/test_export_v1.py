@@ -352,3 +352,97 @@ def test_geometry_variants_classify_clean_through_fitness(
         classification, error, output = _classify_file(path)
         assert classification == "clean", (variant, error)
         assert output is not None and output["kind"] == "part"
+
+
+def test_summary_and_warning_helpers_preserve_key_order_and_wording() -> None:
+    from types import SimpleNamespace
+
+    from catpart.geometry import export as exp
+    from catpart.geometry import mesh
+
+    triangles = [(0, 1, 2)]
+    stats = mesh.mesh_stats(triangles)
+    warnings: list[dict] = []
+    grid_scan = SimpleNamespace(
+        has_candidates=True,
+        shaped=2,
+        refused=2,
+        relaxed=1,
+        refusals=(("fold", 2),),
+    )
+    exp._append_grid_refused_warning(warnings, grid_scan, carriers_fallback=False)
+    exp._append_grid_refused_warning(warnings, grid_scan, carriers_fallback=True)
+    exp._append_open_shell_warning(warnings, stats.boundary_edges, "open sheet reason")
+    exp._append_open_shell_warning(
+        warnings,
+        stats.boundary_edges,
+        "(record-set suffix)",
+        prefix="record set 1: ",
+        separator=" ",
+    )
+    exp._append_unused_vertices_warning(warnings, [], 5, "pool vertices")
+    exp._append_unused_vertices_warning(warnings, triangles, 5, "pool vertices")
+    exp._append_unused_vertices_warning(
+        warnings, triangles, 5, "local points", prefix="record set 1: "
+    )
+
+    assert warnings == [
+        {
+            "class": exp.WARN_GRID_REFUSED,
+            "detail": (
+                "2 grid candidate(s) refused (fold=2); their bytes were not emitted; "
+                "1 of them recovered by the station-collapse/zero-area-skip relaxation (#59)"
+            ),
+        },
+        {
+            "class": exp.WARN_GRID_REFUSED,
+            "detail": (
+                "2 of 2 structured grid candidate(s) refused (fold=2); no triangle was "
+                "emitted and their points are displayed as carriers "
+                "(docs/evidence/2026-11-19-no-surface-fallback.md)"
+            ),
+        },
+        {
+            "class": exp.WARN_OPEN_SHELL,
+            "detail": "3 boundary edges: open sheet reason",
+        },
+        {
+            "class": exp.WARN_OPEN_SHELL,
+            "detail": "record set 1: 3 boundary edges (record-set suffix)",
+        },
+        {
+            "class": exp.WARN_UNUSED_VERTICES,
+            "detail": "2 of 5 pool vertices are not referenced by any exported triangle",
+        },
+        {
+            "class": exp.WARN_UNUSED_VERTICES,
+            "detail": "record set 1: 2 of 5 local points are not referenced by any exported triangle",
+        },
+    ]
+
+    summary = exp._build_summary(
+        vertex_count=5,
+        triangle_count=1,
+        bounding_box=([0.0, 0.0, 0.0], [1.0, 1.0, 0.0]),
+        warnings=warnings,
+        mesh_stats=stats,
+        composite={"stage": "identity"},
+        store_recovery=None,
+    )
+    assert list(summary.keys()) == [
+        "schema_version",
+        "vertex_count",
+        "triangle_count",
+        "bounding_box",
+        "warnings",
+        "store_ordinal",
+        "origin_kind",
+        "pool_group_count",
+        "facet_candidate_count",
+        "facet_record_count",
+        "degenerate_triangle_count",
+        "mesh",
+        "composite",
+    ]
+    assert summary["mesh"] == exp._mesh_block(stats)
+
