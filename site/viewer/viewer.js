@@ -1062,6 +1062,7 @@ function onFeatureRowClick(button) {
   const count = Number(button.dataset.count);
   const offset = Number(button.dataset.offset);
   viewerState.featureSelection = { type, count, firstOffset: offset };
+  const hexOffset = `0x${offset.toString(16).toUpperCase()}`;
   if (els.featureDetail) {
     els.featureDetail.hidden = false;
     els.featureDetail.innerHTML = `
@@ -1069,10 +1070,17 @@ function onFeatureRowClick(button) {
       <details class="tech-details">
         <summary>Technical details</summary>
         <div class="tech-details-body">
-          <div class="kv"><span>first offset</span><code>byte ${offset} (0x${offset.toString(16).toUpperCase()})</code></div>
+          <div class="kv"><span>first offset</span><code>byte ${offset} (${hexOffset})</code></div>
         </div>
       </details>
     `;
+  }
+  if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+    const isEs = document.documentElement.lang === "es";
+    const summary = isEs
+      ? `${type}: ${count} registro(s) de operación en esta pieza — primero en el byte ${offset} (${hexOffset}).`
+      : `${type}: ${count} feature record(s) in this part — first at byte ${offset} (${hexOffset}).`;
+    window.CARDIS.announceStatus(summary);
   }
 }
 

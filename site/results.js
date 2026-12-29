@@ -45,6 +45,9 @@
         toc.innerHTML = Array.from(body.querySelectorAll("h2")).map((h) =>
           '<a href="#' + h.id + '">' + h.textContent.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])) + "</a>").join("");
         if (location.hash) { const t = document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView(); }
+        if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+          window.CARDIS.announceStatus(es ? "Resultados técnicos completos cargados." : "Full technical results loaded.");
+        }
       })
       .catch((e) => {
         if ((e && e.name === "AbortError") || seq !== requestSeq) return;
@@ -61,6 +64,14 @@
             '<button type="button" class="retry-btn" data-retry="results">Retry</button>' +
             '<a href="https://github.com/MadManJohnSmith/cardis/blob/main/docs/results.md">Read them on GitHub.</a>' +
             "</div>";
+        if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+          window.CARDIS.announceStatus(
+            es
+              ? "No se pudieron cargar los resultados completos (" + msg + ")."
+              : "Could not load the full results (" + msg + ").",
+            { assertive: true }
+          );
+        }
       });
   }
 

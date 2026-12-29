@@ -59,7 +59,7 @@
         <nav class="toc" aria-label="Documents" id="toc"></nav>
       </details>
     </aside>
-    <article class="doc-pane md" aria-live="polite">
+    <article class="doc-pane md">
       <p class="src" id="src"></p>
       <div id="doc-body"><p class="status">Loading…</p></div>
     </article>
@@ -154,6 +154,12 @@
     }
   }
 
+  function announce(msg, opts) {
+    if (window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+      window.CARDIS.announceStatus(msg, opts);
+    }
+  }
+
   // "#format/geometry~some-heading" opens a document at one of its headings.
   function show(route, opts = {}) {
     const targetRoute = route || DOCS[0][0];
@@ -183,6 +189,7 @@
         body.innerHTML = window.MD.renderMarkdown(text, { path: repoPath, route: window.MD.siteRoute });
         document.title = d[1] + " — CARDIS";
         scrollToArticle(anchor, opts.scroll !== false);
+        announce("Loaded " + d[1]);
       })
       .catch(e => {
         if ((e && e.name === "AbortError") || seq !== requestSeq) return;
@@ -193,6 +200,7 @@
           '<button type="button" class="retry-btn" data-retry="doc">Retry</button>' +
           '<a href="' + REPO + repoPath + '">Read it on GitHub.</a>' +
           "</div>";
+        announce("Could not load " + repoPath + " (" + msg + ")", { assertive: true });
       });
   }
   // Search: every document is fetched once on success, deduplicated while in
@@ -318,6 +326,13 @@
           (h.heading ? " · " + esc(h.heading) : "") + "</a><p>" + mark(h.line) + "</p></li>").join("") + "</ul>"
       : (failedCount > 0 ? "" : '<p class="status">Nothing matches. Try another word.</p>');
     body.innerHTML = bar + notice + resultsHtml;
+    if (hits.length === 0 && !failedCount) {
+      announce("No matches for " + q);
+    } else if (hits.length === 1) {
+      announce("1 match for " + q);
+    } else {
+      announce(hits.length + (hits.length >= 60 ? "+" : "") + " matches for " + q);
+    }
   }
 
   search.addEventListener("input", () => {
