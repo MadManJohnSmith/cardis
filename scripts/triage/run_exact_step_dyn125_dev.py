@@ -44,7 +44,7 @@ EXPECTED_SOURCE_HASHES = {
     "scripts/triage/exact_step_corpus_run.py": "fc9f21584ab125d47e179b4568c2d69b62ad98d775d1b10ee54c4625e68d6843",
     "scripts/triage/exact_step_emitter.py": "017df96fafdb4a647ddd9b9b8d08c203db923793e7367b85548134a307239f4c",
     "scripts/triage/exact_step_validate.py": "6071aa97b84a768537807a95d2fbc43bb8bf01d71e0ac67d26e0daa09da81992",
-    "src/catpart/brep/exact_types.py": "31095fa0e90218577beaa2a3b2e33291a9e7b27b242181dcbc740b487c7a97bc",
+    "src/catpart/brep/exact_types.py": "710e692766e319c1800ac80f602c531dc462f830105b9e8f3064868f691d4a0e",
 }
 EXPECTED_PARTS = 1381
 EXPECTED_EMITTER = "exact_step_emitter:emit_exact_step"

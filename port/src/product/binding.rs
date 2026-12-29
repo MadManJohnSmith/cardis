@@ -388,25 +388,32 @@ pub fn bind_position_layer(
         .filter(|p| p.kind == PositionKind::Explicit)
         .collect();
 
-    let (chosen, root_ref_detail): (Vec<&PositionRecord>, Option<String>) = if last_is_root_ref {
+    let mut exclude_last_root_ref = false;
+    let (chosen, root_ref_detail): (Vec<&PositionRecord>, Option<String>) = if explicit.len()
+        == n_positioned
+        && positions.len() == n_positioned
+    {
+        (explicit, None)
+    } else if last_is_root_ref {
         let n_bind = n_positioned.saturating_sub(1);
         if n_bind == 0 || explicit.len() < n_bind {
             return None;
         }
+        exclude_last_root_ref = true;
         let detail = explicit.get(n_bind).map_or_else(
-            || "root assembly reference excluded by positional precedence".to_string(),
-            |record| {
-                let t = record.transform.translation;
-                format!(
-                    "root assembly reference excluded by positional precedence (explicit row {} exists: T=({:.3}, {:.3}, {:.3}); rows 1..{} bind the children)",
-                    n_bind + 1,
-                    t[0],
-                    t[1],
-                    t[2],
-                    n_bind
-                )
-            },
-        );
+                || "root assembly reference excluded by positional precedence".to_string(),
+                |record| {
+                    let t = record.transform.translation;
+                    format!(
+                        "root assembly reference excluded by positional precedence (explicit row {} exists: T=({:.3}, {:.3}, {:.3}); rows 1..{} bind the children)",
+                        n_bind + 1,
+                        t[0],
+                        t[1],
+                        t[2],
+                        n_bind
+                    )
+                },
+            );
         (explicit[..n_bind].to_vec(), Some(detail))
     } else if explicit.len() == n_positioned {
         (explicit, None)
@@ -428,7 +435,7 @@ pub fn bind_position_layer(
             continue;
         }
 
-        if last_is_root_ref && index == last_index {
+        if exclude_last_root_ref && index == last_index {
             inst.placement_status = PlacementStatus::Undecodable;
             inst.transform = None;
             inst.object_tag = None;
@@ -538,7 +545,8 @@ pub fn bind_name_table(
         && records.iter().all(|rec| {
             rec.kind == PositionKind::Explicit && rec.matrix_body == records[0].matrix_body
         });
-    let refused_only = n_records > 0 && n_refused + n_clause3 == n_records;
+    let refused_only =
+        shared_bodies.is_some() && n_records > 0 && n_refused + n_clause3 == n_records;
     // W9 law R (rotation witness): a shared body whose rotation is NON-identity
     // witnesses an instance placement when count-matched. The MB81 STEP export
     // carries MD-base-motor-01's children at Rz(180 deg) — byte-exact the
@@ -1300,5 +1308,57 @@ mod tests {
         }
         data.push(0xFE);
         data
+    }
+
+    #[test]
+    fn position_layer_exact_count_places_main_prefixed_part() {
+        // #1302.8: when explicit.len() == positions.len() == n_positioned, a
+        // trailing part named `main_shaft.1` or `mainboard.1` must be placed,
+        // not dropped by the servo root-reference heuristic.
+        let mut instances = vec![
+            make_test_instance("Base.1", "Base", true),
+            make_test_instance("Arm.1", "Arm", true),
+            make_test_instance("main_shaft.1", "main_shaft", true),
+        ];
+        let positions = vec![
+            make_position(PositionKind::Explicit, [1.0, 0.0, 0.0]),
+            make_position(PositionKind::Explicit, [2.0, 0.0, 0.0]),
+            make_position(PositionKind::Explicit, [3.0, 0.0, 0.0]),
+        ];
+
+        let mode = bind_position_layer(&mut instances, &positions).expect("bound");
+        assert_eq!(mode, BindingMode::PositionStream8d81);
+        assert_eq!(instances[2].placement_status, PlacementStatus::Placed);
+        assert_eq!(
+            instances[2].transform,
+            Some([3.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0])
+        );
+    }
+
+    #[test]
+    fn name_table_clause3_identity_frame_stays_undecodable_without_shared_bodies() {
+        // #1302.6: single-document reads pass shared_bodies = None and must
+        // stay fail-closed even when every _Position record is a Clause-3
+        // identity frame.
+        let mut data = Vec::new();
+        data.extend_from_slice(&crate::product::transforms::POSITION_IDENTITY_HEADER);
+        data.extend_from_slice(&crate::product::transforms::R15_MATRIX_MARKER);
+        data.extend_from_slice(&[0xE7, 0xE8, 0xE8, 0xE8]);
+        data.extend_from_slice(&[0xE7, 0xE8, 0xE8, 0xE8]);
+        data.extend_from_slice(&[0xE7, 0xE8, 0xE8, 0xE8]);
+
+        let mut single_doc = vec![make_test_instance("Widget", "Widget", false)];
+        let n = bind_name_table(&mut single_doc, &data, None, None);
+        assert_eq!(n, 1);
+        assert_eq!(single_doc[0].placement_status, PlacementStatus::Undecodable);
+        assert!(single_doc[0].transform.is_none());
+
+        // In the tree walker (shared_bodies = Some), W5 law C still applies.
+        let mut walked = vec![make_test_instance("Widget", "Widget", false)];
+        let empty_shared: HashSet<Vec<u8>> = HashSet::new();
+        let n_walked = bind_name_table(&mut walked, &data, Some(1), Some(&empty_shared));
+        assert_eq!(n_walked, 1);
+        assert_eq!(walked[0].placement_status, PlacementStatus::Identity);
+        assert_eq!(walked[0].transform, Some(IDENTITY_TRANSFORM));
     }
 }

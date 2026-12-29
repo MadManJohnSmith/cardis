@@ -121,7 +121,7 @@ mod tests {
     fn the_f32_round_trip_is_exact() {
         // An f32 value with no short decimal form survives the
         // widen-write-back cycle exactly (P3: the pool is f32le).
-        let raw = 0.123456789f32;
+        let raw = 0.123_456_79_f32;
         let widened = raw as f64;
         let mut out = Vec::new();
         write_binary_little_endian_ply(&mut out, &[(widened, 0.0, 0.0)], &[]).unwrap();

@@ -38,7 +38,8 @@ import functools
 import itertools
 import math
 from collections import defaultdict
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from catpart.brep.exact_types import FaceGroup, FaceSurface
 

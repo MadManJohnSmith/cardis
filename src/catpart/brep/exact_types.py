@@ -581,7 +581,7 @@ class SolidValidation:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "SolidValidation":
+    def from_dict(cls, data: dict[str, Any]) -> SolidValidation:
         """Rebuild from :meth:`to_dict` output (JSON round trip).
 
         Missing optional fields take their dataclass defaults; absent

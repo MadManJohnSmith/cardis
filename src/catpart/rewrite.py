@@ -92,7 +92,6 @@ HEADER_AREA_END = 64
 _HEADER_PARSED_END = 24
 CB0001 = b"CATIA_V5 CB0001\x00"
 OSMX = b"OSMX"
-_TAIL_PREAMBLE = 64  # magic 16 + tail header 20 + zeros 28 (tail-catalog.md 2.2)
 _ENTRY_FIXED = 184  # hdr84 + xrec13 + fil87 (tail-catalog.md 2.3)
 _XREC_AT = 84
 _HDR84_ANCHOR = b"\x00\x00\x6a\x00\x00"
@@ -282,7 +281,7 @@ def record_layout(record: containers.ContainerRecord) -> tuple[bytes, bytes]:
     names = (
         record.name.encode("ascii") + b"\x00" + record.parent_name.encode("ascii") + b"\x00"
     )
-    area = containers._ceil8(len(names))  # noqa: SLF001 - the shipped law T1
+    area = containers._ceil8(len(names))  # the shipped law T1
     head = (
         le(record.stream_id)
         + le(record.weight)
@@ -471,7 +470,7 @@ def _scan_records(data) -> list[tuple[int, int, containers.ContainerRecord]]:
         if pos < header.HEADER_SIZE:
             pos = buf.find(anchor, pos + 1)
             continue
-        parsed = containers._parse_record(buf, pos - 32)  # noqa: SLF001 - the shipped model
+        parsed = containers._parse_record(buf, pos - 32)  # the shipped model
         if parsed is None:
             pos = buf.find(anchor, pos + 1)
             continue
@@ -816,3 +815,11 @@ def rewrite_file(source: Path, output: Path) -> dict:
             summary=summary,
         )
     return summary
+
+
+if __name__ == "__main__":  # pragma: no cover - exercised via python -m catpart.rewrite
+    import sys
+
+    from catpart.cli import main_rewrite
+
+    sys.exit(main_rewrite())
