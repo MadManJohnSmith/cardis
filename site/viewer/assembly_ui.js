@@ -694,6 +694,21 @@ export function createMockElement(tag, ownerDoc = null) {
     querySelectorAll(selector) {
       return queryMock(el, selector);
     },
+
+    closest(selector) {
+      const selectors = String(selector)
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      let cur = el;
+      while (cur && cur.nodeType === 1) {
+        for (const s of selectors) {
+          if (elementMatches(cur, s)) return cur;
+        }
+        cur = cur.parentNode;
+      }
+      return null;
+    },
   };
 
   return el;
@@ -899,7 +914,7 @@ export function createRootRowElement(rootInfo = {}, counts = {}, doc = null) {
  * @param {any} [doc=null]
  * @returns {any}
  */
-export function createTreeNodeElement(instance, options = {}, doc = null) {
+function _createTreeNodeParts(instance, options = {}, doc = null) {
   const d = doc || (typeof document !== "undefined" ? document : createMinimalDocument());
   const name = String(instance.instance_name);
   const pn = String(instance.part_number || "");
@@ -919,19 +934,22 @@ export function createTreeNodeElement(instance, options = {}, doc = null) {
   const row = d.createElement("div");
   row.className = "node-row";
 
-  // Visibility button
+  // Visibility button (both SVG states rendered once; CSS switches via .is-hidden / :disabled)
   const visBtn = d.createElement("button");
   visBtn.type = "button";
   visBtn.className = `inst-vis-toggle icon-btn${!isVisible && !isUnresolved ? " is-hidden" : ""}`;
   visBtn.setAttribute("data-instance-id", name);
   visBtn.setAttribute("aria-label", `Toggle visibility for ${name}`);
+  visBtn.setAttribute("aria-pressed", String(isVisible));
   if (isUnresolved) {
     visBtn.disabled = true;
     visBtn.title = "Part missing from catalog";
   } else {
     visBtn.title = isVisible ? "Hide instance" : "Show instance";
   }
-  visBtn.innerHTML = isVisible ? SVG_ICONS.eyeOpen : SVG_ICONS.eyeClosed;
+  visBtn.innerHTML =
+    `<span class="icon-eye-open" aria-hidden="true">${SVG_ICONS.eyeOpen}</span>` +
+    `<span class="icon-eye-closed" aria-hidden="true">${SVG_ICONS.eyeClosed}</span>`;
   row.appendChild(visBtn);
 
   // Isolate button
@@ -972,7 +990,11 @@ export function createTreeNodeElement(instance, options = {}, doc = null) {
   row.appendChild(badgeEl);
 
   li.appendChild(row);
-  return li;
+  return { row: li, visBtn, isoBtn };
+}
+
+export function createTreeNodeElement(instance, options = {}, doc = null) {
+  return _createTreeNodeParts(instance, options, doc).row;
 }
 
 /**
@@ -1318,6 +1340,9 @@ export class AssemblyUI {
     /** @type {Map<string, boolean>} instanceName -> isVisible */
     this.visibilityMap = new Map();
 
+    /** @type {Map<string, { row: any, visBtn: any, isoBtn: any }>} instanceName -> cached row elements */
+    this.rowCache = new Map();
+
     /** @type {string|null} ID of currently isolated instance */
     this.isolatedInstanceId = null;
 
@@ -1378,6 +1403,7 @@ export class AssemblyUI {
 
     this.instanceMap.clear();
     this.visibilityMap.clear();
+    this.rowCache.clear();
     this.isolatedInstanceId = null;
     this.selectedInstanceId = null;
 
@@ -1468,12 +1494,13 @@ export class AssemblyUI {
     if (!this.treeContainer) return;
 
     this.treeContainer.replaceChildren();
+    this.rowCache.clear();
 
     // 1. Create root product container row
     const rootEl = createRootRowElement(rootInfo, counts, this.doc);
     this.treeContainer.appendChild(rootEl);
 
-    // 2. Create instance <ul> list
+    // 2. Create instance <ul> list with a single delegated click listener
     const ul = this.doc.createElement("ul");
     ul.className = "assembly-tree";
     ul.setAttribute("role", "tree");
@@ -1485,59 +1512,79 @@ export class AssemblyUI {
       const isIso = this.isolatedInstanceId === name;
       const isSel = this.selectedInstanceId === name;
 
-      const li = createTreeNodeElement(inst, {
+      const { row: li, visBtn, isoBtn } = _createTreeNodeParts(inst, {
         visible: isVis,
         isolated: isIso,
         selected: isSel,
       }, this.doc);
 
-      // Bind node interactions
-      this._bindTreeNodeEvents(li, inst);
+      this.rowCache.set(name, { row: li, visBtn, isoBtn });
       ul.appendChild(li);
     }
 
+    this._bindTreeListEvents(ul);
     this.treeContainer.appendChild(ul);
   }
 
   /**
-   * Binds click and action events to a tree node element.
+   * Binds a single delegated click listener on the tree <ul> element.
    *
    * @private
-   * @param {any} nodeEl
-   * @param {Object} instanceRecord
+   * @param {any} ul
    */
-  _bindTreeNodeEvents(nodeEl, instanceRecord) {
-    const id = instanceRecord.instance_name;
+  _bindTreeListEvents(ul) {
+    ul.addEventListener("click", (ev) => {
+      const rawTarget = ev && ev.target;
+      if (!rawTarget) return;
+      const target = rawTarget.nodeType === 1 ? rawTarget : rawTarget.parentElement || rawTarget.parentNode;
+      if (!target) return;
 
-    // 1. Visibility toggle button
-    const visBtn = nodeEl.querySelector(".inst-vis-toggle");
-    if (visBtn) {
-      visBtn.addEventListener("click", (ev) => {
-        if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
-        this.toggleInstanceVisibility(id);
-      });
-    }
+      const findClosest = (sel) => {
+        if (typeof target.closest === "function") return target.closest(sel);
+        let cur = target;
+        while (cur && cur.nodeType === 1) {
+          if (elementMatches(cur, sel)) return cur;
+          cur = cur.parentNode;
+        }
+        return null;
+      };
 
-    // 2. Camera focus / isolate button
-    const isoBtn = nodeEl.querySelector(".inst-isolate-btn");
-    if (isoBtn) {
-      isoBtn.addEventListener("click", (ev) => {
-        if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
-        this.isolateInstance(id);
-      });
-    }
+      const visBtn = findClosest(".inst-vis-toggle");
+      if (visBtn && visBtn !== ul) {
+        if (visBtn.disabled) return;
+        const id = visBtn.getAttribute("data-instance-id");
+        if (id) this.toggleInstanceVisibility(id);
+        return;
+      }
 
-    // 3. Node selection
-    const selBtn = nodeEl.querySelector(".node-select-btn");
-    const handleSelect = (ev) => {
-      if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
-      this.selectInstance(id);
-    };
+      const isoBtn = findClosest(".inst-isolate-btn");
+      if (isoBtn && isoBtn !== ul) {
+        if (isoBtn.disabled) return;
+        const id = isoBtn.getAttribute("data-instance-id");
+        if (id) this.isolateInstance(id);
+        return;
+      }
 
-    if (selBtn) {
-      selBtn.addEventListener("click", handleSelect);
-    }
-    nodeEl.addEventListener("click", handleSelect);
+      const row = findClosest(".tree-node");
+      if (row && row !== ul) {
+        const id = row.getAttribute("data-instance-id");
+        if (id) this.selectInstance(id);
+      }
+    });
+  }
+
+  /**
+   * Updates a cached visibility toggle button via class and attributes (no innerHTML).
+   *
+   * @private
+   * @param {any} visBtn
+   * @param {boolean} isVis
+   */
+  _updateVisibilityButton(visBtn, isVis) {
+    if (!visBtn) return;
+    visBtn.classList.toggle("is-hidden", !isVis);
+    visBtn.setAttribute("aria-pressed", String(isVis));
+    visBtn.title = isVis ? "Hide instance" : "Show instance";
   }
 
   /**
@@ -1552,18 +1599,19 @@ export class AssemblyUI {
     const record = this.instanceMap.get(instanceId);
     if (!record) return null;
 
+    const prevSelectedId = this.selectedInstanceId;
     this.selectedInstanceId = instanceId;
 
-    // Update tree node visual selection state
-    if (this.treeListEl) {
-      const allNodes = this.treeListEl.querySelectorAll(".tree-node");
-      for (const node of allNodes) {
-        if (node.getAttribute("data-instance-id") === instanceId) {
-          node.classList.add("selected");
-        } else {
-          node.classList.remove("selected");
-        }
+    // Update tree node visual selection state in O(1) via rowCache
+    if (prevSelectedId && prevSelectedId !== instanceId) {
+      const prevEntry = this.rowCache.get(prevSelectedId);
+      if (prevEntry && prevEntry.row) {
+        prevEntry.row.classList.remove("selected");
       }
+    }
+    const nextEntry = this.rowCache.get(instanceId);
+    if (nextEntry && nextEntry.row) {
+      nextEntry.row.classList.add("selected");
     }
 
     // Update Inspector panel
@@ -1592,8 +1640,9 @@ export class AssemblyUI {
    * @returns {any}
    */
   getSelectedNodeElement() {
-    if (!this.treeListEl || !this.selectedInstanceId) return null;
-    return this.treeListEl.querySelector(`[data-instance-id="${this.selectedInstanceId}"]`);
+    if (!this.selectedInstanceId) return null;
+    const entry = this.rowCache.get(this.selectedInstanceId);
+    return entry ? entry.row : null;
   }
 
   /**
@@ -1648,21 +1697,10 @@ export class AssemblyUI {
       this.scene.setInstanceVisibility(instanceId, isVis);
     }
 
-    // Update tree node button UI
-    if (this.treeListEl) {
-      const node = this.treeListEl.querySelector(`[data-instance-id="${instanceId}"]`);
-      if (node) {
-        const btn = node.querySelector(".inst-vis-toggle");
-        if (btn) {
-          btn.innerHTML = isVis ? SVG_ICONS.eyeOpen : SVG_ICONS.eyeClosed;
-          btn.title = isVis ? "Hide instance" : "Show instance";
-          if (isVis) {
-            btn.classList.remove("is-hidden");
-          } else {
-            btn.classList.add("is-hidden");
-          }
-        }
-      }
+    // Update tree node button UI in O(1) via rowCache (zero querySelector / innerHTML)
+    const cached = this.rowCache.get(instanceId);
+    if (cached && cached.visBtn) {
+      this._updateVisibilityButton(cached.visBtn, isVis);
     }
 
     // Callback notification
@@ -1706,44 +1744,43 @@ export class AssemblyUI {
    * @returns {string|null} Currently isolated instance ID (or null if restored)
    */
   isolateInstance(instanceId) {
-    if (!instanceId || this.isolatedInstanceId === instanceId) {
-      // Restore all instances
-      this.isolatedInstanceId = null;
-      for (const [id, rec] of this.instanceMap) {
-        if (rec.placement_status !== STATUS_UNRESOLVED) {
-          this.setInstanceVisibility(id, true);
-        }
+    const prevIsolatedId = this.isolatedInstanceId;
+    const restoring = !instanceId || prevIsolatedId === instanceId;
+    this.isolatedInstanceId = restoring ? null : instanceId;
+
+    // Single linear UI pass: update visibilityMap and cached visibility buttons without calling scene N times
+    for (const [id, rec] of this.instanceMap) {
+      if (rec.placement_status === STATUS_UNRESOLVED) {
+        this.visibilityMap.set(id, false);
+        continue;
       }
-    } else {
-      // Isolate target
-      this.isolatedInstanceId = instanceId;
-      for (const [id, rec] of this.instanceMap) {
-        if (id === instanceId) {
-          this.setInstanceVisibility(id, true);
-        } else {
-          this.setInstanceVisibility(id, false);
-        }
+      const isVis = restoring ? true : id === instanceId;
+      this.visibilityMap.set(id, isVis);
+      const entry = this.rowCache.get(id);
+      if (entry && entry.visBtn) {
+        this._updateVisibilityButton(entry.visBtn, isVis);
       }
     }
 
-    // Delegate to scene isolateInstance if available
+    // Update isolate button UI in O(1) on previous and next isolated rows only
+    if (prevIsolatedId && prevIsolatedId !== this.isolatedInstanceId) {
+      const prevEntry = this.rowCache.get(prevIsolatedId);
+      if (prevEntry && prevEntry.isoBtn) {
+        prevEntry.isoBtn.classList.remove("is-isolated");
+        prevEntry.isoBtn.title = "Isolate instance";
+      }
+    }
+    if (this.isolatedInstanceId) {
+      const nextEntry = this.rowCache.get(this.isolatedInstanceId);
+      if (nextEntry && nextEntry.isoBtn) {
+        nextEntry.isoBtn.classList.add("is-isolated");
+        nextEntry.isoBtn.title = "Restore all instances";
+      }
+    }
+
+    // Delegate once to scene isolateInstance if available
     if (this.scene && typeof this.scene.isolateInstance === "function") {
       this.scene.isolateInstance(this.isolatedInstanceId);
-    }
-
-    // Update tree node isolate button UI
-    if (this.treeListEl) {
-      const allBtns = this.treeListEl.querySelectorAll(".inst-isolate-btn");
-      for (const btn of allBtns) {
-        const id = btn.getAttribute("data-instance-id");
-        if (id === this.isolatedInstanceId) {
-          btn.classList.add("is-isolated");
-          btn.title = "Restore all instances";
-        } else {
-          btn.classList.remove("is-isolated");
-          btn.title = "Isolate instance";
-        }
-      }
     }
 
     // Callback notification
@@ -1913,6 +1950,7 @@ export class AssemblyUI {
     this.currentDocument = null;
     this.instanceMap.clear();
     this.visibilityMap.clear();
+    this.rowCache.clear();
     this.isolatedInstanceId = null;
     this.selectedInstanceId = null;
     this.explodedScale = 0.0;

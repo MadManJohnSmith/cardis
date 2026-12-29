@@ -1,0 +1,237 @@
+"""Accessibility regression tests for ``site/gallery.html``.
+
+Verifies WCAG 2.2 SC 2.2.2 (reduced-motion default and pause/resume toggle),
+SC 1.1.1 (``role="img"`` and dynamic ``aria-label`` on ``canvas#stage``), and
+SC 2.1.1 (focusable canvas with keyboard orbit/zoom controls) without needing
+a browser in CI.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+GALLERY_HTML = REPO_ROOT / "site" / "gallery.html"
+GALLERY_DATA = REPO_ROOT / "site" / "gallery-data.js"
+STYLE_CSS = REPO_ROOT / "site" / "style.css"
+
+
+def _extract_gallery_scripts(html: str) -> str:
+    scripts = re.findall(r"<script>([\s\S]*?)</script>", html)
+    # Skip the first inline <script> (theme head snippet); include GALLERY_PLAIN,
+    # INSPECT_SAMPLE, and the gallery controller IIFE.
+    assert len(scripts) >= 4, "Expected gallery inline scripts"
+    return "\n".join(scripts[1:])
+
+
+def test_gallery_markup_and_focus_styles() -> None:
+    html = GALLERY_HTML.read_text(encoding="utf-8")
+    canvas_match = re.search(r'<canvas\b[^>]*\bid="stage"[^>]*>', html)
+    assert canvas_match, "canvas#stage not found"
+    canvas_tag = canvas_match.group(0)
+    assert 'role="img"' in canvas_tag
+    assert 'tabindex="0"' in canvas_tag
+    label_match = re.search(r'aria-label="([^"]+)"', canvas_tag)
+    assert label_match and label_match.group(1).strip()
+
+    hint_match = re.search(r'<div class="mesh-hint" id="mesh-hint">([\s\S]*?)</div>', html)
+    assert hint_match, ".mesh-hint bar not found"
+    hint_html = hint_match.group(1)
+    assert "arrow keys" in hint_html.lower()
+    assert re.search(r'<button\b[^>]*\bid="toggle-rotation"[^>]*\btype="button"[^>]*\baria-pressed="false"[^>]*>', hint_html)
+
+    css = STYLE_CSS.read_text(encoding="utf-8")
+    assert ".mesh-stage canvas:focus-visible" in css
+    assert "outline:" in css.split(".mesh-stage canvas:focus-visible", 1)[1].split("}", 1)[0]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+@pytest.mark.parametrize("reduced_motion", [True, False])
+def test_gallery_script_reduced_motion_toggle_and_keyboard(reduced_motion: bool) -> None:
+    html = GALLERY_HTML.read_text(encoding="utf-8")
+    data_js = GALLERY_DATA.read_text(encoding="utf-8")
+    app_js = _extract_gallery_scripts(html)
+
+    harness = f"""
+const listeners = new Map();
+function makeEl(id, attrs = {{}}) {{
+  const map = new Map(Object.entries(attrs));
+  const el = {{
+    id,
+    innerHTML: "",
+    textContent: "",
+    clientWidth: 640,
+    clientHeight: 460,
+    width: 640,
+    height: 460,
+    getAttribute(k) {{ return map.has(k) ? map.get(k) : null; }},
+    setAttribute(k, v) {{ map.set(k, String(v)); }},
+    addEventListener(type, fn) {{
+      if (!listeners.has(id)) listeners.set(id, {{}});
+      listeners.get(id)[type] = fn;
+    }},
+    querySelectorAll() {{ return []; }},
+    setPointerCapture() {{}},
+    getContext() {{
+      return {{
+        setTransform() {{}},
+        clearRect() {{}},
+        fillRect() {{}},
+        beginPath() {{}},
+        moveTo() {{}},
+        lineTo() {{}},
+        closePath() {{}},
+        fill() {{}},
+        stroke() {{}},
+      }};
+    }},
+  }};
+  return el;
+}}
+
+const els = {{
+  "mesh-pick": makeEl("mesh-pick"),
+  "mesh-meta": makeEl("mesh-meta"),
+  "stage": makeEl("stage", {{ role: "img", tabindex: "0", "aria-label": "Interactive 3D mesh preview" }}),
+  "toggle-rotation": makeEl("toggle-rotation", {{ "aria-pressed": "false" }}),
+  "inspect-json": makeEl("inspect-json"),
+}};
+
+let rafSeq = 0;
+const activeRafs = new Map();
+global.requestAnimationFrame = (fn) => {{
+  const id = ++rafSeq;
+  activeRafs.set(id, fn);
+  return id;
+}};
+global.cancelAnimationFrame = (id) => {{
+  activeRafs.delete(id);
+}};
+
+global.window = {{
+  devicePixelRatio: 1,
+  matchMedia: (q) => ({{ matches: q.includes("prefers-reduced-motion") ? {str(reduced_motion).lower()} : false }}),
+  addEventListener() {{}},
+}};
+global.document = {{
+  getElementById: (id) => els[id] || null,
+}};
+
+{data_js}
+{app_js}
+
+const initial = {{
+  ariaLabel: els.stage.getAttribute("aria-label"),
+  btnText: els["toggle-rotation"].textContent,
+  btnPressed: els["toggle-rotation"].getAttribute("aria-pressed"),
+  rafCount: activeRafs.size,
+}};
+
+// Toggle once
+listeners.get("toggle-rotation").click();
+const afterToggle1 = {{
+  btnText: els["toggle-rotation"].textContent,
+  btnPressed: els["toggle-rotation"].getAttribute("aria-pressed"),
+  rafCount: activeRafs.size,
+}};
+
+// Toggle back
+listeners.get("toggle-rotation").click();
+const afterToggle2 = {{
+  btnText: els["toggle-rotation"].textContent,
+  btnPressed: els["toggle-rotation"].getAttribute("aria-pressed"),
+  rafCount: activeRafs.size,
+}};
+
+// Switch to mesh 4 via pick click
+listeners.get("mesh-pick").click({{
+  target: {{
+    closest: () => ({{ getAttribute: () => "4" }}),
+  }},
+}});
+const afterSelect4 = {{
+  ariaLabel: els.stage.getAttribute("aria-label"),
+  btnText: els["toggle-rotation"].textContent,
+  btnPressed: els["toggle-rotation"].getAttribute("aria-pressed"),
+  rafCount: activeRafs.size,
+}};
+
+// Ensure keydown on canvas pauses rotation and calls preventDefault for handled keys
+let prevented = 0;
+for (const key of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "+", "=", "-", "_"]) {{
+  listeners.get("stage").keydown({{
+    key,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    preventDefault() {{ prevented++; }},
+  }});
+}}
+// Modified shortcut must be ignored
+let ctrlPrevented = 0;
+listeners.get("stage").keydown({{
+  key: "+",
+  ctrlKey: true,
+  metaKey: false,
+  altKey: false,
+  preventDefault() {{ ctrlPrevented++; }},
+}});
+
+const afterKeys = {{
+  prevented,
+  ctrlPrevented,
+  btnText: els["toggle-rotation"].textContent,
+  btnPressed: els["toggle-rotation"].getAttribute("aria-pressed"),
+  rafCount: activeRafs.size,
+}};
+
+process.stdout.write(JSON.stringify({{ initial, afterToggle1, afterToggle2, afterSelect4, afterKeys }}));
+"""
+    done = subprocess.run(
+        ["node", "-e", harness], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    res = json.loads(done.stdout)
+
+    assert "Box" in res["initial"]["ariaLabel"]
+    assert "8 points, 12 triangles" in res["initial"]["ariaLabel"]
+    if reduced_motion:
+        assert res["initial"]["btnText"] == "Resume rotation"
+        assert res["initial"]["btnPressed"] == "true"
+        assert res["initial"]["rafCount"] == 0
+        assert res["afterToggle1"]["btnText"] == "Pause rotation"
+        assert res["afterToggle1"]["btnPressed"] == "false"
+        assert res["afterToggle1"]["rafCount"] == 1
+        assert res["afterToggle2"]["btnText"] == "Resume rotation"
+        assert res["afterToggle2"]["btnPressed"] == "true"
+        assert res["afterToggle2"]["rafCount"] == 0
+        # Switching mesh keeps paused state
+        assert res["afterSelect4"]["btnPressed"] == "true"
+        assert res["afterSelect4"]["rafCount"] == 0
+    else:
+        assert res["initial"]["btnText"] == "Pause rotation"
+        assert res["initial"]["btnPressed"] == "false"
+        assert res["initial"]["rafCount"] == 1
+        assert res["afterToggle1"]["btnText"] == "Resume rotation"
+        assert res["afterToggle1"]["btnPressed"] == "true"
+        assert res["afterToggle1"]["rafCount"] == 0
+        assert res["afterToggle2"]["btnText"] == "Pause rotation"
+        assert res["afterToggle2"]["btnPressed"] == "false"
+        assert res["afterToggle2"]["rafCount"] == 1
+        # Switching mesh keeps playing state
+        assert res["afterSelect4"]["btnPressed"] == "false"
+        assert res["afterSelect4"]["rafCount"] == 1
+
+    assert "A real part" in res["afterSelect4"]["ariaLabel"]
+    assert "80 points, 140 triangles" in res["afterSelect4"]["ariaLabel"]
+    assert res["afterKeys"]["prevented"] == 8
+    assert res["afterKeys"]["ctrlPrevented"] == 0
+    assert res["afterKeys"]["btnText"] == "Resume rotation"
+    assert res["afterKeys"]["btnPressed"] == "true"
+    assert res["afterKeys"]["rafCount"] == 0

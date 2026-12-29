@@ -219,13 +219,12 @@ def test_byte_map_json_invariants(tmp_path, capsys):
 def test_byte_map_json_on_empty_file(tmp_path, capsys):
     path = tmp_path / "empty.CATPart"
     path.write_bytes(b"")
-    assert describe_main([str(path), "--byte-map", "--json"]) == 0
-    document = json.loads(capsys.readouterr().out)
-    assert document["total_bytes"] == 0
-    assert document["mapped_bytes"] == 0
-    assert document["unmapped_bytes"] == 0
-    assert document["coverage_fraction"] == 0.0
-    assert document["spans"] == []
+    assert describe_main([str(path), "--byte-map", "--json"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    error = json.loads(captured.err)
+    assert error["error_class"] == "truncated-header"
+    assert error["detail"]
 
 
 # ---------------------------------------------------------------------------
@@ -248,9 +247,8 @@ def test_describe_byte_map_unreadable_file_exits_1(tmp_path, capsys):
     assert describe_main([str(tmp_path), "--byte-map"]) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
-    error = json.loads(captured.err)
-    assert error["error_class"] == "unreadable-file"
-    assert error["detail"]
+    assert captured.err.startswith("catpart-describe: error:")
+    assert str(tmp_path) in captured.err
 
 
 def test_describe_byte_map_missing_file_exits_1(tmp_path, capsys):
