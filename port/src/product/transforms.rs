@@ -849,7 +849,7 @@ pub fn scan_raw_56b_records(data: &[u8]) -> Vec<TransformRecord> {
 mod tests {
     use super::*;
 
-    fn build_synthetic_129b(
+    struct Synthetic129bSpec {
         magic: [u8; 4],
         id: u32,
         sep: u8,
@@ -858,24 +858,26 @@ mod tests {
         b: [f64; 3],
         scale: [f64; 2],
         bbox: [f64; 4],
-    ) -> Vec<u8> {
+    }
+
+    fn build_synthetic_129b(spec: Synthetic129bSpec) -> Vec<u8> {
         let mut rec = Vec::with_capacity(129);
-        rec.extend_from_slice(&magic);
-        rec.extend_from_slice(&id.to_le_bytes());
-        rec.push(sep);
-        for v in t {
+        rec.extend_from_slice(&spec.magic);
+        rec.extend_from_slice(&spec.id.to_le_bytes());
+        rec.push(spec.sep);
+        for v in spec.t {
             rec.extend_from_slice(&v.to_le_bytes());
         }
-        for v in a {
+        for v in spec.a {
             rec.extend_from_slice(&v.to_le_bytes());
         }
-        for v in b {
+        for v in spec.b {
             rec.extend_from_slice(&v.to_le_bytes());
         }
-        for v in scale {
+        for v in spec.scale {
             rec.extend_from_slice(&v.to_le_bytes());
         }
-        for v in bbox {
+        for v in spec.bbox {
             rec.extend_from_slice(&v.to_le_bytes());
         }
         rec
@@ -883,16 +885,16 @@ mod tests {
 
     #[test]
     fn decodes_valid_129b_record_r20_and_alt() {
-        let rec_bytes = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20,
-            42,
-            SEPARATOR_BYTE,
-            [10.0, -20.5, 300.0],
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [1.0, 1.0],
-            [-100.0, 100.0, -50.0, 50.0],
-        );
+        let rec_bytes = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20,
+            id: 42,
+            sep: SEPARATOR_BYTE,
+            t: [10.0, -20.5, 300.0],
+            a: [1.0, 0.0, 0.0],
+            b: [0.0, 1.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [-100.0, 100.0, -50.0, 50.0],
+        });
         let rec = decode_129b_record(&rec_bytes).expect("decode valid 129b");
         assert_eq!(rec.tag_id, 42);
         assert_eq!(rec.translation, [10.0, -20.5, 300.0]);
@@ -909,16 +911,16 @@ mod tests {
         );
 
         // Alt magic
-        let rec_alt = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20_ALT,
-            99,
-            SEPARATOR_BYTE,
-            [0.0, 0.0, 0.0],
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let rec_alt = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20_ALT,
+            id: 99,
+            sep: SEPARATOR_BYTE,
+            t: [0.0, 0.0, 0.0],
+            a: [1.0, 0.0, 0.0],
+            b: [0.0, 1.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         let parsed_alt = decode_129b_record(&rec_alt).expect("decode alt magic");
         assert_eq!(parsed_alt.tag_id, 99);
         assert_eq!(
@@ -931,16 +933,16 @@ mod tests {
     fn frame_rows_are_rows_not_columns() {
         // 90 deg about Z: R = [[0, -1, 0], [1, 0, 0], [0, 0, 1]].
         // A = row 0, B = row 1; the third row is A x B = row 2.
-        let rec_bytes = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20,
-            7,
-            SEPARATOR_BYTE,
-            [0.0; 3],
-            [0.0, -1.0, 0.0],
-            [1.0, 0.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let rec_bytes = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20,
+            id: 7,
+            sep: SEPARATOR_BYTE,
+            t: [0.0; 3],
+            a: [0.0, -1.0, 0.0],
+            b: [1.0, 0.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         let rec = decode_129b_record(&rec_bytes).expect("decode row frame");
         let want = [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]];
         let got = rec.rotation_matrix();
@@ -999,31 +1001,31 @@ mod tests {
 
     #[test]
     fn rejects_non_0x80_separator() {
-        let rec_bytes = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20,
-            1,
-            0x00, // non-0x80 separator
-            [0.0; 3],
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let rec_bytes = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20,
+            id: 1,
+            sep: 0x00, // non-0x80 separator
+            t: [0.0; 3],
+            a: [1.0, 0.0, 0.0],
+            b: [0.0, 1.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         assert!(decode_129b_record(&rec_bytes).is_none());
     }
 
     #[test]
     fn rejects_non_unit_frame_rows() {
-        let rec_bytes = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20,
-            1,
-            SEPARATOR_BYTE,
-            [0.0; 3],
-            [0.0, 0.0, 1.0],
-            [1.0, 0.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let rec_bytes = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20,
+            id: 1,
+            sep: SEPARATOR_BYTE,
+            t: [0.0; 3],
+            a: [0.0, 0.0, 1.0],
+            b: [1.0, 0.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         assert!(decode_129b_record(&rec_bytes).is_some());
 
         let mut bad_b = rec_bytes.clone();
@@ -1037,89 +1039,89 @@ mod tests {
 
     #[test]
     fn rejects_non_orthogonal_frame_rows() {
-        let rec_bytes = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20,
-            1,
-            SEPARATOR_BYTE,
-            [0.0; 3],
-            [1.0, 0.0, 0.0],
-            [1.0, 0.0, 0.0], // |A| = |B| = 1 but A . B = 1
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let rec_bytes = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20,
+            id: 1,
+            sep: SEPARATOR_BYTE,
+            t: [0.0; 3],
+            a: [1.0, 0.0, 0.0],
+            b: [1.0, 0.0, 0.0], // |A| = |B| = 1 but A . B = 1
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         assert!(decode_129b_record(&rec_bytes).is_none());
     }
 
     #[test]
     fn rejects_non_unit_scale_fields() {
         for bad in [0.9998, 1.0002] {
-            let rec_bytes = build_synthetic_129b(
-                RECORD_129B_MAGIC_R20,
-                1,
-                SEPARATOR_BYTE,
-                [0.0; 3],
-                [1.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0],
-                [1.0, bad],
-                [0.0; 4],
-            );
+            let rec_bytes = build_synthetic_129b(Synthetic129bSpec {
+                magic: RECORD_129B_MAGIC_R20,
+                id: 1,
+                sep: SEPARATOR_BYTE,
+                t: [0.0; 3],
+                a: [1.0, 0.0, 0.0],
+                b: [0.0, 1.0, 0.0],
+                scale: [1.0, bad],
+                bbox: [0.0; 4],
+            });
             assert!(decode_129b_record(&rec_bytes).is_none(), "scale {bad}");
         }
     }
 
     #[test]
     fn rejects_non_finite_frame_row() {
-        let rec_bytes = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20,
-            1,
-            SEPARATOR_BYTE,
-            [0.0; 3],
-            [f64::NAN, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let rec_bytes = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20,
+            id: 1,
+            sep: SEPARATOR_BYTE,
+            t: [0.0; 3],
+            a: [f64::NAN, 0.0, 0.0],
+            b: [0.0, 1.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         assert!(decode_129b_record(&rec_bytes).is_none());
     }
 
     #[test]
     fn rejects_out_of_bounds_translation() {
-        let rec_bytes = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20,
-            1,
-            SEPARATOR_BYTE,
-            [1e8, 0.0, 0.0], // > 1e7 mm
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let rec_bytes = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20,
+            id: 1,
+            sep: SEPARATOR_BYTE,
+            t: [1e8, 0.0, 0.0], // > 1e7 mm
+            a: [1.0, 0.0, 0.0],
+            b: [0.0, 1.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         assert!(decode_129b_record(&rec_bytes).is_none());
     }
 
     #[test]
     fn full_frame_scan_and_legacy_placement_scan_differ() {
-        let identity = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20,
-            1,
-            SEPARATOR_BYTE,
-            [0.0; 3],
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let identity = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20,
+            id: 1,
+            sep: SEPARATOR_BYTE,
+            t: [0.0; 3],
+            a: [1.0, 0.0, 0.0],
+            b: [0.0, 1.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         // d6 = 1: a valid frame that the historical quaternion gate rejected.
-        let non_unit_q = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20_ALT,
-            2,
-            SEPARATOR_BYTE,
-            [0.0; 3],
-            [0.0, 0.0, 1.0],
-            [1.0, 0.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let non_unit_q = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20_ALT,
+            id: 2,
+            sep: SEPARATOR_BYTE,
+            t: [0.0; 3],
+            a: [0.0, 0.0, 1.0],
+            b: [1.0, 0.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         let mut data = identity.clone();
         data.extend_from_slice(&non_unit_q);
         assert_eq!(scan_129b_frame_records(&data).len(), 2);
@@ -1130,16 +1132,16 @@ mod tests {
     fn identifies_and_filters_81b_connector_records() {
         let mut data = Vec::new();
         // Record 1: 129b
-        let rec1 = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20,
-            10,
-            SEPARATOR_BYTE,
-            [1.0, 2.0, 3.0],
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let rec1 = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20,
+            id: 10,
+            sep: SEPARATOR_BYTE,
+            t: [1.0, 2.0, 3.0],
+            a: [1.0, 0.0, 0.0],
+            b: [0.0, 1.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         data.extend_from_slice(&rec1);
 
         // Record 2: 81b connector point record
@@ -1155,16 +1157,16 @@ mod tests {
         data.extend_from_slice(&rec81);
 
         // Record 3: another 129b
-        let rec3 = build_synthetic_129b(
-            RECORD_129B_MAGIC_R20_ALT,
-            30,
-            SEPARATOR_BYTE,
-            [4.0, 5.0, 6.0],
-            [1.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0],
-            [1.0, 1.0],
-            [0.0; 4],
-        );
+        let rec3 = build_synthetic_129b(Synthetic129bSpec {
+            magic: RECORD_129B_MAGIC_R20_ALT,
+            id: 30,
+            sep: SEPARATOR_BYTE,
+            t: [4.0, 5.0, 6.0],
+            a: [1.0, 0.0, 0.0],
+            b: [0.0, 1.0, 0.0],
+            scale: [1.0, 1.0],
+            bbox: [0.0; 4],
+        });
         data.extend_from_slice(&rec3);
 
         let scanned = scan_modern_transform_records(&data);
@@ -1176,11 +1178,12 @@ mod tests {
     #[test]
     fn decodes_r15_run_length_floats() {
         // [1.0, 0.0, -1.0, 42.5]
-        let mut stream = Vec::new();
-        stream.push(0xE7); // 1.0
-        stream.push(0xE8); // 0.0
-        stream.push(0xE9); // -1.0
-        stream.push(0xE6); // f64
+        let mut stream = vec![
+            0xE7, // 1.0
+            0xE8, // 0.0
+            0xE9, // -1.0
+            0xE6, // f64
+        ];
         stream.extend_from_slice(&42.5f64.to_le_bytes());
 
         let (vals, consumed) = parse_run_length_floats(&stream, 4).expect("parse 4 floats");

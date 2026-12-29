@@ -330,7 +330,9 @@ mod tests {
     const R: (f64, f64, f64) = (0.0, 1.0, 0.0);
     const T: (f64, f64, f64) = (0.5, 0.5, 2.0);
 
-    fn elements_with_skips() -> Vec<(u8, Option<(f64, f64, f64)>)> {
+    type TestElement = (u8, Option<(f64, f64, f64)>);
+
+    fn elements_with_skips() -> Vec<TestElement> {
         vec![
             (0, Some(P)),
             (1, None),

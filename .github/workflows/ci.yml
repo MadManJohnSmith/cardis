@@ -151,9 +151,12 @@ jobs:
       - name: Format
         working-directory: port
         run: cargo fmt --check
-      - name: Clippy (the numeric-contract lint policy, spec §2.2)
+      - name: Clippy (native, all targets — the numeric-contract lint policy, spec §2.2)
         working-directory: port
-        run: cargo clippy --locked -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Clippy (wasm32-unknown-unknown, all targets — covers wasm_boundary and tests/wasm)
+        working-directory: port
+        run: cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
       - name: Test (fixture-free micro tests)
         working-directory: port
         run: cargo test --locked
