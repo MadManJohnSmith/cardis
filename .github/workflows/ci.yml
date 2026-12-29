@@ -227,3 +227,7 @@ jobs:
         env:
           GEOMETRY_PARITY_REQUIRE: "1"
         run: python -m pytest -v tests/test_geometry_parity.py
+      - name: Synthetic Python / Native Rust byte-map parity
+        env:
+          BYTE_MAP_PARITY_REQUIRE: "1"
+        run: python -m pytest -v tests/test_byte_map_rust_parity.py

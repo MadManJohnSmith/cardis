@@ -11,6 +11,7 @@ Entry point for agents: `docs/agents/START.md`.
 
 - **The GCP build VM is the default for heavy work.** Run `scripts/check.sh`, the `port/` cargo + wasm steps and corpus triage runs (sharded) with `cloud-build run -- '<command>'`, as in the recipes of `docs/agents/cloud-build.md`. This applies even where an older plan or handoff says to run them locally under `MemoryMax`/`CARGO_BUILD_JOBS` caps or the corpus `flock`. Builds, tests and corpus runs only, no agents there.
 - Run locally only: a single test file or a quick `ruff`/`pytest -k`, the quick viewer checks (`diff -q -r port/pkg site/viewer/pkg` and `node --test tests/*.mjs`, which also run in `scripts/check.sh` and CI's `port` job), the Playwright assembly viewer acceptance (the VM has no Playwright, so `check.sh` skips it there), or a fallback after `cloud-build` fails twice in a row. Say in the report which gate ran where.
+- To run the strict Rust byte-map parity check locally (matching the CI `port` job alongside `scripts/check.sh`), run `BYTE_MAP_PARITY_REQUIRE=1 python -m pytest -v tests/test_byte_map_rust_parity.py`.
 
 ## Evidence recounts
 
