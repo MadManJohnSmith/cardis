@@ -61,7 +61,7 @@ test("English and Spanish viewers wrap #scene with a localized in-canvas loading
   const esHtml = readFileSync(new URL("../site/es/viewer.html", import.meta.url), "utf8");
 
   for (const [label, html] of [["en", enHtml], ["es", esHtml]]) {
-    assert.match(html, /<div class="scene-wrap">/, `${label} viewer must wrap #scene in .scene-wrap`);
+    assert.match(html, /<div[^>]*class="scene-wrap"[^>]*>/, `${label} viewer must wrap #scene in .scene-wrap`);
     assert.match(html, /id="scene-loader"[^>]*role="status"[^>]*aria-live="polite"/, `${label} viewer must include #scene-loader live region`);
     assert.match(html, /id="scene-loader-bar"[^>]*role="progressbar"/, `${label} viewer must include progressbar`);
     assert.match(html, /id="scene-loader-count"/, `${label} viewer must include part count`);

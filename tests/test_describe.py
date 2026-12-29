@@ -258,12 +258,17 @@ def test_cli_error_is_machine_readable(tmp_path, capsys):
 
     path = tmp_path / "garbage.bin"
     path.write_bytes(b"not a catia file")
-    assert main([str(path)]) == 1
+    assert main([str(path), "--json"]) == 1
     captured = capsys.readouterr()
     assert captured.out == ""
     error = json.loads(captured.err)
     assert error["error_class"] == "truncated-header"
     assert error["detail"]
+
+    assert main([str(path)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith("catpart-describe: error:")
 
 
 # ---------------------------------------------------------------------------
