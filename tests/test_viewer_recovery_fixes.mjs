@@ -529,10 +529,15 @@ test("site/viewer/i18n.js translates zip-limit-exceeded and handoff notices to S
 });
 
 test("English and Spanish homepage drag listeners ignore non-file drags and accept file drags", () => {
-  for (const relPath of ["../site/index.html", "../site/es/index.html"]) {
+  const homeJs = fs.readFileSync(new URL("../site/home.js", import.meta.url), "utf8");
+  const cases = [
+    { relPath: "../site/index.html", scriptTag: '<script src="home.js"></script>', lang: "en" },
+    { relPath: "../site/es/index.html", scriptTag: '<script src="../home.js"></script>', lang: "es" },
+  ];
+
+  for (const { relPath, scriptTag, lang } of cases) {
     const html = fs.readFileSync(new URL(relPath, import.meta.url), "utf8");
-    const match = html.match(/<script>\s*(\{\s*\/\/ Drop zone:[\s\S]*?\})\s*<\/script>/);
-    assert.ok(match, `expected dropzone script in ${relPath}`);
+    assert.ok(html.includes(scriptTag), `expected ${scriptTag} in ${relPath}`);
 
     const docListeners = new Map();
     const zone = createFakeElement("div", "dropzone");
@@ -557,7 +562,9 @@ test("English and Spanish homepage drag listeners ignore non-file drags and acce
         },
       },
       location: { href: "https://cardis.test/" },
+      matchMedia: () => ({ matches: true, addEventListener() {} }),
       document: {
+        documentElement: { lang },
         getElementById: (id) => byId.get(id) || null,
         querySelector: () => null,
         addEventListener(type, fn) {
@@ -566,7 +573,7 @@ test("English and Spanish homepage drag listeners ignore non-file drags and acce
         },
       },
     };
-    vm.runInNewContext(match[1], sandbox);
+    vm.runInNewContext(homeJs, sandbox);
 
     const dispatchDoc = (type, ev) => {
       for (const fn of docListeners.get(type) || []) fn(ev);
