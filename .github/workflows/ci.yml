@@ -23,6 +23,11 @@
 # evidence checks that need no corpus. They read committed files only, but
 # many import src/, so the job runs on every PR. Measured the same day:
 # 440 checks in 19 s, the whole job in 30 s.
+#
+# Amended 2026-12-26: the port job adds pkg sync (`diff -q -r port/pkg
+# site/viewer/pkg`) and Node viewer tests (`node --test tests/*.mjs`)
+# using the pinned Node 22 setup, mirroring scripts/check.sh without
+# adding a new runner or corpus dependency. Playwright stays local.
 
 name: CI
 
@@ -43,10 +48,13 @@ jobs:
     name: lint (ruff)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
+          cache: pip
       - name: Install pinned ruff
         # Version lives in pyproject.toml ([lint] extra): single source
         # of truth so dev machines and CI flag the same things.
@@ -58,23 +66,47 @@ jobs:
     name: tests (pytest, synthetic fixtures)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
+          cache: pip
       - name: Install package
         run: python -m pip install -e '.[test]'
+      - name: Cache cargo (registry, git deps, target dir)
+        # Job-scoped key avoids write contention with the port job while
+        # still seeding from cargo-<os>- when cold.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            port/target
+          key: cargo-tests-${{ runner.os }}-${{ hashFiles('port/Cargo.lock') }}
+          restore-keys: |
+            cargo-tests-${{ runner.os }}-
+            cargo-${{ runner.os }}-
+      - name: Install pinned toolchain
+        # rust-toolchain.toml is the single source of truth; bare
+        # `rustup toolchain install` inside port/ installs what it pins.
+        working-directory: port
+        run: rustup toolchain install
       - name: Pytest
-        run: python -m pytest -q
+        run: python -m pytest -n auto -q
 
   evidence:
     name: evidence (committed checks, no corpus)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
+          cache: pip
       - name: Install package
         run: python -m pip install -e '.[test]'
       - name: Run the registry (scripts/triage/checks.toml)
@@ -84,10 +116,13 @@ jobs:
     name: binary guard (no CATIA binaries staged)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
+          cache: pip
       - name: Install package
         run: python -m pip install -e '.[test]'
       - name: Guard test (A2, #12)
@@ -102,11 +137,13 @@ jobs:
     name: "port (cargo: build native + wasm32, fmt, clippy, test; wasm-pack web + node tests)"
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Cache cargo (registry, git deps, target dir)
         # Spec §7: "cargo cached". The lockfile hash keys the cache; a
         # dependency bump re-builds, everything else stays warm.
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -122,8 +159,8 @@ jobs:
         # inside port/ installs exactly what it pins.
         working-directory: port
         run: rustup toolchain install
-      - name: Pin Node for the wasm-bindgen tests
-        uses: actions/setup-node@v6
+      - name: Pin Node for wasm-bindgen and viewer tests
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "22"
       - name: Install pinned wasm-pack (0.15.1, sha256-verified)
@@ -148,7 +185,9 @@ jobs:
         run: cargo fmt --check
       - name: Clippy (the numeric-contract lint policy, spec §2.2)
         working-directory: port
-        run: cargo clippy --locked -- -D warnings
+        run: |
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --target wasm32-unknown-unknown --all-targets -- -D warnings
       - name: Test (fixture-free micro tests)
         working-directory: port
         run: cargo test --locked
@@ -163,14 +202,28 @@ jobs:
           spec §7 step 6, the §7 fixture subset)
         working-directory: port
         run: wasm-pack test --node
-      - name: Verify shipped pkg copies match byte for byte
-        run: diff -q -r port/pkg site/viewer/pkg
-      - uses: actions/setup-python@v7
+      - name: pkg sync (port/pkg vs site/viewer/pkg)
+        # V4 review F1 (ticket #43): the shipped viewer copy (site/viewer/pkg/)
+        # served by gh-pages must stay byte-identical to port/pkg/.
+        run: |
+          diff -q -r port/pkg site/viewer/pkg || {
+            echo "::error::port/pkg and site/viewer/pkg have diverged. Rebuild with wasm-pack and refresh BOTH copies together, or neither." >&2
+            exit 1
+          }
+      - name: Viewer tests under Node (tests/*.mjs)
+        run: node --test tests/*.mjs
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - name: Install Python test dependencies for product parity
+      - name: Install Python test dependencies for parity and freshness gates
         run: python -m pip install -e '.[test]'
+      - name: WASM freshness check (source digest, pkg sync, JS/TS bindings)
+        run: python scripts/check_wasm_freshness.py --check-dir port/target/wasm-pack-check
       - name: Synthetic Python / Native Rust / WASM product parity (#1302)
         env:
           PRODUCT_PARITY_REQUIRE: "1"
         run: python -m pytest -v tests/test_product_parity.py
+      - name: Synthetic Python / Native Rust / WASM geometry parity
+        env:
+          GEOMETRY_PARITY_REQUIRE: "1"
+        run: python -m pytest -v tests/test_geometry_parity.py
