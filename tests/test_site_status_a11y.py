@@ -10,7 +10,6 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -55,7 +54,6 @@ def test_viewer_hidden_status_banners_do_not_act_as_hidden_live_regions() -> Non
             assert "aria-live=" not in tag, f"{rel}: #{elem_id} must not be a hidden live region"
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 @pytest.mark.parametrize("lang", ["en", "es"])
 def test_common_js_announcer_copy_and_theme_toggle(lang: str) -> None:
     common_src = COMMON_JS.read_text(encoding="utf-8")
@@ -214,7 +212,6 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
         assert res["afterCopy2"]["history"][-2:] == ["", "Copied"]
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 @pytest.mark.parametrize("lang", ["en", "es"])
 def test_viewer_i18n_exposes_cardis_translate(lang: str) -> None:
     i18n_src = I18N_JS.read_text(encoding="utf-8")

@@ -58,7 +58,6 @@ def test_gallery_markup_and_focus_styles() -> None:
     assert pick_label and pick_label.group(1).strip()
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_gallery_mesh_pick_aria_pressed_and_announcements() -> None:
     html = GALLERY_HTML.read_text(encoding="utf-8")
     data_js = GALLERY_DATA.read_text(encoding="utf-8")
