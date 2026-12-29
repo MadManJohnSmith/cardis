@@ -40,10 +40,14 @@ DEFAULT_CORPUS_ROOT = Path("/home/alan/dev/catpart-corpus")
 DEFAULT_OCC_PYTHON = Path.home() / ".local/share/catpart-occ/bin/python"
 DEFAULT_LOCK = Path("/tmp/catpart-corpus-run.lock")
 EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88cf6b91d11b164"
+# Re-pinned for PR #1416 (per #837): exact_step_validate.py adds BVH indexing,
+# cone/B-spline lower bounds, regex Rule 1 parsing, and distinct worker_timeout/
+# worker_crash reporting (ADR-0006 tolerances and Rules 1-3 unchanged);
+# exact_step_corpus_run.py adds --validator-timeout-s and timeout/crash cause split.
 EXPECTED_SOURCE_HASHES = {
-    "scripts/triage/exact_step_corpus_run.py": "fc9f21584ab125d47e179b4568c2d69b62ad98d775d1b10ee54c4625e68d6843",
+    "scripts/triage/exact_step_corpus_run.py": "8081aba6f0643cb880331dac108ae18f272c4c4f799d391dc39762e76b29c6ca",
     "scripts/triage/exact_step_emitter.py": "017df96fafdb4a647ddd9b9b8d08c203db923793e7367b85548134a307239f4c",
-    "scripts/triage/exact_step_validate.py": "6071aa97b84a768537807a95d2fbc43bb8bf01d71e0ac67d26e0daa09da81992",
+    "scripts/triage/exact_step_validate.py": "22abf239f3e95f12972871e63d341625b4f73d668951a82a8818cf04c0e62c97",
     "src/catpart/brep/exact_types.py": "4dc434298fb510156e33ad5511de653bec6963c0f868972296b296b1ad1ccdb8",
 }
 EXPECTED_PARTS = 1381
