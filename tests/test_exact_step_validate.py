@@ -1159,6 +1159,25 @@ def test_worker_timeout_recovers(tmp_path) -> None:
         assert v2.ok
 
 
+@requires_occt
+def test_worker_timeout_and_crash_refusals_are_distinct(tmp_path) -> None:
+    step = _write(tmp_path, "cube.step", cube_step())
+    verts, tris = cube_mesh()
+    with esv.PersistentOCCTValidator(timeout_s=0.001) as validator:
+        v_timeout = esv.validate_exact_step(validator, step, vertices=verts, triangles=tris)
+        assert not v_timeout.ok
+        assert v_timeout.refusal and "worker_timeout:" in v_timeout.refusal
+        assert "worker_crash:" not in v_timeout.refusal
+
+        validator.timeout_s = 60.0
+        os.kill(validator.pid, 9)
+        time.sleep(0.2)
+        v_crash = esv.validate_exact_step(validator, step, vertices=verts, triangles=tris)
+        assert not v_crash.ok
+        assert v_crash.refusal and "worker_crash:" in v_crash.refusal
+        assert "worker_timeout:" not in v_crash.refusal
+
+
 # ---------------------------------------------------------------------------
 # CLI modes (OCCT-gated except --selftest)
 # ---------------------------------------------------------------------------
