@@ -60,7 +60,13 @@ def load(paths: list[Path]) -> dict[str, dict]:
 
 def timed_out(row: dict) -> bool:
     # Written by exact_step_corpus_run.py and PersistentOCCTValidator.validate.
-    return str(row.get("refusal") or "").startswith(("timeout:", "worker: worker restart after timeout"))
+    return str(row.get("refusal") or "").startswith(
+        (
+            "timeout:",
+            "worker: worker_timeout:",
+            "worker: worker restart after timeout",
+        )
+    )
 
 
 def delta(base: dict | None, arm: dict | None) -> str:
