@@ -351,6 +351,7 @@
         <p class="lede">Parts and sub-assemblies in this product, with placement status for each instance.</p>
         <details class="tech-details"><summary>Technical details</summary><p class="dim">Hierarchical instance tree &amp; classification (spec §3.2, §6.2).</p></details>
         <div id="assembly-summary-bar" class="assembly-summary-bar"></div>
+        <div id="assembly-mass-rollup" class="assembly-mass-rollup-host"></div>
         <div id="assembly-missing-banner" class="missing-parts-banner" hidden></div>
         <input type="file" id="assembly-folder-input" accept=".CATPart,.catpart,.CATProduct,.catproduct" webkitdirectory directory multiple hidden>
         <div id="assembly-actions" class="assembly-actions" role="toolbar" aria-label="Assembly bulk actions">
@@ -393,6 +394,60 @@
       </section>
 
       <!-- Part Mode Panels (Phase 5 Preserved) -->
+      <section id="mass-panel" class="panel" hidden>
+        <details class="fold" open><summary><h2>Mass properties</h2></summary>
+        <div class="mass-body">
+          <div class="mass-unit-row">
+            <span class="mass-unit-label">Units</span>
+            <div id="mass-unit-toggle" class="unit-toggle" role="group" aria-label="Unit selection">
+              <button type="button" class="unit-btn active" data-unit="mm" aria-pressed="true">mm</button>
+              <button type="button" class="unit-btn" data-unit="cm" aria-pressed="false">cm</button>
+              <button type="button" class="unit-btn" data-unit="in" aria-pressed="false">in</button>
+            </div>
+          </div>
+          <div class="mass-material-row">
+            <select id="mass-material" class="mass-material-select" aria-label="Material preset">
+              <option value="aluminum-6061" selected>Aluminum 6061</option>
+              <option value="steel-304">Steel 304</option>
+              <option value="titanium-ti6al4v">Titanium Ti-6Al-4V</option>
+              <option value="abs">ABS</option>
+              <option value="custom">Custom</option>
+            </select>
+            <div class="mass-density-wrap">
+              <input id="mass-density" class="mass-density-input" type="number" step="0.01" min="0.01" value="2.70" aria-label="Material density in g/cm3">
+              <span class="mass-density-unit">g/cm³</span>
+            </div>
+          </div>
+          <dl class="mass-dl">
+            <div class="mass-row">
+              <dt>Extents</dt>
+              <dd id="mass-extents">—</dd>
+            </div>
+            <div class="mass-row">
+              <dt>Surface area</dt>
+              <dd id="mass-area">—</dd>
+            </div>
+            <div class="mass-row">
+              <dt>Volume</dt>
+              <dd id="mass-volume">—</dd>
+            </div>
+            <div class="mass-row">
+              <dt>Center of gravity</dt>
+              <dd id="mass-cog">—</dd>
+            </div>
+            <div class="mass-row mass-row-total">
+              <dt>Mass</dt>
+              <dd id="mass-weight">—</dd>
+            </div>
+          </dl>
+          <div id="mass-notice" class="mass-notice" role="status" hidden></div>
+          <div class="mass-actions">
+            <button id="cog-toggle" type="button" class="mass-action-btn" aria-pressed="false" disabled>Show CoG marker</button>
+            <button id="mass-copy-json" type="button" class="mass-action-btn">Copy JSON</button>
+          </div>
+        </div>
+        </details>
+      </section>
       <section id="geometry-panel" class="panel" hidden>
         <div class="fold">
           <h2 class="fold-head"><button type="button" class="fold-toggle" aria-expanded="true" aria-controls="geometry-body">Geometric Properties</button></h2>
