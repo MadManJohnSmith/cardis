@@ -41,15 +41,16 @@ DEFAULT_OCC_PYTHON = Path.home() / ".local/share/catpart-occ/bin/python"
 DEFAULT_LOCK = Path("/tmp/catpart-corpus-run.lock")
 EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88cf6b91d11b164"
 # Re-pinned for PR #1374 (ADR-0006 validator hardening & per-solid cap metadata,
-# merged with main / PR #1421 emitter retry cache & stored-solid fallback):
+# merged with main / PR #1421 emitter retry cache & PR #1416 BVH/timeout split):
 # - exact_types.py: add MAX_CHORD_VOLUME_TOL_REL = 0.25 and reject chord_vol_tol_rel >= 1.0 / non-finite.
 # - exact_step_validate.py & exact_step_corpus_run.py: fail Rule 2 on BRepCheck_UnorientableShape and
-#   enforce fail-closed Rule 3 ceiling MAX_CHORD_VOLUME_TOL_REL = 0.25 (plus PR #1421 fallback runner).
+#   enforce fail-closed Rule 3 ceiling MAX_CHORD_VOLUME_TOL_REL = 0.25 (plus PR #1421 fallback runner
+#   and PR #1416 BVH indexing, cone/B-spline lower bounds, regex Rule 1 parsing, and timeout/crash split).
 # - exact_step_emitter.py: emit per-solid shell_closure_planar_cap_solids metadata (plus PR #1421 retry cache).
 EXPECTED_SOURCE_HASHES = {
-    "scripts/triage/exact_step_corpus_run.py": "e7081be9957c74c2a415980b2494b3ffcd876b68433fd05fa30274dd4ce1d2d0",
+    "scripts/triage/exact_step_corpus_run.py": "1eaf281ff6c2668b3308bfc827c2978f63bf76d36e01b92ad2481c52ef40cf55",
     "scripts/triage/exact_step_emitter.py": "7155f144dc15cde479d61734e91ba42ce3133a6613052b10ac357e11247a5123",
-    "scripts/triage/exact_step_validate.py": "5b6f12be987829461e0ebdac6788f33beefd1c7da17089259760938b7e6d9f7a",
+    "scripts/triage/exact_step_validate.py": "4a8041df7fe8b4e199595563ffe28977c49d6bcbdc292b67c2165781ec170fc8",
     "src/catpart/brep/exact_types.py": "5de74fa6cb200ad025c41d58e4bbd6a87ec7a64eb98c6a06e1503d03518240ed",
 }
 EXPECTED_PARTS = 1381

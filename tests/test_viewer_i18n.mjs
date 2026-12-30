@@ -332,3 +332,68 @@ test("MutationObserver re-translates dynamic title updates without feedback loop
   assert.equal(visBtn.getAttribute("title"), "Mostrar todas las instancias");
   assert.equal(visBtn.setAttributeCalls, callsAfterInsert + 4);
 });
+
+test("i18n.js translates mass-properties notices, inspector rows, and assembly rollup strings", () => {
+  const { root, createElement, runI18n } = makeDom("es");
+
+  const nodes = {
+    openNotice: createElement("p", {}, [
+      "Open shell — volume, center of gravity, and mass are withheld because the mesh is not closed.",
+    ]),
+    ambigNotice: createElement("p", {}, [
+      "Ambiguous or overlapping shells — volume, center of gravity, and mass are withheld.",
+    ]),
+    inspTitle: createElement("div", {}, ["Geometric & mass properties"]),
+    extents: createElement("span", {}, ["Extents"]),
+    volume: createElement("span", {}, ["Volume"]),
+    localCog: createElement("span", {}, ["Local CoG"]),
+    worldCog: createElement("span", {}, ["World CoG"]),
+    mass: createElement("span", {}, ["Mass"]),
+    copiedBtn: createElement("button", {}, ["Copied"]),
+    rollupTitle: createElement("span", {}, ["Assembly mass rollup"]),
+    unitGroup: createElement("div", { "aria-label": "Assembly mass unit" }),
+    matSelect: createElement("select", { "aria-label": "Assembly material preset" }, [
+      createElement("option", {}, ["Aluminum 6061 (2.70 g/cm³)"]),
+      createElement("option", {}, ["Steel 304 (8.00 g/cm³)"]),
+      createElement("option", {}, ["Titanium Ti-6Al-4V (4.43 g/cm³)"]),
+    ]),
+    totalVol: createElement("dt", {}, ["Total volume"]),
+    totalMass: createElement("dt", {}, ["Total mass"]),
+    excluded: createElement("div", {}, [
+      "Excluded from volume/mass: 2 unresolved, 1 undecodable, 3 open-shell, 4 without mass data",
+    ]),
+  };
+
+  for (const el of Object.values(nodes)) {
+    root.appendChild(el);
+  }
+  runI18n();
+
+  assert.equal(
+    nodes.openNotice.firstChild.nodeValue,
+    "Cáscara abierta — el volumen, el centro de gravedad y la masa se omiten porque la malla no está cerrada.",
+  );
+  assert.equal(
+    nodes.ambigNotice.firstChild.nodeValue,
+    "Cáscaras ambiguas o superpuestas — el volumen, el centro de gravedad y la masa se omiten.",
+  );
+  assert.equal(nodes.inspTitle.firstChild.nodeValue, "Propiedades geométricas y de masa");
+  assert.equal(nodes.extents.firstChild.nodeValue, "Dimensiones");
+  assert.equal(nodes.volume.firstChild.nodeValue, "Volumen");
+  assert.equal(nodes.localCog.firstChild.nodeValue, "CdG local");
+  assert.equal(nodes.worldCog.firstChild.nodeValue, "CdG global");
+  assert.equal(nodes.mass.firstChild.nodeValue, "Masa");
+  assert.equal(nodes.copiedBtn.firstChild.nodeValue, "Copiado");
+  assert.equal(nodes.rollupTitle.firstChild.nodeValue, "Resumen de masa del ensamble");
+  assert.equal(nodes.unitGroup.getAttribute("aria-label"), "Unidad de masa del ensamble");
+  assert.equal(nodes.matSelect.getAttribute("aria-label"), "Material predefinido del ensamble");
+  assert.equal(nodes.matSelect.childNodes[0].firstChild.nodeValue, "Aluminio 6061 (2.70 g/cm³)");
+  assert.equal(nodes.matSelect.childNodes[1].firstChild.nodeValue, "Acero 304 (8.00 g/cm³)");
+  assert.equal(nodes.matSelect.childNodes[2].firstChild.nodeValue, "Titanio Ti-6Al-4V (4.43 g/cm³)");
+  assert.equal(nodes.totalVol.firstChild.nodeValue, "Volumen total");
+  assert.equal(nodes.totalMass.firstChild.nodeValue, "Masa total");
+  assert.equal(
+    nodes.excluded.firstChild.nodeValue,
+    "Excluidas de volumen/masa: 2 sin resolver, 1 sin decodificar, 3 cáscara abierta, 4 sin datos de masa",
+  );
+});
