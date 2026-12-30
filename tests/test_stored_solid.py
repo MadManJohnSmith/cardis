@@ -758,8 +758,9 @@ def test_stored_solid_recovers_pcurve_outlier_corner_mesh_gap_and_cone_apex() ->
 
 
 def test_edge_curve_writers_match_projected_endpoints_within_curve_tol() -> None:
-    """_patch_line and _fitted_curve enforce CURVE_TOL_MM endpoint matching on projected corners."""
+    """_patch_line and _fitted_curve enforce CURVE_TOL_MM endpoints and on-surface interiors."""
     surface = ss._nurbs(patch(False))
+    edge_surface = ss._face_surface(surface, True)
     form = ss._line_form(doubles(0.9, 6.0, -1.0, 0.0, 0.0, 0.7), 7)
     edge = ss.Edge(1, 2, 3, form, surface, 0.0, 0.7)
     raw_start, raw_end = edge.ends
@@ -774,9 +775,11 @@ def test_edge_curve_writers_match_projected_endpoints_within_curve_tol() -> None
     assert math.dist(curve["control_points"][0], near_end) == 0.0
     assert math.dist(curve["control_points"][-1], near_start) == 0.0
 
-    # Beyond CURVE_TOL_MM (5e-4 mm): _patch_line defers (returns None) so _fitted_curve handles it.
-    proj_start = (raw_start[0] + 5e-4, raw_start[1], raw_start[2])
-    proj_end = (raw_end[0], raw_end[1] - 5e-4, raw_end[2])
+    # Beyond CURVE_TOL_MM *along* the surface: _patch_line defers to _fitted_curve,
+    # whose endpoints match within CURVE_TOL_MM and interior samples stay within RULE_3_MM.
+    proj_start = surface.point(0.9 - 5e-4, 6.0)
+    proj_end = surface.point(0.2 + 5e-4, 6.0)
+    assert math.dist(proj_start, raw_start) > ss.CURVE_TOL_MM
     assert ss._patch_line(edge, proj_start, proj_end) is None
 
     fitted = ss._fitted_curve(edge, proj_start, proj_end)
@@ -785,6 +788,81 @@ def test_edge_curve_writers_match_projected_endpoints_within_curve_tol() -> None
     eval_end = ss.spline_geometry.curve_evaluate(fitted, knots[-1])
     assert math.dist(eval_start, proj_start) <= ss.CURVE_TOL_MM
     assert math.dist(eval_end, proj_end) <= ss.CURVE_TOL_MM
+    for frac in (0.1, 0.25, 0.5, 0.75, 0.9):
+        u_eval = knots[0] + (knots[-1] - knots[0]) * frac
+        pt = ss.spline_geometry.curve_evaluate(fitted, u_eval)
+        assert ss._surface_gap(edge_surface, pt) <= ss.RULE_3_MM
+
+    # Pulling an endpoint off the surface beyond RULE_3_MM (e.g. 0.004 mm) must be refused
+    # rather than silently emitting a spline off its surface.
+    off_start = (raw_start[0], raw_start[1], raw_start[2] + 0.004)
+    with pytest.raises(ss.Unread, match="edge-off-surface"):
+        ss._fitted_curve(edge, off_start, raw_end)
+
+
+def test_fallback_corner_keeps_exact_circle_and_counts_metadata() -> None:
+    """Fallback corners at HalfBar b+ keep exact CIRCLE edges (0 mm off cylinder) and count metadata."""
+    for shift in (0.004, 0.010, 0.019):
+        bar = HalfBar()
+        for name, param_idx, value in (
+            ("up +", 3, shift),
+            ("arc b", 3, shift),
+            ("line b", 4, RADIUS - shift),
+        ):
+            edge_id = bar.edges[name]
+            parts = st.references(bar.records[edge_id][1])[0]
+            curve, param = parts[0], parts[param_idx]
+            broken(bar, param, refs(curve) + number(1) + struct.pack("<dI", value, 1))
+        export = write(bar)
+        assert export.refusal is None
+        assert export.step_text.count("CIRCLE(") == 2
+        assert export.step_text.count("B_SPLINE_CURVE_WITH_KNOTS(") == 0
+        assert export.metadata["stored_solids"] == 1
+        assert export.metadata["corner_refit_fallbacks"] == 1
+        assert export.metadata["corner_refit_fallback_max_gap_mm"] > ss.RULE_3_MM
+
+
+def test_near_tangent_rank_lt_3_requires_strict_residual_or_marks_unresolved() -> None:
+    """Near-tangent rank < 3 corners reject 0.005..0.06 mm tangential drift instead of accepting under RULE_3_MM."""
+    cyl = ss.FaceSurface(
+        "CYLINDRICAL_SURFACE",
+        {"origin": (0.0, 2.0, 0.0), "axis": (0.0, 0.0, 1.0), "radius": 2.0},
+        True,
+        "decoded",
+        0.0,
+        0.0,
+    )
+    pl_y = ss.FaceSurface(
+        "PLANE",
+        {"origin": (0.0, 0.0, 0.0), "normal": (0.0, 1.0, 0.0)},
+        True,
+        "decoded",
+        0.0,
+        0.0,
+    )
+    pl_z = ss.FaceSurface(
+        "PLANE",
+        {"origin": (0.0, 0.0, 0.0), "normal": (0.0, 0.0, 1.0)},
+        True,
+        "decoded",
+        0.0,
+        0.0,
+    )
+    surfaces = (cyl, pl_y, pl_z)
+
+    # Exact tangent corner and sub-2e-3 mm drift resolve cleanly to (0, 0, 0).
+    assert ss._project_corner(surfaces, (0.0, 0.0, 0.0), 1) == pytest.approx(
+        (0.0, 0.0, 0.0), abs=1e-12
+    )
+    assert ss._project_corner(surfaces, (0.001, 0.0, 0.0), 1) == pytest.approx(
+        (0.0, 0.0, 0.0), abs=1e-12
+    )
+
+    # Tangential drift beyond 2e-3 mm (0.005..0.06 mm) leaves rank < 3 and must be refused
+    # by _project_corner rather than accepted under the RULE_3_MM residual floor.
+    for drift in (0.005, 0.010, 0.030, 0.060):
+        with pytest.raises(ss.Unread, match="corner-refit-"):
+            ss._project_corner(surfaces, (drift, 0.0, 0.0), 1)
 
 
 def test_stored_solid_recovers_spindle_torus_catia_vertex_tol_and_nurbs_search_slack() -> None:
