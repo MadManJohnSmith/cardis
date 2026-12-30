@@ -1322,8 +1322,8 @@ function fmtFileSize(bytes) {
 }
 
 function fmtFileKind(kind) {
-  if (kind === "part") return "Part";
-  if (kind === "product") return "Assembly";
+  if (kind === "part") return t("meta.fileType.part");
+  if (kind === "product") return t("meta.fileType.assembly");
   return kind || "—";
 }
 
@@ -1517,7 +1517,7 @@ function renderFeatureTree(tree, hasGeometry) {
       <div class="tech-details-body">
         <div class="kv"><span>${esc(t("feature.mode"))}</span><code>feature-tree-only</code></div>
         <div class="kv"><span>CATPrtCont</span><code>${tree.containers.catprtcont}</code></div>
-        <p class="feature-note dim">${tree.feature_names} framed feature-name record(s), byte order — a name census of the parametric records.</p>
+        <p class="feature-note dim">${esc(t("feature.framedNote", { count: formatNumber(tree.feature_names) }))}</p>
       </div>
     </details>
   `;
@@ -2147,9 +2147,13 @@ async function loadFlatAssemblyFromQuery() {
     counts.unresolvedInstances || counts.undecodableInstances
   ) {
     throw new Error(
-      `flat assembly is incomplete: ${counts.totalInstances}/${manifest.instances.length} instances, ` +
-      `${counts.uniqueGeometries}/${manifest.instances.length} meshes, ` +
-      `${counts.unresolvedInstances} unresolved, ${counts.undecodableInstances} undecodable`,
+      t("status.flatAssemblyIncomplete", {
+        totalInstances: counts.totalInstances,
+        expectedInstances: manifest.instances.length,
+        uniqueGeometries: counts.uniqueGeometries,
+        unresolved: counts.unresolvedInstances,
+        undecodable: counts.undecodableInstances,
+      }),
     );
   }
   const assemblyDoc = normalizeFlatAssemblyDocument(manifest);
@@ -2637,8 +2641,12 @@ async function loadS42MeshCollection(catalog, epoch = nextLoadEpoch()) {
     counts.unresolvedInstances || counts.undecodableInstances
   ) {
     throw new Error(
-      `S42 mesh view is incomplete: ${counts.uniqueGeometries}/${S42_RENDERED_PART_COUNT} meshes decoded; ` +
-      `${counts.unresolvedInstances} unresolved and ${counts.undecodableInstances} undecodable.`,
+      t("status.s42Incomplete", {
+        decoded: counts.uniqueGeometries,
+        total: S42_RENDERED_PART_COUNT,
+        unresolved: counts.unresolvedInstances,
+        undecodable: counts.undecodableInstances,
+      }),
     );
   }
 

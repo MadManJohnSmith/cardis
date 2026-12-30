@@ -10,7 +10,9 @@ import {
   STATUS_UNRESOLVED,
   createBadgeElement,
   createInspectorElement,
+  createStatusDescriptionsElement,
   createSummaryBarElement,
+  renderInspectorHtml,
 } from "../site/viewer/assembly_ui.js";
 
 function makeMockDoc(lang) {
@@ -131,6 +133,8 @@ test("assembly_ui DOM builders localize badges, summary bar, and inspector in Sp
       instance_name: "Bolt_1",
       part_number: "bolt.CATPart",
       placement_status: STATUS_UNDECODABLE,
+      pairing_rule: "triple",
+      object_tag: 0x2a,
       classification_detail: "RAW_CODE_ERR",
     },
     {},
@@ -138,6 +142,116 @@ test("assembly_ui DOM builders localize badges, summary bar, and inspector in Sp
   );
   const inspectorText = collectText(inspector);
   assert.match(inspectorText, /Posición no disponible/);
+  assert.match(inspectorText, /Detalles técnicos/);
+  assert.match(inspectorText, /Regla de unión/);
+  assert.match(inspectorText, /Clasificación/);
+  assert.match(inspectorText, /Etiqueta de objeto/);
+  assert.match(
+    inspectorText,
+    /No se puede resolver la transformación desde los registros binarios\. No se oculta ni se sustituye por la identidad\./,
+  );
+  assert.doesNotMatch(inspectorText, /Technical details|Pairing Rule|Classification|Object Tag|Transform unresolvable/);
   // Technical detail code remains untranslated
   assert.match(inspectorText, /RAW_CODE_ERR/);
+  assert.match(inspectorText, /triple/);
+  assert.match(inspectorText, /0x2a \(42\)/);
+
+  const identityInspector = createInspectorElement(
+    {
+      instance_name: "Base_1",
+      part_number: "base.CATPart",
+      placement_status: STATUS_IDENTITY,
+      pairing_rule: "desc_block",
+      object_tag: 0x10,
+    },
+    {},
+    esDoc,
+  );
+  const identityText = collectText(identityInspector);
+  assert.match(identityText, /Detalles técnicos/);
+  assert.match(identityText, /Regla de unión/);
+  assert.match(identityText, /Clasificación/);
+  assert.match(identityText, /Etiqueta de objeto/);
+  assert.match(
+    identityText,
+    /El CATProduct no declara una transformación _Position\. Se coloca en el origen identidad\./,
+  );
+  assert.doesNotMatch(identityText, /Technical details|Pairing Rule|Classification|Object Tag|No _Position transform/);
+
+  const statusDescs = createStatusDescriptionsElement(esDoc);
+  const statusDescText = collectText(statusDescs);
+  assert.match(statusDescText, /Colocada en su posición 3D dentro del ensamble/);
+  assert.match(statusDescText, /Colocada en el origen del ensamble \(0, 0, 0\)/);
+  assert.match(statusDescText, /No se encontró el archivo de la pieza/);
+  assert.match(statusDescText, /No se pudo leer la posición/);
+  assert.doesNotMatch(
+    statusDescText,
+    /Placed at its 3D position|Placed at the assembly origin|Part file not found|Position could not be read/,
+  );
+
+  const prevDoc = globalThis.document;
+  globalThis.document = esDoc;
+  try {
+    const html = renderInspectorHtml({
+      instance_name: "Plate_1",
+      part_number: "plate.CATPart",
+      placement_status: STATUS_PLACED,
+      pairing_rule: "triple",
+      object_tag: 0x33,
+      transform: [1, 2, 3, 1, 0, 0, 0],
+    });
+    assert.match(html, /Detalles técnicos/);
+    assert.match(html, /Regla de unión/);
+    assert.match(html, /Clasificación/);
+    assert.match(html, /Etiqueta de objeto/);
+    assert.doesNotMatch(html, /Technical details|Pairing Rule|Classification|Object Tag/);
+  } finally {
+    if (prevDoc === undefined) delete globalThis.document;
+    else globalThis.document = prevDoc;
+  }
+});
+
+test("i18n translates file kind, framed feature-name note, and incomplete assembly errors", () => {
+  const enDoc = makeMockDoc("en");
+  const esDoc = makeMockDoc("es");
+
+  assert.equal(t("meta.fileType.part", null, enDoc), "Part");
+  assert.equal(t("meta.fileType.assembly", null, enDoc), "Assembly");
+  assert.equal(t("meta.fileType.part", null, esDoc), "Pieza");
+  assert.equal(t("meta.fileType.assembly", null, esDoc), "Ensamble");
+
+  assert.equal(
+    t("feature.framedNote", { count: 12 }, enDoc),
+    "12 framed feature-name record(s), byte order — a name census of the parametric records.",
+  );
+  assert.equal(
+    t("feature.framedNote", { count: 12 }, esDoc),
+    "12 registros de nombres de operaciones, en orden de bytes: un censo de nombres de los registros paramétricos.",
+  );
+
+  assert.equal(
+    t(
+      "status.flatAssemblyIncomplete",
+      { totalInstances: 2, expectedInstances: 3, uniqueGeometries: 2, unresolved: 1, undecodable: 0 },
+      enDoc,
+    ),
+    "flat assembly is incomplete: 2/3 instances, 2/3 meshes, 1 unresolved, 0 undecodable",
+  );
+  assert.equal(
+    t(
+      "status.flatAssemblyIncomplete",
+      { totalInstances: 2, expectedInstances: 3, uniqueGeometries: 2, unresolved: 1, undecodable: 0 },
+      esDoc,
+    ),
+    "el ensamble plano está incompleto: 2/3 instancias, 2/3 mallas, 1 sin resolver, 0 sin decodificar",
+  );
+
+  assert.equal(
+    t("status.s42Incomplete", { decoded: 10, total: 12, unresolved: 1, undecodable: 1 }, enDoc),
+    "S42 mesh view is incomplete: 10/12 meshes decoded; 1 unresolved and 1 undecodable.",
+  );
+  assert.equal(
+    t("status.s42Incomplete", { decoded: 10, total: 12, unresolved: 1, undecodable: 1 }, esDoc),
+    "La vista de malla S42 está incompleta: 10/12 mallas decodificadas; 1 sin resolver y 1 sin decodificar.",
+  );
 });

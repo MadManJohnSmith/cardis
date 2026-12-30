@@ -979,20 +979,20 @@ export function renderInspectorHtml(instance, options = {}) {
         ${renderTransformTableHtml(instance.transform, normStatus, { detail })}
       </div>
       <details class="tech-details">
-        <summary>Technical details</summary>
+        <summary>${escapeHtml(t("common.technicalDetails"))}</summary>
         <div class="tech-details-body">
           <div class="inspector-kv">
             <div class="kv-row">
-              <span class="kv-key">Pairing Rule</span>
+              <span class="kv-key">${escapeHtml(t("assembly.inspector.pairingRule"))}</span>
               <span class="kv-val"><code>${escapeHtml(rule)}</code></span>
             </div>
             <div class="kv-row">
-              <span class="kv-key">Classification</span>
+              <span class="kv-key">${escapeHtml(t("assembly.inspector.classification"))}</span>
               <span class="kv-val"><code>${escapeHtml(normStatus)}</code></span>
             </div>
             ${tag ? `
             <div class="kv-row">
-              <span class="kv-key">Object Tag</span>
+              <span class="kv-key">${escapeHtml(t("assembly.inspector.objectTag"))}</span>
               <span class="kv-val"><code>${escapeHtml(tag)}</code></span>
             </div>` : ""}
           </div>
@@ -1444,7 +1444,7 @@ export function createStatusDescriptionsElement(doc = null) {
     const span = d.createElement("span");
     span.id = getStatusDescriptionId(status);
     span.setAttribute("data-status", status);
-    span.textContent = cfg.tooltip;
+    span.textContent = t(cfg.tooltipKey, null, d);
     container.appendChild(span);
   }
 
@@ -2046,7 +2046,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     desc.textContent = t("assembly.notice.undecodableBody", null, d);
     notice.appendChild(desc);
 
-    techNotes.push({ className: "dim", text: "Transform unresolvable from binary records. Anti-masking invariant strictly enforced." });
+    techNotes.push({ className: "dim", text: t("assembly.notice.undecodableTech", null, d) });
     if (detail) {
       techNotes.push({ className: "notice-detail dim", text: detail });
     }
@@ -2083,7 +2083,10 @@ export function createInspectorElement(instance, options = {}, doc = null) {
     desc.textContent = t("assembly.notice.identityBody", null, d);
     notice.appendChild(desc);
 
-    techNotes.push({ className: "dim", text: "No _Position transform declared in CATProduct pool. Placed at canonical identity origin." });
+    techNotes.push({
+      className: "dim",
+      text: `${t("assembly.notice.identityTechPrefix", null, d)}_Position${t("assembly.notice.identityTechSuffix", null, d)}`,
+    });
     section.appendChild(notice);
 
     resolvedTransform = [0, 0, 0, 1, 0, 0, 0];
@@ -2102,7 +2105,7 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   const techDetails = d.createElement("details");
   techDetails.className = "tech-details";
   const techSummary = d.createElement("summary");
-  techSummary.textContent = "Technical details";
+  techSummary.textContent = t("common.technicalDetails", null, d);
   techDetails.appendChild(techSummary);
 
   const techBody = d.createElement("div");
@@ -2115,9 +2118,9 @@ export function createInspectorElement(instance, options = {}, doc = null) {
   }
   const techKv = d.createElement("div");
   techKv.className = "inspector-kv";
-  appendKvRow(techKv, "Pairing Rule", rule, true);
-  appendKvRow(techKv, "Classification", normStatus, true);
-  if (tag) appendKvRow(techKv, "Object Tag", tag, true);
+  appendKvRow(techKv, t("assembly.inspector.pairingRule", null, d), rule, true);
+  appendKvRow(techKv, t("assembly.inspector.classification", null, d), normStatus, true);
+  if (tag) appendKvRow(techKv, t("assembly.inspector.objectTag", null, d), tag, true);
   techBody.appendChild(techKv);
 
   if (resolvedTransform) {
