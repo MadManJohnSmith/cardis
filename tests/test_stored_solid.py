@@ -786,3 +786,72 @@ def test_edge_curve_writers_match_projected_endpoints_within_curve_tol() -> None
     assert math.dist(eval_start, proj_start) <= ss.CURVE_TOL_MM
     assert math.dist(eval_end, proj_end) <= ss.CURVE_TOL_MM
 
+
+def test_stored_solid_recovers_spindle_torus_catia_vertex_tol_and_nurbs_search_slack() -> None:
+    """Recover horn/spindle tori, 1e-3..5e-2 mm CATIA vertex gaps, and NURBS search slack."""
+    # 1. Horn/spindle torus (major <= minor) does not crash _project_corner; remaining surfaces
+    # still project cleanly when the projected corner lies on the torus, and refuse when off it.
+    spindle_torus = ss.FaceSurface(
+        "TOROIDAL_SURFACE",
+        {
+            "origin": (0.0, 0.0, 0.0),
+            "axis": (0.0, 0.0, 1.0),
+            "major_radius": 2.0,
+            "minor_radius": 2.5,
+        },
+        True,
+        "decoded",
+        0.0,
+        0.0,
+    )
+    plane_z = ss._face_surface(ss._plane(plane((0, 0, 0), (1, 0, 0), (0, 1, 0))), True)
+    plane_y = ss._face_surface(ss._plane(plane((0, 0, 0), (1, 0, 0), (0, 0, 1))), True)
+    # Point (4.5, 0, 0) lies on spindle_torus (major+minor=4.5), plane_z (z=0), and plane_y (y=0).
+    snapped = ss._project_corner((spindle_torus, plane_z, plane_y), (4.5, 0.0008, -0.0006), 11)
+    assert snapped == pytest.approx((4.5, 0.0, 0.0), abs=1e-9)
+    with pytest.raises(ss.Unread, match="corner-refit-"):
+        ss._project_corner((spindle_torus, plane_z, plane_y), (4.505, 0.0, 0.0), 11)
+
+    # 2. CATIA V4/V5 vertex with 0.003 mm inter-edge spread (> 2e-3 mm shift, <= 5e-2 mm
+    # VERTEX_TOL_MM) keeps ``seed`` in place_vertices rather than failing with unfitted-faces.
+    bar = HalfBar()
+    # Perturb ALL incident edges at vertex b+ (5, 0, 0) by 0.003 mm off the bottom plane z=0
+    # so both seed and best_end exceed RULE_3_MM and ADR-0007's 2e-3 mm shift limit, while
+    # staying well inside VERTEX_TOL_MM (5e-2 mm).
+    edge_up = bar.edges["up +"]
+    curve_up, _v0, _v1, start_up, _end_up = st.references(bar.records[edge_up][1])[0]
+    broken(bar, start_up, refs(curve_up) + number(1) + struct.pack("<dI", 0.003, 1))
+    writer = ss._Writer(ss.Store(bar.records), "catia_v4_vertex_tol")
+    lumps = ss._shown_bodies(writer.store, mesh()[0])[0]
+    # Perturb the bottom plane z=0 on a copy of surfaces to verify fallback when seed is 0.003 mm off.
+    orig_group = writer._group_surfaces
+
+    def shifted_group(group_edges, edge_surfaces, seed=None):
+        surfs = orig_group(group_edges, edge_surfaces, seed)
+        if seed is not None and math.dist(seed, (RADIUS, 0.0, 0.0)) < 0.01:
+            shifted_plane = ss._face_surface(
+                ss._plane(plane((0, 0, -0.003), (1, 0, 0), (0, 1, 0))), True
+            )
+            return (*surfs, shifted_plane)
+        return surfs
+
+    writer._group_surfaces = shifted_group
+    writer.place_vertices(
+        set().union(*map(ss._lump_edges, lumps)),
+        ss._loops(writer.store, lumps),
+        ss._edge_surfaces(writer.store, lumps),
+    )
+    assert any(math.dist(p, (RADIUS, 0.0, 0.0)) <= ss.VERTEX_TOL_MM for p in writer.points.values())
+
+    # 3. _on_faces allows CORNER_TOL_MM (2e-2 mm) search slack for NURBS patches while keeping
+    # RULE_3_MM (1e-3 mm) for analytic surfaces.
+    nurbs_surface = ss._nurbs(patch(False))
+    nurbs_box = object.__new__(ss._FaceBox)
+    nurbs_box.surface = nurbs_surface
+    nurbs_box.low = [-10.0, -10.0, -10.0]
+    nurbs_box.high = [10.0, 10.0, 10.0]
+    nurbs_box.distance = lambda _p: 0.0
+    nurbs_box.gap = lambda _p: 0.005  # 5e-3 mm: > 2e-3 mm, <= CORNER_TOL_MM (2e-2 mm)
+    tri_points = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
+    assigned = list(ss._on_faces([nurbs_box], tri_points, [(0, 1, 2)]))
+    assert assigned == [(None, [(0, 1, 2)])]

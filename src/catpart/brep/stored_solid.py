@@ -1266,6 +1266,19 @@ def _surface_gap(surface: FaceSurface, point: Point3) -> float:
     return abs((across - float(params["radius"])) * math.cos(semi) - height * math.sin(semi))
 
 
+def _is_spindle_torus(surface: FaceSurface) -> bool:
+    """True when ``surface`` is a horn/spindle torus refused by ``exact_solid._torus_equation``."""
+    if surface.entity != "TOROIDAL_SURFACE":
+        return False
+    major = float(surface.params.get("major_radius", float("nan")))
+    minor = float(surface.params.get("minor_radius", float("nan")))
+    return (
+        not math.isfinite(major)
+        or not math.isfinite(minor)
+        or major <= minor * (1.0 + exact_solid.TORUS_MIN_RING_MARGIN)
+    )
+
+
 def _project_corner(
     surfaces: Sequence[FaceSurface], seed: Point3, vertex: int
 ) -> Point3:
@@ -1283,21 +1296,32 @@ def _project_corner(
         return seed
     shift_limit = exact_solid._corner_shift_limit(seed)
     residual_limit = max(exact_solid._corner_residual_limit(surfaces, seed), RULE_3_MM)
-    solved = exact_solid._solve_tangent_corner(
-        exact_solid._solve_corner(surfaces, seed, vertex),
-        surfaces,
-        seed,
-        vertex,
-        shift_limit,
-        residual_limit,
-    )
-    point, refusal, _action = exact_solid._accept_corner_refit(
-        solved, seed, shift_limit, residual_limit
-    )
+    spindle_tori = tuple(s for s in surfaces if _is_spindle_torus(s))
+    solvable = tuple(s for s in surfaces if not _is_spindle_torus(s)) if spindle_tori else surfaces
+    refusal: str | None = None
+    point = seed
+    if solvable:
+        solved = exact_solid._solve_tangent_corner(
+            exact_solid._solve_corner(solvable, seed, vertex),
+            solvable,
+            seed,
+            vertex,
+            shift_limit,
+            residual_limit,
+        )
+        point, refusal, _action = exact_solid._accept_corner_refit(
+            solved, seed, shift_limit, residual_limit
+        )
+        if refusal is None and spindle_tori:
+            if not all(_surface_gap(torus, point) <= residual_limit for torus in spindle_tori):
+                refusal = "corner-refit-residual-exceeded"
+    else:
+        refusal = "corner-refit-non-finite"
     if refusal is not None:
-        # Singular parameterizations (cone apex, collapsed NURBS patch corner)
-        # or non-descending B-spline nearest searches can fail gradient
-        # evaluation even when ``seed`` already lies on every incident surface.
+        # Singular parameterizations (cone apex, collapsed NURBS patch corner,
+        # horn/spindle torus) or non-descending B-spline nearest searches can
+        # fail gradient evaluation even when ``seed`` already lies on every
+        # incident surface.
         if all(_surface_gap(surface, seed) <= residual_limit for surface in surfaces):
             return seed
         raise Unread(refusal)
@@ -1407,12 +1431,26 @@ class _Writer:
                 try:
                     projected = _project_corner(surfaces, seed, vertex)
                 except Unread:
-                    if len(points) <= 1 or not surfaces:
-                        raise
-                    best_end = min(
-                        points, key=lambda p: max(_surface_gap(s, p) for s in surfaces)
-                    )
-                    projected = _project_corner(surfaces, best_end, vertex)
+                    projected = None
+                    if len(points) > 1 and surfaces:
+                        best_end = min(
+                            points, key=lambda p: max(_surface_gap(s, p) for s in surfaces)
+                        )
+                        try:
+                            projected = _project_corner(surfaces, best_end, vertex)
+                        except Unread:
+                            projected = None
+                    if projected is None:
+                        # CATIA V4/V5 stored B-reps can carry a 1e-3..5e-2 mm
+                        # vertex tolerance on migrated or NURBS/torus corners
+                        # whose mesh still passes Rule 3.  Keep ``seed`` when
+                        # every incident surface is within VERTEX_TOL_MM.
+                        if surfaces and all(
+                            _surface_gap(s, seed) <= VERTEX_TOL_MM for s in surfaces
+                        ):
+                            projected = seed
+                        else:
+                            raise
                 self.points[vertex, number] = projected
                 placed.update({ends[i][:2]: (vertex, number) for i in group})
         for edge_id in edge_ids:
@@ -1434,11 +1472,12 @@ class _Writer:
     def _write_edge(self, edge: Edge) -> int:
         arena = self.arena
         start, end = (self.points[corner] for corner in self.ends[edge.record_id])
+        circle = _circle(edge)
         if _straight(edge):
             _need(math.dist(start, end) > 1e-7, "edge-of-no-length")
             curve = arena.line(start, tuple(b - a for a, b in zip(start, end)))
         elif (
-            (circle := _circle(edge)) is not None
+            circle is not None
             and max(_circle_distance(circle, start), _circle_distance(circle, end))
             <= CURVE_TOL_MM
         ):
@@ -1449,7 +1488,24 @@ class _Writer:
                 start, end, arena.b_spline_curve_with_knots(**curve), forward
             )
         else:
-            curve = arena.b_spline_curve_with_knots(**_fitted_curve(edge, start, end))
+            try:
+                curve = arena.b_spline_curve_with_knots(**_fitted_curve(edge, start, end))
+            except Unread:
+                if (
+                    circle is not None
+                    and max(_circle_distance(circle, start), _circle_distance(circle, end))
+                    <= VERTEX_TOL_MM
+                ):
+                    curve = arena.circle(
+                        circle.centre, circle.axis, circle.radius, circle.towards
+                    )
+                elif (fallback_line := _patch_line(edge)) is not None:
+                    fb_curve, fb_forward = fallback_line
+                    return arena.edge_curve(
+                        start, end, arena.b_spline_curve_with_knots(**fb_curve), fb_forward
+                    )
+                else:
+                    raise
         return arena.edge_curve(start, end, curve)
 
     def surface(self, record_id: int) -> int:
@@ -1801,7 +1857,7 @@ def _on_faces(
                 any(
                     box.gap(points[i])
                     <= (
-                        exact_solid.CORNER_REFIT_TOLERANCE_MM
+                        CORNER_TOL_MM
                         if isinstance(box.surface.frame, dict)
                         else RULE_3_MM
                     )
