@@ -160,7 +160,7 @@ fn dot3(a: &V3, b: &V3) -> f64 {
 }
 
 /// ``math.fsum`` (Shewchuk partials with CPython's half-even fix-up).
-fn fsum(values: &[f64]) -> f64 {
+pub(crate) fn fsum(values: &[f64]) -> f64 {
     let mut partials: Vec<f64> = Vec::new();
     let mut special_sum = 0.0_f64;
     let mut inf_sum = 0.0_f64;
