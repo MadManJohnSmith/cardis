@@ -393,3 +393,41 @@ def test_limit_a0_valid_and_malformed_offsets() -> None:
     assert fs._limit({1: (0xA0, _a0_payload((1,), 5, (), 0.0, 1.0))}, 1, True) is None
     assert fs._limit({1: (0xA0, b"\x00" + bytes(32))}, 1, True) is None
     assert fs._limit({1: (fs._CURVE, b"\x00")}, 1, True) is None
+
+
+@pytest.mark.parametrize("by_id", [True, False])
+def test_framed_solid_projects_drifted_corner_via_shared_stored_solid(by_id: bool) -> None:
+    """Framed solids inherit exact surface-intersection vertex projection from stored_solid."""
+    from tests.test_stored_solid import faces_of
+
+    records, points, groups = solid_cube()
+    # Perturb the first edge's first form u-offset by 0.0012 mm (within 2e-3 mm ADR-0007 budget).
+    for idx, (rec_class, ids, with_ids, packed) in enumerate(records.rows):
+        if rec_class == 0x18:
+            nums = list(struct.unpack("<6d", with_ids[1:]))
+            nums[0] += 0.0012
+            patched = b"\x01" + struct.pack("<6d", *nums)
+            records.rows[idx] = (rec_class, ids, patched, patched)
+            break
+
+    export = fs.framed_solid_step(records.part(by_id), points, groups)
+    assert export.refusal is None
+    corners = {
+        point
+        for _surface, _sense, loops in faces_of(export.step_text)
+        for loop in loops
+        for point in loop
+    }
+    expected = set(points)
+    assert len(corners) == len(expected)
+    assert all(min(math.dist(c, e) for e in expected) < 1e-12 for c in corners)
+
+
+def test_framed_solid_refuses_large_coordinate_float32_quantization_drift() -> None:
+    """Mesh vertices > 1e-3 mm off stored planes (e.g. 70-120 m float32 drift) fail closed."""
+    records, points, groups = solid_cube()
+    # Simulate 0.003 mm float32 quantization offset off all stored planes (like 059d871a5f0b).
+    quantized_points = [(x + 0.003, y + 0.003, z + 0.003) for x, y, z in points]
+    export = fs.framed_solid_step(records.part(by_id=True), quantized_points, groups)
+    assert export.step_text == ""
+    assert export.refusal == "stored-solid: mesh-with-no-body"
