@@ -10,6 +10,13 @@ import { createCadOrbit } from "./cadviews.js";
 import { ingestFiles } from "./ingest.js";
 import { buildS42FlatManifest, isS42Catalog } from "./submarine.js";
 import { AssemblyScene, buildBufferGeometry } from "./assembly_scene.js";
+import {
+  applyDecodedCut,
+  buildClippingPlanes,
+  createSectionState,
+  decodeSectionCut,
+  encodeSectionCut,
+} from "./section.js";
 import { fetchRemoteModels, parseViewerHash } from "./url_loader.js";
 
 const els = {
@@ -112,7 +119,6 @@ els.canvas.addEventListener("webglcontextrestored", requestRender);
 
 const orbit = createCadOrbit(camera, els.canvas, { onChange: requestRender });
 const assemblyScene = new AssemblyScene(scene, { defaultMaterial: null, applyRootBasis: true });
-const sectionPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
 
 let meshObject = null;
 let edgesObject = null;
@@ -182,18 +188,13 @@ function applyViewAndCut() {
     orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
   }
   const cutRaw = hashState.cut || query.get("cut") || "";
-  const cut = /^([xyz]):(\d{1,4})$/.exec(cutRaw);
-  if (cut) {
+  const decodedCut = decodeSectionCut(cutRaw);
+  if (decodedCut) {
     const fit = currentFit();
-    const axis = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[cut[1]];
-    const normal = new THREE.Vector3(...axis);
-    const slider = Math.min(Number(cut[2]), 1000);
-    const c = normal.dot(fit.center);
-    const at = c - fit.radius + (2 * fit.radius * slider) / 1000;
-    sectionPlane.normal.copy(normal).negate();
-    sectionPlane.constant = at;
-    renderer.clippingPlanes = [sectionPlane];
-    viewerState.cut = `${cut[1]}:${slider}`;
+    const cutState = createSectionState();
+    applyDecodedCut(cutState, decodedCut);
+    renderer.clippingPlanes = buildClippingPlanes(cutState, fit, THREE);
+    viewerState.cut = encodeSectionCut(cutState) || null;
   } else {
     renderer.clippingPlanes = [];
     viewerState.cut = null;
