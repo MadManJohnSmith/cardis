@@ -37,14 +37,20 @@ export const BASIS_ROTATION_X = -Math.PI / 2;
 /**
  * The first raycast hit that is really on screen. three.js intersects hidden
  * objects too, and the scene hides an instance through its parent group, so
- * every ancestor is checked. `cut` is the section plane, when one is active.
+ * every ancestor is checked. `cut` may be a single section plane or an array
+ * of active clipping planes; a hit is rejected if it lies behind any plane.
  *
  * @param {Array<{object: any, point: any}>} hits - nearest first
- * @param {{distanceToPoint: Function}|null} [cut]
+ * @param {{distanceToPoint: Function}|Array<{distanceToPoint: Function}>|null} [cut]
  */
 export function firstVisibleHit(hits, cut = null) {
+  const planes = !cut ? [] : Array.isArray(cut) ? cut : [cut];
   return hits.find((h) => {
-    if (!h.object.isMesh || (cut && cut.distanceToPoint(h.point) < 0)) return false;
+    if (!h.object.isMesh) return false;
+    for (let i = 0; i < planes.length; i++) {
+      const p = planes[i];
+      if (p && p.distanceToPoint(h.point) < 0) return false;
+    }
     for (let node = h.object; node; node = node.parent) {
       if (node.visible === false) return false;
     }
@@ -338,6 +344,7 @@ export class GeometryPool {
       edges: null,
       curves,
       summary,
+      massProperties: summary && summary.mass_properties ? summary.mass_properties : null,
       material,
       metrics,
       metricsPromise: null,
@@ -346,6 +353,18 @@ export class GeometryPool {
     this.entries.set(norm, item);
     this.caseIndex.set(norm.toLowerCase(), norm);
     return this;
+  }
+
+  /**
+   * Retrieves the cached mass_properties block for a PartNumber, if present.
+   *
+   * @param {string} partNumber
+   * @returns {Object|null}
+   */
+  getMassProperties(partNumber) {
+    const entry = this.get(partNumber);
+    if (!entry) return null;
+    return entry.massProperties || (entry.summary && entry.summary.mass_properties) || null;
   }
 
   /**
@@ -1158,6 +1177,9 @@ export class AssemblyScene {
                   decoded.triColors || null,
                 );
                 const curves = decoded.curves ? buildCurvesGroup(decoded.curves) : null;
+                if (decoded.mass_properties && decoded.summary && !decoded.summary.mass_properties) {
+                  decoded.summary.mass_properties = decoded.mass_properties;
+                }
                 const mat = geometry.getAttribute("color")
                   ? createDefaultAssemblyMaterial({ color: 0xffffff, vertexColors: true })
                   : null;
