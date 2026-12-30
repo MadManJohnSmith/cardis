@@ -951,3 +951,152 @@ def test_pcurve_omitted_near_sphere_pole_and_outside_bspline_bounds() -> None:
     assert es._fit_pcurve_2d(outside_line, bsurf, es._surface_frame(bsurf)) is None
 
 
+def test_pcurve_warm_start_and_unmarked_bspline_seam_guard() -> None:
+    """Warm-start B-spline UV matches global nearest, and unmarked seams omit pcurves."""
+    bsurf = _bspline_saddle_surface()
+    frame = es._surface_frame(bsurf)
+    pt_prev = es._surface_evaluate_uv(bsurf, frame, 0.35, 0.45)
+    pt_curr = es._surface_evaluate_uv(bsurf, frame, 0.42, 0.51)
+    u0, v0 = es._surface_uv(bsurf, frame, pt_prev)
+    u1_warm, v1_warm = es._surface_uv(bsurf, frame, pt_curr, seed_uv=(u0, v0))
+    assert u1_warm == pytest.approx(0.42, abs=1e-7)
+    assert v1_warm == pytest.approx(0.51, abs=1e-7)
+
+    # Geometrically closed B-spline with u_closed=False must be detected as unmarked seam.
+    nu, nv = 6, 4
+    cps = [
+        [
+            (
+                2.0 * math.cos(2.0 * math.pi * i / (nu - 1)),
+                2.0 * math.sin(2.0 * math.pi * i / (nu - 1)),
+                float(j),
+            )
+            for j in range(nv)
+        ]
+        for i in range(nu)
+    ]
+    unmarked_closed = FaceSurface(
+        entity="B_SPLINE_SURFACE_WITH_KNOTS",
+        params={
+            "u_degree": 3,
+            "v_degree": 3,
+            "control_points": cps,
+            "u_knots": [0.0, 0.33, 0.67, 1.0],
+            "v_knots": [0.0, 1.0],
+            "u_multiplicities": [4, 1, 1, 4],
+            "v_multiplicities": [4, 4],
+            "u_closed": False,
+            "v_closed": False,
+        },
+        same_sense=True,
+        provenance="decoded",
+        rms_mm=0.0,
+        max_mm=0.0,
+    )
+    assert es._bspline_has_unmarked_seam(unmarked_closed.params)
+    seam_line = es.EdgeCurveGeometry(
+        kind="LINE",
+        start=(2.0, 0.0, 0.0),
+        end=(2.0, 0.0, 3.0),
+        closed=False,
+        same_sense=True,
+        direction=(0.0, 0.0, 1.0),
+    )
+    plane = FaceSurface(
+        entity="PLANE",
+        params={"normal": (0.0, 1.0, 0.0), "origin": (0.0, 0.0, 0.0)},
+        same_sense=True,
+        provenance="decoded",
+        rms_mm=0.0,
+        max_mm=0.0,
+    )
+    assert not es._needs_pcurves(
+        seam_line,
+        unmarked_closed,
+        es._surface_frame(unmarked_closed),
+        plane,
+        es._surface_frame(plane),
+    )
+    assert (
+        es._fit_pcurve_2d(
+            seam_line, unmarked_closed, es._surface_frame(unmarked_closed)
+        )
+        is None
+    )
+
+
+def test_closed_circle_skips_pcurves_on_torus_and_sphere() -> None:
+    """Closed CIRCLE rims on TOROIDAL_SURFACE and SPHERICAL_SURFACE omit pcurves."""
+    plane = FaceSurface(
+        entity="PLANE",
+        params={"normal": (0.0, 0.0, 1.0), "origin": (0.0, 0.0, 0.0)},
+        same_sense=True,
+        provenance="decoded",
+        rms_mm=0.0,
+        max_mm=0.0,
+    )
+    torus = FaceSurface(
+        entity="TOROIDAL_SURFACE",
+        params={
+            "origin": (0.0, 0.0, 0.0),
+            "axis": (0.0, 0.0, 1.0),
+            "major_radius": 10.0,
+            "minor_radius": 2.0,
+        },
+        same_sense=True,
+        provenance="decoded",
+        rms_mm=0.0,
+        max_mm=0.0,
+    )
+    sphere = FaceSurface(
+        entity="SPHERICAL_SURFACE",
+        params={"center": (0.0, 0.0, 0.0), "radius": 12.0},
+        same_sense=True,
+        provenance="decoded",
+        rms_mm=0.0,
+        max_mm=0.0,
+    )
+    closed_circle = es.EdgeCurveGeometry(
+        kind="CIRCLE",
+        start=(12.0, 0.0, 0.0),
+        end=(12.0, 0.0, 0.0),
+        closed=True,
+        same_sense=True,
+        center=(0.0, 0.0, 0.0),
+        axis=(0.0, 0.0, 1.0),
+        reference=(1.0, 0.0, 0.0),
+        semi_axis_1=12.0,
+        semi_axis_2=12.0,
+    )
+    for surf in (torus, sphere):
+        assert not es._needs_pcurves(
+            closed_circle,
+            surf,
+            es._surface_frame(surf),
+            plane,
+            es._surface_frame(plane),
+        )
+
+
+def test_seam_reference_ignores_sparse_large_angle_step() -> None:
+    """_seam_reference avoids rotating a seam when consecutive vertices span > 135 deg."""
+    cone = FaceSurface(
+        entity="CONICAL_SURFACE",
+        params={
+            "origin": (0.0, 0.0, 0.0),
+            "axis": (0.0, 0.0, 1.0),
+            "radius": 5.0,
+            "semi_angle": 0.25,
+        },
+        same_sense=True,
+        provenance="decoded",
+        rms_mm=0.0,
+        max_mm=0.0,
+    )
+    # 3-vertex sparse chain spanning 160 degrees in a single chord (ambiguous arc side).
+    outer_angles = [0.0, 2.8, 3.0]
+    face, topology = _make_periodic_face_topology(cone, outer_angles, None, radius=5.0)
+    assert es._seam_reference(face, topology) is None
+
+
+
