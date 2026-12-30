@@ -671,6 +671,14 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   assert.equal(firstVisibleHit(hits).object, back.mesh);
   const cutAway = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.5);
   assert.equal(firstVisibleHit(hits, cutAway), undefined, "the cut side is skipped");
+  // Multi-plane array filtering: hit at (0, 0, 0) passes Z plane (z <= 0.5)
+  // but fails X plane (x >= 1.0), so the combined array rejects it.
+  const passZ = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0.5);
+  const rejectX = new THREE.Plane(new THREE.Vector3(1, 0, 0), -1.0);
+  const passX = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 1.0);
+  assert.equal(firstVisibleHit(hits, [passZ, passX]).object, back.mesh, "hit passing all active planes is kept");
+  assert.equal(firstVisibleHit(hits, [passZ, rejectX]), undefined, "hit behind any active plane is skipped");
+  assert.equal(firstVisibleHit(hits, []).object, back.mesh, "empty clipping plane list keeps visible hit");
   console.log("  ✓ Picking skips hidden and cut-away parts");
 }
 
