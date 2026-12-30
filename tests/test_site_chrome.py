@@ -67,7 +67,7 @@ def test_spanish_chrome_marks_english_only_links_and_localizes_ld() -> None:
         assert re.search(pattern, footer_es), target
 
     # Spanish pages do not get hreflang="en" or EN badges.
-    for target in ("viewer.html", "results.html"):
+    for target in ("viewer.html", "results.html", "../es/licensing.html"):
         assert f'hreflang="en" href="{target}"' not in nav_es
         assert f'hreflang="en" href="{target}"' not in footer_es
 
@@ -82,6 +82,50 @@ def test_spanish_chrome_marks_english_only_links_and_localizes_ld() -> None:
     assert '"operatingSystem": "Cualquier sistema con Python 3.11 o posterior; el visor funciona en un navegador web"' in ld_es
     ld_en = chrome.software_ld("en", "https://example.invalid/viewer/viewer.html", "Viewer")
     assert '"operatingSystem": "Any system with Python 3.11 or later; the viewer runs in a web browser"' in ld_en
+
+
+def test_no_site_page_links_to_github_commercial_md() -> None:
+    chrome = _module()
+    for path in chrome.PAGES:
+        text = (chrome.SITE / path).read_text(encoding="utf-8")
+        assert "COMMERCIAL.md" not in text, path
+
+
+def test_licensing_pages_have_required_sections_and_form() -> None:
+    chrome = _module()
+    for path in ("licensing.html", "es/licensing.html"):
+        text = (chrome.SITE / path).read_text(encoding="utf-8")
+        for needle in (
+            'id="licensing-comparison-table"',
+            'id="licensing-inquiry-form"',
+            'name="business_email"',
+            'name="full_name"',
+            'name="company_name"',
+            'name="team_size"',
+            'name="deployment_model"',
+            'name="target_runtime"',
+            'id="inquiry-confirmation"',
+            'id="inquiry-mailto-link"',
+            "mailto:alandanielsalas@gmail.com",
+        ):
+            assert needle in text, f"{path} missing {needle!r}"
+        assert "cardis.dev" not in text, path
+        assert "formsubmit.co" not in text, path
+        lower = text.lower()
+        for forbidden in (
+            "business day",
+            "business-day",
+            "día hábil",
+            "días hábiles",
+            "warranted",
+            "garantizada",
+            "perpetual",
+            "perpetuos",
+        ):
+            assert forbidden not in lower, f"{path} makes ungrounded claim {forbidden!r}"
+    js = (chrome.SITE / "licensing.js").read_text(encoding="utf-8")
+    assert "cardis.dev" not in js
+    assert "formsubmit.co" not in js
 
 
 def test_top_nav_groups_research_and_includes_mobile_drawer() -> None:

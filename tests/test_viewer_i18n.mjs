@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 
 import { formatNumber, getLang, getLocale, t } from "../site/viewer/i18n.js";
 import { qualityBadges } from "../site/viewer/gate.js";
+import { formatInvalidVolumeNotice } from "../site/viewer/mass_properties.js";
 import {
   STATUS_IDENTITY,
   STATUS_PLACED,
   STATUS_UNDECODABLE,
   STATUS_UNRESOLVED,
+  createAssemblyMassRollupElement,
   createBadgeElement,
   createInspectorElement,
   createStatusDescriptionsElement,
@@ -254,4 +256,119 @@ test("i18n translates file kind, framed feature-name note, and incomplete assemb
     t("status.s42Incomplete", { decoded: 10, total: 12, unresolved: 1, undecodable: 1 }, esDoc),
     "La vista de malla S42 está incompleta: 10/12 mallas decodificadas; 1 sin resolver y 1 sin decodificar.",
   );
+});
+
+test("i18n.js translates mass-properties notices, inspector rows, and assembly rollup strings", () => {
+  const esDoc = makeMockDoc("es");
+
+  assert.equal(
+    formatInvalidVolumeNotice("open-shell", esDoc),
+    "Cáscara abierta — el volumen, el centro de gravedad y la masa se omiten porque la malla no está cerrada.",
+  );
+  assert.equal(
+    formatInvalidVolumeNotice("ambiguous-shells", esDoc),
+    "Cáscaras ambiguas o superpuestas — el volumen, el centro de gravedad y la masa se omiten.",
+  );
+  assert.equal(t("mass.copied", null, esDoc), "Copiado");
+
+  const solidInspector = createInspectorElement(
+    {
+      instance_name: "Block.1",
+      part_number: "SolidBlock",
+      placement_status: STATUS_PLACED,
+      transform: [10, 0, 0, 1, 0, 0, 0],
+    },
+    {
+      summary: {
+        bounding_box: { min: [0, 0, 0], max: [10, 10, 10] },
+        mass_properties: {
+          surface_area: 600,
+          volume: 1000,
+          centroid: [5, 5, 5],
+          volume_valid: true,
+          volume_invalid_reason: null,
+        },
+      },
+      unit: "mm",
+      densityGcm3: 2.7,
+    },
+    esDoc,
+  );
+  const solidText = collectText(solidInspector);
+  assert.match(solidText, /Propiedades geométricas y de masa/);
+  assert.match(solidText, /Dimensiones/);
+  assert.match(solidText, /Área superficial/);
+  assert.match(solidText, /Volumen/);
+  assert.match(solidText, /CdG local/);
+  assert.match(solidText, /CdG global/);
+  assert.match(solidText, /Masa/);
+  assert.doesNotMatch(solidText, /Geometric & mass properties|Extents|Surface area|Local CoG|World CoG/);
+
+  const openInspector = createInspectorElement(
+    {
+      instance_name: "Sheet.1",
+      part_number: "OpenSheet",
+      placement_status: STATUS_PLACED,
+      transform: [0, 0, 0, 1, 0, 0, 0],
+    },
+    {
+      summary: {
+        bounding_box: { min: [0, 0, 0], max: [10, 10, 0] },
+        mass_properties: {
+          surface_area: 100,
+          volume: null,
+          centroid: null,
+          volume_valid: false,
+          volume_invalid_reason: "open-shell",
+        },
+      },
+      unit: "mm",
+      densityGcm3: 2.7,
+    },
+    esDoc,
+  );
+  const openText = collectText(openInspector);
+  assert.match(
+    openText,
+    /Cáscara abierta — el volumen, el centro de gravedad y la masa se omiten porque la malla no está cerrada\./,
+  );
+  assert.doesNotMatch(openText, /Open shell —/);
+
+  const rollupEl = createAssemblyMassRollupElement(
+    {
+      totalSurfaceArea: 18400,
+      totalVolume: 120000,
+      worldCentroid: [10, 50, 30],
+      includedSolidCount: 1,
+      excludedUnresolved: 2,
+      excludedUndecodable: 1,
+      excludedOpenShell: 3,
+      excludedUnavailable: 4,
+    },
+    { unit: "mm", materialId: "aluminum-6061", densityGcm3: 2.7 },
+    esDoc,
+  );
+  const rollupText = collectText(rollupEl);
+  assert.match(rollupText, /Resumen de masa del ensamble/);
+  assert.match(rollupText, /Aluminio 6061 \(2\.70 g\/cm³\)/);
+  assert.match(rollupText, /Acero 304 \(8\.00 g\/cm³\)/);
+  assert.match(rollupText, /Titanio Ti-6Al-4V \(4\.43 g\/cm³\)/);
+  assert.match(rollupText, /Área superficial/);
+  assert.match(rollupText, /Volumen total/);
+  assert.match(rollupText, /CdG global/);
+  assert.match(rollupText, /Masa total/);
+  assert.match(
+    rollupText,
+    /Excluidas de volumen\/masa: 2 sin resolver, 1 sin decodificar, 3 cáscara abierta, 4 sin datos de masa/,
+  );
+  assert.doesNotMatch(
+    rollupText,
+    /Assembly mass rollup|Total volume|Total mass|Excluded from volume\/mass|Aluminum 6061|Steel 304|Titanium Ti-6Al-4V/,
+  );
+
+  // Check aria-labels on rollup controls
+  const head = rollupEl.children[0];
+  const controls = head.children[1];
+  assert.equal(controls.children[0].getAttribute("aria-label"), "Unidad de masa del ensamble");
+  assert.equal(controls.children[1].getAttribute("aria-label"), "Material predefinido del ensamble");
 });
