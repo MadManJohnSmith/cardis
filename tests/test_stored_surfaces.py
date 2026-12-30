@@ -936,3 +936,115 @@ def test_a_patch_that_is_stored_trimmed_and_extended_is_one(turned: bool) -> Non
     other = (trimmed, _bent_patch(0.0, 2.0, lift=0.3))
     with pytest.raises(stored.TwoPatches):
         stored._stored_patch(vertices, group, other[:: -1 if turned else 1], 1e-3)
+
+
+def test_refine_with_stored_surfaces_never_calls_refine_twice_on_ladder_split(
+    monkeypatch,
+) -> None:
+    """Reserving exact.keys() prevents component_id collisions when rest splits."""
+    # Cylinder wall with (face_id=0, component_id=1) matches the stored cylinder.
+    cyl_vertices, cyl_groups = _frustum(2.0, 2.0)
+    kept_wall = dataclasses.replace(cyl_groups[0], face_id=0, component_id=1)
+
+    # Sharp 90-degree 3-face corner with (face_id=0, component_id=0) in `rest`:
+    # cannot fit a single analytic surface, so refine_face_groups splits it into
+    # three record-subsplit components. Without min_component_id reservation,
+    # it would assign component_id=1, 2, 3, colliding with kept_wall (0, 1).
+    base = len(cyl_vertices)
+    bent_vertices = [
+        (10.0, 0.0, 0.0),  # 0: corner
+        (12.0, 0.0, 0.0),  # 1: +x
+        (12.0, 2.0, 0.0),  # 2: +x+y
+        (10.0, 2.0, 0.0),  # 3: +y
+        (10.0, 0.0, 2.0),  # 4: +z
+        (12.0, 0.0, 2.0),  # 5: +x+z
+        (10.0, 2.0, 2.0),  # 6: +y+z
+        (11.0, 1.0, 0.0),  # 7: xy center
+        (11.0, 0.0, 1.0),  # 8: xz center
+        (10.0, 1.0, 1.0),  # 9: yz center
+    ]
+    vertices = [*cyl_vertices, *bent_vertices]
+    bent_group = FaceGroup(
+        face_id=0,
+        component_id=0,
+        triangles=(
+            # xy face (z=0)
+            (base + 0, base + 1, base + 7),
+            (base + 1, base + 2, base + 7),
+            (base + 2, base + 3, base + 7),
+            (base + 3, base + 0, base + 7),
+            # xz face (y=0)
+            (base + 0, base + 4, base + 8),
+            (base + 4, base + 5, base + 8),
+            (base + 5, base + 1, base + 8),
+            (base + 1, base + 0, base + 8),
+            # yz face (x=10)
+            (base + 0, base + 3, base + 9),
+            (base + 3, base + 6, base + 9),
+            (base + 6, base + 4, base + 9),
+            (base + 4, base + 0, base + 9),
+        ),
+        provenance="record",
+    )
+    groups = [bent_group, kept_wall]
+    surfaces = _read(monkeypatch, (e5_planar.CYLINDER, _cylinder(2.0)))
+
+    calls = 0
+
+    def counting_refine(verts, grps, **options):
+        nonlocal calls
+        calls += 1
+        return refine_face_groups(verts, grps, **options)
+
+    refined, fitted, count = stored.refine_with_stored_surfaces(
+        vertices, groups, surfaces, counting_refine, tol_mm=1e-3
+    )
+    assert calls == 1
+    assert count == 1
+    assert (0, 1) in fitted
+    assert fitted[(0, 1)].provenance == "decoded"
+    split_ids = [
+        group.component_id
+        for group in refined
+        if group.face_id == 0 and group.component_id != 1
+    ]
+    assert len(split_ids) == 3
+    assert all(isinstance(cid, int) and cid >= 2 for cid in split_ids)
+
+
+def test_refine_with_stored_surfaces_forwards_cached_fits_for_unchanged_groups(
+    monkeypatch,
+) -> None:
+    """cached_fits reuses Pass 1 analytic fits for unchanged groups and re-fits changed ones."""
+    vertices, groups = _frustum(2.0, 2.0)
+    surfaces = _read(monkeypatch, (e5_planar.CYLINDER, _cylinder(2.0)))
+    # Pass 1 fit for cap group (1, 0) with exact matching triangles; group (2, 0) has stale triangles.
+    pass1_refined, pass1_fitted = refine_face_groups(vertices, groups, tol_mm=1e-3)
+    assert pass1_fitted[(1, 0)] is not None
+    assert pass1_fitted[(2, 0)] is not None
+    cap1 = next(g for g in pass1_refined if (g.face_id, g.component_id) == (1, 0))
+    cached_fits = {
+        (1, 0): (cap1.triangles, pass1_fitted[(1, 0)]),
+        (2, 0): ((), pass1_fitted[(2, 0)]),  # mismatched triangles -> must re-fit
+    }
+
+    seen_prior: list[dict[tuple[object, object], object] | None] = []
+
+    def recording_refine(verts, grps, **options):
+        seen_prior.append(options.get("prior_fits"))
+        return refine_face_groups(verts, grps, **options)
+
+    _refined, fitted, count = stored.refine_with_stored_surfaces(
+        vertices,
+        groups,
+        surfaces,
+        recording_refine,
+        tol_mm=1e-3,
+        cached_fits=cached_fits,
+    )
+    assert count == 1
+    assert len(seen_prior) == 1
+    assert set(seen_prior[0].keys()) == {(1, 0)}
+    assert fitted[(1, 0)] is pass1_fitted[(1, 0)]
+    assert fitted[(2, 0)] is not None
+
