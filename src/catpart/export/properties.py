@@ -454,26 +454,14 @@ def _build_bvh_node(
     ext2 = c_max2 - c_min2
     if ext0 >= ext1 and ext0 >= ext2:
         axis = 0
-        mid_val = 0.5 * (c_min0 + c_max0)
     elif ext1 >= ext0 and ext1 >= ext2:
         axis = 1
-        mid_val = 0.5 * (c_min1 + c_max1)
     else:
         axis = 2
-        mid_val = 0.5 * (c_min2 + c_max2)
 
-    left_count = 0
-    for k in range(start, end):
-        _, tmin, tmax = tris[k]
-        if 0.5 * (tmin[axis] + tmax[axis]) < mid_val:
-            pos = start + left_count
-            tris[pos], tris[k] = tris[k], tris[pos]
-            left_count += 1
-
-    if left_count == 0 or left_count == count:
-        mid = start + count // 2
-    else:
-        mid = start + left_count
+    # Median split: a midpoint split recurses once per triangle on graded spacing.
+    tris[start:end] = sorted(tris[start:end], key=lambda t: 0.5 * (t[1][axis] + t[2][axis]))
+    mid = start + count // 2
 
     nodes.append((b_min, b_max, 0, 0, 0))
     left = _build_bvh_node(nodes, tris, start, mid)
@@ -824,17 +812,12 @@ def compute_mass_properties_from_flags(
         ):
             return _invalid_mass_properties(surface_area, "ambiguous-shells")
 
-    order = sorted(range(k), key=lambda idx: (-comp_data[idx]["abs_vol"], idx))
     depth = [0] * k
     omega_terms: list[float] = []
 
-    for pos in range(k):
-        i = order[pos]
-        comp_i = comp_data[i]
-        for cand_pos in range(pos - 1, -1, -1):
-            j = order[cand_pos]
-            comp_j = comp_data[j]
-            if comp_i["abs_vol"] >= comp_j["abs_vol"] or not _aabb_contained_in(
+    for i, comp_i in enumerate(comp_data):
+        for j, comp_j in enumerate(comp_data):
+            if i == j or not _aabb_contained_in(
                 comp_i["min"],
                 comp_i["max"],
                 comp_j["min"],
@@ -862,8 +845,10 @@ def compute_mass_properties_from_flags(
             if saw_inside and saw_outside:
                 return _invalid_mass_properties(surface_area, "ambiguous-shells")
             if saw_inside:
-                depth[i] = depth[j] + 1
-                break
+                # A volume sum that lost its precision cannot order the shells.
+                if comp_i["abs_vol"] >= comp_j["abs_vol"]:
+                    return _invalid_mass_properties(surface_area, "ambiguous-shells")
+                depth[i] += 1
 
     total_vol_terms: list[float] = []
     total_mx_terms: list[float] = []

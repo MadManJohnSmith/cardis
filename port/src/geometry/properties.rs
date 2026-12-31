@@ -478,21 +478,10 @@ fn build_bvh_node(
     } else {
         2
     };
-    let mid_val = 0.5 * (cmin[axis] + cmax[axis]);
-
-    let mut left_count = 0usize;
-    for k in start..end {
-        let c = 0.5 * (tris[k].min[axis] + tris[k].max[axis]);
-        if c < mid_val {
-            tris.swap(start + left_count, k);
-            left_count += 1;
-        }
-    }
-    let mid = if left_count == 0 || left_count == count {
-        start + count / 2
-    } else {
-        start + left_count
-    };
+    // Median split: a midpoint split recurses once per triangle on graded spacing.
+    tris[start..end]
+        .sort_by(|a, b| (a.min[axis] + a.max[axis]).total_cmp(&(b.min[axis] + b.max[axis])));
+    let mid = start + count / 2;
 
     nodes.push(BvhNode {
         min,
@@ -895,17 +884,6 @@ pub fn compute_mass_properties_from_flags(
         }
     }
 
-    // Sort components by abs_vol descending (ties broken by original index)
-    // so every strict container j of i appears before i, and scanning
-    // candidates in reverse order visits them in ascending abs_vol order.
-    let mut order: Vec<usize> = (0..k).collect();
-    order.sort_by(|&a, &b| {
-        comp_data[b]
-            .abs_vol
-            .total_cmp(&comp_data[a].abs_vol)
-            .then_with(|| a.cmp(&b))
-    });
-
     let mut depth = vec![0usize; k];
     let max_comp_tris = comp_data
         .iter()
@@ -914,10 +892,9 @@ pub fn compute_mass_properties_from_flags(
         .unwrap_or(0);
     let mut omega_terms: Vec<f64> = Vec::with_capacity(max_comp_tris);
 
-    for pos in 0..k {
-        let i = order[pos];
-        for &j in order[..pos].iter().rev() {
-            if comp_data[i].abs_vol >= comp_data[j].abs_vol
+    for i in 0..k {
+        for j in 0..k {
+            if i == j
                 || !aabb_contained_in(
                     comp_data[i].min,
                     comp_data[i].max,
@@ -948,8 +925,11 @@ pub fn compute_mass_properties_from_flags(
                 return invalid_mass_properties(surface_area, "ambiguous-shells");
             }
             if saw_inside {
-                depth[i] = depth[j] + 1;
-                break;
+                // A volume sum that lost its precision cannot order the shells.
+                if comp_data[i].abs_vol >= comp_data[j].abs_vol {
+                    return invalid_mass_properties(surface_area, "ambiguous-shells");
+                }
+                depth[i] += 1;
             }
         }
     }
@@ -1617,5 +1597,46 @@ mod tests {
         assert!(props_sep.volume_valid);
         let expected_vol = 1000.0 - 4.0 * 4.0 * (5.0 - 1e-4);
         assert!((props_sep.volume.unwrap() - expected_vol).abs() < 1e-9);
+    }
+
+    #[test]
+    fn thin_wall_far_from_origin_is_refused() {
+        // At this offset the signed-volume sum cancels and the void computes
+        // as large as its container, so no nesting can be trusted.
+        let (off, wall) = (1.0e6, 0.01);
+        let outer = box_mesh(off, off, off, off + 1.0, off + 1.0, off + 1.0);
+        let (lo, hi) = (off + wall, off + 1.0 - wall);
+        let (vi, ti) = box_mesh(lo, lo, lo, hi, hi, hi);
+        for tris in [invert_winding(&ti), ti] {
+            let (v, t) = combine_meshes(&[outer.clone(), (vi.clone(), tris)]);
+            let props = compute_mass_properties(&v, &t, &mesh_stats(&t));
+            assert_eq!(
+                props.volume_invalid_reason.as_deref(),
+                Some("ambiguous-shells")
+            );
+        }
+    }
+
+    #[test]
+    fn bvh_depth_stays_logarithmic_on_graded_coordinates() {
+        // Each midpoint split of geometric spacing peels off one triangle.
+        let mut vertices = Vec::new();
+        let mut triangles = Vec::new();
+        for i in 0..600u32 {
+            let x = 4.0f64.powi(i as i32 - 300);
+            vertices.extend([(x, 0.0, 0.0), (x, 1.0, 0.0), (x, 0.0, 1.0)]);
+            triangles.push((3 * i, 3 * i + 1, 3 * i + 2));
+        }
+        let bvh = build_bvh(&(0..600).collect::<Vec<_>>(), &vertices, &triangles);
+
+        fn depth(nodes: &[BvhNode], idx: usize) -> usize {
+            let node = &nodes[idx];
+            if node.count > 0 {
+                1
+            } else {
+                1 + depth(nodes, node.first).max(depth(nodes, node.right))
+            }
+        }
+        assert!(depth(&bvh.nodes, 0) <= 8);
     }
 }

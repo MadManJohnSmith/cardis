@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import math
 
-from catpart.export.properties import compute_mass_properties_from_flags
+import pytest
+
+from catpart.export.properties import _build_bvh, compute_mass_properties_from_flags
 from catpart.geometry.mesh import mesh_stats
 
 Mesh = tuple[list[tuple[float, float, float]], list[tuple[int, int, int]]]
@@ -398,3 +400,35 @@ def test_near_touching_ambiguous_shells() -> None:
     expected_vol = 1000.0 - 4.0 * 4.0 * (5.0 - 1e-4)
     assert math.isclose(props_sep["volume"], expected_vol, abs_tol=1e-9)
 
+
+
+@pytest.mark.parametrize("inward_void", [True, False])
+def test_thin_wall_far_from_origin_is_refused(inward_void: bool) -> None:
+    # At this offset the signed-volume sum cancels and the void computes as
+    # large as its container, so no nesting can be trusted.
+    off, wall = 1.0e6, 0.01
+    outer = _box_mesh(off, off, off, off + 1.0, off + 1.0, off + 1.0)
+    vi, ti = _box_mesh(*(off + wall,) * 3, *(off + 1.0 - wall,) * 3)
+    v, t = _combine([outer, (vi, _invert(ti) if inward_void else ti)])
+
+    props = _compute(v, t)
+    assert props["volume_valid"] is False
+    assert props["volume_invalid_reason"] == "ambiguous-shells"
+
+
+def test_bvh_depth_stays_logarithmic_on_graded_coordinates() -> None:
+    # Each midpoint split of geometric spacing peels off one triangle.
+    vertices: list[tuple[float, float, float]] = []
+    triangles: list[tuple[int, int, int]] = []
+    for i in range(600):
+        x = 4.0 ** (i - 300)
+        vertices += [(x, 0.0, 0.0), (x, 1.0, 0.0), (x, 0.0, 1.0)]
+        triangles.append((3 * i, 3 * i + 1, 3 * i + 2))
+
+    nodes, _ = _build_bvh(list(range(600)), vertices, triangles)
+
+    def depth(idx: int) -> int:
+        _, _, left, right, count = nodes[idx]
+        return 1 if count else 1 + max(depth(left), depth(right))
+
+    assert depth(0) <= 8
