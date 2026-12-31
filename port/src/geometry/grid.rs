@@ -48,6 +48,8 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use crate::bytes::{f64_le, outer_dword8, u16_le, u32_le};
+
 use super::mesh;
 use super::store;
 
@@ -142,29 +144,8 @@ impl GridScan {
     }
 }
 
-fn u16le(data: &[u8], off: usize) -> u16 {
-    u16::from_le_bytes([data[off], data[off + 1]])
-}
-
-fn u32le(data: &[u8], off: usize) -> u32 {
-    u32::from_le_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]])
-}
-
 fn u32be(data: &[u8], off: usize) -> u32 {
     u32::from_be_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]])
-}
-
-fn f64le(data: &[u8], off: usize) -> f64 {
-    f64::from_le_bytes([
-        data[off],
-        data[off + 1],
-        data[off + 2],
-        data[off + 3],
-        data[off + 4],
-        data[off + 5],
-        data[off + 6],
-        data[off + 7],
-    ])
 }
 
 pub(crate) fn distance(a: (f64, f64, f64), b: (f64, f64, f64)) -> f64 {
@@ -200,7 +181,7 @@ fn numeric_run(data: &[u8], lo: usize, hi: usize) -> (usize, usize) {
         let mut current = 0usize;
         let mut start = pos;
         while pos + 8 <= hi {
-            if plausible(f64le(data, pos)) {
+            if plausible(f64_le(data, pos)) {
                 if current == 0 {
                     start = pos;
                 }
@@ -226,7 +207,7 @@ fn leading_run(data: &[u8], lo: usize, hi: usize) -> (usize, usize) {
         let mut pos = lo + phase;
         let mut count = 0usize;
         while pos + 8 <= hi {
-            if !plausible(f64le(data, pos)) {
+            if !plausible(f64_le(data, pos)) {
                 break;
             }
             count += 1;
@@ -248,12 +229,12 @@ fn parse_record(data: &[u8], pos: usize, hi: usize) -> Option<(usize, usize, usi
     if data[pos] != E5_MARKER[0] || data[pos + 1] != E5_MARKER[1] {
         return None;
     }
-    let length = u32le(data, pos + 5) as usize;
+    let length = u32_le(data, pos + 5) as usize;
     let end = pos + E5_HEADER_BYTES + length;
     if length > E5_MAX_PAYLOAD || end > hi {
         return None;
     }
-    Some((pos, pos + E5_HEADER_BYTES, end, u16le(data, pos + 3)))
+    Some((pos, pos + E5_HEADER_BYTES, end, u16_le(data, pos + 3)))
 }
 
 /// Every record of every admitted run in ``[lo, hi)`` (the record law).
@@ -347,11 +328,7 @@ pub fn regions(data: &[u8]) -> Vec<(usize, usize)> {
 /// `CATTTRSCont`, which only the E5 planar index reads.
 pub fn regions_in(data: &[u8], container: &str) -> Vec<(usize, usize)> {
     let blocks = store::valid_blocks(data);
-    let outer = if data.len() >= 12 {
-        u32::from_be_bytes([data[8], data[9], data[10], data[11]]) as usize
-    } else {
-        0
-    };
+    let outer = outer_dword8(data);
     blocks
         .iter()
         .filter(|(_, name)| name == container)
@@ -600,9 +577,9 @@ fn points_at(data: &[u8], start: usize, count: usize) -> Vec<(f64, f64, f64)> {
         .map(|i| {
             let base = start + 24 * i;
             (
-                f64le(data, base),
-                f64le(data, base + 8),
-                f64le(data, base + 16),
+                f64_le(data, base),
+                f64_le(data, base + 8),
+                f64_le(data, base + 16),
             )
         })
         .collect()
