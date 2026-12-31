@@ -1544,12 +1544,13 @@ def resolve_owned_assembly(
     A document that does not carry the name-table signature contributes no
     names and its subtree is not descended: the law never invents instances.
     """
-    docs: dict[str, bytes] = {}
-    for key, data in documents.items():
+    def stem_of(key: str) -> str:
         stem = os.path.basename(key)
         if stem.lower().endswith(".catproduct"):
             stem = stem[: -len(".catproduct")]
-        docs[stem] = data
+        return stem
+
+    docs: dict[str, bytes] = {stem_of(key): data for key, data in documents.items()}
 
     active_cache = cache if cache is not None else ProductDocCache()
 
@@ -1582,7 +1583,11 @@ def resolve_owned_assembly(
         if resolve_product is None:
             return name if name in docs else None
         candidate = resolve_product(name)
-        return candidate if candidate in docs else None
+        if candidate is None:
+            return None
+        # A key of `documents` may be a filename; `docs` is keyed by stem.
+        key = stem_of(candidate)
+        return key if key in docs else None
 
     def table_for(name: str) -> dict[str, Any] | None:
         return active_cache.table_for(name, docs.get(name))
