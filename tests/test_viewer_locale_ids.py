@@ -12,3 +12,8 @@ def _ids(page: Path) -> set[str]:
 
 def test_spanish_viewer_has_the_same_element_ids() -> None:
     assert _ids(SITE / "es" / "viewer.html") == _ids(SITE / "viewer" / "viewer.html")
+
+
+def test_both_viewers_include_grid_toggle() -> None:
+    assert "grid-toggle" in _ids(SITE / "viewer" / "viewer.html")
+    assert "grid-toggle" in _ids(SITE / "es" / "viewer.html")

@@ -30,6 +30,7 @@ import {
   createOriginAxesGroup,
   getGizmoViewportRect,
 } from "./orientation_gizmo.js";
+import { createReferenceGridGroup } from "./reference_grid.js";
 import { VirtualFileCatalog } from "./catalog.js";
 import { ingestFiles, isZipFile } from "./ingest.js";
 import {
@@ -189,6 +190,7 @@ const els = {
   shadingBtn: document.getElementById("shading-toggle"),
   materialBtn: document.getElementById("material-toggle"),
   axesBtn: document.getElementById("axes-toggle"),
+  gridBtn: document.getElementById("grid-toggle"),
   exportBtn: document.getElementById("export-open"),
   exportModal: document.getElementById("export-modal"),
   savePngBtn: document.getElementById("save-png"),
@@ -285,6 +287,8 @@ camera.add(key.target);
 const orientationGizmo = createOrientationGizmo({ mode: "part" });
 let showOriginAxes = false;
 let originAxesGroup = null;
+let showReferenceGrid = Boolean(displaySettings.showGrid);
+let referenceGridGroup = null;
 const renderSize = new THREE.Vector2();
 
 function disposeObjectTree(obj) {
@@ -316,6 +320,22 @@ function refreshOriginAxes(radiusOverride = null) {
   scene.add(originAxesGroup);
 }
 refreshOriginAxes(10);
+
+function refreshReferenceGrid(radiusOverride = null) {
+  const mode = orientationGizmo.getMode();
+  const radius =
+    Number.isFinite(radiusOverride) && radiusOverride > 0
+      ? radiusOverride
+      : (sceneBounds && sceneBounds.radius) || 10;
+  if (referenceGridGroup) {
+    scene.remove(referenceGridGroup);
+    disposeObjectTree(referenceGridGroup);
+  }
+  referenceGridGroup = createReferenceGridGroup(radius, mode, resolvedBackground);
+  referenceGridGroup.visible = showReferenceGrid;
+  scene.add(referenceGridGroup);
+}
+refreshReferenceGrid(10);
 
 function renderFrame() {
   if (contextLost) return;
@@ -583,6 +603,7 @@ function setUIMode(mode) {
     viewerState.mode = "part";
   }
   refreshOriginAxes();
+  refreshReferenceGrid();
   requestRender();
 }
 
@@ -1045,6 +1066,7 @@ function buildMesh(vertices, triangles, triColors = null) {
     radius: Math.max(sphere.radius, 1e-6),
   };
   refreshOriginAxes(sceneBounds.radius);
+  refreshReferenceGrid(sceneBounds.radius);
   orbit.setPreset("iso", {
     center: sceneBounds.center,
     radius: sceneBounds.radius,
@@ -1331,6 +1353,7 @@ function buildDisplayCarriers(points, curveSegments) {
     radius: Math.max(sphere.radius, 1e-6),
   };
   refreshOriginAxes(sceneBounds.radius);
+  refreshReferenceGrid(sceneBounds.radius);
   orbit.setPreset("iso", {
     center: sceneBounds.center,
     radius: sceneBounds.radius,
@@ -1937,6 +1960,7 @@ const viewerState = {
   evenShading: false, // flat shading: every fragment shades front-facing
   shading: "smooth", // "smooth" | "flat" (the material state)
   materialPreset: "native", // "native" | "cad-gray"
+  gridVisible: showReferenceGrid,
   creaseAngleDeg: displaySettings.creaseAngleDeg,
   displaySettings: { ...displaySettings },
   resolvedBackground,
@@ -1957,6 +1981,7 @@ function publishState() {
   viewerState.evenShading = showEvenShading;
   viewerState.shading = showEvenShading ? "flat" : "smooth";
   viewerState.materialPreset = materialPreset;
+  viewerState.gridVisible = showReferenceGrid;
   viewerState.creaseAngleDeg = displaySettings.creaseAngleDeg;
   viewerState.displaySettings = { ...displaySettings };
   viewerState.resolvedBackground = resolvedBackground;
@@ -2039,7 +2064,9 @@ function resetBeforeDecode(mode, fileName = null, { resetPartControls = false } 
 
 function frameAndSnapshotAssembly({ document: doc, catalog, counts, preset = "iso", kind = null }) {
   const sphereData = assemblyScene.computeBoundingSphere("world");
-  refreshOriginAxes(Math.max(sphereData.radius, 1e-6));
+  const radius = Math.max(sphereData.radius, 1e-6);
+  refreshOriginAxes(radius);
+  refreshReferenceGrid(radius);
   updateAssemblySizeReadout();
   orbit.setPreset(preset, {
     center: sphereData.center,
@@ -3338,6 +3365,19 @@ if (els.axesBtn) {
   });
 }
 
+if (els.gridBtn) {
+  els.gridBtn.setAttribute("aria-pressed", showReferenceGrid ? "true" : "false");
+  els.gridBtn.addEventListener("click", () => {
+    showReferenceGrid = !showReferenceGrid;
+    displaySettings = { ...displaySettings, showGrid: showReferenceGrid };
+    saveDisplaySettings(safeLocalStorage(), displaySettings);
+    els.gridBtn.setAttribute("aria-pressed", showReferenceGrid ? "true" : "false");
+    if (referenceGridGroup) referenceGridGroup.visible = showReferenceGrid;
+    requestRender();
+    publishState();
+  });
+}
+
 if (els.gizmoOverlay) {
   const gizmoNdc = (ev) => {
     const rect = els.gizmoOverlay.getBoundingClientRect();
@@ -3847,6 +3887,7 @@ function applyBackground() {
   if (typeof renderer.setClearAlpha === "function") {
     renderer.setClearAlpha(1);
   }
+  refreshReferenceGrid();
   publishState();
   requestRender();
 }
@@ -3954,6 +3995,9 @@ function syncDisplayControls() {
   }
   if (displayEdgeAngleValue) {
     displayEdgeAngleValue.textContent = `${displaySettings.creaseAngleDeg}°`;
+  }
+  if (els.gridBtn) {
+    els.gridBtn.setAttribute("aria-pressed", showReferenceGrid ? "true" : "false");
   }
 }
 
@@ -5277,6 +5321,7 @@ document.addEventListener("keydown", (ev) => {
     case "wire-toggle": click("wire-toggle"); break;
     case "edges-toggle": click("edges-toggle"); break;
     case "axes-toggle": click("axes-toggle"); break;
+    case "grid-toggle": click("grid-toggle"); break;
     case "section-toggle": click("section-toggle"); break;
     case "measure-toggle": click("measure-toggle"); break;
     case "keys-help": if (keysHelp) toggleKeys(); break;
