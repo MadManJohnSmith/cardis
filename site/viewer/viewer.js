@@ -38,7 +38,8 @@ import {
   S42_RENDERED_PART_COUNT,
 } from "./submarine.js";
 import {
-  createMeshPackReader,
+  createFlatAssemblyCatalog,
+  loadFlatAssemblyManifest,
 } from "./flat_assembly_loader.js";
 import {
   AssemblyScene,
@@ -2126,22 +2127,14 @@ async function loadFlatAssemblyFromQuery() {
     showSceneLoader(0, S42_RENDERED_PART_COUNT);
   }
   try {
-  const manifestUrl = new URL(manifestPath, window.location.href);
-  if (manifestUrl.origin !== window.location.origin) {
-    throw new Error("flat assembly manifest must be served from the viewer's origin");
-  }
-  const response = await fetch(manifestUrl);
-  if (isStaleLoad(epoch)) return false;
-  if (!response.ok) throw new Error(`flat assembly manifest fetch failed: ${response.status}`);
-  const manifest = await response.json();
-  if (isStaleLoad(epoch)) return false;
-  if (
-    manifest.schema !== "catpart-viewer-flat-assembly-v1" ||
-    manifest.coordinate_frame !== "mesh-assembly-world" ||
-    !Array.isArray(manifest.instances) || manifest.instances.length === 0
-  ) {
-    throw new Error("invalid flat assembly manifest or coordinate frame");
-  }
+  const loaded = await loadFlatAssemblyManifest({
+    manifestPath,
+    baseUrl: window.location.href,
+    origin: window.location.origin,
+    isCancelled: () => isStaleLoad(epoch),
+  });
+  if (loaded.cancelled) return false;
+  const { manifestUrl, manifest } = loaded;
   if (captureMode) {
     const style = document.createElement("style");
     style.id = "flat-capture-style";
@@ -2159,117 +2152,14 @@ async function loadFlatAssemblyFromQuery() {
     document.head.append(style);
   }
 
-  const meshPackConsumers = new Map();
-  for (const record of manifest.instances) {
-    if (typeof record?.mesh_url === "string" && Number.isSafeInteger(record.mesh_offset)) {
-      const packUrl = new URL(record.mesh_url, manifestUrl);
-      if (packUrl.origin !== manifestUrl.origin) {
-        throw new Error(`flat assembly mesh must be same-origin: ${record.part_number}`);
-      }
-      meshPackConsumers.set(packUrl.href, (meshPackConsumers.get(packUrl.href) || 0) + 1);
-    }
-  }
-  const meshPackReader = createMeshPackReader({
+  const { catalog, dispose } = createFlatAssemblyCatalog({
+    manifest,
     manifestUrl,
-    meshPacks: manifest.mesh_packs,
-    meshPackConsumers,
+    buildGeometry: buildBufferGeometry,
   });
-  const { readMeshPack } = meshPackReader;
 
   let counts;
-  let catalog;
   try {
-    const entries = new Map();
-    for (const record of manifest.instances) {
-      if (
-        !record || typeof record.part_number !== "string" ||
-        (typeof record.source_url !== "string" && typeof record.mesh_url !== "string") ||
-        entries.has(record.part_number)
-      ) {
-        throw new Error("flat assembly manifest has an invalid or duplicate part entry");
-      }
-      entries.set(record.part_number, {
-        ...(typeof record.source_url === "string" ? {
-          getBytes: async () => {
-            const assetUrl = new URL(record.source_url, manifestUrl);
-            if (assetUrl.origin !== manifestUrl.origin) {
-              throw new Error(`flat assembly part must be same-origin: ${record.part_number}`);
-            }
-            const partResponse = await fetch(assetUrl);
-            if (!partResponse.ok) throw new Error(`part fetch failed: ${partResponse.status}`);
-            return new Uint8Array(await partResponse.arrayBuffer());
-          },
-        } : {}),
-        ...(typeof record.mesh_url === "string" ? {
-          getGeometry: async () => {
-            if (
-              !Number.isSafeInteger(record.vertex_count) || record.vertex_count <= 0 ||
-              !Number.isSafeInteger(record.triangle_count) || record.triangle_count <= 0
-            ) {
-              throw new Error(`invalid predecoded mesh counts for ${record.part_number}`);
-            }
-            const meshUrl = new URL(record.mesh_url, manifestUrl);
-            if (meshUrl.origin !== manifestUrl.origin) {
-              throw new Error(`flat assembly mesh must be same-origin: ${record.part_number}`);
-            }
-            const vertexBytes = record.vertex_count * 3 * Float32Array.BYTES_PER_ELEMENT;
-            const indexBytes = record.triangle_count * 3 * Uint32Array.BYTES_PER_ELEMENT;
-            const meshBytes = vertexBytes + indexBytes;
-            if (!Number.isSafeInteger(meshBytes)) {
-              throw new Error(`predecoded mesh is too large for ${record.part_number}`);
-            }
-            const packed = record.mesh_offset !== undefined || record.mesh_length !== undefined;
-            let sourceBuffer;
-            let baseOffset = 0;
-            let byteLength = 0;
-            if (packed) {
-              if (
-                !Number.isSafeInteger(record.mesh_offset) || record.mesh_offset < 0 ||
-                !Number.isSafeInteger(record.mesh_length) || record.mesh_length !== meshBytes ||
-                !meshPackConsumers.has(meshUrl.href)
-              ) {
-                throw new Error(`invalid packed mesh range for ${record.part_number}`);
-              }
-              const packBuffer = await readMeshPack(meshUrl);
-              const meshEnd = record.mesh_offset + record.mesh_length;
-              if (!Number.isSafeInteger(meshEnd) || meshEnd > packBuffer.byteLength) {
-                throw new Error(`packed mesh range exceeds its package for ${record.part_number}`);
-              }
-              sourceBuffer = packBuffer;
-              baseOffset = record.mesh_offset;
-              byteLength = record.mesh_length;
-            } else {
-              const meshResponse = await fetch(meshUrl);
-              if (!meshResponse.ok) throw new Error(`mesh fetch failed: ${meshResponse.status}`);
-              sourceBuffer = await meshResponse.arrayBuffer();
-              baseOffset = 0;
-              byteLength = sourceBuffer.byteLength;
-            }
-            if (byteLength !== vertexBytes + indexBytes) {
-              throw new Error(`predecoded mesh size mismatch for ${record.part_number}`);
-            }
-            const vertexOffset = baseOffset;
-            const indexOffset = baseOffset + vertexBytes;
-            const vertices = vertexOffset % Float32Array.BYTES_PER_ELEMENT === 0
-              ? new Float32Array(sourceBuffer, vertexOffset, record.vertex_count * 3)
-              : new Float32Array(sourceBuffer.slice(vertexOffset, vertexOffset + vertexBytes));
-            const triangles = indexOffset % Uint32Array.BYTES_PER_ELEMENT === 0
-              ? new Uint32Array(sourceBuffer, indexOffset, record.triangle_count * 3)
-              : new Uint32Array(sourceBuffer.slice(indexOffset, indexOffset + indexBytes));
-            for (const index of triangles) {
-              if (index >= record.vertex_count) {
-                throw new Error(`predecoded mesh index out of range for ${record.part_number}`);
-              }
-            }
-            return {
-              geometry: buildBufferGeometry(vertices, triangles),
-              summary: { vertex_count: record.vertex_count, triangle_count: record.triangle_count },
-            };
-          },
-        } : {}),
-      });
-    }
-    catalog = { resolvePart: (name) => entries.get(name) || null };
     activeCatalog = null;
 
     resetBeforeDecode("assembly", manifest.title || "flat assembly");
@@ -2302,7 +2192,7 @@ async function loadFlatAssemblyFromQuery() {
       },
     });
   } finally {
-    meshPackReader.dispose();
+    dispose();
   }
   if (isStaleLoad(epoch) || !counts || counts.cancelled) return false;
   if (
