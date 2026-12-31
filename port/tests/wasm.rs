@@ -863,6 +863,79 @@ fn a_huge_frame_length_is_not_a_candidate() {
     assert!(port::product::scan_framing_candidates(&data).is_empty());
 }
 
+/// The storage block of `CATPrtCont`, without which no frame is read.
+fn prt_cont_block(bytes: &mut Vec<u8>) {
+    bytes.extend_from_slice(b"\x34\x12CATStorageProperty");
+    bytes.extend_from_slice(&[0u8; 10]);
+    bytes.extend_from_slice(b"CATUnicodeString");
+    bytes.extend_from_slice(b"\xa0\x02\x00\x00\x00\x00\x34\x0aCATPrtCont");
+    bytes.extend_from_slice(&[0u8; 64]);
+}
+
+/// Regression test: an 0xE7 framed surface record with count = 0x1FFF_FFFE
+/// used to wrap 32-bit usize arithmetic in `framed_brep::surface_extent`
+/// and trap out of bounds on wasm32. It must fail closed with
+/// `missing-geometry-store`.
+#[wasm_bindgen_test]
+fn decode_export_overflowing_framed_e7_count_fails_closed() {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"V5_CFV2\0");
+    bytes.extend_from_slice(&[0u8; 24]);
+    prt_cont_block(&mut bytes);
+    let mut tail_e7 = vec![0xFFu8; 12];
+    tail_e7.extend_from_slice(&0x1FFF_FFFEu32.to_le_bytes());
+    tail_e7.extend_from_slice(&[0u8; 12]);
+    bytes.extend_from_slice(&[0xB2, 0x03, 0x34, (1 + tail_e7.len()) as u8, 1, 0x80]);
+    bytes.extend_from_slice(&tail_e7);
+    bytes.extend_from_slice(&[0xB2, 0x03, 0x18, 11, 2, 0x81, 0x81, 0x04]);
+    bytes.extend_from_slice(&[0u8; 8]);
+    bytes.extend_from_slice(&[0xB2, 0x03, 0x37, 1, 3, 0x80]);
+    bytes.extend_from_slice(&[0xB2, 0x03, 0x37, 1, 4, 0x80]);
+
+    let err = decode_export(&bytes).unwrap_err();
+    assert_eq!(error_class(&err), "missing-geometry-store");
+}
+
+/// A framed plane with a malformed tail is refused. It does not reach the
+/// `0xC8` length guard, which the unit tests of `surface_extent` cover.
+#[wasm_bindgen_test]
+fn decode_export_malformed_framed_plane_fails_closed() {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"V5_CFV2\0");
+    bytes.extend_from_slice(&[0u8; 24]);
+    prt_cont_block(&mut bytes);
+    bytes.extend_from_slice(&[0xB2, 0x03, 0x27, 80, 1, 0x80]);
+    bytes.extend_from_slice(&[0u8; 79]);
+    bytes.extend_from_slice(&[0xB2, 0x03, 0x18, 11, 2, 0x81, 0x81, 0x04]);
+    bytes.extend_from_slice(&[0u8; 8]);
+    bytes.extend_from_slice(&[0xB2, 0x03, 0x37, 1, 3, 0x80]);
+    bytes.extend_from_slice(&[0xB2, 0x03, 0x37, 1, 4, 0x80]);
+
+    let err = decode_export(&bytes).unwrap_err();
+    assert_eq!(error_class(&err), "missing-geometry-store");
+}
+
+/// Regression test: a self-referential 0x1BF curve record (framed class 0x23)
+/// must fail closed with `missing-geometry-store` instead of overflowing the
+/// WASM stack in `curve_limit`.
+#[wasm_bindgen_test]
+fn decode_export_cyclic_framed_curve_fails_closed() {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"V5_CFV2\0");
+    bytes.extend_from_slice(&[0u8; 24]);
+    prt_cont_block(&mut bytes);
+    // rec1: 0x23 (CURVE 0x1BF) with refs=[1]
+    bytes.extend_from_slice(&[0xB2, 0x03, 0x23, 2, 1, 0x81, 0x81]);
+    // rec2: 0x06 (PARAMETER) with refs=[1, 1], tail=[0x14]
+    bytes.extend_from_slice(&[0xB2, 0x03, 0x06, 4, 2, 0x82, 0x81, 0x81, 0x14]);
+    // rec3, rec4: padding to meet MIN_RUN=4
+    bytes.extend_from_slice(&[0xB2, 0x03, 0x60, 1, 3, 0x80]);
+    bytes.extend_from_slice(&[0xB2, 0x03, 0x60, 1, 4, 0x80]);
+
+    let err = decode_export(&bytes).unwrap_err();
+    assert_eq!(error_class(&err), "missing-geometry-store");
+}
+
 #[wasm_bindgen_test]
 fn product_structure_1302_keeps_real_parts_and_legacy_129b() {
     // Exercises #1302.9 (Fixture.1, AngleBracket.1, Offset_arm.1 not dropped as
@@ -1004,4 +1077,30 @@ fn compare_meshes_boundary_classifies_identical_and_added_geometry() {
     let err = compare_meshes(&[0.0, 0.0], &[0, 1, 2], &box_a_verts, &box_a_tris, 0.05)
         .expect_err("malformed vertex buffer fails cleanly");
     assert_eq!(error_class(&err), "invalid-mesh-diff-input");
+}
+
+#[wasm_bindgen_test]
+fn truncated_block_name_header_returns_classified_error() {
+    let mut trunc72 = Vec::new();
+    trunc72.extend_from_slice(b"V5_CFV2\x00");
+    trunc72.extend_from_slice(&[0u8; 24]);
+    trunc72.extend_from_slice(b"CATStoragePropertyCATUnicodeString\xa0\x02\x00\x00\x00\x00");
+    assert_eq!(trunc72.len(), 72);
+
+    let mut trunc73 = trunc72.clone();
+    trunc73.push(0x34);
+    assert_eq!(trunc73.len(), 73);
+
+    for payload in [&trunc72, &trunc73] {
+        let export_err = decode_export(payload).unwrap_err();
+        assert_eq!(error_class(&export_err), "missing-geometry-store");
+        assert!(!error_detail(&export_err).is_empty());
+
+        let part = decode_part(payload);
+        let part_export = Reflect::get(&part, &JsValue::from_str("export")).unwrap();
+        let part_export_err = Reflect::get(&part, &JsValue::from_str("exportError")).unwrap();
+        assert!(part_export.is_null());
+        assert_eq!(error_class(&part_export_err), "missing-geometry-store");
+        assert!(!error_detail(&part_export_err).is_empty());
+    }
 }
