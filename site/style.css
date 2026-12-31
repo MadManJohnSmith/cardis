@@ -831,10 +831,22 @@ ul.search-hits mark { background: var(--tint); color: var(--ink); border-radius:
 
 .lic-status-box { margin-top: 18px; padding: 16px 18px; border-radius: 14px; background: var(--bg-soft); border: 1px solid var(--card-edge); font-size: 14px; line-height: 1.55; }
 .lic-status-box[hidden] { display: none; }
-.lic-status-box h3 { font-family: var(--sans); font-size: 15px; font-weight: 700; margin-bottom: 4px; }
-.lic-status-box p { color: var(--ink-dim); }
-.lic-status-box.confirm { border-color: color-mix(in srgb, var(--cool) 55%, var(--card-edge)); }
+.lic-status-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.lic-status-icon { width: 18px; height: 18px; flex: none; color: var(--cool); }
+.lic-status-box h3 { font-family: var(--sans); font-size: 15px; font-weight: 700; margin: 0; }
+.lic-status-box p { color: var(--ink-dim); font-size: 13.5px; }
+.lic-status-box.confirm { border-color: color-mix(in srgb, var(--cool) 65%, var(--card-edge)); background: color-mix(in srgb, var(--cool) 7%, var(--card)); }
 .lic-status-box.confirm h3 { color: var(--cool); }
-.lic-status-box .lic-status-actions { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.lic-status-box .btn { min-height: 40px; padding: 0 16px; font-size: 14px; }
+.lic-draft-preview {
+  margin-top: 12px; padding: 12px 14px; border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--cool) 28%, var(--card-edge));
+  background: var(--card); color: var(--ink);
+  font: 13px/1.55 var(--sans); white-space: pre-wrap; overflow-wrap: anywhere;
+  max-height: 420px; overflow-y: auto; user-select: all;
+}
+.lic-status-box .lic-status-actions { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.lic-status-box .btn { min-height: 38px; padding: 0 14px; border-radius: 10px; font-size: 13.5px; font-family: var(--sans); cursor: pointer; }
+.lic-status-box .lic-copy-feedback { margin-top: 10px; font-size: 13px; font-weight: 600; color: var(--cool); min-height: 0; }
+.lic-status-box .lic-copy-feedback:empty { display: none; }
+.lic-status-box .lic-copy-feedback.is-error { color: var(--bad); }
 

@@ -9,6 +9,10 @@
   var es = document.documentElement.lang === "es";
   var contact = form.dataset.contact || "alandanielsalas@gmail.com";
   var confirmBox = document.getElementById("inquiry-confirmation");
+  var draftPreview = document.getElementById("inquiry-draft-preview");
+  var copyDraftBtn = document.getElementById("inquiry-copy-draft");
+  var copyEmailBtn = document.getElementById("inquiry-copy-email");
+  var copyFeedback = document.getElementById("inquiry-copy-feedback");
   var mailtoLink = document.getElementById("inquiry-mailto-link");
 
   var copy = es
@@ -19,6 +23,21 @@
         companyRequired: "Ingresa el nombre de tu empresa.",
         selectRequired: "Selecciona una opción.",
         mailSubject: "Solicitud de licencia comercial de CARDIS",
+        toLabel: "Para",
+        subjectLabel: "Asunto",
+        labels: {
+          businessEmail: "Correo corporativo",
+          fullName: "Nombre completo",
+          company: "Empresa",
+          teamSize: "Tamaño del equipo",
+          deploymentModel: "Modelo de despliegue",
+          targetRuntime: "Entorno objetivo",
+          projectDetails: "Detalles del proyecto",
+        },
+        copiedBtn: "¡Copiado!",
+        copyDraftDone: "Solicitud copiada al portapapeles.",
+        copyEmailDone: "Correo copiado: " + contact,
+        copyFailed: "No se pudo copiar automáticamente. Selecciona y copia el texto del borrador.",
       }
     : {
         emailRequired: "Enter your business email.",
@@ -27,7 +46,27 @@
         companyRequired: "Enter your company name.",
         selectRequired: "Select an option.",
         mailSubject: "CARDIS Commercial Licensing Inquiry",
+        toLabel: "To",
+        subjectLabel: "Subject",
+        labels: {
+          businessEmail: "Business email",
+          fullName: "Full name",
+          company: "Company",
+          teamSize: "Team size",
+          deploymentModel: "Deployment model",
+          targetRuntime: "Target runtime",
+          projectDetails: "Project details",
+        },
+        copiedBtn: "Copied!",
+        copyDraftDone: "Inquiry copied to clipboard.",
+        copyEmailDone: "Email address copied: " + contact,
+        copyFailed: "Could not copy automatically. Select and copy the draft text above.",
       };
+
+  var currentDraftText = "";
+  var copyDraftLabel = copyDraftBtn ? copyDraftBtn.textContent : "";
+  var copyEmailLabel = copyEmailBtn ? copyEmailBtn.textContent : "";
+  var buttonTimers = { draft: 0, email: 0 };
 
   var emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -110,31 +149,157 @@
     });
   });
 
-  function buildMailto(payload) {
+  function readSelectValue(el) {
+    if (!el) return "";
+    if (es && el.options && el.selectedIndex >= 0) {
+      return (el.options[el.selectedIndex].textContent || el.value || "").trim();
+    }
+    return (el.value || "").trim();
+  }
+
+  function buildDraft(payload) {
+    var labels = copy.labels;
     var lines = [
-      "Business email: " + payload.business_email,
-      "Full name: " + payload.full_name,
-      "Company: " + payload.company_name,
-      "Team size: " + payload.team_size,
-      "Deployment model: " + payload.deployment_model,
-      "Target runtime: " + payload.target_runtime,
+      labels.businessEmail + ": " + payload.business_email,
+      labels.fullName + ": " + payload.full_name,
+      labels.company + ": " + payload.company_name,
+      labels.teamSize + ": " + payload.team_size,
+      labels.deploymentModel + ": " + payload.deployment_model,
+      labels.targetRuntime + ": " + payload.target_runtime,
     ];
     if (payload.project_details) {
-      lines.push("", "Project details:", payload.project_details);
+      lines.push("", labels.projectDetails + ":", payload.project_details);
     }
-    return (
-      "mailto:" +
-      contact +
-      "?subject=" +
-      encodeURIComponent(copy.mailSubject + " — " + payload.company_name) +
-      "&body=" +
-      encodeURIComponent(lines.join("\n"))
-    );
+    var subject = copy.mailSubject + " — " + payload.company_name;
+    var body = lines.join("\n");
+    var previewLines = [
+      copy.toLabel + ": " + contact,
+      copy.subjectLabel + ": " + subject,
+      "",
+      body,
+    ];
+    return {
+      subject: subject,
+      body: body,
+      previewText: previewLines.join("\n"),
+      mailtoUrl:
+        "mailto:" +
+        contact +
+        "?subject=" +
+        encodeURIComponent(subject) +
+        "&body=" +
+        encodeURIComponent(body),
+    };
+  }
+
+  function fallbackCopy(text) {
+    var active = document.activeElement;
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-9999px";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    var ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch (e) {
+      ok = false;
+    }
+    document.body.removeChild(ta);
+    if (active && typeof active.focus === "function") {
+      active.focus();
+    }
+    return ok;
+  }
+
+  function copyToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      return navigator.clipboard.writeText(text).then(
+        function () {
+          return true;
+        },
+        function () {
+          return fallbackCopy(text);
+        }
+      );
+    }
+    return Promise.resolve(fallbackCopy(text));
+  }
+
+  function setCopyFeedback(message, isError) {
+    if (!copyFeedback) return;
+    copyFeedback.classList.toggle("is-error", !!isError);
+    copyFeedback.textContent = "";
+    if (!message) return;
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(function () {
+        copyFeedback.textContent = message;
+      });
+    } else {
+      copyFeedback.textContent = message;
+    }
+  }
+
+  function flashButton(btn, key, originalLabel) {
+    if (!btn) return;
+    if (buttonTimers[key]) clearTimeout(buttonTimers[key]);
+    btn.textContent = copy.copiedBtn;
+    buttonTimers[key] = setTimeout(function () {
+      buttonTimers[key] = 0;
+      btn.textContent = originalLabel;
+    }, 1800);
+  }
+
+  function resetCopyState() {
+    if (buttonTimers.draft) {
+      clearTimeout(buttonTimers.draft);
+      buttonTimers.draft = 0;
+    }
+    if (buttonTimers.email) {
+      clearTimeout(buttonTimers.email);
+      buttonTimers.email = 0;
+    }
+    if (copyDraftBtn && copyDraftLabel) copyDraftBtn.textContent = copyDraftLabel;
+    if (copyEmailBtn && copyEmailLabel) copyEmailBtn.textContent = copyEmailLabel;
+    setCopyFeedback("", false);
+  }
+
+  if (copyDraftBtn) {
+    copyDraftBtn.addEventListener("click", function () {
+      var text = currentDraftText || (draftPreview ? draftPreview.textContent.trim() : "");
+      if (!text) return;
+      copyToClipboard(text).then(function (ok) {
+        if (ok) {
+          flashButton(copyDraftBtn, "draft", copyDraftLabel);
+          setCopyFeedback(copy.copyDraftDone, false);
+        } else {
+          setCopyFeedback(copy.copyFailed, true);
+        }
+      });
+    });
+  }
+
+  if (copyEmailBtn) {
+    copyEmailBtn.addEventListener("click", function () {
+      copyToClipboard(contact).then(function (ok) {
+        if (ok) {
+          flashButton(copyEmailBtn, "email", copyEmailLabel);
+          setCopyFeedback(copy.copyEmailDone, false);
+        } else {
+          setCopyFeedback(copy.copyFailed, true);
+        }
+      });
+    });
   }
 
   form.addEventListener("submit", function (event) {
     event.preventDefault();
     if (confirmBox) confirmBox.hidden = true;
+    resetCopyState();
 
     var firstInvalid = validateAll();
     if (firstInvalid) {
@@ -146,18 +311,20 @@
       business_email: form.elements["business_email"].value.trim(),
       full_name: form.elements["full_name"].value.trim(),
       company_name: form.elements["company_name"].value.trim(),
-      team_size: form.elements["team_size"].value,
-      deployment_model: form.elements["deployment_model"].value,
-      target_runtime: form.elements["target_runtime"].value,
+      team_size: readSelectValue(form.elements["team_size"]),
+      deployment_model: readSelectValue(form.elements["deployment_model"]),
+      target_runtime: readSelectValue(form.elements["target_runtime"]),
       project_details: (form.elements["project_details"] ? form.elements["project_details"].value : "").trim(),
     };
 
-    var mailtoUrl = buildMailto(payload);
-    if (mailtoLink) mailtoLink.href = mailtoUrl;
+    var draft = buildDraft(payload);
+    currentDraftText = draft.previewText;
+    if (draftPreview) draftPreview.textContent = draft.previewText;
+    if (mailtoLink) mailtoLink.href = draft.mailtoUrl;
     if (confirmBox) {
       confirmBox.hidden = false;
       confirmBox.focus();
     }
-    window.location.href = mailtoUrl;
+    window.location.href = draft.mailtoUrl;
   });
 })();

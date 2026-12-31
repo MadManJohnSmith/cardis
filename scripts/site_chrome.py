@@ -83,9 +83,11 @@ TRANSLATED = {"index.html": "es/index.html", "results.html": "es/results.html",
 
 NAV = {
     "en": [("viewer", "Viewer", "viewer/viewer.html"),
-           ("docs", "Docs", "docs.html"), ("gallery", "Gallery", "gallery.html")],
+           ("docs", "Docs", "docs.html"), ("gallery", "Gallery", "gallery.html"),
+           ("licensing", "Licensing", "licensing.html")],
     "es": [("viewer", "Visor", "es/viewer.html"),
-           ("docs", "Docs", "docs.html"), ("gallery", "Galería", "gallery.html")],
+           ("docs", "Docs", "docs.html"), ("gallery", "Galería", "gallery.html"),
+           ("licensing", "Licencia", "es/licensing.html")],
 }
 RESEARCH_NAV = {
     "en": [("results", "Results", "results.html"), ("exact-step", "Exact STEP", "exact-step.html"),
@@ -239,10 +241,16 @@ def software_ld(lang: str, url: str, desc: str) -> str:
 def nav_block(path: str) -> str:
     lang, key, _, _ = PAGES[path]
     t = TEXT[lang]
-    primary = []
+    primary_before = []
+    primary_after = []
     for k, label, target in NAV[lang]:
         cur = ' class="active" aria-current="page"' if k == key else ""
-        primary.append(f'<a{cur} href="{_href(path, target)}">{label}</a>')
+        link = f'<a{cur} href="{_href(path, target)}">{label}</a>'
+        if k == "licensing":
+            primary_after.append(link)
+        else:
+            primary_before.append(link)
+    primary = primary_before + primary_after
     research_keys = {k for k, _, _ in RESEARCH_NAV[lang]}
     research_links = []
     for k, label, target in RESEARCH_NAV[lang]:
@@ -259,7 +267,7 @@ def nav_block(path: str) -> str:
     other, other_lang = _pair(path)
     lang_link = f'<a class="lang" hreflang="{other_lang}" lang="{other_lang}" href="{_href(path, other)}">{t["other"]}</a>'
     home = _href(path, "es/index.html" if lang == "es" else "index.html")
-    desktop_links = "".join(primary) + research_menu + gh_link + lang_link
+    desktop_links = "".join(primary_before) + research_menu + "".join(primary_after) + gh_link + lang_link
     drawer = (
         f'<details class="nav-drawer">'
         f'<summary class="nav-toggle">{MENU_ICON}<span>{t["menu"]}</span></summary>'

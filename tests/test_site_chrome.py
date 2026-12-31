@@ -74,6 +74,10 @@ def test_licensing_pages_have_required_sections_and_form() -> None:
             'name="deployment_model"',
             'name="target_runtime"',
             'id="inquiry-confirmation"',
+            'id="inquiry-draft-preview"',
+            'id="inquiry-copy-draft"',
+            'id="inquiry-copy-email"',
+            'id="inquiry-copy-feedback"',
             'id="inquiry-mailto-link"',
             "mailto:alandanielsalas@gmail.com",
         ):
@@ -114,6 +118,21 @@ def test_top_nav_groups_research_and_includes_mobile_drawer() -> None:
     assert "<span>Menú</span></summary>" in es_home
     for label in ("Resultados", "STEP exacto", "Evidencia", "Progreso"):
         assert f">{label}</a>" in es_home
+
+
+def test_top_nav_and_drawer_include_active_licensing_link() -> None:
+    chrome = _module()
+    en_home = (chrome.SITE / "index.html").read_text(encoding="utf-8")
+    assert en_home.count('href="licensing.html">Licensing</a>') == 2
+
+    en_lic = (chrome.SITE / "licensing.html").read_text(encoding="utf-8")
+    assert en_lic.count('class="active" aria-current="page" href="licensing.html">Licensing</a>') == 2
+
+    es_home = (chrome.SITE / "es/index.html").read_text(encoding="utf-8")
+    assert es_home.count('href="../es/licensing.html">Licencia</a>') == 2
+
+    es_lic = (chrome.SITE / "es/licensing.html").read_text(encoding="utf-8")
+    assert es_lic.count('class="active" aria-current="page" href="../es/licensing.html">Licencia</a>') == 2
 
 
 def test_every_page_has_static_main_landmark_and_top_level_footer() -> None:
