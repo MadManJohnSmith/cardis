@@ -568,3 +568,177 @@ def test_mixed_framed_name_table_and_malformed_products(tmp_path, monkeypatch):
     walk_errors = [r for r in graph.unresolved if r["kind"] == "walk-error"]
     assert len(walk_errors) == 1
     assert walk_errors[0]["reference"] == "Broken"
+
+
+def _framed_utf8(name: str) -> bytes:
+    raw = name.encode("utf-8")
+    return bytes((len(raw) + 1,)) + raw
+
+
+def test_accented_and_spaced_constraints_are_collected(tmp_path):
+    # #1301.2: _collect_constraints must include widened UTF-8/spaced names.
+    items: list = [
+        "ASMPRODUCT",
+        "CstFr",
+        _framed_utf8("Coïncidence.1"),
+        _framed_utf8("Surface contact.1"),
+        _framed_utf8("Décalage.2"),
+        fa.encode_long_item(b"\xe6" + struct.pack("<d", 12.5)),
+        "IsRoot",
+    ]
+    root = _write(tmp_path, "CstFr.CATProduct", _product("CstFr", items))
+    graph = build_assembly_graph(root)
+    by_name = {c["name"]: c for c in graph.constraints}
+    assert set(by_name) == {"Coïncidence.1", "Surface contact.1", "Décalage.2"}
+    assert by_name["Coïncidence.1"]["kind"] == "coincidence"
+    assert by_name["Coïncidence.1"]["operands"] is None
+    assert by_name["Surface contact.1"]["kind"] == "contact"
+    assert by_name["Surface contact.1"]["operands"] is None
+    assert by_name["Décalage.2"]["kind"] == "offset"
+    assert by_name["Décalage.2"]["operands"] is None
+    assert by_name["Décalage.2"]["parameters"] == [{
+        "name": "value",
+        "value": 12.5,
+        "unit": "mm",
+        "source": "e6-f64-adjacent",
+        "confidence": "candidate",
+    }]
+
+
+def test_product_sharing_stem_with_part_participates_in_ownership(tmp_path):
+    # #1301.5: _docs() filters by NODE_PRODUCT before checking uniqueness, so
+    # a CATProduct sharing a stem with a CATPart still reduces own(D).
+    _write(tmp_path, "Root.CATProduct", _name_table_product("Root", ["Sub", "Widget"]))
+    _write(tmp_path, "Root.CATPart", fa.generate_synthetic_part("Root"))
+    _write(tmp_path, "Sub.CATProduct", _name_table_product("Sub", ["Widget"]))
+    _write(tmp_path, "Widget.CATPart", fa.generate_synthetic_part("Widget"))
+
+    graph = build_assembly_graph(tmp_path / "Root.CATProduct")
+    edges = [(e["parent"], e["child"]) for e in graph.edges]
+    assert ("product:Root.CATProduct", "product:Sub.CATProduct") in edges
+    assert ("product:Sub.CATProduct", "part:Widget.CATPart") in edges
+    assert ("product:Root.CATProduct", "part:Widget.CATPart") not in edges
+
+
+def test_case_and_whitespace_mismatched_child_products_own_descendants(tmp_path):
+    # #1301.6: normalized fail-closed lookup in resolve_owned_assembly ensures
+    # case/whitespace/ordinal/copy-mismatched child products reduce own(D).
+    _write(
+        tmp_path,
+        "Root.CATProduct",
+        _name_table_product(
+            "Root",
+            ["Wheel", "Tire", "Bague centrale", "Pin", "Sub.1", "Bolt"],
+        ),
+    )
+    _write(tmp_path, "wheel.CATProduct", _name_table_product("wheel", ["Tire"]))
+    _write(
+        tmp_path,
+        "Bague centrale .CATProduct",
+        _name_table_product("Bague centrale ", ["Pin"]),
+    )
+    _write(tmp_path, "Sub.CATProduct", _name_table_product("Sub", ["Bolt"]))
+    _write(tmp_path, "Tire.CATPart", fa.generate_synthetic_part("Tire"))
+    _write(tmp_path, "Pin.CATPart", fa.generate_synthetic_part("Pin"))
+    _write(tmp_path, "Bolt.CATPart", fa.generate_synthetic_part("Bolt"))
+
+    graph = build_assembly_graph(tmp_path / "Root.CATProduct")
+    edges = {(e["parent"], e["child"]) for e in graph.edges}
+    assert ("product:Root.CATProduct", "product:wheel.CATProduct") in edges
+    assert ("product:wheel.CATProduct", "part:Tire.CATPart") in edges
+    assert ("product:Root.CATProduct", "part:Tire.CATPart") not in edges
+
+    assert ("product:Root.CATProduct", "product:Bague centrale .CATProduct") in edges
+    assert ("product:Bague centrale .CATProduct", "part:Pin.CATPart") in edges
+    assert ("product:Root.CATProduct", "part:Pin.CATPart") not in edges
+
+    assert ("product:Root.CATProduct", "product:Sub.CATProduct") in edges
+    assert ("product:Sub.CATProduct", "part:Bolt.CATPart") in edges
+    assert ("product:Root.CATProduct", "part:Bolt.CATPart") not in edges
+
+
+def test_resolve_owned_assembly_ambiguous_child_fails_closed():
+    docs = {
+        "Root": _name_table_product("Root", ["Dup", "Widget"]),
+        "Dup_1": _name_table_product("Dup_1", ["Widget"]),
+        "Dup_2": _name_table_product("Dup_2", ["Widget"]),
+    }
+    res = fa.resolve_owned_assembly("Root", docs)
+    # Ambiguous stem 'Dup' must not guess either Dup_1 or Dup_2.
+    assert [row["instance_name"] for row in res["instances"]] == ["Dup", "Widget"]
+    assert all(row["child_product"] is None for row in res["instances"])
+
+
+def test_part_with_copy_suffix_does_not_match_unrelated_product_and_drop_sibling(tmp_path):
+    # A part named Bracket-2 must resolve to Bracket-2.CATPart rather than
+    # matching an unrelated Bracket.CATProduct over a product-only index and
+    # silently dropping Bolt from Root's own(D) with unresolved empty.
+    _write(tmp_path, "Root.CATProduct", _name_table_product("Root", ["Bracket-2", "Bolt"]))
+    _write(tmp_path, "Bracket.CATProduct", _name_table_product("Bracket", ["Bolt"]))
+    _write(tmp_path, "Bracket-2.CATPart", fa.generate_synthetic_part("Bracket-2"))
+    _write(tmp_path, "Bolt.CATPart", fa.generate_synthetic_part("Bolt"))
+
+    graph = build_assembly_graph(tmp_path / "Root.CATProduct")
+    edges = {(e["parent"], e["child"]) for e in graph.edges}
+    assert ("product:Root.CATProduct", "part:Bracket-2.CATPart") in edges
+    assert ("product:Root.CATProduct", "part:Bolt.CATPart") in edges
+    assert ("product:Root.CATProduct", "product:Bracket.CATProduct") not in edges
+    assert graph.unresolved == []
+
+
+def test_resolve_owned_assembly_standalone_does_not_strip_copy_suffix():
+    # Without a full part+product index, standalone resolve_owned_assembly must
+    # not strip copy suffixes (Bracket-2 -> Bracket) and drop real parts (Bolt).
+    docs = {
+        "Root": _name_table_product("Root", ["Bracket-2", "Bolt"]),
+        "Bracket": _name_table_product("Bracket", ["Bolt"]),
+    }
+    res = fa.resolve_owned_assembly("Root", docs)
+    assert [row["instance_name"] for row in res["instances"]] == ["Bracket-2", "Bolt"]
+    assert all(row["child_product"] is None for row in res["instances"])
+
+
+def test_ambiguous_child_sharing_part_and_product_stem_does_not_drop_sibling(tmp_path):
+    # When both Sub.CATPart and Sub.CATProduct exist, Sub is ambiguous in the
+    # full index, so Root must not let Sub.CATProduct swallow Widget.
+    _write(tmp_path, "Root.CATProduct", _name_table_product("Root", ["Sub", "Widget"]))
+    _write(tmp_path, "Sub.CATProduct", _name_table_product("Sub", ["Widget"]))
+    _write(tmp_path, "Sub.CATPart", fa.generate_synthetic_part("Sub"))
+    _write(tmp_path, "Widget.CATPart", fa.generate_synthetic_part("Widget"))
+
+    graph = build_assembly_graph(tmp_path / "Root.CATProduct")
+    edges = {(e["parent"], e["child"]) for e in graph.edges}
+    assert ("product:Root.CATProduct", "part:Widget.CATPart") in edges
+    assert any(u["kind"] == "ambiguous-file" and u["reference"] == "Sub" for u in graph.unresolved)
+
+
+def test_flatten_summarize_and_diff_graphs_stop_at_occurrence_cap(tmp_path, monkeypatch):
+    # #1301.9: diamond DAG with 2^12 = 4096 leaf paths must stay bounded by
+    # MAX_OCCURRENCES in flatten(), summarize(), and diff_graphs().
+    import catpart.assembly.graph as graph_mod
+
+    depth = 12
+    _write(tmp_path, "Leaf.CATPart", fa.generate_synthetic_part("Leaf"))
+    for level in range(depth):
+        child = "Leaf" if level == depth - 1 else f"L{level + 1:02d}"
+        name = f"L{level:02d}"
+        items = [
+            "ASMPRODUCT", name,
+            "_Component", child, "_InstanceName", f"{child}.1", "_Position",
+            "_Component", child, "_InstanceName", f"{child}.2", "_Position",
+            "IsRoot",
+        ]
+        payload = _record((1.0, 0.0, 0.0), oid=1) + _record((2.0, 0.0, 0.0), oid=2)
+        _write(tmp_path, f"{name}.CATProduct", _product(name, items, payload))
+
+    cap = 50
+    monkeypatch.setattr(graph_mod, "MAX_OCCURRENCES", cap)
+    graph = build_assembly_graph(tmp_path / "L00.CATProduct", resolve_parts=False)
+    assert any(r["kind"] == "expansion-limit" for r in graph.unresolved)
+
+    leaves = flatten(graph)
+    assert 0 < len(leaves) <= cap
+    summary = summarize(graph)
+    assert summary["leaves"] == len(leaves)
+    diff = diff_graphs(graph, graph)
+    assert diff["summary"]["identical"] is True
