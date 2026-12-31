@@ -20,13 +20,8 @@ import {
   isFlatPreviewDocument,
   normalizeFlatAssemblyDocument,
   getStatusDescriptionId,
-  renderBadgeHtml,
-  renderTransformTableHtml,
-  renderSummaryBarHtml,
-  renderMissingPartsBannerHtml,
-  renderRootRowHtml,
-  renderTreeNodeHtml,
-  renderInspectorHtml,
+  createBadgeElement,
+  createMissingPartsBannerElement,
   createTreeNodeElement,
   formatCoordinate,
   normalizeStatus,
@@ -38,7 +33,7 @@ import {
 } from "../site/viewer/assembly_ui.js";
 
 import { VirtualFileCatalog } from "../site/viewer/catalog.js";
-import { AssemblyScene, buildBufferGeometry } from "../site/viewer/assembly_scene.js";
+import { AssemblyScene, GeometryPool, buildBufferGeometry } from "../site/viewer/assembly_scene.js";
 
 const tests = [];
 function test(name, fn) {
@@ -51,39 +46,45 @@ console.log("Running Assembly UI & Classification Tree test suite (Ticket P3-V5)
 /* Test 1: The 4 Canonical Classification Badges (§4.1, §3.2)                 */
 /* -------------------------------------------------------------------------- */
 test("The 4 Canonical Classification Badges render with exact classes, labels, and colors", () => {
+  const doc = createMinimalDocument();
+
   // 1. Placed (Green #22c55e / var(--color-success))
-  const placedHtml = renderBadgeHtml(STATUS_PLACED);
-  assert.ok(placedHtml.includes("badge-placed"), "Placed badge must have class badge-placed");
-  assert.ok(placedHtml.includes("pill good"), "Placed badge must have class pill good");
-  assert.ok(placedHtml.includes("Placed"), "Placed badge must display label 'Placed'");
-  assert.ok(placedHtml.includes("3D position"), "Placed tooltip must explain 3D position");
+  const placedEl = createBadgeElement(STATUS_PLACED, {}, doc);
+  assert.ok(placedEl.classList.contains("badge-placed"), "Placed badge must have class badge-placed");
+  assert.ok(placedEl.className.includes("pill good"), "Placed badge must have class pill good");
+  assert.equal(placedEl.textContent, "Placed", "Placed badge must display label 'Placed'");
+  assert.ok(placedEl.title.includes("3D position"), "Placed tooltip must explain 3D position");
+  assert.equal(placedEl.getAttribute("data-status"), STATUS_PLACED);
   assert.equal(BADGE_CONFIG[STATUS_PLACED].colorHex, "#22c55e");
   assert.equal(BADGE_CONFIG[STATUS_PLACED].cssVar, "var(--color-success)");
 
   // 2. At origin (Cyan/Blue #06b6d4 / var(--color-info))
-  const identityHtml = renderBadgeHtml(STATUS_IDENTITY);
-  assert.ok(identityHtml.includes("badge-identity"), "Identity badge must have class badge-identity");
-  assert.ok(identityHtml.includes("pill neutral"), "Identity badge must have class pill neutral");
-  assert.ok(identityHtml.includes("At origin"), "Identity badge must display label 'At origin'");
-  assert.ok(identityHtml.includes("origin"), "Identity tooltip must mention origin");
+  const identityEl = createBadgeElement(STATUS_IDENTITY, {}, doc);
+  assert.ok(identityEl.classList.contains("badge-identity"), "Identity badge must have class badge-identity");
+  assert.ok(identityEl.className.includes("pill neutral"), "Identity badge must have class pill neutral");
+  assert.equal(identityEl.textContent, "At origin", "Identity badge must display label 'At origin'");
+  assert.ok(identityEl.title.includes("origin"), "Identity tooltip must mention origin");
+  assert.equal(identityEl.getAttribute("data-status"), STATUS_IDENTITY);
   assert.equal(BADGE_CONFIG[STATUS_IDENTITY].colorHex, "#06b6d4");
   assert.equal(BADGE_CONFIG[STATUS_IDENTITY].cssVar, "var(--color-info)");
 
   // 3. Missing part (Amber/Yellow #f59e0b / var(--color-warning))
-  const unresolvedHtml = renderBadgeHtml(STATUS_UNRESOLVED);
-  assert.ok(unresolvedHtml.includes("badge-unresolved"), "Unresolved badge must have class badge-unresolved");
-  assert.ok(unresolvedHtml.includes("pill warn"), "Unresolved badge must have class pill warn");
-  assert.ok(unresolvedHtml.includes("Missing part"), "Unresolved badge must display label 'Missing part'");
-  assert.ok(unresolvedHtml.includes("not found"), "Unresolved tooltip must mention part file not found");
+  const unresolvedEl = createBadgeElement(STATUS_UNRESOLVED, {}, doc);
+  assert.ok(unresolvedEl.classList.contains("badge-unresolved"), "Unresolved badge must have class badge-unresolved");
+  assert.ok(unresolvedEl.className.includes("pill warn"), "Unresolved badge must have class pill warn");
+  assert.equal(unresolvedEl.textContent, "Missing part", "Unresolved badge must display label 'Missing part'");
+  assert.ok(unresolvedEl.title.includes("not found"), "Unresolved tooltip must mention part file not found");
+  assert.equal(unresolvedEl.getAttribute("data-status"), STATUS_UNRESOLVED);
   assert.equal(BADGE_CONFIG[STATUS_UNRESOLVED].colorHex, "#f59e0b");
   assert.equal(BADGE_CONFIG[STATUS_UNRESOLVED].cssVar, "var(--color-warning)");
 
   // 4. Placement unavailable (Red/Rose #ef4444 / var(--color-danger))
-  const undecodableHtml = renderBadgeHtml(STATUS_UNDECODABLE);
-  assert.ok(undecodableHtml.includes("badge-undecodable"), "Undecodable badge must have class badge-undecodable");
-  assert.ok(undecodableHtml.includes("pill bad"), "Undecodable badge must have class pill bad");
-  assert.ok(undecodableHtml.includes("Placement unavailable"), "Undecodable badge must display label 'Placement unavailable'");
-  assert.ok(undecodableHtml.includes("hidden instead of placed at the origin"), "Undecodable tooltip must explain anti-masking in plain language");
+  const undecodableEl = createBadgeElement(STATUS_UNDECODABLE, {}, doc);
+  assert.ok(undecodableEl.classList.contains("badge-undecodable"), "Undecodable badge must have class badge-undecodable");
+  assert.ok(undecodableEl.className.includes("pill bad"), "Undecodable badge must have class pill bad");
+  assert.equal(undecodableEl.textContent, "Placement unavailable", "Undecodable badge must display label 'Placement unavailable'");
+  assert.ok(undecodableEl.title.includes("hidden instead of placed at the origin"), "Undecodable tooltip must explain anti-masking in plain language");
+  assert.equal(undecodableEl.getAttribute("data-status"), STATUS_UNDECODABLE);
   assert.equal(BADGE_CONFIG[STATUS_UNDECODABLE].colorHex, "#ef4444");
   assert.equal(BADGE_CONFIG[STATUS_UNDECODABLE].cssVar, "var(--color-danger)");
 
@@ -1443,14 +1444,6 @@ test("A11y: aria-pressed stays synchronized on visibility and isolate buttons (D
   assert.equal(isoB.getAttribute("aria-pressed"), "false");
   assert.equal(visA.getAttribute("aria-pressed"), "true");
   assert.equal(visB.getAttribute("aria-pressed"), "true");
-
-  // HTML renderer parity
-  const html = renderTreeNodeHtml(
-    { instance_name: "A.1", part_number: "A", placement_status: STATUS_PLACED },
-    { visible: false, isolated: true, selected: true }
-  );
-  assert.ok(html.includes('class="inst-vis-toggle icon-btn is-hidden" type="button" aria-pressed="false"'));
-  assert.ok(html.includes('class="inst-isolate-btn icon-btn is-isolated" type="button" aria-pressed="true"'));
 });
 
 test("ARIA grid exposes role=grid, aria-labelledby, role=row/gridcell, aria-selected, and aria-pressed", () => {
@@ -1533,7 +1526,7 @@ test("A11y: aria-current='true' marks only the active .node-select-btn (DOM and 
   assert.equal(selA.hasAttribute("aria-current"), false);
   assert.equal(selB.getAttribute("aria-current"), "true");
 
-  // Initial selected state in createTreeNodeElement and renderTreeNodeHtml
+  // Initial selected and unselected states in createTreeNodeElement
   const selectedLi = createTreeNodeElement(
     { instance_name: "Init.1", part_number: "Init", placement_status: STATUS_PLACED },
     { selected: true },
@@ -1541,17 +1534,12 @@ test("A11y: aria-current='true' marks only the active .node-select-btn (DOM and 
   );
   assert.equal(selectedLi.querySelector(".node-select-btn").getAttribute("aria-current"), "true");
 
-  const selectedHtml = renderTreeNodeHtml(
+  const unselectedLi = createTreeNodeElement(
     { instance_name: "Init.1", part_number: "Init", placement_status: STATUS_PLACED },
-    { selected: true }
+    { selected: false },
+    doc
   );
-  assert.ok(selectedHtml.includes('class="node-select-btn" type="button" aria-current="true"'));
-
-  const unselectedHtml = renderTreeNodeHtml(
-    { instance_name: "Init.1", part_number: "Init", placement_status: STATUS_PLACED },
-    { selected: false }
-  );
-  assert.equal(unselectedHtml.includes("aria-current"), false);
+  assert.equal(unselectedLi.querySelector(".node-select-btn").hasAttribute("aria-current"), false);
 });
 
 test("A11y: Status badges, summary chips, aria-describedby descriptions, and status legend expose full text", () => {
@@ -1609,11 +1597,7 @@ test("A11y: Status badges, summary chips, aria-describedby descriptions, and sta
   assert.equal(chipDescs[3].textContent, "Part files missing from the loaded files");
   assert.equal(chipDescs[4].textContent, "Parts whose position could not be read (hidden instead of placed at origin)");
 
-  // 3. Summary HTML renderer also includes .chip-desc.sr-only
-  const summaryHtml = renderSummaryBarHtml({ total: 4, placed: 1, identity: 1, unresolved: 1, undecodable: 1 });
-  assert.ok(summaryHtml.includes('<span class="chip-desc sr-only">Part files missing from the loaded files</span>'));
-
-  // 4. Expandable status legend lists all 4 statuses
+  // 3. Expandable status legend lists all 4 statuses
   const legend = treeContainer.querySelector("details.status-legend");
   assert.ok(legend, "Expandable status legend must be rendered");
   const legendItems = legend.querySelectorAll(".status-legend-item dd");
@@ -1876,12 +1860,13 @@ test("Missing parts banner shows deduplicated listUnresolved count, fires callba
   assert.equal(addCalls.length, 1, "Add missing files click must invoke onAddMissingFiles");
   assert.equal(folderCalls.length, 1, "Select folder click must invoke onSelectMissingFolder");
 
-  // HTML helper parity
-  const bannerHtml = renderMissingPartsBannerHtml(["Seal_Ring"]);
-  assert.ok(bannerHtml.includes("1 missing part not in catalog"));
-  assert.ok(bannerHtml.includes("Add missing files"));
-  assert.ok(bannerHtml.includes("Select folder"));
-  assert.equal(renderMissingPartsBannerHtml([]), "");
+  // Singular and empty banner DOM helper checks
+  const singleBanner = createMissingPartsBannerElement(["Seal_Ring"], doc);
+  assert.equal(singleBanner.count, 1);
+  assert.equal(singleBanner.messageEl.textContent, "1 missing part not in catalog");
+  assert.equal(singleBanner.addBtn.textContent, "Add missing files");
+  assert.equal(singleBanner.folderBtn.textContent, "Select folder");
+  assert.equal(createMissingPartsBannerElement([], doc).count, 0);
 
   // Now register the missing parts and reload — banner must hide
   catalog.register({ name: "Seal_Ring.CATPart", bytes: new Uint8Array([4, 5, 6]) });
@@ -1905,21 +1890,13 @@ test("Unresolved tree rows render inline Browse button in both HTML and DOM fact
     transform: [0, 0, 0, 1, 0, 0, 0],
   };
 
-  // 1. renderTreeNodeHtml
-  const unresolvedHtml = renderTreeNodeHtml(unresolvedInst);
-  assert.ok(unresolvedHtml.includes("inst-browse-btn"), "renderTreeNodeHtml must include .inst-browse-btn for unresolved row");
-  assert.ok(unresolvedHtml.includes(">Browse</button>"), "renderTreeNodeHtml must render Browse label");
-  assert.ok(unresolvedHtml.includes('aria-label="Browse for missing part Seal_Ring"'), "Browse button must have accessible aria-label");
-
-  const placedHtml = renderTreeNodeHtml(placedInst);
-  assert.equal(placedHtml.includes("inst-browse-btn"), false, "Placed row must NOT render Browse button");
-
-  // 2. createTreeNodeElement
+  // 1. createTreeNodeElement
   const doc = createMinimalDocument();
   const unresolvedEl = createTreeNodeElement(unresolvedInst, {}, doc);
   const browseEl = unresolvedEl.querySelector(".inst-browse-btn");
   assert.ok(browseEl, "createTreeNodeElement must render .inst-browse-btn on unresolved row");
   assert.equal(browseEl.textContent, "Browse");
+  assert.equal(browseEl.getAttribute("aria-label"), "Browse for missing part Seal_Ring", "Browse button must have accessible aria-label");
   assert.equal(browseEl.getAttribute("data-instance-id"), "Seal_Ring.1");
   assert.equal(browseEl.getAttribute("data-part-number"), "Seal_Ring");
 
@@ -2042,9 +2019,208 @@ test("Flat preview manifest and all-origin-identity assemblies hide explode tool
 });
 
 /* -------------------------------------------------------------------------- */
-/* Test 32: A11y — Mass rollup updates preserve keyboard focus (WCAG 2.4.3)   */
+/* Test: Assembly mass rollup in-place DOM patching and focus retention       */
 /* -------------------------------------------------------------------------- */
-test("A11y: Mass rollup unit and material changes preserve focus and restore on external replacement", () => {
+test("A11y: Assembly mass rollup patches in place and preserves focus across unit and material changes", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const inspectorContainer = doc.createElement("div");
+  const massRollupContainer = doc.createElement("div");
+
+  const pool = new GeometryPool();
+  pool.set("Box", {
+    geometry: { dispose() {} },
+    summary: {
+      bounding_box: { min: [0, 0, 0], max: [20, 100, 60] },
+      mass_properties: {
+        surface_area: 18400,
+        volume: 120000,
+        centroid: [10, 50, 30],
+        volume_valid: true,
+        volume_invalid_reason: null,
+      },
+    },
+  });
+
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    inspectorContainer,
+    massRollupContainer,
+    scene: { geometryPool: pool },
+  });
+
+  ui.setAssembly({
+    product_name: "MassFocus.CATProduct",
+    instances: [
+      {
+        instance_name: "Box.1",
+        part_number: "Box",
+        placement_status: STATUS_IDENTITY,
+        transform: [0, 0, 0, 1, 0, 0, 0],
+      },
+    ],
+  });
+  ui.selectInstance("Box.1");
+
+  const stripBefore = massRollupContainer.querySelector(".assembly-mass-rollup");
+  const unitBtns = massRollupContainer.querySelectorAll("button.unit-btn");
+  const matSelect = massRollupContainer.querySelector("select.assembly-mass-select");
+  const dds = massRollupContainer.querySelectorAll("dd");
+
+  assert.ok(stripBefore, "mass rollup strip must be mounted");
+  assert.equal(unitBtns.length, 3, "must render mm, cm, in buttons");
+  assert.ok(matSelect, "material preset select must be mounted");
+  assert.equal(dds.length, 4, "must render four mass metric dd nodes");
+
+  const [mmBtn, cmBtn, inBtn] = unitBtns;
+
+  // Activate each unit toggle while focused; activeElement must remain the exact button node
+  cmBtn.focus();
+  assert.equal(doc.activeElement, cmBtn);
+  cmBtn.click();
+  assert.equal(doc.activeElement, cmBtn, "clicking cm button must keep focus on the exact same DOM node");
+  assert.equal(massRollupContainer.querySelector(".assembly-mass-rollup"), stripBefore, "strip node must be reused");
+  assert.equal(massRollupContainer.querySelector("select.assembly-mass-select"), matSelect, "select node must be reused");
+  assert.equal(mmBtn.getAttribute("aria-pressed"), "false");
+  assert.equal(mmBtn.className, "unit-btn");
+  assert.equal(cmBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(cmBtn.className, "unit-btn active");
+  assert.equal(inBtn.getAttribute("aria-pressed"), "false");
+  assert.equal(inBtn.className, "unit-btn");
+  assert.equal(dds[0].textContent, "184.00 cm²");
+  assert.equal(dds[1].textContent, "120.00 cm³");
+  assert.match(inspectorContainer.textContent, /184\.00 cm²/, "selected inspector must re-render on unit change");
+
+  inBtn.focus();
+  assert.equal(doc.activeElement, inBtn);
+  inBtn.click();
+  assert.equal(doc.activeElement, inBtn, "clicking in button must keep focus on the exact same DOM node");
+  assert.equal(inBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(inBtn.className, "unit-btn active");
+  assert.equal(cmBtn.getAttribute("aria-pressed"), "false");
+  assert.match(dds[0].textContent, /in²/);
+  assert.match(dds[1].textContent, /in³/);
+
+  mmBtn.focus();
+  assert.equal(doc.activeElement, mmBtn);
+  mmBtn.click();
+  assert.equal(doc.activeElement, mmBtn, "clicking mm button must keep focus on the exact same DOM node");
+  assert.equal(mmBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(mmBtn.className, "unit-btn active");
+  assert.equal(dds[0].textContent, "18,400.0 mm²");
+  assert.equal(dds[1].textContent, "120,000.0 mm³");
+  assert.equal(dds[3].textContent, "324.0 g");
+
+  // Dispatch change on material select while focused; activeElement must remain the exact select node
+  matSelect.focus();
+  assert.equal(doc.activeElement, matSelect);
+  matSelect.value = "steel-304";
+  matSelect.dispatchEvent({ type: "change", target: matSelect, bubbles: true });
+  assert.equal(doc.activeElement, matSelect, "changing material select must keep focus on the exact same DOM node");
+  assert.equal(massRollupContainer.querySelector("select.assembly-mass-select"), matSelect);
+  assert.equal(matSelect.value, "steel-304");
+  const optionsAfter = matSelect.querySelectorAll("option");
+  const selectedOptions = optionsAfter.filter((opt) => opt.selected);
+  assert.equal(selectedOptions.length, 1);
+  assert.equal(selectedOptions[0].value, "steel-304");
+  assert.equal(dds[3].textContent, "960.0 g", "total mass must update for 304 steel (8.00 g/cm3)");
+  assert.match(inspectorContainer.textContent, /960\.0 g/, "selected inspector must re-render on material change");
+});
+
+test("A11y: Assembly mass rollup toggles excluded note in place and resets cleanly on flat preview, clear, or external reset", () => {
+  const doc = createMinimalDocument();
+  const massRollupContainer = doc.createElement("div");
+
+  const pool = new GeometryPool();
+  pool.set("Box", {
+    geometry: { dispose() {} },
+    summary: {
+      bounding_box: { min: [0, 0, 0], max: [20, 100, 60] },
+      mass_properties: {
+        surface_area: 18400,
+        volume: 120000,
+        centroid: [10, 50, 30],
+        volume_valid: true,
+        volume_invalid_reason: null,
+      },
+    },
+  });
+
+  const ui = new AssemblyUI({
+    document: doc,
+    massRollupContainer,
+    scene: { geometryPool: pool },
+  });
+
+  const docWithExcluded = {
+    product_name: "ExcludedTest.CATProduct",
+    instances: [
+      { instance_name: "Box.1", part_number: "Box", placement_status: STATUS_IDENTITY, transform: null },
+      { instance_name: "Missing.1", part_number: "None", placement_status: STATUS_UNRESOLVED, transform: null },
+    ],
+  };
+  const docWithoutExcluded = {
+    product_name: "ExcludedTest.CATProduct",
+    instances: [
+      { instance_name: "Box.1", part_number: "Box", placement_status: STATUS_IDENTITY, transform: null },
+    ],
+  };
+
+  ui.setAssembly(docWithExcluded);
+  const strip1 = massRollupContainer.querySelector(".assembly-mass-rollup");
+  const select1 = massRollupContainer.querySelector("select.assembly-mass-select");
+  assert.ok(massRollupContainer.querySelector(".assembly-mass-excluded"), "excluded note must render when parts are excluded");
+  assert.match(massRollupContainer.querySelector(".assembly-mass-excluded").textContent, /1 unresolved/);
+
+  // Transition non-zero -> zero excluded parts without replacing controls or disturbing focus
+  select1.focus();
+  ui.setAssembly(docWithoutExcluded);
+  assert.equal(doc.activeElement, select1, "focus must remain on select when excluded note is removed");
+  assert.equal(massRollupContainer.querySelector(".assembly-mass-rollup"), strip1);
+  assert.equal(massRollupContainer.querySelector(".assembly-mass-excluded"), null, "excluded note must be removed when count reaches 0");
+
+  // Transition zero -> non-zero excluded parts without replacing controls or disturbing focus
+  ui.setAssembly(docWithExcluded);
+  assert.equal(doc.activeElement, select1, "focus must remain on select when excluded note reappears");
+  assert.equal(massRollupContainer.querySelector(".assembly-mass-rollup"), strip1);
+  assert.match(massRollupContainer.querySelector(".assembly-mass-excluded").textContent, /1 unresolved/);
+
+  // Switching to flat preview hides container and resets cached strip
+  ui.setAssembly({
+    product_name: "FlatPreview",
+    flat_preview: true,
+    instances: [{ instance_name: "Mesh.1", part_number: "Mesh", placement_status: STATUS_IDENTITY, transform: null }],
+  });
+  assert.equal(massRollupContainer.hidden, true);
+  assert.equal(massRollupContainer.children.length, 0);
+
+  // Loading a non-flat assembly afterward mounts a fresh working strip
+  ui.setAssembly(docWithoutExcluded);
+  assert.equal(massRollupContainer.hidden, false);
+  const strip2 = massRollupContainer.querySelector(".assembly-mass-rollup");
+  assert.ok(strip2 && strip2 !== strip1, "must mount fresh strip after flat preview");
+
+  // Calling clear() empties container and resets cache; next non-flat assembly remounts cleanly
+  ui.clear();
+  assert.equal(massRollupContainer.children.length, 0);
+  ui.setAssembly(docWithoutExcluded);
+  const strip3 = massRollupContainer.querySelector(".assembly-mass-rollup");
+  assert.ok(strip3 && strip3 !== strip2, "must mount fresh strip after clear()");
+
+  // External clearing of massRollupContainer triggers clean remount on next renderMassRollup()
+  massRollupContainer.replaceChildren();
+  ui.renderMassRollup();
+  const strip4 = massRollupContainer.querySelector(".assembly-mass-rollup");
+  assert.ok(strip4 && strip4 !== strip3, "must remount strip if container was externally cleared");
+  const cmBtn = strip4.querySelector('button[data-unit="cm"]');
+  cmBtn.focus();
+  cmBtn.click();
+  assert.equal(doc.activeElement, cmBtn, "remounted strip controls must remain interactive and preserve focus");
+  assert.equal(cmBtn.getAttribute("aria-pressed"), "true");
+});
+
+test("A11y: Mass rollup restores keyboard focus by control selector after external container replacement", () => {
   const doc = createMinimalDocument();
   const treeContainer = doc.createElement("div");
   const inspectorContainer = doc.createElement("div");
@@ -2094,29 +2270,6 @@ test("A11y: Mass rollup unit and material changes preserve focus and restore on 
   });
   ui.selectInstance("PartA.1");
 
-  const inBtn = massRollupContainer.querySelector('.unit-btn[data-unit="in"]');
-  const matSelect = massRollupContainer.querySelector("select.assembly-mass-select");
-  assert.ok(inBtn && matSelect, "Mass rollup must render unit buttons and material select");
-
-  // Activate unit button while focused: focus must stay on the same button node
-  inBtn.focus();
-  assert.equal(doc.activeElement, inBtn);
-  inBtn.click();
-  assert.equal(doc.activeElement, inBtn, "Unit change must keep focus on the active .unit-btn");
-  assert.equal(massRollupContainer.querySelector('.unit-btn[data-unit="in"]'), inBtn);
-  assert.equal(inBtn.getAttribute("aria-pressed"), "true");
-  assert.ok(inspectorContainer.innerHTML.includes("in³"), "Inspector must re-render with updated unit");
-
-  // Change material while select is focused: focus must stay on the same select node
-  matSelect.focus();
-  assert.equal(doc.activeElement, matSelect);
-  matSelect.value = "steel-304";
-  matSelect.dispatchEvent({ type: "change" });
-  assert.equal(doc.activeElement, matSelect, "Material change must keep focus on select.assembly-mass-select");
-  assert.equal(massRollupContainer.querySelector("select.assembly-mass-select"), matSelect);
-  assert.ok(inspectorContainer.innerHTML.includes("960.0 g"), "Inspector must re-render with updated material mass");
-
-  // External container replacement fallback: focus is restored to the matching control selector
   const staleStrip = doc.createElement("div");
   staleStrip.className = "assembly-mass-rollup";
   const staleBtn = doc.createElement("button");
@@ -2129,7 +2282,7 @@ test("A11y: Mass rollup unit and material changes preserve focus and restore on 
 
   ui.renderMassRollup();
   const restoredBtn = massRollupContainer.querySelector('.unit-btn[data-unit="in"]');
-  assert.ok(restoredBtn && restoredBtn !== staleBtn, "Fresh rollup must be mounted when grid is missing");
+  assert.ok(restoredBtn && restoredBtn !== staleBtn, "Fresh rollup must be mounted when container was replaced");
   assert.equal(doc.activeElement, restoredBtn, "Focus must be restored to matching .unit-btn selector");
 });
 
