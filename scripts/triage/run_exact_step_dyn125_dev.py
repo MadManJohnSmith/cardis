@@ -40,17 +40,18 @@ DEFAULT_CORPUS_ROOT = Path("/home/alan/dev/catpart-corpus")
 DEFAULT_OCC_PYTHON = Path.home() / ".local/share/catpart-occ/bin/python"
 DEFAULT_LOCK = Path("/tmp/catpart-corpus-run.lock")
 EXPECTED_MANIFEST_SHA256 = "dc75f8fe9156dd69b26f2a44ff642c396c7c484d4049a831b88cf6b91d11b164"
-# Re-pinned for PR #1416 (per #837): exact_step_validate.py adds BVH indexing
-# (adaptive threshold + clipped/volume-gated B-spline sub-boxes, O(1) probe
-# lower_bound, analytic-first tie-breaking, no slow B-spline untrimmed accel),
-# cone/B-spline lower bounds, regex Rule 1 parsing, and distinct worker_timeout/
-# worker_crash reporting (ADR-0006 tolerances and Rules 1-3 unchanged);
-# exact_step_corpus_run.py adds --validator-timeout-s and timeout/crash cause split.
+# Re-pinned for PR #1374 (ADR-0006 validator hardening & per-solid cap metadata,
+# merged with main / PR #1421 emitter retry cache & PR #1416 BVH/timeout split):
+# - exact_types.py: add MAX_CHORD_VOLUME_TOL_REL = 0.25 and reject chord_vol_tol_rel >= 1.0 / non-finite.
+# - exact_step_validate.py & exact_step_corpus_run.py: fail Rule 2 on BRepCheck_UnorientableShape and
+#   enforce fail-closed Rule 3 ceiling MAX_CHORD_VOLUME_TOL_REL = 0.25 (plus PR #1421 fallback runner
+#   and PR #1416 BVH indexing, cone/B-spline lower bounds, regex Rule 1 parsing, and timeout/crash split).
+# - exact_step_emitter.py: emit per-solid shell_closure_planar_cap_solids metadata (plus PR #1421 retry cache).
 EXPECTED_SOURCE_HASHES = {
-    "scripts/triage/exact_step_corpus_run.py": "540a8505bea4e45de8306110546f8c50e51da320c9f57741270d9aad3bc29d5b",
-    "scripts/triage/exact_step_emitter.py": "c8f446eb0f65550db0f1d4ee4ca3763b835dde57e1612f83b7faebed8d6e6aaf",
-    "scripts/triage/exact_step_validate.py": "cc939977bc5d81a1b125229bd2579d8d26ff8533d0f90f9fcc4b22a8ba5da1bf",
-    "src/catpart/brep/exact_types.py": "4dc434298fb510156e33ad5511de653bec6963c0f868972296b296b1ad1ccdb8",
+    "scripts/triage/exact_step_corpus_run.py": "1eaf281ff6c2668b3308bfc827c2978f63bf76d36e01b92ad2481c52ef40cf55",
+    "scripts/triage/exact_step_emitter.py": "7155f144dc15cde479d61734e91ba42ce3133a6613052b10ac357e11247a5123",
+    "scripts/triage/exact_step_validate.py": "4a8041df7fe8b4e199595563ffe28977c49d6bcbdc292b67c2165781ec170fc8",
+    "src/catpart/brep/exact_types.py": "5de74fa6cb200ad025c41d58e4bbd6a87ec7a64eb98c6a06e1503d03518240ed",
 }
 EXPECTED_PARTS = 1381
 EXPECTED_EMITTER = "exact_step_emitter:emit_exact_step"

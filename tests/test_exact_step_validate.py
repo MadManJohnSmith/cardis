@@ -51,6 +51,7 @@ _spec.loader.exec_module(esv)
 
 from catpart.brep.exact_types import (  # noqa: E402
     ALLOWED_ENTITIES,
+    MAX_CHORD_VOLUME_TOL_REL,
     METRIC_ALLOWED_ENTITIES,
     ExactStepExport,
     FaceGroup,
@@ -818,6 +819,137 @@ def test_exact_step_export_contract() -> None:
         ))
     with pytest.raises(ValueError):
         ExactStepExport("<STEP/>", chord_vol_tol_rel=0.0)
+
+
+@pytest.mark.parametrize(
+    "bad_tol",
+    [0.0, -1e-4, 1.0, 1.5, float("nan"), float("inf"), float("-inf"), True],
+)
+def test_exact_step_export_rejects_vacuous_or_non_finite_chord_tol(bad_tol) -> None:
+    with pytest.raises(ValueError):
+        ExactStepExport("<STEP/>", chord_vol_tol_rel=bad_tol)
+
+
+def test_max_chord_volume_tol_rel_contract() -> None:
+    assert 0.0 < esv.MAX_CHORD_VOLUME_TOL_REL < 1.0
+    assert esv.MAX_CHORD_VOLUME_TOL_REL == MAX_CHORD_VOLUME_TOL_REL
+    ex = ExactStepExport("<STEP/>", chord_vol_tol_rel=MAX_CHORD_VOLUME_TOL_REL)
+    assert ex.chord_vol_tol_rel == MAX_CHORD_VOLUME_TOL_REL
+
+
+class _StubValidator:
+    """In-memory OCCT validator stub for corpus-free Rule 2/3 unit tests."""
+
+    def __init__(self, response: dict[str, object]) -> None:
+        self._response = dict(response)
+
+    def validate(self, step_path, **kwargs):
+        return dict(self._response)
+
+
+def test_rule2_rejects_unorientable_shape_even_when_is_valid(tmp_path) -> None:
+    step = _write(tmp_path, "cube.step", cube_step())
+    verts, tris = cube_mesh()
+    stub = _StubValidator(
+        {
+            "n_solids": 1,
+            "is_valid": True,
+            "free_edges": 0,
+            "volume_mm3": 1000.0,
+            "per_solid_volumes": [1000.0],
+            "mesh_volume_mm3": 1000.0,
+            "max_vertex_dist_mm": 0.0,
+            "occt_statuses": ["BRepCheck_UnorientableShape"],
+        }
+    )
+    v = esv.validate_exact_step(stub, step, vertices=verts, triangles=tris)
+    assert v.rule1_ok is True
+    assert v.rule2_ok is False
+    assert v.ok is False
+    assert v.occt_statuses == ("BRepCheck_UnorientableShape",)
+    assert v.refusal is not None
+    assert v.refusal.startswith("rule2:")
+    assert "BRepCheck_UnorientableShape" in v.refusal
+
+
+@pytest.mark.parametrize(
+    "bad_tol",
+    [1.0, 2.5, float("nan"), float("inf"), 0.0, -0.1, True],
+)
+def test_rule3_rejects_vacuous_or_non_finite_chord_tol(tmp_path, bad_tol) -> None:
+    step = _write(tmp_path, "cyl.step", cylinder_step())
+    verts, tris = cylinder_mesh()
+    stub = _StubValidator(
+        {
+            "n_solids": 1,
+            "is_valid": True,
+            "free_edges": 0,
+            "volume_mm3": 1000.0,
+            "per_solid_volumes": [1000.0],
+            "mesh_volume_mm3": 1000.0,
+            "max_vertex_dist_mm": 0.0,
+            "occt_statuses": [],
+        }
+    )
+    v = esv.validate_exact_step(
+        stub, step, vertices=verts, triangles=tris, chord_tol=bad_tol
+    )
+    assert v.rule1_ok is True
+    assert v.rule2_ok is True
+    assert v.rule3_ok is False
+    assert v.ok is False
+    assert v.volume_tol_rel is None
+    assert v.refusal is not None and v.refusal.startswith("rule3:")
+
+
+def test_rule3_caps_chord_tol_at_max_ceiling(tmp_path) -> None:
+    step = _write(tmp_path, "cyl.step", cylinder_step())
+    verts, tris = cylinder_mesh()
+    ceiling = esv.MAX_CHORD_VOLUME_TOL_REL
+    # Declared tolerance above ceiling (but < 1.0) must be clamped to ceiling.
+    above_ceiling = min(0.95, ceiling + 0.35)
+    # Volume error strictly between ceiling and above_ceiling must FAIL.
+    failing_err = ceiling + 0.05
+    stub_fail = _StubValidator(
+        {
+            "n_solids": 1,
+            "is_valid": True,
+            "free_edges": 0,
+            "volume_mm3": 1000.0 * (1.0 + failing_err),
+            "per_solid_volumes": [1000.0 * (1.0 + failing_err)],
+            "mesh_volume_mm3": 1000.0,
+            "max_vertex_dist_mm": 0.0,
+            "occt_statuses": [],
+        }
+    )
+    v_fail = esv.validate_exact_step(
+        stub_fail, step, vertices=verts, triangles=tris, chord_tol=above_ceiling
+    )
+    assert v_fail.rule2_ok is True
+    assert v_fail.rule3_ok is False
+    assert v_fail.ok is False
+    assert v_fail.volume_tol_rel == ceiling
+
+    # Volume error below ceiling must PASS with volume_tol_rel == ceiling.
+    passing_err = ceiling * 0.5
+    stub_pass = _StubValidator(
+        {
+            "n_solids": 1,
+            "is_valid": True,
+            "free_edges": 0,
+            "volume_mm3": 1000.0 * (1.0 + passing_err),
+            "per_solid_volumes": [1000.0 * (1.0 + passing_err)],
+            "mesh_volume_mm3": 1000.0,
+            "max_vertex_dist_mm": 0.0,
+            "occt_statuses": [],
+        }
+    )
+    v_pass = esv.validate_exact_step(
+        stub_pass, step, vertices=verts, triangles=tris, chord_tol=above_ceiling
+    )
+    assert v_pass.ok is True
+    assert v_pass.rule3_ok is True
+    assert v_pass.volume_tol_rel == ceiling
 
 
 def test_solid_validation_round_trip() -> None:
