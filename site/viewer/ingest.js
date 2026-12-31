@@ -591,6 +591,43 @@ export async function unpackZip(input, options = {}) {
   return extractedFiles;
 }
 
+const DEFAULT_IO_CONCURRENCY = 16;
+const KNOWN_NON_ZIP_CAD_EXTENSIONS = new Set([".catpart", ".catproduct"]);
+
+/**
+ * Creates a lightweight concurrency limiter for async file I/O operations.
+ * Ensures at most `limit` tasks are in flight simultaneously.
+ *
+ * @param {number} [limit]
+ * @returns {<T>(fn: () => Promise<T>|T) => Promise<T>}
+ */
+function _createConcurrencyLimiter(limit = DEFAULT_IO_CONCURRENCY) {
+  const max = Math.max(1, Number.isFinite(limit) ? Math.floor(limit) : DEFAULT_IO_CONCURRENCY);
+  let active = 0;
+  const queue = [];
+
+  const next = () => {
+    while (active < max && queue.length > 0) {
+      active++;
+      const { fn, resolve, reject } = queue.shift();
+      Promise.resolve()
+        .then(fn)
+        .then(resolve, reject)
+        .finally(() => {
+          active--;
+          next();
+        });
+    }
+  };
+
+  return function run(fn) {
+    return new Promise((resolve, reject) => {
+      queue.push({ fn, resolve, reject });
+      next();
+    });
+  };
+}
+
 /**
  * Traverses a FileSystemEntry (file or directory) recursively.
  * Handles FileSystemDirectoryReader.readEntries batching loop.
@@ -599,38 +636,54 @@ export async function unpackZip(input, options = {}) {
  * @returns {Promise<Array<{file: File, path: string, name: string, size: number}>>}
  */
 export async function traverseFileSystemEntry(entry) {
-  const list = [];
-  await _walkEntry(entry, list);
-  return list;
+  const limit = _createConcurrencyLimiter();
+  return _walkEntry(entry, limit);
 }
 
-async function _walkEntry(entry, list) {
-  if (!entry) return;
+async function _walkEntry(entry, limit) {
+  if (!entry) return [];
 
   if (entry.isFile) {
-    const file = await new Promise((resolve, reject) => {
-      entry.file(resolve, reject);
-    });
+    const file = await limit(
+      () =>
+        new Promise((resolve, reject) => {
+          entry.file(resolve, reject);
+        })
+    );
     const relPath = entry.fullPath ? entry.fullPath.replace(/^\/+/, "") : file.name;
-    list.push({
-      file,
-      path: normalizePath(relPath),
-      name: file.name,
-      size: file.size,
-    });
+    return [
+      {
+        file,
+        path: normalizePath(relPath),
+        name: file.name,
+        size: file.size,
+      },
+    ];
   } else if (entry.isDirectory) {
     const reader = entry.createReader();
+    const list = [];
     // readEntries returns entries in batches of ~100. Must loop until empty.
+    // The limiter slot is held only during reader.readEntries and released before
+    // recursing into child entries so deeply nested directories cannot deadlock.
     while (true) {
-      const batch = await new Promise((resolve, reject) => {
-        reader.readEntries(resolve, reject);
-      });
+      const batch = await limit(
+        () =>
+          new Promise((resolve, reject) => {
+            reader.readEntries(resolve, reject);
+          })
+      );
       if (!batch || batch.length === 0) break;
-      for (const child of batch) {
-        await _walkEntry(child, list);
+      const childLists = await Promise.all(batch.map((child) => _walkEntry(child, limit)));
+      for (const childList of childLists) {
+        for (const item of childList) {
+          list.push(item);
+        }
       }
     }
+    return list;
   }
+
+  return [];
 }
 
 /**
@@ -656,17 +709,28 @@ export async function scanDataTransfer(dataTransfer) {
       const file = !entry && item.getAsFile ? item.getAsFile() : null;
       dropped.push({ entry, file });
     }
-    for (const { entry, file } of dropped) {
-      if (entry) {
-        const walked = await traverseFileSystemEntry(entry);
-        entries.push(...walked);
-      } else if (file) {
-        entries.push({
-          file,
-          path: normalizePath(file.webkitRelativePath || file.name),
-          name: file.name,
-          size: file.size,
-        });
+    const limit = _createConcurrencyLimiter();
+    const walkedLists = await Promise.all(
+      dropped.map(({ entry, file }) => {
+        if (entry) {
+          return _walkEntry(entry, limit);
+        }
+        if (file) {
+          return [
+            {
+              file,
+              path: normalizePath(file.webkitRelativePath || file.name),
+              name: file.name,
+              size: file.size,
+            },
+          ];
+        }
+        return [];
+      })
+    );
+    for (const walked of walkedLists) {
+      for (const item of walked) {
+        entries.push(item);
       }
     }
   } else if (dataTransfer.files && dataTransfer.files.length > 0) {
@@ -839,6 +903,8 @@ export async function ingestFiles(inputs, options = {}) {
     return _buildIngestionResult(catalog, options, warnings);
   }
 
+  const ioLimit = _createConcurrencyLimiter();
+
   // 1. Flatten heterogeneous input sources into candidate descriptor list
   if (typeof DataTransfer !== "undefined" && inputs instanceof DataTransfer) {
     const scanned = await scanDataTransfer(inputs);
@@ -854,12 +920,18 @@ export async function ingestFiles(inputs, options = {}) {
     Array.isArray(inputs) ||
     (typeof inputs === "object" && typeof inputs[Symbol.iterator] === "function")
   ) {
-    for (const item of inputs) {
-      if (item && (item.isFile || item.isDirectory)) {
-        const walked = await traverseFileSystemEntry(item);
-        rawList.push(...walked);
-      } else {
-        rawList.push(item);
+    const collected = Array.from(inputs);
+    const expanded = await Promise.all(
+      collected.map((item) => {
+        if (item && (item.isFile || item.isDirectory)) {
+          return _walkEntry(item, ioLimit);
+        }
+        return [item];
+      })
+    );
+    for (const group of expanded) {
+      for (const entry of group) {
+        rawList.push(entry);
       }
     }
   } else {
@@ -867,8 +939,66 @@ export async function ingestFiles(inputs, options = {}) {
     rawList.push(inputs);
   }
 
-  // 2. Process candidate list, automatically detecting and expanding ZIP archives
-  for (const item of rawList) {
+  // 2. Classify ZIP candidates with bounded concurrency, skipping magic probes
+  //    for known CATIA V5 CAD extensions (.catpart, .catproduct)
+  const isZipByIndex = new Array(rawList.length).fill(false);
+  const probeTasks = [];
+
+  for (let i = 0; i < rawList.length; i++) {
+    const item = rawList[i];
+    if (!item || item instanceof CatalogEntry) continue;
+
+    const candidateBytes = item.bytes instanceof Uint8Array ? item.bytes : null;
+    const candidateName = item.name || (typeof item === "string" ? item : "");
+    const candidatePath = item.path || candidateName;
+
+    if (isZipFile(item) || (item.file && isZipFile(item.file))) {
+      isZipByIndex[i] = true;
+      continue;
+    }
+
+    if (candidateBytes) {
+      isZipByIndex[i] = isZipSignature(candidateBytes);
+      continue;
+    }
+
+    if (item instanceof Uint8Array || item instanceof ArrayBuffer) {
+      const probe = item instanceof Uint8Array ? item : new Uint8Array(item);
+      isZipByIndex[i] = isZipSignature(probe);
+      continue;
+    }
+
+    const ext = extractExtension(candidateName || candidatePath);
+    if (KNOWN_NON_ZIP_CAD_EXTENSIONS.has(ext)) {
+      continue;
+    }
+
+    if (
+      item.file &&
+      typeof item.file.slice === "function" &&
+      typeof item.file.arrayBuffer === "function"
+    ) {
+      const idx = i;
+      probeTasks.push(
+        ioLimit(async () => {
+          try {
+            const slice = await item.file.slice(0, 4).arrayBuffer();
+            isZipByIndex[idx] = isZipSignature(new Uint8Array(slice));
+          } catch {
+            // Ignore slice probe error
+          }
+        })
+      );
+    }
+  }
+
+  if (probeTasks.length > 0) {
+    await Promise.all(probeTasks);
+  }
+
+  // 3. Process candidate list sequentially to preserve deterministic catalog order and ZIP budgets
+  for (let i = 0; i < rawList.length; i++) {
+    const item = rawList[i];
     if (!item) continue;
 
     if (item instanceof CatalogEntry) {
@@ -876,34 +1006,11 @@ export async function ingestFiles(inputs, options = {}) {
       continue;
     }
 
-    let candidateBytes = (item.bytes instanceof Uint8Array) ? item.bytes : null;
+    const candidateBytes = item.bytes instanceof Uint8Array ? item.bytes : null;
     const candidateName = item.name || (typeof item === "string" ? item : "");
     const candidatePath = item.path || candidateName;
 
-    // Check if candidate is a ZIP archive
-    let isZip = isZipFile(item);
-
-    if (!isZip) {
-      if (candidateBytes) {
-        isZip = isZipSignature(candidateBytes);
-      } else if (
-        item.file &&
-        typeof item.file.slice === "function" &&
-        typeof item.file.arrayBuffer === "function"
-      ) {
-        try {
-          const slice = await item.file.slice(0, 4).arrayBuffer();
-          isZip = isZipSignature(new Uint8Array(slice));
-        } catch {
-          // Ignore slice probe error
-        }
-      } else if (item instanceof Uint8Array || item instanceof ArrayBuffer) {
-        const probe = item instanceof Uint8Array ? item : new Uint8Array(item);
-        isZip = isZipSignature(probe);
-      }
-    }
-
-    if (isZip) {
+    if (isZipByIndex[i]) {
       let zipBuffer = candidateBytes;
       if (!zipBuffer) {
         if (item.file && typeof item.file.arrayBuffer === "function") {
