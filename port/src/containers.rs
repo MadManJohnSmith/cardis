@@ -24,6 +24,7 @@
 //! crate docs in ``lib.rs`` for the full policy.
 #![allow(clippy::suboptimal_flops)]
 
+use crate::bytes::{ascii_printable, find_from, u32_le};
 use serde::Serialize;
 
 /// Evidence-validated scan window (twin:
@@ -98,39 +99,6 @@ fn ceil8(n: usize) -> usize {
     n.div_ceil(8) * 8
 }
 
-/// ``buf.find(needle, from)`` — the first occurrence of ``needle`` at
-/// or after ``from`` inside ``haystack``, or ``None`` (the twin scans
-/// with :meth:`bytes.find`).
-fn find_from(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
-    if needle.is_empty() {
-        return Some(from.min(haystack.len()));
-    }
-    if from >= haystack.len() {
-        return None;
-    }
-    let last = haystack.len().checked_sub(needle.len())?;
-    let mut i = from;
-    while i <= last {
-        if haystack[i] == needle[0] && &haystack[i..i + needle.len()] == needle {
-            return Some(i);
-        }
-        i += 1;
-    }
-    None
-}
-
-/// Python :meth:`str.isprintable` on an ASCII-decoded string: the
-/// printable ASCII range is exactly ``0x20..=0x7E`` (space included;
-/// the names decode as ASCII before the check, so no other code point
-/// can appear).
-fn ascii_printable(bytes: &[u8]) -> bool {
-    bytes.iter().all(|&b| (0x20..=0x7e).contains(&b))
-}
-
-fn le32(buf: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes([buf[at], buf[at + 1], buf[at + 2], buf[at + 3]])
-}
-
 /// Parse and validate one container-name record at offset ``s`` (twin:
 /// :func:`catpart.containers._parse_record`).
 ///
@@ -142,15 +110,15 @@ fn parse_record(buf: &[u8], s: usize) -> Option<(ContainerRecord, usize)> {
     if s + 40 > buf.len() {
         return None;
     }
-    let f1 = le32(buf, s);
-    let f2 = le32(buf, s + 4);
-    let f3 = le32(buf, s + 8);
-    let idx = le32(buf, s + 12);
-    let f5 = le32(buf, s + 16);
-    let f6 = le32(buf, s + 20);
-    let f8 = le32(buf, s + 28);
-    let f9 = le32(buf, s + 32);
-    let f10 = le32(buf, s + 36);
+    let f1 = u32_le(buf, s);
+    let f2 = u32_le(buf, s + 4);
+    let f3 = u32_le(buf, s + 8);
+    let idx = u32_le(buf, s + 12);
+    let f5 = u32_le(buf, s + 16);
+    let f6 = u32_le(buf, s + 20);
+    let f8 = u32_le(buf, s + 28);
+    let f9 = u32_le(buf, s + 32);
+    let f10 = u32_le(buf, s + 36);
     if !(f5 == F5_CONST && f6 == 2 && f8 == 0 && f9 == ANCHOR) {
         return None;
     }

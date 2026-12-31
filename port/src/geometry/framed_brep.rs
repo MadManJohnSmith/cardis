@@ -14,6 +14,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::bytes::{f64_le, u32_le};
 use crate::geometry::e5_planar::{self, PlanarBodyMesh, Records};
 use crate::geometry::grid;
 
@@ -106,29 +107,12 @@ fn is_pcurve_class(cls_low: u8) -> bool {
     matches!(cls_low, 0x96 | 0x97 | 0x98 | 0x9B | 0xA0 | 0xAA)
 }
 
-fn u32_le(buf: &[u8], off: usize) -> u32 {
-    u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
-}
-
 fn i32_le(buf: &[u8], off: usize) -> i32 {
     i32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
 }
 
 fn i16_le(buf: &[u8], off: usize) -> i16 {
     i16::from_le_bytes([buf[off], buf[off + 1]])
-}
-
-fn f64_le(buf: &[u8], off: usize) -> f64 {
-    f64::from_le_bytes([
-        buf[off],
-        buf[off + 1],
-        buf[off + 2],
-        buf[off + 3],
-        buf[off + 4],
-        buf[off + 5],
-        buf[off + 6],
-        buf[off + 7],
-    ])
 }
 
 fn read_uint_le(bytes: &[u8]) -> u32 {
