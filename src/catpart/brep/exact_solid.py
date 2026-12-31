@@ -4178,18 +4178,41 @@ def _interior_probe(
     return vertices[triangles[0][0]]
 
 
+def _bbox_strictly_contains(
+    outer_min: Point,
+    outer_max: Point,
+    inner_min: Point,
+    inner_max: Point,
+) -> bool:
+    """Whether the axis-aligned box ``inner`` lies strictly inside ``outer``."""
+    for axis in range(3):
+        if inner_min[axis] <= outer_min[axis] or inner_max[axis] >= outer_max[axis]:
+            return False
+    return True
+
+
 def _shell_contains(
     vertices: Sequence[Point],
     outer: Sequence[Triangle],
     inner: Sequence[Triangle],
     inner_volume: float,
+    *,
+    outer_bbox: tuple[Point, Point] | None = None,
+    inner_bbox: tuple[Point, Point] | None = None,
 ) -> bool:
     """Whether the closed shell ``inner`` lies strictly inside the shell ``outer``."""
-    outer_min, outer_max = _bbox(vertices, [corner for use in outer for corner in use])
-    inner_min, inner_max = _bbox(vertices, [corner for use in inner for corner in use])
-    for axis in range(3):
-        if inner_min[axis] <= outer_min[axis] or inner_max[axis] >= outer_max[axis]:
-            return False
+    outer_min, outer_max = (
+        outer_bbox
+        if outer_bbox is not None
+        else _bbox(vertices, [corner for use in outer for corner in use])
+    )
+    inner_min, inner_max = (
+        inner_bbox
+        if inner_bbox is not None
+        else _bbox(vertices, [corner for use in inner for corner in use])
+    )
+    if not _bbox_strictly_contains(outer_min, outer_max, inner_min, inner_max):
+        return False
     return _point_inside_shell(
         _interior_probe(vertices, inner, inner_volume), vertices, outer
     )
@@ -4373,17 +4396,33 @@ def _group_solids(
     positives = [component for component in ordered if component.signed_volume > 0.0]
     voids: dict[int, list[ShellComponent]] = defaultdict(list)
     orphans: list[ShellComponent] = []
+    outer_triangles_cache: dict[int, list[Triangle]] = {}
     for component in ordered:
         if component.signed_volume > 0.0:
             continue
-        inner = [use.corners for use in component.triangles]
-        candidates = [
-            outer
-            for outer in positives
+        inner: list[Triangle] | None = None
+        inner_bbox = (component.bbox_min, component.bbox_max)
+        candidates: list[ShellComponent] = []
+        for outer in positives:
+            if not _bbox_strictly_contains(
+                outer.bbox_min, outer.bbox_max, component.bbox_min, component.bbox_max
+            ):
+                continue
+            if inner is None:
+                inner = [use.corners for use in component.triangles]
+            outer_triangles = outer_triangles_cache.get(outer.component_id)
+            if outer_triangles is None:
+                outer_triangles = [use.corners for use in outer.triangles]
+                outer_triangles_cache[outer.component_id] = outer_triangles
             if _shell_contains(
-                vertices, [use.corners for use in outer.triangles], inner, component.signed_volume
-            )
-        ]
+                vertices,
+                outer_triangles,
+                inner,
+                component.signed_volume,
+                outer_bbox=(outer.bbox_min, outer.bbox_max),
+                inner_bbox=inner_bbox,
+            ):
+                candidates.append(outer)
         if candidates:
             container = min(candidates, key=lambda item: item.signed_volume)
             voids[container.component_id].append(component)
