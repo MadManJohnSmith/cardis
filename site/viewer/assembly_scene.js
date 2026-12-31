@@ -32,6 +32,49 @@ export const PAIRING_RULE_BARE_PAIR = "bare_pair";
 // Rotation angle for basis transformation: -90 degrees (-pi / 2 radians)
 export const BASIS_ROTATION_X = -Math.PI / 2;
 
+// Default opacity for per-part / assembly transparency mode (35%)
+export const PART_TRANSPARENT_OPACITY = 0.35;
+
+// Curated colorblind-safe palette (Okabe-Ito + Tol extended) for Color Assembly
+export const COLOR_ASSEMBLY_PALETTE = Object.freeze([
+  "#0072b2",
+  "#e69f00",
+  "#009e73",
+  "#cc79a7",
+  "#56b4e9",
+  "#d55e00",
+  "#f0e442",
+  "#332288",
+  "#44aa99",
+  "#aa4499",
+  "#88ccee",
+  "#cc6677",
+]);
+
+/**
+ * Normalizes a hex color string (e.g. "#0072B2" -> "#0072b2") or returns null.
+ *
+ * @param {string|number|null|undefined} value
+ * @returns {string|null}
+ */
+export function normalizeHexColor(value) {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return `#${(value >>> 0).toString(16).padStart(6, "0").slice(-6)}`;
+  }
+  const str = String(value).trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(str)) {
+    return str.toLowerCase();
+  }
+  if (/^#[0-9a-fA-F]{3}$/.test(str)) {
+    const r = str[1];
+    const g = str[2];
+    const b = str[3];
+    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
+  }
+  return null;
+}
+
 // --- 1. Coordinate Basis Transformation (B = R_X(-pi/2)) ----------------------
 
 /**
@@ -775,6 +818,9 @@ export class AssemblyScene {
     /** @type {Map<THREE.Object3D, THREE.Material>} Original material references saved while ghosting */
     this._savedMaterials = new Map();
 
+    /** @type {Map<string, { color: string|null, transparent: boolean, opacity: number, material: THREE.MeshStandardMaterial|null }>} Per-instance appearance overrides with lazily cloned materials */
+    this._appearanceOverrides = new Map();
+
     /** @type {THREE.MeshStandardMaterial} Shared translucent material for ghosted instances */
     this.ghostMaterial = new THREE.MeshStandardMaterial({
       color: 0x8fb8d8,
@@ -967,6 +1013,7 @@ export class AssemblyScene {
       mesh.name = `${instanceName}__mesh`;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      mesh.userData = { ...(mesh.userData || {}), baseMaterial: mat };
       instanceGroup.add(mesh);
 
       // The crease-edge overlay: a LineSegments child sharing the
@@ -1738,6 +1785,419 @@ export class AssemblyScene {
     return this.ghostedTargetId;
   }
 
+  // --- Per-Instance Transparency, Custom Color & Color Assembly --------------
+
+  /**
+   * Returns the original shared/pooled base material for a mesh.
+   *
+   * @private
+   * @param {THREE.Mesh} mesh
+   * @returns {THREE.Material}
+   */
+  _getBaseMaterial(mesh) {
+    if (mesh && mesh.userData && mesh.userData.baseMaterial) {
+      return mesh.userData.baseMaterial;
+    }
+    const mat =
+      mesh && mesh.material === this.ghostMaterial
+        ? this._savedMaterials.get(mesh)
+        : mesh && mesh.material;
+    return mat || this.defaultMaterial;
+  }
+
+  /**
+   * Synchronizes a lazily cloned MeshStandardMaterial from its base material
+   * and active override state without mutating any shared material.
+   *
+   * @private
+   * @param {THREE.MeshStandardMaterial} clonedMat
+   * @param {THREE.Material} baseMat
+   * @param {{ color: string|null, transparent: boolean, opacity: number }} entry
+   */
+  _syncOverrideMaterial(clonedMat, baseMat, entry) {
+    if (!clonedMat) return;
+    if (entry.color) {
+      if (clonedMat.color && typeof clonedMat.color.set === "function") {
+        clonedMat.color.set(entry.color);
+      }
+      clonedMat.vertexColors = false;
+    } else if (baseMat) {
+      if (clonedMat.color && baseMat.color && typeof clonedMat.color.copy === "function") {
+        clonedMat.color.copy(baseMat.color);
+      }
+      clonedMat.vertexColors = Boolean(baseMat.vertexColors);
+    }
+    if (baseMat) {
+      if ("metalness" in baseMat && "metalness" in clonedMat) {
+        clonedMat.metalness = baseMat.metalness;
+      }
+      if ("roughness" in baseMat && "roughness" in clonedMat) {
+        clonedMat.roughness = baseMat.roughness;
+      }
+      if ("flatShading" in baseMat && "flatShading" in clonedMat) {
+        clonedMat.flatShading = baseMat.flatShading;
+      }
+    }
+    clonedMat.transparent = Boolean(entry.transparent);
+    clonedMat.opacity = entry.transparent ? entry.opacity : 1.0;
+    clonedMat.depthWrite = !entry.transparent;
+    clonedMat.wireframe = this.wireframe;
+    clonedMat.needsUpdate = true;
+  }
+
+  /**
+   * Applies or clears the appearance override for an instance, lazily cloning
+   * a MeshStandardMaterial only while an override is active, and disposing it
+   * as soon as the instance returns to its base appearance.
+   *
+   * @private
+   * @param {string} instanceId
+   */
+  _applyInstanceAppearance(instanceId) {
+    const inst = this.getInstance(instanceId);
+    if (!inst || !inst.userData || !inst.userData.isPlacedSpatial) return;
+
+    const entry = this._appearanceOverrides.get(instanceId);
+    const hasOverride = !!(entry && (entry.color !== null || entry.transparent));
+    const isGhosted = this.ghostedTargetId !== null && inst.name !== this.ghostedTargetId;
+
+    if (!hasOverride) {
+      const oldMat = entry ? entry.material : null;
+      this._appearanceOverrides.delete(instanceId);
+      inst.traverse((child) => {
+        if (child.isMesh) {
+          const baseMat = this._getBaseMaterial(child);
+          if (isGhosted) {
+            this._savedMaterials.set(child, baseMat);
+          } else {
+            child.material = baseMat;
+            if (baseMat && "wireframe" in baseMat) {
+              baseMat.wireframe = this.wireframe;
+            }
+          }
+        } else if (child.name && child.name.endsWith("__edges")) {
+          if (isGhosted) {
+            this._savedMaterials.set(child, this.edgesMaterial);
+          } else {
+            child.material = this.edgesMaterial;
+          }
+        }
+      });
+      if (oldMat && typeof oldMat.dispose === "function") {
+        oldMat.dispose();
+      }
+      return;
+    }
+
+    let firstBaseMat = null;
+    inst.traverse((child) => {
+      if (child.isMesh && !firstBaseMat) {
+        firstBaseMat = this._getBaseMaterial(child);
+      }
+    });
+    if (!firstBaseMat) firstBaseMat = this.defaultMaterial;
+
+    if (!entry.material) {
+      entry.material =
+        typeof firstBaseMat.clone === "function"
+          ? firstBaseMat.clone()
+          : new THREE.MeshStandardMaterial({
+              color: 0xd2d2ff,
+              metalness: 0.1,
+              roughness: 0.65,
+              side: THREE.DoubleSide,
+            });
+    }
+
+    this._syncOverrideMaterial(entry.material, firstBaseMat, entry);
+    const desiredEdgesMat = entry.transparent ? this.ghostEdgesMaterial : this.edgesMaterial;
+
+    inst.traverse((child) => {
+      if (child.isMesh) {
+        if (isGhosted) {
+          this._savedMaterials.set(child, entry.material);
+        } else {
+          child.material = entry.material;
+        }
+      } else if (child.name && child.name.endsWith("__edges")) {
+        if (isGhosted) {
+          this._savedMaterials.set(child, desiredEdgesMat);
+        } else {
+          child.material = desiredEdgesMat;
+        }
+      }
+    });
+  }
+
+  /**
+   * Disposes every cloned override material without touching scene nodes.
+   * Used during clear() and dispose().
+   *
+   * @private
+   * @returns {number}
+   */
+  _disposeAllAppearanceOverrides() {
+    let disposed = 0;
+    for (const entry of this._appearanceOverrides.values()) {
+      if (entry && entry.material && typeof entry.material.dispose === "function") {
+        entry.material.dispose();
+        disposed += 1;
+      }
+    }
+    this._appearanceOverrides.clear();
+    return disposed;
+  }
+
+  /**
+   * Sets per-instance transparency (default 0.35 opacity, depthWrite = false)
+   * and dims that instance's crease-edge overlay to ghostEdgesMaterial.
+   *
+   * @param {string} instanceId
+   * @param {boolean} transparent
+   * @param {number} [opacity=PART_TRANSPARENT_OPACITY]
+   * @returns {boolean} Resulting transparency state
+   */
+  setInstanceTransparency(instanceId, transparent, opacity = PART_TRANSPARENT_OPACITY) {
+    const inst = this.getInstance(instanceId);
+    if (!inst || !inst.userData || !inst.userData.isPlacedSpatial) return false;
+
+    const nextTransparent = Boolean(transparent);
+    const nextOpacity =
+      typeof opacity === "number" && Number.isFinite(opacity)
+        ? Math.max(0.05, Math.min(1.0, opacity))
+        : PART_TRANSPARENT_OPACITY;
+
+    let entry = this._appearanceOverrides.get(instanceId);
+    if (!entry) {
+      if (!nextTransparent) return false;
+      entry = { color: null, transparent: true, opacity: nextOpacity, material: null };
+      this._appearanceOverrides.set(instanceId, entry);
+    } else {
+      entry.transparent = nextTransparent;
+      entry.opacity = nextOpacity;
+    }
+
+    this._applyInstanceAppearance(instanceId);
+    return nextTransparent;
+  }
+
+  /**
+   * Toggles transparency for a single placed/identity instance.
+   *
+   * @param {string} instanceId
+   * @param {number} [opacity=PART_TRANSPARENT_OPACITY]
+   * @returns {boolean} New transparency state
+   */
+  toggleInstanceTransparency(instanceId, opacity = PART_TRANSPARENT_OPACITY) {
+    const cur = this._appearanceOverrides.get(instanceId);
+    return this.setInstanceTransparency(instanceId, !(cur && cur.transparent), opacity);
+  }
+
+  /**
+   * Sets transparency for all placed/identity instances in the assembly.
+   *
+   * @param {boolean} transparent
+   * @param {number} [opacity=PART_TRANSPARENT_OPACITY]
+   * @returns {number} Count of spatial instances updated
+   */
+  setAllTransparent(transparent, opacity = PART_TRANSPARENT_OPACITY) {
+    let count = 0;
+    for (const inst of this.instances.values()) {
+      if (!inst.userData || !inst.userData.isPlacedSpatial) continue;
+      this.setInstanceTransparency(inst.name, transparent, opacity);
+      count += 1;
+    }
+    return count;
+  }
+
+  /**
+   * Returns true when there is at least one spatial instance and every spatial
+   * instance currently has transparency enabled.
+   *
+   * @returns {boolean}
+   */
+  areAllTransparent() {
+    let spatialCount = 0;
+    for (const inst of this.instances.values()) {
+      if (!inst.userData || !inst.userData.isPlacedSpatial) continue;
+      spatialCount += 1;
+      const entry = this._appearanceOverrides.get(inst.name);
+      if (!entry || !entry.transparent) return false;
+    }
+    return spatialCount > 0;
+  }
+
+  /**
+   * Sets or clears a custom surface color override for a single instance.
+   *
+   * @param {string} instanceId
+   * @param {string|number|null} hexColor - Hex color string/number, or null to clear
+   * @returns {string|null} Normalized hex color or null
+   */
+  setInstanceColor(instanceId, hexColor) {
+    const inst = this.getInstance(instanceId);
+    if (!inst || !inst.userData || !inst.userData.isPlacedSpatial) return null;
+
+    const normalized = normalizeHexColor(hexColor);
+    let entry = this._appearanceOverrides.get(instanceId);
+    if (!entry) {
+      if (!normalized) return null;
+      entry = {
+        color: normalized,
+        transparent: false,
+        opacity: PART_TRANSPARENT_OPACITY,
+        material: null,
+      };
+      this._appearanceOverrides.set(instanceId, entry);
+    } else {
+      entry.color = normalized;
+    }
+
+    this._applyInstanceAppearance(instanceId);
+    return normalized;
+  }
+
+  /**
+   * Assigns deterministic colors from a colorblind-safe palette keyed by
+   * `partNumber` across all placed/identity instances so repeated instances of
+   * the same part share a color while distinct parts contrast clearly.
+   *
+   * @param {readonly string[]} [palette=COLOR_ASSEMBLY_PALETTE]
+   * @returns {Map<string, string>} Map of partNumber -> assigned hex color
+   */
+  colorAssembly(palette = COLOR_ASSEMBLY_PALETTE) {
+    const colors = Array.isArray(palette) && palette.length > 0 ? palette : COLOR_ASSEMBLY_PALETTE;
+    const uniqueParts = new Set();
+    for (const inst of this.instances.values()) {
+      if (!inst.userData || !inst.userData.isPlacedSpatial) continue;
+      const key = String(inst.userData.partNumber || inst.name);
+      uniqueParts.add(key);
+    }
+    const sortedParts = Array.from(uniqueParts).sort((a, b) => a.localeCompare(b));
+    const partColorMap = new Map();
+    for (let i = 0; i < sortedParts.length; i++) {
+      partColorMap.set(sortedParts[i], normalizeHexColor(colors[i % colors.length]) || COLOR_ASSEMBLY_PALETTE[0]);
+    }
+    for (const inst of this.instances.values()) {
+      if (!inst.userData || !inst.userData.isPlacedSpatial) continue;
+      const key = String(inst.userData.partNumber || inst.name);
+      const assigned = partColorMap.get(key);
+      if (assigned) {
+        this.setInstanceColor(inst.name, assigned);
+      }
+    }
+    return partColorMap;
+  }
+
+  /**
+   * Restores all overridden instances to their native/base materials and
+   * disposes every cloned override material.
+   *
+   * @returns {number} Number of cloned materials disposed
+   */
+  resetAppearance() {
+    const ids = Array.from(this._appearanceOverrides.keys());
+    let disposed = 0;
+    for (const id of ids) {
+      const entry = this._appearanceOverrides.get(id);
+      if (!entry) continue;
+      const hadMat = Boolean(entry.material);
+      entry.color = null;
+      entry.transparent = false;
+      this._applyInstanceAppearance(id);
+      if (hadMat) disposed += 1;
+    }
+    disposed += this._disposeAllAppearanceOverrides();
+    return disposed;
+  }
+
+  /**
+   * Returns the active appearance state for an instance.
+   *
+   * @param {string} instanceId
+   * @returns {{ transparent: boolean, opacity: number, color: string|null }}
+   */
+  getInstanceAppearance(instanceId) {
+    const entry = this._appearanceOverrides.get(instanceId);
+    if (!entry) {
+      return { transparent: false, opacity: 1.0, color: null };
+    }
+    return {
+      transparent: Boolean(entry.transparent),
+      opacity: entry.transparent ? entry.opacity : 1.0,
+      color: entry.color || null,
+    };
+  }
+
+  /**
+   * Returns whether any per-instance color or transparency override is active.
+   *
+   * @returns {boolean}
+   */
+  hasAppearanceOverrides() {
+    return this._appearanceOverrides.size > 0;
+  }
+
+  /**
+   * Returns the number of currently allocated cloned override materials.
+   *
+   * @returns {number}
+   */
+  getClonedMaterialCount() {
+    let count = 0;
+    for (const entry of this._appearanceOverrides.values()) {
+      if (entry && entry.material) count += 1;
+    }
+    return count;
+  }
+
+  /**
+   * Updates base materials (default + pooled) and any cloned override materials
+   * when switching between `native` and `cad-gray` presets, preserving active
+   * per-instance custom colors and transparency states.
+   *
+   * @param {string} presetName - "native" | "cad-gray"
+   * @param {{ color: number, metalness: number, roughness: number }} presetConfig
+   */
+  applyMaterialPreset(presetName, presetConfig) {
+    if (!presetConfig) return;
+    const isNative = presetName === "native";
+    const visitedBase = new Set();
+
+    const updateBaseMat = (mat, hasVertexColors) => {
+      if (!mat || visitedBase.has(mat)) return;
+      visitedBase.add(mat);
+      const useVertColors = Boolean(hasVertexColors) && isNative;
+      if (mat.color && typeof mat.color.setHex === "function") {
+        mat.color.setHex(useVertColors ? 0xffffff : presetConfig.color);
+      }
+      if ("vertexColors" in mat) mat.vertexColors = useVertColors;
+      if ("metalness" in mat) mat.metalness = presetConfig.metalness;
+      if ("roughness" in mat) mat.roughness = presetConfig.roughness;
+      mat.needsUpdate = true;
+    };
+
+    for (const entry of this.geometryPool.entries.values()) {
+      if (!entry || !entry.material) continue;
+      const hasCols = !!(entry.geometry && entry.geometry.getAttribute("color"));
+      updateBaseMat(entry.material, hasCols);
+    }
+    updateBaseMat(this.defaultMaterial, false);
+
+    for (const inst of this.instances.values()) {
+      const override = this._appearanceOverrides.get(inst.name);
+      inst.traverse((child) => {
+        if (!child.isMesh) return;
+        const baseMat = this._getBaseMaterial(child);
+        const hasCols = !!(child.geometry && child.geometry.getAttribute("color"));
+        updateBaseMat(baseMat, hasCols);
+        if (override && override.material) {
+          this._syncOverrideMaterial(override.material, baseMat, override);
+        }
+      });
+    }
+  }
+
   /**
    * Sets wireframe mode on all instance materials.
    *
@@ -1747,6 +2207,14 @@ export class AssemblyScene {
     this.wireframe = !!wireframe;
     if (this.ghostMaterial) {
       this.ghostMaterial.wireframe = this.wireframe;
+    }
+    if (this.defaultMaterial && "wireframe" in this.defaultMaterial) {
+      this.defaultMaterial.wireframe = this.wireframe;
+    }
+    for (const entry of this._appearanceOverrides.values()) {
+      if (entry && entry.material && "wireframe" in entry.material) {
+        entry.material.wireframe = this.wireframe;
+      }
     }
     for (const origMat of this._savedMaterials.values()) {
       if (origMat && "wireframe" in origMat) {
@@ -1834,9 +2302,18 @@ export class AssemblyScene {
         for (const inst of matchingInstances) {
           const edgesName = `${inst.name}__edges`;
           if (inst.children.some((child) => child.name === edgesName)) continue;
-          const edgesLine = new THREE.LineSegments(entry.edges, this.edgesMaterial);
+          const isGhosted = this.ghostedTargetId !== null && inst.name !== this.ghostedTargetId;
+          const override = this._appearanceOverrides.get(inst.name);
+          const baseEdgeMat = override && override.transparent ? this.ghostEdgesMaterial : this.edgesMaterial;
+          const edgesLine = new THREE.LineSegments(
+            entry.edges,
+            isGhosted ? this.ghostEdgesMaterial : baseEdgeMat
+          );
           edgesLine.name = edgesName;
           edgesLine.visible = this.edgesEnabled;
+          if (isGhosted) {
+            this._savedMaterials.set(edgesLine, baseEdgeMat);
+          }
           inst.add(edgesLine);
         }
       }
@@ -1946,6 +2423,7 @@ export class AssemblyScene {
     this._sceneGeneration += 1;
     this._cancelEdgeBuild();
     this.clearGhosting();
+    this._disposeAllAppearanceOverrides();
     for (const inst of this.instances.values()) {
       this.root.remove(inst);
     }

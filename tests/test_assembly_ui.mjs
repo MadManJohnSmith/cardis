@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import * as THREE from "../site/viewer/three.module.min.js";
 import {
   AssemblyUI,
   STATUS_PLACED,
@@ -1477,9 +1478,10 @@ test("ARIA grid exposes role=grid, aria-labelledby, role=row/gridcell, aria-sele
     assert.equal(row.getAttribute("role"), "row");
     assert.equal(row.getAttribute("aria-selected"), "false");
     const cells = row.querySelectorAll('[role="gridcell"]');
-    assert.equal(cells.length, 4, "Each row must wrap vis, isolate, select, and badge in gridcells");
+    assert.equal(cells.length, 6, "Each row must wrap vis, isolate, select, trans, color, and badge in gridcells");
     assert.equal(row.querySelector(".inst-vis-toggle").getAttribute("aria-pressed"), "true");
     assert.equal(row.querySelector(".inst-isolate-btn").getAttribute("aria-pressed"), "false");
+    assert.equal(row.querySelector(".inst-trans-toggle").getAttribute("aria-pressed"), "false");
   }
 
   // Selection updates aria-selected
@@ -1678,10 +1680,10 @@ test("A11y: ArrowUp, ArrowDown, Home, and End navigate visible .node-select-btn 
   assert.equal(doc.activeElement, btn("R1.1"), "ArrowDown moves to next row");
 
   assert.equal(pressKey(btn("R1.1"), "End", { ctrlKey: true }), true);
-  assert.equal(doc.activeElement, btn("R4.1"), "Ctrl+End moves to last row");
+  assert.equal(doc.activeElement, ui.rowCache.get("R4.1").colorBtn, "Ctrl+End moves to last row");
 
-  assert.equal(pressKey(btn("R4.1"), "ArrowDown"), true);
-  assert.equal(doc.activeElement, btn("R4.1"), "ArrowDown clamps at last row");
+  assert.equal(pressKey(ui.rowCache.get("R4.1").colorBtn, "ArrowDown"), true);
+  assert.equal(doc.activeElement, ui.rowCache.get("R4.1").colorBtn, "ArrowDown clamps at last row");
 
   assert.equal(pressKey(btn("R4.1"), "ArrowUp"), true);
   assert.equal(doc.activeElement, btn("R3.1"), "ArrowUp moves to previous row");
@@ -1705,7 +1707,7 @@ test("A11y: ArrowUp, ArrowDown, Home, and End navigate visible .node-select-btn 
   assert.equal(doc.activeElement, ui.rowCache.get("R1.1").visBtn, "Ctrl+Home lands on first visible row R1.1, skipping hidden R0.1");
 
   assert.equal(pressKey(ui.rowCache.get("R1.1").visBtn, "End", { ctrlKey: true }), true);
-  assert.equal(doc.activeElement, btn("R3.1"), "Ctrl+End lands on last visible row R3.1, skipping hidden R4.1");
+  assert.equal(doc.activeElement, ui.rowCache.get("R3.1").colorBtn, "Ctrl+End lands on last visible row R3.1, skipping hidden R4.1");
 
   assert.equal(pressKey(btn("R3.1"), "ArrowUp"), true);
   assert.equal(doc.activeElement, btn("R1.1"), "ArrowUp skips hidden R2.1 and lands on R1.1");
@@ -1774,10 +1776,12 @@ test("Roving tabindex maintains one tab stop, navigates with Arrow/Home/End, ski
   assert.deepEqual(tabbableButtons(), [row0Sel]);
 
   // Home moves to first enabled button in current row; End moves to last
+  const row0Color = rows[0].querySelector(".inst-color-btn");
+  const row2Color = rows[2].querySelector(".inst-color-btn");
   pressKey(row0Sel, "Home");
   assert.equal(doc.activeElement, row0Vis);
   pressKey(row0Vis, "End");
-  assert.equal(doc.activeElement, row0Sel);
+  assert.equal(doc.activeElement, row0Color);
 
   // ArrowLeft moves back: select -> iso -> vis
   pressKey(row0Sel, "ArrowLeft");
@@ -1810,7 +1814,7 @@ test("Roving tabindex maintains one tab stop, navigates with Arrow/Home/End, ski
   pressKey(row2Sel, "Home", { ctrlKey: true });
   assert.equal(doc.activeElement, row0Vis);
   pressKey(row0Vis, "End", { ctrlKey: true });
-  assert.equal(doc.activeElement, row2Sel);
+  assert.equal(doc.activeElement, row2Color);
 
   // Hide row 1 (unresolved) and verify ArrowUp from row 2 skips hidden row 1
   rows[1].hidden = true;
@@ -2039,6 +2043,108 @@ test("Flat preview manifest and all-origin-identity assemblies hide explode tool
   // Loading a normal placed assembly unhides the explode toolbar again
   ui.setAssembly(twoPartProduct(), null);
   assert.equal(toolbarContainer.hidden, false, "Explode toolbar must unhide for placed assemblies");
+});
+
+test("Per-row transparency toggle, compact color picker, and bulk appearance actions coordinate with AssemblyScene", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const actionsContainer = doc.createElement("div");
+  const scene = new AssemblyScene(null);
+  const geomA = new THREE.BoxGeometry(1, 1, 1);
+  const geomB = new THREE.BoxGeometry(2, 2, 2);
+  scene.registerGeometry("Part_A", geomA);
+  scene.registerGeometry("Part_B", geomB);
+
+  const product = {
+    product_name: "AppearanceTest.CATProduct",
+    instances: [
+      { instance_name: "Part_A.1", part_number: "Part_A", placement_status: STATUS_PLACED, transform: [0, 0, 0, 1, 0, 0, 0] },
+      { instance_name: "Part_A.2", part_number: "Part_A", placement_status: STATUS_PLACED, transform: [10, 0, 0, 1, 0, 0, 0] },
+      { instance_name: "Part_B.1", part_number: "Part_B", placement_status: STATUS_PLACED, transform: [20, 0, 0, 1, 0, 0, 0] },
+      { instance_name: "Missing.1", part_number: "Missing", placement_status: STATUS_UNRESOLVED, transform: null },
+    ],
+  };
+  for (const inst of product.instances) {
+    scene.addInstance(inst);
+  }
+
+  let appearanceEvents = 0;
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    actionsContainer,
+    scene,
+    onAppearanceChange: () => {
+      appearanceEvents += 1;
+    },
+  });
+  ui.setAssembly(product, null);
+
+  const colorAssemblyBtn = actionsContainer.querySelector("#assembly-color-assembly");
+  const makeAllTransBtn = actionsContainer.querySelector("#assembly-make-all-transparent");
+  const resetBtn = actionsContainer.querySelector("#assembly-reset-appearance");
+  assert.ok(colorAssemblyBtn && makeAllTransBtn && resetBtn, "Bulk appearance buttons must exist");
+  assert.equal(colorAssemblyBtn.disabled, false, "Color Assembly enabled when spatial parts exist");
+  assert.equal(makeAllTransBtn.disabled, false, "Make All Transparent enabled when spatial parts exist");
+  assert.equal(resetBtn.disabled, true, "Reset Appearance starts disabled with no overrides");
+
+  const rows = treeContainer.querySelectorAll(".tree-node");
+  const transA1 = rows[0].querySelector(".inst-trans-toggle");
+  const transA2 = rows[1].querySelector(".inst-trans-toggle");
+  const colorA1 = rows[0].querySelector(".inst-color-btn");
+  const transMissing = rows[3].querySelector(".inst-trans-toggle");
+  assert.equal(transA1.getAttribute("aria-label"), "Toggle transparency for Part_A.1");
+  assert.equal(colorA1.getAttribute("aria-label"), "Set color for Part_A.1");
+  assert.equal(transMissing.disabled, true, "Unresolved row transparency button must be disabled");
+
+  // 1. Clicking row transparency button toggles only that instance
+  transA1.click();
+  assert.equal(transA1.getAttribute("aria-pressed"), "true");
+  assert.equal(transA2.getAttribute("aria-pressed"), "false");
+  assert.equal(scene.getInstanceAppearance("Part_A.1").transparent, true);
+  assert.equal(scene.getInstanceAppearance("Part_A.2").transparent, false);
+  assert.equal(resetBtn.disabled, false, "Reset Appearance enabled after override");
+
+  // 2. Clicking row color button opens shared compact picker and sets custom color
+  colorA1.click();
+  const picker = treeContainer.querySelector(".inst-color-picker");
+  assert.ok(picker && !picker.hidden, "Compact color picker opens on color button click");
+  const firstSwatch = picker.querySelector(".inst-color-option");
+  const chosenHex = firstSwatch.getAttribute("data-color");
+  firstSwatch.click();
+  assert.equal(picker.hidden, true, "Picker closes after selecting swatch");
+  assert.equal(scene.getInstanceAppearance("Part_A.1").color, chosenHex);
+  assert.equal(colorA1.classList.contains("has-color"), true);
+
+  // 3. Color Assembly groups by part_number
+  colorAssemblyBtn.click();
+  assert.equal(
+    scene.getInstanceAppearance("Part_A.1").color,
+    scene.getInstanceAppearance("Part_A.2").color,
+    "Repeated Part_A instances share palette color"
+  );
+  assert.notEqual(
+    scene.getInstanceAppearance("Part_A.1").color,
+    scene.getInstanceAppearance("Part_B.1").color,
+    "Distinct Part_B receives different palette color"
+  );
+
+  // 4. Make All Transparent toggles all spatial instances and aria-pressed
+  makeAllTransBtn.click();
+  assert.equal(makeAllTransBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(scene.areAllTransparent(), true);
+  assert.equal(transA2.getAttribute("aria-pressed"), "true");
+
+  // 5. Reset Appearance clears everything and disposes cloned materials
+  resetBtn.click();
+  assert.equal(resetBtn.disabled, true, "Reset Appearance disabled again after reset");
+  assert.equal(makeAllTransBtn.getAttribute("aria-pressed"), "false");
+  assert.equal(transA1.getAttribute("aria-pressed"), "false");
+  assert.equal(colorA1.classList.contains("has-color"), false);
+  assert.equal(scene.getClonedMaterialCount(), 0, "Zero cloned materials after Reset Appearance");
+  assert.ok(appearanceEvents >= 5, "onAppearanceChange callback fired for appearance actions");
+
+  scene.dispose();
 });
 
 /* -------------------------------------------------------------------------- */

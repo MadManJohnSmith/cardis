@@ -42,6 +42,7 @@ import {
 } from "./flat_assembly_loader.js";
 import {
   AssemblyScene,
+  PART_TRANSPARENT_OPACITY,
   firstVisibleHit,
   STATUS_PLACED,
   STATUS_IDENTITY,
@@ -188,6 +189,10 @@ const els = {
   edgesBtn: document.getElementById("edges-toggle"),
   shadingBtn: document.getElementById("shading-toggle"),
   materialBtn: document.getElementById("material-toggle"),
+  transparentBtn: document.getElementById("transparent-toggle"),
+  displayTransparentBtn: document.getElementById("display-transparent-toggle"),
+  displayPartColorInput: document.getElementById("display-part-color"),
+  displayResetAppearanceBtn: document.getElementById("display-reset-appearance"),
   axesBtn: document.getElementById("axes-toggle"),
   exportBtn: document.getElementById("export-open"),
   exportModal: document.getElementById("export-modal"),
@@ -416,6 +421,8 @@ const MATERIAL_PRESETS = {
 };
 let materialPreset = "native";
 let hasNativeTriColors = false; // the last build carried per-triangle CATIA colors
+let partTransparent = false;
+let partCustomColor = null;
 let edgesObject = null;
 let bodiesComponents = null; // null while not measured / < 2 components
 let bodiesDom = null; // cached DOM nodes patched in place per decoded part
@@ -492,6 +499,11 @@ const assemblyUI = new AssemblyUI({
   },
   onGhostChange: () => {
     requestRender();
+  },
+  onAppearanceChange: () => {
+    syncPartAppearanceControls();
+    requestRender();
+    publishState();
   },
 
   onSwitchProduct: async (cand) => {
@@ -738,6 +750,9 @@ function setModelControlsEnabled(enabled) {
     els.wireBtn,
     els.shadingBtn,
     els.materialBtn,
+    els.transparentBtn,
+    els.displayTransparentBtn,
+    els.displayPartColorInput,
     ...Object.values(els.viewButtons),
     els.projectionBtn,
     els.savePngBtn,
@@ -748,6 +763,7 @@ function setModelControlsEnabled(enabled) {
   for (const btn of controls) {
     if (btn) btn.disabled = !enabled;
   }
+  syncPartAppearanceControls();
 }
 
 function showIngestWarning(message) {
@@ -787,6 +803,8 @@ function clearScene() {
   edgesObject = null;
   curveGroup = null;
   displayGroup = null;
+  partTransparent = false;
+  partCustomColor = null;
   bodiesComponents = null;
   bodiesDom = null;
   sceneBounds = null;
@@ -794,6 +812,7 @@ function clearScene() {
   metricsEpoch += 1;
   assemblyScene.clear();
   if (assemblyUI) assemblyUI.clear();
+  syncPartAppearanceControls();
   if (els.geometryPanel && els.geometryProps) {
     els.geometryPanel.hidden = true;
     els.geometryProps.innerHTML = "";
@@ -2359,35 +2378,85 @@ function currentFit() {
    producing dark faces. The mesh data (vertices, triangles, normals)
    is never touched, and the toggle costs one shader recompile, not a
    geometry pass — safe at Dodge scale. */
+function syncPartAppearanceControls() {
+  const isAssembly = assemblyScene.totalInstances > 0 && !meshObject;
+  const isTransparent = isAssembly ? assemblyScene.areAllTransparent() : partTransparent;
+  const hasOverride = isAssembly
+    ? assemblyScene.hasAppearanceOverrides()
+    : partTransparent || partCustomColor !== null;
+
+  if (els.transparentBtn) {
+    els.transparentBtn.setAttribute("aria-pressed", isTransparent ? "true" : "false");
+  }
+  if (els.displayTransparentBtn) {
+    els.displayTransparentBtn.setAttribute("aria-pressed", isTransparent ? "true" : "false");
+  }
+  if (els.displayPartColorInput) {
+    const fallbackHex = `#${(MATERIAL_PRESETS[materialPreset] || MATERIAL_PRESETS.native).color.toString(16).padStart(6, "0")}`;
+    els.displayPartColorInput.value = partCustomColor || fallbackHex;
+    els.displayPartColorInput.disabled = !meshObject;
+  }
+  if (els.displayResetAppearanceBtn) {
+    els.displayResetAppearanceBtn.disabled = !hasOverride;
+  }
+}
+
+function applyPartAppearance() {
+  const p = MATERIAL_PRESETS[materialPreset] || MATERIAL_PRESETS.native;
+  const useVertColors = hasNativeTriColors && materialPreset === "native" && !partCustomColor;
+  if (solidMaterial) {
+    if (partCustomColor) {
+      solidMaterial.color.set(partCustomColor);
+      solidMaterial.vertexColors = false;
+    } else {
+      solidMaterial.color.setHex(useVertColors ? 0xffffff : p.color);
+      solidMaterial.vertexColors = useVertColors;
+    }
+    solidMaterial.metalness = p.metalness;
+    solidMaterial.roughness = p.roughness;
+    solidMaterial.transparent = partTransparent;
+    solidMaterial.opacity = partTransparent ? PART_TRANSPARENT_OPACITY : 1.0;
+    solidMaterial.depthWrite = !partTransparent;
+    solidMaterial.wireframe = showWireframe;
+    solidMaterial.flatShading = showEvenShading;
+    solidMaterial.needsUpdate = true;
+  }
+  if (edgesObject && edgesObject.material) {
+    edgesObject.material.opacity = partTransparent ? 0.25 : 0.85;
+    edgesObject.material.needsUpdate = true;
+  }
+  syncPartAppearanceControls();
+  requestRender();
+  publishState();
+}
+
+function resetPartAppearance() {
+  if (assemblyScene.totalInstances > 0 && !meshObject) {
+    assemblyUI.resetAppearance();
+    syncPartAppearanceControls();
+    return;
+  }
+  partTransparent = false;
+  partCustomColor = null;
+  applyPartAppearance();
+}
+
+function toggleTransparencyAction() {
+  if (assemblyScene.totalInstances > 0 && !meshObject) {
+    assemblyUI.toggleMakeAllTransparent();
+    syncPartAppearanceControls();
+    return;
+  }
+  if (!meshObject) return;
+  partTransparent = !partTransparent;
+  applyPartAppearance();
+}
+
 function applyMaterialPreset(name) {
   materialPreset = name in MATERIAL_PRESETS ? name : "native";
   const p = MATERIAL_PRESETS[materialPreset];
-  const useVertColors = hasNativeTriColors && materialPreset === "native";
-  if (solidMaterial) {
-    solidMaterial.color.setHex(useVertColors ? 0xffffff : p.color);
-    solidMaterial.vertexColors = useVertColors;
-    solidMaterial.metalness = p.metalness;
-    solidMaterial.roughness = p.roughness;
-    solidMaterial.needsUpdate = true;
-  }
-  for (const inst of assemblyScene.instances.values()) {
-    inst.traverse((child) => {
-      if (child.isMesh && child.material) {
-        const targetMat =
-          child.material === assemblyScene.ghostMaterial
-            ? assemblyScene._savedMaterials.get(child)
-            : child.material;
-        if (!targetMat) return;
-        const instHasCols = !!(child.geometry && child.geometry.getAttribute("color"));
-        const useInstCols = instHasCols && materialPreset === "native";
-        targetMat.color.setHex(useInstCols ? 0xffffff : p.color);
-        targetMat.vertexColors = useInstCols;
-        targetMat.metalness = p.metalness;
-        targetMat.roughness = p.roughness;
-        targetMat.needsUpdate = true;
-      }
-    });
-  }
+  applyPartAppearance();
+  assemblyScene.applyMaterialPreset(materialPreset, p);
   requestRender();
   publishState();
 }
@@ -3312,6 +3381,23 @@ els.materialBtn.addEventListener("click", () => {
   applyMaterialPreset(materialPreset === "native" ? "cad-gray" : "native");
   els.materialBtn.setAttribute("aria-pressed", materialPreset === "native" ? "true" : "false");
 });
+
+if (els.transparentBtn) {
+  els.transparentBtn.addEventListener("click", toggleTransparencyAction);
+}
+if (els.displayTransparentBtn) {
+  els.displayTransparentBtn.addEventListener("click", toggleTransparencyAction);
+}
+if (els.displayPartColorInput) {
+  els.displayPartColorInput.addEventListener("input", () => {
+    if (!meshObject) return;
+    partCustomColor = els.displayPartColorInput.value;
+    applyPartAppearance();
+  });
+}
+if (els.displayResetAppearanceBtn) {
+  els.displayResetAppearanceBtn.addEventListener("click", resetPartAppearance);
+}
 
 for (const name of VIEW_NAMES) {
   const btn = els.viewButtons[name];

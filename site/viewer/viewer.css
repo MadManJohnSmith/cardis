@@ -773,6 +773,17 @@ button.feature-row { min-width: 24px; min-height: 24px; }
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.assembly-actions-appearance {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.assembly-actions-appearance .assembly-action-btn {
+  white-space: normal;
+  text-align: center;
+  font-size: 11.5px;
+  padding: 6px 6px;
+}
+
 .assembly-actions-export {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -865,6 +876,7 @@ button.feature-row { min-width: 24px; min-height: 24px; }
 
 /* 5. Hierarchical Instance Tree */
 .tree-container {
+  position: relative;
   max-height: 420px;
   overflow-y: auto;
   padding-right: 2px;
@@ -974,6 +986,116 @@ button.feature-row { min-width: 24px; min-height: 24px; }
   border-color: var(--accent);
 }
 
+.inst-trans-toggle.is-transparent {
+  color: var(--accent);
+  background: var(--tint);
+  border-color: var(--accent);
+}
+
+.inst-color-btn {
+  position: relative;
+}
+
+.inst-color-swatch {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink-dim);
+  background: linear-gradient(135deg, var(--bg-soft) 50%, var(--card-edge) 50%);
+}
+
+.inst-color-btn.has-color .inst-color-swatch {
+  background-image: none;
+  border-color: var(--ink);
+}
+
+.inst-color-picker {
+  position: sticky;
+  bottom: 8px;
+  z-index: 15;
+  margin: 8px 4px 4px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--card-edge);
+  background: var(--card, var(--bg-soft));
+  color: var(--ink);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inst-color-picker[hidden] {
+  display: none;
+}
+
+.inst-color-swatches {
+  display: grid;
+  grid-template-columns: repeat(6, 22px);
+  gap: 6px;
+}
+
+.inst-color-option {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.5px solid var(--card-edge);
+  cursor: pointer;
+}
+
+.inst-color-option:hover,
+.inst-color-option:focus-visible {
+  border-color: var(--ink);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.inst-color-picker-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.inst-color-custom-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--ink-dim);
+  cursor: pointer;
+}
+
+.inst-color-custom-input {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--card-edge);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.inst-color-clear-btn {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--card-edge);
+  background: var(--bg-soft);
+  color: var(--ink);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.inst-color-clear-btn:hover,
+.inst-color-clear-btn:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .node-select-btn {
   display: flex;
   align-items: center;
@@ -1030,7 +1152,9 @@ button.feature-row { min-width: 24px; min-height: 24px; }
   background: var(--tint-soft);
 }
 .tree-node.status-unresolved .inst-vis-toggle,
-.tree-node.status-unresolved .inst-isolate-btn {
+.tree-node.status-unresolved .inst-isolate-btn,
+.tree-node.status-unresolved .inst-trans-toggle,
+.tree-node.status-unresolved .inst-color-btn {
   display: none;
 }
 .tree-node.status-unresolved .node-row {
@@ -2239,8 +2363,8 @@ button.feature-row { min-width: 24px; min-height: 24px; }
 .display-popover {
   position: absolute;
   top: calc(100% + 8px);
-  right: 0;
-  left: auto;
+  left: 0;
+  right: auto;
   z-index: 30;
   width: min(330px, calc(100vw - 40px));
   padding: 14px;

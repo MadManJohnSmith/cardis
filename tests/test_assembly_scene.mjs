@@ -19,6 +19,8 @@ import * as THREE from "../site/viewer/three.module.min.js";
 import {
   AssemblyScene,
   GeometryPool,
+  PART_TRANSPARENT_OPACITY,
+  COLOR_ASSEMBLY_PALETTE,
   STATUS_PLACED,
   STATUS_IDENTITY,
   STATUS_UNRESOLVED,
@@ -1004,4 +1006,152 @@ console.log("Running Assembly Scene Graph & Placement test suite (Ticket P3-V4).
   console.log("  ✓ Stale worldBoundingSphere reset verified");
 }
 
-console.log("\nAll 13/13 Assembly Scene Graph & Placement tests passed successfully!");
+// --- Test 14: Per-Part Transparency, Custom Color, Color Assembly & Disposal --
+
+{
+  console.log("  Testing Per-Part Transparency, Custom Color, Color Assembly & Disposal...");
+
+  const assembly = new AssemblyScene(null);
+  const sharedGeom = new THREE.BoxGeometry(2, 2, 2);
+  const geomB = new THREE.BoxGeometry(3, 3, 3);
+  const pooledMatA = new THREE.MeshStandardMaterial({ color: 0xcccccc, metalness: 0.1, roughness: 0.65 });
+  const pooledMatB = new THREE.MeshStandardMaterial({ color: 0xaaaaaa, metalness: 0.1, roughness: 0.65 });
+
+  assembly.registerGeometry("Housing", sharedGeom, null, null, pooledMatA);
+  assembly.registerGeometry("Shaft", geomB, null, null, pooledMatB);
+  // Pre-build edges so we can verify edge dimming synchronously
+  assembly.geometryPool.get("Housing").edges = new THREE.EdgesGeometry(sharedGeom, 25);
+  assembly.geometryPool.get("Shaft").edges = new THREE.EdgesGeometry(geomB, 25);
+
+  assembly.addInstance({
+    instance_name: "Housing.1",
+    part_number: "Housing",
+    placement_status: STATUS_PLACED,
+    transform: [0, 0, 0, 1, 0, 0, 0],
+  });
+  assembly.addInstance({
+    instance_name: "Housing.2",
+    part_number: "Housing",
+    placement_status: STATUS_PLACED,
+    transform: [10, 0, 0, 1, 0, 0, 0],
+  });
+  assembly.addInstance({
+    instance_name: "Shaft.1",
+    part_number: "Shaft",
+    placement_status: STATUS_PLACED,
+    transform: [20, 0, 0, 1, 0, 0, 0],
+  });
+
+  const meshH1 = assembly.getInstance("Housing.1").children.find((c) => c.isMesh);
+  const meshH2 = assembly.getInstance("Housing.2").children.find((c) => c.isMesh);
+  const meshS1 = assembly.getInstance("Shaft.1").children.find((c) => c.isMesh);
+  const edgesH1 = assembly.getInstance("Housing.1").children.find((c) => c.name.endsWith("__edges"));
+  const edgesH2 = assembly.getInstance("Housing.2").children.find((c) => c.name.endsWith("__edges"));
+
+  // 1. Untouched instances share pooled materials with 0 clones
+  assert.equal(meshH1.material, pooledMatA, "Housing.1 starts on pooledMatA");
+  assert.equal(meshH2.material, pooledMatA, "Housing.2 shares pooledMatA");
+  assert.equal(assembly.getClonedMaterialCount(), 0, "Zero cloned materials initially");
+
+  // 2. Per-instance transparency clones only Housing.1, leaves Housing.2 untouched
+  assembly.setInstanceTransparency("Housing.1", true);
+  assert.equal(assembly.getClonedMaterialCount(), 1, "Only Housing.1 has a cloned material");
+  assert.notEqual(meshH1.material, pooledMatA, "Housing.1 uses cloned material");
+  assert.equal(meshH2.material, pooledMatA, "Sibling Housing.2 still shares untouched pooledMatA");
+  assert.equal(pooledMatA.transparent, false, "pooledMatA is never mutated in place");
+  assert.equal(pooledMatA.opacity, 1.0, "pooledMatA opacity remains 1.0");
+  assert.equal(meshH1.material.transparent, true, "Housing.1 cloned material is transparent");
+  assertClose(meshH1.material.opacity, PART_TRANSPARENT_OPACITY, "Housing.1 opacity is 0.35");
+  assert.equal(meshH1.material.depthWrite, false, "Housing.1 depthWrite is false");
+  assert.equal(edgesH1.material, assembly.ghostEdgesMaterial, "Housing.1 edges dimmed to ghostEdgesMaterial");
+  assert.equal(edgesH2.material, assembly.edgesMaterial, "Housing.2 edges stay normal");
+
+  // Track disposal of Housing.1 cloned material when toggled back to solid
+  let h1Disposed = 0;
+  const h1ClonedMat = meshH1.material;
+  const origH1Dispose = h1ClonedMat.dispose.bind(h1ClonedMat);
+  h1ClonedMat.dispose = () => {
+    h1Disposed += 1;
+    origH1Dispose();
+  };
+  assembly.toggleInstanceTransparency("Housing.1");
+  assert.equal(h1Disposed, 1, "Returning instance to solid disposes cloned material");
+  assert.equal(meshH1.material, pooledMatA, "Housing.1 restored to pooledMatA");
+  assert.equal(edgesH1.material, assembly.edgesMaterial, "Housing.1 edges restored to edgesMaterial");
+  assert.equal(assembly.getClonedMaterialCount(), 0, "Zero cloned materials after restoring");
+
+  // 3. Color Assembly assigns deterministic colors grouped by partNumber
+  const partMap = assembly.colorAssembly();
+  assert.equal(partMap.size, 2, "Two distinct part numbers colored");
+  assert.notEqual(partMap.get("Housing"), partMap.get("Shaft"), "Distinct parts get distinct colors");
+  assert.equal(
+    assembly.getInstanceAppearance("Housing.1").color,
+    assembly.getInstanceAppearance("Housing.2").color,
+    "Repeated instances of Housing share the same color"
+  );
+  assert.equal(
+    `#${meshH1.material.color.getHexString()}`,
+    partMap.get("Housing"),
+    "Housing.1 material color matches palette assignment"
+  );
+  assert.equal(
+    `#${meshS1.material.color.getHexString()}`,
+    partMap.get("Shaft"),
+    "Shaft.1 material color matches palette assignment"
+  );
+  assert.equal(pooledMatA.color.getHex(), 0xcccccc, "pooledMatA color is never mutated");
+
+  // 4. Custom color + transparency preserved across Ghost Others on/off
+  assembly.setInstanceColor("Housing.1", "#d55e00");
+  assembly.setInstanceTransparency("Housing.1", true);
+  const h1BeforeGhostMat = meshH1.material;
+  assembly.ghostOthers("Shaft.1", true);
+  assert.equal(meshH1.material, assembly.ghostMaterial, "Housing.1 uses ghostMaterial while Shaft.1 is solid target");
+  assert.notEqual(meshS1.material, assembly.ghostMaterial, "Shaft.1 remains non-ghosted");
+  assembly.clearGhosting();
+  assert.equal(meshH1.material, h1BeforeGhostMat, "clearGhosting restores Housing.1 custom cloned material");
+  assert.equal(meshH1.material.transparent, true, "Housing.1 stays transparent after clearGhosting");
+  assert.equal(`#${meshH1.material.color.getHexString()}`, "#d55e00", "Housing.1 stays custom colored after clearGhosting");
+  assert.equal(edgesH1.material, assembly.ghostEdgesMaterial, "Housing.1 edges stay dimmed after clearGhosting");
+
+  // 5. applyMaterialPreset and setWireframe preserve overrides cleanly
+  assembly.applyMaterialPreset("cad-gray", { color: 0xb4b4b4, metalness: 0.0, roughness: 0.8 });
+  assert.equal(`#${meshH1.material.color.getHexString()}`, "#d55e00", "cad-gray preset preserves custom color override");
+  assert.equal(meshH1.material.transparent, true, "cad-gray preset preserves transparency override");
+  assertClose(meshH1.material.roughness, 0.8, "cad-gray preset updates roughness on overridden material");
+  assembly.setWireframe(true);
+  assert.equal(meshH1.material.wireframe, true, "setWireframe updates overridden material");
+  assembly.setWireframe(false);
+  assert.equal(meshH1.material.wireframe, false, "setWireframe(false) clears wireframe on overridden material");
+
+  // 6. resetAppearance restores base materials and disposes all cloned materials
+  const disposedCount = assembly.resetAppearance();
+  assert.equal(disposedCount, 3, "resetAppearance disposes all 3 cloned materials");
+  assert.equal(assembly.getClonedMaterialCount(), 0, "Zero cloned materials after resetAppearance");
+  assert.equal(assembly.hasAppearanceOverrides(), false, "hasAppearanceOverrides is false after resetAppearance");
+  assert.equal(meshH1.material, pooledMatA, "Housing.1 back on pooledMatA");
+  assert.equal(meshS1.material, pooledMatB, "Shaft.1 back on pooledMatB");
+
+  // 7. dispose() disposes active cloned materials with zero leaks
+  assembly.setAllTransparent(true);
+  assert.equal(assembly.areAllTransparent(), true, "areAllTransparent() true after setAllTransparent(true)");
+  assert.equal(assembly.getClonedMaterialCount(), 3, "3 cloned materials active before dispose()");
+  let disposeCalls = 0;
+  for (const inst of assembly.instances.values()) {
+    const m = inst.children.find((c) => c.isMesh).material;
+    const orig = m.dispose.bind(m);
+    m.dispose = () => {
+      disposeCalls += 1;
+      orig();
+    };
+  }
+  assembly.dispose();
+  assert.equal(disposeCalls, 3, "dispose() disposes every active cloned material");
+  assert.equal(assembly.getClonedMaterialCount(), 0, "Zero leaked cloned materials after dispose()");
+  assert.equal(assembly.hasAppearanceOverrides(), false, "Zero leaked override entries after dispose()");
+  assert.equal(COLOR_ASSEMBLY_PALETTE.length >= 8, true, "Curated palette has at least 8 distinct colors");
+
+  console.log("  ✓ Per-Part Transparency, Custom Color, Color Assembly & Disposal verified");
+}
+
+console.log("\nAll 14/14 Assembly Scene Graph & Placement tests passed successfully!");

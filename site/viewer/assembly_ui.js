@@ -35,7 +35,11 @@ import {
 
 // --- 1. Classification Status & Pairing Constants (Spec §3.2) -----------------
 
-import { computeEulerDegrees } from "./assembly_scene.js";
+import {
+  COLOR_ASSEMBLY_PALETTE,
+  computeEulerDegrees,
+  normalizeHexColor,
+} from "./assembly_scene.js";
 import {
   DEFAULT_DENSITY_GCM3,
   DEFAULT_MATERIAL_ID,
@@ -177,6 +181,8 @@ export const SVG_ICONS = {
     '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/></svg>',
   download:
     '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+  transparent:
+    '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="11" height="11" rx="2"/><rect x="10" y="10" width="11" height="11" rx="2" stroke-dasharray="3 2"/></svg>',
 };
 
 // --- 3. Formatting & HTML Helpers --------------------------------------------
@@ -760,12 +766,16 @@ export function renderTreeNodeHtml(instance, options = {}) {
   const pn = String(instance.part_number || "");
   const normStatus = normalizeStatus(instance.placement_status);
   const isUnresolved = normStatus === STATUS_UNRESOLVED;
+  const isSpatial = normStatus === STATUS_PLACED || normStatus === STATUS_IDENTITY;
 
   const isVisible = options.visible !== false && !isUnresolved;
   const isIsolated = !!options.isolated;
   const isSelected = !!options.selected;
+  const isTransparent = !!options.transparent && isSpatial;
+  const customColor = isSpatial ? normalizeHexColor(options.color) : null;
 
   const disabledAttr = isUnresolved ? " disabled" : "";
+  const appearanceDisabledAttr = !isSpatial ? " disabled" : "";
   const visIcon = isVisible ? SVG_ICONS.eyeOpen : SVG_ICONS.eyeClosed;
   const visTitle = isUnresolved
     ? "Part missing from catalog"
@@ -779,12 +789,27 @@ export function renderTreeNodeHtml(instance, options = {}) {
     ? "Restore all instances"
     : "Isolate instance";
 
+  const transTitle = !isSpatial
+    ? "Part missing from catalog"
+    : isTransparent
+    ? "Make solid"
+    : "Make transparent";
+  const colorTitle = !isSpatial
+    ? "Part missing from catalog"
+    : customColor
+    ? `Custom color (${customColor})`
+    : "Set custom color";
+
   const selectedClass = isSelected ? " selected" : "";
   const isolatedClass = isIsolated ? " is-isolated" : "";
   const hiddenClass = !isVisible && !isUnresolved ? " is-hidden" : "";
+  const transClass = isTransparent ? " is-transparent" : "";
+  const colorClass = customColor ? " has-color" : "";
+  const swatchStyle = customColor ? ` style="background-color: ${escapeHtml(customColor)}"` : "";
   const selectedAttr = isSelected ? "true" : "false";
   const visPressedAttr = isVisible ? "true" : "false";
   const isoPressedAttr = isIsolated ? "true" : "false";
+  const transPressedAttr = isTransparent ? "true" : "false";
   const browseHtml = isUnresolved
     ? `<button class="inst-browse-btn" type="button" tabindex="-1" data-instance-id="${escapeHtml(name)}" data-part-number="${escapeHtml(pn)}" aria-label="Browse for missing part ${escapeHtml(pn || name)}" title="Browse for missing .CATPart file">Browse</button>`
     : "";
@@ -813,6 +838,16 @@ export function renderTreeNodeHtml(instance, options = {}) {
           <button class="node-select-btn" type="button"${currentAttr} aria-describedby="${statusDescId}" tabindex="-1" data-instance-id="${escapeHtml(name)}">
             <span class="inst-name">${escapeHtml(name)}</span>
             ${showPartNumber ? `<span class="part-number dim">(${escapeHtml(pn)})</span>` : ""}
+          </button>
+        </span>
+        <span class="node-cell node-cell-trans" role="gridcell">
+          <button class="inst-trans-toggle icon-btn${transClass}" type="button"${appearanceDisabledAttr} aria-pressed="${transPressedAttr}" tabindex="-1" title="${transTitle}" aria-label="Toggle transparency for ${escapeHtml(name)}" data-instance-id="${escapeHtml(name)}">
+            ${SVG_ICONS.transparent}
+          </button>
+        </span>
+        <span class="node-cell node-cell-color" role="gridcell">
+          <button class="inst-color-btn icon-btn${colorClass}" type="button"${appearanceDisabledAttr} tabindex="-1" title="${escapeHtml(colorTitle)}" aria-label="Set color for ${escapeHtml(name)}" data-instance-id="${escapeHtml(name)}">
+            <span class="inst-color-swatch"${swatchStyle} aria-hidden="true"></span>
           </button>
         </span>
         <span class="node-cell node-cell-status" role="gridcell">
@@ -1581,9 +1616,12 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   const pn = String(instance.part_number || "");
   const normStatus = normalizeStatus(instance.placement_status);
   const isUnresolved = normStatus === STATUS_UNRESOLVED;
+  const isSpatial = normStatus === STATUS_PLACED || normStatus === STATUS_IDENTITY;
   const isVisible = options.visible !== false && !isUnresolved;
   const isIsolated = !!options.isolated;
   const isSelected = !!options.selected;
+  const isTransparent = !!options.transparent && isSpatial;
+  const customColor = isSpatial ? normalizeHexColor(options.color) : null;
 
   const li = d.createElement("li");
   li.className = `tree-node status-${normStatus}${isSelected ? " selected" : ""}`;
@@ -1674,6 +1712,56 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   selCell.appendChild(selBtn);
   row.appendChild(selCell);
 
+  // Per-instance transparency toggle cell
+  const transCell = d.createElement("span");
+  transCell.className = "node-cell node-cell-trans";
+  transCell.setAttribute("role", "gridcell");
+
+  const transBtn = d.createElement("button");
+  transBtn.type = "button";
+  transBtn.className = `inst-trans-toggle icon-btn${isTransparent ? " is-transparent" : ""}`;
+  transBtn.setAttribute("data-instance-id", name);
+  transBtn.setAttribute("aria-label", `Toggle transparency for ${name}`);
+  transBtn.setAttribute("aria-pressed", String(isTransparent));
+  transBtn.setAttribute("tabindex", "-1");
+  if (!isSpatial) {
+    transBtn.disabled = true;
+    transBtn.title = "Part missing from catalog";
+  } else {
+    transBtn.title = isTransparent ? "Make solid" : "Make transparent";
+  }
+  transBtn.innerHTML = SVG_ICONS.transparent;
+  transCell.appendChild(transBtn);
+  row.appendChild(transCell);
+
+  // Per-instance color swatch trigger cell
+  const colorCell = d.createElement("span");
+  colorCell.className = "node-cell node-cell-color";
+  colorCell.setAttribute("role", "gridcell");
+
+  const colorBtn = d.createElement("button");
+  colorBtn.type = "button";
+  colorBtn.className = `inst-color-btn icon-btn${customColor ? " has-color" : ""}`;
+  colorBtn.setAttribute("data-instance-id", name);
+  colorBtn.setAttribute("aria-label", `Set color for ${name}`);
+  colorBtn.setAttribute("tabindex", "-1");
+  if (!isSpatial) {
+    colorBtn.disabled = true;
+    colorBtn.title = "Part missing from catalog";
+  } else {
+    colorBtn.title = customColor ? `Custom color (${customColor})` : "Set custom color";
+  }
+
+  const colorSwatch = d.createElement("span");
+  colorSwatch.className = "inst-color-swatch";
+  colorSwatch.setAttribute("aria-hidden", "true");
+  if (customColor) {
+    colorSwatch.style.backgroundColor = customColor;
+  }
+  colorBtn.appendChild(colorSwatch);
+  colorCell.appendChild(colorBtn);
+  row.appendChild(colorCell);
+
   // Status Badge cell
   const badgeCell = d.createElement("span");
   badgeCell.className = "node-cell node-cell-status";
@@ -1706,7 +1794,7 @@ function _createTreeNodeParts(instance, options = {}, doc = null) {
   row.appendChild(badgeCell);
 
   li.appendChild(row);
-  return { row: li, visBtn, isoBtn, selBtn };
+  return { row: li, visBtn, isoBtn, selBtn, transBtn, colorBtn, colorSwatch };
 }
 
 export function createTreeNodeElement(instance, options = {}, doc = null) {
@@ -2490,7 +2578,13 @@ export class AssemblyUI {
     /** @type {Map<string, boolean>} instanceName -> isVisible */
     this.visibilityMap = new Map();
 
-    /** @type {Map<string, { row: any, visBtn: any, isoBtn: any, selBtn: any }>} instanceName -> cached row elements */
+    /** @type {Map<string, boolean>} instanceName -> isTransparent */
+    this.transparencyMap = new Map();
+
+    /** @type {Map<string, string>} instanceName -> hexColor */
+    this.colorMap = new Map();
+
+    /** @type {Map<string, { row: any, visBtn: any, isoBtn: any, selBtn: any, transBtn: any, colorBtn: any, colorSwatch: any }>} instanceName -> cached row elements */
     this.rowCache = new Map();
 
     /** @type {string|null} ID of currently isolated instance */
@@ -2529,9 +2623,16 @@ export class AssemblyUI {
     this.showAllBtnEl = null;
     this.hideOthersBtnEl = null;
     this.ghostOthersBtnEl = null;
+    this.colorAssemblyBtnEl = null;
+    this.makeAllTransparentBtnEl = null;
+    this.resetAppearanceBtnEl = null;
     this.exportCsvBtnEl = null;
     this.exportJsonBtnEl = null;
     this._actionsBound = false;
+    this._colorPickerEl = null;
+    this._colorPickerInputEl = null;
+    this._colorPickerTargetId = null;
+    this._colorPickerAnchor = null;
 
     if (this.actionsContainer) {
       this.setupActionBar();
@@ -2580,7 +2681,10 @@ export class AssemblyUI {
 
     this.instanceMap.clear();
     this.visibilityMap.clear();
+    this.transparencyMap.clear();
+    this.colorMap.clear();
     this.rowCache.clear();
+    this.closeColorPicker(false);
     this.isolatedInstanceId = null;
     this.selectedInstanceId = null;
     this.ghostOthersActive = false;
@@ -2856,15 +2960,19 @@ export class AssemblyUI {
       const isVis = this.visibilityMap.get(name) !== false;
       const isIso = this.isolatedInstanceId === name;
       const isSel = this.selectedInstanceId === name;
+      const isTrans = this.transparencyMap.get(name) === true;
+      const colorHex = this.colorMap.get(name) || null;
 
-      const { row: li, visBtn, isoBtn, selBtn } = _createTreeNodeParts(inst, {
+      const { row: li, visBtn, isoBtn, selBtn, transBtn, colorBtn, colorSwatch } = _createTreeNodeParts(inst, {
         visible: isVis,
         isolated: isIso,
         selected: isSel,
+        transparent: isTrans,
+        color: colorHex,
         flatPreview: Boolean(flatPreview || options.flatPreview),
       }, this.doc);
 
-      this.rowCache.set(name, { row: li, visBtn, isoBtn, selBtn });
+      this.rowCache.set(name, { row: li, visBtn, isoBtn, selBtn, transBtn, colorBtn, colorSwatch });
       ul.appendChild(li);
     }
 
@@ -2885,7 +2993,7 @@ export class AssemblyUI {
   }
 
   /**
-   * Returns the ordered interactive buttons [vis, isolate, select, browse?] for a row.
+   * Returns the ordered interactive buttons [vis, isolate, select, trans, color, browse?] for a row.
    *
    * @private
    * @param {any} row
@@ -2897,6 +3005,8 @@ export class AssemblyUI {
       row.querySelector(".inst-vis-toggle"),
       row.querySelector(".inst-isolate-btn"),
       row.querySelector(".node-select-btn"),
+      row.querySelector(".inst-trans-toggle"),
+      row.querySelector(".inst-color-btn"),
       row.querySelector(".inst-browse-btn"),
     ].filter(Boolean);
   }
@@ -3078,6 +3188,30 @@ export class AssemblyUI {
         this.syncRovingTabindex(isoBtn);
         const id = isoBtn.getAttribute("data-instance-id");
         if (id) this.isolateInstance(id);
+        return;
+      }
+
+      const transBtn = findClosestFromTarget(rawTarget, ".inst-trans-toggle");
+      if (transBtn && transBtn !== ul) {
+        if (transBtn.disabled) return;
+        this.syncRovingTabindex(transBtn);
+        const id = transBtn.getAttribute("data-instance-id");
+        if (id) this.toggleInstanceTransparency(id);
+        return;
+      }
+
+      const colorBtn = findClosestFromTarget(rawTarget, ".inst-color-btn");
+      if (colorBtn && colorBtn !== ul) {
+        if (colorBtn.disabled) return;
+        this.syncRovingTabindex(colorBtn);
+        const id = colorBtn.getAttribute("data-instance-id");
+        if (id) {
+          if (this._colorPickerTargetId === id && this._colorPickerEl && !this._colorPickerEl.hidden) {
+            this.closeColorPicker(false);
+          } else {
+            this.openColorPicker(id, colorBtn);
+          }
+        }
         return;
       }
 
@@ -3465,7 +3599,68 @@ export class AssemblyUI {
   }
 
   /**
-   * Sets up or binds the compact two-row bulk action bar inside actionsContainer.
+   * Returns whether a given instance ID is placed or identity.
+   *
+   * @private
+   * @param {string} instanceId
+   * @returns {boolean}
+   */
+  _isInstanceSpatial(instanceId) {
+    const rec = this.instanceMap.get(instanceId);
+    if (!rec) return false;
+    const status = normalizeStatus(rec.placement_status);
+    return status === STATUS_PLACED || status === STATUS_IDENTITY;
+  }
+
+  /**
+   * Returns whether the assembly contains at least one spatial instance.
+   *
+   * @private
+   * @returns {boolean}
+   */
+  _hasSpatialInstances() {
+    for (const rec of this.instanceMap.values()) {
+      const status = normalizeStatus(rec.placement_status);
+      if (status === STATUS_PLACED || status === STATUS_IDENTITY) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Returns whether all spatial instances currently have transparency enabled.
+   *
+   * @private
+   * @returns {boolean}
+   */
+  _areAllSpatialTransparent() {
+    if (this.scene && typeof this.scene.areAllTransparent === "function") {
+      return this.scene.areAllTransparent();
+    }
+    let spatialCount = 0;
+    for (const [id, rec] of this.instanceMap) {
+      const status = normalizeStatus(rec.placement_status);
+      if (status !== STATUS_PLACED && status !== STATUS_IDENTITY) continue;
+      spatialCount += 1;
+      if (!this.transparencyMap.get(id)) return false;
+    }
+    return spatialCount > 0;
+  }
+
+  /**
+   * Returns whether any per-instance appearance override is active.
+   *
+   * @private
+   * @returns {boolean}
+   */
+  _hasAppearanceOverrides() {
+    if (this.scene && typeof this.scene.hasAppearanceOverrides === "function") {
+      if (this.scene.hasAppearanceOverrides()) return true;
+    }
+    return this.transparencyMap.size > 0 || this.colorMap.size > 0;
+  }
+
+  /**
+   * Sets up or binds the compact bulk action bar inside actionsContainer.
    * If the container already contains static buttons (e.g. localized viewer HTML),
    * binds to them in place; otherwise builds the DOM elements dynamically.
    */
@@ -3475,10 +3670,22 @@ export class AssemblyUI {
     let showAllBtn = this.actionsContainer.querySelector("#assembly-show-all");
     let hideOthersBtn = this.actionsContainer.querySelector("#assembly-hide-others");
     let ghostOthersBtn = this.actionsContainer.querySelector("#assembly-ghost-others");
+    let colorAssemblyBtn = this.actionsContainer.querySelector("#assembly-color-assembly");
+    let makeAllTransparentBtn = this.actionsContainer.querySelector("#assembly-make-all-transparent");
+    let resetAppearanceBtn = this.actionsContainer.querySelector("#assembly-reset-appearance");
     let exportCsvBtn = this.actionsContainer.querySelector("#assembly-export-csv");
     let exportJsonBtn = this.actionsContainer.querySelector("#assembly-export-json");
 
-    if (!showAllBtn || !hideOthersBtn || !ghostOthersBtn || !exportCsvBtn || !exportJsonBtn) {
+    if (
+      !showAllBtn ||
+      !hideOthersBtn ||
+      !ghostOthersBtn ||
+      !colorAssemblyBtn ||
+      !makeAllTransparentBtn ||
+      !resetAppearanceBtn ||
+      !exportCsvBtn ||
+      !exportJsonBtn
+    ) {
       const rowVis = this.doc.createElement("div");
       rowVis.className = "assembly-actions-row assembly-actions-vis";
 
@@ -3506,6 +3713,34 @@ export class AssemblyUI {
       ghostOthersBtn.disabled = true;
       rowVis.appendChild(ghostOthersBtn);
 
+      const rowAppearance = this.doc.createElement("div");
+      rowAppearance.className = "assembly-actions-row assembly-actions-appearance";
+
+      colorAssemblyBtn = this.doc.createElement("button");
+      colorAssemblyBtn.type = "button";
+      colorAssemblyBtn.id = "assembly-color-assembly";
+      colorAssemblyBtn.className = "assembly-action-btn";
+      colorAssemblyBtn.textContent = "Color Assembly";
+      colorAssemblyBtn.disabled = true;
+      rowAppearance.appendChild(colorAssemblyBtn);
+
+      makeAllTransparentBtn = this.doc.createElement("button");
+      makeAllTransparentBtn.type = "button";
+      makeAllTransparentBtn.id = "assembly-make-all-transparent";
+      makeAllTransparentBtn.className = "assembly-action-btn";
+      makeAllTransparentBtn.setAttribute("aria-pressed", "false");
+      makeAllTransparentBtn.textContent = "Make All Transparent";
+      makeAllTransparentBtn.disabled = true;
+      rowAppearance.appendChild(makeAllTransparentBtn);
+
+      resetAppearanceBtn = this.doc.createElement("button");
+      resetAppearanceBtn.type = "button";
+      resetAppearanceBtn.id = "assembly-reset-appearance";
+      resetAppearanceBtn.className = "assembly-action-btn";
+      resetAppearanceBtn.textContent = "Reset Appearance";
+      resetAppearanceBtn.disabled = true;
+      rowAppearance.appendChild(resetAppearanceBtn);
+
       const rowExport = this.doc.createElement("div");
       rowExport.className = "assembly-actions-row assembly-actions-export";
 
@@ -3523,13 +3758,16 @@ export class AssemblyUI {
       exportJsonBtn.innerHTML = `${SVG_ICONS.download}<span>Export JSON</span>`;
       rowExport.appendChild(exportJsonBtn);
 
-      this.actionsContainer.replaceChildren(rowVis, rowExport);
+      this.actionsContainer.replaceChildren(rowVis, rowAppearance, rowExport);
       this._actionsBound = false;
     }
 
     this.showAllBtnEl = showAllBtn;
     this.hideOthersBtnEl = hideOthersBtn;
     this.ghostOthersBtnEl = ghostOthersBtn;
+    this.colorAssemblyBtnEl = colorAssemblyBtn;
+    this.makeAllTransparentBtnEl = makeAllTransparentBtn;
+    this.resetAppearanceBtnEl = resetAppearanceBtn;
     this.exportCsvBtnEl = exportCsvBtn;
     this.exportJsonBtnEl = exportJsonBtn;
 
@@ -3538,6 +3776,9 @@ export class AssemblyUI {
       this.showAllBtnEl.addEventListener("click", () => this.showAll());
       this.hideOthersBtnEl.addEventListener("click", () => this.hideOthers());
       this.ghostOthersBtnEl.addEventListener("click", () => this.toggleGhostOthers());
+      this.colorAssemblyBtnEl.addEventListener("click", () => this.colorAssembly());
+      this.makeAllTransparentBtnEl.addEventListener("click", () => this.toggleMakeAllTransparent());
+      this.resetAppearanceBtnEl.addEventListener("click", () => this.resetAppearance());
       this.exportCsvBtnEl.addEventListener("click", () => this.exportBomCsv());
       this.exportJsonBtnEl.addEventListener("click", () => this.exportBomJson());
     }
@@ -3552,7 +3793,10 @@ export class AssemblyUI {
    */
   _updateActionBarState() {
     const hasInstances = this.instanceMap.size > 0;
+    const hasSpatial = this._hasSpatialInstances();
     const canActOnSelection = this._isSelectionSpatial();
+    const allTransparent = this._areAllSpatialTransparent();
+    const hasOverrides = this._hasAppearanceOverrides();
 
     if (this.showAllBtnEl) {
       this.showAllBtnEl.disabled = !hasInstances;
@@ -3569,6 +3813,21 @@ export class AssemblyUI {
       } else {
         this.ghostOthersBtnEl.classList.remove("is-active");
       }
+    }
+    if (this.colorAssemblyBtnEl) {
+      this.colorAssemblyBtnEl.disabled = !hasSpatial;
+    }
+    if (this.makeAllTransparentBtnEl) {
+      this.makeAllTransparentBtnEl.disabled = !hasSpatial;
+      this.makeAllTransparentBtnEl.setAttribute("aria-pressed", allTransparent ? "true" : "false");
+      if (allTransparent) {
+        this.makeAllTransparentBtnEl.classList.add("is-active");
+      } else {
+        this.makeAllTransparentBtnEl.classList.remove("is-active");
+      }
+    }
+    if (this.resetAppearanceBtnEl) {
+      this.resetAppearanceBtnEl.disabled = !hasOverrides;
     }
     if (this.exportCsvBtnEl) {
       this.exportCsvBtnEl.disabled = !hasInstances;
@@ -3732,6 +3991,351 @@ export class AssemblyUI {
         instanceId: null,
         active: false,
       });
+    }
+  }
+
+  // --- Per-Instance Transparency, Color Picker & Bulk Appearance Actions -----
+
+  /**
+   * Updates a cached transparency toggle button in O(1) via class and attributes.
+   *
+   * @private
+   * @param {any} transBtn
+   * @param {boolean} isTransparent
+   */
+  _updateTransparencyButton(transBtn, isTransparent) {
+    if (!transBtn) return;
+    transBtn.classList.toggle("is-transparent", Boolean(isTransparent));
+    transBtn.setAttribute("aria-pressed", isTransparent ? "true" : "false");
+    transBtn.title = isTransparent ? "Make solid" : "Make transparent";
+  }
+
+  /**
+   * Updates a cached color swatch button in O(1).
+   *
+   * @private
+   * @param {any} colorBtn
+   * @param {any} colorSwatch
+   * @param {string|null} colorHex
+   */
+  _updateColorButton(colorBtn, colorSwatch, colorHex) {
+    if (colorBtn) {
+      colorBtn.classList.toggle("has-color", Boolean(colorHex));
+      colorBtn.title = colorHex ? `Custom color (${colorHex})` : "Set custom color";
+    }
+    if (colorSwatch && colorSwatch.style) {
+      colorSwatch.style.backgroundColor = colorHex || "";
+    }
+  }
+
+  /**
+   * Sets transparency for a single spatial instance, updating row UI and scene.
+   *
+   * @param {string} instanceId
+   * @param {boolean} transparent
+   * @returns {boolean}
+   */
+  setInstanceTransparency(instanceId, transparent) {
+    if (!this._isInstanceSpatial(instanceId)) return false;
+    const next = Boolean(transparent);
+    if (next) {
+      this.transparencyMap.set(instanceId, true);
+    } else {
+      this.transparencyMap.delete(instanceId);
+    }
+
+    const cached = this.rowCache.get(instanceId);
+    if (cached && cached.transBtn) {
+      this._updateTransparencyButton(cached.transBtn, next);
+    }
+
+    if (this.scene && typeof this.scene.setInstanceTransparency === "function") {
+      this.scene.setInstanceTransparency(instanceId, next);
+    }
+
+    this._updateActionBarState();
+    if (typeof this.options.onAppearanceChange === "function") {
+      this.options.onAppearanceChange({ type: "transparency", instanceId, transparent: next });
+    }
+    this._dispatchEvent("instance-transparency-changed", { instanceId, transparent: next });
+    return next;
+  }
+
+  /**
+   * Toggles transparency for a single spatial instance.
+   *
+   * @param {string} instanceId
+   * @returns {boolean}
+   */
+  toggleInstanceTransparency(instanceId) {
+    const current = this.transparencyMap.get(instanceId) === true;
+    return this.setInstanceTransparency(instanceId, !current);
+  }
+
+  /**
+   * Sets or clears a custom color for a single spatial instance.
+   *
+   * @param {string} instanceId
+   * @param {string|null} hexColor
+   * @returns {string|null}
+   */
+  setInstanceColor(instanceId, hexColor) {
+    if (!this._isInstanceSpatial(instanceId)) return null;
+    const normalized = normalizeHexColor(hexColor);
+    if (normalized) {
+      this.colorMap.set(instanceId, normalized);
+    } else {
+      this.colorMap.delete(instanceId);
+    }
+
+    const cached = this.rowCache.get(instanceId);
+    if (cached) {
+      this._updateColorButton(cached.colorBtn, cached.colorSwatch, normalized);
+    }
+
+    if (this.scene && typeof this.scene.setInstanceColor === "function") {
+      this.scene.setInstanceColor(instanceId, normalized);
+    }
+
+    this._updateActionBarState();
+    if (typeof this.options.onAppearanceChange === "function") {
+      this.options.onAppearanceChange({ type: "color", instanceId, color: normalized });
+    }
+    this._dispatchEvent("instance-color-changed", { instanceId, color: normalized });
+    return normalized;
+  }
+
+  /**
+   * Assigns deterministic colorblind-safe colors grouped by partNumber across
+   * all spatial instances in the assembly.
+   *
+   * @returns {Map<string, string>}
+   */
+  colorAssembly() {
+    let partColors = new Map();
+    if (this.scene && typeof this.scene.colorAssembly === "function") {
+      partColors = this.scene.colorAssembly(COLOR_ASSEMBLY_PALETTE);
+    } else {
+      const uniqueParts = new Set();
+      for (const [id, rec] of this.instanceMap) {
+        if (!this._isInstanceSpatial(id)) continue;
+        uniqueParts.add(String(rec.part_number || id));
+      }
+      const sortedParts = Array.from(uniqueParts).sort((a, b) => a.localeCompare(b));
+      for (let i = 0; i < sortedParts.length; i++) {
+        partColors.set(sortedParts[i], COLOR_ASSEMBLY_PALETTE[i % COLOR_ASSEMBLY_PALETTE.length]);
+      }
+    }
+
+    for (const [id, rec] of this.instanceMap) {
+      if (!this._isInstanceSpatial(id)) continue;
+      const key = String(rec.part_number || id);
+      const assigned = partColors.get(key) || null;
+      if (assigned) {
+        this.colorMap.set(id, assigned);
+      }
+      const cached = this.rowCache.get(id);
+      if (cached) {
+        this._updateColorButton(cached.colorBtn, cached.colorSwatch, assigned);
+      }
+    }
+
+    this.closeColorPicker(false);
+    this._updateActionBarState();
+    if (typeof this.options.onAppearanceChange === "function") {
+      this.options.onAppearanceChange({ type: "color-assembly", partCount: partColors.size });
+    }
+    this._dispatchEvent("assembly-colored", { partCount: partColors.size });
+    return partColors;
+  }
+
+  /**
+   * Toggles transparency for all spatial instances in the assembly.
+   *
+   * @param {boolean} [force]
+   * @returns {boolean} New all-transparent state
+   */
+  toggleMakeAllTransparent(force) {
+    if (!this._hasSpatialInstances()) return false;
+    const next = typeof force === "boolean" ? force : !this._areAllSpatialTransparent();
+
+    for (const [id] of this.instanceMap) {
+      if (!this._isInstanceSpatial(id)) continue;
+      if (next) {
+        this.transparencyMap.set(id, true);
+      } else {
+        this.transparencyMap.delete(id);
+      }
+      const cached = this.rowCache.get(id);
+      if (cached && cached.transBtn) {
+        this._updateTransparencyButton(cached.transBtn, next);
+      }
+    }
+
+    if (this.scene && typeof this.scene.setAllTransparent === "function") {
+      this.scene.setAllTransparent(next);
+    }
+
+    this._updateActionBarState();
+    if (typeof this.options.onAppearanceChange === "function") {
+      this.options.onAppearanceChange({ type: "all-transparent", transparent: next });
+    }
+    this._dispatchEvent("assembly-transparency-changed", { transparent: next });
+    return next;
+  }
+
+  /**
+   * Resets all per-instance colors and transparency overrides to defaults.
+   */
+  resetAppearance() {
+    this.transparencyMap.clear();
+    this.colorMap.clear();
+    this.closeColorPicker(false);
+
+    for (const [id, cached] of this.rowCache) {
+      if (!this._isInstanceSpatial(id)) continue;
+      if (cached.transBtn) this._updateTransparencyButton(cached.transBtn, false);
+      this._updateColorButton(cached.colorBtn, cached.colorSwatch, null);
+    }
+
+    if (this.scene && typeof this.scene.resetAppearance === "function") {
+      this.scene.resetAppearance();
+    }
+
+    this._updateActionBarState();
+    if (typeof this.options.onAppearanceChange === "function") {
+      this.options.onAppearanceChange({ type: "reset" });
+    }
+    this._dispatchEvent("assembly-appearance-reset", {});
+  }
+
+  /**
+   * Lazily creates the single shared compact color picker popover for tree rows.
+   *
+   * @private
+   * @returns {any}
+   */
+  _ensureColorPicker() {
+    if (this._colorPickerEl) return this._colorPickerEl;
+
+    const picker = this.doc.createElement("div");
+    picker.className = "inst-color-picker";
+    picker.setAttribute("role", "dialog");
+    picker.setAttribute("aria-label", "Instance color picker");
+    picker.hidden = true;
+
+    const swatchesWrap = this.doc.createElement("div");
+    swatchesWrap.className = "inst-color-swatches";
+    for (const hex of COLOR_ASSEMBLY_PALETTE) {
+      const sw = this.doc.createElement("button");
+      sw.type = "button";
+      sw.className = "inst-color-option";
+      sw.setAttribute("data-color", hex);
+      sw.setAttribute("aria-label", `Select color ${hex}`);
+      sw.title = hex;
+      if (sw.style) sw.style.backgroundColor = hex;
+      sw.addEventListener("click", (ev) => {
+        if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+        if (this._colorPickerTargetId) {
+          this.setInstanceColor(this._colorPickerTargetId, hex);
+        }
+        this.closeColorPicker(true);
+      });
+      swatchesWrap.appendChild(sw);
+    }
+    picker.appendChild(swatchesWrap);
+
+    const footer = this.doc.createElement("div");
+    footer.className = "inst-color-picker-foot";
+
+    const customLabel = this.doc.createElement("label");
+    customLabel.className = "inst-color-custom-label";
+    const colorInput = this.doc.createElement("input");
+    colorInput.type = "color";
+    colorInput.className = "inst-color-custom-input";
+    colorInput.value = COLOR_ASSEMBLY_PALETTE[0];
+    colorInput.setAttribute("aria-label", "Custom color");
+    colorInput.addEventListener("input", () => {
+      if (this._colorPickerTargetId) {
+        this.setInstanceColor(this._colorPickerTargetId, colorInput.value);
+      }
+    });
+    const customSpan = this.doc.createElement("span");
+    customSpan.textContent = "Custom color";
+    customLabel.appendChild(colorInput);
+    customLabel.appendChild(customSpan);
+    footer.appendChild(customLabel);
+
+    const clearBtn = this.doc.createElement("button");
+    clearBtn.type = "button";
+    clearBtn.className = "inst-color-clear-btn";
+    clearBtn.textContent = "Clear color";
+    clearBtn.addEventListener("click", (ev) => {
+      if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+      if (this._colorPickerTargetId) {
+        this.setInstanceColor(this._colorPickerTargetId, null);
+      }
+      this.closeColorPicker(true);
+    });
+    footer.appendChild(clearBtn);
+    picker.appendChild(footer);
+
+    picker.addEventListener("keydown", (ev) => {
+      if (ev && ev.key === "Escape") {
+        if (typeof ev.preventDefault === "function") ev.preventDefault();
+        if (typeof ev.stopPropagation === "function") ev.stopPropagation();
+        this.closeColorPicker(true);
+      }
+    });
+
+    this._colorPickerEl = picker;
+    this._colorPickerInputEl = colorInput;
+    if (this.treeContainer && typeof this.treeContainer.appendChild === "function") {
+      this.treeContainer.appendChild(picker);
+    }
+    return picker;
+  }
+
+  /**
+   * Opens the shared compact color picker for the specified instance.
+   *
+   * @param {string} instanceId
+   * @param {any} [anchorEl=null]
+   * @returns {any|null}
+   */
+  openColorPicker(instanceId, anchorEl = null) {
+    if (!this._isInstanceSpatial(instanceId)) return null;
+    const picker = this._ensureColorPicker();
+    if (this.treeContainer && picker.parentNode !== this.treeContainer && typeof this.treeContainer.appendChild === "function") {
+      this.treeContainer.appendChild(picker);
+    }
+    this._colorPickerTargetId = instanceId;
+    this._colorPickerAnchor = anchorEl || (this.rowCache.get(instanceId)?.colorBtn || null);
+    picker.setAttribute("data-instance-id", instanceId);
+    picker.setAttribute("aria-label", `Set color for ${instanceId}`);
+
+    const current = this.colorMap.get(instanceId);
+    if (this._colorPickerInputEl) {
+      this._colorPickerInputEl.value = current || COLOR_ASSEMBLY_PALETTE[0];
+    }
+    picker.hidden = false;
+    return picker;
+  }
+
+  /**
+   * Closes the shared compact color picker popover.
+   *
+   * @param {boolean} [restoreFocus=false]
+   */
+  closeColorPicker(restoreFocus = false) {
+    const anchor = this._colorPickerAnchor;
+    if (this._colorPickerEl) {
+      this._colorPickerEl.hidden = true;
+    }
+    this._colorPickerTargetId = null;
+    this._colorPickerAnchor = null;
+    if (restoreFocus && anchor && typeof anchor.focus === "function") {
+      anchor.focus();
     }
   }
 
@@ -3953,7 +4557,12 @@ export class AssemblyUI {
     this.isFlatPreview = false;
     this.instanceMap.clear();
     this.visibilityMap.clear();
+    this.transparencyMap.clear();
+    this.colorMap.clear();
     this.rowCache.clear();
+    this.closeColorPicker(false);
+    this._colorPickerEl = null;
+    this._colorPickerInputEl = null;
     this.isolatedInstanceId = null;
     this.selectedInstanceId = null;
     this.ghostOthersActive = false;

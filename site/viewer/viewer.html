@@ -107,6 +107,7 @@
         <button id="curve-toggle" type="button" aria-pressed="false" disabled>Curve overlay</button>
         <button id="shading-toggle" type="button" aria-pressed="false" disabled>Even shading</button>
         <button id="material-toggle" type="button" aria-pressed="true" disabled>Native colors</button>
+        <button id="transparent-toggle" type="button" aria-pressed="false" disabled>Make transparent</button>
         <div class="display-control">
           <button id="display-toggle" type="button" aria-expanded="false" aria-controls="display-popover">Display</button>
           <div id="display-popover" class="display-popover" role="region" aria-label="Display settings" hidden>
@@ -141,6 +142,17 @@
                 <span id="display-edge-angle-value" class="display-angle-value">28°</span>
               </div>
               <input type="range" id="display-edge-angle" class="display-angle-slider" min="0" max="90" step="1" value="28" aria-label="Crease angle threshold in degrees">
+            </div>
+            <div class="display-group display-appearance-group">
+              <span class="display-label-head">Part appearance</span>
+              <div class="display-row">
+                <label class="display-label-head" for="display-part-color">Part color</label>
+                <input type="color" id="display-part-color" value="#d2d2ff" aria-label="Custom part color" disabled>
+              </div>
+              <div class="display-pills">
+                <button type="button" id="display-transparent-toggle" aria-pressed="false" disabled>Make transparent</button>
+                <button type="button" id="display-reset-appearance" disabled>Reset appearance</button>
+              </div>
             </div>
           </div>
         </div>
@@ -359,6 +371,11 @@
             <button id="assembly-show-all" class="assembly-action-btn" type="button" disabled>Show All</button>
             <button id="assembly-hide-others" class="assembly-action-btn" type="button" disabled>Hide Others</button>
             <button id="assembly-ghost-others" class="assembly-action-btn" type="button" aria-pressed="false" disabled>Ghost Others</button>
+          </div>
+          <div class="assembly-actions-row assembly-actions-appearance">
+            <button id="assembly-color-assembly" class="assembly-action-btn" type="button" disabled>Color Assembly</button>
+            <button id="assembly-make-all-transparent" class="assembly-action-btn" type="button" aria-pressed="false" disabled>Make All Transparent</button>
+            <button id="assembly-reset-appearance" class="assembly-action-btn" type="button" disabled>Reset Appearance</button>
           </div>
           <div class="assembly-actions-row assembly-actions-export">
             <button id="assembly-export-csv" class="assembly-action-btn assembly-action-export" type="button" disabled>
