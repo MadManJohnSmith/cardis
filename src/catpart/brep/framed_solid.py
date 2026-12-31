@@ -909,32 +909,8 @@ def framed_solid_step(
     vertices: Sequence[Sequence[float]],
     groups: Sequence[FaceGroup],
     name: str = "catpart_exact_solid",
-    *,
-    length_unit: str | None = "MM",
 ) -> ExactStepExport:
     """The solids of the framed records that make this mesh, or a refusal."""
-    if length_unit is None:
-        return ExactStepExport(
-            step_text="",
-            refusal="unit-undetermined",
-            metadata={
-                "detail": (
-                    "no model length unit is decoded (U2 0/108); "
-                    "pass length_unit='MM' explicitly"
-                )
-            },
-        )
-    if not isinstance(length_unit, str) or length_unit.strip().upper() != "MM":
-        return ExactStepExport(
-            step_text="",
-            refusal="unit-undetermined",
-            metadata={
-                "detail": (
-                    f"unit {length_unit!r} is not emitted; pass 'MM' "
-                    "(no unit conversion is decoded)"
-                )
-            },
-        )
     try:
         records = read_framed_records(in_one_piece(data))
     except TimeoutError:
@@ -943,6 +919,4 @@ def framed_solid_step(
         return ExactStepExport(
             step_text="", refusal=f"framed-solid: {type(reason).__name__}: {reason}"
         )
-    return stored_solid_step(
-        None, vertices, groups, name, records, length_unit=length_unit
-    )
+    return stored_solid_step(None, vertices, groups, name, records)

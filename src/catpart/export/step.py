@@ -793,9 +793,10 @@ def _call_with_length_unit(
 ) -> ExactStepExport:
     """Invoke ``fn(*args, length_unit=length_unit)`` when ``fn`` accepts ``length_unit``.
 
-    The real :func:`stored_solid_step` and :func:`framed_solid_step` always
-    accept ``length_unit``; this fallback only preserves compatibility with
-    legacy test doubles that stub them with 4- or 5-argument lambdas.
+    Callers in :mod:`catpart.export.step` validate ``length_unit`` fail-closed
+    (only ``"MM"`` is accepted) before calling :func:`stored_solid_step` or
+    :func:`framed_solid_step`, which emit ``MM`` by default via
+    :class:`StepEntityArena`.
     """
     try:
         params = inspect.signature(fn).parameters
