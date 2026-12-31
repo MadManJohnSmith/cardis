@@ -11,7 +11,6 @@ import {
   AssemblyUI,
   createInspectorElement,
   createMinimalDocument,
-  renderInspectorHtml,
 } from "../site/viewer/assembly_ui.js";
 import * as geometryMetricsModule from "../site/viewer/geometry_metrics.js";
 import {
@@ -264,22 +263,17 @@ test("Instance Inspector renders Geometry section in HTML, DOM, and AssemblyUI s
     volumeUnavailableReason: "open shell",
   };
 
-  // 1. HTML string renderer (fallback metrics without summary.mass_properties withholds volume)
-  const html = renderInspectorHtml(instance, { metrics: openMetrics });
-  assert.ok(html.includes("Geometric &amp; mass properties"));
-  assert.ok(html.includes("10.0 × 20.0 × 30.0 mm"));
-  assert.ok(html.includes("1,900.0 mm²"));
-  assert.ok(html.includes("Open shell"));
-  assert.ok(!html.includes("mm³"), "fallback path must withhold volume");
-
-  // 2. DOM element renderer (single unified section, no separate Geometry section)
+  // 1. DOM element renderer (fallback metrics without summary.mass_properties withholds volume)
   const doc = createMinimalDocument();
   const el = createInspectorElement(instance, { metrics: openMetrics }, doc);
   assert.ok(el.innerHTML.includes("Geometric &amp; mass properties"));
+  assert.ok(el.innerHTML.includes("10.0 × 20.0 × 30.0 mm"));
+  assert.ok(el.innerHTML.includes("1,900.0 mm²"));
   assert.ok(el.innerHTML.includes("Open shell"));
+  assert.ok(!el.innerHTML.includes("mm³"), "fallback path must withhold volume");
   assert.ok(!el.innerHTML.includes("inspector-geometry"));
 
-  // 3. Resolved part WITH summary.mass_properties skips ensurePartMetrics completely
+  // 2. Resolved part WITH summary.mass_properties skips ensurePartMetrics completely
   const sceneWithMass = new AssemblyScene(null);
   const { vertices, triangles } = makeBoxMesh(2, 4, 6);
   sceneWithMass.registerGeometry("Bracket", buildBufferGeometry(vertices, triangles), null, {
