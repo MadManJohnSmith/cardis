@@ -5,8 +5,11 @@
 
 import { baseExportName, exportSceneToBytes } from "./export.js";
 
-const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+function getOverlayManager() {
+  if (typeof window === "undefined") return null;
+  const cardis = window.CARDIS;
+  return cardis && typeof cardis.activateOverlay === "function" ? cardis : null;
+}
 
 /**
  * Yields to the browser so the active "Exporting…" state paints before
@@ -76,6 +79,7 @@ export function createExportDialog({
 
   let busy = false;
   let lastTrigger = triggerBtn || null;
+  let activeOverlay = null;
 
   function selectedFormat() {
     const checked = formatInputs.find((i) => i.checked);
@@ -143,26 +147,51 @@ export function createExportDialog({
 
   function open(invoker = null) {
     if (invoker) lastTrigger = invoker;
-    modal.hidden = false;
-    setStatusText("");
-    setError("");
-    refresh();
-    // Move focus to the checked format radio or close button for keyboard navigation
-    const focusTarget =
-      formatInputs.find((i) => i.checked) ||
-      closeBtn ||
-      confirmBtn;
-    if (focusTarget && typeof focusTarget.focus === "function") {
-      focusTarget.focus();
+    const prevOverlay = activeOverlay;
+    let nextOverlay = null;
+    try {
+      modal.hidden = false;
+      setStatusText("");
+      setError("");
+      refresh();
+      // Move focus to the checked format radio or close button for keyboard navigation
+      const focusTarget =
+        formatInputs.find((i) => i.checked) ||
+        closeBtn ||
+        confirmBtn;
+      const mgr = getOverlayManager();
+      if (mgr) {
+        nextOverlay = mgr.activateOverlay(modal, {
+          focusContainer: card || modal,
+          returnFocus: lastTrigger,
+          initialFocus: null,
+          canClose: () => !busy,
+          onRequestClose: () => close(),
+        });
+        activeOverlay = nextOverlay;
+        if (prevOverlay) prevOverlay.deactivate({ restoreFocus: false });
+      }
+      if (focusTarget && typeof focusTarget.focus === "function") {
+        focusTarget.focus();
+      }
+    } catch (err) {
+      if (nextOverlay) nextOverlay.deactivate({ restoreFocus: false });
+      if (activeOverlay === nextOverlay) activeOverlay = prevOverlay;
+      if (!prevOverlay) modal.hidden = true;
+      throw err;
     }
   }
 
   function close() {
     if (busy || !isOpen()) return;
+    const overlay = activeOverlay;
+    activeOverlay = null;
     modal.hidden = true;
     setStatusText("");
     setError("");
-    if (lastTrigger && typeof lastTrigger.focus === "function") {
+    if (overlay) {
+      overlay.deactivate({ restoreFocus: true });
+    } else if (lastTrigger && typeof lastTrigger.focus === "function") {
       lastTrigger.focus();
     }
   }
@@ -217,32 +246,13 @@ export function createExportDialog({
     if (ev.target === modal) close();
   });
 
-  // Keyboard handling: Escape to close, Tab/Shift+Tab focus trap
+  // Fallback Escape handling when running without site/common.js (e.g., isolated unit tests)
   modal.addEventListener("keydown", (ev) => {
-    if (!isOpen()) return;
+    if (!isOpen() || activeOverlay) return;
     if (ev.key === "Escape") {
       ev.preventDefault();
       ev.stopPropagation();
       close();
-      return;
-    }
-    if (ev.key === "Tab") {
-      const container = card || modal;
-      const focusable = Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter(
-        (el) => !el.hidden && el.offsetParent !== null,
-      );
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (ev.shiftKey) {
-        if (document.activeElement === first || !container.contains(document.activeElement)) {
-          ev.preventDefault();
-          last.focus();
-        }
-      } else if (document.activeElement === last || !container.contains(document.activeElement)) {
-        ev.preventDefault();
-        first.focus();
-      }
     }
   });
 
