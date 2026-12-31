@@ -411,8 +411,14 @@ def _solve_2x2(
 # ---------------------------------------------------------------------------
 
 
-def _cylinder_equation(surface: FaceSurface) -> tuple[Point, Point, float]:
-    """Return ``(axis_origin, unit_axis, radius)`` for a cylinder surface."""
+def _parse_axis_origin(
+    surface: FaceSurface,
+    *,
+    origin_keys: Sequence[str],
+    zero_axis_error: str,
+    missing_origin_error: str,
+) -> tuple[Point, Point]:
+    """Return ``(origin, unit_axis)`` for an axis-aligned quadric surface."""
     params = surface.params
     axis_value = params.get("axis")
     if axis_value is None:
@@ -424,27 +430,44 @@ def _cylinder_equation(surface: FaceSurface) -> tuple[Point, Point, float]:
     if axis is None:
         raise ExactSolidError(
             "unsupported-surface",
-            f"face surface {surface.entity!r} has a zero-length axis",
+            f"face surface {surface.entity!r} {zero_axis_error}",
         )
-    origin_value = (
-        params.get("origin")
-        or params.get("axis_point")
-        or params.get("point")
-    )
+    origin_value = None
+    for key in origin_keys:
+        candidate = params.get(key)
+        if candidate:
+            origin_value = candidate
+            break
     if origin_value is None:
         raise ExactSolidError(
             "unsupported-surface",
-            f"face surface {surface.entity!r} has no axis origin",
+            f"face surface {surface.entity!r} {missing_origin_error}",
         )
     origin = tuple(float(component) for component in origin_value)
-    radius_value = params.get("radius")
+    return origin, axis
+
+
+def _parse_axis_origin_radius(
+    surface: FaceSurface,
+    *,
+    allow_zero_radius: bool = False,
+) -> tuple[Point, Point, float]:
+    """Return ``(axis_origin, unit_axis, radius)`` for a cylinder or cone."""
+    origin, axis = _parse_axis_origin(
+        surface,
+        origin_keys=("origin", "axis_point", "point"),
+        zero_axis_error="has a zero-length axis",
+        missing_origin_error="has no axis origin",
+    )
+    radius_value = surface.params.get("radius")
     if radius_value is None:
         raise ExactSolidError(
             "unsupported-surface",
             f"face surface {surface.entity!r} has no radius",
         )
     radius = float(radius_value)
-    if not math.isfinite(radius) or radius <= 0.0:
+    invalid_radius = radius < 0.0 if allow_zero_radius else radius <= 0.0
+    if not math.isfinite(radius) or invalid_radius:
         raise ExactSolidError(
             "unsupported-surface",
             f"face surface {surface.entity!r} has radius {radius!r}",
@@ -452,47 +475,19 @@ def _cylinder_equation(surface: FaceSurface) -> tuple[Point, Point, float]:
     return origin, axis, radius
 
 
+def _cylinder_equation(surface: FaceSurface) -> tuple[Point, Point, float]:
+    """Return ``(axis_origin, unit_axis, radius)`` for a cylinder surface."""
+    return _parse_axis_origin_radius(surface, allow_zero_radius=False)
+
+
 def _cone_equation(
     surface: FaceSurface,
 ) -> tuple[Point, Point, float, float]:
     """Return ``(axis_origin, unit_axis, radius_at_origin, semi_angle)``."""
-    params = surface.params
-    axis_value = params.get("axis")
-    if axis_value is None:
-        raise ExactSolidError(
-            "unsupported-surface",
-            f"face surface {surface.entity!r} has no usable axis",
-        )
-    axis = _unit(tuple(float(component) for component in axis_value))
-    if axis is None:
-        raise ExactSolidError(
-            "unsupported-surface",
-            f"face surface {surface.entity!r} has a zero-length axis",
-        )
-    origin_value = (
-        params.get("origin")
-        or params.get("axis_point")
-        or params.get("point")
+    origin, axis, radius = _parse_axis_origin_radius(
+        surface, allow_zero_radius=True
     )
-    if origin_value is None:
-        raise ExactSolidError(
-            "unsupported-surface",
-            f"face surface {surface.entity!r} has no axis origin",
-        )
-    origin = tuple(float(component) for component in origin_value)
-    radius_value = params.get("radius")
-    if radius_value is None:
-        raise ExactSolidError(
-            "unsupported-surface",
-            f"face surface {surface.entity!r} has no radius",
-        )
-    radius = float(radius_value)
-    if not math.isfinite(radius) or radius < 0.0:
-        raise ExactSolidError(
-            "unsupported-surface",
-            f"face surface {surface.entity!r} has radius {radius!r}",
-        )
-    semi_value = params.get("semi_angle")
+    semi_value = surface.params.get("semi_angle")
     if semi_value is None:
         raise ExactSolidError(
             "unsupported-surface",
@@ -543,25 +538,13 @@ def _torus_equation(
     fitted patch cannot be represented by an ``ADVANCED_FACE`` without
     inventing a topology the mesh does not have.
     """
-    params = surface.params
-    axis_value = params.get("axis")
-    axis = (
-        _unit(tuple(float(component) for component in axis_value))
-        if axis_value is not None
-        else None
+    origin, axis = _parse_axis_origin(
+        surface,
+        origin_keys=("origin", "center"),
+        zero_axis_error="has no usable axis",
+        missing_origin_error="has no usable origin",
     )
-    if axis is None:
-        raise ExactSolidError(
-            "unsupported-surface",
-            f"face surface {surface.entity!r} has no usable axis",
-        )
-    origin_value = params.get("origin") or params.get("center")
-    if origin_value is None:
-        raise ExactSolidError(
-            "unsupported-surface",
-            f"face surface {surface.entity!r} has no usable origin",
-        )
-    origin = tuple(float(component) for component in origin_value)
+    params = surface.params
     major = float(params.get("major_radius", float("nan")))
     minor = float(params.get("minor_radius", float("nan")))
     if not math.isfinite(major) or not math.isfinite(minor):
@@ -6452,148 +6435,63 @@ def _refused(
     )
 
 
-def _validate_cylinder_fit(
+def _validate_surface_fit(
     points: Sequence[Point],
     face: ShellFaceGroup,
     surface: FaceSurface,
 ) -> None:
-    """Refuse a cylindrical surface that does not contain its triangles.
+    """Refuse a curved surface that does not contain its decoded vertices.
 
-    A decoded/fitted cylinder legitimately deviates from the mesh by
-    ``max_mm``; a surface carrying the wrong radius or axis (the
-    ``unsupported-surface`` negative case) deviates by millimetres.
+    Runs the entity-specific equation pre-check before measuring the worst
+    vertex residual against ``EDGE_REFIT_TOLERANCE_MM + 2 * max_mm``.
+    Cylinders measure radial distance inline from ``(origin, axis, radius)``
+    so vertices on the axis do not trip ``corner-refit-degenerate``, and
+    decoded B-splines use span-seeded projection when
+    ``BSPLINE_NEAREST_SPAN_SEEDS`` is enabled (N-476).
     """
-    origin, axis, radius = _cylinder_equation(surface)
-    tolerance = EDGE_REFIT_TOLERANCE_MM + 2.0 * max(0.0, surface.max_mm)
-    worst = 0.0
-    for triangle in face.triangles:
-        for vertex in triangle:
-            planar = _sub(points[vertex], origin)
-            radial = _norm(_sub(planar, _scale(axis, _dot(planar, axis))))
-            worst = max(worst, abs(radial - radius))
-    if worst > tolerance:
-        raise ExactSolidError(
-            "unsupported-surface",
-            f"face[{face.face_id}] CYLINDRICAL_SURFACE does not contain "
-            f"its decoded vertices (max residual {worst:.6g} mm, "
-            f"tolerance {tolerance:.6g} mm)",
-        )
+    entity = surface.entity
+    cylinder_eq: tuple[Point, Point, float] | None = None
+    if entity == "CYLINDRICAL_SURFACE":
+        cylinder_eq = _cylinder_equation(surface)
+    elif entity == "CONICAL_SURFACE":
+        _cone_equation(surface)
+    elif entity == "SPHERICAL_SURFACE":
+        _sphere_equation(surface)
+    elif entity == "TOROIDAL_SURFACE":
+        _torus_equation(surface)
 
-
-def _validate_cone_fit(
-    points: Sequence[Point],
-    face: ShellFaceGroup,
-    surface: FaceSurface,
-) -> None:
-    """Refuse a conical surface that does not contain its decoded vertices.
-
-    The tolerance is the same fit-aware envelope used for cylinders
-    (``EDGE_REFIT_TOLERANCE_MM + 2 * max_mm``); a wrong radius, axis or
-    semi-angle misses by millimetres.
-    """
-    _cone_equation(surface)
-    tolerance = EDGE_REFIT_TOLERANCE_MM + 2.0 * max(0.0, surface.max_mm)
-    worst = 0.0
-    for triangle in face.triangles:
-        for vertex in triangle:
-            value = _surface_distance(points[vertex], surface)
-            worst = max(worst, value)
-    if worst > tolerance:
-        raise ExactSolidError(
-            "unsupported-surface",
-            f"face[{face.face_id}] CONICAL_SURFACE does not contain "
-            f"its decoded vertices (max residual {worst:.6g} mm, "
-            f"tolerance {tolerance:.6g} mm)",
-        )
-
-
-def _validate_sphere_fit(
-    points: Sequence[Point],
-    face: ShellFaceGroup,
-    surface: FaceSurface,
-) -> None:
-    """Refuse a spherical surface that does not contain its vertices.
-
-    The tolerance is the fit-aware envelope used for the other quadrics
-    (``EDGE_REFIT_TOLERANCE_MM + 2 * max_mm``).
-    """
-    _sphere_equation(surface)
-    tolerance = EDGE_REFIT_TOLERANCE_MM + 2.0 * max(0.0, surface.max_mm)
-    worst = 0.0
-    for triangle in face.triangles:
-        for vertex in triangle:
-            value = _surface_distance(points[vertex], surface)
-            worst = max(worst, abs(value))
-    if worst > tolerance:
-        raise ExactSolidError(
-            "unsupported-surface",
-            f"face[{face.face_id}] SPHERICAL_SURFACE does not contain "
-            f"its decoded vertices (max residual {worst:.6g} mm, "
-            f"tolerance {tolerance:.6g} mm)",
-        )
-
-
-def _validate_torus_fit(
-    points: Sequence[Point],
-    face: ShellFaceGroup,
-    surface: FaceSurface,
-) -> None:
-    """Refuse a toroidal surface that does not contain its vertices.
-
-    ``_torus_equation`` first rejects horn/spindle tori by name; the
-    distance check then uses the same fit-aware envelope as the other
-    quadrics.
-    """
-    _torus_equation(surface)
-    tolerance = EDGE_REFIT_TOLERANCE_MM + 2.0 * max(0.0, surface.max_mm)
-    worst = 0.0
-    for triangle in face.triangles:
-        for vertex in triangle:
-            value = _surface_distance(points[vertex], surface)
-            worst = max(worst, abs(value))
-    if worst > tolerance:
-        raise ExactSolidError(
-            "unsupported-surface",
-            f"face[{face.face_id}] TOROIDAL_SURFACE does not contain "
-            f"its decoded vertices (max residual {worst:.6g} mm, "
-            f"tolerance {tolerance:.6g} mm)",
-        )
-
-
-def _validate_curved_fit(
-    points: Sequence[Point],
-    face: ShellFaceGroup,
-    surface: FaceSurface,
-) -> None:
-    """Refuse a fitted revolution/B-spline that misses its own vertices.
-
-    A decoded B-spline (no fitted frame) is measured with the span-seeded
-    projection when ``BSPLINE_NEAREST_SPAN_SEEDS`` is on (N-476): the
-    check asks whether each vertex lies on the patch, so a projection
-    that lands on the far side of a long tube must not answer it.
-    """
     tolerance = EDGE_REFIT_TOLERANCE_MM + 2.0 * max(0.0, surface.max_mm)
     span_seeded = (
         BSPLINE_NEAREST_SPAN_SEEDS
-        and surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS"
+        and entity == "B_SPLINE_SURFACE_WITH_KNOTS"
     )
     worst = 0.0
     # Triangles share their vertices: measure each one once, in mesh order.
     for vertex in dict.fromkeys(v for triangle in face.triangles for v in triangle):
-        if span_seeded:
-            distance, _gradient = _bspline_signed_distance_gradient(
-                surface.params, points[vertex], span_seeds=True
+        point = points[vertex]
+        if cylinder_eq is not None:
+            origin, axis, radius = cylinder_eq
+            planar = _sub(point, origin)
+            radial = _norm(_sub(planar, _scale(axis, _dot(planar, axis))))
+            distance = abs(radial - radius)
+        elif span_seeded:
+            signed_distance, _gradient = _bspline_signed_distance_gradient(
+                surface.params, point, span_seeds=True
             )
+            distance = abs(signed_distance)
         else:
-            distance = _surface_distance(points[vertex], surface)
-        worst = max(worst, abs(distance))
+            distance = _surface_distance(point, surface)
+        worst = max(worst, distance)
     if worst > tolerance:
         raise ExactSolidError(
             "unsupported-surface",
-            f"face[{face.face_id}] {surface.entity} does not contain "
+            f"face[{face.face_id}] {entity} does not contain "
             f"its decoded vertices (max residual {worst:.6g} mm, "
             f"tolerance {tolerance:.6g} mm)",
         )
+
+
+_validate_curved_fit = _validate_surface_fit
 
 
 def _profile_curvature(profile: Mapping[str, Any]) -> float:
@@ -7223,22 +7121,22 @@ def _render_data(
                 if surface is None:
                     continue
                 if surface.entity == "CYLINDRICAL_SURFACE":
-                    _validate_cylinder_fit(points, face, surface)
+                    _validate_surface_fit(points, face, surface)
                 elif surface.entity == "CONICAL_SURFACE":
                     has_cone = True
-                    _validate_cone_fit(points, face, surface)
+                    _validate_surface_fit(points, face, surface)
                 elif surface.entity == "SPHERICAL_SURFACE":
                     has_sphere = True
-                    _validate_sphere_fit(points, face, surface)
+                    _validate_surface_fit(points, face, surface)
                 elif surface.entity == "TOROIDAL_SURFACE":
                     has_torus = True
-                    _validate_torus_fit(points, face, surface)
+                    _validate_surface_fit(points, face, surface)
                 elif surface.entity == "SURFACE_OF_REVOLUTION":
                     has_revolution = True
-                    _validate_curved_fit(points, face, surface)
+                    _validate_surface_fit(points, face, surface)
                 elif surface.entity == "B_SPLINE_SURFACE_WITH_KNOTS":
                     has_bspline = True
-                    _validate_curved_fit(points, face, surface)
+                    _validate_surface_fit(points, face, surface)
     chord_tol = _chord_volume_tolerance(solids, points, surface_map)
     has_curved = chord_tol > 1e-6
     writer = _Writer()
