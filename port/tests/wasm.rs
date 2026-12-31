@@ -1019,3 +1019,29 @@ fn source_digest_matches_compile_time_constant() {
     );
     assert_eq!(digest, port::PORT_SOURCE_DIGEST);
 }
+
+#[wasm_bindgen_test]
+fn truncated_block_name_header_returns_classified_error() {
+    let mut trunc72 = Vec::new();
+    trunc72.extend_from_slice(b"V5_CFV2\x00");
+    trunc72.extend_from_slice(&[0u8; 24]);
+    trunc72.extend_from_slice(b"CATStoragePropertyCATUnicodeString\xa0\x02\x00\x00\x00\x00");
+    assert_eq!(trunc72.len(), 72);
+
+    let mut trunc73 = trunc72.clone();
+    trunc73.push(0x34);
+    assert_eq!(trunc73.len(), 73);
+
+    for payload in [&trunc72, &trunc73] {
+        let export_err = decode_export(payload).unwrap_err();
+        assert_eq!(error_class(&export_err), "missing-geometry-store");
+        assert!(!error_detail(&export_err).is_empty());
+
+        let part = decode_part(payload);
+        let part_export = Reflect::get(&part, &JsValue::from_str("export")).unwrap();
+        let part_export_err = Reflect::get(&part, &JsValue::from_str("exportError")).unwrap();
+        assert!(part_export.is_null());
+        assert_eq!(error_class(&part_export_err), "missing-geometry-store");
+        assert!(!error_detail(&part_export_err).is_empty());
+    }
+}
