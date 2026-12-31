@@ -10,6 +10,7 @@ nesting analysis.
 from __future__ import annotations
 
 import math
+from operator import itemgetter
 
 
 def _normalize_zero(v: float) -> float:
@@ -383,68 +384,161 @@ def _tri_verts(
     return (vertices[ia], vertices[ib], vertices[ic])
 
 
+_BVH_LEAF_SIZE = 4
+_BVH_SORT_KEYS = (itemgetter(3, 0), itemgetter(4, 0), itemgetter(5, 0))
+
+# TriEntry: (tri_idx, min_xyz, max_xyz, cx, cy, cz)
+_TriEntry = tuple[int, list[float], list[float], float, float, float]
+# BvhNode: (min_xyz, max_xyz, first, second, count)
+# count > 0 -> leaf covering tris[first : first + count]
+# count == 0 -> internal node with children nodes[first] and nodes[second]
+_BvhNode = tuple[list[float], list[float], int, int, int]
+
+
+def _build_component_bvh(
+    tri_indices: list[int],
+    vertices: list[tuple[float, float, float]],
+    triangles: list[tuple[int, int, int]],
+) -> tuple[list[_BvhNode], list[_TriEntry]]:
+    n = len(tri_indices)
+    if n == 0:
+        return [], []
+
+    tris: list[_TriEntry] = []
+    for tri_idx in tri_indices:
+        tmin, tmax = _tri_aabb(tri_idx, vertices, triangles)
+        cx = tmin[0] + 0.5 * (tmax[0] - tmin[0])
+        cy = tmin[1] + 0.5 * (tmax[1] - tmin[1])
+        cz = tmin[2] + 0.5 * (tmax[2] - tmin[2])
+        tris.append((tri_idx, tmin, tmax, cx, cy, cz))
+
+    placeholder: _BvhNode = ([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 0, 0, 0)
+    nodes: list[_BvhNode] = [placeholder]
+    stack: list[tuple[int, int, int]] = [(0, 0, n)]
+
+    while stack:
+        node_idx, start, end = stack.pop()
+        nmin0 = nmin1 = nmin2 = math.inf
+        nmax0 = nmax1 = nmax2 = -math.inf
+        cmin0 = cmin1 = cmin2 = math.inf
+        cmax0 = cmax1 = cmax2 = -math.inf
+
+        for idx in range(start, end):
+            _, tmin, tmax, cx, cy, cz = tris[idx]
+            if tmin[0] < nmin0:
+                nmin0 = tmin[0]
+            if tmin[1] < nmin1:
+                nmin1 = tmin[1]
+            if tmin[2] < nmin2:
+                nmin2 = tmin[2]
+            if tmax[0] > nmax0:
+                nmax0 = tmax[0]
+            if tmax[1] > nmax1:
+                nmax1 = tmax[1]
+            if tmax[2] > nmax2:
+                nmax2 = tmax[2]
+            if cx < cmin0:
+                cmin0 = cx
+            if cy < cmin1:
+                cmin1 = cy
+            if cz < cmin2:
+                cmin2 = cz
+            if cx > cmax0:
+                cmax0 = cx
+            if cy > cmax1:
+                cmax1 = cy
+            if cz > cmax2:
+                cmax2 = cz
+
+        nmin = [nmin0, nmin1, nmin2]
+        nmax = [nmax0, nmax1, nmax2]
+        length = end - start
+        if length <= _BVH_LEAF_SIZE:
+            nodes[node_idx] = (nmin, nmax, start, 0, length)
+            continue
+
+        cext0 = cmax0 - cmin0
+        cext1 = cmax1 - cmin1
+        cext2 = cmax2 - cmin2
+        if cext0 >= cext1 and cext0 >= cext2:
+            axis = 0
+        elif cext1 >= cext0 and cext1 >= cext2:
+            axis = 1
+        else:
+            axis = 2
+
+        sub = tris[start:end]
+        sub.sort(key=_BVH_SORT_KEYS[axis])
+        tris[start:end] = sub
+        mid = start + length // 2
+
+        left_idx = len(nodes)
+        nodes.append(placeholder)
+        right_idx = len(nodes)
+        nodes.append(placeholder)
+        nodes[node_idx] = (nmin, nmax, left_idx, right_idx, 0)
+
+        stack.append((right_idx, mid, end))
+        stack.append((left_idx, start, mid))
+
+    return nodes, tris
+
+
 def _components_intersect(
-    comp_a: dict,
-    comp_b: dict,
+    bvh_a: tuple[list[_BvhNode], list[_TriEntry]],
+    bvh_b: tuple[list[_BvhNode], list[_TriEntry]],
     vertices: list[tuple[float, float, float]],
     triangles: list[tuple[int, int, int]],
 ) -> bool:
-    events: list[tuple[int, bool, list[float], list[float]]] = []
-    count_a = 0
-    count_b = 0
-
-    for tri_idx in comp_a["tri_indices"]:
-        tmin, tmax = _tri_aabb(tri_idx, vertices, triangles)
-        if _aabbs_overlap(tmin, tmax, comp_b["min"], comp_b["max"]):
-            events.append((tri_idx, False, tmin, tmax))
-            count_a += 1
-    if count_a == 0:
+    nodes_a, tris_a = bvh_a
+    nodes_b, tris_b = bvh_b
+    if not nodes_a or not nodes_b:
+        return False
+    if not _aabbs_overlap(nodes_a[0][0], nodes_a[0][1], nodes_b[0][0], nodes_b[0][1]):
         return False
 
-    for tri_idx in comp_b["tri_indices"]:
-        tmin, tmax = _tri_aabb(tri_idx, vertices, triangles)
-        if _aabbs_overlap(tmin, tmax, comp_a["min"], comp_a["max"]):
-            events.append((tri_idx, True, tmin, tmax))
-            count_b += 1
-    if count_b == 0:
-        return False
+    stack: list[tuple[int, int]] = [(0, 0)]
+    while stack:
+        ia, ib = stack.pop()
+        na_min, na_max, na_first, na_second, na_count = nodes_a[ia]
+        nb_min, nb_max, nb_first, nb_second, nb_count = nodes_b[ib]
 
-    ov_ext = [
-        max(0.0, min(comp_a["max"][d], comp_b["max"][d]) - max(comp_a["min"][d], comp_b["min"][d]))
-        for d in range(3)
-    ]
-    if ov_ext[0] >= ov_ext[1] and ov_ext[0] >= ov_ext[2]:
-        axis = 0
-    elif ov_ext[1] >= ov_ext[0] and ov_ext[1] >= ov_ext[2]:
-        axis = 1
-    else:
-        axis = 2
+        if na_count > 0 and nb_count > 0:
+            for a_i in range(na_first, na_first + na_count):
+                ta_idx, ta_min, ta_max, _, _, _ = tris_a[a_i]
+                va = None
+                for b_i in range(nb_first, nb_first + nb_count):
+                    tb_idx, tb_min, tb_max, _, _, _ = tris_b[b_i]
+                    if _aabbs_overlap(ta_min, ta_max, tb_min, tb_max):
+                        if va is None:
+                            va = _tri_verts(ta_idx, vertices, triangles)
+                        if _triangles_intersect_3d(va, _tri_verts(tb_idx, vertices, triangles)):
+                            return True
+            continue
 
-    events.sort(key=lambda ev: (ev[2][axis], ev[1], ev[0]))
-
-    active_a: list[tuple[int, bool, list[float], list[float]]] = []
-    active_b: list[tuple[int, bool, list[float], list[float]]] = []
-
-    for ev in events:
-        tri_idx, is_b, tmin, tmax = ev
-        if not is_b:
-            active_b = [b for b in active_b if b[3][axis] >= tmin[axis]]
-            va = _tri_verts(tri_idx, vertices, triangles)
-            for b_idx, _, b_min, b_max in active_b:
-                if _aabbs_overlap(tmin, tmax, b_min, b_max) and _triangles_intersect_3d(
-                    va, _tri_verts(b_idx, vertices, triangles)
-                ):
-                    return True
-            active_a.append(ev)
+        if na_count > 0:
+            descend_a = False
+        elif nb_count > 0:
+            descend_a = True
         else:
-            active_a = [a for a in active_a if a[3][axis] >= tmin[axis]]
-            vb = _tri_verts(tri_idx, vertices, triangles)
-            for a_idx, _, a_min, a_max in active_a:
-                if _aabbs_overlap(a_min, a_max, tmin, tmax) and _triangles_intersect_3d(
-                    _tri_verts(a_idx, vertices, triangles), vb
-                ):
-                    return True
-            active_b.append(ev)
+            span_a = (na_max[0] - na_min[0]) + (na_max[1] - na_min[1]) + (na_max[2] - na_min[2])
+            span_b = (nb_max[0] - nb_min[0]) + (nb_max[1] - nb_min[1]) + (nb_max[2] - nb_min[2])
+            descend_a = span_a >= span_b
+
+        if descend_a:
+            ra_min, ra_max, _, _, _ = nodes_a[na_second]
+            if _aabbs_overlap(ra_min, ra_max, nb_min, nb_max):
+                stack.append((na_second, ib))
+            la_min, la_max, _, _, _ = nodes_a[na_first]
+            if _aabbs_overlap(la_min, la_max, nb_min, nb_max):
+                stack.append((na_first, ib))
+        else:
+            rb_min, rb_max, _, _, _ = nodes_b[nb_second]
+            if _aabbs_overlap(na_min, na_max, rb_min, rb_max):
+                stack.append((ia, nb_second))
+            lb_min, lb_max, _, _, _ = nodes_b[nb_first]
+            if _aabbs_overlap(na_min, na_max, lb_min, lb_max):
+                stack.append((ia, nb_first))
 
     return False
 
@@ -690,6 +784,7 @@ def compute_mass_properties_from_flags(
         }
 
     k = len(comp_data)
+    bvhs: list[tuple[list[_BvhNode], list[_TriEntry]] | None] = [None] * k
     for i in range(k):
         for j in range(i + 1, k):
             if _aabbs_overlap(
@@ -697,8 +792,17 @@ def compute_mass_properties_from_flags(
                 comp_data[i]["max"],
                 comp_data[j]["min"],
                 comp_data[j]["max"],
-            ) and _components_intersect(comp_data[i], comp_data[j], vertices, triangles):
-                return _invalid_mass_properties(surface_area, "ambiguous-shells")
+            ):
+                bvh_i = bvhs[i]
+                if bvh_i is None:
+                    bvh_i = _build_component_bvh(comp_data[i]["tri_indices"], vertices, triangles)
+                    bvhs[i] = bvh_i
+                bvh_j = bvhs[j]
+                if bvh_j is None:
+                    bvh_j = _build_component_bvh(comp_data[j]["tri_indices"], vertices, triangles)
+                    bvhs[j] = bvh_j
+                if _components_intersect(bvh_i, bvh_j, vertices, triangles):
+                    return _invalid_mass_properties(surface_area, "ambiguous-shells")
 
     contains = [[False] * k for _ in range(k)]
     for i in range(k):

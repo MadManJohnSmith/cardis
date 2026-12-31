@@ -195,3 +195,119 @@ def test_open_shell_and_empty_mesh() -> None:
     assert props_empty["volume_valid"] is False
     assert props_empty["volume_invalid_reason"] == "empty-mesh"
     assert props_empty["surface_area"] == 0.0
+
+
+def _cylinder_mesh(r: float, z0: float, z1: float, segs: int) -> Mesh:
+    vertices: list[tuple[float, float, float]] = [(0.0, 0.0, z0), (0.0, 0.0, z1)]
+    for i in range(segs):
+        ang = 2.0 * math.pi * i / segs
+        vertices.append((r * math.cos(ang), r * math.sin(ang), z0))
+    for i in range(segs):
+        ang = 2.0 * math.pi * i / segs
+        vertices.append((r * math.cos(ang), r * math.sin(ang), z1))
+    triangles: list[tuple[int, int, int]] = []
+    bot_off = 2
+    top_off = 2 + segs
+    for i in range(segs):
+        ni = (i + 1) % segs
+        b0, b1 = bot_off + i, bot_off + ni
+        t0, t1 = top_off + i, top_off + ni
+        triangles.append((0, b1, b0))
+        triangles.append((1, t0, t1))
+        triangles.append((b0, b1, t1))
+        triangles.append((b0, t1, t0))
+    return vertices, triangles
+
+
+def _uv_sphere_mesh(r: float, rings: int, sectors: int) -> Mesh:
+    vertices: list[tuple[float, float, float]] = [(0.0, 0.0, r)]
+    for ring in range(1, rings):
+        phi = math.pi * ring / rings
+        z = r * math.cos(phi)
+        xy = r * math.sin(phi)
+        for sec in range(sectors):
+            theta = 2.0 * math.pi * sec / sectors
+            vertices.append((xy * math.cos(theta), xy * math.sin(theta), z))
+    south_pole = len(vertices)
+    vertices.append((0.0, 0.0, -r))
+
+    triangles: list[tuple[int, int, int]] = []
+    for sec in range(sectors):
+        nsec = (sec + 1) % sectors
+        triangles.append((0, 1 + sec, 1 + nsec))
+    for ring in range(rings - 2):
+        row0 = 1 + ring * sectors
+        row1 = 1 + (ring + 1) * sectors
+        for sec in range(sectors):
+            nsec = (sec + 1) % sectors
+            a, b = row0 + sec, row0 + nsec
+            c, d = row1 + sec, row1 + nsec
+            triangles.append((a, c, d))
+            triangles.append((a, d, b))
+    last_row = 1 + (rings - 2) * sectors
+    for sec in range(sectors):
+        nsec = (sec + 1) % sectors
+        triangles.append((south_pole, last_row + nsec, last_row + sec))
+    return vertices, triangles
+
+
+def test_valid_hollow_cylinder_exact_volume() -> None:
+    segs = 128
+    outer = _cylinder_mesh(10.0, 0.0, 50.0, segs)
+    inner = _cylinder_mesh(8.0, 2.0, 48.0, segs)
+    v, t = _combine([outer, inner])
+
+    props = _compute(v, t)
+    assert props["volume_valid"] is True
+    assert props["volume_invalid_reason"] is None
+    poly_factor = 0.5 * segs * math.sin(2.0 * math.pi / segs)
+    expected_vol = poly_factor * (10.0**2 * 50.0 - 8.0**2 * 46.0)
+    assert math.isclose(props["volume"], expected_vol, abs_tol=1e-6)
+    cx, cy, cz = props["centroid"]
+    assert abs(cx) < 1e-9
+    assert abs(cy) < 1e-9
+    assert math.isclose(cz, 25.0, abs_tol=1e-9)
+
+
+def test_valid_concentric_spheres_exact_volume() -> None:
+    outer = _uv_sphere_mesh(10.0, 16, 32)
+    inner = _uv_sphere_mesh(6.0, 16, 32)
+    outer_vol = _compute(*outer)["volume"]
+    inner_vol = _compute(*inner)["volume"]
+    v, t = _combine([outer, inner])
+
+    props = _compute(v, t)
+    assert props["volume_valid"] is True
+    assert props["volume_invalid_reason"] is None
+    assert math.isclose(props["volume"], outer_vol - inner_vol, abs_tol=1e-9)
+    assert all(abs(c) < 1e-9 for c in props["centroid"])
+
+
+def test_touching_inner_shell_marks_invalid() -> None:
+    outer = _box_mesh(0.0, 0.0, 0.0, 10.0, 10.0, 10.0)
+    touching_inner = _box_mesh(0.0, 2.0, 2.0, 4.0, 6.0, 6.0)
+    v, t = _combine([outer, touching_inner])
+
+    props = _compute(v, t)
+    assert props["volume_valid"] is False
+    assert props["volume"] is None
+    assert props["centroid"] is None
+    assert props["volume_invalid_reason"] == "ambiguous-shells"
+
+
+def test_multi_shell_valid_nested_and_crossing_assembly() -> None:
+    outer = _box_mesh(0.0, 0.0, 0.0, 20.0, 10.0, 10.0)
+    cav1 = _box_mesh(2.0, 2.0, 2.0, 6.0, 6.0, 6.0)
+    cav2 = _box_mesh(12.0, 2.0, 2.0, 16.0, 6.0, 6.0)
+    v_ok, t_ok = _combine([outer, cav1, cav2])
+    props_ok = _compute(v_ok, t_ok)
+    assert props_ok["volume_valid"] is True
+    assert math.isclose(props_ok["volume"], 1872.0, abs_tol=1e-9)
+
+    cav3 = _box_mesh(4.0, 4.0, 4.0, 8.0, 8.0, 8.0)
+    v_bad, t_bad = _combine([outer, cav1, cav3])
+    props_bad = _compute(v_bad, t_bad)
+    assert props_bad["volume_valid"] is False
+    assert props_bad["volume"] is None
+    assert props_bad["centroid"] is None
+    assert props_bad["volume_invalid_reason"] == "ambiguous-shells"
