@@ -43,3 +43,38 @@ test("viewer.css enforces 24px minimum target sizes on stacked controls and slid
   );
   assert.match(css, /\.display-angle-slider\s*\{[^}]*min-height:\s*24px;/s);
 });
+
+test("viewer.css enables narrow-viewport reflow and 24px control heights on section rows", () => {
+  const css = read("site/viewer/viewer.css");
+  assert.match(css, /\.section-show-planes\s*\{[^}]*min-height:\s*24px;/s);
+  assert.match(css, /\.section-reset-btn\s*\{[^}]*min-height:\s*24px;/s);
+  assert.match(css, /\.section-flip-btn\s*\{[^}]*min-height:\s*24px;/s);
+  assert.match(css, /\.section-slider\s*\{[^}]*min-height:\s*24px;/s);
+  assert.match(css, /\.section-offset\s*\{[^}]*min-height:\s*24px;/s);
+  assert.match(
+    css,
+    /@media\s*\(max-width:\s*720px\)\s*\{[^}]*\.section-panel-head\s*\{\s*flex-wrap:\s*wrap;\s*\}[\s\S]*?\.section-row\s*\{[^}]*flex-wrap:\s*wrap;[^}]*gap:\s*8px\s+10px;[^}]*\}[\s\S]*?\.section-slider\s*\{[^}]*flex:\s*1\s+1\s+\d+px;[^}]*\}/,
+  );
+});
+
+test("viewer HTML files expose #section-panel as a labeled section landmark with an h2 title", () => {
+  for (const rel of ["site/viewer/viewer.html", "site/es/viewer.html"]) {
+    const html = read(rel);
+    assert.match(
+      html,
+      /<section\s+id="section-panel"\s+class="section-panel"\s+aria-labelledby="section-panel-title"\s+hidden>/,
+      `${rel} should render #section-panel as a labeled <section> landmark`,
+    );
+    assert.match(
+      html,
+      /<h2\s+id="section-panel-title"\s+class="section-panel-title">[^<]+<\/h2>/,
+      `${rel} should render #section-panel-title as an <h2> heading`,
+    );
+    assert.doesNotMatch(
+      html,
+      /<h3[^>]*class="section-panel-title"/,
+      `${rel} should not skip heading levels with an <h3> section panel title`,
+    );
+  }
+});
+

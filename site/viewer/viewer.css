@@ -1486,6 +1486,7 @@ button.feature-row { min-width: 24px; min-height: 24px; }
 .panel .section-panel-title,
 .section-panel-title {
   font: 600 14px var(--sans);
+  letter-spacing: normal;
   color: var(--ink);
   margin: 0;
 }
@@ -1624,7 +1625,17 @@ button.feature-row { min-width: 24px; min-height: 24px; }
 .stage:fullscreen .scene { height: calc(100vh - 220px); }
 @media (max-width: 720px) {
   .section-panel-head { flex-wrap: wrap; }
-  .section-offset { width: 64px; }
+  .section-panel-actions { flex-wrap: wrap; }
+  .section-rows { gap: 12px; }
+  .section-row {
+    flex-wrap: wrap;
+    gap: 8px 10px;
+  }
+  .section-slider { flex: 1 1 140px; }
+  .section-offset {
+    width: 64px;
+    max-width: 100%;
+  }
 }
 
 /* Measure tool */

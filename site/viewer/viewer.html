@@ -188,9 +188,9 @@
           <span id="share-msg" class="measure-readout" aria-live="polite" hidden></span>
           <span id="scene-hint" class="dim hint">drag or arrow keys to orbit · right/middle/Shift-drag to pan · wheel, pinch, or +/- to zoom (Shift for finer steps)</span>
       </div>
-      <div id="section-panel" class="section-panel" hidden>
+      <section id="section-panel" class="section-panel" aria-labelledby="section-panel-title" hidden>
         <div class="section-panel-head">
-          <h3 class="section-panel-title">Section planes</h3>
+          <h2 id="section-panel-title" class="section-panel-title">Section planes</h2>
           <div class="section-panel-actions">
             <label class="section-show-planes">
               <input type="checkbox" id="section-show-planes" checked>
@@ -222,7 +222,7 @@
             <input type="number" id="section-offset-z" class="section-offset" step="any" value="0.0" aria-label="Z section plane numeric offset" disabled>
           </div>
         </div>
-      </div>
+      </section>
       <div id="measure-list-box" class="measure-list-box" hidden>
         <ul id="measure-list" class="measure-list" aria-label="Saved measurements"></ul>
         <div class="measure-list-foot">
