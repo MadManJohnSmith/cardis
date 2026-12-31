@@ -748,6 +748,11 @@ export class AssemblyScene {
     /** @type {Map<string, THREE.Group>} instanceName -> instanceNode */
     this.instances = new Map();
 
+    /** @type {THREE.Mesh[]} Cached list of visible pickable instance meshes */
+    this._pickableMeshes = [];
+    /** @type {boolean} Dirty flag for cached pickable meshes */
+    this._pickableMeshesDirty = true;
+
     /** @type {number} Current exploded scale lambda */
     this.explodedScale = 0.0;
 
@@ -961,9 +966,10 @@ export class AssemblyScene {
     instanceGroup.matrixWorldNeedsUpdate = true;
 
     // Attach mesh referencing shared BufferGeometry if resolved
+    let mesh = null;
     if (geomEntry && geomEntry.geometry) {
       const mat = options.material || geomEntry.material || this.defaultMaterial;
-      const mesh = new THREE.Mesh(geomEntry.geometry, mat);
+      mesh = new THREE.Mesh(geomEntry.geometry, mat);
       mesh.name = `${instanceName}__mesh`;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -1014,11 +1020,13 @@ export class AssemblyScene {
       baseQuaternion: baseQuat.clone(),
       baseScale: baseScale.clone(),
       isPlacedSpatial,
+      mesh,
     };
 
     // 5. Add to AssemblyRoot and registry
     this.root.add(instanceGroup);
     this.instances.set(instanceName, instanceGroup);
+    this._pickableMeshesDirty = true;
 
     // Refresh bounds and centroid (skipped during bulk loadAssembly, which recomputes once)
     if (!options._skipBoundsRecompute) {
@@ -1555,6 +1563,7 @@ export class AssemblyScene {
     const inst = this.getInstance(instanceId);
     if (!inst) return false;
     inst.visible = !!visible;
+    this._pickableMeshesDirty = true;
     return true;
   }
 
@@ -1579,6 +1588,7 @@ export class AssemblyScene {
     const inst = this.getInstance(instanceId);
     if (!inst) return false;
     inst.visible = !inst.visible;
+    this._pickableMeshesDirty = true;
     return inst.visible;
   }
 
@@ -1606,6 +1616,7 @@ export class AssemblyScene {
     for (const inst of this.instances.values()) {
       inst.visible = (inst.name === instanceId);
     }
+    this._pickableMeshesDirty = true;
     return instanceId;
   }
 
@@ -1620,6 +1631,7 @@ export class AssemblyScene {
       const isSpatial = inst.userData && inst.userData.isPlacedSpatial;
       inst.visible = !!isSpatial;
     }
+    this._pickableMeshesDirty = true;
     return null;
   }
 
@@ -1640,6 +1652,32 @@ export class AssemblyScene {
         inst.visible = false;
       }
     }
+    this._pickableMeshesDirty = true;
+  }
+
+  /**
+   * Returns a cached array of visible pickable THREE.Mesh nodes for non-recursive
+   * raycasting (excluding __edges LineSegments, __curves overlays, and hidden instances).
+   *
+   * @returns {THREE.Mesh[]}
+   */
+  getPickableMeshes() {
+    if (!this.root || this.root.visible === false) {
+      return [];
+    }
+    if (this._pickableMeshesDirty) {
+      const meshes = [];
+      for (const inst of this.instances.values()) {
+        if (!inst.visible) continue;
+        const mesh = inst.userData && inst.userData.mesh;
+        if (mesh && mesh.isMesh && mesh.visible !== false) {
+          meshes.push(mesh);
+        }
+      }
+      this._pickableMeshes = meshes;
+      this._pickableMeshesDirty = false;
+    }
+    return this._pickableMeshes;
   }
 
   /**
@@ -1950,6 +1988,8 @@ export class AssemblyScene {
       this.root.remove(inst);
     }
     this.instances.clear();
+    this._pickableMeshes = [];
+    this._pickableMeshesDirty = true;
     this.explodedScale = 0.0;
     this.isolatedInstanceId = null;
     this.catiaBoundingBox.makeEmpty();
