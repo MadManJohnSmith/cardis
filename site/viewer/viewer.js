@@ -709,8 +709,11 @@ function renderMassProperties(summary) {
   };
 }
 
+let restoreCanvasFocusAfterLoader = false;
+
 function showSceneLoader(completed, total, title) {
   if (!els.sceneLoader) return;
+  const wasHidden = els.sceneLoader.hidden;
   const safeTotal = Math.max(Number(total) || 0, 0);
   const safeDone = Math.max(0, Math.min(Number(completed) || 0, safeTotal || 0));
   const pct = safeTotal > 0 ? Math.floor((safeDone / safeTotal) * 100) : 0;
@@ -724,12 +727,31 @@ function showSceneLoader(completed, total, title) {
       : `${safeDone} / ${safeTotal} parts`;
   }
   if (els.sceneLoaderPct) els.sceneLoaderPct.textContent = `${pct}%`;
+  if (els.canvas) {
+    if (wasHidden) {
+      restoreCanvasFocusAfterLoader = document.activeElement === els.canvas;
+      if (restoreCanvasFocusAfterLoader) {
+        els.canvas.blur();
+      }
+    }
+    els.canvas.inert = true;
+    els.canvas.setAttribute("tabindex", "-1");
+  }
   els.sceneLoader.hidden = false;
 }
 
 function hideSceneLoader() {
   if (!els.sceneLoader) return;
   els.sceneLoader.hidden = true;
+  const shouldRestoreFocus = restoreCanvasFocusAfterLoader;
+  restoreCanvasFocusAfterLoader = false;
+  if (els.canvas) {
+    els.canvas.inert = false;
+    els.canvas.setAttribute("tabindex", "0");
+    if (shouldRestoreFocus && !els.canvas.hidden && document.activeElement === document.body) {
+      els.canvas.focus();
+    }
+  }
 }
 
 function setModelControlsEnabled(enabled) {
