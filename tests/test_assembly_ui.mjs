@@ -2041,6 +2041,120 @@ test("Flat preview manifest and all-origin-identity assemblies hide explode tool
   assert.equal(toolbarContainer.hidden, false, "Explode toolbar must unhide for placed assemblies");
 });
 
+test("toggleGhostOthers accepts explicit target instanceId without calling onSelectInstance, and hasHiddenInstances tracks spatial visibility", () => {
+  const doc = createMinimalDocument();
+  const treeContainer = doc.createElement("div");
+  const actionsContainer = doc.createElement("div");
+  const scene = new AssemblyScene(null, { applyRootBasis: false });
+  const geom = buildBufferGeometry([0, 0, 0, 2, 0, 0, 0, 2, 0], [0, 1, 2]);
+  scene.registerGeometry("Bracket", geom);
+  scene.registerGeometry("Housing", geom);
+  scene.registerGeometry("Bolt", geom);
+
+  const product = {
+    schema_version: 1,
+    product_name: "Submarine_Hull.CATProduct",
+    detected_version: "V5R21",
+    instances: [
+      {
+        instance_name: "Bracket_Main.1",
+        part_number: "Bracket",
+        pairing_rule: PAIRING_RULE_TRIPLE,
+        placement_status: STATUS_PLACED,
+        transform: [10, 20, 30, 1, 0, 0, 0],
+      },
+      {
+        instance_name: "Housing_Top.1",
+        part_number: "Housing",
+        pairing_rule: PAIRING_RULE_TRIPLE,
+        placement_status: STATUS_PLACED,
+        transform: [0, 50, 0, 1, 0, 0, 0],
+      },
+      {
+        instance_name: "Bolt_M8.1",
+        part_number: "Bolt",
+        pairing_rule: PAIRING_RULE_DESC_BLOCK,
+        placement_status: STATUS_IDENTITY,
+        transform: null,
+      },
+      {
+        instance_name: "Gasket_Seal.1",
+        part_number: "Gasket",
+        pairing_rule: PAIRING_RULE_BARE_PAIR,
+        placement_status: STATUS_UNRESOLVED,
+        transform: null,
+      },
+      {
+        instance_name: "Sensor_Mount.1",
+        part_number: "Bracket",
+        pairing_rule: PAIRING_RULE_TRIPLE,
+        placement_status: STATUS_UNDECODABLE,
+        transform: null,
+      },
+    ],
+  };
+
+  for (const rec of product.instances) {
+    scene.addInstance(rec);
+  }
+
+  let selectCalls = 0;
+  const ui = new AssemblyUI({
+    document: doc,
+    treeContainer,
+    actionsContainer,
+    scene,
+    onSelectInstance: () => { selectCalls += 1; },
+  });
+  ui.setAssembly(product, null);
+
+  // hasHiddenInstances() is false initially even though unresolved/undecodable parts exist
+  assert.equal(ui.hasHiddenInstances(), false, "no spatial instances hidden initially");
+
+  // Hiding a placed instance flips hasHiddenInstances() to true
+  ui.toggleInstanceVisibility("Housing_Top.1");
+  assert.equal(ui.hasHiddenInstances(), true, "hiding a placed instance marks hasHiddenInstances true");
+
+  // showAll() restores visibility and flips hasHiddenInstances() back to false
+  ui.showAll();
+  assert.equal(ui.hasHiddenInstances(), false, "showAll clears hasHiddenInstances");
+
+  // Isolating a placed instance hides other spatial instances
+  ui.isolateInstance("Bracket_Main.1");
+  assert.equal(ui.hasHiddenInstances(), true, "isolating a part marks other spatial instances hidden");
+  ui.isolateInstance("Bracket_Main.1");
+  assert.equal(ui.hasHiddenInstances(), false, "removing isolation restores all spatial instances");
+
+  // toggleGhostOthers with explicit target works with no prior selection and does not call onSelectInstance
+  assert.equal(ui.selectedInstanceId, null);
+  const ghostBtn = actionsContainer.querySelector("#assembly-ghost-others");
+  assert.equal(ui.toggleGhostOthers(undefined, "Bracket_Main.1"), true);
+  assert.equal(selectCalls, 0, "explicit-target toggleGhostOthers must not call onSelectInstance");
+  assert.equal(ui.selectedInstanceId, null, "explicit-target toggleGhostOthers must not mutate selection");
+  assert.equal(ui.ghostOthersActive, true);
+  assert.equal(ui.ghostTargetId, "Bracket_Main.1");
+  assert.equal(scene.getGhostedTargetId(), "Bracket_Main.1");
+  assert.equal(ghostBtn.getAttribute("aria-pressed"), "true");
+  assert.equal(ghostBtn.disabled, false, "sidebar Ghost Others button stays enabled to allow clearing");
+
+  // Calling toggleGhostOthers with a different explicit target switches ghost target without clearing
+  assert.equal(ui.toggleGhostOthers("Housing_Top.1"), true);
+  assert.equal(selectCalls, 0, "re-targeting ghosting must not call onSelectInstance");
+  assert.equal(ui.ghostTargetId, "Housing_Top.1");
+  assert.equal(scene.getGhostedTargetId(), "Housing_Top.1");
+
+  // Calling toggleGhostOthers again for the same explicit target clears ghosting
+  assert.equal(ui.toggleGhostOthers(undefined, "Housing_Top.1"), false);
+  assert.equal(ui.ghostOthersActive, false);
+  assert.equal(ui.ghostTargetId, null);
+  assert.equal(scene.isGhostingActive(), false);
+
+  // Calling toggleGhostOthers for an unresolved instance returns false and leaves ghosting off
+  assert.equal(ui.toggleGhostOthers(undefined, "Gasket_Seal.1"), false);
+  assert.equal(ui.ghostOthersActive, false);
+  assert.equal(selectCalls, 0);
+});
+
 /* -------------------------------------------------------------------------- */
 /* Execute All Tests                                                          */
 /* -------------------------------------------------------------------------- */

@@ -144,6 +144,74 @@ body { --accent: var(--link); }
 }
 .gizmo-overlay[hidden] { display: none; }
 
+.canvas-context-menu {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 35;
+  min-width: 184px;
+  max-width: min(260px, calc(100vw - 24px));
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--card-edge);
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, .28);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  user-select: none;
+}
+.canvas-context-menu[hidden] { display: none; }
+.canvas-context-menu-header {
+  padding: 5px 10px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-bottom: 1px solid var(--card-edge);
+  margin-bottom: 2px;
+}
+.canvas-context-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.canvas-context-menu-item:hover:not(:disabled),
+.canvas-context-menu-item:focus-visible:not(:disabled) {
+  background: var(--bg-soft);
+  border-color: var(--accent);
+  color: var(--ink);
+  outline: none;
+}
+.canvas-context-menu-item.is-active {
+  background: var(--tint-soft);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+.canvas-context-menu-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.canvas-context-menu-sep {
+  border: 0;
+  border-top: 1px solid var(--card-edge);
+  margin: 3px 4px;
+}
+
 .scene-loader {
   position: absolute;
   inset: 0;

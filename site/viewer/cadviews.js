@@ -306,6 +306,11 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
   const scheduleFrame = opts.scheduleFrame || defaultScheduleFrame;
   const transitionMs = opts.transitionMs === undefined ? VIEW_TRANSITION_MS : opts.transitionMs;
   const onChange = typeof opts.onChange === "function" ? opts.onChange : () => {};
+  const onContextMenu = typeof opts.onContextMenu === "function" ? opts.onContextMenu : null;
+  const contextMenuThreshold =
+    Number.isFinite(opts.contextMenuThreshold) && opts.contextMenuThreshold >= 0
+      ? opts.contextMenuThreshold
+      : 5;
   let camera = initialCamera;
   let fov = initialCamera && initialCamera.isPerspectiveCamera
     ? initialCamera.fov
@@ -553,6 +558,7 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
     const pointers = new Map();
     let pinch = 0;
     let mid = null;
+    let rightPress = null;
     const spread = () => {
       const [a, b] = [...pointers.values()];
       return Math.hypot(a.x - b.x, a.y - b.y);
@@ -570,15 +576,30 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
       pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
       canvas.setPointerCapture(ev.pointerId);
       if (pointers.size === 2) {
+        rightPress = null;
         state.dragging = false;
         state.dragMode = null;
         pinch = spread();
         mid = midpoint();
         return;
       }
+      if (pointers.size === 1 && ev.button === 2) {
+        rightPress = {
+          pointerId: ev.pointerId,
+          startX: ev.clientX,
+          startY: ev.clientY,
+          dragged: false,
+        };
+        state.dragging = false;
+        state.dragMode = null;
+        state.lastX = ev.clientX;
+        state.lastY = ev.clientY;
+        return;
+      }
+      rightPress = null;
       state.dragging = pointers.size === 1;
       state.dragMode = state.dragging
-        ? (ev.button === 2 || ev.button === 1 || Boolean(ev.shiftKey) ? "pan" : "orbit")
+        ? (ev.button === 1 || Boolean(ev.shiftKey) ? "pan" : "orbit")
         : null;
       state.lastX = ev.clientX;
       state.lastY = ev.clientY;
@@ -606,6 +627,13 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
         if (changed) apply();
         return;
       }
+      if (rightPress && rightPress.pointerId === ev.pointerId && !rightPress.dragged) {
+        const dist = Math.hypot(ev.clientX - rightPress.startX, ev.clientY - rightPress.startY);
+        if (dist <= contextMenuThreshold) return;
+        rightPress.dragged = true;
+        state.dragging = true;
+        state.dragMode = "pan";
+      }
       if (!state.dragging) return;
       const dx = ev.clientX - state.lastX;
       const dy = ev.clientY - state.lastY;
@@ -621,7 +649,18 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
       state.pol = Math.min(Math.max(state.pol - dy * 0.008, PHI_MIN), PHI_MAX);
       apply();
     });
-    const endDrag = (ev) => {
+    const finishPointer = (ev, cancelled) => {
+      const pendingRight =
+        !cancelled &&
+        rightPress &&
+        rightPress.pointerId === ev.pointerId &&
+        !rightPress.dragged &&
+        pointers.size === 1
+          ? rightPress
+          : null;
+      if (rightPress && rightPress.pointerId === ev.pointerId) {
+        rightPress = null;
+      }
       pointers.delete(ev.pointerId);
       pinch = 0;
       mid = null;
@@ -642,9 +681,17 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
           /* already released */
         }
       }
+      if (pendingRight && onContextMenu) {
+        const upX = Number.isFinite(ev.clientX) ? ev.clientX : pendingRight.startX;
+        const upY = Number.isFinite(ev.clientY) ? ev.clientY : pendingRight.startY;
+        const dist = Math.hypot(upX - pendingRight.startX, upY - pendingRight.startY);
+        if (dist <= contextMenuThreshold) {
+          onContextMenu({ clientX: upX, clientY: upY, event: ev });
+        }
+      }
     };
-    canvas.addEventListener("pointerup", endDrag);
-    canvas.addEventListener("pointercancel", endDrag);
+    canvas.addEventListener("pointerup", (ev) => finishPointer(ev, false));
+    canvas.addEventListener("pointercancel", (ev) => finishPointer(ev, true));
     canvas.addEventListener(
       "wheel",
       (ev) => {

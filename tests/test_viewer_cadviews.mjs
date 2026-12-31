@@ -687,4 +687,85 @@ function newCamera() {
   assert.equal(orbit.readout().transitioning, false, "transition cancelled on keyboard orbit");
 }
 
+/* ---- 15. right-click context menu vs right-drag threshold & multi-touch ---- */
+
+{
+  const handlers = {};
+  const canvas = {
+    clientHeight: 400,
+    addEventListener: (type, fn) => { handlers[type] = fn; },
+    setPointerCapture() {},
+    releasePointerCapture() {},
+  };
+  const camera = new THREE.PerspectiveCamera(50, 1.5, 0.01, 1e7);
+  const sched = syncScheduler(16);
+  const contextCalls = [];
+  const orbit = createCadOrbit(camera, canvas, {
+    scheduleFrame: sched.scheduleFrame,
+    frameDelta: sched.frameDelta,
+    onContextMenu: (info) => { contextCalls.push(info); },
+  });
+  orbit.setMode("part");
+  orbit.setPreset("top", { center: new THREE.Vector3(0, 0, 0), radius: 10 });
+  const target0 = orbit.readout().target.slice();
+
+  // Stationary right-click (0 px travel) invokes onContextMenu on pointerup without panning.
+  handlers.pointerdown({ pointerId: 1, button: 2, clientX: 120, clientY: 80 });
+  assert.equal(contextCalls.length, 0, "onContextMenu waits until pointerup");
+  handlers.pointerup({ pointerId: 1, button: 2, clientX: 120, clientY: 80 });
+  assert.equal(contextCalls.length, 1, "stationary right-click fires onContextMenu");
+  assert.equal(contextCalls[0].clientX, 120);
+  assert.equal(contextCalls[0].clientY, 80);
+  vecClose(new THREE.Vector3(...orbit.readout().target), target0, 1e-9, "stationary right-click does not pan");
+
+  // Right-click with sub-threshold jitter (3, 4 => hypot 5 px <= 5 px default) still opens context menu without panning.
+  handlers.pointerdown({ pointerId: 2, button: 2, clientX: 200, clientY: 150 });
+  handlers.pointermove({ pointerId: 2, button: 2, clientX: 203, clientY: 154 });
+  vecClose(new THREE.Vector3(...orbit.readout().target), target0, 1e-9, "sub-threshold right movement defers pan");
+  handlers.pointerup({ pointerId: 2, button: 2, clientX: 203, clientY: 154 });
+  assert.equal(contextCalls.length, 2, "within-threshold right-click fires onContextMenu");
+  assert.equal(contextCalls[1].clientX, 203);
+  assert.equal(contextCalls[1].clientY, 154);
+  vecClose(new THREE.Vector3(...orbit.readout().target), target0, 1e-9, "within-threshold right-click does not pan");
+
+  // Right-drag exceeding 5 px pans and suppresses onContextMenu even if pointer returns near start.
+  handlers.pointerdown({ pointerId: 3, button: 2, clientX: 100, clientY: 100 });
+  handlers.pointermove({ pointerId: 3, button: 2, clientX: 108, clientY: 100 }); // 8 px > 5 px
+  const targetAfterDrag = orbit.readout().target.slice();
+  assert.notDeepEqual(targetAfterDrag, target0, "exceeding threshold starts panning");
+  handlers.pointermove({ pointerId: 3, button: 2, clientX: 101, clientY: 100 });
+  handlers.pointerup({ pointerId: 3, button: 2, clientX: 101, clientY: 100 });
+  assert.equal(contextCalls.length, 2, "right-drag suppresses onContextMenu even when returning near origin");
+
+  // Multi-touch gesture starting with right button suppresses onContextMenu.
+  handlers.pointerdown({ pointerId: 4, button: 2, clientX: 100, clientY: 100 });
+  handlers.pointerdown({ pointerId: 5, button: 0, clientX: 200, clientY: 100 });
+  handlers.pointerup({ pointerId: 5, button: 0, clientX: 200, clientY: 100 });
+  handlers.pointerup({ pointerId: 4, button: 2, clientX: 100, clientY: 100 });
+  assert.equal(contextCalls.length, 2, "multi-touch suppresses onContextMenu");
+
+  // pointercancel suppresses onContextMenu.
+  handlers.pointerdown({ pointerId: 6, button: 2, clientX: 150, clientY: 150 });
+  handlers.pointercancel({ pointerId: 6, button: 2, clientX: 150, clientY: 150 });
+  assert.equal(contextCalls.length, 2, "pointercancel suppresses onContextMenu");
+
+  // Custom contextMenuThreshold option is respected.
+  const customHandlers = {};
+  const customCanvas = {
+    clientHeight: 400,
+    addEventListener: (type, fn) => { customHandlers[type] = fn; },
+    setPointerCapture() {},
+    releasePointerCapture() {},
+  };
+  let customCalls = 0;
+  createCadOrbit(newCamera(), customCanvas, {
+    contextMenuThreshold: 12,
+    onContextMenu: () => { customCalls += 1; },
+  });
+  customHandlers.pointerdown({ pointerId: 1, button: 2, clientX: 10, clientY: 10 });
+  customHandlers.pointermove({ pointerId: 1, button: 2, clientX: 20, clientY: 10 }); // 10 px <= 12 px
+  customHandlers.pointerup({ pointerId: 1, button: 2, clientX: 20, clientY: 10 });
+  assert.equal(customCalls, 1, "custom contextMenuThreshold allows 10 px right-click");
+}
+
 console.log("test_viewer_cadviews: all checks passed");

@@ -2502,6 +2502,9 @@ export class AssemblyUI {
     /** @type {boolean} Whether Ghost Others transparency mode is active */
     this.ghostOthersActive = false;
 
+    /** @type {string|null} Target instance ID kept solid when Ghost Others is active */
+    this.ghostTargetId = null;
+
     /** @type {number} Current exploded view scale */
     this.explodedScale = 0.0;
 
@@ -2584,6 +2587,7 @@ export class AssemblyUI {
     this.isolatedInstanceId = null;
     this.selectedInstanceId = null;
     this.ghostOthersActive = false;
+    this.ghostTargetId = null;
     if (this.scene && typeof this.scene.clearGhosting === "function") {
       this.scene.clearGhosting();
     }
@@ -3164,6 +3168,7 @@ export class AssemblyUI {
     // Keep Ghost Others synchronized with the active selection
     if (this.ghostOthersActive) {
       if (this._isSelectionSpatial()) {
+        this.ghostTargetId = instanceId;
         if (this.scene && typeof this.scene.ghostOthers === "function") {
           this.scene.ghostOthers(instanceId, true);
         }
@@ -3451,6 +3456,35 @@ export class AssemblyUI {
   // --- Bulk Action Bar & BOM Export ------------------------------------------
 
   /**
+   * Returns whether any spatial (placed or identity) instance is currently hidden.
+   *
+   * @returns {boolean}
+   */
+  hasHiddenInstances() {
+    for (const [id, rec] of this.instanceMap) {
+      const status = normalizeStatus(rec.placement_status);
+      if (status !== STATUS_PLACED && status !== STATUS_IDENTITY) continue;
+      if (this.visibilityMap.get(id) === false) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Returns whether the given instance ID is placed or identity
+   * (eligible for Hide Others and Ghost Others).
+   *
+   * @private
+   * @param {string|null} instanceId
+   * @returns {boolean}
+   */
+  _isInstanceSpatial(instanceId) {
+    const rec = instanceId ? this.instanceMap.get(instanceId) : null;
+    if (!rec) return false;
+    const status = normalizeStatus(rec.placement_status);
+    return status === STATUS_PLACED || status === STATUS_IDENTITY;
+  }
+
+  /**
    * Returns whether the currently selected instance is placed or identity
    * (eligible for Hide Others and Ghost Others).
    *
@@ -3458,10 +3492,7 @@ export class AssemblyUI {
    * @returns {boolean}
    */
   _isSelectionSpatial() {
-    const rec = this.getSelectedInstance();
-    if (!rec) return false;
-    const status = normalizeStatus(rec.placement_status);
-    return status === STATUS_PLACED || status === STATUS_IDENTITY;
+    return this._isInstanceSpatial(this.selectedInstanceId);
   }
 
   /**
@@ -3561,8 +3592,9 @@ export class AssemblyUI {
       this.hideOthersBtnEl.disabled = !canActOnSelection;
     }
     if (this.ghostOthersBtnEl) {
-      this.ghostOthersBtnEl.disabled = !canActOnSelection;
-      const pressed = this.ghostOthersActive && canActOnSelection;
+      const hasGhostTarget = this.ghostOthersActive && (canActOnSelection || Boolean(this.ghostTargetId));
+      this.ghostOthersBtnEl.disabled = !canActOnSelection && !hasGhostTarget;
+      const pressed = hasGhostTarget;
       this.ghostOthersBtnEl.setAttribute("aria-pressed", pressed ? "true" : "false");
       if (pressed) {
         this.ghostOthersBtnEl.classList.add("is-active");
@@ -3675,26 +3707,40 @@ export class AssemblyUI {
   }
 
   /**
-   * Toggles translucent ghosting on all non-selected placed/identity instances
-   * while keeping the selected instance solid.
+   * Toggles translucent ghosting on all non-target placed/identity instances
+   * while keeping the target instance solid. When an explicit instanceId is
+   * provided, acts on that instance directly without changing selection or
+   * firing onSelectInstance.
    *
-   * @param {boolean} [force]
+   * @param {boolean|string} [force] Optional explicit active state, or target instance ID
+   * @param {string|null} [instanceId] Optional target instance ID
    * @returns {boolean} Whether ghosting is now active
    */
-  toggleGhostOthers(force) {
-    if (!this._isSelectionSpatial()) {
+  toggleGhostOthers(force, instanceId = null) {
+    let explicitForce = force;
+    let explicitId = instanceId;
+    if (typeof force === "string" && instanceId === null) {
+      explicitId = force;
+      explicitForce = undefined;
+    }
+
+    const targetId = explicitId || this.selectedInstanceId;
+    if (!this._isInstanceSpatial(targetId)) {
       this.clearGhostOthers();
       return false;
     }
 
-    const nextActive = typeof force === "boolean" ? force : !this.ghostOthersActive;
+    const isSameTarget = this.ghostOthersActive && this.ghostTargetId === targetId;
+    const nextActive = typeof explicitForce === "boolean"
+      ? explicitForce
+      : (explicitId ? !isSameTarget : !this.ghostOthersActive);
     if (!nextActive) {
       this.clearGhostOthers();
       return false;
     }
 
     this.ghostOthersActive = true;
-    const targetId = this.selectedInstanceId;
+    this.ghostTargetId = targetId;
     if (this.scene && typeof this.scene.ghostOthers === "function") {
       this.scene.ghostOthers(targetId, true);
     }
@@ -3719,6 +3765,7 @@ export class AssemblyUI {
   clearGhostOthers() {
     const wasActive = this.ghostOthersActive;
     this.ghostOthersActive = false;
+    this.ghostTargetId = null;
     if (this.scene && typeof this.scene.clearGhosting === "function") {
       this.scene.clearGhosting();
     }
@@ -3957,6 +4004,7 @@ export class AssemblyUI {
     this.isolatedInstanceId = null;
     this.selectedInstanceId = null;
     this.ghostOthersActive = false;
+    this.ghostTargetId = null;
     this.explodedScale = 0.0;
 
     if (this.scene && typeof this.scene.clearGhosting === "function") {

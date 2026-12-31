@@ -150,6 +150,7 @@ const els = {
   sceneLoaderCount: document.getElementById("scene-loader-count"),
   sceneLoaderPct: document.getElementById("scene-loader-pct"),
   gizmoOverlay: document.getElementById("gizmo-overlay"),
+  contextMenu: document.getElementById("canvas-context-menu"),
   errorPanel: document.getElementById("error-panel"),
   errorClass: document.getElementById("error-class"),
   errorDetail: document.getElementById("error-detail"),
@@ -376,6 +377,9 @@ const orbit = createCadOrbit(camera, els.canvas, {
   onChange: () => {
     requestRender();
     publishState();
+  },
+  onContextMenu: (info) => {
+    openCanvasContextMenu(info);
   },
 });
 
@@ -771,6 +775,7 @@ if (els.ingestWarningDismiss) {
 }
 
 function clearScene() {
+  closeCanvasContextMenu({ restoreFocus: false });
   hideSceneLoader();
   setExport(null);
   clearMassProperties();
@@ -3610,9 +3615,33 @@ if (searchInput) {
     .observe(els.assemblyTreeContainer, { childList: true });
 }
 
+// Shared clipping-aware assembly raycaster used by both left-click part
+// picking and the right-click canvas context menu.
+const partPickRaycaster = new THREE.Raycaster();
+function pickAssemblyInstance(clientX, clientY) {
+  if (viewerState.mode !== "assembly" || !assemblyScene.root) return null;
+  const rect = els.canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  const ndc = new THREE.Vector2(
+    ((clientX - rect.left) / rect.width) * 2 - 1,
+    -((clientY - rect.top) / rect.height) * 2 + 1,
+  );
+  partPickRaycaster.setFromCamera(ndc, camera);
+  if (camera.isOrthographicCamera) {
+    partPickRaycaster.ray.origin.set(ndc.x, ndc.y, -1).unproject(camera);
+  }
+  const hit = firstVisibleHit(
+    partPickRaycaster
+      .intersectObject(assemblyScene.root, true)
+      .filter((h) => /__mesh$/.test(h.object.name || "")),
+    renderer.clippingPlanes,
+  );
+  if (!hit) return null;
+  return hit.object.name.replace(/__mesh$/, "");
+}
+
 // Tap or click a part of an assembly in 3D to select it in the tree.
 {
-  const raycaster = new THREE.Raycaster();
   let down = null;
   els.canvas.addEventListener("pointerdown", (ev) => {
     if (ev.button !== 0 || ev.shiftKey) {
@@ -3628,26 +3657,240 @@ if (searchInput) {
     if (ev.button !== 0 || ev.shiftKey) return;
     if (!d || d.id !== ev.pointerId || viewerState.mode !== "assembly" || !assemblyScene.root) return;
     if (Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 6 || performance.now() - d.t > 500) return;
-    const rect = els.canvas.getBoundingClientRect();
-    const ndc = new THREE.Vector2(
-      ((ev.clientX - rect.left) / rect.width) * 2 - 1,
-      -((ev.clientY - rect.top) / rect.height) * 2 + 1,
-    );
-    raycaster.setFromCamera(ndc, camera);
-    if (camera.isOrthographicCamera) {
-      raycaster.ray.origin.set(ndc.x, ndc.y, -1).unproject(camera);
-    }
-    const hit = firstVisibleHit(
-      raycaster
-        .intersectObject(assemblyScene.root, true)
-        .filter((h) => /__mesh$/.test(h.object.name || "")),
-      renderer.clippingPlanes,
-    );
-    if (!hit) return;
-    const name = hit.object.name.replace(/__mesh$/, "");
+    const name = pickAssemblyInstance(ev.clientX, ev.clientY);
+    if (!name) return;
     assemblyUI.selectInstance(name);
     const row = assemblyUI.getSelectedNodeElement && assemblyUI.getSelectedNodeElement();
     if (row && row.scrollIntoView) row.scrollIntoView({ block: "nearest" });
+  });
+}
+
+// Floating canvas context menu for part visibility/isolation/framing and view reset.
+function closeCanvasContextMenu({ restoreFocus = true } = {}) {
+  if (!els.contextMenu || els.contextMenu.hidden) return;
+  els.contextMenu.hidden = true;
+  els.contextMenu.replaceChildren();
+  if (restoreFocus && els.canvas && typeof els.canvas.focus === "function") {
+    els.canvas.focus({ preventScroll: true });
+  }
+}
+
+function showAllPartBodies() {
+  if (!bodiesComponents) return;
+  for (const comp of bodiesComponents) {
+    comp.visible = true;
+    comp.mesh.visible = true;
+  }
+  refreshEdgesVisibility();
+  viewerState.bodies = {
+    count: bodiesComponents.length,
+    components: bodiesComponents.map((c) => ({ triangles: c.triangles, visible: c.visible })),
+    allVisible: true,
+    measuring: false,
+  };
+  renderBodiesPanel();
+  requestRender();
+  publishState();
+}
+
+function openCanvasContextMenu({ clientX, clientY, instanceId } = {}) {
+  if (!els.contextMenu || !els.canvas) return;
+  if (viewerState.status !== "loaded") return;
+  if (measuring || isAnyModalOpen()) return;
+  if (snapshotDialog && snapshotDialog.open) return;
+  if (exportDialog && exportDialog.isOpen()) return;
+
+  if (displayPopover && !displayPopover.hidden) {
+    closeDisplayPopover();
+  }
+
+  const targetId =
+    instanceId !== undefined
+      ? instanceId
+      : (Number.isFinite(clientX) && Number.isFinite(clientY)
+        ? pickAssemblyInstance(clientX, clientY)
+        : null);
+
+  const isAssembly = viewerState.mode === "assembly";
+  const hasHidden = isAssembly
+    ? (assemblyUI.hasHiddenInstances() || Boolean(assemblyUI.getIsolatedInstance()))
+    : Boolean(bodiesComponents && bodiesComponents.some((c) => !c.visible));
+
+  const frag = document.createDocumentFragment();
+  const addItem = (label, onSelect, { disabled = false, active = false } = {}) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "canvas-context-menu-item";
+    if (active) btn.classList.add("is-active");
+    btn.setAttribute("role", "menuitem");
+    btn.tabIndex = -1;
+    btn.disabled = disabled;
+    btn.textContent = label;
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (btn.disabled) return;
+      closeCanvasContextMenu({ restoreFocus: true });
+      onSelect();
+    });
+    frag.appendChild(btn);
+    return btn;
+  };
+  const addSeparator = () => {
+    const hr = document.createElement("hr");
+    hr.className = "canvas-context-menu-sep";
+    hr.setAttribute("role", "separator");
+    frag.appendChild(hr);
+  };
+
+  if (isAssembly && targetId) {
+    const header = document.createElement("div");
+    header.className = "canvas-context-menu-header";
+    header.setAttribute("role", "presentation");
+    header.textContent = targetId;
+    header.title = targetId;
+    frag.appendChild(header);
+
+    const isIsolated = assemblyUI.getIsolatedInstance() === targetId;
+    const isGhosted = assemblyUI.ghostOthersActive && assemblyUI.ghostTargetId === targetId;
+
+    addItem("Hide", () => {
+      assemblyUI.toggleInstanceVisibility(targetId);
+    });
+    addItem(isIsolated ? "Remove Isolation" : "Isolate", () => {
+      assemblyUI.isolateInstance(targetId);
+    }, { active: isIsolated });
+    addItem("Ghost Others", () => {
+      assemblyUI.toggleGhostOthers(undefined, targetId);
+    }, { active: isGhosted });
+    addItem("Fit to Part", () => {
+      assemblyScene.frameInstance(targetId, orbit);
+      requestRender();
+      publishState();
+    });
+    addSeparator();
+  }
+
+  addItem("Show All", () => {
+    if (isAssembly) {
+      assemblyUI.showAll();
+    } else {
+      showAllPartBodies();
+    }
+  }, { disabled: !hasHidden });
+
+  addItem("Reset View", () => {
+    orbit.setPreset("iso", currentFit(), () => publishState());
+    publishState();
+  });
+
+  els.contextMenu.replaceChildren(frag);
+  els.contextMenu.hidden = false;
+
+  const wrap = els.contextMenu.parentElement || els.canvas.parentElement;
+  const wrapRect = wrap.getBoundingClientRect();
+  const pad = 8;
+  const menuW = els.contextMenu.offsetWidth || 190;
+  const menuH = els.contextMenu.offsetHeight || 120;
+
+  let x = Number.isFinite(clientX)
+    ? clientX - wrapRect.left
+    : (wrapRect.width - menuW) * 0.5;
+  let y = Number.isFinite(clientY)
+    ? clientY - wrapRect.top
+    : (wrapRect.height - menuH) * 0.5;
+
+  const maxXWrap = Math.max(pad, wrapRect.width - menuW - pad);
+  const maxYWrap = Math.max(pad, wrapRect.height - menuH - pad);
+  x = Math.min(Math.max(x, pad), maxXWrap);
+  y = Math.min(Math.max(y, pad), maxYWrap);
+
+  if (wrapRect.left + x + menuW + pad > window.innerWidth) {
+    x = Math.max(pad, window.innerWidth - menuW - pad - wrapRect.left);
+  }
+  if (wrapRect.top + y + menuH + pad > window.innerHeight) {
+    y = Math.max(pad, window.innerHeight - menuH - pad - wrapRect.top);
+  }
+  if (wrapRect.left + x < pad) {
+    x = Math.max(pad, pad - wrapRect.left);
+  }
+  if (wrapRect.top + y < pad) {
+    y = Math.max(pad, pad - wrapRect.top);
+  }
+
+  els.contextMenu.style.left = `${Math.round(x)}px`;
+  els.contextMenu.style.top = `${Math.round(y)}px`;
+
+  const firstEnabled = els.contextMenu.querySelector('[role="menuitem"]:not(:disabled)');
+  if (firstEnabled && typeof firstEnabled.focus === "function") {
+    firstEnabled.focus({ preventScroll: true });
+  }
+}
+
+if (els.contextMenu) {
+  els.contextMenu.addEventListener("contextmenu", (ev) => {
+    ev.preventDefault();
+  });
+  els.contextMenu.addEventListener("keydown", (ev) => {
+    const items = Array.from(els.contextMenu.querySelectorAll('[role="menuitem"]:not(:disabled)'));
+    if (ev.key === "Escape" || ev.key === "Tab") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeCanvasContextMenu({ restoreFocus: true });
+      return;
+    }
+    if (!items.length) return;
+    const idx = items.indexOf(document.activeElement);
+    if (ev.key === "ArrowDown") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      items[(idx + 1) % items.length].focus({ preventScroll: true });
+    } else if (ev.key === "ArrowUp") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      items[(idx - 1 + items.length) % items.length].focus({ preventScroll: true });
+    } else if (ev.key === "Home") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      items[0].focus({ preventScroll: true });
+    } else if (ev.key === "End") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      items[items.length - 1].focus({ preventScroll: true });
+    } else if (ev.key === "Enter" || ev.key === " ") {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (idx >= 0) items[idx].click();
+    }
+  });
+  document.addEventListener("pointerdown", (ev) => {
+    if (!els.contextMenu.hidden && !els.contextMenu.contains(ev.target)) {
+      closeCanvasContextMenu({ restoreFocus: false });
+    }
+  }, true);
+  window.addEventListener("wheel", () => {
+    if (!els.contextMenu.hidden) closeCanvasContextMenu({ restoreFocus: false });
+  }, { passive: true });
+  window.addEventListener("resize", () => {
+    if (!els.contextMenu.hidden) closeCanvasContextMenu({ restoreFocus: false });
+  });
+  window.addEventListener("blur", () => {
+    if (!els.contextMenu.hidden) closeCanvasContextMenu({ restoreFocus: false });
+  });
+}
+
+if (els.canvas) {
+  els.canvas.addEventListener("keydown", (ev) => {
+    if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) {
+      ev.preventDefault();
+      let selId = null;
+      if (viewerState.mode === "assembly") {
+        const sel = assemblyUI.getSelectedInstance();
+        if (sel && (sel.placement_status === STATUS_PLACED || sel.placement_status === STATUS_IDENTITY)) {
+          selId = sel.instance_name;
+        }
+      }
+      openCanvasContextMenu({ instanceId: selId });
+    }
   });
 }
 
@@ -5239,6 +5482,11 @@ function toggleKeys() {
 }
 if (keysBtn && keysHelp) keysBtn.addEventListener("click", toggleKeys);
 document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && els.contextMenu && !els.contextMenu.hidden) {
+    closeCanvasContextMenu({ restoreFocus: true });
+    ev.preventDefault();
+    return;
+  }
   if (ev.key === "Escape" && displayPopover && !displayPopover.hidden) {
     closeDisplayPopover();
     if (displayToggle && typeof displayToggle.focus === "function") displayToggle.focus();
