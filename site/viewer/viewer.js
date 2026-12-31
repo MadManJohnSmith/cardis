@@ -809,6 +809,10 @@ function clearScene() {
   if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
   if (typeof sectionState !== "undefined" && sectionState) {
     sectionState.open = false;
+    resetSectionState(sectionState);
+    if (typeof syncSectionUI === "function") {
+      syncSectionUI(currentFit());
+    }
   }
   if (els.sectionBtn) els.sectionBtn.setAttribute("aria-pressed", "false");
   if (els.sectionPanel) els.sectionPanel.hidden = true;
