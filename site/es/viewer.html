@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html df6ddf65a77d4079">
+<meta name="cardis:translation-of" content="viewer/viewer.html b60e7c0ce2a5c03d">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -232,14 +232,26 @@
         </div>
       </div>
       <div id="keys-help" class="keys-help" hidden>
-        <h2>Teclado</h2>
+        <h2>Teclado y ratón</h2>
         <div class="keys-mode">
-          <label for="shortcut-mode">Atajos de una tecla</label>
-          <select id="shortcut-mode">
-            <option value="on">Activos en toda la página</option>
-            <option value="focus">Solo cuando el visor tiene el foco</option>
-            <option value="off">Desactivados (usa Alt+Mayús+tecla)</option>
-          </select>
+          <span class="keys-mode-group">
+            <label for="shortcut-mode">Atajos de una tecla</label>
+            <select id="shortcut-mode">
+              <option value="on">Activos en toda la página</option>
+              <option value="focus">Solo cuando el visor tiene el foco</option>
+              <option value="off">Desactivados (usa Alt+Mayús+tecla)</option>
+            </select>
+          </span>
+          <span class="keys-mode-group">
+            <label for="nav-style">Navegación con ratón</label>
+            <select id="nav-style">
+              <option value="cardis">CARDIS (predeterminado)</option>
+              <option value="catia">CATIA V5</option>
+              <option value="solidworks">SolidWorks</option>
+              <option value="unigraphics">Unigraphics (NX)</option>
+              <option value="proengineer">Pro/Engineer (Creo)</option>
+            </select>
+          </span>
         </div>
         <dl>
           <div><dt>Flechas</dt><dd>Girar el modelo (enfoca la vista 3D; Mayús para pasos finos)</dd></div>
@@ -256,7 +268,7 @@
           <div><dt>?</dt><dd>Mostrar u ocultar esta lista</dd></div>
         </dl>
         <p class="dim">Con los atajos de una tecla desactivados, pulsa Alt+Mayús junto con cualquier tecla de atajo (por ejemplo Alt+Mayús+W para alambre).</p>
-        <p class="dim">Ratón: arrastra para girar, clic derecho / central / Mayús+arrastre para desplazar, rueda para acercar. Pantalla táctil: un dedo gira el modelo, dos dedos desplazan y pellizcan para acercar, y tocar una pieza de un ensamble la selecciona.</p>
+        <p id="keys-mouse-summary" class="dim">Ratón: arrastra para girar, clic derecho / central / Mayús+arrastre para desplazar, rueda para acercar. Pantalla táctil: un dedo gira el modelo, dos dedos desplazan y pellizcan para acercar, y tocar una pieza de un ensamble la selecciona.</p>
       </div>
       <div id="error-panel" class="error-panel" role="alert" hidden>
         <div class="error-header">

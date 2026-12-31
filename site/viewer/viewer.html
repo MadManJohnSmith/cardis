@@ -230,14 +230,26 @@
         </div>
       </div>
       <div id="keys-help" class="keys-help" hidden>
-        <h2>Keyboard</h2>
+        <h2>Keyboard &amp; mouse</h2>
         <div class="keys-mode">
-          <label for="shortcut-mode">Single-key shortcuts</label>
-          <select id="shortcut-mode">
-            <option value="on">Active anywhere on page</option>
-            <option value="focus">Only when viewer has focus</option>
-            <option value="off">Off (use Alt+Shift+key)</option>
-          </select>
+          <span class="keys-mode-group">
+            <label for="shortcut-mode">Single-key shortcuts</label>
+            <select id="shortcut-mode">
+              <option value="on">Active anywhere on page</option>
+              <option value="focus">Only when viewer has focus</option>
+              <option value="off">Off (use Alt+Shift+key)</option>
+            </select>
+          </span>
+          <span class="keys-mode-group">
+            <label for="nav-style">Mouse navigation</label>
+            <select id="nav-style">
+              <option value="cardis">CARDIS (default)</option>
+              <option value="catia">CATIA V5</option>
+              <option value="solidworks">SolidWorks</option>
+              <option value="unigraphics">Unigraphics (NX)</option>
+              <option value="proengineer">Pro/Engineer (Creo)</option>
+            </select>
+          </span>
         </div>
         <dl>
           <div><dt>Arrows</dt><dd>Orbit the model (focus the 3D view; Shift for finer steps)</dd></div>
@@ -254,7 +266,7 @@
           <div><dt>?</dt><dd>Show or hide this list</dd></div>
         </dl>
         <p class="dim">With single-key shortcuts off, press Alt+Shift with any shortcut key (for example Alt+Shift+W for wireframe).</p>
-        <p class="dim">Mouse: drag to orbit, right-drag / middle-drag / Shift+drag to pan, wheel to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.</p>
+        <p id="keys-mouse-summary" class="dim">Mouse: drag to orbit, right-drag / middle-drag / Shift+drag to pan, wheel to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.</p>
       </div>
       <div id="error-panel" class="error-panel" role="alert" hidden>
         <div class="error-header">

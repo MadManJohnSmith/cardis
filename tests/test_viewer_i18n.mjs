@@ -397,3 +397,25 @@ test("i18n.js translates mass-properties notices, inspector rows, and assembly r
     "Excluidas de volumen/masa: 2 sin resolver, 1 sin decodificar, 3 cáscara abierta, 4 sin datos de masa",
   );
 });
+
+test("i18n.js translates dynamic CAD mouse navigation hints", () => {
+  const { root, createElement, runI18n } = makeDom("es");
+  const hint = createElement("span", {}, [
+    "CATIA V5: middle-drag to pan · middle+left or middle+right drag to orbit · wheel or middle-hold+click drag to zoom",
+  ]);
+  const summary = createElement("p", {}, [
+    "Mouse (CATIA V5): middle-drag to pan, middle+left or middle+right drag to orbit, wheel / Ctrl+middle-drag / middle-hold+click drag to zoom. Touch: one finger orbits, two fingers pan and pinch to zoom, and a tap on a part of an assembly selects it.",
+  ]);
+  root.appendChild(hint);
+  root.appendChild(summary);
+  runI18n();
+
+  assert.equal(
+    hint.firstChild.nodeValue,
+    "CATIA V5: arrastre central para desplazar · central+izquierdo o central+derecho para girar · rueda o central+clic y arrastre para acercar",
+  );
+  assert.equal(
+    summary.firstChild.nodeValue,
+    "Ratón (CATIA V5): arrastre central para desplazar, central+izquierdo o central+derecho para girar, rueda / Ctrl+arrastre central / central+clic y arrastre para acercar. Pantalla táctil: un dedo gira el modelo, dos dedos desplazan y pellizcan para acercar, y tocar una pieza de un ensamble la selecciona.",
+  );
+});

@@ -8,6 +8,10 @@ export const SHORTCUT_STORAGE_KEY = "cardis-viewer-shortcuts";
 export const SHORTCUT_MODES = ["on", "focus", "off"];
 export const DEFAULT_SHORTCUT_MODE = "on";
 
+export const NAVIGATION_STORAGE_KEY = "cardis-viewer-nav-style";
+export const NAVIGATION_STYLES = ["cardis", "catia", "solidworks", "unigraphics", "proengineer"];
+export const DEFAULT_NAVIGATION_STYLE = "cardis";
+
 export function normalizeShortcutMode(value) {
   return SHORTCUT_MODES.includes(value) ? value : DEFAULT_SHORTCUT_MODE;
 }
@@ -26,6 +30,31 @@ export function saveShortcutMode(mode, storage = typeof localStorage !== "undefi
   try {
     if (storage && typeof storage.setItem === "function") {
       storage.setItem(SHORTCUT_STORAGE_KEY, normalized);
+    }
+  } catch {
+    /* storage unavailable or disabled */
+  }
+  return normalized;
+}
+
+export function normalizeNavigationStyle(value) {
+  return NAVIGATION_STYLES.includes(value) ? value : DEFAULT_NAVIGATION_STYLE;
+}
+
+export function loadNavigationStyle(storage = typeof localStorage !== "undefined" ? localStorage : null) {
+  try {
+    if (!storage || typeof storage.getItem !== "function") return DEFAULT_NAVIGATION_STYLE;
+    return normalizeNavigationStyle(storage.getItem(NAVIGATION_STORAGE_KEY));
+  } catch {
+    return DEFAULT_NAVIGATION_STYLE;
+  }
+}
+
+export function saveNavigationStyle(style, storage = typeof localStorage !== "undefined" ? localStorage : null) {
+  const normalized = normalizeNavigationStyle(style);
+  try {
+    if (storage && typeof storage.setItem === "function") {
+      storage.setItem(NAVIGATION_STORAGE_KEY, normalized);
     }
   } catch {
     /* storage unavailable or disabled */
