@@ -57,6 +57,7 @@ use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashSet};
 use serde::Serialize;
 use serde::ser::SerializeStruct;
 
+use crate::bytes::{outer_dword8, try_u32_le};
 use crate::containers;
 use crate::geometry::store;
 use crate::header;
@@ -487,18 +488,6 @@ fn child(size: usize, spec: SpanSpec) -> Option<ByteSpan> {
     spec.clamp(size)
 }
 
-fn outer_dword8(data: &[u8]) -> usize {
-    if data.len() < 12 {
-        return 0;
-    }
-    u32::from_be_bytes([data[8], data[9], data[10], data[11]]) as usize
-}
-
-fn read_le_u32(data: &[u8], at: usize) -> Option<u32> {
-    let bytes = data.get(at..at.checked_add(4)?)?;
-    Some(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
-}
-
 fn find_nul(data: &[u8], from: usize, limit: usize) -> Option<usize> {
     let end = limit.min(data.len());
     if from >= end {
@@ -567,7 +556,7 @@ fn container_extent(buf: &[u8], start: usize) -> Option<ContainerExtent> {
     if names_start > buf.len() {
         return None;
     }
-    let f10 = read_le_u32(buf, start.checked_add(36)?)?;
+    let f10 = try_u32_le(buf, start.checked_add(36)?)?;
     let names_area = if f10 >= 1 {
         (f10 as usize - 1).checked_mul(8)?
     } else {
