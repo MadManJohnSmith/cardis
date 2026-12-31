@@ -4,7 +4,7 @@ Covers:
 - Python API ``catpart.export.export_step`` atomic output, deterministic
   summary dict, and fail-closed ``ExportError`` mapping.
 - Fail-closed ``length_unit`` validation in ``export_step``,
-  ``emit_exact_step``, and ``emit_stored_solid_fallback``.
+  ``emit_exact_step``, ``stored_solid_step``, and ``framed_solid_step``.
 - ``resolve_export_format`` with ``allow_step=True`` vs default mesh-only
   behavior.
 - Single-file CLI ``cardis export --format step --unit mm`` and ``.step`` /
@@ -25,6 +25,8 @@ from pathlib import Path
 import pytest
 
 from catpart.brep.exact_types import ExactStepExport
+from catpart.brep.framed_solid import framed_solid_step
+from catpart.brep.stored_solid import stored_solid_step
 from catpart.cli import main as cardis_main
 from catpart.cli import main_export
 from catpart.export import (
@@ -109,15 +111,24 @@ def test_export_step_refuses_missing_or_unsupported_unit(
 
 
 @pytest.mark.parametrize("bad_unit", [None, "in", "m"])
-def test_emit_exact_step_and_fallback_refuse_invalid_length_unit(
+def test_stored_and_framed_solid_step_refuse_invalid_length_unit(
     bad_unit: str | None,
 ) -> None:
+    stored = stored_solid_step(b"", [], [], length_unit=bad_unit)
+    assert stored.refusal == "unit-undetermined"
+    assert stored.step_text == ""
+    assert stored.faces == ()
+
+    framed = framed_solid_step(b"", [], [], length_unit=bad_unit)
+    assert framed.refusal == "unit-undetermined"
+    assert framed.step_text == ""
+    assert framed.faces == ()
+
     emitted, verts, tris = step_mod.emit_exact_step(
         Path("nonexistent.CATPart"), length_unit=bad_unit
     )
     assert emitted.refusal == "unit-undetermined"
     assert emitted.step_text == ""
-    assert emitted.faces == ()
     assert verts == [] and tris == []
 
     fallback, fb_verts, fb_tris = step_mod.emit_stored_solid_fallback(

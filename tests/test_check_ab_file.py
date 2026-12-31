@@ -69,7 +69,12 @@ def test_other_sources_need_no_ab_file(check) -> None:
 
 @pytest.mark.parametrize(
     "source",
-    ["src/catpart/geometry/x.py", "src/catpart/brep/a/b.py", "scripts/triage/exact_step_emitter.py"],
+    [
+        "src/catpart/geometry/x.py",
+        "src/catpart/brep/a/b.py",
+        "src/catpart/export/step.py",
+        "scripts/triage/exact_step_emitter.py",
+    ],
 )
 def test_metric_sources_need_one(check, source) -> None:
     assert check({}, source=source) == 1

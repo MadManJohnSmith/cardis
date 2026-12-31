@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """A/B file guard for metric-touching PRs (N-941, #953).
 
-A PR that changes ``src/catpart/geometry/**``, ``src/catpart/brep/**`` or
-``scripts/triage/exact_step_*.py`` must add the result of
-``scripts/agents/ab_run.py`` as
+A PR that changes ``src/catpart/geometry/**``, ``src/catpart/brep/**``,
+``src/catpart/export/step.py`` or ``scripts/triage/exact_step_*.py`` must add
+the result of ``scripts/agents/ab_run.py`` as
 ``docs/evidence/data/ab-<base7>-<head7>-<sample>.csv``, where ``base7`` is the
 PR's merge base and ``head7`` a commit of the PR, with at least one row and no
 ``lost`` or ``missing`` row. Other ``ab-*.csv`` tables are ignored.
@@ -35,7 +35,12 @@ from check_protected_paths import blob, changes, git, glob_regex  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 WATCHED = [
     glob_regex(glob)
-    for glob in ("src/catpart/geometry/**", "src/catpart/brep/**", "scripts/triage/exact_step_*.py")
+    for glob in (
+        "src/catpart/geometry/**",
+        "src/catpart/brep/**",
+        "src/catpart/export/step.py",
+        "scripts/triage/exact_step_*.py",
+    )
 ]
 AB_NAME = re.compile(r"docs/evidence/data/ab-([0-9a-f]{7})-([0-9a-f]{7})-[^/]+\.csv")
 #: ab_run.py also writes "lost", and "missing" for a part it could not measure.
