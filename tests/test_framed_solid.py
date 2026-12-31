@@ -464,3 +464,51 @@ def test_limit_a0_valid_and_malformed_offsets() -> None:
     assert fs._limit({1: (0xA0, _a0_payload((1,), 5, (), 0.0, 1.0))}, 1, True) is None
     assert fs._limit({1: (0xA0, b"\x00" + bytes(32))}, 1, True) is None
     assert fs._limit({1: (fs._CURVE, b"\x00")}, 1, True) is None
+
+
+def test_extent_guards_short_e7_c8_and_made_surfaces_refs() -> None:
+    # Short 0xE7 with overflowing count = 0x20000000 (21-byte payload).
+    tail_e7 = b"\x00" * 12 + struct.pack("<I", 0x20000000) + b"\x00" * 4
+    assert fs._extent({1: (0xE7, b"\x80" + tail_e7)}, 1) is None
+
+    # Short 0xE7 missing first double and count < 2.
+    assert fs._extent({1: (0xE7, b"\x80" + b"\x00" * 12 + struct.pack("<I", 2) + b"\x00" * 8)}, 1) is None
+    assert fs._extent({1: (0xE7, b"\x80" + b"\x00" * 12 + struct.pack("<I", 1) + b"\x00" * 64)}, 1) is None
+
+    # Valid two-lane 0xE7 payload.
+    valid_e7 = bytearray(b"\x80")
+    for low, high in ((1.5, 4.5), (-2.0, 8.0)):
+        valid_e7 += b"\x00" * 12 + struct.pack("<I", 2) + b"\x00" * 4
+        valid_e7 += struct.pack("<2d", low, high) + b"\x00" * 8
+    assert fs._extent({1: (0xE7, bytes(valid_e7))}, 1) == (1.5, 4.5, -2.0, 8.0)
+
+    # Short 0xC8 payload (< 105 bytes) vs valid 0xC8 payload (105 bytes).
+    assert fs._extent({1: (0xC8, b"\x80" + b"\x00" * 103)}, 1) is None
+    valid_c8 = b"\x80" + b"\x00" * 72 + struct.pack("<4d", 0.0, 10.0, -5.0, 5.0)
+    assert len(valid_c8) == 105
+    assert fs._extent({1: (0xC8, valid_c8)}, 1) == (0.0, 10.0, -5.0, 5.0)
+
+    # MADE_SURFACES wrapper with malformed reference header (None) or empty reference list.
+    wrapper_class = next(iter(fs.MADE_SURFACES))
+    assert fs._extent({1: (wrapper_class, b"")}, 1) is None
+    assert fs._extent({1: (wrapper_class, b"\x00")}, 1) is None
+    assert fs._extent({1: (wrapper_class, b"\x80")}, 1) is None
+    assert fs._extent({1: (wrapper_class, b"\x81\x82"), 2: (0xC8, valid_c8)}, 1) == (
+        0.0,
+        10.0,
+        -5.0,
+        5.0,
+    )
+
+
+def test_read_framed_records_fails_closed_on_e7_count_overflow() -> None:
+    tail_e7 = b"\x00" * 12 + struct.pack("<I", 0x20000000) + b"\x00" * 4
+    data = bytearray(b"V5_CFV2\x00" + b"\x00" * 24)
+    data += b"\x34\x12CATStorageProperty" + b"\x00" * 10 + b"CATUnicodeString"
+    data += b"\xa0\x02\x00\x00\x00\x00\x34\x0aCATPrtCont" + b"\x00" * 64
+    data += bytes([0xB2, 0x03, 0x34, 1 + len(tail_e7), 1]) + b"\x80" + tail_e7
+    data += bytes([0xB2, 0x03, 0x18, 3, 2]) + b"\x81\x81\x04"
+    data += bytes([0xB2, 0x03, 0x5F, 1, 3]) + b"\x80"
+    data += bytes([0xB2, 0x03, 0x5F, 1, 4]) + b"\x80"
+    records = fs.read_framed_records(bytes(data))
+    assert isinstance(records, dict)
