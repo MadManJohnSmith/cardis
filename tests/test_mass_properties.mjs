@@ -24,7 +24,6 @@ import {
   createAssemblyMassRollupElement,
   createInspectorElement,
   createMinimalDocument,
-  updateAssemblyMassRollupElement,
 } from "../site/viewer/assembly_ui.js";
 
 test("unit conversions and material mass formatting", () => {
@@ -403,35 +402,6 @@ test("renderMassRollup patches controls and metrics in place without detaching f
   assert.equal(doc.activeElement, matSelect);
   assert.equal(matSelect.value, "steel-304");
   assert.match(collectText(strip), /960\.0 g/);
-
-  // Exclusion note can be added, updated, and removed in place
-  assert.equal(strip.querySelector(".assembly-mass-excluded"), null);
-  updateAssemblyMassRollupElement(
-    strip,
-    { ...ui.lastMassRollup, excludedUnresolved: 2 },
-    { unit: "cm", materialId: "steel-304", densityGcm3: 8.0 },
-    doc,
-  );
-  const note = strip.querySelector(".assembly-mass-excluded");
-  assert.ok(note);
-  assert.match(note.textContent, /2 unresolved/);
-
-  updateAssemblyMassRollupElement(
-    strip,
-    { ...ui.lastMassRollup, excludedUnresolved: 0, excludedOpenShell: 1 },
-    { unit: "cm", materialId: "steel-304", densityGcm3: 8.0 },
-    doc,
-  );
-  assert.equal(strip.querySelector(".assembly-mass-excluded"), note);
-  assert.match(note.textContent, /1 open-shell/);
-
-  updateAssemblyMassRollupElement(
-    strip,
-    { ...ui.lastMassRollup, excludedUnresolved: 0, excludedOpenShell: 0 },
-    { unit: "cm", materialId: "steel-304", densityGcm3: 8.0 },
-    doc,
-  );
-  assert.equal(strip.querySelector(".assembly-mass-excluded"), null);
 });
 
 const VIEWER_JS_PATH = path.resolve(import.meta.dirname, "..", "site", "viewer", "viewer.js");
