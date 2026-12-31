@@ -3328,8 +3328,29 @@ if (els.cogToggle) {
 }
 
 if (els.massCopyJson) {
+  const defaultMassCopyLabel =
+    els.massCopyJson.textContent ||
+    (document.documentElement && document.documentElement.lang === "es" ? "Copiar JSON" : "Copy JSON");
+  let massCopyResetTimer = 0;
+
+  const setMassCopyFeedback = (buttonLabel, statusMessage) => {
+    els.massCopyJson.textContent = buttonLabel;
+    if (typeof window !== "undefined" && window.CARDIS && typeof window.CARDIS.announceStatus === "function") {
+      window.CARDIS.announceStatus(statusMessage);
+    }
+    if (massCopyResetTimer) {
+      clearTimeout(massCopyResetTimer);
+      massCopyResetTimer = 0;
+    }
+    massCopyResetTimer = setTimeout(() => {
+      massCopyResetTimer = 0;
+      if (els.massCopyJson) els.massCopyJson.textContent = defaultMassCopyLabel;
+    }, 1500);
+  };
+
   els.massCopyJson.addEventListener("click", async () => {
     if (!currentMassSummary) return;
+    const isEs = Boolean(document.documentElement && document.documentElement.lang === "es");
     const snapshot = buildMassPropertiesSnapshot({
       fileName: viewerState.fileName,
       bbox: currentMassSummary.bounding_box || null,
@@ -3340,16 +3361,20 @@ if (els.massCopyJson) {
     });
     const text = JSON.stringify(snapshot, null, 2);
     try {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-        await navigator.clipboard.writeText(text);
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+        throw new Error("Clipboard API unavailable");
       }
-      const prev = els.massCopyJson.textContent;
-      els.massCopyJson.textContent = "Copied";
-      setTimeout(() => {
-        if (els.massCopyJson) els.massCopyJson.textContent = prev;
-      }, 1500);
+      await navigator.clipboard.writeText(text);
+      setMassCopyFeedback(
+        isEs ? "Copiado" : "Copied",
+        isEs ? "JSON de propiedades de masa copiado al portapapeles." : "Mass properties JSON copied to clipboard.",
+      );
     } catch {
       // Fallback: no clipboard permission in headless/insecure context
+      setMassCopyFeedback(
+        isEs ? "No se pudo copiar" : "Copy failed",
+        isEs ? "No se pudo copiar el JSON de propiedades de masa." : "Failed to copy mass properties JSON.",
+      );
     }
   });
 }
