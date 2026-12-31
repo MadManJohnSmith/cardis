@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visor 3D — CARDIS</title>
-<meta name="cardis:translation-of" content="viewer/viewer.html df6ddf65a77d4079">
+<meta name="cardis:translation-of" content="viewer/viewer.html af8acfa2304c1639">
 <meta name="description" content="Abre archivos CATIA V5 .CATPart y .CATProduct en 3D en tu navegador. No se sube nada.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0b0d'/%3E%3Ccircle cx='32' cy='32' r='25' fill='none' stroke='%23ff5a36' stroke-width='6'/%3E%3Cpath d='M32 14 47.6 23 32 32 16.4 23Z' fill='%23ff5a36'/%3E%3Cpath d='M16.4 23 32 32v18l-15.6-9Z' fill='%23f2efe8'/%3E%3Cpath d='M32 32 47.6 23v18L32 50Z' fill='none' stroke='%23f2efe8' stroke-width='3' stroke-linejoin='round'/%3E%3C/svg%3E">
 <!-- chrome:head -->
@@ -77,6 +77,13 @@
       <p id="assembly-view-note" class="assembly-view-note" hidden>
         Se muestran las 756 mallas de piezas únicas alcanzables del S42. Esta vista no reconstruye las repeticiones del CATProduct ni garantiza la exactitud de su posición.
       </p>
+      <div id="remote-fetch-error" class="remote-fetch-error" role="alert" hidden>
+        <p id="remote-fetch-error-text" class="remote-fetch-error-text"></p>
+        <div class="remote-fetch-error-actions">
+          <button id="remote-fetch-error-edit" type="button" class="remote-fetch-error-btn remote-fetch-error-edit">Editar URLs</button>
+          <button id="remote-fetch-error-dismiss" type="button" class="remote-fetch-error-btn remote-fetch-error-dismiss">Descartar</button>
+        </div>
+      </div>
       <div id="scene-wrap" class="scene-wrap">
         <canvas id="scene" class="scene" width="640" height="420" tabindex="0" role="img" aria-label="Vista 3D del archivo abierto" aria-describedby="scene-hint" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + = -"></canvas>
         <div id="gizmo-overlay" class="gizmo-overlay" role="group" aria-label="Cubo de orientación 3D" title="Haz clic en una cara para alinear la vista"></div>

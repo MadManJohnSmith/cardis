@@ -232,6 +232,73 @@ body { --accent: var(--link); }
 }
 .ingest-warning-dismiss:hover { border-color: var(--warn); background: var(--card); }
 
+.remote-fetch-error {
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 65%, transparent);
+  background: var(--bg-soft);
+  background: color-mix(in srgb, var(--bad) 10%, transparent);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.remote-fetch-error[hidden] { display: none; }
+.remote-fetch-error-text {
+  margin: 0;
+  flex: 1 1 260px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  color: var(--bad);
+  font-weight: 500;
+}
+.remote-fetch-error-text::before {
+  content: "";
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cline x1='12' y1='8' x2='12' y2='12'/%3E%3Cline x1='12' y1='16' x2='12.01' y2='16'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cline x1='12' y1='8' x2='12' y2='12'/%3E%3Cline x1='12' y1='16' x2='12.01' y2='16'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.remote-fetch-error-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.remote-fetch-error-btn {
+  background: var(--bg-soft);
+  border: 1px solid var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 55%, transparent);
+  color: var(--ink);
+  border-radius: 7px;
+  padding: 5px 11px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.remote-fetch-error-btn:hover {
+  border-color: var(--bad);
+  background: var(--card);
+}
+.remote-fetch-error-btn:focus-visible {
+  outline: 2px solid var(--bad);
+  outline-offset: 2px;
+}
+.remote-fetch-error-edit {
+  background: color-mix(in srgb, var(--bad) 14%, var(--bg-soft));
+}
+
 /* The no-surface display fallback's visible label: the part is drawn from
    its decoded carriers (points / law-pinned segments), never as a surface. */
 .display-label {
@@ -2746,6 +2813,15 @@ dialog.snapshot-dialog::backdrop {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+.modal-input[aria-invalid="true"],
+.modal-textarea[aria-invalid="true"] {
+  border-color: var(--bad);
+}
+.modal-input[aria-invalid="true"]:focus,
+.modal-textarea[aria-invalid="true"]:focus {
+  outline: 2px solid var(--bad);
+  outline-offset: 1px;
+}
 .modal-textarea {
   resize: vertical;
 }
@@ -2805,13 +2881,28 @@ dialog.snapshot-dialog::backdrop {
 .modal-error {
   margin: 0 0 10px;
   padding: 8px 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   border: 1px solid var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 65%, transparent);
   border-radius: 8px;
   background: rgba(255, 122, 122, .08);
+  background: color-mix(in srgb, var(--bad) 10%, transparent);
   color: var(--bad);
   font-size: 12.5px;
   line-height: 1.45;
   overflow-wrap: anywhere;
+}
+.modal-error::before {
+  content: "";
+  flex: 0 0 15px;
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  background-color: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cline x1='12' y1='8' x2='12' y2='12'/%3E%3Cline x1='12' y1='16' x2='12.01' y2='16'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cline x1='12' y1='8' x2='12' y2='12'/%3E%3Cline x1='12' y1='16' x2='12.01' y2='16'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .modal-error[hidden] { display: none; }
 
