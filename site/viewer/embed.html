@@ -9,22 +9,24 @@
 <link rel="stylesheet" href="embed.css">
 </head>
 <body>
-  <canvas id="scene" class="embed-scene" role="img" aria-label="Embedded 3D model view"></canvas>
-  <div id="embed-status" class="embed-status" role="status" aria-live="polite">Loading model…</div>
-  <div id="error-panel" class="embed-error" role="alert" hidden>
-    <div class="embed-error-title">Could not load model — <code id="error-class"></code></div>
-    <p id="error-detail" class="embed-error-detail"></p>
-    <p id="error-next" class="embed-error-next"></p>
-  </div>
-  <a id="open-in-cardis" class="embed-open-link" href="viewer.html" target="_blank" rel="noopener noreferrer">
-    <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
-      <circle cx="32" cy="32" r="26" stroke="#ff5a36" stroke-width="5.5"/>
-      <path d="M32 15 46.5 23.5 32 32 17.5 23.5Z" fill="#ff5a36"/>
-      <path d="M17.5 23.5 32 32v17l-14.5-8.5Z" fill="currentColor"/>
-      <path d="M32 32 46.5 23.5v17L32 49Z" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
-    </svg>
-    <span>Open in CARDIS</span>
-  </a>
+  <main>
+    <canvas id="scene" class="embed-scene" tabindex="0" role="img" aria-label="Embedded 3D model view" aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + = -"></canvas>
+    <div id="embed-status" class="embed-status" role="status" aria-live="polite">Loading model…</div>
+    <div id="error-panel" class="embed-error" role="alert" hidden>
+      <div class="embed-error-title">Could not load model — <code id="error-class"></code></div>
+      <p id="error-detail" class="embed-error-detail"></p>
+      <p id="error-next" class="embed-error-next"></p>
+    </div>
+    <a id="open-in-cardis" class="embed-open-link" href="viewer.html" target="_blank" rel="noopener noreferrer">
+      <svg viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <circle cx="32" cy="32" r="26" stroke="#ff5a36" stroke-width="5.5"/>
+        <path d="M32 15 46.5 23.5 32 32 17.5 23.5Z" fill="#ff5a36"/>
+        <path d="M17.5 23.5 32 32v17l-14.5-8.5Z" fill="currentColor"/>
+        <path d="M32 32 46.5 23.5v17L32 49Z" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
+      </svg>
+      <span>Open in CARDIS</span>
+    </a>
+  </main>
   <script type="module" src="embed.js"></script>
 </body>
 </html>

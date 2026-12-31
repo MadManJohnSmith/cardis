@@ -16,6 +16,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+main {
+  width: 100%;
+  height: 100%;
+}
+
 .embed-scene {
   display: block;
   width: 100vw;
@@ -25,6 +30,11 @@ body {
 }
 .embed-scene:active {
   cursor: grabbing;
+}
+.embed-scene:focus-visible {
+  outline: 2px solid #ff5a36;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 4px rgba(17, 18, 20, 0.85);
 }
 .embed-scene[hidden] {
   display: none;
@@ -106,11 +116,15 @@ body {
   backdrop-filter: blur(6px);
   transition: border-color 0.15s, background 0.15s;
 }
-.embed-open-link:hover,
+.embed-open-link:hover {
+  border-color: #ff5a36;
+  background: rgba(25, 26, 30, 0.95);
+}
 .embed-open-link:focus-visible {
   border-color: #ff5a36;
   background: rgba(25, 26, 30, 0.95);
-  outline: none;
+  outline: 2px solid #ff5a36;
+  outline-offset: 2px;
 }
 .embed-open-link svg {
   width: 16px;

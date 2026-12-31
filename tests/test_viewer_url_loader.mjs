@@ -350,8 +350,26 @@ test("buildEmbedSnippet sanitizes URLs and escapes HTML attribute injection atte
   );
   assert.equal(
     snippet,
-    '<iframe\n  src="https://cardis.example/viewer/embed.html#model=https%3A%2F%2Fexample.com%2Fa.CATPart"\n  width="100%" height="480" frameborder="0"></iframe>',
+    '<iframe\n  src="https://cardis.example/viewer/embed.html#model=https%3A%2F%2Fexample.com%2Fa.CATPart"\n  title="CARDIS 3D model viewer"\n  width="100%" height="480" frameborder="0"></iframe>',
   );
+
+  // Custom title is HTML-attribute-escaped; empty or whitespace-only falls back to default
+  const customTitleSnippet = buildEmbedSnippet(
+    "https://cardis.example/viewer/embed.html?sample=box.sample",
+    { title: 'Bracket "A" <v2> & \'Co.\'' },
+  );
+  assert.equal(
+    customTitleSnippet,
+    '<iframe\n  src="https://cardis.example/viewer/embed.html?sample=box.sample"\n  title="Bracket &quot;A&quot; &lt;v2&gt; &amp; &#39;Co.&#39;"\n  width="100%" height="480" frameborder="0"></iframe>',
+  );
+
+  for (const blankTitle of ["", "   ", null]) {
+    const fallbackSnippet = buildEmbedSnippet(
+      "https://cardis.example/viewer/embed.html?sample=box.sample",
+      { title: blankTitle },
+    );
+    assert.equal(fallbackSnippet.includes('title="CARDIS 3D model viewer"'), true);
+  }
 
   // Injection attempt in hash gets percent-encoded by URL and attribute-escaped
   const crafted = buildEmbedSnippet(
