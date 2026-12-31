@@ -5,6 +5,7 @@ export const SECTION_AXES = ["x", "y", "z"];
 export const SLIDER_MIN = 0;
 export const SLIDER_MAX = 1000;
 export const SLIDER_MID = 500;
+export const DEFAULT_CAP_COLOR = "#d47a4a";
 
 export const AXIS_VECTORS = {
   x: [1, 0, 0],
@@ -17,13 +18,28 @@ function clamp(v, lo, hi) {
 }
 
 /**
+ * Normalizes a hex color string to lowercase `#rrggbb`, returning fallback if invalid.
+ */
+export function normalizeCapColor(value, fallback = DEFAULT_CAP_COLOR) {
+  if (typeof value !== "string") return fallback;
+  const trimmed = value.trim();
+  const m = /^#?([0-9a-fA-F]{6})$/.exec(trimmed);
+  if (!m) return fallback;
+  return `#${m[1].toLowerCase()}`;
+}
+
+/**
  * Creates the default multi-axis section state.
  * X is enabled by default at midpoint (unflipped); Y and Z start disabled.
+ * Solid caps start enabled; diagonal hatching starts disabled.
  */
 export function createSectionState() {
   return {
     open: false,
     showPlanes: true,
+    showCaps: true,
+    showHatching: false,
+    capColor: DEFAULT_CAP_COLOR,
     axes: {
       x: { enabled: true, flipped: false, slider: SLIDER_MID, offset: null },
       y: { enabled: false, flipped: false, slider: SLIDER_MID, offset: null },
@@ -34,9 +50,13 @@ export function createSectionState() {
 
 /**
  * Resets all three axes to default midpoint offsets, unflipped direction,
- * and default enablement (X active, Y/Z inactive), preserving panel open state.
+ * default enablement (X active, Y/Z inactive), and default cap/hatching settings,
+ * preserving panel open state.
  */
 export function resetSectionState(state) {
+  state.showCaps = true;
+  state.showHatching = false;
+  state.capColor = DEFAULT_CAP_COLOR;
   state.axes.x = { enabled: true, flipped: false, slider: SLIDER_MID, offset: null };
   state.axes.y = { enabled: false, flipped: false, slider: SLIDER_MID, offset: null };
   state.axes.z = { enabled: false, flipped: false, slider: SLIDER_MID, offset: null };
@@ -128,8 +148,9 @@ export function buildClippingPlanes(state, fit, THREE = null) {
 
 /**
  * Encodes active section planes for the `cut` URL query parameter.
- * Single unflipped axis produces legacy-identical `x:500`.
+ * Single unflipped axis with default cap/hatching settings produces legacy-identical `x:500`.
  * Flipped axes prefix `-` (e.g. `-x:580`); multiple axes are comma-separated (`-x:580,z:420`).
+ * Non-default cap/hatching/color settings append `cap:0`, `hatch:1`, and/or `color:rrggbb`.
  */
 export function encodeSectionCut(state) {
   if (!state || !state.open) return "";
@@ -140,27 +161,60 @@ export function encodeSectionCut(state) {
     const s = Math.round(clamp(Number(ax.slider), SLIDER_MIN, SLIDER_MAX));
     parts.push(`${ax.flipped ? "-" : ""}${axis}:${s}`);
   }
+  if (parts.length === 0) return "";
+  if (state.showCaps === false) {
+    parts.push("cap:0");
+  }
+  if (state.showHatching === true) {
+    parts.push("hatch:1");
+  }
+  const color = normalizeCapColor(state.capColor, DEFAULT_CAP_COLOR);
+  if (color !== DEFAULT_CAP_COLOR) {
+    parts.push(`color:${color.slice(1)}`);
+  }
   return parts.join(",");
 }
 
 /**
- * Decodes a `cut` URL parameter into axis entries.
- * Supports both legacy single-plane `x:500` and multi-axis `-x:580,z:420`.
- * Returns null if the parameter is empty or invalid.
+ * Decodes a `cut` URL parameter into axis entries and optional cap/hatching settings.
+ * Supports both legacy single-plane `x:500`, multi-axis `-x:580,z:420`, and optional
+ * `cap:0|1`, `hatch:0|1`, `color:rrggbb` tokens.
+ * Returns null if the parameter is empty, invalid, or contains no axis planes.
  */
 export function decodeSectionCut(param) {
   if (!param || typeof param !== "string") return null;
   const tokens = param.split(",").map((t) => t.trim()).filter(Boolean);
   if (tokens.length === 0) return null;
   const parsed = {};
+  let axisCount = 0;
   for (const token of tokens) {
-    const m = /^(-)?([xyz]):(\d{1,4})$/.exec(token);
-    if (!m) return null;
-    const flipped = Boolean(m[1]);
-    const axis = m[2];
-    const slider = Math.min(Number(m[3]), SLIDER_MAX);
-    parsed[axis] = { enabled: true, flipped, slider, offset: null };
+    const axisMatch = /^(-)?([xyz]):(\d{1,4})$/.exec(token);
+    if (axisMatch) {
+      const flipped = Boolean(axisMatch[1]);
+      const axis = axisMatch[2];
+      const slider = Math.min(Number(axisMatch[3]), SLIDER_MAX);
+      parsed[axis] = { enabled: true, flipped, slider, offset: null };
+      axisCount += 1;
+      continue;
+    }
+    const capMatch = /^cap:([01])$/.exec(token);
+    if (capMatch) {
+      parsed.showCaps = capMatch[1] === "1";
+      continue;
+    }
+    const hatchMatch = /^hatch:([01])$/.exec(token);
+    if (hatchMatch) {
+      parsed.showHatching = hatchMatch[1] === "1";
+      continue;
+    }
+    const colorMatch = /^color:([0-9a-fA-F]{6})$/.exec(token);
+    if (colorMatch) {
+      parsed.capColor = `#${colorMatch[1].toLowerCase()}`;
+      continue;
+    }
+    return null;
   }
+  if (axisCount === 0) return null;
   return parsed;
 }
 
@@ -176,6 +230,11 @@ export function applyDecodedCut(state, decoded) {
       state.axes[axis] = { enabled: false, flipped: false, slider: SLIDER_MID, offset: null };
     }
   }
+  state.showCaps = typeof decoded.showCaps === "boolean" ? decoded.showCaps : true;
+  state.showHatching = typeof decoded.showHatching === "boolean" ? decoded.showHatching : false;
+  state.capColor = typeof decoded.capColor === "string"
+    ? normalizeCapColor(decoded.capColor, DEFAULT_CAP_COLOR)
+    : DEFAULT_CAP_COLOR;
   state.open = true;
   return true;
 }

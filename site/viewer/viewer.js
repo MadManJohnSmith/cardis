@@ -83,6 +83,7 @@ import {
 import { collectExportScene } from "./export.js";
 import { createExportDialog } from "./export_dialog.js";
 import {
+  DEFAULT_CAP_COLOR,
   SECTION_AXES,
   applyDecodedCut,
   buildClippingPlanes,
@@ -90,10 +91,12 @@ import {
   decodeSectionCut,
   encodeSectionCut,
   formatOffset,
+  normalizeCapColor,
   offsetToSlider,
   resetSectionState,
   resolveAxisOffset,
 } from "./section.js";
+import { createSectionCapManager } from "./section_caps.js";
 import {
   loadShortcutMode,
   resolveShortcutAction,
@@ -230,7 +233,7 @@ const els = {
 // draw: say so on the page instead of staying at "loading the decoder…".
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas: els.canvas, antialias: true, alpha: true });
+  renderer = new THREE.WebGLRenderer({ canvas: els.canvas, antialias: true, alpha: true, stencil: true });
 } catch (err) {
   els.status.textContent = "This browser cannot draw 3D: WebGL is turned off or not available.";
   els.errorPanel.hidden = false;
@@ -283,6 +286,7 @@ key.position.set(1, 2, 1.5);
 camera.add(key);
 camera.add(key.target);
 const orientationGizmo = createOrientationGizmo({ mode: "part" });
+const sectionCapManager = createSectionCapManager(THREE);
 let showOriginAxes = false;
 let originAxesGroup = null;
 const renderSize = new THREE.Vector2();
@@ -317,6 +321,31 @@ function refreshOriginAxes(radiusOverride = null) {
 }
 refreshOriginAxes(10);
 
+function renderSectionCapsPass() {
+  if (
+    typeof sectionState === "undefined" ||
+    !sectionState ||
+    !sectionState.open ||
+    !sectionState.showCaps ||
+    viewerState.status !== "loaded"
+  ) {
+    return;
+  }
+  const capRoots =
+    viewerState.mode === "assembly"
+      ? assemblyScene && assemblyScene.root
+        ? [assemblyScene.root]
+        : []
+      : meshObject
+        ? [meshObject]
+        : [];
+  const skipMaterials =
+    viewerState.mode === "assembly" && assemblyScene && assemblyScene.ghostMaterial
+      ? new Set([assemblyScene.ghostMaterial])
+      : null;
+  sectionCapManager.render(renderer, camera, sectionState, currentFit(), capRoots, skipMaterials);
+}
+
 function renderFrame() {
   if (contextLost) return;
   if (els.gizmoOverlay) els.gizmoOverlay.hidden = els.canvas.hidden;
@@ -328,6 +357,7 @@ function renderFrame() {
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, w, h);
   renderer.render(scene, camera);
+  renderSectionCapsPass();
 
   if (orientationGizmo && w > 0 && h > 0) {
     const savedClipping = renderer.clippingPlanes;
@@ -823,6 +853,9 @@ function clearScene() {
   if (typeof clearMeasure === "function") clearMeasure();
   if (typeof sectionHelperGroup !== "undefined" && sectionHelperGroup) {
     sectionHelperGroup.visible = false;
+  }
+  if (sectionCapManager) {
+    sectionCapManager.dispose();
   }
   shareSource = null;
   requestRender();
@@ -1965,6 +1998,9 @@ function publishState() {
     viewerState.section = {
       open: sectionState.open,
       showPlanes: sectionState.showPlanes,
+      showCaps: sectionState.showCaps,
+      showHatching: sectionState.showHatching,
+      capColor: sectionState.capColor,
       clippingPlanes: renderer.clippingPlanes.length,
       axes: Object.fromEntries(
         SECTION_AXES.map((axis) => [
@@ -3655,6 +3691,9 @@ if (searchInput) {
 const sectionBtn = document.getElementById("section-toggle");
 const sectionPanel = document.getElementById("section-panel");
 const sectionShowPlanes = document.getElementById("section-show-planes");
+const sectionShowCaps = document.getElementById("section-show-caps");
+const sectionShowHatching = document.getElementById("section-show-hatching");
+const sectionCapColor = document.getElementById("section-cap-color");
 const sectionResetBtn = document.getElementById("section-reset");
 const sectionControls = Object.fromEntries(
   SECTION_AXES.map((axis) => [
@@ -3717,6 +3756,9 @@ function syncSectionUI(fit, skipOffsetAxis = null) {
   if (sectionBtn) sectionBtn.setAttribute("aria-pressed", String(sectionState.open));
   if (sectionPanel) sectionPanel.hidden = !sectionState.open;
   if (sectionShowPlanes) sectionShowPlanes.checked = sectionState.showPlanes;
+  if (sectionShowCaps) sectionShowCaps.checked = sectionState.showCaps;
+  if (sectionShowHatching) sectionShowHatching.checked = sectionState.showHatching;
+  if (sectionCapColor) sectionCapColor.value = normalizeCapColor(sectionState.capColor, DEFAULT_CAP_COLOR);
   for (const axis of SECTION_AXES) {
     const ax = sectionState.axes[axis];
     const ctrl = sectionControls[axis];
@@ -3779,6 +3821,24 @@ if (sectionBtn) {
 if (sectionShowPlanes) {
   sectionShowPlanes.addEventListener("change", () => {
     sectionState.showPlanes = sectionShowPlanes.checked;
+    applySection();
+  });
+}
+if (sectionShowCaps) {
+  sectionShowCaps.addEventListener("change", () => {
+    sectionState.showCaps = sectionShowCaps.checked;
+    applySection();
+  });
+}
+if (sectionShowHatching) {
+  sectionShowHatching.addEventListener("change", () => {
+    sectionState.showHatching = sectionShowHatching.checked;
+    applySection();
+  });
+}
+if (sectionCapColor) {
+  sectionCapColor.addEventListener("input", () => {
+    sectionState.capColor = normalizeCapColor(sectionCapColor.value, DEFAULT_CAP_COLOR);
     applySection();
   });
 }
@@ -4142,6 +4202,7 @@ function renderOffscreenFrame(width, height, transparent, captureFn) {
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, w, h);
     renderer.render(scene, camera);
+    renderSectionCapsPass();
     return captureFn(w, h);
   } finally {
     renderer.setClearColor(resolvedBackground, 1);
@@ -4203,6 +4264,7 @@ function captureSnapshotBlob(width, height, transparent) {
       renderer.setScissorTest(false);
       renderer.setViewport(0, 0, w, h);
       renderer.render(scene, camera);
+      renderSectionCapsPass();
       if (typeof els.canvas.toBlob !== "function") {
         restore();
         resolve(null);

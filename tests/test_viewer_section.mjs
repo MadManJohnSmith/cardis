@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import * as THREE from "../site/viewer/three.module.min.js";
 import {
+  DEFAULT_CAP_COLOR,
   SLIDER_MID,
   applyDecodedCut,
   buildClippingPlanes,
@@ -10,11 +11,13 @@ import {
   decodeSectionCut,
   encodeSectionCut,
   formatOffset,
+  normalizeCapColor,
   offsetToSlider,
   resetSectionState,
   resolveAxisOffset,
   sliderToOffset,
 } from "../site/viewer/section.js";
+import { capQuadRotation, createSectionCapManager } from "../site/viewer/section_caps.js";
 
 test("default section state starts closed with X enabled at midpoint and Y/Z disabled", () => {
   const s = createSectionState();
@@ -132,3 +135,178 @@ test("computePlaneParams, resolveAxisOffset, and formatOffset handle edge values
   assert.equal(formatOffset(14.5), "14.5");
   assert.equal(formatOffset(-6.25), "-6.25");
 });
+
+test("default section state enables solid caps, disables hatching, and resets cap settings cleanly", () => {
+  const s = createSectionState();
+  assert.equal(s.showCaps, true);
+  assert.equal(s.showHatching, false);
+  assert.equal(s.capColor, DEFAULT_CAP_COLOR);
+  assert.equal(normalizeCapColor("#3366AA"), "#3366aa");
+  assert.equal(normalizeCapColor("bad-color"), DEFAULT_CAP_COLOR);
+
+  s.open = true;
+  s.showCaps = false;
+  s.showHatching = true;
+  s.capColor = "#224466";
+  resetSectionState(s);
+  assert.equal(s.open, true);
+  assert.equal(s.showCaps, true);
+  assert.equal(s.showHatching, false);
+  assert.equal(s.capColor, DEFAULT_CAP_COLOR);
+});
+
+test("URL encode/decode preserves cap, hatching, and cap color while staying backward compatible", () => {
+  const s = createSectionState();
+  s.open = true;
+  s.axes.x = { enabled: true, flipped: false, slider: 500, offset: null };
+  s.axes.y = { enabled: true, flipped: true, slider: 350, offset: null };
+  s.showCaps = true;
+  s.showHatching = true;
+  s.capColor = "#336699";
+
+  const encoded = encodeSectionCut(s);
+  assert.equal(encoded, "x:500,-y:350,hatch:1,color:336699");
+
+  const restored = createSectionState();
+  assert.equal(applyDecodedCut(restored, decodeSectionCut(encoded)), true);
+  assert.equal(restored.open, true);
+  assert.equal(restored.showCaps, true);
+  assert.equal(restored.showHatching, true);
+  assert.equal(restored.capColor, "#336699");
+  assert.equal(restored.axes.x.enabled, true);
+  assert.equal(restored.axes.y.enabled, true);
+  assert.equal(restored.axes.y.flipped, true);
+  assert.equal(restored.axes.y.slider, 350);
+
+  // Cap disabled round-trip
+  s.showCaps = false;
+  s.showHatching = false;
+  s.capColor = DEFAULT_CAP_COLOR;
+  const noCapEncoded = encodeSectionCut(s);
+  assert.equal(noCapEncoded, "x:500,-y:350,cap:0");
+  const restoredNoCap = createSectionState();
+  assert.equal(applyDecodedCut(restoredNoCap, decodeSectionCut(noCapEncoded)), true);
+  assert.equal(restoredNoCap.showCaps, false);
+  assert.equal(restoredNoCap.showHatching, false);
+  assert.equal(restoredNoCap.capColor, DEFAULT_CAP_COLOR);
+
+  // Legacy cut string restores default cap/hatching/color
+  const legacy = createSectionState();
+  legacy.showCaps = false;
+  legacy.showHatching = true;
+  legacy.capColor = "#112233";
+  assert.equal(applyDecodedCut(legacy, decodeSectionCut("-x:580,z:420")), true);
+  assert.equal(legacy.showCaps, true);
+  assert.equal(legacy.showHatching, false);
+  assert.equal(legacy.capColor, DEFAULT_CAP_COLOR);
+
+  // Invalid metadata tokens or metadata without axes return null
+  assert.equal(decodeSectionCut("cap:0"), null);
+  assert.equal(decodeSectionCut("x:500,cap:2"), null);
+  assert.equal(decodeSectionCut("x:500,hatch:yes"), null);
+  assert.equal(decodeSectionCut("x:500,color:xyz"), null);
+});
+
+test("capQuadRotation orients each cap quad outward from the kept half-space", () => {
+  for (const axis of ["x", "y", "z"]) {
+    for (const flipped of [false, true]) {
+      const { normal } = computePlaneParams(axis, 0, flipped);
+      const [rx, ry, rz] = capQuadRotation(axis, flipped);
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz));
+      const quadNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+      assert.ok(Math.abs(quadNormal.x + normal[0]) < 1e-6);
+      assert.ok(Math.abs(quadNormal.y + normal[1]) < 1e-6);
+      assert.ok(Math.abs(quadNormal.z + normal[2]) < 1e-6);
+    }
+  }
+});
+
+test("createSectionCapManager renders per-axis stencil passes, clips multi-axis caps cleanly, and disposes resources", () => {
+  const manager = createSectionCapManager(THREE);
+  const fit = { center: new THREE.Vector3(0, 0, 0), radius: 10 };
+  const state = createSectionState();
+  state.open = true;
+  state.showCaps = true;
+  state.showHatching = true;
+  state.capColor = "#4477aa";
+  state.axes.x = { enabled: true, flipped: false, slider: 500, offset: 0 };
+  state.axes.y = { enabled: true, flipped: true, slider: 500, offset: 2 };
+
+  const sourceGeom = new THREE.BoxGeometry(4, 4, 4);
+  let sourceGeomDisposed = false;
+  const origDispose = sourceGeom.dispose.bind(sourceGeom);
+  sourceGeom.dispose = () => {
+    sourceGeomDisposed = true;
+    origDispose();
+  };
+  const solidMat = new THREE.MeshBasicMaterial();
+  const ghostMat = new THREE.MeshBasicMaterial();
+  const root = new THREE.Group();
+  const solidMesh = new THREE.Mesh(sourceGeom, solidMat);
+  const ghostMesh = new THREE.Mesh(sourceGeom, ghostMat);
+  const hiddenMesh = new THREE.Mesh(sourceGeom, solidMat);
+  hiddenMesh.visible = false;
+  root.add(solidMesh, ghostMesh, hiddenMesh);
+  root.updateMatrixWorld(true);
+
+  const calls = [];
+  const fakeRenderer = {
+    clippingPlanes: ["sentinel"],
+    autoClear: true,
+    clearStencil() {
+      calls.push({ type: "clearStencil" });
+    },
+    render(sc) {
+      calls.push({
+        type: "render",
+        sceneName: sc.name,
+        planeCount: this.clippingPlanes.length,
+        side: sc.overrideMaterial ? sc.overrideMaterial.side : null,
+      });
+    },
+  };
+  const camera = new THREE.PerspectiveCamera();
+
+  // Disabled caps should be a no-op
+  state.showCaps = false;
+  assert.equal(manager.render(fakeRenderer, camera, state, fit, [root], new Set([ghostMat])), false);
+  assert.equal(calls.length, 0);
+
+  // Enabled 2-axis caps: each axis clears stencil, runs Back+Front clipped by [plane_i], then cap clipped by [otherPlane]
+  state.showCaps = true;
+  assert.equal(manager.render(fakeRenderer, camera, state, fit, [root], new Set([ghostMat])), true);
+  assert.equal(manager.isInitialized, true);
+  assert.equal(manager.getPooledStencilCount(), 1); // excludes ghostMesh and hiddenMesh
+  assert.deepEqual(fakeRenderer.clippingPlanes, ["sentinel"]);
+  assert.equal(fakeRenderer.autoClear, true);
+
+  // 2 axes * (1 clearStencil + 2 stencil renders + 1 cap render) = 8 calls
+  assert.equal(calls.length, 8);
+  assert.equal(calls[0].type, "clearStencil");
+  assert.equal(calls[1].sceneName, "SectionStencilScene");
+  assert.equal(calls[1].planeCount, 1);
+  assert.equal(calls[1].side, THREE.BackSide);
+  assert.equal(calls[2].sceneName, "SectionStencilScene");
+  assert.equal(calls[2].planeCount, 1);
+  assert.equal(calls[2].side, THREE.FrontSide);
+  assert.equal(calls[3].sceneName, "SectionCapScene");
+  assert.equal(calls[3].planeCount, 1); // clipped by the OTHER active plane
+
+  // Verify shader uniforms updated
+  const caps = manager.getCapMeshes();
+  assert.equal(caps.x.material.uniforms.uHatchEnabled.value, 1.0);
+  assert.equal(caps.x.material.uniforms.uCapColor.value.getHexString(), "4477aa");
+
+  // Dispose cleans up cap resources without disposing source scene geometry
+  manager.dispose();
+  assert.equal(manager.isInitialized, false);
+  assert.equal(manager.getPooledStencilCount(), 0);
+  assert.deepEqual(manager.getCapMeshes(), {});
+  assert.equal(sourceGeomDisposed, false);
+
+  // Clean up test source resources
+  origDispose();
+  solidMat.dispose();
+  ghostMat.dispose();
+});
+
