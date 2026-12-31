@@ -316,11 +316,14 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
 
   const state = {
     mode: "part",
+    navigationMode: opts.navigationMode === "free-orbit" ? "free-orbit" : "fixed-up", // "fixed-up" | "free-orbit"
     target: new THREE.Vector3(0, 0, 0),
     radius: 10,
     az: Math.PI * 0.25,
     pol: 0.9553166, // atan(sqrt(2)) off the up axis: the CATIA iso elevation
     upAxis: modeUpAxis("part"),
+    freeDir: new THREE.Vector3(),
+    freeUp: new THREE.Vector3(),
     dragging: false,
     dragMode: null, // "orbit" | "pan" | null
     lastX: 0,
@@ -352,6 +355,83 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
     return { u, h, b };
   }
 
+  function sphericalDir(pol = state.pol, az = state.az) {
+    const { u, h, b } = basis();
+    const clampedPol = Math.min(Math.max(pol, PHI_MIN), PHI_MAX);
+    const sinPol = Math.sin(clampedPol);
+    return new THREE.Vector3()
+      .addScaledVector(u, Math.cos(clampedPol))
+      .addScaledVector(h, sinPol * Math.cos(az))
+      .addScaledVector(b, sinPol * Math.sin(az))
+      .normalize();
+  }
+
+  function orthogonalUp(dir, refUp) {
+    const ortho = refUp.clone().addScaledVector(dir, -refUp.dot(dir));
+    if (ortho.lengthSq() > 1e-12) return ortho.normalize();
+    const { h } = basis();
+    const fallback = h.clone().addScaledVector(dir, -h.dot(dir));
+    if (fallback.lengthSq() > 1e-12) return fallback.normalize();
+    const axes = [
+      new THREE.Vector3(1, 0, 0),
+      new THREE.Vector3(0, 1, 0),
+      new THREE.Vector3(0, 0, 1),
+    ];
+    let best = axes[0];
+    for (const axis of axes) {
+      if (Math.abs(axis.dot(dir)) < Math.abs(best.dot(dir))) best = axis;
+    }
+    return best.clone().addScaledVector(dir, -best.dot(dir)).normalize();
+  }
+
+  function syncFreeFromSpherical() {
+    const dir = sphericalDir();
+    state.freeDir.copy(dir);
+    state.freeUp.copy(orthogonalUp(dir, state.upAxis));
+  }
+
+  function syncFreeFromCamera() {
+    const offset = camera.position.clone().sub(state.target);
+    if (offset.lengthSq() <= 1e-12) {
+      syncFreeFromSpherical();
+      return;
+    }
+    state.freeDir.copy(offset.normalize());
+    const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+    if (camUp.lengthSq() > 1e-12) {
+      state.freeUp.copy(orthogonalUp(state.freeDir, camUp));
+    } else {
+      state.freeUp.copy(orthogonalUp(state.freeDir, state.upAxis));
+    }
+  }
+
+  function currentDir() {
+    if (state.navigationMode === "free-orbit" && state.freeDir.lengthSq() > 1e-12) {
+      return state.freeDir.clone().normalize();
+    }
+    return sphericalDir();
+  }
+
+  function rotateFreeOrbit(dAz, dPol) {
+    if (state.freeDir.lengthSq() <= 1e-12 || state.freeUp.lengthSq() <= 1e-12) {
+      syncFreeFromSpherical();
+    }
+    if (dAz !== 0) {
+      const qYaw = new THREE.Quaternion().setFromAxisAngle(state.freeUp, dAz);
+      state.freeDir.applyQuaternion(qYaw);
+    }
+    if (dPol !== 0) {
+      const right = new THREE.Vector3().crossVectors(state.freeUp, state.freeDir).normalize();
+      const qPitch = new THREE.Quaternion().setFromAxisAngle(right, dPol);
+      state.freeDir.applyQuaternion(qPitch);
+      state.freeUp.applyQuaternion(qPitch);
+    }
+    state.freeDir.normalize();
+    state.freeUp.copy(orthogonalUp(state.freeDir, state.freeUp));
+  }
+
+  syncFreeFromSpherical();
+
   function syncProjection(r = state.radius) {
     if (camera.isOrthographicCamera) {
       syncOrthoCamera(camera, r, fov, aspect);
@@ -359,6 +439,17 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
   }
 
   function apply() {
+    if (state.navigationMode === "free-orbit") {
+      if (state.freeDir.lengthSq() <= 1e-12 || state.freeUp.lengthSq() <= 1e-12) {
+        syncFreeFromSpherical();
+      }
+      camera.position.copy(state.target).addScaledVector(state.freeDir, state.radius);
+      camera.up.copy(state.freeUp);
+      camera.lookAt(state.target);
+      syncProjection(state.radius);
+      onChange();
+      return;
+    }
     state.pol = Math.min(Math.max(state.pol, PHI_MIN), PHI_MAX);
     const { u, h, b } = basis();
     const sinPol = Math.sin(state.pol);
@@ -370,6 +461,7 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
       .add(state.target);
     camera.up.copy(u);
     camera.lookAt(state.target);
+    syncFreeFromCamera();
     syncProjection(state.radius);
     onChange();
   }
@@ -442,13 +534,17 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
     apply();
   }
 
-  /* Re-base the spherical state from an exact camera pose (used when a
-     transition is cancelled mid-flight and on preset completion). */
+  /* Re-base the spherical and free-orbit state from an exact camera pose
+     (used when a transition is cancelled mid-flight and on preset completion). */
   function rebaseFromPose(dir, up, target, radius) {
-    const pose = poseFromDirUp(dir, up, state.az);
+    const d = dir.clone().normalize();
+    const u = up.clone().normalize();
+    const pose = poseFromDirUp(d, u, state.az);
     state.az = pose.az;
-    state.pol = pose.pol;
+    state.pol = Math.min(Math.max(pose.pol, PHI_MIN), PHI_MAX);
     state.upAxis.copy(pose.upAxis);
+    state.freeDir.copy(d);
+    state.freeUp.copy(orthogonalUp(d, u));
     state.target.copy(target);
     state.radius = Math.max(radius, 0.01);
   }
@@ -461,7 +557,14 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
     // The exact mid-flight pose: the tween's lerped target/radius and
     // the camera's current orientation.
     const dir = camera.position.clone().sub(tr.target).normalize();
-    rebaseFromPose(dir, camera.up, tr.target, tr.radius);
+    if (state.navigationMode === "free-orbit") {
+      const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+      const savedUpAxis = state.upAxis.clone();
+      rebaseFromPose(dir, camUp.lengthSq() > 1e-12 ? camUp : camera.up, tr.target, tr.radius);
+      state.upAxis.copy(savedUpAxis);
+    } else {
+      rebaseFromPose(dir, camera.up, tr.target, tr.radius);
+    }
     apply();
   }
 
@@ -543,6 +646,84 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
 
   function setMode(mode) {
     state.mode = mode === "assembly" ? "assembly" : "part";
+    state.upAxis.copy(modeUpAxis(state.mode));
+    if (state.navigationMode === "fixed-up") {
+      syncFreeFromSpherical();
+    }
+  }
+
+  function resolveUpAxisVector(axis) {
+    if (typeof axis === "string") {
+      const key = axis.trim().toLowerCase();
+      if (key === "y" || key === "+y") return new THREE.Vector3(0, 1, 0);
+      if (key === "-y") return new THREE.Vector3(0, -1, 0);
+      if (key === "z" || key === "+z") return new THREE.Vector3(0, 0, 1);
+      if (key === "-z") return new THREE.Vector3(0, 0, -1);
+      if (key === "x" || key === "+x") return new THREE.Vector3(1, 0, 0);
+      if (key === "-x") return new THREE.Vector3(-1, 0, 0);
+      throw new Error(`unknown up axis: ${axis}`);
+    }
+    if (Array.isArray(axis) && axis.length >= 3) {
+      const v = new THREE.Vector3(axis[0], axis[1], axis[2]);
+      if (v.lengthSq() > 1e-12) return v.normalize();
+    } else if (axis && typeof axis.x === "number" && typeof axis.y === "number" && typeof axis.z === "number") {
+      const v = new THREE.Vector3(axis.x, axis.y, axis.z);
+      if (v.lengthSq() > 1e-12) return v.normalize();
+    }
+    throw new Error(`invalid up axis: ${axis}`);
+  }
+
+  function setUpAxis(axis) {
+    const nextUp = resolveUpAxisVector(axis);
+    cancelTransition();
+    const dir = currentDir();
+    const pose = poseFromDirUp(dir, nextUp, state.az);
+    state.az = pose.az;
+    state.pol = Math.min(Math.max(pose.pol, PHI_MIN), PHI_MAX);
+    state.upAxis.copy(pose.upAxis);
+    state.currentView = null;
+    if (state.navigationMode === "free-orbit") {
+      const nextDir = sphericalDir(state.pol, state.az);
+      state.freeDir.copy(nextDir);
+      state.freeUp.copy(orthogonalUp(nextDir, state.upAxis));
+    }
+    apply();
+  }
+
+  function flipUp() {
+    cancelTransition();
+    const dir = currentDir();
+    const nextUp = state.upAxis.clone().negate().normalize();
+    const pose = poseFromDirUp(dir, nextUp, state.az);
+    state.az = pose.az;
+    state.pol = Math.min(Math.max(pose.pol, PHI_MIN), PHI_MAX);
+    state.upAxis.copy(pose.upAxis);
+    state.currentView = null;
+    if (state.navigationMode === "free-orbit") {
+      state.freeUp.negate();
+      state.freeUp.copy(orthogonalUp(state.freeDir, state.freeUp));
+    }
+    apply();
+  }
+
+  function setNavigationMode(mode) {
+    const next = mode === "free-orbit" ? "free-orbit" : "fixed-up";
+    if (next === state.navigationMode) return;
+    cancelTransition();
+    if (next === "free-orbit") {
+      syncFreeFromCamera();
+      state.navigationMode = "free-orbit";
+      apply();
+      return;
+    }
+    // Returning from free-orbit to fixed-up: rebase spherical angles onto
+    // state.upAxis and clamp pol to avoid NaN or sudden roll near poles.
+    const dir = currentDir();
+    const pose = poseFromDirUp(dir, state.upAxis, state.az);
+    state.az = pose.az;
+    state.pol = Math.min(Math.max(pose.pol, PHI_MIN), PHI_MAX);
+    state.navigationMode = "fixed-up";
+    apply();
   }
 
   /* --- user interaction (drag orbit, wheel and pinch dolly) ------- */
@@ -616,9 +797,13 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
         apply();
         return;
       }
-      const TWO_PI = Math.PI * 2;
-      state.az = (state.az - dx * 0.008) % TWO_PI;
-      state.pol = Math.min(Math.max(state.pol - dy * 0.008, PHI_MIN), PHI_MAX);
+      if (state.navigationMode === "free-orbit") {
+        rotateFreeOrbit(-dx * 0.008, -dy * 0.008);
+      } else {
+        const TWO_PI = Math.PI * 2;
+        state.az = (state.az - dx * 0.008) % TWO_PI;
+        state.pol = Math.min(Math.max(state.pol - dy * 0.008, PHI_MIN), PHI_MAX);
+      }
       apply();
     });
     const endDrag = (ev) => {
@@ -664,19 +849,23 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
       switch (ev.key) {
         case "ArrowLeft":
           cancelTransition();
-          state.az = (state.az + step) % TWO_PI;
+          if (state.navigationMode === "free-orbit") rotateFreeOrbit(step, 0);
+          else state.az = (state.az + step) % TWO_PI;
           break;
         case "ArrowRight":
           cancelTransition();
-          state.az = (state.az - step) % TWO_PI;
+          if (state.navigationMode === "free-orbit") rotateFreeOrbit(-step, 0);
+          else state.az = (state.az - step) % TWO_PI;
           break;
         case "ArrowUp":
           cancelTransition();
-          state.pol = Math.min(Math.max(state.pol - step, PHI_MIN), PHI_MAX);
+          if (state.navigationMode === "free-orbit") rotateFreeOrbit(0, -step);
+          else state.pol = Math.min(Math.max(state.pol - step, PHI_MIN), PHI_MAX);
           break;
         case "ArrowDown":
           cancelTransition();
-          state.pol = Math.min(Math.max(state.pol + step, PHI_MIN), PHI_MAX);
+          if (state.navigationMode === "free-orbit") rotateFreeOrbit(0, step);
+          else state.pol = Math.min(Math.max(state.pol + step, PHI_MIN), PHI_MAX);
           break;
         case "+":
         case "=":
@@ -707,9 +896,23 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
     setAspect,
     setCamera,
     setMode,
+    setUpAxis,
+    flipUp,
+    setNavigationMode,
     setPreset,
     /* The orbit pose as plain numbers, for a link that reopens this view. */
     pose() {
+      if (state.navigationMode === "free-orbit") {
+        const encoded = poseFromDirUp(state.freeDir, state.freeUp, state.az);
+        const u = encoded.upAxis;
+        return {
+          az: encoded.az,
+          pol: encoded.pol,
+          radius: state.radius,
+          target: [state.target.x, state.target.y, state.target.z],
+          up: [u.x, u.y, u.z],
+        };
+      }
       const u = state.upAxis;
       return { az: state.az, pol: state.pol, radius: state.radius, target: [state.target.x, state.target.y, state.target.z], up: [u.x, u.y, u.z] };
     },
@@ -721,6 +924,7 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
       state.target.set(p.target[0], p.target[1], p.target[2]);
       if (p.up) state.upAxis.set(p.up[0], p.up[1], p.up[2]).normalize();
       state.currentView = null;
+      syncFreeFromSpherical();
       apply();
     },
     /* The pose readout for the scripted checks (window.viewer.view). */
@@ -729,10 +933,12 @@ export function createCadOrbit(initialCamera, canvas, opts = {}) {
       return {
         mode: state.mode,
         projection: camera.isOrthographicCamera ? "orthographic" : "perspective",
+        navigationMode: state.navigationMode,
         currentView: state.currentView,
         transitioning: state.transitioning,
         dir: [dir.x, dir.y, dir.z],
         up: [camera.up.x, camera.up.y, camera.up.z],
+        upAxis: [state.upAxis.x, state.upAxis.y, state.upAxis.z],
         radius: state.radius,
         target: [state.target.x, state.target.y, state.target.z],
       };

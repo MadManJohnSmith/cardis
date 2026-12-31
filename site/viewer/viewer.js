@@ -208,6 +208,10 @@ const els = {
     right: document.getElementById("view-right"),
   },
   projectionBtn: document.getElementById("projection-toggle"),
+  upYBtn: document.getElementById("up-y-btn"),
+  upZBtn: document.getElementById("up-z-btn"),
+  flipUpBtn: document.getElementById("flip-up-btn"),
+  freeOrbitBtn: document.getElementById("free-orbit-toggle"),
   curveState: document.getElementById("curve-state"),
   assemblyPanel: document.getElementById("assembly-panel"),
   inspectorPanel: document.getElementById("inspector-panel"),
@@ -369,15 +373,54 @@ function cancelPendingRender() {
   }
 }
 
+const NAVIGATION_MODE_STORAGE_KEY = "cardis-viewer-navigation-mode";
+
+function loadNavigationMode(storage = safeLocalStorage()) {
+  try {
+    if (!storage || typeof storage.getItem !== "function") return "fixed-up";
+    return storage.getItem(NAVIGATION_MODE_STORAGE_KEY) === "free-orbit" ? "free-orbit" : "fixed-up";
+  } catch {
+    return "fixed-up";
+  }
+}
+
+function saveNavigationMode(mode, storage = safeLocalStorage()) {
+  const normalized = mode === "free-orbit" ? "free-orbit" : "fixed-up";
+  try {
+    if (storage && typeof storage.setItem === "function") {
+      storage.setItem(NAVIGATION_MODE_STORAGE_KEY, normalized);
+    }
+  } catch {
+    /* storage unavailable or disabled */
+  }
+  return normalized;
+}
+
 // The pose-based orbit controller (site/viewer/cadviews.js): drag orbit,
 // screen-space pan, wheel/pinch dolly, keyboard orbit/zoom, ortho sync,
 // and the 7 CAD-view presets.
 const orbit = createCadOrbit(camera, els.canvas, {
+  navigationMode: loadNavigationMode(safeLocalStorage()),
   onChange: () => {
+    syncOrientationControls();
     requestRender();
     publishState();
   },
 });
+
+function syncOrientationControls() {
+  const ro = orbit.readout();
+  const upAxis = ro.upAxis || ro.up || [0, 0, 1];
+  const isYUp = Math.abs(upAxis[1]) > 0.99;
+  const isZUp = Math.abs(upAxis[2]) > 0.99;
+  if (els.upYBtn) els.upYBtn.setAttribute("aria-pressed", String(isYUp));
+  if (els.upZBtn) els.upZBtn.setAttribute("aria-pressed", String(isZUp));
+  if (els.freeOrbitBtn) {
+    els.freeOrbitBtn.setAttribute("aria-pressed", String(ro.navigationMode === "free-orbit"));
+  }
+}
+
+syncOrientationControls();
 
 function setProjection(mode) {
   const nextMode = mode === "orthographic" ? "orthographic" : "perspective";
@@ -563,6 +606,7 @@ els.canvas.addEventListener("webglcontextrestored", () => {
 function setUIMode(mode) {
   orbit.setMode(mode);
   orientationGizmo.setMode(mode);
+  syncOrientationControls();
   if (mode === "assembly") {
     if (els.assemblyPanel) els.assemblyPanel.hidden = false;
     if (els.inspectorPanel) els.inspectorPanel.hidden = false;
@@ -740,6 +784,10 @@ function setModelControlsEnabled(enabled) {
     els.materialBtn,
     ...Object.values(els.viewButtons),
     els.projectionBtn,
+    els.upYBtn,
+    els.upZBtn,
+    els.flipUpBtn,
+    els.freeOrbitBtn,
     els.savePngBtn,
     els.sectionBtn,
     els.measureBtn,
@@ -3328,6 +3376,40 @@ if (els.projectionBtn) {
   });
 }
 
+if (els.upYBtn) {
+  els.upYBtn.addEventListener("click", () => {
+    orbit.setUpAxis("y");
+    syncOrientationControls();
+    publishState();
+  });
+}
+
+if (els.upZBtn) {
+  els.upZBtn.addEventListener("click", () => {
+    orbit.setUpAxis("z");
+    syncOrientationControls();
+    publishState();
+  });
+}
+
+if (els.flipUpBtn) {
+  els.flipUpBtn.addEventListener("click", () => {
+    orbit.flipUp();
+    syncOrientationControls();
+    publishState();
+  });
+}
+
+if (els.freeOrbitBtn) {
+  els.freeOrbitBtn.addEventListener("click", () => {
+    const nextMode = orbit.readout().navigationMode === "free-orbit" ? "fixed-up" : "free-orbit";
+    saveNavigationMode(nextMode, safeLocalStorage());
+    orbit.setNavigationMode(nextMode);
+    syncOrientationControls();
+    publishState();
+  });
+}
+
 if (els.axesBtn) {
   els.axesBtn.addEventListener("click", () => {
     showOriginAxes = !showOriginAxes;
@@ -5134,6 +5216,7 @@ function applySharedView() {
   const v = viewRaw.split(",").map(Number);
   if (shareSource && v.length === 9 && v.every(Number.isFinite) && Math.hypot(v[6], v[7], v[8]) > 0) {
     orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
+    syncOrientationControls();
   }
   const projRaw = hashState.proj || q.get("proj") || "";
   if (shareSource && (projRaw === "ortho" || projRaw === "orthographic")) {

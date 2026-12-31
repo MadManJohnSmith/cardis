@@ -687,4 +687,154 @@ function newCamera() {
   assert.equal(orbit.readout().transitioning, false, "transition cancelled on keyboard orbit");
 }
 
+/* ---- 15. up-axis switching (Y-up / Z-up), flipUp, and pole safety ---- */
+
+{
+  const camera = newCamera();
+  const sched = syncScheduler(16);
+  const orbit = createCadOrbit(camera, null, {
+    scheduleFrame: sched.scheduleFrame,
+    frameDelta: sched.frameDelta,
+  });
+  orbit.setMode("part");
+  orbit.frame(new THREE.Vector3(0, 0, 0), 10);
+
+  let ro = orbit.readout();
+  assert.equal(ro.navigationMode, "fixed-up", "default navigationMode is fixed-up");
+  vecClose(new THREE.Vector3(...ro.upAxis), [0, 0, 1], EPS, "part mode starts Z-up");
+
+  // Switch to assembly mode: defaults to Y-up.
+  orbit.setMode("assembly");
+  orbit.update();
+  ro = orbit.readout();
+  vecClose(new THREE.Vector3(...ro.upAxis), [0, 1, 0], EPS, "assembly mode defaults to Y-up");
+
+  // Switch explicitly to Z-up and Y-up while preserving view direction.
+  orbit.setMode("part");
+  orbit.setPreset("iso", { center: new THREE.Vector3(0, 0, 0), radius: 5 });
+  const dirBefore = new THREE.Vector3(...orbit.readout().dir);
+  orbit.setUpAxis("y");
+  ro = orbit.readout();
+  vecClose(new THREE.Vector3(...ro.upAxis), [0, 1, 0], EPS, "setUpAxis('y') sets upAxis to +Y");
+  vecClose(new THREE.Vector3(...ro.up), [0, 1, 0], EPS, "setUpAxis('y') updates camera.up to +Y");
+  assert.ok(new THREE.Vector3(...ro.dir).angleTo(dirBefore) < 1e-6, "setUpAxis('y') preserves view direction");
+  assert.equal(ro.currentView, null, "setUpAxis clears currentView");
+
+  orbit.setUpAxis("z");
+  ro = orbit.readout();
+  vecClose(new THREE.Vector3(...ro.upAxis), [0, 0, 1], EPS, "setUpAxis('z') sets upAxis to +Z");
+  vecClose(new THREE.Vector3(...ro.up), [0, 0, 1], EPS, "setUpAxis('z') updates camera.up to +Z");
+  assert.ok(new THREE.Vector3(...ro.dir).angleTo(dirBefore) < 1e-6, "setUpAxis('z') preserves view direction");
+
+  assert.throws(() => orbit.setUpAxis("invalid"), /unknown up axis/, "invalid up axis string rejected");
+
+  // Flip up inverts upAxis and camera.up; flipping twice restores original.
+  orbit.flipUp();
+  ro = orbit.readout();
+  vecClose(new THREE.Vector3(...ro.upAxis), [0, 0, -1], EPS, "flipUp() negates upAxis");
+  vecClose(new THREE.Vector3(...ro.up), [0, 0, -1], EPS, "flipUp() negates camera.up");
+  assert.ok(new THREE.Vector3(...ro.dir).angleTo(dirBefore) < 1e-6, "flipUp() keeps view direction");
+
+  orbit.flipUp();
+  ro = orbit.readout();
+  vecClose(new THREE.Vector3(...ro.upAxis), [0, 0, 1], EPS, "second flipUp() restores +Z upAxis");
+  vecClose(new THREE.Vector3(...ro.up), [0, 0, 1], EPS, "second flipUp() restores +Z camera.up");
+
+  // Pole proximity: top view in part mode sits on +Z pole; switching to Z-up
+  // must stay finite, clamp pol inside [0.01, pi - 0.01], and reuse previous az.
+  orbit.setPreset("top", { center: new THREE.Vector3(0, 0, 0), radius: 5 });
+  const azBeforePole = orbit.pose().az;
+  orbit.setUpAxis("z");
+  const poseAtPole = orbit.pose();
+  assert.ok(Number.isFinite(poseAtPole.az) && Number.isFinite(poseAtPole.pol), "pole switch stays finite");
+  assert.ok(poseAtPole.pol >= 0.01 - 1e-12 && poseAtPole.pol <= Math.PI - 0.01 + 1e-12, "pole switch clamps pol");
+  assert.ok(Math.abs(poseAtPole.az - azBeforePole) < 1e-12, "pole switch reuses previous azimuth");
+}
+
+/* ---- 16. free-orbit: unclamped pole crossing, mode switch, presets, pose round-trip ---- */
+
+{
+  const handlers = {};
+  const canvas = {
+    addEventListener: (type, fn) => { handlers[type] = fn; },
+    setPointerCapture() {},
+    releasePointerCapture() {},
+  };
+  const camera = newCamera();
+  const sched = syncScheduler(16);
+  const orbit = createCadOrbit(camera, canvas, {
+    scheduleFrame: sched.scheduleFrame,
+    frameDelta: sched.frameDelta,
+  });
+  orbit.setMode("part");
+  orbit.setPreset("front", { center: new THREE.Vector3(0, 0, 0), radius: 10 });
+  // Front in part mode: dir = (0, 1, 0), up = (0, 0, 1).
+  const posBeforeSwitch = camera.position.clone();
+  const quatBeforeSwitch = camera.quaternion.clone();
+
+  orbit.setNavigationMode("free-orbit");
+  assert.equal(orbit.readout().navigationMode, "free-orbit", "navigationMode switches to free-orbit");
+  assert.ok(camera.position.distanceTo(posBeforeSwitch) < 1e-6, "entering free-orbit does not jump position");
+  assert.ok(camera.quaternion.angleTo(quatBeforeSwitch) < 1e-6, "entering free-orbit does not jump orientation");
+
+  // Pointer drag vertically past the +Z north pole (dy > 0 pitches up past +Z).
+  // Dragging dy = 300px -> 2.4 rad (> pi/2), so camera crosses over +Z and camera.up.z becomes negative!
+  handlers.pointerdown({ pointerId: 1, button: 0, clientX: 200, clientY: 100 });
+  handlers.pointermove({ pointerId: 1, button: 0, clientX: 200, clientY: 400 });
+  handlers.pointerup({ pointerId: 1 });
+  const roAfterDrag = orbit.readout();
+  assert.ok(roAfterDrag.up[2] < -0.5, `free-orbit pointer drag crosses pole without clamping (up.z=${roAfterDrag.up[2]})`);
+  assert.ok(roAfterDrag.dir[1] < -0.5, `free-orbit pointer drag reaches far side of pole (dir.y=${roAfterDrag.dir[1]})`);
+
+  // Keyboard ArrowUp/ArrowDown also cross poles without clamping in free-orbit.
+  const fire = (key, extra = {}) => {
+    let prevented = false;
+    handlers.keydown({ key, preventDefault: () => { prevented = true; }, ...extra });
+    return prevented;
+  };
+  orbit.setPreset("front", { center: new THREE.Vector3(0, 0, 0), radius: 10 });
+  assert.equal(orbit.readout().navigationMode, "free-orbit", "setPreset preserves free-orbit mode");
+  // 12 steps * (pi/18) = 2*pi/3 (120 deg) > 90 deg -> crosses north pole cleanly.
+  for (let i = 0; i < 12; i++) assert.equal(fire("ArrowUp"), true, "ArrowUp handled in free-orbit");
+  const roAfterKeys = orbit.readout();
+  assert.ok(roAfterKeys.up[2] < -0.4, `free-orbit ArrowUp crosses pole cleanly (up.z=${roAfterKeys.up[2]})`);
+  assert.ok(Math.abs(new THREE.Vector3(...roAfterKeys.dir).dot(new THREE.Vector3(...roAfterKeys.up))) < 1e-6, "free-orbit dir and up stay orthogonal");
+
+  // Horizontal arrow keys rotate around camera's local vertical axis.
+  const dirBeforeYaw = new THREE.Vector3(...orbit.readout().dir);
+  const upBeforeYaw = new THREE.Vector3(...orbit.readout().up);
+  assert.equal(fire("ArrowLeft"), true, "ArrowLeft handled in free-orbit");
+  assert.ok(new THREE.Vector3(...orbit.readout().dir).angleTo(dirBeforeYaw) > 0.1, "ArrowLeft orbits in free-orbit");
+  vecClose(new THREE.Vector3(...orbit.readout().up), [upBeforeYaw.x, upBeforeYaw.y, upBeforeYaw.z], 1e-6, "ArrowLeft keeps local up axis");
+
+  // pose() / setPose() round-trip in free-orbit restores exact camera position & up.
+  const savedFree = JSON.parse(JSON.stringify(orbit.pose()));
+  const freePosBefore = camera.position.toArray();
+  const freeUpBefore = camera.up.toArray();
+  orbit.setPreset("iso", { center: new THREE.Vector3(1, 2, 3), radius: 4 });
+  orbit.setPose(savedFree);
+  camera.position.toArray().forEach((v, i) => assert.ok(Math.abs(v - freePosBefore[i]) < 1e-6, "free-orbit setPose restores position"));
+  camera.up.toArray().forEach((v, i) => assert.ok(Math.abs(v - freeUpBefore[i]) < 1e-6, "free-orbit setPose restores up"));
+
+  // flipUp() in free-orbit inverts both upAxis and camera.up.
+  const upBeforeFlip = new THREE.Vector3(...orbit.readout().up);
+  const upAxisBeforeFlip = new THREE.Vector3(...orbit.readout().upAxis);
+  orbit.flipUp();
+  vecClose(new THREE.Vector3(...orbit.readout().up), [-upBeforeFlip.x, -upBeforeFlip.y, -upBeforeFlip.z], 1e-6, "flipUp in free-orbit inverts camera.up");
+  vecClose(new THREE.Vector3(...orbit.readout().upAxis), [-upAxisBeforeFlip.x, -upAxisBeforeFlip.y, -upAxisBeforeFlip.z], 1e-6, "flipUp in free-orbit inverts upAxis");
+
+  // Switching back to fixed-up while sitting exactly on a pole of upAxis must not NaN or snap wildly.
+  orbit.setUpAxis("z");
+  orbit.setPreset("top", { center: new THREE.Vector3(0, 0, 0), radius: 5 });
+  // Part top has dir = (0,0,1), upAxis = (0,1,0). Put upAxis back to (0,0,1) while dir is near pole:
+  orbit.setUpAxis("z");
+  orbit.setNavigationMode("fixed-up");
+  const roFixed = orbit.readout();
+  assert.equal(roFixed.navigationMode, "fixed-up", "switches back to fixed-up");
+  vecClose(new THREE.Vector3(...roFixed.upAxis), [0, 0, 1], EPS, "fixed-up keeps configured upAxis");
+  vecClose(new THREE.Vector3(...roFixed.up), [0, 0, 1], EPS, "fixed-up levels camera.up to upAxis");
+  assert.ok(roFixed.dir.every(Number.isFinite) && roFixed.up.every(Number.isFinite), "returning to fixed-up near pole stays finite");
+  assert.ok(orbit.pose().pol >= 0.01 - 1e-12 && orbit.pose().pol <= Math.PI - 0.01 + 1e-12, "returning to fixed-up clamps pol");
+}
+
 console.log("test_viewer_cadviews: all checks passed");
