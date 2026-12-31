@@ -700,6 +700,39 @@ def test_project_docs_publish_under_docs_for_the_site(
     assert "+ 1 project doc(s)" in out
 
 
+@requires_git
+def test_user_guide_docs_are_registered_and_published(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """All four user-guide docs are listed in PROJECT_DOCS, committed, and published."""
+    expected = (
+        "docs/viewer-manual.md",
+        "docs/supported-formats.md",
+        "docs/cli-reference.md",
+        "docs/troubleshooting.md",
+    )
+    repo_root = SCRIPT_PATH.parents[1]
+    for rel in expected:
+        assert rel in publish.PROJECT_DOCS, f"{rel} missing from PROJECT_DOCS"
+        assert (repo_root / rel).is_file(), f"{rel} missing from repository"
+
+    origin = tmp_path / "origin.git"
+    run_git("init", "--bare", str(origin))
+    repo = tmp_path / "repo"
+    write_history(repo, synthetic_history())
+    write_site(repo)
+    (repo / "docs").mkdir(parents=True, exist_ok=True)
+    for rel in expected:
+        (repo / rel).write_text(f"# {rel}\n", encoding="utf-8")
+    run_git("init", str(repo))
+    monkeypatch.chdir(repo)
+
+    assert publish.main(["--remote", str(origin)]) == 0
+    names = run_git("-C", str(origin), "ls-tree", "-r", "--name-only", "refs/heads/gh-pages").splitlines()
+    for rel in expected:
+        assert rel in names, f"{rel} not published to gh-pages"
+
+
 def test_heldout_v2_token_is_replaced_by_the_latest_row(tmp_path: Path) -> None:
     """The site's never-seen-parts figure comes from fitness/heldout-v2/history.jsonl."""
     repo = tmp_path / "repo"

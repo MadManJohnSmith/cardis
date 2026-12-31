@@ -384,18 +384,22 @@ def _tri_verts(
     return (vertices[ia], vertices[ib], vertices[ic])
 
 
-_BVH_LEAF_SIZE = 4
+_BVH_LEAF_SIZE = 8
 _BVH_SORT_KEYS = (itemgetter(3, 0), itemgetter(4, 0), itemgetter(5, 0))
 
 # TriEntry: (tri_idx, min_xyz, max_xyz, cx, cy, cz)
 _TriEntry = tuple[int, list[float], list[float], float, float, float]
-# BvhNode: (min_xyz, max_xyz, first, second, count)
+# BvhNode: (min_xyz, max_xyz, first, right, count)
 # count > 0 -> leaf covering tris[first : first + count]
-# count == 0 -> internal node with children nodes[first] and nodes[second]
+# count == 0 -> internal node with children nodes[first] and nodes[right]
 _BvhNode = tuple[list[float], list[float], int, int, int]
 
 
-def _build_component_bvh(
+def _aabb_extent_sum(b_min: list[float], b_max: list[float]) -> float:
+    return (b_max[0] - b_min[0]) + (b_max[1] - b_min[1]) + (b_max[2] - b_min[2])
+
+
+def _build_bvh(
     tri_indices: list[int],
     vertices: list[tuple[float, float, float]],
     triangles: list[tuple[int, int, int]],
@@ -467,6 +471,7 @@ def _build_component_bvh(
         else:
             axis = 2
 
+        # Median split: a midpoint split recurses once per triangle on graded spacing.
         sub = tris[start:end]
         sub.sort(key=_BVH_SORT_KEYS[axis])
         tris[start:end] = sub
@@ -500,12 +505,14 @@ def _components_intersect(
     stack: list[tuple[int, int]] = [(0, 0)]
     while stack:
         ia, ib = stack.pop()
-        na_min, na_max, na_first, na_second, na_count = nodes_a[ia]
-        nb_min, nb_max, nb_first, nb_second, nb_count = nodes_b[ib]
+        na_min, na_max, na_first, na_right, na_count = nodes_a[ia]
+        nb_min, nb_max, nb_first, nb_right, nb_count = nodes_b[ib]
 
         if na_count > 0 and nb_count > 0:
             for a_i in range(na_first, na_first + na_count):
                 ta_idx, ta_min, ta_max, _, _, _ = tris_a[a_i]
+                if not _aabbs_overlap(ta_min, ta_max, nb_min, nb_max):
+                    continue
                 va = None
                 for b_i in range(nb_first, nb_first + nb_count):
                     tb_idx, tb_min, tb_max, _, _, _ = tris_b[b_i]
@@ -521,21 +528,19 @@ def _components_intersect(
         elif nb_count > 0:
             descend_a = True
         else:
-            span_a = (na_max[0] - na_min[0]) + (na_max[1] - na_min[1]) + (na_max[2] - na_min[2])
-            span_b = (nb_max[0] - nb_min[0]) + (nb_max[1] - nb_min[1]) + (nb_max[2] - nb_min[2])
-            descend_a = span_a >= span_b
+            descend_a = _aabb_extent_sum(na_min, na_max) >= _aabb_extent_sum(nb_min, nb_max)
 
         if descend_a:
-            ra_min, ra_max, _, _, _ = nodes_a[na_second]
+            ra_min, ra_max, _, _, _ = nodes_a[na_right]
             if _aabbs_overlap(ra_min, ra_max, nb_min, nb_max):
-                stack.append((na_second, ib))
+                stack.append((na_right, ib))
             la_min, la_max, _, _, _ = nodes_a[na_first]
             if _aabbs_overlap(la_min, la_max, nb_min, nb_max):
                 stack.append((na_first, ib))
         else:
-            rb_min, rb_max, _, _, _ = nodes_b[nb_second]
+            rb_min, rb_max, _, _, _ = nodes_b[nb_right]
             if _aabbs_overlap(na_min, na_max, rb_min, rb_max):
-                stack.append((ia, nb_second))
+                stack.append((ia, nb_right))
             lb_min, lb_max, _, _, _ = nodes_b[nb_first]
             if _aabbs_overlap(na_min, na_max, lb_min, lb_max):
                 stack.append((ia, nb_first))
@@ -550,6 +555,7 @@ def _classify_point_in_component(
     comp_tris: list[int],
     comp_min: list[float],
     comp_max: list[float],
+    omega_terms: list[float],
 ) -> str:
     px, py, pz = p
     if (
@@ -562,7 +568,7 @@ def _classify_point_in_component(
     ):
         return "outside"
 
-    omega_terms: list[float] = []
+    omega_terms.clear()
     for tri_idx in comp_tris:
         ia, ib, ic = triangles[tri_idx]
         vax, vay, vaz = vertices[ia]
@@ -795,37 +801,38 @@ def compute_mass_properties_from_flags(
             ):
                 bvh_i = bvhs[i]
                 if bvh_i is None:
-                    bvh_i = _build_component_bvh(comp_data[i]["tri_indices"], vertices, triangles)
+                    bvh_i = _build_bvh(comp_data[i]["tri_indices"], vertices, triangles)
                     bvhs[i] = bvh_i
                 bvh_j = bvhs[j]
                 if bvh_j is None:
-                    bvh_j = _build_component_bvh(comp_data[j]["tri_indices"], vertices, triangles)
+                    bvh_j = _build_bvh(comp_data[j]["tri_indices"], vertices, triangles)
                     bvhs[j] = bvh_j
                 if _components_intersect(bvh_i, bvh_j, vertices, triangles):
                     return _invalid_mass_properties(surface_area, "ambiguous-shells")
 
-    contains = [[False] * k for _ in range(k)]
-    for i in range(k):
-        for j in range(k):
-            if i == j:
-                continue
-            if not _aabbs_overlap(
-                comp_data[i]["min"],
-                comp_data[i]["max"],
-                comp_data[j]["min"],
-                comp_data[j]["max"],
+    depth = [0] * k
+    omega_terms: list[float] = []
+
+    for i, comp_i in enumerate(comp_data):
+        for j, comp_j in enumerate(comp_data):
+            if i == j or not _aabb_contained_in(
+                comp_i["min"],
+                comp_i["max"],
+                comp_j["min"],
+                comp_j["max"],
             ):
                 continue
             saw_inside = False
             saw_outside = False
-            for p in comp_data[i]["probe_points"]:
+            for p in comp_i["probe_points"]:
                 cls = _classify_point_in_component(
                     p,
                     vertices,
                     triangles,
-                    comp_data[j]["tri_indices"],
-                    comp_data[j]["min"],
-                    comp_data[j]["max"],
+                    comp_j["tri_indices"],
+                    comp_j["min"],
+                    comp_j["max"],
+                    omega_terms,
                 )
                 if cls == "inside":
                     saw_inside = True
@@ -836,21 +843,10 @@ def compute_mass_properties_from_flags(
             if saw_inside and saw_outside:
                 return _invalid_mass_properties(surface_area, "ambiguous-shells")
             if saw_inside:
-                if comp_data[i]["abs_vol"] >= comp_data[j][
-                    "abs_vol"
-                ] or not _aabb_contained_in(
-                    comp_data[i]["min"],
-                    comp_data[i]["max"],
-                    comp_data[j]["min"],
-                    comp_data[j]["max"],
-                ):
+                # A volume sum that lost its precision cannot order the shells.
+                if comp_i["abs_vol"] >= comp_j["abs_vol"]:
                     return _invalid_mass_properties(surface_area, "ambiguous-shells")
-                contains[j][i] = True
-
-    for i in range(k):
-        for j in range(i + 1, k):
-            if contains[i][j] and contains[j][i]:
-                return _invalid_mass_properties(surface_area, "ambiguous-shells")
+                depth[i] += 1
 
     total_vol_terms: list[float] = []
     total_mx_terms: list[float] = []
@@ -858,8 +854,7 @@ def compute_mass_properties_from_flags(
     total_mz_terms: list[float] = []
 
     for i, comp in enumerate(comp_data):
-        depth = sum(1 for j in range(k) if j != i and contains[j][i])
-        nest_sign = 1.0 if depth % 2 == 0 else -1.0
+        nest_sign = 1.0 if depth[i] % 2 == 0 else -1.0
         total_vol_terms.append(nest_sign * comp["abs_vol"])
         total_mx_terms.append(nest_sign * comp["pos_mx"])
         total_my_terms.append(nest_sign * comp["pos_my"])
