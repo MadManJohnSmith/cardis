@@ -3430,6 +3430,7 @@ def decode_composite_store(
     _seam_area=_SEAM_UNSET,
     _relist_skip=False,
     track_faces: bool = False,
+    _parsed=None,
 ):
     """Decode one composite store span under the identity law (stage 3d;
     per-rep decomposition added 2026-11-12 stage 5, #34).
@@ -3545,8 +3546,16 @@ def decode_composite_store(
     fire gate, the dedup law's discipline).
     """
     if _seam_area is not _SEAM_UNSET:
-        parsed = _parse_composite_store(
-            data, span, groups, kinds, allow_unrouted_elements=allow_unrouted_elements
+        parsed = (
+            _parsed
+            if _parsed is not None
+            else _parse_composite_store(
+                data,
+                span,
+                groups,
+                kinds,
+                allow_unrouted_elements=allow_unrouted_elements,
+            )
         )
         return _triangulate_parsed_store(
             parsed,
@@ -3650,11 +3659,16 @@ def decode_composite_store(
         and area is not None
     ):
         rel_points, rel_triangles, rel_degenerate, rel_info = (
-            _triangulate_parsed_store(
-                parsed,
-                seam_area=area,
-                relist_skip=True,
+            decode_composite_store(
+                data,
+                span,
+                groups,
+                kinds,
+                allow_unrouted_elements=allow_unrouted_elements,
+                _seam_area=area,
+                _relist_skip=True,
                 track_faces=track_faces,
+                _parsed=parsed,
             )
         )
         if rel_triangles:
@@ -4761,26 +4775,6 @@ def _triangulate_raw_array(
         info["_kept_loop_tris"] = kept_tris
         info["_kept_loop_count"] = kept_loops
     return list(parsed.points), triangles, degenerate, info
-
-
-def _decode_raw_array(
-    data,
-    lo,
-    hi,
-    groups,
-    payload,
-    elem_decl,
-    seam_area=None,
-    relist_skip=False,
-    track_faces=False,
-):
-    parsed = _parse_raw_array(data, lo, hi, groups, payload, elem_decl)
-    return _triangulate_raw_array(
-        parsed,
-        seam_area=seam_area,
-        relist_skip=relist_skip,
-        track_faces=track_faces,
-    )
 
 
 # --- stage-9: the mixed-write stream's locator/predicate artifacts
