@@ -329,35 +329,33 @@ test("createFlatAssemblyCatalog validates packed and unpacked meshes, ref-counts
   );
   badIndexCatalog.dispose();
 
-  // Cross-origin unpacked mesh_url is rejected without fetching.
+  // Cross-origin unpacked mesh_url is rejected eagerly without fetching.
   let crossOriginFetched = false;
-  const crossOriginCatalog = createFlatAssemblyCatalog({
-    manifest: {
-      instances: [
-        {
-          part_number: "evil-unpacked",
-          vertex_count: 3,
-          triangle_count: 1,
-          mesh_url: "https://evil.example/mesh.bin",
-        },
-      ],
-    },
-    manifestUrl,
-    buildGeometry: (v, t) => ({ v, t }),
-    fetchImpl: async () => {
-      crossOriginFetched = true;
-      return { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(0) };
-    },
-  });
-  await assert.rejects(
-    () => crossOriginCatalog.catalog.resolvePart("evil-unpacked").getGeometry(),
+  assert.throws(
+    () => createFlatAssemblyCatalog({
+      manifest: {
+        instances: [
+          {
+            part_number: "evil-unpacked",
+            vertex_count: 3,
+            triangle_count: 1,
+            mesh_url: "https://evil.example/mesh.bin",
+          },
+        ],
+      },
+      manifestUrl,
+      buildGeometry: (v, t) => ({ v, t }),
+      fetchImpl: async () => {
+        crossOriginFetched = true;
+        return { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(0) };
+      },
+    }),
     /same-origin/,
   );
   assert.equal(crossOriginFetched, false);
-  crossOriginCatalog.dispose();
 
-  // Duplicate part_number throws and aborts prefetches.
-  let aborted = false;
+  // Duplicate part_number throws eagerly before starting any prefetch.
+  let duplicateFetchCalls = 0;
   assert.throws(
     () => createFlatAssemblyCatalog({
       manifest: {
@@ -383,14 +381,12 @@ test("createFlatAssemblyCatalog validates packed and unpacked meshes, ref-counts
       },
       manifestUrl,
       buildGeometry: (v, t) => ({ v, t }),
-      fetchImpl: async (_url, opts) => {
-        opts?.signal?.addEventListener("abort", () => {
-          aborted = true;
-        });
+      fetchImpl: async () => {
+        duplicateFetchCalls += 1;
         return new Promise(() => {});
       },
     }),
     /invalid or duplicate part entry/,
   );
-  assert.equal(aborted, true);
+  assert.equal(duplicateFetchCalls, 0);
 });

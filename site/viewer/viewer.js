@@ -39,6 +39,7 @@ import {
 } from "./submarine.js";
 import {
   createFlatAssemblyCatalog,
+  loadFlatAssemblyManifest,
 } from "./flat_assembly_loader.js";
 import {
   SHARED_NEXT_STEPS,
@@ -815,6 +816,10 @@ function clearScene() {
   if (els.assemblyViewNote) els.assemblyViewNote.hidden = true;
   if (typeof sectionState !== "undefined" && sectionState) {
     sectionState.open = false;
+    resetSectionState(sectionState);
+    if (typeof syncSectionUI === "function") {
+      syncSectionUI(currentFit());
+    }
   }
   if (els.sectionBtn) els.sectionBtn.setAttribute("aria-pressed", "false");
   if (els.sectionPanel) els.sectionPanel.hidden = true;
@@ -2107,22 +2112,14 @@ async function loadFlatAssemblyFromQuery() {
     showSceneLoader(0, S42_RENDERED_PART_COUNT);
   }
   try {
-  const manifestUrl = new URL(manifestPath, window.location.href);
-  if (manifestUrl.origin !== window.location.origin) {
-    throw new Error("flat assembly manifest must be served from the viewer's origin");
-  }
-  const response = await fetch(manifestUrl);
-  if (isStaleLoad(epoch)) return false;
-  if (!response.ok) throw new Error(`flat assembly manifest fetch failed: ${response.status}`);
-  const manifest = await response.json();
-  if (isStaleLoad(epoch)) return false;
-  if (
-    manifest.schema !== "catpart-viewer-flat-assembly-v1" ||
-    manifest.coordinate_frame !== "mesh-assembly-world" ||
-    !Array.isArray(manifest.instances) || manifest.instances.length === 0
-  ) {
-    throw new Error("invalid flat assembly manifest or coordinate frame");
-  }
+  const loaded = await loadFlatAssemblyManifest({
+    manifestPath,
+    baseUrl: window.location.href,
+    origin: window.location.origin,
+    isCancelled: () => isStaleLoad(epoch),
+  });
+  if (loaded.cancelled) return false;
+  const { manifestUrl, manifest } = loaded;
   if (captureMode) {
     const style = document.createElement("style");
     style.id = "flat-capture-style";
@@ -2140,12 +2137,11 @@ async function loadFlatAssemblyFromQuery() {
     document.head.append(style);
   }
 
-  const flatCatalog = createFlatAssemblyCatalog({
+  const { catalog, dispose } = createFlatAssemblyCatalog({
     manifest,
     manifestUrl,
     buildGeometry: buildBufferGeometry,
   });
-  const { catalog } = flatCatalog;
 
   let counts;
   try {
@@ -2181,7 +2177,7 @@ async function loadFlatAssemblyFromQuery() {
       },
     });
   } finally {
-    flatCatalog.dispose();
+    dispose();
   }
   if (isStaleLoad(epoch) || !counts || counts.cancelled) return false;
   if (

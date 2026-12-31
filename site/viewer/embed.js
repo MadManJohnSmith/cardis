@@ -9,8 +9,11 @@ import init, { decode_export, decode_product_structure } from "./pkg/port.js";
 import { createCadOrbit } from "./cadviews.js";
 import { ingestFiles } from "./ingest.js";
 import { buildS42FlatManifest, isS42Catalog } from "./submarine.js";
+import {
+  createFlatAssemblyCatalog,
+  loadFlatAssemblyManifest,
+} from "./flat_assembly_loader.js";
 import { AssemblyScene, buildBufferGeometry } from "./assembly_scene.js";
-import { createFlatAssemblyCatalog } from "./flat_assembly_loader.js";
 import {
   applyDecodedCut,
   buildClippingPlanes,
@@ -291,38 +294,27 @@ async function loadAssemblyDoc(doc, catalog, title) {
 async function loadFlatAssembly(manifestPath) {
   clearScene();
   clearError();
-  const manifestUrl = new URL(manifestPath, window.location.href);
-  if (manifestUrl.origin !== window.location.origin) {
-    throw { error_class: "flat-assembly-error", detail: "flat assembly manifest must be same-origin" };
-  }
   setStatus("Loading assembly preview…");
-  const response = await fetch(manifestUrl);
-  if (!response.ok) {
-    throw { error_class: "remote-http-error", detail: `Manifest fetch failed: HTTP ${response.status}` };
-  }
-  const manifest = await response.json();
-  if (
-    manifest.schema !== "catpart-viewer-flat-assembly-v1" ||
-    manifest.coordinate_frame !== "mesh-assembly-world" ||
-    !Array.isArray(manifest.instances) || manifest.instances.length === 0
-  ) {
-    throw { error_class: "flat-assembly-error", detail: "Invalid flat assembly manifest." };
-  }
+  const { manifestUrl, manifest } = await loadFlatAssemblyManifest({
+    manifestPath,
+    baseUrl: window.location.href,
+    origin: window.location.origin,
+  });
 
-  const flatCatalog = createFlatAssemblyCatalog({
+  const { catalog, dispose } = createFlatAssemblyCatalog({
     manifest,
     manifestUrl,
     buildGeometry: buildBufferGeometry,
   });
-  viewerState.mode = "assembly";
-  viewerState.status = "decoding";
-  viewerState.fileName = manifest.title || "flat assembly";
-  orbit.setMode("assembly");
   try {
+    viewerState.mode = "assembly";
+    viewerState.status = "decoding";
+    viewerState.fileName = manifest.title || "flat assembly";
+    orbit.setMode("assembly");
     if (manifest.instances.some((r) => typeof r?.source_url === "string")) {
       await ensureWasmReady();
     }
-    await assemblyScene.loadAssembly(manifest, flatCatalog.catalog, {
+    await assemblyScene.loadAssembly(manifest, catalog, {
       decodeExport: decode_export,
       orbit,
       autoFrame: true,
@@ -333,7 +325,7 @@ async function loadFlatAssembly(manifestPath) {
       },
     });
   } finally {
-    flatCatalog.dispose();
+    dispose();
   }
   const sphere = assemblyScene.computeBoundingSphere("world");
   orbit.setPreset("iso", {
