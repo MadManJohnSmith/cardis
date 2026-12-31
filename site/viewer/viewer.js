@@ -38,8 +38,15 @@ import {
   S42_RENDERED_PART_COUNT,
 } from "./submarine.js";
 import {
-  createMeshPackReader,
+  createFlatAssemblyCatalog,
 } from "./flat_assembly_loader.js";
+import {
+  SHARED_NEXT_STEPS,
+  computeCurrentFit,
+  createWasmInitializer,
+  parseSharedViewParams,
+  resolveNextStep,
+} from "./viewer_core.js";
 import {
   AssemblyScene,
   firstVisibleHit,
@@ -87,7 +94,6 @@ import {
   applyDecodedCut,
   buildClippingPlanes,
   createSectionState,
-  decodeSectionCut,
   encodeSectionCut,
   formatOffset,
   offsetToSlider,
@@ -1777,7 +1783,7 @@ function renderMeta(doc) {
 /* What a visitor can try next, by error class (the decoder's own classes;
    prefixes cover their variants). The class itself stays on screen as the
    decoder reports it. */
-const NEXT_STEPS = [
+const VIEWER_NEXT_STEPS = [
   [/^(not-catia|not-a-catpart)/, "This does not look like a CATIA V5 file. Check that it is a .CATPart or .CATProduct saved by CATIA V5, not V4 or 3DEXPERIENCE."],
   [/^truncated/, "The file seems to be cut short. Download or copy it again, then drop it here once more."],
   [/^missing-(product-)?file/, "A file the assembly needs is missing. Drop the .CATProduct together with all its .CATPart files, or a .zip of the whole folder."],
@@ -1789,14 +1795,12 @@ const NEXT_STEPS = [
   [/^flat-assembly-error/, "The submarine preview could not load. Reload the page; if it keeps failing, drop a file of your own instead."],
   [/^webgl-context-lost/, "Wait a moment for the browser to restore the 3D context, or reload the page if it does not recover."],
   [/^sample-fetch-error/, "Check your network connection and try again, or drop a local .CATPart file instead."],
-  [/^invalid-url-scheme/, "Only https:// URLs are allowed for remote models (or http://localhost and http://127.0.0.1 for local development)."],
-  [/^remote-http-error/, "Check that the URL is spelled correctly and publicly reachable without authentication."],
   [/^remote-size-limit/, "The remote download exceeded the browser safety limit (128 MiB per file, 512 MiB total). Download the files locally and open them directly instead."],
   [/^remote-cors-error/, "The hosting server blocked cross-origin browser requests (CORS). Configure the server to send Access-Control-Allow-Origin, or download the file locally and drop it here."],
+  ...SHARED_NEXT_STEPS,
 ];
 function nextStep(cls) {
-  const hit = NEXT_STEPS.find(([re]) => re.test(cls || ""));
-  return hit ? hit[1] : "You can report it on GitHub with the error name above; the file itself is not needed.";
+  return resolveNextStep(cls, VIEWER_NEXT_STEPS, "You can report it on GitHub with the error name above; the file itself is not needed.");
 }
 
 const ISSUE_REPORT_BASE = "https://github.com/MadManJohnSmith/cardis/issues/new";
@@ -2084,18 +2088,7 @@ function frameAndSnapshotAssembly({ document: doc, catalog, counts, preset = "is
   return snapshot;
 }
 
-let wasmReadyPromise = null;
-async function ensureWasmReady() {
-  if (!wasmReadyPromise) {
-    wasmReadyPromise = Promise.resolve()
-      .then(() => init())
-      .catch((err) => {
-        wasmReadyPromise = null;
-        throw err;
-      });
-  }
-  return wasmReadyPromise;
-}
+const ensureWasmReady = createWasmInitializer(init);
 
 /* Optional flat-assembly capture input. The ordinary CATProduct path remains
    unchanged; this accepts a generated manifest whose CATPart meshes already
@@ -2147,117 +2140,15 @@ async function loadFlatAssemblyFromQuery() {
     document.head.append(style);
   }
 
-  const meshPackConsumers = new Map();
-  for (const record of manifest.instances) {
-    if (typeof record?.mesh_url === "string" && Number.isSafeInteger(record.mesh_offset)) {
-      const packUrl = new URL(record.mesh_url, manifestUrl);
-      if (packUrl.origin !== manifestUrl.origin) {
-        throw new Error(`flat assembly mesh must be same-origin: ${record.part_number}`);
-      }
-      meshPackConsumers.set(packUrl.href, (meshPackConsumers.get(packUrl.href) || 0) + 1);
-    }
-  }
-  const meshPackReader = createMeshPackReader({
+  const flatCatalog = createFlatAssemblyCatalog({
+    manifest,
     manifestUrl,
-    meshPacks: manifest.mesh_packs,
-    meshPackConsumers,
+    buildGeometry: buildBufferGeometry,
   });
-  const { readMeshPack } = meshPackReader;
+  const { catalog } = flatCatalog;
 
   let counts;
-  let catalog;
   try {
-    const entries = new Map();
-    for (const record of manifest.instances) {
-      if (
-        !record || typeof record.part_number !== "string" ||
-        (typeof record.source_url !== "string" && typeof record.mesh_url !== "string") ||
-        entries.has(record.part_number)
-      ) {
-        throw new Error("flat assembly manifest has an invalid or duplicate part entry");
-      }
-      entries.set(record.part_number, {
-        ...(typeof record.source_url === "string" ? {
-          getBytes: async () => {
-            const assetUrl = new URL(record.source_url, manifestUrl);
-            if (assetUrl.origin !== manifestUrl.origin) {
-              throw new Error(`flat assembly part must be same-origin: ${record.part_number}`);
-            }
-            const partResponse = await fetch(assetUrl);
-            if (!partResponse.ok) throw new Error(`part fetch failed: ${partResponse.status}`);
-            return new Uint8Array(await partResponse.arrayBuffer());
-          },
-        } : {}),
-        ...(typeof record.mesh_url === "string" ? {
-          getGeometry: async () => {
-            if (
-              !Number.isSafeInteger(record.vertex_count) || record.vertex_count <= 0 ||
-              !Number.isSafeInteger(record.triangle_count) || record.triangle_count <= 0
-            ) {
-              throw new Error(`invalid predecoded mesh counts for ${record.part_number}`);
-            }
-            const meshUrl = new URL(record.mesh_url, manifestUrl);
-            if (meshUrl.origin !== manifestUrl.origin) {
-              throw new Error(`flat assembly mesh must be same-origin: ${record.part_number}`);
-            }
-            const vertexBytes = record.vertex_count * 3 * Float32Array.BYTES_PER_ELEMENT;
-            const indexBytes = record.triangle_count * 3 * Uint32Array.BYTES_PER_ELEMENT;
-            const meshBytes = vertexBytes + indexBytes;
-            if (!Number.isSafeInteger(meshBytes)) {
-              throw new Error(`predecoded mesh is too large for ${record.part_number}`);
-            }
-            const packed = record.mesh_offset !== undefined || record.mesh_length !== undefined;
-            let sourceBuffer;
-            let baseOffset = 0;
-            let byteLength = 0;
-            if (packed) {
-              if (
-                !Number.isSafeInteger(record.mesh_offset) || record.mesh_offset < 0 ||
-                !Number.isSafeInteger(record.mesh_length) || record.mesh_length !== meshBytes ||
-                !meshPackConsumers.has(meshUrl.href)
-              ) {
-                throw new Error(`invalid packed mesh range for ${record.part_number}`);
-              }
-              const packBuffer = await readMeshPack(meshUrl);
-              const meshEnd = record.mesh_offset + record.mesh_length;
-              if (!Number.isSafeInteger(meshEnd) || meshEnd > packBuffer.byteLength) {
-                throw new Error(`packed mesh range exceeds its package for ${record.part_number}`);
-              }
-              sourceBuffer = packBuffer;
-              baseOffset = record.mesh_offset;
-              byteLength = record.mesh_length;
-            } else {
-              const meshResponse = await fetch(meshUrl);
-              if (!meshResponse.ok) throw new Error(`mesh fetch failed: ${meshResponse.status}`);
-              sourceBuffer = await meshResponse.arrayBuffer();
-              baseOffset = 0;
-              byteLength = sourceBuffer.byteLength;
-            }
-            if (byteLength !== vertexBytes + indexBytes) {
-              throw new Error(`predecoded mesh size mismatch for ${record.part_number}`);
-            }
-            const vertexOffset = baseOffset;
-            const indexOffset = baseOffset + vertexBytes;
-            const vertices = vertexOffset % Float32Array.BYTES_PER_ELEMENT === 0
-              ? new Float32Array(sourceBuffer, vertexOffset, record.vertex_count * 3)
-              : new Float32Array(sourceBuffer.slice(vertexOffset, vertexOffset + vertexBytes));
-            const triangles = indexOffset % Uint32Array.BYTES_PER_ELEMENT === 0
-              ? new Uint32Array(sourceBuffer, indexOffset, record.triangle_count * 3)
-              : new Uint32Array(sourceBuffer.slice(indexOffset, indexOffset + indexBytes));
-            for (const index of triangles) {
-              if (index >= record.vertex_count) {
-                throw new Error(`predecoded mesh index out of range for ${record.part_number}`);
-              }
-            }
-            return {
-              geometry: buildBufferGeometry(vertices, triangles),
-              summary: { vertex_count: record.vertex_count, triangle_count: record.triangle_count },
-            };
-          },
-        } : {}),
-      });
-    }
-    catalog = { resolvePart: (name) => entries.get(name) || null };
     activeCatalog = null;
 
     resetBeforeDecode("assembly", manifest.title || "flat assembly");
@@ -2290,7 +2181,7 @@ async function loadFlatAssemblyFromQuery() {
       },
     });
   } finally {
-    meshPackReader.dispose();
+    flatCatalog.dispose();
   }
   if (isStaleLoad(epoch) || !counts || counts.cancelled) return false;
   if (
@@ -2347,10 +2238,7 @@ async function loadFlatAssemblyFromQuery() {
    bounding sphere in part mode (already computed at build time), the
    scene's world bounding sphere in assembly mode. Camera-only work. */
 function currentFit() {
-  if (viewerState.mode === "assembly") {
-    return assemblyScene.computeBoundingSphere("world");
-  }
-  return sceneBounds || { center: new THREE.Vector3(), radius: 10 };
+  return computeCurrentFit(viewerState.mode, assemblyScene, sceneBounds, new THREE.Vector3());
 }
 
 /* The even-shading option (w22): flat shading on the material only —
@@ -5128,23 +5016,18 @@ async function copyFieldText(inputEl, statusText) {
 }
 
 function applySharedView() {
-  const hashState = parseViewerHash(window.location?.hash || "");
-  const q = new URLSearchParams(window.location?.search || "");
-  const viewRaw = hashState.view || q.get("view") || "";
-  const v = viewRaw.split(",").map(Number);
-  if (shareSource && v.length === 9 && v.every(Number.isFinite) && Math.hypot(v[6], v[7], v[8]) > 0) {
-    orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
+  const { pose, projection, cut } = parseSharedViewParams(
+    window.location?.hash || "",
+    window.location?.search || "",
+  );
+  if (shareSource && pose) {
+    orbit.setPose(pose);
   }
-  const projRaw = hashState.proj || q.get("proj") || "";
-  if (shareSource && (projRaw === "ortho" || projRaw === "orthographic")) {
-    setProjection("orthographic");
-  } else if (shareSource && (projRaw === "persp" || projRaw === "perspective")) {
-    setProjection("perspective");
+  if (shareSource && projection) {
+    setProjection(projection);
   }
-  const cutRaw = hashState.cut || q.get("cut") || "";
-  const decodedCut = decodeSectionCut(cutRaw);
-  if (shareSource && decodedCut && sectionBtn) {
-    applyDecodedCut(sectionState, decodedCut);
+  if (shareSource && cut && sectionBtn) {
+    applyDecodedCut(sectionState, cut);
     applySection();
   }
 }

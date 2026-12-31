@@ -10,14 +10,21 @@ import { createCadOrbit } from "./cadviews.js";
 import { ingestFiles } from "./ingest.js";
 import { buildS42FlatManifest, isS42Catalog } from "./submarine.js";
 import { AssemblyScene, buildBufferGeometry } from "./assembly_scene.js";
+import { createFlatAssemblyCatalog } from "./flat_assembly_loader.js";
 import {
   applyDecodedCut,
   buildClippingPlanes,
   createSectionState,
-  decodeSectionCut,
   encodeSectionCut,
 } from "./section.js";
 import { fetchRemoteModels, parseViewerHash } from "./url_loader.js";
+import {
+  SHARED_NEXT_STEPS,
+  computeCurrentFit,
+  createWasmInitializer,
+  parseSharedViewParams,
+  resolveNextStep,
+} from "./viewer_core.js";
 
 const els = {
   canvas: document.getElementById("scene"),
@@ -29,20 +36,13 @@ const els = {
   openLink: document.getElementById("open-in-cardis"),
 };
 
-const NEXT_STEPS = [
-  [/^invalid-url-scheme/, "Only https:// URLs are allowed for remote models (or http://localhost and http://127.0.0.1 for local development)."],
-  [/^remote-http-error/, "Check that the URL is spelled correctly and publicly reachable without authentication."],
-  [/^remote-size-limit/, "The remote download exceeded the browser safety limit (128 MiB per file, 512 MiB total)."],
-  [/^remote-cors-error/, "The hosting server blocked cross-origin browser requests (CORS). Configure Access-Control-Allow-Origin on the host."],
-  [/^(not-catia|not-a-catpart)/, "This does not look like a CATIA V5 .CATPart or .CATProduct file."],
-  [/^truncated/, "The file seems to be cut short."],
-  [/^missing-(product-)?file/, "A file the assembly needs is missing."],
+const EMBED_NEXT_STEPS = [
+  ...SHARED_NEXT_STEPS,
   [/^webgl-unavailable/, "Turn on hardware acceleration or open this page in another browser."],
 ];
 
 function nextStep(cls) {
-  const hit = NEXT_STEPS.find(([re]) => re.test(cls || ""));
-  return hit ? hit[1] : "Open the full viewer for diagnostic details.";
+  return resolveNextStep(cls, EMBED_NEXT_STEPS, "Open the full viewer for diagnostic details.");
 }
 
 function setStatus(text, hidden = false) {
@@ -123,19 +123,7 @@ const assemblyScene = new AssemblyScene(scene, { defaultMaterial: null, applyRoo
 let meshObject = null;
 let edgesObject = null;
 let sceneBounds = null;
-let wasmReadyPromise = null;
-
-async function ensureWasmReady() {
-  if (!wasmReadyPromise) {
-    wasmReadyPromise = Promise.resolve()
-      .then(() => init())
-      .catch((err) => {
-        wasmReadyPromise = null;
-        throw err;
-      });
-  }
-  return wasmReadyPromise;
-}
+const ensureWasmReady = createWasmInitializer(init);
 
 function publishState() {
   viewerState.view = orbit.readout();
@@ -173,26 +161,18 @@ function clearScene() {
 }
 
 function currentFit() {
-  if (viewerState.mode === "assembly") {
-    return assemblyScene.computeBoundingSphere("world");
-  }
-  return sceneBounds || { center: new THREE.Vector3(), radius: 10 };
+  return computeCurrentFit(viewerState.mode, assemblyScene, sceneBounds, new THREE.Vector3());
 }
 
 function applyViewAndCut() {
-  const hashState = parseViewerHash(window.location.hash || "");
-  const query = new URLSearchParams(window.location.search || "");
-  const viewRaw = hashState.view || query.get("view") || "";
-  const v = viewRaw.split(",").map(Number);
-  if (v.length === 9 && v.every(Number.isFinite) && Math.hypot(v[6], v[7], v[8]) > 0) {
-    orbit.setPose({ az: v[0], pol: v[1], radius: v[2], target: v.slice(3, 6), up: v.slice(6, 9) });
+  const { pose, cut } = parseSharedViewParams(window.location.hash || "", window.location.search || "");
+  if (pose) {
+    orbit.setPose(pose);
   }
-  const cutRaw = hashState.cut || query.get("cut") || "";
-  const decodedCut = decodeSectionCut(cutRaw);
-  if (decodedCut) {
+  if (cut) {
     const fit = currentFit();
     const cutState = createSectionState();
-    applyDecodedCut(cutState, decodedCut);
+    applyDecodedCut(cutState, cut);
     renderer.clippingPlanes = buildClippingPlanes(cutState, fit, THREE);
     viewerState.cut = encodeSectionCut(cutState) || null;
   } else {
@@ -329,97 +309,20 @@ async function loadFlatAssembly(manifestPath) {
     throw { error_class: "flat-assembly-error", detail: "Invalid flat assembly manifest." };
   }
 
-  const meshPackInfo = new Map();
-  for (const pack of Array.isArray(manifest.mesh_packs) ? manifest.mesh_packs : []) {
-    if (typeof pack?.url === "string" && typeof pack.sha256 === "string") {
-      meshPackInfo.set(new URL(pack.url, manifestUrl).href, {
-        sha256: pack.sha256.toLowerCase(),
-        compression: pack.compression,
-      });
-    }
-  }
-  const meshPackBuffers = new Map();
-  function readMeshPack(meshUrl) {
-    if (meshUrl.origin !== manifestUrl.origin) {
-      throw { error_class: "flat-assembly-error", detail: "flat assembly mesh must be same-origin" };
-    }
-    let promise = meshPackBuffers.get(meshUrl.href);
-    if (!promise) {
-      promise = (async () => {
-        const res = await fetch(meshUrl);
-        if (!res.ok) throw new Error(`mesh pack fetch failed: ${res.status}`);
-        const compressed = await res.arrayBuffer();
-        const info = meshPackInfo.get(meshUrl.href);
-        if (info?.sha256) {
-          const digest = await crypto.subtle.digest("SHA-256", compressed);
-          const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-          if (hex !== info.sha256) throw new Error("mesh package checksum mismatch");
-        }
-        if (info?.compression === "gzip") {
-          const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"));
-          return new Response(stream).arrayBuffer();
-        }
-        return compressed;
-      })();
-      meshPackBuffers.set(meshUrl.href, promise);
-    }
-    return promise;
-  }
-
-  const entries = new Map();
-  for (const record of manifest.instances) {
-    entries.set(record.part_number, {
-      ...(typeof record.source_url === "string" ? {
-        getBytes: async () => {
-          const u = new URL(record.source_url, manifestUrl);
-          if (u.origin !== manifestUrl.origin) throw new Error("same-origin required");
-          const r = await fetch(u);
-          if (!r.ok) throw new Error(`part fetch failed: ${r.status}`);
-          return new Uint8Array(await r.arrayBuffer());
-        },
-      } : {}),
-      ...(typeof record.mesh_url === "string" ? {
-        getGeometry: async () => {
-          const meshUrl = new URL(record.mesh_url, manifestUrl);
-          const vertexBytes = record.vertex_count * 3 * Float32Array.BYTES_PER_ELEMENT;
-          const indexBytes = record.triangle_count * 3 * Uint32Array.BYTES_PER_ELEMENT;
-          let buf;
-          let baseOffset = 0;
-          if (record.mesh_offset !== undefined) {
-            buf = await readMeshPack(meshUrl);
-            baseOffset = record.mesh_offset;
-          } else {
-            const r = await fetch(meshUrl);
-            if (!r.ok) throw new Error(`mesh fetch failed: ${r.status}`);
-            buf = await r.arrayBuffer();
-          }
-          const vOff = baseOffset;
-          const iOff = baseOffset + vertexBytes;
-          const vertices = vOff % 4 === 0
-            ? new Float32Array(buf, vOff, record.vertex_count * 3)
-            : new Float32Array(buf.slice(vOff, vOff + vertexBytes));
-          const triangles = iOff % 4 === 0
-            ? new Uint32Array(buf, iOff, record.triangle_count * 3)
-            : new Uint32Array(buf.slice(iOff, iOff + indexBytes));
-          return {
-            geometry: buildBufferGeometry(vertices, triangles),
-            summary: { vertex_count: record.vertex_count, triangle_count: record.triangle_count },
-          };
-        },
-      } : {}),
-    });
-  }
-
-  const catalog = { resolvePart: (name) => entries.get(name) || null };
+  const flatCatalog = createFlatAssemblyCatalog({
+    manifest,
+    manifestUrl,
+    buildGeometry: buildBufferGeometry,
+  });
   viewerState.mode = "assembly";
   viewerState.status = "decoding";
   viewerState.fileName = manifest.title || "flat assembly";
   orbit.setMode("assembly");
-  if (manifest.instances.some((r) => typeof r?.source_url === "string")) {
-    await ensureWasmReady();
-  }
   try {
-    await assemblyScene.loadAssembly(manifest, catalog, {
+    if (manifest.instances.some((r) => typeof r?.source_url === "string")) {
+      await ensureWasmReady();
+    }
+    await assemblyScene.loadAssembly(manifest, flatCatalog.catalog, {
       decodeExport: decode_export,
       orbit,
       autoFrame: true,
@@ -430,7 +333,7 @@ async function loadFlatAssembly(manifestPath) {
       },
     });
   } finally {
-    meshPackBuffers.clear();
+    flatCatalog.dispose();
   }
   const sphere = assemblyScene.computeBoundingSphere("world");
   orbit.setPreset("iso", {
