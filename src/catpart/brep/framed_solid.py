@@ -270,8 +270,11 @@ def _extent(records: Records, place: int) -> tuple[float, ...] | None:
     for _ in range(4):
         if record_class not in MADE_SURFACES:
             break
-        record_class, payload = records.get(references(payload)[0][0], (0, b""))
-    if record_class == 0xC8:
+        named = references(payload)
+        if named is None or not named[0]:
+            return None
+        record_class, payload = records.get(named[0][0], (0, b""))
+    if record_class == 0xC8 and len(payload) >= 105:
         return struct.unpack_from("<4d", payload, 73)
     if record_class == 0xC9 and len(payload) >= 113:
         return struct.unpack_from("<4d", payload, 81)
@@ -289,7 +292,11 @@ def _extent(records: Records, place: int) -> tuple[float, ...] | None:
     if record_class == 0xE7:
         found, at = [], 1
         for _ in range(2):
+            if at + 28 > len(payload):
+                return None
             count = struct.unpack_from("<I", payload, at + 12)[0]
+            if count < 2 or at + 20 + 8 * count > len(payload):
+                return None
             found += [
                 struct.unpack_from("<d", payload, at + 20)[0],
                 struct.unpack_from("<d", payload, at + 12 + 8 * count)[0],

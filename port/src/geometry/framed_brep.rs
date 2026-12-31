@@ -802,8 +802,9 @@ fn tail_pole_form(tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
         return if by_id { Some(tail.to_vec()) } else { None };
     };
     let n = knots.len();
-    let mult_sum: usize = counts.iter().map(|&c| c as usize).sum();
-    let pole_count = mult_sum.checked_sub(degree + 1)?;
+    let mult_sum: u128 = counts.iter().map(|&c| c as u128).sum();
+    let mult_sum = usize::try_from(mult_sum).ok()?;
+    let pole_count = mult_sum.checked_sub(degree.checked_add(1)?)?;
     let poles = 16usize.checked_mul(pole_count)?;
     if tail.len() < end.checked_add(poles)? {
         return None;
@@ -836,8 +837,9 @@ fn tail_spline_surface(tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
         };
         at = next_at;
         let n = knots.len();
-        let mult_sum: usize = counts.iter().map(|&c| c as usize).sum();
-        size = size.checked_mul(mult_sum.checked_sub(degree + 1)?)?;
+        let mult_sum: u128 = counts.iter().map(|&c| c as u128).sum();
+        let mult_sum = usize::try_from(mult_sum).ok()?;
+        size = size.checked_mul(mult_sum.checked_sub(degree.checked_add(1)?)?)?;
         out.extend_from_slice(&(degree as u32).to_le_bytes());
         out.extend_from_slice(&0u32.to_le_bytes());
         out.extend_from_slice(&0u32.to_le_bytes());
@@ -861,7 +863,8 @@ fn tail_spline_surface(tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
             let begin = at + marker.len();
             let stride = if rational != 0 { 32usize } else { 24usize };
             if let Some(pole_bytes) = stride.checked_mul(size)
-                && let Some(rem) = tail.len().checked_sub(begin + pole_bytes)
+                && let Some(pole_end) = begin.checked_add(pole_bytes)
+                && let Some(rem) = tail.len().checked_sub(pole_end)
                 && ends.contains(&rem)
             {
                 out.extend_from_slice(&rational.to_le_bytes());
@@ -1211,17 +1214,20 @@ fn surface_extent(records: &OrderedRecords, mut place: u32) -> Option<[f64; 4]> 
         let mut found = [0.0f64; 4];
         let mut at = 1usize;
         for lane_idx in 0..2 {
-            if at + 20 > payload.len() {
+            if at.checked_add(28)? > payload.len() {
                 return None;
             }
             let count = u32_le(payload, at + 12) as usize;
-            let last_off = at + 12 + 8 * count;
-            if count < 2 || last_off + 8 > payload.len() {
+            if count < 2 {
+                return None;
+            }
+            let last_off = count.checked_mul(8)?.checked_add(12)?.checked_add(at)?;
+            if last_off.checked_add(8)? > payload.len() {
                 return None;
             }
             found[2 * lane_idx] = f64_le(payload, at + 20);
             found[2 * lane_idx + 1] = f64_le(payload, last_off);
-            at += 20 + 12 * count;
+            at = count.checked_mul(12)?.checked_add(20)?.checked_add(at)?;
         }
         return Some(found);
     }
@@ -1895,5 +1901,72 @@ mod tests {
         let mut empty_refs_8 = vec![0x80];
         empty_refs_8.extend_from_slice(&[0u8; 8]);
         assert!(decode(&minimal_framed_line_part(&empty_refs_8)).is_none());
+    }
+
+    #[test]
+    fn surface_extent_e7_rejects_overflow_and_short_payloads() {
+        let mut records = OrderedRecords::new();
+
+        // 21-byte 0xE7 payload with count = 0x20000000 (wraps 8 * count on 32-bit wasm32).
+        let mut wrap_e7 = vec![0x80];
+        wrap_e7.extend_from_slice(&[0u8; 12]);
+        wrap_e7.extend_from_slice(&0x2000_0000u32.to_le_bytes());
+        wrap_e7.extend_from_slice(&[0u8; 4]);
+        assert_eq!(wrap_e7.len(), 21);
+        records.insert(1, 0xE7, wrap_e7);
+        assert_eq!(surface_extent(&records, 1), None);
+
+        // Short payload with enough room for count (at + 20) but not first double (at + 28).
+        let mut short_first = vec![0x80];
+        short_first.extend_from_slice(&[0u8; 12]);
+        short_first.extend_from_slice(&2u32.to_le_bytes());
+        short_first.extend_from_slice(&[0u8; 8]);
+        assert_eq!(short_first.len(), 25);
+        records.insert(2, 0xE7, short_first);
+        assert_eq!(surface_extent(&records, 2), None);
+
+        // count < 2 is rejected even when payload has plenty of room.
+        let mut count_one = vec![0x80];
+        count_one.extend_from_slice(&[0u8; 12]);
+        count_one.extend_from_slice(&1u32.to_le_bytes());
+        count_one.extend_from_slice(&[0u8; 64]);
+        records.insert(3, 0xE7, count_one);
+        assert_eq!(surface_extent(&records, 3), None);
+
+        // Valid two-lane 0xE7 payload still succeeds.
+        let mut valid_e7 = vec![0x80];
+        for (low, high) in [(1.5f64, 4.5f64), (-2.0f64, 8.0f64)] {
+            valid_e7.extend_from_slice(&[0u8; 12]);
+            valid_e7.extend_from_slice(&2u32.to_le_bytes());
+            valid_e7.extend_from_slice(&[0u8; 4]);
+            valid_e7.extend_from_slice(&low.to_le_bytes());
+            valid_e7.extend_from_slice(&high.to_le_bytes());
+            valid_e7.extend_from_slice(&[0u8; 8]); // two u32 multiplicities
+        }
+        records.insert(4, 0xE7, valid_e7);
+        assert_eq!(surface_extent(&records, 4), Some([1.5, 4.5, -2.0, 8.0]));
+    }
+
+    #[test]
+    fn decode_fails_closed_on_e7_count_overflow_stream() {
+        let mut tail_e7 = vec![0u8; 12];
+        tail_e7.extend_from_slice(&0x2000_0000u32.to_le_bytes());
+        tail_e7.extend_from_slice(&[0u8; 4]);
+
+        let mut data = Vec::new();
+        data.extend_from_slice(b"V5_CFV2\x00");
+        data.extend_from_slice(&[0u8; 24]);
+        data.extend_from_slice(b"\x34\x12CATStorageProperty");
+        data.extend_from_slice(&[0u8; 10]);
+        data.extend_from_slice(b"CATUnicodeString");
+        data.extend_from_slice(b"\xa0\x02\x00\x00\x00\x00\x34\x0aCATPrtCont");
+        data.extend_from_slice(&[0u8; 64]);
+        data.extend_from_slice(&[0xB2, 0x03, 0x34, (1 + tail_e7.len()) as u8, 1, 0x80]);
+        data.extend_from_slice(&tail_e7);
+        data.extend_from_slice(&[0xB2, 0x03, 0x18, 3, 2, 0x81, 0x81, 0x04]);
+        data.extend_from_slice(&[0xB2, 0x03, 0x5F, 1, 3, 0x80]);
+        data.extend_from_slice(&[0xB2, 0x03, 0x5F, 1, 4, 0x80]);
+
+        assert!(decode(&data).is_none());
     }
 }
