@@ -195,7 +195,6 @@ body { --accent: var(--link); }
   background: var(--bg-soft);
   border-color: var(--accent);
   color: var(--ink);
-  outline: none;
 }
 .canvas-context-menu-item.is-active {
   background: var(--tint-soft);
