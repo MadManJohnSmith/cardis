@@ -42,7 +42,7 @@ desciframos: [Nuestro método](docs/architecture.md#our-method).
 | Leer la estructura y los metadatos del archivo | **1,745/1,751** archivos (99.66%) |
 | Exportar una malla 3D | **1,297/1,381** piezas (93.92%) |
 | Exportar malla de piezas nunca usadas en el desarrollo | **292/319 (91.54%)** |
-| El mismo resultado en Python, Rust y el navegador | **3,266/3,266** (Rust) · **1,442/1,442** (navegador) el 2026-11-29; una revisión de `main` del 2026-12-25 encontró 1,381/1,381 piezas Dev iguales ([filas](docs/evidence/data/wasm-parity-b22f1561-dev.csv)). El visor del sitio es esa versión |
+| El mismo resultado en Python, Rust y el navegador | **3,266/3,266** (Rust) · **1,442/1,442** (navegador) el 2026-11-29; una revisión de `main` (`b22f1561`) del 2026-12-25 encontró 1,381/1,381 piezas Dev iguales ([filas](docs/evidence/data/wasm-parity-b22f1561-dev.csv)). El visor se recompiló desde entonces; pendiente de una nueva revisión Dev |
 | Construir sólidos CAD exactos (STEP, investigación) | **1,028/1,381** piezas (74.44%) |
 | Reconocer los tipos de forma que guarda CATIA | **20 decodificados** de 23 tipos; 2 descartados, 1 aún abierto |
 | Coincidir con las caras de CATIA en un modelo de referencia | **0/9** archivos (meta: 5) |
