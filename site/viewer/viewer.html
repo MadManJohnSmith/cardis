@@ -49,7 +49,7 @@
           <span class="drop-line"><strong>Drop a .CATPart, .CATProduct, or .zip here</strong> — or click to choose files.</span>
           <span class="drop-line dim">Decoded locally by the WebAssembly port. Failures show their
           classified error, never a blank screen.</span>
-          <span class="drop-compact-label">Load another .CATPart — click or drop here.</span>
+          <span class="drop-compact-label">Load another .CATPart, .CATProduct, or .zip — click or drop here.</span>
         </span>
         <span id="drop-compact-prompt" class="drop-compact-prompt" hidden></span>
       </button>
@@ -88,6 +88,19 @@
               <span id="scene-loader-count" class="scene-loader-count">0 / 756 parts</span>
               <span id="scene-loader-pct" class="scene-loader-pct">0%</span>
             </div>
+          </div>
+        </div>
+        <div id="stage-drop-overlay" class="stage-drop-overlay" aria-hidden="true" hidden>
+          <div class="stage-drop-card">
+            <div class="stage-drop-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+            </div>
+            <p id="stage-drop-title" class="stage-drop-title">Drop anywhere on the 3D stage</p>
+            <p id="stage-drop-sub" class="stage-drop-sub">Open a <strong>.CATPart</strong>, <strong>.CATProduct</strong>, or <strong>.zip</strong> file.</p>
           </div>
         </div>
       </div>

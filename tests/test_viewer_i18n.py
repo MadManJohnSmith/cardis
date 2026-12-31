@@ -50,8 +50,8 @@ def test_compact_drop_zone_uses_localized_dom_labels_not_css_content() -> None:
     assert ".drop.compact .drop-inner::before" not in css
     assert "Load another .CATPart" not in css
     assert ".drop.compact .drop-compact-label" in css
-    assert '<span class="drop-compact-label">Load another .CATPart — click or drop here.</span>' in en_html
-    assert '<span class="drop-compact-label">Cargar otro .CATPart — haz clic o suelta aquí.</span>' in es_html
+    assert '<span class="drop-compact-label">Load another .CATPart, .CATProduct, or .zip — click or drop here.</span>' in en_html
+    assert '<span class="drop-compact-label">Cargar otro .CATPart, .CATProduct o .zip — haz clic o suelta aquí.</span>' in es_html
 
 
 def test_viewer_i18n_translates_attributes_and_dynamic_mutations() -> None:
