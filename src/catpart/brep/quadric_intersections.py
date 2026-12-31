@@ -31,11 +31,12 @@ and :mod:`catpart.brep.exact_types` (the package core is stdlib-only; see
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from catpart.brep.exact_types import FaceSurface
+from catpart.brep.fit_linalg import max_abs as _max_abs
 from catpart.brep.revolution import (
     surface_signed_distance_gradient as _revolution_signed_distance_gradient,
 )
@@ -585,10 +586,6 @@ def _evaluate_surfaces(
         values.append(value)
         gradients.append(gradient)
     return values, gradients
-
-
-def _max_abs(values: Iterable[float]) -> float:
-    return max((abs(value) for value in values), default=0.0)
 
 
 def _svd_correction(
