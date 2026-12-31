@@ -1817,3 +1817,35 @@ def test_arc_steps_round_before_the_limit_like_the_port() -> None:
     assert e5_planar._arc_segments((limit + 1e-6) * step) is None
     # Finite, but the number of steps is not.
     assert e5_planar._arc_segments(1.7e308) is None
+
+
+def test_flatten_curve_forms_bounds_cyclic_and_dag_curve_graphs() -> None:
+    """The port has the same cases in ``collect_candidates_bounds_cyclic_and_dag_curve_graphs``."""
+    # Self-referential COMPOSITE_CURVE: [11] * 64.
+    self_refs = [11] * 64
+    cyclic_records = {
+        11: (e5_planar.COMPOSITE_CURVE, _refs(tuple(self_refs))),
+    }
+    assert e5_planar._flatten_curve_forms(cyclic_records, self_refs) == []
+
+    # 4-level DAG fan-out: A -> [B]*64 -> [C]*64 -> [D]*64 -> [42, 43, 42].
+    refs_a = [12] * 64
+    dag_records = {
+        12: (e5_planar.COMPOSITE_CURVE, _refs(tuple([13] * 64))),
+        13: (e5_planar.CURVE, _refs(tuple([14] * 64))),
+        14: (e5_planar.CIRCLE_CURVE, _refs((42, 43, 42))),
+    }
+    assert e5_planar._flatten_curve_forms(dag_records, refs_a) == [42, 43]
+
+    # Cap enforcement and first-seen deduplication across sub-curves.
+    capped_records: dict[int, tuple[int, bytes]] = {}
+    sub_curve_ids: list[int] = []
+    for group in range(4):
+        curve_id = 100 + group
+        sub_curve_ids.append(curve_id)
+        start = 1000 + group * 80
+        leaves = tuple(range(start, start + 80)) + (1000,)
+        capped_records[curve_id] = (e5_planar.CURVE, _refs(leaves))
+    capped = e5_planar._flatten_curve_forms(capped_records, sub_curve_ids)
+    assert capped == list(range(1000, 1000 + e5_planar.MAX_CURVE_CANDIDATES))
+

@@ -64,6 +64,7 @@ MAX_FACES = 2048
 MAX_EDGES = 16384
 MAX_FACE_VERTICES = 512
 MAX_MID_POINTS = 65536
+MAX_CURVE_CANDIDATES = 256
 _ARC_STEP_RAD = math.pi / 12.0
 MAX_ASSIGNMENT_NODES = 20000
 MAX_MODEL_COORDINATE = grid.COORD_CEIL
@@ -1955,27 +1956,37 @@ def _fillet_torus(
 def _flatten_curve_forms(
     records: dict[int, tuple[int, bytes]], ref_ids: list[int], depth: int = 0
 ) -> list[int]:
-    """Flatten composite-curve references to p-curve candidates.
+    """Flatten composite-curve references to bounded, deduplicated p-curve candidates.
 
     The class-0xc1 form lists class-0xc0 sub-curves, each in turn
     listing its p-curve forms (measured on Jack_Branch_3); plain
     forms list p-curves directly and pass through.
     """
+    visited_curves: set[int] = set()
+    seen_candidates: set[int] = set()
     collected: list[int] = []
-    for ref_id in ref_ids:
-        record = records.get(ref_id)
-        if (
-            record is not None
-            and record[0] in (CURVE, CIRCLE_CURVE, COMPOSITE_CURVE)
-            and depth < 3
-        ):
-            sub_refs = _references(record[1])
-            if sub_refs is not None:
-                collected.extend(
-                    _flatten_curve_forms(records, sub_refs[0], depth + 1)
-                )
-                continue
-        collected.append(ref_id)
+
+    def _walk(current_refs: list[int], level: int) -> None:
+        for ref_id in current_refs:
+            if len(collected) >= MAX_CURVE_CANDIDATES:
+                return
+            record = records.get(ref_id)
+            if (
+                record is not None
+                and record[0] in (CURVE, CIRCLE_CURVE, COMPOSITE_CURVE)
+                and level < 3
+            ):
+                sub_refs = _references(record[1])
+                if sub_refs is not None:
+                    if ref_id not in visited_curves:
+                        visited_curves.add(ref_id)
+                        _walk(sub_refs[0], level + 1)
+                    continue
+            if ref_id not in seen_candidates:
+                seen_candidates.add(ref_id)
+                collected.append(ref_id)
+
+    _walk(ref_ids, depth)
     return collected
 
 

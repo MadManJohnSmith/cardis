@@ -68,6 +68,7 @@ pub const MAX_FACES: usize = 2048;
 pub const MAX_EDGES: usize = 16384;
 pub const MAX_FACE_VERTICES: usize = 512;
 pub const MAX_MID_POINTS: usize = 65536;
+pub const MAX_CURVE_CANDIDATES: usize = 256;
 pub const MAX_ASSIGNMENT_NODES: usize = 20000;
 pub const MAX_MODEL_COORDINATE: f64 = grid::COORD_CEIL;
 const ARC_STEP_RAD: f64 = PI / 12.0;
@@ -2377,7 +2378,7 @@ fn decode_fillet_loop(loop_id: u32, surface_id: u32, records: &Records<'_>) -> O
             return None;
         }
         let (curve_refs, _) = references(curve.1)?;
-        let forms = collect_candidates(records, &curve_refs, 0);
+        let forms = collect_candidates(records, &curve_refs);
         let pcurve = records.get(pcurve_id)?;
         if !forms.contains(&pcurve_id) || pcurve.0 != PCURVE {
             return None;
@@ -2602,7 +2603,7 @@ fn support_form(records: &Records<'_>, pcurve_id: u32, edge_id: u32) -> u32 {
     let Some((curve_refs, _)) = curve_refs else {
         return pcurve_id;
     };
-    let forms = collect_candidates(records, &curve_refs, 0);
+    let forms = collect_candidates(records, &curve_refs);
     if !forms.contains(&pcurve_id) {
         return pcurve_id;
     }
@@ -2666,20 +2667,54 @@ fn trimmed_range(
     Some((low, high))
 }
 
-/// Flatten composite-curve references to p-curve candidates.
-fn collect_candidates(records: &Records<'_>, ref_ids: &[u32], depth: u32) -> Vec<u32> {
-    let mut collected = Vec::new();
-    for &ref_id in ref_ids {
-        if let Some((class, payload)) = records.get(ref_id)
-            && matches!(class, CURVE | CIRCLE_CURVE | COMPOSITE_CURVE)
-            && depth < 3
-            && let Some((sub_refs, _)) = references(payload)
-        {
-            collected.extend(collect_candidates(records, &sub_refs, depth + 1));
-            continue;
+/// Flatten composite-curve references to bounded, deduplicated p-curve candidates.
+fn collect_candidates(records: &Records<'_>, ref_ids: &[u32]) -> Vec<u32> {
+    fn walk(
+        records: &Records<'_>,
+        ref_ids: &[u32],
+        depth: u32,
+        visited_curves: &mut HashSet<u32>,
+        seen_candidates: &mut HashSet<u32>,
+        collected: &mut Vec<u32>,
+    ) {
+        for &ref_id in ref_ids {
+            if collected.len() >= MAX_CURVE_CANDIDATES {
+                return;
+            }
+            if let Some((class, payload)) = records.get(ref_id)
+                && matches!(class, CURVE | CIRCLE_CURVE | COMPOSITE_CURVE)
+                && depth < 3
+                && let Some((sub_refs, _)) = references(payload)
+            {
+                if visited_curves.insert(ref_id) {
+                    walk(
+                        records,
+                        &sub_refs,
+                        depth + 1,
+                        visited_curves,
+                        seen_candidates,
+                        collected,
+                    );
+                }
+                continue;
+            }
+            if seen_candidates.insert(ref_id) {
+                collected.push(ref_id);
+            }
         }
-        collected.push(ref_id);
     }
+
+    let mut visited_curves = HashSet::new();
+    let mut seen_candidates = HashSet::new();
+    let mut collected = Vec::new();
+    walk(
+        records,
+        ref_ids,
+        0,
+        &mut visited_curves,
+        &mut seen_candidates,
+        &mut collected,
+    );
     collected
 }
 
@@ -2735,7 +2770,7 @@ fn decode_edge(pcurve_id: u32, edge_id: u32, records: &Records<'_>) -> Option<Ed
         return None;
     }
 
-    let flattened_refs = collect_candidates(records, &curve_refs, 0);
+    let flattened_refs = collect_candidates(records, &curve_refs);
     if !flattened_refs.contains(&pcurve_id) {
         return None;
     }
@@ -5443,5 +5478,60 @@ mod tests {
         ];
         let triangles = triangulate_loops(polygons).expect("bridged polygons triangulate");
         assert_eq!(triangles.len(), 16);
+    }
+
+    #[test]
+    fn collect_candidates_bounds_cyclic_and_dag_curve_graphs() {
+        // Self-referential COMPOSITE_CURVE: [11] * 64.
+        let self_refs = vec![11_u32; 64];
+        let self_payload = reference_list(&self_refs);
+        let cyclic_records = Records {
+            order: vec![11],
+            map: HashMap::from([(11_u32, (COMPOSITE_CURVE, self_payload.as_slice()))]),
+        };
+        assert_eq!(
+            collect_candidates(&cyclic_records, &self_refs),
+            Vec::<u32>::new()
+        );
+
+        // 4-level DAG fan-out: A -> [B]*64 -> [C]*64 -> [D]*64 -> [42, 43, 42].
+        let refs_a = vec![12_u32; 64];
+        let refs_b = vec![13_u32; 64];
+        let refs_c = vec![14_u32; 64];
+        let refs_d = vec![42_u32, 43, 42];
+        let payload_b = reference_list(&refs_b);
+        let payload_c = reference_list(&refs_c);
+        let payload_d = reference_list(&refs_d);
+        let dag_records = Records {
+            order: vec![12, 13, 14],
+            map: HashMap::from([
+                (12_u32, (COMPOSITE_CURVE, payload_b.as_slice())),
+                (13_u32, (CURVE, payload_c.as_slice())),
+                (14_u32, (CIRCLE_CURVE, payload_d.as_slice())),
+            ]),
+        };
+        assert_eq!(collect_candidates(&dag_records, &refs_a), vec![42, 43]);
+
+        // Cap enforcement and first-seen deduplication across sub-curves.
+        let mut payloads: Vec<(u32, u8, Vec<u8>)> = Vec::new();
+        let mut sub_curve_ids = Vec::new();
+        for group in 0..4_u32 {
+            let curve_id = 100 + group;
+            sub_curve_ids.push(curve_id);
+            let start = 1000 + group * 80;
+            let mut leaves: Vec<u32> = (start..start + 80).collect();
+            leaves.push(1000); // duplicate of first leaf
+            payloads.push((curve_id, CURVE, reference_list(&leaves)));
+        }
+        let capped_records = Records {
+            order: payloads.iter().map(|record| record.0).collect(),
+            map: payloads
+                .iter()
+                .map(|(id, class, payload)| (*id, (*class, payload.as_slice())))
+                .collect(),
+        };
+        let capped = collect_candidates(&capped_records, &sub_curve_ids);
+        let expected: Vec<u32> = (1000..1000 + MAX_CURVE_CANDIDATES as u32).collect();
+        assert_eq!(capped, expected);
     }
 }
