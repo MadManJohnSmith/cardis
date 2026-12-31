@@ -662,3 +662,212 @@ def test_batch_invalid_flag_combinations_exit_2(
         main_export(argv_builder(p1, p2, d, out))
     assert exc_info.value.code == 2
 
+
+def test_single_file_jobs_1_emits_single_object(tmp_path: Path, capsys) -> None:
+    from catpart.cli import main_export
+
+    src = tmp_path / "one.CATPart"
+    src.write_bytes(build_fixture("part", seed=1, variant="geometry"))
+
+    code_default = main_export([str(src)])
+    out_default = capsys.readouterr()
+    assert code_default == 0, out_default.err
+
+    code_j1 = main_export([str(src), "-j", "1"])
+    out_j1 = capsys.readouterr()
+    assert code_j1 == 0, out_j1.err
+    assert out_j1.err == ""
+
+    summary = json.loads(out_j1.out)
+    assert isinstance(summary, dict)
+    validate(summary, load_schema(SUMMARY_SCHEMA))
+    assert summary == json.loads(out_default.out)
+
+
+def test_single_file_jobs_1_accepts_output_flag(tmp_path: Path, capsys) -> None:
+    from catpart.cli import main_export
+
+    src = tmp_path / "one.CATPart"
+    src.write_bytes(build_fixture("part", seed=2, variant="geometry"))
+    out = tmp_path / "custom.ply"
+
+    code = main_export([str(src), "-j", "1", "-o", str(out)])
+    captured = capsys.readouterr()
+    assert code == 0, captured.err
+    assert captured.err == ""
+    assert out.is_file()
+    assert not src.with_suffix(".ply").exists()
+
+    summary = json.loads(captured.out)
+    assert isinstance(summary, dict)
+    validate(summary, load_schema(SUMMARY_SCHEMA))
+    assert summary["triangle_count"] == 12
+
+
+def test_single_file_jobs_2_with_output_mentions_jobs_gt_1(
+    tmp_path: Path, capsys
+) -> None:
+    from catpart.cli import main_export
+
+    src = tmp_path / "one.CATPart"
+    src.write_bytes(build_fixture("part", seed=3, variant="geometry"))
+    out = tmp_path / "out.ply"
+
+    with pytest.raises(SystemExit) as exc_info:
+        main_export([str(src), "-j", "2", "-o", str(out)])
+    assert exc_info.value.code == 2
+    assert "--jobs > 1" in capsys.readouterr().err
+
+
+def test_batch_progress_flag_streams_stderr_lines_for_ok_and_error(
+    tmp_path: Path, capsys
+) -> None:
+    from catpart.cli import main_export
+
+    good = tmp_path / "good.CATPart"
+    bad = tmp_path / "bad.CATPart"
+    good.write_bytes(build_fixture("part", seed=4, variant="geometry"))
+    bad.write_bytes(build_fixture("part", seed=4))  # no CATStdCont store
+
+    code = main_export([str(good), str(bad), "--progress"])
+    captured = capsys.readouterr()
+    assert code == 1
+
+    records = json.loads(captured.out)
+    assert isinstance(records, list)
+    assert [r["path"] for r in records] == [str(good)]
+
+    err_lines = captured.err.strip().splitlines()
+    assert err_lines[0] == "[1/2] ok good.CATPart"
+    assert err_lines[1] == "[2/2] error bad.CATPart"
+    err_json = json.loads(err_lines[2])
+    assert err_json["path"] == str(bad)
+    assert err_json["error_class"] == "missing-geometry-store"
+
+
+def test_batch_tty_enables_progress_and_quiet_suppresses_it(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    import sys
+
+    from catpart.cli import main_export
+
+    good = tmp_path / "good.CATPart"
+    bad = tmp_path / "bad.CATPart"
+    good.write_bytes(build_fixture("part", seed=5, variant="geometry"))
+    bad.write_bytes(build_fixture("part", seed=5))  # no CATStdCont store
+
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
+
+    # TTY emits progress lines automatically.
+    code_tty = main_export([str(good), str(bad)])
+    captured_tty = capsys.readouterr()
+    assert code_tty == 1
+    tty_lines = captured_tty.err.strip().splitlines()
+    assert tty_lines[0] == "[1/2] ok good.CATPart"
+    assert tty_lines[1] == "[2/2] error bad.CATPart"
+    assert json.loads(tty_lines[2])["error_class"] == "missing-geometry-store"
+
+    # -q / --quiet suppresses progress lines even with TTY and --progress,
+    # while keeping machine-readable error JSON lines on stderr.
+    code_quiet = main_export([str(good), str(bad), "--progress", "-q"])
+    captured_quiet = capsys.readouterr()
+    assert code_quiet == 1
+    quiet_lines = captured_quiet.err.strip().splitlines()
+    assert len(quiet_lines) == 1
+    err_json = json.loads(quiet_lines[0])
+    assert err_json["path"] == str(bad)
+    assert err_json["error_class"] == "missing-geometry-store"
+
+
+def test_batch_parallel_out_of_order_completion_preserves_input_order(
+    tmp_path: Path, capsys, monkeypatch
+) -> None:
+    import concurrent.futures
+
+    from catpart.cli import main_export
+
+    p_a = tmp_path / "a.CATPart"
+    p_b = tmp_path / "b.CATPart"
+    p_c = tmp_path / "c.CATPart"
+    p_a.write_bytes(build_fixture("part", seed=11, variant="geometry"))
+    p_b.write_bytes(build_fixture("part", seed=12, variant="geometry"))
+    p_c.write_bytes(build_fixture("part", seed=13, variant="geometry"))
+
+    def reversed_as_completed(fs):
+        ordered = list(fs)
+        for fut in reversed(ordered):
+            fut.result()
+            yield fut
+
+    monkeypatch.setattr(concurrent.futures, "as_completed", reversed_as_completed)
+
+    code = main_export([str(p_a), str(p_b), str(p_c), "-j", "2", "--progress"])
+    captured = capsys.readouterr()
+    assert code == 0
+
+    # Progress lines reflect completion order (reversed: c, b, a).
+    assert captured.err.strip().splitlines() == [
+        "[1/3] ok c.CATPart",
+        "[2/3] ok b.CATPart",
+        "[3/3] ok a.CATPart",
+    ]
+
+    # Stdout JSON array preserves deterministic input order (a, b, c).
+    records = json.loads(captured.out)
+    assert [r["path"] for r in records] == [str(p_a), str(p_b), str(p_c)]
+
+
+def test_batch_summary_flag_prints_concise_text_summary(
+    tmp_path: Path, capsys
+) -> None:
+    from catpart.cli import main_export
+
+    good_a = tmp_path / "a.CATPart"
+    good_b = tmp_path / "b.CATPart"
+    bad = tmp_path / "bad.CATPart"
+    good_a.write_bytes(build_fixture("part", seed=7, variant="geometry"))
+    good_b.write_bytes(build_fixture("part", seed=8, variant="geometry-open-shell"))
+    bad.write_bytes(build_fixture("part", seed=9))  # no CATStdCont store
+
+    code = main_export([str(good_a), str(good_b), str(bad), "--summary"])
+    captured = capsys.readouterr()
+    assert code == 1
+
+    out_line = captured.out.strip()
+    assert "\n" not in out_line
+    assert "2/3 files" in out_line
+    assert "1 failed" in out_line
+    assert "22 triangles" in out_line
+    assert out_line.endswith("s")
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(out_line)
+
+    # Error JSON line is still emitted on stderr.
+    err_json = json.loads(captured.err.strip())
+    assert err_json["path"] == str(bad)
+    assert err_json["error_class"] == "missing-geometry-store"
+
+
+def test_single_file_summary_flag_prints_concise_text_summary(
+    tmp_path: Path, capsys
+) -> None:
+    from catpart.cli import main_export
+
+    src = tmp_path / "one.CATPart"
+    src.write_bytes(build_fixture("part", seed=7, variant="geometry"))
+
+    code = main_export([str(src), "-j", "1", "--summary"])
+    captured = capsys.readouterr()
+    assert code == 0
+    assert captured.err == ""
+
+    out_line = captured.out.strip()
+    assert "1/1 file" in out_line
+    assert "0 failed" in out_line
+    assert "12 triangles" in out_line
+    assert out_line.endswith("s")
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(out_line)
+
+
