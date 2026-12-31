@@ -217,12 +217,12 @@
     "export_unit": {
       "type": "string",
       "enum": ["mm", "cm", "m", "in", "custom"],
-      "description": "Target coordinate unit applied to exported mesh vertices (assumed source unit is mm; defaults to 'mm' when neither --unit nor --scale is specified)."
+      "description": "Target coordinate unit applied to exported mesh vertices (assumed source unit is mm; present when --unit or --scale is specified)."
     },
     "scale_factor": {
       "type": "number",
       "minimum": 0,
-      "description": "Multiplicative coordinate scale factor applied to exported mesh vertices (1.0 for raw mm)."
+      "description": "Multiplicative coordinate scale factor applied to exported mesh vertices (1.0 for mm; present when --unit or --scale is specified)."
     }
   },
   "required": [

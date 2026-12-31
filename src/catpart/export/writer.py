@@ -136,7 +136,7 @@ def export_mesh(
     Optional ``unit`` (``mm``, ``cm``, ``m``, ``in``) or ``scale`` (positive
     float) scales output vertex coordinates from assumed millimetre file
     units and records ``export_unit`` and ``scale_factor`` in the returned
-    ``export-summary-v1`` dict.
+    ``export-summary-v1`` dict when either option is explicitly provided.
 
     Returns the summary dict (schema ``export-summary-v1``). Raises
     :class:`ExportError` on every classified failure; the output file is
@@ -164,6 +164,7 @@ def export_mesh(
         _write_mesh_atomically(out_path, writer, vertices, triangles)
     except OSError as exc:
         raise ExportError("io-error", f"cannot write {out_path}: {exc}") from exc
-    summary["export_unit"] = export_unit
-    summary["scale_factor"] = scale_factor
+    if unit is not None or scale is not None:
+        summary["export_unit"] = export_unit
+        summary["scale_factor"] = scale_factor
     return summary

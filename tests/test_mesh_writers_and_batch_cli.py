@@ -591,13 +591,21 @@ def test_cli_export_unit_meters_scales_glb_and_stl_and_reports_metadata(
     part = tmp_path / "cube.CATPart"
     part.write_bytes(build_fixture("part", seed=7, variant="geometry"))
 
-    # Default export (mm, scale 1.0)
+    # Default export (raw mm; omits optional export_unit/scale_factor for parity)
     out_mm = tmp_path / "cube_mm.stl"
     assert main_export([str(part), "-o", str(out_mm)]) == 0
     rec_mm = json.loads(capsys.readouterr().out)
-    assert rec_mm["export_unit"] == "mm"
-    assert rec_mm["scale_factor"] == 1.0
+    assert "export_unit" not in rec_mm
+    assert "scale_factor" not in rec_mm
     _, _, tris_mm = parse_binary_stl(out_mm.read_bytes())
+
+    # Explicit --unit mm records metadata with scale_factor 1.0
+    out_explicit_mm = tmp_path / "cube_explicit_mm.stl"
+    assert main_export([str(part), "-o", str(out_explicit_mm), "--unit", "mm"]) == 0
+    rec_explicit_mm = json.loads(capsys.readouterr().out)
+    assert rec_explicit_mm["export_unit"] == "mm"
+    assert rec_explicit_mm["scale_factor"] == 1.0
+    validate(rec_explicit_mm, load_schema("export-summary-v1"))
 
     # Meter export (--unit m -> scale 0.001)
     out_m = tmp_path / "cube_m.stl"
