@@ -862,6 +862,15 @@ fn a_huge_frame_length_is_not_a_candidate() {
     assert!(port::product::scan_framing_candidates(&data).is_empty());
 }
 
+/// The storage block of `CATPrtCont`, without which no frame is read.
+fn prt_cont_block(bytes: &mut Vec<u8>) {
+    bytes.extend_from_slice(b"\x34\x12CATStorageProperty");
+    bytes.extend_from_slice(&[0u8; 10]);
+    bytes.extend_from_slice(b"CATUnicodeString");
+    bytes.extend_from_slice(b"\xa0\x02\x00\x00\x00\x00\x34\x0aCATPrtCont");
+    bytes.extend_from_slice(&[0u8; 64]);
+}
+
 /// Regression test: an 0xE7 framed surface record with count = 0x1FFF_FFFE
 /// used to wrap 32-bit usize arithmetic in `framed_brep::surface_extent`
 /// and trap out of bounds on wasm32. It must fail closed with
@@ -871,6 +880,7 @@ fn decode_export_overflowing_framed_e7_count_fails_closed() {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(b"V5_CFV2\0");
     bytes.extend_from_slice(&[0u8; 24]);
+    prt_cont_block(&mut bytes);
     let mut tail_e7 = vec![0xFFu8; 12];
     tail_e7.extend_from_slice(&0x1FFF_FFFEu32.to_le_bytes());
     tail_e7.extend_from_slice(&[0u8; 12]);
@@ -885,13 +895,14 @@ fn decode_export_overflowing_framed_e7_count_fails_closed() {
     assert_eq!(error_class(&err), "missing-geometry-store");
 }
 
-/// Regression test: a truncated 80-byte 0xC8 framed plane record must fail
+/// Regression test: a malformed 80-byte framed plane record must fail
 /// closed with `missing-geometry-store` instead of trapping in WASM.
 #[wasm_bindgen_test]
 fn decode_export_truncated_framed_c8_fails_closed() {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(b"V5_CFV2\0");
     bytes.extend_from_slice(&[0u8; 24]);
+    prt_cont_block(&mut bytes);
     bytes.extend_from_slice(&[0xB2, 0x03, 0x27, 80, 1, 0x80]);
     bytes.extend_from_slice(&[0u8; 79]);
     bytes.extend_from_slice(&[0xB2, 0x03, 0x18, 11, 2, 0x81, 0x81, 0x04]);
@@ -911,6 +922,7 @@ fn decode_export_cyclic_framed_curve_fails_closed() {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(b"V5_CFV2\0");
     bytes.extend_from_slice(&[0u8; 24]);
+    prt_cont_block(&mut bytes);
     // rec1: 0x23 (CURVE 0x1BF) with refs=[1]
     bytes.extend_from_slice(&[0xB2, 0x03, 0x23, 2, 1, 0x81, 0x81]);
     // rec2: 0x06 (PARAMETER) with refs=[1, 1], tail=[0x14]

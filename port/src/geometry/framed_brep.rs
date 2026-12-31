@@ -661,6 +661,13 @@ fn counted_lane(body: &[u8], at: usize) -> Option<CountedLane> {
     Some((degree, knots, counts, end))
 }
 
+/// A lane of a curve, whose first segment is one of its knots. A surface lane
+/// does not use that number, so [`lane`] does not check it.
+fn curve_lane(tail: &[u8], at: usize, by_id: bool) -> Option<Lane> {
+    lane(tail, at, by_id)
+        .filter(|found| usize::try_from(found.3).is_ok_and(|base| base < found.1.len()))
+}
+
 fn lane(tail: &[u8], mut at: usize, by_id: bool) -> Option<Lane> {
     if !by_id && let Some((degree, knots, counts, end)) = counted_lane(tail, at) {
         let base = if tail[at + 8] != 0 {
@@ -668,9 +675,6 @@ fn lane(tail: &[u8], mut at: usize, by_id: bool) -> Option<Lane> {
         } else {
             i32_le(tail, at + 9)
         };
-        if !usize::try_from(base).is_ok_and(|b| b < knots.len()) {
-            return None;
-        }
         let mults = counts.unwrap_or_else(|| usual_mults(degree, knots.len()));
         return Some((degree, knots, mults, base, end));
     }
@@ -706,7 +710,6 @@ fn lane(tail: &[u8], mut at: usize, by_id: bool) -> Option<Lane> {
     let base = i32::try_from(base_i).ok()?;
     if !(1..=MAX_DEGREE).contains(&degree)
         || count < 2
-        || !usize::try_from(base).is_ok_and(|b| b < count)
         || at.checked_add(8usize.checked_mul(count)?)? > tail.len()
     {
         return None;
@@ -751,7 +754,7 @@ fn tail_spline_form(tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
     {
         return Some(tail[..(tail.len() / 60) * 60 + 42].to_vec());
     }
-    let (degree, knots, counts, base, end) = lane(tail, 0, by_id)?;
+    let (degree, knots, counts, base, end) = curve_lane(tail, 0, by_id)?;
     let n = knots.len();
     if degree != 5 || counts != usual_mults(5, n) {
         return None;
@@ -802,7 +805,8 @@ fn tail_pole_form(tail: &[u8], by_id: bool) -> Option<Vec<u8>> {
     } else {
         None
     };
-    let parsed = head_len.and_then(|hl| lane(tail, hl, hl == 1).or_else(|| lane(tail, hl, false)));
+    let parsed = head_len
+        .and_then(|hl| curve_lane(tail, hl, hl == 1).or_else(|| curve_lane(tail, hl, false)));
     let Some((degree, knots, counts, base, end)) = parsed else {
         return if by_id { Some(tail.to_vec()) } else { None };
     };
@@ -1786,6 +1790,18 @@ mod tests {
         }
     }
 
+    fn in_prt_cont(stream: &[u8]) -> Vec<u8> {
+        let mut data = b"V5_CFV2\x00".to_vec();
+        data.extend_from_slice(&[0u8; 24]);
+        data.extend_from_slice(b"\x34\x12CATStorageProperty");
+        data.extend_from_slice(&[0u8; 10]);
+        data.extend_from_slice(b"CATUnicodeString");
+        data.extend_from_slice(b"\xa0\x02\x00\x00\x00\x00\x34\x0aCATPrtCont");
+        data.extend_from_slice(&[0u8; 64]);
+        data.extend_from_slice(stream);
+        data
+    }
+
     fn frame_record(token: u8, cls: u8, refs: &[u32], tail: &[u8]) -> Vec<u8> {
         let mut payload = compact(refs.len() as u32);
         for &r in refs {
@@ -1889,7 +1905,9 @@ mod tests {
         data.extend_from_slice(&rec2);
         data.extend_from_slice(&rec3);
         data.extend_from_slice(&rec4);
+        let data = in_prt_cont(&data);
 
+        assert!(read_framed_records(&data).get(1).is_some());
         assert!(decode(&data).is_none());
     }
 
@@ -1935,13 +1953,15 @@ mod tests {
         stream.extend_from_slice(&frame_record(3, 0x60, &[], &[]));
         stream.extend_from_slice(&frame_record(4, 0x60, &[], &[]));
 
+        let stream = in_prt_cont(&stream);
         let records = read_framed_records(&stream);
+        assert!(records.get(1).is_some());
         assert!(records.get(2).is_none());
         assert!(decode(&stream).is_none());
     }
 
     #[test]
-    fn lane_rejects_out_of_range_base() {
+    fn curve_lane_rejects_out_of_range_base() {
         let build_counted = |base: i32| {
             let mut tail = Vec::new();
             tail.extend_from_slice(&5u32.to_le_bytes());
@@ -1953,10 +1973,12 @@ mod tests {
             tail.push(1u8);
             tail
         };
-        assert!(lane(&build_counted(0), 0, false).is_some());
-        assert!(lane(&build_counted(1), 0, false).is_some());
-        assert!(lane(&build_counted(-1), 0, false).is_none());
-        assert!(lane(&build_counted(2), 0, false).is_none());
+        assert!(curve_lane(&build_counted(0), 0, false).is_some());
+        assert!(curve_lane(&build_counted(1), 0, false).is_some());
+        assert!(curve_lane(&build_counted(-1), 0, false).is_none());
+        assert!(curve_lane(&build_counted(2), 0, false).is_none());
+        // A surface lane does not use the number, so it does not gate the decode.
+        assert!(lane(&build_counted(2), 0, false).is_some());
 
         let encode_signed = |v: i64| -> Vec<u8> {
             let (mag, sign) = if v >= 0 {
@@ -1978,9 +2000,10 @@ mod tests {
             tail.extend_from_slice(&encode_signed(6));
             tail
         };
-        assert!(lane(&build_by_id(0), 0, true).is_some());
-        assert!(lane(&build_by_id(-4), 0, true).is_none());
-        assert!(lane(&build_by_id(2), 0, true).is_none());
+        assert!(curve_lane(&build_by_id(0), 0, true).is_some());
+        assert!(curve_lane(&build_by_id(-4), 0, true).is_none());
+        assert!(curve_lane(&build_by_id(2), 0, true).is_none());
+        assert!(lane(&build_by_id(2), 0, true).is_some());
     }
 
     fn make_a0_payload(refs: &[u32], base: i32, knots: &[f64], low: f64, high: f64) -> Vec<u8> {

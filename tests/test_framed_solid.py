@@ -511,4 +511,12 @@ def test_read_framed_records_fails_closed_on_e7_count_overflow() -> None:
     data += bytes([0xB2, 0x03, 0x5F, 1, 3]) + b"\x80"
     data += bytes([0xB2, 0x03, 0x5F, 1, 4]) + b"\x80"
     records = fs.read_framed_records(bytes(data))
-    assert isinstance(records, dict)
+    assert 1 in records and 2 not in records
+
+
+@pytest.mark.parametrize("builder", ["_pole_form", "_spline_surface"])
+def test_multiplicities_below_the_degree_are_refused(monkeypatch, builder) -> None:
+    lane = (5, (0.0, 1.0), (1, 1), 0, 0)
+    monkeypatch.setattr(fs, "_lane", lambda tail, at, by_id: lane)
+    tail = b"\x01" + b"\0" * 200 if builder == "_pole_form" else b"\0" * 200
+    assert getattr(fs, builder)(0, tail, False) is None
